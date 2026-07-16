@@ -21,10 +21,9 @@ export class MergeV1 implements INodeType {
 		this.description = {
 			...baseDescription,
 			version: 1,
-			annotations: READ_ONLY_ANNOTATIONS,
+			iconColor: 'teal',
 			defaults: {
 				name: 'Merge',
-				color: '#00bbcc',
 			},
 
 			inputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],

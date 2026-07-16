@@ -28,10 +28,9 @@ export class IfV1 implements INodeType {
 		this.description = {
 			...baseDescription,
 			version: 1,
-			annotations: READ_ONLY_ANNOTATIONS,
+			iconColor: 'green',
 			defaults: {
 				name: 'If',
-				color: '#408000',
 			},
 			inputs: [NodeConnectionTypes.Main],
 
