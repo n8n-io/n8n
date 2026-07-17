@@ -17,6 +17,7 @@ import type {
 import {
 	NodeOperationError,
 	fileTypeFromMimeType,
+	UnexpectedError,
 	isBinaryValue,
 	BINARY_MODE_COMBINED,
 	BINARY_MODE_SEPARATE,
@@ -427,50 +428,18 @@ export async function prepareBinaryData(
 export const getBinaryHelperFunctions = (
 	additionalData: IWorkflowExecuteAdditionalData,
 	workflowId: string,
-	runExecutionData?: IRunExecutionData | null,
-): BinaryHelperFunctions => {
-	const { executionId, restApiUrl } = additionalData;
-
-	return {
-		getBinaryPath: async (binaryDataId) =>
-			await getBinaryPath(binaryDataId, additionalData, workflowId, runExecutionData),
-		getBinaryStream: async (binaryDataId, chunkSize) =>
-			await getBinaryStream(binaryDataId, additionalData, workflowId, runExecutionData, chunkSize),
-		getBinaryMetadata: async (binaryDataId) =>
-			await getBinaryMetadata(binaryDataId, additionalData, workflowId, runExecutionData),
-		binaryToBuffer,
-		binaryToString,
-		createBinarySignedUrl(binaryData: IBinaryData, expiresIn?: TimeUnitValue) {
-			if (!binaryData.id) throw new UserError('URL signing is not available in memory mode');
-			const granted =
-				isExplicitlyGranted(binaryData.id, runExecutionData) ||
-				additionalData.binaryDataAccess?.isGranted(binaryData.id) !== false;
-			const token = Container.get(BinaryDataService).createSignedToken(
-				binaryData,
-				expiresIn,
-				granted ? undefined : workflowId,
-			);
-			return `${restApiUrl}/binary-data/signed?token=${token}`;
-		},
-		prepareBinaryData: async (binaryData, filePath, mimeType) => {
-			const prepared = await prepareBinaryData(
-				binaryData,
-				executionId!,
-				workflowId,
-				filePath,
-				mimeType,
-			);
-			grantBinaryData(prepared, additionalData, runExecutionData);
-			return prepared;
-		},
-		setBinaryDataBuffer: async (data, binaryData) => {
-			const stored = await setBinaryDataBuffer(data, binaryData, workflowId, executionId!);
-			grantBinaryData(stored, additionalData, runExecutionData);
-			return stored;
-		},
-		// oxlint-disable-next-line typescript/no-deprecated -- Keep the upgrade error for nodes that call the removed helper.
-		copyBinaryFile: async () => {
-			throw new UserError('`copyBinaryFile` has been removed. Please upgrade this node.');
-		},
-	};
-};
+): BinaryHelperFunctions => ({
+	getBinaryPath,
+	getBinaryStream,
+	getBinaryMetadata,
+	binaryToBuffer,
+	binaryToString,
+	createBinarySignedUrl(binaryData: IBinaryData, expiresIn?: TimeUnitValue) {
+		const token = Container.get(BinaryDataService).createSignedToken(binaryData, expiresIn);
+		return `${restApiUrl}/binary-data/signed?token=${token}`;
+	},
+	prepareBinaryData: async (binaryData, filePath, mimeType) =>
+		await prepareBinaryData(binaryData, executionId!, workflowId, filePath, mimeType),
+	setBinaryDataBuffer: async (data, binaryData) =>
+		await setBinaryDataBuffer(data, binaryData, workflowId, executionId!),
+});
