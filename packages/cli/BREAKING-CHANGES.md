@@ -28,43 +28,13 @@ The Execute Sub-workflow node no longer supports the "Local File" and "URL" sour
 
 If your workflows use an Execute Sub-workflow node with the "Local File" or "URL" source. Save the sub-workflow on the instance and use the "Database" source, or paste the workflow JSON into the "Define Below" source. The migration report on v2 lists every affected node.
 
-Package imports that create a missing credential now require the `credential:create` API key scope in both `create-stub` (default) and `create-with-values` modes.
-If your pipeline imports packages with missing credentials, add this scope to its API key.
+### What changed?
 
-## Promotions (preview)
+n8n enforces a Content-Security-Policy on its own HTML pages. The policy was served as `Content-Security-Policy-Report-Only` before, which reported violations but blocked nothing. The enforced policy is `script-src <nonce> 'strict-dynamic' 'unsafe-eval'; object-src 'none'; base-uri 'none'`: only scripts that carry the response nonce run, `<object>` and `<embed>` are blocked, and a `<base>` tag cannot repoint relative URLs. `N8N_CONTENT_SECURITY_POLICY_REPORT_ONLY` no longer sends a header by default. Webhook and form pages keep their own sandbox policy and are not affected.
 
-The 12 promotion scopes are now 8. Four setup scopes replace the old setup scopes:
+### When is action necessary?
 
-| New scope | Replaces |
-| --- | --- |
-| `promotions:manageProviders` | `promotions:create`, `promotions:update`, `promotions:delete`, `promotions:discover` (for providers) |
-| `promotions:readProviders` | `promotions:read`, `promotions:list` (for providers) |
-| `promotions:manageEnvironments` | `promotions:create`, `promotions:update`, `promotions:delete`, `promotions:connect`, `promotions:manageProjects` (for environments) |
-| `promotions:readEnvironments` | `promotions:read`, `promotions:list` (for environments) |
-
-`promotions:promote`, `promotions:apply`, `promotions:readReviews` and `promotions:approveReviews` do not change.
-An API key with an old scope gets 403 for that operation.
-Edit the API key and select the new scopes.
-There is no automatic conversion.
-
-Promote and its CLI commands no longer need `variable:list` on the API key.
-A key with only `promotions:promote` can preview and promote.
-A key with only `promotions:apply` can preview, apply and continue.
-The change details of a preview show variable values when the user's role can list variables.
-The scopes of the API key no longer decide this.
-
-The change preview endpoint `GET /api/v1/promotions/projects/{projectId}/changes/{direction}` no longer returns `changes`.
-Read `resources` instead.
-Each resource has a `type`, `id`, `change` and `selectable` field.
-The `change` values are `added`, `modified`, `archived`, `deleted` and `unchanged`.
-They replace the old `status` values.
-A renamed resource has the change `modified` and a `previousName`.
-A moved resource has the change `modified` and a `previousParentKey`.
-The endpoint no longer accepts the `search`, `sort` and `order` query parameters.
-
-The CLI `promotion-environment list-changes` command shows the changed resources of all types.
-It no longer accepts `--search`, `--sort` and `--order`.
-It needs an n8n instance with this change.
+If you inject your own scripts into n8n's pages. Test the instance before you update, because a script without the response nonce no longer runs. Set `N8N_CONTENT_SECURITY_POLICY` to `{}` to enforce nothing, or to your own policy. To try a policy before you enforce it, put it in `N8N_CONTENT_SECURITY_POLICY_REPORT_ONLY` instead.
 
 The selective promote endpoint `POST /api/v1/promotions/projects/{projectId}/promote` now returns a `status`.
 `promoted` means that the push succeeded. Only this status has `counts` and `git`.
