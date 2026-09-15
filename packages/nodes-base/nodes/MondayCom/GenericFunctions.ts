@@ -47,12 +47,13 @@ export async function mondayComApiRequest(
 		throw new NodeApiError(this.getNode(), error as JsonObject);
 	}
 
-	// Since API version 2025-01 application-level errors (e.g. a failed mutation)
-	// are returned with HTTP 200 and an `errors` array in the body, so surface
-	// them explicitly instead of returning a response with missing data.
+	// Since API version 2025-01 errors are returned with HTTP 200 and an `errors`
+	// array. A query can also return partial data (both `data` and `errors`, with
+	// the failed fields set to null), so only throw when no data is present and
+	// pass the partial result through otherwise.
 	// https://developer.monday.com/api-reference/changelog/breaking-change-consistent-error-format
 	const errors = response?.errors as Array<{ message?: string }> | undefined;
-	if (errors?.length) {
+	if (errors?.length && !response?.data) {
 		throw new NodeApiError(this.getNode(), response as JsonObject, {
 			message: errors
 				.map((error) => error.message)

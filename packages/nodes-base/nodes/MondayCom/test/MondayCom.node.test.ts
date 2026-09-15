@@ -199,17 +199,17 @@ describe('MondayCom', () => {
 		});
 	});
 
-	describe('boardItem:get - throws on application-level errors returned with HTTP 200', () => {
+	describe('boardItem:get - throws when HTTP 200 returns errors without data', () => {
 		beforeAll(() => {
-			// Since 2025-01 failed requests return HTTP 200 with an `errors` array,
-			// so the node must surface them instead of returning empty data.
+			// Since 2025-01 failed requests return HTTP 200 with an `errors` array and
+			// no data, so the node must surface them instead of returning empty output.
 			nock(mondayApiUrl)
 				.post('/v2/', (body: Record<string, unknown>) => {
 					const query = body.query as string;
 					return query.includes('items (ids: $itemId)');
 				})
 				.reply(200, {
-					data: [],
+					data: null,
 					errors: [
 						{
 							message: 'User unauthorized to perform action',
@@ -228,6 +228,32 @@ describe('MondayCom', () => {
 
 		new NodeTestHarness().setupTests({
 			workflowFiles: ['getError.workflow.json'],
+		});
+	});
+
+	describe('boardItem:get - returns partial data when HTTP 200 has both data and errors', () => {
+		beforeAll(() => {
+			// A query can return partial data alongside errors; the node must pass the
+			// data through instead of throwing.
+			nock(mondayApiUrl)
+				.post('/v2/', (body: Record<string, unknown>) => {
+					const query = body.query as string;
+					return query.includes('items (ids: $itemId)') && hasExpectedQueryStructure(body);
+				})
+				.reply(200, {
+					data: { items: [itemData] },
+					errors: [
+						{
+							message: "Field 'mirror_col' threw an error",
+							path: ['items', '0', 'column_values', '4'],
+							extensions: { code: 'ColumnValueException', status_code: 200 },
+						},
+					],
+				});
+		});
+
+		new NodeTestHarness().setupTests({
+			workflowFiles: ['get.workflow.json'],
 		});
 	});
 
