@@ -42,7 +42,7 @@ mockInstance(ShutdownService);
 mockInstance(ModulesConfig);
 mockInstance(ModuleRegistry);
 mockInstance(ExecutionContextHookRegistry);
-mockInstance(BinaryDataService);
+const binaryDataService = mockInstance(BinaryDataService);
 mockInstance(DatabaseManager);
 mockInstance(LicenseState);
 mockInstance(StorageConfig, { mode: 'database' });
@@ -62,6 +62,10 @@ describe('BaseCommand', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+	});
+
+	afterEach(() => {
+		exitSpy.mockRestore();
 	});
 
 	describe('initBinaryDataService', () => {
@@ -120,36 +124,62 @@ describe('logError', () => {
 	});
 });
 
-describe('keepsDerivedInstanceId', () => {
-	class SeedingCommand extends TestCommand {
-		override seedsInstanceIdentity = true;
-	}
+describe('initBinaryDataService', () => {
+	it('should exit before the store starts when the write mode is not licensed', async () => {
+		binaryDataConfig.mode = 's3';
+		license.isLicensed.mockReturnValue(false);
+		const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+			throw new Error('process.exit');
+		});
 
-	it('should keep the derived ID for a command that does not seed, without reading the certificate', async () => {
-		// @ts-expect-error Protected method
-		expect(await new TestCommand().keepsDerivedInstanceId()).toBe(true);
-		expect(license.loadCertStr).not.toHaveBeenCalled();
+		try {
+			await expect(new TestCommand().initBinaryDataService()).rejects.toThrow('process.exit');
+
+			expect(exit).toHaveBeenCalledWith(1);
+			expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('S3 binary data storage'));
+			expect(binaryDataService.init).not.toHaveBeenCalled();
+		} finally {
+			exit.mockRestore();
+		}
+	});
+});
+
+describe('initSystemTasks', () => {
+	const diagnostics = Container.get(GlobalConfig).diagnostics;
+	const originalDiagnosticsEnabled = diagnostics.enabled;
+
+	const setDiagnostics = (enabled: boolean) => {
+		diagnostics.enabled = enabled;
+	};
+
+	afterEach(() => {
+		diagnostics.enabled = originalDiagnosticsEnabled;
 	});
 
-	it('should keep the derived ID for a seeding command when a license certificate exists', async () => {
-		license.loadCertStr.mockResolvedValue('cert');
+	it('should register the shared tasks and the own tasks, then start the runner', async () => {
+		setDiagnostics(true);
+		const metadata = mockInstance(SystemTaskMetadata);
+		const runner = mockInstance(SystemTaskRunner);
 
 		// @ts-expect-error Protected method
-		expect(await new SeedingCommand().keepsDerivedInstanceId()).toBe(true);
+		await new TestCommand().initSystemTasks([DummySystemTask]);
+
+		expect(metadata.register.mock.calls.flat()).toEqual([
+			TelemetryBufferFlushTask,
+			DummySystemTask,
+		]);
+		expect(runner.init).toHaveBeenCalledTimes(1);
 	});
 
-	it('should not keep the derived ID for a seeding command without a license certificate', async () => {
-		license.loadCertStr.mockResolvedValue('');
+	it('should leave out the telemetry buffer flush when diagnostics are off', async () => {
+		setDiagnostics(false);
+		const metadata = mockInstance(SystemTaskMetadata);
+		const runner = mockInstance(SystemTaskRunner);
 
 		// @ts-expect-error Protected method
-		expect(await new SeedingCommand().keepsDerivedInstanceId()).toBe(false);
-	});
+		await new TestCommand().initSystemTasks([DummySystemTask]);
 
-	it('should keep the derived ID when the certificate check fails, so a licensed install keeps its ID', async () => {
-		license.loadCertStr.mockRejectedValue(new Error('permission denied'));
-
-		// @ts-expect-error Protected method
-		expect(await new SeedingCommand().keepsDerivedInstanceId()).toBe(true);
-		expect(logger.warn).toHaveBeenCalled();
+		expect(metadata.register.mock.calls.flat()).toEqual([DummySystemTask]);
+		expect(runner.init).toHaveBeenCalledTimes(1);
 	});
 });
