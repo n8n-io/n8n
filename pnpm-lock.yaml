@@ -291,6 +291,7 @@ overrides:
   '@zone-eu/mailsplit@<5.4.15': 5.4.15
   fast-uri: 3.1.9
   source-map-js: 1.2.2
+<<<<<<< HEAD
   '@grpc/grpc-js@<1.13.6': 1.13.6
   sharp: 0.35.5
   jose@<6.2.9: 6.2.9
@@ -346,6 +347,36 @@ patchedDependencies:
   z-vue-scan:
     hash: bbd573be7e456224f369aafb4d66374523c4847964a4655a6a1654fd40e8b0f8
     path: patches/z-vue-scan.patch
+=======
+  '@grpc/grpc-js@<1.14.5': 1.14.5
+  prosemirror-view@<1.42.3: 1.42.3
+  '@icetee/ftp>xregexp': npm:empty-npm-package@1.0.0
+
+patchedDependencies:
+  '@chat-adapter/teams@4.37.0': af5fb1d38a2af55399bd8b6934e77348a9b061fec6177c101dd9d7a787ae8a6c
+  '@chat-adapter/whatsapp@4.37.0': 950356dafb986b5cc9bd53069f7653b47b790a60b3590495cf53392ea4df2de4
+  '@confluentinc/kafka-javascript@1.9.1': c597d3e3d9d6d0d33588b7dc1e88d55f270ba155721aad464bd7fb03e28f5003
+  '@icetee/ftp@0.3.15': 19c547038e6400d80f724f77c3fad97093f9233d7596bf2dba38d3e0adb7dab9
+  '@langchain/google-common@2.1.24': b50436a6c7b0a82d54472dff331ba1b42ab8b816995f83295eef2ee4b482a87d
+  '@langchain/openai@1.4.4': e16bcc93cf9037198faacf494fb81afba6e9abba749dc9a09c3abfb33e68d5c2
+  '@lezer/highlight': 97f85e6fe46f23015ea0dd420e33d584bc2dc71633910cf131321da31b27ca8c
+  '@types/express-serve-static-core@5.0.6': d602248fcd302cf5a794d1e85a411633ba9635ea5d566d6f2e0429c7ae0fa3eb
+  '@types/ws@8.18.1': 682b44b740be55e5d7018e6fe335880851dadf2524b6c723c9ed0c29cb2fa7fb
+  assert@2.1.0: a73271b303dca8c10a0c9caf77d2083b52032b6a887227563bee3ce3dbf5e9d2
+  bull@4.16.4: d4e8ad35f0bac2488cf42e41e5253450ed7e0ec41033b588b543f9c49ed635b0
+  element-plus@2.4.3: 95b9793afc4529bc887bf7dac437131975e133feb7152dce68aa4b3c9b648aff
+  ics: 163587ad2fa9bc787ed09cd5e958eace08b4aa8aaca651869e9434ba674e158d
+  imapflow@1.7.1: 9a2144a656c11ce1dbc8a0400e46e4fb575dc28be8b461e612cecf31be6f8025
+  lodash@4.18.1: 81ead1b07fc8efda87bd2724dbd876ab49f4a0aa03f96c3770060b2ea47d9e0b
+  minifaker: bc707e2c34a2464da2c9c93ead33e80fd9883a00434ef64907ddc45208a08b33
+  pdfjs-dist@5.4.296: e652436fd7a04798432ecfcf33f92fbe6ebedbc248af535faca00b8181aa936f
+  pkce-challenge@5.0.0: 651e785d0b7bbf5be9210e1e895c39a16dc3ce8a5a3843b4819565fb6e175b90
+  reka-ui@2.5.0: f1cec654cb01a5751dfc1de06604bb22f9518860ea9c72fb685e770509923a2f
+  v-code-diff: 21588de80e591bbc1e5a068d9bce311db5254686443652945d2c7887fdafe9d9
+  vue-tsc@2.2.8: e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f
+  vuedraggable@4.1.0: eaa2c80f80cdc4293b0f1c9c0410823960f839fc15f155c8cb23666d5950e049
+  z-vue-scan: bbd573be7e456224f369aafb4d66374523c4847964a4655a6a1654fd40e8b0f8
+>>>>>>> 2e049bb3 (chore: Remove xregexp from the FTP client (#40676))
 
 importers:
 
@@ -18352,9 +18383,6 @@ packages:
     resolution: {integrity: sha512-8O+m2N04SwLpGw/1Grz2HD8ejnWDV7M1dMPgKKuOjhYh5W9H4pel/+06kInohIdpS2FeSbL4i8ID8c4tpxwq9Q==}
     engines: {node: '>=0.6.0'}
 
-  xregexp@2.0.0:
-    resolution: {integrity: sha512-xl/50/Cf32VsGq/1R8jJE5ajH1yMCQkpmoS10QbFZWl2Oor4H0Me64Pu2yxvsRWK3m6soJbmGfzSR7BYmDcWAA==}
-
   xss@1.0.15:
     resolution: {integrity: sha512-FVdlVVC67WOIPvfOwhoMETV72f6GbW7aOabBC3WxN/oUdoEMDyLz4OgRv5/gck2ZeNqEQu+Tb0kloovXOfpYVg==}
     engines: {node: '>= 0.10.0'}
@@ -21904,10 +21932,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@icetee/ftp@0.3.15':
+  '@icetee/ftp@0.3.15(patch_hash=19c547038e6400d80f724f77c3fad97093f9233d7596bf2dba38d3e0adb7dab9)':
     dependencies:
       readable-stream: 1.1.14
-      xregexp: 2.0.0
+      xregexp: empty-npm-package@1.0.0
 
   '@iconify-json/mdi@1.1.63':
     dependencies:
@@ -34140,7 +34168,7 @@ snapshots:
 
   promise-ftp@1.3.5(promise-ftp-common@1.1.5):
     dependencies:
-      '@icetee/ftp': 0.3.15
+      '@icetee/ftp': 0.3.15(patch_hash=19c547038e6400d80f724f77c3fad97093f9233d7596bf2dba38d3e0adb7dab9)
       bluebird: 2.11.0
       promise-ftp-common: 1.1.5
 
@@ -37495,8 +37523,6 @@ snapshots:
   xpath@0.0.33: {}
 
   xpath@0.0.35: {}
-
-  xregexp@2.0.0: {}
 
   xss@1.0.15:
     dependencies:
