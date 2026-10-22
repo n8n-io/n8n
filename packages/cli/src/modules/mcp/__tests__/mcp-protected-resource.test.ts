@@ -31,11 +31,7 @@ import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.s
 import { ACTIVITY_LOG_TOOLS, INSTANCE_CONTEXT_TOOLS } from '../mcp-scopes';
 import { McpProtectedResource } from '../mcp-protected-resource';
 
-const makeGlobalConfig = ({
-	builderEnabled = true,
-	managedByEnv = false,
-	skillsHubEnabled = true,
-} = {}) =>
+const makeGlobalConfig = ({ builderEnabled = true, managedByEnv = false } = {}) =>
 	({
 		activityLog: { enabled: activityLogEnabled },
 		endpoints: { mcpBuilderEnabled: builderEnabled },
