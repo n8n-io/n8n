@@ -1,0 +1,71 @@
+---
+const examples = [
+  { name: "Spinner", kind: "spinner", wide: false },
+  { name: "Skeleton pulse", kind: "skeleton", wide: true },
+  { name: "Popover", kind: "popover", wide: false },
+  { name: "Collapsible content", kind: "collapsible", wide: true },
+  { name: "Fade in", kind: "fade-in", wide: true },
+  { name: "Fade out", kind: "fade-out", wide: false },
+];
+---
+
+<div class="motion-grid feature">
+  {examples.map(({ name, kind, wide }) => (
+    <section class:list={["motion-card", { wide }]}>
+      <header><span>{name}</span><button type="button" data-motion-play aria-label={`Play ${name.toLowerCase()} example`}>Play ↻</button></header>
+      <div class="stage">
+        <div class:list={["sample", kind]} data-motion-sample>
+          {kind === "skeleton" ? <><i /><i /><i /></> :
+            kind === "spinner" ? <span class="sr-only">Loading</span> :
+            kind === "popover" ? <><strong>Workflow options</strong><span>Duplicate workflow</span><span>Move to project</span></> :
+            kind === "collapsible" ? <><strong>Advanced settings</strong><span>Configure your workflow settings.</span></> :
+            <span>{kind === "fade-in" ? "Content entering" : "Content leaving"}</span>}
+        </div>
+      </div>
+    </section>
+  ))}
+</div>
+
+<script>
+  /** Use delegation so controls also work after Astro navigation. */
+  document.addEventListener("click", function playMotion(event) {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest("[data-motion-play]");
+    const sample = button?.closest(".motion-card")?.querySelector("[data-motion-sample]");
+    if (!(sample instanceof HTMLElement)) return;
+    sample.classList.remove("playing");
+    void sample.offsetWidth;
+    sample.classList.add("playing");
+  });
+</script>
+
+<style lang="scss">
+  @use "@n8n/design-system/css/mixins/motion.scss";
+
+  .motion-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-block: 24px; }
+  .motion-card { min-width: 0; border: 1px solid var(--border-color); border-radius: 24px; background: var(--background--surface); box-shadow: var(--shadow--xs); overflow: hidden; }
+  .wide { grid-column: span 2; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 20px; color: var(--text-color--subtle); font-size: 12px; }
+  button { border: 0; border-radius: 6px; padding: 8px; background: transparent; color: var(--text-color); font: inherit; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--color--primary); outline-offset: 2px; }
+  .stage { min-height: 200px; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .sample { color: var(--text-color); }
+  .spinner { width: 32px; height: 32px; border: 2px solid var(--border-color); border-top-color: var(--color--primary); border-radius: 50%; }
+  .skeleton { display: grid; gap: 12px; width: min(100%, 300px); }
+  .skeleton i { display: block; height: 14px; border-radius: 6px; background: var(--color--foreground); }
+  .skeleton i:nth-child(2) { width: 80%; }
+  .skeleton i:nth-child(3) { width: 56%; }
+  .popover, .collapsible, .fade-in, .fade-out { padding: 20px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--background--surface); box-shadow: var(--shadow--xs); }
+  .popover, .collapsible { display: grid; gap: 12px; font-size: 13px; }
+  .spinner.playing { @include motion.spin; animation-iteration-count: 3; }
+  .skeleton.playing i { @include motion.skeleton-pulse; animation-iteration-count: 3; }
+  .popover.playing { @include motion.popover-in; }
+  .collapsible.playing { @include motion.collapsible-slide-down; --reka-collapsible-content-height: 100px; overflow: hidden; }
+  .fade-in.playing { @include motion.fade-in; }
+  .fade-out.playing { @include motion.fade-out; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  @media (max-width: 640px) { .motion-grid { grid-template-columns: 1fr; } .wide { grid-column: auto; } }
+  @media (prefers-reduced-motion: reduce) {
+    .sample.playing, .skeleton.playing i { animation: none; }
+  }
+</style>

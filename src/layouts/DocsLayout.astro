@@ -1,0 +1,23 @@
+---
+import Layout from './Layout.astro';
+import TableOfContents from '../components/docs/TableOfContents.vue';
+import '../styles/docs.css';
+
+interface Props {
+  title?: string;
+  frontmatter?: { title: string; description?: string; disableToC?: boolean };
+  headings?: { depth: number; slug: string; text: string }[];
+}
+
+const { title, frontmatter, headings = [] } = Astro.props;
+const pageTitle = title ?? frontmatter?.title ?? 'Overview';
+
+---
+<Layout title={pageTitle} description={frontmatter?.description}>
+  {!frontmatter?.disableToC && headings.length > 0 && (
+    <TableOfContents slot="toc" headings={headings} client:load />
+  )}
+  <div class="docs-shell docs-prose">
+    <slot />
+  </div>
+</Layout>

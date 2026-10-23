@@ -1,0 +1,72 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Button
+---
+
+import ButtonDemo from "../../components/demos/Button/ButtonDemo.vue";
+import ButtonDemoVariants from "../../components/demos/Button/ButtonDemoVariants.vue";
+import ButtonDemoSizes from "../../components/demos/Button/ButtonDemoSizes.vue";
+import ButtonDemoWithIcon from "../../components/demos/Button/ButtonDemoWithIcon.vue";
+import ButtonDemoIconOnly from "../../components/demos/Button/ButtonDemoIconOnly.vue";
+import ButtonDemoLoading from "../../components/demos/Button/ButtonDemoLoading.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import CodeBlock from "../../components/docs/CodeBlock.astro";
+
+# Button
+
+Use a button to start an action. Give it a short label that explains the result.
+
+<CodeExample code="ButtonDemo">
+  <ButtonDemo client:visible />
+</CodeExample>
+
+## Usage
+
+<CodeBlock
+  lang="vue"
+  code={
+    '<script setup lang="ts">\nimport { N8nButton } from \'@n8n/design-system\';\n</script>\n\n<template>\n  <N8nButton variant="brand" label="Run workflow" />\n</template>'
+  }
+/>
+
+## Examples
+
+### Variants
+
+Use `brand` for the main action on a page.
+
+<CodeExample code="ButtonDemoVariants">
+  <ButtonDemoVariants client:visible />
+</CodeExample>
+
+## Sizes
+
+Choose a size that fits the surrounding controls.
+
+<CodeExample code="ButtonDemoSizes">
+  <ButtonDemoSizes client:visible />
+</CodeExample>
+
+## With icon
+
+Use an icon to help explain the action.
+
+<CodeExample code="ButtonDemoWithIcon">
+  <ButtonDemoWithIcon client:visible />
+</CodeExample>
+
+### Icon only
+
+Give icon-only buttons an accessible label with `aria-label`.
+
+<CodeExample code="ButtonDemoIconOnly">
+  <ButtonDemoIconOnly client:visible />
+</CodeExample>
+
+## Loading
+
+Use `loading` while an action is in progress.
+
+<CodeExample code="ButtonDemoLoading">
+  <ButtonDemoLoading client:visible />
+</CodeExample>

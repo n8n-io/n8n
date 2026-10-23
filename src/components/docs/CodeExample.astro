@@ -1,0 +1,74 @@
+---
+import CodeBlock from "./CodeBlock.astro";
+
+const componentSources = import.meta.glob("../demos/**/*.vue", {
+  eager: true,
+  query: "?raw",
+  import: "default",
+}) as Record<string, string>;
+
+const {  code, lang = "vue", } = Astro.props;
+
+let resolvedCode = "";
+
+if (code) {
+  /** Match the code component name and keep its complete Vue source. */
+  let found = false;
+  for (const [path, source] of Object.entries(componentSources)) {
+    const componentName = path.split("/").pop()?.replace(/\.vue$/, "");
+    if (componentName === code) {
+      resolvedCode = source;
+      found = true;
+      break;
+    }
+  }
+  if (!found) {
+    resolvedCode = `// Could not find demo "${code}" in any demo file`;
+    console.warn(`[ComponentExample] Could not find demo "${code}" in any demo file`);
+  }
+}
+
+---
+
+<div class="code-example">
+<div class="not-prose code-example--demo">
+  <slot />
+</div>
+<div class="code-example--code">
+  <CodeBlock code={resolvedCode} lang={lang} variant="ghost" />
+</div>
+</div>
+
+<style lang="scss">
+.code-example {
+  display:flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items:center;
+  border:1px solid var(--border-color);
+  background-clip:padding-box;
+  box-shadow:var(--shadow--xs);
+  border-radius:var(--radius--md);
+  overflow:hidden;
+}
+.code-example--demo {
+  flex:1;
+  width:100%;
+  min-width:0;
+  padding:var(--spacing--xl);
+  max-height:480px;
+  display:grid;
+  place-items:center;
+  background-color:var(--background--subtle);
+}
+.code-example--code {
+  flex:1;
+  width:100%;
+  border-top:1px solid var(--border-color);
+
+  :global(.code-block) {
+    margin-block-start:0 !important;
+  }
+}
+
+</style>

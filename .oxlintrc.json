@@ -1,0 +1,13 @@
+{
+  "plugins": [
+    "typescript",
+    "vue"
+  ],
+  "categories": {
+    "correctness": "error"
+  },
+  "ignorePatterns": [
+    "dist/**",
+    ".astro/**"
+  ]
+}
