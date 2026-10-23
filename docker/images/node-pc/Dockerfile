@@ -125,3 +125,22 @@ FROM base AS dev
 # up this build's defines (e.g. pointer compression), never against downloaded
 # stock headers.
 ENV npm_config_nodedir=/usr/local
+
+# ---------------------------------------------------------------------------
+
+# `n8nio/base:26.x` with one change, namely the stock Node files (node, npm,
+# npx) are swapped for the pointer-compressed build's files.
+# Pinned to a multi-arch index digest (linux/amd64 + linux/arm64) for reproducible builds.
+# Bump the tag and digest together when updating.
+FROM n8nio/base:26.12.1@sha256:4f98092ca321cc3395c056791013c2ad0469305d1734c031fc5bcb50afe5513a AS runtime
+
+RUN rm -f /usr/bin/node /usr/bin/nodejs /usr/bin/npm /usr/bin/npx /usr/local/bin/node
+COPY --from=builder /node-install/usr/local /usr/local
+COPY docker/images/node-pc/check-v8-patches.js /tmp/check-v8-patches.js
+RUN node --version \
+    && node /tmp/check-v8-patches.js && rm /tmp/check-v8-patches.js
+
+# The compiled build lives at /usr/local/bin, which is what the cloud launch
+# and AppArmor profile expect. Keep the stock /usr/bin path working for
+# anything that references it.
+RUN ln -sf /usr/local/bin/node /usr/bin/node
