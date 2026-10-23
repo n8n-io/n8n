@@ -1,0 +1,33 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: IconPicker
+---
+
+import IconPickerDemo from "../../components/demos/IconPicker/IconPickerDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+
+# IconPicker
+
+Let users choose an icon or emoji for a project.
+
+<CodeExample code="IconPickerDemo">
+  <IconPickerDemo client:only="vue" />
+</CodeExample>
+
+
+## Usage
+
+Import `N8nIconPicker` and the `IconOrEmoji` type from `@n8n/design-system`. Bind an object with `type: 'icon'` and an icon name, or `type: 'emoji'` and an emoji, through `v-model`. Use `button-tooltip` to explain the action. Set `icons-only` when emojis are not allowed.
+
+```vue
+<script setup lang="ts">
+import { ref } from 'vue';
+import { N8nIconPicker, type IconOrEmoji } from '@n8n/design-system';
+
+const icon = ref<IconOrEmoji>({ type: 'icon', value: 'smile' });
+</script>
+
+<template>
+  <N8nIconPicker v-model="icon" button-tooltip="Select a project icon" />
+</template>
+```

@@ -1,0 +1,34 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Card
+---
+
+import CardDemo from "../../components/demos/Card/CardDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+
+# Card
+
+Group related workflow details on one surface.
+
+<CodeExample code="CardDemo">
+  <CardDemo client:only="vue" />
+</CodeExample>
+
+
+## Usage
+
+Import `N8nCard` from `@n8n/design-system`. Put the main content in the default slot. Use the `header` slot for a title and the `footer` slot for supporting details. Keep the card static unless it has an action.
+
+```vue
+<script setup lang="ts">
+import { N8nCard } from '@n8n/design-system';
+</script>
+
+<template>
+  <N8nCard>
+    <template #header><strong>Daily sales report</strong></template>
+    <p>Send a summary of new orders to the sales team each morning.</p>
+    <template #footer>Runs every day at 09:00</template>
+  </N8nCard>
+</template>
+```

@@ -1,0 +1,33 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Switch
+---
+
+import SwitchDemo from '../../components/demos/Switch/SwitchDemo.vue';
+import CodeExample from '../../components/docs/CodeExample.astro';
+
+# Switch
+
+Use a switch to turn a setting on or off.
+
+<CodeExample code="SwitchDemo">
+  <SwitchDemo client:only="vue" />
+</CodeExample>
+
+
+## Usage
+
+Import `N8nSwitch` from `@n8n/design-system`. Bind a boolean with `v-model` and give the setting a clear `label`. Use `disabled` when the setting is not available.
+
+```vue
+<script setup lang="ts">
+import { ref } from 'vue';
+import { N8nSwitch } from '@n8n/design-system';
+
+const enabled = ref(false);
+</script>
+
+<template>
+  <N8nSwitch v-model="enabled" label="Send email on failure" />
+</template>
+```

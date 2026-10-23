@@ -188,7 +188,7 @@ onUnmounted(() => {
   top: 50%;
   translate: 0 -50%;
   width: 16rem;
-  aspect-ratio: 1;
+  max-height: 70vh;
   overflow-y: auto;
   border: 1px solid var(--border-color);
   background-clip: padding-box;

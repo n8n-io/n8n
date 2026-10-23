@@ -1,10 +1,11 @@
 ---
 import { Code } from "astro:components";
+import CopyButton from "./CopyButton.astro";
 
 interface Props {
   code: string;
   variant?:"ghost" | "contained"
-  lang?: "vue" | "ts" | "js" | "bash" | "css" | "json";
+  lang?: string;
 }
 
 /** Use design-system colors at runtime so the site theme controls the palette. */
@@ -31,73 +32,16 @@ const n8nTheme = {
 const { code, lang = "vue", variant = "contained" } = Astro.props;
 ---
 
-<div class:list={["not-prose", "code-block", { "code-block--contained": variant === "contained" }]}>
+<div data-copy-container class:list={["not-prose", "code-block", { "code-block--contained": variant === "contained" }]}>
   <Code
     code={code}
     lang={lang}
     theme={n8nTheme}
   />
-  <button
-    type="button"
-    class="code-block-copy-btn"
-    aria-label="Copy code to clipboard"
-  >
-    <svg class="code-block-copy-btn__icon--check" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M15.56 3.25 6 12.81.44 7.25 1.5 6.19l4.5 4.5 8.5-8.5z"/></svg>
-    <svg class="code-block-copy-btn__icon--copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M11.5 15H1V4.5h10.5zm-9-1.5H10V6H2.5zm12.5-2h-1.5v-9h-9V1H15z"/></svg>
-  </button>
+  <div class="code-block-copy"><CopyButton text={code} label="Copy code to clipboard" /></div>
 </div>
 
-<script>
-const resetTimers = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>();
-const pendingCopies = new WeakSet<HTMLButtonElement>();
 
-function resetState(button: HTMLButtonElement) {
-  button.removeAttribute("data-copied");
-  button.setAttribute("aria-label", "Copy code to clipboard");
-}
-
-async function copyCode(event: MouseEvent) {
-  if (!(event.target instanceof Element)) return;
-
-  const button = event.target.closest<HTMLButtonElement>(".code-block-copy-btn");
-  const code = button?.closest(".code-block")?.querySelector("pre code");
-  if (!button || !code || pendingCopies.has(button)) return;
-
-  pendingCopies.add(button);
-  clearTimeout(resetTimers.get(button));
-  resetTimers.delete(button);
-
-  try {
-    await navigator.clipboard.writeText(code.textContent ?? "");
-    if (!button.isConnected) return;
-    button.setAttribute("data-copied", "");
-    button.setAttribute("aria-label", "Copied to clipboard");
-  } catch {
-    if (!button.isConnected) return;
-    resetState(button);
-    button.setAttribute("aria-label", "Copy failed. Try again.");
-  } finally {
-    pendingCopies.delete(button);
-  }
-
-  resetTimers.set(button, setTimeout(() => {
-    resetState(button);
-    resetTimers.delete(button);
-  }, 2000));
-}
-
-function clearCopyStates() {
-  for (const [button, timer] of resetTimers) {
-    clearTimeout(timer);
-    resetState(button);
-  }
-  resetTimers.clear();
-}
-
-/** Delegation also handles code blocks added by Astro navigation. */
-document.addEventListener("click", copyCode);
-document.addEventListener("astro:before-swap", clearCopyStates);
-</script>
 
 <style lang="scss">
 /** Darker palette steps keep syntax readable on the light surface. */
@@ -123,44 +67,10 @@ document.addEventListener("astro:before-swap", clearCopyStates);
   display: block;
   position: relative;
 }
-.code-block-copy-btn {
+.code-block-copy {
   position: absolute;
   top: var(--spacing--xs);
   right: var(--spacing--xs);
-  display: grid;
-  place-items: center;
-  width: var(--spacing--xl);
-  height: var(--spacing--xl);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius--md);
-  background: transparent;
-  cursor: pointer;
-  opacity: 0;
-  color:var(--text-color);
-}
-.code-block:hover .code-block-copy-btn,
-.code-block:focus-within .code-block-copy-btn {
-  opacity: 1;
-}
-.code-block-copy-btn:hover {
-  background: var(--background--subtle);
-}
-.code-block-copy-btn:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-.code-block-copy-btn__icon--check,
-.code-block-copy-btn[data-copied] .code-block-copy-btn__icon--copy {
-  display: none;
-}
-.code-block-copy-btn[data-copied] .code-block-copy-btn__icon--check {
-  display: block;
-}
-@media (hover: none) {
-  .code-block-copy-btn {
-    opacity: 1;
-  }
 }
 .code-block :global(pre.astro-code),
 .code-block :global(pre.astro-code code) {

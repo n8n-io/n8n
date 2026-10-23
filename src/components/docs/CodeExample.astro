@@ -1,32 +1,14 @@
 ---
 import CodeBlock from "./CodeBlock.astro";
+import { getDemoSource } from "../../lib/demo-sources";
 
-const componentSources = import.meta.glob("../demos/**/*.vue", {
-  eager: true,
-  query: "?raw",
-  import: "default",
-}) as Record<string, string>;
-
-const {  code, lang = "vue", } = Astro.props;
-
-let resolvedCode = "";
-
-if (code) {
-  /** Match the code component name and keep its complete Vue source. */
-  let found = false;
-  for (const [path, source] of Object.entries(componentSources)) {
-    const componentName = path.split("/").pop()?.replace(/\.vue$/, "");
-    if (componentName === code) {
-      resolvedCode = source;
-      found = true;
-      break;
-    }
-  }
-  if (!found) {
-    resolvedCode = `// Could not find demo "${code}" in any demo file`;
-    console.warn(`[ComponentExample] Could not find demo "${code}" in any demo file`);
-  }
+interface Props {
+  code?: string;
+  lang?: string;
 }
+
+const { code, lang = "vue" } = Astro.props;
+const resolvedCode = code ? getDemoSource(code) : "";
 
 ---
 

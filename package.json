@@ -19,16 +19,24 @@
     "check": "pnpm lint && pnpm format:check && pnpm typecheck"
   },
   "dependencies": {
+    "@astrojs/markdown-remark": "^7.3.4",
     "@astrojs/mdx": "^8.1.0",
     "@astrojs/vue": "^7.1.1",
     "@n8n/design-system": "beta",
     "@vue/language-core": "^3.3.13",
     "astro": "^7.4.1",
+    "remark-frontmatter": "^5.0.0",
+    "remark-gfm": "^4.0.1",
+    "remark-mdx": "^3.1.1",
+    "remark-parse": "^11.0.0",
+    "remark-stringify": "^11.0.0",
+    "unified": "^11.0.5",
     "vue": "^3.5.44",
     "vue-router": "^4.6.4"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.11",
+    "@types/mdast": "^4.0.4",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "oxfmt": "^0.74.0",
     "oxlint": "^1.89.0",

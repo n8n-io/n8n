@@ -1,0 +1,32 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Collapsible
+---
+
+import CollapsibleDemo from "../../components/demos/Collapsible/CollapsibleDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+
+# Collapsible
+
+Use N8nCollapsiblePanel to show or hide related details.
+
+<CodeExample code="CollapsibleDemo">
+  <CollapsibleDemo client:only="vue" />
+</CodeExample>
+
+## Usage
+
+```vue
+<script setup lang="ts">
+import { ref } from 'vue';
+import { N8nCollapsiblePanel } from '@n8n/design-system';
+
+const open = ref(false);
+</script>
+
+<template>
+  <N8nCollapsiblePanel v-model="open" title="Execution details">
+    <p>This workflow ran successfully and processed 12 items.</p>
+  </N8nCollapsiblePanel>
+</template>
+```

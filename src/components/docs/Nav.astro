@@ -1,5 +1,6 @@
 ---
 import { N8nLogo } from "@n8n/design-system";
+import ThemeToggle from "./ThemeToggle.vue";
 
 type Group = "foundations" | "components";
 
@@ -27,7 +28,8 @@ const groupedLinks: Link[] = Object.entries(groupedPages)
 const DOC_LINKS: Link[] = [
   ...groupedLinks,
   { href: "/", label: "Introduction" },
-  { href: "/skills/", label: "Skills" },
+  { href: "/agents/", label: "Agents" },
+  { href: "/figma/", label: "Figma" },
   { href: "/changelog/", label: "Changelog" },
 ];
 
@@ -41,7 +43,10 @@ const pathname = Astro.url.pathname.replace(/\/$/, "") || "/";
 ---
 
 <nav>
-  <N8nLogo client:load />
+  <div class="nav-header">
+    <N8nLogo client:load />
+    <ThemeToggle client:load />
+  </div>
   {linkGroups.map((group) => (
     <ul aria-label={group.label}>
       {group.label && <li><span>{group.label}</span></li>}
@@ -71,6 +76,14 @@ const pathname = Astro.url.pathname.replace(/\/$/, "") || "/";
     flex-direction:column;
     gap:var(--spacing--lg);
   }
+  .nav-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    gap: var(--spacing--2xs);
+  }
+
   ul {
     width:100%;
     min-width:0;

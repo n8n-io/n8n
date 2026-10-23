@@ -1,0 +1,27 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Avatar
+---
+
+import AvatarDemo from "../../components/demos/Avatar/AvatarDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+
+# Avatar
+
+Use an avatar to identify a person by their initials.
+
+<CodeExample code="AvatarDemo">
+  <AvatarDemo client:only="vue" />
+</CodeExample>
+
+## Usage
+
+```vue
+<script setup lang="ts">
+import { N8nAvatar } from '@n8n/design-system';
+</script>
+
+<template>
+  <N8nAvatar first-name="Alex" last-name="Morgan" size="medium" />
+</template>
+```

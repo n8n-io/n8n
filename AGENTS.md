@@ -19,5 +19,6 @@ pnpm lint
 - Use tokens from `@n8n/design-system` over hard-coded values
 - Use mixins from `@n8n/design-system` for utilities (e.g focus, scroll mask, truncate)
 - Server-side Astro code imports `lib/component-registry.ts`.
-- Choose hydration by behavior: client:visible for ordinary demos, client:load for immediately interactive UI, and client:only="vue" only for known SSR mismatches.
+- Choose hydration by behavior: client:only="vue" for demos, client:visible for docs components.
 - View transitions persist parts of the page shell. Browser state that follows navigation must listen for Astro lifecycle events.
+- When adding new components use `src/pages/components/_template.mdx` as the starting point

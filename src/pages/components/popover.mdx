@@ -1,0 +1,46 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Popover
+---
+
+import PopoverDemo from '../../components/demos/Popover/PopoverDemo.vue';
+import CodeExample from '../../components/docs/CodeExample.astro';
+
+# Popover
+
+Use a popover to show details next to a control.
+
+<CodeExample code="PopoverDemo">
+  <PopoverDemo client:only="vue" />
+</CodeExample>
+
+
+## Usage
+
+Import `N8nPopover` from `@n8n/design-system`. Put the control in the `trigger` slot and the details in the `content` slot. The content slot provides a `close` function. Use `v-model:open` when you need to control the open state.
+
+```vue
+<script setup lang="ts">
+import { N8nButton, N8nPopover } from '@n8n/design-system';
+</script>
+
+<template>
+  <N8nPopover>
+    <template #trigger>
+      <N8nButton label="Schedule details" />
+    </template>
+    <template #content="{ close }">
+      <div class="details">
+        <p>This workflow runs every day at 09:00 UTC.</p>
+        <N8nButton label="Got it" @click="close" />
+      </div>
+    </template>
+  </N8nPopover>
+</template>
+
+<style scoped>
+.details {
+  padding: var(--spacing--sm);
+}
+</style>
+```

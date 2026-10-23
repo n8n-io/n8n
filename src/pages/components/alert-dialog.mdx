@@ -1,0 +1,38 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: AlertDialog
+---
+
+import AlertDialogDemo from "../../components/demos/AlertDialog/AlertDialogDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+
+# AlertDialog
+
+Ask for confirmation before you save a change.
+
+<CodeExample code="AlertDialogDemo">
+  <AlertDialogDemo client:only="vue" />
+</CodeExample>
+
+## Usage
+
+```vue
+<script setup lang="ts">
+import { ref } from 'vue';
+import { N8nAlertDialog, N8nButton } from '@n8n/design-system';
+
+const open = ref(false);
+const saved = ref(false);
+
+function save() {
+  saved.value = true;
+  open.value = false;
+}
+</script>
+
+<template>
+  <N8nButton label="Save changes" @click="open = true" />
+  <N8nAlertDialog v-model:open="open" title="Save changes?" description="Your workflow settings will be saved." action-label="Save" @action="save" />
+  <p v-if="saved" role="status">Changes saved.</p>
+</template>
+```

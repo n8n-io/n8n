@@ -1,0 +1,44 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Component
+---
+
+/** AGENT: Create component demos and import them here **/
+import ComponentDemo from "../../components/demos/ComponentDemo/ComponentDemo.vue"
+/** AGENT: Create component demos and import them here **/
+
+import CodeExample from "../../components/docs/CodeExample.astro";
+import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
+
+# Component
+
+Describe the component in a sentence
+
+<CodeExample code="ComponentDemo">
+  <ComponentDemo client:only="vue" />
+</CodeExample>
+
+## Usage
+
+```vue
+<script setup lang="ts">
+import { Component } from '@n8n/design-system';
+</script>
+
+<template>
+  <Component />
+</template>
+```
+
+## Examples
+
+Show examples such as variants or configurations
+
+<MarkdownOnly>
+
+## Guidance for agents
+
+Add a verified repository and file path for a useful example of this component.
+Explain which behavior the example demonstrates.
+
+</MarkdownOnly>

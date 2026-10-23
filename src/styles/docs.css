@@ -32,7 +32,7 @@ aside {
     flex-direction: column;
     padding: var(--spacing--sm);
     padding-block-end: var(--spacing--2xs);
-    padding-block-start: var(--spacing--lg);
+    padding-block-start: var(--spacing--md);
   }
 }
 
@@ -86,7 +86,7 @@ main {
   --popout: minmax(0, 2rem);
   --feature: minmax(0, 5rem);
 
-  padding-block: var(--spacing--2xl);
+  padding-block: var(--spacing--3xl);
   display: grid;
   grid-template-columns:
     [full-start] var(--full)
@@ -96,22 +96,12 @@ main {
     var(--popout) [popout-end]
     var(--feature) [feature-end]
     var(--full) [full-end];
-
-  @media (width >= 48rem) {
-    padding-block: var(--spacing--3xl) var(--spacing--2xl);
-  }
 }
 /** Astro island wrappers do not create a box, so place their children too. */
 .docs-shell > *,
 .docs-shell > astro-island > * {
   grid-column: content;
   min-width: 0;
-}
-.docs-shell > .docs-demo,
-.docs-shell > pre.astro-code,
-.docs-shell > astro-island > .docs-demo,
-.docs-shell > astro-island > pre.astro-code {
-  grid-column: popout;
 }
 .docs-shell > .feature,
 .docs-shell > astro-island > .feature {
@@ -270,9 +260,7 @@ main {
   }
 
   /** Give code blocks and demos spacing without applying prose styles inside them. */
-  :where(.code-block, .code-example, .docs-demo):not(
-    :where(.not-prose *, astro-island *)
-  ) {
+  :where(.code-block, .code-example, .docs-demo):not(:where(.not-prose *)) {
     margin-block-start: var(--docs-flow);
   }
 
@@ -288,16 +276,6 @@ main {
   }
 }
 
-.docs-demo {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing--sm);
-  flex-wrap: wrap;
-  padding: var(--spacing--sm);
-  border: 1px solid var(--docs-border);
-  border-radius: var(--radius);
-  background: var(--background--surface);
-}
 .docs-skip {
   position: absolute;
   top: -100px;

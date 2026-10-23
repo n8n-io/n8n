@@ -26,6 +26,35 @@ pnpm check
 
 Oxfmt and Oxlint only cover their supported file formats; they do not replace Astro and Vue template diagnostics.
 
+## Markdown component pages
+
+Each public `src/pages/components/*.mdx` page also has a Markdown URL:
+`/components/button.md`, for example. Files whose names start with `_` are excluded.
+
+The Markdown route preserves prose and usage code blocks. Each `CodeExample` becomes
+a fenced Vue code block with the complete source of its named demo. The live demo
+inside the wrapper is ignored.
+
+To add guidance that appears only on the Markdown route, import `MarkdownOnly`:
+
+```mdx
+import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
+
+<MarkdownOnly>
+
+## Guidance for agents
+
+Read `path/to/example.vue` in the `owner/repository` repository for an example
+of loading and disabled states. Replace this path with a verified reference.
+
+</MarkdownOnly>
+```
+
+The HTML page does not include this content. The content must still be valid MDX.
+Page-level imports and frontmatter are omitted from Markdown; imports inside
+fenced code blocks are retained. Unsupported MDX elements and expressions cause
+an error rather than silently losing content.
+
 ## Structure
 
 ```text

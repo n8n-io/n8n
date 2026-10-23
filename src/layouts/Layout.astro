@@ -1,6 +1,5 @@
 ---
 import Nav from '../components/docs/Nav.astro';
-import ThemeToggle from '../components/docs/ThemeToggle.vue';
 import '../styles/global.css';
 
 interface Props {
@@ -38,7 +37,6 @@ const {
     </script>
     <aside>
       <Nav />
-      <ThemeToggle client:load />
     </aside>
     <main>
       <slot name="toc" />
