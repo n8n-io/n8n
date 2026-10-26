@@ -1,6 +1,7 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Component
+cssVariables: []
 ---
 
 /** AGENT: Create component demos and import them here **/
@@ -9,6 +10,7 @@ import ComponentDemo from "../../components/demos/ComponentDemo/ComponentDemo.vu
 
 import CodeExample from "../../components/docs/CodeExample.astro";
 import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
+import RefTable from "../../components/docs/RefTable.astro";
 
 # Component
 
@@ -34,11 +36,39 @@ import { Component } from '@n8n/design-system';
 
 Show examples such as variants or configurations
 
+## API reference
+
+<RefTable component="N8nComponent" cssVariables={frontmatter.cssVariables} />
+
 <MarkdownOnly>
 
 ## Guidance for agents
 
 Add a verified repository and file path for a useful example of this component.
 Explain which behavior the example demonstrates.
+
+Replace `N8nComponent` in `RefTable` with the exact component export name from
+`src/data/manifest.mock.json`, such as `N8nButton`. One `RefTable` shows props,
+emits, slots, and public CSS variables. Empty groups are hidden. Do not add
+separate tables for each group.
+
+Author public CSS variables in this page's YAML frontmatter, not in the manifest.
+Set `cssVariables` to a list of entries with `name` and `description` fields, or
+use `cssVariables: []` when none are needed. For example:
+
+```yaml
+cssVariables:
+  - name: --component--color
+    description: Component text color.
+```
+
+Pass the list with `cssVariables={frontmatter.cssVariables}`. The variables table
+shows only Name and Description. Markdown export reads YAML and does not run
+expressions; this exact frontmatter reference is the supported attribute value.
+
+For a page with multiple components, add a `RefTable` for each export. Use a
+unique `id` if the same export appears more than once on the page. Pass
+`cssVariables={frontmatter.cssVariables}` only to the table that needs the page's
+list. Omit the attribute from other tables to keep their variables groups empty.
 
 </MarkdownOnly>

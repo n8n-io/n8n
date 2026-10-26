@@ -1,6 +1,17 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Button
+cssVariables:
+  - name: --button--color--background
+    description: Button background color.
+  - name: --button--color
+    description: Button text color.
+  - name: --button--height
+    description: Button height for the medium size.
+  - name: --button--padding
+    description: Button padding for the medium size.
+  - name: --button--radius
+    description: Button corner radius for the medium size.
 source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nButton
 ---
 
@@ -11,6 +22,7 @@ import ButtonDemoWithIcon from "../../components/demos/Button/ButtonDemoWithIcon
 import ButtonDemoIconOnly from "../../components/demos/Button/ButtonDemoIconOnly.vue";
 import ButtonDemoLoading from "../../components/demos/Button/ButtonDemoLoading.vue";
 import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
 
 # Button
 
@@ -73,3 +85,7 @@ Use `loading` while an action is in progress.
 <CodeExample code="ButtonDemoLoading">
   <ButtonDemoLoading client:only="vue" />
 </CodeExample>
+
+## API reference
+
+<RefTable component="N8nButton" cssVariables={frontmatter.cssVariables} />
