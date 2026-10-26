@@ -3,4 +3,47 @@ layout: ../../layouts/DocsLayout.astro
 title: Colour
 ---
 
+import ColourDemo from '../../components/docs/ColourDemo.astro';
+import ColourDemoSmall from '../../components/docs/ColourDemoSmall.astro';
+import {
+  brandColours,
+  uiColours,
+  textColours,
+  iconColours,
+  statusColours,
+  nodesColours,
+} from '../../components/docs/colour-tokens';
+
 # Colour
+
+Use colour tokens instead of fixed colour values. The swatches show the current theme. Use the copy button to copy a token name.
+
+## Brand
+
+<ColourDemo colours={brandColours} label="Brand colour tokens" />
+
+## UI
+
+Background and border colours for interface surfaces and states.
+
+<ColourDemo colours={uiColours} label="UI background and border colour tokens" />
+
+## Text
+
+<ColourDemo colours={textColours} label="Text colour tokens" />
+
+## Icon
+
+<ColourDemo colours={iconColours} label="Icon colour tokens" />
+
+## Status
+
+Background, border, text, and icon colours for success, warning, danger, and information states.
+
+<ColourDemo colours={statusColours} label="Status colour tokens" />
+
+## Nodes
+
+Click a swatch to copy its token.
+
+<ColourDemoSmall colours={nodesColours} label="Node colour tokens" />

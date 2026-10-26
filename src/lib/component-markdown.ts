@@ -17,7 +17,13 @@ const processor = unified()
 /** Convert MDX nodes without evaluating imports, expressions, or demos. */
 function convertNodes(nodes: RootContent[]): RootContent[] {
   return nodes.flatMap((node): RootContent[] => {
-    if (node.type === "yaml" || node.type === "mdxjsEsm") {
+    if (node.type === "yaml") {
+      const source = node.value.match(/^source: .+$/m)?.[0];
+
+      return source ? [{ type: "yaml", value: source }] : [];
+    }
+
+    if (node.type === "mdxjsEsm") {
       return [];
     }
 

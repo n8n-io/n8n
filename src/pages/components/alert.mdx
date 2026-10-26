@@ -1,6 +1,7 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Alert
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nAlert
 ---
 
 import AlertDemo from "../../components/demos/Alert/AlertDemo.vue";
@@ -14,14 +15,11 @@ Show a contextual message and explain what the user can do next.
   <AlertDemo client:only="vue" />
 </CodeExample>
 
-
 ## Usage
-
-Import `N8nAlert` from `@n8n/design-system`. Set `type` to `info`, `success`, `warning`, or `error`. Use `title` for a short summary and `description` for supporting details. Set `show-icon` to help identify the message type without color alone.
 
 ```vue
 <script setup lang="ts">
-import { N8nAlert } from '@n8n/design-system';
+import { N8nAlert } from "@n8n/design-system";
 </script>
 
 <template>
@@ -33,3 +31,5 @@ import { N8nAlert } from '@n8n/design-system';
   />
 </template>
 ```
+
+Set `type` to `info`, `success`, `warning`, or `error`. Use `title` for a short summary and `description` for supporting details. Set `show-icon` to help identify the message type without color alone.

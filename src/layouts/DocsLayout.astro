@@ -6,14 +6,14 @@ import '../styles/docs.css';
 
 interface Props {
   title?: string;
-  frontmatter?: { title: string; description?: string; disableToC?: boolean };
+  frontmatter?: { title: string; description?: string; source?: string; disableToC?: boolean };
   headings?: { depth: number; slug: string; text: string }[];
 }
 
 const { title, frontmatter, headings = [] } = Astro.props;
 const pageTitle = title ?? frontmatter?.title ?? 'Overview';
 const pagePath = Astro.url.pathname.replace(/\/$/, '');
-const hasMarkdown = /^\/components\/[^/]+$/.test(pagePath);
+const hasMarkdown = /^\/(components|foundations)\/[^/]+$/.test(pagePath);
 
 ---
 <Layout title={pageTitle} description={frontmatter?.description}>
@@ -24,7 +24,7 @@ const hasMarkdown = /^\/components\/[^/]+$/.test(pagePath);
     <slot />
     {hasMarkdown && (
       <div class="docs-page-actions">
-        <CopyPage markdownUrl={`${pagePath}.md`} client:visible />
+        <CopyPage markdownUrl={`${pagePath}.md`} sourceUrl={pagePath.startsWith("/components/") ? frontmatter?.source : undefined} client:visible />
       </div>
     )}
   </div>

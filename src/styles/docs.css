@@ -3,6 +3,15 @@
   --docs-accent: var(--color--primary);
   --docs-border: var(--border-color);
 }
+
+*,
+*::after,
+*::before {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-color) transparent;
+}
+
 ::selection {
   background-color: light-dark(
     color-mix(in oklch, var(--background--brand) 30%, transparent),
@@ -14,6 +23,7 @@ body {
   display: flex;
   min-width: 0;
   min-height: 100dvh;
+  overflow: hidden;
   line-height: 1.5;
   margin: 0;
   background: light-dark(var(--background--subtle), var(--color--neutral-950));
@@ -26,6 +36,7 @@ body {
 aside {
   display: none;
   width: min(18rem, 33vw);
+  overflow-y: scroll;
 
   @media (width >= 48rem) {
     display: flex;
@@ -44,18 +55,19 @@ main {
   min-height: 0;
   min-width: 0;
   flex: 1;
-  margin: var(--spacing--2xs);
+  /*margin: var(--spacing--2xs);
   border: 1px solid var(--border-color--subtle);
   background-clip: padding-box;
   box-shadow: var(--shadow--xs);
-  border-radius: var(--radius--lg);
+  border-radius: var(--radius--lg);*/
   background-color: light-dark(
     color-mix(in oklch, var(--color--neutral-white), black 1%),
     color-mix(in oklch, var(--color--neutral-950), white 2%)
   );
 
   @media (width >= 48rem) {
-    margin-inline-start: 0;
+    border-inline-start: 1px solid var(--border-color--subtle);
+    background-clip: padding-box;
   }
 
   .main-inner {
@@ -82,7 +94,7 @@ main {
 .docs-shell {
   --gap: clamp(1rem, 6vw, 3rem);
   --full: minmax(var(--gap), 1fr);
-  --content: min(48rem, 100% - var(--gap) * 2);
+  --content: min(42rem, 100% - var(--gap) * 2);
   --popout: minmax(0, 2rem);
   --feature: minmax(0, 5rem);
 
@@ -112,16 +124,16 @@ main {
   grid-column: full;
 }
 
-/** Keep prose rules out of opt-out sections and interactive component demos. */
 .docs-prose {
-  --docs-flow: 1.25em;
+  --docs-flow: 1.25rem;
+  text-wrap: pretty;
   color: color-mix(in oklch, var(--text-color), transparent 25%);
 
   &
     :where(*):not(
       :where(.not-prose, .not-prose *, astro-island, astro-island *)
     ) {
-    &:where(p, ul, ol, dl, blockquote, pre, figure) {
+    &:where(p, ul, ol, dl, blockquote, pre, figure, table) {
       margin-block: var(--docs-flow) 0;
     }
 
@@ -144,18 +156,20 @@ main {
     }
 
     &:where(h2) {
-      margin-block-start: calc(var(--docs-flow) * 1.4);
+      margin-block-start: calc(var(--docs-flow) * 1.5);
       font-size: 1.5em;
       line-height: 1.4;
     }
 
     &:where(h3) {
+      margin-block-start: calc(var(--docs-flow) * 1.25);
       font-size: 1.25em;
       line-height: 1.45;
     }
 
     &:where(h4) {
-      font-size: 1.125em;
+      margin-block-start: calc(var(--docs-flow) * 1);
+      font-size: 1em;
       line-height: 1.5;
     }
 
@@ -170,6 +184,10 @@ main {
       font-size: 0.8125em;
       line-height: 1.5;
       text-transform: uppercase;
+    }
+
+    &:where(h4 + p, h5 + p, h6 + p) {
+      margin-block-start: 0;
     }
 
     &:where(ul) {
@@ -223,6 +241,7 @@ main {
     }
 
     &:where(:not(pre) > code) {
+      white-space: nowrap;
       font-size: 0.85em;
       background-color: var(--background--hover);
       padding: var(--spacing--4xs) var(--spacing--3xs);
@@ -239,13 +258,44 @@ main {
       font-size: inherit;
     }
 
+    &:where(table) {
+      width: 100%;
+      table-layout: fixed;
+      border-collapse: collapse;
+      font-size: var(--font-size--sm);
+      line-height: 1.5;
+      background-color: var(--background--surace);
+      box-shadow: var(--shadow--outline), var(--shadow--xs);
+      border-radius: var(--radius--lg);
+      overflow: hidden;
+    }
+
+    &:where(th, td) {
+      padding: var(--spacing--sm);
+      border-block-end: 1px solid var(--docs-border);
+      vertical-align: top;
+      overflow-wrap: anywhere;
+    }
+
+    &:where(tr:last-child > td) {
+      border-block-end: none;
+    }
+
+    &:where(th) {
+      padding: var(--spacing--xs) var(--spacing--sm);
+      background-color: var(--background--subtle);
+      color: var(--text-color);
+      font-weight: var(--font-weight--medium);
+      text-align: start;
+    }
+
     &:where(blockquote) {
       margin-inline: 0;
       padding-inline-start: 1em;
       border-inline-start: 2px solid var(--docs-border);
     }
 
-    &:where(h1 + *, h2 + *, h3 + *, h4 + *, h5 + *, h6 + *) {
+    &:where(h1 + *, h2 + *, h3 + *) {
       margin-block-start: 1em;
     }
 

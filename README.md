@@ -78,3 +78,9 @@ astro.config.mjs   Astro, MDX, Vue, and custom plugin configuration
 - `src/styles/docs.css` contains docs-only rules. Use docs-prefixed selectors to protect component examples.
 
 Consider adding an isolated preview route when examples need different themes or global styles.
+
+## DS Tasks
+
+These are tasks that, after writing documentation, need to done on the DS package:
+
+- [x] Add JSDoc to each motion mixin explaining what css varibles we can overwrite.

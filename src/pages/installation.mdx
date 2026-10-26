@@ -1,0 +1,99 @@
+---
+layout: ../layouts/DocsLayout.astro
+title: Installation
+---
+
+import PackageManagerCodeBlock from "../components/docs/PackageManagerCodeBlock.astro";
+
+# Installation
+
+Get started with @n8n/design-system by installing the package and importing components.
+
+## Install package
+
+Run this command from your project directory:
+
+<PackageManagerCodeBlock
+  commands={{
+    pnpm: "pnpm add @n8n/design-system",
+    npm: "npm install @n8n/design-system",
+    yarn: "yarn add @n8n/design-system",
+    bun: "bun add @n8n/design-system",
+  }}
+/>
+
+#### Peer dependencies
+
+The package requires these peer dependencies:
+
+<PackageManagerCodeBlock
+  commands={{
+    pnpm: "pnpm add vue vue-router @vue/language-core",
+    npm: "npm install vue vue-router @vue/language-core",
+    yarn: "yarn add vue vue-router @vue/language-core",
+    bun: "bun add vue vue-router @vue/language-core",
+  }}
+/>
+
+## Import components
+
+Import only the components you use. The package exports components from `@n8n/design-system`:
+
+```js
+import { N8nButton, N8nText } from "@n8n/design-system";
+```
+
+The current package does not export individual component paths such as `@n8n/design-system/button`.
+
+See the [Button page](/components/button/) for a usage example.
+
+## Styles
+
+Import both stylesheets once in your application entry point, before your own styles:
+
+```js
+import "@n8n/design-system/style.css";
+import "@n8n/design-system/theme.css";
+```
+
+Keep both imports even when you use only a few components. Component styles use the tokens from `theme.css`.
+
+### Optional SCSS utilities
+
+Sass is not a peer dependency. Install it as a development dependency only if you use SCSS utilities through the public `css/*` path:
+
+<PackageManagerCodeBlock
+  commands={{
+    pnpm: "pnpm add -D sass",
+    npm: "npm install -D sass",
+    yarn: "yarn add -D sass",
+    bun: "bun add -d sass",
+  }}
+/>
+
+For example, use the focus mixin in your own styles:
+
+```scss
+@use "@n8n/design-system/css/mixins/_focus" as focus;
+
+.control:focus-visible {
+  @include focus.focus-ring;
+}
+```
+
+## Skill
+
+Run this command from the same project directory:
+
+<PackageManagerCodeBlock
+  commands={{
+    pnpm: "pnpm dlx skills add n8n-io/n8n --skill design-system",
+    npm: "npx skills add n8n-io/n8n --skill design-system",
+    yarn: "yarn dlx skills add n8n-io/n8n --skill design-system",
+    bun: "bunx skills add n8n-io/n8n --skill design-system",
+  }}
+/>
+
+This installs the skill into your project. Once installed, your AI assistant automatically loads it when working with Vue components.
+
+Learn more about skills at [skills.sh](https://skills.sh).
