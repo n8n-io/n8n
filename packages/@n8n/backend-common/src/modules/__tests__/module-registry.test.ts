@@ -86,7 +86,9 @@ describe('eligibleModules', () => {
 		'agents',
 		'agent-evals',
 		'inbox',
+		'promotions',
 		'type-availability-policies',
+		'execution-limits',
 	])('should include %s by default', (moduleName) => {
 		expect(Container.get(ModuleRegistry).eligibleModules).toContain(moduleName);
 	});
