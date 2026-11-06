@@ -1,0 +1,193 @@
+import { createPinia, setActivePinia } from 'pinia';
+import { nextTick, reactive } from 'vue';
+import { TIME } from '@/app/constants';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { MICRO_SURVEY_THANKS_MS, useMicroSurveysStore } from './microSurveys.store';
+
+const { posthogState, uiState, track, windowOpen } = vi.hoisted(() => ({
+	posthogState: { variant: true as unknown, payload: undefined as unknown },
+	uiState: { isAnyModalOpen: false, npsOpen: false },
+	track: vi.fn(),
+	windowOpen: vi.fn(),
+}));
+
+vi.mock('@/app/stores/posthog.store', () => ({
+	usePostHog: vi.fn(() => ({
+		getVariant: () => posthogState.variant,
+		getFeatureFlagPayload: () => posthogState.payload,
+	})),
+}));
+
+const reactiveUi = reactive(uiState);
+vi.mock('@/app/stores/ui.store', () => ({
+	useUIStore: vi.fn(() => ({
+		get isAnyModalOpen() {
+			return reactiveUi.isAnyModalOpen;
+		},
+		get modalsById() {
+			return { npsSurvey: { open: reactiveUi.npsOpen } };
+		},
+	})),
+}));
+
+vi.mock('@n8n/stores/users.store', () => ({
+	useUsersStore: vi.fn(() => ({ currentUserId: 'user-1' })),
+}));
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: vi.fn(() => ({ track })),
+}));
+
+const survey = {
+	id: 'publish-ease-1',
+	trigger: 'workflow_published',
+	question: 'How easy was it to publish this workflow?',
+	delayMs: 1000,
+	followUp: {
+		message: 'Want to talk to us?',
+		linkLabel: 'Book a session',
+		url: 'https://example.com/book',
+		scores: [1, 2],
+	},
+};
+
+function trackedEventNames() {
+	return track.mock.calls.map(([event]) => (typeof event === 'string' ? event : event.name));
+}
+
+describe('useMicroSurveysStore', () => {
+	let store: ReturnType<typeof useMicroSurveysStore>;
+
+	beforeEach(() => {
+		vi.useFakeTimers({ now: 1_800_000_000_000 });
+		vi.clearAllMocks();
+		localStorage.clear();
+		window.open = windowOpen;
+		posthogState.variant = true;
+		posthogState.payload = { surveys: [survey] };
+		reactiveUi.isAnyModalOpen = false;
+		reactiveUi.npsOpen = false;
+		setActivePinia(createPinia());
+		useSettingsStore().settings.telemetry = { enabled: true };
+		store = useMicroSurveysStore();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('shows the matching survey after its delay', () => {
+		store.trigger('workflow_published');
+		expect(store.activeSurvey).toBeNull();
+
+		vi.advanceTimersByTime(1000);
+
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+		expect(trackedEventNames()).toEqual(['User shown micro survey']);
+	});
+
+	it('does nothing when the flag is off', () => {
+		posthogState.variant = false;
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(5000);
+
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('does nothing when telemetry is disabled', () => {
+		useSettingsStore().settings.telemetry = { enabled: false };
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(5000);
+
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('ignores triggers without a matching survey', () => {
+		store.trigger('agent_published');
+		vi.advanceTimersByTime(5000);
+
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('shows each survey only once and respects the cooldown', () => {
+		posthogState.payload = {
+			cooldownDays: 7,
+			surveys: [survey, { ...survey, id: 'publish-ease-2' }],
+		};
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		store.dismiss();
+
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey).toBeNull();
+
+		vi.advanceTimersByTime(8 * TIME.DAY);
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey?.id).toBe('publish-ease-2');
+	});
+
+	it('waits for open modals to close before it shows', async () => {
+		reactiveUi.isAnyModalOpen = true;
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey).toBeNull();
+
+		reactiveUi.isAnyModalOpen = false;
+		await nextTick();
+
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+	});
+
+	it('does not show on top of the NPS survey', () => {
+		reactiveUi.npsOpen = true;
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('shows the follow-up link for a listed score and tracks the click', () => {
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+
+		store.respond(2);
+		expect(store.stage).toBe('follow_up');
+
+		store.openLink();
+		expect(windowOpen).toHaveBeenCalledWith(
+			'https://example.com/book',
+			'_blank',
+			'noopener,noreferrer',
+		);
+		expect(store.activeSurvey).toBeNull();
+		expect(trackedEventNames()).toEqual([
+			'User shown micro survey',
+			'User responded micro survey',
+			'User clicked micro survey link',
+		]);
+	});
+
+	it('thanks and closes by itself for a score without follow-up', () => {
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+
+		store.respond(5);
+		expect(store.stage).toBe('thanks');
+
+		vi.advanceTimersByTime(MICRO_SURVEY_THANKS_MS);
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('tracks a dismiss with the stage it happened in', () => {
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		store.dismiss();
+
+		expect(track).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: 'User dismissed micro survey' }),
+			{ survey_id: 'publish-ease-1', trigger: 'workflow_published', stage: 'question' },
+		);
+	});
+});

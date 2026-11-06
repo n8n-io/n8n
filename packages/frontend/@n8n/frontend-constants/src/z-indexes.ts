@@ -21,6 +21,7 @@ export const APP_Z_INDEXES = {
 	NDV: 1800,
 	DIALOGS: 1950, // N8nDialog
 	MODALS: 2000,
+	MICRO_SURVEY: 2050, // above modals so it is never hidden, below toasts
 	TOASTS: 2100,
 	ASK_ASSISTANT_FLOATING_BUTTON: 3000,
 	ASK_ASSISTANT_FLOATING_BUTTON_TOOLTIP: 3000,

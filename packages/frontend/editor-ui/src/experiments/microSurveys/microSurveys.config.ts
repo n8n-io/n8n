@@ -1,0 +1,70 @@
+import { z } from 'zod';
+
+/**
+ * PostHog flag that carries the micro survey definitions in its payload.
+ * Researchers edit the payload in PostHog. A change needs no release.
+ */
+export const MICRO_SURVEYS_FLAG = 'micro_surveys';
+
+export const MICRO_SURVEY_TRIGGERS = ['workflow_published', 'agent_published'] as const;
+export type MicroSurveyTrigger = (typeof MICRO_SURVEY_TRIGGERS)[number];
+
+const DEFAULT_SCALE = 5;
+const DEFAULT_DELAY_MS = 1500;
+const DEFAULT_COOLDOWN_DAYS = 14;
+
+const followUpSchema = z.object({
+	message: z.string().min(1),
+	linkLabel: z.string().min(1),
+	url: z.string().url(),
+	/** Scores that see the follow-up. Empty or missing means every score. */
+	scores: z.array(z.number().int()).optional(),
+});
+
+const surveySchema = z.object({
+	id: z.string().min(1),
+	trigger: z.enum(MICRO_SURVEY_TRIGGERS),
+	question: z.string().min(1),
+	lowLabel: z.string().optional(),
+	highLabel: z.string().optional(),
+	scale: z.number().int().min(2).max(10).default(DEFAULT_SCALE),
+	delayMs: z.number().int().min(0).max(30_000).default(DEFAULT_DELAY_MS),
+	followUp: followUpSchema.optional(),
+});
+
+export type MicroSurvey = z.infer<typeof surveySchema>;
+
+export type MicroSurveysConfig = {
+	surveys: MicroSurvey[];
+	/** Minimum days between two micro surveys for one user, across all surveys. */
+	cooldownDays: number;
+};
+
+/**
+ * Parses the flag payload. Each survey is parsed on its own, so one bad entry
+ * does not disable the others.
+ */
+export function parseMicroSurveysConfig(payload: unknown): MicroSurveysConfig {
+	const config: MicroSurveysConfig = { surveys: [], cooldownDays: DEFAULT_COOLDOWN_DAYS };
+	if (typeof payload !== 'object' || payload === null) return config;
+
+	const record: Record<string, unknown> = { ...payload };
+	if (typeof record.cooldownDays === 'number' && record.cooldownDays >= 0) {
+		config.cooldownDays = record.cooldownDays;
+	}
+
+	if (!Array.isArray(record.surveys)) return config;
+
+	for (const entry of record.surveys) {
+		const result = surveySchema.safeParse(entry);
+		if (result.success) config.surveys.push(result.data);
+	}
+
+	return config;
+}
+
+export function shouldShowFollowUp(survey: MicroSurvey, score: number): boolean {
+	if (!survey.followUp) return false;
+	const scores = survey.followUp.scores;
+	return !scores || scores.length === 0 || scores.includes(score);
+}

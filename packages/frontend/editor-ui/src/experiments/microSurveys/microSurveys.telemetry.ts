@@ -1,0 +1,48 @@
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import type { MicroSurveyTrigger } from './microSurveys.config';
+
+export function trackMicroSurveyShown(surveyId: string, trigger: MicroSurveyTrigger) {
+	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_SHOWN_MICRO_SURVEY, {
+		survey_id: surveyId,
+		trigger,
+	});
+}
+
+export function trackMicroSurveyResponded(
+	surveyId: string,
+	trigger: MicroSurveyTrigger,
+	score: number,
+	scale: number,
+) {
+	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_RESPONDED_MICRO_SURVEY, {
+		survey_id: surveyId,
+		trigger,
+		score,
+		scale,
+	});
+}
+
+export function trackMicroSurveyLinkClicked(
+	surveyId: string,
+	trigger: MicroSurveyTrigger,
+	score: number,
+) {
+	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_CLICKED_MICRO_SURVEY_LINK, {
+		survey_id: surveyId,
+		trigger,
+		score,
+	});
+}
+
+export function trackMicroSurveyDismissed(
+	surveyId: string,
+	trigger: MicroSurveyTrigger,
+	stage: 'question' | 'follow_up',
+) {
+	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_DISMISSED_MICRO_SURVEY, {
+		survey_id: surveyId,
+		trigger,
+		stage,
+	});
+}
