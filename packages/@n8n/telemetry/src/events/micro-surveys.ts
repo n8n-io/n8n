@@ -35,6 +35,17 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 			score: z.number(),
 		}),
 	},
+	USER_OPTED_OUT_OF_MICRO_SURVEYS: {
+		name: 'User opted out of micro surveys',
+		description:
+			'The user asked not to see micro surveys again. No micro survey shows to this user after this event.',
+		properties: z.object({
+			...surveyIdentity,
+			stage: z
+				.enum(['question', 'follow_up'])
+				.describe('The survey screen where the user opted out'),
+		}),
+	},
 	USER_DISMISSED_MICRO_SURVEY: {
 		name: 'User dismissed micro survey',
 		description: 'The user closed a micro survey card.',

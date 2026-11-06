@@ -86,19 +86,40 @@ const scores = computed(() =>
 				</div>
 			</template>
 
+			<N8nText
+				v-else-if="store.stage === 'opted_out'"
+				tag="p"
+				size="medium"
+				bold
+				:class="$style.question"
+				data-test-id="micro-survey-opted-out"
+			>
+				{{ i18n.baseText('microSurvey.optedOut') }}
+			</N8nText>
+
 			<N8nText v-else tag="p" size="medium" bold :class="$style.question">
 				{{ i18n.baseText('microSurvey.thanks') }}
 			</N8nText>
+
+			<button
+				v-if="store.stage === 'question' || store.stage === 'follow_up'"
+				type="button"
+				:class="$style.optOut"
+				data-test-id="micro-survey-opt-out"
+				@click="store.optOut"
+			>
+				{{ i18n.baseText('microSurvey.optOut') }}
+			</button>
 		</section>
 	</Transition>
 </template>
 
 <style lang="scss" module>
 .card {
+	// Bottom right, above the logs bar, so it never covers the canvas Execute button.
 	position: fixed;
-	bottom: var(--spacing--lg);
-	left: 50%;
-	transform: translateX(-50%);
+	bottom: var(--spacing--2xl);
+	right: var(--spacing--md);
 	z-index: var(--micro-survey--z);
 	width: min(400px, calc(100vw - 2 * var(--spacing--md)));
 	padding: var(--spacing--md);
@@ -142,6 +163,26 @@ const scores = computed(() =>
 	gap: var(--spacing--2xs);
 }
 
+.optOut {
+	align-self: flex-start;
+	margin-top: var(--spacing--4xs);
+	padding: 0;
+	border: none;
+	background: none;
+	font-size: var(--font-size--3xs);
+	color: var(--color--text--tint-1);
+	text-decoration: underline;
+	cursor: pointer;
+
+	&:hover {
+		color: var(--color--text);
+	}
+
+	&:focus-visible {
+		outline: var(--focus--border-width) solid var(--focus--outline-color);
+	}
+}
+
 .animate {
 	transition:
 		opacity var(--duration--base) var(--easing--ease-out),
@@ -154,6 +195,6 @@ const scores = computed(() =>
 
 .hidden {
 	opacity: 0;
-	transform: translate(-50%, var(--spacing--sm));
+	transform: translateY(var(--spacing--sm));
 }
 </style>

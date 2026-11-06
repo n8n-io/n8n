@@ -180,6 +180,42 @@ describe('useMicroSurveysStore', () => {
 		expect(store.activeSurvey).toBeNull();
 	});
 
+	it('stops all future surveys after the user opts out', () => {
+		posthogState.payload = {
+			cooldownDays: 0,
+			surveys: [survey, { ...survey, id: 'publish-ease-2' }],
+		};
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+
+		store.optOut();
+		expect(store.stage).toBe('opted_out');
+		expect(track).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: 'User opted out of micro surveys' }),
+			{ survey_id: 'publish-ease-1', trigger: 'workflow_published', stage: 'question' },
+		);
+
+		vi.advanceTimersByTime(MICRO_SURVEY_THANKS_MS);
+		expect(store.activeSurvey).toBeNull();
+
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('allows opting out from the follow-up screen', () => {
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		store.respond(1);
+
+		store.optOut();
+
+		expect(track).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: 'User opted out of micro surveys' }),
+			expect.objectContaining({ stage: 'follow_up' }),
+		);
+	});
+
 	it('tracks a dismiss with the stage it happened in', () => {
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(1000);

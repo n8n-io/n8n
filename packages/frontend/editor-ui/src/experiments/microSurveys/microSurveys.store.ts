@@ -16,6 +16,7 @@ import {
 import {
 	trackMicroSurveyDismissed,
 	trackMicroSurveyLinkClicked,
+	trackMicroSurveyOptedOut,
 	trackMicroSurveyResponded,
 	trackMicroSurveyShown,
 } from './microSurveys.telemetry';
@@ -24,14 +25,16 @@ export const LOCAL_STORAGE_MICRO_SURVEYS_PREFIX = 'N8N_MICRO_SURVEYS_';
 
 /** Max wait for an open modal to close before the survey gives up. */
 export const MICRO_SURVEY_MODAL_WAIT_MS = 60 * TIME.SECOND;
-/** The thank-you state closes by itself after this time. */
+/** The thank-you and opted-out states close by themselves after this time. */
 export const MICRO_SURVEY_THANKS_MS = 3 * TIME.SECOND;
 
-export type MicroSurveyStage = 'question' | 'follow_up' | 'thanks';
+export type MicroSurveyStage = 'question' | 'follow_up' | 'thanks' | 'opted_out';
 
 const historySchema = z.object({
 	shown: z.record(z.string(), z.number()),
 	lastShownAt: z.number().optional(),
+	/** Set when the user asks not to see micro surveys again. */
+	optedOutAt: z.number().optional(),
 });
 
 type MicroSurveyHistory = z.infer<typeof historySchema>;
@@ -94,6 +97,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 
 		const config = parseMicroSurveysConfig(posthog.getFeatureFlagPayload(MICRO_SURVEYS_FLAG));
 		const history = readHistory();
+		if (history.optedOutAt) return undefined;
 
 		const cooldownMs = config.cooldownDays * TIME.DAY;
 		if (history.lastShownAt && Date.now() - history.lastShownAt < cooldownMs) return undefined;
@@ -116,7 +120,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 
 		const history = readHistory();
 		const now = Date.now();
-		writeHistory({ shown: { ...history.shown, [survey.id]: now }, lastShownAt: now });
+		writeHistory({ ...history, shown: { ...history.shown, [survey.id]: now }, lastShownAt: now });
 
 		activeSurvey.value = survey;
 		activeTrigger.value = trigger;
@@ -191,10 +195,24 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		close();
 	}
 
+	/** Stops all micro surveys for this user. */
+	function optOut() {
+		const survey = activeSurvey.value;
+		const surveyTrigger = activeTrigger.value;
+		if (!survey || !surveyTrigger) return;
+		if (stage.value !== 'question' && stage.value !== 'follow_up') return;
+
+		trackMicroSurveyOptedOut(survey.id, surveyTrigger, stage.value);
+		writeHistory({ ...readHistory(), optedOutAt: Date.now() });
+
+		stage.value = 'opted_out';
+		thanksTimer = setTimeout(close, MICRO_SURVEY_THANKS_MS);
+	}
+
 	function dismiss() {
 		const survey = activeSurvey.value;
 		const surveyTrigger = activeTrigger.value;
-		if (survey && surveyTrigger && stage.value !== 'thanks') {
+		if (survey && surveyTrigger && (stage.value === 'question' || stage.value === 'follow_up')) {
 			trackMicroSurveyDismissed(survey.id, surveyTrigger, stage.value);
 		}
 		close();
@@ -213,6 +231,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		trigger,
 		respond,
 		openLink,
+		optOut,
 		dismiss,
 		reset,
 	};

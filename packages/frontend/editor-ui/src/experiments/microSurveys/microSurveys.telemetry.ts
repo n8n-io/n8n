@@ -35,6 +35,18 @@ export function trackMicroSurveyLinkClicked(
 	});
 }
 
+export function trackMicroSurveyOptedOut(
+	surveyId: string,
+	trigger: MicroSurveyTrigger,
+	stage: 'question' | 'follow_up',
+) {
+	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_OPTED_OUT_OF_MICRO_SURVEYS, {
+		survey_id: surveyId,
+		trigger,
+		stage,
+	});
+}
+
 export function trackMicroSurveyDismissed(
 	surveyId: string,
 	trigger: MicroSurveyTrigger,

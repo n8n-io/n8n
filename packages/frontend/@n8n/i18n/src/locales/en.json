@@ -3319,6 +3319,8 @@
 	"microSurvey.close": "Close survey",
 	"microSurvey.thanks": "Thanks for your feedback!",
 	"microSurvey.noThanks": "No thanks",
+	"microSurvey.optOut": "Don't ask me again",
+	"microSurvey.optedOut": "Got it. We won't ask you again.",
 	"multipleParameter.addItem": "Add item",
 	"multipleParameter.currentlyNoItemsExist": "Currently no items exist",
 	"multipleParameter.deleteItem": "Delete item",
