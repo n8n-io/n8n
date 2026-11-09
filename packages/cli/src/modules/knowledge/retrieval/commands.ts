@@ -85,7 +85,7 @@ export function buildSearchKnowledgeTextCommand(
 		'timeout',
 		String(COMMAND_TIMEOUT_SECONDS),
 		'rg',
-		...(request['-i'] === false ? [] : ['--ignore-case']),
+		...(request.case_insensitive === false ? [] : ['--ignore-case']),
 		'--color=never',
 		'--hidden',
 		// Extracted PDF text can contain stray NUL bytes, which make rg treat
@@ -137,7 +137,7 @@ export function buildSearchKnowledgeTextCommand(
 }
 
 export function estimateSearchOutputLimit(
-	request: Pick<SearchKnowledgeTextRequest, '-C'>,
+	request: Pick<SearchKnowledgeTextRequest, 'context_lines'>,
 	matchLimit: number,
 ): number {
 	const contextWindow = getSearchContextWindow(request);
@@ -151,9 +151,9 @@ export function estimateSearchOutputLimit(
 }
 
 export function getSearchContextWindow(
-	request: Pick<SearchKnowledgeTextRequest, '-C'>,
+	request: Pick<SearchKnowledgeTextRequest, 'context_lines'>,
 ): SearchContextWindow {
-	const symmetricContext = request['-C'] ?? 0;
+	const symmetricContext = request.context_lines ?? 0;
 	return {
 		before: symmetricContext,
 		after: symmetricContext,
@@ -418,8 +418,10 @@ function hasSearchContext(contextWindow: SearchContextWindow): boolean {
 	return contextWindow.before > 0 || contextWindow.after > 0;
 }
 
-function buildSearchContextArgs(request: Pick<SearchKnowledgeTextRequest, '-C'>): string[] {
-	const contextLines = request['-C'] ?? 0;
+function buildSearchContextArgs(
+	request: Pick<SearchKnowledgeTextRequest, 'context_lines'>,
+): string[] {
+	const contextLines = request.context_lines ?? 0;
 	return contextLines > 0 ? ['--context', String(contextLines)] : [];
 }
 

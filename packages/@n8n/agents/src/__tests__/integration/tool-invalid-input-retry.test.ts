@@ -58,7 +58,11 @@ describe('tool calls with invalid input', () => {
 	it('returns a correctable tool error to the model and runs the retry', async () => {
 		const turns = [
 			makeToolCallTurn('tc-1', 'search_text', { pattern: 'adoption', head_limit: 20, C: 3 }),
-			makeToolCallTurn('tc-2', 'search_text', { pattern: 'adoption', head_limit: 20, '-C': 3 }),
+			makeToolCallTurn('tc-2', 'search_text', {
+				pattern: 'adoption',
+				head_limit: 20,
+				context_lines: 3,
+			}),
 			makeTextTurn('Found it.'),
 		];
 		const prompts: LanguageModelV3CallOptions[] = [];
@@ -83,7 +87,7 @@ describe('tool calls with invalid input', () => {
 							.object({
 								pattern: z.string(),
 								head_limit: z.number().optional(),
-								'-C': z.number().optional(),
+								context_lines: z.number().optional(),
 							})
 							.strict(),
 					)
@@ -96,14 +100,14 @@ describe('tool calls with invalid input', () => {
 		const result = await agent.stream('Search for adoption');
 		const chunks = await collectStreamChunks(result.stream);
 
-		expect(inputs).toEqual([{ pattern: 'adoption', head_limit: 20, '-C': 3 }]);
+		expect(inputs).toEqual([{ pattern: 'adoption', head_limit: 20, context_lines: 3 }]);
 
 		const [rejected] = toolResultsInPrompt(prompts[1]);
 		expect(rejected).toMatchObject({ toolCallId: 'tc-1', output: { type: 'error-text' } });
 		const errorText = rejected.output.type === 'error-text' ? rejected.output.value : '';
 		expect(errorText).toBe(
 			'Invalid input for tool search_text: unknown key `C`. ' +
-				'Allowed keys: `pattern`, `head_limit`, `-C`. ' +
+				'Allowed keys: `pattern`, `head_limit`, `context_lines`. ' +
 				'Use only the keys in the search_text schema, with their exact names, and call the tool again.',
 		);
 

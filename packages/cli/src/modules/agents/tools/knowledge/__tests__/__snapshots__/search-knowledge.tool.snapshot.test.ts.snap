@@ -49,15 +49,15 @@ exports[`knowledge retrieval tools contract > exposes the same tools, in the sam
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
       "properties": {
-        "-C": {
-          "description": "Context lines around each match, as ripgrep -C.",
+        "case_insensitive": {
+          "description": "Case-insensitive search. Default true; set false only when the case matters.",
+          "type": "boolean",
+        },
+        "context_lines": {
+          "description": "Context lines around each match.",
           "maximum": 10,
           "minimum": 0,
           "type": "integer",
-        },
-        "-i": {
-          "description": "Case-insensitive search. Default true; set false only when the case matters.",
-          "type": "boolean",
         },
         "head_limit": {
           "description": "Maximum results, default 20. Narrow the pattern when hasMore or truncated is true.",
@@ -483,15 +483,15 @@ exports[`knowledge retrieval tools contract > with knowledge collections on > ex
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
       "properties": {
-        "-C": {
-          "description": "Context lines around each match, as ripgrep -C.",
+        "case_insensitive": {
+          "description": "Case-insensitive search. Default true; set false only when the case matters.",
+          "type": "boolean",
+        },
+        "context_lines": {
+          "description": "Context lines around each match.",
           "maximum": 10,
           "minimum": 0,
           "type": "integer",
-        },
-        "-i": {
-          "description": "Case-insensitive search. Default true; set false only when the case matters.",
-          "type": "boolean",
         },
         "head_limit": {
           "description": "Maximum results, default 20. Narrow the pattern when hasMore or truncated is true.",
