@@ -8,6 +8,7 @@ import {
 } from '@/features/ai/shared/agentsChat/displayGroups';
 import type { ChatMessage, ToolCall } from '@/features/ai/shared/agentsChat/types';
 import { TOOL_CALL_STATE } from '../constants';
+import { isToolInputValidationError } from './tool-call-details';
 
 const itemFields = {
 	id: z.string().uuid(),
@@ -60,11 +61,7 @@ export function isRecoverablePlanError(call: ToolCall): boolean {
 	if (typeof result.data !== 'string' && ['invalid_plan', 'conflict'].includes(result.data.error)) {
 		return true;
 	}
-	if (call.state !== TOOL_CALL_STATE.ERROR) return false;
-	const message = typeof result.data === 'string' ? result.data : result.data.error;
-	return message
-		.replace(/^Error: /, '')
-		.startsWith(`AI_InvalidToolInputError: Invalid input for tool ${call.tool}:`);
+	return isToolInputValidationError(call);
 }
 
 export type AgentPlanView = z.infer<typeof planSchema>;

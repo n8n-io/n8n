@@ -433,7 +433,6 @@ describe('AgentChatActivity', () => {
 		['update_plan', { error: 'unavailable', message: 'Missing thread context' }],
 		['update_plan', 'Unexpected failure containing AI_InvalidToolInputError'],
 		['update_plan', 'AI_InvalidToolInputError: Invalid input for tool another_tool: Invalid uuid'],
-		['search_nodes', 'AI_InvalidToolInputError: Invalid input for tool search_nodes: Invalid name'],
 		['search_nodes', { error: 'conflict' }],
 	])('keeps existing failure handling for %s with %j', (tool, output) => {
 		const call: ToolCall = { tool, output, state: TOOL_CALL_STATE.ERROR, toolCallId: 'tc-error' };
@@ -441,6 +440,26 @@ describe('AgentChatActivity', () => {
 		expect(withoutFix.find('[data-test-id="tool-step-error"]').exists()).toBe(true);
 		const withFix = mountSteps([call], { canFixWithAssistant: true, executionId: 'exec-1' });
 		expect(withFix.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(true);
+	});
+
+	it.each([
+		'AI_InvalidToolInputError: Invalid input for tool search_text: AI_TypeValidationError: Type validation failed',
+		'Invalid input for tool search_text: unknown key `C`. Allowed keys: `pattern`.',
+		'Error: Invalid input for tool search_text: `pattern`: Required.',
+	])('does not show a schema rejection that the model can correct as an error: %s', (output) => {
+		const call: ToolCall = {
+			tool: 'search_text',
+			output,
+			state: TOOL_CALL_STATE.ERROR,
+			toolCallId: 'tc-invalid',
+			input: { pattern: 'adoption', C: 3 },
+		};
+		const wrapper = mountSteps([call], { canFixWithAssistant: true, executionId: 'exec-1' });
+		expect(wrapper.find('[data-test-id="tool-step-error"]').exists()).toBe(false);
+		expect(wrapper.find('[data-testid="tool-step-warning"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(
+			false,
+		);
 	});
 
 	it('keeps a rejected call visible after a successful retry without adding it to fixable errors', async () => {

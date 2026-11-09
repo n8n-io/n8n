@@ -9,6 +9,11 @@ import {
 } from './tool-adapter';
 import { CALL_TOOL_TOOL_NAME, FIND_TOOLS_TOOL_NAME } from './tool-catalog';
 import {
+	describeInvalidToolInput,
+	INVALID_TOOL_INPUT_PREFIX,
+	isInvalidToolInputError,
+} from './tool-input-error';
+import {
 	guardToolErrorForModel,
 	guardToolMessageForModel,
 	guardToolResultForModel,
@@ -143,7 +148,7 @@ export class ToolCallRunner {
 		// lifecycle end and skip re-execution.
 		const settledBlock = this.findSettledToolCall(list, toolCallId);
 		if (settledBlock) {
-			return await this.completeSettledToolCall(params, settledBlock);
+			return await this.completeSettledToolCall(params, settledBlock, builtTool);
 		}
 
 		if (isCancellation(resumeData) && !builtTool.handleCancellation) {
@@ -379,6 +384,7 @@ export class ToolCallRunner {
 	private async completeSettledToolCall(
 		params: ProcessToolCallParams,
 		settledBlock: SettledToolCall,
+		builtTool: BuiltTool,
 	): Promise<ToolCallOutcome> {
 		const settledResult =
 			settledBlock.state === 'resolved' ? settledBlock.output : settledBlock.error;
@@ -390,8 +396,13 @@ export class ToolCallRunner {
 			isError: settledBlock.state === 'rejected',
 		});
 		if (settledBlock.state === 'rejected' && !settledBlock.providerExecuted) {
+			// The AI SDK rejects a call whose input fails the schema with a long raw
+			// validation dump. Give the model a short message it can act on.
+			const error = isInvalidToolInputError(settledBlock.error)
+				? ((await describeInvalidToolInput(builtTool, settledBlock.input)) ?? settledBlock.error)
+				: settledBlock.error;
 			const guardedError = await guardToolErrorForModel(
-				settledBlock.error,
+				error,
 				this.deps.tokenCounter,
 				this.getResultStorage(params),
 			);
@@ -446,7 +457,8 @@ export class ToolCallRunner {
 			const reason = result.schemaInvalid
 				? `Tool ${params.toolName} has an input schema that could not be compiled: ${result.error}`
 				: !dispatched && params.toolName === builtTool.name
-					? `Invalid tool input: ${result.error}`
+					? ((await describeInvalidToolInput(builtTool, params.input)) ??
+						`${INVALID_TOOL_INPUT_PREFIX} ${params.toolName}: ${result.error}`)
 					: // Dispatched calls carry no schema in the request, so return it to retry with.
 						`Invalid arguments for ${builtTool.name}: ${result.error}\nInput schema: ${JSON.stringify(
 							isZodSchema(builtTool.inputSchema)
