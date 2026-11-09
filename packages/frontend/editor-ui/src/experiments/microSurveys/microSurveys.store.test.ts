@@ -148,25 +148,81 @@ describe('useMicroSurveysStore', () => {
 		expect(store.activeSurvey).toBeNull();
 	});
 
-	it('shows the follow-up link for a listed score and tracks the click', () => {
+	it('shows the booking calendar after the call offer', () => {
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(1000);
 
 		store.respond(2);
 		expect(store.stage).toBe('follow_up');
 
-		store.openLink();
-		expect(windowOpen).toHaveBeenCalledWith(
-			'https://example.com/book',
-			'_blank',
-			'noopener,noreferrer',
-		);
-		expect(store.activeSurvey).toBeNull();
+		store.openBooking();
+		expect(store.stage).toBe('booking');
+		expect(store.bookingUrl).toBe('https://example.com/book');
+		expect(windowOpen).not.toHaveBeenCalled();
 		expect(trackedEventNames()).toEqual([
 			'User shown micro survey',
 			'User responded micro survey',
 			'User clicked micro survey link',
 		]);
+
+		store.backToOffer();
+		expect(store.stage).toBe('follow_up');
+	});
+
+	it('tracks a Calendly booking made in the embedded calendar', () => {
+		posthogState.payload = {
+			surveys: [
+				{ ...survey, followUp: { ...survey.followUp, url: 'https://calendly.com/acme/20min' } },
+			],
+		};
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		store.respond(1);
+		store.openBooking();
+
+		window.dispatchEvent(
+			new MessageEvent('message', {
+				origin: 'https://evil.example',
+				data: { event: 'calendly.event_scheduled' },
+			}),
+		);
+		expect(store.booked).toBe(false);
+
+		window.dispatchEvent(
+			new MessageEvent('message', {
+				origin: 'https://calendly.com',
+				data: { event: 'calendly.event_scheduled' },
+			}),
+		);
+		expect(store.booked).toBe(true);
+		expect(track).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: 'User booked micro survey session' }),
+			{
+				survey_id: 'publish-ease-1',
+				trigger: 'workflow_published',
+				score: 1,
+				provider: 'calendly',
+			},
+		);
+
+		store.dismiss();
+		expect(store.activeSurvey).toBeNull();
+		expect(trackedEventNames()).not.toContain('User dismissed micro survey');
+	});
+
+	it('opens the booking page in a new tab as a fallback', () => {
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		store.respond(2);
+		store.openBooking();
+
+		store.openBookingInNewTab();
+
+		expect(windowOpen).toHaveBeenCalledWith(
+			'https://example.com/book',
+			'_blank',
+			'noopener,noreferrer',
+		);
 	});
 
 	it('thanks and closes by itself for a score without follow-up', () => {

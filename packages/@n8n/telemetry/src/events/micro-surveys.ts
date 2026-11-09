@@ -2,6 +2,12 @@ import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
 
+const surveyStage = z
+	.enum(['question', 'follow_up', 'booking'])
+	.describe(
+		"'question' = the score screen; 'follow_up' = the call offer after an answer; 'booking' = the embedded booking calendar",
+	);
+
 const surveyIdentity = {
 	survey_id: z
 		.string()
@@ -29,10 +35,21 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 	},
 	USER_CLICKED_MICRO_SURVEY_LINK: {
 		name: 'User clicked micro survey link',
-		description: 'The user clicked the follow-up link that shows after a micro survey answer.',
+		description:
+			'The user clicked the follow-up button that shows after a micro survey answer. The card then shows the embedded booking calendar.',
 		properties: z.object({
 			...surveyIdentity,
 			score: z.number(),
+		}),
+	},
+	USER_BOOKED_MICRO_SURVEY_SESSION: {
+		name: 'User booked micro survey session',
+		description:
+			'The user finished a booking in the calendar embedded in a micro survey. Fires only for booking tools that report bookings to n8n (Calendly).',
+		properties: z.object({
+			...surveyIdentity,
+			score: z.number(),
+			provider: z.enum(['calendly']),
 		}),
 	},
 	USER_OPTED_OUT_OF_MICRO_SURVEYS: {
@@ -41,9 +58,7 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 			'The user asked not to see micro surveys again. No micro survey shows to this user after this event.',
 		properties: z.object({
 			...surveyIdentity,
-			stage: z
-				.enum(['question', 'follow_up'])
-				.describe('The survey screen where the user opted out'),
+			stage: surveyStage,
 		}),
 	},
 	USER_DISMISSED_MICRO_SURVEY: {
@@ -51,11 +66,7 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 		description: 'The user closed a micro survey card.',
 		properties: z.object({
 			...surveyIdentity,
-			stage: z
-				.enum(['question', 'follow_up'])
-				.describe(
-					"'question' = closed before answering; 'follow_up' = closed after answering, without clicking the link",
-				),
+			stage: surveyStage,
 		}),
 	},
 });

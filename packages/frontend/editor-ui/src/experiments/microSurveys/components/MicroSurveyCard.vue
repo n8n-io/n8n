@@ -24,7 +24,7 @@ const scores = computed(() =>
 	>
 		<section
 			v-if="survey"
-			:class="$style.card"
+			:class="[$style.card, { [$style.wide]: store.stage === 'booking' }]"
 			role="dialog"
 			:aria-label="survey.question"
 			data-test-id="micro-survey-card"
@@ -78,11 +78,54 @@ const scores = computed(() =>
 					<N8nButton
 						variant="solid"
 						size="small"
-						icon="external-link"
+						icon="calendar"
 						:label="survey.followUp.linkLabel"
 						data-test-id="micro-survey-link"
-						@click="store.openLink"
+						@click="store.openBooking"
 					/>
+				</div>
+			</template>
+
+			<template v-else-if="store.stage === 'booking' && survey.followUp && store.bookingUrl">
+				<N8nText tag="p" size="medium" bold :class="$style.question">
+					{{ survey.followUp.bookingTitle ?? i18n.baseText('microSurvey.booking.title') }}
+				</N8nText>
+				<iframe
+					:src="store.bookingUrl"
+					:class="$style.calendar"
+					:title="i18n.baseText('microSurvey.booking.frameTitle')"
+					sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+					referrerpolicy="strict-origin-when-cross-origin"
+					data-test-id="micro-survey-calendar"
+				/>
+				<div :class="$style.bookingFooter">
+					<N8nButton
+						v-if="!store.booked"
+						variant="ghost"
+						size="small"
+						icon="arrow-left"
+						:label="i18n.baseText('microSurvey.booking.back')"
+						data-test-id="micro-survey-booking-back"
+						@click="store.backToOffer"
+					/>
+					<N8nButton
+						v-else
+						variant="solid"
+						size="small"
+						icon="check"
+						:label="i18n.baseText('microSurvey.booking.done')"
+						data-test-id="micro-survey-booking-done"
+						@click="store.dismiss"
+					/>
+					<button
+						v-if="!store.booked"
+						type="button"
+						:class="$style.textLink"
+						data-test-id="micro-survey-booking-new-tab"
+						@click="store.openBookingInNewTab"
+					>
+						{{ i18n.baseText('microSurvey.booking.openInNewTab') }}
+					</button>
 				</div>
 			</template>
 
@@ -102,9 +145,13 @@ const scores = computed(() =>
 			</N8nText>
 
 			<button
-				v-if="store.stage === 'question' || store.stage === 'follow_up'"
+				v-if="
+					store.stage === 'question' ||
+					store.stage === 'follow_up' ||
+					(store.stage === 'booking' && !store.booked)
+				"
 				type="button"
-				:class="$style.optOut"
+				:class="[$style.textLink, $style.optOut]"
 				data-test-id="micro-survey-opt-out"
 				@click="store.optOut"
 			>
@@ -163,9 +210,33 @@ const scores = computed(() =>
 	gap: var(--spacing--2xs);
 }
 
+// The booking screen needs room for the calendar.
+.wide {
+	width: min(640px, calc(100vw - 2 * var(--spacing--md)));
+}
+
+.calendar {
+	width: 100%;
+	// Leave room for the app header and the logs bar on short screens.
+	height: min(520px, calc(100vh - 300px));
+	border: var(--border);
+	border-radius: var(--radius);
+	background: var(--color--background--light-2);
+}
+
+.bookingFooter {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--2xs);
+}
+
 .optOut {
 	align-self: flex-start;
 	margin-top: var(--spacing--4xs);
+}
+
+.textLink {
 	padding: 0;
 	border: none;
 	background: none;

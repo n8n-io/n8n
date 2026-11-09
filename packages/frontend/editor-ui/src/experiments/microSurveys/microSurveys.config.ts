@@ -16,7 +16,10 @@ const DEFAULT_COOLDOWN_DAYS = 14;
 const followUpSchema = z.object({
 	message: z.string().min(1),
 	linkLabel: z.string().min(1),
+	/** Booking page URL. The card shows it in an iframe on its booking screen. */
 	url: z.string().url(),
+	/** Title of the booking screen. */
+	bookingTitle: z.string().min(1).optional(),
 	/** Scores that see the follow-up. Empty or missing means every score. */
 	scores: z.array(z.number().int()).optional(),
 });
@@ -67,4 +70,36 @@ export function shouldShowFollowUp(survey: MicroSurvey, score: number): boolean 
 	if (!survey.followUp) return false;
 	const scores = survey.followUp.scores;
 	return !scores || scores.length === 0 || scores.includes(score);
+}
+
+export const CALENDLY_ORIGIN = 'https://calendly.com';
+
+function isCalendlyUrl(url: URL): boolean {
+	return url.hostname === 'calendly.com' || url.hostname.endsWith('.calendly.com');
+}
+
+/**
+ * Returns the URL to load in the booking iframe. Calendly needs the embed
+ * parameters to show its inline layout and to post booking events to n8n.
+ */
+export function toBookingEmbedUrl(url: string, embedDomain: string): string {
+	const parsed = new URL(url);
+	if (isCalendlyUrl(parsed)) {
+		parsed.searchParams.set('embed_type', 'Inline');
+		parsed.searchParams.set('embed_domain', embedDomain);
+		parsed.searchParams.set('hide_gdpr_banner', '1');
+	}
+	return parsed.toString();
+}
+
+/** True when a window message from the booking iframe reports a finished Calendly booking. */
+export function isCalendlyBookingMessage(event: Pick<MessageEvent, 'origin' | 'data'>): boolean {
+	if (event.origin !== CALENDLY_ORIGIN) return false;
+	const data: unknown = event.data;
+	return (
+		typeof data === 'object' &&
+		data !== null &&
+		'event' in data &&
+		data.event === 'calendly.event_scheduled'
+	);
 }
