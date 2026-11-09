@@ -32,7 +32,7 @@ import {
 	isDelegateSubAgentTool,
 	resolveSubAgentName,
 } from '../utils/delegate-tool';
-import { getToolCallDetails, isToolInputValidationError } from '../utils/tool-call-details';
+import { getToolCallDetails } from '../utils/tool-call-details';
 import { isCompactToolName, resolveToolNameForDisplay } from '../utils/toolDisplayName';
 import {
 	countIncompleteTodos,
@@ -203,6 +203,7 @@ export function useAgentActivityItems(options: {
 
 	function toolStepMetadata(tc: ToolCall): string[] {
 		if (isCanceledToolCall(tc)) return [i18n.baseText('agentSessions.status.cancelled')];
+		if (tc.inputRejected) return [i18n.baseText('agents.chat.toolStep.inputRejected')];
 
 		if (isDelegateSubAgentTool(tc.tool)) {
 			return [
@@ -235,8 +236,7 @@ export function useAgentActivityItems(options: {
 		if (isCanceledToolCall(tc)) return undefined;
 
 		if (isRecoverablePlanError(tc)) return i18n.baseText('agents.chat.plan.error.rejected');
-		// The model gets the schema error as a tool result and can retry, so it is not a chat error.
-		if (tc.state !== TOOL_CALL_STATE.ERROR || isToolInputValidationError(tc)) return undefined;
+		if (tc.state !== TOOL_CALL_STATE.ERROR) return undefined;
 		const refusal = toolStepRefusal(tc);
 		if (refusal) {
 			const { scope } = getViolationVerdict(refusal.violations[0]);

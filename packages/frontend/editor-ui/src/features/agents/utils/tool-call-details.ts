@@ -1,6 +1,5 @@
 import type { ToolCallState } from '../constants';
 import { TOOL_CALL_STATE } from '../constants';
-import { isRecord } from '@n8n/utils/is-record';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 import { formatDelegateError, isDelegateSubAgentTool, parseDelegateOutput } from './delegate-tool';
 import {
@@ -63,23 +62,4 @@ export function isToolCallExpandable(
 	subAgentNameById?: Map<string, string>,
 ): boolean {
 	return getToolCallDetails(tc, i18n, subAgentNameById) !== undefined;
-}
-
-// The agent runtime and the AI SDK both start a schema rejection with this text.
-const INVALID_TOOL_INPUT_ERROR =
-	/^(?:Error: )?(?:AI_InvalidToolInputError: )?Invalid input for tool (\S+):/;
-
-/**
- * Whether the call failed because its input did not match the tool schema.
- * The model gets this error as a tool result and can correct the call.
- */
-export function isToolInputValidationError(tc: Pick<ToolCall, 'tool' | 'output' | 'state'>) {
-	if (tc.state !== TOOL_CALL_STATE.ERROR) return false;
-	const message =
-		typeof tc.output === 'string'
-			? tc.output
-			: isRecord(tc.output) && typeof tc.output.error === 'string'
-				? tc.output.error
-				: '';
-	return INVALID_TOOL_INPUT_ERROR.exec(message)?.[1] === tc.tool;
 }

@@ -314,6 +314,48 @@ describe('convertDbMessages — interactive turn synthesis', () => {
 		expect(tc?.output).toBe('Error: permission denied');
 	});
 
+	it('sets state:done for a rejected tool-call block whose input failed the tool schema', () => {
+		const chat = convertDbMessages([
+			{
+				id: 'm1',
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolName: 'search_text',
+						toolCallId: 'tc-1',
+						input: { pattern: 'adoption', C: 3 },
+						state: 'rejected',
+						error: 'Invalid input for tool search_text: unknown key `C`. Allowed keys: `pattern`.',
+					},
+				],
+			},
+		]);
+
+		expect(chat[0].toolCalls?.[0]).toMatchObject({ state: 'done', inputRejected: true });
+	});
+
+	it('keeps state:error when another tool name is in the input error', () => {
+		const chat = convertDbMessages([
+			{
+				id: 'm1',
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolName: 'search_text',
+						toolCallId: 'tc-1',
+						input: {},
+						state: 'rejected',
+						error: 'Error: Invalid input for tool read_file: `file`: Required',
+					},
+				],
+			},
+		]);
+
+		expect(chat[0].toolCalls?.[0].state).toBe('error');
+	});
+
 	it('marks unfinished tool calls from failed executions as errors', () => {
 		const [assistant] = applyOpenSuspensions(
 			convertDbMessages([

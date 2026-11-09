@@ -138,6 +138,7 @@ vi.mock('@n8n/i18n', () => {
 				'The plan change was rejected. Expand this step for details.',
 			'agents.chat.toolNames.webSearch': 'Web search',
 			'agents.chat.toolNames.flagMemory': 'Memory noted',
+			'agents.chat.toolStep.inputRejected': 'Invalid input',
 			'instanceAi.tools.agent_builder_search_nodes': 'Search nodes',
 			'agents.chat.difficulty.low': 'Low',
 			'agents.chat.difficulty.medium': 'Medium',
@@ -433,6 +434,7 @@ describe('AgentChatActivity', () => {
 		['update_plan', { error: 'unavailable', message: 'Missing thread context' }],
 		['update_plan', 'Unexpected failure containing AI_InvalidToolInputError'],
 		['update_plan', 'AI_InvalidToolInputError: Invalid input for tool another_tool: Invalid uuid'],
+		['search_nodes', 'AI_InvalidToolInputError: Invalid input for tool search_nodes: Invalid name'],
 		['search_nodes', { error: 'conflict' }],
 	])('keeps existing failure handling for %s with %j', (tool, output) => {
 		const call: ToolCall = { tool, output, state: TOOL_CALL_STATE.ERROR, toolCallId: 'tc-error' };
@@ -442,19 +444,17 @@ describe('AgentChatActivity', () => {
 		expect(withFix.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(true);
 	});
 
-	it.each([
-		'AI_InvalidToolInputError: Invalid input for tool search_text: AI_TypeValidationError: Type validation failed',
-		'Invalid input for tool search_text: unknown key `C`. Allowed keys: `pattern`.',
-		'Error: Invalid input for tool search_text: `pattern`: Required.',
-	])('does not show a schema rejection that the model can correct as an error: %s', (output) => {
+	it('shows a call with rejected input as a quiet failed attempt', () => {
 		const call: ToolCall = {
 			tool: 'search_text',
-			output,
-			state: TOOL_CALL_STATE.ERROR,
 			toolCallId: 'tc-invalid',
+			state: TOOL_CALL_STATE.DONE,
+			inputRejected: true,
 			input: { pattern: 'adoption', C: 3 },
+			output: 'Invalid input for tool search_text: unknown key `C`. Allowed keys: `pattern`.',
 		};
 		const wrapper = mountSteps([call], { canFixWithAssistant: true, executionId: 'exec-1' });
+		expect(wrapper.text()).toContain('Invalid input');
 		expect(wrapper.find('[data-test-id="tool-step-error"]').exists()).toBe(false);
 		expect(wrapper.find('[data-testid="tool-step-warning"]').exists()).toBe(false);
 		expect(wrapper.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(

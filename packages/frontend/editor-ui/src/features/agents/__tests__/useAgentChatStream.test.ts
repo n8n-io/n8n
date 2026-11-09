@@ -3060,6 +3060,76 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		expect(hook.messages.value[1].toolCalls?.[0].state).toBe('error');
 	});
 
+	it('settles a tool call with rejected input as a failed attempt, not an error', async () => {
+		// The event order that the runtime streams for an input that fails the tool schema.
+		const events: AgentSseEvent[] = [
+			{ type: 'start-step' },
+			{ type: 'tool-input-start', toolCallId: 'tc-bad', toolName: 'search_text' },
+			{
+				type: 'tool-result',
+				toolCallId: 'tc-bad',
+				toolName: 'search_text',
+				output: { name: 'AI_InvalidToolInputError', toolName: 'search_text' },
+				isError: true,
+			},
+			{
+				type: 'tool-result',
+				toolCallId: 'tc-bad',
+				toolName: 'search_text',
+				output:
+					'AI_InvalidToolInputError: Invalid input for tool search_text: AI_TypeValidationError: Type validation failed',
+				isError: true,
+			},
+			{
+				type: 'tool-execution-end',
+				toolCallId: 'tc-bad',
+				toolName: 'search_text',
+				isError: true,
+				endTime: 1_000,
+			},
+			{ type: 'finish-step' },
+			{ type: 'done' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('go');
+		await flushPromises();
+		await nextTick();
+
+		expect(hook.messages.value[1].toolCalls?.[0]).toMatchObject({
+			state: 'done',
+			inputRejected: true,
+		});
+		expect(hook.messages.value[1].status).not.toBe('error');
+	});
+
+	it('keeps a tool failure that is not an input rejection as an error', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'start-step' },
+			{ type: 'tool-call', toolCallId: 'tc-fail', toolName: 'search_text', input: {} },
+			{ type: 'finish-step' },
+			{
+				type: 'tool-result',
+				toolCallId: 'tc-fail',
+				toolName: 'search_text',
+				output: 'Error: Sandbox is not available',
+				isError: true,
+			},
+			{ type: 'done' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('go');
+		await flushPromises();
+		await nextTick();
+
+		const [toolCall] = hook.messages.value[1].toolCalls ?? [];
+		expect(toolCall.state).toBe('error');
+		expect(toolCall.inputRejected).toBeUndefined();
+	});
+
 	it('renders a policy-refused tool result as an error step even though the call resolves', async () => {
 		const events: AgentSseEvent[] = [
 			{ type: 'start-step' },
