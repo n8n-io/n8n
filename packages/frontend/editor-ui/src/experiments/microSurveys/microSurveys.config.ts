@@ -6,8 +6,15 @@ import { z } from 'zod';
  */
 export const MICRO_SURVEYS_FLAG = 'micro_surveys';
 
-export const MICRO_SURVEY_TRIGGERS = ['workflow_published', 'agent_published'] as const;
-export type MicroSurveyTrigger = (typeof MICRO_SURVEY_TRIGGERS)[number];
+/**
+ * Triggers with a dedicated hook in the code. Any other trigger is the name of
+ * a telemetry event, as it shows in PostHog (for example "User opened nodes panel").
+ */
+export const BUILT_IN_MICRO_SURVEY_TRIGGERS = ['workflow_published', 'agent_published'] as const;
+export type MicroSurveyTrigger = string;
+
+const triggerPropertyValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+export type MicroSurveyTriggerProperties = Record<string, string | number | boolean>;
 
 const DEFAULT_SCALE = 5;
 const DEFAULT_DELAY_MS = 1500;
@@ -26,7 +33,9 @@ const followUpSchema = z.object({
 
 const surveySchema = z.object({
 	id: z.string().min(1),
-	trigger: z.enum(MICRO_SURVEY_TRIGGERS),
+	trigger: z.string().min(1),
+	/** Event properties that must match for an event trigger. All must be equal. */
+	triggerProperties: z.record(z.string(), triggerPropertyValueSchema).optional(),
 	question: z.string().min(1),
 	lowLabel: z.string().optional(),
 	highLabel: z.string().optional(),
@@ -70,6 +79,16 @@ export function shouldShowFollowUp(survey: MicroSurvey, score: number): boolean 
 	if (!survey.followUp) return false;
 	const scores = survey.followUp.scores;
 	return !scores || scores.length === 0 || scores.includes(score);
+}
+
+/** True when the event properties contain every property the survey asks for. */
+export function matchesTriggerProperties(
+	survey: MicroSurvey,
+	properties: Record<string, unknown> = {},
+): boolean {
+	const expected = survey.triggerProperties;
+	if (!expected) return true;
+	return Object.entries(expected).every(([key, value]) => properties[key] === value);
 }
 
 export const CALENDLY_ORIGIN = 'https://calendly.com';

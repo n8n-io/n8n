@@ -13,8 +13,10 @@ const surveyIdentity = {
 		.string()
 		.describe('ID of the survey in the micro_surveys PostHog flag payload. Maps to the question'),
 	trigger: z
-		.enum(['workflow_published', 'agent_published'])
-		.describe('The user action that caused the survey to show'),
+		.string()
+		.describe(
+			"The user action that caused the survey to show: 'workflow_published', 'agent_published', or the name of the telemetry event set as the survey trigger",
+		),
 };
 
 export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({

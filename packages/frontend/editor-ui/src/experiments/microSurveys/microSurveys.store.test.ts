@@ -4,12 +4,25 @@ import { TIME } from '@/app/constants';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { MICRO_SURVEY_THANKS_MS, useMicroSurveysStore } from './microSurveys.store';
 
-const { posthogState, uiState, track, windowOpen } = vi.hoisted(() => ({
+const { posthogState, uiState, track, windowOpen, trackListeners } = vi.hoisted(() => ({
 	posthogState: { variant: true as unknown, payload: undefined as unknown },
 	uiState: { isAnyModalOpen: false, npsOpen: false },
 	track: vi.fn(),
 	windowOpen: vi.fn(),
+	trackListeners: [] as Array<(eventName: string, properties: Record<string, unknown>) => void>,
 }));
+
+vi.mock('@/app/plugins/telemetry/trackListeners', () => ({
+	onTelemetryTrack: vi.fn((listener: (typeof trackListeners)[number]) => {
+		trackListeners.push(listener);
+		return () => {};
+	}),
+}));
+
+/** Sends a tracked event to the listener of the store under test. */
+function emitTrackedEvent(eventName: string, properties: Record<string, unknown> = {}) {
+	trackListeners[trackListeners.length - 1](eventName, properties);
+}
 
 vi.mock('@/app/stores/posthog.store', () => ({
 	usePostHog: vi.fn(() => ({
@@ -270,6 +283,47 @@ describe('useMicroSurveysStore', () => {
 			expect.objectContaining({ name: 'User opted out of micro surveys' }),
 			expect.objectContaining({ stage: 'follow_up' }),
 		);
+	});
+
+	it('shows a survey whose trigger is a telemetry event name', () => {
+		posthogState.payload = { surveys: [{ ...survey, trigger: 'User opened nodes panel' }] };
+
+		emitTrackedEvent('User saved workflow');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey).toBeNull();
+
+		emitTrackedEvent('User opened nodes panel');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+		expect(track).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: 'User shown micro survey' }),
+			{ survey_id: 'publish-ease-1', trigger: 'User opened nodes panel' },
+		);
+	});
+
+	it('shows an event survey only when the trigger properties match', () => {
+		posthogState.payload = {
+			surveys: [
+				{ ...survey, trigger: 'User opened nodes panel', triggerProperties: { mode: 'trigger' } },
+			],
+		};
+
+		emitTrackedEvent('User opened nodes panel', { mode: 'regular' });
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey).toBeNull();
+
+		emitTrackedEvent('User opened nodes panel', { mode: 'trigger', source: 'canvas' });
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+	});
+
+	it('ignores its own micro survey events', () => {
+		posthogState.payload = { surveys: [{ ...survey, trigger: 'User shown micro survey' }] };
+
+		emitTrackedEvent('User shown micro survey');
+		vi.advanceTimersByTime(1000);
+
+		expect(store.activeSurvey).toBeNull();
 	});
 
 	it('tracks a dismiss with the stage it happened in', () => {

@@ -38,7 +38,7 @@ import type { IUsedCredential } from '@/features/credentials/credentials.types';
 import WorkflowActivationErrorMessage from '@/features/workflows/components/WorkflowActivationErrorMessage.vue';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { generateVersionLabelFromId } from '@/features/workflows/workflowHistory/utils';
-import { useMicroSurveysStore } from '@/experiments/microSurveys/microSurveys.store';
+import { triggerMicroSurvey } from '@/experiments/microSurveys/microSurveys.store';
 
 defineOptions({ inheritAttrs: false });
 
@@ -279,7 +279,7 @@ function onPublishSucceeded() {
 	telemetry.track('User published version from canvas', {
 		workflow_id: workflowDocumentStore.value.workflowId,
 	});
-	useMicroSurveysStore().trigger('workflow_published');
+	triggerMicroSurvey('workflow_published');
 
 	// For now, just close the modal after successful activation
 	closeDialog();

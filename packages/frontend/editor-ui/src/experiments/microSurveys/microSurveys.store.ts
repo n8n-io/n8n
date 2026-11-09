@@ -6,9 +6,11 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { NPS_SURVEY_MODAL_KEY, TIME } from '@/app/constants';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useUIStore } from '@/app/stores/ui.store';
+import { onTelemetryTrack } from '@/app/plugins/telemetry/trackListeners';
 import {
 	MICRO_SURVEYS_FLAG,
 	isCalendlyBookingMessage,
+	matchesTriggerProperties,
 	parseMicroSurveysConfig,
 	shouldShowFollowUp,
 	toBookingEmbedUrl,
@@ -77,7 +79,8 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 
 	const bookingUrl = computed(() => {
 		const url = activeSurvey.value?.followUp?.url;
-		return url ? toBookingEmbedUrl(url, window.location.hostname) : null;
+		// Host with port, the same value Calendly's own embed script sends.
+		return url ? toBookingEmbedUrl(url, window.location.host) : null;
 	});
 
 	// Prototype: history lives in this browser only. A real version should store
@@ -105,21 +108,39 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		return uiStore.modalsById[NPS_SURVEY_MODAL_KEY]?.open === true;
 	}
 
-	function pickSurvey(trigger: MicroSurveyTrigger): MicroSurvey | undefined {
-		if (!posthog.getVariant(MICRO_SURVEYS_FLAG)) return undefined;
-		if (!settingsStore.isTelemetryEnabled || settingsStore.isCanvasOnly) return undefined;
-		if (!usersStore.currentUserId) return undefined;
+	/** Returns the survey to show, or the reason why no survey applies. */
+	function pickSurvey(
+		trigger: MicroSurveyTrigger,
+		properties?: Record<string, unknown>,
+	): MicroSurvey | string {
+		if (!posthog.getVariant(MICRO_SURVEYS_FLAG)) return `flag "${MICRO_SURVEYS_FLAG}" is off`;
+		if (!settingsStore.isTelemetryEnabled) return 'telemetry is disabled';
+		if (settingsStore.isCanvasOnly) return 'canvas-only mode';
+		if (!usersStore.currentUserId) return 'no signed-in user';
 
 		const config = parseMicroSurveysConfig(posthog.getFeatureFlagPayload(MICRO_SURVEYS_FLAG));
 		const history = readHistory();
-		if (history.optedOutAt) return undefined;
+		if (history.optedOutAt) return 'the user opted out';
 
 		const cooldownMs = config.cooldownDays * TIME.DAY;
-		if (history.lastShownAt && Date.now() - history.lastShownAt < cooldownMs) return undefined;
+		if (history.lastShownAt && Date.now() - history.lastShownAt < cooldownMs) {
+			return `cooldown of ${config.cooldownDays} days is still running`;
+		}
 
-		return config.surveys.find(
-			(survey) => survey.trigger === trigger && history.shown[survey.id] === undefined,
+		const forTrigger = config.surveys.filter(
+			(survey) => survey.trigger === trigger && matchesTriggerProperties(survey, properties),
 		);
+		if (forTrigger.length === 0) return `the flag payload has no valid survey for "${trigger}"`;
+
+		return (
+			forTrigger.find((survey) => history.shown[survey.id] === undefined) ??
+			`every survey for "${trigger}" was already shown to this user`
+		);
+	}
+
+	// Local development only: say why a survey did not show, so testing is not guesswork.
+	function logSkip(reason: string) {
+		if (import.meta.env.DEV) console.info(`[micro surveys] Not shown: ${reason}`);
 	}
 
 	function clearPending() {
@@ -131,7 +152,10 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 
 	function show(survey: MicroSurvey, trigger: MicroSurveyTrigger) {
 		// Never stack a micro survey on top of the NPS survey.
-		if (isNpsSurveyOpen()) return;
+		if (isNpsSurveyOpen()) {
+			logSkip('the NPS survey is open');
+			return;
+		}
 
 		const history = readHistory();
 		const now = Date.now();
@@ -157,16 +181,26 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 				if (open) return;
 				clearPending();
 				if (Date.now() <= giveUpAt) show(survey, trigger);
+				else logSkip('a dialog stayed open for more than 60 seconds');
 			},
 		);
 	}
 
-	/** Call after a user action. Shows the matching survey, if one applies. */
-	function trigger(name: MicroSurveyTrigger) {
-		if (activeSurvey.value || pendingTimer || stopModalWatch) return;
+	/**
+	 * Call after a user action. Shows the matching survey, if one applies.
+	 * `properties` are the event properties, checked against `triggerProperties`.
+	 */
+	function trigger(name: MicroSurveyTrigger, properties?: Record<string, unknown>) {
+		if (activeSurvey.value || pendingTimer || stopModalWatch) {
+			logSkip('another micro survey is open or waiting');
+			return;
+		}
 
-		const survey = pickSurvey(name);
-		if (!survey) return;
+		const survey = pickSurvey(name, properties);
+		if (typeof survey === 'string') {
+			logSkip(survey);
+			return;
+		}
 
 		pendingTimer = setTimeout(() => {
 			pendingTimer = undefined;
@@ -268,6 +302,18 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		close();
 	}
 
+	// Event triggers: a survey whose `trigger` is a telemetry event name shows
+	// after that event. Only checks events that some survey in the payload uses.
+	onTelemetryTrack((eventName, properties) => {
+		if (eventName.includes('micro survey')) return;
+		if (!posthog.getVariant(MICRO_SURVEYS_FLAG)) return;
+
+		const config = parseMicroSurveysConfig(posthog.getFeatureFlagPayload(MICRO_SURVEYS_FLAG));
+		if (!config.surveys.some((survey) => survey.trigger === eventName)) return;
+
+		trigger(eventName, properties);
+	});
+
 	return {
 		activeSurvey,
 		stage,
@@ -285,3 +331,13 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		reset,
 	};
 });
+
+/**
+ * Entry point for product code. A survey problem must never break the action
+ * that triggers it, such as a publish.
+ */
+export function triggerMicroSurvey(trigger: MicroSurveyTrigger) {
+	try {
+		useMicroSurveysStore().trigger(trigger);
+	} catch {}
+}

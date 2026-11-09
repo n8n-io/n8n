@@ -1,5 +1,6 @@
 import {
 	isCalendlyBookingMessage,
+	matchesTriggerProperties,
 	parseMicroSurveysConfig,
 	shouldShowFollowUp,
 	toBookingEmbedUrl,
@@ -26,10 +27,18 @@ describe('parseMicroSurveysConfig', () => {
 		expect(config.surveys[0]).toMatchObject({ scale: 5, delayMs: 1500 });
 	});
 
+	it('accepts a telemetry event name as the trigger', () => {
+		const config = parseMicroSurveysConfig({
+			surveys: [{ ...validSurvey, trigger: 'User opened nodes panel' }],
+		});
+
+		expect(config.surveys[0].trigger).toBe('User opened nodes panel');
+	});
+
 	it('keeps valid surveys when another entry is invalid', () => {
 		const config = parseMicroSurveysConfig({
 			cooldownDays: 3,
-			surveys: [validSurvey, { id: 'broken', trigger: 'unknown_trigger', question: 'x' }],
+			surveys: [validSurvey, { id: 'broken', trigger: '', question: 'x' }],
 		});
 
 		expect(config.cooldownDays).toBe(3);
@@ -96,5 +105,22 @@ describe('isCalendlyBookingMessage', () => {
 				data: { event: 'calendly.page_height' },
 			}),
 		).toBe(false);
+	});
+});
+
+describe('matchesTriggerProperties', () => {
+	const [survey] = parseMicroSurveysConfig({
+		surveys: [{ ...validSurvey, triggerProperties: { mode: 'trigger', is_first: true } }],
+	}).surveys;
+
+	it('matches when every listed property is equal', () => {
+		expect(matchesTriggerProperties(survey, { mode: 'trigger', is_first: true, other: 1 })).toBe(
+			true,
+		);
+	});
+
+	it('does not match when a listed property differs or is missing', () => {
+		expect(matchesTriggerProperties(survey, { mode: 'trigger', is_first: false })).toBe(false);
+		expect(matchesTriggerProperties(survey, { mode: 'trigger' })).toBe(false);
 	});
 });
