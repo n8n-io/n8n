@@ -3060,33 +3060,67 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		expect(hook.messages.value[1].toolCalls?.[0].state).toBe('error');
 	});
 
-	it('settles a tool call with rejected input as a failed attempt, not an error', async () => {
-		// The event order that the runtime streams for an input that fails the tool schema.
+	// The event order that the runtime streams for an input that fails the tool schema.
+	const rejectedInputEvents = (toolCallId: string): AgentSseEvent[] => [
+		{ type: 'tool-input-start', toolCallId, toolName: 'search_text' },
+		{
+			type: 'tool-result',
+			toolCallId,
+			toolName: 'search_text',
+			output: { name: 'AI_InvalidToolInputError', toolName: 'search_text' },
+			isError: true,
+		},
+		{
+			type: 'tool-result',
+			toolCallId,
+			toolName: 'search_text',
+			output:
+				'AI_InvalidToolInputError: Invalid input for tool search_text: AI_TypeValidationError: Type validation failed',
+			isError: true,
+		},
+		{
+			type: 'tool-execution-end',
+			toolCallId,
+			toolName: 'search_text',
+			isError: true,
+			endTime: 1_000,
+		},
+	];
+
+	it('shows rejected tool input as a failed attempt when a retry of the tool succeeds', async () => {
 		const events: AgentSseEvent[] = [
 			{ type: 'start-step' },
-			{ type: 'tool-input-start', toolCallId: 'tc-bad', toolName: 'search_text' },
+			...rejectedInputEvents('tc-bad'),
+			{ type: 'finish-step' },
+			{ type: 'start-step' },
 			{
-				type: 'tool-result',
-				toolCallId: 'tc-bad',
+				type: 'tool-call',
+				toolCallId: 'tc-retry',
 				toolName: 'search_text',
-				output: { name: 'AI_InvalidToolInputError', toolName: 'search_text' },
-				isError: true,
+				input: { pattern: 'adoption', context_lines: 3 },
 			},
-			{
-				type: 'tool-result',
-				toolCallId: 'tc-bad',
-				toolName: 'search_text',
-				output:
-					'AI_InvalidToolInputError: Invalid input for tool search_text: AI_TypeValidationError: Type validation failed',
-				isError: true,
-			},
-			{
-				type: 'tool-execution-end',
-				toolCallId: 'tc-bad',
-				toolName: 'search_text',
-				isError: true,
-				endTime: 1_000,
-			},
+			{ type: 'tool-result', toolCallId: 'tc-retry', toolName: 'search_text', output: {} },
+			{ type: 'finish-step' },
+			{ type: 'done' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('go');
+		await flushPromises();
+		await nextTick();
+
+		const toolCalls = hook.messages.value.flatMap((message) => message.toolCalls ?? []);
+		expect(toolCalls.map(({ state, inputRejected }) => ({ state, inputRejected }))).toEqual([
+			{ state: 'done', inputRejected: true },
+			{ state: 'done', inputRejected: undefined },
+		]);
+	});
+
+	it('shows rejected tool input as an error when the turn ends without a successful retry', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'start-step' },
+			...rejectedInputEvents('tc-bad'),
 			{ type: 'finish-step' },
 			{ type: 'done' },
 		];
@@ -3098,10 +3132,9 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		await nextTick();
 
 		expect(hook.messages.value[1].toolCalls?.[0]).toMatchObject({
-			state: 'done',
+			state: 'error',
 			inputRejected: true,
 		});
-		expect(hook.messages.value[1].status).not.toBe('error');
 	});
 
 	it('keeps a tool failure that is not an input rejection as an error', async () => {

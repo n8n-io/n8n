@@ -314,46 +314,87 @@ describe('convertDbMessages — interactive turn synthesis', () => {
 		expect(tc?.output).toBe('Error: permission denied');
 	});
 
-	it('sets state:done for a rejected tool-call block whose input failed the tool schema', () => {
-		const chat = convertDbMessages([
-			{
-				id: 'm1',
-				role: 'assistant',
-				content: [
-					{
-						type: 'tool-call',
-						toolName: 'search_text',
-						toolCallId: 'tc-1',
-						input: { pattern: 'adoption', C: 3 },
-						state: 'rejected',
-						error: 'Invalid input for tool search_text: unknown key `C`. Allowed keys: `pattern`.',
-					},
-				],
-			},
-		]);
+	describe('tool calls with rejected input', () => {
+		const rejectedSearch = {
+			type: 'tool-call' as const,
+			toolName: 'search_text',
+			toolCallId: 'tc-bad',
+			input: { pattern: 'adoption', C: 3 },
+			state: 'rejected' as const,
+			error: 'Invalid input for tool search_text: unknown key `C`. Allowed keys: `pattern`.',
+		};
+		const resolvedSearch = {
+			type: 'tool-call' as const,
+			toolName: 'search_text',
+			toolCallId: 'tc-retry',
+			input: { pattern: 'adoption', context_lines: 3 },
+			state: 'resolved' as const,
+			output: { matches: [] },
+		};
+		const states = (chat: ReturnType<typeof convertDbMessages>) =>
+			chat.flatMap((message) => message.toolCalls ?? []).map((call) => call.state);
 
-		expect(chat[0].toolCalls?.[0]).toMatchObject({ state: 'done', inputRejected: true });
-	});
+		it('shows a failed attempt when a later call to the same tool in the turn succeeds', () => {
+			const chat = convertDbMessages([
+				{ id: 'm1', role: 'assistant', content: [rejectedSearch] },
+				{ id: 'm2', role: 'assistant', content: [resolvedSearch] },
+			]);
 
-	it('keeps state:error when another tool name is in the input error', () => {
-		const chat = convertDbMessages([
-			{
-				id: 'm1',
-				role: 'assistant',
-				content: [
-					{
-						type: 'tool-call',
-						toolName: 'search_text',
-						toolCallId: 'tc-1',
-						input: {},
-						state: 'rejected',
-						error: 'Error: Invalid input for tool read_file: `file`: Required',
-					},
-				],
-			},
-		]);
+			expect(chat[0].toolCalls?.[0]).toMatchObject({ state: 'done', inputRejected: true });
+			expect(states(chat)).toEqual(['done', 'done']);
+		});
 
-		expect(chat[0].toolCalls?.[0].state).toBe('error');
+		it('shows an error when the turn has no successful retry of the tool', () => {
+			const chat = convertDbMessages([
+				{
+					id: 'm1',
+					role: 'assistant',
+					content: [
+						rejectedSearch,
+						{ ...resolvedSearch, toolName: 'read_file', toolCallId: 'tc-other' },
+					],
+				},
+			]);
+
+			expect(chat[0].toolCalls?.[0]).toMatchObject({ state: 'error', inputRejected: true });
+		});
+
+		it('does not count a successful call in a later turn as a retry', () => {
+			const chat = convertDbMessages([
+				{ id: 'm1', role: 'assistant', content: [rejectedSearch] },
+				{ id: 'u2', role: 'user', content: [{ type: 'text', text: 'Try again' }] },
+				{ id: 'm2', role: 'assistant', content: [resolvedSearch] },
+			]);
+
+			expect(states(chat)).toEqual(['error', 'done']);
+		});
+
+		it('keeps a failed attempt while the turn still runs', () => {
+			const chat = convertDbMessages([
+				{ id: 'm1', role: 'assistant', executionStatus: 'running', content: [rejectedSearch] },
+			]);
+
+			expect(states(chat)).toEqual(['done']);
+		});
+
+		it('keeps a rejected call with another error as an error', () => {
+			const chat = convertDbMessages([
+				{
+					id: 'm1',
+					role: 'assistant',
+					content: [
+						{
+							...rejectedSearch,
+							error: 'Error: Invalid input for tool read_file: `file`: Required',
+						},
+						resolvedSearch,
+					],
+				},
+			]);
+
+			expect(chat[0].toolCalls?.[0]).toMatchObject({ state: 'error' });
+			expect(chat[0].toolCalls?.[0].inputRejected).toBeUndefined();
+		});
 	});
 
 	it('marks unfinished tool calls from failed executions as errors', () => {

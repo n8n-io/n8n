@@ -26,7 +26,7 @@ import { isDelegateSubAgentTool, isFailedDelegateOutput } from './delegateTool';
 import type { AgentsChatInteractionExtension } from './interactionRegistry';
 import { summariseToolCall } from './interactiveSummary';
 import { addReplyAttachments, newReplyAttachments } from './replyFiles';
-import { isToolInputValidationError } from './toolInputValidation';
+import { isToolInputValidationError, settleRejectedToolInputs } from './toolInputValidation';
 import { isPolicyRefusedToolOutput } from './toolPolicyRefusal';
 import { resolveToolCatalogCall } from './toolCatalogCall';
 import type {
@@ -484,7 +484,27 @@ export function convertDbMessages(
 		}
 	}
 
+	settleTurns(result);
 	return result;
+}
+
+/** A turn is the assistant messages between two user messages. A streaming turn still runs. */
+function settleTurns(chat: ChatMessage[]): void {
+	let turn: ChatMessage[] = [];
+	const settle = () =>
+		settleRejectedToolInputs(
+			turn,
+			!turn.some((message) => message.status === CHAT_MESSAGE_STATUS.STREAMING),
+		);
+	for (const message of chat) {
+		if (message.role === 'user') {
+			settle();
+			turn = [];
+		} else {
+			turn.push(message);
+		}
+	}
+	settle();
 }
 
 /**

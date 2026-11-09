@@ -375,19 +375,6 @@ describe('AgentChatActivity', () => {
 	it.each([
 		{
 			tool: 'update_plan',
-			state: TOOL_CALL_STATE.ERROR,
-			output: {
-				error:
-					'AI_InvalidToolInputError: Invalid input for tool update_plan: Invalid uuid in dependsOn',
-			},
-		},
-		{
-			tool: 'create_plan',
-			state: TOOL_CALL_STATE.ERROR,
-			output: 'Error: AI_InvalidToolInputError: Invalid input for tool create_plan: Invalid uuid',
-		},
-		{
-			tool: 'update_plan',
 			state: TOOL_CALL_STATE.DONE,
 			output: { error: 'invalid_plan', message: 'New items must be Pending' },
 		},
@@ -436,6 +423,12 @@ describe('AgentChatActivity', () => {
 		['update_plan', 'AI_InvalidToolInputError: Invalid input for tool another_tool: Invalid uuid'],
 		['search_nodes', 'AI_InvalidToolInputError: Invalid input for tool search_nodes: Invalid name'],
 		['search_nodes', { error: 'conflict' }],
+		// A schema rejection that is still an error after its turn had no successful retry.
+		[
+			'update_plan',
+			{ error: 'AI_InvalidToolInputError: Invalid input for tool update_plan: Invalid uuid' },
+		],
+		['create_plan', 'Error: AI_InvalidToolInputError: Invalid input for tool create_plan: x'],
 	])('keeps existing failure handling for %s with %j', (tool, output) => {
 		const call: ToolCall = { tool, output, state: TOOL_CALL_STATE.ERROR, toolCallId: 'tc-error' };
 		const withoutFix = mountSteps([call]);
@@ -460,6 +453,22 @@ describe('AgentChatActivity', () => {
 		expect(wrapper.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(
 			false,
 		);
+	});
+
+	it('shows rejected input without a successful retry as an error with a repair action', () => {
+		const call: ToolCall = {
+			tool: 'search_text',
+			toolCallId: 'tc-invalid',
+			state: TOOL_CALL_STATE.ERROR,
+			inputRejected: true,
+			input: { pattern: 'adoption', C: 3 },
+			output: 'Invalid input for tool search_text: unknown key `C`. Allowed keys: `pattern`.',
+		};
+		const wrapper = mountSteps([call], { canFixWithAssistant: true, executionId: 'exec-1' });
+		expect(wrapper.find('[data-testid="tool-step-warning"]').attributes('title')).toContain(
+			'unknown key `C`',
+		);
+		expect(wrapper.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(true);
 	});
 
 	it('keeps a rejected call visible after a successful retry without adding it to fixable errors', async () => {

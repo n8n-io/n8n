@@ -58,7 +58,10 @@ import { getMessageThinkingSegments } from '@/features/ai/shared/agentsChat/thin
 import type { ChatMessage, ThinkingSegment, ToolCall } from '@/features/ai/shared/agentsChat/types';
 import { CHAT_MESSAGE_ROLE, CHAT_MESSAGE_STATUS, TOOL_CALL_STATE } from '../constants';
 import { summariseToolCall } from '@/features/ai/shared/agentsChat/interactiveSummary';
-import { isToolInputValidationError } from '@/features/ai/shared/agentsChat/toolInputValidation';
+import {
+	isToolInputValidationError,
+	settleRejectedToolInputs,
+} from '@/features/ai/shared/agentsChat/toolInputValidation';
 import { isPolicyRefusedToolOutput } from '@/features/ai/shared/agentsChat/toolPolicyRefusal';
 import {
 	readStreamedToolCatalogTarget,
@@ -1139,6 +1142,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	}
 
 	function markInFlightStateFailed(session: StreamSession): void {
+		settleRejectedToolInputs(session.minted, true);
 		for (const msg of session.minted) {
 			if (
 				msg.status === CHAT_MESSAGE_STATUS.STREAMING ||
@@ -1433,6 +1437,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							found.tc.simulation = parsedSimulation.data;
 						}
 					}
+					settleRejectedToolInputs(session.minted, false);
 					found.tc.displaySummary = summariseToolCall(found.tc.tool, event.output, found.tc.input);
 					addReplyAttachments(found.msg, found.tc);
 					const currentInteractive = getMessageInteractive(found.msg, event.toolCallId);
@@ -1724,6 +1729,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	function finalizeStream(session: StreamSession): void {
 		settleOpenReasoning(session);
+		settleRejectedToolInputs(session.minted, true);
 		for (const msg of session.minted) {
 			if (msg.status === CHAT_MESSAGE_STATUS.STREAMING) msg.status = CHAT_MESSAGE_STATUS.SUCCESS;
 			// Defensive: if the stream completed (`done`) while tool calls are
