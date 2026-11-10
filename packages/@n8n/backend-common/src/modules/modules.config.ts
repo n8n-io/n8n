@@ -50,6 +50,7 @@ export const MODULE_NAMES = [
 	'apps',
 	'knowledge',
 	'execution-limits',
+	'execution-ledger',
 	'llm-usage',
 ] as const;
 
