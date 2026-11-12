@@ -4,7 +4,6 @@ import type {
 	PromotionResource,
 	PromotionResourceDependency,
 } from '@n8n/api-types';
-import { GlobalConfig } from '@n8n/config';
 import { ProjectRepository, SharedWorkflowRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
@@ -17,7 +16,6 @@ import {
 	type PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
 import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
-import { entityFilePath } from '@/modules/n8n-packages/io/manifest-entry';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { FolderService } from '@/services/folder.service';
@@ -43,7 +41,7 @@ import {
 	type ImportSelectionRequest,
 } from '@/modules/n8n-packages/n8n-packages.types';
 
-import { plannedChanges, toPreviewCheck, withoutTagIds, withoutTags } from './apply-preview';
+import { plannedChanges, previewRevision, toPreviewCheck } from './apply-preview';
 import { PACKAGE_SUBFOLDER } from './constants';
 import { crossProjectMoves, foldersInScope, type CrossProjectMoves } from './cross-project-moves';
 import { GitCommitPackageReader } from './git-commit-package-reader';
@@ -144,7 +142,6 @@ export class ApplyPreviewService {
 		private readonly projectRepository: ProjectRepository,
 		private readonly folderService: FolderService,
 		private readonly localEntities: LocalPackageEntities,
-		private readonly globalConfig: GlobalConfig,
 	) {}
 
 	/**
@@ -185,13 +182,22 @@ export class ApplyPreviewService {
 		const check = plan
 			? this.check(plan, inventory, selection, moves)
 			: projectNotOnBranch(projectId, instance);
-		const { resources, dependencies } = compareWithBranch({
+		const { resources, dependencies } = buildPreview({
 			operation: { direction: 'apply', planned: plan && plannedChanges(plan) },
 			projectIds: [projectId],
-			instance,
-			files,
-			manifest: plan?.manifest ?? (await reader.readManifest()),
-			tagsDisabled: this.globalConfig.tags.disabled,
+			base: {
+				manifest: instance.manifest,
+				blobByPath: new Map(instance.files.map(({ path, blobSha }) => [path, blobSha])),
+			},
+			desired: {
+				manifest: plan?.manifest ?? (await reader.readManifest()),
+				blobByPath: new Map(
+					[...files].map(([path, content]) => [
+						`${PACKAGE_SUBFOLDER}/${path}`,
+						gitBlobSha(content),
+					]),
+				),
+			},
 		});
 		return await this.finish(resources, dependencies, check);
 	}
@@ -294,11 +300,6 @@ export class ApplyPreviewService {
 	): Promise<ApplyPreview> {
 		await this.addLocalState(resources);
 		return { resources, dependencies, check, revision: previewRevision({ resources, check }) };
-	}
-
-	/** A branch workflow file as Apply writes it. With workflow tags disabled, Apply keeps the local tags. */
-	workflowFileForApply(content: string): string {
-		return this.globalConfig.tags.disabled ? withoutTagIds(content) : content;
 	}
 
 	/**
