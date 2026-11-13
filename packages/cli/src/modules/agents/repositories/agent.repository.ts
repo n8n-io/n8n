@@ -11,7 +11,6 @@ import type {
 	AgentVectorStoreProvider,
 	ListAgentsOptions,
 } from '@n8n/api-types';
-import { GlobalConfig } from '@n8n/config';
 import {
 	AgentTagMapping,
 	BaseRepository,
@@ -90,56 +89,8 @@ export type AgentSummaryFilters = {
 
 @Service()
 export class AgentRepository extends BaseRepository<Agent> {
-	constructor(
-		dataSource: DataSource,
-		private readonly transactions: TransactionRunner,
-		private readonly globalConfig: GlobalConfig,
-		private readonly folderRepository: FolderRepository,
-		private readonly serviceAccountRepository: ServiceAccountRepository,
-	) {
-		super(Agent, dataSource.manager, transactions);
-	}
-
-	async removeAfterApprovalCleanup(
-		id: string,
-		projectId: string,
-		ctx: OperationContext = {},
-	): Promise<void> {
-		await this.transactions.run(ctx, async (ctx) => {
-			const manager = this.managerFor(ctx);
-			// SQLite needs a write before the read. Preserve the authored revision timestamp.
-			await manager.update(
-				Agent,
-				{ id, projectId, scope: projectScope },
-				{ updatedAt: () => '"updatedAt"' },
-			);
-			const agent = await manager.findOne(Agent, {
-				where: { id, projectId, scope: projectScope },
-				lock:
-					manager.connection.options.type === 'postgres'
-						? { mode: 'pessimistic_write' }
-						: undefined,
-			});
-			if (!agent) return;
-			if (
-				agent.approvalWorkflowId ||
-				(await manager.existsBy(AgentBackgroundJob, {
-					parentAgentId: id,
-					kind: 'approval',
-					notifiedAt: IsNull(),
-				}))
-			)
-				throw new ConflictError(
-					'An Agent approval started during cleanup. Stop its session and retry deletion.',
-				);
-			// The row lock also serializes new job references with the final delete.
-			await manager.remove(agent);
-		});
-	}
-
-	/** Whether tags are readable on agents: reads join `agent.tags` only then. */
-	private get tagsEnabled(): boolean {
-		return !this.globalConfig.tags.disabled;
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		super(Agent, dataSource.manager, transactionRunner);
 	}
 
 	/**
@@ -349,9 +300,7 @@ export class AgentRepository extends BaseRepository<Agent> {
 			'activeVersion',
 		);
 
-		if (this.tagsEnabled) {
-			query.leftJoinAndSelect('agent.tags', 'tags');
-		}
+		query.leftJoinAndSelect('agent.tags', 'tags');
 
 		// Only cross-project consumers (MCP settings) label each agent by its home
 		// project; the overview lists don't read it, so they skip the extra join.
@@ -658,7 +607,7 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return projectAgentOrNull(
 			await this.findOne({
 				where: { id, projectId, scope: projectScope },
-				relations: { activeVersion: true, ...(this.tagsEnabled ? { tags: true } : {}) },
+				relations: { activeVersion: true, tags: true },
 			}),
 		);
 	}
@@ -778,7 +727,7 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return projectAgentOrNull(
 			await this.managerFor(ctx).findOne(Agent, {
 				where: { id, scope: projectScope },
-				relations: { activeVersion: true, ...(this.tagsEnabled ? { tags: true } : {}) },
+				relations: { activeVersion: true, tags: true },
 			}),
 		);
 	}
