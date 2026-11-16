@@ -43,7 +43,6 @@ import AgentPanel from './AgentPanel.vue';
 import AgentEvalsSection from './AgentEvalsSection.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentSetupTasks from './AgentSetupTasks/AgentSetupTasks.vue';
-import AgentSkillsSection from './AgentSkillsSection.vue';
 
 const props = defineProps<{
 	activeMainTab: AgentBuilderMainTab['value'];
@@ -293,24 +292,6 @@ defineExpose({ onSetupTaskAction });
 							@update:config="(changes, meta) => emit('update:config', changes, meta)"
 							@draft:config="emit('draft:config')"
 						/>
-
-						<AgentPanel
-							:header="i18n.baseText('agents.builder.skills.title')"
-							:description="i18n.baseText('agents.builder.skills.description')"
-							data-testid="agent-skills-panel"
-						>
-							<AgentSkillsSection
-								:skills="appliedSkills"
-								:disabled="childrenDisabled"
-								:show-label="false"
-								:validation-issues="configValidationIssues ?? []"
-								:outdated-skill-ids="agent?.outdatedSkillIds ?? []"
-								:tools="localConfig?.tools ?? []"
-								@open-skill="emit('open-skill', $event)"
-								@add-skill="emit('add-skill')"
-								@remove-skill="emit('remove-skill', $event)"
-							/>
-						</AgentPanel>
 					</template>
 
 					<AgentPanel
@@ -368,29 +349,12 @@ defineExpose({ onSetupTaskAction });
 							@update:config="(changes, meta) => emit('update:config', changes, meta)"
 							@draft:config="emit('draft:config')"
 						/>
-
-						<AgentPanel
-							:header="i18n.baseText('agents.builder.skills.title')"
-							:description="i18n.baseText('agents.builder.skills.description')"
-							data-testid="agent-skills-panel"
-						>
-							<AgentSkillsSection
-								:skills="appliedSkills"
-								:disabled="childrenDisabled"
-								:show-label="false"
-								:validation-issues="configValidationIssues ?? []"
-								:outdated-skill-ids="agent?.outdatedSkillIds ?? []"
-								:tools="localConfig?.tools ?? []"
-								@open-skill="emit('open-skill', $event)"
-								@add-skill="emit('add-skill')"
-								@remove-skill="emit('remove-skill', $event)"
-							/>
-						</AgentPanel>
 					</template>
 
 					<AgentPanel
 						:header="i18n.baseText('agents.builder.capabilities.title')"
 						:description="i18n.baseText('agents.builder.capabilities.description')"
+						header-visibility="visually-hidden"
 						data-testid="agent-capabilities-panel"
 					>
 						<AgentCapabilitiesSection
@@ -399,15 +363,18 @@ defineExpose({ onSetupTaskAction });
 							:tools="localConfig?.tools ?? []"
 							:custom-tools="agent?.tools ?? {}"
 							:skills="appliedSkills"
+							:outdated-skill-ids="agent?.outdatedSkillIds ?? []"
 							:disabled="childrenDisabled"
 							:project-id="projectId"
 							:agent-id="agentId"
 							:is-published="Boolean(agent?.activeVersionId)"
 							:validation-issues="configValidationIssues ?? []"
 							:agent-unsaved="agentUnsaved"
-							:sections="['tools', 'subAgents', 'tasks']"
+							:sections="['tools', 'subAgents', 'skills', 'tasks']"
 							@open-tool="emit('open-tool', $event)"
 							@open-skill="emit('open-skill', $event)"
+							@add-skill="emit('add-skill')"
+							@remove-skill="emit('remove-skill', $event)"
 							@add-tool="emit('add-tool', $event)"
 							@update:config="emit('update:config', $event)"
 							@remove-tool="emit('remove-tool', $event)"

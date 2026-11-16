@@ -195,14 +195,12 @@ describe('AgentBuilderEditorColumn — childrenDisabled composes streaming and c
 const REDESIGN_PANEL_ORDER = [
 	'agent-triggers-panel',
 	'agent-info-panel',
-	'agent-skills-panel',
 	'agent-capabilities-panel',
 	'agent-memory-panel',
 ];
 
 const DEFAULT_PANEL_ORDER = [
 	'agent-info-panel',
-	'agent-skills-panel',
 	'agent-triggers-panel',
 	'agent-capabilities-panel',
 	'agent-memory-panel',

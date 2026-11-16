@@ -111,7 +111,11 @@ vi.mock('../components/AgentAdvancedPanel.vue', () => ({
 }));
 
 vi.mock('../components/AgentCapabilitiesSection.vue', () => ({
-	default: { name: 'AgentCapabilitiesSection', template: '<div />' },
+	default: {
+		name: 'AgentCapabilitiesSection',
+		template: '<div />',
+		props: ['tools', 'skills', 'sections', 'outdatedSkillIds'],
+	},
 }));
 
 vi.mock('../components/AgentTriggersSection.vue', () => ({
@@ -646,27 +650,12 @@ describe('AgentBuilderEditorColumn', () => {
 			const wrapper = await mountColumn({ knowledgeBaseEnabled: false });
 			const panels = wrapper.findAllComponents({ name: 'AgentPanel' });
 
-			expect(
-				panels.map(function getPanelHeader(panel) {
-					return panel.props('header');
-				}),
-			).toEqual(
-				enabled
-					? [
-							'agents.builder.triggers.title',
-							'agents.builder.skills.title',
-							'agents.builder.capabilities.title',
-							'agents.builder.guardrails.title',
-							'agents.builder.memory.title',
-						]
-					: [
-							'agents.builder.skills.title',
-							'agents.builder.triggers.title',
-							'agents.builder.capabilities.title',
-							'agents.builder.guardrails.title',
-							'agents.builder.memory.title',
-						],
-			);
+			expect(panels.map((panel) => panel.props('header'))).toEqual([
+				'agents.builder.triggers.title',
+				'agents.builder.capabilities.title',
+				'agents.builder.guardrails.title',
+				'agents.builder.memory.title',
+			]);
 		},
 	);
 
@@ -798,14 +787,12 @@ describe('AgentBuilderEditorColumn', () => {
 
 		const model = wrapper.find('[data-testid="agent-model-panel"]');
 		const instructions = wrapper.find('[data-testid="agent-instructions-panel"]');
-		const skills = wrapper.find('[data-testid="agent-skills-panel"]');
 		const triggers = wrapper.findComponent({ name: 'AgentTriggersSection' });
 		const capabilities = wrapper.findComponent({ name: 'AgentCapabilitiesSection' });
 		const memory = wrapper.getComponent({ name: 'AgentMemoryPanel' });
 
 		expect(model.exists()).toBe(true);
 		expect(instructions.exists()).toBe(true);
-		expect(skills.exists()).toBe(true);
 		expect(triggers.exists()).toBe(true);
 		expect(capabilities.exists()).toBe(true);
 		expect(
@@ -813,14 +800,11 @@ describe('AgentBuilderEditorColumn', () => {
 				Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 		expect(
-			instructions.element.compareDocumentPosition(skills.element) &
+			instructions.element.compareDocumentPosition(triggers.element) &
 				Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 		expect(
-			skills.element.compareDocumentPosition(triggers.element) & Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
-		expect(
-			triggers.element.compareDocumentPosition(capabilities.element) &
+			instructions.element.compareDocumentPosition(capabilities.element) &
 				Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 		expect(
@@ -829,7 +813,7 @@ describe('AgentBuilderEditorColumn', () => {
 		).toBeTruthy();
 	});
 
-	it('gives the skills section the attached tools and forwards skill opens from capabilities', async () => {
+	it('gives capabilities the attached tools and forwards skill opens', async () => {
 		const tools: AgentJsonConfig['tools'] = [
 			{ type: 'workflow', workflow: 'Send report', workflowId: 'wf-1' },
 		];
@@ -838,7 +822,9 @@ describe('AgentBuilderEditorColumn', () => {
 		});
 		await flushPromises();
 
-		expect(wrapper.getComponent({ name: 'AgentSkillsSection' }).props('tools')).toEqual(tools);
+		expect(wrapper.getComponent({ name: 'AgentCapabilitiesSection' }).props('tools')).toEqual(
+			tools,
+		);
 
 		wrapper.getComponent({ name: 'AgentCapabilitiesSection' }).vm.$emit('open-skill', 'skill-1');
 
