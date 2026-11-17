@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
 	includeParentFolderOpenApi,
 	isArchivedFilterOpenApi,
+	ownerUserIdFilterOpenApi,
 	workflowListSortByOpenApi,
 	workflowListSortOrderOpenApi,
 } from './workflow-public.openapi';
@@ -71,6 +72,10 @@ export class ListWorkflowsQueryDto extends Z.class({
 	tags: z.string().optional(),
 	name: z.string().optional(),
 	projectId: z.string().optional(),
+	ownerUserId: z
+		.union([z.literal('none'), z.string().uuid()])
+		.optional()
+		.openapi(ownerUserIdFilterOpenApi),
 	excludePinnedData: booleanFromString.optional().default('false'),
 	includeParentFolder: booleanFromString
 		.optional()

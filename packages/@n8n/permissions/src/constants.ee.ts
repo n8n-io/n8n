@@ -158,6 +158,7 @@ export const API_KEY_RESOURCES = {
 		'export',
 		'import',
 		'execute',
+		'manageOwner',
 	] as const,
 	variable: ['create', 'update', 'delete', 'list'] as const,
 	securityAudit: ['generate'] as const,
