@@ -430,6 +430,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<FolderService>(),
 			mock(),
 			mock<AgentServiceAccountService>(),
+			mock(),
 		);
 		service = agentExecutionOrchestratorService;
 		markSharedTestSetupAsUsed(
