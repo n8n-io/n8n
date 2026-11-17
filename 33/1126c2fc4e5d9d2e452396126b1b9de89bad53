@@ -1,0 +1,33 @@
+docs/backend/lifecycle.md
+  s_e3aa0de428daf3::t_2961fc5d184ba4 34
+packages/cli/src/events/__tests__/telemetry-event-relay.test.ts
+  s_e3aa0de428daf3::t_37c2f56e92f778 4664,4673
+packages/cli/src/events/relays/telemetry.event-relay.ts
+  s_e3aa0de428daf3::t_4f519d227c2978 2326
+packages/cli/src/telemetry/__tests__/telemetry.test.ts
+  s_e3aa0de428daf3::t_0b10d273ac30d7 971-975
+packages/cli/test/migration/1794944671754-add-install-id-index-to-deployment-key.test.ts
+  s_e3aa0de428daf3::t_15ce9f2a90f21c 30-31,33
+packages/core/src/instance-settings/__tests__/instance-settings.test.ts
+  s_e3aa0de428daf3::t_1ed0979a946af4 427-440
+packages/frontend/editor-ui/src/app/plugins/telemetry.test.ts
+  s_e3aa0de428daf3::t_b5ac2079ade452 230-245
+packages/frontend/editor-ui/src/app/plugins/telemetry/index.ts
+  s_e3aa0de428daf3::t_dd951b4304602f 133,137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "331126c2fc4e5d9d2e452396126b1b9de89bad53",
+  "prompts": {},
+  "sessions": {
+    "s_e3aa0de428daf3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "44ae43f3-246c-4a0e-b50e-7116f47193d2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jessie Auguste <jessie.auguste@n8n.io>"
+    }
+  }
+}
