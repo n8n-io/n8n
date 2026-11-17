@@ -39,6 +39,7 @@ describe('WorkflowRepository.upsertImportedContent', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		entityManager.create.mockImplementation(() => new WorkflowEntity() as never);
 		entityManager.upsert.mockResolvedValue({
 			identifiers: [{ id: 'wf-1' }],
 			generatedMaps: [],
@@ -54,7 +55,13 @@ describe('WorkflowRepository.upsertImportedContent', () => {
 			policyCleared: clearanceFor(content),
 		});
 
-		expect(entityManager.upsert).toHaveBeenCalledWith(WorkflowEntity, content, ['id']);
+		expect(entityManager.upsert).toHaveBeenCalledWith(
+			WorkflowEntity,
+			expect.objectContaining(content),
+			['id'],
+		);
+		// An entity instance, so TypeORM runs the `@BeforeInsert` hook that sets a new id.
+		expect(entityManager.upsert.mock.calls[0][1]).toBeInstanceOf(WorkflowEntity);
 		expect(id).toBe('wf-1');
 	});
 

@@ -41,6 +41,7 @@ type AgentPackageKeyHandling = {
 	publicationRevision: 'exclude';
 	setupCompletedAt: 'exclude';
 	identityId: 'exclude';
+	ownerUserId: 'exclude';
 	identity: 'exclude';
 	// Consent to share traces belongs to the instance owner, so an import starts with the instance default.
 	collectTraces: 'exclude';
