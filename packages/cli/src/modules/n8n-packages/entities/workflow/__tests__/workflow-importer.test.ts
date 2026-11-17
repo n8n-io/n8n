@@ -7,6 +7,7 @@ import type {
 	WorkflowCreateBatchContext,
 	WorkflowCreationService,
 } from '@/workflows/workflow-creation.service';
+import type { ResourceOwnerService } from '@/services/resource-owner.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { ProjectService } from '@/services/project.service.ee';
 import type { WorkflowService } from '@/workflows/workflow.service';
@@ -36,6 +37,9 @@ const bindings: PackageImportBindings = {
 };
 
 const user = mock<User>({ id: 'user-1' });
+const resourceOwnerService = mock<ResourceOwnerService>({
+	applyImportedOwner: async () => ({ ownerUnmatched: false }),
+});
 const ctx: OperationContext = { security: mock<SecurityContext>({ subIdentityId: 'login-1' }) };
 const context = {
 	user,
@@ -70,6 +74,7 @@ describe('WorkflowImporter.apply', () => {
 			workflowService,
 			mock<WorkflowFinderService>(),
 			projectService,
+			resourceOwnerService,
 		);
 		const batchContext = mock<WorkflowCreateBatchContext>();
 		const createEntity = makeWorkflow('source-create');
@@ -166,6 +171,7 @@ describe('WorkflowImporter.apply', () => {
 			workflowService,
 			mock<WorkflowFinderService>(),
 			projectService,
+			resourceOwnerService,
 		);
 		const existing = makeWorkflow('existing');
 		const plan: WorkflowImportPlan = {
@@ -206,6 +212,7 @@ describe('WorkflowImporter.apply', () => {
 			mock<WorkflowService>({ update: updateWorkflow }),
 			mock<WorkflowFinderService>(),
 			projectService,
+			resourceOwnerService,
 		);
 		const usesCredentials = (id: string) => {
 			const workflow = makeWorkflow(id);
@@ -302,6 +309,7 @@ describe('WorkflowImporter.apply', () => {
 			mock<WorkflowService>(),
 			mock<WorkflowFinderService>(),
 			projectService,
+			resourceOwnerService,
 		);
 		const source = makeWorkflow('source');
 		const deepestWorkflow = JSON.stringify({
@@ -386,6 +394,7 @@ describe('WorkflowImporter.apply', () => {
 			workflowService,
 			mock<WorkflowFinderService>(),
 			projectService,
+			resourceOwnerService,
 		);
 		const existing = Object.assign(makeWorkflow('existing'), { isArchived: true });
 		const entity = Object.assign(makeWorkflow('source'), { isArchived: true, name: 'New name' });
@@ -450,6 +459,7 @@ describe('WorkflowImporter.apply', () => {
 				workflowService,
 				mock<WorkflowFinderService>(),
 				projectService,
+				resourceOwnerService,
 			);
 			const archive = transition === 'archive';
 			const existing = Object.assign(makeWorkflow('existing'), { isArchived: !archive });
@@ -498,6 +508,7 @@ describe('WorkflowImporter.apply', () => {
 			workflowService,
 			mock<WorkflowFinderService>(),
 			projectService,
+			resourceOwnerService,
 		);
 		const existing = Object.assign(makeWorkflow('existing'), { isArchived: true });
 		const plan: WorkflowImportPlan = {
@@ -538,6 +549,7 @@ describe('WorkflowImporter.plan', () => {
 			mock<WorkflowService>(),
 			finder,
 			projectService,
+			resourceOwnerService,
 		);
 		const existing = Object.assign(makeWorkflow('existing'), { isArchived: true });
 		const entity = Object.assign(makeWorkflow('source'), { isArchived: true });
@@ -584,6 +596,7 @@ describe('WorkflowImporter.plan', () => {
 			mock<WorkflowService>(),
 			finder,
 			projectService,
+			resourceOwnerService,
 		);
 		const existing = Object.assign(makeWorkflow('existing'), { isArchived: false });
 		const entity = Object.assign(makeWorkflow('source'), { isArchived: true });
@@ -638,6 +651,7 @@ describe('WorkflowImporter.plan', () => {
 			mock<WorkflowService>(),
 			finder,
 			denyingProjectService,
+			resourceOwnerService,
 		);
 		matchService.findBySourceWorkflowIds.mockResolvedValue({
 			matches: new Map([
@@ -704,6 +718,7 @@ describe('WorkflowImporter.plan', () => {
 				mock<WorkflowService>(),
 				allowWrites(),
 				projectService,
+				resourceOwnerService,
 			);
 			const existing = Object.assign(makeWorkflow('existing'), {
 				parentFolder: { id: 'old-folder' },
