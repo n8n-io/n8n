@@ -3,10 +3,8 @@ import { z } from 'zod/v4';
 import { defineTelemetryEvents } from '../define';
 
 const surveyStage = z
-	.enum(['question', 'follow_up', 'booking'])
-	.describe(
-		"'question' = the score screen; 'follow_up' = the call offer after an answer; 'booking' = the embedded booking calendar",
-	);
+	.enum(['question', 'follow_up'])
+	.describe("'question' = the score screen; 'follow_up' = the call offer after an answer");
 
 const surveyIdentity = {
 	survey_id: z
@@ -38,20 +36,10 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 	USER_CLICKED_MICRO_SURVEY_LINK: {
 		name: 'User clicked micro survey link',
 		description:
-			'The user clicked the follow-up button that shows after a micro survey answer. The card then shows the embedded booking calendar.',
+			'The user clicked the follow-up button that shows after a micro survey answer. The booking page opens in a new tab.',
 		properties: z.object({
 			...surveyIdentity,
 			score: z.number(),
-		}),
-	},
-	USER_BOOKED_MICRO_SURVEY_SESSION: {
-		name: 'User booked micro survey session',
-		description:
-			'The user finished a booking in the calendar embedded in a micro survey. Fires only for booking tools that report bookings to n8n (Calendly).',
-		properties: z.object({
-			...surveyIdentity,
-			score: z.number(),
-			provider: z.enum(['calendly']),
 		}),
 	},
 	USER_OPTED_OUT_OF_MICRO_SURVEYS: {

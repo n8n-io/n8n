@@ -3,7 +3,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { MicroSurveyTrigger } from './microSurveys.config';
 
 /** Survey screens where the user can still act (close or opt out). */
-export type MicroSurveyInteractiveStage = 'question' | 'follow_up' | 'booking';
+export type MicroSurveyInteractiveStage = 'question' | 'follow_up';
 
 export function trackMicroSurveyShown(surveyId: string, trigger: MicroSurveyTrigger) {
 	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_SHOWN_MICRO_SURVEY, {
@@ -35,19 +35,6 @@ export function trackMicroSurveyLinkClicked(
 		survey_id: surveyId,
 		trigger,
 		score,
-	});
-}
-
-export function trackMicroSurveySessionBooked(
-	surveyId: string,
-	trigger: MicroSurveyTrigger,
-	score: number,
-) {
-	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_BOOKED_MICRO_SURVEY_SESSION, {
-		survey_id: surveyId,
-		trigger,
-		score,
-		provider: 'calendly',
 	});
 }
 

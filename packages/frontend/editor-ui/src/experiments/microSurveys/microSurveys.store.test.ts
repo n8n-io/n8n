@@ -4,13 +4,16 @@ import { TIME } from '@/app/constants';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { MICRO_SURVEY_THANKS_MS, useMicroSurveysStore } from './microSurveys.store';
 
-const { posthogState, uiState, track, windowOpen, trackListeners } = vi.hoisted(() => ({
-	posthogState: { variant: true as unknown, payload: undefined as unknown },
-	uiState: { isAnyModalOpen: false, npsOpen: false },
-	track: vi.fn(),
-	windowOpen: vi.fn(),
-	trackListeners: [] as Array<(eventName: string, properties: Record<string, unknown>) => void>,
-}));
+const { posthogState, uiState, track, windowOpen, trackListeners, usersState, updateUserSettings } =
+	vi.hoisted(() => ({
+		posthogState: { variant: true as unknown, payload: undefined as unknown },
+		uiState: { isAnyModalOpen: false, npsOpen: false },
+		track: vi.fn(),
+		windowOpen: vi.fn(),
+		trackListeners: [] as Array<(eventName: string, properties: Record<string, unknown>) => void>,
+		usersState: { currentUser: { id: 'user-1', settings: null as Record<string, unknown> | null } },
+		updateUserSettings: vi.fn(async () => {}),
+	}));
 
 vi.mock('@/app/plugins/telemetry/trackListeners', () => ({
 	onTelemetryTrack: vi.fn((listener: (typeof trackListeners)[number]) => {
@@ -44,7 +47,11 @@ vi.mock('@/app/stores/ui.store', () => ({
 }));
 
 vi.mock('@n8n/stores/users.store', () => ({
-	useUsersStore: vi.fn(() => ({ currentUserId: 'user-1' })),
+	useUsersStore: vi.fn(() => ({
+		currentUserId: 'user-1',
+		currentUser: usersState.currentUser,
+		updateUserSettings,
+	})),
 }));
 
 vi.mock('@n8n/composables/useTelemetry', () => ({
@@ -74,7 +81,7 @@ describe('useMicroSurveysStore', () => {
 	beforeEach(() => {
 		vi.useFakeTimers({ now: 1_800_000_000_000 });
 		vi.clearAllMocks();
-		localStorage.clear();
+		usersState.currentUser = { id: 'user-1', settings: null };
 		window.open = windowOpen;
 		posthogState.variant = true;
 		posthogState.payload = { surveys: [survey] };
@@ -161,7 +168,7 @@ describe('useMicroSurveysStore', () => {
 		expect(store.activeSurvey).toBeNull();
 	});
 
-	it('shows the booking calendar after the call offer', () => {
+	it('opens the booking page in a new tab after the call offer', () => {
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(1000);
 
@@ -169,73 +176,52 @@ describe('useMicroSurveysStore', () => {
 		expect(store.stage).toBe('follow_up');
 
 		store.openBooking();
-		expect(store.stage).toBe('booking');
-		expect(store.bookingUrl).toBe('https://example.com/book');
-		expect(windowOpen).not.toHaveBeenCalled();
-		expect(trackedEventNames()).toEqual([
-			'User shown micro survey',
-			'User responded micro survey',
-			'User clicked micro survey link',
-		]);
-
-		store.backToOffer();
-		expect(store.stage).toBe('follow_up');
-	});
-
-	it('tracks a Calendly booking made in the embedded calendar', () => {
-		posthogState.payload = {
-			surveys: [
-				{ ...survey, followUp: { ...survey.followUp, url: 'https://calendly.com/acme/20min' } },
-			],
-		};
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
-		store.respond(1);
-		store.openBooking();
-
-		window.dispatchEvent(
-			new MessageEvent('message', {
-				origin: 'https://evil.example',
-				data: { event: 'calendly.event_scheduled' },
-			}),
-		);
-		expect(store.booked).toBe(false);
-
-		window.dispatchEvent(
-			new MessageEvent('message', {
-				origin: 'https://calendly.com',
-				data: { event: 'calendly.event_scheduled' },
-			}),
-		);
-		expect(store.booked).toBe(true);
-		expect(track).toHaveBeenLastCalledWith(
-			expect.objectContaining({ name: 'User booked micro survey session' }),
-			{
-				survey_id: 'publish-ease-1',
-				trigger: 'workflow_published',
-				score: 1,
-				provider: 'calendly',
-			},
-		);
-
-		store.dismiss();
-		expect(store.activeSurvey).toBeNull();
-		expect(trackedEventNames()).not.toContain('User dismissed micro survey');
-	});
-
-	it('opens the booking page in a new tab as a fallback', () => {
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
-		store.respond(2);
-		store.openBooking();
-
-		store.openBookingInNewTab();
 
 		expect(windowOpen).toHaveBeenCalledWith(
 			'https://example.com/book',
 			'_blank',
 			'noopener,noreferrer',
 		);
+		expect(store.stage).toBe('thanks');
+		expect(trackedEventNames()).toEqual([
+			'User shown micro survey',
+			'User responded micro survey',
+			'User clicked micro survey link',
+		]);
+
+		vi.advanceTimersByTime(MICRO_SURVEY_THANKS_MS);
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('does not show on an Enterprise plan', () => {
+		useSettingsStore().settings.license = {
+			...useSettingsStore().settings.license,
+			planName: 'Enterprise',
+		};
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(5000);
+
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('saves the history in the user settings on the server', async () => {
+		store.trigger('workflow_published');
+		await vi.advanceTimersByTimeAsync(1000);
+
+		const expected = {
+			shown: { 'publish-ease-1': 1_800_000_001_000 },
+			lastShownAt: 1_800_000_001_000,
+		};
+		expect(usersState.currentUser.settings).toEqual({ microSurveys: expected });
+		expect(updateUserSettings).toHaveBeenCalledWith({ microSurveys: expected });
+	});
+
+	it('respects an opt-out saved in another browser', () => {
+		usersState.currentUser.settings = { microSurveys: { optedOutAt: 1 } };
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(5000);
+
+		expect(store.activeSurvey).toBeNull();
 	});
 
 	it('thanks and closes by itself for a score without follow-up', () => {

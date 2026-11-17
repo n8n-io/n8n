@@ -4887,6 +4887,15 @@ export type NpsSurveyWaitingState = {
 };
 export type NpsSurveyState = NpsSurveyRespondedState | NpsSurveyWaitingState;
 
+/** Per-user history of the in-app micro surveys. */
+export type MicroSurveysState = {
+	/** When each survey showed, keyed by survey ID. */
+	shown?: Record<string, number>;
+	lastShownAt?: number;
+	/** Set when the user asks not to see micro surveys again. Applies to all surveys. */
+	optedOutAt?: number;
+};
+
 export interface IUserSettings {
 	isOnboarded?: boolean;
 	firstSuccessfulWorkflowId?: string;
@@ -4922,6 +4931,7 @@ export interface IUserSettings {
 		/** The workflows that the modal showed then, in its order. The workflow cards highlight them. */
 		shownWorkflowIds: string[];
 	};
+	microSurveys?: MicroSurveysState;
 }
 
 export interface IProcessedDataConfig {

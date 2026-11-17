@@ -1,9 +1,7 @@
 import {
-	isCalendlyBookingMessage,
 	matchesTriggerProperties,
 	parseMicroSurveysConfig,
 	shouldShowFollowUp,
-	toBookingEmbedUrl,
 } from './microSurveys.config';
 
 const validSurvey = {
@@ -22,7 +20,7 @@ describe('parseMicroSurveysConfig', () => {
 	it('applies defaults for scale, delay and cooldown', () => {
 		const config = parseMicroSurveysConfig({ surveys: [validSurvey] });
 
-		expect(config.cooldownDays).toBe(14);
+		expect(config.cooldownDays).toBe(30);
 		expect(config.surveys).toHaveLength(1);
 		expect(config.surveys[0]).toMatchObject({ scale: 5, delayMs: 1500 });
 	});
@@ -72,39 +70,6 @@ describe('shouldShowFollowUp', () => {
 	it('shows the follow-up for every score when no scores are listed', () => {
 		const anyScore = { ...survey, followUp: { ...survey.followUp!, scores: undefined } };
 		expect(shouldShowFollowUp(anyScore, 4)).toBe(true);
-	});
-});
-
-describe('toBookingEmbedUrl', () => {
-	it('adds the inline embed parameters to a Calendly link', () => {
-		const url = new URL(
-			toBookingEmbedUrl('https://calendly.com/acme/20min?month=2026-11', 'n8n.test'),
-		);
-
-		expect(url.searchParams.get('embed_type')).toBe('Inline');
-		expect(url.searchParams.get('embed_domain')).toBe('n8n.test');
-		expect(url.searchParams.get('month')).toBe('2026-11');
-	});
-
-	it('keeps other booking links as they are', () => {
-		expect(toBookingEmbedUrl('https://cal.example.com/acme', 'n8n.test')).toBe(
-			'https://cal.example.com/acme',
-		);
-	});
-});
-
-describe('isCalendlyBookingMessage', () => {
-	it('accepts only scheduled events from the Calendly origin', () => {
-		const data = { event: 'calendly.event_scheduled' };
-
-		expect(isCalendlyBookingMessage({ origin: 'https://calendly.com', data })).toBe(true);
-		expect(isCalendlyBookingMessage({ origin: 'https://other.example', data })).toBe(false);
-		expect(
-			isCalendlyBookingMessage({
-				origin: 'https://calendly.com',
-				data: { event: 'calendly.page_height' },
-			}),
-		).toBe(false);
 	});
 });
 

@@ -1,6 +1,6 @@
 import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
-import { z } from 'zod';
+import type { MicroSurveysState } from 'n8n-workflow';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { NPS_SURVEY_MODAL_KEY, TIME } from '@/app/constants';
@@ -9,11 +9,9 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { onTelemetryTrack } from '@/app/plugins/telemetry/trackListeners';
 import {
 	MICRO_SURVEYS_FLAG,
-	isCalendlyBookingMessage,
 	matchesTriggerProperties,
 	parseMicroSurveysConfig,
 	shouldShowFollowUp,
-	toBookingEmbedUrl,
 	type MicroSurvey,
 	type MicroSurveyTrigger,
 } from './microSurveys.config';
@@ -22,12 +20,9 @@ import {
 	trackMicroSurveyLinkClicked,
 	trackMicroSurveyOptedOut,
 	trackMicroSurveyResponded,
-	trackMicroSurveySessionBooked,
 	trackMicroSurveyShown,
 	type MicroSurveyInteractiveStage,
 } from './microSurveys.telemetry';
-
-export const LOCAL_STORAGE_MICRO_SURVEYS_PREFIX = 'N8N_MICRO_SURVEYS_';
 
 /** Max wait for an open modal to close before the survey gives up. */
 export const MICRO_SURVEY_MODAL_WAIT_MS = 60 * TIME.SECOND;
@@ -37,26 +32,10 @@ export const MICRO_SURVEY_THANKS_MS = 3 * TIME.SECOND;
 export type MicroSurveyStage = MicroSurveyInteractiveStage | 'thanks' | 'opted_out';
 
 function isInteractiveStage(stage: MicroSurveyStage): stage is MicroSurveyInteractiveStage {
-	return stage === 'question' || stage === 'follow_up' || stage === 'booking';
+	return stage === 'question' || stage === 'follow_up';
 }
 
-const historySchema = z.object({
-	shown: z.record(z.string(), z.number()),
-	lastShownAt: z.number().optional(),
-	/** Set when the user asks not to see micro surveys again. */
-	optedOutAt: z.number().optional(),
-});
-
-type MicroSurveyHistory = z.infer<typeof historySchema>;
-
-function parseHistory(raw: string | null): MicroSurveyHistory {
-	if (!raw) return { shown: {} };
-	try {
-		const result = historySchema.safeParse(JSON.parse(raw));
-		if (result.success) return result.data;
-	} catch {}
-	return { shown: {} };
-}
+type MicroSurveyHistory = MicroSurveysState & { shown: Record<string, number> };
 
 export const useMicroSurveysStore = defineStore('microSurveys', () => {
 	const posthog = usePostHog();
@@ -68,40 +47,32 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 	const activeTrigger = ref<MicroSurveyTrigger | null>(null);
 	const stage = ref<MicroSurveyStage>('question');
 	const selectedScore = ref<number | null>(null);
-	/** True after the embedded calendar reports a finished booking. */
-	const booked = ref(false);
 
 	let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 	let thanksTimer: ReturnType<typeof setTimeout> | undefined;
 	let stopModalWatch: (() => void) | undefined;
+	let writeQueue: Promise<void> = Promise.resolve();
 
 	const isVisible = computed(() => activeSurvey.value !== null);
 
-	const bookingUrl = computed(() => {
-		const url = activeSurvey.value?.followUp?.url;
-		// Host with port, the same value Calendly's own embed script sends.
-		return url ? toBookingEmbedUrl(url, window.location.host) : null;
-	});
-
-	// Prototype: history lives in this browser only. A real version should store
-	// it in user settings on the backend, the same way the NPS survey does.
-	// Plain localStorage, because the write must be visible to the next read at once.
-	function historyKey() {
-		return `${LOCAL_STORAGE_MICRO_SURVEYS_PREFIX}${usersStore.currentUserId ?? ''}`;
-	}
-
+	// History is saved per user in the user settings on the server, so the
+	// opt-out and the cooldown apply in every browser.
 	function readHistory(): MicroSurveyHistory {
-		try {
-			return parseHistory(localStorage.getItem(historyKey()));
-		} catch {
-			return { shown: {} };
-		}
+		const state = usersStore.currentUser?.settings?.microSurveys;
+		return { ...state, shown: { ...state?.shown } };
 	}
 
 	function writeHistory(history: MicroSurveyHistory) {
-		try {
-			localStorage.setItem(historyKey(), JSON.stringify(history));
-		} catch {}
+		const user = usersStore.currentUser;
+		if (!user) return;
+
+		// Write locally first, so the next read sees the change before the request ends.
+		user.settings = { ...user.settings, microSurveys: history };
+
+		// One request at a time, so an older write never lands after a newer one.
+		writeQueue = writeQueue
+			.then(async () => await usersStore.updateUserSettings({ microSurveys: history }))
+			.catch(() => {});
 	}
 
 	function isNpsSurveyOpen(): boolean {
@@ -117,6 +88,8 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		if (!settingsStore.isTelemetryEnabled) return 'telemetry is disabled';
 		if (settingsStore.isCanvasOnly) return 'canvas-only mode';
 		if (!usersStore.currentUserId) return 'no signed-in user';
+		// Enterprise customers expect to control what their staff see. Left out for now.
+		if (settingsStore.isEnterprisePlan) return 'Enterprise plan';
 
 		const config = parseMicroSurveysConfig(posthog.getFeatureFlagPayload(MICRO_SURVEYS_FLAG));
 		const history = readHistory();
@@ -208,25 +181,9 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		}, survey.delayMs);
 	}
 
-	function onBookingMessage(event: MessageEvent) {
-		const survey = activeSurvey.value;
-		const surveyTrigger = activeTrigger.value;
-		if (!survey || !surveyTrigger || selectedScore.value === null) return;
-		if (stage.value !== 'booking' || booked.value || !isCalendlyBookingMessage(event)) return;
-
-		booked.value = true;
-		trackMicroSurveySessionBooked(survey.id, surveyTrigger, selectedScore.value);
-	}
-
-	function stopBookingListener() {
-		window.removeEventListener('message', onBookingMessage);
-	}
-
 	function close() {
 		if (thanksTimer) clearTimeout(thanksTimer);
 		thanksTimer = undefined;
-		stopBookingListener();
-		booked.value = false;
 		activeSurvey.value = null;
 		activeTrigger.value = null;
 		selectedScore.value = null;
@@ -250,7 +207,10 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		thanksTimer = setTimeout(close, MICRO_SURVEY_THANKS_MS);
 	}
 
-	/** Shows the booking screen with the embedded calendar. */
+	/**
+	 * Opens the booking page in a new tab, so no third party loads inside n8n
+	 * before the user chooses to book.
+	 */
 	function openBooking() {
 		const survey = activeSurvey.value;
 		const surveyTrigger = activeTrigger.value;
@@ -258,20 +218,10 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		if (stage.value !== 'follow_up') return;
 
 		trackMicroSurveyLinkClicked(survey.id, surveyTrigger, selectedScore.value);
-		stage.value = 'booking';
-		window.addEventListener('message', onBookingMessage);
-	}
+		window.open(survey.followUp.url, '_blank', 'noopener,noreferrer');
 
-	function backToOffer() {
-		if (stage.value !== 'booking' || booked.value) return;
-		stopBookingListener();
-		stage.value = 'follow_up';
-	}
-
-	/** Fallback for when the booking page cannot load in the iframe. */
-	function openBookingInNewTab() {
-		const url = activeSurvey.value?.followUp?.url;
-		if (url) window.open(url, '_blank', 'noopener,noreferrer');
+		stage.value = 'thanks';
+		thanksTimer = setTimeout(close, MICRO_SURVEY_THANKS_MS);
 	}
 
 	/** Stops all micro surveys for this user. */
@@ -283,7 +233,6 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		trackMicroSurveyOptedOut(survey.id, surveyTrigger, stage.value);
 		writeHistory({ ...readHistory(), optedOutAt: Date.now() });
 
-		stopBookingListener();
 		stage.value = 'opted_out';
 		thanksTimer = setTimeout(close, MICRO_SURVEY_THANKS_MS);
 	}
@@ -291,7 +240,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 	function dismiss() {
 		const survey = activeSurvey.value;
 		const surveyTrigger = activeTrigger.value;
-		if (survey && surveyTrigger && !booked.value && isInteractiveStage(stage.value)) {
+		if (survey && surveyTrigger && isInteractiveStage(stage.value)) {
 			trackMicroSurveyDismissed(survey.id, surveyTrigger, stage.value);
 		}
 		close();
@@ -318,14 +267,10 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		activeSurvey,
 		stage,
 		selectedScore,
-		booked,
-		bookingUrl,
 		isVisible,
 		trigger,
 		respond,
 		openBooking,
-		backToOffer,
-		openBookingInNewTab,
 		optOut,
 		dismiss,
 		reset,

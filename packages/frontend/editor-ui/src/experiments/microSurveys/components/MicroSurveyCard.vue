@@ -4,6 +4,7 @@
 import { computed } from 'vue';
 import { N8nButton, N8nIconButton, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { PRIVACY_POLICY_URL } from '../microSurveys.config';
 import { useMicroSurveysStore } from '../microSurveys.store';
 
 const i18n = useI18n();
@@ -13,6 +14,7 @@ const survey = computed(() => store.activeSurvey);
 const scores = computed(() =>
 	survey.value ? Array.from({ length: survey.value.scale }, (_, index) => index + 1) : [],
 );
+const canOptOut = computed(() => store.stage === 'question' || store.stage === 'follow_up');
 </script>
 
 <template>
@@ -24,7 +26,7 @@ const scores = computed(() =>
 	>
 		<section
 			v-if="survey"
-			:class="[$style.card, { [$style.wide]: store.stage === 'booking' }]"
+			:class="$style.card"
 			role="dialog"
 			:aria-label="survey.question"
 			data-test-id="micro-survey-card"
@@ -67,6 +69,9 @@ const scores = computed(() =>
 				<N8nText tag="p" size="small" color="text-base">
 					{{ survey.followUp.message }}
 				</N8nText>
+				<N8nText tag="p" size="small" color="text-light" data-test-id="micro-survey-booking-notice">
+					{{ i18n.baseText('microSurvey.booking.notice') }}
+				</N8nText>
 				<div :class="$style.actions">
 					<N8nButton
 						variant="ghost"
@@ -86,49 +91,6 @@ const scores = computed(() =>
 				</div>
 			</template>
 
-			<template v-else-if="store.stage === 'booking' && survey.followUp && store.bookingUrl">
-				<N8nText tag="p" size="medium" bold :class="$style.question">
-					{{ survey.followUp.bookingTitle ?? i18n.baseText('microSurvey.booking.title') }}
-				</N8nText>
-				<iframe
-					:src="store.bookingUrl"
-					:class="$style.calendar"
-					:title="i18n.baseText('microSurvey.booking.frameTitle')"
-					sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
-					referrerpolicy="strict-origin-when-cross-origin"
-					data-test-id="micro-survey-calendar"
-				/>
-				<div :class="$style.bookingFooter">
-					<N8nButton
-						v-if="!store.booked"
-						variant="ghost"
-						size="small"
-						icon="arrow-left"
-						:label="i18n.baseText('microSurvey.booking.back')"
-						data-test-id="micro-survey-booking-back"
-						@click="store.backToOffer"
-					/>
-					<N8nButton
-						v-else
-						variant="solid"
-						size="small"
-						icon="check"
-						:label="i18n.baseText('microSurvey.booking.done')"
-						data-test-id="micro-survey-booking-done"
-						@click="store.dismiss"
-					/>
-					<button
-						v-if="!store.booked"
-						type="button"
-						:class="$style.textLink"
-						data-test-id="micro-survey-booking-new-tab"
-						@click="store.openBookingInNewTab"
-					>
-						{{ i18n.baseText('microSurvey.booking.openInNewTab') }}
-					</button>
-				</div>
-			</template>
-
 			<N8nText
 				v-else-if="store.stage === 'opted_out'"
 				tag="p"
@@ -144,19 +106,26 @@ const scores = computed(() =>
 				{{ i18n.baseText('microSurvey.thanks') }}
 			</N8nText>
 
-			<button
-				v-if="
-					store.stage === 'question' ||
-					store.stage === 'follow_up' ||
-					(store.stage === 'booking' && !store.booked)
-				"
-				type="button"
-				:class="[$style.textLink, $style.optOut]"
-				data-test-id="micro-survey-opt-out"
-				@click="store.optOut"
-			>
-				{{ i18n.baseText('microSurvey.optOut') }}
-			</button>
+			<div :class="$style.footer">
+				<button
+					v-if="canOptOut"
+					type="button"
+					:class="$style.textLink"
+					data-test-id="micro-survey-opt-out"
+					@click="store.optOut"
+				>
+					{{ i18n.baseText('microSurvey.optOut') }}
+				</button>
+				<a
+					:href="PRIVACY_POLICY_URL"
+					target="_blank"
+					rel="noopener noreferrer"
+					:class="$style.textLink"
+					data-test-id="micro-survey-privacy-policy"
+				>
+					{{ i18n.baseText('microSurvey.privacyPolicy') }}
+				</a>
+			</div>
 		</section>
 	</Transition>
 </template>
@@ -210,29 +179,9 @@ const scores = computed(() =>
 	gap: var(--spacing--2xs);
 }
 
-// The booking screen needs room for the calendar.
-.wide {
-	width: min(640px, calc(100vw - 2 * var(--spacing--md)));
-}
-
-.calendar {
-	width: 100%;
-	// Leave room for the app header and the logs bar on short screens.
-	height: min(520px, calc(100vh - 300px));
-	border: var(--border);
-	border-radius: var(--radius);
-	background: var(--color--background--light-2);
-}
-
-.bookingFooter {
+.footer {
 	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--2xs);
-}
-
-.optOut {
-	align-self: flex-start;
+	gap: var(--spacing--sm);
 	margin-top: var(--spacing--4xs);
 }
 

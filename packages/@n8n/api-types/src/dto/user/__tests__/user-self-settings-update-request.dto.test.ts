@@ -45,6 +45,20 @@ describe('UserSelfSettingsUpdateRequestDto', () => {
 			expect(result.success).toBe(true);
 		});
 
+		it('should pass validation with microSurveys', () => {
+			const data = {
+				microSurveys: {
+					shown: { 'publish-difficulty': 1_700_000_000_000 },
+					lastShownAt: 1_700_000_000_000,
+					optedOutAt: 1_700_000_000_000,
+				},
+			};
+
+			const result = UserSelfSettingsUpdateRequestDto.safeParse(data);
+
+			expect(result.success).toBe(true);
+		});
+
 		it('should pass validation with mcpJsonNudge', () => {
 			const data = {
 				mcpJsonNudge: { impressions: 2 },
@@ -57,6 +71,22 @@ describe('UserSelfSettingsUpdateRequestDto', () => {
 	});
 
 	describe('invalid payloads', () => {
+		it('should fail validation with a negative microSurveys timestamp', () => {
+			const data = { microSurveys: { optedOutAt: -1 } };
+
+			const result = UserSelfSettingsUpdateRequestDto.safeParse(data);
+
+			expect(result.success).toBe(false);
+		});
+
+		it('should fail validation with too many shown microSurveys', () => {
+			const shown = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`survey-${i}`, 1]));
+
+			const result = UserSelfSettingsUpdateRequestDto.safeParse({ microSurveys: { shown } });
+
+			expect(result.success).toBe(false);
+		});
+
 		it('should fail validation with invalid easyAIWorkflowOnboarded type', () => {
 			const data = {
 				easyAIWorkflowOnboarded: 'invalid',
