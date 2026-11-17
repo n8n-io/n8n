@@ -153,7 +153,7 @@ describe('useMicroSurveysStore', () => {
 
 		store.sendFeedback(`  ${'a'.repeat(1200)}  `);
 
-		expect(store.stage).toBe('thanks');
+		expect(store.stage).toBe('booking');
 		expect(track).toHaveBeenLastCalledWith(
 			expect.objectContaining({ name: 'User sent micro survey feedback' }),
 			{
@@ -165,7 +165,7 @@ describe('useMicroSurveysStore', () => {
 		);
 	});
 
-	it('does not open a booking page when the follow-up has no link', () => {
+	it('ends with thanks after the feedback when the survey has no booking link', () => {
 		posthogState.payload = {
 			surveys: [{ ...survey, followUp: { message: 'Want to tell us more?', scores: [1] } }],
 		};
@@ -174,10 +174,11 @@ describe('useMicroSurveysStore', () => {
 		store.open();
 		store.respond(1);
 
+		store.sendFeedback('Credentials were confusing');
 		store.openBooking();
 
+		expect(store.stage).toBe('thanks');
 		expect(windowOpen).not.toHaveBeenCalled();
-		expect(store.stage).toBe('follow_up');
 	});
 
 	it('does nothing when the flag is off', () => {
@@ -242,13 +243,19 @@ describe('useMicroSurveysStore', () => {
 		expect(store.activeSurvey).toBeNull();
 	});
 
-	it('opens the booking page in a new tab after the call offer', () => {
+	it('offers a call only after the written feedback, then opens it in a new tab', () => {
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(1000);
 
 		store.open();
 		store.respond(2);
 		expect(store.stage).toBe('follow_up');
+
+		store.openBooking();
+		expect(windowOpen).not.toHaveBeenCalled();
+
+		store.sendFeedback('Credentials were confusing');
+		expect(store.stage).toBe('booking');
 
 		store.openBooking();
 
@@ -262,6 +269,7 @@ describe('useMicroSurveysStore', () => {
 			'User shown micro survey',
 			'User opened micro survey',
 			'User responded micro survey',
+			'User sent micro survey feedback',
 			'User clicked micro survey link',
 		]);
 

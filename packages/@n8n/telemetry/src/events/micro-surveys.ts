@@ -3,9 +3,9 @@ import { z } from 'zod/v4';
 import { defineTelemetryEvents } from '../define';
 
 const surveyStage = z
-	.enum(['nudge', 'question', 'follow_up'])
+	.enum(['nudge', 'question', 'follow_up', 'booking'])
 	.describe(
-		"'nudge' = the small closed prompt; 'question' = the score screen; 'follow_up' = the feedback and call offer after an answer",
+		"'nudge' = the small closed prompt; 'question' = the score screen; 'follow_up' = the written feedback screen; 'booking' = the call offer after the feedback",
 	);
 
 const surveyIdentity = {
@@ -43,7 +43,7 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 	USER_CLICKED_MICRO_SURVEY_LINK: {
 		name: 'User clicked micro survey link',
 		description:
-			'The user clicked the book-a-call button that shows after a micro survey answer. The booking page opens in a new tab.',
+			'The user clicked the book-a-call button on the call offer that follows the written feedback. The booking page opens in a new tab.',
 		properties: z.object({
 			...surveyIdentity,
 			score: z.number(),

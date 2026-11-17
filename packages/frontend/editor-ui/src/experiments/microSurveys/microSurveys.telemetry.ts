@@ -3,7 +3,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { MicroSurveyTrigger } from './microSurveys.config';
 
 /** Survey screens where the user can still act (close or opt out). */
-export type MicroSurveyInteractiveStage = 'nudge' | 'question' | 'follow_up';
+export type MicroSurveyInteractiveStage = 'nudge' | 'question' | 'follow_up' | 'booking';
 
 export function trackMicroSurveyShown(surveyId: string, trigger: MicroSurveyTrigger) {
 	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_SHOWN_MICRO_SURVEY, {

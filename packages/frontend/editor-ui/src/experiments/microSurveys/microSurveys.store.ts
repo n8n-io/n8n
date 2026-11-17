@@ -37,7 +37,7 @@ export const MICRO_SURVEY_NUDGE_MS = 20 * TIME.SECOND;
 export type MicroSurveyStage = MicroSurveyInteractiveStage | 'thanks' | 'opted_out';
 
 function isInteractiveStage(stage: MicroSurveyStage): stage is MicroSurveyInteractiveStage {
-	return stage === 'nudge' || stage === 'question' || stage === 'follow_up';
+	return stage === 'nudge' || stage === 'question' || stage === 'follow_up' || stage === 'booking';
 }
 
 type MicroSurveyHistory = MicroSurveysState & { shown: Record<string, number> };
@@ -235,7 +235,10 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		finish('thanks');
 	}
 
-	/** Sends the written feedback from the follow-up screen. Empty text does nothing. */
+	/**
+	 * Sends the written feedback from the follow-up screen. Empty text does nothing.
+	 * A survey with a booking link then offers a call, one ask at a time.
+	 */
 	function sendFeedback(text: string) {
 		const survey = activeSurvey.value;
 		const surveyTrigger = activeTrigger.value;
@@ -246,6 +249,10 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		if (!feedback) return;
 
 		trackMicroSurveyFeedbackSent(survey.id, surveyTrigger, selectedScore.value, feedback);
+		if (survey.followUp?.url) {
+			stage.value = 'booking';
+			return;
+		}
 		finish('thanks');
 	}
 
@@ -258,7 +265,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		const surveyTrigger = activeTrigger.value;
 		const url = survey?.followUp?.url;
 		if (!survey || !url || !surveyTrigger || selectedScore.value === null) return;
-		if (stage.value !== 'follow_up') return;
+		if (stage.value !== 'booking') return;
 
 		trackMicroSurveyLinkClicked(survey.id, surveyTrigger, selectedScore.value);
 		window.open(url, '_blank', 'noopener,noreferrer');

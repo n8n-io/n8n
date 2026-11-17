@@ -76,36 +76,40 @@ describe('MicroSurveyCard', () => {
 
 		const privacy = getByTestId('micro-survey-privacy-policy');
 		expect(privacy).toHaveAttribute('href', 'https://n8n.io/legal/privacy');
+		expect(privacy).toHaveTextContent('Privacy policy');
 		expect(privacy).toHaveAttribute('target', '_blank');
 		expect(getByTestId('micro-survey-opt-out')).toBeInTheDocument();
 		expect(queryByTestId('micro-survey-booking-notice')).not.toBeInTheDocument();
 	});
 
-	it('offers written feedback and a call on the follow-up screen', async () => {
+	it('asks only for written feedback on the follow-up screen', async () => {
 		store.state!.stage = 'follow_up';
-		const { getByTestId, getByPlaceholderText } = renderComponent();
+		const { getByTestId, getByPlaceholderText, queryByTestId } = renderComponent();
 
-		expect(getByTestId('micro-survey-booking-notice')).toHaveTextContent(
-			'Calls are booked through Calendly.',
-		);
+		expect(queryByTestId('micro-survey-link')).not.toBeInTheDocument();
+		expect(queryByTestId('micro-survey-booking-notice')).not.toBeInTheDocument();
 		expect(getByTestId('micro-survey-send')).toBeDisabled();
 
 		await userEvent.type(getByPlaceholderText('What made it hard?'), 'Credentials were confusing');
 		await userEvent.click(getByTestId('micro-survey-send'));
 		expect(store.state!.sendFeedback).toHaveBeenCalledWith('Credentials were confusing');
+	});
+
+	it('offers one call button and names Calendly on the call offer screen', async () => {
+		store.state!.stage = 'booking';
+		const { getByTestId, queryByTestId, getByText } = renderComponent();
+
+		expect(
+			getByText('Thanks for sharing. Want to talk it through on a short call?'),
+		).toBeInTheDocument();
+		expect(getByTestId('micro-survey-booking-notice')).toHaveTextContent(
+			'Calls are booked through Calendly, in a new tab.',
+		);
+		expect(queryByTestId('micro-survey-send')).not.toBeInTheDocument();
+		expect(getByTestId('micro-survey-link')).toHaveTextContent('Book a 20 min call');
 
 		await userEvent.click(getByTestId('micro-survey-link'));
 		expect(store.state!.openBooking).toHaveBeenCalled();
-	});
-
-	it('hides the call button and its notice when the survey has no booking link', () => {
-		store.state!.stage = 'follow_up';
-		store.state!.activeSurvey = { ...survey, followUp: { message: 'Want to tell us more?' } };
-		const { queryByTestId, getByTestId } = renderComponent();
-
-		expect(queryByTestId('micro-survey-link')).not.toBeInTheDocument();
-		expect(queryByTestId('micro-survey-booking-notice')).not.toBeInTheDocument();
-		expect(getByTestId('micro-survey-send')).toBeInTheDocument();
 	});
 
 	it('shows only the thanks and the close button once the survey is answered', () => {

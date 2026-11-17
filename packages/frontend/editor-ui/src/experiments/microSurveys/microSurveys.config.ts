@@ -27,16 +27,18 @@ export const MICRO_SURVEY_FEEDBACK_MAX_LENGTH = 1000;
 export const PRIVACY_POLICY_URL = 'https://n8n.io/legal/privacy';
 
 const followUpSchema = z.object({
-	/** Heading of the follow-up screen, for example "Want to tell us more?". */
+	/** Heading of the written feedback screen, for example "Want to tell us more?". */
 	message: z.string().min(1),
 	/** Placeholder of the feedback box, for example "What made it hard?". */
 	feedbackPlaceholder: z.string().min(1).optional(),
+	/** Heading of the call offer that follows the feedback, for example "Thanks for sharing. Want to talk it through?". */
+	bookingMessage: z.string().min(1).optional(),
 	/** Label of the book-a-call button. */
 	linkLabel: z.string().min(1).optional(),
 	/**
 	 * Booking page URL, for example the research Calendly. It opens in a new tab,
 	 * so no third party loads inside n8n before the user chooses to book.
-	 * Without it, the follow-up only asks for written feedback.
+	 * Without it, the survey ends after the written feedback.
 	 */
 	url: z.string().url().optional(),
 	/** Scores that see the follow-up. Empty or missing means every score. */
