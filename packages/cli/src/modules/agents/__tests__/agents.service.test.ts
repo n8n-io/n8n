@@ -228,6 +228,7 @@ function makeService() {
 		agentServiceAccount,
 		agentsConfig,
 		skillVersionTelemetry,
+		mock(),
 	);
 
 	return {

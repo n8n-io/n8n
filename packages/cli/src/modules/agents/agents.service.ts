@@ -46,6 +46,7 @@ import { v4 as uuid } from 'uuid';
 // eslint-disable-next-line import-x/no-cycle
 import { CredentialsService } from '@/credentials/credentials.service';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
+import { ResourceOwnerService } from '@/services/resource-owner.service';
 import { TagService } from '@/services/tag.service';
 import {
 	BadRequestError,
@@ -205,6 +206,7 @@ export class AgentsService {
 		private readonly agentServiceAccount: AgentServiceAccountService,
 		private readonly agentsConfig: AgentsConfig,
 		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
+		private readonly resourceOwnerService: ResourceOwnerService,
 	) {}
 
 	/**
@@ -384,12 +386,18 @@ export class AgentsService {
 	}
 
 	private async insertAgent(
-		agent: Agent,
+		agent: ProjectAgent,
 		skillRefs: AgentSkillRefs,
 		options: DraftAgentCreateOptions,
 	) {
 		return await this.transactionRunner.run({}, async (ctx) => {
 			await this.agentServiceAccount.assignToNewAgent(agent, ctx);
+			agent.ownerUserId = await this.resourceOwnerService.ownerForNewResource(
+				options.user,
+				agent.projectId,
+				'agent',
+				ctx,
+			);
 			// Insert-only: a reused client id must not overwrite the winning draft.
 			await this.agentRepository.insertNew(agent, ctx);
 			if (options.tagIds !== undefined) {
@@ -541,6 +549,12 @@ export class AgentsService {
 		);
 		const importedSkillRefs = await Container.get(TransactionRunner).run({}, async (ctx) => {
 			await this.agentServiceAccount.assignToNewAgent(agent, ctx);
+			agent.ownerUserId = await this.resourceOwnerService.ownerForNewResource(
+				user,
+				projectId,
+				'agent',
+				ctx,
+			);
 			try {
 				await this.agentRepository.insertNew(agent, ctx);
 			} catch (error) {
