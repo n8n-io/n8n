@@ -61,6 +61,15 @@ describe('MicroSurveyCard', () => {
 		expect(store.state!.open).toHaveBeenCalled();
 	});
 
+	it('answers with the score picked in the score control', async () => {
+		store.state!.stage = 'question';
+		const { getByTestId } = renderComponent();
+
+		await userEvent.click(getByTestId('radio-button-3'));
+
+		expect(store.state!.respond).toHaveBeenCalledWith(3);
+	});
+
 	it('links the privacy policy and offers the opt-out on the question screen', () => {
 		store.state!.stage = 'question';
 		const { getByTestId, queryByTestId } = renderComponent();

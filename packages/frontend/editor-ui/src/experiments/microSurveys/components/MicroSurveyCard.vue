@@ -2,7 +2,15 @@
 <!-- The PostHog flag `micro_surveys` defines the questions. See ../microSurveys.config.ts -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { N8nButton, N8nIcon, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCard,
+	N8nIconButton,
+	N8nInput,
+	N8nLink,
+	N8nSegmentControl,
+	N8nText,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { MICRO_SURVEY_FEEDBACK_MAX_LENGTH, PRIVACY_POLICY_URL } from '../microSurveys.config';
 import { useMicroSurveysStore } from '../microSurveys.store';
@@ -11,8 +19,13 @@ const i18n = useI18n();
 const store = useMicroSurveysStore();
 
 const survey = computed(() => store.activeSurvey);
-const scores = computed(() =>
-	survey.value ? Array.from({ length: survey.value.scale }, (_, index) => index + 1) : [],
+const scoreOptions = computed(() =>
+	survey.value
+		? Array.from({ length: survey.value.scale }, (_, index) => ({
+				label: String(index + 1),
+				value: String(index + 1),
+			}))
+		: [],
 );
 const isNudge = computed(() => store.stage === 'nudge');
 const canOptOut = computed(() => store.stage === 'question' || store.stage === 'follow_up');
@@ -24,32 +37,31 @@ const feedback = ref('');
 watch(survey, () => {
 	feedback.value = '';
 });
+
+function onScore(value: string | boolean) {
+	const score = Number(value);
+	if (Number.isInteger(score)) store.respond(score);
+}
 </script>
 
 <template>
-	<Transition
-		:enter-from-class="$style.hidden"
-		:leave-to-class="$style.hidden"
-		:enter-active-class="$style.animate"
-		:leave-active-class="$style.animate"
+	<section
+		v-if="survey"
+		:class="[$style.surface, { [$style.nudge]: isNudge }]"
+		role="dialog"
+		:aria-label="survey.question"
+		data-test-id="micro-survey-card"
 	>
-		<section
-			v-if="survey"
-			:class="[$style.card, { [$style.pill]: isNudge }]"
-			role="dialog"
-			:aria-label="survey.question"
-			data-test-id="micro-survey-card"
-		>
-			<template v-if="isNudge">
-				<button
-					type="button"
-					:class="$style.pillButton"
-					data-test-id="micro-survey-nudge"
-					@click="store.open"
-				>
-					<N8nIcon icon="message-circle" size="small" :class="$style.pillIcon" />
-					<span>{{ survey.teaser ?? i18n.baseText('microSurvey.nudge.default') }}</span>
-				</button>
+		<N8nCard v-if="isNudge">
+			<N8nButton
+				variant="ghost"
+				size="small"
+				icon="message-circle"
+				:label="survey.teaser ?? i18n.baseText('microSurvey.nudge.default')"
+				data-test-id="micro-survey-nudge"
+				@click="store.open"
+			/>
+			<template #append>
 				<N8nIconButton
 					icon="x"
 					variant="ghost"
@@ -59,8 +71,10 @@ watch(survey, () => {
 					@click="store.dismiss"
 				/>
 			</template>
+		</N8nCard>
 
-			<template v-else>
+		<N8nCard v-else>
+			<div :class="$style.body">
 				<N8nIconButton
 					icon="x"
 					variant="ghost"
@@ -72,20 +86,16 @@ watch(survey, () => {
 				/>
 
 				<template v-if="store.stage === 'question'">
-					<N8nText tag="p" size="medium" bold :class="$style.question">
+					<N8nText tag="p" size="medium" bold :class="$style.heading">
 						{{ survey.question }}
 					</N8nText>
-					<div :class="$style.scores" data-test-id="micro-survey-scores">
-						<N8nButton
-							v-for="score in scores"
-							:key="score"
-							variant="outline"
-							:class="$style.score"
-							:label="String(score)"
-							:aria-label="String(score)"
-							@click="store.respond(score)"
-						/>
-					</div>
+					<N8nSegmentControl
+						:options="scoreOptions"
+						size="large"
+						:class="$style.scores"
+						data-test-id="micro-survey-scores"
+						@update:model-value="onScore"
+					/>
 					<div v-if="survey.lowLabel || survey.highLabel" :class="$style.labels">
 						<N8nText size="small" color="text-light">{{ survey.lowLabel }}</N8nText>
 						<N8nText size="small" color="text-light">{{ survey.highLabel }}</N8nText>
@@ -93,7 +103,7 @@ watch(survey, () => {
 				</template>
 
 				<template v-else-if="store.stage === 'follow_up' && survey.followUp">
-					<N8nText tag="p" size="medium" bold :class="$style.question">
+					<N8nText tag="p" size="medium" bold :class="$style.heading">
 						{{ survey.followUp.message }}
 					</N8nText>
 					<N8nInput
@@ -135,97 +145,82 @@ watch(survey, () => {
 					tag="p"
 					size="medium"
 					bold
-					:class="$style.question"
+					:class="$style.heading"
 					data-test-id="micro-survey-opted-out"
 				>
 					{{ i18n.baseText('microSurvey.optedOut') }}
 				</N8nText>
 
-				<N8nText v-else tag="p" size="medium" bold :class="$style.question">
+				<N8nText v-else tag="p" size="medium" bold :class="$style.heading">
 					{{ i18n.baseText('microSurvey.thanks') }}
 				</N8nText>
 
 				<div :class="$style.footer">
-					<span v-if="bookingUrl" data-test-id="micro-survey-booking-notice">
+					<N8nText
+						v-if="bookingUrl"
+						size="xsmall"
+						color="text-light"
+						data-test-id="micro-survey-booking-notice"
+					>
 						{{ i18n.baseText('microSurvey.booking.notice') }}
-					</span>
-					<button
+					</N8nText>
+					<N8nLink
 						v-if="canOptOut"
-						type="button"
-						:class="$style.textLink"
+						to="#"
+						role="button"
+						theme="text"
+						size="xsmall"
 						data-test-id="micro-survey-opt-out"
-						@click="store.optOut"
+						@click.prevent="store.optOut"
 					>
 						{{ i18n.baseText('microSurvey.optOut') }}
-					</button>
-					<a
-						:href="PRIVACY_POLICY_URL"
-						target="_blank"
-						rel="noopener noreferrer"
-						:class="$style.textLink"
+					</N8nLink>
+					<N8nLink
+						:to="PRIVACY_POLICY_URL"
+						new-window
+						theme="text"
+						size="xsmall"
 						data-test-id="micro-survey-privacy-policy"
 					>
 						{{ i18n.baseText('microSurvey.privacyPolicy') }}
-					</a>
+					</N8nLink>
 				</div>
-			</template>
-		</section>
-	</Transition>
+			</div>
+		</N8nCard>
+	</section>
 </template>
 
 <style lang="scss" module>
-.card {
+@use '@n8n/design-system/css/mixins/motion';
+
+// Positions the card. N8nCard draws the surface itself.
+.surface {
 	// Bottom right, above the logs bar, so it never covers the canvas Execute button.
 	position: fixed;
 	bottom: var(--spacing--2xl);
 	right: var(--spacing--md);
 	z-index: var(--micro-survey--z);
+	// No size token covers a floating card. 360px fits the score row and the footer line.
 	width: min(360px, calc(100vw - 2 * var(--spacing--md)));
-	padding: var(--spacing--sm);
-	padding-right: var(--spacing--xl);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow--sm);
+
+	@include motion.popover-in;
+}
+
+// The closed prompt: one compact line that opens the question on click.
+.nudge {
+	--card--padding: var(--spacing--4xs) var(--spacing--4xs) var(--spacing--4xs) var(--spacing--2xs);
+
+	width: auto;
+	max-width: min(360px, calc(100vw - 2 * var(--spacing--md)));
+}
+
+.body {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
-	background: var(--color--background--light-3);
-	border: var(--border);
-	border-radius: var(--radius--lg);
-	box-shadow: var(--shadow--sm);
-}
-
-// The closed prompt: one line that opens the question on click.
-.pill {
-	width: auto;
-	max-width: min(360px, calc(100vw - 2 * var(--spacing--md)));
-	padding: var(--spacing--4xs) var(--spacing--4xs) var(--spacing--4xs) var(--spacing--xs);
-	flex-direction: row;
-	align-items: center;
-	gap: var(--spacing--4xs);
-	border-radius: var(--radius--full);
-}
-
-.pillButton {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--4xs) 0;
-	border: none;
-	background: none;
-	font-size: var(--font-size--2xs);
-	color: var(--color--text);
-	text-align: left;
-	cursor: pointer;
-
-	&:hover {
-		color: var(--color--primary);
-	}
-
-	&:focus-visible {
-		outline: var(--focus--border-width) solid var(--focus--outline-color);
-	}
-}
-
-.pillIcon {
-	color: var(--color--text--tint-1);
+	padding-right: var(--spacing--lg);
 }
 
 .close {
@@ -234,17 +229,12 @@ watch(survey, () => {
 	right: var(--spacing--2xs);
 }
 
-.question {
+.heading {
 	margin: 0;
 }
 
 .scores {
-	display: flex;
-	gap: var(--spacing--2xs);
-}
-
-.score {
-	flex: 1;
+	width: 100%;
 }
 
 .labels {
@@ -264,40 +254,5 @@ watch(survey, () => {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--4xs) var(--spacing--xs);
-	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
-}
-
-.textLink {
-	padding: 0;
-	border: none;
-	background: none;
-	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
-	text-decoration: underline;
-	cursor: pointer;
-
-	&:hover {
-		color: var(--color--text);
-	}
-
-	&:focus-visible {
-		outline: var(--focus--border-width) solid var(--focus--outline-color);
-	}
-}
-
-.animate {
-	transition:
-		opacity var(--duration--base) var(--easing--ease-out),
-		transform var(--duration--base) var(--easing--ease-out);
-
-	@media (prefers-reduced-motion: reduce) {
-		transition: none;
-	}
-}
-
-.hidden {
-	opacity: 0;
-	transform: translateY(var(--spacing--sm));
 }
 </style>
