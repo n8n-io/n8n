@@ -7,7 +7,9 @@ const store = vi.hoisted(() => ({
 	state: null as null | {
 		activeSurvey: unknown;
 		stage: string;
+		open: ReturnType<typeof vi.fn>;
 		respond: ReturnType<typeof vi.fn>;
+		sendFeedback: ReturnType<typeof vi.fn>;
 		openBooking: ReturnType<typeof vi.fn>;
 		optOut: ReturnType<typeof vi.fn>;
 		dismiss: ReturnType<typeof vi.fn>;
@@ -21,12 +23,14 @@ vi.mock('../microSurveys.store', () => ({
 const survey = {
 	id: 'publish-ease-1',
 	trigger: 'workflow_published',
+	teaser: 'Quick question about publishing?',
 	question: 'How easy was it to publish this workflow?',
 	scale: 5,
 	delayMs: 0,
 	followUp: {
-		message: 'Want to talk to us?',
-		linkLabel: 'Book a session',
+		message: 'Want to tell us more?',
+		feedbackPlaceholder: 'What made it hard?',
+		linkLabel: 'Book a 20 min call',
 		url: 'https://calendly.com/acme/20min',
 	},
 };
@@ -37,34 +41,62 @@ describe('MicroSurveyCard', () => {
 	beforeEach(() => {
 		store.state = reactive({
 			activeSurvey: survey,
-			stage: 'question',
+			stage: 'nudge',
+			open: vi.fn(),
 			respond: vi.fn(),
+			sendFeedback: vi.fn(),
 			openBooking: vi.fn(),
 			optOut: vi.fn(),
 			dismiss: vi.fn(),
 		});
 	});
 
+	it('shows only the small prompt until the user opens it', async () => {
+		const { getByTestId, queryByTestId } = renderComponent();
+
+		expect(getByTestId('micro-survey-nudge')).toHaveTextContent('Quick question about publishing?');
+		expect(queryByTestId('micro-survey-scores')).not.toBeInTheDocument();
+
+		await userEvent.click(getByTestId('micro-survey-nudge'));
+		expect(store.state!.open).toHaveBeenCalled();
+	});
+
 	it('links the privacy policy and offers the opt-out on the question screen', () => {
-		const { getByTestId } = renderComponent();
+		store.state!.stage = 'question';
+		const { getByTestId, queryByTestId } = renderComponent();
 
 		const privacy = getByTestId('micro-survey-privacy-policy');
 		expect(privacy).toHaveAttribute('href', 'https://n8n.io/legal/privacy');
 		expect(privacy).toHaveAttribute('target', '_blank');
 		expect(getByTestId('micro-survey-opt-out')).toBeInTheDocument();
+		expect(queryByTestId('micro-survey-booking-notice')).not.toBeInTheDocument();
 	});
 
-	it('says the booking runs through Calendly before the booking button', async () => {
+	it('offers written feedback and a call on the follow-up screen', async () => {
 		store.state!.stage = 'follow_up';
-		const { getByTestId, queryByTestId } = renderComponent();
+		const { getByTestId, getByPlaceholderText } = renderComponent();
 
 		expect(getByTestId('micro-survey-booking-notice')).toHaveTextContent(
-			"You'll book through Calendly. It opens in a new tab.",
+			'Calls are booked through Calendly.',
 		);
-		expect(queryByTestId('micro-survey-calendar')).not.toBeInTheDocument();
+		expect(getByTestId('micro-survey-send')).toBeDisabled();
+
+		await userEvent.type(getByPlaceholderText('What made it hard?'), 'Credentials were confusing');
+		await userEvent.click(getByTestId('micro-survey-send'));
+		expect(store.state!.sendFeedback).toHaveBeenCalledWith('Credentials were confusing');
 
 		await userEvent.click(getByTestId('micro-survey-link'));
 		expect(store.state!.openBooking).toHaveBeenCalled();
+	});
+
+	it('hides the call button and its notice when the survey has no booking link', () => {
+		store.state!.stage = 'follow_up';
+		store.state!.activeSurvey = { ...survey, followUp: { message: 'Want to tell us more?' } };
+		const { queryByTestId, getByTestId } = renderComponent();
+
+		expect(queryByTestId('micro-survey-link')).not.toBeInTheDocument();
+		expect(queryByTestId('micro-survey-booking-notice')).not.toBeInTheDocument();
+		expect(getByTestId('micro-survey-send')).toBeInTheDocument();
 	});
 
 	it('hides the opt-out once the survey is answered', () => {

@@ -20,17 +20,25 @@ const DEFAULT_SCALE = 5;
 const DEFAULT_DELAY_MS = 1500;
 const DEFAULT_COOLDOWN_DAYS = 30;
 
+/** Longest feedback text the follow-up screen accepts. */
+export const MICRO_SURVEY_FEEDBACK_MAX_LENGTH = 1000;
+
 /** Linked from every survey card. */
 export const PRIVACY_POLICY_URL = 'https://n8n.io/legal/privacy';
 
 const followUpSchema = z.object({
+	/** Heading of the follow-up screen, for example "Want to tell us more?". */
 	message: z.string().min(1),
-	linkLabel: z.string().min(1),
+	/** Placeholder of the feedback box, for example "What made it hard?". */
+	feedbackPlaceholder: z.string().min(1).optional(),
+	/** Label of the book-a-call button. */
+	linkLabel: z.string().min(1).optional(),
 	/**
 	 * Booking page URL, for example the research Calendly. It opens in a new tab,
 	 * so no third party loads inside n8n before the user chooses to book.
+	 * Without it, the follow-up only asks for written feedback.
 	 */
-	url: z.string().url(),
+	url: z.string().url().optional(),
 	/** Scores that see the follow-up. Empty or missing means every score. */
 	scores: z.array(z.number().int()).optional(),
 });
@@ -40,6 +48,8 @@ const surveySchema = z.object({
 	trigger: z.string().min(1),
 	/** Event properties that must match for an event trigger. All must be equal. */
 	triggerProperties: z.record(z.string(), triggerPropertyValueSchema).optional(),
+	/** Text of the small closed prompt, for example "Quick question about publishing?". */
+	teaser: z.string().min(1).optional(),
 	question: z.string().min(1),
 	lowLabel: z.string().optional(),
 	highLabel: z.string().optional(),

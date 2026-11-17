@@ -3,8 +3,10 @@ import { z } from 'zod/v4';
 import { defineTelemetryEvents } from '../define';
 
 const surveyStage = z
-	.enum(['question', 'follow_up'])
-	.describe("'question' = the score screen; 'follow_up' = the call offer after an answer");
+	.enum(['nudge', 'question', 'follow_up'])
+	.describe(
+		"'nudge' = the small closed prompt; 'question' = the score screen; 'follow_up' = the feedback and call offer after an answer",
+	);
 
 const surveyIdentity = {
 	survey_id: z
@@ -24,6 +26,11 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 			'A micro survey card became visible to the user. Fires once per survey per user, after the trigger action.',
 		properties: z.object(surveyIdentity),
 	},
+	USER_OPENED_MICRO_SURVEY: {
+		name: 'User opened micro survey',
+		description: 'The user clicked the small micro survey prompt and opened the question.',
+		properties: z.object(surveyIdentity),
+	},
 	USER_RESPONDED_MICRO_SURVEY: {
 		name: 'User responded micro survey',
 		description: 'The user selected a score on a micro survey.',
@@ -36,10 +43,19 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 	USER_CLICKED_MICRO_SURVEY_LINK: {
 		name: 'User clicked micro survey link',
 		description:
-			'The user clicked the follow-up button that shows after a micro survey answer. The booking page opens in a new tab.',
+			'The user clicked the book-a-call button that shows after a micro survey answer. The booking page opens in a new tab.',
 		properties: z.object({
 			...surveyIdentity,
 			score: z.number(),
+		}),
+	},
+	USER_SENT_MICRO_SURVEY_FEEDBACK: {
+		name: 'User sent micro survey feedback',
+		description: 'The user wrote and sent feedback after a micro survey answer.',
+		properties: z.object({
+			...surveyIdentity,
+			score: z.number(),
+			feedback: z.string().describe('Free text the user wrote, at most 1000 characters'),
 		}),
 	},
 	USER_OPTED_OUT_OF_MICRO_SURVEYS: {
@@ -53,10 +69,14 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 	},
 	USER_DISMISSED_MICRO_SURVEY: {
 		name: 'User dismissed micro survey',
-		description: 'The user closed a micro survey card.',
+		description:
+			'A micro survey closed before the user finished it: the user closed it, or the small prompt timed out.',
 		properties: z.object({
 			...surveyIdentity,
 			stage: surveyStage,
+			reason: z
+				.enum(['closed', 'timed_out'])
+				.describe("'closed' = the user closed it; 'timed_out' = the small prompt was ignored"),
 		}),
 	},
 });

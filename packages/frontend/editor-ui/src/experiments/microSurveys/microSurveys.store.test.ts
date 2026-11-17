@@ -2,7 +2,11 @@ import { createPinia, setActivePinia } from 'pinia';
 import { nextTick, reactive } from 'vue';
 import { TIME } from '@/app/constants';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { MICRO_SURVEY_THANKS_MS, useMicroSurveysStore } from './microSurveys.store';
+import {
+	MICRO_SURVEY_NUDGE_MS,
+	MICRO_SURVEY_THANKS_MS,
+	useMicroSurveysStore,
+} from './microSurveys.store';
 
 const { posthogState, uiState, track, windowOpen, trackListeners, usersState, updateUserSettings } =
 	vi.hoisted(() => ({
@@ -103,7 +107,77 @@ describe('useMicroSurveysStore', () => {
 		vi.advanceTimersByTime(1000);
 
 		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+		expect(store.stage).toBe('nudge');
 		expect(trackedEventNames()).toEqual(['User shown micro survey']);
+	});
+
+	it('opens the question from the small prompt', () => {
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+
+		store.open();
+
+		expect(store.stage).toBe('question');
+		expect(trackedEventNames()).toEqual(['User shown micro survey', 'User opened micro survey']);
+
+		vi.advanceTimersByTime(MICRO_SURVEY_NUDGE_MS);
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+	});
+
+	it('closes an ignored small prompt by itself', () => {
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+
+		vi.advanceTimersByTime(MICRO_SURVEY_NUDGE_MS);
+
+		expect(store.activeSurvey).toBeNull();
+		expect(track).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: 'User dismissed micro survey' }),
+			{
+				survey_id: 'publish-ease-1',
+				trigger: 'workflow_published',
+				stage: 'nudge',
+				reason: 'timed_out',
+			},
+		);
+	});
+
+	it('sends written feedback from the follow-up screen', () => {
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		store.open();
+		store.respond(1);
+
+		store.sendFeedback('   ');
+		expect(store.stage).toBe('follow_up');
+
+		store.sendFeedback(`  ${'a'.repeat(1200)}  `);
+
+		expect(store.stage).toBe('thanks');
+		expect(track).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: 'User sent micro survey feedback' }),
+			{
+				survey_id: 'publish-ease-1',
+				trigger: 'workflow_published',
+				score: 1,
+				feedback: 'a'.repeat(1000),
+			},
+		);
+	});
+
+	it('does not open a booking page when the follow-up has no link', () => {
+		posthogState.payload = {
+			surveys: [{ ...survey, followUp: { message: 'Want to tell us more?', scores: [1] } }],
+		};
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		store.open();
+		store.respond(1);
+
+		store.openBooking();
+
+		expect(windowOpen).not.toHaveBeenCalled();
+		expect(store.stage).toBe('follow_up');
 	});
 
 	it('does nothing when the flag is off', () => {
@@ -172,6 +246,7 @@ describe('useMicroSurveysStore', () => {
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(1000);
 
+		store.open();
 		store.respond(2);
 		expect(store.stage).toBe('follow_up');
 
@@ -185,6 +260,7 @@ describe('useMicroSurveysStore', () => {
 		expect(store.stage).toBe('thanks');
 		expect(trackedEventNames()).toEqual([
 			'User shown micro survey',
+			'User opened micro survey',
 			'User responded micro survey',
 			'User clicked micro survey link',
 		]);
@@ -228,6 +304,7 @@ describe('useMicroSurveysStore', () => {
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(1000);
 
+		store.open();
 		store.respond(5);
 		expect(store.stage).toBe('thanks');
 
@@ -242,6 +319,7 @@ describe('useMicroSurveysStore', () => {
 		};
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(1000);
+		store.open();
 
 		store.optOut();
 		expect(store.stage).toBe('opted_out');
@@ -261,6 +339,7 @@ describe('useMicroSurveysStore', () => {
 	it('allows opting out from the follow-up screen', () => {
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(1000);
+		store.open();
 		store.respond(1);
 
 		store.optOut();
@@ -319,7 +398,12 @@ describe('useMicroSurveysStore', () => {
 
 		expect(track).toHaveBeenLastCalledWith(
 			expect.objectContaining({ name: 'User dismissed micro survey' }),
-			{ survey_id: 'publish-ease-1', trigger: 'workflow_published', stage: 'question' },
+			{
+				survey_id: 'publish-ease-1',
+				trigger: 'workflow_published',
+				stage: 'nudge',
+				reason: 'closed',
+			},
 		);
 	});
 });
