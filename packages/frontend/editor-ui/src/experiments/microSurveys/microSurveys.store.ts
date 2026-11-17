@@ -10,10 +10,11 @@ import { onTelemetryTrack } from '@/app/plugins/telemetry/trackListeners';
 import {
 	MICRO_SURVEYS_FLAG,
 	MICRO_SURVEY_FEEDBACK_MAX_LENGTH,
+	isStepVisible,
 	matchesTriggerProperties,
 	parseMicroSurveysConfig,
-	shouldShowFollowUp,
 	type MicroSurvey,
+	type MicroSurveyStep,
 	type MicroSurveyTrigger,
 } from './microSurveys.config';
 import {
@@ -24,7 +25,7 @@ import {
 	trackMicroSurveyOptedOut,
 	trackMicroSurveyResponded,
 	trackMicroSurveyShown,
-	type MicroSurveyInteractiveStage,
+	type MicroSurveyTelemetryStage,
 } from './microSurveys.telemetry';
 
 /** Max wait for an open modal to close before the survey gives up. */
@@ -34,11 +35,8 @@ export const MICRO_SURVEY_THANKS_MS = 3 * TIME.SECOND;
 /** The small closed prompt goes away by itself when the user ignores it this long. */
 export const MICRO_SURVEY_NUDGE_MS = 20 * TIME.SECOND;
 
-export type MicroSurveyStage = MicroSurveyInteractiveStage | 'thanks' | 'opted_out';
-
-function isInteractiveStage(stage: MicroSurveyStage): stage is MicroSurveyInteractiveStage {
-	return stage === 'nudge' || stage === 'question' || stage === 'follow_up' || stage === 'booking';
-}
+/** 'nudge' is the small closed prompt, 'step' a survey step, then a closing message. */
+export type MicroSurveyStage = 'nudge' | 'step' | 'thanks' | 'opted_out';
 
 type MicroSurveyHistory = MicroSurveysState & { shown: Record<string, number> };
 
@@ -51,7 +49,10 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 	const activeSurvey = ref<MicroSurvey | null>(null);
 	const activeTrigger = ref<MicroSurveyTrigger | null>(null);
 	const stage = ref<MicroSurveyStage>('nudge');
-	const selectedScore = ref<number | null>(null);
+	/** Index of the current step in `activeSurvey.steps`. */
+	const stepIndex = ref(0);
+	/** Scores given so far, by step number (from 1). Decides which steps show. */
+	const scores = ref<Record<number, number>>({});
 
 	let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 	let closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -59,6 +60,43 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 	let writeQueue: Promise<void> = Promise.resolve();
 
 	const isVisible = computed(() => activeSurvey.value !== null);
+
+	const currentStep = computed<MicroSurveyStep | null>(() =>
+		stage.value === 'step' ? (activeSurvey.value?.steps[stepIndex.value] ?? null) : null,
+	);
+
+	/** True when the current step is the last one this user will see. */
+	const isLastStep = computed(() => {
+		const survey = activeSurvey.value;
+		if (!survey || stage.value !== 'step') return false;
+		return nextVisibleIndex(survey, stepIndex.value) === null;
+	});
+
+	function context() {
+		const survey = activeSurvey.value;
+		const surveyTrigger = activeTrigger.value;
+		return survey && surveyTrigger ? { surveyId: survey.id, trigger: surveyTrigger } : null;
+	}
+
+	function telemetryStage(): MicroSurveyTelemetryStage | null {
+		if (stage.value === 'nudge') return 'nudge';
+		return currentStep.value?.type ?? null;
+	}
+
+	/** Most recent score before the current step, for the answer events. */
+	function lastScore(): number | undefined {
+		const answered = Object.keys(scores.value)
+			.map(Number)
+			.filter((step) => step <= stepIndex.value);
+		return answered.length > 0 ? scores.value[Math.max(...answered)] : undefined;
+	}
+
+	function nextVisibleIndex(survey: MicroSurvey, from: number): number | null {
+		for (let index = from + 1; index < survey.steps.length; index++) {
+			if (isStepVisible(survey.steps[index], scores.value)) return index;
+		}
+		return null;
+	}
 
 	// History is saved per user in the user settings on the server, so the
 	// opt-out and the cooldown apply in every browser.
@@ -142,12 +180,13 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		activeSurvey.value = survey;
 		activeTrigger.value = trigger;
 		stage.value = 'nudge';
-		selectedScore.value = null;
-		trackMicroSurveyShown(survey.id, trigger);
+		stepIndex.value = 0;
+		scores.value = {};
+		trackMicroSurveyShown({ surveyId: survey.id, trigger });
 
 		closeTimer = setTimeout(() => {
 			if (stage.value !== 'nudge') return;
-			trackMicroSurveyDismissed(survey.id, trigger, 'nudge', 'timed_out');
+			trackMicroSurveyDismissed({ surveyId: survey.id, trigger }, 'nudge', undefined, 'timed_out');
 			close();
 		}, MICRO_SURVEY_NUDGE_MS);
 	}
@@ -197,8 +236,9 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		closeTimer = undefined;
 		activeSurvey.value = null;
 		activeTrigger.value = null;
-		selectedScore.value = null;
 		stage.value = 'nudge';
+		stepIndex.value = 0;
+		scores.value = {};
 	}
 
 	function finish(nextStage: 'thanks' | 'opted_out') {
@@ -207,87 +247,95 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		closeTimer = setTimeout(close, MICRO_SURVEY_THANKS_MS);
 	}
 
-	/** Opens the question from the small closed prompt. */
-	function open() {
+	/** Moves to the next step this user should see, or ends the survey. */
+	function advance() {
 		const survey = activeSurvey.value;
-		const surveyTrigger = activeTrigger.value;
-		if (!survey || !surveyTrigger || stage.value !== 'nudge') return;
+		if (!survey) return;
+		const next = nextVisibleIndex(survey, stepIndex.value);
+		if (next === null) {
+			finish('thanks');
+			return;
+		}
+		stepIndex.value = next;
+	}
+
+	/** Opens the first step from the small closed prompt. */
+	function open() {
+		const ctx = context();
+		if (!ctx || stage.value !== 'nudge') return;
 
 		if (closeTimer) clearTimeout(closeTimer);
 		closeTimer = undefined;
-		trackMicroSurveyOpened(survey.id, surveyTrigger);
-		stage.value = 'question';
+		trackMicroSurveyOpened(ctx);
+		stepIndex.value = 0;
+		stage.value = 'step';
 	}
 
 	function respond(score: number) {
-		const survey = activeSurvey.value;
-		const surveyTrigger = activeTrigger.value;
-		if (!survey || !surveyTrigger || stage.value !== 'question') return;
+		const ctx = context();
+		const step = currentStep.value;
+		if (!ctx || step?.type !== 'scale') return;
 
-		selectedScore.value = score;
-		trackMicroSurveyResponded(survey.id, surveyTrigger, score, survey.scale);
-
-		if (shouldShowFollowUp(survey, score)) {
-			stage.value = 'follow_up';
-			return;
-		}
-
-		finish('thanks');
+		const stepNumber = stepIndex.value + 1;
+		scores.value = { ...scores.value, [stepNumber]: score };
+		trackMicroSurveyResponded(ctx, stepNumber, score, step.scale);
+		advance();
 	}
 
-	/**
-	 * Sends the written feedback from the follow-up screen. Empty text does nothing.
-	 * A survey with a booking link then offers a call, one ask at a time.
-	 */
-	function sendFeedback(text: string) {
-		const survey = activeSurvey.value;
-		const surveyTrigger = activeTrigger.value;
-		if (!survey || !surveyTrigger || selectedScore.value === null) return;
-		if (stage.value !== 'follow_up') return;
+	/** Answers the current open question. Empty text does nothing. */
+	function submitText(text: string) {
+		const ctx = context();
+		if (!ctx || currentStep.value?.type !== 'text') return;
 
 		const feedback = text.trim().slice(0, MICRO_SURVEY_FEEDBACK_MAX_LENGTH);
 		if (!feedback) return;
 
-		trackMicroSurveyFeedbackSent(survey.id, surveyTrigger, selectedScore.value, feedback);
-		if (survey.followUp?.url) {
-			stage.value = 'booking';
-			return;
-		}
-		finish('thanks');
+		trackMicroSurveyFeedbackSent(ctx, stepIndex.value + 1, feedback, lastScore());
+		advance();
+	}
+
+	/** Skips an open question that is not required. */
+	function skipStep() {
+		const step = currentStep.value;
+		if (step?.type !== 'text' || step.required) return;
+		advance();
 	}
 
 	/**
-	 * Opens the booking page in a new tab, so no third party loads inside n8n
-	 * before the user chooses to book.
+	 * Opens the booking page of a call step in a new tab, so no third party loads
+	 * inside n8n before the user chooses to book.
 	 */
 	function openBooking() {
-		const survey = activeSurvey.value;
-		const surveyTrigger = activeTrigger.value;
-		const url = survey?.followUp?.url;
-		if (!survey || !url || !surveyTrigger || selectedScore.value === null) return;
-		if (stage.value !== 'booking') return;
+		const ctx = context();
+		const step = currentStep.value;
+		if (!ctx || step?.type !== 'call') return;
 
-		trackMicroSurveyLinkClicked(survey.id, surveyTrigger, selectedScore.value);
-		window.open(url, '_blank', 'noopener,noreferrer');
-		finish('thanks');
+		trackMicroSurveyLinkClicked(ctx, stepIndex.value + 1, lastScore());
+		window.open(step.url, '_blank', 'noopener,noreferrer');
+		advance();
 	}
 
 	/** Stops all micro surveys for this user. */
 	function optOut() {
-		const survey = activeSurvey.value;
-		const surveyTrigger = activeTrigger.value;
-		if (!survey || !surveyTrigger || !isInteractiveStage(stage.value)) return;
+		const ctx = context();
+		const telemetry = telemetryStage();
+		if (!ctx || !telemetry) return;
 
-		trackMicroSurveyOptedOut(survey.id, surveyTrigger, stage.value);
+		trackMicroSurveyOptedOut(
+			ctx,
+			telemetry,
+			telemetry === 'nudge' ? undefined : stepIndex.value + 1,
+		);
 		writeHistory({ ...readHistory(), optedOutAt: Date.now() });
 		finish('opted_out');
 	}
 
 	function dismiss() {
-		const survey = activeSurvey.value;
-		const surveyTrigger = activeTrigger.value;
-		if (survey && surveyTrigger && isInteractiveStage(stage.value)) {
-			trackMicroSurveyDismissed(survey.id, surveyTrigger, stage.value, 'closed');
+		const ctx = context();
+		const telemetry = telemetryStage();
+		if (ctx && telemetry) {
+			const step = telemetry === 'nudge' ? undefined : stepIndex.value + 1;
+			trackMicroSurveyDismissed(ctx, telemetry, step, 'closed');
 		}
 		close();
 	}
@@ -312,12 +360,15 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 	return {
 		activeSurvey,
 		stage,
-		selectedScore,
+		stepIndex,
+		currentStep,
+		isLastStep,
 		isVisible,
 		trigger,
 		open,
 		respond,
-		sendFeedback,
+		submitText,
+		skipStep,
 		openBooking,
 		optOut,
 		dismiss,

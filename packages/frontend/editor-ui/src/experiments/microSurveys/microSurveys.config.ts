@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isRecord } from '@n8n/utils/is-record';
 
 /**
  * PostHog flag that carries the micro survey definitions in its payload.
@@ -19,46 +20,84 @@ export type MicroSurveyTriggerProperties = Record<string, string | number | bool
 const DEFAULT_SCALE = 5;
 const DEFAULT_DELAY_MS = 1500;
 const DEFAULT_COOLDOWN_DAYS = 30;
+const MAX_STEPS = 10;
 
-/** Longest feedback text the follow-up screen accepts. */
+/** Longest answer an open question accepts. */
 export const MICRO_SURVEY_FEEDBACK_MAX_LENGTH = 1000;
 
 /** Linked from every survey card. */
 export const PRIVACY_POLICY_URL = 'https://n8n.io/legal/privacy';
 
-const followUpSchema = z.object({
-	/** Heading of the written feedback screen, for example "Want to tell us more?". */
-	message: z.string().min(1),
-	/** Placeholder of the feedback box, for example "What made it hard?". */
-	feedbackPlaceholder: z.string().min(1).optional(),
-	/** Heading of the call offer that follows the feedback, for example "Thanks for sharing. Want to talk it through?". */
-	bookingMessage: z.string().min(1).optional(),
-	/** Label of the book-a-call button. */
-	linkLabel: z.string().min(1).optional(),
+/** Shows a step only when an earlier scale step got one of these scores. */
+const showIfSchema = z.object({
+	/** Number of an earlier scale step, counting from 1. */
+	step: z.number().int().min(1),
+	scores: z.array(z.number().int()).min(1),
+});
+
+const scaleStepSchema = z.object({
+	type: z.literal('scale'),
+	question: z.string().min(1),
+	scale: z.number().int().min(2).max(10).default(DEFAULT_SCALE),
+	lowLabel: z.string().optional(),
+	highLabel: z.string().optional(),
+	showIf: showIfSchema.optional(),
+});
+
+const textStepSchema = z.object({
+	type: z.literal('text'),
+	question: z.string().min(1),
+	placeholder: z.string().min(1).optional(),
+	/** When false (the default), the user can skip the question. */
+	required: z.boolean().default(false),
+	showIf: showIfSchema.optional(),
+});
+
+const callStepSchema = z.object({
+	type: z.literal('call'),
+	/** Heading, for example "Got 20 minutes to talk to us?". */
+	question: z.string().min(1).optional(),
+	/** One sentence about the call. The card always adds where the booking happens. */
+	body: z.string().min(1).optional(),
+	buttonLabel: z.string().min(1).optional(),
 	/**
 	 * Booking page URL, for example the research Calendly. It opens in a new tab,
 	 * so no third party loads inside n8n before the user chooses to book.
-	 * Without it, the survey ends after the written feedback.
 	 */
-	url: z.string().url().optional(),
-	/** Scores that see the follow-up. Empty or missing means every score. */
-	scores: z.array(z.number().int()).optional(),
+	url: z.string().url(),
+	showIf: showIfSchema.optional(),
 });
 
-const surveySchema = z.object({
-	id: z.string().min(1),
-	trigger: z.string().min(1),
-	/** Event properties that must match for an event trigger. All must be equal. */
-	triggerProperties: z.record(z.string(), triggerPropertyValueSchema).optional(),
-	/** Text of the small closed prompt, for example "Quick question about publishing?". */
-	teaser: z.string().min(1).optional(),
-	question: z.string().min(1),
-	lowLabel: z.string().optional(),
-	highLabel: z.string().optional(),
-	scale: z.number().int().min(2).max(10).default(DEFAULT_SCALE),
-	delayMs: z.number().int().min(0).max(30_000).default(DEFAULT_DELAY_MS),
-	followUp: followUpSchema.optional(),
-});
+const stepSchema = z.discriminatedUnion('type', [scaleStepSchema, textStepSchema, callStepSchema]);
+
+export type MicroSurveyStep = z.infer<typeof stepSchema>;
+export type MicroSurveyStepType = MicroSurveyStep['type'];
+
+const surveySchema = z
+	.object({
+		id: z.string().min(1),
+		trigger: z.string().min(1),
+		/** Event properties that must match for an event trigger. All must be equal. */
+		triggerProperties: z.record(z.string(), triggerPropertyValueSchema).optional(),
+		/** Text of the small closed prompt, for example "Quick question about publishing?". */
+		teaser: z.string().min(1).optional(),
+		delayMs: z.number().int().min(0).max(30_000).default(DEFAULT_DELAY_MS),
+		/** Shown one at a time, in this order. Any mix of scales, open questions and calls. */
+		steps: z.array(stepSchema).min(1).max(MAX_STEPS),
+	})
+	.superRefine((survey, ctx) => {
+		survey.steps.forEach((step, index) => {
+			if (!step.showIf) return;
+			const target = survey.steps[step.showIf.step - 1];
+			if (step.showIf.step > index || target?.type !== 'scale') {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					path: ['steps', index, 'showIf', 'step'],
+					message: 'showIf must point to an earlier scale step',
+				});
+			}
+		});
+	});
 
 export type MicroSurvey = z.infer<typeof surveySchema>;
 
@@ -69,32 +108,68 @@ export type MicroSurveysConfig = {
 };
 
 /**
+ * Converts the first payload format (one question plus a `followUp`) to steps,
+ * so surveys saved in that format keep working.
+ */
+function toStepsFormat(entry: unknown): unknown {
+	if (!isRecord(entry) || 'steps' in entry || typeof entry.question !== 'string') return entry;
+
+	const { question, scale, lowLabel, highLabel, followUp, ...rest } = entry;
+	const steps: unknown[] = [{ type: 'scale', question, scale, lowLabel, highLabel }];
+
+	if (isRecord(followUp)) {
+		const scores = Array.isArray(followUp.scores) ? followUp.scores : [];
+		const showIf = scores.length > 0 ? { step: 1, scores } : undefined;
+		steps.push({
+			type: 'text',
+			question: followUp.message,
+			placeholder: followUp.feedbackPlaceholder,
+			showIf,
+		});
+		if (followUp.url) {
+			steps.push({
+				type: 'call',
+				question: followUp.bookingMessage,
+				buttonLabel: followUp.linkLabel,
+				url: followUp.url,
+				showIf,
+			});
+		}
+	}
+
+	return { ...rest, steps };
+}
+
+/**
  * Parses the flag payload. Each survey is parsed on its own, so one bad entry
  * does not disable the others.
  */
 export function parseMicroSurveysConfig(payload: unknown): MicroSurveysConfig {
 	const config: MicroSurveysConfig = { surveys: [], cooldownDays: DEFAULT_COOLDOWN_DAYS };
-	if (typeof payload !== 'object' || payload === null) return config;
+	if (!isRecord(payload)) return config;
 
-	const record: Record<string, unknown> = { ...payload };
-	if (typeof record.cooldownDays === 'number' && record.cooldownDays >= 0) {
-		config.cooldownDays = record.cooldownDays;
+	if (typeof payload.cooldownDays === 'number' && payload.cooldownDays >= 0) {
+		config.cooldownDays = payload.cooldownDays;
 	}
 
-	if (!Array.isArray(record.surveys)) return config;
+	if (!Array.isArray(payload.surveys)) return config;
 
-	for (const entry of record.surveys) {
-		const result = surveySchema.safeParse(entry);
+	for (const entry of payload.surveys) {
+		const result = surveySchema.safeParse(toStepsFormat(entry));
 		if (result.success) config.surveys.push(result.data);
 	}
 
 	return config;
 }
 
-export function shouldShowFollowUp(survey: MicroSurvey, score: number): boolean {
-	if (!survey.followUp) return false;
-	const scores = survey.followUp.scores;
-	return !scores || scores.length === 0 || scores.includes(score);
+/**
+ * True when the step has no condition, or when its scale step got a listed score.
+ * `scores` maps step numbers (from 1) to the score given on that step.
+ */
+export function isStepVisible(step: MicroSurveyStep, scores: Record<number, number>): boolean {
+	if (!step.showIf) return true;
+	const score = scores[step.showIf.step];
+	return score !== undefined && step.showIf.scores.includes(score);
 }
 
 /** True when the event properties contain every property the survey asks for. */

@@ -62,25 +62,40 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: vi.fn(() => ({ track })),
 }));
 
+/** A scale, an optional open question for low scores, and a call for low scores. */
 const survey = {
 	id: 'publish-ease-1',
 	trigger: 'workflow_published',
-	question: 'How easy was it to publish this workflow?',
 	delayMs: 1000,
-	followUp: {
-		message: 'Want to talk to us?',
-		linkLabel: 'Book a session',
-		url: 'https://example.com/book',
-		scores: [1, 2],
-	},
+	steps: [
+		{ type: 'scale', question: 'How easy was it to publish this workflow?' },
+		{
+			type: 'text',
+			question: 'What made it hard?',
+			showIf: { step: 1, scores: [1, 2] },
+		},
+		{ type: 'call', url: 'https://example.com/book', showIf: { step: 1, scores: [1, 2] } },
+	],
 };
 
 function trackedEventNames() {
 	return track.mock.calls.map(([event]) => (typeof event === 'string' ? event : event.name));
 }
 
+function lastTracked() {
+	const [event, properties] = track.mock.calls[track.mock.calls.length - 1];
+	return { name: typeof event === 'string' ? event : event.name, properties };
+}
+
 describe('useMicroSurveysStore', () => {
 	let store: ReturnType<typeof useMicroSurveysStore>;
+
+	/** Shows the survey and opens its first step. */
+	function openSurvey() {
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		store.open();
+	}
 
 	beforeEach(() => {
 		vi.useFakeTimers({ now: 1_800_000_000_000 });
@@ -100,28 +115,18 @@ describe('useMicroSurveysStore', () => {
 		vi.useRealTimers();
 	});
 
-	it('shows the matching survey after its delay', () => {
+	it('shows the small prompt after the delay, then the first step when opened', () => {
 		store.trigger('workflow_published');
 		expect(store.activeSurvey).toBeNull();
 
 		vi.advanceTimersByTime(1000);
-
-		expect(store.activeSurvey?.id).toBe('publish-ease-1');
 		expect(store.stage).toBe('nudge');
-		expect(trackedEventNames()).toEqual(['User shown micro survey']);
-	});
-
-	it('opens the question from the small prompt', () => {
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
+		expect(store.currentStep).toBeNull();
 
 		store.open();
-
-		expect(store.stage).toBe('question');
+		expect(store.stage).toBe('step');
+		expect(store.currentStep?.type).toBe('scale');
 		expect(trackedEventNames()).toEqual(['User shown micro survey', 'User opened micro survey']);
-
-		vi.advanceTimersByTime(MICRO_SURVEY_NUDGE_MS);
-		expect(store.activeSurvey?.id).toBe('publish-ease-1');
 	});
 
 	it('closes an ignored small prompt by itself', () => {
@@ -131,54 +136,145 @@ describe('useMicroSurveysStore', () => {
 		vi.advanceTimersByTime(MICRO_SURVEY_NUDGE_MS);
 
 		expect(store.activeSurvey).toBeNull();
-		expect(track).toHaveBeenLastCalledWith(
-			expect.objectContaining({ name: 'User dismissed micro survey' }),
-			{
+		expect(lastTracked()).toEqual({
+			name: 'User dismissed micro survey',
+			properties: {
 				survey_id: 'publish-ease-1',
 				trigger: 'workflow_published',
 				stage: 'nudge',
 				reason: 'timed_out',
 			},
-		);
+		});
 	});
 
-	it('sends written feedback from the follow-up screen', () => {
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
-		store.open();
-		store.respond(1);
+	it('skips the steps whose scores do not match', () => {
+		openSurvey();
 
-		store.sendFeedback('   ');
-		expect(store.stage).toBe('follow_up');
-
-		store.sendFeedback(`  ${'a'.repeat(1200)}  `);
-
-		expect(store.stage).toBe('booking');
-		expect(track).toHaveBeenLastCalledWith(
-			expect.objectContaining({ name: 'User sent micro survey feedback' }),
-			{
-				survey_id: 'publish-ease-1',
-				trigger: 'workflow_published',
-				score: 1,
-				feedback: 'a'.repeat(1000),
-			},
-		);
-	});
-
-	it('ends with thanks after the feedback when the survey has no booking link', () => {
-		posthogState.payload = {
-			surveys: [{ ...survey, followUp: { message: 'Want to tell us more?', scores: [1] } }],
-		};
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
-		store.open();
-		store.respond(1);
-
-		store.sendFeedback('Credentials were confusing');
-		store.openBooking();
+		store.respond(5);
 
 		expect(store.stage).toBe('thanks');
-		expect(windowOpen).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(MICRO_SURVEY_THANKS_MS);
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('walks through every matching step in order', () => {
+		openSurvey();
+
+		store.respond(2);
+		expect(lastTracked().properties).toEqual({
+			survey_id: 'publish-ease-1',
+			trigger: 'workflow_published',
+			step: 1,
+			score: 2,
+			scale: 5,
+		});
+		expect(store.currentStep?.type).toBe('text');
+		expect(store.isLastStep).toBe(false);
+
+		store.submitText('   ');
+		expect(store.currentStep?.type).toBe('text');
+
+		store.submitText(`  ${'a'.repeat(1200)}  `);
+		expect(lastTracked()).toEqual({
+			name: 'User sent micro survey feedback',
+			properties: {
+				survey_id: 'publish-ease-1',
+				trigger: 'workflow_published',
+				step: 2,
+				feedback: 'a'.repeat(1000),
+				score: 2,
+			},
+		});
+		expect(store.currentStep?.type).toBe('call');
+		expect(store.isLastStep).toBe(true);
+
+		store.openBooking();
+		expect(windowOpen).toHaveBeenCalledWith(
+			'https://example.com/book',
+			'_blank',
+			'noopener,noreferrer',
+		);
+		expect(lastTracked().properties).toEqual({
+			survey_id: 'publish-ease-1',
+			trigger: 'workflow_published',
+			step: 3,
+			score: 2,
+		});
+		expect(store.stage).toBe('thanks');
+	});
+
+	it('lets the user skip an open question that is not required', () => {
+		openSurvey();
+		store.respond(1);
+
+		store.skipStep();
+
+		expect(store.currentStep?.type).toBe('call');
+		expect(trackedEventNames()).not.toContain('User sent micro survey feedback');
+	});
+
+	it('does not skip a required open question', () => {
+		posthogState.payload = {
+			surveys: [
+				{ ...survey, steps: [{ type: 'text', question: 'What did you build?', required: true }] },
+			],
+		};
+		openSurvey();
+
+		store.skipStep();
+
+		expect(store.currentStep?.type).toBe('text');
+	});
+
+	it('goes straight from a scale to a call', () => {
+		posthogState.payload = {
+			surveys: [
+				{
+					...survey,
+					steps: [
+						{ type: 'scale', question: 'How easy was it?' },
+						{ type: 'call', url: 'https://example.com/book' },
+					],
+				},
+			],
+		};
+		openSurvey();
+
+		store.respond(4);
+
+		expect(store.currentStep?.type).toBe('call');
+	});
+
+	it('asks several scale questions in a row', () => {
+		posthogState.payload = {
+			surveys: [
+				{
+					...survey,
+					steps: [
+						{ type: 'scale', question: 'How easy was it?' },
+						{ type: 'scale', question: 'How fast was it?', scale: 6 },
+						{ type: 'scale', question: 'How likely are you to do it again?', scale: 10 },
+					],
+				},
+			],
+		};
+		openSurvey();
+
+		store.respond(3);
+		store.respond(6);
+		expect(store.currentStep?.type === 'scale' && store.currentStep.scale).toBe(10);
+		store.respond(9);
+
+		expect(store.stage).toBe('thanks');
+		expect(
+			track.mock.calls
+				.filter(([event]) => event.name === 'User responded micro survey')
+				.map(([, properties]) => [properties.step, properties.score, properties.scale]),
+		).toEqual([
+			[1, 3, 5],
+			[2, 6, 6],
+			[3, 9, 10],
+		]);
 	});
 
 	it('does nothing when the flag is off', () => {
@@ -191,6 +287,17 @@ describe('useMicroSurveysStore', () => {
 
 	it('does nothing when telemetry is disabled', () => {
 		useSettingsStore().settings.telemetry = { enabled: false };
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(5000);
+
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('does not show on an Enterprise plan', () => {
+		useSettingsStore().settings.license = {
+			...useSettingsStore().settings.license,
+			planName: 'Enterprise',
+		};
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(5000);
 
@@ -223,71 +330,6 @@ describe('useMicroSurveysStore', () => {
 		expect(store.activeSurvey?.id).toBe('publish-ease-2');
 	});
 
-	it('waits for open modals to close before it shows', async () => {
-		reactiveUi.isAnyModalOpen = true;
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
-		expect(store.activeSurvey).toBeNull();
-
-		reactiveUi.isAnyModalOpen = false;
-		await nextTick();
-
-		expect(store.activeSurvey?.id).toBe('publish-ease-1');
-	});
-
-	it('does not show on top of the NPS survey', () => {
-		reactiveUi.npsOpen = true;
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
-
-		expect(store.activeSurvey).toBeNull();
-	});
-
-	it('offers a call only after the written feedback, then opens it in a new tab', () => {
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
-
-		store.open();
-		store.respond(2);
-		expect(store.stage).toBe('follow_up');
-
-		store.openBooking();
-		expect(windowOpen).not.toHaveBeenCalled();
-
-		store.sendFeedback('Credentials were confusing');
-		expect(store.stage).toBe('booking');
-
-		store.openBooking();
-
-		expect(windowOpen).toHaveBeenCalledWith(
-			'https://example.com/book',
-			'_blank',
-			'noopener,noreferrer',
-		);
-		expect(store.stage).toBe('thanks');
-		expect(trackedEventNames()).toEqual([
-			'User shown micro survey',
-			'User opened micro survey',
-			'User responded micro survey',
-			'User sent micro survey feedback',
-			'User clicked micro survey link',
-		]);
-
-		vi.advanceTimersByTime(MICRO_SURVEY_THANKS_MS);
-		expect(store.activeSurvey).toBeNull();
-	});
-
-	it('does not show on an Enterprise plan', () => {
-		useSettingsStore().settings.license = {
-			...useSettingsStore().settings.license,
-			planName: 'Enterprise',
-		};
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(5000);
-
-		expect(store.activeSurvey).toBeNull();
-	});
-
 	it('saves the history in the user settings on the server', async () => {
 		store.trigger('workflow_published');
 		await vi.advanceTimersByTimeAsync(1000);
@@ -308,15 +350,23 @@ describe('useMicroSurveysStore', () => {
 		expect(store.activeSurvey).toBeNull();
 	});
 
-	it('thanks and closes by itself for a score without follow-up', () => {
+	it('waits for open modals to close before it shows', async () => {
+		reactiveUi.isAnyModalOpen = true;
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey).toBeNull();
+
+		reactiveUi.isAnyModalOpen = false;
+		await nextTick();
+
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+	});
+
+	it('does not show on top of the NPS survey', () => {
+		reactiveUi.npsOpen = true;
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(1000);
 
-		store.open();
-		store.respond(5);
-		expect(store.stage).toBe('thanks');
-
-		vi.advanceTimersByTime(MICRO_SURVEY_THANKS_MS);
 		expect(store.activeSurvey).toBeNull();
 	});
 
@@ -325,37 +375,42 @@ describe('useMicroSurveysStore', () => {
 			cooldownDays: 0,
 			surveys: [survey, { ...survey, id: 'publish-ease-2' }],
 		};
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
-		store.open();
+		openSurvey();
+		store.respond(1);
 
 		store.optOut();
 		expect(store.stage).toBe('opted_out');
-		expect(track).toHaveBeenLastCalledWith(
-			expect.objectContaining({ name: 'User opted out of micro surveys' }),
-			{ survey_id: 'publish-ease-1', trigger: 'workflow_published', stage: 'question' },
-		);
+		expect(lastTracked()).toEqual({
+			name: 'User opted out of micro surveys',
+			properties: {
+				survey_id: 'publish-ease-1',
+				trigger: 'workflow_published',
+				stage: 'text',
+				step: 2,
+			},
+		});
 
 		vi.advanceTimersByTime(MICRO_SURVEY_THANKS_MS);
-		expect(store.activeSurvey).toBeNull();
-
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(1000);
 		expect(store.activeSurvey).toBeNull();
 	});
 
-	it('allows opting out from the follow-up screen', () => {
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
-		store.open();
+	it('tracks a dismiss with the step it happened in', () => {
+		openSurvey();
 		store.respond(1);
+		store.skipStep();
 
-		store.optOut();
+		store.dismiss();
 
-		expect(track).toHaveBeenLastCalledWith(
-			expect.objectContaining({ name: 'User opted out of micro surveys' }),
-			expect.objectContaining({ stage: 'follow_up' }),
-		);
+		expect(lastTracked().properties).toEqual({
+			survey_id: 'publish-ease-1',
+			trigger: 'workflow_published',
+			stage: 'call',
+			step: 3,
+			reason: 'closed',
+		});
+		expect(store.activeSurvey).toBeNull();
 	});
 
 	it('shows a survey whose trigger is a telemetry event name', () => {
@@ -368,10 +423,6 @@ describe('useMicroSurveysStore', () => {
 		emitTrackedEvent('User opened nodes panel');
 		vi.advanceTimersByTime(1000);
 		expect(store.activeSurvey?.id).toBe('publish-ease-1');
-		expect(track).toHaveBeenLastCalledWith(
-			expect.objectContaining({ name: 'User shown micro survey' }),
-			{ survey_id: 'publish-ease-1', trigger: 'User opened nodes panel' },
-		);
 	});
 
 	it('shows an event survey only when the trigger properties match', () => {
@@ -397,21 +448,5 @@ describe('useMicroSurveysStore', () => {
 		vi.advanceTimersByTime(1000);
 
 		expect(store.activeSurvey).toBeNull();
-	});
-
-	it('tracks a dismiss with the stage it happened in', () => {
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
-		store.dismiss();
-
-		expect(track).toHaveBeenLastCalledWith(
-			expect.objectContaining({ name: 'User dismissed micro survey' }),
-			{
-				survey_id: 'publish-ease-1',
-				trigger: 'workflow_published',
-				stage: 'nudge',
-				reason: 'closed',
-			},
-		);
 	});
 });

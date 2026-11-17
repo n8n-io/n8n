@@ -1,86 +1,86 @@
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import type { MicroSurveyTrigger } from './microSurveys.config';
+import type { MicroSurveyStepType, MicroSurveyTrigger } from './microSurveys.config';
 
-/** Survey screens where the user can still act (close or opt out). */
-export type MicroSurveyInteractiveStage = 'nudge' | 'question' | 'follow_up' | 'booking';
+/** Where the user was when they closed the survey or opted out. */
+export type MicroSurveyTelemetryStage = 'nudge' | MicroSurveyStepType;
 
-export function trackMicroSurveyShown(surveyId: string, trigger: MicroSurveyTrigger) {
-	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_SHOWN_MICRO_SURVEY, {
-		survey_id: surveyId,
-		trigger,
-	});
+type SurveyContext = { surveyId: string; trigger: MicroSurveyTrigger };
+
+function identity({ surveyId, trigger }: SurveyContext) {
+	return { survey_id: surveyId, trigger };
 }
 
-export function trackMicroSurveyOpened(surveyId: string, trigger: MicroSurveyTrigger) {
-	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_OPENED_MICRO_SURVEY, {
-		survey_id: surveyId,
-		trigger,
-	});
+export function trackMicroSurveyShown(context: SurveyContext) {
+	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_SHOWN_MICRO_SURVEY, identity(context));
 }
 
-export function trackMicroSurveyFeedbackSent(
-	surveyId: string,
-	trigger: MicroSurveyTrigger,
-	score: number,
-	feedback: string,
-) {
-	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_SENT_MICRO_SURVEY_FEEDBACK, {
-		survey_id: surveyId,
-		trigger,
-		score,
-		feedback,
-	});
+export function trackMicroSurveyOpened(context: SurveyContext) {
+	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_OPENED_MICRO_SURVEY, identity(context));
 }
 
 export function trackMicroSurveyResponded(
-	surveyId: string,
-	trigger: MicroSurveyTrigger,
+	context: SurveyContext,
+	step: number,
 	score: number,
 	scale: number,
 ) {
 	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_RESPONDED_MICRO_SURVEY, {
-		survey_id: surveyId,
-		trigger,
+		...identity(context),
+		step,
 		score,
 		scale,
 	});
 }
 
+export function trackMicroSurveyFeedbackSent(
+	context: SurveyContext,
+	step: number,
+	feedback: string,
+	score: number | undefined,
+) {
+	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_SENT_MICRO_SURVEY_FEEDBACK, {
+		...identity(context),
+		step,
+		feedback,
+		...(score !== undefined && { score }),
+	});
+}
+
 export function trackMicroSurveyLinkClicked(
-	surveyId: string,
-	trigger: MicroSurveyTrigger,
-	score: number,
+	context: SurveyContext,
+	step: number,
+	score: number | undefined,
 ) {
 	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_CLICKED_MICRO_SURVEY_LINK, {
-		survey_id: surveyId,
-		trigger,
-		score,
+		...identity(context),
+		step,
+		...(score !== undefined && { score }),
 	});
 }
 
 export function trackMicroSurveyOptedOut(
-	surveyId: string,
-	trigger: MicroSurveyTrigger,
-	stage: MicroSurveyInteractiveStage,
+	context: SurveyContext,
+	stage: MicroSurveyTelemetryStage,
+	step: number | undefined,
 ) {
 	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_OPTED_OUT_OF_MICRO_SURVEYS, {
-		survey_id: surveyId,
-		trigger,
+		...identity(context),
 		stage,
+		...(step !== undefined && { step }),
 	});
 }
 
 export function trackMicroSurveyDismissed(
-	surveyId: string,
-	trigger: MicroSurveyTrigger,
-	stage: MicroSurveyInteractiveStage,
+	context: SurveyContext,
+	stage: MicroSurveyTelemetryStage,
+	step: number | undefined,
 	reason: 'closed' | 'timed_out',
 ) {
 	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_DISMISSED_MICRO_SURVEY, {
-		survey_id: surveyId,
-		trigger,
+		...identity(context),
 		stage,
+		...(step !== undefined && { step }),
 		reason,
 	});
 }
