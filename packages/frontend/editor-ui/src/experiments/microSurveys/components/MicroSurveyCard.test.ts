@@ -61,11 +61,11 @@ describe('MicroSurveyCard', () => {
 		expect(store.state!.open).toHaveBeenCalled();
 	});
 
-	it('answers with the score picked in the score control', async () => {
+	it('answers with the score the user clicks', async () => {
 		store.state!.stage = 'question';
 		const { getByTestId } = renderComponent();
 
-		await userEvent.click(getByTestId('radio-button-3'));
+		await userEvent.click(getByTestId('micro-survey-score-3'));
 
 		expect(store.state!.respond).toHaveBeenCalledWith(3);
 	});
@@ -108,11 +108,22 @@ describe('MicroSurveyCard', () => {
 		expect(getByTestId('micro-survey-send')).toBeInTheDocument();
 	});
 
-	it('hides the opt-out once the survey is answered', () => {
+	it('shows only the thanks and the close button once the survey is answered', () => {
 		store.state!.stage = 'thanks';
 		const { queryByTestId, getByTestId } = renderComponent();
 
 		expect(queryByTestId('micro-survey-opt-out')).not.toBeInTheDocument();
-		expect(getByTestId('micro-survey-privacy-policy')).toBeInTheDocument();
+		expect(queryByTestId('micro-survey-privacy-policy')).not.toBeInTheDocument();
+		expect(getByTestId('micro-survey-close')).toBeInTheDocument();
+	});
+
+	it('moves focus to the first score when the question opens, but not when the prompt appears', async () => {
+		const { getByTestId } = renderComponent();
+		expect(document.activeElement).not.toBe(getByTestId('micro-survey-nudge'));
+
+		store.state!.stage = 'question';
+		await vi.waitFor(() =>
+			expect(document.activeElement).toBe(getByTestId('micro-survey-score-1')),
+		);
 	});
 });
