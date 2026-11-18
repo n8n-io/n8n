@@ -131,7 +131,7 @@ import {
 
 /** The model input of a message that has files but no text. */
 export const FILES_ONLY_MESSAGE =
-	'The user attached file(s) without a message. Inspect the first file and give a short summary. Use parse-file for a file that you cannot read directly.';
+	'The user attached file(s) without a message. Inspect the first file and give a short summary. Use your file tools for a file that you cannot read directly.';
 
 /** The turns that the chat loads first. The setup panel reads its checklists from them. */
 const EARLIER_SETUP_ITEMS_TURN_LIMIT = 20;
