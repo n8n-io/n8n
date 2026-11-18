@@ -1,8 +1,11 @@
 import type { IExecutionResponse } from '@n8n/db';
 import type {
 	ExecutionResult,
+	InstanceAiConversationFile,
 	InstanceAiSkippedFile,
+	InstanceAiSkippedFiles,
 	InstanceAiStoreWorkflowFile,
+	InstanceAiWorkflowFileSource,
 } from '@n8n/instance-ai';
 import {
 	BINARY_MODE_COMBINED,
@@ -10,6 +13,8 @@ import {
 	NodeConnectionTypes,
 	NodeHelpers,
 	type IBinaryData,
+	type IBinaryKeyData,
+	type IDataObject,
 	type INodeExecutionData,
 	type INodeTypes,
 } from 'n8n-workflow';
@@ -19,8 +24,74 @@ import { getExecutionRedaction } from '@/executions/execution-viewer-reader';
 /** Most output files that one run stores, so a large batch cannot flood the conversation. */
 export const MAX_RUN_OUTPUT_FILES = 10;
 
-/** Most skipped files that one run lists. `skippedFiles.total` counts all of them. */
+/** Most skipped files that one result lists. `skippedFiles.total` counts all of them. */
 export const MAX_RUN_SKIPPED_FILES = 10;
+
+/** An execution item, or the part of it that can carry files. */
+export type ItemWithFiles = { json?: IDataObject; binary?: IBinaryKeyData };
+
+/** Where the files of some execution items come from. */
+export interface ItemFilesContext {
+	/** The workflow run that has the items. The store accepts only its binaries. */
+	source: InstanceAiWorkflowFileSource;
+	/** The workflow uses the combined binary mode, so stored binaries can be in the item JSON. */
+	combinedBinaryMode: boolean;
+}
+
+/** The file context of the items of a saved execution. */
+export function executionFilesContext(
+	execution: IExecutionResponse,
+	grantedBinaryIds = execution.data?.binaryDataAccess,
+): ItemFilesContext {
+	return {
+		source: {
+			workflowId: execution.workflowId,
+			...(grantedBinaryIds?.length ? { grantedBinaryIds } : {}),
+		},
+		combinedBinaryMode: execution.workflowData?.settings?.binaryMode === BINARY_MODE_COMBINED,
+	};
+}
+
+/**
+ * Store the files of some execution items as conversation files, one time for
+ * each binary and at most `MAX_RUN_OUTPUT_FILES` of them. `limitReason` is the
+ * reason of a file over that cap.
+ */
+export async function storeItemFiles(
+	items: Iterable<ItemWithFiles>,
+	storeFile: InstanceAiStoreWorkflowFile,
+	limitReason: string,
+	context: ItemFilesContext,
+): Promise<{ files?: InstanceAiConversationFile[]; skippedFiles?: InstanceAiSkippedFiles }> {
+	const files: InstanceAiConversationFile[] = [];
+	const skippedFiles: InstanceAiSkippedFile[] = [];
+	let skippedTotal = 0;
+	const skip = (file: InstanceAiSkippedFile) => {
+		skippedTotal++;
+		if (skippedFiles.length < MAX_RUN_SKIPPED_FILES) skippedFiles.push(file);
+	};
+	const seen = new Set<IBinaryData | string>();
+	for (const item of items) {
+		for (const [key, binary] of itemBinaries(item, context.combinedBinaryMode)) {
+			// Nodes pass the same stored binary on, so store it one time.
+			const identity = binary.id ?? binary;
+			if (seen.has(identity)) continue;
+			seen.add(identity);
+			if (files.length >= MAX_RUN_OUTPUT_FILES) {
+				skip({ fileName: binary.fileName ?? key, reason: limitReason });
+				continue;
+			}
+			const stored = await storeFile(binary, context.source);
+			if (!stored) continue;
+			if ('reason' in stored) skip(stored);
+			else files.push(stored);
+		}
+	}
+	return {
+		...(files.length > 0 ? { files } : {}),
+		...(skippedTotal > 0 ? { skippedFiles: { total: skippedTotal, files: skippedFiles } } : {}),
+	};
+}
 
 /**
  * Store each file that the last executed node of a finished run returned as a
@@ -35,42 +106,12 @@ export async function storeRunOutputFiles(
 ): Promise<Pick<ExecutionResult, 'files' | 'skippedFiles'>> {
 	// A run that waits or failed did not return its result.
 	if (execution.status !== 'success' || getExecutionRedaction(execution)) return {};
-	const source = {
-		workflowId: execution.workflowId,
-		...(options.grantedBinaryIds?.length ? { grantedBinaryIds: options.grantedBinaryIds } : {}),
-	};
-	const files: NonNullable<ExecutionResult['files']> = [];
-	const skippedFiles: InstanceAiSkippedFile[] = [];
-	let skippedTotal = 0;
-	const skip = (file: InstanceAiSkippedFile) => {
-		skippedTotal++;
-		if (skippedFiles.length < MAX_RUN_SKIPPED_FILES) skippedFiles.push(file);
-	};
-	const seen = new Set<IBinaryData | string>();
-	const combined = execution.workflowData?.settings?.binaryMode === BINARY_MODE_COMBINED;
-	for (const item of lastNodeOutputItems(execution, options.nodeTypes)) {
-		for (const [key, binary] of itemBinaries(item, combined)) {
-			// Nodes pass the same stored binary on, so store it one time.
-			const identity = binary.id ?? binary;
-			if (seen.has(identity)) continue;
-			seen.add(identity);
-			if (files.length >= MAX_RUN_OUTPUT_FILES) {
-				skip({
-					fileName: binary.fileName ?? key,
-					reason: `one run returns at most ${MAX_RUN_OUTPUT_FILES} files`,
-				});
-				continue;
-			}
-			const stored = await storeOutputFile(binary, source);
-			if (!stored) continue;
-			if ('reason' in stored) skip(stored);
-			else files.push(stored);
-		}
-	}
-	return {
-		...(files.length > 0 ? { files } : {}),
-		...(skippedTotal > 0 ? { skippedFiles: { total: skippedTotal, files: skippedFiles } } : {}),
-	};
+	return await storeItemFiles(
+		lastNodeOutputItems(execution, options.nodeTypes),
+		storeOutputFile,
+		`one run returns at most ${MAX_RUN_OUTPUT_FILES} files`,
+		executionFilesContext(execution, options.grantedBinaryIds),
+	);
 }
 
 /**
@@ -118,9 +159,9 @@ function declaredMainOutputCount(
  * The binaries of an item with their keys. In combined binary mode the engine
  * moves each stored binary into the item's JSON, so look there too.
  */
-function itemBinaries(item: INodeExecutionData, combined: boolean): [string, IBinaryData][] {
+export function itemBinaries(item: ItemWithFiles, combined: boolean): [string, IBinaryData][] {
 	const binaries = Object.entries(item.binary ?? {});
-	if (!combined) return binaries;
+	if (!combined || !item.json) return binaries;
 	const seen = new WeakSet<object>();
 	const stack: [string, unknown][] = Object.entries(item.json).reverse();
 	for (let entry = stack.pop(); entry !== undefined; entry = stack.pop()) {

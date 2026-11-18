@@ -119,6 +119,7 @@ import type {
 	McpRegistryServerSummary,
 	ModelConfig,
 	FolderResolutionFailure,
+	InstanceAiStoreWorkflowFile,
 } from '@n8n/instance-ai';
 import {
 	wrapUntrustedData,
@@ -295,7 +296,14 @@ import {
 	pruneUnreachedVerificationPinData,
 	sdkPinDataToRuntime,
 } from './instance-ai-run-pin-data';
-import { storeRunOutputFiles } from './instance-ai-run-output-files';
+import {
+	executionFilesContext,
+	itemBinaries,
+	type ItemWithFiles,
+	MAX_RUN_OUTPUT_FILES,
+	storeItemFiles,
+	storeRunOutputFiles,
+} from './instance-ai-run-output-files';
 import { InstanceAiSettingsService } from './instance-ai-settings.service';
 import { skipTimeBasedWaits } from './skip-time-based-waits';
 import type { TemporaryWorkflowMarkers } from './temporary-workflow-markers';
@@ -5967,7 +5975,7 @@ function resolveOutputNames(workflow: Workflow | undefined, nodeName: string): s
 export async function extractNodeOutput(
 	execution: IExecutionResponse,
 	nodeName: string,
-	options?: { startIndex?: number; maxItems?: number },
+	options?: { startIndex?: number; maxItems?: number; storeFile?: InstanceAiStoreWorkflowFile },
 	nodeTypes?: INodeTypes,
 ): Promise<NodeOutputResult> {
 	const executionId = execution.id;
@@ -6032,6 +6040,9 @@ export async function extractNodeOutput(
 	let index = 0;
 	let returnedCount = 0;
 	const outputs: NodeOutputBranch[] = [];
+	// The model sees only the JSON of an item, so the result counts the files apart.
+	const filesContext = executionFilesContext(execution);
+	const returnedItemsWithFiles: Array<{ item: ItemWithFiles; fileCount: number }> = [];
 	for (let outputIndex = 0; outputIndex < outputCount; outputIndex++) {
 		const collected: unknown[] = [];
 		let itemsOnOutput = 0;
@@ -6047,6 +6058,8 @@ export async function extractNodeOutput(
 							`node:${nodeName}${call}[${outputIndex}][${itemsOnOutput}]`,
 						),
 					);
+					const fileCount = itemBinaries(item, filesContext.combinedBinaryMode).length;
+					if (fileCount > 0) returnedItemsWithFiles.push({ item, fileCount });
 					returnedCount++;
 				}
 				index++;
@@ -6062,12 +6075,28 @@ export async function extractNodeOutput(
 		});
 	}
 
+	const binaryFileCount = returnedItemsWithFiles.reduce(
+		(count, { fileCount }) => count + fileCount,
+		0,
+	);
+	const storedFiles =
+		options?.storeFile && binaryFileCount > 0
+			? await storeItemFiles(
+					returnedItemsWithFiles.map(({ item }) => item),
+					options.storeFile,
+					`one call stores at most ${MAX_RUN_OUTPUT_FILES} files; page with startIndex and maxItems`,
+					filesContext,
+				)
+			: {};
+
 	return {
 		nodeName,
 		outputs,
 		totalItems: index,
 		returned: { from: startIndex, to: startIndex + returnedCount },
 		...(nodeRuns.length > 1 ? { totalRuns: nodeRuns.length } : {}),
+		...(binaryFileCount > 0 ? { binaryFileCount } : {}),
+		...storedFiles,
 	};
 }
 
