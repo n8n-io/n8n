@@ -317,6 +317,7 @@ export class AgentsModule implements ModuleInterface {
 			serviceAccountsEnabled: config.serviceAccountsEnabled,
 			// Collected traces go out through the proxy, so the setting is useless without it.
 			traceCollectionAllowed: config.allowReportingTraces && proxyEnabled,
+			maxImportBytes: config.maxImportMb * 1024 * 1024,
 		};
 	}
 
