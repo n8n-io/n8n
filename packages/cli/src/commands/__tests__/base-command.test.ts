@@ -48,6 +48,7 @@ mockInstance(LicenseState);
 mockInstance(StorageConfig, { mode: 'database' });
 mockInstance(AzureBlobConfig, { containerName: '' });
 const logger = mockInstance(Logger);
+// Keep one shared license mock so every test uses the same instance.
 const license = mockInstance(License);
 const binaryDataConfig = mockInstance(BinaryDataConfig);
 const objectStoreConfig = mockInstance(ObjectStoreConfig);

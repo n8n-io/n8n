@@ -92,6 +92,7 @@ export class AgentRepository extends BaseRepository<Agent> {
 	constructor(
 		dataSource: DataSource,
 		transactionRunner: TransactionRunner,
+		private readonly folderRepository: FolderRepository,
 		private readonly serviceAccountRepository: ServiceAccountRepository,
 	) {
 		super(Agent, dataSource.manager, transactionRunner);

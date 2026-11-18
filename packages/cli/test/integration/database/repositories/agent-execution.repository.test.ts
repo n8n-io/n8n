@@ -279,7 +279,12 @@ describe('AgentExecutionRepository', () => {
 			executionService,
 			checkpointStorage,
 			connection
-				? new AgentRepository(connection, txRunner, Container.get(ServiceAccountRepository))
+				? new AgentRepository(
+						connection,
+						txRunner,
+						mock<FolderRepository>(),
+						Container.get(ServiceAccountRepository),
+					)
 				: agentRepo,
 			attachmentService,
 			queueUpdates,

@@ -22,6 +22,7 @@ export class MergeV1 implements INodeType {
 			...baseDescription,
 			version: 1,
 			iconColor: 'teal',
+			annotations: READ_ONLY_ANNOTATIONS,
 			defaults: {
 				name: 'Merge',
 			},

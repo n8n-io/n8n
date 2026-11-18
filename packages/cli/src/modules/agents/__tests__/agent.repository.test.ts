@@ -26,6 +26,7 @@ describe('AgentRepository', () => {
 		repository = new AgentRepository(
 			mockDataSource as never,
 			mock<TransactionRunner>(),
+			folderRepository,
 			mock<ServiceAccountRepository>(),
 		);
 	});
@@ -500,6 +501,7 @@ describe('AgentRepository', () => {
 			const repository = new AgentRepository(
 				mockDataSource as never,
 				transactionRunner,
+				folderRepository,
 				mock<ServiceAccountRepository>(),
 			);
 
@@ -520,6 +522,7 @@ describe('AgentRepository', () => {
 			const repository = new AgentRepository(
 				mockDataSource as never,
 				makeTransactionRunner(),
+				folderRepository,
 				mock<ServiceAccountRepository>(),
 			);
 

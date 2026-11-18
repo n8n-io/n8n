@@ -6,7 +6,6 @@ import type {
 	PromotionResourceChange,
 	PromotionVariableScope,
 } from '@n8n/api-types';
-import { createHash } from 'node:crypto';
 
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import type {
