@@ -255,6 +255,7 @@ export function createEngineRuntime({
 			'step-running-no-worker': new RunningStepRepair(
 				executionStore,
 				stepStore,
+				stepPublisher,
 				orchestrationPublisher,
 				lifecycleEventPublisherFactory,
 			),
