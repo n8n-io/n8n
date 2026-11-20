@@ -72,6 +72,7 @@ export const STORES = {
 	EXPERIMENT_UNPUBLISHED_WORKFLOWS_REMINDER: 'unpublishedWorkflowsReminder',
 	// EOF Experiment cleanup
 	EXPERIMENT_GATEWAY_CREDITS_TOP_UP_NUDGES: 'gatewayCreditsTopUpNudges',
+	EXPERIMENT_FORCE_FIRST_WORKFLOW: 'forceFirstWorkflow',
 	SETUP_PANEL: 'setupPanel',
 	FOCUSED_NODES: 'focusedNodes',
 	FAVORITES: 'favorites',
