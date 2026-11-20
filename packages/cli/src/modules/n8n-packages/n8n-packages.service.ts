@@ -318,6 +318,7 @@ export class N8nPackagesService {
 				existingFolderEntries: allFoldersBeforeAutoInclude,
 				existingProjectEntries: allProjectsBeforeAutoInclude,
 				includeTags,
+				includeUserReferences: request.includeUserReferences,
 				projectTargetsById: projectTargetsBeforeAutoInclude,
 			});
 		}
@@ -538,6 +539,7 @@ export class N8nPackagesService {
 						versionPolicy,
 						includeArchived,
 						includeAgentFolders: request.includeAgents !== false,
+						includeUserReferences: request.includeUserReferences,
 					})
 				: undefined;
 
@@ -554,6 +556,7 @@ export class N8nPackagesService {
 						writer,
 						includeTags,
 						versionPolicy,
+						includeUserReferences: request.includeUserReferences,
 					})
 				: undefined;
 
@@ -569,6 +572,7 @@ export class N8nPackagesService {
 						versionPolicy,
 						includeArchived,
 						includeAgentFolders: request.includeAgents !== false,
+						includeUserReferences: request.includeUserReferences,
 					})
 				: undefined;
 
@@ -585,6 +589,7 @@ export class N8nPackagesService {
 						versionPolicy,
 						dependencyPolicy,
 						includeArchived,
+						includeUserReferences: request.includeUserReferences,
 						projectTargetsById: projectExportResult?.projectTargetsById,
 						existingFolderEntries: [
 							...(projectExportResult?.folderEntries ?? []),

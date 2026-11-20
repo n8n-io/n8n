@@ -23,6 +23,7 @@ export interface FolderExportRequest {
 	versionPolicy: ExportVersionPolicy;
 	includeArchived: boolean;
 	includeAgentFolders?: boolean;
+	includeUserReferences?: boolean;
 	/**
 	 * Directory the folder tree is written under. Empty for a top-level folder
 	 * export (`folders/...`); a project exporter passes `projects/<slug>-<id>` so
@@ -232,6 +233,7 @@ export class FolderExporter {
 			workflowIds: selected,
 			includeTags: request.includeTags,
 			versionPolicy: request.versionPolicy,
+			includeUserReferences: request.includeUserReferences,
 			basePrefix,
 		});
 	}
