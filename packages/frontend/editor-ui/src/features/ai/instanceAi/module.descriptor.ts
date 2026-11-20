@@ -31,6 +31,10 @@ import { useOpenWorkflowInAssistantStore } from '@/experiments/openWorkflowInAss
 // Experiment cleanup (158_build_manually_by_default)
 import { resolveFirstLanding } from '@/experiments/buildManuallyByDefault/landing';
 // EOF Experiment cleanup
+// Experiment cleanup (151_force_first_workflow)
+import { FORCE_FIRST_WORKFLOW_ROUTE } from '@/experiments/forceFirstWorkflow/constants';
+import { useForceFirstWorkflowStore } from '@/experiments/forceFirstWorkflow/stores/forceFirstWorkflow.store';
+// EOF Experiment cleanup
 import {
 	useInstanceAiAvailable,
 	useInstanceAiReady,
@@ -212,6 +216,16 @@ export const InstanceAiModule = defineFrontendModule({
 						// The canvas arms replace this landing, so they get no onboarding thread.
 						// The redirect drops the query, so the back button creates none later.
 						if (await resolveFirstLanding('onboarding_link')) return { name: VIEWS.NEW_WORKFLOW };
+						// EOF Experiment cleanup
+						// Experiment cleanup (151_force_first_workflow)
+						// An eligible treatment user builds one first workflow before the assistant.
+						// The flow ends in the assistant, so whoever cannot use it yet keeps the old path.
+						if (useInstanceAiReady().value) {
+							const forceFirstWorkflowStore = useForceFirstWorkflowStore();
+							forceFirstWorkflowStore.trackExposure();
+							if (forceFirstWorkflowStore.shouldForceFlow)
+								return { path: FORCE_FIRST_WORKFLOW_ROUTE };
+						}
 						// EOF Experiment cleanup
 						// Whoever cannot use the assistant yet lands on the empty view and its setup.
 						const projectId = useInstanceAiReady().value ? await ensurePersonalProjectId() : null;

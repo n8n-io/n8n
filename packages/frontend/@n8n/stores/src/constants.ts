@@ -72,6 +72,7 @@ export const STORES = {
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	EXPERIMENT_UNPUBLISHED_WORKFLOWS_REMINDER: 'unpublishedWorkflowsReminder',
 	// EOF Experiment cleanup
+	EXPERIMENT_FORCE_FIRST_WORKFLOW: 'forceFirstWorkflow',
 	SETUP_PANEL: 'setupPanel',
 	FOCUSED_NODES: 'focusedNodes',
 	FAVORITES: 'favorites',
