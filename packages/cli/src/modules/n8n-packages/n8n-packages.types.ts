@@ -467,6 +467,11 @@ export type PromotionLayoutProperties = {
 	 * finds, by id or by name, is used. Promotions match by id only.
 	 */
 	allowUnresolvedCredentialIds?: string[];
+	/**
+	 * The scope that an import into an existing project needs. Omitted means `project:update`.
+	 * A project Apply uses `promotions:apply`, so that the "Who can apply" setting decides.
+	 */
+	projectWriteScope?: 'project:update' | 'promotions:apply';
 };
 
 export type ResolvedImportRequest = ImportRequest & ResolvedImportFolderProperties;
