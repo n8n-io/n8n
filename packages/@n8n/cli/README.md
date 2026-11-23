@@ -86,6 +86,12 @@ and `--delete-skill-id` for explicit removals. `package import-selection` accept
 See [package commands](docs/commands/package.md)
 for scopes, defaults, and examples. Agent packages use the ordinary import command.
 
+`promotion-environment promote`, `promote-selection`, `apply-continue`, and
+`apply-selection-continue` stop with exit code `4` when workflows have missing
+dependencies that need a confirmation. They list the dependencies and change
+nothing. Pass `--confirm-missing-dependencies` to continue without them. See
+[Confirm missing dependencies](docs/commands/promotions.md#confirm-missing-dependencies).
+
 ## Output formats
 
 All commands support three output formats via `--format`:
