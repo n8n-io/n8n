@@ -30,6 +30,22 @@ import type { AllFlagsOptions, FeatureFlagEvaluations, PostHog } from 'posthog-n
  */
 const POSTHOG_GROUP_TYPE_INSTANCE = 'company';
 
+/** PostHog group type for instances in the new project. */
+const POSTHOG_GROUP_TYPE_INSTANCE_NEW = 'instance';
+
+/** The distinct id of calls that no user causes, in the new project. */
+const SYSTEM_DISTINCT_ID = 'n8n-system';
+
+/** The only instance group properties that the new project receives. */
+const NEW_PROJECT_GROUP_PROPERTY_KEYS = [
+	'n8n_deployment_type',
+	'version_cli',
+	'instance_created_at',
+];
+
+/** The new project never receives an email. */
+const EMAIL_KEYS = ['user_email', 'email'];
+
 const FLAGS_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const EDITOR_INSTANCE_FLAGS = [
 	CREDENTIAL_DESCRIPTIONS_FLAG,
@@ -55,9 +71,23 @@ interface CachedFlags extends FeatureFlagData {
 	expiresAt: number;
 }
 
+type FlagSource = 'legacy' | 'new';
+
+const EMPTY_FLAG_DATA: FeatureFlagData = { featureFlags: {}, featureFlagPayloads: {} };
+
+/** Supplies the user ids of the new PostHog project. */
+export interface NewProjectIdentityProvider {
+	/** Returns the distinct id of an n8n user, or `null` when the user has none. */
+	distinctIdForUser(userId: string): Promise<string | null>;
+}
+
 @Service()
 export class PostHogClient {
 	private postHog?: PostHog;
+
+	private newProject?: PostHog;
+
+	private newProjectIdentity?: NewProjectIdentityProvider;
 
 	private readonly flagsCache = new Map<string, CachedFlags>();
 
@@ -77,6 +107,16 @@ export class PostHogClient {
 		this.postHog = new PostHog(posthogConfig.apiKey, {
 			host: posthogConfig.apiHost,
 		});
+
+		if (posthogConfig.newApiKey) {
+			this.newProject = new PostHog(posthogConfig.newApiKey, {
+				host: posthogConfig.newApiHost || posthogConfig.apiHost,
+			});
+		}
+	}
+
+	setNewProjectIdentity(provider: NewProjectIdentityProvider): void {
+		this.newProjectIdentity = provider;
 	}
 
 	setupExpressSessionContext(app: Application): void {
@@ -92,9 +132,7 @@ export class PostHogClient {
 	}
 
 	async stop(): Promise<void> {
-		if (this.postHog) {
-			return await this.postHog.shutdown();
-		}
+		await Promise.all([this.postHog?.shutdown(), this.newProject?.shutdown()]);
 	}
 
 	track(payload: { userId: string; event: string; properties: ITelemetryTrackProperties }): void {
@@ -115,6 +153,34 @@ export class PostHogClient {
 				groups: { [POSTHOG_GROUP_TYPE_INSTANCE]: instanceId },
 			}),
 		});
+
+		this.mirrorTrack(payload.event, payload.properties);
+	}
+
+	/**
+	 * Sends the same event to the new project under the new id scheme. The send
+	 * never blocks the caller and never throws.
+	 */
+	private mirrorTrack(event: string, properties: ITelemetryTrackProperties): void {
+		const { newProject, newProjectIdentity } = this;
+		const userId = properties?.user_id;
+		if (!newProject || !newProjectIdentity || typeof userId !== 'string') return;
+
+		const { instanceId } = this.instanceSettings;
+		void newProjectIdentity
+			.distinctIdForUser(userId)
+			.then((distinctId) => {
+				if (!distinctId) return;
+				newProject.capture({
+					event,
+					distinctId,
+					properties: Object.fromEntries(
+						Object.entries(properties).filter(([key]) => !EMAIL_KEYS.includes(key)),
+					),
+					groups: { [POSTHOG_GROUP_TYPE_INSTANCE_NEW]: instanceId },
+				});
+			})
+			.catch(() => {});
 	}
 
 	groupIdentify({
@@ -141,6 +207,22 @@ export class PostHogClient {
 				[POSTHOG_GROUP_TYPE_INSTANCE]: instanceId,
 			},
 		});
+
+		// The new project holds three keys, and the system id writes them.
+		this.newProject?.capture({
+			distinctId: SYSTEM_DISTINCT_ID,
+			event: '$groupidentify',
+			properties: {
+				$group_type: POSTHOG_GROUP_TYPE_INSTANCE_NEW,
+				$group_key: instanceId,
+				$group_set: Object.fromEntries(
+					Object.entries(properties ?? {}).filter(([key]) =>
+						NEW_PROJECT_GROUP_PROPERTY_KEYS.includes(key),
+					),
+				),
+			},
+			groups: { [POSTHOG_GROUP_TYPE_INSTANCE_NEW]: instanceId },
+		});
 	}
 
 	identify({
@@ -165,18 +247,13 @@ export class PostHogClient {
 	}
 
 	private async getFeatureFlagsForInstance(flagNames: string[]): Promise<FeatureFlags> {
-		const { instanceId } = this.instanceSettings;
-		let data: FeatureFlagData = { featureFlags: {}, featureFlagPayloads: {} };
+		let data = EMPTY_FLAG_DATA;
 
 		try {
-			data = await this.fetchFlagsFromPostHog({
-				cacheKey: ['instance', instanceId, ...flagNames].join('#'),
-				distinctId: `${POSTHOG_GROUP_TYPE_INSTANCE}_${instanceId}`,
-				options: {
-					flagKeys: flagNames,
-					groups: { [POSTHOG_GROUP_TYPE_INSTANCE]: instanceId },
-				},
-			});
+			data = await this.evaluateFromSources(
+				flagNames,
+				async (source, flagKeys) => await this.evaluateInstanceFlags(source, flagKeys ?? flagNames),
+			);
 		} catch {
 			// Apply local overrides when PostHog is not available.
 		}
@@ -184,26 +261,85 @@ export class PostHogClient {
 		return this.applyEnvOverrides(data).featureFlags;
 	}
 
+	private async evaluateInstanceFlags(
+		source: FlagSource,
+		flagKeys: string[],
+	): Promise<FeatureFlagData> {
+		const { instanceId } = this.instanceSettings;
+
+		if (source === 'new') {
+			return await this.fetchFlagsFromPostHog({
+				client: this.newProject,
+				cacheKey: ['new', 'instance', instanceId, ...flagKeys].join('#'),
+				distinctId: SYSTEM_DISTINCT_ID,
+				options: { flagKeys, groups: { [POSTHOG_GROUP_TYPE_INSTANCE_NEW]: instanceId } },
+			});
+		}
+
+		return await this.fetchFlagsFromPostHog({
+			client: this.postHog,
+			cacheKey: ['instance', instanceId, ...flagKeys].join('#'),
+			distinctId: `${POSTHOG_GROUP_TYPE_INSTANCE}_${instanceId}`,
+			options: { flagKeys, groups: { [POSTHOG_GROUP_TYPE_INSTANCE]: instanceId } },
+		});
+	}
+
+	/**
+	 * Reads flags from the project that the config names. When the new project
+	 * decides, the flags on the legacy list still come from the legacy project.
+	 * An experiment that started there keeps its users in their variants. If the
+	 * legacy read fails, the flag keeps the value of the new project, which
+	 * usually has no copy of it, so the flag is off.
+	 */
+	private async evaluateFromSources(
+		requestedKeys: string[] | undefined,
+		evaluate: (source: FlagSource, flagKeys?: string[]) => Promise<FeatureFlagData>,
+	): Promise<FeatureFlagData> {
+		const { flagSource } = this.globalConfig.diagnostics.posthogConfig;
+		if (!this.newProject || flagSource === 'legacy') {
+			return await evaluate('legacy', requestedKeys);
+		}
+
+		const legacyKeys = this.legacyFlagKeys(requestedKeys);
+		if (legacyKeys.length === 0) return await evaluate('new', requestedKeys);
+
+		const [base, overlay] = await Promise.all([
+			evaluate('new', requestedKeys),
+			evaluate('legacy', legacyKeys).catch(() => EMPTY_FLAG_DATA),
+		]);
+
+		const featureFlags = { ...base.featureFlags };
+		const featureFlagPayloads = { ...base.featureFlagPayloads };
+		for (const key of legacyKeys) {
+			if (!(key in overlay.featureFlags)) continue;
+			featureFlags[key] = overlay.featureFlags[key];
+			if (key in overlay.featureFlagPayloads) {
+				featureFlagPayloads[key] = overlay.featureFlagPayloads[key];
+			} else {
+				delete featureFlagPayloads[key];
+			}
+		}
+		return { featureFlags, featureFlagPayloads };
+	}
+
+	private legacyFlagKeys(requestedKeys?: string[]): string[] {
+		const keys = this.globalConfig.diagnostics.posthogConfig.legacyFlagKeys
+			.split(',')
+			.map((key) => key.trim())
+			.filter(Boolean);
+		return requestedKeys ? keys.filter((key) => requestedKeys.includes(key)) : keys;
+	}
+
 	async getFeatureFlagsAndPayloads(
 		user: Pick<PublicUser, 'id' | 'createdAt'>,
 	): Promise<FeatureFlagData> {
 		// Apply local overrides when PostHog is not available.
-		let data: FeatureFlagData = { featureFlags: {}, featureFlagPayloads: {} };
+		let data = EMPTY_FLAG_DATA;
 		try {
-			const { instanceId } = this.instanceSettings;
-			const distinctId = [instanceId, user.id].join('#');
-			data = await this.fetchFlagsFromPostHog({
-				cacheKey: distinctId,
-				distinctId,
-				options: {
-					personProperties: {
-						created_at_timestamp: user.createdAt.getTime().toString(),
-						instance_id: instanceId,
-						version_cli: getN8nVersion(),
-					},
-					...(instanceId && { groups: { [POSTHOG_GROUP_TYPE_INSTANCE]: instanceId } }),
-				},
-			});
+			data = await this.evaluateFromSources(
+				undefined,
+				async (source, flagKeys) => await this.evaluateUserFlags(user, source, flagKeys),
+			);
 		} catch {
 			// Apply local overrides when PostHog is not available.
 		}
@@ -221,17 +357,62 @@ export class PostHogClient {
 		};
 	}
 
+	private async evaluateUserFlags(
+		user: Pick<PublicUser, 'id' | 'createdAt'>,
+		source: FlagSource,
+		flagKeys?: string[],
+	): Promise<FeatureFlagData> {
+		const { instanceId } = this.instanceSettings;
+		// Evaluation only. No system stores these values on a person.
+		const personProperties = {
+			created_at_timestamp: user.createdAt.getTime().toString(),
+			instance_id: instanceId,
+			version_cli: getN8nVersion(),
+		};
+
+		if (source === 'new') {
+			const distinctId = await this.newProjectIdentity?.distinctIdForUser(user.id);
+			if (!distinctId) return EMPTY_FLAG_DATA;
+
+			return await this.fetchFlagsFromPostHog({
+				client: this.newProject,
+				cacheKey: ['new', distinctId, ...(flagKeys ?? [])].join('#'),
+				distinctId,
+				options: {
+					personProperties,
+					...(flagKeys && { flagKeys }),
+					...(instanceId && { groups: { [POSTHOG_GROUP_TYPE_INSTANCE_NEW]: instanceId } }),
+				},
+			});
+		}
+
+		const distinctId = [instanceId, user.id].join('#');
+		return await this.fetchFlagsFromPostHog({
+			client: this.postHog,
+			// A request for a few keys must not share a cache entry with the full set.
+			cacheKey: [distinctId, ...(flagKeys ?? [])].join('#'),
+			distinctId,
+			options: {
+				personProperties,
+				...(flagKeys && { flagKeys }),
+				...(instanceId && { groups: { [POSTHOG_GROUP_TYPE_INSTANCE]: instanceId } }),
+			},
+		});
+	}
+
 	private async fetchFlagsFromPostHog({
+		client,
 		cacheKey,
 		distinctId,
 		options,
 	}: {
+		client: PostHog | undefined;
 		cacheKey: string;
 		distinctId: string;
 		options: AllFlagsOptions;
 	}): Promise<FeatureFlagData> {
-		if (!this.postHog) {
-			return { featureFlags: {}, featureFlagPayloads: {} };
+		if (!client) {
+			return EMPTY_FLAG_DATA;
 		}
 
 		const cached = this.flagsCache.get(cacheKey);
@@ -239,7 +420,7 @@ export class PostHogClient {
 			return cached;
 		}
 
-		const evaluatedFlags = await this.postHog.evaluateFlags(distinctId, options);
+		const evaluatedFlags = await client.evaluateFlags(distinctId, options);
 
 		const data = this.resolveFeatureFlagData(evaluatedFlags);
 

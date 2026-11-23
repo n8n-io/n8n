@@ -81,6 +81,13 @@ type ExternalHooksMap = {
 
 	'agent.preExecute': [agentId: string];
 
+	/**
+	 * Cloud only. The hook sets `distinctId` to the dashboard id of the member,
+	 * or to `null` when the email is not a member. It leaves `distinctId`
+	 * undefined when it has no answer.
+	 */
+	'analytics.resolveDistinctId': [context: { email: string; distinctId?: string | null }];
+
 	'credentials.create': [encryptedData: ICredentialsDb];
 	'credentials.update': [newCredentialData: ICredentialsDb];
 	'credentials.delete': [credentialId: string];

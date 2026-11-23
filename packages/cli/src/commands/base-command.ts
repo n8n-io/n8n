@@ -50,6 +50,7 @@ import { CommunityPackagesConfig } from '@/modules/community-packages/community-
 import { NodeTypes } from '@/node-types';
 import { POLICY_MODULES } from '@/policy/policy-modules';
 import { instanceSystemTasks } from '@/scheduling/system-tasks/instance-system-tasks';
+import { AnalyticsDistinctIdResolver } from '@/services/analytics-distinct-id.service';
 import { ShutdownService } from '@/shutdown/shutdown.service';
 
 export abstract class BaseCommand<F = never> {
@@ -205,7 +206,9 @@ export abstract class BaseCommand<F = never> {
 		// TODO: remove this after the cyclic dependencies around the event-bus are resolved
 		Container.get(MessageEventBus);
 
-		await Container.get(PostHogClient).init();
+		const postHogClient = Container.get(PostHogClient);
+		await postHogClient.init();
+		postHogClient.setNewProjectIdentity(Container.get(AnalyticsDistinctIdResolver));
 		await Container.get(TelemetryEventRelay).init();
 		Container.get(ActivityEventRelay).init();
 		Container.get(WorkflowFailureNotificationEventRelay).init();

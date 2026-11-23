@@ -243,6 +243,47 @@ export class PersonRepository {
 		return await this.table.find({ where: { id: In(ids) }, order: { id: 'ASC' } });
 	}
 
+	async findAnalyticsDistinctId(personId: string): Promise<string | null> {
+		const person = await this.table.findOne({
+			where: { id: personId },
+			select: ['id', 'analyticsDistinctId'],
+		});
+		return person?.analyticsDistinctId ?? null;
+	}
+
+	/**
+	 * Stores the id only when the person has none, and returns the stored value.
+	 * The database accepts one write. A concurrent process reads that value
+	 * instead of its own.
+	 */
+	async setAnalyticsDistinctIdIfUnset(
+		personId: string,
+		distinctId: string,
+	): Promise<string | null> {
+		await this.table.update(
+			{ id: personId, analyticsDistinctId: IsNull() },
+			{ analyticsDistinctId: distinctId },
+		);
+		return await this.findAnalyticsDistinctId(personId);
+	}
+
+	/**
+	 * Replaces the stored id with the one that the dashboard decides. Returns
+	 * `'taken'` when another person holds the id.
+	 */
+	async replaceAnalyticsDistinctId(
+		personId: string,
+		distinctId: string,
+	): Promise<'replaced' | 'taken'> {
+		try {
+			await this.table.update({ id: personId }, { analyticsDistinctId: distinctId });
+			return 'replaced';
+		} catch (error) {
+			if (isUniqueConstraintError(error)) return 'taken';
+			throw error;
+		}
+	}
+
 	/**
 	 * The full TypeORM repository behind the `User` collection that the cloud
 	 * hooks receive. The hooks call `find`, `count` and `save` on it directly, so

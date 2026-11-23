@@ -647,6 +647,10 @@ describe('GlobalConfig', () => {
 			posthogConfig: {
 				apiKey: 'phc_kMstNfAgBcBkWSh6KdsgN09heqqNe5VNmalHP1Ni9Q4',
 				apiHost: 'https://ph.n8n.io',
+				newApiKey: '',
+				newApiHost: '',
+				flagSource: 'legacy',
+				legacyFlagKeys: '',
 			},
 		},
 		aiAssistant: {

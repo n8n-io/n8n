@@ -26,6 +26,14 @@ export class Person extends User implements IUser {
 	@Index({ unique: true })
 	email: string;
 
+	/**
+	 * The PostHog distinct id. Only the analytics id resolver writes it, and
+	 * only once. No DTO exposes it for writing.
+	 */
+	@Column({ type: 'varchar', length: 36, nullable: true })
+	@Index({ unique: true })
+	analyticsDistinctId: string | null;
+
 	@Column({ length: 32, nullable: true })
 	firstName: string;
 

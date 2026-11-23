@@ -1,4 +1,10 @@
+import { z } from 'zod';
+
 import { Config, Env, Nested } from '../decorators';
+
+const flagSourceSchema = z.enum(['legacy', 'new']);
+
+export type PostHogFlagSource = z.infer<typeof flagSourceSchema>;
 
 @Config
 class PostHogConfig {
@@ -9,6 +15,37 @@ class PostHogConfig {
 	/** PostHog API host URL. */
 	@Env('N8N_DIAGNOSTICS_POSTHOG_API_HOST')
 	apiHost: string = 'https://ph.n8n.io';
+
+	/**
+	 * API key of a new PostHog project. When set, n8n also sends product
+	 * analytics events to that project. When unset, n8n sends events to one
+	 * project only.
+	 */
+	@Env('N8N_DIAGNOSTICS_POSTHOG_NEW_API_KEY')
+	newApiKey: string = '';
+
+	/**
+	 * Host URL of the new PostHog project, for example
+	 * `https://eu.i.posthog.com`. When unset, n8n uses the host of the legacy
+	 * project.
+	 */
+	@Env('N8N_DIAGNOSTICS_POSTHOG_NEW_API_HOST')
+	newApiHost: string = '';
+
+	/**
+	 * Which PostHog project decides feature flag values. One of `legacy`, `new`.
+	 * This setting has no effect when you don't set a new project.
+	 */
+	@Env('N8N_DIAGNOSTICS_POSTHOG_FLAG_SOURCE', flagSourceSchema)
+	flagSource: PostHogFlagSource = 'legacy';
+
+	/**
+	 * Comma-separated list of feature flag keys that the legacy project keeps
+	 * deciding, for example `flag_a,flag_b`. This list applies only when the flag
+	 * source is `new`.
+	 */
+	@Env('N8N_DIAGNOSTICS_POSTHOG_LEGACY_FLAG_KEYS')
+	legacyFlagKeys: string = '';
 }
 
 @Config
