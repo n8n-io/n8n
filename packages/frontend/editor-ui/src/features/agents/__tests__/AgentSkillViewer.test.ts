@@ -650,6 +650,22 @@ describe('AgentSkillViewer', () => {
 		expect(wrapper.emitted('select:path')).toBeUndefined();
 	});
 
+	it('does not open a link with a malformed escape in its path', () => {
+		const wrapper = mountViewer({
+			readOnly: true,
+			skill: {
+				name: 'Triage',
+				description: 'Use for triage',
+				instructions: 'See [labels](references/%E0%A4.md).',
+			},
+		});
+
+		const click = clickLink(wrapper);
+
+		expect(click.defaultPrevented).toBe(true);
+		expect(wrapper.emitted('select:path')).toBeUndefined();
+	});
+
 	it('leaves a link to an external page to the browser', () => {
 		const wrapper = mountViewer({
 			readOnly: true,

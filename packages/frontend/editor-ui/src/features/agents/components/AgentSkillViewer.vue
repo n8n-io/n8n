@@ -203,7 +203,12 @@ function onLinkClick(event: MouseEvent) {
 	if (linkUrl.origin !== SKILL_LINK_ORIGIN) return;
 
 	event.preventDefault();
-	const linkedPath = decodeURIComponent(linkUrl.pathname.slice(1));
+	let linkedPath: string;
+	try {
+		linkedPath = decodeURIComponent(linkUrl.pathname.slice(1));
+	} catch {
+		return;
+	}
 	const isFileOfSkill =
 		linkedPath === SKILL_FILE ||
 		(props.skill.references ?? []).some((reference) => reference.path === linkedPath);
