@@ -273,7 +273,7 @@ describe('grammar', () => {
 		expect(scripts).not.toMatch(/\$input\.(first|last|all)\(/);
 	});
 
-	it.each(['loops', 'code', 'subWorkflows', 'multiTrigger'])(
+	it.each(['loops', 'code', 'subWorkflows', 'multiTrigger', 'full'])(
 		'makes cases that the SDK can print as code for the "%s" rule set',
 		(name) => {
 			for (const parityCase of sample(name, 3, 20)) {
