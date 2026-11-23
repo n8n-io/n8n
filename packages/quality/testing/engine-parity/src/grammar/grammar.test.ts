@@ -77,7 +77,7 @@ describe('grammar', () => {
 		expect(second).toEqual(first);
 	});
 
-	it.each(['smoke', 'branching', 'loops', 'code', 'subWorkflows'])(
+	it.each(['smoke', 'branching', 'loops', 'code', 'subWorkflows', 'multiTrigger'])(
 		'makes eligible workflows with valid ports for the "%s" rule set',
 		(name) => {
 			const cases = sample(name);
@@ -195,7 +195,7 @@ describe('grammar', () => {
 		expect(scripts).not.toMatch(/\$input\.(first|last|all)\(/);
 	});
 
-	it.each(['loops', 'code', 'subWorkflows'])(
+	it.each(['loops', 'code', 'subWorkflows', 'multiTrigger'])(
 		'makes cases that the SDK can print as code for the "%s" rule set',
 		(name) => {
 			for (const parityCase of sample(name, 3, 20)) {
