@@ -145,6 +145,11 @@ export type MicroSurveysConfig = {
 	surveys: MicroSurvey[];
 	/** Minimum days between two micro surveys for one user, across all surveys. */
 	cooldownDays: number;
+	/**
+	 * Local testing only: surveys show every time, and nothing is saved to the
+	 * user's history. The store ignores it outside development builds.
+	 */
+	testMode: boolean;
 };
 
 /**
@@ -185,8 +190,14 @@ function toStepsFormat(entry: unknown): unknown {
  * does not disable the others.
  */
 export function parseMicroSurveysConfig(payload: unknown): MicroSurveysConfig {
-	const config: MicroSurveysConfig = { surveys: [], cooldownDays: DEFAULT_COOLDOWN_DAYS };
+	const config: MicroSurveysConfig = {
+		surveys: [],
+		cooldownDays: DEFAULT_COOLDOWN_DAYS,
+		testMode: false,
+	};
 	if (!isRecord(payload)) return config;
+
+	config.testMode = payload.testMode === true;
 
 	if (typeof payload.cooldownDays === 'number' && payload.cooldownDays >= 0) {
 		config.cooldownDays = payload.cooldownDays;

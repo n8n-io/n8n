@@ -557,6 +557,19 @@ describe('useMicroSurveysStore', () => {
 		expect(store.activeSurvey?.id).toBe('publish-ease-1');
 	});
 
+	it('shows a survey every time in test mode, and saves nothing', () => {
+		posthogState.payload = { testMode: true, surveys: [survey] };
+		usersState.currentUser.settings = { microSurveys: { optedOutAt: 1 } };
+
+		for (let run = 0; run < 3; run++) {
+			store.trigger('workflow_published');
+			vi.advanceTimersByTime(1000);
+			expect(store.activeSurvey?.id).toBe('publish-ease-1');
+			store.dismiss();
+		}
+		expect(updateUserSettings).not.toHaveBeenCalled();
+	});
+
 	it('ignores its own micro survey events', () => {
 		posthogState.payload = { surveys: [{ ...survey, trigger: 'User shown micro survey' }] };
 

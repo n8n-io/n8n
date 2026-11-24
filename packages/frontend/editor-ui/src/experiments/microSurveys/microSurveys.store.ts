@@ -122,6 +122,15 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 			.catch(() => {});
 	}
 
+	/**
+	 * Test mode repeats surveys, so a researcher can demo one many times on a local
+	 * instance. Development builds only: a production payload can never turn it on.
+	 */
+	function isTestMode(): boolean {
+		if (!import.meta.env.DEV) return false;
+		return parseMicroSurveysConfig(posthog.getFeatureFlagPayload(MICRO_SURVEYS_FLAG)).testMode;
+	}
+
 	function isNpsSurveyOpen(): boolean {
 		return uiStore.modalsById[NPS_SURVEY_MODAL_KEY]?.open === true;
 	}
@@ -137,7 +146,9 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		if (!usersStore.currentUserId) return 'no signed-in user';
 
 		const config = parseMicroSurveysConfig(posthog.getFeatureFlagPayload(MICRO_SURVEYS_FLAG));
-		const history = readHistory();
+		// Test mode reads an empty history, so opt-outs, the cooldown and "already shown" never apply.
+		const testMode = isTestMode();
+		const history: MicroSurveyHistory = testMode ? { shown: {} } : readHistory();
 		// The first version had one opt-out for everything.
 		if (history.optedOutAt) return 'the user opted out of all micro surveys';
 
@@ -190,9 +201,11 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 			return;
 		}
 
-		const history = readHistory();
-		const now = Date.now();
-		writeHistory({ ...history, shown: { ...history.shown, [survey.id]: now }, lastShownAt: now });
+		if (!isTestMode()) {
+			const history = readHistory();
+			const now = Date.now();
+			writeHistory({ ...history, shown: { ...history.shown, [survey.id]: now }, lastShownAt: now });
+		}
 
 		activeSurvey.value = survey;
 		activeTrigger.value = trigger;
