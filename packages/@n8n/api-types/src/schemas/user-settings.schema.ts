@@ -22,6 +22,10 @@ export const microSurveysStateSchema = z.object({
 		.optional(),
 	lastShownAt: timestampSchema.optional(),
 	optedOutAt: timestampSchema.optional(),
+	optedOutBy: z
+		.record(z.string().min(1).max(50), timestampSchema)
+		.refine((senders) => Object.keys(senders).length <= 20, 'Too many senders')
+		.optional(),
 });
 
 export const userSettingsSchema = z.object({

@@ -10,7 +10,9 @@ import { onTelemetryTrack } from '@/app/plugins/telemetry/trackListeners';
 import {
 	MICRO_SURVEYS_FLAG,
 	MICRO_SURVEY_FEEDBACK_MAX_LENGTH,
+	N8N_OPENED_TRIGGER,
 	isStepVisible,
+	isWithinDates,
 	matchesTriggerProperties,
 	parseMicroSurveysConfig,
 	type MicroSurvey,
@@ -75,7 +77,9 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 	function context() {
 		const survey = activeSurvey.value;
 		const surveyTrigger = activeTrigger.value;
-		return survey && surveyTrigger ? { surveyId: survey.id, trigger: surveyTrigger } : null;
+		return survey && surveyTrigger
+			? { surveyId: survey.id, trigger: surveyTrigger, sender: survey.sender }
+			: null;
 	}
 
 	function telemetryStage(): MicroSurveyTelemetryStage | null {
@@ -136,8 +140,10 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 
 		const config = parseMicroSurveysConfig(posthog.getFeatureFlagPayload(MICRO_SURVEYS_FLAG));
 		const history = readHistory();
-		if (history.optedOutAt) return 'the user opted out';
+		// The first version had one opt-out for everything.
+		if (history.optedOutAt) return 'the user opted out of all micro surveys';
 
+		// One cooldown for all senders, so no team adds to another team's prompts.
 		const cooldownMs = config.cooldownDays * TIME.DAY;
 		if (history.lastShownAt && Date.now() - history.lastShownAt < cooldownMs) {
 			return `cooldown of ${config.cooldownDays} days is still running`;
@@ -148,8 +154,18 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		);
 		if (forTrigger.length === 0) return `the flag payload has no valid survey for "${trigger}"`;
 
+		const eligible = forTrigger.filter(
+			(survey) =>
+				history.optedOutBy?.[survey.sender] === undefined &&
+				isWithinDates(survey) &&
+				(!survey.audienceFlag || Boolean(posthog.getVariant(survey.audienceFlag))),
+		);
+		if (eligible.length === 0) {
+			return `no survey for "${trigger}" fits this user (sender opt-out, dates or audience flag)`;
+		}
+
 		return (
-			forTrigger.find((survey) => history.shown[survey.id] === undefined) ??
+			eligible.find((survey) => history.shown[survey.id] === undefined) ??
 			`every survey for "${trigger}" was already shown to this user`
 		);
 	}
@@ -182,11 +198,16 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		stage.value = 'nudge';
 		stepIndex.value = 0;
 		scores.value = {};
-		trackMicroSurveyShown({ surveyId: survey.id, trigger });
+		trackMicroSurveyShown({ surveyId: survey.id, trigger, sender: survey.sender });
 
 		closeTimer = setTimeout(() => {
 			if (stage.value !== 'nudge') return;
-			trackMicroSurveyDismissed({ surveyId: survey.id, trigger }, 'nudge', undefined, 'timed_out');
+			trackMicroSurveyDismissed(
+				{ surveyId: survey.id, trigger, sender: survey.sender },
+				'nudge',
+				undefined,
+				'timed_out',
+			);
 			close();
 		}, MICRO_SURVEY_NUDGE_MS);
 	}
@@ -302,31 +323,36 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 	}
 
 	/**
-	 * Opens the booking page of a call step in a new tab, so no third party loads
-	 * inside n8n before the user chooses to book.
+	 * Opens the link of a call or link step in a new tab, so no third party loads
+	 * inside n8n before the user chooses to go there.
 	 */
 	function openBooking() {
 		const ctx = context();
 		const step = currentStep.value;
-		if (!ctx || step?.type !== 'call') return;
+		if (!ctx || (step?.type !== 'call' && step?.type !== 'link')) return;
 
 		trackMicroSurveyLinkClicked(ctx, stepIndex.value + 1, lastScore());
 		window.open(step.url, '_blank', 'noopener,noreferrer');
 		advance();
 	}
 
-	/** Stops all micro surveys for this user. */
+	/** Stops micro surveys from the sender of the open survey. Other senders still show. */
 	function optOut() {
 		const ctx = context();
 		const telemetry = telemetryStage();
-		if (!ctx || !telemetry) return;
+		const survey = activeSurvey.value;
+		if (!ctx || !telemetry || !survey) return;
 
 		trackMicroSurveyOptedOut(
 			ctx,
 			telemetry,
 			telemetry === 'nudge' ? undefined : stepIndex.value + 1,
 		);
-		writeHistory({ ...readHistory(), optedOutAt: Date.now() });
+		const history = readHistory();
+		writeHistory({
+			...history,
+			optedOutBy: { ...history.optedOutBy, [survey.sender]: Date.now() },
+		});
 		finish('opted_out');
 	}
 
@@ -356,6 +382,19 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 
 		trigger(eventName, properties);
 	});
+
+	// "n8n opened" trigger: once per page load, after sign-in and once the flags are in.
+	let openedTriggered = false;
+	watch(
+		() => usersStore.currentUserId,
+		async (userId) => {
+			if (!userId || openedTriggered) return;
+			openedTriggered = true;
+			await posthog.waitForFeatureFlags();
+			trigger(N8N_OPENED_TRIGGER);
+		},
+		{ immediate: true },
+	);
 
 	return {
 		activeSurvey,

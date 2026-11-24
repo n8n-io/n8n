@@ -1,5 +1,6 @@
 import {
 	isStepVisible,
+	isWithinDates,
 	matchesTriggerProperties,
 	parseMicroSurveysConfig,
 } from './microSurveys.config';
@@ -47,6 +48,32 @@ describe('parseMicroSurveysConfig', () => {
 		});
 
 		expect(config.surveys[0].steps.map((step) => step.type)).toEqual(['text', 'text', 'call']);
+	});
+
+	it('reads the sender, audience flag, dates and link steps', () => {
+		const config = parseMicroSurveysConfig({
+			surveys: [
+				validSurvey,
+				{
+					...validSurvey,
+					id: 'webinar',
+					trigger: 'n8n_opened',
+					sender: 'cs',
+					audienceFlag: 'cs_scaled_emea',
+					startsAt: '2026-12-01',
+					endsAt: '2026-12-10T18:00:00Z',
+					steps: [{ type: 'link', question: 'Join our webinar', url: 'https://example.com/w' }],
+				},
+				{ ...validSurvey, id: 'bad-date', endsAt: 'next week' },
+			],
+		});
+
+		expect(config.surveys.map((survey) => [survey.id, survey.sender])).toEqual([
+			['publish-ease-1', 'research'],
+			['webinar', 'cs'],
+		]);
+		expect(isWithinDates(config.surveys[1], Date.parse('2026-12-05'))).toBe(true);
+		expect(isWithinDates(config.surveys[1], Date.parse('2026-12-11'))).toBe(false);
 	});
 
 	it('rejects a condition that does not point to an earlier scale step', () => {

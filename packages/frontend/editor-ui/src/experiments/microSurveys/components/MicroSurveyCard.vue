@@ -31,10 +31,22 @@ const heading = computed(() => {
 });
 
 // The Calendly sentence is always there, so users know where they book before they click.
-const callBody = computed(() => {
+// A link step (an invite or an announcement) shows only its own text.
+const linkBody = computed(() => {
+	if (step.value?.type === 'link') return step.value.body ?? '';
 	if (step.value?.type !== 'call') return '';
 	const body = step.value.body ?? i18n.baseText('microSurvey.call.body');
 	return `${body} ${i18n.baseText('microSurvey.call.calendly')}`;
+});
+
+const linkLabel = computed(() => {
+	if (step.value?.type === 'call') {
+		return step.value.buttonLabel ?? i18n.baseText('microSurvey.call.button');
+	}
+	if (step.value?.type === 'link') {
+		return step.value.buttonLabel ?? i18n.baseText('microSurvey.link.button');
+	}
+	return '';
 });
 
 const answer = ref('');
@@ -49,6 +61,7 @@ const FOCUS_TARGET = {
 	scale: '[data-test-id="micro-survey-score-1"]',
 	text: 'textarea',
 	call: '[data-test-id="micro-survey-link"]',
+	link: '[data-test-id="micro-survey-link"]',
 } as const;
 const surfaceRef = useTemplateRef<HTMLElement>('surface');
 watch([() => store.stage, () => store.stepIndex], async () => {
@@ -147,14 +160,14 @@ watch([() => store.stage, () => store.stepIndex], async () => {
 			/>
 
 			<N8nText
-				v-else-if="step?.type === 'call'"
+				v-else-if="linkBody"
 				tag="p"
 				size="small"
 				color="text-base"
 				:class="$style.body"
 				data-test-id="micro-survey-call-body"
 			>
-				{{ callBody }}
+				{{ linkBody }}
 			</N8nText>
 
 			<!-- One bottom row: secondary links on the left, the step's actions on the right. -->
@@ -203,13 +216,13 @@ watch([() => store.stage, () => store.stepIndex], async () => {
 				</div>
 
 				<N8nButton
-					v-else-if="step.type === 'call'"
+					v-else-if="step.type === 'call' || step.type === 'link'"
 					variant="solid"
 					size="small"
 					data-test-id="micro-survey-link"
 					@click="store.openBooking"
 				>
-					{{ step.buttonLabel ?? i18n.baseText('microSurvey.call.button') }}
+					{{ linkLabel }}
 					<N8nIcon icon="external-link" size="small" />
 				</N8nButton>
 			</div>

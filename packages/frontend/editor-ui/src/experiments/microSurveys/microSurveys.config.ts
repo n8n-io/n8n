@@ -11,7 +11,17 @@ export const MICRO_SURVEYS_FLAG = 'micro_surveys';
  * Triggers with a dedicated hook in the code. Any other trigger is the name of
  * a telemetry event, as it shows in PostHog (for example "User opened nodes panel").
  */
-export const BUILT_IN_MICRO_SURVEY_TRIGGERS = ['workflow_published', 'agent_published'] as const;
+export const BUILT_IN_MICRO_SURVEY_TRIGGERS = [
+	'workflow_published',
+	'agent_published',
+	'n8n_opened',
+] as const;
+
+/** Fires once per page load, when a signed-in user opens n8n. For announcements. */
+export const N8N_OPENED_TRIGGER = 'n8n_opened';
+
+/** The team that sends a survey. "Don't show again" stops only that sender. */
+export const DEFAULT_MICRO_SURVEY_SENDER = 'research';
 export type MicroSurveyTrigger = string;
 
 const triggerPropertyValueSchema = z.union([z.string(), z.number(), z.boolean()]);
@@ -68,7 +78,25 @@ const callStepSchema = z.object({
 	showIf: showIfSchema.optional(),
 });
 
-const stepSchema = z.discriminatedUnion('type', [scaleStepSchema, textStepSchema, callStepSchema]);
+/** A message with a link, for example an event invite or a feature announcement. */
+const linkStepSchema = z.object({
+	type: z.literal('link'),
+	question: z.string().min(1),
+	body: z.string().min(1).optional(),
+	buttonLabel: z.string().min(1).optional(),
+	/** Opens in a new tab. */
+	url: z.string().url(),
+	showIf: showIfSchema.optional(),
+});
+
+const stepSchema = z.discriminatedUnion('type', [
+	scaleStepSchema,
+	textStepSchema,
+	callStepSchema,
+	linkStepSchema,
+]);
+
+const dateSchema = z.string().refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid date');
 
 export type MicroSurveyStep = z.infer<typeof stepSchema>;
 export type MicroSurveyStepType = MicroSurveyStep['type'];
@@ -77,6 +105,16 @@ const surveySchema = z
 	.object({
 		id: z.string().min(1),
 		trigger: z.string().min(1),
+		sender: z.string().min(1).max(50).default(DEFAULT_MICRO_SURVEY_SENDER),
+		/**
+		 * Name of another PostHog flag. The survey shows only to users who have it on,
+		 * so PostHog release conditions (country, plan, cohort) pick the audience.
+		 */
+		audienceFlag: z.string().min(1).optional(),
+		/** The survey shows only from this date. */
+		startsAt: dateSchema.optional(),
+		/** The survey stops showing after this date. */
+		endsAt: dateSchema.optional(),
 		/** Event properties that must match for an event trigger. All must be equal. */
 		triggerProperties: z.record(z.string(), triggerPropertyValueSchema).optional(),
 		/** Text of the small closed prompt, for example "Quick question about publishing?". */
@@ -170,6 +208,13 @@ export function isStepVisible(step: MicroSurveyStep, scores: Record<number, numb
 	if (!step.showIf) return true;
 	const score = scores[step.showIf.step];
 	return score !== undefined && step.showIf.scores.includes(score);
+}
+
+/** True when `now` is inside the survey's optional start and end dates. */
+export function isWithinDates(survey: MicroSurvey, now = Date.now()): boolean {
+	if (survey.startsAt && now < Date.parse(survey.startsAt)) return false;
+	if (survey.endsAt && now > Date.parse(survey.endsAt)) return false;
+	return true;
 }
 
 /** True when the event properties contain every property the survey asks for. */

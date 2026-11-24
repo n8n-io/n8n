@@ -10,7 +10,11 @@ import {
 
 const { posthogState, uiState, track, windowOpen, trackListeners, usersState, updateUserSettings } =
 	vi.hoisted(() => ({
-		posthogState: { variant: true as unknown, payload: undefined as unknown },
+		posthogState: {
+			variant: true as unknown,
+			payload: undefined as unknown,
+			flags: {} as Record<string, unknown>,
+		},
 		uiState: { isAnyModalOpen: false, npsOpen: false },
 		track: vi.fn(),
 		windowOpen: vi.fn(),
@@ -33,8 +37,10 @@ function emitTrackedEvent(eventName: string, properties: Record<string, unknown>
 
 vi.mock('@/app/stores/posthog.store', () => ({
 	usePostHog: vi.fn(() => ({
-		getVariant: () => posthogState.variant,
+		getVariant: (name: string) =>
+			name in posthogState.flags ? posthogState.flags[name] : posthogState.variant,
 		getFeatureFlagPayload: () => posthogState.payload,
+		waitForFeatureFlags: async () => ({}),
 	})),
 }));
 
@@ -104,6 +110,7 @@ describe('useMicroSurveysStore', () => {
 		window.open = windowOpen;
 		posthogState.variant = true;
 		posthogState.payload = { surveys: [survey] };
+		posthogState.flags = {};
 		reactiveUi.isAnyModalOpen = false;
 		reactiveUi.npsOpen = false;
 		setActivePinia(createPinia());
@@ -141,6 +148,7 @@ describe('useMicroSurveysStore', () => {
 			properties: {
 				survey_id: 'publish-ease-1',
 				trigger: 'workflow_published',
+				sender: 'research',
 				stage: 'nudge',
 				reason: 'timed_out',
 			},
@@ -164,6 +172,7 @@ describe('useMicroSurveysStore', () => {
 		expect(lastTracked().properties).toEqual({
 			survey_id: 'publish-ease-1',
 			trigger: 'workflow_published',
+			sender: 'research',
 			step: 1,
 			score: 2,
 			scale: 5,
@@ -180,6 +189,7 @@ describe('useMicroSurveysStore', () => {
 			properties: {
 				survey_id: 'publish-ease-1',
 				trigger: 'workflow_published',
+				sender: 'research',
 				step: 2,
 				feedback: 'a'.repeat(1000),
 				score: 2,
@@ -197,6 +207,7 @@ describe('useMicroSurveysStore', () => {
 		expect(lastTracked().properties).toEqual({
 			survey_id: 'publish-ease-1',
 			trigger: 'workflow_published',
+			sender: 'research',
 			step: 3,
 			score: 2,
 		});
@@ -370,10 +381,14 @@ describe('useMicroSurveysStore', () => {
 		expect(store.activeSurvey).toBeNull();
 	});
 
-	it('stops all future surveys after the user opts out', () => {
+	it('stops future surveys from the same sender after the user opts out', () => {
 		posthogState.payload = {
 			cooldownDays: 0,
-			surveys: [survey, { ...survey, id: 'publish-ease-2' }],
+			surveys: [
+				survey,
+				{ ...survey, id: 'publish-ease-2' },
+				{ ...survey, id: 'cs-1', sender: 'cs' },
+			],
 		};
 		openSurvey();
 		store.respond(1);
@@ -385,15 +400,103 @@ describe('useMicroSurveysStore', () => {
 			properties: {
 				survey_id: 'publish-ease-1',
 				trigger: 'workflow_published',
+				sender: 'research',
 				stage: 'text',
 				step: 2,
 			},
 		});
 
+		expect(usersState.currentUser.settings).toEqual({
+			microSurveys: expect.objectContaining({ optedOutBy: { research: expect.any(Number) } }),
+		});
+
+		// The next research survey is skipped. The CS survey still shows.
 		vi.advanceTimersByTime(MICRO_SURVEY_THANKS_MS);
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey?.id).toBe('cs-1');
+	});
+
+	it('treats an opt-out from the first version as an opt-out from every sender', () => {
+		posthogState.payload = { surveys: [{ ...survey, sender: 'cs' }] };
+		usersState.currentUser.settings = { microSurveys: { optedOutAt: 1 } };
+
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+
 		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('shows a survey only to users who have its audience flag', () => {
+		posthogState.payload = { surveys: [{ ...survey, audienceFlag: 'cs_scaled_emea' }] };
+		posthogState.flags = { cs_scaled_emea: false };
+
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey).toBeNull();
+
+		posthogState.flags = { cs_scaled_emea: true };
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+	});
+
+	it('shows a survey only between its start and end dates', () => {
+		const now = Date.now();
+		posthogState.payload = {
+			cooldownDays: 0,
+			surveys: [
+				{ ...survey, id: 'later', startsAt: new Date(now + TIME.DAY).toISOString() },
+				{ ...survey, id: 'over', endsAt: new Date(now - TIME.DAY).toISOString() },
+				{ ...survey, id: 'now', startsAt: new Date(now - TIME.DAY).toISOString() },
+			],
+		};
+
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+
+		expect(store.activeSurvey?.id).toBe('now');
+	});
+
+	it('shows an announcement with a link, and opens the link in a new tab', () => {
+		posthogState.payload = {
+			surveys: [
+				{
+					...survey,
+					steps: [
+						{
+							type: 'link',
+							question: 'Join our webinar on Thursday',
+							url: 'https://example.com/webinar',
+						},
+					],
+				},
+			],
+		};
+		openSurvey();
+		expect(store.currentStep?.type).toBe('link');
+
+		store.openBooking();
+
+		expect(windowOpen).toHaveBeenCalledWith(
+			'https://example.com/webinar',
+			'_blank',
+			'noopener,noreferrer',
+		);
+		expect(lastTracked().name).toBe('User clicked micro survey link');
+		expect(store.stage).toBe('thanks');
+	});
+
+	it('shows an "n8n opened" survey once the signed-in user opens n8n', async () => {
+		posthogState.payload = { surveys: [{ ...survey, trigger: 'n8n_opened' }] };
+		setActivePinia(createPinia());
+		useSettingsStore().settings.telemetry = { enabled: true };
+		store = useMicroSurveysStore();
+
+		await vi.waitFor(() => {
+			vi.advanceTimersByTime(1000);
+			expect(store.activeSurvey?.id).toBe('publish-ease-1');
+		});
 	});
 
 	it('tracks a dismiss with the step it happened in', () => {
@@ -406,6 +509,7 @@ describe('useMicroSurveysStore', () => {
 		expect(lastTracked().properties).toEqual({
 			survey_id: 'publish-ease-1',
 			trigger: 'workflow_published',
+			sender: 'research',
 			stage: 'call',
 			step: 3,
 			reason: 'closed',

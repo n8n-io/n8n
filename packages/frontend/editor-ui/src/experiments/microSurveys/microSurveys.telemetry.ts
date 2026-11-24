@@ -5,10 +5,10 @@ import type { MicroSurveyStepType, MicroSurveyTrigger } from './microSurveys.con
 /** Where the user was when they closed the survey or opted out. */
 export type MicroSurveyTelemetryStage = 'nudge' | MicroSurveyStepType;
 
-type SurveyContext = { surveyId: string; trigger: MicroSurveyTrigger };
+type SurveyContext = { surveyId: string; trigger: MicroSurveyTrigger; sender: string };
 
-function identity({ surveyId, trigger }: SurveyContext) {
-	return { survey_id: surveyId, trigger };
+function identity({ surveyId, trigger, sender }: SurveyContext) {
+	return { survey_id: surveyId, trigger, sender };
 }
 
 export function trackMicroSurveyShown(context: SurveyContext) {

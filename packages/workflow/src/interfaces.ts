@@ -4892,8 +4892,10 @@ export type MicroSurveysState = {
 	/** When each survey showed, keyed by survey ID. */
 	shown?: Record<string, number>;
 	lastShownAt?: number;
-	/** Set when the user asks not to see micro surveys again. Applies to all surveys. */
+	/** Set by the first version, before surveys had a sender. Applies to all surveys. */
 	optedOutAt?: number;
+	/** When the user opted out of each sender, for example `research`. */
+	optedOutBy?: Record<string, number>;
 };
 
 export interface IUserSettings {

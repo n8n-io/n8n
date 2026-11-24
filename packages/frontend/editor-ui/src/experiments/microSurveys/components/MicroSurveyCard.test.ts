@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { reactive } from 'vue';
 import MicroSurveyCard from './MicroSurveyCard.vue';
 
-type Step = Record<string, unknown> & { type: 'scale' | 'text' | 'call' };
+type Step = Record<string, unknown> & { type: 'scale' | 'text' | 'call' | 'link' };
 
 const store = vi.hoisted(() => ({
 	state: null as null | {
@@ -166,6 +166,26 @@ describe('MicroSurveyCard', () => {
 			"We pay $50 for your time. You'll pick a time on Calendly.",
 		);
 		expect(getByTestId('micro-survey-link')).toHaveTextContent('Book an interview');
+	});
+
+	it('shows an announcement with its own text and a link button, without the Calendly line', async () => {
+		showStep(
+			{
+				type: 'link',
+				question: 'Join our webinar',
+				body: 'Thursday at 5 pm CET.',
+				url: 'https://example.com/w',
+			},
+			true,
+		);
+		const { getByTestId, getByText } = renderComponent();
+
+		expect(getByText('Join our webinar')).toBeInTheDocument();
+		expect(getByTestId('micro-survey-call-body')).toHaveTextContent(/^Thursday at 5 pm CET\.$/);
+		expect(getByTestId('micro-survey-link')).toHaveTextContent('Learn more');
+
+		await userEvent.click(getByTestId('micro-survey-link'));
+		expect(store.state!.openBooking).toHaveBeenCalled();
 	});
 
 	it('shows only the thanks and the close button once the survey is answered', () => {

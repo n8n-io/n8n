@@ -3,9 +3,9 @@ import { z } from 'zod/v4';
 import { defineTelemetryEvents } from '../define';
 
 const surveyStage = z
-	.enum(['nudge', 'scale', 'text', 'call'])
+	.enum(['nudge', 'scale', 'text', 'call', 'link'])
 	.describe(
-		"'nudge' = the small closed prompt; 'scale' = a score question; 'text' = an open question; 'call' = the call offer",
+		"'nudge' = the small closed prompt; 'scale' = a score question; 'text' = an open question; 'call' = the call offer; 'link' = a message with a link, such as an invite",
 	);
 
 const surveyStep = z
@@ -23,8 +23,9 @@ const surveyIdentity = {
 	trigger: z
 		.string()
 		.describe(
-			"The user action that caused the survey to show: 'workflow_published', 'agent_published', or the name of the telemetry event set as the survey trigger",
+			"The user action that caused the survey to show: 'workflow_published', 'agent_published', 'n8n_opened', or the name of the telemetry event set as the survey trigger",
 		),
+	sender: z.string().describe("The team that sent the survey, for example 'research' or 'cs'"),
 };
 
 export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
@@ -62,7 +63,7 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 	USER_CLICKED_MICRO_SURVEY_LINK: {
 		name: 'User clicked micro survey link',
 		description:
-			'The user clicked the button on a call step of a micro survey. The booking page opens in a new tab.',
+			'The user clicked the button on a call or link step of a micro survey. The link opens in a new tab.',
 		properties: z.object({
 			...surveyIdentity,
 			step: surveyStep,
@@ -72,7 +73,7 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 	USER_OPTED_OUT_OF_MICRO_SURVEYS: {
 		name: 'User opted out of micro surveys',
 		description:
-			'The user asked not to see micro surveys again. No micro survey shows to this user after this event.',
+			'The user asked not to see micro surveys from this sender again. Surveys from other senders can still show.',
 		properties: z.object({
 			...surveyIdentity,
 			stage: surveyStage,
