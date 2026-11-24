@@ -135,21 +135,19 @@ describe('MicroSurveyCard', () => {
 		expect(getByTestId('micro-survey-send')).toHaveTextContent('Send');
 	});
 
-	it('offers a call with one short button and says where the booking happens', async () => {
+	it('offers a call with only a heading and a button when the survey sets no text', async () => {
 		showStep(callStep, true);
-		const { getByTestId, getByText } = renderComponent();
+		const { getByTestId, getByText, queryByTestId } = renderComponent();
 
 		expect(getByText('Want to talk it through with us?')).toBeInTheDocument();
-		expect(getByTestId('micro-survey-call-body')).toHaveTextContent(
-			"A short video call with our research team, whenever suits you. You'll pick a time on Calendly.",
-		);
+		expect(queryByTestId('micro-survey-call-body')).not.toBeInTheDocument();
 		expect(getByTestId('micro-survey-link')).toHaveTextContent('Pick a time');
 
 		await userEvent.click(getByTestId('micro-survey-link'));
 		expect(store.state!.openBooking).toHaveBeenCalled();
 	});
 
-	it('keeps the Calendly sentence when the survey sets its own call text', () => {
+	it('shows the call text the survey sets, and nothing more', () => {
 		showStep(
 			{
 				...callStep,
@@ -163,12 +161,12 @@ describe('MicroSurveyCard', () => {
 
 		expect(getByText('Got 20 minutes?')).toBeInTheDocument();
 		expect(getByTestId('micro-survey-call-body')).toHaveTextContent(
-			"We pay $50 for your time. You'll pick a time on Calendly.",
+			/^We pay \$50 for your time\.$/,
 		);
 		expect(getByTestId('micro-survey-link')).toHaveTextContent('Book an interview');
 	});
 
-	it('shows an announcement with its own text and a link button, without the Calendly line', async () => {
+	it('shows an announcement with its own text and a link button', async () => {
 		showStep(
 			{
 				type: 'link',

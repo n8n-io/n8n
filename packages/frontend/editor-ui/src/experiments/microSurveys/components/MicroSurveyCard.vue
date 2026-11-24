@@ -39,14 +39,10 @@ const heading = computed(() => {
 	return step.value.question;
 });
 
-// The Calendly sentence is always there, so users know where they book before they click.
-// A link step (an invite or an announcement) shows only its own text.
-const linkBody = computed(() => {
-	if (step.value?.type === 'link') return step.value.body ?? '';
-	if (step.value?.type !== 'call') return '';
-	const body = step.value.body ?? i18n.baseText('microSurvey.call.body');
-	return `${body} ${i18n.baseText('microSurvey.call.calendly')}`;
-});
+// Call and link steps show only the text the survey sets. Without text, no paragraph.
+const linkBody = computed(() =>
+	step.value?.type === 'call' || step.value?.type === 'link' ? (step.value.body ?? '') : '',
+);
 
 const linkLabel = computed(() => {
 	if (step.value?.type === 'call') {

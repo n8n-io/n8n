@@ -67,7 +67,7 @@ const callStepSchema = z.object({
 	type: z.literal('call'),
 	/** Heading, for example "Got 20 minutes to talk to us?". */
 	question: z.string().min(1).optional(),
-	/** One sentence about the call. The card always adds where the booking happens. */
+	/** One sentence about the call. Without it, the card shows only the heading and the button. */
 	body: z.string().min(1).optional(),
 	buttonLabel: z.string().min(1).optional(),
 	/**
