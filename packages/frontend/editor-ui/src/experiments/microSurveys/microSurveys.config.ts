@@ -33,7 +33,7 @@ const DEFAULT_COOLDOWN_DAYS = 30;
 const MAX_STEPS = 10;
 
 /** Longest answer an open question accepts. */
-export const MICRO_SURVEY_FEEDBACK_MAX_LENGTH = 1000;
+export const MICRO_SURVEY_FEEDBACK_MAX_LENGTH = 500;
 
 /** Linked from every survey card. */
 export const PRIVACY_POLICY_URL = 'https://n8n.io/legal/privacy';
@@ -119,8 +119,13 @@ const surveySchema = z
 		includeEnterprise: z.boolean().default(false),
 		/** Event properties that must match for an event trigger. All must be equal. */
 		triggerProperties: z.record(z.string(), triggerPropertyValueSchema).optional(),
-		/** Text of the small closed prompt, for example "Quick question about publishing?". */
-		teaser: z.string().min(1).optional(),
+		/** Heading of the last screen. Defaults to "Thanks for your feedback!". */
+		thanks: z.string().min(1).max(120).optional(),
+		/**
+		 * Skips new users: the account must be 30 days old and activated (one
+		 * successful workflow). On unless a survey turns it off, for example for Growth.
+		 */
+		experiencedUsersOnly: z.boolean().default(true),
 		delayMs: z.number().int().min(0).max(30_000).default(DEFAULT_DELAY_MS),
 		/** Shown one at a time, in this order. Any mix of scales, open questions and calls. */
 		steps: z.array(stepSchema).min(1).max(MAX_STEPS),

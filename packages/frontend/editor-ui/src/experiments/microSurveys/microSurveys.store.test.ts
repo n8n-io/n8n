@@ -3,7 +3,7 @@ import { nextTick, reactive } from 'vue';
 import { TIME } from '@/app/constants';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import {
-	MICRO_SURVEY_NUDGE_MS,
+	MICRO_SURVEY_IGNORED_MS,
 	MICRO_SURVEY_THANKS_MS,
 	useMicroSurveysStore,
 } from './microSurveys.store';
@@ -19,7 +19,13 @@ const { posthogState, uiState, track, windowOpen, trackListeners, usersState, up
 		track: vi.fn(),
 		windowOpen: vi.fn(),
 		trackListeners: [] as Array<(eventName: string, properties: Record<string, unknown>) => void>,
-		usersState: { currentUser: { id: 'user-1', settings: null as Record<string, unknown> | null } },
+		usersState: {
+			currentUser: {
+				id: 'user-1',
+				createdAt: undefined as string | undefined,
+				settings: null as Record<string, unknown> | null,
+			},
+		},
 		updateUserSettings: vi.fn(async () => {}),
 	}));
 
@@ -59,7 +65,9 @@ vi.mock('@/app/stores/ui.store', () => ({
 vi.mock('@n8n/stores/users.store', () => ({
 	useUsersStore: vi.fn(() => ({
 		currentUserId: 'user-1',
-		currentUser: usersState.currentUser,
+		get currentUser() {
+			return usersState.currentUser;
+		},
 		updateUserSettings,
 	})),
 }));
@@ -73,6 +81,8 @@ const survey = {
 	id: 'publish-ease-1',
 	trigger: 'workflow_published',
 	delayMs: 1000,
+	// The test user is a new account. Tests of that rule turn it back on.
+	experiencedUsersOnly: false,
 	steps: [
 		{ type: 'scale', question: 'How easy was it to publish this workflow?' },
 		{
@@ -96,11 +106,10 @@ function lastTracked() {
 describe('useMicroSurveysStore', () => {
 	let store: ReturnType<typeof useMicroSurveysStore>;
 
-	/** Shows the survey and opens its first step. */
+	/** Shows the survey, with its first step open. */
 	function openSurvey() {
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(1000);
-		store.open();
 	}
 
 	beforeEach(() => {
@@ -122,25 +131,20 @@ describe('useMicroSurveysStore', () => {
 		vi.useRealTimers();
 	});
 
-	it('shows the small prompt after the delay, then the first step when opened', () => {
+	it('shows the first question straight away, after the delay', () => {
 		store.trigger('workflow_published');
 		expect(store.activeSurvey).toBeNull();
 
 		vi.advanceTimersByTime(1000);
-		expect(store.stage).toBe('nudge');
-		expect(store.currentStep).toBeNull();
-
-		store.open();
 		expect(store.stage).toBe('step');
 		expect(store.currentStep?.type).toBe('scale');
-		expect(trackedEventNames()).toEqual(['User shown micro survey', 'User opened micro survey']);
+		expect(trackedEventNames()).toEqual(['User shown micro survey']);
 	});
 
-	it('closes an ignored small prompt by itself', () => {
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
+	it('closes a card the user ignores for 60 seconds', () => {
+		openSurvey();
 
-		vi.advanceTimersByTime(MICRO_SURVEY_NUDGE_MS);
+		vi.advanceTimersByTime(MICRO_SURVEY_IGNORED_MS);
 
 		expect(store.activeSurvey).toBeNull();
 		expect(lastTracked()).toEqual({
@@ -149,10 +153,88 @@ describe('useMicroSurveysStore', () => {
 				survey_id: 'publish-ease-1',
 				trigger: 'workflow_published',
 				sender: 'research',
-				stage: 'nudge',
+				stage: 'scale',
+				step: 1,
 				reason: 'timed_out',
 			},
 		});
+	});
+
+	it('keeps the card open once the user touches it', () => {
+		openSurvey();
+
+		store.interact();
+		vi.advanceTimersByTime(MICRO_SURVEY_IGNORED_MS * 2);
+
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+	});
+
+	it('does not start while an error message is on screen', () => {
+		const toast = document.createElement('div');
+		toast.className = 'el-notification right';
+		toast.innerHTML = '<i class="el-notification__icon el-notification--error"></i>';
+		document.body.appendChild(toast);
+
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey).toBeNull();
+
+		toast.remove();
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+	});
+
+	it('does not show when an error message appears during the delay', () => {
+		store.trigger('workflow_published');
+		const toast = document.createElement('div');
+		toast.className = 'el-notification right';
+		toast.innerHTML = '<i class="el-notification__icon el-notification--error"></i>';
+		document.body.appendChild(toast);
+
+		vi.advanceTimersByTime(1000);
+
+		expect(store.activeSurvey).toBeNull();
+		toast.remove();
+	});
+
+	it('skips new users unless the survey includes them', () => {
+		posthogState.payload = {
+			cooldownDays: 0,
+			surveys: [{ ...survey, experiencedUsersOnly: true }],
+		};
+		const tenDaysAgo = new Date(Date.now() - 10 * TIME.DAY).toISOString();
+		const fortyDaysAgo = new Date(Date.now() - 40 * TIME.DAY).toISOString();
+
+		// New account, activated: skipped.
+		usersState.currentUser = {
+			id: 'user-1',
+			createdAt: tenDaysAgo,
+			settings: { userActivated: true },
+		};
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey).toBeNull();
+
+		// Old account, not activated: skipped.
+		usersState.currentUser = {
+			id: 'user-1',
+			createdAt: fortyDaysAgo,
+			settings: { userActivated: false },
+		};
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey).toBeNull();
+
+		// Old account, activated: shown.
+		usersState.currentUser = {
+			id: 'user-1',
+			createdAt: fortyDaysAgo,
+			settings: { userActivated: true },
+		};
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
 	});
 
 	it('skips the steps whose scores do not match', () => {
@@ -183,7 +265,7 @@ describe('useMicroSurveysStore', () => {
 		store.submitText('   ');
 		expect(store.currentStep?.type).toBe('text');
 
-		store.submitText(`  ${'a'.repeat(1200)}  `);
+		store.submitText(`  ${'a'.repeat(700)}  `);
 		expect(lastTracked()).toEqual({
 			name: 'User sent micro survey feedback',
 			properties: {
@@ -191,7 +273,7 @@ describe('useMicroSurveysStore', () => {
 				trigger: 'workflow_published',
 				sender: 'research',
 				step: 2,
-				feedback: 'a'.repeat(1000),
+				feedback: 'a'.repeat(500),
 				score: 2,
 			},
 		});

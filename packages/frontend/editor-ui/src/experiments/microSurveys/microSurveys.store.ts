@@ -23,7 +23,6 @@ import {
 	trackMicroSurveyDismissed,
 	trackMicroSurveyFeedbackSent,
 	trackMicroSurveyLinkClicked,
-	trackMicroSurveyOpened,
 	trackMicroSurveyOptedOut,
 	trackMicroSurveyResponded,
 	trackMicroSurveyShown,
@@ -34,11 +33,21 @@ import {
 export const MICRO_SURVEY_MODAL_WAIT_MS = 60 * TIME.SECOND;
 /** The thank-you and opted-out states close by themselves after this time. */
 export const MICRO_SURVEY_THANKS_MS = 3 * TIME.SECOND;
-/** The small closed prompt goes away by itself when the user ignores it this long. */
-export const MICRO_SURVEY_NUDGE_MS = 20 * TIME.SECOND;
+/** The card closes by itself when the user does not touch it for this long. */
+export const MICRO_SURVEY_IGNORED_MS = 60 * TIME.SECOND;
+/** "Experienced users only" skips accounts younger than this. */
+export const MICRO_SURVEY_EXPERIENCED_ACCOUNT_AGE_MS = 30 * TIME.DAY;
 
-/** 'nudge' is the small closed prompt, 'step' a survey step, then a closing message. */
-export type MicroSurveyStage = 'nudge' | 'step' | 'thanks' | 'opted_out';
+/** 'step' is a survey step. 'thanks' and 'opted_out' are closing messages. */
+export type MicroSurveyStage = 'step' | 'thanks' | 'opted_out';
+
+/**
+ * n8n's error messages are toasts that stay until the user closes them. A survey
+ * never starts while one shows: the user is busy with a problem.
+ */
+function isErrorMessageVisible(): boolean {
+	return document.querySelector('.el-notification .el-notification--error') !== null;
+}
 
 type MicroSurveyHistory = MicroSurveysState & { shown: Record<string, number> };
 
@@ -50,7 +59,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 
 	const activeSurvey = ref<MicroSurvey | null>(null);
 	const activeTrigger = ref<MicroSurveyTrigger | null>(null);
-	const stage = ref<MicroSurveyStage>('nudge');
+	const stage = ref<MicroSurveyStage>('step');
 	/** Index of the current step in `activeSurvey.steps`. */
 	const stepIndex = ref(0);
 	/** Scores given so far, by step number (from 1). Decides which steps show. */
@@ -83,7 +92,6 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 	}
 
 	function telemetryStage(): MicroSurveyTelemetryStage | null {
-		if (stage.value === 'nudge') return 'nudge';
 		return currentStep.value?.type ?? null;
 	}
 
@@ -131,6 +139,13 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		return parseMicroSurveysConfig(posthog.getFeatureFlagPayload(MICRO_SURVEYS_FLAG)).testMode;
 	}
 
+	/** Account at least 30 days old, and at least one successful workflow (activated). */
+	function isExperiencedUser(): boolean {
+		const user = usersStore.currentUser;
+		if (!user?.createdAt || user.settings?.userActivated !== true) return false;
+		return Date.now() - Date.parse(user.createdAt) >= MICRO_SURVEY_EXPERIENCED_ACCOUNT_AGE_MS;
+	}
+
 	function isNpsSurveyOpen(): boolean {
 		return uiStore.modalsById[NPS_SURVEY_MODAL_KEY]?.open === true;
 	}
@@ -144,6 +159,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		if (!settingsStore.isTelemetryEnabled) return 'telemetry is disabled';
 		if (settingsStore.isCanvasOnly) return 'canvas-only mode';
 		if (!usersStore.currentUserId) return 'no signed-in user';
+		if (isErrorMessageVisible()) return 'an error message is on screen';
 
 		const config = parseMicroSurveysConfig(posthog.getFeatureFlagPayload(MICRO_SURVEYS_FLAG));
 		// Test mode reads an empty history, so opt-outs, the cooldown and "already shown" never apply.
@@ -168,12 +184,14 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 				// Enterprise customers expect to control what their staff see, so a
 				// survey reaches them only when it says so.
 				(!settingsStore.isEnterprisePlan || survey.includeEnterprise) &&
+				// Test mode skips this rule, so a new local account can still demo a survey.
+				(!survey.experiencedUsersOnly || testMode || isExperiencedUser()) &&
 				history.optedOutBy?.[survey.sender] === undefined &&
 				isWithinDates(survey) &&
 				(!survey.audienceFlag || Boolean(posthog.getVariant(survey.audienceFlag))),
 		);
 		if (eligible.length === 0) {
-			return `no survey for "${trigger}" fits this user (Enterprise, sender opt-out, dates or audience flag)`;
+			return `no survey for "${trigger}" fits this user (Enterprise, experienced users, sender opt-out, dates or audience flag)`;
 		}
 
 		return (
@@ -200,6 +218,11 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 			logSkip('the NPS survey is open');
 			return;
 		}
+		// An error can appear during the delay, so check again right before showing.
+		if (isErrorMessageVisible()) {
+			logSkip('an error message is on screen');
+			return;
+		}
 
 		if (!isTestMode()) {
 			const history = readHistory();
@@ -207,23 +230,22 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 			writeHistory({ ...history, shown: { ...history.shown, [survey.id]: now }, lastShownAt: now });
 		}
 
+		// The first question shows straight away: a closed prompt gets far fewer answers.
 		activeSurvey.value = survey;
 		activeTrigger.value = trigger;
-		stage.value = 'nudge';
+		stage.value = 'step';
 		stepIndex.value = 0;
 		scores.value = {};
 		trackMicroSurveyShown({ surveyId: survey.id, trigger, sender: survey.sender });
 
 		closeTimer = setTimeout(() => {
-			if (stage.value !== 'nudge') return;
-			trackMicroSurveyDismissed(
-				{ surveyId: survey.id, trigger, sender: survey.sender },
-				'nudge',
-				undefined,
-				'timed_out',
-			);
+			const ctx = context();
+			const ignoredStage = telemetryStage();
+			if (ctx && ignoredStage) {
+				trackMicroSurveyDismissed(ctx, ignoredStage, stepIndex.value + 1, 'timed_out');
+			}
 			close();
-		}, MICRO_SURVEY_NUDGE_MS);
+		}, MICRO_SURVEY_IGNORED_MS);
 	}
 
 	function showWhenModalsClose(survey: MicroSurvey, trigger: MicroSurveyTrigger) {
@@ -271,7 +293,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		closeTimer = undefined;
 		activeSurvey.value = null;
 		activeTrigger.value = null;
-		stage.value = 'nudge';
+		stage.value = 'step';
 		stepIndex.value = 0;
 		scores.value = {};
 	}
@@ -282,28 +304,24 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		closeTimer = setTimeout(close, MICRO_SURVEY_THANKS_MS);
 	}
 
+	/** The user touched the card, so it no longer closes by itself. */
+	function interact() {
+		if (stage.value !== 'step' || !closeTimer) return;
+		clearTimeout(closeTimer);
+		closeTimer = undefined;
+	}
+
 	/** Moves to the next step this user should see, or ends the survey. */
 	function advance() {
 		const survey = activeSurvey.value;
 		if (!survey) return;
+		interact();
 		const next = nextVisibleIndex(survey, stepIndex.value);
 		if (next === null) {
 			finish('thanks');
 			return;
 		}
 		stepIndex.value = next;
-	}
-
-	/** Opens the first step from the small closed prompt. */
-	function open() {
-		const ctx = context();
-		if (!ctx || stage.value !== 'nudge') return;
-
-		if (closeTimer) clearTimeout(closeTimer);
-		closeTimer = undefined;
-		trackMicroSurveyOpened(ctx);
-		stepIndex.value = 0;
-		stage.value = 'step';
 	}
 
 	function respond(score: number) {
@@ -357,11 +375,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		const survey = activeSurvey.value;
 		if (!ctx || !telemetry || !survey) return;
 
-		trackMicroSurveyOptedOut(
-			ctx,
-			telemetry,
-			telemetry === 'nudge' ? undefined : stepIndex.value + 1,
-		);
+		trackMicroSurveyOptedOut(ctx, telemetry, stepIndex.value + 1);
 		const history = readHistory();
 		writeHistory({
 			...history,
@@ -373,10 +387,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 	function dismiss() {
 		const ctx = context();
 		const telemetry = telemetryStage();
-		if (ctx && telemetry) {
-			const step = telemetry === 'nudge' ? undefined : stepIndex.value + 1;
-			trackMicroSurveyDismissed(ctx, telemetry, step, 'closed');
-		}
+		if (ctx && telemetry) trackMicroSurveyDismissed(ctx, telemetry, stepIndex.value + 1, 'closed');
 		close();
 	}
 
@@ -418,7 +429,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		isLastStep,
 		isVisible,
 		trigger,
-		open,
+		interact,
 		respond,
 		submitText,
 		skipStep,

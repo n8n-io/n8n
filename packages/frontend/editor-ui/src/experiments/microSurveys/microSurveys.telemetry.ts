@@ -2,8 +2,8 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { MicroSurveyStepType, MicroSurveyTrigger } from './microSurveys.config';
 
-/** Where the user was when they closed the survey or opted out. */
-export type MicroSurveyTelemetryStage = 'nudge' | MicroSurveyStepType;
+/** The step the user was on when they closed the survey or opted out. */
+export type MicroSurveyTelemetryStage = MicroSurveyStepType;
 
 type SurveyContext = { surveyId: string; trigger: MicroSurveyTrigger; sender: string };
 
@@ -13,10 +13,6 @@ function identity({ surveyId, trigger, sender }: SurveyContext) {
 
 export function trackMicroSurveyShown(context: SurveyContext) {
 	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_SHOWN_MICRO_SURVEY, identity(context));
-}
-
-export function trackMicroSurveyOpened(context: SurveyContext) {
-	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_OPENED_MICRO_SURVEY, identity(context));
 }
 
 export function trackMicroSurveyResponded(
@@ -62,25 +58,25 @@ export function trackMicroSurveyLinkClicked(
 export function trackMicroSurveyOptedOut(
 	context: SurveyContext,
 	stage: MicroSurveyTelemetryStage,
-	step: number | undefined,
+	step: number,
 ) {
 	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_OPTED_OUT_OF_MICRO_SURVEYS, {
 		...identity(context),
 		stage,
-		...(step !== undefined && { step }),
+		step,
 	});
 }
 
 export function trackMicroSurveyDismissed(
 	context: SurveyContext,
 	stage: MicroSurveyTelemetryStage,
-	step: number | undefined,
+	step: number,
 	reason: 'closed' | 'timed_out',
 ) {
 	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_DISMISSED_MICRO_SURVEY, {
 		...identity(context),
 		stage,
-		...(step !== undefined && { step }),
+		step,
 		reason,
 	});
 }

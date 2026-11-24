@@ -12,7 +12,7 @@ const store = vi.hoisted(() => ({
 		stepIndex: number;
 		currentStep: Step | null;
 		isLastStep: boolean;
-		open: ReturnType<typeof vi.fn>;
+		interact: ReturnType<typeof vi.fn>;
 		respond: ReturnType<typeof vi.fn>;
 		submitText: ReturnType<typeof vi.fn>;
 		skipStep: ReturnType<typeof vi.fn>;
@@ -44,7 +44,6 @@ const callStep: Step = { type: 'call', url: 'https://calendly.com/acme/20min' };
 const survey = {
 	id: 'publish-ease-1',
 	trigger: 'workflow_published',
-	teaser: 'Quick question about publishing?',
 	delayMs: 0,
 	steps: [scaleStep, textStep, callStep],
 };
@@ -61,11 +60,11 @@ describe('MicroSurveyCard', () => {
 	beforeEach(() => {
 		store.state = reactive({
 			activeSurvey: survey,
-			stage: 'nudge',
+			stage: 'step',
 			stepIndex: 0,
-			currentStep: null,
+			currentStep: scaleStep,
 			isLastStep: false,
-			open: vi.fn(),
+			interact: vi.fn(),
 			respond: vi.fn(),
 			submitText: vi.fn(),
 			skipStep: vi.fn(),
@@ -75,30 +74,36 @@ describe('MicroSurveyCard', () => {
 		});
 	});
 
-	it('shows only the small prompt until the user opens it', async () => {
-		const { getByTestId, queryByTestId } = renderComponent();
-
-		expect(getByTestId('micro-survey-nudge')).toHaveTextContent('Quick question about publishing?');
-		expect(queryByTestId('micro-survey-scores')).not.toBeInTheDocument();
-		expect(document.activeElement).not.toBe(getByTestId('micro-survey-nudge'));
-
-		await userEvent.click(getByTestId('micro-survey-nudge'));
-		expect(store.state!.open).toHaveBeenCalled();
-	});
-
-	it('shows a scale step with its labels and answers with the clicked score', async () => {
+	it('shows the first question straight away, without taking focus', async () => {
 		const { getByTestId, getByText } = renderComponent();
-		showStep(scaleStep);
-		await vi.waitFor(() => expect(getByTestId('micro-survey-scores')).toBeInTheDocument());
 
 		expect(getByText('How easy was it to publish this workflow?')).toBeInTheDocument();
 		expect(getByText('Hard')).toBeInTheDocument();
-		await vi.waitFor(() =>
-			expect(document.activeElement).toBe(getByTestId('micro-survey-score-1')),
-		);
+		expect(document.activeElement).not.toBe(getByTestId('micro-survey-score-1'));
 
 		await userEvent.click(getByTestId('micro-survey-score-3'));
 		expect(store.state!.respond).toHaveBeenCalledWith(3);
+		expect(store.state!.interact).toHaveBeenCalled();
+	});
+
+	it('moves focus to the next step once the user answers', async () => {
+		const { container } = renderComponent();
+
+		store.state!.stepIndex = 1;
+		showStep(textStep);
+
+		await vi.waitFor(() =>
+			expect(document.activeElement).toBe(container.querySelector('textarea')),
+		);
+	});
+
+	it('shows the thanks text the survey sets', () => {
+		store.state!.activeSurvey = { ...survey, thanks: 'Gracias!' };
+		store.state!.stage = 'thanks';
+		store.state!.currentStep = null;
+		const { getByText } = renderComponent();
+
+		expect(getByText('Gracias!')).toBeInTheDocument();
 	});
 
 	it('shows the opt-out and the privacy policy on every step', () => {
@@ -189,6 +194,7 @@ describe('MicroSurveyCard', () => {
 	it('names the team in the opt-out confirmation', () => {
 		store.state!.activeSurvey = { ...survey, sender: 'cs' };
 		store.state!.stage = 'opted_out';
+		store.state!.currentStep = null;
 		const { getByTestId } = renderComponent();
 
 		expect(getByTestId('micro-survey-opted-out')).toHaveTextContent(
@@ -217,6 +223,7 @@ describe('MicroSurveyCard', () => {
 
 	it('shows only the thanks and the close button once the survey is answered', () => {
 		store.state!.stage = 'thanks';
+		store.state!.currentStep = null;
 		const { queryByTestId, getByTestId, getByText } = renderComponent();
 
 		expect(getByText('Thanks for your feedback!')).toBeInTheDocument();

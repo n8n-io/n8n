@@ -1,6 +1,6 @@
 <!-- Micro survey card: a short in-app survey shown after a user action. -->
 <!-- The PostHog flag `micro_surveys` defines the steps. See ../microSurveys.config.ts -->
-<!-- One step per screen. A step is a scale, an open question or a call offer. -->
+<!-- One step per screen. A step is a scale, an open question, a call offer or a link. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import { N8nButton, N8nIcon, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
@@ -13,7 +13,6 @@ const store = useMicroSurveysStore();
 
 const survey = computed(() => store.activeSurvey);
 const step = computed(() => store.currentStep);
-const isNudge = computed(() => store.stage === 'nudge');
 
 const scores = computed(() =>
 	step.value?.type === 'scale'
@@ -32,7 +31,9 @@ const heading = computed(() => {
 		const sender = survey.value?.sender ?? '';
 		return i18n.baseText(OPTED_OUT_TEXT[sender] ?? 'microSurvey.optedOut');
 	}
-	if (store.stage === 'thanks' || !step.value) return i18n.baseText('microSurvey.thanks');
+	if (store.stage === 'thanks' || !step.value) {
+		return survey.value?.thanks ?? i18n.baseText('microSurvey.thanks');
+	}
 	if (step.value.type === 'call') {
 		return step.value.question ?? i18n.baseText('microSurvey.call.title');
 	}
@@ -59,9 +60,8 @@ watch([survey, () => store.stepIndex], () => {
 	answer.value = '';
 });
 
-// Each step replaces the control that had focus, so move focus to the first
-// control of the new step. Keyboard users keep their place. The small prompt never
-// takes focus: it appears while the user is working.
+// When the user moves to the next step, focus its first control, so keyboard users
+// keep their place. The first step never takes focus: it appears while the user works.
 const FOCUS_TARGET = {
 	scale: '[data-test-id="micro-survey-score-1"]',
 	text: 'textarea',
@@ -69,17 +69,20 @@ const FOCUS_TARGET = {
 	link: '[data-test-id="micro-survey-link"]',
 } as const;
 const surfaceRef = useTemplateRef<HTMLElement>('surface');
-watch([() => store.stage, () => store.stepIndex], async () => {
-	if (store.stage === 'nudge') return;
-	await nextTick();
-	const selector = step.value
-		? FOCUS_TARGET[step.value.type]
-		: '[data-test-id="micro-survey-close"]';
-	surfaceRef.value?.querySelector<HTMLElement>(selector)?.focus();
-});
+watch(
+	[() => survey.value?.id, () => store.stage, () => store.stepIndex],
+	async ([surveyId], [previousSurveyId]) => {
+		if (!surveyId || surveyId !== previousSurveyId) return;
+		await nextTick();
+		const selector = step.value
+			? FOCUS_TARGET[step.value.type]
+			: '[data-test-id="micro-survey-close"]';
+		surfaceRef.value?.querySelector<HTMLElement>(selector)?.focus();
+	},
+);
 
-// n8n's messages (toasts) use the same corner, and error messages stay until the
-// user closes them. The survey sits above them, so neither hides the other.
+// n8n's other messages (toasts) use the same corner. The survey sits above them,
+// so neither hides the other. A survey never starts while an error message shows.
 const toastsHeight = ref(0);
 let toastObserver: MutationObserver | undefined;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -134,90 +137,97 @@ const surfaceStyle = computed(() =>
 	<section
 		v-if="survey"
 		ref="surface"
-		:class="[$style.surface, isNudge ? $style.nudge : $style.card]"
+		:class="$style.surface"
 		:style="surfaceStyle"
 		data-state="open"
 		role="dialog"
-		:aria-label="survey.teaser ?? heading"
+		:aria-label="heading"
 		data-test-id="micro-survey-card"
+		@pointerdown="store.interact"
+		@focusin="store.interact"
 	>
-		<template v-if="isNudge">
-			<N8nButton
-				variant="ghost"
-				size="small"
-				icon="message-circle"
-				:label="survey.teaser ?? i18n.baseText('microSurvey.nudge.default')"
-				data-test-id="micro-survey-nudge"
-				@click="store.open"
-			/>
+		<div :class="$style.header">
+			<N8nText
+				tag="p"
+				size="medium"
+				bold
+				:class="$style.heading"
+				:data-test-id="store.stage === 'opted_out' ? 'micro-survey-opted-out' : undefined"
+			>
+				{{ heading }}
+			</N8nText>
 			<N8nIconButton
 				icon="x"
 				variant="ghost"
 				size="small"
+				:class="$style.close"
 				:aria-label="i18n.baseText('microSurvey.close')"
 				data-test-id="micro-survey-close"
 				@click="store.dismiss"
 			/>
-		</template>
+		</div>
 
-		<template v-else>
-			<div :class="$style.header">
-				<N8nText
-					tag="p"
-					size="medium"
-					bold
-					:class="$style.heading"
-					:data-test-id="store.stage === 'opted_out' ? 'micro-survey-opted-out' : undefined"
-				>
-					{{ heading }}
-				</N8nText>
-				<N8nIconButton
-					icon="x"
-					variant="ghost"
+		<div v-if="step?.type === 'scale'" :class="$style.scale">
+			<div
+				:class="$style.scores"
+				role="group"
+				:aria-label="step.question"
+				data-test-id="micro-survey-scores"
+			>
+				<N8nButton
+					v-for="score in scores"
+					:key="score"
+					variant="outline"
 					size="small"
-					:class="$style.close"
-					:aria-label="i18n.baseText('microSurvey.close')"
-					data-test-id="micro-survey-close"
-					@click="store.dismiss"
+					:class="$style.score"
+					:label="String(score)"
+					:data-test-id="`micro-survey-score-${score}`"
+					@click="store.respond(score)"
 				/>
 			</div>
-
-			<div v-if="step?.type === 'scale'" :class="$style.scale">
-				<div
-					:class="$style.scores"
-					role="group"
-					:aria-label="step.question"
-					data-test-id="micro-survey-scores"
-				>
-					<N8nButton
-						v-for="score in scores"
-						:key="score"
-						variant="outline"
-						size="small"
-						:class="$style.score"
-						:label="String(score)"
-						:data-test-id="`micro-survey-score-${score}`"
-						@click="store.respond(score)"
-					/>
-				</div>
-				<div v-if="step.lowLabel || step.highLabel" :class="$style.labels">
-					<N8nText size="small" color="text-light">{{ step.lowLabel }}</N8nText>
-					<N8nText size="small" color="text-light">{{ step.highLabel }}</N8nText>
-				</div>
+			<div v-if="step.lowLabel || step.highLabel" :class="$style.labels">
+				<N8nText size="small" color="text-base">{{ step.lowLabel }}</N8nText>
+				<N8nText size="small" color="text-base">{{ step.highLabel }}</N8nText>
 			</div>
+		</div>
 
+		<template v-else-if="step?.type === 'text'">
 			<N8nInput
-				v-else-if="step?.type === 'text'"
 				v-model="answer"
 				type="textarea"
 				:rows="3"
 				:maxlength="MICRO_SURVEY_FEEDBACK_MAX_LENGTH"
 				:placeholder="step.placeholder ?? i18n.baseText('microSurvey.text.placeholder')"
+				:class="$style.answer"
 				data-test-id="micro-survey-feedback"
 			/>
+			<div :class="$style.actions">
+				<N8nButton
+					variant="solid"
+					size="small"
+					:label="
+						store.isLastStep
+							? i18n.baseText('microSurvey.text.send')
+							: i18n.baseText('generic.next')
+					"
+					:disabled="!answer.trim()"
+					data-test-id="micro-survey-send"
+					@click="store.submitText(answer)"
+				/>
+				<N8nButton
+					v-if="!step.required"
+					variant="ghost"
+					size="small"
+					:label="i18n.baseText('microSurvey.text.skip')"
+					data-test-id="micro-survey-skip"
+					@click="store.skipStep"
+				/>
+			</div>
+		</template>
 
+		<template v-else-if="step?.type === 'call' || step?.type === 'link'">
 			<N8nText
-				v-else-if="linkBody"
+				v-if="linkBody"
 				tag="p"
 				size="small"
 				color="text-base"
@@ -226,54 +236,8 @@ const surfaceStyle = computed(() =>
 			>
 				{{ linkBody }}
 			</N8nText>
-
-			<!-- One bottom row: secondary links on the left, the step's actions on the right. -->
-			<div v-if="step" :class="$style.footer">
-				<div :class="$style.footerLinks">
-					<button
-						type="button"
-						:class="$style.footerLink"
-						data-test-id="micro-survey-opt-out"
-						@click="store.optOut"
-					>
-						{{ i18n.baseText('generic.dontShowAgain') }}
-					</button>
-					<a
-						:href="PRIVACY_POLICY_URL"
-						target="_blank"
-						rel="noopener noreferrer"
-						:class="$style.footerLink"
-						data-test-id="micro-survey-privacy-policy"
-					>
-						{{ i18n.baseText('microSurvey.privacyPolicy') }}
-					</a>
-				</div>
-
-				<div v-if="step.type === 'text'" :class="$style.actions">
-					<N8nButton
-						v-if="!step.required"
-						variant="ghost"
-						size="small"
-						:label="i18n.baseText('microSurvey.text.skip')"
-						data-test-id="micro-survey-skip"
-						@click="store.skipStep"
-					/>
-					<N8nButton
-						variant="solid"
-						size="small"
-						:label="
-							store.isLastStep
-								? i18n.baseText('microSurvey.text.send')
-								: i18n.baseText('generic.next')
-						"
-						:disabled="!answer.trim()"
-						data-test-id="micro-survey-send"
-						@click="store.submitText(answer)"
-					/>
-				</div>
-
+			<div :class="$style.actions">
 				<N8nButton
-					v-else-if="step.type === 'call' || step.type === 'link'"
 					variant="solid"
 					size="small"
 					data-test-id="micro-survey-link"
@@ -284,6 +248,27 @@ const surfaceStyle = computed(() =>
 				</N8nButton>
 			</div>
 		</template>
+
+		<!-- The legend: only secondary links, at the two ends of the last row. -->
+		<div v-if="step" :class="$style.footer">
+			<button
+				type="button"
+				:class="$style.footerLink"
+				data-test-id="micro-survey-opt-out"
+				@click="store.optOut"
+			>
+				{{ i18n.baseText('generic.dontShowAgain') }}
+			</button>
+			<a
+				:href="PRIVACY_POLICY_URL"
+				target="_blank"
+				rel="noopener noreferrer"
+				:class="$style.footerLink"
+				data-test-id="micro-survey-privacy-policy"
+			>
+				{{ i18n.baseText('microSurvey.privacyPolicy') }}
+			</a>
+		</div>
 	</section>
 </template>
 
@@ -308,25 +293,12 @@ const surfaceStyle = computed(() =>
 	);
 	right: var(--spacing--md);
 	transition: bottom var(--duration--snappy) var(--easing--ease-out);
-}
 
-// The closed prompt. The text button brings 12px of its own side padding and the
-// close button an 8px icon inset, so 0 and 4px of outer padding put both icons 12px
-// from the edge.
-.nudge {
-	--popover-content--radius: var(--radius--full);
-
-	display: flex;
-	align-items: center;
-	padding: var(--spacing--4xs) var(--spacing--4xs) var(--spacing--4xs) 0;
-}
-
-.card {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
-	// No size token covers a floating card. 360px fits a 10-point scale and the footer line.
-	width: min(360px, calc(100vw - 2 * var(--spacing--md)));
+	// The width of n8n's toasts, so both line up in the same corner. No size token has it.
+	width: min(330px, calc(100vw - 2 * var(--spacing--md)));
 	padding: var(--spacing--sm);
 }
 
@@ -346,8 +318,11 @@ const surfaceStyle = computed(() =>
 }
 
 // Pulls the 28px button out by its 8px icon inset, so the icon lines up with the
-// content edge and centers on the first line of the heading.
-.close {
+// content edge and centers on the first line of the heading. The icon uses the same
+// lighter grey as the close icon of n8n's toasts.
+.header .close {
+	--button--color: var(--text-color--subtler);
+
 	flex-shrink: 0;
 	margin: calc(-1 * var(--spacing--4xs)) calc(-1 * var(--spacing--2xs))
 		calc(-1 * var(--spacing--4xs)) 0;
@@ -376,20 +351,13 @@ const surfaceStyle = computed(() =>
 .labels {
 	display: flex;
 	justify-content: space-between;
+	gap: var(--spacing--xs);
 }
 
-.footer {
-	display: flex;
-	// When the actions do not fit beside the links, they move above them. The links
-	// always stay on the last line.
-	flex-wrap: wrap-reverse;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--xs) var(--spacing--sm);
-
-	> :last-child:not(:first-child) {
-		margin-left: auto;
-	}
+// A fixed box: long answers scroll instead of making the card grow.
+.answer textarea {
+	resize: none;
+	overflow-y: auto;
 }
 
 .actions {
@@ -397,11 +365,13 @@ const surfaceStyle = computed(() =>
 	gap: var(--spacing--2xs);
 }
 
-// Secondary links: one style for both, so they share a size and a baseline.
-.footerLinks {
+// More room above the legend than between the other parts, so it reads as separate.
+.footer {
 	display: flex;
 	align-items: baseline;
+	justify-content: space-between;
 	gap: var(--spacing--sm);
+	margin-top: var(--spacing--2xs);
 	white-space: nowrap;
 }
 

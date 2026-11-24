@@ -3,9 +3,9 @@ import { z } from 'zod/v4';
 import { defineTelemetryEvents } from '../define';
 
 const surveyStage = z
-	.enum(['nudge', 'scale', 'text', 'call', 'link'])
+	.enum(['scale', 'text', 'call', 'link'])
 	.describe(
-		"'nudge' = the small closed prompt; 'scale' = a score question; 'text' = an open question; 'call' = the call offer; 'link' = a message with a link, such as an invite",
+		"'scale' = a score question; 'text' = an open question; 'call' = the call offer; 'link' = a message with a link, such as an invite",
 	);
 
 const surveyStep = z
@@ -32,12 +32,7 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 	USER_SHOWN_MICRO_SURVEY: {
 		name: 'User shown micro survey',
 		description:
-			'A micro survey prompt became visible to the user. Fires once per survey per user, after the trigger action.',
-		properties: z.object(surveyIdentity),
-	},
-	USER_OPENED_MICRO_SURVEY: {
-		name: 'User opened micro survey',
-		description: 'The user clicked the small micro survey prompt and opened the first step.',
+			'A micro survey became visible to the user, with its first question open. Fires once per survey per user, after the trigger action.',
 		properties: z.object(surveyIdentity),
 	},
 	USER_RESPONDED_MICRO_SURVEY: {
@@ -56,7 +51,7 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			...surveyIdentity,
 			step: surveyStep,
-			feedback: z.string().describe('Free text the user wrote, at most 1000 characters'),
+			feedback: z.string().describe('Free text the user wrote, at most 500 characters'),
 			score: lastScore.optional(),
 		}),
 	},
@@ -77,20 +72,22 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			...surveyIdentity,
 			stage: surveyStage,
-			step: surveyStep.optional(),
+			step: surveyStep,
 		}),
 	},
 	USER_DISMISSED_MICRO_SURVEY: {
 		name: 'User dismissed micro survey',
 		description:
-			'A micro survey closed before the user finished it: the user closed it, or the small prompt timed out.',
+			'A micro survey closed before the user finished it: the user closed it, or ignored it for 60 seconds.',
 		properties: z.object({
 			...surveyIdentity,
 			stage: surveyStage,
-			step: surveyStep.optional(),
+			step: surveyStep,
 			reason: z
 				.enum(['closed', 'timed_out'])
-				.describe("'closed' = the user closed it; 'timed_out' = the small prompt was ignored"),
+				.describe(
+					"'closed' = the user closed it; 'timed_out' = the user did not touch it for 60 seconds",
+				),
 		}),
 	},
 });
