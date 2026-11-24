@@ -135,8 +135,6 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		if (!settingsStore.isTelemetryEnabled) return 'telemetry is disabled';
 		if (settingsStore.isCanvasOnly) return 'canvas-only mode';
 		if (!usersStore.currentUserId) return 'no signed-in user';
-		// Enterprise customers expect to control what their staff see. Left out for now.
-		if (settingsStore.isEnterprisePlan) return 'Enterprise plan';
 
 		const config = parseMicroSurveysConfig(posthog.getFeatureFlagPayload(MICRO_SURVEYS_FLAG));
 		const history = readHistory();
@@ -156,12 +154,15 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 
 		const eligible = forTrigger.filter(
 			(survey) =>
+				// Enterprise customers expect to control what their staff see, so a
+				// survey reaches them only when it says so.
+				(!settingsStore.isEnterprisePlan || survey.includeEnterprise) &&
 				history.optedOutBy?.[survey.sender] === undefined &&
 				isWithinDates(survey) &&
 				(!survey.audienceFlag || Boolean(posthog.getVariant(survey.audienceFlag))),
 		);
 		if (eligible.length === 0) {
-			return `no survey for "${trigger}" fits this user (sender opt-out, dates or audience flag)`;
+			return `no survey for "${trigger}" fits this user (Enterprise, sender opt-out, dates or audience flag)`;
 		}
 
 		return (

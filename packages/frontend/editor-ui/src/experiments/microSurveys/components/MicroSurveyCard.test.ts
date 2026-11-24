@@ -198,6 +198,25 @@ describe('MicroSurveyCard', () => {
 		);
 	});
 
+	it('moves above n8n messages in the same corner, and back down when they close', async () => {
+		const { getByTestId } = renderComponent();
+		const card = getByTestId('micro-survey-card');
+		expect(card.style.getPropertyValue('--micro-survey--toasts-height')).toBe('');
+
+		const toast = document.createElement('div');
+		toast.className = 'el-notification right';
+		toast.getBoundingClientRect = () => ({ top: window.innerHeight - 150, height: 120 }) as DOMRect;
+		document.body.appendChild(toast);
+		await vi.waitFor(() =>
+			expect(card.style.getPropertyValue('--micro-survey--toasts-height')).toBe('150px'),
+		);
+
+		toast.remove();
+		await vi.waitFor(() =>
+			expect(card.style.getPropertyValue('--micro-survey--toasts-height')).toBe(''),
+		);
+	});
+
 	it('shows only the thanks and the close button once the survey is answered', () => {
 		store.state!.stage = 'thanks';
 		const { queryByTestId, getByTestId, getByText } = renderComponent();

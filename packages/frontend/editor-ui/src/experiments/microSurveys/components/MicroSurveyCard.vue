@@ -2,7 +2,7 @@
 <!-- The PostHog flag `micro_surveys` defines the steps. See ../microSurveys.config.ts -->
 <!-- One step per screen. A step is a scale, an open question or a call offer. -->
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import { N8nButton, N8nIcon, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { MICRO_SURVEY_FEEDBACK_MAX_LENGTH, PRIVACY_POLICY_URL } from '../microSurveys.config';
@@ -81,6 +81,57 @@ watch([() => store.stage, () => store.stepIndex], async () => {
 		: '[data-test-id="micro-survey-close"]';
 	surfaceRef.value?.querySelector<HTMLElement>(selector)?.focus();
 });
+
+// n8n's messages (toasts) use the same corner, and error messages stay until the
+// user closes them. The survey sits above them, so neither hides the other.
+const toastsHeight = ref(0);
+let toastObserver: MutationObserver | undefined;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+function measureToasts() {
+	const tops = [...document.querySelectorAll<HTMLElement>('.el-notification.right')]
+		.map((toast) => toast.getBoundingClientRect())
+		.filter((rect) => rect.height > 0 && rect.top > window.innerHeight / 2)
+		.map((rect) => rect.top);
+	toastsHeight.value = tops.length > 0 ? window.innerHeight - Math.min(...tops) : 0;
+}
+
+function onToastsChange() {
+	measureToasts();
+	// Toasts slide in and move when another closes, so measure again once they settle.
+	if (toastTimer) clearTimeout(toastTimer);
+	toastTimer = setTimeout(measureToasts, 400);
+}
+
+function stopWatchingToasts() {
+	toastObserver?.disconnect();
+	toastObserver = undefined;
+	if (toastTimer) clearTimeout(toastTimer);
+	window.removeEventListener('resize', onToastsChange);
+}
+
+watch(
+	survey,
+	(current) => {
+		stopWatchingToasts();
+		if (!current) return;
+		toastObserver = new MutationObserver(onToastsChange);
+		toastObserver.observe(document.body, {
+			childList: true,
+			subtree: true,
+			attributes: true,
+			attributeFilter: ['style', 'class'],
+		});
+		window.addEventListener('resize', onToastsChange);
+		measureToasts();
+	},
+	{ immediate: true },
+);
+onBeforeUnmount(stopWatchingToasts);
+
+const surfaceStyle = computed(() =>
+	toastsHeight.value > 0 ? { '--micro-survey--toasts-height': `${toastsHeight.value}px` } : {},
+);
 </script>
 
 <template>
@@ -88,6 +139,7 @@ watch([() => store.stage, () => store.stepIndex], async () => {
 		v-if="survey"
 		ref="surface"
 		:class="[$style.surface, isNudge ? $style.nudge : $style.card]"
+		:style="surfaceStyle"
 		data-state="open"
 		role="dialog"
 		:aria-label="survey.teaser ?? heading"
@@ -254,8 +306,12 @@ watch([() => store.stage, () => store.stepIndex], async () => {
 
 	// Bottom right, above the logs bar, so it never covers the canvas Execute button.
 	position: fixed;
-	bottom: var(--spacing--2xl);
+	bottom: max(
+		var(--spacing--2xl),
+		calc(var(--micro-survey--toasts-height, 0px) + var(--spacing--xs))
+	);
 	right: var(--spacing--md);
+	transition: bottom var(--duration--snappy) var(--easing--ease-out);
 }
 
 // The closed prompt. The text button brings 12px of its own side padding and the

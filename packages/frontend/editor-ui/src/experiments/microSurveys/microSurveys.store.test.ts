@@ -315,6 +315,18 @@ describe('useMicroSurveysStore', () => {
 		expect(store.activeSurvey).toBeNull();
 	});
 
+	it('shows on an Enterprise plan when the survey includes Enterprise', () => {
+		posthogState.payload = { surveys: [{ ...survey, includeEnterprise: true }] };
+		useSettingsStore().settings.license = {
+			...useSettingsStore().settings.license,
+			planName: 'Enterprise',
+		};
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+	});
+
 	it('ignores triggers without a matching survey', () => {
 		store.trigger('agent_published');
 		vi.advanceTimersByTime(5000);

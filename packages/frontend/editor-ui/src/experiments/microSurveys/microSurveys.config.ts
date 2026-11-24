@@ -115,6 +115,8 @@ const surveySchema = z
 		startsAt: dateSchema.optional(),
 		/** The survey stops showing after this date. */
 		endsAt: dateSchema.optional(),
+		/** Enterprise customers are skipped unless the survey includes them. */
+		includeEnterprise: z.boolean().default(false),
 		/** Event properties that must match for an event trigger. All must be equal. */
 		triggerProperties: z.record(z.string(), triggerPropertyValueSchema).optional(),
 		/** Text of the small closed prompt, for example "Quick question about publishing?". */
