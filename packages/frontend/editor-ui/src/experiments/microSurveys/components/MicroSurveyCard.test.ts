@@ -188,6 +188,16 @@ describe('MicroSurveyCard', () => {
 		expect(store.state!.openBooking).toHaveBeenCalled();
 	});
 
+	it('names the team in the opt-out confirmation', () => {
+		store.state!.activeSurvey = { ...survey, sender: 'cs' };
+		store.state!.stage = 'opted_out';
+		const { getByTestId } = renderComponent();
+
+		expect(getByTestId('micro-survey-opted-out')).toHaveTextContent(
+			"Got it. We won't ask you again for customer success purposes.",
+		);
+	});
+
 	it('shows only the thanks and the close button once the survey is answered', () => {
 		store.state!.stage = 'thanks';
 		const { queryByTestId, getByTestId, getByText } = renderComponent();

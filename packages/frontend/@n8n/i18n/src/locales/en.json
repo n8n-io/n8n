@@ -3324,6 +3324,8 @@
 	"microSurvey.link.button": "Learn more",
 	"microSurvey.nudge.default": "Quick question for you?",
 	"microSurvey.optedOut": "Got it. We won't ask you again.",
+	"microSurvey.optedOut.cs": "Got it. We won't ask you again for customer success purposes.",
+	"microSurvey.optedOut.research": "Got it. We won't ask you again for research purposes.",
 	"microSurvey.privacyPolicy": "Privacy policy",
 	"microSurvey.text.placeholder": "Type your answer",
 	"microSurvey.text.send": "Send",

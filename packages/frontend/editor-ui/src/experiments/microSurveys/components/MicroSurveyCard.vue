@@ -4,7 +4,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { N8nButton, N8nIcon, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
-import { useI18n } from '@n8n/i18n';
+import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { MICRO_SURVEY_FEEDBACK_MAX_LENGTH, PRIVACY_POLICY_URL } from '../microSurveys.config';
 import { useMicroSurveysStore } from '../microSurveys.store';
 
@@ -21,8 +21,17 @@ const scores = computed(() =>
 		: [],
 );
 
+// The opt-out stops one sender, so the confirmation names it.
+const OPTED_OUT_TEXT: Partial<Record<string, BaseTextKey>> = {
+	research: 'microSurvey.optedOut.research',
+	cs: 'microSurvey.optedOut.cs',
+};
+
 const heading = computed(() => {
-	if (store.stage === 'opted_out') return i18n.baseText('microSurvey.optedOut');
+	if (store.stage === 'opted_out') {
+		const sender = survey.value?.sender ?? '';
+		return i18n.baseText(OPTED_OUT_TEXT[sender] ?? 'microSurvey.optedOut');
+	}
 	if (store.stage === 'thanks' || !step.value) return i18n.baseText('microSurvey.thanks');
 	if (step.value.type === 'call') {
 		return step.value.question ?? i18n.baseText('microSurvey.call.title');
