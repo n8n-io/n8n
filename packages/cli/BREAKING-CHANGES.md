@@ -116,6 +116,12 @@ A Promote or an Apply with missing dependencies now stops, returns the list and 
 To continue without them, send `confirmMissingDependencies: true` with the Promote or with the Apply Continue.
 The instance Promote now returns a `status`, as the selective Promote does.
 
+The CLI commands `promotion-environment promote` and `promotion-environment promote-selection` now exit with code 4 and push nothing when the Promote has missing dependencies.
+Add `--confirm-missing-dependencies` to promote without them.
+The CLI commands `promotion-environment apply` and `promotion-environment apply-selection` now exit with code 4 when the Apply has a missing dependency that only needs a confirmation.
+Run `promotion-environment apply-continue` or `promotion-environment apply-selection-continue` with `--confirm-missing-dependencies` to apply without it.
+In JSON mode, `promote` and `promote-selection` now print an indented result, and `--jq` applies to it.
+
 # 3.0.0
 
 ### What changed?
