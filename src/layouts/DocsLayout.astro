@@ -21,6 +21,8 @@ const hasMarkdown = /^\/(components|foundations)\/[^/]+$/.test(pagePath);
     <TableOfContents slot="toc" headings={headings} client:load />
   )}
   <div class="docs-shell docs-prose">
+    {hasMarkdown && <h1>{pageTitle}</h1>}
+    {hasMarkdown && frontmatter?.description && <p>{frontmatter.description}</p>}
     <slot />
     {hasMarkdown && (
       <div class="docs-page-actions">

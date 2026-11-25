@@ -1,4 +1,5 @@
 ---
+import { steps, weights } from "./foundation-examples";
 import { N8nText } from "@n8n/design-system";
 
 interface Props {
@@ -6,8 +7,8 @@ interface Props {
 }
 
 const { variant = "steps" } = Astro.props;
-const steps = ["2xl", "xl", "lg", "md", "sm", "xs", "2xs", "3xs", "4xs"] as const;
-const weights = ["regular", "medium", "bold"] as const;
+
+
 ---
 
 <dl class="demo docs-demo not-prose" aria-label={`Design system typography: ${variant}`}>
@@ -22,7 +23,7 @@ const weights = ["regular", "medium", "bold"] as const;
     ))
   ) : variant === "weights" ? (
     weights.map((weight) => (
-      <div class="row wide-label">
+      <div class="row">
         <dt class="label"><N8nText step="xs">{weight}</N8nText></dt>
         <dd class="sample">
           <N8nText step="md" style={`font-weight: var(--font-weight--${weight})`}>
@@ -32,7 +33,7 @@ const weights = ["regular", "medium", "bold"] as const;
       </div>
     ))
   ) : (
-    <div class="row wide-label">
+    <div class="row">
       <dt class="label"><N8nText step="xs">Geist Mono</N8nText></dt>
       <dd class="sample">
         <N8nText step="md" style="font-family: var(--font-family--monospace)">
@@ -55,7 +56,7 @@ const weights = ["regular", "medium", "bold"] as const;
 
 .row {
   display: grid;
-  grid-template-columns: 3ch minmax(0, 1fr);
+  grid-template-columns: 4ch minmax(0, 1fr);
   align-items: center;
   gap: var(--spacing--2xl);
   padding: var(--spacing--lg) var(--spacing--xl);
@@ -64,10 +65,6 @@ const weights = ["regular", "medium", "bold"] as const;
 
 .row + .row {
   border-top: 1px solid var(--border-color);
-}
-
-.wide-label {
-  grid-template-columns: 10ch minmax(0, 1fr);
 }
 
 .label {

@@ -1,0 +1,47 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Spinner
+description: An animated indicator of an ongoing action.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nSpinner
+---
+
+import SpinnerDemo from "../../components/demos/Spinner/SpinnerDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+
+<CodeExample code="SpinnerDemo">
+  <SpinnerDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nSpinner } from '@n8n/design-system';
+```
+
+## Usage
+
+Use the default grid spinner for loading states. Use `type` to select dots or a ring.
+
+```vue
+<N8nSpinner />
+<N8nSpinner type="dots" size="large" />
+<N8nSpinner type="ring" />
+```
+
+## Sizes
+
+The `size` prop applies to grid and dots spinners. Supported sizes are
+`xsmall`, `small`, `medium`, `large`, `xlarge`, and `xxlarge`.
+The default is `medium`. The ring has a fixed size of 48 pixels.
+
+## Accessibility
+
+The grid spinner has a status role and a translated loading label.
+Provide an accessible status message when using dots or a ring.
+
+## API reference
+
+| Prop | Type | Default |
+| --- | --- | --- |
+| `type` | `'grid' \| 'dots' \| 'ring'` | `'grid'` |
+| `size` | `'xsmall' \| 'small' \| 'medium' \| 'large' \| 'xlarge' \| 'xxlarge'` | `'medium'` |

@@ -1,37 +1,20 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Input
+description: A native input element for user data.
 source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nInput
 ---
 
 import InputDemo from '../../components/demos/Input/InputDemo.vue';
 import CodeExample from '../../components/docs/CodeExample.astro';
 
-# Input
-
-Use an input to enter or edit a value.
-
 <CodeExample code="InputDemo">
   <InputDemo client:only="vue" />
 </CodeExample>
 
 
-## Usage
+## Import
 
-Import `N8nInput` from `@n8n/design-system`. Bind the value with `v-model`. Connect a visible label to the input with matching `for` and `id` values. Use a placeholder for a short example, not as a replacement for the label.
-
-```vue
-<script setup lang="ts">
-import { ref } from 'vue';
+```ts
 import { N8nInput } from '@n8n/design-system';
-
-const name = ref('Daily report');
-</script>
-
-<template>
-  <div>
-    <label for="workflow-name-demo">Workflow name</label>
-    <N8nInput id="workflow-name-demo" v-model="name" placeholder="Enter a workflow name" />
-  </div>
-</template>
 ```

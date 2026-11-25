@@ -1,42 +1,20 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Tabs
+description: A set of controls to switch between views.
 source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nTabs
 ---
 
 import TabsDemo from '../../components/demos/Tabs/TabsDemo.vue';
 import CodeExample from '../../components/docs/CodeExample.astro';
 
-# Tabs
-
-Use tabs to switch between related views.
-
 <CodeExample code="TabsDemo">
   <TabsDemo client:only="vue" />
 </CodeExample>
 
 
-## Usage
+## Import
 
-Import `N8nTabs` from `@n8n/design-system`. Pass an `options` array with a `label` and unique `value` for each tab. Bind the selected value with `v-model`. Render the matching content separately.
-
-```vue
-<script setup lang="ts">
-import { ref } from 'vue';
+```ts
 import { N8nTabs } from '@n8n/design-system';
-
-const selected = ref('overview');
-const options = [
-  { label: 'Overview', value: 'overview' },
-  { label: 'Executions', value: 'executions' },
-];
-</script>
-
-<template>
-  <div>
-    <N8nTabs v-model="selected" :options="options" />
-    <p v-if="selected === 'overview'">This workflow sends a daily report.</p>
-    <p v-else>The last execution completed successfully.</p>
-  </div>
-</template>
 ```

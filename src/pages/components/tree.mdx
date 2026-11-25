@@ -1,45 +1,20 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Tree
+description: A nested list that shows a hierarchy.
 source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/v2/components/Tree
 ---
 
 import TreeDemo from "../../components/demos/Tree/TreeDemo.vue";
 import CodeExample from "../../components/docs/CodeExample.astro";
 
-# Tree
-
-Use a tree to browse items in a hierarchy.
-
 <CodeExample code="TreeDemo">
   <TreeDemo client:only="vue" />
 </CodeExample>
 
 
-## Usage
+## Import
 
-Import `N8nTree2` and the `TreeBranch` type from `@n8n/design-system`. Each item needs a unique `id` and a `label`. Add `children` for nested items. Bind an array of selected IDs with `v-model`. Use `default-expanded` to open branches on first render.
-
-```vue
-<script setup lang="ts">
-import { ref } from 'vue';
+```ts
 import { N8nTree2, type TreeBranch } from '@n8n/design-system';
-
-const selected = ref<string[]>([]);
-const items: TreeBranch[] = [
-  {
-    id: 'workflows',
-    label: 'Workflows',
-    children: [
-      { id: 'daily-report', label: 'Daily report' },
-      { id: 'customer-sync', label: 'Customer sync' },
-    ],
-  },
-  { id: 'credentials', label: 'Credentials' },
-];
-</script>
-
-<template>
-  <N8nTree2 v-model="selected" :items="items" :default-expanded="['workflows']" aria-label="Project files" />
-</template>
 ```

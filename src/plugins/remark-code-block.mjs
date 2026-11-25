@@ -25,7 +25,7 @@ export default function remarkCodeBlock() {
 
     visit(tree);
     if (!hasCode) return;
-    const source = "/src/components/docs/CodeBlock.astro";
+    const source = "/src/components/docs/CodeBlockWrapper.astro";
     tree.children.unshift({
       type: "mdxjsEsm",
       value: `import DocsCodeBlock from "${source}";`,

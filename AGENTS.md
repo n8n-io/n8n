@@ -21,4 +21,4 @@ pnpm lint
 - Server-side Astro code imports `lib/component-registry.ts`.
 - Choose hydration by behavior: client:only="vue" for demos, client:visible for docs components.
 - View transitions persist parts of the page shell. Browser state that follows navigation must listen for Astro lifecycle events.
-- When adding new components use `src/pages/components/_template.mdx` as the starting point
+- When adding new components ALWAYS use `src/pages/components/_template.mdx` as the starting point

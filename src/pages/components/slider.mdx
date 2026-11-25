@@ -1,38 +1,20 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Slider
+description: A control to select a number within a range.
 source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nSlider
 ---
 
 
-# Slider
+import SliderDemo from '../../components/demos/Slider/SliderDemo.vue';
+import CodeExample from '../../components/docs/CodeExample.astro';
 
-Use a slider to select a number within a range.
+<CodeExample code="SliderDemo">
+  <SliderDemo client:only="vue" />
+</CodeExample>
 
-The installed design system package does not export `N8nSlider`, so a live demo is not available. The example below uses the API in the local design system source. It needs a package version that exports `N8nSlider`.
+## Import
 
-## Usage
-
-Import `N8nSlider` and the `SliderValue` type from `@n8n/design-system`. Bind a single-item tuple, such as `[50]`, with `v-model`. Supply a `label` and use `min-value`, `max-value`, and `step` to define the range. The default range is 0 to 100.
-
-```vue
-<script setup lang="ts">
-import { ref } from 'vue';
+```ts
 import { N8nSlider, type SliderValue } from '@n8n/design-system';
-
-const volume = ref<SliderValue>([50]);
-</script>
-
-<template>
-  <div class="slider">
-    <N8nSlider v-model="volume" label="Notification volume" :step="10" />
-  </div>
-</template>
-
-<style scoped>
-.slider {
-  width: 100%;
-  min-width: 200px;
-}
-</style>
 ```

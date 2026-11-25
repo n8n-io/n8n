@@ -1,44 +1,45 @@
 ---
 layout: ../../layouts/DocsLayout.astro
-title: Component
-cssVariables: []
+title: Component Name
+description: Describe the component in one sentence of 52 characters or fewer, ideally 48 or fewer. End with a period.
 ---
 
-/** AGENT: Create component demos and import them here **/
-import ComponentDemo from "../../components/demos/ComponentDemo/ComponentDemo.vue"
-/** AGENT: Create component demos and import them here **/
-
+import ComponentDemo from "../../components/demos/ComponentDemo/ComponentDemo.vue"; /** AGENT: Create component demos and import them here */
 import CodeExample from "../../components/docs/CodeExample.astro";
 import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
 import RefTable from "../../components/docs/RefTable.astro";
-
-# Component
-
-Describe the component in a sentence
 
 <CodeExample code="ComponentDemo">
   <ComponentDemo client:only="vue" />
 </CodeExample>
 
-## Usage
+## Import
 
-```vue
-<script setup lang="ts">
+```ts
 import { Component } from '@n8n/design-system';
-</script>
-
-<template>
-  <Component />
-</template>
 ```
 
-## Examples
+## Usage
 
-Show examples such as variants or configurations
+Give summary example of usage in a single paragraph. Show sections of examples below.
+
+### Example
+
+A single paragraph explaining the example and when/why to use it. Show don't tell on HOW to use it in code example.
+Consider `showCode = false` when there aren't relevant implementation details.
+
+<CodeExample code="ComponentDemoExample">
+  <ComponentDemoExample client:only="vue" />
+</CodeExample>
+
+## Rules
+
+Bullet list of rules using must/use/consider statements.
+Only include things we're 100% sure about.
 
 ## API reference
 
-<RefTable component="N8nComponent" cssVariables={frontmatter.cssVariables} />
+<RefTable component="N8nComponent" />
 
 <MarkdownOnly>
 
@@ -51,20 +52,6 @@ Replace `N8nComponent` in `RefTable` with the exact component export name from
 `src/data/manifest.mock.json`, such as `N8nButton`. One `RefTable` shows props,
 emits, slots, and public CSS variables. Empty groups are hidden. Do not add
 separate tables for each group.
-
-Author public CSS variables in this page's YAML frontmatter, not in the manifest.
-Set `cssVariables` to a list of entries with `name` and `description` fields, or
-use `cssVariables: []` when none are needed. For example:
-
-```yaml
-cssVariables:
-  - name: --component--color
-    description: Component text color.
-```
-
-Pass the list with `cssVariables={frontmatter.cssVariables}`. The variables table
-shows only Name and Description. Markdown export reads YAML and does not run
-expressions; this exact frontmatter reference is the supported attribute value.
 
 For a page with multiple components, add a `RefTable` for each export. Use a
 unique `id` if the same export appears more than once on the page. Pass

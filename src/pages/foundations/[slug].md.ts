@@ -1,35 +1,21 @@
-import type { APIRoute, GetStaticPaths, InferGetStaticPropsType } from "astro";
-import { componentMarkdown } from "../../lib/component-markdown";
-
-const pages = import.meta.glob<string>("./*.mdx", {
-  query: "?raw",
-  import: "default",
-});
+import type { APIRoute, GetStaticPaths } from "astro";
+import { listPages } from "../../lib/docs-files.ts";
+import { getPageMarkdown } from "../../lib/docs-markdown.ts";
 
 /** Publish Markdown only for known, public foundation pages. */
-export const getStaticPaths = (async function getStaticPaths() {
-  const paths = [];
-
-  for (const [path, load] of Object.entries(pages)) {
-    const name = path.slice(2, -4);
-
-    if (name.startsWith("_")) {
-      continue;
-    }
-
-    paths.push({ params: { slug: name }, props: { source: await load() } });
-  }
-
-  return paths;
+export const getStaticPaths = (function getStaticPaths() {
+  return listPages("foundations").map(({ slug }) => ({ params: { slug } }));
 }) satisfies GetStaticPaths;
 
-type Props = InferGetStaticPropsType<typeof getStaticPaths>;
+/** Serve the same Markdown in development, static builds, and the CLI. */
+export const GET: APIRoute = function GET({ params }) {
+  const markdown = getPageMarkdown("foundations", params.slug ?? "");
 
-/** Serve the same Markdown in development and static builds. */
-export const GET: APIRoute<Props> = function GET({ props }) {
-  return new Response(componentMarkdown(
-    props.source.replace(/<(?:ColourDemo|ColourDemoSmall|MotionExamples|RadiusDemo|ShadowDemo|TypeDemo)\b[^>]*\/>/g, ""),
-  ), {
+  if (markdown === undefined) {
+    return new Response(null, { status: 404 });
+  }
+
+  return new Response(markdown, {
     headers: { "Content-Type": "text/markdown; charset=utf-8" },
   });
 };

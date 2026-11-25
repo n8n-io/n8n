@@ -25,7 +25,9 @@ const { colours, label } = Astro.props;
   ))}
 </ul>
 
-<style>
+<style lang="scss">
+  @use "@n8n/design-system/css/mixins/utils.scss" as utils;
+
   .colour-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -73,7 +75,7 @@ const { colours, label } = Astro.props;
   .colour-token {
     color: var(--text-color--subtle);
     font-family: var(--font-family--monospace);
-    white-space: nowrap;
+    @include utils.utils-ellipsis;
   }
 
   @media (min-width: 40rem) {

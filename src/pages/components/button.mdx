@@ -1,6 +1,7 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Button
+description: A clickable element to trigger an action.
 cssVariables:
   - name: --button--color--background
     description: Button background color.
@@ -17,44 +18,40 @@ source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/desig
 
 import ButtonDemo from "../../components/demos/Button/ButtonDemo.vue";
 import ButtonDemoVariants from "../../components/demos/Button/ButtonDemoVariants.vue";
+import ButtonDemoLink from "../../components/demos/Button/ButtonDemoLink.vue";
 import ButtonDemoSizes from "../../components/demos/Button/ButtonDemoSizes.vue";
-import ButtonDemoWithIcon from "../../components/demos/Button/ButtonDemoWithIcon.vue";
-import ButtonDemoIconOnly from "../../components/demos/Button/ButtonDemoIconOnly.vue";
 import ButtonDemoLoading from "../../components/demos/Button/ButtonDemoLoading.vue";
 import CodeExample from "../../components/docs/CodeExample.astro";
 import RefTable from "../../components/docs/RefTable.astro";
-
-# Button
-
-Use a button to start an action. Give it a short label that explains the result.
 
 <CodeExample code="ButtonDemo">
   <ButtonDemo client:only="vue" />
 </CodeExample>
 
+## Import
+
+```ts
+import { N8nButton } from "@n8n/design-system";
+```
+
 ## Usage
 
-```vue
-<script setup lang="ts">
-import { N8nButton } from '@n8n/design-system';
-</script>
-
-<template>
-  <N8nButton variant="brand" label="Run workflow" />
-</template>
-```
+Use a button to trigger an action, such as saving a workflow.
+Use `brand` for the main action and a less prominent variant for secondary actions.
+For icon-only actions, use [Icon Button](/components/icon-button/).
 
 ## Examples
 
 ### Variants
 
-Use `brand` for the main action on a page.
+Use `brand` for the main action and a less prominent variant for secondary actions.
+Use `destructive` for actions that delete data or cause permanent loss.
 
 <CodeExample code="ButtonDemoVariants">
   <ButtonDemoVariants client:only="vue" />
 </CodeExample>
 
-## Sizes
+### Sizes
 
 Choose a size that fits the surrounding controls.
 
@@ -62,29 +59,34 @@ Choose a size that fits the surrounding controls.
   <ButtonDemoSizes client:only="vue" />
 </CodeExample>
 
-## With icon
+### Button as link
 
-Use an icon to help explain the action.
+Set `href` to navigate to a page with the appearance of a button.
+Use a regular text link when navigation does not need this emphasis.
 
-<CodeExample code="ButtonDemoWithIcon">
-  <ButtonDemoWithIcon client:only="vue" />
+<CodeExample code="ButtonDemoLink">
+  <ButtonDemoLink client:only="vue" />
 </CodeExample>
 
-### Icon only
-
-Give icon-only buttons an accessible label with `aria-label`.
-
-<CodeExample code="ButtonDemoIconOnly">
-  <ButtonDemoIconOnly client:only="vue" />
-</CodeExample>
-
-## Loading
+### Loading state
 
 Use `loading` while an action is in progress.
 
 <CodeExample code="ButtonDemoLoading">
   <ButtonDemoLoading client:only="vue" />
 </CodeExample>
+
+## Rules
+
+- **Must** give each button a clear action label, such as “Save workflow”, not “OK”.
+- **Must** set `type="submit"` on `N8nButton` for it to submit a form. Unlike the native `button` element, it does not act as a submit button by default.
+- **Must** use a link for navigation, not `N8nButton`. The component enforces button semantics: `role="button"`, keyboard interaction, and disabled state. Do not use a click handler to replace a link.
+- **Use** one main action per task area. Keep secondary actions less prominent.
+- **Use** consistent labels and placement for the same action across the product.
+- **Use** destructive styling only for actions that delete data or cause permanent loss.
+- **Must** explain why an action is unavailable in nearby text when the reason is not clear.
+- **Consider** confirmation for actions that cannot be undone, or offer undo when possible.
+- **Consider** a text link instead of a button for low-priority navigation.
 
 ## API reference
 

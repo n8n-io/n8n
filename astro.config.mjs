@@ -4,8 +4,9 @@ import { unified } from '@astrojs/markdown-remark';
 import vue from '@astrojs/vue';
 
 import remarkCodeBlock from './src/plugins/remark-code-block.mjs';
+import remarkHeadings from './src/plugins/remark-headings.mjs';
 
 export default defineConfig({
-  markdown: { processor: unified({ remarkPlugins: [remarkCodeBlock] }) },
+  markdown: { processor: unified({ remarkPlugins: [remarkCodeBlock, remarkHeadings] }) },
   integrations: [mdx(), vue()],
 });

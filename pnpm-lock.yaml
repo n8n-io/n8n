@@ -176,8 +176,8 @@ importers:
         specifier: ^7.1.1
         version: 7.1.1(astro@7.4.1(@astrojs/markdown-remark@7.3.4)(sass@1.106.0)(yaml@2.9.1))(sass@1.106.0)(vue@3.5.44(typescript@6.0.3))(yaml@2.9.1)
       '@n8n/design-system':
-        specifier: beta
-        version: 2.44.0(@floating-ui/dom@1.8.0)(@tiptap/extension-list@3.30.5(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5))(@tiptap/extensions@3.30.5(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5))(@vue/language-core@3.3.13)(debug@4.4.3)(typescript@6.0.3)(vue-router@4.6.4(vue@3.5.44(typescript@6.0.3)))(vue@3.5.44(typescript@6.0.3))(zod@3.25.76)
+        specifier: 2.45.0
+        version: 2.45.0(@floating-ui/dom@1.8.0)(@tiptap/extension-list@3.30.5(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5))(@tiptap/extensions@3.30.5(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5))(@vue/language-core@3.3.13)(debug@4.4.3)(typescript@6.0.3)(vue-router@4.6.4(vue@3.5.44(typescript@6.0.3)))(vue@3.5.44(typescript@6.0.3))(zod@3.25.76)
       '@vue/language-core':
         specifier: ^3.3.13
         version: 3.3.13
@@ -884,52 +884,52 @@ packages:
   '@mdx-js/mdx@3.1.1':
     resolution: {integrity: sha512-f6ZO2ifpwAQIpzGWaBQT2TXxPv6z3RBzQKpVftEWN78Vl/YweF1uwussDx8ECAXVtr3Rs89fKyG9YlzUs9DyGQ==}
 
-  '@n8n/api-types@1.45.0':
-    resolution: {integrity: sha512-yrYnt6cvGScSoqeJ3ze+aNeBr4p0VmIMYXBfpZeYwMGmg1eUdFclfKwhL2Peq+37lu11zkcgs8SFkH5YHagIQg==}
+  '@n8n/api-types@1.46.0':
+    resolution: {integrity: sha512-/VrIEmbHH0thVVtOAKsSWGQeIv5lvpXWqU72DO6HEYtZQ6ElOLMsFda5Qe8uR/SAcRhyCI7TnA06wWuge39dMA==}
     peerDependencies:
       zod: 3.25.76
 
-  '@n8n/composables@1.35.0':
-    resolution: {integrity: sha512-9/628RKpTk0VbqIsWL2tSW9D/RJwCkl3MMW4TY/nvms6S11XKIDZgLGddAVt4/satjDPk2HA942XMKNQbaUVfg==}
+  '@n8n/composables@1.36.0':
+    resolution: {integrity: sha512-NknkSUCVM3xFdIYGXQIYdFi9KCg1dZNMbL4XWiFe9FhDZL6WuYtstocOPHP+SZ/sKHlvNqyf0vflOg9KCwQShw==}
 
-  '@n8n/constants@0.43.0':
-    resolution: {integrity: sha512-TuJE6ocBGW5TEnXIbDzTpidvMhH5/XdxaDwcQVzZb41wFjWRiiWB1CZ4BkNYI60A10rwQBGmh/y4kXVYx2LiHA==}
+  '@n8n/constants@0.44.0':
+    resolution: {integrity: sha512-d4sjnso/t3y7BZ34O4bCQkuVuNTia1uPvjpiALB0qkAY0CDzAvl2VXlDGsnXN+AYPqb4vlLbLTPFB+DUQb8A6A==}
 
-  '@n8n/design-system@2.44.0':
-    resolution: {integrity: sha512-4kqscEVB+vMEGV0884iSSBBXjmqX8MROQ9wFohB1GMJf+RK2BMHv2q/mL/3tfFt3TXnNzIhS2hVy5wwyr4si1A==}
+  '@n8n/design-system@2.45.0':
+    resolution: {integrity: sha512-UG89OH3MF8ItLy9aDARyNVXyYYUERPrz7wnI+kGQzpElXv3DwhC7372ng//viMFemwGUvbNOzufv2KOJvJeRug==}
     peerDependencies:
       '@vue/language-core': ^3.3.11
       vue: ^3.5.13
       vue-router: ^4.5.0
 
-  '@n8n/errors@0.15.0':
-    resolution: {integrity: sha512-hLg8/m2Ohs8yTUUh+1UuFFC1+Q4j06HolSoWRQIIobyf9T40xoG5beltEFYrij/psl2Lub41SVV2QTzPROiEOg==}
+  '@n8n/errors@0.16.0':
+    resolution: {integrity: sha512-dxL4cGkK2Iluqbcv0Wkld/H21G/JE7J5wCeAAZtbg7yyP0NSvXxIwiwuOoeGrf7qeH7cz4n6Z790gGPh1Gp/cQ==}
 
-  '@n8n/expression-runtime@0.36.0':
-    resolution: {integrity: sha512-ssrfcxvgURl6Xbi4sh2hnonw7dgelYH0/nsW2aHWNern3t05/w16IvDQfWxQ/hfrYs/6soesEioYJ6/oNPx5Nw==}
+  '@n8n/expression-runtime@0.37.0':
+    resolution: {integrity: sha512-8luYQdcBjyTZfGkzzl9oHDMlcGwgoFTqfIxgoaojxsrY3mcT/oel0biJDRDO4aJIjoIeRreMTs0dbeJhz67MOA==}
 
-  '@n8n/frontend-constants@0.11.0':
-    resolution: {integrity: sha512-HtnyY5VnFClUxqFipJXFpbe/i7by8B4vKEFPfr7T4hTXiKWWHViTKiJA65gFEyCEz/uK6MoF+EleZmZQd0ZeVQ==}
+  '@n8n/frontend-constants@0.12.0':
+    resolution: {integrity: sha512-gt9rNC/VDL06iZtI1H7m53Kcp+Xq6Yk8xvKHhEJ4ZaL7uR1Y4kFpiScGIqY4x7zHgzszGjQ59XLqQSch8TefLg==}
 
   '@n8n/frontend-utils@0.4.0':
     resolution: {integrity: sha512-j8gdB46boFpa7x8lDtwFYyUuvVUKFNiWRvgdIlZZauMtSoEndD76HieBp2RJoFhpfUyF+IeBl/YlpsbXWFXoqg==}
 
-  '@n8n/i18n@2.45.0':
-    resolution: {integrity: sha512-poMSu8/keCeHGhu50wcc/LXa9GzGXqiiLmv6Jd05SpAF6DJA/kjlxIyZEWAw6qcspzj1aglvOZwSrrkVl4sZxQ==}
+  '@n8n/i18n@2.46.0':
+    resolution: {integrity: sha512-GyelHj01eMpY0D69dFKYfkLvT5n/f4tsFNoVBvleLEzO/C5+jWenPiPzqCMduaAfDT3ZmPJtdSpSeGeqzHJLuA==}
 
-  '@n8n/inbound-auth@0.4.0':
-    resolution: {integrity: sha512-oqWUqw2UJ78RFkMr0xYQ6Dw2sIrENgSegkrz5zDEZj954hWMjewRLBK6W9WrNXU+53Dca2fTIZ5UL9lvw6RNtw==}
+  '@n8n/inbound-auth@0.5.0':
+    resolution: {integrity: sha512-Nfq1J2VP5yEsHSrl8vfdLQnNoT52JlvYJO2bZFmNCl6bVL7DbHht3LBpT/hw4/YGCg/F6qIW+eriEgrACDR3NA==}
     peerDependencies:
       zod: 3.25.76
 
-  '@n8n/permissions@0.82.0':
-    resolution: {integrity: sha512-TJ9o5expcrIgWNCBv2hUjLg5+LfnhBwXyyWlpPVckVO+5RefLme3ogUB7VD+G44q5KeQrf6/FE5wqWr+48SGAQ==}
+  '@n8n/permissions@0.83.0':
+    resolution: {integrity: sha512-zkJBU89Ed47d8aEhoebcF4krIJQoDa1Rw6u4//piBsgy88Rnp0+wYlpKKnsSfEcIVHXke7wz0fjeu4EEkMxPpQ==}
 
   '@n8n/tournament@1.15.0':
     resolution: {integrity: sha512-9A69AFTsomVU0xQli7Bam89XpvQhTH8DbtpGBfJCoEPUNeMWlh59WpOw+oLEBA1W7lifyfkiJSLeUQxYArT2aA==}
 
-  '@n8n/utils@1.52.0':
-    resolution: {integrity: sha512-3stNMFnfx19jNBnyi2pNyZFV39zbZ6CPkPM7HbzYTxu0ZdDZrIH+63R0VabOIbGmSxkuqd8mH776zBc8Hmmtvg==}
+  '@n8n/utils@1.53.0':
+    resolution: {integrity: sha512-/lqrOEPK9k2gFd/bL3fd228v8thPJwgpZfBxlKy1cm1qlpHyMVukNx3JqvtQ1ACgwLUeM1vI4WfX25BBE+I2Wg==}
 
   '@n8n_io/ai-assistant-sdk@1.27.0':
     resolution: {integrity: sha512-xCELByG49K24I1rVx6o3FueAH1+cu66d7ojoQepkbfsphIK0HLZisTCZ3/MmgtZUjvXMUI0Ekg46NWHvMMcJtQ==}
@@ -3066,8 +3066,8 @@ packages:
   muggle-string@0.4.1:
     resolution: {integrity: sha512-VNTrAak/KhO2i8dqqnqnAHOa3cYBwXEZe9h+D5h/1ZqFSTEFHdM65lR7RoIqq3tBBYavsOXV84NoHXZ0AkPyqQ==}
 
-  n8n-workflow@2.45.0:
-    resolution: {integrity: sha512-kWjzon26gWkewzoVLg0Ptx9isMBJ53jB/4V4o0e6l/i+/nefwj3jDU80pJhLGe78FYcZVkaiT7sQFgx0gAQ34Q==}
+  n8n-workflow@2.46.0:
+    resolution: {integrity: sha512-VnGEavGp/VYKnCbbLHAbrPr2RrF4c5NJj3CJNB6+AKoHUXiFzlvwDNRpxQD2/D2xa+akjT73HU4KpN4+9SFiCg==}
     peerDependencies:
       zod: 3.25.76
 
@@ -3438,8 +3438,8 @@ packages:
   safer-buffer@2.1.2:
     resolution: {integrity: sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg==}
 
-  sanitize-html@2.17.7:
-    resolution: {integrity: sha512-PGtEkc9cbnedU3s9TmzDbpsZ8w086g/0Q8k8/oIO1NLNU3i5k9yn835CrjJSajp1KMmkisbO1qPXxNKO3welAg==}
+  sanitize-html@2.18.0:
+    resolution: {integrity: sha512-CvY+PV+NBhxe3BnjFI5f//vEDKLULm9OlZArso7gdgVsWvanBuq9PNDx+/2llfL+8XFYa/UNBxvqRBg3TWU2Ug==}
     engines: {node: '>=22.12.0'}
 
   sass@1.106.0:
@@ -4840,14 +4840,14 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@n8n/api-types@1.45.0(debug@4.4.3)(zod@3.25.76)':
+  '@n8n/api-types@1.46.0(debug@4.4.3)(zod@3.25.76)':
     dependencies:
       '@asteasolutions/zod-to-openapi': 7.3.4(zod@3.25.76)
-      '@n8n/inbound-auth': 0.4.0(debug@4.4.3)(zod@3.25.76)
-      '@n8n/permissions': 0.82.0
-      '@n8n/utils': 1.52.0
+      '@n8n/inbound-auth': 0.5.0(debug@4.4.3)(zod@3.25.76)
+      '@n8n/permissions': 0.83.0
+      '@n8n/utils': 1.53.0
       '@n8n_io/ai-assistant-sdk': 1.27.0
-      n8n-workflow: 2.45.0(debug@4.4.3)(zod@3.25.76)
+      n8n-workflow: 2.46.0(debug@4.4.3)(zod@3.25.76)
       validator: 13.15.26
       xss: 1.0.15
       zod: 3.25.76
@@ -4855,15 +4855,15 @@ snapshots:
       - debug
       - supports-color
 
-  '@n8n/composables@1.35.0(debug@4.4.3)(typescript@6.0.3)(zod@3.25.76)':
+  '@n8n/composables@1.36.0(debug@4.4.3)(typescript@6.0.3)(zod@3.25.76)':
     dependencies:
-      '@n8n/api-types': 1.45.0(debug@4.4.3)(zod@3.25.76)
-      '@n8n/frontend-constants': 0.11.0
+      '@n8n/api-types': 1.46.0(debug@4.4.3)(zod@3.25.76)
+      '@n8n/frontend-constants': 0.12.0
       '@n8n/frontend-utils': 0.4.0(typescript@6.0.3)
-      '@n8n/i18n': 2.45.0(debug@4.4.3)(typescript@6.0.3)(zod@3.25.76)
+      '@n8n/i18n': 2.46.0(debug@4.4.3)(typescript@6.0.3)(zod@3.25.76)
       '@vueuse/core': 14.4.0(vue@3.5.44(typescript@6.0.3))
       lodash: 4.18.1
-      n8n-workflow: 2.45.0(debug@4.4.3)(zod@3.25.76)
+      n8n-workflow: 2.46.0(debug@4.4.3)(zod@3.25.76)
       vue: 3.5.44(typescript@6.0.3)
       vue-router: 4.6.4(vue@3.5.44(typescript@6.0.3))
     transitivePeerDependencies:
@@ -4872,14 +4872,14 @@ snapshots:
       - typescript
       - zod
 
-  '@n8n/constants@0.43.0': {}
+  '@n8n/constants@0.44.0': {}
 
-  '@n8n/design-system@2.44.0(@floating-ui/dom@1.8.0)(@tiptap/extension-list@3.30.5(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5))(@tiptap/extensions@3.30.5(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5))(@vue/language-core@3.3.13)(debug@4.4.3)(typescript@6.0.3)(vue-router@4.6.4(vue@3.5.44(typescript@6.0.3)))(vue@3.5.44(typescript@6.0.3))(zod@3.25.76)':
+  '@n8n/design-system@2.45.0(@floating-ui/dom@1.8.0)(@tiptap/extension-list@3.30.5(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5))(@tiptap/extensions@3.30.5(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5))(@vue/language-core@3.3.13)(debug@4.4.3)(typescript@6.0.3)(vue-router@4.6.4(vue@3.5.44(typescript@6.0.3)))(vue@3.5.44(typescript@6.0.3))(zod@3.25.76)':
     dependencies:
       '@internationalized/date': 3.12.4
-      '@n8n/composables': 1.35.0(debug@4.4.3)(typescript@6.0.3)(zod@3.25.76)
+      '@n8n/composables': 1.36.0(debug@4.4.3)(typescript@6.0.3)(zod@3.25.76)
       '@n8n/frontend-utils': 0.4.0(typescript@6.0.3)
-      '@n8n/utils': 1.52.0
+      '@n8n/utils': 1.53.0
       '@tanstack/vue-table': 8.21.3(vue@3.5.44(typescript@6.0.3))
       '@tiptap/core': 3.30.5(@tiptap/pm@3.30.5)
       '@tiptap/extension-link': 3.30.5(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)
@@ -4909,7 +4909,7 @@ snapshots:
       markdown-it-task-lists: 2.1.1
       parse-diff: 0.11.1
       reka-ui: 2.11.0(vue@3.5.44(typescript@6.0.3))
-      sanitize-html: 2.17.7
+      sanitize-html: 2.18.0
       timeago.js: 4.0.2
       vue: 3.5.44(typescript@6.0.3)
       vue-boring-avatars: 1.4.0
@@ -4925,15 +4925,15 @@ snapshots:
       - typescript
       - zod
 
-  '@n8n/errors@0.15.0':
+  '@n8n/errors@0.16.0':
     dependencies:
       callsites: 3.1.0
 
-  '@n8n/expression-runtime@0.36.0':
+  '@n8n/expression-runtime@0.37.0':
     dependencies:
-      '@n8n/errors': 0.15.0
+      '@n8n/errors': 0.16.0
       '@n8n/tournament': 1.15.0
-      '@n8n/utils': 1.52.0
+      '@n8n/utils': 1.53.0
       isolated-vm: 7.0.1
       jmespath: 0.16.0
       js-base64: 3.7.8
@@ -4946,7 +4946,7 @@ snapshots:
       transliteration: 2.3.5
       zod: 3.25.76
 
-  '@n8n/frontend-constants@0.11.0': {}
+  '@n8n/frontend-constants@0.12.0': {}
 
   '@n8n/frontend-utils@0.4.0(typescript@6.0.3)':
     dependencies:
@@ -4955,9 +4955,9 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@n8n/i18n@2.45.0(debug@4.4.3)(typescript@6.0.3)(zod@3.25.76)':
+  '@n8n/i18n@2.46.0(debug@4.4.3)(typescript@6.0.3)(zod@3.25.76)':
     dependencies:
-      n8n-workflow: 2.45.0(debug@4.4.3)(zod@3.25.76)
+      n8n-workflow: 2.46.0(debug@4.4.3)(zod@3.25.76)
       vue: 3.5.44(typescript@6.0.3)
       vue-i18n: 11.4.16(vue@3.5.44(typescript@6.0.3))
     transitivePeerDependencies:
@@ -4966,16 +4966,16 @@ snapshots:
       - typescript
       - zod
 
-  '@n8n/inbound-auth@0.4.0(debug@4.4.3)(zod@3.25.76)':
+  '@n8n/inbound-auth@0.5.0(debug@4.4.3)(zod@3.25.76)':
     dependencies:
-      '@n8n/permissions': 0.82.0
-      n8n-workflow: 2.45.0(debug@4.4.3)(zod@3.25.76)
+      '@n8n/permissions': 0.83.0
+      n8n-workflow: 2.46.0(debug@4.4.3)(zod@3.25.76)
       zod: 3.25.76
     transitivePeerDependencies:
       - debug
       - supports-color
 
-  '@n8n/permissions@0.82.0':
+  '@n8n/permissions@0.83.0':
     dependencies:
       zod: 3.25.76
 
@@ -4985,9 +4985,10 @@ snapshots:
       esprima-next: 5.8.4
       recast: 0.22.0
 
-  '@n8n/utils@1.52.0':
+  '@n8n/utils@1.53.0':
     dependencies:
-      '@n8n/constants': 0.43.0
+      '@n8n/constants': 0.44.0
+      jssha: 3.3.1
       nanoid: 3.3.18
       semver: 7.7.3
 
@@ -7366,14 +7367,14 @@ snapshots:
 
   muggle-string@0.4.1: {}
 
-  n8n-workflow@2.45.0(debug@4.4.3)(zod@3.25.76):
+  n8n-workflow@2.46.0(debug@4.4.3)(zod@3.25.76):
     dependencies:
       '@codemirror/autocomplete': 6.20.0
-      '@n8n/constants': 0.43.0
-      '@n8n/errors': 0.15.0
-      '@n8n/expression-runtime': 0.36.0
+      '@n8n/constants': 0.44.0
+      '@n8n/errors': 0.16.0
+      '@n8n/expression-runtime': 0.37.0
       '@n8n/tournament': 1.15.0
-      '@n8n/utils': 1.52.0
+      '@n8n/utils': 1.53.0
       ast-types: 0.16.1
       axios: 1.20.0(debug@4.4.3)
       esprima-next: 5.8.4
@@ -7896,7 +7897,7 @@ snapshots:
 
   safer-buffer@2.1.2: {}
 
-  sanitize-html@2.17.7:
+  sanitize-html@2.18.0:
     dependencies:
       deepmerge: 4.3.1
       escape-string-regexp: 4.0.0

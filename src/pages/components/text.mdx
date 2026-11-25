@@ -1,34 +1,21 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Text
+description: Text with consistent styles and typography.
 source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nText
 ---
 
 import TextDemo from "../../components/demos/Text/TextDemo.vue";
 import CodeExample from "../../components/docs/CodeExample.astro";
 
-# Text
-
-Use text to show labels, descriptions, and status messages with consistent typography.
-
 <CodeExample code="TextDemo">
   <TextDemo client:only="vue" />
 </CodeExample>
 
-## Usage
+## Import
 
-Put the text in the default slot. Use `size` to set its size, `bold` for emphasis, and `color` to set its color.
-
-```vue
-<script setup lang="ts">
+```ts
 import { N8nText } from "@n8n/design-system";
-</script>
-
-<template>
-  <N8nText tag="p" size="medium">
-    Connect your apps and automate a task.
-  </N8nText>
-</template>
 ```
 
 ## Examples

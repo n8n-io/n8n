@@ -2,6 +2,7 @@
 import {
   N8nButton,
   N8nDropdownMenu,
+  N8nKeyboardShortcut,
   N8nTooltip,
   type DropdownMenuItemProps,
 } from "@n8n/design-system";
@@ -124,7 +125,12 @@ onUnmounted(() => {
 <template>
   <N8nDropdownMenu :items="options" placement="bottom-end" @select="setTheme">
     <template #trigger>
-      <N8nTooltip content="Theme (D)" placement="bottom" as-child>
+      <N8nTooltip placement="bottom" as-child>
+        <template #content>
+          <span class="tooltip-content">
+            Theme <N8nKeyboardShortcut :keys="['D']" />
+          </span>
+        </template>
         <N8nButton
           :icon="icons[theme]"
           icon-only
@@ -136,3 +142,12 @@ onUnmounted(() => {
     </template>
   </N8nDropdownMenu>
 </template>
+
+<style scoped>
+.tooltip-content {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--spacing--2xs);
+}
+</style>

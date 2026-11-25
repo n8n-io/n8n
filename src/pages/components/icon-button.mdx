@@ -1,0 +1,84 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Icon Button
+description: A clickable icon that triggers an action.
+cssVariables: []
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nIconButton
+---
+
+import IconButtonDemo from "../../components/demos/IconButton/IconButtonDemo.vue";
+import IconButtonDemoSizes from "../../components/demos/IconButton/IconButtonDemoSizes.vue";
+import IconButtonDemoStates from "../../components/demos/IconButton/IconButtonDemoStates.vue";
+import IconButtonDemoLabelledAlternative from "../../components/demos/IconButton/IconButtonDemoLabelledAlternative.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+
+<CodeExample code="IconButtonDemo">
+  <IconButtonDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nIconButton, N8nTooltip } from "@n8n/design-system";
+```
+
+## Usage
+
+Set the required `icon` prop and give the button a short, action-based `aria-label`.
+Use a tooltip with the same action name. `N8nIconButton` already sets `iconOnly` to `true`.
+
+Use icon buttons for secondary actions in toolbars, table rows, and other compact controls.
+Examples include close, edit, search, settings, copy, and more actions.
+
+### Sizes
+
+These examples show `small`, `medium`, and `large`, from left to right.
+Choose a size that fits nearby controls without making the target difficult to select.
+
+<CodeExample code="IconButtonDemoSizes">
+  <IconButtonDemoSizes client:only="vue" />
+</CodeExample>
+
+### Interaction states
+
+Use `loading` while an action is in progress and `disabled` when it is unavailable.
+The examples show the default, loading, and disabled states.
+Hover over the first button or focus it with the keyboard to see its interaction states.
+Do not rely on a disabled button's tooltip to explain why an action is unavailable; provide visible text when needed.
+
+<CodeExample code="IconButtonDemoStates" showCode={false}>
+  <IconButtonDemoStates client:only="vue" />
+</CodeExample>
+
+### When a visible label is better
+
+A product-specific AI action needs a visible label. Use `N8nButton` instead of an icon button.
+A tooltip cannot make an unfamiliar icon clear before interaction.
+
+<CodeExample code="IconButtonDemoLabelledAlternative" showCode={false}>
+  <IconButtonDemoLabelledAlternative client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** use a familiar icon with one clear meaning in its context.
+- **Must** give every icon button an accessible label. Describe the action, such as
+  “Delete workflow”, not the image, such as “Trash icon”.
+- **Consider** a tooltip that shows the same action name on hover and keyboard
+  focus. A tooltip must not be the only accessible label.
+- **Use** a text button, or an icon with visible text, for primary actions,
+  unfamiliar actions, or actions that could be misunderstood.
+- **Use** the same icon for the same action. Use the horizontal `ellipsis` icon
+  for more actions, not the vertical variant.
+- **Must** keep related controls together and keep their order consistent.
+- **Consider** an action menu instead of a row of unfamiliar icons.
+- **Must** keep keyboard focus visible. Do not remove the component's focus treatment.
+- **Use** a hit area that is easy to target. Do not shrink the button to the size
+  of its icon.
+- **Use** the established destructive treatment for delete actions, with
+  confirmation when required.
+
+## API reference
+
+<RefTable component="N8nIconButton" cssVariables={frontmatter.cssVariables} />

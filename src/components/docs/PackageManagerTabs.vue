@@ -1,9 +1,58 @@
 <script setup lang="ts">
-import { ref, useId } from "vue";
+import { onMounted, onUnmounted, ref, useId } from "vue";
 
 const managers = ["pnpm", "npm", "yarn", "bun"] as const;
 const selected = ref<(typeof managers)[number]>("pnpm");
 const id = useId();
+const storageKey = "n8n-docs-package-manager";
+const changeEvent = "n8n-docs-package-manager-change";
+
+function selectManager(manager: (typeof managers)[number]) {
+  selected.value = manager;
+
+  try {
+    localStorage.setItem(storageKey, manager);
+  } catch {
+    /** Keep tabs usable when browser storage is blocked. */
+  }
+
+  window.dispatchEvent(new CustomEvent(changeEvent, { detail: manager }));
+}
+
+function applyManager(value: unknown) {
+  const manager = managers.find((manager) => manager === value);
+  if (manager) {
+    selected.value = manager;
+  }
+}
+
+function handleManagerChange(event: Event) {
+  if (event instanceof CustomEvent) {
+    applyManager(event.detail);
+  }
+}
+
+function handleStorage(event: StorageEvent) {
+  if (event.key === storageKey) {
+    applyManager(event.newValue);
+  }
+}
+
+onMounted(() => {
+  window.addEventListener(changeEvent, handleManagerChange);
+  window.addEventListener("storage", handleStorage);
+
+  try {
+    applyManager(localStorage.getItem(storageKey));
+  } catch {
+    /** Use the default when browser storage is blocked. */
+  }
+});
+
+onUnmounted(() => {
+  window.removeEventListener(changeEvent, handleManagerChange);
+  window.removeEventListener("storage", handleStorage);
+});
 
 function handleKeydown(event: KeyboardEvent, index: number) {
   let next = index;
@@ -26,7 +75,7 @@ function handleKeydown(event: KeyboardEvent, index: number) {
   event.preventDefault();
   const manager = managers[next];
   if (manager) {
-    selected.value = manager;
+    selectManager(manager);
     if (event.currentTarget instanceof HTMLElement) {
       event.currentTarget.parentElement
         ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
@@ -48,7 +97,7 @@ function handleKeydown(event: KeyboardEvent, index: number) {
         :aria-controls="`${id}-${manager}-panel`"
         :aria-selected="selected === manager"
         :tabindex="selected === manager ? 0 : -1"
-        @click="selected = manager"
+        @click="selectManager(manager)"
         @keydown="handleKeydown($event, index)"
       >
         {{ manager }}
@@ -85,6 +134,7 @@ function handleKeydown(event: KeyboardEvent, index: number) {
   gap: 1px;
   overflow-x: auto;
   border-bottom: 1px solid var(--border-color--subtle);
+  background-color: var(--background--subtle);
 
   button {
     display: flex;

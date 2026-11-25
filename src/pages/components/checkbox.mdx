@@ -1,31 +1,19 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Checkbox
+description: A control to select or clear an option.
 source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/v2/components/Checkbox
 ---
 
 import CheckboxDemo from "../../components/demos/Checkbox/CheckboxDemo.vue";
 import CodeExample from "../../components/docs/CodeExample.astro";
 
-# Checkbox
-
-Use a checkbox to turn an optional setting on or off.
-
 <CodeExample code="CheckboxDemo">
   <CheckboxDemo client:only="vue" />
 </CodeExample>
 
-## Usage
+## Import
 
-```vue
-<script setup lang="ts">
-import { ref } from 'vue';
+```ts
 import { N8nCheckbox } from '@n8n/design-system';
-
-const notify = ref(false);
-</script>
-
-<template>
-  <N8nCheckbox v-model="notify" label="Send an email when the workflow fails" />
-</template>
 ```

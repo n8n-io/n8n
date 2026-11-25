@@ -1,37 +1,19 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Dialog
+description: A modal overlay that makes content below inert.
 source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nDialog
 ---
 
 import DialogDemo from "../../components/demos/Dialog/DialogDemo.vue";
 import CodeExample from "../../components/docs/CodeExample.astro";
 
-# Dialog
-
-Show related information in a dialog without leaving the page.
-
 <CodeExample code="DialogDemo">
   <DialogDemo client:only="vue" />
 </CodeExample>
 
-## Usage
+## Import
 
-```vue
-<script setup lang="ts">
-import { ref } from 'vue';
+```ts
 import { N8nButton, N8nDialog, N8nDialogDescription, N8nDialogFooter } from '@n8n/design-system';
-
-const open = ref(false);
-</script>
-
-<template>
-  <N8nButton label="View workflow details" @click="open = true" />
-  <N8nDialog v-model:open="open" header="Workflow details" size="medium">
-    <N8nDialogDescription>This workflow sends a daily sales report to your team.</N8nDialogDescription>
-    <N8nDialogFooter>
-      <N8nButton label="Done" @click="open = false" />
-    </N8nDialogFooter>
-  </N8nDialog>
-</template>
 ```

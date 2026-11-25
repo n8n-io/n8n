@@ -3,6 +3,7 @@
   "include": [
     ".astro/types.d.ts",
     "src/**/*",
+    "scripts/**/*",
     "astro.config.mjs"
   ],
   "exclude": [

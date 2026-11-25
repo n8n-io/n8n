@@ -142,6 +142,11 @@ main {
       overflow-wrap: break-word;
     }
 
+    &:where(p:first-of-type) {
+      text-wrap: pretty;
+      max-width: 52ch;
+    }
+
     &:where(h1, h2, h3, h4, h5, h6) {
       margin-block: var(--docs-flow) 0;
       font-family: var(--font-family);

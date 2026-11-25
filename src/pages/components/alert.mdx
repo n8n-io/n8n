@@ -1,35 +1,19 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Alert
+description: A message with important context or feedback.
 source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nAlert
 ---
 
 import AlertDemo from "../../components/demos/Alert/AlertDemo.vue";
 import CodeExample from "../../components/docs/CodeExample.astro";
 
-# Alert
-
-Show a contextual message and explain what the user can do next.
-
 <CodeExample code="AlertDemo">
   <AlertDemo client:only="vue" />
 </CodeExample>
 
-## Usage
+## Import
 
-```vue
-<script setup lang="ts">
+```ts
 import { N8nAlert } from "@n8n/design-system";
-</script>
-
-<template>
-  <N8nAlert
-    type="info"
-    title="Workflow is inactive"
-    description="Activate this workflow to run it on schedule. You can still run it manually."
-    :show-icon="true"
-  />
-</template>
 ```
-
-Set `type` to `info`, `success`, `warning`, or `error`. Use `title` for a short summary and `description` for supporting details. Set `show-icon` to help identify the message type without color alone.

@@ -45,6 +45,41 @@ const groups = getReferenceGroups(component, cssVariables);
   ))}
 </div>
 
+<script>
+  function initializeTableScrollMasks() {
+    const controller = new AbortController();
+    const observer = new ResizeObserver(updateMasks);
+    const regions = document.querySelectorAll('.ref-table .table-scroll');
+
+    function updateMasks() {
+      for (const region of regions) {
+        region.classList.toggle(
+          'has-overflow-bottom',
+          region.scrollHeight - region.clientHeight - region.scrollTop > 1,
+        );
+      }
+    }
+
+    for (const region of regions) {
+      observer.observe(region);
+      const table = region.querySelector('table');
+      if (table) observer.observe(table);
+      region.addEventListener('scroll', updateMasks, {
+        passive: true,
+        signal: controller.signal,
+      });
+    }
+    updateMasks();
+
+    document.addEventListener('astro:before-swap', () => {
+      observer.disconnect();
+      controller.abort();
+    }, { once: true });
+  }
+
+  document.addEventListener('astro:page-load', initializeTableScrollMasks);
+</script>
+
 <style lang="scss">
   @use "@n8n/design-system/css/mixins/mixins.scss" as mixins;
 
@@ -58,7 +93,9 @@ const groups = getReferenceGroups(component, cssVariables);
     font-weight: var(--font-weight--medium);
   }
   .table-scroll {
-    overflow-x: auto;
+    max-height:564px;
+    width: 100%;
+    overflow-y: auto;
     border: 1px solid var(--border-color);
     border-radius: var(--radius--md);
   }
@@ -83,6 +120,11 @@ const groups = getReferenceGroups(component, cssVariables);
     font-weight: normal;
   }
   thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-bottom: 0;
+    box-shadow: inset 0 -1px 0 var(--border-color);
     background: var(--background--subtle);
   }
   tbody th {

@@ -1,34 +1,20 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Toggle
+description: A button with a pressed or unpressed state.
 source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nToggle
 ---
 
 import ToggleDemo from '../../components/demos/Toggle/ToggleDemo.vue';
 import CodeExample from '../../components/docs/CodeExample.astro';
 
-# Toggle
-
-Use a toggle for an action that has a pressed and an unpressed state.
-
 <CodeExample code="ToggleDemo">
   <ToggleDemo client:only="vue" />
 </CodeExample>
 
 
-## Usage
+## Import
 
-Import `N8nToggle` from `@n8n/design-system`. Bind a boolean with `v-model`. Set `icon` and a clear `label`. The label supplies the accessible name and tooltip for this icon-only control. For a named setting, consider a switch instead.
-
-```vue
-<script setup lang="ts">
-import { ref } from 'vue';
+```ts
 import { N8nToggle } from '@n8n/design-system';
-
-const pinned = ref(false);
-</script>
-
-<template>
-  <N8nToggle v-model="pinned" label="Pin workflow" icon="pin" />
-</template>
 ```

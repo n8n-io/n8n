@@ -1,28 +1,11 @@
-const sources = import.meta.glob<string>("../components/demos/**/*.vue", {
-  eager: true,
-  query: "?raw",
-  import: "default",
-});
+import { readDemoSources } from "./docs-files.ts";
 
-const demos = new Map<string, string>();
-
-for (const [path, source] of Object.entries(sources)) {
-  const name = path.split("/").pop()?.replace(/\.vue$/, "");
-
-  if (!name) {
-    throw new Error(`Invalid demo path: ${path}`);
-  }
-
-  if (demos.has(name)) {
-    throw new Error(`Duplicate demo name: ${name}`);
-  }
-
-  demos.set(name, source);
-}
-
-/** Return the complete Vue source used by HTML and Markdown examples. */
+/**
+ * Return the complete Vue source used by HTML and Markdown examples.
+ * Read from disk on each call, so the dev server shows edits without a restart.
+ */
 export function getDemoSource(name: string): string {
-  const source = demos.get(name);
+  const source = readDemoSources().get(name);
 
   if (source === undefined) {
     throw new Error(`Could not find demo "${name}"`);

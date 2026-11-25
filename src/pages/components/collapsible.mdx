@@ -1,33 +1,19 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Collapsible
+description: A panel that expands or hides related content.
 source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nCollapsiblePanel
 ---
 
 import CollapsibleDemo from "../../components/demos/Collapsible/CollapsibleDemo.vue";
 import CodeExample from "../../components/docs/CodeExample.astro";
 
-# Collapsible
-
-Use N8nCollapsiblePanel to show or hide related details.
-
 <CodeExample code="CollapsibleDemo">
   <CollapsibleDemo client:only="vue" />
 </CodeExample>
 
-## Usage
+## Import
 
-```vue
-<script setup lang="ts">
-import { ref } from 'vue';
+```ts
 import { N8nCollapsiblePanel } from '@n8n/design-system';
-
-const open = ref(false);
-</script>
-
-<template>
-  <N8nCollapsiblePanel v-model="open" title="Execution details">
-    <p>This workflow ran successfully and processed 12 items.</p>
-  </N8nCollapsiblePanel>
-</template>
 ```

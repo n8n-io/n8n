@@ -1,8 +1,14 @@
 ---
 import { N8nLogo } from "@n8n/design-system";
 import ThemeToggle from "./ThemeToggle.vue";
+import Search from "./Search.vue";
 
 type Group = "foundations" | "components";
+
+enum LinkGroup {
+  Foundations = "foundations",
+  Components = "components"
+}
 
 interface Link {
   href: string;
@@ -15,29 +21,27 @@ const groupedPages = import.meta.glob<{
 }>([
   "../../pages/components/**/*.mdx",
   "../../pages/foundations/**/*.mdx",
+  "!../../pages/**/_*.mdx",
 ], { eager: true });
 
 const groupedLinks: Link[] = Object.entries(groupedPages)
   .map(([path, page]): Link => ({
     href: path.replace("../../pages", "").replace(/(?:\/index)?\.mdx$/, "/"),
     label: page.frontmatter.title,
-    group: path.startsWith("../../pages/foundations/") ? "foundations" : "components",
+    group: path.startsWith("../../pages/foundations/") ? LinkGroup.Foundations : LinkGroup.Components,
   }))
   .sort((a, b) => a.label.localeCompare(b.label));
 
 const DOC_LINKS: Link[] = [
   ...groupedLinks,
-  { href: "/", label: "Welcome" },
-  { href: "/installation/", label: "Installation" },
-  { href: "/accessibility/", label: "Accessibility" },
-  { href: "/figma/", label: "Figma" },
+  { href: "/get-started/", label: "Get started" },
   { href: "/changelog/", label: "Changelog" },
 ];
 
 const linkGroups = [
   { label: undefined, links: DOC_LINKS.filter((link) => !link.group) },
-  { label: "Foundations", links: DOC_LINKS.filter((link) => link.group === "foundations") },
-  { label: "Components", links: DOC_LINKS.filter((link) => link.group === "components") },
+  { label: "Foundations", links: DOC_LINKS.filter((link) => link.group === LinkGroup.Foundations) },
+  { label: "Components", links: DOC_LINKS.filter((link) => link.group === LinkGroup.Components) },
 ];
 
 const pathname = Astro.url.pathname.replace(/\/$/, "") || "/";
@@ -45,9 +49,14 @@ const pathname = Astro.url.pathname.replace(/\/$/, "") || "/";
 
 <nav>
   <div class="nav-header">
-    <N8nLogo client:load />
-    <ThemeToggle client:load />
+    <a class="home-link" href="/" aria-label="Home">
+      <N8nLogo client:load />
+    </a>
+    <div class="nav-controls">
+      <ThemeToggle client:load />
+    </div>
   </div>
+  <Search client:load />
   {linkGroups.map((group) => (
     <ul aria-label={group.label}>
       {group.label && <li><span>{group.label}</span></li>}
@@ -65,8 +74,42 @@ const pathname = Astro.url.pathname.replace(/\/$/, "") || "/";
   ))}
 </nav>
 
+<script is:inline>
+  /**
+   * Keep the nav scroll position across page loads.
+   * This script runs inline, so it restores the position before first paint.
+   */
+  (function restoreNavScroll() {
+    const STORAGE_KEY = 'n8n-docs-nav-scroll';
+    const container = document.currentScript?.closest('aside');
+    if (!container) return;
+
+    try {
+      const saved = Number(sessionStorage.getItem(STORAGE_KEY));
+      if (saved > 0) container.scrollTop = saved;
+    } catch {
+      /** Ignore when storage is blocked. */
+    }
+
+    function saveNavScroll() {
+      try {
+        sessionStorage.setItem(STORAGE_KEY, String(container.scrollTop));
+      } catch {
+        /** Ignore when storage is blocked. */
+      }
+    }
+
+    container.addEventListener('click', function onNavClick(event) {
+      if (event.target instanceof Element && event.target.closest('a[href]')) {
+        saveNavScroll();
+      }
+    });
+    window.addEventListener('pagehide', saveNavScroll);
+  })();
+</script>
+
 <style lang="scss">
-@use "@n8n/design-system/css/mixins/_focus" as focus;
+  @use "@n8n/design-system/css/mixins/_focus" as focus;
   nav {
     display:flex;
     flex:1;
@@ -83,6 +126,19 @@ const pathname = Astro.url.pathname.replace(/\/$/, "") || "/";
     justify-content: space-between;
     width: 100%;
     gap: var(--spacing--2xs);
+  }
+  .home-link {
+    display: inline-flex;
+
+    &:focus-visible {
+      @include focus.focus-ring;
+    }
+  }
+  .nav-controls {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    margin-inline-start:auto;
   }
 
   ul {
