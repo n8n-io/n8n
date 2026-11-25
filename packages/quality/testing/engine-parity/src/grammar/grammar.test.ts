@@ -204,16 +204,22 @@ describe('grammar', () => {
 		},
 	);
 
-	it('gives each Execute Workflow node its own sub-workflow', () => {
-		const cases = sample('subWorkflows').filter((parityCase) =>
-			parityCase.ir.nodes.some((irNode) => irNode.catalogId === 'executeWorkflow'),
-		);
+	it('gives each Execute Workflow node its own sub-workflow, nested calls included', () => {
+		const calls = (parityCase: ParityCase) =>
+			[parityCase.ir, ...Object.values(parityCase.ir.subWorkflows ?? {})].flatMap((ir) =>
+				ir.nodes.filter((irNode) => irNode.catalogId === 'executeWorkflow'),
+			);
+		const cases = sample('subWorkflows').filter((parityCase) => calls(parityCase).length > 0);
 
 		expect(cases.length).toBeGreaterThan(0);
+		const nested = cases.some((parityCase) =>
+			Object.values(parityCase.ir.subWorkflows ?? {}).some((sub) =>
+				sub.nodes.some((irNode) => irNode.catalogId === 'executeWorkflow'),
+			),
+		);
+		expect(nested).toBe(true);
 		for (const parityCase of cases) {
-			for (const irNode of parityCase.ir.nodes.filter(
-				(node) => node.catalogId === 'executeWorkflow',
-			)) {
+			for (const irNode of calls(parityCase)) {
 				expect(parityCase.subWorkflows[String(irNode.params.workflowId)]).toBeDefined();
 			}
 		}
