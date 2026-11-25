@@ -53,6 +53,35 @@ export function executionFilesContext(
 }
 
 /**
+ * Each binary of the items one time, with its key. Nodes pass the same stored
+ * binary on, so several items can carry one binary.
+ */
+function* uniqueBinaries(
+	items: Iterable<ItemWithFiles>,
+	combinedBinaryMode: boolean,
+): Generator<[key: string, binary: IBinaryData]> {
+	const seen = new Set<IBinaryData | string>();
+	for (const item of items) {
+		for (const [key, binary] of itemBinaries(item, combinedBinaryMode)) {
+			const identity = binary.id ?? binary;
+			if (seen.has(identity)) continue;
+			seen.add(identity);
+			yield [key, binary];
+		}
+	}
+}
+
+/** The number of files of the items, each binary one time, as `storeItemFiles` stores them. */
+export function countItemFiles(
+	items: Iterable<ItemWithFiles>,
+	combinedBinaryMode: boolean,
+): number {
+	let count = 0;
+	for (const _ of uniqueBinaries(items, combinedBinaryMode)) count++;
+	return count;
+}
+
+/**
  * Store the files of some execution items as conversation files, one time for
  * each binary and at most `MAX_RUN_OUTPUT_FILES` of them. `limitReason` is the
  * reason of a file over that cap.
@@ -70,22 +99,15 @@ export async function storeItemFiles(
 		skippedTotal++;
 		if (skippedFiles.length < MAX_RUN_SKIPPED_FILES) skippedFiles.push(file);
 	};
-	const seen = new Set<IBinaryData | string>();
-	for (const item of items) {
-		for (const [key, binary] of itemBinaries(item, context.combinedBinaryMode)) {
-			// Nodes pass the same stored binary on, so store it one time.
-			const identity = binary.id ?? binary;
-			if (seen.has(identity)) continue;
-			seen.add(identity);
-			if (files.length >= MAX_RUN_OUTPUT_FILES) {
-				skip({ fileName: binary.fileName ?? key, reason: limitReason });
-				continue;
-			}
-			const stored = await storeFile(binary, context.source);
-			if (!stored) continue;
-			if ('reason' in stored) skip(stored);
-			else files.push(stored);
+	for (const [key, binary] of uniqueBinaries(items, context.combinedBinaryMode)) {
+		if (files.length >= MAX_RUN_OUTPUT_FILES) {
+			skip({ fileName: binary.fileName ?? key, reason: limitReason });
+			continue;
 		}
+		const stored = await storeFile(binary, context.source);
+		if (!stored) continue;
+		if ('reason' in stored) skip(stored);
+		else files.push(stored);
 	}
 	return {
 		...(files.length > 0 ? { files } : {}),
@@ -159,7 +181,7 @@ function declaredMainOutputCount(
  * The binaries of an item with their keys. In combined binary mode the engine
  * moves each stored binary into the item's JSON, so look there too.
  */
-export function itemBinaries(item: ItemWithFiles, combined: boolean): [string, IBinaryData][] {
+function itemBinaries(item: ItemWithFiles, combined: boolean): [string, IBinaryData][] {
 	const binaries = Object.entries(item.binary ?? {});
 	if (!combined || !item.json) return binaries;
 	const seen = new WeakSet<object>();
