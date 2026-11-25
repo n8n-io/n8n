@@ -1114,7 +1114,7 @@ export class InstanceAiAdapterService {
 				// authors a workflow. See ADR-20261012-require-create-and-execute-scopes-for-standalone-node-runs.
 				const projectId = await resolveProjectId(['workflow:create', 'workflow:execute']);
 				// The privacy setting hides the output items, so it keeps their files out of the chat too.
-				const { storeOutputFile, inputFileIds } = request;
+				const { storeOutputFile } = request;
 				const storeOutputFiles =
 					storeOutputFile && allowSendingParameterValues
 						? async (
@@ -1131,7 +1131,6 @@ export class InstanceAiAdapterService {
 										source,
 										// The temporary workflow of a node run uses the default binary mode.
 										combinedBinaryMode: false,
-										inputFileIds,
 										inputBinaryIds: binaryIdsOf(request.input ?? []),
 										onStored: (binary, fileId) => fileIds.set(binary.id ?? binary, fileId),
 									},
@@ -2908,7 +2907,6 @@ export class InstanceAiAdapterService {
 							await storeRunOutputFiles(outcome.execution, storeOutputFile, {
 								nodeTypes,
 								grantedBinaryIds: binaryDataAccess,
-								inputFileIds: options?.inputFileIds,
 								inputBinaryIds: binaryIdsOf([{ binary: options?.binary }]),
 							}),
 						);
@@ -6131,7 +6129,8 @@ export async function extractNodeOutput(
 					returnedItemsWithFiles,
 					options.storeFile,
 					`one call stores at most ${MAX_RUN_OUTPUT_FILES} files; ask for fewer items with startIndex and maxItems to store the files of later items`,
-					filesContext,
+					// The model sees only the JSON of an item, so a file that the run passed on is listed too.
+					{ ...filesContext, listPassedOn: true },
 				)
 			: {};
 
