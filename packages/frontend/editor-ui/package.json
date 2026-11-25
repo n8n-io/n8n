@@ -199,6 +199,7 @@
   },
   "license": "LicenseRef-n8n-sustainable-use",
   "dependencies": {
+    "@levered_dev/sdk": "catalog:",
     "cronstrue": "catalog:"
   }
 }
