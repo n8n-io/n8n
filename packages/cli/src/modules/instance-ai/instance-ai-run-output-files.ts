@@ -88,6 +88,11 @@ export interface StoreItemFilesOptions extends ItemFilesContext {
 	 * list it and it does not count against the cap, as with project agents.
 	 */
 	inputFileIds?: readonly string[];
+	/**
+	 * The binary ids of the inputs of the run. A binary with one of them is looked
+	 * up even when the cap is full, because it gives its input file, not a new file.
+	 */
+	inputBinaryIds?: readonly string[];
 	/** Called with each binary that has a conversation file, including a file passed on. */
 	onStored?: (binary: IBinaryData, fileId: string) => void;
 }
@@ -104,6 +109,7 @@ export async function storeItemFiles(
 	options: StoreItemFilesOptions,
 ): Promise<{ files?: InstanceAiConversationFile[]; skippedFiles?: InstanceAiSkippedFiles }> {
 	const inputFileIds = new Set(options.inputFileIds);
+	const inputBinaryIds = new Set(options.inputBinaryIds);
 	const files: InstanceAiConversationFile[] = [];
 	const skippedFiles: InstanceAiSkippedFile[] = [];
 	let skippedTotal = 0;
@@ -112,7 +118,8 @@ export async function storeItemFiles(
 		if (skippedFiles.length < MAX_RUN_SKIPPED_FILES) skippedFiles.push(file);
 	};
 	for (const [key, binary] of uniqueBinaries(items, options.combinedBinaryMode)) {
-		if (files.length >= MAX_RUN_OUTPUT_FILES) {
+		const atCap = files.length >= MAX_RUN_OUTPUT_FILES;
+		if (atCap && !(binary.id && inputBinaryIds.has(binary.id))) {
 			skip({ fileName: binary.fileName ?? key, reason: limitReason });
 			continue;
 		}
@@ -122,8 +129,13 @@ export async function storeItemFiles(
 			skip(stored);
 			continue;
 		}
+		const passedOn = inputFileIds.has(stored.fileId);
+		if (atCap && !passedOn) {
+			skip({ fileName: binary.fileName ?? key, reason: limitReason });
+			continue;
+		}
 		options.onStored?.(binary, stored.fileId);
-		if (!inputFileIds.has(stored.fileId)) files.push(stored);
+		if (!passedOn) files.push(stored);
 	}
 	return {
 		...(files.length > 0 ? { files } : {}),
@@ -143,8 +155,7 @@ export async function storeRunOutputFiles(
 	options: {
 		nodeTypes: INodeTypes;
 		grantedBinaryIds?: string[];
-		inputFileIds?: readonly string[];
-	},
+	} & Pick<StoreItemFilesOptions, 'inputFileIds' | 'inputBinaryIds'>,
 ): Promise<Pick<ExecutionResult, 'files' | 'skippedFiles'>> {
 	// A run that waits or failed did not return its result.
 	if (execution.status !== 'success' || getExecutionRedaction(execution)) return {};
@@ -155,6 +166,7 @@ export async function storeRunOutputFiles(
 		{
 			...executionFilesContext(execution, options.grantedBinaryIds),
 			inputFileIds: options.inputFileIds,
+			inputBinaryIds: options.inputBinaryIds,
 		},
 	);
 }
@@ -224,4 +236,12 @@ function itemBinaries(item: ItemWithFiles, combined: boolean): [string, IBinaryD
 		for (let index = children.length - 1; index >= 0; index--) stack.push(children[index]);
 	}
 	return binaries;
+}
+
+/** The stored binary ids of the items, for `StoreItemFilesOptions.inputBinaryIds`. */
+export function binaryIdsOf(items: Iterable<{ binary?: IBinaryKeyData }>): string[] {
+	const ids: string[] = [];
+	// Input items carry their files in `binary`, whatever the binary mode.
+	for (const [, binary] of uniqueBinaries(items, false)) if (binary.id) ids.push(binary.id);
+	return ids;
 }
