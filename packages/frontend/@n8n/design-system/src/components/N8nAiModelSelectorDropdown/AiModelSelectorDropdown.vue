@@ -199,34 +199,44 @@ defineExpose({
 					</template>
 				</div>
 			</template>
-			<div v-else :class="[$style.labelWithBadge, ui.class]">
-				<span v-if="item.data?.loading" :class="$style.modelLoading" aria-hidden="true"></span>
-				<N8nText v-else size="medium" :color="item.disabled ? 'text-xlight' : 'text-dark'">
-					{{ item.label }}
+			<div v-else :class="[$style.labelBlock, ui.class]">
+				<div :class="$style.labelWithBadge">
+					<span v-if="item.data?.loading" :class="$style.modelLoading" aria-hidden="true"></span>
+					<N8nText v-else size="medium" :color="item.disabled ? 'text-xlight' : 'text-dark'">
+						{{ item.label }}
+					</N8nText>
+					<N8nBadge
+						v-if="item.data?.badgeLabel"
+						:class="$style.badge"
+						variant="secondary"
+						size="xsmall"
+					>
+						{{ item.data.badgeLabel }}
+					</N8nBadge>
+					<N8nBadge
+						v-if="item.data?.actionPill"
+						size="xxsmall"
+						:variant="
+							item.data.actionPill.type === 'danger' || item.data.actionPill.type === 'info'
+								? item.data.actionPill.type
+								: 'success'
+						"
+					>
+						{{ item.data.actionPill.text }}
+					</N8nBadge>
+					<span v-if="item.data?.connectedLabel" :class="$style.connected">
+						<N8nIcon icon="check" size="small" :class="$style.connectedIcon" />
+						<N8nText size="small" color="text-light">{{ item.data.connectedLabel }}</N8nText>
+					</span>
+				</div>
+				<N8nText
+					v-if="item.data?.subtitle"
+					size="small"
+					color="text-light"
+					:class="$style.subtitle"
+				>
+					{{ item.data.subtitle }}
 				</N8nText>
-				<N8nBadge
-					v-if="item.data?.badgeLabel"
-					:class="$style.badge"
-					variant="secondary"
-					size="xsmall"
-				>
-					{{ item.data.badgeLabel }}
-				</N8nBadge>
-				<N8nBadge
-					v-if="item.data?.actionPill"
-					size="xxsmall"
-					:variant="
-						item.data.actionPill.type === 'danger' || item.data.actionPill.type === 'info'
-							? item.data.actionPill.type
-							: 'success'
-					"
-				>
-					{{ item.data.actionPill.text }}
-				</N8nBadge>
-				<span v-if="item.data?.connectedLabel" :class="$style.connected">
-					<N8nIcon icon="check" size="small" :class="$style.connectedIcon" />
-					<N8nText size="small" color="text-light">{{ item.data.connectedLabel }}</N8nText>
-				</span>
 			</div>
 		</template>
 
@@ -394,11 +404,23 @@ defineExpose({
 	align-items: center;
 }
 
+.labelBlock {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--5xs);
+	min-width: 0;
+}
+
 .labelWithBadge {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
 	min-width: 0;
+}
+
+.subtitle {
+	white-space: normal;
+	line-height: var(--font-line-height--loose);
 }
 
 .labelWithBadge > :global(.n8n-text) {

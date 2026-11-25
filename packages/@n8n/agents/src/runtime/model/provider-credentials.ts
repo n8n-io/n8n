@@ -11,14 +11,20 @@ const apiKeyCreds = z.object({
  * Per-provider Zod schemas for credential validation.
  * Keys are the provider prefixes used in model IDs (e.g. 'anthropic' in 'anthropic/claude-sonnet-5-5').
  */
+const openAiCreds = apiKeyCreds.extend({
+	// Pins the API for a custom baseURL: an OpenAI-COMPATIBLE server only speaks
+	// /chat/completions, but a proxy sitting in front of real OpenAI can serve
+	// /responses. Leave unset to let `model-factory` read the choice off the
+	// endpoint itself.
+	apiStyle: z.enum(['responses', 'chat']).optional(),
+});
+
 export const PROVIDER_CREDENTIAL_SCHEMAS = {
-	openai: apiKeyCreds.extend({
-		// Pins the API for a custom baseURL: an OpenAI-COMPATIBLE server only speaks
-		// /chat/completions, but a proxy sitting in front of real OpenAI can serve
-		// /responses. Leave unset to let `model-factory` read the choice off the
-		// endpoint itself.
-		apiStyle: z.enum(['responses', 'chat']).optional(),
-	}),
+	openai: openAiCreds,
+	// n8n Gateway auto-router. The gateway classifies the prompt, picks the
+	// model/provider, and serves the OpenAI Responses API, so its credential is
+	// shaped like OpenAI's (the Gateway credits path pins `apiStyle: 'responses'`).
+	gateway: openAiCreds,
 	custom: apiKeyCreds.extend({
 		baseURL: z.string().min(1, 'baseURL is required'),
 		supportsStructuredOutputs: z.boolean().optional(),

@@ -43,8 +43,8 @@ export async function resolveCredentialAwareModelConfig(
 			// The gateway serves OpenAI's Responses API, so pin the route here. The
 			// model factory otherwise asks the endpoint which API it speaks, and this
 			// one is known — /chat/completions rejects reasoning effort once tools are
-			// attached.
-			...(provider === 'openai' ? { apiStyle: 'responses' } : {}),
+			// attached. The auto-router ('gateway') also speaks the Responses API.
+			...(provider === 'openai' || provider === 'gateway' ? { apiStyle: 'responses' } : {}),
 		};
 	}
 

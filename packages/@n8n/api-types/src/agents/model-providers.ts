@@ -16,6 +16,7 @@ export const AGENT_MODEL_PROVIDERS = [
 	'moonshotai',
 	'alibaba',
 	'minimax',
+	'gateway',
 ] as const;
 
 /** Canonical `provider/model-name` validation shared by API schemas and editor parsing. */
@@ -54,6 +55,9 @@ export const AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES = {
 	moonshotai: ['moonshotApi'],
 	alibaba: ['alibabaCloudApi'],
 	minimax: ['minimaxApi'],
+	// Zero-config auto-router: the gateway classifies the prompt and picks the
+	// model/provider. Served only via Gateway credits (no user credential).
+	gateway: ['aiGatewayRouterApi'],
 } as const satisfies Record<AgentModelProvider, readonly [string, ...string[]]>;
 
 /** Credential types for a provider prefix, or `[]` when it is not a model provider. */

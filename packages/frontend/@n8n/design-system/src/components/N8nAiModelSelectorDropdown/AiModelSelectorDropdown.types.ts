@@ -6,6 +6,8 @@ export interface AiModelSelectorMenuItemData {
 	actionPill?: { text: string; type?: 'default' | 'danger' | 'info' };
 	description?: string;
 	descriptionTooltipTeleported?: boolean;
+	/** Secondary line rendered under the item label (e.g. a routing preset's summary). */
+	subtitle?: string;
 	fullName?: string;
 	parts?: string[];
 	/** Credential type shown as a leading `CredentialIcon` on the item and, when selected, the trigger. */
