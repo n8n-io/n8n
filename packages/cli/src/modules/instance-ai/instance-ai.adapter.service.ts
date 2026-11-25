@@ -120,6 +120,7 @@ import type {
 	ModelConfig,
 	FolderResolutionFailure,
 	InstanceAiStoreWorkflowFile,
+	InstanceAiWorkflowFileSource,
 } from '@n8n/instance-ai';
 import {
 	wrapUntrustedData,
@@ -159,6 +160,8 @@ import {
 	type WorkflowExecuteMode,
 	type ExecutionError,
 	type ExecutionStatus,
+	type IBinaryData,
+	type IBinaryKeyData,
 	type IRunData,
 	type ITaskData,
 	NodeConnectionTypes,
@@ -1110,15 +1113,32 @@ export class InstanceAiAdapterService {
 				// authors a workflow. See ADR-20261012-require-create-and-execute-scopes-for-standalone-node-runs.
 				const projectId = await resolveProjectId(['workflow:create', 'workflow:execute']);
 				// The privacy setting hides the output items, so it keeps their files out of the chat too.
-				const { storeOutputFile } = request;
+				const { storeOutputFile, inputFileIds } = request;
 				const storeOutputFiles =
 					storeOutputFile && allowSendingParameterValues
-						? async (items: Array<{ binary?: IBinaryKeyData }>) =>
-								await storeItemFiles(
+						? async (
+								items: Array<{ binary?: IBinaryKeyData }>,
+								source: InstanceAiWorkflowFileSource,
+							) => {
+								// The output items name the file of each binary, so the model can tell which item a file belongs to.
+								const fileIds = new Map<IBinaryData | string, string>();
+								const stored = await storeItemFiles(
 									items,
 									storeOutputFile,
 									`one node run returns at most ${MAX_RUN_OUTPUT_FILES} files`,
-								)
+									{
+										source,
+										// The temporary workflow of a node run uses the default binary mode.
+										combinedBinaryMode: false,
+										inputFileIds,
+										onStored: (binary, fileId) => fileIds.set(binary.id ?? binary, fileId),
+									},
+								);
+								return {
+									...stored,
+									fileIdOf: (binary: IBinaryData) => fileIds.get(binary.id ?? binary),
+								};
+							}
 						: undefined;
 				const result = await executeNodeService.run(user, {
 					type: request.type,
@@ -2886,6 +2906,7 @@ export class InstanceAiAdapterService {
 							await storeRunOutputFiles(outcome.execution, storeOutputFile, {
 								nodeTypes,
 								grantedBinaryIds: binaryDataAccess,
+								inputFileIds: options?.inputFileIds,
 							}),
 						);
 					}

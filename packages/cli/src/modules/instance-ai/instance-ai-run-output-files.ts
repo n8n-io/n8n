@@ -81,6 +81,17 @@ export function countItemFiles(
 	return count;
 }
 
+export interface StoreItemFilesOptions extends ItemFilesContext {
+	/**
+	 * The fileIds of the conversation files that the run got as input. A file of
+	 * them that the run passes on unchanged is not a new file, so `files` does not
+	 * list it and it does not count against the cap, as with project agents.
+	 */
+	inputFileIds?: readonly string[];
+	/** Called with each binary that has a conversation file, including a file passed on. */
+	onStored?: (binary: IBinaryData, fileId: string) => void;
+}
+
 /**
  * Store the files of some execution items as conversation files, one time for
  * each binary and at most `MAX_RUN_OUTPUT_FILES` of them. `limitReason` is the
@@ -90,8 +101,9 @@ export async function storeItemFiles(
 	items: Iterable<ItemWithFiles>,
 	storeFile: InstanceAiStoreWorkflowFile,
 	limitReason: string,
-	context: ItemFilesContext,
+	options: StoreItemFilesOptions,
 ): Promise<{ files?: InstanceAiConversationFile[]; skippedFiles?: InstanceAiSkippedFiles }> {
+	const inputFileIds = new Set(options.inputFileIds);
 	const files: InstanceAiConversationFile[] = [];
 	const skippedFiles: InstanceAiSkippedFile[] = [];
 	let skippedTotal = 0;
@@ -99,15 +111,19 @@ export async function storeItemFiles(
 		skippedTotal++;
 		if (skippedFiles.length < MAX_RUN_SKIPPED_FILES) skippedFiles.push(file);
 	};
-	for (const [key, binary] of uniqueBinaries(items, context.combinedBinaryMode)) {
+	for (const [key, binary] of uniqueBinaries(items, options.combinedBinaryMode)) {
 		if (files.length >= MAX_RUN_OUTPUT_FILES) {
 			skip({ fileName: binary.fileName ?? key, reason: limitReason });
 			continue;
 		}
-		const stored = await storeFile(binary, context.source);
+		const stored = await storeFile(binary, options.source);
 		if (!stored) continue;
-		if ('reason' in stored) skip(stored);
-		else files.push(stored);
+		if ('reason' in stored) {
+			skip(stored);
+			continue;
+		}
+		options.onStored?.(binary, stored.fileId);
+		if (!inputFileIds.has(stored.fileId)) files.push(stored);
 	}
 	return {
 		...(files.length > 0 ? { files } : {}),
@@ -124,7 +140,11 @@ export async function storeItemFiles(
 export async function storeRunOutputFiles(
 	execution: IExecutionResponse,
 	storeOutputFile: InstanceAiStoreWorkflowFile,
-	options: { nodeTypes: INodeTypes; grantedBinaryIds?: string[] },
+	options: {
+		nodeTypes: INodeTypes;
+		grantedBinaryIds?: string[];
+		inputFileIds?: readonly string[];
+	},
 ): Promise<Pick<ExecutionResult, 'files' | 'skippedFiles'>> {
 	// A run that waits or failed did not return its result.
 	if (execution.status !== 'success' || getExecutionRedaction(execution)) return {};
@@ -132,7 +152,10 @@ export async function storeRunOutputFiles(
 		lastNodeOutputItems(execution, options.nodeTypes),
 		storeOutputFile,
 		`one run returns at most ${MAX_RUN_OUTPUT_FILES} files`,
-		executionFilesContext(execution, options.grantedBinaryIds),
+		{
+			...executionFilesContext(execution, options.grantedBinaryIds),
+			inputFileIds: options.inputFileIds,
+		},
 	);
 }
 
