@@ -216,6 +216,7 @@ function makeService() {
 		setupCompletion,
 		n8nChatFlag,
 		mock<AgentDefinitionService>(),
+		approvalCleanup,
 		tagService,
 		folderService,
 		licenseState,

@@ -171,6 +171,12 @@
 				"line": 54,
 				"message": "@oclif/core appears in 3 packages with 2 different versions — add to pnpm-workspace.yaml catalog",
 				"hash": "b6a694c807bc"
+			},
+			{
+				"rule": "catalog-violations",
+				"line": 49,
+				"message": "@clack/prompts appears in 2 packages with 2 different versions — add to pnpm-workspace.yaml catalog",
+				"hash": "9f6f61583b58"
 			}
 		],
 		"packages/quality/efficiency/scale/benchmark/package.json": [

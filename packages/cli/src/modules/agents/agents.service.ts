@@ -193,6 +193,7 @@ export class AgentsService {
 		private readonly setupCompletion: AgentSetupCompletionService,
 		private readonly n8nChatFlag: N8nChatFlagService,
 		private readonly definitionService: AgentDefinitionService,
+		private readonly approvalCleanup: AgentApprovalCleanupService,
 		private readonly tagService: TagService,
 		private readonly folderService: FolderService,
 		private readonly licenseState: LicenseState,
