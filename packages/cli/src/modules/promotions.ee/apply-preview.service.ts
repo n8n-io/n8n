@@ -365,8 +365,8 @@ export class ApplyPreviewService {
 
 	/**
 	 * What stops the Apply of a plan, and what its workflows cannot use after the Apply. Without a
-	 * selection, it checks the whole package, except the projects that the plan leaves out. It reads references only from the workflows that the
-	 * plan imports.
+	 * selection, it checks the whole package, except the projects that the plan leaves out. It
+	 * reads references only from the workflows that the plan imports.
 	 *
 	 * `selectionOpen` is for the preview of a project: the user applies a part of `selection`, so an
 	 * entry of the missing dependencies can depend on that part.
