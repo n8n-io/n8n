@@ -26,6 +26,7 @@ import N8nChatPageLayout from './components/N8nChatPageLayout.vue';
 import N8nChatThreadHistory from './components/N8nChatThreadHistory.vue';
 import { useAgentN8nChatThreadsStore } from './n8nChatThreads.store';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
+import { formatThreadTitle } from '../utils/thread-title';
 
 // `agentThreadId` (not `threadId`): this route's sibling `InstanceAiLayout` reads
 // `route.params.threadId` for an n8n Assistant thread id, and the two must not collide.
@@ -107,13 +108,17 @@ watch(
 // The same recent-threads list the sidebar shows, so both name the open chat the same way.
 // A thread outside the newest page (e.g. opened directly by URL) is missing here until
 // `loadThread` below adds it.
-// Like the n8n Assistant: the generated title, else the placeholder that the sidebar
-// shows until the title arrives. A new chat with no thread yet has no title.
+const firstUserMessage = ref<string>();
+// Like the n8n Assistant and the sidebar: the generated title, else the first user
+// message until the title arrives, else a generic label for a known but untitled thread.
 const threadTitle = computed(() => {
 	if (!props.agentThreadId) return undefined;
-	return (
-		threadsStore.threadsById.get(props.agentThreadId)?.title ||
-		i18n.baseText('commandBar.instanceAi.newThread')
+	const thread = threadsStore.threadsById.get(props.agentThreadId);
+	const firstMessage = thread?.firstMessage ?? firstUserMessage.value;
+	if (!thread && !firstMessage?.trim()) return undefined;
+	return formatThreadTitle(
+		{ title: thread?.title ?? null, firstMessage },
+		i18n.baseText('commandBar.instanceAi.newThread'),
 	);
 });
 
@@ -124,7 +129,8 @@ watch(
 	([, threadId]) => {
 		if (!threadId) return;
 		if (threadsStore.threadsById.has(threadId)) return;
-		void threadsStore.loadThread(threadId);
+		// A new chat can load before the server has its preview. The sent text stands in.
+		void threadsStore.loadThread(threadId, firstUserMessage.value);
 	},
 	{ immediate: true },
 );
@@ -264,6 +270,7 @@ const agentPageRoute = computed(() => {
 			center-empty-state
 			@session-created="onSessionCreated"
 			@update:streaming="onStreamingChange"
+			@first-user-message="firstUserMessage = $event"
 			@agent-unavailable="notFound = true"
 		>
 			<template #empty-state>
