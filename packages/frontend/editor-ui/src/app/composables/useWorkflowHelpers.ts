@@ -200,6 +200,13 @@ export async function resolveParameter<T = IDataObject>(
 		if (!readsSelectedInput(currentRuns[runIndexCurrent])) runIndexCurrent = currentRuns.length - 1;
 	}
 
+	// Engine v2 reports every source of a slot that several edges filled.
+	const findConvergedSources = (nodeName: string, runIndex: number) =>
+		convergedSourcesOf(workflowRunData?.[nodeName]?.[runIndex]);
+	const convergedSources = currentRuns
+		? findConvergedSources(contextNode!.name, runIndexCurrent)
+		: undefined;
+
 	let _connectionInputData = connectionInputData(
 		connections,
 		parentNode,
@@ -209,7 +216,19 @@ export async function resolveParameter<T = IDataObject>(
 		pinData,
 		executionData?.data?.resultData.runData ?? null,
 		nodeConnection,
+		convergedSources,
 	);
+
+	// The item the pane selected is counted in its parent's output. In the
+	// concatenated input it sits after the items of the sources before it.
+	if (convergedSources !== undefined && _connectionInputData !== null && parentNode.length) {
+		const offset = offsetOf(_connectionInputData, {
+			previousNode: parentNode[0],
+			previousNodeOutput: nodeConnection?.sourceIndex ?? 0,
+			previousNodeRun: runIndexParent,
+		});
+		if (offset !== undefined) itemIndex += offset;
+	}
 
 	if (_connectionInputData === null && contextNode && activeNode?.name !== contextNode.name) {
 		// For Sub-Nodes connected to Trigger-Nodes use the data of the root-node
@@ -368,7 +387,14 @@ function connectionInputData(
 	pinData: IPinData | undefined,
 	workflowRunData: IRunData | null,
 	nodeConnection: INodeConnection = { sourceIndex: 0, destinationIndex: 0 },
+	convergedSources?: ISourceData[],
 ): INodeExecutionData[] | null {
+	// Several edges filled the slot: the node read their items one after the
+	// other, each item linked to its own source. Build the same input.
+	if (convergedSources !== undefined) {
+		return concatenatedInput(convergedSources, inputName, pinData, workflowRunData);
+	}
+
 	let connectionInputData: INodeExecutionData[] | null = null;
 	const _executeData = executeDataImpl(
 		connections,
@@ -436,6 +462,51 @@ export function executeData(
 }
 
 // TODO: move to separate file
+/**
+ * The items of every source in order, each linked to its source as
+ * `pairedItem.sourceOverwrite`, which the data proxy reads before the slot's
+ * source. A pinned source contributes its pin.
+ */
+function concatenatedInput(
+	sources: ISourceData[],
+	inputName: string,
+	pinData: IPinData | undefined,
+	workflowRunData: IRunData | null,
+): INodeExecutionData[] {
+	return sources.flatMap((source) => {
+		const items =
+			pinData?.[source.previousNode] ??
+			workflowRunData?.[source.previousNode]?.[source.previousNodeRun ?? 0]?.data?.[inputName]?.[
+				source.previousNodeOutput ?? 0
+			] ??
+			[];
+		return items.map((item, index) => ({
+			...item,
+			pairedItem: { item: index, sourceOverwrite: source },
+		}));
+	});
+}
+
+/** Where the items of `source` start in a concatenated input, or `undefined` when it sent none. */
+function offsetOf(input: INodeExecutionData[], source: ISourceData): number | undefined {
+	const offset = input.findIndex((item) => {
+		const link = item.pairedItem;
+		const own = typeof link === 'object' && !Array.isArray(link) ? link.sourceOverwrite : undefined;
+		return (
+			own?.previousNode === source.previousNode &&
+			(own.previousNodeOutput ?? 0) === (source.previousNodeOutput ?? 0) &&
+			(own.previousNodeRun ?? 0) === (source.previousNodeRun ?? 0)
+		);
+	});
+	return offset === -1 ? undefined : offset;
+}
+
+/** The sources of input slot 0 when the run reports that several edges filled it. */
+export function convergedSourcesOf(run: ITaskData | undefined): ISourceData[] | undefined {
+	const sources = run?.inputSources?.[0];
+	return sources && sources.length > 1 ? sources : undefined;
+}
+
 /** The input slot 0 source a node recorded for `runIndex`, if it ran. */
 function recordedSource(
 	workflowRunData: IRunData | null,

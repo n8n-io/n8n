@@ -1,4 +1,5 @@
 import type { IWorkflowDb } from '@/Interface';
+import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 import type { WorkflowData } from '@n8n/rest-api-client/api/workflows';
 import {
@@ -18,8 +19,11 @@ import { CHAT_TRIGGER_NODE_TYPE, WEBHOOK_NODE_TYPE } from 'n8n-workflow';
 import type {
 	AssignmentCollectionValue,
 	IConnections,
+	INodeExecutionData,
 	INodeProperties,
 	IRunData,
+	ISourceData,
+	ITaskData,
 } from 'n8n-workflow';
 import * as apiWebhooks from '@n8n/rest-api-client/api/webhooks';
 import { mockedStore } from '@/__tests__/utils';
@@ -1198,6 +1202,116 @@ describe('useWorkflowHelpers', () => {
 		});
 	});
 
+	// Engine v2 runs a node once with the items of every live edge into a slot,
+	// one after the other. The preview input is rebuilt the same way from the
+	// sources of that slot, each item linked to its own source.
+	describe('connectionInputData with the sources of a converged slot', () => {
+		const run = (items: Array<Record<string, unknown>>, source: ISourceData[] = []) =>
+			({
+				startTime: 0,
+				executionTime: 0,
+				data: { main: [items.map((json) => ({ json }))] },
+				source,
+			}) as unknown as IRunData[string][number];
+		const A: ISourceData = { previousNode: 'A', previousNodeOutput: 0 };
+		const B: ISourceData = { previousNode: 'B', previousNodeOutput: 0 };
+		const fanIn: IConnections = {
+			A: { main: [[{ node: 'C', type: 'main', index: 0 }]] },
+			B: { main: [[{ node: 'C', type: 'main', index: 0 }]] },
+		};
+		const linked = (json: Record<string, unknown>, item: number, sourceOverwrite: ISourceData) => ({
+			json,
+			pairedItem: { item, sourceOverwrite },
+		});
+
+		it('concatenates the items of both live edges, each linked to its own source', () => {
+			const { connectionInputData } = useWorkflowHelpers();
+			const runData = {
+				A: [run([{ via: 'A' }])],
+				B: [run([{ via: 'B' }])],
+				C: [run([{ out: 1 }, { out: 2 }], [A])],
+			};
+
+			const input = connectionInputData(
+				fanIn,
+				['A'],
+				'C',
+				'main',
+				0,
+				undefined,
+				runData,
+				undefined,
+				[A, B],
+			);
+
+			expect(input).toEqual([linked({ via: 'A' }, 0, A), linked({ via: 'B' }, 0, B)]);
+		});
+
+		it('keeps the one live edge when the first edge is dead', () => {
+			const { connectionInputData } = useWorkflowHelpers();
+			const runData = {
+				B: [run([{ via: 'B' }])],
+				C: [run([{ out: 2 }], [B])],
+			};
+
+			// one source: nothing converged, the recorded source is read as before
+			const input = connectionInputData(
+				fanIn,
+				['B'],
+				'C',
+				'main',
+				0,
+				undefined,
+				runData,
+				undefined,
+				undefined,
+			);
+
+			expect(input).toEqual([{ json: { via: 'B' }, pairedItem: { item: 0, input: 0 } }]);
+		});
+
+		it('reads the pass of each source inside a loop', () => {
+			const { connectionInputData } = useWorkflowHelpers();
+			const X1: ISourceData = { previousNode: 'X', previousNodeOutput: 0, previousNodeRun: 1 };
+			const Y1: ISourceData = { previousNode: 'Y', previousNodeOutput: 0, previousNodeRun: 1 };
+			const runData = {
+				X: [run([{ x: 0 }]), run([{ x: 1 }])],
+				Y: [run([{ y: 0 }]), run([{ y: 1 }])],
+				C: [run([{ out: 0 }], [{ ...A, previousNode: 'X' }]), run([{ out: 1 }], [X1])],
+			};
+
+			const input = connectionInputData({}, ['X'], 'C', 'main', 1, undefined, runData, undefined, [
+				X1,
+				Y1,
+			]);
+
+			expect(input).toEqual([linked({ x: 1 }, 0, X1), linked({ y: 1 }, 0, Y1)]);
+		});
+
+		it('takes the pin of a pinned source', () => {
+			const { connectionInputData } = useWorkflowHelpers();
+			const pinnedB: ISourceData = { previousNode: 'B' };
+			const runData = {
+				A: [run([{ via: 'A' }])],
+				C: [run([{ out: 1 }, { out: 2 }], [A])],
+			};
+
+			const input = connectionInputData(
+				fanIn,
+				['A'],
+				'C',
+				'main',
+				0,
+				{ B: [{ json: { via: 'B pinned' } }] },
+				runData,
+				undefined,
+				[A, pinnedB],
+			);
+
+			expect(input).toEqual([linked({ via: 'A' }, 0, A), linked({ via: 'B pinned' }, 0, pinnedB)]);
+		});
+	});
+
 	describe('removeForeignCredentialsFromWorkflow', () => {
 		const ownedCredential = { id: 'cred-1', name: 'Mine' } as ICredentialsResponse;
 		const gatewayCredential = { id: null, name: '', __aiGatewayManaged: true as const };
@@ -1378,6 +1492,136 @@ describe('useWorkflowHelpers', () => {
 describe(resolveParameter, () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
+	});
+
+	// If → A | B → C on engine v2: C ran once with A's item then B's item. The
+	// item the pane selects in B must preview with B's data and B's origin.
+	describe('a converged slot on engine v2', () => {
+		const task = (
+			items: INodeExecutionData[],
+			source: ISourceData[],
+			extra: Partial<ITaskData> = {},
+		): ITaskData => ({
+			startTime: 0,
+			executionTime: 0,
+			executionIndex: 0,
+			source,
+			data: { main: [items] },
+			...extra,
+		});
+		const twoOutputs = (first: INodeExecutionData[], second: INodeExecutionData[]): ITaskData => ({
+			startTime: 0,
+			executionTime: 0,
+			executionIndex: 0,
+			source: [{ previousNode: 'Split Out', previousNodeOutput: 0 }],
+			data: { main: [first, second] },
+		});
+		const runData: IRunData = {
+			'Split Out': [task([{ json: { numbers: 1 } }, { json: { numbers: 2 } }], [])],
+			If: [
+				twoOutputs(
+					[{ json: { numbers: 1 }, pairedItem: { item: 0 } }],
+					[{ json: { numbers: 2 }, pairedItem: { item: 1 } }],
+				),
+			],
+			A: [
+				task(
+					[{ json: { via: 'A' }, pairedItem: { item: 0 } }],
+					[{ previousNode: 'If', previousNodeOutput: 0 }],
+				),
+			],
+			B: [
+				task(
+					[{ json: { via: 'B' }, pairedItem: { item: 0 } }],
+					[{ previousNode: 'If', previousNodeOutput: 1 }],
+				),
+			],
+			C: [
+				task(
+					[
+						{
+							json: { via: 'A' },
+							pairedItem: {
+								item: 0,
+								sourceOverwrite: { previousNode: 'A', previousNodeOutput: 0 },
+							},
+						},
+						{
+							json: { via: 'B' },
+							pairedItem: {
+								item: 0,
+								sourceOverwrite: { previousNode: 'B', previousNodeOutput: 0 },
+							},
+						},
+					],
+					[{ previousNode: 'A', previousNodeOutput: 0 }],
+					{
+						inputSources: [
+							[
+								{ previousNode: 'A', previousNodeOutput: 0 },
+								{ previousNode: 'B', previousNodeOutput: 0 },
+							],
+						],
+					},
+				),
+			],
+		};
+		const mainTo = (target: string) => ({
+			main: [[{ node: target, type: 'main' as const, index: 0 }]],
+		});
+		const workflowData = createTestWorkflow({
+			id: 'converged',
+			nodes: [
+				createTestNode({ name: 'Split Out', position: [440, 300] }),
+				createTestNode({ name: 'If', position: [660, 300] }),
+				createTestNode({ name: 'A', position: [880, 200] }),
+				createTestNode({ name: 'B', position: [880, 400] }),
+				createTestNode({ name: 'C', position: [1100, 300] }),
+			],
+			connections: {
+				'Split Out': mainTo('If'),
+				If: {
+					main: [[{ node: 'A', type: 'main', index: 0 }], [{ node: 'B', type: 'main', index: 0 }]],
+				},
+				B: mainTo('C'),
+				A: mainTo('C'),
+			},
+			settings: { engineType: 'v2' },
+		});
+		const fields = {
+			via: '={{ $json.via }}',
+			origin: "={{ $('Split Out').item.json.numbers }}",
+			prevNode: '={{ $prevNode.name }}',
+		};
+
+		async function previewOf(inputNodeName: string | undefined) {
+			const documentId = createWorkflowDocumentId(workflowData.id);
+			useWorkflowDocumentStore(documentId).hydrate(workflowData);
+			useWorkflowExecutionStateStore(documentId).setWorkflowExecutionData({
+				id: 'exec-1',
+				workflowData,
+				mode: 'manual',
+				status: 'success',
+				finished: true,
+				startedAt: new Date(),
+				data: { resultData: { runData } },
+			} as unknown as IExecutionResponse);
+			return await resolveParameter(fields, documentId, {
+				contextNodeName: 'C',
+				inputNodeName,
+				inputRunIndex: inputNodeName === undefined ? undefined : 0,
+				inputBranchIndex: inputNodeName === undefined ? undefined : 0,
+			});
+		}
+
+		it("previews B's item with B's data and origin when B is the selected input", async () => {
+			expect(await previewOf('B')).toEqual({ via: 'B', origin: 2, prevNode: 'A' });
+		});
+
+		it("previews A's item when A is the selected input, and by default", async () => {
+			expect(await previewOf('A')).toEqual({ via: 'A', origin: 1, prevNode: 'A' });
+			expect(await previewOf(undefined)).toEqual({ via: 'A', origin: 1, prevNode: 'A' });
+		});
 	});
 
 	describe('with local resolve context', () => {
