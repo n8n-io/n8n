@@ -60,16 +60,53 @@ export function toSourcesAt(
 	nodeId: string,
 	iteration: number,
 ): Array<ISourceData | null> {
-	const previousNodeRun = (edge: GraphEdge) => toPreviousNodeRun(lineage, edge, iteration);
-	// Live as `readEdgeValue` counts it: the source's pass completed and filled the slot.
-	const isLive = (edge: GraphEdge) =>
-		(lineage.outputsAt(edge.from, previousNodeRun(edge))?.[edge.outputIndex] ?? null) !== null;
+	const { previousNodeRun, isLive } = edgeReaders(lineage, iteration);
 	return toSourceSlots(
 		lineage.incomingEdgesByNodeId.get(nodeId) ?? [],
 		lineage.namesById,
 		previousNodeRun,
 		isLive,
 	);
+}
+
+/**
+ * Every live source of each input slot that more than one edge filled, in
+ * concatenation order; `null` for a slot one or no edge fed. `undefined` when
+ * no slot of the node converged, so a plain run carries nothing extra. The
+ * editor rebuilds the node's input from it.
+ */
+export function toConvergedSourcesAt(
+	lineage: SourceLineage,
+	nodeId: string,
+	iteration: number,
+): Array<ISourceData[] | null> | undefined {
+	const { previousNodeRun, isLive } = edgeReaders(lineage, iteration);
+	const bySlot: ISourceData[][] = [];
+	for (const edge of lineage.incomingEdgesByNodeId.get(nodeId) ?? []) {
+		const previousNode = lineage.namesById.get(edge.from);
+		if (previousNode === undefined || !isLive(edge)) continue;
+		(bySlot[edge.inputIndex ?? 0] ??= []).push(toSource(previousNode, edge, previousNodeRun(edge)));
+	}
+	const converged = Array.from(bySlot, (sources) => (sources?.length > 1 ? sources : null));
+	return converged.some((sources) => sources !== null) ? converged : undefined;
+}
+
+/** How the edges into a node at `iteration` read: which run of the source fed it, and whether it sent data. */
+function edgeReaders(lineage: SourceLineage, iteration: number) {
+	const previousNodeRun = (edge: GraphEdge) => toPreviousNodeRun(lineage, edge, iteration);
+	// Live as `readEdgeValue` counts it: the source's pass completed and filled the slot.
+	const isLive = (edge: GraphEdge) =>
+		(lineage.outputsAt(edge.from, previousNodeRun(edge))?.[edge.outputIndex] ?? null) !== null;
+	return { previousNodeRun, isLive };
+}
+
+function toSource(previousNode: string, edge: GraphEdge, run: number): ISourceData {
+	return {
+		previousNode,
+		previousNodeOutput: edge.outputIndex,
+		// v1 reads a missing value as 0, so only a real loop pass is reported.
+		...(run === 0 ? {} : { previousNodeRun: run }),
+	};
 }
 
 /**
@@ -135,13 +172,7 @@ function toSourceSlots(
 		// slot, every item carries its own source in `pairedItem` (`item-links.ts`).
 		if (sources[inputIndex] !== null) continue;
 
-		const run = previousNodeRun(edge);
-		sources[inputIndex] = {
-			previousNode,
-			previousNodeOutput: edge.outputIndex,
-			// v1 reads a missing value as 0, so only a real loop pass is reported.
-			...(run === 0 ? {} : { previousNodeRun: run }),
-		};
+		sources[inputIndex] = toSource(previousNode, edge, previousNodeRun(edge));
 	}
 
 	return sources;

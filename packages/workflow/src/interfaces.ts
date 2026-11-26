@@ -3795,6 +3795,13 @@ export interface ITaskData extends ITaskStartedData {
 	executionStatus?: ExecutionStatus;
 	data?: ITaskDataConnections;
 	inputOverride?: ITaskDataConnections;
+	/**
+	 * Every live source of an input slot that several edges filled, in the
+	 * order their items were concatenated. Only engine v2 fills a slot from
+	 * several edges in one run, and only such a run carries this. `null` for a
+	 * slot one edge fed.
+	 */
+	inputSources?: Array<ISourceData[] | null>;
 	error?: ExecutionError;
 	/**
 	 * When present, indicates `error` was redacted.

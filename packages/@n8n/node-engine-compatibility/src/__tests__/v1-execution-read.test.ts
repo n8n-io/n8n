@@ -365,6 +365,37 @@ describe('toV1RunExecutionData', () => {
 				{ previousNode: 'A', previousNodeOutput: 0 },
 			]);
 		});
+
+		it('lists every live source of the slot when several edges are live', () => {
+			const data = toV1RunExecutionData(converging, [
+				at('s-t', 't'),
+				at('s-i', 'i', { outputs: [[{ json: { n: 1 } }], [{ json: { n: 2 } }]] }),
+				at('s-a', 'a'),
+				at('s-b', 'b'),
+				at('s-c', 'c'),
+			]);
+
+			expect(data.resultData.runData.C[0].inputSources).toEqual([
+				[
+					{ previousNode: 'A', previousNodeOutput: 0 },
+					{ previousNode: 'B', previousNodeOutput: 0 },
+				],
+			]);
+			// one edge each: nothing to list
+			expect(data.resultData.runData.A[0].inputSources).toBeUndefined();
+		});
+
+		it('lists nothing when only one edge of the slot is live', () => {
+			const data = toV1RunExecutionData(converging, [
+				at('s-t', 't'),
+				at('s-i', 'i', { outputs: [null, [{ json: { n: 2 } }]] }),
+				at('s-a', 'a', { status: 'skipped', outputs: null }),
+				at('s-b', 'b'),
+				at('s-c', 'c'),
+			]);
+
+			expect(data.resultData.runData.C[0].inputSources).toBeUndefined();
+		});
 	});
 
 	describe('a slot that several edges feed, around a loop', () => {
@@ -408,6 +439,12 @@ describe('toV1RunExecutionData', () => {
 
 			expect(data.resultData.runData.Done[0].source).toEqual([
 				{ previousNode: 'Loop', previousNodeOutput: 0, previousNodeRun: 1 },
+			]);
+			expect(data.resultData.runData.Done[0].inputSources).toEqual([
+				[
+					{ previousNode: 'Loop', previousNodeOutput: 0, previousNodeRun: 1 },
+					{ previousNode: 'Side', previousNodeOutput: 0 },
+				],
 			]);
 		});
 

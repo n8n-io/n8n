@@ -25,6 +25,7 @@ import {
 	emptyRun,
 	linkOutputSources,
 	toSourceLineage,
+	toConvergedSourcesAt,
 	toSourcesAt,
 	type SourceLineage,
 } from './v1-run-data';
@@ -159,6 +160,7 @@ function toStepRuns(graph: WorkflowGraph, steps: StepDetail[]): StepRun[] {
 				executionStatus,
 				runs.length,
 				toSourcesAt(lineage, step.nodeId, step.iteration),
+				toConvergedSourcesAt(lineage, step.nodeId, step.iteration),
 				lineage.namesById,
 			),
 		});
@@ -197,6 +199,7 @@ function toTaskData(
 	executionStatus: ExecutionStatus,
 	executionIndex: number,
 	source: Array<ISourceData | null>,
+	inputSources: Array<ISourceData[] | null> | undefined,
 	namesById: Map<string, string>,
 ): ITaskData {
 	// TODO(CAT-4234): report real run timing. Row timestamps include queue time.
@@ -207,6 +210,8 @@ function toTaskData(
 		executionTime: Math.max(0, Date.parse(step.updatedAt) - startTime),
 		executionIndex,
 		source,
+		// Only a slot that several edges filled; the editor rebuilds the input from it.
+		...(inputSources === undefined ? {} : { inputSources }),
 		executionStatus,
 		// Every output slot is `main`: no other connection type exists here.
 		...(step.outputs === null
