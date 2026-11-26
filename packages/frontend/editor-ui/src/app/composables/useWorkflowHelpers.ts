@@ -200,6 +200,26 @@ export async function resolveParameter<T = IDataObject>(
 		if (!readsSelectedInput(currentRuns[runIndexCurrent])) runIndexCurrent = currentRuns.length - 1;
 	}
 
+	// Engine v2 runs a node once with the items of every live edge into a slot,
+	// one after the other. Engine v1 runs it once per edge, so nothing to rebuild.
+	const isEngineV2 = executionData?.workflowData?.settings?.engineType === 'v2';
+	const findConvergedSources = (nodeName: string, runIndex: number, input: string) =>
+		isEngineV2
+			? convergedSourcesFromGraph({
+					connectionsByDestination: workflowObject.connectionsByDestinationNode,
+					getAncestors: (name) => workflowObject.getParentNodes(name),
+					nodesInCanvasOrder: nodesInCanvasOrder(workflowDocumentStore.allNodes),
+					workflowRunData,
+					pinData,
+					nodeName,
+					runIndex,
+					inputName: input,
+				})
+			: undefined;
+	const convergedSources = currentRuns
+		? findConvergedSources(contextNode!.name, runIndexCurrent, inputName)
+		: undefined;
+
 	let _connectionInputData = connectionInputData(
 		connections,
 		parentNode,
@@ -209,7 +229,19 @@ export async function resolveParameter<T = IDataObject>(
 		pinData,
 		executionData?.data?.resultData.runData ?? null,
 		nodeConnection,
+		convergedSources,
 	);
+
+	// The item the pane selected is counted in its parent's output. In the
+	// concatenated input it sits after the items of the sources before it.
+	if (convergedSources !== undefined && _connectionInputData !== null && parentNode.length) {
+		const offset = offsetOf(_connectionInputData, {
+			previousNode: parentNode[0],
+			previousNodeOutput: nodeConnection?.sourceIndex ?? 0,
+			previousNodeRun: runIndexParent,
+		});
+		if (offset !== undefined) itemIndex += offset;
+	}
 
 	if (_connectionInputData === null && contextNode && activeNode?.name !== contextNode.name) {
 		// For Sub-Nodes connected to Trigger-Nodes use the data of the root-node
@@ -368,7 +400,14 @@ function connectionInputData(
 	pinData: IPinData | undefined,
 	workflowRunData: IRunData | null,
 	nodeConnection: INodeConnection = { sourceIndex: 0, destinationIndex: 0 },
+	convergedSources?: ISourceData[],
 ): INodeExecutionData[] | null {
+	// Several edges filled the slot: the node read their items one after the
+	// other, each item linked to its own source. Build the same input.
+	if (convergedSources !== undefined) {
+		return concatenatedInput(convergedSources, inputName, pinData, workflowRunData);
+	}
+
 	let connectionInputData: INodeExecutionData[] | null = null;
 	const _executeData = executeDataImpl(
 		connections,
@@ -436,6 +475,119 @@ export function executeData(
 }
 
 // TODO: move to separate file
+/**
+ * The items of every source in order, each linked to its source as
+ * `pairedItem.sourceOverwrite`, which the data proxy reads before the slot's
+ * source. A pinned source contributes its pin.
+ */
+function concatenatedInput(
+	sources: ISourceData[],
+	inputName: string,
+	pinData: IPinData | undefined,
+	workflowRunData: IRunData | null,
+): INodeExecutionData[] {
+	return sources.flatMap((source) => {
+		const items =
+			pinData?.[source.previousNode] ??
+			workflowRunData?.[source.previousNode]?.[source.previousNodeRun ?? 0]?.data?.[inputName]?.[
+				source.previousNodeOutput ?? 0
+			] ??
+			[];
+		return items.map((item, index) => ({
+			...item,
+			pairedItem: { item: index, sourceOverwrite: source },
+		}));
+	});
+}
+
+/** Where the items of `source` start in a concatenated input, or `undefined` when it sent none. */
+function offsetOf(input: INodeExecutionData[], source: ISourceData): number | undefined {
+	const offset = input.findIndex((item) => {
+		const link = item.pairedItem;
+		const own = typeof link === 'object' && !Array.isArray(link) ? link.sourceOverwrite : undefined;
+		return (
+			own?.previousNode === source.previousNode &&
+			(own.previousNodeOutput ?? 0) === (source.previousNodeOutput ?? 0) &&
+			(own.previousNodeRun ?? 0) === (source.previousNodeRun ?? 0)
+		);
+	});
+	return offset === -1 ? undefined : offset;
+}
+
+/**
+ * Node names in the order engine v2 concatenates: top to bottom, then left to
+ * right, creation order on ties. Mirrors the v1 to graph converter.
+ */
+export function nodesInCanvasOrder(nodes: INode[]): string[] {
+	return [...nodes]
+		.sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0])
+		.map((node) => node.name);
+}
+
+/**
+ * The live sources of input slot 0 of `nodeName` at `runIndex` on engine v2, in
+ * concatenation order, when more than one edge sent items. Mirrors the read
+ * path of the compatibility layer (`toSourcesAt`): the run of a parent that
+ * fed this pass is the same pass inside one loop, the parent's last pass when
+ * the edge leaves a loop, and run 0 otherwise. An edge is live when its parent
+ * ran and left items in that output, or is pinned.
+ */
+export function convergedSourcesFromGraph({
+	connectionsByDestination,
+	getAncestors,
+	nodesInCanvasOrder: order,
+	workflowRunData,
+	pinData,
+	nodeName,
+	runIndex,
+	inputName,
+}: {
+	connectionsByDestination: IConnections;
+	getAncestors: (nodeName: string) => string[];
+	nodesInCanvasOrder: string[];
+	workflowRunData: IRunData | null;
+	pinData: IPinData | undefined;
+	nodeName: string;
+	runIndex: number;
+	inputName: string;
+}): ISourceData[] | undefined {
+	const edges = (connectionsByDestination[nodeName]?.[inputName]?.[0] ?? []).filter(
+		(edge) => edge.type === inputName,
+	);
+	if (edges.length < 2) return undefined;
+
+	const rank = new Map(order.map((name, index) => [name, index]));
+	const previousNodeRun = (parent: string): number => {
+		const ancestors = getAncestors(parent);
+		// Both ends share a loop: the pass is the same.
+		if (ancestors.includes(nodeName)) return runIndex;
+		// The parent loops without this node: its last pass fed the exit.
+		if (ancestors.includes(parent)) return (workflowRunData?.[parent]?.length ?? 1) - 1;
+		return 0;
+	};
+
+	const sources = [...edges]
+		.sort(
+			(a, b) =>
+				(rank.get(a.node) ?? 0) - (rank.get(b.node) ?? 0) || (a.index ?? 0) - (b.index ?? 0),
+		)
+		.flatMap((edge): ISourceData[] => {
+			const run = previousNodeRun(edge.node);
+			const items =
+				pinData?.[edge.node] ??
+				workflowRunData?.[edge.node]?.[run]?.data?.[inputName]?.[edge.index];
+			if (!items?.length) return [];
+			return [
+				{
+					previousNode: edge.node,
+					previousNodeOutput: edge.index,
+					...(run === 0 ? {} : { previousNodeRun: run }),
+				},
+			];
+		});
+	return sources.length > 1 ? sources : undefined;
+}
+
 /** The input slot 0 source a node recorded for `runIndex`, if it ran. */
 function recordedSource(
 	workflowRunData: IRunData | null,
