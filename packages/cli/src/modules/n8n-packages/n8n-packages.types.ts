@@ -463,6 +463,8 @@ export type PromotionLayoutProperties = {
 	 * finds, by id or by name, is used. Promotions match by id only.
 	 */
 	allowUnresolvedCredentialIds?: string[];
+	/** The package projects that the import leaves out. Omitted means none. */
+	excludedProjectIds?: ReadonlySet<string>;
 };
 
 export type ResolvedImportRequest = ImportRequest & ResolvedImportFolderProperties;
