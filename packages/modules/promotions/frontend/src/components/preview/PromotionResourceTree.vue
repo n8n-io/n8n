@@ -173,7 +173,7 @@ function onToggle(resource: PromotionResource) {
 					:class="[$style.row, $style.resource]"
 					data-test-id="promotion-preview-tree-label-row"
 				>
-					<span :class="$style.name" :style="{ '--preview-tree--indent': indent }">
+					<span :class="[$style.name, $style.static]" :style="{ '--preview-tree--indent': indent }">
 						<N8nIcon v-if="item.icon" :icon="item.icon" size="small" :class="$style.icon" />
 						<span :class="$style.text">
 							<N8nText step="xs" color="text-dark" :class="$style.label">{{ item.label }}</N8nText>
@@ -193,7 +193,7 @@ function onToggle(resource: PromotionResource) {
 						:aria-label="selectLabel({ name: item.label } as PromotionResource)"
 						data-test-id="promotion-preview-tree-checkbox"
 					/>
-					<span :class="$style.name" :style="{ '--preview-tree--indent': indent }">
+					<span :class="[$style.name, $style.static]" :style="{ '--preview-tree--indent': indent }">
 						<N8nIcon v-if="item.icon" :icon="item.icon" size="small" :class="$style.icon" />
 						<span :class="$style.text">
 							<N8nText step="xs" color="text-dark" :class="[$style.label, $style.muted]">{{
@@ -422,6 +422,11 @@ function onToggle(resource: PromotionResource) {
 .muted .icon,
 .muted .label {
 	color: var(--checkbox--label--color--disabled);
+}
+
+/* A row that users cannot open is not a button, so it keeps the default cursor. */
+.static {
+	cursor: default;
 }
 
 /* A locked row mutes its label element itself. */
