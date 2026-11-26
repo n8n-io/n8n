@@ -1071,6 +1071,116 @@ describe('useWorkflowHelpers', () => {
 			});
 		});
 
+		// A node that ran recorded where its input came from: parent, output and
+		// run. The preview of that run must show that input, not the input of the
+		// parent the pane happens to select at the same run index.
+		describe('when the current node ran at runIndex', () => {
+			const run = (
+				items: Array<Record<string, unknown>>,
+				source: Array<{
+					previousNode: string;
+					previousNodeOutput?: number;
+					previousNodeRun?: number;
+				}> = [],
+			) =>
+				({
+					startTime: 0,
+					executionTime: 0,
+					data: { main: [items.map((json) => ({ json }))] },
+					source,
+				}) as unknown as IRunData[string][number];
+
+			const fanIn: IConnections = {
+				A: { main: [[{ node: 'C', type: 'main', index: 0 }]] },
+				B: { main: [[{ node: 'C', type: 'main', index: 0 }]] },
+			};
+
+			it('takes the input of one parent from the run the node consumed', () => {
+				const { executeData } = useWorkflowHelpers();
+				seedActiveRunData({
+					A: [run([{ via: 'A' }])],
+					C: [
+						run([{ out: 1 }], [{ previousNode: 'A', previousNodeOutput: 0, previousNodeRun: 0 }]),
+					],
+				});
+
+				const result = executeData(fanIn, ['A'], 'C', 'main', 0, 0);
+
+				expect(result.data).toEqual({ main: [[{ json: { via: 'A' } }]] });
+				expect(result.source).toEqual({
+					main: [{ previousNode: 'A', previousNodeOutput: 0, previousNodeRun: 0 }],
+				});
+			});
+
+			it('takes the input of the parent the run came from when two parents are live', () => {
+				const { executeData } = useWorkflowHelpers();
+				// If → A | B → C, both branches live on engine v1: C ran from A, then from B.
+				seedActiveRunData({
+					A: [run([{ via: 'A' }])],
+					B: [run([{ via: 'B' }])],
+					C: [
+						run([{ out: 1 }], [{ previousNode: 'A', previousNodeOutput: 0, previousNodeRun: 0 }]),
+						run([{ out: 2 }], [{ previousNode: 'B', previousNodeOutput: 0, previousNodeRun: 0 }]),
+					],
+				});
+
+				const result = executeData(fanIn, ['A', 'B'], 'C', 'main', 1, 0);
+
+				expect(result.data).toEqual({ main: [[{ json: { via: 'B' } }]] });
+				expect(result.source).toEqual({
+					main: [{ previousNode: 'B', previousNodeOutput: 0, previousNodeRun: 0 }],
+				});
+			});
+
+			it('takes the pass of a loop parent the run came from', () => {
+				const { executeData } = useWorkflowHelpers();
+				seedActiveRunData({
+					Loop: [run([{ n: 1 }]), run([{ n: 2 }]), run([{ n: 3 }])],
+					C: [0, 1, 2].map((pass) =>
+						run(
+							[{ out: pass }],
+							[{ previousNode: 'Loop', previousNodeOutput: 1, previousNodeRun: pass }],
+						),
+					),
+				});
+				const loop: IConnections = {
+					Loop: { main: [[], [{ node: 'C', type: 'main', index: 0 }]] },
+					C: { main: [[{ node: 'Loop', type: 'main', index: 0 }]] },
+				};
+
+				const result = executeData(loop, ['Loop'], 'C', 'main', 2, 0);
+
+				expect(result.data).toEqual({ main: [[{ json: { n: 3 } }]] });
+				expect(result.source).toEqual({
+					main: [{ previousNode: 'Loop', previousNodeOutput: 1, previousNodeRun: 2 }],
+				});
+			});
+
+			it('keeps the pin of the parent the run came from', () => {
+				const { executeData } = useWorkflowHelpers();
+				workflowsStore.workflowId = 'test-workflow';
+				const workflowDocumentStore = useWorkflowDocumentStore(
+					createWorkflowDocumentId('test-workflow'),
+				);
+				vi.mocked(workflowDocumentStore.getPinDataSnapshot).mockReturnValue({
+					B: [{ json: { via: 'B pinned' } }],
+				});
+				seedActiveRunData({
+					A: [run([{ via: 'A' }])],
+					B: [run([{ via: 'B pinned' }])],
+					C: [
+						run([{ out: 1 }], [{ previousNode: 'A', previousNodeOutput: 0, previousNodeRun: 0 }]),
+						run([{ out: 2 }], [{ previousNode: 'B', previousNodeOutput: 0, previousNodeRun: 0 }]),
+					],
+				});
+
+				const result = executeData(fanIn, ['A', 'B'], 'C', 'main', 1, 0);
+
+				expect(result.data).toEqual({ main: [[{ json: { via: 'B pinned' } }]] });
+				expect(result.source).toEqual({ main: [{ previousNode: 'B' }] });
+			});
+		});
+
 		it('should return empty data if neither pinnedWorkflowData nor getWorkflowRunData is available', () => {
 			const { executeData } = useWorkflowHelpers();
 
