@@ -105,11 +105,11 @@ const dialogTitle = computed(() =>
 			}),
 );
 
-const ariaDescription = computed(() =>
-	result.value
-		? dialogTitle.value
-		: i18n.baseText('settings.promotions.promote.dialog.ariaDescription'),
-);
+const ariaDescription = computed(() => {
+	if (result.value) return dialogTitle.value;
+	const text = i18n.baseText('settings.promotions.promote.dialog.ariaDescription');
+	return unresolved.value.length > 0 ? `${text} ${lead.value}` : text;
+});
 
 // The server pushes a new branch when "Require approval" is "Always required", whatever the
 // environment setting is. Undefined while that setting is unknown.
