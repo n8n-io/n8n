@@ -10,7 +10,7 @@ import type {
 	IWorkflowExecuteAdditionalData,
 	WorkflowSettingsBinaryMode,
 } from 'n8n-workflow';
-import { BINARY_ENCODING, BINARY_MODE_COMBINED } from 'n8n-workflow';
+import { BINARY_ENCODING, BINARY_MODE_COMBINED, createRunExecutionData } from 'n8n-workflow';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { Readable } from 'stream';

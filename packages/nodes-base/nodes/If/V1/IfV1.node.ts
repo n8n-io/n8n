@@ -29,6 +29,7 @@ export class IfV1 implements INodeType {
 			...baseDescription,
 			version: 1,
 			iconColor: 'green',
+			annotations: READ_ONLY_ANNOTATIONS,
 			defaults: {
 				name: 'If',
 			},

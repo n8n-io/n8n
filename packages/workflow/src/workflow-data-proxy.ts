@@ -9,7 +9,7 @@ import { augmentArray, augmentObject } from './augment-object';
 import { AGENT_LANGCHAIN_NODE_TYPE, SCRIPTING_NODE_TYPES, BINARY_MODE_COMBINED } from './constants';
 import { UnexpectedError, UserError } from './errors';
 import { ExpressionError, type ExpressionErrorOptions } from './errors/expression.error';
-import { isExpression } from './expressions/expression-helpers';
+import { isExpression, toParameterAdditionalKeys } from './expressions/expression-helpers';
 import { REMOVED_EXPRESSION_GLOBALS, removedGlobalMessage } from './expressions/removed-globals';
 import { getGlobalState } from './global-state';
 import { NodeConnectionTypes } from './interfaces';

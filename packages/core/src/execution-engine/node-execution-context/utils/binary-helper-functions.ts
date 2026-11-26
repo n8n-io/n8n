@@ -1,6 +1,6 @@
 import { binaryToBuffer, binaryToString } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
-import { UnexpectedError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import chardet from 'chardet';
 import { IncomingMessage } from 'http';
 import get from 'lodash/get';
@@ -427,18 +427,48 @@ export async function prepareBinaryData(
 export const getBinaryHelperFunctions = (
 	additionalData: IWorkflowExecuteAdditionalData,
 	workflowId: string,
-): BinaryHelperFunctions => ({
-	getBinaryPath,
-	getBinaryStream,
-	getBinaryMetadata,
-	binaryToBuffer,
-	binaryToString,
-	createBinarySignedUrl(binaryData: IBinaryData, expiresIn?: TimeUnitValue) {
-		const token = Container.get(BinaryDataService).createSignedToken(binaryData, expiresIn);
-		return `${restApiUrl}/binary-data/signed?token=${token}`;
-	},
-	prepareBinaryData: async (binaryData, filePath, mimeType) =>
-		await prepareBinaryData(binaryData, executionId!, workflowId, filePath, mimeType),
-	setBinaryDataBuffer: async (data, binaryData) =>
-		await setBinaryDataBuffer(data, binaryData, workflowId, executionId!),
-});
+	runExecutionData?: IRunExecutionData | null,
+): BinaryHelperFunctions => {
+	const { executionId, restApiUrl } = additionalData;
+
+	return {
+		getBinaryPath: async (binaryDataId) =>
+			await getBinaryPath(binaryDataId, additionalData, workflowId, runExecutionData),
+		getBinaryStream: async (binaryDataId, chunkSize) =>
+			await getBinaryStream(binaryDataId, additionalData, workflowId, runExecutionData, chunkSize),
+		getBinaryMetadata: async (binaryDataId) =>
+			await getBinaryMetadata(binaryDataId, additionalData, workflowId, runExecutionData),
+		binaryToBuffer,
+		binaryToString,
+		createBinarySignedUrl(binaryData: IBinaryData, expiresIn?: TimeUnitValue) {
+			if (!binaryData.id) {
+				throw new UserError('URL signing is not available for inline binary data');
+			}
+			const granted =
+				isExplicitlyGranted(binaryData.id, runExecutionData) ||
+				additionalData.binaryDataAccess?.isGranted(binaryData.id) !== false;
+			const token = Container.get(BinaryDataService).createSignedToken(
+				binaryData,
+				expiresIn,
+				granted ? undefined : workflowId,
+			);
+			return `${restApiUrl}/binary-data/signed?token=${token}`;
+		},
+		prepareBinaryData: async (binaryData, filePath, mimeType) => {
+			const prepared = await prepareBinaryData(
+				binaryData,
+				executionId!,
+				workflowId,
+				filePath,
+				mimeType,
+			);
+			grantBinaryData(prepared, additionalData, runExecutionData);
+			return prepared;
+		},
+		setBinaryDataBuffer: async (data, binaryData) => {
+			const stored = await setBinaryDataBuffer(data, binaryData, workflowId, executionId!);
+			grantBinaryData(stored, additionalData, runExecutionData);
+			return stored;
+		},
+	};
+};
