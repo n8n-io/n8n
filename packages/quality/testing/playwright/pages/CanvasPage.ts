@@ -258,6 +258,8 @@ export class CanvasPage extends BasePage {
 	}
 
 	async saveNewWorkflow(name = 'Test Workflow'): Promise<void> {
+		// Wait for the editor to initialize so autosave can observe the name change.
+		await this.waitForCanvasReady();
 		const saved = this.waitForSaveWorkflowCompleted();
 		await this.setWorkflowName(name);
 		await this.page.getByTestId('inline-edit-input').press('Enter');
