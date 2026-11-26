@@ -1,6 +1,7 @@
 import { HTTP_REQUEST_NODE_TYPE, PLACEHOLDER_FILLED_AT_EXECUTION_TIME } from '@/app/constants';
 
 import type {
+	GenericValue,
 	IConnections,
 	IDataObject,
 	IExecuteData,
@@ -13,9 +14,10 @@ import type {
 	INodeTypes,
 	IPinData,
 	IRunData,
+	ISourceData,
+	ITaskData,
 	IWebhookDescription,
 	IWorkflowDataProxyAdditionalKeys,
-	GenericValue,
 	NodeParameterValue,
 	NodeParameterValueType,
 } from 'n8n-workflow';
@@ -184,12 +186,26 @@ export async function resolveParameter<T = IDataObject>(
 		}
 	}
 
+	// The run of the current node the preview shows: the hovered item's run, else
+	// the last run that read the selected input, else the last run.
+	let runIndexCurrent = opts?.targetItem?.runIndex ?? 0;
+	const currentRuns =
+		opts?.targetItem === undefined ? workflowRunData?.[contextNode!.name] : undefined;
+	if (currentRuns) {
+		const readsSelectedInput = (run: ITaskData) =>
+			opts.inputNodeName === undefined ||
+			(run.source?.[0]?.previousNode === opts.inputNodeName &&
+				(run.source[0].previousNodeRun ?? 0) === runIndexParent);
+		runIndexCurrent = Math.max(currentRuns.findLastIndex(readsSelectedInput), 0);
+		if (!readsSelectedInput(currentRuns[runIndexCurrent])) runIndexCurrent = currentRuns.length - 1;
+	}
+
 	let _connectionInputData = connectionInputData(
 		connections,
 		parentNode,
 		contextNode!.name,
 		inputName,
-		runIndexParent,
+		currentRuns ? runIndexCurrent : runIndexParent,
 		pinData,
 		executionData?.data?.resultData.runData ?? null,
 		nodeConnection,
@@ -230,14 +246,6 @@ export async function resolveParameter<T = IDataObject>(
 		additionalKeys.$request = EMPTY_REQUEST;
 	}
 
-	let runIndexCurrent = opts?.targetItem?.runIndex ?? 0;
-	if (
-		opts?.targetItem === undefined &&
-		workflowRunData !== null &&
-		workflowRunData[contextNode!.name]
-	) {
-		runIndexCurrent = workflowRunData[contextNode!.name].length - 1;
-	}
 	let _executeData = executeDataImpl(
 		connections,
 		parentNode,
@@ -371,14 +379,18 @@ function connectionInputData(
 		pinData,
 		workflowRunData,
 	);
+	// A run that happened names the parent's output slot it read from.
+	const sourceIndex =
+		recordedSource(workflowRunData, currentNode, runIndex)?.previousNodeOutput ??
+		nodeConnection.sourceIndex;
 	if (parentNode.length) {
 		if (
 			!Object.keys(_executeData.data).length ||
-			_executeData.data[inputName].length <= nodeConnection.sourceIndex
+			_executeData.data[inputName].length <= sourceIndex
 		) {
 			connectionInputData = [];
 		} else {
-			connectionInputData = _executeData.data[inputName][nodeConnection.sourceIndex];
+			connectionInputData = _executeData.data[inputName][sourceIndex];
 
 			if (connectionInputData !== null) {
 				// Update the pairedItem information on items
@@ -424,6 +436,15 @@ export function executeData(
 }
 
 // TODO: move to separate file
+/** The input slot 0 source a node recorded for `runIndex`, if it ran. */
+function recordedSource(
+	workflowRunData: IRunData | null,
+	currentNode: string,
+	runIndex: number,
+): ISourceData | undefined {
+	return workflowRunData?.[currentNode]?.[runIndex]?.source?.[0] ?? undefined;
+}
+
 function executeDataImpl(
 	connections: IConnections,
 	parentNodes: string[],
@@ -443,6 +464,26 @@ function executeDataImpl(
 	} as IExecuteData;
 
 	parentRunIndex = parentRunIndex ?? runIndex;
+
+	// A node that ran recorded where its input came from: parent, output and
+	// run. Its preview shows that input, not the parent the pane selected at the
+	// same run index, which differs when several parents feed the node or a loop
+	// parent ran more than once.
+	const recorded = recordedSource(workflowRunData, currentNode, runIndex);
+	if (recorded) {
+		const recordedPinData = pinData?.[recorded.previousNode];
+		if (recordedPinData) {
+			executeData.data = { main: [recordedPinData] };
+			executeData.source = { main: [{ previousNode: recorded.previousNode }] };
+			return executeData;
+		}
+		const recordedRun = workflowRunData?.[recorded.previousNode]?.[recorded.previousNodeRun ?? 0];
+		if (recordedRun?.data?.hasOwnProperty(inputName)) {
+			executeData.data = recordedRun.data;
+			executeData.source = { [inputName]: workflowRunData![currentNode][runIndex].source };
+			return executeData;
+		}
+	}
 
 	// Find the parent node which has data
 	for (const parentNodeName of parentNodes) {
