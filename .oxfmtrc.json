@@ -4,6 +4,8 @@
   "ignorePatterns": [
     "dist/**",
     ".astro/**",
-    "pnpm-lock.yaml"
+    "pnpm-lock.yaml",
+    "**/*.md",
+    "**/*.mdx"
   ]
 }

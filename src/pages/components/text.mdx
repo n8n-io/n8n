@@ -7,6 +7,14 @@ source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/desig
 
 import TextDemo from "../../components/demos/Text/TextDemo.vue";
 import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import TextDemoHeadings from "../../components/demos/Text/TextDemoHeadings.vue";
+import TextDemoColor from "../../components/demos/Text/TextDemoColor.vue";
+import TextDemoMessages from "../../components/demos/Text/TextDemoMessages.vue";
+import TextExampleSkillUpload from "../../components/demos/Text/TextExampleSkillUpload.vue";
+import TextExampleParameterError from "../../components/demos/Text/TextExampleParameterError.vue";
+import TextExampleSetupPanel from "../../components/demos/Text/TextExampleSetupPanel.vue";
 
 <CodeExample code="TextDemo">
   <TextDemo client:only="vue" />
@@ -18,32 +26,81 @@ import CodeExample from "../../components/docs/CodeExample.astro";
 import { N8nText } from "@n8n/design-system";
 ```
 
-## Examples
+## Usage
 
-### Size and emphasis
+Use Text for body copy, supporting text, short headings, labels, and inline
+messages. Set `tag` to give the correct HTML element. The default is `span`. Use
+`step` to set the size in new code. `size` is the older scale.
 
-Supported sizes are `xsmall`, `small`, `mini`, `medium`, `large`, and `xlarge`.
+### Headings and body copy
 
-```vue
-<N8nText size="large" bold>Workflow details</N8nText>
-<N8nText size="small">Last updated a few minutes ago.</N8nText>
-```
+Use `tag` to set the heading level and `step` to set the size. The level comes
+from the page structure, not from the size. Use `tag="p"` for paragraphs.
+
+<CodeExample code="TextDemoHeadings">
+  <TextDemoHeadings client:only="vue" />
+</CodeExample>
 
 ### Color
 
-Use a lighter color for supporting text. Include a clear message with a status color. Do not use color alone to communicate status.
+Use `text-dark` for primary text, `text-base` for body copy, and `text-light`
+for supporting or meta text. Use `success`, `warning`, and `danger` only with a
+message that tells the status in words.
 
-```vue
-<N8nText color="text-light">Last updated a few minutes ago.</N8nText>
-<N8nText color="success">All changes are saved.</N8nText>
-<N8nText color="danger">The workflow could not be saved.</N8nText>
-```
+<CodeExample code="TextDemoColor">
+  <TextDemoColor client:only="vue" />
+</CodeExample>
 
-### HTML tag and alignment
+### Labels and error messages
 
-Use `tag` to choose the HTML element. Choose heading levels from the page structure, not the text size. Use `align` to set text alignment.
+Use `tag="label"` to label a form field. Give error text `color="danger"` and
+`role="alert"` so that screen readers announce it when it appears.
 
-```vue
-<N8nText tag="h2" size="large" bold>Workflow details</N8nText>
-<N8nText tag="p" align="center">No workflows yet.</N8nText>
-```
+<CodeExample code="TextDemoMessages">
+  <TextDemoMessages client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Skill upload error
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/agents/components/AgentSkillUpload.vue">AgentSkillUpload</CodeLink> shows an error below the import buttons when the
+upload fails. The text has `color="danger"` and `role="alert"`. Click a button
+to show the error.
+
+<CodeExample showCode={false}>
+  <TextExampleSkillUpload client:only="vue" />
+</CodeExample>
+
+### Parameter loading error
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInputList.vue">ParameterInputList</CodeLink> shows a warning icon and a message when the
+parameters do not load. The icon and the words show the status, not the color
+alone.
+
+<CodeExample showCode={false}>
+  <TextExampleParameterError client:only="vue" />
+</CodeExample>
+
+### Switch label
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/setupPanel/components/SetupPanel.vue">SetupPanel</CodeLink> footer uses `tag="label"` around a switch. A click on
+the text also changes the switch.
+
+<CodeExample showCode={false}>
+  <TextExampleSetupPanel client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** set `tag` to a heading element when the text is a heading. Choose
+  the level from the page structure, not the size.
+- **Must** add `role="alert"` to error text that appears after a user action.
+- **Must** use `N8nText` instead of native text tags. Use `<span>` for plain text.
+- **Use** use only 1 or 2 font sizes per UI section
+- **Use** `color="text-light"` for supporting or meta text.
+- **Use** `step` to determine size, leading, and tracking.
+
+## API Reference
+
+<RefTable component="N8nText" />

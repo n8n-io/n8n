@@ -2,9 +2,11 @@
 layout: ../../layouts/DocsLayout.astro
 title: Component Name
 description: Describe the component in one sentence of 52 characters or fewer, ideally 48 or fewer. End with a period.
+hide: false # Optional. Set to true to hide the page from the nav, search, and Markdown endpoints.
 ---
 
-import ComponentDemo from "../../components/demos/ComponentDemo/ComponentDemo.vue"; /** AGENT: Create component demos and import them here */
+/\*_ AGENT: Create component demos and import them here _/
+import ComponentDemo from "../../components/demos/ComponentDemo/ComponentDemo.vue";
 import CodeExample from "../../components/docs/CodeExample.astro";
 import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
 import RefTable from "../../components/docs/RefTable.astro";
@@ -16,26 +18,42 @@ import RefTable from "../../components/docs/RefTable.astro";
 ## Import
 
 ```ts
-import { Component } from '@n8n/design-system';
+import { Component } from "@n8n/design-system";
 ```
 
 ## Usage
 
-Give summary example of usage in a single paragraph. Show sections of examples below.
+Give summary of usage in a single paragraph.
+Add 2-3 usage sections that show demos in detail.
+
+### Usage section
+
+Each usage example should have a demo showing that usage in action. Focus on the component. Prefer not adding helper text or additional elements outside it.
+
+<CodeExample code="ComponentDemoExample">
+  <ComponentDemoUsage client:only="vue" />
+</CodeExample>
+
+### Examples
+
+Add 2-3 real examples from editor-ui
 
 ### Example
 
-A single paragraph explaining the example and when/why to use it. Show don't tell on HOW to use it in code example.
-Consider `showCode = false` when there aren't relevant implementation details.
+A single paragraph explaining the example and when/why to use it.
+These should link to real examples from `editor-ui` in `n8n`.
+Use `CodeLink` to link back to component used.
+Use `showCode = false` for all example demos here.
 
-<CodeExample code="ComponentDemoExample">
+<CodeExample showCode={false}>
   <ComponentDemoExample client:only="vue" />
 </CodeExample>
 
 ## Rules
 
-Bullet list of rules using must/use/consider statements.
+Bullet list of rules using must/use/consider statements about how to use this component.
 Only include things we're 100% sure about.
+These should not cover rules that the code itself enforces (e.g this prop is required)
 
 ## API reference
 
@@ -54,8 +72,6 @@ emits, slots, and public CSS variables. Empty groups are hidden. Do not add
 separate tables for each group.
 
 For a page with multiple components, add a `RefTable` for each export. Use a
-unique `id` if the same export appears more than once on the page. Pass
-`cssVariables={frontmatter.cssVariables}` only to the table that needs the page's
-list. Omit the attribute from other tables to keep their variables groups empty.
+unique `id` if the same export appears more than once on the page.
 
 </MarkdownOnly>

@@ -1,0 +1,121 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Tooltip
+description: A short text label that shows on hover or focus.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nTooltip
+---
+
+import TooltipDemo from "../../components/demos/Tooltip/TooltipDemo.vue";
+import TooltipDemoLabel from "../../components/demos/Tooltip/TooltipDemoLabel.vue";
+import TooltipDemoDisabledReason from "../../components/demos/Tooltip/TooltipDemoDisabledReason.vue";
+import TooltipDemoPlacement from "../../components/demos/Tooltip/TooltipDemoPlacement.vue";
+import TooltipExampleNodeToolbar from "../../components/demos/Tooltip/TooltipExampleNodeToolbar.vue";
+import TooltipExampleVariableRow from "../../components/demos/Tooltip/TooltipExampleVariableRow.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+
+<CodeExample code="TooltipDemo">
+  <TooltipDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nTooltip } from "@n8n/design-system";
+```
+
+## Usage
+
+Use a tooltip to show a short label or a short note for an element. Put the
+element in the default slot and set the text with the `content` prop. The
+tooltip shows on hover and on keyboard focus. The text in a tooltip must not be
+necessary to complete a task, and the tooltip must not contain interactive
+content.
+
+### Label clickable elements
+
+Use a tooltip to name a clickable element that has no visible text, such as
+
+<CodeLink href="/components/icon-button">N8nIconButton</CodeLink>. Use the same
+words in the tooltip and in the `aria-label`.
+
+<CodeExample code="TooltipDemoLabel">
+  <TooltipDemoLabel client:only="vue" />
+</CodeExample>
+
+### Show non-essential information
+
+Use a tooltip to give extra information that helps the user, but that the user
+does not need. For example, tell the user why a button is disabled. Set
+`focusable-when-disabled` on the button so that keyboard users can also see the
+tooltip.
+
+<CodeExample code="TooltipDemoDisabledReason">
+  <TooltipDemoDisabledReason client:only="vue" />
+</CodeExample>
+
+### Placement
+
+Use `placement` to put the tooltip on a side of the element. The default is
+`top`. The tooltip moves to a different side when there is not sufficient
+space.
+
+<CodeExample code="TooltipDemoPlacement">
+  <TooltipDemoPlacement client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Node toolbar
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/CanvasNodeToolbar.vue">CanvasNodeToolbar</CodeLink> uses
+a tooltip on each ghost icon button to name its action. Each tooltip has the
+same words as the `aria-label` of its button.
+
+<CodeExample showCode={false}>
+  <TooltipExampleNodeToolbar client:only="vue" />
+</CodeExample>
+
+### Disabled row actions
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectVariables.vue">ProjectVariables</CodeLink> view
+uses tooltips on the edit and delete buttons of each variable row. The tooltip
+tells the user why the button is disabled. The tooltip is disabled when the
+user has permission.
+
+<CodeExample showCode={false}>
+  <TooltipExampleVariableRow client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** not put interactive content, such as links or buttons, in a tooltip.
+  Use <CodeLink href="/components/popover">N8nPopover</CodeLink> or `HoverCard` for interactive content.
+- **Must** not put necessary information in a tooltip. Touch screen users
+  cannot hover.
+- **Must** set an `aria-label` on an icon-only element, with the same words as
+  its tooltip.
+- **Must** use a focusable element as the trigger. Set
+  `focusable-when-disabled` on a disabled button.
+- **Use** short text. A label is one to three words.
+- **Consider** visible text instead of a tooltip for important information.
+
+## API reference
+
+<RefTable component="N8nTooltip" cssVariables={frontmatter.cssVariables} />
+
+<MarkdownOnly>
+
+## Guidance for agents
+
+- `packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/CanvasNodeToolbar.vue`
+  shows tooltips that label icon buttons in a toolbar.
+- `packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectVariables.vue`
+  shows tooltips that explain why a button is disabled. It uses the `disabled`
+  prop to hide the tooltip when the button is enabled.
+- `packages/frontend/editor-ui/src/features/core/dataTable/components/dataGrid/AddRowButton.vue`
+  shows a tooltip on a disabled icon button with `focusable-when-disabled`.
+
+</MarkdownOnly>

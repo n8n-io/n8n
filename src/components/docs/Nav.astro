@@ -3,11 +3,12 @@ import { N8nLogo } from "@n8n/design-system";
 import ThemeToggle from "./ThemeToggle.vue";
 import Search from "./Search.vue";
 
-type Group = "foundations" | "components";
+type Group = "foundations" | "components" | "patterns";
 
 enum LinkGroup {
   Foundations = "foundations",
-  Components = "components"
+  Components = "components",
+  Patterns = "patterns"
 }
 
 interface Link {
@@ -17,18 +18,27 @@ interface Link {
 }
 
 const groupedPages = import.meta.glob<{
-  frontmatter: { title: string };
+  frontmatter: { title: string; hide?: boolean };
 }>([
   "../../pages/components/**/*.mdx",
   "../../pages/foundations/**/*.mdx",
+  "../../pages/patterns/**/*.mdx",
   "!../../pages/**/_*.mdx",
 ], { eager: true });
 
+/** Find the nav group from the page path. */
+function getLinkGroup(path: string): LinkGroup {
+  if (path.startsWith("../../pages/foundations/")) return LinkGroup.Foundations;
+  if (path.startsWith("../../pages/patterns/")) return LinkGroup.Patterns;
+  return LinkGroup.Components;
+}
+
 const groupedLinks: Link[] = Object.entries(groupedPages)
+  .filter(([, page]) => page.frontmatter.hide !== true)
   .map(([path, page]): Link => ({
     href: path.replace("../../pages", "").replace(/(?:\/index)?\.mdx$/, "/"),
     label: page.frontmatter.title,
-    group: path.startsWith("../../pages/foundations/") ? LinkGroup.Foundations : LinkGroup.Components,
+    group: getLinkGroup(path),
   }))
   .sort((a, b) => a.label.localeCompare(b.label));
 
@@ -41,6 +51,7 @@ const DOC_LINKS: Link[] = [
 const linkGroups = [
   { label: undefined, links: DOC_LINKS.filter((link) => !link.group) },
   { label: "Foundations", links: DOC_LINKS.filter((link) => link.group === LinkGroup.Foundations) },
+  { label: "Patterns", links: DOC_LINKS.filter((link) => link.group === LinkGroup.Patterns) },
   { label: "Components", links: DOC_LINKS.filter((link) => link.group === LinkGroup.Components) },
 ];
 

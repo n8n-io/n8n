@@ -7,6 +7,16 @@ source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/desig
 
 import DialogDemo from "../../components/demos/Dialog/DialogDemo.vue";
 import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import DialogDemoForm from "../../components/demos/Dialog/DialogDemoForm.vue";
+import DialogDemoStacked from "../../components/demos/Dialog/DialogDemoStacked.vue";
+import DialogDemoSizes from "../../components/demos/Dialog/DialogDemoSizes.vue";
+import DialogDemoAriaLabel from "../../components/demos/Dialog/DialogDemoAriaLabel.vue";
+import DialogExampleConfirmPassword from "../../components/demos/Dialog/DialogExampleConfirmPassword.vue";
+import DialogExampleTypeToConfirm from "../../components/demos/Dialog/DialogExampleTypeToConfirm.vue";
+import DialogExampleAbout from "../../components/demos/Dialog/DialogExampleAbout.vue";
+import DialogExampleWorkflowDiff from "../../components/demos/Dialog/DialogExampleWorkflowDiff.vue";
 
 <CodeExample code="DialogDemo">
   <DialogDemo client:only="vue" />
@@ -15,5 +25,113 @@ import CodeExample from "../../components/docs/CodeExample.astro";
 ## Import
 
 ```ts
-import { N8nButton, N8nDialog, N8nDialogDescription, N8nDialogFooter } from '@n8n/design-system';
+import {
+  N8nDialog,
+  N8nDialogBody,
+  N8nDialogDescription,
+  N8nDialogFooter,
+} from "@n8n/design-system";
 ```
+
+## Usage
+
+Use a dialog when the user must complete or acknowledge a task before they
+continue, such as a form, a confirmation, or a detail view. Control it with
+`v-model:open`. Use the `header` prop for a simple title. Put the content in
+`N8nDialogBody` and the actions in `N8nDialogFooter`. For a short confirmation
+of one action, use `N8nAlertDialog`.
+
+### Forms
+
+Put a `<form>` around the body and the footer. Then the Enter key submits the
+form. Use `@open-auto-focus` to move focus to the first field when the dialog
+opens.
+
+<CodeExample code="DialogDemoForm">
+  <DialogDemoForm client:only="vue" />
+</CodeExample>
+
+### Dialog on top of a dialog
+
+When a dialog opens from an open dialog, add `stacked` to the second dialog.
+Put the destructive action in the footer, after an outline Cancel button.
+
+<CodeExample code="DialogDemoStacked">
+  <DialogDemoStacked client:only="vue" />
+</CodeExample>
+
+### Sizes
+
+Use `size` to set the width. The default is `medium`. Use `cover` for content
+that needs most of the screen, such as an editor.
+
+<CodeExample code="DialogDemoSizes">
+  <DialogDemoSizes client:only="vue" />
+</CodeExample>
+
+### No visible title
+
+If the dialog has no visible title, use `aria-label` to give it an accessible
+name.
+
+<CodeExample code="DialogDemoAriaLabel">
+  <DialogDemoAriaLabel client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Confirm password
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/core/auth/components/ConfirmPasswordModal.vue">ConfirmPasswordModal</CodeLink> asks for the current password before the user
+changes their email. A form wraps the body and footer. Focus moves to the
+password field when the dialog opens.
+
+<CodeExample showCode={false}>
+  <DialogExampleConfirmPassword client:only="vue" />
+</CodeExample>
+
+### Type to confirm
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/TypeToConfirmDialog.vue">TypeToConfirmDialog</CodeLink> opens as a `stacked` dialog above the credential
+dialog. The user must type a keyword before the destructive button becomes
+active.
+
+<CodeExample showCode={false}>
+  <DialogExampleTypeToConfirm client:only="vue" />
+</CodeExample>
+
+### About n8n
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/app/components/AboutModal.vue">AboutModal</CodeLink> shows read-only information about the instance. It has a
+`header` and a body, but no footer actions.
+
+<CodeExample showCode={false}>
+  <DialogExampleAbout client:only="vue" />
+</CodeExample>
+
+### Workflow changes
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/AIBuilderDiffModal.vue">AIBuilderDiffModal</CodeLink> uses `size="cover"` to show a full workflow diff.
+It hides the close button and gives a Back button in the body instead.
+
+<CodeExample showCode={false}>
+  <DialogExampleWorkflowDiff client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** give the dialog an accessible name. Use `header`,
+  `N8nDialogTitle`, or `aria-label`.
+- **Use** `N8nDialogBody` for the content. The body controls scroll and padding.
+- **Use** `N8nDialogFooter` for the actions.
+- **Use** `stacked` when a dialog opens on top of another open dialog.
+- **Use** `v-model:open`, or `:open` with `@update:open`. Then Escape, an
+  overlay click, and the close button update your state.
+- **Must** give the user another way to close the dialog if you set
+  `:show-close-button="false"`.
+- **Consider** `N8nAlertDialog` for a short confirmation.
+- **Consider** `@open-auto-focus` to move focus to the first field in a form.
+
+## API reference
+
+<RefTable component="N8nDialog" />

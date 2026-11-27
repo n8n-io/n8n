@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import { N8nButton, N8nPopover } from '@n8n/design-system';
+
+const open = ref(false);
 </script>
 
 <template>
-  <N8nPopover>
+  <N8nPopover v-model:open="open">
     <template #trigger>
       <N8nButton label="Schedule details" />
     </template>

@@ -110,6 +110,22 @@ function convertNodes(nodes: RootContent[]): RootContent[] {
         return [];
       }
 
+      /** The gallery is interactive. Point agents to the typed icon names instead. */
+      if (node.name === "IconGalery") {
+        return [
+          {
+            type: "paragraph",
+            children: [
+              { type: "text", value: "For the list of icon names, see the " },
+              { type: "inlineCode", value: "IconName" },
+              { type: "text", value: " type in " },
+              { type: "inlineCode", value: "@n8n/design-system" },
+              { type: "text", value: "." },
+            ],
+          },
+        ];
+      }
+
       if (node.name === "CodeExample") {
         const attribute = node.attributes.find(
           (entry) => entry.type === "mdxJsxAttribute" && entry.name === "code",

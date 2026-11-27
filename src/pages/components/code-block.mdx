@@ -1,0 +1,113 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Codeblock
+description: Shows code with highlighting and a copy action.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nCodeBlock
+---
+
+import CodeBlockDemo from "../../components/demos/CodeBlock/CodeBlockDemo.vue";
+import CodeBlockDemoLanguages from "../../components/demos/CodeBlock/CodeBlockDemoLanguages.vue";
+import CodeBlockDemoCopy from "../../components/demos/CodeBlock/CodeBlockDemoCopy.vue";
+import CodeBlockDemoCollapse from "../../components/demos/CodeBlock/CodeBlockDemoCollapse.vue";
+import CodeBlockExampleWebhook from "../../components/demos/CodeBlock/CodeBlockExampleWebhook.vue";
+import CodeBlockExampleToolData from "../../components/demos/CodeBlock/CodeBlockExampleToolData.vue";
+import CodeBlockExampleChat from "../../components/demos/CodeBlock/CodeBlockExampleChat.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+
+<CodeExample code="CodeBlockDemo">
+  <CodeBlockDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nCodeBlock } from "@n8n/design-system";
+```
+
+## Usage
+
+Use Code block to show read-only code, such as JSON or Pythong.
+Give the raw code string in `code`, the component highlights the
+syntax./
+
+### Syntax highlighting
+
+Set `language` to the highlight.js name of the language. JSON, Python, and
+TypeScript load immediately.
+
+Other languages, such as `bash`, `yaml`, or `sql`, load when the component needs them.
+
+<CodeExample code="CodeBlockDemoLanguages">
+  <CodeBlockDemoLanguages client:only="vue" />
+</CodeExample>
+
+### Copy code
+
+The copy button shows when the user hovers or focuses the block. After a copy,
+the icon changes to a check for two seconds, and the component emits `copy`
+with the code.
+
+<CodeExample code="CodeBlockDemoCopy">
+  <CodeBlockDemoCopy client:only="vue" />
+</CodeExample>
+
+### Long code
+
+When the code is taller than `maxHeight` (default 280 pixels), a button shows
+at the bottom to expand or collapse the block. Use `v-model:collapsed` to
+control this state from the parent.
+
+<CodeExample code="CodeBlockDemoCollapse">
+  <CodeBlockDemoCollapse client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Tool data
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/ai/shared/components/ToolDataBlock/ToolDataBlock.vue">ToolDataBlock</CodeLink> shows the input or output of an AI
+tool call as JSON. When the data is too long, it cuts the text and sets the
+language to `plaintext`, because cut-off JSON is not valid.
+
+<CodeExample showCode={false}>
+  <CodeBlockExampleToolData client:only="vue" />
+</CodeExample>
+
+### Chat message code
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/ai/shared/components/ChatMarkdown/ChatMarkdown.vue">ChatMarkdown</CodeLink> replaces fenced code in AI chat
+messages with a code block. It uses the language from the fence, or `auto` when
+the fence has no language.
+
+<CodeExample showCode={false}>
+  <CodeBlockExampleChat client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Use** Code block for read-only code. Do not use it for code that the user edits.
+- **Use** `ariaLabel` when the block is the only content that tells the user
+  what the code is. This also makes the block focusable for keyboard scroll.
+- **Consider** `:copyable="false"` when the user has no reason to copy the code.
+
+## API reference
+
+<RefTable component="N8nCodeBlock" />
+
+<MarkdownOnly>
+
+## Guidance for agents
+
+See `n8n-io/n8n` at
+`packages/frontend/editor-ui/src/features/agents/channels/webhook/AgentChannelWebhookInstructions.vue`.
+It shows several JSON code blocks with an explicit `language="json"` and the
+default copy action.
+
+See
+`packages/frontend/editor-ui/src/features/ai/shared/components/ToolDataBlock/ToolDataBlock.vue`
+for how to switch `language` to `plaintext` when the code is cut off.
+
+</MarkdownOnly>

@@ -2516,6 +2516,67 @@
       "slots": [],
       "variables": []
     },
+    "N8nCodeBlock": {
+      "source": "src/components/N8nCodeBlock/CodeBlock.vue",
+      "props": [
+        {
+          "name": "ariaLabel",
+          "type": "string | undefined",
+          "required": false,
+          "default": "undefined",
+          "description": "Accessible label for the code region."
+        },
+        {
+          "name": "code",
+          "type": "string",
+          "required": true,
+          "default": null,
+          "description": "Raw code string."
+        },
+        {
+          "name": "collapsed",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "true",
+          "description": "Control collapsed state outside component."
+        },
+        {
+          "name": "copyable",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "true",
+          "description": "Whether to show the copy action."
+        },
+        {
+          "name": "language",
+          "type": "string | undefined",
+          "required": false,
+          "default": "\"auto\"",
+          "description": "Language used for syntax highlighting."
+        },
+        {
+          "name": "maxHeight",
+          "type": "number | undefined",
+          "required": false,
+          "default": "280",
+          "description": "Maximum collapsed height in pixels."
+        }
+      ],
+      "emits": [
+        {
+          "name": "copy",
+          "type": "(evt: \"copy\", code: string): void",
+          "description": "Emitted after the code is copied to the clipboard."
+        },
+        {
+          "name": "update:collapsed",
+          "type": "(evt: \"update:collapsed\", value: boolean): void",
+          "description": ""
+        }
+      ],
+      "slots": [],
+      "variables": []
+    },
     "N8nCollapsiblePanel": {
       "source": "src/components/N8nCollapsiblePanel/CollapsiblePanel.vue",
       "props": [
@@ -6606,6 +6667,42 @@
         }
       ],
       "slots": [],
+      "variables": []
+    },
+    "N8nInput": {
+      "source": "src/components/N8nInput/Input.vue",
+      "props": [
+        { "name": "appendClass", "type": "string | undefined", "required": false, "default": null, "description": "" },
+        { "name": "autocomplete", "type": "\"off\" | \"on\" | \"new-password\" | \"current-password\" | \"given-name\" | \"family-name\" | \"one-time-code\" | \"email\" | undefined", "required": false, "default": "\"off\"", "description": "" },
+        { "name": "autofocus", "type": "boolean | undefined", "required": false, "default": "false", "description": "" },
+        { "name": "autosize", "type": "boolean | { minRows?: number; maxRows?: number } | undefined", "required": false, "default": "false", "description": "" },
+        { "name": "clearable", "type": "boolean | undefined", "required": false, "default": "false", "description": "" },
+        { "name": "disabled", "type": "boolean | undefined", "required": false, "default": "false", "description": "" },
+        { "name": "masked", "type": "boolean | undefined", "required": false, "default": "false", "description": "Masks a textarea's content (dots) for secrets that span multiple lines, where <input type=\"password\"> can't be used because it strips newlines." },
+        { "name": "maxlength", "type": "number | undefined", "required": false, "default": null, "description": "" },
+        { "name": "modelValue", "type": "string | number | null | undefined", "required": false, "default": "\"\"", "description": "" },
+        { "name": "name", "type": "string | undefined", "required": false, "default": null, "description": "" },
+        { "name": "placeholder", "type": "string | undefined", "required": false, "default": "\"\"", "description": "" },
+        { "name": "readonly", "type": "boolean | undefined", "required": false, "default": "false", "description": "" },
+        { "name": "required", "type": "boolean | undefined", "required": false, "default": "false", "description": "" },
+        { "name": "rows", "type": "number | undefined", "required": false, "default": "2", "description": "" },
+        { "name": "size", "type": "\"mini\" | \"small\" | \"medium\" | \"large\" | \"xlarge\" | undefined", "required": false, "default": "\"large\"", "description": "" },
+        { "name": "type", "type": "\"text\" | \"textarea\" | \"number\" | \"password\" | \"email\" | \"url\" | undefined", "required": false, "default": "\"text\"", "description": "" }
+      ],
+      "emits": [
+        { "name": "update:modelValue", "type": "(event: \"update:modelValue\", value: string): void", "description": "" },
+        { "name": "input", "type": "(event: \"input\", value: string): void", "description": "" },
+        { "name": "focus", "type": "(event: \"focus\", event: FocusEvent): void", "description": "" },
+        { "name": "blur", "type": "(event: \"blur\", event: FocusEvent): void", "description": "" },
+        { "name": "keydown", "type": "(event: \"keydown\", event: KeyboardEvent): void", "description": "" },
+        { "name": "mousedown", "type": "(event: \"mousedown\", event: MouseEvent): void", "description": "" }
+      ],
+      "slots": [
+        { "name": "append", "type": "{}", "description": "" },
+        { "name": "prefix", "type": "{}", "description": "" },
+        { "name": "prepend", "type": "{}", "description": "" },
+        { "name": "suffix", "type": "{}", "description": "" }
+      ],
       "variables": []
     },
     "N8nInputLabel": {

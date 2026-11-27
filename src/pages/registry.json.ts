@@ -8,7 +8,7 @@ interface PageEntry {
 }
 
 const pages = import.meta.glob<{
-  frontmatter: { title: string; description?: string };
+  frontmatter: { title: string; description?: string; hide?: boolean };
 }>(['/src/pages/**/*.mdx', '!/src/pages/**/_*.mdx'], { eager: true });
 
 function getPageRegistry(): PageEntry[] {
@@ -17,7 +17,10 @@ function getPageRegistry(): PageEntry[] {
   for (const [path, page] of Object.entries(pages)) {
     const relativePath = path.replace(/^\/src\/pages\//, '');
 
-    if (relativePath.split('/').some((segment) => segment.startsWith('_'))) {
+    if (
+      page.frontmatter.hide === true ||
+      relativePath.split('/').some((segment) => segment.startsWith('_'))
+    ) {
       continue;
     }
 

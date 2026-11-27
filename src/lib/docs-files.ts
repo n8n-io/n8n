@@ -24,7 +24,14 @@ function isPrivate(name: string): boolean {
   return name.startsWith("_");
 }
 
-/** List the public MDX pages in one group, sorted by slug. */
+/** Return true when the frontmatter has `hide: true`. Pages are shown by default. */
+export function isHidden(source: string): boolean {
+  const yaml = source.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+
+  return /^hide:\s*true\s*(?:#.*)?$/m.test(yaml);
+}
+
+/** List the public MDX pages in one group, sorted by slug. Hidden pages are not listed. */
 export function listPages(group: PageGroup): PageSource[] {
   const directory = packagePath("src/pages", group);
 
@@ -34,7 +41,8 @@ export function listPages(group: PageGroup): PageSource[] {
     .map((name) => ({
       slug: name.slice(0, -4),
       source: readFileSync(join(directory, name), "utf-8"),
-    }));
+    }))
+    .filter((page) => !isHidden(page.source));
 }
 
 /** Read one public MDX page, or return undefined when it does not exist. */
