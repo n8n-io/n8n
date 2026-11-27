@@ -213,6 +213,18 @@ export abstract class TrustedSourceStore {
 	abstract recordFirstAuthentication(source: TrustedSource): Promise<boolean>;
 }
 
+/**
+ * A built-in source the instance derives at read time instead of storing. It exists while its
+ * owner says so, never enters discovery and is not written through the admin API. The store asks
+ * the registered providers before it reads a row. The SSO login is the first provider.
+ */
+export abstract class TrustedSourceProvider {
+	abstract readonly sourceId: string;
+
+	/** The derived source, or `undefined` while it does not exist (for example, SSO login is off). */
+	abstract derive(): Promise<TrustedSource | undefined>;
+}
+
 /** The running instance's own OAuth2 server, read in process so its source is discovered like any other. */
 export abstract class LocalAuthorizationServer {
 	abstract getMetadata(): Promise<AuthorizationServerMetadata>;

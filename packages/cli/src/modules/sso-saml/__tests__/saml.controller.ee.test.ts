@@ -263,7 +263,15 @@ describe('SAML Login Flow', () => {
 		await controller.acsPost(req, res, { RelayState: '/' });
 
 		// Verify that issueCookie was called with MFA flag set to true
-		expect(authService.issueCookie).toHaveBeenCalledWith(res, person, true, 'test-browser-id');
+		expect(authService.issueCookie).toHaveBeenCalledWith(
+			res,
+			person,
+			true,
+			'test-browser-id',
+			undefined,
+			undefined,
+			'saml',
+		);
 		expect(eventService.emit).toHaveBeenCalledWith('user-logged-in', {
 			user: person,
 			authenticationMethod: 'saml',
@@ -285,7 +293,15 @@ describe('SAML Login Flow', () => {
 		await controller.acsPost(req, res, { RelayState: '/' });
 
 		// Verify that issueCookie was called with MFA flag set to true
-		expect(authService.issueCookie).toHaveBeenCalledWith(res, person, true, 'test-browser-id');
+		expect(authService.issueCookie).toHaveBeenCalledWith(
+			res,
+			person,
+			true,
+			'test-browser-id',
+			undefined,
+			undefined,
+			'saml',
+		);
 		expect(res.redirect).toHaveBeenCalledWith('http://localhost:5678/saml/onboarding');
 	});
 
@@ -303,7 +319,15 @@ describe('SAML Login Flow', () => {
 
 		await controller.acsPost(req, res, { RelayState: customRelayState });
 
-		expect(authService.issueCookie).toHaveBeenCalledWith(res, person, true, 'test-browser-id');
+		expect(authService.issueCookie).toHaveBeenCalledWith(
+			res,
+			person,
+			true,
+			'test-browser-id',
+			undefined,
+			undefined,
+			'saml',
+		);
 		expect(res.redirect).toHaveBeenCalledWith('http://localhost:5678/custom/redirect');
 	});
 

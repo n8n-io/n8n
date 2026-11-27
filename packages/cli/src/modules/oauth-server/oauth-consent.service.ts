@@ -1,6 +1,6 @@
 import type { ConsentUiHints } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import type { User, OperationContext } from '@n8n/db';
+import type { AuthenticationInformation, User, OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { OAuthClientRepository } from './database/repositories/oauth-client.repository';
@@ -12,6 +12,8 @@ import { OAuthHelpers } from './oauth.helpers';
 import { ForbiddenError, UserError } from '@n8n/errors';
 import { UrlService } from '@n8n/backend-services';
 import { ProtectedResourceRegistry, type ProtectedResource } from '@n8n/backend-services/auth';
+
+import { isSsoSession, requiresSsoLogin } from './sso-login';
 
 type ConsentDetailsResult =
 	| {
@@ -44,7 +46,9 @@ type ConsentDetailsResult =
 			isFirstParty: boolean;
 	  }
 	| { ok: false; reason: 'resource_unavailable' }
-	| { ok: false; reason: 'forbidden' };
+	| { ok: false; reason: 'forbidden' }
+	/** The resource accepts SSO sign-ins only and this session is not one. */
+	| { ok: false; reason: 'sso_login_required' };
 
 /**
  * Manages the consent flow for the shared OAuth server.
@@ -67,7 +71,11 @@ export class OAuthConsentService {
 	 * Get consent details from session cookie
 	 * Verifies JWT session token and returns client information
 	 */
-	async getConsentDetails(sessionToken: string, user: User): Promise<ConsentDetailsResult | null> {
+	async getConsentDetails(
+		sessionToken: string,
+		user: User,
+		authInfo?: AuthenticationInformation,
+	): Promise<ConsentDetailsResult | null> {
 		try {
 			const sessionPayload = this.oauthSessionService.verifySession(sessionToken);
 
@@ -84,6 +92,12 @@ export class OAuthConsentService {
 
 				if (!resource) {
 					return { ok: false, reason: 'resource_unavailable' };
+				}
+
+				// Checked before any consent reuse: a consent given from another kind of session
+				// must not let an SSO-only trigger skip the SSO sign-in.
+				if (requiresSsoLogin(resource) && !isSsoSession(authInfo?.authMethod)) {
+					return { ok: false, reason: 'sso_login_required' };
 				}
 
 				// Resolved once above and threaded through, so a first-time consent (the
@@ -204,6 +218,7 @@ export class OAuthConsentService {
 		user: User,
 		approved: boolean,
 		scopes?: string[],
+		authInfo?: AuthenticationInformation,
 	): Promise<{ redirectUrl: string }> {
 		let sessionPayload: OAuthSessionPayload;
 		try {
@@ -238,6 +253,10 @@ export class OAuthConsentService {
 
 			if (!resource) {
 				throw new UserError('Resource is not available for the requested authorization');
+			}
+
+			if (requiresSsoLogin(resource) && !isSsoSession(authInfo?.authMethod)) {
+				throw new ForbiddenError('Sign in through SSO to authorize this request');
 			}
 
 			await this.assertAuthorized(resource, user, sessionPayload.clientId);

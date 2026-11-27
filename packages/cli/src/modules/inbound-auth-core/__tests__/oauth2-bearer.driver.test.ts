@@ -150,6 +150,42 @@ describe('Oauth2BearerDriver', () => {
 			expect(store.getByIssuer).toHaveBeenCalledWith(ISSUER);
 		});
 
+		it('prefers the source the token names in src when it shares the issuer', async () => {
+			const named = { ...source(), id: 'sso' };
+			store.getById.mockResolvedValue(named);
+
+			const selected = await driver.selectSource(extracted(await sign({ src: 'sso' })));
+
+			expect(selected).toBe(named);
+			expect(store.getById).toHaveBeenCalledWith('sso');
+			expect(store.getByIssuer).not.toHaveBeenCalled();
+		});
+
+		it('falls back to the issuer when the source named in src is unknown', async () => {
+			const src = source();
+			store.getById.mockResolvedValue(undefined);
+			store.getByIssuer.mockResolvedValue(src);
+
+			const selected = await driver.selectSource(extracted(await sign({ src: 'sso' })));
+
+			expect(selected).toBe(src);
+			expect(store.getByIssuer).toHaveBeenCalledWith(ISSUER);
+		});
+
+		it('ignores a src that names a source of another issuer', async () => {
+			const src = source();
+			store.getById.mockResolvedValue({
+				...source(),
+				id: 'other',
+				issuer: 'https://other.example',
+			});
+			store.getByIssuer.mockResolvedValue(src);
+
+			const selected = await driver.selectSource(extracted(await sign({ src: 'other' })));
+
+			expect(selected).toBe(src);
+		});
+
 		it('returns undefined for a bearer that is not a JWT without reading the store', async () => {
 			expect(await driver.selectSource(extracted('not-a-jwt'))).toBeUndefined();
 			expect(store.getByIssuer).not.toHaveBeenCalled();

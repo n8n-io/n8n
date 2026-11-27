@@ -29,6 +29,8 @@ import { TransactionRunner } from '@n8n/db';
 import { Time } from '@n8n/constants';
 import { CacheService } from '@n8n/backend-services';
 
+import { TrustedSourceProviderRegistry } from './trusted-source-provider.registry';
+
 /** The store still validates `config`: the admin-vs-system rules depend on the row, not the type. */
 export type CreateTrustedSourceInput = {
 	name: string;
@@ -77,11 +79,16 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		private readonly cacheService: CacheService,
 		private readonly trustedSourceIdentityRepository: TrustedSourceIdentityRepository,
 		private readonly transactionRunner: TransactionRunner,
+		private readonly providers: TrustedSourceProviderRegistry,
 	) {
 		super();
 	}
 
 	async getById(id: string): Promise<TrustedSource | undefined> {
+		// A derived source is rebuilt on every read, so a change of its settings shows at once.
+		const provider = this.providers.get(id);
+		if (provider) return await provider.derive();
+
 		return await this.cacheService.get(idKey(id), {
 			ttl: CACHE_TTL,
 			refreshFn: async () => await this.load(await this.trustedSourceRepository.findById(id, {})),
@@ -105,9 +112,16 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		);
 	}
 
+	/** Stored rows first, then the derived sources. `listAll` stays rows-only for the admin API. */
 	async listBySurface(surface: SurfaceId): Promise<TrustedSource[]> {
-		const all = await this.listAll();
-		return all.filter((source) => source.config.surfaces[surface] !== undefined);
+		const stored = await this.listAll();
+		const derived = await Promise.all(
+			this.providers.all().map(async (provider) => await provider.derive()),
+		);
+		return [...stored, ...derived].filter(
+			(source): source is TrustedSource =>
+				source !== undefined && source.config.surfaces[surface] !== undefined,
+		);
 	}
 
 	/** Uncached: the status as the database holds it now, for a run that holds the lease. */

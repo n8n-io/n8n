@@ -3,11 +3,13 @@ import { testDb, testModules } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 import {
+	migrateToLatest,
 	trustedSourceConfigSchemaFor,
 	type SurfaceId,
 	type TrustedSource,
 	type TrustedSourceConfigInput,
 	type TrustedSourceMetadata,
+	type TrustedSourceProvider,
 } from '@n8n/inbound-auth';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { Cipher } from 'n8n-core';
@@ -20,6 +22,7 @@ import {
 	SYSTEM_TRUSTED_SOURCE_ID,
 	SYSTEM_TRUSTED_SOURCE_NAME,
 } from '@/modules/inbound-auth-core/constants';
+import { TrustedSourceProviderRegistry } from '@/modules/inbound-auth-core/trusted-source-provider.registry';
 import {
 	SystemTrustedSourceModificationError,
 	TrustedSourceDbStore,
@@ -164,7 +167,7 @@ describe('TrustedSourceStore (integration)', () => {
 					issuer: 'https://acme.example.com',
 					config: { ...minimalConfig(), identity: { subject: 'n8n-user-id' } },
 				}),
-			).rejects.toThrow(/only allowed on system-managed sources/);
+			).rejects.toThrow(/only allowed on built-in sources/);
 
 			expect(await rows.count()).toBe(0);
 		});
@@ -268,6 +271,56 @@ describe('TrustedSourceStore (integration)', () => {
 				status: 'unchecked',
 				lastError: null,
 			});
+		});
+
+		it('serves a derived source from its provider on getById and listBySurface only', async () => {
+			const now = new Date().toISOString();
+			const derived: TrustedSource = {
+				id: 'derived',
+				name: 'Derived',
+				type: 'oauth2',
+				issuer: 'https://n8n.example.com',
+				managedBy: 'sso',
+				status: 'healthy',
+				lastError: null,
+				lastCheckedAt: now,
+				firstAuthenticatedAt: null,
+				createdAt: now,
+				updatedAt: now,
+				config: migrateToLatest(
+					trustedSourceConfigSchemaFor('sso').parse({
+						version: 2,
+						authentication: {
+							type: 'oauth2',
+							keys: { kind: 'local-keystore' },
+							client: { kind: 'virtual' },
+						},
+						surfaces: { trigger: {} },
+						identity: { subject: 'n8n-user-id' },
+					}),
+					{ managedBy: 'sso' },
+				),
+				metadata: null,
+			};
+			const derive = vi.fn<TrustedSourceProvider['derive']>().mockResolvedValue(derived);
+			Container.get(TrustedSourceProviderRegistry).register({ sourceId: 'derived', derive });
+			const stored = await seedRow({ config: await encryptedAdminConfig({ trigger: {} }) });
+
+			// Read paths see it, and never from the cache: every read asks the provider again.
+			expect(await store.getById('derived')).toBe(derived);
+			expect(await store.getById('derived')).toBe(derived);
+			expect(derive).toHaveBeenCalledTimes(2);
+			expect(ids(await store.listBySurface('trigger'))).toEqual([stored.id, 'derived'].sort());
+			expect(await store.listBySurface('public-api')).toEqual([]);
+			// The admin API lists rows only, and admin writes cannot reach it.
+			expect(ids(await store.listAll())).toEqual([stored.id]);
+			await expect(store.delete('derived')).rejects.toThrow(NotFoundError);
+			await expect(store.update('derived', { name: 'x' })).rejects.toThrow(NotFoundError);
+
+			// While the provider has nothing to offer, the source does not exist.
+			derive.mockResolvedValue(undefined);
+			expect(await store.getById('derived')).toBeUndefined();
+			expect(ids(await store.listBySurface('trigger'))).toEqual([stored.id]);
 		});
 	});
 
@@ -390,7 +443,7 @@ describe('TrustedSourceStore (integration)', () => {
 				store.update(row.id, {
 					config: { ...minimalConfig(), identity: { subject: 'n8n-user-id' } },
 				}),
-			).rejects.toThrow(/only allowed on system-managed sources/);
+			).rejects.toThrow(/only allowed on built-in sources/);
 
 			expect((await rows.findOneByOrFail({ id: row.id })).config).toBe(row.config);
 		});

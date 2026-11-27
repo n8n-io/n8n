@@ -39,6 +39,8 @@ import { OAuthGrantService } from './oauth-grant.service';
 import { OAuthTokenService } from './oauth-token.service';
 import { OAuthClientLimitReachedError } from './oauth.errors';
 import { isSameProtectedResource } from './resource-identity';
+import { brokeredTokenClaims, isSsoSession, requiresSsoLogin } from './sso-login';
+import { isOidcCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
 
 /** Maximum number of redirect URIs per client */
 const MAX_REDIRECT_URIS = 10;
@@ -481,7 +483,10 @@ export class OAuthServerService implements OAuthServerProvider {
 				...(requestedScopes && requestedScopes.length > 0 && { requestedScopes }),
 			};
 
-			const autoApproval = await this.tryAutoApproveConsent(res, sessionPayload, client);
+			// An SSO-only trigger takes its visitor through the company SSO before consent.
+			const ssoLogin = targetResource ? requiresSsoLogin(targetResource) : false;
+
+			const autoApproval = await this.tryAutoApproveConsent(res, sessionPayload, client, ssoLogin);
 
 			if (autoApproval) {
 				res.redirect(autoApproval.redirectUrl);
@@ -489,7 +494,7 @@ export class OAuthServerService implements OAuthServerProvider {
 			}
 
 			const flowId = this.oauthSessionService.createSession(res, sessionPayload);
-			res.redirect(`/oauth/consent?flow=${flowId}`);
+			res.redirect(ssoLogin ? this.ssoLoginUrl(flowId) : `/oauth/consent?flow=${flowId}`);
 		} catch (error) {
 			if (error instanceof InvalidResourceIndicatorError) {
 				this.logger.warn('Rejecting OAuth authorization request with invalid resource', {
@@ -570,6 +575,7 @@ export class OAuthServerService implements OAuthServerProvider {
 				client.client_id,
 				approvedResource,
 				grantedScopes,
+				brokeredTokenClaims(grantedResource),
 			);
 
 			await this.tokenService.saveTokenPair(
@@ -638,6 +644,7 @@ export class OAuthServerService implements OAuthServerProvider {
 		res: Response,
 		sessionPayload: OAuthSessionPayload,
 		client: OAuthClientInformationFull,
+		ssoLogin = false,
 	): Promise<{ redirectUrl: string } | null> {
 		const req = res.req;
 		const cookie = this.authService.getCookieToken(req);
@@ -645,7 +652,15 @@ export class OAuthServerService implements OAuthServerProvider {
 			let user: User | undefined;
 
 			try {
-				user = await this.authService.authenticateUserByCookie(cookie);
+				const session = await this.authService.resolveSessionByCookie(cookie);
+				if (ssoLogin && !isSsoSession(session.authMethod)) {
+					// Fail closed: a session from another sign-in never skips the SSO login.
+					this.logger.debug('Auto-approval skipped: the resource requires an SSO session', {
+						clientId: client.client_id,
+					});
+				} else {
+					user = session.person;
+				}
 			} catch (error) {
 				this.logger.debug('Auto-approval failed: user not authenticated', {
 					clientId: client.client_id,
@@ -661,6 +676,22 @@ export class OAuthServerService implements OAuthServerProvider {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Where an SSO-only flow sends the visitor before consent. OIDC has a login route the browser
+	 * can be sent to; SAML starts from the sign-in page, whose SSO button keeps the redirect. Both
+	 * take `redirect` as a same-origin path and validate it before they follow it.
+	 */
+	private ssoLoginUrl(flowId: string): string {
+		const returnTo = `/oauth/consent?flow=${flowId}`;
+		const baseUrl = this.urlService.getInstanceBaseUrl();
+		if (isOidcCurrentAuthenticationMethod()) {
+			const restEndpoint = this.globalConfig.endpoints.rest;
+			return `${baseUrl}/${restEndpoint}/sso/oidc/login?redirect=${encodeURIComponent(returnTo)}`;
+		}
+		// The sign-in page keeps `redirect` URL-encoded once more, as the router does.
+		return `${baseUrl}/signin?redirect=${encodeURIComponent(encodeURIComponent(returnTo))}`;
 	}
 
 	// Resources without `isAvailable` are treated as always available.

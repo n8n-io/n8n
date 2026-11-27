@@ -180,7 +180,15 @@ export class SamlController {
 
 				// Only sign in user if SAML is enabled, otherwise treat as test connection
 				if (isSamlLicensedAndEnabled()) {
-					this.authService.issueCookie(res, loginResult.authenticatedUser, true, req.browserId);
+					this.authService.issueCookie(
+						res,
+						loginResult.authenticatedUser,
+						true,
+						req.browserId,
+						undefined,
+						undefined,
+						'saml',
+					);
 
 					if (loginResult.onboardingRequired) {
 						return res.redirect(this.urlService.getInstanceBaseUrl() + '/saml/onboarding');

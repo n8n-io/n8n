@@ -264,6 +264,13 @@ describe('managedBy-gated fields', () => {
 		expect(trustedSourceConfigSchemaFor('system').safeParse(document).success).toBe(true);
 	});
 
+	test.each(systemOnlyDocuments)(
+		'$field is accepted for the derived sso source',
+		({ document }) => {
+			expect(trustedSourceConfigSchemaFor('sso').safeParse(document).success).toBe(true);
+		},
+	);
+
 	test.each(systemOnlyDocuments)('$field is refused for an admin row', ({ document, path }) => {
 		const result = trustedSourceConfigSchemaFor('admin').safeParse(document);
 
@@ -271,7 +278,7 @@ describe('managedBy-gated fields', () => {
 		expect(issuesOf(result)).toContainEqual(
 			expect.objectContaining({
 				path,
-				message: expect.stringContaining('only allowed on system-managed sources'),
+				message: expect.stringContaining('only allowed on built-in sources'),
 			}),
 		);
 	});

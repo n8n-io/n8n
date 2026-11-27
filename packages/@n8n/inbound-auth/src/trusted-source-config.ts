@@ -34,8 +34,15 @@ export type RoleMappingRule = z.infer<typeof RoleMappingRuleSchema>;
 export const SurfaceIdSchema = z.enum(['public-api', 'instance-mcp', 'trigger', 'apps']);
 export type SurfaceId = z.infer<typeof SurfaceIdSchema>;
 
-export const ManagedBySchema = z.enum(['system', 'admin']);
+/**
+ * `system` is the instance's own OAuth2 server, `admin` a source an admin created, `sso` the
+ * source derived from the active SAML or OIDC login. Only `admin` rows are written through the API.
+ */
+export const ManagedBySchema = z.enum(['system', 'admin', 'sso']);
 export type ManagedBy = z.infer<typeof ManagedBySchema>;
+
+/** Built-in sources are owned by n8n itself: their config may use the local keystore and virtual clients. */
+export const isBuiltInManagedBy = (managedBy: ManagedBy): boolean => managedBy !== 'admin';
 
 // An admin-supplied endpoint is fetched server-side, so it must be https.
 export const HttpsUrl = z
@@ -248,11 +255,11 @@ export type TrustedSourceConfig = z.infer<typeof TrustedSourceConfigSchema>;
  */
 export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 	TrustedSourceConfigSchema.superRefine((config, ctx) => {
-		if (managedBy === 'system') return;
+		if (isBuiltInManagedBy(managedBy)) return;
 		if (config.identity.subject === 'n8n-user-id') {
 			ctx.addIssue({
 				code: z.ZodIssueCode.custom,
-				message: "identity.subject 'n8n-user-id' is only allowed on system-managed sources",
+				message: "identity.subject 'n8n-user-id' is only allowed on built-in sources",
 				path: ['identity', 'subject'],
 			});
 		}
@@ -261,15 +268,14 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 			if (config.authentication.keys.kind === 'local-keystore') {
 				ctx.addIssue({
 					code: z.ZodIssueCode.custom,
-					message:
-						"authentication.keys.kind 'local-keystore' is only allowed on system-managed sources",
+					message: "authentication.keys.kind 'local-keystore' is only allowed on built-in sources",
 					path: ['authentication', 'keys', 'kind'],
 				});
 			}
 			if (config.authentication.client?.kind === 'virtual') {
 				ctx.addIssue({
 					code: z.ZodIssueCode.custom,
-					message: "authentication.client.kind 'virtual' is only allowed on system-managed sources",
+					message: "authentication.client.kind 'virtual' is only allowed on built-in sources",
 					path: ['authentication', 'client', 'kind'],
 				});
 			}

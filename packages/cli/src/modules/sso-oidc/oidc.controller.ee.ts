@@ -161,7 +161,7 @@ export class OidcController {
 			const { user, idToken } = await this.oidcService.loginUser(callbackUrl, state, nonce);
 
 			this.oidcService.assertOidcLoginEnabled();
-			this.authService.issueCookie(res, user, true, req.browserId);
+			this.authService.issueCookie(res, user, true, req.browserId, undefined, undefined, 'oidc');
 
 			// Persist the encrypted ID token so a later sign-out can perform OIDC
 			// RP-Initiated Logout with the required `id_token_hint`. The cookie's

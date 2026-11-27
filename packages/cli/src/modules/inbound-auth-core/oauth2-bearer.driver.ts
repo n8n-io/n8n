@@ -46,17 +46,27 @@ export class Oauth2BearerDriver extends AuthenticationDriver {
 
 	async selectSource(extracted: Extracted): Promise<TrustedSource | undefined> {
 		let issuer: string | undefined;
+		let sourceId: string | undefined;
 		try {
 			const decoded = decode(extracted.credential.token);
-			// The payload is attacker-controlled, so `iss` can be any JSON value at runtime.
-			issuer =
-				typeof decoded === 'object' && decoded !== null && typeof decoded.iss === 'string'
-					? decoded.iss
-					: undefined;
+			// The payload is attacker-controlled, so `iss` and `src` can be any JSON value at runtime.
+			if (typeof decoded === 'object' && decoded !== null) {
+				issuer = typeof decoded.iss === 'string' ? decoded.iss : undefined;
+				sourceId = typeof decoded.src === 'string' ? decoded.src : undefined;
+			}
 		} catch (error) {
 			this.logger.warn('Failed to decode JWT', { error });
 		}
-		return issuer ? await this.store.getByIssuer(issuer) : undefined;
+		if (!issuer) return undefined;
+
+		// n8n's own built-in sources share one issuer. A token n8n minted names the source it was
+		// minted for in `src`; the claim is unverified here, so it only narrows the choice and the
+		// issuer must still match. `verify` then checks the signature against that source's keys.
+		if (sourceId) {
+			const named = await this.store.getById(sourceId);
+			if (named?.issuer === issuer) return named;
+		}
+		return await this.store.getByIssuer(issuer);
 	}
 
 	private reject(error: unknown): Reject {

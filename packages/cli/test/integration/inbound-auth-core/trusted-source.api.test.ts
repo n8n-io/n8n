@@ -241,7 +241,7 @@ describe('POST /trusted-sources', () => {
 			'a system-only setting',
 			{ config: { ...minimalConfig(), identity: { subject: 'n8n-user-id' } } },
 			['config', 'identity', 'subject'],
-			/only allowed on system-managed sources/,
+			/only allowed on built-in sources/,
 		],
 		[
 			'a value outside the schema bounds',
@@ -571,7 +571,7 @@ describe('PATCH /trusted-sources/:id', () => {
 		expect(response.statusCode).toBe(400);
 		expect(response.body).toMatchObject({
 			path: ['config', 'authentication', 'keys', 'kind'],
-			message: expect.stringMatching(/only allowed on system-managed sources/),
+			message: expect.stringMatching(/only allowed on built-in sources/),
 		});
 		expect((await rows.findOneByOrFail({ id })).name).toBe('Acme');
 	});

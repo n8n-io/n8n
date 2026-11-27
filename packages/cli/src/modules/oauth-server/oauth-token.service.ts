@@ -30,6 +30,7 @@ import { OAUTH_ACCESS_TOKEN_TTL_SECONDS } from './oauth-signing-key.constants';
 import { OAuthSigningKeyService } from './oauth-signing-key.service';
 import { AccessTokenNotFoundError, JWTVerificationError } from './oauth.errors';
 import { isSameProtectedResource } from './resource-identity';
+import { brokeredTokenClaims } from './sso-login';
 import { OAuthGrantService } from './oauth-grant.service';
 
 /**
@@ -72,6 +73,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		clientId: string,
 		resource: string | undefined,
 		scopes: string[],
+		extraClaims?: Record<string, string>,
 	): { accessToken: string; refreshToken: string; audience: string } {
 		// Pre-RFC-8707 clients omit the resource indicator; fall back to the
 		// registry's default resource (the instance MCP server).
@@ -84,6 +86,8 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 
 		const accessToken = this.signingKeyService.signAccessToken(
 			{
+				// Extra claims first: a standard claim always wins over them.
+				...extraClaims,
 				iss: this.urlService.getInstanceBaseUrl(),
 				sub: userId,
 				client_id: clientId,
@@ -186,12 +190,13 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			const scopes = refreshTokenRecord.scope;
 
 			// Minted from the stored resource, not the requested spelling, so the binding
-			// cannot drift across rotations.
+			// cannot drift across rotations. The same resource decides the `src` claim.
 			const { accessToken, refreshToken: newRefreshToken } = this.generateTokenPair(
 				refreshTokenRecord.userId,
 				clientId,
 				grantedResource,
 				scopes,
+				brokeredTokenClaims(await this.resourceRegistry.getByResourceUrl(grantedResource)),
 			);
 
 			await this.accessTokenRepository.insertToken(

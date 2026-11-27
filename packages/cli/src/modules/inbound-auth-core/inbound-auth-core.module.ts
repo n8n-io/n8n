@@ -41,6 +41,19 @@ export class InboundAuthCoreModule implements ModuleInterface {
 			Container.set(TrustedSourceGate, Container.get(TrustedSourceDbGate));
 		}
 
+		// Ships dark. Set `N8N_ENV_FEAT_SSO_TRUSTED_SOURCE=true` to offer the active SAML or OIDC
+		// login to triggers as the built-in source `sso`. Every instance type registers it, because
+		// webhook processes verify trigger tokens too.
+		if (isEnvFeatureEnabled('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE')) {
+			const { TrustedSourceProviderRegistry } = await import(
+				'./trusted-source-provider.registry.js'
+			);
+			const { SsoTrustedSourceProvider } = await import('./sso-trusted-source.provider.js');
+			Container.get(TrustedSourceProviderRegistry).register(
+				Container.get(SsoTrustedSourceProvider),
+			);
+		}
+
 		if (Container.get(InstanceSettings).instanceType === 'main') {
 			// Reads migrate on demand, so a failed upgrade only leaves rows at their old version.
 			try {

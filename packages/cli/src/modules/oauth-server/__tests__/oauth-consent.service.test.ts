@@ -82,6 +82,38 @@ describe('OAuthConsentService', () => {
 	});
 
 	describe('getConsentDetails', () => {
+		it('refuses an SSO-only resource for a session that did not sign in through SSO', async () => {
+			const resourceUrl = 'https://n8n.example.com/webhook/form';
+			oauthSessionService.verifySession.mockReturnValue({
+				clientId: 'client-123',
+				redirectUri: resourceUrl,
+				codeChallenge: 'challenge',
+				state: null,
+				resource: resourceUrl,
+			});
+			oauthClientRepository.findById.mockResolvedValue(
+				mock<OAuthClient>({ id: 'client-123', name: 'Form', isFirstParty: true }),
+			);
+			protectedResourceRegistry.getByResourceUrl.mockResolvedValue({
+				isFirstParty: true,
+				scopes: [],
+				getAcceptedSourceIds: () => ['sso'],
+				authorize: async () => true,
+			} as unknown as ProtectedResource);
+
+			for (const authInfo of [undefined, { usedMfa: false, authMethod: 'email' as const }]) {
+				const result = await service.getConsentDetails(
+					'token',
+					mock<User>({ id: 'user-1' }),
+					authInfo,
+				);
+
+				expect(result).toEqual({ ok: false, reason: 'sso_login_required' });
+			}
+			// Refused before any consent could be reused.
+			expect(userConsentRepository.findGrant).not.toHaveBeenCalled();
+		});
+
 		it('should return client details from valid session token', async () => {
 			const sessionToken = 'valid-session-token';
 			const sessionPayload = {
@@ -444,6 +476,31 @@ describe('OAuthConsentService', () => {
 	});
 
 	describe('handleConsentDecision', () => {
+		it('refuses to grant on an SSO-only resource without an SSO session', async () => {
+			const resourceUrl = 'https://n8n.example.com/webhook/form';
+			oauthSessionService.verifySession.mockReturnValue({
+				clientId: 'client-123',
+				redirectUri: resourceUrl,
+				codeChallenge: 'challenge',
+				state: null,
+				resource: resourceUrl,
+			});
+			protectedResourceRegistry.getByResourceUrl.mockResolvedValue({
+				isFirstParty: true,
+				scopes: [],
+				getAcceptedSourceIds: () => ['sso'],
+				authorize: async () => true,
+			} as unknown as ProtectedResource);
+
+			await expect(
+				service.handleConsentDecision('token', mock<User>({ id: 'user-123' }), true, undefined, {
+					usedMfa: false,
+					authMethod: 'email',
+				}),
+			).rejects.toThrow(ForbiddenError);
+			expect(authorizationCodeService.createAuthorizationCode).not.toHaveBeenCalled();
+		});
+
 		it.each([null, mock<User>({ disabled: true })])(
 			'requires an active user when consent is saved (%#)',
 			async (user) => {
