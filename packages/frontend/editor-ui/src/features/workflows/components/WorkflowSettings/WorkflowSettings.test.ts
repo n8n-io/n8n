@@ -304,6 +304,112 @@ describe('WorkflowSettingsVue', () => {
 		});
 	});
 
+	describe('Timeout', () => {
+		type TimeoutUnit = 'hours' | 'minutes' | 'seconds';
+
+		const timeoutUnitLabel: Record<TimeoutUnit, string> = {
+			hours: 'Hours',
+			minutes: 'Minutes',
+			seconds: 'Seconds',
+		};
+
+		// The inputs have no accessible name. Find each one by the unit text that it shows.
+		const getTimeoutInput = (form: HTMLElement, unit: TimeoutUnit) => {
+			let field: HTMLElement | null = within(form).getByText(timeoutUnitLabel[unit]);
+			while (field && field !== form && !field.querySelector('input')) {
+				field = field.parentElement;
+			}
+			const input = field && field !== form ? field.querySelector('input') : null;
+			if (!input) throw new Error(`There is no timeout input for ${unit}`);
+			return input;
+		};
+
+		const setTimeoutValue = async (form: HTMLElement, unit: TimeoutUnit, value: string) => {
+			await userEvent.clear(getTimeoutInput(form, unit));
+			await userEvent.type(getTimeoutInput(form, unit), value);
+		};
+
+		it('shows the hours, minutes and seconds fields only after the user turns the timeout on', async () => {
+			const { getByTestId, queryByTestId } = createComponent({ pinia });
+			await flushPromises();
+			expect(queryByTestId('workflow-settings-timeout-form')).not.toBeInTheDocument();
+
+			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
+
+			const form = getByTestId('workflow-settings-timeout-form');
+			expect(getTimeoutInput(form, 'hours')).toBeVisible();
+			expect(getTimeoutInput(form, 'minutes')).toBeVisible();
+			expect(getTimeoutInput(form, 'seconds')).toBeVisible();
+			expect(form.querySelectorAll('input')).toHaveLength(3);
+		});
+
+		it('shows a stored timeout as hours, minutes and seconds', async () => {
+			workflowDocumentStore.setSettings({ executionTimeout: 3723 });
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			const form = getByTestId('workflow-settings-timeout-form');
+			expect(getByTestId('workflow-settings-timeout-workflow')).toHaveAttribute(
+				'aria-checked',
+				'true',
+			);
+			expect(getTimeoutInput(form, 'hours')).toHaveValue('1');
+			expect(getTimeoutInput(form, 'minutes')).toHaveValue('2');
+			expect(getTimeoutInput(form, 'seconds')).toHaveValue('3');
+		});
+
+		it('saves the hours, minutes and seconds as a total number of seconds', async () => {
+			const { getByTestId, getByRole } = createComponent({ pinia });
+			await flushPromises();
+
+			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
+			const form = getByTestId('workflow-settings-timeout-form');
+			await setTimeoutValue(form, 'hours', '1');
+			await setTimeoutValue(form, 'minutes', '2');
+			await setTimeoutValue(form, 'seconds', '3');
+			await userEvent.click(getByRole('button', { name: 'Save' }));
+
+			expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+				'1',
+				expect.objectContaining({
+					settings: expect.objectContaining({ executionTimeout: 3723 }),
+				}),
+			);
+		});
+
+		it('saves -1 after the user turns the timeout off', async () => {
+			workflowDocumentStore.setSettings({ executionTimeout: 3600 });
+			const { getByTestId, queryByTestId, getByRole } = createComponent({ pinia });
+			await flushPromises();
+
+			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
+			expect(queryByTestId('workflow-settings-timeout-form')).not.toBeInTheDocument();
+			await userEvent.click(getByRole('button', { name: 'Save' }));
+
+			expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+				'1',
+				expect.objectContaining({
+					settings: expect.objectContaining({ executionTimeout: -1 }),
+				}),
+			);
+		});
+
+		it('rejects a timeout of zero and does not save', async () => {
+			const { getByTestId, getByRole } = createComponent({ pinia });
+			await flushPromises();
+
+			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
+			await userEvent.click(getByRole('button', { name: 'Save' }));
+
+			expect(toast.showError).toHaveBeenCalledWith(
+				expect.objectContaining({ message: 'Timeout is activated but set to 0' }),
+				'Problem saving settings',
+				expect.anything(),
+			);
+			expect(workflowsStore.updateWorkflow).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('Sections', () => {
 		const getSectionTitles = (dialog: HTMLElement) =>
 			within(dialog)
