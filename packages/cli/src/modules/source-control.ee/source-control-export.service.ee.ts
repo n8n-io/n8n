@@ -417,8 +417,8 @@ export class SourceControlExportService {
 		sharings: SharedCredentials[],
 		ownerProjects: Map<string, Project>,
 		ownerEmails: Map<string, string>,
-	) {
-		await Promise.all(
+	): Promise<string[]> {
+		return await Promise.all(
 			sharings.map(async (sharing) => {
 				const {
 					name,
@@ -450,14 +450,15 @@ export class SourceControlExportService {
 				const filePath = this.getCredentialsPath(id);
 				this.logger.debug(`Writing credentials stub "${name}" (ID ${id}) to: ${filePath}`);
 
-				return await fsWriteFile(filePath, JSON.stringify(stub, null, 2));
+				await fsWriteFile(filePath, JSON.stringify(stub, null, 2));
+				return filePath;
 			}),
 		);
 	}
 
 	async exportCredentialsToWorkFolder(
 		candidates: SourceControlledFile[],
-	): Promise<{ missingIds: string[] }> {
+	): Promise<{ missingIds: string[]; count: number; files: string[] }> {
 		try {
 			sourceControlFoldersExistCheck([this.credentialExportFolder]);
 			const credentialIds = candidates.map((e) => e.id);
@@ -465,6 +466,7 @@ export class SourceControlExportService {
 				await this.sharedCredentialsRepository.findOwnerProjectsByCredentialIds(credentialIds);
 			const ownerEmails = await this.getPersonalOwnerEmails(ownerProjects.values());
 			const foundCredentialIds = new Set<string>();
+			const files: string[] = [];
 
 			for (const credentialIdChunk of chunk(credentialIds, SOURCE_CONTROL_WRITE_FILE_BATCH_SIZE)) {
 				// Run-time stubs come from instance config, so they never leave the instance.
@@ -474,11 +476,12 @@ export class SourceControlExportService {
 						'credential:owner',
 					)
 				).filter((sharing) => !sharing.credentials.isRuntime);
-				await this.writeExportableCredentialsToExportFolder(
+				const writtenFiles = await this.writeExportableCredentialsToExportFolder(
 					credentialsToBeExported,
 					ownerProjects,
 					ownerEmails,
 				);
+				files.push(...writtenFiles);
 				for (const sharing of credentialsToBeExported) {
 					foundCredentialIds.add(sharing.credentialsId);
 				}
@@ -489,7 +492,7 @@ export class SourceControlExportService {
 				missingIds = credentialIds.filter((remote) => !foundCredentialIds.has(remote));
 			}
 
-			return { missingIds };
+			return { missingIds, count: files.length, files };
 		} catch (error) {
 			this.logger.error('Failed to export credentials to work folder', { error });
 			throw new UnexpectedError('Failed to export credentials to work folder', { cause: error });

@@ -205,6 +205,8 @@ describe('SourceControlService', () => {
 			sourceControlExportService.exportWorkflowsToWorkFolder.mockResolvedValueOnce(undefined);
 			sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValueOnce({
 				missingIds: [],
+				count: 0,
+				files: [],
 			});
 			sourceControlExportService.exportTeamProjectsToWorkFolder.mockResolvedValueOnce(undefined);
 			sourceControlExportService.exportTagsToWorkFolder.mockResolvedValueOnce(undefined);
@@ -310,6 +312,8 @@ describe('SourceControlService', () => {
 			mockStatusService.getStatus.mockResolvedValueOnce([authorizedResource]);
 			sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValueOnce({
 				missingIds: [],
+				count: 0,
+				files: [],
 			});
 			(isContainedWithin as Mock).mockReturnValue(true);
 			gitService.push.mockResolvedValueOnce(mock<PushResult>());
@@ -461,6 +465,8 @@ describe('SourceControlService', () => {
 			mockStatusService.getStatus.mockResolvedValueOnce([mockFile]);
 			sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValueOnce({
 				missingIds: [],
+				count: 0,
+				files: [],
 			});
 			eventService.emit.mockReturnValueOnce(true);
 
@@ -548,6 +554,8 @@ describe('SourceControlService', () => {
 			mockStatusService.getStatus.mockResolvedValueOnce([mockFile]);
 			sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValueOnce({
 				missingIds: [],
+				count: 0,
+				files: [],
 			});
 
 			(isContainedWithin as Mock).mockReturnValue(true);
@@ -594,6 +602,8 @@ describe('SourceControlService', () => {
 			mockStatusService.getStatus.mockResolvedValueOnce([mockFile]);
 			sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValueOnce({
 				missingIds: [],
+				count: 0,
+				files: [],
 			});
 
 			(isContainedWithin as Mock).mockReturnValue(true);
@@ -1710,6 +1720,8 @@ describe('SourceControlService', () => {
 			sourceControlExportService.rmFilesFromExportFolder.mockResolvedValue(new Set());
 			sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValue({
 				missingIds: [],
+				count: 0,
+				files: [],
 			});
 			sourceControlExportService.exportTeamProjectsToWorkFolder.mockResolvedValue(undefined);
 			sourceControlExportService.exportTagsToWorkFolder.mockResolvedValue(undefined);

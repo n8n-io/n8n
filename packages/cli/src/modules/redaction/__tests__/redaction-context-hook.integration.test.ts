@@ -73,6 +73,7 @@ describe('RedactionContextHook integration with establishExecutionContext', () =
 		hookRegistry.getGlobalHooks.mockReturnValue([hook]);
 		// The redaction hook opts into re-running for sub-workflow executions too.
 		hookRegistry.getSubExecutionHooks.mockReturnValue([hook]);
+		hookRegistry.getPostNodeHooks.mockReturnValue([]);
 
 		const executionContextService = new ExecutionContextService(
 			mock(),
