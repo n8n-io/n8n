@@ -162,6 +162,8 @@ function createCredential(
 		scopes: Scope[];
 		sharedRoute: 'project' | 'personal';
 		isGlobal: boolean;
+		isRuntime: boolean;
+		ruleAlias: string | null;
 	}> = {},
 ) {
 	return {
