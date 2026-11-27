@@ -52,7 +52,7 @@ const relations: Array<[projectId: string, user: UserName, role: string, created
 
 const cases: Array<[rule: string, resource: Resource, owner: UserName | null]> = [
 	[
-		'the personal project owner before a publisher',
+		'the personal project owner when no publisher is a member',
 		{ projectId: 'personal-alice', publications: [['dave', 'activated']] },
 		'alice',
 	],
@@ -164,10 +164,13 @@ describe('BackfillOwnerUserIdOnWorkflowsAndAgents migration', () => {
 	}
 
 	async function insertAgent({ projectId, publications }: Resource) {
+		const identityId = randomUUID();
+		await insert('user', { id: identityId, kind: 'service', roleSlug: 'global:agent' });
 		await insert('agents', {
 			id: 'resource',
 			name: 'resource',
 			projectId,
+			identityId,
 			scope: projectId ? 'project' : 'instance',
 			integrations: '[]',
 			tools: '{}',

@@ -29,6 +29,7 @@ const agents: OwnedTable = {
 	publishHistoryKey: 'agentId',
 };
 
+// Irreversible: after this runs, users also set owners, and a down() cannot tell those apart from backfilled owners.
 export class BackfillOwnerUserIdOnWorkflowsAndAgents1796723310622 implements IrreversibleMigration {
 	async up(ctx: MigrationContext) {
 		for (const table of [workflows, agents]) {
