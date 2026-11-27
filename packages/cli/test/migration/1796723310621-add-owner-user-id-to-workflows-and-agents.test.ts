@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 const MIGRATION_NAME = 'AddOwnerUserIdToWorkflowsAndAgents1796723310621';
 
 const userId = randomUUID();
+const agentIdentityId = randomUUID();
 
 describe('AddOwnerUserIdToWorkflowsAndAgents migration', () => {
 	let dataSource: DataSource;
@@ -69,11 +70,15 @@ describe('AddOwnerUserIdToWorkflowsAndAgents migration', () => {
 	beforeAll(async () => {
 		await Container.get(DbConnection).init();
 		dataSource = Container.get(DataSource);
+	});
+
+	beforeEach(async () => {
 		await withContext(async ({ queryRunner }) => await queryRunner.clearDatabase());
 		await initDbUpToMigration(MIGRATION_NAME);
 
 		const now = new Date();
 		await insert('user', { id: userId });
+		await insert('user', { id: agentIdentityId, kind: 'service', roleSlug: 'global:agent' });
 		await insert('project', { id: 'team', name: 'team', type: 'team' });
 		await insert('workflow_entity', {
 			id: 'workflow',
@@ -94,6 +99,7 @@ describe('AddOwnerUserIdToWorkflowsAndAgents migration', () => {
 			id: 'agent',
 			name: 'agent',
 			projectId: 'team',
+			identityId: agentIdentityId,
 			scope: 'project',
 			integrations: '[]',
 			tools: '{}',
@@ -119,6 +125,7 @@ describe('AddOwnerUserIdToWorkflowsAndAgents migration', () => {
 	});
 
 	it('removes the column on rollback and keeps rows, dependents, triggers and indexes', async () => {
+		await runSingleMigration(MIGRATION_NAME);
 		await undoLastSingleMigration();
 
 		expect(await hasOwnerColumn('workflow_entity')).toBe(false);
@@ -139,12 +146,15 @@ describe('AddOwnerUserIdToWorkflowsAndAgents migration', () => {
 
 	it('runs again after a rollback', async () => {
 		await runSingleMigration(MIGRATION_NAME);
+		await undoLastSingleMigration();
+		await runSingleMigration(MIGRATION_NAME);
 
 		expect(await hasOwnerColumn('workflow_entity')).toBe(true);
 		expect(await hasOwnerColumn('agents')).toBe(true);
 	});
 
 	it('clears the owner and keeps the resource when the user is deleted', async () => {
+		await runSingleMigration(MIGRATION_NAME);
 		await withContext(async ({ escape, runQuery }) => {
 			for (const table of ['workflow_entity', 'agents']) {
 				await runQuery(
