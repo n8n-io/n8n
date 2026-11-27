@@ -79,7 +79,7 @@ for (const mode of ['filesystem', 's3'] as const) {
 			expect(getDataId(run, 'binary')).toBe(`${mode}:${correctFileId}`);
 		});
 
-		it.each(['integrated', 'manual', 'retry'] as const)(
+		it.each(['integrated', 'internal', 'manual', 'retry'] as const)(
 			'should leave a file under the temporary path in `%s` mode',
 			async (executionMode) => {
 				const binaryDataId = `${mode}:workflows/6HYhhKmJch2cYxGj/executions/temp/binary_data/a5c3f1ed`;
@@ -173,22 +173,6 @@ for (const mode of ['filesystem', 's3'] as const) {
 			});
 
 			const promise = restoreBinaryDataId(run, executionId, 'webhook');
-
-			await expect(promise).resolves.not.toThrow();
-
-			expect(binaryDataService.rename).not.toHaveBeenCalled();
-		});
-
-		it('should do nothing if workflow execution mode is not `webhook`', async () => {
-			const executionId = '999';
-
-			const run = toIRun({
-				json: {
-					data: undefined,
-				},
-			});
-
-			const promise = restoreBinaryDataId(run, executionId, 'internal');
 
 			await expect(promise).resolves.not.toThrow();
 
@@ -323,20 +307,48 @@ for (const mode of ['filesystem', 's3'] as const) {
 	});
 }
 
-describe('on non-webhook execution mode', () => {
-	it('should do nothing', async () => {
-		const executionId = '999';
+describe('assignDatabaseFilesToExecution', () => {
+	const executionId = '999';
+	const fileId = 'a5c3f1ed-9d59-4155-bc68-9a370b3c51f6';
 
+	afterEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it('should assign the file to the execution and keep the binary data ID', async () => {
+		const run = toIRun({ binary: { data: { id: `database:${fileId}` } } });
+
+		await assignDatabaseFilesToExecution(run, executionId);
+
+		expect(databaseManager.assignToExecution).toHaveBeenCalledWith([fileId], executionId);
+		expect(getDataId(run, 'binary')).toBe(`database:${fileId}`);
+	});
+
+	it('should assign a file once when several items refer to it', async () => {
 		const run = toIRun({
-			json: {
-				data: undefined,
-			},
+			binary: { first: { id: `database:${fileId}` }, second: { id: `database:${fileId}` } },
 		});
 
-		const promise = restoreBinaryDataId(run, executionId, 'internal');
+		await assignDatabaseFilesToExecution(run, executionId);
 
-		await expect(promise).resolves.not.toThrow();
+		expect(databaseManager.assignToExecution).toHaveBeenCalledTimes(1);
+		expect(databaseManager.assignToExecution).toHaveBeenCalledWith([fileId], executionId);
+	});
 
-		expect(binaryDataService.rename).not.toHaveBeenCalled();
+	it('should do nothing when the run holds no database file', async () => {
+		const run = toIRun({
+			binary: { data: { id: 'filesystem-v2:workflows/1/executions/temp/binary_data/123' } },
+		});
+
+		await assignDatabaseFilesToExecution(run, executionId);
+
+		expect(databaseManager.assignToExecution).not.toHaveBeenCalled();
+	});
+
+	it('should not throw when the assignment fails', async () => {
+		const run = toIRun({ binary: { data: { id: `database:${fileId}` } } });
+		databaseManager.assignToExecution.mockRejectedValueOnce(new Error('connection lost'));
+
+		await expect(assignDatabaseFilesToExecution(run, executionId)).resolves.not.toThrow();
 	});
 });
