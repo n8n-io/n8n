@@ -12,7 +12,7 @@ import { Z } from '../../zod-class';
 export class DraftMcpServerWorkflowToolDto extends Z.class(
 	{
 		workflowId: n8nIdSchema,
-		field: mcpServerToolDraftFieldSchema.optional(),
+		field: mcpServerToolDraftFieldSchema.exclude(['inputDescription']).optional(),
 		current: z
 			.object({
 				toolName: z.string().max(MCP_SERVER_TOOL_NAME_MAX_LENGTH),

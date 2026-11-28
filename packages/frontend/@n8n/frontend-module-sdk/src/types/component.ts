@@ -1,9 +1,4 @@
-import type {
-	AgentPersonalisation,
-	InstanceAiMcpServerSubject,
-	InstanceAiPrefillPayload,
-	WorkflowReviewVersionSnapshot,
-} from '@n8n/api-types';
+import type { AgentPersonalisation, WorkflowReviewVersionSnapshot } from '@n8n/api-types';
 import type { DatatableColumn, DialogSize } from '@n8n/design-system';
 import type { INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
 
@@ -34,10 +29,6 @@ import type { INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
  * state). It takes the props and slots of the shell's `ResourcesListLayout`.
  * `node-type-icon` is the icon of a node type. It takes `SlotNodeTypeIconProps`.
  * `credential-type-icon` is the icon of a credential type. It takes `SlotCredentialTypeIconProps`.
- * `assistant-panel` is the n8n Assistant chat, docked beside a page and bound to the resource of
- * that page. It takes `SlotAssistantPanelProps`. It emits `close`, and `subject-changed` when a
- * tool call of the Assistant changed the resource. The `subject` slot is a row under the header
- * that names the resource. The `empty` slot is the welcome state of a chat with no message.
  * `agent-modal-multi-step` is the two-step dialog shell used by the Agent Builder (select step
  * followed by configure step, with a back button and footer). It takes `SlotAgentModalMultiStepProps`.
  * `tools-connection-modal` is the searchable picker list with an optional top Create row used by
@@ -54,7 +45,6 @@ export type ModuleComponentSlot =
 	| 'resources-list-layout'
 	| 'node-type-icon'
 	| 'credential-type-icon'
-	| 'assistant-panel'
 	| 'agent-modal-multi-step'
 	| 'tools-connection-modal';
 
@@ -110,12 +100,6 @@ export type SlotPromotionChangesProps = {
 export type SlotNodeTypeIconProps = {
 	nodeType: INodeTypeDescription | null;
 	size?: number;
-};
-
-export type SlotAssistantPanelProps = {
-	subject: InstanceAiMcpServerSubject;
-	/** Text for the composer. The panel puts each new object in once, and does not send it. */
-	prefill?: InstanceAiPrefillPayload;
 };
 
 export type SlotCredentialTypeIconProps = {

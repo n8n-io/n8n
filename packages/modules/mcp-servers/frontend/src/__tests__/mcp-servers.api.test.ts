@@ -2,9 +2,11 @@ import type { IRestApiContext } from '@n8n/rest-api-client';
 
 import {
 	addWorkflowTools,
+	draftTool,
 	draftWorkflowTool,
 	getMcpServerPublicShare,
 	getMcpServerShare,
+	getToolDetail,
 } from '../mcp-servers.api';
 
 const makeRestApiRequest = vi.hoisted(() => vi.fn());
@@ -63,6 +65,31 @@ describe('workflow tool add and draft requests', () => {
 				field: 'description',
 				current: { toolName: 'get_numbers', description: '' },
 			},
+		);
+	});
+});
+
+describe('tool detail request', () => {
+	it('requests GET /projects/:projectId/mcp-servers/:serverId/tools/:toolId', async () => {
+		await getToolDetail(context, 'project-1', 'server-1', 'tool-1');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/projects/project-1/mcp-servers/server-1/tools/tool-1',
+		);
+	});
+});
+
+describe('tool draft request', () => {
+	it('sends persist: false when requesting a modal preview draft', async () => {
+		await draftTool(context, 'project-1', 'server-1', 'tool-1', 'toolName', { persist: false });
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/projects/project-1/mcp-servers/server-1/tools/tool-1/draft',
+			{ field: 'toolName', persist: false },
 		);
 	});
 });

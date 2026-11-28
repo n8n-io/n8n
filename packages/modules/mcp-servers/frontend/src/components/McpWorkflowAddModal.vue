@@ -35,6 +35,10 @@ import { computed, ref, useId, watch } from 'vue';
 
 import { addWorkflowTools, draftWorkflowTool } from '../mcp-servers.api';
 import McpServerAddModal from './McpServerAddModal.vue';
+import McpServerToolDescriptionField from './McpServerToolDescriptionField.vue';
+import McpServerToolGenerateButton from './McpServerToolGenerateButton.vue';
+
+type WorkflowDraftField = Exclude<McpServerToolDraftField, 'inputDescription'>;
 
 // Two-step "Add workflow" modal matching the Agent Builder:
 // Step 1 lists the project's workflows with search and an optional "Create workflow" row.
@@ -64,11 +68,12 @@ const rootStore = useRootStore();
 const nameErrorId = useId();
 
 const selectedCandidate = ref<McpServerToolCandidate | null>(null);
+const nameInputRef = ref<InstanceType<typeof N8nInput> | null>(null);
 const toolName = ref('');
 const description = ref('');
 const draftSource = ref<McpServerToolDraftSource>('defaults');
 const drafting = ref(false);
-const generating = ref<Set<McpServerToolDraftField>>(new Set());
+const generating = ref<Set<WorkflowDraftField>>(new Set());
 const creatingWorkflow = ref(false);
 const adding = ref(false);
 /** Monotonic token for step 2 async calls so Back or Close ignores stale responses. */
@@ -152,16 +157,9 @@ const modalTitle = computed(() =>
 
 const nameInvalid = computed(() => !mcpServerToolNameSchema.safeParse(toolName.value).success);
 const nameTaken = computed(() => !nameInvalid.value && props.existingToolNames.has(toolName.value));
-const addDisabled = computed(
-	() =>
-		drafting.value ||
-		generating.value.size > 0 ||
-		adding.value ||
-		nameInvalid.value ||
-		nameTaken.value,
-);
+const addDisabled = computed(() => drafting.value || generating.value.size > 0 || adding.value);
 
-function isGenerating(field: McpServerToolDraftField): boolean {
+function isGenerating(field: WorkflowDraftField): boolean {
 	return generating.value.has(field);
 }
 
@@ -284,7 +282,7 @@ async function onCreateWorkflow() {
 	}
 }
 
-async function onGenerate(field: McpServerToolDraftField) {
+async function onGenerate(field: WorkflowDraftField) {
 	const candidate = selectedCandidate.value;
 	if (!candidate || drafting.value || generating.value.has(field)) return;
 
@@ -335,6 +333,10 @@ function onBack() {
 async function onAdd() {
 	const candidate = selectedCandidate.value;
 	if (!candidate || addDisabled.value) return;
+	if (nameInvalid.value || nameTaken.value) {
+		nameInputRef.value?.focus();
+		return;
+	}
 
 	adding.value = true;
 	const session = setupSession;
@@ -459,11 +461,12 @@ async function onAdd() {
 							size="small"
 						>
 							<N8nInput
+								ref="nameInputRef"
 								:model-value="toolName"
 								:class="$style.mono"
 								:maxlength="MCP_SERVER_TOOL_NAME_MAX_LENGTH"
 								:disabled="isGenerating('toolName') || adding"
-								:aria-invalid="nameInvalid || nameTaken || undefined"
+								:aria-invalid="nameInvalid || nameTaken ? 'true' : undefined"
 								:aria-describedby="nameInvalid || nameTaken ? nameErrorId : undefined"
 								data-test-id="mcp-workflow-add-name-input"
 								@update:model-value="onNameInput"
@@ -497,62 +500,24 @@ async function onAdd() {
 							<N8nText v-else tag="p" size="small" color="text-light">
 								{{ i18n.baseText('mcpServers.tools.row.toolNameHint') }}
 							</N8nText>
-							<N8nButton
+							<McpServerToolGenerateButton
 								v-if="canGenerate"
-								variant="ghost"
-								size="xsmall"
-								:label="i18n.baseText('mcpServers.tools.row.generate')"
 								:disabled="isGenerating('toolName') || adding"
-								:class="$style.generate"
-								data-test-id="mcp-workflow-add-generate-name"
-								data-attr="mcp-workflow-add-generate-name"
+								test-id="mcp-workflow-add-generate-name"
 								@click="onGenerate('toolName')"
 							/>
 						</div>
 					</div>
 
-					<div>
-						<N8nInputLabel
-							:label="i18n.baseText('mcpServers.tools.row.description')"
-							:bold="false"
-							size="small"
-						>
-							<N8nInput
-								:model-value="description"
-								type="textarea"
-								:rows="3"
-								:disabled="isGenerating('description') || adding"
-								:maxlength="MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH"
-								:class="$style.resizable"
-								data-test-id="mcp-workflow-add-description-input"
-								@update:model-value="onDescriptionInput"
-							>
-								<template v-if="isGenerating('description')" #suffix>
-									<N8nSpinner
-										size="small"
-										:class="$style.textareaSpinner"
-										data-test-id="mcp-workflow-add-generating-description"
-									/>
-								</template>
-							</N8nInput>
-						</N8nInputLabel>
-						<div :class="$style.fieldFooter">
-							<N8nText tag="p" size="small" color="text-light">
-								{{ i18n.baseText('mcpServers.tools.row.descriptionHint') }}
-							</N8nText>
-							<N8nButton
-								v-if="canGenerate"
-								variant="ghost"
-								size="xsmall"
-								:label="i18n.baseText('mcpServers.tools.row.generate')"
-								:disabled="isGenerating('description') || adding"
-								:class="$style.generate"
-								data-test-id="mcp-workflow-add-generate-description"
-								data-attr="mcp-workflow-add-generate-description"
-								@click="onGenerate('description')"
-							/>
-						</div>
-					</div>
+					<McpServerToolDescriptionField
+						:model-value="description"
+						:disabled="adding"
+						:generating="isGenerating('description')"
+						:can-generate="canGenerate"
+						test-id-prefix="mcp-workflow-add"
+						@update:model-value="onDescriptionInput"
+						@generate="onGenerate('description')"
+					/>
 				</template>
 			</div>
 		</template>
@@ -578,7 +543,7 @@ async function onAdd() {
 	flex-wrap: wrap;
 	gap: var(--spacing--xs);
 	padding-inline-start: calc(var(--spacing--xl) + var(--spacing--xs));
-	padding-bottom: var(--spacing--4xs);
+	padding-block-end: var(--spacing--4xs);
 }
 
 .reason {
@@ -612,32 +577,10 @@ async function onAdd() {
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--spacing--xs);
-	margin-top: var(--spacing--4xs);
-
-	.generate {
-		--button--color: var(--text-color--subtle);
-		--button--color--background-hover: transparent;
-		--button--color--background-active: transparent;
-		--button--padding: 0;
-		flex: none;
-		font-style: italic;
-		font-weight: var(--font-weight--regular);
-
-		&:hover:not(:disabled) {
-			--button--color: var(--text-color);
-		}
-	}
-}
-
-.textareaSpinner {
-	margin: var(--spacing--xs) var(--spacing--xs) 0 0;
+	margin-block-start: var(--spacing--4xs);
 }
 
 .mono :global(input) {
 	font-family: var(--font-family--monospace);
-}
-
-.resizable :global(textarea) {
-	resize: vertical;
 }
 </style>
