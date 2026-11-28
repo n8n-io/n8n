@@ -1689,6 +1689,8 @@ describe('useCanvasPreview', () => {
 			};
 		}
 
+		const SERVER = { id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' };
+
 		function registerMcpServer(
 			thread: MockThread,
 			id: string,
@@ -1736,13 +1738,23 @@ describe('useCanvasPreview', () => {
 
 			const [liveFirst, liveSecond] = ctx.thread.messages[0].agentTree!.toolCalls;
 			// Second approval finishes first
-			liveSecond.result = untrusted({ success: true, serverMutated: true, tools: [] });
+			liveSecond.result = untrusted({
+				success: true,
+				serverMutated: true,
+				server: SERVER,
+				tools: [],
+			});
 			liveSecond.isLoading = false;
 			await nextTick();
 			expect(ctx.mcpServerRefreshKey.value).toBe(1);
 
 			// First approval finishes second
-			liveFirst.result = untrusted({ success: true, serverMutated: true, tools: [] });
+			liveFirst.result = untrusted({
+				success: true,
+				serverMutated: true,
+				server: SERVER,
+				tools: [],
+			});
 			liveFirst.isLoading = false;
 			await nextTick();
 			expect(ctx.mcpServerRefreshKey.value).toBe(2);
@@ -1777,7 +1789,12 @@ describe('useCanvasPreview', () => {
 								toolCallId: 'tc-add',
 								toolName: 'custom-mcp-servers',
 								args: { action: 'add-tools', serverId: 'srv-1', workflowIds: ['wf-new'] },
-								result: untrusted({ success: true, serverMutated: true, tools: [] }),
+								result: untrusted({
+									success: true,
+									serverMutated: true,
+									server: SERVER,
+									tools: [],
+								}),
 							}),
 						],
 					}),
@@ -1803,7 +1820,12 @@ describe('useCanvasPreview', () => {
 								toolCallId: 'tc-old',
 								toolName: 'custom-mcp-servers',
 								args: { action: 'add-tools', serverId: 'srv-1', workflowIds: ['wf-1'] },
-								result: untrusted({ success: true, serverMutated: true, tools: [] }),
+								result: untrusted({
+									success: true,
+									serverMutated: true,
+									server: SERVER,
+									tools: [],
+								}),
 							}),
 						],
 					}),
@@ -1954,68 +1976,6 @@ describe('useCanvasPreview', () => {
 			expect(ctx.openMcpServerPreview('srv-1', 'project-1')).toBe(true);
 			expect(ctx.activeMcpServer.value).toEqual({ id: 'srv-1', projectId: 'project-1' });
 			expect(ctx.openMcpServerPreview('srv-1', 'project-1')).toBe(false);
-		});
-
-		test('preserves stored projectId and real name when live MCP server entry has none', async () => {
-			const ctx = setup({
-				tabsStorage: {
-					load: vi.fn().mockResolvedValue({
-						tabs: [
-							{ type: 'mcp-server', id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' },
-						],
-						closedTabs: [],
-						activeTab: { type: 'mcp-server', id: 'srv-1' },
-						previewOpen: true,
-					}),
-					save: vi.fn().mockResolvedValue(undefined),
-				},
-			});
-			ctx.thread.producedArtifacts.set('srv-1', {
-				type: 'mcp-server',
-				id: 'srv-1',
-				name: 'MCP server',
-				isFallbackName: true,
-			});
-			await flushPromises();
-
-			expect(ctx.openTabs.value[0]?.name).toBe('Marketing tools');
-			expect(ctx.activeMcpServer.value).toEqual({ id: 'srv-1', projectId: 'project-1' });
-		});
-
-		test('openMcpServerPreview applies passed projectId to an existing projectless tab', async () => {
-			const ctx = setup();
-			ctx.thread.producedArtifacts.set('srv-1', {
-				type: 'mcp-server',
-				id: 'srv-1',
-				name: 'MCP server',
-				isFallbackName: true,
-			});
-			ctx.selectTab('srv-1');
-			await nextTick();
-			expect(ctx.activeMcpServer.value).toBeNull();
-
-			expect(ctx.openMcpServerPreview('srv-1', 'project-1')).toBe(true);
-			expect(ctx.activeMcpServer.value).toEqual({ id: 'srv-1', projectId: 'project-1' });
-			expect(ctx.openMcpServerPreview('srv-1', 'project-1')).toBe(false);
-		});
-
-		test('openMcpServerPreview applies passed projectId to a stored-only projectless tab', async () => {
-			const ctx = setup({
-				tabsStorage: {
-					load: vi.fn().mockResolvedValue({
-						tabs: [{ type: 'mcp-server', id: 'srv-1', name: 'Marketing tools' }],
-						closedTabs: [],
-						activeTab: { type: 'mcp-server', id: 'srv-1' },
-						previewOpen: true,
-					}),
-					save: vi.fn().mockResolvedValue(undefined),
-				},
-			});
-			await flushPromises();
-			expect(ctx.activeMcpServer.value).toBeNull();
-
-			expect(ctx.openMcpServerPreview('srv-1', 'project-1')).toBe(true);
-			expect(ctx.activeMcpServer.value).toEqual({ id: 'srv-1', projectId: 'project-1' });
 		});
 	});
 

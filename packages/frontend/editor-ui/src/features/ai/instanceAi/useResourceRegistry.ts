@@ -44,8 +44,6 @@ export type ResourceEntry = {
 	 * it from a local default config and persists on the first real edit.
 	 */
 	pending?: boolean;
-	/** True when `name` is a generic placeholder because no real name is known yet. */
-	isFallbackName?: boolean;
 };
 
 /**
@@ -75,7 +73,7 @@ interface Collections {
 	intake: ArtifactOrigin;
 	/** Every name recorded for each agent id, to tell a stale metadata name from a user rename. */
 	agentNames: Map<string, Set<string>>;
-	/** Custom MCP servers seen in list/get results, so later tool mutations resolve name and projectId. */
+	/** Custom MCP servers seen in list/get results, to name a server that the thread targets. */
 	mcpServersById: Map<string, ResourceEntry>;
 	/** Custom MCP servers deleted in this thread; kept out of produced artifacts and name links. */
 	deletedMcpServerIds: Set<string>;
@@ -134,7 +132,6 @@ function recordProduced(
 				createdAt: entry.createdAt ?? existing.createdAt,
 				updatedAt: entry.updatedAt ?? existing.updatedAt,
 				projectId: entry.projectId ?? existing.projectId,
-				...(entry.isFallbackName ? { isFallbackName: true } : {}),
 			}
 		: entry;
 	col.produced.set(entry.id, merged);
@@ -295,22 +292,12 @@ function extractFromCustomMcpServersResult(tc: ArtifactToolCall, col: Collection
 		return;
 	}
 	if (col.deletedMcpServerIds.has(event.serverId)) return;
-	const existing = col.produced.get(event.serverId);
-	const known = col.mcpServersById.get(event.serverId);
-	const existingName = existing && !existing.isFallbackName ? existing.name : undefined;
-	const resolvedName = event.name ?? existingName ?? known?.name;
-	const projectId = event.projectId ?? existing?.projectId ?? known?.projectId;
-	recordProduced(
-		col,
-		{
-			type: 'mcp-server',
-			id: event.serverId,
-			name: resolvedName ?? 'MCP server',
-			...(!resolvedName ? { isFallbackName: true } : {}),
-			...(projectId ? { projectId } : {}),
-		},
-		{ linkable: Boolean(resolvedName) },
-	);
+	recordProduced(col, {
+		type: 'mcp-server',
+		id: event.serverId,
+		name: event.name,
+		...(event.projectId ? { projectId: event.projectId } : {}),
+	});
 }
 
 /** Batch data table results: every table the batch changed and kept. Deleted tables stay out. */
@@ -657,19 +644,18 @@ function enrichMcpServerFromTarget(
 	if (!target || col.deletedMcpServerIds.has(target.serverId)) return;
 	const existing = col.produced.get(target.serverId);
 	if (existing && existing.type !== 'mcp-server') return;
-	const known = col.mcpServersById.get(target.serverId);
-	const existingName = existing && !existing.isFallbackName ? existing.name : undefined;
-	const resolvedName = existingName ?? known?.name ?? target.name;
+	const resolvedName =
+		existing?.name ?? col.mcpServersById.get(target.serverId)?.name ?? target.name;
 	recordProduced(
 		col,
 		{
 			type: 'mcp-server',
 			id: target.serverId,
+			// Only a launch without a name leaves the server unnamed.
 			name: resolvedName ?? 'MCP server',
-			...(!resolvedName ? { isFallbackName: true } : {}),
 			projectId: existing?.projectId ?? target.projectId,
 		},
-		{ linkable: Boolean(resolvedName) },
+		{ linkable: resolvedName !== undefined },
 	);
 }
 

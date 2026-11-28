@@ -536,13 +536,15 @@ export interface McpServerLookupEntry {
 	projectId?: string;
 }
 
-export interface McpServerMutationEvent {
-	toolCallId: string;
-	serverId: string;
-	kind: 'created' | 'mutated' | 'deleted';
-	name?: string;
-	projectId?: string;
-}
+export type McpServerMutationEvent =
+	| { toolCallId: string; serverId: string; kind: 'deleted' }
+	| {
+			toolCallId: string;
+			serverId: string;
+			kind: 'created' | 'mutated';
+			name: string;
+			projectId?: string;
+	  };
 
 function toMcpServerLookupEntry(value: unknown): McpServerLookupEntry | undefined {
 	if (!isRecord(value) || typeof value.id !== 'string' || typeof value.name !== 'string') {
@@ -585,45 +587,23 @@ export function getMcpServerMutationEventFromToolCall(
 	if (!isRecord(result) || result.success !== true) return undefined;
 
 	const action = typeof tc.args?.action === 'string' ? tc.args.action : undefined;
-	if (action === 'create') {
-		const server = toMcpServerLookupEntry(result.server);
-		if (!server) return undefined;
-		return {
-			toolCallId: tc.toolCallId,
-			serverId: server.id,
-			kind: 'created',
-			name: server.name,
-			...(server.projectId ? { projectId: server.projectId } : {}),
-		};
-	}
-
-	if (result.serverMutated !== true) return undefined;
+	if (action !== 'create' && result.serverMutated !== true) return undefined;
 
 	if (action === 'delete') {
-		const serverId =
-			typeof result.serverId === 'string'
-				? result.serverId
-				: typeof tc.args?.serverId === 'string'
-					? tc.args.serverId
-					: undefined;
-		return serverId ? { toolCallId: tc.toolCallId, serverId, kind: 'deleted' } : undefined;
+		return typeof result.serverId === 'string'
+			? { toolCallId: tc.toolCallId, serverId: result.serverId, kind: 'deleted' }
+			: undefined;
 	}
 
+	// Every other write returns the server summary.
 	const server = toMcpServerLookupEntry(result.server);
-	const serverId =
-		server?.id ?? (typeof tc.args?.serverId === 'string' ? tc.args.serverId : undefined);
-	if (!serverId) return undefined;
-	const projectId =
-		server?.projectId ??
-		(typeof tc.args?.projectId === 'string' && tc.args.projectId.trim() !== ''
-			? tc.args.projectId
-			: undefined);
+	if (!server) return undefined;
 	return {
 		toolCallId: tc.toolCallId,
-		serverId,
-		kind: 'mutated',
-		...(server?.name ? { name: server.name } : {}),
-		...(projectId ? { projectId } : {}),
+		serverId: server.id,
+		kind: action === 'create' ? 'created' : 'mutated',
+		name: server.name,
+		...(server.projectId ? { projectId: server.projectId } : {}),
 	};
 }
 
