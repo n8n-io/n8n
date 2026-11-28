@@ -21,7 +21,9 @@ function getOutgoingTargets(
 	nodeName: string,
 	connectionType: NodeConnectionType | 'ALL' | 'ALL_NON_MAIN',
 ): string[] {
-	if (!Object.hasOwn(connectionsBySourceNode, nodeName)) {
+	// Check `in` before `Object.hasOwn` so reactive proxies (such as Vue's) track
+	// missing keys. `Object.hasOwn` still ignores inherited prototype keys.
+	if (!(nodeName in connectionsBySourceNode) || !Object.hasOwn(connectionsBySourceNode, nodeName)) {
 		return [];
 	}
 
@@ -33,7 +35,7 @@ function getOutgoingTargets(
 	const targets: string[] = [];
 
 	const collectType = (type: string) => {
-		if (!Object.hasOwn(nodeConnections, type)) {
+		if (!(type in nodeConnections) || !Object.hasOwn(nodeConnections, type)) {
 			return;
 		}
 		for (const group of nodeConnections[type] ?? []) {

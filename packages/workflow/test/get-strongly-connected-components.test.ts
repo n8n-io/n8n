@@ -244,6 +244,44 @@ describe('getStronglyConnectedComponents', () => {
 		expect(result).toContainEqual(new Set(['hasOwnProperty']));
 	});
 
+	it('should invoke the Proxy `has` trap for absent source-node and connection-type keys', () => {
+		const checkedSourceKeys: PropertyKey[] = [];
+		const checkedTypeKeys: PropertyKey[] = [];
+
+		const nodeAConnections = new Proxy(
+			{
+				[AiTool]: [[{ node: 'B', type: AiTool, index: 0 }]],
+			},
+			{
+				has(target, key) {
+					checkedTypeKeys.push(key);
+					return Reflect.has(target, key);
+				},
+			},
+		);
+
+		const connections = new Proxy<IConnections>(
+			{
+				A: nodeAConnections,
+			},
+			{
+				has(target, key) {
+					checkedSourceKeys.push(key);
+					return Reflect.has(target, key);
+				},
+			},
+		);
+
+		const result = getStronglyConnectedComponents(['A', 'B', 'toString'], connections, {
+			connectionType: Main,
+			cyclicOnly: true,
+		});
+
+		expect(result).toEqual([]);
+		expect(checkedSourceKeys).toEqual(expect.arrayContaining(['A', 'B', 'toString']));
+		expect(checkedTypeKeys).toContain(Main);
+	});
+
 	it('should handle large diamond chains in linear time', () => {
 		const diamonds = 30;
 		const connections = diamondChain(diamonds);
