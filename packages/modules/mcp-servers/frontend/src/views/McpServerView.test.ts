@@ -454,6 +454,7 @@ describe('McpServerView', () => {
 					expect.anything(),
 					'project-1',
 					'revenue-tools',
+					server.id,
 				),
 			);
 			await waitFor(() => expect(screen.getByTestId('rename-mcp-server-submit')).toBeEnabled());
@@ -488,6 +489,9 @@ describe('McpServerView', () => {
 			await waitFor(() =>
 				expect(screen.getByTestId('rename-mcp-server-slug-error')).toHaveTextContent(message),
 			);
+			const errorText = screen.getByTestId('rename-mcp-server-slug-error');
+			expect(slugInput).toHaveAttribute('aria-invalid', 'true');
+			expect(slugInput).toHaveAttribute('aria-describedby', errorText.id);
 			expect(screen.getByTestId('rename-mcp-server-submit')).toBeDisabled();
 		});
 
@@ -592,6 +596,7 @@ describe('McpServerView', () => {
 					expect.anything(),
 					'project-1',
 					'revenue-tools',
+					server.id,
 				),
 			);
 
@@ -617,6 +622,7 @@ describe('McpServerView', () => {
 					expect.anything(),
 					'project-1',
 					'revenue-tools',
+					server.id,
 				),
 			);
 

@@ -3,7 +3,6 @@ import {
 	mcpServerSlugFromName,
 	MCP_SERVER_DESCRIPTION_MAX_LENGTH,
 	MCP_SERVER_NAME_MAX_LENGTH,
-	MCP_SERVER_SLUG_MAX_LENGTH,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
@@ -29,10 +28,10 @@ import { useRoute, useRouter } from 'vue-router';
 
 import { useCreateMcpServerDialog } from '../composables/useCreateMcpServerDialog';
 import { useMcpServerSlugField } from '../composables/useMcpServerSlugField';
-import { useMcpServerUrl } from '../composables/useMcpServerUrl';
 import { createMcpServer } from '../mcp-servers.api';
 import { MCP_SERVER_VIEW } from '../mcp-servers.constants';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
+import McpServerSlugField from './McpServerSlugField.vue';
 
 const i18n = useI18n();
 const route = useRoute();
@@ -40,7 +39,6 @@ const router = useRouter();
 const rootStore = useRootStore();
 const toast = useToast();
 const dialog = useCreateMcpServerDialog();
-const { serverUrl } = useMcpServerUrl();
 const projectPermissions = capabilityRegistry.use(capabilities.projectPermissions);
 
 const ProjectFilter = computed(() => componentRegistry.get('project-filter'));
@@ -206,47 +204,19 @@ async function onCreate() {
 				/>
 			</N8nInputLabel>
 
-			<N8nInputLabel
-				:label="i18n.baseText('mcpServers.create.url')"
-				:bold="false"
-				size="small"
-				input-name="create-mcp-server-slug"
+			<McpServerSlugField
 				:class="$style.field"
-			>
-				<N8nInput
-					id="create-mcp-server-slug"
-					:model-value="slug"
-					:placeholder="i18n.baseText('mcpServers.create.url.placeholder')"
-					:maxlength="MCP_SERVER_SLUG_MAX_LENGTH"
-					data-test-id="create-mcp-server-slug"
-					@update:model-value="onSlugInput"
-					@keydown.enter="onCreate"
-				/>
-			</N8nInputLabel>
-			<code :class="$style.url" data-test-id="create-mcp-server-url">
-				{{ serverUrl(finalSlug || i18n.baseText('mcpServers.create.url.placeholder')) }}
-			</code>
-			<N8nText
-				v-if="slugError"
-				size="small"
-				color="danger"
-				:class="$style.helper"
-				data-test-id="create-mcp-server-slug-error"
-			>
-				{{ slugError }}
-			</N8nText>
-			<N8nText
-				v-else-if="slugCheckFailed"
-				size="small"
-				color="text-light"
-				:class="$style.helper"
-				data-test-id="create-mcp-server-slug-unchecked"
-			>
-				{{ i18n.baseText('mcpServers.create.url.checkFailed') }}
-			</N8nText>
-			<N8nText v-else size="small" color="text-light" :class="$style.helper">
-				{{ i18n.baseText('mcpServers.create.url.hint') }}
-			</N8nText>
+				:slug="slug"
+				:final-slug="finalSlug"
+				:slug-error="slugError"
+				:slug-check-failed="slugCheckFailed"
+				:hint-text="i18n.baseText('mcpServers.create.url.hint')"
+				:check-failed-text="i18n.baseText('mcpServers.create.url.checkFailed')"
+				input-id="create-mcp-server-slug"
+				test-id-prefix="create-mcp-server"
+				@update:slug="onSlugInput"
+				@submit="onCreate"
+			/>
 
 			<N8nInputLabel
 				:label="i18n.baseText('mcpServers.create.descriptionField')"
@@ -295,13 +265,5 @@ async function onCreate() {
 
 .helper {
 	margin-top: var(--spacing--4xs);
-}
-
-.url {
-	margin-top: var(--spacing--4xs);
-	font-family: var(--font-family--monospace);
-	font-size: var(--font-size--2xs);
-	color: var(--text-color--subtle);
-	word-break: break-all;
 }
 </style>

@@ -1,9 +1,5 @@
 <script setup lang="ts">
-import {
-	mcpServerSlugFromName,
-	MCP_SERVER_NAME_MAX_LENGTH,
-	MCP_SERVER_SLUG_MAX_LENGTH,
-} from '@n8n/api-types';
+import { mcpServerSlugFromName, MCP_SERVER_NAME_MAX_LENGTH } from '@n8n/api-types';
 import {
 	N8nButton,
 	N8nCallout,
@@ -20,9 +16,11 @@ import { computed, ref, useTemplateRef, watch } from 'vue';
 
 import { useMcpServerSlugField } from '../composables/useMcpServerSlugField';
 import { useMcpServerUrl } from '../composables/useMcpServerUrl';
+import McpServerSlugField from './McpServerSlugField.vue';
 
 const props = defineProps<{
 	projectId: string;
+	serverId: string;
 	name: string;
 	slug: string;
 	/** Active (non-blocked) people currently connected to this server, or `null` when unknown. */
@@ -61,6 +59,7 @@ const {
 	reset: resetSlug,
 } = useMcpServerSlugField({
 	projectId: () => props.projectId,
+	serverId: () => props.serverId,
 	enabled: () => open.value && changeUrl.value,
 	currentSlug: () => props.slug,
 	showEmptyError: () => changeUrl.value,
@@ -196,48 +195,20 @@ function onSubmit() {
 			/>
 
 			<template v-if="changeUrl">
-				<N8nInputLabel
-					:label="i18n.baseText('mcpServers.create.url')"
-					:bold="false"
-					size="small"
-					input-name="rename-mcp-server-slug"
+				<McpServerSlugField
 					:class="$style.field"
-				>
-					<N8nInput
-						id="rename-mcp-server-slug"
-						:model-value="slug"
-						:placeholder="i18n.baseText('mcpServers.create.url.placeholder')"
-						:maxlength="MCP_SERVER_SLUG_MAX_LENGTH"
-						:disabled="saving"
-						data-test-id="rename-mcp-server-slug"
-						@update:model-value="onSlugInput"
-						@keydown.enter="onSubmit"
-					/>
-				</N8nInputLabel>
-				<code :class="$style.url" data-test-id="rename-mcp-server-url">
-					{{ serverUrl(finalSlug || i18n.baseText('mcpServers.create.url.placeholder')) }}
-				</code>
-				<N8nText
-					v-if="slugError"
-					size="small"
-					color="danger"
-					:class="$style.helper"
-					data-test-id="rename-mcp-server-slug-error"
-				>
-					{{ slugError }}
-				</N8nText>
-				<N8nText
-					v-else-if="slugCheckFailed"
-					size="small"
-					color="text-light"
-					:class="$style.helper"
-					data-test-id="rename-mcp-server-slug-unchecked"
-				>
-					{{ i18n.baseText('mcpServers.rename.url.checkFailed') }}
-				</N8nText>
-				<N8nText v-else size="small" color="text-light" :class="$style.helper">
-					{{ i18n.baseText('mcpServers.rename.url.hint') }}
-				</N8nText>
+					:slug="slug"
+					:final-slug="finalSlug"
+					:slug-error="slugError"
+					:slug-check-failed="slugCheckFailed"
+					:hint-text="i18n.baseText('mcpServers.rename.url.hint')"
+					:check-failed-text="i18n.baseText('mcpServers.rename.url.checkFailed')"
+					input-id="rename-mcp-server-slug"
+					test-id-prefix="rename-mcp-server"
+					:disabled="saving"
+					@update:slug="onSlugInput"
+					@submit="onSubmit"
+				/>
 
 				<N8nCallout
 					v-if="slugChanged && activePeopleCount !== null && activePeopleCount > 0"
@@ -309,14 +280,6 @@ function onSubmit() {
 
 .field {
 	margin-top: var(--spacing--sm);
-}
-
-.url {
-	margin-top: var(--spacing--4xs);
-	font-family: var(--font-family--monospace);
-	font-size: var(--font-size--2xs);
-	color: var(--text-color--subtle);
-	word-break: break-all;
 }
 
 .helper {

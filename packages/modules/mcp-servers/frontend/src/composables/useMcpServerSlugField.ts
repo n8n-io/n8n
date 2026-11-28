@@ -14,6 +14,8 @@ import { checkMcpServerSlug } from '../mcp-servers.api';
 
 export interface UseMcpServerSlugFieldOptions {
 	projectId: MaybeRefOrGetter<string | undefined>;
+	/** Existing server ID. When set, checks through the update-scoped server slug endpoint. */
+	serverId?: MaybeRefOrGetter<string | undefined>;
 	/** Run availability checks only while true (e.g. permission held, or URL change enabled). */
 	enabled: MaybeRefOrGetter<boolean>;
 	/** Existing server slug. Equal values skip the check because this server already owns them. */
@@ -67,10 +69,13 @@ export function useMcpServerSlugField(options: UseMcpServerSlugFieldOptions) {
 		const isLatest = latestCheck.next();
 		const value = finalSlug.value;
 		const id = toValue(options.projectId);
+		const serverId = toValue(options.serverId);
 		const current = toValue(options.currentSlug);
 		if (!value || !id || !toValue(options.enabled) || value === current) return;
 		try {
-			const result = await checkMcpServerSlug(rootStore.restApiContext, id, value);
+			const result = serverId
+				? await checkMcpServerSlug(rootStore.restApiContext, id, value, serverId)
+				: await checkMcpServerSlug(rootStore.restApiContext, id, value);
 			if (isLatest()) availability.value = result;
 		} catch {
 			// The save or create call checks the slug again, so the submit button stays available.
@@ -87,6 +92,7 @@ export function useMcpServerSlugField(options: UseMcpServerSlugFieldOptions) {
 		[
 			finalSlug,
 			() => toValue(options.projectId),
+			() => toValue(options.serverId),
 			() => toValue(options.enabled),
 			() => toValue(options.currentSlug),
 		],

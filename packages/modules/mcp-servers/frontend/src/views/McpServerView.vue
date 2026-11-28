@@ -309,6 +309,7 @@ async function onRename(changes: { name?: string; slug?: string }) {
 				rootStore.restApiContext,
 				current.projectId,
 				changes.slug,
+				current.id,
 			).catch(() => null);
 			if (server.value?.id === current.id && renameOpen.value) {
 				renameSlugConflict.value = { slug: changes.slug, reason: result?.reason ?? 'taken' };
@@ -504,6 +505,7 @@ async function onBreadcrumbSelected(item: PathItem) {
 						v-model:open="renameOpen"
 						v-model:slug-conflict="renameSlugConflict"
 						:project-id="server.projectId"
+						:server-id="server.id"
 						:name="server.name"
 						:slug="server.slug"
 						:active-people-count="activePeopleCount"
