@@ -790,14 +790,27 @@ describe('OAuthTokenService', () => {
 		});
 
 		it('forwards the operation context when provided', async () => {
-			const ctx = {};
+			const ctx: OperationContext = {};
 			refreshTokenRepository.deleteByResource.mockResolvedValue(1);
+			refreshTokenRepository.deleteByUserAndResource.mockResolvedValue(2);
 
 			await expect(service.revokeRefreshTokensForResource(resource, undefined, ctx)).resolves.toBe(
 				1,
 			);
+			await expect(service.revokeRefreshTokensForResource(resource, 'user-1', ctx)).resolves.toBe(
+				2,
+			);
 
+			expect(refreshTokenRepository.deleteByResource).toHaveBeenCalledTimes(1);
 			expect(refreshTokenRepository.deleteByResource).toHaveBeenCalledWith(resource, ctx);
+			expect(refreshTokenRepository.deleteByResource.mock.calls[0]?.[1]).toBe(ctx);
+			expect(refreshTokenRepository.deleteByUserAndResource).toHaveBeenCalledTimes(1);
+			expect(refreshTokenRepository.deleteByUserAndResource).toHaveBeenCalledWith(
+				'user-1',
+				resource,
+				ctx,
+			);
+			expect(refreshTokenRepository.deleteByUserAndResource.mock.calls[0]?.[2]).toBe(ctx);
 		});
 	});
 
