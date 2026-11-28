@@ -3,7 +3,7 @@ import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 export const exportPackageRequestFieldDocs = {
 	preferenceIds: {
 		description:
-			'Shared Preference IDs to export. Personal Preferences cannot be exported. Requires aiPreference:read and aiPreference:list.',
+			'Shared Preference IDs to export. Personal Preferences cannot be exported. Requires aiPreference:export.',
 	},
 	includePreferences: {
 		description:

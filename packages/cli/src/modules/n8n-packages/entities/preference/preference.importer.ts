@@ -49,6 +49,12 @@ export class PreferenceImporter {
 		if (manifest.preferences === undefined && (deletedIds.length || selectedIds?.length)) {
 			throw new BadRequestError('Preference selection requires a Preferences collection.');
 		}
+		if (
+			deletedIds.length ||
+			(request.selection ? selectedIds?.length : manifest.preferences?.length)
+		) {
+			assertPackageImportApiKeyScopes(request.apiKeyScopes, ['aiPreference:import']);
+		}
 		const all = await this.parser.getPreferences(reader);
 		const selected = request.selection ? all.filter((item) => selectedIds?.includes(item.id)) : all;
 		for (const id of selectedIds ?? []) {
@@ -226,10 +232,11 @@ export class PreferenceImporter {
 	}
 
 	private assertApiKeyScopes(request: ResolvedImportRequest, plan: SharedPreferencePlan) {
+		if (plan.items.length === 0) return;
+		assertPackageImportApiKeyScopes(request.apiKeyScopes, ['aiPreference:import']);
 		for (const item of plan.items) {
-			assertPackageImportApiKeyScopes(request.apiKeyScopes, [
-				`aiPreference:${item.action === 'skip' ? 'read' : item.action}`,
-			]);
+			if (item.action !== 'skip')
+				assertPackageImportApiKeyScopes(request.apiKeyScopes, [`aiPreference:${item.action}`]);
 		}
 	}
 

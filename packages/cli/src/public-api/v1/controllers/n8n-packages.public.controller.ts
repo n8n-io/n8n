@@ -73,12 +73,15 @@ function assertPackageExportApiKeyScopes(
 	workflowIds: string[],
 	folderIds: string[],
 	projectIds: string[],
+	preferenceIds: string[],
+	includePreferences: boolean,
 ): string[] {
 	if (!apiKeyScopes) {
 		throw new ForbiddenError('Forbidden');
 	}
 
 	const requiredScopes: string[] = [];
+	if (preferenceIds.length > 0 || includePreferences) requiredScopes.push('aiPreference:export');
 	if (agentIds.length > 0) {
 		requiredScopes.push('agent:export');
 	}
@@ -107,16 +110,7 @@ export class N8nPackagesPublicController {
 	) {}
 
 	@Post('/import')
-	@ApiKeyScope({
-		anyOf: [
-			'workflow:import',
-			'agent:import',
-			'aiPreference:read',
-			'aiPreference:create',
-			'aiPreference:update',
-			'aiPreference:delete',
-		],
-	})
+	@ApiKeyScope({ anyOf: ['workflow:import', 'agent:import', 'aiPreference:import'] })
 	@ApiSummary(IMPORT_SUMMARY)
 	@ApiDescription(IMPORT_DESCRIPTION)
 	@ApiTags(PACKAGE_TAGS)
@@ -163,15 +157,7 @@ export class N8nPackagesPublicController {
 	}
 
 	@Post('/import-selection')
-	@ApiKeyScope({
-		anyOf: [
-			'workflow:import',
-			'aiPreference:read',
-			'aiPreference:create',
-			'aiPreference:update',
-			'aiPreference:delete',
-		],
-	})
+	@ApiKeyScope({ anyOf: ['workflow:import', 'aiPreference:import'] })
 	@ApiSummary(IMPORT_SELECTION_SUMMARY)
 	@ApiDescription(IMPORT_SELECTION_DESCRIPTION)
 	@ApiTags(PACKAGE_TAGS)
@@ -235,7 +221,7 @@ export class N8nPackagesPublicController {
 
 	@Post('/export')
 	@ApiKeyScope({
-		anyOf: ['project:export', 'workflow:export', 'agent:export', 'aiPreference:read'],
+		anyOf: ['project:export', 'workflow:export', 'agent:export', 'aiPreference:export'],
 	})
 	@ApiSummary(EXPORT_SUMMARY)
 	@ApiDescription(EXPORT_DESCRIPTION)
@@ -276,6 +262,8 @@ export class N8nPackagesPublicController {
 				workflowIds,
 				folderIds,
 				projectIds,
+				body.preferenceIds ?? [],
+				body.includePreferences ?? false,
 			);
 
 			exportResult = await this.n8nPackagesService.exportPackage({
@@ -287,8 +275,6 @@ export class N8nPackagesPublicController {
 				projectIds,
 				preferenceIds: body.preferenceIds,
 				includePreferences: body.includePreferences,
-				canExportPreferences:
-					apiKeyScopes.includes('aiPreference:read') && apiKeyScopes.includes('aiPreference:list'),
 				includeVariableValues: body.includeVariableValues,
 				canExportVariableValues: apiKeyScopes.includes('variable:list'),
 				includeTags: body.includeTags,

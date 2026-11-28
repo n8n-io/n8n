@@ -1,5 +1,6 @@
 import { ModuleRegistry } from '@n8n/backend-common';
 import { AiPreferenceService, InstanceWriteAccessService } from '@n8n/backend-services';
+import { createTeamProject } from '@n8n/backend-test-utils';
 import { AiPreferenceRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ConflictError } from '@n8n/errors';
@@ -28,8 +29,10 @@ async function archive(
 	id = randomUUID(),
 	content = 'Use clear names',
 	additional: { id: string; content: string }[] = [],
+	projectId?: string,
 ) {
 	const items = [{ id, content }, ...additional];
+	const prefix = projectId ? `projects/${projectId}/` : '';
 	const writer = new TarPackageWriter();
 	writer.writeFile(
 		'manifest.json',
@@ -37,20 +40,33 @@ async function archive(
 			packageFormatVersion: '3',
 			sourceId: 'source',
 			sourceN8nVersion: '2.50.0',
-			preferences: items.map(({ id }) => ({ id, name: 'Preference', target: `preferences/${id}` })),
+			...(projectId
+				? { projects: [{ id: projectId, name: 'Destination', target: `projects/${projectId}` }] }
+				: {}),
+			preferences: items.map(({ id }) => ({
+				id,
+				name: 'Preference',
+				target: `${prefix}preferences/${id}`,
+			})),
 		}),
 	);
+	if (projectId) {
+		writer.writeFile(
+			`${prefix}project.json`,
+			JSON.stringify({ id: projectId, name: 'Destination' }),
+		);
+	}
 	for (const { id, content } of items) {
 		writer.writeFile(
-			`preferences/${id}/preference.json`,
-			JSON.stringify({ id, scope: 'instance', content }),
+			`${prefix}preferences/${id}/preference.json`,
+			JSON.stringify({ id, scope: projectId ? 'project' : 'instance', content }),
 		);
 	}
 	return await streamToBuffer(writer.finalize());
 }
 
-it('exports shared Preferences with Preference API key scopes and reports the actual count', async () => {
-	const actor = await createOwnerWithApiKey({ scopes: ['aiPreference:read', 'aiPreference:list'] });
+it('exports shared Preferences with the export scope and reports the actual count', async () => {
+	const actor = await createOwnerWithApiKey({ scopes: ['aiPreference:export'] });
 	const row = await Container.get(AiPreferenceService).create(
 		actor,
 		{ scope: 'instance', content: 'Export' },
@@ -64,9 +80,21 @@ it('exports shared Preferences with Preference API key scopes and reports the ac
 	expect(JSON.parse(response.headers['x-n8n-export-counts'])).toMatchObject({ preferences: 1 });
 });
 
+it('requires the export scope even when the key can read and list Preferences', async () => {
+	const actor = await createOwnerWithApiKey({ scopes: ['aiPreference:read', 'aiPreference:list'] });
+	const response = await server
+		.publicApiAgentFor(actor)
+		.post('/n8n-packages/export')
+		.send({ preferenceIds: [randomUUID()] });
+	expect(response.statusCode).toBe(403);
+});
+
 it('imports and explicitly replaces Preferences through multipart fields', async () => {
 	const id = randomUUID();
-	const agent = server.publicApiAgentFor(owner);
+	const actor = await createOwnerWithApiKey({
+		scopes: ['aiPreference:import', 'aiPreference:create', 'aiPreference:update'],
+	});
+	const agent = server.publicApiAgentFor(actor);
 	const initialArchive = await archive(id);
 	const changedArchive = await archive(id, 'Changed');
 	const create = await agent
@@ -100,15 +128,23 @@ it('imports and explicitly replaces Preferences through multipart fields', async
 	expect(await repository().findOneByOrFail({ id })).toMatchObject({
 		content: 'Changed',
 		source: 'import',
-		createdById: owner.id,
+		createdById: actor.id,
 	});
 });
 
-it('rejects missing action scopes and insufficient user permissions before writes', async () => {
-	const readOnly = await createOwnerWithApiKey({ scopes: ['aiPreference:read'] });
-	const member = await createMemberWithApiKey({ scopes: ['aiPreference:create'] });
+it('rejects missing import or action scopes and insufficient user permissions before writes', async () => {
+	const createOnly = await createOwnerWithApiKey({ scopes: ['aiPreference:create'] });
+	const workflowImport = await createOwnerWithApiKey({
+		scopes: ['workflow:import', 'aiPreference:create'],
+	});
+	const importOnly = await createOwnerWithApiKey({ scopes: ['aiPreference:import'] });
+	const member = await createMemberWithApiKey({
+		scopes: ['aiPreference:import', 'aiPreference:create'],
+	});
 	for (const [actor, expected] of [
-		[readOnly, 403],
+		[createOnly, 403],
+		[workflowImport, 403],
+		[importOnly, 403],
 		[member, 422],
 	] as const) {
 		const buffer = await archive();
@@ -120,6 +156,69 @@ it('rejects missing action scopes and insufficient user permissions before write
 		expect(result.statusCode, JSON.stringify(result.body)).toBe(expected);
 	}
 	expect(await repository().count()).toBe(0);
+});
+
+it('allows an unchanged import with only the import scope', async () => {
+	const row = await Container.get(AiPreferenceService).create(
+		owner,
+		{ scope: 'instance', content: 'Unchanged' },
+		'ui',
+	);
+	const actor = await createOwnerWithApiKey({ scopes: ['aiPreference:import'] });
+	const buffer = await archive(row.id, row.content);
+	const response = await server
+		.publicApiAgentFor(actor)
+		.post('/n8n-packages/import')
+		.field('conflictPolicy', 'fail')
+		.attach('package', buffer, 'preferences.n8np');
+	expect(response.statusCode, JSON.stringify(response.body)).toBe(200);
+	expect(response.body.counts.preferences.skipped).toBe(1);
+});
+
+it('requires the import grant before reporting a Preference conflict', async () => {
+	const row = await Container.get(AiPreferenceService).create(
+		owner,
+		{ scope: 'instance', content: 'Original' },
+		'ui',
+	);
+	const actor = await createOwnerWithApiKey({
+		scopes: ['workflow:import', 'aiPreference:update'],
+	});
+	const buffer = await archive(row.id, 'Changed');
+	const response = await server
+		.publicApiAgentFor(actor)
+		.post('/n8n-packages/import')
+		.field('conflictPolicy', 'fail')
+		.attach('package', buffer, 'preferences.n8np');
+	expect(response.statusCode).toBe(403);
+	expect(await repository().findOneByOrFail({ id: row.id })).toMatchObject({ content: 'Original' });
+});
+
+it('checks the Preference import grant for selected project content', async () => {
+	const project = await createTeamProject('Destination', owner);
+	const id = randomUUID();
+	const buffer = await archive(id, 'Project rule', [], project.id);
+	const workflowImport = await createOwnerWithApiKey({
+		scopes: ['workflow:import', 'aiPreference:create'],
+	});
+	const preferenceImport = await createOwnerWithApiKey({
+		scopes: ['aiPreference:import', 'aiPreference:create'],
+	});
+	for (const [actor, expected] of [
+		[workflowImport, 403],
+		[preferenceImport, 200],
+	] as const) {
+		const response = await server
+			.publicApiAgentFor(actor)
+			.post('/n8n-packages/import-selection')
+			.field('selectedProjectId', project.id)
+			.field('selectedWorkflowIds', '[]')
+			.field('selectedPreferenceIds', JSON.stringify([id]))
+			.attach('package', buffer, 'preferences.n8np');
+		expect(response.statusCode, JSON.stringify(response.body)).toBe(expected);
+		if (expected === 403) expect(await repository().count()).toBe(0);
+	}
+	expect(await repository().findOneByOrFail({ id })).toMatchObject({ projectId: project.id });
 });
 
 it('rejects malformed Preference fields and protected writes', async () => {

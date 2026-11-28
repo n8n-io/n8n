@@ -203,9 +203,9 @@ it('maps loose project Preferences to the requested destination project', async 
 it('imports instance Preferences without workflow API key scopes and skips an identical repeat', async () => {
 	const id = randomUUID();
 	const items = [{ id, scope: 'instance', content: 'Use short steps' }];
-	await importItems(items, { apiKeyScopes: ['aiPreference:create'] });
+	await importItems(items, { apiKeyScopes: ['aiPreference:import', 'aiPreference:create'] });
 	const before = await repository.findOneByOrFail({ id });
-	const result = await importItems(items, { apiKeyScopes: ['aiPreference:read'] });
+	const result = await importItems(items, { apiKeyScopes: ['aiPreference:import'] });
 	expect(result.counts.preferences).toEqual({ created: 0, updated: 0, removed: 0, skipped: 1 });
 	expect((await repository.findOneByOrFail({ id })).updatedAt).toEqual(before.updatedAt);
 });
@@ -337,7 +337,7 @@ it('rejects a stale plan before a new project shell is written', async () => {
 it('checks permissions and actual API key actions before writing', async () => {
 	const items = [{ id: randomUUID(), scope: 'instance', content: 'Shared' }];
 	await expect(importItems(items, { user: member })).rejects.toThrow('Import blocked');
-	await expect(importItems(items, { apiKeyScopes: ['aiPreference:read'] })).rejects.toThrow(
+	await expect(importItems(items, { apiKeyScopes: ['aiPreference:import'] })).rejects.toThrow(
 		'Forbidden',
 	);
 	expect(await repository.count()).toBe(0);
@@ -402,10 +402,13 @@ it('does not export personal Preferences', async () => {
 it('repeats explicit removal without removing unrelated rows', async () => {
 	const kept = await preferences.create(owner, { scope: 'instance', content: 'Keep' }, 'ui');
 	const row = await preferences.create(owner, { scope: 'instance', content: 'Remove' }, 'ui');
-	await importItems([], { deletedPreferenceIds: [row.id], apiKeyScopes: ['aiPreference:delete'] });
+	await importItems([], {
+		deletedPreferenceIds: [row.id],
+		apiKeyScopes: ['aiPreference:import', 'aiPreference:delete'],
+	});
 	const result = await importItems([], {
 		deletedPreferenceIds: [row.id],
-		apiKeyScopes: ['aiPreference:read'],
+		apiKeyScopes: ['aiPreference:import'],
 	});
 	expect(result.counts.preferences).toEqual({ created: 0, updated: 0, removed: 0, skipped: 1 });
 	expect(await repository.findOneByOrFail({ id: kept.id })).toMatchObject({ content: 'Keep' });
@@ -550,7 +553,7 @@ it.each([{}, { workflows: [], credentials: [], agents: [] }])(
 			importPackageRequest({
 				user: owner,
 				packageBuffer: buffer,
-				apiKeyScopes: ['aiPreference:create'],
+				apiKeyScopes: ['aiPreference:import', 'aiPreference:create'],
 			}),
 		);
 		expect(result.counts.preferences?.created).toBe(1);
@@ -571,7 +574,7 @@ it('removes an explicit project Preference from a package with an empty projects
 			packageBuffer: buffer,
 			projectId: project.id,
 			deletedPreferenceIds: [row.id],
-			apiKeyScopes: ['aiPreference:delete'],
+			apiKeyScopes: ['aiPreference:import', 'aiPreference:delete'],
 		}),
 	);
 	expect(result.counts.preferences?.removed).toBe(1);
@@ -586,13 +589,13 @@ it('requires project Preference access for a Preference-only import', async () =
 		importItems(items, {
 			user: member,
 			projectId: project.id,
-			apiKeyScopes: ['aiPreference:create'],
+			apiKeyScopes: ['aiPreference:import', 'aiPreference:create'],
 		}),
 	).rejects.toMatchObject({ meta: { issues: [expect.objectContaining({ kind: 'forbidden' })] } });
 	expect(await repository.existsBy({ id })).toBe(false);
 	const result = await importItems(items, {
 		projectId: project.id,
-		apiKeyScopes: ['aiPreference:create'],
+		apiKeyScopes: ['aiPreference:import', 'aiPreference:create'],
 	});
 	expect(result.preferences).toEqual([
 		{ id, scope: 'project', projectId: project.id, status: 'create' },

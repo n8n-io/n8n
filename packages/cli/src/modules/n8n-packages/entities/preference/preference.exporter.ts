@@ -28,10 +28,6 @@ export class PreferenceExporter {
 		if (!request.includePreferences && !request.preferenceIds?.length) return [];
 		if (!this.settings.isEnabled)
 			throw new ForbiddenError('Preferences are unavailable on this instance.');
-		if (request.canExportPreferences === false)
-			throw new ForbiddenError(
-				'The API key needs aiPreference:read and aiPreference:list to export Preferences.',
-			);
 		if (request.includePreferences && !request.projectIds?.length)
 			throw new BadRequestError('includePreferences requires projectIds.');
 		const rows = new Map<string, AiPreferenceDto>();

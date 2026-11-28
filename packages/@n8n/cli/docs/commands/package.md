@@ -363,11 +363,12 @@ after other content writes and before publication. A later failure keeps earlier
 changes, including new projects. Errors after Preference writes include completed
 Preference outcomes and counts. The CLI prints these results. Reload before retrying.
 
-Export needs the `aiPreference:read` and `aiPreference:list` API key scopes.
-Import checks the scope for each planned action: `aiPreference:create`,
-`aiPreference:update`, or `aiPreference:delete`. A no-op needs
-`aiPreference:read`. Project permissions and permissions for other package
-entities still apply.
+Export needs the `aiPreference:export` API key scope. Import needs
+`aiPreference:import`, plus the scope for each planned write:
+`aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`. A no-op
+needs only `aiPreference:import`. The user must still have access to each
+Preference. Project permissions and permissions for other package entities still
+apply.
 
 Packages with a Preferences collection use package format `3`. They require an
 n8n destination that supports this format and has Preferences enabled. Older

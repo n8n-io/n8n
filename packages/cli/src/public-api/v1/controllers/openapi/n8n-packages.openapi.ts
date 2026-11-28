@@ -26,7 +26,7 @@ export const EXPORT_DESCRIPTION =
 	'Knowledge base files and runtime data are excluded.\n\n' +
 	'Select shared Preferences with `preferenceIds`, or include project Preferences with ' +
 	'`includePreferences=true`. Personal Preferences stay local. Preference export also needs ' +
-	'`aiPreference:read` and `aiPreference:list`. Packages with Preferences use format 3 and ' +
+	'`aiPreference:export`. Packages with Preferences use format 3 and ' +
 	'require a destination that supports this format. Older readers reject them.\n';
 
 export const EXPORT_422_DESCRIPTION =
@@ -89,7 +89,9 @@ export const IMPORT_DESCRIPTION =
 	'`preferenceConflictPolicy=replace`; the default is `fail`. `deletedPreferenceIds` removes only ' +
 	'explicit shared UUIDs. Personal Preferences, missing collections, and unselected rows stay local. ' +
 	'Preferences must be available, and protected environments reject ordinary shared writes. ' +
-	'Each planned action needs its aiPreference API key scope. Results include `preferences` and ' +
+	'Preference import requires `aiPreference:import`, plus `aiPreference:create`, ' +
+	'`aiPreference:update`, or `aiPreference:delete` for the planned writes. Skipped Preferences ' +
+	'need no write grant. Results include `preferences` and ' +
 	'`counts.preferences`. Conflicts appear as `preference-conflict` issues. Preferences are validated ' +
 	'before package writes and applied after other content writes. Later failures retain earlier ' +
 	'changes and return completed Preference results and counts.\n\n' +
@@ -147,7 +149,9 @@ export const IMPORT_SELECTION_DESCRIPTION =
 	'workflow, the API key also needs `workflow:activate`. When it unpublishes one, the key ' +
 	'needs `workflow:deactivate`. Archiving or restoring a matched workflow also needs ' +
 	'`workflow:delete`. Restoring and publishing a workflow requires both `workflow:delete` ' +
-	'and `workflow:activate`.';
+	'and `workflow:activate`. Preference selection requires `aiPreference:import`, plus ' +
+	'`aiPreference:create`, `aiPreference:update`, or `aiPreference:delete` for the planned writes. ' +
+	'Skipped Preferences need no write grant.';
 
 export const IMPORT_SELECTION_409_DESCRIPTION =
 	'Import blocked by at least one conflict among the issues — for example a workflow ' +

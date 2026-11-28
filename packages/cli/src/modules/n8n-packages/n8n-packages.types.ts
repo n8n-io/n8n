@@ -268,7 +268,6 @@ export type PreferenceConflictPolicy =
 export interface ExportPackageRequest {
 	preferenceIds?: string[];
 	includePreferences?: boolean;
-	canExportPreferences?: boolean;
 	user: User;
 	/** The caller's operation context. Audit events read the login of a service account from it. */
 	ctx?: OperationContext;

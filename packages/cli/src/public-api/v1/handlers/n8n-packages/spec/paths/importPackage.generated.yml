@@ -17,12 +17,12 @@ description: |-
 
   Selected-Agent exports use this endpoint. Agent content is rejected by `/import-selection`, directory imports, and Promotions before writes.
 
-  Shared Preferences keep their UUIDs. Identical content is a no-op. Changed content requires `preferenceConflictPolicy=replace`; the default is `fail`. `deletedPreferenceIds` removes only explicit shared UUIDs. Personal Preferences, missing collections, and unselected rows stay local. Preferences must be available, and protected environments reject ordinary shared writes. Each planned action needs its aiPreference API key scope. Results include `preferences` and `counts.preferences`. Conflicts appear as `preference-conflict` issues. Preferences are validated before package writes and applied after other content writes. Later failures retain earlier changes and return completed Preference results and counts.
+  Shared Preferences keep their UUIDs. Identical content is a no-op. Changed content requires `preferenceConflictPolicy=replace`; the default is `fail`. `deletedPreferenceIds` removes only explicit shared UUIDs. Personal Preferences, missing collections, and unselected rows stay local. Preferences must be available, and protected environments reject ordinary shared writes. Preference import requires `aiPreference:import`, plus `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete` for the planned writes. Skipped Preferences need no write grant. Results include `preferences` and `counts.preferences`. Conflicts appear as `preference-conflict` issues. Preferences are validated before package writes and applied after other content writes. Later failures retain earlier changes and return completed Preference results and counts.
 
   Example multipart fields: `conflictPolicy=new-version`, `idPolicy=source`, `publishingPolicy=match-source`, and `bindings={"credentials":{"source-credential":"target-credential"}}`.
 
-  Requires one of these API key scopes: `workflow:import`, `agent:import`, `aiPreference:read`, `aiPreference:create`, `aiPreference:update`, `aiPreference:delete`.
-x-required-scope: workflow:import,agent:import,aiPreference:read,aiPreference:create,aiPreference:update,aiPreference:delete
+  Requires one of these API key scopes: `workflow:import`, `agent:import`, `aiPreference:import`.
+x-required-scope: workflow:import,agent:import,aiPreference:import
 parameters:
   - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
 requestBody:
