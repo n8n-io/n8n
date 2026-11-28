@@ -1748,6 +1748,48 @@ describe('useCanvasPreview', () => {
 			expect(ctx.mcpServerRefreshKey.value).toBe(2);
 		});
 
+		test('keeps a built workflow in a new tab next to the server tab until the next server change', async () => {
+			const ctx = setup({ initialMcpServerId: () => 'srv-1' });
+			ctx.thread.isStreaming = true;
+			registerMcpServer(ctx.thread, 'srv-1');
+			await nextTick();
+			expect(ctx.activeMcpServer.value).toEqual({ id: 'srv-1', projectId: 'project-1' });
+
+			registerWorkflow(ctx.thread, 'wf-new', 'Lookup order', 'project-1');
+			const build = makeToolCall({
+				toolCallId: 'tc-build',
+				toolName: 'workflow_builder_build_workflow',
+				result: { success: true, workflowId: 'wf-new' },
+			});
+			ctx.thread.messages = [makeMessage({ agentTree: makeAgentNode({ toolCalls: [build] }) })];
+			await nextTick();
+
+			expect(ctx.openTabs.value.map((tab) => tab.id)).toEqual(['srv-1', 'wf-new']);
+			expect(ctx.activeWorkflowId.value).toBe('wf-new');
+			expect(ctx.mcpServerRefreshKey.value).toBe(0);
+
+			ctx.thread.messages = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							build,
+							makeToolCall({
+								toolCallId: 'tc-add',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'add-tools', serverId: 'srv-1', workflowIds: ['wf-new'] },
+								result: untrusted({ success: true, serverMutated: true, tools: [] }),
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(ctx.openTabs.value.map((tab) => tab.id)).toEqual(['srv-1', 'wf-new']);
+			expect(ctx.activeMcpServer.value).toEqual({ id: 'srv-1', projectId: 'project-1' });
+			expect(ctx.mcpServerRefreshKey.value).toBe(1);
+		});
+
 		test('does not refresh or pop a server tab during hydration', async () => {
 			const ctx = setup();
 			ctx.thread.isHydratingThread = true;
