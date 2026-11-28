@@ -28,6 +28,11 @@ describe('BuiltInMcpBanner', () => {
 
 		const action = screen.getByTestId('builtin-mcp-banner-action');
 		expect(action).toHaveTextContent('Open MCP settings');
+		expect(action).toHaveAttribute('data-attr', 'mcp-servers-builtin-banner-action');
+		expect(screen.getByTestId('builtin-mcp-banner-dismiss')).toHaveAttribute(
+			'data-attr',
+			'mcp-servers-builtin-banner-dismiss',
+		);
 		await userEvent.click(action);
 
 		expect(push).toHaveBeenCalledWith({ name: MCP_SETTINGS_ROUTE });

@@ -48,6 +48,7 @@ function dismiss() {
 					size="small"
 					:label="i18n.baseText('mcpServers.builtInBanner.action')"
 					data-test-id="builtin-mcp-banner-action"
+					data-attr="mcp-servers-builtin-banner-action"
 					@click="openSettings"
 				/>
 				<N8nIconButton
@@ -56,6 +57,7 @@ function dismiss() {
 					size="xsmall"
 					:aria-label="i18n.baseText('generic.dismiss')"
 					data-test-id="builtin-mcp-banner-dismiss"
+					data-attr="mcp-servers-builtin-banner-dismiss"
 					@click="dismiss"
 				/>
 			</div>
