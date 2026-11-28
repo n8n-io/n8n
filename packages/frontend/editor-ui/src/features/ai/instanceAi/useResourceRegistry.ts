@@ -870,7 +870,9 @@ function reconcileMap(target: Map<string, ResourceEntry>, next: Map<string, Reso
 		if (existing) {
 			reconcileEntryFields(existing, entry);
 		} else {
-			target.set(key, entry);
+			// A copy: the name index and the produced map can hold the same entry, and
+			// an in-place sync of a stale name key must not rename the produced artifact.
+			target.set(key, { ...entry });
 		}
 	}
 }

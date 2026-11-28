@@ -1488,6 +1488,61 @@ describe('useResourceRegistry', () => {
 			});
 			expect(linkableResourceNameIndex.get('marketing tools')?.id).toBe('srv-1');
 		});
+
+		test('shows the new name after a rename that follows a lookup of the old name', async () => {
+			const target = ref({ serverId: 'srv-1', projectId: 'project-1', name: 'Marketing tools' });
+			const { messages, producedArtifacts, resourceNameIndex } = setup(
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				() => target.value,
+			);
+			const oldServer = { id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' };
+			const newServer = { ...oldServer, name: 'Sales tools' };
+			const getCall = makeToolCall({
+				toolCallId: 'tc-get',
+				toolName: 'custom-mcp-servers',
+				args: { action: 'get', serverId: 'srv-1' },
+				result: untrusted({ server: oldServer, tools: [] }),
+			});
+			messages.value = [makeMessage({ agentTree: makeAgentNode({ toolCalls: [getCall] }) })];
+			await nextTick();
+			expect(producedArtifacts.get('srv-1')?.name).toBe('Marketing tools');
+
+			messages.value = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							getCall,
+							makeToolCall({
+								toolCallId: 'tc-rename',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'update', serverId: 'srv-1', name: 'Sales tools' },
+								result: untrusted({ success: true, serverMutated: true, server: newServer }),
+							}),
+							makeToolCall({
+								toolCallId: 'tc-remove',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'remove-tool', serverId: 'srv-1', toolId: 't-1' },
+								result: untrusted({
+									success: true,
+									serverMutated: true,
+									server: newServer,
+									toolId: 't-1',
+								}),
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(producedArtifacts.get('srv-1')?.name).toBe('Sales tools');
+			expect(resourceNameIndex.get('marketing tools')?.name).toBe('Marketing tools');
+		});
 	});
 
 	describe('list results do not populate producedArtifacts', () => {
