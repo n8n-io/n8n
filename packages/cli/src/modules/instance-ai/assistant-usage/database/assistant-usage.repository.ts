@@ -1,6 +1,15 @@
-import { BaseRepository, OperationContext, TransactionRunner } from '@n8n/db';
+import type {
+	AssistantUsageDay,
+	AssistantUsageSummary,
+	AssistantUsageUser,
+	AssistantUsageUsersSortBy,
+} from '@n8n/api-types';
+import { GlobalConfig } from '@n8n/config';
+import { Time } from '@n8n/constants';
+import { BaseRepository, OperationContext, Person, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, LessThan } from '@n8n/typeorm';
+import { DataSource, LessThan, type SelectQueryBuilder } from '@n8n/typeorm';
+import { DateTime } from 'luxon';
 
 import { AssistantUsageEvent } from './assistant-usage-event.entity';
 
@@ -9,6 +18,19 @@ class AssistantUsageEventTable extends BaseRepository<AssistantUsageEvent> {
 		super(AssistantUsageEvent, dataSource.manager, transactionRunner);
 	}
 }
+
+type AssistantUsageRange = {
+	startDate: Date;
+	endDate: Date;
+	/** Only the usage in this project. See the `projectId` column of the event. */
+	projectId?: string;
+};
+
+type AssistantUsageUsersPage = {
+	skip: number;
+	take: number;
+	sortBy: AssistantUsageUsersSortBy;
+};
 
 type NewAssistantUsageEvent = Pick<
 	AssistantUsageEvent,
@@ -34,12 +56,108 @@ export type NewAssistantTokenUsage = Pick<
 	cacheWriteTokens: number;
 };
 
+type Counts = Pick<
+	AssistantUsageSummary,
+	'conversations' | 'messages' | 'workflowsCreated' | 'agentsCreated' | 'dataTablesCreated'
+>;
+
+type Tokens = Pick<AssistantUsageDay, 'inputTokens' | 'outputTokens'>;
+
+/** Counts are `bigint` strings on Postgres and numbers on SQLite. */
+function toCount(value: unknown): number {
+	const count = Number(value ?? 0);
+	return Number.isFinite(count) ? count : 0;
+}
+
+/** Postgres returns a `Date`. SQLite returns a UTC datetime string without a zone. */
+function toDate(value: unknown): Date | null {
+	if (value instanceof Date) return value;
+	if (typeof value !== 'string' || value === '') return null;
+	const hasZone = /(Z|[+-]\d{2}:?\d{2})$/.test(value);
+	const date = new Date(hasZone ? value : `${value.replace(' ', 'T')}Z`);
+	return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function toText(value: unknown): string | null {
+	return typeof value === 'string' ? value : null;
+}
+
+function toCounts(row: Record<string, unknown> | undefined): Counts {
+	return {
+		conversations: toCount(row?.conversations),
+		messages: toCount(row?.messages),
+		workflowsCreated: toCount(row?.workflowsCreated),
+		agentsCreated: toCount(row?.agentsCreated),
+		dataTablesCreated: toCount(row?.dataTablesCreated),
+	};
+}
+
+function toTokens(row: Record<string, unknown>): Tokens {
+	return { inputTokens: toCount(row.inputTokens), outputTokens: toCount(row.outputTokens) };
+}
+
+/** Adds the counts of {@link Counts} to a query over the events. */
+function selectCounts<T extends object>(query: SelectQueryBuilder<T>): SelectQueryBuilder<T> {
+	const createdOf = (resourceType: 'workflow' | 'agent' | 'data-table') =>
+		`SUM(CASE WHEN event.type = 'resource-created' AND event.resourceType = '${resourceType}' THEN 1 ELSE 0 END)`;
+	return query
+		.addSelect(
+			"COUNT(DISTINCT CASE WHEN event.type = 'message-sent' THEN event.threadId END)",
+			'conversations',
+		)
+		.addSelect("SUM(CASE WHEN event.type = 'message-sent' THEN 1 ELSE 0 END)", 'messages')
+		.addSelect(createdOf('workflow'), 'workflowsCreated')
+		.addSelect(createdOf('agent'), 'agentsCreated')
+		.addSelect(createdOf('data-table'), 'dataTablesCreated');
+}
+
+/** Adds the sums of {@link Tokens} to a query over the events. */
+function selectTokens<T extends object>(query: SelectQueryBuilder<T>): SelectQueryBuilder<T> {
+	return query
+		.addSelect('SUM(event.inputTokens)', 'inputTokens')
+		.addSelect('SUM(event.outputTokens)', 'outputTokens');
+}
+
+/**
+ * The UTC offsets that the time zone has in the range, oldest first. `from` is the
+ * first instant of each offset. SQLite has no time zone database, so a query picks
+ * the offset of each event from this list.
+ */
+function utcOffsetsIn(range: AssistantUsageRange, timeZone: string) {
+	const offsetAt = (ms: number) => DateTime.fromMillis(ms, { zone: timeZone }).offset;
+	const start = range.startDate.getTime();
+	const end = range.endDate.getTime();
+	const offsets = [{ from: range.startDate, minutes: offsetAt(start) }];
+	// A zone changes its offset a few times a year at most. Step one day at a time,
+	// and find the exact millisecond of each change with a binary search.
+	for (let time = start; time < end; time += Time.days.toMilliseconds) {
+		const next = Math.min(time + Time.days.toMilliseconds, end);
+		const current = offsets[offsets.length - 1].minutes;
+		if (offsetAt(next) === current) continue;
+		let [low, high] = [time, next];
+		while (high - low > 1) {
+			const middle = Math.floor((low + high) / 2);
+			if (offsetAt(middle) === current) low = middle;
+			else high = middle;
+		}
+		offsets.push({ from: new Date(high), minutes: offsetAt(high) });
+	}
+	return offsets;
+}
+
 @Service()
 export class AssistantUsageRepository {
 	private readonly table: AssistantUsageEventTable;
 
-	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+	private readonly isPostgres: boolean;
+
+	constructor(
+		dataSource: DataSource,
+		transactionRunner: TransactionRunner,
+		globalConfig: GlobalConfig,
+	) {
 		this.table = new AssistantUsageEventTable(dataSource, transactionRunner);
+		this.isPostgres = globalConfig.database.type === 'postgresdb';
 	}
 
 	async addEvent(row: NewAssistantUsageEvent, ctx: OperationContext) {
@@ -84,11 +202,125 @@ export class AssistantUsageRepository {
 		);
 	}
 
+	async summarize(range: AssistantUsageRange, ctx: OperationContext) {
+		const query = this.eventsIn(range, ctx).select(
+			"COUNT(DISTINCT CASE WHEN event.type = 'message-sent' THEN event.userId END)",
+			'activeUsers',
+		);
+		const row = await selectCounts(query).getRawOne<Record<string, unknown>>();
+		return { ...toCounts(row), activeUsers: toCount(row?.activeUsers) };
+	}
+
+	/** The days with usage, as ISO dates in the time zone, oldest first. */
+	async countByDay(
+		range: AssistantUsageRange,
+		timeZone: string,
+		ctx: OperationContext,
+	): Promise<AssistantUsageDay[]> {
+		const query = this.eventsIn(range, ctx);
+		if (this.isPostgres) {
+			query
+				.select(
+					"TO_CHAR(event.createdAt AT TIME ZONE CAST(:timeZone AS text), 'YYYY-MM-DD')",
+					'day',
+				)
+				.setParameter('timeZone', timeZone);
+		} else {
+			const offsets = utcOffsetsIn(range, timeZone);
+			const cases = offsets
+				.map((_, i) => `WHEN event.createdAt >= :offsetFrom${i} THEN :offset${i}`)
+				.reverse()
+				.join(' ');
+			query.select(`strftime('%Y-%m-%d', event.createdAt, CASE ${cases} END)`, 'day');
+			offsets.forEach(({ from, minutes }, i) => {
+				query.setParameter(`offsetFrom${i}`, from).setParameter(`offset${i}`, `${minutes} minutes`);
+			});
+		}
+		const rows = await selectTokens(selectCounts(query))
+			.groupBy('day')
+			.orderBy('day', 'ASC')
+			.getRawMany<Record<string, unknown>>();
+		return rows.flatMap((row) => {
+			const date = toText(row.day);
+			return date ? [{ date, ...toCounts(row), ...toTokens(row) }] : [];
+		});
+	}
+
+	/** One page of the users with usage in the range, and how many such users there are. */
+	async countByUser(
+		range: AssistantUsageRange,
+		page: AssistantUsageUsersPage,
+		ctx: OperationContext,
+	): Promise<{ count: number; data: AssistantUsageUser[] }> {
+		const [column, direction] = page.sortBy.split(':');
+		const escape = (name: string) => this.table.managerFor(ctx).connection.driver.escape(name);
+
+		// Deleted users share the `null` group, so they add one row to the distinct users.
+		const totals = this.eventsIn(range, ctx)
+			.select('COUNT(DISTINCT event.userId)', 'users')
+			.addSelect('MAX(CASE WHEN event.userId IS NULL THEN 1 ELSE 0 END)', 'deletedUsers')
+			.getRawOne<Record<string, unknown>>();
+
+		const query = this.eventsIn(range, ctx)
+			.leftJoin(Person, 'person', 'person.id = event.userId')
+			.select('event.userId', 'userId')
+			.addSelect('person.firstName', 'firstName')
+			.addSelect('person.lastName', 'lastName')
+			.addSelect('person.email', 'email');
+		const rows = selectTokens(selectCounts(query))
+			// Only for the sort: the response has the input and output tokens.
+			.addSelect('SUM(COALESCE(event.inputTokens, 0) + COALESCE(event.outputTokens, 0))', 'tokens')
+			.addSelect(
+				"MAX(CASE WHEN event.type = 'message-sent' THEN event.createdAt END)",
+				'lastUsedAt',
+			)
+			.groupBy('event.userId')
+			.addGroupBy('person.firstName')
+			.addGroupBy('person.lastName')
+			.addGroupBy('person.email')
+			// Postgres and SQLite put NULL at opposite ends. Users without a message in the range
+			// have no last use, and deleted users have no ID: they come last on both.
+			.orderBy(escape(column), direction === 'asc' ? 'ASC' : 'DESC', 'NULLS LAST')
+			.addOrderBy('event.userId', 'ASC', 'NULLS LAST')
+			.offset(page.skip)
+			.limit(page.take)
+			.getRawMany<Record<string, unknown>>();
+
+		const [total, data] = await Promise.all([totals, rows]);
+		return {
+			count: toCount(total?.users) + toCount(total?.deletedUsers),
+			data: data.map((row) => ({
+				userId: toText(row.userId),
+				firstName: toText(row.firstName),
+				lastName: toText(row.lastName),
+				email: toText(row.email),
+				...toCounts(row),
+				...toTokens(row),
+				lastUsedAt: toDate(row.lastUsedAt)?.toISOString() ?? null,
+			})),
+		};
+	}
+
 	/** Deletes the events created before the date, and returns how many it deleted. */
 	async deleteCreatedBefore(date: Date, ctx: OperationContext): Promise<number> {
 		const result = await this.table
 			.managerFor(ctx)
 			.delete(AssistantUsageEvent, { createdAt: LessThan(date) });
 		return result.affected ?? 0;
+	}
+
+	private eventsIn(
+		range: AssistantUsageRange,
+		ctx: OperationContext,
+	): SelectQueryBuilder<AssistantUsageEvent> {
+		const query = this.table
+			.managerFor(ctx)
+			.createQueryBuilder(AssistantUsageEvent, 'event')
+			.where('event.createdAt >= :startDate', { startDate: range.startDate })
+			.andWhere('event.createdAt <= :endDate', { endDate: range.endDate });
+		if (range.projectId) {
+			query.andWhere('event.projectId = :projectId', { projectId: range.projectId });
+		}
+		return query;
 	}
 }
