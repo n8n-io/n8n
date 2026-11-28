@@ -87,6 +87,12 @@ export {
 	AssistantPreferenceCardEditRequestDto,
 } from './assistant/assistant-preference-card-request.dto';
 export {
+	ASSISTANT_USAGE_USERS_SORT_OPTIONS,
+	AssistantUsageQueryDto,
+	AssistantUsageUsersQueryDto,
+	type AssistantUsageUsersSortBy,
+} from './assistant/assistant-usage-query.dto';
+export {
 	InstanceAiPreferenceCardUndoRequestDto,
 	InstanceAiPreferenceCardEditRequestDto,
 } from './instance-ai/instance-ai-preference-card-request.dto';
