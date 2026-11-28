@@ -224,17 +224,23 @@ describe('getStronglyConnectedComponents', () => {
 	});
 
 	it('should safely handle node names that match Object.prototype properties', () => {
-		const connections = connectionsFromMap({
-			constructor: ['toString'],
-			toString: ['constructor'],
-		});
+		const connections: IConnections = Object.create(null);
+		connections['__proto__'] = {
+			[Main]: [[{ node: 'constructor', type: Main, index: 0 }]],
+		};
+		connections['constructor'] = {
+			[Main]: [[{ node: 'toString', type: Main, index: 0 }]],
+		};
+		connections['toString'] = {
+			[Main]: [[{ node: '__proto__', type: Main, index: 0 }]],
+		};
 
 		const result = getStronglyConnectedComponents(
-			['constructor', 'toString', 'hasOwnProperty'],
+			['__proto__', 'constructor', 'toString', 'hasOwnProperty'],
 			connections,
 		);
 		expect(result).toHaveLength(2);
-		expect(result).toContainEqual(new Set(['constructor', 'toString']));
+		expect(result).toContainEqual(new Set(['__proto__', 'constructor', 'toString']));
 		expect(result).toContainEqual(new Set(['hasOwnProperty']));
 	});
 

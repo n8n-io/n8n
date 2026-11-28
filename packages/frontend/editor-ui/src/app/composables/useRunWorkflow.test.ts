@@ -836,10 +836,14 @@ describe('useRunWorkflow({ router })', () => {
 				createTestNode({ name: parentName }),
 				createTestNode({ name: executeName }),
 			];
-			vi.mocked(mockDocumentStore.outgoingConnectionsByNodeName).mockImplementation((nodeName) =>
-				nodeName === parentName
-					? { main: [[{ node: executeName, type: NodeConnectionTypes.Main, index: 0 }]] }
-					: ({} as INodeConnections),
+			const outgoing: Record<string, INodeConnections> = {
+				[parentName]: {
+					main: [[{ node: executeName, type: NodeConnectionTypes.Main, index: 0 }]],
+				},
+			};
+			mockDocumentStore.connectionsBySourceNode = outgoing;
+			vi.mocked(mockDocumentStore.outgoingConnectionsByNodeName).mockImplementation(
+				(nodeName) => outgoing[nodeName] ?? ({} as INodeConnections),
 			);
 			vi.mocked(mockDocumentStore.incomingConnectionsByNodeName).mockImplementation((nodeName) =>
 				nodeName === executeName
@@ -952,6 +956,7 @@ describe('useRunWorkflow({ router })', () => {
 				},
 			};
 
+			mockDocumentStore.connectionsBySourceNode = outgoing;
 			vi.mocked(mockDocumentStore.outgoingConnectionsByNodeName).mockImplementation(
 				(nodeName) => outgoing[nodeName] ?? ({} as INodeConnections),
 			);
@@ -1079,6 +1084,7 @@ describe('useRunWorkflow({ router })', () => {
 				},
 			};
 
+			mockDocumentStore.connectionsBySourceNode = outgoing;
 			vi.mocked(mockDocumentStore.outgoingConnectionsByNodeName).mockImplementation(
 				(nodeName) => outgoing[nodeName] ?? ({} as INodeConnections),
 			);

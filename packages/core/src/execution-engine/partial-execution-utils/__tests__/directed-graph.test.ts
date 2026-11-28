@@ -230,6 +230,28 @@ describe('DirectedGraph', () => {
 			expect(stronglyConnectedComponents).toContainEqual(new Set([node1, node2]));
 			expect(stronglyConnectedComponents).toContainEqual(new Set([node3]));
 		});
+
+		test('find strongly connected components when node names match Object.prototype keys', () => {
+			// ARRANGE
+			const protoNode = createNodeData({ name: '__proto__' });
+			const constructorNode = createNodeData({ name: 'constructor' });
+			const toStringNode = createNodeData({ name: 'toString' });
+			const graph = new DirectedGraph()
+				.addNodes(protoNode, constructorNode, toStringNode)
+				.addConnections(
+					{ from: protoNode, to: constructorNode },
+					{ from: constructorNode, to: protoNode },
+				);
+
+			// ACT
+			const stronglyConnectedComponents = graph.getStronglyConnectedComponents();
+
+			// ASSERT
+			expect(Object.hasOwn(Object.prototype, NodeConnectionTypes.Main)).toBe(false);
+			expect(stronglyConnectedComponents).toHaveLength(2);
+			expect(stronglyConnectedComponents).toContainEqual(new Set([protoNode, constructorNode]));
+			expect(stronglyConnectedComponents).toContainEqual(new Set([toStringNode]));
+		});
 	});
 
 	describe('depthFirstSearch', () => {

@@ -487,15 +487,29 @@ export class DirectedGraph {
 			.addConnections(...this.getConnections().values());
 	}
 
-	private toIConnections() {
+	private toIConnections(): IConnections {
 		const result: IConnections = {};
 
 		for (const connection of this.connections.values()) {
 			const { from, to, type, outputIndex, inputIndex } = connection;
 
-			result[from.name] = result[from.name] ?? {};
+			if (!Object.hasOwn(result, from.name)) {
+				Object.defineProperty(result, from.name, {
+					value: {},
+					writable: true,
+					enumerable: true,
+					configurable: true,
+				});
+			}
 			const resultConnection = result[from.name];
-			resultConnection[type] = resultConnection[type] ?? [];
+			if (!Object.hasOwn(resultConnection, type)) {
+				Object.defineProperty(resultConnection, type, {
+					value: [],
+					writable: true,
+					enumerable: true,
+					configurable: true,
+				});
+			}
 			resultConnection[type][outputIndex] = resultConnection[type][outputIndex] ?? [];
 			const group = resultConnection[type][outputIndex];
 
