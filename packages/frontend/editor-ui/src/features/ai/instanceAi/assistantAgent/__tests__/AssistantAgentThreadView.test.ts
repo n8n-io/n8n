@@ -211,6 +211,7 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 							slots['message-actions']?.({ message, executionId: message.executionId }),
 						]),
 					),
+					slots['empty-state']?.(),
 					slots['inline-offers']?.(),
 					slots['above-input']?.(),
 					slots['composer-attachments']?.(),
@@ -1430,6 +1431,39 @@ describe('AssistantAgentThreadView', () => {
 					name: 'Marketing tools',
 				},
 			});
+		});
+
+		it('puts the MCP server suggestion into the composer and sends its prefill type', async () => {
+			stashAssistantAgentLaunch('thread-new', {
+				projectId: 'project-1',
+				source: 'mcp_server_page',
+				origin: 'internal',
+				subject: {
+					type: 'mcpServer',
+					id: '0190a5d2-6f4b-7c3e-8a1d-2b3c4d5e6f71',
+					projectId: 'project-1',
+					name: 'Marketing tools',
+				},
+			});
+
+			const { getByTestId } = renderView({
+				props: { threadId: 'thread-new', projectId: 'project-1' },
+			});
+			await flushPromises();
+			await userEvent.click(getByTestId('mcp-server-empty-state-stub'));
+
+			expect(setDraft).toHaveBeenCalledWith('Add the workflows that fit this server.');
+			expect(focusInput).toHaveBeenCalled();
+			const onMessageSending = panelProps.current.onMessageSending as (payload: unknown) => void;
+			onMessageSending({
+				text: 'Add the workflows that fit this server.',
+				files: [],
+				isFirstMessage: true,
+			});
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE,
+				expect.objectContaining({ prefill_type: 'mcp_server_suggestion', prompt_modified: false }),
+			);
 		});
 
 		it('opens the app from the URL among the apps of the thread metadata', async () => {

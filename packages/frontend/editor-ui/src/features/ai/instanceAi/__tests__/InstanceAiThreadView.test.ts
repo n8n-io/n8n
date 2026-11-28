@@ -698,6 +698,32 @@ describe('InstanceAiThreadView', () => {
 		expect(emptyState).toHaveAttribute('data-server-id', serverId);
 	});
 
+	it('puts the MCP server suggestion into the composer and sends its prefill type', async () => {
+		const serverId = '0190a5d2-6f4b-7c3e-8a1d-2b3c4d5e6f71';
+		store.threads[0].metadata = {
+			instanceAiMcpServerTarget: { serverId, projectId: 'project-1', name: 'Marketing tools' },
+		};
+		const user = userEvent.setup();
+		const { findByTestId, getByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+		await user.click(await findByTestId('instance-ai-mcp-server-empty-state-stub'));
+
+		expect(getByTestId('instance-ai-input-draft')).toHaveTextContent(
+			'Add the workflows that fit this server.',
+		);
+		await user.click(getByTestId('instance-ai-input-submit'));
+		expect(thread.sendMessage).toHaveBeenCalledWith(
+			'Add the workflows that fit this server.',
+			expect.objectContaining({
+				authorship: {
+					kind: 'prefill',
+					prefillType: 'mcp_server_suggestion',
+					promptModified: false,
+				},
+			}),
+		);
+	});
+
 	describe('skill drafts', () => {
 		async function renderSkillArtifacts() {
 			const skillsStore = mockedStore(useSkillsStore);
