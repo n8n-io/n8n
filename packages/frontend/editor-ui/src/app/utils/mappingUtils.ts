@@ -70,9 +70,10 @@ export function getNodeParentExpression({
 
 const unquote = (str: string) => {
 	if (str.startsWith('"') && str.endsWith('"')) {
-		return str.slice(1, -1).replace(/\\(["\\])/g, '$1');
+		return str.slice(1, -1).replace(/\\"/g, '"');
 	}
 
+	// Only single-quoted keys come from escapeMappingString, so only they have escaped backslashes
 	if (str.startsWith("'") && str.endsWith("'")) {
 		return str.slice(1, -1).replace(/\\(['\\])/g, '$1');
 	}

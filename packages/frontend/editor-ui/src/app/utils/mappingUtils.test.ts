@@ -328,6 +328,10 @@ describe('Mapping Utils', () => {
 				expect(propertyNameFromExpression("{{ $json['C:\\\\temp'] }}")).toBe('C:\\temp');
 			});
 
+			test('should keep backslashes in a double-quoted key from the JSON view', () => {
+				expect(propertyNameFromExpression('{{ $json["a\\\\b"] }}')).toBe('a\\\\b');
+			});
+
 			test('should extract property name from previous node (nested)', () => {
 				expect(propertyNameFromExpression("{{ $json.foo['with spaces\\' here'] }}")).toBe(
 					"foo['with spaces\\' here']",
