@@ -154,8 +154,8 @@ export default class PackageExport extends BaseCommand {
 					projectIds.length > 0
 						? {
 								projectIds,
-								...(flags.preferenceId?.length ? { preferenceIds: flags.preferenceId } : {}),
-								...(flags.includePreferences === 'true' ? { includePreferences: true } : {}),
+								preferenceIds: flags.preferenceId,
+								includePreferences: flags.includePreferences === 'true' || undefined,
 								includeVariableValues,
 								includeTags,
 								dependencyPolicy,
@@ -167,8 +167,8 @@ export default class PackageExport extends BaseCommand {
 								...(agentIds.length > 0 ? { agentIds } : {}),
 								workflowIds,
 								folderIds,
-								...(flags.preferenceId?.length ? { preferenceIds: flags.preferenceId } : {}),
-								...(flags.includePreferences === 'true' ? { includePreferences: true } : {}),
+								preferenceIds: flags.preferenceId,
+								includePreferences: flags.includePreferences === 'true' || undefined,
 								includeVariableValues,
 								includeTags,
 								dependencyPolicy,

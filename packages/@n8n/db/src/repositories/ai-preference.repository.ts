@@ -152,6 +152,14 @@ export class AiPreferenceRepository extends BaseRepository<AiPreference> {
 		return count > 0;
 	}
 
+	async findByIdsWithRelations(ids: string[], ctx: OperationContext = {}): Promise<AiPreference[]> {
+		if (ids.length === 0) return [];
+		return await this.managerFor(ctx).find(AiPreference, {
+			where: { id: In(ids) },
+			relations: RELATIONS,
+		});
+	}
+
 	/** No visibility filter. The service authorizes the row before it returns or acts on it. */
 	async findByIdWithRelations(
 		id: string,

@@ -9,11 +9,7 @@ import type {
 	AiPreferenceSource,
 	AiPreferencesAppliedPayload,
 } from '@n8n/api-types';
-import {
-	AI_PREFERENCE_MAX_PER_SCOPE,
-	aiPreferenceTargetOf,
-	serializedPreferenceSchema,
-} from '@n8n/api-types';
+import { AI_PREFERENCE_MAX_PER_SCOPE, aiPreferenceTargetOf } from '@n8n/api-types';
 import type { AiPreference, OperationContext, Project, User } from '@n8n/db';
 import { AiPreferenceRepository, ProjectRepository, UserRepository, accountSummary } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -23,7 +19,6 @@ import { randomUUID } from 'node:crypto';
 
 import { InstanceWriteAccessService } from './instance-write-access.service';
 import {
-	toSharedPreferenceIssue,
 	SharedPreferenceApplyError,
 	type SharedPreferenceOutcome,
 	type SharedPreferenceChange,
@@ -393,89 +388,45 @@ export class AiPreferenceService {
 		}
 	}
 
-	/** Plan shared changes without changing saved rows. New projects are authorized by their caller. */
-	async planSharedChanges(
-		user: User,
-		changes: SharedPreferenceChange[],
-		policy: 'fail' | 'skip' | 'replace' = 'fail',
-		newProjectIds: string[] = [],
-	): Promise<SharedPreferencePlan> {
-		const plan: SharedPreferencePlan = { items: [], issues: [], newProjectIds };
-		const seen = new Set<string>();
-		for (let change of changes) {
-			try {
-				if (seen.has(change.id))
-					throw new BadRequestError('A Preference can be selected only once.');
-				seen.add(change.id);
-				const parsed = serializedPreferenceSchema.partial({ content: true }).safeParse({
-					id: change.id,
-					scope: change.scope,
-					content: change.content,
-				});
-				if (!parsed.success) throw new BadRequestError('Invalid Preference ID, scope, or content.');
-				change = { ...change, content: parsed.data.content };
-				const previous = await this.aiPreferenceRepository.findByIdWithRelations(change.id);
-				const projectId = change.scope === 'project' ? change.projectId : null;
-				if (change.scope === 'project' && !projectId)
-					throw new BadRequestError('A project Preference needs a destination project.');
-				if (previous && (previous.userId || previous.projectId !== projectId)) {
-					throw new ConflictError('The Preference ID belongs to another scope.');
-				}
-				let action: SharedPreferencePlan['items'][number]['action'] = 'skip';
-				if (change.content === undefined) {
-					if (previous) action = 'delete';
-				} else if (!previous) {
-					action = 'create';
-				} else if (previous.content !== change.content && policy !== 'skip') {
-					if (policy !== 'replace')
-						throw new ConflictError('Select replacement to change an existing Preference.');
-					action = 'update';
-				}
-				const item: SharedPreferencePlan['items'][number] = { ...change, action, previous };
-				await this.authorizeSharedChange(user, item, newProjectIds);
-				plan.items.push(item);
-			} catch (error) {
-				plan.issues.push({ ...toSharedPreferenceIssue(error), preferenceId: change.id });
-			}
-		}
-		if (plan.issues.length === 0) {
-			try {
-				await this.checkSharedChanges(user, plan);
-			} catch (error) {
-				plan.issues.push(toSharedPreferenceIssue(error));
-			}
-		}
-		return plan;
+	/** Load candidates for an internal plan. The caller must authorize the planned actions. */
+	async findByIds(ids: string[], ctx: OperationContext = {}): Promise<AiPreference[]> {
+		return await this.aiPreferenceRepository.findByIdsWithRelations(ids, ctx);
 	}
 
-	private async authorizeSharedChange(
+	private async authorizeSharedChanges(
 		user: User,
-		item: SharedPreferencePlan['items'][number],
+		items: SharedPreferencePlan['items'],
 		newProjectIds: string[],
-		ctx: OperationContext = {},
+		ctx: OperationContext,
 	) {
-		const operation = item.action === 'skip' ? 'read' : item.action;
 		const access = this.projectAccess(user, ctx);
-		if (item.scope === 'project' && item.projectId && newProjectIds.includes(item.projectId)) {
-			if (!hasGlobalScope(user, 'project:create'))
-				throw new ForbiddenError('You cannot create the destination project.');
-		} else if (operation === 'read') {
-			if (item.previous) await this.requireVisible(user, item.id, access, ctx);
-		} else {
-			const target = await this.resolveTarget(
-				user,
-				{ ...item, content: item.content ?? '' },
-				operation,
-				access,
-				ctx,
-			);
-			if (target.project?.type === 'personal')
+		const authorized = new Set<string>();
+		for (const item of items) {
+			if (item.previous?.project?.type === 'personal')
 				throw new BadRequestError('Personal project Preferences cannot be imported.');
+			const operation = item.action === 'skip' ? 'read' : item.action;
+			if (operation === 'read' && !item.previous) continue;
+			const key = JSON.stringify([item.scope, item.projectId, operation]);
+			if (authorized.has(key)) continue;
+			if (item.scope === 'project' && item.projectId && newProjectIds.includes(item.projectId)) {
+				if (!hasGlobalScope(user, 'project:create'))
+					throw new ForbiddenError('You cannot create the destination project.');
+			} else if (operation === 'read') {
+				if (item.previous && !(await this.canSee(user, item.previous, access)))
+					throw new NotFoundError(`Preference with id ${item.id} not found`);
+			} else {
+				const target = await this.resolveTarget(
+					user,
+					{ ...item, content: item.content ?? '' },
+					operation,
+					access,
+					ctx,
+				);
+				if (target.project?.type === 'personal')
+					throw new BadRequestError('Personal project Preferences cannot be imported.');
+			}
+			authorized.add(key);
 		}
-		if (item.previous?.project?.type === 'personal')
-			throw new BadRequestError('Personal project Preferences cannot be imported.');
-		if (item.action !== 'skip')
-			this.assertWritable({ userId: null, projectId: item.projectId ?? null });
 	}
 
 	/** Recheck a preview before any package writes. */
@@ -486,15 +437,14 @@ export class AiPreferenceService {
 	): Promise<void> {
 		if (plan.issues.length) throw new ConflictError('A blocked Preference plan cannot be applied.');
 		if (plan.items.length === 0) return;
-		for (const item of plan.items)
-			await this.authorizeSharedChange(user, item, plan.newProjectIds, ctx);
+		await this.authorizeSharedChanges(user, plan.items, plan.newProjectIds, ctx);
 		await this.validateSharedChanges(plan, ctx);
 	}
 
 	async applySharedChanges(user: User, plan: SharedPreferencePlan, ctx: OperationContext = {}) {
 		if (plan.issues.length) throw new ConflictError('A blocked Preference plan cannot be applied.');
 		if (plan.items.length === 0) return [];
-		for (const item of plan.items) await this.authorizeSharedChange(user, item, [], ctx);
+		await this.authorizeSharedChanges(user, plan.items, [], ctx);
 		await this.validateSharedChanges(plan, ctx);
 		const outcomes: SharedPreferenceOutcome[] = [];
 		for (const item of plan.items) {
@@ -532,9 +482,9 @@ export class AiPreferenceService {
 	}
 
 	private async validateSharedChanges(plan: SharedPreferencePlan, ctx: OperationContext) {
+		if (plan.items.some((item) => item.action !== 'skip'))
+			this.assertWritable({ userId: null, projectId: null });
 		for (const item of plan.items) {
-			if (item.action !== 'skip')
-				this.assertWritable({ userId: null, projectId: item.projectId ?? null });
 			if (item.previous) await this.aiPreferenceRepository.checkUnchanged(item.previous, ctx);
 			else if (await this.aiPreferenceRepository.findForChange(item.id, ctx))
 				throw new ConflictError('The Preference changed. Create a new import plan.');

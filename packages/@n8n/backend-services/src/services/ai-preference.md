@@ -233,10 +233,11 @@ user, and `McpProtectedResource.getGrantableScopes` offers `aiPreference:read` a
 
 ### Shared transfers and protected environments
 
-`planSharedChanges` accepts validated shared UUIDs for a package batch. It checks
-identity, permissions, and the final scope contents. `checkSharedChanges` checks
-a preview again before package writes. `applySharedChanges` repeats validation
-and writes each item separately, as workflow imports do. A later failure keeps
+`PreferenceImporter` loads the destination rows in one batch and decides which
+changes the import policy permits. `checkSharedChanges` checks permissions and
+the final scope contents during planning and again before package writes. Each
+check resolves access once per action and destination. `applySharedChanges` repeats
+validation and writes each item separately, as workflow imports do. A later failure keeps
 earlier writes and reports the completed Preference outcomes. New UUIDs use inserts,
 so another import cannot turn a creation into a replacement. Ordinary creation still
 uses its own ID. Scope limits and duplicate text are checked before writes. Concurrent

@@ -4,7 +4,6 @@ import type { BlockingIssue } from '../n8n-packages.types';
 
 export function toImportBlockedError(
 	issues: BlockingIssue[],
-	meta: Record<string, unknown> = {},
 ): ConflictError | UnprocessableRequestError {
 	const message =
 		`Import blocked: ${issues.length} issue(s) must be resolved before the package ` +
@@ -30,8 +29,8 @@ export function toImportBlockedError(
 					(issue.kind === 'rename-drift' || issue.kind === 'name-collision')),
 		)
 	) {
-		return new ConflictError(message, undefined, { ...meta, issues });
+		return new ConflictError(message, undefined, { issues });
 	}
 
-	return new UnprocessableRequestError(message, undefined, { ...meta, issues });
+	return new UnprocessableRequestError(message, undefined, { issues });
 }

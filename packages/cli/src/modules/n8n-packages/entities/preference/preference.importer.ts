@@ -1,3 +1,4 @@
+import { serializedPreferenceSchema } from '@n8n/api-types';
 import {
 	AiPreferenceService,
 	SharedPreferenceApplyError,
@@ -5,8 +6,9 @@ import {
 	type SharedPreferenceChange,
 	type SharedPreferencePlan,
 } from '@n8n/backend-services';
+import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 
@@ -114,17 +116,77 @@ export class PreferenceImporter {
 				],
 			};
 		}
-		const plan = await this.preferences.planSharedChanges(
+		const plan = await this.planChanges(
 			request.user,
 			changes,
 			request.preferenceConflictPolicy,
 			newProjectIds,
+			request.ctx,
 		);
 		this.assertApiKeyScopes(request, plan);
 		return {
 			changes: plan,
 			issues: plan.issues.map((issue) => ({ type: 'preference-conflict', ...issue })),
 		};
+	}
+
+	private async planChanges(
+		user: User,
+		changes: SharedPreferenceChange[],
+		policy: 'fail' | 'skip' | 'replace' = 'fail',
+		newProjectIds: string[],
+		ctx: OperationContext = {},
+	): Promise<SharedPreferencePlan> {
+		const plan: SharedPreferencePlan = { items: [], issues: [], newProjectIds };
+		const existing = await this.preferences.findByIds(
+			changes.map(({ id }) => id),
+			ctx,
+		);
+		const byId = new Map(existing.map((row) => [row.id, row]));
+		const seen = new Set<string>();
+		for (let change of changes) {
+			try {
+				if (seen.has(change.id))
+					throw new BadRequestError('A Preference can be selected only once.');
+				seen.add(change.id);
+				const parsed = serializedPreferenceSchema.partial({ content: true }).safeParse({
+					id: change.id,
+					scope: change.scope,
+					content: change.content,
+				});
+				if (!parsed.success) throw new BadRequestError('Invalid Preference ID, scope, or content.');
+				change = { ...change, content: parsed.data.content };
+				const previous = byId.get(change.id) ?? null;
+				const projectId = change.scope === 'project' ? change.projectId : null;
+				if (change.scope === 'project' && !projectId)
+					throw new BadRequestError('A project Preference needs a destination project.');
+				if (previous && (previous.userId || previous.projectId !== projectId)) {
+					throw new ConflictError('The Preference ID belongs to another scope.');
+				}
+				let action: SharedPreferencePlan['items'][number]['action'] = 'skip';
+				if (change.content === undefined) {
+					if (previous) action = 'delete';
+				} else if (!previous) {
+					action = 'create';
+				} else if (previous.content !== change.content && policy !== 'skip') {
+					if (policy !== 'replace')
+						throw new ConflictError('Select replacement to change an existing Preference.');
+					action = 'update';
+				}
+				const item: SharedPreferencePlan['items'][number] = { ...change, action, previous };
+				plan.items.push(item);
+			} catch (error) {
+				plan.issues.push({ ...toSharedPreferenceIssue(error), preferenceId: change.id });
+			}
+		}
+		if (plan.issues.length === 0) {
+			try {
+				await this.preferences.checkSharedChanges(user, plan, ctx);
+			} catch (error) {
+				plan.issues.push(toSharedPreferenceIssue(error));
+			}
+		}
+		return plan;
 	}
 
 	async check(request: ResolvedImportRequest, plan: PreferenceImportPlan) {

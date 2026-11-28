@@ -28,6 +28,7 @@ import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.s
 import { createMember, createOwner } from '@test-integration/db/users';
 import { LicenseMocker } from '@test-integration/license';
 
+import { PreferenceImporter } from '../entities/preference/preference.importer';
 import { ImportOrchestrator } from '../engine/import-orchestrator';
 import { ProjectPackageImporter } from '../engine/project-package-importer';
 import { TarPackageReader } from '../io/tar/tar-package-reader';
@@ -131,6 +132,23 @@ async function importItems(
 	return await service.importPackage(
 		importPackageRequest({ user: owner, packageBuffer: buffer, ...options }),
 	);
+}
+
+async function planItems(
+	items: Parameters<typeof bundle>[0],
+	options: Partial<ImportPackageRequest> = {},
+) {
+	const { buffer, manifest } = await bundle(items);
+	const plan = await Container.get(PreferenceImporter).plan(
+		{
+			...importPackageRequest({ user: owner, packageBuffer: buffer, ...options }),
+			folderConflictPolicy: 'merge',
+		},
+		new TarPackageReader(buffer, Container.get(PackageImportConfig)),
+		manifest,
+	);
+	expect(plan.issues).toEqual([]);
+	return plan.changes;
 }
 
 it('exports project Preferences and creates the same identities in a destination project', async () => {
@@ -396,13 +414,12 @@ it('repeats explicit removal without removing unrelated rows', async () => {
 it('rejects target changes after planning before writing the Preference batch', async () => {
 	const row = await preferences.create(owner, { scope: 'instance', content: 'Original' }, 'ui');
 	const addedId = randomUUID();
-	const plan = await preferences.planSharedChanges(
-		owner,
+	const plan = await planItems(
 		[
 			{ id: addedId, scope: 'instance', content: 'New' },
 			{ id: row.id, scope: 'instance', content: 'Changed' },
 		],
-		'replace',
+		{ preferenceConflictPolicy: 'replace' },
 	);
 	await preferences.update(owner, row.id, {
 		scope: 'user',
@@ -427,17 +444,17 @@ it.each(['update', 'delete'] as const)(
 			source: 'ui',
 			createdById: owner.id,
 		});
-		const plan = await preferences.planSharedChanges(
-			owner,
+		const plan = await planItems(
 			[
 				{ id: firstId, scope: 'instance', content: 'New' },
-				{
-					id: lastId,
-					scope: 'instance',
-					...(action === 'update' ? { content: 'Imported edit' } : {}),
-				},
+				...(action === 'update'
+					? [{ id: lastId, scope: 'instance', content: 'Imported edit' }]
+					: []),
 			],
-			'replace',
+			{
+				preferenceConflictPolicy: 'replace',
+				deletedPreferenceIds: action === 'delete' ? [lastId] : [],
+			},
 		);
 		expect(plan.issues).toEqual([]);
 		await preferences.update(owner, lastId, { content: 'Newer edit' });
@@ -500,9 +517,9 @@ it('accepts only one import that claims the same identity in different projects'
 	const plans = await Promise.all(
 		projects.map(
 			async (project) =>
-				await preferences.planSharedChanges(owner, [
-					{ id, scope: 'project', projectId: project.id, content: project.name },
-				]),
+				await planItems([{ id, scope: 'project', content: project.name }], {
+					projectId: project.id,
+				}),
 		),
 	);
 	for (const plan of plans) expect(plan.issues).toEqual([]);

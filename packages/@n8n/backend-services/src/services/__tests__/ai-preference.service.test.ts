@@ -26,6 +26,7 @@ import {
 } from '../ai-preference.service';
 import { InstanceWriteAccessService } from '../instance-write-access.service';
 import { ProjectScopeService } from '../project-scope.service';
+import type { SharedPreferencePlan } from '../ai-preference-changes';
 import type { RoleService } from '../role.service';
 
 /**
@@ -93,6 +94,72 @@ describe('AiPreferenceService', () => {
 			createdAt: previous.createdAt ?? new Date(),
 			updatedAt: new Date(),
 		}));
+	});
+
+	describe('checkSharedChanges', () => {
+		it('shares access checks across a batch and refreshes them for the next check', async () => {
+			const user = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			grantMemberships([
+				{ projectId: 'team-1', scopes: ['projectAiPreference:create'] },
+				{ projectId: 'team-2', scopes: ['projectAiPreference:create'] },
+			]);
+			projectRepository.findForPreferenceTarget.mockImplementation(async (id) =>
+				mock<Project>({ id, type: 'team' }),
+			);
+			aiPreferenceRepository.findForTarget.mockResolvedValue([]);
+			aiPreferenceRepository.findForChange.mockResolvedValue(null);
+			const ctx = {};
+			const plan: SharedPreferencePlan = {
+				items: ['team-1', 'team-1', 'team-2'].map((projectId, index) => ({
+					id: `preference-${index}`,
+					scope: 'project',
+					projectId,
+					content: `Rule ${index}`,
+					action: 'create',
+					previous: null,
+				})),
+				issues: [],
+				newProjectIds: [],
+			};
+
+			await service.checkSharedChanges(user, plan, ctx);
+
+			expect(roleService.rolesWithScope).toHaveBeenCalledOnce();
+			expect(projectRelationRepository.getAccessibleProjectsByRoles).toHaveBeenCalledOnce();
+			expect(projectRepository.findForPreferenceTarget.mock.calls).toEqual([
+				['team-1', ctx],
+				['team-2', ctx],
+			]);
+
+			grantMemberships([]);
+			await expect(service.checkSharedChanges(user, plan, ctx)).rejects.toThrow(
+				'You are not allowed to set preferences for this project',
+			);
+			expect(roleService.rolesWithScope).toHaveBeenCalledTimes(2);
+		});
+
+		it('checks saved snapshots without loading each skipped row again', async () => {
+			const user = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			grantMemberships([{ projectId: 'team-1', scopes: ['projectAiPreference:read'] }]);
+			const previous = row({ id: 'preference-1', projectId: 'team-1' });
+			aiPreferenceRepository.findForTarget.mockResolvedValue([previous]);
+			const ctx = {};
+
+			await service.checkSharedChanges(
+				user,
+				{
+					items: [
+						{ id: previous.id, scope: 'project', projectId: 'team-1', action: 'skip', previous },
+					],
+					issues: [],
+					newProjectIds: [],
+				},
+				ctx,
+			);
+
+			expect(aiPreferenceRepository.findByIdWithRelations).not.toHaveBeenCalled();
+			expect(aiPreferenceRepository.checkUnchanged).toHaveBeenCalledWith(previous, ctx);
+		});
 	});
 
 	describe('getApplicable', () => {
