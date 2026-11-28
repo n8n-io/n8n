@@ -14,7 +14,7 @@ vi.mock('@n8n/frontend-module-mcp-servers', () => ({
 				artifactProjectId: String,
 				artifactServerId: String,
 			},
-			emits: ['deleted', 'renamed'],
+			emits: ['deleted', 'nameChange'],
 			setup(props, { expose, emit }) {
 				mounted(props.artifactServerId);
 				expose({ refresh });
@@ -29,7 +29,7 @@ vi.mock('@n8n/frontend-module-mcp-servers', () => ({
 						}),
 						h('button', {
 							'data-test-id': 'rename-btn',
-							onClick: () => emit('renamed', 'Renamed server'),
+							onClick: () => emit('nameChange', 'Renamed server'),
 						}),
 					]);
 			},
@@ -75,7 +75,7 @@ describe('InstanceAiMcpServerPreview', () => {
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
-	it('forwards deleted and renamed events from the server view', async () => {
+	it('forwards deleted and name change events from the server view', async () => {
 		const { getByTestId, emitted } = renderPreview();
 		await flushPromises();
 
@@ -83,6 +83,6 @@ describe('InstanceAiMcpServerPreview', () => {
 		await userEvent.click(getByTestId('rename-btn'));
 
 		expect(emitted('deleted')).toEqual([['srv-1']]);
-		expect(emitted('renamed')).toEqual([['Renamed server']]);
+		expect(emitted('nameChange')).toEqual([['Renamed server']]);
 	});
 });

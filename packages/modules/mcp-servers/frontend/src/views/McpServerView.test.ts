@@ -298,9 +298,10 @@ describe('McpServerView', () => {
 			expect(push).not.toHaveBeenCalled();
 		});
 
-		it('emits renamed when the server is renamed', async () => {
+		it('emits the server name after the load and after a rename', async () => {
 			provideAssistant();
 			const { emitted } = await renderPage(BUILDER, false, artifactProps);
+			await waitFor(() => expect(emitted('nameChange')).toEqual([[server.name]]));
 
 			await openMenuItem('Rename');
 			const input = await screen.findByTestId('rename-mcp-server-name');
@@ -308,7 +309,9 @@ describe('McpServerView', () => {
 			await userEvent.type(input, 'Revenue tools');
 			await userEvent.click(screen.getByTestId('rename-mcp-server-submit'));
 
-			await waitFor(() => expect(emitted('renamed')).toEqual([['Revenue tools']]));
+			await waitFor(() =>
+				expect(emitted('nameChange')).toEqual([[server.name], ['Revenue tools']]),
+			);
 		});
 	});
 

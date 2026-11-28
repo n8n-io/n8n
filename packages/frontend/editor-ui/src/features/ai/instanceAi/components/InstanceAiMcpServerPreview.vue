@@ -10,7 +10,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
 	deleted: [serverId: string];
-	renamed: [name: string];
+	nameChange: [name: string];
 }>();
 
 const McpServerView = defineAsyncComponent(loadMcpServerView);
@@ -31,6 +31,6 @@ watch(
 		:artifact-server-id="serverId"
 		data-test-id="instance-ai-mcp-server-preview"
 		@deleted="emit('deleted', $event)"
-		@renamed="emit('renamed', $event)"
+		@name-change="emit('nameChange', $event)"
 	/>
 </template>

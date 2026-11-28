@@ -1881,6 +1881,38 @@ describe('useCanvasPreview', () => {
 			expect(ctx.isPreviewVisible.value).toBe(false);
 		});
 
+		test('labels the server tab with the name from the server page until a live rename', async () => {
+			const ctx = setup({ initialMcpServerId: () => 'srv-1' });
+			registerMcpServer(ctx.thread, 'srv-1', 'Sales');
+			await nextTick();
+
+			ctx.renameMcpServerTab('srv-1', 'Sales tools');
+			expect(ctx.openTabs.value[0]?.name).toBe('Sales tools');
+
+			ctx.thread.messages = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolCallId: 'tc-rename',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'update', serverId: 'srv-1', name: 'Revenue' },
+								result: untrusted({
+									success: true,
+									serverMutated: true,
+									server: { id: 'srv-1', name: 'Revenue', projectId: 'project-1' },
+								}),
+							}),
+						],
+					}),
+				}),
+			];
+			registerMcpServer(ctx.thread, 'srv-1', 'Revenue');
+			await nextTick();
+
+			expect(ctx.openTabs.value[0]?.name).toBe('Revenue');
+		});
+
 		test('does not select initialMcpServerId when the server is absent from producedArtifacts', async () => {
 			const ctx = setup({ initialMcpServerId: () => 'srv-1' });
 			await nextTick();

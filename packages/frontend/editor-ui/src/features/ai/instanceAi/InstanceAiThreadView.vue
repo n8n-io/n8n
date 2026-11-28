@@ -1190,7 +1190,7 @@ function handleNewThreadClick() {
 								:server-id="preview.activeMcpServer.value.id"
 								:refresh-key="preview.mcpServerRefreshKey.value"
 								@deleted="preview.closeTab"
-								@renamed="preview.renameMcpServerTab(preview.activeMcpServer.value.id, $event)"
+								@name-change="preview.renameMcpServerTab(preview.activeMcpServer.value.id, $event)"
 							/>
 						</div>
 					</N8nTabsRoot>

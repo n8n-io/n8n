@@ -53,7 +53,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{
 	deleted: [serverId: string];
-	renamed: [name: string];
+	/** The name of the loaded server: after each load, and after a rename. */
+	nameChange: [name: string];
 }>();
 
 const i18n = useI18n();
@@ -213,6 +214,13 @@ watch(serverId, () => {
 	localTab.value = MCP_SERVER_VIEW;
 });
 
+watch(
+	() => server.value?.name,
+	(name) => {
+		if (name) emit('nameChange', name);
+	},
+);
+
 async function openAssistant(prefill?: InstanceAiPrefillPayload) {
 	if (!server.value) return;
 	await assistant.openServer({
@@ -289,7 +297,6 @@ async function onRename(name: string) {
 			name,
 		});
 		applyResponse(updated);
-		emit('renamed', updated.name);
 		renameOpen.value = false;
 		toast.showMessage({ type: 'success', title: i18n.baseText('mcpServers.rename.success') });
 	} catch (error) {
