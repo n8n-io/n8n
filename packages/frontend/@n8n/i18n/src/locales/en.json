@@ -2630,6 +2630,8 @@
 	"mcpServers.rename.url.hint": "The old URL stays reserved and stops working.",
 	"mcpServers.rename.url.checkFailed": "Could not check the URL now. n8n checks it again when you save.",
 	"mcpServers.rename.url.warning": "1 person is connected. Their AI clients stop working. They must add the new URL and sign in again. | {count} people are connected. Their AI clients stop working. Each person must add the new URL and sign in again.",
+	"mcpServers.rename.url.warningUnknown": "Could not load active connections. Any connected AI clients stop working. Each person must add the new URL and sign in again.",
+	"mcpServers.rename.url.confirmUnknown": "Change the URL without checking active connections",
 	"mcpServers.rename.submit": "Save",
 	"mcpServers.rename.success": "MCP server renamed",
 	"mcpServers.rename.urlSuccess": "MCP server updated",

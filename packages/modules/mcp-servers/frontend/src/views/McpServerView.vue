@@ -68,14 +68,18 @@ const loading = ref(true);
 const notFound = ref(false);
 const renameOpen = ref(false);
 const renaming = ref(false);
-const renameSlugConflict = ref<'taken' | 'reserved' | null>(null);
+const renameSlugConflict = ref<{ slug: string; reason: 'taken' | 'reserved' } | null>(null);
 const deleteOpen = ref(false);
 const deleting = ref(false);
 
-/** Distinct non-blocked people who have at least one connection on this server. */
-const activePeopleCount = computed(() => {
+/**
+ * Distinct non-blocked people who have at least one connection on this server.
+ * `null` before connections load or when the latest load failed.
+ */
+const activePeopleCount = computed<number | null>(() => {
+	if (connections.loadFailed.value) return null;
 	const data = connections.data.value;
-	if (!data) return 0;
+	if (!data) return null;
 	const blocked = new Set(data.blocks.map((block) => block.userId));
 	return new Set(
 		data.connections
@@ -306,7 +310,9 @@ async function onRename(changes: { name?: string; slug?: string }) {
 				current.projectId,
 				changes.slug,
 			).catch(() => null);
-			renameSlugConflict.value = result?.reason ?? 'taken';
+			if (server.value?.id === current.id && renameOpen.value) {
+				renameSlugConflict.value = { slug: changes.slug, reason: result?.reason ?? 'taken' };
+			}
 		} else {
 			toast.showError(error, i18n.baseText('mcpServers.rename.error'));
 		}
@@ -501,6 +507,7 @@ async function onBreadcrumbSelected(item: PathItem) {
 						:name="server.name"
 						:slug="server.slug"
 						:active-people-count="activePeopleCount"
+						:connections-loading="connections.loading.value"
 						:saving="renaming"
 						@rename="onRename"
 					/>

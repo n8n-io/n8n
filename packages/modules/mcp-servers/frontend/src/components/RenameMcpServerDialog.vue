@@ -25,8 +25,9 @@ const props = defineProps<{
 	projectId: string;
 	name: string;
 	slug: string;
-	/** Active (non-blocked) people currently connected to this server. */
-	activePeopleCount: number;
+	/** Active (non-blocked) people currently connected to this server, or `null` when unknown. */
+	activePeopleCount: number | null;
+	connectionsLoading?: boolean;
 	saving?: boolean;
 }>();
 
@@ -35,13 +36,17 @@ const emit = defineEmits<{
 }>();
 
 const open = defineModel<boolean>('open', { required: true });
-const slugConflict = defineModel<'taken' | 'reserved' | null>('slugConflict', { default: null });
+const slugConflict = defineModel<{ slug: string; reason: 'taken' | 'reserved' } | null>(
+	'slugConflict',
+	{ default: null },
+);
 
 const i18n = useI18n();
 const { serverUrl } = useMcpServerUrl();
 
 const nameValue = ref('');
 const changeUrl = ref(false);
+const confirmUnknownConnections = ref(false);
 const nameInput = useTemplateRef<{ focus: () => void; select: () => void }>('nameInput');
 
 const {
@@ -64,13 +69,23 @@ const {
 const trimmedName = computed(() => nameValue.value.trim());
 const nameChanged = computed(() => trimmedName.value !== props.name);
 const slugChanged = computed(() => changeUrl.value && finalSlug.value !== props.slug);
+const connectionsCountUnknown = computed(
+	() => props.activePeopleCount === null && !props.connectionsLoading,
+);
 
 const slugValid = computed(() => {
 	if (!changeUrl.value) return true;
 	if (finalSlug.value === '') return false;
 	if (finalSlug.value === props.slug) return true;
-	if (slugConflict.value !== null) return false;
+	if (slugConflict.value?.slug === finalSlug.value) return false;
 	return availability.value?.available === true || slugCheckFailed.value;
+});
+
+const connectionsReady = computed(() => {
+	if (!slugChanged.value) return true;
+	if (props.connectionsLoading) return false;
+	if (props.activePeopleCount === null) return confirmUnknownConnections.value;
+	return true;
 });
 
 const canSubmit = computed(
@@ -78,6 +93,7 @@ const canSubmit = computed(
 		trimmedName.value !== '' &&
 		(nameChanged.value || slugChanged.value) &&
 		slugValid.value &&
+		connectionsReady.value &&
 		!props.saving,
 );
 
@@ -87,6 +103,7 @@ watch(
 		if (!isOpen) return;
 		nameValue.value = props.name;
 		changeUrl.value = false;
+		confirmUnknownConnections.value = false;
 		slugConflict.value = null;
 		resetSlug(props.slug);
 	},
@@ -95,6 +112,7 @@ watch(
 
 watch(changeUrl, (enabled) => {
 	slugConflict.value = null;
+	confirmUnknownConnections.value = false;
 	if (enabled) {
 		const initial =
 			trimmedName.value !== props.name ? mcpServerSlugFromName(nameValue.value) : props.slug;
@@ -104,18 +122,25 @@ watch(changeUrl, (enabled) => {
 	}
 });
 
+watch(
+	() => props.activePeopleCount,
+	(count) => {
+		if (count !== null) confirmUnknownConnections.value = false;
+	},
+);
+
 watch(nameValue, (value) => {
 	if (changeUrl.value && !slugEdited.value) {
 		slug.value = mcpServerSlugFromName(value);
 	}
 });
 
-watch(slugConflict, (reason) => {
-	if (reason) setConflict(reason);
+watch(slugConflict, (conflict) => {
+	if (conflict && conflict.slug === finalSlug.value) setConflict(conflict.reason);
 });
 
-watch(finalSlug, () => {
-	if (slugConflict.value !== null) slugConflict.value = null;
+watch(finalSlug, (value) => {
+	if (slugConflict.value && slugConflict.value.slug !== value) slugConflict.value = null;
 });
 
 function onOpenAutoFocus(event: Event) {
@@ -155,6 +180,7 @@ function onSubmit() {
 					ref="nameInput"
 					v-model="nameValue"
 					:maxlength="MCP_SERVER_NAME_MAX_LENGTH"
+					:disabled="saving"
 					data-test-id="rename-mcp-server-name"
 					@keydown.enter="onSubmit"
 				/>
@@ -182,6 +208,7 @@ function onSubmit() {
 						:model-value="slug"
 						:placeholder="i18n.baseText('mcpServers.create.url.placeholder')"
 						:maxlength="MCP_SERVER_SLUG_MAX_LENGTH"
+						:disabled="saving"
 						data-test-id="rename-mcp-server-slug"
 						@update:model-value="onSlugInput"
 						@keydown.enter="onSubmit"
@@ -213,7 +240,7 @@ function onSubmit() {
 				</N8nText>
 
 				<N8nCallout
-					v-if="activePeopleCount > 0"
+					v-if="slugChanged && activePeopleCount !== null && activePeopleCount > 0"
 					theme="warning"
 					:class="$style.warning"
 					data-test-id="rename-mcp-server-connections-warning"
@@ -225,6 +252,23 @@ function onSubmit() {
 						})
 					}}
 				</N8nCallout>
+				<template v-else-if="slugChanged && connectionsCountUnknown">
+					<N8nCallout
+						theme="warning"
+						:class="$style.warning"
+						data-test-id="rename-mcp-server-connections-unknown-warning"
+					>
+						{{ i18n.baseText('mcpServers.rename.url.warningUnknown') }}
+					</N8nCallout>
+					<N8nCheckbox
+						id="rename-mcp-server-confirm-unknown-connections"
+						v-model="confirmUnknownConnections"
+						:label="i18n.baseText('mcpServers.rename.url.confirmUnknown')"
+						:disabled="saving"
+						:class="$style.checkbox"
+						data-test-id="rename-mcp-server-confirm-unknown-connections"
+					/>
+				</template>
 			</template>
 			<N8nText v-else size="small" color="text-light" tag="p" :class="$style.helper">
 				{{
