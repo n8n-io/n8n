@@ -164,7 +164,7 @@ describe('custom-mcp-servers tool', () => {
 				expect.objectContaining({
 					resourceName: 'Marketing Tools',
 					message:
-						'Create a custom MCP server at the URL /mcp-servers/marketing-tools. The URL never changes. AI clients can connect to it after you add tools.',
+						'Create a custom MCP server at the URL /mcp-servers/marketing-tools. AI clients can connect to it after you add tools.',
 					severity: 'info',
 				}),
 			);
