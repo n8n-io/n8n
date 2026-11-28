@@ -244,7 +244,8 @@ type EntityName =
 	| 'McpServer'
 	| 'McpServerTool'
 	| 'McpServerConnection'
-	| 'McpServerBlock';
+	| 'McpServerBlock'
+	| 'McpServerReservedSlug';
 
 /**
  * Truncate specific DB tables in a test DB.
