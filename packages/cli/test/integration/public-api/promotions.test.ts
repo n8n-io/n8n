@@ -9,7 +9,7 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import { SsrfProtectionConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { Person } from '@n8n/db';
 import {
 	GLOBAL_MEMBER_ROLE,
 	ProjectRepository,
@@ -65,7 +65,7 @@ describe('Promotions in Public API', () => {
 		enabledFeatures: ['feat:promotions'],
 		modules: ['promotions'],
 	});
-	let owner: User;
+	let owner: Person;
 
 	type Agent = ReturnType<typeof testServer.publicApiAgentFor>;
 
