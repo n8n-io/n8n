@@ -1,16 +1,10 @@
 import { CUSTOM_MCP_SERVERS_FLAG, CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
-import { McpServerTool } from '@n8n/backend-module-mcp-servers';
+import { clearMcpServerTables, createMcpServerTool } from '@n8n/backend-module-mcp-servers/testing';
 import { EventService, PostHogClient } from '@n8n/backend-services';
-import {
-	createTeamProject,
-	getPersonalProject,
-	linkUserToProject,
-	testDb,
-} from '@n8n/backend-test-utils';
+import { createTeamProject, getPersonalProject, linkUserToProject } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { AssignableProjectRole } from '@n8n/permissions';
-import { DataSource } from '@n8n/typeorm';
 import type { MockInstance } from 'vitest';
 
 import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
@@ -71,7 +65,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-	await testDb.truncate(['McpServerTool', 'McpServer']);
+	await clearMcpServerTables();
 	setFlag(true);
 	emit = vi.spyOn(Container.get(EventService), 'emit');
 });
@@ -210,31 +204,20 @@ describe('GET /projects/:projectId/mcp-servers', () => {
 	it('returns each server with its tool count and zero connectionCount when unshared', async () => {
 		const first = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
 		const empty = await createServer({ name: 'Empty server', slug: 'empty-server' });
-		const toolRepo = Container.get(DataSource).getRepository(McpServerTool);
-		await toolRepo.insert([
-			{
-				id: '0190a8d6-4a2e-7000-8000-0000000000a2',
-				serverId: first.id,
-				kind: 'workflow',
-				targetId: 'wf-1',
-				toolName: 'get_numbers',
-				description: 'Gets numbers',
-				draftSource: 'defaults',
-				toolData: null,
-				position: 1,
-			},
-			{
-				id: '0190a8d6-4a2e-7000-8000-0000000000a1',
-				serverId: first.id,
-				kind: 'node',
-				targetId: null,
-				toolName: 'search_slack',
-				description: 'Searches Slack',
-				draftSource: 'defaults',
-				toolData: null,
-				position: 0,
-			},
-		]);
+		await createMcpServerTool({
+			serverId: first.id,
+			kind: 'workflow',
+			targetId: 'wf-1',
+			toolName: 'get_numbers',
+			position: 1,
+		});
+		await createMcpServerTool({
+			serverId: first.id,
+			kind: 'node',
+			targetId: null,
+			toolName: 'search_slack',
+			position: 0,
+		});
 
 		const response = await ownerAgent.get(serversPath()).expect(200);
 		const byId = new Map<string, { toolCount: number; connectionCount: number }>(
@@ -302,16 +285,11 @@ describe('a custom project role with List and without Read', () => {
 		await linkUserToProject(listOnly, teamProject, role.slug as AssignableProjectRole);
 		const listOnlyAgent = testServer.authAgentFor(listOnly);
 		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
-		await Container.get(DataSource).getRepository(McpServerTool).insert({
-			id: '0190a8d6-4a2e-7000-8000-0000000000b1',
+		await createMcpServerTool({
 			serverId: server.id,
 			kind: 'workflow',
 			targetId: 'wf-1',
 			toolName: 'get_numbers',
-			description: 'Gets numbers',
-			draftSource: 'defaults',
-			toolData: null,
-			position: 0,
 		});
 
 		const projectList = await listOnlyAgent.get(serversPath()).expect(200);
