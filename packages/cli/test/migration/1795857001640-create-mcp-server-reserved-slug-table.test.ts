@@ -65,6 +65,37 @@ describe('CreateMcpServerReservedSlugTable migration', () => {
 		return { projectId, serverId };
 	}
 
+	it('declares slug as the varchar(128) primary key and a CASCADE foreign key to mcp_server(id)', async () => {
+		const table = await context.queryRunner.getTable(`${context.tablePrefix}${TABLE}`);
+		if (!table) throw new Error(`Table ${TABLE} not found`);
+
+		const varcharType = context.isSqlite ? 'varchar' : 'character varying';
+		const uuidType = context.isSqlite ? 'varchar' : 'uuid';
+		const timestampType = context.isSqlite ? 'datetime' : 'timestamp with time zone';
+
+		expect(
+			table.columns.map((column) => ({
+				name: column.name,
+				type: column.type,
+				length: column.length,
+				isPrimary: column.isPrimary,
+				isNullable: column.isNullable,
+			})),
+		).toEqual([
+			{ name: 'slug', type: varcharType, length: '128', isPrimary: true, isNullable: false },
+			{ name: 'serverId', type: uuidType, length: '', isPrimary: false, isNullable: false },
+			{ name: 'reservedAt', type: timestampType, length: '', isPrimary: false, isNullable: false },
+		]);
+
+		expect(table.foreignKeys).toHaveLength(1);
+		expect(table.foreignKeys[0]).toMatchObject({
+			columnNames: ['serverId'],
+			referencedTableName: `${context.tablePrefix}mcp_server`,
+			referencedColumnNames: ['id'],
+			onDelete: 'CASCADE',
+		});
+	});
+
 	it('keeps each reserved slug unique and lets one server hold several reserved slugs', async () => {
 		const { serverId } = await seedServer();
 		await insert(TABLE, { slug: 'old-slug-1', serverId });
