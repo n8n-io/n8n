@@ -1437,8 +1437,10 @@ describe('McpServerContentsTab', () => {
 			const { findByTestId } = await render({ path });
 			await findByTestId('mcp-server-capabilities-panel');
 
-			const name = screen.queryByTestId('mcp-tool-dialog-name-input');
-			return name ? (name as HTMLInputElement).value : null;
+			// The modal title is the tool name: an inline edit for a builder, plain text for a viewer.
+			const input = screen.queryByTestId('mcp-tool-dialog-title-edit')?.querySelector('input');
+			if (input) return input.value;
+			return screen.queryByTestId('mcp-tool-dialog-title-readonly')?.textContent?.trim() ?? null;
 		}
 
 		it.each([
