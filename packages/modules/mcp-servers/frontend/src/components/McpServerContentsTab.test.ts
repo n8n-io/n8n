@@ -644,6 +644,46 @@ describe('McpServerContentsTab', () => {
 		});
 	});
 
+	describe('a deep link', () => {
+		const alpha = tool({ toolName: 'alpha_tool' });
+		const beta = tool({
+			id: '0190a8d6-4a2e-7000-8000-0000000000a2',
+			targetId: 'wf-6',
+			toolName: 'beta_tool',
+			position: 1,
+		});
+
+		/** The names of the expanded rows, after the tab opens at `url`. */
+		async function expandedAt(url: string) {
+			api.getMcpServer.mockResolvedValue(server([alpha, beta]));
+			const router = createTestRouter();
+			await router.push(url);
+			await router.isReady();
+			const { findAllByTestId } = renderComponent({ global: { plugins: [router] } });
+
+			const rows = await findAllByTestId('mcp-tool-row');
+			return rows
+				.filter(
+					(row) =>
+						within(row).getByTestId('mcp-tool-row-toggle').getAttribute('aria-expanded') === 'true',
+				)
+				.map((row) => (row.textContent?.includes('alpha_tool') ? 'alpha_tool' : 'beta_tool'));
+		}
+
+		it.each([
+			['?expand=beta_tool', ['beta_tool']],
+			['?tool=alpha_tool', ['alpha_tool']],
+			['?skill=beta_tool', ['beta_tool']],
+			['?tool=alpha_tool&expand=beta_tool', ['alpha_tool']],
+			['?skill=alpha_tool&expand=beta_tool', ['alpha_tool']],
+			['?tool=&expand=beta_tool', ['beta_tool']],
+			['?tool=unknown_tool', []],
+			['', []],
+		])('%j expands %j', async (query, expected) => {
+			expect(await expandedAt(`/${query}`)).toEqual(expected);
+		});
+	});
+
 	it('shows the empty state with "Add workflow" for a server without tools', async () => {
 		api.getMcpServer.mockResolvedValue(server([]));
 		const { findByTestId } = render();
