@@ -153,6 +153,11 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 	const canManageInstanceCredentials = computed(() =>
 		hasPermission(['rbac'], { rbac: { scope: 'credential:manageInstance' } }),
 	);
+	const canViewUsage = computed(
+		() =>
+			!isInstanceAiDisabled.value &&
+			hasPermission(['rbac'], { rbac: { scope: 'instanceAi:viewUsage' } }),
+	);
 
 	async function fetch(): Promise<boolean> {
 		isLoading.value = true;
@@ -506,6 +511,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		canManage,
 		canManageAiUsage,
 		canManageInstanceCredentials,
+		canViewUsage,
 		settings,
 		serviceCredentials,
 		instanceModelCredentials,

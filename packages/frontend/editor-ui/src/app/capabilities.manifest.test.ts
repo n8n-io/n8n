@@ -26,6 +26,7 @@ import type { ProjectListItem } from '@/features/collaboration/projects/projects
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
 import { VARIABLE_MODAL_KEY } from '@/features/settings/environments.ee/environments.constants';
 import { useTagsStore } from '@/features/shared/tags/tags.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
@@ -410,6 +411,15 @@ describe('registerShellCapabilities', () => {
 
 			expect(capabilityRegistry.use(capabilities.customMcpServersEnabled)()).toBe(expected);
 			expect(posthog.getVariant).toHaveBeenCalledWith('155_custom_mcp_servers');
+		});
+	});
+
+	describe('Assistant usage availability', () => {
+		it.each([true, false])('reads %j from the Assistant settings', (canViewUsage) => {
+			registerShellCapabilities();
+			mockedStore(useInstanceAiSettingsStore).canViewUsage = canViewUsage;
+
+			expect(capabilityRegistry.use(capabilities.assistantUsageAvailable)()).toBe(canViewUsage);
 		});
 	});
 
