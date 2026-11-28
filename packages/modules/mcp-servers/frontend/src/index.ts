@@ -9,7 +9,10 @@ export {
 	PROJECT_MCP_SERVERS,
 } from './mcp-servers.constants';
 export { openCreateMcpServerDialog } from './composables/useCreateMcpServerDialog';
-export { listMcpServers, listToolCandidates } from './mcp-servers.api';
+export { listMcpServers } from './mcp-servers.api';
 
 // Lazy, so the shell's eager import of this entry keeps the view out of the boot chunk.
 export const loadMcpServerView = async () => (await import('./views/McpServerView.vue')).default;
+/** The welcome state of a new Assistant thread on a server: an intro and one suggestion. */
+export const loadMcpServerAssistantIntro = async () =>
+	(await import('./components/McpServerAssistantIntro.vue')).default;
