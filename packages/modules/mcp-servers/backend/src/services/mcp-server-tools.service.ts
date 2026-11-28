@@ -7,6 +7,7 @@ import {
 	type McpServerToolDraftField,
 	type McpServerToolDraftResponse,
 	type McpServerToolResponse,
+	type McpServerWorkflowToolDraftResponse,
 	type McpServerWorkflowUnavailableReason,
 	type UpdateMcpServerToolDto,
 } from '@n8n/api-types';
@@ -257,25 +258,41 @@ export class McpServerToolsService {
 
 	/**
 	 * Saves one tool for each workflow, with the workflow name and description as the default
-	 * text. If one workflow cannot be a tool, nothing is saved.
+	 * text (or with the text that the builder set in the add step for one workflow). Unpublished
+	 * workflows are allowed so the builder can add a new workflow before publishing it. If one
+	 * workflow cannot be a tool, nothing is saved.
 	 */
 	async addWorkflowTools(
 		projectId: string,
 		serverId: string,
 		workflowIds: string[],
 		actor: McpServerActor,
+		custom?: {
+			toolName?: string;
+			description?: string;
+			draftSource?: McpServerToolDraftSource;
+		},
 	): Promise<McpServerToolResponse[]> {
 		const server = await this.findServer(projectId, serverId);
 		const existing = await this.tools.listByServer(server.id);
 		const added = new Set(existing.map((tool) => tool.targetId));
 		const taken = new Set(existing.map((tool) => tool.toolName));
+		const uniqueWorkflowIds = [...new Set(workflowIds)];
+		const hasCustomFields =
+			custom?.toolName !== undefined ||
+			custom?.description !== undefined ||
+			custom?.draftSource !== undefined;
+		if (hasCustomFields && uniqueWorkflowIds.length > 1) {
+			throw new BadRequestError('Custom tool fields apply only when adding a single workflow.');
+		}
 
 		const newTools: NewWorkflowTool[] = [];
-		for (const workflowId of new Set(workflowIds)) {
+		const brokenByWorkflowId = new Map<string, McpServerToolBrokenReason | null>();
+		for (const workflowId of uniqueWorkflowIds) {
 			if (added.has(workflowId)) {
 				throw new McpServerWorkflowToolTakenError(workflowId);
 			}
-			const described = await this.workflows.describe(projectId, workflowId);
+			const described = await this.workflows.describe(projectId, workflowId, { allowDraft: true });
 			if (!described.callable) {
 				const reason = UNAVAILABLE_REASONS[described.reason];
 				throw new BadRequestError(
@@ -284,14 +301,21 @@ export class McpServerToolsService {
 						: `The project has no workflow "${workflowId}".`,
 				);
 			}
-			const toolName = uniqueToolName(toToolName(described.name), taken);
+			let toolName: string;
+			if (custom?.toolName !== undefined) {
+				if (taken.has(custom.toolName)) throw new McpServerToolNameTakenError();
+				toolName = custom.toolName;
+			} else {
+				toolName = uniqueToolName(toToolName(described.name), taken);
+			}
 			taken.add(toolName);
+			brokenByWorkflowId.set(workflowId, described.published === false ? 'not_published' : null);
+			const rawDescription = custom?.description ?? described.description ?? '';
 			newTools.push({
 				workflowId,
 				toolName,
-				description: (described.description ?? '')
-					.trim()
-					.slice(0, MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH),
+				description: rawDescription.trim().slice(0, MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH),
+				...(custom?.draftSource ? { draftSource: custom.draftSource } : {}),
 			});
 		}
 
@@ -303,7 +327,9 @@ export class McpServerToolsService {
 				toolKind: tool.kind,
 			});
 		}
-		return saved.map((tool) => toToolResponse(tool, null));
+		return saved.map((tool) =>
+			toToolResponse(tool, brokenByWorkflowId.get(tool.targetId ?? '') ?? null),
+		);
 	}
 
 	/**
@@ -367,7 +393,8 @@ export class McpServerToolsService {
 			);
 		}
 
-		const prompt = buildToolDraftPrompt(
+		const drafted = await this.runDraftModelCall(
+			user,
 			{
 				workflowName: described.name,
 				workflowDescription: described.description,
@@ -377,38 +404,132 @@ export class McpServerToolsService {
 			field
 				? { field, current: { toolName: tool.toolName, description: tool.description } }
 				: undefined,
+			{ serverId: tool.serverId, toolId: tool.id, track },
 		);
+		if (drafted.status === 'not_available') {
+			return { status: 'not_available', tool: toToolResponse(tool, null) };
+		}
+		const updated = await this.saveDraft(tool, drafted.draft);
+		track('drafted');
+		return { status: 'drafted', tool: toToolResponse(updated, null) };
+	}
+
+	/**
+	 * Drafts the name and description for a workflow in the add step, before saving the tool.
+	 * Accepts unpublished workflows that have a valid draft version.
+	 */
+	async draftWorkflowTool(
+		user: User,
+		projectId: string,
+		serverId: string,
+		input: {
+			workflowId: string;
+			field?: McpServerToolDraftField;
+			current?: { toolName: string; description: string };
+		},
+		actor: McpServerActor,
+	): Promise<McpServerWorkflowToolDraftResponse> {
+		const server = await this.findServer(projectId, serverId);
+		const track = (status: McpServerToolDraftStatus) =>
+			this.events.emit('mcp-server-tool-drafted', {
+				...actor,
+				serverId: server.id,
+				field: input.field ?? 'both',
+				status,
+			});
+		if (!(await this.textDrafts.isAvailable(user))) {
+			track('not_available');
+			return { status: 'not_available' };
+		}
+		const described = await this.workflows.describe(projectId, input.workflowId, {
+			allowDraft: true,
+		});
+		if (!described.callable) {
+			const reason = UNAVAILABLE_REASONS[described.reason];
+			throw new BadRequestError(
+				reason
+					? `The workflow "${input.workflowId}" cannot be a tool: ${reason}.`
+					: `The project has no workflow "${input.workflowId}".`,
+			);
+		}
+
+		const drafted = await this.runDraftModelCall(
+			user,
+			{
+				workflowName: described.name,
+				workflowDescription: described.description,
+				inputSchema: described.inputSchema,
+				nodeNames: described.nodeNames,
+			},
+			input.field
+				? {
+						field: input.field,
+						current: input.current ?? {
+							toolName: toToolName(described.name),
+							description: described.description ?? '',
+						},
+					}
+				: undefined,
+			{ serverId: server.id, workflowId: input.workflowId, track },
+		);
+		if (drafted.status === 'not_available') {
+			return { status: 'not_available' };
+		}
+		const response: McpServerWorkflowToolDraftResponse = { status: 'drafted' };
+		if (drafted.draft.toolName !== undefined) {
+			const existing = await this.tools.listByServer(server.id);
+			const taken = new Set(existing.map((tool) => tool.toolName));
+			response.toolName = uniqueToolName(drafted.draft.toolName, taken);
+		}
+		if (drafted.draft.description !== undefined) {
+			response.description = drafted.draft.description;
+		}
+		track('drafted');
+		return response;
+	}
+
+	private async runDraftModelCall(
+		user: User,
+		context: Parameters<typeof buildToolDraftPrompt>[0],
+		singleField: Parameters<typeof buildToolDraftPrompt>[1],
+		meta: {
+			serverId: string;
+			toolId?: string;
+			workflowId?: string;
+			track: (status: McpServerToolDraftStatus) => void;
+		},
+	): Promise<{ status: 'not_available' } | { status: 'drafted'; draft: ToolDraft }> {
+		const prompt = buildToolDraftPrompt(context, singleField);
 		let result: TextDraftResult;
 		try {
 			result = await this.textDrafts.draft(user, prompt);
 		} catch {
-			track('model_failed');
+			meta.track('model_failed');
 			throw new McpServerToolDraftUnavailableError();
 		}
 		if (result.status === 'not_available') {
-			track('not_available');
-			return { status: 'not_available', tool: toToolResponse(tool, null) };
+			meta.track('not_available');
+			return { status: 'not_available' };
 		}
 		if (result.status === 'no_credits') {
-			track('no_credits');
+			meta.track('no_credits');
 			throw new PaymentRequiredError(
 				'You have no n8n Assistant credits left, so n8n cannot write a draft.',
 			);
 		}
 
-		const answer = parseToolDraftAnswer(result.text, field);
+		const answer = parseToolDraftAnswer(result.text, singleField?.field);
 		if (!answer.ok) {
 			this.logger.warn('The draft of a custom MCP server tool broke the rules', {
-				serverId: tool.serverId,
-				toolId: tool.id,
+				serverId: meta.serverId,
+				...(meta.toolId ? { toolId: meta.toolId } : {}),
+				...(meta.workflowId ? { workflowId: meta.workflowId } : {}),
 				error: answer.error,
 			});
-			track('invalid_answer');
+			meta.track('invalid_answer');
 			throw new McpServerToolDraftUnavailableError(answer.error);
 		}
-		const updated = await this.saveDraft(tool, answer.draft);
-		track('drafted');
-		return { status: 'drafted', tool: toToolResponse(updated, null) };
+		return { status: 'drafted', draft: answer.draft };
 	}
 
 	/** A drafted name that another tool of the server has gets `_2`, `_3`, and so on. */

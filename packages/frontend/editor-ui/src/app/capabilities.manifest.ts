@@ -1,6 +1,7 @@
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import type {
 	CreateEnvironmentVariable,
+	CreateSampleSubworkflow,
 	CredentialEditorOptions,
 	ResourceEditorKind,
 	VariableEditorOptions,
@@ -204,6 +205,34 @@ const typeDescriptions = {
 		useCredentialsStore().getCredentialTypeByName(name)?.displayName,
 };
 
+const createSampleSubworkflow: CreateSampleSubworkflow = async ({
+	projectId,
+	existingNames = [],
+}) => {
+	const [
+		{ useWorkflowsStore },
+		{ SAMPLE_SUBWORKFLOW_TRIGGER_ID, SAMPLE_SUBWORKFLOW_WORKFLOW },
+		{ DEFAULT_NEW_WORKFLOW_NAME },
+	] = await Promise.all([
+		import('@/app/stores/workflows.store'),
+		import('@/app/constants/samples'),
+		import('@/app/constants/workflows'),
+	]);
+	const matchingCount = existingNames.filter((name) =>
+		name.startsWith(DEFAULT_NEW_WORKFLOW_NAME),
+	).length;
+	const workflow = await useWorkflowsStore().createNewWorkflow({
+		...SAMPLE_SUBWORKFLOW_WORKFLOW,
+		name: `${DEFAULT_NEW_WORKFLOW_NAME} ${matchingCount + 1}`,
+		projectId,
+	});
+	return {
+		id: workflow.id,
+		name: workflow.name,
+		triggerNodeId: SAMPLE_SUBWORKFLOW_TRIGGER_ID,
+	};
+};
+
 export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.modalOpeners, modalOpeners);
 	capabilityRegistry.provide(capabilities.modalCloser, modalCloser);
@@ -222,6 +251,7 @@ export const registerShellCapabilities = () => {
 		capabilities.createMcpServerAssistantHandoff,
 		useMcpServerAssistantHandoff,
 	);
+	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
 	capabilityRegistry.provide(capabilities.appsFeedbackFormUrl, appsFeedbackFormUrl);
 	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersEnabled);
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)

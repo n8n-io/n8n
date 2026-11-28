@@ -17,7 +17,6 @@ import { computed, h, onMounted, ref, useCssModule, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import {
-	addWorkflowTools,
 	draftTool,
 	getMcpServer,
 	listToolCandidates,
@@ -36,10 +35,7 @@ import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
 import McpServerPanel from './McpServerPanel.vue';
 import McpServerToolChip from './McpServerToolChip.vue';
 import McpServerToolDialog from './McpServerToolDialog.vue';
-import McpWorkflowPickerDialog from './McpWorkflowPickerDialog.vue';
-
-/** The drafts after an add run at most this many at a time, so a save does not wait behind them. */
-const DRAFT_CONCURRENCY = 4;
+import McpWorkflowAddModal from './McpWorkflowAddModal.vue';
 
 const props = defineProps<{
 	projectId: string;
@@ -82,8 +78,6 @@ const candidatesLoading = ref(false);
 const selectedToolId = ref<string | null>(null);
 /** Tracks the last `?expand=` value already opened so closing the modal does not reopen it. */
 const handledExpand = ref('');
-/** Tools that wait for their first draft, after the add. */
-const draftingIds = ref(new Set<string>());
 /** The tools that the latest reload added. Their chips show a short highlight. */
 const highlightedIds = ref(new Set<string>());
 /** The fields of each tool for which a "Generate" call runs. */
@@ -94,11 +88,16 @@ const removingToolId = ref<string | null>(null);
 const failedToolNameRevision = ref(0);
 const failedToolDescriptionRevision = ref(0);
 
-const canUpdate = computed(() => getMcpServerPermissions(props.projectId).canUpdate);
+const permissions = computed(() => getMcpServerPermissions(props.projectId));
+const canUpdate = computed(() => permissions.value.canUpdate);
+const canCreateWorkflow = computed(() => permissions.value.canCreateWorkflow);
 const canBuildWithAssistant = computed(() => canUpdate.value && !!props.assistantAvailable);
 const canGenerate = computed(() => canUpdate.value && !!server.value?.toolDraftsAvailable);
 const workflowTools = computed(
 	() => server.value?.tools.filter((tool) => tool.kind === 'workflow') ?? [],
+);
+const existingToolNames = computed(
+	() => new Set(server.value?.tools.map((tool) => tool.toolName) ?? []),
 );
 const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
 	orderCapabilityRows(VISIBLE_CAPABILITY_ROWS, {
@@ -135,8 +134,11 @@ watch(
 	{ immediate: true },
 );
 
-function workflowHref(workflowId: string) {
-	return router.resolve({ name: VIEWS.WORKFLOW, params: { workflowId } }).href;
+function workflowHref(workflowId: string, nodeId?: string) {
+	return router.resolve({
+		name: VIEWS.WORKFLOW,
+		params: nodeId ? { workflowId, nodeId } : { workflowId },
+	}).href;
 }
 
 function toolWarningReasons(tool: McpServerToolResponse): string[] {
@@ -144,7 +146,7 @@ function toolWarningReasons(tool: McpServerToolResponse): string[] {
 	if (tool.brokenReason) {
 		reasons.push(i18n.baseText(`mcpServers.tools.broken.callout.${tool.brokenReason}`));
 	}
-	if (!draftingIds.value.has(tool.id) && tool.description.trim() === '') {
+	if (tool.description.trim() === '') {
 		reasons.push(i18n.baseText('mcpServers.tools.row.missingDescription'));
 	}
 	return reasons;
@@ -273,20 +275,13 @@ async function openPicker() {
 	}
 }
 
-async function onAdd(workflowIds: string[]) {
-	try {
-		const added = await addWorkflowTools(
-			rootStore.restApiContext,
-			props.projectId,
-			props.serverId,
-			workflowIds,
-		);
-		if (server.value) server.value.tools = [...server.value.tools, ...added];
-		// The add returns at once. The new tools get their drafts in the background.
-		if (server.value?.toolDraftsAvailable) void draftNewTools(added);
-	} catch (error) {
-		toast.showError(error, i18n.baseText('mcpServers.tools.addError'));
-	}
+function onToolAdded(added: McpServerToolResponse) {
+	if (server.value) server.value.tools = [...server.value.tools, added];
+}
+
+function onWorkflowCreated(candidate: McpServerToolCandidate) {
+	if (candidates.value.some((existing) => existing.workflowId === candidate.workflowId)) return;
+	candidates.value = [candidate, ...candidates.value];
 }
 
 /** `not_available` gives the tool with its default text, so the chip shows it in both cases. */
@@ -300,41 +295,6 @@ async function requestDraft(tool: McpServerToolResponse, field?: McpServerToolDr
 	);
 	if (field) mergeDraftedField(drafted, field);
 	else replaceTool(drafted);
-}
-
-/**
- * Every new chip shows a spinner at once. A small pool of workers takes the tools from a
- * queue. The failed drafts of one add give one toast.
- */
-async function draftNewTools(tools: McpServerToolResponse[]) {
-	draftingIds.value = new Set([...draftingIds.value, ...tools.map(({ id }) => id)]);
-	const queue = [...tools];
-	let failed = 0;
-	let lastError: unknown;
-	async function worker() {
-		for (let tool = queue.shift(); tool; tool = queue.shift()) {
-			try {
-				await requestDraft(tool);
-			} catch (error) {
-				failed++;
-				lastError = error;
-			}
-			const next = new Set(draftingIds.value);
-			next.delete(tool.id);
-			draftingIds.value = next;
-		}
-	}
-	await Promise.all(Array.from({ length: Math.min(DRAFT_CONCURRENCY, tools.length) }, worker));
-	if (failed === 0) return;
-	toast.showError(
-		lastError,
-		failed === 1
-			? i18n.baseText('mcpServers.tools.draftError')
-			: i18n.baseText('mcpServers.tools.draftErrors', {
-					adjustToNumber: failed,
-					interpolate: { count: failed },
-				}),
-	);
 }
 
 function generatingFields(toolId: string): McpServerToolDraftField[] {
@@ -458,7 +418,6 @@ onMounted(load);
 									v-for="tool in workflowTools"
 									:key="tool.id"
 									:tool="tool"
-									:drafting="draftingIds.has(tool.id)"
 									:highlighted="highlightedIds.has(tool.id)"
 									:warning-reasons="toolWarningReasons(tool)"
 									@click="selectedToolId = tool.id"
@@ -481,7 +440,6 @@ onMounted(load);
 				:tool="selectedTool"
 				:can-update="canUpdate"
 				:can-generate="canGenerate"
-				:drafting="selectedTool ? draftingIds.has(selectedTool.id) : false"
 				:removing="selectedTool ? removingToolId === selectedTool.id : false"
 				:generating="selectedTool ? generatingFields(selectedTool.id) : []"
 				:failed-name-revision="failedToolNameRevision"
@@ -493,12 +451,18 @@ onMounted(load);
 				@generate="selectedTool && onGenerate(selectedTool, $event)"
 			/>
 
-			<McpWorkflowPickerDialog
+			<McpWorkflowAddModal
 				v-model:open="pickerOpen"
+				:project-id="projectId"
+				:server-id="serverId"
 				:candidates="candidates"
 				:loading="candidatesLoading"
+				:can-create-workflow="canCreateWorkflow"
+				:can-generate="canGenerate"
+				:existing-tool-names="existingToolNames"
 				:workflow-href="workflowHref"
-				@confirm="onAdd"
+				@added="onToolAdded"
+				@workflow-created="onWorkflowCreated"
 			/>
 		</template>
 	</div>

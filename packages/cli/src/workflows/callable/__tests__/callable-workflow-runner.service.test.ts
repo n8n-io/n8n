@@ -181,6 +181,20 @@ describe('CallableWorkflowRunner', () => {
 			});
 		});
 
+		it('reports no_supported_trigger for an unpublished draft that lacks the trigger', async () => {
+			const { runner, loader } = setup();
+			loader.loadWorkflow
+				.mockRejectedValueOnce(
+					new CallableWorkflowUnavailableError('not_published', 'not published'),
+				)
+				.mockResolvedValueOnce(makeWorkflow({ nodes: [setNode] }));
+
+			await expect(runner.check(PROJECT_ID, WORKFLOW_ID)).resolves.toEqual({
+				callable: false,
+				reason: 'no_supported_trigger',
+			});
+		});
+
 		it('refuses a workflow that is not published and not owned by the project as not found', async () => {
 			const { runner, loader } = setup();
 			loader.loadWorkflow
@@ -295,6 +309,40 @@ describe('CallableWorkflowRunner', () => {
 				callable: false,
 				reason: 'no_supported_trigger',
 			});
+		});
+
+		it('describes the draft of an unpublished workflow when allowDraft is set', async () => {
+			const { runner, loader } = setup();
+			loader.loadWorkflow
+				.mockRejectedValueOnce(
+					new CallableWorkflowUnavailableError('not_published', 'not published'),
+				)
+				.mockResolvedValueOnce(makeWorkflow());
+
+			await expect(
+				runner.describe(PROJECT_ID, WORKFLOW_ID, { allowDraft: true }),
+			).resolves.toMatchObject({
+				callable: true,
+				published: false,
+				name: 'Get pipeline summary',
+				nodeNames: ['Start', 'Set'],
+			});
+		});
+
+		it('still refuses an unpublished workflow without the trigger even when allowDraft is set', async () => {
+			const { runner, loader } = setup();
+			loader.loadWorkflow
+				.mockRejectedValueOnce(
+					new CallableWorkflowUnavailableError('not_published', 'not published'),
+				)
+				.mockResolvedValueOnce(makeWorkflow({ nodes: [setNode] }));
+
+			await expect(runner.describe(PROJECT_ID, WORKFLOW_ID, { allowDraft: true })).resolves.toEqual(
+				{
+					callable: false,
+					reason: 'no_supported_trigger',
+				},
+			);
 		});
 	});
 

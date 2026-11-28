@@ -1,9 +1,10 @@
 import type {
+	AgentPersonalisation,
 	InstanceAiMcpServerSubject,
 	InstanceAiPrefillPayload,
 	WorkflowReviewVersionSnapshot,
 } from '@n8n/api-types';
-import type { DatatableColumn } from '@n8n/design-system';
+import type { DatatableColumn, DialogSize } from '@n8n/design-system';
 import type { INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
 
 /**
@@ -37,6 +38,10 @@ import type { INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
  * that page. It takes `SlotAssistantPanelProps`. It emits `close`, and `subject-changed` when a
  * tool call of the Assistant changed the resource. The `subject` slot is a row under the header
  * that names the resource. The `empty` slot is the welcome state of a chat with no message.
+ * `agent-modal-multi-step` is the two-step dialog shell used by the Agent Builder (select step
+ * followed by configure step, with a back button and footer). It takes `SlotAgentModalMultiStepProps`.
+ * `tools-connection-modal` is the searchable picker list with an optional top Create row used by
+ * the Agent Builder. It takes `SlotToolsConnectionModalProps`.
  */
 export type ModuleComponentSlot =
 	| 'project-filter'
@@ -49,7 +54,9 @@ export type ModuleComponentSlot =
 	| 'resources-list-layout'
 	| 'node-type-icon'
 	| 'credential-type-icon'
-	| 'assistant-panel';
+	| 'assistant-panel'
+	| 'agent-modal-multi-step'
+	| 'tools-connection-modal';
 
 /**
  * The `v-model` value of the `project-filter` slot. `null` means "all projects".
@@ -185,4 +192,119 @@ export type SlotResourcesListLayoutProps<ResourceType> = {
 	uiConfig?: { searchEnabled: boolean; showFiltersDropdown: boolean; sortEnabled: boolean };
 	tabKey?: SlotResourcesListTabKey;
 	persistKeyExclusions?: string[];
+};
+
+export type SlotAgentModalMultiStepProps = {
+	open: boolean;
+	step: string;
+	title: string;
+	editableTitle?: boolean;
+	titlePlaceholder?: string;
+	titleMaxLength?: number;
+	titleError?: string;
+	showBack?: boolean;
+	showFooter?: boolean;
+	showCancel?: boolean;
+	cancelLabel?: string;
+	headerDivider?: boolean;
+	headerDividerTone?: 'default' | 'warning';
+	bodyFlush?: boolean;
+	fixedSize?: boolean;
+	stableHeight?: boolean;
+	busy?: boolean;
+	size?: DialogSize;
+	stacked?: boolean;
+	trapFocus?: boolean;
+	disableOutsidePointerEvents?: boolean;
+};
+
+export type SlotToolCategoryKey =
+	| 'all'
+	| 'connected'
+	| 'built-in'
+	| 'mcp'
+	| 'ai'
+	| 'n8n'
+	| 'n8n-connect'
+	| 'app-action'
+	| 'community'
+	| 'workflows'
+	| 'agents'
+	| 'project'
+	| 'global'
+	| 'data'
+	| 'recommended';
+
+export type SlotToolConnectionStatus = 'none' | 'connecting' | 'connected' | 'disconnected';
+
+export type SlotBaseToolConnectionItem = {
+	id: string;
+	title: string;
+	description?: string;
+	status: SlotToolConnectionStatus;
+	category?: SlotToolCategoryKey;
+	disabled?: boolean;
+	disabledReason?: string;
+};
+
+export type SlotWorkflowConnectionItem = SlotBaseToolConnectionItem & {
+	kind: 'workflow';
+	workflowId: string;
+	/** Short caveat shown next to the title, such as "Not published". */
+	warning?: string;
+};
+
+export type SlotAgentConnectionItem = SlotBaseToolConnectionItem & {
+	kind: 'agent';
+	agentId: string;
+	iconSource?: { type: 'avatar'; personalisation: AgentPersonalisation };
+};
+
+export type SlotSkillConnectionItem = SlotBaseToolConnectionItem & {
+	kind: 'skill';
+	skillId: string;
+	attached: boolean;
+	attaching?: boolean;
+};
+
+export type SlotNodeConnectionItem = SlotBaseToolConnectionItem & {
+	kind: 'node';
+	nodeTypeName: string;
+};
+
+export type SlotToolConnectionItem =
+	| SlotWorkflowConnectionItem
+	| SlotAgentConnectionItem
+	| SlotSkillConnectionItem
+	| SlotNodeConnectionItem;
+
+export type SlotToolsConnectionCreateAction = {
+	category?: SlotToolCategoryKey;
+	label: string;
+	description?: string;
+	testId?: string;
+};
+
+export type SlotToolsConnectionModalProps = {
+	open?: boolean;
+	items: SlotToolConnectionItem[];
+	categories: SlotToolCategoryKey[];
+	hideEmptyCategories?: boolean;
+	iconlessRows?: boolean;
+	title?: string;
+	searchPlaceholder?: string;
+	size?: DialogSize;
+	createAction?: SlotToolsConnectionCreateAction;
+	createActionLoading?: boolean;
+	loading?: boolean;
+	emptyMessage?: string;
+	noResultsMessage?: string;
+	embedded?: boolean;
+	showConnectActions?: boolean;
+	groupSearchResults?: boolean;
+	persistentScrollbar?: boolean;
+	connectLabel?: (item: SlotToolConnectionItem) => string;
+	connectAriaLabel?: (item: SlotToolConnectionItem) => string;
+	connectedLabel?: (item: SlotToolConnectionItem) => string;
+	categoryLabels?: Partial<Record<SlotToolCategoryKey, string>>;
 };

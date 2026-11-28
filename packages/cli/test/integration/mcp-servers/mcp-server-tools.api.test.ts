@@ -271,16 +271,90 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools', () => {
 	it('refuses a workflow that cannot be a tool, and saves nothing', async () => {
 		const serverId = await createServer();
 		const callable = await createToolWorkflow('Get campaign numbers');
-		const unpublished = await createWorkflow({ name: 'Draft only', nodes: [TRIGGER] }, project);
+		const noTrigger = await createWorkflow(
+			{ name: 'Manual draft', nodes: [MANUAL_TRIGGER] },
+			project,
+		);
 
 		await testServer
 			.authAgentFor(editor)
 			.post(`${base(serverId)}/tools`)
-			.send({ workflowIds: [callable.id, unpublished.id] })
+			.send({ workflowIds: [callable.id, noTrigger.id] })
 			.expect(400);
 
 		const detail = await testServer.authAgentFor(editor).get(base(serverId)).expect(200);
 		expect(detail.body.data.tools).toEqual([]);
+	});
+
+	it('allows adding an unpublished workflow with the trigger and returns brokenReason not_published', async () => {
+		const serverId = await createServer();
+		const unpublished = await createWorkflow({ name: 'Draft only', nodes: [TRIGGER] }, project);
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tools`)
+			.send({
+				workflowIds: [unpublished.id],
+				toolName: 'draft_tool',
+				description: 'Runs the draft workflow.',
+				draftSource: 'ai',
+			})
+			.expect(200);
+
+		expect(response.body.data).toEqual([
+			expect.objectContaining({
+				targetId: unpublished.id,
+				toolName: 'draft_tool',
+				description: 'Runs the draft workflow.',
+				draftSource: 'ai',
+				brokenReason: 'not_published',
+			}),
+		]);
+	});
+
+	it('reports an unpublished workflow without the trigger as missing_trigger', async () => {
+		const serverId = await createServer();
+		const manualDraft = await createWorkflow(
+			{ name: 'Manual draft', nodes: [MANUAL_TRIGGER] },
+			project,
+		);
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.get(`${base(serverId)}/tool-candidates`)
+			.expect(200);
+
+		expect(response.body.data).toEqual([
+			expect.objectContaining({ workflowId: manualDraft.id, reason: 'missing_trigger' }),
+		]);
+	});
+
+	it('refuses custom tool text when adding multiple workflows', async () => {
+		const serverId = await createServer();
+		const first = await createToolWorkflow('First');
+		const second = await createToolWorkflow('Second');
+
+		await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [first.id, second.id], toolName: 'one_name' })
+			.expect(400);
+	});
+
+	it('refuses a custom tool name that another tool of the server already has', async () => {
+		const serverId = await createServer();
+		const first = await createToolWorkflow('First');
+		const second = await createToolWorkflow('Second');
+		const agent = testServer.authAgentFor(editor);
+
+		await agent
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [first.id] })
+			.expect(200);
+		await agent
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [second.id], toolName: 'first' })
+			.expect(409);
 	});
 
 	it('refuses a workflow that the server already has', async () => {

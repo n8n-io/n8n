@@ -2,6 +2,7 @@ import { AddMcpServerToolsDto } from '../add-mcp-server-tools.dto';
 import { BlockMcpServerUserDto } from '../block-mcp-server-user.dto';
 import { CreateMcpServerDto } from '../create-mcp-server.dto';
 import { DraftMcpServerToolDto } from '../draft-mcp-server-tool.dto';
+import { DraftMcpServerWorkflowToolDto } from '../draft-mcp-server-workflow-tool.dto';
 import { UpdateMcpServerToolDto } from '../update-mcp-server-tool.dto';
 import { UpdateMcpServerDto } from '../update-mcp-server.dto';
 
@@ -88,6 +89,46 @@ describe('MCP server DTOs', () => {
 		expect(DraftMcpServerToolDto.parse({})).toEqual({});
 		expect(DraftMcpServerToolDto.parse({ field: 'description' })).toEqual({ field: 'description' });
 		expect(DraftMcpServerToolDto.safeParse({ field: 'kind' }).success).toBe(false);
+	});
+
+	it('accepts optional tool text and draft source when adding a tool', () => {
+		expect(
+			AddMcpServerToolsDto.parse({
+				workflowIds: ['wf-1'],
+				toolName: 'get_numbers',
+				description: '  Returns campaign numbers.  ',
+				draftSource: 'ai',
+			}),
+		).toEqual({
+			workflowIds: ['wf-1'],
+			toolName: 'get_numbers',
+			description: 'Returns campaign numbers.',
+			draftSource: 'ai',
+		});
+		expect(
+			AddMcpServerToolsDto.safeParse({ workflowIds: ['wf-1'], toolName: 'Bad-Name' }).success,
+		).toBe(false);
+	});
+
+	it('drafts a workflow before add, with optional field and current text', () => {
+		expect(DraftMcpServerWorkflowToolDto.parse({ workflowId: 'wf-1' })).toEqual({
+			workflowId: 'wf-1',
+		});
+		expect(
+			DraftMcpServerWorkflowToolDto.parse({
+				workflowId: 'wf-1',
+				field: 'description',
+				current: { toolName: 'get_numbers', description: 'Old text' },
+			}),
+		).toEqual({
+			workflowId: 'wf-1',
+			field: 'description',
+			current: { toolName: 'get_numbers', description: 'Old text' },
+		});
+		expect(DraftMcpServerWorkflowToolDto.safeParse({ workflowId: '' }).success).toBe(false);
+		expect(
+			DraftMcpServerWorkflowToolDto.safeParse({ workflowId: 'wf-1', field: 'unknown' }).success,
+		).toBe(false);
 	});
 
 	it('blocks a person by user id', () => {
