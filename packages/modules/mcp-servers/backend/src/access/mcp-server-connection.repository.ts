@@ -85,7 +85,7 @@ export class McpServerConnectionRepository {
 		});
 	}
 
-	/** Count of active (non-blocked) connections for each server. */
+	/** The number of people with at least one active (not blocked) client, for each server. */
 	async countActiveByServers(
 		serverIds: string[],
 		ctx: OperationContext = {},
@@ -100,7 +100,7 @@ export class McpServerConnectionRepository {
 				'block.serverId = connection.serverId AND block.userId = connection.userId',
 			)
 			.select('connection.serverId', 'serverId')
-			.addSelect('COUNT(*)', 'count')
+			.addSelect('COUNT(DISTINCT connection.userId)', 'count')
 			.where('connection.serverId IN (:...serverIds)', { serverIds })
 			.andWhere('block.userId IS NULL')
 			.groupBy('connection.serverId')
