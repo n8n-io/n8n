@@ -1,11 +1,33 @@
-import type { McpServerListTool } from '@n8n/api-types';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import userEvent from '@testing-library/user-event';
 import { screen } from '@testing-library/vue';
 
+import type { McpServerItem } from '../composables/useMcpServerItemsMenu';
 import { MCP_SERVER_VIEW } from '../mcp-servers.constants';
 import McpServerItemsPill from './McpServerItemsPill.vue';
+
+const api = vi.hoisted(() => ({ getMcpServer: vi.fn() }));
+vi.mock('../mcp-servers.api', () => api);
+
+const toast = vi.hoisted(() => ({ showError: vi.fn() }));
+vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
+
+const SERVER_ID = '0190a8d6-4a2e-7000-8000-000000000001';
+
+/** The detail route answers with these items. */
+function serveItems(tools: McpServerItem[]) {
+	api.getMcpServer.mockResolvedValue({ id: SERVER_ID, tools });
+}
+
+function renderPill(toolCount: number) {
+	return renderComponent({
+		props: {
+			server: { id: SERVER_ID, projectId: 'project-1', toolCount },
+			dataTestId: 'items-pill',
+		},
+	});
+}
 
 const push = vi.hoisted(() => vi.fn());
 const resolve = vi.hoisted(() => vi.fn(() => ({ href: '/workflow/wf-1' })));
@@ -15,7 +37,7 @@ vi.mock('vue-router', () => ({
 
 const renderComponent = createComponentRenderer(McpServerItemsPill);
 
-function makeTool(index: number, overrides: Partial<McpServerListTool> = {}): McpServerListTool {
+function makeTool(index: number, overrides: Partial<McpServerItem> = {}): McpServerItem {
 	return {
 		id: `0190a8d6-4a2e-7000-8000-00000000000${index}`,
 		kind: 'workflow',
@@ -37,7 +59,7 @@ describe('McpServerItemsPill', () => {
 		windowOpenSpy.mockRestore();
 	});
 
-	it('renders the graph-12 icon and count, and opens the grouped dropdown on click', async () => {
+	it('renders the graph-12 icon and count, and loads the grouped items on open', async () => {
 		const tools = [
 			makeTool(1, { kind: 'node', targetId: null, toolName: 'search_slack' }),
 			makeTool(2, { kind: 'workflow', targetId: 'wf-1', toolName: 'get_campaign_numbers' }),
@@ -45,22 +67,16 @@ describe('McpServerItemsPill', () => {
 			makeTool(4, { kind: 'skill', targetId: 'skill-1', toolName: 'brand_guidelines' }),
 		];
 
-		const { container } = renderComponent({
-			props: {
-				server: {
-					id: '0190a8d6-4a2e-7000-8000-000000000001',
-					projectId: 'project-1',
-					tools,
-				},
-				dataTestId: 'items-pill',
-			},
-		});
+		serveItems(tools);
+		const { container } = renderPill(4);
 
 		const trigger = screen.getByTestId('items-pill');
 		expect(trigger).toHaveTextContent('4');
 		expect(container.querySelector('[data-icon="graph-12"]')).not.toBeNull();
+		expect(api.getMcpServer).not.toHaveBeenCalled();
 
 		await userEvent.click(trigger);
+		expect(api.getMcpServer).toHaveBeenCalledWith(expect.anything(), 'project-1', SERVER_ID);
 
 		expect(await screen.findByText('Tools')).toBeInTheDocument();
 		expect(screen.getByText('search_slack')).toBeInTheDocument();
@@ -83,16 +99,8 @@ describe('McpServerItemsPill', () => {
 			makeTool(6, { toolName: 'zeta_tool' }),
 		];
 
-		renderComponent({
-			props: {
-				server: {
-					id: '0190a8d6-4a2e-7000-8000-000000000001',
-					projectId: 'project-1',
-					tools,
-				},
-				dataTestId: 'items-pill',
-			},
-		});
+		serveItems(tools);
+		renderPill(6);
 
 		await userEvent.click(screen.getByTestId('items-pill'));
 		const searchInput = await screen.findByPlaceholderText('Search...');
@@ -106,16 +114,8 @@ describe('McpServerItemsPill', () => {
 		const wf = makeTool(1, { kind: 'workflow', targetId: 'wf-1', toolName: 'get_numbers' });
 		const node = makeTool(2, { kind: 'node', targetId: null, toolName: 'search_slack' });
 
-		renderComponent({
-			props: {
-				server: {
-					id: '0190a8d6-4a2e-7000-8000-000000000001',
-					projectId: 'project-1',
-					tools: [wf, node],
-				},
-				dataTestId: 'items-pill',
-			},
-		});
+		serveItems([wf, node]);
+		renderPill(2);
 
 		await userEvent.click(screen.getByTestId('items-pill'));
 		await userEvent.click(await screen.findByText('get_numbers'));
@@ -126,8 +126,22 @@ describe('McpServerItemsPill', () => {
 		await userEvent.click(await screen.findByText('search_slack'));
 		expect(push).toHaveBeenCalledWith({
 			name: MCP_SERVER_VIEW,
-			params: { projectId: 'project-1', serverId: '0190a8d6-4a2e-7000-8000-000000000001' },
+			params: { projectId: 'project-1', serverId: SERVER_ID },
 			query: { tool: 'search_slack' },
 		});
+		// Each open loads the items again, so they are never stale.
+		expect(api.getMcpServer).toHaveBeenCalledTimes(2);
+	});
+
+	it('shows an error toast when the items do not load', async () => {
+		const failure = new Error('Forbidden');
+		api.getMcpServer.mockRejectedValue(failure);
+		renderPill(3);
+
+		await userEvent.click(screen.getByTestId('items-pill'));
+
+		await vi.waitFor(() =>
+			expect(toast.showError).toHaveBeenCalledWith(failure, 'Could not load the MCP server'),
+		);
 	});
 });

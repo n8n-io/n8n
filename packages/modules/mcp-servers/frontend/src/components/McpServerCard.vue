@@ -69,17 +69,17 @@ function onAction(action: CardAction) {
 				<div :class="$style.footer">
 					<div :class="$style.footerRow">
 						<div
-							v-if="server.tools && server.tools.length > 0"
+							v-if="server.toolCount !== null && server.toolCount > 0"
 							:class="$style.pill"
 							@click.stop.prevent
 						>
 							<McpServerItemsPill
-								:server="{ ...server, tools: server.tools }"
+								:server="{ ...server, toolCount: server.toolCount }"
 								data-test-id="mcp-server-card-items-pill"
 							/>
 						</div>
 						<N8nText
-							v-else-if="server.tools"
+							v-else-if="server.toolCount === 0"
 							size="xsmall"
 							color="text-light"
 							data-test-id="mcp-server-card-empty"

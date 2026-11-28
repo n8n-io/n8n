@@ -61,7 +61,7 @@ function server(overrides: Partial<McpServerListItem>): McpServerListItem {
 		description: 'Pipeline numbers for the sales team',
 		createdAt: '2026-11-24T10:00:00.000Z',
 		updatedAt: '2026-11-24T10:00:00.000Z',
-		tools: [],
+		toolCount: 0,
 		connectionCount: 0,
 		...overrides,
 	};
@@ -109,20 +109,7 @@ describe('McpServersListView', () => {
 	it('lists the servers of all projects on Overview with the built-in banner and no pinned card', async () => {
 		api.listMcpServers.mockResolvedValue([
 			server({
-				tools: [
-					{
-						id: '0190a8d6-4a2e-7000-8000-0000000000a1',
-						kind: 'workflow',
-						targetId: 'wf-1',
-						toolName: 'get_numbers',
-					},
-					{
-						id: '0190a8d6-4a2e-7000-8000-0000000000a2',
-						kind: 'node',
-						targetId: null,
-						toolName: 'search_slack',
-					},
-				],
+				toolCount: 2,
 				connectionCount: 3,
 			}),
 			server({ id: '0190a8d6-4a2e-7000-8000-000000000002', name: 'Support desk', description: '' }),
@@ -155,7 +142,7 @@ describe('McpServersListView', () => {
 	});
 
 	it('hides the items and the count when the user cannot read the server', async () => {
-		api.listMcpServers.mockResolvedValue([server({ tools: null, connectionCount: null })]);
+		api.listMcpServers.mockResolvedValue([server({ toolCount: null, connectionCount: null })]);
 		setUp();
 		renderComponent();
 

@@ -7,7 +7,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError } from '@n8n/errors';
-import { DataSource, In } from '@n8n/typeorm';
+import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
 import { McpServerTool } from '../entities/mcp-server-tool.entity';
@@ -23,11 +23,6 @@ export type NewWorkflowTool = {
 	toolName: string;
 	description: string;
 };
-
-export type McpServerToolSummary = Pick<
-	McpServerTool,
-	'id' | 'serverId' | 'kind' | 'targetId' | 'toolName'
->;
 
 export type McpServerToolChanges = Partial<
 	Pick<McpServerTool, 'toolName' | 'description'> & { draftSource: McpServerToolDraftSource }
@@ -55,24 +50,21 @@ export class McpServerToolRepository {
 		});
 	}
 
-	/** Summaries of every tool across the given servers, in display order. */
-	async listSummaryByServers(
+	/** The number of tools of each server. A server without tools is not in the map. */
+	async countByServers(
 		serverIds: string[],
 		ctx: OperationContext = {},
-	): Promise<Map<string, McpServerToolSummary[]>> {
+	): Promise<Map<string, number>> {
 		if (serverIds.length === 0) return new Map();
-		const rows = await this.table.managerFor(ctx).find(McpServerTool, {
-			select: ['id', 'serverId', 'kind', 'targetId', 'toolName'],
-			where: { serverId: In(serverIds) },
-			order: { position: 'ASC', createdAt: 'ASC' },
-		});
-		const byServer = new Map<string, McpServerToolSummary[]>();
-		for (const row of rows) {
-			const list = byServer.get(row.serverId) ?? [];
-			list.push(row);
-			byServer.set(row.serverId, list);
-		}
-		return byServer;
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerTool, 'tool')
+			.select('tool.serverId', 'serverId')
+			.addSelect('COUNT(*)', 'count')
+			.where('tool.serverId IN (:...serverIds)', { serverIds })
+			.groupBy('tool.serverId')
+			.getRawMany<{ serverId: string; count: string | number }>();
+		return new Map(rows.map((row) => [row.serverId, Number(row.count)]));
 	}
 
 	async findInServer(

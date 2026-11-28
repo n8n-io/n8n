@@ -1,9 +1,8 @@
-import type { McpServerListTool } from '@n8n/api-types';
 import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 
 import { MCP_SERVER_VIEW } from '../mcp-servers.constants';
-import { useMcpServerItemsMenu } from './useMcpServerItemsMenu';
+import { useMcpServerItemsMenu, type McpServerItem } from './useMcpServerItemsMenu';
 
 const push = vi.hoisted(() => vi.fn());
 const resolve = vi.hoisted(() => vi.fn(() => ({ href: '/resolved-href' })));
@@ -11,28 +10,28 @@ vi.mock('vue-router', () => ({
 	useRouter: () => ({ push, resolve }),
 }));
 
-const nodeTool: McpServerListTool = {
+const nodeTool: McpServerItem = {
 	id: '0190a8d6-4a2e-7000-8000-000000000011',
 	kind: 'node',
 	targetId: null,
 	toolName: 'search_slack',
 };
 
-const workflowTool: McpServerListTool = {
+const workflowTool: McpServerItem = {
 	id: '0190a8d6-4a2e-7000-8000-000000000012',
 	kind: 'workflow',
 	targetId: 'wf-1',
 	toolName: 'get_campaign_numbers',
 };
 
-const agentTool: McpServerListTool = {
+const agentTool: McpServerItem = {
 	id: '0190a8d6-4a2e-7000-8000-000000000013',
 	kind: 'agent',
 	targetId: 'agent-1',
 	toolName: 'support_agent',
 };
 
-const skillTool: McpServerListTool = {
+const skillTool: McpServerItem = {
 	id: '0190a8d6-4a2e-7000-8000-000000000014',
 	kind: 'skill',
 	targetId: 'skill-1',

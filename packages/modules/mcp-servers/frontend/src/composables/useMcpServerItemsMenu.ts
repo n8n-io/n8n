@@ -1,4 +1,4 @@
-import type { McpServerListItem, McpServerListTool, McpServerToolKind } from '@n8n/api-types';
+import type { McpServerListItem, McpServerToolKind, McpServerToolResponse } from '@n8n/api-types';
 import type { DropdownMenuItemProps, IconName } from '@n8n/design-system';
 import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -28,6 +28,9 @@ const KIND_CONFIG: Record<McpServerToolKind, { icon: IconName; labelKey: BaseTex
 
 const DISPLAY_ORDER: McpServerToolKind[] = ['node', 'workflow', 'agent', 'skill'];
 
+/** The fields of a server item that the pill dropdown needs. */
+export type McpServerItem = Pick<McpServerToolResponse, 'id' | 'kind' | 'targetId' | 'toolName'>;
+
 /** Building blocks for the MCP server card items dropdown, mirroring `useDependencyMenu`. */
 export function useMcpServerItemsMenu() {
 	const i18n = useI18n();
@@ -35,7 +38,7 @@ export function useMcpServerItemsMenu() {
 
 	/** Menu items grouped by kind, with a disabled header per group. Item ids are `<kind>:<id>`. */
 	function buildItemMenuItems(
-		tools: McpServerListTool[],
+		tools: McpServerItem[],
 		query = '',
 	): Array<DropdownMenuItemProps<string>> {
 		if (tools.length === 0) return [];
@@ -45,7 +48,7 @@ export function useMcpServerItemsMenu() {
 			? tools.filter((tool) => tool.toolName.toLowerCase().includes(normalizedQuery))
 			: tools;
 
-		const groups: Record<McpServerToolKind, McpServerListTool[]> = {
+		const groups: Record<McpServerToolKind, McpServerItem[]> = {
 			node: [],
 			workflow: [],
 			agent: [],
@@ -81,10 +84,7 @@ export function useMcpServerItemsMenu() {
 	}
 
 	/** Resolves a menu item id (`<kind>:<id>`) back to its tool summary. */
-	function resolveItemMenuId(
-		tools: McpServerListTool[],
-		value: string,
-	): McpServerListTool | undefined {
+	function resolveItemMenuId(tools: McpServerItem[], value: string): McpServerItem | undefined {
 		const [kind, id] = value.split(':');
 		if (!kind || !id) return undefined;
 		return tools.find((tool) => tool.kind === kind && tool.id === id);
@@ -96,7 +96,7 @@ export function useMcpServerItemsMenu() {
 	 */
 	function openServerItem(
 		server: Pick<McpServerListItem, 'id' | 'projectId'>,
-		item: McpServerListTool,
+		item: McpServerItem,
 	): void {
 		switch (item.kind) {
 			case 'workflow':

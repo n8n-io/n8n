@@ -207,7 +207,7 @@ describe('GET /projects/:projectId/mcp-servers', () => {
 		]);
 	});
 
-	it('returns each server with its tools in position order and zero connectionCount when unshared', async () => {
+	it('returns each server with its tool count and zero connectionCount when unshared', async () => {
 		const first = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
 		const empty = await createServer({ name: 'Empty server', slug: 'empty-server' });
 		const toolRepo = Container.get(DataSource).getRepository(McpServerTool);
@@ -237,31 +237,16 @@ describe('GET /projects/:projectId/mcp-servers', () => {
 		]);
 
 		const response = await ownerAgent.get(serversPath()).expect(200);
-		const byId = new Map<string, { tools: unknown[]; connectionCount: number }>(
-			response.body.data.map((row: { id: string; tools: unknown[]; connectionCount: number }) => [
+		const byId = new Map<string, { toolCount: number; connectionCount: number }>(
+			response.body.data.map((row: { id: string; toolCount: number; connectionCount: number }) => [
 				row.id,
 				row,
 			]),
 		);
 
-		expect(byId.get(first.id)).toMatchObject({
-			tools: [
-				{
-					id: '0190a8d6-4a2e-7000-8000-0000000000a1',
-					kind: 'node',
-					targetId: null,
-					toolName: 'search_slack',
-				},
-				{
-					id: '0190a8d6-4a2e-7000-8000-0000000000a2',
-					kind: 'workflow',
-					targetId: 'wf-1',
-					toolName: 'get_numbers',
-				},
-			],
-			connectionCount: 0,
-		});
-		expect(byId.get(empty.id)).toMatchObject({ tools: [], connectionCount: 0 });
+		expect(byId.get(first.id)).toMatchObject({ toolCount: 2, connectionCount: 0 });
+		expect(byId.get(first.id)).not.toHaveProperty('tools');
+		expect(byId.get(empty.id)).toMatchObject({ toolCount: 0, connectionCount: 0 });
 	});
 
 	it.each([
@@ -311,7 +296,7 @@ describe('GET /mcp-servers', () => {
 });
 
 describe('a custom project role with List and without Read', () => {
-	it('lists the servers without their items and connection count', async () => {
+	it('lists the servers without their tool count and connection count', async () => {
 		const role = await createCustomRoleWithScopeSlugs(['mcpServer:list']);
 		const listOnly = await createMember();
 		await linkUserToProject(listOnly, teamProject, role.slug as AssignableProjectRole);
@@ -334,7 +319,7 @@ describe('a custom project role with List and without Read', () => {
 
 		for (const response of [projectList, overviewList]) {
 			expect(response.body.data).toEqual([
-				expect.objectContaining({ id: server.id, tools: null, connectionCount: null }),
+				expect.objectContaining({ id: server.id, toolCount: null, connectionCount: null }),
 			]);
 		}
 		await listOnlyAgent.get(`${serversPath()}/${server.id}`).expect(403);
@@ -344,7 +329,7 @@ describe('a custom project role with List and without Read', () => {
 		expect(viewerList.body.data).toEqual([
 			expect.objectContaining({
 				id: server.id,
-				tools: [expect.objectContaining({ toolName: 'get_numbers' })],
+				toolCount: 1,
 				connectionCount: 0,
 			}),
 		]);

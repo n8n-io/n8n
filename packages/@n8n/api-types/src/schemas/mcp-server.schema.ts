@@ -125,21 +125,13 @@ export const mcpServerSchema = z.object({
 });
 export type McpServerResponse = z.infer<typeof mcpServerSchema>;
 
-/** Summary of one item in a server, for the list card pill and dropdown. */
-export const mcpServerListToolSchema = z.object({
-	id: z.string().uuid(),
-	kind: mcpServerToolKindSchema,
-	targetId: z.string().nullable(),
-	toolName: mcpServerToolNameSchema,
-});
-export type McpServerListTool = z.infer<typeof mcpServerListToolSchema>;
-
 /**
- * One server in the list, with its items and the number of people with an active connection.
- * Both fields are `null` when the user can list the servers of the project but cannot read them.
+ * One server in the list, with the number of its items and the number of people with an active
+ * connection. Both are `null` when the user can list the servers of the project but cannot read
+ * them. The items come from the detail route.
  */
 export const mcpServerListItemSchema = mcpServerSchema.extend({
-	tools: z.array(mcpServerListToolSchema).nullable(),
+	toolCount: z.number().int().nonnegative().nullable(),
 	connectionCount: z.number().int().nonnegative().nullable(),
 });
 export type McpServerListItem = z.infer<typeof mcpServerListItemSchema>;
