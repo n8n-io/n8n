@@ -29,13 +29,14 @@ const actions = computed<Array<{ value: CardAction; label: string }>>(() => [
 	{ value: 'copy-url', label: i18n.baseText('mcpServers.actions.copyUrl') },
 ]);
 
-const connectionsLabel = computed(() =>
-	props.server.connectionCount === 0
+// `null`: the user can list the servers but cannot read them, so the card hides the count.
+const connectionsLabel = computed(() => {
+	const count = props.server.connectionCount;
+	if (count === null) return '';
+	return count === 0
 		? i18n.baseText('mcpServers.card.notShared')
-		: i18n.baseText('mcpServers.card.connected', {
-				interpolate: { count: String(props.server.connectionCount) },
-			}),
-);
+		: i18n.baseText('mcpServers.card.connected', { interpolate: { count: String(count) } });
+});
 
 function onAction(action: CardAction) {
 	if (action === 'open') emit('open');
@@ -67,13 +68,31 @@ function onAction(action: CardAction) {
 			<template #footer>
 				<div :class="$style.footer">
 					<div :class="$style.footerRow">
-						<div v-if="server.tools.length > 0" :class="$style.pill" @click.stop.prevent>
-							<McpServerItemsPill :server="server" data-test-id="mcp-server-card-items-pill" />
+						<div
+							v-if="server.tools && server.tools.length > 0"
+							:class="$style.pill"
+							@click.stop.prevent
+						>
+							<McpServerItemsPill
+								:server="{ ...server, tools: server.tools }"
+								data-test-id="mcp-server-card-items-pill"
+							/>
 						</div>
-						<N8nText v-else size="xsmall" color="text-light" data-test-id="mcp-server-card-empty">
+						<N8nText
+							v-else-if="server.tools"
+							size="xsmall"
+							color="text-light"
+							data-test-id="mcp-server-card-empty"
+						>
 							{{ i18n.baseText('mcpServers.card.empty') }}
 						</N8nText>
-						<N8nText size="xsmall" color="text-light" data-test-id="mcp-server-card-connections">
+						<span v-else />
+						<N8nText
+							v-if="connectionsLabel"
+							size="xsmall"
+							color="text-light"
+							data-test-id="mcp-server-card-connections"
+						>
 							{{ connectionsLabel }}
 						</N8nText>
 					</div>

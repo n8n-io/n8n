@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { McpServerListItem } from '@n8n/api-types';
+import type { McpServerListItem, McpServerListTool } from '@n8n/api-types';
 import { N8nBadge, N8nDropdownMenu, N8nIcon, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
@@ -9,7 +9,7 @@ import { useMcpServerItemsMenu } from '../composables/useMcpServerItemsMenu';
 const MIN_ITEMS_FOR_SEARCH = 6;
 
 const props = defineProps<{
-	server: Pick<McpServerListItem, 'id' | 'projectId' | 'tools'>;
+	server: Pick<McpServerListItem, 'id' | 'projectId'> & { tools: McpServerListTool[] };
 	dataTestId?: string;
 }>();
 

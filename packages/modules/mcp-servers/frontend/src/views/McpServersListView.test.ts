@@ -154,6 +154,19 @@ describe('McpServersListView', () => {
 		);
 	});
 
+	it('hides the items and the count when the user cannot read the server', async () => {
+		api.listMcpServers.mockResolvedValue([server({ tools: null, connectionCount: null })]);
+		setUp();
+		renderComponent();
+
+		const card = await screen.findByTestId('mcp-server-card');
+
+		expect(card).toHaveTextContent('Sales tools');
+		expect(within(card).queryByTestId('mcp-server-card-items-pill')).not.toBeInTheDocument();
+		expect(within(card).queryByTestId('mcp-server-card-empty')).not.toBeInTheDocument();
+		expect(within(card).queryByTestId('mcp-server-card-connections')).not.toBeInTheDocument();
+	});
+
 	it('opens MCP settings from the banner and hides it permanently on dismiss', async () => {
 		route.params = { projectId: 'project-1' };
 		api.listMcpServers.mockResolvedValue([server({})]);

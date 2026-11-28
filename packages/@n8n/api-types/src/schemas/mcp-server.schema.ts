@@ -134,10 +134,13 @@ export const mcpServerListToolSchema = z.object({
 });
 export type McpServerListTool = z.infer<typeof mcpServerListToolSchema>;
 
-/** One server in the list, with its items and active connection count. */
+/**
+ * One server in the list, with its items and the number of people with an active connection.
+ * Both fields are `null` when the user can list the servers of the project but cannot read them.
+ */
 export const mcpServerListItemSchema = mcpServerSchema.extend({
-	tools: z.array(mcpServerListToolSchema),
-	connectionCount: z.number().int().nonnegative(),
+	tools: z.array(mcpServerListToolSchema).nullable(),
+	connectionCount: z.number().int().nonnegative().nullable(),
 });
 export type McpServerListItem = z.infer<typeof mcpServerListItemSchema>;
 

@@ -73,17 +73,26 @@ export class McpServersService {
 		return await this.withProject(server);
 	}
 
-	async list(projectId: string): Promise<McpServerListItem[]> {
+	async list(projectId: string, user: User): Promise<McpServerListItem[]> {
 		if (!(await this.servers.projectExists(projectId))) {
 			throw new NotFoundError('Project not found');
 		}
-		return await this.toListItems(await this.servers.listInProjects([projectId]));
+		const canRead = await this.projectScopeService.hasScopes(user, projectId, ['mcpServer:read']);
+		return await this.toListItems(await this.servers.listInProjects([projectId]), () => canRead);
 	}
 
 	/** The servers of each project in which the user has the scope `mcpServer:list`. */
 	async listForUser(user: User): Promise<McpServerListItem[]> {
-		const projectIds = await this.projectScopeService.getProjectIds(user, ['mcpServer:list']);
-		return await this.toListItems(await this.servers.listInProjects(projectIds));
+		const [projectIds, readableProjectIds] = await Promise.all([
+			this.projectScopeService.getProjectIds(user, ['mcpServer:list']),
+			this.projectScopeService.getProjectIds(user, ['mcpServer:read']),
+		]);
+		// `null` means a global scope: the user can read the servers of every project.
+		const readable = readableProjectIds === null ? null : new Set(readableProjectIds);
+		return await this.toListItems(
+			await this.servers.listInProjects(projectIds),
+			(projectId) => readable === null || readable.has(projectId),
+		);
 	}
 
 	async get(projectId: string, serverId: string): Promise<McpServerResponse> {
@@ -150,23 +159,37 @@ export class McpServersService {
 		return rows.map(({ server, project }) => toResponse(server, project));
 	}
 
-	private async toListItems(servers: McpServer[]): Promise<McpServerListItem[]> {
+	/**
+	 * The items and the connection count need `mcpServer:read`, as on the detail route. A custom
+	 * role can grant `mcpServer:list` without it: such a user gets `null` for both fields.
+	 */
+	private async toListItems(
+		servers: McpServer[],
+		canRead: (projectId: string) => boolean,
+	): Promise<McpServerListItem[]> {
 		if (servers.length === 0) return [];
-		const serverIds = servers.map((server) => server.id);
+		const readableIds = servers
+			.filter((server) => canRead(server.projectId))
+			.map((server) => server.id);
 		const [rows, toolsByServer, connectionsByServer] = await Promise.all([
 			this.servers.withProjects(servers),
-			this.tools.listSummaryByServers(serverIds),
-			this.connections.countActiveByServers(serverIds),
+			this.tools.listSummaryByServers(readableIds),
+			this.connections.countActiveByServers(readableIds),
 		]);
-		return rows.map(({ server, project }) => ({
-			...toResponse(server, project),
-			tools: (toolsByServer.get(server.id) ?? []).map(({ id, kind, targetId, toolName }) => ({
-				id,
-				kind,
-				targetId,
-				toolName,
-			})),
-			connectionCount: connectionsByServer.get(server.id) ?? 0,
-		}));
+		return rows.map(({ server, project }) => {
+			const readable = canRead(server.projectId);
+			return {
+				...toResponse(server, project),
+				tools: readable
+					? (toolsByServer.get(server.id) ?? []).map(({ id, kind, targetId, toolName }) => ({
+							id,
+							kind,
+							targetId,
+							toolName,
+						}))
+					: null,
+				connectionCount: readable ? (connectionsByServer.get(server.id) ?? 0) : null,
+			};
+		});
 	}
 }

@@ -13,6 +13,7 @@ import type { AssignableProjectRole } from '@n8n/permissions';
 import { DataSource } from '@n8n/typeorm';
 import type { MockInstance } from 'vitest';
 
+import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createAdmin, createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
@@ -306,6 +307,47 @@ describe('GET /mcp-servers', () => {
 		expect(await ids(testServer.authAgentFor(admin))).toEqual(
 			[own.id, hidden.id, mine.body.data.id].sort(),
 		);
+	});
+});
+
+describe('a custom project role with List and without Read', () => {
+	it('lists the servers without their items and connection count', async () => {
+		const role = await createCustomRoleWithScopeSlugs(['mcpServer:list']);
+		const listOnly = await createMember();
+		await linkUserToProject(listOnly, teamProject, role.slug as AssignableProjectRole);
+		const listOnlyAgent = testServer.authAgentFor(listOnly);
+		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
+		await Container.get(DataSource).getRepository(McpServerTool).insert({
+			id: '0190a8d6-4a2e-7000-8000-0000000000b1',
+			serverId: server.id,
+			kind: 'workflow',
+			targetId: 'wf-1',
+			toolName: 'get_numbers',
+			description: 'Gets numbers',
+			draftSource: 'defaults',
+			toolData: null,
+			position: 0,
+		});
+
+		const projectList = await listOnlyAgent.get(serversPath()).expect(200);
+		const overviewList = await listOnlyAgent.get('/mcp-servers').expect(200);
+
+		for (const response of [projectList, overviewList]) {
+			expect(response.body.data).toEqual([
+				expect.objectContaining({ id: server.id, tools: null, connectionCount: null }),
+			]);
+		}
+		await listOnlyAgent.get(`${serversPath()}/${server.id}`).expect(403);
+
+		// A built-in role with Read still gets both fields.
+		const viewerList = await agentFor('project:viewer').get(serversPath()).expect(200);
+		expect(viewerList.body.data).toEqual([
+			expect.objectContaining({
+				id: server.id,
+				tools: [expect.objectContaining({ toolName: 'get_numbers' })],
+				connectionCount: 0,
+			}),
+		]);
 	});
 });
 
