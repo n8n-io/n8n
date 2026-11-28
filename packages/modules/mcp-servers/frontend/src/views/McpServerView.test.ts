@@ -199,15 +199,99 @@ describe('McpServerView', () => {
 	});
 
 	describe('artifact mode', () => {
+		// Another project than the route ever had: the thread route has no project or server.
+		const ARTIFACT_PROJECT = 'project-artifact';
 		const artifactProps = {
 			artifactMode: true,
-			artifactProjectId: 'project-1',
+			artifactProjectId: ARTIFACT_PROJECT,
 			artifactServerId: server.id,
 		};
+		const routeParams = { ...route.params };
+
+		beforeEach(() => {
+			route.name = 'InstanceAiThread';
+			liveRoute.current!.params = { threadId: 'thread-1' } as unknown as typeof route.params;
+			api.getMcpServer.mockResolvedValue({ ...server, projectId: ARTIFACT_PROJECT });
+		});
+
+		afterEach(() => {
+			liveRoute.current!.params = { ...routeParams };
+		});
+
+		/** The scopes apply in the artifact project only. */
+		function provideArtifactScopes(scopes: Scope[]) {
+			capabilityRegistry.provide(capabilities.projectPermissions, {
+				scopesFor: (projectId: string) => (projectId === ARTIFACT_PROJECT ? scopes : []),
+				isReadOnly: () => false,
+			});
+		}
+
+		async function renderArtifact(scopes: Scope[] = BUILDER) {
+			provideArtifactScopes(scopes);
+			const result = renderComponent({ props: artifactProps });
+			await screen.findByTestId('mcp-server-name');
+			return result;
+		}
+
+		it('loads the server and its connections from the artifact props, not from the route', async () => {
+			provideAssistant();
+			await renderArtifact();
+
+			expect(api.getMcpServer).toHaveBeenCalledWith(expect.anything(), ARTIFACT_PROJECT, server.id);
+			await waitFor(() =>
+				expect(api.listMcpServerConnections).toHaveBeenCalledWith(
+					expect.anything(),
+					ARTIFACT_PROJECT,
+					server.id,
+				),
+			);
+		});
+
+		it('offers Delete only with mcpServer:delete in the artifact project', async () => {
+			provideAssistant();
+			await renderArtifact(['mcpServer:read', 'mcpServer:list', 'mcpServer:update']);
+
+			await userEvent.click(screen.getByTestId('mcp-server-menu').querySelector('button')!);
+
+			expect(await screen.findByText('Rename')).toBeInTheDocument();
+			expect(screen.queryByText('Delete')).not.toBeInTheDocument();
+		});
+
+		it.each([
+			['offers', BUILDER, true],
+			['does not offer', VIEWER, false],
+		])(
+			'%s Block on the Access tab by the scopes in the artifact project',
+			async (_, scopes, shown) => {
+				const usedAt = '2026-11-24T10:00:00.000Z';
+				api.listMcpServerConnections.mockResolvedValue({
+					connections: [
+						{
+							userId: 'user-1',
+							firstName: 'Tom',
+							lastName: 'Becker',
+							email: 'tom@acme.com',
+							oauthClientId: 'cursor',
+							clientName: 'Cursor',
+							firstUsedAt: usedAt,
+							lastUsedAt: usedAt,
+						},
+					],
+					blocks: [],
+				});
+				provideAssistant();
+				await renderArtifact(scopes);
+
+				await userEvent.click(await screen.findByText('Access 1'));
+
+				expect(screen.getByTestId('mcp-server-connection-person')).toBeInTheDocument();
+				expect(screen.queryByTestId('mcp-server-connection-block') !== null).toBe(shown);
+			},
+		);
 
 		it('hides breadcrumbs and Assistant hand-off controls', async () => {
 			provideAssistant();
-			await renderPage(BUILDER, false, artifactProps);
+			await renderArtifact();
 
 			expect(screen.queryByTestId('mcp-server-breadcrumbs')).not.toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-server-assistant-button')).not.toBeInTheDocument();
@@ -216,7 +300,7 @@ describe('McpServerView', () => {
 
 		it('switches between Build and Access locally without changing the route', async () => {
 			provideAssistant();
-			await renderPage(BUILDER, false, artifactProps);
+			await renderArtifact();
 
 			expect(screen.getByTestId('mcp-server-contents')).toBeInTheDocument();
 			await userEvent.click(await screen.findByText('Access 0'));
@@ -231,10 +315,7 @@ describe('McpServerView', () => {
 
 		it('refreshes the server and tools in place when refresh() is called, and emits deleted on 404', async () => {
 			provideAssistant();
-			capabilityRegistry.provide(capabilities.projectPermissions, {
-				scopesFor: () => BUILDER,
-				isReadOnly: () => false,
-			});
+			provideArtifactScopes(BUILDER);
 			const onDeleted = vi.fn();
 			const Host = defineComponent({
 				components: { McpServerView },
@@ -245,7 +326,7 @@ describe('McpServerView', () => {
 					<McpServerView
 						ref="view"
 						artifact-mode
-						artifact-project-id="project-1"
+						artifact-project-id="${ARTIFACT_PROJECT}"
 						artifact-server-id="${server.id}"
 						@deleted="onDeleted"
 					/>
@@ -288,7 +369,7 @@ describe('McpServerView', () => {
 
 		it('emits deleted instead of routing when deleting a server', async () => {
 			provideAssistant();
-			const { emitted } = await renderPage(BUILDER, false, artifactProps);
+			const { emitted } = await renderArtifact();
 
 			await openMenuItem('Delete');
 			const dialog = await screen.findByRole('dialog');
@@ -300,7 +381,7 @@ describe('McpServerView', () => {
 
 		it('emits the server name after the load and after a rename', async () => {
 			provideAssistant();
-			const { emitted } = await renderPage(BUILDER, false, artifactProps);
+			const { emitted } = await renderArtifact();
 			await waitFor(() => expect(emitted('nameChange')).toEqual([[server.name]]));
 
 			await openMenuItem('Rename');
