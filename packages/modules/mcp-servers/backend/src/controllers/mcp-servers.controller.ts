@@ -59,6 +59,18 @@ export class McpServersController {
 		return await this.service.slugAvailability(query.slug);
 	}
 
+	/** Slug check for renaming an existing server, gated by `update` instead of `create`. */
+	@Get('/:serverId/slug-available')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.update)
+	async serverSlugAvailable(
+		_req: ServerRequest,
+		_res: unknown,
+		@Query query: McpServerSlugQueryDto,
+	) {
+		await this.flagGate.assertEnabled();
+		return await this.service.slugAvailability(query.slug);
+	}
+
 	/** One server with its tools. Each tool says if it is broken, and why. */
 	@Get('/:serverId')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.read)

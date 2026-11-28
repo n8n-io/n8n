@@ -189,6 +189,24 @@ describe('GET /projects/:projectId/mcp-servers/slug-available', () => {
 	it('refuses an invalid slug', async () => {
 		expect((await check('Not A Slug')).status).toBe(400);
 	});
+
+	it('lets a custom role with update (and no create) check slugs on the server route', async () => {
+		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
+		const role = await createCustomRoleWithScopeSlugs(['mcpServer:update']);
+		const updateOnly = await createMember();
+		await linkUserToProject(updateOnly, teamProject, role.slug as AssignableProjectRole);
+		const updateOnlyAgent = testServer.authAgentFor(updateOnly);
+
+		await updateOnlyAgent
+			.get(`${serversPath()}/slug-available`)
+			.query({ slug: 'free-slug' })
+			.expect(403);
+		const response = await updateOnlyAgent
+			.get(`${serversPath()}/${server.id}/slug-available`)
+			.query({ slug: 'free-slug' })
+			.expect(200);
+		expect(response.body.data).toEqual({ available: true, reason: null });
+	});
 });
 
 describe('GET /projects/:projectId/mcp-servers', () => {
@@ -580,6 +598,7 @@ describe('with the flag off', () => {
 		await ownerAgent.get(serversPath()).expect(404);
 		await ownerAgent.post(serversPath()).send({ name: 'X', slug: 'x' }).expect(404);
 		await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'x' }).expect(404);
+		await ownerAgent.get(`${path}/slug-available`).query({ slug: 'x' }).expect(404);
 		await ownerAgent.get(path).expect(404);
 		await ownerAgent.patch(path).send({ name: 'X' }).expect(404);
 		await ownerAgent.delete(path).expect(404);

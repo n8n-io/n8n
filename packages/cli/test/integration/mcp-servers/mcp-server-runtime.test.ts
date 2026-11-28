@@ -18,6 +18,7 @@ import {
 import {
 	McpServersConfig,
 	OAuthClientNamePort,
+	RefreshTokenPort,
 	WorkflowToolPort,
 	type WorkflowToolRunResult,
 } from '@n8n/backend-module-mcp-servers';
@@ -733,5 +734,38 @@ describe('Custom MCP server URL change', () => {
 
 		expect(await findMcpServerConnections(serverId)).toEqual([]);
 		expect(emit).not.toHaveBeenCalledWith('mcp-server-connected', expect.anything());
+	});
+
+	it('revokes old refresh tokens when a URL change is retried after a token-revocation failure', async () => {
+		const oldSlug = serverSlug;
+		const newSlug = `renamed-${uuidv7().slice(-8)}`;
+		await tokenFor(member, resourceUrl(oldSlug));
+		const ds = Container.get(DataSource);
+		expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
+			1,
+		);
+
+		vi.spyOn(Container.get(RefreshTokenPort), 'deleteForResource').mockRejectedValueOnce(
+			new Error('transient token store failure'),
+		);
+
+		await testServer
+			.authAgentFor(member)
+			.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+			.send({ slug: newSlug })
+			.expect(500);
+		expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
+			1,
+		);
+
+		// Retrying the same slug finishes revoking tokens on the reserved old URL.
+		await testServer
+			.authAgentFor(member)
+			.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+			.send({ slug: newSlug })
+			.expect(200);
+		expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
+			0,
+		);
 	});
 });

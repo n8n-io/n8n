@@ -7,6 +7,7 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ConflictError } from '@n8n/errors';
 import { DataSource, In, IsNull } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
@@ -76,6 +77,36 @@ export class McpServerRepository {
 		return await this.table
 			.managerFor(ctx)
 			.findOneBy(McpServer, { id: serverId, projectId, deletedAt: IsNull() });
+	}
+
+	/** Reads a server row and locks it for update on Postgres so concurrent URL changes serialize. */
+	async findInProjectForUpdate(
+		projectId: string,
+		serverId: string,
+		ctx: OperationContext = {},
+	): Promise<McpServer | null> {
+		const manager = this.table.managerFor(ctx);
+		const query = manager
+			.createQueryBuilder(McpServer, 'server')
+			.where(
+				'server.id = :serverId AND server.projectId = :projectId AND server.deletedAt IS NULL',
+				{
+					serverId,
+					projectId,
+				},
+			);
+		if (manager.connection.options.type === 'postgres') {
+			query.setLock('pessimistic_write');
+		}
+		return await query.getOne();
+	}
+
+	async listReservedSlugs(serverId: string, ctx: OperationContext = {}): Promise<string[]> {
+		const rows = await this.table.managerFor(ctx).find(McpServerReservedSlug, {
+			select: ['slug'],
+			where: { serverId },
+		});
+		return rows.map((row) => row.slug);
 	}
 
 	/** The server that serves this URL slug. A deleted server serves nothing. */
@@ -170,7 +201,15 @@ export class McpServerRepository {
 				}
 				throw error;
 			}
-			if (!affected) return null;
+			if (!affected) {
+				// If the server still exists, another request changed its slug concurrently.
+				if (await manager.existsBy(McpServer, { id: serverId, projectId, deletedAt: IsNull() })) {
+					throw new ConflictError(
+						'The URL of this MCP server changed at the same time. Reload and try again.',
+					);
+				}
+				return null;
+			}
 			if (await manager.existsBy(McpServerReservedSlug, { slug: newSlug })) {
 				throw new McpServerUrlReservedError();
 			}
