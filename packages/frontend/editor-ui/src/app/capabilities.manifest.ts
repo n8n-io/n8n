@@ -218,12 +218,14 @@ const createSampleSubworkflow: CreateSampleSubworkflow = async ({
 		import('@/app/constants/samples'),
 		import('@/app/constants/workflows'),
 	]);
-	const matchingCount = existingNames.filter((name) =>
-		name.startsWith(DEFAULT_NEW_WORKFLOW_NAME),
-	).length;
+	const takenNames = new Set(existingNames);
+	let suffix = 1;
+	while (takenNames.has(`${DEFAULT_NEW_WORKFLOW_NAME} ${suffix}`)) {
+		suffix += 1;
+	}
 	const workflow = await useWorkflowsStore().createNewWorkflow({
 		...SAMPLE_SUBWORKFLOW_WORKFLOW,
-		name: `${DEFAULT_NEW_WORKFLOW_NAME} ${matchingCount + 1}`,
+		name: `${DEFAULT_NEW_WORKFLOW_NAME} ${suffix}`,
 		projectId,
 	});
 	return {

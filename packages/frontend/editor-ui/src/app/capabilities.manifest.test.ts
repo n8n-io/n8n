@@ -512,5 +512,27 @@ describe('registerShellCapabilities', () => {
 				triggerNodeId: SAMPLE_SUBWORKFLOW_TRIGGER_ID,
 			});
 		});
+
+		it('picks the first unused suffix when existing workflow names have gaps', async () => {
+			registerShellCapabilities();
+			const { useWorkflowsStore } = await import('@/app/stores/workflows.store');
+			const { SAMPLE_SUBWORKFLOW_WORKFLOW } = await import('@/app/constants/samples');
+			const workflowsStore = mockedStore(useWorkflowsStore);
+			workflowsStore.createNewWorkflow.mockResolvedValue({
+				id: 'wf-gap',
+				name: 'My workflow 2',
+			} as Awaited<ReturnType<typeof workflowsStore.createNewWorkflow>>);
+
+			await capabilityRegistry.use(capabilities.createSampleSubworkflow)({
+				projectId: 'project-1',
+				existingNames: ['My workflow 1', 'My workflow 3'],
+			});
+
+			expect(workflowsStore.createNewWorkflow).toHaveBeenCalledWith({
+				...SAMPLE_SUBWORKFLOW_WORKFLOW,
+				name: 'My workflow 2',
+				projectId: 'project-1',
+			});
+		});
 	});
 });
