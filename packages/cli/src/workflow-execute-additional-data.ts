@@ -196,8 +196,10 @@ async function fetchWorkflowData(
 	}
 
 	if (workflowInfo.id !== undefined) {
+		const workflowId = normalizeWorkflowId(workflowInfo.id, parentWorkflowId);
+
 		const workflowFromDb = await Container.get(WorkflowRepository).get(
-			{ id: workflowInfo.id },
+			{ id: workflowId },
 			{ relations: ['activeVersion', 'tags'] },
 		);
 

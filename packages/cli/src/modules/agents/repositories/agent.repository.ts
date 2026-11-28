@@ -95,7 +95,44 @@ export class AgentRepository extends BaseRepository<Agent> {
 		private readonly folderRepository: FolderRepository,
 		private readonly serviceAccountRepository: ServiceAccountRepository,
 	) {
-		super(Agent, dataSource.manager, transactionRunner);
+		super(Agent, dataSource.manager, transactions);
+	}
+
+	async removeAfterApprovalCleanup(
+		id: string,
+		projectId: string,
+		ctx: OperationContext = {},
+	): Promise<void> {
+		await this.transactions.run(ctx, async (ctx) => {
+			const manager = this.managerFor(ctx);
+			// SQLite needs a write before the read. Preserve the authored revision timestamp.
+			await manager.update(
+				Agent,
+				{ id, projectId, scope: projectScope },
+				{ updatedAt: () => '"updatedAt"' },
+			);
+			const agent = await manager.findOne(Agent, {
+				where: { id, projectId, scope: projectScope },
+				lock:
+					manager.connection.options.type === 'postgres'
+						? { mode: 'pessimistic_write' }
+						: undefined,
+			});
+			if (!agent) return;
+			if (
+				agent.approvalWorkflowId ||
+				(await manager.existsBy(AgentBackgroundJob, {
+					parentAgentId: id,
+					kind: 'approval',
+					notifiedAt: IsNull(),
+				}))
+			)
+				throw new ConflictError(
+					'An Agent approval started during cleanup. Stop its session and retry deletion.',
+				);
+			// The row lock also serializes new job references with the final delete.
+			await manager.remove(agent);
+		});
 	}
 
 	/**

@@ -5,6 +5,10 @@ ARG N8N_VERSION=snapshot
 # `docker buildx bake`, not plain `docker build`.
 ARG BUILDER_IMAGE
 ARG RUNTIME_IMAGE
+ARG ENABLE_POINTER_COMPRESSION=false
+
+# Clean source of our compiled Node binaries before build tools are installed.
+FROM ${BUILDER_IMAGE} AS node-source
 
 # The runtime base has no compiler, so this stage supplies one.
 FROM node-source AS toolchain

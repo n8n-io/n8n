@@ -3184,7 +3184,9 @@ export class WorkflowExecute {
 							errorItems.push({
 								...item,
 								json: {
-									...pairedInputItem.json,
+									// The data proxy of a scripting node returns nested values as
+									// proxies. Run data must hold plain values.
+									...toPlainData(pairedInputItem.json),
 									...item.json,
 								},
 							});

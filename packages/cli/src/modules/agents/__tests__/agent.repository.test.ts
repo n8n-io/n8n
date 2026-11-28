@@ -3,6 +3,7 @@ import type { AgentIntegrationConfig } from '@n8n/api-types';
 import {
 	AgentTagMapping,
 	LIKE_ESCAPE_CLAUSE,
+	type FolderRepository,
 	type ServiceAccountRepository,
 	type TransactionRunner,
 } from '@n8n/db';

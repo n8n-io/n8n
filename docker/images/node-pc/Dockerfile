@@ -125,21 +125,3 @@ FROM base AS dev
 # up this build's defines (e.g. pointer compression), never against downloaded
 # stock headers.
 ENV npm_config_nodedir=/usr/local
-
-# ---------------------------------------------------------------------------
-
-# RUNTIME_IMAGE (an `n8nio/base`), with our compiled Node in place of the
-# stock node, npm and npx.
-FROM ${RUNTIME_IMAGE} AS runtime
-ARG ENABLE_POINTER_COMPRESSION
-
-RUN rm -f /usr/bin/node /usr/bin/nodejs /usr/bin/npm /usr/bin/npx /usr/local/bin/node
-COPY --from=builder /node-install/usr/local /usr/local
-COPY docker/images/node-pc/check-v8-patches.js /tmp/check-v8-patches.js
-RUN node --version \
-    && node /tmp/check-v8-patches.js && rm /tmp/check-v8-patches.js
-
-# The compiled build lives at /usr/local/bin, which is what the cloud launch
-# and AppArmor profile expect. Keep the stock /usr/bin path working for
-# anything that references it.
-RUN ln -sf /usr/local/bin/node /usr/bin/node

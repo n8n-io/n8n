@@ -2251,8 +2251,10 @@ describe('WorkflowExecuteAdditionalData', () => {
 			await expect(promise).rejects.toThrow('Workflow is not active and cannot be executed.');
 		});
 
-		it('should throw error when workflow does not exist', async () => {
-			workflowRepository.get.mockResolvedValue(null);
+		// Regression test for CET-178: a missing sub-workflow is a user error, so it
+		// must throw a non-reportable UserError that names the workflow ID.
+		it('should throw a UserError naming the workflow ID when workflow does not exist', async () => {
+			workflowRepository.get.mockResolvedValueOnce(null);
 
 			const promise = getPublishedWorkflowData({ id: 'non-existent' }, 'parent-workflow-id');
 

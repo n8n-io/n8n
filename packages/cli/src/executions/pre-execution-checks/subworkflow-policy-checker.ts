@@ -102,16 +102,6 @@ export class SubworkflowPolicyChecker {
 		const { policy, subworkflowProject } = denial;
 		const { id: subworkflowId } = subworkflow;
 
-		if (!subworkflowId) return;
-
-		const policy = this.findPolicy(subworkflow);
-
-		if (policy === 'any') return;
-
-		const subworkflowProject = await this.ownershipService.getWorkflowProjectCached(subworkflowId);
-
-		if (policy === 'workflowsFromSameOwner' && parentProjectId === subworkflowProject.id) return;
-
 		this.logDenial({ parentProjectId, subworkflowId, policy });
 
 		const errorDetails = await this.errorDetails(subworkflowProject, subworkflowId, userId);

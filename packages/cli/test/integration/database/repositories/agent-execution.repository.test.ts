@@ -17,6 +17,8 @@ import {
 	ServiceAccountRepository,
 	SettingsRepository,
 	UserRepository,
+	type AgentExecutionStatisticsRepository,
+	type FolderRepository,
 	type OperationContext,
 	type User,
 } from '@n8n/db';

@@ -753,7 +753,6 @@ it.each(['project', 'instance'])(
 		});
 		await service.promote(environments.promote.id, owner, {
 			commitMessage: 'Source edit',
-			canExportVariableValues: true,
 		});
 		// The destination still runs the previous content under a version of its own.
 		await workflows.update(workflow.id, { versionId: 'destination-version', nodes: [] });
