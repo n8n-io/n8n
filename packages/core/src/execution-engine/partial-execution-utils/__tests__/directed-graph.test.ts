@@ -177,6 +177,59 @@ describe('DirectedGraph', () => {
 			expect(stronglyConnectedComponents).toContainEqual(new Set([trigger]));
 			expect(stronglyConnectedComponents).toContainEqual(new Set([node, loop]));
 		});
+
+		// ┌─────┐    ┌─────┐    ┌─────┐
+		// │node1├───►│node2├───►│node3│
+		// └─────┘    └──┬──┘    └──┬──┘
+		//    ▲          │  ▲       │
+		//    └──────────┘  └───────┘
+		test('find strongly connected components with overlapping cycles', () => {
+			// ARRANGE
+			const node1 = createNodeData({ name: 'Node1' });
+			const node2 = createNodeData({ name: 'Node2' });
+			const node3 = createNodeData({ name: 'Node3' });
+			const graph = new DirectedGraph()
+				.addNodes(node1, node2, node3)
+				.addConnections(
+					{ from: node1, to: node2 },
+					{ from: node2, to: node3 },
+					{ from: node2, to: node1 },
+					{ from: node3, to: node2 },
+				);
+
+			// ACT
+			const stronglyConnectedComponents = graph.getStronglyConnectedComponents();
+
+			// ASSERT
+			expect(stronglyConnectedComponents).toEqual([new Set([node1, node2, node3])]);
+		});
+
+		// ┌─────┐  main  ┌─────┐  main  ┌─────┐
+		// │node1├───────►│node2├───────►│node3│
+		// └──▲──┘        └──┬──┘        └─────┘
+		//    │   ai_tool    │
+		//    └──────────────┘
+		test('find strongly connected components when a node has multiple connection types', () => {
+			// ARRANGE
+			const node1 = createNodeData({ name: 'Node1' });
+			const node2 = createNodeData({ name: 'Node2' });
+			const node3 = createNodeData({ name: 'Node3' });
+			const graph = new DirectedGraph()
+				.addNodes(node1, node2, node3)
+				.addConnections(
+					{ from: node1, to: node2, type: NodeConnectionTypes.Main },
+					{ from: node2, to: node3, type: NodeConnectionTypes.Main },
+					{ from: node2, to: node1, type: NodeConnectionTypes.AiTool },
+				);
+
+			// ACT
+			const stronglyConnectedComponents = graph.getStronglyConnectedComponents();
+
+			// ASSERT
+			expect(stronglyConnectedComponents).toHaveLength(2);
+			expect(stronglyConnectedComponents).toContainEqual(new Set([node1, node2]));
+			expect(stronglyConnectedComponents).toContainEqual(new Set([node3]));
+		});
 	});
 
 	describe('depthFirstSearch', () => {
