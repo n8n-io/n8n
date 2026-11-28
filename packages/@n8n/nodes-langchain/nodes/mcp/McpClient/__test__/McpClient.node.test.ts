@@ -893,7 +893,7 @@ describe('McpClient', () => {
 				content: [{ type: 'text', text: 'ok' }],
 			});
 
-			const result = await runV12({ operation: 'executeTool' });
+			const result = await runV12({ operation: 'executeTool' }, 1.2);
 
 			expect(client.callTool).toHaveBeenCalledWith(
 				{ name: 'get_weather', arguments: { location: 'Berlin' } },
@@ -985,7 +985,7 @@ describe('McpClient', () => {
 			expect(result).toEqual([
 				[
 					{
-						json: { uri: 'mem://a', contents: [{ uri: 'mem://a', text: { a: 1 } }] },
+						json: { uri: 'mem://a', contents: [{ uri: 'mem://a', text: '{"a":1}' }] },
 						pairedItem: { item: 0 },
 					},
 				],

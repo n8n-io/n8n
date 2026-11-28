@@ -603,10 +603,10 @@ describe('utils', () => {
 			expect(mapCapabilityError(node, 0, 'resources', 'resources/list', error)).toBe(error);
 		});
 
-		it('wraps a non-Error value', () => {
+		it('wraps a non-Error value in a NodeOperationError', () => {
 			const mapped = mapCapabilityError(node, 0, 'resources', 'resources/list', 'boom');
 
-			expect(mapped).toBeInstanceOf(Error);
+			expect(mapped).toBeInstanceOf(NodeOperationError);
 			expect(mapped.message).toBe('boom');
 		});
 	});

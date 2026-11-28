@@ -425,7 +425,11 @@ export function mapCapabilityError(
 		);
 	}
 
-	return error instanceof Error ? error : new Error(String(error));
+	if (error instanceof Error) {
+		return error;
+	}
+
+	return new NodeOperationError(node, String(error), { itemIndex });
 }
 
 /**

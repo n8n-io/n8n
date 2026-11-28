@@ -45,10 +45,7 @@ async function convertResourceContents(
 
 	for (const entry of contents) {
 		if ('text' in entry) {
-			converted.push({
-				...entry,
-				text: jsonParse(entry.text, { fallbackValue: entry.text }),
-			});
+			converted.push({ ...entry });
 			continue;
 		}
 
@@ -330,7 +327,7 @@ export class McpClient implements INodeType {
 						type: 'boolean',
 						default: true,
 						description:
-							'Whether to convert images and audio to binary data. If false, images and audio will be returned as base64 encoded strings.',
+							'Whether to convert binary content (images, audio, and resource blobs) to binary data. If false, it will be returned as base64 encoded strings.',
 					},
 					{
 						displayName: 'Timeout',
@@ -617,7 +614,7 @@ export class McpClient implements INodeType {
 						type: 'boolean',
 						default: true,
 						description:
-							'Whether to convert images and audio to binary data. If false, images and audio will be returned as base64 encoded strings.',
+							'Whether to convert binary content (images, audio, and resource blobs) to binary data. If false, it will be returned as base64 encoded strings.',
 						// Collection-scoped conditions need the `/` prefix to reference root parameters.
 						displayOptions: {
 							show: {
@@ -704,7 +701,7 @@ export class McpClient implements INodeType {
 									arguments: parameters,
 								},
 								undefined,
-								requestOptions,
+								node.typeVersion >= 1.2 ? requestOptions : { timeout: requestOptions.timeout },
 							)) as CallToolResult;
 
 							if (node.typeVersion >= 1.1 && result.isError) {
@@ -782,6 +779,12 @@ export class McpClient implements INodeType {
 							const items = truncated
 								? resources.map((resource) => ({ ...resource, truncated: true }))
 								: resources;
+							if (truncated) {
+								this.addExecutionHints({
+									message:
+										'The list is incomplete: the MCP server returned more pages than the node reads.',
+								});
+							}
 							returnData.push(
 								...this.helpers.returnJsonArray(items).map((item) => ({
 									...item,
@@ -809,6 +812,12 @@ export class McpClient implements INodeType {
 							const items = truncated
 								? resourceTemplates.map((template) => ({ ...template, truncated: true }))
 								: resourceTemplates;
+							if (truncated) {
+								this.addExecutionHints({
+									message:
+										'The list is incomplete: the MCP server returned more pages than the node reads.',
+								});
+							}
 							returnData.push(
 								...this.helpers.returnJsonArray(items).map((item) => ({
 									...item,
@@ -830,6 +839,12 @@ export class McpClient implements INodeType {
 							const items = truncated
 								? prompts.map((prompt) => ({ ...prompt, truncated: true }))
 								: prompts;
+							if (truncated) {
+								this.addExecutionHints({
+									message:
+										'The list is incomplete: the MCP server returned more pages than the node reads.',
+								});
+							}
 							returnData.push(
 								...this.helpers.returnJsonArray(items).map((item) => ({
 									...item,
