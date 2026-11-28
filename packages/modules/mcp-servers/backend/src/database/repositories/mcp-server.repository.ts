@@ -101,14 +101,6 @@ export class McpServerRepository {
 		return await query.getOne();
 	}
 
-	async listReservedSlugs(serverId: string, ctx: OperationContext = {}): Promise<string[]> {
-		const rows = await this.table.managerFor(ctx).find(McpServerReservedSlug, {
-			select: ['slug'],
-			where: { serverId },
-		});
-		return rows.map((row) => row.slug);
-	}
-
 	/** The server that serves this URL slug. A deleted server serves nothing. */
 	async findBySlug(slug: string, ctx: OperationContext = {}): Promise<McpServer | null> {
 		return await this.table.managerFor(ctx).findOneBy(McpServer, { slug, deletedAt: IsNull() });

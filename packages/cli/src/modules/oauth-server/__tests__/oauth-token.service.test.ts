@@ -788,6 +788,17 @@ describe('OAuthTokenService', () => {
 				count: 0,
 			});
 		});
+
+		it('forwards the operation context when provided', async () => {
+			const ctx = {};
+			refreshTokenRepository.deleteByResource.mockResolvedValue(1);
+
+			await expect(service.revokeRefreshTokensForResource(resource, undefined, ctx)).resolves.toBe(
+				1,
+			);
+
+			expect(refreshTokenRepository.deleteByResource).toHaveBeenCalledWith(resource, ctx);
+		});
 	});
 
 	describe('getAllowedAudiences', () => {

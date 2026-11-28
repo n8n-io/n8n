@@ -27,6 +27,7 @@ import {
 	createMcpServer,
 	createMcpServerBlock,
 	createMcpServerTool,
+	findMcpServer,
 	findMcpServerConnection,
 	findMcpServerConnections,
 	softDeleteMcpServer,
@@ -834,36 +835,73 @@ describe('Custom MCP server URL change', () => {
 		expect(emit).not.toHaveBeenCalledWith('mcp-server-connected', expect.anything());
 	});
 
-	it('revokes old refresh tokens when a URL change is retried after a token-revocation failure', async () => {
-		const oldSlug = serverSlug;
-		const newSlug = `renamed-${uuidv7().slice(-8)}`;
-		await tokenFor(member, resourceUrl(oldSlug));
-		const ds = Container.get(DataSource);
-		expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
-			1,
-		);
+	it.each([
+		['old URL', 1],
+		['new URL', 2],
+	] as const)(
+		'rolls back the URL change when revoking %s tokens fails, and succeeds cleanly on retry',
+		async (_label, failingCall) => {
+			const oldSlug = serverSlug;
+			const newSlug = `renamed-${uuidv7().slice(-8)}`;
+			await tokenFor(member, resourceUrl(oldSlug));
+			await tokenFor(member, resourceUrl(newSlug));
+			const ds = Container.get(DataSource);
+			const emit = vi.spyOn(Container.get(EventService), 'emit');
+			const refreshTokens = Container.get(RefreshTokenPort);
+			const realDelete = refreshTokens.deleteForResource.bind(refreshTokens);
+			let calls = 0;
+			const spy = vi
+				.spyOn(refreshTokens, 'deleteForResource')
+				.mockImplementation(async (resource, ctx) => {
+					calls += 1;
+					if (calls === failingCall) {
+						throw new Error('transient token store failure');
+					}
+					return await realDelete(resource, ctx);
+				});
 
-		vi.spyOn(Container.get(RefreshTokenPort), 'deleteForResource').mockRejectedValueOnce(
-			new Error('transient token store failure'),
-		);
+			await testServer
+				.authAgentFor(member)
+				.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+				.send({ slug: newSlug })
+				.expect(500);
 
-		await testServer
-			.authAgentFor(member)
-			.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
-			.send({ slug: newSlug })
-			.expect(500);
-		expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
-			1,
-		);
+			// Both the slug update and token revocations rolled back; no event went out.
+			expect((await findMcpServer(serverId))?.slug).toBe(oldSlug);
+			expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
+				1,
+			);
+			expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(newSlug) })).toBe(
+				1,
+			);
+			expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
 
-		// Retrying the same slug finishes revoking tokens on the reserved old URL.
-		await testServer
-			.authAgentFor(member)
-			.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
-			.send({ slug: newSlug })
-			.expect(200);
-		expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
-			0,
-		);
-	});
+			spy.mockRestore();
+
+			// Retrying the URL change commits atomically and revokes both old and new URL tokens.
+			await testServer
+				.authAgentFor(member)
+				.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+				.send({ slug: newSlug })
+				.expect(200);
+			expect((await findMcpServer(serverId))?.slug).toBe(newSlug);
+			expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
+				0,
+			);
+			expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(newSlug) })).toBe(
+				0,
+			);
+
+			// A later name-only update passing the current slug keeps live tokens on the current URL.
+			await tokenFor(member, resourceUrl(newSlug));
+			await testServer
+				.authAgentFor(member)
+				.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+				.send({ name: 'Renamed Again', slug: newSlug })
+				.expect(200);
+			expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(newSlug) })).toBe(
+				1,
+			);
+		},
+	);
 });

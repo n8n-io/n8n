@@ -28,15 +28,20 @@ describe('RefreshTokenAdapter', () => {
 
 		await expect(adapter.deleteForPerson(resource, 'user-1')).resolves.toBe(3);
 
-		expect(tokens.revokeRefreshTokensForResource).toHaveBeenCalledWith(resource, 'user-1');
+		expect(tokens.revokeRefreshTokensForResource).toHaveBeenCalledWith(
+			resource,
+			'user-1',
+			undefined,
+		);
 	});
 
-	it('deletes the tokens of all people for the server', async () => {
+	it('deletes the tokens of all people for the server and forwards the operation context', async () => {
 		const { adapter, tokens } = setup({ moduleActive: true });
+		const ctx = {};
 
-		await expect(adapter.deleteForResource(resource)).resolves.toBe(3);
+		await expect(adapter.deleteForResource(resource, ctx)).resolves.toBe(3);
 
-		expect(tokens.revokeRefreshTokensForResource).toHaveBeenCalledWith(resource, undefined);
+		expect(tokens.revokeRefreshTokensForResource).toHaveBeenCalledWith(resource, undefined, ctx);
 	});
 
 	it('deletes nothing when the OAuth server module is off', async () => {

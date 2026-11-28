@@ -93,7 +93,7 @@ describe('McpServerConnectionRecorder', () => {
 			);
 		});
 
-		it('sends no event when another main wrote the row first or the server URL changed', async () => {
+		it('sends no event when another main wrote the row first', async () => {
 			const { recorder, events } = setup({ name: 'Claude Code', inserted: false });
 
 			await recorder.recordUse(server, 'user-1', 'client-1');

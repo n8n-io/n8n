@@ -383,10 +383,14 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 	 * Deletes the refresh tokens for one protected resource: of one user when `userId` is set,
 	 * otherwise of all users. Returns the count.
 	 */
-	async revokeRefreshTokensForResource(resource: string, userId?: string): Promise<number> {
+	async revokeRefreshTokensForResource(
+		resource: string,
+		userId?: string,
+		ctx: OperationContext = {},
+	): Promise<number> {
 		const revoked = userId
-			? await this.refreshTokenRepository.deleteByUserAndResource(userId, resource, {})
-			: await this.refreshTokenRepository.deleteByResource(resource, {});
+			? await this.refreshTokenRepository.deleteByUserAndResource(userId, resource, ctx)
+			: await this.refreshTokenRepository.deleteByResource(resource, ctx);
 
 		this.logger.info('Refresh tokens revoked for resource', { resource, userId, count: revoked });
 

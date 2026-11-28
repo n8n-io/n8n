@@ -121,72 +121,56 @@ export class McpServersService {
 			return await this.withProject(server);
 		}
 
-		const { server, oldSlug, connectionCount, reservedSlugs } = await this.txRunner.run(
-			{},
-			async (ctx) => {
-				const current = await this.servers.findInProjectForUpdate(projectId, serverId, ctx);
-				if (!current) throw new McpServerNotFoundError();
+		const { server, oldSlug, connectionCount } = await this.txRunner.run({}, async (ctx) => {
+			const current = await this.servers.findInProjectForUpdate(projectId, serverId, ctx);
+			if (!current) throw new McpServerNotFoundError();
 
-				if (slug === current.slug) {
-					const existingReserved = await this.servers.listReservedSlugs(serverId, ctx);
-					if (rest.name === undefined && rest.description === undefined) {
-						return {
-							server: current,
-							oldSlug: null,
-							connectionCount: 0,
-							reservedSlugs: existingReserved,
-						};
-					}
-					const updated = await this.servers.update(projectId, serverId, rest, ctx);
-					if (!updated) throw new McpServerNotFoundError();
-					return {
-						server: updated,
-						oldSlug: null,
-						connectionCount: 0,
-						reservedSlugs: existingReserved,
-					};
+			if (slug === current.slug) {
+				if (rest.name === undefined && rest.description === undefined) {
+					return { server: current, oldSlug: null, connectionCount: 0 };
 				}
-
-				const updated = await this.servers.changeSlug(
-					projectId,
-					serverId,
-					current.slug,
-					slug,
-					rest,
-					ctx,
-				);
+				const updated = await this.servers.update(projectId, serverId, rest, ctx);
 				if (!updated) throw new McpServerNotFoundError();
-				// A blocked person has no access, so only the connections of the other people end.
-				const [connections, blocks] = await Promise.all([
-					this.connections.listByServer(serverId, ctx),
-					this.blocks.listByServer(serverId, ctx),
-				]);
-				const blocked = new Set(blocks.map((block) => block.userId));
-				const activeCount = connections.filter((c) => !blocked.has(c.userId)).length;
-				await this.connections.deleteForServer(serverId, ctx);
-				return {
-					server: updated,
-					oldSlug: current.slug,
-					connectionCount: activeCount,
-					reservedSlugs: [current.slug],
-				};
-			},
-		);
+				return { server: updated, oldSlug: null, connectionCount: 0 };
+			}
+
+			const updated = await this.servers.changeSlug(
+				projectId,
+				serverId,
+				current.slug,
+				slug,
+				rest,
+				ctx,
+			);
+			if (!updated) throw new McpServerNotFoundError();
+			// A blocked person has no access, so only the connections of the other people end.
+			const [connections, blocks] = await Promise.all([
+				this.connections.listByServer(serverId, ctx),
+				this.blocks.listByServer(serverId, ctx),
+			]);
+			const blocked = new Set(blocks.map((block) => block.userId));
+			const activeCount = connections.filter((c) => !blocked.has(c.userId)).length;
+			await this.connections.deleteForServer(serverId, ctx);
+			// Revoke refresh tokens for the old and new URLs inside the transaction so a failure
+			// rolls back the URL change and lets the caller retry cleanly.
+			await this.refreshTokens.deleteForResource(
+				this.resources.serverUrl({ slug: current.slug }),
+				ctx,
+			);
+			await this.refreshTokens.deleteForResource(this.resources.serverUrl(updated), ctx);
+			return {
+				server: updated,
+				oldSlug: current.slug,
+				connectionCount: activeCount,
+			};
+		});
 
 		if (oldSlug !== null) {
-			// The change is committed. Send the event first, then revoke tokens for the old and new URLs.
 			this.events.emit('mcp-server-url-changed', {
 				...actor,
 				serverId: server.id,
 				connectionCount,
 			});
-			await this.refreshTokens.deleteForResource(this.resources.serverUrl({ slug: oldSlug }));
-			await this.refreshTokens.deleteForResource(this.resources.serverUrl(server));
-		} else {
-			// A retry after a failed token revocation hits the same-slug path; finish revoking old URLs.
-			for (const reserved of reservedSlugs) {
-				await this.refreshTokens.deleteForResource(this.resources.serverUrl({ slug: reserved }));
-			}
 		}
 
 		return await this.withProject(server);
