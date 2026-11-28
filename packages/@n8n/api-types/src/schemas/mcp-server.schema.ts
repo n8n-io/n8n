@@ -93,10 +93,14 @@ export const mcpServerToolCandidateReasonSchema = z.enum([
 ]);
 export type McpServerToolCandidateReason = z.infer<typeof mcpServerToolCandidateReasonSchema>;
 
-/** Why a tool is broken. A broken tool stays in the list, and a call returns the reason. */
+/**
+ * Why a tool is broken. A broken tool stays in the list, and a call returns the reason.
+ * `moved`: the workflow still exists, but another project owns it now.
+ */
 export const mcpServerToolBrokenReasonSchema = z.enum([
 	...mcpServerWorkflowUnavailableReasonSchema.options,
 	'deleted',
+	'moved',
 ]);
 export type McpServerToolBrokenReason = z.infer<typeof mcpServerToolBrokenReasonSchema>;
 
@@ -124,6 +128,17 @@ export const mcpServerSchema = z.object({
 	updatedAt: z.string().datetime(),
 });
 export type McpServerResponse = z.infer<typeof mcpServerSchema>;
+
+/**
+ * One server in the list, with the number of its items and the number of people with an active
+ * connection. Both are `null` when the user can list the servers of the project but cannot read
+ * them. The items come from the detail route.
+ */
+export const mcpServerListItemSchema = mcpServerSchema.extend({
+	toolCount: z.number().int().nonnegative().nullable(),
+	connectionCount: z.number().int().nonnegative().nullable(),
+});
+export type McpServerListItem = z.infer<typeof mcpServerListItemSchema>;
 
 /**
  * The share page of a server, for anyone with the link. `projectName` names who can connect: the

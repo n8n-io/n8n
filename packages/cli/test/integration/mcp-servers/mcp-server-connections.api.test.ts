@@ -1,11 +1,13 @@
 import { CUSTOM_MCP_SERVERS_FLAG, CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
 import { EventService, PostHogClient, UrlService } from '@n8n/backend-services';
 import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
+import { RefreshTokenPort } from '@n8n/backend-module-mcp-servers';
 import {
-	McpServerBlock,
-	McpServerConnection,
-	RefreshTokenPort,
-} from '@n8n/backend-module-mcp-servers';
+	clearMcpServerTables,
+	createMcpServerConnection,
+	findMcpServerBlocks,
+	findMcpServerConnections,
+} from '@n8n/backend-module-mcp-servers/testing';
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { AssignableProjectRole } from '@n8n/permissions';
@@ -74,9 +76,14 @@ async function addConnection(
 	lastUsedAt: Date,
 	serverId = server.id,
 ) {
-	await Container.get(DataSource)
-		.getRepository(McpServerConnection)
-		.insert({ serverId, userId: user.id, oauthClientId, clientName, firstUsedAt, lastUsedAt });
+	await createMcpServerConnection({
+		serverId,
+		userId: user.id,
+		oauthClientId,
+		clientName,
+		firstUsedAt,
+		lastUsedAt,
+	});
 }
 
 async function addRefreshToken(
@@ -103,11 +110,11 @@ async function refreshTokens() {
 }
 
 async function blockRows() {
-	return await Container.get(DataSource).getRepository(McpServerBlock).find();
+	return await findMcpServerBlocks();
 }
 
 async function connectionRows() {
-	return await Container.get(DataSource).getRepository(McpServerConnection).find();
+	return await findMcpServerConnections();
 }
 
 beforeAll(async () => {
@@ -149,13 +156,8 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-	await testDb.truncate([
-		'McpServerConnection',
-		'McpServerBlock',
-		'McpServerTool',
-		'McpServer',
-		'RefreshToken',
-	]);
+	await clearMcpServerTables();
+	await testDb.truncate(['RefreshToken']);
 	setFlag(true);
 	server = await createServer('support-desk');
 	emit = vi.spyOn(Container.get(EventService), 'emit');
@@ -222,6 +224,31 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 				},
 			],
 		});
+	});
+
+	it('counts the active people per server on the list endpoints and excludes blocked people', async () => {
+		const other = await createServer('other-desk');
+		await addConnection(maya, CLAUDE_CODE, 'Claude Code', new Date(), new Date());
+		await addConnection(maya, CURSOR, 'Cursor', new Date(), new Date());
+		await addConnection(tom, CURSOR, 'Cursor', new Date(), new Date());
+		// Tom stays active on `other`: the block on `server` must not lower the count of `other`.
+		await addConnection(tom, CURSOR, 'Cursor', new Date(), new Date(), other.id);
+		await ownerAgent.post(`${serverPath()}/blocks`).send({ userId: tom.id }).expect(200);
+
+		const projectList = await ownerAgent.get(`/projects/${project.id}/mcp-servers`).expect(200);
+		const overviewList = await ownerAgent.get('/mcp-servers').expect(200);
+
+		// Maya has two clients on `server`, and she counts once.
+		for (const response of [projectList, overviewList]) {
+			const counts = new Map<string, number>(
+				response.body.data.map((row: { id: string; connectionCount: number }) => [
+					row.id,
+					row.connectionCount,
+				]),
+			);
+			expect(counts.get(server.id)).toBe(1);
+			expect(counts.get(other.id)).toBe(1);
+		}
 	});
 
 	it('lists only the connections of this server', async () => {

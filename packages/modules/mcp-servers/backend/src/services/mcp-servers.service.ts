@@ -1,6 +1,7 @@
 import {
 	mcpServerSchema,
 	type CreateMcpServerDto,
+	type McpServerListItem,
 	type McpServerResponse,
 	type McpServerSlugAvailability,
 	type UpdateMcpServerDto,
@@ -10,16 +11,18 @@ import { TransactionRunner, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
 
-import { McpServerBlockRepository } from '../access/mcp-server-block.repository';
-import { McpServerConnectionRepository } from '../access/mcp-server-connection.repository';
-import { RefreshTokenPort } from '../access/refresh-token-port';
-import { McpServerProtectedResource } from '../runtime/mcp-server-protected-resource';
 import type { McpServer } from '../database/entities/mcp-server.entity';
-import type { McpServerActor } from '../mcp-server-events';
+import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
+import { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
+import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import {
 	McpServerRepository,
 	type McpServerProject,
 } from '../database/repositories/mcp-server.repository';
+import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
+import { RefreshTokenPort } from '../ports/refresh-token.port';
+import type { McpServerActor } from '../utils/mcp-server-events';
+import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 
 function toResponse(server: McpServer, project: McpServerProject): McpServerResponse {
 	return {
@@ -42,6 +45,7 @@ function toResponse(server: McpServer, project: McpServerProject): McpServerResp
 export class McpServersService {
 	constructor(
 		private readonly servers: McpServerRepository,
+		private readonly tools: McpServerToolRepository,
 		private readonly connections: McpServerConnectionRepository,
 		private readonly blocks: McpServerBlockRepository,
 		private readonly projectScopeService: ProjectScopeService,
@@ -73,17 +77,26 @@ export class McpServersService {
 		return await this.withProject(server);
 	}
 
-	async list(projectId: string): Promise<McpServerResponse[]> {
+	async list(projectId: string, user: User): Promise<McpServerListItem[]> {
 		if (!(await this.servers.projectExists(projectId))) {
 			throw new NotFoundError('Project not found');
 		}
-		return await this.toResponses(await this.servers.listInProjects([projectId]));
+		const canRead = await this.projectScopeService.hasScopes(user, projectId, ['mcpServer:read']);
+		return await this.toListItems(await this.servers.listInProjects([projectId]), () => canRead);
 	}
 
 	/** The servers of each project in which the user has the scope `mcpServer:list`. */
-	async listForUser(user: User): Promise<McpServerResponse[]> {
-		const projectIds = await this.projectScopeService.getProjectIds(user, ['mcpServer:list']);
-		return await this.toResponses(await this.servers.listInProjects(projectIds));
+	async listForUser(user: User): Promise<McpServerListItem[]> {
+		const [projectIds, readableProjectIds] = await Promise.all([
+			this.projectScopeService.getProjectIds(user, ['mcpServer:list']),
+			this.projectScopeService.getProjectIds(user, ['mcpServer:read']),
+		]);
+		// `null` means a global scope: the user can read the servers of every project.
+		const readable = readableProjectIds === null ? null : new Set(readableProjectIds);
+		return await this.toListItems(
+			await this.servers.listInProjects(projectIds),
+			(projectId) => readable === null || readable.has(projectId),
+		);
 	}
 
 	async get(projectId: string, serverId: string): Promise<McpServerResponse> {
@@ -99,25 +112,25 @@ export class McpServersService {
 		if (dto.name === undefined && dto.description === undefined && dto.slug === undefined) {
 			throw new BadRequestError('Give a name, a description, or a URL to change.');
 		}
-		if (!this.isServerId(serverId)) throw new NotFoundError('MCP server not found');
+		if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
 
 		const { slug, ...rest } = dto;
 		if (slug === undefined) {
 			const server = await this.servers.update(projectId, serverId, rest);
-			if (!server) throw new NotFoundError('MCP server not found');
+			if (!server) throw new McpServerNotFoundError();
 			return await this.withProject(server);
 		}
 
 		const { server, oldSlug, connectionCount } = await this.txRunner.run({}, async (ctx) => {
 			const current = await this.servers.findInProject(projectId, serverId, ctx);
-			if (!current) throw new NotFoundError('MCP server not found');
+			if (!current) throw new McpServerNotFoundError();
 
 			if (slug === current.slug) {
 				if (rest.name === undefined && rest.description === undefined) {
 					return { server: current, oldSlug: null, connectionCount: 0 };
 				}
 				const updated = await this.servers.update(projectId, serverId, rest, ctx);
-				if (!updated) throw new NotFoundError('MCP server not found');
+				if (!updated) throw new McpServerNotFoundError();
 				return { server: updated, oldSlug: null, connectionCount: 0 };
 			}
 
@@ -129,7 +142,7 @@ export class McpServersService {
 				rest,
 				ctx,
 			);
-			if (!updated) throw new NotFoundError('MCP server not found');
+			if (!updated) throw new McpServerNotFoundError();
 			// A blocked person has no access, so only the connections of the other people end.
 			const [connections, blocks] = await Promise.all([
 				this.connections.listByServer(serverId, ctx),
@@ -161,7 +174,7 @@ export class McpServersService {
 		// The tokens go first. If their delete fails, the server stays and a retry works.
 		await this.refreshTokens.deleteForResource(this.resources.serverUrl(server));
 		if (!(await this.servers.softDelete(projectId, server.id))) {
-			throw new NotFoundError('MCP server not found');
+			throw new McpServerNotFoundError();
 		}
 		this.events.emit('mcp-server-deleted', { ...actor, serverId, projectId });
 	}
@@ -178,7 +191,7 @@ export class McpServersService {
 		const server = this.isServerId(serverId)
 			? await this.servers.findInProject(projectId, serverId)
 			: null;
-		if (!server) throw new NotFoundError('MCP server not found');
+		if (!server) throw new McpServerNotFoundError();
 		return server;
 	}
 
@@ -198,5 +211,33 @@ export class McpServersService {
 	private async toResponses(servers: McpServer[]): Promise<McpServerResponse[]> {
 		const rows = await this.servers.withProjects(servers);
 		return rows.map(({ server, project }) => toResponse(server, project));
+	}
+
+	/**
+	 * The counts need `mcpServer:read`, as on the detail route. A custom role can grant
+	 * `mcpServer:list` without it: such a user gets `null` for both counts. The list sends counts
+	 * only. The card loads the items from the detail route when the person opens the pill.
+	 */
+	private async toListItems(
+		servers: McpServer[],
+		canRead: (projectId: string) => boolean,
+	): Promise<McpServerListItem[]> {
+		if (servers.length === 0) return [];
+		const readableIds = servers
+			.filter((server) => canRead(server.projectId))
+			.map((server) => server.id);
+		const [rows, toolCounts, connectionCounts] = await Promise.all([
+			this.servers.withProjects(servers),
+			this.tools.countByServers(readableIds),
+			this.connections.countActiveByServers(readableIds),
+		]);
+		return rows.map(({ server, project }) => {
+			const readable = canRead(server.projectId);
+			return {
+				...toResponse(server, project),
+				toolCount: readable ? (toolCounts.get(server.id) ?? 0) : null,
+				connectionCount: readable ? (connectionCounts.get(server.id) ?? 0) : null,
+			};
+		});
 	}
 }
