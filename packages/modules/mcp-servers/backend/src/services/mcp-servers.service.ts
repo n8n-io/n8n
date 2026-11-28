@@ -10,6 +10,7 @@ import { TransactionRunner, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
 
+import { McpServerBlockRepository } from '../access/mcp-server-block.repository';
 import { McpServerConnectionRepository } from '../access/mcp-server-connection.repository';
 import { RefreshTokenPort } from '../access/refresh-token-port';
 import { McpServerProtectedResource } from '../runtime/mcp-server-protected-resource';
@@ -42,6 +43,7 @@ export class McpServersService {
 	constructor(
 		private readonly servers: McpServerRepository,
 		private readonly connections: McpServerConnectionRepository,
+		private readonly blocks: McpServerBlockRepository,
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly events: EventService,
 		private readonly resources: McpServerProtectedResource,
@@ -128,8 +130,15 @@ export class McpServersService {
 				ctx,
 			);
 			if (!updated) throw new NotFoundError('MCP server not found');
-			const deletedConnections = await this.connections.deleteForServer(serverId, ctx);
-			return { server: updated, oldSlug: current.slug, connectionCount: deletedConnections };
+			// A blocked person has no access, so only the connections of the other people end.
+			const [connections, blocks] = await Promise.all([
+				this.connections.listByServer(serverId, ctx),
+				this.blocks.listByServer(serverId, ctx),
+			]);
+			const blocked = new Set(blocks.map((block) => block.userId));
+			const activeCount = connections.filter((c) => !blocked.has(c.userId)).length;
+			await this.connections.deleteForServer(serverId, ctx);
+			return { server: updated, oldSlug: current.slug, connectionCount: activeCount };
 		});
 
 		if (oldSlug !== null) {

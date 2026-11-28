@@ -343,6 +343,12 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 				oauthClientId: 'client-1',
 				clientName: 'Claude Code',
 			},
+			{
+				serverId: server.id,
+				userId: roleUsers['project:admin'].id,
+				oauthClientId: 'client-1',
+				clientName: 'Claude Code',
+			},
 		]);
 		await ds.getRepository(McpServerBlock).insert({
 			serverId: server.id,
@@ -372,6 +378,7 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 		// Connections were cleared, while blocks stayed.
 		expect(await ds.getRepository(McpServerConnection).countBy({ serverId: server.id })).toBe(0);
 		expect(await ds.getRepository(McpServerBlock).countBy({ serverId: server.id })).toBe(1);
+		// The connection of the blocked viewer was not active, so it does not count.
 		expect(emit).toHaveBeenCalledWith('mcp-server-url-changed', {
 			serverId: server.id,
 			userId: roleUsers['project:editor'].id,
