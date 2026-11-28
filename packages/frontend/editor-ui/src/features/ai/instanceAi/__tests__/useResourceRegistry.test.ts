@@ -1449,17 +1449,24 @@ describe('useResourceRegistry', () => {
 			await nextTick();
 			expect(producedArtifacts.get('srv-1')?.name).toBe('Marketing tools');
 
+			const renameCall = makeToolCall({
+				toolCallId: 'tc-rename',
+				toolName: 'custom-mcp-servers',
+				args: { action: 'update', serverId: 'srv-1', name: 'Sales tools' },
+				result: untrusted({ success: true, serverMutated: true, server: newServer }),
+			});
+			messages.value = [
+				makeMessage({ agentTree: makeAgentNode({ toolCalls: [getCall, renameCall] }) }),
+			];
+			await nextTick();
+			expect(producedArtifacts.get('srv-1')?.name).toBe('Sales tools');
+
 			messages.value = [
 				makeMessage({
 					agentTree: makeAgentNode({
 						toolCalls: [
 							getCall,
-							makeToolCall({
-								toolCallId: 'tc-rename',
-								toolName: 'custom-mcp-servers',
-								args: { action: 'update', serverId: 'srv-1', name: 'Sales tools' },
-								result: untrusted({ success: true, serverMutated: true, server: newServer }),
-							}),
+							renameCall,
 							makeToolCall({
 								toolCallId: 'tc-remove',
 								toolName: 'custom-mcp-servers',
