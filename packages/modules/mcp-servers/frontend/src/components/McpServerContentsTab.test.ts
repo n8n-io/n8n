@@ -59,8 +59,13 @@ function toolDetail(
 		...tool(overrides),
 		sourceName: 'Get campaign numbers',
 		inputs: [
-			{ name: 'campaign_id', type: 'string' },
-			{ name: 'days', type: 'number' },
+			{
+				name: 'campaign_id',
+				type: 'string',
+				description: 'The ID of the campaign.',
+				required: true,
+			},
+			{ name: 'days', type: 'number', description: '', required: false },
 		],
 		outputs: [
 			{ name: 'clicks', type: 'number' },
@@ -68,6 +73,12 @@ function toolDetail(
 		],
 		...overrides,
 	};
+}
+
+/** Opens the "Advanced" tab of the tool modal: inputs and output. */
+async function openAdvancedTab() {
+	const tabs = await screen.findByTestId('mcp-tool-dialog-tabs');
+	await userEvent.click(within(tabs).getByText('Advanced'));
 }
 
 /** Edit the inline modal title via N8nInlineTextEdit. */
@@ -738,8 +749,21 @@ describe('McpServerContentsTab', () => {
 				tool().id,
 			);
 
+			// The modal opens on "General". Inputs and output are on "Advanced".
+			expect(screen.queryByTestId('mcp-tool-dialog-inputs-section')).not.toBeInTheDocument();
+			await openAdvancedTab();
+			expect(screen.queryByTestId('mcp-tool-dialog-description-input')).not.toBeInTheDocument();
+
 			const inputRows = await screen.findAllByTestId('mcp-tool-dialog-input-row');
 			expect(inputRows).toHaveLength(2);
+			expect(within(inputRows[0]).getByTestId('mcp-tool-dialog-input-description')).toHaveValue(
+				'The ID of the campaign.',
+			);
+			expect(within(inputRows[0]).getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+			expect(within(inputRows[1]).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+			expect(screen.getByTestId('mcp-tool-dialog-outputs-format')).toHaveTextContent(
+				'AI clients get the result as JSON text.',
+			);
 			expect(within(inputRows[0]).getByTestId('mcp-tool-dialog-input-name')).toHaveTextContent(
 				'campaign_id',
 			);
@@ -775,6 +799,7 @@ describe('McpServerContentsTab', () => {
 			const { findByTestId } = await render();
 
 			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
 
 			expect(await screen.findByTestId('mcp-tool-dialog-inputs-empty')).toHaveTextContent(
 				'This workflow does not declare any inputs.',
@@ -792,6 +817,7 @@ describe('McpServerContentsTab', () => {
 			const { findByTestId } = await render();
 
 			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
 			const retry = await screen.findByTestId('mcp-tool-dialog-detail-retry');
 			await userEvent.click(retry);
 
@@ -1199,6 +1225,154 @@ describe('McpServerContentsTab', () => {
 			expect(screen.queryByTestId('mcp-tool-dialog-generate-name')).not.toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-tool-dialog-generate-description')).not.toBeInTheDocument();
 		});
+
+		it('shows a dot on "Advanced" while an input has no description', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			const tabs = await screen.findByTestId('mcp-tool-dialog-tabs');
+			await waitFor(() =>
+				expect(within(tabs).getByTestId('tab-advanced')).toContainElement(
+					within(tabs).getByTestId('tab-notification'),
+				),
+			);
+
+			await openAdvancedTab();
+			const [, days] = await screen.findAllByTestId('mcp-tool-dialog-input-description');
+			await userEvent.type(days, 'The number of days.');
+
+			expect(within(tabs).queryByTestId('tab-notification')).not.toBeInTheDocument();
+		});
+
+		it('saves only the changed input settings', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.updateTool.mockResolvedValue(tool());
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			const rows = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+			await userEvent.click(within(rows[1]).getByRole('switch'));
+			await userEvent.type(
+				within(rows[1]).getByTestId('mcp-tool-dialog-input-description'),
+				'  The number of days. ',
+			);
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+
+			await waitFor(() =>
+				expect(api.updateTool).toHaveBeenCalledExactlyOnceWith(
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					tool().id,
+					{ inputs: { days: { description: 'The number of days.', required: true } } },
+				),
+			);
+		});
+
+		it('"Generate" below an input writes only that input description, and Save sends it', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.updateTool.mockResolvedValue(tool());
+			const call = deferred<unknown>();
+			api.draftTool.mockReturnValue(call.promise);
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			const rows = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+			await userEvent.click(within(rows[1]).getByTestId('mcp-tool-dialog-input-generate'));
+
+			expect(api.draftTool).toHaveBeenCalledWith(
+				expect.anything(),
+				PROJECT_ID,
+				SERVER_ID,
+				tool().id,
+				'inputDescription',
+				{ persist: false, inputName: 'days' },
+			);
+			expect(within(rows[1]).getByTestId('mcp-tool-dialog-input-generating')).toBeInTheDocument();
+			expect(within(rows[1]).getByTestId('mcp-tool-dialog-input-description')).toBeDisabled();
+			expect(within(rows[0]).getByTestId('mcp-tool-dialog-input-description')).toBeEnabled();
+			expect(screen.getByTestId('mcp-tool-dialog-save')).toBeDisabled();
+
+			call.resolve({
+				status: 'drafted',
+				tool: tool({ draftSource: 'ai' }),
+				inputDescriptions: { days: 'The number of days, from 1 to 90.' },
+			});
+
+			await waitFor(() =>
+				expect(within(rows[1]).getByTestId('mcp-tool-dialog-input-description')).toHaveValue(
+					'The number of days, from 1 to 90.',
+				),
+			);
+			expect(within(rows[0]).getByTestId('mcp-tool-dialog-input-description')).toHaveValue(
+				'The ID of the campaign.',
+			);
+			expect(api.updateTool).not.toHaveBeenCalled();
+
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+			await waitFor(() =>
+				expect(api.updateTool).toHaveBeenCalledExactlyOnceWith(
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					tool().id,
+					{
+						inputs: { days: { description: 'The number of days, from 1 to 90.', required: false } },
+					},
+				),
+			);
+		});
+
+		it('drops a late input draft after Cancel and reopen', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const call = deferred<unknown>();
+			api.draftTool.mockReturnValue(call.promise);
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			const [, days] = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+			await userEvent.click(within(days).getByTestId('mcp-tool-dialog-input-generate'));
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-cancel'));
+			await waitFor(() => expect(screen.queryByTestId('mcp-tool-dialog')).not.toBeInTheDocument());
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			// The modal opens on "General" again.
+			expect(await screen.findByTestId('mcp-tool-dialog-description-input')).toBeInTheDocument();
+			await openAdvancedTab();
+			const reopened = (await screen.findAllByTestId('mcp-tool-dialog-input-row'))[1];
+			expect(
+				within(reopened).queryByTestId('mcp-tool-dialog-input-generating'),
+			).not.toBeInTheDocument();
+
+			call.resolve({
+				status: 'drafted',
+				tool: tool(),
+				inputDescriptions: { days: 'A late draft.' },
+			});
+			await call.promise;
+			await new Promise((resolve) => setTimeout(resolve));
+
+			expect(within(reopened).getByTestId('mcp-tool-dialog-input-description')).toHaveValue('');
+			expect(toast.showError).not.toHaveBeenCalled();
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+			await waitFor(() => expect(screen.queryByTestId('mcp-tool-dialog')).not.toBeInTheDocument());
+			expect(api.updateTool).not.toHaveBeenCalled();
+		});
+
+		it('hides the "Generate" buttons of the inputs without the Assistant', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()], false));
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			await screen.findAllByTestId('mcp-tool-dialog-input-row');
+
+			expect(screen.queryByTestId('mcp-tool-dialog-input-generate')).not.toBeInTheDocument();
+		});
 	});
 
 	describe('a project viewer', () => {
@@ -1218,15 +1392,32 @@ describe('McpServerContentsTab', () => {
 			expect(await screen.findByTestId('mcp-tool-dialog-title-readonly')).toHaveTextContent(
 				'get_campaign_numbers',
 			);
-			expect(await screen.findAllByTestId('mcp-tool-dialog-input-row')).toHaveLength(2);
+			await openAdvancedTab();
+			const inputRows = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+			expect(inputRows).toHaveLength(2);
+			expect(
+				within(inputRows[0]).getByTestId('mcp-tool-dialog-input-description-readonly'),
+			).toHaveTextContent('The ID of the campaign.');
+			expect(
+				within(inputRows[0]).getByTestId('mcp-tool-dialog-input-required-readonly'),
+			).toHaveTextContent('Required');
+			expect(
+				within(inputRows[1]).getByTestId('mcp-tool-dialog-input-required-readonly'),
+			).toHaveTextContent('Optional');
+			expect(screen.queryByTestId('mcp-tool-dialog-input-description')).not.toBeInTheDocument();
+			expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-tool-dialog-input-generate')).not.toBeInTheDocument();
 			expect(await screen.findAllByTestId('mcp-tool-dialog-output-row')).toHaveLength(2);
 			expect(screen.getByTestId('mcp-tool-dialog-close')).toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-tool-dialog-remove')).not.toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-tool-dialog-save')).not.toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-tool-dialog-cancel')).not.toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-tool-dialog-title-edit')).not.toBeInTheDocument();
-			expect(screen.queryByTestId('mcp-tool-dialog-description-input')).not.toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-tool-dialog-generate-name')).not.toBeInTheDocument();
+			await userEvent.click(
+				within(screen.getByTestId('mcp-tool-dialog-tabs')).getByText('General'),
+			);
+			expect(screen.queryByTestId('mcp-tool-dialog-description-input')).not.toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-tool-dialog-generate-description')).not.toBeInTheDocument();
 		});
 	});
@@ -1367,7 +1558,7 @@ describe('McpServerContentsTab', () => {
 			staleDetail.resolve(
 				toolDetail({
 					brokenReason: 'not_published',
-					inputs: [{ name: 'stale_input', type: 'string' }],
+					inputs: [{ name: 'stale_input', type: 'string', description: '', required: false }],
 					outputs: [{ name: 'stale_output', type: 'string' }],
 				}),
 			);
@@ -1375,19 +1566,19 @@ describe('McpServerContentsTab', () => {
 			await new Promise((resolve) => setTimeout(resolve));
 
 			expect(screen.queryByTestId('mcp-tool-dialog-broken-callout')).not.toBeInTheDocument();
+			await openAdvancedTab();
 			expect(screen.queryByText('stale_input')).not.toBeInTheDocument();
 
 			freshDetail.resolve(
 				toolDetail({
 					brokenReason: null,
-					inputs: [{ name: 'fresh_input', type: 'number' }],
+					inputs: [{ name: 'fresh_input', type: 'number', description: '', required: false }],
 					outputs: [{ name: 'fresh_output', type: 'boolean' }],
 				}),
 			);
 
 			expect(await screen.findByText('fresh_input')).toBeInTheDocument();
 			expect(await screen.findByText('fresh_output')).toBeInTheDocument();
-			expect(screen.queryByTestId('mcp-tool-dialog-broken-callout')).not.toBeInTheDocument();
 		});
 
 		it('closes the open tool modal and ignores a late detail response when refresh removes the tool', async () => {
@@ -1404,7 +1595,11 @@ describe('McpServerContentsTab', () => {
 
 			await waitFor(() => expect(screen.queryByTestId('mcp-tool-dialog')).not.toBeInTheDocument());
 
-			staleDetail.resolve(toolDetail({ inputs: [{ name: 'stale_input', type: 'string' }] }));
+			staleDetail.resolve(
+				toolDetail({
+					inputs: [{ name: 'stale_input', type: 'string', description: '', required: false }],
+				}),
+			);
 			await staleDetail.promise;
 			await new Promise((resolve) => setTimeout(resolve));
 

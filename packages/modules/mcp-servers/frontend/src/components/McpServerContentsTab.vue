@@ -95,7 +95,7 @@ const draftingIds = ref(new Set<string>());
 /** The tools that the latest reload added. Their chips show a short highlight. */
 const highlightedIds = ref(new Set<string>());
 /** The fields of the open tool modal for which a "Generate" call runs in the current session. */
-const generatingFields = ref(new Set<McpServerToolDraftField>());
+const generatingFields = ref(new Set<Exclude<McpServerToolDraftField, 'inputDescription'>>());
 /** The tool whose save request is currently in flight. */
 const savingToolId = ref<string | null>(null);
 /** The tool whose remove request is currently in flight. */
@@ -103,6 +103,10 @@ const removingToolId = ref<string | null>(null);
 /** Latest non-persisted "Generate" draft for the open tool modal, applied only on Save. */
 const draftedName = ref<{ value: string; revision: number } | null>(null);
 const draftedDescription = ref<{ value: string; revision: number } | null>(null);
+/** The inputs of the open tool modal for which a "Generate" call runs in the current session. */
+const generatingInputs = ref(new Set<string>());
+/** Latest non-persisted "Generate" draft of each input description, applied only on Save. */
+const draftedInputDescriptions = ref<Record<string, { value: string; revision: number }>>({});
 /** Loaded inputs, outputs, and source name for the open tool modal. */
 const selectedToolDetail = ref<McpServerToolDetailResponse | null>(null);
 const selectedToolDetailLoading = ref(false);
@@ -158,6 +162,8 @@ function resetModalDraftState() {
 	draftedName.value = null;
 	draftedDescription.value = null;
 	generatingFields.value = new Set();
+	generatingInputs.value = new Set();
+	draftedInputDescriptions.value = {};
 }
 
 watch(selectedToolId, (toolId) => {
@@ -365,6 +371,8 @@ async function draftNewTools(tools: McpServerToolResponse[]) {
 		for (let tool = queue.shift(); tool; tool = queue.shift()) {
 			try {
 				await requestInitialDraft(tool);
+				// The draft also wrote the input descriptions, so an open modal loads them.
+				if (selectedToolId.value === tool.id) void loadToolDetail(tool.id);
 			} catch (error) {
 				failed++;
 				lastError = error;
@@ -388,7 +396,10 @@ async function draftNewTools(tools: McpServerToolResponse[]) {
 }
 
 /** Preview-only draft for one modal field; the builder applies it on Save or discards it on Cancel. */
-async function onGenerate(tool: McpServerToolResponse, field: McpServerToolDraftField) {
+async function onGenerate(
+	tool: McpServerToolResponse,
+	field: Exclude<McpServerToolDraftField, 'inputDescription'>,
+) {
 	if (generatingFields.value.has(field)) return;
 	const session = modalSession;
 	generatingFields.value = new Set(generatingFields.value).add(field);
@@ -417,6 +428,45 @@ async function onGenerate(tool: McpServerToolResponse, field: McpServerToolDraft
 			const after = new Set(generatingFields.value);
 			after.delete(field);
 			generatingFields.value = after;
+		}
+	}
+}
+
+/** Preview-only draft of one input description; applied on Save, discarded on Cancel. */
+async function onGenerateInput(tool: McpServerToolResponse, inputName: string) {
+	if (generatingInputs.value.has(inputName)) return;
+	const session = modalSession;
+	generatingInputs.value = new Set(generatingInputs.value).add(inputName);
+	try {
+		const { status, inputDescriptions } = await draftTool(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			tool.id,
+			'inputDescription',
+			{ persist: false, inputName },
+		);
+		const value = inputDescriptions?.[inputName];
+		if (
+			status === 'drafted' &&
+			value !== undefined &&
+			session === modalSession &&
+			selectedToolId.value === tool.id
+		) {
+			draftedInputDescriptions.value = {
+				...draftedInputDescriptions.value,
+				[inputName]: { value, revision: ++draftedRevision },
+			};
+		}
+	} catch (error) {
+		if (session === modalSession) {
+			toast.showError(error, i18n.baseText('mcpServers.tools.draftError'));
+		}
+	} finally {
+		if (session === modalSession) {
+			const after = new Set(generatingInputs.value);
+			after.delete(inputName);
+			generatingInputs.value = after;
 		}
 	}
 }
@@ -551,11 +601,14 @@ onMounted(load);
 				:generating="[...generatingFields]"
 				:drafted-name="draftedName"
 				:drafted-description="draftedDescription"
+				:generating-inputs="[...generatingInputs]"
+				:drafted-input-descriptions="draftedInputDescriptions"
 				:workflow-href="selectedTool?.targetId ? workflowHref(selectedTool.targetId) : null"
 				@close="selectedToolId = null"
 				@save="selectedTool && onSave(selectedTool, $event)"
 				@remove="selectedTool && onRemove(selectedTool)"
 				@generate="selectedTool && onGenerate(selectedTool, $event)"
+				@generate-input="selectedTool && onGenerateInput(selectedTool, $event)"
 				@retry-detail="selectedTool && loadToolDetail(selectedTool.id)"
 			/>
 

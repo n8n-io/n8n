@@ -155,16 +155,13 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		}
 
 		const [inputs, outputs] = await Promise.all([
-			this.inspectInputs(projectId, workflowId),
+			this.listInputs(projectId, workflowId),
 			this.inspectOutputs(workflowId, user),
 		]);
 		return { sourceName: workflow.name, inputs, outputs };
 	}
 
-	private async inspectInputs(
-		projectId: string,
-		workflowId: string,
-	): Promise<McpServerToolField[]> {
+	async listInputs(projectId: string, workflowId: string): Promise<McpServerToolField[]> {
 		let loaded = null;
 		try {
 			loaded = await this.workflowLoader.loadWorkflow(

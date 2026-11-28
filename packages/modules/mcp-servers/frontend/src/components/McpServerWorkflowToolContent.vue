@@ -2,6 +2,7 @@
 import {
 	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
 	type McpServerToolDetailResponse,
+	type McpServerToolInputSettings,
 	type McpServerToolResponse,
 } from '@n8n/api-types';
 import {
@@ -19,9 +20,13 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
-// Body of the tool modal for a workflow tool: warning callout, description with Generate,
-// source workflow line with Open workflow, open Inputs section, and read-only Output section.
+import McpServerToolInputsSection from './McpServerToolInputsSection.vue';
+
+// Body of the tool modal for a workflow tool. "General": warning callout, description with
+// Generate, and source workflow line with Open workflow. "Advanced": the Inputs section with the
+// settings of each input, and the read-only Output section.
 const props = defineProps<{
+	tab: 'general' | 'advanced';
 	tool: McpServerToolResponse;
 	detail: McpServerToolDetailResponse | null;
 	detailLoading: boolean;
@@ -30,14 +35,20 @@ const props = defineProps<{
 	showGenerate: boolean;
 	drafting: boolean;
 	generatingDescription: boolean;
+	/** The names of the inputs for which a "Generate" call runs. */
+	generatingInputs: string[];
 	busy?: boolean;
 	workflowHref: string | null;
 }>();
 
 const description = defineModel<string>('description', { required: true });
+const inputSettings = defineModel<Record<string, McpServerToolInputSettings>>('inputSettings', {
+	required: true,
+});
 
 const emit = defineEmits<{
 	'generate-description': [];
+	'generate-input': [name: string];
 	'retry-detail': [];
 }>();
 
@@ -63,195 +74,173 @@ const outputs = computed(() => props.detail?.outputs ?? null);
 
 <template>
 	<div :class="$style.container">
-		<N8nCallout
-			v-if="tool.brokenReason"
-			theme="warning"
-			data-test-id="mcp-tool-dialog-broken-callout"
-		>
-			{{ i18n.baseText(`mcpServers.tools.broken.callout.${tool.brokenReason}`) }}
-		</N8nCallout>
+		<template v-if="tab === 'general'">
+			<N8nCallout
+				v-if="tool.brokenReason"
+				theme="warning"
+				data-test-id="mcp-tool-dialog-broken-callout"
+			>
+				{{ i18n.baseText(`mcpServers.tools.broken.callout.${tool.brokenReason}`) }}
+			</N8nCallout>
 
-		<div v-if="drafting" :class="$style.drafting" data-test-id="mcp-tool-dialog-drafting">
-			<N8nSpinner size="small" />
-			<N8nText size="small" color="text-light">
-				{{ i18n.baseText('mcpServers.tools.row.drafting') }}
-			</N8nText>
-		</div>
-
-		<template v-else>
-			<div v-if="canUpdate" :class="$style.section">
-				<N8nInputLabel
-					:label="i18n.baseText('mcpServers.tools.row.description')"
-					:bold="false"
-					size="small"
-				>
-					<N8nInput
-						v-model="description"
-						type="textarea"
-						:rows="3"
-						:disabled="generatingDescription || busy"
-						:maxlength="MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH"
-						:class="$style.resizable"
-						data-test-id="mcp-tool-dialog-description-input"
-					>
-						<template v-if="generatingDescription" #suffix>
-							<N8nSpinner
-								size="small"
-								:class="$style.textareaSpinner"
-								data-test-id="mcp-tool-dialog-generating-description"
-							/>
-						</template>
-					</N8nInput>
-				</N8nInputLabel>
-				<div :class="$style.fieldFooter">
-					<N8nText v-if="missingDescription" tag="p" size="small" color="warning">
-						{{ i18n.baseText('mcpServers.tools.row.missingDescription') }}
-					</N8nText>
-					<N8nText v-else tag="p" size="small" color="text-light">
-						{{ i18n.baseText('mcpServers.tools.row.descriptionHint') }}
-					</N8nText>
-					<N8nButton
-						v-if="showGenerate"
-						variant="ghost"
-						size="xsmall"
-						:label="i18n.baseText('mcpServers.tools.row.generate')"
-						:disabled="generatingDescription || busy"
-						:class="$style.generate"
-						data-test-id="mcp-tool-dialog-generate-description"
-						data-attr="mcp-tool-dialog-generate-description"
-						@click="emit('generate-description')"
-					/>
-				</div>
+			<div v-if="drafting" :class="$style.drafting" data-test-id="mcp-tool-dialog-drafting">
+				<N8nSpinner size="small" />
+				<N8nText size="small" color="text-light">
+					{{ i18n.baseText('mcpServers.tools.row.drafting') }}
+				</N8nText>
 			</div>
 
-			<div v-else :class="$style.section">
-				<N8nText tag="p" size="small" bold>
-					{{ i18n.baseText('mcpServers.tools.row.description') }}
+			<template v-else>
+				<div v-if="canUpdate" :class="$style.section">
+					<N8nInputLabel
+						:label="i18n.baseText('mcpServers.tools.row.description')"
+						:bold="false"
+						size="small"
+					>
+						<N8nInput
+							v-model="description"
+							type="textarea"
+							:rows="3"
+							:disabled="generatingDescription || busy"
+							:maxlength="MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH"
+							:class="$style.resizable"
+							data-test-id="mcp-tool-dialog-description-input"
+						>
+							<template v-if="generatingDescription" #suffix>
+								<N8nSpinner
+									size="small"
+									:class="$style.textareaSpinner"
+									data-test-id="mcp-tool-dialog-generating-description"
+								/>
+							</template>
+						</N8nInput>
+					</N8nInputLabel>
+					<div :class="$style.fieldFooter">
+						<N8nText v-if="missingDescription" tag="p" size="small" color="warning">
+							{{ i18n.baseText('mcpServers.tools.row.missingDescription') }}
+						</N8nText>
+						<N8nText v-else tag="p" size="small" color="text-light">
+							{{ i18n.baseText('mcpServers.tools.row.descriptionHint') }}
+						</N8nText>
+						<N8nButton
+							v-if="showGenerate"
+							variant="ghost"
+							size="xsmall"
+							:label="i18n.baseText('mcpServers.tools.row.generate')"
+							:disabled="generatingDescription || busy"
+							:class="$style.generate"
+							data-test-id="mcp-tool-dialog-generate-description"
+							data-attr="mcp-tool-dialog-generate-description"
+							@click="emit('generate-description')"
+						/>
+					</div>
+				</div>
+
+				<div v-else :class="$style.section">
+					<N8nText tag="p" size="small" bold>
+						{{ i18n.baseText('mcpServers.tools.row.description') }}
+					</N8nText>
+					<N8nText
+						tag="p"
+						size="small"
+						:color="tool.description ? 'text-dark' : 'text-light'"
+						:class="$style.readonlyDescription"
+						data-test-id="mcp-tool-dialog-description-readonly"
+					>
+						{{ tool.description || i18n.baseText('mcpServers.tools.row.noDescription') }}
+					</N8nText>
+				</div>
+			</template>
+
+			<div v-if="canOpenWorkflow" :class="$style.sourceLine" data-test-id="mcp-tool-dialog-source">
+				<N8nText size="small" color="text-light" :class="$style.sourceLabel">
+					{{ sourceText }}
+				</N8nText>
+				<N8nLink
+					:to="workflowHref!"
+					new-window
+					size="small"
+					:class="$style.openWorkflow"
+					data-test-id="mcp-tool-dialog-source-link"
+					data-attr="mcp-tool-dialog-open-workflow"
+				>
+					{{ i18n.baseText('mcpServers.tools.modal.openWorkflow') }}
+					<N8nIcon icon="external-link" size="xsmall" />
+				</N8nLink>
+			</div>
+		</template>
+
+		<template v-else>
+			<McpServerToolInputsSection
+				v-model:settings="inputSettings"
+				:inputs="inputs"
+				:loading="detailLoading"
+				:error="detailError"
+				:can-update="canUpdate"
+				:show-generate="showGenerate"
+				:generating="generatingInputs"
+				:drafting="drafting"
+				:busy="busy"
+				@generate="emit('generate-input', $event)"
+				@retry-detail="emit('retry-detail')"
+			/>
+
+			<section
+				v-if="!detailError"
+				:class="$style.section"
+				data-test-id="mcp-tool-dialog-outputs-section"
+			>
+				<N8nText tag="h4" size="small" bold>
+					{{ i18n.baseText('mcpServers.tools.modal.outputs.title') }}
 				</N8nText>
 				<N8nText
 					tag="p"
 					size="small"
-					:color="tool.description ? 'text-dark' : 'text-light'"
-					:class="$style.readonlyDescription"
-					data-test-id="mcp-tool-dialog-description-readonly"
+					color="text-light"
+					data-test-id="mcp-tool-dialog-outputs-format"
 				>
-					{{ tool.description || i18n.baseText('mcpServers.tools.row.noDescription') }}
+					{{ i18n.baseText('mcpServers.tools.modal.outputs.format') }}
 				</N8nText>
-			</div>
-		</template>
 
-		<div v-if="canOpenWorkflow" :class="$style.sourceLine" data-test-id="mcp-tool-dialog-source">
-			<N8nText size="small" color="text-light" :class="$style.sourceLabel">
-				{{ sourceText }}
-			</N8nText>
-			<N8nLink
-				:to="workflowHref!"
-				new-window
-				size="small"
-				:class="$style.openWorkflow"
-				data-test-id="mcp-tool-dialog-source-link"
-				data-attr="mcp-tool-dialog-open-workflow"
-			>
-				{{ i18n.baseText('mcpServers.tools.modal.openWorkflow') }}
-				<N8nIcon icon="external-link" size="xsmall" />
-			</N8nLink>
-		</div>
-
-		<section :class="$style.section" data-test-id="mcp-tool-dialog-inputs-section">
-			<N8nText tag="h4" size="small" bold>
-				{{ i18n.baseText('mcpServers.tools.modal.inputs.title') }}
-			</N8nText>
-
-			<N8nLoading v-if="detailLoading" :rows="2" data-test-id="mcp-tool-dialog-inputs-loading" />
-			<div
-				v-else-if="detailError"
-				:class="$style.errorRow"
-				data-test-id="mcp-tool-dialog-detail-error"
-			>
-				<N8nText size="small" color="danger" role="alert">
-					{{ i18n.baseText('mcpServers.tools.modal.detailLoadError') }}
+				<N8nLoading v-if="detailLoading" :rows="2" data-test-id="mcp-tool-dialog-outputs-loading" />
+				<N8nText
+					v-else-if="outputs === null"
+					size="small"
+					color="text-light"
+					data-test-id="mcp-tool-dialog-outputs-no-execution"
+				>
+					{{ i18n.baseText('mcpServers.tools.modal.outputs.noExecution') }}
 				</N8nText>
-				<N8nButton
-					variant="ghost"
-					size="xsmall"
-					:label="i18n.baseText('mcpServers.tools.modal.retry')"
-					data-test-id="mcp-tool-dialog-detail-retry"
-					@click="emit('retry-detail')"
-				/>
-			</div>
-			<N8nText
-				v-else-if="inputs.length === 0"
-				size="small"
-				color="text-light"
-				data-test-id="mcp-tool-dialog-inputs-empty"
-			>
-				{{ i18n.baseText('mcpServers.tools.modal.inputs.empty') }}
-			</N8nText>
-			<div v-else :class="$style.fieldList" role="list" data-test-id="mcp-tool-dialog-inputs">
-				<div
-					v-for="field in inputs"
-					:key="field.name"
-					role="listitem"
-					:class="$style.fieldRow"
-					data-test-id="mcp-tool-dialog-input-row"
+				<N8nText
+					v-else-if="outputs.length === 0"
+					size="small"
+					color="text-light"
+					data-test-id="mcp-tool-dialog-outputs-empty"
 				>
-					<N8nText size="small" :class="$style.fieldName" data-test-id="mcp-tool-dialog-input-name">
-						{{ field.name }}
-					</N8nText>
-					<N8nBadge theme="tertiary" size="small" data-test-id="mcp-tool-dialog-input-type">
-						{{ field.type }}
-					</N8nBadge>
-				</div>
-			</div>
-		</section>
-
-		<section
-			v-if="!detailError"
-			:class="$style.section"
-			data-test-id="mcp-tool-dialog-outputs-section"
-		>
-			<N8nText tag="h4" size="small" bold>
-				{{ i18n.baseText('mcpServers.tools.modal.outputs.title') }}
-			</N8nText>
-
-			<N8nLoading v-if="detailLoading" :rows="2" data-test-id="mcp-tool-dialog-outputs-loading" />
-			<N8nText
-				v-else-if="outputs === null"
-				size="small"
-				color="text-light"
-				data-test-id="mcp-tool-dialog-outputs-no-execution"
-			>
-				{{ i18n.baseText('mcpServers.tools.modal.outputs.noExecution') }}
-			</N8nText>
-			<N8nText
-				v-else-if="outputs.length === 0"
-				size="small"
-				color="text-light"
-				data-test-id="mcp-tool-dialog-outputs-empty"
-			>
-				{{ i18n.baseText('mcpServers.tools.modal.outputs.empty') }}
-			</N8nText>
-			<div v-else :class="$style.fieldList" role="list" data-test-id="mcp-tool-dialog-outputs">
-				<div
-					v-for="field in outputs"
-					:key="field.name"
-					role="listitem"
-					:class="$style.fieldRow"
-					data-test-id="mcp-tool-dialog-output-row"
-				>
-					<N8nText
-						size="small"
-						:class="$style.fieldName"
-						data-test-id="mcp-tool-dialog-output-name"
+					{{ i18n.baseText('mcpServers.tools.modal.outputs.empty') }}
+				</N8nText>
+				<div v-else :class="$style.fieldList" role="list" data-test-id="mcp-tool-dialog-outputs">
+					<div
+						v-for="field in outputs"
+						:key="field.name"
+						role="listitem"
+						:class="$style.fieldRow"
+						data-test-id="mcp-tool-dialog-output-row"
 					>
-						{{ field.name }}
-					</N8nText>
-					<N8nBadge theme="tertiary" size="small" data-test-id="mcp-tool-dialog-output-type">
-						{{ field.type }}
-					</N8nBadge>
+						<N8nText
+							size="small"
+							:class="$style.fieldName"
+							data-test-id="mcp-tool-dialog-output-name"
+						>
+							{{ field.name }}
+						</N8nText>
+						<N8nBadge theme="tertiary" size="small" data-test-id="mcp-tool-dialog-output-type">
+							{{ field.type }}
+						</N8nBadge>
+					</div>
 				</div>
-			</div>
-		</section>
+			</section>
+		</template>
 	</div>
 </template>
 
@@ -333,12 +322,6 @@ const outputs = computed(() => props.detail?.outputs ?? null);
 .readonlyDescription {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-}
-
-.errorRow {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
 }
 
 .fieldList {

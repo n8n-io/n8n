@@ -68,7 +68,10 @@ export class McpServerToolsController {
 		);
 	}
 
-	/** One model call. Without `field`, the draft writes both fields, as after an add. */
+	/**
+	 * One model call. Without `field`, the draft writes the name, the description, and the input
+	 * descriptions, as after an add.
+	 */
 	@Post('/tools/:toolId/draft')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.draftTool)
 	async draft(req: ToolRequest, _res: unknown, @Body dto: DraftMcpServerToolDto) {
@@ -80,7 +83,7 @@ export class McpServerToolsController {
 			req.params.toolId,
 			{ userId: req.user.id, source: 'ui' },
 			dto.field,
-			{ persist: dto.persist },
+			{ persist: dto.persist, inputName: dto.inputName },
 		);
 	}
 

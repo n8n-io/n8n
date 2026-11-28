@@ -116,6 +116,13 @@ export abstract class WorkflowToolPort {
 		user: User,
 	): Promise<WorkflowToolInspection>;
 
+	/**
+	 * The inputs that the trigger "When Executed by Another Workflow" declares: of the published
+	 * version, or of the current version when the workflow is not published. Empty when the
+	 * project does not own the workflow or the workflow has no such trigger.
+	 */
+	abstract listInputs(projectId: string, workflowId: string): Promise<McpServerToolField[]>;
+
 	/** Runs the published version in the mode `integrated`, with the credentials of the workflow. */
 	abstract run(
 		projectId: string,

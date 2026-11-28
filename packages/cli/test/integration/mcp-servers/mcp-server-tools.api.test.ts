@@ -449,6 +449,54 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId/tools/:toolId', () =>
 			.send({ description: 'x' })
 			.expect(404);
 	});
+	it('stores the settings of trigger inputs, and GET of the tool returns them', async () => {
+		const serverId = await createServer();
+		const tool = await addTool(serverId);
+		const agent = testServer.authAgentFor(editor);
+
+		const patched = await agent
+			.patch(`${base(serverId)}/tools/${tool.id}`)
+			.send({
+				inputs: { email: { description: 'The email of the contact.', required: true } },
+			})
+			.expect(200);
+
+		// Input settings are not the tool text, so the draft source stays.
+		expect(patched.body.data).toMatchObject({ draftSource: 'defaults' });
+		const detail = await agent.get(`${base(serverId)}/tools/${tool.id}`).expect(200);
+		expect(detail.body.data.inputs).toEqual([
+			{ name: 'email', type: 'string', description: 'The email of the contact.', required: true },
+		]);
+	});
+
+	it('ignores the settings of inputs that the trigger does not declare', async () => {
+		const serverId = await createServer();
+		const tool = await addTool(serverId);
+		const agent = testServer.authAgentFor(editor);
+
+		await agent
+			.patch(`${base(serverId)}/tools/${tool.id}`)
+			.send({ inputs: { unknown_input: { description: 'Not an input.', required: true } } })
+			.expect(200);
+
+		const [stored] = await findMcpServerTools(serverId);
+		expect(stored.toolData).toBeNull();
+		const detail = await agent.get(`${base(serverId)}/tools/${tool.id}`).expect(200);
+		expect(detail.body.data.inputs).toEqual([
+			{ name: 'email', type: 'string', description: '', required: false },
+		]);
+	});
+
+	it('refuses input settings without the "required" setting', async () => {
+		const serverId = await createServer();
+		const tool = await addTool(serverId);
+
+		await testServer
+			.authAgentFor(editor)
+			.patch(`${base(serverId)}/tools/${tool.id}`)
+			.send({ inputs: { email: { description: 'The email.' } } })
+			.expect(400);
+	});
 });
 
 describe('DELETE /projects/:projectId/mcp-servers/:serverId/tools/:toolId', () => {

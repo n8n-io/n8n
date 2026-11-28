@@ -140,14 +140,17 @@ export async function removeTool(
 	await makeRestApiRequest(context, 'DELETE', `${serverPath(projectId, serverId)}/tools/${toolId}`);
 }
 
-/** One model call. Without `field`, the draft writes both fields, as after an add. */
+/**
+ * One model call. Without `field`, the draft writes the name, the description, and the input
+ * descriptions, as after an add. `field: 'inputDescription'` needs `options.inputName`.
+ */
 export async function draftTool(
 	context: IRestApiContext,
 	projectId: string,
 	serverId: string,
 	toolId: string,
 	field?: McpServerToolDraftField,
-	options?: { persist?: boolean },
+	options?: { persist?: boolean; inputName?: string },
 ): Promise<McpServerToolDraftResponse> {
 	return await makeRestApiRequest(
 		context,
@@ -155,6 +158,7 @@ export async function draftTool(
 		`${serverPath(projectId, serverId)}/tools/${toolId}/draft`,
 		{
 			...(field ? { field } : {}),
+			...(options?.inputName !== undefined ? { inputName: options.inputName } : {}),
 			...(options?.persist === false ? { persist: false } : {}),
 		},
 	);

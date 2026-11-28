@@ -37,6 +37,24 @@ describe('McpServerToolModalShell', () => {
 		expect(emitted('save')).toHaveLength(1);
 	});
 
+	it('renders the tabs under the title only when the tabs slot is filled', async () => {
+		renderComponent({
+			props: { open: true, title: 'get_campaign_numbers' },
+			slots: { tabs: '<div data-test-id="tool-tabs">General Advanced</div>' },
+		});
+
+		const tabs = await screen.findByTestId('mcp-tool-dialog-tabs');
+		expect(tabs).toContainElement(screen.getByTestId('tool-tabs'));
+		expect(screen.getByTestId('mcp-tool-dialog-body')).not.toContainElement(tabs);
+	});
+
+	it('renders no tabs container without the tabs slot', async () => {
+		renderComponent({ props: { open: true, title: 'slack_post_message' } });
+
+		await screen.findByTestId('mcp-tool-dialog');
+		expect(screen.queryByTestId('mcp-tool-dialog-tabs')).not.toBeInTheDocument();
+	});
+
 	it('emits update:title when the inline title is edited', async () => {
 		const { emitted } = renderComponent({
 			props: {

@@ -4,11 +4,12 @@ import {
 	mcpServerToolNameSchema,
 	type McpServerToolDetailResponse,
 	type McpServerToolDraftField,
+	type McpServerToolInputSettings,
 	type McpServerToolKind,
 	type McpServerToolResponse,
 	type UpdateMcpServerToolDto,
 } from '@n8n/api-types';
-import { N8nButton, N8nIcon, type IconName } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nTabs, type IconName, type TabOptions } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref, watch } from 'vue';
 
@@ -42,6 +43,10 @@ const props = withDefaults(
 		/** Latest non-persisted "Generate" draft for each field, applied only on Save. */
 		draftedName?: { value: string; revision: number } | null;
 		draftedDescription?: { value: string; revision: number } | null;
+		/** The inputs for which a "Generate" call runs. */
+		generatingInputs?: string[];
+		/** Latest non-persisted "Generate" draft of each input description, applied only on Save. */
+		draftedInputDescriptions?: Record<string, { value: string; revision: number }>;
 		/** The URL of the source workflow, which opens in a new tab. */
 		workflowHref: string | null;
 	}>(),
@@ -56,6 +61,8 @@ const props = withDefaults(
 		generating: () => [],
 		draftedName: null,
 		draftedDescription: null,
+		generatingInputs: () => [],
+		draftedInputDescriptions: () => ({}),
 	},
 );
 
@@ -63,7 +70,8 @@ const emit = defineEmits<{
 	close: [];
 	save: [changes: UpdateMcpServerToolDto];
 	remove: [];
-	generate: [field: McpServerToolDraftField];
+	generate: [field: Exclude<McpServerToolDraftField, 'inputDescription'>];
+	generateInput: [name: string];
 	retryDetail: [];
 }>();
 
@@ -74,6 +82,13 @@ const displayedDetail = ref<McpServerToolDetailResponse | null>(props.detail);
 const displayedWorkflowHref = ref<string | null>(props.workflowHref);
 const toolName = ref('');
 const description = ref('');
+/** The edited settings of each trigger input, by input name. */
+const inputSettings = ref<Record<string, McpServerToolInputSettings>>({});
+/** The last loaded detail of the open tool, to see which input settings changed on the server. */
+let loadedDetail: McpServerToolDetailResponse | null = null;
+/** The revision of the last "Generate" draft applied to each input. */
+let appliedInputRevisions: Record<string, number> = {};
+const tab = ref<'general' | 'advanced'>('general');
 
 watch(
 	() => props.tool,
@@ -85,6 +100,10 @@ watch(
 		if (openedOrSwitched) {
 			toolName.value = tool.toolName;
 			description.value = tool.description;
+			inputSettings.value = {};
+			loadedDetail = null;
+			appliedInputRevisions = {};
+			tab.value = 'general';
 			return;
 		}
 		if (tool.toolName !== previous.toolName) {
@@ -97,12 +116,46 @@ watch(
 	{ immediate: true },
 );
 
+function settingsOf(input: McpServerToolInputSettings): McpServerToolInputSettings {
+	return { description: input.description, required: input.required };
+}
+
 watch(
 	() => props.detail,
 	(detail) => {
-		if (props.tool) displayedDetail.value = detail;
+		if (!props.tool) return;
+		displayedDetail.value = detail;
+		if (!detail || detail.id !== props.tool.id) return;
+		// A reload keeps the edits of the builder. Only inputs that changed on the server change here.
+		const previous = loadedDetail?.id === detail.id ? loadedDetail : null;
+		const next = { ...inputSettings.value };
+		for (const input of detail.inputs) {
+			const before = previous?.inputs.find(({ name }) => name === input.name);
+			const changedOnServer =
+				!before || before.description !== input.description || before.required !== input.required;
+			if (!(input.name in next) || changedOnServer) next[input.name] = settingsOf(input);
+		}
+		inputSettings.value = next;
+		loadedDetail = detail;
 	},
 	{ immediate: true },
+);
+
+watch(
+	() => props.draftedInputDescriptions,
+	(drafts) => {
+		if (!props.tool) return;
+		for (const [name, draft] of Object.entries(drafts)) {
+			if ((appliedInputRevisions[name] ?? 0) >= draft.revision) continue;
+			appliedInputRevisions[name] = draft.revision;
+			const current = inputSettings.value[name] ?? { description: '', required: false };
+			inputSettings.value = {
+				...inputSettings.value,
+				[name]: { ...current, description: draft.value },
+			};
+		}
+	},
+	{ deep: true },
 );
 
 watch(
@@ -155,8 +208,45 @@ const titleHint = computed(() =>
 );
 const busy = computed(() => props.saving || props.removing);
 const saveDisabled = computed(
-	() => props.drafting || isGeneratingName.value || isGeneratingDescription.value,
+	() =>
+		props.drafting ||
+		isGeneratingName.value ||
+		isGeneratingDescription.value ||
+		props.generatingInputs.length > 0,
 );
+const isWorkflowTool = computed(() => displayedTool.value?.kind === 'workflow');
+/** An input without a description makes AI clients guess its value, so "Advanced" shows a dot. */
+const inputMissesDescription = computed(
+	() =>
+		!props.drafting &&
+		(displayedDetail.value?.inputs ?? []).some(
+			({ name }) => (inputSettings.value[name]?.description ?? '').trim() === '',
+		),
+);
+const tabOptions = computed<Array<TabOptions<'general' | 'advanced'>>>(() => [
+	{ value: 'general', label: i18n.baseText('mcpServers.tools.modal.tabs.general') },
+	{
+		value: 'advanced',
+		label: i18n.baseText('mcpServers.tools.modal.tabs.advanced'),
+		notification: inputMissesDescription.value,
+	},
+]);
+
+/** The input settings that differ from the loaded detail, with trimmed descriptions. */
+function changedInputs(): Record<string, McpServerToolInputSettings> {
+	const detail = displayedDetail.value;
+	if (!detail || !props.tool || detail.id !== props.tool.id) return {};
+	const entries: Array<[string, McpServerToolInputSettings]> = [];
+	for (const input of detail.inputs) {
+		const edited = inputSettings.value[input.name];
+		if (!edited) continue;
+		const next = { description: edited.description.trim(), required: edited.required };
+		if (next.description !== input.description || next.required !== input.required) {
+			entries.push([input.name, next]);
+		}
+	}
+	return Object.fromEntries(entries);
+}
 
 function handleSave() {
 	if (!props.tool || !props.canUpdate || props.drafting || busy.value || nameInvalid.value) return;
@@ -167,6 +257,10 @@ function handleSave() {
 	const trimmedDescription = description.value.trim();
 	if (trimmedDescription !== props.tool.description) {
 		changes.description = trimmedDescription;
+	}
+	const inputs = changedInputs();
+	if (Object.keys(inputs).length > 0) {
+		changes.inputs = inputs;
 	}
 	if (Object.keys(changes).length === 0) {
 		emit('close');
@@ -210,9 +304,20 @@ function handleSave() {
 			/>
 		</template>
 
+		<template v-if="isWorkflowTool" #tabs>
+			<N8nTabs
+				v-model="tab"
+				:options="tabOptions"
+				size="small"
+				data-test-id="mcp-tool-dialog-tab-list"
+			/>
+		</template>
+
 		<McpServerWorkflowToolContent
 			v-if="displayedTool && displayedTool.kind === 'workflow'"
 			v-model:description="description"
+			v-model:input-settings="inputSettings"
+			:tab="tab"
 			:tool="displayedTool"
 			:detail="displayedDetail"
 			:detail-loading="detailLoading"
@@ -221,9 +326,11 @@ function handleSave() {
 			:show-generate="showGenerate"
 			:drafting="drafting"
 			:generating-description="isGeneratingDescription"
+			:generating-inputs="generatingInputs"
 			:busy="busy"
 			:workflow-href="displayedWorkflowHref"
 			@generate-description="emit('generate', 'description')"
+			@generate-input="emit('generateInput', $event)"
 			@retry-detail="emit('retryDetail')"
 		/>
 

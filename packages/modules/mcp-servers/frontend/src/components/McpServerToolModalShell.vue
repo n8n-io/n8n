@@ -57,6 +57,8 @@ defineSlots<{
 	titlePrefix?: () => unknown;
 	headerActions?: () => unknown;
 	titleFooterAction?: () => unknown;
+	/** Tabs under the title, for example "General" and "Advanced". */
+	tabs?: () => unknown;
 	default?: () => unknown;
 	footerLeft?: () => unknown;
 	footerActions?: () => unknown;
@@ -170,6 +172,10 @@ function onInteractOutside(event: Event) {
 				<div v-if="$slots.titleFooterAction" :class="$style.titleFooterAction">
 					<slot name="titleFooterAction" />
 				</div>
+			</div>
+
+			<div v-if="$slots.tabs" :class="$style.tabs" data-test-id="mcp-tool-dialog-tabs">
+				<slot name="tabs" />
 			</div>
 		</N8nDialogHeader>
 
@@ -309,6 +315,10 @@ function onInteractOutside(event: Event) {
 .titleFooterAction {
 	margin-inline-start: auto;
 	flex-shrink: 0;
+}
+
+.tabs {
+	margin-top: var(--spacing--xs);
 }
 
 .body {
