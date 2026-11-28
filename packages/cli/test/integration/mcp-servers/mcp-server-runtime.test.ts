@@ -703,4 +703,35 @@ describe('Custom MCP server URL change', () => {
 		const viewerNewToken = await tokenFor(viewer, resourceUrl(newSlug));
 		expect((await post(newSlug, viewerNewToken)).statusCode).toBe(403);
 	});
+
+	it('does not recreate a connection row when an already-admitted request records use after a URL change', async () => {
+		const oldSlug = serverSlug;
+		const newSlug = `renamed-${uuidv7().slice(-8)}`;
+		const oldToken = await tokenFor(member, resourceUrl(oldSlug));
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+
+		let lookupStarted!: () => void;
+		const waitingForLookup = new Promise<void>((resolve) => (lookupStarted = resolve));
+		let finishLookup!: (name: string) => void;
+		vi.spyOn(Container.get(OAuthClientNamePort), 'getName').mockImplementation(async () => {
+			lookupStarted();
+			return await new Promise<string>((resolve) => (finishLookup = resolve));
+		});
+
+		// Calling `.then()` starts the supertest request immediately so it runs concurrently.
+		const inFlight = post(oldSlug, oldToken).then((response) => response);
+		await waitingForLookup;
+
+		await testServer
+			.authAgentFor(member)
+			.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+			.send({ slug: newSlug })
+			.expect(200);
+
+		finishLookup('Claude Code');
+		expect((await inFlight).statusCode).toBe(200);
+
+		expect(await findMcpServerConnections(serverId)).toEqual([]);
+		expect(emit).not.toHaveBeenCalledWith('mcp-server-connected', expect.anything());
+	});
 });
