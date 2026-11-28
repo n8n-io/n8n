@@ -346,8 +346,12 @@ async function onRename(changes: { name?: string; slug?: string }) {
 				changes.slug,
 				current.id,
 			).catch(() => null);
-			if (server.value?.id === current.id && renameOpen.value) {
-				renameSlugConflict.value = { slug: changes.slug, reason: result?.reason ?? 'taken' };
+			if (result && !result.available) {
+				if (server.value?.id === current.id && renameOpen.value) {
+					renameSlugConflict.value = { slug: changes.slug, reason: result.reason ?? 'taken' };
+				}
+			} else {
+				toast.showError(error, i18n.baseText('mcpServers.rename.error'));
 			}
 		} else {
 			toast.showError(error, i18n.baseText('mcpServers.rename.error'));

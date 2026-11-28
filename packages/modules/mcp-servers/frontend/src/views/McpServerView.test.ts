@@ -794,6 +794,39 @@ describe('McpServerView', () => {
 			expect(screen.getByTestId('rename-mcp-server-submit')).toBeDisabled();
 		});
 
+		it.each([
+			['the slug is still available', async () => ({ available: true, reason: null })],
+			['the slug check fails', async () => await Promise.reject(new Error('network error'))],
+		] as const)(
+			'shows the save error toast instead of a slug conflict on 409 when %s',
+			async (_label, checkResult) => {
+				const conflictError = new ResponseError('The URL changed concurrently', {
+					httpStatusCode: 409,
+				});
+				api.updateMcpServer.mockRejectedValue(conflictError);
+				await renderPage();
+
+				await openMenuItem('Rename');
+				await userEvent.click(await screen.findByTestId('rename-mcp-server-change-url'));
+				const slugInput = await screen.findByTestId('rename-mcp-server-slug');
+				await userEvent.clear(slugInput);
+				await userEvent.type(slugInput, 'revenue-tools');
+				await waitFor(() => expect(screen.getByTestId('rename-mcp-server-submit')).toBeEnabled());
+
+				api.checkMcpServerSlug.mockImplementationOnce(checkResult);
+				await userEvent.click(screen.getByTestId('rename-mcp-server-submit'));
+
+				await waitFor(() =>
+					expect(toast.showError).toHaveBeenCalledWith(
+						conflictError,
+						'Could not rename the MCP server',
+					),
+				);
+				expect(screen.queryByTestId('rename-mcp-server-slug-error')).not.toBeInTheDocument();
+				expect(screen.getByTestId('rename-mcp-server-submit')).toBeEnabled();
+			},
+		);
+
 		it('shows the tooltip "Copy URL" on the URL copy button', async () => {
 			await renderPage();
 
