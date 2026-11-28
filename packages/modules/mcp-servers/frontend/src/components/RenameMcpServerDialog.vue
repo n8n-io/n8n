@@ -272,6 +272,8 @@ function onSubmit() {
 .form {
 	display: flex;
 	flex-direction: column;
+	// With a footer, the dialog sets the body's bottom padding to the focus width. This token adds space.
+	--n8n-dialog-body--padding-block-end: var(--spacing--md);
 }
 
 .checkbox {
