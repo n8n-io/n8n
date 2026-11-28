@@ -229,6 +229,8 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 		await addConnection(maya, CLAUDE_CODE, 'Claude Code', new Date(), new Date());
 		await addConnection(maya, CURSOR, 'Cursor', new Date(), new Date());
 		await addConnection(tom, CURSOR, 'Cursor', new Date(), new Date());
+		// Tom stays active on `other`: the block on `server` must not lower the count of `other`.
+		await addConnection(tom, CURSOR, 'Cursor', new Date(), new Date(), other.id);
 		await ownerAgent.post(`${serverPath()}/blocks`).send({ userId: tom.id }).expect(200);
 
 		const projectList = await ownerAgent.get(`/projects/${project.id}/mcp-servers`).expect(200);
@@ -242,7 +244,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 				]),
 			);
 			expect(counts.get(server.id)).toBe(2);
-			expect(counts.get(other.id)).toBe(0);
+			expect(counts.get(other.id)).toBe(1);
 		}
 	});
 
