@@ -322,12 +322,14 @@ function onInteractOutside(event: Event) {
 }
 
 .body {
+	// With a footer, the dialog sets the body's bottom padding to the focus width. This token adds space.
+	--n8n-dialog-body--padding-block-end: var(--spacing--md);
 	box-sizing: border-box;
 	min-height: 0;
 	max-height: min(70dvh, calc(var(--height--5xl) * 6));
 	overflow-y: auto;
 	scrollbar-gutter: stable;
-	padding: var(--spacing--xs) var(--spacing--lg) var(--spacing--md);
+	padding: var(--spacing--xs) var(--spacing--lg) 0;
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--md);
