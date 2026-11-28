@@ -66,15 +66,17 @@ function onAction(action: CardAction) {
 			</N8nText>
 			<template #footer>
 				<div :class="$style.footer">
-					<div v-if="server.tools.length > 0" :class="$style.pill" @click.stop.prevent>
-						<McpServerItemsPill :server="server" data-test-id="mcp-server-card-items-pill" />
+					<div :class="$style.footerRow">
+						<div v-if="server.tools.length > 0" :class="$style.pill" @click.stop.prevent>
+							<McpServerItemsPill :server="server" data-test-id="mcp-server-card-items-pill" />
+						</div>
+						<N8nText v-else size="xsmall" color="text-light" data-test-id="mcp-server-card-empty">
+							{{ i18n.baseText('mcpServers.card.empty') }}
+						</N8nText>
+						<N8nText size="xsmall" color="text-light" data-test-id="mcp-server-card-connections">
+							{{ connectionsLabel }}
+						</N8nText>
 					</div>
-					<N8nText v-else size="xsmall" color="text-light" data-test-id="mcp-server-card-empty">
-						{{ i18n.baseText('mcpServers.card.empty') }}
-					</N8nText>
-					<N8nText size="xsmall" color="text-light" data-test-id="mcp-server-card-connections">
-						{{ connectionsLabel }}
-					</N8nText>
 				</div>
 			</template>
 		</N8nCard>
@@ -118,13 +120,18 @@ function onAction(action: CardAction) {
 }
 
 .footer {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--xs);
 	width: 100%;
 	margin-top: var(--spacing--2xs);
 	padding-top: var(--spacing--xs);
 	border-top: var(--border);
+}
+
+/* As tall as the pill with or without it, so the dividers of one grid row line up. */
+.footerRow {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--xs);
+	min-height: var(--height--sm);
 }
 </style>
