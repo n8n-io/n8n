@@ -13,6 +13,9 @@ vi.mock('../mcp-servers.api', () => api);
 const toast = vi.hoisted(() => ({ showError: vi.fn() }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
 
+const telemetry = vi.hoisted(() => ({ track: vi.fn() }));
+vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => telemetry }));
+
 const SERVER_ID = '0190a8d6-4a2e-7000-8000-000000000001';
 
 /** The detail route answers with these items. */
@@ -131,6 +134,25 @@ describe('McpServerItemsPill', () => {
 		});
 		// Each open loads the items again, so they are never stale.
 		expect(api.getMcpServer).toHaveBeenCalledTimes(2);
+	});
+
+	it('sends the dependency pill events on open and on an item click, without the tool name', async () => {
+		serveItems([makeTool(1, { kind: 'agent', targetId: 'agent-1', toolName: 'support_agent' })]);
+		renderPill(1);
+
+		await userEvent.click(screen.getByTestId('items-pill'));
+		expect(telemetry.track).toHaveBeenCalledWith('User opened dependency pill', {
+			source: 'mcp_server_card',
+			dependency_count: 1,
+		});
+
+		await userEvent.click(await screen.findByText('support_agent'));
+		expect(telemetry.track).toHaveBeenCalledWith('User clicked dependency pill item', {
+			source: 'mcp_server_card',
+			dependency_type: 'agent',
+			dependency_count: 1,
+		});
+		expect(telemetry.track).toHaveBeenCalledTimes(2);
 	});
 
 	it('shows an error toast when the items do not load', async () => {

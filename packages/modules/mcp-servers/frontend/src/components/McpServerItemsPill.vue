@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { McpServerListItem } from '@n8n/api-types';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { N8nBadge, N8nDropdownMenu, N8nIcon, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -10,6 +11,7 @@ import { useMcpServerItemsMenu, type McpServerItem } from '../composables/useMcp
 import { getMcpServer } from '../mcp-servers.api';
 
 const MIN_ITEMS_FOR_SEARCH = 6;
+const TELEMETRY_SOURCE = 'mcp_server_card';
 
 const props = defineProps<{
 	server: Pick<McpServerListItem, 'id' | 'projectId'> & { toolCount: number };
@@ -17,6 +19,7 @@ const props = defineProps<{
 }>();
 
 const i18n = useI18n();
+const telemetry = useTelemetry();
 const toast = useToast();
 const rootStore = useRootStore();
 const { buildItemMenuItems, resolveItemMenuId, openServerItem } = useMcpServerItemsMenu();
@@ -36,6 +39,12 @@ const tooltipText = computed(() => i18n.baseText('mcpServers.card.items.tooltip'
 function onSelect(value: string) {
 	const item = resolveItemMenuId(items.value, value);
 	if (!item) return;
+	// The same events as `DependencyPill` in the editor, without the tool name.
+	telemetry.track('User clicked dependency pill item', {
+		source: TELEMETRY_SOURCE,
+		dependency_type: item.kind,
+		dependency_count: props.server.toolCount,
+	});
 	openServerItem(props.server, item);
 }
 
@@ -65,6 +74,10 @@ async function onDropdownToggle(open: boolean) {
 		searchTerm.value = '';
 		return;
 	}
+	telemetry.track('User opened dependency pill', {
+		source: TELEMETRY_SOURCE,
+		dependency_count: props.server.toolCount,
+	});
 	await loadItems();
 }
 </script>
