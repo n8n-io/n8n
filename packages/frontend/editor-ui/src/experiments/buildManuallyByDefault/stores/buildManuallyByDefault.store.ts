@@ -22,6 +22,8 @@ export type BuildManuallyByDefaultVariant =
 
 export type EmptyCanvasConnectOption = 'claude' | 'other_assistants';
 
+export type FirstLandingEntryPoint = 'root' | 'onboarding_link';
+
 const VARIANTS: readonly BuildManuallyByDefaultVariant[] = [
 	EXPERIMENT.control,
 	EXPERIMENT.canvas,
@@ -74,15 +76,30 @@ export const useBuildManuallyByDefaultStore = defineStore(
 		);
 		const isComposerVariant = computed(() => currentVariant.value === EXPERIMENT.canvasComposer);
 
-		/** Only the first landing of each user changes. Later visits keep today's behavior. */
-		const shouldLandOnCanvas = computed(() => {
+		/** True until the user reaches `/` or the onboarding link one time, in every arm. */
+		const isFirstLanding = computed(() => {
 			const userId = usersStore.currentUserId;
-			return !!userId && landsOnCanvas.value && !landedUserIds.value.includes(userId);
+			return !!userId && !!currentVariant.value && !landedUserIds.value.includes(userId);
 		});
 
-		function markLandedOnCanvas() {
+		/** Only the first landing of each user changes. Later visits keep today's behavior. */
+		const shouldLandOnCanvas = computed(() => isFirstLanding.value && landsOnCanvas.value);
+
+		/**
+		 * Records the first landing in every arm, so the analysis can compare the users who
+		 * reached it. Control records it too, as the users who would have landed on the canvas.
+		 */
+		function recordFirstLanding(entryPoint: FirstLandingEntryPoint) {
 			const userId = usersStore.currentUserId;
-			if (!userId || landedUserIds.value.includes(userId)) return;
+			const variant = currentVariant.value;
+			if (!userId || !variant || !isFirstLanding.value) return;
+			telemetry.track(
+				TELEMETRY_EVENT.INSTANCE_AI.FIRST_EDITOR_LANDING_REACHED,
+				getExperimentTelemetryPayload(EXPERIMENT, variant, {
+					entry_point: entryPoint,
+					destination: landsOnCanvas.value ? 'canvas' : 'assistant',
+				}),
+			);
 			landedStorage.value = JSON.stringify([...landedUserIds.value, userId]);
 		}
 
@@ -160,7 +177,7 @@ export const useBuildManuallyByDefaultStore = defineStore(
 			currentVariant,
 			isComposerVariant,
 			shouldLandOnCanvas,
-			markLandedOnCanvas,
+			recordFirstLanding,
 			showConnectRow,
 			refreshConnectedMcpClients,
 			isAssistantButtonHighlightPending,

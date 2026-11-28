@@ -43,12 +43,14 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 }));
 
 // Experiment cleanup (158_build_manually_by_default)
-const { landOnCanvasOnce, ensurePersonalProjectId, provisionOnboardingThread } = vi.hoisted(() => ({
-	landOnCanvasOnce: vi.fn(),
-	ensurePersonalProjectId: vi.fn(),
-	provisionOnboardingThread: vi.fn(),
-}));
-vi.mock('@/experiments/buildManuallyByDefault/landing', () => ({ landOnCanvasOnce }));
+const { resolveFirstLanding, ensurePersonalProjectId, provisionOnboardingThread } = vi.hoisted(
+	() => ({
+		resolveFirstLanding: vi.fn(),
+		ensurePersonalProjectId: vi.fn(),
+		provisionOnboardingThread: vi.fn(),
+	}),
+);
+vi.mock('@/experiments/buildManuallyByDefault/landing', () => ({ resolveFirstLanding }));
 vi.mock('../composables/useInstanceAiHandoff', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../composables/useInstanceAiHandoff')>()),
 	ensurePersonalProjectId,
@@ -142,18 +144,19 @@ describe('InstanceAiModule onboarding landing', () => {
 	});
 
 	it('sends a user in a canvas arm to a new workflow without an onboarding thread', async () => {
-		landOnCanvasOnce.mockResolvedValue(true);
+		resolveFirstLanding.mockResolvedValue(true);
 		const router = createTestRouter();
 
 		await router.push(onboardingPath);
 
+		expect(resolveFirstLanding).toHaveBeenCalledWith('onboarding_link');
 		expect(router.currentRoute.value.name).toBe(VIEWS.NEW_WORKFLOW);
 		expect(router.currentRoute.value.query).toEqual({});
 		expect(provisionOnboardingThread).not.toHaveBeenCalled();
 	});
 
 	it('opens the onboarding thread for everybody else', async () => {
-		landOnCanvasOnce.mockResolvedValue(false);
+		resolveFirstLanding.mockResolvedValue(false);
 		const router = createTestRouter();
 
 		await router.push(onboardingPath);
@@ -169,7 +172,7 @@ describe('InstanceAiModule onboarding landing', () => {
 		await router.push('/assistant');
 
 		expect(router.currentRoute.value.name).toBe(INSTANCE_AI_VIEW);
-		expect(landOnCanvasOnce).not.toHaveBeenCalled();
+		expect(resolveFirstLanding).not.toHaveBeenCalled();
 	});
 });
 // EOF Experiment cleanup

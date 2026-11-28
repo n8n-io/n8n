@@ -1,18 +1,21 @@
 import { usePostHog, waitForFeatureFlagsWithTimeout } from '@/app/stores/posthog.store';
 
-import { useBuildManuallyByDefaultStore } from './stores/buildManuallyByDefault.store';
+import {
+	type FirstLandingEntryPoint,
+	useBuildManuallyByDefaultStore,
+} from './stores/buildManuallyByDefault.store';
 
 const FLAG_WAIT_TIMEOUT_MS = 2000;
 
 /**
- * True once for each user in a canvas arm. The first landing then opens a new
- * workflow instead of the Assistant. Both landings call it: `/` and the n8n Cloud
- * onboarding link.
+ * Runs on the first landing of each user: `/` or the n8n Cloud onboarding link.
+ * Records it in every arm. Returns true in the canvas arms, which then open a new
+ * workflow instead of the Assistant.
  */
-export async function landOnCanvasOnce(): Promise<boolean> {
+export async function resolveFirstLanding(entryPoint: FirstLandingEntryPoint): Promise<boolean> {
 	await waitForFeatureFlagsWithTimeout(usePostHog(), FLAG_WAIT_TIMEOUT_MS);
 	const store = useBuildManuallyByDefaultStore();
-	if (!store.shouldLandOnCanvas) return false;
-	store.markLandedOnCanvas();
-	return true;
+	const landsOnCanvas = store.shouldLandOnCanvas;
+	store.recordFirstLanding(entryPoint);
+	return landsOnCanvas;
 }

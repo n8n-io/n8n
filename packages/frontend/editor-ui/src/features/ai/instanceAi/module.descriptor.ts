@@ -29,7 +29,7 @@ import { launchWorkflowThread } from '@/experiments/openWorkflowInAssistant/laun
 // Experiment cleanup: remove with openWorkflowInAssistant.
 import { useOpenWorkflowInAssistantStore } from '@/experiments/openWorkflowInAssistant/stores/openWorkflowInAssistant.store';
 // Experiment cleanup (158_build_manually_by_default)
-import { landOnCanvasOnce } from '@/experiments/buildManuallyByDefault/landing';
+import { resolveFirstLanding } from '@/experiments/buildManuallyByDefault/landing';
 // EOF Experiment cleanup
 import {
 	useInstanceAiAvailable,
@@ -211,7 +211,7 @@ export const InstanceAiModule = defineFrontendModule({
 						// Experiment cleanup (158_build_manually_by_default)
 						// The canvas arms replace this landing, so they get no onboarding thread.
 						// The redirect drops the query, so the back button creates none later.
-						if (await landOnCanvasOnce()) return { name: VIEWS.NEW_WORKFLOW };
+						if (await resolveFirstLanding('onboarding_link')) return { name: VIEWS.NEW_WORKFLOW };
 						// EOF Experiment cleanup
 						// Whoever cannot use the assistant yet lands on the empty view and its setup.
 						const projectId = useInstanceAiReady().value ? await ensurePersonalProjectId() : null;

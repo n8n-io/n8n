@@ -96,6 +96,7 @@ describe('buildManuallyByDefault store', () => {
 				expect(store.currentVariant).toBeUndefined();
 				expect(store.shouldLandOnCanvas).toBe(false);
 				store.trackComposerShown();
+				store.recordFirstLanding('root');
 				expect(mockTrack).not.toHaveBeenCalled();
 			},
 		);
@@ -117,7 +118,7 @@ describe('buildManuallyByDefault store', () => {
 			setArm(EXPERIMENT.canvas);
 			const store = useBuildManuallyByDefaultStore();
 
-			store.markLandedOnCanvas();
+			store.recordFirstLanding('root');
 			// useStorage writes to localStorage in a watcher.
 			await nextTick();
 
@@ -133,7 +134,7 @@ describe('buildManuallyByDefault store', () => {
 			localStorage.setItem(LANDED_ON_CANVAS_STORAGE_KEY, '["user-0"]');
 			const store = useBuildManuallyByDefaultStore();
 
-			store.markLandedOnCanvas();
+			store.recordFirstLanding('root');
 			await nextTick();
 
 			expect(localStorage.getItem(LANDED_ON_CANVAS_STORAGE_KEY)).toBe('["user-0","user-1"]');
@@ -144,6 +145,50 @@ describe('buildManuallyByDefault store', () => {
 			localStorage.setItem(LANDED_ON_CANVAS_STORAGE_KEY, 'true');
 
 			expect(useBuildManuallyByDefaultStore().shouldLandOnCanvas).toBe(true);
+		});
+
+		it.each([
+			[EXPERIMENT.control, 'assistant'],
+			[EXPERIMENT.canvas, 'canvas'],
+			[EXPERIMENT.canvasComposer, 'canvas'],
+		] as const)(
+			'tracks the first landing of the %s arm with its destination',
+			(variant, destination) => {
+				setArm(variant);
+
+				useBuildManuallyByDefaultStore().recordFirstLanding('onboarding_link');
+
+				expect(mockTrack).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.INSTANCE_AI.FIRST_EDITOR_LANDING_REACHED,
+					{
+						variant,
+						[`$feature/${EXPERIMENT.name}`]: variant,
+						entry_point: 'onboarding_link',
+						destination,
+					},
+				);
+			},
+		);
+
+		it('tracks the first landing only once for each user', async () => {
+			setArm(EXPERIMENT.control);
+			const store = useBuildManuallyByDefaultStore();
+
+			store.recordFirstLanding('root');
+			await nextTick();
+			store.recordFirstLanding('root');
+
+			expect(mockTrack).toHaveBeenCalledTimes(1);
+			expect(localStorage.getItem(LANDED_ON_CANVAS_STORAGE_KEY)).toBe('["user-1"]');
+		});
+
+		it('tracks no landing without an arm', () => {
+			setArm(undefined);
+
+			useBuildManuallyByDefaultStore().recordFirstLanding('root');
+
+			expect(mockTrack).not.toHaveBeenCalled();
+			expect(localStorage.getItem(LANDED_ON_CANVAS_STORAGE_KEY)).toBeNull();
 		});
 
 		it('does not land on the canvas without a signed-in user', () => {

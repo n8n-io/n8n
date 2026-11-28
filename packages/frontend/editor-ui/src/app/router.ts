@@ -28,7 +28,7 @@ import { RESOURCE_CENTER_EXPERIMENT, TEMPLATE_SETUP_EXPERIENCE } from '@/app/con
 import { useDynamicCredentials } from '@/features/resolvers/composables/useDynamicCredentials';
 import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
 // Experiment cleanup (158_build_manually_by_default)
-import { landOnCanvasOnce } from '@/experiments/buildManuallyByDefault/landing';
+import { resolveFirstLanding } from '@/experiments/buildManuallyByDefault/landing';
 // EOF Experiment cleanup
 import { PROMOTIONS_SETTINGS_VIEW } from '@n8n/frontend-module-promotions';
 import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
@@ -180,7 +180,7 @@ export const routes: RouteRecordRaw[] = [
 				canMessageInstanceAi()
 			) {
 				// Experiment cleanup (158_build_manually_by_default): restore the sync guard without this check.
-				if (await landOnCanvasOnce()) return next({ name: VIEWS.NEW_WORKFLOW });
+				if (await resolveFirstLanding('root')) return next({ name: VIEWS.NEW_WORKFLOW });
 				// EOF Experiment cleanup
 				return next({ name: INSTANCE_AI_VIEW });
 			}

@@ -1,10 +1,10 @@
 import { createPinia, setActivePinia } from 'pinia';
 
-import { landOnCanvasOnce } from './landing';
+import { resolveFirstLanding } from './landing';
 
-const { store, markLandedOnCanvas } = vi.hoisted(() => {
-	const markLandedOnCanvas = vi.fn();
-	return { store: { shouldLandOnCanvas: false, markLandedOnCanvas }, markLandedOnCanvas };
+const { store, recordFirstLanding } = vi.hoisted(() => {
+	const recordFirstLanding = vi.fn();
+	return { store: { shouldLandOnCanvas: false, recordFirstLanding }, recordFirstLanding };
 });
 
 vi.mock('./stores/buildManuallyByDefault.store', () => ({
@@ -20,7 +20,7 @@ vi.mock('@/app/stores/posthog.store', () => ({
 	waitForFeatureFlagsWithTimeout,
 }));
 
-describe('landOnCanvasOnce', () => {
+describe('resolveFirstLanding', () => {
 	beforeEach(() => {
 		setActivePinia(createPinia());
 		vi.clearAllMocks();
@@ -29,15 +29,15 @@ describe('landOnCanvasOnce', () => {
 	it('lands on the canvas and records the landing', async () => {
 		store.shouldLandOnCanvas = true;
 
-		expect(await landOnCanvasOnce()).toBe(true);
-		expect(markLandedOnCanvas).toHaveBeenCalledTimes(1);
+		expect(await resolveFirstLanding('root')).toBe(true);
+		expect(recordFirstLanding).toHaveBeenCalledWith('root');
 	});
 
-	it('keeps the landing and records nothing when the user must not land on the canvas', async () => {
+	it('keeps the landing and still records it when the user must not land on the canvas', async () => {
 		store.shouldLandOnCanvas = false;
 
-		expect(await landOnCanvasOnce()).toBe(false);
-		expect(markLandedOnCanvas).not.toHaveBeenCalled();
+		expect(await resolveFirstLanding('onboarding_link')).toBe(false);
+		expect(recordFirstLanding).toHaveBeenCalledWith('onboarding_link');
 	});
 
 	it('decides only after the feature flags load', async () => {
@@ -49,7 +49,7 @@ describe('landOnCanvasOnce', () => {
 		);
 		store.shouldLandOnCanvas = false;
 
-		const landing = landOnCanvasOnce();
+		const landing = resolveFirstLanding('root');
 		// The arm arrives with the flags.
 		store.shouldLandOnCanvas = true;
 		resolveFlags();

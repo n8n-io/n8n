@@ -24,9 +24,13 @@ import { useSessionExpiryStore } from '@/app/stores/sessionExpiry.store';
 import type { Scope } from '@n8n/permissions';
 import type { RouteRecordName } from 'vue-router';
 import type { MockInstance } from 'vitest';
+import { nextTick } from 'vue';
 import * as init from '@/app/init';
 import { middleware } from '@/app/utils/rbac/middleware';
 import { registerModuleRoutes } from '@/app/moduleInitializer/moduleInitializer';
+// Experiment cleanup (158_build_manually_by_default)
+import { LANDED_ON_CANVAS_STORAGE_KEY } from '@/experiments/buildManuallyByDefault/stores/buildManuallyByDefault.store';
+// EOF Experiment cleanup
 
 const App = {
 	template: '<div />',
@@ -466,6 +470,9 @@ describe('router', () => {
 				};
 
 				expect(await runRootRedirect()).toEqual({ name: INSTANCE_AI_VIEW });
+				// Control records its first landing too, for the analysis.
+				await nextTick();
+				expect(localStorage.getItem(LANDED_ON_CANVAS_STORAGE_KEY)).toBe('["user-1"]');
 			});
 		});
 		// EOF Experiment cleanup

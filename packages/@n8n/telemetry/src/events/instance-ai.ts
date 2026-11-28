@@ -261,6 +261,7 @@ const instanceContextTurnSchema = z.object({
 });
 
 // Experiment cleanup (158_build_manually_by_default)
+const buildManuallyVariant = z.enum(['control', 'canvas', 'canvas-composer']);
 const buildManuallyComposerVariant = z.literal('canvas-composer');
 const buildManuallyComposerProps = {
 	variant: buildManuallyComposerVariant,
@@ -1167,6 +1168,21 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 		]),
 	},
 	// Experiment cleanup (158_build_manually_by_default)
+	FIRST_EDITOR_LANDING_REACHED: {
+		name: 'User reached first editor landing',
+		description:
+			'A user on the build-manually track of experiment 158 reached their first landing in the editor, on `/` or on the n8n Cloud onboarding link. Fires in all three arms, one time for each user in each browser. The canvas arms open a new workflow there; control keeps the Assistant. Users whose first page is another link, such as a template or a workflow, do not send it until they open one of these two routes.',
+		properties: z.object({
+			variant: buildManuallyVariant,
+			'$feature/158_build_manually_by_default': buildManuallyVariant,
+			entry_point: z
+				.enum(['root', 'onboarding_link'])
+				.describe('The route of the landing: `/`, or `/assistant?source=onboarding`'),
+			destination: z
+				.enum(['canvas', 'assistant'])
+				.describe('Where the landing went: a new workflow, or the Assistant as today'),
+		}),
+	},
 	EMPTY_CANVAS_COMPOSER_SHOWN: {
 		name: 'Empty canvas composer shown',
 		description:
