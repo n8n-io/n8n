@@ -437,6 +437,12 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 		await ownerAgent.delete(`${serversPath()}/${server.id}`).expect(200);
 
 		await ownerAgent.patch(`${serversPath()}/${server.id}`).send({ name: 'X' }).expect(404);
+		await ownerAgent.patch(`${serversPath()}/${server.id}`).send({ slug: 'moved' }).expect(404);
+
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'moved' })).body.data,
+		).toEqual({ available: true, reason: null });
+		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
 	});
 
 	it('answers 404 for a server of another project and an id that is not a UUID', async () => {
@@ -446,9 +452,19 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 
 		await projectAdmin.patch(`${serversPath()}/${elsewhere.id}`).send({ name: 'X' }).expect(404);
 		await projectAdmin.patch(`${serversPath()}/not-a-uuid`).send({ name: 'X' }).expect(404);
+		// The URL change is a separate code path, so it gets the same checks.
+		await projectAdmin
+			.patch(`${serversPath()}/${elsewhere.id}`)
+			.send({ slug: 'moved' })
+			.expect(404);
+		await projectAdmin.patch(`${serversPath()}/not-a-uuid`).send({ slug: 'moved' }).expect(404);
 
 		const response = await ownerAgent.get(`${serversPath(other.id)}/${elsewhere.id}`).expect(200);
-		expect(response.body.data.name).toBe('Elsewhere');
+		expect(response.body.data).toMatchObject({ name: 'Elsewhere', slug: 'elsewhere' });
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'moved' })).body.data,
+		).toEqual({ available: true, reason: null });
+		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
 	});
 });
 
