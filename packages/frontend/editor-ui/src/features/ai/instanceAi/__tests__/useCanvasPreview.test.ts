@@ -1842,6 +1842,45 @@ describe('useCanvasPreview', () => {
 			expect(ctx.isPreviewVisible.value).toBe(false);
 		});
 
+		test('closes a stored server tab when the thread loads with a finished delete of the server', async () => {
+			const save = vi.fn().mockResolvedValue(undefined);
+			const ctx = setup({
+				tabsStorage: {
+					load: vi.fn().mockResolvedValue({
+						tabs: [
+							{ type: 'mcp-server', id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' },
+						],
+						closedTabs: [],
+						activeTab: { type: 'mcp-server', id: 'srv-1' },
+						previewOpen: true,
+					}),
+					save,
+				},
+			});
+			ctx.thread.isHydratingThread = true;
+			ctx.thread.messages = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolCallId: 'tc-del',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'delete', serverId: 'srv-1' },
+								result: untrusted({ success: true, serverMutated: true, serverId: 'srv-1' }),
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+			ctx.thread.isHydratingThread = false;
+			await flushPromises();
+
+			expect(ctx.openTabs.value).toEqual([]);
+			expect(ctx.activeMcpServer.value).toBeNull();
+			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+
 		test('does not select initialMcpServerId when the server is absent from producedArtifacts', async () => {
 			const ctx = setup({ initialMcpServerId: () => 'srv-1' });
 			await nextTick();

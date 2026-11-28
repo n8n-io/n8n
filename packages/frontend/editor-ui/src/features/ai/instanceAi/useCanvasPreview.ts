@@ -923,6 +923,25 @@ export function useCanvasPreview({
 		{ immediate: true, flush: 'sync' },
 	);
 
+	// A server deleted while no browser showed the thread still has its stored tab.
+	// The live watcher above skips past events, so close such a tab once the stored tabs load.
+	const deletedMcpServerIds = computed(() =>
+		mcpServerEvents.value.filter((event) => event.kind === 'deleted').map((e) => e.serverId),
+	);
+	watch(
+		[deletedMcpServerIds, tabs.isLoaded],
+		([serverIds, isLoaded]) => {
+			if (!isLoaded) return;
+			for (const serverId of serverIds) {
+				const isOpen = openTabs.value.some(
+					(tab) => tab.type === 'mcp-server' && tab.id === serverId,
+				);
+				if (isOpen) closeTab(serverId);
+			}
+		},
+		{ immediate: true },
+	);
+
 	// --- Close data table preview if the active table is deleted ---
 
 	// A batch can delete several tables at once. The joined key changes only when the deletion does.
