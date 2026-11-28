@@ -1,8 +1,15 @@
+import { ModuleRegistry } from '@n8n/backend-common';
 import type { SharedWorkflowRepository, User } from '@n8n/db';
 import { ForbiddenError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
+import {
+	SkillService,
+	SkillAccessService,
+	SkillRuntimeService,
+	SkillsGate,
+} from '@/modules/skills';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { ApplyPreviewService } from '../apply-preview.service';
@@ -13,6 +20,7 @@ import { PromotePreviewService } from '../promote-preview.service';
 import { PromotionChangeService } from '../promotion-change.service';
 import type { PromotionEnvironmentResolver } from '../promotion-environment.resolver';
 import type { PromotionReviewGateService } from '../promotion-review-gate.service';
+import { PromotionSkillSelectionService } from '../promotion-skill-selection.service';
 import type { PromotionsService } from '../promotions.service';
 import type { PromotionOperationInput } from '../promotions.types';
 
@@ -44,10 +52,24 @@ describe('PromotionChangeService.getPreview review gate', () => {
 	const reviewGate = mock<PromotionReviewGateService>();
 
 	const service = new PromotionChangeService(
+		new PromotionSkillSelectionService(
+			mock<SkillsGate>({ isEnabled: false }),
+			mock<SkillService>(),
+			mock<SkillAccessService>(),
+			mock<SkillRuntimeService>(),
+			mock<ModuleRegistry>(),
+		),
 		promotionsService,
 		mock<N8nPackagesService>(),
 		mock<ApplyPreviewService>(),
 		new PromotePreviewService(
+			new PromotionSkillSelectionService(
+				mock<SkillsGate>({ isEnabled: false }),
+				mock<SkillService>(),
+				mock<SkillAccessService>(),
+				mock<SkillRuntimeService>(),
+				mock<ModuleRegistry>(),
+			),
 			mock<N8nPackagesService>(),
 			mock<SharedWorkflowRepository>(),
 			reviewGate,

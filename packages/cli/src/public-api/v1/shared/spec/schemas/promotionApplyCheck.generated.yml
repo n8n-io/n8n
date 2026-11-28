@@ -275,6 +275,40 @@ properties:
             kind:
               type: string
               enum:
+                - skill
+            code:
+              type: string
+              enum:
+                - skill-conflict
+            id:
+              type: string
+            reason:
+              anyOf:
+                - type: string
+                  enum:
+                    - unavailable
+                    - invalid-selection
+                    - scope-conflict
+                    - permission-denied
+                    - source-managed
+                    - content-conflict
+                    - name-conflict
+                    - missing
+                    - in-use
+                    - protected
+                - type: string
+                  enum:
+                    - project-deletion
+          required:
+            - kind
+            - code
+            - id
+            - reason
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
                 - credential
             sourceId:
               type: string

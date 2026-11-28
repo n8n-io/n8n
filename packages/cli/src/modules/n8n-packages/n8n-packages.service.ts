@@ -414,7 +414,10 @@ export class N8nPackagesService {
 			throw new BadRequestError('includeSkills requires at least one project ID.');
 		}
 		const exportProjectSkills = request.includeSkills && request.projectIds?.length;
-		const hasSkillSelection = selectedSkillIds.length > 0 || Boolean(exportProjectSkills);
+		const hasSkillSelection =
+			selectedSkillIds.length > 0 ||
+			Boolean(exportProjectSkills) ||
+			request.includeInstanceSkills === true;
 		if (hasSkillSelection) {
 			const { SkillAccessService, SkillService, SkillsGate } = await import('../skills/index.js');
 			if (!Container.get(SkillsGate).isEnabled) {
@@ -433,6 +436,8 @@ export class N8nPackagesService {
 					...(await Container.get(SkillService).findIdsInProjects(request.projectIds ?? [])),
 				);
 			}
+			if (request.includeInstanceSkills)
+				selectedSkillIds.push(...(await Container.get(SkillService).findInstanceIds()));
 			const { SkillExporter } = await import('./entities/skill/skill.exporter.js');
 			selectedSkillEntries = await Container.get(SkillExporter).export({
 				user: request.user,
