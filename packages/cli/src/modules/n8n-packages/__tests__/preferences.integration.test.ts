@@ -113,7 +113,9 @@ async function bundle(
 	if (options.workflow) {
 		const { versionId, publishedVersionId, ...workflow } = options.workflow;
 		const target = `${projectId ? `projects/${projectId}/` : ''}workflows/${workflow.id}`;
-		manifest.workflows = [{ id: workflow.id, name: workflow.name, target }];
+		manifest.workflows = [
+			{ id: workflow.id, name: workflow.name, target, isArchived: workflow.isArchived },
+		];
 		writer.writeFile(`${target}/workflow.json`, JSON.stringify(workflow));
 		writer.writeFile(
 			`${target}/workflow-metadata.json`,

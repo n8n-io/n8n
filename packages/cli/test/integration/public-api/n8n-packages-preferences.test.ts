@@ -26,7 +26,7 @@ beforeEach(async () => {
 afterEach(() => Container.get(InstanceWriteAccessService).setReadOnly(false));
 
 async function archive(
-	id = randomUUID(),
+	id: string = randomUUID(),
 	content = 'Use clear names',
 	additional: { id: string; content: string }[] = [],
 	projectId?: string,
