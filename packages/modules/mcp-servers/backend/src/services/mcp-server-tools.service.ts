@@ -559,8 +559,6 @@ export class McpServerToolsService {
 			};
 		} else if (field) {
 			request = { field, current };
-		} else {
-			inputNames = declaredInputs.filter((name) => settings.get(name)?.mode !== 'fixed');
 		}
 
 		const drafted = await this.runDraftModelCall(
@@ -745,15 +743,11 @@ export class McpServerToolsService {
 		field?: McpServerToolDraftField,
 	): Promise<McpServerTool> {
 		const { inputDescriptions, ...text } = draft;
-		const toolData = inputDescriptions
-			? draftedInputSettings(tool.toolData, inputDescriptions, field === 'inputDescription')
-			: undefined;
 		for (let attempt = 1; ; attempt++) {
 			const changes: McpServerToolChanges = {
 				...text,
 				// The description of one input is not the tool text.
 				...(field !== 'inputDescription' && { draftSource: 'ai' }),
-				...(toolData && { toolData }),
 			};
 			if (draft.toolName !== undefined) {
 				const others = await this.tools.listByServer(tool.serverId);
@@ -763,7 +757,22 @@ export class McpServerToolsService {
 				changes.toolName = uniqueToolName(draft.toolName, taken);
 			}
 			try {
-				const updated = await this.tools.updateInServer(tool.serverId, tool.id, changes);
+				// The model call takes seconds. Input settings come from the row at write time, so
+				// a fixed value that the builder saved meanwhile stays fixed.
+				const updated = await this.tools.updateInServerFromCurrent(
+					tool.serverId,
+					tool.id,
+					(current) => {
+						const toolData = inputDescriptions
+							? draftedInputSettings(
+									current.toolData,
+									inputDescriptions,
+									field === 'inputDescription',
+								)
+							: undefined;
+						return { ...changes, ...(toolData && { toolData }) };
+					},
+				);
 				if (!updated) throw new McpServerToolNotFoundError();
 				return updated;
 			} catch (error) {

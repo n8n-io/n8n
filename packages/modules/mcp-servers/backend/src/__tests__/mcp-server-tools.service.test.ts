@@ -401,6 +401,10 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
 		tools.findInServer.mockResolvedValue(tool);
 		tools.listByServer.mockResolvedValue([]);
+		// The write reads the row again. By default the row did not change since the draft started.
+		tools.updateInServerFromCurrent.mockImplementation(
+			async (serverId, toolId, build) => await tools.updateInServer(serverId, toolId, build(tool)),
+		);
 		textDrafts.isAvailable.mockResolvedValue(true);
 		textDrafts.draft.mockResolvedValue({
 			status: 'drafted',
@@ -516,6 +520,48 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 
 		expect(result.status).toBe('drafted');
 		expect(result.inputDescriptions).toEqual({ campaign_id: 'The ID of the campaign.' });
+		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
+			toolName: 'get_campaign',
+			description: 'Returns one campaign.',
+			draftSource: 'ai',
+			toolData: {
+				inputs: {
+					days: { mode: 'fixed', value: 30 },
+					campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+				},
+			},
+		});
+	});
+
+	it('keeps a fixed value that the builder saved while the model wrote the draft', async () => {
+		const { draft, tools, tool, textDrafts, workflows } = setupDraft();
+		const savedMeanwhile = mock<McpServerTool>({
+			...tool,
+			toolData: { inputs: { days: { mode: 'fixed', value: 30 } } },
+		});
+		tools.updateInServerFromCurrent.mockImplementation(
+			async (serverId, toolId, build) =>
+				await tools.updateInServer(serverId, toolId, build(savedMeanwhile)),
+		);
+		tools.updateInServer.mockResolvedValue(tool);
+		workflows.describe.mockResolvedValue({
+			callable: true,
+			name: 'Campaign',
+			description: null,
+			inputSchema: INPUT_SCHEMA,
+			nodeNames: [],
+		});
+		textDrafts.draft.mockResolvedValue({
+			status: 'drafted',
+			text: JSON.stringify({
+				toolName: 'get_campaign',
+				description: 'Returns one campaign.',
+				inputDescriptions: { campaign_id: 'The ID of the campaign.', days: 'The days.' },
+			}),
+		});
+
+		await draft();
+
 		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
 			toolName: 'get_campaign',
 			description: 'Returns one campaign.',
