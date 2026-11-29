@@ -33,10 +33,13 @@ describe('tool-input-settings', () => {
 		['array', '', { ok: true, value: null }],
 		['array', '{"a": 1}', { ok: false }],
 		['array', '[1,', { ok: false }],
+		['array', '[1e400]', { ok: false }],
+		['array', '[{"nested": -1e400}]', { ok: false }],
 		['object', '{"env": "prod"}', { ok: true, value: { env: 'prod' } }],
 		['object', '', { ok: true, value: null }],
 		['object', '["a"]', { ok: false }],
 		['object', 'null', { ok: false }],
+		['object', '{"limit": 1e400}', { ok: false }],
 		['any', '"hello"', { ok: true, value: 'hello' }],
 		['any', '42', { ok: true, value: 42 }],
 		['any', 'true', { ok: true, value: true }],
@@ -45,6 +48,8 @@ describe('tool-input-settings', () => {
 		['any', '{"a": 1}', { ok: true, value: { a: 1 } }],
 		['any', '', { ok: true, value: null }],
 		['any', 'unquoted', { ok: false }],
+		['any', '1e400', { ok: false }],
+		['any', '{"nested": [1e400]}', { ok: false }],
 	] as const)('parses %s raw %j -> %j', (type, raw, expected) => {
 		expect(parseFixedInputValue(raw, type)).toEqual(expected);
 	});

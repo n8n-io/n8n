@@ -4,6 +4,8 @@ import type { WorkflowToolInputSchema } from '../utils/workflow-tool-input-schem
 import {
 	applyFixedInputs,
 	applyInputSettings,
+	declaredInputType,
+	invalidFixedInputs,
 	isValidFixedInputValue,
 	missingRequiredInputs,
 	readInputSettings,
@@ -93,10 +95,13 @@ describe('isValidFixedInputValue', () => {
 		['array', ['a', 1], true],
 		['array', [], true],
 		['array', null, true],
+		['array', [Number.POSITIVE_INFINITY], false],
+		['array', [{ nested: Number.NaN }], false],
 		['array', { a: 1 }, false],
 		['object', { env: 'prod' }, true],
 		['object', {}, true],
 		['object', null, true],
+		['object', { limit: Number.POSITIVE_INFINITY }, false],
 		['object', ['a'], false],
 		['any', 'text', true],
 		['any', 42, true],
@@ -104,8 +109,87 @@ describe('isValidFixedInputValue', () => {
 		['any', null, true],
 		['any', [1, 2], true],
 		['any', { a: 1 }, true],
+		['any', Number.POSITIVE_INFINITY, false],
+		['any', { nested: [Number.NEGATIVE_INFINITY] }, false],
 	])('validates %s with %j -> %s', (type, value, expected) => {
 		expect(isValidFixedInputValue(value, type)).toBe(expected);
+	});
+});
+
+describe('declaredInputType', () => {
+	it.each<[unknown, McpServerToolFieldType]>([
+		[{ type: 'string' }, 'string'],
+		[{ type: ['string', 'null'] }, 'string'],
+		[{ type: ['number', 'null'] }, 'number'],
+		[{ type: 'integer' }, 'number'],
+		[{ type: ['boolean', 'null'] }, 'boolean'],
+		[{ anyOf: [{ type: 'array', items: {} }, { type: 'null' }] }, 'array'],
+		[{ anyOf: [{ type: 'object', additionalProperties: {} }, { type: 'null' }] }, 'object'],
+		[{ anyOf: [{ description: 'anything' }, { type: 'null' }] }, 'any'],
+		[{ description: 'unconstrained' }, 'any'],
+		[{ type: ['string', 'number'] }, 'any'],
+		[null, 'any'],
+	])('reads %j as %s', (property, expected) => {
+		expect(declaredInputType(property)).toBe(expected);
+	});
+});
+
+describe('invalidFixedInputs', () => {
+	const typedSchema: WorkflowToolInputSchema = {
+		type: 'object',
+		properties: {
+			campaign_id: { description: 'campaign_id', type: ['string', 'null'] },
+			days: { description: 'days', type: ['number', 'null'] },
+			active: { description: 'active', type: ['boolean', 'null'] },
+			tags: { description: 'tags', anyOf: [{ type: 'array', items: {} }, { type: 'null' }] },
+			filters: {
+				description: 'filters',
+				anyOf: [{ type: 'object', additionalProperties: {} }, { type: 'null' }],
+			},
+			extra: { description: 'extra', anyOf: [{ description: 'extra' }, { type: 'null' }] },
+		},
+		additionalProperties: false,
+	};
+
+	it('returns empty when every declared fixed input matches its current type', () => {
+		const settings = new Map([
+			['campaign_id', { mode: 'ai' as const, description: 'The ID.', required: true }],
+			['days', { mode: 'fixed' as const, value: 30 }],
+			['active', { mode: 'fixed' as const, value: false }],
+			['tags', { mode: 'fixed' as const, value: ['q4'] }],
+			['filters', { mode: 'fixed' as const, value: { tier: 1 } }],
+			['extra', { mode: 'fixed' as const, value: 'anything' }],
+			['removed', { mode: 'fixed' as const, value: 'ignored' }],
+		]);
+
+		expect(invalidFixedInputs(typedSchema, settings)).toEqual([]);
+	});
+
+	it('returns declared inputs whose fixed value no longer matches the schema type', () => {
+		const settings = new Map([
+			['campaign_id', { mode: 'fixed' as const, value: 123 }],
+			['days', { mode: 'fixed' as const, value: 'thirty' }],
+			['active', { mode: 'fixed' as const, value: 1 }],
+			['tags', { mode: 'fixed' as const, value: { not: 'array' } }],
+			['filters', { mode: 'fixed' as const, value: ['not', 'object'] }],
+			['extra', { mode: 'fixed' as const, value: null }],
+		]);
+
+		expect(invalidFixedInputs(typedSchema, settings)).toEqual([
+			'campaign_id',
+			'days',
+			'active',
+			'tags',
+			'filters',
+		]);
+	});
+
+	it('returns empty for a passthrough schema without properties', () => {
+		const settings = new Map([['days', { mode: 'fixed' as const, value: 30 }]]);
+
+		expect(invalidFixedInputs({ type: 'object', additionalProperties: true }, settings)).toEqual(
+			[],
+		);
 	});
 });
 

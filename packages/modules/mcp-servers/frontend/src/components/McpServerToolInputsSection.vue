@@ -101,6 +101,13 @@ function fixedBooleanValue(name: string): boolean {
 	return current.mode === 'fixed' && current.value === true;
 }
 
+function fixedBooleanLabel(field: McpServerToolInputField): string {
+	const current = setting(field.name);
+	if (current.mode !== 'fixed') return 'false';
+	if (typeof current.value === 'boolean') return current.value ? 'true' : 'false';
+	return formatReadonlyFixedValue(current.value, field.type) ?? 'null';
+}
+
 function readonlyFixedText(field: McpServerToolInputField): string | null {
 	const current = setting(field.name);
 	if (current.mode !== 'fixed') return null;
@@ -304,6 +311,8 @@ function fixedErrorId(index: number) {
 								:model-value="fixedBooleanValue(field.name)"
 								size="small"
 								:disabled="drafting || busy"
+								:aria-invalid="inputErrors[field.name] ? 'true' : undefined"
+								:aria-describedby="inputErrors[field.name] ? fixedErrorId(index) : undefined"
 								:aria-label="
 									i18n.baseText('mcpServers.tools.modal.inputs.fixedValueAriaLabel', {
 										interpolate: { name: field.name },
@@ -317,7 +326,7 @@ function fixedErrorId(index: number) {
 								:class="$style.monoValue"
 								data-test-id="mcp-tool-dialog-input-fixed-boolean-value"
 							>
-								{{ fixedBooleanValue(field.name) ? 'true' : 'false' }}
+								{{ fixedBooleanLabel(field) }}
 							</N8nText>
 						</div>
 						<N8nInput
@@ -464,7 +473,7 @@ function fixedErrorId(index: number) {
 	font-family: var(--font-family--monospace);
 }
 
-.monoInput :global(textarea) {
+.monoInput {
 	font-family: var(--font-family--monospace);
 }
 

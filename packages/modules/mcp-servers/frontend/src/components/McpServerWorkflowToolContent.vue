@@ -17,7 +17,7 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 import McpServerToolDescriptionField from './McpServerToolDescriptionField.vue';
 import McpServerToolInputsSection from './McpServerToolInputsSection.vue';
@@ -73,10 +73,17 @@ const sourceText = computed(() =>
 );
 const inputs = computed(() => props.detail?.inputs ?? []);
 const outputs = computed(() => props.detail?.outputs ?? null);
+const containerRef = ref<HTMLElement | null>(null);
+
+function focusFirstInvalidInput() {
+	containerRef.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+}
+
+defineExpose({ focusFirstInvalidInput });
 </script>
 
 <template>
-	<div :class="$style.container">
+	<div ref="containerRef" :class="$style.container">
 		<template v-if="tab === 'general'">
 			<N8nCallout
 				v-if="tool.brokenReason"

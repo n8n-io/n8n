@@ -436,10 +436,8 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 
 		const result = await draft();
 
-		expect(result).toMatchObject({
-			status: 'drafted',
-			inputDescriptions: { campaign_id: 'The ID of the campaign.' },
-		});
+		expect(result.status).toBe('drafted');
+		expect(result.inputDescriptions).toEqual({ campaign_id: 'The ID of the campaign.' });
 		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
 			toolName: 'get_campaign',
 			description: 'Returns one campaign.',

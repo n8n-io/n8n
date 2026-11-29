@@ -601,6 +601,68 @@ describe('Custom MCP server runtime with input settings', () => {
 		);
 		await client.close();
 	});
+
+	it('returns an error and skips execution when a fixed value no longer matches the trigger type', async () => {
+		const run = vi.spyOn(Container.get(WorkflowToolPort), 'run');
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const slug = `stale-fixed-${uuidv7().slice(-8)}`;
+		const server = await createServer(slug, '');
+		const republishedTrigger: INode = {
+			...TRIGGER,
+			parameters: {
+				inputSource: 'workflowInputs',
+				workflowInputs: {
+					values: [
+						{ name: 'owner_email', type: 'string' },
+						// Trigger input type changed from `number` to `string` after saving a fixed number.
+						{ name: 'days', type: 'string' },
+					],
+				},
+			},
+		};
+		const workflow = await createActiveWorkflow(
+			{ name: 'Republished pipeline', nodes: [republishedTrigger], connections: {} },
+			project,
+		);
+		await createMcpServerTool({
+			id: uuidv7(),
+			serverId: server.id,
+			kind: 'workflow',
+			targetId: workflow.id,
+			toolName: 'get_republished_pipeline',
+			description: 'Pipeline after trigger input type change.',
+			draftSource: 'edited',
+			toolData: {
+				inputs: {
+					owner_email: { mode: 'ai', description: 'Owner email.', required: true },
+					days: { mode: 'fixed', value: 30 },
+				},
+			},
+			position: 0,
+		});
+		const client = await connect(await tokenFor(member, resourceUrl(slug)), slug);
+
+		const result = await client.callTool({
+			name: 'get_republished_pipeline',
+			arguments: { owner_email: 'maya@example.com' },
+		});
+
+		expect(result).toEqual({
+			isError: true,
+			content: [
+				{
+					type: 'text',
+					text: 'The fixed value for input "days" no longer matches the workflow trigger. Ask a builder of the server to update the tool.',
+				},
+			],
+		});
+		expect(run).not.toHaveBeenCalled();
+		expect(emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({ userId: member.id, status: 'error' }),
+		);
+		await client.close();
+	});
 });
 
 describe('Custom MCP server runtime access', () => {

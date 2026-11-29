@@ -5,6 +5,7 @@ import {
 	type McpServerToolAiInputSettings,
 	type McpServerToolDetailResponse,
 	type McpServerToolDraftField,
+	type McpServerToolFieldType,
 	type McpServerToolFixedInputValue,
 	type McpServerToolInputField,
 	type McpServerToolInputMode,
@@ -15,7 +16,7 @@ import {
 } from '@n8n/api-types';
 import { N8nButton, N8nIcon, N8nTabs, type IconName, type TabOptions } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 
 import {
 	areInputSettingsEqual,
@@ -36,10 +37,14 @@ const KIND_ICONS: Record<McpServerToolKind, IconName> = {
 	skill: 'book-open',
 };
 
-function fixedErrorKey(type: 'number' | 'array' | 'object' | 'any') {
+function fixedErrorKey(type: McpServerToolFieldType) {
 	switch (type) {
+		case 'string':
+			return 'mcpServers.tools.modal.inputs.fixedError.string' as const;
 		case 'number':
 			return 'mcpServers.tools.modal.inputs.fixedError.number' as const;
+		case 'boolean':
+			return 'mcpServers.tools.modal.inputs.fixedError.boolean' as const;
 		case 'array':
 			return 'mcpServers.tools.modal.inputs.fixedError.array' as const;
 		case 'object':
@@ -120,6 +125,7 @@ let loadedDetail: McpServerToolDetailResponse | null = null;
 /** The revision of the last "Generate" draft applied to each input. */
 let appliedInputRevisions: Record<string, number> = {};
 const tab = ref<'general' | 'advanced'>('general');
+const workflowContentRef = ref<InstanceType<typeof McpServerWorkflowToolContent> | null>(null);
 
 watch(
 	() => props.tool,
@@ -319,7 +325,18 @@ const inputErrors = computed<Record<string, string>>(() => {
 	for (const field of displayedDetail.value?.inputs ?? []) {
 		const current = inputSettings.value[field.name];
 		if (!current || current.mode !== 'fixed') continue;
-		if (field.type === 'string' || field.type === 'boolean') continue;
+		if (field.type === 'boolean') {
+			if (typeof current.value !== 'boolean') {
+				errors[field.name] = i18n.baseText(fixedErrorKey('boolean'));
+			}
+			continue;
+		}
+		if (field.type === 'string') {
+			if (current.value !== null && typeof current.value !== 'string') {
+				errors[field.name] = i18n.baseText(fixedErrorKey('string'));
+			}
+			continue;
+		}
 		const raw = Object.prototype.hasOwnProperty.call(fixedRawValues.value, field.name)
 			? fixedRawValues.value[field.name]
 			: formatFixedInputValue(current.value, field.type);
@@ -377,10 +394,12 @@ function changedInputs(): Record<string, McpServerToolInputSettings> {
 	return Object.fromEntries(entries);
 }
 
-function handleSave() {
+async function handleSave() {
 	if (!props.tool || !props.canUpdate || props.drafting || busy.value || nameInvalid.value) return;
 	if (hasInvalidInput.value) {
 		tab.value = 'advanced';
+		await nextTick();
+		workflowContentRef.value?.focusFirstInvalidInput();
 		return;
 	}
 	const changes: UpdateMcpServerToolDto = {};
@@ -443,6 +462,7 @@ function handleSave() {
 
 		<McpServerWorkflowToolContent
 			v-if="displayedTool && displayedTool.kind === 'workflow'"
+			ref="workflowContentRef"
 			v-model:description="description"
 			:tab="tab"
 			:tool="displayedTool"

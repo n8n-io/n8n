@@ -45,6 +45,14 @@ export function writeInputSettings(settings: InputSettings): WorkflowToolData {
 	return { inputs: Object.fromEntries(settings) };
 }
 
+function hasOnlyFiniteJsonValues(value: unknown): boolean {
+	if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+	if (typeof value === 'number') return Number.isFinite(value);
+	if (Array.isArray(value)) return value.every(hasOnlyFiniteJsonValues);
+	if (isRecord(value)) return Object.values(value).every(hasOnlyFiniteJsonValues);
+	return false;
+}
+
 /** Whether a fixed value matches the declared trigger input type. `null` is allowed for any type. */
 export function isValidFixedInputValue(value: unknown, type: McpServerToolFieldType): boolean {
 	if (value === null) return true;
@@ -56,12 +64,62 @@ export function isValidFixedInputValue(value: unknown, type: McpServerToolFieldT
 		case 'boolean':
 			return typeof value === 'boolean';
 		case 'array':
-			return Array.isArray(value);
+			return Array.isArray(value) && value.every(hasOnlyFiniteJsonValues);
 		case 'object':
-			return isRecord(value);
+			return isRecord(value) && Object.values(value).every(hasOnlyFiniteJsonValues);
 		case 'any':
-			return true;
+			return hasOnlyFiniteJsonValues(value);
 	}
+}
+
+function toFieldType(type: unknown): McpServerToolFieldType | null {
+	switch (type) {
+		case 'string':
+		case 'number':
+		case 'boolean':
+		case 'array':
+		case 'object':
+			return type;
+		case 'integer':
+			return 'number';
+		default:
+			return null;
+	}
+}
+
+/** The field type declared for one JSON Schema property, or `'any'` when unconstrained. */
+export function declaredInputType(property: unknown): McpServerToolFieldType {
+	if (!isRecord(property)) return 'any';
+	const { type, anyOf } = property;
+	if (typeof type === 'string') return toFieldType(type) ?? 'any';
+	if (Array.isArray(type)) {
+		const nonNull = type.filter((item) => item !== 'null');
+		return nonNull.length === 1 ? (toFieldType(nonNull[0]) ?? 'any') : 'any';
+	}
+	if (Array.isArray(anyOf)) {
+		const nonNull = anyOf.filter((option) => !(isRecord(option) && option.type === 'null'));
+		if (nonNull.length === 1 && isRecord(nonNull[0])) {
+			return declaredInputType(nonNull[0]);
+		}
+	}
+	return 'any';
+}
+
+/** The declared trigger inputs whose fixed value no longer matches the current input type. */
+export function invalidFixedInputs(
+	schema: WorkflowToolInputSchema,
+	settings: InputSettings,
+): string[] {
+	if (!schema.properties) return [];
+	const invalid: string[] = [];
+	for (const [name, property] of Object.entries(schema.properties)) {
+		const setting = settings.get(name);
+		if (setting?.mode !== 'fixed') continue;
+		if (!isValidFixedInputValue(setting.value, declaredInputType(property))) {
+			invalid.push(name);
+		}
+	}
+	return invalid;
 }
 
 /** The trigger inputs with their settings. Settings of inputs that the trigger lost are left out. */

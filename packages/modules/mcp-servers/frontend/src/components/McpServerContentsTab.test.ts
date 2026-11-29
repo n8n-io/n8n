@@ -1950,7 +1950,7 @@ describe('McpServerContentsTab', () => {
 				'Enter a valid number.',
 			);
 
-			// Switch to General and click Save: it blocks saving and switches to Advanced to show the error.
+			// Switch to General and click Save: it blocks saving, switches to Advanced, and focuses the invalid field.
 			await userEvent.click(
 				within(screen.getByTestId('mcp-tool-dialog-tabs')).getByText('General'),
 			);
@@ -1959,6 +1959,76 @@ describe('McpServerContentsTab', () => {
 			expect(api.updateTool).not.toHaveBeenCalled();
 			expect(await screen.findByTestId('mcp-tool-dialog-input-fixed-error')).toHaveTextContent(
 				'Enter a valid number.',
+			);
+			expect(screen.getByTestId('mcp-tool-dialog-input-fixed-value')).toHaveFocus();
+		});
+
+		it('flags stale non-boolean and non-string fixed values loaded from the server until updated', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.getToolDetail.mockResolvedValue(
+				toolDetail({
+					inputs: [
+						{ name: 'active', type: 'boolean', mode: 'fixed', value: null },
+						{ name: 'region', type: 'string', mode: 'fixed', value: 42 },
+					],
+				}),
+			);
+			api.updateTool.mockResolvedValue(tool());
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			const [activeRow, regionRow] = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+
+			const activeSwitch = within(activeRow).getByTestId('mcp-tool-dialog-input-fixed-boolean');
+			expect(
+				within(activeRow).getByTestId('mcp-tool-dialog-input-fixed-boolean-value'),
+			).toHaveTextContent('null');
+			expect(activeSwitch).toHaveAttribute('aria-invalid', 'true');
+			expect(within(activeRow).getByTestId('mcp-tool-dialog-input-fixed-error')).toHaveTextContent(
+				'Choose true or false.',
+			);
+
+			const regionInput = within(regionRow).getByTestId('mcp-tool-dialog-input-fixed-value');
+			expect(regionInput).toHaveAttribute('aria-invalid', 'true');
+			expect(within(regionRow).getByTestId('mcp-tool-dialog-input-fixed-error')).toHaveTextContent(
+				'Enter a text value.',
+			);
+
+			// Clicking Save blocks submission and focuses the first invalid control.
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+			expect(api.updateTool).not.toHaveBeenCalled();
+			expect(activeSwitch).toHaveFocus();
+
+			// Fixing both values clears their errors and saves the valid values.
+			await userEvent.click(activeSwitch);
+			expect(
+				within(activeRow).getByTestId('mcp-tool-dialog-input-fixed-boolean-value'),
+			).toHaveTextContent('true');
+			expect(
+				within(activeRow).queryByTestId('mcp-tool-dialog-input-fixed-error'),
+			).not.toBeInTheDocument();
+
+			await userEvent.clear(regionInput);
+			await userEvent.type(regionInput, 'eu');
+			expect(
+				within(regionRow).queryByTestId('mcp-tool-dialog-input-fixed-error'),
+			).not.toBeInTheDocument();
+
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+			await waitFor(() =>
+				expect(api.updateTool).toHaveBeenCalledExactlyOnceWith(
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					tool().id,
+					{
+						inputs: {
+							active: { mode: 'fixed', value: true },
+							region: { mode: 'fixed', value: 'eu' },
+						},
+					},
+				),
 			);
 		});
 

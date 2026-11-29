@@ -17,13 +17,11 @@ export type ParsedFixedInputValue =
 	| { ok: false };
 
 function isJsonValue(value: unknown): value is McpServerToolFixedInputValue {
-	if (
-		value === null ||
-		typeof value === 'string' ||
-		typeof value === 'number' ||
-		typeof value === 'boolean'
-	) {
+	if (value === null || typeof value === 'string' || typeof value === 'boolean') {
 		return true;
+	}
+	if (typeof value === 'number') {
+		return Number.isFinite(value);
 	}
 	if (Array.isArray(value)) {
 		return value.every(isJsonValue);
