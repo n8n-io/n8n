@@ -85,8 +85,25 @@ export type {
 	UnsubscribeFromExecutionChannel,
 } from './response-channel';
 
-export { jsonObjectSchema, UnimplementedError } from './common';
-export type { JsonObject, JsonValue } from './common';
+export {
+	boundPayload,
+	isBlobRefPayload,
+	isInlinePayload,
+	jsonObjectSchema,
+	PayloadTooLargeError,
+	resolveBoundedPayload,
+	UnimplementedError,
+} from './common';
+export type {
+	BlobRef,
+	BoundPayloadOptions,
+	BoundedPayload,
+	JsonObject,
+	JsonValue,
+	PayloadBlobPutInput,
+	PayloadBlobStore,
+	PayloadRedactor,
+} from './common';
 
 export {
 	compareByConcatenationOrder,
