@@ -1,10 +1,28 @@
 import { render } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
-import { defineComponent, h } from 'vue';
-import InstanceAiMcpServerPreview from '../components/InstanceAiMcpServerPreview.vue';
+import { defineComponent, h, reactive } from 'vue';
+import type { ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
+import InstanceAiMcpServerPreview from '@/features/ai/instanceAi/components/InstanceAiMcpServerPreview.vue';
 
-const { refresh, mounted } = vi.hoisted(() => ({ refresh: vi.fn(), mounted: vi.fn() }));
+const { refresh, mounted, threadRef } = vi.hoisted(() => ({
+	refresh: vi.fn(),
+	mounted: vi.fn(),
+	threadRef: { current: undefined as unknown },
+}));
+
+interface TestThread {
+	artifactTurns: ArtifactTurn[];
+	activeArtifactId: string | undefined;
+	isSendingMessage: boolean;
+	isStreaming: boolean;
+}
+
+let thread: TestThread;
+
+vi.mock('@/features/ai/instanceAi/instanceAi.store', () => ({
+	useThread: () => threadRef.current,
+}));
 
 vi.mock('@n8n/frontend-module-mcp-servers', () => ({
 	loadMcpServerView: async () =>
@@ -42,11 +60,41 @@ const renderPreview = (
 		serverId: 'srv-1',
 		refreshKey: 0,
 	},
-) => render(InstanceAiMcpServerPreview, { props });
+) =>
+	render(InstanceAiMcpServerPreview, {
+		props,
+		global: {
+			stubs: {
+				AgentBuildingIndicator: { template: '<div data-test-id="building-indicator" />' },
+			},
+		},
+	});
+
+const liveTurn = (args: Record<string, unknown>): ArtifactTurn => ({
+	id: 'turn-1',
+	role: 'assistant',
+	isLive: true,
+	toolCalls: [
+		{
+			toolCallId: 'tc-1',
+			toolName: 'custom-mcp-servers',
+			args,
+			result: undefined,
+			isLoading: true,
+		},
+	],
+});
 
 describe('InstanceAiMcpServerPreview', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		thread = reactive<TestThread>({
+			artifactTurns: [],
+			activeArtifactId: undefined,
+			isSendingMessage: false,
+			isStreaming: false,
+		});
+		threadRef.current = thread;
 	});
 
 	it('renders the server view in artifact mode and refreshes in place on refreshKey change', async () => {
@@ -84,5 +132,34 @@ describe('InstanceAiMcpServerPreview', () => {
 
 		expect(emitted('deleted')).toEqual([['srv-1']]);
 		expect(emitted('nameChange')).toEqual([['Renamed server']]);
+	});
+
+	it('shows no building wave while the Assistant is idle', async () => {
+		const { queryByTestId } = renderPreview();
+		await flushPromises();
+
+		expect(queryByTestId('building-indicator')).not.toBeInTheDocument();
+	});
+
+	it('shows the building wave while a live turn works on this server', async () => {
+		const { findByTestId, queryByTestId } = renderPreview();
+		await flushPromises();
+
+		thread.artifactTurns = [liveTurn({ action: 'add-tools', serverId: 'srv-1' })];
+		expect(await findByTestId('building-indicator')).toBeInTheDocument();
+
+		thread.artifactTurns = [liveTurn({ action: 'add-tools', serverId: 'srv-2' })];
+		await flushPromises();
+		expect(queryByTestId('building-indicator')).not.toBeInTheDocument();
+	});
+
+	it('shows the building wave while a message about this server streams', async () => {
+		const { findByTestId } = renderPreview();
+		await flushPromises();
+
+		thread.activeArtifactId = 'srv-1';
+		thread.isStreaming = true;
+
+		expect(await findByTestId('building-indicator')).toBeInTheDocument();
 	});
 });

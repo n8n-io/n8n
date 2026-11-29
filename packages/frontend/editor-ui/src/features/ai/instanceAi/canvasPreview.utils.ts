@@ -622,6 +622,21 @@ export function getMcpServerMutationEvents(
 	return events;
 }
 
+/** Whether a live turn works on server `serverId` with `custom-mcp-servers`, or created it. */
+export function isMcpServerInLiveTurn(turns: readonly ArtifactTurn[], serverId: string): boolean {
+	return turns.some(
+		(turn) =>
+			turn.isLive &&
+			turn.toolCalls.some((tc) => {
+				if (tc.toolName !== CUSTOM_MCP_SERVERS_TOOL_NAME) return false;
+				if (tc.args?.serverId === serverId) return true;
+				if (tc.isLoading) return false;
+				const result = unwrapUntrustedToolResult(tc.result);
+				return isRecord(result) && toMcpServerLookupEntry(result.server)?.id === serverId;
+			}),
+	);
+}
+
 function getAgentArtifactResult(tc: ArtifactToolCall): AgentArtifactResult | undefined {
 	if (tc.isLoading || !isRecord(tc.result)) return undefined;
 	const result = tc.result;
