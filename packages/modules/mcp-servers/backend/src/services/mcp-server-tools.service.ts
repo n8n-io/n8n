@@ -500,6 +500,7 @@ export class McpServerToolsService {
 				...actor,
 				serverId: tool.serverId,
 				field: field ?? 'both',
+				stage: 'tool',
 				status,
 			});
 		if (!(await this.textDrafts.isAvailable(user))) {
@@ -592,6 +593,7 @@ export class McpServerToolsService {
 				...actor,
 				serverId: server.id,
 				field: input.field ?? 'both',
+				stage: 'add_step',
 				status,
 			});
 		if (!(await this.textDrafts.isAvailable(user))) {

@@ -7071,6 +7071,7 @@ describe('TelemetryEventRelay', () => {
 				userId: 'user-1',
 				source: 'ui',
 				field: 'both',
+				stage: 'add_step',
 				status: 'invalid_answer',
 			});
 
@@ -7082,6 +7083,7 @@ describe('TelemetryEventRelay', () => {
 					source: 'ui',
 					thread_id: undefined,
 					field: 'both',
+					stage: 'add_step',
 					status: 'invalid_answer',
 				},
 			);

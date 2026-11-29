@@ -333,18 +333,34 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			inputSchema: { type: 'object', additionalProperties: true },
 			nodeNames: [],
 		});
+		const events = mock<EventService>();
 		const service = new McpServerToolsService(
 			servers,
 			tools,
 			workflows,
 			textDrafts,
-			mock<EventService>(),
+			events,
 			mock<Logger>(),
 		);
 		const draft = async () =>
 			await service.draftTool(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR);
-		return { draft, tools, tool, service, textDrafts, workflows };
+		return { draft, tools, tool, service, textDrafts, workflows, events };
 	}
+
+	it('sends the draft event with the stage "tool"', async () => {
+		const { draft, tools, tool, events } = setupDraft();
+		tools.updateInServer.mockResolvedValue(tool);
+
+		await draft();
+
+		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-drafted', {
+			...ACTOR,
+			serverId: SERVER_ID,
+			field: 'both',
+			stage: 'tool',
+			status: 'drafted',
+		});
+	});
 
 	const INPUT_SCHEMA = {
 		type: 'object' as const,
@@ -880,12 +896,13 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			inputSchema: { type: 'object', additionalProperties: true },
 			nodeNames: [],
 		});
+		const events = mock<EventService>();
 		const service = new McpServerToolsService(
 			servers,
 			tools,
 			workflows,
 			textDrafts,
-			mock<EventService>(),
+			events,
 			mock<Logger>(),
 		);
 
@@ -898,6 +915,13 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 		);
 
 		expect(workflows.describe).toHaveBeenCalledWith(PROJECT_ID, 'wf-draft', { allowDraft: true });
+		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-drafted', {
+			...ACTOR,
+			serverId: SERVER_ID,
+			field: 'both',
+			stage: 'add_step',
+			status: 'drafted',
+		});
 		expect(result).toEqual({
 			status: 'drafted',
 			toolName: 'get_campaign_2',
