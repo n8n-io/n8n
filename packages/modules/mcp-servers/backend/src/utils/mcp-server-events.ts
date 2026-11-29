@@ -29,8 +29,10 @@ export interface McpServerEventMap {
 	};
 	'mcp-server-tool-drafted': McpServerActor & {
 		serverId: string;
-		/** `both` for the draft after an add. One field for a "Generate" click. */
+		/** `both` for the first draft of a tool. One field for a "Generate" click. */
 		field: McpServerToolDraftField | 'both';
+		/** `add_step` for step 2 of the add modal, before the tool exists. `tool` for a saved tool. */
+		stage: 'add_step' | 'tool';
 		status: McpServerToolDraftStatus;
 	};
 	/** The first authorized request of a person with one AI client on a server. */

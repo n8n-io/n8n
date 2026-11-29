@@ -2,6 +2,7 @@ import { AddMcpServerToolsDto } from '../add-mcp-server-tools.dto';
 import { BlockMcpServerUserDto } from '../block-mcp-server-user.dto';
 import { CreateMcpServerDto } from '../create-mcp-server.dto';
 import { DraftMcpServerToolDto } from '../draft-mcp-server-tool.dto';
+import { DraftMcpServerWorkflowToolDto } from '../draft-mcp-server-workflow-tool.dto';
 import { UpdateMcpServerToolDto } from '../update-mcp-server-tool.dto';
 import { UpdateMcpServerDto } from '../update-mcp-server.dto';
 
@@ -58,6 +59,18 @@ describe('MCP server DTOs', () => {
 		expect(AddMcpServerToolsDto.safeParse({ workflowIds: ids(100) }).success).toBe(true);
 		expect(AddMcpServerToolsDto.safeParse({ workflowIds: ids(101) }).success).toBe(false);
 		expect(AddMcpServerToolsDto.safeParse({ workflowIds: [''] }).success).toBe(false);
+	});
+
+	it('accepts input descriptions of at most 1000 characters when adding a tool', () => {
+		const add = (description: string) =>
+			AddMcpServerToolsDto.safeParse({
+				workflowIds: ['wf-1'],
+				inputDescriptions: { campaignId: description },
+			});
+
+		expect(add('The ID of the campaign.').success).toBe(true);
+		expect(add('a'.repeat(1000)).success).toBe(true);
+		expect(add('a'.repeat(1001)).success).toBe(false);
 	});
 
 	it('accepts a server description of at most 2000 characters', () => {
@@ -152,6 +165,50 @@ describe('MCP server DTOs', () => {
 
 		expect(UpdateMcpServerToolDto.safeParse({ inputs: inputs(200) }).success).toBe(true);
 		expect(UpdateMcpServerToolDto.safeParse({ inputs: inputs(201) }).success).toBe(false);
+	});
+
+	it('accepts optional tool text and draft source when adding a tool', () => {
+		expect(
+			AddMcpServerToolsDto.parse({
+				workflowIds: ['wf-1'],
+				toolName: 'get_numbers',
+				description: '  Returns campaign numbers.  ',
+				draftSource: 'ai',
+			}),
+		).toEqual({
+			workflowIds: ['wf-1'],
+			toolName: 'get_numbers',
+			description: 'Returns campaign numbers.',
+			draftSource: 'ai',
+		});
+		expect(
+			AddMcpServerToolsDto.safeParse({ workflowIds: ['wf-1'], toolName: 'Bad-Name' }).success,
+		).toBe(false);
+	});
+
+	it('drafts a workflow before add, with optional field and current text', () => {
+		expect(DraftMcpServerWorkflowToolDto.parse({ workflowId: 'wf-1' })).toEqual({
+			workflowId: 'wf-1',
+		});
+		expect(
+			DraftMcpServerWorkflowToolDto.parse({
+				workflowId: 'wf-1',
+				field: 'description',
+				current: { toolName: 'get_numbers', description: 'Old text' },
+			}),
+		).toEqual({
+			workflowId: 'wf-1',
+			field: 'description',
+			current: { toolName: 'get_numbers', description: 'Old text' },
+		});
+		expect(DraftMcpServerWorkflowToolDto.safeParse({ workflowId: '' }).success).toBe(false);
+		expect(
+			DraftMcpServerWorkflowToolDto.safeParse({ workflowId: 'wf-1', field: 'unknown' }).success,
+		).toBe(false);
+		expect(
+			DraftMcpServerWorkflowToolDto.safeParse({ workflowId: 'wf-1', field: 'inputDescription' })
+				.success,
+		).toBe(false);
 	});
 
 	it('blocks a person by user id', () => {

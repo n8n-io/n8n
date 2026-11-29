@@ -20,13 +20,27 @@ const sharePageEvents = [
 	events.USER_VIEWED_MCP_SERVER_SHARE_PAGE,
 	events.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
 ];
+// The editor sends these, and the editor telemetry adds the user itself.
+const editorEvents = [events.USER_STARTED_ADDING_TOOL_TO_CUSTOM_MCP_SERVER];
 
 describe('custom MCP server events', () => {
-	it('has the seven backend events of the build spec, the draft event, and the two share page events', () => {
+	it('has the seven backend events of the build spec, the draft event, the two share page events, and the add start event', () => {
 		expect(Object.values(events)).toEqual(
-			expect.arrayContaining([...backendEvents, ...sharePageEvents]),
+			expect.arrayContaining([...backendEvents, ...sharePageEvents, ...editorEvents]),
 		);
-		expect(Object.keys(events)).toHaveLength(10);
+		expect(Object.keys(events)).toHaveLength(11);
+	});
+
+	it('accepts the start of an add from Set up and from Create workflow', () => {
+		for (const method of ['setup', 'create_workflow']) {
+			expect(
+				getEventValidationError(events.USER_STARTED_ADDING_TOOL_TO_CUSTOM_MCP_SERVER, {
+					server_id: 'server-1',
+					tool_kind: 'workflow',
+					method,
+				}),
+			).toBeNull();
+		}
 	});
 
 	it.each(backendEvents.map((event) => [event.name, event]))(

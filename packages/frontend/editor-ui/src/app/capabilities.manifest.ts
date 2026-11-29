@@ -1,6 +1,7 @@
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import type {
 	CreateEnvironmentVariable,
+	CreateSampleSubworkflow,
 	CredentialEditorOptions,
 	ResourceEditorKind,
 	VariableEditorOptions,
@@ -204,6 +205,17 @@ const typeDescriptions = {
 		useCredentialsStore().getCredentialTypeByName(name)?.displayName,
 };
 
+const createSampleSubworkflow: CreateSampleSubworkflow = async ({ projectId }) => {
+	const [{ createSampleSubworkflowInProject }, { SAMPLE_SUBWORKFLOW_TRIGGER_ID }] =
+		await Promise.all([import('@/app/utils/sampleSubworkflow'), import('@/app/constants/samples')]);
+	const workflow = await createSampleSubworkflowInProject(projectId);
+	return {
+		id: workflow.id,
+		name: workflow.name,
+		triggerNodeId: SAMPLE_SUBWORKFLOW_TRIGGER_ID,
+	};
+};
+
 export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.modalOpeners, modalOpeners);
 	capabilityRegistry.provide(capabilities.modalCloser, modalCloser);
@@ -222,6 +234,7 @@ export const registerShellCapabilities = () => {
 		capabilities.createMcpServerAssistantHandoff,
 		useMcpServerAssistantHandoff,
 	);
+	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
 	capabilityRegistry.provide(capabilities.appsFeedbackFormUrl, appsFeedbackFormUrl);
 	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersEnabled);
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)

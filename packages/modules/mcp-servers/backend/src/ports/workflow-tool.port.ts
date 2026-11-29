@@ -43,17 +43,24 @@ export interface WorkflowToolListItem {
 
 /**
  * The name and the description of the workflow, and the inputs and the node names of its
- * published version.
+ * published version (or of the saved draft when `allowDraft` is set).
  */
 export type WorkflowToolDescription =
 	| {
 			callable: true;
+			/** `false` when `allowDraft` fell back to the draft of an unpublished workflow. */
+			published?: false;
 			name: string;
 			description: string | null;
 			inputSchema: WorkflowToolInputSchema;
 			nodeNames: string[];
 	  }
 	| { callable: false; reason: WorkflowToolRefusal };
+
+export interface WorkflowToolDescribeOptions {
+	/** Fall back to the saved draft when the workflow has no published version. */
+	allowDraft?: boolean;
+}
 
 export interface WorkflowToolRunOptions {
 	/** How long the call waits for the run, in milliseconds. After that the run goes on, and the result has status `running`. */
@@ -104,7 +111,11 @@ export abstract class WorkflowToolPort {
 
 	abstract check(projectId: string, workflowId: string): Promise<WorkflowToolCheck>;
 
-	abstract describe(projectId: string, workflowId: string): Promise<WorkflowToolDescription>;
+	abstract describe(
+		projectId: string,
+		workflowId: string,
+		options?: WorkflowToolDescribeOptions,
+	): Promise<WorkflowToolDescription>;
 
 	/**
 	 * Reads the workflow name, trigger inputs, and output fields from the last successful

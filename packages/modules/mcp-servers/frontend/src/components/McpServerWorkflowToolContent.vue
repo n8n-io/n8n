@@ -1,17 +1,13 @@
 <script setup lang="ts">
-import {
-	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
-	type McpServerToolDetailResponse,
-	type McpServerToolInputSettings,
-	type McpServerToolResponse,
+import type {
+	McpServerToolDetailResponse,
+	McpServerToolInputSettings,
+	McpServerToolResponse,
 } from '@n8n/api-types';
 import {
 	N8nBadge,
-	N8nButton,
 	N8nCallout,
 	N8nIcon,
-	N8nInput,
-	N8nInputLabel,
 	N8nLink,
 	N8nLoading,
 	N8nSpinner,
@@ -20,6 +16,7 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
+import McpServerToolDescriptionField from './McpServerToolDescriptionField.vue';
 import McpServerToolInputsSection from './McpServerToolInputsSection.vue';
 
 // Body of the tool modal for a workflow tool. "General": warning callout, description with
@@ -54,7 +51,6 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 
-const missingDescription = computed(() => !props.drafting && description.value.trim().length === 0);
 const canOpenWorkflow = computed(
 	() =>
 		Boolean(props.workflowHref) &&
@@ -91,50 +87,16 @@ const outputs = computed(() => props.detail?.outputs ?? null);
 			</div>
 
 			<template v-else>
-				<div v-if="canUpdate" :class="$style.section">
-					<N8nInputLabel
-						:label="i18n.baseText('mcpServers.tools.row.description')"
-						:bold="false"
-						size="small"
-					>
-						<N8nInput
-							v-model="description"
-							type="textarea"
-							:rows="3"
-							:disabled="generatingDescription || busy"
-							:maxlength="MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH"
-							:class="$style.resizable"
-							data-test-id="mcp-tool-dialog-description-input"
-						>
-							<template v-if="generatingDescription" #suffix>
-								<N8nSpinner
-									size="small"
-									:class="$style.textareaSpinner"
-									data-test-id="mcp-tool-dialog-generating-description"
-								/>
-							</template>
-						</N8nInput>
-					</N8nInputLabel>
-					<div :class="$style.fieldFooter">
-						<N8nText v-if="missingDescription" tag="p" size="small" color="warning">
-							{{ i18n.baseText('mcpServers.tools.row.missingDescription') }}
-						</N8nText>
-						<N8nText v-else tag="p" size="small" color="text-light">
-							{{ i18n.baseText('mcpServers.tools.row.descriptionHint') }}
-						</N8nText>
-						<N8nButton
-							v-if="showGenerate"
-							variant="ghost"
-							size="xsmall"
-							:label="i18n.baseText('mcpServers.tools.row.generate')"
-							:disabled="generatingDescription || busy"
-							:class="$style.generate"
-							data-test-id="mcp-tool-dialog-generate-description"
-							data-attr="mcp-tool-dialog-generate-description"
-							@click="emit('generate-description')"
-						/>
-					</div>
-				</div>
+				<McpServerToolDescriptionField
+					v-if="canUpdate"
+					v-model="description"
+					:disabled="busy"
+					:generating="generatingDescription"
+					:can-generate="showGenerate"
+					warn-when-empty
+					test-id-prefix="mcp-tool-dialog"
+					@generate="emit('generate-description')"
+				/>
 
 				<div v-else :class="$style.section">
 					<N8nText tag="p" size="small" bold>
@@ -286,37 +248,6 @@ const outputs = computed(() => props.detail?.outputs ?? null);
 	align-items: center;
 	gap: var(--spacing--4xs);
 	flex-shrink: 0;
-}
-
-.fieldFooter {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--xs);
-
-	// "Generate": a small text button with no border and no background. Two classes, to win
-	// over the size and variant classes of N8nButton.
-	.generate {
-		--button--color: var(--text-color--subtle);
-		--button--color--background-hover: transparent;
-		--button--color--background-active: transparent;
-		--button--padding: 0;
-		flex: none;
-		font-style: italic;
-		font-weight: var(--font-weight--regular);
-
-		&:hover:not(:disabled) {
-			--button--color: var(--text-color);
-		}
-	}
-}
-
-.textareaSpinner {
-	margin: var(--spacing--xs) var(--spacing--xs) 0 0;
-}
-
-.resizable :global(textarea) {
-	resize: vertical;
 }
 
 .readonlyDescription {

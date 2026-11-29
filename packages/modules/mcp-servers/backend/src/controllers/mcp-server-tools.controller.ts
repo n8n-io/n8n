@@ -1,6 +1,7 @@
 import {
 	AddMcpServerToolsDto,
 	DraftMcpServerToolDto,
+	DraftMcpServerWorkflowToolDto,
 	MCP_SERVER_ACTION_SCOPES,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
@@ -52,6 +53,29 @@ export class McpServerToolsController {
 			req.params.projectId,
 			req.params.serverId,
 			dto.workflowIds,
+			{ userId: req.user.id, source: 'ui' },
+			{
+				allowDraft: true,
+				...(dto.toolName !== undefined ? { toolName: dto.toolName } : {}),
+				...(dto.description !== undefined ? { description: dto.description } : {}),
+				...(dto.draftSource !== undefined ? { draftSource: dto.draftSource } : {}),
+				...(dto.inputDescriptions !== undefined
+					? { inputDescriptions: dto.inputDescriptions }
+					: {}),
+			},
+		);
+	}
+
+	/** Drafts the tool name and description for a workflow in the add step before saving. */
+	@Post('/tool-draft')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.draftTool)
+	async draftWorkflow(req: ToolsRequest, _res: unknown, @Body dto: DraftMcpServerWorkflowToolDto) {
+		await this.flagGate.assertEnabled();
+		return await this.toolsService.draftWorkflowTool(
+			req.user,
+			req.params.projectId,
+			req.params.serverId,
+			dto,
 			{ userId: req.user.id, source: 'ui' },
 		);
 	}

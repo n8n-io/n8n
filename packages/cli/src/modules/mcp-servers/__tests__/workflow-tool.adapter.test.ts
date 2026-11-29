@@ -203,6 +203,24 @@ describe('WorkflowToolAdapter', () => {
 		expect(runner.describe).toHaveBeenCalledWith(PROJECT_ID, WORKFLOW_ID);
 	});
 
+	it('forwards allowDraft to the runner on describe', async () => {
+		const { runner, adapter } = setup();
+		const description = {
+			callable: true as const,
+			published: false as const,
+			name: 'Draft workflow',
+			description: null,
+			inputSchema: { type: 'object' as const, additionalProperties: true },
+			nodeNames: ['When Executed by Another Workflow'],
+		};
+		runner.describe.mockResolvedValue(description);
+
+		await expect(adapter.describe(PROJECT_ID, WORKFLOW_ID, { allowDraft: true })).resolves.toEqual(
+			description,
+		);
+		expect(runner.describe).toHaveBeenCalledWith(PROJECT_ID, WORKFLOW_ID, { allowDraft: true });
+	});
+
 	it('runs the workflow through the shared runner, with the wait of the caller', async () => {
 		const { runner, adapter } = setup();
 		runner.run.mockResolvedValue({ status: 'busy' });

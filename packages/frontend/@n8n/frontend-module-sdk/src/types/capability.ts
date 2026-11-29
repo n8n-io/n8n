@@ -244,3 +244,19 @@ export interface AppAssistantHandoff {
 	/** Opens the Assistant empty state for a new App. */
 	createApp(input: { appId: string; projectId: string }): Promise<void>;
 }
+
+export interface CreateSampleSubworkflowInput {
+	projectId: string;
+}
+
+export interface CreatedSampleSubworkflow {
+	id: string;
+	name: string;
+	/** ID of the Execute Workflow trigger node, so the caller can open the editor on it. */
+	triggerNodeId: string;
+}
+
+/** Creates a new unpublished workflow from the sample sub-workflow template in the project. */
+export type CreateSampleSubworkflow = (
+	input: CreateSampleSubworkflowInput,
+) => Promise<CreatedSampleSubworkflow>;

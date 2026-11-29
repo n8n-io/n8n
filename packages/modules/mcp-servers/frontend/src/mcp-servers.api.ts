@@ -12,7 +12,9 @@ import type {
 	McpServerToolDetailResponse,
 	McpServerToolDraftField,
 	McpServerToolDraftResponse,
+	McpServerToolDraftSource,
 	McpServerToolResponse,
+	McpServerWorkflowToolDraftResponse,
 	UpdateMcpServerDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
@@ -98,10 +100,41 @@ export async function addWorkflowTools(
 	projectId: string,
 	serverId: string,
 	workflowIds: string[],
+	custom?: {
+		toolName?: string;
+		description?: string;
+		draftSource?: McpServerToolDraftSource;
+		inputDescriptions?: Record<string, string>;
+	},
 ): Promise<McpServerToolResponse[]> {
 	return await makeRestApiRequest(context, 'POST', `${serverPath(projectId, serverId)}/tools`, {
 		workflowIds,
+		...(custom?.toolName !== undefined ? { toolName: custom.toolName } : {}),
+		...(custom?.description !== undefined ? { description: custom.description } : {}),
+		...(custom?.draftSource !== undefined ? { draftSource: custom.draftSource } : {}),
+		...(custom?.inputDescriptions !== undefined
+			? { inputDescriptions: custom.inputDescriptions }
+			: {}),
 	});
+}
+
+/** Drafts the name, description, and input descriptions for a workflow in the add step. */
+export async function draftWorkflowTool(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: {
+		workflowId: string;
+		field?: Exclude<McpServerToolDraftField, 'inputDescription'>;
+		current?: { toolName: string; description: string };
+	},
+): Promise<McpServerWorkflowToolDraftResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/tool-draft`,
+		body,
+	);
 }
 
 export async function getToolDetail(
