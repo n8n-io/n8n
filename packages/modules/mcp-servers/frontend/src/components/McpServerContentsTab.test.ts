@@ -724,6 +724,8 @@ describe('McpServerContentsTab', () => {
 			expect(await findByTestId('mcp-workflow-add-step')).toBeInTheDocument();
 			expect(screen.getByTestId('mcp-workflow-add-drafting')).toBeInTheDocument();
 			expect(screen.getByTestId('mcp-workflow-add-confirm')).toBeDisabled();
+			// Focus stays inside the dialog, so Escape still closes it while the draft runs
+			await waitFor(() => expect(screen.getByTestId('mcp-add-modal-configure')).toHaveFocus());
 			expect(api.draftWorkflowTool).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
 				workflowId: 'wf-6',
 			});
@@ -748,6 +750,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.click(screen.getByTestId('agent-modal-back'));
 			expect(queryByTestId('mcp-workflow-add-step')).not.toBeInTheDocument();
 			expect(api.addWorkflowTools).not.toHaveBeenCalled();
+			await waitFor(() => expect(screen.getByTestId('tools-connection-search')).toHaveFocus());
 
 			// Set up again and click Add: the drafted input descriptions go with the new tool
 			api.draftWorkflowTool.mockResolvedValueOnce({
@@ -877,6 +880,8 @@ describe('McpServerContentsTab', () => {
 
 			const nameInput = await findByTestId('mcp-workflow-add-name-input');
 			const addButton = screen.getByTestId('mcp-workflow-add-confirm');
+			// Without a draft, step 2 opens with focus on the tool name
+			await waitFor(() => expect(nameInput).toHaveFocus());
 
 			// Invalid tool name keeps Add enabled, shows inline error, and focuses the input on submit.
 			await userEvent.clear(nameInput);

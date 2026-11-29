@@ -5,12 +5,12 @@ import {
 	type SlotToolConnectionItem,
 	type SlotToolsConnectionCreateAction,
 } from '@n8n/frontend-module-sdk';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, useTemplateRef, watch, type ComponentPublicInstance } from 'vue';
 
 // Two-step add modal shared by MCP server capabilities (workflows, agents, tools, skills).
 // Wraps the Agent Builder's AgentModalMultiStep and ToolsConnectionModal from the shell registry
 // so every add flow matches the Agent Builder while staying inside the module boundary.
-withDefaults(
+const props = withDefaults(
 	defineProps<{
 		step: 'select' | 'configure';
 		title: string;
@@ -64,6 +64,32 @@ watch(open, (isOpen) => {
 	if (isOpen) pickerSession.value++;
 });
 
+const picker = useTemplateRef<ComponentPublicInstance>('picker');
+const configureBody = useTemplateRef<HTMLElement>('configureBody');
+
+const FOCUSABLE_FIELD =
+	'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), button:not([disabled])';
+
+/**
+ * A step change hides the element that has focus, for example the Set up button of a row.
+ * The browser then moves focus to <body>, outside the dialog, and Escape no longer closes it.
+ */
+watch(
+	() => props.step,
+	async (step) => {
+		await nextTick();
+		const pickerElement: unknown = picker.value?.$el;
+		const root =
+			step === 'configure'
+				? configureBody.value
+				: pickerElement instanceof HTMLElement
+					? pickerElement
+					: null;
+		if (!root || root.contains(document.activeElement)) return;
+		(root.querySelector<HTMLElement>(FOCUSABLE_FIELD) ?? configureBody.value)?.focus();
+	},
+);
+
 function onActivate(item: SlotToolConnectionItem) {
 	if (item.disabled || item.status === 'connected' || item.status === 'connecting') return;
 	emit('select', item);
@@ -92,6 +118,7 @@ function onActivate(item: SlotToolConnectionItem) {
 		<component
 			:is="ToolsConnectionModal"
 			v-show="step === 'select'"
+			ref="picker"
 			:key="pickerSession"
 			:open="open"
 			:items="items"
@@ -118,7 +145,15 @@ function onActivate(item: SlotToolConnectionItem) {
 			</template>
 		</component>
 
-		<slot v-if="step === 'configure'" name="configure" />
+		<div
+			v-if="step === 'configure'"
+			ref="configureBody"
+			tabindex="-1"
+			:class="$style.configureBody"
+			data-test-id="mcp-add-modal-configure"
+		>
+			<slot name="configure" />
+		</div>
 
 		<template v-if="$slots.footerLeft" #footerLeft>
 			<slot name="footerLeft" />
@@ -128,3 +163,9 @@ function onActivate(item: SlotToolConnectionItem) {
 		</template>
 	</component>
 </template>
+
+<style lang="scss" module>
+.configureBody:focus {
+	outline: none;
+}
+</style>
