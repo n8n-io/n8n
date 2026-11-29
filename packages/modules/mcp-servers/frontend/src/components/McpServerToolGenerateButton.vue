@@ -30,7 +30,8 @@ const i18n = useI18n();
 
 <style lang="scss" module>
 // "Generate": a small text button with no border and no background.
-.generate {
+// Two classes, to win over the size and variant classes of N8nButton.
+.generate.generate {
 	--button--color: var(--text-color--subtle);
 	--button--color--background-hover: transparent;
 	--button--color--background-active: transparent;
