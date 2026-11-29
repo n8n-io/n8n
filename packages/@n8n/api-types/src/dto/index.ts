@@ -13,6 +13,7 @@ export { McpServerSlugQueryDto } from './mcp-server/mcp-server-slug-query.dto';
 export { AddMcpServerToolsDto } from './mcp-server/add-mcp-server-tools.dto';
 export { UpdateMcpServerToolDto } from './mcp-server/update-mcp-server-tool.dto';
 export { DraftMcpServerToolDto } from './mcp-server/draft-mcp-server-tool.dto';
+export { DraftMcpServerWorkflowToolDto } from './mcp-server/draft-mcp-server-workflow-tool.dto';
 export { BlockMcpServerUserDto } from './mcp-server/block-mcp-server-user.dto';
 
 export { AiAskRequestDto } from './ai/ai-ask-request.dto';

@@ -49,17 +49,37 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			...builderSource,
 		}),
 	},
+	USER_STARTED_ADDING_TOOL_TO_CUSTOM_MCP_SERVER: {
+		name: 'User started adding tool to custom MCP server',
+		description:
+			'A builder opened step 2 of the add modal of a custom MCP server. The editor sends it. With "User added tool to custom MCP server", it shows how many adds the builder does not finish.',
+		properties: z.object({
+			server_id: serverId,
+			tool_kind: toolKind,
+			method: z
+				.enum(['setup', 'create_workflow'])
+				.describe(
+					'setup: the builder clicked Set up on a row. create_workflow: the builder made a new workflow from the sample',
+				),
+		}),
+	},
 	USER_DRAFTED_TOOL_OF_CUSTOM_MCP_SERVER: {
 		name: 'User drafted tool of custom MCP server',
 		description:
-			'The n8n Assistant wrote the text of a tool, or tried to. Fires once per draft call: after an add, or for a "Generate" click.',
+			'The n8n Assistant wrote the text of a tool, or tried to. Fires once per draft call: when step 2 of the add modal opens, after an add by the Assistant, or for a "Generate" click.',
 		properties: z.object({
 			server_id: serverId,
 			user_id: userId,
 			field: z
 				.enum([...mcpServerToolDraftFieldSchema.options, 'both'])
 				.describe(
-					'both for the draft after an add. One field for a "Generate" click. inputDescription: the "Generate" click of one input',
+					'both for the first draft of a tool. One field for a "Generate" click. inputDescription: the "Generate" click of one input',
+				),
+			stage: z
+				.enum(['add_step', 'tool'])
+				.optional()
+				.describe(
+					'add_step: step 2 of the add modal, before the tool exists, also when the builder goes back and adds nothing. tool: a draft for a saved tool. Absent in events from before this property',
 				),
 			status: z
 				.enum(['drafted', 'invalid_answer', 'model_failed', 'no_credits', 'not_available'])

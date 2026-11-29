@@ -1,8 +1,10 @@
 import type { IRestApiContext } from '@n8n/rest-api-client';
 
 import {
+	addWorkflowTools,
 	checkMcpServerSlug,
 	draftTool,
+	draftWorkflowTool,
 	getMcpServerPublicShare,
 	getMcpServerShare,
 	getToolDetail,
@@ -43,6 +45,47 @@ describe('checkMcpServerSlug', () => {
 			'GET',
 			'/projects/project-1/mcp-servers/server-1/slug-available',
 			{ slug: 'sales-tools' },
+		);
+	});
+});
+
+describe('workflow tool add and draft requests', () => {
+	it('sends custom tool fields when adding one workflow', async () => {
+		await addWorkflowTools(context, 'proj-1', 'srv-1', ['wf-1'], {
+			toolName: 'get_numbers',
+			description: 'Returns numbers.',
+			draftSource: 'ai',
+		});
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/projects/proj-1/mcp-servers/srv-1/tools',
+			{
+				workflowIds: ['wf-1'],
+				toolName: 'get_numbers',
+				description: 'Returns numbers.',
+				draftSource: 'ai',
+			},
+		);
+	});
+
+	it('posts to /tool-draft to preview a workflow draft before add', async () => {
+		await draftWorkflowTool(context, 'proj-1', 'srv-1', {
+			workflowId: 'wf-1',
+			field: 'description',
+			current: { toolName: 'get_numbers', description: '' },
+		});
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/projects/proj-1/mcp-servers/srv-1/tool-draft',
+			{
+				workflowId: 'wf-1',
+				field: 'description',
+				current: { toolName: 'get_numbers', description: '' },
+			},
 		);
 	});
 });

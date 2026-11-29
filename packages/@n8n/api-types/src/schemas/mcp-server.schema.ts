@@ -60,6 +60,36 @@ export const mcpServerToolNameSchema = z
 	.max(MCP_SERVER_TOOL_NAME_MAX_LENGTH)
 	.regex(/^[a-z0-9_]+$/, 'Use lowercase letters, numbers, and underscores.');
 
+const FALLBACK_MCP_SERVER_TOOL_NAME = 'tool';
+
+function trimUnderscores(value: string): string {
+	return value.replace(/^_+|_+$/g, '');
+}
+
+/**
+ * The default tool name of a workflow or agent: lowercase letters, digits, and `_`, at most
+ * 64 characters. Accents fall away, so "Créer" becomes "creer".
+ */
+export function mcpServerToolNameFromTitle(title: string): string {
+	const name = title
+		.normalize('NFKD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '_');
+	const trimmed = trimUnderscores(trimUnderscores(name).slice(0, MCP_SERVER_TOOL_NAME_MAX_LENGTH));
+	return trimmed || FALLBACK_MCP_SERVER_TOOL_NAME;
+}
+
+/** Adds `_2`, `_3`, and so on, when the server already has the name. */
+export function uniqueMcpServerToolName(name: string, taken: ReadonlySet<string>): string {
+	if (!taken.has(name)) return name;
+	for (let n = 2; ; n++) {
+		const suffix = `_${n}`;
+		const candidate = `${name.slice(0, MCP_SERVER_TOOL_NAME_MAX_LENGTH - suffix.length)}${suffix}`;
+		if (!taken.has(candidate)) return candidate;
+	}
+}
+
 export const mcpServerToolDescriptionSchema = z
 	.string()
 	.trim()
@@ -270,6 +300,21 @@ export const mcpServerToolDraftResponseSchema = z.object({
 	inputDescriptions: z.record(z.string()).optional(),
 });
 export type McpServerToolDraftResponse = z.infer<typeof mcpServerToolDraftResponseSchema>;
+
+/**
+ * The answer of a draft preview before the tool is added. `not_available` leaves the fields
+ * empty so the caller keeps its defaults. The draft without `field` also has
+ * `inputDescriptions`, by input name, for the inputs that got a valid description.
+ */
+export const mcpServerWorkflowToolDraftResponseSchema = z.object({
+	status: z.enum(['drafted', 'not_available']),
+	toolName: mcpServerToolNameSchema.optional(),
+	description: z.string().optional(),
+	inputDescriptions: z.record(z.string()).optional(),
+});
+export type McpServerWorkflowToolDraftResponse = z.infer<
+	typeof mcpServerWorkflowToolDraftResponseSchema
+>;
 
 export const mcpServerToolCandidateSchema = z.object({
 	workflowId: z.string(),

@@ -16,6 +16,8 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { useId } from 'vue';
 
+import McpServerToolGenerateButton from './McpServerToolGenerateButton.vue';
+
 // The trigger inputs of a workflow tool. Each input has a description that AI clients read, and a
 // "Required" setting. A builder edits both. A viewer sees them as text.
 const props = defineProps<{
@@ -177,14 +179,9 @@ function requiredId(index: number) {
 						</template>
 					</N8nInput>
 					<div v-if="showGenerate" :class="$style.inputFooter">
-						<N8nButton
-							variant="ghost"
-							size="xsmall"
-							:label="i18n.baseText('mcpServers.tools.row.generate')"
+						<McpServerToolGenerateButton
 							:disabled="isGenerating(field.name) || busy"
-							:class="$style.generate"
-							data-test-id="mcp-tool-dialog-input-generate"
-							data-attr="mcp-tool-dialog-input-generate"
+							test-id="mcp-tool-dialog-input-generate"
 							@click="emit('generate', field.name)"
 						/>
 					</div>
@@ -278,7 +275,8 @@ function requiredId(index: number) {
 }
 
 .textareaSpinner {
-	margin: var(--spacing--xs) var(--spacing--xs) 0 0;
+	margin-block-start: var(--spacing--xs);
+	margin-inline-end: var(--spacing--xs);
 }
 
 .resizable :global(textarea) {
@@ -293,21 +291,5 @@ function requiredId(index: number) {
 .inputFooter {
 	display: flex;
 	justify-content: flex-end;
-
-	// "Generate": the same small text button as below the tool description. Two classes, to win
-	// over the size and variant classes of N8nButton.
-	.generate {
-		--button--color: var(--text-color--subtle);
-		--button--color--background-hover: transparent;
-		--button--color--background-active: transparent;
-		--button--padding: 0;
-		flex: none;
-		font-style: italic;
-		font-weight: var(--font-weight--regular);
-
-		&:hover:not(:disabled) {
-			--button--color: var(--text-color);
-		}
-	}
 }
 </style>

@@ -2,6 +2,7 @@ import type { McpServerToolField, McpServerToolFieldType } from '@n8n/api-types'
 import {
 	WorkflowToolPort,
 	type WorkflowToolCheck,
+	type WorkflowToolDescribeOptions,
 	type WorkflowToolDescription,
 	type WorkflowToolInspection,
 	type WorkflowToolListItem,
@@ -127,8 +128,14 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		};
 	}
 
-	async describe(projectId: string, workflowId: string): Promise<WorkflowToolDescription> {
-		const described = await this.runner.describe(projectId, workflowId);
+	async describe(
+		projectId: string,
+		workflowId: string,
+		options?: WorkflowToolDescribeOptions,
+	): Promise<WorkflowToolDescription> {
+		const described = options
+			? await this.runner.describe(projectId, workflowId, options)
+			: await this.runner.describe(projectId, workflowId);
 		if (described.callable) return described;
 		return {
 			callable: false,

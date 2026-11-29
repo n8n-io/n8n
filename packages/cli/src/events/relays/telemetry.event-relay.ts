@@ -786,6 +786,7 @@ export class TelemetryEventRelay extends EventRelay {
 		source,
 		threadId,
 		field,
+		stage,
 		status,
 	}: RelayEventMap['mcp-server-tool-drafted']) {
 		this.telemetry.track(
@@ -796,6 +797,7 @@ export class TelemetryEventRelay extends EventRelay {
 				source,
 				thread_id: threadId,
 				field,
+				stage,
 				status,
 			},
 		);

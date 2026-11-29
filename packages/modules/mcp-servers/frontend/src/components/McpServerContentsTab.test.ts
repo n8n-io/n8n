@@ -5,9 +5,17 @@ import type {
 	McpServerToolResponse,
 } from '@n8n/api-types';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import {
+	capabilities,
+	capabilityRegistry,
+	componentRegistry,
+	type SlotToolConnectionItem,
+} from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
+import { computed, defineComponent, nextTick, ref } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
 import McpServerContentsTab from './McpServerContentsTab.vue';
@@ -21,16 +29,150 @@ const api = vi.hoisted(() => ({
 	updateTool: vi.fn(),
 	removeTool: vi.fn(),
 	draftTool: vi.fn(),
+	draftWorkflowTool: vi.fn(),
 }));
 vi.mock('../mcp-servers.api', () => api);
 
-const permissions = vi.hoisted(() => ({ canUpdate: true }));
+const permissions = vi.hoisted(() => ({ canUpdate: true, canCreateWorkflow: true }));
 vi.mock('../mcp-servers.permissions', () => ({
 	getMcpServerPermissions: () => ({ canList: true, canRead: true, ...permissions }),
 }));
 
 const toast = vi.hoisted(() => ({ showError: vi.fn(), showMessage: vi.fn() }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
+
+const track = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
+
+const createSampleSubworkflow = vi.fn();
+
+const AgentModalMultiStepStub = defineComponent({
+	name: 'AgentModalMultiStepStub',
+	props: {
+		open: { type: Boolean, default: false },
+		step: { type: String, default: 'select' },
+		title: { type: String, default: '' },
+		showBack: { type: Boolean, default: false },
+		showFooter: { type: Boolean, default: false },
+		busy: { type: Boolean, default: false },
+	},
+	emits: ['update:open', 'back'],
+	template: `<div v-if="open" role="dialog" :data-step="step">
+		<header>
+			<button
+				v-if="showBack"
+				type="button"
+				aria-label="Back"
+				data-test-id="agent-modal-back"
+				@click="!busy && $emit('back')"
+			>Back</button>
+			<h2 data-test-id="agent-modal-title">{{ title }}</h2>
+			<slot name="headerActions" />
+		</header>
+		<div><slot /></div>
+		<footer v-if="showFooter">
+			<slot name="footerLeft" />
+			<button
+				type="button"
+				data-test-id="agent-modal-cancel"
+				:disabled="busy"
+				@click="!busy && $emit('update:open', false)"
+			>Cancel</button>
+			<slot name="footerActions" />
+		</footer>
+	</div>`,
+});
+
+const ToolsConnectionModalStub = defineComponent({
+	name: 'ToolsConnectionModalStub',
+	props: {
+		items: { type: Array as () => SlotToolConnectionItem[], default: () => [] },
+		categories: { type: Array as () => string[], default: () => [] },
+		searchPlaceholder: { type: String, default: '' },
+		emptyMessage: { type: String, default: '' },
+		noResultsMessage: { type: String, default: '' },
+		createAction: { type: Object as () => { label: string; testId?: string }, default: undefined },
+		createActionLoading: { type: Boolean, default: false },
+		loading: { type: Boolean, default: false },
+		connectLabel: {
+			type: Function as unknown as () => (item: SlotToolConnectionItem) => string,
+			default: undefined,
+		},
+		connectedLabel: {
+			type: Function as unknown as () => (item: SlotToolConnectionItem) => string,
+			default: undefined,
+		},
+	},
+	emits: ['connect', 'open-detail', 'create'],
+	setup(props) {
+		const query = ref('');
+		const filtered = computed(() => {
+			const needle = query.value.trim().toLowerCase();
+			if (!needle) return props.items;
+			return props.items.filter(
+				(item) =>
+					item.title.toLowerCase().includes(needle) ||
+					(item.description ?? '').toLowerCase().includes(needle),
+			);
+		});
+		return { query, filtered };
+	},
+	template: `<div data-test-id="tools-connection-modal">
+		<div v-if="loading" data-test-id="tools-connection-loading">Loading</div>
+		<template v-else>
+			<input
+				v-model="query"
+				:placeholder="searchPlaceholder"
+				data-test-id="tools-connection-search"
+			/>
+			<button
+				v-if="createAction"
+				type="button"
+				:disabled="createActionLoading"
+				:data-test-id="createAction.testId ?? 'tools-connection-create'"
+				@click="$emit('create', categories[0])"
+			>{{ createAction.label }}</button>
+			<div v-if="filtered.length === 0" data-test-id="tools-connection-empty">
+				{{ query.trim() ? noResultsMessage : emptyMessage }}
+			</div>
+			<div v-else>
+				<div
+					v-for="item in filtered"
+					:key="item.id"
+					data-test-id="tools-connection-row"
+					:data-disabled="item.disabled ? 'true' : undefined"
+				>
+					<button
+						type="button"
+						:disabled="item.disabled"
+						data-test-id="tools-connection-row-main"
+						@click="!item.disabled && $emit('open-detail', item)"
+					>
+						<span>{{ item.title }}</span>
+						<span v-if="item.kind === 'workflow' && item.warning" data-test-id="tools-connection-row-warning">
+							{{ item.warning }}
+						</span>
+					</button>
+					<slot name="row-footer" :item="item" />
+					<span
+						v-if="item.disabled"
+						:aria-label="item.disabledReason"
+						data-test-id="tools-connection-row-disabled"
+					>{{ item.disabledReason }}</span>
+					<span v-else-if="item.status === 'connected'" data-test-id="tools-connection-row-connected">
+						{{ connectedLabel ? connectedLabel(item) : 'Connected' }}
+					</span>
+					<button
+						v-else
+						type="button"
+						data-test-id="tools-connection-row-connect"
+						@click="$emit('connect', item)"
+					>{{ connectLabel ? connectLabel(item) : 'Connect' }}</button>
+				</div>
+			</div>
+		</template>
+	</div>`,
+});
 
 const PROJECT_ID = 'project-1';
 const SERVER_ID = '0190a8d6-4a2e-7000-8000-000000000001';
@@ -109,6 +251,12 @@ function server(
 	};
 }
 
+/** Lets settled promises run their handlers and Vue render the result. */
+async function flushPromisesAndTicks() {
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	await nextTick();
+}
+
 /** A promise that the test settles, to see the state while a call runs. */
 function deferred<T>() {
 	let resolve!: (value: T) => void;
@@ -135,7 +283,11 @@ async function createTestRouter(initialPath = '/') {
 		history: createMemoryHistory(),
 		routes: [
 			{ path: '/', component: { render: () => null } },
-			{ path: '/workflow/:workflowId', name: VIEWS.WORKFLOW, component: { render: () => null } },
+			{
+				path: '/workflow/:workflowId/:nodeId?',
+				name: VIEWS.WORKFLOW,
+				component: { render: () => null },
+			},
 		],
 	});
 	await router.push(initialPath);
@@ -158,12 +310,22 @@ async function render(options?: { props?: Record<string, unknown>; path?: string
 beforeEach(() => {
 	vi.clearAllMocks();
 	permissions.canUpdate = true;
+	permissions.canCreateWorkflow = true;
+	componentRegistry.register('agent-modal-multi-step', AgentModalMultiStepStub);
+	componentRegistry.register('tools-connection-modal', ToolsConnectionModalStub);
+	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
 	api.listToolCandidates.mockResolvedValue(candidates);
+	api.draftWorkflowTool.mockResolvedValue({ status: 'not_available' });
 	api.getToolDetail.mockResolvedValue(toolDetail());
 	api.updateMcpServer.mockImplementation(async (_ctx, _projectId, _serverId, body) => ({
 		...server([]),
 		...body,
 	}));
+});
+
+afterEach(() => {
+	componentRegistry.clear();
+	capabilityRegistry.clear();
 });
 
 describe('McpServerContentsTab', () => {
@@ -461,86 +623,393 @@ describe('McpServerContentsTab', () => {
 	});
 
 	describe('workflow picker', () => {
-		async function openPicker() {
-			api.getMcpServer.mockResolvedValue(server([tool()]));
+		async function openPicker(options?: {
+			serverTools?: McpServerToolResponse[];
+			toolDraftsAvailable?: boolean;
+			pickerCandidates?: McpServerToolCandidate[];
+		}) {
+			api.getMcpServer.mockResolvedValue(
+				server(options?.serverTools ?? [tool()], options?.toolDraftsAvailable ?? true),
+			);
+			if (options?.pickerCandidates !== undefined) {
+				api.listToolCandidates.mockResolvedValue(options.pickerCandidates);
+			}
 			const result = await render();
 			await userEvent.click(await result.findByTestId('mcp-server-add-workflow'));
-			await result.findByTestId('mcp-workflow-picker');
+			await result.findByTestId('tools-connection-modal');
 			return result;
 		}
 
-		it('lists the workflows of the project, with the reason of each workflow that cannot be a tool', async () => {
+		it('lists usable workflows with Set up, unpublished workflows with a Not published warning and Set up, and blocked workflows with their reason and no Set up', async () => {
 			const { findAllByTestId } = await openPicker();
 
-			const rows = await findAllByTestId('mcp-workflow-picker-row');
-			const texts = rows.map((row) => row.textContent ?? '');
-			expect(texts.find((text) => text.includes('Draft only'))).toContain('Not published');
-			expect(texts.find((text) => text.includes('Manual start'))).toContain(
+			const rows = await findAllByTestId('tools-connection-row');
+			const rowFor = (name: string) => rows.find((row) => row.textContent?.includes(name))!;
+
+			// Usable published workflow
+			expect(
+				within(rowFor('Get campaign numbers')).getByTestId('tools-connection-row-connect'),
+			).toHaveTextContent('Set up');
+
+			// Unpublished workflow can be set up and shows the Not published warning
+			const draftRow = rowFor('Draft only');
+			expect(within(draftRow).getByTestId('tools-connection-row-warning')).toHaveTextContent(
+				'Not published',
+			);
+			expect(within(draftRow).getByTestId('tools-connection-row-connect')).toHaveTextContent(
+				'Set up',
+			);
+
+			// Already added workflow shows Already added and no Set up
+			const addedRow = rowFor('Old one');
+			expect(within(addedRow).getByTestId('tools-connection-row-connected')).toHaveTextContent(
+				'Already added',
+			);
+			expect(
+				within(addedRow).queryByTestId('tools-connection-row-connect'),
+			).not.toBeInTheDocument();
+
+			// Blocked workflows stay in the list with their reason, an open link, and no Set up
+			const manualRow = rowFor('Manual start');
+			expect(within(manualRow).getByTestId('mcp-workflow-picker-reason')).toHaveTextContent(
 				"Needs the trigger 'When Executed by Another Workflow'",
 			);
-			expect(texts.find((text) => text.includes('Closed'))).toContain(
+			expect(within(manualRow).getByTestId('tools-connection-row-disabled')).toHaveAttribute(
+				'aria-label',
+				'An MCP server runs each tool as a sub-workflow. This trigger receives the inputs from the AI client and starts the workflow.',
+			);
+			expect(within(manualRow).getByTestId('mcp-workflow-picker-open')).toHaveAttribute(
+				'href',
+				'/workflow/wf-3',
+			);
+			expect(
+				within(manualRow).queryByTestId('tools-connection-row-connect'),
+			).not.toBeInTheDocument();
+
+			expect(within(rowFor('Closed')).getByTestId('mcp-workflow-picker-reason')).toHaveTextContent(
 				'Its settings do not allow calls from other workflows',
 			);
-			expect(texts.find((text) => text.includes('Has a form'))).toContain(
-				'Uses a node that cannot run as a tool',
-			);
-			expect(texts.find((text) => text.includes('Old one'))).toContain('Already added');
+			expect(
+				within(rowFor('Has a form')).getByTestId('mcp-workflow-picker-reason'),
+			).toHaveTextContent('Uses a node that cannot run as a tool');
 		});
 
-		it('shows an info tooltip only on the trigger reason', async () => {
-			const { findAllByTestId } = await openPicker();
+		it('shows "No workflows available" under "Create workflow" when the project has no workflows', async () => {
+			const { getByTestId } = await openPicker({ serverTools: [], pickerCandidates: [] });
 
-			const tooltips = await findAllByTestId('mcp-workflow-picker-reason-tooltip');
-			expect(tooltips).toHaveLength(1);
-			expect(tooltips[0].closest('[data-test-id="mcp-workflow-picker-row"]')).toHaveTextContent(
-				'Manual start',
-			);
+			expect(getByTestId('mcp-workflow-picker-create')).toHaveTextContent('Create workflow');
+			expect(getByTestId('tools-connection-empty')).toHaveTextContent('No workflows available');
 		});
 
-		it('links each workflow to a new tab, and a click on the link does not select it', async () => {
-			const { findAllByTestId, getByTestId } = await openPicker();
+		it('hides "Create workflow" when the user cannot create workflows', async () => {
+			permissions.canCreateWorkflow = false;
+			const { queryByTestId, getByTestId } = await openPicker({
+				serverTools: [],
+				pickerCandidates: [],
+			});
 
-			const rows = await findAllByTestId('mcp-workflow-picker-row');
-			const available = rows.find((row) => row.textContent?.includes('Get campaign numbers'));
-			const link = within(available!).getByTestId('mcp-workflow-picker-open');
-			expect(link).toHaveAttribute('href', '/workflow/wf-1');
-			expect(link).toHaveAttribute('target', '_blank');
-
-			await userEvent.click(link);
-
-			expect(getByTestId('mcp-workflow-picker-confirm')).toBeDisabled();
+			expect(queryByTestId('mcp-workflow-picker-create')).not.toBeInTheDocument();
+			expect(getByTestId('tools-connection-empty')).toHaveTextContent('No workflows available');
 		});
 
-		it('does not select a workflow that cannot be a tool', async () => {
-			const { findAllByTestId, getByTestId } = await openPicker();
-
-			const rows = await findAllByTestId('mcp-workflow-picker-row');
-			await userEvent.click(rows.find((row) => row.textContent?.includes('Draft only'))!);
-
-			expect(getByTestId('mcp-workflow-picker-confirm')).toBeDisabled();
-		});
-
-		it('adds the selected workflows as tools and shows the new chips', async () => {
-			const { findAllByTestId, getByTestId, findByText } = await openPicker();
+		it('opens step 2 on Set up, drafts with AI, supports Back without adding, and adds one tool on Add', async () => {
+			const draftCall = deferred<{ status: 'drafted'; toolName: string; description: string }>();
+			api.draftWorkflowTool.mockReturnValueOnce(draftCall.promise);
 			api.addWorkflowTools.mockResolvedValue([
 				tool({
 					id: '0190a8d6-4a2e-7000-8000-0000000000a2',
 					targetId: 'wf-6',
-					toolName: 'escalate_to_on_call',
-					description: '',
+					toolName: 'escalate_issue',
+					description: 'Escalates an issue to the on-call engineer.',
+					draftSource: 'ai',
 					position: 1,
 				}),
 			]);
+			const { findAllByTestId, findByTestId, findByText, queryByTestId } = await openPicker();
 
-			const rows = await findAllByTestId('mcp-workflow-picker-row');
-			await userEvent.click(rows.find((row) => row.textContent?.includes('Escalate to on-call'))!);
-			await userEvent.click(getByTestId('mcp-workflow-picker-confirm'));
+			const rows = await findAllByTestId('tools-connection-row');
+			const escalateRow = rows.find((row) => row.textContent?.includes('Escalate to on-call'))!;
+			await userEvent.click(within(escalateRow).getByTestId('tools-connection-row-connect'));
 
-			expect(api.addWorkflowTools).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, [
-				'wf-6',
-			]);
-			expect(await findByText('escalate_to_on_call')).toBeInTheDocument();
+			expect(await findByTestId('mcp-workflow-add-step')).toBeInTheDocument();
+			expect(screen.getByTestId('mcp-workflow-add-drafting')).toBeInTheDocument();
+			expect(screen.getByTestId('mcp-workflow-add-confirm')).toBeDisabled();
+			// Focus stays inside the dialog, so Escape still closes it while the draft runs
+			await waitFor(() => expect(screen.getByTestId('mcp-add-modal-configure')).toHaveFocus());
+			expect(api.draftWorkflowTool).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
+				workflowId: 'wf-6',
+			});
+			expect(track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_STARTED_ADDING_TOOL_TO_CUSTOM_MCP_SERVER,
+				{ server_id: SERVER_ID, tool_kind: 'workflow', method: 'setup' },
+			);
+
+			draftCall.resolve({
+				status: 'drafted',
+				toolName: 'escalate_issue',
+				description: 'Escalates an issue to the on-call engineer.',
+			});
+
+			const nameInput = await findByTestId('mcp-workflow-add-name-input');
+			expect(nameInput).toHaveValue('escalate_issue');
+			expect(screen.getByTestId('mcp-workflow-add-description-input')).toHaveValue(
+				'Escalates an issue to the on-call engineer.',
+			);
+			expect(screen.getByTestId('mcp-workflow-add-open-workflow')).toHaveAttribute(
+				'href',
+				'/workflow/wf-6',
+			);
+
+			// Back arrow returns to step 1 without calling addWorkflowTools
+			await userEvent.click(screen.getByTestId('agent-modal-back'));
+			expect(queryByTestId('mcp-workflow-add-step')).not.toBeInTheDocument();
+			expect(api.addWorkflowTools).not.toHaveBeenCalled();
+			await waitFor(() => expect(screen.getByTestId('tools-connection-search')).toHaveFocus());
+
+			// Set up again and click Add: the drafted input descriptions go with the new tool
+			api.draftWorkflowTool.mockResolvedValueOnce({
+				status: 'drafted',
+				toolName: 'escalate_issue',
+				description: 'Escalates an issue to the on-call engineer.',
+				inputDescriptions: { issueId: 'The ID of the issue to escalate.' },
+			});
+			await userEvent.click(within(escalateRow).getByTestId('tools-connection-row-connect'));
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-workflow-add-confirm')).not.toBeDisabled(),
+			);
+			await userEvent.click(screen.getByTestId('mcp-workflow-add-confirm'));
+
+			await waitFor(() =>
+				expect(api.addWorkflowTools).toHaveBeenCalledWith(
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					['wf-6'],
+					{
+						toolName: 'escalate_issue',
+						description: 'Escalates an issue to the on-call engineer.',
+						draftSource: 'ai',
+						inputDescriptions: { issueId: 'The ID of the issue to escalate.' },
+					},
+				),
+			);
+			expect(await findByText('escalate_issue')).toBeInTheDocument();
 			expect(await findAllByTestId('mcp-tool-chip')).toHaveLength(2);
+		});
+
+		it('sets up an unpublished workflow with the warning callout and adds a chip with the not published warning', async () => {
+			api.addWorkflowTools.mockResolvedValue([
+				tool({
+					id: '0190a8d6-4a2e-7000-8000-0000000000a3',
+					targetId: 'wf-2',
+					toolName: 'draft_only',
+					description: 'Draft tool.',
+					brokenReason: 'not_published',
+					position: 1,
+				}),
+			]);
+			const { findAllByTestId, findByTestId } = await openPicker({ toolDraftsAvailable: false });
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const draftRow = rows.find((row) => row.textContent?.includes('Draft only'))!;
+			await userEvent.click(within(draftRow).getByTestId('tools-connection-row-connect'));
+
+			expect(await findByTestId('mcp-workflow-add-unpublished-callout')).toHaveTextContent(
+				'The workflow is not published',
+			);
+			expect(screen.getByTestId('mcp-workflow-add-name-input')).toHaveValue('draft_only');
+
+			await userEvent.type(screen.getByTestId('mcp-workflow-add-description-input'), 'Draft tool.');
+			await userEvent.click(screen.getByTestId('mcp-workflow-add-confirm'));
+
+			await waitFor(() =>
+				expect(api.addWorkflowTools).toHaveBeenCalledWith(
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					['wf-2'],
+					{
+						toolName: 'draft_only',
+						description: 'Draft tool.',
+						draftSource: 'edited',
+					},
+				),
+			);
+			expect(await findAllByTestId('mcp-tool-chip-warning')).toHaveLength(1);
+		});
+
+		it('creates a sample sub-workflow, opens it in a new tab on its trigger node, and opens step 2 for it', async () => {
+			const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+			createSampleSubworkflow.mockResolvedValue({
+				id: 'wf-created',
+				name: 'My workflow 1',
+				triggerNodeId: 'trigger-node-1',
+			});
+			api.draftWorkflowTool.mockResolvedValueOnce({ status: 'not_available' });
+			const { getByTestId, findByTestId } = await openPicker({
+				serverTools: [],
+				pickerCandidates: [],
+			});
+
+			await userEvent.click(getByTestId('mcp-workflow-picker-create'));
+
+			await waitFor(() =>
+				expect(createSampleSubworkflow).toHaveBeenCalledWith({ projectId: PROJECT_ID }),
+			);
+			expect(openSpy).toHaveBeenCalledWith(
+				'/workflow/wf-created/trigger-node-1',
+				'_blank',
+				'noopener,noreferrer',
+			);
+			expect(await findByTestId('mcp-workflow-add-step')).toBeInTheDocument();
+			expect(screen.getByTestId('mcp-workflow-add-unpublished-callout')).toBeInTheDocument();
+			expect(await findByTestId('mcp-workflow-add-name-input')).toHaveValue('my_workflow_1');
+			// Create workflow also opens step 2, and it counts as one start
+			expect(track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_STARTED_ADDING_TOOL_TO_CUSTOM_MCP_SERVER,
+				{ server_id: SERVER_ID, tool_kind: 'workflow', method: 'create_workflow' },
+			);
+
+			openSpy.mockRestore();
+		});
+
+		it('keeps the text of the second workflow when the draft of the first one answers late', async () => {
+			const lateDraft = deferred<{ status: 'drafted'; toolName: string; description: string }>();
+			api.draftWorkflowTool.mockReturnValueOnce(lateDraft.promise).mockResolvedValueOnce({
+				status: 'drafted',
+				toolName: 'get_numbers',
+				description: 'Returns the campaign numbers.',
+			});
+			const { findAllByTestId, findByTestId } = await openPicker();
+			const rows = await findAllByTestId('tools-connection-row');
+			const rowFor = (name: string) => rows.find((row) => row.textContent?.includes(name))!;
+
+			await userEvent.click(
+				within(rowFor('Escalate to on-call')).getByTestId('tools-connection-row-connect'),
+			);
+			await findByTestId('mcp-workflow-add-drafting');
+			await userEvent.click(screen.getByTestId('agent-modal-back'));
+			await userEvent.click(
+				within(rowFor('Get campaign numbers')).getByTestId('tools-connection-row-connect'),
+			);
+			const nameInput = await findByTestId('mcp-workflow-add-name-input');
+			expect(nameInput).toHaveValue('get_numbers');
+
+			lateDraft.resolve({
+				status: 'drafted',
+				toolName: 'escalate_issue',
+				description: 'Escalates an issue.',
+			});
+			await flushPromisesAndTicks();
+
+			expect(screen.getByTestId('mcp-workflow-add-name-input')).toHaveValue('get_numbers');
+			expect(screen.getByTestId('mcp-workflow-add-description-input')).toHaveValue(
+				'Returns the campaign numbers.',
+			);
+		});
+
+		it('drops a late "Generate" answer after Back and Set up on another workflow', async () => {
+			const lateGenerate = deferred<{ status: 'drafted'; toolName: string }>();
+			api.draftWorkflowTool
+				.mockResolvedValueOnce({
+					status: 'drafted',
+					toolName: 'escalate_issue',
+					description: 'Escalates an issue.',
+				})
+				.mockReturnValueOnce(lateGenerate.promise)
+				.mockResolvedValueOnce({
+					status: 'drafted',
+					toolName: 'get_numbers',
+					description: 'Returns the campaign numbers.',
+				});
+			const { findAllByTestId, findByTestId } = await openPicker();
+			const rows = await findAllByTestId('tools-connection-row');
+			const rowFor = (name: string) => rows.find((row) => row.textContent?.includes(name))!;
+
+			await userEvent.click(
+				within(rowFor('Escalate to on-call')).getByTestId('tools-connection-row-connect'),
+			);
+			await userEvent.click(await findByTestId('mcp-workflow-add-generate-name'));
+			await userEvent.click(screen.getByTestId('agent-modal-back'));
+			await userEvent.click(
+				within(rowFor('Get campaign numbers')).getByTestId('tools-connection-row-connect'),
+			);
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-workflow-add-name-input')).toHaveValue('get_numbers'),
+			);
+
+			lateGenerate.resolve({ status: 'drafted', toolName: 'stale_name' });
+			await flushPromisesAndTicks();
+
+			expect(screen.getByTestId('mcp-workflow-add-name-input')).toHaveValue('get_numbers');
+			expect(screen.queryByTestId('mcp-workflow-add-generating-name')).not.toBeInTheDocument();
+		});
+
+		it('shows one error and stays on step 1 when "Create workflow" fails', async () => {
+			const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+			createSampleSubworkflow.mockRejectedValue(new Error('Server error'));
+			const { getByTestId, queryByTestId } = await openPicker({
+				serverTools: [],
+				pickerCandidates: [],
+			});
+
+			await userEvent.click(getByTestId('mcp-workflow-picker-create'));
+
+			await waitFor(() => expect(toast.showError).toHaveBeenCalledTimes(1));
+			expect(queryByTestId('mcp-workflow-add-step')).not.toBeInTheDocument();
+			expect(openSpy).not.toHaveBeenCalled();
+			expect(getByTestId('mcp-workflow-picker-create')).toBeEnabled();
+
+			openSpy.mockRestore();
+		});
+
+		it('keeps the tool count when adding fails in step 2', async () => {
+			api.addWorkflowTools.mockRejectedValue(new Error('Server error'));
+			const { findAllByTestId, findByTestId } = await openPicker({ toolDraftsAvailable: false });
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const escalateRow = rows.find((row) => row.textContent?.includes('Escalate to on-call'))!;
+			await userEvent.click(within(escalateRow).getByTestId('tools-connection-row-connect'));
+			await findByTestId('mcp-workflow-add-step');
+			await userEvent.click(screen.getByTestId('mcp-workflow-add-confirm'));
+
+			await waitFor(() => expect(toast.showError).toHaveBeenCalledTimes(1));
+			expect(await findAllByTestId('mcp-tool-chip')).toHaveLength(1);
+		});
+
+		it('validates invalid and duplicate tool names on Add and focuses the name input', async () => {
+			const { findAllByTestId, findByTestId } = await openPicker({ toolDraftsAvailable: false });
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const escalateRow = rows.find((row) => row.textContent?.includes('Escalate to on-call'))!;
+			await userEvent.click(within(escalateRow).getByTestId('tools-connection-row-connect'));
+
+			const nameInput = await findByTestId('mcp-workflow-add-name-input');
+			const addButton = screen.getByTestId('mcp-workflow-add-confirm');
+			// Without a draft, step 2 opens with focus on the tool name
+			await waitFor(() => expect(nameInput).toHaveFocus());
+
+			// Invalid tool name keeps Add enabled, shows inline error, and focuses the input on submit.
+			await userEvent.clear(nameInput);
+			await userEvent.type(nameInput, 'Bad-Name');
+			expect(addButton).toBeEnabled();
+			expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+			expect(screen.getByTestId('mcp-workflow-add-name-error')).toBeInTheDocument();
+
+			await userEvent.click(addButton);
+			expect(api.addWorkflowTools).not.toHaveBeenCalled();
+			expect(nameInput).toHaveFocus();
+
+			// Duplicate tool name also keeps Add enabled, blocks submit, and focuses the input.
+			await userEvent.clear(nameInput);
+			await userEvent.type(nameInput, 'get_campaign_numbers');
+			expect(addButton).toBeEnabled();
+			expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+			expect(screen.getByTestId('mcp-workflow-add-name-error')).toBeInTheDocument();
+
+			await userEvent.click(addButton);
+			expect(api.addWorkflowTools).not.toHaveBeenCalled();
+			expect(nameInput).toHaveFocus();
 		});
 	});
 
@@ -903,139 +1372,80 @@ describe('McpServerContentsTab', () => {
 			expect(getByTestId('mcp-tool-chip')).toBeInTheDocument();
 			expect(toast.showMessage).not.toHaveBeenCalled();
 		});
-
-		it('keeps the tool count when the add fails', async () => {
-			api.getMcpServer.mockResolvedValue(server([tool()]));
-			api.addWorkflowTools.mockRejectedValue(new Error('Server error'));
-			const { findByTestId, findAllByTestId, getByTestId } = await render();
-
-			await userEvent.click(await findByTestId('mcp-server-add-workflow'));
-			const rows = await findAllByTestId('mcp-workflow-picker-row');
-			await userEvent.click(rows.find((row) => row.textContent?.includes('Escalate to on-call'))!);
-			await userEvent.click(getByTestId('mcp-workflow-picker-confirm'));
-
-			await waitFor(() => expect(toast.showError).toHaveBeenCalledTimes(1));
-			expect(await findAllByTestId('mcp-tool-chip')).toHaveLength(1);
-		});
 	});
 
 	describe('AI drafts', () => {
-		const second = tool({
-			id: '0190a8d6-4a2e-7000-8000-0000000000a2',
-			targetId: 'wf-6',
-			toolName: 'escalate_to_on_call',
-			description: '',
-			position: 1,
-		});
-
-		async function addTwoTools(toolDraftsAvailable = true) {
-			api.getMcpServer.mockResolvedValue(server([], toolDraftsAvailable));
-			const added = [tool(), second];
-			api.addWorkflowTools.mockResolvedValue(added);
-			const result = await render();
-			await userEvent.click(await result.findByTestId('mcp-server-add-workflow'));
-			const rows = await result.findAllByTestId('mcp-workflow-picker-row');
-			await userEvent.click(rows.find((row) => row.textContent?.includes('Get campaign'))!);
-			await userEvent.click(rows.find((row) => row.textContent?.includes('Escalate'))!);
-			await userEvent.click(result.getByTestId('mcp-workflow-picker-confirm'));
-			return result;
-		}
-
-		it('asks for a draft of each new tool in parallel and shows a spinner on each new chip', async () => {
-			const first = deferred<unknown>();
-			const other = deferred<unknown>();
-			api.draftTool.mockReturnValueOnce(first.promise).mockReturnValueOnce(other.promise);
-			const { findAllByTestId, findByText, queryAllByTestId } = await addTwoTools();
-
-			expect(await findAllByTestId('mcp-tool-chip-drafting')).toHaveLength(2);
-			expect(queryAllByTestId('mcp-tool-chip-warning')).toHaveLength(0);
-			expect(api.draftTool).toHaveBeenCalledTimes(2);
-			expect(api.draftTool).toHaveBeenCalledWith(
-				expect.anything(),
-				PROJECT_ID,
-				SERVER_ID,
-				tool().id,
-			);
-			expect(api.draftTool).toHaveBeenCalledWith(
-				expect.anything(),
-				PROJECT_ID,
-				SERVER_ID,
-				second.id,
-			);
-
-			first.resolve({
-				status: 'drafted',
-				tool: tool({ toolName: 'get_campaign_kpis', draftSource: 'ai' }),
-			});
-
-			expect(await findByText('get_campaign_kpis')).toBeInTheDocument();
-			expect(queryAllByTestId('mcp-tool-chip-drafting')).toHaveLength(1);
-
-			other.resolve({ status: 'not_available', tool: second });
-			await waitFor(() => expect(queryAllByTestId('mcp-tool-chip-drafting')).toHaveLength(0));
-			expect(await findByText('escalate_to_on_call')).toBeInTheDocument();
-			// Now that drafting finished, the empty-description warning shows on the second chip.
-			expect(queryAllByTestId('mcp-tool-chip-warning')).toHaveLength(1);
-		});
-
-		it('keeps the text and reports the failed drafts of one add in one toast', async () => {
-			api.draftTool.mockRejectedValue(new Error('The draft breaks the rules.'));
-			const { queryAllByTestId, findByText } = await addTwoTools();
-
-			await waitFor(() => expect(queryAllByTestId('mcp-tool-chip-drafting')).toHaveLength(0));
-			expect(toast.showError).toHaveBeenCalledExactlyOnceWith(
-				expect.any(Error),
-				'Could not write 2 drafts',
-			);
-			expect(await findByText('escalate_to_on_call')).toBeInTheDocument();
-		});
-
-		it('runs at most four drafts at a time and shows the spinner on every new chip', async () => {
-			const added = Array.from({ length: 6 }, (_, index) =>
-				tool({
-					id: `0190a8d6-4a2e-7000-8000-0000000000b${index}`,
-					targetId: `wf-${index + 1}`,
-					toolName: `tool_${index}`,
-					position: index,
-				}),
-			);
+		it('keeps default text and shows a toast when drafting fails in step 2', async () => {
 			api.getMcpServer.mockResolvedValue(server([]));
-			api.addWorkflowTools.mockResolvedValue(added);
-			const calls = added.map(() => deferred<unknown>());
-			let started = 0;
-			api.draftTool.mockImplementation(async () => await calls[started++].promise);
-			const result = await render();
-			await userEvent.click(await result.findByTestId('mcp-server-add-workflow'));
-			const rows = await result.findAllByTestId('mcp-workflow-picker-row');
-			await userEvent.click(rows.find((row) => row.textContent?.includes('Get campaign'))!);
-			await userEvent.click(result.getByTestId('mcp-workflow-picker-confirm'));
+			api.draftWorkflowTool.mockRejectedValueOnce(new Error('The draft breaks the rules.'));
+			const { findByTestId, findAllByTestId } = await render();
 
-			expect(await result.findAllByTestId('mcp-tool-chip-drafting')).toHaveLength(6);
-			expect(api.draftTool).toHaveBeenCalledTimes(4);
+			await userEvent.click(await findByTestId('mcp-server-add-workflow'));
+			const rows = await findAllByTestId('tools-connection-row');
+			const escalateRow = rows.find((row) => row.textContent?.includes('Escalate to on-call'))!;
+			await userEvent.click(within(escalateRow).getByTestId('tools-connection-row-connect'));
 
-			calls[0].resolve({ status: 'drafted', tool: added[0] });
-			await waitFor(() => expect(api.draftTool).toHaveBeenCalledTimes(5));
-			calls[1].reject(new Error('Invalid key'));
-			await waitFor(() => expect(api.draftTool).toHaveBeenCalledTimes(6));
-			for (const [index, call] of calls.slice(2).entries()) {
-				call.resolve({ status: 'drafted', tool: added[index + 2] });
-			}
+			await waitFor(() => expect(toast.showError).toHaveBeenCalledTimes(1));
+			expect(screen.getByTestId('mcp-workflow-add-name-input')).toHaveValue('escalate_to_on_call');
+		});
+
+		it('asks for no draft in step 2 without the Assistant', async () => {
+			api.getMcpServer.mockResolvedValue(server([], false));
+			const { findByTestId, findAllByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-server-add-workflow'));
+			const rows = await findAllByTestId('tools-connection-row');
+			const escalateRow = rows.find((row) => row.textContent?.includes('Escalate to on-call'))!;
+			await userEvent.click(within(escalateRow).getByTestId('tools-connection-row-connect'));
+
+			expect(await findByTestId('mcp-workflow-add-name-input')).toHaveValue('escalate_to_on_call');
+			expect(api.draftWorkflowTool).not.toHaveBeenCalled();
+			expect(screen.queryByTestId('mcp-workflow-add-generate-name')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-workflow-add-generate-description')).not.toBeInTheDocument();
+		});
+
+		it('generates a single field in step 2 without overwriting the other field', async () => {
+			api.getMcpServer.mockResolvedValue(server([], true));
+			api.draftWorkflowTool
+				.mockResolvedValueOnce({
+					status: 'drafted',
+					toolName: 'get_campaign_kpis',
+					description: 'Returns campaign KPIs.',
+				})
+				.mockResolvedValueOnce({
+					status: 'drafted',
+					description: 'Fetches daily campaign numbers.',
+				});
+			const { findByTestId, findAllByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-server-add-workflow'));
+			const rows = await findAllByTestId('tools-connection-row');
+			const campaignRow = rows.find((row) => row.textContent?.includes('Get campaign numbers'))!;
+			await userEvent.click(within(campaignRow).getByTestId('tools-connection-row-connect'));
+
+			const nameInput = await findByTestId('mcp-workflow-add-name-input');
+			expect(nameInput).toHaveValue('get_campaign_kpis');
+			await userEvent.clear(nameInput);
+			await userEvent.type(nameInput, 'my_kpis');
+
+			await userEvent.click(screen.getByTestId('mcp-workflow-add-generate-description'));
 
 			await waitFor(() =>
-				expect(result.queryAllByTestId('mcp-tool-chip-drafting')).toHaveLength(0),
+				expect(screen.getByTestId('mcp-workflow-add-description-input')).toHaveValue(
+					'Fetches daily campaign numbers.',
+				),
 			);
-			expect(toast.showError).toHaveBeenCalledExactlyOnceWith(
-				expect.any(Error),
-				'Could not write the draft',
+			expect(nameInput).toHaveValue('my_kpis');
+			expect(api.draftWorkflowTool).toHaveBeenLastCalledWith(
+				expect.anything(),
+				PROJECT_ID,
+				SERVER_ID,
+				{
+					workflowId: 'wf-1',
+					field: 'description',
+					current: { toolName: 'my_kpis', description: 'Returns campaign KPIs.' },
+				},
 			);
-		});
-
-		it('asks for no draft without the Assistant', async () => {
-			const { findByText, queryAllByTestId } = await addTwoTools(false);
-
-			expect(await findByText('escalate_to_on_call')).toBeInTheDocument();
-			expect(queryAllByTestId('mcp-tool-chip-drafting')).toHaveLength(0);
-			expect(api.draftTool).not.toHaveBeenCalled();
 		});
 
 		it.each([

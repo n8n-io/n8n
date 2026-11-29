@@ -12,6 +12,7 @@ export { McpServerAdapters } from './ports/mcp-server-adapters';
 export {
 	WorkflowToolPort,
 	type WorkflowToolCheck,
+	type WorkflowToolDescribeOptions,
 	type WorkflowToolDescription,
 	type WorkflowToolInputSchema,
 	type WorkflowToolInspection,

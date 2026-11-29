@@ -13,6 +13,7 @@ import { N8nButton, N8nIcon, N8nTabs, type IconName, type TabOptions } from '@n8
 import { useI18n } from '@n8n/i18n';
 import { computed, ref, watch } from 'vue';
 
+import McpServerToolGenerateButton from './McpServerToolGenerateButton.vue';
 import McpServerToolModalShell from './McpServerToolModalShell.vue';
 import McpServerWorkflowToolContent from './McpServerWorkflowToolContent.vue';
 
@@ -292,14 +293,9 @@ function handleSave() {
 		</template>
 
 		<template v-if="showGenerate" #titleFooterAction>
-			<N8nButton
-				variant="ghost"
-				size="xsmall"
-				:label="i18n.baseText('mcpServers.tools.row.generate')"
+			<McpServerToolGenerateButton
 				:disabled="isGeneratingName || busy"
-				:class="$style.generate"
-				data-test-id="mcp-tool-dialog-generate-name"
-				data-attr="mcp-tool-dialog-generate-name"
+				test-id="mcp-tool-dialog-generate-name"
 				@click="emit('generate', 'toolName')"
 			/>
 		</template>
@@ -348,20 +344,3 @@ function handleSave() {
 		</template>
 	</McpServerToolModalShell>
 </template>
-
-<style lang="scss" module>
-// "Generate": a small text button with no border and no background.
-.generate {
-	--button--color: var(--text-color--subtle);
-	--button--color--background-hover: transparent;
-	--button--color--background-active: transparent;
-	--button--padding: 0;
-	flex: none;
-	font-style: italic;
-	font-weight: var(--font-weight--regular);
-
-	&:hover:not(:disabled) {
-		--button--color: var(--text-color);
-	}
-}
-</style>
