@@ -6,6 +6,8 @@ import type { User } from '@n8n/db';
 import { NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
+import type { CliFeatureFlagService } from '@/services/feature-flag.service';
+
 import type { SkillUsage } from '../services/skill-usage.contracts';
 import { SkillSyncFlagGate } from '../services/skill-sync-flag-gate';
 import type { SkillSyncSettingsService } from '../services/skill-sync-settings.service';
@@ -27,11 +29,12 @@ describe('skills gates', () => {
 		const moduleRegistry = { settings } as unknown as ModuleRegistry;
 		const skillsGate = new SkillsGate(proxy, moduleRegistry);
 		const postHog = mock<PostHogClient>();
+		const featureFlags = mock<CliFeatureFlagService>();
 		const skillSyncSettings = mock<SkillSyncSettingsService>();
 		skillSyncSettings.isEnabled.mockReturnValue(true);
 		const syncGate = new SkillSyncFlagGate(skillsGate, postHog, skillSyncSettings);
-		const mentionsGate = new WorkflowsInSkillsFlagGate(skillsGate, postHog);
-		return { proxy, skillsGate, postHog, syncGate, skillSyncSettings, mentionsGate };
+		const mentionsGate = new WorkflowsInSkillsFlagGate(skillsGate, featureFlags);
+		return { proxy, skillsGate, postHog, featureFlags, syncGate, skillSyncSettings, mentionsGate };
 	}
 
 	const user = mock<User>({ id: 'user-1' });
@@ -75,11 +78,11 @@ describe('skills gates', () => {
 	});
 
 	it('keeps workflow mentions off while skills are off, whatever the flag says', async () => {
-		const { postHog, mentionsGate } = createGates();
-		postHog.getFeatureFlagForInstance.mockResolvedValue('variant');
+		const { featureFlags, mentionsGate } = createGates();
+		featureFlags.getValue.mockResolvedValue('variant');
 
 		expect(await mentionsGate.isEnabled()).toBe(false);
-		expect(postHog.getFeatureFlagForInstance).not.toHaveBeenCalled();
+		expect(featureFlags.getValue).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -91,12 +94,12 @@ describe('skills gates', () => {
 	])(
 		'turns workflow mentions on only for the flag value variant (flag: $flag)',
 		async ({ flag, expected }) => {
-			const { proxy, postHog, mentionsGate } = createGates();
-			postHog.getFeatureFlagForInstance.mockResolvedValue(flag);
+			const { proxy, featureFlags, mentionsGate } = createGates();
+			featureFlags.getValue.mockResolvedValue(flag as boolean | string);
 			proxy.register(mock<SkillUsage>());
 
 			expect(await mentionsGate.isEnabled()).toBe(expected);
-			expect(postHog.getFeatureFlagForInstance).toHaveBeenCalledWith(WORKFLOWS_IN_SKILLS_FLAG);
+			expect(featureFlags.getValue).toHaveBeenCalledWith(WORKFLOWS_IN_SKILLS_FLAG);
 		},
 	);
 
