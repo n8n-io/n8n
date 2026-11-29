@@ -10,12 +10,20 @@ import { PublicHttpService } from '../v1/public-http.service';
 import { PublicOwnershipService } from '../v1/public-ownership.service';
 import { PublicWorkflowHooksService } from '../v1/public-workflow-hooks.service';
 import { PublicWorkflowsService } from '../v1/public-workflows.service';
+import { PublicExecutionActionHooksService } from '../v2/public-execution-action-hooks.service';
+import { PublicExecutionAdmissionHooksService } from '../v2/public-execution-admission-hooks.service';
+import { PublicExecutionCursorFeedService } from '../v2/public-execution-cursor-feed.service';
+import { PublicExecutionPushHooksService } from '../v2/public-execution-push-hooks.service';
 
 describe('HooksApiService', () => {
 	const ownership = mock<PublicOwnershipService>({ version: 1 });
 	const workflows = mock<PublicWorkflowsService>({ version: 1 });
 	const workflowHooks = mock<PublicWorkflowHooksService>({ version: 1 });
 	const http = mock<PublicHttpService>({ version: 1 });
+	const admissionHooksV2 = mock<PublicExecutionAdmissionHooksService>({ version: 2 });
+	const pushHooksV2 = mock<PublicExecutionPushHooksService>({ version: 2 });
+	const actionHooksV2 = mock<PublicExecutionActionHooksService>({ version: 2 });
+	const cursorFeedV2 = mock<PublicExecutionCursorFeedService>({ version: 2 });
 
 	const createService = (
 		registerFunctions: RegisterHooks[],
@@ -29,9 +37,13 @@ describe('HooksApiService', () => {
 			workflows,
 			workflowHooks,
 			http,
+			admissionHooksV2,
+			pushHooksV2,
+			actionHooksV2,
+			cursorFeedV2,
 		);
 
-	it('should pass the V1 API to every register function', async () => {
+	it('should pass the V1 and V2 APIs to every register function', async () => {
 		const first = vi.fn<RegisterHooks>();
 		const second = vi.fn<RegisterHooks>();
 
@@ -48,6 +60,18 @@ describe('HooksApiService', () => {
 			workflows,
 			http,
 			hooks: { workflow: workflowHooks },
+		});
+		expect(api.v2).toMatchObject({
+			version: 2,
+			instance: { type: 'main' },
+			hooks: {
+				admission: admissionHooksV2,
+				push: pushHooksV2,
+				action: actionHooksV2,
+			},
+			feeds: {
+				executionCursor: cursorFeedV2,
+			},
 		});
 	});
 

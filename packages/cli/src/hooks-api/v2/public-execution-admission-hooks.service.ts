@@ -5,8 +5,10 @@ import type {
 	ExecutionAdmissionDecisionV2,
 	ExecutionAdmissionHooksV2,
 } from '@n8n/hooks-api';
+import type { Workflow } from 'n8n-workflow';
 
 import { ExternalHooks } from '@/external-hooks';
+import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 
 import { deepCloneAndFreeze, isPlainRecord } from './hook-security.utils';
 
@@ -33,8 +35,9 @@ function isValidAdmissionDecision(decision: unknown): decision is ExecutionAdmis
  * Control Plane registry and fail-closed runner for {@link ExecutionAdmissionHooksV2}.
  *
  * Runs as Step 4 of `ExecutionAdmissionService` (after Execution Security, Scale & Backpressure,
- * and Flags & Telemetry). Also bridges frozen v1 `workflow.preExecute` hooks so existing
- * extensions enforce admission on Engine v2 and agent runs without modification.
+ * and Flags & Telemetry). Also bridges frozen v1 `workflow.preExecute` hooks when a full
+ * `Workflow` instance is provided so existing extensions enforce admission on Engine v2
+ * without modification.
  */
 @Service()
 export class PublicExecutionAdmissionHooksService implements ExecutionAdmissionHooksV2 {
@@ -46,6 +49,7 @@ export class PublicExecutionAdmissionHooksService implements ExecutionAdmissionH
 
 	constructor(
 		private readonly externalHooks: ExternalHooks,
+		private readonly workflowHookContextService: WorkflowHookContextService,
 		private readonly logger: Logger,
 		private readonly handlerTimeoutMs = DEFAULT_ADMISSION_TIMEOUT_MS,
 	) {
@@ -60,29 +64,30 @@ export class PublicExecutionAdmissionHooksService implements ExecutionAdmissionH
 		this.handlers.push(handler);
 	}
 
-	async runPreExecute(context: ExecutionAdmissionContextV2): Promise<ExecutionAdmissionDecisionV2> {
-		// Bridge frozen v1 workflow.preExecute hooks first so existing cloud hooks apply to v2.
-		try {
-			await this.withTimeout(
-				this.externalHooks.run('workflow.preExecute', [
-					{
-						id: context.workflowId,
-						name: context.workflowName,
-						active: context.workflowActive,
-					},
-					context.mode,
-					undefined,
-					undefined,
-				]),
-			);
-		} catch (error) {
-			const reason = error instanceof Error ? error.message : 'Blocked by v1 pre-execute hook';
-			this.logger.warn('Execution denied by v1 workflow.preExecute bridge', {
-				executionId: context.executionId,
-				workflowId: context.workflowId,
-				reason,
-			});
-			return { action: 'deny', code: 'V1_PRE_EXECUTE_DENIED', reason };
+	async runPreExecute(
+		context: ExecutionAdmissionContextV2,
+		workflow?: Workflow,
+	): Promise<ExecutionAdmissionDecisionV2> {
+		// Bridge frozen v1 workflow.preExecute hooks first when a Workflow instance is available.
+		if (workflow) {
+			try {
+				await this.withTimeout(
+					this.externalHooks.run('workflow.preExecute', [
+						workflow,
+						context.mode,
+						this.workflowHookContextService,
+						undefined,
+					]),
+				);
+			} catch (error) {
+				const reason = error instanceof Error ? error.message : 'Blocked by v1 pre-execute hook';
+				this.logger.warn('Execution denied by v1 workflow.preExecute bridge', {
+					executionId: context.executionId,
+					workflowId: context.workflowId,
+					reason,
+				});
+				return { action: 'deny', code: 'V1_PRE_EXECUTE_DENIED', reason };
+			}
 		}
 
 		const handlers = [...this.handlers];

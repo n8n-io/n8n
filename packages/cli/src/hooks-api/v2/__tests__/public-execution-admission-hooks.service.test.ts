@@ -1,8 +1,10 @@
 import type { Logger } from '@n8n/backend-common';
 import type { ExecutionAdmissionContextV2 } from '@n8n/hooks-api';
+import type { Workflow } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { ExternalHooks } from '@/external-hooks';
+import type { WorkflowHookContextService } from '@/workflow-hook-context.service';
 
 import { PublicExecutionAdmissionHooksService } from '../public-execution-admission-hooks.service';
 
@@ -24,26 +26,35 @@ const baseContext: ExecutionAdmissionContextV2 = {
 
 describe('PublicExecutionAdmissionHooksService', () => {
 	let externalHooks: ExternalHooks;
+	let hookContextService: WorkflowHookContextService;
 	let logger: Logger;
 	let service: PublicExecutionAdmissionHooksService;
+	let workflow: Workflow;
 
 	beforeEach(() => {
 		externalHooks = mock<ExternalHooks>();
 		vi.mocked(externalHooks.run).mockResolvedValue(undefined);
+		hookContextService = mock<WorkflowHookContextService>();
 		logger = mock<Logger>();
-		service = new PublicExecutionAdmissionHooksService(externalHooks, logger, 50);
+		workflow = mock<Workflow>({ id: 'wf-1', name: 'Test workflow', active: true });
+		service = new PublicExecutionAdmissionHooksService(
+			externalHooks,
+			hookContextService,
+			logger,
+			50,
+		);
 	});
 
 	it('allows execution when v1 bridge and v2 handlers allow', async () => {
 		service.onPreExecute(async () => ({ action: 'allow' }));
 
-		const decision = await service.runPreExecute(baseContext);
+		const decision = await service.runPreExecute(baseContext, workflow);
 
 		expect(decision).toEqual({ action: 'allow' });
 		expect(externalHooks.run).toHaveBeenCalledWith('workflow.preExecute', [
-			{ id: 'wf-1', name: 'Test workflow', active: true },
+			workflow,
 			'manual',
-			undefined,
+			hookContextService,
 			undefined,
 		]);
 	});
@@ -51,7 +62,7 @@ describe('PublicExecutionAdmissionHooksService', () => {
 	it('denies execution when v1 workflow.preExecute bridge throws', async () => {
 		vi.mocked(externalHooks.run).mockRejectedValueOnce(new Error('Plan quota exceeded'));
 
-		const decision = await service.runPreExecute(baseContext);
+		const decision = await service.runPreExecute(baseContext, workflow);
 
 		expect(decision).toEqual({
 			action: 'deny',
