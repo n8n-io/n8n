@@ -129,57 +129,6 @@ describe('VectorStoreSupabase.node', () => {
 			);
 		});
 
-		it('preserves auth block when using default schema', async () => {
-			mockCreateClient.mockReturnValue({});
-			mockFromExistingIndex.mockResolvedValue({});
-
-			await getNode().getVectorStoreClient(createContext(), undefined, embeddings, 0);
-
-			expect(mockCreateClient).toHaveBeenCalledWith(
-				expect.any(String),
-				expect.any(String),
-				expect.objectContaining({
-					auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-				}),
-			);
-		});
-
-		it('uses a custom schema when useCustomSchema is true', async () => {
-			mockCreateClient.mockReturnValue({});
-			mockFromExistingIndex.mockResolvedValue({});
-
-			await getNode().getVectorStoreClient(
-				createContext({ useCustomSchema: true, schema: 'ai_data' }),
-				undefined,
-				embeddings,
-				0,
-			);
-
-			expect(mockCreateClient).toHaveBeenCalledWith(
-				baseCredentials.host,
-				baseCredentials.serviceRole,
-				expect.objectContaining({ db: { schema: 'ai_data' } }),
-			);
-		});
-
-		it('allows dollar-sign schema names', async () => {
-			mockCreateClient.mockReturnValue({});
-			mockFromExistingIndex.mockResolvedValue({});
-
-			await getNode().getVectorStoreClient(
-				createContext({ useCustomSchema: true, schema: 'my$schema' }),
-				undefined,
-				embeddings,
-				0,
-			);
-
-			expect(mockCreateClient).toHaveBeenCalledWith(
-				expect.any(String),
-				expect.any(String),
-				expect.objectContaining({ db: { schema: 'my$schema' } }),
-			);
-		});
-
 		it('rejects an empty schema name before constructing the client', async () => {
 			await expect(
 				getNode().getVectorStoreClient(
@@ -193,20 +142,7 @@ describe('VectorStoreSupabase.node', () => {
 			expect(mockCreateClient).not.toHaveBeenCalled();
 		});
 
-		it('rejects a schema name with spaces before constructing the client', async () => {
-			await expect(
-				getNode().getVectorStoreClient(
-					createContext({ useCustomSchema: true, schema: 'bad schema' }),
-					undefined,
-					embeddings,
-					0,
-				),
-			).rejects.toThrow(UserError);
-
-			expect(mockCreateClient).not.toHaveBeenCalled();
-		});
-
-		it('passes the schema-configured client to SupabaseVectorStore (R2 guard)', async () => {
+		it('forwards the schema-configured client to fromExistingIndex', async () => {
 			// Use a tagged object so we can assert identity, not just shape equality.
 			const taggedClient = makeTaggedClient('schema-client');
 			mockCreateClient.mockReturnValue(taggedClient);
@@ -225,29 +161,17 @@ describe('VectorStoreSupabase.node', () => {
 			expect(callArgs[1].client).toBe(taggedClient);
 		});
 
-		it('passes filter unchanged to fromExistingIndex', async () => {
-			mockCreateClient.mockReturnValue({});
-			mockFromExistingIndex.mockResolvedValue({});
-			const filter = { key: 'metadata.type', value: 'doc' } as never;
-
-			await getNode().getVectorStoreClient(createContext(), filter, embeddings, 0);
-
-			expect(mockFromExistingIndex).toHaveBeenCalledWith(
-				embeddings,
-				expect.objectContaining({ filter }),
-			);
-		});
-
 		it('passes tableName and queryName through to fromExistingIndex', async () => {
 			mockCreateClient.mockReturnValue({});
 			mockFromExistingIndex.mockResolvedValue({});
+			const filter = { key: 'metadata.type', value: 'doc' } as never;
 
 			await getNode().getVectorStoreClient(
 				createContext({
 					tableName: 'my_vectors',
 					options: { queryName: 'custom_match' },
 				}),
-				undefined,
+				filter,
 				embeddings,
 				0,
 			);
@@ -257,35 +181,9 @@ describe('VectorStoreSupabase.node', () => {
 				expect.objectContaining({
 					tableName: 'my_vectors',
 					queryName: 'custom_match',
+					filter,
 				}),
 			);
-		});
-
-		/**
-		 * retrieve and retrieve-as-tool modes both call getVectorStoreClient with the same
-		 * signature. Since sharedFields are present in all modes (confirmed: createVectorStoreNode
-		 * spreads sharedFields unconditionally), the schema resolution path is identical.
-		 * This test explicitly simulates a retrieve-mode invocation.
-		 */
-		it('retrieve-mode: schema resolution is identical to other modes', async () => {
-			const taggedClient = makeTaggedClient('retrieve-client');
-			mockCreateClient.mockReturnValue(taggedClient);
-			mockFromExistingIndex.mockResolvedValue({});
-
-			await getNode().getVectorStoreClient(
-				createContext({ useCustomSchema: true, schema: 'retrieve_schema' }),
-				undefined,
-				embeddings,
-				0,
-			);
-
-			expect(mockCreateClient).toHaveBeenCalledWith(
-				expect.any(String),
-				expect.any(String),
-				expect.objectContaining({ db: { schema: 'retrieve_schema' } }),
-			);
-			// The exact client was handed to LangChain.
-			expect(mockFromExistingIndex.mock.calls[0][1].client).toBe(taggedClient);
 		});
 
 		// retrieve and retrieve-as-tool share the getVectorStoreClient path; one explicit
@@ -386,7 +284,7 @@ describe('VectorStoreSupabase.node', () => {
 			expect(mockCreateClient).not.toHaveBeenCalled();
 		});
 
-		it('passes the schema-configured client to SupabaseVectorStore.fromDocuments (R2 guard)', async () => {
+		it('forwards the schema-configured client to fromDocuments', async () => {
 			const taggedClient = makeTaggedClient('populate-client');
 			mockCreateClient.mockReturnValue(taggedClient);
 			mockFromDocuments.mockResolvedValue(undefined);

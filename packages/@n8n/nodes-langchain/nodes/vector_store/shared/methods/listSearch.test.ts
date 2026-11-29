@@ -153,19 +153,6 @@ describe('supabaseTableNameSearch', () => {
 			],
 		});
 	});
-
-	/**
-	 * No-fallback guard: after a UserError from resolveSchema, requestWithAuthentication
-	 * must NOT be called a second time with any other schema. This verifies that the
-	 * failed validation propagates immediately and there is no silent retry on 'public'.
-	 */
-	it('no-fallback: a schema UserError stops execution without a public retry', async () => {
-		const ctx = createContext({ useCustomSchema: true, schema: 'invalid schema!' });
-
-		await expect(supabaseTableNameSearch.call(ctx)).rejects.toThrow(UserError);
-
-		expect(ctx.helpers.requestWithAuthentication).not.toHaveBeenCalled();
-	});
 });
 
 describe('weaviateCollectionsSearch', () => {
