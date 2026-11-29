@@ -33,6 +33,7 @@ import {
 	type WorkflowExecuteMode,
 } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
+import type { MockInstance } from 'vitest';
 
 import { claimAllLedgerRows } from '@n8n/backend-module-execution-ledger/testing';
 import { ActiveExecutions } from '@/active-executions';
@@ -110,7 +111,7 @@ let workflowExecutionService: WorkflowExecutionService;
 // Stands in for a registered hook, so a refusal can prove it stopped the run before the hook.
 const preExecuteHook = vi.fn<() => void>();
 // A row that is saved and then deleted still ends at zero rows, so watch the save itself.
-let addExecution: ReturnType<typeof vi.spyOn<ActiveExecutions, 'add'>>;
+let addExecution: MockInstance<ActiveExecutions['add']>;
 
 beforeAll(async () => {
 	// The allowed cases would pass with an unregistered check, so prove that it is registered.
