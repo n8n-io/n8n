@@ -20,3 +20,18 @@ export {
 	type CursorConsumerBatchResult,
 	type CursorConsumerOptions,
 } from './execution-ledger-cursor-consumer.service';
+export {
+	TelemetryRedactionGate,
+	type RedactionGateOptions,
+	type RedactionGateResult,
+	type TelemetryRedactionHook,
+} from './telemetry-redaction-gate.service';
+export {
+	BoundedExporterQueue,
+	TelemetrySpineDispatcher,
+	type BoundedQueueConfig,
+	type BoundedTelemetryExporter,
+	type DispatchSummary,
+	type ExporterQueueStats,
+	type TelemetryExporterKind,
+} from './bounded-telemetry-exporter';
