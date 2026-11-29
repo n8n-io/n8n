@@ -174,11 +174,13 @@ export type McpServerToolCandidateReason = z.infer<typeof mcpServerToolCandidate
 /**
  * Why a tool is broken. A broken tool stays in the list, and a call returns the reason.
  * `moved`: the workflow still exists, but another project owns it now.
+ * `invalid_fixed_value`: a fixed input value no longer matches the type of the trigger input.
  */
 export const mcpServerToolBrokenReasonSchema = z.enum([
 	...mcpServerWorkflowUnavailableReasonSchema.options,
 	'deleted',
 	'moved',
+	'invalid_fixed_value',
 ]);
 export type McpServerToolBrokenReason = z.infer<typeof mcpServerToolBrokenReasonSchema>;
 

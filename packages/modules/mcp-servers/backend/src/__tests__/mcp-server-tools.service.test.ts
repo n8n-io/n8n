@@ -191,6 +191,84 @@ describe('McpServerToolsService.listTools', () => {
 			expect.objectContaining({ toolName: 'moved_tool', brokenReason: 'moved' }),
 		]);
 	});
+
+	describe('a tool with a fixed input', () => {
+		function setupFixed(regionType: string) {
+			const servers = mock<McpServerRepository>();
+			const tools = mock<McpServerToolRepository>();
+			const { workflows, textDrafts } = mockMcpServerPorts();
+			const now = new Date();
+			servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
+			tools.listByServer.mockResolvedValue([
+				mock<McpServerTool>({
+					id: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a05',
+					serverId: SERVER_ID,
+					kind: 'workflow',
+					targetId: 'workflow-fixed',
+					toolName: 'regional_report',
+					description: 'Regional report',
+					draftSource: 'edited',
+					position: 0,
+					toolData: { inputs: { region: { mode: 'fixed', value: 'eu' } } },
+					createdAt: now,
+					updatedAt: now,
+				}),
+			]);
+			workflows.describe.mockResolvedValue({
+				callable: true,
+				name: 'Regional report',
+				description: null,
+				inputSchema: {
+					type: 'object',
+					properties: { region: { type: [regionType, 'null'] } },
+					additionalProperties: false,
+				},
+				nodeNames: [],
+			});
+			const service = new McpServerToolsService(
+				servers,
+				tools,
+				workflows,
+				textDrafts,
+				mock<EventService>(),
+				mock<Logger>(),
+			);
+			return { service, workflows };
+		}
+
+		it('reports the tool as broken when the fixed value no longer matches the trigger input type', async () => {
+			const { service, workflows } = setupFixed('number');
+
+			const result = await service.listTools(PROJECT_ID, SERVER_ID);
+
+			expect(result).toEqual([
+				expect.objectContaining({
+					toolName: 'regional_report',
+					brokenReason: 'invalid_fixed_value',
+				}),
+			]);
+			expect(workflows.check).not.toHaveBeenCalled();
+		});
+
+		it('reports the tool as not broken when the fixed value matches the trigger input type', async () => {
+			const { service } = setupFixed('string');
+
+			const result = await service.listTools(PROJECT_ID, SERVER_ID);
+
+			expect(result).toEqual([
+				expect.objectContaining({ toolName: 'regional_report', brokenReason: null }),
+			]);
+		});
+
+		it('reports the refusal of the workflow before the fixed value check', async () => {
+			const { service, workflows } = setupFixed('number');
+			workflows.describe.mockResolvedValue({ callable: false, reason: 'not_published' });
+
+			const result = await service.listTools(PROJECT_ID, SERVER_ID);
+
+			expect(result).toEqual([expect.objectContaining({ brokenReason: 'not_published' })]);
+		});
+	});
 });
 
 describe('McpServerToolsService.updateTool', () => {
@@ -742,6 +820,20 @@ describe('McpServerToolsService.getToolDetail', () => {
 			}),
 		);
 		workflows.check.mockResolvedValue({ callable: true });
+		workflows.describe.mockResolvedValue({
+			callable: true,
+			name: 'Get campaign numbers',
+			description: null,
+			inputSchema: {
+				type: 'object',
+				properties: {
+					campaign_id: { type: ['string', 'null'] },
+					days: { type: ['number', 'null'] },
+				},
+				additionalProperties: false,
+			},
+			nodeNames: [],
+		});
 		workflows.inspect.mockResolvedValue({
 			sourceName: 'Get campaign numbers',
 			inputs: [
@@ -1113,6 +1205,24 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 			...changes,
 		}));
 		workflows.check.mockResolvedValue({ callable: true });
+		workflows.describe.mockResolvedValue({
+			callable: true,
+			name: 'Get campaign numbers',
+			description: null,
+			inputSchema: {
+				type: 'object',
+				properties: {
+					campaign_id: { type: ['string', 'null'] },
+					days: { type: ['number', 'null'] },
+					active: { type: ['boolean', 'null'] },
+					tags: { anyOf: [{ type: 'array', items: {} }, { type: 'null' }] },
+					filters: { anyOf: [{ type: 'object', additionalProperties: {} }, { type: 'null' }] },
+					extra: { anyOf: [{ description: 'extra' }, { type: 'null' }] },
+				},
+				additionalProperties: false,
+			},
+			nodeNames: [],
+		});
 		workflows.listInputs.mockResolvedValue([
 			{ name: 'campaign_id', type: 'string' },
 			{ name: 'days', type: 'number' },

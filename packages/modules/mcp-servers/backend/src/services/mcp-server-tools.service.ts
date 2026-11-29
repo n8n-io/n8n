@@ -39,6 +39,7 @@ import {
 } from '../ports/workflow-tool.port';
 import type { McpServerActor, McpServerToolDraftStatus } from '../utils/mcp-server-events';
 import {
+	invalidFixedInputs,
 	isValidFixedInputValue,
 	readInputSettings,
 	withInputSettings,
@@ -791,13 +792,26 @@ export class McpServerToolsService {
 		return tool;
 	}
 
-	/** `targetId` has no foreign key, so n8n finds out at read time if the workflow still fits. */
+	/**
+	 * `targetId` has no foreign key, so n8n finds out at read time if the workflow still fits.
+	 * A tool with fixed inputs also loads the trigger inputs, because a fixed value can stop
+	 * matching the type of its input after the workflow changes.
+	 */
 	private async brokenReason(
 		projectId: string,
 		tool: McpServerTool,
 	): Promise<McpServerToolBrokenReason | null> {
 		if (tool.kind !== 'workflow' || !tool.targetId) return null;
-		const check = await this.workflows.check(projectId, tool.targetId);
-		return check.callable ? null : toBrokenReason(check.reason);
+		const settings = readInputSettings(tool.toolData);
+		const hasFixedInput = [...settings.values()].some((setting) => setting.mode === 'fixed');
+		if (!hasFixedInput) {
+			const check = await this.workflows.check(projectId, tool.targetId);
+			return check.callable ? null : toBrokenReason(check.reason);
+		}
+		const described = await this.workflows.describe(projectId, tool.targetId);
+		if (!described.callable) return toBrokenReason(described.reason);
+		return invalidFixedInputs(described.inputSchema, settings).length > 0
+			? 'invalid_fixed_value'
+			: null;
 	}
 }

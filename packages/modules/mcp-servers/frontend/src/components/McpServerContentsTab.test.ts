@@ -1049,6 +1049,25 @@ describe('McpServerContentsTab', () => {
 			);
 		});
 
+		it('shows a tool with a stale fixed value as broken', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool({ brokenReason: 'invalid_fixed_value' })]));
+			api.getToolDetail.mockResolvedValue(toolDetail({ brokenReason: 'invalid_fixed_value' }));
+			const { findByTestId } = await render();
+
+			const chip = await findByTestId('mcp-tool-chip');
+			expect(chip).toHaveAttribute('data-warning', 'true');
+
+			await userEvent.hover(chip);
+			expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(
+				'A fixed input value no longer matches the type of the workflow trigger input.',
+			);
+
+			await userEvent.click(chip);
+			expect(await screen.findByTestId('mcp-tool-dialog-broken-callout')).toHaveTextContent(
+				'Calls return an error until you update the value in Advanced.',
+			);
+		});
+
 		it('opens the tool modal from an old ?expand=<tool> deep link and closes on Cancel', async () => {
 			api.getMcpServer.mockResolvedValue(server([tool()]));
 			await render({ path: '/?expand=get_campaign_numbers' });
