@@ -4,6 +4,7 @@ import type { PushMessage } from '@n8n/api-types';
 import { mock } from 'vitest-mock-extended';
 
 import type { Push } from '@/push';
+import { PublicExecutionPushHooksService } from '@/hooks-api/v2/public-execution-push-hooks.service';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
 import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
 
@@ -72,6 +73,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 	let push: Push;
 	let logger: Logger;
 	let registry: EngineV2PushRegistry;
+	let pushHooks: PublicExecutionPushHooksService;
 	let relay: EngineLifecycleEventPushRelay;
 
 	/** Sent push messages, in order. */
@@ -92,10 +94,12 @@ describe('EngineLifecycleEventPushRelay', () => {
 		push = mock<Push>();
 		logger = mock<Logger>();
 		registry = new EngineV2PushRegistry();
+		pushHooks = new PublicExecutionPushHooksService(logger);
 		relay = new EngineLifecycleEventPushRelay(
 			registry,
 			push,
 			mock<Logger>({ scoped: vi.fn().mockReturnValue(logger) }),
+			pushHooks,
 		);
 	});
 
@@ -521,5 +525,101 @@ describe('EngineLifecycleEventPushRelay', () => {
 
 		expect(logger.error).toHaveBeenCalledTimes(1);
 		expect(sentOfType('nodeExecuteAfter')).toHaveLength(1);
+	});
+
+	describe('ExecutionPushHooksV2 (CET-295 fail-closed redaction)', () => {
+		it('passes viewerUserId to mock redaction hook and emits redacted nodeExecuteAfterData', async () => {
+			let seenViewerUserId: string | undefined;
+			pushHooks.onBeforeNodeAfterPush(async (ctx, taskData) => {
+				seenViewerUserId = ctx.viewerUserId;
+				return {
+					action: 'redact',
+					taskData: { ...taskData, data: { main: [[{ json: { greeting: '[REDACTED]' } }]] } },
+					sendDataFrame: true,
+				};
+			});
+
+			register();
+			const session = registry.get(EXECUTION_ID)!;
+
+			relay.relay([stepStarted, stepCompleted]);
+			await session.relayQueue;
+
+			expect(seenViewerUserId).toBe(USER_ID);
+			expect(sentOfType('nodeExecuteAfterData')).toHaveLength(1);
+			expect(sentOfType('nodeExecuteAfterData')[0].data.data.data).toEqual({
+				main: [[{ json: { greeting: '[REDACTED]' } }]],
+			});
+		});
+
+		it('fails closed and suppresses nodeExecuteAfterData when mock redaction hook throws', async () => {
+			pushHooks.onBeforeNodeAfterPush(async () => {
+				throw new Error('redaction failure');
+			});
+
+			register();
+			const session = registry.get(EXECUTION_ID)!;
+
+			relay.relay([stepStarted, stepCompleted]);
+			await session.relayQueue;
+
+			expect(sentOfType('nodeExecuteAfter')).toHaveLength(1);
+			expect(sentOfType('nodeExecuteAfterData')).toHaveLength(0);
+		});
+
+		it('preserves frame ordering and sequenceNumber across async push hooks and executionFinished', async () => {
+			pushHooks.onBeforeNodeAfterPush(async (_ctx, taskData) => {
+				await new Promise((resolve) => setTimeout(resolve, 10));
+				return { action: 'allow', taskData };
+			});
+
+			register();
+			const session = registry.get(EXECUTION_ID)!;
+
+			relay.relay([
+				stepStarted,
+				stepCompleted,
+				{
+					type: 'execution:completed',
+					executionId: EXECUTION_ID,
+					workflowId: WORKFLOW_ID,
+					at: '2026-08-25T10:00:04.000Z',
+				},
+			]);
+			await session.relayQueue;
+
+			expect(sent().map((m) => m.type)).toEqual([
+				'nodeExecuteBefore',
+				'nodeExecuteAfter',
+				'nodeExecuteAfterData',
+				'executionFinished',
+			]);
+			expect(sentOfType('nodeExecuteBefore')[0].data.sequenceNumber).toBe(0);
+			expect(sentOfType('nodeExecuteAfter')[0].data.sequenceNumber).toBe(1);
+		});
+
+		it('redacts trigger outputs on execution:started through ExecutionPushHooksV2', async () => {
+			pushHooks.onBeforeNodeAfterPush(async (_ctx, taskData) => ({
+				action: 'redact',
+				taskData: { ...taskData, data: { main: [[{ json: { secret: '[REDACTED]' } }]] } },
+				sendDataFrame: true,
+			}));
+
+			registry.register(EXECUTION_ID, {
+				pushRef: PUSH_REF,
+				userId: USER_ID,
+				workflowId: WORKFLOW_ID,
+				trigger: { nodeName: TRIGGER_NAME, outputs: [[{ json: { secret: 'canary' } }]] },
+				start: { mode: 'manual', flattedRunData: '[{}]' },
+			});
+			const session = registry.get(EXECUTION_ID)!;
+
+			relay.relay([executionStarted]);
+			await session.relayQueue;
+
+			expect(sentOfType('nodeExecuteAfterData')[0].data.data.data).toEqual({
+				main: [[{ json: { secret: '[REDACTED]' } }]],
+			});
+		});
 	});
 });

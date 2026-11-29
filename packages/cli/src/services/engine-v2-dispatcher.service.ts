@@ -313,6 +313,13 @@ export class EngineV2Dispatcher {
 			pushRef,
 			userId: getPushRefUserId(data),
 			workflowId: workflowData.id,
+			mode: data.executionMode,
+			workflowSettings: workflowData.settings as Record<string, unknown> | undefined,
+			workflowNodes: workflowData.nodes.map((node) => ({
+				name: node.name,
+				type: node.type,
+				credentials: node.credentials as Record<string, unknown> | undefined,
+			})),
 			// The engine never announces the trigger, so save its outputs for the relay.
 			trigger:
 				trigger.name === undefined || reusedTrigger
