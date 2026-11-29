@@ -84,7 +84,7 @@ describe('WorkflowSettings save flow', () => {
 				name: null,
 				description: null,
 			});
-			const checksum = context.workflowDocumentStore.checksum;
+			context.workflowDocumentStore.setChecksum('checksum-7');
 			const rendered = await renderSettings();
 
 			await saveSettings(rendered);
@@ -93,7 +93,7 @@ describe('WorkflowSettings save flow', () => {
 			const [workflowId, payload] = vi.mocked(context.workflowsStore.updateWorkflow).mock.calls[0];
 			expect(workflowId).toBe(TEST_WORKFLOW_ID);
 			expect(payload.versionId).toBe('version-7');
-			expect(payload.expectedChecksum).toBe(checksum);
+			expect(payload.expectedChecksum).toBe('checksum-7');
 		});
 
 		it('stores the changed setting in the workflow document without the "DEFAULT" markers', async () => {
