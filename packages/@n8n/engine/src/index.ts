@@ -136,11 +136,17 @@ export type {
 } from './dependencies';
 export { noopExecutionFilesDeleter } from './dependencies';
 
-export { AllowAllAdmittance, AdmittanceRejectedError } from './admittance';
+export { AllowAllAdmittance, AdmittanceRejectedError, BackpressureAdmittance } from './admittance';
 export type {
 	AdmittanceDecision,
+	AdmittanceHttpStatus,
+	AdmittanceRejectedOptions,
+	AdmittanceRejectionCode,
 	AdmittanceRequest,
 	AdmittanceService,
+	BackpressureSignalProvider,
+	BackpressureSignals,
+	BackpressureThresholds,
 } from './admittance';
 
 export type {
