@@ -1,0 +1,139 @@
+import type { ExecutionSecurityContextV2 } from '@n8n/hooks-api';
+
+import {
+	decodeExecutionCursor,
+	encodeExecutionCursor,
+	PublicExecutionCursorFeedService,
+	type RawExecutionCursorRecord,
+} from '../public-execution-cursor-feed.service';
+
+const securityContext: ExecutionSecurityContextV2 = {
+	actor: { id: 'user-1', type: 'person' },
+	authMethod: 'session-cookie',
+	projectId: 'proj-1',
+	redactionFloor: { policy: 'non-manual', enforcedByLicense: true },
+	trustSource: 'local',
+};
+
+const makeRecord = (
+	id: string,
+	timestamp: string,
+	rawPayload: Record<string, unknown>,
+	executionKind: RawExecutionCursorRecord['executionKind'] = 'workflow_v2',
+): RawExecutionCursorRecord => ({
+	eventId: id,
+	executionId: `exec-${id}`,
+	executionKind,
+	stepKind: executionKind === 'agent_run' ? 'spawned' : 'graph',
+	round: executionKind === 'agent_run' ? 1 : undefined,
+	status: 'success',
+	timestamp,
+	securityContext,
+	rawPayload,
+});
+
+describe('PublicExecutionCursorFeedService', () => {
+	let service: PublicExecutionCursorFeedService;
+
+	beforeEach(() => {
+		service = new PublicExecutionCursorFeedService();
+	});
+
+	it('encodes and decodes monotonic cursors round-trip', () => {
+		const cursor = encodeExecutionCursor('2026-11-29T10:00:00.000Z', 'evt-1');
+		expect(decodeExecutionCursor(cursor)).toEqual({
+			timestamp: '2026-11-29T10:00:00.000Z',
+			eventId: 'evt-1',
+		});
+	});
+
+	it('paginates durably with limit and hasMore', async () => {
+		const all = [
+			makeRecord('evt-1', '2026-11-29T10:00:01.000Z', { ok: 1 }),
+			makeRecord('evt-2', '2026-11-29T10:00:02.000Z', { ok: 2 }),
+			makeRecord('evt-3', '2026-11-29T10:00:03.000Z', { ok: 3 }, 'agent_run'),
+		];
+
+		service.configure({
+			source: {
+				fetchAfter: async ({ afterEventId, limit }) => {
+					const startIdx = afterEventId ? all.findIndex((r) => r.eventId === afterEventId) + 1 : 0;
+					return all.slice(startIdx, startIdx + limit);
+				},
+			},
+		});
+
+		const page1 = await service.readBatch({ limit: 2, maxBytes: 10_000 });
+		expect(page1.events.map((e) => e.eventId)).toEqual(['evt-1', 'evt-2']);
+		expect(page1.hasMore).toBe(true);
+		expect(page1.nextCursor).toBeTruthy();
+
+		const page2 = await service.readBatch({
+			afterCursor: page1.nextCursor!,
+			limit: 2,
+			maxBytes: 10_000,
+		});
+		expect(page2.events.map((e) => e.eventId)).toEqual(['evt-3']);
+		expect(page2.events[0].executionKind).toBe('agent_run');
+		expect(page2.events[0].stepKind).toBe('spawned');
+		expect(page2.events[0].round).toBe(1);
+		expect(page2.hasMore).toBe(false);
+	});
+
+	it('runs redaction BEFORE writing oversized payloads to BlobRefV2', async () => {
+		let writtenText = '';
+		service.configure({
+			inlinePayloadMaxBytes: 20,
+			source: {
+				fetchAfter: async () => [
+					makeRecord('evt-big', '2026-11-29T10:00:01.000Z', {
+						secret: 'canary-secret-token-value-1234567890',
+					}),
+				],
+			},
+			redactor: async (payload) => ({
+				...payload,
+				secret: '[REDACTED-BEFORE-BLOB-WRITE]',
+			}),
+			blobWriter: {
+				writeRedacted: async ({ executionId, eventId, bytes, contentType, sha256 }) => {
+					writtenText = bytes.toString('utf8');
+					return {
+						uri: `blob://executions/${executionId}/events/${eventId}`,
+						sha256,
+						bytes: bytes.byteLength,
+						contentType,
+						expiresAt: '2026-12-06T10:00:01.000Z',
+						redacted: true,
+					};
+				},
+			},
+		});
+
+		const batch = await service.readBatch({ limit: 10, maxBytes: 10_000 });
+
+		expect(writtenText).not.toContain('canary-secret-token');
+		expect(writtenText).toContain('[REDACTED-BEFORE-BLOB-WRITE]');
+		expect(batch.events[0].payload.kind).toBe('blob_ref');
+		if (batch.events[0].payload.kind === 'blob_ref') {
+			expect(batch.events[0].payload.ref.redacted).toBe(true);
+			expect(batch.events[0].payload.ref.uri).toBe('blob://executions/exec-evt-big/events/evt-big');
+		}
+	});
+
+	it('stops page when maxBytes budget would be exceeded and sets hasMore', async () => {
+		service.configure({
+			source: {
+				fetchAfter: async () => [
+					makeRecord('evt-1', '2026-11-29T10:00:01.000Z', { body: 'a'.repeat(50) }),
+					makeRecord('evt-2', '2026-11-29T10:00:02.000Z', { body: 'b'.repeat(50) }),
+				],
+			},
+		});
+
+		const batch = await service.readBatch({ limit: 10, maxBytes: 80 });
+
+		expect(batch.events.map((e) => e.eventId)).toEqual(['evt-1']);
+		expect(batch.hasMore).toBe(true);
+	});
+});

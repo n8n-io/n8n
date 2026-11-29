@@ -1,6 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
-import type { HooksApi, HooksApiV1, InstanceTypeV1 } from '@n8n/hooks-api';
+import type { HooksApi, HooksApiV1, HooksApiV2, InstanceTypeV1 } from '@n8n/hooks-api';
 import { InstanceSettings } from 'n8n-core';
 import { UnexpectedError } from '@n8n/errors';
 
@@ -11,6 +11,10 @@ import { PublicHttpService } from './v1/public-http.service';
 import { PublicOwnershipService } from './v1/public-ownership.service';
 import { PublicWorkflowHooksService } from './v1/public-workflow-hooks.service';
 import { PublicWorkflowsService } from './v1/public-workflows.service';
+import { PublicExecutionActionHooksService } from './v2/public-execution-action-hooks.service';
+import { PublicExecutionAdmissionHooksService } from './v2/public-execution-admission-hooks.service';
+import { PublicExecutionCursorFeedService } from './v2/public-execution-cursor-feed.service';
+import { PublicExecutionPushHooksService } from './v2/public-execution-push-hooks.service';
 
 const INSTANCE_TYPES_V1: readonly string[] = [
 	'main',
@@ -34,6 +38,10 @@ export class HooksApiService {
 		private readonly workflows: PublicWorkflowsService,
 		private readonly workflowHooks: PublicWorkflowHooksService,
 		private readonly http: PublicHttpService,
+		private readonly admissionHooksV2: PublicExecutionAdmissionHooksService,
+		private readonly pushHooksV2: PublicExecutionPushHooksService,
+		private readonly actionHooksV2: PublicExecutionActionHooksService,
+		private readonly cursorFeedV2: PublicExecutionCursorFeedService,
 	) {}
 
 	async register(): Promise<void> {
@@ -46,7 +54,10 @@ export class HooksApiService {
 			return;
 		}
 
-		const api: HooksApi = { v1: this.buildV1(instanceType) };
+		const api: HooksApi = {
+			v1: this.buildV1(instanceType),
+			v2: this.buildV2(instanceType),
+		};
 
 		for (const register of registerFunctions) {
 			try {
@@ -65,6 +76,21 @@ export class HooksApiService {
 			workflows: this.workflows,
 			http: instanceType === 'worker' ? undefined : this.http,
 			hooks: { workflow: this.workflowHooks },
+		};
+	}
+
+	private buildV2(instanceType: InstanceTypeV1): HooksApiV2 {
+		return {
+			version: 2,
+			instance: { type: instanceType, n8nVersion: N8N_VERSION },
+			hooks: {
+				admission: this.admissionHooksV2,
+				push: this.pushHooksV2,
+				action: this.actionHooksV2,
+			},
+			feeds: {
+				executionCursor: this.cursorFeedV2,
+			},
 		};
 	}
 }
