@@ -14,7 +14,7 @@ import {
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { computed, defineComponent, ref } from 'vue';
+import { computed, defineComponent, nextTick, ref } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
 import McpServerContentsTab from './McpServerContentsTab.vue';
@@ -245,6 +245,12 @@ function server(
 		tools,
 		toolDraftsAvailable,
 	};
+}
+
+/** Lets settled promises run their handlers and Vue render the result. */
+async function flushPromisesAndTicks() {
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	await nextTick();
 }
 
 /** A promise that the test settles, to see the state while a call runs. */
@@ -850,6 +856,96 @@ describe('McpServerContentsTab', () => {
 			expect(await findByTestId('mcp-workflow-add-step')).toBeInTheDocument();
 			expect(screen.getByTestId('mcp-workflow-add-unpublished-callout')).toBeInTheDocument();
 			expect(await findByTestId('mcp-workflow-add-name-input')).toHaveValue('my_workflow_1');
+
+			openSpy.mockRestore();
+		});
+
+		it('keeps the text of the second workflow when the draft of the first one answers late', async () => {
+			const lateDraft = deferred<{ status: 'drafted'; toolName: string; description: string }>();
+			api.draftWorkflowTool.mockReturnValueOnce(lateDraft.promise).mockResolvedValueOnce({
+				status: 'drafted',
+				toolName: 'get_numbers',
+				description: 'Returns the campaign numbers.',
+			});
+			const { findAllByTestId, findByTestId } = await openPicker();
+			const rows = await findAllByTestId('tools-connection-row');
+			const rowFor = (name: string) => rows.find((row) => row.textContent?.includes(name))!;
+
+			await userEvent.click(
+				within(rowFor('Escalate to on-call')).getByTestId('tools-connection-row-connect'),
+			);
+			await findByTestId('mcp-workflow-add-drafting');
+			await userEvent.click(screen.getByTestId('agent-modal-back'));
+			await userEvent.click(
+				within(rowFor('Get campaign numbers')).getByTestId('tools-connection-row-connect'),
+			);
+			const nameInput = await findByTestId('mcp-workflow-add-name-input');
+			expect(nameInput).toHaveValue('get_numbers');
+
+			lateDraft.resolve({
+				status: 'drafted',
+				toolName: 'escalate_issue',
+				description: 'Escalates an issue.',
+			});
+			await flushPromisesAndTicks();
+
+			expect(screen.getByTestId('mcp-workflow-add-name-input')).toHaveValue('get_numbers');
+			expect(screen.getByTestId('mcp-workflow-add-description-input')).toHaveValue(
+				'Returns the campaign numbers.',
+			);
+		});
+
+		it('drops a late "Generate" answer after Back and Set up on another workflow', async () => {
+			const lateGenerate = deferred<{ status: 'drafted'; toolName: string }>();
+			api.draftWorkflowTool
+				.mockResolvedValueOnce({
+					status: 'drafted',
+					toolName: 'escalate_issue',
+					description: 'Escalates an issue.',
+				})
+				.mockReturnValueOnce(lateGenerate.promise)
+				.mockResolvedValueOnce({
+					status: 'drafted',
+					toolName: 'get_numbers',
+					description: 'Returns the campaign numbers.',
+				});
+			const { findAllByTestId, findByTestId } = await openPicker();
+			const rows = await findAllByTestId('tools-connection-row');
+			const rowFor = (name: string) => rows.find((row) => row.textContent?.includes(name))!;
+
+			await userEvent.click(
+				within(rowFor('Escalate to on-call')).getByTestId('tools-connection-row-connect'),
+			);
+			await userEvent.click(await findByTestId('mcp-workflow-add-generate-name'));
+			await userEvent.click(screen.getByTestId('agent-modal-back'));
+			await userEvent.click(
+				within(rowFor('Get campaign numbers')).getByTestId('tools-connection-row-connect'),
+			);
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-workflow-add-name-input')).toHaveValue('get_numbers'),
+			);
+
+			lateGenerate.resolve({ status: 'drafted', toolName: 'stale_name' });
+			await flushPromisesAndTicks();
+
+			expect(screen.getByTestId('mcp-workflow-add-name-input')).toHaveValue('get_numbers');
+			expect(screen.queryByTestId('mcp-workflow-add-generating-name')).not.toBeInTheDocument();
+		});
+
+		it('shows one error and stays on step 1 when "Create workflow" fails', async () => {
+			const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+			createSampleSubworkflow.mockRejectedValue(new Error('Server error'));
+			const { getByTestId, queryByTestId } = await openPicker({
+				serverTools: [],
+				pickerCandidates: [],
+			});
+
+			await userEvent.click(getByTestId('mcp-workflow-picker-create'));
+
+			await waitFor(() => expect(toast.showError).toHaveBeenCalledTimes(1));
+			expect(queryByTestId('mcp-workflow-add-step')).not.toBeInTheDocument();
+			expect(openSpy).not.toHaveBeenCalled();
+			expect(getByTestId('mcp-workflow-picker-create')).toBeEnabled();
 
 			openSpy.mockRestore();
 		});
