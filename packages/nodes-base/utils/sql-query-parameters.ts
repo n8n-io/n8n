@@ -31,6 +31,9 @@ function toBoundValue(value: unknown): unknown {
 // inside a comment is judged on the quotes opened inside that comment only,
 // exactly as before: a quoted `'$1'` in a comment stays skipped (so it never
 // shifts the `?` binding order) and an unquoted `$1` is still a placeholder.
+// `mysqlComments` also applies MySQL's backslash escapes inside '...' and "...":
+// a backslash skips the next character, so an escaped quote does not close the
+// string and a `#`, `-- ` or `/*` inside a string is never taken for a comment.
 export function isInsideQuotes(
 	text: string,
 	index: number,
@@ -61,7 +64,8 @@ export function isInsideQuotes(
 			else if (ch === '[' && options.bracketIdentifiers) quoteChar = '[';
 		} else {
 			const closeChar = quoteChar === '[' ? ']' : quoteChar;
-			if (ch === closeChar) {
+			if (options.mysqlComments && ch === '\\') i++;
+			else if (ch === closeChar) {
 				if (text[i + 1] === closeChar) i++;
 				else quoteChar = null;
 			}

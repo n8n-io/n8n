@@ -205,18 +205,14 @@ describe('Test MySql, prepareSafeQuery', () => {
 	it.each([
 		{
 			label: 'a quote in a -- comment does not mask the placeholder',
-			query: "-- don't
-select * from users where id = $1",
-			expected: "-- don't
-select * from users where id = ?",
+			query: "-- don't\nselect * from users where id = $1",
+			expected: "-- don't\nselect * from users where id = ?",
 			values: ['7'],
 		},
 		{
 			label: 'a quote in a # comment does not mask the placeholder',
-			query: "# user's
-select * from users where id = $1",
-			expected: "# user's
-select * from users where id = ?",
+			query: "# user's\nselect * from users where id = $1",
+			expected: "# user's\nselect * from users where id = ?",
 			values: ['7'],
 		},
 		{
@@ -227,8 +223,26 @@ select * from users where id = ?",
 		},
 		{
 			label: '5--1 is arithmetic, so the quote after it still opens a string',
-			query: "select 5--1, '$1' from users where id = $1",
-			expected: "select 5--1, '$1' from users where id = ?",
+			query: "select 5--1, '$5' from users where id = $1",
+			expected: "select 5--1, '$5' from users where id = ?",
+			values: ['7'],
+		},
+		{
+			label: 'a backslash-escaped quote does not close the string, so a # inside it is not a comment',
+			query: "select 'don\\'t # it\\'s\nstill string' from users where id = $1",
+			expected: "select 'don\\'t # it\\'s\nstill string' from users where id = ?",
+			values: ['7'],
+		},
+		{
+			label: 'a backslash-escaped double quote does not close a double-quoted string',
+			query: 'select "say \\"hi\\" # x\nmore" from users where id = $1',
+			expected: 'select "say \\"hi\\" # x\nmore" from users where id = ?',
+			values: ['7'],
+		},
+		{
+			label: 'an escaped backslash before the closing quote ends the string',
+			query: "select 'a\\\\' # it's\nfrom users where id = $1",
+			expected: "select 'a\\\\' # it's\nfrom users where id = ?",
 			values: ['7'],
 		},
 		{

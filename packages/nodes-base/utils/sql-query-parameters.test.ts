@@ -145,10 +145,18 @@ describe('isInsideQuotes', () => {
 describe('isInsideQuotes with mysqlComments', () => {
 	const options = { mysqlComments: true };
 	test.each([
-		{ label: 'quote in a -- comment', text: "-- don't
-WHERE id = $1", target: '$1', expected: false },
-		{ label: 'quote in a # comment', text: "# user's
-WHERE id = $1", target: '$1', expected: false },
+		{
+			label: 'quote in a -- comment',
+			text: "-- don't\nWHERE id = $1",
+			target: '$1',
+			expected: false,
+		},
+		{
+			label: 'quote in a # comment',
+			text: "# user's\nWHERE id = $1",
+			target: '$1',
+			expected: false,
+		},
 		{
 			label: 'quote in a /* */ comment',
 			text: "/* user's id */ WHERE id = $1",
@@ -195,6 +203,36 @@ WHERE id = $1", target: '$1', expected: false },
 		{
 			label: 'a -- inside a string is not a comment',
 			text: "WHERE a = '-- x' AND b = $1",
+			target: '$1',
+			expected: false,
+		},
+		{
+			label: 'a backslash-escaped quote does not close the string, so a # after it is not a comment',
+			text: "SELECT 'don\\'t # it\\'s\nstill string' WHERE id = $1",
+			target: '$1',
+			expected: false,
+		},
+		{
+			label: 'a $1 inside a string with backslash-escaped quotes and a # is still quoted',
+			text: "SELECT 'don\\'t # it\\'s $1 still string'",
+			target: '$1',
+			expected: true,
+		},
+		{
+			label: 'a backslash-escaped double quote does not close a double-quoted string',
+			text: 'SELECT "say \\"hi\\" # x\nmore" WHERE id = $1',
+			target: '$1',
+			expected: false,
+		},
+		{
+			label: 'an escaped backslash before the closing quote ends the string',
+			text: "SELECT 'a\\\\' # it's\nWHERE id = $1",
+			target: '$1',
+			expected: false,
+		},
+		{
+			label: 'doubled quotes still work next to a # inside the string',
+			text: "SELECT 'it''s # x\ny' WHERE id = $1",
 			target: '$1',
 			expected: false,
 		},
