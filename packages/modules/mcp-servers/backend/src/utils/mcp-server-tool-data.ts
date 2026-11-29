@@ -1,5 +1,5 @@
 import {
-	mcpServerToolInputSettingsSchema,
+	mcpServerToolStoredInputSettingsSchema,
 	type McpServerToolField,
 	type McpServerToolFieldType,
 	type McpServerToolInputField,
@@ -33,7 +33,7 @@ export function readInputSettings(toolData: unknown): InputSettings {
 	for (const [name, value] of Object.entries(toolData.inputs)) {
 		if (!isRecord(value)) continue;
 		try {
-			const parsed = mcpServerToolInputSettingsSchema.safeParse(
+			const parsed = mcpServerToolStoredInputSettingsSchema.safeParse(
 				Object.fromEntries(Object.entries(value)),
 			);
 			if (parsed.success) settings.set(name, parsed.data);

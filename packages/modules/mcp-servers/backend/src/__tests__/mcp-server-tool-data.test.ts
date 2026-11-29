@@ -1,4 +1,4 @@
-import { mcpServerToolInputSettingsSchema, type McpServerToolFieldType } from '@n8n/api-types';
+import type { McpServerToolFieldType } from '@n8n/api-types';
 
 import type { WorkflowToolInputSchema } from '../utils/workflow-tool-input-schema';
 import {
@@ -46,18 +46,35 @@ describe('readInputSettings', () => {
 	});
 
 	it('drops an entry whose parse throws, and keeps the other entries', () => {
-		vi.spyOn(mcpServerToolInputSettingsSchema, 'safeParse').mockImplementationOnce(() => {
-			throw new RangeError('Maximum call stack size exceeded');
-		});
+		let reads = 0;
+		const throwing = {
+			mode: 'fixed',
+			get value() {
+				reads++;
+				throw new RangeError('Maximum call stack size exceeded');
+			},
+		};
 
 		const settings = readInputSettings({
+			inputs: { filters: throwing, days: { mode: 'fixed', value: 30 } },
+		});
+
+		expect(reads).toBeGreaterThan(0);
+		expect([...settings]).toEqual([['days', { mode: 'fixed', value: 30 }]]);
+	});
+
+	it('drops keys that this build does not know from stored entries', () => {
+		const settings = readInputSettings({
 			inputs: {
-				filters: { mode: 'fixed', value: { tier: 1 } },
-				days: { mode: 'fixed', value: 30 },
+				region: { mode: 'fixed', value: 'eu', source: 'later-build' },
+				campaign_id: { mode: 'ai', description: 'The ID.', required: true, hint: 'later' },
 			},
 		});
 
-		expect([...settings]).toEqual([['days', { mode: 'fixed', value: 30 }]]);
+		expect([...settings]).toEqual([
+			['region', { mode: 'fixed', value: 'eu' }],
+			['campaign_id', { mode: 'ai', description: 'The ID.', required: true }],
+		]);
 	});
 
 	it('keeps valid AI, legacy AI, and fixed entries, and drops invalid ones', () => {

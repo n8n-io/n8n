@@ -181,6 +181,15 @@ export const mcpServerToolInputSettingsSchema = z.union([
 ]);
 export type McpServerToolInputSettings = z.infer<typeof mcpServerToolInputSettingsSchema>;
 
+/**
+ * Reads a stored entry of `toolData`. Unlike the strict request schema, it drops keys that this
+ * build does not know, so a row that a later build wrote keeps its fixed value after a rollback.
+ */
+export const mcpServerToolStoredInputSettingsSchema = z.union([
+	mcpServerToolAiInputSettingsSchema.strip(),
+	mcpServerToolFixedInputSettingsSchema.strip(),
+]);
+
 export const mcpServerToolKindSchema = z.enum(['workflow', 'node', 'agent', 'skill']);
 export type McpServerToolKind = z.infer<typeof mcpServerToolKindSchema>;
 
