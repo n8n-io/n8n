@@ -255,8 +255,8 @@ describe('McpServerToolsService.updateTool', () => {
 
 		await service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, {
 			inputs: {
-				campaign_id: { description: 'The ID of the campaign.', required: true },
-				unknown_input: { description: 'Not in the trigger.', required: true },
+				campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: true },
+				unknown_input: { mode: 'ai', description: 'Not in the trigger.', required: true },
 			},
 		});
 
@@ -265,8 +265,8 @@ describe('McpServerToolsService.updateTool', () => {
 		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
 			toolData: {
 				inputs: {
-					days: { description: 'How many days.', required: false },
-					campaign_id: { description: 'The ID of the campaign.', required: true },
+					days: { mode: 'ai', description: 'How many days.', required: false },
+					campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: true },
 				},
 			},
 		});
@@ -276,7 +276,7 @@ describe('McpServerToolsService.updateTool', () => {
 		const { service, tools } = setupTool();
 
 		await service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, {
-			inputs: { unknown_input: { description: 'Not in the trigger.', required: true } },
+			inputs: { unknown_input: { mode: 'ai', description: 'Not in the trigger.', required: true } },
 		});
 
 		expect(tools.updateInServer).not.toHaveBeenCalled();
@@ -287,14 +287,16 @@ describe('McpServerToolsService.updateTool', () => {
 
 		await service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, {
 			description: 'New',
-			inputs: { days: { description: 'The number of days.', required: true } },
+			inputs: { days: { mode: 'ai', description: 'The number of days.', required: true } },
 		});
 
 		expect(tools.updateInServer).toHaveBeenCalledTimes(1);
 		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
 			description: 'New',
 			draftSource: 'edited',
-			toolData: { inputs: { days: { description: 'The number of days.', required: true } } },
+			toolData: {
+				inputs: { days: { mode: 'ai', description: 'The number of days.', required: true } },
+			},
 		});
 	});
 });
@@ -404,8 +406,48 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			draftSource: 'ai',
 			toolData: {
 				inputs: {
-					days: { description: 'Days of the builder.', required: true },
-					campaign_id: { description: 'The ID of the campaign.', required: false },
+					days: { mode: 'ai', description: 'Days of the builder.', required: true },
+					campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+				},
+			},
+		});
+	});
+
+	it('keeps fixed inputs unchanged when drafting a tool', async () => {
+		const { draft, tools, tool, textDrafts, workflows } = setupDraft({
+			inputs: { days: { mode: 'fixed', value: 30 } },
+		});
+		tools.updateInServer.mockResolvedValue(tool);
+		workflows.describe.mockResolvedValue({
+			callable: true,
+			name: 'Campaign',
+			description: null,
+			inputSchema: INPUT_SCHEMA,
+			nodeNames: [],
+		});
+		textDrafts.draft.mockResolvedValue({
+			status: 'drafted',
+			text: JSON.stringify({
+				toolName: 'get_campaign',
+				description: 'Returns one campaign.',
+				inputDescriptions: { campaign_id: 'The ID of the campaign.', days: 'The days.' },
+			}),
+		});
+
+		const result = await draft();
+
+		expect(result).toMatchObject({
+			status: 'drafted',
+			inputDescriptions: { campaign_id: 'The ID of the campaign.' },
+		});
+		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
+			toolName: 'get_campaign',
+			description: 'Returns one campaign.',
+			draftSource: 'ai',
+			toolData: {
+				inputs: {
+					days: { mode: 'fixed', value: 30 },
+					campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: false },
 				},
 			},
 		});
@@ -669,9 +711,61 @@ describe('McpServerToolsService.getToolDetail', () => {
 			{
 				name: 'campaign_id',
 				type: 'string',
+				mode: 'ai',
 				description: 'The ID of the campaign.',
 				required: true,
 			},
+		]);
+	});
+
+	it('returns fixed input settings in tool detail', async () => {
+		const servers = mock<McpServerRepository>();
+		const tools = mock<McpServerToolRepository>();
+		const { workflows, textDrafts } = mockMcpServerPorts();
+		const now = new Date();
+		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
+		tools.findInServer.mockResolvedValue(
+			mock<McpServerTool>({
+				id: TOOL_ID,
+				serverId: SERVER_ID,
+				kind: 'workflow',
+				targetId: 'workflow-1',
+				toolName: 'get_campaign_numbers',
+				description: 'Campaign numbers.',
+				draftSource: 'edited',
+				toolData: {
+					inputs: {
+						days: { mode: 'fixed', value: 14 },
+					},
+				},
+				position: 0,
+				createdAt: now,
+				updatedAt: now,
+			}),
+		);
+		workflows.check.mockResolvedValue({ callable: true });
+		workflows.inspect.mockResolvedValue({
+			sourceName: 'Get campaign numbers',
+			inputs: [
+				{ name: 'campaign_id', type: 'string' },
+				{ name: 'days', type: 'number' },
+			],
+			outputs: null,
+		});
+		const service = new McpServerToolsService(
+			servers,
+			tools,
+			workflows,
+			textDrafts,
+			mock<EventService>(),
+			mock<Logger>(),
+		);
+
+		const detail = await service.getToolDetail(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID);
+
+		expect(detail.inputs).toEqual([
+			{ name: 'campaign_id', type: 'string', mode: 'ai', description: '', required: false },
+			{ name: 'days', type: 'number', mode: 'fixed', value: 14 },
 		]);
 	});
 
@@ -857,7 +951,9 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 			expect.objectContaining({
 				workflowId: 'wf-1',
 				toolData: {
-					inputs: { campaignId: { description: 'The ID of the campaign.', required: false } },
+					inputs: {
+						campaignId: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+					},
 				},
 			}),
 		]);
@@ -988,5 +1084,98 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			inputDescriptions: { campaignId: 'The ID of the campaign.' },
 		});
 		expect(nameOnly).toEqual({ status: 'drafted', toolName: 'get_campaign' });
+	});
+});
+
+describe('McpServerToolsService.updateTool fixed inputs', () => {
+	const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a05';
+
+	function setupUpdate(toolData: Record<string, unknown> | null = null) {
+		const servers = mock<McpServerRepository>();
+		const tools = mock<McpServerToolRepository>();
+		const { workflows, textDrafts } = mockMcpServerPorts();
+		const now = new Date();
+		const tool = mock<McpServerTool>({
+			id: TOOL_ID,
+			serverId: SERVER_ID,
+			kind: 'workflow',
+			targetId: 'workflow-1',
+			toolName: 'get_campaign_numbers',
+			description: 'Campaign numbers.',
+			draftSource: 'defaults',
+			toolData,
+			position: 0,
+			createdAt: now,
+			updatedAt: now,
+		});
+		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
+		tools.findInServer.mockResolvedValue(tool);
+		tools.updateInServer.mockImplementation(async (_serverId, _toolId, changes) => ({
+			...tool,
+			...changes,
+		}));
+		workflows.check.mockResolvedValue({ callable: true });
+		workflows.listInputs.mockResolvedValue([
+			{ name: 'campaign_id', type: 'string' },
+			{ name: 'days', type: 'number' },
+			{ name: 'active', type: 'boolean' },
+			{ name: 'tags', type: 'array' },
+			{ name: 'filters', type: 'object' },
+			{ name: 'extra', type: 'any' },
+		]);
+		const service = new McpServerToolsService(
+			servers,
+			tools,
+			workflows,
+			textDrafts,
+			mock<EventService>(),
+			mock<Logger>(),
+		);
+		return { service, tools };
+	}
+
+	it('saves valid fixed values alongside AI settings without changing draftSource', async () => {
+		const { service, tools } = setupUpdate();
+
+		await service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, {
+			inputs: {
+				campaign_id: { mode: 'ai', description: 'The ID.', required: true },
+				days: { mode: 'fixed', value: 30 },
+				active: { mode: 'fixed', value: false },
+				tags: { mode: 'fixed', value: ['q4'] },
+				filters: { mode: 'fixed', value: { tier: 1 } },
+				extra: { mode: 'fixed', value: 'anything' },
+			},
+		});
+
+		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
+			toolData: {
+				inputs: {
+					campaign_id: { mode: 'ai', description: 'The ID.', required: true },
+					days: { mode: 'fixed', value: 30 },
+					active: { mode: 'fixed', value: false },
+					tags: { mode: 'fixed', value: ['q4'] },
+					filters: { mode: 'fixed', value: { tier: 1 } },
+					extra: { mode: 'fixed', value: 'anything' },
+				},
+			},
+		});
+	});
+
+	it.each([
+		['campaign_id', 123],
+		['days', 'thirty'],
+		['active', 'true'],
+		['tags', { not: 'array' }],
+		['filters', ['not', 'object']],
+	])('rejects a fixed value for %s that does not match its declared type', async (name, value) => {
+		const { service, tools } = setupUpdate();
+
+		await expect(
+			service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, {
+				inputs: { [name]: { mode: 'fixed', value } },
+			}),
+		).rejects.toBeInstanceOf(BadRequestError);
+		expect(tools.updateInServer).not.toHaveBeenCalled();
 	});
 });

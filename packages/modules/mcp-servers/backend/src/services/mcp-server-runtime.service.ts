@@ -23,6 +23,7 @@ import {
 	type WorkflowToolRunResult,
 } from '../ports/workflow-tool.port';
 import {
+	applyFixedInputs,
 	applyInputSettings,
 	missingRequiredInputs,
 	readInputSettings,
@@ -230,9 +231,9 @@ export class McpServerRuntimeService {
 			return { status: 'error', result: errorResult(REFUSAL_MESSAGES.not_found) };
 		}
 
-		const missing = await this.missingRequiredInputs(server, tool, tool.targetId, input);
-		if (missing.length > 0) {
-			return { status: 'error', result: errorResult(missingInputsMessage(missing)) };
+		const prepared = await this.prepareInputs(server, tool, tool.targetId, input);
+		if (!prepared.ok) {
+			return { status: 'error', result: errorResult(missingInputsMessage(prepared.missing)) };
 		}
 
 		const release = this.runCap.tryAcquire(server.id);
@@ -240,7 +241,7 @@ export class McpServerRuntimeService {
 
 		let run: WorkflowToolRunResult;
 		try {
-			run = await this.workflows.run(server.projectId, tool.targetId, input, {
+			run = await this.workflows.run(server.projectId, tool.targetId, prepared.input, {
 				waitMs: RUN_WAIT_MS,
 			});
 		} catch (error) {
@@ -280,21 +281,28 @@ export class McpServerRuntimeService {
 	}
 
 	/**
-	 * The required inputs that the call did not send. Only inputs that the published trigger still
-	 * declares count. Without a required input, the published version is not loaded.
+	 * Checks required AI inputs and merges fixed values into the call arguments. Only inputs that
+	 * the published trigger still declares count. Without a required or fixed input, the published
+	 * version is not loaded.
 	 */
-	private async missingRequiredInputs(
+	private async prepareInputs(
 		server: McpServer,
 		tool: McpServerTool,
 		workflowId: string,
 		input: unknown,
-	): Promise<string[]> {
+	): Promise<{ ok: true; input: unknown } | { ok: false; missing: string[] }> {
 		const settings = readInputSettings(tool.toolData);
-		if (![...settings.values()].some(({ required }) => required)) return [];
+		const needsDescribe = [...settings.values()].some(
+			(setting) => setting.mode === 'fixed' || setting.required,
+		);
+		if (!needsDescribe) return { ok: true, input };
 		const described = await this.workflows.describe(server.projectId, workflowId);
 		// A broken tool goes on to the run, which returns the reason.
-		if (!described.callable) return [];
-		return missingRequiredInputs(input, settings, inputNamesOf(described.inputSchema));
+		if (!described.callable) return { ok: true, input };
+		const declaredNames = inputNamesOf(described.inputSchema);
+		const missing = missingRequiredInputs(input, settings, declaredNames);
+		if (missing.length > 0) return { ok: false, missing };
+		return { ok: true, input: applyFixedInputs(input, settings, declaredNames) };
 	}
 
 	private async trackCall(

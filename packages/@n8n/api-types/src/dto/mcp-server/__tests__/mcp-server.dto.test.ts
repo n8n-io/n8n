@@ -127,16 +127,54 @@ describe('MCP server DTOs', () => {
 		expect(DraftMcpServerToolDto.safeParse({ extra: true }).success).toBe(false);
 	});
 
-	it('sets the description and the "Required" setting of trigger inputs', () => {
+	it('sets AI and fixed settings of trigger inputs', () => {
 		expect(
 			UpdateMcpServerToolDto.parse({
 				inputs: { campaign_id: { description: '  The ID of the campaign. ', required: true } },
 			}),
 		).toEqual({
-			inputs: { campaign_id: { description: 'The ID of the campaign.', required: true } },
+			inputs: {
+				campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: true },
+			},
+		});
+		expect(
+			UpdateMcpServerToolDto.parse({
+				inputs: {
+					campaign_id: { mode: 'ai', description: 'The ID.', required: false },
+					days: { mode: 'fixed', value: 30 },
+					active: { mode: 'fixed', value: true },
+					region: { mode: 'fixed', value: 'eu' },
+					tags: { mode: 'fixed', value: ['a', 'b'] },
+					filters: { mode: 'fixed', value: { tier: 1 } },
+					empty: { mode: 'fixed', value: null },
+				},
+			}),
+		).toEqual({
+			inputs: {
+				campaign_id: { mode: 'ai', description: 'The ID.', required: false },
+				days: { mode: 'fixed', value: 30 },
+				active: { mode: 'fixed', value: true },
+				region: { mode: 'fixed', value: 'eu' },
+				tags: { mode: 'fixed', value: ['a', 'b'] },
+				filters: { mode: 'fixed', value: { tier: 1 } },
+				empty: { mode: 'fixed', value: null },
+			},
 		});
 		expect(
 			UpdateMcpServerToolDto.safeParse({ inputs: { campaign_id: { description: 'x' } } }).success,
+		).toBe(false);
+		expect(
+			UpdateMcpServerToolDto.safeParse({ inputs: { campaign_id: { mode: 'fixed' } } }).success,
+		).toBe(false);
+		expect(
+			UpdateMcpServerToolDto.safeParse({
+				inputs: { campaign_id: { mode: 'fixed', value: 'c1', required: true } },
+			}).success,
+		).toBe(false);
+		expect(
+			UpdateMcpServerToolDto.safeParse({
+				inputs: { campaign_id: { mode: 'expression', value: '={{ $json.id }}' } },
+			}).success,
 		).toBe(false);
 		expect(
 			UpdateMcpServerToolDto.safeParse({

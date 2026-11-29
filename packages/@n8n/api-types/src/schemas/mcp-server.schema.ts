@@ -1,6 +1,7 @@
 import type { Scope } from '@n8n/permissions';
 import { z } from 'zod';
 
+import { jsonValueSchema } from './json-value.schema';
 import { projectTypeSchema } from './project.schema';
 
 /**
@@ -101,11 +102,35 @@ export const mcpServerToolInputDescriptionSchema = z
 	.trim()
 	.max(MCP_SERVER_TOOL_INPUT_DESCRIPTION_MAX_LENGTH);
 
+/** How one trigger input of a workflow tool gets its value: filled by the AI, or fixed by the builder. */
+export const mcpServerToolInputModeSchema = z.enum(['ai', 'fixed']);
+export type McpServerToolInputMode = z.infer<typeof mcpServerToolInputModeSchema>;
+
+/** Settings of a trigger input filled by the AI client. `mode` defaults to `'ai'` for older rows. */
+export const mcpServerToolAiInputSettingsSchema = z
+	.object({
+		mode: z.literal('ai').default('ai'),
+		description: mcpServerToolInputDescriptionSchema,
+		required: z.boolean(),
+	})
+	.strict();
+export type McpServerToolAiInputSettings = z.infer<typeof mcpServerToolAiInputSettingsSchema>;
+
+/** Settings of a trigger input pinned to a fixed value. AI clients do not see this input. */
+export const mcpServerToolFixedInputSettingsSchema = z
+	.object({
+		mode: z.literal('fixed'),
+		value: jsonValueSchema,
+	})
+	.strict();
+export type McpServerToolFixedInputSettings = z.infer<typeof mcpServerToolFixedInputSettingsSchema>;
+export type McpServerToolFixedInputValue = McpServerToolFixedInputSettings['value'];
+
 /** The settings of one trigger input of a workflow tool. */
-export const mcpServerToolInputSettingsSchema = z.object({
-	description: mcpServerToolInputDescriptionSchema,
-	required: z.boolean(),
-});
+export const mcpServerToolInputSettingsSchema = z.union([
+	mcpServerToolAiInputSettingsSchema,
+	mcpServerToolFixedInputSettingsSchema,
+]);
 export type McpServerToolInputSettings = z.infer<typeof mcpServerToolInputSettingsSchema>;
 
 export const mcpServerToolKindSchema = z.enum(['workflow', 'node', 'agent', 'skill']);
@@ -260,10 +285,18 @@ export const mcpServerToolFieldSchema = z.object({
 });
 export type McpServerToolField = z.infer<typeof mcpServerToolFieldSchema>;
 
-/** One trigger input of a workflow tool, with its settings. Without settings, both are empty. */
-export const mcpServerToolInputFieldSchema = mcpServerToolFieldSchema.extend(
-	mcpServerToolInputSettingsSchema.shape,
-);
+/** One trigger input of a workflow tool, with its settings. Without settings, it defaults to optional AI mode. */
+export const mcpServerToolInputFieldSchema = z.discriminatedUnion('mode', [
+	mcpServerToolFieldSchema.extend({
+		mode: z.literal('ai'),
+		description: mcpServerToolInputDescriptionSchema,
+		required: z.boolean(),
+	}),
+	mcpServerToolFieldSchema.extend({
+		mode: z.literal('fixed'),
+		value: jsonValueSchema,
+	}),
+]);
 export type McpServerToolInputField = z.infer<typeof mcpServerToolInputFieldSchema>;
 
 /**

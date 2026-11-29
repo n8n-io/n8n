@@ -514,6 +514,93 @@ describe('Custom MCP server runtime with input settings', () => {
 		expect(run).toHaveBeenCalledTimes(1);
 		await client.close();
 	});
+
+	async function createServerWithFixedInputs() {
+		const slug = `fixed-tools-${uuidv7().slice(-8)}`;
+		const server = await createServer(slug, '');
+		const multiInputTrigger: INode = {
+			...TRIGGER,
+			parameters: {
+				inputSource: 'workflowInputs',
+				workflowInputs: {
+					values: [
+						{ name: 'owner_email', type: 'string' },
+						{ name: 'region', type: 'string' },
+						{ name: 'days', type: 'number' },
+					],
+				},
+			},
+		};
+		const workflow = await createActiveWorkflow(
+			{ name: 'Regional pipeline', nodes: [multiInputTrigger], connections: {} },
+			project,
+		);
+		await createMcpServerTool({
+			id: uuidv7(),
+			serverId: server.id,
+			kind: 'workflow',
+			targetId: workflow.id,
+			toolName: 'get_regional_pipeline',
+			description: 'The pipeline of one deal owner.',
+			draftSource: 'edited',
+			toolData: {
+				inputs: {
+					owner_email: { mode: 'ai', description: 'The email of the deal owner.', required: true },
+					region: { mode: 'fixed', value: 'eu' },
+					days: { mode: 'fixed', value: 30 },
+				},
+			},
+			position: 0,
+		});
+		return { slug, workflowId: workflow.id };
+	}
+
+	it('omits fixed inputs from tools/list inputSchema while keeping AI inputs', async () => {
+		const { slug } = await createServerWithFixedInputs();
+		const client = await connect(await tokenFor(member, resourceUrl(slug)), slug);
+
+		const { tools } = await client.listTools();
+
+		expect(tools).toEqual([
+			expect.objectContaining({
+				name: 'get_regional_pipeline',
+				inputSchema: expect.objectContaining({
+					type: 'object',
+					properties: {
+						owner_email: { description: 'The email of the deal owner.', type: 'string' },
+					},
+					required: ['owner_email'],
+				}),
+			}),
+		]);
+		await client.close();
+	});
+
+	it('injects fixed inputs at call time and overrides client-supplied values for fixed inputs', async () => {
+		const run = vi.spyOn(Container.get(WorkflowToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			executionId: '1',
+			finished: Promise.resolve(),
+			output: [{ deals: 5 }],
+		});
+		const { slug, workflowId } = await createServerWithFixedInputs();
+		const client = await connect(await tokenFor(member, resourceUrl(slug)), slug);
+
+		// Client omits `days` and tries to override `region`.
+		const result = await client.callTool({
+			name: 'get_regional_pipeline',
+			arguments: { owner_email: 'maya@example.com', region: 'us' },
+		});
+
+		expect(result).toEqual({ content: [{ type: 'text', text: '[{"deals":5}]' }] });
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			workflowId,
+			{ owner_email: 'maya@example.com', region: 'eu', days: 30 },
+			expect.objectContaining({ waitMs: expect.any(Number) }),
+		);
+		await client.close();
+	});
 });
 
 describe('Custom MCP server runtime access', () => {

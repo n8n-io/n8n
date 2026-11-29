@@ -204,10 +204,11 @@ function toolDetail(
 			{
 				name: 'campaign_id',
 				type: 'string',
+				mode: 'ai',
 				description: 'The ID of the campaign.',
 				required: true,
 			},
-			{ name: 'days', type: 'number', description: '', required: false },
+			{ name: 'days', type: 'number', mode: 'ai', description: '', required: false },
 		],
 		outputs: [
 			{ name: 'clicks', type: 'number' },
@@ -1676,7 +1677,7 @@ describe('McpServerContentsTab', () => {
 					PROJECT_ID,
 					SERVER_ID,
 					tool().id,
-					{ inputs: { days: { description: 'The number of days.', required: true } } },
+					{ inputs: { days: { mode: 'ai', description: 'The number of days.', required: true } } },
 				),
 			);
 		});
@@ -1730,7 +1731,13 @@ describe('McpServerContentsTab', () => {
 					SERVER_ID,
 					tool().id,
 					{
-						inputs: { days: { description: 'The number of days, from 1 to 90.', required: false } },
+						inputs: {
+							days: {
+								mode: 'ai',
+								description: 'The number of days, from 1 to 90.',
+								required: false,
+							},
+						},
 					},
 				),
 			);
@@ -1782,6 +1789,214 @@ describe('McpServerContentsTab', () => {
 			await screen.findAllByTestId('mcp-tool-dialog-input-row');
 
 			expect(screen.queryByTestId('mcp-tool-dialog-input-generate')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('tool input editor (AI and Fixed modes)', () => {
+		it('offers AI and Fixed modes only (no Expression mode) and saves fixed values of every type', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.getToolDetail.mockResolvedValue(
+				toolDetail({
+					inputs: [
+						{ name: 'region', type: 'string', mode: 'ai', description: '', required: false },
+						{ name: 'days', type: 'number', mode: 'ai', description: '', required: false },
+						{ name: 'active', type: 'boolean', mode: 'ai', description: '', required: false },
+						{ name: 'tags', type: 'array', mode: 'ai', description: '', required: false },
+						{ name: 'filters', type: 'object', mode: 'ai', description: '', required: false },
+						{ name: 'extra', type: 'any', mode: 'ai', description: '', required: false },
+					],
+				}),
+			);
+			api.updateTool.mockResolvedValue(tool());
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			const rows = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+			expect(rows).toHaveLength(6);
+
+			// Only AI and Fixed modes exist (no Expression mode); AI shows "Description for the model".
+			const modeGroup = within(rows[0]).getByTestId('mcp-tool-dialog-input-mode');
+			expect(within(modeGroup).getAllByRole('radio')).toHaveLength(2);
+			expect(within(modeGroup).getByTestId('radio-button-ai')).toHaveTextContent('AI');
+			expect(within(modeGroup).getByTestId('radio-button-fixed')).toHaveTextContent('Fixed');
+			expect(within(rows[0]).getByText('Description for the model')).toBeInTheDocument();
+
+			// Switch each input to Fixed and enter a valid value for its type.
+			await userEvent.click(within(rows[0]).getByTestId('radio-button-fixed'));
+			expect(
+				within(rows[0]).queryByTestId('mcp-tool-dialog-input-description'),
+			).not.toBeInTheDocument();
+			expect(
+				within(rows[0]).queryByTestId('mcp-tool-dialog-input-required'),
+			).not.toBeInTheDocument();
+			expect(
+				within(rows[0]).queryByTestId('mcp-tool-dialog-input-generate'),
+			).not.toBeInTheDocument();
+			await userEvent.type(within(rows[0]).getByTestId('mcp-tool-dialog-input-fixed-value'), 'eu');
+
+			await userEvent.click(within(rows[1]).getByTestId('radio-button-fixed'));
+			await userEvent.type(within(rows[1]).getByTestId('mcp-tool-dialog-input-fixed-value'), '30');
+
+			await userEvent.click(within(rows[2]).getByTestId('radio-button-fixed'));
+			expect(
+				within(rows[2]).getByTestId('mcp-tool-dialog-input-fixed-boolean-value'),
+			).toHaveTextContent('false');
+			await userEvent.click(within(rows[2]).getByTestId('mcp-tool-dialog-input-fixed-boolean'));
+			expect(
+				within(rows[2]).getByTestId('mcp-tool-dialog-input-fixed-boolean-value'),
+			).toHaveTextContent('true');
+
+			await userEvent.click(within(rows[3]).getByTestId('radio-button-fixed'));
+			await fireEvent.update(
+				within(rows[3]).getByTestId('mcp-tool-dialog-input-fixed-value'),
+				'["q4", "brand"]',
+			);
+
+			await userEvent.click(within(rows[4]).getByTestId('radio-button-fixed'));
+			await fireEvent.update(
+				within(rows[4]).getByTestId('mcp-tool-dialog-input-fixed-value'),
+				'{"tier": 1}',
+			);
+
+			await userEvent.click(within(rows[5]).getByTestId('radio-button-fixed'));
+			await fireEvent.update(
+				within(rows[5]).getByTestId('mcp-tool-dialog-input-fixed-value'),
+				'"literal"',
+			);
+
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+
+			await waitFor(() =>
+				expect(api.updateTool).toHaveBeenCalledExactlyOnceWith(
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					tool().id,
+					{
+						inputs: {
+							region: { mode: 'fixed', value: 'eu' },
+							days: { mode: 'fixed', value: 30 },
+							active: { mode: 'fixed', value: true },
+							tags: { mode: 'fixed', value: ['q4', 'brand'] },
+							filters: { mode: 'fixed', value: { tier: 1 } },
+							extra: { mode: 'fixed', value: 'literal' },
+						},
+					},
+				),
+			);
+		});
+
+		it('clears the Advanced notification dot when an undescribed input is switched to Fixed', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			const tabs = await screen.findByTestId('mcp-tool-dialog-tabs');
+			await waitFor(() =>
+				expect(within(tabs).getByTestId('tab-advanced')).toContainElement(
+					within(tabs).getByTestId('tab-notification'),
+				),
+			);
+
+			await openAdvancedTab();
+			const [, days] = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+			await userEvent.click(within(days).getByTestId('radio-button-fixed'));
+
+			expect(within(tabs).queryByTestId('tab-notification')).not.toBeInTheDocument();
+		});
+
+		it('preserves unsaved AI settings when toggling AI -> Fixed -> AI in the same session', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			const [campaignRow] = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+
+			await userEvent.click(within(campaignRow).getByTestId('radio-button-fixed'));
+			await userEvent.type(
+				within(campaignRow).getByTestId('mcp-tool-dialog-input-fixed-value'),
+				'camp_9',
+			);
+			await userEvent.click(within(campaignRow).getByTestId('radio-button-ai'));
+
+			expect(within(campaignRow).getByTestId('mcp-tool-dialog-input-description')).toHaveValue(
+				'The ID of the campaign.',
+			);
+			expect(within(campaignRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+
+			// Switching back to Fixed restores the in-session fixed value too.
+			await userEvent.click(within(campaignRow).getByTestId('radio-button-fixed'));
+			expect(within(campaignRow).getByTestId('mcp-tool-dialog-input-fixed-value')).toHaveValue(
+				'camp_9',
+			);
+		});
+
+		it('blocks Save with an inline error on invalid fixed values and switches back to Advanced from General', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			const [, daysRow] = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+
+			await userEvent.click(within(daysRow).getByTestId('radio-button-fixed'));
+			const numberInput = within(daysRow).getByTestId('mcp-tool-dialog-input-fixed-value');
+			await userEvent.type(numberInput, 'abc');
+
+			expect(numberInput).toHaveAttribute('aria-invalid', 'true');
+			expect(within(daysRow).getByTestId('mcp-tool-dialog-input-fixed-error')).toHaveTextContent(
+				'Enter a valid number.',
+			);
+
+			// Switch to General and click Save: it blocks saving and switches to Advanced to show the error.
+			await userEvent.click(
+				within(screen.getByTestId('mcp-tool-dialog-tabs')).getByText('General'),
+			);
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+
+			expect(api.updateTool).not.toHaveBeenCalled();
+			expect(await screen.findByTestId('mcp-tool-dialog-input-fixed-error')).toHaveTextContent(
+				'Enter a valid number.',
+			);
+		});
+
+		it('shows fixed inputs as read-only for a project viewer', async () => {
+			permissions.canUpdate = false;
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.getToolDetail.mockResolvedValue(
+				toolDetail({
+					inputs: [
+						{
+							name: 'campaign_id',
+							type: 'string',
+							mode: 'ai',
+							description: 'The ID of the campaign.',
+							required: true,
+						},
+						{ name: 'days', type: 'number', mode: 'fixed', value: 30 },
+						{ name: 'region', type: 'string', mode: 'fixed', value: '' },
+					],
+				}),
+			);
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			const rows = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+
+			expect(within(rows[1]).getByTestId('mcp-tool-dialog-input-mode-readonly')).toHaveTextContent(
+				'Fixed',
+			);
+			expect(within(rows[1]).getByTestId('mcp-tool-dialog-input-fixed-readonly')).toHaveTextContent(
+				'30',
+			);
+			expect(within(rows[2]).getByTestId('mcp-tool-dialog-input-fixed-readonly')).toHaveTextContent(
+				'Empty',
+			);
+			expect(screen.queryByTestId('mcp-tool-dialog-input-mode')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-tool-dialog-input-fixed-value')).not.toBeInTheDocument();
 		});
 	});
 
@@ -1994,7 +2209,9 @@ describe('McpServerContentsTab', () => {
 			staleDetail.resolve(
 				toolDetail({
 					brokenReason: 'not_published',
-					inputs: [{ name: 'stale_input', type: 'string', description: '', required: false }],
+					inputs: [
+						{ name: 'stale_input', type: 'string', mode: 'ai', description: '', required: false },
+					],
 					outputs: [{ name: 'stale_output', type: 'string' }],
 				}),
 			);
@@ -2008,7 +2225,9 @@ describe('McpServerContentsTab', () => {
 			freshDetail.resolve(
 				toolDetail({
 					brokenReason: null,
-					inputs: [{ name: 'fresh_input', type: 'number', description: '', required: false }],
+					inputs: [
+						{ name: 'fresh_input', type: 'number', mode: 'ai', description: '', required: false },
+					],
 					outputs: [{ name: 'fresh_output', type: 'boolean' }],
 				}),
 			);
@@ -2033,7 +2252,9 @@ describe('McpServerContentsTab', () => {
 
 			staleDetail.resolve(
 				toolDetail({
-					inputs: [{ name: 'stale_input', type: 'string', description: '', required: false }],
+					inputs: [
+						{ name: 'stale_input', type: 'string', mode: 'ai', description: '', required: false },
+					],
 				}),
 			);
 			await staleDetail.promise;
