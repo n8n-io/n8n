@@ -1,5 +1,14 @@
+import { UNSUPPORTED_AGENT_NODE_TOOL_OPERATIONS } from '@n8n/api-types';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { deepCopy, isINodePropertyOptions } from 'n8n-workflow';
+
+import { CUSTOM_API_CALL_KEY } from '@/app/constants/parameters';
+
+/** Operations hidden from standalone node tool forms (waiting operations and Custom API Call). */
+export const DEFAULT_HIDDEN_NODE_TOOL_OPERATIONS = [
+	...UNSUPPORTED_AGENT_NODE_TOOL_OPERATIONS,
+	CUSTOM_API_CALL_KEY,
+] as const;
 
 /**
  * Returns a copy of the description with the given option values removed from

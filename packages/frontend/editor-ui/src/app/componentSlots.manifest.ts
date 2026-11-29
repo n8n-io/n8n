@@ -74,4 +74,11 @@ export const registerComponentSlots = () => {
 			async () => await import('@/features/credentials/components/CredentialIcon.vue'),
 		),
 	);
+
+	componentRegistry.register(
+		'node-tool-settings',
+		defineAsyncComponent(
+			async () => await import('@/features/shared/toolConfig/NodeToolSettingsSlot.vue'),
+		),
+	);
 };

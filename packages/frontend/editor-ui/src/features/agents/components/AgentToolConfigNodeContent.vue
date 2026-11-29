@@ -1,19 +1,13 @@
 <script setup lang="ts">
 import { provide, ref } from 'vue';
 import type { INode } from 'n8n-workflow';
-import { UNSUPPORTED_AGENT_NODE_TOOL_OPERATIONS } from '@n8n/api-types';
 
 import {
-	CUSTOM_API_CALL_KEY,
 	ResourceMapperRefreshEmptySchemaKey,
 	ResourceMapperSchemaAutoRefreshKey,
 } from '@/app/constants';
 import NodeToolSettingsContent from '@/features/shared/toolConfig/NodeToolSettingsContent.vue';
-
-const HIDDEN_AGENT_NODE_TOOL_OPERATIONS = [
-	...UNSUPPORTED_AGENT_NODE_TOOL_OPERATIONS,
-	CUSTOM_API_CALL_KEY,
-] as const;
+import { DEFAULT_HIDDEN_NODE_TOOL_OPERATIONS } from '@/features/shared/toolConfig/toolConfig.utils';
 
 const props = defineProps<{
 	initialNode: INode;
@@ -63,7 +57,7 @@ defineExpose({
 		:existing-tool-names="props.existingToolNames"
 		:project-id="props.projectId"
 		for-agent
-		:hidden-operations="HIDDEN_AGENT_NODE_TOOL_OPERATIONS"
+		:hidden-operations="DEFAULT_HIDDEN_NODE_TOOL_OPERATIONS"
 		:hidden-parameters="props.hiddenParameters"
 		:parameter-issues="props.parameterIssues"
 		:from-ai-disabled-parameters="props.fromAiDisabledParameters"

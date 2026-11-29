@@ -1,6 +1,6 @@
 import type { WorkflowReviewVersionSnapshot } from '@n8n/api-types';
 import type { DatatableColumn } from '@n8n/design-system';
-import type { INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
+import type { INode, INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
 
 /**
  * UI a module renders but does not own.
@@ -29,6 +29,10 @@ import type { INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
  * state). It takes the props and slots of the shell's `ResourcesListLayout`.
  * `node-type-icon` is the icon of a node type. It takes `SlotNodeTypeIconProps`.
  * `credential-type-icon` is the icon of a credential type. It takes `SlotCredentialTypeIconProps`.
+ * `node-tool-settings` is the node tool setup panel from the agent builder (parameters,
+ * credentials, and node settings). It takes `SlotNodeToolSettingsProps`, emits `update:node`,
+ * `update:node-name`, `update:valid`, and `update:nested-dialog-open`, and supports the
+ * `commonSettings` slot.
  */
 export type ModuleComponentSlot =
 	| 'project-filter'
@@ -40,7 +44,8 @@ export type ModuleComponentSlot =
 	| 'insights-summary'
 	| 'resources-list-layout'
 	| 'node-type-icon'
-	| 'credential-type-icon';
+	| 'credential-type-icon'
+	| 'node-tool-settings';
 
 /**
  * The `v-model` value of the `project-filter` slot. `null` means "all projects".
@@ -99,6 +104,34 @@ export type SlotNodeTypeIconProps = {
 export type SlotCredentialTypeIconProps = {
 	credentialTypeName: string;
 	size?: number;
+};
+
+export type SlotNodeToolSettingsProps = {
+	initialNode: INode;
+	existingToolNames?: string[];
+	hideAskAssistant?: boolean;
+	projectId?: string;
+	/** Limits credentials to fixed project credentials, as in the agent builder. Defaults to `true`. */
+	forAgent?: boolean;
+	/**
+	 * Resource or operation values to hide from the form. Defaults to the operations the standalone
+	 * tool runtime cannot run (`sendAndWait`, `dispatchAndWait`, and Custom API Call).
+	 */
+	hiddenOperations?: readonly string[];
+	/** Parameter names owned by the hosting surface instead of the node form. */
+	hiddenParameters?: readonly string[];
+	parameterIssues?: Record<string, string[]>;
+	fromAiDisabledParameters?: string[];
+	/** Keeps standalone tool parameters resolvable through the scoped NDV store. Defaults to `true`. */
+	syncNodeToNdv?: boolean;
+	readOnly?: boolean;
+};
+
+/** Public methods exposed on a template ref to the `node-tool-settings` slot. */
+export type SlotNodeToolSettingsInstance = {
+	getNode: () => INode | null;
+	getNodeTypeDescription: () => INodeTypeDescription | null;
+	handleChangeName: (name: string) => void;
 };
 
 /**
