@@ -326,7 +326,7 @@ const inputErrors = computed<Record<string, string>>(() => {
 		const current = inputSettings.value[field.name];
 		if (!current || current.mode !== 'fixed') continue;
 		if (field.type === 'boolean') {
-			if (typeof current.value !== 'boolean') {
+			if (current.value !== null && typeof current.value !== 'boolean') {
 				errors[field.name] = i18n.baseText(fixedErrorKey('boolean'));
 			}
 			continue;

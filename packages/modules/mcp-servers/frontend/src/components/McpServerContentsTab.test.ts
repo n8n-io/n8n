@@ -1968,7 +1968,7 @@ describe('McpServerContentsTab', () => {
 			api.getToolDetail.mockResolvedValue(
 				toolDetail({
 					inputs: [
-						{ name: 'active', type: 'boolean', mode: 'fixed', value: null },
+						{ name: 'active', type: 'boolean', mode: 'fixed', value: 'yes' },
 						{ name: 'region', type: 'string', mode: 'fixed', value: 42 },
 					],
 				}),
@@ -1983,7 +1983,7 @@ describe('McpServerContentsTab', () => {
 			const activeSwitch = within(activeRow).getByTestId('mcp-tool-dialog-input-fixed-boolean');
 			expect(
 				within(activeRow).getByTestId('mcp-tool-dialog-input-fixed-boolean-value'),
-			).toHaveTextContent('null');
+			).toHaveTextContent('"yes"');
 			expect(activeSwitch).toHaveAttribute('aria-invalid', 'true');
 			expect(within(activeRow).getByTestId('mcp-tool-dialog-input-fixed-error')).toHaveTextContent(
 				'Choose true or false.',
@@ -2026,6 +2026,52 @@ describe('McpServerContentsTab', () => {
 						inputs: {
 							active: { mode: 'fixed', value: true },
 							region: { mode: 'fixed', value: 'eu' },
+						},
+					},
+				),
+			);
+		});
+
+		it('allows saving a tool that already has a null fixed boolean value and labels it as null', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.getToolDetail.mockResolvedValue(
+				toolDetail({
+					inputs: [
+						{ name: 'active', type: 'boolean', mode: 'fixed', value: null },
+						{ name: 'region', type: 'string', mode: 'fixed', value: 'eu' },
+					],
+				}),
+			);
+			api.updateTool.mockResolvedValue(tool());
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			const [activeRow, regionRow] = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+
+			const activeSwitch = within(activeRow).getByTestId('mcp-tool-dialog-input-fixed-boolean');
+			expect(
+				within(activeRow).getByTestId('mcp-tool-dialog-input-fixed-boolean-value'),
+			).toHaveTextContent('null');
+			expect(activeSwitch).not.toHaveAttribute('aria-invalid');
+			expect(
+				within(activeRow).queryByTestId('mcp-tool-dialog-input-fixed-error'),
+			).not.toBeInTheDocument();
+
+			const regionInput = within(regionRow).getByTestId('mcp-tool-dialog-input-fixed-value');
+			await userEvent.clear(regionInput);
+			await userEvent.type(regionInput, 'us');
+
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+			await waitFor(() =>
+				expect(api.updateTool).toHaveBeenCalledExactlyOnceWith(
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					tool().id,
+					{
+						inputs: {
+							region: { mode: 'fixed', value: 'us' },
 						},
 					},
 				),
