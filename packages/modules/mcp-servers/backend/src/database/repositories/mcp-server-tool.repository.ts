@@ -147,6 +147,34 @@ export class McpServerToolRepository {
 		});
 	}
 
+	/**
+	 * Reads the tool again in the transaction of the write and writes the changes that `build`
+	 * returns for that row. Postgres locks the row, so a parallel edit cannot get lost.
+	 */
+	async updateInServerFromCurrent(
+		serverId: string,
+		toolId: string,
+		build: (current: McpServerTool) => McpServerToolChanges,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool | null> {
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			const current = await manager.findOne(McpServerTool, {
+				where: { id: toolId, serverId },
+				lock:
+					manager.connection.options.type === 'postgres'
+						? { mode: 'pessimistic_write' }
+						: undefined,
+			});
+			if (!current) return null;
+			try {
+				await manager.update(McpServerTool, { id: toolId, serverId }, build(current));
+			} catch (error) {
+				throw toNameConflict(error);
+			}
+			return await manager.findOneBy(McpServerTool, { id: toolId, serverId });
+		});
+	}
+
 	async deleteInServer(
 		serverId: string,
 		toolId: string,
