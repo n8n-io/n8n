@@ -31,8 +31,13 @@ import type { INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
  * `credential-type-icon` is the icon of a credential type. It takes `SlotCredentialTypeIconProps`.
  * `agent-modal-multi-step` is the two-step dialog shell used by the Agent Builder (select step
  * followed by configure step, with a back button and footer). It takes `SlotAgentModalMultiStepProps`.
+ * It emits `update:open` and `back`. Its slots are the default slot (the step body),
+ * `headerActions`, `footerLeft` and `footerActions`.
  * `tools-connection-modal` is the searchable picker list with an optional top Create row used by
- * the Agent Builder. It takes `SlotToolsConnectionModalProps`.
+ * the Agent Builder. It takes `SlotToolsConnectionModalProps`. With `embedded` and
+ * `showConnectActions`, it emits `connect` and `open-detail` with the item, and `create` with the
+ * active category. Its `row-footer` slot gets `{ item }` under each row. The contract test in
+ * `ToolsConnectionModal.test.ts` keeps these names in sync.
  */
 export type ModuleComponentSlot =
 	| 'project-filter'
