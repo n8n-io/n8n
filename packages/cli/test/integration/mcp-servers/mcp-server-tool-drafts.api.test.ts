@@ -461,6 +461,8 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tool-draft', () => {
 			status: 'drafted',
 			toolName: 'get_draft_metrics',
 			description: 'Returns draft metrics.',
+			// The model wrote no input descriptions.
+			inputDescriptions: {},
 		});
 		const server = await testServer.authAgentFor(editor).get(base(serverId)).expect(200);
 		expect(server.body.data.tools).toHaveLength(1);
@@ -484,6 +486,8 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tool-draft', () => {
 			status: 'drafted',
 			toolName: `${tool.toolName}_2`,
 			description: 'Returns metrics.',
+			// The model wrote no input descriptions.
+			inputDescriptions: {},
 		});
 	});
 
@@ -534,6 +538,19 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tool-draft', () => {
 			.authAgentFor(editor)
 			.post(`${base(serverId)}/tool-draft`)
 			.send({ workflowId: noTrigger.id })
+			.expect(400);
+		expect(draft).not.toHaveBeenCalled();
+	});
+
+	it('refuses an unpublished workflow of another project, and makes no model call', async () => {
+		const { serverId } = await setup();
+		const other = await createTeamProject('Other');
+		const elsewhere = await createWorkflow({ name: 'Elsewhere', nodes: [TRIGGER] }, other);
+
+		await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tool-draft`)
+			.send({ workflowId: elsewhere.id })
 			.expect(400);
 		expect(draft).not.toHaveBeenCalled();
 	});
