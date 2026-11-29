@@ -11,6 +11,7 @@ import {
 	type McpServerToolDraftSource,
 	type McpServerToolResponse,
 } from '@n8n/api-types';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
@@ -31,6 +32,7 @@ import {
 } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref, useId, watch } from 'vue';
 
 import { addWorkflowTools, draftWorkflowTool } from '../mcp-servers.api';
@@ -64,6 +66,7 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const toast = useToast();
+const telemetry = useTelemetry();
 const rootStore = useRootStore();
 const nameErrorId = useId();
 
@@ -242,11 +245,24 @@ async function openSetup(candidate: McpServerToolCandidate) {
 	}
 }
 
+/** Sent from the entry points, not from `openSetup`, so Create workflow counts once. */
+function trackAddStarted(method: 'setup' | 'create_workflow') {
+	telemetry.track(
+		TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_STARTED_ADDING_TOOL_TO_CUSTOM_MCP_SERVER,
+		{
+			server_id: props.serverId,
+			tool_kind: 'workflow',
+			method,
+		},
+	);
+}
+
 function onSelect(item: SlotToolConnectionItem) {
 	const candidate = candidateForItem(item);
 	if (!candidate || candidate.reason === 'already_added' || isBlockingReason(candidate.reason)) {
 		return;
 	}
+	trackAddStarted('setup');
 	void openSetup(candidate);
 }
 
@@ -256,6 +272,7 @@ async function onCreateWorkflow() {
 	if (!createSubworkflow) return;
 
 	creatingWorkflow.value = true;
+	trackAddStarted('create_workflow');
 	const session = setupSession;
 	try {
 		const created = await createSubworkflow({ projectId: props.projectId });

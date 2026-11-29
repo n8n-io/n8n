@@ -12,6 +12,7 @@ import {
 	type SlotToolConnectionItem,
 } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { computed, defineComponent, nextTick, ref } from 'vue';
@@ -39,6 +40,9 @@ vi.mock('../mcp-servers.permissions', () => ({
 
 const toast = vi.hoisted(() => ({ showError: vi.fn(), showMessage: vi.fn() }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
+
+const track = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 
 const createSampleSubworkflow = vi.fn();
 
@@ -735,6 +739,10 @@ describe('McpServerContentsTab', () => {
 			expect(api.draftWorkflowTool).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
 				workflowId: 'wf-6',
 			});
+			expect(track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_STARTED_ADDING_TOOL_TO_CUSTOM_MCP_SERVER,
+				{ server_id: SERVER_ID, tool_kind: 'workflow', method: 'setup' },
+			);
 
 			draftCall.resolve({
 				status: 'drafted',
@@ -856,6 +864,11 @@ describe('McpServerContentsTab', () => {
 			expect(await findByTestId('mcp-workflow-add-step')).toBeInTheDocument();
 			expect(screen.getByTestId('mcp-workflow-add-unpublished-callout')).toBeInTheDocument();
 			expect(await findByTestId('mcp-workflow-add-name-input')).toHaveValue('my_workflow_1');
+			// Create workflow also opens step 2, and it counts as one start
+			expect(track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_STARTED_ADDING_TOOL_TO_CUSTOM_MCP_SERVER,
+				{ server_id: SERVER_ID, tool_kind: 'workflow', method: 'create_workflow' },
+			);
 
 			openSpy.mockRestore();
 		});

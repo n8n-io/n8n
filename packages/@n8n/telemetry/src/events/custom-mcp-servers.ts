@@ -49,6 +49,20 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			...builderSource,
 		}),
 	},
+	USER_STARTED_ADDING_TOOL_TO_CUSTOM_MCP_SERVER: {
+		name: 'User started adding tool to custom MCP server',
+		description:
+			'A builder opened step 2 of the add modal of a custom MCP server. The editor sends it. With "User added tool to custom MCP server", it shows how many adds the builder does not finish.',
+		properties: z.object({
+			server_id: serverId,
+			tool_kind: toolKind,
+			method: z
+				.enum(['setup', 'create_workflow'])
+				.describe(
+					'setup: the builder clicked Set up on a row. create_workflow: the builder made a new workflow from the sample',
+				),
+		}),
+	},
 	USER_DRAFTED_TOOL_OF_CUSTOM_MCP_SERVER: {
 		name: 'User drafted tool of custom MCP server',
 		description:
