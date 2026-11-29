@@ -325,6 +325,7 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools/:toolId/draft', 
 			userId: editor.id,
 			source: 'ui',
 			field: eventField,
+			stage: 'tool',
 			status,
 		});
 	});
