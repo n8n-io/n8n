@@ -104,6 +104,7 @@ export async function addWorkflowTools(
 		toolName?: string;
 		description?: string;
 		draftSource?: McpServerToolDraftSource;
+		inputDescriptions?: Record<string, string>;
 	},
 ): Promise<McpServerToolResponse[]> {
 	return await makeRestApiRequest(context, 'POST', `${serverPath(projectId, serverId)}/tools`, {
@@ -111,10 +112,13 @@ export async function addWorkflowTools(
 		...(custom?.toolName !== undefined ? { toolName: custom.toolName } : {}),
 		...(custom?.description !== undefined ? { description: custom.description } : {}),
 		...(custom?.draftSource !== undefined ? { draftSource: custom.draftSource } : {}),
+		...(custom?.inputDescriptions !== undefined
+			? { inputDescriptions: custom.inputDescriptions }
+			: {}),
 	});
 }
 
-/** Drafts the name and description for a workflow in the add step before saving the tool. */
+/** Drafts the name, description, and input descriptions for a workflow in the add step. */
 export async function draftWorkflowTool(
 	context: IRestApiContext,
 	projectId: string,

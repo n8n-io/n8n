@@ -303,12 +303,14 @@ export type McpServerToolDraftResponse = z.infer<typeof mcpServerToolDraftRespon
 
 /**
  * The answer of a draft preview before the tool is added. `not_available` leaves the fields
- * empty so the caller keeps its defaults.
+ * empty so the caller keeps its defaults. The draft without `field` also has
+ * `inputDescriptions`, by input name, for the inputs that got a valid description.
  */
 export const mcpServerWorkflowToolDraftResponseSchema = z.object({
 	status: z.enum(['drafted', 'not_available']),
 	toolName: mcpServerToolNameSchema.optional(),
 	description: z.string().optional(),
+	inputDescriptions: z.record(z.string()).optional(),
 });
 export type McpServerWorkflowToolDraftResponse = z.infer<
 	typeof mcpServerWorkflowToolDraftResponseSchema

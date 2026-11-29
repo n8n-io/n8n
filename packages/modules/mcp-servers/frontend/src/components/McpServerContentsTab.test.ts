@@ -749,11 +749,12 @@ describe('McpServerContentsTab', () => {
 			expect(queryByTestId('mcp-workflow-add-step')).not.toBeInTheDocument();
 			expect(api.addWorkflowTools).not.toHaveBeenCalled();
 
-			// Set up again and click Add
+			// Set up again and click Add: the drafted input descriptions go with the new tool
 			api.draftWorkflowTool.mockResolvedValueOnce({
 				status: 'drafted',
 				toolName: 'escalate_issue',
 				description: 'Escalates an issue to the on-call engineer.',
+				inputDescriptions: { issueId: 'The ID of the issue to escalate.' },
 			});
 			await userEvent.click(within(escalateRow).getByTestId('tools-connection-row-connect'));
 			await waitFor(() =>
@@ -771,6 +772,7 @@ describe('McpServerContentsTab', () => {
 						toolName: 'escalate_issue',
 						description: 'Escalates an issue to the on-call engineer.',
 						draftSource: 'ai',
+						inputDescriptions: { issueId: 'The ID of the issue to escalate.' },
 					},
 				),
 			);

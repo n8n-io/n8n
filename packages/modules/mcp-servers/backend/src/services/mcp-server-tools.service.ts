@@ -144,6 +144,22 @@ function draftedInputSettings(
 	return changed ? writeInputSettings(settings) : undefined;
 }
 
+/**
+ * The `toolData` of a new tool with the input descriptions of the add step. Inputs that the
+ * trigger does not declare, and empty descriptions, are left out.
+ */
+function addedInputSettings(
+	inputDescriptions: Record<string, string>,
+	declaredInputs: string[],
+): WorkflowToolData | undefined {
+	const settings: InputSettings = new Map();
+	for (const name of declaredInputs) {
+		const description = inputDescriptions[name]?.trim();
+		if (description) settings.set(name, { description, required: false });
+	}
+	return settings.size > 0 ? writeInputSettings(settings) : undefined;
+}
+
 /** The tools of a server: the workflow picker, add, edit, and remove. */
 @Service()
 export class McpServerToolsService {
@@ -331,6 +347,7 @@ export class McpServerToolsService {
 			toolName?: string;
 			description?: string;
 			draftSource?: McpServerToolDraftSource;
+			inputDescriptions?: Record<string, string>;
 			allowDraft?: boolean;
 		},
 	): Promise<McpServerToolResponse[]> {
@@ -342,7 +359,8 @@ export class McpServerToolsService {
 		const hasCustomFields =
 			options?.toolName !== undefined ||
 			options?.description !== undefined ||
-			options?.draftSource !== undefined;
+			options?.draftSource !== undefined ||
+			options?.inputDescriptions !== undefined;
 		if (hasCustomFields && uniqueWorkflowIds.length > 1) {
 			throw new BadRequestError('Custom tool fields apply only when adding a single workflow.');
 		}
@@ -376,11 +394,15 @@ export class McpServerToolsService {
 			taken.add(toolName);
 			brokenByWorkflowId.set(workflowId, described.published === false ? 'not_published' : null);
 			const rawDescription = options?.description ?? described.description ?? '';
+			const toolData = options?.inputDescriptions
+				? addedInputSettings(options.inputDescriptions, inputNamesOf(described.inputSchema))
+				: undefined;
 			newTools.push({
 				workflowId,
 				toolName,
 				description: rawDescription.trim().slice(0, MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH),
 				...(options?.draftSource ? { draftSource: options.draftSource } : {}),
+				...(toolData ? { toolData } : {}),
 			});
 		}
 
@@ -549,8 +571,9 @@ export class McpServerToolsService {
 	}
 
 	/**
-	 * Drafts the name and description for a workflow in the add step, before saving the tool.
-	 * Accepts unpublished workflows that have a valid draft version.
+	 * Drafts the name, the description, and the input descriptions for a workflow in the add
+	 * step, before saving the tool. With `field`, only that field. Accepts unpublished workflows
+	 * that have a valid draft version.
 	 */
 	async draftWorkflowTool(
 		user: User,
@@ -604,7 +627,7 @@ export class McpServerToolsService {
 						},
 					}
 				: undefined,
-			[],
+			input.field ? [] : inputNamesOf(described.inputSchema),
 			{ serverId: server.id, workflowId: input.workflowId, track },
 		);
 		if (drafted.status === 'not_available') {
@@ -618,6 +641,9 @@ export class McpServerToolsService {
 		}
 		if (drafted.draft.description !== undefined) {
 			response.description = drafted.draft.description;
+		}
+		if (drafted.draft.inputDescriptions) {
+			response.inputDescriptions = drafted.draft.inputDescriptions;
 		}
 		track('drafted');
 		return response;

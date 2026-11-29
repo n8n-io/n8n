@@ -72,6 +72,8 @@ const nameInputRef = ref<InstanceType<typeof N8nInput> | null>(null);
 const toolName = ref('');
 const description = ref('');
 const draftSource = ref<McpServerToolDraftSource>('defaults');
+/** The input descriptions of the first draft. Step 2 does not show them; Add saves them. */
+const inputDescriptions = ref<Record<string, string>>({});
 const drafting = ref(false);
 const generating = ref<Set<WorkflowDraftField>>(new Set());
 const creatingWorkflow = ref(false);
@@ -209,6 +211,7 @@ async function openSetup(candidate: McpServerToolCandidate) {
 		.trim()
 		.slice(0, MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH);
 	draftSource.value = 'defaults';
+	inputDescriptions.value = {};
 	generating.value = new Set();
 
 	if (!props.canGenerate) {
@@ -228,6 +231,7 @@ async function openSetup(candidate: McpServerToolCandidate) {
 		if (drafted.status === 'drafted') {
 			if (drafted.toolName !== undefined) toolName.value = drafted.toolName;
 			if (drafted.description !== undefined) description.value = drafted.description;
+			if (drafted.inputDescriptions) inputDescriptions.value = drafted.inputDescriptions;
 			draftSource.value = 'ai';
 		}
 	} catch (error) {
@@ -350,6 +354,9 @@ async function onAdd() {
 				toolName: toolName.value,
 				description: description.value.trim(),
 				draftSource: draftSource.value,
+				...(Object.keys(inputDescriptions.value).length > 0
+					? { inputDescriptions: inputDescriptions.value }
+					: {}),
 			},
 		);
 		if (added) emit('added', added);

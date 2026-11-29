@@ -59,6 +59,9 @@ export class McpServerToolsController {
 				...(dto.toolName !== undefined ? { toolName: dto.toolName } : {}),
 				...(dto.description !== undefined ? { description: dto.description } : {}),
 				...(dto.draftSource !== undefined ? { draftSource: dto.draftSource } : {}),
+				...(dto.inputDescriptions !== undefined
+					? { inputDescriptions: dto.inputDescriptions }
+					: {}),
 			},
 		);
 	}

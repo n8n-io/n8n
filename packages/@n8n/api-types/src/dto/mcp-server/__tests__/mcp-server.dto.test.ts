@@ -61,6 +61,18 @@ describe('MCP server DTOs', () => {
 		expect(AddMcpServerToolsDto.safeParse({ workflowIds: [''] }).success).toBe(false);
 	});
 
+	it('accepts input descriptions of at most 1000 characters when adding a tool', () => {
+		const add = (description: string) =>
+			AddMcpServerToolsDto.safeParse({
+				workflowIds: ['wf-1'],
+				inputDescriptions: { campaignId: description },
+			});
+
+		expect(add('The ID of the campaign.').success).toBe(true);
+		expect(add('a'.repeat(1000)).success).toBe(true);
+		expect(add('a'.repeat(1001)).success).toBe(false);
+	});
+
 	it('accepts a server description of at most 2000 characters', () => {
 		expect(
 			CreateMcpServerDto.safeParse({

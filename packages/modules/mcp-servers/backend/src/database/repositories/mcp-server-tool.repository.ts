@@ -24,6 +24,7 @@ export type NewWorkflowTool = {
 	toolName: string;
 	description: string;
 	draftSource?: McpServerToolDraftSource;
+	toolData?: Record<string, unknown>;
 };
 
 export type McpServerToolFixtureRow = Partial<
@@ -117,7 +118,7 @@ export class McpServerToolRepository {
 					toolName: tool.toolName,
 					description: tool.description,
 					draftSource: tool.draftSource ?? 'defaults',
-					toolData: null,
+					toolData: tool.toolData ?? null,
 					position: start + index,
 				}),
 			);
