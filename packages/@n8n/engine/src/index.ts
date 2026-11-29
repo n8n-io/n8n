@@ -58,6 +58,8 @@ export type {
 
 export {
 	createResponseEmitter,
+	decodeBoundedWebhookResponse,
+	encodeBoundedWebhookResponse,
 	EXECUTION_CHANNEL_TOPICS,
 	MAX_FRAME_BYTES,
 	executionResponseSchema,
@@ -67,6 +69,8 @@ export {
 	responseExpectationSchema,
 } from './response-channel';
 export type {
+	BoundedWebhookRelayOptions,
+	BoundedWebhookResponseEnvelope,
 	ChunkMessage,
 	EndedMessage,
 	ExecutionChannelCodec,
@@ -84,6 +88,18 @@ export type {
 	UndeliverableMessage,
 	UnsubscribeFromExecutionChannel,
 } from './response-channel';
+
+export {
+	BoundedReconciliationGuard,
+	DEFAULT_RECONCILIATION_RETRY_POLICY,
+} from './reconciliation';
+export type {
+	DeadLetterErrorSummary,
+	DeadLetterRecord,
+	DeadLetterSink,
+	ReconciliationAttemptOutcome,
+	ReconciliationRetryPolicy,
+} from './reconciliation';
 
 export {
 	boundPayload,
