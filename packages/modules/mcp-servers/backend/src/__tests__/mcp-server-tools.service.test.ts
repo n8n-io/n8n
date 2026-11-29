@@ -529,6 +529,33 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 		});
 	});
 
+	it.each([undefined, 'description' as const])(
+		'leaves fixed inputs out of the prompt of the model (field %s)',
+		async (field) => {
+			const { service, tools, tool, textDrafts, workflows } = setupDraft({
+				inputs: { days: { mode: 'fixed', value: 30 } },
+			});
+			tools.updateInServer.mockResolvedValue(tool);
+			workflows.describe.mockResolvedValue({
+				callable: true,
+				name: 'Campaign',
+				description: null,
+				inputSchema: INPUT_SCHEMA,
+				nodeNames: [],
+			});
+			textDrafts.draft.mockResolvedValue({
+				status: 'drafted',
+				text: JSON.stringify({ toolName: 'get_campaign', description: 'Returns one campaign.' }),
+			});
+
+			await service.draftTool(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR, field);
+
+			const prompt = textDrafts.draft.mock.calls[0][1];
+			expect(prompt).toContain('campaign_id');
+			expect(prompt).not.toContain('days');
+		},
+	);
+
 	it('saves the name and the description when the input descriptions are broken', async () => {
 		const { draft, tools, tool, textDrafts, workflows } = setupDraft();
 		tools.updateInServer.mockResolvedValue(tool);

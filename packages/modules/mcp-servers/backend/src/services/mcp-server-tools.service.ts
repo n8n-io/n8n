@@ -39,6 +39,7 @@ import {
 } from '../ports/workflow-tool.port';
 import type { McpServerActor, McpServerToolDraftStatus } from '../utils/mcp-server-events';
 import {
+	applyInputSettings,
 	invalidFixedInputs,
 	isValidFixedInputValue,
 	readInputSettings,
@@ -534,9 +535,11 @@ export class McpServerToolsService {
 
 		const declaredInputs = inputNamesOf(described.inputSchema);
 		const settings = readInputSettings(tool.toolData);
+		// The model sees the inputs that AI clients see, so it does not describe a fixed input.
+		const clientInputSchema = applyInputSettings(described.inputSchema, settings);
 		const current = { toolName: tool.toolName, description: tool.description };
 		let request: ToolDraftRequest | undefined;
-		let inputNames = declaredInputs;
+		let inputNames = inputNamesOf(clientInputSchema);
 		if (field === 'inputDescription') {
 			const inputName = options?.inputName;
 			if (inputName === undefined || !declaredInputs.includes(inputName)) {
@@ -565,7 +568,7 @@ export class McpServerToolsService {
 			{
 				workflowName: described.name,
 				workflowDescription: described.description,
-				inputSchema: described.inputSchema,
+				inputSchema: clientInputSchema,
 				nodeNames: described.nodeNames,
 			},
 			request,
