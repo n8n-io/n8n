@@ -117,7 +117,14 @@ describe('WorkflowSettings read-only states', () => {
 		settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
 		settingsStore.settings.enterprise[EnterpriseEditionFeature.DataRedaction] = true;
 		settingsStore.settings.envFeatureFlags = { N8N_ENV_FEAT_DYNAMIC_CREDENTIALS: true };
-		settingsStore.moduleSettings = { mcp: { mcpAccessEnabled: true } };
+		settingsStore.moduleSettings = {
+			mcp: {
+				mcpAccessEnabled: true,
+				mcpManagedByEnv: false,
+				autoExposeNewWorkflows: false,
+				preferencesEnabled: false,
+			},
+		};
 
 		const rbacStore = useRBACStore();
 		rbacStore.addGlobalScope('credentialResolver:list');

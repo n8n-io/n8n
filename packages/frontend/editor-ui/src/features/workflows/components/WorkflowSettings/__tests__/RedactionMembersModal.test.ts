@@ -13,6 +13,7 @@ const MEMBERS: RoleProjectMembersResponse = {
 	members: [
 		{
 			userId: 'user-1',
+			kind: 'person',
 			firstName: 'Ada',
 			lastName: 'Lovelace',
 			email: 'ada@example.com',
@@ -20,6 +21,7 @@ const MEMBERS: RoleProjectMembersResponse = {
 		},
 		{
 			userId: 'user-2',
+			kind: 'person',
 			firstName: 'Grace',
 			lastName: 'Hopper',
 			email: 'grace@example.com',

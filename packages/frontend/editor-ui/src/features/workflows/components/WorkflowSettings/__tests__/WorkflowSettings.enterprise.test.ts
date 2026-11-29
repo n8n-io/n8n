@@ -320,7 +320,14 @@ describe('WorkflowSettings enterprise rows', () => {
 
 		function setupMcp(options: { moduleActive: boolean; accessEnabled: boolean }) {
 			context = setupWorkflowSettingsTest({ activeModules: options.moduleActive ? ['mcp'] : [] });
-			context.settingsStore.moduleSettings = { mcp: { mcpAccessEnabled: options.accessEnabled } };
+			context.settingsStore.moduleSettings = {
+				mcp: {
+					mcpAccessEnabled: options.accessEnabled,
+					mcpManagedByEnv: false,
+					autoExposeNewWorkflows: false,
+					preferencesEnabled: false,
+				},
+			};
 		}
 
 		// The row and the switch share one test id.
