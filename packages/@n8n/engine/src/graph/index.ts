@@ -1,5 +1,6 @@
-export { isBatchStepConfig } from './workflow-graph';
+export { isAgentStepConfig, isBatchStepConfig } from './workflow-graph';
 export type {
+	AgentStepConfig,
 	BatchStepConfig,
 	GraphEdge,
 	GraphNode,
