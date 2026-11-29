@@ -1,10 +1,10 @@
 import { KNOWLEDGE_COLLECTIONS_FLAG } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
-import { PostHogClient } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 
 import { NotFoundError } from '@n8n/errors';
 
+import { CliFeatureFlagService } from '@/services/feature-flag.service';
 import { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
 import { KnowledgeConfig } from './knowledge.config';
@@ -19,7 +19,7 @@ export class KnowledgeAvailabilityService {
 	constructor(
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly sandboxSettingsService: SandboxSettingsService,
-		private readonly postHogClient: PostHogClient,
+		private readonly featureFlags: CliFeatureFlagService,
 		private readonly knowledgeConfig: KnowledgeConfig,
 	) {}
 
@@ -51,7 +51,7 @@ export class KnowledgeAvailabilityService {
 
 		return (
 			this.knowledgeConfig.collectionsEnabled ||
-			(await this.postHogClient.getFeatureFlagForInstance(KNOWLEDGE_COLLECTIONS_FLAG)) === true
+			(await this.featureFlags.isEnabled(KNOWLEDGE_COLLECTIONS_FLAG))
 		);
 	}
 

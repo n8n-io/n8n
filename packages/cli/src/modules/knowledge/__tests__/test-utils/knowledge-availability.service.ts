@@ -1,8 +1,8 @@
 import { KNOWLEDGE_COLLECTIONS_FLAG } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
-import type { PostHogClient } from '@n8n/backend-services';
 import { mock } from 'vitest-mock-extended';
 
+import type { CliFeatureFlagService } from '@/services/feature-flag.service';
 import type { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
 import { KnowledgeAvailabilityService } from '../../knowledge-availability.service';
@@ -21,7 +21,7 @@ export function makeKnowledgeAvailabilityService({
 }: {
 	isSandboxEnabled?: boolean;
 	isKnowledgeActive?: boolean;
-	/** What PostHog answers for the collections flag. */
+	/** What the feature flag resolver answers for the collections flag. */
 	collectionsFlag?: boolean | string;
 	/** The value of `N8N_KNOWLEDGE_COLLECTIONS_ENABLED`. */
 	collectionsOverride?: boolean;
@@ -29,9 +29,9 @@ export function makeKnowledgeAvailabilityService({
 	return new KnowledgeAvailabilityService(
 		mock<ModuleRegistry>({ isActive: (name) => name === 'knowledge' && isKnowledgeActive }),
 		mock<SandboxSettingsService>({ isAgentSandboxEnabled: () => isSandboxEnabled }),
-		mock<PostHogClient>({
-			getFeatureFlagForInstance: async (flag) =>
-				flag === KNOWLEDGE_COLLECTIONS_FLAG ? collectionsFlag : undefined,
+		mock<CliFeatureFlagService>({
+			isEnabled: async (flag) =>
+				flag === KNOWLEDGE_COLLECTIONS_FLAG ? collectionsFlag === true : false,
 		}),
 		mock<KnowledgeConfig>({ collectionsEnabled: collectionsOverride }),
 	);
