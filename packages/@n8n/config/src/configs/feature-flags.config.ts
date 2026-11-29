@@ -57,4 +57,20 @@ export class FeatureFlagConfig {
 	 */
 	@Env('N8N_FEATURE_FLAG_OVERRIDES', flagOverridesSchema)
 	override: FlagOverridesSchema = {};
+
+	/** Optional local JSON file path for air-gapped or offline feature flag snapshots. */
+	@Env('N8N_FEATURE_FLAG_SNAPSHOT_PATH')
+	snapshotPath: string = '';
+
+	/** Optional HTTPS URL for an immutable R2/CDN feature flag snapshot (ETag conditional fetch). */
+	@Env('N8N_FEATURE_FLAG_SNAPSHOT_URL')
+	snapshotUrl: string = '';
+
+	/** Maximum accepted byte size for a local or remote feature flag snapshot (default 256 KiB). */
+	@Env('N8N_FEATURE_FLAG_SNAPSHOT_MAX_BYTES')
+	snapshotMaxBytes: number = 262_144;
+
+	/** Refresh interval in milliseconds for remote snapshot ETag revalidation (default 30 minutes). */
+	@Env('N8N_FEATURE_FLAG_SNAPSHOT_REFRESH_INTERVAL_MS')
+	snapshotRefreshIntervalMs: number = 30 * 60 * 1000;
 }
