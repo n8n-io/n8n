@@ -1213,7 +1213,7 @@ describe('WorkflowSettingsVue', () => {
 		it('should not show warning when binary mode does not change', async () => {
 			workflowDocumentStore.setSettings({ executionOrder: 'v0', binaryMode: 'separate' });
 
-			const { getByTestId } = createComponent({ pinia });
+			const { getByTestId, getByRole } = createComponent({ pinia });
 			await flushPromises();
 
 			toast.showMessage.mockClear();
@@ -1222,25 +1222,29 @@ describe('WorkflowSettingsVue', () => {
 				getByTestId('workflow-settings-execution-order'),
 			);
 			await userEvent.click(dropdownItems[1]);
-
-			await new Promise((resolve) => setTimeout(resolve, 100));
-
-			expect(toast.showMessage).not.toHaveBeenCalled();
-		});
-
-		it('should default to v1 execution order when not set', async () => {
-			workflowDocumentStore.setSettings({
-				executionOrder: 'v1',
-			});
-
-			const { getByTestId } = createComponent({ pinia });
+			await userEvent.click(getByRole('button', { name: 'Save' }));
 			await flushPromises();
 
-			const dropdownItems = await getDropdownItems(
-				getByTestId('workflow-settings-execution-order'),
-			);
+			expect(toast.showMessage).toHaveBeenCalledTimes(1);
+			expect(toast.showMessage).toHaveBeenCalledWith({
+				title: 'Workflow settings saved',
+				type: 'success',
+			});
+		});
 
-			expect(dropdownItems[1]).toHaveTextContent('v1');
+		it('should keep the v1 execution order of a new workflow', async () => {
+			const { getByRole } = createComponent({ pinia });
+			await flushPromises();
+
+			await userEvent.click(getByRole('button', { name: 'Save' }));
+			await flushPromises();
+
+			expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.objectContaining({
+					settings: expect.objectContaining({ executionOrder: 'v1' }),
+				}),
+			);
 		});
 
 		it('should disable execution order dropdown when environment is read-only', async () => {

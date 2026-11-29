@@ -1837,6 +1837,7 @@ onBeforeUnmount(() => {
 								:disabled="readOnlyEnv || !workflowPermissions.update"
 								:model-value="timeoutHMS.hours"
 								:min="0"
+								data-test-id="workflow-settings-timeout-hours"
 								@update:model-value="(value: string) => setTheTimeout('hours', value)"
 							>
 								<template #append>{{ i18n.baseText('workflowSettings.hours') }}</template>
@@ -1847,6 +1848,7 @@ onBeforeUnmount(() => {
 								:disabled="readOnlyEnv || !workflowPermissions.update"
 								:model-value="timeoutHMS.minutes"
 								:min="0"
+								data-test-id="workflow-settings-timeout-minutes"
 								:max="60"
 								@update:model-value="(value: string) => setTheTimeout('minutes', value)"
 							>
@@ -1858,6 +1860,7 @@ onBeforeUnmount(() => {
 								:disabled="readOnlyEnv || !workflowPermissions.update"
 								:model-value="timeoutHMS.seconds"
 								:min="0"
+								data-test-id="workflow-settings-timeout-seconds"
 								:max="60"
 								@update:model-value="(value: string) => setTheTimeout('seconds', value)"
 							>
