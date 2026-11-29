@@ -1,4 +1,5 @@
 import {
+	isValidFixedInputValue,
 	mcpServerToolStoredInputSettingsSchema,
 	type McpServerToolField,
 	type McpServerToolFieldType,
@@ -47,33 +48,6 @@ export function readInputSettings(toolData: unknown): InputSettings {
 /** The new `toolData` with these input settings. */
 export function writeInputSettings(settings: InputSettings): WorkflowToolData {
 	return { inputs: Object.fromEntries(settings) };
-}
-
-function hasOnlyFiniteJsonValues(value: unknown): boolean {
-	if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
-	if (typeof value === 'number') return Number.isFinite(value);
-	if (Array.isArray(value)) return value.every(hasOnlyFiniteJsonValues);
-	if (isRecord(value)) return Object.values(value).every(hasOnlyFiniteJsonValues);
-	return false;
-}
-
-/** Whether a fixed value matches the declared trigger input type. `null` is allowed for any type. */
-export function isValidFixedInputValue(value: unknown, type: McpServerToolFieldType): boolean {
-	if (value === null) return true;
-	switch (type) {
-		case 'string':
-			return typeof value === 'string';
-		case 'number':
-			return typeof value === 'number' && Number.isFinite(value);
-		case 'boolean':
-			return typeof value === 'boolean';
-		case 'array':
-			return Array.isArray(value) && value.every(hasOnlyFiniteJsonValues);
-		case 'object':
-			return isRecord(value) && Object.values(value).every(hasOnlyFiniteJsonValues);
-		case 'any':
-			return hasOnlyFiniteJsonValues(value);
-	}
 }
 
 function toFieldType(type: unknown): McpServerToolFieldType | null {

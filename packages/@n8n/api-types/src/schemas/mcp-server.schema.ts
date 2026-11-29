@@ -338,6 +338,40 @@ export const mcpServerToolFieldTypeSchema = z.enum([
 ]);
 export type McpServerToolFieldType = z.infer<typeof mcpServerToolFieldTypeSchema>;
 
+function hasOnlyFiniteJsonValues(value: unknown): boolean {
+	if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+	if (typeof value === 'number') return Number.isFinite(value);
+	if (Array.isArray(value)) return value.every(hasOnlyFiniteJsonValues);
+	if (isRecord(value)) return Object.values(value).every(hasOnlyFiniteJsonValues);
+	return false;
+}
+
+/**
+ * Whether a fixed value matches the declared trigger input type. `null` is allowed for any type.
+ * Numbers must be finite at every depth, because JSON has no `Infinity` and `NaN`. The editor
+ * and the API both use this check.
+ */
+export function isValidFixedInputValue(
+	value: unknown,
+	type: McpServerToolFieldType,
+): value is McpServerToolFixedInputValue {
+	if (value === null) return true;
+	switch (type) {
+		case 'string':
+			return typeof value === 'string';
+		case 'number':
+			return typeof value === 'number' && Number.isFinite(value);
+		case 'boolean':
+			return typeof value === 'boolean';
+		case 'array':
+			return Array.isArray(value) && value.every(hasOnlyFiniteJsonValues);
+		case 'object':
+			return isRecord(value) && Object.values(value).every(hasOnlyFiniteJsonValues);
+		case 'any':
+			return hasOnlyFiniteJsonValues(value);
+	}
+}
+
 export const mcpServerToolFieldSchema = z.object({
 	name: z.string(),
 	type: mcpServerToolFieldTypeSchema,

@@ -1,9 +1,10 @@
-import type {
-	McpServerToolAiInputSettings,
-	McpServerToolFieldType,
-	McpServerToolFixedInputValue,
-	McpServerToolInputField,
-	McpServerToolInputSettings,
+import {
+	isValidFixedInputValue,
+	type McpServerToolAiInputSettings,
+	type McpServerToolFieldType,
+	type McpServerToolFixedInputValue,
+	type McpServerToolInputField,
+	type McpServerToolInputSettings,
 } from '@n8n/api-types';
 
 export const DEFAULT_AI_INPUT_SETTINGS: McpServerToolAiInputSettings = {
@@ -15,22 +16,6 @@ export const DEFAULT_AI_INPUT_SETTINGS: McpServerToolAiInputSettings = {
 export type ParsedFixedInputValue =
 	| { ok: true; value: McpServerToolFixedInputValue }
 	| { ok: false };
-
-function isJsonValue(value: unknown): value is McpServerToolFixedInputValue {
-	if (value === null || typeof value === 'string' || typeof value === 'boolean') {
-		return true;
-	}
-	if (typeof value === 'number') {
-		return Number.isFinite(value);
-	}
-	if (Array.isArray(value)) {
-		return value.every(isJsonValue);
-	}
-	if (typeof value === 'object') {
-		return Object.values(value).every(isJsonValue);
-	}
-	return false;
-}
 
 /** Initial fixed value when a builder switches an input from AI to Fixed. */
 export function defaultFixedInputValue(type: McpServerToolFieldType): McpServerToolFixedInputValue {
@@ -85,39 +70,18 @@ export function parseFixedInputValue(
 			if (lower === 'false') return { ok: true, value: false };
 			return { ok: false };
 		}
-		case 'array': {
-			try {
-				const parsed: unknown = JSON.parse(trimmed);
-				if (Array.isArray(parsed) && isJsonValue(parsed)) return { ok: true, value: parsed };
-			} catch {
-				return { ok: false };
-			}
-			return { ok: false };
-		}
-		case 'object': {
-			try {
-				const parsed: unknown = JSON.parse(trimmed);
-				if (
-					typeof parsed === 'object' &&
-					parsed !== null &&
-					!Array.isArray(parsed) &&
-					isJsonValue(parsed)
-				) {
-					return { ok: true, value: parsed };
-				}
-			} catch {
-				return { ok: false };
-			}
-			return { ok: false };
-		}
+		case 'array':
+		case 'object':
 		case 'any': {
+			let parsed: unknown;
 			try {
-				const parsed: unknown = JSON.parse(trimmed);
-				if (isJsonValue(parsed)) return { ok: true, value: parsed };
+				parsed = JSON.parse(trimmed);
 			} catch {
 				return { ok: false };
 			}
-			return { ok: false };
+			// An array or an object input takes `null` only from an empty field.
+			if (parsed === null && type !== 'any') return { ok: false };
+			return isValidFixedInputValue(parsed, type) ? { ok: true, value: parsed } : { ok: false };
 		}
 	}
 }

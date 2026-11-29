@@ -1,4 +1,5 @@
 import {
+	isValidFixedInputValue,
 	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
 	mcpServerSchema,
 	type McpServerToolBrokenReason,
@@ -41,7 +42,6 @@ import type { McpServerActor, McpServerToolDraftStatus } from '../utils/mcp-serv
 import {
 	applyInputSettings,
 	invalidFixedInputs,
-	isValidFixedInputValue,
 	readInputSettings,
 	withInputSettings,
 	writeInputSettings,
