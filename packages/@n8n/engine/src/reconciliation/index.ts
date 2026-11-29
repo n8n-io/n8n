@@ -11,4 +11,15 @@ export {
 	DEFAULT_RECONCILIATION_INTERVAL_MS,
 	ReconciliationSweeper,
 } from './reconciliation-sweeper';
+export {
+	BoundedReconciliationGuard,
+	DEFAULT_RECONCILIATION_RETRY_POLICY,
+} from './reconciliation-dlq';
+export type {
+	DeadLetterErrorSummary,
+	DeadLetterRecord,
+	DeadLetterSink,
+	ReconciliationAttemptOutcome,
+	ReconciliationRetryPolicy,
+} from './reconciliation-dlq';
 export type { Detector, Finding, Repair, Repairs } from './reconciliation.types';
