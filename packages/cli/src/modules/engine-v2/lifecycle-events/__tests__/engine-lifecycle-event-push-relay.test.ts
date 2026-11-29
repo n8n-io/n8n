@@ -621,5 +621,30 @@ describe('EngineLifecycleEventPushRelay', () => {
 				main: [[{ json: { secret: '[REDACTED]' } }]],
 			});
 		});
+
+		it('filters ephemeral step:stream-chunk through onBeforeStreamChunkPush fail-closed', async () => {
+			pushHooks.onBeforeStreamChunkPush(async (_ctx, chunk) => ({
+				action: 'redact',
+				chunk: chunk.replace('canary', '[REDACTED]'),
+			}));
+
+			register();
+			const session = registry.get(EXECUTION_ID)!;
+			const emitted: string[] = [];
+
+			relay.relayStreamChunk(
+				{
+					executionId: EXECUTION_ID,
+					stepId: 'step-1',
+					nodeName: 'AI Agent',
+					round: 1,
+					chunk: 'token=canary',
+				},
+				(chunk) => emitted.push(chunk),
+			);
+			await session.relayQueue;
+
+			expect(emitted).toEqual(['token=[REDACTED]']);
+		});
 	});
 });

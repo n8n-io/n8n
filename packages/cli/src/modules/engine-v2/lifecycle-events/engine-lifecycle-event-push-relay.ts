@@ -63,6 +63,46 @@ export class EngineLifecycleEventPushRelay {
 		}
 	}
 
+	/**
+	 * Relays an ephemeral `step:stream-chunk` through fail-closed {@link ExecutionPushHooksV2}
+	 * on the session's serialized `relayQueue`. Never persisted to Postgres.
+	 */
+	relayStreamChunk(
+		event: {
+			executionId: string;
+			stepId: string;
+			nodeName: string;
+			round?: number;
+			chunk: string;
+		},
+		onFilteredChunk: (filteredChunk: string, session: EngineV2PushSession) => void,
+	): void {
+		const session = this.registry.get(event.executionId);
+		if (!session) return;
+
+		if (!this.pushHooks.hasStreamChunkHandlers && session.pendingAsyncTasks === 0) {
+			onFilteredChunk(event.chunk, session);
+			return;
+		}
+
+		this.enqueueAsync(session, async () => {
+			const decision = await this.pushHooks.runBeforeStreamChunkPush(
+				{
+					executionId: event.executionId,
+					workflowId: session.workflowId,
+					stepId: event.stepId,
+					nodeName: event.nodeName,
+					round: event.round,
+					viewerUserId: session.userId,
+					securityContext: session.securityContext,
+				},
+				event.chunk,
+			);
+			if (decision.action === 'drop') return;
+			onFilteredChunk(decision.chunk, session);
+		});
+	}
+
 	private relayOne(update: LifecycleEvent, session: EngineV2PushSession): void {
 		switch (update.type) {
 			case 'execution:started':
