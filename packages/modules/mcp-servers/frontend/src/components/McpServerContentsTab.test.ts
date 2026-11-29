@@ -840,10 +840,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.click(getByTestId('mcp-workflow-picker-create'));
 
 			await waitFor(() =>
-				expect(createSampleSubworkflow).toHaveBeenCalledWith({
-					projectId: PROJECT_ID,
-					existingNames: [],
-				}),
+				expect(createSampleSubworkflow).toHaveBeenCalledWith({ projectId: PROJECT_ID }),
 			);
 			expect(openSpy).toHaveBeenCalledWith(
 				'/workflow/wf-created/trigger-node-1',

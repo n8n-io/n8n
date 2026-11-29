@@ -258,10 +258,7 @@ async function onCreateWorkflow() {
 	creatingWorkflow.value = true;
 	const session = setupSession;
 	try {
-		const created = await createSubworkflow({
-			projectId: props.projectId,
-			existingNames: props.candidates.map((candidate) => candidate.name),
-		});
+		const created = await createSubworkflow({ projectId: props.projectId });
 		const candidate: McpServerToolCandidate = {
 			workflowId: created.id,
 			name: created.name,

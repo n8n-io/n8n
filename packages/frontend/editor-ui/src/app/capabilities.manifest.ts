@@ -205,29 +205,10 @@ const typeDescriptions = {
 		useCredentialsStore().getCredentialTypeByName(name)?.displayName,
 };
 
-const createSampleSubworkflow: CreateSampleSubworkflow = async ({
-	projectId,
-	existingNames = [],
-}) => {
-	const [
-		{ useWorkflowsStore },
-		{ SAMPLE_SUBWORKFLOW_TRIGGER_ID, SAMPLE_SUBWORKFLOW_WORKFLOW },
-		{ DEFAULT_NEW_WORKFLOW_NAME },
-	] = await Promise.all([
-		import('@/app/stores/workflows.store'),
-		import('@/app/constants/samples'),
-		import('@/app/constants/workflows'),
-	]);
-	const takenNames = new Set(existingNames);
-	let suffix = 1;
-	while (takenNames.has(`${DEFAULT_NEW_WORKFLOW_NAME} ${suffix}`)) {
-		suffix += 1;
-	}
-	const workflow = await useWorkflowsStore().createNewWorkflow({
-		...SAMPLE_SUBWORKFLOW_WORKFLOW,
-		name: `${DEFAULT_NEW_WORKFLOW_NAME} ${suffix}`,
-		projectId,
-	});
+const createSampleSubworkflow: CreateSampleSubworkflow = async ({ projectId }) => {
+	const [{ createSampleSubworkflowInProject }, { SAMPLE_SUBWORKFLOW_TRIGGER_ID }] =
+		await Promise.all([import('@/app/utils/sampleSubworkflow'), import('@/app/constants/samples')]);
+	const workflow = await createSampleSubworkflowInProject(projectId);
 	return {
 		id: workflow.id,
 		name: workflow.name,

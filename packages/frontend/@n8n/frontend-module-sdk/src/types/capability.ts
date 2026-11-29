@@ -247,8 +247,6 @@ export interface AppAssistantHandoff {
 
 export interface CreateSampleSubworkflowInput {
 	projectId: string;
-	/** Existing workflow names in the project, used to pick the next default name. */
-	existingNames?: string[];
 }
 
 export interface CreatedSampleSubworkflow {

@@ -59,6 +59,12 @@ vi.mock(
 	}),
 );
 
+const { getNewWorkflowData } = vi.hoisted(() => ({ getNewWorkflowData: vi.fn() }));
+vi.mock('@/app/api/workflows', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/app/api/workflows')>()),
+	getNewWorkflowData,
+}));
+
 vi.mock('@/app/stores/workflowDocument.store', () => ({
 	useExistingWorkflowDocumentStore: vi.fn((id: string) => openDocumentStores.get(id)),
 	createWorkflowDocumentId: (id: string) => id,
@@ -484,54 +490,37 @@ describe('registerShellCapabilities', () => {
 	});
 
 	describe('createSampleSubworkflow', () => {
-		it('creates a workflow from the sample sub-workflow with the next sequential default name', async () => {
+		it('creates a workflow from the sample sub-workflow with the name that the server picks', async () => {
 			registerShellCapabilities();
 			const { useWorkflowsStore } = await import('@/app/stores/workflows.store');
 			const { SAMPLE_SUBWORKFLOW_TRIGGER_ID, SAMPLE_SUBWORKFLOW_WORKFLOW } = await import(
 				'@/app/constants/samples'
 			);
+			getNewWorkflowData.mockResolvedValue({ name: 'My workflow 4', settings: {} });
 			const workflowsStore = mockedStore(useWorkflowsStore);
 			workflowsStore.createNewWorkflow.mockResolvedValue({
 				id: 'wf-new',
-				name: 'My workflow 3',
+				name: 'My workflow 4',
 			} as Awaited<ReturnType<typeof workflowsStore.createNewWorkflow>>);
 
 			const created = await capabilityRegistry.use(capabilities.createSampleSubworkflow)({
 				projectId: 'project-1',
-				existingNames: ['My workflow 1', 'My workflow 2', 'Other'],
 			});
 
+			expect(getNewWorkflowData).toHaveBeenCalledWith(
+				expect.anything(),
+				'My workflow',
+				'project-1',
+			);
 			expect(workflowsStore.createNewWorkflow).toHaveBeenCalledWith({
 				...SAMPLE_SUBWORKFLOW_WORKFLOW,
-				name: 'My workflow 3',
+				name: 'My workflow 4',
 				projectId: 'project-1',
 			});
 			expect(created).toEqual({
 				id: 'wf-new',
-				name: 'My workflow 3',
+				name: 'My workflow 4',
 				triggerNodeId: SAMPLE_SUBWORKFLOW_TRIGGER_ID,
-			});
-		});
-
-		it('picks the first unused suffix when existing workflow names have gaps', async () => {
-			registerShellCapabilities();
-			const { useWorkflowsStore } = await import('@/app/stores/workflows.store');
-			const { SAMPLE_SUBWORKFLOW_WORKFLOW } = await import('@/app/constants/samples');
-			const workflowsStore = mockedStore(useWorkflowsStore);
-			workflowsStore.createNewWorkflow.mockResolvedValue({
-				id: 'wf-gap',
-				name: 'My workflow 2',
-			} as Awaited<ReturnType<typeof workflowsStore.createNewWorkflow>>);
-
-			await capabilityRegistry.use(capabilities.createSampleSubworkflow)({
-				projectId: 'project-1',
-				existingNames: ['My workflow 1', 'My workflow 3'],
-			});
-
-			expect(workflowsStore.createNewWorkflow).toHaveBeenCalledWith({
-				...SAMPLE_SUBWORKFLOW_WORKFLOW,
-				name: 'My workflow 2',
-				projectId: 'project-1',
 			});
 		});
 	});
