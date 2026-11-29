@@ -344,9 +344,74 @@ describe('CallableWorkflowRunner', () => {
 				},
 			);
 		});
+
+		it('refuses a valid unpublished draft without allowDraft', async () => {
+			const { runner, loader } = setup();
+			loader.loadWorkflow
+				.mockRejectedValueOnce(
+					new CallableWorkflowUnavailableError('not_published', 'not published'),
+				)
+				.mockResolvedValueOnce(makeWorkflow());
+
+			await expect(runner.describe(PROJECT_ID, WORKFLOW_ID)).resolves.toEqual({
+				callable: false,
+				reason: 'not_published',
+			});
+		});
+
+		it('still refuses an unpublished draft with a node that cannot run as a tool when allowDraft is set', async () => {
+			const { runner, loader } = setup();
+			const form = { ...setNode, name: 'Form', type: 'n8n-nodes-base.form' };
+			loader.loadWorkflow
+				.mockRejectedValueOnce(
+					new CallableWorkflowUnavailableError('not_published', 'not published'),
+				)
+				.mockResolvedValueOnce(
+					makeWorkflow({
+						nodes: [trigger, form],
+						connections: { Start: { main: [[{ node: 'Form', type: 'main', index: 0 }]] } },
+					}),
+				);
+
+			await expect(runner.describe(PROJECT_ID, WORKFLOW_ID, { allowDraft: true })).resolves.toEqual(
+				{ callable: false, reason: 'incompatible_nodes' },
+			);
+		});
+
+		it('still refuses an unpublished draft that the sub-workflow policy denies when allowDraft is set, without the denial log', async () => {
+			const { runner, loader, policyChecker } = setup();
+			const draft = makeWorkflow();
+			loader.loadWorkflow
+				.mockRejectedValueOnce(
+					new CallableWorkflowUnavailableError('not_published', 'not published'),
+				)
+				.mockResolvedValueOnce(draft);
+			policyChecker.isCallableByProject.mockResolvedValue(false);
+
+			await expect(runner.describe(PROJECT_ID, WORKFLOW_ID, { allowDraft: true })).resolves.toEqual(
+				{ callable: false, reason: 'not_callable' },
+			);
+			expect(policyChecker.isCallableByProject).toHaveBeenCalledWith(draft, PROJECT_ID);
+			expect(policyChecker.checkForProject).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('run', () => {
+		it('refuses to run a valid unpublished draft and starts nothing', async () => {
+			const ctx = setup();
+			ctx.loader.loadWorkflow
+				.mockRejectedValueOnce(
+					new CallableWorkflowUnavailableError('not_published', 'not published'),
+				)
+				.mockResolvedValueOnce(makeWorkflow());
+
+			await expect(ctx.runner.run(PROJECT_ID, WORKFLOW_ID, {}, WAIT)).resolves.toEqual({
+				status: 'refused',
+				reason: 'not_published',
+			});
+			expect(ctx.workflowRunner.run).not.toHaveBeenCalled();
+		});
+
 		it('gives the reason and starts nothing when the workflow cannot be a tool', async () => {
 			const ctx = setup();
 			ctx.loader.loadWorkflow.mockResolvedValue(null);
