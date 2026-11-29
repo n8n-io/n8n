@@ -213,3 +213,4 @@ export { ProjectNotFoundError } from './errors/project-not-found.error';
 
 export { ExecutionRetentionService } from './services/execution-retention.service';
 export * from './feature-flags';
+export * from './telemetry-spine';
