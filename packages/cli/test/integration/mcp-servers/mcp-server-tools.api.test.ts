@@ -393,6 +393,20 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools', () => {
 			.expect(400);
 	});
 
+	it('refuses an unpublished workflow of another project with custom tool text, and saves nothing', async () => {
+		const serverId = await createServer();
+		const other = await createTeamProject('Other');
+		const elsewhere = await createWorkflow({ name: 'Elsewhere', nodes: [TRIGGER] }, other);
+
+		await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [elsewhere.id], toolName: 'elsewhere', draftSource: 'ai' })
+			.expect(400);
+
+		expect(await findMcpServerTools(serverId)).toEqual([]);
+	});
+
 	it('saves one tool when the same workflow comes twice', async () => {
 		const serverId = await createServer();
 		const workflow = await createToolWorkflow('Get campaign numbers');
@@ -801,6 +815,7 @@ describe('access', () => {
 		['add', (s) => ['post', `${base(s)}/tools`, { workflowIds: ['x'] }]],
 		['edit', (s, t) => ['patch', `${base(s)}/tools/${t}`, { description: 'x' }]],
 		['draft', (s, t) => ['post', `${base(s)}/tools/${t}/draft`, {}]],
+		['tool-draft', (s) => ['post', `${base(s)}/tool-draft`, { workflowId: 'x' }]],
 		['remove', (s, t) => ['delete', `${base(s)}/tools/${t}`]],
 	];
 
