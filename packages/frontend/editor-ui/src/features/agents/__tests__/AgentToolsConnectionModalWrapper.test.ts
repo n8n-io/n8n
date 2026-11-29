@@ -366,7 +366,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		};
 		workflowsListStore.searchWorkflows = vi.fn().mockResolvedValue([]);
 		workflowsStore.createNewWorkflow.mockReset();
-		vi.mocked(getNewWorkflowData).mockResolvedValue({ name: 'My workflow', settings: {} });
+		vi.mocked(getNewWorkflowData).mockResolvedValue({ name: 'My workflow' });
 		mockedStore(useUsersStore).isAdminOrOwner = true;
 
 		uiStore.modalStateById = {
@@ -987,7 +987,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			const existingTool = toolRef(WIKIPEDIA.name);
 			const onConfirm = vi.fn();
 			// The server picks the next free default name.
-			vi.mocked(getNewWorkflowData).mockResolvedValueOnce({ name: 'My workflow 1', settings: {} });
+			vi.mocked(getNewWorkflowData).mockResolvedValueOnce({ name: 'My workflow 1' });
 			workflowsStore.createNewWorkflow.mockResolvedValueOnce({
 				...WORKFLOW,
 				id: 'new-workflow-id',

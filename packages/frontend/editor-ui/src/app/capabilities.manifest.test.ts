@@ -496,7 +496,7 @@ describe('registerShellCapabilities', () => {
 			const { SAMPLE_SUBWORKFLOW_TRIGGER_ID, SAMPLE_SUBWORKFLOW_WORKFLOW } = await import(
 				'@/app/constants/samples'
 			);
-			getNewWorkflowData.mockResolvedValue({ name: 'My workflow 4', settings: {} });
+			getNewWorkflowData.mockResolvedValue({ name: 'My workflow 4' });
 			const workflowsStore = mockedStore(useWorkflowsStore);
 			workflowsStore.createNewWorkflow.mockResolvedValue({
 				id: 'wf-new',
