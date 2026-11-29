@@ -109,6 +109,8 @@ let workflowRunner: WorkflowRunner;
 let workflowExecutionService: WorkflowExecutionService;
 // Stands in for a registered hook, so a refusal can prove it stopped the run before the hook.
 const preExecuteHook = vi.fn<() => void>();
+// A row that is saved and then deleted still ends at zero rows, so watch the save itself.
+let addExecution: ReturnType<typeof vi.spyOn<ActiveExecutions, 'add'>>;
 
 beforeAll(async () => {
 	// The allowed cases would pass with an unregistered check, so prove that it is registered.
@@ -149,6 +151,7 @@ beforeEach(async () => {
 	vi.spyOn(externalHooks, 'run').mockImplementation(async (name) => {
 		if (name === 'workflow.preExecute') preExecuteHook();
 	});
+	addExecution = vi.spyOn(Container.get(ActiveExecutions), 'add');
 });
 
 afterEach(() => {
@@ -239,6 +242,7 @@ async function expectNoRun(workflowId: string) {
 	expect(await executionRepository.countBy({ workflowId })).toBe(0);
 	expect((await claimAllLedgerRows()).filter((row) => row.entityId === workflowId)).toEqual([]);
 	expect(preExecuteHook).not.toHaveBeenCalled();
+	expect(addExecution).not.toHaveBeenCalled();
 }
 
 const contextFor = (workflowId: string) =>
@@ -389,6 +393,7 @@ describe('retry', () => {
 		await waitForStatus({ id: executionId }, ['error']);
 		await claimAllLedgerRows();
 		preExecuteHook.mockClear();
+		addExecution.mockClear();
 		seenContexts.length = 0;
 		deniedWorkflowIds.add(workflow.id);
 
@@ -399,6 +404,7 @@ describe('retry', () => {
 		expect(await executionRepository.countBy({ workflowId })).toBe(1);
 		expect(await claimAllLedgerRows()).toEqual([]);
 		expect(preExecuteHook).not.toHaveBeenCalled();
+		expect(addExecution).not.toHaveBeenCalled();
 		expect(contextFor(workflowId)?.mode).toBe('retry');
 	};
 
@@ -421,7 +427,17 @@ describe('retry', () => {
 
 describe('sub-workflow', () => {
 	test('refuses the child, stores no child run and fails the parent', async () => {
-		const child = await createDeniedWorkflow('Child', createSubWorkflowFixture());
+		// A team project, so a check that got the parent's project would fail.
+		const childProject = await createTeamProject('Child project', owner);
+		const child = await createWorkflow(
+			{
+				name: 'Child',
+				...createSubWorkflowFixture(),
+				settings: { callerPolicy: 'any' },
+			} as unknown as IWorkflowDb,
+			childProject,
+		);
+		deniedWorkflowIds.add(child.id);
 		const parent = await createOwnedWorkflow('Parent', createParentWorkflowFixture(child.id));
 
 		const response = await authOwnerAgent
@@ -433,6 +449,7 @@ describe('sub-workflow', () => {
 		const parentExecution = await waitForStatus({ id: parentExecutionId }, ['error', 'success']);
 
 		expect(parentExecution.status).toBe('error');
+		expect(contextFor(child.id)).toMatchObject({ projectId: childProject.id, mode: 'integrated' });
 		expect(await executionRepository.countBy({ workflowId: child.id })).toBe(0);
 		expect((await claimAllLedgerRows()).filter((row) => row.entityId === child.id)).toEqual([]);
 		// The hook ran for the parent only.
