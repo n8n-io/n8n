@@ -124,12 +124,15 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
 		providerTools: [],
 		attachments: NO_ATTACHMENTS,
 	},
+	// Mistral chat models (Large 4, Medium 3.5, Small 4) accept images; @ai-sdk/mistral
+	// maps image parts to image_url. PDF stays off until base64 document_url is verified
+	// on the chat endpoint — a rejected part would break every later call in the session.
 	mistral: {
 		thinking: false,
 		promptCaching: false,
 		webSearch: false,
 		providerTools: [],
-		attachments: NO_ATTACHMENTS,
+		attachments: { image: true, pdf: false, audio: false },
 	},
 	openrouter: {
 		thinking: false,
