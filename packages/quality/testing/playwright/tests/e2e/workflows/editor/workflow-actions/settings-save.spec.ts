@@ -15,7 +15,9 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Context' }],
 	},
 	() => {
-		test('should store each setting and show it again after a reload', async ({ n8n }) => {
+		test('should store the core settings and the caller policy, and show them again after a reload', async ({
+			n8n,
+		}) => {
 			const errorWorkflowName = `Error handler ${nanoid()}`;
 			const errorWorkflow = await n8n.api.workflows.createWorkflow({
 				name: errorWorkflowName,
@@ -47,6 +49,8 @@ test.describe(
 			await modal.getTimeoutSwitch().click();
 			await modal.setTimeout({ hours: 0, minutes: 5, seconds: 30 });
 			await modal.getTimeSavedInput().fill('15');
+			// The field stores the value when it loses focus.
+			await modal.getTimeSavedInput().blur();
 			await modal.clickSave();
 			await expect(modal.getModal()).toBeHidden();
 

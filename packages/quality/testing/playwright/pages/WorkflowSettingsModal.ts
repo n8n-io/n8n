@@ -121,7 +121,10 @@ export class WorkflowSettingsModal extends BasePage {
 	async selectTimezone(name: string): Promise<void> {
 		await this.getTimezoneField().click();
 		await this.getSelectInput(this.getTimezoneField()).fill(name);
-		await this.getVisiblePopoverOption(name).first().click();
+		// An exact match does not select the "Default - <timezone>" option.
+		const option = this.getVisiblePopoverOption(name, { exact: true });
+		await option.click();
+		await option.waitFor({ state: 'hidden' });
 	}
 
 	async setTimeout(time: TimeoutValue): Promise<void> {
