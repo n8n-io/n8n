@@ -515,7 +515,7 @@ describe('Custom MCP server runtime with input settings', () => {
 		await client.close();
 	});
 
-	async function createServerWithFixedInputs() {
+	async function createServerWithFixedInputs({ ownerEmailRequired = true } = {}) {
 		const slug = `fixed-tools-${uuidv7().slice(-8)}`;
 		const server = await createServer(slug, '');
 		const multiInputTrigger: INode = {
@@ -545,7 +545,11 @@ describe('Custom MCP server runtime with input settings', () => {
 			draftSource: 'edited',
 			toolData: {
 				inputs: {
-					owner_email: { mode: 'ai', description: 'The email of the deal owner.', required: true },
+					owner_email: {
+						mode: 'ai',
+						description: 'The email of the deal owner.',
+						required: ownerEmailRequired,
+					},
 					region: { mode: 'fixed', value: 'eu' },
 					days: { mode: 'fixed', value: 30 },
 				},
@@ -601,6 +605,40 @@ describe('Custom MCP server runtime with input settings', () => {
 		);
 		await client.close();
 	});
+
+	it.each([
+		{ args: {}, expected: { region: 'eu', days: 30 } },
+		{
+			args: { owner_email: 'maya@example.com' },
+			expected: { owner_email: 'maya@example.com', region: 'eu', days: 30 },
+		},
+		{ args: { region: 'us' }, expected: { region: 'eu', days: 30 } },
+	])(
+		'injects fixed inputs when no AI input is required, for the arguments $args',
+		async ({ args, expected }) => {
+			const run = vi.spyOn(Container.get(WorkflowToolPort), 'run').mockResolvedValue({
+				status: 'success',
+				executionId: '1',
+				finished: Promise.resolve(),
+				output: [{ deals: 5 }],
+			});
+			const { slug, workflowId } = await createServerWithFixedInputs({
+				ownerEmailRequired: false,
+			});
+			const client = await connect(await tokenFor(member, resourceUrl(slug)), slug);
+
+			const result = await client.callTool({ name: 'get_regional_pipeline', arguments: args });
+
+			expect(result).toEqual({ content: [{ type: 'text', text: '[{"deals":5}]' }] });
+			expect(run).toHaveBeenCalledWith(
+				project.id,
+				workflowId,
+				expected,
+				expect.objectContaining({ waitMs: expect.any(Number) }),
+			);
+			await client.close();
+		},
+	);
 
 	it('returns an error and skips execution when a fixed value no longer matches the trigger type', async () => {
 		const run = vi.spyOn(Container.get(WorkflowToolPort), 'run');
