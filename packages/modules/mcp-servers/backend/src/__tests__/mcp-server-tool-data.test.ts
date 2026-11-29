@@ -1,4 +1,4 @@
-import type { McpServerToolFieldType } from '@n8n/api-types';
+import { mcpServerToolInputSettingsSchema, type McpServerToolFieldType } from '@n8n/api-types';
 
 import type { WorkflowToolInputSchema } from '../utils/workflow-tool-input-schema';
 import {
@@ -32,6 +32,32 @@ describe('readInputSettings', () => {
 		['inputs as a list', { inputs: ['campaign_id'] }],
 	])('reads %s as no settings', (_case, toolData) => {
 		expect(readInputSettings(toolData).size).toBe(0);
+	});
+
+	it('drops a stored fixed value that nests too deep, and keeps the other entries', () => {
+		const settings = readInputSettings({
+			inputs: {
+				filters: { mode: 'fixed', value: JSON.parse(`${'['.repeat(5000)}${']'.repeat(5000)}`) },
+				days: { mode: 'fixed', value: 30 },
+			},
+		});
+
+		expect([...settings]).toEqual([['days', { mode: 'fixed', value: 30 }]]);
+	});
+
+	it('drops an entry whose parse throws, and keeps the other entries', () => {
+		vi.spyOn(mcpServerToolInputSettingsSchema, 'safeParse').mockImplementationOnce(() => {
+			throw new RangeError('Maximum call stack size exceeded');
+		});
+
+		const settings = readInputSettings({
+			inputs: {
+				filters: { mode: 'fixed', value: { tier: 1 } },
+				days: { mode: 'fixed', value: 30 },
+			},
+		});
+
+		expect([...settings]).toEqual([['days', { mode: 'fixed', value: 30 }]]);
 	});
 
 	it('keeps valid AI, legacy AI, and fixed entries, and drops invalid ones', () => {

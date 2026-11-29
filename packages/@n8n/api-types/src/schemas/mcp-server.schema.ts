@@ -1,4 +1,6 @@
 import type { Scope } from '@n8n/permissions';
+import { isRecord } from '@n8n/utils/is-record';
+import { jsonSizeExceeds } from '@n8n/utils/json/json-size-exceeds';
 import { z } from 'zod';
 
 import { jsonValueSchema } from './json-value.schema';
@@ -17,6 +19,10 @@ export const MCP_SERVER_DESCRIPTION_MAX_LENGTH = 2000;
 export const MCP_SERVER_TOOL_NAME_MAX_LENGTH = 64;
 export const MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH = 2000;
 export const MCP_SERVER_TOOL_INPUT_DESCRIPTION_MAX_LENGTH = 1000;
+/** The largest fixed input value, in bytes of JSON. n8n parses it on every list and call. */
+export const MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES = 16_384;
+/** The deepest nesting of arrays and objects in a fixed input value. */
+export const MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH = 32;
 /** The most input settings that one tool update can carry. */
 export const MCP_SERVER_TOOL_INPUTS_MAX_COUNT = 200;
 
@@ -116,11 +122,53 @@ export const mcpServerToolAiInputSettingsSchema = z
 	.strict();
 export type McpServerToolAiInputSettings = z.infer<typeof mcpServerToolAiInputSettingsSchema>;
 
+/** Whether arrays and objects nest deeper than `maxDepth`. It does not recurse, so any depth is safe. */
+function jsonDepthExceeds(value: unknown, maxDepth: number): boolean {
+	const stack: Array<[unknown, number]> = [[value, 0]];
+	while (stack.length > 0) {
+		const [current, depth] = stack.pop()!;
+		const children = Array.isArray(current)
+			? current
+			: isRecord(current)
+				? Object.values(current)
+				: null;
+		if (!children) continue;
+		if (depth + 1 > maxDepth) return true;
+		for (const child of children) stack.push([child, depth + 1]);
+	}
+	return false;
+}
+
+/**
+ * A fixed input value. The size and depth checks run first, so the recursive JSON schema never
+ * gets a value that is deep enough to overflow the stack.
+ */
+const mcpServerToolFixedValueSchema = z
+	.unknown()
+	.superRefine((value, ctx) => {
+		if (jsonDepthExceeds(value, MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH)) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: `A fixed value can nest at most ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH} levels deep.`,
+				fatal: true,
+			});
+			return;
+		}
+		if (jsonSizeExceeds(value, MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES)) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: `A fixed value can be at most ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES} bytes as JSON.`,
+				fatal: true,
+			});
+		}
+	})
+	.pipe(jsonValueSchema);
+
 /** Settings of a trigger input pinned to a fixed value. AI clients do not see this input. */
 export const mcpServerToolFixedInputSettingsSchema = z
 	.object({
 		mode: z.literal('fixed'),
-		value: jsonValueSchema,
+		value: mcpServerToolFixedValueSchema,
 	})
 	.strict();
 export type McpServerToolFixedInputSettings = z.infer<typeof mcpServerToolFixedInputSettingsSchema>;

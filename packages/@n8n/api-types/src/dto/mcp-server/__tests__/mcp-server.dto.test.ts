@@ -1,3 +1,7 @@
+import {
+	MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES,
+	MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH,
+} from '../../../schemas/mcp-server.schema';
 import { AddMcpServerToolsDto } from '../add-mcp-server-tools.dto';
 import { BlockMcpServerUserDto } from '../block-mcp-server-user.dto';
 import { CreateMcpServerDto } from '../create-mcp-server.dto';
@@ -125,6 +129,32 @@ describe('MCP server DTOs', () => {
 			DraftMcpServerToolDto.safeParse({ field: 'description', inputName: 'campaign_id' }).success,
 		).toBe(false);
 		expect(DraftMcpServerToolDto.safeParse({ extra: true }).success).toBe(false);
+	});
+
+	describe('fixed value limits', () => {
+		const fixed = (value: unknown) =>
+			UpdateMcpServerToolDto.safeParse({ inputs: { filters: { mode: 'fixed', value } } });
+		const nested = (depth: number) => {
+			let value: unknown = 1;
+			for (let i = 0; i < depth; i++) value = [value];
+			return value;
+		};
+
+		it('rejects a value that nests 2000 levels deep, without a stack overflow', () => {
+			expect(fixed(JSON.parse(`${'['.repeat(2000)}${']'.repeat(2000)}`)).success).toBe(false);
+		});
+
+		it(`accepts ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH} levels and rejects one more`, () => {
+			expect(fixed(nested(MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH)).success).toBe(true);
+			expect(fixed(nested(MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH + 1)).success).toBe(false);
+		});
+
+		it(`accepts ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES} bytes of JSON and rejects one more`, () => {
+			// Two bytes go to the quotes of the string.
+			const atLimit = 'a'.repeat(MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES - 2);
+			expect(fixed(atLimit).success).toBe(true);
+			expect(fixed(`${atLimit}a`).success).toBe(false);
+		});
 	});
 
 	it('sets AI and fixed settings of trigger inputs', () => {

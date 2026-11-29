@@ -32,10 +32,14 @@ export function readInputSettings(toolData: unknown): InputSettings {
 	if (!isRecord(toolData) || !isRecord(toolData.inputs)) return settings;
 	for (const [name, value] of Object.entries(toolData.inputs)) {
 		if (!isRecord(value)) continue;
-		const parsed = mcpServerToolInputSettingsSchema.safeParse(
-			Object.fromEntries(Object.entries(value)),
-		);
-		if (parsed.success) settings.set(name, parsed.data);
+		try {
+			const parsed = mcpServerToolInputSettingsSchema.safeParse(
+				Object.fromEntries(Object.entries(value)),
+			);
+			if (parsed.success) settings.set(name, parsed.data);
+		} catch {
+			// `safeParse` can still throw, for example on a stack overflow. One entry must not stop the tool.
+		}
 	}
 	return settings;
 }
