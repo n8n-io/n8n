@@ -1906,7 +1906,7 @@ describe('McpServerContentsTab', () => {
 			);
 		});
 
-		it('clears the Advanced notification dot when an undescribed input is switched to Fixed', async () => {
+		it('clears the Advanced notification dot when an undescribed input is switched to Fixed and gets a value', async () => {
 			api.getMcpServer.mockResolvedValue(server([tool()]));
 			const { findByTestId } = await render();
 
@@ -1921,6 +1921,14 @@ describe('McpServerContentsTab', () => {
 			await openAdvancedTab();
 			const [, days] = await screen.findAllByTestId('mcp-tool-dialog-input-row');
 			await userEvent.click(within(days).getByTestId('radio-button-fixed'));
+
+			// An empty fixed value is an error, so the dot stays until the builder enters a value.
+			expect(within(days).getByTestId('mcp-tool-dialog-input-fixed-error')).toHaveTextContent(
+				'Enter a value, or switch to AI.',
+			);
+			expect(within(tabs).getByTestId('tab-notification')).toBeInTheDocument();
+
+			await userEvent.type(within(days).getByTestId('mcp-tool-dialog-input-fixed-value'), '30');
 
 			expect(within(tabs).queryByTestId('tab-notification')).not.toBeInTheDocument();
 		});

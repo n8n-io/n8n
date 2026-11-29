@@ -57,7 +57,8 @@ export function parseFixedInputValue(
 	if (type === 'string') return { ok: true, value: raw };
 
 	const trimmed = raw.trim();
-	if (trimmed === '') return { ok: true, value: null };
+	// An empty field would send `null` on every call, and no client can correct it.
+	if (trimmed === '') return type === 'boolean' ? { ok: true, value: null } : { ok: false };
 
 	switch (type) {
 		case 'number': {
@@ -79,7 +80,7 @@ export function parseFixedInputValue(
 			} catch {
 				return { ok: false };
 			}
-			// An array or an object input takes `null` only from an empty field.
+			// Only an `any` input takes a typed `null`.
 			if (parsed === null && type !== 'any') return { ok: false };
 			return isValidFixedInputValue(parsed, type) ? { ok: true, value: parsed } : { ok: false };
 		}

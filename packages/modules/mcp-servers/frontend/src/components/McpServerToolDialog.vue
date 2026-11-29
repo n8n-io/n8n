@@ -341,7 +341,10 @@ const inputErrors = computed<Record<string, string>>(() => {
 			? fixedRawValues.value[field.name]
 			: formatFixedInputValue(current.value, field.type);
 		if (!parseFixedInputValue(raw, field.type).ok) {
-			errors[field.name] = i18n.baseText(fixedErrorKey(field.type));
+			errors[field.name] =
+				raw.trim() === ''
+					? i18n.baseText('mcpServers.tools.modal.inputs.fixedError.empty')
+					: i18n.baseText(fixedErrorKey(field.type));
 		}
 	}
 	return errors;
