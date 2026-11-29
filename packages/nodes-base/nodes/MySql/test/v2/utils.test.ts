@@ -202,6 +202,60 @@ describe('Test MySql, prepareSafeQuery', () => {
 		expect(preparedQuery.values).toEqual(['7']);
 	});
 
+	it.each([
+		{
+			label: 'a quote in a -- comment does not mask the placeholder',
+			query: "-- don't
+select * from users where id = $1",
+			expected: "-- don't
+select * from users where id = ?",
+			values: ['7'],
+		},
+		{
+			label: 'a quote in a # comment does not mask the placeholder',
+			query: "# user's
+select * from users where id = $1",
+			expected: "# user's
+select * from users where id = ?",
+			values: ['7'],
+		},
+		{
+			label: 'a quote in a /* */ comment does not mask the placeholder',
+			query: "/* user's id */ select * from users where id = $1",
+			expected: "/* user's id */ select * from users where id = ?",
+			values: ['7'],
+		},
+		{
+			label: '5--1 is arithmetic, so the quote after it still opens a string',
+			query: "select 5--1, '$1' from users where id = $1",
+			expected: "select 5--1, '$1' from users where id = ?",
+			values: ['7'],
+		},
+		{
+			label: 'a -- at the end of the input is a comment',
+			query: 'select * from users where id = $1 --',
+			expected: 'select * from users where id = ? --',
+			values: ['7'],
+		},
+		{
+			label: 'a /*! */ executable comment is code, so its placeholder binds',
+			query: 'select /*! $1 */ * from users',
+			expected: 'select /*! ? */ * from users',
+			values: ['7'],
+		},
+		{
+			label: 'a quoted $1 in a comment stays untouched and $2 binds to its own value',
+			query: "/* was '$1' */ select * from users where id = $2",
+			expected: "/* was '$1' */ select * from users where id = ?",
+			values: ['8'],
+			replacements: ['7', '8'],
+		},
+	])('$label', ({ query, expected, values, replacements }) => {
+		const preparedQuery = prepareSafeQuery(query, replacements ?? ['7']);
+		expect(preparedQuery.query).toEqual(expected);
+		expect(preparedQuery.values).toEqual(values);
+	});
+
 	it('should return the query unchanged when replacements are undefined', () => {
 		const preparedQuery = prepareSafeQuery('select * from users where id = $1');
 		expect(preparedQuery.query).toEqual('select * from users where id = $1');

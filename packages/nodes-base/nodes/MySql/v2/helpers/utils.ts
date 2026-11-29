@@ -114,7 +114,7 @@ function findParameterMatches(rawQuery: string, regex: RegExp): ParameterMatch[]
 }
 
 function filterValidMatches(matches: ParameterMatch[], rawQuery: string): ParameterMatch[] {
-	return matches.filter(({ index }) => !isInsideQuotes(rawQuery, index));
+	return matches.filter(({ index }) => !isInsideQuotes(rawQuery, index, { mysqlComments: true }));
 }
 
 function processParameterReplacements(

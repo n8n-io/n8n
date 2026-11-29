@@ -142,6 +142,67 @@ describe('isInsideQuotes', () => {
 	});
 });
 
+describe('isInsideQuotes with mysqlComments', () => {
+	const options = { mysqlComments: true };
+	test.each([
+		{ label: 'quote in a -- comment', text: "-- don't
+WHERE id = $1", target: '$1', expected: false },
+		{ label: 'quote in a # comment', text: "# user's
+WHERE id = $1", target: '$1', expected: false },
+		{
+			label: 'quote in a /* */ comment',
+			text: "/* user's id */ WHERE id = $1",
+			target: '$1',
+			expected: false,
+		},
+		{
+			label: '5--1 is arithmetic, not a comment',
+			text: "SELECT 5--1, 'a' WHERE id = $1",
+			target: '$1',
+			expected: false,
+		},
+		{
+			label: '5--1 is arithmetic, so a later apostrophe still opens a string',
+			text: "SELECT 5--1, 'x$1'",
+			target: '$1',
+			expected: true,
+		},
+		{ label: '-- at end of input', text: 'WHERE id = $1 --', target: '--', expected: false },
+		{
+			label: '/*! */ is code, so a quote in it opens a string',
+			text: "/*! 'x */ $1",
+			target: '$1',
+			expected: true,
+		},
+		{
+			label: 'quoted $1 inside a comment stays quoted (binding order)',
+			text: "/* was '$1' */ WHERE id = $2",
+			target: '$1',
+			expected: true,
+		},
+		{
+			label: 'quoted $1 inside a comment does not shift the following $2',
+			text: "/* was '$1' */ WHERE id = $2",
+			target: '$2',
+			expected: false,
+		},
+		{
+			label: 'unquoted $1 inside a comment is still a placeholder',
+			text: '/* was $1 */ WHERE id = $2',
+			target: '$1',
+			expected: false,
+		},
+		{
+			label: 'a -- inside a string is not a comment',
+			text: "WHERE a = '-- x' AND b = $1",
+			target: '$1',
+			expected: false,
+		},
+	])('$label', ({ text, target, expected }) => {
+		expect(isInsideQuotes(text, text.indexOf(target), options)).toBe(expected);
+	});
+});
+
 describe('splitRawSqlQueryParameters', () => {
 	test.each([
 		{
