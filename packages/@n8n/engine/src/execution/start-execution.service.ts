@@ -134,7 +134,11 @@ export class StartExecutionService {
 
 		const decision = await this.admittance.evaluate({ workflowId: request.workflowId });
 		if (!decision.accept) {
-			throw new AdmittanceRejectedError(decision.reason);
+			throw new AdmittanceRejectedError(decision.reason, {
+				code: decision.code,
+				httpStatus: decision.httpStatus,
+				retryAfterSeconds: decision.retryAfterSeconds,
+			});
 		}
 
 		// The caller's id is authoritative: it already has a session registered
