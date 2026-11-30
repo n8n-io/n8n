@@ -28,7 +28,11 @@ function scrubSecretValue(value: unknown, seen = new WeakSet<object>()): void {
 	seen.add(value);
 
 	if (ArrayBuffer.isView(value)) {
-		new Uint8Array(value.buffer, value.byteOffset, value.byteLength).fill(0);
+		try {
+			new Uint8Array(value.buffer, value.byteOffset, value.byteLength).fill(0);
+		} catch {
+			// Ignore non-writable or frozen buffer views during best-effort scrubbing.
+		}
 		return;
 	}
 
@@ -36,14 +40,18 @@ function scrubSecretValue(value: unknown, seen = new WeakSet<object>()): void {
 		for (const item of value) {
 			scrubSecretValue(item, seen);
 		}
-		value.length = 0;
+		if (!Object.isFrozen(value) && !Object.isSealed(value)) {
+			value.length = 0;
+		}
 		return;
 	}
 
 	const record = value as Record<string, unknown>;
 	for (const key of Object.keys(record)) {
 		scrubSecretValue(record[key], seen);
-		delete record[key];
+		if (!Object.isFrozen(record)) {
+			Reflect.deleteProperty(record, key);
+		}
 	}
 }
 
