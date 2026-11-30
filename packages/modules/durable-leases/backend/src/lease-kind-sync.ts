@@ -90,7 +90,7 @@ export class LeaseKindSync {
 		const { kind, config, kinds, leases, txRunner } = this.deps;
 		await txRunner.run({}, async (ctx) => {
 			// First statement of the transaction: its kind-row lock serialises the write with claims.
-			if (!(await kinds.confirmSyncLock(kind, roundId, config.syncLockSeconds, ctx))) {
+			if (!(await kinds.confirmAndExtendSyncLock(kind, roundId, config.syncLockSeconds, ctx))) {
 				throw new OperationalError(`Lease sync lock of kind "${kind}" was lost`);
 			}
 			const stored = new Map(
