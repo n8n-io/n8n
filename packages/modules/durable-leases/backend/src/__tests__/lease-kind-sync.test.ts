@@ -408,6 +408,17 @@ describe('LeaseKindSync', () => {
 			expect(metrics.recordSyncRound).toHaveBeenCalledWith(KIND, 'failed');
 		});
 
+		it('a round ended by stop counts nothing', async () => {
+			kinds.takeSyncLock.mockResolvedValue(false);
+			const round = sync.syncKeys(['a']).catch((error: unknown) => error);
+			await vi.advanceTimersByTimeAsync(1000);
+
+			await sync.stop();
+
+			expect(await round).toBeInstanceOf(OperationalError);
+			expect(metrics.recordSyncRound).not.toHaveBeenCalled();
+		});
+
 		it('counts a round that finds the lock busy for the lock length as lock-busy', async () => {
 			kinds.takeSyncLock.mockResolvedValue(false);
 			const round = sync.syncKeys(['a']).catch((error: unknown) => error);
