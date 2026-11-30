@@ -6,7 +6,12 @@ import type { EntityManager, SelectQueryBuilder, UpdateQueryBuilder } from '@n8n
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 
 import { Lease, LeaseSession } from '../entities';
-import { dbNowLiteral, dbNowPlusMsLiteral, dbStatementNowLiteral } from '../utils/dialect-time';
+import {
+	dbNowLiteral,
+	dbNowPlusMsLiteral,
+	dbStatementNowLiteral,
+	dbStatementNowPlusMsLiteral,
+} from '../utils/dialect-time';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 
@@ -21,6 +26,7 @@ export interface ClaimableFilter {
 	ownSessionId: string;
 	maxFailedStarts: number | null;
 	keysWithUnfinishedHolders: readonly string[];
+	handoverSeconds: number;
 }
 
 export interface ClaimableLease {
@@ -46,6 +52,7 @@ export interface LeaseHolderFence {
 export interface HeldLeaseRow {
 	key: string;
 	fencingToken: number;
+	revoked: boolean;
 }
 
 export interface DesiredLease {
@@ -94,6 +101,7 @@ const assertFilter = (filter: ClaimableFilter) => {
 	for (const key of filter.keysWithUnfinishedHolders) {
 		assertString(key, 'key');
 	}
+	assertNonNegativeSafeInteger(filter.handoverSeconds, 'handoverSeconds');
 };
 
 const assertFence = (fence: LeaseHolderFence) => {
@@ -275,11 +283,15 @@ export class LeaseRepository {
 		const rows = await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(Lease, 'l')
-			.select(['l.key', 'l.fencingToken'])
+			.select(['l.key', 'l.fencingToken', 'l.revokedAt'])
 			.where('l.leaseKind = :leaseKind', { leaseKind })
 			.andWhere('l.leaseSessionId = :leaseSessionId', { leaseSessionId })
 			.getMany();
-		return rows.map((row) => ({ key: row.key, fencingToken: row.fencingToken }));
+		return rows.map((row) => ({
+			key: row.key,
+			fencingToken: row.fencingToken,
+			revoked: row.revokedAt !== null,
+		}));
 	}
 
 	/** Returns up to `limit` keys of the kind in ascending order, starting after `afterKey`. */
@@ -507,6 +519,10 @@ export class LeaseRepository {
 	}
 
 	private applyClaimable(query: SelectQueryBuilder<Lease>, filter: ClaimableFilter) {
+		const handoverDeadline = dbStatementNowPlusMsLiteral(
+			this.isPostgres,
+			-filter.handoverSeconds * 1000,
+		);
 		const sessionAlive = query
 			.subQuery()
 			.select('1')
@@ -519,7 +535,7 @@ export class LeaseRepository {
 			.where('l.leaseKind = :claimKind', { claimKind: filter.leaseKind })
 			.andWhere('l.removedAt IS NULL')
 			.andWhere(
-				`(l.leaseSessionId IS NULL OR (l.leaseSessionId <> :ownSessionId AND NOT EXISTS ${sessionAlive}))`,
+				`(l.leaseSessionId IS NULL OR (l.leaseSessionId <> :ownSessionId AND (NOT EXISTS ${sessionAlive} OR (l.revokedAt IS NOT NULL AND l.revokedAt <= ${handoverDeadline}))))`,
 				{ ownSessionId: filter.ownSessionId },
 			)
 			.andWhere(
