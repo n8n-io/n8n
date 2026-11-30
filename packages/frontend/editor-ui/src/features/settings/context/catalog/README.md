@@ -1,10 +1,10 @@
 # Skills catalog
 
 The editor includes the catalog and a short excerpt from each reviewed SKILL.md.
-Opening a detail page loads SKILL.md from the reviewed commit on GitHub's raw
-file host. The detail page reads the author's description and builds a file tree
-from Markdown links and inline paths under `references/`. Selecting a file loads
-only that file from the same commit. Neither action calls the GitHub REST API.
+The detail page shows the file paths stored in the catalog. It loads SKILL.md
+from the reviewed commit on GitHub's raw file host to show the instructions and
+the author's description. Selecting a reference loads only that file from the
+same commit. Neither action calls the GitHub REST API.
 Adding a skill reads the current source and runs the content checks in the
 existing GitHub import flow. Catalog changes ship with n8n releases.
 
@@ -46,7 +46,11 @@ CLI, a coding repository, or a subagent runtime are outside this selection.
 
 The skill model holds `SKILL.md` and Markdown reference files. Before adding an
 entry, review its complete source folder. Check its reference links, tool
-requirements, license notices, and parser limits. Record the source commit.
+requirements, license notices, and parser limits. When you add or change a
+reviewed commit, run `git ls-tree -r --name-only "<commit>:<skill-folder>"`
+in a checkout of the source repository. Record the importable Markdown files
+under `references/` in the entry's `referenceFiles`. The tree includes
+`SKILL.md` automatically.
 Do not execute scripts from candidate repositories during this review.
 
 The existing review shows skipped files, including development fixtures. A

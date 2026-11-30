@@ -7,16 +7,17 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mock } from 'vitest-mock-extended';
 import SkillCatalogDetail from './SkillCatalogDetail.vue';
 import { SKILL_CATALOG } from './skillCatalog';
-const entry = SKILL_CATALOG[0];
+const entry = {
+	...SKILL_CATALOG[0],
+	referenceFiles: ['references/guide.md', 'references/nested/notes.md'],
+};
 const source = [
 	'---',
 	'name: build',
 	'description: Plan with `node()` and **test** before publishing. ![example](https://example.com/preview.png)',
 	'---',
 	'# Reviewed instructions',
-	'[Guide](./references/guide.md#setup) and `references/guide.md`',
-	'`references/nested/notes.md`',
-	'[Website](https://example.com/references/site.md) and `references/../outside.md`',
+	'See [another skill](references/other-skill.md) and `references/example.md`.',
 ].join('\n');
 const render = createComponentRenderer(SkillCatalogDetail, {
 	props: { entry, installed: [], canAdd: true },
@@ -34,8 +35,8 @@ it('shows the author description, file tree, and reviewed file with just the mai
 	expect(view.getByText('test', { selector: 'header strong' })).toBeVisible();
 	expect(view.queryByRole('img', { name: 'example' })).not.toBeInTheDocument();
 	expect(view.getByRole('link', { name: 'Open in GitHub' })).toHaveAttribute('href', entry.url);
-	expect(view.getAllByRole('treeitem', { name: 'guide.md' })).toHaveLength(1);
-	expect(view.queryByRole('treeitem', { name: /outside|site\.md/ })).not.toBeInTheDocument();
+	expect(view.getByRole('treeitem', { name: 'guide.md' })).toBeVisible();
+	expect(view.queryByRole('treeitem', { name: /other-skill|example\.md/ })).not.toBeInTheDocument();
 	expect(fetch).toHaveBeenCalledExactlyOnceWith(
 		`https://raw.githubusercontent.com/n8n-io/skills/${entry.reviewedRevision}/${entry.location}/SKILL.md`,
 		expect.objectContaining({ credentials: 'omit' }),
@@ -44,9 +45,10 @@ it('shows the author description, file tree, and reviewed file with just the mai
 	expect(view.emitted('add')).toHaveLength(1);
 });
 
-it('reads one selected reference and reuses the main file when navigating back', async () => {
+it('opens a reference while the main file loads and reuses its request when navigating back', async () => {
+	const mainFile = Promise.withResolvers<Response>();
+	vi.mocked(fetch).mockReturnValueOnce(mainFile.promise);
 	const view = render();
-	await view.findByLabelText('SKILL.md');
 	await userEvent.click(view.getByRole('button', { name: 'Expand nested' }));
 	vi.mocked(fetch).mockResolvedValueOnce(new Response('# Nested notes'));
 	await userEvent.click(view.getByRole('treeitem', { name: 'notes.md' }));
@@ -58,6 +60,7 @@ it('reads one selected reference and reuses the main file when navigating back',
 		expect.objectContaining({ credentials: 'omit' }),
 	);
 	await userEvent.click(view.getByRole('treeitem', { name: 'SKILL.md' }));
+	mainFile.resolve(new Response(source));
 	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Reviewed instructions');
 	expect(fetch).toHaveBeenCalledTimes(2);
 });
@@ -66,6 +69,7 @@ it('keeps the excerpt visible and lets the user retry a failed file read', async
 	vi.mocked(fetch).mockResolvedValueOnce(new Response('', { status: 503 }));
 	const view = render();
 	expect(await view.findByText(/Couldn’t load SKILL.md/)).toBeVisible();
+	expect(view.getByRole('treeitem', { name: 'guide.md' })).toBeVisible();
 	expect(view.getByText(/Gather requirements, ask clarifying questions/)).toBeVisible();
 	await userEvent.click(view.getByRole('button', { name: 'Retry loading SKILL.md' }));
 	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Reviewed instructions');
@@ -73,7 +77,7 @@ it('keeps the excerpt visible and lets the user retry a failed file read', async
 
 it('lists only the main file when the skill has no reference paths', async () => {
 	vi.mocked(fetch).mockResolvedValueOnce(new Response('# Instructions'));
-	const view = render();
+	const view = render({ props: { entry: { ...entry, referenceFiles: [] } } });
 	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Instructions');
 	expect(view.getAllByRole('treeitem')).toHaveLength(1);
 });

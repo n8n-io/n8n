@@ -1,10 +1,7 @@
-import MarkdownIt from 'markdown-it';
-import { agentSkillReferencePathSchema } from '@n8n/api-types';
 import type { TreeBranch } from '@n8n/design-system';
 import { parseSkillMarkdown } from '@/features/agents/composables/useAgentSkillImport';
 import type { SkillCatalogEntry } from './skillCatalog';
 
-const markdown = new MarkdownIt();
 export async function readCatalogFile(entry: SkillCatalogEntry, path: string) {
 	const [, owner, repo] = new URL(entry.url).pathname.split('/');
 	const file = `${entry.location}/${path}`.split('/').map(encodeURIComponent).join('/');
@@ -16,7 +13,7 @@ export async function readCatalogFile(entry: SkillCatalogEntry, path: string) {
 	return await response.text();
 }
 
-function fileTree(paths: string[]) {
+export function fileTree(paths: string[]) {
 	const root: TreeBranch[] = [];
 	for (const path of paths) {
 		let siblings = root;
@@ -38,32 +35,11 @@ function fileTree(paths: string[]) {
 	return root;
 }
 
-export function parseCatalogFile(source: string) {
-	let description: string | undefined;
-	let instructions = source;
+export function getCatalogDescription(source: string) {
 	try {
-		({ description, instructions } = parseSkillMarkdown(source));
+		return parseSkillMarkdown(source).description;
 	} catch {
-		// Keep the source readable if its frontmatter is invalid.
+		// Use the catalog description if the frontmatter is invalid.
+		return undefined;
 	}
-	const references = new Set<string>();
-	for (const block of markdown.parse(instructions, {})) {
-		for (const token of block.children ?? []) {
-			const target =
-				token.type === 'link_open'
-					? markdown.normalizeLinkText((token.attrGet('href') ?? '').split('#')[0])
-					: token.type === 'code_inline'
-						? token.content
-						: '';
-			const path = target.replace(/^\.\//, '');
-			if (path.startsWith('references/') && agentSkillReferencePathSchema.safeParse(path).success) {
-				references.add(path);
-			}
-		}
-	}
-	return {
-		description,
-		references,
-		tree: fileTree(['SKILL.md', ...Array.from(references).sort()]),
-	};
 }

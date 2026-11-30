@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useId } from 'vue';
+import { computed, ref, useId } from 'vue';
 import { useAsyncState } from '@vueuse/core';
 import type MarkdownIt from 'markdown-it';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
@@ -15,7 +15,7 @@ import {
 	N8nTree2,
 } from '@n8n/design-system';
 
-import { parseCatalogFile, readCatalogFile } from './catalogSkillFiles';
+import { fileTree, getCatalogDescription, readCatalogFile } from './catalogSkillFiles';
 import type { SkillCatalogEntry, SkillCatalogInstallation } from './skillCatalog';
 
 const props = defineProps<{
@@ -34,8 +34,9 @@ function formatDescription(markdown: MarkdownIt) {
 }
 
 const selectedPath = ref('SKILL.md');
-const document = shallowRef<ReturnType<typeof parseCatalogFile>>();
-const files = new Map<string, string>();
+const description = ref<string>();
+const tree = computed(() => fileTree(['SKILL.md', ...props.entry.referenceFiles]));
+const files = new Map<string, Promise<string>>();
 const {
 	state: fileText,
 	isLoading: readingFile,
@@ -43,16 +44,22 @@ const {
 	executeImmediate: readFile,
 } = useAsyncState(async (path = 'SKILL.md') => {
 	const cached = files.get(path);
-	if (cached !== undefined) return cached;
-	const text = await readCatalogFile(props.entry, path);
-	if (path === 'SKILL.md') document.value = parseCatalogFile(text);
-	files.set(path, text);
-	return text;
+	if (cached) return await cached;
+	const request = readCatalogFile(props.entry, path);
+	files.set(path, request);
+	try {
+		const text = await request;
+		if (path === 'SKILL.md') description.value = getCatalogDescription(text);
+		return text;
+	} catch (error) {
+		files.delete(path);
+		throw error;
+	}
 }, '');
 
 function selectFile([path]: string[]) {
 	if (!path || path === selectedPath.value) return;
-	if (path !== 'SKILL.md' && !document.value?.references.has(path)) return;
+	if (path !== 'SKILL.md' && !props.entry.referenceFiles.includes(path)) return;
 	selectedPath.value = path;
 	void readFile(path);
 }
@@ -83,7 +90,7 @@ const requirements = computed<BaseTextKey[]>(() => {
 				<N8nHeading tag="h1" size="xlarge" bold>{{ i18n.baseText(entry.nameKey) }}</N8nHeading>
 				<N8nMarkdown
 					:class="$style.description"
-					:content="document?.description ?? i18n.baseText(entry.descriptionKey)"
+					:content="description ?? i18n.baseText(entry.descriptionKey)"
 					:plugins="[formatDescription]"
 				/>
 				<N8nText size="small" color="text-light">
@@ -151,18 +158,20 @@ const requirements = computed<BaseTextKey[]>(() => {
 			</div>
 			<div :class="$style.fileBrowser">
 				<N8nTree2
-					v-if="document"
 					:class="$style.tree"
-					:items="document.tree"
+					:items="tree"
 					:model-value="[selectedPath]"
 					:default-expanded="['references']"
 					:aria-label="i18n.baseText('settings.context.skills.connect.review.files')"
 					@update:model-value="selectFile"
 				/>
 				<div :class="$style.reader">
-					<N8nText v-if="!document" tag="blockquote" :class="$style.excerpt">{{
-						i18n.baseText(entry.excerptKey)
-					}}</N8nText>
+					<N8nText
+						v-if="selectedPath === 'SKILL.md' && (readingFile || fileError)"
+						tag="blockquote"
+						:class="$style.excerpt"
+						>{{ i18n.baseText(entry.excerptKey) }}</N8nText
+					>
 					<N8nText tag="h3" size="small" bold :class="$style.path">{{ selectedPath }}</N8nText>
 					<N8nText v-if="readingFile" role="status" size="small">{{
 						i18n.baseText('settings.context.skills.catalog.loadingFile', {
@@ -281,7 +290,7 @@ const requirements = computed<BaseTextKey[]>(() => {
 }
 /* Use the space available beside the Settings navigation. */
 @container skill-files (min-width: 40rem) {
-	.fileBrowser:has(.tree) {
+	.fileBrowser {
 		grid-template-columns: minmax(0, 2fr) minmax(0, 5fr);
 	}
 	.tree {
