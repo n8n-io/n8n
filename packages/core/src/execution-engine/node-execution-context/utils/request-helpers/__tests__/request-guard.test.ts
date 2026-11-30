@@ -42,7 +42,10 @@ describe('request guard of a node execution', () => {
 			const result = await sendHttpRequest(options, additionalDataWith(guard), node);
 
 			expect(result).toEqual({ ok: 1 });
-			expect(guard).toHaveBeenCalledWith(expect.objectContaining({ url: options.url }), node);
+			expect(guard).toHaveBeenCalledWith(expect.objectContaining({ url: options.url }), node, {
+				library: 'axios',
+				options,
+			});
 			expect(request).not.toHaveBeenCalled();
 		});
 
@@ -105,6 +108,14 @@ describe('request guard of a node execution', () => {
 					auth: { username: 'jo', password: 'secret' },
 				}),
 				node,
+				// The guard also gets the request in the options the node used.
+				{
+					library: 'legacy',
+					options: expect.objectContaining({
+						uri: 'https://api.example.test/items',
+						auth: { user: 'jo', pass: 'secret' },
+					}),
+				},
 			);
 			expect(requestLegacy).not.toHaveBeenCalled();
 		});
@@ -124,6 +135,7 @@ describe('request guard of a node execution', () => {
 			expect(guard).toHaveBeenCalledWith(
 				expect.objectContaining({ encoding: 'arraybuffer' }),
 				node,
+				expect.objectContaining({ library: 'legacy' }),
 			);
 		});
 

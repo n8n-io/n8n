@@ -229,6 +229,14 @@ export class InstanceAiConfig {
 	evalInstance: boolean = false;
 
 	/**
+	 * Base URL of the simulated services server that n8n Assistant evaluations run workflows
+	 * against, for example `http://sim-server:8080`. n8n uses it only on an evaluation
+	 * instance. When unset, evaluation runs against simulated services aren't available.
+	 */
+	@Env('N8N_INSTANCE_AI_EVAL_SIM_URL')
+	evalSimUrl: string = '';
+
+	/**
 	 * Minutes an idle Daytona sandbox waits before it is stopped. Default 15 minutes.
 	 * `0` disables auto-stop (the sandbox stays running).
 	 */

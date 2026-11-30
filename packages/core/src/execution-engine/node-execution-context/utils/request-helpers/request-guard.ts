@@ -5,6 +5,7 @@ import type {
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
 
+import type { EvalLlmMockHandler, GuardedRequest } from '@/execution-engine';
 import { callEvalMockHandler, normalizeLegacyRequest } from '@/execution-engine/eval-mock-helpers';
 
 /**
@@ -14,23 +15,22 @@ import { callEvalMockHandler, normalizeLegacyRequest } from '@/execution-engine/
 export async function answerWithRequestGuard(
 	additionalData: IWorkflowExecuteAdditionalData | undefined,
 	node: INode | undefined,
-	request:
-		| { library: 'axios'; options: IHttpRequestOptions }
-		// oxlint-disable-next-line typescript/no-deprecated
-		| { library: 'legacy'; options: IRequestOptions },
+	request: GuardedRequest,
 ): Promise<unknown> {
 	const guard = additionalData?.nodeRequestGuard;
 	if (!guard || !node) return undefined;
+	const answer: EvalLlmMockHandler = async (options, guardedNode) =>
+		await guard(options, guardedNode, request);
 	if (request.library === 'axios') {
 		return await callEvalMockHandler(
-			guard,
+			answer,
 			request.options,
 			node,
 			request.options.returnFullResponse,
 		);
 	}
 	return await callEvalMockHandler(
-		guard,
+		answer,
 		withLegacyFields(normalizeLegacyRequest(request.options), request.options),
 		node,
 		request.options.resolveWithFullResponse,
