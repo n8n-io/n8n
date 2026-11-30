@@ -123,6 +123,7 @@ function makeReconstructionService(
 		agentWorkspaceService?: AgentWorkspaceService;
 		knowledgeRetriever?: KnowledgeRetrievalService;
 		knowledgeAvailabilityService?: KnowledgeAvailabilityService;
+		agentSandboxFilesService?: AgentSandboxFilesService;
 	} = {},
 ): AgentRuntimeReconstructionService {
 	const secureRuntime = mock<AgentSecureRuntime>();
@@ -159,9 +160,15 @@ function makeReconstructionService(
 		mock<CredentialsService>(),
 		mock<AgentKnowledgeUsageTracker>(),
 		overrides.knowledgeAvailabilityService ?? makeKnowledgeAvailabilityService(),
-		mock<AgentSandboxFilesService>(),
+		overrides.agentSandboxFilesService ?? mock<AgentSandboxFilesService>(),
 		mock<WorkflowsInSkillsFlagGate>(),
 	);
+}
+
+/** The eager list that the runtime ends with: the builder keeps only the last one it was given. */
+function getFinalEagerToolNames(): readonly string[] {
+	const calls = builtAgent.nativeToolDeferral.mock.calls;
+	return calls[calls.length - 1][0].eagerToolNames;
 }
 
 function makeAgentEntity(
@@ -533,6 +540,77 @@ describe('AgentRuntimeReconstructionService — workspace attachment', () => {
 		expect(getInjectedToolNames()).toEqual(
 			expect.arrayContaining(['find_file', 'search_text', 'read_file']),
 		);
+	});
+
+	describe('eager list', () => {
+		const knowledgeToolNames = ['find_file', 'search_text', 'read_file'];
+
+		function makeServiceWithKnowledge({
+			hasFiles,
+			sandboxFilesEnabled = false,
+		}: {
+			hasFiles: boolean;
+			sandboxFilesEnabled?: boolean;
+		}) {
+			const knowledgeRetriever = mock<KnowledgeRetrievalService>();
+			knowledgeRetriever.hasFiles.mockResolvedValue(hasFiles);
+			const agentWorkspaceService = mock<AgentWorkspaceService>();
+			agentWorkspaceService.getAgentWorkspace.mockResolvedValue({
+				workspace: new Workspace({}),
+				handle: mock<AgentSandboxRuntime>(),
+			});
+			return makeReconstructionService({
+				agentSandboxRuntimeService: mock<AgentSandboxRuntimeService>({ isEnabled: () => true }),
+				knowledgeRetriever,
+				agentWorkspaceService,
+				agentSandboxFilesService: mock<AgentSandboxFilesService>({
+					isEnabled: vi.fn().mockResolvedValue(sandboxFilesEnabled),
+				}),
+			});
+		}
+
+		it('keeps the knowledge tools eager next to the harness tools when it attaches them', async () => {
+			await reconstructWithWorkspace(makeServiceWithKnowledge({ hasFiles: true }));
+
+			expect(getFinalEagerToolNames()).toEqual(
+				expect.arrayContaining([
+					'workspace_read_file',
+					'load_skill',
+					'mark_session_failed',
+					...knowledgeToolNames,
+				]),
+			);
+			expect(getFinalEagerToolNames()).not.toContain('import_files');
+		});
+
+		it('keeps import_files eager next to the knowledge tools', async () => {
+			await reconstructWithWorkspace(
+				makeServiceWithKnowledge({ hasFiles: true, sandboxFilesEnabled: true }),
+			);
+
+			expect(getInjectedToolNames()).toEqual(
+				expect.arrayContaining(['import_files', ...knowledgeToolNames]),
+			);
+			// The builder replaces the list on each call, so the last call must carry both.
+			expect(getFinalEagerToolNames()).toEqual(
+				expect.arrayContaining(['import_files', ...knowledgeToolNames]),
+			);
+		});
+
+		it('names no knowledge tool in the eager list of an agent without knowledge, so a user tool with that name stays deferred', async () => {
+			await reconstructWithWorkspace(
+				makeServiceWithKnowledge({ hasFiles: false, sandboxFilesEnabled: true }),
+			);
+
+			expect(getFinalEagerToolNames()).toEqual(
+				expect.arrayContaining(['workspace_read_file', 'import_files']),
+			);
+			for (const call of builtAgent.nativeToolDeferral.mock.calls) {
+				for (const toolName of knowledgeToolNames) {
+					expect(call[0].eagerToolNames).not.toContain(toolName);
+				}
+			}
+		});
 	});
 
 	it.each([
