@@ -2,13 +2,56 @@ import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import type { LifecycleEvent, StepError } from '@n8n/engine';
 import { fromStepInputs, fromV1ErrorDetails } from '@n8n/node-engine-compatibility';
-import type { ExecutionStatus, INodeExecutionData, ITaskData } from 'n8n-workflow';
+import { stringify } from 'flatted';
+import type {
+	ExecutionSecurityContext,
+	ExecutionStatus,
+	INodeExecutionData,
+	ITaskData,
+	WorkflowExecuteMode,
+} from 'n8n-workflow';
 
 import { Push } from '@/push';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
 import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
 import { EngineV2StepRun } from '@/services/engine-v2-push-session';
 import { getItemCountByConnectionType } from '@/utils/get-item-count-by-connection-type';
+
+function requiresRedactionForSession(
+	securityContext: ExecutionSecurityContext | undefined,
+	mode: WorkflowExecuteMode,
+): boolean {
+	if (!securityContext || typeof securityContext !== 'object') return false;
+	const candidate = securityContext as unknown as Record<string, unknown>;
+	const rawFloor =
+		candidate.redactionFloor !== undefined ? candidate.redactionFloor : candidate.redactionPolicy;
+	if (!rawFloor || typeof rawFloor !== 'object') return true;
+	const floor = rawFloor as Record<string, unknown>;
+	if (typeof floor.production === 'boolean' && typeof floor.manual === 'boolean') {
+		return mode === 'manual' ? floor.manual : floor.production || floor.manual;
+	}
+	if (floor.enforcedByLicense === true || floor.policy === 'all') {
+		return true;
+	}
+	if (floor.policy === 'production') {
+		return mode !== 'manual';
+	}
+	if (floor.policy === 'off' || floor.policy === 'none') {
+		return false;
+	}
+	if (typeof floor.policyId === 'string') {
+		const normalized = floor.policyId.trim().toLowerCase();
+		return normalized !== 'off' && normalized !== 'none';
+	}
+	return true;
+}
+
+export interface StreamChunkRelayEvent {
+	readonly executionId: string;
+	readonly stepId: string;
+	readonly nodeName: string;
+	readonly chunk: string;
+}
 
 /** A lifecycle event scoped to one step. */
 type StepUpdate = Extract<LifecycleEvent, { stepId: string }>;
@@ -61,6 +104,31 @@ export class EngineLifecycleEventPushRelay {
 		}
 	}
 
+	relayStreamChunk(event: StreamChunkRelayEvent, emit: (chunk: string) => void): void {
+		const session = this.registry.get(event.executionId);
+		if (!session) return;
+
+		if (this.shouldFailClosedWithoutPushHandlers(session)) {
+			return;
+		}
+
+		emit(event.chunk);
+	}
+
+	/**
+	 * Fails closed whenever the session's sealed `securityContext` requires
+	 * redaction for the effective mode — including `manual` runs when
+	 * `redactionFloor.manual === true`, `enforcedByLicense: true`, `policy: 'all'`,
+	 * or a non-off Track 4 `policyId` is active.
+	 */
+	shouldFailClosedWithoutPushHandlers(
+		session: EngineV2PushSession,
+		mode?: WorkflowExecuteMode,
+	): boolean {
+		const effectiveMode = mode ?? session.start?.mode ?? session.mode ?? 'trigger';
+		return requiresRedactionForSession(session.securityContext, effectiveMode);
+	}
+
 	private relayOne(update: LifecycleEvent, session: EngineV2PushSession): void {
 		switch (update.type) {
 			case 'execution:started':
@@ -103,6 +171,7 @@ export class EngineLifecycleEventPushRelay {
 		session.trigger = undefined;
 
 		if (start) {
+			const failClosed = this.shouldFailClosedWithoutPushHandlers(session, start.mode);
 			this.push.send(
 				{
 					type: 'executionStarted',
@@ -113,7 +182,7 @@ export class EngineLifecycleEventPushRelay {
 						startedAt: new Date(at),
 						workflowId: update.workflowId,
 						workflowName: start.workflowName,
-						flattedRunData: start.flattedRunData,
+						flattedRunData: failClosed ? stringify({}) : start.flattedRunData,
 					},
 				},
 				session.pushRef,
@@ -290,8 +359,9 @@ export class EngineLifecycleEventPushRelay {
 		// No data, no second message: the step failed, waits, or its outputs were withheld.
 		if (!data) return;
 
-		// TODO(CAT-2878 follow-up): redact this before sending; needs a resolved
-		// user, which isn't available here yet.
+		// Fail closed when the session's securityContext requires redaction for this mode
+		// (including manual mode under `redactionFloor.manual === true` or `policy: 'all'`).
+		if (this.shouldFailClosedWithoutPushHandlers(session)) return;
 
 		// Binary avoids a copy: the editor hands it straight to a worker.
 		const asBinary = true;

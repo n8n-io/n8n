@@ -34,5 +34,10 @@ export class RedactionModule implements ModuleInterface {
 
 		const executionRedactionServiceProxy = Container.get(ExecutionRedactionServiceProxy);
 		executionRedactionServiceProxy.setExecutionRedaction(executionRedactionService);
+
+		// Register LivePushRedactionHook in the DI container at boot so live push
+		// redaction is active whenever the redaction module initializes.
+		const { LivePushRedactionHook } = await import('./live-push-redaction-hook.js');
+		Container.get(LivePushRedactionHook);
 	}
 }

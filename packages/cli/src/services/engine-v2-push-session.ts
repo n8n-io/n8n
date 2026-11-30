@@ -58,5 +58,7 @@ export class EngineV2PushSession {
 		public start?: EngineV2RunStart,
 		/** Sealed execution security context created at admission. */
 		readonly securityContext?: ExecutionSecurityContext,
+		/** Optional explicit execution mode when `start` is omitted. */
+		readonly mode?: WorkflowExecuteMode,
 	) {}
 }

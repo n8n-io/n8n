@@ -30,7 +30,7 @@ export class EngineV2PushRegistry {
 		executionId: string,
 		init: Pick<
 			EngineV2PushSession,
-			'pushRef' | 'userId' | 'workflowId' | 'trigger' | 'start' | 'securityContext'
+			'pushRef' | 'userId' | 'workflowId' | 'trigger' | 'start' | 'securityContext' | 'mode'
 		>,
 	): void {
 		this.evict();
@@ -43,6 +43,7 @@ export class EngineV2PushRegistry {
 				init.userId,
 				init.start,
 				init.securityContext,
+				init.mode ?? init.start?.mode,
 			),
 		);
 	}

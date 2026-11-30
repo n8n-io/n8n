@@ -69,8 +69,23 @@ function requiresRedactionForMode(
 		candidate.redactionFloor !== undefined ? candidate.redactionFloor : candidate.redactionPolicy;
 	if (!rawFloor || typeof rawFloor !== 'object') return true;
 	const floor = rawFloor as Record<string, unknown>;
-	const flag = mode === 'manual' ? floor.manual : floor.production;
-	return typeof flag === 'boolean' ? flag : true;
+	if (typeof floor.production === 'boolean' && typeof floor.manual === 'boolean') {
+		return mode === 'manual' ? floor.manual : floor.production || floor.manual;
+	}
+	if (floor.enforcedByLicense === true || floor.policy === 'all') {
+		return true;
+	}
+	if (floor.policy === 'production') {
+		return mode !== 'manual';
+	}
+	if (floor.policy === 'off' || floor.policy === 'none') {
+		return false;
+	}
+	if (typeof floor.policyId === 'string') {
+		const normalized = floor.policyId.trim().toLowerCase();
+		return normalized !== 'off' && normalized !== 'none';
+	}
+	return true;
 }
 
 /**
