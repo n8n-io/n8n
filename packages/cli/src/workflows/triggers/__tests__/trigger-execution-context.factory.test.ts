@@ -576,6 +576,54 @@ describe('TriggerExecutionContextFactory', () => {
 					await expect(donePromise.promise).rejects.toBeInstanceOf(ExecutionAlreadyResumingError);
 				});
 
+				describe.each([
+					['a plain Error', () => new Error('start failed')],
+					['a UserError', () => new UserError('start failed')],
+				])('when the run fails to start with %s', (_label, makeError) => {
+					test('rejects the response promise of an emit without a fourth argument', async () => {
+						const error = makeError();
+						workflowExecutionService.runWorkflow.mockRejectedValueOnce(error);
+						const donePromise = createDeferredPromise<IRun>();
+						const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+						triggerFunctions().emit([[]], responsePromise, donePromise);
+
+						await expect(responsePromise.promise).rejects.toBe(error);
+						await expect(donePromise.promise).rejects.toBe(error);
+					});
+
+					test('rejects the response promise of an emit with a string key', async () => {
+						const error = makeError();
+						workflowExecutionService.runWorkflow.mockRejectedValueOnce(error);
+						const donePromise = createDeferredPromise<IRun>();
+						const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+						triggerFunctions().emit(
+							[[]],
+							responsePromise,
+							donePromise,
+							'wf-1:node-1:1700000000000',
+						);
+
+						await expect(responsePromise.promise).rejects.toBe(error);
+						await expect(donePromise.promise).rejects.toBe(error);
+					});
+
+					test('rejects the response promise of a keyed emit', async () => {
+						const error = makeError();
+						workflowExecutionService.runWorkflow.mockRejectedValueOnce(error);
+						const donePromise = createDeferredPromise<IRun | TriggerEventDuplicate>();
+						const responsePromise = createDeferredPromise<
+							IExecuteResponsePromiseData | TriggerEventDuplicate
+						>();
+
+						triggerFunctions().emit([[]], responsePromise, donePromise, deduplication);
+
+						await expect(responsePromise.promise).rejects.toBe(error);
+						await expect(donePromise.promise).rejects.toBe(error);
+					});
+				});
+
 				test('forwards the run response to the response promise and resolves the done promise with the run', async () => {
 					const runResult = mock<IRun>();
 					const response = { statusCode: 200 };

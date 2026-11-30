@@ -349,11 +349,17 @@ export class TriggerExecutionContextFactory {
 					if (responsePromise && runResponsePromise) {
 						void runResponsePromise.promise.then(responsePromise.resolve, responsePromise.reject);
 					}
-					startEmit(data, runResponsePromise, donePromise, deduplication, (duplicate) => {
-						if (responsePromise && acceptsDuplicate(responsePromise, deduplication)) {
-							responsePromise.resolve(duplicate);
-						}
-					});
+					startEmit(
+						data,
+						runResponsePromise,
+						donePromise,
+						deduplication,
+						(duplicate) => {
+							if (responsePromise && acceptsDuplicate(responsePromise, deduplication)) {
+								responsePromise.resolve(duplicate);
+							}
+						},
+					);
 					return;
 				}
 				startEmit(
