@@ -124,4 +124,21 @@ describe('useAiGatewayTopUp', () => {
 		});
 		expect(goToCloudDashboardMock).not.toHaveBeenCalled();
 	});
+
+	describe('openUpgrade', () => {
+		it.each([true, false])(
+			'opens the plan limit dialog when isInstanceOwner is %s',
+			(isInstanceOwner) => {
+				const uiStore = mockedStore(useUIStore);
+				mockedStore(useUsersStore).isInstanceOwner = isInstanceOwner;
+
+				useAiGatewayTopUp().openUpgrade('premiumModels');
+
+				expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+					name: AI_GATEWAY_TOP_UP_MODAL_KEY,
+					data: { variant: 'premiumModels' },
+				});
+			},
+		);
+	});
 });
