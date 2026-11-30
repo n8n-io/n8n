@@ -340,7 +340,7 @@ describe('LeaseClaimer', () => {
 		);
 
 		it('bounds a held lease by its own session time left and fails it once the session changes', async () => {
-			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 			leases.limitFencedTransaction.mockResolvedValue();
 			leases.lockIfHeld.mockResolvedValue(true);
 			await claimer.stop();
