@@ -113,7 +113,9 @@ const worldPlanOutputSchema = z.object({
 });
 
 const worldPlanSchema = worldPlanOutputSchema.extend({
-	/** Services whose data did not seed: the LLM mock answers them. */
+	/** The services the plan holds starting data for. */
+	services: z.array(z.string()).default([]),
+	/** Those of them whose data did not seed: the LLM mock answers them. */
 	unseeded: z.array(z.string()).default([]),
 	worlds: z.record(z.string(), z.record(z.string(), z.unknown())),
 	arrivals: z.array(
@@ -242,6 +244,7 @@ export async function writeWorldPlan(input: {
 	if (!plan.success) throw new Error(`world writer returned no valid plan: ${plan.error.message}`);
 	return {
 		...plan.data,
+		services: input.services.map((s) => s.slug),
 		unseeded: [],
 		worlds: parseWorlds(plan.data.worlds),
 		arrivals: plan.data.arrivals.map((arrival) => {

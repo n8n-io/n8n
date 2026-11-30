@@ -135,15 +135,20 @@ can serve many lanes: every scenario run uses its own tenant.
 | `TRIGGER FOUND NOTHING` | A polling trigger found no record, so the run stopped at the trigger. The verifier compares the trigger's filters with the starting data |
 | Not covered | The run needed a host that the sim server does not serve. The scenario is incomplete and is not scored |
 
-## The world cache
+## The stored starting data
 
-The CLI writes each world once and keeps it in `--sim-world-cache`. The file
-name is the scenario name and a hash of the writer's instructions, the
-request, the scenario, the services and the credentials. A later run, another
-iteration or a variant build of the same case uses the same world. A build
-that names containers also gets an `.adopted` file, keyed by its resource
-fields. A change to the writer's instructions writes new worlds. Delete a file
-to write it again.
+The CLI writes the starting data of a scenario once and keeps it in
+`--sim-world-cache`. The file name is the scenario name and a hash of the
+writer's instructions, the request and the scenario. It does not depend on the
+build: every build of the scenario, every iteration and every model replays
+the same data, the same faults and the same ids.
+
+The file lists the services it holds data for. A build that uses another
+simulated service gets the LLM mock for that service.
+
+A build that names containers also gets an `.adopted` file, keyed by its
+resource fields. A change to the writer's instructions writes new files.
+Delete a file to write it again.
 
 ## Limits
 

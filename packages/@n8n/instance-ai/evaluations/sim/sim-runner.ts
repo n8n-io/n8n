@@ -280,16 +280,16 @@ async function worldPlanFor(
 	runStart: string | undefined,
 	adopt?: { base: WorldPlan; resources: string[] },
 ): Promise<WorldPlan> {
+	// Keyed by the case alone, not by what one build uses: every build of the scenario, and
+	// a copy of the case in another suite, replays the same starting data. The plan lists the
+	// services it holds data for.
 	const key = sha([
 		WORLD_INSTRUCTIONS,
 		caseInfo.userRequest,
 		scenario,
-		services.map((s) => s.slug),
-		credentials,
 		adopt ? [ADOPT_INSTRUCTIONS, adopt.resources] : null,
 		...(runStart ? [runStart] : []),
 	]);
-	// Keyed by content only: copies of a case (a variant build, another suite) share one world.
 	const file = path.join(
 		context.options.worldCacheDir,
 		`${safeName(scenario.name)}.${key}${adopt ? '.adopted' : ''}.json`,
@@ -352,6 +352,7 @@ async function worldPlanFor(
 	if (!plan || errors.length > 0) throw new Error(`sim world did not seed: ${errorText(errors)}`);
 	plan = {
 		...plan,
+		services: services.map((s) => s.slug),
 		unseeded: [...unseeded],
 		worlds: Object.fromEntries(Object.entries(plan.worlds).filter(([slug]) => !unseeded.has(slug))),
 		arrivals: plan.arrivals.filter((a) => !unseeded.has(a.service)),
@@ -567,8 +568,17 @@ export async function runScenarioInSim(input: {
 		logger,
 		runStart,
 	);
-	// The services the sim server answers in this run. The LLM mock answers every other request.
-	let services = candidates.filter((s) => !casePlan.unseeded.includes(s.slug));
+	// The services the sim server answers in this run: the ones the scenario's stored data
+	// covers. The LLM mock answers every other request.
+	const stored = (plan: WorldPlan) => (s: SimService) =>
+		plan.services.includes(s.slug) && !plan.unseeded.includes(s.slug);
+	let services = candidates.filter(stored(casePlan));
+	const uncovered = candidates.filter((s) => !casePlan.services.includes(s.slug));
+	if (uncovered.length > 0) {
+		logger.warn(
+			`    [${scenario.name}] sim: the stored data has nothing for ${uncovered.map((s) => s.slug).join(', ')}; the LLM mock answers it`,
+		);
+	}
 	const simulated = (name: string) => {
 		const c = coverage.get(name);
 		return c?.kind === 'service' && services.includes(c.service);
@@ -604,7 +614,7 @@ export async function runScenarioInSim(input: {
 				arrivals: adopted.arrivals,
 				notes: adopted.notes,
 			};
-			services = services.filter((s) => !adopted.unseeded.includes(s.slug));
+			services = services.filter(stored(adopted));
 			adoption = "; worlds adopted the build's open names";
 		} catch (error) {
 			adoption = `; name adoption failed, kept the case's worlds (${getErrorMessage(error)})`;
