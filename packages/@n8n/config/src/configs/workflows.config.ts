@@ -7,6 +7,40 @@ import { concurrencyLimitSchema, positiveIntSchema } from '../schemas';
 const callerPolicySchema = z.enum(['any', 'none', 'workflowsFromAList', 'workflowsFromSameOwner']);
 type CallerPolicy = z.infer<typeof callerPolicySchema>;
 
+export type LeasedTriggerNodeEntry = { nodeType: string; minVersion: number };
+
+const leasedTriggerNodeTypesSchema = z
+	.string()
+	.transform((value, ctx): LeasedTriggerNodeEntry[] => {
+		const entries: LeasedTriggerNodeEntry[] = [];
+		const seen = new Set<string>();
+		for (const raw of value.split(',')) {
+			const item = raw.trim();
+			if (item === '') continue;
+			const at = item.lastIndexOf('@');
+			const nodeType = at > 0 ? item.slice(0, at).trim() : '';
+			const versionText = at > 0 ? item.slice(at + 1).trim() : '';
+			const minVersion = versionText === '' ? NaN : Number(versionText);
+			if (nodeType === '' || !Number.isFinite(minVersion) || minVersion <= 0) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message: `entry "${item}" must be <nodeType>@<minVersion> with a version above 0`,
+				});
+				return z.NEVER;
+			}
+			if (seen.has(nodeType)) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message: `node type "${nodeType}" is listed twice`,
+				});
+				return z.NEVER;
+			}
+			seen.add(nodeType);
+			entries.push({ nodeType, minVersion });
+		}
+		return entries;
+	});
+
 // Bounded so lease-derived timeouts stay far below Node's max timer delay (~24.8 days).
 const outboxLeaseSecondsSchema = positiveIntSchema.max(Time.days.toSeconds);
 
@@ -82,4 +116,7 @@ export class WorkflowsConfig {
 	/** Force-enables groups with several entry and exit nodes. `false` falls back to PostHog. */
 	@Env('N8N_WORKFLOWS_GROUPS_WITH_MANY_BOUNDARIES_ENABLED')
 	groupsWithManyBoundariesEnabled: boolean = false;
+
+	@Env('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES', leasedTriggerNodeTypesSchema)
+	leasedTriggerNodeTypes: LeasedTriggerNodeEntry[] = [];
 }
