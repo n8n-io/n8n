@@ -22,6 +22,7 @@ export class TriggerEventKeyPruningTask implements SystemTask {
 	async run(signal: AbortSignal): Promise<void> {
 		let deleted: number;
 
+		// Stop only on an empty batch, because a renewed row can make a batch short.
 		do {
 			if (signal.aborted) break;
 			deleted = await this.triggerEventKeyRepository.deleteExpired(BATCH_SIZE, {});
