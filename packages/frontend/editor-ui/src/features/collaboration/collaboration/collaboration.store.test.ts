@@ -369,5 +369,134 @@ describe('useCollaborationStore', () => {
 			expect(mockPushStore.addEventListener).not.toHaveBeenCalled();
 			expect(store.shouldBeReadOnly).toBe(false);
 		});
+
+		test('accepts the response when initialize joins an in-flight ensureWriteLockState fetch for the same workflow', async () => {
+			const deferred = Promise.withResolvers<{ clientId: string; userId: string } | null>();
+			mockGetWorkflowWriteLock.mockReturnValueOnce(deferred.promise);
+			const store = useCollaborationStore();
+
+			const ensurePromise = store.ensureWriteLockState('workflow-1');
+			const initPromise = store.initialize('workflow-1');
+
+			expect(mockGetWorkflowWriteLock).toHaveBeenCalledTimes(1);
+
+			deferred.resolve(null);
+			const [state] = await Promise.all([ensurePromise, initPromise]);
+
+			expect(state).toEqual({ shouldBeReadOnly: false, isCurrentUserWriter: false });
+			expect(store.shouldBeReadOnly).toBe(false);
+		});
+
+		test('ignores a stale lock response from a terminated session after the same workflow is reinitialized', async () => {
+			const firstFetch = Promise.withResolvers<{ clientId: string; userId: string } | null>();
+			const secondFetch = Promise.withResolvers<{ clientId: string; userId: string } | null>();
+			mockGetWorkflowWriteLock
+				.mockReturnValueOnce(firstFetch.promise)
+				.mockReturnValueOnce(secondFetch.promise);
+			const store = useCollaborationStore();
+
+			const firstInit = store.initialize('workflow-1');
+			const ensurePromise = store.ensureWriteLockState('workflow-1');
+
+			store.terminate();
+			const secondInit = store.initialize('workflow-1');
+
+			firstFetch.resolve({ clientId: 'stale-client', userId: 'stale-user' });
+			const state = await ensurePromise;
+
+			expect(state).toEqual({
+				shouldBeReadOnly: true,
+				isCurrentUserWriter: false,
+				lockStateUnavailable: true,
+			});
+			expect(store.shouldBeReadOnly).toBe(false);
+
+			secondFetch.resolve(null);
+			await Promise.all([firstInit, secondInit]);
+
+			expect(store.shouldBeReadOnly).toBe(false);
+		});
+
+		test('fails closed when a terminated session resolves with no lock after reinitialization', async () => {
+			const firstFetch = Promise.withResolvers<{ clientId: string; userId: string } | null>();
+			const secondFetch = Promise.withResolvers<{ clientId: string; userId: string } | null>();
+			mockGetWorkflowWriteLock
+				.mockReturnValueOnce(firstFetch.promise)
+				.mockReturnValueOnce(secondFetch.promise);
+			const store = useCollaborationStore();
+
+			const firstInit = store.initialize('workflow-1');
+			const ensurePromise = store.ensureWriteLockState('workflow-1');
+
+			store.terminate();
+			const secondInit = store.initialize('workflow-1');
+
+			firstFetch.resolve(null);
+			const state = await ensurePromise;
+
+			expect(state).toEqual({
+				shouldBeReadOnly: true,
+				isCurrentUserWriter: false,
+				lockStateUnavailable: true,
+			});
+
+			secondFetch.resolve({ clientId: 'other-client', userId: 'other-user' });
+			await Promise.all([firstInit, secondInit]);
+
+			expect(store.shouldBeReadOnly).toBe(true);
+		});
+
+		test('fails closed when fetching the write-lock state fails with a non-401 error', async () => {
+			mockGetWorkflowWriteLock.mockRejectedValueOnce(new Error('network error'));
+			const store = useCollaborationStore();
+
+			const state = await store.ensureWriteLockState('workflow-1');
+
+			expect(state).toEqual({
+				shouldBeReadOnly: true,
+				isCurrentUserWriter: false,
+				lockStateUnavailable: true,
+			});
+			expect(store.shouldBeReadOnly).toBe(false);
+		});
+
+		test('fails closed when fetching the write-lock state fails with 401', async () => {
+			mockGetWorkflowWriteLock.mockRejectedValueOnce(
+				new ResponseError('Unauthorized', { httpStatusCode: 401 }),
+			);
+			const store = useCollaborationStore();
+
+			const state = await store.ensureWriteLockState('workflow-1');
+
+			expect(state).toEqual({
+				shouldBeReadOnly: true,
+				isCurrentUserWriter: false,
+				lockStateUnavailable: true,
+			});
+		});
+
+		test('retries fetching the write-lock state if initialize failed to fetch it', async () => {
+			mockGetWorkflowWriteLock
+				.mockRejectedValueOnce(new Error('transient error'))
+				.mockResolvedValueOnce({ clientId: 'other-client', userId: 'other-user' });
+			const store = useCollaborationStore();
+
+			await store.initialize('workflow-1');
+			const state = await store.ensureWriteLockState('workflow-1');
+
+			expect(mockGetWorkflowWriteLock).toHaveBeenCalledTimes(2);
+			expect(state).toEqual({ shouldBeReadOnly: true, isCurrentUserWriter: false });
+			expect(store.shouldBeReadOnly).toBe(true);
+		});
+
+		test('returns editable state for an unsaved workflow without calling the API', async () => {
+			mockIsWorkflowSaved.value = { 'workflow-1': false };
+			const store = useCollaborationStore();
+
+			const state = await store.ensureWriteLockState('workflow-1');
+
+			expect(mockGetWorkflowWriteLock).not.toHaveBeenCalled();
+			expect(state).toEqual({ shouldBeReadOnly: false, isCurrentUserWriter: false });
+		});
 	});
 });

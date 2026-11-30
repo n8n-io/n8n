@@ -625,6 +625,7 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 	flex-direction: column;
 	align-items: flex-end;
 	gap: var(--spacing--4xs);
+	min-width: 0;
 }
 
 .actions {
@@ -635,7 +636,8 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 
 .debugDisabledReason {
 	margin: 0;
-	text-align: end;
+	max-inline-size: 40ch;
+	text-align: start;
 }
 
 .highlightDataButton {

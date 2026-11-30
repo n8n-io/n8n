@@ -27,12 +27,19 @@ vi.mock('@n8n/composables/useToast', () => {
 
 const {
 	mockConfirm,
+	mockCurrentRoute,
 	mockRouterPush,
 	mockRouterReplace,
 	mockUseExistingWorkflowDocumentStore,
 	mockWorkflowDocumentStore,
 } = vi.hoisted(() => ({
 	mockConfirm: vi.fn(),
+	mockCurrentRoute: {
+		value: {
+			name: 'ExecutionDebug' as string,
+			params: { workflowId: 'test-workflow', executionId: '1' } as Record<string, string>,
+		},
+	},
 	mockRouterPush: vi.fn(),
 	mockRouterReplace: vi.fn(),
 	mockUseExistingWorkflowDocumentStore: vi.fn(),
@@ -68,7 +75,11 @@ vi.mock('@/app/composables/useMessage', () => ({
 
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('vue-router')>()),
-	useRouter: () => ({ push: mockRouterPush, replace: mockRouterReplace }),
+	useRouter: () => ({
+		push: mockRouterPush,
+		replace: mockRouterReplace,
+		currentRoute: mockCurrentRoute,
+	}),
 }));
 
 let executionDebugging: ReturnType<typeof useExecutionDebugging>;
@@ -80,6 +91,10 @@ describe('useExecutionDebugging()', () => {
 		vi.clearAllMocks();
 		createTestingPinia();
 
+		mockCurrentRoute.value = {
+			name: VIEWS.EXECUTION_DEBUG,
+			params: { workflowId: 'test-workflow', executionId: '1' },
+		};
 		mockWorkflowDocumentStore.workflowId = 'test-workflow';
 		mockWorkflowDocumentStore.allNodes = [];
 		mockWorkflowDocumentStore.getNodeByName.mockReturnValue(undefined);
@@ -839,6 +854,36 @@ describe('useExecutionDebugging()', () => {
 			},
 		);
 
+		it('blocks import and redirects when verifying the collaboration write lock fails', async () => {
+			const collaborationStore = mockedStore(useCollaborationStore);
+			collaborationStore.shouldBeReadOnly = false;
+			collaborationStore.ensureWriteLockState.mockResolvedValueOnce({
+				shouldBeReadOnly: true,
+				isCurrentUserWriter: false,
+				lockStateUnavailable: true,
+			});
+			const uiStore = mockedStore(useUIStore);
+			const workflowStore = mockedStore(useWorkflowsStore);
+
+			await executionDebugging.applyExecutionData('1');
+
+			expect(workflowStore.getExecution).not.toHaveBeenCalled();
+			expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
+			expect(uiStore.markStateDirty).not.toHaveBeenCalled();
+			expect(toast.showToast).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title: 'Execution data not imported',
+					message: "Couldn't verify if this workflow is editable. Try again.",
+					type: 'warning',
+				}),
+			);
+			expect(mockRouterReplace).toHaveBeenCalledWith({
+				name: VIEWS.EXECUTION_PREVIEW,
+				params: { workflowId: 'test-workflow', executionId: '1' },
+			});
+			expect(mockRouterPush).not.toHaveBeenCalled();
+		});
+
 		it('aborts silently if the active workflow changes while awaiting write-lock state', async () => {
 			const collaborationStore = mockedStore(useCollaborationStore);
 			collaborationStore.ensureWriteLockState.mockImplementationOnce(async () => {
@@ -850,6 +895,105 @@ describe('useExecutionDebugging()', () => {
 			await executionDebugging.applyExecutionData('1');
 
 			expect(workflowStore.getExecution).not.toHaveBeenCalled();
+			expect(toast.showToast).not.toHaveBeenCalled();
+			expect(mockRouterReplace).not.toHaveBeenCalled();
+			expect(mockRouterPush).not.toHaveBeenCalled();
+		});
+
+		it('aborts silently if navigation leaves the debug route on the same workflow while awaiting write-lock state', async () => {
+			const collaborationStore = mockedStore(useCollaborationStore);
+			collaborationStore.ensureWriteLockState.mockImplementationOnce(async () => {
+				mockCurrentRoute.value = {
+					name: VIEWS.WORKFLOW,
+					params: { workflowId: 'test-workflow' },
+				};
+				return { shouldBeReadOnly: true, isCurrentUserWriter: false };
+			});
+			const workflowStore = mockedStore(useWorkflowsStore);
+
+			await executionDebugging.applyExecutionData('1');
+
+			expect(workflowStore.getExecution).not.toHaveBeenCalled();
+			expect(toast.showToast).not.toHaveBeenCalled();
+			expect(mockRouterReplace).not.toHaveBeenCalled();
+			expect(mockRouterPush).not.toHaveBeenCalled();
+		});
+
+		it('aborts silently if navigation switches to another execution debug route while awaiting write-lock state', async () => {
+			const collaborationStore = mockedStore(useCollaborationStore);
+			collaborationStore.ensureWriteLockState.mockImplementationOnce(async () => {
+				mockCurrentRoute.value = {
+					name: VIEWS.EXECUTION_DEBUG,
+					params: { workflowId: 'test-workflow', executionId: '2' },
+				};
+				return { shouldBeReadOnly: true, isCurrentUserWriter: false };
+			});
+			const workflowStore = mockedStore(useWorkflowsStore);
+
+			await executionDebugging.applyExecutionData('1');
+
+			expect(workflowStore.getExecution).not.toHaveBeenCalled();
+			expect(toast.showToast).not.toHaveBeenCalled();
+			expect(mockRouterReplace).not.toHaveBeenCalled();
+			expect(mockRouterPush).not.toHaveBeenCalled();
+		});
+
+		it('aborts silently without applying data if the active workflow changes while fetching the execution', async () => {
+			const uiStore = mockedStore(useUIStore);
+			const workflowStore = mockedStore(useWorkflowsStore);
+			const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
+			workflowStore.getExecution.mockImplementationOnce(async () => {
+				mockWorkflowDocumentStore.workflowId = 'other-workflow';
+				return mockExecution;
+			});
+
+			await executionDebugging.applyExecutionData('1');
+
+			expect(setWorkflowExecutionData).not.toHaveBeenCalled();
+			expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
+			expect(uiStore.markStateDirty).not.toHaveBeenCalled();
+			expect(toast.showToast).not.toHaveBeenCalled();
+			expect(mockRouterReplace).not.toHaveBeenCalled();
+			expect(mockRouterPush).not.toHaveBeenCalled();
+		});
+
+		it('aborts silently if the active workflow changes while confirming pinned data overwrite', async () => {
+			const uiStore = mockedStore(useUIStore);
+			const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
+			mockWorkflowDocumentStore.pinnedDataByNodeName = {
+				TriggerNode: [{ json: { existing: true } }],
+			};
+			mockConfirm.mockImplementationOnce(async () => {
+				mockWorkflowDocumentStore.workflowId = 'other-workflow';
+				return MODAL_CONFIRM;
+			});
+
+			await executionDebugging.applyExecutionData('1');
+
+			expect(mockWorkflowDocumentStore.unpinNodeData).not.toHaveBeenCalled();
+			expect(setWorkflowExecutionData).not.toHaveBeenCalled();
+			expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
+			expect(uiStore.markStateDirty).not.toHaveBeenCalled();
+			expect(toast.showToast).not.toHaveBeenCalled();
+			expect(mockRouterReplace).not.toHaveBeenCalled();
+			expect(mockRouterPush).not.toHaveBeenCalled();
+		});
+
+		it('aborts silently if the active workflow changes while confirming AI-simulated adoption', async () => {
+			const uiStore = mockedStore(useUIStore);
+			const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
+			const simulatedStore = mockedStore(useAiSimulatedExecutionsStore);
+			simulatedStore.isSimulatedNodeOutput.mockReturnValue(true);
+			mockConfirm.mockImplementationOnce(async () => {
+				mockWorkflowDocumentStore.workflowId = 'other-workflow';
+				return MODAL_CONFIRM;
+			});
+
+			await executionDebugging.applyExecutionData('1');
+
+			expect(setWorkflowExecutionData).not.toHaveBeenCalled();
+			expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
+			expect(uiStore.markStateDirty).not.toHaveBeenCalled();
 			expect(toast.showToast).not.toHaveBeenCalled();
 			expect(mockRouterReplace).not.toHaveBeenCalled();
 			expect(mockRouterPush).not.toHaveBeenCalled();

@@ -542,6 +542,33 @@ describe('useWorkflowInitialization', () => {
 			expect(mockSetDocumentTitle).not.toHaveBeenCalled();
 		});
 
+		it('does not mark debug mode active or set DEBUG title when the active workflow changes during applyExecutionData', async () => {
+			mockRoute.name = VIEWS.EXECUTION_DEBUG;
+			mockRoute.params = { executionId: 'exec-1' };
+			const workflowDocumentStoreRef = shallowRef<typeof mockWorkflowDocumentStore | null>(
+				mockWorkflowDocumentStore,
+			);
+			mockApplyExecutionData.mockImplementationOnce(async () => {
+				workflowDocumentStoreRef.value = {
+					...mockWorkflowDocumentStore,
+					workflowId: 'wf-2',
+					name: 'Other Workflow',
+				};
+			});
+
+			let handleDebugModeRoute!: () => Promise<void>;
+			renderWithComposable((init) => {
+				handleDebugModeRoute = init.handleDebugModeRoute;
+			}, workflowDocumentStoreRef);
+
+			const executionStateStore = useWorkflowExecutionStateStore(createWorkflowDocumentId('wf-1'));
+			await handleDebugModeRoute();
+
+			expect(mockApplyExecutionData).toHaveBeenCalledWith('exec-1');
+			expect(executionStateStore.setIsInDebugMode).not.toHaveBeenCalled();
+			expect(mockSetDocumentTitle).not.toHaveBeenCalled();
+		});
+
 		it('skips debug mode handling when loading an existing workflow fails on a debug route', async () => {
 			mockRoute.name = VIEWS.EXECUTION_DEBUG;
 			mockRoute.params = { workflowId: 'wf-1', executionId: 'exec-1' };

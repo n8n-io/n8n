@@ -216,6 +216,7 @@ export function useWorkflowInitialization(
 	async function handleDebugModeRoute() {
 		if (!isDebugRoute.value || !currentWorkflowDocumentStore.value) return;
 
+		const targetWorkflowId = currentWorkflowDocumentStore.value.workflowId;
 		const executionStateStore = useWorkflowExecutionStateStore(
 			createWorkflowDocumentId(workflowId.value),
 		);
@@ -223,8 +224,13 @@ export function useWorkflowInitialization(
 			const executionId = route.params.executionId;
 			if (typeof executionId === 'string') {
 				await applyExecutionData(executionId);
-				// applyExecutionData redirects back to preview when editing is blocked
-				if (route.name !== VIEWS.EXECUTION_DEBUG) {
+				// applyExecutionData redirects back to preview when editing is blocked,
+				// or aborts if navigation swapped the active workflow while awaiting.
+				if (
+					route.name !== VIEWS.EXECUTION_DEBUG ||
+					route.params.executionId !== executionId ||
+					currentWorkflowDocumentStore.value?.workflowId !== targetWorkflowId
+				) {
 					return;
 				}
 				executionStateStore.setIsInDebugMode(true);

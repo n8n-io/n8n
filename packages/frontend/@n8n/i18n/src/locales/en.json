@@ -3626,6 +3626,7 @@
 	"nodeView.showMessage.stopExecutionTry.title": "Execution stopped",
 	"nodeView.showMessage.debug.title": "Execution data imported",
 	"nodeView.showMessage.debug.notEditable.title": "Execution data not imported",
+	"nodeView.showMessage.debug.notEditable.lockCheckFailed": "Couldn't verify if this workflow is editable. Try again.",
 	"nodeView.showMessage.debug.redacted.title": "Execution data not imported",
 	"nodeView.showMessage.debug.content": "You can make edits and re-execute. Once you're done, unpin the first node.",
 	"nodeView.showMessage.debug.missingNodes.title": "Some execution data wasn't imported",

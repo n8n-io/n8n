@@ -17,7 +17,10 @@ import {
 	useExistingWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
-import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
+import {
+	useCollaborationStore,
+	type WriteLockState,
+} from '@/features/collaboration/collaboration/collaboration.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -26,11 +29,6 @@ import { isFullExecutionResponse } from '@/app/utils/typeGuards';
 import { sanitizeHtml } from '@/app/utils/htmlUtils';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { isTrimmedNodeExecutionData } from 'n8n-workflow';
-
-type CollaborationLockState = {
-	shouldBeReadOnly: boolean;
-	isCurrentUserWriter: boolean;
-};
 
 export const useExecutionDebugging = () => {
 	const telemetry = useTelemetry();
@@ -57,7 +55,7 @@ export const useExecutionDebugging = () => {
 
 	const getNotEditableReason = (
 		targetWorkflowId?: string,
-		collaborationLockState?: CollaborationLockState,
+		collaborationLockState?: WriteLockState,
 	): string | undefined => {
 		const resolvedWorkflowId = targetWorkflowId || workflowDocumentStore.value.workflowId;
 		const documentStore =
@@ -79,32 +77,54 @@ export const useExecutionDebugging = () => {
 		if (documentStore?.isArchived || workflow?.isArchived) {
 			return i18n.baseText('executionsList.debug.button.archived.tooltip');
 		}
-		if (collaborationStore.shouldBeReadOnly || collaborationLockState?.shouldBeReadOnly) {
-			const isCurrentUserWriter = collaborationStore.shouldBeReadOnly
-				? collaborationStore.isCurrentUserWriter
-				: Boolean(collaborationLockState?.isCurrentUserWriter);
-			return isCurrentUserWriter
+		if (collaborationStore.shouldBeReadOnly) {
+			return collaborationStore.isCurrentUserWriter
+				? i18n.baseText('executionsList.debug.button.collaborationReadOnlyAnotherTab.tooltip')
+				: i18n.baseText('executionsList.debug.button.collaborationReadOnly.tooltip');
+		}
+		if (collaborationLockState?.lockStateUnavailable) {
+			return i18n.baseText('nodeView.showMessage.debug.notEditable.lockCheckFailed');
+		}
+		if (collaborationLockState?.shouldBeReadOnly) {
+			return collaborationLockState.isCurrentUserWriter
 				? i18n.baseText('executionsList.debug.button.collaborationReadOnlyAnotherTab.tooltip')
 				: i18n.baseText('executionsList.debug.button.collaborationReadOnly.tooltip');
 		}
 		return undefined;
 	};
 
-	const redirectIfNotEditable = async (executionId: string): Promise<boolean> => {
-		const targetWorkflowId = workflowDocumentStore.value.workflowId;
-		if (!targetWorkflowId) {
+	const isStillOnTargetDebugRoute = (targetWorkflowId: string, executionId: string): boolean => {
+		if (!targetWorkflowId || workflowDocumentStore.value.workflowId !== targetWorkflowId) {
+			return false;
+		}
+		const currentRoute = router.currentRoute?.value;
+		if (
+			currentRoute &&
+			(currentRoute.name !== VIEWS.EXECUTION_DEBUG ||
+				currentRoute.params?.executionId !== executionId)
+		) {
+			return false;
+		}
+		return true;
+	};
+
+	const redirectIfNotEditable = async (
+		executionId: string,
+		targetWorkflowId: string,
+	): Promise<boolean> => {
+		if (!isStillOnTargetDebugRoute(targetWorkflowId, executionId)) {
 			return true;
 		}
 
-		let notEditableReason = getNotEditableReason();
+		let notEditableReason = getNotEditableReason(targetWorkflowId);
 		if (!notEditableReason) {
 			const collaborationLockState =
 				await collaborationStore.ensureWriteLockState(targetWorkflowId);
-			// Re-check after awaiting: navigation may have swapped the active workflow.
-			if (workflowDocumentStore.value.workflowId !== targetWorkflowId) {
+			// Re-check after awaiting: navigation may have swapped the active workflow or left debug view.
+			if (!isStillOnTargetDebugRoute(targetWorkflowId, executionId)) {
 				return true;
 			}
-			notEditableReason = getNotEditableReason(undefined, collaborationLockState);
+			notEditableReason = getNotEditableReason(targetWorkflowId, collaborationLockState);
 		}
 
 		if (!notEditableReason) {
@@ -126,11 +146,15 @@ export const useExecutionDebugging = () => {
 	};
 
 	const applyExecutionData = async (executionId: string): Promise<void> => {
-		if (await redirectIfNotEditable(executionId)) {
+		const targetWorkflowId = workflowDocumentStore.value.workflowId;
+		if (await redirectIfNotEditable(executionId, targetWorkflowId)) {
 			return;
 		}
 
 		let execution = await workflowsStore.getExecution(executionId);
+		if (!isStillOnTargetDebugRoute(targetWorkflowId, executionId)) {
+			return;
+		}
 
 		// getExecution sends no redaction flag, so it always returns the policy-redacted
 		// payload: every item is an empty placeholder that would overwrite real node data.
@@ -146,7 +170,7 @@ export const useExecutionDebugging = () => {
 				});
 				await router.push({
 					name: VIEWS.EXECUTION_PREVIEW,
-					params: { workflowId: workflowDocumentStore.value.workflowId, executionId },
+					params: { workflowId: targetWorkflowId, executionId },
 				});
 				return;
 			}
@@ -161,7 +185,7 @@ export const useExecutionDebugging = () => {
 			}
 		}
 
-		if (await redirectIfNotEditable(executionId)) {
+		if (await redirectIfNotEditable(executionId, targetWorkflowId)) {
 			return;
 		}
 
@@ -208,15 +232,19 @@ export const useExecutionDebugging = () => {
 				},
 			);
 
+			if (!isStillOnTargetDebugRoute(targetWorkflowId, executionId)) {
+				return;
+			}
+
 			if (overWritePinnedDataConfirm !== MODAL_CONFIRM) {
 				await router.push({
 					name: VIEWS.EXECUTION_PREVIEW,
-					params: { workflowId: workflowDocumentStore.value.workflowId, executionId },
+					params: { workflowId: targetWorkflowId, executionId },
 				});
 				return;
 			}
 
-			if (await redirectIfNotEditable(executionId)) {
+			if (await redirectIfNotEditable(executionId, targetWorkflowId)) {
 				return;
 			}
 		}
@@ -233,7 +261,7 @@ export const useExecutionDebugging = () => {
 		);
 		if (simulatedPinnableNodes.length > 0) {
 			const adopted = await aiSimulatedDataGuard.confirmAdoption();
-			if (await redirectIfNotEditable(executionId)) {
+			if (await redirectIfNotEditable(executionId, targetWorkflowId)) {
 				return;
 			}
 			if (!adopted) {
