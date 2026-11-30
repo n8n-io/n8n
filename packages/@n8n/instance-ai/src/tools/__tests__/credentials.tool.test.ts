@@ -741,6 +741,48 @@ describe('credential tools', () => {
 			expect(result).toEqual({ results: searchResults });
 		});
 
+		it('should include existingCredentials on matching types when credentials already exist', async () => {
+			const searchResults = [
+				{ type: 'slackApi', displayName: 'Slack API' },
+				{ type: 'slackOAuth2Api', displayName: 'Slack OAuth2 API' },
+			];
+			const context = createMockContext({ projectId: 'project-1' });
+			(context.credentialService.searchCredentialTypes as Mock).mockResolvedValue(searchResults);
+			(context.credentialService.list as Mock).mockResolvedValue([
+				{ id: 'c1', name: 'Team Slack', type: 'slackApi' },
+				{ id: 'c2', name: 'Other Cred', type: 'githubApi' },
+			]);
+
+			const tool = createSearchCredentialTypesTool(context);
+			const result = await executeTool(tool, { query: 'slack' }, noSuspendCtx());
+
+			expect(context.credentialService.list).toHaveBeenCalledWith({ projectId: 'project-1' });
+			expect(result).toEqual({
+				results: [
+					{
+						type: 'slackApi',
+						displayName: 'Slack API',
+						existingCredentials: [{ id: 'c1', name: 'Team Slack' }],
+					},
+					{ type: 'slackOAuth2Api', displayName: 'Slack OAuth2 API' },
+				],
+				guidance:
+					'Existing credentials already exist for: slackApi. Unless the user explicitly asked for a new credential or named another auth type, prefer an existing type and omit requireUserSelection so setup can reuse it.',
+			});
+		});
+
+		it('should still return search results if listing existing credentials fails', async () => {
+			const searchResults = [{ type: 'slackApi', displayName: 'Slack API' }];
+			const context = createMockContext();
+			(context.credentialService.searchCredentialTypes as Mock).mockResolvedValue(searchResults);
+			(context.credentialService.list as Mock).mockRejectedValue(new Error('list failed'));
+
+			const tool = createSearchCredentialTypesTool(context);
+			const result = await executeTool(tool, { query: 'slack' }, noSuspendCtx());
+
+			expect(result).toEqual({ results: searchResults });
+		});
+
 		it('should filter out generic auth types', async () => {
 			const searchResults = [
 				{ type: 'slackApi', displayName: 'Slack API' },
