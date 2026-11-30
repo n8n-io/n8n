@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { mock } from 'vitest-mock-extended';
 
 import { AppAuthService, type AppRequest } from '../app-auth.service';
+import { AppOidcLoginService } from '../app-oidc-login.service';
 import { AppProtectedResource } from '../app-protected-resource';
 import type { App } from '../../app.entity';
 import { AppRepository } from '../../app.repository';
@@ -58,6 +59,7 @@ function setup({
 	admission.admitBearer.mockResolvedValue({ ok: true, context: mock<SecurityContext>() });
 	const jwt = mock<JwtService>();
 	jwt.decodeUnverified.mockReturnValue({});
+	const oidc = mock<AppOidcLoginService>();
 	const service = new AppAuthService(
 		apps,
 		hosts,
@@ -67,6 +69,7 @@ function setup({
 		mock<UrlService>({ getInstanceBaseUrl: () => issuer }),
 		jwt,
 		executionContext,
+		oidc,
 	);
 	const req = mock<AppRequest>({
 		method: 'GET',
@@ -78,7 +81,20 @@ function setup({
 	const res = mock<Response>();
 	res.set.mockReturnValue(res);
 	res.status.mockReturnValue(res);
-	return { service, app, apps, hosts, resources, admission, flow, jwt, executionContext, req, res };
+	return {
+		service,
+		app,
+		apps,
+		hosts,
+		resources,
+		admission,
+		flow,
+		jwt,
+		executionContext,
+		oidc,
+		req,
+		res,
+	};
 }
 
 const sessionCookie = { '__Host-n8n-app-session': 'app-token' };
@@ -123,6 +139,84 @@ describe('AppAuthService', () => {
 			{ audiences: [callbackUrl] },
 			'user',
 		);
+	});
+
+	describe('with an OIDC provider', () => {
+		const visitor = {
+			kind: 'external' as const,
+			id: 'oidc:abc:sub',
+			email: 'ada@example.com',
+			firstName: null,
+			lastName: null,
+			name: 'Ada',
+		};
+		const oidcSetup = (host: AppHostKind = 'published') => {
+			const context = setup({ host });
+			context.app.auth = {
+				provider: 'oidc',
+				issuer: 'https://accounts.example.com',
+				clientId: 'client',
+				allowedEmailDomains: [],
+			};
+			return context;
+		};
+
+		it('admits a valid visitor session without n8n admission', async () => {
+			const { service, req, oidc, admission } = oidcSetup();
+			req.cookies = sessionCookie;
+			oidc.verifySession.mockReturnValue(visitor);
+
+			await expect(service.admit(req)).resolves.toMatchObject({ ok: true, visitor });
+			expect(admission.admitBearer).not.toHaveBeenCalled();
+		});
+
+		it('refuses a session that the provider did not issue', async () => {
+			const { service, req, oidc } = oidcSetup();
+			req.cookies = sessionCookie;
+			oidc.verifySession.mockReturnValue(undefined);
+
+			await expect(service.admit(req)).resolves.toMatchObject({
+				ok: false,
+				reason: 'unauthenticated',
+			});
+		});
+
+		it('admits the n8n session of an editor on the preview host', async () => {
+			const { service, req, oidc, admission } = oidcSetup('preview');
+			req.cookies = sessionCookie;
+
+			expect((await service.admit(req, 'preview')).ok).toBe(true);
+			expect(oidc.verifySession).not.toHaveBeenCalled();
+			expect(admission.admitBearer).toHaveBeenCalledOnce();
+		});
+
+		it('starts sign-in with the OIDC provider', async () => {
+			const { service, app, res, oidc, flow } = oidcSetup();
+
+			await service.begin(app, '/orders', res);
+
+			expect(oidc.begin).toHaveBeenCalledExactlyOnceWith(app, '/orders', res);
+			expect(flow.begin).not.toHaveBeenCalled();
+		});
+
+		it('sets the visitor session after the callback', async () => {
+			const { service, app, req, res, oidc, flow } = oidcSetup();
+			oidc.complete.mockResolvedValue({
+				session: 'visitor-token',
+				maxAge: 1000,
+				returnPath: '/orders',
+			});
+
+			await service.complete(req, res, app.id);
+
+			expect(res.cookie).toHaveBeenCalledWith(
+				'__Host-n8n-app-session',
+				'visitor-token',
+				expect.objectContaining({ maxAge: 1000, httpOnly: true }),
+			);
+			expect(res.redirect).toHaveBeenCalledWith('/orders');
+			expect(flow.complete).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('on a preview host', () => {

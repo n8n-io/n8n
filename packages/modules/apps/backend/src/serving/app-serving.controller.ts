@@ -64,14 +64,17 @@ export class AppServingController {
 			}
 			if (!file) throw new NotFoundError('App file not found.');
 			if (isNavigation && file === index) {
-				const userId = context.preview ? context.previewUserId : context.security?.subject.id;
-				if (!userId) throw new UnexpectedError('Authenticated app request has no user ID.');
-				this.events.emit('app-opened', {
-					appId: context.app.id,
-					versionId,
-					userId,
-					isPreview: context.preview === true,
-				});
+				const visitor = context.preview ? undefined : context.visitor;
+				const userId = context.preview ? context.previewUserId : visitor?.id;
+				if (!userId) throw new UnexpectedError('Authenticated app request has no visitor ID.');
+				if (visitor?.kind === 'user') {
+					this.events.emit('app-opened', {
+						appId: context.app.id,
+						versionId,
+						userId,
+						isPreview: context.preview === true,
+					});
+				}
 			}
 			const inspected = context.preview && file.contentType.startsWith('text/html');
 			const body = inspected

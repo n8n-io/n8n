@@ -6,6 +6,7 @@ import { AppServingController } from '../app-serving.controller';
 import { AppBundleCache } from '../app-bundle-cache';
 import { AppHostService } from '../app-host.service';
 import { AppAuthService, type AppRequest } from '../../auth/app-auth.service';
+import { userVisitor } from '../../auth/app-visitor';
 import { AppPreviewService } from '../../preview/app-preview.service';
 
 function setup(url = '/', navigation = true) {
@@ -31,7 +32,7 @@ function setup(url = '/', navigation = true) {
 			app: { id: 'app', publishedVersionId: 'version' },
 			versionId: 'version',
 			preview: false,
-			security: mock({ subject: { id: 'viewer-1' } }),
+			visitor: userVisitor({ id: 'viewer-1' }),
 		},
 	});
 	const res = mock<Response>({ headersSent: false });

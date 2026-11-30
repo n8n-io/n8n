@@ -56,6 +56,7 @@ async function save(visibility: AppVisibility) {
 				<AppLinkField :url="url" />
 				<AppVisibilitySelect
 					:model-value="app.visibility"
+					:auth="app.auth"
 					:disabled="!canUpdate || saving"
 					@update:model-value="save"
 				>

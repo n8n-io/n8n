@@ -26,9 +26,11 @@ const app = (draftVersionId: string | null = 'v2'): AppResponse => ({
 	name: 'Sales',
 	namespace: 'sales',
 	visibility: 'project',
+	auth: { provider: 'n8n' },
 	draftVersionId,
 	publishedVersionId: null,
 	publishedUrl: null,
+	signInRedirectUrl: null,
 	createdAt: '2026-10-01T10:00:00.000Z',
 	updatedAt: '2026-10-02T10:00:00.000Z',
 });

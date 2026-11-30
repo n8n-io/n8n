@@ -173,12 +173,16 @@ await n8n.tables.tasks.update({ filters: [{ columnName: 'id', value: 1 }] }, { d
 // Agent: `text()` reads the whole reply. Iterate the chat to stream events.
 const reply = await n8n.agents.support.chat(message).text();
 
-// Visitor: the signed-in n8n user.
+// Visitor: the signed-in n8n user, or an external visitor (`user.kind`).
 const { user } = await n8n.me();
 ```
 
 Every call throws `N8nAppError` with `status`, `code` and `message` on failure.
 Show the user a short error message, and a loading state while a call runs.
+
+An app owner can choose an external OIDC provider, such as Google, for
+sign-in. Then `user.kind` is `external`: the visitor is not an n8n user. Use
+`user.name` for display. External visitors cannot connect their own accounts.
 
 A workflow can use the visitor's own accounts. When the visitor has not
 connected one, `run` throws code `credentials_required`, and
@@ -220,7 +224,8 @@ the values from `n8n.me()` only for display. For this case:
 4. In the later nodes, read `visitor` from the output of the Code node. For
    example, filter and set a `userId` column of the data table with it.
 
-The value has the format `user:<id>`. Read `appVisitor` only in a Code node.
+The value has the format `user:<id>`. For an external visitor, `<id>`
+starts with `oidc:`. Read `appVisitor` only in a Code node.
 
 ## Several apps
 

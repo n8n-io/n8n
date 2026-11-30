@@ -141,10 +141,13 @@ export type AppRuntimeBinding =
 
 export type AppRuntimeMeResponse = {
 	user: {
+		/** `external` is a visitor who signed in with the app's OIDC provider. It is not an n8n user. */
+		kind: 'user' | 'external';
 		id: string;
 		email: string | null;
 		firstName: string | null;
 		lastName: string | null;
+		name: string | null;
 	};
 	visibility: AppVisibility;
 };

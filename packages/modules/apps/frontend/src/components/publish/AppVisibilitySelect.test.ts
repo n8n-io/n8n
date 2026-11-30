@@ -26,4 +26,25 @@ describe('AppVisibilitySelect', () => {
 		expect(queryByTestId('app-visibility-option-instance')).toBeInTheDocument();
 		expect(queryByTestId('app-visibility-option-public')).not.toBeInTheDocument();
 	});
+
+	it.each([
+		{ displayName: 'Google', expected: 'Google' },
+		{ displayName: undefined, expected: 'accounts.google.com' },
+	])('names the external provider $expected instead of the select', ({ displayName, expected }) => {
+		const { getByTestId, queryByTestId } = renderComponent({
+			props: {
+				auth: {
+					provider: 'oidc',
+					issuer: 'https://accounts.google.com',
+					clientId: 'client',
+					displayName,
+					allowedEmailDomains: [],
+					hasClientSecret: true,
+				},
+			},
+		});
+
+		expect(getByTestId('app-visibility-external')).toHaveTextContent(expected);
+		expect(queryByTestId('app-visibility-select')).not.toBeInTheDocument();
+	});
 });

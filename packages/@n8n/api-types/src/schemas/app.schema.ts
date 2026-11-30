@@ -20,6 +20,35 @@ export const appVersionDescriptionSchema = z.string().trim().max(2000);
 export const appVisibilitySchema = z.enum(['project', 'instance']);
 export type AppVisibility = z.infer<typeof appVisibilitySchema>;
 
+export const appAuthProviderSchema = z.enum(['n8n', 'oidc']);
+export type AppAuthProvider = z.infer<typeof appAuthProviderSchema>;
+
+const appOidcFields = {
+	provider: z.literal('oidc'),
+	issuer: z
+		.string()
+		.trim()
+		.url()
+		.refine((url) => url.startsWith('https://'), { message: 'must be an https URL' }),
+	clientId: z.string().trim().min(1).max(512),
+	displayName: z.string().trim().min(1).max(64).optional(),
+	allowedEmailDomains: z.array(z.string().trim().toLowerCase().min(1).max(253)).max(50).default([]),
+};
+
+/** How visitors sign in to a published app. Omit `clientSecret` to keep the stored secret. */
+export const appAuthInputSchema = z.discriminatedUnion('provider', [
+	z.object({ provider: z.literal('n8n') }),
+	z.object({ ...appOidcFields, clientSecret: z.string().min(1).max(2048).optional() }),
+]);
+export type AppAuthInput = z.input<typeof appAuthInputSchema>;
+
+/** The response never contains the client secret. */
+export const appAuthSchema = z.discriminatedUnion('provider', [
+	z.object({ provider: z.literal('n8n') }),
+	z.object({ ...appOidcFields, hasClientSecret: z.boolean() }),
+]);
+export type AppAuth = z.infer<typeof appAuthSchema>;
+
 export const appBuildStatusSchema = z.enum(['queued', 'running', 'succeeded', 'failed']);
 export type AppBuildStatus = z.infer<typeof appBuildStatusSchema>;
 
@@ -29,9 +58,12 @@ export const appSchema = z.object({
 	name: appNameSchema,
 	namespace: appNamespaceSchema,
 	visibility: appVisibilitySchema,
+	auth: appAuthSchema,
 	draftVersionId: z.string().uuid().nullable(),
 	publishedVersionId: z.string().uuid().nullable(),
 	publishedUrl: z.string().url().nullable(),
+	/** The redirect URL to register with an OIDC provider. */
+	signInRedirectUrl: z.string().url().nullable(),
 	createdAt: z.string().datetime(),
 	updatedAt: z.string().datetime(),
 });

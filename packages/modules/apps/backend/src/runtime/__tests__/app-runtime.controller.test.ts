@@ -7,6 +7,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { App } from '../../app.entity';
 import type { AppAuthService } from '../../auth/app-auth.service';
+import { userVisitor, type AppVisitor } from '../../auth/app-visitor';
 import type {
 	AppAgentPort,
 	AppDataTablePort,
@@ -53,8 +54,18 @@ const draftBindings: AppBinding[] = [
 	{ key: 'draftOnly', kind: 'workflow', workflowId: 'workflow-2' },
 ];
 
-const user = { id: 'user-1', email: 'a@b.c', firstName: 'Ada', lastName: undefined };
-const editor = { id: 'editor-1', email: 'e@b.c', firstName: 'Eve', lastName: undefined };
+const subject = { id: 'user-1', email: 'a@b.c', firstName: 'Ada', lastName: undefined };
+const editorSubject = { id: 'editor-1', email: 'e@b.c', firstName: 'Eve', lastName: undefined };
+const user = userVisitor(subject);
+const editor = userVisitor(editorSubject);
+const externalVisitor: AppVisitor = {
+	kind: 'external',
+	id: 'oidc:abc:sub-1',
+	email: 'x@example.com',
+	firstName: null,
+	lastName: null,
+	name: 'Xena',
+};
 
 function request(
 	options: {
@@ -104,7 +115,8 @@ function setup({ host = 'published' }: { host?: 'published' | 'preview' } = {}) 
 	auth.admit.mockResolvedValue({
 		ok: true,
 		app,
-		security: { subject: user } as never,
+		visitor: user,
+		security: { subject } as never,
 		token: 'app-token',
 	});
 	auth.sealVisitor.mockResolvedValue('sealed-identity');
@@ -112,7 +124,7 @@ function setup({ host = 'published' }: { host?: 'published' | 'preview' } = {}) 
 	preview.admit.mockResolvedValue({
 		app,
 		versionId: DRAFT_ID,
-		security: { subject: editor } as never,
+		security: { subject: editorSubject } as never,
 		token: 'preview-token',
 	});
 	const versions = mock<AppVersionRepository>();
@@ -268,6 +280,24 @@ describe('AppRuntimeController', () => {
 			);
 		});
 
+		it('runs a bound workflow without a sealed identity for an external visitor', async () => {
+			const { controller, auth, workflows } = setup();
+			auth.admit.mockResolvedValue({ ok: true, app, visitor: externalVisitor, token: 'x' });
+			workflows.run.mockResolvedValue({ executionId: '1', status: 'success', output: [] });
+			const req = request({ method: 'POST', runtime: false });
+			await controller.prepare(req, response(), vi.fn());
+
+			await controller.runWorkflow(
+				Object.assign(req, { params: { key: 'submit' }, body: {} }),
+				response(),
+			);
+
+			expect(auth.sealVisitor).not.toHaveBeenCalled();
+			const [ctx] = workflows.run.mock.calls[0];
+			expect(ctx.userId).toBe(externalVisitor.id);
+			expect(ctx.runnerIdentity).toBeUndefined();
+		});
+
 		it('serves the bindings of the published version', async () => {
 			const { controller, versions, preview } = setup();
 			const req = request({ runtime: false });
@@ -320,7 +350,7 @@ describe('AppRuntimeController', () => {
 			preview.admit.mockResolvedValue({
 				app: { ...app, publishedVersionId: null } as App,
 				versionId: DRAFT_ID,
-				security: { subject: editor } as never,
+				security: { subject: editorSubject } as never,
 				token: 'preview-token',
 			});
 			const req = request({ headers: sameOrigin, runtime: false });
@@ -422,7 +452,14 @@ describe('AppRuntimeController', () => {
 		await controller.me(request(), res);
 
 		expect(res.json).toHaveBeenCalledWith({
-			user: { id: 'user-1', email: 'a@b.c', firstName: 'Ada', lastName: null },
+			user: {
+				kind: 'user',
+				id: 'user-1',
+				email: 'a@b.c',
+				firstName: 'Ada',
+				lastName: null,
+				name: 'Ada',
+			},
 			visibility: 'project',
 		});
 	});

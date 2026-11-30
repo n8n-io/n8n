@@ -4,6 +4,7 @@
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
+| auth | json |  | true |  |  | Sign-in provider of the app: NULL for n8n, or an OIDC config with an encrypted client secret |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | draftVersionId | uuid |  | true |  | [public.app_version](public.app_version.md) | Current working app version |
 | id | uuid |  | false | [public.app_version](public.app_version.md) |  |  |
@@ -52,6 +53,7 @@ erDiagram
 "public.app" }o--o| "public.app_version" : "FOREIGN KEY (#quot;publishedVersionId#quot;) REFERENCES app_version(id) ON DELETE SET NULL"
 
 "public.app" {
+  json auth
   timestamp_3__with_time_zone createdAt
   uuid draftVersionId FK
   uuid id

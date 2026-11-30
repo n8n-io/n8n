@@ -3,6 +3,7 @@ import type { AppResponse } from '@n8n/api-types';
 
 import type { AppVersions } from '../../composables/useAppVersions';
 import AppConfigureGeneral from './AppConfigureGeneral.vue';
+import AppConfigureSignIn from './AppConfigureSignIn.vue';
 
 defineProps<{ app: AppResponse; versions: AppVersions }>();
 
@@ -12,6 +13,7 @@ const emit = defineEmits<{ updated: [app: AppResponse] }>();
 <template>
 	<div :class="$style.configure" data-test-id="app-view-configure">
 		<AppConfigureGeneral :app="app" :versions="versions" @updated="emit('updated', $event)" />
+		<AppConfigureSignIn :app="app" @updated="emit('updated', $event)" />
 	</div>
 </template>
 

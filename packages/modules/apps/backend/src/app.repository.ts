@@ -1,4 +1,4 @@
-import type { AppVisibility, CreateAppDto, ListAppsQueryDto, UpdateAppDto } from '@n8n/api-types';
+import type { AppVisibility, CreateAppDto, ListAppsQueryDto } from '@n8n/api-types';
 import {
 	BaseRepository,
 	escapeLike,
@@ -136,7 +136,12 @@ export class AppRepository extends BaseRepository<App> {
 		return { data, count };
 	}
 
-	async updateApp(projectId: string, appId: string, dto: UpdateAppDto, ctx: OperationContext = {}) {
+	async updateApp(
+		projectId: string,
+		appId: string,
+		dto: Partial<Pick<App, 'name' | 'namespace' | 'visibility' | 'auth'>>,
+		ctx: OperationContext = {},
+	) {
 		const where = { id: appId, projectId };
 		try {
 			return await this.runInTransaction(ctx, async (manager) => {

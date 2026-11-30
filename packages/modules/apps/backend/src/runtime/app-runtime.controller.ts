@@ -27,7 +27,6 @@ import {
 } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
-import type { Principal } from '@n8n/permissions';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import cookieParser from 'cookie-parser';
 import express, {
@@ -42,6 +41,7 @@ import type { AppInteractionType } from '../app-events';
 import { AppsConfig } from '../apps.config';
 import type { App } from '../app.entity';
 import { AppAuthService } from '../auth/app-auth.service';
+import { userVisitor, type AppVisitor } from '../auth/app-visitor';
 import {
 	AppAgentPort,
 	AppDataTablePort,
@@ -70,16 +70,14 @@ const parseJson = express.json({ limit: APP_RUNTIME_MAX_BODY_BYTES });
 const ipRateLimit = createIpRateLimit(Container.get(AppsConfig).rateLimitApi, 60_000);
 const routeOptions = { skipAuth: true, ipRateLimit } as const;
 
-type AppRuntimeUser = Pick<Principal, 'id' | 'email' | 'firstName' | 'lastName'>;
-
 interface AppRuntimeContext {
 	app: App;
 	/** The bindings of the served version: the published one, or the one a preview session shows. */
 	bindings: AppBinding[];
-	user: AppRuntimeUser;
+	user: AppVisitor;
 	versionId: string;
 	isPreview: boolean;
-	/** The n8n OAuth access token of the session. */
+	/** The session token: an n8n OAuth access token for an n8n user. */
 	sessionToken: string;
 }
 
@@ -89,7 +87,7 @@ type AppRuntimeHost = { kind: AppHostKind; namespace: string };
 interface AppRuntimeAdmission {
 	app: App;
 	versionId: string | null;
-	user: AppRuntimeUser;
+	user: AppVisitor;
 	sessionToken: string;
 }
 
@@ -171,10 +169,12 @@ export class AppRuntimeController {
 			const { app, user } = this.context(req);
 			const body: AppRuntimeMeResponse = {
 				user: {
+					kind: user.kind,
 					id: user.id,
-					email: user.email ?? null,
-					firstName: user.firstName ?? null,
-					lastName: user.lastName ?? null,
+					email: user.email,
+					firstName: user.firstName,
+					lastName: user.lastName,
+					name: user.name,
 				},
 				visibility: app.visibility,
 			};
@@ -242,12 +242,15 @@ export class AppRuntimeController {
 		await this.answer(res, async () => {
 			const { ctx, binding } = this.resolve(req, 'workflow');
 			const { app, user, sessionToken, isPreview } = this.context(req);
-			ctx.runnerIdentity = await this.auth.sealVisitor(
-				app,
-				sessionToken,
-				user.id,
-				isPreview ? 'preview' : 'published',
-			);
+			// An external visitor is not an n8n user, so the run cannot resolve end-user credentials.
+			if (user.kind === 'user') {
+				ctx.runnerIdentity = await this.auth.sealVisitor(
+					app,
+					sessionToken,
+					user.id,
+					isPreview ? 'preview' : 'published',
+				);
+			}
 			const result = await this.workflows.run(ctx, binding.workflowId, req.body ?? {});
 			this.interacted(req, 'workflow_run');
 			if (result.status === 'running') res.status(202);
@@ -362,7 +365,7 @@ export class AppRuntimeController {
 		return {
 			app: admission.app,
 			versionId: admission.app.publishedVersionId,
-			user: admission.security.subject,
+			user: admission.visitor,
 			sessionToken: admission.token,
 		};
 	}
@@ -378,7 +381,7 @@ export class AppRuntimeController {
 			);
 		}
 		const { app, versionId, security, token } = admitted;
-		return { app, versionId, user: security.subject, sessionToken: token };
+		return { app, versionId, user: userVisitor(security.subject), sessionToken: token };
 	}
 
 	private interacted(req: AppRuntimeRequest, interactionType: AppInteractionType) {
@@ -386,7 +389,7 @@ export class AppRuntimeController {
 		this.events.emit('app-interacted', {
 			appId: app.id,
 			versionId,
-			userId: user.id,
+			userId: user.kind === 'user' ? user.id : undefined,
 			interactionType,
 			isPreview,
 		});

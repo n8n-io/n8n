@@ -160,7 +160,7 @@ watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 				/>
 			</N8nInputLabel>
 			<AppLinkField v-if="app.publishedUrl" :url="app.publishedUrl" />
-			<AppVisibilitySelect v-model="visibility" :disabled="busy" />
+			<AppVisibilitySelect v-model="visibility" :disabled="busy" :auth="app.auth" />
 			<N8nCheckbox
 				v-model="publishResources"
 				:label="i18n.baseText('apps.publish.dialog.publishResources')"

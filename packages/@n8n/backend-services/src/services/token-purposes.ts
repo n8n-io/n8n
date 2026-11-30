@@ -23,6 +23,8 @@ export const TOKEN_PURPOSES = {
 	tokenExchange: 'n8n:token-exchange',
 	teamsArmTemplate: 'n8n:teams-arm-template',
 	appPreview: 'n8n:app-preview',
+	appVisitor: 'n8n:app-visitor',
+	appOidcFlow: 'n8n:app-oidc-flow',
 	publicApiKey: 'public-api',
 	mcpApiKey: 'mcp-server-api',
 } as const satisfies Record<string, string> & {

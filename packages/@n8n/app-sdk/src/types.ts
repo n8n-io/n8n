@@ -29,10 +29,13 @@ export type Agents = Bindings extends { agents: infer A extends AnyAgents } ? A 
 export type AgentKey = Extract<keyof Agents, string>;
 
 export interface AppUser {
+	/** `external` is a visitor who signed in with the app's own OIDC provider. It is not an n8n user. */
+	kind: 'user' | 'external';
 	id: string;
 	email: string | null;
 	firstName: string | null;
 	lastName: string | null;
+	name: string | null;
 }
 
 export interface MeResponse {

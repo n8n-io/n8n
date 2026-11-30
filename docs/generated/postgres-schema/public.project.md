@@ -186,6 +186,7 @@ erDiagram
   uuid userId FK
 }
 "public.app" {
+  json auth
   timestamp_3__with_time_zone createdAt
   uuid draftVersionId FK
   uuid id

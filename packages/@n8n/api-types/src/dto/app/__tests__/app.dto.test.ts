@@ -82,9 +82,11 @@ describe('app DTOs', () => {
 			name: 'App',
 			namespace: 'app',
 			visibility: 'project',
+			auth: { provider: 'n8n' },
 			draftVersionId: uuid,
 			publishedVersionId: null,
 			publishedUrl: null,
+			signInRedirectUrl: null,
 			createdAt: '2026-10-13T00:00:00.000Z',
 			updatedAt: '2026-10-13T00:00:00.000Z',
 		};
@@ -144,5 +146,40 @@ describe('app DTOs', () => {
 		expect(
 			PublishAppDto.safeParse({ versionId, label: 'v1', publishResources: 'yes' }).success,
 		).toBe(false);
+	});
+
+	describe('sign-in setting', () => {
+		const oidc = {
+			provider: 'oidc',
+			issuer: 'https://accounts.google.com',
+			clientId: 'client',
+		};
+
+		it('accepts an OIDC provider and lower-cases email domains', () => {
+			const dto = UpdateAppDto.parse({
+				auth: { ...oidc, clientSecret: 'secret', allowedEmailDomains: [' Example.COM '] },
+			});
+			expect(dto.auth).toEqual({
+				...oidc,
+				clientSecret: 'secret',
+				allowedEmailDomains: ['example.com'],
+			});
+		});
+
+		it('requires an https issuer', () => {
+			expect(
+				UpdateAppDto.safeParse({ auth: { ...oidc, issuer: 'http://idp.example.com' } }).success,
+			).toBe(false);
+		});
+
+		it('never carries the client secret in the app response', () => {
+			const auth = appSchema.shape.auth.parse({
+				...oidc,
+				clientSecret: 'secret',
+				allowedEmailDomains: [],
+				hasClientSecret: true,
+			});
+			expect(auth).not.toHaveProperty('clientSecret');
+		});
 	});
 });

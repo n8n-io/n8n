@@ -47,9 +47,11 @@ const app: AppResponse = {
 	name: 'Test app',
 	namespace: 'test-app',
 	visibility: 'project',
+	auth: { provider: 'n8n' },
 	draftVersionId: null,
 	publishedVersionId: null,
 	publishedUrl: null,
+	signInRedirectUrl: null,
 	createdAt: '2026-10-01T10:00:00.000Z',
 	updatedAt: '2026-10-02T10:00:00.000Z',
 };

@@ -4,6 +4,7 @@ import { EventService, ProjectScopeService, UrlService } from '@n8n/backend-serv
 import { GlobalConfig } from '@n8n/config';
 import { DbLock, DbLockService, type OperationContext, type User } from '@n8n/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
+import { Cipher } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import { appStorageLockSubKey } from '../storage/app-storage-lock';
@@ -49,6 +50,7 @@ function createService({ deploymentType = 'default', host = 'n8n.example.net' } 
 		logger,
 		hosts,
 		events,
+		mock<Cipher>({ encryptV2: async (value: string | object) => `enc:${JSON.stringify(value)}` }),
 	);
 	return {
 		service,
@@ -84,6 +86,7 @@ describe('AppsService', () => {
 		const { service, appRepository } = createService();
 		const dto = CreateAppDto.parse({ name: 'App', namespace: 'app' });
 		const app = mock<App>({
+			auth: null,
 			id: '11111111-1111-4111-8111-111111111111',
 			projectId: 'project-1',
 			...dto,
@@ -160,9 +163,10 @@ describe('AppsService', () => {
 			visibility: 'instance',
 		});
 		const app = mock<App>({
+			auth: null,
 			id: appId,
 			projectId: 'project-1',
-			...dto,
+			...(dto as Partial<App>),
 			draftVersionId: '22222222-2222-4222-8222-222222222222',
 			publishedVersionId: '33333333-3333-4333-8333-333333333333',
 			createdAt: new Date('2026-10-13T00:00:00.000Z'),
@@ -181,10 +185,12 @@ describe('AppsService', () => {
 			name: 'Updated app',
 			namespace: 'updated-app',
 			visibility: 'instance',
+			auth: { provider: 'n8n' },
 			draftVersionId: '22222222-2222-4222-8222-222222222222',
 			publishedVersionId: '33333333-3333-4333-8333-333333333333',
 			createdAt: '2026-10-13T00:00:00.000Z',
 			publishedUrl: 'https://updated-app.apps.example.com',
+			signInRedirectUrl: `https://updated-app.apps.example.com/_n8n/auth/${appId}/callback`,
 			updatedAt: '2026-10-14T00:00:00.000Z',
 		});
 	});
@@ -199,6 +205,7 @@ describe('AppsService', () => {
 		const namespace = 'a'.repeat(config.maxLength);
 		const dto = CreateAppDto.parse({ name: 'App', namespace });
 		const app = mock<App>({
+			auth: null,
 			id: appId,
 			...dto,
 			publishedVersionId: null,
@@ -242,13 +249,14 @@ describe('AppsService', () => {
 	);
 
 	it('updates other fields without validating the existing namespace', async () => {
-		const { service, appRepository, hosts } = createService({
+		const { service, appRepository } = createService({
 			deploymentType: 'cloud',
 			host: 'test.app.n8n.cloud',
 		});
 		const appId = '11111111-1111-4111-8111-111111111111';
 		appRepository.updateApp.mockResolvedValue(
 			mock<App>({
+				auth: null,
 				id: appId,
 				name: 'Updated app',
 				namespace: 'a'.repeat(63),
@@ -262,11 +270,12 @@ describe('AppsService', () => {
 			service.updateApp('project-1', appId, { name: 'Updated app' }),
 		).resolves.toMatchObject({
 			name: 'Updated app',
+			publishedUrl: null,
+			signInRedirectUrl: null,
 		});
 		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith('project-1', appId, {
 			name: 'Updated app',
 		});
-		expect(hosts.origin).not.toHaveBeenCalled();
 	});
 
 	it('rejects empty metadata updates', async () => {
@@ -385,6 +394,7 @@ describe('AppsService', () => {
 				publishedVersionId: null,
 				createdAt: new Date('2026-10-13T00:00:00.000Z'),
 				updatedAt: new Date('2026-10-13T00:00:00.000Z'),
+				auth: null,
 				...fields,
 			});
 
@@ -480,6 +490,71 @@ describe('AppsService', () => {
 
 			await expect(service.deleteApp('project-1', appId)).rejects.toThrow(NotFoundError);
 			expect(events.emit).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('sign-in setting', () => {
+		const appId = '11111111-1111-4111-8111-111111111111';
+		const oidc = {
+			provider: 'oidc' as const,
+			issuer: 'https://accounts.example.com',
+			clientId: 'client',
+			allowedEmailDomains: ['example.com'],
+		};
+		// A plain object: `mock()` does not keep arrays such as `allowedEmailDomains`.
+		const row = (auth: App['auth']) =>
+			({
+				id: appId,
+				auth,
+				publishedVersionId: null,
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			}) as App;
+
+		it('encrypts a new client secret and leaves it out of the response', async () => {
+			const { service, appRepository } = createService();
+			appRepository.findInProject.mockResolvedValue(row(null));
+			appRepository.updateApp.mockImplementation(async (_p, _a, fields) =>
+				row(fields.auth ?? null),
+			);
+
+			const response = await service.updateApp(
+				'project-1',
+				appId,
+				UpdateAppDto.parse({ auth: { ...oidc, clientSecret: 'secret' } }),
+			);
+
+			expect(appRepository.updateApp).toHaveBeenCalledWith('project-1', appId, {
+				auth: { ...oidc, clientSecretEncrypted: 'enc:"secret"' },
+			});
+			expect(response.auth).toEqual({ ...oidc, hasClientSecret: true });
+		});
+
+		it('keeps the stored secret when the input omits it', async () => {
+			const { service, appRepository } = createService();
+			appRepository.findInProject.mockResolvedValue(
+				row({ ...oidc, clientSecretEncrypted: 'enc:old' }),
+			);
+			appRepository.updateApp.mockResolvedValue(row(null));
+
+			await service.updateApp('project-1', appId, UpdateAppDto.parse({ auth: oidc }));
+
+			expect(appRepository.updateApp).toHaveBeenCalledWith('project-1', appId, {
+				auth: { ...oidc, clientSecretEncrypted: 'enc:old' },
+			});
+		});
+
+		it('clears the OIDC setting when the provider is n8n', async () => {
+			const { service, appRepository } = createService();
+			appRepository.findInProject.mockResolvedValue(row({ ...oidc }));
+			appRepository.updateApp.mockResolvedValue(row(null));
+
+			const response = await service.updateApp('project-1', appId, {
+				auth: { provider: 'n8n' },
+			});
+
+			expect(appRepository.updateApp).toHaveBeenCalledWith('project-1', appId, { auth: null });
+			expect(response.auth).toEqual({ provider: 'n8n' });
 		});
 	});
 });

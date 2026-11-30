@@ -153,7 +153,7 @@ export class AppPreviewService {
 	/** Returns `null` when the preview session is missing or ended. */
 	async admit(req: Request): Promise<AppPreviewAdmission | null> {
 		const admitted = await this.auth.admit(req, 'preview');
-		if (!admitted.ok) return null;
+		if (!admitted.ok || !admitted.security) return null;
 		const claims = this.verifyVersion(readCookie(req, this.versionCookieName()));
 		if (
 			!claims ||

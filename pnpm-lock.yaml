@@ -7787,6 +7787,9 @@ importers:
       n8n-core:
         specifier: workspace:*
         version: link:../../../core
+      openid-client:
+        specifier: 6.8.4
+        version: 6.8.4
       semver:
         specifier: 7.7.3
         version: 7.7.3

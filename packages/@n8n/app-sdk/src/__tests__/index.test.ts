@@ -35,7 +35,14 @@ afterEach(() => {
 describe('createClient', () => {
 	it('calls the same-origin app API with the app request header', async () => {
 		const body = {
-			user: { id: 'user-1', email: 'ada@example.com', firstName: 'Ada', lastName: null },
+			user: {
+				kind: 'user',
+				id: 'user-1',
+				email: 'ada@example.com',
+				firstName: 'Ada',
+				lastName: null,
+				name: 'Ada',
+			},
 			visibility: 'project',
 		};
 		fetchMock.mockResolvedValue(json(body));

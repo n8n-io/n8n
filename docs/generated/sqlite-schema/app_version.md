@@ -76,6 +76,7 @@ erDiagram
   datetime_3_ updatedAt
 }
 "app" {
+  TEXT auth
   datetime_3_ createdAt
   varchar draftVersionId FK
   varchar id PK

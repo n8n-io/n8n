@@ -15,7 +15,9 @@ import {
 	embeddedAppCookieOptions,
 	readCookie,
 } from './app-cookies';
+import { isOidcApp, AppOidcLoginService } from './app-oidc-login.service';
 import { AppProtectedResource } from './app-protected-resource';
+import { userVisitor, type AppVisitor } from './app-visitor';
 import type { App } from '../app.entity';
 import { AppRepository } from '../app.repository';
 import { AppHostService, type AppHostKind } from '../serving/app-host.service';
@@ -26,12 +28,14 @@ export interface AppRequest extends Request {
 		versionId: string | null;
 		preview?: boolean;
 		previewUserId?: string;
+		visitor?: AppVisitor;
+		/** Only set for n8n users. */
 		security?: SecurityContext;
 	};
 }
 
 export type AppAdmission =
-	| { ok: true; app: App; security: SecurityContext; token: string }
+	| { ok: true; app: App; visitor: AppVisitor; security?: SecurityContext; token: string }
 	| { ok: false; app: App; reason: 'unauthenticated' | 'insufficient_scope' };
 
 /** The nonce binds the callback to the browser that holds the flow cookie. */
@@ -45,7 +49,7 @@ export type AppSignedIn = {
 	metadata: Record<string, string>;
 };
 
-type CachedAdmission = { app: App; security: SecurityContext };
+type CachedAdmission = { app: App; visitor: AppVisitor; security?: SecurityContext };
 
 const ADMISSION_CACHE_TTL_MS = 30_000;
 const ADMISSION_CACHE_MAX_ENTRIES = 10_000;
@@ -71,6 +75,7 @@ export class AppAuthService {
 		private readonly urls: UrlService,
 		private readonly jwt: JwtService,
 		private readonly executionContext: ExecutionContextService,
+		private readonly oidc: AppOidcLoginService,
 	) {}
 
 	async requireApp(req: Request, appId?: string, kind: AppHostKind = 'published'): Promise<App> {
@@ -96,13 +101,25 @@ export class AppAuthService {
 		const app = await this.requireApp(req, undefined, kind);
 		if (!token) return { ok: false, app, reason: 'unauthenticated' };
 
+		// The preview host always signs in with n8n, so only the published host uses the provider.
+		if (kind === 'published' && isOidcApp(app)) {
+			const visitor = this.oidc.verifySession(app, token);
+			if (!visitor) return { ok: false, app, reason: 'unauthenticated' };
+			this.admitted.set(cacheKey, { app, visitor }, { ttl: this.admissionTtl(token) });
+			return { ok: true, app, visitor, token };
+		}
+
 		const result = await this.admission.admitBearer(
 			this.resources.forApp(app, { kind, revalidate: false }),
 			{ method: req.method, url: this.hosts.callbackUrl(app, kind), ip: req.ip ?? '' },
 			token,
 		);
 		if (result.ok) {
-			const admitted = { app, security: result.context };
+			const admitted = {
+				app,
+				visitor: userVisitor(result.context.subject),
+				security: result.context,
+			};
 			this.admitted.set(cacheKey, admitted, { ttl: this.admissionTtl(token) });
 			return { ok: true, ...admitted, token };
 		}
@@ -133,6 +150,7 @@ export class AppAuthService {
 		const { app } = result;
 		req.appContext = { app, versionId: app.publishedVersionId };
 		if (result.ok) {
+			req.appContext.visitor = result.visitor;
 			req.appContext.security = result.security;
 			next();
 			return;
@@ -162,6 +180,11 @@ export class AppAuthService {
 	}
 
 	async begin(app: App, returnPath: string, res: Response): Promise<void> {
+		if (isOidcApp(app)) {
+			res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+			await this.oidc.begin(app, this.returnPath(returnPath), res);
+			return;
+		}
 		const signIn = await this.startSignIn(app, 'published', {
 			returnPath: this.returnPath(returnPath),
 		});
@@ -171,6 +194,17 @@ export class AppAuthService {
 	}
 
 	async complete(req: Request, res: Response, appId: string): Promise<void> {
+		const app = await this.requireApp(req, appId);
+		if (isOidcApp(app)) {
+			res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+			const { session, maxAge, returnPath } = await this.oidc.complete(app, req, res);
+			res.cookie(appCookieName(this.hosts.baseUrl, 'session'), session, {
+				...appCookieOptions(this.hosts.baseUrl),
+				maxAge,
+			});
+			res.redirect(this.returnPath(returnPath));
+			return;
+		}
 		const { token, expiresIn, metadata } = await this.finishSignIn(req, res, appId, 'published');
 		res.cookie(appCookieName(this.hosts.baseUrl, 'session'), token, {
 			...appCookieOptions(this.hosts.baseUrl),

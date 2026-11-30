@@ -192,6 +192,7 @@ erDiagram
   varchar userId FK
 }
 "app" {
+  TEXT auth
   datetime_3_ createdAt
   varchar draftVersionId FK
   varchar id PK

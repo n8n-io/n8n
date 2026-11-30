@@ -37,7 +37,15 @@ const appRoute = computed(() => ({
 			<div :class="$style.description">
 				<span>{{ app.namespace }}</span>
 				<span>|</span>
-				<span>{{ i18n.baseText(`apps.card.visibility.${app.visibility}`) }}</span>
+				<span>
+					{{
+						i18n.baseText(
+							app.auth.provider === 'oidc'
+								? 'apps.card.visibility.external'
+								: `apps.card.visibility.${app.visibility}`,
+						)
+					}}
+				</span>
 				<span>|</span>
 				<span>
 					{{ i18n.baseText('apps.card.updated') }}

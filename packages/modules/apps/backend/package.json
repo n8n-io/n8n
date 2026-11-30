@@ -61,6 +61,7 @@
     "lru-cache": "catalog:",
     "mime-types": "catalog:",
     "n8n-core": "workspace:*",
+    "openid-client": "6.8.4",
     "semver": "catalog:",
     "tar": "catalog:",
     "uuid": "catalog:"

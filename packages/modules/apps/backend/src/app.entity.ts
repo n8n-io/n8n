@@ -1,6 +1,16 @@
 import type { AppVisibility } from '@n8n/api-types';
-import { WithTimestamps } from '@n8n/db';
+import { JsonColumn, WithTimestamps } from '@n8n/db';
 import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
+
+/** The OIDC sign-in setting as stored. The client secret is encrypted. */
+export type StoredAppOidcAuth = {
+	provider: 'oidc';
+	issuer: string;
+	clientId: string;
+	clientSecretEncrypted?: string;
+	displayName?: string;
+	allowedEmailDomains: string[];
+};
 
 @Entity({ name: 'app' })
 @Index(['namespace'], { unique: true })
@@ -16,6 +26,10 @@ export class App extends WithTimestamps {
 
 	@Column({ type: 'varchar', length: 16, default: 'project' })
 	visibility: AppVisibility;
+
+	/** NULL means visitors sign in with n8n. */
+	@JsonColumn({ nullable: true })
+	auth: StoredAppOidcAuth | null;
 
 	@Index()
 	@Column({ type: 'varchar', length: 36 })

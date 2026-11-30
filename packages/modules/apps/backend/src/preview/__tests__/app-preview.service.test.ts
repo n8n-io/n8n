@@ -10,6 +10,7 @@ import type { App } from '../../app.entity';
 import { AppRepository } from '../../app.repository';
 import { AppsConfig } from '../../apps.config';
 import { AppAuthService, type AppRequest } from '../../auth/app-auth.service';
+import { userVisitor } from '../../auth/app-visitor';
 import { AppHostService } from '../../serving/app-host.service';
 import type { AppVersion } from '../../versions/app-version.entity';
 import { AppVersionRepository } from '../../versions/app-version.repository';
@@ -43,7 +44,13 @@ function setup(baseUrl = 'https://apps.example.com') {
 		}),
 	);
 	const auth = mock<AppAuthService>();
-	auth.admit.mockResolvedValue({ ok: true, app, security, token: 'preview-token' });
+	auth.admit.mockResolvedValue({
+		ok: true,
+		app,
+		visitor: userVisitor({ id: 'user-1' }),
+		security,
+		token: 'preview-token',
+	});
 	auth.startSignIn.mockResolvedValue(signIn);
 	auth.finishSignIn.mockResolvedValue({
 		app,

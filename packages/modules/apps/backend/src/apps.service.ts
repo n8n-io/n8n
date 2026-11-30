@@ -1,5 +1,6 @@
 import {
 	appSchema,
+	type AppAuth,
 	type CreateAppDto,
 	type UpdateAppDto,
 	type AppResponse,
@@ -11,25 +12,35 @@ import { EventService, ProjectScopeService } from '@n8n/backend-services';
 import { DbLock, DbLockService, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
+import { Cipher } from 'n8n-core';
 
 import type { AppActor } from './app-events';
 import { appStorageLockSubKey } from './storage/app-storage-lock';
 import { AppVersionRepository } from './versions/app-version.repository';
 import { AppWorkspaceService } from './build/app-workspace.service';
-import type { App } from './app.entity';
+import type { App, StoredAppOidcAuth } from './app.entity';
 import { AppRepository } from './app.repository';
 import { AppHostService } from './serving/app-host.service';
 
+function toAuthResponse(auth: StoredAppOidcAuth | null): AppAuth {
+	if (!auth) return { provider: 'n8n' };
+	const { clientSecretEncrypted, ...rest } = auth;
+	return { ...rest, hasClientSecret: !!clientSecretEncrypted };
+}
+
 function toResponse(app: App, hosts: AppHostService): AppResponse {
+	const origin = hosts.origin(app.namespace);
 	return {
 		id: app.id,
 		projectId: app.projectId,
 		name: app.name,
 		namespace: app.namespace,
 		visibility: app.visibility,
+		auth: toAuthResponse(app.auth),
 		draftVersionId: app.draftVersionId,
 		publishedVersionId: app.publishedVersionId,
-		publishedUrl: app.publishedVersionId ? hosts.origin(app.namespace) : null,
+		publishedUrl: app.publishedVersionId ? origin : null,
+		signInRedirectUrl: origin ? `${origin}/_n8n/auth/${app.id}/callback` : null,
 		createdAt: app.createdAt.toISOString(),
 		updatedAt: app.updatedAt.toISOString(),
 	};
@@ -46,6 +57,7 @@ export class AppsService {
 		private readonly logger: Logger,
 		private readonly hosts: AppHostService,
 		private readonly events: EventService,
+		private readonly cipher: Cipher,
 	) {}
 
 	async createApp(
@@ -105,10 +117,15 @@ export class AppsService {
 		this.assertValidAppId(appId);
 		if (dto.namespace !== undefined) this.assertValidNamespace(dto.namespace);
 		const before =
-			dto.visibility !== undefined
+			dto.visibility !== undefined || dto.auth !== undefined
 				? await this.appRepository.findInProject(projectId, appId)
 				: null;
-		const app = await this.appRepository.updateApp(projectId, appId, dto);
+		if (dto.auth !== undefined && !before) throw new NotFoundError('App not found');
+		const { auth, ...fields } = dto;
+		const app = await this.appRepository.updateApp(projectId, appId, {
+			...fields,
+			...(auth !== undefined && { auth: await this.storeAuth(auth, before?.auth ?? null) }),
+		});
 		if (!app) throw new NotFoundError('App not found');
 		this.logger.debug('Updated app.', { projectId, appId });
 		if (before && before.visibility !== app.visibility) {
@@ -152,6 +169,19 @@ export class AppsService {
 		} catch (error) {
 			this.logger.warn('Could not delete app sandbox.', { appId, error });
 		}
+	}
+
+	/** Encrypts a new client secret. An omitted secret keeps the stored one. */
+	private async storeAuth(
+		input: NonNullable<UpdateAppDto['auth']>,
+		current: StoredAppOidcAuth | null,
+	): Promise<StoredAppOidcAuth | null> {
+		if (input.provider === 'n8n') return null;
+		const { clientSecret, ...config } = input;
+		const clientSecretEncrypted = clientSecret
+			? await this.cipher.encryptV2(clientSecret)
+			: current?.clientSecretEncrypted;
+		return { ...config, ...(clientSecretEncrypted && { clientSecretEncrypted }) };
 	}
 
 	private assertValidNamespace(namespace: string) {
