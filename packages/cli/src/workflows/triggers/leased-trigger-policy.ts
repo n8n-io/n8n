@@ -31,6 +31,7 @@ export class LeasedTriggerPolicy {
 		this.logger = this.logger.scoped('workflow-activation');
 	}
 
+	/** Whether a lease arms this trigger node instead of the leader. */
 	isLeased(node: INode, workflowSettings: IWorkflowSettings | undefined): boolean {
 		if (isEngineV2Workflow(workflowSettings)) return false;
 		const list = this.workflowsConfig.leasedTriggerNodeTypes;
@@ -41,6 +42,7 @@ export class LeasedTriggerPolicy {
 		const entry = list.find((candidate) => candidate.nodeType === node.type);
 		if (!entry || node.typeVersion < entry.minVersion) return false;
 
+		// Poll and webhook nodes are armed by their own paths.
 		try {
 			const { trigger, poll, webhook } = this.nodeTypes.getByNameAndVersion(
 				node.type,
@@ -48,6 +50,7 @@ export class LeasedTriggerPolicy {
 			);
 			return !!trigger && !poll && !webhook;
 		} catch {
+			// An unknown node type or version stays with the leader.
 			return false;
 		}
 	}
