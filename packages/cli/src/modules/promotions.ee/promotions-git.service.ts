@@ -1043,17 +1043,16 @@ export class PromotionsGitService {
 		// A remote command can also stop for a local cause, for example a clone into a full disk.
 		const failure = explainGitFailure(
 			output,
-			remote ? [...LOCAL_GIT_FAILURES, ...REMOTE_GIT_FAILURES] : LOCAL_GIT_FAILURES,
+			remote ? [...CLIENT_GIT_FAILURES, ...REMOTE_GIT_FAILURES] : LOCAL_GIT_FAILURES,
 		);
 		const cause = failure?.cause ?? 'unknown';
 		const httpStatus = failure ? undefined : findHttpStatus(output);
-		const lockFile = findExistingLockFile(output);
 		// The text console prints only the message, so the message carries the cause.
 		this.logger.warn(
 			httpStatus
 				? `Git operation failed (${cause}, HTTP ${httpStatus})`
 				: `Git operation failed (${cause})`,
-			{ ...ctx, cause, ...(httpStatus && { httpStatus }), ...(lockFile && { lockFile }) },
+			{ ...ctx, cause, ...(httpStatus && { httpStatus }) },
 		);
 		const message = failure?.message ?? GIT_FAILURE_MESSAGE;
 		return remote ? new PromotionGitError(message) : new PromotionLocalGitError(message);
@@ -1234,31 +1233,42 @@ function isRemoteGitError(error: unknown): error is GitError {
 const LOCK_FILE_EXISTS =
 	/^(?:error|fatal): (?:cannot lock ref '[^'\n]*': )?Unable to create '([^'\n]+\.lock)': File exists\.$/m;
 
-/** Returns only the path of the lock file. */
-function findExistingLockFile(output: string): string | undefined {
-	return LOCK_FILE_EXISTS.exec(output)?.[1];
-}
+// n8n removes a lock file when it is older than STALE_GIT_LOCK_AGE_MS.
+const CHECKOUT_LOCKED = {
+	cause: 'checkout_locked',
+	message: 'A Git lock file blocks the n8n checkout. Try again in a few minutes.',
+};
 
-// Failures on the n8n server, whichever Git command found them.
+// Git says this for a failed read and for a failed write.
+const CHECKOUT_PERMISSION_DENIED = {
+	cause: 'checkout_permission_denied',
+	message:
+		"n8n can't read or write its Git checkout. Check that the n8n process can read and write the n8n user folder.",
+};
+
+const DISK_FULL = {
+	cause: 'disk_full',
+	message: 'The n8n server is out of disk space. Free up disk space and try again.',
+};
+
+// Failures of a local Git command. Only the n8n server prints these.
 const LOCAL_GIT_FAILURES: GitFailures = [
+	{ ...CHECKOUT_LOCKED, lines: [LOCK_FILE_EXISTS] },
+	{ ...CHECKOUT_PERMISSION_DENIED, lines: [/^(?:fatal|error): .+: Permission denied$/] },
+	{ ...DISK_FULL, lines: [/^fatal: .+: No space left on device$/] },
+];
+
+// Over SSH, Git relays Git host errors without a prefix, so remote commands get client-only lines.
+const CLIENT_GIT_FAILURES: GitFailures = [
+	{ ...CHECKOUT_LOCKED, lines: [LOCK_FILE_EXISTS] },
 	{
-		// n8n removes a lock file when it is older than STALE_GIT_LOCK_AGE_MS.
-		cause: 'checkout_locked',
-		message: 'Another Git process is using the n8n checkout. Try again in a few minutes.',
-		lines: [LOCK_FILE_EXISTS],
+		...CHECKOUT_PERMISSION_DENIED,
+		lines: [
+			/^fatal: could not create work tree dir '[^']*': Permission denied$/,
+			/^error: cannot open '[^']*FETCH_HEAD': Permission denied$/,
+		],
 	},
-	{
-		// Git says this for a failed read and for a failed write.
-		cause: 'checkout_permission_denied',
-		message:
-			"n8n can't read or write its Git checkout. Check that the n8n process can read and write the n8n user folder.",
-		lines: [/^(?:fatal|error): .+: Permission denied$/],
-	},
-	{
-		cause: 'disk_full',
-		message: 'The n8n server is out of disk space. Free up disk space and try again.',
-		lines: [/^fatal: .+: No space left on device$/],
-	},
+	{ ...DISK_FULL, lines: [/^fatal: write error: No space left on device$/] },
 ];
 
 /**

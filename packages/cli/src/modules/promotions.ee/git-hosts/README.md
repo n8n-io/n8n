@@ -109,9 +109,10 @@ internal certificate authority. Git uses `GIT_SSL_CAINFO` or `GIT_SSL_CAPATH`.
 Without `GIT_SSL_CAPATH`, Promotions Git also uses `SSL_CERT_DIR`. The Docker
 image sets it when `/opt/custom-certificates` holds certificates, so one folder
 serves the API and Git. Source Control does not use `SSL_CERT_DIR`.
-`NODE_EXTRA_CA_CERTS` reaches the API only. A Git CA file replaces the default
-CA file of libcurl, which can remove the public certificate authorities on some
-systems, so n8n does not pass it to Git.
+`NODE_EXTRA_CA_CERTS` reaches the API only. n8n does not pass it to Git, because
+a Git CA file replaces the default CA file of libcurl, which can remove the
+public certificate authorities on some systems. `GIT_SSL_CAINFO` still reaches
+Git.
 
 Git output can hold text from the Git host, so a failed Git operation gets fixed
 text in the response and in the log. The log message names a cause code, for

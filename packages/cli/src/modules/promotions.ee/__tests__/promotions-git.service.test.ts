@@ -189,8 +189,7 @@ const PUSH_REJECTED =
 	'The Git host rejected the push. Check the branch protection and push rules of the branch on the Git host.';
 const BRANCH_BEHIND =
 	'The branch on the Git host has changes that n8n does not have yet. Try again to include them.';
-const CHECKOUT_LOCKED =
-	'Another Git process is using the n8n checkout. Try again in a few minutes.';
+const CHECKOUT_LOCKED = 'A Git lock file blocks the n8n checkout. Try again in a few minutes.';
 const CHECKOUT_PERMISSION_DENIED =
 	"n8n can't read or write its Git checkout. Check that the n8n process can read and write the n8n user folder.";
 const OUT_OF_DISK_SPACE = 'The n8n server is out of disk space. Free up disk space and try again.';
@@ -449,8 +448,15 @@ const REMOTE_GIT_FAILURES = [
 	{
 		case: 'a local and a remote cause together',
 		output:
-			"fatal: Unable to create '/data/repository/.git/index.lock': Permission denied\nfatal: Authentication failed for 'https://github.com/o/r.git/'",
+			"fatal: could not create work tree dir '/data/repository-next': Permission denied\nfatal: Authentication failed for 'https://github.com/o/r.git/'",
 		message: GENERIC_FAILURE,
+	},
+	{
+		// libcurl prints the operating system error for some failed connections.
+		case: 'a connection that the operating system refuses with Permission denied',
+		output:
+			"fatal: unable to access 'https://git.example.com/o/r.git/': Failed to connect to git.example.com port 443 after 2 ms: Permission denied",
+		message: HOST_UNREACHABLE,
 	},
 	{
 		case: 'cause-like text inside the URL',
@@ -1663,7 +1669,8 @@ describe('PromotionsGitService (git operations)', () => {
 				pathspec: 'n8n/manifest.json',
 			});
 
-		it('names the lock file that Git found and explains it', async () => {
+		// The lock path comes from Git output, so the log gets only the cause.
+		it('explains a ref lock file that Git found, without its path in the log', async () => {
 			const lockFile =
 				'/data/.n8n/promotions/environments/e/repository/.git/refs/remotes/origin/main.lock';
 			mockGit.raw.mockRejectedValueOnce(
@@ -1682,20 +1689,21 @@ describe('PromotionsGitService (git operations)', () => {
 
 			expect(error).toBeInstanceOf(PromotionGitError);
 			expect((error as Error).message).toBe(CHECKOUT_LOCKED);
-			expect(logger.warn).toHaveBeenCalledWith('Git operation failed (checkout_locked)', {
-				environmentId,
-				branchName: 'main',
-				cause: 'checkout_locked',
-				lockFile,
-			});
+			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+				'Git operation failed (checkout_locked)',
+				{
+					environmentId,
+					branchName: 'main',
+					cause: 'checkout_locked',
+				},
+			);
 		});
 
-		it('names the index lock file', async () => {
-			const lockFile = '/data/repository/.git/index.lock';
+		it('explains an index lock file, without its path in the log', async () => {
 			mockGit.raw.mockRejectedValueOnce(
 				new GitError(
 					{ commands: ['reset', '--hard'] },
-					`fatal: Unable to create '${lockFile}': File exists.`,
+					"fatal: Unable to create '/data/repository/.git/index.lock': File exists.",
 				),
 			);
 
@@ -1703,12 +1711,14 @@ describe('PromotionsGitService (git operations)', () => {
 
 			expect(error).toBeInstanceOf(PromotionLocalGitError);
 			expect((error as Error).message).toBe(CHECKOUT_LOCKED);
-			expect(logger.warn).toHaveBeenCalledWith('Git operation failed (checkout_locked)', {
-				environmentId,
-				branchName: 'main',
-				cause: 'checkout_locked',
-				lockFile,
-			});
+			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+				'Git operation failed (checkout_locked)',
+				{
+					environmentId,
+					branchName: 'main',
+					cause: 'checkout_locked',
+				},
+			);
 		});
 
 		it.each([
@@ -1743,6 +1753,29 @@ describe('PromotionsGitService (git operations)', () => {
 				expect((error as Error).message).toBe(CHECKOUT_PERMISSION_DENIED);
 			},
 		);
+
+		it.each([
+			{
+				case: 'a read error from the Git host',
+				output:
+					'error: unable to open loose object a1dffc7a64c0b2d395484bf452e9aeb1da3a18f2: Permission denied\nfatal: Could not read from remote repository.',
+			},
+			{
+				case: 'an index lock error from the Git host',
+				output: "fatal: Unable to create '/srv/git/r.git/index.lock': Permission denied",
+			},
+			{
+				case: 'a full disk on the Git host',
+				output: 'fatal: unable to create temporary file: No space left on device',
+			},
+		])('does not blame the n8n checkout for $case, which SSH relays as is', async ({ output }) => {
+			mockGit.raw.mockRejectedValueOnce(new GitError({ commands: ['fetch', 'origin'] }, output));
+
+			const error = await call().catch((e: unknown) => e);
+
+			expect(error).toBeInstanceOf(PromotionGitError);
+			expect((error as Error).message).toBe(GENERIC_FAILURE);
+		});
 
 		it('ignores the same text from the remote', async () => {
 			mockGit.raw.mockRejectedValueOnce(

@@ -463,7 +463,7 @@ describe('Promotion Git lock files left by a stopped Git process', () => {
 
 		expect(error).toBeInstanceOf(PromotionGitError);
 		expect((error as Error).message).toBe(
-			'Another Git process is using the n8n checkout. Try again in a few minutes.',
+			'A Git lock file blocks the n8n checkout. Try again in a few minutes.',
 		);
 		await expect(stat(trackingRefLock())).resolves.toBeDefined();
 	});
