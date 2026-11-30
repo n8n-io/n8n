@@ -578,6 +578,39 @@ describe('LeaseRepository', () => {
 		);
 
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'reads the session expiry after waiting for a conflicting lock',
+			async () => {
+				const holder = await insertSession();
+				await heldRow({ leaseSessionId: holder });
+				const blocker = Container.get(DataSource).createQueryRunner();
+				await blocker.connect();
+				await blocker.startTransaction();
+				await blocker.manager
+					.getRepository(Lease)
+					.createQueryBuilder('l')
+					.select('1')
+					.where('l.leaseKind = :kind AND l.key = :key', { kind, key: 'a' })
+					.setLock('pessimistic_write')
+					.getRawOne();
+				await Container.get(DataSource)
+					.getRepository(LeaseSession)
+					.update({ id: holder }, { expiresAt: new Date(Date.now() + 300) });
+
+				const startedAt = Date.now();
+				const fenced = Container.get(TransactionRunner).run(
+					{},
+					async (ctx) => await repository.lockIfHeld(fence('a', holder, 7), ctx),
+				);
+				await sleep(800);
+				await blocker.commitTransaction();
+				await blocker.release();
+
+				await expect(fenced).resolves.toBe(false);
+				expect(Date.now() - startedAt).toBeGreaterThanOrEqual(800);
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
 			'ends a fenced transaction that outlives its limit and frees the row',
 			async () => {
 				const holder = await insertSession();
