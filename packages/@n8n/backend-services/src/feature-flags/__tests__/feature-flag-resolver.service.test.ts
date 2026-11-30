@@ -1,0 +1,240 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CREDENTIAL_DESCRIPTIONS_FLAG, CUSTOM_MCP_SERVERS_FLAG } from '@n8n/api-types';
+import type { GlobalConfig } from '@n8n/config';
+import { mock } from 'vitest-mock-extended';
+
+import type { PostHogClient } from '../../services/posthog-client';
+import { FeatureFlagRegistry } from '../feature-flag-registry';
+import { FeatureFlagResolverService } from '../feature-flag-resolver.service';
+import type { FlagEvaluationContext } from '../feature-flag-resolver.types';
+import { PostHogFlagProvider } from '../posthog-flag.provider';
+import { StaticSnapshotFlagProvider } from '../static-snapshot-flag.provider';
+
+function makeGlobalConfig(overrides: {
+	diagnosticsEnabled?: boolean;
+	evalInstance?: boolean;
+	flagOverrides?: Record<string, boolean | string | { value: boolean | string; payload?: unknown }>;
+	snapshotPath?: string;
+	snapshotUrl?: string;
+	snapshotMaxBytes?: number;
+	snapshotRefreshIntervalMs?: number;
+}): GlobalConfig {
+	return {
+		diagnostics: {
+			enabled: overrides.diagnosticsEnabled ?? false,
+		},
+		instanceAi: {
+			evalInstance: overrides.evalInstance ?? false,
+			nodeUsageEnabled: false,
+		},
+		evaluation: {
+			collectionsEnabled: false,
+			configEvalsEnabled: false,
+			agentEvalsEnabled: false,
+		},
+		workflows: {
+			groupsWithTriggersEnabled: false,
+			groupsWithManyBoundariesEnabled: false,
+		},
+		featureFlags: {
+			override: overrides.flagOverrides ?? {},
+			snapshotPath: overrides.snapshotPath ?? '',
+			snapshotUrl: overrides.snapshotUrl ?? '',
+			snapshotMaxBytes: overrides.snapshotMaxBytes ?? 262_144,
+			snapshotRefreshIntervalMs: overrides.snapshotRefreshIntervalMs ?? 1_800_000,
+		},
+	} as unknown as GlobalConfig;
+}
+
+const baseCtx: FlagEvaluationContext = {
+	instanceId: 'inst-airgap-1',
+	user: { id: 'user-1', createdAt: new Date('2026-01-01T00:00:00.000Z') },
+	deploymentType: 'default',
+};
+
+describe('FeatureFlagResolverService', () => {
+	it('resolves GA code defaults when N8N_DIAGNOSTICS_ENABLED=false with zero PostHog calls', async () => {
+		const globalConfig = makeGlobalConfig({ diagnosticsEnabled: false });
+		const postHogClient = mock<PostHogClient>();
+		const registry = new FeatureFlagRegistry();
+		const postHogProvider = new PostHogFlagProvider(postHogClient, globalConfig);
+		const staticProvider = new StaticSnapshotFlagProvider(globalConfig);
+		const resolver = new FeatureFlagResolverService(
+			globalConfig,
+			registry,
+			postHogProvider,
+			staticProvider,
+		);
+
+		const result = await resolver.resolve(CREDENTIAL_DESCRIPTIONS_FLAG, baseCtx);
+		expect(result).toEqual({ value: true, source: 'code-default' });
+		expect(postHogClient.getFeatureFlagsAndPayloads).not.toHaveBeenCalled();
+		expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
+	});
+
+	it('enforces deterministic 4-tier precedence: env override > license > remote/snapshot > default', async () => {
+		const globalConfig = makeGlobalConfig({
+			diagnosticsEnabled: false,
+			flagOverrides: { env_wins_flag: true },
+		});
+		const postHogClient = mock<PostHogClient>();
+		const registry = new FeatureFlagRegistry();
+		registry.register({
+			key: 'env_wins_flag',
+			defaultValue: false,
+			licenseFeature: 'feat:enterprise',
+			scope: 'instance',
+		});
+		registry.register({
+			key: 'license_gated_flag',
+			defaultValue: false,
+			licenseFeature: 'feat:enterprise',
+			scope: 'instance',
+		});
+
+		const postHogProvider = new PostHogFlagProvider(postHogClient, globalConfig);
+		const staticProvider = new StaticSnapshotFlagProvider(globalConfig);
+		const resolver = new FeatureFlagResolverService(
+			globalConfig,
+			registry,
+			postHogProvider,
+			staticProvider,
+		);
+
+		// Unbound license reader fails closed
+		expect(await resolver.resolve('license_gated_flag', baseCtx)).toEqual({
+			value: false,
+			source: 'license',
+		});
+
+		// Env override still beats fail-closed license
+		expect(await resolver.resolve('env_wins_flag', baseCtx)).toEqual({
+			value: true,
+			payload: undefined,
+			source: 'env-override',
+		});
+
+		// Licensed entitlement turns on tier 2
+		resolver.setLicenseEntitlementReader({ isLicensed: (f) => f === 'feat:enterprise' });
+		expect(await resolver.resolve('license_gated_flag', baseCtx)).toEqual({
+			value: true,
+			source: 'license',
+		});
+	});
+
+	it('loads air-gapped local JSON snapshot when N8N_DIAGNOSTICS_ENABLED=false', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'n8n-flags-'));
+		const snapshotPath = join(dir, 'flags.json');
+		try {
+			await writeFile(
+				snapshotPath,
+				JSON.stringify({
+					featureFlags: { [CUSTOM_MCP_SERVERS_FLAG]: 'enabled-airgap' },
+					featureFlagPayloads: { [CUSTOM_MCP_SERVERS_FLAG]: { maxServers: 10 } },
+				}),
+				'utf8',
+			);
+
+			const globalConfig = makeGlobalConfig({
+				diagnosticsEnabled: false,
+				snapshotPath,
+			});
+			const postHogClient = mock<PostHogClient>();
+			const registry = new FeatureFlagRegistry();
+			const postHogProvider = new PostHogFlagProvider(postHogClient, globalConfig);
+			const staticProvider = new StaticSnapshotFlagProvider(globalConfig);
+			const resolver = new FeatureFlagResolverService(
+				globalConfig,
+				registry,
+				postHogProvider,
+				staticProvider,
+			);
+
+			const resolved = await resolver.resolve<string>(CUSTOM_MCP_SERVERS_FLAG, baseCtx);
+			expect(resolved).toEqual({
+				value: 'enabled-airgap',
+				payload: { maxServers: 10 },
+				source: 'static-snapshot',
+			});
+
+			const all = await resolver.resolveAll(baseCtx);
+			expect(all.featureFlags[CUSTOM_MCP_SERVERS_FLAG]).toBe('enabled-airgap');
+			expect(all.featureFlags[CREDENTIAL_DESCRIPTIONS_FLAG]).toBe(true);
+			expect(postHogClient.getFeatureFlagsAndPayloads).not.toHaveBeenCalled();
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('uses ETag conditional fetch and enforces maxBytes cap on remote snapshot URL', async () => {
+		const globalConfig = makeGlobalConfig({
+			diagnosticsEnabled: false,
+			snapshotUrl: 'https://flags.n8n.io/snapshot.json',
+			snapshotMaxBytes: 128,
+			snapshotRefreshIntervalMs: 1000,
+		});
+		const staticProvider = new StaticSnapshotFlagProvider(globalConfig);
+
+		const calls: Array<Record<string, string>> = [];
+		staticProvider.setFetcher(async (_url, headers) => {
+			calls.push(headers);
+			if (calls.length === 1) {
+				return {
+					status: 200,
+					etag: '"v1-etag"',
+					bodyText: JSON.stringify({ featureFlags: { remote_flag: true } }),
+				};
+			}
+			if (calls.length === 2) {
+				return { status: 304, etag: '"v1-etag"' };
+			}
+			// Oversized payload > 128 bytes must be rejected without clobbering cache
+			return {
+				status: 200,
+				etag: '"v2-oversized"',
+				bodyText: JSON.stringify({ featureFlags: { remote_flag: false, pad: 'x'.repeat(200) } }),
+			};
+		});
+
+		const first = await staticProvider.getFlags(baseCtx);
+		expect(first.featureFlags['remote_flag']).toBe(true);
+
+		// Force refresh window expiration to test 304 and oversize rejection
+		(staticProvider as unknown as { nextRefreshAt: number }).nextRefreshAt = 0;
+		const second = await staticProvider.getFlags(baseCtx);
+		expect(calls[1]['If-None-Match']).toBe('"v1-etag"');
+		expect(second.featureFlags['remote_flag']).toBe(true);
+
+		(staticProvider as unknown as { nextRefreshAt: number }).nextRefreshAt = 0;
+		const third = await staticProvider.getFlags(baseCtx);
+		expect(third.featureFlags['remote_flag']).toBe(true);
+	});
+
+	it('delegates to PostHogFlagProvider when N8N_DIAGNOSTICS_ENABLED=true', async () => {
+		const globalConfig = makeGlobalConfig({ diagnosticsEnabled: true });
+		const postHogClient = mock<PostHogClient>();
+		postHogClient.getFeatureFlagsAndPayloads.mockResolvedValue({
+			featureFlags: { '099_experiment': 'variant-a' },
+			featureFlagPayloads: { '099_experiment': { weight: 50 } },
+		});
+
+		const registry = new FeatureFlagRegistry();
+		const postHogProvider = new PostHogFlagProvider(postHogClient, globalConfig);
+		const staticProvider = new StaticSnapshotFlagProvider(globalConfig);
+		const resolver = new FeatureFlagResolverService(
+			globalConfig,
+			registry,
+			postHogProvider,
+			staticProvider,
+		);
+
+		const resolved = await resolver.resolve<string>('099_experiment', baseCtx);
+		expect(resolved).toEqual({
+			value: 'variant-a',
+			payload: { weight: 50 },
+			source: 'posthog',
+		});
+	});
+});
