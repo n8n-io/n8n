@@ -50,6 +50,10 @@ export function dbNowPlusMsLiteral(isPostgres: boolean, ms: number): string {
 	return `STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW', '${seconds < 0 ? '' : '+'}${seconds} seconds')`;
 }
 
+/**
+ * DB-clock time of the current statement plus a millisecond offset, per dialect.
+ * `ms` is caller-computed (safe to inline).
+ */
 export function dbStatementNowPlusMsLiteral(isPostgres: boolean, ms: number): string {
 	if (!isPostgres) return dbNowPlusMsLiteral(false, ms);
 	return `${dbStatementNowLiteral(true)} + (${Math.round(ms)} || ' milliseconds')::interval`;
