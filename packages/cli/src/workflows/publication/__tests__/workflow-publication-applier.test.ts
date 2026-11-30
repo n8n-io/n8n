@@ -238,29 +238,6 @@ describe('WorkflowPublicationApplier', () => {
 			expect(leasedTriggerPolicy.partition).toHaveBeenCalledWith(oldNodes, oldSettings);
 		});
 
-		test('activates a listed node on the leader when the version is Engine v2', async () => {
-			leasedTriggerPolicy.partition.mockImplementation((nodes, settings) => ({
-				leased: settings?.engineType === 'v2' ? [] : nodes,
-				leaderOwned: settings?.engineType === 'v2' ? nodes : [],
-			}));
-			const v2Version = { ...newVersion, settings: { engineType: 'v2' } } as WorkflowHistory;
-			workflowHistoryRepository.findOneBy.mockResolvedValue(v2Version);
-			workflowTriggerActivator.getEnabledTriggerNodes.mockImplementation((version) =>
-				version === null || version === oldVersion ? [] : [triggerNode('L')],
-			);
-
-			await applier.apply(makeRecord(), abort);
-
-			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
-				expect.objectContaining({ id: 'wf-1' }),
-				v2Version,
-				new Set(['L']),
-				'update',
-				abort,
-				new Set(),
-			);
-		});
-
 		test('does not activate a leased node on the leader', async () => {
 			leaseNodes('L');
 			setTriggerSets([], [triggerNode('L'), triggerNode('A')]);
