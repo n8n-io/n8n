@@ -622,7 +622,12 @@ export class WorkflowPublicationApplier {
 			// The refusal did not change registrations. Keep the stored state if its check fails.
 			return { ...result, triggerState: undefined };
 		}
-		if (missingTriggers.length === leaderOwned.length) return result;
+		if (
+			missingTriggers.length === leaderOwned.length &&
+			(leaderOwned.length > 0 || leased.length === 0)
+		) {
+			return result;
+		}
 
 		// The refusal did not stop these triggers, so do not report it as their cause.
 		const notRegistered = new Error('Trigger is not registered');
@@ -680,10 +685,7 @@ export class WorkflowPublicationApplier {
 	 */
 	private failAllTriggers(newVersion: WorkflowHistory, error: Error): PublicationResult {
 		const desiredTriggerNodes = this.workflowTriggerActivator.getEnabledTriggerNodes(newVersion);
-		const { leased, leaderOwned } = this.leasedTriggerPolicy.partition(
-			desiredTriggerNodes,
-			newVersion.settings,
-		);
+		const { leased } = this.leasedTriggerPolicy.partition(desiredTriggerNodes, newVersion.settings);
 		const triggerKinds = this.withLeasedKinds(desiredTriggerNodes, leased);
 
 		return {
@@ -693,7 +695,7 @@ export class WorkflowPublicationApplier {
 				versionId: newVersion.versionId,
 				triggerStatuses: this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
 					activated: [],
-					failures: leaderOwned.map((node) => ({
+					failures: desiredTriggerNodes.map((node) => ({
 						nodeId: node.id,
 						nodeName: node.name,
 						error,
@@ -787,6 +789,7 @@ export class WorkflowPublicationApplier {
 	): PublicationResult {
 		const triggerStatuses = this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, outcome);
 		if (outcome.failures.length === 0) return { type: 'completed', triggerStatuses };
+		const error = this.toActivationError(outcome.failures);
 
 		// Check whether this is a partial or full failure: If at least one trigger
 		// has been activated successfully, it's partial.
@@ -794,19 +797,25 @@ export class WorkflowPublicationApplier {
 			(s) => s.status === 'activated' && s.triggerKind !== 'leased',
 		);
 		if (!hasRunningTrigger) {
+			const failedNodeIds = new Set(outcome.failures.map((failure) => failure.nodeId));
+			const leasedFailures = desiredTriggerNodes
+				.filter((node) => !failedNodeIds.has(node.id))
+				.map((node) => ({ nodeId: node.id, nodeName: node.name, error }));
 			return {
 				type: 'failed',
-				error: this.toActivationError(outcome.failures),
+				error,
 				nodeId: outcome.failures.length === 1 ? outcome.failures[0].nodeId : undefined,
-				triggerState: { versionId, triggerStatuses },
+				triggerState: {
+					versionId,
+					triggerStatuses: this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
+						activated: [],
+						failures: [...outcome.failures, ...leasedFailures],
+					}),
+				},
 			};
 		}
 
-		return {
-			type: 'partial',
-			triggerStatuses,
-			error: this.toActivationError(outcome.failures),
-		};
+		return { type: 'partial', triggerStatuses, error };
 	}
 
 	private withLeasedKinds(
@@ -968,10 +977,7 @@ export class WorkflowPublicationApplier {
 
 		const error = new TriggerNodeIdTooLongError(oversized);
 		const storable = enabledTriggerNodes.filter((node) => !isNodeIdTooLong(node.id));
-		const { leased, leaderOwned } = this.leasedTriggerPolicy.partition(
-			storable,
-			newVersion.settings,
-		);
+		const { leased } = this.leasedTriggerPolicy.partition(storable, newVersion.settings);
 		return {
 			type: 'failed',
 			error,
@@ -983,7 +989,7 @@ export class WorkflowPublicationApplier {
 					this.withLeasedKinds(storable, leased),
 					{
 						activated: [],
-						failures: leaderOwned.map((node) => ({ nodeId: node.id, nodeName: node.name, error })),
+						failures: storable.map((node) => ({ nodeId: node.id, nodeName: node.name, error })),
 					},
 				),
 			},
