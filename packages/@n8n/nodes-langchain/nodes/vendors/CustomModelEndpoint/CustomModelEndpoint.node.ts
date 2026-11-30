@@ -1,3 +1,4 @@
+import { redactSecrets } from '@n8n/ai-utilities';
 import { isRecord } from '@n8n/utils/is-record';
 import { OpenAI } from 'openai';
 import type { ChatCompletion, ChatCompletionCreateParamsNonStreaming } from 'openai/resources';
@@ -114,32 +115,6 @@ function responseRefusal(response: OpenAiResponse): string | undefined {
 	return refusals.length > 0 ? refusals.join('') : undefined;
 }
 
-/**
- * The SDK joins the text of a Responses answer before it hands one back, and that pass
- * reads `output` and `content` without a guard. A gateway that leaves either out fails
- * inside the client, where the reason reaches the user as an internal type error.
- */
-async function readResponse(
-	ctx: IExecuteFunctions,
-	itemIndex: number,
-	send: () => Promise<OpenAiResponse>,
-): Promise<OpenAiResponse> {
-	try {
-		return await send();
-	} catch (error) {
-		if (!(error instanceof TypeError)) throw error;
-		throw new NodeOperationError(
-			ctx.getNode(),
-			'The gateway sent an answer this node cannot read',
-			{
-				itemIndex,
-				description:
-					'The answer is missing the output of a Responses call. Check that the gateway serves /responses in the OpenAI format.',
-			},
-		);
-	}
-}
-
 /** What the node treats as a filled-in `json` field, for Extra Body and for Metadata alike. */
 function hasJsonValue(value: unknown): boolean {
 	return typeof value === 'string' ? value.trim() !== '' : Boolean(value);
@@ -174,17 +149,21 @@ function textFor(ctx: IExecuteFunctions, itemIndex: number, name: string, label:
 	const value = ctx.getNodeParameter(name, itemIndex, '');
 	if (value === undefined || value === null) return '';
 
-	// A date or a list of strings stringifies to something the gateway can read, and
-	// `isRecord` lets both through. Anything else it matches has no useful text form, so
-	// it would reach the gateway as a placeholder and bill the user for nothing.
-	if (isRecord(value) && !(value instanceof Date)) {
+	if (typeof value !== 'object') return String(value).trim();
+	if (value instanceof Date) return value.toISOString();
+
+	// An object is worth sending only when it renders itself. A Luxon DateTime does, and
+	// so does a list of strings; a plain object, a list of them and a Map all come out as
+	// "[object ...]", which would reach the gateway as a placeholder and bill for nothing.
+	const text = String(value);
+	if (text.includes('[object ')) {
 		throw new NodeOperationError(ctx.getNode(), `The "${label}" field needs text`, {
 			itemIndex,
 			description: 'The value in this field is an object. Send text instead.',
 		});
 	}
 
-	return String(value).trim();
+	return text.trim();
 }
 
 function responsesBodyFor(
@@ -450,12 +429,10 @@ export class CustomModelEndpoint implements INodeType {
 				const signal = this.getExecutionCancelSignal();
 
 				if (usesResponses) {
-					const response = await readResponse(
-						this,
-						itemIndex,
-						async () =>
-							await client.responses.create(body as ResponseCreateParamsNonStreaming, { signal }),
-					);
+					// `responses.create` joins the answer text itself, and that pass walks `output`
+					// and `content` with no guard, so a trimmed answer fails inside the client
+					// before the node sees it. Posting the route directly keeps the reading here.
+					const response = await client.post<OpenAiResponse>('/responses', { body, signal });
 
 					reportTokenUsage(this, response.usage);
 
@@ -466,7 +443,12 @@ export class CustomModelEndpoint implements INodeType {
 						// the reason as text or to leave it out, which would throw with no message.
 						const stated =
 							typeof response.error === 'string' ? response.error : response.error.message;
-						const reason = typeof stated === 'string' && stated.trim() ? stated.trim() : undefined;
+						// A 200 body takes the known-value filter alone, so the heuristic runs here
+						// rather than let a credential the gateway echoed reach the user
+						const reason =
+							typeof stated === 'string' && stated.trim()
+								? redactSecrets(stated.trim())
+								: undefined;
 
 						throw new NodeOperationError(
 							this.getNode(),
@@ -500,6 +482,19 @@ export class CustomModelEndpoint implements INodeType {
 				);
 
 				reportTokenUsage(this, response.usage);
+
+				// A gateway in front of several providers reports an upstream failure in the body
+				// of a 200 on this route too, which would otherwise pass as an empty answer.
+				const failed = (response as { error?: { message?: string } }).error;
+				if (failed) {
+					throw new NodeOperationError(
+						this.getNode(),
+						failed.message?.trim()
+							? redactSecrets(failed.message.trim())
+							: 'The gateway did not finish the answer',
+						{ itemIndex },
+					);
+				}
 
 				const choice = response.choices?.[0];
 				const toolCalls = choice?.message?.tool_calls;

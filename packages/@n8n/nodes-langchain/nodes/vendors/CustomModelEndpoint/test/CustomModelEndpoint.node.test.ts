@@ -120,7 +120,7 @@ const run = async (params: Params = {}, items = 1): Promise<INodeExecutionData[]
 	return result[0];
 };
 
-const sentResponsesBody = () => responsesCreate.mock.calls[0][0];
+const sentResponsesBody = () => responsesCreate.mock.calls[0][1].body;
 const sentBody = () => create.mock.calls[0][0];
 const sentOptions = () => create.mock.calls[0][1];
 const transportOptions = (call: number) =>
@@ -139,7 +139,8 @@ describe('CustomModelEndpoint', () => {
 		MockedOpenAI.mockImplementation(function () {
 			return {
 				chat: { completions: { create } },
-				responses: { create: responsesCreate },
+				// The node posts the Responses route itself, to keep the answer reading here
+				post: responsesCreate,
 			} as unknown as OpenAI;
 		});
 	});
@@ -248,6 +249,14 @@ describe('CustomModelEndpoint', () => {
 		expect(item.json.response).toEqual(answer());
 		expect(item.json).not.toHaveProperty('toolCalls');
 		expect(item.pairedItem).toEqual({ item: 0 });
+	});
+
+	// A proxy in front of several providers reports an upstream failure in a 200 body on
+	// this route as readily as on the other one
+	it('fails the item when a Chat Completions 200 carries an error', async () => {
+		create.mockResolvedValue({ error: { message: 'upstream provider is down' } });
+
+		await expect(run()).rejects.toThrow('upstream provider is down');
 	});
 
 	it('carries a Chat Completions refusal beside the text', async () => {
@@ -438,6 +447,7 @@ describe('CustomModelEndpoint', () => {
 			await run({ ...RESPONSES, instructions: 'be brief' });
 
 			expect(create).not.toHaveBeenCalled();
+			expect(responsesCreate.mock.calls[0][0]).toBe('/responses');
 			expect(sentResponsesBody()).toMatchObject({ input: 'ask me', instructions: 'be brief' });
 		});
 
@@ -676,15 +686,21 @@ describe('CustomModelEndpoint', () => {
 			expect(sentResponsesBody().input).toContain('2026');
 		});
 
-		// The SDK joins the answer text itself and throws on a shape it does not expect,
-		// which would otherwise surface as an internal type error
-		it('names the gateway when the SDK cannot read the answer', async () => {
-			responsesCreate.mockRejectedValue(new TypeError('output.content is not iterable'));
+		// `responses.create` would have walked this itself and thrown; the node posts the
+		// route directly so that its own guards are what read the answer
+		it('reads a trimmed answer that carries no output list', async () => {
+			responsesCreate.mockResolvedValue({
+				object: 'response',
+				status: 'completed',
+				output_text: 'hi',
+			});
 
-			await expect(run(RESPONSES)).rejects.toThrow('answer this node cannot read');
+			const [item] = await run(RESPONSES);
+
+			expect(item.json).toMatchObject({ text: 'hi', status: 'completed' });
 		});
 
-		it('leaves an error that is not a type error alone', async () => {
+		it('passes a transport failure on as it arrived', async () => {
 			responsesCreate.mockRejectedValue(new Error('gateway refused the key'));
 
 			await expect(run(RESPONSES)).rejects.toThrow('gateway refused the key');
@@ -701,6 +717,34 @@ describe('CustomModelEndpoint', () => {
 			await expect(run({ ...RESPONSES, input: new Map([['a', 1]]) })).rejects.toThrow(
 				'The "Input" field needs text',
 			);
+		});
+
+		// The transport filters a 200 body for known credential values only, so a key the
+		// gateway echoed reaches this message unless the heuristic runs on it here
+		it('keeps a credential the gateway echoed out of the failure message', async () => {
+			const key = 'sk-proj-A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6';
+			responsesCreate.mockResolvedValue(
+				responsesAnswer({
+					status: 'failed',
+					error: { code: 'invalid_api_key', message: `Incorrect API key provided: ${key}` },
+				}),
+			);
+
+			const failure = await run(RESPONSES).catch((error: Error) => error);
+
+			expect((failure as Error).message).not.toContain(key);
+		});
+
+		it('refuses a list of objects in Input, which reads as a placeholder', async () => {
+			await expect(
+				run({ ...RESPONSES, input: [{ role: 'user', content: 'hi' }, { role: 'assistant' }] }),
+			).rejects.toThrow('The "Input" field needs text');
+		});
+
+		it('sends a list of strings in Input as text', async () => {
+			await run({ ...RESPONSES, input: ['line one', 'line two'] });
+
+			expect(sentResponsesBody().input).toBe('line one,line two');
 		});
 
 		it('merges Extra Body into the Responses request', async () => {
@@ -828,14 +872,30 @@ describe('CustomModelEndpoint, through the real transport', () => {
 		expect(items[0][0].json).toMatchObject({ text: 'hello', status: 'completed' });
 	});
 
-	it('names the gateway when it answers without the output of a Responses call', async () => {
-		gateway.reply = respondsWith({ object: 'response', status: 'completed' });
+	// `object: "response"` is what makes the SDK walk the answer itself, so these two
+	// shapes are the ones that used to fail inside the client
+	it('reads an answer the SDK would have walked, with a null content and a call', async () => {
+		gateway.reply = respondsWith({
+			object: 'response',
+			status: 'completed',
+			output: [
+				{ type: 'message', content: null },
+				{ type: 'function_call', name: 'lookup', call_id: 'c1', arguments: '{}' },
+			],
+		});
 
-		const failure = await new CustomModelEndpoint().execute
-			.call(respondingWithOAuth2(1))
-			.catch((error: Error) => error);
+		const items = await new CustomModelEndpoint().execute.call(respondingWithOAuth2(1));
 
-		expect((failure as Error).message).toContain('answer this node cannot read');
+		expect(items[0][0].json).toMatchObject({ text: '', status: 'completed' });
+		expect(items[0][0].json.toolCalls).toHaveLength(1);
+	});
+
+	it('reads an answer that carries no output list at all', async () => {
+		gateway.reply = respondsWith({ object: 'response', status: 'completed', output_text: 'hello' });
+
+		const items = await new CustomModelEndpoint().execute.call(respondingWithOAuth2(1));
+
+		expect(items[0][0].json).toMatchObject({ text: 'hello', status: 'completed' });
 	});
 
 	it('reshapes a refused Responses call the way it does a refused chat call', async () => {
