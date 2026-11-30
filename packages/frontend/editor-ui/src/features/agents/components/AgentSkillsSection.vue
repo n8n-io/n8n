@@ -10,7 +10,7 @@ import { useAgentCapabilityIssueMessages } from '../composables/useAgentCapabili
 import type { AgentJsonToolRef, AgentSkill } from '../types';
 import { findDirectlyAttachedMentions } from '@/features/agents/utils/skillWorkflows';
 import AgentChipButton from './AgentChipButton.vue';
-import AgentCapabilityGroup from './AgentCapabilityGroup.vue';
+import AgentCapabilitiesSubSection from './AgentCapabilitiesSubSection.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
 
 const props = withDefaults(
@@ -71,7 +71,7 @@ const alreadyAttachedNotes = computed(() => {
 </script>
 
 <template>
-	<AgentCapabilityGroup
+	<AgentCapabilitiesSubSection
 		:title="i18n.baseText('agents.builder.skills.title')"
 		:description="i18n.baseText('agents.builder.skills.description')"
 		:item-count="skills.length"
@@ -100,7 +100,7 @@ const alreadyAttachedNotes = computed(() => {
 				<template #content>{{ alreadyAttachedNotes.get(id) }}</template>
 			</N8nTooltip>
 		</div>
-	</AgentCapabilityGroup>
+	</AgentCapabilitiesSubSection>
 </template>
 
 <style module lang="scss">

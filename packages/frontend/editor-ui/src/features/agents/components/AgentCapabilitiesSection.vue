@@ -50,7 +50,7 @@ import type {
 import { buildToolRows, chipRestrictionText } from './AgentCapabilitiesSection.utils';
 
 import AgentChipButton from './AgentChipButton.vue';
-import AgentCapabilityGroup from './AgentCapabilityGroup.vue';
+import AgentCapabilitiesSubSection from './AgentCapabilitiesSubSection.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
 import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
@@ -674,7 +674,7 @@ function openExistingSubAgentModal(subAgent: {
 	<div>
 		<div :class="$style.section" data-testid="agent-capabilities-section">
 			<template v-for="section in orderedCapabilityRows" :key="section">
-				<AgentCapabilityGroup
+				<AgentCapabilitiesSubSection
 					v-if="section === 'tools'"
 					:title="i18n.baseText('agents.builder.tools.title')"
 					:description="i18n.baseText('agents.builder.capabilities.tools.description')"
@@ -827,9 +827,9 @@ function openExistingSubAgentModal(subAgent: {
 							</AgentChipButton>
 						</AgentItemContextMenu>
 					</div>
-				</AgentCapabilityGroup>
+				</AgentCapabilitiesSubSection>
 
-				<AgentCapabilityGroup
+				<AgentCapabilitiesSubSection
 					v-else-if="section === 'workflows'"
 					:title="i18n.baseText('generic.workflows')"
 					:description="i18n.baseText('agents.builder.capabilities.workflows.description')"
@@ -909,7 +909,7 @@ function openExistingSubAgentModal(subAgent: {
 							</span>
 						</AgentChipButton>
 					</div>
-				</AgentCapabilityGroup>
+				</AgentCapabilitiesSubSection>
 
 				<AgentSkillsSection
 					v-else-if="section === 'skills'"
@@ -923,7 +923,7 @@ function openExistingSubAgentModal(subAgent: {
 					@remove-skill="emit('remove-skill', $event)"
 				/>
 
-				<AgentCapabilityGroup
+				<AgentCapabilitiesSubSection
 					v-else
 					:title="i18n.baseText('agents.builder.capabilities.subAgents.title')"
 					:description="i18n.baseText('agents.builder.capabilities.subAgents.description')"
@@ -962,7 +962,7 @@ function openExistingSubAgentModal(subAgent: {
 							</AgentChipButton>
 						</AgentItemContextMenu>
 					</div>
-				</AgentCapabilityGroup>
+				</AgentCapabilitiesSubSection>
 				<div :class="$style.divider" aria-hidden="true" />
 			</template>
 			<AgentWebSearchSection
