@@ -5,6 +5,7 @@ import { fromStepInputs, fromV1ErrorDetails } from '@n8n/node-engine-compatibili
 import type { ExecutionStatus, INodeExecutionData, ITaskData } from 'n8n-workflow';
 
 import { Push } from '@/push';
+import { PublicExecutionPushHooksService } from '@/hooks-api/v2/public-execution-push-hooks.service';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
 import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
 import { EngineV2StepRun } from '@/services/engine-v2-push-session';
@@ -38,6 +39,7 @@ export class EngineLifecycleEventPushRelay {
 		private readonly registry: EngineV2PushRegistry,
 		private readonly push: Push,
 		private readonly logger: Logger,
+		private readonly pushHooks: PublicExecutionPushHooksService,
 	) {
 		this.logger = this.logger.scoped('engine-v2');
 	}
@@ -59,6 +61,46 @@ export class EngineLifecycleEventPushRelay {
 				});
 			}
 		}
+	}
+
+	/**
+	 * Relays an ephemeral `step:stream-chunk` through fail-closed {@link ExecutionPushHooksV2}
+	 * on the session's serialized `relayQueue`. Never persisted to Postgres.
+	 */
+	relayStreamChunk(
+		event: {
+			executionId: string;
+			stepId: string;
+			nodeName: string;
+			round?: number;
+			chunk: string;
+		},
+		onFilteredChunk: (filteredChunk: string, session: EngineV2PushSession) => void,
+	): void {
+		const session = this.registry.get(event.executionId);
+		if (!session) return;
+
+		if (!this.pushHooks.hasStreamChunkHandlers && session.pendingAsyncTasks === 0) {
+			onFilteredChunk(event.chunk, session);
+			return;
+		}
+
+		this.enqueueAsync(session, async () => {
+			const decision = await this.pushHooks.runBeforeStreamChunkPush(
+				{
+					executionId: event.executionId,
+					workflowId: session.workflowId,
+					stepId: event.stepId,
+					nodeName: event.nodeName,
+					round: event.round,
+					viewerUserId: session.userId,
+					securityContext: session.securityContext,
+				},
+				event.chunk,
+			);
+			if (decision.action === 'drop') return;
+			onFilteredChunk(decision.chunk, session);
+		});
 	}
 
 	private relayOne(update: LifecycleEvent, session: EngineV2PushSession): void {
@@ -206,14 +248,25 @@ export class EngineLifecycleEventPushRelay {
 		status: ExecutionStatus,
 		session: EngineV2PushSession,
 	): void {
-		this.push.send(
-			{ type: 'executionFinished', data: { executionId, workflowId, status } },
-			session.pushRef,
-			session.userId,
-		);
-
 		// Releasing here makes a redelivered terminal event a no-op.
 		this.registry.release(executionId);
+
+		const sendFinished = () => {
+			this.push.send(
+				{ type: 'executionFinished', data: { executionId, workflowId, status } },
+				session.pushRef,
+				session.userId,
+			);
+		};
+
+		if (session.pendingAsyncTasks > 0) {
+			this.enqueueAsync(session, async () => {
+				sendFinished();
+			});
+			return;
+		}
+
+		sendFinished();
 	}
 
 	private sendNodeExecuteBefore(
@@ -222,20 +275,32 @@ export class EngineLifecycleEventPushRelay {
 		run: EngineV2StepRun,
 		session: EngineV2PushSession,
 	): void {
-		this.push.send(
-			{
-				type: 'nodeExecuteBefore',
-				data: {
-					executionId,
-					nodeName,
-					sequenceNumber: session.sequenceNumber++,
-					// No input lineage to report, so `source` is empty. See CAT-4265.
-					data: { startTime: run.startTime, executionIndex: run.executionIndex, source: [] },
+		const sequenceNumber = session.sequenceNumber++;
+		const sendBefore = () => {
+			this.push.send(
+				{
+					type: 'nodeExecuteBefore',
+					data: {
+						executionId,
+						nodeName,
+						sequenceNumber,
+						// No input lineage to report, so `source` is empty. See CAT-4265.
+						data: { startTime: run.startTime, executionIndex: run.executionIndex, source: [] },
+					},
 				},
-			},
-			session.pushRef,
-			session.userId,
-		);
+				session.pushRef,
+				session.userId,
+			);
+		};
+
+		if (session.pendingAsyncTasks > 0) {
+			this.enqueueAsync(session, async () => {
+				sendBefore();
+			});
+			return;
+		}
+
+		sendBefore();
 	}
 
 	private sendNodeExecuteAfter(
@@ -269,7 +334,53 @@ export class EngineLifecycleEventPushRelay {
 				: {}),
 		};
 
-		const itemCountByConnectionType = getItemCountByConnectionType(data);
+		// Capture sequenceNumber synchronously so async hooks never reorder frames.
+		const sequenceNumber = session.sequenceNumber++;
+
+		if (!this.pushHooks.hasNodeAfterHandlers && session.pendingAsyncTasks === 0) {
+			this.emitNodeExecuteAfter(executionId, nodeName, sequenceNumber, taskData, true, session);
+			return;
+		}
+
+		this.enqueueAsync(session, async () => {
+			const decision = await this.pushHooks.runBeforeNodeAfterPush(
+				{
+					executionId,
+					workflowId: session.workflowId,
+					executionKind: 'workflow_v2',
+					mode: session.mode,
+					nodeName,
+					stepKind: 'graph',
+					viewerUserId: session.userId,
+					securityContext: session.securityContext,
+					workflowSettings: session.workflowSettings,
+					workflowNodes: session.workflowNodes,
+				},
+				taskData as unknown as Record<string, unknown>,
+			);
+
+			const effectiveTaskData = decision.taskData as unknown as ITaskData;
+			const sendDataFrame = decision.action === 'allow' ? true : decision.sendDataFrame;
+			this.emitNodeExecuteAfter(
+				executionId,
+				nodeName,
+				sequenceNumber,
+				effectiveTaskData,
+				sendDataFrame,
+				session,
+			);
+		});
+	}
+
+	private emitNodeExecuteAfter(
+		executionId: string,
+		nodeName: string,
+		sequenceNumber: number,
+		taskData: ITaskData,
+		sendDataFrame: boolean,
+		session: EngineV2PushSession,
+	): void {
+		const itemCountByConnectionType = getItemCountByConnectionType(taskData.data);
 		const { data: _withheld, ...trimmed } = taskData;
 
 		this.push.send(
@@ -278,7 +389,7 @@ export class EngineLifecycleEventPushRelay {
 				data: {
 					executionId,
 					nodeName,
-					sequenceNumber: session.sequenceNumber++,
+					sequenceNumber,
 					data: trimmed,
 					itemCountByConnectionType,
 				},
@@ -287,11 +398,8 @@ export class EngineLifecycleEventPushRelay {
 			session.userId,
 		);
 
-		// No data, no second message: the step failed, waits, or its outputs were withheld.
-		if (!data) return;
-
-		// TODO(CAT-2878 follow-up): redact this before sending; needs a resolved
-		// user, which isn't available here yet.
+		// No data or suppressed by a Control Plane push hook (e.g. fail-closed redaction).
+		if (!taskData.data || !sendDataFrame) return;
 
 		// Binary avoids a copy: the editor hands it straight to a worker.
 		const asBinary = true;
@@ -304,5 +412,17 @@ export class EngineLifecycleEventPushRelay {
 			session.userId,
 			asBinary,
 		);
+	}
+
+	private enqueueAsync(session: EngineV2PushSession, task: () => Promise<void>): void {
+		session.pendingAsyncTasks++;
+		session.relayQueue = session.relayQueue
+			.then(task)
+			.catch((error) => {
+				this.logger.error('Failed to run async push relay task', { error });
+			})
+			.finally(() => {
+				session.pendingAsyncTasks--;
+			});
 	}
 }

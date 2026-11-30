@@ -879,13 +879,21 @@ describe('EngineV2Dispatcher', () => {
 			it('records the run against the minted execution id', async () => {
 				const executionId = await dispatcher.start(runData({ pushRef: 'push-1' }));
 
-				expect(pushRegistry.register).toHaveBeenCalledExactlyOnceWith(executionId, {
-					pushRef: 'push-1',
-					workflowId: 'wf-1',
-					trigger: { nodeName: MANUAL_TRIGGER.name, outputs: [[{ json: {} }]] },
-					// A full run starts from no run data.
-					start: { mode: 'manual', flattedRunData: stringify({}), workflowName: 'My workflow' },
-				});
+				expect(pushRegistry.register).toHaveBeenCalledExactlyOnceWith(
+					executionId,
+					expect.objectContaining({
+						pushRef: 'push-1',
+						workflowId: 'wf-1',
+						mode: 'manual',
+						workflowSettings: { engineType: 'v2' },
+						workflowNodes: expect.arrayContaining([
+							expect.objectContaining({ name: MANUAL_TRIGGER.name }),
+						]),
+						trigger: { nodeName: MANUAL_TRIGGER.name, outputs: [[{ json: {} }]] },
+						// A full run starts from no run data.
+						start: { mode: 'manual', flattedRunData: stringify({}), workflowName: 'My workflow' },
+					}),
+				);
 			});
 
 			it('prepares executionStarted for a run the editor did not start over REST', async () => {

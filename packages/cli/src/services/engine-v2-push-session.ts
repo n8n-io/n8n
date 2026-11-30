@@ -1,3 +1,4 @@
+import type { ExecutionSecurityContextV2, LivePushWorkflowNodeV2 } from '@n8n/hooks-api';
 import type {
 	INodeExecutionData,
 	WorkflowExecuteMode,
@@ -41,6 +42,10 @@ export class EngineV2PushSession {
 	readonly steps = new Map<string, EngineV2StepRun>();
 	/** When the last lifecycle event for this execution arrived. */
 	lastSeenAt = Date.now();
+	/** Serializes async Control Plane push hooks per execution to preserve frame order. */
+	relayQueue: Promise<void> = Promise.resolve();
+	/** Count of in-flight async relay tasks queued for this session. */
+	pendingAsyncTasks = 0;
 
 	constructor(
 		/** The only routing key {@link Push.send} accepts. */
@@ -55,5 +60,13 @@ export class EngineV2PushSession {
 		readonly userId?: string,
 		/** Cleared once emitted — the run data can be large. */
 		public start?: EngineV2RunStart,
+		/** Host execution mode, kept after `start` is cleared for push hooks. */
+		readonly mode: WorkflowExecuteMode = start?.mode ?? 'manual',
+		/** Sealed execution security context propagated from admission. */
+		readonly securityContext?: ExecutionSecurityContextV2,
+		/** Workflow settings needed by Control Plane push hooks (e.g. redaction policy). */
+		readonly workflowSettings?: Record<string, unknown>,
+		/** Workflow node metadata needed by Control Plane push hooks. */
+		readonly workflowNodes?: readonly LivePushWorkflowNodeV2[],
 	) {}
 }
