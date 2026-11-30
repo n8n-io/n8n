@@ -151,6 +151,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		throw new UnexpectedError(`Lease status is not available for kind "${kind}"`);
 	}
 
+	/** Starts one full sync per kind, on the first session start in this process. */
 	private startupListener(kind: string, sync: LeaseKindSync | undefined): LeaseSessionListener {
 		return {
 			onSessionStarted: () => {
@@ -168,6 +169,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			await sync.syncAll();
 		} catch (error) {
 			if (this.stopped) return;
+			// Registration must not fail here; the periodic pass repairs the gap.
 			this.deps.logger.warn('Startup lease sync failed', { kind, error });
 		}
 	}

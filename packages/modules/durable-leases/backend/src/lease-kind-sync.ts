@@ -78,6 +78,7 @@ export class LeaseKindSync {
 	/** Writes every desired lease of the source, then removes the stored leases the source no longer has. */
 	async syncAll(): Promise<void> {
 		this.assertNotStopped();
+		// A second full sync joins the one in flight.
 		if (this.fullRun === undefined) {
 			const run = this.runFull().finally(() => {
 				this.fullRun = undefined;
@@ -114,6 +115,7 @@ export class LeaseKindSync {
 		const seenCursors = new Set<string>();
 		do {
 			if (cursor !== undefined) {
+				// A repeated cursor would page forever.
 				if (seenCursors.has(cursor)) {
 					throw new OperationalError(
 						`Full lease sync of kind "${this.deps.kind}" stopped because the source cursor did not advance`,
@@ -122,6 +124,7 @@ export class LeaseKindSync {
 				seenCursors.add(cursor);
 				await this.pauseBetweenRounds();
 			}
+			// Each page is its own lock round and removes nothing.
 			cursor = await this.lockedRound(async (roundId) => {
 				const page = await this.deps.source.pageDesired(cursor, FULL_SYNC_PAGE_SIZE);
 				const desired = this.toDesired(page.specs);
@@ -134,6 +137,7 @@ export class LeaseKindSync {
 			});
 		} while (cursor !== undefined);
 
+		// Stored keys are paged separately; the scoped round removes the ones the source lacks.
 		let afterKey: string | undefined;
 		while (true) {
 			await this.pauseBetweenRounds();
@@ -149,6 +153,7 @@ export class LeaseKindSync {
 		}
 	}
 
+	/** Waits a short random time so a scoped sync from another caller can take the lock between rounds. */
 	private async pauseBetweenRounds(): Promise<void> {
 		const ms =
 			FULL_SYNC_MIN_PAUSE_MS + Math.random() * (FULL_SYNC_MAX_PAUSE_MS - FULL_SYNC_MIN_PAUSE_MS);
