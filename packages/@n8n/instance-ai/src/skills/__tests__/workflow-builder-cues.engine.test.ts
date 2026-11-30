@@ -33,12 +33,10 @@ describe('getWorkflowBuilderCues', () => {
 			expect(cueText(cues, 'execute-once')).toContain(
 				`On engine v2: ${ENGINE_V2_NODE_SETTING_RULES.EXECUTE_ONCE.text}`,
 			);
-			expect(cueText(cues, 'zero-items-end-branch')).toContain(
-				`On engine v2: ${ENGINE_V2_NODE_SETTING_RULES.ALWAYS_OUTPUT_DATA.text}`,
-			);
-			expect(cueText(cues, 'always-output-data-empty-json')).toContain(
-				`On engine v2: ${ENGINE_V2_NODE_SETTING_RULES.ALWAYS_OUTPUT_DATA.text}`,
-			);
+			// Engine v2 supports Always Output Data, so these cues keep their v1 text.
+			for (const id of ['zero-items-end-branch', 'always-output-data-empty-json']) {
+				expect(cueText(cues, id)).toBe(cueText(WORKFLOW_BUILDER_CUES, id));
+			}
 			expect(cueText(cues, 'on-error-one-handler')).toContain(
 				ENGINE_V2_NODE_SETTING_RULES.CONTINUE_ERROR_OUTPUT.text,
 			);
@@ -57,14 +55,9 @@ describe('getWorkflowBuilderCues', () => {
 		expect(cueText(cues, 'on-error-one-handler')).toMatch(
 			new RegExp(`^${escapeRegExp(v1('on-error-one-handler'))} On engine v2: `),
 		);
-		expect(cueText(cues, 'zero-items-end-branch')).toMatch(
-			new RegExp(`^${escapeRegExp(v1('zero-items-end-branch'))} On engine v2: `),
+		expect(cueText(cues, 'execute-once')).toMatch(
+			new RegExp(`^On engine v1: ${escapeRegExp(lowerFirst(v1('execute-once')))} On engine v2: `),
 		);
-		for (const id of ['execute-once', 'always-output-data-empty-json']) {
-			expect(cueText(cues, id)).toMatch(
-				new RegExp(`^On engine v1: ${escapeRegExp(lowerFirst(v1(id)))} On engine v2: `),
-			);
-		}
 	});
 
 	it('keeps the ids, phases and other cues', () => {
