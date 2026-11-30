@@ -70,7 +70,6 @@ const ALLOWED_CATALOGUE_KEYS = [
 	'communityPackageManageConfirm',
 	'communityPlusEnrollment',
 	'createFolder',
-	'createOrEditApiKey',
 	'credentialResolverEdit',
 	'debugPaywall',
 	'deleteFolder',
