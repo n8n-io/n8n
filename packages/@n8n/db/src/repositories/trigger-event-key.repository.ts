@@ -89,15 +89,14 @@ export class TriggerEventKeyRepository {
 
 	async claim(input: TriggerEventKeyClaim, ctx: OperationContext): Promise<ClaimResult> {
 		const claim = normaliseTriggerEventKeyClaim(input);
-		for (let attempt = 0; attempt < 2; attempt++) {
-			if (await this.insertNew(ctx, claim)) return { kind: 'claimed' };
-			const result = await this.table.runInTransaction(
-				ctx,
-				async (manager) => await this.resolveConflict(manager, claim),
-			);
-			if (result) return result;
-		}
-		throw new UnexpectedError('Trigger event key row vanished twice during claim');
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			for (let attempt = 0; attempt < 2; attempt++) {
+				if (await this.insertNew(manager, claim)) return { kind: 'claimed' };
+				const result = await this.resolveConflict(manager, claim);
+				if (result) return result;
+			}
+			throw new UnexpectedError('Trigger event key row vanished twice during claim');
+		});
 	}
 
 	async setOwner(key: string, executionId: string, ctx: OperationContext): Promise<void> {
@@ -151,38 +150,30 @@ export class TriggerEventKeyRepository {
 	}
 
 	private async insertNew(
-		ctx: OperationContext,
+		manager: EntityManager,
 		claim: NormalisedTriggerEventKeyClaim,
 	): Promise<boolean> {
-		const manager = this.table.managerFor(ctx);
-		const ownQueryRunner = manager.queryRunner
-			? undefined
-			: this.table.manager.connection.createQueryRunner();
-		const queryRunner = manager.queryRunner ?? ownQueryRunner;
+		const { queryRunner } = manager;
 		if (queryRunner === undefined) {
-			throw new UnexpectedError('Trigger event key claim has no query runner');
+			throw new UnexpectedError('Trigger event key claim must run within a transaction');
 		}
-		try {
-			const query = manager
-				.createQueryBuilder()
-				.insert()
-				.into(TriggerEventKey)
-				.values({
-					key: claim.key,
-					workflowId: claim.workflowId,
-					executionId: null,
-					status: null,
-					windowSeconds: claim.windowSeconds,
-					expiresAt: () => dbNowPlusMsLiteral(this.isPostgres, claim.windowSeconds * 1000),
-				})
-				.orIgnore();
-			if (this.isPostgres) query.returning('"key"');
-			const [sql, parameters] = query.getQueryAndParameters();
-			const result = await queryRunner.query(sql, parameters, true);
-			return (result.affected ?? 0) > 0;
-		} finally {
-			await ownQueryRunner?.release();
-		}
+		const query = manager
+			.createQueryBuilder()
+			.insert()
+			.into(TriggerEventKey)
+			.values({
+				key: claim.key,
+				workflowId: claim.workflowId,
+				executionId: null,
+				status: null,
+				windowSeconds: claim.windowSeconds,
+				expiresAt: () => dbNowPlusMsLiteral(this.isPostgres, claim.windowSeconds * 1000),
+			})
+			.orIgnore();
+		if (this.isPostgres) query.returning('"key"');
+		const [sql, parameters] = query.getQueryAndParameters();
+		const result = await queryRunner.query(sql, parameters, true);
+		return (result.affected ?? 0) > 0;
 	}
 
 	private async resolveConflict(
