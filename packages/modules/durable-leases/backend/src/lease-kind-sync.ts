@@ -104,8 +104,17 @@ export class LeaseKindSync {
 
 	private async runFull(): Promise<void> {
 		let cursor: string | undefined;
+		const seenCursors = new Set<string>();
 		do {
-			if (cursor !== undefined) await this.pauseBetweenRounds();
+			if (cursor !== undefined) {
+				if (seenCursors.has(cursor)) {
+					throw new OperationalError(
+						`Full lease sync of kind "${this.deps.kind}" stopped because the source cursor did not advance`,
+					);
+				}
+				seenCursors.add(cursor);
+				await this.pauseBetweenRounds();
+			}
 			cursor = await this.lockedRound(async (roundId) => {
 				const page = await this.deps.source.pageDesired(cursor, FULL_SYNC_PAGE_SIZE);
 				const desired = this.toDesired(page.specs);
