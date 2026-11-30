@@ -95,12 +95,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 	}
 
 	/** On Postgres before 17, a transaction that stays busy with many short statements is not bounded. */
-	async isHeld(transaction: LeaseTransaction): Promise<boolean> {
-		const held = await this.checkFence(transaction);
-		return held;
-	}
-
-	private async checkFence(ctx: LeaseTransaction): Promise<boolean> {
+	async isHeld(ctx: LeaseTransaction): Promise<boolean> {
 		if (ctx.trx === undefined) {
 			throw new UnexpectedError(
 				`Lease fencing for kind "${this.kind}" and key "${this.key}" needs a transaction`,
