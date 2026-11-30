@@ -20,7 +20,13 @@ export {
 	SharedSecretIdentityVerifier,
 	verifyActionToken,
 } from './auth';
-export type { AuthenticatedCaller, ActionScope, ApprovalDecision, IdentityVerifier } from './auth';
+export type {
+	AuthenticatedCaller,
+	ActionScope,
+	ActionTokenBinding,
+	ApprovalDecision,
+	IdentityVerifier,
+} from './auth';
 
 export { triggerOutputsSchema, workflowGraphSchema } from './server';
 export type {
@@ -141,13 +147,22 @@ export { createInMemoryWorkQueues, createRedisWorkQueues } from './queue';
 
 export {
 	attachStepErrorDetails,
+	deriveChildSecurityContext,
 	ExecutionNotFoundError,
 	InvalidParentLinkError,
+	isExecutionSecurityContext,
 	StepNotFoundError,
 	stepErrorDetails,
 } from './execution';
 export type {
+	AuthMethod,
 	CallerContext,
+	ChildSecurityContextInput,
+	ExecutionSecurityContext,
+	PrincipalKind,
+	PrincipalRef,
+	RedactionPolicyRef,
+	TrustSource,
 	SubExecutionOutcome,
 	SubExecutionResult,
 	SubExecutionResumeCause,

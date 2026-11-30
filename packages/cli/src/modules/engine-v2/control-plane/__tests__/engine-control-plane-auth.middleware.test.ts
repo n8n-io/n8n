@@ -130,4 +130,57 @@ describe('createEngineControlPlaneAuthMiddleware', () => {
 
 		expect(res.json).toHaveBeenCalledWith({ code: 401, message: 'Unauthenticated' });
 	});
+
+	it('enforces executionId and projectId action token bindings when present on the request', () => {
+		const middleware = createEngineControlPlaneAuthMiddleware(
+			mock<EngineConfig>({ authSecret }),
+			logger,
+			'credentials:read',
+		);
+		const body = {
+			execution: { executionId: 'exec-1', workflowId: 'wf-1', mode: 'webhook' },
+			context: { projectId: 'proj-1', userId: 'user-1' },
+		};
+
+		const makeReq = (token: string) =>
+			({
+				method: 'POST',
+				originalUrl: '/internal/credentials/resolve',
+				header: vi.fn((name: string) =>
+					name.toLowerCase() === 'authorization' ? `Bearer ${token}` : undefined,
+				),
+				body,
+			}) as unknown as Request;
+
+		const wrongBindingRes = newResponse();
+		middleware(
+			makeReq(
+				mintActionToken(authSecret, 'credentials:read', {
+					executionId: 'exec-other',
+					projectId: 'proj-other',
+				}),
+			),
+			wrongBindingRes,
+			next,
+		);
+		expectRejected(wrongBindingRes);
+
+		const unboundRes = newResponse();
+		middleware(makeReq(mintActionToken(authSecret, 'credentials:read')), unboundRes, next);
+		expectRejected(unboundRes);
+
+		const matchedRes = newResponse();
+		middleware(
+			makeReq(
+				mintActionToken(authSecret, 'credentials:read', {
+					executionId: 'exec-1',
+					projectId: 'proj-1',
+				}),
+			),
+			matchedRes,
+			next,
+		);
+		expect(next).toHaveBeenCalledTimes(1);
+		expect(matchedRes.status).not.toHaveBeenCalled();
+	});
 });

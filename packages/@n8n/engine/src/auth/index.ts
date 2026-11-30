@@ -5,7 +5,7 @@ export {
 	mintActionToken,
 	verifyActionToken,
 } from './action-token';
-export type { ActionScope } from './action-token';
+export type { ActionScope, ActionTokenBinding } from './action-token';
 export {
 	IDENTITY_TOKEN_SPEC,
 	InvalidIdentityTokenError,

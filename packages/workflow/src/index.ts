@@ -10,6 +10,8 @@ export * from './common';
 export * from './cron';
 export * from './data-table.types';
 export * from './execution-context';
+export * from './security-context';
+export * from './credential-provider';
 export * from './execution-context-establishment-hooks';
 export * from './execution-cancellation';
 export * from './redaction-channels';
