@@ -20,6 +20,7 @@ type Props = {
 	selectedTab: NodeSettingsTab;
 	nodeType?: INodeTypeDescription | null;
 	pushRef: string;
+	hasNewerVersion?: boolean;
 };
 
 const props = defineProps<Props>();
@@ -45,6 +46,7 @@ const emit = defineEmits<{
 			:model-value="selectedTab"
 			:node-type="nodeType"
 			:push-ref="pushRef"
+			:has-newer-version="hasNewerVersion"
 			:class="$style.tabs"
 			@update:model-value="emit('tab-changed', $event)"
 		/>
@@ -76,7 +78,7 @@ const emit = defineEmits<{
 
 <style lang="scss" module>
 .header {
-	--tabs--arrow-buttons--color: var(--color--background--light-3);
+	--n8n-tabs--arrow-buttons--color: var(--color--background--light-3);
 
 	display: flex;
 	align-items: center;
@@ -88,10 +90,6 @@ const emit = defineEmits<{
 
 .tabs {
 	align-self: flex-end;
-}
-
-.tabs :global(#communityNode) {
-	padding-right: var(--spacing--2xs);
 }
 
 .stop {
