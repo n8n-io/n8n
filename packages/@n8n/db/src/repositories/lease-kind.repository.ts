@@ -51,6 +51,7 @@ export class LeaseKindRepository {
 		return row?.fencingTokenCounter;
 	}
 
+	/** Sets the round as the kind's sync lock holder when the lock is free or expired; returns whether it did. */
 	async takeSyncLock(
 		kind: string,
 		roundId: string,
@@ -68,6 +69,7 @@ export class LeaseKindRepository {
 				syncLockExpiresAt: () => dbStatementNowPlusMsLiteral(this.isPostgres, lockSeconds * 1000),
 			});
 		if (this.isPostgres) {
+			// SKIP LOCKED never waits on the claim's kind-row lock; FOR NO KEY UPDATE does not conflict with the FOR KEY SHARE of foreign-key inserts.
 			const target = manager
 				.createQueryBuilder(LeaseKind, 'lk')
 				.select('lk.kind')
@@ -86,6 +88,7 @@ export class LeaseKindRepository {
 		return result.affected === 1;
 	}
 
+	/** Extends the lock for the round that still holds it; returns false when the lock expired or another round took it. */
 	async confirmSyncLock(
 		kind: string,
 		roundId: string,
@@ -108,6 +111,7 @@ export class LeaseKindRepository {
 		return result.affected === 1;
 	}
 
+	/** Clears the lock when the round still holds it. */
 	async releaseSyncLock(kind: string, roundId: string, ctx: OperationContext): Promise<void> {
 		await this.table
 			.managerFor(ctx)

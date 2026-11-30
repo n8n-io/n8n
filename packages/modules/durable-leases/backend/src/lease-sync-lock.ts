@@ -11,9 +11,11 @@ export interface LeaseSyncLockDeps {
 	clock: SessionClock;
 }
 
+/** The lock is a column value, so a round waiting for it holds no database connection. */
 export class LeaseSyncLock {
 	constructor(private readonly deps: LeaseSyncLockDeps) {}
 
+	/** Retries with jitter for up to the lock length, then throws; returns the round id. */
 	async take(): Promise<string> {
 		const { kind, lockSeconds, kinds, clock } = this.deps;
 		const roundId = randomUUID();
