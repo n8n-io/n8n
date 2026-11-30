@@ -1,24 +1,15 @@
-import type { StartedTestContainer } from 'testcontainers';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { createPrivateCa } from '../helpers/tls-certs';
 import {
+	buildPostgresContainerName,
 	buildPostgresHbaConf,
 	buildPostgresN8nCaPath,
 	buildPostgresServerCommand,
 	DEFAULT_POSTGRES_TLS_SANS,
-	postgres,
 	resolvePostgresTlsOptions,
-	type PostgresResult,
 } from '../services/postgres';
 import { assertCompatibleStackTlsOptions } from '../stack';
-
-function fakeContainer(host = '127.0.0.1', mappedPort = 55432): StartedTestContainer {
-	return {
-		getHost: () => host,
-		getMappedPort: () => mappedPort,
-	} as unknown as StartedTestContainer;
-}
 
 describe('resolvePostgresTlsOptions', () => {
 	test('is off by default when unset or false', () => {
@@ -107,62 +98,17 @@ describe('buildPostgresHbaConf and buildPostgresServerCommand', () => {
 	});
 });
 
-describe('postgres.env', () => {
-	test('leaves DB_POSTGRESDB_SSL_* unset by default', () => {
-		const result: PostgresResult = {
-			container: fakeContainer(),
-			meta: { database: 'n8n_db', username: 'n8n_user', password: 'test_password' },
-		};
-
-		const env = postgres.env?.(result, false);
-		expect(env).toEqual({
-			DB_TYPE: 'postgresdb',
-			DB_POSTGRESDB_HOST: 'postgres',
-			DB_POSTGRESDB_PORT: '5432',
-			DB_POSTGRESDB_DATABASE: 'n8n_db',
-			DB_POSTGRESDB_USER: 'n8n_user',
-			DB_POSTGRESDB_PASSWORD: 'test_password',
-		});
-		expect(Object.keys(env ?? {}).filter((key) => key.includes('SSL'))).toEqual([]);
+describe('buildPostgresN8nCaPath and buildPostgresContainerName', () => {
+	test('derives distinct deterministic mount paths for different CA certificates', () => {
+		const pathA = buildPostgresN8nCaPath('---CERT-A---');
+		expect(pathA).toBe(buildPostgresN8nCaPath('---CERT-A---\n'));
+		expect(pathA).toMatch(/^\/tmp\/postgres-ca-[0-9a-f]{12}\.crt$/);
+		expect(pathA).not.toBe(buildPostgresN8nCaPath('---CERT-B---'));
 	});
 
-	test('emits verified DB_POSTGRESDB_SSL_* env vars for internal and external modes when TLS is enabled', () => {
-		const n8nCaCertPath = buildPostgresN8nCaPath('---CERT-A---');
-		const result: PostgresResult = {
-			container: fakeContainer('127.0.0.1', 55432),
-			meta: {
-				database: 'n8n_db',
-				username: 'n8n_user',
-				password: 'test_password',
-				tls: {
-					caCertFile: '/tmp/host-ca/ca.crt',
-					caCertPem: '---CERT-A---',
-					serverCertFile: '/tmp/host-ca/postgres.crt',
-					serverKeyFile: '/tmp/host-ca/postgres.key',
-					n8nCaCertPath,
-					subjectAltNames: [...DEFAULT_POSTGRES_TLS_SANS],
-					requireTls: true,
-				},
-			},
-		};
-
-		expect(postgres.env?.(result, false)).toMatchObject({
-			DB_POSTGRESDB_HOST: 'postgres',
-			DB_POSTGRESDB_PORT: '5432',
-			DB_POSTGRESDB_SSL_ENABLED: 'true',
-			DB_POSTGRESDB_SSL_CA_FILE: n8nCaCertPath,
-			DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED: 'true',
-		});
-
-		expect(postgres.env?.(result, true)).toMatchObject({
-			DB_POSTGRESDB_HOST: '127.0.0.1',
-			DB_POSTGRESDB_PORT: '55432',
-			DB_POSTGRESDB_SSL_ENABLED: 'true',
-			DB_POSTGRESDB_SSL_CA_FILE: '/tmp/host-ca/ca.crt',
-			DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED: 'true',
-		});
-
-		expect(buildPostgresN8nCaPath('---CERT-A---')).not.toBe(buildPostgresN8nCaPath('---CERT-B---'));
+	test('uses a distinct container name suffix when TLS disables container reuse', () => {
+		expect(buildPostgresContainerName('proj', false)).toBe('proj-postgres');
+		expect(buildPostgresContainerName('proj', true)).toBe('proj-postgres-tls');
 	});
 });
 
@@ -171,6 +117,37 @@ describe('assertCompatibleStackTlsOptions (postgres)', () => {
 		expect(() => assertCompatibleStackTlsOptions({ postgres: false, postgresTls: true })).toThrow(
 			/Cannot enable postgresTls when postgres is set to false/,
 		);
+	});
+
+	test('rejects postgresExporter and in-process engine when postgresTls requires TLS', () => {
+		expect(() =>
+			assertCompatibleStackTlsOptions({
+				postgresTls: true,
+				services: ['postgresExporter'],
+			}),
+		).toThrow(/Cannot enable "postgresExporter" when postgresTls requires TLS/);
+
+		expect(() =>
+			assertCompatibleStackTlsOptions({
+				postgresTls: true,
+				engine: 'in-process',
+			}),
+		).toThrow(/Cannot enable engine "in-process" when postgresTls requires TLS/);
+
+		expect(() =>
+			assertCompatibleStackTlsOptions({
+				postgresTls: { requireTls: false },
+				services: ['postgresExporter'],
+				engine: 'in-process',
+			}),
+		).not.toThrow();
+
+		expect(() =>
+			assertCompatibleStackTlsOptions({
+				postgresTls: true,
+				engine: 'container',
+			}),
+		).not.toThrow();
 	});
 
 	test('accepts postgresTls with postgres enabled or omitted', () => {

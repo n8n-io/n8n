@@ -14,6 +14,7 @@ import {
 	validateCommonName,
 	validateLeafName,
 } from '../helpers/tls-certs';
+import { createEngineTlsFiles, ENGINE_TLS_ENV } from '../services/engine';
 
 describe('formatSubjectAltName and normalizeSubjectAltNames', () => {
 	test('formats bare hostnames, IPv4, IPv6, wildcards, and explicit DNS/IP entries', () => {
@@ -22,6 +23,9 @@ describe('formatSubjectAltName and normalizeSubjectAltNames', () => {
 		expect(formatSubjectAltName('n8n')).toBe('DNS:n8n');
 		expect(formatSubjectAltName('localhost')).toBe('DNS:localhost');
 		expect(formatSubjectAltName('*.internal.example')).toBe('DNS:*.internal.example');
+		expect(formatSubjectAltName('my_run-n8n')).toBe('DNS:my_run-n8n');
+		expect(formatSubjectAltName('DNS:my_run-n8n-engine')).toBe('DNS:my_run-n8n-engine');
+		expect(formatSubjectAltName('_svc.internal')).toBe('DNS:_svc.internal');
 		expect(formatSubjectAltName('127.0.0.1')).toBe('IP:127.0.0.1');
 		expect(formatSubjectAltName('::1')).toBe('IP:::1');
 		expect(formatSubjectAltName('DNS:postgres')).toBe('DNS:postgres');
@@ -57,6 +61,8 @@ describe('formatSubjectAltName and normalizeSubjectAltNames', () => {
 		'DNS:a.*.b',
 		'IP:',
 		'IP:not-an-ip',
+		'IP:fe80::1%eth0',
+		'fe80::1%eth0',
 		'URI:https://example.com',
 		'bad:host',
 	])('rejects invalid SAN entry: %j', (entry) => {
@@ -71,12 +77,20 @@ describe('validateCommonName and validateLeafName', () => {
 		expect(validateLeafName('n8n-main.1')).toBe('n8n-main.1');
 	});
 
-	test.each(['', '   ', 'bad/cn', 'bad\ncn', 'bad\0cn'])(
-		'rejects invalid common name: %j',
-		(cn) => {
-			expect(() => validateCommonName(cn)).toThrow(/Invalid TLS certificate common name/);
-		},
-	);
+	test.each([
+		'',
+		'   ',
+		'bad/cn',
+		'foo+bar',
+		'bad\\cn',
+		'bad\ncn',
+		'bad\rcn',
+		'bad\tcn',
+		'bad\0cn',
+		'a'.repeat(65),
+	])('rejects invalid common name: %j', (cn) => {
+		expect(() => validateCommonName(cn)).toThrow(/Invalid TLS certificate common name/);
+	});
 
 	test.each(['', 'ca', 'CA', '../escape', 'a/b', 'has space', '.hidden', '-dash'])(
 		'rejects invalid leaf name: %j',
@@ -208,7 +222,93 @@ describe('createPrivateCa and createUntrustedCa', () => {
 		expect(existsSync(ca.leaves.redis.keyFile)).toBe(false);
 	});
 
+	test('preserves pre-existing files and refuses to overwrite colliding output paths in a caller-owned directory', () => {
+		const callerDir = mkdtempSync(join(tmpdir(), 'n8n-tls-collision-'));
+		const existingCaCert = join(callerDir, 'ca.crt');
+		const existingLeafKey = join(callerDir, 'postgres.key');
+		const existingCsr = join(callerDir, 'ca.csr');
+		writeFileSync(existingCaCert, 'original-ca-cert');
+		writeFileSync(existingCsr, 'original-csr');
+		onTestFinished(() => rmSync(callerDir, { recursive: true, force: true }));
+
+		expect(() => createPrivateCa({ dir: callerDir })).toThrow(
+			/Refusing to overwrite existing TLS certificate files/,
+		);
+		expect(readFileSync(existingCaCert, 'utf8')).toBe('original-ca-cert');
+
+		rmSync(existingCaCert, { force: true });
+		writeFileSync(existingLeafKey, 'original-leaf-key');
+
+		expect(() => createPrivateCa({ dir: callerDir, leaves: { postgres: ['postgres'] } })).toThrow(
+			/Refusing to overwrite existing TLS certificate files/,
+		);
+		expect(readFileSync(existingLeafKey, 'utf8')).toBe('original-leaf-key');
+		expect(existsSync(join(callerDir, 'ca.key'))).toBe(false);
+		expect(existsSync(join(callerDir, 'ca.crt'))).toBe(false);
+
+		const ca = createPrivateCa({ dir: callerDir });
+		expect(readFileSync(existingCsr, 'utf8')).toBe('original-csr');
+		expect(() => createUntrustedCa({ dir: ca.dir })).toThrow(
+			/Refusing to overwrite existing TLS certificate files/,
+		);
+		expect(() => ca.issueLeaf('postgres', ['postgres'])).toThrow(
+			/Refusing to overwrite existing TLS certificate files/,
+		);
+		expect(readFileSync(existingLeafKey, 'utf8')).toBe('original-leaf-key');
+
+		ca.cleanup();
+		expect(readFileSync(existingLeafKey, 'utf8')).toBe('original-leaf-key');
+		expect(readFileSync(existingCsr, 'utf8')).toBe('original-csr');
+		expect(existsSync(ca.caCertFile)).toBe(false);
+		expect(existsSync(ca.caKeyFile)).toBe(false);
+
+		const existingSerial = join(callerDir, 'ca.srl');
+		writeFileSync(existingSerial, '01\n');
+		expect(() => createPrivateCa({ dir: callerDir })).toThrow(
+			/Refusing to overwrite existing TLS certificate files/,
+		);
+		expect(readFileSync(existingSerial, 'utf8')).toBe('01\n');
+	});
+
+	test('cleans up partial key material when openssl fails mid-sign in a caller-owned directory', () => {
+		const caFailureDir = mkdtempSync(join(tmpdir(), 'n8n-tls-ca-fail-'));
+		const keepFile = join(caFailureDir, 'keep.txt');
+		writeFileSync(keepFile, 'keep');
+		onTestFinished(() => rmSync(caFailureDir, { recursive: true, force: true }));
+
+		// `openssl req` writes `ca.key`, then `openssl x509 -days` rejects out-of-range validityDays.
+		expect(() => createPrivateCa({ dir: caFailureDir, validityDays: 2_147_483_648 })).toThrow(
+			/Generating test TLS certificates needs `openssl`/,
+		);
+		expect(existsSync(join(caFailureDir, 'ca.key'))).toBe(false);
+		expect(existsSync(join(caFailureDir, 'ca.crt'))).toBe(false);
+		expect(readFileSync(keepFile, 'utf8')).toBe('keep');
+
+		const leafFailureDir = mkdtempSync(join(tmpdir(), 'n8n-tls-leaf-fail-'));
+		const keepLeafDirFile = join(leafFailureDir, 'keep.txt');
+		writeFileSync(keepLeafDirFile, 'keep');
+		onTestFinished(() => rmSync(leafFailureDir, { recursive: true, force: true }));
+
+		const ca = createPrivateCa({ dir: leafFailureDir });
+		// Corrupt the CA key so `openssl req` writes `broken.key` and `openssl x509` fails signing.
+		writeFileSync(ca.caKeyFile, 'not-a-valid-private-key');
+		expect(() => ca.issueLeaf('broken', ['broken'])).toThrow(
+			/Generating test TLS certificates needs `openssl`/,
+		);
+		expect(existsSync(join(leafFailureDir, 'broken.key'))).toBe(false);
+		expect(existsSync(join(leafFailureDir, 'broken.crt'))).toBe(false);
+		expect(readFileSync(keepLeafDirFile, 'utf8')).toBe('keep');
+
+		ca.cleanup();
+		expect(existsSync(ca.caKeyFile)).toBe(false);
+		expect(existsSync(ca.caCertFile)).toBe(false);
+		expect(readFileSync(keepLeafDirFile, 'utf8')).toBe('keep');
+	});
+
 	test('validates options eagerly before writing files', () => {
+		expect(() => createPrivateCa({ commonName: 'foo+bar' })).toThrow(
+			/Invalid TLS certificate common name/,
+		);
 		expect(() => createPrivateCa({ validityDays: 0 })).toThrow(/Invalid TLS validityDays/);
 		expect(() => createPrivateCa({ validityDays: 1.5 })).toThrow(/Invalid TLS validityDays/);
 		expect(() => createPrivateCa({ dir: '   ' })).toThrow(/must not be empty/);
@@ -241,5 +341,27 @@ describe('generateTlsCerts backwards compatibility', () => {
 		expect(engineCert.checkHost('proj-n8n-engine')).toBe('proj-n8n-engine');
 		expect(engineCert.checkIP('127.0.0.1')).toBe('127.0.0.1');
 		expect(statSync(files.leaves.main.keyFile).mode & 0o777).toBe(0o644);
+	});
+
+	test('accepts project names with underscores or long labels in createEngineTlsFiles', () => {
+		const underscoreFiles = createEngineTlsFiles('my_run', 1);
+		const engineCertPem =
+			underscoreFiles.engine.find((file) => file.target === ENGINE_TLS_ENV.N8N_ENGINE_TLS_CERT_FILE)
+				?.content ?? '';
+		const mainCertPem =
+			underscoreFiles.main.find((file) => file.target === ENGINE_TLS_ENV.N8N_ENGINE_TLS_CERT_FILE)
+				?.content ?? '';
+
+		expect(new X509Certificate(mainCertPem).subjectAltName).toBe('DNS:my_run-n8n');
+		expect(new X509Certificate(engineCertPem).subjectAltName).toBe('DNS:my_run-n8n-engine');
+
+		const longProject = 'a'.repeat(60);
+		const longFiles = createEngineTlsFiles(longProject, 1);
+		const longEngineCertPem =
+			longFiles.engine.find((file) => file.target === ENGINE_TLS_ENV.N8N_ENGINE_TLS_CERT_FILE)
+				?.content ?? '';
+		expect(new X509Certificate(longEngineCertPem).subjectAltName).toBe(
+			`DNS:${longProject}-n8n-engine`,
+		);
 	});
 });

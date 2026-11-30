@@ -250,6 +250,19 @@ export function buildRedisN8nCaPath(caCertPem: string): string {
 	return `/tmp/redis-ca-${certFingerprint(caCertPem)}.crt`;
 }
 
+/** Build the Docker container name, using a distinct suffix when TLS/ACL disables container reuse. */
+export function buildRedisContainerName(
+	projectName: string,
+	options: { tls?: boolean; acl?: boolean } = {},
+): string {
+	const suffixes: string[] = [];
+	if (options.tls) suffixes.push('tls');
+	if (options.acl) suffixes.push('acl');
+	return suffixes.length > 0
+		? `${projectName}-${HOSTNAME}-${suffixes.join('-')}`
+		: `${projectName}-${HOSTNAME}`;
+}
+
 function selectRedisCliTlsHost(subjectAltNames: readonly string[]): string {
 	if (subjectAltNames.includes('IP:127.0.0.1')) return '127.0.0.1';
 	if (subjectAltNames.includes('DNS:localhost')) return 'localhost';
@@ -406,7 +419,12 @@ export const redis: Service<RedisResult> = {
 					'com.docker.compose.project': projectName,
 					'com.docker.compose.service': HOSTNAME,
 				})
-				.withName(`${projectName}-${HOSTNAME}`)
+				.withName(
+					buildRedisContainerName(projectName, {
+						tls: Boolean(tlsOptions),
+						acl: Boolean(aclOptions),
+					}),
+				)
 				.withLogConsumer(consumer);
 
 			let tlsMeta: RedisTlsMeta | undefined;
@@ -497,9 +515,9 @@ export const redis: Service<RedisResult> = {
 
 		if (result.meta.tls) {
 			env.QUEUE_BULL_REDIS_TLS = 'true';
-			env.NODE_EXTRA_CA_CERTS = external
-				? result.meta.tls.caCertFile
-				: result.meta.tls.n8nCaCertPath;
+			if (!external) {
+				env.NODE_EXTRA_CA_CERTS = result.meta.tls.n8nCaCertPath;
+			}
 		}
 
 		if (result.meta.acl) {

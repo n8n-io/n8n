@@ -208,8 +208,8 @@ All TLS and Redis ACL options are off by default.
 
 - `createPrivateCa()` and `createUntrustedCa()` generate ephemeral root CAs and leaf certificates with container hostname SANs. Call `cleanup()` when you create a CA directly.
 - `postgresTls`: Pass `true` or `{ ca, subjectAltNames, requireTls }` to run PostgreSQL with `ssl=on`, `pg_hba.conf` requiring `hostssl`, and `DB_POSTGRESDB_SSL_*` pointing at the private CA.
-- `redisTls`: Pass `true` or `{ ca, subjectAltNames, port }` to run standalone Redis on TLS only (`--port 0 --tls-port 6380`) with `QUEUE_BULL_REDIS_TLS=true` and `NODE_EXTRA_CA_CERTS`.
-- `redisAcl`: Pass `true` or `{ username, password }` to disable the `default` Redis user and configure `QUEUE_BULL_REDIS_USERNAME` and `QUEUE_BULL_REDIS_PASSWORD`.
+- `redisTls`: Pass `true` or `{ ca, subjectAltNames, port }` to run standalone Redis on TLS only (`--port 0 --tls-port 6380`) with `QUEUE_BULL_REDIS_TLS=true` and `NODE_EXTRA_CA_CERTS`. Supported in containerized stacks only (not `external: true` or together with `keycloak`). On single-main non-queue stacks, this configures only the Redis cache; enable queue mode (`workers >= 1`, `mains > 1`, or `webhooks > 0`) to exercise Bull queue connections.
+- `redisAcl`: Pass `true` or `{ username, password }` to disable the `default` Redis user and configure `QUEUE_BULL_REDIS_USERNAME` and `QUEUE_BULL_REDIS_PASSWORD`. On single-main non-queue stacks, this configures only the Redis cache; enable queue mode to exercise Bull queue connections.
 - When the stack generates an ephemeral CA (`postgresTls: true` or `redisTls: true`), `stack.stop()` removes the temporary certificate directory automatically.
 
 ## Architecture

@@ -198,7 +198,10 @@ function normalizePathPrefix(value: string): string {
 }
 
 export function assertCompatibleStackTlsOptions(
-	config: Pick<StackConfig, 'postgres' | 'postgresTls' | 'redisTls' | 'redisAcl' | 'services'>,
+	config: Pick<
+		StackConfig,
+		'postgres' | 'postgresTls' | 'redisTls' | 'redisAcl' | 'services' | 'engine' | 'external'
+	>,
 ): void {
 	const enabledServices = config.services ?? [];
 	const postgresTls = resolvePostgresTlsOptions(config.postgresTls);
@@ -209,9 +212,33 @@ export function assertCompatibleStackTlsOptions(
 		throw new Error('Cannot enable postgresTls when postgres is set to false');
 	}
 
+	if (postgresTls?.requireTls && enabledServices.includes('postgresExporter')) {
+		throw new Error(
+			'Cannot enable "postgresExporter" when postgresTls requires TLS (postgres-exporter connects with sslmode=disable)',
+		);
+	}
+
+	if (postgresTls?.requireTls && config.engine === 'in-process') {
+		throw new Error(
+			'Cannot enable engine "in-process" when postgresTls requires TLS (engine database URL does not configure TLS)',
+		);
+	}
+
 	if (enabledServices.includes('redisCluster') && (redisTls || redisAcl)) {
 		throw new Error(
 			'Cannot configure standalone Redis TLS or ACL options together with "redisCluster"',
+		);
+	}
+
+	if (redisTls && enabledServices.includes('keycloak')) {
+		throw new Error(
+			'Cannot enable redisTls together with "keycloak" (both services configure NODE_EXTRA_CA_CERTS)',
+		);
+	}
+
+	if (config.external && redisTls) {
+		throw new Error(
+			'Cannot enable redisTls in external mode (Node reads NODE_EXTRA_CA_CERTS only at process startup)',
 		);
 	}
 }

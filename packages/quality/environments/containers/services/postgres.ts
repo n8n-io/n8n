@@ -156,6 +156,11 @@ export function buildPostgresN8nCaPath(caCertPem: string): string {
 	return `/tmp/postgres-ca-${certFingerprint(caCertPem)}.crt`;
 }
 
+/** Build the Docker container name, using a distinct suffix when TLS disables container reuse. */
+export function buildPostgresContainerName(projectName: string, tlsEnabled: boolean): string {
+	return tlsEnabled ? `${projectName}-${HOSTNAME}-tls` : `${projectName}-${HOSTNAME}`;
+}
+
 export const postgres: Service<PostgresResult> = {
 	description: 'PostgreSQL database',
 	shouldStart: (ctx) => ctx.usePostgres,
@@ -189,7 +194,7 @@ export const postgres: Service<PostgresResult> = {
 					'com.docker.compose.project': projectName,
 					'com.docker.compose.service': HOSTNAME,
 				})
-				.withName(`${projectName}-${HOSTNAME}`)
+				.withName(buildPostgresContainerName(projectName, Boolean(tlsOptions)))
 				.withAddedCapabilities('NET_ADMIN') // Allows us to drop IP tables and block traffic
 				.withTmpFs({ '/var/lib/postgresql': 'rw' })
 				.withCommand(

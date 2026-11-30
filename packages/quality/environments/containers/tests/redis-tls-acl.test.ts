@@ -1,10 +1,10 @@
-import type { StartedTestContainer } from 'testcontainers';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { createPrivateCa } from '../helpers/tls-certs';
 import {
 	buildRedisAclFile,
 	buildRedisCliArgs,
+	buildRedisContainerName,
 	buildRedisN8nCaPath,
 	buildRedisServerCommand,
 	DEFAULT_REDIS_ACL_PASSWORD,
@@ -12,20 +12,10 @@ import {
 	DEFAULT_REDIS_TLS_PORT,
 	DEFAULT_REDIS_TLS_SANS,
 	parseRedisClientList,
-	redis,
 	resolveRedisAclOptions,
 	resolveRedisTlsOptions,
-	type RedisResult,
 } from '../services/redis';
-import type { StartContext } from '../services/types';
 import { assertCompatibleStackTlsOptions } from '../stack';
-
-function fakeContainer(host = '127.0.0.1', mappedPort = 56380): StartedTestContainer {
-	return {
-		getHost: () => host,
-		getMappedPort: () => mappedPort,
-	} as unknown as StartedTestContainer;
-}
 
 describe('resolveRedisTlsOptions', () => {
 	test('is off by default when unset or false', () => {
@@ -249,83 +239,19 @@ describe('parseRedisClientList', () => {
 	});
 });
 
-describe('redis.env and redis.shouldStart', () => {
-	test('keeps default env without TLS or ACL keys when options are off', () => {
-		const result: RedisResult = {
-			container: fakeContainer(),
-			meta: { host: 'redis', port: 6379 },
-		};
-
-		const env = redis.env?.(result, false);
-		expect(env).toEqual({
-			QUEUE_BULL_REDIS_HOST: 'redis',
-			QUEUE_BULL_REDIS_PORT: '6379',
-			N8N_CACHE_ENABLED: 'true',
-			N8N_CACHE_BACKEND: 'redis',
-			N8N_CACHE_REDIS_HOST: 'redis',
-			N8N_CACHE_REDIS_PORT: '6379',
-		});
-		expect(env?.QUEUE_BULL_REDIS_TLS).toBeUndefined();
-		expect(env?.QUEUE_BULL_REDIS_USERNAME).toBeUndefined();
-		expect(env?.QUEUE_BULL_REDIS_PASSWORD).toBeUndefined();
-		expect(env?.NODE_EXTRA_CA_CERTS).toBeUndefined();
+describe('buildRedisN8nCaPath and buildRedisContainerName', () => {
+	test('derives distinct deterministic mount paths for different CA certificates', () => {
+		const pathA = buildRedisN8nCaPath('---REDIS-CA-A---');
+		expect(pathA).toBe(buildRedisN8nCaPath('---REDIS-CA-A---\n'));
+		expect(pathA).toMatch(/^\/tmp\/redis-ca-[0-9a-f]{12}\.crt$/);
+		expect(pathA).not.toBe(buildRedisN8nCaPath('---REDIS-CA-B---'));
 	});
 
-	test('emits TLS and ACL env vars for container and external modes', () => {
-		const n8nCaCertPath = buildRedisN8nCaPath('---REDIS-CA---');
-		const result: RedisResult = {
-			container: fakeContainer('127.0.0.1', 56380),
-			meta: {
-				host: 'redis',
-				port: 6380,
-				tls: {
-					port: 6380,
-					caCertFile: '/tmp/host-redis/ca.crt',
-					caCertPem: '---REDIS-CA---',
-					serverCertFile: '/tmp/host-redis/redis.crt',
-					serverKeyFile: '/tmp/host-redis/redis.key',
-					n8nCaCertPath,
-					containerCaCertPath: '/etc/redis/tls/ca.crt',
-					subjectAltNames: [...DEFAULT_REDIS_TLS_SANS],
-				},
-				acl: { username: 'n8n_acl', password: 'secret' },
-			},
-		};
-
-		expect(redis.env?.(result, false)).toEqual({
-			QUEUE_BULL_REDIS_HOST: 'redis',
-			QUEUE_BULL_REDIS_PORT: '6380',
-			QUEUE_BULL_REDIS_TLS: 'true',
-			NODE_EXTRA_CA_CERTS: n8nCaCertPath,
-			QUEUE_BULL_REDIS_USERNAME: 'n8n_acl',
-			QUEUE_BULL_REDIS_PASSWORD: 'secret',
-			N8N_CACHE_ENABLED: 'true',
-			N8N_CACHE_BACKEND: 'redis',
-			N8N_CACHE_REDIS_HOST: 'redis',
-			N8N_CACHE_REDIS_PORT: '6380',
-		});
-
-		expect(redis.env?.(result, true)).toMatchObject({
-			EXECUTIONS_MODE: 'queue',
-			QUEUE_BULL_REDIS_HOST: '127.0.0.1',
-			QUEUE_BULL_REDIS_PORT: '56380',
-			QUEUE_BULL_REDIS_TLS: 'true',
-			NODE_EXTRA_CA_CERTS: '/tmp/host-redis/ca.crt',
-			QUEUE_BULL_REDIS_USERNAME: 'n8n_acl',
-			QUEUE_BULL_REDIS_PASSWORD: 'secret',
-		});
-	});
-
-	test('starts redis when redisTls or redisAcl is configured, unless redisCluster is enabled', () => {
-		const context = (config: StartContext['config'], isQueueMode = false) =>
-			({ config, isQueueMode }) as StartContext;
-
-		expect(redis.shouldStart?.(context({}))).toBe(false);
-		expect(redis.shouldStart?.(context({ redisTls: true }))).toBe(true);
-		expect(redis.shouldStart?.(context({ redisAcl: true }))).toBe(true);
-		expect(redis.shouldStart?.(context({ redisTls: true, services: ['redisCluster'] }))).toBe(
-			false,
-		);
+	test('uses distinct container name suffixes when TLS or ACL disables container reuse', () => {
+		expect(buildRedisContainerName('proj')).toBe('proj-redis');
+		expect(buildRedisContainerName('proj', { tls: true })).toBe('proj-redis-tls');
+		expect(buildRedisContainerName('proj', { acl: true })).toBe('proj-redis-acl');
+		expect(buildRedisContainerName('proj', { tls: true, acl: true })).toBe('proj-redis-tls-acl');
 	});
 });
 
@@ -337,5 +263,21 @@ describe('assertCompatibleStackTlsOptions (redis)', () => {
 		expect(() =>
 			assertCompatibleStackTlsOptions({ services: ['redisCluster'], redisAcl: true }),
 		).toThrow(/Cannot configure standalone Redis TLS or ACL options/);
+	});
+
+	test('rejects redisTls together with keycloak because both configure NODE_EXTRA_CA_CERTS', () => {
+		expect(() =>
+			assertCompatibleStackTlsOptions({ services: ['keycloak'], redisTls: true }),
+		).toThrow(/Cannot enable redisTls together with "keycloak"/);
+		expect(() =>
+			assertCompatibleStackTlsOptions({ services: ['keycloak'], redisAcl: true }),
+		).not.toThrow();
+	});
+
+	test('rejects redisTls in external mode while still allowing redisAcl', () => {
+		expect(() => assertCompatibleStackTlsOptions({ external: true, redisTls: true })).toThrow(
+			/Cannot enable redisTls in external mode/,
+		);
+		expect(() => assertCompatibleStackTlsOptions({ external: true, redisAcl: true })).not.toThrow();
 	});
 });

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
 	chmodSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -70,8 +71,32 @@ const DEFAULT_CA_COMMON_NAME = 'n8n-test-ca';
 const DEFAULT_UNTRUSTED_CA_COMMON_NAME = 'n8n-test-untrusted-ca';
 const DEFAULT_TEMP_DIR_PREFIX = 'n8n-tls-';
 
-const DNS_LABEL_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+const DNS_LABEL_PATTERN = /^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?$/;
 const LEAF_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function hasControlCharacter(value: string): boolean {
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		if (code <= 0x1f || code === 0x7f) return true;
+	}
+	return false;
+}
+
+function pathExists(filePath: string): boolean {
+	try {
+		lstatSync(filePath);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function assertNoExistingPaths(paths: readonly string[]): void {
+	const existing = paths.filter((filePath) => pathExists(filePath));
+	if (existing.length > 0) {
+		throw new Error(`Refusing to overwrite existing TLS certificate files: ${existing.join(', ')}`);
+	}
+}
 
 function isValidDnsName(hostname: string): boolean {
 	if (hostname.length === 0 || hostname.length > 253) return false;
@@ -84,9 +109,14 @@ function isValidDnsName(hostname: string): boolean {
 /** Validate a certificate Common Name for safe inclusion in an OpenSSL `-subj` flag. */
 export function validateCommonName(commonName: string): string {
 	const trimmed = commonName.trim();
-	if (trimmed.length === 0 || /[/\r\n\0]/.test(trimmed)) {
+	if (
+		trimmed.length === 0 ||
+		Buffer.byteLength(trimmed, 'utf8') > 64 ||
+		/[/+\\]/.test(trimmed) ||
+		hasControlCharacter(trimmed)
+	) {
 		throw new Error(
-			`Invalid TLS certificate common name "${commonName}": must be non-empty and cannot contain "/", newlines, or null bytes`,
+			`Invalid TLS certificate common name "${commonName}": must be 1..64 UTF-8 bytes and cannot contain "/", "+", "\\", or control characters`,
 		);
 	}
 	return trimmed;
@@ -132,13 +162,13 @@ export function formatSubjectAltName(entry: string): string {
 
 	if (trimmed.startsWith('IP:')) {
 		const ip = trimmed.slice(3);
-		if (isIP(ip) === 0) {
+		if (ip.includes('%') || isIP(ip) === 0) {
 			throw new Error(`Invalid IP Subject Alternative Name "${entry}"`);
 		}
 		return `IP:${ip}`;
 	}
 
-	if (isIP(trimmed) !== 0) {
+	if (!trimmed.includes('%') && isIP(trimmed) !== 0) {
 		return `IP:${trimmed}`;
 	}
 
@@ -169,6 +199,27 @@ export function certFingerprint(certPem: string): string {
 }
 
 /**
+ * Format one `subjectAltName` entry for `generateTlsCerts` without imposing strict
+ * RFC DNS label length limits, so existing callers such as `createEngineTlsFiles`
+ * keep accepting long or underscored project names.
+ */
+function formatLegacySubjectAltName(entry: string): string {
+	const trimmed = entry.trim();
+	if (trimmed.length === 0 || /[\s,\r\n\0]/.test(trimmed)) {
+		throw new Error(
+			`Invalid Subject Alternative Name "${entry}": must be non-empty without whitespace or commas`,
+		);
+	}
+	if (trimmed.startsWith('DNS:') || trimmed.startsWith('IP:')) {
+		return trimmed;
+	}
+	if (!trimmed.includes('%') && isIP(trimmed) !== 0) {
+		return `IP:${trimmed}`;
+	}
+	return `DNS:${trimmed}`;
+}
+
+/**
  * Writes a test certificate authority to `dir`, plus one leaf certificate per
  * entry of `leaves`, signed by that authority. Each leaf can act as a TLS
  * server and as a TLS client, and lists the given subject alternative names,
@@ -181,16 +232,20 @@ export function generateTlsCerts(
 	dir: string,
 	leaves: Record<string, readonly string[]>,
 ): TlsCertFiles {
-	const normalizedLeaves = Object.entries(leaves).map(([name, subjectAltNames]) => ({
-		name: validateLeafName(name),
-		subjectAltNames: normalizeSubjectAltNames(subjectAltNames),
-	}));
+	const normalizedLeaves = Object.entries(leaves).map(([name, subjectAltNames]) => {
+		if (subjectAltNames.length === 0) {
+			throw new Error('At least one Subject Alternative Name is required for a leaf certificate');
+		}
+		return {
+			name: validateLeafName(name),
+			subjectAltNames: Array.from(new Set(subjectAltNames.map(formatLegacySubjectAltName))),
+		};
+	});
 
 	const caKey = join(dir, 'ca.key');
 	const caFile = join(dir, 'ca.crt');
 	const serialFile = join(dir, 'ca.srl');
 	signCertificate(
-		dir,
 		'ca',
 		'ca',
 		caKey,
@@ -209,7 +264,6 @@ export function generateTlsCerts(
 		const keyFile = join(dir, `${name}.key`);
 		const certFile = join(dir, `${name}.crt`);
 		signCertificate(
-			dir,
 			name,
 			name,
 			keyFile,
@@ -264,11 +318,22 @@ export function createPrivateCa(options: PrivateCaOptions = {}): PrivateCaFixtur
 
 	try {
 		if (!ownsDir) {
+			assertNoExistingPaths([
+				caKeyFile,
+				caCertFile,
+				serialFile,
+				...initialLeaves.flatMap(({ name }) => [
+					join(dir, `${name}.key`),
+					join(dir, `${name}.crt`),
+				]),
+			]);
 			mkdirSync(dir, { recursive: true });
 		}
 
+		createdFiles.add(caKeyFile);
+		createdFiles.add(caCertFile);
+		createdFiles.add(serialFile);
 		signCertificate(
-			dir,
 			'ca',
 			commonName,
 			caKeyFile,
@@ -283,9 +348,6 @@ export function createPrivateCa(options: PrivateCaOptions = {}): PrivateCaFixtur
 		);
 		chmodSync(caKeyFile, 0o644);
 		chmodSync(caCertFile, 0o644);
-		createdFiles.add(caKeyFile);
-		createdFiles.add(caCertFile);
-		createdFiles.add(serialFile);
 
 		const caCertPem = readFileSync(caCertFile, 'utf8');
 		const caKeyPem = readFileSync(caKeyFile, 'utf8');
@@ -301,37 +363,46 @@ export function createPrivateCa(options: PrivateCaOptions = {}): PrivateCaFixtur
 			const subjectAltNames = normalizeSubjectAltNames(rawSubjectAltNames);
 			const keyFile = join(dir, `${name}.key`);
 			const certFile = join(dir, `${name}.crt`);
+			assertNoExistingPaths([keyFile, certFile]);
 
-			signCertificate(
-				dir,
-				name,
-				name,
-				keyFile,
-				certFile,
-				[
-					'basicConstraints=CA:FALSE',
-					'keyUsage=critical,digitalSignature,keyEncipherment',
-					'extendedKeyUsage=serverAuth,clientAuth',
-					'subjectKeyIdentifier=hash',
-					'authorityKeyIdentifier=keyid,issuer',
-					`subjectAltName=${subjectAltNames.join(',')}`,
-				],
-				validityDays,
-				{ caFile: caCertFile, caKey: caKeyFile, serialFile },
-			);
-			chmodSync(keyFile, 0o644);
-			chmodSync(certFile, 0o644);
 			createdFiles.add(keyFile);
 			createdFiles.add(certFile);
+			let leaf: TlsLeafCert;
+			try {
+				signCertificate(
+					name,
+					name,
+					keyFile,
+					certFile,
+					[
+						'basicConstraints=CA:FALSE',
+						'keyUsage=critical,digitalSignature,keyEncipherment',
+						'extendedKeyUsage=serverAuth,clientAuth',
+						'subjectKeyIdentifier=hash',
+						'authorityKeyIdentifier=keyid,issuer',
+						`subjectAltName=${subjectAltNames.join(',')}`,
+					],
+					validityDays,
+					{ caFile: caCertFile, caKey: caKeyFile, serialFile },
+				);
+				chmodSync(keyFile, 0o644);
+				chmodSync(certFile, 0o644);
 
-			const leaf: TlsLeafCert = {
-				name,
-				certFile,
-				keyFile,
-				certPem: readFileSync(certFile, 'utf8'),
-				keyPem: readFileSync(keyFile, 'utf8'),
-				subjectAltNames,
-			};
+				leaf = {
+					name,
+					certFile,
+					keyFile,
+					certPem: readFileSync(certFile, 'utf8'),
+					keyPem: readFileSync(keyFile, 'utf8'),
+					subjectAltNames,
+				};
+			} catch (error: unknown) {
+				rmSync(keyFile, { force: true });
+				rmSync(certFile, { force: true });
+				createdFiles.delete(keyFile);
+				createdFiles.delete(certFile);
+				throw error;
+			}
 			leaves[name] = leaf;
 			return leaf;
 		};
@@ -391,7 +462,6 @@ export function createUntrustedCa(
 
 /** Self-signed without `issuer`. `x509 -extfile` sets exactly these extensions on any openssl version. */
 function signCertificate(
-	dir: string,
 	fileStem: string,
 	commonName: string,
 	keyFile: string,
@@ -400,11 +470,12 @@ function signCertificate(
 	validityDays: number,
 	issuer?: { caFile: string; caKey: string; serialFile: string },
 ): void {
-	const csrFile = join(dir, `${fileStem}.csr`);
-	const extFile = join(dir, `${fileStem}.ext`);
-	writeFileSync(extFile, extensions.join('\n'));
+	const workDir = mkdtempSync(join(tmpdir(), 'n8n-tls-sign-'));
+	const csrFile = join(workDir, `${fileStem}.csr`);
+	const extFile = join(workDir, `${fileStem}.ext`);
 
 	try {
+		writeFileSync(extFile, extensions.join('\n'));
 		openssl([
 			'req',
 			'-new',
@@ -442,8 +513,7 @@ function signCertificate(
 				: ['-signkey', keyFile]),
 		]);
 	} finally {
-		rmSync(csrFile, { force: true });
-		rmSync(extFile, { force: true });
+		rmSync(workDir, { recursive: true, force: true });
 	}
 }
 
