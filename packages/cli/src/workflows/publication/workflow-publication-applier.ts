@@ -441,15 +441,12 @@ export class WorkflowPublicationApplier {
 			)}`,
 		);
 		const desiredTriggerNodes = this.workflowTriggerActivator.getEnabledTriggerNodes(runnable);
-		const { leased, leaderOwned } = this.leasedTriggerPolicy.partition(
-			desiredTriggerNodes,
-			newVersion.settings,
-		);
+		const { leased } = this.leasedTriggerPolicy.partition(desiredTriggerNodes, newVersion.settings);
 		const triggerKinds = this.withLeasedKinds(desiredTriggerNodes, leased);
 		const triggerStatuses: TriggerPublicationStatus[] = [
 			...this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
 				activated: [],
-				failures: leaderOwned.map((node) => ({
+				failures: desiredTriggerNodes.map((node) => ({
 					nodeId: node.id,
 					nodeName: node.name,
 					error,

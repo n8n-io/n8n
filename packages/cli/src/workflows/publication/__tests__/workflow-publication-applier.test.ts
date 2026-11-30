@@ -485,7 +485,7 @@ describe('WorkflowPublicationApplier', () => {
 			});
 		});
 
-		test('keeps the leased row when the version holds an unresolvable node', async () => {
+		test('fails the leased row when the version holds an unresolvable node', async () => {
 			leaseNodes('L');
 			const unknownNode = triggerNode('x', { type: 'n8n-nodes-base.executeCommand' });
 			nodeTypes.getByNameAndVersion.mockImplementation((type) => {
@@ -510,7 +510,7 @@ describe('WorkflowPublicationApplier', () => {
 				type: 'failed',
 				triggerState: {
 					triggerStatuses: [
-						leasedRow('L'),
+						failedLeasedRow('L', expect.stringContaining('cannot run on this instance')),
 						{ nodeId: 'A', status: 'failed', triggerKind: 'in-memory' },
 						{ nodeId: 'x', status: 'failed', triggerKind: 'persisted' },
 					],
