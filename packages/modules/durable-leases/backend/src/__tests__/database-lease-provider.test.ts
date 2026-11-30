@@ -211,6 +211,18 @@ describe('DatabaseLeaseProvider', () => {
 		expect(leases.readPostgresServerVersion).toHaveBeenCalledWith({});
 	});
 
+	it('gives the claimer a transaction bound from the lease length and margin on Postgres 17 and later', async () => {
+		leases.readPostgresServerVersion.mockResolvedValue(170000);
+
+		await provider.registerHolder('test-kind', { ...options, leaseSeconds: 30 }, hold);
+
+		const claimer = Reflect.get(provider, 'claimers').get('test-kind');
+		expect(Reflect.get(claimer, 'deps').fenceBound).toEqual({
+			type: 'transaction',
+			timeoutMs: (30 - 5) * 1000,
+		});
+	});
+
 	it('reads the server version again after a failed read', async () => {
 		leases.readPostgresServerVersion
 			.mockRejectedValueOnce(new Error('database unavailable'))

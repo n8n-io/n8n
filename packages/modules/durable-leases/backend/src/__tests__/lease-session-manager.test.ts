@@ -785,4 +785,12 @@ describe('LeaseSessionManager', () => {
 
 		expect(session.remainingMs).toBe(DEADLINE_MS - 5000);
 	});
+
+	it('reports the monotonic time left when it is smaller than the wall time left', async () => {
+		await session.start();
+
+		now = { mono: now.mono + 5000, wall: now.wall + 2000 };
+
+		expect(session.remainingMs).toBe(DEADLINE_MS - 5000);
+	});
 });

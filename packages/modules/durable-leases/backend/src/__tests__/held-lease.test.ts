@@ -176,6 +176,9 @@ describe('HeldLease', () => {
 				ctx,
 			);
 			expect(leases.lockIfHeld).toHaveBeenCalledWith(expect.objectContaining(fence), ctx);
+			expect(leases.limitFencedTransaction.mock.invocationCallOrder[0]).toBeLessThan(
+				leases.lockIfHeld.mock.invocationCallOrder[0],
+			);
 		});
 
 		it('locks the row without a limit when there is no bound', async () => {
