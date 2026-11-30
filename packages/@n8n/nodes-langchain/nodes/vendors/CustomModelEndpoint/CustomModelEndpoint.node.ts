@@ -93,7 +93,7 @@ function responseText(response: OpenAiResponse): string {
 	if (typeof response.output_text === 'string') return response.output_text;
 
 	return (response.output ?? [])
-		.flatMap((item) => (item.type === 'message' ? item.content : []))
+		.flatMap((item) => (item.type === 'message' ? (item.content ?? []) : []))
 		.flatMap((part) => (part.type === 'output_text' ? [part.text] : []))
 		.join('');
 }
@@ -108,24 +108,57 @@ function responseToolCalls(response: OpenAiResponse) {
 /** A refusal is not an answer, so it travels beside the text rather than inside it. */
 function responseRefusal(response: OpenAiResponse): string | undefined {
 	const refusals = (response.output ?? [])
-		.flatMap((item) => (item.type === 'message' ? item.content : []))
+		.flatMap((item) => (item.type === 'message' ? (item.content ?? []) : []))
 		.flatMap((part) => (part.type === 'refusal' ? [part.refusal] : []));
 
 	return refusals.length > 0 ? refusals.join('') : undefined;
+}
+
+/** What the node treats as a filled-in `json` field, for Extra Body and for Metadata alike. */
+function hasJsonValue(value: unknown): boolean {
+	return typeof value === 'string' ? value.trim() !== '' : Boolean(value);
+}
+
+/**
+ * A `json` field holds the text the user typed unless the whole value is an expression.
+ * The Responses API stores every metadata value as text, so a number or a nested object
+ * is refused here rather than by the gateway.
+ */
+function asMetadata(
+	ctx: IExecuteFunctions,
+	value: unknown,
+	itemIndex: number,
+): Record<string, string> {
+	const isText = (pair: [string, unknown]): pair is [string, string] => typeof pair[1] === 'string';
+
+	const entries = Object.entries(parseExtraBody(ctx, value, itemIndex, 'Metadata'));
+	const wrong = entries.find((pair) => !isText(pair));
+	if (wrong) {
+		throw new NodeOperationError(ctx.getNode(), 'The "Metadata" field needs text for every value', {
+			itemIndex,
+			description: `"${wrong[0]}" is not text. The endpoint stores metadata as strings.`,
+		});
+	}
+
+	return Object.fromEntries(entries.filter(isText));
 }
 
 /** An expression can resolve to an object, and `String` would send it as "[object Object]". */
 function textFor(ctx: IExecuteFunctions, itemIndex: number, name: string, label: string): string {
 	const value = ctx.getNodeParameter(name, itemIndex, '');
 	if (value === undefined || value === null) return '';
-	if (typeof value === 'object') {
+
+	// A date or a list of strings stringifies to something the gateway can read. A plain
+	// object does not, and sending "[object Object]" bills the user for nothing.
+	const text = String(value);
+	if (text.includes('[object Object]')) {
 		throw new NodeOperationError(ctx.getNode(), `The "${label}" field needs text`, {
 			itemIndex,
 			description: 'The expression in this field resolved to an object. Send text instead.',
 		});
 	}
 
-	return String(value).trim();
+	return text.trim();
 }
 
 function responsesBodyFor(
@@ -142,11 +175,9 @@ function responsesBodyFor(
 		});
 	}
 	const instructions = textFor(ctx, itemIndex, 'instructions', 'Instructions');
-	// A `json` field holds the text the user typed unless the whole value is an expression
-	const metadata =
-		options.metadata === undefined || options.metadata === ''
-			? undefined
-			: parseExtraBody(ctx, options.metadata, itemIndex, 'Metadata');
+	const metadata = hasJsonValue(options.metadata)
+		? asMetadata(ctx, options.metadata, itemIndex)
+		: undefined;
 
 	return {
 		model,
@@ -159,7 +190,7 @@ function responsesBodyFor(
 		...(options.storeResponse === undefined ? {} : { store: options.storeResponse }),
 		...(options.truncation ? { truncation: options.truncation } : {}),
 		...(options.previousResponseId ? { previous_response_id: options.previousResponseId } : {}),
-		...(metadata ? { metadata: metadata as Record<string, string> } : {}),
+		...(metadata ? { metadata } : {}),
 	};
 }
 
@@ -403,10 +434,20 @@ export class CustomModelEndpoint implements INodeType {
 					// Responses reports a generation failure in the body of a 200, so the SDK
 					// does not throw and the item would otherwise pass as a success.
 					if (response.error) {
-						throw new NodeOperationError(this.getNode(), response.error.message, {
-							itemIndex,
-							description: `The gateway answered with status "${response.status ?? 'failed'}".`,
-						});
+						// The type promises an object with a message, but a gateway is free to send
+						// the reason as text or to leave it out, which would throw with no message.
+						const stated =
+							typeof response.error === 'string' ? response.error : response.error.message;
+						const reason = typeof stated === 'string' && stated.trim() ? stated.trim() : undefined;
+
+						throw new NodeOperationError(
+							this.getNode(),
+							reason ?? 'The gateway did not finish the answer',
+							{
+								itemIndex,
+								description: `The gateway answered with status "${response.status ?? 'failed'}".`,
+							},
+						);
 					}
 
 					const toolCalls = responseToolCalls(response);
@@ -434,11 +475,13 @@ export class CustomModelEndpoint implements INodeType {
 
 				const choice = response.choices?.[0];
 				const toolCalls = choice?.message?.tool_calls;
+				const refusal = choice?.message?.refusal;
 
 				returnData.push({
 					json: {
 						text: choice?.message?.content ?? '',
 						finishReason: choice?.finish_reason ?? null,
+						...(refusal ? { refusal } : {}),
 						...(toolCalls?.length ? { toolCalls } : {}),
 						response: response as unknown as IDataObject,
 					},

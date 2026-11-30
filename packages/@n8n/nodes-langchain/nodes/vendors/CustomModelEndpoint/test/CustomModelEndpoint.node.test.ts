@@ -250,6 +250,18 @@ describe('CustomModelEndpoint', () => {
 		expect(item.pairedItem).toEqual({ item: 0 });
 	});
 
+	it('carries a Chat Completions refusal beside the text', async () => {
+		create.mockResolvedValue(
+			answer({
+				choices: [{ message: { content: '', refusal: 'I cannot help' }, finish_reason: 'stop' }],
+			}),
+		);
+
+		const [item] = await run();
+
+		expect(item.json).toMatchObject({ text: '', refusal: 'I cannot help' });
+	});
+
 	it('returns tool calls only when the model made one', async () => {
 		const toolCalls = [{ id: 'c1', type: 'function', function: { name: 'f', arguments: '{}' } }];
 		create.mockResolvedValue(
@@ -615,6 +627,53 @@ describe('CustomModelEndpoint', () => {
 
 			expect(responsesCreate.mock.calls[0][1].signal).toBe(signal);
 			expect(item.pairedItem).toEqual({ item: 0 });
+		});
+
+		// A message item can carry a null content, which the walkers used to read straight through
+		it('reads an answer whose message carries no content', async () => {
+			responsesCreate.mockResolvedValue(
+				responsesAnswer({
+					output_text: '',
+					output: [
+						{ type: 'message', content: null },
+						{ type: 'function_call', name: 'lookup', call_id: 'c1', arguments: '{}' },
+					],
+				}),
+			);
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json.text).toBe('');
+			expect(item.json.toolCalls).toHaveLength(1);
+		});
+
+		it.each([
+			['a bare string', 'upstream is down', 'upstream is down'],
+			['an empty reason', { code: 'server_error', message: '' }, 'did not finish the answer'],
+			['no reason at all', { code: 'server_error' }, 'did not finish the answer'],
+		])('names the failure when the gateway sends %s', async (_case, error, expected) => {
+			responsesCreate.mockResolvedValue(responsesAnswer({ status: 'failed', error }));
+
+			await expect(run(RESPONSES)).rejects.toThrow(expected);
+		});
+
+		it('refuses a metadata value that is not text', async () => {
+			await expect(run({ ...RESPONSES, options: { metadata: '{"n": 1}' } })).rejects.toThrow(
+				'needs text for every value',
+			);
+		});
+
+		it('treats a blank Metadata field as unset, the way Extra Body does', async () => {
+			await run({ ...RESPONSES, options: { metadata: '  \n ' } });
+
+			expect(sentResponsesBody()).not.toHaveProperty('metadata');
+		});
+
+		// A date and a list of strings read fine once stringified; only a plain object does not
+		it('sends a date Input as text rather than refusing it', async () => {
+			await run({ ...RESPONSES, input: new Date('2026-11-30T10:00:00.000Z') });
+
+			expect(sentResponsesBody().input).toContain('2026');
 		});
 
 		it('merges Extra Body into the Responses request', async () => {
