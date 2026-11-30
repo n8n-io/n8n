@@ -170,22 +170,26 @@ export class SystemAgentConversationRepository {
 	}
 
 	/**
-	 * Owned sessions other than the current one that hold a message. The chat
-	 * creates the session before the first send.
+	 * Owned sessions other than the current one that hold a shown message. The
+	 * chat creates the session before the first send, and a session that holds
+	 * only hidden or unconsumed rows has nothing to recall.
 	 */
 	private startedThreads(
 		scope: SystemAgentThreadListScope,
 	): SelectQueryBuilder<AgentExecutionThread> {
 		const qb = this.ownedThreads(scope);
+		const params: ObjectLiteral = {};
 		const hasMessages = qb
 			.subQuery()
 			.select('1')
-			.from(AgentMessageEntity, 'started')
-			.where('started.threadId = t.id')
+			.from(AgentMessageEntity, 'm')
+			.where('m.threadId = t.id')
+			.andWhere(this.shownRowCondition(params))
 			.getQuery();
 		return qb
 			.andWhere('t.id != :excludeThreadId', { excludeThreadId: scope.excludeThreadId })
-			.andWhere(`EXISTS ${hasMessages}`);
+			.andWhere(`EXISTS ${hasMessages}`)
+			.setParameters(params);
 	}
 
 	private async newestThreads(

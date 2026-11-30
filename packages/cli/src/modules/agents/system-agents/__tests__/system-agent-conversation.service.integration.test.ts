@@ -108,6 +108,33 @@ describe('SystemAgentConversationService', () => {
 			await expect(service.countThreads(scope)).resolves.toBe(1);
 		});
 
+		it('leaves out sessions that hold only hidden or unconsumed rows', async () => {
+			const shown = await createSession({ title: 'Rollout shown' });
+			const hiddenOnly = await createSession({ title: 'Rollout hidden', started: false });
+			await addMessage(hiddenOnly, {
+				role: 'user',
+				content: text('user', 'hidden kick-off'),
+				origin: { source: 'chat', hidden: true },
+			});
+			const queuedOnly = await createSession({ title: 'Rollout queued', started: false });
+			await addMessage(queuedOnly, {
+				role: 'user',
+				content: text('user', 'still queued'),
+				modelContextAt: null,
+			});
+
+			await expect(service.listThreads(scope, 10)).resolves.toEqual([
+				{ id: shown, title: 'Rollout shown', updatedAt: base },
+			]);
+			await expect(service.countThreads(scope)).resolves.toBe(1);
+			const found = await service.searchThreads(scope, {
+				query: 'rollout',
+				match: [{ roles: ['user'], text: 'rollout' }],
+				limit: 10,
+			});
+			expect(found.map((row) => row.id)).toEqual([shown]);
+		});
+
 		it('lists the newest sessions first, within the limit', async () => {
 			const old = await createSession({ updatedAt: at(1000) });
 			const newest = await createSession({ updatedAt: at(3000) });
