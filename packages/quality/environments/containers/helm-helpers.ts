@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { parseAllDocuments } from 'yaml';
 
 import {
 	formatBucketName,
@@ -47,6 +46,7 @@ export interface HelmProfileDefinition {
 	readonly expectedMainReplicas: number;
 	readonly exposeWebhookProcessor: boolean;
 	readonly requiresLicense: boolean;
+	readonly usesChartLicenseSecret: boolean;
 }
 
 export const HELM_PROFILES: Readonly<Record<HelmProfileName, HelmProfileDefinition>> = {
@@ -59,6 +59,7 @@ export const HELM_PROFILES: Readonly<Record<HelmProfileName, HelmProfileDefiniti
 		expectedMainReplicas: 1,
 		exposeWebhookProcessor: false,
 		requiresLicense: false,
+		usesChartLicenseSecret: false,
 	},
 	minimal: {
 		name: 'minimal',
@@ -69,6 +70,7 @@ export const HELM_PROFILES: Readonly<Record<HelmProfileName, HelmProfileDefiniti
 		expectedMainReplicas: 1,
 		exposeWebhookProcessor: false,
 		requiresLicense: false,
+		usesChartLicenseSecret: false,
 	},
 	'multi-main': {
 		name: 'multi-main',
@@ -79,6 +81,7 @@ export const HELM_PROFILES: Readonly<Record<HelmProfileName, HelmProfileDefiniti
 		expectedMainReplicas: 2,
 		exposeWebhookProcessor: false,
 		requiresLicense: true,
+		usesChartLicenseSecret: true,
 	},
 	'webhook-processor': {
 		name: 'webhook-processor',
@@ -89,6 +92,7 @@ export const HELM_PROFILES: Readonly<Record<HelmProfileName, HelmProfileDefiniti
 		expectedMainReplicas: 1,
 		exposeWebhookProcessor: true,
 		requiresLicense: false,
+		usesChartLicenseSecret: false,
 	},
 	s3: {
 		name: 's3',
@@ -99,6 +103,7 @@ export const HELM_PROFILES: Readonly<Record<HelmProfileName, HelmProfileDefiniti
 		expectedMainReplicas: 2,
 		exposeWebhookProcessor: true,
 		requiresLicense: true,
+		usesChartLicenseSecret: true,
 	},
 };
 
@@ -180,6 +185,7 @@ export interface ResolvedHelmStackOptions {
 	mainReplicaCount: number;
 	exposeWebhookProcessor: boolean;
 	requiresLicense: boolean;
+	usesChartLicenseSecret: boolean;
 	envOverrides?: Record<string, string>;
 }
 
@@ -216,8 +222,6 @@ export interface ParsedHelmCliArgs {
 	kubeconfigFile?: string;
 	infoFile?: string;
 }
-
-export type HelmValuesInput = string | { path?: string; content: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -267,6 +271,7 @@ export function resolveHelmStackOptions(
 		config.mainReplicaCount ?? (exposeMainPods ? (profileDef?.expectedMainReplicas ?? 2) : 1);
 	const runPreHook = config.runPreHook ?? !localstackS3;
 	const requiresLicense = profileDef?.requiresLicense ?? false;
+	const usesChartLicenseSecret = profileDef?.usesChartLicenseSecret ?? false;
 
 	if (exposeMainPods && (!Number.isInteger(mainReplicaCount) || mainReplicaCount < 2)) {
 		throw new Error(`mainReplicaCount must be an integer >= 2, got ${String(mainReplicaCount)}`);
@@ -311,6 +316,7 @@ export function resolveHelmStackOptions(
 		mainReplicaCount,
 		exposeWebhookProcessor,
 		requiresLicense,
+		usesChartLicenseSecret,
 		envOverrides: config.env,
 	};
 }
@@ -390,55 +396,6 @@ export function resolveChartFiles(
 		valuesFiles: [...exampleFiles, ...extraValuesFiles],
 		preHookPath: existsSync(preHookCandidate) ? preHookCandidate : undefined,
 	};
-}
-
-function parseFirstHelmValuesDocument(content: string, sourceLabel: string): unknown {
-	try {
-		// Match Helm values loading: YAML 1.1 with merge keys, duplicate keys allowed (last wins),
-		// and only the first document is read from multi-document files.
-		const docs = parseAllDocuments(content, {
-			version: '1.1',
-			merge: true,
-			uniqueKeys: false,
-		});
-		if (docs.length === 0) {
-			return undefined;
-		}
-		const [firstDoc] = docs;
-		if (firstDoc.errors.length > 0) {
-			throw firstDoc.errors[0];
-		}
-		return firstDoc.toJS();
-	} catch (error: unknown) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw new Error(`Failed to parse Helm values file ${sourceLabel}: ${message}`, {
-			cause: error,
-		});
-	}
-}
-
-/**
- * Inspect ordered YAML values files and report whether `license.enabled` is true.
- * Used to avoid passing `env.shared.N8N_LICENSE_ACTIVATION_KEY` when the chart owns it
- * through `license.existingSecret` (which `n8n.validateEnv` rejects).
- */
-export function usesChartLicenseSecret(valuesFiles: readonly HelmValuesInput[]): boolean {
-	let enabled = false;
-	for (const [index, entry] of valuesFiles.entries()) {
-		const content = typeof entry === 'string' ? entry : entry.content;
-		const sourceLabel =
-			typeof entry === 'string' || !entry.path ? `#${index + 1}` : `"${entry.path}"`;
-		const parsed = parseFirstHelmValuesDocument(content, sourceLabel);
-		if (!isRecord(parsed) || !Object.hasOwn(parsed, 'license')) continue;
-		if (!isRecord(parsed.license)) {
-			enabled = false;
-			continue;
-		}
-		if (Object.hasOwn(parsed.license, 'enabled')) {
-			enabled = parsed.license.enabled === true;
-		}
-	}
-	return enabled;
 }
 
 /** Extract sorted names of Running, Ready, non-terminating pods from `kubectl get pods -o json`. */

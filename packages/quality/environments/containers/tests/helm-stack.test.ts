@@ -27,7 +27,6 @@ import {
 	resolveHelmStackOptions,
 	resolveLicenseEnv,
 	S3_SECRET_NAME,
-	usesChartLicenseSecret,
 	WEBHOOK_NODE_PORT,
 } from '../helm-helpers';
 
@@ -97,8 +96,17 @@ describe('helm-helpers', () => {
 			expect(resolved.localstackS3).toBe(false);
 			expect(resolved.exposeMainPods).toBe(false);
 			expect(resolved.exposeWebhookProcessor).toBe(false);
+			expect(resolved.requiresLicense).toBe(false);
+			expect(resolved.usesChartLicenseSecret).toBe(false);
 			expect(resolved.runPreHook).toBe(true);
 			expect(getExposedNodePorts(resolved)).toEqual([N8N_NODE_PORT]);
+
+			expect(resolveHelmStackOptions({ profile: 'standalone' }, {}).usesChartLicenseSecret).toBe(
+				false,
+			);
+			expect(resolveHelmStackOptions({ profile: 'minimal' }, {}).usesChartLicenseSecret).toBe(
+				false,
+			);
 		});
 
 		test('resolves multi-main profile and requires a license', () => {
@@ -117,6 +125,8 @@ describe('helm-helpers', () => {
 			expect(resolved.mainReplicaCount).toBe(2);
 			expect(resolved.exposeWebhookProcessor).toBe(false);
 			expect(resolved.localstackS3).toBe(false);
+			expect(resolved.requiresLicense).toBe(true);
+			expect(resolved.usesChartLicenseSecret).toBe(true);
 			expect(resolved.runPreHook).toBe(true);
 			expect(getExposedNodePorts(resolved)).toEqual([
 				N8N_NODE_PORT,
@@ -133,6 +143,8 @@ describe('helm-helpers', () => {
 			expect(resolved.exposeWebhookProcessor).toBe(true);
 			expect(resolved.exposeMainPods).toBe(false);
 			expect(resolved.localstackS3).toBe(false);
+			expect(resolved.requiresLicense).toBe(false);
+			expect(resolved.usesChartLicenseSecret).toBe(false);
 			expect(getExposedNodePorts(resolved)).toEqual([N8N_NODE_PORT, WEBHOOK_NODE_PORT]);
 		});
 
@@ -150,6 +162,8 @@ describe('helm-helpers', () => {
 			expect(resolved.s3Bucket).toBe('n8n-helm-custom-bucket');
 			expect(resolved.runPreHook).toBe(false);
 			expect(resolved.exposeWebhookProcessor).toBe(true);
+			expect(resolved.requiresLicense).toBe(true);
+			expect(resolved.usesChartLicenseSecret).toBe(true);
 			expect(getExposedNodePorts(resolved)).toEqual([
 				N8N_NODE_PORT,
 				WEBHOOK_NODE_PORT,
@@ -272,118 +286,6 @@ describe('helm-helpers', () => {
 			expect(() =>
 				resolveChartFiles(chartDir, 'minimal', [join(chartDir, 'missing.yaml')]),
 			).toThrow(/Custom Helm values file not found/);
-		});
-	});
-
-	describe('usesChartLicenseSecret', () => {
-		test('tracks license.enabled across ordered values files', () => {
-			expect(usesChartLicenseSecret(['queueMode:\n  enabled: true\n'])).toBe(false);
-			expect(
-				usesChartLicenseSecret([
-					'license:\n  enabled: true\n  activationKey: placeholder\n',
-					'license:\n  activationKey: null\n',
-				]),
-			).toBe(true);
-			expect(
-				usesChartLicenseSecret([
-					'license:\n  enabled: true # comment\n',
-					'license:\n  enabled: false\n',
-				]),
-			).toBe(false);
-		});
-
-		test('ignores nested enabled keys inside license block and parses YAML flow mappings and nulls', () => {
-			expect(
-				usesChartLicenseSecret([
-					'license:\n  enabled: true\n  externalSecret:\n    enabled: false\n',
-				]),
-			).toBe(true);
-			expect(usesChartLicenseSecret(['license:\n  externalSecret:\n    enabled: true\n'])).toBe(
-				false,
-			);
-			expect(
-				usesChartLicenseSecret(['license:\n  nested:\n    enabled: false\n  enabled: true\n']),
-			).toBe(true);
-			expect(usesChartLicenseSecret(['license: { enabled: true }\n'])).toBe(true);
-			expect(
-				usesChartLicenseSecret([
-					'license: { enabled: true }\n',
-					'license: { externalSecret: { enabled: true }, enabled: false }\n',
-				]),
-			).toBe(false);
-			expect(
-				usesChartLicenseSecret([
-					'license: { note: "a,b # not a comment", externalSecret: { enabled: false }, enabled: true }\n',
-				]),
-			).toBe(true);
-			expect(
-				usesChartLicenseSecret(['license:\n  enabled: true\n', 'license:\n  enabled: null\n']),
-			).toBe(false);
-			expect(usesChartLicenseSecret(['license:\n  enabled: true\n', 'license: null\n'])).toBe(
-				false,
-			);
-			expect(usesChartLicenseSecret(['license:\n  enabled: true\n', 'license: ~\n'])).toBe(false);
-			expect(usesChartLicenseSecret(['"license":\n  enabled: True\n'])).toBe(true);
-			expect(
-				usesChartLicenseSecret(['license:\n  {\n    note: "Bob\'s",\n    enabled: true\n  }\n']),
-			).toBe(true);
-			expect(
-				usesChartLicenseSecret(['license:\n  enabled: true\n', '# comment-only overlay\n']),
-			).toBe(true);
-		});
-
-		test('accepts duplicate keys, multi-document files, YAML 1.1 booleans, and merge keys like Helm', () => {
-			expect(usesChartLicenseSecret(['foo: 1\nfoo: 2\nlicense:\n  enabled: true\n'])).toBe(true);
-			expect(usesChartLicenseSecret(['license:\n  enabled: true\n  enabled: false\n'])).toBe(false);
-			expect(
-				usesChartLicenseSecret(['license:\n  enabled: false\nlicense:\n  enabled: true\n']),
-			).toBe(true);
-			expect(
-				usesChartLicenseSecret(['license:\n  enabled: true\n---\nlicense:\n  enabled: false\n']),
-			).toBe(true);
-			expect(
-				usesChartLicenseSecret(['queueMode:\n  enabled: true\n---\nlicense:\n  enabled: true\n']),
-			).toBe(false);
-			expect(usesChartLicenseSecret(['license:\n  enabled: true\n---\ninvalid: [unclosed\n'])).toBe(
-				true,
-			);
-			expect(usesChartLicenseSecret(['license:\n  enabled: yes\n'])).toBe(true);
-			expect(usesChartLicenseSecret(['license:\n  enabled: on\n'])).toBe(true);
-			expect(
-				usesChartLicenseSecret(['license:\n  enabled: yes\n', 'license:\n  enabled: no\n']),
-			).toBe(false);
-			expect(
-				usesChartLicenseSecret(['license:\n  enabled: on\n', 'license:\n  enabled: off\n']),
-			).toBe(false);
-			expect(usesChartLicenseSecret(['license:\n  enabled: "yes"\n'])).toBe(false);
-			expect(
-				usesChartLicenseSecret([
-					'defaults: &defaults\n  enabled: yes\nlicense:\n  <<: *defaults\n',
-				]),
-			).toBe(true);
-			expect(
-				usesChartLicenseSecret([
-					'defaults: &defaults\n  enabled: yes\nlicense:\n  <<: *defaults\n  enabled: no\n',
-				]),
-			).toBe(false);
-		});
-
-		test('resets license.enabled on non-map license overrides and names the file on parse errors', () => {
-			expect(usesChartLicenseSecret(['license:\n  enabled: true\n', 'license: true\n'])).toBe(
-				false,
-			);
-			expect(usesChartLicenseSecret(['license:\n  enabled: true\n', 'license:\n  - a\n'])).toBe(
-				false,
-			);
-			expect(usesChartLicenseSecret(['license:\n  enabled: true\n', 'license: {}\n'])).toBe(true);
-			expect(() =>
-				usesChartLicenseSecret([
-					{ path: '/tmp/custom-overlay.yaml', content: 'license: [unclosed\n' },
-				]),
-			).toThrow(/Failed to parse Helm values file "\/tmp\/custom-overlay\.yaml"/);
-			expect(() => usesChartLicenseSecret(['license: [unclosed\n'])).toThrow(
-				/Failed to parse Helm values file #1/,
-			);
 		});
 	});
 

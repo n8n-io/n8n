@@ -9,7 +9,6 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
-	readFileSync,
 	rmSync,
 	unlinkSync,
 	writeFileSync,
@@ -38,7 +37,6 @@ import {
 	resolveHelmStackOptions,
 	resolveLicenseEnv,
 	S3_SECRET_NAME,
-	usesChartLicenseSecret,
 	WEBHOOK_NODE_PORT,
 	type HelmMainPodEndpoint,
 	type HelmS3Config,
@@ -504,6 +502,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		exposeMainPods,
 		mainReplicaCount,
 		exposeWebhookProcessor,
+		usesChartLicenseSecret,
 		envOverrides,
 	} = resolved;
 
@@ -526,7 +525,6 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 	let chartDir = '';
 	let valuesFiles: string[];
 	let preHookPath: string | undefined;
-	let chartManagesLicense = false;
 	let k3s: StartedK3sContainer;
 	try {
 		// Step 1: Download the chart and validate all files/requirements before starting K3s
@@ -534,17 +532,6 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		const chartFiles = resolveChartFiles(chartDir, example, extraValuesFiles);
 		valuesFiles = chartFiles.valuesFiles;
 		preHookPath = chartFiles.preHookPath;
-
-		const valuesEntries = valuesFiles.map((file) => ({
-			path: file,
-			content: readFileSync(file, 'utf-8'),
-		}));
-		chartManagesLicense = usesChartLicenseSecret(valuesEntries);
-		if (chartManagesLicense && !hostLicense.activationKey && !hostLicense.cert) {
-			throw new Error(
-				`Chart example "${example}" requires N8N_LICENSE_ACTIVATION_KEY or N8N_LICENSE_CERT`,
-			);
-		}
 
 		// Step 2: Start K3s with NodePorts exposed (bypasses flaky kubectl port-forward)
 		// Ryuk is disabled so the container survives process exit — clean up via stack:helm:clean.
@@ -693,7 +680,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 					: undefined,
 			license: {
 				...hostLicense,
-				chartManagesLicense,
+				chartManagesLicense: usesChartLicenseSecret,
 			},
 			envOverrides,
 		});
