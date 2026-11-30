@@ -4,6 +4,7 @@ import { Time } from '@n8n/constants';
 import type { IWorkflowDb, PollerCursor, PollLeaseFence } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import cloneDeep from 'lodash/cloneDeep';
 import isEqual from 'lodash/isEqual';
@@ -37,6 +38,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { ActiveExecutions } from '@/active-executions';
 import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
+import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resuming.error';
+import { TriggerEventDuplicateError } from '@/errors/trigger-event-duplicate.error';
 import { executeErrorWorkflow } from '@/execution-lifecycle/execute-error-workflow';
 import { ExecutionService } from '@/executions/execution.service';
 import { NodeTypes } from '@/node-types';
@@ -61,6 +64,26 @@ function awaitedByTrigger(
 	if (donePromise) return 'completion';
 	if (responsePromise) return 'response';
 	return 'none';
+}
+
+type LegacyEmitArgs = [
+	data: INodeExecutionData[][],
+	responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+	donePromise?: IDeferredPromise<IRun | undefined>,
+	deduplicationKey?: string,
+];
+
+type KeyedEmitArgs = [
+	data: INodeExecutionData[][],
+	responsePromise:
+		| IDeferredPromise<IExecuteResponsePromiseData | TriggerEventDuplicate>
+		| undefined,
+	donePromise: IDeferredPromise<IRun | undefined | TriggerEventDuplicate> | undefined,
+	deduplication: EmitDeduplication,
+];
+
+function isKeyedEmit(args: LegacyEmitArgs | KeyedEmitArgs): args is KeyedEmitArgs {
+	return typeof args[3] === 'object';
 }
 
 export type TriggerFailureHandler = (opts: {
@@ -119,16 +142,29 @@ export class TriggerExecutionContextFactory {
 	 * hang forever on failure.
 	 */
 	private settleDonePromise(
-		executePromise: Promise<string | undefined>,
+		executePromise: Promise<string | TriggerEventDuplicate | undefined>,
 		donePromise: IDeferredPromise<IRun | undefined | TriggerEventDuplicate>,
 	) {
 		void executePromise
 			.then(async (executionId) =>
-				executionId === undefined
-					? undefined
-					: await this.activeExecutions.getPostExecutePromise(executionId),
+				typeof executionId === 'string'
+					? await this.activeExecutions.getPostExecutePromise(executionId)
+					: executionId,
 			)
 			.then(donePromise.resolve, (error: unknown) => donePromise.reject(ensureError(error)));
+	}
+
+	private toTriggerEventDuplicate(
+		error: unknown,
+		deduplication: string | EmitDeduplication | undefined,
+	): TriggerEventDuplicate | undefined {
+		if (error instanceof TriggerEventDuplicateError) {
+			return { kind: 'duplicate', outcome: error.outcome };
+		}
+		if (error instanceof ExecutionAlreadyResumingError && typeof deduplication === 'object') {
+			return { kind: 'duplicate', outcome: 'in-progress' };
+		}
+		return undefined;
 	}
 
 	/**
@@ -210,13 +246,13 @@ export class TriggerExecutionContextFactory {
 		scheduleCollectionSession: ScheduleTriggerCollectionSession,
 	): IGetExecuteTriggerFunctions {
 		return (workflow: Workflow, node: INode) => {
-			const emit = (
+			const startEmit = (
 				data: INodeExecutionData[][],
-				responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
-				donePromise?: IDeferredPromise<IRun | undefined | TriggerEventDuplicate>,
-				deduplication?: string | EmitDeduplication,
+				runResponsePromise: IDeferredPromise<IExecuteResponsePromiseData> | undefined,
+				donePromise: IDeferredPromise<IRun | undefined | TriggerEventDuplicate> | undefined,
+				deduplication: string | EmitDeduplication | undefined,
+				settleResponseAsDuplicate: (duplicate: TriggerEventDuplicate) => void,
 			) => {
-				const deduplicationKey = typeof deduplication === 'string' ? deduplication : undefined;
 				this.logger.debug(`Received trigger for workflow "${workflow.name}"`);
 				void this.workflowStaticDataService.saveStaticData(workflow);
 
@@ -228,7 +264,10 @@ export class TriggerExecutionContextFactory {
 						// Checked against the fresh data, so this agrees with the dispatcher,
 						// which decides on the same copy.
 						if (this.engineV2ActiveTriggers.handles(freshWorkflowData, mode)) {
-							this.assertEngineV2Supported(data, { responsePromise, donePromise });
+							this.assertEngineV2Supported(data, {
+								responsePromise: runResponsePromise,
+								donePromise,
+							});
 						}
 
 						return await this.workflowExecutionService.runWorkflow(
@@ -237,13 +276,28 @@ export class TriggerExecutionContextFactory {
 							data,
 							await this.attributeToPublisher(additionalData, freshWorkflowData),
 							mode,
-							responsePromise,
-							deduplicationKey,
+							runResponsePromise,
+							this.engineV2ActiveTriggers.handles(freshWorkflowData, mode)
+								? undefined
+								: deduplication,
 							// A node awaiting the run's end, or a response from it, must not get a paused segment instead.
-							awaitedByTrigger(responsePromise, donePromise),
+							awaitedByTrigger(runResponsePromise, donePromise),
 						);
 					})
-					.catch((error: unknown) => {
+					.catch((error: unknown): string | TriggerEventDuplicate | undefined => {
+						const duplicate = this.toTriggerEventDuplicate(error, deduplication);
+						if (duplicate) {
+							this.logger.debug('Trigger event skipped: duplicate event key', {
+								workflowId: workflowData.id,
+								nodeId: node.id,
+								outcome: duplicate.outcome,
+							});
+							this.eventService.emit('trigger-event-key-duplicate', {
+								outcome: duplicate.outcome,
+							});
+							settleResponseAsDuplicate(duplicate);
+							return duplicate;
+						}
 						if (error instanceof DuplicateExecutionError) {
 							const context = {
 								workflowId: workflowData.id,
@@ -263,9 +317,9 @@ export class TriggerExecutionContextFactory {
 
 				void executePromise
 					.then(async (executionId) => {
-						// `executionId` is undefined when the catch above swallowed a
-						// duplicate scheduled execution; nothing ran, so nothing to emit.
-						if (executionId === undefined) return;
+						// `executionId` is not a string when the catch above swallowed a
+						// duplicate execution; nothing ran, so nothing to emit.
+						if (typeof executionId !== 'string') return;
 						const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
 							this.ownershipService,
 							workflowData.id,
@@ -280,6 +334,24 @@ export class TriggerExecutionContextFactory {
 						});
 					})
 					.catch((error: unknown) => this.logTriggerExecutionFailure(error, workflowData, node));
+			};
+
+			const emit = (...args: LegacyEmitArgs | KeyedEmitArgs) => {
+				if (isKeyedEmit(args)) {
+					const [data, responsePromise, donePromise, deduplication] = args;
+					const runResponsePromise = responsePromise
+						? createDeferredPromise<IExecuteResponsePromiseData>()
+						: undefined;
+					if (responsePromise && runResponsePromise) {
+						void runResponsePromise.promise.then(responsePromise.resolve, responsePromise.reject);
+					}
+					startEmit(data, runResponsePromise, donePromise, deduplication, (duplicate) =>
+						responsePromise?.resolve(duplicate),
+					);
+					return;
+				}
+				const [data, responsePromise, donePromise, deduplication] = args;
+				startEmit(data, responsePromise, donePromise, deduplication, () => {});
 			};
 
 			const emitError = (error: Error): void => {
