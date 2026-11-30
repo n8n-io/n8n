@@ -35,6 +35,7 @@ import type {
 	NodeParameterValue,
 	ResourceMapperValue,
 	INodeTypeDescription,
+	NodePropertyTypes,
 	INodeOutputConfiguration,
 	INodeInputConfiguration,
 	GenericValue,
@@ -454,7 +455,207 @@ export function displayParameterPath(
 	);
 }
 
+const DISPLAY_METADATA_KEYS = new Set(['@version', '@tool', '@feature']);
+
+const DECLARED_VALUE_TYPES: Partial<Record<NodePropertyTypes, string>> = {
+	boolean: 'boolean',
+	number: 'number',
+	string: 'string',
+};
+
+function hasExpectedDisplayValueType(
+	value: unknown,
+	expectedTypes: Set<string>,
+	allowArray: boolean,
+	allowResourceLocator: boolean,
+): boolean {
+	if (value === undefined) return true;
+	if (Array.isArray(value)) {
+		return (
+			allowArray &&
+			value.every((item) => hasExpectedDisplayValueType(item, expectedTypes, false, false))
+		);
+	}
+	if (isResourceLocatorValue(value) && value.__rl) {
+		return (
+			allowResourceLocator && hasExpectedDisplayValueType(value.value, expectedTypes, false, false)
+		);
+	}
+	return value !== null && expectedTypes.has(typeof value);
+}
+
 /**
+ * Returns true when a value tested by the display options has a type that the
+ * strict match in `displayParameter` cannot compare reliably.
+ */
+function hasUnexpectedDisplayValueType(
+	parameters: INodeParameters,
+	parameter: INodeProperties | INodeCredentialDescription,
+	nodeTypeDescription: INodeTypeDescription,
+): boolean {
+	const { show, hide } = parameter.displayOptions ?? {};
+
+	for (const rules of [show, hide]) {
+		for (const [propertyName, conditions] of Object.entries(rules ?? {})) {
+			if (DISPLAY_METADATA_KEYS.has(propertyName) || !conditions) continue;
+
+			const conditionTypes = new Set<string>(conditions.map((condition) => typeof condition));
+			if (conditionTypes.has('object')) return true;
+
+			const propertyPath = propertyName.startsWith('/') ? propertyName.slice(1) : propertyName;
+			const declared = (nodeTypeDescription.properties ?? []).filter(
+				(property) => property.name === propertyPath,
+			);
+			const declaredTypes = declared.map((property) => DECLARED_VALUE_TYPES[property.type]);
+			const expectedTypes =
+				declared.length > 0 && declaredTypes.every((type) => type !== undefined)
+					? new Set([...conditionTypes].filter((type) => declaredTypes.includes(type)))
+					: conditionTypes;
+			const allowArray = declared.some((property) => property.type === 'multiOptions');
+			const allowResourceLocator = declared.some((property) => property.type === 'resourceLocator');
+
+			const value = get(parameters, propertyPath);
+
+			if (!hasExpectedDisplayValueType(value, expectedTypes, allowArray, allowResourceLocator)) {
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+function isCredentialSlotActive(
+	parameters: INodeParameters,
+	parameter: INodeProperties | INodeCredentialDescription,
+	node: INode,
+	nodeTypeDescription: INodeTypeDescription,
+): boolean {
+	return (
+		displayParameter(parameters, parameter, node, nodeTypeDescription) ||
+		hasUnexpectedDisplayValueType(parameters, parameter, nodeTypeDescription)
+	);
+}
+
+/**
+<<<<<<< HEAD
+=======
+ * Returns the credential types a node actively uses given its current configuration,
+ * or `null` when the active set cannot be determined statically. A credential type is
+ * active when:
+ * - its description in the node type is currently displayed (its `displayOptions` match),
+ * - a value its `displayOptions` test does not have the type of the condition values, or
+ * - it is referenced by the `nodeCredentialType` / `genericAuthType` parameters — nodes like
+ *   HTTP Request select credential types dynamically through these parameters instead of
+ *   declaring them in the node type description.
+ *
+ * Returns `null` when the node type description is unavailable, a credential-type
+ * parameter is an expression or non-string value, or evaluating the configuration
+ * throws. Callers must fall back conservatively for their use case: treat all
+ * referenced credentials as active when validating, and clean nothing when removing
+ * stale entries.
+ */
+export function getActiveCredentialTypes(
+	node: INode,
+	nodeTypeDescription: INodeTypeDescription | null,
+): Set<string> | null {
+	if (!nodeTypeDescription) {
+		return null;
+	}
+
+	try {
+		// Saved nodes drop parameters that hold their default value, but the Workflow
+		// constructor restores those defaults before a node reads its credentials.
+		// Resolve the same defaults here so the credential display options evaluate
+		// what execution evaluates. Resolved values win — this keeps nested defaults
+		// and stripped expression prefixes in step with execution — and raw values
+		// fill in only the parameters the node type does not declare.
+		const resolved =
+			getNodeParameters(
+				nodeTypeDescription.properties ?? [],
+				node.parameters,
+				true,
+				true,
+				node,
+				nodeTypeDescription,
+			) ?? {};
+		const declaredNames = new Set((nodeTypeDescription.properties ?? []).map((p) => p.name));
+		const parameters: INodeParameters = { ...resolved };
+		for (const name of Object.keys(node.parameters)) {
+			if (!declaredNames.has(name)) parameters[name] = node.parameters[name];
+		}
+
+		const activeTypes = new Set<string>();
+
+		for (const credentialDescription of nodeTypeDescription.credentials ?? []) {
+			if (isCredentialSlotActive(parameters, credentialDescription, node, nodeTypeDescription)) {
+				activeTypes.add(credentialDescription.name);
+			}
+		}
+
+		const { nodeCredentialType, genericAuthType } = parameters;
+		for (const paramName of ['nodeCredentialType', 'genericAuthType'] as const) {
+			const paramValue = paramName === 'nodeCredentialType' ? nodeCredentialType : genericAuthType;
+			if (paramValue === undefined || paramValue === null || paramValue === '') {
+				continue;
+			}
+
+			// These parameters select the credential type dynamically, so their own
+			// displayOptions (e.g. shown only for a given `authentication` value) decide
+			// whether the value they hold is actually in use. A stale value left over from
+			// a previous selection must not be reported as active just because it's
+			// non-empty. Node types that don't declare the property at all (e.g. tests)
+			// keep the previous, unconditional behaviour.
+			const paramDescription = (nodeTypeDescription.properties ?? []).find(
+				(p) => p.name === paramName,
+			);
+			if (
+				paramDescription &&
+				!isCredentialSlotActive(parameters, paramDescription, node, nodeTypeDescription)
+			) {
+				continue;
+			}
+
+			// Checked after the hidden check: a hidden parameter holds no active value,
+			// expression or not, so a leftover expression or non-string value must not
+			// make the whole node indeterminable and block cleanup.
+			if (typeof paramValue !== 'string' || isExpression(paramValue)) {
+				return null;
+			}
+
+			activeTypes.add(paramValue);
+		}
+
+		return activeTypes;
+	} catch {
+		// Malformed display options must not break callers that never evaluated them before
+		return null;
+	}
+}
+
+const CREDENTIAL_TYPE_PARAMETERS = ['nodeCredentialType', 'genericAuthType'] as const;
+
+export function getRequestedCredentialTypes(
+	node: INode,
+	getNodeTypeDescription: () => INodeTypeDescription | null,
+): string[] {
+	const types = new Set(Object.keys(node.credentials ?? {}));
+
+	const named = CREDENTIAL_TYPE_PARAMETERS.map((name) => node.parameters?.[name]).filter(
+		(value): value is string => typeof value === 'string' && value !== '',
+	);
+	if (named.length > 0) {
+		const active = getActiveCredentialTypes(node, getNodeTypeDescription());
+		for (const type of named) if (active?.has(type)) types.add(type);
+	}
+
+	if (node.extendsCredential) types.add(node.extendsCredential);
+
+	return [...types];
+}
+
+/**
+>>>>>>> 889fa9b2 (fix(core): Check display value types when resolving active credentials (#45472))
  * Returns the context data
  *
  * @param {IRunExecutionData} runExecutionData The run execution data

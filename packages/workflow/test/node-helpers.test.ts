@@ -4883,6 +4883,741 @@ describe('NodeHelpers', () => {
 				expect(result).toEqual(expected);
 			});
 		}
+<<<<<<< HEAD
+=======
+
+		describe('_cnd string operators with undefined property value', () => {
+			const node: INode = { ...testNode };
+			const nodeTypeDescription: INodeTypeDescription = { ...testNodeType };
+
+			const baseParam: INodeProperties = {
+				displayName: 'Test',
+				name: 'test',
+				type: 'string',
+				default: '',
+			};
+
+			test('includes returns false when property is undefined', () => {
+				const param: INodeProperties = {
+					...baseParam,
+					displayOptions: { show: { '/missingParam': [{ _cnd: { includes: 'foo' } }] } },
+				};
+				expect(displayParameter({}, param, node, nodeTypeDescription)).toBe(false);
+			});
+
+			test('startsWith returns false when property is undefined', () => {
+				const param: INodeProperties = {
+					...baseParam,
+					displayOptions: { show: { '/missingParam': [{ _cnd: { startsWith: 'foo' } }] } },
+				};
+				expect(displayParameter({}, param, node, nodeTypeDescription)).toBe(false);
+			});
+
+			test('endsWith returns false when property is undefined', () => {
+				const param: INodeProperties = {
+					...baseParam,
+					displayOptions: { show: { '/missingParam': [{ _cnd: { endsWith: 'foo' } }] } },
+				};
+				expect(displayParameter({}, param, node, nodeTypeDescription)).toBe(false);
+			});
+
+			test('regex returns false when property is undefined', () => {
+				const param: INodeProperties = {
+					...baseParam,
+					displayOptions: { show: { '/missingParam': [{ _cnd: { regex: 'foo' } }] } },
+				};
+				expect(displayParameter({}, param, node, nodeTypeDescription)).toBe(false);
+			});
+
+			test('includes returns true when property matches', () => {
+				const param: INodeProperties = {
+					...baseParam,
+					displayOptions: { show: { '/missingParam': [{ _cnd: { includes: 'foo' } }] } },
+				};
+				expect(displayParameter({ missingParam: 'foobar' }, param, node, nodeTypeDescription)).toBe(
+					true,
+				);
+			});
+		});
+	});
+
+	describe('getRequestedCredentialTypes', () => {
+		const makeNode = (node: Partial<INode> = {}): INode => ({
+			id: '12345',
+			name: 'Test Node',
+			typeVersion: 1,
+			type: 'n8n-nodes-base.httpRequest',
+			position: [1, 1],
+			parameters: {},
+			...node,
+		});
+
+		const description: INodeTypeDescription = {
+			name: 'n8n-nodes-base.httpRequest',
+			version: 1,
+			defaults: {},
+			inputs: [],
+			outputs: [],
+			properties: [],
+			displayName: '',
+			group: [],
+			description: '',
+		};
+
+		it('should return the credentials map keys, a named type, and the extended type in order', () => {
+			const node = makeNode({
+				credentials: { slackApi: { id: '1', name: 'Slack' } },
+				parameters: { authentication: 'predefinedCredentialType', nodeCredentialType: 'githubApi' },
+				extendsCredential: 'virusTotalApi',
+			});
+
+			expect(getRequestedCredentialTypes(node, () => description)).toEqual([
+				'slackApi',
+				'githubApi',
+				'virusTotalApi',
+			]);
+		});
+
+		it('should skip a named type it cannot resolve without a description', () => {
+			const node = makeNode({ parameters: { nodeCredentialType: 'githubApi' } });
+
+			expect(getRequestedCredentialTypes(node, () => null)).toEqual([]);
+		});
+
+		it('should not read the description when no parameter names a type', () => {
+			const getDescription = vi.fn(() => description);
+
+			expect(
+				getRequestedCredentialTypes(
+					makeNode({ extendsCredential: 'virusTotalApi' }),
+					getDescription,
+				),
+			).toEqual(['virusTotalApi']);
+			expect(getDescription).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('getActiveCredentialTypes', () => {
+		const makeNode = (parameters: INodeParameters): INode => ({
+			id: '12345',
+			name: 'Test Node',
+			typeVersion: 1,
+			type: 'n8n-nodes-base.testNode',
+			position: [1, 1],
+			parameters,
+		});
+
+		const makeNodeType = (
+			credentials: INodeTypeDescription['credentials'],
+		): INodeTypeDescription => ({
+			name: 'Test Node',
+			version: 1,
+			defaults: {},
+			inputs: [],
+			outputs: [],
+			properties: [],
+			displayName: '',
+			group: [],
+			description: '',
+			credentials,
+		});
+
+		it('should return null when the node type description is unavailable', () => {
+			expect(getActiveCredentialTypes(makeNode({}), null)).toBeNull();
+		});
+
+		it('should include declared credentials without display options', () => {
+			const nodeType = makeNodeType([{ name: 'testApi' }]);
+			expect(getActiveCredentialTypes(makeNode({}), nodeType)).toEqual(new Set(['testApi']));
+		});
+
+		it('should include only declared credentials whose display options match', () => {
+			const nodeType = makeNodeType([
+				{ name: 'oauthApi', displayOptions: { show: { authentication: ['oAuth2'] } } },
+				{ name: 'tokenApi', displayOptions: { show: { authentication: ['accessToken'] } } },
+			]);
+			expect(getActiveCredentialTypes(makeNode({ authentication: 'oAuth2' }), nodeType)).toEqual(
+				new Set(['oauthApi']),
+			);
+		});
+
+		it('should include the type referenced by the nodeCredentialType parameter', () => {
+			const nodeType = makeNodeType([]);
+			const node = makeNode({
+				authentication: 'predefinedCredentialType',
+				nodeCredentialType: 'slackApi',
+			});
+			expect(getActiveCredentialTypes(node, nodeType)).toEqual(new Set(['slackApi']));
+		});
+
+		it('should include the type referenced by the genericAuthType parameter', () => {
+			const nodeType = makeNodeType([]);
+			const node = makeNode({
+				authentication: 'genericCredentialType',
+				genericAuthType: 'httpBasicAuth',
+			});
+			expect(getActiveCredentialTypes(node, nodeType)).toEqual(new Set(['httpBasicAuth']));
+		});
+
+		it('should ignore a stale genericAuthType value left over after switching to predefinedCredentialType', () => {
+			const nodeType: INodeTypeDescription = {
+				...makeNodeType([]),
+				properties: [
+					{
+						displayName: 'Credential Type',
+						name: 'nodeCredentialType',
+						type: 'credentialsSelect',
+						default: '',
+						credentialTypes: ['extends:oAuth2Api'],
+						displayOptions: { show: { authentication: ['predefinedCredentialType'] } },
+					},
+					{
+						displayName: 'Generic Auth Type',
+						name: 'genericAuthType',
+						type: 'credentialsSelect',
+						default: '',
+						credentialTypes: ['has:genericAuth'],
+						displayOptions: { show: { authentication: ['genericCredentialType'] } },
+					},
+				],
+			};
+			// User switched authentication from generic to predefined; genericAuthType's
+			// previous value is still stored on the node even though it's now hidden.
+			const node = makeNode({
+				authentication: 'predefinedCredentialType',
+				nodeCredentialType: 'slackApi',
+				genericAuthType: 'httpBasicAuth',
+			});
+			expect(getActiveCredentialTypes(node, nodeType)).toEqual(new Set(['slackApi']));
+		});
+
+		it('should union declared and parameter-referenced credential types', () => {
+			const nodeType = makeNodeType([
+				{ name: 'httpSslAuth', displayOptions: { show: { provideSslCertificates: [true] } } },
+			]);
+			const node = makeNode({
+				provideSslCertificates: true,
+				authentication: 'genericCredentialType',
+				genericAuthType: 'httpHeaderAuth',
+			});
+			expect(getActiveCredentialTypes(node, nodeType)).toEqual(
+				new Set(['httpSslAuth', 'httpHeaderAuth']),
+			);
+		});
+
+		it('should ignore empty credential-type parameter values', () => {
+			const nodeType = makeNodeType([{ name: 'testApi' }]);
+			const node = makeNode({ nodeCredentialType: '', genericAuthType: '' });
+			expect(getActiveCredentialTypes(node, nodeType)).toEqual(new Set(['testApi']));
+		});
+
+		it.each(['nodeCredentialType', 'genericAuthType'])(
+			'should return null when %s is an expression',
+			(paramName) => {
+				const nodeType = makeNodeType([{ name: 'testApi' }]);
+				const node = makeNode({ [paramName]: '={{ $json.credType }}' });
+				expect(getActiveCredentialTypes(node, nodeType)).toBeNull();
+			},
+		);
+
+		it('should ignore an expression left in a hidden credential-type parameter', () => {
+			const nodeType: INodeTypeDescription = {
+				...makeNodeType([]),
+				properties: [
+					{
+						displayName: 'Credential Type',
+						name: 'nodeCredentialType',
+						type: 'credentialsSelect',
+						default: '',
+						credentialTypes: ['extends:oAuth2Api'],
+						displayOptions: { show: { authentication: ['predefinedCredentialType'] } },
+					},
+					{
+						displayName: 'Generic Auth Type',
+						name: 'genericAuthType',
+						type: 'credentialsSelect',
+						default: '',
+						credentialTypes: ['has:genericAuth'],
+						displayOptions: { show: { authentication: ['genericCredentialType'] } },
+					},
+				],
+			};
+			// The hidden genericAuthType holds an expression from a previous setup. It
+			// resolves to nothing while hidden, so it must not make the active set
+			// indeterminable and stop callers from cleaning up.
+			const node = makeNode({
+				authentication: 'predefinedCredentialType',
+				nodeCredentialType: 'slackApi',
+				genericAuthType: '={{ $json.authType }}',
+			});
+			expect(getActiveCredentialTypes(node, nodeType)).toEqual(new Set(['slackApi']));
+		});
+
+		it('should return null when an expression sits in a displayed credential-type parameter', () => {
+			const nodeType: INodeTypeDescription = {
+				...makeNodeType([]),
+				properties: [
+					{
+						displayName: 'Generic Auth Type',
+						name: 'genericAuthType',
+						type: 'credentialsSelect',
+						default: '',
+						credentialTypes: ['has:genericAuth'],
+						displayOptions: { show: { authentication: ['genericCredentialType'] } },
+					},
+				],
+			};
+			const node = makeNode({
+				authentication: 'genericCredentialType',
+				genericAuthType: '={{ $json.authType }}',
+			});
+			expect(getActiveCredentialTypes(node, nodeType)).toBeNull();
+		});
+
+		describe('with a default-valued authentication parameter', () => {
+			const nodeType: INodeTypeDescription = {
+				...makeNodeType([
+					{ name: 'passwordApi', displayOptions: { show: { authentication: ['password'] } } },
+					{ name: 'tokenApi', displayOptions: { show: { authentication: ['token'] } } },
+				]),
+				properties: [
+					{
+						displayName: 'Authentication',
+						name: 'authentication',
+						type: 'options',
+						options: [
+							{ name: 'Password', value: 'password' },
+							{ name: 'Token', value: 'token' },
+						],
+						default: 'password',
+					},
+				],
+			};
+
+			it('should resolve the default when the parameter is not stored', () => {
+				// Saved nodes omit parameters left at their default value
+				expect(getActiveCredentialTypes(makeNode({ resource: 'entry' }), nodeType)).toEqual(
+					new Set(['passwordApi']),
+				);
+			});
+
+			it('should use the stored value when it is not the default', () => {
+				expect(getActiveCredentialTypes(makeNode({ authentication: 'token' }), nodeType)).toEqual(
+					new Set(['tokenApi']),
+				);
+			});
+
+			it('should not change the node parameters', () => {
+				const node = makeNode({ resource: 'entry' });
+				getActiveCredentialTypes(node, nodeType);
+				expect(node.parameters).toEqual({ resource: 'entry' });
+			});
+		});
+
+		it('should resolve a default-valued parameter that shows a credential-type selector', () => {
+			const nodeType: INodeTypeDescription = {
+				...makeNodeType([]),
+				properties: [
+					{
+						displayName: 'Authentication',
+						name: 'authentication',
+						type: 'options',
+						options: [
+							{ name: 'None', value: 'none' },
+							{ name: 'Predefined', value: 'predefinedCredentialType' },
+						],
+						default: 'predefinedCredentialType',
+					},
+					{
+						displayName: 'Credential Type',
+						name: 'nodeCredentialType',
+						type: 'credentialsSelect',
+						default: '',
+						credentialTypes: ['extends:oAuth2Api'],
+						displayOptions: { show: { authentication: ['predefinedCredentialType'] } },
+					},
+				],
+			};
+			const node = makeNode({ nodeCredentialType: 'slackApi' });
+			expect(getActiveCredentialTypes(node, nodeType)).toEqual(new Set(['slackApi']));
+		});
+
+		it('should evaluate a noDataExpression discriminator by its resolved value', () => {
+			// A discriminator with noDataExpression stored as "=value" resolves to the
+			// literal at execution. The check must see the same literal, not treat the
+			// leading "=" as an expression and report every gated credential.
+			const nodeType: INodeTypeDescription = {
+				...makeNodeType([
+					{ name: 'aApi', displayOptions: { show: { authentication: ['aApi'] } } },
+					{ name: 'bApi', displayOptions: { show: { authentication: ['bApi'] } } },
+				]),
+				properties: [
+					{
+						displayName: 'Authentication',
+						name: 'authentication',
+						type: 'options',
+						noDataExpression: true,
+						options: [
+							{ name: 'A', value: 'aApi' },
+							{ name: 'B', value: 'bApi' },
+						],
+						default: 'aApi',
+					},
+				],
+			};
+			expect(getActiveCredentialTypes(makeNode({ authentication: '=bApi' }), nodeType)).toEqual(
+				new Set(['bApi']),
+			);
+		});
+
+		it('should return null when evaluating the node configuration throws', () => {
+			const nodeType = makeNodeType([{ name: 'testApi' }]);
+			const throwingParameters = new Proxy(
+				{},
+				{
+					get() {
+						throw new Error('malformed parameters');
+					},
+					ownKeys() {
+						throw new Error('malformed parameters');
+					},
+				},
+			) as INodeParameters;
+			expect(getActiveCredentialTypes(makeNode(throwingParameters), nodeType)).toBeNull();
+		});
+
+		describe('when a display condition value has an unexpected type', () => {
+			const withProperties = (
+				credentials: INodeTypeDescription['credentials'],
+				properties: INodeTypeDescription['properties'],
+			): INodeTypeDescription => ({ ...makeNodeType(credentials), properties });
+			const nodeWith = (parameters: Record<string, unknown>) =>
+				makeNode(parameters as INodeParameters);
+
+			const booleanGatedType = withProperties(
+				[{ name: 'gatedApi', displayOptions: { show: { useGatedAuth: [true] } } }],
+				[{ displayName: 'Use Auth', name: 'useGatedAuth', type: 'boolean', default: false }],
+			);
+
+			it.each([
+				[{}, []],
+				[{ useGatedAuth: false }, []],
+				[{ useGatedAuth: true }, ['gatedApi']],
+				[{ useGatedAuth: '={{ $json.enabled }}' }, ['gatedApi']],
+			])('should keep matching boolean values exactly for %j', (parameters, expected) => {
+				expect(getActiveCredentialTypes(nodeWith(parameters), booleanGatedType)).toEqual(
+					new Set(expected),
+				);
+			});
+
+			it.each([
+				[1],
+				[0],
+				['true'],
+				['false'],
+				[''],
+				[{}],
+				[[]],
+				[[false]],
+				[{ __rl: true, value: false }],
+				[{ __rl: true, mode: 'id', value: false }],
+				[null],
+			])('should treat the credential as active when a boolean parameter holds %j', (value) => {
+				expect(
+					getActiveCredentialTypes(nodeWith({ useGatedAuth: value }), booleanGatedType),
+				).toEqual(new Set(['gatedApi']));
+			});
+
+			it.each([[1], ['true'], [{}], [[false]], [null]])(
+				'should treat the credential as active when an undeclared parameter holds %j',
+				(value) => {
+					const nodeType = makeNodeType([
+						{ name: 'gatedApi', displayOptions: { show: { useGatedAuth: [true] } } },
+					]);
+					expect(getActiveCredentialTypes(nodeWith({ useGatedAuth: value }), nodeType)).toEqual(
+						new Set(['gatedApi']),
+					);
+				},
+			);
+
+			it.each([
+				[true, []],
+				[false, ['gatedApi']],
+				[1, ['gatedApi']],
+				[[true], ['gatedApi']],
+				[{ __rl: true, value: true }, ['gatedApi']],
+				[{ __rl: true, mode: 'id', value: true }, ['gatedApi']],
+			])(
+				'should treat the credential as active for hide rules when the value is %j',
+				(value, expected) => {
+					const nodeType = withProperties(
+						[{ name: 'gatedApi', displayOptions: { hide: { disableAuth: [true] } } }],
+						[{ displayName: 'Disable Auth', name: 'disableAuth', type: 'boolean', default: false }],
+					);
+					expect(getActiveCredentialTypes(nodeWith({ disableAuth: value }), nodeType)).toEqual(
+						new Set(expected),
+					);
+				},
+			);
+
+			it.each([
+				['none', []],
+				['oAuth2', ['oAuth2Api']],
+				[1, ['oAuth2Api']],
+				[true, ['oAuth2Api']],
+				[['none'], ['oAuth2Api']],
+				[null, ['oAuth2Api']],
+			])('should check option values by type when authentication is %j', (value, expected) => {
+				const nodeType = makeNodeType([
+					{ name: 'oAuth2Api', displayOptions: { show: { authentication: ['oAuth2'] } } },
+				]);
+				expect(getActiveCredentialTypes(nodeWith({ authentication: value }), nodeType)).toEqual(
+					new Set(expected),
+				);
+			});
+
+			it('should treat the credential as active when the declared type conflicts with the condition values', () => {
+				const nodeType = withProperties(
+					[{ name: 'gatedApi', displayOptions: { show: { enabled: ['on'] } } }],
+					[{ displayName: 'Enabled', name: 'enabled', type: 'boolean', default: false }],
+				);
+				expect(getActiveCredentialTypes(nodeWith({ enabled: 'unexpected' }), nodeType)).toEqual(
+					new Set(['gatedApi']),
+				);
+			});
+
+			it('should accept arrays only for multiOptions parameters', () => {
+				const nodeType = withProperties(
+					[{ name: 'adminApi', displayOptions: { show: { scopes: ['admin'] } } }],
+					[
+						{
+							displayName: 'Scopes',
+							name: 'scopes',
+							type: 'multiOptions',
+							options: [
+								{ name: 'Read', value: 'read' },
+								{ name: 'Admin', value: 'admin' },
+							],
+							default: [],
+						},
+					],
+				);
+				expect(getActiveCredentialTypes(nodeWith({ scopes: ['read'] }), nodeType)).toEqual(
+					new Set(),
+				);
+				expect(getActiveCredentialTypes(nodeWith({ scopes: ['admin'] }), nodeType)).toEqual(
+					new Set(['adminApi']),
+				);
+				expect(getActiveCredentialTypes(nodeWith({ scopes: [1] }), nodeType)).toEqual(
+					new Set(['adminApi']),
+				);
+			});
+
+			it('should check the inner value only for resource locator parameters', () => {
+				const nodeType = withProperties(
+					[{ name: 'gatedApi', displayOptions: { show: { target: ['protected'] } } }],
+					[
+						{
+							displayName: 'Target',
+							name: 'target',
+							type: 'resourceLocator',
+							default: { mode: 'id', value: '' },
+						},
+					],
+				);
+				expect(
+					getActiveCredentialTypes(
+						nodeWith({ target: { __rl: true, mode: 'id', value: 'public' } }),
+						nodeType,
+					),
+				).toEqual(new Set());
+				expect(
+					getActiveCredentialTypes(
+						nodeWith({ target: { __rl: true, mode: 'id', value: 1 } }),
+						nodeType,
+					),
+				).toEqual(new Set(['gatedApi']));
+				expect(
+					getActiveCredentialTypes(
+						nodeWith({ target: { __rl: false, mode: 'id', value: 'public' } }),
+						nodeType,
+					),
+				).toEqual(new Set(['gatedApi']));
+			});
+
+			it('should normalize slash-prefixed display paths when resolving declared property types', () => {
+				const rlNodeType = withProperties(
+					[{ name: 'gatedApi', displayOptions: { show: { '/target': ['protected'] } } }],
+					[
+						{
+							displayName: 'Target',
+							name: 'target',
+							type: 'resourceLocator',
+							default: { mode: 'id', value: '' },
+						},
+					],
+				);
+				expect(
+					getActiveCredentialTypes(
+						nodeWith({ target: { __rl: true, mode: 'id', value: 'public' } }),
+						rlNodeType,
+					),
+				).toEqual(new Set());
+				expect(
+					getActiveCredentialTypes(
+						nodeWith({ target: { __rl: true, mode: 'id', value: 1 } }),
+						rlNodeType,
+					),
+				).toEqual(new Set(['gatedApi']));
+
+				const multiOptionsNodeType = withProperties(
+					[{ name: 'adminApi', displayOptions: { show: { '/scopes': ['admin'] } } }],
+					[
+						{
+							displayName: 'Scopes',
+							name: 'scopes',
+							type: 'multiOptions',
+							options: [
+								{ name: 'Read', value: 'read' },
+								{ name: 'Admin', value: 'admin' },
+							],
+							default: [],
+						},
+					],
+				);
+				expect(
+					getActiveCredentialTypes(nodeWith({ scopes: ['read'] }), multiOptionsNodeType),
+				).toEqual(new Set());
+				expect(getActiveCredentialTypes(nodeWith({ scopes: [1] }), multiOptionsNodeType)).toEqual(
+					new Set(['adminApi']),
+				);
+
+				const conflictingNodeType = withProperties(
+					[{ name: 'gatedApi', displayOptions: { show: { '/enabled': ['on'] } } }],
+					[{ displayName: 'Enabled', name: 'enabled', type: 'boolean', default: false }],
+				);
+				expect(
+					getActiveCredentialTypes(nodeWith({ enabled: 'unexpected' }), conflictingNodeType),
+				).toEqual(new Set(['gatedApi']));
+			});
+
+			it('should treat the selected credential type as active when its selector condition uses an operator', () => {
+				const nodeType = withProperties(
+					[],
+					[
+						{
+							displayName: 'Generic Auth Type',
+							name: 'genericAuthType',
+							type: 'credentialsSelect',
+							default: '',
+							credentialTypes: ['has:genericAuth'],
+							displayOptions: { show: { mode: [{ _cnd: { eq: 'secure' } }] } },
+						},
+					],
+				);
+				expect(
+					getActiveCredentialTypes(
+						nodeWith({ mode: 'plain', genericAuthType: 'httpHeaderAuth' }),
+						nodeType,
+					),
+				).toEqual(new Set(['httpHeaderAuth']));
+			});
+
+			it('should not check the type of node metadata conditions', () => {
+				const selectorNodeType = withProperties(
+					[],
+					[
+						{
+							displayName: 'Generic Auth Type',
+							name: 'genericAuthType',
+							type: 'credentialsSelect',
+							default: '',
+							credentialTypes: ['has:genericAuth'],
+							displayOptions: { show: { '@version': [{ _cnd: { gte: 2 } }] } },
+						},
+					],
+				);
+				expect(
+					getActiveCredentialTypes(
+						nodeWith({ genericAuthType: 'httpHeaderAuth' }),
+						selectorNodeType,
+					),
+				).toEqual(new Set());
+
+				const credentialNodeType = makeNodeType([
+					{ name: 'gatedApi', displayOptions: { show: { '@version': [2] } } },
+				]);
+				expect(getActiveCredentialTypes(nodeWith({ '@version': '2' }), credentialNodeType)).toEqual(
+					new Set(),
+				);
+			});
+
+			it('should report the selected credential type when its selector is gated by an unexpected type', () => {
+				const nodeType = withProperties(
+					[],
+					[
+						{
+							displayName: 'Generic Auth Type',
+							name: 'genericAuthType',
+							type: 'credentialsSelect',
+							default: '',
+							credentialTypes: ['has:genericAuth'],
+							displayOptions: { show: { authentication: ['genericCredentialType'] } },
+						},
+					],
+				);
+				expect(
+					getActiveCredentialTypes(
+						nodeWith({ authentication: 'none', genericAuthType: 'httpHeaderAuth' }),
+						nodeType,
+					),
+				).toEqual(new Set());
+				expect(
+					getActiveCredentialTypes(
+						nodeWith({ authentication: 1, genericAuthType: 'httpHeaderAuth' }),
+						nodeType,
+					),
+				).toEqual(new Set(['httpHeaderAuth']));
+			});
+
+			it.each([[['slackApi']], [1], [{}]])(
+				'should return null when a displayed credential selector holds non-string value %j',
+				(value) => {
+					const nodeType = withProperties(
+						[],
+						[
+							{
+								displayName: 'Credential Type',
+								name: 'nodeCredentialType',
+								type: 'credentialsSelect',
+								default: '',
+								credentialTypes: ['extends:oAuth2Api'],
+								displayOptions: { show: { authentication: ['predefinedCredentialType'] } },
+							},
+						],
+					);
+					expect(
+						getActiveCredentialTypes(
+							nodeWith({
+								authentication: 'predefinedCredentialType',
+								nodeCredentialType: value,
+							}),
+							nodeType,
+						),
+					).toBeNull();
+					expect(
+						getActiveCredentialTypes(
+							nodeWith({
+								authentication: 'none',
+								nodeCredentialType: value,
+							}),
+							nodeType,
+						),
+					).toEqual(new Set());
+				},
+			);
+		});
+>>>>>>> 889fa9b2 (fix(core): Check display value types when resolving active credentials (#45472))
 	});
 
 	describe('makeDescription', () => {
