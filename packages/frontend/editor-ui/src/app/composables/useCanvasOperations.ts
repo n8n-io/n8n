@@ -61,6 +61,7 @@ import {
 	ReplaceNodeParametersCommand,
 	UpdateNodeGroupCommand,
 } from '@/app/models/history';
+import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import * as workflowsApi from '@/app/api/workflows';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
@@ -520,6 +521,48 @@ export function useCanvasOperations() {
 		newParameters: INodeParameters,
 	) {
 		replaceNodeParameters(nodeId, newParameters, currentParameters);
+	}
+
+	function revertChangeNodeVersion({
+		nodeId,
+		node,
+		fromVersion,
+		connectionsToRestore,
+		connectionsToRemove,
+		onReverted,
+	}: RevertChangeNodeVersionPayload) {
+		const current = workflowDocumentStore.value.getNodeById(nodeId);
+		// Only revert a node that is on the version the command expects to leave.
+		if (!current || current.typeVersion !== fromVersion) return;
+
+		onReverted(current);
+
+		const { name } = current;
+		const hasCredentials = node.credentials !== undefined || current.credentials !== undefined;
+		// The node write comes first: a connection is checked against the ports of the node's version.
+		workflowDocumentStore.value.setNodeTypeVersion(
+			name,
+			node.typeVersion,
+			deepCopy(node.parameters),
+		);
+		if (hasCredentials) {
+			workflowDocumentStore.value.updateNodeProperties({
+				name,
+				properties: { credentials: deepCopy(node.credentials) },
+			});
+		}
+
+		// The node may have been renamed since the snapshot was taken.
+		const withCurrentName = (connection: [IConnection, IConnection]) =>
+			connection.map((endpoint) =>
+				endpoint.node === node.name ? { ...endpoint, node: name } : endpoint,
+			) as [IConnection, IConnection];
+		connectionsToRemove.map(withCurrentName).forEach(revertCreateConnection);
+		connectionsToRestore.map(withCurrentName).forEach(revertDeleteConnection);
+
+		nodeHelpers.updateNodeParameterIssuesByName(name);
+		nodeHelpers.updateNodeCredentialIssuesByName(name);
+		nodeHelpers.updateNodeInputIssuesByName(name);
 	}
 
 	/**
@@ -4302,6 +4345,7 @@ export function useCanvasOperations() {
 		revertRenameNode,
 		replaceNodeParameters,
 		revertReplaceNodeParameters,
+		revertChangeNodeVersion,
 		deleteNode,
 		deleteNodes,
 		copyNodes,
