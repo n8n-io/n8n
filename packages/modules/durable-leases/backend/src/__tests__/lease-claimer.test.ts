@@ -80,10 +80,10 @@ describe('LeaseClaimer', () => {
 		leases.assignToSession.mockResolvedValue();
 		leases.releaseIfStillHeld.mockResolvedValue(true);
 		kinds = mock<LeaseKindRepository>();
-		kinds.lockForClaim.mockResolvedValue(10);
-		kinds.reserveTokens.mockResolvedValue();
+		kinds.lockAndFetchTokenCounter.mockResolvedValue(10);
+		kinds.advanceTokenCounter.mockResolvedValue();
 		sessions = mock<LeaseSessionRepository>();
-		sessions.isLive.mockResolvedValue(true);
+		sessions.existsUnexpired.mockResolvedValue(true);
 		logger = mock<Logger>();
 		session = { currentSessionId: undefined };
 		txRunner = {
@@ -196,14 +196,14 @@ describe('LeaseClaimer', () => {
 			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
 		});
 
-		it('reserves no tokens and assigns nothing when no row is locked', async () => {
+		it('advances no counter and assigns nothing when no row is locked', async () => {
 			leases.lockAndFetchClaimable.mockResolvedValue([]);
 
 			await startAndPoll();
 
-			expect(kinds.lockForClaim).toHaveBeenCalledWith('test-kind', txCtx);
+			expect(kinds.lockAndFetchTokenCounter).toHaveBeenCalledWith('test-kind', txCtx);
 			expect(leases.lockAndFetchClaimable).toHaveBeenCalledTimes(1);
-			expect(kinds.reserveTokens).not.toHaveBeenCalled();
+			expect(kinds.advanceTokenCounter).not.toHaveBeenCalled();
 			expect(leases.assignToSession).not.toHaveBeenCalled();
 			expect(hold).not.toHaveBeenCalled();
 		});
@@ -215,46 +215,46 @@ describe('LeaseClaimer', () => {
 
 			expect(txRunner.run).toHaveBeenCalledTimes(1);
 			expect(txRunner.run).toHaveBeenCalledWith({}, expect.any(Function));
-			expect(sessions.isLive).toHaveBeenCalledWith('session-1', txCtx);
+			expect(sessions.existsUnexpired).toHaveBeenCalledWith('session-1', txCtx);
 			const order = (mockFn: { mock: { invocationCallOrder: number[] } }) =>
 				mockFn.mock.invocationCallOrder[0];
-			expect(order(kinds.lockForClaim)).toBeLessThan(order(sessions.isLive));
-			expect(order(sessions.isLive)).toBeLessThan(order(leases.lockAndFetchClaimable));
-			expect(order(leases.lockAndFetchClaimable)).toBeLessThan(order(kinds.reserveTokens));
-			expect(order(kinds.reserveTokens)).toBeLessThan(order(leases.assignToSession));
+			expect(order(kinds.lockAndFetchTokenCounter)).toBeLessThan(order(sessions.existsUnexpired));
+			expect(order(sessions.existsUnexpired)).toBeLessThan(order(leases.lockAndFetchClaimable));
+			expect(order(leases.lockAndFetchClaimable)).toBeLessThan(order(kinds.advanceTokenCounter));
+			expect(order(kinds.advanceTokenCounter)).toBeLessThan(order(leases.assignToSession));
 		});
 
 		it('claims nothing when the kind row is missing', async () => {
-			kinds.lockForClaim.mockResolvedValue(undefined);
+			kinds.lockAndFetchTokenCounter.mockResolvedValue(undefined);
 
 			await startAndPoll();
 
-			expect(sessions.isLive).not.toHaveBeenCalled();
+			expect(sessions.existsUnexpired).not.toHaveBeenCalled();
 			expect(leases.lockAndFetchClaimable).not.toHaveBeenCalled();
-			expect(kinds.reserveTokens).not.toHaveBeenCalled();
+			expect(kinds.advanceTokenCounter).not.toHaveBeenCalled();
 			expect(leases.assignToSession).not.toHaveBeenCalled();
 			expect(hold).not.toHaveBeenCalled();
 		});
 
 		it('claims nothing when the session is not alive by database time', async () => {
-			sessions.isLive.mockResolvedValue(false);
+			sessions.existsUnexpired.mockResolvedValue(false);
 
 			await startAndPoll();
 
-			expect(sessions.isLive).toHaveBeenCalledWith('session-1', txCtx);
+			expect(sessions.existsUnexpired).toHaveBeenCalledWith('session-1', txCtx);
 			expect(leases.lockAndFetchClaimable).not.toHaveBeenCalled();
-			expect(kinds.reserveTokens).not.toHaveBeenCalled();
+			expect(kinds.advanceTokenCounter).not.toHaveBeenCalled();
 			expect(leases.assignToSession).not.toHaveBeenCalled();
 			expect(hold).not.toHaveBeenCalled();
 		});
 
-		it('assigns tokens above the counter, one per row in order, and reserves as many', async () => {
-			kinds.lockForClaim.mockResolvedValue(10);
+		it('assigns tokens above the counter, one per row in order, and advances the counter by as many', async () => {
+			kinds.lockAndFetchTokenCounter.mockResolvedValue(10);
 			leases.lockAndFetchClaimable.mockResolvedValue([row('a', 0), row('b', 2)]);
 
 			await startAndPoll();
 
-			expect(kinds.reserveTokens).toHaveBeenCalledWith('test-kind', 2, txCtx);
+			expect(kinds.advanceTokenCounter).toHaveBeenCalledWith('test-kind', 2, txCtx);
 			expect(leases.assignToSession).toHaveBeenCalledWith(
 				'test-kind',
 				'session-1',
@@ -309,7 +309,7 @@ describe('LeaseClaimer', () => {
 		});
 
 		it('starts one holder per claimed row, after the transaction commits', async () => {
-			kinds.lockForClaim.mockResolvedValue(10);
+			kinds.lockAndFetchTokenCounter.mockResolvedValue(10);
 			leases.lockAndFetchClaimable.mockResolvedValue([row('a'), row('b')]);
 			let holdersAtCommit: number | undefined;
 			txRunner.run.mockImplementation(async (_ctx, fn) => {
