@@ -39,6 +39,7 @@ import { ensureWebhookIds } from '../workflow-json-utils';
 import { compileWorkflowSource } from '../workflow-source-compiler';
 import { appendWorkflowSourceDiagnostics } from '../workflow-source-diagnostics';
 import { partitionWarnings, type ValidationWarning } from '../workflow-validation-warnings';
+import { modelsDevCatalogFixture } from './fixtures/models-dev-catalog';
 
 // Passthrough spy: real behavior (handle-fallback path in unit env), observable calls.
 vi.mock('../../../tracing/langsmith-tracing', async () => {
@@ -118,6 +119,18 @@ vi.mock('../workflow-json-utils', async () => {
 	return {
 		...actual,
 		ensureWebhookIds: vi.fn(async () => await Promise.resolve()),
+	};
+});
+
+// Parse the catalog with the real parser, but only from the fetch that the test
+// context supplies. The shared cache and the live models.dev stay out of the tests.
+vi.mock('@n8n/agents/catalog', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/agents/catalog')>();
+	return {
+		...actual,
+		getCachedCatalog: vi.fn(async (options?: { fetch?: typeof fetch }) =>
+			options?.fetch ? await actual.fetchProviderCatalog({ fetch: options.fetch }) : undefined,
+		),
 	};
 });
 
@@ -1821,6 +1834,170 @@ describe('createBuildWorkflowTool', () => {
 
 		expect(result.success).toBe(false);
 		expect(result.errors?.some((e) => e.includes('Missing discriminator'))).toBe(true);
+	});
+
+	describe('chat-model checks against the models.dev catalog', () => {
+		const storedCredential = { openAiApi: { id: 'cred-1', name: 'My OpenAI' } };
+
+		function chatModelNode(
+			model: string,
+			options: Record<string, unknown> = {},
+		): WorkflowJSON['nodes'][number] {
+			return {
+				id: 'model-1',
+				name: 'OpenAI Chat Model',
+				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+				typeVersion: 1.3,
+				position: [0, 0],
+				parameters: { model: { __rl: true, mode: 'list', value: model }, options },
+				credentials: structuredClone(storedCredential),
+			};
+		}
+
+		function chatModelWorkflow(node: WorkflowJSON['nodes'][number]): WorkflowJSON {
+			return { name: 'Chat workflow', nodes: [node], connections: {} };
+		}
+
+		async function build(input: {
+			built: WorkflowJSON;
+			saved?: WorkflowJSON;
+			unavailableModel?: string;
+		}) {
+			const actualWarnings = await vi.importActual<
+				typeof import('../workflow-validation-warnings')
+			>('../workflow-validation-warnings');
+			vi.mocked(partitionWarnings).mockImplementation(actualWarnings.partitionWarnings);
+			vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+				success: true,
+				workflow: input.built,
+				warnings: [],
+				compiler: 'sandbox-tsx',
+			});
+			const findUnavailableLocatorValues = vi.fn(
+				async () =>
+					await Promise.resolve(
+						input.unavailableModel
+							? [{ name: 'model', displayName: 'Model', currentValue: input.unavailableModel }]
+							: [],
+					),
+			);
+			const { context, filePath } = makeContext({
+				overrides: {
+					nodeService: {
+						findUnavailableLocatorValues,
+					} as unknown as InstanceAiContext['nodeService'],
+					catalogFetch: vi.fn(
+						async () => await Promise.resolve(Response.json(modelsDevCatalogFixture)),
+					),
+				},
+			});
+			if (input.saved) {
+				vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(input.saved);
+			}
+			const result = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				...(input.saved ? { workflowId: 'wf-bound' } : {}),
+			});
+			return { context, result };
+		}
+
+		it('saves a new chat model that the catalog marks deprecated and names newer models', async () => {
+			const { context, result } = await build({
+				built: chatModelWorkflow(chatModelNode('gpt-4o-mini')),
+			});
+
+			expect(result.success).toBe(true);
+			expect(context.workflowService.createFromWorkflowJSON).toHaveBeenCalled();
+			const warning = (result.warnings ?? []).find((w) => w.includes('gpt-4o-mini'));
+			expect(warning).toContain('[chat_model_validation]');
+			expect(warning).toContain('deprecated');
+			expect(warning).toContain('"gpt-5.4-mini"');
+			// Only the same model family, not the newest model of the provider.
+			expect(warning).not.toContain('"gpt-5.5"');
+			expect(warning).not.toContain('will fail at run time');
+		});
+
+		it('does not check the catalog when the node sets a custom base URL', async () => {
+			const { result } = await build({
+				built: chatModelWorkflow(
+					chatModelNode('gpt-4o-mini', { baseURL: 'https://openrouter.ai/api/v1' }),
+				),
+			});
+
+			expect(result.success).toBe(true);
+			expect((result.warnings ?? []).join('\n')).not.toContain('chat_model_validation');
+		});
+
+		it('refuses a new chat model that the connected credential cannot reach', async () => {
+			const { context, result } = await build({
+				built: chatModelWorkflow(chatModelNode('gpt-5.4-mini')),
+				unavailableModel: 'gpt-5.4-mini',
+			});
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'chat_model_validation_failed' },
+			});
+			expect(result.errors?.some((e) => e.includes('"gpt-5.4-mini" isn\'t available'))).toBe(true);
+			expect(context.workflowService.createFromWorkflowJSON).not.toHaveBeenCalled();
+		});
+
+		it('saves an edit that changes only the temperature of an existing chat model', async () => {
+			const { context, result } = await build({
+				saved: chatModelWorkflow(chatModelNode('gpt-4o-mini')),
+				built: chatModelWorkflow(chatModelNode('gpt-4o-mini', { temperature: 0.9 })),
+				unavailableModel: 'gpt-4o-mini',
+			});
+
+			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+			expect(result.warnings?.some((w) => w.includes('pre-existing node'))).toBe(true);
+			expect(context.workflowService.updateFromWorkflowJSON).toHaveBeenCalled();
+		});
+
+		it('refuses an edit that switches an existing chat model to a model the credential cannot reach', async () => {
+			const { context, result } = await build({
+				saved: chatModelWorkflow(chatModelNode('gpt-5.4')),
+				built: chatModelWorkflow(chatModelNode('gpt-5.4-mini')),
+				unavailableModel: 'gpt-5.4-mini',
+			});
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'chat_model_validation_failed' },
+			});
+			expect(context.workflowService.updateFromWorkflowJSON).not.toHaveBeenCalled();
+		});
+
+		it('saves an edit when credential resolution attaches Gateway credits to an untouched chat model', async () => {
+			vi.mocked(resolveCredentials).mockImplementationOnce(async (json) => {
+				const model = json.nodes.find((n) => n.name === 'OpenAI Chat Model');
+				if (model)
+					model.credentials = {
+						openAiApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
+					};
+				return await Promise.resolve({
+					mockedNodeNames: [],
+					mockedCredentialTypes: [],
+					mockedCredentialsByNode: {},
+					heldForNewCredentialTypes: [],
+					resolvedCredentialsByNode: {},
+				});
+			});
+			const saved = chatModelWorkflow(chatModelNode('gpt-4o-mini'));
+			const built = structuredClone(saved);
+			built.nodes.push({
+				id: 'set-1',
+				name: 'Set',
+				type: 'n8n-nodes-base.set',
+				typeVersion: 3.4,
+				position: [200, 0],
+				parameters: {},
+			});
+
+			const { result } = await build({ saved, built, unavailableModel: 'gpt-4o-mini' });
+
+			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+		});
 	});
 
 	describe('saved HTTP Request node with generic header auth', () => {

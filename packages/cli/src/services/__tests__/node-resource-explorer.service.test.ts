@@ -444,6 +444,33 @@ describe('NodeResourceExplorerService', () => {
 			expect(result).toEqual([{ name: 'model', displayName: 'Model', currentValue: 'gpt-5.4' }]);
 		});
 
+		test.each([
+			['a bare id against a prefixed list', 'gemini-2.5-flash', 'models/gemini-2.5-flash'],
+			['a prefixed id against a bare list', 'models/gemini-2.5-flash', 'gemini-2.5-flash'],
+		])('matches %s, as the Gemini model list returns', async (_case, current, listed) => {
+			mockAiNode([modelLocator]);
+			mockAvailableModels([listed, 'models/gemini-3.5-flash']);
+
+			const result = await service.findUnavailableResourceLocatorValues(user, {
+				...openAiParams,
+				parameters: { model: current },
+			});
+
+			expect(result).toEqual([]);
+		});
+
+		test('reports a prefixed model id that the list does not contain', async () => {
+			mockAiNode([modelLocator]);
+			mockAvailableModels(['models/gemini-3.5-flash']);
+
+			const result = await service.findUnavailableResourceLocatorValues(user, {
+				...openAiParams,
+				parameters: { model: 'gemini-2.5-flash' },
+			});
+
+			expect(result).toHaveLength(1);
+		});
+
 		test('reports nothing when the current model is reachable', async () => {
 			mockAiNode([modelLocator]);
 			mockAvailableModels(['gpt-5-mini', 'gpt-4.1-mini']);

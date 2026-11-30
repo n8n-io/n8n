@@ -7,6 +7,7 @@ import {
 	buildChatModelFailureGuidance,
 	collectChatModelRecoveryContext,
 	collectChatModelRelatedNodeNames,
+	computeChatModelFindings,
 	computeChatModelValidationIssues,
 	computeUnavailableLocatorIssues,
 	extractChatModelParameter,
@@ -114,7 +115,7 @@ describe('chat-model-validation', () => {
 		expect(suggestions[0]).toBe('newer-model');
 	});
 
-	it('flags deprecated catalog models and temperature when the catalog forbids it', async () => {
+	it('reports deprecated catalog models as informational and temperature as an error', async () => {
 		getCachedCatalogMock.mockResolvedValue({
 			openai: {
 				id: 'openai',
@@ -150,16 +151,20 @@ describe('chat-model-validation', () => {
 			modelFetch: vi.fn<typeof fetch>(),
 			catalogFetch: vi.fn<typeof fetch>(),
 		};
-		const openAiIssues = await computeChatModelValidationIssues(context, {
+		const deprecatedNode = {
 			name: 'OpenAI Model',
 			type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
 			parameters: {
 				model: { __rl: true, mode: 'id', value: 'gpt-4o-mini' },
 			},
-		} as unknown as NodeJSON);
+		} as unknown as NodeJSON;
+		const openAiFindings = await computeChatModelFindings(context, deprecatedNode);
 		expect(getCachedCatalogMock).toHaveBeenCalledWith({ fetch: context.catalogFetch });
-		expect(openAiIssues.model?.[0]).toContain('deprecated');
-		expect(openAiIssues.model?.[0]).toContain('gpt-5-mini');
+		expect(openAiFindings).toEqual([
+			expect.objectContaining({ parameterPath: 'model', severity: 'informational' }),
+		]);
+		expect(openAiFindings[0].message).toContain('gpt-5-mini');
+		expect(await computeChatModelValidationIssues(context, deprecatedNode)).toEqual({});
 
 		const temperatureIssues = await computeChatModelValidationIssues(context, {
 			name: 'OpenAI Model',
@@ -171,14 +176,16 @@ describe('chat-model-validation', () => {
 		} as unknown as NodeJSON);
 		expect(temperatureIssues.options?.[0]).toContain('temperature');
 
-		const geminiIssues = await computeChatModelValidationIssues(context, {
+		const geminiFindings = await computeChatModelFindings(context, {
 			name: 'Gemini Model',
 			type: '@n8n/n8n-nodes-langchain.lmChatGoogleGemini',
 			parameters: {
 				modelName: 'models/gemini-2.5-flash',
 			},
 		} as unknown as NodeJSON);
-		expect(geminiIssues.modelName?.[0]).toContain('deprecated');
+		expect(geminiFindings).toEqual([
+			expect.objectContaining({ parameterPath: 'modelName', severity: 'informational' }),
+		]);
 	});
 
 	it('does not flag models that are merely absent from the catalog', async () => {

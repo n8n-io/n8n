@@ -53,6 +53,8 @@ export interface ModelInfo {
 	sdk?: string;
 	/** Release date in ISO date format when available from models.dev. */
 	releaseDate?: string;
+	/** Model family reported by models.dev (e.g. 'gpt-mini'). */
+	family?: string;
 	/** Lifecycle status reported by the catalog, such as alpha or beta. */
 	status?: string;
 	/** Whether the model supports reasoning / thinking, when reported by models.dev. */
@@ -88,6 +90,8 @@ export interface ProviderInfo {
 	 * can distinguish known-retired IDs (hard error) from merely-absent ones.
 	 */
 	deprecatedModelIds?: string[];
+	/** Model family of each deprecated model ID, when models.dev reports one. */
+	deprecatedModelFamilies?: Record<string, string>;
 }
 
 /** The full catalog of providers and their models. */
@@ -98,6 +102,7 @@ const modelsDevModelSchema = z.object({
 	name: z.string().min(1),
 	provider: z.object({ npm: z.string().optional() }).optional(),
 	release_date: z.string().optional(),
+	family: z.string().optional(),
 	reasoning: z.boolean().optional(),
 	temperature: z.boolean().optional(),
 	tool_call: z.boolean().optional(),
@@ -200,16 +205,22 @@ export async function fetchProviderCatalog(options: {
 		const providerId = toAgentProviderId(key);
 		const models: Record<string, ModelInfo> = {};
 		const deprecatedModelIds = new Set<string>(catalog[providerId]?.deprecatedModelIds);
+		const deprecatedModelFamilies: Record<string, string> = {
+			...catalog[providerId]?.deprecatedModelFamilies,
+		};
 		for (const [modelId, rawModel] of Object.entries(provider.models)) {
 			const modelResult = modelsDevModelSchema.safeParse(rawModel);
 			if (!modelResult.success) continue;
 			const model = modelResult.data;
-			// Deprecated models still 404 at call time when the provider retires
-			// them, so never offer them in `models` — but record the id so
-			// validation can flag known-retired picks as hard errors.
+			// Never offer deprecated models in `models`. Record the id and the
+			// family, so validation can warn about the model and name newer ones.
 			if (model.status === 'deprecated') {
 				deprecatedModelIds.add(modelId);
 				deprecatedModelIds.add(model.id);
+				if (model.family !== undefined) {
+					deprecatedModelFamilies[modelId] = model.family;
+					deprecatedModelFamilies[model.id] = model.family;
+				}
 				continue;
 			}
 			const sdk = model.provider?.npm ?? provider.npm;
@@ -218,6 +229,7 @@ export async function fetchProviderCatalog(options: {
 				name: model.name,
 				...(sdk !== undefined && { sdk }),
 				...(model.release_date !== undefined && { releaseDate: model.release_date }),
+				...(model.family !== undefined && { family: model.family }),
 				...(model.status !== undefined && { status: model.status }),
 				...(model.reasoning !== undefined && { reasoning: model.reasoning }),
 				...(model.temperature !== undefined && { temperature: model.temperature }),
@@ -252,6 +264,7 @@ export async function fetchProviderCatalog(options: {
 				...models,
 			},
 			deprecatedModelIds: Array.from(deprecatedModelIds),
+			deprecatedModelFamilies,
 		};
 	}
 

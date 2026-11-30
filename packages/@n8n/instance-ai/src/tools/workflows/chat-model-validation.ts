@@ -5,10 +5,12 @@ import {
 	type ChatModelFailureKind,
 } from '@n8n/ai-utilities/model-discovery';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+import { isRecord } from '@n8n/utils/is-record';
 import type { NodeJSON } from '@n8n/workflow-sdk';
 import { getChildNodes, NodeConnectionTypes, type IConnections } from 'n8n-workflow';
 
 import { N8N_CONNECT_DISPLAY_NAME, isAiGatewayManagedCredential } from './credential-utils';
+import type { ValidationWarning } from './workflow-validation-warnings';
 import type { InstanceAiContext } from '../../types';
 import { isChatModelNode, resolveChatModelCatalogEntry } from '../nodes/preferred-chat-model';
 
@@ -51,7 +53,7 @@ export function extractResourceLocatorValue(value: unknown): string | undefined 
 
 /** Chat-model nodes disagree on the parameter name: OpenAI/Anthropic use
  *  `model` (often an RLC), Gemini/Vertex use `modelName` (plain string). */
-const CHAT_MODEL_ID_PARAMETER_KEYS = ['model', 'modelName', 'modelId'] as const;
+export const CHAT_MODEL_ID_PARAMETER_KEYS = ['model', 'modelName', 'modelId'] as const;
 
 export function extractChatModelParameter(
 	parameters: Record<string, unknown>,
@@ -183,57 +185,93 @@ function lookupCatalogModel(
 	);
 }
 
-function isDeprecatedModelId(provider: ProviderInfo | undefined, modelId: string): boolean {
-	if (!provider?.deprecatedModelIds || provider.deprecatedModelIds.length === 0) return false;
-	const deprecatedSet = new Set(provider.deprecatedModelIds);
-	const normalized = normalizeChatModelId(modelId);
-	return (
-		deprecatedSet.has(modelId) ||
-		deprecatedSet.has(normalized) ||
-		deprecatedSet.has(stripSnapshotSuffix(modelId))
-	);
+/** A chat-model problem on one parameter. `informational` never blocks a save. */
+export interface ChatModelFinding {
+	parameterPath: string;
+	message: string;
+	severity: 'error' | 'informational';
 }
 
-function computeCatalogChatModelIssues(
+/** Candidate catalog keys for a node value: as stored, normalized, and without a snapshot suffix. */
+function catalogIdCandidates(modelId: string): string[] {
+	return [modelId, normalizeChatModelId(modelId), stripSnapshotSuffix(modelId)];
+}
+
+function isDeprecatedModelId(provider: ProviderInfo | undefined, modelId: string): boolean {
+	const deprecated = new Set(provider?.deprecatedModelIds ?? []);
+	return catalogIdCandidates(modelId).some((id) => deprecated.has(id));
+}
+
+/** Newest active models of the same family as a deprecated model, newest first. */
+function suggestSameFamilyModels(provider: ProviderInfo, modelId: string): string[] {
+	const families = provider.deprecatedModelFamilies ?? {};
+	const family = catalogIdCandidates(modelId)
+		.map((id) => families[id])
+		.find((value) => value !== undefined);
+	if (!family) return [];
+	return Object.values(provider.models)
+		.filter((model) => model.family === family)
+		.sort(compareByReleaseDateDesc)
+		.slice(0, MAX_REPLACEMENT_SUGGESTIONS)
+		.map((model) => model.id);
+}
+
+function deprecatedModelFinding(
+	parameterPath: string,
+	modelId: string,
+	provider: ProviderInfo | undefined,
+): ChatModelFinding {
+	const sameFamily = provider ? suggestSameFamilyModels(provider, modelId) : [];
+	const newer = sameFamily.length > 0 ? sameFamily : suggestReplacementModels(provider);
+	const newerText =
+		newer.length > 0 ? ` Newer models: ${newer.map((id) => `"${id}"`).join(', ')}.` : '';
+	return {
+		parameterPath,
+		severity: 'informational',
+		message:
+			`"${modelId}" is marked deprecated in the models.dev catalog. ` +
+			'The provider can still serve it, and the save is not blocked. ' +
+			`Keep it unless the user asks for a different model.${newerText}`,
+	};
+}
+
+/** A custom base URL points the node at another provider, so the catalog does not apply. */
+function hasCustomBaseUrl(parameters: Record<string, unknown>): boolean {
+	const options = parameters.options;
+	return isRecord(options) && typeof options.baseURL === 'string' && options.baseURL.trim() !== '';
+}
+
+function temperatureFindings(
+	provider: ProviderInfo | undefined,
+	modelId: string,
+	parameters: Record<string, unknown>,
+): ChatModelFinding[] {
+	const catalogModel = lookupCatalogModel(provider, modelId);
+	const options = isRecord(parameters.options) ? parameters.options : {};
+	if (catalogModel?.temperature !== false || typeof options.temperature !== 'number') return [];
+	return [
+		{
+			parameterPath: 'options.temperature',
+			severity: 'error',
+			message: `Model "${modelId}" does not accept temperature according to the live models.dev catalog. Remove options.temperature.`,
+		},
+	];
+}
+
+function computeCatalogChatModelFindings(
 	nodeType: string,
 	parameters: Record<string, unknown>,
 	catalog: ProviderCatalog | undefined,
-): Record<string, string[]> {
-	const issues: Record<string, string[]> = {};
-	if (!catalog) return issues;
-
+): ChatModelFinding[] {
 	const entry = resolveChatModelCatalogEntry(nodeType);
-	if (!entry) return issues;
-
 	const extracted = extractChatModelParameter(parameters);
-	if (!extracted) return issues;
+	if (!catalog || !entry || !extracted || hasCustomBaseUrl(parameters)) return [];
 
-	const { key, modelId } = extracted;
 	const provider = catalog[entry.modelsDevProviderId];
-	const suggestions = suggestReplacementModels(provider);
-
-	if (isDeprecatedModelId(provider, modelId)) {
-		issues[key] = [
-			`"${modelId}" is deprecated according to the live models.dev catalog and will fail at run time. ` +
-				formatReplacementGuidance(suggestions),
-		];
-		return issues;
+	if (isDeprecatedModelId(provider, extracted.modelId)) {
+		return [deprecatedModelFinding(extracted.key, extracted.modelId, provider)];
 	}
-
-	const catalogModel = lookupCatalogModel(provider, modelId);
-	if (!catalogModel) return issues;
-
-	const options =
-		typeof parameters.options === 'object' && parameters.options !== null
-			? (parameters.options as Record<string, unknown>)
-			: {};
-	if (catalogModel.temperature === false && typeof options.temperature === 'number') {
-		issues.options = [
-			`Model "${modelId}" does not accept temperature according to the live models.dev catalog. Remove options.temperature.`,
-		];
-	}
-
-	return issues;
+	return temperatureFindings(provider, extracted.modelId, parameters);
 }
 
 /**
@@ -298,41 +336,77 @@ function resolveStoredCredential(
 	return { id, name: typeof name === 'string' && name !== '' ? name : id };
 }
 
+async function computeUnavailableModelFindings(
+	context: InstanceAiContext,
+	node: NodeJSON,
+	parameters: Record<string, unknown>,
+): Promise<ChatModelFinding[]> {
+	const entry = resolveChatModelCatalogEntry(node.type);
+	const storedCredential = entry && resolveStoredCredential(node, entry.credentialType);
+	if (!entry || !storedCredential) return [];
+
+	const issues = await computeUnavailableLocatorIssues(
+		context,
+		node,
+		parameters,
+		node.typeVersion ?? 1,
+		entry.credentialType,
+		storedCredential,
+	);
+	return Object.entries(issues).flatMap(([parameterPath, messages]) =>
+		messages.map((message) => ({ parameterPath, message, severity: 'error' as const })),
+	);
+}
+
 /**
  * Catalog + credential-scoped checks for chat-model nodes. Used at validate
  * time and as a deterministic post-build backstop. No hardcoded model lists —
- * judgments come from models.dev and live provider lookups only.
+ * judgments come from models.dev and live provider lookups only. Only a model
+ * the connected credential cannot reach, or a parameter the model rejects,
+ * is an error. A model the catalog marks deprecated is informational.
  */
+export async function computeChatModelFindings(
+	context: InstanceAiContext,
+	node: NodeJSON,
+): Promise<ChatModelFinding[]> {
+	if (!isChatModelNode(node.type)) return [];
+
+	const parameters = (node.parameters ?? {}) as Record<string, unknown>;
+	const catalog = await loadCatalogWithTimeout(context.catalogFetch ?? context.modelFetch);
+	return [
+		...computeCatalogChatModelFindings(node.type, parameters, catalog),
+		...(await computeUnavailableModelFindings(context, node, parameters)),
+	];
+}
+
+/** Blocking chat-model problems keyed by top-level parameter name, for node issues. */
 export async function computeChatModelValidationIssues(
 	context: InstanceAiContext,
 	node: NodeJSON,
 ): Promise<Record<string, string[]>> {
-	if (!isChatModelNode(node.type)) return {};
-
-	const typeVersion = node.typeVersion ?? 1;
-	const parameters = (node.parameters ?? {}) as Record<string, unknown>;
-	const catalog = await loadCatalogWithTimeout(context.catalogFetch ?? context.modelFetch);
-	const issues = computeCatalogChatModelIssues(node.type, parameters, catalog);
-
-	const entry = resolveChatModelCatalogEntry(node.type);
-	if (!entry) return issues;
-
-	const storedCredential = resolveStoredCredential(node, entry.credentialType);
-	if (storedCredential) {
-		const unavailableIssues = await computeUnavailableLocatorIssues(
-			context,
-			node,
-			parameters,
-			typeVersion,
-			entry.credentialType,
-			storedCredential,
-		);
-		for (const [key, messages] of Object.entries(unavailableIssues)) {
-			issues[key] = [...(issues[key] ?? []), ...messages];
-		}
+	const issues: Record<string, string[]> = {};
+	for (const finding of await computeChatModelFindings(context, node)) {
+		if (finding.severity !== 'error') continue;
+		const key = finding.parameterPath.split('.')[0];
+		issues[key] = [...(issues[key] ?? []), finding.message];
 	}
-
 	return issues;
+}
+
+/** Chat-model findings as build warnings, with the parameter path for the unchanged-node check. */
+export async function computeChatModelValidationWarnings(
+	context: InstanceAiContext,
+	node: NodeJSON,
+): Promise<ValidationWarning[]> {
+	if (!node.name || node.disabled) return [];
+	const nodeName = node.name;
+	return (await computeChatModelFindings(context, node)).map((finding) => ({
+		code: 'chat_model_validation',
+		message: `${nodeName}: ${finding.message}`,
+		nodeName,
+		parameterPath: finding.parameterPath,
+		severity: finding.severity,
+	}));
 }
 
 /** A chat-model node name plus the parent agent/chain nodes it feeds via `ai_languageModel`. */

@@ -486,7 +486,8 @@ export class NodeResourceExplorerService {
 			// (It also covers a credential that can reach no value of this kind at all,
 			// where reporting the parameter gives the caller nothing to act on.)
 			if (listing.options.length === 0) continue;
-			if (listing.options.some((o) => o.value === candidate.currentValue)) continue;
+			const currentValue = withoutModelsPrefix(candidate.currentValue);
+			if (listing.options.some((o) => withoutModelsPrefix(o.value) === currentValue)) continue;
 
 			unavailable.push({
 				name: candidate.name,
@@ -656,6 +657,13 @@ function staticIdentifier(value: string): string | undefined {
  * their defaults (n8n strips those on save) still resolve, and so hidden parameters are
  * dropped the same way execution drops them.
  */
+/** Google model lists return `models/<id>`, but nodes often store the bare id. */
+const MODELS_PREFIX = 'models/';
+
+function withoutModelsPrefix(value: string): string {
+	return value.startsWith(MODELS_PREFIX) ? value.slice(MODELS_PREFIX.length) : value;
+}
+
 function collectListBackedLocators(
 	nodeDescription: INodeTypeDescription,
 	parameters: Record<string, unknown>,

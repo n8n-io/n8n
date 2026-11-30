@@ -1107,7 +1107,7 @@ describe('validateWorkflowConfig', () => {
 	});
 
 	describe('chat model validation', () => {
-		it('flags deprecated catalog models before execution', async () => {
+		it('does not mark a model that the catalog marks deprecated as invalid', async () => {
 			getCachedCatalogMock.mockResolvedValueOnce({
 				google: {
 					id: 'google',
@@ -1141,8 +1141,8 @@ describe('validateWorkflowConfig', () => {
 
 			const result = await validateWorkflowConfig(context, { workflow: makeWorkflow([node]) });
 
-			expect(result.valid).toBe(false);
-			expect(result.summary.some((line) => line.includes('deprecated'))).toBe(true);
+			expect(result.valid).toBe(true);
+			expect(result.summary.some((line) => line.includes('deprecated'))).toBe(false);
 		});
 
 		it('honors ignoreIssues: ["chatModel"] to suppress chat model validation issues', async () => {
@@ -1156,6 +1156,7 @@ describe('validateWorkflowConfig', () => {
 							id: 'gemini-3-flash-preview',
 							name: 'Gemini 3 Flash Preview',
 							releaseDate: '2025-12-01',
+							temperature: false,
 							toolCall: true,
 						},
 					},
@@ -1173,7 +1174,8 @@ describe('validateWorkflowConfig', () => {
 				name: 'Gemini Model',
 				type: '@n8n/n8n-nodes-langchain.lmChatGoogleGemini',
 				parameters: {
-					model: { __rl: true, mode: 'id', value: 'models/gemini-2.5-flash' },
+					model: { __rl: true, mode: 'id', value: 'gemini-3-flash-preview' },
+					options: { temperature: 0.5 },
 				},
 			});
 

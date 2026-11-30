@@ -745,6 +745,8 @@ export const computeChangedNodeNames: typeof WorkflowNodeDiffMod.computeChangedN
 	lazyFunction(() => loadWorkflowNodeDiff().computeChangedNodeNames);
 export const computeChatModelValidationIssues: typeof ChatModelValidationMod.computeChatModelValidationIssues =
 	lazyFunction(() => loadChatModelValidation().computeChatModelValidationIssues);
+export const computeChatModelValidationWarnings: typeof ChatModelValidationMod.computeChatModelValidationWarnings =
+	lazyFunction(() => loadChatModelValidation().computeChatModelValidationWarnings);
 export const partitionWarnings: typeof WorkflowValidationWarningsMod.partitionWarnings =
 	lazyFunction(() => loadWorkflowValidationWarnings().partitionWarnings);
 export const planVerificationSimulation: typeof VerificationSimulationMod.planVerificationSimulation =

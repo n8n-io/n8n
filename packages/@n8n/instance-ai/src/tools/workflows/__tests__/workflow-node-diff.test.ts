@@ -657,58 +657,77 @@ describe('downgradeUnchangedNodeBlockers', () => {
 		]);
 	});
 
-	it('downgrades chat_model_validation on unchanged nodes and keeps it on changed nodes', () => {
-		const chatModelSaved = makeNode({
-			id: 'cm-1',
-			name: 'OpenAI Chat Model',
-			type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
-			parameters: { model: 'gpt-4o-mini' },
-		});
-		const chatModelBuilt = makeNode({
-			id: 'cm-1',
-			name: 'OpenAI Chat Model',
-			type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
-			parameters: { model: 'gpt-4o-mini' },
-		});
-		const saved = makeWorkflow([chatModelSaved]);
-		const built = makeWorkflow([chatModelBuilt]);
-
+	describe('chat_model_validation', () => {
+		const savedCredentials = { openAiApi: { id: 'cred-1', name: 'My OpenAI' } };
+		const chatModel = (
+			parameters: NodeJSON['parameters'],
+			credentials: NodeJSON['credentials'] = savedCredentials,
+		) =>
+			makeNode({
+				id: 'cm-1',
+				name: 'OpenAI Chat Model',
+				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+				parameters,
+				credentials,
+			});
+		const saved = makeWorkflow([chatModel({ model: 'gpt-4o-mini' })]);
 		const chatModelWarning: ValidationWarning = {
 			code: 'chat_model_validation',
-			message: 'OpenAI Chat Model: Model "gpt-4o-mini" is deprecated.',
+			message: 'OpenAI Chat Model: "gpt-4o-mini" isn\'t available with the connected credential.',
 			nodeName: 'OpenAI Chat Model',
+			parameterPath: 'model',
 			severity: 'error',
 		};
+		const severityFor = (built: WorkflowJSON, authored?: WorkflowJSON) =>
+			downgradeUnchangedNodeBlockers([chatModelWarning], built, saved, authored)[0].severity;
 
-		const unchangedResult = downgradeUnchangedNodeBlockers([chatModelWarning], built, saved);
-		expect(unchangedResult[0].severity).toBe('informational');
-		expect(unchangedResult[0].message).toContain('pre-existing node issue; not blocking this edit');
+		it('downgrades the finding on an unchanged node', () => {
+			const [result] = downgradeUnchangedNodeBlockers(
+				[chatModelWarning],
+				makeWorkflow([chatModel({ model: 'gpt-4o-mini' })]),
+				saved,
+			);
+			expect(result.severity).toBe('informational');
+			expect(result.message).toContain('pre-existing node issue; not blocking this edit');
+		});
 
-		const modifiedBuilt = makeWorkflow([
-			makeNode({
-				id: 'cm-1',
-				name: 'OpenAI Chat Model',
-				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
-				parameters: { model: 'gpt-4o-mini', options: { temperature: 0.7 } },
-			}),
-		]);
-		const modifiedResult = downgradeUnchangedNodeBlockers([chatModelWarning], modifiedBuilt, saved);
-		expect(modifiedResult[0].severity).toBe('error');
+		it('downgrades the finding when the edit changes another parameter of the node', () => {
+			const built = makeWorkflow([
+				chatModel({ model: 'gpt-4o-mini', options: { temperature: 0.7 } }),
+			]);
+			expect(severityFor(built)).toBe('informational');
+		});
 
-		const rewiredCredsBuilt = makeWorkflow([
-			makeNode({
-				id: 'cm-1',
-				name: 'OpenAI Chat Model',
-				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
-				parameters: { model: 'gpt-4o-mini' },
-				credentials: { openAiApi: { id: 'new-cred', name: 'New OpenAI' } },
-			}),
-		]);
-		const rewiredCredsResult = downgradeUnchangedNodeBlockers(
-			[chatModelWarning],
-			rewiredCredsBuilt,
-			saved,
-		);
-		expect(rewiredCredsResult[0].severity).toBe('error');
+		it('keeps the finding blocking when the edit changes the model', () => {
+			expect(severityFor(makeWorkflow([chatModel({ model: 'gpt-5.4-mini' })]))).toBe('error');
+		});
+
+		it('keeps the finding blocking when the edit changes the credential', () => {
+			const built = makeWorkflow([
+				chatModel({ model: 'gpt-4o-mini' }, { openAiApi: { id: 'new-cred', name: 'New OpenAI' } }),
+			]);
+			expect(severityFor(built, built)).toBe('error');
+		});
+
+		it('downgrades the finding when only credential resolution changed the credential', () => {
+			const authored = makeWorkflow([chatModel({ model: 'gpt-4o-mini' })]);
+			const built = makeWorkflow([
+				chatModel(
+					{ model: 'gpt-4o-mini' },
+					{ openAiApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true } },
+				),
+			]);
+			expect(severityFor(built, authored)).toBe('informational');
+		});
+
+		it('keeps the finding blocking without a parameter path', () => {
+			const built = makeWorkflow([chatModel({ model: 'gpt-4o-mini' })]);
+			const [result] = downgradeUnchangedNodeBlockers(
+				[{ ...chatModelWarning, parameterPath: undefined }],
+				built,
+				saved,
+			);
+			expect(result.severity).toBe('error');
+		});
 	});
 });

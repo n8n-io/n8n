@@ -22,6 +22,7 @@ import {
 } from '@n8n/workflow-sdk';
 import { isDeepStrictEqual } from 'node:util';
 
+import { CHAT_MODEL_ID_PARAMETER_KEYS } from './chat-model-validation';
 import type { ValidationWarning } from './workflow-validation-warnings';
 
 type NodeJSON = WorkflowJSON['nodes'][number];
@@ -208,11 +209,60 @@ function httpAuthentication(node: NodeJSON, parameterPath: string): unknown[] | 
 	];
 }
 
-/** Compare the cause of auth and missing-output findings, not unrelated node edits. */
+function valueAtPath(parameters: Record<string, unknown>, path: string): unknown {
+	let current: unknown = parameters;
+	for (const segment of path.split('.')) {
+		if (!isRecord(current)) return undefined;
+		current = current[segment];
+	}
+	return current;
+}
+
+/**
+ * Credentials count as unchanged when the builder kept the saved ones, even if
+ * credential resolution then attached others on its own.
+ */
+function builderCredentialsUnchanged(
+	node: NodeJSON,
+	saved: NodeJSON,
+	authored: NodeJSON | undefined,
+): boolean {
+	const savedCredentials = saved.credentials ?? {};
+	return (
+		isDeepStrictEqual(node.credentials ?? {}, savedCredentials) ||
+		(authored !== undefined && isDeepStrictEqual(authored.credentials ?? {}, savedCredentials))
+	);
+}
+
+/** A chat-model finding follows the model, the flagged parameter, and the credentials only. */
+function chatModelInputsUnchanged(
+	parameterPath: string | undefined,
+	node: NodeJSON,
+	saved: NodeJSON,
+	authored: NodeJSON | undefined,
+): boolean {
+	if (!parameterPath) return false;
+	const parameters = node.parameters ?? {};
+	const savedParameters = saved.parameters ?? {};
+	return (
+		[parameterPath, ...CHAT_MODEL_ID_PARAMETER_KEYS].every((path) =>
+			isDeepStrictEqual(valueAtPath(parameters, path), valueAtPath(savedParameters, path)),
+		) &&
+		builderCredentialsUnchanged(node, saved, authored) &&
+		(node.disabled ?? false) === (saved.disabled ?? false)
+	);
+}
+
+/**
+ * Compare the cause of auth and missing-output findings, not unrelated node edits.
+ * `authoredWorkflow` is the workflow as the builder wrote it, before credential
+ * resolution changed it.
+ */
 export function downgradeUnchangedNodeBlockers(
 	warnings: ValidationWarning[],
 	workflow: WorkflowJSON,
 	savedWorkflow: WorkflowJSON | undefined,
+	authoredWorkflow?: WorkflowJSON,
 ): ValidationWarning[] {
 	if (!savedWorkflow) return warnings;
 
@@ -220,6 +270,7 @@ export function downgradeUnchangedNodeBlockers(
 	const builtSignatures = connectionSignatures(workflow);
 	const savedSignatures = connectionSignatures(savedWorkflow);
 	const nodesByName = new Map((workflow.nodes ?? []).map((node) => [node.name, node]));
+	const authoredByName = new Map((authoredWorkflow?.nodes ?? []).map((node) => [node.name, node]));
 
 	return warnings.map((warning) => {
 		if (warning.severity === 'informational') return warning;
@@ -259,16 +310,21 @@ export function downgradeUnchangedNodeBlockers(
 				(builtSignatures.get(nodeKey(node)) ?? []).some((edge) => edge.startsWith('out main['))
 			)
 				return warning;
-		} else if (warning.code === 'INVALID_PARAMETER' || warning.code === 'chat_model_validation') {
+		} else if (warning.code === 'INVALID_PARAMETER') {
 			if (
 				!parametersUnchanged(node, saved) ||
 				!connectionsUnchanged(node, saved, builtSignatures, savedSignatures)
 			)
 				return warning;
+		} else if (warning.code === 'chat_model_validation') {
 			if (
-				warning.code === 'chat_model_validation' &&
-				(!isDeepStrictEqual(node.credentials ?? {}, saved.credentials ?? {}) ||
-					(node.disabled ?? false) !== (saved.disabled ?? false))
+				!chatModelInputsUnchanged(
+					warning.parameterPath,
+					node,
+					saved,
+					authoredByName.get(warning.nodeName),
+				) ||
+				wiredIntoFlow(node, saved, builtSignatures, savedSignatures)
 			)
 				return warning;
 		} else if (warning.code === 'PREFER_PREDEFINED_CREDENTIAL') {
