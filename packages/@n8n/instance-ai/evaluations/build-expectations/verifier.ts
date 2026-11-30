@@ -36,6 +36,10 @@ export interface BuildExpectationsInput {
 	/** Rendered agent/config-eval sections (each with a "(no … produced)" fallback), appended
 	 *  to the cached build context so outcome expectations can be judged against them. */
 	artifactContext?: string;
+	/** `agent-runtime` only: what this scenario's run did (tool calls, flags,
+	 *  last reply). Sent after the cached `artifactContext`, uncached, since it
+	 *  changes on every run. */
+	scenarioContext?: string;
 	/** What is judged. `build` (default): the builder's conversation and workflow.
 	 *  `agent-runtime`: a running n8n Agent (direct-mode cases). Its judge gets
 	 *  its own instructions, the Agent context, and the transcript; no workflow,
@@ -92,13 +96,15 @@ export async function verifyBuildExpectations(
 	return await judgeExpectations(messages, expectations);
 }
 
-/** The judge for a running Agent: the Agent context (stable across the run's
- *  scenarios, so cached), then the transcript and the expectations. */
+/** The judge for a running Agent: the Agent context (stable across the Agent's
+ *  scenarios, so cached), then this run's scenario context, the transcript, and
+ *  the expectations (uncached). */
 async function verifyAgentRuntimeExpectations(
 	expectations: string[],
 	build: BuildExpectationsInput,
 ): Promise<BuildExpectationResult[]> {
 	const conversation = [
+		...(build.scenarioContext ? [build.scenarioContext, ''] : []),
 		'## Conversation transcript',
 		'',
 		transcriptAsText(build.transcript),

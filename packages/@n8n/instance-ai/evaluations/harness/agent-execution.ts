@@ -398,11 +398,11 @@ async function gradeAgentExpectations(
 	transcript: TranscriptTurn[],
 	artifact: VerificationArtifact,
 ): Promise<AgentScenarioVerdict> {
-	const artifactContext = [artifact.workflowContext, artifact.scenarioContext].join('\n\n');
 	const expectations = units.map((unit) => unit.text);
 	const verdicts = await verifyBuildExpectations(expectations, {
 		transcript,
-		artifactContext,
+		artifactContext: artifact.workflowContext,
+		scenarioContext: artifact.scenarioContext,
 		subject: 'agent-runtime',
 	});
 	const results = units.map((unit, index) => keyedVerdict(unit, verdicts[index]));

@@ -394,5 +394,29 @@ describe('verifyBuildExpectations', () => {
 			expect(sent).not.toContain('ground truth');
 			expect(sent).not.toContain('(no run debug captured)');
 		});
+
+		it('caches only the stable Agent context, not the per-scenario run context', async () => {
+			const generate = judgeOk();
+
+			await verifyBuildExpectations(['quotes the price'], {
+				transcript: TRANSCRIPT,
+				artifactContext: '## Agent under test',
+				scenarioContext: '## Scenario run',
+				subject: 'agent-runtime',
+			});
+
+			const [messages] = generate.mock.calls[0] as [
+				Array<{ content: Array<{ text: string; providerOptions?: unknown }> }>,
+				unknown,
+			];
+			const [agentBlock, scenarioBlock] = messages[0].content;
+			expect(agentBlock).toEqual({
+				type: 'text',
+				text: '## Agent under test',
+				providerOptions: {},
+			});
+			expect(scenarioBlock.text).toContain('## Scenario run');
+			expect(scenarioBlock.providerOptions).toBeUndefined();
+		});
 	});
 });
