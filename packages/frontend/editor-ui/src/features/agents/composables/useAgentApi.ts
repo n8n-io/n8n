@@ -1,5 +1,8 @@
 import type { AgentTaskCancellationState } from '@n8n/api-types';
 import type {
+	AgentHitlChannelDescriptor,
+	AgentHitlOptionsPage,
+	AgentHitlOptionsQuery,
 	AgentPlanSnapshotDto,
 	AgentKnowledgeCollectionDto,
 	AgentApproval,
@@ -38,6 +41,7 @@ import type {
 	AgentSkillAvailability,
 	AgentsSettingsDto,
 	AgentSkillMutationResponse,
+	AgentSkillWorkflowAccessResponse,
 	AgentTaskConfig,
 	AgentTaskDto,
 	AgentIntegrationSettings,
@@ -899,6 +903,19 @@ export const createAgentSkill = async (
 	);
 };
 
+export const getAgentSkillWorkflowAccess = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	skillId: string,
+): Promise<AgentSkillWorkflowAccessResponse> => {
+	return await makeRestApiRequest<AgentSkillWorkflowAccessResponse>(
+		context,
+		'GET',
+		`/projects/${projectId}/agents/v2/${agentId}/skill-workflow-access/${skillId}`,
+	);
+};
+
 export const updateAgentSkill = async (
 	context: IRestApiContext,
 	projectId: string,
@@ -1321,6 +1338,31 @@ export const getAgentWriteLock = async (
 		`/projects/${projectId}/agents/v2/${agentId}/collaboration/write-lock`,
 	);
 };
+
+export async function getAgentHitlChannels(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentHitlChannelDescriptor[]> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/hitl/channels`,
+	);
+}
+export async function getAgentHitlChannelOptions(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	query: AgentHitlOptionsQuery,
+): Promise<AgentHitlOptionsPage> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/hitl/channel-options`,
+		query,
+	);
+}
 
 export const getAgentTaskCancellation = async (
 	context: IRestApiContext,

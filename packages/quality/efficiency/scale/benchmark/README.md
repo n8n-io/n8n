@@ -138,23 +138,24 @@ An n8n setup defines one n8n runtime configuration with Docker Compose. The setu
 | Setup | Description |
 | --- | --- |
 | `sqlite` | Single main with SQLite |
+| `sqlite-ledger` | The `sqlite` setup with the `execution-ledger` module on. Compare its results with `sqlite` to see the effect of the execution ledger |
 | `postgres` | Single main with PostgreSQL |
 | `postgres-native-evaluation` | The `postgres` setup with native expression evaluation on the `vm` engine. Compare its results with `postgres` to see the effect of native evaluation |
 | `scaling-single-main` | Queue mode with one main and two workers |
 | `scaling-multi-main` | Queue mode with two mains behind a load balancer and two workers. Needs an n8n license |
-| `engine-v2` | One main (control plane) and two engine v2 data planes behind a load balancer. Does not run task runners |
+| `scaling-multi-main-ledger` | The `scaling-multi-main` setup with the `execution-ledger` module on. Compare its results with `scaling-multi-main` to see the effect of the execution ledger. Needs an n8n license |
+| `engine-v2` | One main (control plane) and two engine v2 data planes behind a load balancer |
 
-All setups except `engine-v2` run task runners in external mode.
+All setups run task runners in external mode. In the `engine-v2` setup, each engine has its own runners container.
 
 ### Engine v2 setup
 
-The `engine-v2` setup runs the main in remote engine mode. The main sends the executions to two `n8n engine` containers through an nginx load balancer. The engines keep their data in the `n8n_engine` database on the same PostgreSQL server as the main. The main and the engines share one binary data directory.
+The `engine-v2` setup runs the main in remote engine mode. The main sends the executions to two `n8n engine` containers through an nginx load balancer. The engines keep their data in the `n8n_engine` database on the same PostgreSQL server as the main. The main and the engines share one binary data directory. Each engine runs a task broker, and a runners container connects to it to run the JS and Python Code nodes.
 
 The setup tells the benchmark CLI to:
 
 - Set `settings.engineType` to `v2` on every imported workflow (`BENCHMARK_ENGINE_TYPE=v2`).
-- Skip the scenarios that do not list `v2` in `supportedEngines` in their manifest. Engine v2 cannot run these scenarios yet:
-  - `js-code-node` and `py-code-node`: the engine does not run task runners.
+- Skip the scenarios that do not list `v2` in `supportedEngines` in their manifest.
 
 Each scenario manifest must set `supportedEngines`. If a scenario does not list `v2`, the engine-v2 benchmark skips it; add `v2` only after you confirm that engine v2 runs all of its workflows.
 

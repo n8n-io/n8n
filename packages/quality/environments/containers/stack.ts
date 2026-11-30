@@ -25,7 +25,8 @@ import {
 	type N8NInstancesResult,
 	type N8NStartupDiagnostics,
 } from './services/n8n';
-import type { PostgresHelper } from './services/postgres';
+import { resolvePostgresTlsOptions, type PostgresHelper } from './services/postgres';
+import { resolveRedisAclOptions, resolveRedisTlsOptions } from './services/redis';
 import { assertCompatibleRedisServices } from './services/redis-cluster';
 import { helperFactories, services } from './services/registry';
 import type { TaskRunnerResult } from './services/task-runner';
@@ -196,13 +197,72 @@ function normalizePathPrefix(value: string): string {
 	return `${prefix}/`;
 }
 
+export function assertCompatibleStackTlsOptions(
+	config: Pick<
+		StackConfig,
+		| 'postgres'
+		| 'postgresTls'
+		| 'redisTls'
+		| 'redisAcl'
+		| 'services'
+		| 'engine'
+		| 'external'
+		| 'env'
+	>,
+): void {
+	const enabledServices = config.services ?? [];
+	const postgresTls = resolvePostgresTlsOptions(config.postgresTls);
+	const redisTls = resolveRedisTlsOptions(config.redisTls);
+	const redisAcl = resolveRedisAclOptions(config.redisAcl);
+
+	if (config.postgres === false && postgresTls) {
+		throw new Error('Cannot enable postgresTls when postgres is set to false');
+	}
+
+	if (postgresTls?.requireTls && enabledServices.includes('postgresExporter')) {
+		throw new Error(
+			'Cannot enable "postgresExporter" when postgresTls requires TLS (postgres-exporter connects with sslmode=disable)',
+		);
+	}
+
+	if (
+		postgresTls?.requireTls &&
+		config.engine === 'in-process' &&
+		!config.env?.N8N_ENGINE_DATABASE_URL?.trim()
+	) {
+		throw new Error(
+			'Cannot enable engine "in-process" when postgresTls requires TLS without a caller-supplied env.N8N_ENGINE_DATABASE_URL (the default engine database URL does not configure TLS)',
+		);
+	}
+
+	if (enabledServices.includes('redisCluster') && (redisTls || redisAcl)) {
+		throw new Error(
+			'Cannot configure standalone Redis TLS or ACL options together with "redisCluster"',
+		);
+	}
+
+	if (redisTls && enabledServices.includes('keycloak')) {
+		throw new Error(
+			'Cannot enable redisTls together with "keycloak" (both services configure NODE_EXTRA_CA_CERTS)',
+		);
+	}
+
+	if (config.external && redisTls) {
+		throw new Error(
+			'Cannot enable redisTls in external mode (Node reads NODE_EXTRA_CA_CERTS only at process startup)',
+		);
+	}
+}
+
 export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> {
 	const {
 		mains = 1,
 		workers = 0,
 		webhooks = 0,
 		postgres: usePostgresConfig = false,
+		postgresTls,
 		engine,
+		splitEngineRoles,
 		sharedStorage,
 		env = {},
 		unsetEnv,
@@ -227,6 +287,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 	}
 
 	assertCompatibleRedisServices(enabledServices);
+	assertCompatibleStackTlsOptions(config);
 
 	const log = createElapsedLogger('stack');
 
@@ -234,9 +295,13 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 		config.pathPrefix === undefined ? undefined : normalizePathPrefix(config.pathPrefix);
 	const isQueueMode = mains > 1 || workers > 0 || webhooks > 0;
 	const needsLoadBalancer = mains > 1 || webhooks > 0 || pathPrefix !== undefined;
-	const usePostgres = usePostgresConfig || isQueueMode || enabledServices.includes('keycloak');
+	const usePostgres =
+		usePostgresConfig ||
+		Boolean(postgresTls) ||
+		isQueueMode ||
+		enabledServices.includes('keycloak');
 
-	assertEngineSupported({ engine, mains, workers, webhooks, usePostgres });
+	assertEngineSupported({ engine, splitEngineRoles, mains, workers, webhooks, usePostgres });
 
 	const uniqueProjectName = projectName ?? `n8n-stack-${Math.random().toString(36).substring(7)}`;
 	// Derived from the project name, not random, so a rerun with the same name
@@ -476,6 +541,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 				unsetEnv,
 				usePostgres,
 				engine,
+				splitEngineRoles,
 				engineAuthSecret,
 				engineTlsFiles,
 				baseUrl: needsLoadBalancer ? undefined : baseUrl,
@@ -728,8 +794,8 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 						engine,
 						engineAuthSecret,
 						engineTlsFiles,
-						// The engine container is not replaced: it keeps running against the
-						// new main.
+						// The engine containers are not replaced: they keep running against
+						// the new main.
 						reuseEngine: true,
 						baseUrl,
 						// The same host port keeps `baseUrl` valid across the swap.
