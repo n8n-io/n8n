@@ -32,12 +32,10 @@ import {
 	searchGoogleProjects,
 } from '@utils/google-vertex';
 
-const THINKING_LEVELS = ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH', 'MAX'];
-
-// LangChain types the level as LOW | MEDIUM | HIGH. It forwards other strings as is,
-// and the Vertex API accepts the other levels.
+// The Vertex API decides which levels a model accepts, so n8n only checks the format.
+// LangChain types the level as LOW | MEDIUM | HIGH, but it forwards other values as is.
 function isThinkingLevel(value: string): value is NonNullable<ChatVertexAIInput['thinkingLevel']> {
-	return THINKING_LEVELS.includes(value);
+	return /^[A-Z_]+$/.test(value);
 }
 
 function errorDescriptionMapper(error: NodeError) {
@@ -227,7 +225,7 @@ export class LmChatGoogleVertex implements INodeType {
 				if (!isThinkingLevel(level)) {
 					throw new NodeOperationError(
 						this.getNode(),
-						`Unknown thinking level "${options.thinkingLevel}". Use one of: ${THINKING_LEVELS.map((l) => l.toLowerCase()).join(', ')}.`,
+						`Invalid thinking level "${options.thinkingLevel}". Use a level name such as low, medium or high.`,
 					);
 				}
 				modelConfig.thinkingLevel = level;

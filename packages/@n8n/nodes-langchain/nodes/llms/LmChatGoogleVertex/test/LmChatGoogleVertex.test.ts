@@ -302,9 +302,15 @@ describe('LmChatGoogleVertex - Thinking Budget', () => {
 			expect(callArgs).not.toHaveProperty('thinkingBudget');
 		});
 
-		it('should reject an unknown level', async () => {
-			await expect(supplyWithOptions({ thinkingLevel: 'ultra' })).rejects.toThrow(
-				'Unknown thinking level "ultra"',
+		it('should pass a level that is not in the list to the API', async () => {
+			const callArgs = await supplyWithOptions({ thinkingLevel: 'ultra' });
+
+			expect(callArgs).toHaveProperty('thinkingLevel', 'ULTRA');
+		});
+
+		it('should reject a level with characters that are not letters', async () => {
+			await expect(supplyWithOptions({ thinkingLevel: 'hi gh' })).rejects.toThrow(
+				'Invalid thinking level "hi gh"',
 			);
 			expect(MockedChatVertexAI).not.toHaveBeenCalled();
 		});
