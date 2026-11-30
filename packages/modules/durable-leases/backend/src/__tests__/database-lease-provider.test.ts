@@ -49,7 +49,7 @@ describe('DatabaseLeaseProvider', () => {
 		sessions.renewLive.mockResolvedValue(true);
 		sessions.deleteSession.mockResolvedValue();
 		leases = mock<LeaseRepository>();
-		leases.existsClaimable.mockResolvedValue(false);
+		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
 		provider = new DatabaseLeaseProvider({
 			config,
 			kinds,
@@ -208,8 +208,8 @@ describe('DatabaseLeaseProvider', () => {
 		await vi.advanceTimersByTimeAsync(2000 * 1.2);
 
 		const [inserted] = insertedSessions();
-		expect(leases.existsClaimable).toHaveBeenCalledWith(
-			expect.objectContaining({ leaseKind: 'test-kind', ownSessionId: inserted.id }),
+		expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledWith(
+			expect.objectContaining({ leaseKind: 'test-kind', claimingSessionId: inserted.id }),
 			{},
 		);
 	});
@@ -225,7 +225,7 @@ describe('DatabaseLeaseProvider', () => {
 		await provider.stop();
 
 		expect(stopClaimer).toHaveBeenCalledTimes(1);
-		expect(leases.existsClaimable).not.toHaveBeenCalled();
+		expect(leases.hasClaimableWithoutLocking).not.toHaveBeenCalled();
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
