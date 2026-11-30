@@ -234,6 +234,15 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		// not a build failure (helper workflows are its tools) — mirrors the direct loop.
 		const agentRef = findAgentArtifactRef(build.artifactRefs);
 		const agentRunnable = agentRef !== undefined && build.transcript !== undefined;
+		// Recorded on every row of a seeded Agent, including those not run or not scored.
+		const modelResolution = agentRef
+			? seededAgentResolution(
+					agentModelResolutionsByFileSlug?.get(inputs.testCaseFile),
+					build.createdAgentIds,
+					agentRef.id,
+				)
+			: undefined;
+		const modelResolutionFields = modelResolution ? { modelResolution } : {};
 
 		// Stashed at build time with a `.catch` attached, so awaiting never rejects.
 		// Awaited only after each branch's own work is done, keeping the judge off
@@ -275,6 +284,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 				...(agentRef ? { agentId: agentRef.id } : {}),
 				...(capturedAgent ? { agentContext: capturedAgent.rendered } : {}),
 				...(capturedAgent?.artifact ? { agentArtifact: capturedAgent.artifact } : {}),
+				...modelResolutionFields,
 				passed: false,
 				// A missing premise is not graded, so it stays out of the pass rate. A counted
 				// fault fails the run, but as framework_issue, not in the builder's baseline.
@@ -310,6 +320,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 				...(agentRef ? { agentId: agentRef.id } : {}),
 				...(capturedAgent ? { agentContext: capturedAgent.rendered } : {}),
 				...(capturedAgent?.artifact ? { agentArtifact: capturedAgent.artifact } : {}),
+				...modelResolutionFields,
 				passed: outcome.passed,
 				score: outcome.score,
 				reasoning: outcome.reasoning,
@@ -381,14 +392,9 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		if (agentRunnable && agentRef) {
 			const capturedAgent = await agentContextByKey.get(cacheKey);
 			const agentContext = capturedAgent?.rendered ?? '(agent configuration could not be fetched)';
-			const modelResolution = seededAgentResolution(
-				agentModelResolutionsByFileSlug?.get(inputs.testCaseFile),
-				build.createdAgentIds,
-				agentRef.id,
-			);
 			const agentArtifactFields = {
 				...(capturedAgent?.artifact ? { agentArtifact: capturedAgent.artifact } : {}),
-				...(modelResolution ? { modelResolution } : {}),
+				...modelResolutionFields,
 			};
 			const testCase = testCaseByFileSlug.get(inputs.testCaseFile);
 			// An Agent that cannot run throws before its first model turn; running it

@@ -702,6 +702,8 @@ describe('createCasePipeline', () => {
 			model: string;
 			subAgents?: object;
 			resolutions?: AgentModelResolution[];
+			build?: object;
+			scenarioName?: string;
 		}) => {
 			const lane = makeLane();
 			vi.mocked(lane.tracedExecuteAgent).mockResolvedValue({
@@ -716,6 +718,7 @@ describe('createCasePipeline', () => {
 				transcript: [] as never,
 				artifactRefs: [{ type: 'agent', id: 'agent-1' }] as never,
 				createdAgentIds: opts.createdAgentIds,
+				...opts.build,
 			});
 			const orchestrator = makeOrchestrator({ build, lane, buildDurationMs: 3 });
 			const artifact = {
@@ -734,7 +737,10 @@ describe('createCasePipeline', () => {
 						: {}),
 				}),
 			);
-			return { output: await pipeline.runRow(rowInputs('happy-path')), lane };
+			return {
+				output: await pipeline.runRow(rowInputs(opts.scenarioName ?? 'happy-path')),
+				lane,
+			};
 		};
 
 		it('is not run, and the red is the framework_issue', async () => {
@@ -828,6 +834,32 @@ describe('createCasePipeline', () => {
 			});
 
 			expect(lane.tracedExecuteAgent).toHaveBeenCalledTimes(1);
+			expect(output.modelResolution).toEqual(resolution);
+		});
+
+		it.each([
+			['a harness fault', { build: { priorRunFailed: 'seedWf1: fetch failed' } }],
+			['a build-only row', { scenarioName: BUILD_ONLY_SCENARIO_NAME }],
+		])('records the model resolution on %s', async (_, opts) => {
+			const resolution: AgentModelResolution = {
+				modelResolution: 'direct',
+				originalModel: 'anthropic/claude-sonnet-5-5',
+				actualModel: 'anthropic/claude-sonnet-5-5',
+				slots: [],
+				droppedOptions: [],
+				credentialTypes: ['anthropicApi'],
+				embeddings: 'none',
+				tags: [],
+			};
+
+			const { output } = await runWith({
+				testCase: seededCase([{ type: 'anthropicApi', realModelKey: true }]),
+				createdAgentIds: ['agent-1'],
+				model: 'anthropic/claude-sonnet-5-5',
+				resolutions: [resolution],
+				...opts,
+			});
+
 			expect(output.modelResolution).toEqual(resolution);
 		});
 
