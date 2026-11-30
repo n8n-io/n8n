@@ -1011,19 +1011,23 @@ export class ExecutionPersistence {
 		conditions: UpdateExecutionConditions | undefined,
 		gate: boolean,
 	): Promise<ExecutionOutcomeSaveResult> {
-		const where = this.buildEntityWhereCondition(executionId, conditions);
-		const endingWhere = gate
-			? this.buildEndingWhereCondition(where, columns, conditions)
-			: undefined;
+		const endingStatuses = gate ? this.endingFromStatuses(columns, conditions) : undefined;
 
-		if (!endingWhere) {
-			const { affected } = await this.executionRepository.updateColumns(where, columns, ctx);
+		if (!endingStatuses) {
+			const affected = await this.executionRepository.writeExecutionColumns(
+				executionId,
+				columns,
+				conditions,
+				ctx,
+			);
 			return { updated: affected > 0, ended: false };
 		}
 
-		const { affected: endedRows } = await this.executionRepository.updateColumns(
-			endingWhere,
+		const endedRows = await this.executionRepository.writeEndingColumns(
+			executionId,
 			columns,
+			conditions,
+			endingStatuses,
 			ctx,
 		);
 		if (endedRows > 0) {
@@ -1035,25 +1039,30 @@ export class ExecutionPersistence {
 		// The required status is unfinished here, so the plain statement would match nothing too.
 		if (conditions?.requireStatus) return { updated: false, ended: false };
 
-		const { affected } = await this.executionRepository.updateColumns(where, columns, ctx);
+		const affected = await this.executionRepository.writeExecutionColumns(
+			executionId,
+			columns,
+			conditions,
+			ctx,
+		);
 		return { updated: affected > 0, ended: false };
 	}
 
-	private buildEndingWhereCondition(
-		where: FindOptionsWhere<ExecutionEntity>,
+	private endingFromStatuses(
 		columns: OutcomeColumns,
 		conditions: UpdateExecutionConditions | undefined,
-	): FindOptionsWhere<ExecutionEntity> | undefined {
+	): readonly ExecutionStatus[] | undefined {
 		if (!isTerminalExecutionStatus(columns.status)) return undefined;
 
 		const requiredStatus = conditions?.requireStatus;
-		if (requiredStatus) return isTerminalExecutionStatus(requiredStatus) ? undefined : where;
+		if (requiredStatus)
+			return isTerminalExecutionStatus(requiredStatus) ? undefined : [requiredStatus];
 
 		const requiredStatuses = conditions?.requireStatuses;
 		const unfinished = requiredStatuses
 			? requiredStatuses.filter((status) => !isTerminalExecutionStatus(status))
 			: UNFINISHED_EXECUTION_STATUSES;
-		return unfinished.length > 0 ? { ...where, status: In([...unfinished]) } : undefined;
+		return unfinished.length > 0 ? unfinished : undefined;
 	}
 
 	private async applyDataUpdate(

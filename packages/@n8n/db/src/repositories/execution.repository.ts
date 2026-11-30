@@ -23,7 +23,6 @@ import {
 	And,
 	Raw,
 } from '@n8n/typeorm';
-import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { DateUtils } from '@n8n/typeorm/util/DateUtils';
 import { stringify } from 'flatted';
 import chunk from 'lodash/chunk';
@@ -637,13 +636,55 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		}
 	}
 
-	async updateColumns(
-		where: FindOptionsWhere<ExecutionEntity>,
-		values: QueryDeepPartialEntity<ExecutionEntity>,
+	async writeExecutionColumns(
+		executionId: string,
+		columns: Partial<IExecutionResponse>,
+		conditions: UpdateExecutionConditions | undefined,
 		ctx: OperationContext,
-	): Promise<{ affected: number }> {
-		const result = await this.managerFor(ctx).update(ExecutionEntity, where, values);
-		return { affected: result.affected ?? 0 };
+	): Promise<number> {
+		const result = await this.managerFor(ctx).update(
+			ExecutionEntity,
+			this.buildColumnsWhere(executionId, conditions),
+			columns,
+		);
+		return result.affected ?? 0;
+	}
+
+	async writeEndingColumns(
+		executionId: string,
+		columns: Partial<IExecutionResponse>,
+		conditions: UpdateExecutionConditions | undefined,
+		fromStatuses: readonly ExecutionStatus[],
+		ctx: OperationContext,
+	): Promise<number> {
+		const result = await this.managerFor(ctx).update(
+			ExecutionEntity,
+			{ ...this.buildColumnsWhere(executionId, conditions), status: In([...fromStatuses]) },
+			columns,
+		);
+		return result.affected ?? 0;
+	}
+
+	private buildColumnsWhere(
+		executionId: string,
+		conditions: UpdateExecutionConditions | undefined,
+	): FindOptionsWhere<ExecutionEntity> {
+		const statusConstraintCount =
+			(conditions?.requireStatus !== undefined ? 1 : 0) +
+			(conditions?.requireStatuses !== undefined ? 1 : 0) +
+			(conditions?.requireNotCanceled ? 1 : 0);
+		if (statusConstraintCount > 1) {
+			throw new UnexpectedError('Only one `status` constraint can be applied per update');
+		}
+
+		const where: FindOptionsWhere<ExecutionEntity> = { id: executionId };
+		if (conditions?.requireWaitTill) where.waitTill = conditions.requireWaitTill;
+		if (conditions?.requireStatus) where.status = conditions.requireStatus;
+		if (conditions?.requireStatuses) where.status = In([...conditions.requireStatuses]);
+		// oxlint-disable-next-line typescript/no-deprecated
+		if (conditions?.requireNotFinished) where.finished = false;
+		if (conditions?.requireNotCanceled) where.status = Not('canceled');
+		return where;
 	}
 
 	async setRunning(executionId: string) {

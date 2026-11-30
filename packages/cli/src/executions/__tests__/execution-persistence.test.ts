@@ -12,17 +12,18 @@ import {
 import type { DatabaseConfig, ExecutionsConfig } from '@n8n/config';
 import {
 	ExecutionEntity,
+	ExecutionRepository,
 	In,
 	Not,
 	type CreateExecutionPayload,
 	type EntityManager,
-	type ExecutionRepository,
+	type IExecutionResponse,
 	type OperationContext,
 	type Transaction,
 	type TransactionRunner,
 	type TriggerEventKeyRepository,
 } from '@n8n/db';
-import { QueryFailedError } from '@n8n/typeorm';
+import { QueryFailedError, type FindOptionsWhere, type UpdateResult } from '@n8n/typeorm';
 import type { BinaryDataService, ErrorReporter, StorageConfig } from 'n8n-core';
 import type { IBinaryData, IRunExecutionData, IWorkflowBase } from 'n8n-workflow';
 import { createEmptyRunExecutionData } from 'n8n-workflow';
@@ -54,13 +55,32 @@ describe('ExecutionPersistence', () => {
 	const triggerEventKeyRepository = mock<TriggerEventKeyRepository>();
 	const txRunner = mock<TransactionRunner>();
 
+	const routeColumnWrites = (
+		update: (
+			where: FindOptionsWhere<ExecutionEntity>,
+			values: Partial<IExecutionResponse>,
+		) => Promise<UpdateResult | undefined>,
+	) => {
+		const real = Object.create(ExecutionRepository.prototype) as ExecutionRepository;
+		real.managerFor = (() => ({
+			update: async (
+				_entity: unknown,
+				where: FindOptionsWhere<ExecutionEntity>,
+				values: Partial<IExecutionResponse>,
+			) => await update(where, values),
+		})) as unknown as ExecutionRepository['managerFor'];
+		executionRepository.writeExecutionColumns.mockImplementation(
+			async (...args) => await real.writeExecutionColumns(...args),
+		);
+		executionRepository.writeEndingColumns.mockImplementation(
+			async (...args) => await real.writeEndingColumns(...args),
+		);
+	};
+
 	beforeEach(() => {
 		vi.clearAllMocks();
 		txRunner.run.mockImplementation(async (ctx, cb) => await cb(ctx));
-		executionRepository.updateColumns.mockImplementation(async (where, values) => {
-			const result = await executionRepository.update(where, values);
-			return { affected: result?.affected ?? 0 };
-		});
+		routeColumnWrites(async (where, values) => await executionRepository.update(where, values));
 	});
 
 	const workflowData = mock<IWorkflowBase>({
@@ -99,10 +119,7 @@ describe('ExecutionPersistence', () => {
 	const txCtx: OperationContext = { trx: mock<Transaction>() };
 
 	const createMockRunInTransaction = (tx: EntityManager) => {
-		executionRepository.updateColumns.mockImplementation(async (where, values) => {
-			const result = await tx.update(ExecutionEntity, where, values);
-			return { affected: result?.affected ?? 0 };
-		});
+		routeColumnWrites(async (where, values) => await tx.update(ExecutionEntity, where, values));
 		return vi
 			.fn()
 			.mockImplementation(
@@ -912,7 +929,7 @@ describe('ExecutionPersistence', () => {
 				expect(result).toEqual({ updated: false, ended: false });
 				expect(executionRepository.update).toHaveBeenCalledTimes(1);
 				expect(executionRepository.update).toHaveBeenCalledWith(
-					{ id: executionId, status: 'running' },
+					{ id: executionId, status: In(['running']) },
 					{ status: 'canceled' },
 				);
 			});
