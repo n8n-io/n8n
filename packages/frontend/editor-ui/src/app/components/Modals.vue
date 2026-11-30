@@ -54,6 +54,7 @@ import {
 } from '@/features/settings/users/users.constants';
 import { COMMUNITY_PLUS_ENROLLMENT_MODAL } from '@/features/settings/usage/usage.constants';
 import {
+	CREATE_FOLDER_MODAL_KEY,
 	DELETE_FOLDER_MODAL_KEY,
 	MOVE_FOLDER_MODAL_KEY,
 } from '@/features/core/folders/folders.constants';
@@ -67,8 +68,6 @@ import {
 	COMMUNITY_PACKAGE_CONFIRM_MODAL_KEY,
 	COMMUNITY_PACKAGE_INSTALL_MODAL_KEY,
 } from '@/features/settings/communityNodes/communityNodes.constants';
-import { API_KEY_CREATE_OR_EDIT_MODAL_KEY } from '@/features/settings/apiKeys/apiKeys.constants';
-import type { ApiKeyWithRawValue } from '@n8n/api-types';
 import ModalRoot from '@/app/components/ModalRoot.vue';
 import NpsSurvey from '@/app/components/NpsSurvey.vue';
 import type { WorkflowVersionFormModalData } from '@/features/workflows/workflowHistory/components/WorkflowVersionFormModal.vue';
@@ -80,9 +79,6 @@ import { lazyModalLoaders } from '@/app/modals/lazyModals';
 
 const AboutModal = defineAsyncComponent(lazyModalLoaders[ABOUT_MODAL_KEY]);
 const ActivationModal = defineAsyncComponent(lazyModalLoaders[WORKFLOW_ACTIVE_MODAL_KEY]);
-const ApiKeyCreateOrEditModal = defineAsyncComponent(
-	lazyModalLoaders[API_KEY_CREATE_OR_EDIT_MODAL_KEY],
-);
 const NewAssistantSessionModal = defineAsyncComponent(
 	lazyModalLoaders[NEW_ASSISTANT_SESSION_MODAL],
 );
@@ -95,6 +91,9 @@ const CommunityPackageManageConfirmModal = defineAsyncComponent(
 );
 const CommunityPlusEnrollmentModal = defineAsyncComponent(
 	lazyModalLoaders[COMMUNITY_PLUS_ENROLLMENT_MODAL],
+);
+const CreateFolderModal = defineAsyncComponent(
+	async () => await import('@/features/core/folders/components/CreateFolderModal.vue'),
 );
 const CredentialEdit = defineAsyncComponent(lazyModalLoaders[CREDENTIAL_EDIT_MODAL_KEY]);
 const CredentialsSelectModal = defineAsyncComponent(lazyModalLoaders[CREDENTIAL_SELECT_MODAL_KEY]);
@@ -186,29 +185,6 @@ const TrialIntroModal = defineAsyncComponent(lazyModalLoaders[TRIAL_INTRO_MODAL_
 		<ModalRoot :name="CREDENTIAL_EDIT_MODAL_KEY">
 			<template #default="{ modalName, activeId, mode }">
 				<CredentialEdit :modal-name="modalName" :mode="mode" :active-id="activeId" />
-			</template>
-		</ModalRoot>
-
-		<ModalRoot :name="API_KEY_CREATE_OR_EDIT_MODAL_KEY">
-			<template
-				#default="{
-					modalName,
-					data: { mode, activeId, rotatedApiKey },
-				}: {
-					modalName: string;
-					data: {
-						mode: 'new' | 'edit';
-						activeId: string;
-						rotatedApiKey?: ApiKeyWithRawValue | null;
-					};
-				}"
-			>
-				<ApiKeyCreateOrEditModal
-					:modal-name="modalName"
-					:mode="mode"
-					:active-id="activeId"
-					:rotated-api-key="rotatedApiKey"
-				/>
 			</template>
 		</ModalRoot>
 
@@ -389,11 +365,7 @@ const TrialIntroModal = defineAsyncComponent(lazyModalLoaders[TRIAL_INTRO_MODAL_
 		</ModalRoot>
 		<ModalRoot :name="PROJECT_MOVE_RESOURCE_MODAL">
 			<template #default="{ modalName, data }">
-				<ProjectMoveResourceModal
-					data-test-id="project-move-resource-modal"
-					:modal-name="modalName"
-					:data="data"
-				/>
+				<ProjectMoveResourceModal :modal-name="modalName" :data="data" />
 			</template>
 		</ModalRoot>
 		<ModalRoot :name="NEW_ASSISTANT_SESSION_MODAL">
@@ -405,6 +377,12 @@ const TrialIntroModal = defineAsyncComponent(lazyModalLoaders[TRIAL_INTRO_MODAL_
 		<ModalRoot :name="COMMUNITY_PLUS_ENROLLMENT_MODAL">
 			<template #default="{ modalName, data }">
 				<CommunityPlusEnrollmentModal :modal-name="modalName" :data="data" />
+			</template>
+		</ModalRoot>
+
+		<ModalRoot :name="CREATE_FOLDER_MODAL_KEY">
+			<template #default="{ modalName, data }">
+				<CreateFolderModal :modal-name="modalName" :data="data" />
 			</template>
 		</ModalRoot>
 

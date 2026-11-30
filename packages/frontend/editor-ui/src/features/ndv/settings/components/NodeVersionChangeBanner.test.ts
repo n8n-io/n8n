@@ -183,6 +183,22 @@ describe('NodeVersionChangeBanner', () => {
 		expect(queryByTestId('node-version-change-set-aside')).not.toBeInTheDocument();
 	});
 
+	it('leaves out an empty value that did not carry over', () => {
+		const { getByTestId } = renderBanner({
+			setAside: [
+				setAside[0],
+				{ name: 'attachments', path: ['attachments'], displayName: 'Attachments', value: [] },
+				{ name: 'note', path: ['note'], displayName: 'Note', value: '' },
+				{ name: 'retries', path: ['retries'], displayName: 'Retries', value: 0 },
+			],
+		});
+
+		const bucket = getByTestId('node-version-change-set-aside');
+		expect(bucket.querySelector('summary')).toHaveTextContent("2 values didn't carry over");
+		expect(bucket).not.toHaveTextContent('Attachments');
+		expect(bucket).toHaveTextContent('Retries');
+	});
+
 	it('shows no bucket when everything carried over', () => {
 		const { getByTestId } = renderBanner();
 
@@ -206,6 +222,20 @@ describe('NodeVersionChangeBanner', () => {
 		const banner = getByTestId('node-version-change-banner');
 		expect(banner).toHaveTextContent(RED_HEADLINE);
 		expect(banner).toHaveTextContent(CLOSING_LINE);
+	});
+
+	it('lists the fields that need attention', () => {
+		const { getByTestId } = renderBanner({}, { parameters: { token: '' } });
+
+		const bucket = getByTestId('node-version-change-needs-attention');
+		expect(bucket.querySelector('summary')).toHaveTextContent('1 field needs attention');
+		expect(rowTexts(bucket)).toEqual([['Token']]);
+	});
+
+	it('shows no fields that need attention when all parameters are set', () => {
+		const { queryByTestId } = renderBanner();
+
+		expect(queryByTestId('node-version-change-needs-attention')).not.toBeInTheDocument();
 	});
 
 	it('still asks for the highlighted parameters on a disabled node', () => {
