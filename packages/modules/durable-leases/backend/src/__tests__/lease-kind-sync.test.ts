@@ -628,6 +628,27 @@ describe('LeaseKindSync', () => {
 			await running;
 		});
 
+		it('ends a full sync stopped between rounds without another round or a warning', async () => {
+			source.pageDesired
+				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
+				.mockResolvedValueOnce({ specs: [spec('b')], nextCursor: undefined });
+			const running = sync.syncAll().then(
+				() => 'resolved',
+				() => 'rejected',
+			);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(kinds.takeSyncLock).toHaveBeenCalledTimes(1);
+
+			await sync.stop();
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(await running).toBe('rejected');
+			expect(kinds.takeSyncLock).toHaveBeenCalledTimes(1);
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+			expect(leases.findKeysAfter).not.toHaveBeenCalled();
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
 		it('rejects a full sync after stop', async () => {
 			await sync.stop();
 
