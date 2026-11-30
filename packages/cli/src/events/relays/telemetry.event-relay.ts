@@ -418,7 +418,6 @@ export class TelemetryEventRelay extends EventRelay {
 			'trusted-source-healthy': (event) => this.trustedSourceHealthy(event),
 			'trusted-source-first-authenticated': (event) => this.trustedSourceFirstAuthenticated(event),
 			'app-created': (event) => this.appCreated(event),
-			'app-visibility-changed': (event) => this.appVisibilityChanged(event),
 			'app-deleted': (event) => this.appDeleted(event),
 			'app-published': (event) => this.appPublished(event),
 			'app-unpublished': (event) => this.appUnpublished(event),
@@ -426,6 +425,15 @@ export class TelemetryEventRelay extends EventRelay {
 			'app-opened': (event) => this.appOpened(event),
 			'app-interacted': (event) => this.appInteracted(event),
 			'app-bindings-changed': (event) => this.appBindingsChanged(event),
+			'mcp-server-created': (event) => this.mcpServerCreated(event),
+			'mcp-server-deleted': (event) => this.mcpServerDeleted(event),
+			'mcp-server-tool-added': (event) => this.mcpServerToolAdded(event),
+			'mcp-server-tool-called': (event) => this.mcpServerToolCalled(event),
+			'mcp-server-connected': (event) => this.mcpServerConnected(event),
+			'mcp-server-person-blocked': (event) => this.mcpServerPersonBlocked(event),
+			'mcp-server-access-restored': (event) => this.mcpServerAccessRestored(event),
+			'mcp-server-share-viewed': (event) => this.mcpServerShareViewed(event),
+			'mcp-server-tool-drafted': (event) => this.mcpServerToolDrafted(event),
 		});
 	}
 
@@ -621,35 +629,172 @@ export class TelemetryEventRelay extends EventRelay {
 
 	// #endregion
 
+	// #region Custom MCP servers
+
+	private mcpServerCreated({
+		serverId,
+		projectId,
+		userId,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-created']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CREATED_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			project_id: projectId,
+			user_id: userId,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerDeleted({
+		serverId,
+		projectId,
+		userId,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-deleted']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_DELETED_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			project_id: projectId,
+			user_id: userId,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerToolAdded({
+		serverId,
+		userId,
+		source,
+		threadId,
+		toolKind,
+	}: RelayEventMap['mcp-server-tool-added']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_ADDED_TOOL_TO_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			user_id: userId,
+			source,
+			thread_id: threadId,
+			tool_kind: toolKind,
+		});
+	}
+
+	private mcpServerToolCalled({
+		serverId,
+		userId,
+		clientName,
+		toolKind,
+		status,
+		durationMs,
+	}: RelayEventMap['mcp-server-tool-called']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CALLED_CUSTOM_MCP_SERVER_TOOL, {
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			tool_kind: toolKind,
+			status,
+			duration_ms: durationMs,
+		});
+	}
+
+	private mcpServerConnected({
+		serverId,
+		userId,
+		clientName,
+	}: RelayEventMap['mcp-server-connected']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CONNECTED_TO_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+		});
+	}
+
+	private mcpServerPersonBlocked({
+		serverId,
+		userId,
+		blockedUserId,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-person-blocked']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_BLOCKED_PERSON_FROM_CUSTOM_MCP_SERVER,
+			{
+				server_id: serverId,
+				user_id: userId,
+				blocked_user_id: blockedUserId,
+				source,
+				thread_id: threadId,
+			},
+		);
+	}
+
+	private mcpServerAccessRestored({
+		serverId,
+		userId,
+		restoredUserId,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-access-restored']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_RESTORED_ACCESS_TO_CUSTOM_MCP_SERVER,
+			{
+				server_id: serverId,
+				user_id: userId,
+				restored_user_id: restoredUserId,
+				source,
+				thread_id: threadId,
+			},
+		);
+	}
+
+	private mcpServerShareViewed({
+		serverId,
+		userId,
+		canConnect,
+		result,
+	}: RelayEventMap['mcp-server-share-viewed']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_VIEWED_MCP_SERVER_SHARE_PAGE, {
+			server_id: serverId,
+			user_id: userId,
+			signed_in: userId !== undefined,
+			can_connect: canConnect,
+			result,
+		});
+	}
+
+	private mcpServerToolDrafted({
+		serverId,
+		userId,
+		source,
+		threadId,
+		field,
+		stage,
+		status,
+	}: RelayEventMap['mcp-server-tool-drafted']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_DRAFTED_TOOL_OF_CUSTOM_MCP_SERVER,
+			{
+				server_id: serverId,
+				user_id: userId,
+				source,
+				thread_id: threadId,
+				field,
+				stage,
+				status,
+			},
+		);
+	}
+
+	// #endregion
+
 	// #region Apps
 
-	private appCreated({
-		userId,
-		threadId,
-		appId,
-		projectId,
-		visibility,
-	}: RelayEventMap['app-created']) {
+	private appCreated({ userId, threadId, appId, projectId }: RelayEventMap['app-created']) {
 		this.telemetry.track(TELEMETRY_EVENT.APPS.USER_CREATED_APP, {
 			app_id: appId,
 			project_id: projectId,
 			user_id: userId,
 			thread_id: threadId,
-			visibility,
-		});
-	}
-
-	private appVisibilityChanged({
-		userId,
-		appId,
-		from,
-		to,
-	}: RelayEventMap['app-visibility-changed']) {
-		this.telemetry.track(TELEMETRY_EVENT.APPS.USER_CHANGED_APP_VISIBILITY, {
-			app_id: appId,
-			user_id: userId,
-			from,
-			to,
 		});
 	}
 
@@ -665,14 +810,12 @@ export class TelemetryEventRelay extends EventRelay {
 		userId,
 		appId,
 		versionId,
-		visibility,
 		isFirstPublish,
 	}: RelayEventMap['app-published']) {
 		this.telemetry.track(TELEMETRY_EVENT.APPS.USER_PUBLISHED_APP, {
 			app_id: appId,
 			version_id: versionId,
 			user_id: userId,
-			access_level: visibility,
 			is_first_publish: isFirstPublish,
 		});
 	}
@@ -875,6 +1018,7 @@ export class TelemetryEventRelay extends EventRelay {
 		rulesAfter,
 		shadowWarningCount,
 		notLoadedWarningCount,
+		origin,
 	}: RelayEventMap['node-type-policy-saved']) {
 		if (!isPolicyKind(kind)) return;
 
@@ -901,6 +1045,7 @@ export class TelemetryEventRelay extends EventRelay {
 				shadow_warning_count: shadowWarningCount,
 				not_loaded_warning_count: notLoadedWarningCount,
 				version: after.version,
+				origin: origin ?? 'save',
 			},
 		);
 	}
@@ -2033,6 +2178,17 @@ export class TelemetryEventRelay extends EventRelay {
 
 		if (userId) {
 			telemetryProperties.user_id = userId;
+		}
+
+		// Recorded when the execution was created, see `getExecutionOrigin`.
+		const caller = telemetryMetadata?.origin?.caller;
+		if (caller) {
+			telemetryProperties.execution_caller = caller;
+		}
+
+		const triggerNodeType = runData?.data.startData?.triggerNodeType;
+		if (triggerNodeType) {
+			telemetryProperties.trigger_node_type = triggerNodeType;
 		}
 
 		if (runData?.data.resultData.error?.message?.includes('canceled')) {

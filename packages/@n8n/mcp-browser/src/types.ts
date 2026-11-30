@@ -138,9 +138,6 @@ export interface Adapter {
 	wait(pageId: string, options: WaitOptions): Promise<number>;
 	waitForCompletion<T>(pageId: string, action: () => Promise<T>): Promise<T>;
 	// State
-	getCookies(pageId: string, url?: string): Promise<Cookie[]>;
-	setCookies(pageId: string, cookies: Cookie[]): Promise<void>;
-	clearCookies(pageId: string): Promise<void>;
 	getStorage(pageId: string, kind: 'local' | 'session'): Promise<Record<string, string>>;
 	setStorage(
 		pageId: string,
@@ -157,6 +154,13 @@ export interface Adapter {
 	getTargetId?(pageId: string): Promise<string | undefined>;
 	// Credential capture
 	getElementValue(pageId: string, target: ElementTarget): Promise<string>;
+	/**
+	 * Deletes the cookies and site storage of every site except `domain` and its subdomains. Closes
+	 * every page first, so call it only before the browser closes. Playwright adapter only.
+	 */
+	clearSiteDataExcept?(domain: string): Promise<void>;
+	/** Whether every page and frame loaded was on `domain`. Playwright adapter only. */
+	hasVisitedOnlySite?(domain: string): boolean;
 }
 
 export interface ConnectionState {
@@ -237,17 +241,6 @@ export interface NetworkEntry {
 	timestamp: number;
 }
 
-export interface Cookie {
-	name: string;
-	value: string;
-	domain?: string;
-	path?: string;
-	expires?: number;
-	httpOnly?: boolean;
-	secure?: boolean;
-	sameSite?: 'Strict' | 'Lax' | 'None';
-}
-
 // ---------------------------------------------------------------------------
 // Adapter option types
 // ---------------------------------------------------------------------------
@@ -279,7 +272,6 @@ export interface WaitOptions {
 	selector?: string;
 	url?: string;
 	loadState?: 'load' | 'domcontentloaded' | 'networkidle';
-	predicate?: string;
 	text?: string;
 	timeoutMs?: number;
 }

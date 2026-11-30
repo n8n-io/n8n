@@ -5,15 +5,9 @@ import {
 	CreateAppDto,
 	ListAppsQueryDto,
 	SetAppBindingsDto,
-	AI_ASSISTANT_AT_MENTIONS_FLAG,
-	CANVAS_NODE_CONTEXT_FLAG,
-	CREDENTIAL_DESCRIPTIONS_FLAG,
 	CONFIG_EVALUATIONS_FLAG,
 	CONFIG_EVALUATIONS_ENABLED_VARIANT,
-	INSTANCE_AI_FOLDER_EXPLORATION_ENABLED_VARIANT,
-	INSTANCE_AI_FOLDER_EXPLORATION_FLAG,
 	INSTANCE_AI_NODE_USAGE_FLAG,
-	INSTANCE_ACTIVITY_CONTEXT_FLAG,
 	TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE,
 	upsertEvaluationConfigSchema,
 	INSTANCE_AI_CONVERSATION_HISTORY_FLAG,
@@ -26,7 +20,6 @@ import {
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
-	ASSISTANT_SKILLS_FLAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 } from '@n8n/api-types';
 import type { AiGatewayConfigDto } from '@n8n/api-types';
@@ -42,6 +35,7 @@ import {
 	NodeTypesProxy,
 	PostHogClient,
 	TelemetryProxy,
+	WorkflowPublishGuardProxy,
 	WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
@@ -62,6 +56,7 @@ import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
 import { Container, Service } from '@n8n/di';
 import type {
 	InstanceAiAppService,
+	InstanceAiCustomMcpServerService,
 	InstanceAiContext,
 	InstanceAiConversationHistoryReader,
 	InstanceAiWorkflowService,
@@ -189,6 +184,7 @@ import {
 	UserError,
 } from '@n8n/errors';
 import { CredentialNotFoundError } from '@/errors/credential-not-found.error';
+import { WorkflowPublishBlockedError } from '@/errors/response-errors/workflow-publish-blocked.error';
 import { EvaluationConfigService } from '@/evaluation.ee/evaluation-config.service';
 import { LlmJudgeProviderRegistry } from '@/evaluation.ee/llm-judge-provider-registry';
 import { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
@@ -216,11 +212,12 @@ import {
 	type AgentCredentialProvider,
 } from './eval/scoped-credential-provider';
 import { InstanceAiBuilderDelegateAdapterService } from './instance-ai-builder-delegate.adapter';
+import { InstanceAiCustomMcpServersAdapterService } from './instance-ai-custom-mcp-servers.adapter';
 import { InstanceAiSkillsAdapterService } from './instance-ai-skills.adapter';
 import type { AssistantCredentialTestTarget } from './turn-setup/assistant-turn-overrides';
 import { DataTableRepository, DataTableService } from '@n8n/backend-module-data-table';
 
-import { SkillsGate, SkillSyncFlagGate } from '@/modules/skills';
+import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import {
 	MCP_REGISTRY_PACKAGE_NAME,
 	getMcpRegistryCredentialOptions,
@@ -267,6 +264,7 @@ import { WorkflowService } from '@/workflows/workflow.service';
 import { EnterpriseWorkflowService } from '@/workflows/workflow.service.ee';
 
 import { isAgentsAccessEnabled } from './agents-access';
+import { appNamespaceCandidates } from './app-namespace-candidates';
 import { extractResolvedNodeParameters } from './extract-resolved-node-parameters';
 import {
 	isEngineV2ExecutionUnsettled,
@@ -447,20 +445,21 @@ export interface InstanceAiFeatureFlags {
 	setupPanelVariant?: 'control' | 'variant';
 	/** Node-usage context surface: the `node-usage` action and the `nodeTypes` filter on `list`. */
 	nodeUsageEnabled: boolean;
-	/** Node attachments from either the canvas or Assistant mentions rollout. */
+	/** Node attachments from the canvas and from Assistant mentions. */
 	nodeContextEnabled: boolean;
-	/** Per-user folder-exploration gate, passed into `createContext`. Fails
-	 *  closed with every other gate: `getFeatureFlags` never throws, it
-	 *  returns `{}` on a PostHog outage. */
+	/** Folder attribution and folder scoping on the workflows list tool. */
 	folderExplorationEnabled: boolean;
 	credentialDescriptionsEnabled: boolean;
 	/** Approval modes: the Manual and Auto selector, and Auto for users without a saved choice. */
 	approvalModesEnabled: boolean;
-	/** Shared activity recording and retrieval use the same instance gate. */
+	/** The activity reader: its tool, the context block, and the skill about both. Off with the activity log. */
 	instanceContextEnabled: boolean;
 	assistantSkillsEnabled: boolean;
 	skillSourcesEnabled?: boolean;
+	workflowsInSkillsEnabled?: boolean;
 	preferencesNoteVariant?: string;
+	/** Custom MCP servers: only the variant `test` of the flag turns them on. */
+	customMcpServersEnabled: boolean;
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	/** Only the `variant` arm gets the reminder hand-off instructions. */
 	unpublishedWorkflowsReminderEnabled?: boolean;
@@ -618,6 +617,9 @@ export class InstanceAiAdapterService {
 			credentialDescriptionsEnabled?: boolean;
 			assistantSkillsEnabled?: boolean;
 			skillSourcesEnabled?: boolean;
+			/** Falsy → the custom MCP servers service and tool are not wired. */
+			customMcpServersEnabled?: boolean;
+			workflowsInSkillsEnabled?: boolean;
 			/** Host-resolved main model for the run. */
 			modelId?: ModelConfig;
 			/** Host-resolved utility model. Absent → utility calls use `modelId`. */
@@ -652,6 +654,8 @@ export class InstanceAiAdapterService {
 			credentialDescriptionsEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
+			customMcpServersEnabled,
+			workflowsInSkillsEnabled,
 			modelId,
 			utilityModelId,
 			onHelperUsage,
@@ -750,8 +754,12 @@ export class InstanceAiAdapterService {
 				user,
 				assistantSkillsEnabled === true,
 				skillSourcesEnabled,
+				workflowsInSkillsEnabled,
 			),
 			appService: this.createAppAdapter(user, projectId, threadId),
+			...(customMcpServersEnabled === true
+				? { customMcpServerService: this.createCustomMcpServerAdapter(user, projectId, threadId) }
+				: {}),
 			webResearchService: this.createWebResearchAdapter(user, searchProxyConfig),
 			workspaceService: this.createWorkspaceAdapter(user, projectId),
 			workflowTemplateService: this.createWorkflowTemplateAdapter(),
@@ -812,6 +820,7 @@ export class InstanceAiAdapterService {
 		user: User,
 		assistantSkillsEnabled: boolean,
 		skillSourcesEnabled?: boolean,
+		workflowsInSkillsEnabled?: boolean,
 	): InstanceAiSkillService | undefined {
 		try {
 			if (!Container.get(SkillsGate).isEnabled) return undefined;
@@ -819,6 +828,7 @@ export class InstanceAiAdapterService {
 				user,
 				assistantSkillsEnabled,
 				skillSourcesEnabled,
+				workflowsInSkillsEnabled,
 			);
 		} catch (error) {
 			this.logger.warn('Failed to resolve the skills adapter; skill tools disabled', {
@@ -864,23 +874,33 @@ export class InstanceAiAdapterService {
 		}
 	}
 
+	/**
+	 * Reads the flag for the instance, as the server routes do. So the tool is in the chat only
+	 * when its calls can work.
+	 */
+	private async isCustomMcpServersEnabled(): Promise<boolean> {
+		try {
+			if (!Container.get(ModuleRegistry).isActive('mcp-servers')) return false;
+			const { CustomMcpServersFlagGate } = await import('@n8n/backend-module-mcp-servers');
+			return await Container.get(CustomMcpServersFlagGate).isEnabled();
+		} catch {
+			return false;
+		}
+	}
+
 	/** Resolves experiment assignments. */
 	async resolveExperimentGates(user: User): Promise<InstanceAiFeatureFlags> {
 		let flags: Awaited<ReturnType<PostHogClient['getFeatureFlags']>> = {};
-		let instanceContextEnabled = false;
-		let assistantSkillsEnabled = false;
 		let skillSourcesEnabled = false;
+		let workflowsInSkillsEnabled = false;
 		try {
-			const postHog = Container.get(PostHogClient);
-			const [userFlags, instanceFlag, assistantSkillsFlag] = await Promise.allSettled([
-				postHog.getFeatureFlags(user),
-				postHog.getFeatureFlagForInstance(INSTANCE_ACTIVITY_CONTEXT_FLAG),
-				postHog.getFeatureFlagForInstance(ASSISTANT_SKILLS_FLAG),
+			const [userFlags, workflowsInSkillsFlag] = await Promise.allSettled([
+				Container.get(PostHogClient).getFeatureFlags(user),
+				(async () => await Container.get(WorkflowsInSkillsFlagGate).isEnabled())(),
 			]);
 			if (userFlags.status === 'fulfilled') flags = userFlags.value;
-			instanceContextEnabled = instanceFlag.status === 'fulfilled' && instanceFlag.value === true;
-			assistantSkillsEnabled =
-				assistantSkillsFlag.status === 'fulfilled' && assistantSkillsFlag.value === true;
+			workflowsInSkillsEnabled =
+				workflowsInSkillsFlag.status === 'fulfilled' && workflowsInSkillsFlag.value;
 			// Reuse the assignments already fetched for this turn.
 			skillSourcesEnabled = Container.get(SkillSyncFlagGate).isEnabledForFlags(flags);
 		} catch {
@@ -889,7 +909,7 @@ export class InstanceAiAdapterService {
 		const setupPanelVariant = flags[INSTANCE_AI_SETUP_PANEL_FLAG];
 		const preferencesNoteVariant = flags[INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG];
 		return {
-			credentialDescriptionsEnabled: flags[CREDENTIAL_DESCRIPTIONS_FLAG] === true,
+			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: flags[CONFIG_EVALUATIONS_FLAG] === CONFIG_EVALUATIONS_ENABLED_VARIANT,
 			conversationHistoryEnabled:
 				flags[INSTANCE_AI_CONVERSATION_HISTORY_FLAG] ===
@@ -904,15 +924,14 @@ export class InstanceAiAdapterService {
 				? { setupPanelVariant }
 				: {}),
 			nodeUsageEnabled: flags[INSTANCE_AI_NODE_USAGE_FLAG] === true,
-			nodeContextEnabled:
-				flags[CANVAS_NODE_CONTEXT_FLAG] === true || flags[AI_ASSISTANT_AT_MENTIONS_FLAG] === true,
-			folderExplorationEnabled:
-				flags[INSTANCE_AI_FOLDER_EXPLORATION_FLAG] ===
-				INSTANCE_AI_FOLDER_EXPLORATION_ENABLED_VARIANT,
+			nodeContextEnabled: true,
+			folderExplorationEnabled: true,
 			approvalModesEnabled: flags[INSTANCE_AI_APPROVAL_MODES_FLAG] === true,
-			instanceContextEnabled,
-			assistantSkillsEnabled,
+			customMcpServersEnabled: await this.isCustomMcpServersEnabled(),
+			instanceContextEnabled: this.globalConfig.activityLog.enabled,
+			assistantSkillsEnabled: true,
 			...(skillSourcesEnabled ? { skillSourcesEnabled } : {}),
+			...(workflowsInSkillsEnabled ? { workflowsInSkillsEnabled } : {}),
 			...(typeof preferencesNoteVariant === 'string' ? { preferencesNoteVariant } : {}),
 			// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 			...(flags[UNPUBLISHED_WORKFLOWS_REMINDER_FLAG] === 'variant'
@@ -1818,6 +1837,29 @@ export class InstanceAiAdapterService {
 				await notifyWorkflowUpdated(workflowId);
 
 				return { activeVersionId: wf.activeVersionId };
+			},
+
+			async getPublishReviewBlock(workflowId: string, versionId?: string) {
+				const workflow = await workflowFinderService.findWorkflowForUser(workflowId, user, [
+					'workflow:publish',
+				]);
+				if (!workflow) throw new WorkflowNotFoundError(workflowId);
+				// The publish refuses archived workflows with its own error, and they cannot go to review.
+				if (workflow.isArchived) return undefined;
+
+				const targetVersionId = versionId ?? workflow.versionId;
+				// Same as the publish: the live version goes live again without the review rules.
+				if (targetVersionId === workflow.activeVersionId) return undefined;
+
+				try {
+					await Container.get(WorkflowPublishGuardProxy).assertCanPublish(workflowId, {
+						versionId: targetVersionId,
+					});
+					return undefined;
+				} catch (error) {
+					if (error instanceof WorkflowPublishBlockedError) return error.details.reason;
+					throw error;
+				}
 			},
 
 			async unpublish(workflowId: string) {
@@ -3835,19 +3877,23 @@ export class InstanceAiAdapterService {
 		};
 
 		return {
-			createApp: async ({ name, namespace, visibility, id }) => {
+			createApp: async ({ name, namespace, id }) => {
 				const { apps } = await services('app:create');
-				try {
-					return await apps.createApp(
-						projectId,
-						CreateAppDto.parse({ name, namespace, visibility }),
-						{ id, actor },
-					);
-				} catch (error) {
-					// The namespace is the only unique field that the user picks.
-					if (error instanceof ConflictError) throw new AppNamespaceTakenError(namespace);
-					throw error;
+				// The user doesn't see the namespace on the plan card, so a taken
+				// namespace moves on to the next numbered one instead of failing.
+				for (const candidate of appNamespaceCandidates(namespace, apps.maxNamespaceLength())) {
+					try {
+						return await apps.createApp(
+							projectId,
+							CreateAppDto.parse({ name, namespace: candidate }),
+							{ id, actor },
+						);
+					} catch (error) {
+						// The namespace is the only unique field that the Assistant picks.
+						if (!(error instanceof ConflictError)) throw error;
+					}
 				}
+				throw new AppNamespaceTakenError(namespace);
 			},
 			listApps: async ({ name }) => {
 				const { apps } = await services('app:list');
@@ -3897,6 +3943,18 @@ export class InstanceAiAdapterService {
 				return await sources.exportSdk();
 			},
 		};
+	}
+
+	private createCustomMcpServerAdapter(
+		user: User,
+		projectId?: string,
+		threadId?: string,
+	): InstanceAiCustomMcpServerService | undefined {
+		const access = this.createProjectScopeHelpers(user, projectId);
+		return Container.get(InstanceAiCustomMcpServersAdapterService).createService(user, {
+			threadId,
+			access,
+		});
 	}
 
 	private createDataTableAdapter(user: User, boundProjectId?: string): InstanceAiDataTableService {

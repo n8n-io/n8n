@@ -44,6 +44,7 @@ import {
 	getProviderAttachmentCapabilities,
 	acceptedMimeTypesFromCapabilities,
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
+	AGENT_SAFE_TESTING_FLAG,
 	AGENT_SANDBOX_FILES_FLAG,
 } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -69,6 +70,9 @@ import {
 } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import { INTERACTION_EXTENSION_TOOL_NAME } from '@/features/ai/shared/agentsChat/constants';
 import AgentChatEmptyState from './AgentChatEmptyState.vue';
+import AgentNewTestRunButton from './AgentNewTestRunButton.vue';
+import AgentTestRunChangesNote from './AgentTestRunChangesNote.vue';
+import AgentTestRunToolsNotice from './AgentTestRunToolsNotice.vue';
 import type { ChatMessage, ChatMessageAttachment } from '@/features/ai/shared/agentsChat/types';
 import { resolveFileMimeType } from '@/app/utils/fileUtils';
 import { isFileAcceptedByAccept } from '@/features/ai/shared/utils/fileAccept';
@@ -102,8 +106,10 @@ import { useAgentChatTaskControls } from '../composables/useAgentChatTaskControl
 import {
 	getChatAttachmentUrl,
 	getSessionFiles,
+	resetAgentTestRun,
 	type AgentChatChannel,
 } from '../composables/useAgentApi';
+import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
 import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
 
@@ -189,6 +195,8 @@ const props = withDefaults(
 		disabled?: boolean;
 		/** Replaces the generic "Thinking" of the thinking blocks. The Assistant sets it. */
 		thinkingLabel?: string;
+		/** Replaces the generic "Session stopped" of a stopped turn. The Assistant sets it. */
+		stoppedLabel?: string;
 	}>(),
 	{
 		visible: true,
@@ -257,6 +265,7 @@ const emit = defineEmits<{
 			isFirstMessage: boolean;
 		},
 	];
+	'new-test-run': [];
 }>();
 
 defineSlots<{
@@ -323,6 +332,7 @@ const {
 	fatalError,
 	warnings,
 	loadHistory,
+	clearHistory,
 	sendMessage,
 	stopGenerating,
 	requestTaskStop,
@@ -1423,7 +1433,16 @@ function captureTarget(): () => boolean {
 		props.continueSessionId === target.continueSessionId;
 }
 
-async function submitDraft(text: string, files: File[]): Promise<SubmitResult> {
+function shouldClearSubmittedDraft(text: string, staleControlledDraft?: string): boolean {
+	if (inputText.value.trim() === text) return true;
+	return staleControlledDraft !== undefined && inputText.value === staleControlledDraft;
+}
+
+async function submitDraft(
+	text: string,
+	files: File[],
+	options: { staleControlledDraft?: string } = {},
+): Promise<SubmitResult> {
 	if (!text && files.length === 0) return 'rejected';
 	if (isSubmissionBlocked.value) return 'busy';
 	// Taken before any await, so a user send made while this hand-off runs cannot claim it.
@@ -1437,7 +1456,7 @@ async function submitDraft(text: string, files: File[]): Promise<SubmitResult> {
 	if (composerResume) {
 		const result = await resume(composerResume, () => {
 			if (!isCurrentTarget()) return;
-			if (inputText.value.trim() === text) inputText.value = '';
+			if (shouldClearSubmittedDraft(text, options.staleControlledDraft)) inputText.value = '';
 			consumeQueuedExternalMessage(text);
 			trackSentToN8nChat(hadNoMessagesBeforeSend);
 		});
@@ -1450,7 +1469,7 @@ async function submitDraft(text: string, files: File[]): Promise<SubmitResult> {
 		emitMessageSending({ text, files: [] });
 		const result = await cancelAndSteer(text, () => {
 			if (!isCurrentTarget()) return;
-			if (inputText.value.trim() === text) inputText.value = '';
+			if (shouldClearSubmittedDraft(text, options.staleControlledDraft)) inputText.value = '';
 			consumeQueuedExternalMessage(text);
 			trackSentToN8nChat(hadNoMessagesBeforeSend);
 		});
@@ -1461,6 +1480,7 @@ async function submitDraft(text: string, files: File[]): Promise<SubmitResult> {
 		text,
 		files,
 		fromComposer: true,
+		staleControlledDraft: options.staleControlledDraft,
 		handoffPreview: ownedHandoffPreview,
 		clientContext: ownedClientContext,
 	});
@@ -1474,6 +1494,8 @@ interface SendRequest {
 	 * send clears the composer. A host send leaves the composer to the user.
 	 */
 	fromComposer: boolean;
+	/** Controlled draft value before handoff, so an un-flushed `v-model` echo still clears. */
+	staleControlledDraft?: string;
 	/** The bubble a hand-off installed before it was sent. */
 	handoffPreview?: ChatMessage;
 	/** Sent with this message only, on top of the `clientContext` prop. */
@@ -1485,6 +1507,7 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 		text,
 		files,
 		fromComposer,
+		staleControlledDraft,
 		handoffPreview: ownedHandoffPreview,
 		clientContext: ownedClientContext,
 	} = request;
@@ -1539,7 +1562,7 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 			queueExpanded.value = false;
 			trackSentToN8nChat(hadNoMessagesBeforeSend);
 			if (!fromComposer) return;
-			if (inputText.value.trim() === text) inputText.value = '';
+			if (shouldClearSubmittedDraft(text, staleControlledDraft)) inputText.value = '';
 			attachedFiles.value = attachedFiles.value.filter((file) => !files.includes(file));
 			composerAttachments.value = composerAttachments.value.filter(
 				(attachment) => !sentAttachments.includes(attachment),
@@ -1636,11 +1659,17 @@ async function submitQueuedExternalMessage() {
 	// An empty text is still a send when files are staged with it.
 	if (message === undefined || submittingQueuedExternalMessage || isSubmissionBlocked.value) return;
 
+	const isCurrentTarget = captureTarget();
 	submittingQueuedExternalMessage = true;
 	let result: SubmitResult = 'rejected';
+	const wroteDraft = !handoffPreview;
+	const staleControlledDraft =
+		wroteDraft && props.inputDraft !== undefined ? inputText.value : undefined;
 	try {
-		inputText.value = message;
-		result = await onSubmit();
+		if (wroteDraft) inputText.value = message;
+		result = await submitDraft(message.trim(), [...attachedFiles.value], {
+			staleControlledDraft,
+		});
 	} finally {
 		submittingQueuedExternalMessage = false;
 	}
@@ -1653,6 +1682,9 @@ async function submitQueuedExternalMessage() {
 		firstMessagePreview.value = undefined;
 		// The files stay in the composer as the user's draft now.
 		externalAttachedFiles = [];
+		if (!wroteDraft && isCurrentTarget() && !inputText.value.trim()) {
+			inputText.value = message;
+		}
 	}
 	if (
 		queuedExternalMessage !== undefined &&
@@ -1761,6 +1793,72 @@ const showSessionFilesToggle = computed(
 	() =>
 		posthog.isFeatureEnabled(AGENT_SANDBOX_FILES_FLAG) === true && Boolean(props.continueSessionId),
 );
+
+const isSafeTestingEnabled = computed(
+	() => props.channel === 'chat' && posthog.isFeatureEnabled(AGENT_SAFE_TESTING_FLAG) === true,
+);
+const testRunConfigKey = computed(() => {
+	if (!isSafeTestingEnabled.value || !props.agentConfig) return '';
+	return JSON.stringify({
+		tools: props.agentConfig.tools ?? [],
+		mcpServers: props.agentConfig.mcpServers ?? [],
+		webSearch: props.agentConfig.config?.webSearch?.enabled ?? false,
+	});
+});
+const { tools: testRunTools, refresh: refreshTestRunTools } = useAgentTestRunTools({
+	projectId: toRef(props, 'projectId'),
+	agentId: toRef(props, 'agentId'),
+	enabled: isSafeTestingEnabled,
+	configKey: testRunConfigKey,
+});
+const isResettingTestRun = ref(false);
+let testRunResetRequest = 0;
+
+// A reset in flight on one chat must not keep the button busy on another.
+watch(
+	() => [props.projectId, props.agentId, props.continueSessionId],
+	() => {
+		testRunResetRequest++;
+		isResettingTestRun.value = false;
+	},
+);
+
+async function onNewTestRun() {
+	if (isResettingTestRun.value || isStreaming.value) return;
+	isResettingTestRun.value = true;
+	const request = ++testRunResetRequest;
+	// The panel can move to another chat while the request runs.
+	const target = {
+		projectId: props.projectId,
+		agentId: props.agentId,
+		sessionId: props.continueSessionId,
+	};
+	const isCurrentTarget = () =>
+		props.projectId === target.projectId &&
+		props.agentId === target.agentId &&
+		props.continueSessionId === target.sessionId;
+	try {
+		// A simulated world belongs to a chat session, so a chat without one has no world.
+		if (target.sessionId) {
+			await resetAgentTestRun(
+				rootStore.restApiContext,
+				target.projectId,
+				target.agentId,
+				target.sessionId,
+			);
+			if (!isCurrentTarget()) return;
+			emit('new-test-run');
+		} else {
+			await clearHistory();
+			if (!isCurrentTarget()) return;
+		}
+		void refreshTestRunTools();
+	} catch (error) {
+		if (isCurrentTarget()) toast.showError(error, locale.baseText('agents.testRun.reset.error'));
+	} finally {
+		if (request === testRunResetRequest) isResettingTestRun.value = false;
+	}
+}
 const sessionFilesOpen = ref(false);
 const sessionFiles = ref<AgentSessionFile[]>([]);
 const sessionFilesLoading = ref(false);
@@ -2150,7 +2248,14 @@ onBeforeUnmount(() => {
 								/>
 							</N8nTooltip>
 						</template>
-						<template v-if="$slots['composer-actions']" #right-actions>
+						<template v-if="$slots['composer-actions'] || isSafeTestingEnabled" #right-actions>
+							<AgentNewTestRunButton
+								v-if="isSafeTestingEnabled"
+								:require-confirmation="displayedMessages.length > 0"
+								:disabled="isStreaming"
+								:busy="isResettingTestRun"
+								@confirm="onNewTestRun"
+							/>
 							<slot name="composer-actions" />
 						</template>
 					</ChatInputBase>
@@ -2222,6 +2327,10 @@ onBeforeUnmount(() => {
 			<slot name="empty-state">
 				<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 			</slot>
+			<div v-if="isSafeTestingEnabled" :class="$style.testRunNotices">
+				<AgentTestRunToolsNotice v-if="testRunTools.length > 0" :tools="testRunTools" />
+				<AgentTestRunChangesNote />
+			</div>
 			<ReuseInput />
 		</template>
 		<N8nChatScrollArea
@@ -2244,6 +2353,10 @@ onBeforeUnmount(() => {
 				<slot name="empty-state">
 					<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 				</slot>
+				<div v-if="isSafeTestingEnabled" :class="$style.testRunNotices">
+					<AgentTestRunToolsNotice v-if="testRunTools.length > 0" :tools="testRunTools" />
+					<AgentTestRunChangesNote />
+				</div>
 			</template>
 			<AgentChatMessageList
 				v-else
@@ -2264,6 +2377,7 @@ onBeforeUnmount(() => {
 				:loading-older-messages="isLoadingOlderMessages"
 				:load-older-messages-failed="loadOlderMessagesFailed"
 				:thinking-label="props.thinkingLabel"
+				:stopped-label="props.stoppedLabel"
 				:task-trace-route="
 					continueSessionId && capabilities.traceLinks ? backgroundTraceRoute : undefined
 				"
@@ -2328,6 +2442,8 @@ onBeforeUnmount(() => {
 .scrollArea {
 	flex: 1;
 	min-height: 0;
+	// Centers the scroll button over the input, which a host panel can move.
+	--n8n-chat-scroll-area--x-offset--end: var(--agent-chat-reserved-end, 0);
 }
 
 .centeredEmpty {
@@ -2345,18 +2461,21 @@ onBeforeUnmount(() => {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
-	width: 100%;
+	// Same as the messages: centers in the space that a host panel leaves.
+	width: calc(100% - var(--agent-chat-reserved-end, 0px));
 	max-width: var(--agent-chat-max-width, 800px);
 	margin: 0 auto;
+	position: relative;
+	left: calc(var(--agent-chat-reserved-end, 0px) / -2);
 }
 
 .backgroundJobs {
 	min-width: 0;
 
-	--ai-activity-step--height: auto;
-	--ai-activity-step--min-height: var(--height--xl);
-	--ai-activity-step--padding: var(--spacing--xs) var(--spacing--sm);
-	--ai-activity-step--color: var(--text-color);
+	--n8n-ai-activity-step--height: auto;
+	--n8n-ai-activity-step--min-height: var(--height--xl);
+	--n8n-ai-activity-step--padding: var(--spacing--xs) var(--spacing--sm);
+	--n8n-ai-activity-step--color: var(--text-color);
 	background: var(--background--surface);
 	box-shadow: var(--shadow--outline), var(--shadow--xs);
 	border-radius: var(--radius--xs);
@@ -2522,5 +2641,16 @@ onBeforeUnmount(() => {
 }
 .attachmentGroup {
 	margin-block-start: calc(var(--spacing--4xs) * -1);
+}
+
+.testRunNotices {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--xs);
+	width: 100%;
+	max-width: 32rem;
+	margin: 0 auto var(--spacing--sm);
+	padding: 0 var(--spacing--sm);
+	box-sizing: border-box;
 }
 </style>
