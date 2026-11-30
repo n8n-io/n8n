@@ -1721,4 +1721,40 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 
 		return await this.find({ select: ['id'], where });
 	}
+
+	async findCursorBatch(params: {
+		afterTimestamp?: Date;
+		afterId?: string;
+		limit: number;
+	}): Promise<ExecutionEntity[]> {
+		const qb = this.createQueryBuilder('execution')
+			.select([
+				'execution.id',
+				'execution.workflowId',
+				'execution.mode',
+				'execution.status',
+				'execution.finished',
+				'execution.createdAt',
+				'execution.startedAt',
+				'execution.stoppedAt',
+			])
+			.orderBy('execution.createdAt', 'ASC')
+			.addOrderBy('execution.id', 'ASC')
+			.take(params.limit);
+
+		if (params.afterTimestamp) {
+			if (params.afterId) {
+				qb.where(
+					'(execution.createdAt > :afterTimestamp OR (execution.createdAt = :afterTimestamp AND execution.id > :afterId))',
+					{ afterTimestamp: params.afterTimestamp, afterId: params.afterId },
+				);
+			} else {
+				qb.where('execution.createdAt > :afterTimestamp', {
+					afterTimestamp: params.afterTimestamp,
+				});
+			}
+		}
+
+		return await qb.getMany();
+	}
 }

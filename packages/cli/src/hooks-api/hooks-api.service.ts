@@ -11,6 +11,7 @@ import { PublicHttpService } from './v1/public-http.service';
 import { PublicOwnershipService } from './v1/public-ownership.service';
 import { PublicWorkflowHooksService } from './v1/public-workflow-hooks.service';
 import { PublicWorkflowsService } from './v1/public-workflows.service';
+import { ExecutionCursorFeedStorageAdapter } from './v2/execution-cursor-feed-storage.adapter';
 import { PublicExecutionActionHooksService } from './v2/public-execution-action-hooks.service';
 import { PublicExecutionAdmissionHooksService } from './v2/public-execution-admission-hooks.service';
 import { PublicExecutionCursorFeedService } from './v2/public-execution-cursor-feed.service';
@@ -42,9 +43,14 @@ export class HooksApiService {
 		private readonly pushHooksV2: PublicExecutionPushHooksService,
 		private readonly actionHooksV2: PublicExecutionActionHooksService,
 		private readonly cursorFeedV2: PublicExecutionCursorFeedService,
+		private readonly cursorFeedStorage?: ExecutionCursorFeedStorageAdapter,
 	) {}
 
 	async register(): Promise<void> {
+		if (this.cursorFeedStorage && !this.cursorFeedV2.isConfigured) {
+			this.cursorFeedV2.configure(this.cursorFeedStorage.createConfig());
+		}
+
 		const { registerFunctions } = this.externalHooks;
 		if (registerFunctions.length === 0) return;
 

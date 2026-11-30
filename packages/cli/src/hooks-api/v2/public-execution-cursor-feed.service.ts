@@ -52,7 +52,6 @@ export type ExecutionCursorRedactor = (
 ) => Promise<Record<string, unknown>>;
 
 const DEFAULT_INLINE_PAYLOAD_MAX_BYTES = 64 * 1024;
-const DEFAULT_BLOB_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function encodeExecutionCursor(timestamp: string, eventId: string): string {
 	return Buffer.from(JSON.stringify({ t: timestamp, id: eventId }), 'utf8').toString('base64url');
@@ -93,18 +92,13 @@ export class PublicExecutionCursorFeedService implements ExecutionCursorFeedV2 {
 	// Fail closed by default: never pass raw payloads through unredacted when no redactor is configured.
 	private redactor: ExecutionCursorRedactor = async () => ({ redacted: true });
 
-	private blobWriter: ExecutionCursorBlobWriter = {
-		writeRedacted: async ({ executionId, eventId, bytes, contentType, sha256 }) => ({
-			uri: `blob://executions/${executionId}/events/${eventId}`,
-			sha256,
-			bytes: bytes.byteLength,
-			contentType,
-			expiresAt: new Date(Date.now() + DEFAULT_BLOB_TTL_MS).toISOString(),
-			redacted: true,
-		}),
-	};
+	private blobWriter?: ExecutionCursorBlobWriter;
 
 	private inlinePayloadMaxBytes = DEFAULT_INLINE_PAYLOAD_MAX_BYTES;
+
+	get isConfigured(): boolean {
+		return this.source !== undefined;
+	}
 
 	configure(options: {
 		source?: ExecutionCursorFeedSource;
@@ -125,16 +119,17 @@ export class PublicExecutionCursorFeedService implements ExecutionCursorFeedV2 {
 			throw new UnexpectedError('Execution cursor feed source is not configured');
 		}
 
+		const limit = Math.floor(query.limit);
+		const maxBytes = Math.floor(query.maxBytes);
 		if (
 			!Number.isFinite(query.limit) ||
 			!Number.isFinite(query.maxBytes) ||
-			query.limit <= 0 ||
-			query.maxBytes <= 0
+			limit <= 0 ||
+			maxBytes <= 0
 		) {
 			return { events: [], nextCursor: query.afterCursor ?? null, hasMore: false };
 		}
 
-		const limit = Math.floor(query.limit);
 		const decoded = query.afterCursor ? decodeExecutionCursor(query.afterCursor) : undefined;
 		// Fetch limit + 1 so we can accurately determine `hasMore`.
 		const records = await this.source.fetchAfter({
@@ -156,29 +151,35 @@ export class PublicExecutionCursorFeedService implements ExecutionCursorFeedV2 {
 			const isInline = prepared.serialized.byteLength <= this.inlinePayloadMaxBytes;
 			const envelopeBytes = isInline ? prepared.serialized.byteLength : 256;
 
-			if (events.length > 0 && totalBytes + envelopeBytes > query.maxBytes) {
+			if (events.length > 0 && totalBytes + envelopeBytes > maxBytes) {
 				stoppedByMaxBytes = true;
 				break;
 			}
 
 			// Write blob only after the event is accepted into the batch to avoid orphan blobs.
-			const payload: BoundedPayloadV2 = isInline
-				? {
-						kind: 'inline',
-						value: prepared.value,
-						bytes: prepared.serialized.byteLength,
-						redacted: true,
-					}
-				: {
-						kind: 'blob_ref',
-						ref: await this.blobWriter.writeRedacted({
-							executionId: record.executionId,
-							eventId: record.eventId,
-							bytes: prepared.serialized,
-							contentType: 'application/json',
-							sha256: createHash('sha256').update(prepared.serialized).digest('hex'),
-						}),
-					};
+			let payload: BoundedPayloadV2;
+			if (isInline) {
+				payload = {
+					kind: 'inline',
+					value: prepared.value,
+					bytes: prepared.serialized.byteLength,
+					redacted: true,
+				};
+			} else {
+				if (!this.blobWriter) {
+					throw new UnexpectedError('Execution cursor feed blob writer is not configured');
+				}
+				payload = {
+					kind: 'blob_ref',
+					ref: await this.blobWriter.writeRedacted({
+						executionId: record.executionId,
+						eventId: record.eventId,
+						bytes: prepared.serialized,
+						contentType: 'application/json',
+						sha256: createHash('sha256').update(prepared.serialized).digest('hex'),
+					}),
+				};
+			}
 
 			const cursor = encodeExecutionCursor(record.timestamp, record.eventId);
 			events.push({

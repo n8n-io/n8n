@@ -10,6 +10,7 @@ import { PublicHttpService } from '../v1/public-http.service';
 import { PublicOwnershipService } from '../v1/public-ownership.service';
 import { PublicWorkflowHooksService } from '../v1/public-workflow-hooks.service';
 import { PublicWorkflowsService } from '../v1/public-workflows.service';
+import { ExecutionCursorFeedStorageAdapter } from '../v2/execution-cursor-feed-storage.adapter';
 import { PublicExecutionActionHooksService } from '../v2/public-execution-action-hooks.service';
 import { PublicExecutionAdmissionHooksService } from '../v2/public-execution-admission-hooks.service';
 import { PublicExecutionCursorFeedService } from '../v2/public-execution-cursor-feed.service';
@@ -118,5 +119,37 @@ describe('HooksApiService', () => {
 		const register = vi.fn<RegisterHooks>().mockRejectedValue(new Error('boom'));
 
 		await expect(createService([register]).register()).rejects.toThrow(UnexpectedError);
+	});
+
+	it('configures PublicExecutionCursorFeedService with production storage adapter on register', async () => {
+		const storageConfig = {
+			source: { fetchAfter: vi.fn(async () => []) },
+			blobWriter: { writeRedacted: vi.fn() },
+		};
+		const cursorFeedStorage = mock<ExecutionCursorFeedStorageAdapter>();
+		cursorFeedStorage.createConfig.mockReturnValue(storageConfig);
+		const unconfiguredFeed = mock<PublicExecutionCursorFeedService>({
+			version: 2,
+			isConfigured: false,
+		});
+
+		const service = new HooksApiService(
+			mock(),
+			mock<ExternalHooks>({ registerFunctions: [] }),
+			mock<InstanceSettings>({ instanceType: 'main' }),
+			ownership,
+			workflows,
+			workflowHooks,
+			http,
+			admissionHooksV2,
+			pushHooksV2,
+			actionHooksV2,
+			unconfiguredFeed,
+			cursorFeedStorage,
+		);
+
+		await service.register();
+
+		expect(unconfiguredFeed.configure).toHaveBeenCalledWith(storageConfig);
 	});
 });
