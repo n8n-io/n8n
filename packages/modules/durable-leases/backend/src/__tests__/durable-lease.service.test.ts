@@ -117,23 +117,29 @@ describe('DurableLeaseService', () => {
 		);
 	});
 
-	it('refuses to build with a claim poll longer than the renewal interval', () => {
-		expect(() => build({ renewSeconds: 5, claimPollMs: 5001 })).toThrow(UserError);
-		expect(() => build({ renewSeconds: 5, claimPollMs: 5001 })).toThrow('N8N_LEASES_CLAIM_POLL_MS');
-	});
-
-	it('builds with a claim poll equal to the renewal interval', () => {
-		expect(() => build({ renewSeconds: 5, claimPollMs: 5000 })).not.toThrow();
-	});
-
-	it('refuses to build with a backoff base above the backoff maximum', () => {
-		expect(() => build({ backoffBaseSeconds: 301, backoffMaxSeconds: 300 })).toThrow(UserError);
-		expect(() => build({ backoffBaseSeconds: 301, backoffMaxSeconds: 300 })).toThrow(
+	it.each([
+		[
+			'a claim poll longer than the renewal interval',
+			{ claimPollMs: 5001 },
+			'N8N_LEASES_CLAIM_POLL_MS',
+		],
+		[
+			'a backoff base above the backoff maximum',
+			{ backoffBaseSeconds: 301, backoffMaxSeconds: 300 },
 			'N8N_LEASES_BACKOFF_BASE_SECONDS',
-		);
+		],
+	])('refuses to build with %s and names the setting', (_name, timings, envName) => {
+		expect(() => build(timings)).toThrow(UserError);
+		expect(() => build(timings)).toThrow(envName);
 	});
 
-	it('builds with a backoff base equal to the backoff maximum', () => {
-		expect(() => build({ backoffBaseSeconds: 300, backoffMaxSeconds: 300 })).not.toThrow();
+	it.each([
+		['a claim poll equal to the renewal interval', { claimPollMs: 5000 }],
+		[
+			'a backoff base equal to the backoff maximum',
+			{ backoffBaseSeconds: 300, backoffMaxSeconds: 300 },
+		],
+	])('builds with %s', (_name, timings) => {
+		expect(() => build(timings)).not.toThrow();
 	});
 });
