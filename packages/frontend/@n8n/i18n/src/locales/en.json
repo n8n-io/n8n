@@ -11682,9 +11682,5 @@
 	"settings.context.skills.catalog.categories.agents": "Build agents",
 	"settings.context.skills.catalog.categories.data": "Work with data",
 	"settings.context.skills.catalog.categories.writing": "Write and plan content",
-	"settings.context.skills.catalog.categories.design": "Design interfaces",
-	"settings.context.skills.catalog.entries.n8n-memory-optimization.name": "Reduce memory use",
-	"settings.context.skills.catalog.entries.n8n-memory-optimization.description": "Find large data operations and reduce memory pressure with bounded batches.",
-	"settings.context.skills.catalog.entries.n8n-workflow-tidy-up.name": "Tidy up workflows",
-	"settings.context.skills.catalog.entries.n8n-workflow-tidy-up.description": "Organize workflow stages and add useful canvas documentation."
+	"settings.context.skills.catalog.categories.design": "Design interfaces"
 }

@@ -54,13 +54,3 @@ If the repository is already connected, the dialog offers **View source**.
 Importing a sibling outside that source's original folder needs a separate
 change to the importer, tracked in [CONTEXT-545](https://linear.app/n8n/issue/CONTEXT-545).
 This catalog does not extend source membership or updates.
-
-## Guide-based skills
-
-The two new skills live under `content/`. Their catalog links point to these
-folders on n8n-io/n8n's master branch. The links become available after merge.
-Until then, their detail pages explain that the source is unavailable and keep
-Add disabled. The editor bundle contains only their catalog metadata.
-
-The workflow-tidying skill retains the MIT notice from its guide. The memory
-skill includes the repository license. Tests read these source files locally.

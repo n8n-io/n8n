@@ -269,28 +269,4 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		installs: 159635,
 		rank: 359,
 	},
-	{
-		id: 'n8n-memory-optimization',
-		category: 'improve',
-		publisher: 'n8n',
-		url: 'https://github.com/n8n-io/n8n/tree/master/packages/frontend/editor-ui/src/features/settings/context/catalog/content/n8n-memory-optimization',
-		location:
-			'packages/frontend/editor-ui/src/features/settings/context/catalog/content/n8n-memory-optimization',
-		nameKey: 'settings.context.skills.catalog.entries.n8n-memory-optimization.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.n8n-memory-optimization.description',
-		requirementsKey: 'settings.context.skills.catalog.requirements.n8n',
-		license: 'Sustainable Use License',
-	},
-	{
-		id: 'n8n-workflow-tidy-up',
-		category: 'improve',
-		publisher: 'n8n',
-		url: 'https://github.com/n8n-io/n8n/tree/master/packages/frontend/editor-ui/src/features/settings/context/catalog/content/n8n-workflow-tidy-up',
-		location:
-			'packages/frontend/editor-ui/src/features/settings/context/catalog/content/n8n-workflow-tidy-up',
-		nameKey: 'settings.context.skills.catalog.entries.n8n-workflow-tidy-up.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.n8n-workflow-tidy-up.description',
-		requirementsKey: 'settings.context.skills.catalog.requirements.n8n',
-		license: 'MIT',
-	},
 ];
