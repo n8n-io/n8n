@@ -1,5 +1,9 @@
 import type { IDataObject } from 'n8n-workflow';
 
+import { REDACTED, redactSecretsInText } from './errors';
+
+const MAX_FAILURE_LENGTH = 500;
+
 /**
  * Read the token from a Qualys token endpoint response. `POST /auth` and
  * `POST /auth/oidc` answer with the bare JWT as text. A JSON body is also
@@ -22,18 +26,28 @@ export function extractToken(body: unknown): string {
 	return '';
 }
 
-/** Whatever the token endpoint said about the rejection, in one line. */
-export function describeTokenFailure(body: unknown, statusCode: number): string {
-	if (typeof body === 'string' && body.trim()) {
-		return body.trim();
+/**
+ * What the token endpoint said about the rejection, in one line. The text is
+ * shown in the UI and stored with the execution, so the secret and any token
+ * are masked and the length is limited.
+ */
+export function describeTokenFailure(body: unknown, statusCode: number, secret = ''): string {
+	let text = '';
+
+	if (typeof body === 'string') {
+		text = body.trim();
+	} else if (body && typeof body === 'object') {
+		text = String((body as IDataObject).message ?? '').trim();
 	}
 
-	if (body && typeof body === 'object') {
-		const message = String((body as IDataObject).message ?? '');
-		if (message) {
-			return message;
-		}
+	if (!text) {
+		return `HTTP ${statusCode}`;
 	}
 
-	return `HTTP ${statusCode}`;
+	if (secret) {
+		text = text.split(secret).join(REDACTED);
+	}
+
+	text = redactSecretsInText(text);
+	return text.length > MAX_FAILURE_LENGTH ? `${text.slice(0, MAX_FAILURE_LENGTH)}…` : text;
 }

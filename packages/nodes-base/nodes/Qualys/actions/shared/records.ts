@@ -49,7 +49,7 @@ export function extractRecords(body: unknown, recordPath?: string): unknown[] {
 
 	if (recordPath) {
 		// A declared path that finds nothing means no records, not an unknown shape.
-		return recordsAtPath(body, recordPath) ?? findRecordArray(body) ?? [];
+		return recordsAtPath(body, recordPath) ?? [];
 	}
 
 	const found = findRecordArray(body);

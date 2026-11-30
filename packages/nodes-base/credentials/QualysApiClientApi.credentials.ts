@@ -1,3 +1,4 @@
+import { OperationalError, UserError } from '@n8n/errors';
 import {
 	requestUrl,
 	type IAuthenticateGeneric,
@@ -8,7 +9,7 @@ import {
 	type INodeProperties,
 } from 'n8n-workflow';
 
-import { PLATFORM_PROPERTIES, POD_HOSTS, resolveHosts } from '../nodes/Qualys/transport/hosts';
+import { PLATFORM_PROPERTIES, POD_HOSTS, resolveGateway } from '../nodes/Qualys/transport/hosts';
 import { describeTokenFailure, extractToken } from '../nodes/Qualys/transport/token';
 
 /** `pod` -> gateway host, inlined into the credential test's URL expression. */
@@ -19,15 +20,13 @@ const GATEWAY_BY_POD = JSON.stringify(
 /**
  * Which gateway to authenticate against, as an n8n expression.
  *
- * A pod selects a known host; Custom takes the URL as typed and defaults to
- * HTTPS, the same way the transport resolves it. Built from `POD_HOSTS` rather
+ * A pod selects a known host. Custom always uses HTTPS, whatever scheme was
+ * typed, so the test never sends the client secret in clear text. Built from `POD_HOSTS` rather
  * than written out, so the test cannot drift from the hosts the node uses.
  */
 const GATEWAY_URL =
 	"={{ $credentials.pod === 'custom'" +
-	" ? ($credentials.baseUrl.startsWith('http')" +
-	' ? $credentials.baseUrl' +
-	" : 'https://' + $credentials.baseUrl)" +
+	" ? 'https://' + $credentials.baseUrl.trim().replace(/^[a-z][a-z0-9+.-]*:///i, '')" +
 	` : 'https://' + (${GATEWAY_BY_POD})[$credentials.pod] }}`;
 
 /**
@@ -95,22 +94,19 @@ export class QualysApiClientApi implements ICredentialType {
 
 	/** n8n calls this when `accessToken` is empty, or when a request returned 401. */
 	async preAuthentication(this: IHttpRequestHelper, credentials: ICredentialDataDecryptedObject) {
-		const { gateway } = resolveHosts({
+		const gateway = resolveGateway({
 			pod: credentials.pod as string | undefined,
 			baseUrl: credentials.baseUrl as string | undefined,
-			platformUrl: credentials.platformUrl as string | undefined,
 		});
-		if (!gateway) {
-			throw new Error('Qualys API Gateway Base URL is required to get a token');
-		}
 		const grant = credentials.clientGrant === 'oauth' ? 'oauth' : 'oidc';
 
+		const clientSecret = String(credentials.clientSecret ?? '').trim();
 		const response = (await this.helpers.httpRequest({
 			method: 'POST',
 			url: requestUrl`${gateway}/auth/${grant}`,
 			headers: {
 				clientId: String(credentials.clientId ?? '').trim(),
-				clientSecret: String(credentials.clientSecret ?? '').trim(),
+				clientSecret,
 				'Content-Type': 'application/x-www-form-urlencoded',
 			},
 			body: '',
@@ -121,14 +117,14 @@ export class QualysApiClientApi implements ICredentialType {
 
 		const statusCode = response.statusCode ?? 0;
 		if (statusCode < 200 || statusCode > 299) {
-			throw new Error(
-				`Qualys authentication failed: ${describeTokenFailure(response.body, statusCode)}`,
+			throw new UserError(
+				`Qualys authentication failed: ${describeTokenFailure(response.body, statusCode, clientSecret)}`,
 			);
 		}
 
 		const accessToken = extractToken(response.body);
 		if (!accessToken) {
-			throw new Error('Qualys authentication returned no token');
+			throw new OperationalError('Qualys authentication returned no token');
 		}
 
 		return { accessToken };

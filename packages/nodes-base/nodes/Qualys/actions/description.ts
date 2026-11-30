@@ -120,7 +120,8 @@ const outputProperties: INodeProperties[] = [
 					{
 						name: 'Raw Response',
 						value: 'raw',
-						description: 'A single item holding every page verbatim',
+						description:
+							'A single item holding every page verbatim. Limit stops paging, but the last page is kept whole.',
 					},
 				],
 				default: 'items',

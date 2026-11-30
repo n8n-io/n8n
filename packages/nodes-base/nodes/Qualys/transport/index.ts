@@ -4,6 +4,7 @@ import {
 	NodeOperationError,
 	decodePathValue,
 	requestPath,
+	type IAdditionalCredentialOptions,
 	type IDataObject,
 	type IHttpRequestOptions,
 	type RequestPath,
@@ -25,6 +26,7 @@ import {
 	describeOversizedResponse,
 	extractQualysCode,
 	isOversizedResponse,
+	redactSecretsInText,
 	sanitizeForError,
 	type FailureContext,
 } from './errors';
@@ -174,7 +176,8 @@ export async function qualysApiRequest(
 			throw asNodeError(this.getNode(), error);
 		}
 
-		const message = (error as Error | undefined)?.message;
+		const raw = (error as Error | undefined)?.message;
+		const message = raw ? redactSecretsInText(raw).slice(0, 2_000) : '';
 
 		throw new NodeApiError(this.getNode(), sanitizeForError(error), {
 			message: message ? `Qualys request failed: ${message}` : 'Qualys request failed',
@@ -287,6 +290,29 @@ function buildRequestOptions(
 	};
 }
 
+/**
+ * The credential data with an empty token. n8n then calls the credential's
+ * `preAuthentication` before it sends the request, so the retry carries a new
+ * token and n8n stores it. The response still comes back with its status, so a
+ * second 401 goes through the same error handling as any other failure.
+ */
+function withoutStoredToken(
+	this: QualysRequestContext,
+	credentialType: string,
+	credentials: QualysCredential,
+): IAdditionalCredentialOptions {
+	const { authType: _authType, ...data } = credentials;
+
+	return {
+		credentialsDecrypted: {
+			id: this.getNode().credentials?.[credentialType]?.id ?? '',
+			name: this.getNode().credentials?.[credentialType]?.name ?? '',
+			type: credentialType,
+			data: { ...data, accessToken: '' },
+		},
+	};
+}
+
 async function send(this: QualysRequestContext, attempt: Attempt): Promise<QualysApiResponse> {
 	const { hosts, requestOptions, mode, forceRefresh } = attempt;
 
@@ -296,17 +322,13 @@ async function send(this: QualysRequestContext, attempt: Attempt): Promise<Qualy
 		requestOptions,
 	);
 
-	// The credential adds the Authorization and X-Requested-With headers. For an
-	// API client, n8n gets a new token only when a request fails with 401, so
-	// the retry lets the status code throw.
-	const authenticated: WithRequestTarget<IHttpRequestOptions> = forceRefresh
-		? { ...options, ignoreHttpStatusErrors: false }
-		: options;
-
+	// The credential adds the Authorization and X-Requested-With headers.
+	const credentialType = mode === 'client' ? API_CLIENT_CREDENTIAL : BASIC_AUTH_CREDENTIAL;
 	const response = (await this.helpers.httpRequestWithAuthentication.call(
 		this,
-		mode === 'client' ? API_CLIENT_CREDENTIAL : BASIC_AUTH_CREDENTIAL,
-		authenticated,
+		credentialType,
+		options,
+		forceRefresh ? withoutStoredToken.call(this, credentialType, attempt.credentials) : undefined,
 	)) as { statusCode?: number; body?: unknown; headers?: IDataObject };
 
 	return {

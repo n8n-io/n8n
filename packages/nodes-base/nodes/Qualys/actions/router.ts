@@ -134,11 +134,15 @@ async function executeList(
 			break;
 		}
 
-		// A cursor that stops advancing - or a next-batch URL Qualys keeps handing
-		// back unchanged - would otherwise loop forever.
+		// A next-batch URL that Qualys keeps handing back unchanged would loop
+		// forever. Fail instead of returning a partial result without a sign.
 		const fingerprint = requestFingerprint(request);
 		if (requestsMade.has(fingerprint)) {
-			break;
+			throw new NodeOperationError(
+				this.getNode(),
+				'Qualys returned the same next-batch link twice, so paging stopped before the end of the results.',
+				{ itemIndex },
+			);
 		}
 		requestsMade.add(fingerprint);
 

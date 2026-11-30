@@ -38,9 +38,16 @@ const MAX_STRING = 2_000;
 
 /** Strip credentials that appear inside free text rather than as a field. */
 export function redactSecretsInText(text: string): string {
-	return text
-		.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/]+=*/gi, `$1 ${REDACTED}`)
-		.replace(/\beyJ[A-Za-z0-9\-_]*\.[A-Za-z0-9\-_]*\.[A-Za-z0-9\-_]*/g, REDACTED);
+	return (
+		text
+			.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/]+=*/gi, `$1 ${REDACTED}`)
+			// Form-encoded or query-string values, such as `client_secret=...`.
+			.replace(
+				/\b(client_?secret|password|passwd|access_token|token|api_?key)=[^&\s"']*/gi,
+				`$1=${REDACTED}`,
+			)
+			.replace(/\beyJ[A-Za-z0-9\-_]*\.[A-Za-z0-9\-_]*\.[A-Za-z0-9\-_]*/g, REDACTED)
+	);
 }
 
 function truncate(text: string): string {
@@ -110,18 +117,22 @@ export function sanitizeForError(value: unknown): JsonObject {
 			return sanitizeScalar(input);
 		}
 
+		// `seen` holds only the current path, so an object that is shared but not
+		// cyclic is still shown each time it appears.
 		if (seen.has(input)) {
 			return '[circular]';
 		}
-		seen.add(input);
 
 		if (depth >= MAX_DEPTH) {
 			return '[truncated]';
 		}
 
-		return Array.isArray(input)
+		seen.add(input);
+		const result = Array.isArray(input)
 			? sanitizeArray(input, depth, walk)
 			: sanitizeObject(input, depth, walk);
+		seen.delete(input);
+		return result;
 	};
 
 	const sanitized = walk(value, 0);
@@ -245,7 +256,8 @@ export function asNodeError(node: INode, error: unknown): NodeApiError | NodeOpe
 		return error;
 	}
 
-	const message = (error as Error | undefined)?.message;
+	const raw = (error as Error | undefined)?.message;
+	const message = typeof raw === 'string' && raw ? truncate(redactSecretsInText(raw)) : '';
 
 	return new NodeApiError(node, sanitizeForError(error), {
 		message: message ? `Qualys request failed: ${message}` : 'Qualys request failed',

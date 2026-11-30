@@ -1,3 +1,4 @@
+import { UserError } from '@n8n/errors';
 import type { IDisplayOptions, INodeProperties } from 'n8n-workflow';
 
 export type QualysPod =
@@ -123,13 +124,13 @@ export function buildBaseUrl(baseUrl: string): string {
 	const trimmed = baseUrl.trim().replace(/\/+$/, '');
 
 	if (!trimmed) {
-		throw new Error('Qualys API Gateway Base URL is required');
+		throw new UserError('Qualys base URL is required');
 	}
 
 	const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(trimmed);
 
 	if (scheme && scheme[1].toLowerCase() !== 'https') {
-		throw new Error(
+		throw new UserError(
 			`Qualys base URLs must use HTTPS, but got "${trimmed}". The client secret and the bearer token minted from it would otherwise cross the network in the clear.`,
 		);
 	}
@@ -145,7 +146,7 @@ export function buildBaseUrl(baseUrl: string): string {
  */
 export function derivePlatformUrl(gatewayUrl: string): string {
 	const url = buildBaseUrl(gatewayUrl);
-	const host = url.replace(/^https?:\/\//i, '');
+	const host = url.replace(/^https?:\/\//i, '').toLowerCase();
 
 	for (const hosts of Object.values(POD_HOSTS)) {
 		if (hosts.gateway === host) {
@@ -157,7 +158,22 @@ export function derivePlatformUrl(gatewayUrl: string): string {
 		return `https://${host.replace(/^gateway\./, 'qualysapi.')}`;
 	}
 
-	return url;
+	// The gateway does not serve the platform API, so a guess would only move
+	// the failure to the first request.
+	throw new UserError(
+		`Cannot derive the Qualys Platform API Base URL from "${url}". Enter the Platform API Base URL.`,
+	);
+}
+
+/** The gateway that issues API client tokens. It does not need the platform URL. */
+export function resolveGateway(credentials: { pod?: string; baseUrl?: string }): string {
+	const pod = (credentials.pod ?? 'custom') as QualysPod;
+
+	if (pod !== 'custom' && POD_HOSTS[pod]) {
+		return `https://${POD_HOSTS[pod].gateway}`;
+	}
+
+	return buildBaseUrl(credentials.baseUrl ?? '');
 }
 
 export function resolveHosts(credentials: {
@@ -181,6 +197,10 @@ export function resolveHosts(credentials: {
 		return { gateway, platform };
 	}
 
-	const gateway = buildBaseUrl(credentials.baseUrl ?? '');
+	if (!credentials.baseUrl?.trim()) {
+		throw new UserError('Enter the Qualys Platform API Base URL for a custom platform.');
+	}
+
+	const gateway = buildBaseUrl(credentials.baseUrl);
 	return { gateway, platform: derivePlatformUrl(gateway) };
 }

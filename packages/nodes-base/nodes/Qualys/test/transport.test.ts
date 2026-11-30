@@ -1,4 +1,9 @@
-import type { IDataObject, IExecuteFunctions, IHttpRequestOptions } from 'n8n-workflow';
+import type {
+	IAdditionalCredentialOptions,
+	IDataObject,
+	IExecuteFunctions,
+	IHttpRequestOptions,
+} from 'n8n-workflow';
 
 import { qualysApiRequest } from '../transport';
 import type { QualysApiRequestOptions, QualysCredential } from '../transport';
@@ -11,18 +16,24 @@ function createContext(
 	nodeParameters: IDataObject = {},
 ) {
 	const requestedCredentials: string[] = [];
-	const sent: Array<{ credentialType: string; options: Sent }> = [];
+	const sent: Array<{
+		credentialType: string;
+		options: Sent;
+		additional?: IAdditionalCredentialOptions;
+	}> = [];
 	const apiStatus = { code: 200 };
 
-	const httpRequestWithAuthentication = vi.fn(async (credentialType: string, options: Sent) => {
-		sent.push({ credentialType, options });
-		const headers = options.headers as IDataObject;
-		return {
-			statusCode: apiStatus.code,
-			headers: {},
-			body: headers.Accept === 'application/xml' ? '<R><A>1</A></R>' : '{"ok":true}',
-		};
-	});
+	const httpRequestWithAuthentication = vi.fn(
+		async (credentialType: string, options: Sent, additional?: IAdditionalCredentialOptions) => {
+			sent.push({ credentialType, options, additional });
+			const headers = options.headers as IDataObject;
+			return {
+				statusCode: apiStatus.code,
+				headers: {},
+				body: headers.Accept === 'application/xml' ? '<R><A>1</A></R>' : '{"ok":true}',
+			};
+		},
+	);
 
 	const context = {
 		getCredentials: async (name: string) => {
@@ -38,6 +49,7 @@ function createContext(
 			typeVersion: 1,
 			position: [0, 0],
 			parameters: {},
+			credentials: { qualysApiClientApi: { id: 'cred-1', name: 'Qualys client' } },
 		}),
 		helpers: { httpRequest: vi.fn(), httpRequestWithAuthentication },
 	} as unknown as IExecuteFunctions;
@@ -101,15 +113,26 @@ describe('qualysApiRequest', () => {
 		expect(sent[0].options.headers).not.toHaveProperty('Authorization');
 	});
 
-	it('should resend a 401 so that n8n gets a new API client token', async () => {
-		const { sent, apiStatus, call } = createContext(clientCredentials, 'apiClient');
+	it('should resend a 401 with an empty token so that n8n gets a new one', async () => {
+		const { sent, apiStatus, call } = createContext(
+			{ ...clientCredentials, accessToken: 'expired' } as QualysCredential,
+			'apiClient',
+		);
 		apiStatus.code = 401;
 
-		await expect(call({ plane: 'fo', endpoint: '/api/5.0/fo/asset/host/' })).rejects.toThrow();
+		await expect(call({ plane: 'fo', endpoint: '/api/5.0/fo/asset/host/' })).rejects.toThrow(
+			'check the credential',
+		);
 
 		expect(sent).toHaveLength(2);
-		expect(sent[0].options.ignoreHttpStatusErrors).toBe(true);
-		expect(sent[1].options.ignoreHttpStatusErrors).toBe(false);
+		expect(sent[0].additional).toBeUndefined();
+		expect(sent[1].options.ignoreHttpStatusErrors).toBe(true);
+		expect(sent[1].additional?.credentialsDecrypted).toMatchObject({
+			id: 'cred-1',
+			type: 'qualysApiClientApi',
+			data: { clientId: 'id', clientSecret: 'secret', accessToken: '' },
+		});
+		expect(sent[1].additional?.credentialsDecrypted?.data).not.toHaveProperty('authType');
 	});
 
 	it('should not resend a 401 for username and password', async () => {
