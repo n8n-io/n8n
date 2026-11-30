@@ -12,12 +12,7 @@ import { z } from 'zod';
 import type { AiPreferenceDto, AiPreferenceScope } from './ai-preference.schema';
 import { aiPreferenceScopeSchema } from './ai-preference.schema';
 import { assistantArtifactTypeSchema } from './assistant-thread-tabs.schema';
-import {
-	appNameSchema,
-	appNamespaceSchema,
-	appPreviewElementSchema,
-	appVisibilitySchema,
-} from './app.schema';
+import { appNameSchema, appNamespaceSchema, appPreviewElementSchema } from './app.schema';
 import { MAX_APP_BINDINGS } from './app-binding.schema';
 import { folderNameSchema } from './folder.schema';
 import type { McpRegistryServerIconResponse } from './mcp-registry.schema';
@@ -914,7 +909,6 @@ const appBlueprintBindingSchema = z.discriminatedUnion('status', [
 export const appBlueprintSchema = z.object({
 	name: appNameSchema,
 	namespace: appNamespaceSchema,
-	visibility: appVisibilitySchema,
 	description: z.string().trim().min(1).max(500),
 	theme: z.enum(['light', 'dark', 'both']),
 	bindings: z.array(appBlueprintBindingSchema).max(MAX_APP_BINDINGS).optional(),
@@ -1874,11 +1868,23 @@ export type InstanceAiCredentialHandoffContext = z.infer<
 	typeof instanceAiCredentialHandoffContextSchema
 >;
 
+/** Most sessions that one agent-preview hand-off can carry. */
+export const AGENT_PREVIEW_HANDOFF_MAX_SESSIONS = 50;
+
 export const instanceAiAgentPreviewHandoffContextSchema = z.object({
 	source: z.literal('agent-preview'),
 	agentId: z.string().min(1).max(128),
 	threadId: z.string().min(1).max(128),
 	executionId: z.string().min(1).max(64).optional(),
+	/**
+	 * More sessions of the same agent for the Assistant to read with `agent-context`.
+	 * Includes `threadId` when set. Used to diagnose several flagged sessions in one turn.
+	 */
+	threadIds: z
+		.array(z.string().min(1).max(128))
+		.min(1)
+		.max(AGENT_PREVIEW_HANDOFF_MAX_SESSIONS)
+		.optional(),
 	/** Display-only — the target agent's name, surfaced in the context chip. */
 	agentName: z.string().max(128).optional(),
 	/** Display-only — the target agent's personalisation icon, surfaced in the context chip. */

@@ -535,6 +535,7 @@ export {
 	credentialDestinationDecisionSchema,
 	instanceAiCredentialHandoffContextSchema,
 	instanceAiAgentPreviewHandoffContextSchema,
+	AGENT_PREVIEW_HANDOFF_MAX_SESSIONS,
 	instanceAiHandoffContextSchema,
 	instanceAiThreadArtifactSchema,
 	instanceAiThreadArtifactsContextSchema,
@@ -850,7 +851,9 @@ export type {
 export {
 	instanceAiSetupCredentialSelectionKey,
 	instanceAiSetupCredentialAppliedKey,
+	isInstanceAiSetupCredentialMetadataKey,
 	readPendingInstanceAiSetupCredentialSelections,
+	type AssistantSetupCredentialMetadataResponse,
 	type InstanceAiSetupCredentialSelection,
 } from './schemas/instance-ai-setup-credential-selection';
 

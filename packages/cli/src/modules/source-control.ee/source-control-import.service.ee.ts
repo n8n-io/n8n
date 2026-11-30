@@ -920,10 +920,17 @@ export class SourceControlImportService {
 			this.deprecatedNodesValidationService.validateOnCreate(nodes, id);
 		}
 
-		await this.redactionEnforcementService.assertPolicyChangeAllowed(
-			existingWorkflow?.settings?.redactionPolicy,
-			importedWorkflow.settings?.redactionPolicy,
-		);
+		if (settings?.redactionPolicy !== undefined) {
+			const pulledPolicy = settings.redactionPolicy;
+			settings.redactionPolicy =
+				await this.redactionEnforcementService.raiseImportedPolicyToFloor(pulledPolicy);
+			if (settings.redactionPolicy !== pulledPolicy) {
+				this.logger.debug(`Raised redaction policy of workflow ${id} to the instance floor`, {
+					pulledPolicy,
+					storedPolicy: settings.redactionPolicy,
+				});
+			}
+		}
 
 		// Resolved before the write so the clearance binds to the project the workflow lands in,
 		// and reused by the ownership sync below rather than resolved twice.
