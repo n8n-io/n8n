@@ -24,6 +24,7 @@ import AgentAdvancedPanel from './AgentAdvancedPanel.vue';
 import AgentBudgetPanel from './AgentBudgetPanel.vue';
 import AgentCapabilitiesSection from './AgentCapabilitiesSection.vue';
 import AgentTriggersSection from './AgentTriggersSection.vue';
+import { hasAgentUnpublishedChanges } from '@/features/agents/utils/agentPublication';
 import { provideAgentPersonalisation } from '../channels/agentPersonalisation';
 import AgentIdentityHeader from './AgentIdentityHeader.vue';
 import AgentInfoPanel from './AgentInfoPanel.vue';
@@ -303,6 +304,7 @@ defineExpose({ onSetupTaskAction });
 							:agent-id="agentId"
 							:project-id="projectId"
 							:is-published="Boolean(agent?.activeVersionId)"
+							:has-unpublished-changes="hasAgentUnpublishedChanges(agent)"
 							:is-runnable="props.agent?.isRunnable === true"
 							:validation-issues="configValidationIssues ?? []"
 							:simple-channel-setup="artifactMode"
