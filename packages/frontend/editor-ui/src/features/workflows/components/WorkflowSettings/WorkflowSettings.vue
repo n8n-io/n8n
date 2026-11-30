@@ -529,6 +529,25 @@ const executionLogicOptions = computed(() => {
 	return executionLogicAllOptions.value.filter((option) => option.key !== 'v2');
 });
 
+// The closed select shows the version. The status badge is visible in the list,
+// so the filter matches the badge as well as the version.
+const executionLogicFilterQuery = ref('');
+
+function filterExecutionLogicOptions(query: string) {
+	executionLogicFilterQuery.value = query;
+}
+
+const filteredExecutionLogicOptions = computed(() => {
+	const query = executionLogicFilterQuery.value.trim().toLowerCase();
+	if (!query) return executionLogicOptions.value;
+
+	return executionLogicOptions.value.filter((option) => {
+		const label = option.value.toLowerCase();
+		const badge = option.badge.toLowerCase();
+		return label.includes(query) || badge.includes(query);
+	});
+});
+
 const onCallerIdsInput = (str: string) => {
 	workflowSettings.value.callerIds = /^[a-zA-Z0-9,\s_-]+$/.test(str)
 		? str
@@ -1208,13 +1227,14 @@ onBeforeUnmount(() => {
 							:placeholder="i18n.baseText('workflowSettings.executionLogic.placeholder')"
 							size="medium"
 							filterable
+							:filter-method="filterExecutionLogicOptions"
 							:disabled="readOnlyEnv || !workflowPermissions.update"
 							:limit-popper-width="true"
 							data-test-id="workflow-settings-execution-order"
 							@update:model-value="onExecutionLogicModeChange"
 						>
 							<N8nOption
-								v-for="option in executionLogicOptions"
+								v-for="option in filteredExecutionLogicOptions"
 								:key="option.key"
 								:label="option.value"
 								:value="option.key"
