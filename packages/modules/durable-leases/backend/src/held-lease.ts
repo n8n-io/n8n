@@ -16,6 +16,7 @@ interface HeldLeaseArgs {
 	leases: LeaseRepository;
 	onEnded: () => void;
 	onReady: () => void;
+	onFenceChecked: (held: boolean) => void;
 	remainingMs: () => number | undefined;
 	fenceBound: FenceBound;
 }
@@ -41,6 +42,8 @@ export class HeldLease implements Lease<LeaseTransaction> {
 
 	private readonly onReady: () => void;
 
+	private readonly onFenceChecked: (held: boolean) => void;
+
 	private readonly remainingMs: () => number | undefined;
 
 	private readonly fenceBound: FenceBound;
@@ -63,6 +66,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		this.leases = args.leases;
 		this.onEnded = args.onEnded;
 		this.onReady = args.onReady;
+		this.onFenceChecked = args.onFenceChecked;
 		this.remainingMs = args.remainingMs;
 		this.fenceBound = args.fenceBound;
 	}
@@ -123,6 +127,12 @@ export class HeldLease implements Lease<LeaseTransaction> {
 				`Lease fencing for kind "${this.kind}" and key "${this.key}" needs a transaction`,
 			);
 		}
+		const held = await this.checkFence(ctx);
+		this.onFenceChecked(held);
+		return held;
+	}
+
+	private async checkFence(ctx: LeaseTransaction): Promise<boolean> {
 		if (this.signal.aborted) return false;
 
 		const bound = this.fenceBound;
