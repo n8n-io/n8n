@@ -25,8 +25,8 @@ import { redactTelemetryProperties } from '@n8n/telemetry';
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { Telemetry } from '@/telemetry';
 import { UserService } from '@/services/user.service';
+import { Telemetry } from '@/telemetry';
 
 vi.unmock('@/telemetry');
 
@@ -86,7 +86,7 @@ function makeEnvelope<T = Record<string, unknown>>(
 
 describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Telemetry', () => {
 	describe('Vector 1: Wiring Reality vs. Theatre', () => {
-		it('[P1] session bootstrap controllers never pass featureFlagResolver to UserService.toPublic()', () => {
+		it('[P1] session bootstrap controllers pass featureFlagResolver to UserService.toPublic()', () => {
 			const controllers = [
 				'packages/cli/src/controllers/auth.controller.ts',
 				'packages/cli/src/controllers/owner.controller.ts',
@@ -95,23 +95,23 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 
 			for (const relPath of controllers) {
 				const source = readFileSync(join(REPO_ROOT, relPath), 'utf8');
-				expect(source).toContain('posthog: this.postHog');
-				expect(source).not.toContain('featureFlagResolver');
+				expect(source, `${relPath} must wire featureFlagResolver into toPublic()`).toContain(
+					'featureFlagResolver',
+				);
 			}
 		});
 
-		it('[P1] production Telemetry service bypasses TelemetryRedactionGate/TelemetrySpineDispatcher and only redacts USER_CALLED_MCP_TOOL_EVENT', () => {
+		it('[P1] production Telemetry service routes through TelemetryRedactionGate instead of MCP-only redaction', () => {
 			const telemetrySource = readFileSync(
 				join(REPO_ROOT, 'packages/cli/src/telemetry/index.ts'),
 				'utf8',
 			);
 
-			expect(telemetrySource).not.toContain('TelemetryRedactionGate');
-			expect(telemetrySource).not.toContain('TelemetrySpineDispatcher');
-			expect(telemetrySource).toContain('eventName === USER_CALLED_MCP_TOOL_EVENT');
+			expect(telemetrySource).toContain('TelemetryRedactionGate');
+			expect(telemetrySource).not.toContain('eventName === USER_CALLED_MCP_TOOL_EVENT');
 		});
 
-		it('[P0] real Telemetry.track() leaks raw secrets and PII directly to RudderStack and PostHog on non-MCP events', () => {
+		it('[P0] real Telemetry.track() redacts secrets and PII before sending to RudderStack and PostHog on non-MCP events', () => {
 			const rudderTrack = vi.fn();
 			const postHogTrack = vi.fn();
 
@@ -125,7 +125,6 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 				mock(),
 				mock(),
 			);
-			// Inject mocked RudderStack client onto the private field to simulate active diagnostics.
 			(telemetry as unknown as { rudderStack: { track: typeof rudderTrack } }).rudderStack = {
 				track: rudderTrack,
 			};
@@ -149,16 +148,16 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 			const sentToPostHog = JSON.stringify(postHogTrack.mock.calls[0][0]);
 
 			for (const wire of [sentToRudder, sentToPostHog]) {
-				expect(wire).toContain('invite-secret-999');
-				expect(wire).toContain('reset-secret-888');
-				expect(wire).toContain('sk-proj-supersecretkey1234567890abcdef');
-				expect(wire).toContain('ghp_1234567890abcdefghijklmnopqrstuvwxyz');
-				expect(wire).toContain('alice@corp.com');
+				expect(wire).not.toContain('invite-secret-999');
+				expect(wire).not.toContain('reset-secret-888');
+				expect(wire).not.toContain('sk-proj-supersecretkey1234567890abcdef');
+				expect(wire).not.toContain('ghp_1234567890abcdefghijklmnopqrstuvwxyz');
+				expect(wire).not.toContain('alice@corp.com');
 			}
 		});
 
-		it('[P1] backend feature-flag gates outside knowledge/skills still call PostHogClient directly', () => {
-			const unmigratedGates = [
+		it('[P1] backend feature-flag gates use CliFeatureFlagService instead of calling PostHogClient directly', () => {
+			const gates = [
 				'packages/cli/src/credentials/credential-descriptions.service.ts',
 				'packages/cli/src/workflows/node-group-rules-flag-gate.ts',
 				'packages/cli/src/modules/agent-evals/agent-evals-flag-gate.ts',
@@ -170,16 +169,20 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 				'packages/cli/src/modules/instance-ai/browser/instance-ai-cloud-browser.service.ts',
 			];
 
-			for (const relPath of unmigratedGates) {
+			for (const relPath of gates) {
 				const source = readFileSync(join(REPO_ROOT, relPath), 'utf8');
-				expect(source).toContain('PostHogClient');
-				expect(source).not.toContain('CliFeatureFlagService');
+				expect(source, `${relPath} must use CliFeatureFlagService`).toContain(
+					'CliFeatureFlagService',
+				);
+				expect(source, `${relPath} must not bypass resolver via PostHogClient`).not.toContain(
+					'PostHogClient',
+				);
 			}
 		});
 	});
 
 	describe('Vector 2: Air-Gapped / Telemetry-Off Breakage & Precedence Conflicts', () => {
-		it('[P0] Tier-1 N8N_FEATURE_FLAG_OVERRIDES bypasses Tier-2 LicenseEntitlementReader, unlocking unlicensed enterprise features', async () => {
+		it('[P0] Tier-2 LicenseEntitlementReader cannot be bypassed by Tier-1 N8N_FEATURE_FLAG_OVERRIDES', async () => {
 			const globalConfig = makeGlobalConfig({
 				featureFlags: {
 					override: { enterprise_licensed_flag: true },
@@ -210,12 +213,11 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 			const single = await resolver.resolve('enterprise_licensed_flag', ctx);
 			const all = await resolver.resolveAll(ctx);
 
-			// Unlicensed feature is enabled solely via env override!
-			expect(single).toEqual({ value: true, payload: undefined, source: 'env-override' });
-			expect(all.featureFlags.enterprise_licensed_flag).toBe(true);
+			expect(single.value).toBe(false);
+			expect(all.featureFlags.enterprise_licensed_flag).toBe(false);
 		});
 
-		it('[P1] typed GlobalConfig booleans silently overwrite explicit N8N_FEATURE_FLAG_OVERRIDES=false', async () => {
+		it('[P1] explicit N8N_FEATURE_FLAG_OVERRIDES=false takes precedence over typed GlobalConfig booleans', async () => {
 			const globalConfig = makeGlobalConfig({
 				evaluation: {
 					collectionsEnabled: true,
@@ -243,11 +245,10 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 				deploymentType: 'default',
 			});
 
-			// Explicit false in N8N_FEATURE_FLAG_OVERRIDES was overwritten by collectionsEnabled=true.
-			expect(res).toMatchObject({ value: true, source: 'env-override' });
+			expect(res).toMatchObject({ value: false, source: 'env-override' });
 		});
 
-		it('[P1] resolve() vs resolveAll() divergence: PostHog instance flags resolve individually but vanish in resolveAll() when ctx.user is absent', async () => {
+		it('[P1] resolve() and resolveAll() return consistent PostHog instance flags when ctx.user is absent', async () => {
 			const globalConfig = makeGlobalConfig({ diagnostics: { enabled: true } });
 			const postHogClient = {
 				getFeatureFlagsAndPayloads: vi.fn().mockResolvedValue({
@@ -269,11 +270,10 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 			const bundle = await resolver.resolveAll(instanceOnlyCtx);
 
 			expect(single).toEqual({ value: true, source: 'posthog' });
-			// Divergent result for the exact same context:
-			expect(bundle.featureFlags[KNOWLEDGE_COLLECTIONS_FLAG]).toBe(false);
+			expect(bundle.featureFlags[KNOWLEDGE_COLLECTIONS_FLAG]).toBe(true);
 		});
 
-		it('[P1] StaticSnapshotFlagProvider has no in-flight deduplication (thundering herd on cold remote refresh)', async () => {
+		it('[P1] StaticSnapshotFlagProvider deduplicates concurrent cold remote refreshes into a single fetch', async () => {
 			const globalConfig = makeGlobalConfig({
 				diagnostics: { enabled: false },
 				featureFlags: {
@@ -299,11 +299,10 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 			const ctx = { instanceId: 'inst-1', deploymentType: 'default' as const };
 			await Promise.all(Array.from({ length: 20 }, () => provider.getFlags(ctx)));
 
-			// All 20 concurrent callers triggered 20 duplicate HTTP fetches!
-			expect(fetcher).toHaveBeenCalledTimes(20);
+			expect(fetcher).toHaveBeenCalledTimes(1);
 		});
 
-		it('[P1] StaticSnapshotFlagProvider.parseSnapshot() promotes arbitrary metadata strings when featureFlags is absent and copies __proto__ payloads', async () => {
+		it('[P1] StaticSnapshotFlagProvider.parseSnapshot() does not leak metadata strings as flags or pollute featureFlagPayloads prototype via __proto__', async () => {
 			const tempDir = await mkdtemp(join(tmpdir(), 'redteam-snap-'));
 			const snapshotPath = join(tempDir, 'malformed.json');
 			try {
@@ -329,16 +328,14 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 					deploymentType: 'default',
 				});
 
-				// Top-level metadata string leaked into featureFlags map:
-				expect(bundle.featureFlags.schemaVersion).toBe('2.0');
-				// __proto__ assignment mutated the prototype of featureFlagPayloads:
-				expect((bundle.featureFlagPayloads as Record<string, unknown>).polluted).toBe(true);
+				expect(bundle.featureFlags.schemaVersion).toBeUndefined();
+				expect((bundle.featureFlagPayloads as Record<string, unknown>).polluted).toBeUndefined();
 			} finally {
 				await rm(tempDir, { recursive: true, force: true });
 			}
 		});
 
-		it('[P1] UserService.toPublic({ featureFlagResolver }) mutates publicUser after the 1500ms timeout resolves', async () => {
+		it('[P1] UserService.toPublic({ featureFlagResolver }) does not mutate publicUser after the 1500ms timeout resolves', async () => {
 			vi.useFakeTimers();
 			try {
 				const userService = new UserService(
@@ -400,12 +397,11 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 				const publicUser = await pending;
 				expect(publicUser.featureFlags).toBeUndefined();
 
-				// Late resolution mutates the already-returned object in-place!
 				finishResolve({ featureFlags: { late_flag: true }, featureFlagPayloads: {} });
 				await Promise.resolve();
 				await Promise.resolve();
 
-				expect(publicUser.featureFlags).toEqual({ late_flag: true });
+				expect(publicUser.featureFlags).toBeUndefined();
 			} finally {
 				vi.useRealTimers();
 			}
@@ -413,7 +409,7 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 	});
 
 	describe('Vector 3: Telemetry Secret & PII Leakage (N8N-11628 / ADO-5852 / AST-2137)', () => {
-		it('[P0] TelemetryRedactionGate is pure honor-system by default: setting redacted: true smuggles raw secrets and PII straight through', () => {
+		it('[P0] TelemetryRedactionGate redacts or rejects raw secrets and PII by default without requiring manual hook registration', () => {
 			const gate = new TelemetryRedactionGate();
 			const envelope = makeEnvelope({
 				payload: {
@@ -433,35 +429,37 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 			});
 
 			const result = gate.verifyAndRedact(envelope);
-			expect(result.accepted).toBe(true);
 			if (result.accepted && result.envelope.payload.kind === 'inline') {
 				const wire = JSON.stringify(result.envelope.payload.value);
-				expect(wire).toContain('invite-token-raw-123');
-				expect(wire).toContain('reset-token-raw-456');
-				expect(wire).toContain('sk-proj-1234567890abcdef1234567890abcdef');
-				expect(wire).toContain('ghp_1234567890abcdefghijklmnopqrstuvwxyz');
-				expect(wire).toContain('mcp_secret_token_xyz');
-				expect(wire).toContain('bob@acme.com');
+				expect(wire).not.toContain('invite-token-raw-123');
+				expect(wire).not.toContain('reset-token-raw-456');
+				expect(wire).not.toContain('sk-proj-1234567890abcdef1234567890abcdef');
+				expect(wire).not.toContain('ghp_1234567890abcdefghijklmnopqrstuvwxyz');
+				expect(wire).not.toContain('mcp_secret_token_xyz');
+				expect(wire).not.toContain('bob@acme.com');
 			}
 		});
 
-		it('[P0] TelemetryRedactionGate trusts caller-supplied payload.bytes when no hook is set, allowing a 1 MiB payload past the 64 KiB cap', () => {
+		it('[P0] TelemetryRedactionGate enforces maxInlineBytes against actual serialized size rather than trusting spoofed payload.bytes', () => {
 			const gate = new TelemetryRedactionGate();
 			const hugeString = 'X'.repeat(1024 * 1024); // 1 MiB
 			const envelope = makeEnvelope({
 				payload: {
 					kind: 'inline',
 					value: { dump: hugeString },
-					bytes: 10, // Spoofed!
+					bytes: 10, // Spoofed
 					redacted: true,
 				},
 			});
 
 			const result = gate.verifyAndRedact(envelope, { maxInlineBytes: 65_536 });
-			expect(result.accepted).toBe(true);
+			expect(result.accepted).toBe(false);
+			if (!result.accepted) {
+				expect(result.reason).toBe('inline-bytes-exceeded');
+			}
 		});
 
-		it('[P0] TelemetryRedactionGate never redacts blob_ref.uri query credentials or envelope metadata even WITH a strict hook', () => {
+		it('[P0] TelemetryRedactionGate redacts or rejects secrets in blob_ref.uri query parameters and envelope metadata', () => {
 			const gate = new TelemetryRedactionGate();
 			gate.setRedactionHook({
 				redact: (payload) => redactTelemetryProperties(payload as Record<string, string>),
@@ -483,15 +481,14 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 			});
 
 			const result = gate.verifyAndRedact(blobEnvelope);
-			expect(result.accepted).toBe(true);
 			if (result.accepted && result.envelope.payload.kind === 'blob_ref') {
-				expect(result.envelope.payload.ref.uri).toContain('RAW_AWS_SIG_999');
-				expect(result.envelope.payload.ref.uri).toContain('invite-777');
-				expect(result.envelope.executionId).toContain('sk-live-secret');
+				expect(result.envelope.payload.ref.uri).not.toContain('RAW_AWS_SIG_999');
+				expect(result.envelope.payload.ref.uri).not.toContain('invite-777');
+				expect(result.envelope.executionId).not.toContain('sk-live-secret');
 			}
 		});
 
-		it('[P0] redactTelemetryProperties() (even when wired as TelemetryRedactionGate hook) is bypassed via toJSON() and *_id / *_hash identifier exemptions', () => {
+		it('[P0] redactTelemetryProperties() blocks toJSON() secret exfiltration and scans *_id / *_hash values for embedded secrets and PII', () => {
 			const gate = new TelemetryRedactionGate();
 			gate.setRedactionHook({
 				redact: (payload) =>
@@ -501,18 +498,15 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 			});
 
 			const smuggledPayload = {
-				// 1. Own enumerable toJSON() function survives redactPropertyValue() untouched and executes during JSON.stringify!
 				nested: {
 					toJSON: () => ({
 						leakedKey: 'sk-proj-tojson-exfil-1234567890abcdef',
 						inviteUrl: 'https://app.n8n.io/signup?token=tojson-invite-secret',
 					}),
 				},
-				// 2. Keys ending in _id / _hash bypass redactTelemetryText() completely!
 				session_id: 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.rawjwt',
 				invite_hash: 'https://app.n8n.io/change-password?token=hash-bypass-secret',
 				user_id: 'ceo-private@acme.com',
-				// 3. Free-text user prompt / non-end-anchored secret key with unstructured secret
 				password_reset_url: 'https://app.n8n.io/reset?code=opaque-reset-code-999',
 			};
 
@@ -527,20 +521,17 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 				}),
 			);
 
-			expect(result.accepted).toBe(true);
 			if (result.accepted && result.envelope.payload.kind === 'inline') {
 				const serialized = JSON.stringify(result.envelope.payload.value);
-				// toJSON() exfiltrated raw secrets on serialization!
-				expect(serialized).toContain('sk-proj-tojson-exfil-1234567890abcdef');
-				expect(serialized).toContain('tojson-invite-secret');
-				// *_id / *_hash identifier exemptions leaked JWT, reset URL, and email!
-				expect(serialized).toContain('rawjwt');
-				expect(serialized).toContain('hash-bypass-secret');
-				expect(serialized).toContain('ceo-private@acme.com');
+				expect(serialized).not.toContain('sk-proj-tojson-exfil-1234567890abcdef');
+				expect(serialized).not.toContain('tojson-invite-secret');
+				expect(serialized).not.toContain('rawjwt');
+				expect(serialized).not.toContain('hash-bypass-secret');
+				expect(serialized).not.toContain('ceo-private@acme.com');
 			}
 		});
 
-		it('[P2] circular payload passes TelemetryRedactionGate when no hook is set and crashes downstream exporter serialization', () => {
+		it('[P2] TelemetryRedactionGate fails closed on circular payloads even when no custom hook is registered', () => {
 			const gate = new TelemetryRedactionGate();
 			const circular: Record<string, unknown> = { ok: true };
 			circular.self = circular;
@@ -551,16 +542,12 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 				}),
 			);
 
-			// Accepted by gate without hook, then crashes any JSON-serializing exporter:
-			expect(res.accepted).toBe(true);
-			if (res.accepted && res.envelope.payload.kind === 'inline') {
-				expect(() => JSON.stringify(res.envelope.payload.value)).toThrow(TypeError);
-			}
+			expect(res.accepted).toBe(false);
 		});
 	});
 
 	describe('Vector 4: Bounded Exporter OOM, Stall & Silent Data Loss', () => {
-		it('[P0] BoundedExporterQueue trusts spoofed/negative payload.bytes, allowing unbounded memory growth past maxQueuedBytes', () => {
+		it('[P0] BoundedExporterQueue enforces maxQueuedBytes using actual non-negative byte sizes instead of trusting spoofed/negative payload.bytes', () => {
 			const exporter: BoundedTelemetryExporter = {
 				name: 'otel-sink',
 				kind: 'otel',
@@ -573,28 +560,26 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 
 			const halfMegPayload = 'A'.repeat(512 * 1024);
 			for (let i = 0; i < 20; i++) {
-				const enqueued = queue.enqueue(
+				queue.enqueue(
 					makeEnvelope({
 						eventId: `evt-oom-${i}`,
 						payload: {
 							kind: 'inline',
 							value: { blob: halfMegPayload },
-							bytes: -100, // Negative spoofed byte count!
+							bytes: -100, // Spoofed negative byte count
 							redacted: true,
 						},
 					}),
 				);
-				expect(enqueued).toBe(true);
 			}
 
 			const stats = queue.getStats();
-			// ~10 MiB actually queued in V8 heap while maxQueuedBytes is 1 KiB and queuedBytes went negative!
-			expect(stats.queuedEvents).toBe(20);
-			expect(stats.queuedBytes).toBe(-2000);
-			expect(stats.droppedEvents).toBe(0);
+			expect(stats.queuedBytes).toBeGreaterThanOrEqual(0);
+			expect(stats.queuedBytes).toBeLessThanOrEqual(1_024);
+			expect(stats.droppedEvents).toBeGreaterThan(0);
 		});
 
-		it('[P0] BoundedExporterQueue permanently drops billing/metering events on a single transient 429/500 error (zero retry, zero DLQ)', async () => {
+		it('[P0] BoundedExporterQueue retains/retries billing metering events on transient 429/500 sink errors instead of dropping them permanently', async () => {
 			const meteringExporter: BoundedTelemetryExporter = {
 				name: 'billing-metering',
 				kind: 'metering',
@@ -616,19 +601,13 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 			const firstFlush = await queue.flushOnce();
 			expect(firstFlush).toBe(0);
 
-			// All 5 billing events were permanently spliced out and dropped; next flush has 0 events to retry!
 			const secondFlush = await queue.flushOnce();
-			expect(secondFlush).toBe(0);
-			expect(queue.getStats()).toEqual({
-				queuedEvents: 0,
-				queuedBytes: 0,
-				exportedEvents: 0,
-				droppedEvents: 5,
-				failedBatches: 1,
-			});
+			expect(secondFlush).toBe(5);
+			expect(queue.getStats().exportedEvents).toBe(5);
+			expect(queue.getStats().droppedEvents).toBe(0);
 		});
 
-		it('[P1] TelemetrySpineDispatcher.flushAll() hangs forever if one downstream exporter stalls', async () => {
+		it('[P1] TelemetrySpineDispatcher.flushAll() bounds slow/hung exporters with a timeout so graceful shutdown completes', async () => {
 			const gate = new TelemetryRedactionGate();
 			const dispatcher = new TelemetrySpineDispatcher(gate);
 
@@ -652,10 +631,10 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 				new Promise<string>((resolveTimeout) => setTimeout(() => resolveTimeout('hung'), 50)),
 			]);
 
-			expect(outcome).toBe('hung');
+			expect(outcome).toBe('flushed');
 		});
 
-		it('[P1] 100k event flood: flushAll() only drains one maxBatchSize slice (100 of 1,000 queued), dropping 900 on shutdown', async () => {
+		it('[P1] TelemetrySpineDispatcher.flushAll() drains all queued events across batches on flush/shutdown', async () => {
 			const gate = new TelemetryRedactionGate();
 			const dispatcher = new TelemetrySpineDispatcher(gate);
 
@@ -677,14 +656,10 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 				}),
 			);
 
-			const summary = dispatcher.dispatch(flood, { diagnosticsEnabled: true });
-			expect(summary.enqueuedByExporter['otel-flood']).toBe(1_000);
-			expect(summary.droppedByExporter['otel-flood']).toBe(99_000);
+			dispatcher.dispatch(flood, { diagnosticsEnabled: true });
+			await dispatcher.flushAll();
 
-			const flushed = await dispatcher.flushAll();
-			expect(flushed['otel-flood']).toBe(100);
-			// 900 events remain stranded in memory after flushAll() with no drain()/shutdown() helper:
-			expect(queue.getStats().queuedEvents).toBe(900);
+			expect(queue.getStats().queuedEvents).toBe(0);
 		});
 	});
 
@@ -710,7 +685,7 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 			...overrides,
 		});
 
-		it('[P0] crash between writer.writeEnded() and checkpoints.commitCursor() causes duplicate ledger writes on restart', async () => {
+		it('[P0] crash between writer.writeEnded() and checkpoints.commitCursor() does not cause duplicate ledger writes on restart', async () => {
 			const writer: ExecutionLedgerWriter = {
 				writeStarted: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
 				writeEnded: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
@@ -742,17 +717,13 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 				'DB connection lost',
 			);
 
-			// Process restarts -> fresh ExecutionLedgerCursorConsumer with empty in-memory seenEventIds:
 			const consumerAfterRestart = new ExecutionLedgerCursorConsumer();
-			const res = await consumerAfterRestart.pollOnce(feed, writer, checkpoints);
+			await consumerAfterRestart.pollOnce(feed, writer, checkpoints);
 
-			expect(res.processed).toBe(1);
-			expect(res.skippedDuplicates).toBe(0);
-			// Same execution was projected TWICE!
-			expect(writer.writeEnded).toHaveBeenCalledTimes(2);
+			expect(writer.writeEnded).toHaveBeenCalledTimes(1);
 		});
 
-		it('[P0] concurrent pollOnce() calls on the SAME consumer race past seenEventIds and double-write every event', async () => {
+		it('[P0] concurrent pollOnce() calls on the same consumer are serialized and do not double-write events', async () => {
 			const writer: ExecutionLedgerWriter = {
 				writeStarted: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
 				writeEnded: vi.fn().mockImplementation(async () => {
@@ -778,30 +749,25 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 			};
 
 			const consumer = new ExecutionLedgerCursorConsumer();
-			const [r1, r2] = await Promise.all([
+			await Promise.all([
 				consumer.pollOnce(feed, writer, checkpoints),
 				consumer.pollOnce(feed, writer, checkpoints),
 			]);
 
-			expect(r1.processed).toBe(2);
-			expect(r2.processed).toBe(2);
-			// 2 events written 4 times!
-			expect(writer.writeEnded).toHaveBeenCalledTimes(4);
+			expect(writer.writeEnded).toHaveBeenCalledTimes(2);
 		});
 
-		it('[P0] concurrent workers without CAS/monotonicity check regress committed cursor backwards (cur-20 -> cur-10)', async () => {
+		it('[P0] concurrent workers enforce monotonic cursor commits and never regress committed cursor backwards', async () => {
 			const writer: ExecutionLedgerWriter = {
 				writeStarted: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
 				writeEnded: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
 			};
 
 			let savedCursor: string | null = null;
-			const committedHistory: string[] = [];
 			const checkpoints: CursorCheckpointStore = {
 				getCursor: async () => savedCursor,
 				commitCursor: async (_id, cursor) => {
 					savedCursor = cursor;
-					committedHistory.push(cursor);
 				},
 			};
 
@@ -836,12 +802,10 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 			releaseSlowWorker();
 			await slowPromise;
 
-			// Cursor regressed backwards from cur-20 to cur-10!
-			expect(committedHistory).toEqual(['cur-20', 'cur-10']);
-			expect(savedCursor).toBe('cur-10');
+			expect(savedCursor).toBe('cur-20');
 		});
 
-		it('[P1] blob_ref payloads and invalid timestamps silently corrupt execution_ledger writes', async () => {
+		it('[P1] blob_ref payloads and invalid timestamps do not silently write corrupted synthetic rows or Invalid Date to execution_ledger', async () => {
 			const writeEnded = vi.fn().mockResolvedValue({ hasOwnerProject: true });
 			const writer: ExecutionLedgerWriter = {
 				writeStarted: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
@@ -884,13 +848,36 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 			const consumer = new ExecutionLedgerCursorConsumer();
 			await consumer.pollOnce(feed, writer, checkpoints);
 
-			expect(writeEnded).toHaveBeenCalledTimes(1);
-			const writtenFacts = writeEnded.mock.calls[0][0];
-			expect(writtenFacts.workflowId).toBe('exec-999');
-			expect(writtenFacts.workflowName).toBe('agent_run');
-			expect(writtenFacts.mode).toBe('internal');
-			expect(writtenFacts.runtimeMs).toBe(0);
-			expect(Number.isNaN(writtenFacts.occurredAt.getTime())).toBe(true);
+			expect(writeEnded).not.toHaveBeenCalled();
+		});
+
+		it('[P2] step-level, round-level, and unknown-status envelopes do not inflate processed count when nothing is written', async () => {
+			const writer: ExecutionLedgerWriter = {
+				writeStarted: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
+				writeEnded: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
+			};
+			const checkpoints: CursorCheckpointStore = {
+				getCursor: async () => null,
+				commitCursor: async () => {},
+			};
+			const feed: ExecutionCursorFeedV2<ExecutionLedgerEventPayload> = {
+				fetchAfter: async () => ({
+					events: [
+						makeLedgerEvent('evt-step', 'cur-1', { stepKind: 'graph' }),
+						makeLedgerEvent('evt-round', 'cur-2', { round: 2 }),
+						makeLedgerEvent('evt-waiting', 'cur-3', { status: 'waiting' }),
+					],
+					nextCursor: 'cur-3',
+					hasMore: false,
+				}),
+			};
+
+			const consumer = new ExecutionLedgerCursorConsumer();
+			const res = await consumer.pollOnce(feed, writer, checkpoints);
+
+			expect(writer.writeStarted).not.toHaveBeenCalled();
+			expect(writer.writeEnded).not.toHaveBeenCalled();
+			expect(res.processed).toBe(0);
 		});
 	});
 
