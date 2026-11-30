@@ -130,6 +130,8 @@ export interface N8NInstancesOptions {
 	n8nContainer?: StackConfig['n8nContainer'];
 	/** Readiness timeout override; an old release migrating a fresh DB can exceed the default. */
 	startupTimeoutMs?: number;
+	/** Abort HTTP readiness polling immediately if the container exits during startup. Off by default. */
+	abortOnContainerExit?: boolean;
 }
 
 export interface N8NInstancesResult {
@@ -250,6 +252,7 @@ interface SharedConfig {
 	user?: string;
 	n8nContainer?: StackConfig['n8nContainer'];
 	startupTimeoutMs?: number;
+	abortOnContainerExit?: boolean;
 }
 
 interface ContainerStartResult {
@@ -401,6 +404,7 @@ async function createContainer(
 			memorySwapBytes,
 		} = {},
 		startupTimeoutMs,
+		abortOnContainerExit,
 	} = shared;
 	if (entrypoint !== undefined && entrypoint.length === 0) {
 		throw new Error(
@@ -450,6 +454,7 @@ async function createContainer(
 				startupDeadline.remainingMs,
 			),
 			readTimeoutMs: N8N_READ_TIMEOUT_MS,
+			abortOnContainerExit,
 		},
 	);
 
@@ -612,6 +617,7 @@ export async function createN8NInstances(
 		user,
 		n8nContainer,
 		startupTimeoutMs,
+		abortOnContainerExit,
 		engine,
 		splitEngineRoles = false,
 		engineTlsFiles,
@@ -644,6 +650,7 @@ export async function createN8NInstances(
 		user,
 		n8nContainer,
 		startupTimeoutMs,
+		abortOnContainerExit,
 	};
 
 	const workerShared: SharedConfig = {
@@ -661,6 +668,7 @@ export async function createN8NInstances(
 		user,
 		n8nContainer,
 		startupTimeoutMs,
+		abortOnContainerExit,
 	};
 
 	const webhookShared: SharedConfig = {
@@ -677,6 +685,7 @@ export async function createN8NInstances(
 		user,
 		n8nContainer,
 		startupTimeoutMs,
+		abortOnContainerExit,
 	};
 
 	const engineShared: SharedConfig = {
@@ -692,6 +701,7 @@ export async function createN8NInstances(
 		binaryDataHostDir,
 		user,
 		startupTimeoutMs,
+		abortOnContainerExit,
 	};
 
 	const sharedByRole: Record<InstanceRole, SharedConfig> = {
