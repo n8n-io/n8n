@@ -326,6 +326,21 @@ describe('LeaseKindSync', () => {
 			}
 		});
 
+		it('resyncs a key from an ordinary round after 1 s when the delay has backed off', async () => {
+			stored = new Set(['x']);
+			stuck = new Set(['x']);
+			await sync.syncKeys(['x']);
+			for (const delayMs of [1000, 2000, 4000]) {
+				await expectRetryAfter('x', delayMs);
+			}
+
+			stored.add('y');
+			stuck.add('y');
+			await sync.syncKeys(['y']);
+
+			await expectRetryAfter('y', 1000);
+		});
+
 		it('resyncs skipped keys after 1 s', async () => {
 			stored = new Set(['x']);
 			leases.removeOrMarkRemoved.mockResolvedValueOnce({ marked: [], skipped: ['x'] });
