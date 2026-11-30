@@ -3,7 +3,12 @@ import type { AddressInfo } from 'node:net';
 import type { IHttpRequestOptions, INode, IRequestOptions } from 'n8n-workflow';
 import FormData from 'form-data';
 
-import { createSimRequestGuard, isSimHost, isSimRequest } from '../sim-request-guard';
+import {
+	createSimRequestGuard,
+	isSimHost,
+	isSimRequest,
+	type SimFault,
+} from '../sim-request-guard';
 
 const node = { name: 'Slack', type: 'n8n-nodes-base.slack' } as INode;
 
@@ -53,13 +58,14 @@ describe('createSimRequestGuard', () => {
 		await new Promise((resolve) => server.close(resolve));
 	});
 
-	const newGuard = () => {
+	const newGuard = (faults?: SimFault[]) => {
 		const refusedHosts = new Set<string>();
 		const guard = createSimRequestGuard({
 			simUrl,
 			tenant: 'ev-1',
 			simHosts: ['slack.com', 'sheets.googleapis.com'],
 			refusedHosts,
+			faults,
 		});
 		// The node's request, as core hands it to the guard for each request helper.
 		const viaAxios = async (options: IHttpRequestOptions) =>
@@ -188,6 +194,35 @@ describe('createSimRequestGuard', () => {
 
 		expect([...refusedHosts]).toEqual(['reports.example.com']);
 		expect(seen).toHaveLength(0);
+	});
+
+	it('fails the requests the scenario makes fail, and sends the others to the sim server', async () => {
+		const { guard } = newGuard([{ hosts: ['slack.com'], status: 503, count: 1 }]);
+
+		const failed = await guard({ url: 'https://slack.com/api/chat.postMessage' });
+		const sheets = await guard({ url: 'https://sheets.googleapis.com/v4/spreadsheets/1' });
+		const next = await guard({ url: 'https://slack.com/api/chat.postMessage' });
+
+		expect(failed).toMatchObject({ statusCode: 503 });
+		expect([sheets?.statusCode, next?.statusCode]).toEqual([200, 200]);
+		expect(seen.map((request) => request.headers.host)).toEqual([
+			'sheets.googleapis.com',
+			'slack.com',
+		]);
+	});
+
+	it('fails only the request that holds the given text, also inside a base64url body', async () => {
+		const raw = Buffer.from('To: pat@cedarbooks.example\r\nSubject: Welcome').toString('base64url');
+		const { guard } = newGuard([
+			{ hosts: ['slack.com'], status: 500, count: 1, contains: 'pat@cedarbooks.example' },
+		]);
+		const send = async (body: object) =>
+			(await guard({ method: 'POST', url: 'https://slack.com/api/send', body, json: true }))
+				?.statusCode;
+
+		expect(await send({ to: 'ana@cedarbooks.example' })).toBe(200);
+		expect(await send({ raw })).toBe(500);
+		expect(await send({ raw })).toBe(200);
 	});
 
 	it('refuses loopback too: the LLM mock answers a request before it reaches the guard', async () => {

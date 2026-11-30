@@ -99,6 +99,10 @@ const worldPlanOutputSchema = z.object({
 				type: z.enum(['force_429', 'force_status', 'revoke_tokens']),
 				code: z.number().int().optional().describe('force_status only: 500-599'),
 				count: z.number().int().optional().describe('how many of the next calls fail'),
+				contains: z
+					.string()
+					.optional()
+					.describe('only a call that holds this exact text fails (a recipient, a record id)'),
 			}),
 		)
 		.describe('Failures the scenario describes. A missing record is not a fault.'),
@@ -153,7 +157,9 @@ Everything that exists before the scenario starts goes in the worlds. Events are
 
 When the scenario says a service FAILS, add a fault instead of data: a rate limit is force_429; an outage or server
 error is force_status with its 5xx code; revoked access, an invalid or expired credential is revoke_tokens. "count" is
-how many of the service's next calls fail; a failure that then recovers is 1. A missing record is not a fault.
+how many of the service's next calls fail; a failure that then recovers is 1. When only the call for one record fails
+(the email to one recipient, the update of one row), give "contains": a text that only that call holds, copied exactly
+from the scenario (the recipient's address, the record's id). A missing record is not a fault.
 
 The services assign their own ids. When the request, dataSetup or successCriteria names an id a call will use (a
 spreadsheet, channel, user, database, page or message id), list it in idSubstitutions with the world ref it stands

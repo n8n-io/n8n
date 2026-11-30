@@ -175,11 +175,16 @@ interface SeededTenant {
 	errors: SeedError[];
 }
 
-/** One tenant holds the run's data for every service; each service is seeded from its own world. */
-async function seed(
-	context: SimContext,
+/**
+ * One tenant holds the run's data for every service; each service is seeded from its own world.
+ * The services give their records their own ids. So a service whose data names a record of
+ * another service by the case's id (`ids`) is seeded after it, with that id rewritten.
+ */
+export async function seed(
+	context: Pick<SimContext, 'admin'>,
 	services: SimService[],
 	worlds: Record<string, unknown>,
+	ids: WorldPlan['idSubstitutions'] = [],
 ): Promise<SeededTenant> {
 	const seeded: SeededTenant = { tenant: `ev-${newToken().slice(0, 12)}`, refs: {}, errors: [] };
 	try {
@@ -191,18 +196,36 @@ async function seed(
 		seeded.errors.push({ message: getErrorMessage(error) });
 		return seeded;
 	}
-	for (const service of services) {
+	const text = (slug: string) => JSON.stringify(worlds[slug] ?? {});
+	const owned = ids.flatMap((id) => {
+		const owner = services.find((s) => text(s.slug).includes(JSON.stringify(id.ref)));
+		return owner ? [{ ...id, owner: owner.slug }] : [];
+	});
+	const waitsFor = (slug: string) =>
+		owned
+			.filter((id) => id.owner !== slug && wholeId(id.text).test(text(slug)))
+			.map((id) => id.owner);
+	const pending = [...services];
+	const known = new Map<string, string>();
+	while (pending.length > 0) {
+		// Two services that name each other's records cannot both come second: the first one keeps the case's id.
+		const service =
+			pending.find((s) =>
+				waitsFor(s.slug).every((owner) => !pending.some((p) => p.slug === owner)),
+			) ?? pending[0];
+		pending.splice(pending.indexOf(service), 1);
+		const world = structuredClone(worlds[service.slug] ?? PERSONA_WORLD);
+		substituteStrings(world, (value) =>
+			[...known].reduce((result, [from, to]) => replaceWholeId(result, from, to), value),
+		);
 		try {
-			Object.assign(
-				seeded.refs,
-				await context.admin.seedWorld(
-					seeded.tenant,
-					service.slug,
-					worlds[service.slug] ?? PERSONA_WORLD,
-				),
-			);
+			Object.assign(seeded.refs, await context.admin.seedWorld(seeded.tenant, service.slug, world));
 		} catch (error) {
 			seeded.errors.push({ service: service.slug, message: getErrorMessage(error) });
+		}
+		for (const id of owned) {
+			const native = id.owner === service.slug ? seeded.refs[id.ref] : undefined;
+			if (native !== undefined) known.set(id.text, bareId(native));
 		}
 	}
 	return seeded;
@@ -295,7 +318,7 @@ async function worldPlanFor(
 					: {}),
 		});
 		const worlds = plan.worlds;
-		const check = await seed(context, trying, worlds);
+		const check = await seed(context, trying, worlds, plan.idSubstitutions);
 		const arrivalErrors =
 			check.errors.length === 0 ? await applyArrivals(context, trying, check, plan.arrivals) : [];
 		await dropTenant(context, check);
@@ -357,7 +380,7 @@ async function bindingFor(
 	let cached = bindingCache.get(key);
 	if (!cached) {
 		cached = (async () => {
-			const check = await seed(context, services, plan.worlds);
+			const check = await seed(context, services, plan.worlds, plan.idSubstitutions);
 			try {
 				// The served records show ids the ref map lacks (a message inside a thread).
 				const state: Record<string, unknown> = {};
@@ -594,7 +617,7 @@ export async function runScenarioInSim(input: {
 	}
 	const worlds = plan.worlds;
 	const binding = await bindingFor(context, services, workflow, plan, caseInfo, scenario, fields);
-	const seeded = await seed(context, services, worlds);
+	const seeded = await seed(context, services, worlds, plan.idSubstitutions);
 	try {
 		if (seeded.errors.length > 0) {
 			throw new Error(`sim seeding failed: ${errorText(seeded.errors)}`);
@@ -603,22 +626,33 @@ export async function runScenarioInSim(input: {
 			const errors = await applyArrivals(context, services, seeded, plan.arrivals);
 			if (errors.length > 0) throw new Error(`sim arrivals failed: ${errorText(errors)}`);
 		};
+		// Failures the run's request guard answers itself. A tenant-wide setting on the sim
+		// server would fail the next request of any service, not the one the scenario means.
+		const guardFaults: Array<{
+			hosts: string[];
+			status: number;
+			count: number;
+			contains?: string;
+		}> = [];
 		const applyFaults = async () => {
 			for (const fault of plan.faults) {
 				const service = services.find((s) => s.slug === fault.service);
 				if (!service) continue;
 				if (fault.type === 'revoke_tokens') await context.admin.revokeTokens(seeded.tenant);
 				if (fault.type !== 'force_429' && fault.type !== 'force_status') continue;
-				// The service's own fault flag fails that service only; a tenant setting fails them all.
 				const status = fault.type === 'force_429' ? 429 : (fault.code ?? 503);
-				const flag = service.faultFlags.find((f) => f.status === status);
-				if (flag) {
-					await context.admin.setFault(seeded.tenant, flag.name, fault.count ?? 1);
-				} else if (fault.type === 'force_429') {
-					await context.admin.patchSettings(seeded.tenant, { force_429: fault.count ?? 1 });
-				} else {
-					await context.admin.patchSettings(seeded.tenant, {
-						force_status: { code: status, count: fault.count ?? 1 },
+				const count = fault.count ?? 1;
+				// The service's own flag answers in the vendor's error format, but it cannot pick one call.
+				const flag = fault.contains
+					? undefined
+					: service.faultFlags.find((f) => f.status === status);
+				if (flag) await context.admin.setFault(seeded.tenant, flag.name, count);
+				else {
+					guardFaults.push({
+						hosts: service.hosts,
+						status,
+						count,
+						...(fault.contains ? { contains: fault.contains } : {}),
 					});
 				}
 			}
@@ -756,6 +790,15 @@ export async function runScenarioInSim(input: {
 				credentials: runCredentials,
 				simHosts,
 				simTenant: seeded.tenant,
+				...(guardFaults.length > 0
+					? {
+							// The text names a record by the case's id; the request holds the service's id.
+							faults: guardFaults.map((fault) => ({
+								...fault,
+								...(fault.contains ? { contains: substitute(fault.contains) } : {}),
+							})),
+						}
+					: {}),
 				scenarioHints: dataSetup.slice(0, 10_000),
 				dataContext: JSON.stringify(worlds).slice(0, 20_000),
 				...(input.seededDataTableIds?.length

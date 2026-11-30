@@ -475,6 +475,7 @@ export class EvalExecutionService {
 				tenant: options.simTenant,
 				simHosts: options.simHosts,
 				refusedHosts,
+				faults: options.faults,
 			});
 			return await run(workflowEntity, { guard, refusedHosts });
 		} catch (error) {

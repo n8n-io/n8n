@@ -104,6 +104,31 @@ interface SimRequestGuardOptions {
 	simHosts: readonly string[];
 	/** Receives each host that reached the guard and that the sim server does not answer. */
 	refusedHosts: Set<string>;
+	/** Requests the scenario makes fail, before they reach the sim server. */
+	faults?: SimFault[];
+}
+
+/** The next `count` requests to one of `hosts` fail with `status`; with `contains`, only one that holds that text. */
+export interface SimFault {
+	hosts: readonly string[];
+	status: number;
+	count: number;
+	contains?: string;
+}
+
+/** Whether the request holds `text`, in its URL, query or body. Gmail sends a message as base64url text. */
+function requestHolds(sent: GuardedRequest, text: string): boolean {
+	let seen: string;
+	try {
+		const form = sent.library === 'legacy' ? sent.options.form : undefined;
+		seen = JSON.stringify([targetOf(sent).href, sent.options.qs, sent.options.body, form]);
+	} catch {
+		return false;
+	}
+	if (seen.includes(text)) return true;
+	return (seen.match(/[\w-]{24,}/g) ?? []).some((chunk) =>
+		Buffer.from(chunk, 'base64url').toString('utf8').includes(text),
+	);
 }
 
 /**
@@ -131,6 +156,7 @@ export function isSimRequest(
  */
 export function createSimRequestGuard(options: SimRequestGuardOptions): NodeRequestGuard {
 	const simOrigin = new URL(options.simUrl).origin;
+	const faults = (options.faults ?? []).map((fault) => ({ ...fault }));
 	return async (_requestOptions, _node, sent) => {
 		const url = targetOf(sent);
 		if (!isSimHost(url.hostname, options.simHosts)) {
@@ -138,6 +164,23 @@ export function createSimRequestGuard(options: SimRequestGuardOptions): NodeRequ
 			throw new OperationalError(
 				`The simulated services do not serve ${url.host}, so the request was not sent`,
 			);
+		}
+		const fault = faults.find(
+			(f) =>
+				f.count > 0 &&
+				isSimHost(url.hostname, f.hosts) &&
+				(f.contains === undefined || requestHolds(sent, f.contains)),
+		);
+		if (fault) {
+			fault.count--;
+			return {
+				statusCode: fault.status,
+				headers: {
+					'content-type': 'application/json',
+					...(fault.status === 429 ? { 'retry-after': '1' } : {}),
+				},
+				body: { error: { code: fault.status, message: 'The scenario makes this request fail' } },
+			};
 		}
 		return await sendToSim(
 			sent,
