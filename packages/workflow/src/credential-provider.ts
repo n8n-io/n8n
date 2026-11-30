@@ -36,29 +36,45 @@ export interface ICredentialProvider {
 	): Promise<ResolvedCredentialLease>;
 }
 
+const VALID_DNS_HOSTNAME =
+	/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const IPV4_LITERAL = /^\d+(?:\.\d+)*$/;
+
+function isValidDnsHostname(host: string): boolean {
+	if (host.length === 0 || host.length > 253) return false;
+	if (!VALID_DNS_HOSTNAME.test(host)) return false;
+	if (IPV4_LITERAL.test(host)) return false;
+	return true;
+}
+
 /**
  * Checks whether `targetHost` is permitted by an `allowedDomains` list.
- * Supports exact host matches and leading-dot or `*.` subdomain wildcards.
- * Fails closed when `allowedDomains` is empty.
+ * Strictly validates DNS hostnames (rejecting URLs, userinfo, paths, queries,
+ * fragments, ports, IP literals, and degenerate wildcards) and enforces exact
+ * or dot-bounded subdomain matching. Fails closed when `allowedDomains` is empty.
  */
 export function isHostAllowedForCredential(
 	targetHost: string,
 	allowedDomains: readonly string[],
 ): boolean {
 	if (allowedDomains.length === 0) return false;
+	if (typeof targetHost !== 'string') return false;
 	const normalizedHost = targetHost.trim().toLowerCase();
-	if (normalizedHost.length === 0) return false;
+	if (!isValidDnsHostname(normalizedHost)) return false;
 
 	return allowedDomains.some((rawPattern) => {
+		if (typeof rawPattern !== 'string') return false;
 		const pattern = rawPattern.trim().toLowerCase();
 		if (pattern.length === 0) return false;
-		if (pattern.startsWith('*.')) {
-			const suffix = pattern.slice(1); // ".example.com"
+
+		if (pattern.startsWith('*.') || pattern.startsWith('.')) {
+			const baseDomain = pattern.startsWith('*.') ? pattern.slice(2) : pattern.slice(1);
+			if (!isValidDnsHostname(baseDomain)) return false;
+			const suffix = `.${baseDomain}`;
 			return normalizedHost.endsWith(suffix) && normalizedHost.length > suffix.length;
 		}
-		if (pattern.startsWith('.')) {
-			return normalizedHost.endsWith(pattern) && normalizedHost.length > pattern.length;
-		}
+
+		if (!isValidDnsHostname(pattern)) return false;
 		return normalizedHost === pattern;
 	});
 }
