@@ -631,7 +631,7 @@ describe('useWorkflowInitialization', () => {
 			expect(mockSetDocumentTitle).not.toHaveBeenCalled();
 		});
 
-		it('does not mark debug mode active from a superseded handleDebugModeRoute call after ABA re-entry', async () => {
+		it('does not mark debug mode active from a superseded overlapping handleDebugModeRoute call', async () => {
 			mockRoute.name = VIEWS.EXECUTION_DEBUG;
 			mockRoute.params = { workflowId: 'wf-1', executionId: 'exec-1' };
 			const firstCallDeferred = Promise.withResolvers<void>();

@@ -1058,7 +1058,7 @@ describe('useExecutionDebugging()', () => {
 			expect(mockRouterPush).not.toHaveBeenCalled();
 		});
 
-		it('ignores a superseded invocation after ABA navigation back to the same debug route', async () => {
+		it('ignores a superseded invocation when a newer applyExecutionData call starts on the same debug route', async () => {
 			const firstExecution = Promise.withResolvers<IExecutionResponse>();
 			const secondExecution = Promise.withResolvers<IExecutionResponse>();
 			const workflowStore = mockedStore(useWorkflowsStore);
