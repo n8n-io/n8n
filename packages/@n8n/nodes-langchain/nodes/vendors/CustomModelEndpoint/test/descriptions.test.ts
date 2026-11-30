@@ -3,7 +3,7 @@ import type { INodeProperties } from 'n8n-workflow';
 import { actionNodeOptions } from '../descriptions';
 
 import {
-	chatCompletionsOptions,
+	bothFormatOptions,
 	CHAT_COMPLETIONS_FORMAT,
 	RESPONSES_FORMAT,
 } from '@utils/custom-model-endpoint/descriptions';
@@ -12,15 +12,13 @@ describe('actionNodeOptions', () => {
 	const offered = actionNodeOptions.options as INodeProperties[];
 
 	it('carries every shared gateway option it does not replace', () => {
-		const inherited = chatCompletionsOptions.filter(
+		const inherited = bothFormatOptions.filter(
 			({ name }) => !['maxTokens', 'maxRetries'].includes(name),
 		);
 
 		expect(offered).toEqual(expect.arrayContaining(inherited));
 	});
 
-	// This node sends Chat Completions alone, so a Responses option added to the shared
-	// list later must not reach it: the gate reads `/apiFormat`, which this node has not got
 	// The node offers both formats, so every option has to say which one it belongs to
 	it('shows each option on the format that accepts it', () => {
 		const shownOn = (format: string) =>

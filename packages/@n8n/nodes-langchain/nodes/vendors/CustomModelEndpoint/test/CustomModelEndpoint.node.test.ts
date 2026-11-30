@@ -543,6 +543,80 @@ describe('CustomModelEndpoint', () => {
 			expect(accumulateTokenUsage).toHaveBeenCalledWith(expect.anything(), 11, 7);
 		});
 
+		// A `json` field holds the text the user typed; only a whole-value expression is an object
+		it('reads Metadata typed into the field, not only an expression that returns an object', async () => {
+			await run({ ...RESPONSES, options: { metadata: '{ "run": "nightly" }' } });
+
+			expect(sentResponsesBody()).toMatchObject({ metadata: { run: 'nightly' } });
+		});
+
+		it('names the field when Metadata is not valid JSON', async () => {
+			await expect(run({ ...RESPONSES, options: { metadata: 'not json' } })).rejects.toThrow(
+				'"Metadata" field is not valid JSON',
+			);
+		});
+
+		it('treats the -1 Max Output Tokens default as unset rather than a real cap', async () => {
+			await run({ ...RESPONSES, options: { maxOutputTokens: -1 } });
+
+			expect(sentResponsesBody().max_output_tokens).toBeUndefined();
+		});
+
+		// Responses reports a generation failure in the body of a 200, so the SDK does not throw
+		it('fails the item when the answer carries an error', async () => {
+			responsesCreate.mockResolvedValue(
+				responsesAnswer({
+					status: 'failed',
+					error: { code: 'server_error', message: 'upstream refused' },
+				}),
+			);
+
+			await expect(run(RESPONSES)).rejects.toThrow('upstream refused');
+		});
+
+		it('carries a refusal beside the text rather than as an empty answer', async () => {
+			responsesCreate.mockResolvedValue(
+				responsesAnswer({
+					output_text: '',
+					output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'I cannot help' }] }],
+				}),
+			);
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json).toMatchObject({ text: '', refusal: 'I cannot help' });
+		});
+
+		// The Chat Completions path surfaces a custom call, so this one has to as well
+		it('returns a custom tool call as well as a function call', async () => {
+			const custom = { type: 'custom_tool_call', call_id: 'c1', name: 'exec', input: 'ls' };
+			responsesCreate.mockResolvedValue(responsesAnswer({ output: [custom] }));
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json.toolCalls).toEqual([custom]);
+		});
+
+		it.each([
+			['Input', 'input'],
+			['Instructions', 'instructions'],
+		])('refuses an object in %s rather than sending [object Object]', async (label, name) => {
+			await expect(run({ ...RESPONSES, [name]: { role: 'user' } })).rejects.toThrow(
+				`The "${label}" field needs text`,
+			);
+		});
+
+		it('passes the cancel signal and keeps the item pairing', async () => {
+			const signal = new AbortController().signal;
+			const ctx = contextWith(RESPONSES);
+			ctx.getExecutionCancelSignal = vi.fn().mockReturnValue(signal);
+
+			const [item] = (await new CustomModelEndpoint().execute.call(ctx))[0];
+
+			expect(responsesCreate.mock.calls[0][1].signal).toBe(signal);
+			expect(item.pairedItem).toEqual({ item: 0 });
+		});
+
 		it('merges Extra Body into the Responses request', async () => {
 			await run({ ...RESPONSES, extraBody: '{"tools":[]}' });
 

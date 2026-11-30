@@ -27,6 +27,7 @@ export function parseExtraBody(
 	ctx: NodeContext,
 	value: unknown,
 	itemIndex: number,
+	fieldName = 'Extra Body',
 ): Record<string, unknown> {
 	// A whole-value expression on a `json` field resolves to a real object, not a string, so
 	// parse only what still needs parsing. `HttpRequestV3` handles its JSON Body the same way.
@@ -38,7 +39,7 @@ export function parseExtraBody(
 		} catch (error) {
 			throw new NodeOperationError(
 				ctx.getNode(),
-				'The value in the "Extra Body" field is not valid JSON',
+				`The value in the "${fieldName}" field is not valid JSON`,
 				{ itemIndex, description: error instanceof Error ? error.message : String(error) },
 			);
 		}
@@ -47,7 +48,7 @@ export function parseExtraBody(
 	if (!isObjectLiteral(extraBody)) {
 		throw new NodeOperationError(
 			ctx.getNode(),
-			'The value in the "Extra Body" field must be a JSON object',
+			`The value in the "${fieldName}" field must be a JSON object`,
 			{ itemIndex },
 		);
 	}
@@ -59,10 +60,10 @@ export function parseExtraBody(
 	if (unsafeKey) {
 		throw new NodeOperationError(
 			ctx.getNode(),
-			`The "Extra Body" field cannot set "${unsafeKey}"`,
+			`The "${fieldName}" field cannot set "${unsafeKey}"`,
 			{
 				itemIndex,
-				description: `"${unsafeKey}" is reserved and is not a model parameter. Remove it from the Extra Body field.`,
+				description: `"${unsafeKey}" is reserved and is not a model parameter. Remove it from the ${fieldName} field.`,
 			},
 		);
 	}

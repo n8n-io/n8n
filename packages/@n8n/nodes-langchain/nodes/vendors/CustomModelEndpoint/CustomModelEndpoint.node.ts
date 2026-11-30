@@ -100,7 +100,32 @@ function responseText(response: OpenAiResponse): string {
 
 /** A Responses answer carries its calls as output items, not beside the message. */
 function responseToolCalls(response: OpenAiResponse) {
-	return (response.output ?? []).filter((item) => item.type === 'function_call');
+	return (response.output ?? []).filter(
+		(item) => item.type === 'function_call' || item.type === 'custom_tool_call',
+	);
+}
+
+/** A refusal is not an answer, so it travels beside the text rather than inside it. */
+function responseRefusal(response: OpenAiResponse): string | undefined {
+	const refusals = (response.output ?? [])
+		.flatMap((item) => (item.type === 'message' ? item.content : []))
+		.flatMap((part) => (part.type === 'refusal' ? [part.refusal] : []));
+
+	return refusals.length > 0 ? refusals.join('') : undefined;
+}
+
+/** An expression can resolve to an object, and `String` would send it as "[object Object]". */
+function textFor(ctx: IExecuteFunctions, itemIndex: number, name: string, label: string): string {
+	const value = ctx.getNodeParameter(name, itemIndex, '');
+	if (value === undefined || value === null) return '';
+	if (typeof value === 'object') {
+		throw new NodeOperationError(ctx.getNode(), `The "${label}" field needs text`, {
+			itemIndex,
+			description: 'The expression in this field resolved to an object. Send text instead.',
+		});
+	}
+
+	return String(value).trim();
 }
 
 function responsesBodyFor(
@@ -109,14 +134,19 @@ function responsesBodyFor(
 	model: string,
 	options: Options,
 ): ResponseCreateParamsNonStreaming {
-	const input = String(ctx.getNodeParameter('input', itemIndex, '') ?? '').trim();
+	const input = textFor(ctx, itemIndex, 'input', 'Input');
 	if (!input) {
 		throw new NodeOperationError(ctx.getNode(), 'This node has no input to send', {
 			itemIndex,
 			description: 'Fill in the Input field.',
 		});
 	}
-	const instructions = String(ctx.getNodeParameter('instructions', itemIndex, '') ?? '').trim();
+	const instructions = textFor(ctx, itemIndex, 'instructions', 'Instructions');
+	// A `json` field holds the text the user typed unless the whole value is an expression
+	const metadata =
+		options.metadata === undefined || options.metadata === ''
+			? undefined
+			: parseExtraBody(ctx, options.metadata, itemIndex, 'Metadata');
 
 	return {
 		model,
@@ -129,7 +159,7 @@ function responsesBodyFor(
 		...(options.storeResponse === undefined ? {} : { store: options.storeResponse }),
 		...(options.truncation ? { truncation: options.truncation } : {}),
 		...(options.previousResponseId ? { previous_response_id: options.previousResponseId } : {}),
-		...(isRecord(options.metadata) ? { metadata: options.metadata as Record<string, string> } : {}),
+		...(metadata ? { metadata: metadata as Record<string, string> } : {}),
 	};
 }
 
@@ -369,12 +399,24 @@ export class CustomModelEndpoint implements INodeType {
 					});
 
 					reportTokenUsage(this, response.usage);
+
+					// Responses reports a generation failure in the body of a 200, so the SDK
+					// does not throw and the item would otherwise pass as a success.
+					if (response.error) {
+						throw new NodeOperationError(this.getNode(), response.error.message, {
+							itemIndex,
+							description: `The gateway answered with status "${response.status ?? 'failed'}".`,
+						});
+					}
+
 					const toolCalls = responseToolCalls(response);
+					const refusal = responseRefusal(response);
 
 					returnData.push({
 						json: {
 							text: responseText(response),
 							status: response.status ?? null,
+							...(refusal ? { refusal } : {}),
 							...(toolCalls.length ? { toolCalls } : {}),
 							response: response as unknown as IDataObject,
 						},
