@@ -512,4 +512,66 @@ describe('LeaseClaimer', () => {
 			expect(newer.signal.reason).toMatchObject({ reason: 'shutdown' });
 		});
 	});
+
+	describe('session loss', () => {
+		it('aborts every held lease with lost when the session is lost', async () => {
+			leases.existsClaimable.mockResolvedValueOnce(true);
+			leases.lockClaimable.mockResolvedValueOnce([row('a'), row('b')]);
+			vi.spyOn(clock, 'monotonicMs').mockImplementation(() => Date.now());
+			await startAndPoll('session-1', 6100);
+			expect(heldLeases()).toHaveLength(2);
+
+			claimer.onSessionLost('session-1');
+
+			for (const lease of heldLeases()) {
+				expect(lease.signal.aborted).toBe(true);
+				expect(lease.signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
+			}
+		});
+	});
+
+	describe('first claim wait', () => {
+		const RENEW_MS = 5000;
+
+		beforeEach(() => {
+			vi.spyOn(clock, 'monotonicMs').mockImplementation(() => Date.now());
+		});
+
+		it('claims nothing in the first renewal interval of the first session, then claims', async () => {
+			leases.existsClaimable.mockResolvedValueOnce(true);
+			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
+
+			await startAndPoll('session-1', RENEW_MS - 1);
+
+			expect(leases.existsClaimable).not.toHaveBeenCalled();
+			expect(hold).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(POLL_MS * 1.2);
+
+			expect(heldLeases().map((lease) => lease.key)).toEqual(['a']);
+		});
+
+		it('waits again for a session that starts after a loss', async () => {
+			leases.existsClaimable.mockResolvedValueOnce(true);
+			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
+			await startAndPoll('session-1', RENEW_MS + POLL_MS * 1.2);
+			expect(heldLeases().map((lease) => lease.key)).toEqual(['a']);
+
+			claimer.onSessionLost('session-1');
+			session.currentSessionId = 'session-2';
+			claimer.onSessionStarted('session-2');
+			leases.existsClaimable.mockClear();
+			leases.existsClaimable.mockResolvedValueOnce(true);
+			leases.lockClaimable.mockResolvedValueOnce([row('b')]);
+
+			await vi.advanceTimersByTimeAsync(RENEW_MS - 1);
+
+			expect(leases.existsClaimable).not.toHaveBeenCalled();
+			expect(heldLeases().map((lease) => lease.key)).toEqual(['a']);
+
+			await vi.advanceTimersByTimeAsync(POLL_MS * 1.2);
+
+			expect(heldLeases().map((lease) => lease.key)).toEqual(['a', 'b']);
+		});
+	});
 });
