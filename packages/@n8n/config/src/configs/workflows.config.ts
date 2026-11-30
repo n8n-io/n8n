@@ -13,7 +13,6 @@ const leasedTriggerNodeTypesSchema = z
 	.string()
 	.transform((value, ctx): LeasedTriggerNodeEntry[] => {
 		const entries: LeasedTriggerNodeEntry[] = [];
-		const seen = new Set<string>();
 		for (const raw of value.split(',')) {
 			const item = raw.trim();
 			if (item === '') continue;
@@ -28,14 +27,6 @@ const leasedTriggerNodeTypesSchema = z
 				});
 				return z.NEVER;
 			}
-			if (seen.has(nodeType)) {
-				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
-					message: `node type "${nodeType}" is listed twice`,
-				});
-				return z.NEVER;
-			}
-			seen.add(nodeType);
 			entries.push({ nodeType, minVersion });
 		}
 		return entries;
