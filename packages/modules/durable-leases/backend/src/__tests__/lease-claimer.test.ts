@@ -366,7 +366,7 @@ describe('LeaseClaimer', () => {
 		it('bounds a held lease by its own session time left and fails it once the session changes', async () => {
 			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 			leases.limitFencedTransaction.mockResolvedValue();
-			leases.lockIfHeld.mockResolvedValue(true);
+			leases.lockAndCheckStillHeld.mockResolvedValue(true);
 			await claimer.stop();
 			claimer = build({ fenceBound: { type: 'session-remaining' } });
 			session.remainingMs = 4000;
@@ -384,7 +384,7 @@ describe('LeaseClaimer', () => {
 				{ statementTimeoutMs: 4000, idleInTransactionTimeoutMs: 4000 },
 				txCtx,
 			);
-			expect(leases.lockIfHeld).toHaveBeenCalledTimes(1);
+			expect(leases.lockAndCheckStillHeld).toHaveBeenCalledTimes(1);
 		});
 	});
 
@@ -812,7 +812,7 @@ describe('LeaseClaimer', () => {
 			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
 			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 			leases.limitFencedTransaction.mockResolvedValue();
-			leases.lockIfHeld.mockResolvedValue(true);
+			leases.lockAndCheckStillHeld.mockResolvedValue(true);
 			await claimer.stop();
 			claimer = build({ fenceBound });
 			await startAndPoll();
@@ -842,7 +842,7 @@ describe('LeaseClaimer', () => {
 			{
 				path: 'the row is no longer held',
 				fenceBound: { type: 'none' },
-				arrange: () => leases.lockIfHeld.mockResolvedValue(false),
+				arrange: () => leases.lockAndCheckStillHeld.mockResolvedValue(false),
 			},
 		])('counts a check as refused when $path', async ({ fenceBound, arrange }) => {
 			const lease = await heldLease(fenceBound);
@@ -855,7 +855,7 @@ describe('LeaseClaimer', () => {
 
 		it('counts a check that fails in the database as refused and rethrows', async () => {
 			const lease = await heldLease();
-			leases.lockIfHeld.mockRejectedValue(
+			leases.lockAndCheckStillHeld.mockRejectedValue(
 				new Error('canceling statement due to statement timeout'),
 			);
 
