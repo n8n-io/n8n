@@ -151,9 +151,13 @@ export class HeldLease implements Lease<LeaseTransaction> {
 				`Lease fencing for kind "${this.kind}" and key "${this.key}" needs a transaction`,
 			);
 		}
-		const held = await this.checkFence(ctx);
-		this.onFenceChecked(held);
-		return held;
+		let held = false;
+		try {
+			held = await this.checkFence(ctx);
+			return held;
+		} finally {
+			this.onFenceChecked(held);
+		}
 	}
 
 	private async checkFence(ctx: LeaseTransaction): Promise<boolean> {
