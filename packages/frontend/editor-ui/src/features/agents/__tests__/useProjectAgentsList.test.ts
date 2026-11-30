@@ -204,8 +204,44 @@ describe('useProjectAgentsList', () => {
 				},
 				hasConfig: true,
 				skillVersions: {},
+				publishedIncludesN8nChat: false,
 			},
 		]);
+	});
+
+	it('marks a projected agent whose published version includes n8n Chat', async () => {
+		listAgents.mockResolvedValueOnce([{ id: 'a1', name: 'Agent One' }]);
+		const { list, ensureLoaded } = useProjectAgentsList(ref('p1'));
+
+		await ensureLoaded();
+		upsertProjectAgentsListCache('p1', {
+			id: 'a1',
+			name: 'Agent One',
+			projectId: 'p1',
+			project: null,
+			availableInMCP: false,
+			isArchived: false,
+			versionId: 'v2',
+			activeVersionId: 'v2',
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: '2026-01-02T00:00:00.000Z',
+			config: { name: 'Agent One', model: '', instructions: '' },
+			configHash: 'hash-1',
+			tools: {},
+			activeVersion: {
+				versionId: 'v2',
+				integrations: [{ type: 'n8n_chat', credentialId: '' }],
+			},
+			isRunnable: true,
+			hasPublishHistory: true,
+			hasVersionHistory: false,
+			skills: {},
+			skillHashes: {},
+			outdatedSkillIds: [],
+			skillVersions: {},
+		});
+
+		expect(list.value?.[0]).toMatchObject({ publishedIncludesN8nChat: true });
 	});
 
 	it('reactively removes cached agents after delete', async () => {

@@ -49,9 +49,8 @@ vi.mock('@/app/stores/favorites.store', () => ({
 	useFavoritesStore: () => favoritesStoreMock,
 }));
 
-const showMessageMock = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({ showError: vi.fn(), showMessage: showMessageMock }),
+	useToast: () => ({ showError: vi.fn() }),
 }));
 
 // MCP inactive by default so the pre-existing action-list assertions are
@@ -98,8 +97,7 @@ vi.mock('../composables/useAgentPermissions', () => ({
 
 const talkToAgentMock = {
 	isTalkToAgentEnabled: ref(false),
-	openPublishedAgentChat: vi.fn(),
-	doesPublishedVersionServeChat: vi.fn().mockResolvedValue(true),
+	openAgentChat: vi.fn(),
 };
 
 vi.mock('../composables/useTalkToAgent', () => ({
@@ -415,8 +413,7 @@ describe('AgentCard', () => {
 	describe('talk to your agent (n8n Chat variant C)', () => {
 		beforeEach(() => {
 			talkToAgentMock.isTalkToAgentEnabled.value = false;
-			talkToAgentMock.openPublishedAgentChat.mockReset().mockResolvedValue(true);
-			showMessageMock.mockClear();
+			talkToAgentMock.openAgentChat.mockReset();
 		});
 
 		it('is hidden outside variant C', async () => {
@@ -426,32 +423,32 @@ describe('AgentCard', () => {
 
 		it('opens the agent chat page for a published agent in variant C', async () => {
 			talkToAgentMock.isTalkToAgentEnabled.value = true;
-			const wrapper = await renderComponent(createAgent({ activeVersionId: 'v1' }));
-
-			await wrapper.find('[data-test-id="agent-card-talk-to-agent"]').trigger('click');
-
-			await flushPromises();
-
-			expect(talkToAgentMock.openPublishedAgentChat).toHaveBeenCalledWith(
-				'project-1',
-				'agent-1',
-				'v1',
+			const wrapper = await renderComponent(
+				createAgent({ activeVersionId: 'v1', publishedIncludesN8nChat: true }),
 			);
-			expect(showMessageMock).not.toHaveBeenCalled();
+
+			const button = wrapper.find('[data-test-id="agent-card-talk-to-agent"]');
+			expect(button.attributes('disabled')).toBeUndefined();
+			await button.trigger('click');
+
+			expect(talkToAgentMock.openAgentChat).toHaveBeenCalledWith('agent-1');
 		});
 
-		it('does not link to a chat the published version cannot serve', async () => {
-			talkToAgentMock.isTalkToAgentEnabled.value = true;
-			talkToAgentMock.openPublishedAgentChat.mockResolvedValue(false);
-			const wrapper = await renderComponent(createAgent({ activeVersionId: 'v1' }));
+		it.each([false, undefined])(
+			'disables the button when the published version has no Chat (%s)',
+			async (publishedIncludesN8nChat) => {
+				talkToAgentMock.isTalkToAgentEnabled.value = true;
+				const wrapper = await renderComponent(
+					createAgent({ activeVersionId: 'v1', publishedIncludesN8nChat }),
+				);
 
-			await wrapper.find('[data-test-id="agent-card-talk-to-agent"]').trigger('click');
-			await flushPromises();
+				const button = wrapper.find('[data-test-id="agent-card-talk-to-agent"]');
+				expect(button.attributes('disabled')).toBeDefined();
 
-			expect(showMessageMock).toHaveBeenCalledWith(
-				expect.objectContaining({ title: 'agents.list.talkToAgent.notInChat', type: 'info' }),
-			);
-		});
+				await button.trigger('click');
+				expect(talkToAgentMock.openAgentChat).not.toHaveBeenCalled();
+			},
+		);
 
 		it('is hidden for an unpublished or archived agent', async () => {
 			talkToAgentMock.isTalkToAgentEnabled.value = true;

@@ -57,26 +57,14 @@ const mcpStore = useMCPStore();
 const mcp = useMcp();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
 const { publish, unpublish } = useAgentPublish();
-const { isTalkToAgentEnabled, openPublishedAgentChat, doesPublishedVersionServeChat } =
-	useTalkToAgent();
+const { isTalkToAgentEnabled, openAgentChat } = useTalkToAgent();
 
-// The chat page only serves agents whose published version includes Chat.
-function prefetchChatAvailability() {
-	const versionId = props.agent.activeVersionId;
-	if (!isTalkToAgentEnabled.value || !versionId) return;
-	void doesPublishedVersionServeChat(props.projectId, props.agent.id, versionId);
-}
+// The chat page only serves agents whose published version includes Chat; the list says so.
+const isTalkToAgentDisabled = computed(() => props.agent.publishedIncludesN8nChat !== true);
 
-async function onTalkToAgent() {
-	const versionId = props.agent.activeVersionId;
-	if (!versionId) return;
-	const opened = await openPublishedAgentChat(props.projectId, props.agent.id, versionId);
-	if (!opened) {
-		toast.showMessage({
-			title: locale.baseText('agents.list.talkToAgent.notInChat'),
-			type: 'info',
-		});
-	}
+function onTalkToAgent() {
+	if (isTalkToAgentDisabled.value) return;
+	openAgentChat(props.agent.id);
 }
 const { archive, unarchive } = useAgentArchive();
 const { canCreate, canUpdate, canDelete, canPublish, canUnpublish } = useAgentPermissions(
@@ -307,12 +295,7 @@ async function toggleMCPAccess(enabled: boolean) {
 			</span>
 		</div>
 		<template #append>
-			<div
-				:class="$style.cardActions"
-				@click.stop
-				@mouseenter="prefetchChatAvailability"
-				@focusin="prefetchChatAvailability"
-			>
+			<div :class="$style.cardActions" @click.stop>
 				<N8nText
 					v-if="agent.isArchived"
 					color="text-light"
@@ -336,16 +319,26 @@ async function toggleMCPAccess(enabled: boolean) {
 				/>
 				<N8nTooltip
 					v-if="isTalkToAgentEnabled && isPublished && !agent.isArchived"
-					:content="locale.baseText('agents.list.actions.talkToAgent')"
+					:content="
+						locale.baseText(
+							isTalkToAgentDisabled
+								? 'agents.list.actions.talkToAgent.unavailable'
+								: 'agents.list.actions.talkToAgent',
+						)
+					"
 				>
-					<N8nIconButton
-						icon="message-circle"
-						variant="ghost"
-						size="medium"
-						:aria-label="locale.baseText('agents.list.actions.talkToAgent')"
-						data-test-id="agent-card-talk-to-agent"
-						@click="onTalkToAgent"
-					/>
+					<!-- A disabled button gets no pointer events, so the wrapper carries the tooltip. -->
+					<span :class="$style.talkToAgent">
+						<N8nIconButton
+							icon="message-circle"
+							variant="ghost"
+							size="medium"
+							:disabled="isTalkToAgentDisabled"
+							:aria-label="locale.baseText('agents.list.actions.talkToAgent')"
+							data-test-id="agent-card-talk-to-agent"
+							@click="onTalkToAgent"
+						/>
+					</span>
 				</N8nTooltip>
 				<N8nTooltip
 					v-if="!agent.isArchived"
@@ -374,6 +367,10 @@ async function toggleMCPAccess(enabled: boolean) {
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/breakpoints';
+
+.talkToAgent {
+	display: inline-flex;
+}
 
 .cardLink {
 	cursor: pointer;

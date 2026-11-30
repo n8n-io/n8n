@@ -13,6 +13,7 @@ import { FolderService } from '@/services/folder.service';
 import type { ValidAgentConfigValidationResponse } from './agent-publish.service';
 import { AgentRunnableStateService, type AgentRunnableState } from './agent-runnable-state.service';
 import type { Agent } from './entities/agent.entity';
+import { hasN8nChatChannel } from './repositories/agent.repository';
 
 @Service()
 export class AgentResponseMapper {
@@ -150,6 +151,8 @@ export function mapAgentListItem(
 		updatedAt: toIsoTimestamp(agent.updatedAt),
 		personalisation: agent.schema?.personalisation ?? null,
 		hasConfig: isPresent(agent.schema),
+		// The list query already joins the active version, so this adds no read.
+		publishedIncludesN8nChat: hasN8nChatChannel(agent.activeVersion?.schema?.integrations),
 		...(agent.skillVersions === undefined ? {} : { skillVersions: agent.skillVersions }),
 		...(agent.folderPath === undefined ? {} : { folderPath: agent.folderPath }),
 	};
