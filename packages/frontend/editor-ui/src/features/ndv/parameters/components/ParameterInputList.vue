@@ -1085,19 +1085,13 @@ watch(
 				class="mt-2xs"
 				data-test-id="ai-gateway-premium-models-notice"
 			>
-				<I18nT
-					v-if="aiGatewayStore.canUpgrade"
-					keypath="aiGateway.premiumModels.notice"
-					tag="span"
-					scope="global"
-				>
+				<I18nT keypath="aiGateway.premiumModels.notice" tag="span" scope="global">
 					<template #upgrade>
 						<N8nLink theme="text" size="small" @click="openAiGatewayUpgrade('premiumModels')">
 							{{ i18n.baseText('generic.upgrade') }}
 						</N8nLink>
 					</template>
 				</I18nT>
-				<template v-else>{{ i18n.baseText('aiGateway.premiumModels.notice.member') }}</template>
 			</N8nInfoTip>
 		</div>
 		<div v-if="parameterItems.length === 0" :class="{ indent }">
