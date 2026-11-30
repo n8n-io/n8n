@@ -55,9 +55,19 @@ export const SETTINGS_STORE_DEFAULT_STATE: ISettingsState = {
 	saveManualExecutions: false,
 };
 
+const openRekaMenuSelector =
+	'[role="combobox"][aria-expanded="true"][aria-controls*="reka-select"]';
+
 export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
-	// Close a menu that is already open. An open menu hides the rest of the page.
-	await userEvent.keyboard('{Escape}');
+	// An open Reka menu blocks pointer events on the rest of the page.
+	// Close that menu only. An Escape with no open menu closes a parent dialog.
+	if (document.querySelector(openRekaMenuSelector)) {
+		await userEvent.keyboard('{Escape}');
+		await waitFor(() => {
+			expect(document.querySelector(openRekaMenuSelector)).not.toBeInTheDocument();
+		});
+	}
+
 	const combobox = within(dropdownTriggerParent).getByRole('combobox');
 	await userEvent.click(combobox);
 
