@@ -47,7 +47,8 @@
     "mockserver-client": "^5.15.0",
     "kafkajs": "catalog:",
     "testcontainers": "catalog:",
-    "undici": "catalog:undici-v7"
+    "undici": "catalog:undici-v7",
+    "yaml": "catalog:"
   },
   "devDependencies": {
     "@n8n/eslint-config": "workspace:*",

@@ -155,9 +155,9 @@ Every new profile is opt-in. Existing `standalone` and `minimal` runs stay uncha
 
 The `test-e2e-helm.yml` workflow handles everything:
 
-- **Trigger:** Nightly, a pull request that changes the harness or Helm specs, or manual dispatch
+- **Trigger:** Nightly, a same-repo pull request that changes the harness or Helm specs (fork PRs are skipped because building and pushing ephemeral GHCR images requires write access), or manual dispatch
 - **Build:** Creates the n8n and runner Docker images, pushes to GHCR
-- **Test:** Runs `standalone` and `minimal` with a Code node execution, and runs `multi-main`, `webhook-processor`, and `s3` against their Helm profile specs (`tests/helm/`). Only `multi-main` and `s3` receive license secrets, and fork PRs skip those two licensed profiles.
+- **Test:** Runs `standalone` and `minimal` with a Code node execution, and runs `multi-main`, `webhook-processor`, and `s3` against their Helm profile specs (`tests/helm/`). Only `multi-main` and `s3` receive license secrets.
 - **Cleanup:** Removes the ephemeral GHCR images
 - **Alert:** A nightly failure posts to Slack
 

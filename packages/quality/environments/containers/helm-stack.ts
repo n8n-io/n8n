@@ -220,7 +220,8 @@ async function cloneChartToHost(
 ): Promise<string> {
 	log(`Downloading chart from ${repo} @ ${ref}...`);
 	const dir = mkdtempSync(join(tmpdir(), 'n8n-chart-'));
-	const archivePath = join(dir, 'chart.tar.gz');
+	const archiveDir = mkdtempSync(join(tmpdir(), 'n8n-chart-archive-'));
+	const archivePath = join(archiveDir, 'chart.tar.gz');
 	const repoPath = repo.replace('https://github.com/', '').replace('.git', '');
 	const tarUrl = `https://github.com/${repoPath}/archive/${ref}.tar.gz`;
 
@@ -239,7 +240,6 @@ async function cloneChartToHost(
 			'Extract Helm chart',
 			deadline,
 		);
-		rmSync(archivePath, { force: true });
 	} catch (error) {
 		try {
 			rmSync(dir, { recursive: true, force: true });
@@ -247,6 +247,12 @@ async function cloneChartToHost(
 			// Best-effort cleanup.
 		}
 		throw error;
+	} finally {
+		try {
+			rmSync(archiveDir, { recursive: true, force: true });
+		} catch {
+			// Best-effort cleanup.
+		}
 	}
 	log('Chart downloaded');
 	return dir;
@@ -594,7 +600,10 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			encoding: 'utf-8',
 		});
 		writeFileSync(defaultKubeconfig, merged);
-		execFileSync('kubectl', ['config', 'use-context', contextName], { stdio: 'pipe' });
+		execFileSync('kubectl', ['config', 'use-context', contextName], {
+			env: { ...process.env, KUBECONFIG: defaultKubeconfig },
+			stdio: 'pipe',
+		});
 		log(`Kubeconfig merged into ~/.kube/config (context: ${contextName})`);
 	} catch {
 		log(`Warning: could not merge kubeconfig — use: export KUBECONFIG=${kubeConfigPath}`);

@@ -351,10 +351,10 @@ export function getProjects(): Project[] {
 	});
 
 	// API-only, no browser: verifies Helm chart deployment profiles in K3s.
-	// Attaches to a running Helm stack when N8N_HELM_STACK_INFO or KUBECONFIG
-	// is set, or creates and tears down its own K3s stack when running without N8N_BASE_URL.
+	// Attaches to a running Helm stack when N8N_HELM_STACK_INFO is set,
+	// or creates and tears down its own K3s stack when running without N8N_BASE_URL.
 	// Excluded when N8N_BASE_URL points at a non-Helm local n8n instance.
-	if (!isLocal || Boolean(process.env.N8N_HELM_STACK_INFO || process.env.KUBECONFIG)) {
+	if (!isLocal || Boolean(process.env.N8N_HELM_STACK_INFO)) {
 		projects.push({
 			name: 'helm',
 			testDir: './tests/helm',

@@ -10588,6 +10588,9 @@ importers:
       undici:
         specifier: catalog:undici-v7
         version: 7.30.1
+      yaml:
+        specifier: 'catalog:'
+        version: 2.8.3
     devDependencies:
       '@n8n/eslint-config':
         specifier: workspace:*

@@ -13,7 +13,6 @@ export { consumeStartupFailure } from './startup-diagnostics';
 export type { N8NStartupDiagnostics } from './services/n8n';
 
 // K3s + Helm chart stack - for Kubernetes deployment validation
-export { extractReadyPodNames } from './helm-helpers';
 export { createHelmStack } from './helm-stack';
 export type {
 	HelmMainPodEndpoint,

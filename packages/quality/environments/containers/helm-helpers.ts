@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { parse as parseYaml } from 'yaml';
 
 import {
 	formatBucketName,
@@ -389,72 +390,6 @@ export function resolveChartFiles(
 	};
 }
 
-function stripYamlComment(line: string): string {
-	let quote: "'" | '"' | undefined;
-	for (let i = 0; i < line.length; i++) {
-		const ch = line[i];
-		if (quote) {
-			if (ch === '\\' && quote === '"') {
-				i++;
-			} else if (ch === quote) {
-				quote = undefined;
-			}
-			continue;
-		}
-		if (ch === "'" || ch === '"') {
-			quote = ch;
-		} else if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
-			return line.slice(0, i);
-		}
-	}
-	return line;
-}
-
-/** Parse a top-level `enabled: true|false` entry from a YAML inline flow mapping `{ ... }`. */
-function parseInlineEnabled(mapping: string): boolean | undefined {
-	const trimmed = mapping.trim();
-	if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
-		return undefined;
-	}
-	const inner = trimmed.slice(1, -1);
-	let depth = 0;
-	let quote: "'" | '"' | undefined;
-	let start = 0;
-	const entries: string[] = [];
-
-	for (let i = 0; i < inner.length; i++) {
-		const ch = inner[i];
-		if (quote) {
-			if (ch === '\\' && quote === '"') {
-				i++;
-			} else if (ch === quote) {
-				quote = undefined;
-			}
-			continue;
-		}
-		if (ch === "'" || ch === '"') {
-			quote = ch;
-		} else if (ch === '{' || ch === '[') {
-			depth++;
-		} else if (ch === '}' || ch === ']') {
-			depth = Math.max(0, depth - 1);
-		} else if (ch === ',' && depth === 0) {
-			entries.push(inner.slice(start, i));
-			start = i + 1;
-		}
-	}
-	entries.push(inner.slice(start));
-
-	let result: boolean | undefined;
-	for (const entry of entries) {
-		const match = /^\s*(?:enabled|'enabled'|"enabled")\s*:\s*(true|false)\s*$/.exec(entry);
-		if (match) {
-			result = match[1] === 'true';
-		}
-	}
-	return result;
-}
-
 /**
  * Inspect ordered YAML values contents and report whether `license.enabled` is true.
  * Used to avoid passing `env.shared.N8N_LICENSE_ACTIVATION_KEY` when the chart owns it
@@ -463,44 +398,17 @@ function parseInlineEnabled(mapping: string): boolean | undefined {
 export function usesChartLicenseSecret(valuesFileContents: string[]): boolean {
 	let enabled = false;
 	for (const content of valuesFileContents) {
-		let inLicenseBlock = false;
-		let licenseChildIndent: number | undefined;
-		for (const rawLine of content.split(/\r?\n/)) {
-			const line = stripYamlComment(rawLine);
-			if (line.trim().length === 0) continue;
-
-			const indent = line.length - line.trimStart().length;
-			if (indent === 0) {
-				licenseChildIndent = undefined;
-				const topMatch = /^license\s*:(.*)$/.exec(line);
-				if (!topMatch) {
-					inLicenseBlock = false;
-					continue;
-				}
-				const rest = topMatch[1].trim();
-				if (rest.length === 0) {
-					inLicenseBlock = true;
-				} else {
-					inLicenseBlock = false;
-					const inlineEnabled = parseInlineEnabled(rest);
-					if (inlineEnabled !== undefined) {
-						enabled = inlineEnabled;
-					}
-				}
-				continue;
-			}
-
-			if (inLicenseBlock) {
-				if (licenseChildIndent === undefined) {
-					licenseChildIndent = indent;
-				}
-				if (indent === licenseChildIndent) {
-					const match = /^(?:enabled|'enabled'|"enabled")\s*:\s*(true|false)\s*$/.exec(line.trim());
-					if (match) {
-						enabled = match[1] === 'true';
-					}
-				}
-			}
+		const parsed: unknown = parseYaml(content);
+		if (!isRecord(parsed) || !Object.hasOwn(parsed, 'license')) continue;
+		if (parsed.license === null) {
+			enabled = false;
+			continue;
+		}
+		if (!isRecord(parsed.license)) continue;
+		if (typeof parsed.license.enabled === 'boolean') {
+			enabled = parsed.license.enabled;
+		} else if (parsed.license.enabled === null) {
+			enabled = false;
 		}
 	}
 	return enabled;

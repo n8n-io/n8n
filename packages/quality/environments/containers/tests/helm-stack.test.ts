@@ -292,7 +292,7 @@ describe('helm-helpers', () => {
 			).toBe(false);
 		});
 
-		test('ignores nested enabled keys inside license block and parses inline flow mappings', () => {
+		test('ignores nested enabled keys inside license block and parses YAML flow mappings and nulls', () => {
 			expect(
 				usesChartLicenseSecret([
 					'license:\n  enabled: true\n  externalSecret:\n    enabled: false\n',
@@ -315,6 +315,20 @@ describe('helm-helpers', () => {
 				usesChartLicenseSecret([
 					'license: { note: "a,b # not a comment", externalSecret: { enabled: false }, enabled: true }\n',
 				]),
+			).toBe(true);
+			expect(
+				usesChartLicenseSecret(['license:\n  enabled: true\n', 'license:\n  enabled: null\n']),
+			).toBe(false);
+			expect(usesChartLicenseSecret(['license:\n  enabled: true\n', 'license: null\n'])).toBe(
+				false,
+			);
+			expect(usesChartLicenseSecret(['license:\n  enabled: true\n', 'license: ~\n'])).toBe(false);
+			expect(usesChartLicenseSecret(['"license":\n  enabled: True\n'])).toBe(true);
+			expect(
+				usesChartLicenseSecret(['license:\n  {\n    note: "Bob\'s",\n    enabled: true\n  }\n']),
+			).toBe(true);
+			expect(
+				usesChartLicenseSecret(['license:\n  enabled: true\n', '# comment-only overlay\n']),
 			).toBe(true);
 		});
 	});

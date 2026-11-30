@@ -5,7 +5,6 @@ import { request, test, type APIRequestContext, type APIResponse } from '@playwr
 import flatted from 'flatted';
 import {
 	createHelmStack,
-	extractReadyPodNames,
 	S3Client,
 	type HelmMainPodEndpoint,
 	type HelmProfileName,
@@ -651,9 +650,17 @@ function kubectl(kubeConfigPath: string, args: string[], timeoutMs = 30_000): st
 	});
 }
 
+/** Return sorted names of all pods matching `selector`, regardless of phase or readiness. */
 export function getPodsBySelector(kubeConfigPath: string, selector: string): string[] {
-	const raw = kubectl(kubeConfigPath, ['get', 'pods', '-l', selector, '-o', 'json']);
-	return extractReadyPodNames(raw);
+	const raw = kubectl(kubeConfigPath, [
+		'get',
+		'pods',
+		'-l',
+		selector,
+		'-o',
+		'jsonpath={.items[*].metadata.name}',
+	]);
+	return raw.trim().split(/\s+/).filter(Boolean).sort();
 }
 
 export function getPodLogs(kubeConfigPath: string, podName: string, container?: string): string {
@@ -827,20 +834,6 @@ function readAttachedStackInfo(): HelmStackInfo | undefined {
 	if (process.env.N8N_HELM_STACK_INFO) {
 		return parseHelmStackInfoFile(process.env.N8N_HELM_STACK_INFO);
 	}
-	if (process.env.N8N_BASE_URL) {
-		const kubeConfigPath = process.env.KUBECONFIG ?? '';
-		if (!kubeConfigPath) {
-			throw new Error('KUBECONFIG is required when running Helm specs with N8N_BASE_URL');
-		}
-		return {
-			baseUrl: process.env.N8N_BASE_URL,
-			kubeConfigPath,
-			example: process.env.N8N_HELM_EXAMPLE ?? 'unknown',
-			mainUrls: [],
-			mainPods: [],
-			webhookUrl: process.env.N8N_HELM_WEBHOOK_URL,
-		};
-	}
 	return undefined;
 }
 
@@ -869,7 +862,7 @@ async function attachFailureDiagnostics(kubeConfigPath: string): Promise<void> {
 }
 
 /**
- * Run a Helm profile spec against an attached Helm stack (`N8N_HELM_STACK_INFO` / `N8N_BASE_URL`)
+ * Run a Helm profile spec against an attached Helm stack (`N8N_HELM_STACK_INFO`)
  * or boot and tear down a self-managed K3s + Helm stack for `profile`.
  */
 export async function withHelmProfile(

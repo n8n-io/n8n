@@ -37,69 +37,13 @@ env:
 jobs:
   build:
     name: 'Build Docker Image'
+    # Fork PRs cannot push ephemeral images to GHCR or read license secrets, so skip the workflow there.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: blacksmith-4vcpu-ubuntu-2204
     permissions:
       packages: write
       contents: read
-    outputs:
-      matrix: ${{ steps.matrix.outputs.include }}
     steps:
-      - name: Select Helm test matrix
-        id: matrix
-        env:
-          # Fork PRs do not receive repository license secrets, so skip licensed profiles there.
-          INCLUDE_LICENSED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-        run: |
-          set -euo pipefail
-          MATRIX_JSON=$(jq -cn --arg include_licensed "${INCLUDE_LICENSED}" '[
-            {
-              profile: "standalone",
-              example: "standalone",
-              test_project: "e2e",
-              test_spec: "tests/e2e/nodes/code-node-api.spec.ts",
-              reset_e2e_db: "true",
-              retries: "2",
-              requires_license: false
-            },
-            {
-              profile: "minimal",
-              example: "minimal",
-              test_project: "e2e",
-              test_spec: "tests/e2e/nodes/code-node-api.spec.ts",
-              reset_e2e_db: "true",
-              retries: "2",
-              requires_license: false
-            },
-            {
-              profile: "multi-main",
-              example: "",
-              test_project: "helm",
-              test_spec: "tests/helm/multi-main.spec.ts",
-              reset_e2e_db: "false",
-              retries: "0",
-              requires_license: true
-            },
-            {
-              profile: "webhook-processor",
-              example: "",
-              test_project: "helm",
-              test_spec: "tests/helm/webhook-processor.spec.ts",
-              reset_e2e_db: "false",
-              retries: "0",
-              requires_license: false
-            },
-            {
-              profile: "s3",
-              example: "",
-              test_project: "helm",
-              test_spec: "tests/helm/s3-binary-storage.spec.ts",
-              reset_e2e_db: "false",
-              retries: "0",
-              requires_license: true
-            }
-          ] | map(select($include_licensed == "true" or (.requires_license | not)))')
-          echo "include=${MATRIX_JSON}" >> "$GITHUB_OUTPUT"
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,7 +79,42 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.build.outputs.matrix) }}
+        include:
+          - profile: standalone
+            example: standalone
+            test_project: e2e
+            test_spec: tests/e2e/nodes/code-node-api.spec.ts
+            reset_e2e_db: 'true'
+            retries: '2'
+            requires_license: false
+          - profile: minimal
+            example: minimal
+            test_project: e2e
+            test_spec: tests/e2e/nodes/code-node-api.spec.ts
+            reset_e2e_db: 'true'
+            retries: '2'
+            requires_license: false
+          - profile: multi-main
+            example: ''
+            test_project: helm
+            test_spec: tests/helm/multi-main.spec.ts
+            reset_e2e_db: 'false'
+            retries: '0'
+            requires_license: true
+          - profile: webhook-processor
+            example: ''
+            test_project: helm
+            test_spec: tests/helm/webhook-processor.spec.ts
+            reset_e2e_db: 'false'
+            retries: '0'
+            requires_license: false
+          - profile: s3
+            example: ''
+            test_project: helm
+            test_spec: tests/helm/s3-binary-storage.spec.ts
+            reset_e2e_db: 'false'
+            retries: '0'
+            requires_license: true
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -249,7 +228,7 @@ jobs:
   cleanup-ghcr:
     name: 'Cleanup GHCR Image'
     needs: [build, helm-e2e]
-    if: always()
+    if: always() && needs.build.result != 'skipped'
     runs-on: blacksmith-2vcpu-ubuntu-2204
     permissions:
       packages: write
