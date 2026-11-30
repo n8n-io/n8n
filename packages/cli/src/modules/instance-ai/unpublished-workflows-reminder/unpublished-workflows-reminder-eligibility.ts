@@ -18,12 +18,14 @@ const MANUAL_TRIGGER_TYPES = new Set([
 
 /**
  * Triggers that never start a workflow on their own, so publishing does not help them.
- * An error workflow runs without a publish.
+ * An error workflow runs without a publish. The legacy Start node (before n8n 1.0) runs only
+ * on Execute and cannot be published, so its workflows are left out.
  */
 const IGNORED_TRIGGER_TYPES = new Set([
 	ERROR_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	EVALUATION_TRIGGER_NODE_TYPE,
+	'n8n-nodes-base.start',
 ]);
 
 export type WorkflowTrigger = {

@@ -13,7 +13,9 @@ export function useUnpublishedWorkflowsReminderCardWorkflow(
 
 	return computed(() => {
 		const data = toValue(workflow);
-		if (toValue(readOnly) || data.activeVersionId || data.isArchived) return undefined;
+		// A user who cannot edit the workflow cannot publish or fix it either.
+		if (toValue(readOnly) || data.readOnly || data.activeVersionId || data.isArchived)
+			return undefined;
 		const shown = store.getShownWorkflow(data.id);
 		return shown ? { ...shown, name: data.name } : undefined;
 	});

@@ -51,6 +51,10 @@ describe('findWorkflowTrigger', () => {
 		).toBeUndefined();
 	});
 
+	it('ignores the legacy Start node, which runs only on Execute and cannot be published', () => {
+		expect(findWorkflowTrigger([node('n8n-nodes-base.start', 'Start'), set])).toBeUndefined();
+	});
+
 	it('ignores the Error Trigger, because an error workflow runs without a publish', () => {
 		expect(
 			findWorkflowTrigger([node('n8n-nodes-base.errorTrigger', 'On error'), set]),
@@ -144,9 +148,10 @@ describe('UnpublishedWorkflowsReminderService', () => {
 		repository.isPersonalProjectOf.mockResolvedValue(true);
 	});
 
-	it('leaves out a workflow that has only a trigger', async () => {
+	it('leaves out a workflow that has only a trigger, or only disabled nodes besides it', async () => {
 		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([
 			workflow('trigger-only', [schedule, node('n8n-nodes-base.stickyNote', 'Note')]),
+			workflow('disabled-rest', [schedule, node('n8n-nodes-base.set', 'Off', { disabled: true })]),
 		]);
 
 		expect(await candidates()).toEqual([]);

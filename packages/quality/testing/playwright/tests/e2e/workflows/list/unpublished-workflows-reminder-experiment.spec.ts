@@ -199,8 +199,11 @@ test.describe(
 			await startLaterSession(api, setupRequirements, 'variant');
 			const workflow = await createScheduledWorkflow(api, 'success');
 
+			// The reload below must see the stored day, so the test waits for the save.
+			const shownSave = n8n.unpublishedWorkflowsReminderModal.waitForShownSave();
 			await openWorkflowsAndCheck(n8n);
 			await expect(n8n.unpublishedWorkflowsReminderModal.getRow(workflow.name)).toBeVisible();
+			await shownSave;
 			await n8n.unpublishedWorkflowsReminderModal.close();
 
 			// A later session 2 days later does not check again: the day in the user settings blocks it.

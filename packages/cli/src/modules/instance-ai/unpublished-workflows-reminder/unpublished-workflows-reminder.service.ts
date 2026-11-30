@@ -137,8 +137,9 @@ export class UnpublishedWorkflowsReminderService {
 		for (const workflow of workflows) {
 			if (candidates.length >= MAX_CANDIDATE_WORKFLOWS) break;
 			const nodes = workflow.nodes ?? [];
-			// A trigger alone does nothing useful when it runs.
-			if (nodes.filter((node) => node.type !== STICKY_NODE_TYPE).length < 2) continue;
+			// A trigger alone does nothing useful when it runs. Disabled nodes do not run.
+			if (nodes.filter((node) => node.type !== STICKY_NODE_TYPE && !node.disabled).length < 2)
+				continue;
 			const trigger = findWorkflowTrigger(nodes);
 			if (!trigger) continue;
 

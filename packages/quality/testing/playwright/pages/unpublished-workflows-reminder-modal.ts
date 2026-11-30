@@ -15,8 +15,11 @@ export class UnpublishedWorkflowsReminderModal extends BasePage {
 		return this.container.getByTestId('unpublished-workflows-reminder-row');
 	}
 
+	/** Exact match, so that a name that contains another name does not match two rows. */
 	getRow(workflowName: string): Locator {
-		return this.getRows().filter({ hasText: workflowName });
+		return this.getRows().filter({
+			has: this.page.getByText(workflowName, { exact: true }),
+		});
 	}
 
 	/** The button of a row: Publish, Finish, Automate or Fix. */
@@ -37,6 +40,16 @@ export class UnpublishedWorkflowsReminderModal extends BasePage {
 	 * Resolves with the next eligibility check of the reminder. Call it before the
 	 * navigation that loads the app.
 	 */
+	/** Resolves when the server stored the day and the workflows of the modal. */
+	async waitForShownSave(): Promise<Response> {
+		return await this.page.waitForResponse(
+			(response) =>
+				/\/rest\/projects\/[^/]+\/unpublished-workflows-reminder\/shown$/.test(
+					new URL(response.url()).pathname,
+				) && response.request().method() === 'POST',
+		);
+	}
+
 	async waitForEligibilityCheck(): Promise<Response> {
 		return await this.page.waitForResponse(
 			(response) =>

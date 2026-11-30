@@ -314,7 +314,11 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 				await projectsStore.getPersonalProject().catch(() => undefined);
 			}
 			const projectId = projectsStore.personalProject?.id;
-			if (!projectId) return false;
+			if (!projectId) {
+				// A failed project load is not a check. A later landing tries again.
+				evaluated = false;
+				return false;
+			}
 
 			const day = isTestMode.value ? TEST_MODE_DAY : localDay(Date.now());
 			let candidates: UnpublishedWorkflowsReminderCandidate[];

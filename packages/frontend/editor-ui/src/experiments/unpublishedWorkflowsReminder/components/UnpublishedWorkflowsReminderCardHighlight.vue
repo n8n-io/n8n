@@ -54,7 +54,6 @@ const reminderWorkflow = useUnpublishedWorkflowsReminderCardWorkflow(
 	--reminder--frame-color: var(--color--pink-150);
 
 	margin-bottom: var(--spacing--2xs);
-	border: var(--border-width) solid var(--reminder--frame-color);
 	border-radius: var(--radius--xs);
 	background: var(--reminder--frame-color);
 }
@@ -77,7 +76,8 @@ const reminderWorkflow = useUnpublishedWorkflowsReminderCardWorkflow(
 	padding: var(--spacing--3xs) var(--spacing--3xs) var(--spacing--3xs) var(--spacing--sm);
 }
 
-/* The list gives each card an `!important` bottom margin. In the frame, the frame has it. */
+/* The list gives each card an `!important` bottom margin. In the frame, the frame has it.
+   The pink card border is the 1px pink edge of the design, so the frame has no border. */
 .highlight :global(.card) {
 	margin-bottom: 0 !important;
 	border-color: var(--reminder--frame-color);

@@ -23,6 +23,20 @@ vi.mock('@/features/ai/instanceAi/instanceAi.store', () => ({
 	useInstanceAiStore: () => ({ loadThread }),
 }));
 
+const instanceAiSettings = { isAssistantAgentEnabled: false };
+vi.mock('@/features/ai/instanceAi/instanceAiSettings.store', () => ({
+	useInstanceAiSettingsStore: () => instanceAiSettings,
+}));
+
+vi.mock('@n8n/stores/useRootStore', () => ({
+	useRootStore: () => ({ restApiContext: {} }),
+}));
+
+const getSystemAgentThread = vi.fn();
+vi.mock('@/features/agents/composables/useAgentApi', () => ({
+	getSystemAgentThread: async (...args: unknown[]) => await getSystemAgentThread(...args),
+}));
+
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({ baseText: (key: string) => key }),
 }));
@@ -69,6 +83,7 @@ describe('useUnpublishedWorkflowsReminderHandoff', () => {
 		assistantReady.value = true;
 		currentRoute.value = { name: 'home', params: {} };
 		loadThread.mockResolvedValue(undefined);
+		instanceAiSettings.isAssistantAgentEnabled = false;
 		localStorage.clear();
 	});
 
@@ -94,28 +109,32 @@ describe('useUnpublishedWorkflowsReminderHandoff', () => {
 		expect(push).not.toHaveBeenCalled();
 	});
 
-	it('sends a workflow that needs one full test to the Assistant, not to the canvas', async () => {
-		const needsTest = { ...workflow, status: 'needsTest' as const };
+	it.each(['needsTest', 'failed'] as const)(
+		'sends a %s workflow to the Assistant, not to the canvas',
+		async (status) => {
+			await useUnpublishedWorkflowsReminderHandoff().continueWorkflow(
+				{ ...workflow, status },
+				'modal',
+			);
 
-		await useUnpublishedWorkflowsReminderHandoff().continueWorkflow(needsTest, 'modal');
-
-		expect(startThread).toHaveBeenCalledWith(
-			'personal-project',
-			'experiments.unpublishedWorkflowsReminder.prompt.needsTest',
-			expect.anything(),
-			expect.anything(),
-			[{ type: 'workflow', id: 'wf-1', name: 'Invoice sync' }],
-			undefined,
-			{
-				context: {
-					source: 'unpublished-workflows-reminder',
-					workflowId: 'wf-1',
-					status: 'needsTest',
+			expect(startThread).toHaveBeenCalledWith(
+				'personal-project',
+				`experiments.unpublishedWorkflowsReminder.prompt.${status}`,
+				expect.anything(),
+				expect.anything(),
+				[{ type: 'workflow', id: 'wf-1', name: 'Invoice sync' }],
+				undefined,
+				{
+					context: {
+						source: 'unpublished-workflows-reminder',
+						workflowId: 'wf-1',
+						status,
+					},
 				},
-			},
-		);
-		expect(emitNodeViewEvent).not.toHaveBeenCalled();
-	});
+			);
+			expect(emitNodeViewEvent).not.toHaveBeenCalled();
+		},
+	);
 
 	it('reopens the thread of an earlier click instead of starting a new one', async () => {
 		const { continueWorkflow } = useUnpublishedWorkflowsReminderHandoff();
@@ -132,6 +151,24 @@ describe('useUnpublishedWorkflowsReminderHandoff', () => {
 			'assistant',
 			true,
 		);
+		expect(push).toHaveBeenCalledWith({
+			name: INSTANCE_AI_THREAD_VIEW,
+			params: { threadId: 'thread-1' },
+		});
+		expect(startThread).not.toHaveBeenCalled();
+	});
+
+	it('reopens an earlier thread that lives on the Assistant agent runtime', async () => {
+		instanceAiSettings.isAssistantAgentEnabled = true;
+		const { continueWorkflow } = useUnpublishedWorkflowsReminderHandoff();
+		await continueWorkflow(workflow, 'modal');
+		await nextTick();
+		vi.clearAllMocks();
+		loadThread.mockRejectedValue(new Error('Not found'));
+		getSystemAgentThread.mockResolvedValue({ id: 'thread-1' });
+
+		await continueWorkflow(workflow, 'workflows_list');
+
 		expect(push).toHaveBeenCalledWith({
 			name: INSTANCE_AI_THREAD_VIEW,
 			params: { threadId: 'thread-1' },

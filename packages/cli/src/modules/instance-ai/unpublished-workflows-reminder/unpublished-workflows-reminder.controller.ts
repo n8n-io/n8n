@@ -76,9 +76,9 @@ export class UnpublishedWorkflowsReminderController {
 
 	private async ensureInExperiment(user: User) {
 		const flags = await this.postHogClient.getFeatureFlags(user);
+		const variant = flags?.[UNPUBLISHED_WORKFLOWS_REMINDER_FLAG];
 		// 404 rather than 403: users outside the experiment must not see the endpoint.
-		if (typeof flags?.[UNPUBLISHED_WORKFLOWS_REMINDER_FLAG] !== 'string')
-			throw new NotFoundError('Not found');
+		if (variant !== 'control' && variant !== 'variant') throw new NotFoundError('Not found');
 	}
 }
 // EOF Experiment cleanup

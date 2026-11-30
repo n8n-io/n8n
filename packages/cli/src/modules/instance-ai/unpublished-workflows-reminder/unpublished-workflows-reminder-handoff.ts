@@ -32,7 +32,7 @@ The user has a workflow that they already tested, and they want it to run on its
 2. Do what its status needs:
    - **Last test failed**: read the last execution and find the cause. Tell the user in one sentence what was wrong. Fix it. If the fix needs something only the user has (a credential, an account, a value), ask for it first.
    - **Runs only on Execute** (manual trigger): ask how it should start before you change anything. Use \`ask_user\` with 2 or 3 options. Put the option that fits the workflow best first, and say in a few words why it fits. Always offer a schedule, and an app event when the workflow suggests one (for example, "When a new email arrives" for a workflow that handles leads or invoices). Then **replace** the manual trigger with the trigger the user picked. Do not keep the manual trigger next to it: the Execute button still tests a workflow without one.
-   - **Needs one full test**: change nothing yet. Go to step 3.
+   - **Needs one full test**: change nothing yet. If the workflow has pinned data, say in one sentence that a live run does not use it, and ask before you remove it, so that the test uses real data. Go to step 3.
    - **Ready to publish**: change nothing. Check it, then go to step 4.
 3. Test the whole workflow once. If the new trigger needs a credential, set it up with the user first. If the test fails, find the cause, fix it, and test again.
 4. When the test passes, load the \`publishing\` reference and run \`publish_workflow\` through \`call_tool\`. Opening the conversation from the unpublished workflows reminder counts as the user asking to publish, so you do not need to ask again. The user sees the usual publish approval card and approves the publish there. Never publish any other way.

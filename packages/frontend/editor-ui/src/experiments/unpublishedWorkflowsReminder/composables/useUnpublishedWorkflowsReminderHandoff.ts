@@ -1,6 +1,7 @@
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 import { useStorage } from '@n8n/composables/useStorage';
 import { useI18n } from '@n8n/i18n';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { isRecord } from '@n8n/utils/is-record';
 import { useRouter } from 'vue-router';
@@ -13,7 +14,10 @@ import {
 	useInstanceAiHandoff,
 } from '@/features/ai/instanceAi/composables/useInstanceAiHandoff';
 import { INSTANCE_AI_THREAD_VIEW } from '@/features/ai/instanceAi/constants';
+import { getSystemAgentThread } from '@/features/agents/composables/useAgentApi';
+import { ASSISTANT_AGENT_ID } from '@/features/ai/instanceAi/assistantAgent/assistantAgentThreads';
 import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
+import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
 
 import {
 	UNPUBLISHED_WORKFLOWS_REMINDER_ROUTE_ACTION,
@@ -35,6 +39,8 @@ export function useUnpublishedWorkflowsReminderHandoff() {
 	const store = useUnpublishedWorkflowsReminderStore();
 	const usersStore = useUsersStore();
 	const instanceAiStore = useInstanceAiStore();
+	const instanceAiSettingsStore = useInstanceAiSettingsStore();
+	const rootStore = useRootStore();
 	const assistantReady = useInstanceAiReady();
 	const { startThread } = useInstanceAiHandoff();
 	/** `{ userId, threads: { <workflowId>: <threadId> } }` */
@@ -62,12 +68,22 @@ export function useUnpublishedWorkflowsReminderHandoff() {
 		});
 	}
 
-	/** The thread of an earlier click, if the user did not delete it. */
+	/**
+	 * The thread of an earlier click, if the user did not delete it. A thread can live on
+	 * either Assistant runtime. The thread route finds the runtime by itself.
+	 */
 	async function findEarlierThread(workflowId: string): Promise<string | null> {
 		const threadId = readThreads()[workflowId];
 		if (!threadId) return null;
 		try {
 			await instanceAiStore.loadThread(threadId);
+			return threadId;
+		} catch {
+			// Not a thread of the first runtime. Try the Assistant agent runtime.
+		}
+		if (!instanceAiSettingsStore.isAssistantAgentEnabled) return null;
+		try {
+			await getSystemAgentThread(rootStore.restApiContext, ASSISTANT_AGENT_ID, threadId);
 			return threadId;
 		} catch {
 			return null;
