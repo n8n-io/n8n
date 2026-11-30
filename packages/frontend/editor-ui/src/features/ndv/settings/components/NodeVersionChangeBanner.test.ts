@@ -342,9 +342,12 @@ describe('NodeVersionChangeBanner', () => {
 
 			await userEvent.click(button);
 			await userEvent.click(button);
-			finish();
-
 			expect(openWorkflow).toHaveBeenCalledTimes(1);
+
+			finish();
+			await userEvent.click(button);
+
+			expect(openWorkflow).toHaveBeenCalledTimes(2);
 		});
 	});
 });

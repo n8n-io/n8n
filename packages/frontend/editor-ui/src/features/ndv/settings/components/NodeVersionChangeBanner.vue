@@ -225,6 +225,7 @@ async function onFixWithAssistantClick() {
 	flex: none;
 	align-self: flex-start;
 	gap: var(--spacing--2xs);
+	margin-left: var(--spacing--xs);
 	white-space: nowrap;
 }
 

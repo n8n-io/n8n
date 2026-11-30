@@ -91,7 +91,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 	/**
 	 * Hand the editor's (persisted) workflow off to a new thread: attach it (+ the
 	 * shown execution), seed both for the artifact, and — when there is a real
-	 * ask (an opener or a failed execution) — send it as the opening turn. A plain hand-
+	 * ask — send the opener message, or the failed-execution ask, as the opening turn. A plain hand-
 	 * off opens the thread without an LLM greeting; the workflow rides the user's
 	 * first prompt.
 	 */

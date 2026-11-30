@@ -103,10 +103,9 @@ export function buildVersionChangeAssistantMessage(summary: {
 	setAside: Array<{ name: string; label: string; value: string }>;
 	changedDefaults: Array<{ label: string; oldValue: string; newValue: string }>;
 }): string {
-	// JSON.stringify keeps a multi-line value on one line, so a value cannot add rows.
-	const quote = (text: string) => JSON.stringify(text);
+	// JSON.stringify escapes line breaks, so a multi-line value stays on one row.
 	const sections = [
-		`I updated the ${quote(summary.nodeName)} node from version ${summary.fromVersion} to version ${summary.toVersion}. Help me set the parameters that still need a value.`,
+		`I updated the ${JSON.stringify(summary.nodeName)} node from version ${summary.fromVersion} to version ${summary.toVersion}. Help me set the parameters that still need a value.`,
 	];
 
 	if (summary.setAside.length > 0) {
@@ -115,7 +114,7 @@ export function buildVersionChangeAssistantMessage(summary: {
 				'Values that did not carry over:',
 				...summary.setAside.map(
 					({ name, label, value }) =>
-						`- ${name === label ? label : `${label} (${name})`}: ${quote(value)}`,
+						`- ${name === label ? label : `${label} (${name})`}: ${JSON.stringify(value)}`,
 				),
 			].join('\n'),
 		);
@@ -126,7 +125,8 @@ export function buildVersionChangeAssistantMessage(summary: {
 			[
 				'Defaults that changed:',
 				...summary.changedDefaults.map(
-					({ label, oldValue, newValue }) => `- ${label}: ${quote(oldValue)} -> ${quote(newValue)}`,
+					({ label, oldValue, newValue }) =>
+						`- ${label}: ${JSON.stringify(oldValue)} -> ${JSON.stringify(newValue)}`,
 				),
 			].join('\n'),
 		);
