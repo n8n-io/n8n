@@ -1,4 +1,3 @@
-import type { HttpRequestClient } from '@n8n/backend-network';
 import { Service } from '@n8n/di';
 import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
 import { OperationalError } from '@n8n/errors';
@@ -15,11 +14,7 @@ import { CREDENTIALS_RESOLVE_PATH } from '../engine-v2.constants';
  */
 @Service()
 export class EngineCredentialsClient {
-	private readonly http: HttpRequestClient;
-
-	constructor(transport: EngineControlPlaneTransport) {
-		this.http = transport.forScope('credentials:read');
-	}
+	constructor(private readonly transport: EngineControlPlaneTransport) {}
 
 	/**
 	 * Throws on a non-2xx status or a body without `data`. Error messages omit
@@ -30,7 +25,11 @@ export class EngineCredentialsClient {
 		request: ResolveCredentialRequest,
 		signal: AbortSignal,
 	): Promise<ICredentialDataDecryptedObject> {
-		const response = await this.http.request<unknown>({
+		const http = this.transport.forScope('credentials:read', {
+			executionId: request.execution.executionId,
+			...(request.context.projectId ? { projectId: request.context.projectId } : {}),
+		});
+		const response = await http.request<unknown>({
 			url: CREDENTIALS_RESOLVE_PATH,
 			method: 'POST',
 			body: request,

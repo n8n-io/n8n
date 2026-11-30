@@ -1,4 +1,3 @@
-import type { HttpRequestClient } from '@n8n/backend-network';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { OperationalError, UserError } from '@n8n/errors';
@@ -40,11 +39,7 @@ function describe(request: ResolveWorkflowCall): string {
 /** Asks the control plane server for a workflow that the data plane starts. */
 @Service()
 export class EngineWorkflowResolveClient {
-	private readonly http: HttpRequestClient;
-
-	constructor(transport: EngineControlPlaneTransport) {
-		this.http = transport.forScope('workflows:resolve');
-	}
+	constructor(private readonly transport: EngineControlPlaneTransport) {}
 
 	/**
 	 * Resolves the workflow that the request names: its graph, workflow
@@ -56,7 +51,12 @@ export class EngineWorkflowResolveClient {
 		request: C,
 		signal: AbortSignal,
 	): Promise<ResolveWorkflowResponseFor<C['kind']>> {
-		const response = await this.http.request<unknown>({
+		const projectId = request.kind === 'sub-workflow' ? request.context.projectId : undefined;
+		const http = this.transport.forScope('workflows:resolve', {
+			executionId: request.executionId,
+			...(projectId ? { projectId } : {}),
+		});
+		const response = await http.request<unknown>({
 			url: WORKFLOWS_RESOLVE_PATH,
 			method: 'POST',
 			body: request,
