@@ -55,6 +55,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	constructor(private readonly deps: LeaseClaimerDeps) {}
 
 	onSessionStarted(_sessionId: string): void {
+		// A new session waits one renewal interval before it claims, because its view of the live sessions is new.
 		this.claimNotBefore = this.deps.clock.monotonicMs() + this.deps.config.renewSeconds * 1000;
 		if (this.stopped || this.polling) return;
 		this.polling = true;
