@@ -1,0 +1,30 @@
+packages/@n8n/telemetry/src/events/internal-api.ts
+  s_c08cd7fff217fc::t_d48d9e34e208a5 9,22,29
+packages/@n8n/telemetry/src/__tests__/internal-api-usage.test.ts
+  s_c08cd7fff217fc::t_f874240cc7ac6a 9-10
+packages/cli/src/telemetry/index.ts
+  s_c08cd7fff217fc::t_d48d9e34e208a5 102-103,111,303-305,450-454
+packages/cli/src/telemetry/__tests__/telemetry.test.ts
+  s_c08cd7fff217fc::t_f874240cc7ac6a 785,787,792-793,809-811,1403,1418,1433
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ad2f9871965303c33cbb17edc4a2e20ef47b16af",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_c08cd7fff217fc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a509d6ba-c4b3-4e75-ba20-b4eb8a439267",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}
