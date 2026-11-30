@@ -45,7 +45,6 @@ import {
 	getProviderAttachmentCapabilities,
 	acceptedMimeTypesFromCapabilities,
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
-	AGENT_SAFE_TESTING_FLAG,
 	AGENT_SANDBOX_FILES_FLAG,
 } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -111,6 +110,7 @@ import {
 	type AgentChatChannel,
 } from '../composables/useAgentApi';
 import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
+import { useAgentSafeTestingFlag } from '@/features/agents/composables/useAgentSafeTestingFlag';
 import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
 
@@ -1799,9 +1799,8 @@ const showSessionFilesToggle = computed(
 		posthog.isFeatureEnabled(AGENT_SANDBOX_FILES_FLAG) === true && Boolean(props.continueSessionId),
 );
 
-const isSafeTestingEnabled = computed(
-	() => props.channel === 'chat' && posthog.isFeatureEnabled(AGENT_SAFE_TESTING_FLAG) === true,
-);
+const safeTestingFlag = useAgentSafeTestingFlag();
+const isSafeTestingEnabled = computed(() => props.channel === 'chat' && safeTestingFlag.value);
 const testRunConfigKey = computed(() => {
 	if (!isSafeTestingEnabled.value || !props.agentConfig) return '';
 	return JSON.stringify({
@@ -2335,7 +2334,7 @@ onBeforeUnmount(() => {
 			</slot>
 			<div v-if="isSafeTestingEnabled" :class="$style.testRunNotices">
 				<AgentTestRunToolsNotice v-if="testRunTools.length > 0" :tools="testRunTools" />
-				<AgentTestRunChangesNote />
+				<AgentTestRunChangesNote v-if="!$slots['empty-state']" />
 			</div>
 			<ReuseInput />
 		</template>
@@ -2362,7 +2361,8 @@ onBeforeUnmount(() => {
 					</slot>
 					<div v-if="isSafeTestingEnabled" :class="$style.testRunNotices">
 						<AgentTestRunToolsNotice v-if="testRunTools.length > 0" :tools="testRunTools" />
-						<AgentTestRunChangesNote />
+						<!-- A custom empty state, such as the safe testing one, already explains held changes. -->
+						<AgentTestRunChangesNote v-if="!$slots['empty-state']" />
 					</div>
 				</div>
 			</template>
