@@ -81,12 +81,12 @@ export class WorkflowSettingsModal extends BasePage {
 		return this.container.getByTestId('workflow-settings-redact-manual-select');
 	}
 
-	getRedactProductionInput(): Locator {
-		return this.getRedactProductionSelect().locator('input');
+	getRedactProductionCombobox(): Locator {
+		return this.getRedactProductionSelect().getByRole('combobox');
 	}
 
-	getRedactManualInput(): Locator {
-		return this.getRedactManualSelect().locator('input');
+	getRedactManualCombobox(): Locator {
+		return this.getRedactManualSelect().getByRole('combobox');
 	}
 
 	async hoverRedactProductionSelect(): Promise<void> {
