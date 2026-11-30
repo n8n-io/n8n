@@ -369,23 +369,25 @@ export class AgentBackgroundJobService {
 		parentResourceId: string,
 		pauseRequestId = uuidv7(),
 		jobIds?: string[],
-	): Promise<number> {
+	): Promise<void> {
 		await this.pruneExpiredPausedJobs(parentThreadId);
 
-		const pausedCount = jobIds
-			? await this.jobRepository.requestPauseForCapturedJobs(
-					parentAgentId,
-					parentThreadId,
-					parentResourceId,
-					pauseRequestId,
-					jobIds,
-				)
-			: await this.jobRepository.requestPauseForActiveJobs(
-					parentAgentId,
-					parentThreadId,
-					parentResourceId,
-					pauseRequestId,
-				);
+		if (jobIds) {
+			await this.jobRepository.requestPauseForCapturedJobs(
+				parentAgentId,
+				parentThreadId,
+				parentResourceId,
+				pauseRequestId,
+				jobIds,
+			);
+		} else {
+			await this.jobRepository.requestPauseForActiveJobs(
+				parentAgentId,
+				parentThreadId,
+				parentResourceId,
+				pauseRequestId,
+			);
+		}
 
 		this.updateBroadcaster.notifyBackgroundJobsUpdated(parentAgentId, parentThreadId);
 
@@ -407,8 +409,6 @@ export class AgentBackgroundJobService {
 		await this.requestWakeSafely(parentThreadId);
 		const failure = results.find((result) => result.status === 'rejected');
 		if (failure) throw failure.reason;
-
-		return pausedCount;
 	}
 
 	async shouldPause(jobId: string): Promise<boolean> {

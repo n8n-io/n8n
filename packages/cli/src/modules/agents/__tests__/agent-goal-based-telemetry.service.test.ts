@@ -269,8 +269,8 @@ describe('AgentGoalBasedTelemetryService', () => {
 			);
 		});
 
-		it('uses a pre-captured plan snapshot and resolves thread source for sessions-tab stops', async () => {
-			const { service, telemetry, plans, executions } = setup({ goalBasedEnabled: true });
+		it('resolves thread source for sessions-tab stops', async () => {
+			const { service, telemetry, executions } = setup({ goalBasedEnabled: true });
 			executions.findFirstSourceByThreadIds.mockResolvedValueOnce(new Map([['thread-1', 'slack']]));
 
 			await service.trackUserStoppedRun({
@@ -279,19 +279,13 @@ describe('AgentGoalBasedTelemetryService', () => {
 				userId: 'user-1',
 				surface: 'sessions',
 				stopKind: 'session',
-				planSnapshot: {
-					status: 'ok',
-					snapshot: { hasPlan: true, hasActivePlan: true, planId: 'plan-before-cancel' },
-				},
 			});
 
-			expect(plans.findLatestPlan).not.toHaveBeenCalled();
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.USER_STOPPED_AGENT_RUN,
 				expect.objectContaining({
-					has_plan: true,
-					has_active_plan: true,
-					plan_id: 'plan-before-cancel',
+					has_plan: false,
+					has_active_plan: false,
 					stop_kind: 'session',
 					surface: 'sessions',
 					source: 'slack',
@@ -299,8 +293,9 @@ describe('AgentGoalBasedTelemetryService', () => {
 			);
 		});
 
-		it('skips tracking without recapturing when the pre-stop plan snapshot failed', async () => {
-			const { service, telemetry, plans } = setup({ goalBasedEnabled: true });
+		it('skips tracking and logs a warning when plan lookup fails', async () => {
+			const { service, telemetry, plans, logger } = setup({ goalBasedEnabled: true });
+			plans.findLatestPlan.mockRejectedValueOnce(new Error('db unavailable'));
 
 			await service.trackUserStoppedRun({
 				agentId: 'agent-1',
@@ -308,11 +303,10 @@ describe('AgentGoalBasedTelemetryService', () => {
 				userId: 'user-1',
 				surface: 'preview',
 				stopKind: 'stop_all_tasks',
-				planSnapshot: { status: 'failed' },
 			});
 
-			expect(plans.findLatestPlan).not.toHaveBeenCalled();
 			expect(telemetry.track).not.toHaveBeenCalled();
+			expect(logger.warn).toHaveBeenCalled();
 		});
 
 		it('tracks control-group stops without a plan', async () => {

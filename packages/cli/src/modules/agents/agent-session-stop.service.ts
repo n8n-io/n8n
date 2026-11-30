@@ -47,20 +47,17 @@ export class AgentSessionStopService {
 			throw new NotFoundError('Session not found');
 		}
 
-		const { executionIds, queueIds, attachmentIds } =
-			await this.messageQueue.prepareSessionStop(threadId);
-		if (executionIds.length === 0 && queueIds.length === 0) return { cancelRequested: false };
-
-		const planSnapshot = await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId);
-
 		void this.goalBasedTelemetry.trackUserStoppedRun({
 			agentId,
 			threadId,
 			userId,
 			surface: 'sessions',
 			stopKind: 'session',
-			planSnapshot,
 		});
+
+		const { executionIds, queueIds, attachmentIds } =
+			await this.messageQueue.prepareSessionStop(threadId);
+		if (executionIds.length === 0 && queueIds.length === 0) return { cancelRequested: false };
 
 		const payload = { agentId, threadId, executionIds, queueIds };
 		this.onStopSession(payload);

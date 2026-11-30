@@ -184,13 +184,7 @@ describe('AgentSessionStopService', () => {
 		expect(attachments.deleteByIds).not.toHaveBeenCalled();
 	});
 
-	it('tracks session stop telemetry when work was stopped and skips idle sessions', async () => {
-		const planSnapshot = {
-			status: 'ok' as const,
-			snapshot: { hasPlan: true, hasActivePlan: true, planId: 'plan-1' },
-		};
-		goalBasedTelemetry.capturePlanStopSnapshot.mockResolvedValueOnce(planSnapshot);
-
+	it('tracks session stop telemetry on stop request', async () => {
 		await stop();
 
 		expect(goalBasedTelemetry.trackUserStoppedRun).toHaveBeenCalledExactlyOnceWith({
@@ -199,18 +193,6 @@ describe('AgentSessionStopService', () => {
 			userId: 'user-1',
 			surface: 'sessions',
 			stopKind: 'session',
-			planSnapshot,
 		});
-
-		goalBasedTelemetry.trackUserStoppedRun.mockClear();
-		queue.prepareSessionStop.mockResolvedValueOnce({
-			executionIds: [],
-			queueIds: [],
-			attachmentIds: [],
-		});
-
-		await stop();
-
-		expect(goalBasedTelemetry.trackUserStoppedRun).not.toHaveBeenCalled();
 	});
 });

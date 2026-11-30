@@ -363,7 +363,6 @@ export class AgentChatController {
 		@Param('executionId') executionId: string,
 		@Query payload: AgentChatCancelDto = {},
 	) {
-		const planSnapshot = await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId);
 		const cancelRequested = await this.chatExecutionService.requestCancel({
 			projectId: req.params.projectId,
 			agentId,
@@ -373,16 +372,13 @@ export class AgentChatController {
 			surface: 'preview',
 			...(payload.scope ? { scope: payload.scope } : {}),
 		});
-		if (cancelRequested) {
-			void this.goalBasedTelemetry.trackUserStoppedRun({
-				agentId,
-				threadId,
-				userId: req.user.id,
-				surface: 'preview',
-				stopKind: 'foreground',
-				planSnapshot,
-			});
-		}
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId: req.user.id,
+			surface: 'preview',
+			stopKind: 'foreground',
+		});
 		return { cancelRequested };
 	}
 
@@ -400,9 +396,6 @@ export class AgentChatController {
 		if (!agent) throw new NotFoundError(`Agent "${agentId}" not found`);
 
 		const threadId = await this.resolveSuspendedRunThreadId(runId, agentId);
-		const planSnapshot = threadId
-			? await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId)
-			: undefined;
 
 		const cancelled = await this.agentExecutionOrchestratorService.cancelChatRun({
 			agentId,
@@ -417,7 +410,6 @@ export class AgentChatController {
 				userId: req.user.id,
 				surface: 'preview',
 				stopKind: 'foreground',
-				planSnapshot,
 			});
 		}
 		return { cancelled };
@@ -435,7 +427,13 @@ export class AgentChatController {
 	) {
 		await this.requireProductionChat(agentId, req.params.projectId);
 		await this.requireProductionThread(threadId, req.params.projectId, agentId, req.user.id);
-		const planSnapshot = await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId);
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId: req.user.id,
+			surface: 'n8n_chat',
+			stopKind: 'foreground',
+		});
 		const cancelRequested = await this.chatExecutionService.requestCancel({
 			projectId: req.params.projectId,
 			agentId,
@@ -445,16 +443,6 @@ export class AgentChatController {
 			surface: 'n8n-chat',
 			...(payload.scope ? { scope: payload.scope } : {}),
 		});
-		if (cancelRequested) {
-			void this.goalBasedTelemetry.trackUserStoppedRun({
-				agentId,
-				threadId,
-				userId: req.user.id,
-				surface: 'n8n_chat',
-				stopKind: 'foreground',
-				planSnapshot,
-			});
-		}
 		return { cancelRequested };
 	}
 
@@ -469,9 +457,6 @@ export class AgentChatController {
 	) {
 		await this.requireProductionChat(agentId, req.params.projectId);
 		const threadId = await this.resolveSuspendedRunThreadId(runId, agentId);
-		const planSnapshot = threadId
-			? await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId)
-			: undefined;
 
 		const cancelled = await this.agentExecutionOrchestratorService.cancelChatRun({
 			agentId,
@@ -486,7 +471,6 @@ export class AgentChatController {
 				userId: req.user.id,
 				surface: 'n8n_chat',
 				stopKind: 'foreground',
-				planSnapshot,
 			});
 		}
 		return { cancelled };
@@ -710,22 +694,18 @@ export class AgentChatController {
 		const { projectId, agentId, threadId } = req.params;
 		await this.requireProductionChat(agentId, projectId);
 		await this.requireProductionThread(threadId, projectId, agentId, req.user.id);
-		const planSnapshot = await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId);
-		const pausedCount = await this.backgroundJobService.requestPause(
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId: req.user.id,
+			surface: 'n8n_chat',
+			stopKind: 'stop_background_tasks',
+		});
+		await this.backgroundJobService.requestPause(
 			agentId,
 			threadId,
 			productionChatMemoryResourceId(req.user.id),
 		);
-		if (pausedCount > 0) {
-			void this.goalBasedTelemetry.trackUserStoppedRun({
-				agentId,
-				threadId,
-				userId: req.user.id,
-				surface: 'n8n_chat',
-				stopKind: 'stop_background_tasks',
-				planSnapshot,
-			});
-		}
 		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, threadId);
 		return this.mapBackgroundJobsToDto(jobs);
 	}
@@ -1097,22 +1077,18 @@ export class AgentChatController {
 		const agent = await this.agentsService.findById(agentId, projectId);
 		if (!agent) throw new NotFoundError(`Agent "${agentId}" not found`);
 		await this.requirePreviewThread(threadId, projectId, agentId, req.user.id);
-		const planSnapshot = await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId);
-		const pausedCount = await this.backgroundJobService.requestPause(
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId: req.user.id,
+			surface: 'preview',
+			stopKind: 'stop_background_tasks',
+		});
+		await this.backgroundJobService.requestPause(
 			agentId,
 			threadId,
 			draftChatMemoryResourceId(req.user.id),
 		);
-		if (pausedCount > 0) {
-			void this.goalBasedTelemetry.trackUserStoppedRun({
-				agentId,
-				threadId,
-				userId: req.user.id,
-				surface: 'preview',
-				stopKind: 'stop_background_tasks',
-				planSnapshot,
-			});
-		}
 		return await this.getBackgroundJobs(req);
 	}
 

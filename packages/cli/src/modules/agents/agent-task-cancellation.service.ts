@@ -62,11 +62,6 @@ export class AgentTaskCancellationService {
 					onQueued,
 				);
 
-				const planSnapshot =
-					isNewStop && thread.ownerId
-						? await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId)
-						: undefined;
-
 				if (isNewStop && thread.ownerId) {
 					void this.goalBasedTelemetry.trackUserStoppedRun({
 						agentId: thread.agentId,
@@ -74,7 +69,6 @@ export class AgentTaskCancellationService {
 						userId: thread.ownerId,
 						surface: surface === 'n8n-chat' ? 'n8n_chat' : 'preview',
 						stopKind: 'stop_all_tasks',
-						planSnapshot,
 					});
 				}
 

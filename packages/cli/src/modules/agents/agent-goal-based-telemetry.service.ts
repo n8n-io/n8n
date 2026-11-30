@@ -15,17 +15,6 @@ const GOAL_BASED_FEATURE_PROPERTY = `$feature/${AGENTS_GOAL_BASED_RUNS_FLAG}` as
 
 type StopProps = InferTelemetryProps<typeof TELEMETRY_EVENT.AGENTS.USER_STOPPED_AGENT_RUN>;
 
-export interface AgentPlanStopSnapshot {
-	hasPlan: boolean;
-	hasActivePlan: boolean;
-	planId?: string;
-}
-
-export type AgentPlanStopSnapshotResult =
-	| { status: 'ok'; snapshot: AgentPlanStopSnapshot }
-	| { status: 'failed' }
-	| { status: 'disabled' };
-
 /**
  * Emits goal-based agent telemetry events (session starts, plan creation, and user stops)
  * with consistent rollout-flag attribution. Best-effort: failures log a warning and never
@@ -54,6 +43,27 @@ export class AgentGoalBasedTelemetryService {
 		} catch {
 			return 'unknown';
 		}
+	}
+
+	private async resolvePlanState(threadId: string): Promise<{
+		hasPlan: boolean;
+		hasActivePlan: boolean;
+		planId?: string;
+	}> {
+		const latestPlan = await this.plans.findLatestPlan(threadId, {});
+		if (!latestPlan) return { hasPlan: false, hasActivePlan: false };
+
+		let hasActivePlan = false;
+		if (latestPlan.closedAt === null) {
+			const resolved = await this.plans.resolvePlan(latestPlan);
+			hasActivePlan = planLeaves(resolved).some((task) => !isFinal(task.status));
+		}
+
+		return {
+			hasPlan: true,
+			hasActivePlan,
+			planId: latestPlan.id,
+		};
 	}
 
 	async trackSessionStarted(params: {
@@ -125,42 +135,6 @@ export class AgentGoalBasedTelemetryService {
 		}
 	}
 
-	/**
-	 * Captures plan state before cancellation mutates background job rows, so a stop
-	 * that cancels the last running workflow task still records `hasActivePlan: true`.
-	 */
-	async capturePlanStopSnapshot(threadId: string): Promise<AgentPlanStopSnapshotResult> {
-		if (!this.telemetry.isEnabled()) return { status: 'disabled' };
-
-		try {
-			const latestPlan = await this.plans.findLatestPlan(threadId, {});
-			if (!latestPlan) {
-				return { status: 'ok', snapshot: { hasPlan: false, hasActivePlan: false } };
-			}
-
-			let hasActivePlan = false;
-			if (latestPlan.closedAt === null) {
-				const resolved = await this.plans.resolvePlan(latestPlan);
-				hasActivePlan = planLeaves(resolved).some((task) => !isFinal(task.status));
-			}
-
-			return {
-				status: 'ok',
-				snapshot: {
-					hasPlan: true,
-					hasActivePlan,
-					planId: latestPlan.id,
-				},
-			};
-		} catch (error) {
-			this.logger.warn('Failed to capture plan snapshot for stop telemetry', {
-				threadId,
-				error: error instanceof Error ? error.message : String(error),
-			});
-			return { status: 'failed' };
-		}
-	}
-
 	async trackUserStoppedRun(params: {
 		agentId: string;
 		threadId: string;
@@ -168,15 +142,10 @@ export class AgentGoalBasedTelemetryService {
 		surface: StopProps['surface'];
 		source?: string;
 		stopKind: StopProps['stop_kind'];
-		planSnapshot?: AgentPlanStopSnapshotResult;
 	}): Promise<void> {
 		if (!this.telemetry.isEnabled()) return;
 
 		try {
-			const planResult =
-				params.planSnapshot ?? (await this.capturePlanStopSnapshot(params.threadId));
-			if (planResult.status !== 'ok') return;
-
 			const defaultSource =
 				params.surface === 'preview'
 					? 'chat'
@@ -185,14 +154,13 @@ export class AgentGoalBasedTelemetryService {
 						: undefined;
 			const explicitSource = params.source || defaultSource;
 
-			const [{ goalBasedEnabled, postHogFlagEnabled }, source] = await Promise.all([
+			const [{ goalBasedEnabled, postHogFlagEnabled }, planState, source] = await Promise.all([
 				this.goalBasedFlags.resolveTelemetryState(),
+				this.resolvePlanState(params.threadId),
 				explicitSource
 					? Promise.resolve(explicitSource)
 					: this.resolveThreadSource(params.threadId),
 			]);
-
-			const { snapshot } = planResult;
 
 			this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_STOPPED_AGENT_RUN, {
 				agent_id: params.agentId,
@@ -201,9 +169,9 @@ export class AgentGoalBasedTelemetryService {
 				surface: params.surface,
 				source,
 				stop_kind: params.stopKind,
-				has_plan: snapshot.hasPlan,
-				has_active_plan: snapshot.hasActivePlan,
-				...(snapshot.planId ? { plan_id: snapshot.planId } : {}),
+				has_plan: planState.hasPlan,
+				has_active_plan: planState.hasActivePlan,
+				...(planState.planId ? { plan_id: planState.planId } : {}),
 				goal_based_enabled: goalBasedEnabled,
 				[GOAL_BASED_FEATURE_PROPERTY]: postHogFlagEnabled,
 			});

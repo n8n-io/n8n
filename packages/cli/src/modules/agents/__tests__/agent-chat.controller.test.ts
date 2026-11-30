@@ -2363,7 +2363,7 @@ describe('AgentChatController task cancellation', () => {
 		expect(taskCancellation.state).not.toHaveBeenCalled();
 	});
 
-	it('tracks foreground and background-task stop telemetry only when work is actually stopped', async () => {
+	it('tracks foreground and background-task stop telemetry on stop requests', async () => {
 		const {
 			controller,
 			chatExecutionService,
@@ -2373,11 +2373,6 @@ describe('AgentChatController task cancellation', () => {
 			agentExecutionOrchestratorService,
 			goalBasedTelemetry,
 		} = makeController();
-		const planSnapshot = {
-			status: 'ok' as const,
-			snapshot: { hasPlan: true, hasActivePlan: true, planId: 'plan-1' },
-		};
-		goalBasedTelemetry.capturePlanStopSnapshot.mockResolvedValue(planSnapshot);
 		chatExecutionService.requestCancel.mockResolvedValueOnce(true);
 		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
 		backgroundJobService.listCurrentGroupForThread.mockResolvedValue([]);
@@ -2401,16 +2396,9 @@ describe('AgentChatController task cancellation', () => {
 			userId: 'user-1',
 			surface: 'preview',
 			stopKind: 'foreground',
-			planSnapshot,
 		});
 
 		goalBasedTelemetry.trackUserStoppedRun.mockClear();
-		backgroundJobService.requestPause.mockResolvedValueOnce(0);
-
-		await controller.stopBackgroundJobs(req as never);
-		expect(goalBasedTelemetry.trackUserStoppedRun).not.toHaveBeenCalled();
-
-		backgroundJobService.requestPause.mockResolvedValueOnce(2);
 
 		await controller.stopBackgroundJobs(req as never);
 
@@ -2420,7 +2408,6 @@ describe('AgentChatController task cancellation', () => {
 			userId: 'user-1',
 			surface: 'preview',
 			stopKind: 'stop_background_tasks',
-			planSnapshot,
 		});
 
 		goalBasedTelemetry.isEnabled.mockReturnValue(false);
