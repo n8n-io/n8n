@@ -741,6 +741,7 @@ describe('LeaseSessionManager', () => {
 		const seen: Array<{ id: string; current: string | undefined }> = [];
 		session.setListener({
 			onSessionStarted: (id) => seen.push({ id, current: session.currentSessionId }),
+			onSessionLost: vi.fn(),
 		});
 
 		await session.start();
@@ -752,7 +753,7 @@ describe('LeaseSessionManager', () => {
 	it('tells the listener again for the session that replaces a lost one', async () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 		const onSessionStarted = vi.fn();
-		session.setListener({ onSessionStarted });
+		session.setListener({ onSessionStarted, onSessionLost: vi.fn() });
 		sessions.renewLive.mockResolvedValueOnce(false);
 		await session.start();
 
@@ -767,6 +768,7 @@ describe('LeaseSessionManager', () => {
 			onSessionStarted: () => {
 				throw new Error('listener failed');
 			},
+			onSessionLost: vi.fn(),
 		});
 
 		await expect(session.start()).resolves.toBeUndefined();
