@@ -62,6 +62,18 @@ const meta = {
 			description:
 				'Alignment of the dropdown against the trigger. Use end to line a wider menu up with the trigger end edge.',
 		},
+		itemOverflow: {
+			control: 'select',
+			options: ['wrap', 'truncate'],
+			description:
+				'How a menu item label fits when it is wider than the menu. Default is truncate. The trigger label always stays on one line.',
+		},
+		menuWidth: {
+			control: 'select',
+			options: ['trigger', 'content'],
+			description:
+				'How the menu width is chosen. Default is trigger. Content width tokens override this.',
+		},
 	},
 } satisfies SelectMeta;
 export default meta;
@@ -726,48 +738,37 @@ export const LongScrollableList = {
 	},
 } satisfies Story;
 
-// Story templates drop a `<style>` block, and the menu is portaled, so the
-// width tokens have to live in a real stylesheet on `contentClass`.
-const MATCH_TRIGGER_STYLE_ID = 'n8n-select-story-match-trigger';
-
-function ensureMatchTriggerStyle() {
-	if (typeof document === 'undefined') {
-		return;
-	}
-
-	let style = document.getElementById(MATCH_TRIGGER_STYLE_ID);
-	if (!style) {
-		style = document.createElement('style');
-		style.id = MATCH_TRIGGER_STYLE_ID;
-		document.head.appendChild(style);
-	}
-
-	style.textContent =
-		'.n8n-select-story-match-trigger {' +
-		'--n8n-select--content-width: var(--reka-select-trigger-width);' +
-		'--n8n-select--content-min-width: var(--reka-select-trigger-width);' +
-		'--n8n-select--content-max-width: var(--reka-select-trigger-width);' +
-		'}' +
-		'.n8n-select-story-wrap-items {' +
-		'--n8n-select--item-white-space: normal;' +
-		'}';
-}
-
 export const MixedItemLengths = {
 	render: (args) => ({
 		components: { Select, N8nInputLabel, N8nText },
 		setup() {
-			ensureMatchTriggerStyle();
 			const narrowValue = ref(args.modelValue);
 			const wideValue = ref(args.modelValue);
-			const matchNarrowValue = ref(args.modelValue);
-			const matchWideValue = ref(args.modelValue);
-			return { args, narrowValue, wideValue, matchNarrowValue, matchWideValue };
+			const contentNarrowValue = ref(args.modelValue);
+			const contentWideValue = ref(args.modelValue);
+			const shortValue = ref(undefined);
+			const shortContentValue = ref(undefined);
+			const shortItems = [
+				{ label: 'OK', value: 'ok' },
+				{ label: 'Done', value: 'done' },
+				{ label: 'Sync', value: 'sync' },
+				{ label: 'No', value: 'no' },
+			];
+			return {
+				args,
+				narrowValue,
+				wideValue,
+				contentNarrowValue,
+				contentWideValue,
+				shortValue,
+				shortContentValue,
+				shortItems,
+			};
 		},
 		template: `
 		<div style="padding: 40px; display: flex; flex-direction: column; gap: var(--spacing--lg);">
 			<N8nText size="small" color="text-light" tag="p" style="margin: 0;">
-				Menu is at least as wide as the trigger or the min-width floor, and grows to fit longer labels.
+				The menu matches the trigger width. Long labels stay on one line and end with an ellipsis.
 			</N8nText>
 			<N8nInputLabel label="Narrow trigger (160px)">
 				<Select
@@ -784,21 +785,44 @@ export const MixedItemLengths = {
 				/>
 			</N8nInputLabel>
 			<N8nText size="small" color="text-light" tag="p" style="margin: 0;">
-				Menu matches the trigger width. Long labels end with an ellipsis.
+				menu-width is content. The menu grows to fit the longest label.
 			</N8nText>
-			<N8nInputLabel label="Matches trigger (160px)">
+			<N8nInputLabel label="Sizes to content (160px trigger)">
 				<Select
 					v-bind="args"
-					v-model="matchNarrowValue"
-					content-class="n8n-select-story-match-trigger"
+					v-model="contentNarrowValue"
+					menu-width="content"
 					:style="{ width: '160px' }"
 				/>
 			</N8nInputLabel>
-			<N8nInputLabel label="Matches trigger (320px)">
+			<N8nInputLabel label="Sizes to content (320px trigger)">
 				<Select
 					v-bind="args"
-					v-model="matchWideValue"
-					content-class="n8n-select-story-match-trigger"
+					v-model="contentWideValue"
+					menu-width="content"
+					:style="{ width: '320px' }"
+				/>
+			</N8nInputLabel>
+			<N8nText size="small" color="text-light" tag="p" style="margin: 0;">
+				Every label is shorter than the trigger. The menu still matches the trigger width.
+			</N8nText>
+			<N8nInputLabel label="Short labels (320px)">
+				<Select
+					v-bind="args"
+					v-model="shortValue"
+					:items="shortItems"
+					:style="{ width: '320px' }"
+				/>
+			</N8nInputLabel>
+			<N8nText size="small" color="text-light" tag="p" style="margin: 0;">
+				menu-width is content. The menu sizes to the labels, so it is narrower than the trigger.
+			</N8nText>
+			<N8nInputLabel label="Short labels, sizes to content (320px trigger)">
+				<Select
+					v-bind="args"
+					v-model="shortContentValue"
+					:items="shortItems"
+					menu-width="content"
 					:style="{ width: '320px' }"
 				/>
 			</N8nInputLabel>
@@ -829,7 +853,6 @@ export const WrappedItemLabels = {
 	render: (args) => ({
 		components: { Select, N8nInputLabel, N8nText },
 		setup() {
-			ensureMatchTriggerStyle();
 			const narrowValue = ref(args.modelValue);
 			const wideValue = ref(args.modelValue);
 			return { args, narrowValue, wideValue };
@@ -837,13 +860,13 @@ export const WrappedItemLabels = {
 		template: `
 		<div style="padding: 40px; display: flex; flex-direction: column; gap: var(--spacing--lg);">
 			<N8nText size="small" color="text-light" tag="p" style="margin: 0;">
-				Menu matches the trigger width. Long labels wrap onto more than one line.
+				The menu matches the trigger width. Long labels wrap onto more than one line.
 			</N8nText>
 			<N8nInputLabel label="Wraps (160px)">
 				<Select
 					v-bind="args"
 					v-model="narrowValue"
-					content-class="n8n-select-story-match-trigger n8n-select-story-wrap-items"
+					item-overflow="wrap"
 					:style="{ width: '160px' }"
 				/>
 			</N8nInputLabel>
@@ -851,7 +874,7 @@ export const WrappedItemLabels = {
 				<Select
 					v-bind="args"
 					v-model="wideValue"
-					content-class="n8n-select-story-match-trigger n8n-select-story-wrap-items"
+					item-overflow="wrap"
 					:style="{ width: '320px' }"
 				/>
 			</N8nInputLabel>
@@ -928,7 +951,7 @@ export const ShortItems = {
 		template: `
 		<div style="padding: 40px; display: flex; flex-direction: column; gap: var(--spacing--lg);">
 			<N8nText size="small" color="text-light" tag="p" style="margin: 0;">
-				Very short labels — menus keep a min-width floor, and match the trigger when it is wider.
+				Every label is shorter than the trigger. The menu still matches the trigger width.
 			</N8nText>
 			<Select
 				v-bind="args"
