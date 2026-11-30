@@ -621,13 +621,14 @@ export class NodeDetailsViewPage extends BasePage {
 	}
 
 	private async selectRun(panel: RunDataPanel, value: string) {
+		const input = panel.getRunSelectorInput();
 		await panel.getRunSelector().click();
-		const listboxId = await panel.getRunSelectorInput().getAttribute('aria-controls');
-		// The other panel's list can still be visible during its closing animation.
+		await expect(input).toHaveAttribute('aria-expanded', 'true');
+		const listboxId = await input.getAttribute('aria-controls');
+		if (!listboxId) throw new Error('The run selector has no associated listbox');
 		await this.page
-			.locator(`[id="${listboxId}"]`)
-			.getByTestId('run-selection-option')
-			.filter({ hasText: value })
+			.locator(`[id=${JSON.stringify(listboxId)}]`)
+			.getByRole('option', { name: value, includeHidden: true })
 			.click();
 	}
 

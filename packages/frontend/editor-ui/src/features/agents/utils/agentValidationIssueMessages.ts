@@ -1,6 +1,7 @@
 import type { AgentConfigValidationIssue } from '@n8n/api-types';
 import type { BaseTextKey } from '@n8n/i18n';
 
+import { skillWorkflowIdOfIssue } from './validationIssues';
 import { workflowToolTriggerLabel } from './workflowToolTriggers';
 
 const GENERIC_ISSUE_KEYS: Record<AgentConfigValidationIssue['code'], BaseTextKey> = {
@@ -20,6 +21,8 @@ const SPECIFIC_ISSUE_KEYS: Record<string, BaseTextKey> = {
 		'agents.builder.validation.issue.subAgent.missingReference' as BaseTextKey,
 	'subAgent.incompatible_reference':
 		'agents.builder.validation.issue.subAgent.incompatibleReference' as BaseTextKey,
+	'skillWorkflow.missing_reference':
+		'agents.builder.validation.issue.skillWorkflow.missingReference' as BaseTextKey,
 	'skill.missing_reference':
 		'agents.builder.validation.issue.skill.missingReference' as BaseTextKey,
 	'task.invalid_value': 'agents.builder.validation.issue.task.invalidValue' as BaseTextKey,
@@ -42,6 +45,7 @@ const REASON_SPECIFIC_KEYS: Record<string, BaseTextKey> = {
 	no_supported_trigger:
 		'agents.builder.validation.issue.tool.workflow.noSupportedTrigger' as BaseTextKey,
 	not_published: 'agents.builder.validation.issue.tool.workflow.notPublished' as BaseTextKey,
+	not_in_project: 'agents.builder.validation.issue.tool.workflow.notInProject' as BaseTextKey,
 	restricted_by_inline_tool:
 		'agents.builder.validation.issue.restrictedByInlineTool' as BaseTextKey,
 };
@@ -53,6 +57,9 @@ export function resolveAgentValidationIssueMessageKey(
 	if (kind === 'humanReview' && issue.reason === 'not_published')
 		return 'agents.hitl.validation.unpublishedWorkflow';
 	return (
+		(skillWorkflowIdOfIssue(issue)
+			? SPECIFIC_ISSUE_KEYS[`skillWorkflow.${issue.code}`]
+			: undefined) ??
 		(issue.code === 'invalid_value' && issue.path.endsWith('.node.nodeParameters.url')
 			? ('agents.builder.validation.issue.httpRequestUrlFromAi' as BaseTextKey)
 			: undefined) ??
