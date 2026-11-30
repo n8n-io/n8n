@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { N8nButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
-import { useI18n } from '@n8n/i18n';
 
 const props = withDefaults(
 	defineProps<{
 		title: string;
 		description: string;
 		itemCount: number;
-		/** Accessible label and tooltip for the add button when the group has items. */
+		/** Text of the add button. The icon-only button uses it as its accessible name and tooltip. */
 		addLabel: string;
 		addButtonTestId?: string;
 		disabled?: boolean;
@@ -25,8 +24,6 @@ defineSlots<{
 const emit = defineEmits<{
 	add: [];
 }>();
-
-const i18n = useI18n();
 </script>
 
 <template>
@@ -44,10 +41,9 @@ const i18n = useI18n();
 				icon="plus"
 				:disabled="props.disabled"
 				:data-testid="props.addButtonTestId"
-				:aria-label="props.addLabel"
 				@click="emit('add')"
 			>
-				{{ i18n.baseText('generic.add') }}
+				{{ props.addLabel }}
 			</N8nButton>
 		</div>
 
