@@ -3138,6 +3138,48 @@ describe('AgentBuilderView — preview routing', () => {
 
 			expect(preview.props('initialPrompt')).toBeUndefined();
 		});
+
+		it('sends the newer of two overlapping schedule tests in an artifact', async () => {
+			const wrapper = await renderView({
+				props: { artifactMode: true, artifactProjectId: 'p1', artifactAgentId: 'a1' },
+			});
+			const vm = wrapper.vm as unknown as {
+				onConfigFieldUpdate: (updates: Partial<TestAgentConfig>) => void;
+			};
+			let finishSave!: (result: {
+				config: TestAgentConfig | null;
+				versionId: string;
+				stale: boolean;
+			}) => void;
+			updateConfigMock.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						finishSave = resolve;
+					}),
+			);
+			const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
+			// The first test has nothing to save, so it is ready to go at once. The second
+			// one waits for an edit made after it, and would lose to the older test.
+			editor.vm.$emit('preview-task', { objective: 'First', taskId: 'task-1', source: 'schedule' });
+			vm.onConfigFieldUpdate({ instructions: 'Edited before testing' });
+			editor.vm.$emit('preview-task', {
+				objective: 'Second',
+				taskId: 'task-2',
+				source: 'schedule',
+			});
+			await vi.waitFor(() => expect(updateConfigMock).toHaveBeenCalledTimes(1));
+			finishSave({
+				config: withDefaultLlm({ name: 'Agent One', instructions: 'Edited before testing' }),
+				versionId: 'v2',
+				stale: false,
+			});
+			await flushPromises();
+
+			expect(wrapper.findComponent({ name: 'AgentTestDock' }).props('initialPrompt')).toEqual({
+				text: 'Second',
+				scheduleTest: { taskId: 'task-2', timezone: undefined },
+			});
+		});
 	});
 
 	it('tests an unsaved schedule as a normal chat, without its timezone', async () => {

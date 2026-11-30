@@ -1357,7 +1357,10 @@ async function onOpenPreview(
 		return false;
 	}
 	if (isArtifactMode.value) {
-		if (expectedTarget && isStaleAgentTarget(expectedTarget.projectId, expectedTarget.agentId)) {
+		if (
+			request !== previewRequest ||
+			(expectedTarget && isStaleAgentTarget(expectedTarget.projectId, expectedTarget.agentId))
+		) {
 			return false;
 		}
 	} else if (
