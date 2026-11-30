@@ -1,4 +1,3 @@
-import { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
 import { TriggerEventKeyRepository } from '@n8n/db';
 import { clusterTarget, intervalFromSeconds, SystemTask } from '@n8n/decorators';
@@ -18,23 +17,14 @@ export class TriggerEventKeyPruningTask implements SystemTask {
 		leaderTimer: { runOnTakeover: true },
 	});
 
-	constructor(
-		private readonly logger: Logger,
-		private readonly triggerEventKeyRepository: TriggerEventKeyRepository,
-	) {
-		this.logger = this.logger.scoped('pruning');
-	}
+	constructor(private readonly triggerEventKeyRepository: TriggerEventKeyRepository) {}
 
 	async run(signal: AbortSignal): Promise<void> {
-		let total = 0;
 		let deleted: number;
 
 		do {
 			if (signal.aborted) break;
 			deleted = await this.triggerEventKeyRepository.deleteExpired(BATCH_SIZE, {});
-			total += deleted;
 		} while (deleted >= BATCH_SIZE);
-
-		this.logger.debug('Pruned expired trigger event keys', { count: total });
 	}
 }
