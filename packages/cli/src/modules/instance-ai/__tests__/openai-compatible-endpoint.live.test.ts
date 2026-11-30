@@ -16,7 +16,7 @@
  */
 import type { StreamChunk } from '@n8n/agents';
 import type { User } from '@n8n/db';
-import { modelConfigId } from '@n8n/instance-ai';
+import { hasCustomModelDefaults, modelConfigId } from '@n8n/instance-ai';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -58,6 +58,16 @@ async function collectChunks(stream: ReadableStream<StreamChunk>): Promise<Strea
 describe.skipIf(!isConfigured)('Assistant on a live OpenAI-compatible endpoint', () => {
 	const settingsService = createSettingsService();
 	const connection = { type: 'openAiApi', data: { apiKey, url: baseUrl } };
+	// Models in the known custom-model map keep the chat-only `custom/` route.
+	const triesResponsesFirst = !hasCustomModelDefaults(modelName);
+
+	it('resolves the model to the route that tries /responses first', () => {
+		const modelConfig = settingsService.buildModelConfigForConnection(connection, modelName);
+
+		expect(modelConfigId(modelConfig)).toBe(
+			`${triesResponsesFirst ? 'openai' : 'custom'}/${modelName}`,
+		);
+	});
 
 	it(
 		'streams a tool-calling turn',
@@ -75,6 +85,7 @@ describe.skipIf(!isConfigured)('Assistant on a live OpenAI-compatible endpoint',
 			expect(chunks).toContainEqual(
 				expect.objectContaining({ type: 'tool-call', toolName: 'list_workflows' }),
 			);
+			if (triesResponsesFirst) expect(routes[0]).toMatch(/^POST \S*\/responses -> /);
 		},
 		LIVE_TIMEOUT_MS,
 	);
