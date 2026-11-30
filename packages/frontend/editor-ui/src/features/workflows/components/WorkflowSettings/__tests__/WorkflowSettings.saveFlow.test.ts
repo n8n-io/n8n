@@ -1,6 +1,5 @@
 import { reactive } from 'vue';
 import { flushPromises } from '@vue/test-utils';
-import { fireEvent } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import WorkflowSettingsVue from '@/features/workflows/components/WorkflowSettings/WorkflowSettings.vue';
@@ -9,6 +8,7 @@ import {
 	getSavedSettings,
 	saveSettings,
 	selectOption,
+	setTimeoutField,
 	setupWorkflowSettingsTest,
 	TEST_WORKFLOW_ID,
 	type WorkflowSettingsTestContext,
@@ -187,7 +187,7 @@ describe('WorkflowSettings save flow', () => {
 
 			await saveSettings(rendered);
 			await userEvent.click(rendered.getByTestId('workflow-settings-timeout-workflow'));
-			await fireEvent.update(rendered.getByTestId('workflow-settings-timeout-hours'), '5');
+			await setTimeoutField(rendered, 'hours', '5');
 			await saveSettings(rendered);
 
 			expect(toast.showError).toHaveBeenCalledTimes(1);

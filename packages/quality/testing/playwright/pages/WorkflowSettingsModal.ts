@@ -68,21 +68,16 @@ export class WorkflowSettingsModal extends BasePage {
 		return this.container.getByTestId('workflow-settings-timeout-form').locator('input').first();
 	}
 
-	/** The timeout inputs have no test ids. Their order is hours, minutes, seconds. */
-	private getTimeoutInputs(): Locator {
-		return this.container.getByTestId('workflow-settings-timeout-form').locator('input');
-	}
-
 	getTimeoutHoursInput(): Locator {
-		return this.getTimeoutInputs().nth(0);
+		return this.container.getByTestId('workflow-settings-timeout-hours').locator('input');
 	}
 
 	getTimeoutMinutesInput(): Locator {
-		return this.getTimeoutInputs().nth(1);
+		return this.container.getByTestId('workflow-settings-timeout-minutes').locator('input');
 	}
 
 	getTimeoutSecondsInput(): Locator {
-		return this.getTimeoutInputs().nth(2);
+		return this.container.getByTestId('workflow-settings-timeout-seconds').locator('input');
 	}
 
 	getExecutionOrderField(): Locator {

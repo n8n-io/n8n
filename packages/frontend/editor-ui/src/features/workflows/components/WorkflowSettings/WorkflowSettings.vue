@@ -1931,6 +1931,7 @@ onBeforeUnmount(() => {
 									</N8nText>
 									<N8nInputNumber
 										id="workflow-settings-timeout-hours"
+										data-test-id="workflow-settings-timeout-hours"
 										:class="$style.timeoutNumber"
 										size="medium"
 										:disabled="readOnlyEnv || !workflowPermissions.update"
@@ -1946,6 +1947,7 @@ onBeforeUnmount(() => {
 									</N8nText>
 									<N8nInputNumber
 										id="workflow-settings-timeout-minutes"
+										data-test-id="workflow-settings-timeout-minutes"
 										:class="$style.timeoutNumber"
 										size="medium"
 										:disabled="readOnlyEnv || !workflowPermissions.update"
@@ -1961,6 +1963,7 @@ onBeforeUnmount(() => {
 									</N8nText>
 									<N8nInputNumber
 										id="workflow-settings-timeout-seconds"
+										data-test-id="workflow-settings-timeout-seconds"
 										:class="$style.timeoutNumber"
 										size="medium"
 										:disabled="readOnlyEnv || !workflowPermissions.update"

@@ -5,6 +5,7 @@ import WorkflowSettingsVue from '@/features/workflows/components/WorkflowSetting
 import {
 	createWorkflowSettingsStubs,
 	getSavedSettings,
+	getTimeoutInput,
 	saveSettings,
 	setupWorkflowSettingsTest,
 	TEST_WORKFLOW_ID,
@@ -103,7 +104,7 @@ describe('WorkflowSettings mount', () => {
 				message: 'The following error occurred loading the data:',
 			});
 			expect(onModalClose).not.toHaveBeenCalled();
-			expect(rendered.getByTestId('workflow-settings-timeout-minutes')).toHaveValue('1');
+			expect(getTimeoutInput(rendered, 'minutes')).toHaveValue('1');
 		});
 
 		// `executionOrder` and `binaryMode` come from the workflow document, which always holds
