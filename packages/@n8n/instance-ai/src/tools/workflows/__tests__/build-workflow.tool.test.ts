@@ -2188,6 +2188,117 @@ describe('createBuildWorkflowTool', () => {
 		});
 	});
 
+	describe('credential findings on nodes the build did not change', () => {
+		const storeTokenNode: WorkflowJSON['nodes'][number] = {
+			id: 'set-1',
+			name: 'Store token',
+			type: 'n8n-nodes-base.set',
+			typeVersion: 3.4,
+			position: [0, 0],
+			parameters: {
+				assignments: {
+					assignments: [{ id: 'a1', name: 'access_token', value: 'abc123', type: 'string' }],
+				},
+			},
+		};
+		const plainAuthNode: WorkflowJSON['nodes'][number] = {
+			id: 'http-1',
+			name: 'Call API',
+			type: 'n8n-nodes-base.httpRequest',
+			typeVersion: 4.2,
+			position: [200, 0],
+			parameters: {
+				url: 'https://api.example.com/items',
+				authentication: 'genericCredentialType',
+				genericAuthType: 'httpHeaderAuth',
+			},
+		};
+
+		function savedWorkflow(jsCode = 'return [];'): WorkflowJSON {
+			return {
+				name: 'Target workflow',
+				nodes: [
+					structuredClone(storeTokenNode),
+					structuredClone(plainAuthNode),
+					{
+						id: 'code-1',
+						name: 'Compose',
+						type: 'n8n-nodes-base.code',
+						typeVersion: 2,
+						position: [400, 0],
+						parameters: { jsCode },
+					},
+				],
+				connections: {},
+			};
+		}
+
+		const findings: ValidationWarning[] = [
+			{
+				code: 'SET_CREDENTIAL_FIELD',
+				nodeName: 'Store token',
+				severity: 'warning',
+				message:
+					'Store token has a field named "access_token" which appears to be storing credentials.',
+			},
+			{
+				code: 'PLAIN_GENERIC_AUTH',
+				nodeName: 'Call API',
+				severity: 'warning',
+				parameterPath: 'genericAuthType',
+				message: "'Call API' creates a new httpHeaderAuth credential.",
+			},
+		];
+
+		async function buildAgainstSaved(built: WorkflowJSON) {
+			const actualWarnings = await vi.importActual<
+				typeof import('../workflow-validation-warnings')
+			>('../workflow-validation-warnings');
+			vi.mocked(partitionWarnings).mockImplementation(actualWarnings.partitionWarnings);
+			vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+				success: true,
+				workflow: built,
+				warnings: structuredClone(findings),
+				compiler: 'sandbox-tsx',
+			});
+			const { context, filePath } = makeContext({});
+			vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(savedWorkflow());
+			return await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				workflowId: 'wf-bound',
+			});
+		}
+
+		it('saves an edit to another node', async () => {
+			const result = await buildAgainstSaved(savedWorkflow('return [{ json: { ok: true } }];'));
+
+			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+			expect(result.warnings?.filter((w) => w.includes('pre-existing node'))).toHaveLength(2);
+		});
+
+		it('refuses the save when the build changes the flagged nodes', async () => {
+			const built = savedWorkflow();
+			built.nodes[0].parameters = {
+				assignments: {
+					assignments: [{ id: 'a1', name: 'access_token', value: 'new-secret', type: 'string' }],
+				},
+			};
+			built.nodes[1].parameters = {
+				...built.nodes[1].parameters,
+				url: 'https://api.example.com/v2',
+			};
+
+			const result = await buildAgainstSaved(built);
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'workflow_source_validation_failed' },
+			});
+			expect(result.errors?.some((e) => e.includes('[SET_CREDENTIAL_FIELD]'))).toBe(true);
+			expect(result.errors?.some((e) => e.includes('[PLAIN_GENERIC_AUTH]'))).toBe(true);
+		});
+	});
+
 	describe('workflow drafts', () => {
 		function withDraftPublisher(source = 'workflow source') {
 			const publish = vi.fn(async (_draft: WorkflowDraft) => await Promise.resolve());

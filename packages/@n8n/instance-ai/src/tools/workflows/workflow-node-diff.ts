@@ -290,6 +290,13 @@ function httpAuthentication(node: NodeJSON, parameterPath: string): unknown[] | 
 	];
 }
 
+/** Credential findings that block only when the build changed the node. */
+const UNCHANGED_NODE_CREDENTIAL_CODES = new Set([
+	'PREFER_PREDEFINED_CREDENTIAL',
+	'SET_CREDENTIAL_FIELD',
+	'PLAIN_GENERIC_AUTH',
+]);
+
 function valueAtPath(parameters: Record<string, unknown>, path: string): unknown {
 	let current: unknown = parameters;
 	for (const segment of path.split('.')) {
@@ -416,7 +423,7 @@ export function downgradeUnchangedNodeBlockers(
 				!connectionsUnchanged(node, saved, builtSignatures, savedSignatures)
 			)
 				return warning;
-		} else if (warning.code === 'PREFER_PREDEFINED_CREDENTIAL') {
+		} else if (UNCHANGED_NODE_CREDENTIAL_CODES.has(warning.code)) {
 			if (
 				!nodeUnchanged(node, saved) ||
 				!executionSettingsUnchanged(node, saved) ||
