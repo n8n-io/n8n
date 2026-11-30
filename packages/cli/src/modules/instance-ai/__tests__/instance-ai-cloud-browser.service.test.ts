@@ -1,6 +1,5 @@
 import { INSTANCE_AI_CLOUD_BROWSER_FLAG } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { PostHogClient } from '@n8n/backend-services';
 import type { User, UserRepository } from '@n8n/db';
 import type { DomainAccessTracker } from '@n8n/instance-ai';
 import type { InstanceSettings } from 'n8n-core';
@@ -10,6 +9,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { AiGatewayBrowserUseService } from '@/services/ai-gateway-browser-use.service';
+import type { CliFeatureFlagService } from '@/services/feature-flag.service';
 
 import type { BrowserDomainGate } from '../browser/browser.helpers';
 import { CloudBrowserLocalMcpServer } from '../browser/cloud-browser-local-mcp-server';
@@ -29,7 +29,7 @@ describe('InstanceAiCloudBrowserService', () => {
 	let service: InstanceAiCloudBrowserService;
 	const userRepository = mock<UserRepository>();
 	const credentialsService = mock<CredentialsService>();
-	const postHogClient = mock<PostHogClient>();
+	const featureFlags = mock<CliFeatureFlagService>();
 	const domainGate: BrowserDomainGate = { tracker: mock<DomainAccessTracker>(), runId: 'run-1' };
 	let release: ReturnType<typeof vi.spyOn>;
 	let aiGatewayBrowserUseService: ReturnType<typeof mock<AiGatewayBrowserUseService>>;
@@ -41,15 +41,15 @@ describe('InstanceAiCloudBrowserService', () => {
 		logger.scoped.mockReturnValue(logger);
 		aiGatewayBrowserUseService = mock<AiGatewayBrowserUseService>();
 		aiGatewayBrowserUseService.isGatewayBrowserUseEnabled.mockReturnValue(true);
-		postHogClient.getFeatureFlagForInstance.mockReset();
-		postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
+		featureFlags.isEnabled.mockReset();
+		featureFlags.isEnabled.mockResolvedValue(true);
 		instanceSettings = { isMultiMain: false };
 		service = new InstanceAiCloudBrowserService(
 			logger,
 			aiGatewayBrowserUseService,
 			userRepository,
 			credentialsService,
-			postHogClient,
+			featureFlags,
 			instanceSettings as InstanceSettings,
 		);
 		release = vi.spyOn(CloudBrowserLocalMcpServer.prototype, 'release').mockResolvedValue();
@@ -293,30 +293,24 @@ describe('InstanceAiCloudBrowserService', () => {
 
 	describe('isAvailable', () => {
 		beforeEach(() => {
-			postHogClient.getFeatureFlagForInstance.mockReset();
-			postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
+			featureFlags.isEnabled.mockReset();
+			featureFlags.isEnabled.mockResolvedValue(true);
 		});
 
 		it('is available when the gateway can create browser sessions and the flag is on', async () => {
 			expect(await service.isAvailable()).toBe(true);
-			expect(postHogClient.getFeatureFlagForInstance).toHaveBeenCalledWith(
-				INSTANCE_AI_CLOUD_BROWSER_FLAG,
-			);
+			expect(featureFlags.isEnabled).toHaveBeenCalledWith(INSTANCE_AI_CLOUD_BROWSER_FLAG);
 		});
 
 		it('is not available when the gateway cannot create browser sessions, and does not read the flag', async () => {
 			aiGatewayBrowserUseService.isGatewayBrowserUseEnabled.mockReturnValue(false);
 
 			expect(await service.isAvailable()).toBe(false);
-			expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
+			expect(featureFlags.isEnabled).not.toHaveBeenCalled();
 		});
 
-		it.each([
-			['off', false],
-			['missing', undefined],
-			['a variant string', 'variant'],
-		])('is not available when the flag is %s', async (_label, value) => {
-			postHogClient.getFeatureFlagForInstance.mockResolvedValue(value);
+		it.each([['off', false]])('is not available when the flag is %s', async (_label, value) => {
+			featureFlags.isEnabled.mockResolvedValue(value);
 
 			expect(await service.isAvailable()).toBe(false);
 		});
@@ -325,7 +319,7 @@ describe('InstanceAiCloudBrowserService', () => {
 			instanceSettings.isMultiMain = true;
 
 			expect(await service.isAvailable()).toBe(false);
-			expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
+			expect(featureFlags.isEnabled).not.toHaveBeenCalled();
 		});
 	});
 
@@ -339,7 +333,7 @@ describe('InstanceAiCloudBrowserService', () => {
 	});
 
 	it('refuses to create a server when the rollout flag is off', async () => {
-		postHogClient.getFeatureFlagForInstance.mockResolvedValue(false);
+		featureFlags.isEnabled.mockResolvedValue(false);
 
 		await expect(service.createServer('user-1', 'thread-1', 'task-1', domainGate)).rejects.toThrow(
 			'The cloud browser is not available on this instance',

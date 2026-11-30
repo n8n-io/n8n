@@ -232,20 +232,31 @@ export class UserService {
 		publicUser: PublicUser,
 		resolver: Pick<CliFeatureFlagService, 'resolveAll'>,
 	) {
+		let timer: NodeJS.Timeout | undefined;
+		let timedOut = false;
 		const timeoutPromise = new Promise<PublicUser>((resolve) => {
-			setTimeout(() => {
+			timer = setTimeout(() => {
+				timedOut = true;
 				resolve(publicUser);
 			}, 1500);
 		});
 
-		const fetchPromise = new Promise<PublicUser>(async (resolve) => {
-			const { featureFlags, featureFlagPayloads } = await resolver.resolveAll(publicUser);
-			publicUser.featureFlags = featureFlags;
-			publicUser.featureFlagPayloads = featureFlagPayloads;
-			resolve(publicUser);
-		});
+		const fetchPromise = resolver
+			.resolveAll(publicUser)
+			.then(({ featureFlags, featureFlagPayloads }) => {
+				if (!timedOut) {
+					publicUser.featureFlags = featureFlags;
+					publicUser.featureFlagPayloads = featureFlagPayloads;
+				}
+				return publicUser;
+			})
+			.catch(() => publicUser);
 
-		return await Promise.race([fetchPromise, timeoutPromise]);
+		try {
+			return await Promise.race([fetchPromise, timeoutPromise]);
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	private async addFeatureFlags(publicUser: PublicUser, posthog: PostHogClient) {

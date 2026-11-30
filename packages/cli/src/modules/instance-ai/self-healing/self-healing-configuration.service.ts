@@ -6,7 +6,7 @@ import {
 	type UpdateSelfHealingConfigurationDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { PostHogClient, RoleService, type RoleLoader, TelemetryProxy } from '@n8n/backend-services';
+import { RoleService, type RoleLoader, TelemetryProxy } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import {
 	ProjectRelationRepository,
@@ -25,6 +25,7 @@ import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 
 import { License } from '@/license';
 import { userHasScopes } from '@/permissions.ee/check-access';
+import { CliFeatureFlagService } from '@/services/feature-flag.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { afterCommit, runInTransaction } from '../after-commit';
@@ -58,7 +59,7 @@ export class SelfHealingConfigurationService {
 		private readonly logger: Logger,
 		private readonly telemetry: TelemetryProxy,
 		private readonly globalConfig: GlobalConfig,
-		private readonly postHogClient: PostHogClient,
+		private readonly featureFlags: CliFeatureFlagService,
 		private readonly license: License,
 	) {}
 
@@ -67,13 +68,12 @@ export class SelfHealingConfigurationService {
 		if (!this.globalConfig.instanceAi.workflowSuggestionsEnabled) return false;
 		if (this.globalConfig.deployment.type !== 'cloud') {
 			// Self-healing is not available on self-hosted Enterprise yet.
-			// Other self-hosted instances have no PostHog flag and use the env setting only.
+			// Other self-hosted instances have no rollout flag and use the env setting only.
 			return !this.license.isEnterprisePlan();
 		}
 
-		// Every Cloud plan requires both the env setting and the PostHog instance flag.
-		// No answer from PostHog means off.
-		return (await this.postHogClient.getFeatureFlagForInstance(SELF_HEALING_FLAG)) === true;
+		// Every Cloud plan requires both the env setting and the instance rollout flag.
+		return await this.featureFlags.isEnabled(SELF_HEALING_FLAG);
 	}
 
 	private trackChange(

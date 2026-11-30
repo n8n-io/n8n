@@ -1,9 +1,10 @@
 import type { Workspace, WorkspaceFilesystem, WorkspaceSandbox } from '@n8n/agents';
 import type { Logger } from '@n8n/backend-common';
-import type { PostHogClient } from '@n8n/backend-services';
 import type { AgentsConfig } from '@n8n/config';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
+
+import type { CliFeatureFlagService } from '@/services/feature-flag.service';
 
 import {
 	AgentFileLimitError,
@@ -22,18 +23,18 @@ describe('AgentSandboxFilesService', () => {
 	const sandbox = mock<WorkspaceSandbox>({ executeCommand });
 	const workspace = mock<Workspace>({ filesystem, sandbox });
 	const agentsConfig = mock<AgentsConfig>({ maxImportMb: 1 });
-	const postHogClient = mock<PostHogClient>();
+	const featureFlags = mock<CliFeatureFlagService>();
 	const logger = mock<Logger>();
 	const service = new AgentSandboxFilesService(
 		logger,
 		attachmentService,
 		agentsConfig,
-		postHogClient,
+		featureFlags,
 	);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
+		featureFlags.isEnabled.mockResolvedValue(true);
 		attachmentService.findReadableByHashes.mockResolvedValue(new Map());
 		attachmentService.storeInbound.mockImplementation(
 			async (params) => ({ ...params }) as unknown as AgentChatAttachment,
@@ -169,7 +170,7 @@ describe('AgentSandboxFilesService', () => {
 		});
 
 		it('does nothing when the flag is off', async () => {
-			postHogClient.getFeatureFlagForInstance.mockResolvedValue(false);
+			featureFlags.isEnabled.mockResolvedValue(false);
 
 			await service.syncOutputs(workspace, scope);
 
@@ -216,7 +217,7 @@ describe('AgentSandboxFilesService', () => {
 		});
 
 		it('rejects a sandbox path when the flag is off', async () => {
-			postHogClient.getFeatureFlagForInstance.mockResolvedValue(false);
+			featureFlags.isEnabled.mockResolvedValue(false);
 			const run = { agentId: 'agent-1', getWorkspace: () => workspace };
 			service.trackRun('thread-1', run);
 
