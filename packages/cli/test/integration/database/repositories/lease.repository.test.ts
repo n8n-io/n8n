@@ -663,7 +663,9 @@ describe('LeaseRepository', () => {
 			dataHash: `changed-hash-${key}`,
 		});
 
-		const failedRow = (overrides: Partial<Lease> = {}): Partial<Lease> => ({
+		const failedRow = (
+			overrides: QueryDeepPartialEntity<Lease> = {},
+		): QueryDeepPartialEntity<Lease> => ({
 			failedStartAttempts: 3,
 			nextStartAttemptAt: new Date(Date.now() + 60_000),
 			lastError: 'boom',
