@@ -8,6 +8,7 @@ import { useTestButtonPrimaryColorExperiment } from '@/experiments/testButtonPri
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { useAgentTriggerRedesignFlag } from '../composables/useAgentTriggerRedesignFlag';
+import { useAgentCapabilitiesSubSectionsFlag } from '../composables/useAgentCapabilitiesSubSectionsFlag';
 import type { SetupTask, SetupTaskId } from './AgentSetupTasks/agentSetupTasks.registry';
 import type {
 	AgentJsonConfig,
@@ -43,6 +44,7 @@ import AgentPanel from './AgentPanel.vue';
 import AgentEvalsSection from './AgentEvalsSection.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentSetupTasks from './AgentSetupTasks/AgentSetupTasks.vue';
+import AgentSkillsSection from './AgentSkillsSection.vue';
 
 const props = defineProps<{
 	activeMainTab: AgentBuilderMainTab['value'];
@@ -185,6 +187,7 @@ const showPrimaryColorTestButton = computed(
 	() => !props.artifactMode && testButtonPrimaryColorExperiment.isEnabled.value,
 );
 const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
+const isCapabilitiesSubSectionsEnabled = useAgentCapabilitiesSubSectionsFlag();
 
 const agentInfoPanel = ref<InstanceType<typeof AgentInfoPanel>>();
 const agentTriggersSection = ref<InstanceType<typeof AgentTriggersSection>>();
@@ -292,6 +295,26 @@ defineExpose({ onSetupTaskAction });
 							@update:config="(changes, meta) => emit('update:config', changes, meta)"
 							@draft:config="emit('draft:config')"
 						/>
+
+						<AgentPanel
+							v-if="!isCapabilitiesSubSectionsEnabled"
+							:header="i18n.baseText('agents.builder.skills.title')"
+							:description="i18n.baseText('agents.builder.skills.description')"
+							data-testid="agent-skills-panel"
+						>
+							<AgentSkillsSection
+								:skills="appliedSkills"
+								:disabled="childrenDisabled"
+								:show-label="false"
+								:validation-issues="configValidationIssues ?? []"
+								:outdated-skill-ids="agent?.outdatedSkillIds ?? []"
+								:tools="localConfig?.tools ?? []"
+								row-variant="chipRow"
+								@open-skill="emit('open-skill', $event)"
+								@add-skill="emit('add-skill')"
+								@remove-skill="emit('remove-skill', $event)"
+							/>
+						</AgentPanel>
 					</template>
 
 					<AgentPanel
@@ -349,12 +372,32 @@ defineExpose({ onSetupTaskAction });
 							@update:config="(changes, meta) => emit('update:config', changes, meta)"
 							@draft:config="emit('draft:config')"
 						/>
+
+						<AgentPanel
+							v-if="!isCapabilitiesSubSectionsEnabled"
+							:header="i18n.baseText('agents.builder.skills.title')"
+							:description="i18n.baseText('agents.builder.skills.description')"
+							data-testid="agent-skills-panel"
+						>
+							<AgentSkillsSection
+								:skills="appliedSkills"
+								:disabled="childrenDisabled"
+								:show-label="false"
+								:validation-issues="configValidationIssues ?? []"
+								:outdated-skill-ids="agent?.outdatedSkillIds ?? []"
+								:tools="localConfig?.tools ?? []"
+								row-variant="chipRow"
+								@open-skill="emit('open-skill', $event)"
+								@add-skill="emit('add-skill')"
+								@remove-skill="emit('remove-skill', $event)"
+							/>
+						</AgentPanel>
 					</template>
 
 					<AgentPanel
 						:header="i18n.baseText('agents.builder.capabilities.title')"
 						:description="i18n.baseText('agents.builder.capabilities.description')"
-						header-visibility="visually-hidden"
+						:header-visibility="isCapabilitiesSubSectionsEnabled ? 'visually-hidden' : 'visible'"
 						data-testid="agent-capabilities-panel"
 					>
 						<AgentCapabilitiesSection
@@ -370,7 +413,12 @@ defineExpose({ onSetupTaskAction });
 							:is-published="Boolean(agent?.activeVersionId)"
 							:validation-issues="configValidationIssues ?? []"
 							:agent-unsaved="agentUnsaved"
-							:sections="['tools', 'subAgents', 'skills', 'tasks']"
+							:sections="
+								isCapabilitiesSubSectionsEnabled
+									? ['tools', 'subAgents', 'skills', 'tasks']
+									: ['tools', 'subAgents', 'tasks']
+							"
+							:row-variant="isCapabilitiesSubSectionsEnabled ? 'subSection' : 'chipRow'"
 							@open-tool="emit('open-tool', $event)"
 							@open-skill="emit('open-skill', $event)"
 							@add-skill="emit('add-skill')"

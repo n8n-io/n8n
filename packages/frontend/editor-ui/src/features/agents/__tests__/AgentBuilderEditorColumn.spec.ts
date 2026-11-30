@@ -16,6 +16,13 @@ import AgentSetupTasks from '../components/AgentSetupTasks/AgentSetupTasks.vue';
 
 const track = vi.fn();
 const triggerRedesignEnabled = vi.hoisted(() => ({ value: false }));
+const capabilitiesSubSectionsEnabled = vi.hoisted(() => ({ value: false }));
+vi.mock('../composables/useAgentCapabilitiesSubSectionsFlag', async () => {
+	const { computed } = await import('vue');
+	return {
+		useAgentCapabilitiesSubSectionsFlag: () => computed(() => capabilitiesSubSectionsEnabled.value),
+	};
+});
 vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track }),
 }));
@@ -114,7 +121,7 @@ vi.mock('../components/AgentCapabilitiesSection.vue', () => ({
 	default: {
 		name: 'AgentCapabilitiesSection',
 		template: '<div />',
-		props: ['tools', 'skills', 'sections', 'outdatedSkillIds'],
+		props: ['tools', 'skills', 'sections', 'outdatedSkillIds', 'rowVariant'],
 	},
 }));
 
@@ -309,6 +316,7 @@ describe('AgentBuilderEditorColumn', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		triggerRedesignEnabled.value = false;
+		capabilitiesSubSectionsEnabled.value = false;
 	});
 
 	it('places setup tasks beside Test Agent and forwards task actions', async () => {
@@ -643,19 +651,55 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(tabsRule.find('[data-testid="agent-header-tabs"]').exists()).toBe(true);
 	});
 
-	it.each([false, true])(
-		'renders named Agent tab cards with trigger redesign %s',
-		async (enabled) => {
-			triggerRedesignEnabled.value = enabled;
-			const wrapper = await mountColumn({ knowledgeBaseEnabled: false });
-			const panels = wrapper.findAllComponents({ name: 'AgentPanel' });
-
-			expect(panels.map((panel) => panel.props('header'))).toEqual([
+	it.each([
+		{
+			triggerRedesign: false,
+			subSections: false,
+			expected: [
+				'agents.builder.skills.title',
 				'agents.builder.triggers.title',
 				'agents.builder.capabilities.title',
 				'agents.builder.guardrails.title',
 				'agents.builder.memory.title',
-			]);
+			],
+		},
+		{
+			triggerRedesign: true,
+			subSections: false,
+			expected: [
+				'agents.builder.triggers.title',
+				'agents.builder.skills.title',
+				'agents.builder.capabilities.title',
+				'agents.builder.memory.title',
+			],
+		},
+		{
+			triggerRedesign: false,
+			subSections: true,
+			expected: [
+				'agents.builder.triggers.title',
+				'agents.builder.capabilities.title',
+				'agents.builder.memory.title',
+			],
+		},
+		{
+			triggerRedesign: true,
+			subSections: true,
+			expected: [
+				'agents.builder.triggers.title',
+				'agents.builder.capabilities.title',
+				'agents.builder.memory.title',
+			],
+		},
+	])(
+		'renders named Agent tab cards with trigger redesign $triggerRedesign and capability sub-sections $subSections',
+		async ({ triggerRedesign, subSections, expected }) => {
+			triggerRedesignEnabled.value = triggerRedesign;
+			capabilitiesSubSectionsEnabled.value = subSections;
+			const wrapper = await mountColumn({ knowledgeBaseEnabled: false });
+			const panels = wrapper.findAllComponents({ name: 'AgentPanel' });
+
+			expect(panels.map((panel) => panel.props('header'))).toEqual(expected);
 		},
 	);
 
@@ -781,7 +825,31 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(wrapper.findComponent({ name: 'AgentAdvancedPanel' }).exists()).toBe(false);
 	});
 
-	it('keeps the Agent tab card order', async function ordersAgentCards() {
+	it('keeps the Agent tab card order with a separate Skills card', async () => {
+		const wrapper = await mountColumn({ knowledgeBaseEnabled: false });
+		await flushPromises();
+
+		const instructions = wrapper.find('[data-testid="agent-instructions-panel"]');
+		const skills = wrapper.find('[data-testid="agent-skills-panel"]');
+		const triggers = wrapper.findComponent({ name: 'AgentTriggersSection' });
+		const capabilities = wrapper.findComponent({ name: 'AgentCapabilitiesSection' });
+
+		expect(skills.exists()).toBe(true);
+		expect(
+			instructions.element.compareDocumentPosition(skills.element) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		expect(
+			skills.element.compareDocumentPosition(triggers.element) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		expect(
+			triggers.element.compareDocumentPosition(capabilities.element) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
+
+	it('keeps the Agent tab card order with capability sub-sections', async function ordersAgentCards() {
+		capabilitiesSubSectionsEnabled.value = true;
 		const wrapper = await mountColumn({ knowledgeBaseEnabled: false });
 		await flushPromises();
 
@@ -793,6 +861,7 @@ describe('AgentBuilderEditorColumn', () => {
 
 		expect(model.exists()).toBe(true);
 		expect(instructions.exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-skills-panel"]').exists()).toBe(false);
 		expect(triggers.exists()).toBe(true);
 		expect(capabilities.exists()).toBe(true);
 		expect(
@@ -813,7 +882,7 @@ describe('AgentBuilderEditorColumn', () => {
 		).toBeTruthy();
 	});
 
-	it('gives capabilities the attached tools and forwards skill opens', async () => {
+	it('gives the separate skills section the attached tools', async () => {
 		const tools: AgentJsonConfig['tools'] = [
 			{ type: 'workflow', workflow: 'Send report', workflowId: 'wf-1' },
 		];
@@ -822,9 +891,28 @@ describe('AgentBuilderEditorColumn', () => {
 		});
 		await flushPromises();
 
-		expect(wrapper.getComponent({ name: 'AgentCapabilitiesSection' }).props('tools')).toEqual(
-			tools,
-		);
+		expect(wrapper.getComponent({ name: 'AgentSkillsSection' }).props('tools')).toEqual(tools);
+
+		const capabilities = wrapper.getComponent({ name: 'AgentCapabilitiesSection' });
+		expect(capabilities.props('sections')).toEqual(['tools', 'subAgents', 'tasks']);
+		expect(capabilities.props('rowVariant')).toBe('chipRow');
+	});
+
+	it('gives capabilities the attached tools and forwards skill opens', async () => {
+		capabilitiesSubSectionsEnabled.value = true;
+		const tools: AgentJsonConfig['tools'] = [
+			{ type: 'workflow', workflow: 'Send report', workflowId: 'wf-1' },
+		];
+		const wrapper = await mountColumn({
+			localConfig: { name: 'Agent', model: '', instructions: '', tools },
+		});
+		await flushPromises();
+
+		const capabilities = wrapper.getComponent({ name: 'AgentCapabilitiesSection' });
+		expect(capabilities.props('tools')).toEqual(tools);
+		expect(capabilities.props('sections')).toEqual(['tools', 'subAgents', 'skills', 'tasks']);
+		expect(capabilities.props('rowVariant')).toBe('subSection');
+		expect(wrapper.findComponent({ name: 'AgentSkillsSection' }).exists()).toBe(false);
 
 		wrapper.getComponent({ name: 'AgentCapabilitiesSection' }).vm.$emit('open-skill', 'skill-1');
 

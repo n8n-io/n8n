@@ -20,6 +20,8 @@ const props = withDefaults(
 		/** In ref order. A skill has no on/off toggle: a ref is attached or it is not. */
 		skills: Array<{ id: string; skill: AgentSkill }>;
 		disabled?: boolean;
+		/** Shows the row label. Applies to the `chipRow` variant only. */
+		showLabel?: boolean;
 		validationIssues?: AgentConfigValidationIssue[];
 		outdatedSkillIds?: string[];
 		tools?: AgentJsonToolRef[];
@@ -27,6 +29,7 @@ const props = withDefaults(
 	}>(),
 	{
 		disabled: false,
+		showLabel: true,
 		validationIssues: () => [],
 		outdatedSkillIds: () => [],
 		tools: () => [],
@@ -79,7 +82,7 @@ const alreadyAttachedNotes = computed(() => {
 		:is="props.rowVariant === 'chipRow' ? AgentChipRow : AgentCapabilitiesSubSection"
 		v-bind="
 			props.rowVariant === 'chipRow'
-				? { label: i18n.baseText('agents.builder.skills.title') }
+				? { label: i18n.baseText('agents.builder.skills.title'), showLabel: props.showLabel }
 				: {
 						title: i18n.baseText('agents.builder.skills.title'),
 						description: i18n.baseText('agents.builder.skills.description'),
