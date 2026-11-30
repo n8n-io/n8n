@@ -60,6 +60,21 @@ describe('WorkflowPreExecute', () => {
 			'webhook',
 			workflowContext,
 			'user',
+			undefined,
+		]);
+	});
+
+	it('passes the calling workflow to workflow.preExecute for a sub-workflow run', async () => {
+		const caller = { workflowId: 'parent-wf', executionId: 'parent-exec', nodeName: 'Call B' };
+
+		await preExecute.run(workflowData, 'integrated', undefined, undefined, 'project-1', caller);
+
+		expect(externalHooks.run).toHaveBeenCalledWith('workflow.preExecute', [
+			expect.objectContaining({ id: 'wf-1' }),
+			'integrated',
+			workflowContext,
+			undefined,
+			caller,
 		]);
 	});
 
@@ -103,6 +118,7 @@ describe('WorkflowPreExecute', () => {
 			workflow,
 			'manual',
 			workflowContext,
+			undefined,
 			undefined,
 		]);
 	});

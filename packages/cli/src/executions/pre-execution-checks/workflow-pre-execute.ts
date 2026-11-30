@@ -13,7 +13,7 @@ import { Workflow } from 'n8n-workflow';
 import { getWorkflowActiveStatusFromWorkflowData } from '../execution.utils';
 
 import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
-import { ExternalHooks } from '@/external-hooks';
+import { ExternalHooks, type WorkflowPreExecuteCaller } from '@/external-hooks';
 import { NodeTypes } from '@/node-types';
 import { admitExecution } from '@/policy/admit-execution';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
@@ -45,6 +45,7 @@ export class WorkflowPreExecute {
 		source?: WorkflowExecutionSource,
 		pinData?: IPinData,
 		projectId?: string,
+		caller?: WorkflowPreExecuteCaller,
 	): Promise<Workflow | undefined> {
 		// A refused run must not reach the hook, where n8n Cloud counts its quota.
 		await admitExecution(this.policyEnforcementService, this.ownershipService, {
@@ -80,6 +81,7 @@ export class WorkflowPreExecute {
 				mode,
 				this.workflowContext,
 				source,
+				caller,
 			]);
 		} catch (error) {
 			throw new PreExecuteBlockedError(ensureError(error));

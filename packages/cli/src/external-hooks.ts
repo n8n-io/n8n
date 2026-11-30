@@ -163,6 +163,8 @@ type ExternalHooksMap = {
 		 * or bill executions must check this rather than `mode` alone.
 		 */
 		source?: WorkflowExecutionSource,
+		/** The workflow that called this one. Set only when the run is a sub-workflow. */
+		caller?: WorkflowPreExecuteCaller,
 	];
 	'workflow.postExecute': [
 		fullRunData: IRun | undefined,
@@ -172,6 +174,12 @@ type ExternalHooksMap = {
 	];
 };
 type HookNames = keyof ExternalHooksMap;
+
+export type WorkflowPreExecuteCaller = {
+	workflowId: string;
+	executionId?: string;
+	nodeName?: string;
+};
 
 // TODO: Derive this type from Hooks
 interface IExternalHooksFileData {
