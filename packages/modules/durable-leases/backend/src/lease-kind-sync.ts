@@ -43,6 +43,7 @@ export class LeaseKindSync {
 		});
 	}
 
+	/** Writes the source's desired leases for the keys, one round at a time per kind. */
 	async syncKeys(keys: readonly string[]): Promise<void> {
 		if (this.stopped) {
 			throw new OperationalError(`Lease sync of kind "${this.deps.kind}" has stopped`);
@@ -61,6 +62,7 @@ export class LeaseKindSync {
 	private async runRound(keys: string[]): Promise<void> {
 		const roundId = await this.lock.take(this.abort.signal);
 		try {
+			// The source is read after the lock is taken so an older read cannot overwrite a newer one.
 			const desired = await this.listDesired(keys);
 			await this.write(roundId, keys, desired);
 		} catch (error) {
@@ -87,6 +89,7 @@ export class LeaseKindSync {
 	private async write(roundId: string, keys: string[], desired: DesiredLease[]): Promise<void> {
 		const { kind, config, kinds, leases, txRunner } = this.deps;
 		await txRunner.run({}, async (ctx) => {
+			// First statement of the transaction: its kind-row lock serialises the write with claims.
 			if (!(await kinds.confirmSyncLock(kind, roundId, config.syncLockSeconds, ctx))) {
 				throw new OperationalError(`Lease sync lock of kind "${kind}" was lost`);
 			}
