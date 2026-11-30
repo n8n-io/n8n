@@ -5,6 +5,7 @@ import type { Component } from 'vue';
 import type { AgentHitlConfiguration, AgentToolGuardrailConfig } from '@n8n/api-types';
 
 import type { AgentHitlContext } from '../components/agent-hitl.types';
+import type { ApprovalDestination } from '../utils/approvalDestination';
 
 import AgentGuardrailModal from '../components/AgentGuardrailModal.vue';
 import type { AgentJsonToolRef } from '../types';
@@ -63,10 +64,8 @@ vi.mock('../components/AgentWorkflowPicker.vue', () => ({
 	},
 }));
 
-// The destination menu is covered by the approval suites; the stub offers one
-// fixed workflow destination, overridable per test.
-const menuDestination = vi.hoisted(() => ({
-	value: { method: 'workflow' as const, workflowId: 'wf-9', name: 'Security review' },
+const menuDestination = vi.hoisted((): { value: ApprovalDestination } => ({
+	value: { method: 'workflow', workflowId: 'wf-9', name: 'Security review' },
 }));
 vi.mock('../components/AgentApprovalDestinationMenu.vue', () => ({
 	default: {
