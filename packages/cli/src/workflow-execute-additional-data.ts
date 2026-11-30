@@ -443,7 +443,6 @@ export async function executeWorkflow(
 			runData.source,
 			undefined,
 			projectId,
-			// Set by core. `parentExecution.workflowId` comes from the node, so do not use it.
 			options.parentWorkflowId,
 		);
 	} catch (error) {
