@@ -29,7 +29,7 @@ describe('AgentsSkillsController route access scopes', () => {
 
 it('passes attribution separately from the skill body', async () => {
 	const service = mock<AgentSkillsService>();
-	const controller = new AgentsSkillsController(service, mock<AgentWriteLockService>());
+	const controller = new AgentsSkillsController(service, mock<AgentWriteLockService>(), mock());
 	const req = mock<AuthenticatedRequest<{ projectId: string; agentId: string }>>({
 		params: { projectId: 'project-1', agentId: 'agent-1' },
 		user: mock<User>({ id: 'user-1' }),

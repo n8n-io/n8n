@@ -146,7 +146,7 @@ export class GitHubSkillSourceClient extends SkillSourceClient {
 			const file = await this.downloads(
 				async () =>
 					await this.send({ url, method: 'GET', disableFollowRedirect: true }, undefined, {
-						bytes: this.archiveLimits.maxTextFileBytes,
+						bytes: this.archiveLimits.maxFileBytes,
 						reason: 'archive_too_large',
 						message: 'The catalog file is too large.',
 					}),
