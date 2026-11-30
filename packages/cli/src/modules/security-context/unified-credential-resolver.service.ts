@@ -56,6 +56,16 @@ export class UnifiedCredentialResolverService {
 
 		const lease = await provider.resolve(securityCtx, request);
 
+		if (
+			lease.expiresAt !== undefined &&
+			(!Number.isFinite(lease.expiresAt) || lease.expiresAt <= Date.now())
+		) {
+			lease.release();
+			throw new CredentialResolutionError(
+				`Resolved credential lease for sourceKind=${request.sourceKind} is expired`,
+			);
+		}
+
 		if (request.sourceKind === 'runtime-rule') {
 			if (!lease.allowedDomains || lease.allowedDomains.length === 0) {
 				lease.release();
@@ -63,13 +73,25 @@ export class UnifiedCredentialResolverService {
 					'runtime-rule credentials require non-empty allowedDomains',
 				);
 			}
+			if (typeof request.targetHost !== 'string' || request.targetHost.trim().length === 0) {
+				lease.release();
+				throw new CredentialResolutionError('runtime-rule credentials require a targetHost');
+			}
+			if (!isHostAllowedForCredential(request.targetHost, lease.allowedDomains)) {
+				lease.release();
+				throw new CredentialResolutionError(
+					`Target host "${request.targetHost}" is outside allowedDomains for runtime-rule credential`,
+				);
+			}
+		} else if (lease.allowedDomains && lease.allowedDomains.length > 0) {
 			if (
-				request.targetHost &&
+				typeof request.targetHost !== 'string' ||
+				request.targetHost.trim().length === 0 ||
 				!isHostAllowedForCredential(request.targetHost, lease.allowedDomains)
 			) {
 				lease.release();
 				throw new CredentialResolutionError(
-					`Target host "${request.targetHost}" is outside allowedDomains for runtime-rule credential`,
+					`Target host "${request.targetHost ?? ''}" is outside allowedDomains for ${request.sourceKind} credential`,
 				);
 			}
 		}
