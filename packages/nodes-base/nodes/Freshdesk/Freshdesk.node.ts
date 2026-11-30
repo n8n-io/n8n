@@ -1310,7 +1310,19 @@ export class Freshdesk implements INodeType {
 							qs.updated_since = options.updatedSince as string;
 						}
 						if (options.orderBy) {
-							qs.order_by = options.orderBy as string;
+							switch (options.orderBy) {
+								case 'createdAt':
+									qs.order_by = 'created_at';
+									break;
+								case 'dueBy':
+									qs.order_by = 'due_by';
+									break;
+								case 'updatedAt':
+									qs.order_by = 'updated_at';
+									break;
+								default:
+									qs.order_by = options.orderBy as string;
+							}
 						}
 						if (options.order) {
 							qs.order_type = options.order as string;

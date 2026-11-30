@@ -4,6 +4,7 @@ import { resolveParameter } from '@/app/composables/useWorkflowHelpers';
 import { v4 as uuid } from 'uuid';
 import { isBinaryLike } from '@/app/utils/typeGuards';
 import type { WorkflowDocumentId } from '@/app/stores/workflowDocument.store';
+import { generatePath } from '@/app/utils/mappingUtils';
 
 export function inferAssignmentType(value: unknown): string {
 	if (typeof value === 'boolean') return 'boolean';
@@ -47,7 +48,7 @@ export function inputDataToAssignments(input: IDataObject): AssignmentValue[] {
 				return `${fullPath}.${part}`;
 			}, '$json');
 
-			const expression = `={{ ${stringPath} }}`;
+			const expression = `={{ ${generatePath('$json', path)} }}`;
 			assignments.push({
 				id: uuid(),
 				name: stringPath.replace('$json.', ''),

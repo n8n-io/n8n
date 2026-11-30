@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 import type {
 	IDataObject,
 	INode,
+	DataTable,
 	DataTableFilter,
 	IDataTableProjectAggregateService,
 	IDataTableProjectService,
@@ -24,6 +25,22 @@ function isDateLike(v: unknown): v is DateLike {
 	);
 }
 
+export async function findDataTablesByName(
+	aggregateProxy: IDataTableProjectAggregateService,
+	name: string,
+): Promise<DataTable[]> {
+	const matches: DataTable[] = [];
+	const normalizedName = name.toLowerCase();
+	const take = 100;
+	for (let skip = 0; ; skip += take) {
+		const response = await aggregateProxy.getManyAndCount({ filter: { name }, take, skip });
+		matches.push(...response.data.filter((table) => table.name.toLowerCase() === normalizedName));
+		if (response.data.length < take || skip + response.data.length >= response.count) {
+			return matches;
+		}
+	}
+}
+
 // Helper function to resolve data table ID from resourceLocator
 export async function resolveDataTableId(
 	ctx: IExecuteFunctions | ILoadOptionsFunctions,
@@ -32,19 +49,24 @@ export async function resolveDataTableId(
 	if (resourceLocator.mode === 'name') {
 		// Look up table by name
 		const aggregateProxy = await getDataTableAggregateProxy(ctx);
-		const response = await aggregateProxy.getManyAndCount({
-			filter: { name: resourceLocator.value.toLowerCase() },
-			take: 1,
-		});
+		const matches = await findDataTablesByName(aggregateProxy, resourceLocator.value.toLowerCase());
+		const exactMatch = matches.find((table) => table.name === resourceLocator.value);
+		if (exactMatch) return exactMatch.id;
+		if (matches.length > 1) {
+			throw new NodeOperationError(
+				ctx.getNode(),
+				`Data table name "${resourceLocator.value}" is ambiguous; select a table by ID`,
+			);
+		}
 
-		if (response.data.length === 0) {
+		if (matches.length === 0) {
 			throw new NodeOperationError(
 				ctx.getNode(),
 				`Data table with name "${resourceLocator.value}" not found`,
 			);
 		}
 
-		return response.data[0].id;
+		return matches[0].id;
 	} else {
 		// For 'list' and 'id' modes, use the value from the resource locator
 		return resourceLocator.value;
