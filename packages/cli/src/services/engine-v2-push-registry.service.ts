@@ -28,12 +28,22 @@ export class EngineV2PushRegistry {
 
 	register(
 		executionId: string,
-		init: Pick<EngineV2PushSession, 'pushRef' | 'userId' | 'workflowId' | 'trigger' | 'start'>,
+		init: Pick<
+			EngineV2PushSession,
+			'pushRef' | 'userId' | 'workflowId' | 'trigger' | 'start' | 'securityContext'
+		>,
 	): void {
 		this.evict();
 		this.sessions.set(
 			executionId,
-			new EngineV2PushSession(init.pushRef, init.workflowId, init.trigger, init.userId, init.start),
+			new EngineV2PushSession(
+				init.pushRef,
+				init.workflowId,
+				init.trigger,
+				init.userId,
+				init.start,
+				init.securityContext,
+			),
 		);
 	}
 

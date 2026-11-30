@@ -9,11 +9,14 @@ import {
 } from '@n8n/errors';
 import { stringify } from 'flatted';
 import type {
+	AuthMethod,
+	ExecutionSecurityContext,
 	INode,
 	INodeExecutionData,
 	IPinData,
 	IWorkflowBase,
 	IWorkflowExecutionDataProcess,
+	PrincipalRef,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
 import { classifyTriggerIdentity, isTriggerNodeType } from 'n8n-workflow';
@@ -27,6 +30,7 @@ import {
 } from '@/executions/execution-id';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import type { ResumableExecution } from '@/interfaces';
+import { ExecutionSecurityContextFactory } from '@/modules/security-context/execution-security-context.factory';
 import {
 	EngineDataPlaneProxyService,
 	isStartRefusedBeforeSave,
@@ -92,6 +96,7 @@ export class EngineV2Dispatcher {
 		private readonly pushRegistry: EngineV2PushRegistry,
 		private readonly payloadFiles: EngineV2PayloadFiles,
 		private readonly manualRunPlanner: EngineV2ManualRunPlanner,
+		private readonly securityContextFactory: ExecutionSecurityContextFactory,
 	) {}
 
 	/**
@@ -242,6 +247,18 @@ export class EngineV2Dispatcher {
 
 		await this.credentialsPermissionChecker.check(workflowData.id, workflowData.nodes, data.userId);
 
+		const actor: PrincipalRef =
+			typeof data.userId === 'string' && data.userId.trim().length > 0
+				? { kind: 'user', id: data.userId.trim() }
+				: { kind: 'service', id: `trigger:${data.executionMode}` };
+		const authMethod: AuthMethod = data.executionMode === 'manual' ? 'session' : 'system';
+		const securityContext = await this.securityContextFactory.createForAdmission({
+			workflow: workflowData,
+			actor,
+			authMethod,
+			trustSource: 'local',
+		});
+
 		// A planned run may root at a non-trigger: v1 starts from the nearest node
 		// with run data when no trigger has any, and the plan supplies its outputs.
 		const payload = await toEngineWorkflowPayload({
@@ -261,7 +278,7 @@ export class EngineV2Dispatcher {
 		// run here, so the data plane reads them where every other file of the run is.
 		await this.payloadFiles.claimForExecution(trigger.outputs, executionId);
 		// At the session cap this can evict another run's session, uncaught below. Rare; not worth fixing.
-		this.registerPushSession(executionId, data, trigger, plan);
+		this.registerPushSession(executionId, data, trigger, plan, securityContext);
 
 		return {
 			executionId,
@@ -273,12 +290,11 @@ export class EngineV2Dispatcher {
 				// The engine keeps only a coarse manual/production distinction. The exact
 				// host mode is carried in callerContext for reads and lifecycle events.
 				mode: data.executionMode === 'manual' ? 'manual' : 'production',
-				// The step executor needs the v1 mode and the caller to resolve credentials.
-				callerContext: {
-					hostMode: data.executionMode,
-					userId: data.userId,
-					projectId: data.projectId,
-				},
+				// The step executor needs the v1 mode and sealed security context to resolve credentials.
+				callerContext: this.securityContextFactory.toCallerContext(
+					securityContext,
+					data.executionMode,
+				),
 				responseExpectation: toResponseExpectation(data.engineV2Response?.responseMode),
 				// Only a run with a push ref has an editor session to relay events to.
 				lifecycleEventSubscription: data.pushRef ? { kind: 'all' } : undefined,
@@ -296,6 +312,7 @@ export class EngineV2Dispatcher {
 		data: IWorkflowExecutionDataProcess,
 		trigger: FiredTrigger,
 		plan?: ManualRunPlan,
+		securityContext?: ExecutionSecurityContext,
 	): void {
 		const { pushRef, workflowData } = data;
 		// No push ref means nothing is watching this run.
@@ -325,6 +342,7 @@ export class EngineV2Dispatcher {
 				source: data.source,
 				workflowName: workflowData.name,
 			},
+			securityContext,
 		});
 	}
 

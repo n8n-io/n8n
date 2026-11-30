@@ -1,4 +1,5 @@
 import type {
+	ExecutionSecurityContext,
 	INodeExecutionData,
 	WorkflowExecuteMode,
 	WorkflowExecutionSource,
@@ -55,5 +56,7 @@ export class EngineV2PushSession {
 		readonly userId?: string,
 		/** Cleared once emitted — the run data can be large. */
 		public start?: EngineV2RunStart,
+		/** Sealed execution security context created at admission. */
+		readonly securityContext?: ExecutionSecurityContext,
 	) {}
 }
