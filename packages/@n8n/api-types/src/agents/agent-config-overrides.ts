@@ -25,8 +25,19 @@ function deepMerge(base: unknown, override: unknown): unknown {
 	return merged;
 }
 
-/** Dotted paths of override keys the parsed config dropped: not Agent config fields. */
+/** Paths (`a.b`, `tools[0].c`) of override keys the parsed config dropped: not
+ *  Agent config fields. An override array replaces the config's, so its items
+ *  line up with the parsed ones by index. */
 function unknownOverridePaths(override: unknown, parsed: unknown, prefix = ''): string[] {
+	if (Array.isArray(override)) {
+		return override.flatMap((item, index) =>
+			unknownOverridePaths(
+				item,
+				Array.isArray(parsed) ? parsed[index] : undefined,
+				`${prefix}[${String(index)}]`,
+			),
+		);
+	}
 	if (!isPlainObject(override)) return [];
 	return Object.entries(override).flatMap(([key, value]) => {
 		const path = prefix ? `${prefix}.${key}` : key;

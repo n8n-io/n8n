@@ -148,11 +148,18 @@ describe('agentRun case contract', () => {
 		const messages = issueMessages(
 			directCase({
 				seed: memorySeed,
-				agentRun: { mode: 'direct', configOverrides: { memory: { observerModel: 'x' } } },
+				agentRun: {
+					mode: 'direct',
+					configOverrides: { memory: { observationalMemory: { observerThresholdToken: 2000 } } },
+				},
 			}),
 		);
 
-		expect(messages).toEqual([expect.stringContaining('memory.observerModel')]);
+		expect(messages).toEqual([
+			expect.stringMatching(
+				/Not Agent config fields: memory\.observationalMemory\.observerThresholdToken/,
+			),
+		]);
 	});
 
 	it('rejects configOverrides that set a credential: memory credentials come from the seed', () => {

@@ -84,6 +84,15 @@ describe('applyAgentConfigOverrides', () => {
 		);
 	});
 
+	it('rejects a key the Agent config does not have inside an array item', () => {
+		const result = applyAgentConfigOverrides(seeded, {
+			tools: [{ type: 'custom', id: 'lookup_order', requireAproval: true }],
+		});
+
+		expect(result.success).toBe(false);
+		expect(!result.success && result.error).toContain('tools[0].requireAproval');
+	});
+
 	it('rejects a key the Agent config does not have', () => {
 		const result = applyAgentConfigOverrides(seeded, {
 			memory: { observationalMemory: { observerThresholdToken: 2000 } },
