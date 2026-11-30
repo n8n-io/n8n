@@ -20,6 +20,8 @@ const props = withDefaults(
 		taskRefs?: AgentJsonTaskConfig[];
 		isPublished?: boolean;
 		isRunnable?: boolean;
+		/** n8n Chat variant C: the published version includes Chat. */
+		chatLive?: boolean;
 		/** n8n Chat variant C: "Add Chat" is in flight. */
 		addingChat?: boolean;
 		reloadKey?: number;
@@ -34,6 +36,7 @@ const props = withDefaults(
 		taskRefs: () => [],
 		isPublished: false,
 		isRunnable: false,
+		chatLive: false,
 		validationIssues: () => [],
 		ensureAgentPersisted: undefined,
 	},
@@ -134,7 +137,7 @@ defineExpose({ reloadTasks });
 					:agent-id="props.agentId"
 					:label="channel.label"
 					:connected="channel.connected"
-					:is-published="props.isPublished"
+					:chat-live="props.chatLive"
 					:disabled="props.disabled || props.removingChannel"
 					:validation-issues="props.validationIssues"
 					:busy="props.addingChat"

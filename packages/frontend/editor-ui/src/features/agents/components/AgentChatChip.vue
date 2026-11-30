@@ -19,7 +19,8 @@ const props = withDefaults(
 		agentId: string;
 		label: string;
 		connected: boolean;
-		isPublished: boolean;
+		/** The published version serves Chat, so the chat page can open. */
+		chatLive: boolean;
 		disabled?: boolean;
 		/** Same issues that block the Publish button; they explain a disabled "Talk to agent". */
 		validationIssues?: AgentConfigValidationIssue[];
@@ -41,7 +42,7 @@ const { openAgentChat } = useTalkToAgent();
 
 const state = computed<'suggested' | 'added' | 'live'>(() => {
 	if (!props.connected) return 'suggested';
-	return props.isPublished ? 'live' : 'added';
+	return props.chatLive ? 'live' : 'added';
 });
 
 const isPublishBlocked = computed(() => hasBlockingIssues(props.validationIssues ?? []));

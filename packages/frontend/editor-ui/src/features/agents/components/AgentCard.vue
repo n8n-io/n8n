@@ -57,7 +57,27 @@ const mcpStore = useMCPStore();
 const mcp = useMcp();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
 const { publish, unpublish } = useAgentPublish();
-const { isTalkToAgentEnabled, openAgentChat } = useTalkToAgent();
+const { isTalkToAgentEnabled, openPublishedAgentChat, doesPublishedVersionServeChat } =
+	useTalkToAgent();
+
+// The chat page only serves agents whose published version includes Chat.
+function prefetchChatAvailability() {
+	const versionId = props.agent.activeVersionId;
+	if (!isTalkToAgentEnabled.value || !versionId) return;
+	void doesPublishedVersionServeChat(props.projectId, props.agent.id, versionId);
+}
+
+async function onTalkToAgent() {
+	const versionId = props.agent.activeVersionId;
+	if (!versionId) return;
+	const opened = await openPublishedAgentChat(props.projectId, props.agent.id, versionId);
+	if (!opened) {
+		toast.showMessage({
+			title: locale.baseText('agents.list.talkToAgent.notInChat'),
+			type: 'info',
+		});
+	}
+}
 const { archive, unarchive } = useAgentArchive();
 const { canCreate, canUpdate, canDelete, canPublish, canUnpublish } = useAgentPermissions(
 	() => props.projectId,
@@ -287,7 +307,12 @@ async function toggleMCPAccess(enabled: boolean) {
 			</span>
 		</div>
 		<template #append>
-			<div :class="$style.cardActions" @click.stop>
+			<div
+				:class="$style.cardActions"
+				@click.stop
+				@mouseenter="prefetchChatAvailability"
+				@focusin="prefetchChatAvailability"
+			>
 				<N8nText
 					v-if="agent.isArchived"
 					color="text-light"
@@ -319,7 +344,7 @@ async function toggleMCPAccess(enabled: boolean) {
 						size="medium"
 						:aria-label="locale.baseText('agents.list.actions.talkToAgent')"
 						data-test-id="agent-card-talk-to-agent"
-						@click="openAgentChat(agent.id)"
+						@click="onTalkToAgent"
 					/>
 				</N8nTooltip>
 				<N8nTooltip

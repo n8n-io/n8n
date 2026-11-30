@@ -10567,6 +10567,7 @@
 	"agents.list.intro.templatesLabel": "Or start from a template",
 	"agents.list.actions.newTest": "New test",
 	"agents.list.actions.talkToAgent": "Talk to your agent",
+	"agents.list.talkToAgent.notInChat": "This agent isn't in Chat yet. Add Chat to the agent and publish it first.",
 	"agents.list.actions.publish": "Publish",
 	"agents.list.actions.unpublish": "Unpublish",
 	"agents.list.actions.enableMCPAccess": "Enable MCP access",

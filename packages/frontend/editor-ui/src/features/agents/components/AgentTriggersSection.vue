@@ -57,6 +57,8 @@ const props = withDefaults(
 		projectId: string;
 		agentId: string;
 		isPublished?: boolean;
+		/** The published version's id; a new publish re-reads whether it includes Chat. */
+		activeVersionId?: string | null;
 		isRunnable?: boolean;
 		validationIssues?: AgentConfigValidationIssue[];
 		previewDisabledReason?: string;
@@ -75,6 +77,7 @@ const props = withDefaults(
 		connectedTriggers: () => [],
 		disabled: false,
 		isPublished: false,
+		activeVersionId: null,
 		isRunnable: false,
 		validationIssues: () => [],
 		simpleChannelSetup: false,
@@ -353,8 +356,19 @@ agentsEventBus.on('agentUpdated', onChannelSetup);
 
 onBeforeUnmount(() => agentsEventBus.off('agentUpdated', onChannelSetup));
 
+// Variant C: Chat is live only when the published version includes it. A publish
+// changes the active version, so the status is read again then.
+const chatLive = computed(
+	() => props.isPublished && integrationStatus.n8nChatPublishedEnabled.value,
+);
+
 watch(
-	[toRef(props, 'projectId'), toRef(props, 'agentId'), toRef(props, 'agentUnsaved')],
+	[
+		toRef(props, 'projectId'),
+		toRef(props, 'agentId'),
+		toRef(props, 'agentUnsaved'),
+		toRef(props, 'activeVersionId'),
+	],
 	loadChannelDetails,
 );
 
@@ -474,6 +488,7 @@ function handleChannelDisconnected(channelType: string) {
 			:removing-channel="removingChannel"
 			:task-refs="props.taskRefs"
 			:is-published="props.isPublished"
+			:chat-live="chatLive"
 			:is-runnable="props.isRunnable"
 			:reload-key="props.reloadKey"
 			:agent-unsaved="props.agentUnsaved"
@@ -511,7 +526,7 @@ function handleChannelDisconnected(channelType: string) {
 					:agent-id="props.agentId"
 					:label="channel.label"
 					:connected="channel.connected"
-					:is-published="props.isPublished"
+					:chat-live="chatLive"
 					:disabled="props.disabled || removingChannel"
 					:validation-issues="props.validationIssues"
 					:busy="addingChat"

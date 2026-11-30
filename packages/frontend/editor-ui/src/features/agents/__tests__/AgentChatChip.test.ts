@@ -11,7 +11,7 @@ vi.mock('../composables/useTalkToAgent', () => ({
 }));
 
 const renderComponent = createComponentRenderer(AgentChatChip, {
-	props: { agentId: 'agent-1', label: 'Chat', connected: false, isPublished: false },
+	props: { agentId: 'agent-1', label: 'Chat', connected: false, chatLive: false },
 });
 
 async function hoverChip(container: Element) {
@@ -40,31 +40,39 @@ describe('AgentChatChip', () => {
 		expect(emitted().add).toHaveLength(1);
 	});
 
-	it('offers to publish once Chat is added to an unpublished agent', async () => {
-		const { container, getByTestId, emitted } = renderComponent({
-			props: { connected: true, isPublished: false },
+	describe('Chat is in the draft but the published version does not serve it', () => {
+		// Covers an unpublished agent and a published agent whose published version lacks Chat.
+		it('offers to publish when publishing is possible', async () => {
+			const { container, getByTestId, getByText, queryByTestId, emitted } = renderComponent({
+				props: { connected: true, chatLive: false },
+			});
+			expect(queryByTestId('agent-chat-chip-live')).not.toBeInTheDocument();
+
+			await hoverChip(container);
+			await waitFor(() => expect(getByText('Chat added')).toBeInTheDocument());
+			expect(queryByTestId('agent-chat-chip-talk')).not.toBeInTheDocument();
+
+			await userEvent.click(getByTestId('agent-chat-chip-publish'));
+			expect(emitted().publish).toHaveLength(1);
 		});
 
-		await hoverChip(container);
-		await waitFor(() => expect(getByTestId('agent-chat-chip-publish')).toBeInTheDocument());
+		it('disables "Talk to agent" while validation blocks publishing', async () => {
+			const { container, getByTestId, queryByTestId } = renderComponent({
+				props: { connected: true, chatLive: false, validationIssues: [instructionsIssue] },
+			});
 
-		await userEvent.click(getByTestId('agent-chat-chip-publish'));
-		expect(emitted().publish).toHaveLength(1);
-	});
+			await hoverChip(container);
+			await waitFor(() => expect(getByTestId('agent-chat-chip-talk')).toBeDisabled());
+			expect(queryByTestId('agent-chat-chip-publish')).not.toBeInTheDocument();
 
-	it('disables "Talk to agent" while validation blocks publishing', async () => {
-		const { container, getByTestId, queryByTestId } = renderComponent({
-			props: { connected: true, isPublished: false, validationIssues: [instructionsIssue] },
+			await userEvent.click(getByTestId('agent-chat-chip-talk'));
+			expect(openAgentChat).not.toHaveBeenCalled();
 		});
-
-		await hoverChip(container);
-		await waitFor(() => expect(getByTestId('agent-chat-chip-talk')).toBeDisabled());
-		expect(queryByTestId('agent-chat-chip-publish')).not.toBeInTheDocument();
 	});
 
-	it('opens the agent chat page once published', async () => {
+	it('is live, and opens the agent chat page, once the published version has Chat', async () => {
 		const { container, getByTestId, getByText } = renderComponent({
-			props: { connected: true, isPublished: true },
+			props: { connected: true, chatLive: true },
 		});
 		expect(getByTestId('agent-chat-chip-live')).toBeInTheDocument();
 

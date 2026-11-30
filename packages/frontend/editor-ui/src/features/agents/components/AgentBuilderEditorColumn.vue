@@ -303,6 +303,7 @@ defineExpose({ onSetupTaskAction });
 							:agent-id="agentId"
 							:project-id="projectId"
 							:is-published="Boolean(agent?.activeVersionId)"
+							:active-version-id="agent?.activeVersionId ?? null"
 							:is-runnable="props.agent?.isRunnable === true"
 							:validation-issues="configValidationIssues ?? []"
 							:simple-channel-setup="artifactMode"
