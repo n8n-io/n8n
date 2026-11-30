@@ -270,6 +270,36 @@ describe('LeaseKindRepository', () => {
 					expect((await readLock()).roundId).toBeNull();
 				},
 			);
+
+			it.runIf(process.env.DB_TYPE === 'postgresdb')(
+				'takes the lock without waiting while another transaction holds the kind row for key share',
+				async () => {
+					const queryRunner = Container.get(DataSource).createQueryRunner();
+					await queryRunner.connect();
+					await queryRunner.startTransaction();
+					try {
+						await queryRunner.manager
+							.createQueryBuilder(LeaseKind, 'leaseKind')
+							.where('leaseKind.kind = :kind', { kind: 'test-kind' })
+							.setLock('for_key_share')
+							.getOne();
+
+						const timeout = new Promise<'timed out'>((resolve) =>
+							setTimeout(() => resolve('timed out'), 2000),
+						);
+						const result = await Promise.race([
+							repository.takeSyncLock('test-kind', roundA, LOCK_SECONDS, {}),
+							timeout,
+						]);
+
+						expect(result).toBe(true);
+					} finally {
+						await queryRunner.rollbackTransaction();
+						await queryRunner.release();
+					}
+					expect((await readLock()).roundId).toBe(roundA);
+				},
+			);
 		});
 
 		describe('confirmSyncLock', () => {

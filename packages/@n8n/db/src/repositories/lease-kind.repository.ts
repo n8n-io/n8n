@@ -75,7 +75,7 @@ export class LeaseKindRepository {
 				.select('lk.kind')
 				.where('lk.kind = :kind')
 				.andWhere(`(lk.syncLockRoundId IS NULL OR lk.syncLockExpiresAt <= ${now})`)
-				.setLock('pessimistic_write')
+				.setLock('for_no_key_update')
 				.setOnLocked('skip_locked')
 				.getQuery();
 			query.where(`kind IN (${target})`, { kind });
