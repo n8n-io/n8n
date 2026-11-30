@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "lease" ("leaseKind" varchar(24) NOT NULL, "key" varchar(255) NOT NULL, "data" text NOT NULL, "dataHash" varchar(64) NOT NULL, "leaseSessionId" varchar, "fencingToken" bigint NOT NULL DEFAULT (0), "claimedAt" datetime(3), "readyAt" datetime(3), "revokedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "failedStartAttempts" INTEGER NOT NULL DEFAULT 0, "nextStartAttemptAt" datetime(3), "lastError" VARCHAR(2048), "lastErrorAt" datetime(3), CONSTRAINT "CHK_lease_fencingToken" CHECK ("fencingToken" >= 0), CONSTRAINT "FK_lease_leaseKind" FOREIGN KEY ("leaseKind") REFERENCES "lease_kind" ("kind") ON DELETE CASCADE, PRIMARY KEY ("leaseKind", "key"))
+CREATE TABLE "lease" ("leaseKind" varchar(24) NOT NULL, "key" varchar(255) NOT NULL, "data" text NOT NULL, "dataHash" varchar(64) NOT NULL, "leaseSessionId" varchar, "fencingToken" bigint NOT NULL DEFAULT (0), "claimedAt" datetime(3), "readyAt" datetime(3), "revokedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "failedStartAttempts" INTEGER NOT NULL DEFAULT 0, "nextStartAttemptAt" datetime(3), "lastError" VARCHAR(2048), "lastErrorAt" datetime(3), "removedAt" datetime, CONSTRAINT "CHK_lease_fencingToken" CHECK ("fencingToken" >= 0), CONSTRAINT "FK_lease_leaseKind" FOREIGN KEY ("leaseKind") REFERENCES "lease_kind" ("kind") ON DELETE CASCADE, PRIMARY KEY ("leaseKind", "key"))
 ```
 
 </details>
@@ -28,6 +28,7 @@ CREATE TABLE "lease" ("leaseKind" varchar(24) NOT NULL, "key" varchar(255) NOT N
 | leaseSessionId | varchar |  | true |  |  |  |
 | nextStartAttemptAt | datetime(3) |  | true |  |  |  |
 | readyAt | datetime(3) |  | true |  |  |  |
+| removedAt | datetime |  | true |  |  |  |
 | revokedAt | datetime(3) |  | true |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 
@@ -69,6 +70,7 @@ erDiagram
   varchar leaseSessionId
   datetime_3_ nextStartAttemptAt
   datetime_3_ readyAt
+  datetime removedAt
   datetime_3_ revokedAt
   datetime_3_ updatedAt
 }
