@@ -2054,6 +2054,53 @@ describe('WorkflowSettingsVue', () => {
 				).getByRole('combobox');
 				expect(manualCombobox).toBeDisabled();
 			});
+
+			// IAM-1852: RedactionContextHook upgrades stored manual-only policies to redact both channels.
+			it('shows production as redacted and keeps manual editable for a stored manual-only policy', async () => {
+				setUpManualRequiresProduction({ redactionPolicy: 'manual-only' });
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+
+				const productionSelect = getByTestId('workflow-settings-redact-production-select');
+				const manualSelect = getByTestId('workflow-settings-redact-manual-select');
+
+				expect(productionSelect.querySelector('input')?.value).toBe('Redact');
+				expect(manualSelect.querySelector('input')?.value).toBe('Redact');
+				expect(within(productionSelect).getByRole('combobox')).not.toBeDisabled();
+				expect(within(manualSelect).getByRole('combobox')).not.toBeDisabled();
+			});
+
+			// IAM-1852: Authorized users must be able to clear a stored manual-only policy to none in one save.
+			it('clears a stored manual-only policy to none in one save when production is set to default', async () => {
+				setUpManualRequiresProduction({ redactionPolicy: 'manual-only' });
+
+				const { getByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				const productionItems = await getDropdownItems(
+					getByTestId('workflow-settings-redact-production-select'),
+				);
+				expect(productionItems[0]).toHaveTextContent('Default - Do not redact');
+				await userEvent.click(productionItems[0]);
+				await flushPromises();
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'none' }),
+					}),
+				);
+
+				const manualInput = getByTestId('workflow-settings-redact-manual-select').querySelector(
+					'input',
+				) as HTMLInputElement;
+				expect(manualInput.value).toBe('Default - Do not redact');
+			});
 		});
 
 		describe('redact caller executions', () => {
