@@ -5,7 +5,6 @@ import {
 	CreateAppDto,
 	ListAppsQueryDto,
 	SetAppBindingsDto,
-	CREDENTIAL_DESCRIPTIONS_FLAG,
 	CONFIG_EVALUATIONS_FLAG,
 	CONFIG_EVALUATIONS_ENABLED_VARIANT,
 	INSTANCE_AI_NODE_USAGE_FLAG,
@@ -905,7 +904,7 @@ export class InstanceAiAdapterService {
 		const setupPanelVariant = flags[INSTANCE_AI_SETUP_PANEL_FLAG];
 		const preferencesNoteVariant = flags[INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG];
 		return {
-			credentialDescriptionsEnabled: flags[CREDENTIAL_DESCRIPTIONS_FLAG] === true,
+			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: flags[CONFIG_EVALUATIONS_FLAG] === CONFIG_EVALUATIONS_ENABLED_VARIANT,
 			conversationHistoryEnabled:
 				flags[INSTANCE_AI_CONVERSATION_HISTORY_FLAG] ===
@@ -3868,7 +3867,7 @@ export class InstanceAiAdapterService {
 		};
 
 		return {
-			createApp: async ({ name, namespace, visibility, id }) => {
+			createApp: async ({ name, namespace, id }) => {
 				const { apps } = await services('app:create');
 				// The user doesn't see the namespace on the plan card, so a taken
 				// namespace moves on to the next numbered one instead of failing.
@@ -3876,7 +3875,7 @@ export class InstanceAiAdapterService {
 					try {
 						return await apps.createApp(
 							projectId,
-							CreateAppDto.parse({ name, namespace: candidate, visibility }),
+							CreateAppDto.parse({ name, namespace: candidate }),
 							{ id, actor },
 						);
 					} catch (error) {

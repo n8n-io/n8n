@@ -228,7 +228,6 @@ export {
 	updateCredentialDescriptionSchema,
 	UPDATE_CREDENTIAL_DESCRIPTION_TOOL_DESCRIPTION,
 } from './schemas/credential-description.schema';
-export { CREDENTIAL_DESCRIPTIONS_FLAG } from './constants/credential-descriptions';
 export { EMPTY_CANVAS_GROUPS_FLAG } from './constants/empty-canvas-groups';
 export type {
 	DependencyType,
@@ -456,6 +455,7 @@ export {
 	statusPayloadSchema,
 	runStartPayloadSchema,
 	runFinishPayloadSchema,
+	ASSISTANT_RUN_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
 	workflowsArchivedPayloadSchema,
 	ASSISTANT_TRACE_EVENT,
@@ -535,6 +535,7 @@ export {
 	credentialDestinationDecisionSchema,
 	instanceAiCredentialHandoffContextSchema,
 	instanceAiAgentPreviewHandoffContextSchema,
+	AGENT_PREVIEW_HANDOFF_MAX_SESSIONS,
 	instanceAiHandoffContextSchema,
 	instanceAiThreadArtifactSchema,
 	instanceAiThreadArtifactsContextSchema,
@@ -567,6 +568,8 @@ export {
 	InstanceAiEventsQuery,
 	InstanceAiCorrectTaskRequest,
 	InstanceAiCloudBrowserReturnControlRequest,
+	type InstanceAiCloudBrowserReturnControlResponse,
+	type InstanceAiCloudBrowserLoginToSaveResponse,
 	InstanceAiEnsureThreadRequest,
 	InstanceAiPersistPendingAgentRequest,
 	instanceAiAgentAttachmentSchema,
@@ -850,7 +853,9 @@ export type {
 export {
 	instanceAiSetupCredentialSelectionKey,
 	instanceAiSetupCredentialAppliedKey,
+	isInstanceAiSetupCredentialMetadataKey,
 	readPendingInstanceAiSetupCredentialSelections,
+	type AssistantSetupCredentialMetadataResponse,
 	type InstanceAiSetupCredentialSelection,
 } from './schemas/instance-ai-setup-credential-selection';
 
@@ -914,9 +919,6 @@ export {
 } from './schemas/evaluations.schema';
 
 export {
-	MCP_APPS_FLAG,
-	MCP_APPS_VARIANT_CONTROL,
-	MCP_APPS_VARIANT_ENABLED,
 	MCP_AGENT_SCOPES,
 	MCP_SKILL_SCOPES,
 	MCP_PREFERENCE_SCOPES,
@@ -1159,6 +1161,7 @@ export {
 	EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
 	EXECUTION_LIMIT_PERIOD_UNITS,
 	executionLimitMaxExecutionsSchema,
+	executionLimitPeriodUnitSchema,
 	executionLimitSettingsSchema,
 	type ExecutionLimitPeriodUnit,
 	type ExecutionLimitSettings,
@@ -1174,6 +1177,11 @@ export {
 	type AgentChatMode,
 	toolTestKindSchema,
 	toolTestCapabilitySchema,
+	AGENT_TEST_RUN_MAX_HELD_ACTIONS,
+	agentTestRunCommitRequestSchema,
+	agentTestRunCommitActionStatusSchema,
+	agentTestRunCommitActionResultSchema,
+	agentTestRunCommitResponseSchema,
 } from './schemas/agent-safe-testing.schema';
 export type {
 	ToolCallRoute,
@@ -1183,5 +1191,10 @@ export type {
 	ToolTestability,
 	ToolTestKind,
 	ToolTestCapability,
+	AgentTestRunResetResponse,
 	AgentTestRunToolsResponse,
+	AgentTestRunCommitRequest,
+	AgentTestRunCommitActionStatus,
+	AgentTestRunCommitActionResult,
+	AgentTestRunCommitResponse,
 } from './schemas/agent-safe-testing.schema';

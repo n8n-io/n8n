@@ -12,12 +12,7 @@ import { z } from 'zod';
 import type { AiPreferenceDto, AiPreferenceScope } from './ai-preference.schema';
 import { aiPreferenceScopeSchema } from './ai-preference.schema';
 import { assistantArtifactTypeSchema } from './assistant-thread-tabs.schema';
-import {
-	appNameSchema,
-	appNamespaceSchema,
-	appPreviewElementSchema,
-	appVisibilitySchema,
-} from './app.schema';
+import { appNameSchema, appNamespaceSchema, appPreviewElementSchema } from './app.schema';
 import { MAX_APP_BINDINGS } from './app-binding.schema';
 import { folderNameSchema } from './folder.schema';
 import type { McpRegistryServerIconResponse } from './mcp-registry.schema';
@@ -914,7 +909,6 @@ const appBlueprintBindingSchema = z.discriminatedUnion('status', [
 export const appBlueprintSchema = z.object({
 	name: appNameSchema,
 	namespace: appNamespaceSchema,
-	visibility: appVisibilitySchema,
 	description: z.string().trim().min(1).max(500),
 	theme: z.enum(['light', 'dark', 'both']),
 	bindings: z.array(appBlueprintBindingSchema).max(MAX_APP_BINDINGS).optional(),
@@ -1232,7 +1226,9 @@ export interface InstanceAiBrowserCreateLinkResponse {
  * - `live`: a session is open. The link lets anyone who has it control the browser, so the
  *   client keeps it in memory only. `windowId` names the window the link shows, so the client
  *   can tell a new window from a new link to the same one. `userHasTakenOver` is set after the
- *   user clicked "Take over", until they give control back.
+ *   user clicked "Take over", until they give control back. `loginProfile` is where the session
+ *   keeps its sign-ins: `domain` is its site, and `savedAt`, an ISO date, is set once it is saved.
+ *   `willBeSavedOnSessionEnd` is set once the user chose to save it.
  * - `starting`: a session is opening.
  * - `no-session`: the task runs, but the agent has not opened a session yet.
  * - `disconnected`: the session closed while the task runs. The agent can open a new one.
@@ -1240,7 +1236,13 @@ export interface InstanceAiBrowserCreateLinkResponse {
  *   task runs on another main, or it is not the user's.
  */
 export type InstanceAiCloudBrowserLiveViewResponse =
-	| { status: 'live'; liveViewUrl: string; windowId: string; userHasTakenOver?: boolean }
+	| {
+			status: 'live';
+			liveViewUrl: string;
+			windowId: string;
+			userHasTakenOver?: boolean;
+			loginProfile?: { domain: string; savedAt?: string; willBeSavedOnSessionEnd?: boolean };
+	  }
 	| { status: 'starting' }
 	| { status: 'no-session' }
 	| { status: 'disconnected'; reason: 'connectionLost' | 'idleTimeout' | 'userControlTimeout' }
@@ -1258,6 +1260,12 @@ export const tasksUpdatePayloadSchema = z.object({
 
 /** Host event of an Assistant agent turn with the temporary workflows that the turn end archived. */
 export const ASSISTANT_WORKFLOWS_ARCHIVED_EVENT = 'workflows-archived';
+
+/**
+ * Transient host event of an Assistant agent turn: the id of the run that the
+ * turn belongs to. The turns that resume a card keep the id of their run.
+ */
+export const ASSISTANT_RUN_EVENT = 'assistant-run';
 
 export const workflowsArchivedPayloadSchema = z.object({
 	workflowIds: z.array(z.string()),
@@ -1874,11 +1882,23 @@ export type InstanceAiCredentialHandoffContext = z.infer<
 	typeof instanceAiCredentialHandoffContextSchema
 >;
 
+/** Most sessions that one agent-preview hand-off can carry. */
+export const AGENT_PREVIEW_HANDOFF_MAX_SESSIONS = 50;
+
 export const instanceAiAgentPreviewHandoffContextSchema = z.object({
 	source: z.literal('agent-preview'),
 	agentId: z.string().min(1).max(128),
 	threadId: z.string().min(1).max(128),
 	executionId: z.string().min(1).max(64).optional(),
+	/**
+	 * More sessions of the same agent for the Assistant to read with `agent-context`.
+	 * Includes `threadId` when set. Used to diagnose several flagged sessions in one turn.
+	 */
+	threadIds: z
+		.array(z.string().min(1).max(128))
+		.min(1)
+		.max(AGENT_PREVIEW_HANDOFF_MAX_SESSIONS)
+		.optional(),
 	/** Display-only — the target agent's name, surfaced in the context chip. */
 	agentName: z.string().max(128).optional(),
 	/** Display-only — the target agent's personalisation icon, surfaced in the context chip. */
@@ -2014,10 +2034,32 @@ export class InstanceAiCorrectTaskRequest extends Z.class({
 	message: z.string().min(1),
 }) {}
 
-/** The user hands a cloud browser back to its agent, with what they changed. */
+/**
+ * The user hands a cloud browser back to its agent, with what they changed. `shouldSaveLogin`
+ * determines whether the login should be saved, after asking the user.
+ */
 export class InstanceAiCloudBrowserReturnControlRequest extends Z.class({
 	note: z.string().trim().max(2000).optional(),
+	shouldSaveLogin: z.boolean().optional(),
 }) {}
+
+/**
+ * The browser is back with its agent. `loginWillBeSaved` is false when the user did not ask to
+ * save the login, or when the server could not tell where they signed in.
+ */
+export interface InstanceAiCloudBrowserReturnControlResponse {
+	ok: true;
+	loginWillBeSaved: boolean;
+}
+
+/**
+ * The login the user can save now, before they give control back. `domain` is the site of the
+ * login. It is not set when the user cannot save a login, for example when the current page is on
+ * another site.
+ */
+export interface InstanceAiCloudBrowserLoginToSaveResponse {
+	domain?: string;
+}
 
 /**
  * Entry-point taxonomy for Instance AI thread creation. Every new entry point

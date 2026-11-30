@@ -22,6 +22,8 @@ export const OWNER_API_KEY_SCOPES: ApiKeyScope[] = [
 	'aiPreference:create',
 	'aiPreference:update',
 	'aiPreference:delete',
+	'aiPreference:import',
+	'aiPreference:export',
 	'skill:create',
 	'skill:update',
 	'user:read',
@@ -125,6 +127,8 @@ export const OWNER_API_KEY_SCOPES: ApiKeyScope[] = [
 	'roleMappingRule:update',
 	'nodeTypePolicy:manage',
 	'credentialTypePolicy:manage',
+	'executionLimit:read',
+	'executionLimit:update',
 ];
 
 export const ADMIN_API_KEY_SCOPES: ApiKeyScope[] = OWNER_API_KEY_SCOPES;
@@ -145,6 +149,8 @@ export const MEMBER_API_KEY_SCOPES: ApiKeyScope[] = [
 	'aiPreference:create',
 	'aiPreference:update',
 	'aiPreference:delete',
+	'aiPreference:import',
+	'aiPreference:export',
 	'skill:create',
 	'skill:update',
 	'tag:create',
@@ -235,6 +241,8 @@ export const API_KEY_SCOPES_FOR_IMPLICIT_PERSONAL_PROJECT: ApiKeyScope[] = [
 	'aiPreference:create',
 	'aiPreference:update',
 	'aiPreference:delete',
+	'aiPreference:import',
+	'aiPreference:export',
 	'skill:create',
 	'skill:update',
 	'workflowTags:update',

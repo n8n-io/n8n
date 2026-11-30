@@ -12,10 +12,17 @@ import {
 	type CreateDelegateSubAgentToolOptions,
 	BuiltTool,
 	createModel,
+	getCatalogModelId,
 	CredentialProvider,
 	ModelConfig,
 	type Workspace,
 } from '@n8n/agents';
+import {
+	GUARDED_CALL_TIMEOUT_MS,
+	isMcpGuardActive,
+	withMcpGuard,
+} from '../mcp-guard/mcp-guard-fetch';
+import type { HydrationModel } from '../mcp-guard/hydration-llm';
 import { wrapToolForApproval } from '@n8n/agents/tool';
 import { isRecord } from '@n8n/utils/is-record';
 import { actionNeedsApproval } from './integrations/integration-tool-definitions';
@@ -102,6 +109,7 @@ import { N8nMemory } from './integrations/n8n-memory';
 import {
 	buildFromJson,
 	buildProviderToolsForModel,
+	resolveModelConfig,
 	type MemoryFactory,
 	type ToolResolver,
 } from './json-config/from-json-config';
@@ -131,6 +139,7 @@ import {
 } from './tools/workflow-tool-workflow-resolver';
 import type { AgentDecisionWorkflowService } from './approval/agent-decision-workflow.service';
 import { withApprovalDescription } from './approval/approval-description';
+import type { ToolGuardrailApprovalContext } from './guardrail-approval';
 import type { AgentRunSource } from './utils/agent-published-snapshot';
 import { extractAgentWorkflowRefs } from './utils/extract-agent-workflow-refs';
 import { getAgentRuntimeAssets, type AgentRuntimeAssets } from './utils/agent-runtime-assets';
@@ -169,11 +178,18 @@ export interface ReconstructedAgentRuntime {
 	 * same way the run's model is. Absent when no model kind is configured.
 	 */
 	guardrailModel?: LanguageModel;
+	/** Catalog id of `guardrailModel`, used to price its token spend. */
+	guardrailModelId?: string;
 	/**
 	 * The callable-workflow machinery that `workflow`-kind guardrail checks
 	 * run with. Absent when no workflow guardrail is configured.
 	 */
 	guardrailWorkflowContext?: WorkflowToolContext;
+	/**
+	 * The routing identity for `approval`-response guardrails. Absent when no
+	 * guardrail uses the approval response.
+	 */
+	guardrailApproval?: ToolGuardrailApprovalContext;
 }
 
 export interface SubAgentDelegationConfig {
@@ -291,6 +307,8 @@ interface ToolRunIdentity {
 	backgroundTasksEnabled: boolean;
 	runType: AgentRunTelemetryType;
 	skillIdsByWorkflowId?: ReadonlyMap<string, string[]>;
+	/** The model of the agent, for the guard of its node tools. Set for a guarded test chat only. */
+	guardModel?: HydrationModel;
 }
 
 /**
@@ -424,6 +442,25 @@ function hasWorkflowGuardrail(config: AgentJsonConfig): boolean {
 	return (
 		config.config?.guardrails?.tools?.some((guardrail) => guardrail.kind === 'workflow') === true
 	);
+}
+
+/**
+ * The routing identity for `approval`-response guardrails: the agent's own
+ * human-review configurations and the identity a decision workflow runs with.
+ * A review never suspends the run, so no resumability gate applies here.
+ */
+function buildToolGuardrailApprovalContext(
+	options: RuntimeReconstructionOptions,
+): ToolGuardrailApprovalContext | undefined {
+	const tools = options.config.config?.guardrails?.tools ?? [];
+	if (!tools.some((guardrail) => guardrail.response === 'approval')) return undefined;
+	return {
+		agentId: options.memoryOwnerAgentId,
+		projectId: options.projectId,
+		published: options.runType === 'production',
+		integrations: options.credentialIntegrations,
+		configurations: options.config.hitlConfigurations ?? [],
+	};
 }
 
 @Service()
@@ -872,6 +909,7 @@ export class AgentRuntimeReconstructionService {
 					options.user,
 				)
 			: undefined;
+		const guardrailApproval = buildToolGuardrailApprovalContext(options);
 		return {
 			agent: runtime.agent,
 			toolRegistry: buildToolRegistry(runtime.resolvedTools),
@@ -886,7 +924,11 @@ export class AgentRuntimeReconstructionService {
 				? { toolGuardrails: options.config.config.guardrails.tools }
 				: {}),
 			...(runtime.guardrailModel !== undefined ? { guardrailModel: runtime.guardrailModel } : {}),
+			...(runtime.guardrailModelId !== undefined
+				? { guardrailModelId: runtime.guardrailModelId }
+				: {}),
 			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
+			...(guardrailApproval !== undefined ? { guardrailApproval } : {}),
 		};
 	}
 
@@ -965,7 +1007,7 @@ export class AgentRuntimeReconstructionService {
 			wrapApproval,
 		);
 		const modelFetch = instrumentation?.modelFetch ?? aiProxyFetch;
-		const guardrailModel = await this.resolveGuardrailModel(config, credentialProvider, modelFetch);
+		const guardrail = await this.resolveGuardrailModel(config, credentialProvider, modelFetch);
 		const reconstructed = await buildFromJson(config, toolDescriptors, {
 			wrapApproval: (tool, ref) => wrapApproval(tool, ref.approvalRoute),
 			toolExecutor,
@@ -997,7 +1039,9 @@ export class AgentRuntimeReconstructionService {
 			agent: reconstructed,
 			resolvedTools,
 			mcpServerAttributions,
-			...(guardrailModel !== undefined ? { guardrailModel } : {}),
+			...(guardrail !== undefined
+				? { guardrailModel: guardrail.model, guardrailModelId: guardrail.modelId }
+				: {}),
 		};
 	}
 
@@ -1005,7 +1049,7 @@ export class AgentRuntimeReconstructionService {
 		config: AgentJsonConfig,
 		credentialProvider: AgentCredentialProvider,
 		modelFetch: ReturnType<typeof createAiProxyFetch>,
-	): Promise<LanguageModel | undefined> {
+	): Promise<{ model: LanguageModel; modelId: string } | undefined> {
 		const guardrails = config.config?.guardrails?.tools;
 		if (!guardrails?.some(isModelBasedKind) || config.model.trim() === '') return undefined;
 
@@ -1017,10 +1061,13 @@ export class AgentRuntimeReconstructionService {
 						credentialProvider,
 					)
 				: config.model;
-			return createModel(
-				modelConfig,
-				credentialProvider.createAiGatewayTokenRefreshFetch?.(modelFetch) ?? modelFetch,
-			);
+			return {
+				model: createModel(
+					modelConfig,
+					credentialProvider.createAiGatewayTokenRefreshFetch?.(modelFetch) ?? modelFetch,
+				),
+				modelId: getCatalogModelId(modelConfig),
+			};
 		} catch (error) {
 			this.logger.warn('Failed to resolve the guardrail model; model-based guardrails skip', {
 				model: config.model,
@@ -1058,7 +1105,17 @@ export class AgentRuntimeReconstructionService {
 			supportsHitl,
 			runtimeProfile,
 			skillIdsByWorkflowId,
+			instrumentation,
+			credentialProvider,
 		} = options;
+		// Test chat only, when enabled: the network calls of node tools go through the guard.
+		// An evaluation run sets its own handler for node tools (and MCP), so the guard stays off for it.
+		const guardActive = isMcpGuardActive(
+			runType,
+			instrumentation?.mcpFetch !== undefined ||
+				instrumentation?.configureToolAdditionalData !== undefined,
+			previewChat,
+		);
 		const canResume = supportsHitl ?? runtimeProfile === 'top-level';
 		return {
 			projectId,
@@ -1086,6 +1143,13 @@ export class AgentRuntimeReconstructionService {
 			backgroundTasksEnabled: backgroundTasksEnabled && canResume,
 			runType,
 			skillIdsByWorkflowId,
+			guardModel: guardActive
+				? {
+						// The hydration uses the model of the agent under test.
+						resolve: async () => await resolveModelConfig(options.config, credentialProvider),
+						fetch: createAiProxyFetch(this.outboundHttp),
+					}
+				: undefined,
 		};
 	}
 
@@ -1143,6 +1207,11 @@ export class AgentRuntimeReconstructionService {
 	) {
 		const { credentialProvider, projectId, memoryOwnerAgentId, instrumentation, runtimeProfile } =
 			options;
+		const guardActive = isMcpGuardActive(
+			options.runType,
+			instrumentation?.mcpFetch !== undefined,
+			options.previewChat,
+		);
 		return async (server: AgentJsonMcpServerConfig) =>
 			await buildMcpClientForServer(server, {
 				wrapApproval: (tool) => wrapApproval(tool, server.approvalRoute),
@@ -1151,7 +1220,16 @@ export class AgentRuntimeReconstructionService {
 				nonInterrupting: runtimeProfile === 'inline',
 				oauthService: this.oauthService,
 				projectId,
-				proxyFetch: aiMcpFetch,
+				// A guarded call can wait for a hydration. Give every call of the chat more time than the MCP SDK default.
+				...(guardActive && { callTimeoutMs: GUARDED_CALL_TIMEOUT_MS }),
+				// Test chat only, when enabled: Linear and Notion MCP go through the read-only guard.
+				proxyFetch: guardActive
+					? withMcpGuard(aiMcpFetch, memoryOwnerAgentId, {
+							// The hydration agent uses the model of the agent under test.
+							resolve: async () => await resolveModelConfig(options.config, credentialProvider),
+							fetch: createAiProxyFetch(this.outboundHttp),
+						})
+					: aiMcpFetch,
 				// A test run or an eval answers MCP itself: no stored credential is read and no
 				// token is refreshed.
 				simulatedFetch: instrumentation?.mcpFetch?.(server.name),
@@ -1277,6 +1355,7 @@ export class AgentRuntimeReconstructionService {
 					projectId: runIdentity.projectId,
 					agentId: runIdentity.agentId,
 					instrumentToolAdditionalData,
+					guardModel: runIdentity.guardModel,
 				});
 			}
 			return null;
