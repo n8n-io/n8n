@@ -16,6 +16,7 @@ import { DatabaseConfig, ExecutionsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import type {
 	CreateExecutionPayload,
+	KeyedCreateExecutionPayload,
 	EntityManager,
 	ExecutionDataStorageLocation,
 	ExecutionDeletionCriteria,
@@ -36,6 +37,7 @@ import type {
 	ExecutionStatus,
 	IRunExecutionData,
 	IRunExecutionDataAll,
+	TriggerEventDuplicateOutcome,
 	WorkflowExecuteMode,
 	WorkflowExecutionSource,
 } from 'n8n-workflow';
@@ -56,6 +58,10 @@ import { DuplicateExecutionError } from '../errors/duplicate-execution.error';
 type DeletionTarget = ExecutionRef & { storedAt: ExecutionDataStorageLocation };
 
 type ReclaimedTombstone = DeletionTarget & { mode: WorkflowExecuteMode };
+
+export type CreateKeyedResult =
+	| { kind: 'created'; executionId: string }
+	| { kind: 'duplicate'; outcome: TriggerEventDuplicateOutcome };
 
 export type CreateExecutionOptions = {
 	/** Who started the run. The execution row does not store it, so the ledger gets it here. */
@@ -134,10 +140,20 @@ export class ExecutionPersistence {
 	 * else in it; with none, it gets a transaction of its own.
 	 */
 	async create(
+		payload: KeyedCreateExecutionPayload,
+		ctx?: OperationContext,
+		options?: CreateExecutionOptions,
+	): Promise<CreateKeyedResult>;
+	async create(
+		payload: CreateExecutionPayload,
+		ctx?: OperationContext,
+		options?: CreateExecutionOptions,
+	): Promise<string>;
+	async create(
 		payload: CreateExecutionPayload,
 		ctx: OperationContext = {},
 		options: CreateExecutionOptions = {},
-	): Promise<string> {
+	): Promise<string | CreateKeyedResult> {
 		const { data: rawData, workflowData, ...rest } = payload;
 		const { id } = workflowData;
 		const workflowSnapshot = toWorkflowSnapshot(workflowData);
