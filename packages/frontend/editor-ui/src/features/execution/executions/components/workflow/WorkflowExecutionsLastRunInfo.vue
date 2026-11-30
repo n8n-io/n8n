@@ -87,9 +87,9 @@ watch(
 	<N8nTooltip v-if="lastSucceededAt || lastFailedAt" placement="bottom" as-child>
 		<template #content>
 			<div data-test-id="last-production-execution-tooltip">
-				<N8nText tag="div" size="small" :bold="true">
+				<div :class="$style.heading">
 					{{ i18n.baseText('executionsList.lastProductionExecution.title') }}
-				</N8nText>
+				</div>
 				<N8nText
 					v-if="lastSucceededAt"
 					tag="div"
@@ -122,7 +122,7 @@ watch(
 				<N8nText
 					v-if="!isSavingAllProductionExecutions"
 					tag="div"
-					size="small"
+					size="xsmall"
 					:class="$style.note"
 					data-test-id="last-production-execution-note"
 				>
@@ -147,6 +147,11 @@ watch(
 <style module lang="scss">
 .trigger {
 	--button--color: var(--text-color--subtler);
+}
+
+.heading {
+	margin-bottom: var(--spacing--5xs);
+	font-weight: var(--font-weight--bold);
 }
 
 .succeeded {
