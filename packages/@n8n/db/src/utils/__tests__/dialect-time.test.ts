@@ -15,7 +15,7 @@ describe('dbNowLiteral', () => {
 
 describe('dbStatementNowLiteral', () => {
 	it('reads the statement time at millisecond precision on postgres', () => {
-		expect(dbStatementNowLiteral(true)).toBe('clock_timestamp()::timestamptz(3)');
+		expect(dbStatementNowLiteral(true)).toBe('statement_timestamp()::timestamptz(3)');
 	});
 
 	it('equals dbNowLiteral on sqlite', () => {
