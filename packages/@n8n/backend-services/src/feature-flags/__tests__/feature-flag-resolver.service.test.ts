@@ -74,15 +74,20 @@ describe('FeatureFlagResolverService', () => {
 		expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
 	});
 
-	it('enforces deterministic 4-tier precedence: env override > license > remote/snapshot > default', async () => {
+	it('enforces deterministic 4-tier precedence: license ceiling > env override > remote/snapshot > default', async () => {
 		const globalConfig = makeGlobalConfig({
 			diagnosticsEnabled: false,
-			flagOverrides: { env_wins_flag: true },
+			flagOverrides: { env_wins_flag: true, unlicensed_override_flag: true },
 		});
 		const postHogClient = mock<PostHogClient>();
 		const registry = new FeatureFlagRegistry();
 		registry.register({
 			key: 'env_wins_flag',
+			defaultValue: false,
+			scope: 'instance',
+		});
+		registry.register({
+			key: 'unlicensed_override_flag',
 			defaultValue: false,
 			licenseFeature: 'feat:enterprise',
 			scope: 'instance',
@@ -109,7 +114,13 @@ describe('FeatureFlagResolverService', () => {
 			source: 'license',
 		});
 
-		// Env override still beats fail-closed license
+		// Env override cannot bypass fail-closed license entitlement
+		expect(await resolver.resolve('unlicensed_override_flag', baseCtx)).toEqual({
+			value: false,
+			source: 'license',
+		});
+
+		// Env override wins for non-licensed flags
 		expect(await resolver.resolve('env_wins_flag', baseCtx)).toEqual({
 			value: true,
 			payload: undefined,

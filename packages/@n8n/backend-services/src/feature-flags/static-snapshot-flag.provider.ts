@@ -29,6 +29,31 @@ interface ParsedSnapshot {
 
 const REMOTE_FETCH_TIMEOUT_MS = 1500;
 const EMPTY_BUNDLE: FeatureFlagBundle = { featureFlags: {}, featureFlagPayloads: {} };
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const ENVELOPE_METADATA_KEYS = new Set([
+	'schemaVersion',
+	'version',
+	'generatedAt',
+	'updatedAt',
+	'etag',
+	'featureFlags',
+	'featureFlagPayloads',
+]);
+
+function sanitizeJsonValue(value: unknown): unknown {
+	if (Array.isArray(value)) {
+		return value.map((item) => sanitizeJsonValue(item));
+	}
+	if (value && typeof value === 'object') {
+		const clean: Record<string, unknown> = {};
+		for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+			if (DANGEROUS_KEYS.has(key)) continue;
+			clean[key] = sanitizeJsonValue(val);
+		}
+		return clean;
+	}
+	return value;
+}
 
 async function defaultSnapshotFetcher(
 	url: string,
@@ -68,6 +93,8 @@ export class StaticSnapshotFlagProvider implements FeatureFlagProvider {
 
 	private nextRefreshAt = 0;
 
+	private inflightRefresh?: Promise<FeatureFlagBundle>;
+
 	private fetcher: SnapshotFetcher = defaultSnapshotFetcher;
 
 	constructor(private readonly globalConfig: GlobalConfig) {}
@@ -93,28 +120,39 @@ export class StaticSnapshotFlagProvider implements FeatureFlagProvider {
 			return this.cachedBundle;
 		}
 
-		if (snapshotPath) {
-			const parsed = await this.loadFromFile(snapshotPath, snapshotMaxBytes);
-			if (parsed) {
-				this.cachedBundle = parsed;
+		if (this.inflightRefresh) {
+			return await this.inflightRefresh;
+		}
+
+		this.inflightRefresh = (async () => {
+			if (snapshotPath) {
+				const parsed = await this.loadFromFile(snapshotPath, snapshotMaxBytes);
+				if (parsed) {
+					this.cachedBundle = parsed;
+				}
+				this.nextRefreshAt = Date.now() + this.withJitter(snapshotRefreshIntervalMs);
+				return this.cachedBundle;
 			}
-			this.nextRefreshAt = now + this.withJitter(snapshotRefreshIntervalMs);
-			return this.cachedBundle;
-		}
 
-		if (snapshotUrl) {
-			await this.refreshFromUrl(snapshotUrl, snapshotMaxBytes);
-			this.nextRefreshAt = now + this.withJitter(snapshotRefreshIntervalMs);
-			return this.cachedBundle;
-		}
+			if (snapshotUrl) {
+				await this.refreshFromUrl(snapshotUrl, snapshotMaxBytes);
+				this.nextRefreshAt = Date.now() + this.withJitter(snapshotRefreshIntervalMs);
+				return this.cachedBundle;
+			}
 
-		return this.cachedBundle;
+			return this.cachedBundle;
+		})().finally(() => {
+			this.inflightRefresh = undefined;
+		});
+
+		return await this.inflightRefresh;
 	}
 
 	clearCache(): void {
 		this.cachedBundle = EMPTY_BUNDLE;
 		this.cachedEtag = undefined;
 		this.nextRefreshAt = 0;
+		this.inflightRefresh = undefined;
 	}
 
 	private async loadFromFile(
@@ -169,17 +207,28 @@ export class StaticSnapshotFlagProvider implements FeatureFlagProvider {
 			const json: unknown = JSON.parse(raw);
 			if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
 			const record = json as Record<string, unknown>;
-			const flagsSource =
-				record.featureFlags && typeof record.featureFlags === 'object'
+			const isEnvelopeFormat =
+				'featureFlags' in record || 'featureFlagPayloads' in record || 'schemaVersion' in record;
+
+			const flagsSource = isEnvelopeFormat
+				? record.featureFlags &&
+					typeof record.featureFlags === 'object' &&
+					!Array.isArray(record.featureFlags)
 					? (record.featureFlags as Record<string, unknown>)
-					: record;
+					: {}
+				: record;
 			const payloadsSource =
-				record.featureFlagPayloads && typeof record.featureFlagPayloads === 'object'
+				record.featureFlagPayloads &&
+				typeof record.featureFlagPayloads === 'object' &&
+				!Array.isArray(record.featureFlagPayloads)
 					? (record.featureFlagPayloads as Record<string, unknown>)
 					: {};
 
 			const featureFlags: FeatureFlags = {};
 			for (const [key, value] of Object.entries(flagsSource)) {
+				if (DANGEROUS_KEYS.has(key) || (!isEnvelopeFormat && ENVELOPE_METADATA_KEYS.has(key))) {
+					continue;
+				}
 				if (typeof value === 'boolean' || typeof value === 'string') {
 					featureFlags[key] = value;
 				}
@@ -187,8 +236,9 @@ export class StaticSnapshotFlagProvider implements FeatureFlagProvider {
 
 			const featureFlagPayloads: FeatureFlagPayloads = {};
 			for (const [key, value] of Object.entries(payloadsSource)) {
+				if (DANGEROUS_KEYS.has(key)) continue;
 				if (value !== undefined && value !== null) {
-					featureFlagPayloads[key] = value as FeatureFlagPayloads[string];
+					featureFlagPayloads[key] = sanitizeJsonValue(value) as FeatureFlagPayloads[string];
 				}
 			}
 

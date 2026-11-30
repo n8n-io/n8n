@@ -31,8 +31,8 @@ const FAIL_CLOSED_LICENSE_READER: LicenseEntitlementReader = {
  * Single topology-agnostic feature flag resolver.
  *
  * Deterministic 4-tier precedence:
- * 1. Env override (`N8N_FEATURE_FLAG_OVERRIDES` + typed GlobalConfig booleans)
- * 2. License / entitlement (`LicenseEntitlementReader`, fail-closed if unbound)
+ * 1. License entitlement ceiling (`LicenseEntitlementReader`, fail-closed if unbound — cannot be bypassed by env overrides)
+ * 2. Env override (`N8N_FEATURE_FLAG_OVERRIDES` > typed GlobalConfig booleans)
  * 3. Remote / Snapshot provider (`PostHogFlagProvider` when diagnostics enabled,
  *    otherwise `StaticSnapshotFlagProvider` for self-hosted / air-gapped topologies)
  * 4. Code default (`FeatureFlagRegistry`)
@@ -56,6 +56,17 @@ export class FeatureFlagResolverService implements FeatureFlagResolver {
 		key: string,
 		ctx: FlagEvaluationContext,
 	): Promise<ResolvedFlag<T>> {
+		const def = this.registry.get(key);
+		if (def?.licenseFeature) {
+			const licensed = this.licenseReader.isLicensed(def.licenseFeature);
+			if (!licensed) {
+				return {
+					value: false as T,
+					source: 'license',
+				};
+			}
+		}
+
 		const envOverride = this.getEnvOverrides().get(key);
 		if (envOverride !== undefined) {
 			return {
@@ -65,11 +76,9 @@ export class FeatureFlagResolverService implements FeatureFlagResolver {
 			};
 		}
 
-		const def = this.registry.get(key);
 		if (def?.licenseFeature) {
-			const licensed = this.licenseReader.isLicensed(def.licenseFeature);
 			return {
-				value: licensed as T,
+				value: true as T,
 				source: 'license',
 			};
 		}
@@ -117,12 +126,34 @@ export class FeatureFlagResolverService implements FeatureFlagResolver {
 		}
 
 		// Tier 3: remote provider (PostHog if diagnostics enabled, else offline/static snapshot)
-		const provider = this.postHogProvider.isEnabled()
-			? this.postHogProvider
-			: this.staticSnapshotProvider;
-		const remote = await provider.getFlags(ctx);
-		Object.assign(featureFlags, remote.featureFlags);
-		Object.assign(featureFlagPayloads, remote.featureFlagPayloads);
+		if (this.postHogProvider.isEnabled()) {
+			const remote = await this.postHogProvider.getFlags(ctx);
+			Object.assign(featureFlags, remote.featureFlags);
+			Object.assign(featureFlagPayloads, remote.featureFlagPayloads);
+
+			// Keep resolveAll() consistent with resolve() for instance-scoped flags and userless contexts.
+			const instanceDefs = this.registry
+				.getAll()
+				.filter(
+					(def) => !ctx.user || (def.scope === 'instance' && !(def.key in remote.featureFlags)),
+				);
+			if (instanceDefs.length > 0) {
+				const resolvedInstance = await Promise.all(
+					instanceDefs.map(
+						async (def) => [def.key, await this.postHogProvider.getInstanceFlag(def.key)] as const,
+					),
+				);
+				for (const [key, value] of resolvedInstance) {
+					if (value !== undefined) {
+						featureFlags[key] = value;
+					}
+				}
+			}
+		} else {
+			const snapshot = await this.staticSnapshotProvider.getFlags(ctx);
+			Object.assign(featureFlags, snapshot.featureFlags);
+			Object.assign(featureFlagPayloads, snapshot.featureFlagPayloads);
+		}
 
 		// Tier 2: license entitlements override remote/defaults (fail-closed)
 		for (const def of this.registry.getAll()) {
@@ -131,7 +162,7 @@ export class FeatureFlagResolverService implements FeatureFlagResolver {
 			}
 		}
 
-		// Tier 1: env overrides always win
+		// Tier 1: env overrides win over remote/defaults and can disable licensed flags
 		for (const [key, override] of this.getEnvOverrides().entries()) {
 			featureFlags[key] = override.value;
 			if (override.payload === undefined || override.payload === null) {
@@ -141,19 +172,21 @@ export class FeatureFlagResolverService implements FeatureFlagResolver {
 			}
 		}
 
+		// License hard ceiling: unlicensed features cannot be bypassed by env overrides
+		for (const def of this.registry.getAll()) {
+			if (def.licenseFeature && !this.licenseReader.isLicensed(def.licenseFeature)) {
+				featureFlags[def.key] = false;
+				delete featureFlagPayloads[def.key];
+			}
+		}
+
 		return { featureFlags, featureFlagPayloads };
 	}
 
 	private getEnvOverrides(): Map<string, { value: FlagValue; payload?: unknown }> {
 		const result = new Map<string, { value: FlagValue; payload?: unknown }>();
-		for (const [key, raw] of Object.entries(this.globalConfig.featureFlags.override)) {
-			if (typeof raw === 'object' && raw !== null) {
-				result.set(key, { value: raw.value, payload: raw.payload });
-			} else {
-				result.set(key, { value: raw });
-			}
-		}
 
+		// Typed GlobalConfig booleans first
 		if (this.globalConfig.evaluation.collectionsEnabled) {
 			result.set(EVAL_COLLECTIONS_FLAG, { value: true });
 		}
@@ -171,6 +204,15 @@ export class FeatureFlagResolverService implements FeatureFlagResolver {
 		}
 		if (this.globalConfig.workflows.groupsWithManyBoundariesEnabled) {
 			result.set(GROUPS_WITH_MANY_BOUNDARIES_FLAG, { value: true });
+		}
+
+		// Explicit N8N_FEATURE_FLAG_OVERRIDES entries take precedence over typed booleans
+		for (const [key, raw] of Object.entries(this.globalConfig.featureFlags.override)) {
+			if (typeof raw === 'object' && raw !== null) {
+				result.set(key, { value: raw.value, payload: raw.payload });
+			} else {
+				result.set(key, { value: raw });
+			}
 		}
 
 		return result;
