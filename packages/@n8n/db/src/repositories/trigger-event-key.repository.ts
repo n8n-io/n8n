@@ -25,7 +25,7 @@ export const TRIGGER_EVENT_KEY_PRUNE_GRACE_MS = 10 * Time.minutes.toMilliseconds
 const MAX_KEY_LENGTH = 255;
 const MAX_WINDOW_SECONDS = 3600;
 
-export interface NormalisedTriggerEventKeyClaim {
+interface NormalisedTriggerEventKeyClaim {
 	key: string;
 	workflowId: string;
 	windowSeconds: number;
@@ -33,7 +33,7 @@ export interface NormalisedTriggerEventKeyClaim {
 	redelivered?: boolean;
 }
 
-export function normaliseTriggerEventKeyClaim(
+function normaliseTriggerEventKeyClaim(
 	input: TriggerEventKeyClaim,
 ): NormalisedTriggerEventKeyClaim {
 	if (input.key.length === 0) {

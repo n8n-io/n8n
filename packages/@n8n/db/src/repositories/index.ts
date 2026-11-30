@@ -82,7 +82,6 @@ export {
 export {
 	TriggerEventKeyRepository,
 	TRIGGER_EVENT_KEY_PRUNE_GRACE_MS,
-	type ClaimResult,
 } from './trigger-event-key.repository';
 export { LicenseMetricsRepository } from './license-metrics.repository';
 export { ProjectPoolSettingsRepository } from './project-pool-settings.repository.ee';
