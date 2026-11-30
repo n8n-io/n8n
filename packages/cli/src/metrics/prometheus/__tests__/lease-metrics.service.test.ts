@@ -28,6 +28,8 @@ describe('PrometheusLeaseMetricsService', () => {
 		'n8n_lease_sync_rows_inserted_total',
 		'n8n_lease_sync_rows_revoked_total',
 		'n8n_lease_sync_rows_removed_total',
+		'n8n_lease_claim_to_ready_seconds',
+		'n8n_lease_handover_seconds',
 	];
 
 	const rows = { inserted: 1, revoked: 1, removed: 1 };
@@ -87,6 +89,8 @@ describe('PrometheusLeaseMetricsService', () => {
 				service.recordFenceCheck('test-kind', 'held');
 				service.recordSyncRound('test-kind', 'ok');
 				service.recordSyncRows('test-kind', rows);
+				service.recordClaimToReady('test-kind', 1);
+				service.recordHandover('test-kind', 1);
 			}).not.toThrow();
 
 			expect(promClient.register.getMetricsAsArray()).toEqual([]);
@@ -100,7 +104,7 @@ describe('PrometheusLeaseMetricsService', () => {
 			expect(service.recording).toBe(true);
 		});
 
-		it('registers exactly the ten metrics with the configured prefix', () => {
+		it('registers exactly the twelve metrics with the configured prefix', () => {
 			Object.assign(config, { prefix: 'custom_' });
 
 			service.init();
@@ -121,6 +125,8 @@ describe('PrometheusLeaseMetricsService', () => {
 			service.recordFenceCheck('test-kind', 'held');
 			service.recordSyncRound('test-kind', 'ok');
 			service.recordSyncRows('test-kind', rows);
+			service.recordClaimToReady('test-kind', 1);
+			service.recordHandover('test-kind', 1);
 
 			const metrics = await promClient.register.getMetricsAsJSON();
 			const labelSets = (values: Array<{ labels: Record<string, unknown> }>) => [
@@ -248,6 +254,27 @@ describe('PrometheusLeaseMetricsService', () => {
 			expect(await value('n8n_lease_sync_rows_revoked_total', 'kind-a')).toBe(2);
 			expect(await value('n8n_lease_sync_rows_removed_total', 'kind-a')).toBe(5);
 			expect(await value('n8n_lease_sync_rows_inserted_total', 'kind-b')).toBe(7);
+		});
+
+		it.each([
+			['claim to ready', 'n8n_lease_claim_to_ready_seconds', 'recordClaimToReady'],
+			['hand-over', 'n8n_lease_handover_seconds', 'recordHandover'],
+		] as const)('observes the %s time of a kind in seconds', async (_label, name, method) => {
+			service[method]('kind-a', 0.3);
+			service[method]('kind-a', 120);
+
+			const metric = await promClient.register.getSingleMetric(name)?.get();
+			const sample = (metricName: string, le?: number) =>
+				metric?.values.find(
+					(v) =>
+						v.metricName === metricName &&
+						v.labels.kind === 'kind-a' &&
+						(le === undefined || v.labels.le === le),
+				)?.value;
+			expect(sample(`${name}_count`)).toBe(2);
+			expect(sample(`${name}_sum`)).toBeCloseTo(120.3);
+			expect(sample(`${name}_bucket`, 0.5)).toBe(1);
+			expect(sample(`${name}_bucket`, 600)).toBe(2);
 		});
 	});
 });
