@@ -55,6 +55,7 @@ describe('LeaseKindSync', () => {
 		leases.fetchStoredDigests.mockResolvedValue([]);
 		leases.insertMissing.mockResolvedValue();
 		leases.replaceDataAndRevokeHeld.mockResolvedValue();
+		leases.removeOrMarkRemoved.mockResolvedValue({ marked: [], skipped: [] });
 		source = mock<LeaseSource>();
 		source.listDesired.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
@@ -108,7 +109,7 @@ describe('LeaseKindSync', () => {
 
 	it('writes only keys in scope and ignores other specs from the source', async () => {
 		source.listDesired.mockResolvedValue([spec('a'), spec('outside')]);
-		leases.fetchStoredDigests.mockResolvedValue([{ key: 'b', dataHash: 'stale' }]);
+		leases.fetchStoredDigests.mockResolvedValue([{ key: 'b', dataHash: 'stale', removed: false }]);
 
 		await sync.syncKeys(['a', 'b']);
 
@@ -123,8 +124,8 @@ describe('LeaseKindSync', () => {
 			spec('missing'),
 		]);
 		leases.fetchStoredDigests.mockResolvedValue([
-			{ key: 'same', dataHash: hashLeaseData({ name: 'same' }) },
-			{ key: 'changed', dataHash: hashLeaseData({ name: 'old' }) },
+			{ key: 'same', dataHash: hashLeaseData({ name: 'same' }), removed: false },
+			{ key: 'changed', dataHash: hashLeaseData({ name: 'old' }), removed: false },
 		]);
 
 		await sync.syncKeys(['same', 'changed', 'missing']);
@@ -238,6 +239,155 @@ describe('LeaseKindSync', () => {
 		expect(txRunner.run).not.toHaveBeenCalled();
 		expect(leases.insertMissing).not.toHaveBeenCalled();
 		expect(leases.replaceDataAndRevokeHeld).not.toHaveBeenCalled();
+	});
+
+	it('removes the stored keys in scope that the source no longer has', async () => {
+		source.listDesired.mockResolvedValue([spec('a')]);
+		leases.fetchStoredDigests.mockResolvedValue([
+			{ key: 'a', dataHash: hashLeaseData({ name: 'a' }), removed: false },
+			{ key: 'b', dataHash: 'stale', removed: false },
+		]);
+
+		await sync.syncKeys(['a', 'b', 'c']);
+
+		expect(leases.removeOrMarkRemoved).toHaveBeenCalledWith(KIND, ['b'], txCtx);
+		expect(leases.removeOrMarkRemoved.mock.invocationCallOrder[0]).toBeLessThan(
+			kinds.releaseSyncLock.mock.invocationCallOrder[0],
+		);
+	});
+
+	it('replaces a removed row that the source has again', async () => {
+		source.listDesired.mockResolvedValue([spec('a')]);
+		leases.fetchStoredDigests.mockResolvedValue([
+			{ key: 'a', dataHash: hashLeaseData({ name: 'a' }), removed: true },
+		]);
+
+		await sync.syncKeys(['a']);
+
+		expect(leases.replaceDataAndRevokeHeld).toHaveBeenCalledWith(KIND, [desired('a')], txCtx);
+		expect(writtenKeys(leases.insertMissing.mock.calls)).toEqual([]);
+	});
+
+	describe('retry list', () => {
+		let stored: Set<string>;
+		let stuck: Set<string>;
+
+		const runsWith = (key: string) =>
+			source.listDesired.mock.calls.filter(([keys]) => keys.includes(key)).length;
+
+		beforeEach(() => {
+			stored = new Set();
+			stuck = new Set();
+			leases.fetchStoredDigests.mockImplementation(async (_kind, keys) =>
+				keys
+					.filter((key) => stored.has(key))
+					.map((key) => ({ key, dataHash: 'stale', removed: false })),
+			);
+			leases.removeOrMarkRemoved.mockImplementation(async (_kind, keys) => {
+				const marked = keys.filter((key) => stuck.has(key));
+				for (const key of keys) if (!stuck.has(key)) stored.delete(key);
+				return { marked, skipped: [] };
+			});
+		});
+
+		const expectRetryAfter = async (key: string, delayMs: number) => {
+			const before = runsWith(key);
+			await vi.advanceTimersByTimeAsync(delayMs - 1);
+			expect(runsWith(key)).toBe(before);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(runsWith(key)).toBe(before + 1);
+		};
+
+		it('resyncs marked keys after 1 s and doubles the delay up to 60 s while they stay', async () => {
+			stored = new Set(['x']);
+			stuck = new Set(['x']);
+
+			await sync.syncKeys(['x']);
+
+			for (const delayMs of [1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000]) {
+				await expectRetryAfter('x', delayMs);
+			}
+		});
+
+		it('resyncs skipped keys after 1 s', async () => {
+			stored = new Set(['x']);
+			leases.removeOrMarkRemoved.mockResolvedValueOnce({ marked: [], skipped: ['x'] });
+
+			await sync.syncKeys(['x']);
+
+			await expectRetryAfter('x', 1000);
+		});
+
+		it('goes back to 1 s when a retry run ends with fewer of its keys on the list', async () => {
+			stored = new Set(['x', 'y']);
+			stuck = new Set(['x', 'y']);
+			await sync.syncKeys(['x', 'y']);
+			await expectRetryAfter('x', 1000);
+
+			stuck.delete('y');
+			await expectRetryAfter('x', 2000);
+
+			await expectRetryAfter('x', 1000);
+		});
+
+		it('doubles the delay and keeps the keys when a retry run throws', async () => {
+			stored = new Set(['x']);
+			stuck = new Set(['x']);
+			await sync.syncKeys(['x']);
+			leases.fetchStoredDigests.mockRejectedValueOnce(new Error('read failed'));
+
+			await expectRetryAfter('x', 1000);
+
+			await expectRetryAfter('x', 2000);
+		});
+
+		it('does not count keys added by another round during a retry run', async () => {
+			stored = new Set(['x']);
+			stuck = new Set(['x']);
+			await sync.syncKeys(['x']);
+			await expectRetryAfter('x', 1000);
+
+			let openGate!: () => void;
+			const gate = new Promise<void>((resolve) => (openGate = resolve));
+			source.listDesired.mockImplementation(async (keys) => {
+				if (keys.includes('x')) await gate;
+				return [];
+			});
+			stuck.delete('x');
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(runsWith('x')).toBe(3);
+
+			stored.add('z');
+			stuck.add('z');
+			await sync.syncKeys(['z']);
+			openGate();
+			await vi.advanceTimersByTimeAsync(0);
+			const zRuns = runsWith('z');
+
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(runsWith('z')).toBeGreaterThan(zRuns);
+		});
+
+		it('arms nothing when no key is marked or skipped', async () => {
+			stored = new Set(['x']);
+
+			await sync.syncKeys(['x']);
+			await vi.advanceTimersByTimeAsync(120_000);
+
+			expect(source.listDesired).toHaveBeenCalledTimes(1);
+		});
+
+		it('cancels the retry on stop', async () => {
+			stored = new Set(['x']);
+			stuck = new Set(['x']);
+			await sync.syncKeys(['x']);
+
+			await sync.stop();
+			await vi.advanceTimersByTimeAsync(120_000);
+
+			expect(source.listDesired).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	it('rejects a sync after stop', async () => {
