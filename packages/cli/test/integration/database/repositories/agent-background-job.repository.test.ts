@@ -13,7 +13,7 @@ import { createAgent, createAgentIdentity } from '@test-integration/db/agents';
 
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import type { PostHogClient, Publisher } from '@n8n/backend-services';
-import { AgentGoalBasedFlagService } from '@/modules/agents/agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate } from '@/modules/agents/agent-goal-based-flag-gate';
 import { AgentConversationStateService } from '@/modules/agents/agent-conversation-state.service';
 import type { AgentExecutionOrchestratorService } from '@/modules/agents/agent-execution-orchestrator.service';
 import type { AgentExecutionUpdateBroadcaster } from '@/modules/agents/agent-execution-update-broadcaster';
@@ -312,7 +312,7 @@ describe('AgentBackgroundJobRepository', () => {
 			mock<AgentMessageRepository>(),
 			mock<AgentPlanRepository>(),
 			mock<AgentFileBridge>(),
-			new AgentGoalBasedFlagService(agentsConfig, mock<PostHogClient>()),
+			new AgentGoalBasedFlagGate(agentsConfig, mock<PostHogClient>()),
 		);
 
 		if (recover) {
@@ -956,7 +956,7 @@ describe('AgentBackgroundJobRepository', () => {
 			Container.get(LockService),
 			mock<Publisher>(),
 			mock<InstanceSettings>({ isWorker: false }),
-			new AgentGoalBasedFlagService(
+			new AgentGoalBasedFlagGate(
 				mock<AgentsConfig>({ backgroundTasksEnabled: true }),
 				mock<PostHogClient>(),
 			),
@@ -1015,7 +1015,7 @@ describe('AgentBackgroundJobRepository', () => {
 				mailConsumed();
 				return affected;
 			});
-			const goalBasedFlags = new AgentGoalBasedFlagService(agentsConfig, mock<PostHogClient>());
+			const goalBasedFlags = new AgentGoalBasedFlagGate(agentsConfig, mock<PostHogClient>());
 			const jobService = new AgentBackgroundJobService(
 				mock<AgentExecutionThreadRepository>(),
 				repository,

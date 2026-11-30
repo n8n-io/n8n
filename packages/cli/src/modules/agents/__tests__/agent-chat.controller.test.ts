@@ -16,7 +16,7 @@ import { BadRequestError, NotFoundError } from '@n8n/errors';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import type { PostHogClient } from '@n8n/backend-services';
-import { AgentGoalBasedFlagService } from '../agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
 import { AgentChatController } from '../agent-chat.controller';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
@@ -112,7 +112,7 @@ function makeController() {
 
 	const taskCancellation = mock<AgentTaskCancellationService>();
 	const plans = mock<AgentPlanService>();
-	const goalBasedFlags = new AgentGoalBasedFlagService(agentsConfig, mock<PostHogClient>());
+	const goalBasedFlags = new AgentGoalBasedFlagGate(agentsConfig, mock<PostHogClient>());
 	const goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
 	const controller = new AgentChatController(
 		taskCancellation,

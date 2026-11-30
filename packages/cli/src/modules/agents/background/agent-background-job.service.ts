@@ -16,7 +16,7 @@ import {
 } from '@/workflows/callable/callable-workflow-result';
 
 import { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
-import { AgentGoalBasedFlagService } from '../agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import { decodeAgentSandboxHostMetadata } from '../agent-sandbox-principal';
 import { AgentFileBridge } from '../agent-file-bridge.service';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
@@ -147,7 +147,7 @@ export class AgentBackgroundJobService {
 		private readonly messageRepository: AgentMessageRepository,
 		private readonly plans: AgentPlanRepository,
 		private readonly fileBridge: AgentFileBridge,
-		private readonly goalBasedFlags: AgentGoalBasedFlagService,
+		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}

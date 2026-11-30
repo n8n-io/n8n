@@ -12,7 +12,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { Publisher } from '@n8n/backend-services';
 
 import { AgentChangePublisher } from '../agent-change-publisher.service';
-import type { AgentGoalBasedFlagService } from '../agent-goal-based-flag.service';
+import type { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import type { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
@@ -60,7 +60,7 @@ function makeService({
 	const sandboxRuntimeService = mock<AgentSandboxRuntimeService>({
 		isEnabled: () => sandboxEnabled,
 	});
-	const goalBasedFlags = mock<AgentGoalBasedFlagService>();
+	const goalBasedFlags = mock<AgentGoalBasedFlagGate>();
 	goalBasedFlags.resolveFlags.mockResolvedValue({
 		planToolsEnabled: false,
 		backgroundTasksEnabled: false,

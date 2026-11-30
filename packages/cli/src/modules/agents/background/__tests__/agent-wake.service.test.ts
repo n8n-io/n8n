@@ -13,7 +13,7 @@ import type { PostHogClient, Publisher } from '@n8n/backend-services';
 
 import type { AgentExecutionOrchestratorService } from '../../agent-execution-orchestrator.service';
 import { AgentExecutionRecordingError } from '../../agent-execution-recording.error';
-import { AgentGoalBasedFlagService } from '../../agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate } from '../../agent-goal-based-flag-gate';
 import { AgentConversationStateService } from '../../agent-conversation-state.service';
 import type { AgentPlanService, AgentPlanSnapshot } from '../../agent-plan.service';
 import type { AgentPlanTask } from '../../plans/agent-plan.schema';
@@ -109,7 +109,7 @@ function setup(options: { worker?: boolean; enabled?: boolean } = {}) {
 
 	const cancellations = mock<AgentExecutionThreadRepository>();
 	cancellations.findPendingStopReports.mockResolvedValue([]);
-	const goalBasedFlags = new AgentGoalBasedFlagService(agentsConfig, mock<PostHogClient>());
+	const goalBasedFlags = new AgentGoalBasedFlagGate(agentsConfig, mock<PostHogClient>());
 	const service = new AgentWakeService(
 		cancellations,
 		jobRepository,

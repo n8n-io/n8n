@@ -3,7 +3,7 @@ import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 
 import { AgentExecutionService } from './agent-execution.service';
-import { AgentGoalBasedFlagService } from './agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate } from './agent-goal-based-flag-gate';
 import { AgentBackgroundJobService } from './background/agent-background-job.service';
 import { AgentWakeService } from './background/agent-wake.service';
 import { AgentExecutionRepository } from './repositories/agent-execution.repository';
@@ -18,7 +18,7 @@ export class AgentInterruptedExecutionSweeper {
 		private readonly executionService: AgentExecutionService,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly agentWakeService: AgentWakeService,
-		private readonly goalBasedFlags: AgentGoalBasedFlagService,
+		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}

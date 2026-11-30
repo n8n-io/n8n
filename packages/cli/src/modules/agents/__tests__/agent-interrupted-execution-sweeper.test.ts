@@ -4,7 +4,7 @@ import type { AgentsConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentExecutionService } from '../agent-execution.service';
-import { AgentGoalBasedFlagService } from '../agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import { AgentInterruptedExecutionSweeper } from '../agent-interrupted-execution-sweeper';
 import type { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import type { AgentWakeService } from '../background/agent-wake.service';
@@ -19,7 +19,7 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 	const agentsConfig = mock<AgentsConfig>({
 		backgroundTasksEnabled: options.backgroundTasksEnabled ?? false,
 	});
-	const goalBasedFlags = new AgentGoalBasedFlagService(agentsConfig, mock<PostHogClient>());
+	const goalBasedFlags = new AgentGoalBasedFlagGate(agentsConfig, mock<PostHogClient>());
 	const logger = mockLogger();
 	const sweeper = new AgentInterruptedExecutionSweeper(
 		logger,

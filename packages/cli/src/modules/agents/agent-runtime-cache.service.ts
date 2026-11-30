@@ -9,10 +9,7 @@ import { UserError } from '@n8n/errors';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { TtlMap } from '@/utils/ttl-map';
 
-import {
-	AgentGoalBasedFlagService,
-	type AgentGoalBasedFlags,
-} from './agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate, type AgentGoalBasedFlags } from './agent-goal-based-flag-gate';
 import {
 	hashAgentSandboxPrincipal,
 	type AgentSandboxPrincipalHash,
@@ -127,7 +124,7 @@ export class AgentRuntimeCacheService {
 		private readonly credentialsService: CredentialsService,
 		private readonly agentSandboxRuntimeService: AgentSandboxRuntimeService,
 		private readonly agentSkillRefs: AgentSkillRefsService,
-		private readonly goalBasedFlags: AgentGoalBasedFlagService,
+		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
 	) {}
 
 	private computeRuntimeCacheKey(

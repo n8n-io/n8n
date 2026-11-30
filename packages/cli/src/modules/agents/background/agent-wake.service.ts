@@ -13,7 +13,7 @@ import { Publisher } from '@n8n/backend-services';
 
 import { AgentConversationStateService } from '../agent-conversation-state.service';
 import { AgentExecutionRecordingError } from '../agent-execution-recording.error';
-import { AgentGoalBasedFlagService } from '../agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import { AgentPlanService } from '../agent-plan.service';
 import { planLeaves } from '../plans/agent-plan-state';
 import { isFinal as isFinalPlanStatus } from '../plans/agent-plan.validation';
@@ -68,7 +68,7 @@ export class AgentWakeService {
 		private readonly lockService: LockService,
 		private readonly publisher: Publisher,
 		private readonly instanceSettings: InstanceSettings,
-		private readonly goalBasedFlags: AgentGoalBasedFlagService,
+		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
 		private readonly logger: Logger,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly planService: AgentPlanService,

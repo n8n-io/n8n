@@ -3,7 +3,7 @@ import type { PostHogClient } from '@n8n/backend-services';
 import type { AgentsConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 
-import { AgentGoalBasedFlagService } from '../agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 
 function setup(
 	options: {
@@ -19,12 +19,12 @@ function setup(
 	const postHogClient = mock<PostHogClient>();
 	postHogClient.getFeatureFlagForInstance.mockResolvedValue(options.flagValue);
 
-	const service = new AgentGoalBasedFlagService(agentsConfig, postHogClient);
+	const service = new AgentGoalBasedFlagGate(agentsConfig, postHogClient);
 
 	return { service, agentsConfig, postHogClient };
 }
 
-describe('AgentGoalBasedFlagService', () => {
+describe('AgentGoalBasedFlagGate', () => {
 	it('returns false for both flags when env vars and PostHog flag are off', async () => {
 		const { service, postHogClient } = setup({ flagValue: false });
 

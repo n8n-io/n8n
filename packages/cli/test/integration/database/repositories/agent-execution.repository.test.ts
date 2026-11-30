@@ -38,7 +38,7 @@ import { createAgent, ensureInstanceAgent } from '@test-integration/db/agents';
 
 import type { AgentUsageTelemetryService } from '@/modules/agents/agent-usage-telemetry.service';
 import type { AgentExecutionMetrics } from '@/modules/agents/agent-execution-metrics';
-import { AgentGoalBasedFlagService } from '@/modules/agents/agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate } from '@/modules/agents/agent-goal-based-flag-gate';
 import type { AgentGoalBasedTelemetryService } from '@/modules/agents/agent-goal-based-telemetry.service';
 import type { PostHogClient, Publisher } from '@n8n/backend-services';
 import type { ExternalHooks } from '@/external-hooks';
@@ -547,7 +547,7 @@ describe('AgentExecutionRepository', () => {
 					Container.get(AgentMessageRepository),
 					Container.get(AgentPlanRepository),
 					mock<AgentFileBridge>(),
-					new AgentGoalBasedFlagService(bgAgentsConfig, mock<PostHogClient>()),
+					new AgentGoalBasedFlagGate(bgAgentsConfig, mock<PostHogClient>()),
 				);
 				const runner = new SubAgentBackgroundRunner(
 					new SubAgentRunner(
@@ -1677,7 +1677,7 @@ describe('AgentExecutionRepository', () => {
 			executionService,
 			mock<AgentBackgroundJobService>(),
 			mock<AgentWakeService>(),
-			new AgentGoalBasedFlagService(new AgentsConfig(), mock<PostHogClient>()),
+			new AgentGoalBasedFlagGate(new AgentsConfig(), mock<PostHogClient>()),
 		);
 		await sweeper.sweep();
 		const recovered = await repository.findOneByOrFail({ id: executionId });

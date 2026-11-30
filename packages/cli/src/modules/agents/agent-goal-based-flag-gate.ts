@@ -14,7 +14,7 @@ export interface AgentGoalBasedFlags {
  * of the instance-level PostHog rollout flag.
  */
 @Service()
-export class AgentGoalBasedFlagService {
+export class AgentGoalBasedFlagGate {
 	constructor(
 		private readonly agentsConfig: AgentsConfig,
 		private readonly postHogClient: PostHogClient,

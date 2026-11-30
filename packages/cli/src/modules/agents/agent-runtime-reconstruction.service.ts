@@ -72,7 +72,7 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { AgentChatAttachmentService } from './agent-chat-attachment.service';
 import type { AgentCredentialProvider } from './agent-credential-provider.contracts';
 import { AgentKnowledgeUsageTracker } from './agent-knowledge-usage-tracker';
-import { AgentGoalBasedFlagService } from './agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate } from './agent-goal-based-flag-gate';
 import type { AgentSandboxPrincipalHash } from './agent-sandbox-principal';
 import {
 	AgentSandboxRuntimeService,
@@ -758,7 +758,7 @@ export class AgentRuntimeReconstructionService {
 		const unavailable = [...(options.unavailableTools ?? [])];
 		const goalBasedFlags =
 			options.runtimeProfile === 'top-level'
-				? await Container.get(AgentGoalBasedFlagService).resolveFlags()
+				? await Container.get(AgentGoalBasedFlagGate).resolveFlags()
 				: { planToolsEnabled: false, backgroundTasksEnabled: false };
 		const backgroundTasksEnabled =
 			options.runtimeProfile === 'top-level' &&

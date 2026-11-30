@@ -4,7 +4,7 @@ import { TelemetryProxy } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 
-import { AgentGoalBasedFlagService } from './agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate } from './agent-goal-based-flag-gate';
 import type { AgentRunTelemetryType } from './agent-telemetry.types';
 import { isFinal, planLeaves, resolveAgentPlan } from './plans/agent-plan-state';
 import { parseStoredAgentPlan } from './plans/agent-plan.schema';
@@ -31,7 +31,7 @@ export interface AgentPlanStopSnapshot {
 export class AgentGoalBasedTelemetryService {
 	constructor(
 		private readonly telemetry: TelemetryProxy,
-		private readonly goalBasedFlags: AgentGoalBasedFlagService,
+		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
 		private readonly plans: AgentPlanRepository,
 		private readonly executions: AgentExecutionRepository,
 		private readonly logger: Logger,

@@ -12,7 +12,7 @@ import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { ExecutionService } from '@/executions/execution.service';
 import type { PostHogClient, Publisher } from '@n8n/backend-services';
 
-import { AgentGoalBasedFlagService } from '../../agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate } from '../../agent-goal-based-flag-gate';
 
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
 import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
@@ -108,7 +108,7 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 
 	const cancellation = mock<AgentExecutionThreadRepository>();
 	const plans = mock<AgentPlanRepository>();
-	const goalBasedFlags = new AgentGoalBasedFlagService(agentsConfig, mock<PostHogClient>());
+	const goalBasedFlags = new AgentGoalBasedFlagGate(agentsConfig, mock<PostHogClient>());
 	const service = new AgentBackgroundJobService(
 		cancellation,
 		jobRepository,

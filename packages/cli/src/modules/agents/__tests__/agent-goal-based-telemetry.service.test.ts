@@ -5,7 +5,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { randomUUID } from 'node:crypto';
 import { mock } from 'vitest-mock-extended';
 
-import type { AgentGoalBasedFlagService } from '../agent-goal-based-flag.service';
+import type { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
 import type { AgentPlan } from '../entities/agent-plan.entity';
 import type { AgentPlanDocument } from '../plans/agent-plan.schema';
@@ -47,7 +47,7 @@ function setup(options: { telemetryEnabled?: boolean; goalBasedEnabled?: boolean
 	const telemetry = mock<TelemetryProxy>();
 	telemetry.isEnabled.mockReturnValue(options.telemetryEnabled ?? true);
 
-	const goalBasedFlags = mock<AgentGoalBasedFlagService>();
+	const goalBasedFlags = mock<AgentGoalBasedFlagGate>();
 	goalBasedFlags.isPlanToolsEnabled.mockResolvedValue(options.goalBasedEnabled ?? false);
 
 	const plans = mock<AgentPlanRepository>();

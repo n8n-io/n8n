@@ -32,7 +32,7 @@ import { redactDeep } from '@n8n/utils/redaction/redact-text';
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
 
-import { AgentGoalBasedFlagService } from './agent-goal-based-flag.service';
+import { AgentGoalBasedFlagGate } from './agent-goal-based-flag-gate';
 import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import { AgentPlanService } from './agent-plan.service';
 import { presentPlan } from './plans/agent-plan-tools';
@@ -88,7 +88,7 @@ export class AgentChatController {
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly chatExecutionService: AgentChatExecutionService,
 		private readonly messageQueue: AgentMessageQueueService,
-		private readonly goalBasedFlags: AgentGoalBasedFlagService,
+		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
 		private readonly chatRelay: AgentChatRelayService,
 		private readonly plans: AgentPlanService,
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
