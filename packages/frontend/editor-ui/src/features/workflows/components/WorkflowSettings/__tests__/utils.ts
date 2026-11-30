@@ -185,3 +185,31 @@ export async function saveSettings(rendered: RenderResult): Promise<void> {
 	await userEvent.click(rendered.getByRole('button', { name: 'Save' }));
 	await flushPromises();
 }
+
+/** The number input inside a timeout unit field. The test id sits on the field root. */
+export function getTimeoutInput(
+	rendered: RenderResult,
+	field: 'hours' | 'minutes' | 'seconds',
+): HTMLInputElement {
+	const input = rendered.getByTestId(`workflow-settings-timeout-${field}`).querySelector('input');
+	if (!(input instanceof HTMLInputElement)) {
+		throw new Error(`Timeout ${field} input not found`);
+	}
+	return input;
+}
+
+/**
+ * Replaces one timeout unit and leaves the field. The number input commits the value on blur.
+ */
+export async function setTimeoutField(
+	rendered: RenderResult,
+	field: 'hours' | 'minutes' | 'seconds',
+	value: string,
+): Promise<void> {
+	const input = getTimeoutInput(rendered, field);
+	await userEvent.clear(input);
+	if (value !== '') {
+		await userEvent.type(input, value);
+	}
+	await userEvent.tab();
+}

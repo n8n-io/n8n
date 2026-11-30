@@ -55,7 +55,7 @@ import { useCollaborationStore } from '@/features/collaboration/collaboration/co
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { getResourcePermissions } from '@n8n/permissions';
-import { useI18n } from '@n8n/i18n';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useDebounce } from '@n8n/composables/useDebounce';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
@@ -204,7 +204,6 @@ const helpTexts = computed(() => ({
 	saveExecutionProgress: i18n.baseText('workflowSettings.helpTexts.saveExecutionProgress'),
 	saveManualExecutions: i18n.baseText('workflowSettings.helpTexts.saveManualExecutions'),
 	executionTimeoutToggle: i18n.baseText('workflowSettings.helpTexts.executionTimeoutToggle'),
-	executionTimeout: i18n.baseText('workflowSettings.helpTexts.executionTimeout'),
 	workflowCallerPolicy: i18n.baseText('workflowSettings.helpTexts.workflowCallerPolicy'),
 	workflowCallerIds: i18n.baseText('workflowSettings.helpTexts.workflowCallerIds'),
 	redactProductionData: i18n.baseText('workflowSettings.helpTexts.redactProductionData'),
@@ -531,8 +530,55 @@ const closeDialog = () => {
 	});
 };
 
-const setTheTimeout = (key: string, value: string) => {
-	const time = value ? parseInt(value, 10) : 0;
+// A cap of 0 or less means the instance sets no maximum.
+const executionTimeoutCapSeconds = computed(() => {
+	const cap = workflowSettings.value.maxExecutionTimeout;
+	if (typeof cap !== 'number' || cap <= 0) return undefined;
+	return cap;
+});
+
+const formatTimeoutPart = (count: number, key: BaseTextKey) => {
+	if (count <= 0) return undefined;
+	return i18n.baseText(key, {
+		adjustToNumber: count,
+		interpolate: { count },
+	});
+};
+
+const formatTimeoutCap = (capSeconds: number) => {
+	const parts = [
+		formatTimeoutPart(Math.floor(capSeconds / 3600), 'workflowSettings.timeoutMaximum.hours'),
+		formatTimeoutPart(
+			Math.floor((capSeconds % 3600) / 60),
+			'workflowSettings.timeoutMaximum.minutes',
+		),
+		formatTimeoutPart(capSeconds % 60, 'workflowSettings.timeoutMaximum.seconds'),
+	].filter((part): part is string => part !== undefined);
+
+	if (parts.length <= 1) return parts[0] ?? '';
+	if (parts.length === 2) {
+		return i18n.baseText('workflowSettings.timeoutMaximum.pair', {
+			interpolate: { first: parts[0], second: parts[1] },
+		});
+	}
+	// This branch is only hours, minutes, and seconds. The separators stay in the translation.
+	return i18n.baseText('workflowSettings.timeoutMaximum.list', {
+		interpolate: { first: parts[0], second: parts[1], third: parts[2] },
+	});
+};
+
+const executionTimeoutTooltip = computed(() => {
+	const description = i18n.baseText('workflowSettings.helpTexts.executionTimeout');
+	const cap = executionTimeoutCapSeconds.value;
+	if (cap === undefined) return description;
+	return i18n.baseText('workflowSettings.helpTexts.executionTimeoutWithMaximum', {
+		interpolate: { description, maximum: formatTimeoutCap(cap) },
+	});
+});
+
+const setTheTimeout = (key: keyof ITimeoutHMS, value: string | number | null | undefined) => {
+	const parsed = typeof value === 'number' ? value : value ? parseInt(value, 10) : 0;
+	const time = Number.isFinite(parsed) ? Math.max(0, Math.trunc(parsed)) : 0;
 
 	timeoutHMS.value = {
 		...timeoutHMS.value,
@@ -826,14 +872,11 @@ const saveSettings = async (): Promise<boolean> => {
 		workflowSettings.value?.maxExecutionTimeout &&
 		data.settings.executionTimeout > workflowSettings.value?.maxExecutionTimeout
 	) {
-		const convertedMaxExecutionTimeout = convertToHMS(workflowSettings.value.maxExecutionTimeout);
 		toast.showError(
 			new Error(
 				i18n.baseText('workflowSettings.showError.saveSettings2.errorMessage', {
 					interpolate: {
-						hours: convertedMaxExecutionTimeout.hours.toString(),
-						minutes: convertedMaxExecutionTimeout.minutes.toString(),
-						seconds: convertedMaxExecutionTimeout.seconds.toString(),
+						maximum: formatTimeoutCap(workflowSettings.value.maxExecutionTimeout),
 					},
 				}),
 			),
@@ -1091,6 +1134,7 @@ onMounted(async () => {
 		workflowSettings.value.credentialResolverId = undefined;
 	}
 
+	// Keep a saved timeout that is above the instance cap. Save reports that value.
 	timeoutHMS.value = convertToHMS(workflowSettingsData.executionTimeout);
 	isLoading.value = false;
 
@@ -1827,45 +1871,59 @@ onBeforeUnmount(() => {
 							{{ i18n.baseText('workflowSettings.timeoutAfter') }}
 							<N8nTooltip placement="top">
 								<template #content>
-									<div v-text="helpTexts.executionTimeout"></div>
+									<div v-text="executionTimeoutTooltip"></div>
 								</template>
 								<N8nIcon icon="circle-help" />
 							</N8nTooltip>
 						</ElCol>
-						<ElCol :span="4">
-							<N8nInput
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:model-value="timeoutHMS.hours"
-								:min="0"
-								data-test-id="workflow-settings-timeout-hours"
-								@update:model-value="(value: string) => setTheTimeout('hours', value)"
-							>
-								<template #append>{{ i18n.baseText('workflowSettings.hours') }}</template>
-							</N8nInput>
-						</ElCol>
-						<ElCol :span="4" :class="$style['timeout-input']">
-							<N8nInput
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:model-value="timeoutHMS.minutes"
-								:min="0"
-								data-test-id="workflow-settings-timeout-minutes"
-								:max="60"
-								@update:model-value="(value: string) => setTheTimeout('minutes', value)"
-							>
-								<template #append>{{ i18n.baseText('workflowSettings.minutes') }}</template>
-							</N8nInput>
-						</ElCol>
-						<ElCol :span="4" :class="$style['timeout-input']">
-							<N8nInput
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:model-value="timeoutHMS.seconds"
-								:min="0"
-								data-test-id="workflow-settings-timeout-seconds"
-								:max="60"
-								@update:model-value="(value: string) => setTheTimeout('seconds', value)"
-							>
-								<template #append>{{ i18n.baseText('workflowSettings.seconds') }}</template>
-							</N8nInput>
+						<ElCol :span="14">
+							<div :class="$style.timeoutFields">
+								<label :class="$style.timeoutField" for="workflow-settings-timeout-hours">
+									<N8nText tag="span" size="small" color="text-light">
+										{{ i18n.baseText('workflowSettings.hours') }}
+									</N8nText>
+									<N8nInputNumber
+										id="workflow-settings-timeout-hours"
+										data-test-id="workflow-settings-timeout-hours"
+										:class="$style.timeoutNumber"
+										size="medium"
+										:disabled="readOnlyEnv || !workflowPermissions.update"
+										:model-value="timeoutHMS.hours"
+										:min="0"
+										@update:model-value="(value) => setTheTimeout('hours', value)"
+									/>
+								</label>
+								<label :class="$style.timeoutField" for="workflow-settings-timeout-minutes">
+									<N8nText tag="span" size="small" color="text-light">
+										{{ i18n.baseText('workflowSettings.minutes') }}
+									</N8nText>
+									<N8nInputNumber
+										id="workflow-settings-timeout-minutes"
+										data-test-id="workflow-settings-timeout-minutes"
+										:class="$style.timeoutNumber"
+										size="medium"
+										:disabled="readOnlyEnv || !workflowPermissions.update"
+										:model-value="timeoutHMS.minutes"
+										:min="0"
+										@update:model-value="(value) => setTheTimeout('minutes', value)"
+									/>
+								</label>
+								<label :class="$style.timeoutField" for="workflow-settings-timeout-seconds">
+									<N8nText tag="span" size="small" color="text-light">
+										{{ i18n.baseText('workflowSettings.seconds') }}
+									</N8nText>
+									<N8nInputNumber
+										id="workflow-settings-timeout-seconds"
+										data-test-id="workflow-settings-timeout-seconds"
+										:class="$style.timeoutNumber"
+										size="medium"
+										:disabled="readOnlyEnv || !workflowPermissions.update"
+										:model-value="timeoutHMS.seconds"
+										:min="0"
+										@update:model-value="(value) => setTheTimeout('seconds', value)"
+									/>
+								</label>
+							</div>
 						</ElCol>
 					</ElRow>
 				</div>
@@ -2125,8 +2183,25 @@ onBeforeUnmount(() => {
 	cursor: pointer;
 }
 
-.timeout-input {
-	margin-left: var(--spacing--3xs);
+.timeoutFields {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--spacing--2xs);
+	width: 100%;
+}
+
+.timeoutField {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--spacing--4xs);
+	min-width: var(--spacing--4xl);
+}
+
+.timeoutNumber {
+	width: 100%;
 }
 
 @container (max-width: #{$breakpoint-2xs}) {
@@ -2157,10 +2232,6 @@ onBeforeUnmount(() => {
 		.dynamic-credentials-hint > :global(.el-col:first-child) {
 			display: none;
 		}
-	}
-
-	.timeout-input {
-		margin-left: 0;
 	}
 }
 
