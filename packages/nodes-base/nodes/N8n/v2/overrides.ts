@@ -110,6 +110,7 @@ export const overrides = {
 	getOtelSettings: { exclude: 'Not reviewed yet' },
 	getProjectUsers: { exclude: 'Not reviewed yet' },
 	getProjects: { exclude: 'Not reviewed yet' },
+	getPromoteCheck: { exclude: 'Not reviewed yet' },
 	getPromotionChangeDetails: { exclude: 'Not reviewed yet' },
 	getPromotionChanges: { exclude: 'Not reviewed yet' },
 	getPromotionEnvironment: { exclude: 'Not reviewed yet' },
