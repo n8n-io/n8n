@@ -704,5 +704,63 @@ describe('EngineLifecycleEventPushRelay', () => {
 
 			expect(emitted).toEqual(['token=[REDACTED]']);
 		});
+
+		it('fails closed in manual mode when securityContext enforces manual redaction', () => {
+			registry.register('exec-manual-redacted', {
+				pushRef: PUSH_REF,
+				workflowId: 'wf-1',
+				mode: 'manual',
+				securityContext: Object.freeze({
+					actor: Object.freeze({ kind: 'user' as const, id: 'user-1' }),
+					authMethod: 'session' as const,
+					projectId: 'proj-1',
+					redactionFloor: Object.freeze({
+						version: 2 as const,
+						production: true,
+						manual: true,
+						source: 'instance' as const,
+					}),
+					trustSource: 'local' as const,
+				}),
+				start: {
+					mode: 'manual',
+					workflowName: 'Secret Manual Flow',
+					flattedRunData: JSON.stringify({ secret: 'TOP-SECRET-RUN-DATA' }),
+				},
+			});
+
+			relay.relay([
+				{
+					type: 'execution:started',
+					executionId: 'exec-manual-redacted',
+					workflowId: 'wf-1',
+					mode: 'manual',
+					hostMode: 'manual',
+					at: '2026-08-25T10:00:00.000Z',
+				},
+				{
+					...stepCompleted,
+					executionId: 'exec-manual-redacted',
+					outputs: [[{ json: { apiKey: 'sk-live-secret-manual-leak-9999' } }]],
+				},
+			]);
+
+			const leakedChunks: string[] = [];
+			relay.relayStreamChunk(
+				{
+					executionId: 'exec-manual-redacted',
+					stepId: 'step-1',
+					nodeName: 'AgentNode',
+					chunk: 'Bearer super-secret-stream-token',
+				},
+				(chunk) => leakedChunks.push(chunk),
+			);
+
+			const allSent = JSON.stringify(vi.mocked(push.send).mock.calls);
+			expect(allSent).not.toContain('TOP-SECRET-RUN-DATA');
+			expect(allSent).not.toContain('sk-live-secret-manual-leak-9999');
+			expect(sentOfType('nodeExecuteAfterData')).toHaveLength(0);
+			expect(leakedChunks).toHaveLength(0);
+		});
 	});
 });

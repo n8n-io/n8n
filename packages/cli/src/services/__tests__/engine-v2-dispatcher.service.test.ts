@@ -21,6 +21,7 @@ import type { CredentialsPermissionChecker } from '@/executions/pre-execution-ch
 import type { PublicExecutionAdmissionHooksService } from '@/hooks-api/v2/public-execution-admission-hooks.service';
 import type { ResumableExecution } from '@/interfaces';
 import { EngineV2LifecycleSubscriptions } from '@/modules/engine-v2/lifecycle-events/engine-lifecycle-event-subscriptions';
+import type { ExecutionSecurityContextFactory } from '@/modules/security-context/execution-security-context.factory';
 import {
 	EngineDidNotAdmitError,
 	type EngineDataPlaneProxyService,
@@ -141,6 +142,7 @@ describe('EngineV2Dispatcher', () => {
 	const pushRegistry = mock<EngineV2PushRegistry>();
 	const payloadFiles = mock<EngineV2PayloadFiles>();
 	const manualRunPlanner = mock<EngineV2ManualRunPlanner>();
+	const securityContextFactory = mock<ExecutionSecurityContextFactory>();
 	const admissionHooks = mock<PublicExecutionAdmissionHooksService>();
 	const lifecycleSubscriptions = mockInstance(EngineV2LifecycleSubscriptions);
 
@@ -155,12 +157,35 @@ describe('EngineV2Dispatcher', () => {
 		payloadFiles.discard.mockResolvedValue(undefined);
 		manualRunPlanner.applies.mockReturnValue(false);
 		admissionHooks.runPreExecute.mockResolvedValue({ action: 'allow' });
+		securityContextFactory.createForAdmission.mockImplementation(async (input) =>
+			Object.freeze({
+				actor: Object.freeze({ ...input.actor }),
+				authMethod: input.authMethod,
+				projectId: 'proj-resolved',
+				redactionFloor: Object.freeze({
+					version: 2 as const,
+					production: false,
+					manual: false,
+					source: 'workflow' as const,
+				}),
+				trustSource: input.trustSource ?? 'local',
+			}),
+		);
+		securityContextFactory.toCallerContext.mockImplementation((securityContext, hostMode) =>
+			Object.freeze({
+				...(securityContext.actor.kind === 'user' ? { userId: securityContext.actor.id } : {}),
+				projectId: securityContext.projectId,
+				hostMode,
+				securityContext,
+			}),
+		);
 		dispatcher = new EngineV2Dispatcher(
 			proxy,
 			credentialsPermissionChecker,
 			pushRegistry,
 			payloadFiles,
 			manualRunPlanner,
+			securityContextFactory,
 			admissionHooks,
 		);
 	});
@@ -331,12 +356,27 @@ describe('EngineV2Dispatcher', () => {
 			expect(document).not.toHaveProperty('pinData');
 		});
 
-		it('passes the v1 mode and the caller to the data plane', async () => {
+		it('passes the v1 mode and sealed caller security context to the data plane', async () => {
 			await dispatcher.start(runData({ userId: 'user-1', projectId: 'project-1' }));
 
+			expect(securityContextFactory.createForAdmission).toHaveBeenCalledWith(
+				expect.objectContaining({
+					actor: { kind: 'user', id: 'user-1' },
+					authMethod: 'session',
+					trustSource: 'local',
+				}),
+			);
 			expect(proxy.startExecution).toHaveBeenCalledWith(
 				expect.objectContaining({
-					callerContext: { hostMode: 'manual', userId: 'user-1', projectId: 'project-1' },
+					callerContext: expect.objectContaining({
+						hostMode: 'manual',
+						userId: 'user-1',
+						projectId: 'proj-resolved',
+						securityContext: expect.objectContaining({
+							projectId: 'proj-resolved',
+							actor: { kind: 'user', id: 'user-1' },
+						}),
+					}),
 				}),
 			);
 		});
@@ -897,8 +937,8 @@ describe('EngineV2Dispatcher', () => {
 						// A full run starts from no run data.
 						start: { mode: 'manual', flattedRunData: stringify({}), workflowName: 'My workflow' },
 						securityContext: expect.objectContaining({
+							projectId: 'proj-resolved',
 							trustSource: 'local',
-							redactionFloor: { policy: 'non-manual', enforcedByLicense: false },
 						}),
 					}),
 				);

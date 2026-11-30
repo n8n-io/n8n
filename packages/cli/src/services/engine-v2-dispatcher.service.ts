@@ -10,11 +10,14 @@ import {
 } from '@n8n/errors';
 import { stringify } from 'flatted';
 import type {
+	AuthMethod,
+	ExecutionSecurityContext,
 	INode,
 	INodeExecutionData,
 	IPinData,
 	IWorkflowBase,
 	IWorkflowExecutionDataProcess,
+	PrincipalRef,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
 import { classifyTriggerIdentity, isTriggerNodeType } from 'n8n-workflow';
@@ -29,6 +32,7 @@ import {
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import { PublicExecutionAdmissionHooksService } from '@/hooks-api/v2/public-execution-admission-hooks.service';
 import type { ResumableExecution } from '@/interfaces';
+import { ExecutionSecurityContextFactory } from '@/modules/security-context/execution-security-context.factory';
 import {
 	EngineDataPlaneProxyService,
 	isStartRefusedBeforeSave,
@@ -94,6 +98,7 @@ export class EngineV2Dispatcher {
 		private readonly pushRegistry: EngineV2PushRegistry,
 		private readonly payloadFiles: EngineV2PayloadFiles,
 		private readonly manualRunPlanner: EngineV2ManualRunPlanner,
+		private readonly securityContextFactory: ExecutionSecurityContextFactory,
 		private readonly admissionHooks?: PublicExecutionAdmissionHooksService,
 	) {}
 
@@ -245,6 +250,18 @@ export class EngineV2Dispatcher {
 
 		await this.credentialsPermissionChecker.check(workflowData.id, workflowData.nodes, data.userId);
 
+		const actor: PrincipalRef =
+			typeof data.userId === 'string' && data.userId.trim().length > 0
+				? { kind: 'user', id: data.userId.trim() }
+				: { kind: 'service', id: `trigger:${data.executionMode}` };
+		const authMethod: AuthMethod = data.executionMode === 'manual' ? 'session' : 'system';
+		const securityContext = await this.securityContextFactory.createForAdmission({
+			workflow: workflowData,
+			actor,
+			authMethod,
+			trustSource: 'local',
+		});
+
 		// A planned run may root at a non-trigger: v1 starts from the nearest node
 		// with run data when no trigger has any, and the plan supplies its outputs.
 		const payload = await toEngineWorkflowPayload({
@@ -261,8 +278,8 @@ export class EngineV2Dispatcher {
 		// A caller that minted the id is waiting on that exact run.
 		assert(isExecutionIdV2(executionId), 'Engine v2 was given an id it cannot run');
 
-		const securityContext = this.buildSecurityContext(data);
-		await this.enforceAdmissionHooks(executionId, data, securityContext);
+		const hooksSecurityContext = this.toHooksSecurityContext(securityContext, data);
+		await this.enforceAdmissionHooks(executionId, data, hooksSecurityContext);
 
 		// A trigger node stored its files before the id existed. They move under the
 		// run here, so the data plane reads them where every other file of the run is.
@@ -280,12 +297,11 @@ export class EngineV2Dispatcher {
 				// The engine keeps only a coarse manual/production distinction. The exact
 				// host mode is carried in callerContext for reads and lifecycle events.
 				mode: data.executionMode === 'manual' ? 'manual' : 'production',
-				// The step executor needs the v1 mode and the caller to resolve credentials.
-				callerContext: {
-					hostMode: data.executionMode,
-					userId: data.userId,
-					projectId: data.projectId,
-				},
+				// The step executor needs the v1 mode and sealed security context to resolve credentials.
+				callerContext: this.securityContextFactory.toCallerContext(
+					securityContext,
+					data.executionMode,
+				),
 				responseExpectation: toResponseExpectation(data.engineV2Response?.responseMode),
 				// Only a run with a push ref has an editor session to relay events to.
 				lifecycleEventSubscription: data.pushRef ? { kind: 'all' } : undefined,
@@ -293,20 +309,43 @@ export class EngineV2Dispatcher {
 		};
 	}
 
-	private buildSecurityContext(data: IWorkflowExecutionDataProcess): ExecutionSecurityContextV2 {
-		const isManual = data.executionMode === 'manual';
+	private toHooksSecurityContext(
+		securityContext: ExecutionSecurityContext,
+		data: IWorkflowExecutionDataProcess,
+	): ExecutionSecurityContextV2 {
+		const actorType =
+			securityContext.actor.kind === 'user'
+				? 'person'
+				: securityContext.actor.kind === 'agent'
+					? 'agent'
+					: 'service';
+		const authMethodMap: Record<AuthMethod, ExecutionSecurityContextV2['authMethod']> = {
+			session: 'session-cookie',
+			oauth2: 'oauth',
+			'api-key': 'api-key',
+			'service-account': 'internal-sts',
+			'trusted-source': 'internal-sts',
+			'external-broker': 'oauth',
+			system: data.userId ? 'session-cookie' : 'anonymous',
+		};
+		const floor = securityContext.redactionFloor;
+		const policy: ExecutionSecurityContextV2['redactionFloor']['policy'] = floor.manual
+			? 'all'
+			: floor.production
+				? 'non-manual'
+				: 'none';
 		return {
 			actor: {
-				id: data.userId ?? 'anonymous',
-				type: data.userId ? 'person' : 'service',
+				id: securityContext.actor.id,
+				type: actorType,
 			},
-			authMethod: data.userId ? 'session-cookie' : 'anonymous',
-			projectId: data.projectId ?? '',
+			authMethod: authMethodMap[securityContext.authMethod],
+			projectId: securityContext.projectId,
 			redactionFloor: {
-				policy: isManual ? 'non-manual' : 'all',
-				enforcedByLicense: false,
+				policy,
+				enforcedByLicense: floor.source === 'instance',
 			},
-			trustSource: 'local',
+			trustSource: securityContext.trustSource,
 		};
 	}
 
@@ -344,7 +383,7 @@ export class EngineV2Dispatcher {
 		data: IWorkflowExecutionDataProcess,
 		trigger: FiredTrigger,
 		plan?: ManualRunPlan,
-		securityContext?: ExecutionSecurityContextV2,
+		securityContext?: ExecutionSecurityContext,
 	): void {
 		const { pushRef, workflowData } = data;
 		// No push ref means nothing is watching this run.

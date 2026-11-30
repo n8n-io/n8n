@@ -42,7 +42,7 @@ export class EngineV2PushRegistry {
 				init.trigger,
 				init.userId,
 				init.start,
-				init.mode,
+				init.mode ?? init.start?.mode,
 				init.securityContext,
 				init.workflowSettings,
 				init.workflowNodes,

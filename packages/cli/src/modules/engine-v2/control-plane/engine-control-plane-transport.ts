@@ -1,7 +1,7 @@
 import type { HttpRequestClient } from '@n8n/backend-network';
 import { EngineConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
-import type { ActionScope } from '@n8n/engine';
+import type { ActionScope, ActionTokenBinding } from '@n8n/engine';
 import { mintActionToken } from '@n8n/engine';
 
 import { EngineMtls } from '../engine-mtls';
@@ -21,7 +21,7 @@ export class EngineControlPlaneTransport {
 	) {}
 
 	/** Returns a client that sends a fresh action token with `scope` on every request. */
-	forScope(scope: ActionScope): HttpRequestClient {
+	forScope(scope: ActionScope, binding?: ActionTokenBinding): HttpRequestClient {
 		return this.mtls.requests({
 			// Fixed, n8n-controlled host.
 			useDefaultSsrfPolicy: 'unsafe',
@@ -31,7 +31,9 @@ export class EngineControlPlaneTransport {
 				`http://127.0.0.1:${this.engineConfig.controlPlanePort}`,
 			// A factory: each request needs a fresh token, and the secret is set later.
 			headers: () => ({
-				authorization: `Bearer ${mintActionToken(this.engineConfig.authSecret, scope)}`,
+				authorization: `Bearer ${mintActionToken(this.engineConfig.authSecret, scope, binding)}`,
+				...(binding?.executionId ? { 'x-n8n-execution-id': binding.executionId } : {}),
+				...(binding?.projectId ? { 'x-n8n-project-id': binding.projectId } : {}),
 			}),
 		});
 	}

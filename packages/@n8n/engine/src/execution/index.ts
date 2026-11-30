@@ -6,6 +6,16 @@ export type {
 	StartExecutionRequest,
 	StartExecutionResult,
 } from './start-execution.service';
+export { deriveChildSecurityContext, isExecutionSecurityContext } from './security-context.types';
+export type {
+	AuthMethod,
+	ChildSecurityContextInput,
+	ExecutionSecurityContext,
+	PrincipalKind,
+	PrincipalRef,
+	RedactionPolicyRef,
+	TrustSource,
+} from './security-context.types';
 export { stepKeyId } from './execution.types';
 export type {
 	CallerContext,

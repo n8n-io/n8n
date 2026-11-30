@@ -1,8 +1,15 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import type { LifecycleEvent, StepError } from '@n8n/engine';
+import type { ExecutionSecurityContextV2 } from '@n8n/hooks-api';
 import { fromStepInputs, fromV1ErrorDetails } from '@n8n/node-engine-compatibility';
-import type { ExecutionStatus, INodeExecutionData, ITaskData } from 'n8n-workflow';
+import {
+	requiresRedactionForMode,
+	type ExecutionStatus,
+	type INodeExecutionData,
+	type ITaskData,
+	type WorkflowExecuteMode,
+} from 'n8n-workflow';
 
 import { Push } from '@/push';
 import { PublicExecutionPushHooksService } from '@/hooks-api/v2/public-execution-push-hooks.service';
@@ -10,6 +17,14 @@ import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service
 import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
 import { EngineV2StepRun } from '@/services/engine-v2-push-session';
 import { getItemCountByConnectionType } from '@/utils/get-item-count-by-connection-type';
+
+export interface StreamChunkRelayEvent {
+	readonly executionId: string;
+	readonly stepId: string;
+	readonly nodeName: string;
+	readonly round?: number;
+	readonly chunk: string;
+}
 
 /** A lifecycle event scoped to one step. */
 type StepUpdate = Extract<LifecycleEvent, { stepId: string }>;
@@ -68,20 +83,14 @@ export class EngineLifecycleEventPushRelay {
 	 * on the session's serialized `relayQueue`. Never persisted to Postgres.
 	 */
 	relayStreamChunk(
-		event: {
-			executionId: string;
-			stepId: string;
-			nodeName: string;
-			round?: number;
-			chunk: string;
-		},
+		event: StreamChunkRelayEvent,
 		onFilteredChunk: (filteredChunk: string, session: EngineV2PushSession) => void,
 	): void {
 		const session = this.registry.get(event.executionId);
 		if (!session) return;
 
 		if (!this.pushHooks.hasStreamChunkHandlers) {
-			if (session.mode !== 'manual') return;
+			if (session.mode !== 'manual' || this.shouldFailClosedWithoutPushHandlers(session)) return;
 			if (session.pendingAsyncTasks === 0) {
 				onFilteredChunk(event.chunk, session);
 				return;
@@ -103,7 +112,7 @@ export class EngineLifecycleEventPushRelay {
 					nodeName: event.nodeName,
 					round: event.round,
 					viewerUserId: session.userId,
-					securityContext: session.securityContext,
+					securityContext: session.securityContext as ExecutionSecurityContextV2 | undefined,
 				},
 				event.chunk,
 			);
@@ -111,6 +120,21 @@ export class EngineLifecycleEventPushRelay {
 			if (decision.action === 'drop') return;
 			onFilteredChunk(decision.chunk, session);
 		});
+	}
+
+	/**
+	 * Fails closed whenever the session's sealed `securityContext` requires
+	 * redaction for the effective mode — including `manual` runs when
+	 * `redactionFloor.manual === true`, `enforcedByLicense: true`, `policy: 'all'`,
+	 * or a non-off Track 4 `policyId` is active.
+	 */
+	shouldFailClosedWithoutPushHandlers(
+		session: EngineV2PushSession,
+		mode?: WorkflowExecuteMode,
+	): boolean {
+		const effectiveMode = mode ?? session.start?.mode ?? session.mode ?? 'trigger';
+		if (!session.securityContext) return false;
+		return requiresRedactionForMode(session.securityContext, effectiveMode);
 	}
 
 	private relayOne(update: LifecycleEvent, session: EngineV2PushSession): void {
@@ -157,7 +181,8 @@ export class EngineLifecycleEventPushRelay {
 		if (start) {
 			const withholdRunData =
 				this.pushHooks.hasNodeAfterHandlers ||
-				(session.mode !== undefined && session.mode !== 'manual');
+				(session.mode !== undefined && session.mode !== 'manual') ||
+				this.shouldFailClosedWithoutPushHandlers(session, start.mode);
 			this.push.send(
 				{
 					type: 'executionStarted',
@@ -355,7 +380,8 @@ export class EngineLifecycleEventPushRelay {
 		const sequenceNumber = session.sequenceNumber++;
 
 		if (!this.pushHooks.hasNodeAfterHandlers) {
-			const failClosed = session.mode !== 'manual';
+			const failClosed =
+				session.mode !== 'manual' || this.shouldFailClosedWithoutPushHandlers(session);
 			const effectiveTaskData = failClosed
 				? (this.pushHooks.stripTaskData(
 						taskData as unknown as Record<string, unknown>,
@@ -400,7 +426,7 @@ export class EngineLifecycleEventPushRelay {
 					nodeName,
 					stepKind: 'graph',
 					viewerUserId: session.userId,
-					securityContext: session.securityContext,
+					securityContext: session.securityContext as ExecutionSecurityContextV2 | undefined,
 					workflowSettings: session.workflowSettings,
 					workflowNodes: session.workflowNodes,
 				},

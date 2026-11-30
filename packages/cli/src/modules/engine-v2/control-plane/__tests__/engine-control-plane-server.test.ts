@@ -182,6 +182,35 @@ describe('EngineControlPlaneServer', () => {
 			expect(response.body).toEqual({ code: 401, message: 'Unauthenticated' });
 			expect(credentialsController.resolveCredential).not.toHaveBeenCalled();
 		});
+
+		it('rejects a bound token on a mismatched execution/project body even without binding headers', async () => {
+			const tokenForA = mintActionToken(authSecret, 'credentials:read', {
+				executionId: 'exec-A',
+				projectId: 'proj-A',
+			});
+
+			const mismatch = await postResolve(
+				{
+					credential: { id: 'cred-1' },
+					execution: { executionId: 'exec-B', workflowId: 'wf-1', mode: 'webhook' },
+					context: { projectId: 'proj-B', userId: 'u-1' },
+				},
+				tokenForA,
+			);
+			expect(mismatch.status).toBe(401);
+			expect(credentialsController.resolveCredential).not.toHaveBeenCalled();
+
+			const match = await postResolve(
+				{
+					credential: { id: 'cred-1' },
+					execution: { executionId: 'exec-A', workflowId: 'wf-1', mode: 'webhook' },
+					context: { projectId: 'proj-A', userId: 'u-1' },
+				},
+				tokenForA,
+			);
+			expect(match.status).toBe(200);
+			expect(credentialsController.resolveCredential).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	describe('data table call route', () => {
@@ -255,7 +284,9 @@ describe('EngineControlPlaneServer', () => {
 		});
 
 		it('hands an authenticated request with its parsed body to the controller', async () => {
-			const response = await postResolve(mintActionToken(authSecret, 'workflows:resolve'));
+			const response = await postResolve(
+				mintActionToken(authSecret, 'workflows:resolve', { executionId: body.executionId }),
+			);
 
 			expect(response.status).toBe(200);
 			expect(workflowResolveController.resolveWorkflow).toHaveBeenCalledExactlyOnceWith(

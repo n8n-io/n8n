@@ -166,4 +166,51 @@ describe('verifyActionToken', () => {
 	it('rejects a non-JWT string', () => {
 		expect(() => verify('not-a-jwt')).toThrow(InvalidActionTokenError);
 	});
+
+	it('accepts a token whose executionId and projectId match expectedBinding', () => {
+		const token = mintActionToken(secret, 'credentials:read', {
+			executionId: 'exec-123',
+			projectId: 'proj-abc',
+		});
+
+		expect(() =>
+			verifyActionToken(secret, token, 'credentials:read', {
+				executionId: 'exec-123',
+				projectId: 'proj-abc',
+			}),
+		).not.toThrow();
+	});
+
+	it('rejects a token when executionId or projectId binding does not match', () => {
+		const token = mintActionToken(secret, 'credentials:read', {
+			executionId: 'exec-123',
+			projectId: 'proj-abc',
+		});
+
+		expect(() =>
+			verifyActionToken(secret, token, 'credentials:read', {
+				executionId: 'exec-999',
+				projectId: 'proj-abc',
+			}),
+		).toThrow(InvalidActionTokenError);
+
+		expect(() =>
+			verifyActionToken(secret, token, 'credentials:read', {
+				executionId: 'exec-123',
+				projectId: 'proj-other',
+			}),
+		).toThrow(InvalidActionTokenError);
+
+		const unboundToken = mintActionToken(secret, 'credentials:read');
+		expect(() =>
+			verifyActionToken(secret, unboundToken, 'credentials:read', {
+				executionId: 'exec-123',
+			}),
+		).toThrow(InvalidActionTokenError);
+
+		// A bound token must fail closed when expectedBinding is omitted.
+		expect(() => verifyActionToken(secret, token, 'credentials:read')).toThrow(
+			InvalidActionTokenError,
+		);
+	});
 });

@@ -1,4 +1,3 @@
-import type { HttpRequestClient } from '@n8n/backend-network';
 import { Logger } from '@n8n/backend-common';
 import { EngineConfig, ExecutionsConfig, PrometheusMetricsConfig } from '@n8n/config';
 import { readPoolStats } from '@n8n/db';
@@ -83,9 +82,6 @@ export class EngineV2Runtime {
 	 */
 	private stopping?: AbortController;
 
-	/** Sends the data table operations of every step to the control plane. */
-	private readonly dataTablesHttp: HttpRequestClient;
-
 	constructor(
 		private readonly engineConfig: EngineConfig,
 		private readonly executionsConfig: ExecutionsConfig,
@@ -93,7 +89,7 @@ export class EngineV2Runtime {
 		private readonly nodeTypes: NodeTypesProxy,
 		private readonly logger: Logger,
 		private readonly credentialsClient: EngineCredentialsClient,
-		transport: EngineControlPlaneTransport,
+		private readonly transport: EngineControlPlaneTransport,
 		private readonly workflowResolveClient: EngineWorkflowResolveClient,
 		private readonly credentialsHelper: CredentialsHelper,
 		private readonly credentialTypes: CredentialTypes,
@@ -102,7 +98,6 @@ export class EngineV2Runtime {
 		private readonly metricsConfig: PrometheusMetricsConfig,
 	) {
 		this.logger = this.logger.scoped('engine-v2');
-		this.dataTablesHttp = transport.forScope('data-tables:use');
 	}
 
 	async init(options: EngineV2RuntimeOptions): Promise<void> {
@@ -244,8 +239,12 @@ export class EngineV2Runtime {
 			context,
 			stopping.signal,
 		);
+		const dataTablesHttp = this.transport.forScope('data-tables:use', {
+			executionId: context.executionId,
+			...(context.projectId ? { projectId: context.projectId } : {}),
+		});
 		const dataTableProxyProvider = new RemoteDataTableProxyProvider(
-			this.dataTablesHttp,
+			dataTablesHttp,
 			context,
 			stopping.signal,
 		);

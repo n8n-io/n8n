@@ -1,5 +1,6 @@
 import type { ExecutionSecurityContextV2, LivePushWorkflowNodeV2 } from '@n8n/hooks-api';
 import type {
+	ExecutionSecurityContext,
 	INodeExecutionData,
 	WorkflowExecuteMode,
 	WorkflowExecutionSource,
@@ -67,7 +68,7 @@ export class EngineV2PushSession {
 		/** Host execution mode, kept after `start` is cleared for push hooks. */
 		readonly mode: WorkflowExecuteMode = start?.mode ?? 'manual',
 		/** Sealed execution security context propagated from admission. */
-		readonly securityContext?: ExecutionSecurityContextV2,
+		readonly securityContext?: ExecutionSecurityContext | ExecutionSecurityContextV2,
 		/** Workflow settings needed by Control Plane push hooks (e.g. redaction policy). */
 		readonly workflowSettings?: Record<string, unknown>,
 		/** Workflow node metadata needed by Control Plane push hooks. */
