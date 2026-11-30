@@ -14,6 +14,7 @@ import {
 	gmailDirectExtendMockServer,
 	githubUsesCredentialsMockServer,
 	notionMockServer,
+	readWebPageAiGatewayActionMockServer,
 	slackExtendingMockServer,
 } from '../registry/mock-servers';
 
@@ -865,6 +866,36 @@ describe('Gateway credits MCP server', () => {
 			hidden: true,
 			properties: [],
 		});
+	});
+});
+
+describe('Gateway credits action', () => {
+	// A search for the task ("web scraping") must find the action, not only its title.
+	it('adds its tags to the search alias, as words', () => {
+		const node = serverToNodeDescription(
+			readWebPageAiGatewayActionMockServer,
+			deepCopy(baseDescription),
+			isKnownCredentialType,
+		);
+
+		expect(node?.codex?.alias).toEqual([
+			'MCP',
+			'Model Context Protocol',
+			'Read web page',
+			'Read web page MCP',
+			'web scraping',
+			'read page',
+		]);
+	});
+
+	it('leaves the alias of a vendor AI Gateway server unchanged', () => {
+		const node = serverToNodeDescription(
+			{ ...firecrawlAiGatewayMockServer, tags: ['web-scraping'] },
+			deepCopy(baseDescription),
+			isKnownCredentialType,
+		);
+
+		expect(node?.codex?.alias).not.toContain('web scraping');
 	});
 });
 

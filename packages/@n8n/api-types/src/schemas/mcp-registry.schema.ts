@@ -43,6 +43,8 @@ export interface McpRegistryServerResponse {
 	isOfficial: boolean;
 	status: McpRegistryServerStatus;
 	tags?: string[];
+	/** Set for an AI Gateway action: a server built for one task, shown apart from other servers. */
+	aiGatewayKind?: 'action';
 }
 
 export const mcpRegistryDiscoveryRequestSchema = z

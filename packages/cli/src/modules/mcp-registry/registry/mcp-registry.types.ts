@@ -133,6 +133,8 @@ const mcpRegistryServerBaseSchema = z.object({
 	origin: z.literal('registry'),
 	status: z.enum(serverStatuses),
 	requiredCapabilities: optionalField(z.array(z.string())),
+	// Set on an AI Gateway row for a server built for one task (an action).
+	aiGatewayKind: optionalField(z.literal('action')),
 	// The API returns either a bare array or a `{ data }` envelope, and omits
 	// `data` entirely when there are no tags. Anything stricter drops the whole
 	// server over optional metadata.
@@ -180,6 +182,13 @@ export type McpRegistryToolAnnotations = NonNullable<McpRegistryTool['annotation
 /** Whether a row comes from the AI Gateway, not from the MCP registry. */
 export function isAiGatewayMcpServer(server: Pick<McpRegistryServer, 'authType'>): boolean {
 	return server.authType === AI_GATEWAY_MANAGED_AUTH_TYPE;
+}
+
+/** Whether a row is an AI Gateway action: a server built for one task, never paired. */
+export function isAiGatewayAction(
+	server: Pick<McpRegistryServer, 'authType' | 'aiGatewayKind'>,
+): boolean {
+	return isAiGatewayMcpServer(server) && server.aiGatewayKind === 'action';
 }
 
 export function parseMcpRegistryServer(value: unknown): McpRegistryServer | null {

@@ -5,6 +5,9 @@ import { Z } from '../../zod-class';
 const aiGatewayMcpServerShape = {
 	// Also the path segment in `/v1/gateway/mcp/<slug>`.
 	slug: z.string(),
+	// `action` for a server built for one task. Any string is accepted, so a kind
+	// that a newer AI Gateway adds does not fail the whole list.
+	kind: z.string().optional(),
 	name: z.string(),
 	title: z.string(),
 	description: z.string(),

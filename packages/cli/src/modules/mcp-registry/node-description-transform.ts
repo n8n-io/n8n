@@ -18,6 +18,7 @@ import {
 } from './mcp-registry-connection';
 import {
 	AI_GATEWAY_MANAGED_AUTH_TYPE,
+	isAiGatewayAction,
 	mcpRegistryExtendsCredentialSchema,
 	mcpRegistryUsesCredentialsSchema,
 	type McpRegistryAiGatewayPair,
@@ -450,6 +451,11 @@ export function serverToNodeDescription(
 	description.credentials = credentials;
 	if (description.codex) {
 		description.codex.alias?.push(server.title, displayName);
+		// An action is named after a task, so its tags ("web-scraping") are the words
+		// a user searches for. Other rows keep their alias.
+		if (isAiGatewayAction(server)) {
+			description.codex.alias?.push(...(server.tags ?? []).map((tag) => tag.replaceAll('-', ' ')));
+		}
 		if (server.websiteUrl) {
 			description.codex.resources = { primaryDocumentation: [{ url: server.websiteUrl }] };
 		}

@@ -31,6 +31,7 @@ export type McpRegistryServerData = {
 	websiteUrl?: string;
 	tags?: string[];
 	requiredCapabilities?: string[];
+	aiGatewayKind?: 'action';
 	extendsCredential?: {
 		extends: string;
 		authUrl?: string | null;
