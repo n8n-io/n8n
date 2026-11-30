@@ -161,7 +161,7 @@ describe('LeaseSessionRepository', () => {
 		});
 	});
 
-	describe('countLive', () => {
+	describe('countUnexpired', () => {
 		const expire = async (id: string) =>
 			await Container.get(DataSource)
 				.getRepository(LeaseSession)
@@ -179,7 +179,7 @@ describe('LeaseSessionRepository', () => {
 			await repository.insertSession({ ...newSession(20), leaseKind: 'other-kind' }, {});
 			await expire(expired.id);
 
-			await expect(repository.countLive('test-kind', {})).resolves.toBe(2);
+			await expect(repository.countUnexpired('test-kind', {})).resolves.toBe(2);
 		});
 	});
 });
