@@ -261,12 +261,12 @@ function getErrorMessage(): string {
 	const isNonEmptyString = (value?: unknown): value is string =>
 		!!value && typeof value === 'string';
 
-	if (isAiGatewayRequestLimitError.value) {
-		message = i18n.baseText('aiGateway.requestLimit.toast.title');
-	} else if (isSubNodeError.value) {
+	if (isSubNodeError.value) {
 		message = i18n.baseText('nodeErrorView.errorSubNode', {
 			interpolate: { node: props.error.node?.name ?? '' },
 		});
+	} else if (isAiGatewayRequestLimitError.value) {
+		message = i18n.baseText('aiGateway.requestLimit.toast.title');
 	} else if (
 		isNonEmptyString(props.error.message) &&
 		(props.error.message === props.error.description || !props.error.context?.messageTemplate)
@@ -514,7 +514,10 @@ async function onInstanceAiHandoffClick() {
 				</div>
 			</div>
 			<div
-				v-if="(error.description || error.context?.descriptionKey) && !isSubNodeError"
+				v-if="
+					isAiGatewayRequestLimitError ||
+					((error.description || error.context?.descriptionKey) && !isSubNodeError)
+				"
 				v-n8n-html="getErrorDescription()"
 				data-test-id="node-error-description"
 				class="node-error-view__header-description"

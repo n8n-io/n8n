@@ -418,6 +418,23 @@ describe('NodeErrorView.vue', () => {
 			});
 		});
 
+		it('names the failed sub-node and shows the limit text for sub-node errors', () => {
+			const subNodeError = {
+				...gatewayLimitError(),
+				name: 'NodeOperationError',
+				functionality: 'configuration-node',
+			} as NodeError;
+
+			const { getByTestId } = renderComponent({ props: { error: subNodeError } });
+
+			expect(getByTestId('node-error-message')).toHaveTextContent('Error in sub-node');
+			expect(getByTestId('node-error-description')).toHaveTextContent(
+				'This execution was estimated to cost over the $0.50 limit.',
+			);
+			expect(getByTestId('node-error-view-open-node-button')).toBeInTheDocument();
+			expect(getByTestId('node-error-view-ai-gateway-upgrade-button')).toBeInTheDocument();
+		});
+
 		it('hides the Upgrade button for other errors', () => {
 			mockedStore(useAiGatewayStore).canUpgrade = true;
 
