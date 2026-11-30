@@ -425,7 +425,7 @@ describe('PUT /skills/:skillId', () => {
 		expect(response.body.skillHash).not.toBe(skill.skillHash);
 	});
 
-	test('turns the Assistant availability off while the Assistant flag is off', async () => {
+	test('turns the Assistant availability off', async () => {
 		const { id } = await createSkill();
 		await Container.get(SkillService).setAssistantAvailability(id, true, { projectId: null });
 		const skill = await readSkill(id);
