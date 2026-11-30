@@ -1,6 +1,7 @@
 import { DEFAULT_INSTANCE_AI_PERMISSIONS } from '@n8n/api-types';
 import type { InstanceAiPermissions } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import type { OutboundHttp } from '@n8n/backend-network';
 import { type EventService, type CredentialsFinderService } from '@n8n/backend-services';
 import type { InstanceAiConfig } from '@n8n/config';
 import { Person } from '@n8n/db';
@@ -21,6 +22,7 @@ import type { InstanceCredentialBroker } from '@/credentials/instance-credential
 import type { License } from '@/license';
 
 import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
+import { InstanceAiModelService } from '../instance-ai-model.service';
 import {
 	INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
 	INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
@@ -114,6 +116,8 @@ describe('InstanceAiSettingsService', () => {
 			vertexServiceAccountJson: '',
 			enabled: undefined,
 			cloudBrowserEnabled: true,
+			utilityModel: '',
+			approvalJudgeModel: '',
 		});
 		globalConfig.deployment.type = 'default';
 		license.isEnterprisePlan.mockReturnValue(false);
@@ -1601,6 +1605,58 @@ describe('InstanceAiSettingsService', () => {
 				await expect(
 					service.resolveModelConfigForVerification(mock<User>(), selectedModelName),
 				).resolves.toEqual({ kind: 'endpoint', ...expected, url, apiKey: 'admin-key' });
+			},
+		);
+
+		it.each([
+			[
+				'an unmapped utility model after a mapped main model',
+				'moonshotai/Kimi-K3',
+				'gpt-5.6-sol',
+				{ id: 'openai/gpt-5.6-sol' },
+			],
+			[
+				'a mapped utility model after an unmapped main model',
+				'gpt-5.6-sol',
+				'moonshotai/Kimi-K3',
+				{ id: 'custom/moonshotai/Kimi-K3', supportsStructuredOutputs: true },
+			],
+		])(
+			'runs %s on a saved self-hosted URL with the route of the utility model',
+			async (_, mainModelName, utilityModelName, expected) => {
+				const url = 'https://kimi.example/v1';
+				globalConfig.instanceAi.utilityModel = utilityModelName;
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+					data: { apiKey: 'admin-key', url },
+				});
+				instanceCredentialBroker.assignForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+				});
+				await service.updateAdminSettings({
+					modelCredentialId: 'cred-1',
+					modelName: mainModelName,
+				});
+				const modelService = new InstanceAiModelService(
+					service,
+					aiService,
+					mock<OutboundHttp>(),
+					logger,
+					globalConfig.instanceAi,
+				);
+				const user = mock<User>();
+				const mainModel = await modelService.resolveAgentModelConfig(user);
+
+				await expect(modelService.resolveUtilityModelConfig(user, mainModel, {})).resolves.toEqual({
+					kind: 'endpoint',
+					...expected,
+					url,
+					apiKey: 'admin-key',
+				});
 			},
 		);
 
