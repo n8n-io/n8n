@@ -85,7 +85,7 @@ describe('selectCases with Agent run fields that are not acted on yet', () => {
 			complexity: 'simple',
 			tags: [],
 			datasets: ['full'],
-			agentRun: { mode: 'direct', ...agentRun },
+			agentRun: { ...agentRun },
 			executionScenarios: [
 				{ name: 's', description: 'd', dataSetup: 'x', successCriteria: 'y', ...scenario },
 			],
@@ -131,7 +131,7 @@ describe('selectCases with a prebuilt manifest', () => {
 			complexity: 'simple',
 			tags: [],
 			datasets: ['full'],
-			agentRun: { mode: 'direct' },
+			agentRun: {},
 			executionScenarios: [{ name: 's', description: 'd', dataSetup: 'x', successCriteria: 'y' }],
 		},
 	});

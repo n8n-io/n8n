@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Direct Agent runs. A case with `agentRun.mode: direct` has no
+// Direct Agent runs. A case with `agentRun` has no
 // assistant turn: the harness restores the seeded Agent into a fresh build
 // project, the restore binds each model to the case's declared credential of
 // its provider, and the scenarios run straight against the Agent.
@@ -168,7 +168,7 @@ function addNew(target: string[], ids: string[]): void {
 function inlineSeedOf(testCase: WorkflowTestCase): ConversationSeed {
 	const seed = testCase.seed;
 	if (seed?.mode !== 'inline' || seed.agents.length === 0) {
-		throw new Error('agentRun.mode direct needs an inline seed with at least one Agent');
+		throw new Error('agentRun needs an inline seed with at least one Agent');
 	}
 	return seed;
 }

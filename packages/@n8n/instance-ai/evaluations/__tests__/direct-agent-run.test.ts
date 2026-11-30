@@ -59,7 +59,7 @@ function directCase(overrides: Record<string, unknown> = {}): WorkflowTestCase {
 			mode: 'inline',
 			agents: [seedAgent(SUPPORT_AGENT, 'Support'), seedAgent(BILLING_AGENT, 'Billing')],
 		},
-		agentRun: { mode: 'direct' },
+		agentRun: {},
 		executionScenarios: [scenario('refund'), scenario('invoice')],
 		...overrides,
 	});
@@ -164,9 +164,7 @@ describe('prepareDirectAgentRun', () => {
 	});
 
 	it('targets the Agent agentRun.agent names', async () => {
-		const { build } = await prepare(
-			directCase({ agentRun: { mode: 'direct', agent: BILLING_AGENT } }),
-		);
+		const { build } = await prepare(directCase({ agentRun: { agent: BILLING_AGENT } }));
 
 		expect(build.artifactRefs).toEqual([
 			{ type: 'agent', id: 'run-agent-2', projectId: 'build-project' },

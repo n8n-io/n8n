@@ -195,7 +195,7 @@ describe('caseDisplayPrompt', () => {
 	});
 
 	describe('a direct Agent run, which has no conversation', () => {
-		const directRun = { agentRun: { mode: 'direct' as const } };
+		const directRun = { agentRun: {} };
 
 		it('uses the case description', () => {
 			expect(
@@ -224,7 +224,7 @@ describe('caseDisplayPrompt', () => {
 
 			expect(
 				caseDisplayPrompt({
-					agentRun: { mode: 'direct', agent: 'AgentBillingSeed0002' },
+					agentRun: { agent: 'AgentBillingSeed0002' },
 					seed: { ...seed, agents: [...seed.agents, second] },
 				}),
 			).toBe('[agent: Billing]');

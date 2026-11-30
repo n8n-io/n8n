@@ -285,11 +285,10 @@ export const WORKFLOW_TEST_CASE_KEYS = Object.keys(evalTestCaseObjectSchema.shap
 // the discriminant: only `replay` brings its own live turn.)
 export const EvalTestCaseSchema = evalTestCaseObjectSchema
 	.refine(
-		(c) =>
-			c.seed?.mode === 'replay' || c.conversation !== undefined || c.agentRun?.mode === 'direct',
+		(c) => c.seed?.mode === 'replay' || c.conversation !== undefined || c.agentRun !== undefined,
 		{
 			message:
-				'a case needs a conversation, or a seed with mode: replay (which supplies the live turn from the trace) — or agentRun.mode direct, which has none',
+				'a case needs a conversation, or a seed with mode: replay (which supplies the live turn from the trace) — or agentRun, which has none',
 		},
 	)
 	// A direct Agent run skips the assistant turn, so every assistant-only field

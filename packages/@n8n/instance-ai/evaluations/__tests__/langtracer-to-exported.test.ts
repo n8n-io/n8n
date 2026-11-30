@@ -441,7 +441,7 @@ describe('unsupportedPushReason for the agent runtime contract', () => {
 		}) as unknown as EvalTestCaseInput['seed'];
 
 	it.each([
-		['agentRun', diskCase({ agentRun: { mode: 'direct' } })],
+		['agentRun', diskCase({ agentRun: {} })],
 		[
 			'userTurns',
 			diskCase({ executionScenarios: [{ ...scenario, userTurns: { goal: 'g', maxTurns: 6 } }] }),

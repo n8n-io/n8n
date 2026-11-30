@@ -6,10 +6,6 @@
 
 import { z } from 'zod';
 
-/** `direct`: restore the seeded Agent and run its scenarios against it, with no
- *  assistant turn. A case without `agentRun` is an assistant build, as before. */
-export const AGENT_RUN_MODES = ['direct'] as const;
-
 /** Marks a direct run's results in `eval-results.json` (`testCases[].buildPath`),
  *  so lang-tracer keeps them apart from assistant builds. */
 export const DIRECT_AGENT_BUILD_PATH = 'agent-direct';
@@ -18,9 +14,11 @@ export const DEFAULT_MAX_USER_TURNS = 6;
 export const MAX_USER_TURNS = 20;
 export const MAX_SESSIONS = 5;
 
+/** A case with `agentRun` restores its seeded Agent and runs the scenarios
+ *  against it directly, with no assistant turn. A case without `agentRun` is an
+ *  assistant build, as before. */
 export const AgentRunSchema = z
 	.object({
-		mode: z.enum(AGENT_RUN_MODES),
 		/** The seed id of the Agent under test. Defaults to the first seeded Agent. */
 		agent: z.string().min(1).optional(),
 		/** Keep the seeded Agent's memory config. Omitted or false strips
@@ -31,12 +29,15 @@ export const AgentRunSchema = z
 		 *  config schema after the merge. */
 		configOverrides: z.record(z.string(), z.unknown()).optional(),
 	})
-	.strict();
+	.strict(
+		'agentRun takes only agent, keepMemory and configOverrides. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
+	);
 
 export type AgentRun = z.infer<typeof AgentRunSchema>;
 
+/** A case with `agentRun` runs its seeded Agent directly. */
 export function isDirectAgentRun(testCase: { agentRun?: AgentRun }): boolean {
-	return testCase.agentRun?.mode === 'direct';
+	return testCase.agentRun !== undefined;
 }
 
 /** Index in `seed.agents` of the Agent under test: the one `agentRun.agent`
@@ -173,7 +174,7 @@ function isPresent(value: unknown): boolean {
 function assistantOnlyIssues(c: AgentRunCaseView): CaseIssue[] {
 	return ASSISTANT_ONLY_CASE_KEYS.filter((key) => isPresent(c[key])).map((key) => ({
 		path: [key],
-		message: `${key} drives the assistant build, which agentRun.mode direct skips — remove it`,
+		message: `${key} drives the assistant build, which a direct Agent run skips — remove it`,
 	}));
 }
 
@@ -184,13 +185,13 @@ function seedIssues(c: AgentRunCaseView): CaseIssue[] {
 			{
 				path: ['seed'],
 				message:
-					'agentRun.mode direct runs a seeded Agent — the case needs an inline seed with at least one entry in seed.agents',
+					'agentRun runs a seeded Agent — the case needs an inline seed with at least one entry in seed.agents',
 			},
 		];
 	}
 	return UNRESTORED_SEED_KEYS.filter((key) => isPresent(seed[key])).map((key) => ({
 		path: ['seed', key],
-		message: `seed.${key} is not restored by agentRun.mode direct — remove it`,
+		message: `seed.${key} is not restored by a direct Agent run — remove it`,
 	}));
 }
 
@@ -211,8 +212,7 @@ function scenarioCountIssues(c: AgentRunCaseView): CaseIssue[] {
 	return [
 		{
 			path: ['executionScenarios'],
-			message:
-				'agentRun.mode direct grades the Agent by its runs — add at least one executionScenario',
+			message: 'agentRun grades the Agent by its runs — add at least one executionScenario',
 		},
 	];
 }
@@ -278,7 +278,7 @@ function scenarioExpectationIssues(c: AgentRunCaseView): CaseIssue[] {
 					{
 						path: ['executionScenarios', index, 'expectations'],
 						message:
-							'agentRun.mode direct grades each scenario by its expectations — add at least one, on the scenario or on a session',
+							'agentRun grades each scenario by its expectations — add at least one, on the scenario or on a session',
 					},
 				],
 	);
@@ -296,7 +296,7 @@ function successCriteriaIssues(c: AgentRunCaseView): CaseIssue[] {
 /** Every way a case breaks the agent runtime contract. Empty when it holds. */
 export function findAgentRunIssues(c: AgentRunCaseView): CaseIssue[] {
 	const turnIssues = scenarioTurnIssues(c);
-	if (c.agentRun?.mode !== 'direct') return [...successCriteriaIssues(c), ...turnIssues];
+	if (c.agentRun === undefined) return [...successCriteriaIssues(c), ...turnIssues];
 	return [
 		...assistantOnlyIssues(c),
 		...seedIssues(c),

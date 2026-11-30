@@ -1,9 +1,9 @@
-import { scenarioJudgeCriteria } from '../harness/agent-run-schema';
+import { isDirectAgentRun, scenarioJudgeCriteria } from '../harness/agent-run-schema';
 import { EvalTestCaseSchema } from '../harness/schema';
 
-// The case contract shared with lang-tracer: `agentRun` on the
-// case, `userTurns` / `sessions` on each scenario. Only `mode: direct` runs today;
-// the rest is pinned now so both repos can build on one shape.
+// The case contract shared with lang-tracer: `agentRun` on the case, `userTurns`
+// / `sessions` on each scenario. Only single-turn direct runs work today; the
+// rest is pinned now so both repos can build on one shape.
 
 const SEED_AGENT_ID = 'seed-agent-0001';
 
@@ -25,7 +25,7 @@ function directCase(overrides: Record<string, unknown> = {}): Record<string, unk
 				},
 			],
 		},
-		agentRun: { mode: 'direct' },
+		agentRun: {},
 		executionScenarios: [
 			{
 				name: 'refund',
@@ -45,10 +45,23 @@ function issueMessages(raw: unknown): string[] {
 }
 
 describe('agentRun case contract', () => {
+	it('runs a case with an empty agentRun directly', () => {
+		const parsed = EvalTestCaseSchema.parse(directCase({ agentRun: {} }));
+
+		expect(isDirectAgentRun(parsed)).toBe(true);
+	});
+
+	it('refuses agentRun.mode, which no longer exists', () => {
+		const messages = issueMessages(directCase({ agentRun: { mode: 'direct' } }));
+
+		expect(messages).toHaveLength(1);
+		expect(messages[0]).toContain('mode');
+	});
+
 	it('accepts a direct-mode case with a seeded Agent and no conversation', () => {
 		const parsed = EvalTestCaseSchema.parse(directCase());
 
-		expect(parsed.agentRun).toEqual({ mode: 'direct' });
+		expect(parsed.agentRun).toEqual({});
 		expect(parsed.conversation).toBeUndefined();
 	});
 
@@ -67,7 +80,6 @@ describe('agentRun case contract', () => {
 		const parsed = EvalTestCaseSchema.parse(
 			directCase({
 				agentRun: {
-					mode: 'direct',
 					agent: SEED_AGENT_ID,
 					keepMemory: true,
 					configOverrides: { memory: { observationalMemory: { observerThresholdTokens: 2000 } } },
@@ -76,7 +88,6 @@ describe('agentRun case contract', () => {
 		);
 
 		expect(parsed.agentRun).toEqual({
-			mode: 'direct',
 			agent: SEED_AGENT_ID,
 			keepMemory: true,
 			configOverrides: { memory: { observationalMemory: { observerThresholdTokens: 2000 } } },
@@ -108,15 +119,11 @@ describe('agentRun case contract', () => {
 	});
 
 	it('rejects an unknown agentRun key instead of dropping it', () => {
-		expect(
-			issueMessages(directCase({ agentRun: { mode: 'direct', keepMemroy: true } })),
-		).not.toEqual([]);
+		expect(issueMessages(directCase({ agentRun: { keepMemroy: true } }))).not.toEqual([]);
 	});
 
 	it('rejects configOverrides that is not an object', () => {
-		expect(
-			issueMessages(directCase({ agentRun: { mode: 'direct', configOverrides: 'memory' } })),
-		).not.toEqual([]);
+		expect(issueMessages(directCase({ agentRun: { configOverrides: 'memory' } }))).not.toEqual([]);
 	});
 
 	it('rejects a direct-mode case whose seed carries no Agent', () => {
@@ -136,9 +143,7 @@ describe('agentRun case contract', () => {
 	});
 
 	it('rejects an agent id the seed does not declare', () => {
-		const messages = issueMessages(
-			directCase({ agentRun: { mode: 'direct', agent: 'other-agent-1' } }),
-		);
+		const messages = issueMessages(directCase({ agentRun: { agent: 'other-agent-1' } }));
 
 		expect(messages.some((m) => m.includes('other-agent-1'))).toBe(true);
 	});
