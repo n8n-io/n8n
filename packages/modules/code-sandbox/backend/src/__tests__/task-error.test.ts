@@ -1,9 +1,11 @@
+import { UserError } from '@n8n/errors';
 import { SandboxServiceError, type CodeTaskErrorEvent } from '@n8n/sandbox-client';
 
 import {
 	CodeSandboxCrashedError,
 	CodeSandboxTaskFailedError,
 	CodeSandboxUnavailableError,
+	CodeSandboxUserError,
 	toServiceError,
 	toTaskError,
 } from '../task-error';
@@ -17,14 +19,31 @@ describe('toTaskError', () => {
 		...event,
 	});
 
-	it('passes on the user error as task runners send it', () => {
+	it('maps a user error to an error that carries its properties', () => {
 		const userError = { message: 'x is not defined [line 2]', lineNumber: 2 };
 
-		expect(toTaskError(failure({ userError }))).toBe(userError);
+		const error = toTaskError(failure({ userError }));
+
+		expect(error).toBeInstanceOf(CodeSandboxUserError);
+		expect(error).toMatchObject({ message: 'x is not defined [line 2]', lineNumber: 2 });
 	});
 
 	it('uses the event message when the user error is missing', () => {
-		expect(toTaskError(failure({}))).toEqual({ message: 'code execution failed' });
+		const error = toTaskError(failure({}));
+
+		expect(error).toBeInstanceOf(CodeSandboxUserError);
+		expect(error.message).toBe('code execution failed');
+	});
+
+	it('keeps its own name, level and report setting', () => {
+		const userError = { message: 'failed', name: 'Other', level: 'fatal', shouldReport: true };
+		const expected = new UserError('failed');
+
+		expect(toTaskError(failure({ userError }))).toMatchObject({
+			name: 'CodeSandboxUserError',
+			level: expected.level,
+			shouldReport: expected.shouldReport,
+		});
 	});
 
 	it('maps a crash to its error', () => {
