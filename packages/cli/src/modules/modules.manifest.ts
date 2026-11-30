@@ -44,5 +44,14 @@ export const packagedModules: PackagedModules = {
 		});
 		return await import('@n8n/backend-module-mcp-servers/module');
 	},
-	'durable-leases': async () => await import('@n8n/backend-module-durable-leases/module'),
+	'durable-leases': async () => {
+		const { LeaseMetricsSink } = await import('@n8n/backend-module-durable-leases');
+		const { PrometheusLeaseMetricsService } = await import(
+			'../metrics/prometheus/lease-metrics.service.js'
+		);
+		Container.set(LeaseMetricsSink, {
+			resolve: () => Container.get(PrometheusLeaseMetricsService),
+		});
+		return await import('@n8n/backend-module-durable-leases/module');
+	},
 };

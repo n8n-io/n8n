@@ -160,4 +160,26 @@ describe('LeaseSessionRepository', () => {
 			await expect(repository.isLive(randomUUID(), {})).resolves.toBe(false);
 		});
 	});
+
+	describe('countLive', () => {
+		const expire = async (id: string) =>
+			await Container.get(DataSource)
+				.getRepository(LeaseSession)
+				.update({ id }, { expiresAt: new Date(Date.now() - 60_000) });
+
+		beforeEach(async () => {
+			await Container.get(DataSource).getRepository(LeaseKind).insert({ kind: 'other-kind' });
+		});
+
+		it('counts only the unexpired sessions of the kind', async () => {
+			const expired = newSession(20);
+			await repository.insertSession(newSession(20), {});
+			await repository.insertSession(newSession(20), {});
+			await repository.insertSession(expired, {});
+			await repository.insertSession({ ...newSession(20), leaseKind: 'other-kind' }, {});
+			await expire(expired.id);
+
+			await expect(repository.countLive('test-kind', {})).resolves.toBe(2);
+		});
+	});
 });
