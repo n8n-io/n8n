@@ -371,7 +371,7 @@ describe('LeaseRepository', () => {
 			await insertLease('a', { revokedAt: new Date(Date.now() - 1000) });
 			const session = await insertSession();
 
-			await repository.assign(kind, session, [assignment('a')], {});
+			await repository.assignToSession(kind, session, [assignment('a')], {});
 
 			expect((await findRow('a')).revokedAt).toBeNull();
 		});
