@@ -3,6 +3,7 @@ import { ExecutionsConfig } from '@n8n/config';
 import {
 	ExecutionData,
 	ExecutionEntity,
+	ExecutionRepository,
 	TriggerEventKey,
 	type KeyedCreateExecutionPayload,
 } from '@n8n/db';
@@ -187,6 +188,34 @@ describe('trigger event key write path', () => {
 			});
 		});
 
+		it('takes over from an owner marked crashed by the crash sweep', async () => {
+			const ownerId = await claimOwner('key-1');
+			await Container.get(ExecutionRepository).markAsCrashed(ownerId);
+
+			expect((await keyRow('key-1'))?.status ?? null).toBeNull();
+			const retry = await executionPersistence.create(keyedPayload('key-1'));
+
+			expect(retry).toEqual({ kind: 'created', executionId: expect.any(String) });
+			expect((await keyRow('key-1'))?.executionId).toBe(
+				retry.kind === 'created' ? retry.executionId : undefined,
+			);
+		});
+
+		it('reports succeeded when the owner row was hard-deleted after it succeeded', async () => {
+			const ownerId = await claimOwner('key-1');
+			await finish(ownerId, 'success');
+			await executionPersistence.hardDelete({
+				workflowId: workflow.id,
+				executionId: ownerId,
+				storedAt: 'db',
+			});
+
+			expect(await executionPersistence.create(keyedPayload('key-1'))).toEqual({
+				kind: 'duplicate',
+				outcome: 'succeeded',
+			});
+		});
+
 		it('takes over from an expired row', async () => {
 			await claimOwner('key-1');
 			await dataSource()
@@ -286,6 +315,16 @@ describe('trigger event key write path', () => {
 				kind: 'duplicate',
 				outcome: 'succeeded',
 			});
+		});
+
+		it('leaves the key row untouched when the write did not end the run', async () => {
+			const ownerId = await claimOwner('key-1');
+			await Container.get(ExecutionRepository).markAsCrashed(ownerId);
+
+			const result = await finish(ownerId, 'success');
+
+			expect(result.ended).toBe(false);
+			expect((await keyRow('key-1'))?.status ?? null).toBeNull();
 		});
 
 		it('leaves an unkeyed run unaffected', async () => {
