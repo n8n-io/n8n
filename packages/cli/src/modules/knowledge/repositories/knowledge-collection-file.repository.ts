@@ -121,10 +121,9 @@ export class KnowledgeCollectionFileRepository {
 
 		const collectionIds = collections.map((collection) => collection.id);
 
-		if (collectionIds.length === 0) {
-			return;
+		for (let start = 0; start < collectionIds.length; start += DELETE_BATCH_SIZE) {
+			const batch = collectionIds.slice(start, start + DELETE_BATCH_SIZE);
+			await manager.delete(KnowledgeFile, { knowledgeCollectionId: In(batch) });
 		}
-
-		await manager.delete(KnowledgeFile, { knowledgeCollectionId: In(collectionIds) });
 	}
 }
