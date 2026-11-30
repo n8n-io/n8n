@@ -1,4 +1,8 @@
-import type { ProjectPoliciesResponse, ProjectPolicySummary } from '@n8n/api-types';
+import type {
+	ProjectPoliciesResponse,
+	ProjectPolicySummary,
+	TypeProjectPoliciesResponse,
+} from '@n8n/api-types';
 import {
 	createTeamProject,
 	getPersonalProject,
@@ -44,11 +48,16 @@ const KNOWN_CREDENTIALS = {
 	notionApi: { className: 'notionApi', sourcePath: '' },
 };
 
-const deny = (id: string, value: string) => ({
-	id,
-	action: 'deny',
-	selector: { kind: 'name', value },
-});
+const rule =
+	(action: 'allow' | 'deny' | 'delegate') =>
+	(id: string, value: string, kind: 'name' | 'package' | 'extends' = 'name') => ({
+		id,
+		action,
+		selector: { kind, value },
+	});
+const deny = rule('deny');
+const allow = rule('allow');
+const delegate = rule('delegate');
 
 let owner: User;
 let member: User;
@@ -553,7 +562,6 @@ describe('DELETE /project-policies/:projectId access', () => {
 
 		expect(response.statusCode).toBe(403);
 	});
-
 	test('rejects an owner with 403 when the license feature is disabled', async () => {
 		const project = await createTeamProject('Unlicensed');
 		await putProjectPolicy('node', project.id, [deny('p1', SLACK)]);
@@ -755,5 +763,120 @@ describe('DELETE /project-policies/:projectId', () => {
 		const again = await putProjectPolicy('node', project.id, [deny('p1', NOTION)], 0);
 
 		expect(again.version).toBe(1);
+	});
+});
+
+describe('GET /{kind}-type-policies/projects', () => {
+	const NODE_ROUTE = '/node-type-policies/projects';
+	const CREDENTIAL_ROUTE = '/credential-type-policies/projects';
+
+	async function readByType(route: string, user = owner) {
+		const response = await testServer.authAgentFor(user).get(route);
+		expect(response.statusCode).toBe(200);
+		return response.body.data as TypeProjectPoliciesResponse;
+	}
+
+	const entry = (project: { id: string; name: string }) => ({
+		projectId: project.id,
+		name: project.name,
+		icon: null,
+	});
+	const empty = { projects: {}, types: {} };
+
+	test('lists the projects that restrict each node type and the projects that opt in', async () => {
+		await testServer
+			.authAgentFor(owner)
+			.put('/node-type-policies/instance')
+			.send({ rules: [delegate('i1', NOTION)], defaultAction: 'allow', version: 0 })
+			.expect(200);
+		const marketing = await createTeamProject('Marketing');
+		const ops = await createTeamProject('Ops');
+		const sales = await createTeamProject('Sales');
+		await putProjectPolicy('node', marketing.id, [deny('p1', SLACK)]);
+		await putProjectPolicy('node', ops.id, [allow('p2', NOTION)]);
+		await putProjectPolicy('node', sales.id, [allow('p3', NOTION)]);
+
+		expect(await readByType(NODE_ROUTE)).toEqual({
+			projects: {
+				[marketing.id]: entry(marketing),
+				[ops.id]: entry(ops),
+				[sales.id]: entry(sales),
+			},
+			types: {
+				[SLACK]: { restrictedBy: [marketing.id], optedInBy: [] },
+				[NOTION]: { restrictedBy: [], optedInBy: [ops.id, sales.id] },
+			},
+		});
+	});
+
+	test('lists the projects that restrict a credential type by name', async () => {
+		const project = await createTeamProject('Docs');
+		await putProjectPolicy('credential', project.id, [deny('c1', 'notionApi')]);
+
+		expect(await readByType(CREDENTIAL_ROUTE)).toEqual({
+			projects: { [project.id]: entry(project) },
+			types: { notionApi: { restrictedBy: [project.id], optedInBy: [] } },
+		});
+	});
+
+	test.each([NODE_ROUTE, CREDENTIAL_ROUTE])(
+		'returns no entries from %s when no project has a policy',
+		async (route) => {
+			await createTeamProject('No policy');
+
+			expect(await readByType(route)).toEqual(empty);
+		},
+	);
+
+	test.each([NODE_ROUTE, CREDENTIAL_ROUTE])(
+		'returns no entries from %s when no project policy has rules',
+		async (route) => {
+			const project = await createTeamProject('Empty policy');
+			await createProjectPolicy(project.id).expect(200);
+
+			expect(await readByType(route)).toEqual(empty);
+		},
+	);
+
+	test.each([NODE_ROUTE, CREDENTIAL_ROUTE])('rejects a member on %s with 403', async (route) => {
+		const response = await testServer.authAgentFor(member).get(route);
+
+		expect(response.statusCode).toBe(403);
+	});
+	test.each([
+		{ scope: 'credentialTypePolicy:manage', allowed: CREDENTIAL_ROUTE, rejected: NODE_ROUTE },
+		{ scope: 'nodeTypePolicy:manage', allowed: NODE_ROUTE, rejected: CREDENTIAL_ROUTE },
+	])('needs only the scope of its own kind: $scope', async ({ scope, allowed, rejected }) => {
+		const role = await createCustomRoleWithScopeSlugs([scope], { roleType: 'global' });
+		const user = await createUser({ role });
+
+		expect((await testServer.authAgentFor(user).get(rejected)).statusCode).toBe(403);
+		await readByType(allowed, user);
+	});
+
+	test('lists an extends deny on every credential type built on it', async () => {
+		const loader = Container.get(LoadNodesAndCredentials);
+		Object.defineProperty(loader, 'knownCredentials', {
+			configurable: true,
+			value: {
+				...KNOWN_CREDENTIALS,
+				oAuth2Api: { className: 'oAuth2Api', sourcePath: '' },
+				googleOAuth2Api: { className: 'googleOAuth2Api', sourcePath: '', extends: ['oAuth2Api'] },
+			},
+		});
+		try {
+			const project = await createTeamProject('OAuth');
+			await putProjectPolicy('credential', project.id, [deny('c1', 'oAuth2Api', 'extends')]);
+
+			const result = await readByType(CREDENTIAL_ROUTE);
+
+			expect(Object.keys(result.types).sort()).toEqual(['googleOAuth2Api', 'oAuth2Api']);
+			expect(result.types.googleOAuth2Api.restrictedBy).toEqual([project.id]);
+		} finally {
+			Object.defineProperty(loader, 'knownCredentials', {
+				configurable: true,
+				value: KNOWN_CREDENTIALS,
+			});
+		}
 	});
 });

@@ -39,3 +39,35 @@ export type ProjectPolicySummary = {
 export type ProjectPoliciesResponse = {
 	projects: ProjectPolicySummary[];
 };
+
+/** A team project as the per-type project lists show it. */
+export type PolicyProject = Pick<ProjectPolicySummary, 'projectId' | 'name' | 'icon'>;
+
+/** The ids of the team projects whose own policy decides one type, in project name order. */
+export type TypeProjectPolicies = {
+	/**
+	 * The project policy alone denies the type, by a rule or by its default action. Unlike
+	 * `ProjectPolicyRuleCounts.restricted`, a project also lists when the instance denies the type
+	 * too.
+	 */
+	restrictedBy: string[];
+	/**
+	 * The instance delegates the type and a project `allow` rule matches it. An allow default
+	 * action does not opt in. This is the same opt-in as `ProjectPolicyRuleCounts.optedIn`.
+	 */
+	optedInBy: string[];
+};
+
+/**
+ * Response of `GET /node-type-policies/projects` and `GET /credential-type-policies/projects`.
+ * Each project is sent once in `projects`, and the type entries refer to it by id.
+ */
+export type TypeProjectPoliciesResponse = {
+	/** The team projects that at least one type entry refers to, keyed by project id. */
+	projects: Record<string, PolicyProject>;
+	/**
+	 * Keyed by type name. A type without an entry has no team project policy that restricts it or
+	 * opts in to it.
+	 */
+	types: Record<string, TypeProjectPolicies>;
+};

@@ -121,6 +121,22 @@ export class ProjectRepository extends BaseRepository<Project> {
 		return rows;
 	}
 
+	/** Id, name and icon of the team projects among these ids, in no particular order. */
+	async findTeamProjectNamesByIds(
+		ids: string[],
+	): Promise<Array<Pick<Project, 'id' | 'name' | 'icon'>>> {
+		const rows: Array<Pick<Project, 'id' | 'name' | 'icon'>> = [];
+		for (const batch of chunkIds(ids)) {
+			rows.push(
+				...(await this.find({
+					where: { id: In(batch), type: 'team' },
+					select: ['id', 'name', 'icon'],
+				})),
+			);
+		}
+		return rows;
+	}
+
 	/**
 	 * Id, name, type and description of the team projects among these ids.
 	 * Personal projects are excluded, because a rule must never grant access to one.

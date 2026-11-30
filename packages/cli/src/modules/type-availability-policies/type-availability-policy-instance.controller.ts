@@ -8,6 +8,7 @@ import {
 	type InstanceTypeAccessResponse,
 	type NodeTypeUsageResponse,
 	type TypeProjectAccessResponse,
+	type TypeProjectPoliciesResponse,
 } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -116,6 +117,17 @@ export class TypeAvailabilityPolicyInstanceController {
 	@GlobalScope('nodeTypePolicy:manage')
 	async getUsage(): Promise<NodeTypeUsageResponse> {
 		return await this.nodeTypeUsageService.getUsage(null);
+	}
+
+	@Get('/projects')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('nodeTypePolicy:manage')
+	async getProjectPoliciesByType(): Promise<TypeProjectPoliciesResponse> {
+		return await this.service.getProjectPoliciesByType(
+			NODE_TYPES_KIND,
+			Object.keys(this.nodeTypes.getKnownTypes()),
+			await this.listedNodeTypes.filter(),
+		);
 	}
 
 	@Put('/instance')
