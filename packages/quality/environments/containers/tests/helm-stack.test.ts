@@ -331,6 +331,60 @@ describe('helm-helpers', () => {
 				usesChartLicenseSecret(['license:\n  enabled: true\n', '# comment-only overlay\n']),
 			).toBe(true);
 		});
+
+		test('accepts duplicate keys, multi-document files, YAML 1.1 booleans, and merge keys like Helm', () => {
+			expect(usesChartLicenseSecret(['foo: 1\nfoo: 2\nlicense:\n  enabled: true\n'])).toBe(true);
+			expect(usesChartLicenseSecret(['license:\n  enabled: true\n  enabled: false\n'])).toBe(false);
+			expect(
+				usesChartLicenseSecret(['license:\n  enabled: false\nlicense:\n  enabled: true\n']),
+			).toBe(true);
+			expect(
+				usesChartLicenseSecret(['license:\n  enabled: true\n---\nlicense:\n  enabled: false\n']),
+			).toBe(true);
+			expect(
+				usesChartLicenseSecret(['queueMode:\n  enabled: true\n---\nlicense:\n  enabled: true\n']),
+			).toBe(false);
+			expect(usesChartLicenseSecret(['license:\n  enabled: true\n---\ninvalid: [unclosed\n'])).toBe(
+				true,
+			);
+			expect(usesChartLicenseSecret(['license:\n  enabled: yes\n'])).toBe(true);
+			expect(usesChartLicenseSecret(['license:\n  enabled: on\n'])).toBe(true);
+			expect(
+				usesChartLicenseSecret(['license:\n  enabled: yes\n', 'license:\n  enabled: no\n']),
+			).toBe(false);
+			expect(
+				usesChartLicenseSecret(['license:\n  enabled: on\n', 'license:\n  enabled: off\n']),
+			).toBe(false);
+			expect(usesChartLicenseSecret(['license:\n  enabled: "yes"\n'])).toBe(false);
+			expect(
+				usesChartLicenseSecret([
+					'defaults: &defaults\n  enabled: yes\nlicense:\n  <<: *defaults\n',
+				]),
+			).toBe(true);
+			expect(
+				usesChartLicenseSecret([
+					'defaults: &defaults\n  enabled: yes\nlicense:\n  <<: *defaults\n  enabled: no\n',
+				]),
+			).toBe(false);
+		});
+
+		test('resets license.enabled on non-map license overrides and names the file on parse errors', () => {
+			expect(usesChartLicenseSecret(['license:\n  enabled: true\n', 'license: true\n'])).toBe(
+				false,
+			);
+			expect(usesChartLicenseSecret(['license:\n  enabled: true\n', 'license:\n  - a\n'])).toBe(
+				false,
+			);
+			expect(usesChartLicenseSecret(['license:\n  enabled: true\n', 'license: {}\n'])).toBe(true);
+			expect(() =>
+				usesChartLicenseSecret([
+					{ path: '/tmp/custom-overlay.yaml', content: 'license: [unclosed\n' },
+				]),
+			).toThrow(/Failed to parse Helm values file "\/tmp\/custom-overlay\.yaml"/);
+			expect(() => usesChartLicenseSecret(['license: [unclosed\n'])).toThrow(
+				/Failed to parse Helm values file #1/,
+			);
+		});
 	});
 
 	describe('extractReadyPodNames', () => {

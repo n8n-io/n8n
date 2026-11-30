@@ -220,12 +220,13 @@ async function cloneChartToHost(
 ): Promise<string> {
 	log(`Downloading chart from ${repo} @ ${ref}...`);
 	const dir = mkdtempSync(join(tmpdir(), 'n8n-chart-'));
-	const archiveDir = mkdtempSync(join(tmpdir(), 'n8n-chart-archive-'));
-	const archivePath = join(archiveDir, 'chart.tar.gz');
+	let archiveDir: string | undefined;
 	const repoPath = repo.replace('https://github.com/', '').replace('.git', '');
 	const tarUrl = `https://github.com/${repoPath}/archive/${ref}.tar.gz`;
 
 	try {
+		archiveDir = mkdtempSync(join(tmpdir(), 'n8n-chart-archive-'));
+		const archivePath = join(archiveDir, 'chart.tar.gz');
 		await execFileOnHost(
 			'curl',
 			['-fsSL', '-o', archivePath, tarUrl],
@@ -248,10 +249,12 @@ async function cloneChartToHost(
 		}
 		throw error;
 	} finally {
-		try {
-			rmSync(archiveDir, { recursive: true, force: true });
-		} catch {
-			// Best-effort cleanup.
+		if (archiveDir) {
+			try {
+				rmSync(archiveDir, { recursive: true, force: true });
+			} catch {
+				// Best-effort cleanup.
+			}
 		}
 	}
 	log('Chart downloaded');
@@ -532,8 +535,11 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		valuesFiles = chartFiles.valuesFiles;
 		preHookPath = chartFiles.preHookPath;
 
-		const valuesContents = valuesFiles.map((file) => readFileSync(file, 'utf-8'));
-		chartManagesLicense = usesChartLicenseSecret(valuesContents);
+		const valuesEntries = valuesFiles.map((file) => ({
+			path: file,
+			content: readFileSync(file, 'utf-8'),
+		}));
+		chartManagesLicense = usesChartLicenseSecret(valuesEntries);
 		if (chartManagesLicense && !hostLicense.activationKey && !hostLicense.cert) {
 			throw new Error(
 				`Chart example "${example}" requires N8N_LICENSE_ACTIVATION_KEY or N8N_LICENSE_CERT`,

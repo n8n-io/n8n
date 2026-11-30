@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { parse as parseYaml } from 'yaml';
+import { parseAllDocuments } from 'yaml';
 
 import {
 	formatBucketName,
@@ -217,8 +217,10 @@ export interface ParsedHelmCliArgs {
 	infoFile?: string;
 }
 
+export type HelmValuesInput = string | { path?: string; content: string };
+
 function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null;
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function isHelmProfileName(value: string): value is HelmProfileName {
@@ -390,25 +392,50 @@ export function resolveChartFiles(
 	};
 }
 
+function parseFirstHelmValuesDocument(content: string, sourceLabel: string): unknown {
+	try {
+		// Match Helm values loading: YAML 1.1 with merge keys, duplicate keys allowed (last wins),
+		// and only the first document is read from multi-document files.
+		const docs = parseAllDocuments(content, {
+			version: '1.1',
+			merge: true,
+			uniqueKeys: false,
+		});
+		if (docs.length === 0) {
+			return undefined;
+		}
+		const [firstDoc] = docs;
+		if (firstDoc.errors.length > 0) {
+			throw firstDoc.errors[0];
+		}
+		return firstDoc.toJS();
+	} catch (error: unknown) {
+		const message = error instanceof Error ? error.message : String(error);
+		throw new Error(`Failed to parse Helm values file ${sourceLabel}: ${message}`, {
+			cause: error,
+		});
+	}
+}
+
 /**
- * Inspect ordered YAML values contents and report whether `license.enabled` is true.
+ * Inspect ordered YAML values files and report whether `license.enabled` is true.
  * Used to avoid passing `env.shared.N8N_LICENSE_ACTIVATION_KEY` when the chart owns it
  * through `license.existingSecret` (which `n8n.validateEnv` rejects).
  */
-export function usesChartLicenseSecret(valuesFileContents: string[]): boolean {
+export function usesChartLicenseSecret(valuesFiles: readonly HelmValuesInput[]): boolean {
 	let enabled = false;
-	for (const content of valuesFileContents) {
-		const parsed: unknown = parseYaml(content);
+	for (const [index, entry] of valuesFiles.entries()) {
+		const content = typeof entry === 'string' ? entry : entry.content;
+		const sourceLabel =
+			typeof entry === 'string' || !entry.path ? `#${index + 1}` : `"${entry.path}"`;
+		const parsed = parseFirstHelmValuesDocument(content, sourceLabel);
 		if (!isRecord(parsed) || !Object.hasOwn(parsed, 'license')) continue;
-		if (parsed.license === null) {
+		if (!isRecord(parsed.license)) {
 			enabled = false;
 			continue;
 		}
-		if (!isRecord(parsed.license)) continue;
-		if (typeof parsed.license.enabled === 'boolean') {
-			enabled = parsed.license.enabled;
-		} else if (parsed.license.enabled === null) {
-			enabled = false;
+		if (Object.hasOwn(parsed.license, 'enabled')) {
+			enabled = parsed.license.enabled === true;
 		}
 	}
 	return enabled;
