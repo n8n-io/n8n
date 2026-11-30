@@ -13,9 +13,14 @@ import type { Lease, LeaseKindOptions, LeaseProvider, LeaseSource, LeaseStatus }
 import type { LeaseTransaction } from './durable-lease.service';
 import { LeaseClaimer } from './lease-claimer';
 import { LeaseKindSync } from './lease-kind-sync';
-import { LeaseSessionManager, type SessionClock } from './lease-session-manager';
+import {
+	LeaseSessionManager,
+	type LeaseSessionListener,
+	type SessionClock,
+} from './lease-session-manager';
 import { assertLeaseTimings } from './lease-timings';
 import { track } from './promises';
+import { fanOutListener } from './session-listener-fan-out';
 
 export interface DatabaseLeaseProviderDeps {
 	config: LeasesConfig;
@@ -41,6 +46,10 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 	private readonly syncs = new Map<string, LeaseKindSync>();
 
 	private readonly stoppingManagers = new Set<Promise<void>>();
+
+	private readonly syncedKinds = new Set<string>();
+
+	private readonly startupSyncs = new Set<Promise<void>>();
 
 	private stopped = false;
 
@@ -108,7 +117,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		this.managers.set(kind, manager);
 		this.claimers.set(kind, claimer);
 		if (sync) this.syncs.set(kind, sync);
-		manager.setListener(claimer);
+		manager.setListener(fanOutListener([claimer, this.startupListener(kind, sync)]));
 		try {
 			await manager.start();
 		} catch (error) {
@@ -133,13 +142,35 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		const sync = this.syncs.get(kind);
 		if (!sync) throw new UnexpectedError(`Lease kind "${kind}" has no sync`);
 		if (scope === undefined) {
-			throw new UnexpectedError(`Full lease sync is not available for kind "${kind}"`);
+			await sync.syncAll();
+			return;
 		}
 		await sync.syncKeys(scope);
 	}
 
 	async status(kind: string, _keys: readonly string[]): Promise<LeaseStatus[]> {
 		throw new UnexpectedError(`Lease status is not available for kind "${kind}"`);
+	}
+
+	private startupListener(kind: string, sync: LeaseKindSync | undefined): LeaseSessionListener {
+		return {
+			onSessionStarted: () => {
+				if (!sync || this.syncedKinds.has(kind)) return;
+				this.syncedKinds.add(kind);
+				track(this.startupSyncs, this.runStartupSync(kind, sync));
+			},
+			onSessionRenewed: () => {},
+			onSessionLost: () => {},
+		};
+	}
+
+	private async runStartupSync(kind: string, sync: LeaseKindSync): Promise<void> {
+		try {
+			await sync.syncAll();
+		} catch (error) {
+			if (this.stopped) return;
+			this.deps.logger.warn('Startup lease sync failed', { kind, error });
+		}
 	}
 
 	async stop(): Promise<void> {
@@ -153,6 +184,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		await Promise.allSettled([
 			...[...this.syncs.values()].map(async (sync) => await sync.stop()),
 			...[...this.claimers.values()].map(async (claimer) => await claimer.stop()),
+			...this.startupSyncs,
 		]);
 		const stops = [...this.managers.values()].map(async (manager) => await manager.stop());
 		await Promise.allSettled([...stops, ...this.stoppingManagers]);
