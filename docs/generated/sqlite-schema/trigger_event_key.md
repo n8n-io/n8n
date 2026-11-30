@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "trigger_event_key" ("key" varchar(255) PRIMARY KEY NOT NULL, "workflowId" varchar(36) NOT NULL, "executionId" integer, "status" varchar(16), "windowSeconds" integer NOT NULL, "expiresAt" datetime(3) NOT NULL)
+CREATE TABLE "trigger_event_key" ("key" varchar(255) PRIMARY KEY NOT NULL, "workflowId" varchar(36) NOT NULL, "executionId" varchar(36), "status" varchar(16), "windowSeconds" integer NOT NULL, "expiresAt" datetime(3) NOT NULL)
 ```
 
 </details>
@@ -15,7 +15,7 @@ CREATE TABLE "trigger_event_key" ("key" varchar(255) PRIMARY KEY NOT NULL, "work
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| executionId | INTEGER |  | true |  |  |  |
+| executionId | varchar(36) |  | true |  |  |  |
 | expiresAt | datetime(3) |  | false |  |  |  |
 | key | varchar(255) |  | false |  |  |  |
 | status | varchar(16) |  | true |  |  |  |
@@ -44,7 +44,7 @@ erDiagram
 
 
 "trigger_event_key" {
-  INTEGER executionId
+  varchar_36_ executionId
   datetime_3_ expiresAt
   varchar_255_ key PK
   varchar_16_ status

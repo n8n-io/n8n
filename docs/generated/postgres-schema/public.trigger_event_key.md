@@ -4,7 +4,7 @@
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| executionId | integer |  | true |  |  |  |
+| executionId | varchar(36) |  | true |  |  |  |
 | expiresAt | timestamp(3) with time zone |  | false |  |  |  |
 | key | varchar(255) |  | false |  |  |  |
 | status | varchar(16) |  | true |  |  |  |
@@ -36,7 +36,7 @@ erDiagram
 
 
 "public.trigger_event_key" {
-  integer executionId
+  varchar_36_ executionId
   timestamp_3__with_time_zone expiresAt
   varchar_255_ key
   varchar_16_ status

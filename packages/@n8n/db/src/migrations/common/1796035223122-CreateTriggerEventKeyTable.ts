@@ -5,7 +5,7 @@ export class CreateTriggerEventKeyTable1796035223122 implements ReversibleMigrat
 		await createTable('trigger_event_key').withColumns(
 			column('key').varchar(255).primary,
 			column('workflowId').varchar(36).notNull,
-			column('executionId').int,
+			column('executionId').varchar(36),
 			column('status').varchar(16),
 			column('windowSeconds').int.notNull,
 			column('expiresAt').timestampTimezone().notNull,

@@ -2,7 +2,6 @@ import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 import type { ExecutionStatus } from 'n8n-workflow';
 
 import { DateTimeColumn } from './abstract-entity';
-import { idStringifier } from '../utils/transformers';
 
 @Entity({ name: 'trigger_event_key' })
 @Index(['executionId'])
@@ -14,7 +13,7 @@ export class TriggerEventKey {
 	@Column({ type: 'varchar', length: 36 })
 	workflowId: string;
 
-	@Column({ type: 'int', nullable: true, transformer: idStringifier })
+	@Column({ type: 'varchar', length: 36, nullable: true })
 	executionId: string | null;
 
 	@Column({ type: 'varchar', length: 16, nullable: true })

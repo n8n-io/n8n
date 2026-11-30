@@ -13,7 +13,6 @@ import {
 import { ExecutionEntity } from '../entities/execution-entity';
 import { TriggerEventKey, type TriggerEventKeyClaim } from '../entities/trigger-event-key';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
-import { idStringifier } from '../utils/transformers';
 import {
 	dbNowLiteral,
 	dbNowPlusColumnSecondsLiteral,
@@ -125,7 +124,7 @@ export class TriggerEventKeyRepository {
 				status,
 				expiresAt: () => dbNowPlusColumnSecondsLiteral(this.isPostgres, '"windowSeconds"'),
 			})
-			.where('"executionId" = :executionId', { executionId: idStringifier.to(executionId) })
+			.where('"executionId" = :executionId', { executionId })
 			.execute();
 	}
 
@@ -201,13 +200,7 @@ export class TriggerEventKeyRepository {
 		if (Number(raw[0]?.expired) === 1) return await takeOver();
 
 		const ownerStatus = row.executionId
-			? (
-					await manager.findOne(ExecutionEntity, {
-						where: { id: row.executionId },
-						select: ['id', 'status'],
-						withDeleted: true,
-					})
-				)?.status
+			? await this.findOwnerStatus(manager, row.executionId)
 			: undefined;
 		const ownerGone = row.executionId !== undefined && row.executionId !== null && !ownerStatus;
 
@@ -222,6 +215,19 @@ export class TriggerEventKeyRepository {
 		}
 		if (ownerGone || ownerStatus === 'crashed') return await takeOver();
 		return { kind: 'duplicate', outcome: 'in-progress' };
+	}
+
+	private async findOwnerStatus(
+		manager: EntityManager,
+		executionId: string,
+	): Promise<ExecutionStatus | undefined> {
+		if (!/^\d+$/.test(executionId) || !Number.isSafeInteger(Number(executionId))) return undefined;
+		const execution = await manager.findOne(ExecutionEntity, {
+			where: { id: executionId },
+			select: ['id', 'status'],
+			withDeleted: true,
+		});
+		return execution?.status;
 	}
 
 	private async takeOver(
@@ -242,9 +248,7 @@ export class TriggerEventKeyRepository {
 		if (previousOwner === undefined || previousOwner === null) {
 			query.andWhere('"executionId" IS NULL');
 		} else {
-			query.andWhere('"executionId" = :previousOwner', {
-				previousOwner: idStringifier.to(previousOwner),
-			});
+			query.andWhere('"executionId" = :previousOwner', { previousOwner });
 		}
 		const result = await query.execute();
 		if (!result.affected) {
