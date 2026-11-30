@@ -26,7 +26,7 @@ describe('TriggerEventKeyRepository', () => {
 
 	const readDbNow = async () => {
 		const isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
-		const [row]: Array<{ dbNow: Date | string }> = await dataSource().query(
+		const [row]: { dbNow: Date | string }[] = await dataSource().query(
 			`SELECT ${dbNowLiteral(isPostgres)} AS "dbNow"`,
 		);
 		return parseDbTime(row.dbNow).getTime();
