@@ -197,6 +197,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 	}
 
 	private armPeriodicTimer(): void {
+		// Several ticks per interval keep a pass at most about a fifth of an interval late; jitter keeps instances from ticking together.
 		const jitter = 1 + (Math.random() * 2 - 1) * FULL_PASS_JITTER;
 		const delayMs = ((this.deps.config.fullPassSeconds * 1000) / FULL_PASS_TICKS) * jitter;
 		this.periodicTimer = setTimeout(() => this.tickPeriodicPass(), delayMs);
@@ -205,6 +206,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 	private tickPeriodicPass(): void {
 		if (this.stopped) return;
 		this.armPeriodicTimer();
+		// A kind joins the pass only after its registration resolved.
 		for (const kind of this.registeredKinds) {
 			const sync = this.syncs.get(kind);
 			if (!sync || this.periodicKinds.has(kind)) continue;
@@ -213,6 +215,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		}
 	}
 
+	/** Runs a full sync when this instance wins the kind's turn; the instance that moves lastFullSyncAt first wins. */
 	private async runPeriodicPass(kind: string, sync: LeaseKindSync): Promise<void> {
 		try {
 			const taken = await this.deps.kinds.takeFullSyncTurn(
