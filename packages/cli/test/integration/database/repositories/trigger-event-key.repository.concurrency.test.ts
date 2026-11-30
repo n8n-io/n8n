@@ -10,6 +10,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { sleep } from '@n8n/utils/sleep';
 
 const PARALLEL_CLAIMS = 8;
 const TEST_TIMEOUT_MS = 20_000;
@@ -25,8 +26,6 @@ const withTimeout = async <T>(promise: Promise<T>, label: string): Promise<T> =>
 		clearTimeout(timer);
 	}
 };
-
-const sleep = async (ms: number) => await new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('TriggerEventKeyRepository concurrency', () => {
 	let repository: TriggerEventKeyRepository;
