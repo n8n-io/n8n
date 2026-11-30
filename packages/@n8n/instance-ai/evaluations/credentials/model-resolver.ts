@@ -396,7 +396,7 @@ export function resolveCaseAgentModels<T extends ResolvableCase>(
 }
 
 /** Seeded Agents run on their own model only when the case runs them directly
- *  (`agentRun.mode: 'direct'`). A case the assistant builds keeps the
+ *  (it has `agentRun`). A case the assistant builds keeps the
  *  credentials it declared: those are what the builder is graded against. */
 export function resolveDirectRunAgentModels<T extends ResolvableCase>(
 	testCase: T,

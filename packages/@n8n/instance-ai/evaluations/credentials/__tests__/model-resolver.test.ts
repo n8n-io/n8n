@@ -513,7 +513,7 @@ describe('resolveDirectRunAgentModels', () => {
 
 	it('resolves the seeded agents of a case that runs them directly', () => {
 		const { testCase, resolutions } = resolveDirectRunAgentModels(
-			{ ...seededGrok, agentRun: { mode: 'direct' } },
+			{ ...seededGrok, agentRun: {} },
 			keys('openRouterApi'),
 		);
 
@@ -560,7 +560,7 @@ describe('resolveDirectRunAgentModels with episodic memory', () => {
 	});
 	const directCase = (keepMemory: boolean) => ({
 		...seededCase([episodicAgent]),
-		agentRun: { mode: 'direct' as const, keepMemory },
+		agentRun: { keepMemory },
 	});
 
 	it('skips a run that keeps episodic memory when no OpenAI key is set', () => {
