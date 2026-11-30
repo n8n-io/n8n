@@ -783,7 +783,7 @@ describe('LeaseRepository', () => {
 					).getEntityManager();
 					const [{ start }] = await manager.query('SELECT CURRENT_TIMESTAMP AS "start"');
 					await sleep(200);
-					await repository.replaceData(kind, [changed('a')], ctx);
+					await repository.replaceDataAndRevokeHeld(kind, [changed('a')], ctx);
 					return parseDbTime(start).getTime();
 				});
 
