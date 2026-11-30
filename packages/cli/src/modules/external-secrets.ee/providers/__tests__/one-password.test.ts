@@ -394,9 +394,9 @@ describe('OnePasswordProvider', () => {
 				.map((property) => property.name);
 
 		it('should default to Connect Server and keep it for connections saved without a type', () => {
-			expect(provider.properties.find((p) => p.name === 'connectionType')?.default).toBe(
-				'connectServer',
-			);
+			const connectionType = provider.properties.find((p) => p.name === 'connectionType');
+			expect(connectionType?.default).toBe('connectServer');
+			expect(connectionType?.required).toBeFalsy();
 			expect(visibleFields(undefined)).toEqual(['connectionType', 'serverUrl', 'accessToken']);
 		});
 
