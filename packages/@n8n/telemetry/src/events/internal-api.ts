@@ -26,7 +26,7 @@ export const INTERNAL_API_TELEMETRY = defineTelemetryEvents({
 			routes: z
 				.string()
 				.describe(
-					'JSON text. One row for each route that a client other than the Editor UI called. Empty if only the Editor UI made calls: [{"route": "POST /rest/credentials/test", "calls": 40}]',
+					'JSON text. One row for each route that a client other than the Editor UI called, for example [{"route": "POST /rest/credentials/test", "calls": 40}]. The list is empty if only the Editor UI made calls',
 				),
 			clients: z
 				.string()
