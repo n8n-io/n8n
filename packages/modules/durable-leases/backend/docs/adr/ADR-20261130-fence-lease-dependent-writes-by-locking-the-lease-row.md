@@ -36,7 +36,8 @@ claim.
 
 1. The `isHeld` port of `@n8n/leases` does not change.
 2. A stalled holder keeps the lease row locked. Database timeouts bound the transaction of the
-   consumer.
+   consumer. On Postgres before 17, a transaction that stays busy with many short statements is
+   not bounded, so its lock can last until the transaction ends.
 3. When several transactions lock one lease at the same time, Postgres makes MultiXact ids.
    Autovacuum must keep up with them. Monitor this.
 4. On SQLite, the write transaction of the consumer holds the only write lock. The two fences behave
