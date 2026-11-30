@@ -107,6 +107,7 @@ const {
 	isConnected: isIntegrationConnected,
 	isConfigured: isIntegrationConfigured,
 	hasRuntimeError,
+	isStarting,
 	connect,
 	clearError: clearIntegrationError,
 } = integrationStatus;
@@ -894,7 +895,12 @@ watch(
 				/>
 
 				<AgentChannelTestGuidance
-					v-if="isEditMode && isConfigured(currentIntegration.type)"
+					v-if="
+						isEditMode &&
+						isConfigured(currentIntegration.type) &&
+						!hasRuntimeError(currentIntegration.type) &&
+						!isStarting(currentIntegration.type)
+					"
 					:integration-type="currentIntegration.type"
 					:integration-label="currentIntegration.label"
 					:is-published="isPublished"

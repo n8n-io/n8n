@@ -30,11 +30,18 @@ const STEP_KEYS: Record<string, BaseTextKey> = {
 
 /**
  * Platforms that send each message to n8n's webhook URL. Telegram falls back
- * to polling and Discord holds an outbound socket, so both work locally.
+ * to polling and Discord holds an outbound socket, so both chat locally. The API
+ * channel is called by the user's own client, so it needs no public URL.
  */
-const INBOUND_WEBHOOK_TYPES = ['slack', 'teams', 'whatsapp', 'linear', WEBHOOK_INTEGRATION_TYPE];
+const INBOUND_WEBHOOK_TYPES = ['slack', 'teams', 'whatsapp', 'linear'];
 
-/** Matches the backend's public-URL check, which picks Telegram's webhook mode. */
+/** Discord delivers approval-button clicks over HTTP, so those need a public URL. */
+const DISCORD_TYPE = 'discord';
+
+/**
+ * Whether a platform can reach this URL. Stricter than the backend's Telegram
+ * check, which only looks for `https://` and the text `localhost`.
+ */
 function isPublicUrl(url: string) {
 	try {
 		const { protocol, hostname } = new URL(url);
@@ -73,17 +80,23 @@ const publicationNotice = computed(() => {
 	return '';
 });
 
+const hasPublicUrl = computed(() => isPublicUrl(webhookBaseUrl.value));
+
 const unreachable = computed(
-	() => INBOUND_WEBHOOK_TYPES.includes(props.integrationType) && !isPublicUrl(webhookBaseUrl.value),
+	() => INBOUND_WEBHOOK_TYPES.includes(props.integrationType) && !hasPublicUrl.value,
+);
+
+const discordButtonsUnreachable = computed(
+	() => props.integrationType === DISCORD_TYPE && !hasPublicUrl.value,
 );
 </script>
 
 <template>
 	<section v-if="stepsKey" :class="$style.guidance" data-testid="agent-channel-test-guidance">
-		<N8nText bold size="medium" color="text-dark">
+		<N8nText tag="h3" bold step="md" color="text-dark">
 			{{ i18n.baseText('agents.channels.testGuidance.title') }}
 		</N8nText>
-		<N8nText size="small" color="text-base" data-testid="agent-channel-test-guidance-steps">
+		<N8nText step="sm" color="text-base" data-testid="agent-channel-test-guidance-steps">
 			{{ steps }}
 		</N8nText>
 		<N8nCallout
@@ -101,6 +114,17 @@ const unreachable = computed(
 			{{
 				i18n.baseText('agents.channels.testGuidance.unreachable', {
 					interpolate: { channel: integrationLabel, url: webhookBaseUrl },
+				})
+			}}
+		</N8nCallout>
+		<N8nCallout
+			v-if="discordButtonsUnreachable"
+			theme="warning"
+			data-testid="agent-channel-test-guidance-discord-buttons"
+		>
+			{{
+				i18n.baseText('agents.channels.testGuidance.discordButtonsUnreachable', {
+					interpolate: { url: webhookBaseUrl },
 				})
 			}}
 		</N8nCallout>

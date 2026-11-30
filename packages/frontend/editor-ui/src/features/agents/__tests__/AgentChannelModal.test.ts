@@ -523,6 +523,17 @@ describe('AgentChannelModal', () => {
 			);
 		});
 
+		it.each(['error', 'starting'] as const)(
+			'does not show for a channel in the %s state',
+			(status) => {
+				statuses.value.example = status;
+
+				expect(mountModal('example_edit').find('[data-testid="test-guidance"]').exists()).toBe(
+					false,
+				);
+			},
+		);
+
 		it('does not show for a channel that is not connected', () => {
 			expect(mountModal('example_edit').find('[data-testid="test-guidance"]').exists()).toBe(false);
 		});

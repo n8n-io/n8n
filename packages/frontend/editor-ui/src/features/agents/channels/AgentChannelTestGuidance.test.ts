@@ -88,10 +88,29 @@ describe('AgentChannelTestGuidance', () => {
 		);
 	});
 
-	it.each(['telegram', 'discord'])('does not warn for %s, which works locally', (type) => {
-		rootStore.urlBaseWebhook = 'http://localhost:5678/';
+	it.each(['telegram', 'discord', 'webhook'])(
+		'does not warn that messages cannot arrive for %s, which works locally',
+		(type) => {
+			rootStore.urlBaseWebhook = 'http://localhost:5678/';
 
-		expect(find(render({ integrationType: type }), 'unreachable').exists()).toBe(false);
+			expect(find(render({ integrationType: type }), 'unreachable').exists()).toBe(false);
+		},
+	);
+
+	it('warns that Discord approval buttons need a public URL', () => {
+		rootStore.urlBaseWebhook = 'http://localhost:5678/';
+		const wrapper = render({ integrationType: 'discord', integrationLabel: 'Discord' });
+
+		expect(find(wrapper, 'discord-buttons').text()).toBe(
+			'agents.channels.testGuidance.discordButtonsUnreachable {"url":"http://localhost:5678"}',
+		);
+	});
+
+	it('does not warn about Discord buttons on a public HTTPS URL, or for other channels', () => {
+		expect(find(render({ integrationType: 'discord' }), 'discord-buttons').exists()).toBe(false);
+
+		rootStore.urlBaseWebhook = 'http://localhost:5678/';
+		expect(find(render({ integrationType: 'telegram' }), 'discord-buttons').exists()).toBe(false);
 	});
 
 	it('does not warn for a public HTTPS URL', () => {
