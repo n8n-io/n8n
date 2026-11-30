@@ -190,6 +190,27 @@ it('exports project Preferences and creates the same identities in a destination
 	expect(result.counts.preferences).toEqual({ created: 1, updated: 0, removed: 0, skipped: 0 });
 });
 
+// CONTEXT-636: Preferences and explicit Skill selection share package format 2.
+it('writes package format 2 for a Preference export', async () => {
+	const project = await createTeamProject('Format rules', owner);
+	await preferences.create(
+		owner,
+		{ scope: 'project', projectId: project.id, content: 'Use format 2' },
+		'ui',
+	);
+	const exported = await service.exportPackage({
+		user: owner,
+		projectIds: [project.id],
+		includePreferences: true,
+	});
+	const files = await unpackTar(await streamToBuffer(exported.stream));
+	const manifestFile = files.find(({ name }) => name === 'manifest.json')!;
+	expect(JSON.parse(manifestFile.content.toString())).toMatchObject({
+		packageFormatVersion: '2',
+		preferences: [expect.objectContaining({ name: expect.any(String) })],
+	});
+});
+
 it('maps loose project Preferences to the requested destination project', async () => {
 	const project = await createTeamProject('Destination', owner);
 	const id = randomUUID();

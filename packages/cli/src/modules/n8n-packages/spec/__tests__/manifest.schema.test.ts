@@ -267,6 +267,37 @@ describe('Preference package compatibility', () => {
 			packageManifestSchema.safeParse({ ...validManifest, packageFormatVersion: '2' }).success,
 		).toBe(false);
 	});
+	// CONTEXT-636: Preferences and explicit Skill selection share package format 2.
+	it('accepts Preferences in format 2, including an empty collection', () => {
+		for (const entries of [preferences, []]) {
+			expect(
+				packageManifestSchema.safeParse({
+					...validManifest,
+					packageFormatVersion: '2',
+					preferences: entries,
+				}).success,
+			).toBe(true);
+		}
+	});
+	it('rejects unknown fields in a format 2 manifest', () => {
+		expect(
+			packageManifestSchema.safeParse({
+				...validManifest,
+				packageFormatVersion: '2',
+				preferences,
+				unknownEntities: [],
+			}).success,
+		).toBe(false);
+	});
+	it('rejects format 3, which no release has written', () => {
+		expect(
+			packageManifestSchema.safeParse({
+				...validManifest,
+				packageFormatVersion: '3',
+				preferences,
+			}).success,
+		).toBe(false);
+	});
 	it('rejects duplicate or invalid Preference identities', () => {
 		for (const entries of [
 			[...preferences, ...preferences],
