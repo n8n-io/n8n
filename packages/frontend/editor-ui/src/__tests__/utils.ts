@@ -55,16 +55,24 @@ export const SETTINGS_STORE_DEFAULT_STATE: ISettingsState = {
 	saveManualExecutions: false,
 };
 
-const openRekaMenuSelector =
+const openRekaSelectSelector =
 	'[role="combobox"][aria-expanded="true"][aria-controls*="reka-select"]';
+const openRekaListboxSelector = '[role="listbox"][data-state="open"]';
+
+function openRekaMenu(): Element | null {
+	return (
+		document.querySelector(openRekaSelectSelector) ??
+		document.querySelector(openRekaListboxSelector)
+	);
+}
 
 export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	// An open Reka menu blocks pointer events on the rest of the page.
 	// Close that menu only. An Escape with no open menu closes a parent dialog.
-	if (document.querySelector(openRekaMenuSelector)) {
+	if (openRekaMenu()) {
 		await userEvent.keyboard('{Escape}');
 		await waitFor(() => {
-			expect(document.querySelector(openRekaMenuSelector)).not.toBeInTheDocument();
+			expect(openRekaMenu()).not.toBeInTheDocument();
 		});
 	}
 
@@ -72,13 +80,24 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	await userEvent.click(combobox);
 
 	const selectContentId = combobox.getAttribute('aria-controls');
-	if (selectContentId?.includes('reka-select')) {
+	if (selectContentId?.includes('reka-')) {
 		const content = await waitFor(() => {
 			const node = document.getElementById(selectContentId);
 			expect(node).toBeInTheDocument();
 			return node as HTMLElement;
 		});
 		return content.querySelectorAll('[role="option"]');
+	}
+
+	// The combobox input does not set aria-controls. The open listbox is the menu.
+	// An Element Plus select keeps `.select-trigger`, so it stays on the path below.
+	if (!dropdownTriggerParent.querySelector('.select-trigger')) {
+		const listbox = await waitFor(() => {
+			const node = document.querySelector(openRekaListboxSelector);
+			expect(node).toBeInTheDocument();
+			return node as HTMLElement;
+		});
+		return listbox.querySelectorAll('[role="option"]');
 	}
 
 	const selectTrigger = dropdownTriggerParent.querySelector(
