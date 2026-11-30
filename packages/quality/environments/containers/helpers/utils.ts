@@ -48,14 +48,23 @@ export function createSilentLogConsumer() {
 export function createReadinessProbe(
 	path: string,
 	port: number,
-	options: { startupTimeoutMs: number; readTimeoutMs: number; tls?: boolean },
+	options: {
+		startupTimeoutMs: number;
+		readTimeoutMs: number;
+		tls?: boolean;
+		abortOnContainerExit?: boolean;
+	},
 ) {
 	let lastBody: string | null = null;
 
 	// Body predicate must be registered before status predicate: HttpWaitStrategy
 	// short-circuits on the first `false`, so a status-first order would skip the
 	// body capture for the non-200 responses we want to record.
-	const strategy = Wait.forHttp(path, port)
+	const strategy = Wait.forHttp(
+		path,
+		port,
+		options.abortOnContainerExit ? { abortOnContainerExit: true } : undefined,
+	)
 		.forResponsePredicate((body) => {
 			lastBody = body;
 			return true;
