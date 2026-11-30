@@ -283,4 +283,91 @@ describe('useCollaborationStore', () => {
 			expect(mockGetWorkflowWriteLock).not.toHaveBeenCalled();
 		});
 	});
+
+	describe('ensureWriteLockState', () => {
+		test('fetches write-lock state before initialize without leaving stale state behind', async () => {
+			mockGetWorkflowWriteLock.mockResolvedValueOnce({
+				clientId: 'other-client',
+				userId: 'other-user',
+			});
+			const store = useCollaborationStore();
+
+			const state = await store.ensureWriteLockState('workflow-1');
+
+			expect(mockGetWorkflowWriteLock).toHaveBeenCalledTimes(1);
+			expect(state).toEqual({ shouldBeReadOnly: true, isCurrentUserWriter: false });
+			// Without an active CollaborationPane/initialize(), shared state stays clean
+			// so switching workflows in canvas-only mode cannot inherit a stale lock.
+			expect(store.shouldBeReadOnly).toBe(false);
+		});
+
+		test('identifies locks held by the same user in another tab vs current tab', async () => {
+			const store = useCollaborationStore();
+
+			mockGetWorkflowWriteLock.mockResolvedValueOnce({
+				clientId: 'other-tab',
+				userId: 'user-1',
+			});
+			expect(await store.ensureWriteLockState('workflow-1')).toEqual({
+				shouldBeReadOnly: true,
+				isCurrentUserWriter: true,
+			});
+
+			mockGetWorkflowWriteLock.mockResolvedValueOnce({
+				clientId: 'push-1',
+				userId: 'user-1',
+			});
+			expect(await store.ensureWriteLockState('workflow-1')).toEqual({
+				shouldBeReadOnly: false,
+				isCurrentUserWriter: true,
+			});
+		});
+
+		test('shares an in-flight initialize write-lock fetch and updates store state', async () => {
+			const deferred = Promise.withResolvers<{ clientId: string; userId: string } | null>();
+			mockGetWorkflowWriteLock.mockReturnValueOnce(deferred.promise);
+			const store = useCollaborationStore();
+
+			const initPromise = store.initialize('workflow-1');
+			const ensurePromise = store.ensureWriteLockState('workflow-1');
+
+			expect(mockGetWorkflowWriteLock).toHaveBeenCalledTimes(1);
+
+			deferred.resolve({ clientId: 'other-client', userId: 'other-user' });
+			const [state] = await Promise.all([ensurePromise, initPromise]);
+
+			expect(state).toEqual({ shouldBeReadOnly: true, isCurrentUserWriter: false });
+			expect(store.shouldBeReadOnly).toBe(true);
+		});
+
+		test('reuses live store state without refetching once initialized for the workflow', async () => {
+			mockGetWorkflowWriteLock.mockResolvedValueOnce({
+				clientId: 'other-client',
+				userId: 'other-user',
+			});
+			const store = useCollaborationStore();
+
+			await store.initialize('workflow-1');
+			mockGetWorkflowWriteLock.mockClear();
+
+			const state = await store.ensureWriteLockState('workflow-1');
+
+			expect(mockGetWorkflowWriteLock).not.toHaveBeenCalled();
+			expect(state).toEqual({ shouldBeReadOnly: true, isCurrentUserWriter: false });
+		});
+
+		test('does not register listeners if terminate runs while initialize fetch is in flight', async () => {
+			const deferred = Promise.withResolvers<{ clientId: string; userId: string } | null>();
+			mockGetWorkflowWriteLock.mockReturnValueOnce(deferred.promise);
+			const store = useCollaborationStore();
+
+			const initPromise = store.initialize('workflow-1');
+			store.terminate();
+			deferred.resolve({ clientId: 'other-client', userId: 'other-user' });
+			await initPromise;
+
+			expect(mockPushStore.addEventListener).not.toHaveBeenCalled();
+			expect(store.shouldBeReadOnly).toBe(false);
+		});
+	});
 });

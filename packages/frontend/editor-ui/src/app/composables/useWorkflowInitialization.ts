@@ -214,9 +214,7 @@ export function useWorkflowInitialization(
 	 * Loads execution data for debugging
 	 */
 	async function handleDebugModeRoute() {
-		if (!isDebugRoute.value) return;
-
-		documentTitle.setDocumentTitle(currentWorkflowDocumentStore.value?.name ?? '', 'DEBUG');
+		if (!isDebugRoute.value || !currentWorkflowDocumentStore.value) return;
 
 		const executionStateStore = useWorkflowExecutionStateStore(
 			createWorkflowDocumentId(workflowId.value),
@@ -226,11 +224,14 @@ export function useWorkflowInitialization(
 			if (typeof executionId === 'string') {
 				await applyExecutionData(executionId);
 				// applyExecutionData redirects back to preview when editing is blocked
-				if (route.name === VIEWS.EXECUTION_DEBUG) {
-					executionStateStore.setIsInDebugMode(true);
+				if (route.name !== VIEWS.EXECUTION_DEBUG) {
+					return;
 				}
+				executionStateStore.setIsInDebugMode(true);
 			}
 		}
+
+		documentTitle.setDocumentTitle(currentWorkflowDocumentStore.value?.name ?? '', 'DEBUG');
 	}
 
 	async function initializeData() {
@@ -374,7 +375,7 @@ export function useWorkflowInitialization(
 		fitView();
 	}
 
-	async function initializeWorkspaceForExistingWorkflow(id: string) {
+	async function initializeWorkspaceForExistingWorkflow(id: string): Promise<boolean> {
 		try {
 			// Before the load: a route change resets the project navigation.
 			if (hasNewWorkflowQuery(route.query)) {
@@ -414,28 +415,32 @@ export function useWorkflowInitialization(
 				workflowData.sharedWithProjects,
 			);
 			void workflowsStore.fetchLastSuccessfulExecution();
+			return true;
 		} catch (error) {
 			if (options.onLoadError) {
 				options.onLoadError(error, id);
-				return;
+				return false;
 			}
 			if ((error as { httpStatusCode?: number }).httpStatusCode === 404) {
-				return await router.replace({
+				await router.replace({
 					name: VIEWS.ENTITY_NOT_FOUND,
 					params: { entityType: 'workflow' },
 				});
+				return false;
 			}
 			if ((error as { httpStatusCode?: number }).httpStatusCode === 403) {
-				return await router.replace({
+				await router.replace({
 					name: VIEWS.ENTITY_UNAUTHORIZED,
 					params: { entityType: 'workflow' },
 				});
+				return false;
 			}
 
 			toast.showError(error, i18n.baseText('openWorkflow.workflowNotFoundError'));
 			void router.push({
 				name: VIEWS.NEW_WORKFLOW,
 			});
+			return false;
 		} finally {
 			uiStore.nodeViewInitialized = true;
 			initializedWorkflowId.value = workflowId.value;
@@ -495,10 +500,12 @@ export function useWorkflowInitialization(
 				}
 			}
 
-			await initializeWorkspaceForExistingWorkflow(workflowId.value);
+			const initialized = await initializeWorkspaceForExistingWorkflow(workflowId.value);
 
 			// Handle debug mode after workflow is loaded
-			await handleDebugModeRoute();
+			if (initialized) {
+				await handleDebugModeRoute();
+			}
 		} finally {
 			isLoading.value = false;
 		}

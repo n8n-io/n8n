@@ -18,7 +18,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import type { AnnotationVote, ExecutionSummary } from 'n8n-workflow';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useExecutionsStore } from '../../executions.store';
 import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/wizardSidepanel.store';
@@ -118,6 +118,7 @@ const debugDisabledTooltip = computed(() => {
 });
 
 const isDebugDisabled = computed(() => Boolean(debugDisabledTooltip.value));
+const debugDisabledReasonId = useId();
 
 const { isFeatureEnabled: isAddToDatasetFeatureEnabled } = useAddExecutionToDataset(workflowId);
 
@@ -429,90 +430,105 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 				/>
 			</div>
 
-			<div :class="$style.actions">
-				<RouterLink
-					v-slot="{ href, navigate }"
-					custom
-					:to="{
-						name: VIEWS.EXECUTION_DEBUG,
-						params: {
-							workflowId: execution.workflowId,
-							executionId: execution.id,
-						},
-					}"
-				>
-					<N8nTooltip
-						as-child
-						:content="debugDisabledTooltip ?? ''"
-						:disabled="!debugDisabledTooltip"
+			<div :class="$style.actionsContainer">
+				<div :class="$style.actions">
+					<RouterLink
+						v-slot="{ href, navigate }"
+						custom
+						:to="{
+							name: VIEWS.EXECUTION_DEBUG,
+							params: {
+								workflowId: execution.workflowId,
+								executionId: execution.id,
+							},
+						}"
 					>
-						<template #content>{{ debugDisabledTooltip }}</template>
-						<N8nButton
-							size="medium"
-							variant="outline"
-							:class="$style.debugLink"
-							:href="isDebugDisabled ? undefined : href"
-							:disabled="isDebugDisabled"
-							:focusable-when-disabled="isDebugDisabled"
-							data-test-id="execution-debug-button"
-							@click="
-								executionDebugging.handleDebugLinkClick($event);
-								navigate($event);
-							"
+						<N8nTooltip
+							as-child
+							:content="debugDisabledTooltip ?? ''"
+							:disabled="!debugDisabledTooltip"
 						>
-							{{ debugButtonData.text }}
-						</N8nButton>
-					</N8nTooltip>
-				</RouterLink>
-
-				<N8nDropdownMenu
-					v-if="isRetriable"
-					ref="retryDropdownRef"
-					:items="retryItems"
-					placement="bottom-end"
-					@select="handleRetryClick"
-				>
-					<template #trigger>
-						<span class="retry-button">
-							<N8nIconButton
-								variant="outline"
+							<template #content>{{ debugDisabledTooltip }}</template>
+							<N8nButton
 								size="medium"
-								:title="locale.baseText('executionsList.retryExecution')"
-								:disabled="!workflowPermissions.update"
-								icon="redo-2"
-								data-test-id="execution-preview-retry-button"
-								@blur="onRetryButtonBlur"
-							/>
-						</span>
-					</template>
-				</N8nDropdownMenu>
+								variant="outline"
+								:class="$style.debugLink"
+								:href="isDebugDisabled ? undefined : href"
+								:disabled="isDebugDisabled"
+								:focusable-when-disabled="isDebugDisabled"
+								:aria-describedby="isDebugDisabled ? debugDisabledReasonId : undefined"
+								data-test-id="execution-debug-button"
+								@click="
+									executionDebugging.handleDebugLinkClick($event);
+									navigate($event);
+								"
+							>
+								{{ debugButtonData.text }}
+							</N8nButton>
+						</N8nTooltip>
+					</RouterLink>
 
-				<N8nButton
-					v-if="showAddToDataset"
-					variant="outline"
-					size="medium"
-					icon="list-plus"
-					:disabled="!workflowPermissions.update"
-					data-test-id="execution-preview-add-to-dataset-button"
-					@click="onAddToDatasetClick"
+					<N8nDropdownMenu
+						v-if="isRetriable"
+						ref="retryDropdownRef"
+						:items="retryItems"
+						placement="bottom-end"
+						@select="handleRetryClick"
+					>
+						<template #trigger>
+							<span class="retry-button">
+								<N8nIconButton
+									variant="outline"
+									size="medium"
+									:title="locale.baseText('executionsList.retryExecution')"
+									:disabled="!workflowPermissions.update"
+									icon="redo-2"
+									data-test-id="execution-preview-retry-button"
+									@blur="onRetryButtonBlur"
+								/>
+							</span>
+						</template>
+					</N8nDropdownMenu>
+
+					<N8nButton
+						v-if="showAddToDataset"
+						variant="outline"
+						size="medium"
+						icon="list-plus"
+						:disabled="!workflowPermissions.update"
+						data-test-id="execution-preview-add-to-dataset-button"
+						@click="onAddToDatasetClick"
+					>
+						{{ locale.baseText('evaluations.addToDataset.button.label') }}
+					</N8nButton>
+
+					<WorkflowExecutionAnnotationPanel
+						v-if="isAnnotationEnabled && activeExecution"
+						:execution="activeExecution"
+					/>
+
+					<N8nIconButton
+						variant="outline"
+						:title="locale.baseText('executionDetails.deleteExecution')"
+						:disabled="!executionPermissions.delete"
+						icon="trash-2"
+						size="medium"
+						data-test-id="execution-preview-delete-button"
+						@click="onDeleteExecution"
+					/>
+				</div>
+
+				<N8nText
+					v-if="debugDisabledTooltip"
+					:id="debugDisabledReasonId"
+					tag="p"
+					step="xs"
+					color="text-light"
+					:class="$style.debugDisabledReason"
+					data-test-id="execution-debug-disabled-reason"
 				>
-					{{ locale.baseText('evaluations.addToDataset.button.label') }}
-				</N8nButton>
-
-				<WorkflowExecutionAnnotationPanel
-					v-if="isAnnotationEnabled && activeExecution"
-					:execution="activeExecution"
-				/>
-
-				<N8nIconButton
-					variant="outline"
-					:title="locale.baseText('executionDetails.deleteExecution')"
-					:disabled="!executionPermissions.delete"
-					icon="trash-2"
-					size="medium"
-					data-test-id="execution-preview-delete-button"
-					@click="onDeleteExecution"
-				/>
+					{{ debugDisabledTooltip }}
+				</N8nText>
 			</div>
 		</div>
 
@@ -540,12 +556,8 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 	display: flex;
 	justify-content: space-between;
 	align-items: flex-start;
+	gap: var(--spacing--md);
 	background-color: var(--background--surface);
-
-	> div:last-child {
-		display: flex;
-		align-items: center;
-	}
 }
 
 .previewHost {
@@ -608,9 +620,22 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 	}
 }
 
+.actionsContainer {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: var(--spacing--4xs);
+}
+
 .actions {
 	display: flex;
+	align-items: center;
 	gap: var(--spacing--2xs);
+}
+
+.debugDisabledReason {
+	margin: 0;
+	text-align: end;
 }
 
 .highlightDataButton {

@@ -62,6 +62,9 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 	// websocket) keep re-arming the poller. Suspend polling until the store is
 	// re-initialized to avoid a sustained stream of failing requests.
 	let lockStatePollingSuspended = false;
+	let initializeGeneration = 0;
+	let writeLockFetchPromise: Promise<{ clientId: string; userId: string } | null> | null = null;
+	let writeLockFetchWorkflowId: string | null = null;
 
 	const pushStoreEventListenerRemovalFn = ref<(() => void) | null>(null);
 
@@ -114,6 +117,65 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 			}
 			return null;
 		}
+	}
+
+	async function fetchWriteLockDeduped(
+		workflowId: string,
+	): Promise<{ clientId: string; userId: string } | null> {
+		if (writeLockFetchPromise && writeLockFetchWorkflowId === workflowId) {
+			return await writeLockFetchPromise;
+		}
+
+		const promise = fetchWriteLockState(workflowId);
+		writeLockFetchWorkflowId = workflowId;
+		writeLockFetchPromise = promise;
+
+		try {
+			return await promise;
+		} finally {
+			if (writeLockFetchPromise === promise) {
+				writeLockFetchPromise = null;
+				writeLockFetchWorkflowId = null;
+			}
+		}
+	}
+
+	/**
+	 * Ensures the collaboration write-lock state for `workflowId` is loaded before
+	 * edit-guarded flows (such as cold-loading `/debug/:executionId`) proceed.
+	 * Reuses an active or in-flight `initialize(workflowId)` fetch when available.
+	 */
+	async function ensureWriteLockState(
+		workflowId: string,
+	): Promise<{ shouldBeReadOnly: boolean; isCurrentUserWriter: boolean }> {
+		if (!workflowId) {
+			return { shouldBeReadOnly: false, isCurrentUserWriter: false };
+		}
+
+		if (pushStoreEventListenerRemovalFn.value && collaboratingWorkflowId.value === workflowId) {
+			return {
+				shouldBeReadOnly: shouldBeReadOnly.value,
+				isCurrentUserWriter: isCurrentUserWriter.value,
+			};
+		}
+
+		const writeLock = await fetchWriteLockDeduped(workflowId);
+
+		// Populate shared state only when collaboration is initializing for this workflow.
+		// In canvas-only mode (no CollaborationPane to call terminate()), return the snapshot
+		// without leaving a stale lock behind across workflow switches.
+		if (collaboratingWorkflowId.value === workflowId && writeLock && !currentWriterLock.value) {
+			currentWriterLock.value = writeLock;
+		}
+
+		if (!writeLock) {
+			return { shouldBeReadOnly: false, isCurrentUserWriter: false };
+		}
+
+		return {
+			shouldBeReadOnly: writeLock.clientId !== rootStore.pushRef,
+			isCurrentUserWriter: writeLock.userId === usersStore.currentUserId,
+		};
 	}
 
 	function notifyWorkflowOpened() {
@@ -379,16 +441,22 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 	}
 
 	async function initialize(workflowId: string) {
-		if (pushStoreEventListenerRemovalFn.value) {
+		if (pushStoreEventListenerRemovalFn.value || collaboratingWorkflowId.value === workflowId) {
 			return;
 		}
+
+		const generation = ++initializeGeneration;
 
 		// Store the workflowId we're collaborating on
 		collaboratingWorkflowId.value = workflowId;
 		lockStatePollingSuspended = false;
 
 		// Fetch current write-lock state from backend to restore state after page refresh
-		const writeLock = await fetchWriteLockState(workflowId);
+		const writeLock = await fetchWriteLockDeduped(workflowId);
+		if (initializeGeneration !== generation || collaboratingWorkflowId.value !== workflowId) {
+			return;
+		}
+
 		if (writeLock) {
 			currentWriterLock.value = writeLock;
 
@@ -458,6 +526,10 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 	}
 
 	function terminate() {
+		initializeGeneration++;
+		writeLockFetchPromise = null;
+		writeLockFetchWorkflowId = null;
+
 		if (typeof pushStoreEventListenerRemovalFn.value === 'function') {
 			pushStoreEventListenerRemovalFn.value();
 			pushStoreEventListenerRemovalFn.value = null;
@@ -493,6 +565,7 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 		requestWriteAccessForce,
 		releaseWriteAccess,
 		recordActivity,
+		ensureWriteLockState,
 		initialize,
 		terminate,
 		startHeartbeat,

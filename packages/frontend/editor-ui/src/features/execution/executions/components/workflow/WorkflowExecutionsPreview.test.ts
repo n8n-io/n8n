@@ -689,6 +689,14 @@ describe('WorkflowExecutionsPreview.vue', () => {
 				expect(tooltip?.getAttribute('data-tooltip-content')).toBe(
 					'This execution data is redacted and cannot be revealed, so it cannot be pinned in the editor.',
 				);
+
+				const describedBy = getByTestId('execution-debug-button').getAttribute('aria-describedby');
+				expect(describedBy).toBeTruthy();
+				const reasonElement = document.getElementById(describedBy!);
+				expect(reasonElement).toBeVisible();
+				expect(reasonElement?.textContent?.trim()).toBe(
+					'This execution data is redacted and cannot be revealed, so it cannot be pinned in the editor.',
+				);
 			},
 		);
 
@@ -774,13 +782,15 @@ describe('WorkflowExecutionsPreview.vue', () => {
 				const debugPath = `/workflow/${workflowId}/debug/${execution.id}`;
 				await router.push(previewPath);
 
-				const { getByTestId } = renderComponent({ props: { execution } });
+				const { getByTestId, queryByTestId } = renderComponent({ props: { execution } });
 
 				const debugButton = getByTestId('execution-debug-button');
 				expect(debugButton.textContent?.trim()).toBe(label);
 				expect(debugButton.tagName).toBe('A');
 				expect(debugButton).toHaveAttribute('href', debugPath);
 				expect(debugButton).not.toHaveAttribute('aria-disabled', 'true');
+				expect(debugButton).not.toHaveAttribute('aria-describedby');
+				expect(queryByTestId('execution-debug-disabled-reason')).not.toBeInTheDocument();
 				expect(
 					debugButton.closest('[data-tooltip-content]')?.getAttribute('data-tooltip-disabled'),
 				).toBe('true');
@@ -863,6 +873,12 @@ describe('WorkflowExecutionsPreview.vue', () => {
 					expect(tooltip?.getAttribute('data-tooltip-disabled')).toBe('false');
 					expect(tooltip?.getAttribute('data-tooltip-content')).toBe(expectedTooltip);
 					expect(tooltip?.getAttribute('data-tooltip-content')).not.toBe(redactedTooltip);
+
+					const describedBy = debugButton.getAttribute('aria-describedby');
+					expect(describedBy).toBeTruthy();
+					const reasonElement = document.getElementById(describedBy!);
+					expect(reasonElement).toBeVisible();
+					expect(reasonElement?.textContent?.trim()).toBe(expectedTooltip);
 				},
 			);
 		});

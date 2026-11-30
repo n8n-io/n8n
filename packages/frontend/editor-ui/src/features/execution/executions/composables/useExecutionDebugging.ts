@@ -27,6 +27,11 @@ import { sanitizeHtml } from '@/app/utils/htmlUtils';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { isTrimmedNodeExecutionData } from 'n8n-workflow';
 
+type CollaborationLockState = {
+	shouldBeReadOnly: boolean;
+	isCurrentUserWriter: boolean;
+};
+
 export const useExecutionDebugging = () => {
 	const telemetry = useTelemetry();
 
@@ -50,7 +55,10 @@ export const useExecutionDebugging = () => {
 		() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.DebugInEditor],
 	);
 
-	const getNotEditableReason = (targetWorkflowId?: string): string | undefined => {
+	const getNotEditableReason = (
+		targetWorkflowId?: string,
+		collaborationLockState?: CollaborationLockState,
+	): string | undefined => {
 		const resolvedWorkflowId = targetWorkflowId || workflowDocumentStore.value.workflowId;
 		const documentStore =
 			!targetWorkflowId || workflowDocumentStore.value.workflowId === targetWorkflowId
@@ -71,8 +79,11 @@ export const useExecutionDebugging = () => {
 		if (documentStore?.isArchived || workflow?.isArchived) {
 			return i18n.baseText('executionsList.debug.button.archived.tooltip');
 		}
-		if (collaborationStore.shouldBeReadOnly) {
-			return collaborationStore.isCurrentUserWriter
+		if (collaborationStore.shouldBeReadOnly || collaborationLockState?.shouldBeReadOnly) {
+			const isCurrentUserWriter = collaborationStore.shouldBeReadOnly
+				? collaborationStore.isCurrentUserWriter
+				: Boolean(collaborationLockState?.isCurrentUserWriter);
+			return isCurrentUserWriter
 				? i18n.baseText('executionsList.debug.button.collaborationReadOnlyAnotherTab.tooltip')
 				: i18n.baseText('executionsList.debug.button.collaborationReadOnly.tooltip');
 		}
@@ -80,7 +91,22 @@ export const useExecutionDebugging = () => {
 	};
 
 	const redirectIfNotEditable = async (executionId: string): Promise<boolean> => {
-		const notEditableReason = getNotEditableReason();
+		const targetWorkflowId = workflowDocumentStore.value.workflowId;
+		if (!targetWorkflowId) {
+			return true;
+		}
+
+		let notEditableReason = getNotEditableReason();
+		if (!notEditableReason) {
+			const collaborationLockState =
+				await collaborationStore.ensureWriteLockState(targetWorkflowId);
+			// Re-check after awaiting: navigation may have swapped the active workflow.
+			if (workflowDocumentStore.value.workflowId !== targetWorkflowId) {
+				return true;
+			}
+			notEditableReason = getNotEditableReason(undefined, collaborationLockState);
+		}
+
 		if (!notEditableReason) {
 			return false;
 		}
@@ -92,9 +118,9 @@ export const useExecutionDebugging = () => {
 			message: notEditableReason,
 			type: 'warning',
 		});
-		await router.push({
+		await router.replace({
 			name: VIEWS.EXECUTION_PREVIEW,
-			params: { workflowId: workflowDocumentStore.value.workflowId, executionId },
+			params: { workflowId: targetWorkflowId, executionId },
 		});
 		return true;
 	};

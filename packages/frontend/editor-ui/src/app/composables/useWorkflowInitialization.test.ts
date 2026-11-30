@@ -504,7 +504,7 @@ describe('useWorkflowInitialization', () => {
 	});
 
 	describe('handleDebugModeRoute', () => {
-		it('marks debug mode active when applyExecutionData keeps the debug route', async () => {
+		it('marks debug mode active and sets DEBUG title when applyExecutionData keeps the debug route', async () => {
 			mockRoute.name = VIEWS.EXECUTION_DEBUG;
 			mockRoute.params = { executionId: 'exec-1' };
 			mockApplyExecutionData.mockResolvedValueOnce(undefined);
@@ -519,9 +519,10 @@ describe('useWorkflowInitialization', () => {
 
 			expect(mockApplyExecutionData).toHaveBeenCalledWith('exec-1');
 			expect(executionStateStore.setIsInDebugMode).toHaveBeenCalledWith(true);
+			expect(mockSetDocumentTitle).toHaveBeenCalledWith('New Workflow', 'DEBUG');
 		});
 
-		it('does not mark debug mode active when applyExecutionData redirects away', async () => {
+		it('does not mark debug mode active or set DEBUG title when applyExecutionData redirects away', async () => {
 			mockRoute.name = VIEWS.EXECUTION_DEBUG;
 			mockRoute.params = { executionId: 'exec-1' };
 			mockApplyExecutionData.mockImplementationOnce(async () => {
@@ -538,6 +539,26 @@ describe('useWorkflowInitialization', () => {
 
 			expect(mockApplyExecutionData).toHaveBeenCalledWith('exec-1');
 			expect(executionStateStore.setIsInDebugMode).not.toHaveBeenCalled();
+			expect(mockSetDocumentTitle).not.toHaveBeenCalled();
+		});
+
+		it('skips debug mode handling when loading an existing workflow fails on a debug route', async () => {
+			mockRoute.name = VIEWS.EXECUTION_DEBUG;
+			mockRoute.params = { workflowId: 'wf-1', executionId: 'exec-1' };
+			mockedStore(useWorkflowsListStore).fetchWorkflow.mockRejectedValueOnce(
+				new ResponseError('Server error', { httpStatusCode: 500 }),
+			);
+
+			let initializeWorkflow!: () => Promise<void>;
+			renderWithComposable((init) => {
+				initializeWorkflow = init.initializeWorkflow;
+			}, shallowRef(null));
+
+			await initializeWorkflow();
+
+			expect(mockRouter.push).toHaveBeenCalledWith({ name: VIEWS.NEW_WORKFLOW });
+			expect(mockApplyExecutionData).not.toHaveBeenCalled();
+			expect(mockSetDocumentTitle).not.toHaveBeenCalled();
 		});
 	});
 });
