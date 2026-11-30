@@ -621,6 +621,9 @@ can continue without that check.
    `n8n@3.5.0` and `n8n@3.4.1`, respectively. Check `beta`/`next` and
    `stable`/`latest` in both image registries. Check GitHub Releases, the Cloud
    release record, and the Public API schema. Do not rebuild `3.4.1` to promote it.
+5. Before the first external dispatch, run **Release: Update pointer tag** on
+   `2.x` with track `v2` and the v2 beta version tag recorded in step 1. Verify
+   that `v2` points to that release commit and that pending v2 fixes are on `2.x`.
 
 The old standalone prerelease mode is no longer available. Experimental releases
 still use **Release: Create Experiment PR**.
@@ -674,6 +677,7 @@ out: `npm deprecate n8n@X.Y.Z "Failed release, use X.Y.(Z+1)"`.
 | `release-standalone-package.yml`           | Manual dispatch | Release individual packages (@n8n/codemirror-lang, @n8n/create-node, etc.) |
 | `release-publish-new-package.yml`         | Manual dispatch or workflow call | Publish an initial version if needed and configure npm trusted publishing for one package |
 | `release-create-patch-pr.yml`              | Manual dispatch | Open a patch release PR for one track          |
+| `release-schedule-patch-prs.yml`           | Workflow dispatch | Check `stable`, `beta`, `v1`, and `v2` for patch releases when the external scheduler dispatches the workflow |
 | `release-recreate-failed-release.yml`      | Manual dispatch | Re-release a version whose publish failed after it reached npm |
 
 ---
@@ -1402,9 +1406,8 @@ All workflows post via `.github/scripts/slack/notify.mjs` — a direct `fetch` t
 
 `release-schedule-patch-prs.yml` sends one alert to `#alerts-build` if any patch
 track fails, including a nested npm-install closure check. The alert includes
-the workflow name and run URL. It applies to manual `workflow_dispatch` runs
-while the cron trigger is disabled. Successful runs, no-change skips, and runs
-with only cancellations send no alert.
+the workflow name and run URL. It applies to external and manual dispatches.
+Successful runs, no-change skips, and runs with only cancellations send no alert.
 
 ```yaml
 notify-on-failure:
