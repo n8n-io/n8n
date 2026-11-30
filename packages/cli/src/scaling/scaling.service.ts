@@ -29,7 +29,11 @@ import { JobOutcomeTracker } from './job-outcome-tracker';
 import { JobProcessor } from './job-processor';
 import { throwJobBackToQueue } from './job-return';
 import { DEFAULT_QUEUE_NAME, resolveQueueName, resolveWorkerPoolName } from './queue-name';
-import { WorkerBackpressureGuard } from './worker-backpressure-guard';
+import {
+	validateRedisMemoryConfiguration as runRedisMemoryValidation,
+	WorkerBackpressureGuard,
+	type RedisMemoryCheckClient,
+} from './worker-backpressure-guard';
 import type {
 	JobQueue,
 	Job,
@@ -151,6 +155,8 @@ export class ScalingService {
 
 		if (this.instanceSettings.isLeader) this.scheduleQueueRecovery(0);
 
+		void this.validateRedisMemoryConfiguration(queue.client);
+
 		this.scheduleQueueMetrics();
 
 		const { McpServer, QueuedExecutionStrategy, RedisSessionStore } = await import(
@@ -225,11 +231,13 @@ export class ScalingService {
 	private startWorkerBackpressureGuard() {
 		if (this.workerBackpressureInterval) return;
 
+		const configuredLimitMb = this.globalConfig.queue.workerMemoryLimitMb;
+		const rssLimitBytes = Math.max(128, configuredLimitMb) * 1024 * 1024;
+
 		this.workerBackpressureGuard = new WorkerBackpressureGuard(this.defaultQueue, () => {
 			const mem = process.memoryUsage();
 			const heapSizeLimit = Math.max(1, v8.getHeapStatistics().heap_size_limit);
 			const heapUsedRatio = mem.heapUsed / heapSizeLimit;
-			const rssLimitBytes = 2 * 1024 * 1024 * 1024;
 			return {
 				heapUsedRatio: Math.min(1, heapUsedRatio),
 				rssRatio: Math.min(1, mem.rss / rssLimitBytes),
@@ -438,6 +446,23 @@ export class ScalingService {
 
 	async pingQueue() {
 		await this.defaultQueue.client.ping();
+	}
+
+	/**
+	 * Validates live Redis eviction policy and memory usage against the configured
+	 * `redis.maxMemoryPolicy` and `redis.maxMemoryMb` settings. Non-blocking: logs
+	 * actionable warnings on mismatch and tolerates managed Redis instances where
+	 * `CONFIG GET` is disabled.
+	 */
+	async validateRedisMemoryConfiguration(client?: RedisMemoryCheckClient) {
+		const targetClient =
+			client ?? (this.queueByName.size > 0 ? this.defaultQueue.client : undefined);
+		return await runRedisMemoryValidation(
+			targetClient,
+			this.globalConfig.redis.maxMemoryPolicy,
+			this.globalConfig.redis.maxMemoryMb,
+			this.logger,
+		);
 	}
 
 	// #endregion

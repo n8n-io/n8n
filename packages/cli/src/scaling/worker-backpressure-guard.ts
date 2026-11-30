@@ -117,3 +117,89 @@ export class WorkerBackpressureGuard {
 		return 'unchanged';
 	}
 }
+
+export interface RedisMemoryCheckClient {
+	config?: (subcommand: string, param: string) => Promise<unknown>;
+	info?: (section: string) => Promise<string>;
+}
+
+export interface RedisMemoryCheckLogger {
+	warn: (message: string, meta?: Record<string, unknown>) => void;
+	debug: (message: string, meta?: Record<string, unknown>) => void;
+}
+
+export interface RedisMemoryValidationResult {
+	policyMismatch: boolean;
+	memoryExceeded: boolean;
+	activePolicy?: string;
+	usedMemoryBytes?: number;
+}
+
+/**
+ * Validates live Redis eviction policy and memory usage against configured
+ * `redis.maxMemoryPolicy` and `redis.maxMemoryMb`. Non-blocking: logs
+ * actionable warnings on mismatch and tolerates managed Redis instances where
+ * `CONFIG GET` is disabled.
+ */
+export async function validateRedisMemoryConfiguration(
+	client: RedisMemoryCheckClient | undefined,
+	expectedPolicy: string,
+	configuredMaxMemoryMb: number,
+	logger: RedisMemoryCheckLogger,
+): Promise<RedisMemoryValidationResult> {
+	const maxMemoryBytes = Math.max(1, configuredMaxMemoryMb) * 1024 * 1024;
+	let policyMismatch = false;
+	let memoryExceeded = false;
+	let activePolicy: string | undefined;
+	let usedMemoryBytes: number | undefined;
+
+	if (!client) {
+		return { policyMismatch, memoryExceeded };
+	}
+
+	try {
+		if (typeof client.config === 'function') {
+			const raw = await client.config('GET', 'maxmemory-policy');
+			if (Array.isArray(raw) && typeof raw[1] === 'string') {
+				activePolicy = raw[1];
+			} else if (raw && typeof raw === 'object' && 'maxmemory-policy' in raw) {
+				activePolicy = String((raw as Record<string, unknown>)['maxmemory-policy']);
+			}
+			if (activePolicy && activePolicy !== expectedPolicy) {
+				policyMismatch = true;
+				logger.warn('Redis maxmemory-policy does not match configured N8N_REDIS_MAXMEMORY_POLICY', {
+					activePolicy,
+					expectedPolicy,
+				});
+			}
+		}
+	} catch (error) {
+		logger.debug('Skipping Redis maxmemory-policy check (CONFIG GET unavailable)', {
+			error: error instanceof Error ? error.message : String(error),
+		});
+	}
+
+	try {
+		if (typeof client.info === 'function') {
+			const info = await client.info('memory');
+			const match = /^used_memory:(\d+)/m.exec(info);
+			if (match) {
+				usedMemoryBytes = Number(match[1]);
+				if (Number.isFinite(usedMemoryBytes) && usedMemoryBytes > maxMemoryBytes) {
+					memoryExceeded = true;
+					logger.warn('Redis memory usage exceeds configured N8N_REDIS_MAXMEMORY_MB budget', {
+						usedMemoryBytes,
+						maxMemoryBytes,
+						configuredMaxMemoryMb,
+					});
+				}
+			}
+		}
+	} catch (error) {
+		logger.debug('Skipping Redis INFO memory check', {
+			error: error instanceof Error ? error.message : String(error),
+		});
+	}
+
+	return { policyMismatch, memoryExceeded, activePolicy, usedMemoryBytes };
+}

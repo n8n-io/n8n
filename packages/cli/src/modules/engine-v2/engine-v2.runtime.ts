@@ -179,6 +179,9 @@ export class EngineV2Runtime {
 			maxCount: this.executionsConfig.pruneDataMaxCount,
 		});
 
+		const maxPayloadBytes =
+			this.executionsConfig.payloadOffloadEnabled === false ? 1_048_576 : 64 * 1024 * 1024;
+
 		let admittance!: BackpressureAdmittance;
 		admittance = new BackpressureAdmittance(
 			createLiveBackpressureSignalProvider({
@@ -192,7 +195,7 @@ export class EngineV2Runtime {
 				maxRssRatio: 0.9,
 				maxQueueDepth: 10_000,
 				maxActiveExecutions: 1_000,
-				maxPayloadBytes: 64 * 1024 * 1024,
+				maxPayloadBytes,
 				baseRetryAfterSeconds: 5,
 			},
 		);

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+	validateRedisMemoryConfiguration,
 	WorkerBackpressureGuard,
 	type PausableWorkerQueue,
 	type WorkerMemorySnapshot,
@@ -130,5 +131,38 @@ describe('WorkerBackpressureGuard', () => {
 		snapshot = { heapUsedRatio: 0.3, rssRatio: 0.95 };
 		expect(await guard.evaluate()).toBe('unchanged');
 		expect(guard.isPaused).toBe(true);
+	});
+
+	it('validateRedisMemoryConfiguration flags policy mismatch and memory overage', async () => {
+		const warn = vi.fn();
+		const debug = vi.fn();
+
+		const badResult = await validateRedisMemoryConfiguration(
+			{
+				config: async () => ['maxmemory-policy', 'allkeys-lru'],
+				info: async () => `# Memory\r\nused_memory:${300 * 1024 * 1024}\r\n`,
+			},
+			'noeviction',
+			256,
+			{ warn, debug },
+		);
+		expect(badResult.policyMismatch).toBe(true);
+		expect(badResult.memoryExceeded).toBe(true);
+		expect(badResult.activePolicy).toBe('allkeys-lru');
+		expect(warn).toHaveBeenCalledTimes(2);
+
+		warn.mockClear();
+		const goodResult = await validateRedisMemoryConfiguration(
+			{
+				config: async () => ['maxmemory-policy', 'noeviction'],
+				info: async () => `# Memory\r\nused_memory:${128 * 1024 * 1024}\r\n`,
+			},
+			'noeviction',
+			256,
+			{ warn, debug },
+		);
+		expect(goodResult.policyMismatch).toBe(false);
+		expect(goodResult.memoryExceeded).toBe(false);
+		expect(warn).not.toHaveBeenCalled();
 	});
 });
