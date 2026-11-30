@@ -111,15 +111,6 @@ const categoryKeys = {
 	design: 'settings.context.skills.catalog.categories.design',
 } satisfies Record<SkillCatalogCategory, BaseTextKey>;
 
-const reviewedDate = computed(() =>
-	new Intl.DateTimeFormat(i18n.locale, {
-		month: 'long',
-		day: 'numeric',
-		year: 'numeric',
-		timeZone: 'UTC',
-	}).format(new Date(`${CATALOG_REVIEWED_AT}T00:00:00Z`)),
-);
-
 const categories = computed(() => [
 	{ value: 'all', label: i18n.baseText('settings.context.skills.catalog.all') },
 	...CATALOG_CATEGORIES.map((value) => ({ value, label: i18n.baseText(categoryKeys[value]) })),
@@ -279,11 +270,6 @@ function installs(entry: SkillCatalogEntry) {
 				</li>
 			</ul>
 		</section>
-		<N8nText size="small" color="text-light">{{
-			i18n.baseText('settings.context.skills.catalog.reviewed', {
-				interpolate: { date: reviewedDate },
-			})
-		}}</N8nText>
 	</section>
 </template>
 

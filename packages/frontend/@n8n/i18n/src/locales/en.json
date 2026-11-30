@@ -11696,7 +11696,6 @@
 	"settings.context.skills.catalog.requirements.design": "Provide a design brief. Can draft design guidance and code. Applying changes or previewing a site needs separate tools.",
 	"settings.context.skills.catalog.license": "License",
 	"settings.context.skills.catalog.installs": "{count} installs on Skills.sh",
-	"settings.context.skills.catalog.reviewed": "Selection reviewed on {date}. Install counts are a snapshot.",
 	"settings.context.skills.catalog.noResults": "No skills match your search. Try another term or category.",
 	"settings.context.skills.catalog.noPermission": "Ask an admin for permission to create skills in a project or globally.",
 	"settings.context.skills.catalog.categories.build": "Build workflows",
