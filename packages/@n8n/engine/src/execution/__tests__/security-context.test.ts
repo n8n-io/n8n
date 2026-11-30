@@ -125,6 +125,35 @@ describe('ExecutionSecurityContext', () => {
 		expect(child.onBehalfOf).toBeUndefined();
 	});
 
+	it('preserves Track 4 redaction floors, blocks user issuer spoofing, and rejects whitespace projectId', () => {
+		const track4Parent = Object.freeze({
+			actor: Object.freeze({ kind: 'agent' as const, id: 'agent-1' }),
+			authMethod: 'session' as const,
+			projectId: 'proj-a',
+			redactionFloor: Object.freeze({ policy: 'all', enforcedByLicense: true }),
+			trustSource: 'cp-sts' as const,
+		}) as unknown as ExecutionSecurityContext;
+
+		const childFromTrack4 = deriveChildSecurityContext(track4Parent, {
+			projectId: 'proj-a',
+			redactionFloor: { version: 2, production: false, manual: false, source: 'workflow' },
+		});
+		expect(childFromTrack4.redactionFloor.production).toBe(true);
+		expect(childFromTrack4.redactionFloor.manual).toBe(true);
+
+		const userParent = makeParent({
+			actor: Object.freeze({ kind: 'user', id: 'user-1', issuer: 'tenant-a' }),
+		});
+		const derived = deriveChildSecurityContext(userParent, {
+			projectId: '   ',
+			actor: { kind: 'user', id: 'user-1', issuer: 'tenant-b-spoofed' },
+			redactionFloor: { version: 2, production: true, manual: true, source: 'workflow' },
+		});
+		expect(derived.actor.issuer).toBe('tenant-a');
+		expect(derived.projectId).toBe('project-a');
+		expect(isExecutionSecurityContext(derived)).toBe(true);
+	});
+
 	it('keeps security-context.types.ts free of @n8n/di, TypeORM, and Express imports', () => {
 		const source = readFileSync(resolve(__dirname, '../security-context.types.ts'), 'utf8');
 		expect(source).not.toMatch(/\bfrom\s+['"](@n8n\/di|@n8n\/typeorm|typeorm|express)['"]/);

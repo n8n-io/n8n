@@ -47,6 +47,35 @@ export interface ChildSecurityContextInput {
 	readonly redactionFloor: RedactionPolicyRef;
 }
 
+function normalizeRedactionFloor(floor: unknown): { production: boolean; manual: boolean } {
+	if (typeof floor !== 'object' || floor === null) {
+		return { production: true, manual: true };
+	}
+	const record = floor as Record<string, unknown>;
+	if (typeof record.production === 'boolean' && typeof record.manual === 'boolean') {
+		const manual = record.manual;
+		return { production: record.production || manual, manual };
+	}
+	if (record.enforcedByLicense === true || record.policy === 'all') {
+		return { production: true, manual: true };
+	}
+	if (record.policy === 'production') {
+		return { production: true, manual: false };
+	}
+	if (record.policy === 'off' || record.policy === 'none') {
+		return { production: false, manual: false };
+	}
+	if (typeof record.policyId === 'string') {
+		const normalized = record.policyId.trim().toLowerCase();
+		if (normalized === 'off' || normalized === 'none') {
+			return { production: false, manual: false };
+		}
+		return { production: true, manual: true };
+	}
+	// Unknown or partial redaction floor shape: fail closed.
+	return { production: true, manual: true };
+}
+
 /**
  * Narrows a parent security context when crossing a sub-workflow or sub-agent
  * boundary.
@@ -61,24 +90,37 @@ export function deriveChildSecurityContext(
 	parent: ExecutionSecurityContext,
 	child: ChildSecurityContextInput,
 ): ExecutionSecurityContext {
-	const manual = parent.redactionFloor.manual || child.redactionFloor.manual;
-	const production = parent.redactionFloor.production || child.redactionFloor.production || manual;
+	const parentFloor = normalizeRedactionFloor(parent.redactionFloor);
+	const childFloor = normalizeRedactionFloor(child.redactionFloor);
+
+	const manual = parentFloor.manual || childFloor.manual;
+	const production = parentFloor.production || childFloor.production || manual;
 
 	const parentRaised =
-		(parent.redactionFloor.manual && !child.redactionFloor.manual) ||
-		(parent.redactionFloor.production && !child.redactionFloor.production);
+		(parentFloor.manual && !childFloor.manual) ||
+		(parentFloor.production && !childFloor.production);
 
-	// Prevent privilege escalation: a child context cannot introduce or switch
-	// to a user principal that does not match the parent's user identity.
-	const parentUserId =
+	// Prevent privilege escalation and issuer spoofing: a child context cannot
+	// introduce a user principal or change the user's id or issuer.
+	const parentUser =
 		parent.onBehalfOf?.kind === 'user'
-			? parent.onBehalfOf.id
+			? parent.onBehalfOf
 			: parent.actor.kind === 'user'
-				? parent.actor.id
+				? parent.actor
 				: undefined;
+	const childActorHasInvalidFields =
+		child.actor !== undefined &&
+		(typeof child.actor.id !== 'string' ||
+			child.actor.id.trim().length === 0 ||
+			(child.actor.issuer !== undefined &&
+				(typeof child.actor.issuer !== 'string' || child.actor.issuer.trim().length === 0)));
 	const childRequestsForbiddenUser =
-		child.actor?.kind === 'user' && (parentUserId === undefined || child.actor.id !== parentUserId);
-	const effectiveChildActor = childRequestsForbiddenUser ? undefined : child.actor;
+		child.actor?.kind === 'user' &&
+		(parentUser === undefined ||
+			child.actor.id !== parentUser.id ||
+			child.actor.issuer !== parentUser.issuer);
+	const effectiveChildActor =
+		childActorHasInvalidFields || childRequestsForbiddenUser ? undefined : child.actor;
 
 	const actor: PrincipalRef = effectiveChildActor
 		? Object.freeze({ ...effectiveChildActor })
@@ -90,11 +132,17 @@ export function deriveChildSecurityContext(
 			? Object.freeze({ ...parent.actor })
 			: undefined;
 
+	const trimmedChildProjectId = typeof child.projectId === 'string' ? child.projectId.trim() : '';
+	const trimmedParentProjectId =
+		typeof parent.projectId === 'string' ? parent.projectId.trim() : '';
+	const projectId =
+		trimmedChildProjectId.length > 0 ? trimmedChildProjectId : trimmedParentProjectId;
+
 	return Object.freeze({
 		actor,
 		...(onBehalfOf ? { onBehalfOf } : {}),
 		authMethod: parent.authMethod,
-		projectId: child.projectId,
+		projectId,
 		redactionFloor: Object.freeze({
 			version: 2,
 			production,

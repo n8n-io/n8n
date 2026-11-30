@@ -72,4 +72,43 @@ describe('n8n-workflow security-context', () => {
 			),
 		).toBe(false);
 	});
+
+	it('preserves Track 4 PolicyIdRedactionPolicyRef and { policy: all } floors, blocks issuer spoofing, and rejects whitespace projectId', () => {
+		const track4Parent = Object.freeze({
+			actor: Object.freeze({ kind: 'agent' as const, id: 'agent-1' }),
+			authMethod: 'session' as const,
+			projectId: 'proj-a',
+			redactionFloor: Object.freeze({ policyId: 'pci-strict-all', version: '1' }),
+			trustSource: 'cp-sts' as const,
+		}) as unknown as ExecutionSecurityContext;
+
+		const childFromTrack4 = deriveChildSecurityContext(track4Parent, {
+			projectId: 'proj-a',
+			redactionFloor: { version: 2, production: false, manual: false, source: 'workflow' },
+		});
+		expect(childFromTrack4.redactionFloor.production).toBe(true);
+		expect(childFromTrack4.redactionFloor.manual).toBe(true);
+
+		const userParent = Object.freeze<ExecutionSecurityContext>({
+			actor: Object.freeze({ kind: 'user', id: 'user-1', issuer: 'tenant-a' }),
+			authMethod: 'session',
+			projectId: 'proj-a',
+			redactionFloor: Object.freeze({
+				version: 2,
+				production: true,
+				manual: true,
+				source: 'instance',
+			}),
+			trustSource: 'local',
+		});
+
+		const derived = deriveChildSecurityContext(userParent, {
+			projectId: '   ',
+			actor: { kind: 'user', id: 'user-1', issuer: 'tenant-b-spoofed' },
+			redactionFloor: { version: 2, production: true, manual: true, source: 'workflow' },
+		});
+		expect(derived.actor.issuer).toBe('tenant-a');
+		expect(derived.projectId).toBe('proj-a');
+		expect(isExecutionSecurityContext(derived)).toBe(true);
+	});
 });
