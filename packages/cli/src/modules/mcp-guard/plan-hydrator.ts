@@ -9,12 +9,14 @@ import type { McpCaller } from './mcp-upstream';
 import { OnceByKey } from './once-by-key';
 import { clip, errText, resultText } from './result-text';
 import {
+	addressValues,
 	dropUnprovenIds,
 	fillPointers,
 	idsInArgs,
 	missingIds,
 	provenIds,
 	knownText,
+	opaqueValues,
 	removeUnprovenLiterals,
 	type PointerContext,
 	type UnprovenLiteral,
@@ -451,15 +453,16 @@ export class PlanHydrator implements Hydrator {
 		const { admin, tenant } = this.deps;
 		const proven = provenIds(ctx.result, ctx.reads, ctx.args);
 		const known = knownText(ctx.result, ctx.reads, ctx.args);
-		// Case matters for an id such as a spreadsheet id, so this text keeps the case.
-		const opaqueSource = this.deps.opaqueIds
-			? JSON.stringify([ctx.result, ctx.reads, ctx.args])
+		// Case matters for an id such as a spreadsheet id. The args of a write are what the agent wrote,
+		// so only the address of a real read (it has `verify`) names real ids.
+		const opaque = this.deps.opaqueIds
+			? opaqueValues(ctx.result, ctx.reads, verify ? addressValues(ctx.args) : [])
 			: undefined;
 		const flagged: UnprovenLiteral[] = [];
 		// Pointers first, then ids and text: only data of the real call is left.
 		const clean = (value: unknown): unknown => {
 			const checked = removeUnprovenLiterals(
-				dropUnprovenIds(fillPointers(value, ctx), proven, opaqueSource),
+				dropUnprovenIds(fillPointers(value, ctx), proven, opaque),
 				known,
 			);
 			flagged.push(...checked.flagged);

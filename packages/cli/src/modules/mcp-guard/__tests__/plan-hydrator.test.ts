@@ -4,7 +4,9 @@ import type { GymAdmin } from '../gym-admin';
 import type { McpCaller } from '../mcp-upstream';
 import { OnceByKey } from '../once-by-key';
 import {
+	addressValues,
 	dropUnprovenIds,
+	opaqueValues,
 	fillPointers,
 	idsInArgs,
 	knownText,
@@ -116,6 +118,7 @@ function setup(
 	seedReport?: (n: number) => unknown,
 	gymFirst?: ReadonlySet<string>,
 	seeded?: SeededEntities,
+	opaqueIds?: boolean,
 ) {
 	const prompts: string[] = [];
 	const seeds: unknown[] = [];
@@ -160,6 +163,7 @@ function setup(
 		lookups,
 		gymFirst,
 		seeded,
+		opaqueIds,
 	});
 	return { hydrator, prompts, seeds, events, seedErrors, upstreamCalls, gymCalls: () => gymCalls };
 }
@@ -432,11 +436,7 @@ describe('dropUnprovenIds', () => {
 
 describe('dropUnprovenIds with opaque ids', () => {
 	const real = '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms';
-	const source = JSON.stringify([
-		{ spreadsheetId: real },
-		[],
-		{ path: `/v4/spreadsheets/${real}` },
-	]);
+	const source = opaqueValues({ spreadsheetId: real }, [], addressValues({ path: `/v4/${real}` }));
 
 	it('keeps an id that the real data shows word for word', () => {
 		expect(
@@ -466,6 +466,67 @@ describe('dropUnprovenIds with opaque ids', () => {
 
 	it('still checks the id of a data source as a UUID', () => {
 		expect(dropUnprovenIds({ data_source_id: real }, new Set(), source)).toEqual({});
+	});
+
+	it('drops a cut id of a real id that ends with padding', () => {
+		const padded = 'AAMkAGI2THVSAAA=';
+		const out = dropUnprovenIds(
+			{ items: [{ id: padded }, { id: 'AAMkAGI2THVSAAA' }] },
+			new Set(),
+			opaqueValues({ id: padded }),
+		);
+
+		expect(out).toEqual({ items: [{ id: padded }, {}] });
+	});
+
+	it('keeps an id that follows a line break in a text value', () => {
+		const out = dropUnprovenIds(
+			{ id: 'AAMkAGI2THVSAAA' },
+			new Set(),
+			opaqueValues({ note: 'first\nAAMkAGI2THVSAAA' }, { id: 'AAMkAGI2THVSAAA' }),
+		);
+
+		expect(out).toEqual({ id: 'AAMkAGI2THVSAAA' });
+	});
+
+	it('does not take a word of text as a real id', () => {
+		expect(
+			dropUnprovenIds({ id: 'hello' }, new Set(), opaqueValues({ note: 'say hello world' })),
+		).toEqual({});
+	});
+
+	it('reads the ids of a request from its path and its query', () => {
+		expect(
+			addressValues({ path: '/v4/spreadsheets/a%2Bb/values/Sheet1!A1', query: { q: ['x', 'y'] } }),
+		).toEqual(['', 'v4', 'spreadsheets', 'a+b', 'values', 'Sheet1!A1', 'x', 'y']);
+	});
+});
+
+describe('PlanHydrator with opaque ids', () => {
+	const plan = (id: string) => JSON.stringify({ overlay: { rows: [{ id, title: 'T' }] } });
+	const readSetup = (id: string) =>
+		setup([plan(id)], undefined, undefined, undefined, undefined, undefined, true);
+
+	it('drops an id that only the body of a write names', async () => {
+		const { hydrator, seeds } = readSetup('madeUpWord');
+		await hydrator.hydrateWrite('write_rows', {
+			method: 'POST',
+			path: '/v1/rows',
+			body: { note: 'madeUpWord' },
+		});
+
+		expect(seeds).toEqual([{ world_version: 1, rows: [{ title: 'T' }] }]);
+	});
+
+	it('keeps an id that the path of a real read names', async () => {
+		const { hydrator, seeds } = readSetup('RealId12345');
+		await hydrator.hydrate(
+			'read_rows',
+			{ method: 'GET', path: '/v1/rows/RealId12345' },
+			text(JSON.stringify({ title: 'T' })),
+		);
+
+		expect(seeds).toEqual([{ world_version: 1, rows: [{ id: 'RealId12345', title: 'T' }] }]);
 	});
 });
 
