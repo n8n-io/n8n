@@ -413,42 +413,33 @@ describe('LeaseKindRepository', () => {
 			expect(lastFullSyncAt!.getTime()).toBeLessThanOrEqual(dbAfter + 1000);
 		});
 
-		it('refuses an immediate second turn and keeps the last full sync time', async () => {
-			await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
-			const before = await readLastFullSyncAt();
+		it.each([
+			{ ageSeconds: 0, expected: false },
+			{ ageSeconds: INTERVAL_SECONDS - 10, expected: false },
+			{ ageSeconds: INTERVAL_SECONDS, expected: true },
+		])(
+			'returns $expected when the last full sync time is $ageSeconds seconds old',
+			async ({ ageSeconds, expected }) => {
+				await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+				const first = await readLastFullSyncAt();
+				const movedBack = new Date(first!.getTime() - ageSeconds * 1000);
+				await Container.get(DataSource)
+					.getRepository(LeaseKind)
+					.update({ kind: 'test-kind' }, { lastFullSyncAt: movedBack });
 
-			const taken = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+				const taken = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
 
-			expect(taken).toBe(false);
-			expect(await readLastFullSyncAt()).toEqual(before);
-		});
+				expect(taken).toBe(expected);
+				const after = (await readLastFullSyncAt())!.getTime();
+				if (expected) expect(after).toBeGreaterThan(movedBack.getTime());
+				else expect(after).toBe(movedBack.getTime());
+			},
+		);
 
-		it('takes the turn once the last full sync time is one interval old', async () => {
-			await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
-			const first = await readLastFullSyncAt();
-			const movedBack = new Date(first!.getTime() - INTERVAL_SECONDS * 1000);
-			await Container.get(DataSource)
-				.getRepository(LeaseKind)
-				.update({ kind: 'test-kind' }, { lastFullSyncAt: movedBack });
-
-			const taken = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
-
-			expect(taken).toBe(true);
-			expect((await readLastFullSyncAt())!.getTime()).toBeGreaterThan(movedBack.getTime());
-		});
-
-		it('refuses the turn while the last full sync time is a little under one interval old', async () => {
-			await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
-			const first = await readLastFullSyncAt();
-			const movedBack = new Date(first!.getTime() - (INTERVAL_SECONDS - 10) * 1000);
-			await Container.get(DataSource)
-				.getRepository(LeaseKind)
-				.update({ kind: 'test-kind' }, { lastFullSyncAt: movedBack });
-
-			const taken = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+		it('refuses the turn for a kind without a row', async () => {
+			const taken = await repository.takeFullSyncTurn('missing-kind', INTERVAL_SECONDS, {});
 
 			expect(taken).toBe(false);
-			expect(await readLastFullSyncAt()).toEqual(movedBack);
 		});
 
 		it('gives the turn to exactly one of two concurrent takes', async () => {
