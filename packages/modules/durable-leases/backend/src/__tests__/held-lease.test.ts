@@ -111,6 +111,22 @@ describe('HeldLease', () => {
 		expect(onReady).not.toHaveBeenCalled();
 	});
 
+	it('does not report ready when the holder finished while markReady was pending', async () => {
+		let resolveMarkReady: (marked: boolean) => void = () => {};
+		leases.markReady.mockReturnValue(
+			new Promise<boolean>((resolve) => {
+				resolveMarkReady = resolve;
+			}),
+		);
+
+		const result = lease.ready();
+		lease.finish();
+		resolveMarkReady(true);
+		await result;
+
+		expect(onReady).not.toHaveBeenCalled();
+	});
+
 	it('aborts the signal with a lease ended error that carries the reason', () => {
 		expect(lease.abort('start-timeout')).toBe(true);
 
