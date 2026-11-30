@@ -267,6 +267,7 @@ describe('PrometheusLeaseMetricsService', () => {
 			const sample = (metricName: string, le?: number) =>
 				metric?.values.find(
 					(v) =>
+						'metricName' in v &&
 						v.metricName === metricName &&
 						v.labels.kind === 'kind-a' &&
 						(le === undefined || v.labels.le === le),
