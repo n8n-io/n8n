@@ -2,11 +2,11 @@ import { DatabaseConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
-import type { SelectQueryBuilder, UpdateQueryBuilder } from '@n8n/typeorm';
+import type { QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@n8n/typeorm';
 
 import { Lease, LeaseSession } from '../entities';
 import {
-	dbStatementNowLiteral,
+	dbClockNowLiteral,
 	dbStatementStartLiteral,
 	dbStatementStartPlusMsLiteral,
 } from '../utils/dialect-time';
@@ -21,9 +21,9 @@ class LeaseTable extends BaseRepository<Lease> {
 
 export interface ClaimableFilter {
 	leaseKind: string;
-	ownSessionId: string;
-	maxFailedStarts: number | null;
-	keysWithUnfinishedHolders: readonly string[];
+	claimingSessionId: string;
+	maxFailedStartAttempts: number | null;
+	excludedKeys: readonly string[];
 }
 
 export interface ClaimableLease {
@@ -46,7 +46,7 @@ export interface LeaseHolderFence {
 	fencingToken: number;
 }
 
-export interface HeldLeaseRow {
+export interface HeldLeaseToken {
 	key: string;
 	fencingToken: number;
 }
@@ -55,30 +55,6 @@ const assertNonNegativeSafeInteger = (value: number, name: string) => {
 	if (!Number.isSafeInteger(value) || value < 0) {
 		throw new UnexpectedError(`${name} must be a non-negative safe integer`);
 	}
-};
-
-const assertString = (value: unknown, name: string) => {
-	if (typeof value !== 'string') {
-		throw new UnexpectedError(`${name} must be a string`);
-	}
-};
-
-const assertFilter = (filter: ClaimableFilter) => {
-	assertString(filter.leaseKind, 'leaseKind');
-	assertString(filter.ownSessionId, 'ownSessionId');
-	if (filter.maxFailedStarts !== null) {
-		assertNonNegativeSafeInteger(filter.maxFailedStarts, 'maxFailedStarts');
-	}
-	for (const key of filter.keysWithUnfinishedHolders) {
-		assertString(key, 'key');
-	}
-};
-
-const assertFence = (fence: LeaseHolderFence) => {
-	assertString(fence.leaseKind, 'leaseKind');
-	assertString(fence.key, 'key');
-	assertString(fence.leaseSessionId, 'leaseSessionId');
-	assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
 };
 
 @Service()
@@ -97,26 +73,27 @@ export class LeaseRepository {
 	}
 
 	/** Returns true when the session can claim at least one lease of the kind now; takes no lock. */
-	async existsClaimable(filter: ClaimableFilter, ctx: OperationContext): Promise<boolean> {
-		assertFilter(filter);
+	async hasClaimableWithoutLocking(
+		filter: ClaimableFilter,
+		ctx: OperationContext,
+	): Promise<boolean> {
 		const query = this.table.managerFor(ctx).createQueryBuilder(Lease, 'l').select('1', 'found');
-		this.applyClaimable(query, filter);
+		this.whereClaimable(query, filter);
 		const row = await query.limit(1).getRawOne();
 		return row !== undefined;
 	}
 
-	/** Returns up to `limit` claimable leases, never-attempted first, then by next attempt time and key. */
-	async lockClaimable(
+	/** Locks and returns up to `limit` claimable leases, never-attempted first, then by next attempt time and key. */
+	async lockAndFetchClaimable(
 		filter: ClaimableFilter,
 		limit: number,
 		ctx: OperationContext,
 	): Promise<ClaimableLease[]> {
-		assertFilter(filter);
 		if (!Number.isSafeInteger(limit) || limit <= 0) {
 			throw new UnexpectedError('limit must be a positive safe integer');
 		}
 		const query = this.table.managerFor(ctx).createQueryBuilder(Lease, 'l');
-		this.applyClaimable(query, filter);
+		this.whereClaimable(query, filter);
 		query
 			.orderBy('l.nextStartAttemptAt', 'ASC', 'NULLS FIRST')
 			.addOrderBy('l.key', 'ASC')
@@ -134,16 +111,13 @@ export class LeaseRepository {
 	}
 
 	/** Gives each lease to the session with its new token and attempt count, and delays its next attempt by its backoff. */
-	async assign(
+	async assignToSession(
 		leaseKind: string,
 		leaseSessionId: string,
 		assignments: readonly LeaseAssignment[],
 		ctx: OperationContext,
 	): Promise<void> {
-		assertString(leaseKind, 'leaseKind');
-		assertString(leaseSessionId, 'leaseSessionId');
 		for (const assignment of assignments) {
-			assertString(assignment.key, 'key');
 			assertNonNegativeSafeInteger(assignment.fencingToken, 'fencingToken');
 			assertNonNegativeSafeInteger(assignment.failedStartAttempts, 'failedStartAttempts');
 			// The backoff goes into the SQL text as a literal, not as a bound parameter.
@@ -153,7 +127,7 @@ export class LeaseRepository {
 		}
 		const manager = this.table.managerFor(ctx);
 		for (const assignment of assignments) {
-			await manager
+			const query = manager
 				.createQueryBuilder()
 				.update(Lease)
 				.set({
@@ -164,21 +138,18 @@ export class LeaseRepository {
 					failedStartAttempts: assignment.failedStartAttempts,
 					nextStartAttemptAt: () =>
 						dbStatementStartPlusMsLiteral(this.isPostgres, assignment.backoffSeconds * 1000),
-				})
-				// The caller holds the row locks from lockClaimable, so the key alone selects the row.
-				.where('"leaseKind" = :leaseKind AND "key" = :key', {
-					leaseKind,
-					key: assignment.key,
-				})
-				.execute();
+				});
+			// The caller holds the row locks from lockAndFetchClaimable, so the key alone selects the row.
+			this.whereKeyMatches(query, leaseKind, assignment.key);
+			await query.execute();
 		}
 	}
 
 	/** Marks a held lease ready and clears its failures; returns false when the fence does not match, the lease is revoked or the session expired. */
-	async markReady(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
-		assertFence(fence);
-		const manager = this.table.managerFor(ctx);
-		const query = manager
+	async markReadyIfStillHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
+		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
+		const query = this.table
+			.managerFor(ctx)
 			.createQueryBuilder()
 			.update(Lease)
 			.set({
@@ -188,42 +159,33 @@ export class LeaseRepository {
 				lastError: null,
 				lastErrorAt: null,
 			});
-		this.applyFence(query, fence);
-		const alive = manager
-			.createQueryBuilder()
-			.subQuery()
-			.select('1')
-			.from(LeaseSession, 's')
-			.where('s.id = :aliveSessionId')
-			.andWhere(`s.expiresAt > ${dbStatementNowLiteral(this.isPostgres)}`)
-			.getQuery();
+		this.whereFenceMatches(query, fence);
 		const result = await query
 			.andWhere('"revokedAt" IS NULL')
-			.andWhere(`EXISTS ${alive}`)
-			.setParameter('aliveSessionId', fence.leaseSessionId)
+			.andWhere(`EXISTS ${this.sessionAliveSubquery(query, '"leaseSessionId"')}`)
 			.execute();
 		return result.affected === 1;
 	}
 
 	/** Removes the holder when the fence matches and keeps the attempt count, so the backoff of the claim still applies. */
-	async release(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
-		assertFence(fence);
+	async releaseIfStillHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
+		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
 		const query = this.table
 			.managerFor(ctx)
 			.createQueryBuilder()
 			.update(Lease)
 			.set({ leaseSessionId: null, readyAt: null });
-		this.applyFence(query, fence);
+		this.whereFenceMatches(query, fence);
 		const result = await query.execute();
 		return result.affected === 1;
 	}
 
 	/** Returns the key and token of each lease of the kind that the session holds. */
-	async findHeldBySession(
+	async fetchHeldKeysAndTokens(
 		leaseKind: string,
 		leaseSessionId: string,
 		ctx: OperationContext,
-	): Promise<HeldLeaseRow[]> {
+	): Promise<HeldLeaseToken[]> {
 		const rows = await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(Lease, 'l')
@@ -234,39 +196,53 @@ export class LeaseRepository {
 		return rows.map((row) => ({ key: row.key, fencingToken: row.fencingToken }));
 	}
 
-	private applyFence(query: UpdateQueryBuilder<Lease>, fence: LeaseHolderFence) {
-		query.where(
-			'"leaseKind" = :leaseKind AND "key" = :key AND "leaseSessionId" = :leaseSessionId AND "fencingToken" = :fencingToken',
-			fence,
+	private whereKeyMatches(query: UpdateQueryBuilder<Lease>, leaseKind: string, key: string) {
+		query.where('"leaseKind" = :leaseKind AND "key" = :key', { leaseKind, key });
+	}
+
+	private whereFenceMatches(query: UpdateQueryBuilder<Lease>, fence: LeaseHolderFence) {
+		this.whereKeyMatches(query, fence.leaseKind, fence.key);
+		query.andWhere('"leaseSessionId" = :leaseSessionId AND "fencingToken" = :fencingToken', {
+			leaseSessionId: fence.leaseSessionId,
+			fencingToken: fence.fencingToken,
+		});
+	}
+
+	private sessionAliveSubquery(query: QueryBuilder<Lease>, sessionIdColumn: string) {
+		return (
+			query.connection
+				.createQueryBuilder()
+				.subQuery()
+				.select('1')
+				.from(LeaseSession, 's')
+				.where(`s.id = ${sessionIdColumn}`)
+				// Evaluation time, so a session that expired while the statement waited for a lock counts as expired.
+				.andWhere(`s.expiresAt > ${dbClockNowLiteral(this.isPostgres)}`)
+				.getQuery()
 		);
 	}
 
-	private applyClaimable(query: SelectQueryBuilder<Lease>, filter: ClaimableFilter) {
-		const sessionAlive = query
-			.subQuery()
-			.select('1')
-			.from(LeaseSession, 's')
-			.where('s.id = l.leaseSessionId')
-			// Evaluation time, so a session that expired while the claim waited for a lock counts as expired.
-			.andWhere(`s.expiresAt > ${dbStatementNowLiteral(this.isPostgres)}`)
-			.getQuery();
+	private whereClaimable(query: SelectQueryBuilder<Lease>, filter: ClaimableFilter) {
+		if (filter.maxFailedStartAttempts !== null) {
+			assertNonNegativeSafeInteger(filter.maxFailedStartAttempts, 'maxFailedStartAttempts');
+		}
 		query
 			.where('l.leaseKind = :claimKind', { claimKind: filter.leaseKind })
 			.andWhere(
-				`(l.leaseSessionId IS NULL OR (l.leaseSessionId <> :ownSessionId AND NOT EXISTS ${sessionAlive}))`,
-				{ ownSessionId: filter.ownSessionId },
+				`(l.leaseSessionId IS NULL OR (l.leaseSessionId <> :claimingSessionId AND NOT EXISTS ${this.sessionAliveSubquery(query, 'l.leaseSessionId')}))`,
+				{ claimingSessionId: filter.claimingSessionId },
 			)
 			.andWhere(
 				`(l.nextStartAttemptAt IS NULL OR l.nextStartAttemptAt <= ${dbStatementStartLiteral(this.isPostgres)})`,
 			);
-		if (filter.maxFailedStarts !== null) {
-			query.andWhere('l.failedStartAttempts < :maxFailedStarts', {
-				maxFailedStarts: filter.maxFailedStarts,
+		if (filter.maxFailedStartAttempts !== null) {
+			query.andWhere('l.failedStartAttempts < :maxFailedStartAttempts', {
+				maxFailedStartAttempts: filter.maxFailedStartAttempts,
 			});
 		}
-		if (filter.keysWithUnfinishedHolders.length > 0) {
-			query.andWhere('l.key NOT IN (:...unfinishedKeys)', {
-				unfinishedKeys: [...filter.keysWithUnfinishedHolders],
+		if (filter.excludedKeys.length > 0) {
+			query.andWhere('l.key NOT IN (:...excludedKeys)', {
+				excludedKeys: [...filter.excludedKeys],
 			});
 		}
 	}
