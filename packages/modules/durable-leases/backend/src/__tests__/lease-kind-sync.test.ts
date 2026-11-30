@@ -580,6 +580,17 @@ describe('LeaseKindSync', () => {
 			expect(leases.findKeysAfter).not.toHaveBeenCalled();
 		});
 
+		it('joins a full sync already in flight instead of paging the source again', async () => {
+			const first = sync.syncAll();
+			const second = sync.syncAll();
+
+			await vi.advanceTimersByTimeAsync(1000);
+			await Promise.all([first, second]);
+
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+			expect(leases.findKeysAfter).toHaveBeenCalledTimes(1);
+		});
+
 		it('takes and releases the lock once for each page', async () => {
 			source.pageDesired
 				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
