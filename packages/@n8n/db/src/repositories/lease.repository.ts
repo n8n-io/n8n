@@ -244,7 +244,7 @@ export class LeaseRepository {
 		});
 	}
 
-	/** Returns the key and token of each lease of the kind that the session holds. */
+	/** Returns the key, token and revoked mark of each lease of the kind that the session holds. */
 	async fetchHeldKeysAndTokens(
 		leaseKind: string,
 		leaseSessionId: string,
@@ -510,6 +510,7 @@ export class LeaseRepository {
 			assertNonNegativeSafeInteger(filter.maxFailedStartAttempts, 'maxFailedStartAttempts');
 		}
 		assertNonNegativeSafeInteger(filter.handoverSeconds, 'handoverSeconds');
+		// After the deadline another live session may take a revoked lease, but never the revoked rows of the claimer's own session.
 		const handoverDeadline = dbStatementStartPlusMsLiteral(
 			this.isPostgres,
 			-filter.handoverSeconds * 1000,
