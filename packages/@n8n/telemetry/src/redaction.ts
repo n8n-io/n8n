@@ -59,7 +59,7 @@ const IDENTIFIER_KEY_PATTERN = /(?:^|_)(?:id|ids|hash)$/;
  * still walked key by key.
  */
 const SECRET_KEY_PATTERN =
-	/(?:^|_)(?:password|passwd|pwd|secret|token|api_?key|apikey|access_?token|refresh_?token|id_?token|session_?token|auth_?token|authorization|cookie|private_?key)$/i;
+	/(?:^|_)(?:password|passwd|pwd|secret|token|api_?key|apikey|access_?token|refresh_?token|id_?token|session_?token|auth_?token|authorization|cookie|private_?key|encryption_?key|signing_?key)$/i;
 
 /**
  * `clientSecret` → `client_secret`, `private-key` → `private_key`, so

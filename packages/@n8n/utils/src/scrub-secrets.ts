@@ -13,7 +13,7 @@
  * unreadable.
  */
 export const SECRET_KEYS =
-	'password|passwd|secret|credentials?|api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|session[_-]?cookie|token';
+	'password|passwd|secret|credentials?|api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|encryption[_-]?key|signing[_-]?key|set[_-]?cookie|session[_-]?cookie|cookie|token';
 
 // `\b` never fires inside a compound key (`webhook_secret`, `bot_token`)
 // because `_` is a word character, so key patterns also accept an optional
@@ -42,22 +42,22 @@ export const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
 	// An escaped character inside the value is part of the value.
 	/(?<=\bauthorization\s*[:=]\s*["']?)(?:Bearer|Basic|Token)\s+(?:\\.|[^\s"',;\\])+/gi,
 	/\b(?:Bearer\s+[^\s"',;]{12,}|(?:Basic|Token)\s+[A-Za-z0-9._~+/=-]{12,})/gi,
-	// OpenAI / Anthropic API keys
-	/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}/g,
+	// OpenAI / Anthropic API keys (including after URL-encoded delimiters like `%3D`)
+	/(?:\b|(?<=%[0-9A-Fa-f]{2}))sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}/g,
 	// Stripe secret/restricted/publishable keys (`sk_live_…`, `rk_test_…`, …)
-	/\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}/g,
+	/(?:\b|(?<=%[0-9A-Fa-f]{2}))(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}/g,
 	// Google API keys
-	/\bAIza[0-9A-Za-z_-]{35}\b/g,
+	/(?:\b|(?<=%[0-9A-Fa-f]{2}))AIza[0-9A-Za-z_-]{35}\b/g,
 	// Google OAuth access tokens
-	/\bya29\.[0-9A-Za-z_-]{20,}\b/g,
+	/(?:\b|(?<=%[0-9A-Fa-f]{2}))ya29\.[0-9A-Za-z_-]{20,}\b/g,
 	// Slack tokens (xoxb, xoxp, xoxa, xoxr, xoxs, xoxo)
-	/\bxox[abprso]-[A-Za-z0-9-]{10,}/g,
+	/(?:\b|(?<=%[0-9A-Fa-f]{2}))xox[abprso]-[A-Za-z0-9-]{10,}/g,
 	// GitHub tokens (ghp, ghs, gho, ghr, ghu)
-	/\bgh[psoru]_[A-Za-z0-9]{20,}/g,
+	/(?:\b|(?<=%[0-9A-Fa-f]{2}))gh[psoru]_[A-Za-z0-9]{20,}/g,
 	// GitHub fine-grained personal access tokens
-	/\bgithub_pat_[A-Za-z0-9_]{22,}/g,
+	/(?:\b|(?<=%[0-9A-Fa-f]{2}))github_pat_[A-Za-z0-9_]{22,}/g,
 	// AWS access key id
-	/\bAKIA[0-9A-Z]{16}\b/g,
+	/(?:\b|(?<=%[0-9A-Fa-f]{2}))AKIA[0-9A-Z]{16}\b/g,
 	// Telegram bot token (`<bot id>:<35-char secret>`, also inside `/bot…/` URLs)
 	/\b(?:bot)?\d{8,10}:[A-Za-z0-9_-]{35}\b/g,
 	// Discord bot token: three base64url segments, the first being the encoded
