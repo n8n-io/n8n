@@ -2,7 +2,12 @@ import { mockInstance } from '@n8n/backend-test-utils';
 import { Logger } from '@n8n/backend-common';
 import { LeasesConfig } from '@n8n/config';
 import type { NewLeaseSession } from '@n8n/db';
-import { LeaseKindRepository, LeaseSessionRepository } from '@n8n/db';
+import {
+	LeaseKindRepository,
+	LeaseRepository,
+	LeaseSessionRepository,
+	TransactionRunner,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import type { LeaseKind } from '@n8n/leases';
@@ -31,6 +36,7 @@ describe('DurableLeaseService', () => {
 	});
 
 	let sessions: ReturnType<typeof mockInstance<LeaseSessionRepository>>;
+	let leases: ReturnType<typeof mockInstance<LeaseRepository>>;
 
 	const build = (timings: Partial<typeof validTimings> = {}) => {
 		mockInstance(LeasesConfig, { ...validTimings, ...timings });
@@ -47,6 +53,9 @@ describe('DurableLeaseService', () => {
 		mockInstance(InstanceSettings, { hostId: 'host-1' });
 		const kinds = mockInstance(LeaseKindRepository);
 		kinds.insertIfMissing.mockResolvedValue();
+		leases = mockInstance(LeaseRepository);
+		leases.existsClaimable.mockResolvedValue(false);
+		mockInstance(TransactionRunner);
 		sessions = mockInstance(LeaseSessionRepository);
 		sessions.insertSession.mockResolvedValue();
 		sessions.renewLive.mockResolvedValue(true);
@@ -135,5 +144,20 @@ describe('DurableLeaseService', () => {
 
 	it('builds with a backoff base equal to the backoff maximum', () => {
 		expect(() => build({ backoffBaseSeconds: 300, backoffMaxSeconds: 300 })).not.toThrow();
+	});
+
+	it('claims with the injected lease repository for the session of a registered kind', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const service = build();
+
+		await service.registerKind(kindNamed('kind-a'));
+		await vi.advanceTimersByTimeAsync(validTimings.claimPollMs * 1.2);
+		await service.stop();
+
+		const [inserted] = insertedSessions();
+		expect(leases.existsClaimable).toHaveBeenCalledWith(
+			expect.objectContaining({ leaseKind: 'kind-a', ownSessionId: inserted.id }),
+			{},
+		);
 	});
 });
