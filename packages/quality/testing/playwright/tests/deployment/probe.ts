@@ -70,6 +70,10 @@ export interface ReadExecutionResult {
 	runData: Record<string, unknown>;
 }
 
+export interface SettledExecutionResult extends ReadExecutionResult {
+	error: unknown;
+}
+
 export interface BinaryRoundTripResult {
 	workflowId: string;
 	webhookPath: string;
@@ -580,11 +584,11 @@ export class DeploymentProbe {
 		return { workflowId, webhookPath, responseBody: body };
 	}
 
-	/** Read the finished execution for `workflowId` back via REST API. */
-	async readExecution(
+	/** Read the latest settled execution (success or failure) for `workflowId` via REST API. */
+	async readSettledExecution(
 		workflowId: string,
 		options: ReadExecutionOptions = {},
-	): Promise<ReadExecutionResult> {
+	): Promise<SettledExecutionResult> {
 		const timeoutMs = options.timeoutMs ?? 15_000;
 		const pollIntervalMs = options.pollIntervalMs ?? 250;
 		const deadline = Date.now() + timeoutMs;
@@ -630,14 +634,9 @@ export class DeploymentProbe {
 			await sleep(pollIntervalMs);
 		}
 
-		if (!settledId) {
+		if (!settledId || !settledStatus) {
 			throw new Error(
-				`readExecution: no finished execution for workflow ${workflowId} within ${timeoutMs}ms`,
-			);
-		}
-		if (settledStatus !== 'success') {
-			throw new Error(
-				`readExecution: execution ${settledId} for workflow ${workflowId} finished with status "${settledStatus}"`,
+				`readSettledExecution: no settled execution for workflow ${workflowId} within ${timeoutMs}ms`,
 			);
 		}
 
@@ -651,27 +650,43 @@ export class DeploymentProbe {
 
 		const detail = unwrapData(detailBody);
 		const finished = Boolean(detail.finished);
-		const status = typeof detail.status === 'string' ? detail.status : '';
-		if (!finished || status !== 'success') {
-			throw new Error(
-				`readExecution: execution ${settledId} is not a finished success (finished=${String(finished)}, status=${status})`,
-			);
-		}
+		const status = typeof detail.status === 'string' ? detail.status : settledStatus;
 
 		const parsedData: unknown =
 			typeof detail.data === 'string' ? flatted.parse(detail.data) : detail.data;
 		const resultData =
 			isRecord(parsedData) && isRecord(parsedData.resultData) ? parsedData.resultData : null;
-		const runData = resultData && isRecord(resultData.runData) ? resultData.runData : null;
-		if (!runData || Object.keys(runData).length === 0) {
-			throw new Error(`readExecution: execution ${settledId} has no runData`);
-		}
+		const runData = resultData && isRecord(resultData.runData) ? resultData.runData : {};
 
 		return {
 			executionId: settledId,
 			status,
 			finished,
 			runData,
+			error: resultData?.error ?? null,
+		};
+	}
+
+	/** Read the finished execution for `workflowId` back via REST API. */
+	async readExecution(
+		workflowId: string,
+		options: ReadExecutionOptions = {},
+	): Promise<ReadExecutionResult> {
+		const settled = await this.readSettledExecution(workflowId, options);
+		if (!settled.finished || settled.status !== 'success') {
+			throw new Error(
+				`readExecution: execution ${settled.executionId} for workflow ${workflowId} is not a finished success (finished=${String(settled.finished)}, status=${settled.status})`,
+			);
+		}
+		if (Object.keys(settled.runData).length === 0) {
+			throw new Error(`readExecution: execution ${settled.executionId} has no runData`);
+		}
+
+		return {
+			executionId: settled.executionId,
+			status: settled.status,
+			finished: settled.finished,
+			runData: settled.runData,
 		};
 	}
 
