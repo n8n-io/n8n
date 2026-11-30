@@ -252,6 +252,15 @@ describe('update-workflow MCP tool', () => {
 			ctx,
 		);
 
+	// Validates through the schema the MCP SDK serves to clients, not just the
+	// handler: unknown keys are stripped there, so a handler-only call cannot
+	// see what a client actually sent.
+	const validateInput = (input: unknown, tool = createTool()) =>
+		shapeToStandardSchema(tool.config.inputSchema!)['~standard'].validate(input) as {
+			value?: { operations: unknown[] };
+			issues?: Array<{ message: string; path?: readonly unknown[] }>;
+		};
+
 	const callHandler = async (
 		input: {
 			workflowId: string;
@@ -1370,15 +1379,6 @@ describe('update-workflow MCP tool', () => {
 	});
 
 	describe('connection operations', () => {
-		// Validates through the schema the MCP SDK serves to clients, not just the
-		// handler: unknown keys are stripped there, so a handler-only call cannot
-		// see what a client actually sent.
-		const validateInput = (input: unknown, tool = createTool()) =>
-			shapeToStandardSchema(tool.config.inputSchema!)['~standard'].validate(input) as {
-				value?: { operations: unknown[] };
-				issues?: Array<{ message: string; path?: readonly unknown[] }>;
-			};
-
 		const workflowWithErrorOutput = () =>
 			Object.assign(new WorkflowEntity(), {
 				id: 'wf-1',
@@ -1660,6 +1660,28 @@ describe('update-workflow MCP tool', () => {
 			expect(response.error).toContain('operation 0');
 			expect(response.error).toContain('notes');
 			expect(updateMock).not.toHaveBeenCalled();
+		});
+
+		test('the served schema keeps the note fields of setNodeNotes and addNode', () => {
+			const setNodeNotes = { type: 'setNodeNotes', nodeName: 'B', notes: 'n', notesInFlow: true };
+			const addNode = {
+				type: 'addNode',
+				node: {
+					name: 'C',
+					type: 'n8n-nodes-base.set',
+					typeVersion: 1,
+					notes: 'n',
+					notesInFlow: true,
+				},
+			};
+
+			const { value, issues } = validateInput({
+				workflowId: 'wf-1',
+				operations: [setNodeNotes, addNode],
+			});
+
+			expect(issues).toBeUndefined();
+			expect(value?.operations).toEqual([setNodeNotes, addNode]);
 		});
 
 		test('returns success when post-save side effect fails but DB write committed', async () => {
@@ -3634,6 +3656,24 @@ describe('update-workflow MCP tool', () => {
 
 				// The warning is derived from the links the repair added, so assert the
 				// graph too: dropping the warning must not be enough to pass this.
+				const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+				const targets = saved.connections.Model.ai_languageModel?.[0]?.map((c) => c.node);
+				expect(targets).toEqual(['AI Agent']);
+			});
+
+			test('does not auto-wire anything for a notes-only update', async () => {
+				seedParserMissingItsModel();
+				const result = await callHandler({
+					workflowId: 'wf-1',
+					operations: [{ type: 'setNodeNotes', nodeName: 'Parser', notes: 'Parses output' }],
+				});
+
+				expect(result.isError).toBeUndefined();
+
+				const response = parseResult(result);
+				const warnings = (response.validationWarnings ?? []) as Array<{ code: string }>;
+				expect(warnings.some((w) => w.code === 'REQUIRED_SUBNODE_CONNECTED')).toBe(false);
+
 				const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
 				const targets = saved.connections.Model.ai_languageModel?.[0]?.map((c) => c.node);
 				expect(targets).toEqual(['AI Agent']);

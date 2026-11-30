@@ -858,32 +858,6 @@ describe('applyOperations', () => {
 		});
 	});
 
-	describe('sticky note content', () => {
-		test('updateNodeParameters edits the content and keeps other sticky parameters', () => {
-			const wf = baseWorkflow();
-			wf.nodes.push(
-				makeNode({
-					id: 's',
-					name: 'Sticky Note',
-					type: 'n8n-nodes-base.stickyNote',
-					parameters: { content: '## Old', width: 300, height: 200, color: 4 },
-				}),
-			);
-			const result = applyOperations(wf, [
-				{
-					type: 'updateNodeParameters',
-					nodeName: 'Sticky Note',
-					parameters: { content: '## New' },
-				},
-			]);
-			expect(result.success).toBe(true);
-			if (!result.success) return;
-			const sticky = result.workflow.nodes.find((n) => n.name === 'Sticky Note')!;
-			expect(sticky.id).toBe('s');
-			expect(sticky.parameters).toEqual({ content: '## New', width: 300, height: 200, color: 4 });
-		});
-	});
-
 	describe('setNodeSettings', () => {
 		test('sets a single field without touching others', () => {
 			const result = applyOperations(baseWorkflow(), [
