@@ -171,7 +171,7 @@ export interface TlsProxyMeta {
 	hostPort: number;
 	/** HTTPS base URL reachable from inside n8n containers (for example `https://tls-proxy:8443`). */
 	internalUrl: string;
-	/** HTTPS health endpoint reachable from inside n8n containers (for example `https://tls-proxy:8443/healthz`). */
+	/** HTTPS health endpoint reachable from inside n8n containers (for example `https://tls-proxy:8443/__tls_proxy_healthz`). */
 	healthUrl: string;
 	/** Host-mapped HTTPS base URL reachable from the test process. */
 	url: string;
@@ -341,6 +341,27 @@ export function buildTlsProxyCaddyfile(options: {
 	].join('\n');
 }
 
+export interface TlsProxyUrls {
+	internalUrl: string;
+	healthUrl: string;
+	url: string;
+}
+
+/** Build internal, readiness health, and host-mapped HTTPS URLs for the TLS proxy. */
+export function buildTlsProxyUrls(
+	hostname: string,
+	port: number,
+	host: string,
+	hostPort: number,
+): TlsProxyUrls {
+	const internalUrl = `https://${hostname}:${port}`;
+	return {
+		internalUrl,
+		healthUrl: `${internalUrl}${TLS_PROXY_READINESS_PATH}`,
+		url: `https://${host}:${hostPort}`,
+	};
+}
+
 /** Build the Docker container name for the TLS proxy container. */
 export function buildTlsProxyContainerName(
 	projectName: string,
@@ -418,8 +439,12 @@ export async function startTlsProxy(
 		ctx?.registerContainer?.(container);
 
 		const hostPort = container.getMappedPort(options.port);
-		const internalUrl = `https://${options.hostname}:${options.port}`;
-		const url = `https://${container.getHost()}:${hostPort}`;
+		const { internalUrl, healthUrl, url } = buildTlsProxyUrls(
+			options.hostname,
+			options.port,
+			container.getHost(),
+			hostPort,
+		);
 
 		return {
 			container,
@@ -428,7 +453,7 @@ export async function startTlsProxy(
 				port: options.port,
 				hostPort,
 				internalUrl,
-				healthUrl: `${internalUrl}/healthz`,
+				healthUrl,
 				url,
 				caCertFile: ca.caCertFile,
 				caCertPem: ca.caCertPem,

@@ -77,7 +77,11 @@ const DEFAULT_CUSTOM_CA_DIR_PREFIX = 'n8n-custom-ca-';
 export const CUSTOM_CERTIFICATES_CONTAINER_DIR = '/opt/custom-certificates';
 
 export interface CustomCaDirOptions {
-	/** Directory to write `.pem` files into. When omitted, creates an ephemeral temp directory. */
+	/**
+	 * Directory for `.pem` files. When omitted, creates an ephemeral `0777` temp directory.
+	 * When you pass an existing directory, its permissions stay unchanged; make it writable by
+	 * the container user (`node`) before mounting at `/opt/custom-certificates`.
+	 */
 	dir?: string;
 	/** Prefix for the ephemeral temp directory when `dir` is omitted. */
 	tempDirPrefix?: string;
@@ -625,8 +629,9 @@ export function normalizeCustomCaCerts(certs: readonly string[] | undefined): st
 }
 
 /**
- * Write individual `.pem` files into a container-writable (`0777`) directory for mounting at
- * `/opt/custom-certificates`, where n8n's entrypoint runs `c_rehash` as the non-root `node` user.
+ * Write individual `.pem` files into a directory for mounting at `/opt/custom-certificates`,
+ * where n8n's entrypoint runs `c_rehash` as the non-root `node` user.
+ * Sets mode `0777` only on directories this function creates, leaving existing `dir` permissions unchanged.
  */
 export function prepareCustomCaDir(
 	certPems: readonly string[],
@@ -649,11 +654,12 @@ export function prepareCustomCaDir(
 	let cleanedUp = false;
 
 	try {
-		if (!ownsDir) {
-			mkdirSync(dir, { recursive: true });
-		}
+		const createdDir = ownsDir || mkdirSync(dir, { recursive: true }) !== undefined;
 		// docker-entrypoint.sh runs `c_rehash /opt/custom-certificates` as `node` (uid 1000).
-		chmodSync(dir, 0o777);
+		// Only relax permissions on directories this function created.
+		if (createdDir) {
+			chmodSync(dir, 0o777);
+		}
 
 		const fileContents = new Map<string, string>();
 		const certFiles: string[] = [];

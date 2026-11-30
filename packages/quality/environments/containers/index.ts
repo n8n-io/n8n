@@ -105,6 +105,7 @@ export {
 	TlsProxyHelper,
 	buildTlsProxyCaddyfile,
 	buildTlsProxyContainerName,
+	buildTlsProxyUrls,
 	resolveTlsProxyOptions,
 	selectDefaultSni,
 	startTlsProxy,
@@ -114,6 +115,7 @@ export {
 	type TlsProxyMeta,
 	type TlsProxyOptions,
 	type TlsProxyResult,
+	type TlsProxyUrls,
 } from './services/tls-proxy';
 export {
 	DEFAULT_POSTGRES_TLS_SANS,

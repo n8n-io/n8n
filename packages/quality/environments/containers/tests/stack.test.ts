@@ -481,6 +481,42 @@ test('keeps the file-based configuration when replacing the main', async () => {
 	expect(files).toEqual(expect.arrayContaining([keyFile, serviceFile]));
 });
 
+test('rejects protocol changes during replaceN8N without stopping the running main', async () => {
+	const nativeHttpsEnv = {
+		N8N_PROTOCOL: 'https',
+		N8N_SSL_KEY: '/tmp/server.key',
+		N8N_SSL_CERT: '/tmp/server.crt',
+	};
+
+	const httpStack = await startStack({ services: [] });
+	const httpMain = started.get(main)!;
+	await expect(
+		httpStack.replaceN8N({ image: 'n8nio/n8n:next', env: nativeHttpsEnv }),
+	).rejects.toThrow(/replaceN8N cannot change protocol from "http" to "https"/);
+	expect(httpMain.stop).not.toHaveBeenCalled();
+	expect(httpStack.baseUrl).toBe('http://localhost:5678');
+
+	await httpStack.stop();
+	built.clear();
+	started.clear();
+
+	const httpsStack = await startStack({ services: [], env: nativeHttpsEnv });
+	const httpsMain = started.get(main)!;
+	expect(httpsStack.baseUrl).toBe('https://localhost:5678');
+	expect(httpsStack.mainUrls).toEqual(['https://localhost:5678']);
+	expect(httpsStack.internalMainUrls).toEqual([`https://${main}:5678`]);
+
+	await expect(
+		httpsStack.replaceN8N({ image: 'n8nio/n8n:next', env: { N8N_PROTOCOL: 'http' } }),
+	).rejects.toThrow(/replaceN8N cannot change protocol from "https" to "http"/);
+	expect(httpsMain.stop).not.toHaveBeenCalled();
+
+	built.clear();
+	await httpsStack.replaceN8N({ image: 'n8nio/n8n:next' });
+	expect(httpsMain.stop).toHaveBeenCalledOnce();
+	expect(built.get(main)?.environment.WEBHOOK_URL).toBe('https://localhost:5678');
+});
+
 test('starts one engine container per role with split engine roles, and none when it reuses the engine', async () => {
 	const startupDeadline = new StartupDeadline(60_000);
 	onTestFinished(() => startupDeadline.dispose());

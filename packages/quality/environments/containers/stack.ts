@@ -85,7 +85,7 @@ export interface N8NStack {
 	stopContainer: (namePattern: string | RegExp) => Promise<StoppedTestContainer | null>;
 	/**
 	 * Stops the current n8n main and boots a replacement with the requested
-	 * image, keeping the service containers, network, host port, and
+	 * image, keeping the service containers, network, host port, protocol, and
 	 * readiness/logging/cleanup behavior. Data survives the swap when it lives
 	 * outside the replaced container: in the postgres service, or in a
 	 * `userHomeHostDir` mount (the sqlite file and user folder). This requires
@@ -102,6 +102,8 @@ export interface N8NStack {
 	 * Same mains addressed by their network alias, for callers running *inside* the
 	 * stack's network — e.g. an HTTP Request node executed by a worker container,
 	 * which cannot reach the host-mapped ports in `baseUrl`/`mainUrls`.
+	 * Uses `https://` when native HTTPS is active because main listens only on HTTPS;
+	 * pass `customCaCerts` if in-stack callers must verify a private-CA certificate.
 	 */
 	internalMainUrls: string[];
 	/**
@@ -874,11 +876,11 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 					{ ...environment, ...replacementUserEnv },
 					unsetEnv,
 				).protocol;
-				const replacementBaseUrl = buildN8nUrl(
-					replacementProtocol,
-					'localhost',
-					allocatedMainPort!,
-				);
+				if (replacementProtocol !== n8nProtocol) {
+					throw new Error(
+						`replaceN8N cannot change protocol from "${n8nProtocol}" to "${replacementProtocol}" (stack URLs keep the original "${n8nProtocol}" scheme)`,
+					);
+				}
 				const current = containers.find((c) => c.getName().endsWith('-n8n'));
 				if (current) {
 					await current.stop();
@@ -905,7 +907,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 						// The engine containers are not replaced: they keep running against
 						// the new main.
 						reuseEngine: true,
-						baseUrl: replacementBaseUrl,
+						baseUrl,
 						// The same host port keeps `baseUrl` valid across the swap.
 						allocatedPort: allocatedMainPort,
 						resourceQuota,

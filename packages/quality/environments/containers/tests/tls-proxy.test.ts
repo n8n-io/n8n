@@ -1,4 +1,5 @@
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -21,6 +22,7 @@ import {
 import {
 	buildTlsProxyCaddyfile,
 	buildTlsProxyContainerName,
+	buildTlsProxyUrls,
 	DEFAULT_TLS_PROXY_HOSTNAME,
 	DEFAULT_TLS_PROXY_PORT,
 	DEFAULT_TLS_PROXY_SANS,
@@ -229,9 +231,23 @@ describe('selectDefaultSni, buildTlsProxyCaddyfile, and buildTlsProxyContainerNa
 		);
 	});
 
-	test('builds container names from projectName and hostname', () => {
+	test('builds container names and HTTPS URLs pointing healthUrl at TLS_PROXY_READINESS_PATH', () => {
 		expect(buildTlsProxyContainerName('proj')).toBe('proj-tls-proxy');
 		expect(buildTlsProxyContainerName('proj', 'private-api')).toBe('proj-private-api');
+
+		expect(
+			buildTlsProxyUrls(DEFAULT_TLS_PROXY_HOSTNAME, DEFAULT_TLS_PROXY_PORT, '127.0.0.1', 49152),
+		).toEqual({
+			internalUrl: `https://${DEFAULT_TLS_PROXY_HOSTNAME}:${DEFAULT_TLS_PROXY_PORT}`,
+			healthUrl: `https://${DEFAULT_TLS_PROXY_HOSTNAME}:${DEFAULT_TLS_PROXY_PORT}${TLS_PROXY_READINESS_PATH}`,
+			url: 'https://127.0.0.1:49152',
+		});
+
+		expect(buildTlsProxyUrls('private-api.internal', 9443, 'localhost', 54321)).toEqual({
+			internalUrl: 'https://private-api.internal:9443',
+			healthUrl: `https://private-api.internal:9443${TLS_PROXY_READINESS_PATH}`,
+			url: 'https://localhost:54321',
+		});
 	});
 });
 
@@ -267,9 +283,10 @@ describe('extractPemCertificates, normalizeCustomCaCerts, and prepareCustomCaDir
 		expect(() => fixture.cleanup()).not.toThrow();
 	});
 
-	test('preserves unrelated files in a caller-owned directory and refuses to overwrite collisions', () => {
+	test('preserves unrelated files and permissions in an existing caller-owned directory and refuses to overwrite collisions', () => {
 		const ca = createPrivateCa();
 		const callerDir = mkdtempSync(join(tmpdir(), 'n8n-custom-ca-caller-'));
+		chmodSync(callerDir, 0o700);
 		const unrelated = join(callerDir, 'keep.txt');
 		writeFileSync(unrelated, 'keep');
 		onTestFinished(() => {
@@ -279,6 +296,7 @@ describe('extractPemCertificates, normalizeCustomCaCerts, and prepareCustomCaDir
 
 		const fixture = prepareCustomCaDir([ca.caCertPem], { dir: callerDir });
 		expect(fixture.ownsDir).toBe(false);
+		expect(statSync(callerDir).mode & 0o777).toBe(0o700);
 		expect(existsSync(fixture.certFiles[0])).toBe(true);
 
 		expect(() => prepareCustomCaDir([ca.caCertPem], { dir: callerDir })).toThrow(
@@ -289,6 +307,25 @@ describe('extractPemCertificates, normalizeCustomCaCerts, and prepareCustomCaDir
 		expect(existsSync(callerDir)).toBe(true);
 		expect(existsSync(fixture.certFiles[0])).toBe(false);
 		expect(readFileSync(unrelated, 'utf8')).toBe('keep');
+	});
+
+	test('sets mode 0777 when creating a missing caller-supplied directory', () => {
+		const ca = createPrivateCa();
+		const parentDir = mkdtempSync(join(tmpdir(), 'n8n-custom-ca-missing-parent-'));
+		const targetDir = join(parentDir, 'certs');
+		onTestFinished(() => {
+			ca.cleanup();
+			rmSync(parentDir, { recursive: true, force: true });
+		});
+
+		const fixture = prepareCustomCaDir([ca.caCertPem], { dir: targetDir });
+		expect(fixture.ownsDir).toBe(false);
+		expect(statSync(targetDir).mode & 0o777).toBe(0o777);
+		expect(existsSync(fixture.certFiles[0])).toBe(true);
+
+		fixture.cleanup();
+		expect(existsSync(targetDir)).toBe(true);
+		expect(existsSync(fixture.certFiles[0])).toBe(false);
 	});
 
 	test('rejects invalid PEM certificates and empty inputs eagerly', () => {
