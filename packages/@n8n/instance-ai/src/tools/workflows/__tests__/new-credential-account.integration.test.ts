@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import type { InstanceAiContext } from '../../../types';
+import { runInSandbox } from '../../../workspace/sandbox-fs';
 import { BUILD_MJS } from '../../../workspace/sandbox-setup';
 import { resolveCredentials, type CredentialMap } from '../resolve-credentials';
 import { compileWorkflowSource } from '../workflow-source-compiler';
@@ -105,5 +106,27 @@ describe('a build with two accounts of one credential type', () => {
 		});
 		expect(credentialsByNode['Post to B']).toEqual({});
 		expect(result.mockedCredentialsByNode).toEqual({ 'Post to B': ['slackApi'] });
+	});
+
+	it('reads node names that match object members as plain names', async () => {
+		const stdout =
+			'{"success":true,"workflow":{"name":"wf","nodes":[],"connections":{}},"warnings":[],' +
+			'"newCredentialNames":{"__proto__":{"slackApi":"Workspace B"},"constructor":{"slackApi":"Workspace C"}}}';
+		vi.mocked(runInSandbox).mockResolvedValueOnce({ exitCode: 0, stdout, stderr: '' });
+
+		try {
+			const compiled = await compileWorkflowSource(makeContext(), 'workflow.ts', '');
+			if (!compiled.success) throw new Error(compiled.errors.join('\n'));
+
+			expect(Object.getOwnPropertyNames(Object.prototype)).not.toContain('slackApi');
+			expect(Object.getOwnPropertyNames(Object)).not.toContain('slackApi');
+			expect(Object.entries(compiled.newCredentialNames ?? {})).toEqual([
+				['__proto__', { slackApi: 'Workspace B' }],
+				['constructor', { slackApi: 'Workspace C' }],
+			]);
+		} finally {
+			Reflect.deleteProperty(Object.prototype, 'slackApi');
+			Reflect.deleteProperty(Object, 'slackApi');
+		}
 	});
 });

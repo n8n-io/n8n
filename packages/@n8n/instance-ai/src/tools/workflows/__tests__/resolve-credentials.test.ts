@@ -941,6 +941,85 @@ describe('resolveCredentials', () => {
 				});
 			});
 
+			it('reuses the sibling credential whose name matches the account the node names', async () => {
+				const json = makeWorkflow({
+					nodes: [
+						makeSlackNode('Post to A', { slackApi: { id: 'cred-1', name: 'Workspace A' } }),
+						makeSlackNode('Post to B', { slackApi: { id: 'cred-2', name: 'Workspace B' } }),
+						makeSlackNode('Post again to B', { slackApi: undefined }),
+					],
+				});
+				const twoWorkspaces = makeCredentialMap([
+					{ id: 'cred-1', name: 'Workspace A', type: 'slackApi' },
+					{ id: 'cred-2', name: 'Workspace B', type: 'slackApi' },
+				]);
+
+				const result = await resolveCredentials(
+					json,
+					undefined,
+					createMockContext(),
+					twoWorkspaces,
+					undefined,
+					undefined,
+					{ 'Post again to B': { slackApi: 'Workspace B' } },
+				);
+
+				expect(result.mockedNodeNames).toEqual([]);
+				expect(json.nodes[2].credentials).toEqual({
+					slackApi: { id: 'cred-2', name: 'Workspace B' },
+				});
+			});
+
+			it('does not restore the saved credential of a node that now names another account', async () => {
+				const json = makeWorkflow({
+					nodes: [makeSlackNode('Post', { slackApi: undefined })],
+				});
+				const existingWorkflow = makeWorkflow({
+					nodes: [makeSlackNode('Post', { slackApi: { id: 'cred-1', name: 'Workspace A' } })],
+				});
+				const twoWorkspaces = makeCredentialMap([
+					{ id: 'cred-1', name: 'Workspace A', type: 'slackApi' },
+					{ id: 'cred-2', name: 'Workspace B', type: 'slackApi' },
+				]);
+
+				const result = await resolveCredentials(
+					json,
+					'wf-123',
+					createMockContext(existingWorkflow),
+					twoWorkspaces,
+					undefined,
+					undefined,
+					{ Post: { slackApi: 'Workspace B' } },
+				);
+
+				expect(json.nodes[0].credentials).toEqual({});
+				expect(result.mockedCredentialsByNode).toEqual({ Post: ['slackApi'] });
+			});
+
+			it('restores the saved credential of a node that names the same account', async () => {
+				const json = makeWorkflow({
+					nodes: [makeSlackNode('Post', { slackApi: undefined })],
+				});
+				const existingWorkflow = makeWorkflow({
+					nodes: [makeSlackNode('Post', { slackApi: { id: 'cred-1', name: 'Workspace A' } })],
+				});
+
+				const result = await resolveCredentials(
+					json,
+					'wf-123',
+					createMockContext(existingWorkflow),
+					makeCredentialMap([{ id: 'cred-1', name: 'Workspace A', type: 'slackApi' }]),
+					undefined,
+					undefined,
+					{ Post: { slackApi: 'Workspace A' } },
+				);
+
+				expect(result.mockedNodeNames).toEqual([]);
+				expect(json.nodes[0].credentials).toEqual({
+					slackApi: { id: 'cred-1', name: 'Workspace A' },
+				});
+			});
+
 			it('binds the sole stored credential to every node that names the same new account', async () => {
 				const json = makeWorkflow({
 					nodes: [

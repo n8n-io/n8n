@@ -302,12 +302,13 @@ function parseSandboxDeclaredOutputFixtures(
 function parseSandboxNewCredentialNames(value: unknown): RequestedCredentialNames | undefined {
 	if (!isRecord(value)) return undefined;
 
-	const names: RequestedCredentialNames = {};
+	// Node names are free-form, so key both levels without a prototype.
+	const names: RequestedCredentialNames = Object.create(null);
 	for (const [nodeName, byType] of Object.entries(value)) {
 		if (!isRecord(byType)) continue;
 		for (const [credentialType, name] of Object.entries(byType)) {
 			if (typeof name !== 'string') continue;
-			names[nodeName] ??= {};
+			names[nodeName] ??= Object.create(null);
 			names[nodeName][credentialType] = name;
 		}
 	}

@@ -338,7 +338,7 @@ try {
   const declaredOutputFixtures = declaredOutputJson?.pinData;
   // newCredential('name') without an id serializes to undefined. Report the names
   // apart, so the host can tell when the source asks for a different account.
-  const newCredentialNames = {};
+  const newCredentialNames = Object.create(null);
   try {
     for (const node of json.nodes ?? []) {
       const configured = wf.getNode?.(node.name)?.config?.credentials;
@@ -346,7 +346,8 @@ try {
       for (const [type, value] of Object.entries(configured)) {
         if (!value || typeof value !== 'object' || value.__newCredential !== true) continue;
         if (value.id !== undefined || typeof value.name !== 'string') continue;
-        (newCredentialNames[node.name] ??= {})[type] = value.name;
+        if (!Object.hasOwn(newCredentialNames, node.name)) newCredentialNames[node.name] = Object.create(null);
+        newCredentialNames[node.name][type] = value.name;
       }
     }
   } catch {
