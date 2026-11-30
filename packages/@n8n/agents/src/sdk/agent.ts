@@ -1154,12 +1154,18 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	}
 
 	/** Forget a finished runtime once its background tasks have drained. A drain
-	 *  that gave up with tasks left is retried; each round awaits those tasks. */
+	 *  that gave up with tasks left is retried; each round awaits those tasks.
+	 *  Runs detached, so a failed drain must not become an unhandled rejection. */
 	private async settleRuntime(runtime: AgentRuntime): Promise<void> {
-		while (!(await runtime.waitForBackgroundTasks())) {
-			// Still in flight: keep the runtime visible to `waitForBackgroundTasks`.
+		try {
+			while (!(await runtime.waitForBackgroundTasks())) {
+				// Still in flight: keep the runtime visible to `waitForBackgroundTasks`.
+			}
+		} catch {
+			// Nothing left to wait for once the drain itself failed.
+		} finally {
+			this.settlingRuntimes.delete(runtime);
 		}
-		this.settlingRuntimes.delete(runtime);
 	}
 
 	/**
