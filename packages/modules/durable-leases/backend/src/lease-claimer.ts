@@ -87,7 +87,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 			this.checkingHeldLeases = false;
 			const queued = this.queuedCheckSessionId;
 			this.queuedCheckSessionId = undefined;
-			if (queued !== undefined && !this.stopped) this.onSessionRenewed(queued);
+			if (queued !== undefined && !this.stopped && queued === this.deps.session.currentSessionId)
+				this.onSessionRenewed(queued);
 		});
 	}
 
@@ -105,14 +106,17 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async checkHeldLeases(sessionId: string): Promise<void> {
-		const { kind, config, clock, leases, logger } = this.deps;
+		const { kind, config, clock, leases, logger, session } = this.deps;
 		// An abandoned read can still hold a pooled connection, so at most one may be pending.
 		if (this.abandonedReadPending) {
 			logger.debug('Skipped held lease check while an abandoned read is pending', {
 				kind,
 				sessionId,
 			});
-			if (clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs())
+			if (
+				session.currentSessionId === sessionId &&
+				clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs()
+			)
 				this.abortAllLost();
 			return;
 		}
@@ -129,7 +133,10 @@ export class LeaseClaimer implements LeaseSessionListener {
 		} catch (error) {
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
 			// Failed reads cannot show a revoke, so past the threshold the holder gives up every lease before another instance may claim one.
-			if (clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs())
+			if (
+				session.currentSessionId === sessionId &&
+				clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs()
+			)
 				this.abortAllLost();
 			return;
 		} finally {
@@ -146,12 +153,15 @@ export class LeaseClaimer implements LeaseSessionListener {
 				sessionId,
 				timeoutMs: config.heldLeaseCheckTimeoutMs,
 			});
-			if (clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs())
+			if (
+				session.currentSessionId === sessionId &&
+				clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs()
+			)
 				this.abortAllLost();
 			return;
 		}
 		// A read proves the state only as of its start.
-		this.lastSuccessfulCheckStartMs = readStartedMs;
+		if (session.currentSessionId === sessionId) this.lastSuccessfulCheckStartMs = readStartedMs;
 		const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 		for (const lease of this.heldLeasesByKey.values()) {
 			// The read can miss a lease claimed after it started, so a missing row does not prove that the lease is lost.
