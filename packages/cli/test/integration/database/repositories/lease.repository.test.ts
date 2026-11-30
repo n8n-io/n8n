@@ -591,7 +591,7 @@ describe('LeaseRepository', () => {
 			'completes while another transaction holds the row for key share',
 			async () => {
 				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
-				const queryRunner = Container.get(DataSource).createQueryRunner();
+				const queryRunner = secondaryDataSource!.createQueryRunner();
 				await queryRunner.connect();
 				await queryRunner.startTransaction();
 				try {
@@ -861,7 +861,7 @@ describe('LeaseRepository', () => {
 			lock: 'for_key_share' | 'for_no_key_update',
 			work: () => Promise<T>,
 		): Promise<T> => {
-			const queryRunner = Container.get(DataSource).createQueryRunner();
+			const queryRunner = secondaryDataSource!.createQueryRunner();
 			await queryRunner.connect();
 			await queryRunner.startTransaction();
 			try {
