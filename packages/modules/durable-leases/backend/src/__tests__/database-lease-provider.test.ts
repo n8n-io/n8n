@@ -467,16 +467,6 @@ describe('DatabaseLeaseProvider', () => {
 			expect(vi.getTimerCount()).toBe(0);
 		});
 
-		it('runs a full sync of the kind when it takes the turn', async () => {
-			kinds.takeFullSyncTurn.mockResolvedValue(true);
-			const source = await registerSynced();
-
-			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
-
-			expect(kinds.takeFullSyncTurn).toHaveBeenCalledWith('test-kind', 300, {});
-			expect(source.pageDesired).toHaveBeenCalledWith(undefined, 1000);
-		});
-
 		it('takes a turn for each registered kind with a source', async () => {
 			kinds.takeFullSyncTurn.mockResolvedValue(true);
 			const sourceA = await registerSynced('kind-a');
@@ -492,8 +482,8 @@ describe('DatabaseLeaseProvider', () => {
 				expect.anything(),
 				expect.anything(),
 			);
-			expect(sourceA.pageDesired).toHaveBeenCalled();
-			expect(sourceB.pageDesired).toHaveBeenCalled();
+			expect(sourceA.pageDesired).toHaveBeenCalledWith(undefined, 1000);
+			expect(sourceB.pageDesired).toHaveBeenCalledWith(undefined, 1000);
 		});
 
 		it('runs no sync when another instance has the turn', async () => {
