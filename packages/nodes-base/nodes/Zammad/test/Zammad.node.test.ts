@@ -709,12 +709,16 @@ describe('Zammad Node', () => {
 
 				await node.execute.call(mockExecuteFunctions as IExecuteFunctions);
 
-				expect(GenericFunctions.zammadApiRequest).toHaveBeenCalledWith('POST', '/tickets', {
-					article: { body: 'Test article', type: 'note', internal: false },
-					title: 'Test Ticket',
-					group: 'Support',
-					...customerFields,
-				});
+				expect(GenericFunctions.zammadApiRequest).toHaveBeenCalledWith(
+					'POST',
+					requestPath`/tickets`,
+					{
+						article: { body: 'Test article', type: 'note', internal: false },
+						title: 'Test Ticket',
+						group: 'Support',
+						...customerFields,
+					},
+				);
 			},
 		);
 
