@@ -49,7 +49,7 @@ export default class PackageExport extends BaseCommand {
 			aliases: ['preference-id'],
 		}),
 		includePreferences: Flags.option({
-			description: 'Include the shared Preferences of selected projects',
+			description: 'Include the Preferences of selected team or personal projects',
 			options: ['true', 'false'] as const,
 			aliases: ['include-preferences'],
 		})(),

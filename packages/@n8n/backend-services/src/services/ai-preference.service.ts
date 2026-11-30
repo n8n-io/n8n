@@ -408,8 +408,6 @@ export class AiPreferenceService {
 		const access = this.projectAccess(user, ctx);
 		const authorized = new Set<string>();
 		for (const item of items) {
-			if (item.previous?.project?.type === 'personal')
-				throw new BadRequestError('Personal project Preferences cannot be imported.');
 			if (
 				item.scope === 'user' &&
 				(item.userId !== user.id || (item.previous && item.previous.userId !== user.id))
@@ -422,6 +420,7 @@ export class AiPreferenceService {
 			if (item.scope === 'project' && item.projectId && newProjectIds.includes(item.projectId)) {
 				if (!hasGlobalScope(user, 'project:create'))
 					throw new ForbiddenError('You cannot create the destination project.');
+				if (operation !== 'read') this.assertWritable({ userId: null, projectId: item.projectId });
 			} else if (operation === 'read') {
 				if (item.previous && !(await this.canSee(user, item.previous, access)))
 					throw new NotFoundError(`Preference with id ${item.id} not found`);
@@ -433,8 +432,7 @@ export class AiPreferenceService {
 					access,
 					ctx,
 				);
-				if (target.project?.type === 'personal')
-					throw new BadRequestError('Personal project Preferences cannot be imported.');
+				this.assertWritable(target);
 			}
 			authorized.add(key);
 		}
@@ -505,8 +503,6 @@ export class AiPreferenceService {
 	}
 
 	private async validateSharedChanges(plan: SharedPreferencePlan, ctx: OperationContext) {
-		if (plan.items.some((item) => item.action !== 'skip' && item.scope !== 'user'))
-			this.assertWritable({ userId: null, projectId: null });
 		for (const item of plan.items) {
 			if (item.previous) await this.aiPreferenceRepository.checkUnchanged(item.previous, ctx);
 			else if (await this.aiPreferenceRepository.findForChange(item.id, ctx))

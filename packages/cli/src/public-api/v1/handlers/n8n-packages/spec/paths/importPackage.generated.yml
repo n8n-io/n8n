@@ -17,7 +17,7 @@ description: |-
 
   Selected-Agent exports use this endpoint. Agent content is rejected by `/import-selection`, directory imports, and Promotions before writes.
 
-  Preferences keep their UUIDs. Identical content is a no-op. Changed content requires `preferenceConflictPolicy=replace`; the default is `fail`. `deletedPreferenceIds` removes only explicit UUIDs. Personal Preferences belong to the importing user. An ID owned by another user blocks the import. Preferences in personal projects, missing collections, and unselected rows stay local. Preferences must be available, and protected environments reject ordinary shared writes. Preference import requires `aiPreference:import`, plus `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete` for the planned writes. Skipped Preferences need no write grant. Results include `preferences` and `counts.preferences`. Conflicts appear as `preference-conflict` issues. Preferences are validated before package writes and applied after other content writes. Later failures retain earlier changes and return completed Preference results and counts.
+  Preferences keep their UUIDs. Identical content is a no-op. Changed content requires `preferenceConflictPolicy=replace`; the default is `fail`. `deletedPreferenceIds` removes only explicit UUIDs. Personal Preferences belong to the importing user. An ID owned by another user blocks the import. Standalone project Preferences use the requested team or personal project. Missing collections and unselected rows stay local. Preferences must be available, and protected environments reject ordinary shared writes. Preference import requires `aiPreference:import`, plus `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete` for the planned writes. Skipped Preferences need no write grant. Results include `preferences` and `counts.preferences`. Conflicts appear as `preference-conflict` issues. Preferences are validated before package writes and applied after other content writes. Later failures retain earlier changes and return completed Preference results and counts.
 
   Example multipart fields: `conflictPolicy=new-version`, `idPolicy=source`, `publishingPolicy=match-source`, and `bindings={"credentials":{"source-credential":"target-credential"}}`.
 
@@ -48,7 +48,7 @@ requestBody:
             format: binary
           projectId:
             type: string
-            description: Target project id. Omit or send empty to import into the caller's personal project.
+            description: Target project id. Omit or send empty to import workflows and Agents into the caller's personal project. Standalone project Preferences require an explicit projectId, which can name a team or personal project.
           folderId:
             type: string
             description: Optional folder within the target project. Omit or send empty for project root.

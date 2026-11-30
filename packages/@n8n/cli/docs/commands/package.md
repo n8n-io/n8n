@@ -306,14 +306,14 @@ issues.
 ## Preferences
 
 Packages can transfer project, instance, and your own personal AI Preferences.
-Personal Preferences apply to you in all projects. Preferences in personal projects
-stay local. Feature settings and project roles also stay local.
+Personal Preferences apply to you in all projects. Project Preferences can belong
+to team or personal projects. Feature settings and project roles stay local.
 
 Export selected rows with `--preference-id=<uuid>`. Repeat the flag for more
 rows. For a project package, add `--include-preferences=true` to include its
-shared Preferences. Instance and personal Preferences require explicit IDs.
+Preferences. Instance and user-scoped Preferences require explicit IDs.
 Project packages keep project IDs. A loose project Preference uses the destination named by
-`--project-id`; it cannot use a personal project.
+`--project-id`, which can be a team or personal project. Project permissions apply.
 
 Personal Preferences belong to the importing user. Packages do not carry user IDs.
 An existing UUID must belong to that user and the same scope. Otherwise, the import
@@ -353,7 +353,8 @@ Preferences or rows in other destination projects. A missing collection never
 requests removal.
 A disabled Preferences feature blocks a transfer that selects Preferences and
 leaves saved rows unchanged. Protected environments reject ordinary shared
-Preference writes, including package imports. Personal imports remain available.
+Preference writes, including package imports. User-scoped and personal-project
+Preference imports remain available.
 This package path grants no Promotions bypass.
 
 Import checks permissions, ID ownership, duplicate text, content length, and the

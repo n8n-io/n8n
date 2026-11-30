@@ -1,6 +1,6 @@
 import { ModuleRegistry } from '@n8n/backend-common';
 import { AiPreferenceService, InstanceWriteAccessService } from '@n8n/backend-services';
-import { createTeamProject } from '@n8n/backend-test-utils';
+import { createTeamProject, getPersonalProject } from '@n8n/backend-test-utils';
 import { AiPreferenceRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ConflictError } from '@n8n/errors';
@@ -30,7 +30,7 @@ async function archive(
 	content = 'Use clear names',
 	additional: { id: string; content: string }[] = [],
 	projectId?: string,
-	scope: 'instance' | 'user' = 'instance',
+	scope: 'instance' | 'user' | 'project' = 'instance',
 ) {
 	const items = [{ id, content }, ...additional];
 	const prefix = projectId ? `projects/${projectId}/` : '';
@@ -153,6 +153,33 @@ it('requires a create grant for personal imports', async () => {
 		.attach('package', buffer, 'preferences.n8np');
 	expect(response.statusCode).toBe(403);
 	expect(await repository().count()).toBe(0);
+});
+
+it('imports and exports Preferences in the caller’s personal project', async () => {
+	const actor = await createMemberWithApiKey({
+		scopes: ['aiPreference:export', 'aiPreference:import', 'aiPreference:create'],
+	});
+	const project = await getPersonalProject(actor);
+	const id = randomUUID();
+	const buffer = await archive(id, 'Personal project rule', [], undefined, 'project');
+	const agent = server.publicApiAgentFor(actor);
+	Container.get(InstanceWriteAccessService).setReadOnly(true);
+	const imported = await agent
+		.post('/n8n-packages/import')
+		.field('conflictPolicy', 'fail')
+		.field('projectId', project.id)
+		.attach('package', buffer, 'preferences.n8np');
+	expect(imported.statusCode, JSON.stringify(imported.body)).toBe(200);
+	expect(imported.body.preferences).toEqual([
+		{ id, scope: 'project', projectId: project.id, status: 'created' },
+	]);
+	expect(await repository().findOneByOrFail({ id })).toMatchObject({
+		projectId: project.id,
+		userId: null,
+	});
+	const exported = await agent.post('/n8n-packages/export').send({ preferenceIds: [id] });
+	expect(exported.statusCode).toBe(200);
+	expect(JSON.parse(exported.headers['x-n8n-export-counts'])).toMatchObject({ preferences: 1 });
 });
 
 it('rejects missing import or action scopes and insufficient user permissions before writes', async () => {

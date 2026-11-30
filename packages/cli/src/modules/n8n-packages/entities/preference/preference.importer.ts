@@ -101,7 +101,7 @@ export class PreferenceImporter {
 			}
 			if (
 				(row.userId && (row.userId !== request.user.id || importSource === 'git-pull')) ||
-				row.project?.type === 'personal'
+				(importSource === 'git-pull' && row.project?.type === 'personal')
 			)
 				throw new BadRequestError('Personal Preferences cannot be removed by a package.');
 			const allowedProjects = request.selection

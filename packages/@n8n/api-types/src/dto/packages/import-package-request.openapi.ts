@@ -12,7 +12,7 @@ export const importPackageRequestFieldDocs = {
 	package: { description: 'Gzip-compressed tar package (`.n8np`).' },
 	projectId: {
 		description:
-			"Target project id. Omit or send empty to import into the caller's personal project.",
+			"Target project id. Omit or send empty to import workflows and Agents into the caller's personal project. Standalone project Preferences require an explicit projectId, which can name a team or personal project.",
 	},
 	folderId: {
 		description: 'Optional folder within the target project. Omit or send empty for project root.',

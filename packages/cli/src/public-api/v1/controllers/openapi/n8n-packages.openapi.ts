@@ -26,7 +26,7 @@ export const EXPORT_DESCRIPTION =
 	'Knowledge base files and runtime data are excluded.\n\n' +
 	'Select Preferences with `preferenceIds`, or include project Preferences with ' +
 	'`includePreferences=true`. Personal Preferences require explicit IDs and must belong to the caller. ' +
-	'Preferences in personal projects stay local. Preference export also needs ' +
+	'Project Preferences can belong to team or personal projects. Preference export also needs ' +
 	'`aiPreference:export`. Packages with Preferences use format 3 and ' +
 	'require a destination that supports this format. Older readers reject them.\n';
 
@@ -89,7 +89,8 @@ export const IMPORT_DESCRIPTION =
 	'Preferences keep their UUIDs. Identical content is a no-op. Changed content requires ' +
 	'`preferenceConflictPolicy=replace`; the default is `fail`. `deletedPreferenceIds` removes only ' +
 	'explicit UUIDs. Personal Preferences belong to the importing user. An ID owned by another user ' +
-	'blocks the import. Preferences in personal projects, missing collections, and unselected rows stay local. ' +
+	'blocks the import. Standalone project Preferences use the requested team or personal project. ' +
+	'Missing collections and unselected rows stay local. ' +
 	'Preferences must be available, and protected environments reject ordinary shared writes. ' +
 	'Preference import requires `aiPreference:import`, plus `aiPreference:create`, ' +
 	'`aiPreference:update`, or `aiPreference:delete` for the planned writes. Skipped Preferences ' +

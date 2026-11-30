@@ -202,6 +202,93 @@ it('maps loose project Preferences to the requested destination project', async 
 	});
 });
 
+it('transfers personal-project Preferences to a selected personal project', async () => {
+	const sourceProject = await getPersonalProject(owner);
+	const destinationProject = await getPersonalProject(member);
+	const row = await preferences.create(
+		owner,
+		{ scope: 'project', projectId: sourceProject.id, content: 'Personal project rule' },
+		'ui',
+	);
+	const exported = await service.exportPackage({ user: owner, preferenceIds: [row.id] });
+	const buffer = await streamToBuffer(exported.stream);
+	const files = await unpackTar(buffer);
+	const file = files.find(({ name }) => name.endsWith('/preference.json'))!;
+	expect(JSON.parse(file.content.toString())).toEqual({
+		id: row.id,
+		scope: 'project',
+		content: row.content,
+	});
+	await repository.delete({ id: row.id });
+	Container.get(InstanceWriteAccessService).setReadOnly(true);
+	const options = { user: member, projectId: destinationProject.id };
+	const request = importPackageRequest({
+		...options,
+		packageBuffer: buffer,
+	});
+	const result = await service.importPackage(request);
+	expect(result.preferences).toEqual([
+		{ id: row.id, scope: 'project', projectId: destinationProject.id, status: 'created' },
+	]);
+	expect(await repository.findOneByOrFail({ id: row.id })).toMatchObject({
+		projectId: destinationProject.id,
+		userId: null,
+		createdById: member.id,
+	});
+	expect((await service.importPackage(request)).counts.preferences?.skipped).toBe(1);
+	const changed = [{ id: row.id, scope: 'project', content: 'Changed rule' }];
+	await expect(importItems(changed, options)).rejects.toThrow('Import blocked');
+	expect(
+		(await importItems(changed, { ...options, preferenceConflictPolicy: 'replace' })).counts
+			.preferences?.updated,
+	).toBe(1);
+	const removed = await importItems([], { ...options, deletedPreferenceIds: [row.id] });
+	expect(removed.counts.preferences?.removed).toBe(1);
+	expect(await repository.existsBy({ id: row.id })).toBe(false);
+});
+
+it('includes personal-project Preferences in project exports', async () => {
+	const project = await getPersonalProject(member);
+	const row = await preferences.create(
+		member,
+		{ scope: 'project', projectId: project.id, content: 'Project rule' },
+		'ui',
+	);
+	const exported = await service.exportPackage({
+		user: member,
+		projectIds: [project.id],
+		includePreferences: true,
+	});
+	expect(exported.counts.preferences).toBe(1);
+	const files = await unpackTar(await streamToBuffer(exported.stream));
+	const file = files.find(({ name }) => name.endsWith('/preference.json'))!;
+	expect(file.name).toMatch(/^projects\/.*\/preferences\//);
+	expect(JSON.parse(file.content.toString())).toEqual({
+		id: row.id,
+		scope: 'project',
+		content: row.content,
+	});
+});
+
+it('requires access to the personal project for Preference transfers', async () => {
+	const project = await getPersonalProject(owner);
+	const row = await preferences.create(
+		owner,
+		{ scope: 'project', projectId: project.id, content: 'Project rule' },
+		'ui',
+	);
+	await expect(service.exportPackage({ user: member, preferenceIds: [row.id] })).rejects.toThrow(
+		'not found',
+	);
+	await expect(
+		importItems([{ id: randomUUID(), scope: 'project', content: 'New rule' }], {
+			user: member,
+			projectId: project.id,
+		}),
+	).rejects.toThrow('Import blocked');
+	expect(await repository.count()).toBe(1);
+});
+
 it('imports instance Preferences without workflow API key scopes and skips an identical repeat', async () => {
 	const id = randomUUID();
 	const items = [{ id, scope: 'instance', content: 'Use short steps' }];
@@ -262,15 +349,21 @@ it('imports only explicitly selected Preferences and removes only selected desti
 	);
 });
 
-it.each(['instance', 'user'] as const)(
+it.each(['instance', 'user', 'project'] as const)(
 	'validates the final %s batch after selected removals at the scope limit',
 	async (scope) => {
+		const projectId = scope === 'project' ? (await getPersonalProject(owner)).id : undefined;
 		const rows = [];
 		for (let i = 0; i < 50; i++)
-			rows.push(await preferences.create(owner, { scope, content: `Existing ${i}` }, 'ui'));
+			rows.push(
+				await preferences.create(owner, { scope, projectId, content: `Existing ${i}` }, 'ui'),
+			);
 		const id = randomUUID();
-		await expect(importItems([{ id, scope, content: 'New' }])).rejects.toThrow('Import blocked');
+		await expect(importItems([{ id, scope, content: 'New' }], { projectId })).rejects.toThrow(
+			'Import blocked',
+		);
 		await importItems([{ id, scope, content: 'New' }], {
+			projectId,
 			deletedPreferenceIds: [rows[0].id],
 		});
 		expect(await repository.count()).toBe(50);

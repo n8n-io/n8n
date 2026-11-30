@@ -246,8 +246,9 @@ writes to different rows can still pass these checks together.
 New imported rows use `import` and the destination actor. Updates keep the source
 and creator. Explicit exports can include the caller's user Preferences. Personal
 imports belong to the destination caller and check that user's scope limit and
-duplicate text. Package transfer excludes personal projects. Promotions excludes
-user Preferences.
+duplicate text. Project Preferences can belong to team or personal projects.
+Standalone project Preferences use the requested destination project. Promotions
+excludes user Preferences and personal projects.
 
 `InstanceWriteAccessService` blocks ordinary shared writes in a protected
 environment. This guard covers creation, edits, moves, and deletion in the shared

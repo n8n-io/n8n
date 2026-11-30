@@ -40,12 +40,12 @@ describe('PreferenceSerializer', () => {
 		).toEqual({ id: preference.id, scope: 'user', content: preference.content });
 	});
 
-	it('refuses Preferences in personal projects', () => {
-		expect(() =>
+	it('exports Preferences in personal projects without local project metadata', () => {
+		expect(
 			serializer.serialize({
 				...preference,
 				project: { id: 'project-1', name: 'Personal', type: 'personal', icon: null },
 			}),
-		).toThrow('Preferences in personal projects cannot be exported.');
+		).toEqual({ id: preference.id, scope: 'project', content: preference.content });
 	});
 });
