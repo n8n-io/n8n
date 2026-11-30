@@ -8,8 +8,9 @@ import {
 	TriggerEventKeyRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { UserError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
-import { UserError, type ExecutionStatus } from 'n8n-workflow';
+import type { ExecutionStatus } from 'n8n-workflow';
 
 import { createExecution } from '../../shared/db/executions';
 
