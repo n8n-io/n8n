@@ -161,6 +161,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 				credentials: credentialsSchema.optional(),
 				disabled: z.boolean().optional(),
 				notes: z.string().optional(),
+				notesInFlow: z.boolean().optional(),
 				id: z.string().optional().describe('Optional node id. Generated if omitted.'),
 			})
 			.describe('The node to add to the workflow.'),
@@ -227,6 +228,24 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 		type: z.literal('setNodeDisabled'),
 		nodeName: z.string(),
 		disabled: z.boolean(),
+	}),
+	// "At least one of notes / notesInFlow" is enforced at apply time — see
+	// updateNodeGroup for why a cross-field `.refine()` cannot live here.
+	z.object({
+		type: z.literal('setNodeNotes'),
+		nodeName: z.string().describe('Name of the existing node to update.'),
+		notes: z
+			.string()
+			.optional()
+			.describe(
+				'New note text for the node. Replaces the existing note. Pass "" to clear it. Omit to leave unchanged.',
+			),
+		notesInFlow: z
+			.boolean()
+			.optional()
+			.describe(
+				'If true, show the note as a subtitle under the node on the canvas. Omit to leave unchanged.',
+			),
 	}),
 	z.object({
 		type: z.literal('setNodeSettings'),
@@ -838,6 +857,10 @@ const handleAddNode: OpHandler<'addNode'> = (op, ctx) => {
 		node.notes = op.node.notes;
 	}
 
+	if (op.node.notesInFlow !== undefined) {
+		node.notesInFlow = op.node.notesInFlow;
+	}
+
 	ctx.workflow.nodes.push(node);
 	ctx.nodeByName.set(node.name, node);
 	ctx.addedNodeNames.add(node.name);
@@ -996,6 +1019,32 @@ const handleSetNodeDisabled: OpHandler<'setNodeDisabled'> = (op, ctx) => {
 	}
 
 	node.disabled = op.disabled;
+	return null;
+};
+
+const handleSetNodeNotes: OpHandler<'setNodeNotes'> = (op, ctx) => {
+	if (op.notes === undefined && op.notesInFlow === undefined) {
+		return 'setNodeNotes must specify at least one of notes or notesInFlow';
+	}
+
+	const node = ctx.nodeByName.get(op.nodeName);
+	if (!node) {
+		return `node '${op.nodeName}' not found`;
+	}
+
+	if (op.notes !== undefined) {
+		// An empty string clears the note, so the node matches one that never had a note.
+		if (op.notes === '') {
+			delete node.notes;
+		} else {
+			node.notes = op.notes;
+		}
+	}
+
+	if (op.notesInFlow !== undefined) {
+		node.notesInFlow = op.notesInFlow;
+	}
+
 	return null;
 };
 
@@ -1215,6 +1264,7 @@ const OPERATION_HANDLERS: { [K in PartialUpdateOperation['type']]: OpHandler<K> 
 	setNodeCredential: handleSetNodeCredential,
 	setNodePosition: handleSetNodePosition,
 	setNodeDisabled: handleSetNodeDisabled,
+	setNodeNotes: handleSetNodeNotes,
 	setNodeSettings: handleSetNodeSettings,
 	setWorkflowMetadata: handleSetWorkflowMetadata,
 	setWorkflowSettings: handleSetWorkflowSettings,

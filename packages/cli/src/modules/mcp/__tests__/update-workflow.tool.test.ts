@@ -1603,6 +1603,41 @@ describe('update-workflow MCP tool', () => {
 			expect(b.parameters).toEqual({ url: 'https://old', method: 'GET' });
 		});
 
+		test('applies setNodeNotes and keeps node id, parameters and connections', async () => {
+			const result = await callHandler({
+				workflowId: 'wf-1',
+				operations: [
+					{ type: 'setNodeNotes', nodeName: 'B', notes: 'Calls the API', notesInFlow: true },
+				],
+			});
+
+			const response = parseResult(result);
+			expect(result.isError).toBeUndefined();
+			expect(response.appliedOperations).toBe(1);
+
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			const b = saved.nodes.find((n) => n.name === 'B')!;
+			expect(b.id).toBe('b');
+			expect(b.notes).toBe('Calls the API');
+			expect(b.notesInFlow).toBe(true);
+			expect(b.parameters).toEqual({ url: 'https://old', method: 'GET' });
+			expect(saved.connections).toEqual({
+				A: { main: [[{ node: 'B', type: 'main', index: 0 }]] },
+			});
+		});
+
+		test('rejects setNodeNotes without notes or notesInFlow and does not save', async () => {
+			const result = await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'setNodeNotes', nodeName: 'B' }],
+			});
+
+			const response = parseResult(result);
+			expect(result.isError).toBe(true);
+			expect(response.error).toContain('at least one of notes or notesInFlow');
+			expect(updateMock).not.toHaveBeenCalled();
+		});
+
 		test('returns success when post-save side effect fails but DB write committed', async () => {
 			// workflowService.update succeeds, but telemetry throws afterwards —
 			// mimics an `workflow.afterUpdate` hook or reactivate step that explodes
@@ -1863,6 +1898,7 @@ describe('update-workflow MCP tool', () => {
 			['renameNode', { type: 'renameNode', oldName: 'B', newName: 'B renamed' }],
 			['setNodePosition', { type: 'setNodePosition', nodeName: 'B', position: [300, 100] }],
 			['setNodeDisabled', { type: 'setNodeDisabled', nodeName: 'B', disabled: true }],
+			['setNodeNotes', { type: 'setNodeNotes', nodeName: 'B', notes: 'note' }],
 		])(
 			'does not recover %s when persisted graph does not match expected graph',
 			async (_operationType, operation) => {

@@ -103,6 +103,7 @@ const operationTypes = [
 	'setNodeCredential',
 	'setNodePosition',
 	'setNodeDisabled',
+	'setNodeNotes',
 	'setNodeSettings',
 	'setWorkflowMetadata',
 	'setWorkflowSettings',
@@ -128,6 +129,7 @@ const GRAPH_OPERATION_TYPES: ReadonlySet<PartialUpdateOperation['type']> = new S
 	'setNodeCredential',
 	'setNodePosition',
 	'setNodeDisabled',
+	'setNodeNotes',
 	'setNodeGroups',
 	'addNodeGroup',
 	'removeNodeGroup',
@@ -152,6 +154,7 @@ const nodeInputSchema = z.object({
 	credentials: credentialsInputSchema.optional(),
 	disabled: z.boolean().optional(),
 	notes: z.string().optional(),
+	notesInFlow: z.boolean().optional(),
 	id: z.string().optional(),
 });
 const nodeSettingsInputSchema = z.object({
@@ -185,7 +188,10 @@ const operationInputSchema = z
 		type: operationTypeSchema.describe('Operation type.'),
 		nodeName: z.string().optional().describe('For node-targeted ops.'),
 		node: nodeInputSchema.optional().describe('For addNode.'),
-		parameters: z.record(z.string(), z.unknown()).optional().describe('For updateNodeParameters.'),
+		parameters: z
+			.record(z.string(), z.unknown())
+			.optional()
+			.describe('For updateNodeParameters. The text of a sticky note is its "content" parameter.'),
 		replace: z.boolean().optional().describe('For updateNodeParameters; default false.'),
 		path: z.string().min(2).optional().describe('For setNodeParameter; JSON Pointer path.'),
 		value: z.unknown().optional().describe('For setNodeParameter.'),
@@ -215,6 +221,16 @@ const operationInputSchema = z
 		credentialName: z.string().optional().describe('For setNodeCredential.'),
 		position: positionInputSchema().optional().describe('For setNodePosition.'),
 		disabled: z.boolean().optional().describe('For setNodeDisabled.'),
+		notes: z
+			.string()
+			.optional()
+			.describe(
+				'For setNodeNotes; replaces the note on the node (Settings > Notes). Pass "" to clear it.',
+			),
+		notesInFlow: z
+			.boolean()
+			.optional()
+			.describe('For setNodeNotes; if true, show the note as a subtitle under the node.'),
 		settings: combinedSettingsInputSchema
 			.optional()
 			.describe('For setNodeSettings or setWorkflowSettings.'),
@@ -278,7 +294,7 @@ function parseStrictOperations(operations: OperationInput[]): PartialUpdateOpera
 }
 
 const NON_FATAL_OPERATION_TYPES_LIST = [...NON_FATAL_OPERATION_TYPES].join(', ');
-const TOOL_DESCRIPTION = `Atomically update an existing workflow with operation objects. Edits nodes/connections and also workflow-level settings via setWorkflowSettings — including the error workflow that runs automatically on failure to send alerts (e.g. when a user asks to "add error handling" or "notify me if this breaks"). Pass skillsUsed if n8n skills were used. Node-group operations (${NON_FATAL_OPERATION_TYPES_LIST}) are the one exception to "atomically": an invalid one is skipped and reported in skippedOperations instead of aborting the whole update. Separately, if other edits in the batch make an existing group invalid, that group is removed and reported in removedGroups.`;
+const TOOL_DESCRIPTION = `Atomically update an existing workflow with operation objects. Edits nodes/connections and also workflow-level settings via setWorkflowSettings — including the error workflow that runs automatically on failure to send alerts (e.g. when a user asks to "add error handling" or "notify me if this breaks"). Use setNodeNotes to edit the notes of an existing node. Pass skillsUsed if n8n skills were used. Node-group operations (${NON_FATAL_OPERATION_TYPES_LIST}) are the one exception to "atomically": an invalid one is skipped and reported in skippedOperations instead of aborting the whole update. Separately, if other edits in the batch make an existing group invalid, that group is removed and reported in removedGroups.`;
 const inputSchema = {
 	workflowId: z.string().describe('The ID of the workflow to update.'),
 	skillsUsed: z.array(z.string()).optional().describe(SKILLS_USED_PARAM_DESCRIPTION),
@@ -744,6 +760,7 @@ const GRAPH_NEUTRAL_OPERATIONS = new Set<PartialUpdateOperation['type']>([
 	'updateNodeGroup',
 	'setNodeGroups',
 	'setNodePosition',
+	'setNodeNotes',
 ]);
 
 const touchesGraph = (op: PartialUpdateOperation) => !GRAPH_NEUTRAL_OPERATIONS.has(op.type);

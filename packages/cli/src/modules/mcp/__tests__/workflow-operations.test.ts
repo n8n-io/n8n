@@ -678,6 +678,153 @@ describe('applyOperations', () => {
 		});
 	});
 
+	describe('setNodeNotes', () => {
+		test('sets notes on a node without notes and keeps the rest of the node', () => {
+			const wf = baseWorkflow();
+			const result = applyOperations(wf, [
+				{ type: 'setNodeNotes', nodeName: 'B', notes: 'Calls the upstream API' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const b = result.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(b).toEqual({ ...wf.nodes[1], notes: 'Calls the upstream API' });
+			expect(result.workflow.connections).toEqual(wf.connections);
+			expect(result.addedNodeNames).toEqual([]);
+		});
+
+		test('replaces existing notes and leaves notesInFlow unchanged', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].notes = 'old note';
+			wf.nodes[1].notesInFlow = true;
+			const result = applyOperations(wf, [
+				{ type: 'setNodeNotes', nodeName: 'B', notes: 'new note' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const b = result.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(b.notes).toBe('new note');
+			expect(b.notesInFlow).toBe(true);
+		});
+
+		test('clears notes when given an empty string', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].notes = 'old note';
+			const result = applyOperations(wf, [{ type: 'setNodeNotes', nodeName: 'B', notes: '' }]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const b = result.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(b).not.toHaveProperty('notes');
+		});
+
+		test('toggles notesInFlow and leaves notes unchanged', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].notes = 'keep me';
+			const shown = applyOperations(wf, [
+				{ type: 'setNodeNotes', nodeName: 'B', notesInFlow: true },
+			]);
+			expect(shown.success).toBe(true);
+			if (!shown.success) return;
+			const shownNode = shown.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(shownNode.notesInFlow).toBe(true);
+			expect(shownNode.notes).toBe('keep me');
+
+			const hidden = applyOperations(shown.workflow, [
+				{ type: 'setNodeNotes', nodeName: 'B', notesInFlow: false },
+			]);
+			expect(hidden.success).toBe(true);
+			if (!hidden.success) return;
+			const hiddenNode = hidden.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(hiddenNode.notesInFlow).toBe(false);
+			expect(hiddenNode.notes).toBe('keep me');
+		});
+
+		test('sets notes on a node renamed earlier in the same batch', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'renameNode', oldName: 'B', newName: 'Fetch' },
+				{ type: 'setNodeNotes', nodeName: 'Fetch', notes: 'n', notesInFlow: true },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const node = result.workflow.nodes.find((n) => n.name === 'Fetch')!;
+			expect(node.id).toBe('b');
+			expect(node.notes).toBe('n');
+			expect(node.notesInFlow).toBe(true);
+		});
+
+		test('rejects when neither notes nor notesInFlow is given', () => {
+			const result = applyOperations(baseWorkflow(), [{ type: 'setNodeNotes', nodeName: 'B' }]);
+			expect(result.success).toBe(false);
+			if (result.success) return;
+			expect(result.opIndex).toBe(0);
+			expect(result.error).toContain('at least one of notes or notesInFlow');
+		});
+
+		test('rejects when node does not exist', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'setNodeNotes', nodeName: 'Missing', notes: 'x' },
+			]);
+			expect(result.success).toBe(false);
+			if (result.success) return;
+			expect(result.opIndex).toBe(0);
+			expect(result.error).toContain("node 'Missing' not found");
+		});
+
+		test('does not mutate input', () => {
+			const wf = baseWorkflow();
+			const before = JSON.stringify(wf);
+			applyOperations(wf, [{ type: 'setNodeNotes', nodeName: 'B', notes: 'x', notesInFlow: true }]);
+			expect(JSON.stringify(wf)).toBe(before);
+		});
+	});
+
+	describe('addNode notes', () => {
+		test('sets notes and notesInFlow on a new node', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{
+					type: 'addNode',
+					node: {
+						name: 'C',
+						type: 'n8n-nodes-base.set',
+						typeVersion: 1,
+						notes: 'new node note',
+						notesInFlow: true,
+					},
+				},
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const c = result.workflow.nodes.find((n) => n.name === 'C')!;
+			expect(c.notes).toBe('new node note');
+			expect(c.notesInFlow).toBe(true);
+		});
+	});
+
+	describe('sticky note content', () => {
+		test('updateNodeParameters edits the content and keeps other sticky parameters', () => {
+			const wf = baseWorkflow();
+			wf.nodes.push(
+				makeNode({
+					id: 's',
+					name: 'Sticky Note',
+					type: 'n8n-nodes-base.stickyNote',
+					parameters: { content: '## Old', width: 300, height: 200, color: 4 },
+				}),
+			);
+			const result = applyOperations(wf, [
+				{
+					type: 'updateNodeParameters',
+					nodeName: 'Sticky Note',
+					parameters: { content: '## New' },
+				},
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const sticky = result.workflow.nodes.find((n) => n.name === 'Sticky Note')!;
+			expect(sticky.id).toBe('s');
+			expect(sticky.parameters).toEqual({ content: '## New', width: 300, height: 200, color: 4 });
+		});
+	});
+
 	describe('setNodeSettings', () => {
 		test('sets a single field without touching others', () => {
 			const result = applyOperations(baseWorkflow(), [
