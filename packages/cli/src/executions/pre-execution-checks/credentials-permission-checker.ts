@@ -2,8 +2,21 @@ import type { Project } from '@n8n/db';
 import { CredentialsRepository, SharedCredentialsRepository, UserRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
-import type { INode, INodeParameters } from 'n8n-workflow';
-import { displayParameter, getNodeParameters, isExpression, UserError } from 'n8n-workflow';
+import get from 'lodash/get';
+import type {
+	INode,
+	INodeCredentialDescription,
+	INodeParameters,
+	INodeTypeDescription,
+	NodePropertyTypes,
+} from 'n8n-workflow';
+import {
+	displayParameter,
+	getNodeParameters,
+	isExpression,
+	isResourceLocatorValue,
+	UserError,
+} from 'n8n-workflow';
 
 import { NodeTypes } from '@/node-types';
 import { CredentialsFinderService } from '@/credentials/credentials-finder.service';
@@ -39,6 +52,75 @@ class InaccessibleCredentialError extends UserError {
 	) {
 		super(`Node "${node.name}" does not have access to the credential`);
 	}
+}
+
+const DISPLAY_METADATA_KEYS = new Set(['@version', '@tool']);
+
+const DECLARED_VALUE_TYPES = new Set<NodePropertyTypes>(['boolean', 'number', 'string']);
+
+function hasExpectedDisplayValueType(
+	value: unknown,
+	expectedTypes: Set<string>,
+	allowArray: boolean,
+	allowResourceLocator: boolean,
+): boolean {
+	if (value === undefined) return true;
+	if (Array.isArray(value)) {
+		return (
+			allowArray &&
+			value.every((item) => hasExpectedDisplayValueType(item, expectedTypes, false, false))
+		);
+	}
+	if (isResourceLocatorValue(value) && value.__rl) {
+		return (
+			allowResourceLocator && hasExpectedDisplayValueType(value.value, expectedTypes, false, false)
+		);
+	}
+	return value !== null && expectedTypes.has(typeof value);
+}
+
+const isEmptySelectorValue = (value: unknown) =>
+	value === undefined || value === null || value === '';
+
+// `displayParameter` matches strictly, so it cannot decide reliably for a value of another type.
+function hasUnexpectedDisplayValueType(
+	parameters: INodeParameters,
+	credentialDescription: INodeCredentialDescription,
+	nodeTypeDescription: INodeTypeDescription,
+): boolean {
+	const { show, hide } = credentialDescription.displayOptions ?? {};
+
+	for (const rules of [show, hide]) {
+		for (const [propertyName, conditions] of Object.entries(rules ?? {})) {
+			if (DISPLAY_METADATA_KEYS.has(propertyName) || !conditions) continue;
+
+			const conditionTypes = new Set<string>(conditions.map((condition) => typeof condition));
+			if (conditionTypes.has('object')) return true;
+
+			const propertyPath = propertyName.startsWith('/') ? propertyName.slice(1) : propertyName;
+			const declared = (nodeTypeDescription.properties ?? []).filter(
+				(property) => property.name === propertyPath,
+			);
+			const declaredTypes: string[] = declared.map((property) => property.type);
+			let expectedTypes = conditionTypes;
+			if (
+				declared.length > 0 &&
+				declared.every((property) => DECLARED_VALUE_TYPES.has(property.type))
+			) {
+				expectedTypes = new Set([...conditionTypes].filter((type) => declaredTypes.includes(type)));
+			}
+			const allowArray = declared.some((property) => property.type === 'multiOptions');
+			const allowResourceLocator = declared.some((property) => property.type === 'resourceLocator');
+
+			const value: unknown = get(parameters, propertyPath);
+
+			if (!hasExpectedDisplayValueType(value, expectedTypes, allowArray, allowResourceLocator)) {
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 @Service()
@@ -168,8 +250,10 @@ export class CredentialsPermissionChecker {
 
 	/**
 	 * Determines which credential types are actively used by a node based on its
-	 * current configuration. Returns null if the node type cannot be resolved,
-	 * in which case all credentials should be checked as a safe fallback.
+	 * current configuration. Returns null if the node type cannot be resolved, its
+	 * display options cannot be evaluated, or a credential-type parameter holds an
+	 * expression or a value other than a string, null or undefined; then all
+	 * credentials are checked.
 	 */
 	private getActiveCredentialTypes(node: INode): Set<string> | null {
 		try {
@@ -200,7 +284,10 @@ export class CredentialsPermissionChecker {
 
 			// Check credentials defined in the node type description with display options
 			for (const credDef of description.credentials ?? []) {
-				if (displayParameter(parameters, credDef, node, description)) {
+				if (
+					displayParameter(parameters, credDef, node, description) ||
+					hasUnexpectedDisplayValueType(parameters, credDef, description)
+				) {
 					activeTypes.add(credDef.name);
 				}
 			}
@@ -208,11 +295,10 @@ export class CredentialsPermissionChecker {
 			// For nodes using predefined credential type (e.g., HTTP Request node),
 			// the active credential is specified by the nodeCredentialType parameter
 			const { nodeCredentialType } = parameters;
-			if (typeof nodeCredentialType === 'string' && nodeCredentialType) {
-				// An expression only resolves to its real type at execution time, so the
-				// static filter can't know which credential it activates. Check all
-				// referenced credentials rather than trust the unresolved literal.
-				if (isExpression(nodeCredentialType)) return null;
+			if (!isEmptySelectorValue(nodeCredentialType)) {
+				// Neither an expression nor a non-string value can be matched to a credential
+				// type here, so check all referenced credentials.
+				if (typeof nodeCredentialType !== 'string' || isExpression(nodeCredentialType)) return null;
 				activeTypes.add(nodeCredentialType);
 			}
 
@@ -220,14 +306,14 @@ export class CredentialsPermissionChecker {
 			// authentication=genericCredentialType), the active credential type is
 			// specified by the genericAuthType parameter
 			const { genericAuthType } = parameters;
-			if (typeof genericAuthType === 'string' && genericAuthType) {
-				if (isExpression(genericAuthType)) return null;
+			if (!isEmptySelectorValue(genericAuthType)) {
+				if (typeof genericAuthType !== 'string' || isExpression(genericAuthType)) return null;
 				activeTypes.add(genericAuthType);
 			}
 
 			return activeTypes;
 		} catch {
-			// If we can't resolve the node type, fall back to checking all credentials
+			// If the node type or its display options can't be evaluated, check all credentials
 			return null;
 		}
 	}

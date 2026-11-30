@@ -362,16 +362,68 @@ describe('CredentialsPermissionChecker', () => {
 			);
 		});
 
-<<<<<<< HEAD
-=======
-		describe('with the credential-type parameters declared in the node type', () => {
-			// The other cases in this block mock descriptions without `properties`, which
-			// takes the "parameter not declared, trust its value" path. A real HTTP Request
-			// description declares both selectors and gates them on `authentication`, so
-			// their values only count while the matching auth mode is selected. The runtime
-			// agrees because HttpRequestV3 reads `authentication` first and only fetches the
-			// credential for that branch (its default is `none`).
-			const description = {
+		it.each<[string, INode['parameters'][string], string]>([
+			['nodeCredentialType', ['googleOAuth2Api'], 'predefinedCredentialType'],
+			['nodeCredentialType', 1, 'predefinedCredentialType'],
+			['nodeCredentialType', 0, 'predefinedCredentialType'],
+			['nodeCredentialType', false, 'predefinedCredentialType'],
+			['nodeCredentialType', {}, 'predefinedCredentialType'],
+			['genericAuthType', ['httpBearerAuth'], 'genericCredentialType'],
+			['genericAuthType', 1, 'genericCredentialType'],
+			['genericAuthType', 0, 'genericCredentialType'],
+			['genericAuthType', false, 'genericCredentialType'],
+			['genericAuthType', {}, 'genericCredentialType'],
+		])(
+			'should check every credential of the node when %s is the non-string value %j',
+			async (selector, value, authentication) => {
+				nodeTypes.getByNameAndVersion.mockReturnValue({
+					description: { credentials: [] },
+				} as never);
+				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([]);
+				credentialsRepository.find.mockResolvedValue([]);
+
+				const node: INode = {
+					...httpRequestNode,
+					parameters: { authentication, [selector]: value },
+				};
+
+				await expect(permissionChecker.check(workflowId, [node])).rejects.toThrow(
+					'Node "HTTP Request" does not have access to the credential',
+				);
+
+				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
+					[teamProject.id],
+					[staleCredentialId, activeCredentialId],
+				);
+			},
+		);
+
+		it.each([
+			['nodeCredentialType', null, 'predefinedCredentialType'],
+			['nodeCredentialType', '', 'predefinedCredentialType'],
+			['genericAuthType', null, 'genericCredentialType'],
+			['genericAuthType', '', 'genericCredentialType'],
+		])(
+			'should check no credential of the node when %s is %j',
+			async (selector, value, authentication) => {
+				nodeTypes.getByNameAndVersion.mockReturnValue({
+					description: { credentials: [] },
+				} as never);
+
+				const node: INode = {
+					...httpRequestNode,
+					parameters: { authentication, [selector]: value },
+				};
+
+				await expect(permissionChecker.check(workflowId, [node])).resolves.not.toThrow();
+
+				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).not.toHaveBeenCalled();
+			},
+		);
+
+		describe('with display options on a credential', () => {
+			const gatedCredentialId = 'gated-cred';
+			const sslDescription = {
 				credentials: [
 					{
 						name: 'httpSslAuth',
@@ -381,63 +433,296 @@ describe('CredentialsPermissionChecker', () => {
 				],
 				properties: [
 					{
-						name: 'nodeCredentialType',
-						type: 'credentialsSelect',
-						displayOptions: { show: { authentication: ['predefinedCredentialType'] } },
-					},
-					{
-						name: 'genericAuthType',
-						type: 'credentialsSelect',
-						displayOptions: { show: { authentication: ['genericCredentialType'] } },
+						displayName: 'SSL Certificates',
+						name: 'provideSslCertificates',
+						type: 'boolean',
+						default: false,
 					},
 				],
 			};
 
-			const makeNode = (parameters: INode['parameters']): INode => ({
-				id: 'node-5',
-				name: 'HTTP Request',
-				type: 'n8n-nodes-base.httpRequest',
-				typeVersion: 4.3,
+			const makeGatedNode = (parameters: unknown): INode => ({
+				id: 'node-7',
+				name: 'Gated Node',
+				type: 'n8n-nodes-base.gatedNode',
+				typeVersion: 1,
 				position: [0, 0],
-				parameters,
+				parameters: parameters as INode['parameters'],
 				credentials: {
-					googleOAuth2Api: { id: staleCredentialId, name: 'Google OAuth2' },
-					httpHeaderAuth: { id: activeCredentialId, name: 'Header Auth' },
+					httpSslAuth: { id: gatedCredentialId, name: 'SSL Certificates' },
 				},
 			});
 
+			const mockGatedDescription = (displayOptions: unknown, properties: unknown[]) => {
+				nodeTypes.getByNameAndVersion.mockReturnValue({
+					description: {
+						credentials: [{ name: 'httpSslAuth', required: true, displayOptions }],
+						properties,
+					},
+				} as never);
+			};
+
 			beforeEach(() => {
-				nodeTypes.getByNameAndVersion.mockReturnValue({ description } as never);
-				credentialsRepository.findGlobalProjectCredentialIds.mockResolvedValue([]);
+				nodeTypes.getByNameAndVersion.mockReturnValue({ description: sslDescription } as never);
+				credentialsRepository.find.mockResolvedValue([]);
 			});
 
-			it('should not check a credential whose selector parameter is hidden', async () => {
-				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([
-					activeCredentialId,
-				]);
+			it.each([
+				true,
+				1,
+				0,
+				'true',
+				'false',
+				{},
+				[false],
+				[],
+				{ __rl: true, mode: 'id', value: false },
+				{ __rl: true, value: false },
+				null,
+			])('should check the credential when the boolean parameter is %j', async (value) => {
+				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([]);
+				const node = makeGatedNode({ provideSslCertificates: value });
 
-				const node = makeNode({
-					authentication: 'genericCredentialType',
-					genericAuthType: 'httpHeaderAuth',
-					// Left over from a previous setup; hidden while generic auth is selected
-					nodeCredentialType: 'googleOAuth2Api',
-				});
+				await expect(permissionChecker.check(workflowId, [node])).rejects.toThrow(
+					'Node "Gated Node" does not have access to the credential',
+				);
+
+				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
+					[teamProject.id],
+					[gatedCredentialId],
+				);
+			});
+
+			it.each([
+				['false', { provideSslCertificates: false }],
+				['omitted', {}],
+			])('should skip the credential when the boolean parameter is %s', async (_, parameters) => {
+				await expect(
+					permissionChecker.check(workflowId, [makeGatedNode(parameters)]),
+				).resolves.not.toThrow();
+
+				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).not.toHaveBeenCalled();
+			});
+
+			it('should allow the run when the boolean parameter has another type and the credential is accessible', async () => {
+				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([
+					gatedCredentialId,
+				]);
+				const node = makeGatedNode({ provideSslCertificates: 1 });
 
 				await expect(permissionChecker.check(workflowId, [node])).resolves.not.toThrow();
 
 				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
 					[teamProject.id],
-					[activeCredentialId],
+					[gatedCredentialId],
 				);
 			});
 
-			it('should check a credential whose selector parameter is displayed', async () => {
+			it('should check the credential for the user when the boolean parameter has another type', async () => {
+				userRepository.findOne.mockResolvedValue({
+					id: 'user-123',
+					role: GLOBAL_MEMBER_ROLE,
+				} as User);
+				credentialsFinderService.findCredentialsForUser.mockResolvedValue([]);
+				const node = makeGatedNode({ provideSslCertificates: 'true' });
+
+				await expect(permissionChecker.checkForUser('user-123', [node])).rejects.toThrow(
+					'Node "Gated Node" uses a credential you do not have access to',
+				);
+			});
+
+			it.each([
+				[
+					'a slash-prefixed rule tests a value of another type',
+					{ show: { '/provideSslCertificates': [true] } },
+					sslDescription.properties,
+					{ provideSslCertificates: 1 },
+				],
+				[
+					'a rule has a _cnd condition and the parameter is not set',
+					{ show: { retries: [{ _cnd: { gte: 5 } }] } },
+					[],
+					{},
+				],
+				[
+					'a rule tests an undeclared parameter that holds a value of another type',
+					{ show: { extra: [true] } },
+					[],
+					{ extra: 1 },
+				],
+				[
+					'a hide rule tests a value of another type',
+					{ show: { authentication: ['token'] }, hide: { provideSslCertificates: [true] } },
+					[
+						{ displayName: 'Authentication', name: 'authentication', type: 'string', default: '' },
+						...sslDescription.properties,
+					],
+					{ authentication: 'password', provideSslCertificates: 1 },
+				],
+				[
+					'a string condition tests a number value',
+					{ show: { authentication: ['token'] } },
+					[{ displayName: 'Authentication', name: 'authentication', type: 'string', default: '' }],
+					{ authentication: 1 },
+				],
+				[
+					'a number parameter holds a string and the conditions mix both types',
+					{ show: { retries: [5, '5'] } },
+					[{ displayName: 'Retries', name: 'retries', type: 'number', default: 0 }],
+					{ retries: '3' },
+				],
+				[
+					'a multiOptions value holds an item of another type',
+					{ show: { scopes: ['read'] } },
+					[{ displayName: 'Scopes', name: 'scopes', type: 'multiOptions', default: [] }],
+					{ scopes: ['write', 1] },
+				],
+				[
+					'a resourceLocator value holds an inner value of another type',
+					{ show: { channel: ['general'] } },
+					[
+						{
+							displayName: 'Channel',
+							name: 'channel',
+							type: 'resourceLocator',
+							default: { __rl: true, mode: 'list', value: '' },
+						},
+					],
+					{ channel: { __rl: true, mode: 'list', value: 1 } },
+				],
+			])(
+				'should check the credential when %s',
+				async (_, displayOptions, properties, parameters) => {
+					mockGatedDescription(displayOptions, properties);
+					sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([]);
+
+					await expect(
+						permissionChecker.check(workflowId, [makeGatedNode(parameters)]),
+					).rejects.toThrow('Node "Gated Node" does not have access to the credential');
+
+					expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
+						[teamProject.id],
+						[gatedCredentialId],
+					);
+				},
+			);
+
+			it.each([
+				[
+					'a multiOptions value holds strings that match no condition',
+					{ show: { scopes: ['read'] } },
+					[{ displayName: 'Scopes', name: 'scopes', type: 'multiOptions', default: [] }],
+					{ scopes: ['write'] },
+				],
+				[
+					'a resourceLocator value holds a string that matches no condition',
+					{ show: { channel: ['general'] } },
+					[
+						{
+							displayName: 'Channel',
+							name: 'channel',
+							type: 'resourceLocator',
+							default: { __rl: true, mode: 'list', value: '' },
+						},
+					],
+					{ channel: { __rl: true, mode: 'list', value: 'random' } },
+				],
+				[
+					'a @version rule with a _cnd condition does not match the node version',
+					{ show: { '@version': [{ _cnd: { gte: 2 } }] } },
+					[],
+					{},
+				],
+				[
+					'a rule tests an undeclared parameter that is not set',
+					{ show: { extra: [true] } },
+					[],
+					{},
+				],
+				[
+					"a rule tests an undeclared parameter that holds a value of the conditions' type",
+					{ show: { extra: [true] } },
+					[],
+					{ extra: false },
+				],
+				[
+					'a hide rule matches a boolean value',
+					{ hide: { provideSslCertificates: [true] } },
+					sslDescription.properties,
+					{ provideSslCertificates: true },
+				],
+				[
+					'a number parameter holds a number that matches no condition',
+					{ show: { retries: [5, '5'] } },
+					[{ displayName: 'Retries', name: 'retries', type: 'number', default: 0 }],
+					{ retries: 3 },
+				],
+			])(
+				'should skip the credential when %s',
+				async (_, displayOptions, properties, parameters) => {
+					mockGatedDescription(displayOptions, properties);
+
+					await expect(
+						permissionChecker.check(workflowId, [makeGatedNode(parameters)]),
+					).resolves.not.toThrow();
+
+					expect(
+						sharedCredentialsRepository.getFilteredAccessibleCredentials,
+					).not.toHaveBeenCalled();
+				},
+			);
+
+			it('should check the SSL and the selected credential but not the bearer credential when the SSL parameter has another type', async () => {
+				const sslCredentialId = 'ssl-cred';
+				nodeTypes.getByNameAndVersion.mockReturnValue({
+					description: {
+						credentials: sslDescription.credentials,
+						properties: [
+							...sslDescription.properties,
+							{
+								displayName: 'Authentication',
+								name: 'authentication',
+								type: 'options',
+								options: [
+									{ name: 'None', value: 'none' },
+									{ name: 'Predefined Credential Type', value: 'predefinedCredentialType' },
+									{ name: 'Generic Credential Type', value: 'genericCredentialType' },
+								],
+								default: 'none',
+							},
+							{
+								displayName: 'Credential Type',
+								name: 'nodeCredentialType',
+								type: 'credentialsSelect',
+								default: '',
+								credentialTypes: ['extends:oAuth2Api', 'extends:oAuth1Api', 'has:authenticate'],
+								displayOptions: { show: { authentication: ['predefinedCredentialType'] } },
+							},
+							{
+								displayName: 'Generic Auth Type',
+								name: 'genericAuthType',
+								type: 'credentialsSelect',
+								default: '',
+								credentialTypes: ['has:genericAuth'],
+								displayOptions: { show: { authentication: ['genericCredentialType'] } },
+							},
+						],
+					},
+				} as never);
 				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([]);
 
-				const node = makeNode({
-					authentication: 'predefinedCredentialType',
-					nodeCredentialType: 'googleOAuth2Api',
-				});
+				const node: INode = {
+					...httpRequestNode,
+					parameters: {
+						authentication: 'predefinedCredentialType',
+						nodeCredentialType: 'googleOAuth2Api',
+						provideSslCertificates: 1,
+					},
+					credentials: {
+						...httpRequestNode.credentials,
+						httpSslAuth: { id: sslCredentialId, name: 'SSL Certificates' },
+					},
+				};
 
 				await expect(permissionChecker.check(workflowId, [node])).rejects.toThrow(
 					'Node "HTTP Request" does not have access to the credential',
@@ -445,69 +730,35 @@ describe('CredentialsPermissionChecker', () => {
 
 				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
 					[teamProject.id],
-					[staleCredentialId],
+					[activeCredentialId, sslCredentialId],
 				);
 			});
 
-			it('should ignore an expression in a hidden selector parameter', async () => {
-				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([
-					activeCredentialId,
-				]);
-
-				const node = makeNode({
-					authentication: 'genericCredentialType',
-					genericAuthType: 'httpHeaderAuth',
-					nodeCredentialType: '={{ $json.credType }}',
-				});
-
-				await expect(permissionChecker.check(workflowId, [node])).resolves.not.toThrow();
-
-				// A hidden parameter resolves to nothing, so the expression must not force
-				// the fallback that checks every credential reference.
-				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
-					[teamProject.id],
-					[activeCredentialId],
-				);
-			});
-
-			it('should check every credential for an expression in a displayed selector parameter', async () => {
+			it('should check every credential of the node when a display rule is malformed', async () => {
+				const otherCredentialId = 'other-cred';
+				mockGatedDescription({ show: { a: ['x'], b: 'notAnArray' } }, []);
 				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([]);
 
-				const node = makeNode({
-					authentication: 'predefinedCredentialType',
-					nodeCredentialType: '={{ $json.credType }}',
-				});
+				const gatedNode = makeGatedNode({});
+				const node: INode = {
+					...gatedNode,
+					credentials: {
+						...gatedNode.credentials,
+						httpBearerAuth: { id: otherCredentialId, name: 'Bearer Auth' },
+					},
+				};
 
 				await expect(permissionChecker.check(workflowId, [node])).rejects.toThrow(
-					'Node "HTTP Request" does not have access to the credential',
+					'Node "Gated Node" does not have access to the credential',
 				);
 
 				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
 					[teamProject.id],
-					expect.arrayContaining([staleCredentialId, activeCredentialId]),
-				);
-			});
-
-			it('should check every credential for a non-string value in a displayed selector parameter', async () => {
-				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([]);
-
-				const node = makeNode({
-					authentication: 'predefinedCredentialType',
-					nodeCredentialType: ['slackApi'] as unknown as string,
-				});
-
-				await expect(permissionChecker.check(workflowId, [node])).rejects.toThrow(
-					'Node "HTTP Request" does not have access to the credential',
-				);
-
-				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
-					[teamProject.id],
-					expect.arrayContaining([staleCredentialId, activeCredentialId]),
+					[gatedCredentialId, otherCredentialId],
 				);
 			});
 		});
 
->>>>>>> 889fa9b2 (fix(core): Check display value types when resolving active credentials (#45472))
 		describe('with a default-valued authentication parameter', () => {
 			const passwordCredentialId = 'password-cred';
 			const tokenCredentialId = 'token-cred';
@@ -603,132 +854,6 @@ describe('CredentialsPermissionChecker', () => {
 				await permissionChecker.check(workflowId, [node]);
 
 				expect(node.parameters).toEqual({ resource: 'entry' });
-			});
-		});
-
-		describe('with a boolean display option on a credential', () => {
-			const gatedCredentialId = 'gated-cred';
-			const description = {
-				credentials: [
-					{
-						name: 'testGatedApi',
-						required: true,
-						displayOptions: { show: { useGatedAuth: [true] } },
-					},
-				],
-				properties: [
-					{
-						displayName: 'Gated Credential',
-						name: 'useGatedAuth',
-						type: 'boolean',
-						default: false,
-					},
-				],
-			};
-
-			const makeGatedNode = (parameters: INode['parameters']): INode => ({
-				id: 'node-7',
-				name: 'Gated Node',
-				type: 'n8n-nodes-base.gatedNode',
-				typeVersion: 4.2,
-				position: [0, 0],
-				parameters,
-				credentials: {
-					testGatedApi: { id: gatedCredentialId, name: 'Gated Credential' },
-				},
-			});
-
-			beforeEach(() => {
-				nodeTypes.getByNameAndVersion.mockReturnValue({ description } as never);
-				credentialsRepository.findGlobalProjectCredentialIds.mockResolvedValue([]);
-			});
-
-			it.each([
-				[1],
-				[0],
-				['true'],
-				['false'],
-				[{}],
-				[[]],
-				[[false]],
-				[{ __rl: true, value: false }],
-				[{ __rl: true, mode: 'id', value: false }],
-				[null],
-			])('should check the credential when the boolean parameter is %j', async (value) => {
-				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([]);
-				const node = makeGatedNode({
-					useGatedAuth: value,
-				} as unknown as INode['parameters']);
-
-				await expect(permissionChecker.check(workflowId, [node])).rejects.toThrow(
-					'Node "Gated Node" does not have access to the credential',
-				);
-
-				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
-					[teamProject.id],
-					[gatedCredentialId],
-				);
-			});
-
-			it('should allow execution when the boolean parameter has another type and the credential is accessible', async () => {
-				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([
-					gatedCredentialId,
-				]);
-				const node = makeGatedNode({
-					useGatedAuth: 1,
-				} as unknown as INode['parameters']);
-
-				await expect(permissionChecker.check(workflowId, [node])).resolves.not.toThrow();
-
-				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
-					[teamProject.id],
-					[gatedCredentialId],
-				);
-			});
-
-			it('should skip the credential when the boolean parameter is false or omitted', async () => {
-				const falseNode = makeGatedNode({ useGatedAuth: false });
-				const omittedNode = makeGatedNode({});
-
-				await expect(permissionChecker.check(workflowId, [falseNode])).resolves.not.toThrow();
-				await expect(permissionChecker.check(workflowId, [omittedNode])).resolves.not.toThrow();
-
-				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).not.toHaveBeenCalled();
-			});
-
-			it('should check the credential when the boolean parameter is true', async () => {
-				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([]);
-				const node = makeGatedNode({ useGatedAuth: true });
-
-				await expect(permissionChecker.check(workflowId, [node])).rejects.toThrow(
-					'Node "Gated Node" does not have access to the credential',
-				);
-
-				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
-					[teamProject.id],
-					[gatedCredentialId],
-				);
-			});
-
-			it('should return the credential id from getCredentialIdsForNodes when the boolean parameter has another type', () => {
-				expect(
-					permissionChecker.getCredentialIdsForNodes([
-						makeGatedNode({ useGatedAuth: 1 } as unknown as INode['parameters']),
-					]),
-				).toEqual([gatedCredentialId]);
-				expect(
-					permissionChecker.getCredentialIdsForNodes([
-						makeGatedNode({ useGatedAuth: 'true' } as unknown as INode['parameters']),
-					]),
-				).toEqual([gatedCredentialId]);
-				expect(
-					permissionChecker.getCredentialIdsForNodes([
-						makeGatedNode({ useGatedAuth: {} } as unknown as INode['parameters']),
-					]),
-				).toEqual([gatedCredentialId]);
-				expect(
-					permissionChecker.getCredentialIdsForNodes([makeGatedNode({ useGatedAuth: false })]),
-				).toEqual([]);
 			});
 		});
 
