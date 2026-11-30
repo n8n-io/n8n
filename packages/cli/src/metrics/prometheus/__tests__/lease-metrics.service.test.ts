@@ -19,6 +19,7 @@ describe('PrometheusLeaseMetricsService', () => {
 
 	const names = [
 		'n8n_leases_held',
+		'n8n_leases_ready',
 		'n8n_lease_sessions_live',
 		'n8n_lease_claims_total',
 		'n8n_lease_sessions_lost_total',
@@ -71,6 +72,7 @@ describe('PrometheusLeaseMetricsService', () => {
 		it('creates no metric and does not throw when a method is called', () => {
 			expect(() => {
 				service.setLeasesHeld('test-kind', 1);
+				service.setLeasesReady('test-kind', 1);
 				service.setLiveSessions('test-kind', 1);
 				service.recordClaims('test-kind', 1);
 				service.recordSessionLost('test-kind');
@@ -87,7 +89,7 @@ describe('PrometheusLeaseMetricsService', () => {
 			expect(service.recording).toBe(true);
 		});
 
-		it('registers exactly the four metrics with the configured prefix', () => {
+		it('registers exactly the five metrics with the configured prefix', () => {
 			Object.assign(config, { prefix: 'custom_' });
 
 			service.init();
@@ -101,6 +103,7 @@ describe('PrometheusLeaseMetricsService', () => {
 		it('labels each metric with the kind only', async () => {
 			service.init();
 			service.setLeasesHeld('test-kind', 1);
+			service.setLeasesReady('test-kind', 1);
 			service.setLiveSessions('test-kind', 1);
 			service.recordClaims('test-kind', 1);
 			service.recordSessionLost('test-kind');
@@ -124,6 +127,15 @@ describe('PrometheusLeaseMetricsService', () => {
 
 			expect(await value('n8n_leases_held', 'kind-a')).toBe(2);
 			expect(await value('n8n_leases_held', 'kind-b')).toBe(5);
+		});
+
+		it('sets the ready leases of a kind', async () => {
+			service.setLeasesReady('kind-a', 3);
+			service.setLeasesReady('kind-a', 2);
+			service.setLeasesReady('kind-b', 5);
+
+			expect(await value('n8n_leases_ready', 'kind-a')).toBe(2);
+			expect(await value('n8n_leases_ready', 'kind-b')).toBe(5);
 		});
 
 		it('sets the live sessions of a kind', async () => {
