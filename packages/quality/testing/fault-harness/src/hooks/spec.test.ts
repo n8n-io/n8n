@@ -75,13 +75,13 @@ describe('parseHookSpecs', () => {
 });
 
 describe('setHookSpecSchema', () => {
-	const set = { point: 'timers', kind: 'set', file: FILES.jobProcessor, target: '' };
+	const set = { point: 'timers', kind: 'set', file: FILES.engineStaleness, target: '' };
 
 	it('accepts a full spec', () => {
 		const spec = {
 			...set,
 			values: { a: 1, b: { c: true } },
-			roles: ['main'],
+			roles: ['engine'],
 			lazy: false,
 			optional: true,
 		};
@@ -98,7 +98,7 @@ describe('parseHookSpecs with set hooks', () => {
 	const set = {
 		point: 'timers',
 		kind: 'set',
-		file: FILES.jobProcessor,
+		file: FILES.engineStaleness,
 		target: '',
 		values: { a: 1 },
 	};

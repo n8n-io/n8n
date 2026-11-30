@@ -148,7 +148,7 @@ A hook wraps one method in a compiled n8n file. By default it pauses the call un
 | `returns` | Value that a `drop` resolves with |
 | `preserve` | For a `fault` after the call: methods to copy from the original return value onto the rejected promise |
 | `values` | For a `set` hook: JSON values to write onto the `target` object, such as `{ runningStepMs: 20000 }`. Each key must already be a writable data property of the target, so write a constant on the module that defines it, not on an `index.js` that re-exports it through a getter. Otherwise the hook logs `missing` and writes nothing. The only other fields a `set` hook takes are `point`, `file`, `roles`, `lazy` and `optional` |
-| `roles`, `lazy` | Containers that must show the hook installed before the test starts (`main` or `worker`; default `worker`); `lazy` skips that check for a file that loads only on first use |
+| `roles`, `lazy` | Containers that must show the hook installed before the test starts (`main`, `worker` or `engine`; default `worker`); `lazy` skips that check for a file that loads only on first use |
 | `optional` | For a file that older images do not have: the install check passes when the file never loads, and still fails when it loads without the method or keys |
 
 Paths in `where` and `detail` start at `args`, `this`, `scope.args` or `result`. A paused call continues by itself after two minutes if the test never releases it.
