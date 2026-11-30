@@ -1141,12 +1141,25 @@ describe('LeaseClaimer', () => {
 			expect(heldGauge()).toEqual([['test-kind', 0]]);
 		});
 
-		it('raises the held gauge after a claim', async () => {
+		it('raises the held gauge after a claim and sets it again on the next round', async () => {
 			leases.lockClaimable.mockResolvedValueOnce([row('a'), row('b')]);
 
 			await startAndPoll();
 
-			expect(heldGauge()).toEqual([['test-kind', 2]]);
+			expect(heldGauge()).toEqual([
+				['test-kind', 2],
+				['test-kind', 2],
+			]);
+		});
+
+		it('sets the held gauge on a round with nothing claimable', async () => {
+			leases.existsClaimable.mockReset();
+			leases.existsClaimable.mockResolvedValue(false);
+
+			await startAndPoll();
+
+			expect(txRunner.run).not.toHaveBeenCalled();
+			expect(heldGauge()).toEqual([['test-kind', 0]]);
 		});
 
 		it('lowers the held gauge when a holder returns and its lease is released', async () => {
@@ -1189,6 +1202,7 @@ describe('LeaseClaimer', () => {
 
 			expect(leases.release).toHaveBeenCalledTimes(2);
 			expect(heldGauge()).toEqual([
+				['test-kind', 2],
 				['test-kind', 2],
 				['test-kind', 1],
 				['test-kind', 0],
