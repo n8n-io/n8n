@@ -623,6 +623,40 @@ describe('AgentChannelTeamsManagedSetup', () => {
 			expect(runtime.loadSubscriptions).toHaveBeenCalledTimes(2);
 		});
 
+		/** A refusal kept from the previous account would also hide the new account's own answer. */
+		it('forgets the previous sign-in’s error when the account changes', async () => {
+			const otherCredential = { ...connectedCredential, id: 'cred-2', name: 'Other organization' };
+			const runtime = buildRuntime({
+				loadSubscriptions: vi
+					.fn()
+					.mockRejectedValueOnce(
+						new ResponseError("Your organization hasn't approved n8n for Azure yet.", {
+							errorCode: TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE,
+							httpStatusCode: 400,
+						}),
+					)
+					.mockResolvedValue(true),
+			});
+			const { rerender, getByTestId, queryByTestId } = render({
+				modelValue: 'cred-1',
+				setup: setupState({ managerCredentials: [connectedCredential, otherCredential] }),
+				runtime,
+			});
+			await waitFor(() => expect(getByTestId('teams-managed-error-create-bot')).toBeVisible());
+
+			await rerender(
+				props({
+					modelValue: 'cred-2',
+					setup: setupState({ managerCredentials: [connectedCredential, otherCredential] }),
+					runtime,
+				}),
+			);
+
+			await waitFor(() => expect(runtime.loadSubscriptions).toHaveBeenCalledTimes(2));
+			expect(queryByTestId('teams-managed-error-create-bot')).not.toBeInTheDocument();
+			expect(queryByTestId('teams-step-admin-consent')).not.toBeInTheDocument();
+		});
+
 		/**
 		 * `refreshCatalogState` refuses to let an `unknown` read overwrite a known
 		 * state, so a verdict left over from the previous tenant does not merely

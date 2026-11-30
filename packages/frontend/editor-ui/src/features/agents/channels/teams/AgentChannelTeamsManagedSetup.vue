@@ -431,6 +431,9 @@ watch(
 			// known one -- so leaving it here does not just flicker, it sticks.
 			props.runtime.catalogState.value = null;
 			hasPublished.value = false;
+			errorMessage.value = '';
+			errorStepId.value = '';
+			adminApprovalNeeded.value = false;
 		}
 		if (isConnected && !subscriptionsChecked.value) void checkSubscriptions();
 	},
