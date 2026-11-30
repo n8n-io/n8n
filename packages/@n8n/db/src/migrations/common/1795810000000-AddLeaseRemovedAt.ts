@@ -18,6 +18,7 @@ export class AddLeaseRemovedAt1795810000000 implements ReversibleMigration {
 	async down({ escape, runQuery }: MigrationContext) {
 		const tableName = escape.tableName('lease');
 
+		// Drops the time sync removed each held lease.
 		await runQuery(`ALTER TABLE ${tableName} DROP COLUMN ${escape.columnName('removedAt')}`);
 	}
 }
