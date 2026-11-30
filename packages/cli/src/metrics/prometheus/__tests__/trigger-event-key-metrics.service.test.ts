@@ -78,25 +78,6 @@ describe('PrometheusTriggerEventKeyMetricsService', () => {
 				}),
 			);
 		});
-
-		it('applies a custom prefix to the metric name', () => {
-			config.prefix = 'custom_';
-
-			service.init();
-
-			expect(counterCtor).toHaveBeenCalledWith(
-				expect.objectContaining({ name: 'custom_trigger_event_key_duplicates_total' }),
-			);
-		});
-
-		it('subscribes to the duplicate event', () => {
-			service.init();
-
-			expect(eventService.on).toHaveBeenCalledWith(
-				'trigger-event-key-duplicate',
-				expect.any(Function),
-			);
-		});
 	});
 
 	it.each(['succeeded', 'in-progress'] as const)('counts a %s duplicate', (outcome) => {

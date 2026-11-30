@@ -66,7 +66,7 @@ type DeletionTarget = ExecutionRef & { storedAt: ExecutionDataStorageLocation };
 
 type ReclaimedTombstone = DeletionTarget & { mode: WorkflowExecuteMode };
 
-export type CreateKeyedResult =
+type CreateKeyedResult =
 	| { kind: 'created'; executionId: string }
 	| { kind: 'duplicate'; outcome: TriggerEventDuplicateOutcome };
 
