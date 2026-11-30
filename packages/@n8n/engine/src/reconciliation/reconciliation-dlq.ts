@@ -1,9 +1,9 @@
+import { boundPayload } from '../common/bounded-payload';
 import type {
 	BoundedPayload,
 	PayloadBlobStore,
 	PayloadRedactor,
 } from '../common/bounded-payload.types';
-import { boundPayload } from '../common/bounded-payload';
 
 export interface ReconciliationRetryPolicy {
 	readonly maxAttempts: number;
@@ -38,9 +38,48 @@ export const DEFAULT_RECONCILIATION_RETRY_POLICY: ReconciliationRetryPolicy = {
 	maxBackoffMs: 30_000,
 };
 
+const TRUNCATION_SUFFIX = '...[truncated]';
+
+function buildFallbackInlineError(
+	error: DeadLetterErrorSummary,
+	redactor: PayloadRedactor,
+	inlineMaxBytes: number,
+): BoundedPayload<DeadLetterErrorSummary> {
+	const maxMessageChars = Math.max(32, Math.min(512, Math.floor(inlineMaxBytes / 2)));
+	const rawMessage = typeof error.message === 'string' ? error.message : String(error.message);
+	const truncated =
+		rawMessage.length > maxMessageChars
+			? `${rawMessage.slice(0, maxMessageChars)}${TRUNCATION_SUFFIX}`
+			: rawMessage;
+
+	const candidate: DeadLetterErrorSummary = {
+		message: truncated,
+		...(error.code ? { code: error.code } : {}),
+	};
+
+	let redacted: DeadLetterErrorSummary;
+	try {
+		redacted = redactor.redact(candidate);
+	} catch {
+		redacted = {
+			message: '[REDACTED_ERROR]',
+			...(error.code ? { code: error.code } : {}),
+		};
+	}
+
+	const bytes = Buffer.byteLength(JSON.stringify(redacted), 'utf8');
+	return {
+		kind: 'inline',
+		value: redacted,
+		bytes,
+		redacted: true,
+	};
+}
+
 /**
  * Pure zero-DI bounded retry and DLQ guard for Engine v2 reconciliation sweepers.
- * Prevents poison-pill executions from looping forever under backpressure.
+ * Prevents poison-pill executions from looping forever under backpressure,
+ * oversized errors, or blob store outages.
  */
 export class BoundedReconciliationGuard {
 	constructor(
@@ -50,10 +89,34 @@ export class BoundedReconciliationGuard {
 		private readonly blobStore: PayloadBlobStore,
 		private readonly errorInlineMaxBytes = 4_096,
 		private readonly errorHardMaxBytes = 64 * 1024,
-	) {}
+	) {
+		if (
+			!Number.isInteger(policy.maxAttempts) ||
+			policy.maxAttempts < 1 ||
+			!Number.isFinite(policy.baseBackoffMs) ||
+			policy.baseBackoffMs < 0 ||
+			!Number.isFinite(policy.maxBackoffMs) ||
+			policy.maxBackoffMs < policy.baseBackoffMs
+		) {
+			throw new RangeError(
+				`Invalid reconciliation retry policy: maxAttempts=${policy.maxAttempts}, baseBackoffMs=${policy.baseBackoffMs}, maxBackoffMs=${policy.maxBackoffMs}`,
+			);
+		}
+		if (
+			!Number.isFinite(errorInlineMaxBytes) ||
+			!Number.isFinite(errorHardMaxBytes) ||
+			errorInlineMaxBytes < 0 ||
+			errorHardMaxBytes < errorInlineMaxBytes
+		) {
+			throw new RangeError(
+				`Invalid DLQ error bounds: inline=${errorInlineMaxBytes}, hard=${errorHardMaxBytes}`,
+			);
+		}
+	}
 
 	computeBackoffMs(attempt: number): number {
-		const exponent = Math.max(0, attempt - 1);
+		const safeAttempt = Number.isFinite(attempt) && attempt >= 1 ? attempt : 1;
+		const exponent = Math.max(0, safeAttempt - 1);
 		return Math.min(this.policy.maxBackoffMs, this.policy.baseBackoffMs * 2 ** exponent);
 	}
 
@@ -64,7 +127,10 @@ export class BoundedReconciliationGuard {
 		error: DeadLetterErrorSummary;
 		now?: Date;
 	}): Promise<ReconciliationAttemptOutcome> {
-		const attempt = input.priorAttempts + 1;
+		const attempt =
+			Number.isFinite(input.priorAttempts) && input.priorAttempts >= 0
+				? Math.floor(input.priorAttempts) + 1
+				: this.policy.maxAttempts;
 
 		if (attempt < this.policy.maxAttempts) {
 			return {
@@ -74,10 +140,16 @@ export class BoundedReconciliationGuard {
 			};
 		}
 
-		const lastError = await boundPayload(input.error, this.redactor, this.blobStore, {
-			inlineMaxBytes: this.errorInlineMaxBytes,
-			hardMaxBytes: this.errorHardMaxBytes,
-		});
+		let lastError: BoundedPayload<DeadLetterErrorSummary>;
+		try {
+			lastError = await boundPayload(input.error, this.redactor, this.blobStore, {
+				inlineMaxBytes: this.errorInlineMaxBytes,
+				hardMaxBytes: this.errorHardMaxBytes,
+			});
+		} catch {
+			// Never let an oversized error or blob store outage block terminal DLQ recording.
+			lastError = buildFallbackInlineError(input.error, this.redactor, this.errorInlineMaxBytes);
+		}
 
 		const record: DeadLetterRecord = {
 			executionId: input.executionId,

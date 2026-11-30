@@ -79,4 +79,55 @@ describe('BoundedReconciliationGuard', () => {
 			expect(recorded[0].lastError.value.message).toBe('failed with Bearer [REDACTED]');
 		}
 	});
+
+	it('still dead-letters when error exceeds hard limit or blobStore fails, and rejects invalid policies', async () => {
+		const recordDeadLetter = vi.fn().mockResolvedValue(undefined);
+		const guard = new BoundedReconciliationGuard(
+			DEFAULT_RECONCILIATION_RETRY_POLICY,
+			{ recordDeadLetter },
+			redactor,
+			noopBlobStore,
+		);
+
+		const oversized = await guard.evaluateAttempt({
+			executionId: 'exec-poison-1',
+			workflowId: 'wf-1',
+			priorAttempts: 2,
+			error: { message: 'E'.repeat(70 * 1024), code: 'POISON' },
+		});
+		expect(oversized.action).toBe('dead_letter');
+
+		const failingStore: PayloadBlobStore = {
+			put: async () => {
+				throw new Error('ECONNREFUSED');
+			},
+			get: async () => {
+				throw new Error('ECONNREFUSED');
+			},
+		};
+		const outageGuard = new BoundedReconciliationGuard(
+			DEFAULT_RECONCILIATION_RETRY_POLICY,
+			{ recordDeadLetter },
+			redactor,
+			failingStore,
+		);
+		const outage = await outageGuard.evaluateAttempt({
+			executionId: 'exec-poison-2',
+			workflowId: 'wf-1',
+			priorAttempts: 2,
+			error: { message: 'M'.repeat(8 * 1024) },
+		});
+		expect(outage.action).toBe('dead_letter');
+		expect(recordDeadLetter).toHaveBeenCalledTimes(2);
+
+		expect(
+			() =>
+				new BoundedReconciliationGuard(
+					{ maxAttempts: Number.POSITIVE_INFINITY, baseBackoffMs: -1, maxBackoffMs: 1000 },
+					{ recordDeadLetter },
+					redactor,
+					noopBlobStore,
+				),
+		).toThrow(RangeError);
+	});
 });
