@@ -209,6 +209,7 @@ import {
 } from '@/executions/pre-execution-checks';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import type { EngineV2RunOutcome } from '@/modules/engine-v2/engine-v2-run-awaiter.service';
 import { AgentsBuilderService } from '@/modules/agents/builder/agents-builder.service';
 import {
 	scopeCredentialProvider,
@@ -244,7 +245,6 @@ import { AiGatewayService } from '@/services/ai-gateway.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { writeAssistantPreference } from '@/services/ai-preference-write';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
-import { EngineV2RunService, type EngineV2RunOutcome } from '@/services/engine-v2-run.service';
 import { FolderService } from '@/services/folder.service';
 import {
 	getParameterOptionsCredentialReferences,
@@ -2503,7 +2503,10 @@ export class InstanceAiAdapterService {
 			args: { workflowId: string; timeoutMs: number; abortSignal?: AbortSignal },
 		): Promise<{ executionId: string; waitOutcome: ExecutionWaitOutcome }> => {
 			const { workflowId, timeoutMs, abortSignal } = args;
-			const engineV2Runs = Container.get(EngineV2RunService);
+			const { EngineV2RunAwaiter } = await import(
+				'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
+			);
+			const engineV2Runs = Container.get(EngineV2RunAwaiter);
 			if (!engineV2Runs.routesToEngineV2(runData)) {
 				const executionId = await workflowRunner.run(runData);
 				const waitOutcome = await waitForInstanceAiExecution({

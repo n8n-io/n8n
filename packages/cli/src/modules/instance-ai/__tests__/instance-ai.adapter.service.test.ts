@@ -91,9 +91,12 @@ import type { ExecutionIdV2 } from '@/executions/execution-id';
 import { ExecutionListService } from '@/executions/execution-list.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
-import { EngineV2RunService, type EngineV2RunOutcome } from '@/services/engine-v2-run.service';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import type { NodeCatalogService } from '@/node-catalog';
+import {
+	EngineV2RunAwaiter,
+	type EngineV2RunOutcome,
+} from '@/modules/engine-v2/engine-v2-run-awaiter.service';
 import { pairAiGatewayServers } from '@/modules/mcp-registry/registry/mcp-registry-ai-gateway';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import {
@@ -5965,10 +5968,10 @@ function createRunAdapterForTests(
 	};
 	const mockExecutionPersistence = mock<ExecutionPersistence>();
 	mockExecutionPersistence.findSingleExecution.mockResolvedValue(options?.execution as never);
-	const engineV2Runs = mock<EngineV2RunService>();
+	const engineV2Runs = mock<EngineV2RunAwaiter>();
 	engineV2Runs.routesToEngineV2.mockReturnValue(false);
 	const getFromContainer = (token: unknown) =>
-		token === EngineV2RunService ? engineV2Runs : mockExecutionPersistence;
+		token === EngineV2RunAwaiter ? engineV2Runs : mockExecutionPersistence;
 	vi.spyOn(Container, 'get').mockImplementation(getFromContainer as typeof Container.get);
 	const mockWorkflowHistoryService = { getVersion: vi.fn() };
 	const mockTelemetry = { track: vi.fn() };
@@ -8157,7 +8160,7 @@ describe('createExecutionAdapter on engine v2', () => {
 		dataPlane.isAvailable.mockReturnValue(true);
 		dataPlane.cancelExecution.mockResolvedValue({ cancelled: true, finishedAt: new Date() });
 		const executionList = mock<ExecutionListService>();
-		const engineV2Runs = mock<EngineV2RunService>();
+		const engineV2Runs = mock<EngineV2RunAwaiter>();
 		engineV2Runs.routesToEngineV2.mockReturnValue(true);
 		engineV2Runs.runAndWait.mockImplementation(async (runData) => {
 			await harness.mockWorkflowRunner.run(runData);
@@ -8171,7 +8174,7 @@ describe('createExecutionAdapter on engine v2', () => {
 			if (token === EngineV2ExecutionReader) return reader;
 			if (token === EngineDataPlaneProxyService) return dataPlane;
 			if (token === ExecutionListService) return executionList;
-			if (token === EngineV2RunService) return engineV2Runs;
+			if (token === EngineV2RunAwaiter) return engineV2Runs;
 			return harness.mockExecutionPersistence;
 		}) as typeof Container.get);
 
