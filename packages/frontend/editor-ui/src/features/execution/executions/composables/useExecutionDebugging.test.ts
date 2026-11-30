@@ -1,9 +1,13 @@
 import { createTestingPinia } from '@pinia/testing';
 import { mockedStore } from '@/__tests__/utils';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useUIStore } from '@/app/stores/ui.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useExecutionDebugging } from './useExecutionDebugging';
-import type { INodeUi } from '@/Interface';
+import type { INodeUi, IWorkflowDb } from '@/Interface';
+import type { Scope } from '@n8n/permissions';
 import type { IExecutionResponse } from '../executions.types';
 import { useToast } from '@n8n/composables/useToast';
 import type { useWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
@@ -29,6 +33,7 @@ const { mockConfirm, mockRouterPush, mockWorkflowDocumentStore } = vi.hoisted(()
 		workflowId: 'test-workflow',
 		allNodes: [] as INodeUi[],
 		workflowTriggerNodes: [] as INodeUi[],
+		getNodeByName: vi.fn(),
 		getParentNodes: vi.fn().mockReturnValue([]),
 		pinNodeData: vi.fn(),
 		unpinNodeData: vi.fn(),
@@ -37,6 +42,8 @@ const { mockConfirm, mockRouterPush, mockWorkflowDocumentStore } = vi.hoisted(()
 		getPinDataSnapshot: vi.fn().mockReturnValue({}),
 		pinnedDataByNodeName: {},
 		settings: {},
+		isArchived: false,
+		scopes: ['workflow:update'] as Scope[],
 	} satisfies Partial<ReturnType<typeof useWorkflowDocumentStore>>,
 }));
 
@@ -65,8 +72,11 @@ describe('useExecutionDebugging()', () => {
 		createTestingPinia();
 
 		mockWorkflowDocumentStore.allNodes = [];
+		mockWorkflowDocumentStore.getNodeByName.mockReturnValue(undefined);
 		mockWorkflowDocumentStore.getParentNodes.mockReturnValue([]);
 		mockWorkflowDocumentStore.pinnedDataByNodeName = {};
+		mockWorkflowDocumentStore.isArchived = false;
+		mockWorkflowDocumentStore.scopes = ['workflow:update'];
 		mockConfirm.mockResolvedValue(MODAL_CONFIRM);
 
 		const workflowStore = mockedStore(useWorkflowsStore);
@@ -538,5 +548,102 @@ describe('useExecutionDebugging()', () => {
 
 		expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
 		expect(uiStore.markStateDirty).not.toHaveBeenCalled();
+	});
+
+	describe('non-editable workflows (LIGO-1565)', () => {
+		const mockExecution = {
+			data: {
+				resultData: {
+					runData: {
+						TriggerNode: [
+							{
+								data: {
+									main: [[{ json: { ok: true } }]],
+								},
+							},
+						],
+					},
+				},
+			},
+		} as unknown as IExecutionResponse;
+
+		const seedWorkflowListEntry = (isArchived: boolean) => {
+			const workflow = {
+				id: 'test-workflow',
+				scopes: ['workflow:update'],
+				isArchived,
+			} as IWorkflowDb;
+			const workflowsListStore = mockedStore(useWorkflowsListStore);
+			workflowsListStore.workflowsById['test-workflow'] = workflow;
+			workflowsListStore.getWorkflowById.mockReturnValue(workflow);
+		};
+
+		beforeEach(() => {
+			mockWorkflowDocumentStore.allNodes = [{ name: 'TriggerNode' }] as INodeUi[];
+			mockWorkflowDocumentStore.isArchived = false;
+			mockWorkflowDocumentStore.scopes = ['workflow:update'];
+
+			const workflowStore = mockedStore(useWorkflowsStore);
+			workflowStore.workflowId = 'test-workflow';
+			workflowStore.getExecution.mockResolvedValue(mockExecution);
+
+			seedWorkflowListEntry(false);
+			mockedStore(useSourceControlStore).preferences.branchReadOnly = false;
+			mockedStore(useCollaborationStore).shouldBeReadOnly = false;
+		});
+
+		it('imports and pins execution data when the workflow is editable', async () => {
+			const uiStore = mockedStore(useUIStore);
+			const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
+
+			await executionDebugging.applyExecutionData('1');
+
+			expect(setWorkflowExecutionData).toHaveBeenCalledWith(mockExecution);
+			expect(mockWorkflowDocumentStore.pinNodeData).toHaveBeenCalledWith('TriggerNode', [
+				{ json: { ok: true } },
+			]);
+			expect(uiStore.markStateDirty).toHaveBeenCalledTimes(1);
+			expect(toast.showToast).toHaveBeenCalledWith(
+				expect.objectContaining({ title: 'Execution data imported', type: 'info' }),
+			);
+		});
+
+		it.each([
+			{
+				state: 'workflow is archived',
+				apply: () => {
+					mockWorkflowDocumentStore.isArchived = true;
+					seedWorkflowListEntry(true);
+				},
+			},
+			{
+				state: 'source control branch is read-only',
+				apply: () => {
+					mockedStore(useSourceControlStore).preferences.branchReadOnly = true;
+				},
+			},
+			{
+				state: 'collaboration session is read-only',
+				apply: () => {
+					mockedStore(useCollaborationStore).shouldBeReadOnly = true;
+				},
+			},
+		])(
+			'does not pin data, mark state dirty, or show imported toast when $state',
+			async ({ apply }) => {
+				apply();
+				const uiStore = mockedStore(useUIStore);
+				const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
+
+				await executionDebugging.applyExecutionData('1');
+
+				expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
+				expect(uiStore.markStateDirty).not.toHaveBeenCalled();
+				expect(setWorkflowExecutionData).not.toHaveBeenCalled();
+				expect(toast.showToast).not.toHaveBeenCalledWith(
+					expect.objectContaining({ title: 'Execution data imported' }),
+				);
+			},
+		);
 	});
 });

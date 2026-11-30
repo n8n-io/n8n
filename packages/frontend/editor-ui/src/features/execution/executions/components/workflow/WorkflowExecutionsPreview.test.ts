@@ -10,6 +10,13 @@ import WorkflowExecutionsPreview from './WorkflowExecutionsPreview.vue';
 import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import {
+	createWorkflowDocumentId,
+	useWorkflowDocumentStore,
+} from '@/app/stores/workflowDocument.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useWorkflowHistoryStore } from '@/features/workflows/workflowHistory/workflowHistory.store';
 import type { IWorkflowDb } from '@/Interface';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
@@ -709,6 +716,129 @@ describe('WorkflowExecutionsPreview.vue', () => {
 			await userEvent.click(getByTestId('execution-debug-button'));
 
 			expect(router.currentRoute.value.path).toBe(debugPath);
+		});
+	});
+
+	describe('non-editable editor states (LIGO-1565)', () => {
+		const workflowId = 'test-workflow-id';
+		const redactedTooltip =
+			'This execution data is redacted and cannot be revealed, so it cannot be pinned in the editor.';
+
+		const createExecution = (status: 'success' | 'error'): ExecutionSummary => ({
+			...executionDataFactory(),
+			workflowId,
+			status,
+		});
+
+		const seedWorkflow = (isArchived: boolean) => {
+			useWorkflowsStore().setWorkflowId(workflowId);
+			const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId(workflowId));
+			workflowDocumentStore.setScopes(['workflow:update']);
+			workflowDocumentStore.setIsArchived(isArchived);
+
+			useWorkflowsListStore().workflowsById[workflowId] = {
+				id: workflowId,
+				scopes: ['workflow:update'],
+				isArchived,
+			} as IWorkflowDb;
+		};
+
+		beforeEach(() => {
+			createTestingPinia({
+				initialState: {
+					[STORES.SETTINGS]: {
+						settings: {
+							enterprise: {
+								[EnterpriseEditionFeature.AdvancedExecutionFilters]: true,
+								[EnterpriseEditionFeature.DebugInEditor]: true,
+							},
+						},
+					},
+				},
+				stubActions: false,
+			});
+
+			seedWorkflow(false);
+			useSourceControlStore().preferences.branchReadOnly = false;
+			mockedStore(useCollaborationStore).shouldBeReadOnly = false;
+		});
+
+		test.each([
+			{ status: 'success' as const, label: 'Copy to editor' },
+			{ status: 'error' as const, label: 'Debug in editor' },
+		])(
+			'enables "$label" and navigates to debug view when the workflow is editable',
+			async ({ status, label }) => {
+				const execution = createExecution(status);
+				const previewPath = `/workflow/${workflowId}/executions/${execution.id}`;
+				const debugPath = `/workflow/${workflowId}/debug/${execution.id}`;
+				await router.push(previewPath);
+
+				const { getByTestId } = renderComponent({ props: { execution } });
+
+				const debugButton = getByTestId('execution-debug-button');
+				expect(debugButton.textContent?.trim()).toBe(label);
+				expect(debugButton.tagName).toBe('A');
+				expect(debugButton).toHaveAttribute('href', debugPath);
+				expect(debugButton).not.toHaveAttribute('aria-disabled', 'true');
+				expect(
+					debugButton.closest('[data-tooltip-content]')?.getAttribute('data-tooltip-disabled'),
+				).toBe('true');
+
+				await userEvent.click(debugButton);
+
+				expect(router.currentRoute.value.path).toBe(debugPath);
+			},
+		);
+
+		describe.each([
+			{
+				state: 'workflow is archived',
+				apply: () => {
+					seedWorkflow(true);
+				},
+			},
+			{
+				state: 'source control branch is read-only',
+				apply: () => {
+					useSourceControlStore().preferences.branchReadOnly = true;
+				},
+			},
+			{
+				state: 'collaboration session is read-only',
+				apply: () => {
+					mockedStore(useCollaborationStore).shouldBeReadOnly = true;
+				},
+			},
+		])('when $state', ({ apply }) => {
+			test.each([
+				{ status: 'success' as const, label: 'Copy to editor' },
+				{ status: 'error' as const, label: 'Debug in editor' },
+			])(
+				'disables "$label" with a tooltip and prevents navigation to debug view',
+				async ({ status, label }) => {
+					apply();
+					const execution = createExecution(status);
+					const previewPath = `/workflow/${workflowId}/executions/${execution.id}`;
+					await router.push(previewPath);
+
+					const { getByTestId } = renderComponent({ props: { execution } });
+
+					const debugButton = getByTestId('execution-debug-button');
+					expect(debugButton.textContent?.trim()).toBe(label);
+					expect(debugButton.tagName).toBe('BUTTON');
+					expect(debugButton).not.toHaveAttribute('href');
+					expect(debugButton).toHaveAttribute('aria-disabled', 'true');
+
+					await userEvent.click(debugButton);
+					expect(router.currentRoute.value.path).toBe(previewPath);
+
+					const tooltip = debugButton.closest('[data-tooltip-content]');
+					expect(tooltip?.getAttribute('data-tooltip-disabled')).toBe('false');
+					expect(tooltip?.getAttribute('data-tooltip-content')).toBeTruthy();
+					expect(tooltip?.getAttribute('data-tooltip-content')).not.toBe(redactedTooltip);
+				},
+			);
 		});
 	});
 });

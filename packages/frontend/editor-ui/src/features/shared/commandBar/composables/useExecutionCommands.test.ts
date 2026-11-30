@@ -2,7 +2,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useExecutionCommands } from './useExecutionCommands';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import {
+	createWorkflowDocumentId,
+	useWorkflowDocumentStore,
+} from '@/app/stores/workflowDocument.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { mockedStore } from '@/__tests__/utils';
+import type { IWorkflowDb } from '@/Interface';
 import { createTestingPinia } from '@pinia/testing';
 import { getResourcePermissions } from '@n8n/permissions';
 import { setActivePinia } from 'pinia';
@@ -232,6 +241,75 @@ describe('useExecutionCommands', () => {
 
 			const debugCommand = commands.value.find((cmd) => cmd.id === 'debug-execution');
 			expect(debugCommand).toBeUndefined();
+		});
+
+		describe('when editor is not editable (LIGO-1565)', () => {
+			const seedWorkflow = (isArchived: boolean) => {
+				setActivePinia(createTestingPinia({ stubActions: false }));
+
+				useWorkflowsStore().setWorkflowId('workflow-1');
+
+				const workflowDocumentStore = useWorkflowDocumentStore(
+					createWorkflowDocumentId('workflow-1'),
+				);
+				workflowDocumentStore.setScopes(['workflow:update', 'workflow:execute']);
+				workflowDocumentStore.setIsArchived(isArchived);
+
+				useWorkflowsListStore().workflowsById['workflow-1'] = {
+					id: 'workflow-1',
+					name: 'Test Workflow',
+					scopes: ['workflow:update', 'workflow:execute'],
+					isArchived,
+				} as IWorkflowDb;
+
+				useSourceControlStore().preferences.branchReadOnly = false;
+				mockedStore(useCollaborationStore).shouldBeReadOnly = false;
+			};
+
+			beforeEach(() => {
+				seedWorkflow(false);
+			});
+
+			it.each(['success', 'error'] as const)(
+				'includes debug command for %s execution when the workflow is editable',
+				(status) => {
+					useExecutionsStore().activeExecution = createMockExecution('exec-1', status);
+
+					const { commands } = useExecutionCommands();
+
+					expect(commands.value.find((cmd) => cmd.id === 'debug-execution')).toBeDefined();
+				},
+			);
+
+			describe.each([
+				{
+					state: 'workflow is archived',
+					apply: () => {
+						seedWorkflow(true);
+					},
+				},
+				{
+					state: 'source control branch is read-only',
+					apply: () => {
+						useSourceControlStore().preferences.branchReadOnly = true;
+					},
+				},
+				{
+					state: 'collaboration session is read-only',
+					apply: () => {
+						mockedStore(useCollaborationStore).shouldBeReadOnly = true;
+					},
+				},
+			])('when $state', ({ apply }) => {
+				it.each(['success', 'error'] as const)('omits debug command for %s execution', (status) => {
+					apply();
+					useExecutionsStore().activeExecution = createMockExecution('exec-1', status);
+
+					const { commands } = useExecutionCommands();
+
+					expect(commands.value.find((cmd) => cmd.id === 'debug-execution')).toBeUndefined();
+				});
+			});
 		});
 	});
 
