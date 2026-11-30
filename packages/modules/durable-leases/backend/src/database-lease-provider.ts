@@ -217,18 +217,24 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 
 	/** Runs a full sync when this instance wins the kind's turn; the instance that moves lastFullSyncAt first wins. */
 	private async runPeriodicPass(kind: string, sync: LeaseKindSync): Promise<void> {
+		let takenAt: Date | undefined;
 		try {
-			const taken = await this.deps.kinds.takeFullSyncTurn(
-				kind,
-				this.deps.config.fullPassSeconds,
-				{},
-			);
-			if (taken) await sync.syncAll();
+			takenAt = await this.deps.kinds.takeFullSyncTurn(kind, this.deps.config.fullPassSeconds, {});
+			if (takenAt) await sync.syncAll();
 		} catch (error) {
+			if (takenAt) await this.returnFullSyncTurn(kind, takenAt);
 			if (this.stopped) return;
 			this.deps.logger.warn('Periodic lease sync failed', { kind, error });
 		} finally {
 			this.periodicKinds.delete(kind);
+		}
+	}
+
+	private async returnFullSyncTurn(kind: string, takenAt: Date): Promise<void> {
+		try {
+			await this.deps.kinds.returnFullSyncTurn(kind, takenAt, {});
+		} catch (error) {
+			this.deps.logger.warn('Failed to hand back the full lease sync turn', { kind, error });
 		}
 	}
 
