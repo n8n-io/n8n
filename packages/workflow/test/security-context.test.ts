@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
 	deriveChildSecurityContext,
 	isExecutionSecurityContext,
+	normalizeRedactionFloor,
+	requiresRedactionForMode,
 	type ExecutionSecurityContext,
 } from '../src/security-context';
 
@@ -110,5 +112,42 @@ describe('n8n-workflow security-context', () => {
 		expect(derived.actor.issuer).toBe('tenant-a');
 		expect(derived.projectId).toBe('proj-a');
 		expect(isExecutionSecurityContext(derived)).toBe(true);
+	});
+
+	it('normalizes all redactionFloor shapes consistently and fails closed on unknown shapes', () => {
+		expect(
+			normalizeRedactionFloor({ version: 2, production: true, manual: false, source: 'workflow' }),
+		).toEqual({ production: true, manual: false });
+		expect(normalizeRedactionFloor({ policy: 'non-manual', enforcedByLicense: false })).toEqual({
+			production: true,
+			manual: false,
+		});
+		expect(normalizeRedactionFloor({ policy: 'all', enforcedByLicense: false })).toEqual({
+			production: true,
+			manual: true,
+		});
+		expect(normalizeRedactionFloor({ policy: 'none', enforcedByLicense: true })).toEqual({
+			production: true,
+			manual: true,
+		});
+		expect(normalizeRedactionFloor({ policyId: 'enterprise-pii-v1', version: '1.0.0' })).toEqual({
+			production: true,
+			manual: true,
+		});
+		expect(normalizeRedactionFloor(undefined)).toEqual({ production: true, manual: true });
+
+		expect(
+			requiresRedactionForMode(
+				{ redactionFloor: { policy: 'non-manual', enforcedByLicense: false } },
+				'manual',
+			),
+		).toBe(false);
+		expect(
+			requiresRedactionForMode(
+				{ redactionFloor: { policy: 'non-manual', enforcedByLicense: false } },
+				'webhook',
+			),
+		).toBe(true);
+		expect(requiresRedactionForMode(undefined, 'manual')).toBe(true);
 	});
 });

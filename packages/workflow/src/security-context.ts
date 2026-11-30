@@ -27,6 +27,8 @@ export interface RedactionPolicyRef {
 	readonly production: boolean;
 	readonly manual: boolean;
 	readonly source: 'instance' | 'workflow' | 'inherited';
+	/** Optional policy identifier metadata (e.g. from Track 4 agent policy packs). */
+	readonly policyId?: string;
 }
 
 export interface ExecutionSecurityContext {
@@ -44,7 +46,13 @@ export interface ChildSecurityContextInput {
 	readonly redactionFloor: RedactionPolicyRef;
 }
 
-function normalizeRedactionFloor(floor: unknown): { production: boolean; manual: boolean } {
+/**
+ * Normalizes any supported `redactionFloor` representation (canonical v2 booleans,
+ * Track 1 `RedactionPolicyRefV2`, or Track 4 `PolicyIdRedactionPolicyRef`) into
+ * canonical `{ production, manual }` booleans. Fails closed (`{ production: true, manual: true }`)
+ * on missing or unrecognized shapes.
+ */
+export function normalizeRedactionFloor(floor: unknown): { production: boolean; manual: boolean } {
 	if (typeof floor !== 'object' || floor === null) {
 		return { production: true, manual: true };
 	}
@@ -56,7 +64,7 @@ function normalizeRedactionFloor(floor: unknown): { production: boolean; manual:
 	if (record.enforcedByLicense === true || record.policy === 'all') {
 		return { production: true, manual: true };
 	}
-	if (record.policy === 'production') {
+	if (record.policy === 'production' || record.policy === 'non-manual') {
 		return { production: true, manual: false };
 	}
 	if (record.policy === 'off' || record.policy === 'none') {
@@ -71,6 +79,21 @@ function normalizeRedactionFloor(floor: unknown): { production: boolean; manual:
 	}
 	// Unknown or partial redaction floor shape: fail closed.
 	return { production: true, manual: true };
+}
+
+/**
+ * Evaluates whether a sealed `securityContext` requires redaction for `mode`.
+ * Fails closed when `securityContext` or `redactionFloor` is missing/malformed.
+ */
+export function requiresRedactionForMode(securityContext: unknown, mode?: string): boolean {
+	if (typeof securityContext !== 'object' || securityContext === null) {
+		return true;
+	}
+	const candidate = securityContext as Record<string, unknown>;
+	const rawFloor =
+		candidate.redactionFloor !== undefined ? candidate.redactionFloor : candidate.redactionPolicy;
+	const floor = normalizeRedactionFloor(rawFloor);
+	return mode === 'manual' ? floor.manual : floor.production || floor.manual;
 }
 
 /**

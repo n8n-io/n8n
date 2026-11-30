@@ -30,6 +30,7 @@ export interface RedactionPolicyRef {
 	readonly production: boolean;
 	readonly manual: boolean;
 	readonly source: 'instance' | 'workflow' | 'inherited';
+	readonly policyId?: string;
 }
 
 export interface ExecutionSecurityContext {
