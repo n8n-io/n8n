@@ -24,8 +24,8 @@ import { AppHostService } from './serving/app-host.service';
 
 function toAuthResponse(auth: StoredAppOidcAuth | null): AppAuth {
 	if (!auth) return { provider: 'n8n' };
-	const { clientSecretEncrypted, ...rest } = auth;
-	return { ...rest, hasClientSecret: !!clientSecretEncrypted };
+	const { clientSecretEncrypted, previewWithN8n = true, ...rest } = auth;
+	return { ...rest, previewWithN8n, hasClientSecret: !!clientSecretEncrypted };
 }
 
 function toResponse(app: App, hosts: AppHostService): AppResponse {

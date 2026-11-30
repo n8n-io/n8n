@@ -81,6 +81,7 @@ function setup({
 	const res = mock<Response>();
 	res.set.mockReturnValue(res);
 	res.status.mockReturnValue(res);
+	res.type.mockReturnValue(res);
 	return {
 		service,
 		app,
@@ -150,16 +151,21 @@ describe('AppAuthService', () => {
 			lastName: null,
 			name: 'Ada',
 		};
-		const oidcSetup = (host: AppHostKind = 'published') => {
+		const oidcSetup = (host: AppHostKind = 'published', previewWithN8n?: boolean) => {
 			const context = setup({ host });
+			context.app.name = 'Sales <Tracker>';
 			context.app.auth = {
 				provider: 'oidc',
 				issuer: 'https://accounts.example.com',
 				clientId: 'client',
-				allowedEmailDomains: [],
+				displayName: 'Google',
+				allowedEmailDomains: ['example.com'],
+				previewWithN8n,
 			};
+			context.req.params = { appId };
 			return context;
 		};
+		const session = { session: 'visitor-token', maxAge: 1000, returnPath: '/orders' };
 
 		it('admits a valid visitor session without n8n admission', async () => {
 			const { service, req, oidc, admission } = oidcSetup();
@@ -167,6 +173,7 @@ describe('AppAuthService', () => {
 			oidc.verifySession.mockReturnValue(visitor);
 
 			await expect(service.admit(req)).resolves.toMatchObject({ ok: true, visitor });
+			expect(oidc.verifySession).toHaveBeenCalledWith(expect.anything(), 'published', 'app-token');
 			expect(admission.admitBearer).not.toHaveBeenCalled();
 		});
 
@@ -181,7 +188,7 @@ describe('AppAuthService', () => {
 			});
 		});
 
-		it('admits the n8n session of an editor on the preview host', async () => {
+		it('admits the n8n session on the preview host when previews use n8n', async () => {
 			const { service, req, oidc, admission } = oidcSetup('preview');
 			req.cookies = sessionCookie;
 
@@ -190,39 +197,116 @@ describe('AppAuthService', () => {
 			expect(admission.admitBearer).toHaveBeenCalledOnce();
 		});
 
-		it('starts sign-in with the OIDC provider', async () => {
-			const { service, app, res, oidc, flow } = oidcSetup();
+		it('checks the provider session on the preview host when previews use the provider', async () => {
+			const { service, req, oidc, admission } = oidcSetup('preview', false);
+			req.cookies = sessionCookie;
+			oidc.verifySession.mockReturnValue(visitor);
 
-			await service.begin(app, '/orders', res);
+			expect((await service.admit(req, 'preview')).ok).toBe(true);
+			expect(oidc.verifySession).toHaveBeenCalledWith(expect.anything(), 'preview', 'app-token');
+			expect(admission.admitBearer).not.toHaveBeenCalled();
+		});
 
-			expect(oidc.begin).toHaveBeenCalledExactlyOnceWith(app, '/orders', res);
+		it('shows a sign-in page that names the app and the provider', async () => {
+			const { service, req, res, flow } = oidcSetup();
+			req.query = { returnTo: '/orders' };
+
+			await service.showSignIn(req, res, appId);
+
+			const html = String(vi.mocked(res.send).mock.calls[0][0]);
+			expect(html).toContain('Sales &lt;Tracker&gt;');
+			expect(html).toContain('Continue with Google');
+			expect(html).toContain('Only accounts from example.com can sign in.');
+			expect(html).toContain(`/_n8n/auth/${appId}/login/start?returnTo=%2Forders`);
 			expect(flow.begin).not.toHaveBeenCalled();
 		});
 
-		it('sets the visitor session after the handoff from the n8n host', async () => {
-			const { service, app, req, res, oidc, flow } = oidcSetup();
-			oidc.finishOnAppHost.mockResolvedValue({
-				session: 'visitor-token',
-				maxAge: 1000,
-				returnPath: '/orders',
-			});
+		it('redirects to the provider on a top-level start', async () => {
+			const { service, req, res, oidc } = oidcSetup();
+			req.query = { returnTo: '/orders' };
+			oidc.start.mockResolvedValue({ authorizeUrl: 'https://idp.example.com/a', flow: 'f' });
 
-			await service.completeExternal(req, res, app.id);
+			await service.startExternal(req, res, appId);
+
+			expect(oidc.start).toHaveBeenCalledWith(
+				expect.anything(),
+				'published',
+				'redirect',
+				'/orders',
+				res,
+			);
+			expect(res.redirect).toHaveBeenCalledWith('https://idp.example.com/a');
+		});
+
+		it('starts a pop-up sign-in only from the app origin', async () => {
+			const { service, req, res, oidc } = oidcSetup('preview', false);
+			oidc.start.mockResolvedValue({ authorizeUrl: 'https://idp.example.com/a', flow: 'f' });
+			Object.assign(req, { method: 'POST', get: () => 'https://evil.example.com' });
+
+			await expect(service.startExternal(req, res, appId)).rejects.toThrow('from the app');
+
+			Object.assign(req, { get: () => 'https://sales--preview.apps.example.com' });
+			await service.startExternal(req, res, appId);
+			expect(oidc.start).toHaveBeenCalledWith(expect.anything(), 'preview', 'popup', '/', res);
+			expect(res.json).toHaveBeenCalledWith({
+				authorizeUrl: 'https://idp.example.com/a',
+				pollUrl: `/_n8n/auth/${appId}/session/poll?flow=f`,
+			});
+		});
+
+		it('sets the visitor session after the provider redirected back', async () => {
+			const { service, req, res, oidc, flow } = oidcSetup();
+			oidc.pickUp.mockResolvedValue(session);
+
+			await service.completeExternal(req, res, appId);
 
 			expect(res.cookie).toHaveBeenCalledWith(
 				'__Host-n8n-app-session',
 				'visitor-token',
-				expect.objectContaining({ maxAge: 1000, httpOnly: true }),
+				expect.objectContaining({ maxAge: 1000, httpOnly: true, sameSite: 'lax' }),
 			);
 			expect(res.redirect).toHaveBeenCalledWith('/orders');
 			expect(flow.complete).not.toHaveBeenCalled();
+		});
+
+		it('answers the poll with 204 until the pop-up finishes, then sets a frame cookie', async () => {
+			const { service, req, res, oidc } = oidcSetup('preview', false);
+			oidc.pickUp.mockResolvedValueOnce(undefined).mockResolvedValueOnce(session);
+
+			await service.pollExternal(req, res, appId);
+			expect(res.status).toHaveBeenCalledWith(204);
+
+			await service.pollExternal(req, res, appId);
+			expect(res.cookie).toHaveBeenCalledWith(
+				'__Host-n8n-app-session',
+				'visitor-token',
+				expect.objectContaining({ sameSite: 'none', partitioned: true }),
+			);
+			expect(res.json).toHaveBeenCalledWith({});
+		});
+
+		it('refuses provider sign-in on the preview host when previews use n8n', async () => {
+			const { service, req, res, oidc } = oidcSetup('preview');
+
+			await expect(service.startExternal(req, res, appId)).rejects.toThrow('App not found');
+			await expect(service.showSignIn(req, res, appId)).rejects.toThrow('App not found');
+			expect(oidc.start).not.toHaveBeenCalled();
 		});
 
 		it('refuses the handoff for an app that signs in with n8n', async () => {
 			const { service, app, req, res, oidc } = setup();
 
 			await expect(service.completeExternal(req, res, app.id)).rejects.toThrow('App not found');
-			expect(oidc.finishOnAppHost).not.toHaveBeenCalled();
+			expect(oidc.pickUp).not.toHaveBeenCalled();
+		});
+
+		it('signs the visitor out', async () => {
+			const { service, req, res } = oidcSetup();
+
+			await service.signOut(req, res);
+
+			expect(res.clearCookie).toHaveBeenCalledWith('__Host-n8n-app-session', expect.anything());
+			expect(res.redirect).toHaveBeenCalledWith('/');
 		});
 	});
 

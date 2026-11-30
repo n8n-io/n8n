@@ -41,7 +41,7 @@ import type { AppInteractionType } from '../app-events';
 import { AppsConfig } from '../apps.config';
 import type { App } from '../app.entity';
 import { AppAuthService } from '../auth/app-auth.service';
-import { userVisitor, type AppVisitor } from '../auth/app-visitor';
+import type { AppVisitor } from '../auth/app-visitor';
 import {
 	AppAgentPort,
 	AppDataTablePort,
@@ -370,18 +370,23 @@ export class AppRuntimeController {
 		};
 	}
 
-	/** A preview session belongs to an editor who can read the app, so the visitor is that user. */
+	/** A preview sees the visitor the way the published app does. */
 	private async admitPreview(req: Request): Promise<AppRuntimeAdmission> {
 		const admitted = await this.preview.admit(req);
-		if (!admitted) {
-			throw new AppRuntimeError(
-				401,
-				'unauthenticated',
-				'This preview session ended. Open the preview again.',
-			);
+		if (admitted.ok) {
+			const { app, versionId, visitor, token } = admitted;
+			return { app, versionId, user: visitor, sessionToken: token };
 		}
-		const { app, versionId, security, token } = admitted;
-		return { app, versionId, user: userVisitor(security.subject), sessionToken: token };
+		if (admitted.reason === 'refused') {
+			throw new AppRuntimeError(403, 'forbidden', admitted.message);
+		}
+		throw new AppRuntimeError(
+			401,
+			'unauthenticated',
+			admitted.reason === 'sign-in'
+				? 'Sign in to access this app.'
+				: 'This preview session ended. Open the preview again.',
+		);
 	}
 
 	private interacted(req: AppRuntimeRequest, interactionType: AppInteractionType) {

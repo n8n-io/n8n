@@ -1,5 +1,6 @@
 import { capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { useUsersStore } from '@n8n/stores/users.store';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@testing-library/vue';
 
@@ -22,6 +23,7 @@ const oidcApp = testApp({
 		issuer: 'https://accounts.google.com',
 		clientId: 'client',
 		allowedEmailDomains: ['example.com'],
+		previewWithN8n: true,
 		hasClientSecret: true,
 	},
 });
@@ -72,6 +74,7 @@ describe('AppConfigureSignIn', () => {
 					clientId: 'client',
 					clientSecret: 'secret',
 					allowedEmailDomains: ['Example.com'],
+					previewWithN8n: true,
 				},
 			}),
 		);
@@ -112,5 +115,21 @@ describe('AppConfigureSignIn', () => {
 
 		expect(getByTestId('app-sign-in-issuer')).toBeDisabled();
 		expect(getByTestId('app-sign-in-save')).toBeDisabled();
+	});
+
+	it('saves the preview option and warns when the n8n email is outside the domains', async () => {
+		providePermissions(['app:update']);
+		useUsersStore().usersById = { u1: { id: 'u1', email: 'eve@other.com' } as never };
+		useUsersStore().currentUserId = 'u1';
+		vi.mocked(updateApp).mockResolvedValue(oidcApp);
+		const { getByTestId, queryByTestId } = renderComponent({ props: { app: oidcApp } });
+
+		expect(getByTestId('app-sign-in-preview-refused')).toBeVisible();
+		await userEvent.click(getByTestId('app-sign-in-preview-with-n8n'));
+		expect(queryByTestId('app-sign-in-preview-refused')).toBeNull();
+		await userEvent.click(getByTestId('app-sign-in-save'));
+
+		await waitFor(() => expect(updateApp).toHaveBeenCalled());
+		expect(vi.mocked(updateApp).mock.calls[0][3].auth).toMatchObject({ previewWithN8n: false });
 	});
 });

@@ -16,35 +16,56 @@ import type { App } from '../app.entity';
 import { AppRepository } from '../app.repository';
 import { appCookieName, embeddedAppCookieOptions, readCookie } from '../auth/app-cookies';
 import { AppAuthService, type AppRequest } from '../auth/app-auth.service';
+import { isOidcApp, usesProvider } from '../auth/app-oidc-login.service';
+import { messagePage } from '../auth/app-sign-in-page';
+import {
+	isAllowedEmail,
+	refusedEmailMessage,
+	simulatedExternalVisitor,
+	type AppVisitor,
+} from '../auth/app-visitor';
 import { AppHostService } from '../serving/app-host.service';
 import { AppVersionRepository } from '../versions/app-version.repository';
 import { assertBuiltVersion } from '../versions/assert-built-version';
 
 const CODE_PREFIX = 'apps-preview:';
 const CODE_TTL_MS = 60_000;
+/** A preview with the app's provider keeps the version until the editor refreshes the grant. */
+const VERSION_TTL_SECONDS = 60 * 60;
 
+/** With n8n sign-in, the grant holds the sign-in flow. With the app's provider, the version. */
 const grantSchema = z.object({
 	appId: z.string(),
 	authorizeUrl: z.string(),
-	state: z.string(),
-	nonce: z.string(),
+	state: z.string().optional(),
+	nonce: z.string().optional(),
+	versionId: z.string().optional(),
 });
 type PreviewGrant = z.infer<typeof grantSchema>;
 
 const versionClaimsSchema = z.object({
 	appId: z.string(),
 	versionId: z.string(),
-	tokenHash: z.string(),
+	/** Binds the version to an n8n session. Absent when previews sign in with the app's provider. */
+	tokenHash: z.string().optional(),
 });
 type PreviewVersionClaims = z.infer<typeof versionClaimsSchema>;
 
-export interface AppPreviewAdmission {
-	app: App;
-	/** The version that the preview session shows. It can be an unpublished draft. */
-	versionId: string;
-	security: SecurityContext;
-	token: string;
-}
+export type AppPreviewAdmission =
+	| {
+			ok: true;
+			app: App;
+			/** The version that the preview session shows. It can be an unpublished draft. */
+			versionId: string;
+			visitor: AppVisitor;
+			/** Only set when the editor signed in with n8n. */
+			security?: SecurityContext;
+			token: string;
+	  }
+	/** `ended`: open the preview again. `sign-in`: sign in with the app's provider. */
+	| { ok: false; reason: 'ended' | 'sign-in'; app?: App }
+	/** The n8n account of the editor is outside the app's allowed email domains. */
+	| { ok: false; reason: 'refused'; app: App; message: string };
 
 /**
  * Signs the editor user in to the preview host with the same OAuth flow as a published app.
@@ -79,13 +100,21 @@ export class AppPreviewService {
 		if (!origin) throw new BadRequestError('Use a valid app namespace before previewing this app.');
 		assertBuiltVersion(await this.versions.findVersionById(versionId), appId);
 
+		if (usesProvider(app, 'preview')) {
+			// The preview host shows the sign-in page of the provider itself.
+			const authorizeUrl = new URL('/', origin).toString();
+			return await this.issueGrant(origin, { appId, authorizeUrl, versionId });
+		}
 		const signIn = await this.auth.startSignIn(app, 'preview', { userId, versionId });
+		return await this.issueGrant(origin, { appId, ...signIn });
+	}
+
+	private async issueGrant(origin: string, grant: PreviewGrant): Promise<AppPreviewResponse> {
 		const code = randomBytes(32).toString('hex');
-		const grant: PreviewGrant = { appId, ...signIn };
 		await this.cache.set(this.codeKey(code), JSON.stringify(grant), CODE_TTL_MS);
 		const url = new URL('/_n8n/preview', origin);
 		url.searchParams.set('code', code);
-		return { url: url.toString(), authorizeUrl: signIn.authorizeUrl };
+		return { url: url.toString(), authorizeUrl: grant.authorizeUrl };
 	}
 
 	/** In a frame, only sets the flow cookie. The editor then opens the authorize URL itself. */
@@ -99,7 +128,19 @@ export class AppPreviewService {
 		const app = grant ? await this.apps.findByNamespace(namespace) : null;
 		if (!grant || !app || app.id !== grant.appId) throw this.invalidLink();
 
-		this.auth.setFlowCookie(res, 'preview', grant);
+		if (grant.versionId) {
+			// The provider session is separate, so the version is not bound to it.
+			const claims: PreviewVersionClaims = { appId: app.id, versionId: grant.versionId };
+			res.cookie(
+				this.versionCookieName(),
+				this.jwt.sign('appPreview', claims, { expiresIn: VERSION_TTL_SECONDS }),
+				{ ...embeddedAppCookieOptions(this.hosts.baseUrl), maxAge: VERSION_TTL_SECONDS * 1000 },
+			);
+		} else if (grant.state && grant.nonce) {
+			this.auth.setFlowCookie(res, 'preview', { state: grant.state, nonce: grant.nonce });
+		} else {
+			throw this.invalidLink();
+		}
 		if (req.query[APP_PREVIEW_FRAME_PARAM] === '1') {
 			res.type('html').end();
 			return;
@@ -135,39 +176,66 @@ export class AppPreviewService {
 
 	async authenticate(req: AppRequest, res: Response, next: NextFunction): Promise<void> {
 		const admitted = await this.admit(req);
-		if (!admitted) {
-			res.set('Cache-Control', 'no-store').status(401).json({
-				message: 'This preview session ended. Open the preview again.',
-			});
+		if (admitted.ok) {
+			req.appContext = {
+				app: admitted.app,
+				versionId: admitted.versionId,
+				preview: true,
+				previewUserId: admitted.security?.subject.id,
+				visitor: admitted.visitor,
+			};
+			next();
 			return;
 		}
-		req.appContext = {
-			app: admitted.app,
-			versionId: admitted.versionId,
-			preview: true,
-			previewUserId: admitted.security.subject.id,
-		};
-		next();
+		res.set('Cache-Control', 'no-store');
+		const navigation = this.auth.isNavigation(req);
+		if (admitted.reason === 'refused') {
+			if (navigation) {
+				res.status(403).type('html').send(messagePage("Can't open this app", admitted.message));
+			} else {
+				res.status(403).json({ message: admitted.message });
+			}
+		} else if (admitted.reason === 'sign-in' && admitted.app && navigation) {
+			const loginUrl = new URL(
+				`/_n8n/auth/${admitted.app.id}/login`,
+				this.hosts.callbackUrl(admitted.app, 'preview'),
+			);
+			loginUrl.searchParams.set('returnTo', req.originalUrl);
+			res.redirect(loginUrl.toString());
+		} else if (admitted.reason === 'sign-in') {
+			res.status(401).json({ message: 'Sign in to access this app.' });
+		} else {
+			res.status(401).json({ message: 'This preview session ended. Open the preview again.' });
+		}
 	}
 
-	/** Returns `null` when the preview session is missing or ended. */
-	async admit(req: Request): Promise<AppPreviewAdmission | null> {
-		const admitted = await this.auth.admit(req, 'preview');
-		if (!admitted.ok || !admitted.security) return null;
+	async admit(req: Request): Promise<AppPreviewAdmission> {
 		const claims = this.verifyVersion(readCookie(req, this.versionCookieName()));
-		if (
-			!claims ||
-			claims.appId !== admitted.app.id ||
-			claims.tokenHash !== this.hash(admitted.token)
-		) {
-			return null;
+		if (!claims) return { ok: false, reason: 'ended' };
+		const admitted = await this.auth.admit(req, 'preview');
+		const { app } = admitted;
+		if (claims.appId !== app.id) return { ok: false, reason: 'ended' };
+		const ended = { ok: false, reason: 'ended', app } as const;
+
+		if (usesProvider(app, 'preview')) {
+			if (!admitted.ok) return { ok: false, reason: 'sign-in', app };
+			const { visitor, token } = admitted;
+			return { ok: true, app, versionId: claims.versionId, visitor, token };
 		}
-		return {
-			app: admitted.app,
-			versionId: claims.versionId,
-			security: admitted.security,
-			token: admitted.token,
-		};
+		if (!admitted.ok || !admitted.security || claims.tokenHash !== this.hash(admitted.token)) {
+			return ended;
+		}
+		const { security, token } = admitted;
+		let visitor = admitted.visitor;
+		if (isOidcApp(app)) {
+			// "Use n8n sign-in for previews": the app sees the editor as an external visitor.
+			visitor = simulatedExternalVisitor(app.auth.issuer, security.subject);
+			const domains = app.auth.allowedEmailDomains;
+			if (!isAllowedEmail(domains, visitor.email, true)) {
+				return { ok: false, reason: 'refused', app, message: refusedEmailMessage(domains) };
+			}
+		}
+		return { ok: true, app, versionId: claims.versionId, visitor, security, token };
 	}
 
 	/** App code on the preview host must not start or finish a sign-in. */

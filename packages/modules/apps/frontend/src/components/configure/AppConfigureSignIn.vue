@@ -15,11 +15,13 @@ import {
 	N8nSelect,
 	N8nSettingsRow,
 	N8nSettingsRowGroup,
+	N8nSwitch,
 	N8nText,
 	useMessage,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { computed, ref, watch } from 'vue';
 
 import { updateApp } from '../../apps.api';
@@ -35,6 +37,7 @@ const i18n = useI18n();
 const toast = useToast();
 const message = useMessage();
 const rootStore = useRootStore();
+const usersStore = useUsersStore();
 
 function formFrom(app: AppResponse) {
 	const auth = app.auth.provider === 'oidc' ? app.auth : undefined;
@@ -45,6 +48,7 @@ function formFrom(app: AppResponse) {
 		clientSecret: '',
 		displayName: auth?.displayName ?? '',
 		allowedEmailDomains: auth?.allowedEmailDomains.join(', ') ?? '',
+		previewWithN8n: auth?.previewWithN8n ?? true,
 	};
 }
 
@@ -69,7 +73,17 @@ const payload = computed((): NonNullable<UpdateAppDto['auth']> => {
 			.split(',')
 			.map((domain) => domain.trim())
 			.filter(Boolean),
+		previewWithN8n: value.previewWithN8n,
 	};
+});
+
+/** With "Use n8n sign-in for previews", an editor outside the allowed domains can't preview. */
+const editorEmailRefused = computed(() => {
+	const auth = payload.value;
+	if (auth.provider !== 'oidc' || !auth.previewWithN8n) return false;
+	const domains = (auth.allowedEmailDomains ?? []).map((domain) => domain.toLowerCase());
+	const domain = usersStore.currentUser?.email?.toLowerCase().split('@')[1];
+	return domains.length > 0 && (!domain || !domains.includes(domain));
 });
 
 const valid = computed(() => appAuthInputSchema.safeParse(payload.value).success);
@@ -224,6 +238,29 @@ watch(
 					/>
 				</template>
 			</N8nSettingsRow>
+			<N8nSettingsRow
+				:title="i18n.baseText('apps.configure.signIn.previewWithN8n')"
+				:description="i18n.baseText('apps.configure.signIn.previewWithN8nDescription')"
+			>
+				<template #action>
+					<N8nSwitch
+						v-model="form.previewWithN8n"
+						:aria-label="i18n.baseText('apps.configure.signIn.previewWithN8n')"
+						:disabled="!canUpdate || saving"
+						data-test-id="app-sign-in-preview-with-n8n"
+					/>
+				</template>
+			</N8nSettingsRow>
+			<N8nText
+				v-if="editorEmailRefused"
+				tag="p"
+				size="small"
+				color="warning"
+				:class="$style.warning"
+				data-test-id="app-sign-in-preview-refused"
+			>
+				{{ i18n.baseText('apps.configure.signIn.previewRefused') }}
+			</N8nText>
 		</template>
 		<div :class="$style.footer">
 			<N8nButton
@@ -244,6 +281,10 @@ watch(
 	flex-direction: column;
 	gap: var(--spacing--4xs);
 	padding: var(--spacing--sm) var(--spacing--sm) 0;
+}
+
+.warning {
+	padding: 0 var(--spacing--sm);
 }
 
 .footer {

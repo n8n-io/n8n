@@ -123,7 +123,9 @@ function setup({ host = 'published' }: { host?: 'published' | 'preview' } = {}) 
 	const preview = mock<AppPreviewService>();
 	preview.admit.mockResolvedValue({
 		app,
+		ok: true,
 		versionId: DRAFT_ID,
+		visitor: editor,
 		security: { subject: editorSubject } as never,
 		token: 'preview-token',
 	});
@@ -349,7 +351,9 @@ describe('AppRuntimeController', () => {
 			const { controller, preview } = setup({ host: 'preview' });
 			preview.admit.mockResolvedValue({
 				app: { ...app, publishedVersionId: null } as App,
+				ok: true,
 				versionId: DRAFT_ID,
+				visitor: editor,
 				security: { subject: editorSubject } as never,
 				token: 'preview-token',
 			});
@@ -433,7 +437,7 @@ describe('AppRuntimeController', () => {
 
 		it('answers 401 when the preview session ended', async () => {
 			const { controller, preview } = setup({ host: 'preview' });
-			preview.admit.mockResolvedValue(null);
+			preview.admit.mockResolvedValue({ ok: false, reason: 'ended' });
 			const res = response();
 			const next = vi.fn();
 
@@ -442,6 +446,43 @@ describe('AppRuntimeController', () => {
 			expect(res.status).toHaveBeenCalledWith(401);
 			expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'unauthenticated' }));
 			expect(next).not.toHaveBeenCalled();
+		});
+
+		it('answers 403 when the editor account is outside the allowed domains', async () => {
+			const { controller, preview } = setup({ host: 'preview' });
+			preview.admit.mockResolvedValue({ ok: false, reason: 'refused', app, message: 'Refused.' });
+			const res = response();
+
+			await controller.prepare(request({ headers: sameOrigin, runtime: false }), res, vi.fn());
+
+			expect(res.status).toHaveBeenCalledWith(403);
+			expect(res.json).toHaveBeenCalledWith(
+				expect.objectContaining({ code: 'forbidden', message: 'Refused.' }),
+			);
+		});
+
+		it('runs a workflow without a sealed identity for a simulated external visitor', async () => {
+			const { controller, auth, preview, workflows } = setup({ host: 'preview' });
+			const visitor = { ...editor, kind: 'external' as const, id: 'oidc:simulated' };
+			preview.admit.mockResolvedValue({
+				ok: true,
+				app,
+				versionId: DRAFT_ID,
+				visitor,
+				security: { subject: editorSubject } as never,
+				token: 'preview-token',
+			});
+			workflows.run.mockResolvedValue({ executionId: '1', status: 'success', output: [] });
+			const req = request({ method: 'POST', headers: sameOrigin, runtime: false });
+			await controller.prepare(req, response(), vi.fn());
+
+			await controller.runWorkflow(
+				Object.assign(req, { params: { key: 'submit' }, body: {} }),
+				response(),
+			);
+
+			expect(auth.sealVisitor).not.toHaveBeenCalled();
+			expect(workflows.run.mock.calls[0][0].userId).toBe('oidc:simulated');
 		});
 	});
 

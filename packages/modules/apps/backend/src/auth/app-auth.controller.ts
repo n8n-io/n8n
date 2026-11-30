@@ -1,4 +1,4 @@
-import { Get, RootLevelController } from '@n8n/decorators';
+import { Get, Post, RootLevelController } from '@n8n/decorators';
 import cookieParser from 'cookie-parser';
 import type { Request, Response } from 'express';
 
@@ -7,6 +7,7 @@ import { AppPreviewService } from '../preview/app-preview.service';
 import { AppHostService } from '../serving/app-host.service';
 
 const middlewares = [cookieParser()];
+const routeOptions = { skipAuth: true, usesTemplates: true, ipRateLimit: true, middlewares };
 
 @RootLevelController('/', { surface: 'apps' })
 export class AppAuthController {
@@ -22,10 +23,28 @@ export class AppAuthController {
 		ipRateLimit: true,
 		middlewares,
 	})
-	async startSignIn(req: Request, res: Response) {
-		const app = await this.auth.requireApp(req, String(req.params.appId));
-		const returnPath = typeof req.query.returnTo === 'string' ? req.query.returnTo : '/';
-		await this.auth.begin(app, returnPath, res);
+	async showSignIn(req: Request, res: Response) {
+		await this.auth.showSignIn(req, res, String(req.params.appId));
+	}
+
+	@Get('/_n8n/auth/:appId/login/start', routeOptions)
+	async startExternalSignIn(req: Request, res: Response) {
+		await this.auth.startExternal(req, res, String(req.params.appId));
+	}
+
+	@Post('/_n8n/auth/:appId/login/start', routeOptions)
+	async startExternalPopupSignIn(req: Request, res: Response) {
+		await this.auth.startExternal(req, res, String(req.params.appId));
+	}
+
+	@Get('/_n8n/auth/:appId/session/poll', routeOptions)
+	async pollExternalSignIn(req: Request, res: Response) {
+		await this.auth.pollExternal(req, res, String(req.params.appId));
+	}
+
+	@Get('/_n8n/auth/:appId/logout', routeOptions)
+	async signOut(req: Request, res: Response) {
+		await this.auth.signOut(req, res);
 	}
 
 	@Get('/_n8n/auth/:appId/callback', {

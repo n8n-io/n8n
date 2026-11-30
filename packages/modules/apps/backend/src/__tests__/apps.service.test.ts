@@ -526,9 +526,9 @@ describe('AppsService', () => {
 			);
 
 			expect(appRepository.updateApp).toHaveBeenCalledWith('project-1', appId, {
-				auth: { ...oidc, clientSecretEncrypted: 'enc:"secret"' },
+				auth: { ...oidc, previewWithN8n: true, clientSecretEncrypted: 'enc:"secret"' },
 			});
-			expect(response.auth).toEqual({ ...oidc, hasClientSecret: true });
+			expect(response.auth).toEqual({ ...oidc, previewWithN8n: true, hasClientSecret: true });
 		});
 
 		it('keeps the stored secret when the input omits it', async () => {
@@ -536,12 +536,19 @@ describe('AppsService', () => {
 			appRepository.findInProject.mockResolvedValue(
 				row({ ...oidc, clientSecretEncrypted: 'enc:old' }),
 			);
-			appRepository.updateApp.mockResolvedValue(row(null));
+			// A row saved before the preview option existed.
+			appRepository.updateApp.mockResolvedValue(row({ ...oidc }));
 
-			await service.updateApp('project-1', appId, UpdateAppDto.parse({ auth: oidc }));
+			const response = await service.updateApp(
+				'project-1',
+				appId,
+				UpdateAppDto.parse({ auth: oidc }),
+			);
+
+			expect(response.auth).toMatchObject({ previewWithN8n: true, hasClientSecret: false });
 
 			expect(appRepository.updateApp).toHaveBeenCalledWith('project-1', appId, {
-				auth: { ...oidc, clientSecretEncrypted: 'enc:old' },
+				auth: { ...oidc, previewWithN8n: true, clientSecretEncrypted: 'enc:old' },
 			});
 		});
 

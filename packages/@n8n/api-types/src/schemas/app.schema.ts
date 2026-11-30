@@ -33,6 +33,8 @@ const appOidcFields = {
 	clientId: z.string().trim().min(1).max(512),
 	displayName: z.string().trim().min(1).max(64).optional(),
 	allowedEmailDomains: z.array(z.string().trim().toLowerCase().min(1).max(253)).max(50).default([]),
+	/** Previews sign the editor in with n8n and show them to the app as an external visitor. */
+	previewWithN8n: z.boolean().default(true),
 };
 
 /** How visitors sign in to a published app. Omit `clientSecret` to keep the stored secret. */

@@ -366,6 +366,7 @@ describe('AppPreviewService', () => {
 				versionId,
 				preview: true,
 				previewUserId: 'user-1',
+				visitor: userVisitor({ id: 'user-1' }),
 			});
 			expect(ctx.auth.admit).toHaveBeenCalledExactlyOnceWith(req, 'preview');
 		});
@@ -409,6 +410,111 @@ describe('AppPreviewService', () => {
 			expect(next).not.toHaveBeenCalled();
 			expect(req.appContext).toBeUndefined();
 			expect(ctx.res.status).toHaveBeenCalledWith(401);
+		});
+	});
+
+	describe('with an OIDC provider', () => {
+		const oidcAuth = (previewWithN8n?: boolean) => ({
+			provider: 'oidc' as const,
+			issuer: 'https://accounts.example.com',
+			clientId: 'client',
+			allowedEmailDomains: ['example.com'],
+			previewWithN8n,
+		});
+		const editor = { id: 'user-1', email: 'Ada@example.com', firstName: 'Ada' };
+
+		function oidcSetup(previewWithN8n?: boolean) {
+			const ctx = setup();
+			ctx.app.auth = oidcAuth(previewWithN8n);
+			ctx.auth.admit.mockResolvedValue({
+				ok: true,
+				app: ctx.app,
+				visitor: userVisitor(editor),
+				security: { subject: editor } as unknown as SecurityContext,
+				token: 'preview-token',
+			});
+			return ctx;
+		}
+
+		it('shows the editor as an external visitor when previews use n8n', async () => {
+			const { service } = oidcSetup();
+
+			const admitted = await service.admit(
+				previewRequest({}, { [versionCookie]: versionClaims() }),
+			);
+
+			expect(admitted).toMatchObject({
+				ok: true,
+				visitor: {
+					kind: 'external',
+					id: expect.stringMatching(/^oidc:[0-9a-f]{31}$/),
+					email: 'ada@example.com',
+					name: 'Ada',
+				},
+			});
+		});
+
+		it('refuses an editor outside the allowed domains with an error page', async () => {
+			const ctx = oidcSetup();
+			ctx.app.auth = { ...oidcAuth(), allowedEmailDomains: ['other.com'] };
+			const req = previewRequest({}, { [versionCookie]: versionClaims() });
+			ctx.auth.isNavigation.mockReturnValue(true);
+			const next = vi.fn();
+
+			await ctx.service.authenticate(req, ctx.res, next);
+
+			expect(next).not.toHaveBeenCalled();
+			expect(ctx.res.status).toHaveBeenCalledWith(403);
+			expect(ctx.res.send).toHaveBeenCalledWith(expect.stringContaining('other.com'));
+		});
+
+		it('grants the version without n8n sign-in when previews use the provider', async () => {
+			const { service, auth, res } = oidcSetup(false);
+
+			const result = await service.createGrant('user-1', 'project-1', appId, versionId);
+			expect(auth.startSignIn).not.toHaveBeenCalled();
+			expect(result.authorizeUrl).toBe('https://sales--preview.apps.example.com/');
+
+			const code = new URL(result.url).searchParams.get('code') ?? '';
+			await service.exchange(previewRequest({ code, frame: '1' }), res);
+			expect(res.cookie).toHaveBeenCalledWith(
+				versionCookie,
+				JSON.stringify({ appId, versionId }),
+				expect.objectContaining({ sameSite: 'none', partitioned: true }),
+			);
+		});
+
+		it('sends a page load without a provider session to the sign-in page', async () => {
+			const ctx = oidcSetup(false);
+			ctx.auth.admit.mockResolvedValue({ ok: false, app: ctx.app, reason: 'unauthenticated' });
+			ctx.auth.isNavigation.mockReturnValue(true);
+			const req = previewRequest({}, { [versionCookie]: JSON.stringify({ appId, versionId }) });
+			req.originalUrl = '/orders';
+
+			await ctx.service.authenticate(req, ctx.res, vi.fn());
+
+			expect(ctx.res.redirect).toHaveBeenCalledWith(
+				`https://sales--preview.apps.example.com/_n8n/auth/${appId}/login?returnTo=%2Forders`,
+			);
+		});
+
+		it('admits the provider visitor with a version that is not bound to a token', async () => {
+			const ctx = oidcSetup(false);
+			const visitor = {
+				kind: 'external' as const,
+				id: 'oidc:abc',
+				email: 'x@example.com',
+				firstName: null,
+				lastName: null,
+				name: null,
+			};
+			ctx.auth.admit.mockResolvedValue({ ok: true, app: ctx.app, visitor, token: 't' });
+
+			const admitted = await ctx.service.admit(
+				previewRequest({}, { [versionCookie]: JSON.stringify({ appId, versionId }) }),
+			);
+
+			expect(admitted).toMatchObject({ ok: true, visitor, versionId });
 		});
 	});
 });

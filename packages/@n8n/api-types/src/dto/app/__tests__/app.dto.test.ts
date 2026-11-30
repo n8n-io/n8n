@@ -163,6 +163,7 @@ describe('app DTOs', () => {
 				...oidc,
 				clientSecret: 'secret',
 				allowedEmailDomains: ['example.com'],
+				previewWithN8n: true,
 			});
 		});
 

@@ -39,6 +39,7 @@ describe('AppVisibilitySelect', () => {
 					clientId: 'client',
 					displayName,
 					allowedEmailDomains: [],
+					previewWithN8n: true,
 					hasClientSecret: true,
 				},
 			},

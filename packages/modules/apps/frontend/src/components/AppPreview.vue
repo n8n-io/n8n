@@ -108,6 +108,10 @@ const themeOptions = computed(() =>
 const previewOrigin = computed(() =>
 	preview.value ? new URL(preview.value.url).origin : undefined,
 );
+/** Previews that sign in with the app's provider can switch the visitor account. */
+const canSignOut = computed(
+	() => props.app.auth.provider === 'oidc' && !props.app.auth.previewWithN8n && !!preview.value,
+);
 const loading = computed(() => props.versions.loading.value || granting.value);
 const failed = computed(() => props.versions.failed.value || grantFailed.value);
 const buildFailed = computed(() => head.value?.buildStatus === 'failed');
@@ -175,6 +179,11 @@ async function openInNewTab() {
 		tab.close();
 		toast.showError(error, i18n.baseText('apps.preview.loadError'));
 	}
+}
+
+function signOut() {
+	if (!previewOrigin.value) return;
+	frameSrc.value = `${previewOrigin.value}/_n8n/auth/${props.app.id}/logout`;
 }
 
 function postInspectCommand(type: 'inspect:enable' | 'inspect:disable' | 'inspect:clear') {
@@ -300,6 +309,16 @@ onBeforeUnmount(() => {
 					>
 						{{ i18n.baseText('apps.preview.inspect.selectLabel') }}
 					</N8nButton>
+				</N8nTooltip>
+				<N8nTooltip v-if="canSignOut" :content="i18n.baseText('apps.preview.signOut')">
+					<N8nIconButton
+						icon="log-out"
+						variant="ghost"
+						size="small"
+						:aria-label="i18n.baseText('apps.preview.signOut')"
+						data-test-id="app-preview-sign-out"
+						@click="signOut"
+					/>
 				</N8nTooltip>
 				<N8nTooltip :content="i18n.baseText('apps.preview.reload')">
 					<N8nIconButton

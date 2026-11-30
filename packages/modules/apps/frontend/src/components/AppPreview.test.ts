@@ -146,6 +146,38 @@ describe('AppPreview', () => {
 		expect(frame).toHaveAttribute('src', 'https://n8n.example.com/oauth/authorize?state=v2-1');
 	});
 
+	it.each([
+		{ previewWithN8n: false, shown: true },
+		{ previewWithN8n: true, shown: false },
+	])(
+		'shows Sign out ($shown) for an OIDC app with previewWithN8n $previewWithN8n',
+		async ({ previewWithN8n, shown }) => {
+			vi.mocked(listAppVersions).mockResolvedValue([version('v2', 'succeeded')]);
+			const oidcApp: AppResponse = {
+				...app(),
+				auth: {
+					provider: 'oidc',
+					issuer: 'https://accounts.google.com',
+					clientId: 'client',
+					allowedEmailDomains: [],
+					previewWithN8n,
+					hasClientSecret: true,
+				},
+			};
+			const { findByTestId, queryByTestId } = renderComponent({ props: { app: oidcApp } });
+			const frame = await findByTestId('app-preview-frame');
+
+			const signOut = queryByTestId('app-preview-sign-out');
+			expect(!!signOut).toBe(shown);
+			if (!signOut) return;
+			await fireEvent.click(signOut);
+			expect(frame).toHaveAttribute(
+				'src',
+				'https://sales--preview.apps.example.com/_n8n/auth/app-1/logout',
+			);
+		},
+	);
+
 	it('shows the feedback button under the preview when the app has no build', async () => {
 		capabilityRegistry.provide(
 			capabilities.appsFeedbackFormUrl,

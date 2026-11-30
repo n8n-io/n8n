@@ -79,17 +79,24 @@ function claims(values: Record<string, unknown>) {
 	} as unknown as Awaited<ReturnType<typeof client.authorizationCodeGrant>>);
 }
 
-/** Runs `begin` on the app host. Returns the flow cookie that the browser now holds. */
-async function begin(service: AppOidcLoginService, app: OidcApp) {
+type Host = 'published' | 'preview';
+
+/** Runs `start` on the app host. Returns the flow handle and the cookie the browser now holds. */
+async function start(
+	service: AppOidcLoginService,
+	app: OidcApp,
+	{ host = 'published' as Host, display = 'redirect' as 'redirect' | 'popup' } = {},
+) {
 	const res = mock<Response>();
-	await service.begin(app, '/orders', res);
+	const { flow } = await service.start(app, host, display, '/orders', res);
 	const [name, value] = vi.mocked(res.cookie).mock.calls[0] as [string, string];
-	return { [name]: value };
+	return { flow, cookies: { [name]: value } };
 }
 
-/** Runs the provider callback on the n8n host. Returns the one-time code for the app host. */
+/** Runs the provider callback on the n8n host. */
 async function providerCallback(service: AppOidcLoginService, state = 'state') {
 	const res = mock<Response>();
+	res.type.mockReturnValue(res);
 	await service.handleProviderCallback(
 		mock<Request>({
 			originalUrl: `/rest/apps/oidc/callback?code=c&state=${state}`,
@@ -97,19 +104,20 @@ async function providerCallback(service: AppOidcLoginService, state = 'state') {
 		}),
 		res,
 	);
-	const url = new URL(vi.mocked(res.redirect).mock.calls[0][0] as unknown as string);
-	return { url, code: url.searchParams.get('code') ?? '' };
+	return res;
 }
 
-async function finish(
+async function pickUp(
 	service: AppOidcLoginService,
 	app: OidcApp,
-	code: string,
+	flow: string,
 	cookies: Record<string, string>,
+	host: Host = 'published',
 ) {
-	return await service.finishOnAppHost(
+	return await service.pickUp(
 		app,
-		mock<Request>({ cookies, query: { code } }),
+		host,
+		mock<Request>({ cookies, query: { flow } }),
 		mock<Response>(),
 	);
 }
@@ -125,11 +133,10 @@ describe('AppOidcLoginService', () => {
 		});
 	});
 
-	it('redirects to the provider with PKCE and the shared n8n callback URL', async () => {
+	it('builds the provider URL with PKCE and the shared n8n callback URL', async () => {
 		const { service, app } = setup();
-		const res = mock<Response>();
 
-		await service.begin(app, '/orders', res);
+		const result = await service.start(app, 'published', 'redirect', '/', mock<Response>());
 
 		expect(client.discovery).toHaveBeenCalledWith(
 			new URL('https://idp.example.com'),
@@ -144,14 +151,17 @@ describe('AppOidcLoginService', () => {
 			code_challenge: 'challenge',
 			code_challenge_method: 'S256',
 		});
-		expect(res.redirect).toHaveBeenCalledWith('https://idp.example.com/authorize');
+		expect(result).toEqual({
+			authorizeUrl: 'https://idp.example.com/authorize',
+			flow: expect.stringMatching(/^[0-9a-f]{64}$/),
+		});
 	});
 
 	it('finds the app by state and signs the visitor in on the app host', async () => {
 		const { service, app, apps } = setup();
-		const cookies = await begin(service, app);
+		const { flow, cookies } = await start(service, app);
 
-		const { url, code } = await providerCallback(service);
+		const res = await providerCallback(service);
 		expect(apps.findById).toHaveBeenCalledWith(appId);
 		expect(client.authorizationCodeGrant).toHaveBeenCalledWith(
 			expect.anything(),
@@ -162,13 +172,13 @@ describe('AppOidcLoginService', () => {
 				expectedNonce: 'nonce',
 			}),
 		);
-		expect(`${url.origin}${url.pathname}`).toBe(
-			`https://sales.apps.example.com/_n8n/auth/${appId}/session`,
+		expect(res.redirect).toHaveBeenCalledWith(
+			`https://sales.apps.example.com/_n8n/auth/${appId}/session?flow=${flow}`,
 		);
 
-		const result = await finish(service, app, code, cookies);
-		expect(result.returnPath).toBe('/orders');
-		expect(service.verifySession(app, result.session)).toMatchObject({
+		const result = await pickUp(service, app, flow, cookies);
+		expect(result?.returnPath).toBe('/orders');
+		expect(service.verifySession(app, 'published', result!.session)).toMatchObject({
 			kind: 'external',
 			id: expect.stringMatching(/^oidc:[0-9a-f]{31}$/),
 			email: 'ada@example.com',
@@ -176,15 +186,43 @@ describe('AppOidcLoginService', () => {
 			firstName: 'Ada',
 			lastName: null,
 		});
-		expect(service.verifySession({ ...app, id: 'other' }, result.session)).toBeUndefined();
+		expect(service.verifySession(app, 'preview', result!.session)).toBeUndefined();
 		expect(
-			service.verifySession(oidcApp({ clientId: 'other-client' }), result.session),
+			service.verifySession({ ...app, id: 'other' }, 'published', result!.session),
 		).toBeUndefined();
+		expect(
+			service.verifySession(oidcApp({ clientId: 'other-client' }), 'published', result!.session),
+		).toBeUndefined();
+	});
+
+	it('leaves the result of a pop-up for the polling page', async () => {
+		const { service, app } = setup(oidcApp({ previewWithN8n: false }));
+		const { flow, cookies } = await start(service, app, { host: 'preview', display: 'popup' });
+
+		await expect(pickUp(service, app, flow, cookies, 'preview')).resolves.toBeUndefined();
+		const res = await providerCallback(service);
+		expect(res.send).toHaveBeenCalledWith(expect.stringContaining('window.close()'));
+
+		const result = await pickUp(service, app, flow, cookies, 'preview');
+		expect(service.verifySession(app, 'preview', result!.session)).toMatchObject({
+			kind: 'external',
+		});
+	});
+
+	it('reports a refused pop-up sign-in to the polling page', async () => {
+		const { service, app } = setup(
+			oidcApp({ previewWithN8n: false, allowedEmailDomains: ['other.com'] }),
+		);
+		const { flow, cookies } = await start(service, app, { host: 'preview', display: 'popup' });
+
+		const res = await providerCallback(service);
+		expect(res.send).toHaveBeenCalledWith(expect.stringContaining('other.com'));
+		await expect(pickUp(service, app, flow, cookies, 'preview')).rejects.toThrow('other.com');
 	});
 
 	it('refuses an unknown or reused state', async () => {
 		const { service, app } = setup();
-		await begin(service, app);
+		await start(service, app);
 		await providerCallback(service);
 
 		await expect(providerCallback(service)).rejects.toThrow('expired or is invalid');
@@ -193,33 +231,40 @@ describe('AppOidcLoginService', () => {
 
 	it('refuses the callback when the provider config changed after sign-in started', async () => {
 		const { service, app, apps } = setup();
-		await begin(service, app);
+		await start(service, app);
 		apps.findById.mockResolvedValue(oidcApp({ clientId: 'new-client' }));
 
 		await expect(providerCallback(service)).rejects.toThrow('expired or is invalid');
 		expect(client.authorizationCodeGrant).not.toHaveBeenCalled();
 	});
 
-	it('refuses a handoff in a browser that did not start the sign-in', async () => {
+	it('refuses a preview flow when previews use n8n', async () => {
 		const { service, app } = setup();
-		const cookies = await begin(service, app);
-		const { code } = await providerCallback(service);
+		await start(service, app, { host: 'preview' });
+
+		await expect(providerCallback(service)).rejects.toThrow('expired or is invalid');
+	});
+
+	it('refuses a pick-up in a browser that did not start the sign-in', async () => {
+		const { service, app } = setup();
+		const { flow, cookies } = await start(service, app);
+		await providerCallback(service);
 		const [name] = Object.keys(cookies);
 
-		await expect(finish(service, app, code, { [name]: 'other' })).rejects.toThrow(
+		await expect(pickUp(service, app, flow, { [name]: 'other' })).rejects.toThrow(
 			'in this browser',
 		);
 	});
 
-	it('refuses a reused code or a code for another app', async () => {
+	it('refuses a reused result or a result for another app', async () => {
 		const { service, app } = setup();
-		const cookies = await begin(service, app);
-		const { code } = await providerCallback(service);
+		const { flow, cookies } = await start(service, app);
+		await providerCallback(service);
 
-		await expect(finish(service, { ...app, id: 'other' }, code, cookies)).rejects.toThrow(
+		await expect(pickUp(service, { ...app, id: 'other' }, flow, cookies)).rejects.toThrow(
 			'expired or is invalid',
 		);
-		await expect(finish(service, app, code, cookies)).rejects.toThrow('expired or is invalid');
+		await expect(pickUp(service, app, flow, cookies)).resolves.toBeUndefined();
 	});
 
 	it.each([
@@ -227,17 +272,17 @@ describe('AppOidcLoginService', () => {
 		{ case: 'an unverified email', email: 'ada@example.com', verified: false },
 	])('refuses $case when domains are allowed', async ({ email, verified }) => {
 		const { service, app } = setup(oidcApp({ allowedEmailDomains: ['example.com'] }));
-		await begin(service, app);
+		await start(service, app);
 		claims({ email, email_verified: verified });
 
-		await expect(providerCallback(service)).rejects.toThrow("can't access this app");
+		await expect(providerCallback(service)).rejects.toThrow("can't open this app");
 	});
 
 	it('admits a verified email of an allowed domain', async () => {
 		const { service, app } = setup(oidcApp({ allowedEmailDomains: ['example.com'] }));
-		const cookies = await begin(service, app);
-		const { code } = await providerCallback(service);
+		const { flow, cookies } = await start(service, app);
+		await providerCallback(service);
 
-		await expect(finish(service, app, code, cookies)).resolves.toHaveProperty('session');
+		await expect(pickUp(service, app, flow, cookies)).resolves.toHaveProperty('session');
 	});
 });
