@@ -87,13 +87,13 @@ const targetOutputSchema = z.object({
 	// `.catch` so one malformed field can't void the whole row in `safeParse`.
 	expectationResults: expectationResultsSchema.optional().catch(undefined),
 	/** This row's own Agent scenario expectation verdicts, keyed `<scenario> ›
-	 *  <expectation>` (AGENT-1666). Unlike `expectationResults`, which repeats the
+	 *  <expectation>`. Unlike `expectationResults`, which repeats the
 	 *  case's verdicts on every row, each row carries only its scenario's. */
 	scenarioExpectationResults: expectationResultsSchema.optional().catch(undefined),
 	/** Agent runs: user messages sent across all sessions of the scenario. */
 	agentTurnCount: z.number().optional(),
 	/** The scenario is graded by its expectations, so its row is not a scored
-	 *  scenario unit (AGENT-1666). */
+	 *  scenario unit. */
 	expectationGraded: z.boolean().optional(),
 	/** Agent runs: the conversation the judge read (`TranscriptTurn[]`). */
 	agentTranscript: z.unknown().optional(),

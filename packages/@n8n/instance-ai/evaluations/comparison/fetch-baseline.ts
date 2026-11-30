@@ -60,9 +60,9 @@ const outputsSchema = z
 		// baselines captured before expectation persistence. `.catch` so a
 		// malformed field doesn't void the whole row.
 		expectationResults: expectationResultsSchema.optional().catch(undefined),
-		// Agent scenario expectations (AGENT-1666): each row carries only its own.
+		// Agent scenario expectations: each row carries only its own.
 		scenarioExpectationResults: expectationResultsSchema.optional().catch(undefined),
-		// Graded by its expectations: not a scenario unit (AGENT-1666).
+		// Graded by its expectations: not a scenario unit.
 		expectationGraded: z.boolean().optional(),
 	})
 	.passthrough();

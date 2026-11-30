@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Simulated user for multi-turn Agent runs (AGENT-1666). The workflow-build
+// Simulated user for multi-turn Agent runs. The workflow-build
 // proxy in this folder answers the builder's cards and plans; this one talks
 // to a running Agent, steered only by the session's goal. It never sees the
 // scenario's expectations, so it cannot leak them to the Agent.

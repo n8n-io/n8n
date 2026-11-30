@@ -5,7 +5,7 @@ import { computePassRatePerIter } from '../run/persist';
 import { getRunScoredCounts } from '../summary';
 import type { ExecutionScenario, WorkflowTestCase, WorkflowTestCaseResult } from '../types';
 
-// AGENT-1666: a scenario graded by expectations is not a scored unit itself.
+// A scenario graded by expectations is not a scored unit itself.
 // Its expectations are. The scenario row stays, for display and for rows that
 // never reached the judge (framework issues). A scenario without expectations
 // counts as before.

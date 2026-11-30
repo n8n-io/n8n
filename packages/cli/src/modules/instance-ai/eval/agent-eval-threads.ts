@@ -1,7 +1,7 @@
 import type { AgentMessage } from '@n8n/agents';
 
 // ---------------------------------------------------------------------------
-// Eval threads for multi-turn Agent runs (AGENT-1666).
+// Eval threads for multi-turn Agent runs.
 //
 // Memory is stripped from eval runs, so the Agent runtime keeps no history of
 // its own: the eval service keeps each thread's messages here and replays them

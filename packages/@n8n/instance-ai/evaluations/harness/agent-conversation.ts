@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Multi-turn Agent runs (AGENT-1666). A scenario with `userTurns` or
+// Multi-turn Agent runs. A scenario with `userTurns` or
 // `sessions` talks to the Agent through a simulated user, one eval thread
 // per session, all for the same simulated user (resource id). The server
 // keeps each thread (agent-execution.service.ts, `thread`).

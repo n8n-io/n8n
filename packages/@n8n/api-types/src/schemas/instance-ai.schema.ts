@@ -3417,7 +3417,7 @@ export class InstanceAiEvalAgentExecutionRequest extends Z.class({
 	 */
 	timeoutMs: z.number().int().min(30_000).max(3_600_000).optional(),
 	/**
-	 * Multi-turn runs (AGENT-1666). Omitted: one turn, as before. Set: the turn is
+	 * Multi-turn runs. Omitted: one turn, as before. Set: the turn is
 	 * part of an eval thread the server keeps between requests. A new `threadId`
 	 * opens a thread; a known one continues it. Every thread of one `resourceId`
 	 * (the simulated user) shares one generated world (seed + tool mocks).

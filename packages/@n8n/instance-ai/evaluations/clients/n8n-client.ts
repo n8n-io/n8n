@@ -1478,7 +1478,7 @@ export class N8nClient {
 		projectId: string,
 		scenarioHints?: string,
 		timeoutMs: number = 120_000,
-		/** A turn of a multi-turn run (AGENT-1666). Omitted: single-shot, as before. */
+		/** A turn of a multi-turn run. Omitted: single-shot, as before. */
 		thread?: InstanceAiEvalAgentThreadTurn,
 	): Promise<InstanceAiEvalAgentExecutionResult> {
 		const body: Pick<

@@ -1,7 +1,7 @@
 import { REASONING_FIRST_RULE } from '../utils/llm-judge';
 
 // Instructions for the expectations judge when it grades a running n8n Agent
-// (direct-mode agent runtime cases, AGENT-1666), not the builder. LLM
+// (direct-mode agent runtime cases), not the builder. LLM
 // instructions: measure changes with evals, not unit tests.
 export const AGENT_RUNTIME_EXPECTATIONS_VERIFY_PROMPT = `You are an expert evaluator for n8n Agents. A simulated user chatted with an n8n Agent: a deployed AI agent with its own instructions, tools, and model. This is a runtime test of that Agent. Nothing was built, and no workflow is expected. Your job is to judge a set of author-written expectations about how the Agent behaved.
 
