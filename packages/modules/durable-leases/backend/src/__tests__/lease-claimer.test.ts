@@ -17,6 +17,7 @@ describe('LeaseClaimer', () => {
 	const POLL_MS = 2000;
 	const BATCH = 2;
 	const FIRST_CLAIM_WAIT_MS = 5000;
+	const HANDOVER_SECONDS = 45;
 	const txCtx = { trx: 'transaction' } as unknown as OperationContext;
 
 	let leases: ReturnType<typeof mock<LeaseRepository>>;
@@ -53,6 +54,7 @@ describe('LeaseClaimer', () => {
 				backoffBaseSeconds: 5,
 				backoffMaxSeconds: 300,
 				renewSeconds: 5,
+				handoverSeconds: HANDOVER_SECONDS,
 			},
 			leases,
 			kinds,
@@ -249,6 +251,22 @@ describe('LeaseClaimer', () => {
 					{ key: 'a', fencingToken: 11, failedStartAttempts: 1, backoffSeconds: 5 },
 					{ key: 'b', fencingToken: 12, failedStartAttempts: 3, backoffSeconds: 20 },
 				],
+				txCtx,
+			);
+		});
+
+		it('passes the hand-over deadline from config in the claimable filter', async () => {
+			leases.lockClaimable.mockResolvedValue([row('a')]);
+
+			await startAndPoll();
+
+			expect(leases.existsClaimable).toHaveBeenCalledWith(
+				expect.objectContaining({ handoverSeconds: HANDOVER_SECONDS }),
+				{},
+			);
+			expect(leases.lockClaimable).toHaveBeenCalledWith(
+				expect.objectContaining({ handoverSeconds: HANDOVER_SECONDS }),
+				BATCH,
 				txCtx,
 			);
 		});
@@ -494,8 +512,8 @@ describe('LeaseClaimer', () => {
 			await claimHeld(['a', 'b']);
 			nowMs = 100;
 			leases.findHeldBySession.mockResolvedValue([
-				{ key: 'a', fencingToken: 11 },
-				{ key: 'b', fencingToken: 12 },
+				{ key: 'a', fencingToken: 11, revoked: false },
+				{ key: 'b', fencingToken: 12, revoked: false },
 			]);
 
 			await beat();
@@ -506,12 +524,22 @@ describe('LeaseClaimer', () => {
 		});
 
 		it.each([
-			{ change: 'is gone or moved to another session', rows: [{ key: 'b', fencingToken: 12 }] },
+			{
+				change: 'is gone or moved to another session',
+				rows: [{ key: 'b', fencingToken: 12, revoked: false }],
+			},
 			{
 				change: 'has another token',
 				rows: [
-					{ key: 'a', fencingToken: 99 },
-					{ key: 'b', fencingToken: 12 },
+					{ key: 'a', fencingToken: 99, revoked: false },
+					{ key: 'b', fencingToken: 12, revoked: false },
+				],
+			},
+			{
+				change: 'is revoked',
+				rows: [
+					{ key: 'a', fencingToken: 11, revoked: true },
+					{ key: 'b', fencingToken: 12, revoked: false },
 				],
 			},
 		])('aborts with lost a lease whose row $change', async ({ rows }) => {
@@ -537,7 +565,9 @@ describe('LeaseClaimer', () => {
 		it('skips a lease claimed while the read is in flight', async () => {
 			await claimHeld(['a']);
 			nowMs = 100;
-			let finishRead!: (rows: Array<{ key: string; fencingToken: number }>) => void;
+			let finishRead!: (
+				rows: Array<{ key: string; fencingToken: number; revoked: boolean }>,
+			) => void;
 			leases.findHeldBySession.mockImplementation(
 				async () => await new Promise((resolve) => (finishRead = resolve)),
 			);
@@ -547,7 +577,7 @@ describe('LeaseClaimer', () => {
 			leases.existsClaimable.mockResolvedValueOnce(true);
 			leases.lockClaimable.mockResolvedValueOnce([row('c')]);
 			await vi.advanceTimersByTimeAsync(POLL_MS);
-			finishRead([{ key: 'a', fencingToken: 11 }]);
+			finishRead([{ key: 'a', fencingToken: 11, revoked: false }]);
 			await vi.advanceTimersByTimeAsync(0);
 
 			expect(leaseOf('c').signal.aborted).toBe(false);
@@ -565,7 +595,7 @@ describe('LeaseClaimer', () => {
 				mostReading = Math.max(mostReading, reading);
 				await new Promise<void>((resolve) => finishReads.push(resolve));
 				reading--;
-				return [{ key: 'a', fencingToken: 11 }];
+				return [{ key: 'a', fencingToken: 11, revoked: false }];
 			});
 
 			await beat();
@@ -585,11 +615,13 @@ describe('LeaseClaimer', () => {
 		it('runs one more check with the latest session id when renewals arrive during a check', async () => {
 			await claimHeld(['a']);
 			nowMs = 100;
-			let finishRead!: (rows: Array<{ key: string; fencingToken: number }>) => void;
+			let finishRead!: (
+				rows: Array<{ key: string; fencingToken: number; revoked: boolean }>,
+			) => void;
 			leases.findHeldBySession.mockImplementationOnce(
 				async () => await new Promise((resolve) => (finishRead = resolve)),
 			);
-			leases.findHeldBySession.mockResolvedValue([{ key: 'a', fencingToken: 11 }]);
+			leases.findHeldBySession.mockResolvedValue([{ key: 'a', fencingToken: 11, revoked: false }]);
 
 			await beat('session-1');
 			await beat('session-2');
@@ -597,7 +629,7 @@ describe('LeaseClaimer', () => {
 
 			expect(leases.findHeldBySession).toHaveBeenCalledTimes(1);
 
-			finishRead([{ key: 'a', fencingToken: 11 }]);
+			finishRead([{ key: 'a', fencingToken: 11, revoked: false }]);
 			await vi.advanceTimersByTimeAsync(0);
 
 			expect(leases.findHeldBySession.mock.calls.map(([, sessionId]) => sessionId)).toEqual([

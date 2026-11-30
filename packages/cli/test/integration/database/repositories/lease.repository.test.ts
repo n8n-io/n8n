@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto';
 
 describe('LeaseRepository', () => {
 	const kind = 'test-kind';
+	const HANDOVER_SECONDS = 30;
 	let repository: LeaseRepository;
 	let isPostgres: boolean;
 	let ownSessionId: string;
@@ -61,6 +62,7 @@ describe('LeaseRepository', () => {
 		ownSessionId,
 		maxFailedStarts: null,
 		keysWithUnfinishedHolders: [],
+		handoverSeconds: HANDOVER_SECONDS,
 		...overrides,
 	});
 
@@ -236,6 +238,49 @@ describe('LeaseRepository', () => {
 			});
 
 			expect(rows).toEqual([{ key: 'a', data: { name: 'x', n: 1 }, failedStartAttempts: 3 }]);
+		});
+	});
+
+	describe('hand-over', () => {
+		const pastDeadline = () => new Date(Date.now() - (HANDOVER_SECONDS + 30) * 1000);
+
+		it('takes a revoked row of another live session once the revoke is older than the hand-over deadline', async () => {
+			const other = await insertSession();
+			await insertLease('a', { leaseSessionId: other, revokedAt: pastDeadline() });
+
+			await expect(repository.existsClaimable(filter(), {})).resolves.toBe(true);
+			expect(await claimableKeys()).toEqual(['a']);
+		});
+
+		it.each([
+			[
+				'a revoke younger than the hand-over deadline',
+				async () => ({
+					leaseSessionId: await insertSession(),
+					revokedAt: new Date(Date.now() - 1000),
+				}),
+			],
+			[
+				'a removed row',
+				async () => ({
+					leaseSessionId: await insertSession(),
+					revokedAt: pastDeadline(),
+					removedAt: pastDeadline(),
+				}),
+			],
+			[
+				'a row held by the own session',
+				async () => ({ leaseSessionId: ownSessionId, revokedAt: pastDeadline() }),
+			],
+			[
+				'an unrevoked row of another live session',
+				async () => ({ leaseSessionId: await insertSession(), revokedAt: null }),
+			],
+		])('skips %s', async (_name, overrides) => {
+			await insertLease('a', await overrides());
+
+			await expect(repository.existsClaimable(filter(), {})).resolves.toBe(false);
+			expect(await claimableKeys()).toEqual([]);
 		});
 	});
 
@@ -565,8 +610,24 @@ describe('LeaseRepository', () => {
 			const rows = await repository.findHeldBySession(kind, ownSessionId, {});
 
 			expect([...rows].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
-				{ key: 'a', fencingToken: 3 },
-				{ key: 'b', fencingToken: 4 },
+				{ key: 'a', fencingToken: 3, revoked: false },
+				{ key: 'b', fencingToken: 4, revoked: false },
+			]);
+		});
+
+		it('reports which held rows are revoked', async () => {
+			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 3 });
+			await insertLease('b', {
+				leaseSessionId: ownSessionId,
+				fencingToken: 4,
+				revokedAt: new Date(Date.now() - 1000),
+			});
+
+			const rows = await repository.findHeldBySession(kind, ownSessionId, {});
+
+			expect([...rows].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
+				{ key: 'a', fencingToken: 3, revoked: false },
+				{ key: 'b', fencingToken: 4, revoked: true },
 			]);
 		});
 	});
@@ -996,6 +1057,15 @@ describe('LeaseRepository', () => {
 		it.each([-1, 1.5, Number.NaN])('rejects maxFailedStarts %s', async (maxFailedStarts) => {
 			await expect(
 				async () => await repository.existsClaimable(filter({ maxFailedStarts }), {}),
+			).rejects.toThrow(UnexpectedError);
+		});
+
+		it.each([-1, 1.5, Number.NaN])('rejects handoverSeconds %s', async (handoverSeconds) => {
+			await expect(
+				async () => await repository.existsClaimable(filter({ handoverSeconds }), {}),
+			).rejects.toThrow(UnexpectedError);
+			await expect(
+				async () => await repository.lockClaimable(filter({ handoverSeconds }), 1, {}),
 			).rejects.toThrow(UnexpectedError);
 		});
 
