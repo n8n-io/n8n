@@ -369,7 +369,7 @@ describe('GlobalConfig', () => {
 		},
 		instanceAi: {
 			workflowSuggestionsEnabled: true,
-			assistantAgentEnabled: false,
+			assistantAgentEnabled: true,
 			model: 'anthropic/claude-opus-5-5',
 			modelUrl: '',
 			modelRequestLabels: false,
