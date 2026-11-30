@@ -12,6 +12,7 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 	private initialized = false;
 
 	private leasesHeld!: promClient.Gauge<'kind'>;
+	private leasesReady!: promClient.Gauge<'kind'>;
 	private sessionsLive!: promClient.Gauge<'kind'>;
 	private claims!: promClient.Counter<'kind'>;
 	private sessionsLost!: promClient.Counter<'kind'>;
@@ -43,6 +44,12 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 			labelNames: ['kind'],
 		});
 
+		this.leasesReady = new promClient.Gauge({
+			name: `${prefix}leases_ready`,
+			help: 'Number of leases of a kind that this instance holds and that are ready.',
+			labelNames: ['kind'],
+		});
+
 		this.sessionsLive = new promClient.Gauge({
 			name: `${prefix}lease_sessions_live`,
 			help: 'Number of unexpired lease sessions of a kind, as read after the last successful renewal of this instance. Cluster-wide view for the kind; aggregate with max, not sum.',
@@ -67,6 +74,11 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 	setLeasesHeld(kind: string, count: number): void {
 		if (!this.initialized) return;
 		this.leasesHeld.set({ kind }, count);
+	}
+
+	setLeasesReady(kind: string, count: number): void {
+		if (!this.initialized) return;
+		this.leasesReady.set({ kind }, count);
 	}
 
 	setLiveSessions(kind: string, count: number): void {

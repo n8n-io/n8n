@@ -58,6 +58,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 	// Leases not yet ended; `heldLeasesByKey` keeps an aborted lease until its holder returns.
 	private heldCount = 0;
 
+	private readyCount = 0;
+
 	private polling = false;
 
 	private checkingHeldLeases = false;
@@ -237,6 +239,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) {
 			// Every round writes the gauge, because the host drops writes until its metrics start.
 			metrics.setLeasesHeld(kind, this.heldCount);
+			metrics.setLeasesReady(kind, this.readyCount);
 			return false;
 		}
 
@@ -272,6 +275,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		if (this.stopped || session.currentSessionId !== sessionId) return false;
 		for (const { row, fencingToken } of claimed) this.startHolder(row, fencingToken, sessionId);
 		metrics.setLeasesHeld(kind, this.heldCount);
+		metrics.setLeasesReady(kind, this.readyCount);
 		return claimed.length === config.claimBatch;
 	}
 
@@ -300,7 +304,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 				return session.currentSessionId === leaseSessionId ? session.remainingMs : undefined;
 			},
 			fenceBound: this.deps.fenceBound,
-			onEnded: () => this.leaseEnded(),
+			onEnded: () => this.leaseEnded(lease),
+			onReady: () => this.leaseReady(),
 		});
 		this.heldLeasesByKey.set(lease.key, lease);
 		this.keysWithUnfinishedHolders.add(lease.key);
@@ -327,8 +332,16 @@ export class LeaseClaimer implements LeaseSessionListener {
 		this.keysWithUnfinishedHolders.delete(lease.key);
 	}
 
-	private leaseEnded(): void {
+	private leaseReady(): void {
+		this.readyCount++;
+		this.deps.metrics.setLeasesReady(this.deps.kind, this.readyCount);
+	}
+
+	private leaseEnded(lease: HeldLease): void {
 		this.heldCount--;
 		this.deps.metrics.setLeasesHeld(this.deps.kind, this.heldCount);
+		if (!lease.isReady) return;
+		this.readyCount--;
+		this.deps.metrics.setLeasesReady(this.deps.kind, this.readyCount);
 	}
 }

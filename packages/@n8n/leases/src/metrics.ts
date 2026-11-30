@@ -3,6 +3,7 @@ export interface LeaseMetrics {
 	/** False while the host records nothing, so the provider can skip work that only feeds the metrics. */
 	readonly recording: boolean;
 	setLeasesHeld(kind: string, count: number): void;
+	setLeasesReady(kind: string, count: number): void;
 	setLiveSessions(kind: string, count: number): void;
 	recordClaims(kind: string, count: number): void;
 	recordSessionLost(kind: string): void;

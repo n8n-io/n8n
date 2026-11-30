@@ -4,6 +4,7 @@ import type { LeaseMetrics } from '@n8n/leases';
 const noOpLeaseMetrics: LeaseMetrics = {
 	recording: false,
 	setLeasesHeld: () => {},
+	setLeasesReady: () => {},
 	setLiveSessions: () => {},
 	recordClaims: () => {},
 	recordSessionLost: () => {},
