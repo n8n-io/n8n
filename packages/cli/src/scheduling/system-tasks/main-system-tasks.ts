@@ -3,6 +3,7 @@ import type { SystemTaskClass } from '@n8n/decorators';
 
 import { IdempotencyKeyCleanupTask } from '@/public-api/idempotency-key-cleanup.task';
 import { ActivityPruningTask } from '@/services/pruning/activity-pruning.task';
+import { TriggerEventKeyPruningTask } from '@/services/pruning/trigger-event-key-pruning.task';
 import { isTrimmingEnabled } from '@/services/pruning/workflow-history-compaction.utils';
 
 /**
@@ -26,6 +27,7 @@ export async function mainSystemTasks(globalConfig: GlobalConfig): Promise<Syste
 		WorkflowHistoryPruningTask,
 		PendingAuthorizationCleanupTask,
 		IdempotencyKeyCleanupTask,
+		TriggerEventKeyPruningTask,
 	];
 
 	if (isTrimmingEnabled(globalConfig.workflowHistory, globalConfig.workflowHistoryCompaction)) {
