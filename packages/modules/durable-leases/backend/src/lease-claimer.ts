@@ -50,12 +50,19 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private pollInFlight: Promise<void> | undefined;
 
+	private claimNotBefore = 0;
+
 	constructor(private readonly deps: LeaseClaimerDeps) {}
 
 	onSessionStarted(_sessionId: string): void {
+		this.claimNotBefore = this.deps.clock.monotonicMs() + this.deps.config.renewSeconds * 1000;
 		if (this.stopped || this.polling) return;
 		this.polling = true;
 		this.schedulePoll();
+	}
+
+	onSessionLost(_sessionId: string): void {
+		for (const lease of this.heldLeasesByKey.values()) lease.abort('lost');
 	}
 
 	async stop(): Promise<void> {
@@ -93,6 +100,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		const { kind, config, leases, kinds, sessions, txRunner, session } = this.deps;
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
+		if (this.deps.clock.monotonicMs() < this.claimNotBefore) return false;
 
 		const filter = this.claimableFilter(sessionId);
 		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) return false;
