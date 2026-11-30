@@ -606,6 +606,51 @@ describe('CustomModelEndpoint', () => {
 			).not.toContain(key);
 		});
 
+		it('lets Extra Body win over the field it maps', async () => {
+			await run({
+				...RESPONSES,
+				options: { temperature: 0.9 },
+				extraBody: '{"temperature":0.2}',
+			});
+
+			expect(sentResponsesBody().temperature).toBe(0.2);
+		});
+
+		it('joins the text parts with nothing between them', async () => {
+			responsesPost.mockResolvedValue(
+				responsesAnswer({
+					output: [
+						{
+							type: 'message',
+							content: [
+								{ type: 'output_text', text: 'half a ' },
+								{ type: 'output_text', text: 'sentence' },
+							],
+						},
+					],
+				}),
+			);
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json.text).toBe('half a sentence');
+		});
+
+		it.each([null, undefined])('refuses to send %s in Input as the word itself', async (input) => {
+			await expect(run({ ...RESPONSES, input })).rejects.toThrow('no input to send');
+			expect(responsesPost).not.toHaveBeenCalled();
+		});
+
+		// The gateway billed for the attempt whatever it then stated
+		it('counts the tokens of an answer the gateway states it did not finish', async () => {
+			responsesPost.mockResolvedValue(
+				responsesAnswer({ status: 'failed', error: { message: 'upstream is down' } }),
+			);
+
+			await expect(run(RESPONSES)).rejects.toThrow('upstream is down');
+			expect(accumulateTokenUsage).toHaveBeenCalledWith(expect.anything(), 11, 7);
+		});
+
 		it('merges Extra Body into the Responses request', async () => {
 			await run({ ...RESPONSES, extraBody: '{"tools":[]}' });
 
@@ -675,6 +720,20 @@ describe('CustomModelEndpoint', () => {
 		create.mockResolvedValue({ error });
 
 		await expect(run()).rejects.toThrow(expected);
+	});
+
+	// Chat Completions sends no status, so naming one would send the user looking for it
+	it.each([
+		['stated none', undefined],
+		['stated one that is not text', 500],
+	])('names no status when the gateway %s', async (_case, status) => {
+		create.mockResolvedValue({ error: 'model not found', status });
+
+		const failure = await run().catch((error: NodeOperationError) => error);
+
+		expect((failure as NodeOperationError).description).toBe(
+			'The gateway answered with an error in place of an answer.',
+		);
 	});
 
 	it('carries a Chat Completions refusal beside the text', async () => {
@@ -821,6 +880,11 @@ describe('CustomModelEndpoint, through the real transport', () => {
 		[
 			'a message with no content',
 			{ object: 'response', output: [{ type: 'message', content: null }] },
+		],
+		['an output item that is not an object', { object: 'response', output: [null] }],
+		[
+			'a content part that is not an object',
+			{ object: 'response', output: [{ type: 'message', content: [null] }] },
 		],
 	])('refuses a 200 carrying %s', async (_case, body) => {
 		gateway.reply = servingResponses(body);

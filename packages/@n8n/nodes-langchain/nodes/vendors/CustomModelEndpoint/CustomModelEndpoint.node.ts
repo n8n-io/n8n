@@ -93,20 +93,27 @@ function failOnStatedFailure(ctx: IExecuteFunctions, itemIndex: number, answer: 
 	if (!isRecord(answer)) return;
 	if (!answer.error && answer.status !== 'failed') return;
 
-	const status = redactSecrets(String(answer.status ?? 'failed'));
+	// Chat Completions carries no status at all, so quote one only when the body sent it
+	const description =
+		typeof answer.status === 'string'
+			? `The gateway answered with status "${redactSecrets(answer.status)}".`
+			: 'The gateway answered with an error in place of an answer.';
+
 	throw new NodeOperationError(
 		ctx.getNode(),
 		statedReason(answer.error) ?? 'The gateway did not finish the answer',
-		{ itemIndex, description: `The gateway answered with status "${status}".` },
+		{ itemIndex, description },
 	);
 }
 
-/** What the node can read: a list of output items, with the content of a message readable too. */
+/** What the node can read: a list of output items, each one an object, and readable message content. */
 function isResponse(value: unknown): value is OpenAiResponse {
 	if (!isRecord(value) || !Array.isArray(value.output)) return false;
 
 	return value.output.every(
-		(item) => !isRecord(item) || item.type !== 'message' || Array.isArray(item.content),
+		(item) =>
+			isRecord(item) &&
+			(item.type !== 'message' || (Array.isArray(item.content) && item.content.every(isRecord))),
 	);
 }
 
