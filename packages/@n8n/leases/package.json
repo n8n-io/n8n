@@ -19,6 +19,9 @@
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "dependencies": {
+    "@n8n/errors": "workspace:*"
+  },
   "files": [
     "dist/**/*"
   ],

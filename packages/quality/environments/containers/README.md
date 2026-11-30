@@ -24,6 +24,10 @@ pnpm stack --queue
 # Multi-main cluster
 pnpm stack --mains 2 --workers 1
 
+# Engine v2 in its own container, or one container per engine role
+pnpm stack --engine
+pnpm stack --split-engine-roles
+
 # Cloud plan simulation
 pnpm stack --plan starter
 
@@ -159,6 +163,14 @@ The stack treats `/var/run` and `/run` as the same path. Use resolved paths for 
 Set `platform` to select a Docker image platform, such as `linux/arm64`.
 Set `image` to a platform-specific tag or digest that is available on the Docker daemon.
 The stack does not pull the image when `platform` is set, because that pull can change a tag that other stacks use.
+
+Set `entrypoint` and `command` to override the image `ENTRYPOINT` and `CMD`.
+Worker and webhook containers append their subcommand (`worker`, `webhook`) to `command`.
+
+Set `memoryBytes` and `memorySwapBytes` to enforce exact byte limits on `HostConfig.Memory` and `HostConfig.MemorySwap`.
+`memoryBytes` overrides `resourceQuota.memory` (in GiB).
+To disable swap, set `memorySwapBytes` equal to `memoryBytes`, or to the byte equivalent of `resourceQuota.memory` (`Math.ceil(resourceQuota.memory * 1024 ** 3)`).
+Set `memorySwapBytes` to `-1` for unlimited swap.
 
 ```typescript
 test.use({
@@ -425,6 +437,7 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 |---------|--------|-------------|
 | `postgres` | - | PostgreSQL database (version from `postgres-versions.json`) |
 | `redis` | - | Redis for queue mode |
+| `redisCluster` | ✓ | 3-node Redis Cluster for queue mode (`QUEUE_BULL_REDIS_CLUSTER_NODES`) |
 | `mailpit` | ✓ | Email testing (SMTP + UI) |
 | `gitea` | ✓ | Git server for source control |
 | `keycloak` | ✓ | OIDC/SSO provider |
@@ -434,9 +447,10 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 | `tracing` | ✓ | Jaeger for distributed tracing |
 | `kafka` | ✓ | Kafka broker for message queue testing |
 | `localstack` | ✓ | AWS emulator for Secrets Manager and S3 |
+| `azurite` | ✓ | Azure Blob Storage emulator (Azurite) |
 | `proxy` | - | HTTP proxy (MockServer) |
 | `taskRunner` | - | External task runner |
-| `engineTaskRunner` | - | External task runner for the engine container (auto-starts with `engine: 'container'`) |
+| `engineTaskRunner` | - | External task runner for the engine container, or the `step-worker` container with `splitEngineRoles` (auto-starts with `engine: 'container'`) |
 | `loadBalancer` | - | Caddy for multi-main, webhook processors, or a path prefix |
 | `cloudflared` | - | Cloudflare Tunnel for public webhook URLs |
 | `litellm` | - | OpenAI-compatible AI gateway (LiteLLM) with four logins |
