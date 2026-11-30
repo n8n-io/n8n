@@ -716,6 +716,52 @@ describe('applyOperations', () => {
 			expect(b).not.toHaveProperty('notes');
 		});
 
+		test('clears notesInFlow with the notes when notesInFlow is omitted', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].notes = 'old note';
+			wf.nodes[1].notesInFlow = true;
+			const result = applyOperations(wf, [{ type: 'setNodeNotes', nodeName: 'B', notes: '' }]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const b = result.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(b).not.toHaveProperty('notes');
+			expect(b).not.toHaveProperty('notesInFlow');
+		});
+
+		test('keeps an explicit notesInFlow when clearing notes', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].notes = 'old note';
+			wf.nodes[1].notesInFlow = true;
+			const result = applyOperations(wf, [
+				{ type: 'setNodeNotes', nodeName: 'B', notes: '', notesInFlow: false },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const b = result.workflow.nodes.find((n) => n.name === 'B')!;
+			expect(b).not.toHaveProperty('notes');
+			expect(b.notesInFlow).toBe(false);
+		});
+
+		test('rejects a sticky note and points to its content parameter', () => {
+			const wf = baseWorkflow();
+			wf.nodes.push(
+				makeNode({
+					id: 's',
+					name: 'Sticky',
+					type: 'n8n-nodes-base.stickyNote',
+					parameters: { content: 'hello' },
+				}),
+			);
+			const result = applyOperations(wf, [
+				{ type: 'setNodeNotes', nodeName: 'Sticky', notes: 'x' },
+			]);
+			expect(result.success).toBe(false);
+			if (result.success) return;
+			expect(result.opIndex).toBe(0);
+			expect(result.error).toContain('sticky note');
+			expect(result.error).toContain('"content" parameter');
+		});
+
 		test('toggles notesInFlow and leaves notes unchanged', () => {
 			const wf = baseWorkflow();
 			wf.nodes[1].notes = 'keep me';
@@ -796,6 +842,19 @@ describe('applyOperations', () => {
 			const c = result.workflow.nodes.find((n) => n.name === 'C')!;
 			expect(c.notes).toBe('new node note');
 			expect(c.notesInFlow).toBe(true);
+		});
+
+		test('omits empty notes on a new node', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{
+					type: 'addNode',
+					node: { name: 'C', type: 'n8n-nodes-base.set', typeVersion: 1, notes: '' },
+				},
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			const c = result.workflow.nodes.find((n) => n.name === 'C')!;
+			expect(c).not.toHaveProperty('notes');
 		});
 	});
 

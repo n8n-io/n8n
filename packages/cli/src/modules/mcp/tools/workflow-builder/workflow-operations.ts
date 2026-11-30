@@ -14,6 +14,7 @@ import {
 	GROUP_DESCRIPTION_MAX_LENGTH,
 	isSafeObjectProperty,
 	NodeConnectionTypes,
+	STICKY_NODE_TYPE,
 } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 import { z } from 'zod';
@@ -121,8 +122,10 @@ export const workflowSettingsInputSchema = workflowSettingsObjectSchema.refine(
 	{ message: 'settings must specify at least one field' },
 );
 
+// Each member is strict, so a field that belongs to a different operation
+// fails the call instead of being stripped and silently ignored.
 export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
-	z.object({
+	z.strictObject({
 		type: z.literal('updateNodeParameters'),
 		nodeName: z.string().describe('Name of the existing node to update.'),
 		parameters: z
@@ -135,7 +138,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 				'If true, replace the node parameters entirely with `parameters`. If false or omitted, deep-merge `parameters` into the existing parameters.',
 			),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('setNodeParameter'),
 		nodeName: z.string().describe('Name of the existing node to update.'),
 		path: z
@@ -149,7 +152,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 			.refine((v) => v !== undefined, { message: 'value is required' })
 			.describe('Value to set at the path. Any defined JSON value.'),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('addNode'),
 		node: z
 			.object({
@@ -166,7 +169,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 			})
 			.describe('The node to add to the workflow.'),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('removeNode'),
 		nodeName: z
 			.string()
@@ -174,12 +177,12 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 				'Name of the node to remove. All inbound and outbound connections are removed, including any sub-node attachments (LLM models, memory, tools) — the sub-nodes themselves remain in the workflow but become disconnected and will not be re-attached automatically. To modify a node, use updateNodeParameters or setNodeParameter instead.',
 			),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('renameNode'),
 		oldName: z.string(),
 		newName: z.string().describe('New unique node name.'),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('addConnection'),
 		source: z.string().describe('Name of the source node.'),
 		target: z.string().describe('Name of the target node.'),
@@ -202,7 +205,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 			.optional()
 			.describe('Connection type, e.g. "main" or "ai_languageModel". Default "main".'),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('removeConnection'),
 		source: z.string(),
 		target: z.string(),
@@ -210,7 +213,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 		targetIndex: z.number().int().nonnegative().optional(),
 		connectionType: z.string().optional(),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('setNodeCredential'),
 		nodeName: z.string(),
 		credentialKey: z
@@ -219,19 +222,19 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 		credentialId: z.string(),
 		credentialName: z.string(),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('setNodePosition'),
 		nodeName: z.string(),
 		position: positionSchema(),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('setNodeDisabled'),
 		nodeName: z.string(),
 		disabled: z.boolean(),
 	}),
 	// "At least one of notes / notesInFlow" is enforced at apply time — see
 	// updateNodeGroup for why a cross-field `.refine()` cannot live here.
-	z.object({
+	z.strictObject({
 		type: z.literal('setNodeNotes'),
 		nodeName: z.string().describe('Name of the existing node to update.'),
 		notes: z
@@ -247,7 +250,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 				'If true, show the note as a subtitle under the node on the canvas. Omit to leave unchanged.',
 			),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('setNodeSettings'),
 		nodeName: z.string().describe('Name of the existing node to update.'),
 		settings: z
@@ -283,18 +286,18 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 				'Node-level execution settings. Only the keys you include are written; omitted keys are left unchanged.',
 			),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('setWorkflowMetadata'),
 		name: z.string().max(128).optional(),
 		description: z.string().max(255).optional(),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('setWorkflowSettings'),
 		settings: workflowSettingsInputSchema.describe(
 			'Workflow-level settings to update. Only the keys you include are written; omitted keys are left unchanged.',
 		),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('addTags'),
 		names: z
 			.array(z.string().trim().min(1).max(24))
@@ -302,7 +305,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 			.max(50)
 			.describe('Tag names to attach. Unknown names are auto-created. Idempotent.'),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('removeTags'),
 		names: z
 			.array(z.string().trim().min(1).max(24))
@@ -310,7 +313,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 			.max(50)
 			.describe('Tag names to detach from the workflow. Unknown names are ignored.'),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('setNodeGroups'),
 		nodeGroups: z
 			.array(
@@ -334,7 +337,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 				'Replaces the workflow node groups entirely. Pass [] to remove all groups. Each nodeName must reference an existing node, and every group must form a valid, connected, trigger-free section of the graph (validated on save).',
 			),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('addNodeGroup'),
 		name: z.string().trim().min(1).describe('Name for the new group. Must be unique.'),
 		nodeNames: z
@@ -353,7 +356,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 			),
 		id: z.string().trim().min(1).optional().describe('Group id. Generated if omitted.'),
 	}),
-	z.object({
+	z.strictObject({
 		type: z.literal('removeNodeGroup'),
 		groupName: z
 			.string()
@@ -364,7 +367,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 	// "At least one of newName / nodeNames / description" is enforced at apply
 	// time — zod v3 discriminated unions only accept plain object members, so a
 	// cross-field `.refine()` cannot live on this schema.
-	z.object({
+	z.strictObject({
 		type: z.literal('updateNodeGroup'),
 		groupName: z.string().trim().min(1).describe('Name of the existing group to update.'),
 		newName: z.string().trim().min(1).optional().describe('New unique group name.'),
@@ -853,7 +856,7 @@ const handleAddNode: OpHandler<'addNode'> = (op, ctx) => {
 		node.disabled = op.node.disabled;
 	}
 
-	if (op.node.notes !== undefined) {
+	if (op.node.notes !== undefined && op.node.notes !== '') {
 		node.notes = op.node.notes;
 	}
 
@@ -1032,10 +1035,18 @@ const handleSetNodeNotes: OpHandler<'setNodeNotes'> = (op, ctx) => {
 		return `node '${op.nodeName}' not found`;
 	}
 
+	// Sticky notes show their "content" parameter and have no notes panel.
+	if (node.type === STICKY_NODE_TYPE) {
+		return `node '${op.nodeName}' is a sticky note; set its "content" parameter with updateNodeParameters or setNodeParameter instead`;
+	}
+
 	if (op.notes !== undefined) {
 		// An empty string clears the note, so the node matches one that never had a note.
 		if (op.notes === '') {
 			delete node.notes;
+			if (op.notesInFlow === undefined) {
+				delete node.notesInFlow;
+			}
 		} else {
 			node.notes = op.notes;
 		}

@@ -1638,6 +1638,30 @@ describe('update-workflow MCP tool', () => {
 			expect(updateMock).not.toHaveBeenCalled();
 		});
 
+		test.each([
+			[
+				'addNode',
+				{
+					type: 'addNode',
+					node: { name: 'C', type: 'n8n-nodes-base.set', typeVersion: 1 },
+					notes: 'misplaced',
+					notesInFlow: true,
+				},
+			],
+			[
+				'updateNodeParameters',
+				{ type: 'updateNodeParameters', nodeName: 'B', parameters: { url: 'x' }, notes: 'n' },
+			],
+		])('rejects notes passed on %s instead of dropping them', async (_, operation) => {
+			const result = await callHandler({ workflowId: 'wf-1', operations: [operation] });
+
+			const response = parseResult(result);
+			expect(result.isError).toBe(true);
+			expect(response.error).toContain('operation 0');
+			expect(response.error).toContain('notes');
+			expect(updateMock).not.toHaveBeenCalled();
+		});
+
 		test('returns success when post-save side effect fails but DB write committed', async () => {
 			// workflowService.update succeeds, but telemetry throws afterwards —
 			// mimics an `workflow.afterUpdate` hook or reactivate step that explodes
