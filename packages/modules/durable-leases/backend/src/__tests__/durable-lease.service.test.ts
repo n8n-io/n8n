@@ -31,6 +31,7 @@ describe('DurableLeaseService', () => {
 		backoffBaseSeconds: 5,
 		backoffMaxSeconds: 300,
 		syncLockSeconds: 30,
+		handoverSeconds: 30,
 	};
 	const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -192,6 +193,11 @@ describe('DurableLeaseService', () => {
 			{ backoffBaseSeconds: 301, backoffMaxSeconds: 300 },
 			'N8N_LEASES_BACKOFF_BASE_SECONDS',
 		],
+		[
+			'a hand-over equal to the renewal interval',
+			{ handoverSeconds: 5, renewSeconds: 5 },
+			'N8N_LEASES_HANDOVER_SECONDS',
+		],
 	])('refuses to build with %s and names the setting', (_name, timings, envName) => {
 		expect(() => build(timings)).toThrow(UserError);
 		expect(() => build(timings)).toThrow(envName);
@@ -211,6 +217,8 @@ describe('DurableLeaseService', () => {
 			'a backoff base equal to the backoff maximum',
 			{ backoffBaseSeconds: 300, backoffMaxSeconds: 300 },
 		],
+		['a hand-over above the renewal interval', { handoverSeconds: 6, renewSeconds: 5 }],
+		['the default hand-over and renewal', { handoverSeconds: 30, renewSeconds: 5 }],
 	])('builds with %s', (_name, timings) => {
 		expect(() => build(timings)).not.toThrow();
 	});
