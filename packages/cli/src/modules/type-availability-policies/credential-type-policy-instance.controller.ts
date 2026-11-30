@@ -3,9 +3,11 @@ import {
 	PutCredentialTypeInstancePolicyDto,
 	ReplaceAttachmentsDto,
 	SetInstanceTypeAccessDto,
+	TypeProjectAccessQueryDto,
 	UpdateCredentialTypePolicyDocumentDto,
 	type CredentialTypeUsageResponse,
 	type InstanceTypeAccessResponse,
+	type TypeProjectAccessResponse,
 } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -19,6 +21,7 @@ import {
 	Patch,
 	Post,
 	Put,
+	Query,
 	RestController,
 } from '@n8n/decorators';
 import type { Response } from 'express';
@@ -67,6 +70,17 @@ export class CredentialTypePolicyInstanceController {
 			CREDENTIAL_TYPES_KIND,
 			Object.keys(this.credentialTypes.getKnownTypes()),
 		);
+	}
+
+	@Get('/project-access')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('credentialTypePolicy:manage')
+	async getTeamProjectAccess(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Query query: TypeProjectAccessQueryDto,
+	): Promise<TypeProjectAccessResponse> {
+		return await this.service.getTeamProjectAccess(CREDENTIAL_TYPES_KIND, query.name);
 	}
 
 	@Get('/usage')

@@ -3,9 +3,11 @@ import {
 	PutInstancePolicyDto,
 	ReplaceAttachmentsDto,
 	SetInstanceTypeAccessDto,
+	TypeProjectAccessQueryDto,
 	UpdatePolicyDocumentDto,
 	type InstanceTypeAccessResponse,
 	type NodeTypeUsageResponse,
+	type TypeProjectAccessResponse,
 } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -19,6 +21,7 @@ import {
 	Patch,
 	Post,
 	Put,
+	Query,
 	RestController,
 } from '@n8n/decorators';
 import type { Response } from 'express';
@@ -70,6 +73,17 @@ export class TypeAvailabilityPolicyInstanceController {
 			Object.keys(this.nodeTypes.getKnownTypes()),
 			await this.listedNodeTypes.filter(),
 		);
+	}
+
+	@Get('/project-access')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('nodeTypePolicy:manage')
+	async getTeamProjectAccess(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Query query: TypeProjectAccessQueryDto,
+	): Promise<TypeProjectAccessResponse> {
+		return await this.service.getTeamProjectAccess(NODE_TYPES_KIND, query.name);
 	}
 
 	@Patch('/instance/access')
