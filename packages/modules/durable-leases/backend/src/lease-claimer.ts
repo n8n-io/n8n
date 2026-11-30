@@ -27,7 +27,10 @@ export interface LeaseClaimerDeps {
 		| 'claimBatch'
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
+		| 'renewSeconds'
+		| 'renewJitterRatio'
 		| 'handoverSeconds'
+		| 'marginSeconds'
 	>;
 	leases: LeaseRepository;
 	kinds: LeaseKindRepository;
@@ -56,9 +59,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private pollInFlight: Promise<void> | undefined;
 
+	private lastSuccessfulCheckStartMs = 0;
+
 	constructor(private readonly deps: LeaseClaimerDeps) {}
 
 	onSessionStarted(_sessionId: string): void {
+		this.lastSuccessfulCheckStartMs = this.deps.clock.monotonicMs();
 		if (this.stopped || this.polling) return;
 		this.polling = true;
 		this.schedulePoll();
@@ -81,7 +87,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	onSessionLost(_sessionId: string): void {
-		for (const lease of this.heldLeasesByKey.values()) lease.abort('lost');
+		this.abortAllLost();
 	}
 
 	async stop(): Promise<void> {
@@ -100,10 +106,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 		try {
 			rows = await leases.fetchHeldKeysAndTokens(kind, sessionId, {});
 		} catch (error) {
-			// A failed read aborts nothing; the next renewal checks again.
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
+			if (clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs())
+				this.abortAllLost();
 			return;
 		}
+		this.lastSuccessfulCheckStartMs = readStartedMs;
 		const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 		for (const lease of this.heldLeasesByKey.values()) {
 			// The read can miss a lease claimed after it started, so a missing row does not prove that the lease is lost.
@@ -111,6 +119,15 @@ export class LeaseClaimer implements LeaseSessionListener {
 			const row = rowsByKey.get(lease.key);
 			if (row?.fencingToken !== lease.fencingToken || row.revoked) lease.abort('lost');
 		}
+	}
+
+	private failSafeMs(): number {
+		const { handoverSeconds, renewSeconds, renewJitterRatio, marginSeconds } = this.deps.config;
+		return (handoverSeconds - (renewSeconds * (1 + renewJitterRatio) + marginSeconds)) * 1000;
+	}
+
+	private abortAllLost(): void {
+		for (const lease of this.heldLeasesByKey.values()) lease.abort('lost');
 	}
 
 	private schedulePoll(): void {
