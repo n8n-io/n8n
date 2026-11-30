@@ -7,7 +7,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
-import { DataSource, In, Not, type EntityManager } from '@n8n/typeorm';
+import { DataSource, In, Not, type EntityManager, type FindOptionsWhere } from '@n8n/typeorm';
 
 import {
 	AgentKnowledgeDependency,
@@ -15,6 +15,11 @@ import {
 	KnowledgeFile,
 	SharedKnowledgeCollection,
 } from '../entities';
+import {
+	separateDatabaseContent,
+	type KnowledgeFileStorageReference,
+} from '../files/knowledge-file-store';
+import { KnowledgeCollectionFileRepository } from './knowledge-collection-file.repository';
 
 /** A shared collection with its home project and its totals. */
 export interface KnowledgeCollectionSummary {
@@ -35,7 +40,11 @@ class KnowledgeCollectionTable extends BaseRepository<KnowledgeCollection> {
 export class KnowledgeCollectionRepository {
 	private readonly table: KnowledgeCollectionTable;
 
-	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+	constructor(
+		dataSource: DataSource,
+		transactionRunner: TransactionRunner,
+		private readonly fileRepository: KnowledgeCollectionFileRepository,
+	) {
 		this.table = new KnowledgeCollectionTable(dataSource, transactionRunner);
 	}
 
@@ -256,11 +265,49 @@ export class KnowledgeCollectionRepository {
 	}
 
 	/**
-	 * Deletes nothing when the project has no shared collection with this id.
-	 * The database cascade deletes the file, vector store, share and agent link rows too.
+	 * Deletes a shared collection of the project, with the rows of its files and the
+	 * file content that the database stores.
+	 *
+	 * Returns where the rest of the content is stored, so that the caller deletes it
+	 * after the commit.
+	 *
+	 * A missing collection, or one of another project, deletes nothing and returns no references.
 	 */
-	async deleteSharedInProject(id: string, projectId: string, ctx: OperationContext): Promise<void> {
-		await this.table.managerFor(ctx).delete(KnowledgeCollection, { id, projectId, kind: 'shared' });
+	async deleteSharedInProject(
+		id: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<KnowledgeFileStorageReference[]> {
+		return await this.table.runInTransaction(ctx, async (manager, transactionCtx) => {
+			const collectionWhere: FindOptionsWhere<KnowledgeCollection> = {
+				id,
+				projectId,
+				kind: 'shared',
+			};
+			// The lock makes an upload to the collection wait, so no file row appears after the read.
+			// SQLite runs one write transaction at a time, so it needs no lock.
+			const isPostgres = manager.connection.options.type === 'postgres';
+			const collection = await manager.findOne(KnowledgeCollection, {
+				where: collectionWhere,
+				lock: isPostgres ? { mode: 'pessimistic_write' } : undefined,
+			});
+
+			if (!collection) {
+				return [];
+			}
+
+			const files = await manager.find(KnowledgeFile, {
+				select: { storedAt: true, storageKey: true },
+				where: { knowledgeCollectionId: id },
+			});
+			const { databaseKeys, filesStoredOutsideDatabase } = separateDatabaseContent(files);
+			await this.fileRepository.deleteDatabaseContent(databaseKeys, transactionCtx);
+
+			// The database cascade deletes the file, vector store, share and agent link rows too.
+			await manager.delete(KnowledgeCollection, collectionWhere);
+
+			return filesStoredOutsideDatabase;
+		});
 	}
 
 	/**

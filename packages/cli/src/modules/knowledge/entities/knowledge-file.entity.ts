@@ -3,8 +3,8 @@ import { Column, Entity, Index } from '@n8n/typeorm';
 
 /**
  * An uploaded file in a knowledge collection. The database deletes the row
- * with its collection, but not the stored bytes: code that deletes a project,
- * an agent or a collection deletes the bytes first (see the module AGENTS.md).
+ * with its collection, but not the stored content: a collection delete deletes
+ * the rows first and the stored content after (see the module AGENTS.md).
  */
 @Entity({ name: 'knowledge_file' })
 @Index(['knowledgeCollectionId', 'createdAt'])

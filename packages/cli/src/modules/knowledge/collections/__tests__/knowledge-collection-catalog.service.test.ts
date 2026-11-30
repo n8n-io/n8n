@@ -10,6 +10,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/knowledge-availability.service';
 import type { KnowledgeCollection } from '../../entities';
+import type { KnowledgeFileCleanupService } from '../../files/knowledge-file-cleanup.service';
 import type { KnowledgeWriteRunner } from '../../files/knowledge-file.service';
 import type {
 	KnowledgeCollectionRepository,
@@ -58,6 +59,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	collectionRepository.findSharedSummaries.mockResolvedValue([summary]);
 	collectionRepository.isNameTakenInProject.mockResolvedValue(false);
 	collectionRepository.findFileTotals.mockResolvedValue(new Map());
+	collectionRepository.deleteSharedInProject.mockResolvedValue([]);
 
 	const projectRepository = mock<ProjectRepository>();
 	projectRepository.existsBy.mockResolvedValue(true);
@@ -65,16 +67,20 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	const projectScopeService = mock<ProjectScopeService>();
 	projectScopeService.getProjectIds.mockResolvedValue(['project-1', 'personal-1']);
 
+	const fileCleanupService = mock<KnowledgeFileCleanupService>();
+
 	return {
 		service: new KnowledgeCollectionCatalogService(
 			collectionRepository,
 			makeKnowledgeAvailabilityService({ collectionsFlag }),
 			projectRepository,
 			projectScopeService,
+			fileCleanupService,
 		),
 		collectionRepository,
 		projectRepository,
 		projectScopeService,
+		fileCleanupService,
 	};
 }
 
@@ -562,8 +568,15 @@ describe('KnowledgeCollectionCatalogService', () => {
 	});
 
 	describe('delete', () => {
-		it('deletes the collection of the project', async () => {
-			const { service, collectionRepository } = makeService();
+		it('deletes the collection of the project, then the stored content of its files', async () => {
+			const { service, collectionRepository, fileCleanupService } = makeService();
+			const filesStoredOutsideDatabase = [
+				{
+					storedAt: 's3' as const,
+					storageKey: 'knowledge-collections/collection-1/files/f1/content',
+				},
+			];
+			collectionRepository.deleteSharedInProject.mockResolvedValue(filesStoredOutsideDatabase);
 
 			await expect(service.delete(user, projectId, 'collection-1')).resolves.toEqual({
 				success: true,
@@ -572,6 +585,13 @@ describe('KnowledgeCollectionCatalogService', () => {
 				'collection-1',
 				projectId,
 				{},
+			);
+			expect(fileCleanupService.deleteStoredFiles).toHaveBeenCalledExactlyOnceWith(
+				filesStoredOutsideDatabase,
+				{ collectionId: 'collection-1' },
+			);
+			expect(collectionRepository.deleteSharedInProject.mock.invocationCallOrder[0]).toBeLessThan(
+				fileCleanupService.deleteStoredFiles.mock.invocationCallOrder[0],
 			);
 		});
 
@@ -586,10 +606,11 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 		it('returns forbidden for a user who cannot update agents in the project', async () => {
 			grantScopes('agent:read');
-			const { service, collectionRepository } = makeService();
+			const { service, collectionRepository, fileCleanupService } = makeService();
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(ForbiddenError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
+			expect(fileCleanupService.deleteStoredFiles).not.toHaveBeenCalled();
 		});
 
 		it('returns not found when collections are off', async () => {

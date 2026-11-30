@@ -7,6 +7,7 @@ import {
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { StorageConfig } from 'n8n-core';
 
 import {
 	AgentKnowledgeDependency,
@@ -15,6 +16,7 @@ import {
 	KnowledgeVectorStore,
 	SharedKnowledgeCollection,
 } from '@/modules/knowledge/entities';
+import { KnowledgeFileStore } from '@/modules/knowledge/files/knowledge-file-store';
 import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
 
 import { createAgent } from '../shared/db/agents';
@@ -501,6 +503,62 @@ describe('knowledge collection routes', () => {
 			return await server.authAgentFor(user).delete(collectionPath(collectionId, projectId));
 		}
 
+		async function uploadFile(collectionId: string, filename: string) {
+			const response = await server
+				.authAgentFor(editor)
+				.post(`${collectionPath(collectionId)}/files`)
+				.attach('files', Buffer.from('Refunds take five days.'), {
+					filename,
+					contentType: 'text/plain',
+				});
+
+			expect(response.status).toBe(200);
+			const [uploaded] = response.body.data as Array<{ id: string }>;
+
+			return await Container.get(DataSource)
+				.getRepository(KnowledgeFile)
+				.findOneByOrFail({ id: uploaded.id });
+		}
+
+		async function readStoredContent({ storedAt, storageKey }: KnowledgeFile) {
+			return await Container.get(KnowledgeFileStore).readAsBuffer({ storedAt, storageKey });
+		}
+
+		it('deletes the stored content of its files and keeps the content of another collection', async () => {
+			const collection = await createCollection();
+			const otherCollection = await createCollection('Pricing');
+			const file = await uploadFile(collection.id, 'refunds.txt');
+			const otherFile = await uploadFile(otherCollection.id, 'pricing.txt');
+
+			expect(file.storedAt).toBe('db');
+			expect(await readStoredContent(file)).not.toBeNull();
+
+			expect((await remove(editor, collection.id)).status).toBe(200);
+
+			expect(await readStoredContent(file)).toBeNull();
+			expect(await readStoredContent(otherFile)).not.toBeNull();
+		});
+
+		it('deletes the stored content of its files when the content is on the filesystem', async () => {
+			const storageConfig = Container.get(StorageConfig);
+			const previousMode = storageConfig.mode;
+			storageConfig.mode = 'filesystem';
+
+			try {
+				const collection = await createCollection();
+				const file = await uploadFile(collection.id, 'refunds.txt');
+
+				expect(file.storedAt).toBe('fs');
+				expect(await readStoredContent(file)).not.toBeNull();
+
+				expect((await remove(editor, collection.id)).status).toBe(200);
+
+				expect(await readStoredContent(file)).toBeNull();
+			} finally {
+				storageConfig.mode = previousMode;
+			}
+		});
+
 		it('deletes the collection with the rows of its files, vector stores, shares and agent links', async () => {
 			const collection = await createCollection();
 			const dataSource = Container.get(DataSource);
@@ -511,6 +569,8 @@ describe('knowledge collection routes', () => {
 				files.create({
 					knowledgeCollectionId: collection.id,
 					name: 'refunds.md',
+					// A key in the form of a path is a byte-store key. A `db` key is a uuid.
+					storedAt: 'fs',
 					storageKey: 'test/refunds.md',
 					mimeType: 'text/markdown',
 					fileSizeBytes: 100,
