@@ -21,6 +21,7 @@ export const RELEASE_TRACKS = /** @type { const } */ ([
 	'stable',
 	'beta',
 	'v1',
+	'v2',
 ]);
 
 /**

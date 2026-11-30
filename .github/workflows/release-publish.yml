@@ -8,7 +8,7 @@ on:
       - 'release/*'
 
 concurrency:
-  group: ${{ contains(github.event.pull_request.body, '<!-- release-prerelease -->') && 'sync-master-to-3x' || format('release-publish-{0}', github.event.pull_request.base.ref) }}
+  group: ${{ contains(github.event.pull_request.body, '<!-- release-prerelease -->') && 'sync-master-to-3x' || 'release-publish-v2' }}
   cancel-in-progress: false
 
 jobs:
@@ -185,6 +185,7 @@ jobs:
     needs: [determine-version-info, publish-to-npm, create-github-release]
     if: |
       github.event.pull_request.merged == true &&
+      needs.determine-version-info.outputs.track != 'v2' &&
       needs.determine-version-info.outputs.bump == 'minor' &&
       needs.determine-version-info.outputs.release_type != 'rc'
     uses: ./.github/workflows/release-merge-tag-to-branch.yml
@@ -194,11 +195,11 @@ jobs:
     secrets: inherit
 
   merge-release-tag-to-rc-branch:
-    name: Merge release tag to RC branch on patch release
+    name: Merge release tag to the maintenance or RC branch
     needs: [determine-version-info, publish-to-npm, create-github-release]
     if: |
       github.event.pull_request.merged == true &&
-      needs.determine-version-info.outputs.bump == 'patch' &&
+      (needs.determine-version-info.outputs.track == 'v2' || needs.determine-version-info.outputs.bump == 'patch') &&
       needs.determine-version-info.outputs.release_type != 'rc'
     uses: ./.github/workflows/release-merge-tag-to-branch.yml
     with:

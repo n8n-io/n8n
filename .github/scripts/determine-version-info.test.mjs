@@ -10,6 +10,7 @@ import { tagVersionInfoToReleaseCandidateBranchName } from './github-helpers.mjs
 
 // mock.module must be called before the module under test is imported,
 // because static imports are hoisted and resolve before any code runs.
+let v2Pointer = null;
 mock.module('./github-helpers.mjs', {
 	namedExports: {
 		RELEASE_TRACKS: ['stable', 'beta', 'v1'],
@@ -25,6 +26,7 @@ mock.module('./github-helpers.mjs', {
 			// Always return deterministic data
 			if (track === 'stable') return { version: '2.9.2', tag: 'n8n@2.9.2' };
 			if (track === 'beta') return { version: '2.10.1', tag: 'n8n@2.10.1' };
+			if (track === 'v2') return v2Pointer;
 			return { version: '1.123.33', tag: 'n8n@1.123.33' };
 		},
 		tagVersionInfoToReleaseCandidateBranchName,
@@ -39,6 +41,49 @@ mock.module('./github-helpers.mjs', {
 let determineTrack;
 before(async () => {
 	({ determineTrack } = await import('./determine-version-info.mjs'));
+});
+
+describe('v2 maintenance track', () => {
+	const options = { v2Maintenance: true };
+
+	it('uses the latest previous v2 release when the v2 pointer does not exist', () => {
+		assert.deepEqual(determineTrack('2.10.2', options), {
+			previous_version: '2.10.1',
+			version: '2.10.2',
+			track: 'v2',
+			bump: 'patch',
+			new_stable_version: null,
+			release_type: 'stable',
+			rc_branch: '2.x',
+			prerelease: false,
+		});
+	});
+
+	it('does not promote a global channel on a v2 minor release', () => {
+		const output = determineTrack('2.11.0', options);
+		assert.equal(output.track, 'v2');
+		assert.equal(output.new_stable_version, null);
+		assert.equal(output.rc_branch, '2.x');
+	});
+
+	it('marks suffixed versions as prereleases', () => {
+		assert.equal(determineTrack('2.10.2-beta.1', options).release_type, 'rc');
+	});
+
+	it('rejects a different major version', () => {
+		assert.throws(() => determineTrack('3.0.0', options), /requires a v2 version/);
+	});
+
+	it('uses the v2 pointer and does not let an older release move it backwards', () => {
+		v2Pointer = { version: '2.10.2', tag: 'n8n@2.10.2' };
+		try {
+			assert.equal(determineTrack('2.10.3', options).previous_version, '2.10.2');
+			assert.throws(() => determineTrack('2.10.1', options), /before the v2 pointer/);
+			assert.equal(determineTrack('2.10.2', options).previous_version, '2.10.1');
+		} finally {
+			v2Pointer = null;
+		}
+	});
 });
 
 describe('determine-tracks', () => {

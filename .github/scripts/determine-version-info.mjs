@@ -11,9 +11,9 @@ import semver from 'semver';
 
 /**
  * @param {any} packageVersion
- * @param {{ prerelease?: boolean }} [options]
+ * @param {{ prerelease?: boolean, v2Maintenance?: boolean }} [options]
  */
-export function determineTrack(packageVersion, { prerelease = false } = {}) {
+export function determineTrack(packageVersion, { prerelease = false, v2Maintenance = false } = {}) {
 	if (!semver.valid(packageVersion)) {
 		throw new Error(`Package semver not valid. Got ${packageVersion}`);
 	}
@@ -48,6 +48,35 @@ export function determineTrack(packageVersion, { prerelease = false } = {}) {
 				.join(', ')}`,
 		);
 
+		return output;
+	}
+
+	if (v2Maintenance) {
+		if (semver.major(packageVersion) !== 2) {
+			throw new Error(`The v2 maintenance track requires a v2 version. Got ${packageVersion}`);
+		}
+
+		const previousVersion = resolveReleaseTagForTrack('v2')?.version;
+		if (previousVersion && semver.lt(packageVersion, previousVersion)) {
+			throw new Error(
+				`Cannot publish ${packageVersion} before the v2 pointer at ${previousVersion}`,
+			);
+		}
+
+		const output = {
+			previous_version:
+				previousVersion && previousVersion !== packageVersion
+					? previousVersion
+					: determinePreviousRelease(packageVersion, 2),
+			version: packageVersion,
+			track: 'v2',
+			bump,
+			new_stable_version: null,
+			release_type: semver.prerelease(packageVersion) ? 'rc' : 'stable',
+			rc_branch: '2.x',
+			prerelease: false,
+		};
+		writeGithubOutput(output);
 		return output;
 	}
 
@@ -117,11 +146,15 @@ export function determineTrack(packageVersion, { prerelease = false } = {}) {
 	return output;
 }
 
-function determinePreviousRelease(packageVersion) {
+function determinePreviousRelease(packageVersion, major = null) {
 	const versions = [...listRemoteTagsWithCommits().keys()]
 		.filter((tag) => tag.startsWith(RELEASE_PREFIX))
 		.map((tag) => tag.slice(RELEASE_PREFIX.length))
 		.filter((version) => semver.valid(version) && semver.lt(version, packageVersion))
+		.filter(
+			(version) =>
+				major === null || (semver.major(version) === major && !semver.prerelease(version)),
+		)
 		.sort(semver.rcompare);
 
 	if (!versions[0]) {
@@ -186,5 +219,8 @@ function determineBump(currentVersion) {
 // only run when executed directly, not when imported by tests
 if (import.meta.url === `file://${process.argv[1]}`) {
 	const packageJson = JSON.parse(readFileSync('./package.json', 'utf8'));
-	determineTrack(packageJson.version, { prerelease: process.env.PRERELEASE === 'true' });
+	determineTrack(packageJson.version, {
+		prerelease: process.env.PRERELEASE === 'true',
+		v2Maintenance: true,
+	});
 }

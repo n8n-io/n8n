@@ -553,6 +553,16 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 downgrade a newer `latest`. The channel promotion workflow manages `n8n@latest`
 separately.
 
+### v2 maintenance releases
+
+On Docker Hub and GHCR, `n8n:2` tracks the supported n8n v2 release. Use
+`runners:2` or `runners:2-distroless` for a matching task runner. Use an exact
+version tag if you do not want the image to change on the next pull.
+
+Create the release from `2.x`. Each production release advances the Git `v2`
+tag and the Docker `2` tags. It does not change the global `latest`, `stable`,
+`beta`, or `next` tags. Prereleases do not advance the v2 pointers.
+
 ### Release PR verification
 
 When the selected ref contains `packages/quality/policy/code-health`,
