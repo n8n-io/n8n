@@ -495,7 +495,7 @@ test or workflow execution passed. Failed connection checks appear in `validatio
 Validation and destination approval run before the announcement. The agent follows
 the returned guidance for errors, denials, or approvals. Explicit
 `preferNewCredentials` requests use the selection card. Existing cards keep their
-`apply`, `test-trigger`, and decline paths.
+`apply` and decline paths.
 
 Each new user turn carries a `<workflow-setup-state>` block with current saved
 state and items that settled since the previous look. This observation does not
