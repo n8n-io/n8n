@@ -1,6 +1,7 @@
 import * as aiModule from 'ai';
 import type { Mock } from 'vitest';
 
+import { AgentRuntime } from '../../runtime/loop/agent-runtime';
 import { InMemoryMemory } from '../../runtime/memory/memory-store';
 import type {
 	MemoryTaskEvent,
@@ -133,6 +134,30 @@ describe('Agent.waitForBackgroundTasks', () => {
 		await waiting;
 		expect(await pendingCandidates(store)).toEqual([]);
 		await run;
+	});
+
+	it('still waits for a finished run whose first drain gave up with tasks left', async () => {
+		let release!: () => void;
+		const gate = new Promise<boolean>((resolve) => (release = () => resolve(true)));
+		const drains = vi
+			.spyOn(AgentRuntime.prototype, 'waitForBackgroundTasks')
+			.mockResolvedValueOnce(false)
+			.mockImplementation(async () => await gate);
+		generateText.mockResolvedValue(makeGenerateSuccess('Hello there'));
+		const agent = new Agent('rescheduling').model('openai/gpt-4o-mini').instructions('test');
+		await agent.generate('Hi');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		let settled = false;
+
+		const waiting = agent.waitForBackgroundTasks({ timeoutMs: 5_000 }).then(() => {
+			settled = true;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(settled).toBe(false);
+
+		release();
+		await waiting;
+		drains.mockRestore();
 	});
 
 	it('rejects on timeout with the memory tasks still in flight', async () => {

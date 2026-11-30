@@ -1153,17 +1153,22 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		}
 	}
 
-	/** Forget a finished runtime once its background tasks drained, or the drain gave up. */
+	/** Forget a finished runtime once its background tasks have drained. A drain
+	 *  that gave up with tasks left is retried; each round awaits those tasks. */
 	private async settleRuntime(runtime: AgentRuntime): Promise<void> {
-		await runtime.waitForBackgroundTasks();
+		while (!(await runtime.waitForBackgroundTasks())) {
+			// Still in flight: keep the runtime visible to `waitForBackgroundTasks`.
+		}
 		this.settlingRuntimes.delete(runtime);
 	}
 
 	/**
 	 * Wait until every background task of this agent's runs has settled: title
 	 * generation, observer and reflector cycles, and episodic memory
-	 * processing. Covers runs still in progress and runs that already
-	 * returned. Unlike `close()`, nothing is disposed: the agent keeps working.
+	 * processing. Covers runs that already returned, and the tasks runs still
+	 * in progress have already queued; it does not wait for a run in progress
+	 * to queue more, so call it after the runs it should cover returned.
+	 * Unlike `close()`, nothing is disposed: the agent keeps working.
 	 *
 	 * @throws BackgroundTasksTimeoutError when tasks are still running after
 	 * `timeoutMs`, listing the memory tasks in flight.
