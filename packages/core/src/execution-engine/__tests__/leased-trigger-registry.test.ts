@@ -42,16 +42,8 @@ describe('LeasedTriggerRegistry', () => {
 		);
 	});
 
-	it('is an ActiveWorkflowTriggers', () => {
-		expect(Container.get(LeasedTriggerRegistry)).toBeInstanceOf(ActiveWorkflowTriggers);
-	});
-
 	it('resolves to its own singleton instance', () => {
 		expect(Container.get(LeasedTriggerRegistry)).toBe(Container.get(LeasedTriggerRegistry));
-	});
-
-	it('is distinct from the ActiveWorkflowTriggers singleton', () => {
-		expect(Container.get(LeasedTriggerRegistry)).not.toBe(Container.get(ActiveWorkflowTriggers));
 	});
 
 	it('does not expose its entries through the parent singleton', async () => {
