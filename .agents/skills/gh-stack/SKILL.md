@@ -67,7 +67,7 @@ git config remote.pushDefault origin     # if multiple remotes exist (skips remo
 
 Every push, cascading rebase, or bottom-PR merge triggers CI on every active PR above it. Follow these rules to avoid quadratic CI churn:
 
-1. **Keep open stacks shallow (2–4 PRs).** Keep later WIP branches local with `gh stack add`. Only push and submit them when the lower layers are close to ready.
+1. **Keep active (ready-for-review) layers in a stack to 3–5 PRs.** Keep later WIP layers local with `gh stack add` or in draft until lower layers are close to landing. Upper-stack drafts do not run CI, while deep chains of ready-for-review PRs trigger quadratic CI fan-out on rebases and partial merges.
 2. **Batch fixes before pushing.** Apply review fixes across lower branches, run `gh stack rebase --no-trunk`, and run `gh stack push` once. Do not push after every single comment.
 3. **Avoid unnecessary trunk rebases mid-review.** Rebase onto `master` only to resolve a conflict or right before merge.
 4. **Batch-merge approved layers.** When multiple consecutive layers are approved, merge from the highest approved PR (`gh stack merge <top-approved-pr> --yes`) instead of merging one PR at a time. Each 1-by-1 merge triggers a cascading rebase and new CI runs on every open PR above it.
