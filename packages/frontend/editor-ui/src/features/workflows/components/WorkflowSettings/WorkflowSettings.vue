@@ -937,14 +937,11 @@ const saveSettings = async (): Promise<boolean> => {
 		workflowSettings.value?.maxExecutionTimeout &&
 		data.settings.executionTimeout > workflowSettings.value?.maxExecutionTimeout
 	) {
-		const convertedMaxExecutionTimeout = convertToHMS(workflowSettings.value.maxExecutionTimeout);
 		toast.showError(
 			new Error(
 				i18n.baseText('workflowSettings.showError.saveSettings2.errorMessage', {
 					interpolate: {
-						hours: convertedMaxExecutionTimeout.hours.toString(),
-						minutes: convertedMaxExecutionTimeout.minutes.toString(),
-						seconds: convertedMaxExecutionTimeout.seconds.toString(),
+						maximum: formatTimeoutCap(workflowSettings.value.maxExecutionTimeout),
 					},
 				}),
 			),

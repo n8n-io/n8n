@@ -6713,7 +6713,7 @@
 	"workflowSettings.showError.saveSettings1.errorMessage": "Timeout is activated but set to 0",
 	"workflowSettings.showError.saveSettings1.message": "There was a problem saving the settings",
 	"workflowSettings.showError.saveSettings1.title": "Problem saving settings",
-	"workflowSettings.showError.saveSettings2.errorMessage": "Maximum Timeout is: {hours} hours, {minutes} minutes, {seconds} seconds",
+	"workflowSettings.showError.saveSettings2.errorMessage": "Maximum Timeout is: {maximum}",
 	"workflowSettings.showError.saveSettings2.message": "The timeout is longer than allowed",
 	"workflowSettings.showError.saveSettings2.title": "Problem saving settings",
 	"workflowSettings.showError.saveSettings3.title": "Problem saving settings",

@@ -469,7 +469,7 @@ describe('WorkflowSettingsVue', () => {
 
 			expect(toast.showError).toHaveBeenCalledWith(
 				expect.objectContaining({
-					message: 'Maximum Timeout is: 1 hours, 0 minutes, 0 seconds',
+					message: 'Maximum Timeout is: 1 hour',
 				}),
 				'Problem saving settings',
 				expect.anything(),
