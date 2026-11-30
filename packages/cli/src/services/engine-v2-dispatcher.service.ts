@@ -98,7 +98,7 @@ export class EngineV2Dispatcher {
 		private readonly pushRegistry: EngineV2PushRegistry,
 		private readonly payloadFiles: EngineV2PayloadFiles,
 		private readonly manualRunPlanner: EngineV2ManualRunPlanner,
-		private readonly securityContextFactory: ExecutionSecurityContextFactory,
+		private readonly securityContextFactory?: ExecutionSecurityContextFactory,
 		private readonly admissionHooks?: PublicExecutionAdmissionHooksService,
 	) {}
 
@@ -255,12 +255,14 @@ export class EngineV2Dispatcher {
 				? { kind: 'user', id: data.userId.trim() }
 				: { kind: 'service', id: `trigger:${data.executionMode}` };
 		const authMethod: AuthMethod = data.executionMode === 'manual' ? 'session' : 'system';
-		const securityContext = await this.securityContextFactory.createForAdmission({
-			workflow: workflowData,
-			actor,
-			authMethod,
-			trustSource: 'local',
-		});
+		const securityContext = this.securityContextFactory
+			? await this.securityContextFactory.createForAdmission({
+					workflow: workflowData,
+					actor,
+					authMethod,
+					trustSource: 'local',
+				})
+			: this.buildFallbackSecurityContext(data, actor, authMethod);
 
 		// A planned run may root at a non-trigger: v1 starts from the nearest node
 		// with run data when no trigger has any, and the plan supplies its outputs.
@@ -298,15 +300,45 @@ export class EngineV2Dispatcher {
 				// host mode is carried in callerContext for reads and lifecycle events.
 				mode: data.executionMode === 'manual' ? 'manual' : 'production',
 				// The step executor needs the v1 mode and sealed security context to resolve credentials.
-				callerContext: this.securityContextFactory.toCallerContext(
-					securityContext,
-					data.executionMode,
-				),
+				callerContext: this.securityContextFactory
+					? this.securityContextFactory.toCallerContext(securityContext, data.executionMode)
+					: Object.freeze({
+							...(securityContext.actor.kind === 'user'
+								? { userId: securityContext.actor.id }
+								: {}),
+							projectId: securityContext.projectId,
+							hostMode: data.executionMode,
+							securityContext,
+						}),
 				responseExpectation: toResponseExpectation(data.engineV2Response?.responseMode),
 				// Only a run with a push ref has an editor session to relay events to.
 				lifecycleEventSubscription: data.pushRef ? { kind: 'all' } : undefined,
 			},
 		};
+	}
+
+	private buildFallbackSecurityContext(
+		data: IWorkflowExecutionDataProcess,
+		actor: PrincipalRef,
+		authMethod: AuthMethod,
+	): ExecutionSecurityContext {
+		const isManual = data.executionMode === 'manual';
+		const projectId =
+			typeof data.projectId === 'string' && data.projectId.trim().length > 0
+				? data.projectId.trim()
+				: 'default';
+		return Object.freeze({
+			actor: Object.freeze({ ...actor }),
+			authMethod,
+			projectId,
+			redactionFloor: Object.freeze({
+				version: 2 as const,
+				production: !isManual,
+				manual: false,
+				source: 'workflow' as const,
+			}),
+			trustSource: 'local' as const,
+		});
 	}
 
 	private toHooksSecurityContext(

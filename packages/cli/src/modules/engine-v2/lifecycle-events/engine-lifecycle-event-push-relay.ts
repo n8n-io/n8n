@@ -1,14 +1,14 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
-import type { LifecycleEvent, StepError } from '@n8n/engine';
+import type { ExecutionSecurityContext, LifecycleEvent, StepError } from '@n8n/engine';
 import type { ExecutionSecurityContextV2 } from '@n8n/hooks-api';
 import { fromStepInputs, fromV1ErrorDetails } from '@n8n/node-engine-compatibility';
-import {
-	requiresRedactionForMode,
-	type ExecutionStatus,
-	type INodeExecutionData,
-	type ITaskData,
-	type WorkflowExecuteMode,
+import { requiresRedactionForMode } from 'n8n-workflow';
+import type {
+	ExecutionStatus,
+	INodeExecutionData,
+	ITaskData,
+	WorkflowExecuteMode,
 } from 'n8n-workflow';
 
 import { Push } from '@/push';
@@ -324,7 +324,11 @@ export class EngineLifecycleEventPushRelay {
 	private onStepStreamChunk(update: StepStreamChunkEvent, session: EngineV2PushSession): void {
 		if (!session.userId || !session.securityContext) return;
 
-		const frame = this.agentSseBridge.toSseFrame(update, session.userId, session.securityContext);
+		const frame = this.agentSseBridge.toSseFrame(
+			update,
+			session.userId,
+			session.securityContext as ExecutionSecurityContext,
+		);
 		if (!frame) return;
 
 		const listeners = this.streamListeners.get(update.executionId);

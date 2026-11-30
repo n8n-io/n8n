@@ -179,10 +179,28 @@ function isPrincipalRef(value: unknown): value is PrincipalRef {
 	);
 }
 
+function isValidRedactionFloor(floor: unknown): boolean {
+	if (typeof floor !== 'object' || floor === null || !Object.isFrozen(floor)) return false;
+	const candidate = floor as Record<string, unknown>;
+	if (candidate.version === 2) {
+		return (
+			typeof candidate.production === 'boolean' &&
+			typeof candidate.manual === 'boolean' &&
+			!(candidate.manual && !candidate.production) &&
+			(candidate.source === 'instance' ||
+				candidate.source === 'workflow' ||
+				candidate.source === 'inherited')
+		);
+	}
+	if (typeof candidate.policyId === 'string' && typeof candidate.version === 'string') {
+		return candidate.policyId.trim().length > 0 && candidate.version.trim().length > 0;
+	}
+	return false;
+}
+
 export function isExecutionSecurityContext(value: unknown): value is ExecutionSecurityContext {
 	if (typeof value !== 'object' || value === null || !Object.isFrozen(value)) return false;
 	const candidate = value as Record<string, unknown>;
-	const floor = candidate.redactionFloor as Record<string, unknown> | undefined;
 	return (
 		isPrincipalRef(candidate.actor) &&
 		(candidate.onBehalfOf === undefined || isPrincipalRef(candidate.onBehalfOf)) &&
@@ -192,13 +210,6 @@ export function isExecutionSecurityContext(value: unknown): value is ExecutionSe
 		candidate.projectId.trim().length > 0 &&
 		typeof candidate.trustSource === 'string' &&
 		VALID_TRUST_SOURCES.has(candidate.trustSource) &&
-		typeof floor === 'object' &&
-		floor !== null &&
-		Object.isFrozen(floor) &&
-		floor.version === 2 &&
-		typeof floor.production === 'boolean' &&
-		typeof floor.manual === 'boolean' &&
-		!(floor.manual && !floor.production) &&
-		(floor.source === 'instance' || floor.source === 'workflow' || floor.source === 'inherited')
+		isValidRedactionFloor(candidate.redactionFloor)
 	);
 }

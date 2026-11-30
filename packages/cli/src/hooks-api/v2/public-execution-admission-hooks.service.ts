@@ -6,7 +6,7 @@ import type {
 	ExecutionAdmissionDecisionV2,
 	ExecutionAdmissionHooksV2,
 } from '@n8n/hooks-api';
-import { type IWorkflowBase, Workflow } from 'n8n-workflow';
+import { type INodeTypes, type IWorkflowBase, Workflow } from 'n8n-workflow';
 
 import { ExternalHooks } from '@/external-hooks';
 import { WorkflowHookContextService } from '@/workflow-hook-context.service';
@@ -83,6 +83,45 @@ export class PublicExecutionAdmissionHooksService implements ExecutionAdmissionH
 		// Bridge frozen v1 workflow.preExecute hooks first when a Workflow instance or entity is available.
 		if (bridgeWorkflow) {
 			try {
+				let nodeTypes: INodeTypes;
+				try {
+					const proxy = Container.has(NodeTypesProxy) ? Container.get(NodeTypesProxy) : undefined;
+					nodeTypes = proxy
+						? ({
+								getByName: (name: string) => {
+									try {
+										return proxy.getByName(name);
+									} catch {
+										return undefined;
+									}
+								},
+								getByNameAndVersion: (name: string, version?: number) => {
+									try {
+										return proxy.getByNameAndVersion(name, version);
+									} catch {
+										return undefined;
+									}
+								},
+								getKnownTypes: () => {
+									try {
+										return proxy.getKnownTypes();
+									} catch {
+										return {};
+									}
+								},
+							} as unknown as INodeTypes)
+						: ({
+								getByName: () => undefined,
+								getByNameAndVersion: () => undefined,
+								getKnownTypes: () => ({}),
+							} as unknown as INodeTypes);
+				} catch {
+					nodeTypes = {
+						getByName: () => undefined,
+						getByNameAndVersion: () => undefined,
+						getKnownTypes: () => ({}),
+					} as unknown as INodeTypes;
+				}
 				const workflowInstance = isWorkflowBase(bridgeWorkflow)
 					? new Workflow({
 							id: bridgeWorkflow.id,
@@ -90,7 +129,7 @@ export class PublicExecutionAdmissionHooksService implements ExecutionAdmissionH
 							nodes: bridgeWorkflow.nodes,
 							connections: bridgeWorkflow.connections,
 							active: bridgeWorkflow.active,
-							nodeTypes: Container.get(NodeTypesProxy),
+							nodeTypes,
 							settings: bridgeWorkflow.settings,
 						})
 					: bridgeWorkflow;

@@ -8,7 +8,7 @@ import type {
 	LivePushStreamChunkDecisionV2,
 } from '@n8n/hooks-api';
 
-import { deepCloneAndFreeze, isPlainRecord } from './hook-security.utils';
+import { requiresRedactionForMode } from 'n8n-workflow';
 
 type NodeAfterPushHandler = (
 	context: LivePushNodeAfterContextV2,
@@ -34,6 +34,8 @@ const SAFE_TASK_DATA_METADATA_KEYS = [
 	'source',
 	'redacted',
 ] as const;
+
+import { deepCloneAndFreeze, isPlainRecord } from './hook-security.utils';
 
 function isValidNodeAfterDecision(decision: unknown): decision is LivePushNodeAfterDecisionV2 {
 	if (!isPlainRecord(decision)) return false;
@@ -96,6 +98,13 @@ export class PublicExecutionPushHooksService implements ExecutionPushHooksV2 {
 	): Promise<LivePushNodeAfterDecisionV2<TTaskData>> {
 		const handlers = [...this.nodeAfterHandlers];
 		if (handlers.length === 0) {
+			if (requiresRedactionForMode(context.securityContext, context.mode)) {
+				return {
+					action: 'redact',
+					taskData: this.stripTaskData(taskData) as TTaskData,
+					sendDataFrame: false,
+				};
+			}
 			return { action: 'allow', taskData };
 		}
 
@@ -164,6 +173,9 @@ export class PublicExecutionPushHooksService implements ExecutionPushHooksV2 {
 	): Promise<LivePushStreamChunkDecisionV2> {
 		const handlers = [...this.streamChunkHandlers];
 		if (handlers.length === 0) {
+			if (requiresRedactionForMode(context.securityContext)) {
+				return { action: 'drop' };
+			}
 			return { action: 'allow', chunk };
 		}
 
