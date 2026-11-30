@@ -87,4 +87,16 @@ describe('PublicExecutionAdmissionHooksService', () => {
 		}
 		expect(logger.error).toHaveBeenCalledTimes(1);
 	});
+
+	it('fails closed when a v2 admission handler returns a malformed decision', async () => {
+		service.onPreExecute(async () => ({ action: 'block' }) as never);
+
+		const decision = await service.runPreExecute(baseContext);
+
+		expect(decision.action).toBe('deny');
+		if (decision.action === 'deny') {
+			expect(decision.code).toBe('ADMISSION_HOOK_INVALID_DECISION');
+		}
+		expect(logger.error).toHaveBeenCalledTimes(1);
+	});
 });

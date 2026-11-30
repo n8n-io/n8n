@@ -80,12 +80,21 @@ export class EngineLifecycleEventPushRelay {
 		const session = this.registry.get(event.executionId);
 		if (!session) return;
 
-		if (!this.pushHooks.hasStreamChunkHandlers && session.pendingAsyncTasks === 0) {
-			onFilteredChunk(event.chunk, session);
+		if (!this.pushHooks.hasStreamChunkHandlers) {
+			if (session.mode !== 'manual') return;
+			if (session.pendingAsyncTasks === 0) {
+				onFilteredChunk(event.chunk, session);
+				return;
+			}
+			this.enqueueAsync(session, async () => {
+				if (session.released && !session.terminating) return;
+				onFilteredChunk(event.chunk, session);
+			});
 			return;
 		}
 
 		this.enqueueAsync(session, async () => {
+			if (session.released && !session.terminating) return;
 			const decision = await this.pushHooks.runBeforeStreamChunkPush(
 				{
 					executionId: event.executionId,
@@ -98,6 +107,7 @@ export class EngineLifecycleEventPushRelay {
 				},
 				event.chunk,
 			);
+			if (session.released && !session.terminating) return;
 			if (decision.action === 'drop') return;
 			onFilteredChunk(decision.chunk, session);
 		});

@@ -6,11 +6,32 @@ import type {
 	ExecutionActionHooksV2,
 } from '@n8n/hooks-api';
 
+import { deepCloneAndFreeze, isPlainRecord } from './hook-security.utils';
+
 type ActionDispatchHandler = (
 	context: ExecutionActionContextV2,
 ) => Promise<ExecutionActionDecisionV2>;
 
 const DEFAULT_ACTION_TIMEOUT_MS = 5_000;
+
+function isValidActionDecision(decision: unknown): decision is ExecutionActionDecisionV2 {
+	if (!isPlainRecord(decision)) return false;
+	if (decision.action === 'allow') return true;
+	if (
+		decision.action === 'deny' &&
+		typeof decision.code === 'string' &&
+		typeof decision.reason === 'string'
+	) {
+		return true;
+	}
+	if (decision.action === 'hold' && typeof decision.holdReason === 'string') {
+		return true;
+	}
+	if (decision.action === 'simulate' && isPlainRecord(decision.syntheticOutput)) {
+		return true;
+	}
+	return false;
+}
 
 /**
  * Control Plane registry and fail-closed runner for {@link ExecutionActionHooksV2}.
@@ -37,9 +58,25 @@ export class PublicExecutionActionHooksService implements ExecutionActionHooksV2
 	async runBeforeActionDispatch(
 		context: ExecutionActionContextV2,
 	): Promise<ExecutionActionDecisionV2> {
-		for (const handler of this.handlers) {
+		const handlers = [...this.handlers];
+		const frozenContext = deepCloneAndFreeze(context);
+
+		for (const handler of handlers) {
 			try {
-				const decision = await this.withTimeout(handler(context));
+				const decision = await this.withTimeout(handler(frozenContext));
+				if (!isValidActionDecision(decision)) {
+					this.logger.error('Pre-action hook returned malformed decision; failing closed', {
+						executionId: context.executionId,
+						stepId: context.stepId,
+						stepKind: context.stepKind,
+						round: context.round,
+					});
+					return {
+						action: 'deny',
+						code: 'ACTION_HOOK_INVALID_DECISION',
+						reason: 'Action hook returned a malformed decision',
+					};
+				}
 				if (decision.action !== 'allow') {
 					return decision;
 				}

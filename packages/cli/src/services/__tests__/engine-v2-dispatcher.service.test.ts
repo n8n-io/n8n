@@ -18,6 +18,7 @@ import { stringify } from 'flatted';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
+import type { PublicExecutionAdmissionHooksService } from '@/hooks-api/v2/public-execution-admission-hooks.service';
 import type { ResumableExecution } from '@/interfaces';
 import { EngineV2LifecycleSubscriptions } from '@/modules/engine-v2/lifecycle-events/engine-lifecycle-event-subscriptions';
 import {
@@ -140,6 +141,7 @@ describe('EngineV2Dispatcher', () => {
 	const pushRegistry = mock<EngineV2PushRegistry>();
 	const payloadFiles = mock<EngineV2PayloadFiles>();
 	const manualRunPlanner = mock<EngineV2ManualRunPlanner>();
+	const admissionHooks = mock<PublicExecutionAdmissionHooksService>();
 	const lifecycleSubscriptions = mockInstance(EngineV2LifecycleSubscriptions);
 
 	let dispatcher: EngineV2Dispatcher;
@@ -152,12 +154,14 @@ describe('EngineV2Dispatcher', () => {
 		payloadFiles.claimForExecution.mockResolvedValue(undefined);
 		payloadFiles.discard.mockResolvedValue(undefined);
 		manualRunPlanner.applies.mockReturnValue(false);
+		admissionHooks.runPreExecute.mockResolvedValue({ action: 'allow' });
 		dispatcher = new EngineV2Dispatcher(
 			proxy,
 			credentialsPermissionChecker,
 			pushRegistry,
 			payloadFiles,
 			manualRunPlanner,
+			admissionHooks,
 		);
 	});
 
@@ -892,8 +896,26 @@ describe('EngineV2Dispatcher', () => {
 						trigger: { nodeName: MANUAL_TRIGGER.name, outputs: [[{ json: {} }]] },
 						// A full run starts from no run data.
 						start: { mode: 'manual', flattedRunData: stringify({}), workflowName: 'My workflow' },
+						securityContext: expect.objectContaining({
+							trustSource: 'local',
+							redactionFloor: { policy: 'non-manual', enforcedByLicense: false },
+						}),
 					}),
 				);
+			});
+
+			it('blocks start when ExecutionAdmissionHooksV2 denies the run', async () => {
+				admissionHooks.runPreExecute.mockResolvedValueOnce({
+					action: 'deny',
+					code: 'POLICY_BLOCK',
+					reason: 'Blocked by admission policy',
+				});
+
+				await expect(dispatcher.start(runData({ pushRef: 'push-1' }))).rejects.toThrow(
+					'Blocked by admission policy',
+				);
+				expect(proxy.startExecution).not.toHaveBeenCalled();
+				expect(pushRegistry.register).not.toHaveBeenCalled();
 			});
 
 			it('prepares executionStarted for a run the editor did not start over REST', async () => {

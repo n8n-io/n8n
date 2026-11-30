@@ -82,4 +82,16 @@ describe('PublicExecutionActionHooksService', () => {
 		});
 		expect(logger.error).toHaveBeenCalledTimes(1);
 	});
+
+	it('fails closed (deny) when an action hook returns a malformed decision', async () => {
+		service.onBeforeActionDispatch(async () => ({ action: 'bogus' }) as never);
+
+		const decision = await service.runBeforeActionDispatch(baseActionContext);
+
+		expect(decision.action).toBe('deny');
+		if (decision.action === 'deny') {
+			expect(decision.code).toBe('ACTION_HOOK_INVALID_DECISION');
+		}
+		expect(logger.error).toHaveBeenCalledTimes(1);
+	});
 });

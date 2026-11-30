@@ -1,5 +1,6 @@
 import { Container, Service } from '@n8n/di';
 import type { SeededSteps, StartExecutionRequest } from '@n8n/engine';
+import type { ExecutionSecurityContextV2 } from '@n8n/hooks-api';
 import {
 	ConflictError,
 	NotFoundError,
@@ -26,6 +27,7 @@ import {
 	isExecutionIdV2,
 } from '@/executions/execution-id';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
+import { PublicExecutionAdmissionHooksService } from '@/hooks-api/v2/public-execution-admission-hooks.service';
 import type { ResumableExecution } from '@/interfaces';
 import {
 	EngineDataPlaneProxyService,
@@ -92,6 +94,7 @@ export class EngineV2Dispatcher {
 		private readonly pushRegistry: EngineV2PushRegistry,
 		private readonly payloadFiles: EngineV2PayloadFiles,
 		private readonly manualRunPlanner: EngineV2ManualRunPlanner,
+		private readonly admissionHooks?: PublicExecutionAdmissionHooksService,
 	) {}
 
 	/**
@@ -257,11 +260,15 @@ export class EngineV2Dispatcher {
 		const executionId = data.engineV2ExecutionId ?? createExecutionIdV2();
 		// A caller that minted the id is waiting on that exact run.
 		assert(isExecutionIdV2(executionId), 'Engine v2 was given an id it cannot run');
+
+		const securityContext = this.buildSecurityContext(data);
+		await this.enforceAdmissionHooks(executionId, data, securityContext);
+
 		// A trigger node stored its files before the id existed. They move under the
 		// run here, so the data plane reads them where every other file of the run is.
 		await this.payloadFiles.claimForExecution(trigger.outputs, executionId);
 		// At the session cap this can evict another run's session, uncaught below. Rare; not worth fixing.
-		this.registerPushSession(executionId, data, trigger, plan);
+		this.registerPushSession(executionId, data, trigger, plan, securityContext);
 
 		return {
 			executionId,
@@ -286,6 +293,46 @@ export class EngineV2Dispatcher {
 		};
 	}
 
+	private buildSecurityContext(data: IWorkflowExecutionDataProcess): ExecutionSecurityContextV2 {
+		const isManual = data.executionMode === 'manual';
+		return {
+			actor: {
+				id: data.userId ?? 'anonymous',
+				type: data.userId ? 'person' : 'service',
+			},
+			authMethod: data.userId ? 'session-cookie' : 'anonymous',
+			projectId: data.projectId ?? '',
+			redactionFloor: {
+				policy: isManual ? 'non-manual' : 'all',
+				enforcedByLicense: false,
+			},
+			trustSource: 'local',
+		};
+	}
+
+	private async enforceAdmissionHooks(
+		executionId: string,
+		data: IWorkflowExecutionDataProcess,
+		securityContext: ExecutionSecurityContextV2,
+	): Promise<void> {
+		const admissionHooks =
+			this.admissionHooks ?? PublicExecutionAdmissionHooksService.getActiveInstance();
+		if (!admissionHooks) return;
+
+		const decision = await admissionHooks.runPreExecute({
+			executionId,
+			workflowId: data.workflowData.id,
+			workflowName: data.workflowData.name,
+			workflowActive: data.workflowData.active,
+			executionKind: 'workflow_v2',
+			mode: data.executionMode,
+			securityContext,
+		});
+		if (decision.action === 'deny') {
+			throw new UserError(decision.reason);
+		}
+	}
+
 	/**
 	 * Lifecycle events carry no session id, so the push ref is recorded here,
 	 * keyed by execution id. The `executionStarted` message is prepared here
@@ -296,6 +343,7 @@ export class EngineV2Dispatcher {
 		data: IWorkflowExecutionDataProcess,
 		trigger: FiredTrigger,
 		plan?: ManualRunPlan,
+		securityContext?: ExecutionSecurityContextV2,
 	): void {
 		const { pushRef, workflowData } = data;
 		// No push ref means nothing is watching this run.
@@ -314,6 +362,7 @@ export class EngineV2Dispatcher {
 			userId: getPushRefUserId(data),
 			workflowId: workflowData.id,
 			mode: data.executionMode,
+			securityContext,
 			workflowSettings: workflowData.settings as Record<string, unknown> | undefined,
 			workflowNodes: workflowData.nodes.map((node) => ({
 				name: node.name,
