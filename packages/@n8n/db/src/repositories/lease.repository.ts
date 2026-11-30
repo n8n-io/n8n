@@ -2,7 +2,12 @@ import { DatabaseConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
-import type { QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@n8n/typeorm';
+import type {
+	EntityManager,
+	QueryBuilder,
+	SelectQueryBuilder,
+	UpdateQueryBuilder,
+} from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import chunk from 'lodash/chunk';
 
@@ -63,6 +68,12 @@ export interface DesiredLease {
 export interface StoredLeaseDigest {
 	key: string;
 	dataHash: string;
+	removed: boolean;
+}
+
+export interface LeaseRemovalResult {
+	marked: string[];
+	skipped: string[];
 }
 
 const DIGEST_CHUNK_SIZE = 500;
@@ -70,6 +81,8 @@ const DIGEST_CHUNK_SIZE = 500;
 const INSERT_CHUNK_SIZE = 100;
 
 const REPLACE_CHUNK_SIZE = 100;
+
+const REMOVE_CHUNK_SIZE = 500;
 
 const assertNonNegativeSafeInteger = (value: number, name: string) => {
 	if (!Number.isSafeInteger(value) || value < 0) {
@@ -197,14 +210,35 @@ export class LeaseRepository {
 	/** Removes the holder when the fence matches and keeps the attempt count, so the backoff of the claim still applies. */
 	async releaseIfStillHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
 		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
-		const query = this.table
-			.managerFor(ctx)
-			.createQueryBuilder()
-			.update(Lease)
-			.set({ leaseSessionId: null, readyAt: null });
-		this.whereFenceMatches(query, fence);
-		const result = await query.execute();
-		return result.affected === 1;
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			const lockQuery = manager
+				.createQueryBuilder(Lease, 'l')
+				.select(['l.key', 'l.removedAt'])
+				.where(
+					'l.leaseKind = :leaseKind AND l.key = :key AND l.leaseSessionId = :leaseSessionId AND l.fencingToken = :fencingToken',
+					fence,
+				);
+			if (this.isPostgres) {
+				lockQuery.setLock('pessimistic_write');
+			}
+			const row = await lockQuery.getOne();
+			if (row?.removedAt) {
+				await manager
+					.createQueryBuilder()
+					.delete()
+					.from(Lease)
+					.where('"leaseKind" = :leaseKind AND "key" = :key', fence)
+					.execute();
+				return true;
+			}
+			const query = manager
+				.createQueryBuilder()
+				.update(Lease)
+				.set({ leaseSessionId: null, readyAt: null });
+			this.whereFenceMatches(query, fence);
+			const result = await query.execute();
+			return result.affected === 1;
+		});
 	}
 
 	/** Returns the key and token of each lease of the kind that the session holds; on Postgres the database cancels the read after `timeoutMs`. */
@@ -256,12 +290,12 @@ export class LeaseRepository {
 		for (const batch of chunk(keys, DIGEST_CHUNK_SIZE)) {
 			const rows = await manager
 				.createQueryBuilder(Lease, 'l')
-				.select(['l.key', 'l.dataHash'])
+				.select(['l.key', 'l.dataHash', 'l.removedAt'])
 				.where('l.leaseKind = :leaseKind', { leaseKind })
 				.andWhere('l.key IN (:...keys)', { keys: batch })
 				.getMany();
 			for (const row of rows) {
-				digests.push({ key: row.key, dataHash: row.dataHash });
+				digests.push({ key: row.key, dataHash: row.dataHash, removed: row.removedAt !== null });
 			}
 		}
 		return digests;
@@ -321,6 +355,7 @@ export class LeaseRepository {
 						"nextStartAttemptAt" = NULL,
 						"lastError" = NULL,
 						"lastErrorAt" = NULL,
+						"removedAt" = NULL,
 						"updatedAt" = ${dbNowLiteral(true)},
 						"revokedAt" = CASE WHEN l."leaseSessionId" IS NULL THEN NULL ELSE COALESCE(l."revokedAt", ${dbStatementStartLiteral(true)}) END
 					FROM (VALUES ${rows.join(', ')}) AS v(key, data, hash)
@@ -341,12 +376,90 @@ export class LeaseRepository {
 					nextStartAttemptAt: null,
 					lastError: null,
 					lastErrorAt: null,
+					removedAt: null,
 					revokedAt: () =>
 						`CASE WHEN "leaseSessionId" IS NULL THEN NULL ELSE COALESCE("revokedAt", ${dbStatementStartLiteral(this.isPostgres)}) END`,
 				})
 				.where('"leaseKind" = :leaseKind AND "key" = :key', { leaseKind, key: lease.key })
 				.execute();
 		}
+	}
+
+	async removeOrMarkRemoved(
+		leaseKind: string,
+		keys: readonly string[],
+		ctx: OperationContext,
+	): Promise<LeaseRemovalResult> {
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			const removal: LeaseRemovalResult = { marked: [], skipped: [] };
+			for (let start = 0; start < keys.length; start += REMOVE_CHUNK_SIZE) {
+				const chunk = keys.slice(start, start + REMOVE_CHUNK_SIZE);
+				if (!this.isPostgres) {
+					await manager
+						.createQueryBuilder()
+						.delete()
+						.from(Lease)
+						.where('"leaseKind" = :leaseKind AND "key" IN (:...keys)', { leaseKind, keys: chunk })
+						.execute();
+					continue;
+				}
+				const deletable = await this.selectKeys(manager, leaseKind, chunk, 'pessimistic_write');
+				if (deletable.length > 0) {
+					await manager
+						.createQueryBuilder()
+						.delete()
+						.from(Lease)
+						.where('"leaseKind" = :leaseKind AND "key" IN (:...keys)', {
+							leaseKind,
+							keys: deletable,
+						})
+						.execute();
+				}
+				const deleted = new Set(deletable);
+				const remaining = chunk.filter((key) => !deleted.has(key));
+				if (remaining.length === 0) continue;
+				const markable = await this.selectKeys(manager, leaseKind, remaining, 'for_no_key_update');
+				if (markable.length > 0) {
+					await manager
+						.createQueryBuilder()
+						.update(Lease)
+						.set({
+							removedAt: () => `COALESCE("removedAt", ${dbNowLiteral(true)})`,
+							revokedAt: () => `COALESCE("revokedAt", ${dbNowLiteral(true)})`,
+						})
+						.where('"leaseKind" = :leaseKind AND "key" IN (:...keys)', {
+							leaseKind,
+							keys: markable,
+						})
+						.execute();
+					removal.marked.push(...markable);
+				}
+				const marked = new Set(markable);
+				const unresolved = remaining.filter((key) => !marked.has(key));
+				if (unresolved.length === 0) continue;
+				const existing = await this.selectKeys(manager, leaseKind, unresolved);
+				removal.skipped.push(...existing);
+			}
+			return removal;
+		});
+	}
+
+	private async selectKeys(
+		manager: EntityManager,
+		leaseKind: string,
+		keys: readonly string[],
+		lock?: 'pessimistic_write' | 'for_no_key_update',
+	): Promise<string[]> {
+		const query = manager
+			.createQueryBuilder(Lease, 'l')
+			.select('l.key')
+			.where('l.leaseKind = :leaseKind', { leaseKind })
+			.andWhere('l.key IN (:...keys)', { keys: [...keys] });
+		if (lock) {
+			query.setLock(lock).setOnLocked('skip_locked');
+		}
+		const rows = await query.getMany();
+		return rows.map((row) => row.key);
 	}
 
 	private whereKeyMatches(query: UpdateQueryBuilder<Lease>, leaseKind: string, key: string) {
@@ -381,6 +494,7 @@ export class LeaseRepository {
 		}
 		query
 			.where('l.leaseKind = :claimKind', { claimKind: filter.leaseKind })
+			.andWhere('l.removedAt IS NULL')
 			.andWhere(
 				`(l.leaseSessionId IS NULL OR (l.leaseSessionId <> :claimingSessionId AND NOT EXISTS ${this.sessionAliveSubquery(query, 'l.leaseSessionId')}))`,
 				{ claimingSessionId: filter.claimingSessionId },
