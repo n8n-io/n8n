@@ -71,7 +71,7 @@ export {
 	LeaseRepository,
 	type ClaimableFilter,
 	type ClaimableLease,
-	type HeldLeaseRow,
+	type HeldLeaseToken,
 	type LeaseAssignment,
 	type LeaseHolderFence,
 } from './lease.repository';
