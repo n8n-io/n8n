@@ -65,16 +65,21 @@ describe('WorkflowPreExecute', () => {
 	});
 
 	it('passes the calling workflow to workflow.preExecute for a sub-workflow run', async () => {
-		const caller = { workflowId: 'parent-wf' };
-
-		await preExecute.run(workflowData, 'integrated', undefined, undefined, 'project-1', caller);
+		await preExecute.run(
+			workflowData,
+			'integrated',
+			undefined,
+			undefined,
+			'project-1',
+			'parent-wf',
+		);
 
 		expect(externalHooks.run).toHaveBeenCalledWith('workflow.preExecute', [
 			expect.objectContaining({ id: 'wf-1' }),
 			'integrated',
 			workflowContext,
 			undefined,
-			caller,
+			'parent-wf',
 		]);
 	});
 

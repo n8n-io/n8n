@@ -443,10 +443,8 @@ export async function executeWorkflow(
 			runData.source,
 			undefined,
 			projectId,
-			{
-				// `parentWorkflowId` is set by core; `parentExecution.workflowId` comes from the node.
-				workflowId: options.parentWorkflowId,
-			},
+			// Set by core. `parentExecution.workflowId` comes from the node, so do not use it.
+			options.parentWorkflowId,
 		);
 	} catch (error) {
 		throw PreExecuteBlockedError.unwrap(error);

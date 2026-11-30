@@ -294,7 +294,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 				),
 			).rejects.toThrow('blocked');
 
-			expect(workflowPreExecute.run.mock.calls[0][5]).toEqual({ workflowId: 'parent-workflow' });
+			expect(workflowPreExecute.run.mock.calls[0][5]).toBe('parent-workflow');
 		});
 
 		it.each([false, true])(
