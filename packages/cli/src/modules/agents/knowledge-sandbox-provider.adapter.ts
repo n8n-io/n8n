@@ -1,6 +1,7 @@
 import type { CommandResult, WorkspaceSandbox } from '@n8n/agents/sandbox';
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
 import type {
@@ -81,7 +82,7 @@ export class AgentKnowledgeSandboxProvider implements KnowledgeSandboxProvider {
 		} catch (error) {
 			this.logger.warn('Failed to check the knowledge sandboxes of refreshed agents', {
 				agentIds,
-				error: error instanceof Error ? error.message : String(error),
+				error: ensureError(error).message,
 			});
 		}
 	}

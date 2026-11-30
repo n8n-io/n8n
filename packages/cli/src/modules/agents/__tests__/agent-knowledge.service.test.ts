@@ -1,3 +1,4 @@
+import type { Logger } from '@n8n/backend-common';
 import type { OperationContext, Transaction, User } from '@n8n/db';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -63,6 +64,7 @@ describe('AgentKnowledgeService', () => {
 	let projectDeletion: Mocked<AgentProjectDeletionRepository>;
 	let knowledgeFileCleanupService: Mocked<KnowledgeFileCleanupService>;
 	let collectionCatalogService: Mocked<KnowledgeCollectionCatalogService>;
+	let logger: Mocked<Logger>;
 	let service: AgentKnowledgeService;
 
 	function makeService(
@@ -76,6 +78,7 @@ describe('AgentKnowledgeService', () => {
 			projectDeletion,
 			knowledgeFileCleanupService,
 			collectionCatalogService,
+			logger,
 		);
 	}
 
@@ -91,6 +94,8 @@ describe('AgentKnowledgeService', () => {
 		);
 		knowledgeFileCleanupService = mock<KnowledgeFileCleanupService>();
 		collectionCatalogService = mock<KnowledgeCollectionCatalogService>();
+		logger = mock<Logger>();
+		logger.scoped.mockReturnValue(logger);
 		service = makeService();
 	});
 
@@ -357,6 +362,22 @@ describe('AgentKnowledgeService', () => {
 				service.removeCollection(user, agentId, projectId, 'collection-1'),
 			).rejects.toThrow(NotFoundError);
 			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).not.toHaveBeenCalled();
+		});
+
+		it('logs a failed sandbox check after the remove and still resolves, so the caller clears the runtime', async () => {
+			knowledgeRetrievalService.destroySandboxWithoutFiles.mockRejectedValue(
+				new Error('database is locked'),
+			);
+
+			await expect(
+				service.removeCollection(user, agentId, projectId, 'collection-1'),
+			).resolves.toBeUndefined();
+
+			expect(collectionCatalogService.removeAgent).toHaveBeenCalledOnce();
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to check the knowledge sandbox after a collection remove',
+				{ agentId, projectId, error: 'database is locked' },
+			);
 		});
 	});
 });
