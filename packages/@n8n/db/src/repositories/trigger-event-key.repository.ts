@@ -109,7 +109,7 @@ export class TriggerEventKeyRepository {
 			.createQueryBuilder()
 			.update(TriggerEventKey)
 			.set({ executionId })
-			.where('"key" = :key AND "executionId" IS NULL', { key })
+			.where('"key" = :key AND "executionId" IS NULL', { key: shortenTriggerEventKey(key) })
 			.execute();
 		if (!result.affected) {
 			throw new UnexpectedError('Trigger event key row has no free owner slot');

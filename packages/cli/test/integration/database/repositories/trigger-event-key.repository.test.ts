@@ -570,6 +570,17 @@ describe('TriggerEventKeyRepository', () => {
 			expect((await findRow('k'))?.executionId).toBe(owner);
 		});
 
+		it('sets the owner of a row claimed with a key over 255 characters', async () => {
+			const key = `t1:${'w'.repeat(36)}:${'n'.repeat(36)}:${'a'.repeat(300)}`;
+			await repository.claim(claimInput(key), {});
+			const owner = await createOwner('running');
+
+			await repository.setOwner(key, owner, {});
+
+			const [stored] = await dataSource().getRepository(TriggerEventKey).find();
+			expect(stored.executionId).toBe(owner);
+		});
+
 		it('throws when the row already has an owner', async () => {
 			const first = await createOwner('running');
 			const second = await createOwner('running');
