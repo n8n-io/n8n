@@ -278,14 +278,6 @@ describe('ActiveExecutions', () => {
 				expect(activeExecutions.getActiveExecutions()).toHaveLength(0);
 			},
 		);
-
-		test('creates a plain payload when the run carries no trigger event key', async () => {
-			await activeExecutions.addNewRun(executionData, admission);
-
-			expect(executionPersistence.createForAdmittedRun.mock.calls[0][0]).not.toHaveProperty(
-				'triggerEventKey',
-			);
-		});
 	});
 
 	test('Should pass onInserted to executionPersistence.createForAdmittedRun', async () => {

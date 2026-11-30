@@ -51,21 +51,19 @@ describe('PrometheusTriggerEventKeyMetricsService', () => {
 		return calls.find((c) => c[0] === 'trigger-event-key-duplicate')![1];
 	}
 
-	describe('enabled', () => {
-		it('is true when opted in on a main instance', () => {
-			expect(service.enabled).toBe(true);
-		});
+	it.each([
+		{ include: true, instanceType: 'main', expected: true },
+		{ include: false, instanceType: 'main', expected: false },
+		{ include: true, instanceType: 'worker', expected: false },
+	] as const)(
+		'is enabled $expected when opted in is $include on a $instanceType instance',
+		({ include, instanceType, expected }) => {
+			Object.assign(config, { includeTriggerEventKeyMetrics: include });
+			Object.assign(instanceSettings, { instanceType });
 
-		it('is false when not opted in', () => {
-			config.includeTriggerEventKeyMetrics = false;
-			expect(service.enabled).toBe(false);
-		});
-
-		it('is false on a worker', () => {
-			Object.assign(instanceSettings, { instanceType: 'worker' });
-			expect(service.enabled).toBe(false);
-		});
-	});
+			expect(service.enabled).toBe(expected);
+		},
+	);
 
 	describe('init', () => {
 		it('registers a counter labelled by outcome only', () => {
