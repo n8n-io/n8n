@@ -26,7 +26,7 @@ import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { AuthHandlerRegistry } from '@/auth/auth-handler.registry';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { DeprecationService } from '@/deprecation/deprecation.service';
-import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
+import { DegradedBootState } from '@/degraded-boot.state';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { ActivityEventRelay } from '@/events/relays/activity.event-relay';
 import { TelemetryEventRelay } from '@/events/relays/telemetry.event-relay';
@@ -470,18 +470,19 @@ describe('Start - AuthRolesService initialization', () => {
 				.fn()
 				.mockReturnValue(false) as unknown as typeof license.isMultiMainLicensed;
 
-			const initPromise = start.init().catch((error) => {
-				expect(error).toBeInstanceOf(FeatureNotLicensedError);
-				return 'rejected';
-			});
+			const initPromise = start.init();
 
 			// Advance past all retry delays: 2s + 4s + 8s + 16s + 32s = 62s
 			await vi.advanceTimersByTimeAsync(62_000);
 
-			const result = await initPromise;
-			expect(result).toBe('rejected');
+			await expect(initPromise).resolves.toBeUndefined();
 			// 5 retries = 5 reload calls
 			expect(license.reload).toHaveBeenCalledTimes(5);
+			expect(Container.get(DegradedBootState).isDegraded).toBe(true);
+			expect(Container.get(DegradedBootState).snapshot().reason).toBe(
+				'MULTI_MAIN_LICENSE_REQUIRED',
+			);
+			Container.get(DegradedBootState).recover();
 		});
 
 		it('should not retry when leader fails the license check', async () => {
@@ -493,10 +494,15 @@ describe('Start - AuthRolesService initialization', () => {
 				.fn()
 				.mockReturnValue(false) as unknown as typeof license.isMultiMainLicensed;
 
-			await expect(start.init()).rejects.toThrow(FeatureNotLicensedError);
+			await expect(start.init()).resolves.toBeUndefined();
 
-			// Followers only retry via reload; leaders should fail immediately
+			// Followers only retry via reload; leaders enter degraded boot immediately
 			expect(license.reload).not.toHaveBeenCalled();
+			expect(Container.get(DegradedBootState).isDegraded).toBe(true);
+			expect(Container.get(DegradedBootState).snapshot().reason).toBe(
+				'MULTI_MAIN_LICENSE_REQUIRED',
+			);
+			Container.get(DegradedBootState).recover();
 		});
 	});
 

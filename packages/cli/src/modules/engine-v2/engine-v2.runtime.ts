@@ -2,7 +2,7 @@ import type { HttpRequestClient } from '@n8n/backend-network';
 import { Logger } from '@n8n/backend-common';
 import { EngineConfig, ExecutionsConfig, PrometheusMetricsConfig } from '@n8n/config';
 import { readPoolStats } from '@n8n/db';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import type {
 	EngineRole,
 	EngineRuntime,
@@ -34,6 +34,7 @@ import type { Registry } from 'prom-client';
 
 import { CredentialTypes } from '@/credential-types';
 import { CredentialsHelper } from '@/credentials-helper';
+import { DegradedBootState } from '@/degraded-boot.state';
 import { NodeTypesProxy } from '@n8n/backend-services';
 
 import { EngineAdditionalDataBuilder } from './engine-additional-data';
@@ -184,6 +185,7 @@ export class EngineV2Runtime {
 				queues,
 				getActiveExecutions: () =>
 					Math.max(0, admittance.getInFlightCount() - admittance.getPendingReservationCount()),
+				isDegradedMode: () => Container.get(DegradedBootState).isDegraded,
 			}),
 			{
 				maxHeapUsedRatio: 0.9,
