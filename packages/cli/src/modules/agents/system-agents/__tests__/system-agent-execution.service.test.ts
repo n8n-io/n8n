@@ -2545,6 +2545,17 @@ describe('SystemAgentExecutionService', () => {
 	describe('user stops', () => {
 		const stopScope = { agentId: AGENT_ID, threadId: 'thread-1', userId: 'user-1' };
 
+		it('reads no suspended run when the thread state cannot be read, so the stop goes on', async () => {
+			const { service } = setup();
+			vi.spyOn(AgentConversationStateService.prototype, 'inspect').mockRejectedValueOnce(
+				new Error('Database is down'),
+			);
+
+			await expect(
+				service.findSuspendedHostMetadata(AGENT_ID, 'thread-1'),
+			).resolves.toBeUndefined();
+		});
+
 		it('reports a stop to the provider', async () => {
 			const { service, provider } = setup();
 			const onUserStoppedTurn = vi.fn();

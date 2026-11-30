@@ -11,4 +11,13 @@ describe('getApiKeyScopesForRole', () => {
 			getApiKeyScopesForRole({ role: { slug: 'custom:empty', scopes: [] } }).length,
 		).toBeGreaterThan(0);
 	});
+
+	test.each(['global:owner', 'global:admin', 'global:member', 'custom:empty'])(
+		'allows %s to grant Preference transfer scopes',
+		(slug) => {
+			expect(getApiKeyScopesForRole({ role: { slug, scopes: [] } })).toEqual(
+				expect.arrayContaining(['aiPreference:import', 'aiPreference:export']),
+			);
+		},
+	);
 });
