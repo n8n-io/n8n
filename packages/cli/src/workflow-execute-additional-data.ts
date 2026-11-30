@@ -796,6 +796,7 @@ async function startExecution(
 			undefined,
 			undefined,
 			telemetryMetadata,
+			options.parentWorkflowId,
 		);
 
 		// The original mode of the whole run tree: a sub-workflow's own

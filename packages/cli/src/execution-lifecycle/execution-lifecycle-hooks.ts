@@ -569,6 +569,7 @@ function hookFunctionsPush(
 function hookFunctionsPreExecute(
 	hooks: ExecutionLifecycleHooks,
 	source?: IWorkflowExecutionDataProcess['source'],
+	parentWorkflowId?: string,
 ) {
 	if (!Container.get(ExecutionsConfig).preExecuteErrorCreatesExecution) {
 		return;
@@ -577,7 +578,13 @@ function hookFunctionsPreExecute(
 	const externalHooks = Container.get(ExternalHooks);
 	const workflowContext = Container.get(WorkflowHookContextService);
 	hooks.addHandler('workflowExecuteBefore', async function (workflow) {
-		await externalHooks.run('workflow.preExecute', [workflow, this.mode, workflowContext, source]);
+		await externalHooks.run('workflow.preExecute', [
+			workflow,
+			this.mode,
+			workflowContext,
+			source,
+			parentWorkflowId,
+		]);
 	});
 }
 
@@ -1026,6 +1033,7 @@ export function getLifecycleHooksForSubExecutions(
 	projectId?: string,
 	projectName?: string,
 	telemetryMetadata?: IWorkflowExecutionDataProcess['telemetryMetadata'],
+	parentWorkflowId?: string,
 ): ExecutionLifecycleHooks {
 	const hooks = new ExecutionLifecycleHooks(mode, executionId, workflowData);
 	const saveSettings = toSaveSettings(workflowData.settings);
@@ -1037,7 +1045,7 @@ export function getLifecycleHooksForSubExecutions(
 	hookFunctionsSave(hooks, { saveSettings, parentExecution });
 	hookFunctionsSaveProgress(hooks, { saveSettings });
 	hookFunctionsStatistics(hooks);
-	hookFunctionsPreExecute(hooks);
+	hookFunctionsPreExecute(hooks, undefined, parentWorkflowId);
 	hookFunctionsPostExecute(hooks);
 	Container.get(ModulesHooksRegistry).addHooks(hooks);
 	return hooks;

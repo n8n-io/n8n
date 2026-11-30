@@ -1470,6 +1470,7 @@ describe('Execution Lifecycle Hooks', () => {
 					'manual',
 					workflowHookContext,
 					undefined,
+					undefined,
 				]);
 			});
 
@@ -2177,6 +2178,7 @@ describe('Execution Lifecycle Hooks', () => {
 					'manual',
 					workflowHookContext,
 					undefined,
+					undefined,
 				]);
 			});
 		});
@@ -2437,6 +2439,7 @@ describe('Execution Lifecycle Hooks', () => {
 				workflow,
 				'manual',
 				workflowHookContext,
+				undefined,
 				undefined,
 			]);
 		});
@@ -2822,6 +2825,31 @@ describe('Execution Lifecycle Hooks', () => {
 				'workflow-post-execute',
 				expect.objectContaining({ telemetryMetadata: { personalCredentialsCount: 2 } }),
 			);
+		});
+
+		it('should pass the parent workflow ID to workflow.preExecute when legacy flag is on', async () => {
+			executionsConfig.preExecuteErrorCreatesExecution = true;
+			lifecycleHooks = getLifecycleHooksForSubExecutions(
+				'integrated',
+				executionId,
+				workflowData,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				'parent-workflow-id',
+			);
+
+			await lifecycleHooks.runHook('workflowExecuteBefore', [workflow, runExecutionData]);
+
+			expect(externalHooks.run).toHaveBeenCalledWith('workflow.preExecute', [
+				workflow,
+				'integrated',
+				workflowHookContext,
+				undefined,
+				'parent-workflow-id',
+			]);
 		});
 
 		describe('when parentExecution is provided', () => {
