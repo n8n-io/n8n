@@ -9,6 +9,7 @@ export const SERVICE_NAMES = [
 	'postgres',
 	'enginePostgres',
 	'redis',
+	'redisCluster',
 	'mailpit',
 	'gitea',
 	'keycloak',
@@ -25,6 +26,7 @@ export const SERVICE_NAMES = [
 	'ngrok',
 	'mysql',
 	'localstack',
+	'azurite',
 	'vault',
 	'kent',
 	'postgresExporter',
@@ -87,9 +89,15 @@ export interface StackConfig {
 	/**
 	 * Runs engine v2. `container` starts a data plane container next to the
 	 * main; `in-process` hosts it in the main. Needs Postgres (`postgres: true`
-	 * or a service that brings it), one main, no workers, no webhook procs.
+	 * or a service that brings it) and no webhook procs. `in-process` also needs
+	 * exactly one main and no workers.
 	 */
 	engine?: EngineMode;
+	/**
+	 * With `engine: 'container'`, starts one engine container per role (`api`,
+	 * `orchestrator`, `step-worker`) instead of one with every role.
+	 */
+	splitEngineRoles?: boolean;
 	/** Share one temporary storage directory across all n8n containers. */
 	sharedStorage?: boolean;
 	env?: Record<string, string>;
@@ -148,6 +156,14 @@ export interface StackConfig {
 		tmpfs?: Record<string, string>;
 		/** Docker platform, for example `linux/arm64`. Requires a matching local image. */
 		platform?: string;
+		/** Override the container entrypoint (Docker `Entrypoint`). */
+		entrypoint?: string[];
+		/** Override the container command (Docker `Cmd`). Worker and webhook roles append their subcommand. */
+		command?: string[];
+		/** Hard container memory limit in bytes (Docker `HostConfig.Memory`). Overrides `resourceQuota.memory`. */
+		memoryBytes?: number;
+		/** Total memory plus swap limit in bytes (Docker `HostConfig.MemorySwap`). Requires a memory limit; set equal to memory to disable swap, or `-1` for unlimited swap. */
+		memorySwapBytes?: number;
 	};
 }
 
