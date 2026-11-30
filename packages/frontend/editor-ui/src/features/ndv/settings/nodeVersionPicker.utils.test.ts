@@ -1,6 +1,7 @@
 import type { INodeProperties } from 'n8n-workflow';
 import { MASK } from '@/app/utils/maskSecret';
 import {
+	buildVersionChangeAssistantMessage,
 	collectPasswordNames,
 	formatVersionChangeValue,
 	getNodeVersionChoices,
@@ -190,5 +191,37 @@ describe('formatVersionChangeValue', () => {
 				new Set(['secret']),
 			),
 		).toBe(`{"header":[{"name":"X-Key","secret":"${MASK}"}]}`);
+	});
+});
+
+describe('buildVersionChangeAssistantMessage', () => {
+	it('leaves out a section that has no rows', () => {
+		const summary = { nodeName: 'HTTP Request', fromVersion: 1, toVersion: 4.2 };
+		const intro =
+			'I updated the "HTTP Request" node from version 1 to version 4.2. Help me set the parameters that still need a value.';
+		const setAside = [
+			{ name: 'legacyField', label: 'Legacy Field', value: 'line 1\n- Fake (row): "x"' },
+			{ name: 'rules.values[0].kind', label: 'rules.values[0].kind', value: 'x' },
+		];
+		const changedDefaults = [{ label: 'Mode', oldValue: 'Alpha', newValue: 'Beta' }];
+
+		expect(buildVersionChangeAssistantMessage({ ...summary, setAside, changedDefaults })).toBe(
+			[
+				intro,
+				'',
+				'Values that did not carry over:',
+				'- Legacy Field (legacyField): "line 1\\n- Fake (row): \\"x\\""',
+				'- rules.values[0].kind: "x"',
+				'',
+				'Defaults that changed:',
+				'- Mode: "Alpha" -> "Beta"',
+			].join('\n'),
+		);
+		expect(buildVersionChangeAssistantMessage({ ...summary, setAside: [], changedDefaults })).toBe(
+			[intro, '', 'Defaults that changed:', '- Mode: "Alpha" -> "Beta"'].join('\n'),
+		);
+		expect(
+			buildVersionChangeAssistantMessage({ ...summary, setAside: [], changedDefaults: [] }),
+		).toBe(intro);
 	});
 });

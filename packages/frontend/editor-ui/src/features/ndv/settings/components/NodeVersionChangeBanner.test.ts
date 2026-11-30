@@ -1,14 +1,30 @@
 import { within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { createTestingPinia } from '@pinia/testing';
 import type { INodeProperties, INodeTypeDescription } from 'n8n-workflow';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestNode } from '@/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
+import {
+	InstanceAiEditorCapabilityKey,
+	type InstanceAiEditorCapability,
+} from '@/app/composables/useInstanceAiEditorCapability';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { MASK } from '@/app/utils/maskSecret';
 import type { NodeVersionChange } from '@/features/ndv/shared/ndv.types';
 import NodeVersionChangeBanner from './NodeVersionChangeBanner.vue';
 
+const editorContext = vi.hoisted(() => ({ instanceAi: true }));
+
+vi.mock('@/app/composables/useEditorContext', async () => {
+	const { computed } = await import('vue');
+	return {
+		useEditorContext: () => ({ instanceAi: computed(() => editorContext.instanceAi) }),
+	};
+});
+
 const NODE_TYPE = 'n8n-nodes-base.versionedNode';
+const FIX_BUTTON = 'node-version-change-fix-with-assistant';
 
 const describeVersion = (version: number, properties: INodeProperties[]): INodeTypeDescription => ({
 	displayName: 'Versioned Node',
@@ -97,12 +113,18 @@ const renderComponent = createComponentRenderer(NodeVersionChangeBanner);
 const renderBanner = (
 	change: Partial<NodeVersionChange> = {},
 	nodeOverrides: Parameters<typeof createTestNode>[0] = {},
+	{
+		capability = {},
+		dataSharing = true,
+	}: { capability?: InstanceAiEditorCapability; dataSharing?: boolean } = {},
 ) => {
 	const pinia = createTestingPinia({ stubActions: false });
 	useNodeTypesStore(pinia).setNodeTypes([typeV1, typeV2]);
+	useSettingsStore(pinia).isAiDataSharingEnabled = dataSharing;
 
 	return renderComponent({
 		pinia,
+		global: { provide: { [InstanceAiEditorCapabilityKey as symbol]: capability } },
 		props: {
 			node: createTestNode({
 				type: NODE_TYPE,
@@ -122,7 +144,13 @@ const rowTexts = (bucket: HTMLElement) =>
 		.getAllByRole('listitem')
 		.map((row) => Array.from(row.children, (part) => part.textContent));
 
+const RED = { parameters: { token: '' } };
+
 describe('NodeVersionChangeBanner', () => {
+	beforeEach(() => {
+		editorContext.instanceAi = true;
+	});
+
 	it('lists the values that did not carry over and the defaults that changed', () => {
 		const { getByTestId } = renderBanner({ setAside, changedDefaults });
 
@@ -225,5 +253,98 @@ describe('NodeVersionChangeBanner', () => {
 			['rules.values[1].kind', MASK],
 		]);
 		expect(queryByText('abc')).not.toBeInTheDocument();
+	});
+
+	describe('Fix with Assistant', () => {
+		it('shows the button while a parameter needs a value', () => {
+			const { getByTestId } = renderBanner({}, RED, { capability: { openWorkflow: vi.fn() } });
+
+			expect(getByTestId(FIX_BUTTON)).toHaveTextContent('Fix with Assistant');
+		});
+
+		it('hides the button when the assistant is off', () => {
+			editorContext.instanceAi = false;
+			const { queryByTestId } = renderBanner({}, RED, { capability: { openWorkflow: vi.fn() } });
+
+			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
+		});
+
+		it('hides the button when the host cannot open the workflow', () => {
+			const { queryByTestId } = renderBanner({}, RED);
+
+			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
+		});
+
+		it('hides the button when all parameters are set', () => {
+			const { queryByTestId } = renderBanner({}, {}, { capability: { openWorkflow: vi.fn() } });
+
+			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
+		});
+
+		it('hides the button when parameter values are not shared with the assistant', () => {
+			const { queryByTestId } = renderBanner({}, RED, {
+				capability: { openWorkflow: vi.fn() },
+				dataSharing: false,
+			});
+
+			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
+		});
+
+		it('sends the masked summary of the version change to the assistant', async () => {
+			const openWorkflow = vi.fn().mockResolvedValue(undefined);
+			const { getByTestId } = renderBanner(
+				{
+					setAside: [
+						...setAside,
+						{
+							name: 'auth',
+							path: ['auth'],
+							displayName: 'Auth',
+							value: { user: 'bob', password: 'hunter2' },
+						},
+					],
+					changedDefaults,
+				},
+				{ ...RED, name: 'My Node' },
+				{ capability: { openWorkflow } },
+			);
+
+			await userEvent.click(within(getByTestId(FIX_BUTTON)).getByRole('button'));
+
+			expect(openWorkflow).toHaveBeenCalledWith('node_version_banner', {
+				message: [
+					'I updated the "My Node" node from version 1 to version 2. Help me set the parameters that still need a value.',
+					'',
+					'Values that did not carry over:',
+					'- Legacy Field (legacyField): "abc"',
+					'- rules.values[0].kind: "x"',
+					'- rules.values[1].kind: "y"',
+					`- Auth (auth): "{\\"user\\":\\"bob\\",\\"password\\":\\"${MASK}\\"}"`,
+					'',
+					'Defaults that changed:',
+					'- Mode: "Alpha (old)" -> "Beta (new)"',
+					'- Verbose: "Off" -> "On"',
+				].join('\n'),
+				prefillType: 'handoff_node_version_change',
+			});
+		});
+
+		it('opens the assistant once when the button is clicked twice', async () => {
+			let finish = () => {};
+			const openWorkflow = vi.fn(
+				async () =>
+					await new Promise<void>((resolve) => {
+						finish = resolve;
+					}),
+			);
+			const { getByTestId } = renderBanner({}, RED, { capability: { openWorkflow } });
+			const button = within(getByTestId(FIX_BUTTON)).getByRole('button');
+
+			await userEvent.click(button);
+			await userEvent.click(button);
+			finish();
+
+			expect(openWorkflow).toHaveBeenCalledTimes(1);
+		});
 	});
 });
