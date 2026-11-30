@@ -24,6 +24,7 @@ import { createAgentSkillRefsService, storedRunSource } from './test-utils/store
 
 const agentId = 'agent-1';
 const projectId = 'project-1';
+const defaultGoalBasedFlags = { planToolsEnabled: false, backgroundTasksEnabled: false };
 
 function makeAgent(overrides: Partial<ProjectAgent> = {}): ProjectAgent {
 	return {
@@ -116,7 +117,7 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{},
+			{ goalBasedFlags: defaultGoalBasedFlags },
 		);
 	});
 
@@ -180,7 +181,7 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{ allowBackgroundTasks: false },
+			{ allowBackgroundTasks: false, goalBasedFlags: defaultGoalBasedFlags },
 		);
 	});
 
@@ -411,7 +412,7 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{ previewChat: true },
+			{ previewChat: true, goalBasedFlags: defaultGoalBasedFlags },
 		);
 	});
 
@@ -446,7 +447,7 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{},
+			{ goalBasedFlags: defaultGoalBasedFlags },
 		);
 	});
 
@@ -481,7 +482,7 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{},
+			{ goalBasedFlags: defaultGoalBasedFlags },
 		);
 		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenNthCalledWith(
 			2,
@@ -493,7 +494,7 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{},
+			{ goalBasedFlags: defaultGoalBasedFlags },
 		);
 	});
 
@@ -669,7 +670,7 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'integrated',
 			undefined,
-			{},
+			{ goalBasedFlags: defaultGoalBasedFlags },
 		);
 	});
 
@@ -715,7 +716,12 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'integrated',
 			undefined,
-			{ previewChat: undefined, allowBackgroundTasks: false, attributionUserId: 'user-1' },
+			{
+				previewChat: undefined,
+				allowBackgroundTasks: false,
+				attributionUserId: 'user-1',
+				goalBasedFlags: defaultGoalBasedFlags,
+			},
 		);
 	});
 
@@ -761,32 +767,61 @@ describe('AgentRuntimeCacheService', () => {
 		expect(publisher.publishCommand).not.toHaveBeenCalled();
 	});
 
-	it('separates cached runtimes when goal-based flags change', async () => {
+	it('separates cached runtimes independently per goal-based flag and forwards resolved flags', async () => {
 		const { service, agentRepository, reconstructionService, goalBasedFlags } = makeService();
 		const controlRuntime = makeRuntime();
-		const variantRuntime = makeRuntime();
+		const plansOnlyRuntime = makeRuntime();
+		const bothRuntime = makeRuntime();
 
 		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
 		reconstructionService.reconstructFromAgentEntity
 			.mockResolvedValueOnce(controlRuntime)
-			.mockResolvedValueOnce(variantRuntime);
+			.mockResolvedValueOnce(plansOnlyRuntime)
+			.mockResolvedValueOnce(bothRuntime);
 
-		goalBasedFlags.resolveFlags.mockResolvedValueOnce({
-			planToolsEnabled: false,
-			backgroundTasksEnabled: false,
-		});
+		const offFlags = { planToolsEnabled: false, backgroundTasksEnabled: false };
+		const plansOnlyFlags = { planToolsEnabled: true, backgroundTasksEnabled: false };
+		const bothFlags = { planToolsEnabled: true, backgroundTasksEnabled: true };
+
+		goalBasedFlags.resolveFlags.mockResolvedValueOnce(offFlags);
 		const first = await service.getRuntime({ agentId, projectId });
 		service.releaseRuntimeLease(first.agent);
 
-		goalBasedFlags.resolveFlags.mockResolvedValueOnce({
-			planToolsEnabled: true,
-			backgroundTasksEnabled: true,
-		});
+		goalBasedFlags.resolveFlags.mockResolvedValueOnce(plansOnlyFlags);
 		const second = await service.getRuntime({ agentId, projectId });
 		service.releaseRuntimeLease(second.agent);
 
+		goalBasedFlags.resolveFlags.mockResolvedValueOnce(bothFlags);
+		const third = await service.getRuntime({ agentId, projectId });
+		service.releaseRuntimeLease(third.agent);
+
 		expect(first.agent).toBe(controlRuntime.agent);
-		expect(second.agent).toBe(variantRuntime.agent);
-		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+		expect(second.agent).toBe(plansOnlyRuntime.agent);
+		expect(third.agent).toBe(bothRuntime.agent);
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(3);
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenNthCalledWith(
+			2,
+			expect.anything(),
+			expect.anything(),
+			expect.anything(),
+			undefined,
+			undefined,
+			undefined,
+			expect.anything(),
+			undefined,
+			expect.objectContaining({ goalBasedFlags: plansOnlyFlags }),
+		);
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenNthCalledWith(
+			3,
+			expect.anything(),
+			expect.anything(),
+			expect.anything(),
+			undefined,
+			undefined,
+			undefined,
+			expect.anything(),
+			undefined,
+			expect.objectContaining({ goalBasedFlags: bothFlags }),
+		);
 	});
 });

@@ -72,7 +72,7 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { AgentChatAttachmentService } from './agent-chat-attachment.service';
 import type { AgentCredentialProvider } from './agent-credential-provider.contracts';
 import { AgentKnowledgeUsageTracker } from './agent-knowledge-usage-tracker';
-import { AgentGoalBasedFlagGate } from './agent-goal-based-flag-gate';
+import { AgentGoalBasedFlagGate, type AgentGoalBasedFlags } from './agent-goal-based-flag-gate';
 import type { AgentSandboxPrincipalHash } from './agent-sandbox-principal';
 import {
 	AgentSandboxRuntimeService,
@@ -230,6 +230,7 @@ interface RuntimeReconstructionOptions extends ReconstructAgentRuntimeParams {
 	subAgentDelegation: SubAgentDelegationConfig;
 	allowBackgroundTasks?: boolean;
 	allowPlanTools?: boolean;
+	goalBasedFlags?: AgentGoalBasedFlags;
 	/** Tools the access filter already dropped; reported together with build-time stubs. */
 	unavailableTools?: UnavailableTool[];
 	/** Set by the in-app preview chat only — see `BuildFromJsonOptions.previewChat`. */
@@ -435,6 +436,7 @@ export class AgentRuntimeReconstructionService {
 			previewChat,
 			allowBackgroundTasks = true,
 			allowPlanTools = true,
+			goalBasedFlags,
 			attributionUserId,
 			abortSignal,
 		}: {
@@ -445,6 +447,8 @@ export class AgentRuntimeReconstructionService {
 			/** Disable background jobs for task-triggered runtimes. */
 			allowBackgroundTasks?: boolean;
 			allowPlanTools?: boolean;
+			/** Pre-resolved goal-based flags from the runtime cache so the key and built tools match. */
+			goalBasedFlags?: AgentGoalBasedFlags;
 			attributionUserId?: string;
 			abortSignal?: AbortSignal;
 		} = {},
@@ -516,6 +520,7 @@ export class AgentRuntimeReconstructionService {
 			unavailableTools,
 			allowBackgroundTasks,
 			allowPlanTools,
+			...(goalBasedFlags !== undefined ? { goalBasedFlags } : {}),
 			previewChat,
 		});
 		return {
@@ -758,7 +763,7 @@ export class AgentRuntimeReconstructionService {
 		const unavailable = [...(options.unavailableTools ?? [])];
 		const goalBasedFlags =
 			options.runtimeProfile === 'top-level'
-				? await Container.get(AgentGoalBasedFlagGate).resolveFlags()
+				? (options.goalBasedFlags ?? (await Container.get(AgentGoalBasedFlagGate).resolveFlags()))
 				: { planToolsEnabled: false, backgroundTasksEnabled: false };
 		const backgroundTasksEnabled =
 			options.runtimeProfile === 'top-level' &&

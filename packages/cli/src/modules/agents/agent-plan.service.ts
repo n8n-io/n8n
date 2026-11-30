@@ -69,7 +69,7 @@ export class AgentPlanService {
 				planId: snapshot.id,
 				userId: thread.ownerId ?? undefined,
 				isFirstPlan,
-				taskCount: planLeaves(snapshot.data).length,
+				taskCount: planLeaves(snapshot.data).filter((item) => item.kind === 'task').length,
 			});
 		}
 

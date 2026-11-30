@@ -38,9 +38,8 @@ import { createAgent, ensureInstanceAgent } from '@test-integration/db/agents';
 
 import type { AgentUsageTelemetryService } from '@/modules/agents/agent-usage-telemetry.service';
 import type { AgentExecutionMetrics } from '@/modules/agents/agent-execution-metrics';
-import { AgentGoalBasedFlagGate } from '@/modules/agents/agent-goal-based-flag-gate';
 import type { AgentGoalBasedTelemetryService } from '@/modules/agents/agent-goal-based-telemetry.service';
-import type { PostHogClient, Publisher } from '@n8n/backend-services';
+import type { Publisher } from '@n8n/backend-services';
 import type { ExternalHooks } from '@/external-hooks';
 import { AgentBackgroundJobRepository } from '@/modules/agents/repositories/agent-background-job.repository';
 import { AgentBackgroundJobService } from '@/modules/agents/background/agent-background-job.service';
@@ -530,10 +529,6 @@ describe('AgentExecutionRepository', () => {
 				runType: 'production' as const,
 			};
 			const createMain = () => {
-				const bgAgentsConfig = mock<AgentsConfig>({
-					backgroundTasksEnabled: true,
-					checkpointTtlSeconds: Container.get(AgentsConfig).checkpointTtlSeconds,
-				});
 				const service = new AgentBackgroundJobService(
 					threadRepo,
 					jobs,
@@ -541,13 +536,15 @@ describe('AgentExecutionRepository', () => {
 					mock<ExecutionPersistence>(),
 					mock<Publisher>(),
 					mockLogger(),
-					bgAgentsConfig,
+					mock<AgentsConfig>({
+						backgroundTasksEnabled: true,
+						checkpointTtlSeconds: Container.get(AgentsConfig).checkpointTtlSeconds,
+					}),
 					mock<AgentExecutionUpdateBroadcaster>(),
 					storage,
 					Container.get(AgentMessageRepository),
 					Container.get(AgentPlanRepository),
 					mock<AgentFileBridge>(),
-					new AgentGoalBasedFlagGate(bgAgentsConfig, mock<PostHogClient>()),
 				);
 				const runner = new SubAgentBackgroundRunner(
 					new SubAgentRunner(
@@ -1677,7 +1674,6 @@ describe('AgentExecutionRepository', () => {
 			executionService,
 			mock<AgentBackgroundJobService>(),
 			mock<AgentWakeService>(),
-			new AgentGoalBasedFlagGate(new AgentsConfig(), mock<PostHogClient>()),
 		);
 		await sweeper.sweep();
 		const recovered = await repository.findOneByOrFail({ id: executionId });

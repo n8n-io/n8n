@@ -67,6 +67,17 @@ export class AgentTaskCancellationService {
 						? await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId)
 						: undefined;
 
+				if (isNewStop && thread.ownerId) {
+					void this.goalBasedTelemetry.trackUserStoppedRun({
+						agentId: thread.agentId,
+						threadId,
+						userId: thread.ownerId,
+						surface: surface === 'n8n-chat' ? 'n8n_chat' : 'preview',
+						stopKind: 'stop_all_tasks',
+						planSnapshot,
+					});
+				}
+
 				await this.attachments.deleteByIds(attachmentIds);
 
 				signal.throwIfAborted();
@@ -81,17 +92,6 @@ export class AgentTaskCancellationService {
 
 				this.updates.notifyBackgroundJobsUpdated(thread.agentId, threadId);
 				this.messages.onAvailable?.(threadId);
-
-				if (isNewStop && thread.ownerId) {
-					void this.goalBasedTelemetry.trackUserStoppedRun({
-						agentId: thread.agentId,
-						threadId,
-						userId: thread.ownerId,
-						surface: surface === 'n8n-chat' ? 'n8n_chat' : 'preview',
-						stopKind: 'stop_all_tasks',
-						planSnapshot,
-					});
-				}
 
 				return (await this.state(threadId))!;
 			},

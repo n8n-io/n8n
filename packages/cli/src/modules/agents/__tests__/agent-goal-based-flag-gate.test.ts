@@ -107,4 +107,18 @@ describe('AgentGoalBasedFlagGate', () => {
 		});
 		expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
 	});
+
+	it('keeps postHogFlagEnabled separate from env overrides in resolveTelemetryState', async () => {
+		const envOverride = setup({ planToolsEnabled: true, flagValue: false });
+		expect(await envOverride.service.resolveTelemetryState()).toEqual({
+			goalBasedEnabled: true,
+			postHogFlagEnabled: false,
+		});
+
+		const postHogOn = setup({ planToolsEnabled: false, flagValue: true });
+		expect(await postHogOn.service.resolveTelemetryState()).toEqual({
+			goalBasedEnabled: true,
+			postHogFlagEnabled: true,
+		});
+	});
 });

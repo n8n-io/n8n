@@ -53,6 +53,15 @@ export class AgentSessionStopService {
 
 		const planSnapshot = await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId);
 
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId,
+			surface: 'sessions',
+			stopKind: 'session',
+			planSnapshot,
+		});
+
 		const payload = { agentId, threadId, executionIds, queueIds };
 		this.onStopSession(payload);
 		try {
@@ -68,15 +77,6 @@ export class AgentSessionStopService {
 				this.attachments.deleteByIds(attachmentIds),
 			]);
 		}
-
-		void this.goalBasedTelemetry.trackUserStoppedRun({
-			agentId,
-			threadId,
-			userId,
-			surface: 'sessions',
-			stopKind: 'session',
-			planSnapshot,
-		});
 
 		return { cancelRequested: true };
 	}

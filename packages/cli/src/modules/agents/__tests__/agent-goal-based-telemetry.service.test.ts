@@ -22,9 +22,10 @@ function makePlanRecord(overrides: Partial<AgentPlanRecord> = {}): AgentPlan {
 				kind: 'task',
 				title: 'Check pricing',
 				description: 'Collect pricing data',
-				status: 'in_progress',
+				status: 'pending',
+				jobId: 'job-1',
 				dependsOn: [],
-				startedAt: '2026-11-26T10:00:00.000Z',
+				startedAt: null,
 				endedAt: null,
 			},
 		],
@@ -43,16 +44,28 @@ function makePlanRecord(overrides: Partial<AgentPlanRecord> = {}): AgentPlan {
 	} as AgentPlan;
 }
 
-function setup(options: { telemetryEnabled?: boolean; goalBasedEnabled?: boolean } = {}) {
+function setup(
+	options: {
+		telemetryEnabled?: boolean;
+		goalBasedEnabled?: boolean;
+		postHogFlagEnabled?: boolean;
+	} = {},
+) {
 	const telemetry = mock<TelemetryProxy>();
 	telemetry.isEnabled.mockReturnValue(options.telemetryEnabled ?? true);
 
+	const goalBasedEnabled = options.goalBasedEnabled ?? false;
+	const postHogFlagEnabled = options.postHogFlagEnabled ?? goalBasedEnabled;
+
 	const goalBasedFlags = mock<AgentGoalBasedFlagGate>();
-	goalBasedFlags.isPlanToolsEnabled.mockResolvedValue(options.goalBasedEnabled ?? false);
+	goalBasedFlags.resolveTelemetryState.mockResolvedValue({
+		goalBasedEnabled,
+		postHogFlagEnabled,
+	});
 
 	const plans = mock<AgentPlanRepository>();
 	plans.findLatestPlan.mockResolvedValue(null);
-	plans.jobStatesForPlan.mockResolvedValue([]);
+	plans.resolvePlan.mockImplementation(async (plan) => plan.data as AgentPlanDocument);
 
 	const executions = mock<AgentExecutionRepository>();
 	executions.findFirstSourceByThreadIds.mockResolvedValue(new Map([['thread-1', 'chat']]));
@@ -74,7 +87,7 @@ function setup(options: { telemetryEnabled?: boolean; goalBasedEnabled?: boolean
 describe('AgentGoalBasedTelemetryService', () => {
 	describe('trackSessionStarted', () => {
 		it('tracks session start with control/variant flag attribution', async () => {
-			const { service, telemetry } = setup({ goalBasedEnabled: true });
+			const { service, telemetry } = setup({ goalBasedEnabled: true, postHogFlagEnabled: true });
 
 			await service.trackSessionStarted({
 				agentId: 'agent-1',
@@ -95,6 +108,26 @@ describe('AgentGoalBasedTelemetryService', () => {
 					goal_based_enabled: true,
 					[`$feature/${AGENTS_GOAL_BASED_RUNS_FLAG}`]: true,
 				},
+			);
+		});
+
+		it('keeps $feature property false when goal-based is enabled only via env override', async () => {
+			const { service, telemetry } = setup({ goalBasedEnabled: true, postHogFlagEnabled: false });
+
+			await service.trackSessionStarted({
+				agentId: 'agent-1',
+				threadId: 'thread-1',
+				userId: 'user-1',
+				runType: 'test',
+				source: 'chat',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_SESSION_STARTED,
+				expect.objectContaining({
+					goal_based_enabled: true,
+					[`$feature/${AGENTS_GOAL_BASED_RUNS_FLAG}`]: false,
+				}),
 			);
 		});
 
@@ -130,7 +163,7 @@ describe('AgentGoalBasedTelemetryService', () => {
 				source: 'chat',
 			});
 
-			expect(goalBasedFlags.isPlanToolsEnabled).not.toHaveBeenCalled();
+			expect(goalBasedFlags.resolveTelemetryState).not.toHaveBeenCalled();
 			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 	});
@@ -167,10 +200,15 @@ describe('AgentGoalBasedTelemetryService', () => {
 	});
 
 	describe('trackUserStoppedRun', () => {
-		it('tracks stop when session has an active plan', async () => {
+		it('derives active plan status from resolved job-backed tasks', async () => {
 			const { service, telemetry, plans } = setup({ goalBasedEnabled: true });
 			const plan = makePlanRecord();
+			const rawDoc = plan.data as AgentPlanDocument;
 			plans.findLatestPlan.mockResolvedValue(plan);
+			plans.resolvePlan.mockResolvedValueOnce({
+				...rawDoc,
+				items: [{ ...rawDoc.items[0], status: 'in_progress' }],
+			});
 
 			await service.trackUserStoppedRun({
 				agentId: 'agent-1',
@@ -180,6 +218,7 @@ describe('AgentGoalBasedTelemetryService', () => {
 				stopKind: 'stop_all_tasks',
 			});
 
+			expect(plans.resolvePlan).toHaveBeenCalledWith(plan);
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.USER_STOPPED_AGENT_RUN,
 				{
@@ -211,6 +250,7 @@ describe('AgentGoalBasedTelemetryService', () => {
 				stopKind: 'foreground',
 			});
 
+			expect(plans.resolvePlan).not.toHaveBeenCalled();
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.USER_STOPPED_AGENT_RUN,
 				{
@@ -239,7 +279,10 @@ describe('AgentGoalBasedTelemetryService', () => {
 				userId: 'user-1',
 				surface: 'sessions',
 				stopKind: 'session',
-				planSnapshot: { hasPlan: true, hasActivePlan: true, planId: 'plan-before-cancel' },
+				planSnapshot: {
+					status: 'ok',
+					snapshot: { hasPlan: true, hasActivePlan: true, planId: 'plan-before-cancel' },
+				},
 			});
 
 			expect(plans.findLatestPlan).not.toHaveBeenCalled();
@@ -254,6 +297,22 @@ describe('AgentGoalBasedTelemetryService', () => {
 					source: 'slack',
 				}),
 			);
+		});
+
+		it('skips tracking without recapturing when the pre-stop plan snapshot failed', async () => {
+			const { service, telemetry, plans } = setup({ goalBasedEnabled: true });
+
+			await service.trackUserStoppedRun({
+				agentId: 'agent-1',
+				threadId: 'thread-1',
+				userId: 'user-1',
+				surface: 'preview',
+				stopKind: 'stop_all_tasks',
+				planSnapshot: { status: 'failed' },
+			});
+
+			expect(plans.findLatestPlan).not.toHaveBeenCalled();
+			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 
 		it('tracks control-group stops without a plan', async () => {
@@ -286,7 +345,7 @@ describe('AgentGoalBasedTelemetryService', () => {
 
 		it('swallows errors and logs a warning', async () => {
 			const { service, telemetry, goalBasedFlags, logger } = setup();
-			goalBasedFlags.isPlanToolsEnabled.mockRejectedValue(new Error('boom'));
+			goalBasedFlags.resolveTelemetryState.mockRejectedValue(new Error('boom'));
 
 			await expect(
 				service.trackUserStoppedRun({

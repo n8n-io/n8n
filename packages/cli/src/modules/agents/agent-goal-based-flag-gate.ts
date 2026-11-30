@@ -8,6 +8,11 @@ export interface AgentGoalBasedFlags {
 	backgroundTasksEnabled: boolean;
 }
 
+export interface AgentGoalBasedTelemetryState {
+	goalBasedEnabled: boolean;
+	postHogFlagEnabled: boolean;
+}
+
 /**
  * Resolves whether goal-based agent features (plan tools and background tasks) are
  * enabled on this instance. Dedicated env vars act as one-way true overrides on top
@@ -48,6 +53,15 @@ export class AgentGoalBasedFlagGate {
 		return {
 			planToolsEnabled: this.agentsConfig.planToolsEnabled || flagEnabled,
 			backgroundTasksEnabled: this.agentsConfig.backgroundTasksEnabled || flagEnabled,
+		};
+	}
+
+	async resolveTelemetryState(): Promise<AgentGoalBasedTelemetryState> {
+		const postHogFlagEnabled = await this.isGoalBasedFlagEnabled();
+
+		return {
+			goalBasedEnabled: this.agentsConfig.planToolsEnabled || postHogFlagEnabled,
+			postHogFlagEnabled,
 		};
 	}
 }

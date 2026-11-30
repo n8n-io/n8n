@@ -6,7 +6,11 @@ import { randomUUID } from 'node:crypto';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentPlanService } from '../agent-plan.service';
-import { AgentPlanValidationError, type AgentPlanDocument } from '../plans/agent-plan.schema';
+import {
+	AgentPlanValidationError,
+	storeAgentPlan,
+	type AgentPlanDocument,
+} from '../plans/agent-plan.schema';
 import {
 	AgentPlanRepository,
 	AgentPlanWriteConflictError,
@@ -230,14 +234,38 @@ describe('AgentPlanService', () => {
 		expect(repository.closePlan).toHaveBeenCalledWith(write, ctx);
 	});
 
-	it('tracks plan creation telemetry with isFirstPlan for the first and subsequent plans', async () => {
-		const input = { id: record.id, threadId: record.threadId, formatVersion: 2, data };
+	it('tracks plan creation telemetry with isFirstPlan and excludes empty placeholder groups from taskCount', async () => {
+		const dataWithEmptyGroup: AgentPlanDocument = {
+			...data,
+			items: [
+				...data.items,
+				{
+					id: randomUUID(),
+					kind: 'group',
+					title: 'Future phase',
+					description: 'To be filled after research',
+					status: 'pending',
+					dependsOn: [],
+					startedAt: null,
+					endedAt: null,
+					tasks: [],
+				},
+			],
+		};
+		const planWithEmptyGroup = { ...record, data: storeAgentPlan(dataWithEmptyGroup) };
+		const input = {
+			id: record.id,
+			threadId: record.threadId,
+			formatVersion: 2,
+			data: dataWithEmptyGroup,
+		};
 		threads.lockById.mockResolvedValue({
 			id: record.threadId,
 			agentId: 'agent-1',
 			ownerId: 'user-1',
 		} as never);
 		repository.findLatestPlan.mockResolvedValueOnce(null).mockResolvedValueOnce(record as never);
+		repository.createActivePlan.mockResolvedValue(planWithEmptyGroup);
 
 		await service.createActivePlan(input, ctx);
 		await service.createActivePlan(input, ctx);

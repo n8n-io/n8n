@@ -185,8 +185,11 @@ describe('AgentSessionStopService', () => {
 	});
 
 	it('tracks session stop telemetry when work was stopped and skips idle sessions', async () => {
-		const snapshot = { hasPlan: true, hasActivePlan: true, planId: 'plan-1' };
-		goalBasedTelemetry.capturePlanStopSnapshot.mockResolvedValueOnce(snapshot);
+		const planSnapshot = {
+			status: 'ok' as const,
+			snapshot: { hasPlan: true, hasActivePlan: true, planId: 'plan-1' },
+		};
+		goalBasedTelemetry.capturePlanStopSnapshot.mockResolvedValueOnce(planSnapshot);
 
 		await stop();
 
@@ -196,7 +199,7 @@ describe('AgentSessionStopService', () => {
 			userId: 'user-1',
 			surface: 'sessions',
 			stopKind: 'session',
-			planSnapshot: snapshot,
+			planSnapshot,
 		});
 
 		goalBasedTelemetry.trackUserStoppedRun.mockClear();

@@ -408,11 +408,11 @@ export class AgentBackgroundJobRepository extends BaseRepository<AgentBackground
 		parentThreadId: string,
 		parentResourceId: string,
 		pauseRequestId: string,
-	): Promise<void> {
-		await this.runInTransaction({}, async (manager, ctx) => {
+	): Promise<number> {
+		return await this.runInTransaction({}, async (manager, ctx) => {
 			await this.threadRepository.lockById(parentThreadId, ctx);
 
-			await manager
+			const result = await manager
 				.createQueryBuilder()
 				.update(AgentBackgroundJob)
 				.set({ pauseRequestId, notifiedAt: null })
@@ -425,6 +425,8 @@ export class AgentBackgroundJobRepository extends BaseRepository<AgentBackground
 				// Keep the existing Stop group until its notification is delivered.
 				.andWhere('(pauseRequestId IS NULL OR notifiedAt IS NOT NULL)')
 				.execute();
+
+			return result.affected ?? 0;
 		});
 	}
 
@@ -434,11 +436,11 @@ export class AgentBackgroundJobRepository extends BaseRepository<AgentBackground
 		parentResourceId: string,
 		pauseRequestId: string,
 		jobIds: string[],
-	): Promise<void> {
-		await this.runInTransaction({}, async (manager, ctx) => {
+	): Promise<number> {
+		return await this.runInTransaction({}, async (manager, ctx) => {
 			await this.threadRepository.lockById(parentThreadId, ctx);
 
-			await manager
+			const result = await manager
 				.createQueryBuilder()
 				.update(AgentBackgroundJob)
 				.set({ pauseRequestId, notifiedAt: null })
@@ -446,6 +448,8 @@ export class AgentBackgroundJobRepository extends BaseRepository<AgentBackground
 				// Include unreported results from jobs that finished after capture.
 				.andWhere("(status IN ('running', 'suspended') OR notifiedAt IS NULL)")
 				.execute();
+
+			return result.affected ?? 0;
 		});
 	}
 

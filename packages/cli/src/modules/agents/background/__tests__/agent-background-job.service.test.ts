@@ -10,9 +10,7 @@ import { mock } from 'vitest-mock-extended';
 import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { ExecutionService } from '@/executions/execution.service';
-import type { PostHogClient, Publisher } from '@n8n/backend-services';
-
-import { AgentGoalBasedFlagGate } from '../../agent-goal-based-flag-gate';
+import type { Publisher } from '@n8n/backend-services';
 
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
 import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
@@ -108,7 +106,6 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 
 	const cancellation = mock<AgentExecutionThreadRepository>();
 	const plans = mock<AgentPlanRepository>();
-	const goalBasedFlags = new AgentGoalBasedFlagGate(agentsConfig, mock<PostHogClient>());
 	const service = new AgentBackgroundJobService(
 		cancellation,
 		jobRepository,
@@ -122,7 +119,6 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 		messageRepository,
 		plans,
 		fileBridge,
-		goalBasedFlags,
 	);
 	cancellation.findProjectId.mockResolvedValue('project-1');
 
@@ -849,7 +845,7 @@ describe('settle', () => {
 		expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
 	});
 
-	it('settles the job when the wake request fails or background tasks are disabled', async () => {
+	it('settles the job even when the wake request fails', async () => {
 		const failing = setup({ backgroundTasksEnabled: true });
 		const wakeService = mock<AgentWakeService>();
 		wakeService.requestWake.mockRejectedValue(new Error('pubsub unavailable'));
@@ -858,15 +854,7 @@ describe('settle', () => {
 		await expect(
 			failing.service.settle('job-1', { status: 'completed', result: 'done' }),
 		).resolves.toBe(true);
-
-		const disabled = setup();
-		wakeService.requestWake.mockClear();
-		disabled.jobRepository.findById.mockResolvedValue(makeJob({ status: 'completed' }));
-		await expect(
-			disabled.service.settle('job-1', { status: 'completed', result: 'done' }),
-		).resolves.toBe(true);
-		expect(wakeService.requestWake).not.toHaveBeenCalled();
-		expect(disabled.updateBroadcaster.notifyBackgroundJobsUpdated).toHaveBeenCalledWith(
+		expect(failing.updateBroadcaster.notifyBackgroundJobsUpdated).toHaveBeenCalledWith(
 			'agent-1',
 			'thread-1',
 		);
@@ -1070,8 +1058,13 @@ describe('listCurrentGroupForThread', () => {
 });
 
 describe('result consumption updates', () => {
+	afterEach(() => Container.reset());
+
 	it('broadcasts after a foreground turn consumes results', async () => {
 		const { service, jobRepository, updateBroadcaster } = setup();
+		const wakeService = mock<AgentWakeService>();
+		wakeService.isWakeActive.mockReturnValue(false);
+		Container.set(AgentWakeService, wakeService);
 		jobRepository.findById.mockResolvedValue(makeJob());
 		jobRepository.markMailConsumed.mockResolvedValue(1);
 		await service.markMailConsumed('thread-1', ['job-1']);
@@ -2070,6 +2063,9 @@ describe('background task update failures', () => {
 
 	it('skips notification when no results are consumed', async () => {
 		const { service, jobRepository, updateBroadcaster } = setup();
+		const wakeService = mock<AgentWakeService>();
+		wakeService.isWakeActive.mockReturnValue(false);
+		Container.set(AgentWakeService, wakeService);
 		jobRepository.markMailConsumed.mockResolvedValue(0);
 		await expect(service.markMailConsumed('thread-1', ['job-1'])).resolves.toBe(0);
 		expect(jobRepository.findById).not.toHaveBeenCalled();

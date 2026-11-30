@@ -869,5 +869,36 @@ describe('AgentMessageQueueService', () => {
 
 			expect(goalBasedTelemetry.trackSessionStarted).not.toHaveBeenCalled();
 		});
+
+		it('does not track session start for system agent payloads', async () => {
+			systemAgents.register(
+				mock<SystemAgentProvider>({ agentId: 'assistant', name: 'n8n Assistant' }),
+			);
+			messages.createInput.mockResolvedValue(mock<AgentMessageEntity>({ id: 'msg-1' }));
+			repository.enqueue.mockResolvedValue(
+				mock<AgentMessageQueue>({ id: 'queue-1', threadId: 'thread-sys' }),
+			);
+			executionService.prepareThread.mockResolvedValueOnce({
+				created: true,
+				thread: makeThread({ id: 'thread-sys', agentId: 'assistant' }),
+			});
+
+			await service.enqueue({
+				agentId: 'assistant',
+				projectId: 'project-1',
+				threadId: 'thread-sys',
+				sessionMode: 'new',
+				source: 'system_chat',
+				payload: {
+					kind: 'system',
+					userId: 'user-1',
+					messageId: 'msg-id-sys',
+					resourceId: 'system-chat:user-1',
+					message: 'Help me build a workflow',
+				},
+			});
+
+			expect(goalBasedTelemetry.trackSessionStarted).not.toHaveBeenCalled();
+		});
 	});
 });

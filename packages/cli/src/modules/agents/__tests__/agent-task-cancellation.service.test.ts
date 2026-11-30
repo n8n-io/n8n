@@ -60,8 +60,9 @@ function setup() {
 			.map((job) => ({ jobId: job.id, title: job.title })),
 	);
 	jobs.requestPause.mockImplementation(async (_agentId, _threadId, _resourceId, pauseRequestId) => {
-		for (const job of work.filter((item) => ['running', 'suspended'].includes(item.status)))
-			job.pauseRequestId = pauseRequestId ?? 'stop';
+		const active = work.filter((item) => ['running', 'suspended'].includes(item.status));
+		for (const job of active) job.pauseRequestId = pauseRequestId ?? 'stop';
+		return active.length;
 	});
 
 	repository.lockById.mockResolvedValue(
@@ -285,6 +286,7 @@ it('keeps a failed stop retryable and reconciles work that has since finished', 
 
 	jobs.requestPause.mockImplementation(async () => {
 		work[1].status = 'completed';
+		return 1;
 	});
 
 	expect(await service.request('thread', null)).toMatchObject({ status: 'stopped', failures: [] });
@@ -409,8 +411,11 @@ it('pauses parent-run work in the same transaction as the Stop record', async ()
 it('tracks stop_all_tasks telemetry once per stop and skips retries of the same stop', async () => {
 	const { service, plans, goalBasedTelemetry } = setup();
 	plans.findLatestPlan.mockResolvedValue(mock({ id: 'plan', data: {} }));
-	const snapshot = { hasPlan: true, hasActivePlan: true, planId: 'plan' };
-	goalBasedTelemetry.capturePlanStopSnapshot.mockResolvedValue(snapshot);
+	const planSnapshot = {
+		status: 'ok' as const,
+		snapshot: { hasPlan: true, hasActivePlan: true, planId: 'plan' },
+	};
+	goalBasedTelemetry.capturePlanStopSnapshot.mockResolvedValue(planSnapshot);
 
 	await service.request('thread', 'plan', undefined, 'n8n-chat');
 	await service.request('thread', 'plan', undefined, 'n8n-chat');
@@ -422,6 +427,6 @@ it('tracks stop_all_tasks telemetry once per stop and skips retries of the same 
 		userId: 'user',
 		surface: 'n8n_chat',
 		stopKind: 'stop_all_tasks',
-		planSnapshot: snapshot,
+		planSnapshot,
 	});
 });

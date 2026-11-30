@@ -6,8 +6,7 @@ import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 
 import { AgentGoalBasedFlagGate } from './agent-goal-based-flag-gate';
 import type { AgentRunTelemetryType } from './agent-telemetry.types';
-import { isFinal, planLeaves, resolveAgentPlan } from './plans/agent-plan-state';
-import { parseStoredAgentPlan } from './plans/agent-plan.schema';
+import { isFinal, planLeaves } from './plans/agent-plan-state';
 import { AgentExecutionRepository } from './repositories/agent-execution.repository';
 import { AgentPlanRepository } from './repositories/agent-plan.repository';
 import { N8N_CHAT_PRODUCTION_SOURCE } from './utils/agent-thread-access';
@@ -21,6 +20,11 @@ export interface AgentPlanStopSnapshot {
 	hasActivePlan: boolean;
 	planId?: string;
 }
+
+export type AgentPlanStopSnapshotResult =
+	| { status: 'ok'; snapshot: AgentPlanStopSnapshot }
+	| { status: 'failed' }
+	| { status: 'disabled' };
 
 /**
  * Emits goal-based agent telemetry events (session starts, plan creation, and user stops)
@@ -37,6 +41,10 @@ export class AgentGoalBasedTelemetryService {
 		private readonly logger: Logger,
 	) {
 		this.logger = this.logger.scoped('agents');
+	}
+
+	isEnabled(): boolean {
+		return this.telemetry.isEnabled();
 	}
 
 	private async resolveThreadSource(threadId: string): Promise<string> {
@@ -58,7 +66,8 @@ export class AgentGoalBasedTelemetryService {
 		if (!this.telemetry.isEnabled()) return;
 
 		try {
-			const goalBasedEnabled = await this.goalBasedFlags.isPlanToolsEnabled();
+			const { goalBasedEnabled, postHogFlagEnabled } =
+				await this.goalBasedFlags.resolveTelemetryState();
 
 			this.telemetry.track(TELEMETRY_EVENT.AGENTS.AGENT_SESSION_STARTED, {
 				agent_id: params.agentId,
@@ -67,7 +76,7 @@ export class AgentGoalBasedTelemetryService {
 				run_type: params.runType,
 				source: params.source || 'unknown',
 				goal_based_enabled: goalBasedEnabled,
-				[GOAL_BASED_FEATURE_PROPERTY]: goalBasedEnabled,
+				[GOAL_BASED_FEATURE_PROPERTY]: postHogFlagEnabled,
 			});
 		} catch (error) {
 			this.logger.warn('Failed to track agent session started telemetry', {
@@ -90,8 +99,8 @@ export class AgentGoalBasedTelemetryService {
 		if (!this.telemetry.isEnabled()) return;
 
 		try {
-			const [goalBasedEnabled, source] = await Promise.all([
-				this.goalBasedFlags.isPlanToolsEnabled(),
+			const [{ goalBasedEnabled, postHogFlagEnabled }, source] = await Promise.all([
+				this.goalBasedFlags.resolveTelemetryState(),
 				params.source ? Promise.resolve(params.source) : this.resolveThreadSource(params.threadId),
 			]);
 
@@ -104,7 +113,7 @@ export class AgentGoalBasedTelemetryService {
 				is_first_plan: params.isFirstPlan,
 				task_count: params.taskCount,
 				goal_based_enabled: goalBasedEnabled,
-				[GOAL_BASED_FEATURE_PROPERTY]: goalBasedEnabled,
+				[GOAL_BASED_FEATURE_PROPERTY]: postHogFlagEnabled,
 			});
 		} catch (error) {
 			this.logger.warn('Failed to track agent plan created telemetry', {
@@ -120,34 +129,35 @@ export class AgentGoalBasedTelemetryService {
 	 * Captures plan state before cancellation mutates background job rows, so a stop
 	 * that cancels the last running workflow task still records `hasActivePlan: true`.
 	 */
-	async capturePlanStopSnapshot(threadId: string): Promise<AgentPlanStopSnapshot | undefined> {
-		if (!this.telemetry.isEnabled()) return undefined;
+	async capturePlanStopSnapshot(threadId: string): Promise<AgentPlanStopSnapshotResult> {
+		if (!this.telemetry.isEnabled()) return { status: 'disabled' };
 
 		try {
 			const latestPlan = await this.plans.findLatestPlan(threadId, {});
-			if (!latestPlan) return { hasPlan: false, hasActivePlan: false };
+			if (!latestPlan) {
+				return { status: 'ok', snapshot: { hasPlan: false, hasActivePlan: false } };
+			}
 
 			let hasActivePlan = false;
 			if (latestPlan.closedAt === null) {
-				const jobStates = await this.plans.jobStatesForPlan(latestPlan.id);
-				const resolved = resolveAgentPlan(
-					parseStoredAgentPlan(latestPlan.data, latestPlan.formatVersion),
-					jobStates,
-				);
+				const resolved = await this.plans.resolvePlan(latestPlan);
 				hasActivePlan = planLeaves(resolved).some((task) => !isFinal(task.status));
 			}
 
 			return {
-				hasPlan: true,
-				hasActivePlan,
-				planId: latestPlan.id,
+				status: 'ok',
+				snapshot: {
+					hasPlan: true,
+					hasActivePlan,
+					planId: latestPlan.id,
+				},
 			};
 		} catch (error) {
 			this.logger.warn('Failed to capture plan snapshot for stop telemetry', {
 				threadId,
 				error: error instanceof Error ? error.message : String(error),
 			});
-			return undefined;
+			return { status: 'failed' };
 		}
 	}
 
@@ -158,11 +168,15 @@ export class AgentGoalBasedTelemetryService {
 		surface: StopProps['surface'];
 		source?: string;
 		stopKind: StopProps['stop_kind'];
-		planSnapshot?: AgentPlanStopSnapshot;
+		planSnapshot?: AgentPlanStopSnapshotResult;
 	}): Promise<void> {
 		if (!this.telemetry.isEnabled()) return;
 
 		try {
+			const planResult =
+				params.planSnapshot ?? (await this.capturePlanStopSnapshot(params.threadId));
+			if (planResult.status !== 'ok') return;
+
 			const defaultSource =
 				params.surface === 'preview'
 					? 'chat'
@@ -171,17 +185,14 @@ export class AgentGoalBasedTelemetryService {
 						: undefined;
 			const explicitSource = params.source || defaultSource;
 
-			const [goalBasedEnabled, planState, source] = await Promise.all([
-				this.goalBasedFlags.isPlanToolsEnabled(),
-				params.planSnapshot
-					? Promise.resolve(params.planSnapshot)
-					: this.capturePlanStopSnapshot(params.threadId),
+			const [{ goalBasedEnabled, postHogFlagEnabled }, source] = await Promise.all([
+				this.goalBasedFlags.resolveTelemetryState(),
 				explicitSource
 					? Promise.resolve(explicitSource)
 					: this.resolveThreadSource(params.threadId),
 			]);
 
-			const resolvedPlan = planState ?? { hasPlan: false, hasActivePlan: false };
+			const { snapshot } = planResult;
 
 			this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_STOPPED_AGENT_RUN, {
 				agent_id: params.agentId,
@@ -190,11 +201,11 @@ export class AgentGoalBasedTelemetryService {
 				surface: params.surface,
 				source,
 				stop_kind: params.stopKind,
-				has_plan: resolvedPlan.hasPlan,
-				has_active_plan: resolvedPlan.hasActivePlan,
-				...(resolvedPlan.planId ? { plan_id: resolvedPlan.planId } : {}),
+				has_plan: snapshot.hasPlan,
+				has_active_plan: snapshot.hasActivePlan,
+				...(snapshot.planId ? { plan_id: snapshot.planId } : {}),
 				goal_based_enabled: goalBasedEnabled,
-				[GOAL_BASED_FEATURE_PROPERTY]: goalBasedEnabled,
+				[GOAL_BASED_FEATURE_PROPERTY]: postHogFlagEnabled,
 			});
 		} catch (error) {
 			this.logger.warn('Failed to track user stopped agent run telemetry', {

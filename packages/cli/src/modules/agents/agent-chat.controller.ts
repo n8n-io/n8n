@@ -32,7 +32,6 @@ import { redactDeep } from '@n8n/utils/redaction/redact-text';
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
 
-import { AgentGoalBasedFlagGate } from './agent-goal-based-flag-gate';
 import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import { AgentPlanService } from './agent-plan.service';
 import { presentPlan } from './plans/agent-plan-tools';
@@ -88,7 +87,6 @@ export class AgentChatController {
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly chatExecutionService: AgentChatExecutionService,
 		private readonly messageQueue: AgentMessageQueueService,
-		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
 		private readonly chatRelay: AgentChatRelayService,
 		private readonly plans: AgentPlanService,
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
@@ -498,6 +496,8 @@ export class AgentChatController {
 		runId: string,
 		agentId: string,
 	): Promise<string | undefined> {
+		if (!this.goalBasedTelemetry.isEnabled()) return undefined;
+
 		try {
 			const status = await this.checkpointStorage.getStatus(runId, agentId);
 			return status && status.status !== 'not-found'
@@ -708,24 +708,24 @@ export class AgentChatController {
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
 	): Promise<AgentBackgroundJobsResponse> {
 		const { projectId, agentId, threadId } = req.params;
-		if (!(await this.goalBasedFlags.isBackgroundTasksEnabled()))
-			throw new BadRequestError('Background tasks are not enabled');
 		await this.requireProductionChat(agentId, projectId);
 		await this.requireProductionThread(threadId, projectId, agentId, req.user.id);
 		const planSnapshot = await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId);
-		await this.backgroundJobService.requestPause(
+		const pausedCount = await this.backgroundJobService.requestPause(
 			agentId,
 			threadId,
 			productionChatMemoryResourceId(req.user.id),
 		);
-		void this.goalBasedTelemetry.trackUserStoppedRun({
-			agentId,
-			threadId,
-			userId: req.user.id,
-			surface: 'n8n_chat',
-			stopKind: 'stop_background_tasks',
-			planSnapshot,
-		});
+		if (pausedCount > 0) {
+			void this.goalBasedTelemetry.trackUserStoppedRun({
+				agentId,
+				threadId,
+				userId: req.user.id,
+				surface: 'n8n_chat',
+				stopKind: 'stop_background_tasks',
+				planSnapshot,
+			});
+		}
 		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, threadId);
 		return this.mapBackgroundJobsToDto(jobs);
 	}
@@ -951,7 +951,6 @@ export class AgentChatController {
 
 	private async requireTaskThread(
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
-		requireTaskFeatures = true,
 	) {
 		const { projectId, agentId, threadId } = req.params;
 
@@ -966,12 +965,6 @@ export class AgentChatController {
 			))
 		)
 			throw new NotFoundError('Session not found');
-
-		if (requireTaskFeatures) {
-			const { backgroundTasksEnabled, planToolsEnabled } = await this.goalBasedFlags.resolveFlags();
-			if (!backgroundTasksEnabled && !planToolsEnabled)
-				throw new BadRequestError('Background tasks are not enabled');
-		}
 	}
 
 	@Post('/:agentId/chat/:threadId/task-cancellation')
@@ -1011,10 +1004,6 @@ export class AgentChatController {
 
 		await this.requireProductionChat(agentId, projectId);
 		await this.requireProductionThread(threadId, projectId, agentId, req.user.id);
-
-		const { backgroundTasksEnabled, planToolsEnabled } = await this.goalBasedFlags.resolveFlags();
-		if (!backgroundTasksEnabled && !planToolsEnabled)
-			throw new BadRequestError('Background tasks are not enabled');
 	}
 
 	@Post('/:agentId/n8n-chat/:threadId/task-cancellation')
@@ -1084,8 +1073,7 @@ export class AgentChatController {
 	async getPlan(
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
 	) {
-		// Reading a plan stays available when the flags are off, so the UI can still show earlier plans.
-		await this.requireTaskThread(req, false);
+		await this.requireTaskThread(req);
 
 		return presentPlan(await this.plans.findLatestPlan(req.params.threadId, {}));
 	}
@@ -1109,22 +1097,22 @@ export class AgentChatController {
 		const agent = await this.agentsService.findById(agentId, projectId);
 		if (!agent) throw new NotFoundError(`Agent "${agentId}" not found`);
 		await this.requirePreviewThread(threadId, projectId, agentId, req.user.id);
-		if (!(await this.goalBasedFlags.isBackgroundTasksEnabled()))
-			throw new BadRequestError('Background tasks are not enabled');
 		const planSnapshot = await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId);
-		await this.backgroundJobService.requestPause(
+		const pausedCount = await this.backgroundJobService.requestPause(
 			agentId,
 			threadId,
 			draftChatMemoryResourceId(req.user.id),
 		);
-		void this.goalBasedTelemetry.trackUserStoppedRun({
-			agentId,
-			threadId,
-			userId: req.user.id,
-			surface: 'preview',
-			stopKind: 'stop_background_tasks',
-			planSnapshot,
-		});
+		if (pausedCount > 0) {
+			void this.goalBasedTelemetry.trackUserStoppedRun({
+				agentId,
+				threadId,
+				userId: req.user.id,
+				surface: 'preview',
+				stopKind: 'stop_background_tasks',
+				planSnapshot,
+			});
+		}
 		return await this.getBackgroundJobs(req);
 	}
 

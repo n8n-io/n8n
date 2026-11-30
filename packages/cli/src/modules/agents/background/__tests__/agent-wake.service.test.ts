@@ -1,7 +1,6 @@
 import type { SerializableAgentState } from '@n8n/agents';
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import type { LockService, Logger } from '@n8n/backend-common';
-import type { AgentsConfig } from '@n8n/config';
 import type { UserRepository } from '@n8n/db';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { InstanceSettings } from 'n8n-core';
@@ -9,11 +8,10 @@ import { mock } from 'vitest-mock-extended';
 
 import type { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import { userHasScopes } from '@/permissions.ee/check-access';
-import type { PostHogClient, Publisher } from '@n8n/backend-services';
+import type { Publisher } from '@n8n/backend-services';
 
 import type { AgentExecutionOrchestratorService } from '../../agent-execution-orchestrator.service';
 import { AgentExecutionRecordingError } from '../../agent-execution-recording.error';
-import { AgentGoalBasedFlagGate } from '../../agent-goal-based-flag-gate';
 import { AgentConversationStateService } from '../../agent-conversation-state.service';
 import type { AgentPlanService, AgentPlanSnapshot } from '../../agent-plan.service';
 import type { AgentPlanTask } from '../../plans/agent-plan.schema';
@@ -88,10 +86,6 @@ function setup(options: { worker?: boolean; enabled?: boolean } = {}) {
 	const lockService = mock<LockService>();
 	const publisher = mock<Publisher>();
 	const instanceSettings = mock<InstanceSettings>({ isWorker: options.worker ?? false });
-	const agentsConfig = mock<AgentsConfig>({
-		backgroundTasksEnabled: options.enabled ?? true,
-		planToolsEnabled: false,
-	});
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
 
@@ -109,7 +103,6 @@ function setup(options: { worker?: boolean; enabled?: boolean } = {}) {
 
 	const cancellations = mock<AgentExecutionThreadRepository>();
 	cancellations.findPendingStopReports.mockResolvedValue([]);
-	const goalBasedFlags = new AgentGoalBasedFlagGate(agentsConfig, mock<PostHogClient>());
 	const service = new AgentWakeService(
 		cancellations,
 		jobRepository,
@@ -121,7 +114,6 @@ function setup(options: { worker?: boolean; enabled?: boolean } = {}) {
 		lockService,
 		publisher,
 		instanceSettings,
-		goalBasedFlags,
 		logger,
 		backgroundJobService,
 		planService,
@@ -437,7 +429,7 @@ describe('AgentWakeService', () => {
 		try {
 			const { service, lockService } = setup();
 
-			await service.handleWakeRelay({ threadId: 'thread-1' });
+			service.handleWakeRelay({ threadId: 'thread-1' });
 			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
 
 			expect(lockService.withLease).toHaveBeenCalledWith(
@@ -464,18 +456,6 @@ describe('AgentWakeService', () => {
 		} finally {
 			vi.useRealTimers();
 		}
-	});
-
-	it('does nothing while background tasks are disabled', async () => {
-		const { service, publisher, lockService, jobRepository } = setup({ enabled: false });
-
-		await service.requestWake('thread-1');
-		await service.drainUnconsumed();
-		await service.attemptWake('thread-1');
-
-		expect(publisher.publishCommand).not.toHaveBeenCalled();
-		expect(lockService.withLease).not.toHaveBeenCalled();
-		expect(jobRepository.findThreadsWithUnconsumedMail).not.toHaveBeenCalled();
 	});
 
 	it('skips the wake if no results remain pending after the debounce delay', async () => {
