@@ -104,13 +104,22 @@ function countJsonPrimitiveBytes(value: unknown, budget: number): number {
 }
 
 function unwrapToJson(value: unknown, key: string): unknown {
-	if (typeof value === 'object' && value !== null && !Buffer.isBuffer(value)) {
+	if (typeof value === 'object' && value !== null && !ArrayBuffer.isView(value)) {
 		const candidate = value as { toJSON?: unknown };
 		if (typeof candidate.toJSON === 'function') {
 			return (candidate.toJSON as (k: string) => unknown).call(value, key);
 		}
 	}
 	return value;
+}
+
+function estimateArrayBufferViewBytes(view: ArrayBufferView): number {
+	if (Buffer.isBuffer(view)) {
+		// Conservative lower bound: {"type":"Buffer","data":[...]} has at least 2 bytes per element.
+		return 27 + view.length * 2;
+	}
+	// JSON.stringify serializes TypedArrays as {"0":n,"1":n,...} (>= 2 bytes per byteLength).
+	return 2 + view.byteLength * 2;
 }
 
 /**
@@ -138,9 +147,8 @@ export function estimateJsonBytes(
 			return bytes <= maxBytes;
 		}
 
-		if (Buffer.isBuffer(resolved)) {
-			// Conservative lower bound: {"type":"Buffer","data":[...]} has at least 2 bytes per element.
-			bytes += 27 + resolved.length * 2;
+		if (ArrayBuffer.isView(resolved)) {
+			bytes += estimateArrayBufferViewBytes(resolved);
 			return bytes <= maxBytes;
 		}
 
@@ -205,8 +213,8 @@ export function estimateJsonBytes(
 			if (bytes > maxBytes) break;
 			if (propValue === null || typeof propValue !== 'object') {
 				bytes += countJsonPrimitiveBytes(propValue, maxBytes - bytes);
-			} else if (Buffer.isBuffer(propValue)) {
-				bytes += 27 + propValue.length * 2;
+			} else if (ArrayBuffer.isView(propValue)) {
+				bytes += estimateArrayBufferViewBytes(propValue);
 			} else if (ancestors.has(propValue) || stack.length >= maxDepth) {
 				bytes = maxBytes + 1;
 				break;

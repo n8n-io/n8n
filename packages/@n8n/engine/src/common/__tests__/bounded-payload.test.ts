@@ -168,4 +168,22 @@ describe('boundPayload', () => {
 		};
 		await expect(resolveBoundedPayload(expired, store)).rejects.toThrow(/expired/i);
 	});
+
+	it('fast-paths ArrayBuffer.isView (Uint8Array) without calling Object.keys', async () => {
+		const store = createMemoryBlobStore();
+		const keysSpy = vi.spyOn(Object, 'keys');
+		const typedArray = new Uint8Array(50_000);
+		try {
+			await expect(
+				boundPayload(typedArray, secretRedactor, store, {
+					inlineMaxBytes: 128,
+					hardMaxBytes: 512,
+				}),
+			).rejects.toThrow(PayloadTooLargeError);
+			const calledOnTypedArray = keysSpy.mock.calls.some(([arg]) => arg === typedArray);
+			expect(calledOnTypedArray).toBe(false);
+		} finally {
+			keysSpy.mockRestore();
+		}
+	});
 });
