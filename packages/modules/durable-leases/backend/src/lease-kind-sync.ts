@@ -139,6 +139,7 @@ export class LeaseKindSync {
 		try {
 			const retry = await this.syncRound(snapshot);
 			for (const key of retry) this.retryKeys.add(key);
+			// The delay resets while the run's kept keys shrink and doubles only when they do not.
 			this.retryDelayMs =
 				retry.length < snapshot.length ? RETRY_MIN_DELAY_MS : this.nextRetryDelay();
 		} catch (error) {
@@ -154,6 +155,7 @@ export class LeaseKindSync {
 		}
 	}
 
+	/** Doubles the retry delay up to the cap. */
 	private nextRetryDelay(): number {
 		return Math.min(this.retryDelayMs * 2, RETRY_MAX_DELAY_MS);
 	}
@@ -177,6 +179,7 @@ export class LeaseKindSync {
 			}
 			if (missing.length > 0) await leases.insertMissing(kind, missing, ctx);
 			if (changed.length > 0) {
+				// A release can delete a removed-marked row after the digest read.
 				const updated = new Set(await leases.replaceDataAndRevokeHeld(kind, changed, ctx));
 				const deleted = changed.filter((lease) => !updated.has(lease.key));
 				if (deleted.length > 0) await leases.insertMissing(kind, deleted, ctx);

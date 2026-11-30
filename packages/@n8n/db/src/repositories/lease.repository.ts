@@ -207,7 +207,7 @@ export class LeaseRepository {
 		return result.affected === 1;
 	}
 
-	/** Removes the holder when the fence matches and keeps the attempt count, so the backoff of the claim still applies. */
+	/** Removes the holder when the fence matches and keeps the attempt count, so the backoff of the claim still applies; deletes the row instead when sync marked it removed. */
 	async releaseIfStillHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
 		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
 		return await this.table.runInTransaction(ctx, async (manager) => {
@@ -218,6 +218,7 @@ export class LeaseRepository {
 					'l.leaseKind = :leaseKind AND l.key = :key AND l.leaseSessionId = :leaseSessionId AND l.fencingToken = :fencingToken',
 					fence,
 				);
+			// FOR NO KEY UPDATE does not wait on the FOR KEY SHARE fence checks of other transactions.
 			if (this.isPostgres) {
 				lockQuery.setLock('for_no_key_update');
 			}
@@ -279,7 +280,7 @@ export class LeaseRepository {
 		return rows.map((row) => ({ key: row.key, fencingToken: row.fencingToken }));
 	}
 
-	/** Returns the stored data hash of each key that has a lease row. */
+	/** Returns the stored data hash and removal mark of each key that has a lease row. */
 	async fetchStoredDigests(
 		leaseKind: string,
 		keys: readonly string[],
@@ -330,7 +331,7 @@ export class LeaseRepository {
 		}
 	}
 
-	/** Replaces the data of existing leases, resets their start backoff and marks held ones revoked. */
+	/** Replaces the data of existing leases, clears their removal mark, resets their start backoff and marks held ones revoked. Returns the keys that still had a row. */
 	async replaceDataAndRevokeHeld(
 		leaseKind: string,
 		leases: readonly DesiredLease[],
@@ -390,6 +391,7 @@ export class LeaseRepository {
 		return updated;
 	}
 
+	/** Deletes the keys nobody locks and marks the held ones removed and revoked. Returns the marked keys and the keys locked in both passes. */
 	async removeOrMarkRemoved(
 		leaseKind: string,
 		keys: readonly string[],
@@ -423,6 +425,7 @@ export class LeaseRepository {
 				const deleted = new Set(deletable);
 				const remaining = chunk.filter((key) => !deleted.has(key));
 				if (remaining.length === 0) continue;
+				// A holder's FOR KEY SHARE fence does not conflict with FOR NO KEY UPDATE, so held rows can be marked.
 				const markable = await this.selectKeys(manager, leaseKind, remaining, 'for_no_key_update');
 				if (markable.length > 0) {
 					await manager
@@ -449,6 +452,7 @@ export class LeaseRepository {
 		});
 	}
 
+	/** Returns the keys that have a row; with a lock, skips rows another transaction holds a conflicting lock on. */
 	private async selectKeys(
 		manager: EntityManager,
 		leaseKind: string,
