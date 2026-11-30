@@ -22,7 +22,8 @@ export class CredentialResolutionError extends Error {
  * Enforces fail-closed invariants:
  * - Every resolution requires a valid sealed {@link ExecutionSecurityContext}.
  * - `caller-obo` resolution requires `securityCtx.onBehalfOf`.
- * - `runtime-rule` resolution enforces mandatory `allowedDomains` against `targetHost`.
+ * - `runtime-rule` resolution enforces mandatory `allowedDomains` against `targetHost`
+ *   (which MUST be supplied by the trusted HTTP/transport boundary, never raw user/node params).
  * - {@link withCredentialLease} guarantees `lease.release()` runs in a `finally` block.
  */
 @Service()

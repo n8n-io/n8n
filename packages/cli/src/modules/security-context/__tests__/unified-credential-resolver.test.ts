@@ -242,5 +242,10 @@ describe('UnifiedCredentialResolverService', () => {
 		expect(isHostAllowedForCredential('evil-example.com', ['example.com'])).toBe(false);
 		expect(isHostAllowedForCredential('evil.com.', ['*.'])).toBe(false);
 		expect(isHostAllowedForCredential('127.0.0.1', ['127.0.0.1'])).toBe(false);
+		expect(isHostAllowedForCredential('evil.com', ['*.com'])).toBe(false);
+		expect(isHostAllowedForCredential('a.b.com', ['.com'])).toBe(false);
+		expect(isHostAllowedForCredential('evil.org', ['*.org'])).toBe(false);
+		expect(isHostAllowedForCredential('evil.co.uk', ['*.co.uk'])).toBe(false);
+		expect(isHostAllowedForCredential('api.sap.corp', ['*.sap.corp'])).toBe(true);
 	});
 });

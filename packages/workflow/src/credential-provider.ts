@@ -13,6 +13,11 @@ export interface CredentialResolutionRequest {
 	readonly credentialType: string;
 	readonly nodeType: string;
 	readonly sourceKind: CredentialSourceKind;
+	/**
+	 * Bare DNS hostname extracted by the trusted HTTP/transport boundary (never raw
+	 * user or node parameters). Full URLs, userinfo, paths, ports, and IP literals
+	 * are rejected fail-closed by {@link isHostAllowedForCredential}.
+	 */
 	readonly targetHost?: string;
 	readonly brokerId?: 'sap-gateway' | 'entra-agent-id' | 'lighthouse';
 }
@@ -40,6 +45,26 @@ const VALID_DNS_HOSTNAME =
 	/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const IPV4_LITERAL = /^\d+(?:\.\d+)*$/;
 
+/** Common two-label public suffixes that must never be used as wildcard roots. */
+const DISALLOWED_WILDCARD_PUBLIC_SUFFIXES = new Set([
+	'co.uk',
+	'org.uk',
+	'ac.uk',
+	'gov.uk',
+	'com.au',
+	'net.au',
+	'org.au',
+	'co.jp',
+	'ne.jp',
+	'or.jp',
+	'com.br',
+	'com.cn',
+	'co.nz',
+	'co.in',
+	'com.sg',
+	'co.za',
+]);
+
 function isValidDnsHostname(host: string): boolean {
 	if (host.length === 0 || host.length > 253) return false;
 	if (!VALID_DNS_HOSTNAME.test(host)) return false;
@@ -49,9 +74,11 @@ function isValidDnsHostname(host: string): boolean {
 
 /**
  * Checks whether `targetHost` is permitted by an `allowedDomains` list.
- * Strictly validates DNS hostnames (rejecting URLs, userinfo, paths, queries,
- * fragments, ports, IP literals, and degenerate wildcards) and enforces exact
- * or dot-bounded subdomain matching. Fails closed when `allowedDomains` is empty.
+ * `targetHost` must be a bare DNS hostname supplied by the trusted HTTP/transport
+ * boundary (not raw user/node params). Strictly rejects URLs, userinfo, paths,
+ * queries, fragments, ports, IP literals, single-label wildcards (`*.com`, `.com`),
+ * and common multi-label public-suffix wildcards (`*.co.uk`). Fails closed when
+ * `allowedDomains` is empty.
  */
 export function isHostAllowedForCredential(
 	targetHost: string,
@@ -70,6 +97,8 @@ export function isHostAllowedForCredential(
 		if (pattern.startsWith('*.') || pattern.startsWith('.')) {
 			const baseDomain = pattern.startsWith('*.') ? pattern.slice(2) : pattern.slice(1);
 			if (!isValidDnsHostname(baseDomain)) return false;
+			if (!baseDomain.includes('.')) return false;
+			if (DISALLOWED_WILDCARD_PUBLIC_SUFFIXES.has(baseDomain)) return false;
 			const suffix = `.${baseDomain}`;
 			return normalizedHost.endsWith(suffix) && normalizedHost.length > suffix.length;
 		}
