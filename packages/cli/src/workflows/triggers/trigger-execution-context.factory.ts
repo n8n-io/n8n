@@ -260,6 +260,7 @@ export class TriggerExecutionContextFactory {
 				donePromise: IDeferredPromise<IRun | undefined | TriggerEventDuplicate> | undefined,
 				deduplication: string | EmitDeduplication | undefined,
 				settleResponseAsDuplicate: (duplicate: TriggerEventDuplicate) => void,
+				rejectResponse: ((error: Error) => void) | undefined,
 			) => {
 				this.logger.debug(`Received trigger for workflow "${workflow.name}"`);
 				void this.workflowStaticDataService.saveStaticData(workflow);
@@ -316,6 +317,7 @@ export class TriggerExecutionContextFactory {
 							this.errorReporter.warn(error, { extra: context, shouldBeLogged: false });
 							return undefined;
 						}
+						rejectResponse?.(ensureError(error));
 						throw error;
 					});
 
@@ -357,11 +359,18 @@ export class TriggerExecutionContextFactory {
 					if (responsePromise && runResponsePromise) {
 						void runResponsePromise.promise.then(responsePromise.resolve, responsePromise.reject);
 					}
-					startEmit(data, runResponsePromise, donePromise, deduplication, (duplicate) => {
-						if (responsePromise && acceptsDuplicate(responsePromise, deduplication)) {
-							responsePromise.resolve(duplicate);
-						}
-					});
+					startEmit(
+						data,
+						runResponsePromise,
+						donePromise,
+						deduplication,
+						(duplicate) => {
+							if (responsePromise && acceptsDuplicate(responsePromise, deduplication)) {
+								responsePromise.resolve(duplicate);
+							}
+						},
+						responsePromise?.reject,
+					);
 					return;
 				}
 				startEmit(
@@ -372,6 +381,7 @@ export class TriggerExecutionContextFactory {
 					donePromise,
 					deduplication,
 					() => {},
+					responsePromise?.reject,
 				);
 			};
 
