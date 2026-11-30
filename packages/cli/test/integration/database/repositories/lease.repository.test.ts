@@ -604,6 +604,18 @@ describe('LeaseRepository', () => {
 		);
 	});
 
+	describe('readPostgresServerVersion', () => {
+		it('returns the server version number on Postgres and undefined on SQLite', async () => {
+			const version = await repository.readPostgresServerVersion({});
+
+			if (isPostgres) {
+				expect(version).toBeGreaterThanOrEqual(100000);
+			} else {
+				expect(version).toBeUndefined();
+			}
+		});
+	});
+
 	describe('findHeldBySession', () => {
 		it('returns the key and token of the rows the session holds', async () => {
 			const other = await insertSession();

@@ -10,6 +10,7 @@ import type { Lease } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
 import type { LeaseTransaction } from '../durable-lease.service';
+import type { FenceBound } from '../fence-bound';
 import { LeaseClaimer } from '../lease-claimer';
 import type { SessionClock } from '../lease-session-manager';
 
@@ -42,7 +43,7 @@ describe('LeaseClaimer', () => {
 
 	const heldLeases = () => hold.mock.calls.map(([lease]) => lease);
 
-	const build = () =>
+	const build = (fenceBound: FenceBound = { type: 'none' }) =>
 		new LeaseClaimer({
 			kind: 'test-kind',
 			maxFailedStarts: 5,
@@ -58,7 +59,7 @@ describe('LeaseClaimer', () => {
 			sessions,
 			txRunner: txRunner as unknown as TransactionRunner,
 			session,
-			fenceBound: { type: 'none' },
+			fenceBound,
 			clock,
 			hold,
 			logger,
@@ -337,6 +338,30 @@ describe('LeaseClaimer', () => {
 				expect(leases.lockClaimable).toHaveBeenCalledTimes(1);
 			},
 		);
+
+		it('bounds a held lease by its own session time left and fails it once the session changes', async () => {
+			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
+			leases.limitFencedTransaction.mockResolvedValue();
+			leases.lockIfHeld.mockResolvedValue(true);
+			await claimer.stop();
+			claimer = build({ type: 'session-remaining' });
+			session.remainingMs = 4000;
+
+			await startAndPoll();
+			const [lease] = heldLeases();
+			const heldInSession = await lease.isHeld(txCtx);
+			session.currentSessionId = 'session-2';
+			const heldAfterChange = await lease.isHeld(txCtx);
+
+			expect(heldInSession).toBe(true);
+			expect(heldAfterChange).toBe(false);
+			expect(leases.limitFencedTransaction).toHaveBeenCalledTimes(1);
+			expect(leases.limitFencedTransaction).toHaveBeenCalledWith(
+				{ statementTimeoutMs: 4000, idleInTransactionTimeoutMs: 4000 },
+				txCtx,
+			);
+			expect(leases.lockIfHeld).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	describe('holder end', () => {
