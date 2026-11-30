@@ -217,4 +217,11 @@ export class ExecutionsConfig {
 	 */
 	@Env('N8N_PRE_EXECUTE_ERROR_CREATES_EXECUTION')
 	preExecuteErrorCreatesExecution: boolean = false;
+
+	/**
+	 * Whether n8n offloads oversized execution payloads to external blob storage
+	 * using `BlobRef` pointers instead of carrying them inline in queue or live messages.
+	 */
+	@Env('N8N_PAYLOAD_OFFLOAD_ENABLED')
+	payloadOffloadEnabled: boolean = false;
 }

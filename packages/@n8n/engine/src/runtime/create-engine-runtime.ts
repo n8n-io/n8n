@@ -4,7 +4,13 @@ import type { Application } from 'express';
 import type { AdmittanceService } from '../admittance';
 import { MIN_SECRET_LENGTH } from '../auth';
 import type { IdentityVerifier } from '../auth/identity.types';
-import { UnexpectedError } from '../common';
+import {
+	defaultPayloadRedactor,
+	FileSystemPayloadBlobStore,
+	UnexpectedError,
+	type PayloadBlobStore,
+	type PayloadRedactor,
+} from '../common';
 import { createStores } from '../database';
 import type { EngineStores } from '../database';
 import type { ExternalDependencies } from '../dependencies';
@@ -32,12 +38,15 @@ import type { LifecycleEventPublisher } from '../lifecycle-events';
 import { createConsoleLogger, type EngineLogger } from '../logging';
 import type { EngineWorkQueues } from '../queue';
 import {
+	BoundedReconciliationGuard,
 	DEFAULT_RECONCILIATION_BATCH_SIZE,
 	DEFAULT_RECONCILIATION_INTERVAL_MS,
+	DEFAULT_RECONCILIATION_RETRY_POLICY,
 	QueuedExecutionDetector,
 	QueuedExecutionRepair,
 	QueuedStepDetector,
 	QueuedStepRepair,
+	type DeadLetterSink,
 	ReconciliationSweeper,
 	RunningStepDetector,
 	RunningStepRepair,
@@ -113,6 +122,12 @@ export interface EngineRuntimeOptions {
 	 * The orchestrator role runs the sweeper. Needs `deleteExecutionFiles`.
 	 */
 	retention?: ExecutionRetentionPolicy;
+	/** Blob store for offloading oversized execution payloads and DLQ errors. */
+	payloadBlobStore?: PayloadBlobStore;
+	/** Redactor applied before payload/DLQ serialization or offloading. */
+	payloadRedactor?: PayloadRedactor;
+	/** Dead-letter sink for poison-pill reconciliation records. */
+	deadLetterSink?: DeadLetterSink;
 }
 
 /** A built engine, ready for a host to serve. */
@@ -150,6 +165,9 @@ export function createEngineRuntime({
 	staleness,
 	reconciliationIntervalMs = DEFAULT_RECONCILIATION_INTERVAL_MS,
 	retention,
+	payloadBlobStore = new FileSystemPayloadBlobStore(),
+	payloadRedactor = defaultPayloadRedactor,
+	deadLetterSink,
 }: EngineRuntimeOptions): EngineRuntime {
 	// An empty value is how an unset environment variable usually arrives.
 	const resumeSecret = givenResumeSecret || undefined;
@@ -190,6 +208,12 @@ export function createEngineRuntime({
 		lifecycleEventPublisher,
 	);
 
+	const releaseAdmittance = () => {
+		if (admittance.release) {
+			admittance.release();
+		}
+	};
+
 	// One cancel path for the API and for an execution that ends with sub-executions.
 	const cancelExecution = new CancelExecutionService(
 		executionStore,
@@ -197,6 +221,7 @@ export function createEngineRuntime({
 		lifecycleEventPublisherFactory,
 		responseSender,
 		stepQueue,
+		releaseAdmittance,
 	);
 	const orchestrationWorker = new OrchestrationWorker(
 		orchestrationQueue,
@@ -215,9 +240,26 @@ export function createEngineRuntime({
 			responseSender,
 			cancelExecution,
 			logger,
+			releaseAdmittance,
 		),
 	);
 	const waitSweeper = new WaitSweeper(stepStore, stepQueue, logger, waitSweepIntervalMs);
+	const resolvedDeadLetterSink: DeadLetterSink = deadLetterSink ?? {
+		async recordDeadLetter(entry) {
+			logger.error('Reconciliation finding routed to dead-letter sink', {
+				executionId: entry.executionId,
+				workflowId: entry.workflowId,
+				attempts: entry.attempts,
+				deadLetteredAt: entry.deadLetteredAt,
+			});
+		},
+	};
+	const reconciliationDlqGuard = new BoundedReconciliationGuard(
+		DEFAULT_RECONCILIATION_RETRY_POLICY,
+		resolvedDeadLetterSink,
+		payloadRedactor,
+		payloadBlobStore,
+	);
 	const reconciliationSweeper = new ReconciliationSweeper(
 		[
 			new QueuedExecutionDetector(
@@ -253,6 +295,7 @@ export function createEngineRuntime({
 			'step-settled-no-message': new SettledStepRepair(stepStore, orchestrationQueue),
 		},
 		logger,
+		reconciliationDlqGuard,
 	);
 	let retentionSweeper: RetentionSweeper | undefined;
 	if (retention !== undefined) {
@@ -274,6 +317,9 @@ export function createEngineRuntime({
 		executionStore,
 		stepStore,
 		orchestrationQueue,
+		undefined,
+		payloadBlobStore,
+		payloadRedactor,
 	);
 	const stepWorker = new StepWorker(
 		stepQueue,

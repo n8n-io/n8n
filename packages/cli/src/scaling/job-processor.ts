@@ -269,6 +269,26 @@ export class JobProcessor {
 				return;
 			}
 
+			if (
+				response !== null &&
+				typeof response === 'object' &&
+				'headers' in response &&
+				response.headers !== null &&
+				typeof response.headers === 'object' &&
+				typeof this.webhookResponseRelay.prepareBoundedEnvelope === 'function'
+			) {
+				const httpResponse = response as {
+					statusCode?: number;
+					headers: Record<string, string | readonly string[] | number | undefined>;
+					body?: unknown;
+				};
+				await this.webhookResponseRelay.prepareBoundedEnvelope({
+					statusCode: typeof httpResponse.statusCode === 'number' ? httpResponse.statusCode : 200,
+					headers: httpResponse.headers,
+					body: httpResponse.body ?? null,
+				});
+			}
+
 			const relayed = await this.webhookResponseRelay.prepare(response, {
 				workflowId: job.data.workflowId,
 				executionId,

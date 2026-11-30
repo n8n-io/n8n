@@ -71,7 +71,14 @@ export function createWorkflowExecutionsRouter(deps: EngineServerDeps): RouterTy
 			res.status(201).json(result);
 		} catch (error) {
 			if (error instanceof AdmittanceRejectedError) {
-				fail(res, 429, { error: 'admittance_rejected', reason: error.reason });
+				if (error.retryAfterSeconds !== undefined) {
+					res.setHeader('Retry-After', String(error.retryAfterSeconds));
+				}
+				fail(res, error.httpStatus, {
+					error: 'admittance_rejected',
+					reason: error.reason,
+					...(error.code ? { details: { code: error.code } } : {}),
+				});
 				return;
 			}
 			if (error instanceof GraphValidationError) {

@@ -37,8 +37,8 @@ import config from '@/config';
 import { EDITOR_UI_DIST_DIR, N8N_VERSION } from '@/constants';
 import { CrashLoopRecovery } from '@/crash-loop/crash-loop-recovery';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
+import { DegradedBootState } from '@/degraded-boot.state';
 import { DeprecationService } from '@/deprecation/deprecation.service';
-import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { Push } from '@/push';
@@ -412,8 +412,12 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 	 * database yet when the follower starts up.
 	 */
 	private async ensureMultiMainLicensed() {
+		const degradedBootState = Container.get(DegradedBootState);
 		// oxlint-disable-next-line typescript/no-deprecated
-		if (this.license.isMultiMainLicensed()) return;
+		if (this.license.isMultiMainLicensed()) {
+			degradedBootState.recover();
+			return;
+		}
 
 		if (!this.instanceSettings.isLeader) {
 			const maxRetries = 5;
@@ -425,12 +429,20 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 				await sleep(delayMs);
 				await this.license.reload();
 				// oxlint-disable-next-line typescript/no-deprecated
-				if (this.license.isMultiMainLicensed()) return;
+				if (this.license.isMultiMainLicensed()) {
+					degradedBootState.recover();
+					return;
+				}
 			}
 		}
 
-		throw new FeatureNotLicensedError(LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES, {
-			extra: {
+		degradedBootState.enterDegradedMode('MULTI_MAIN_LICENSE_REQUIRED');
+		this.instanceSettings.setMultiMainLicensed(false);
+
+		this.logger.error(
+			'Multi-main license check failed; continuing boot in degraded mode so /healthz and license recovery routes stay alive while execution and webhook routes fail closed with 503',
+			{
+				feature: LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES,
 				instance: {
 					type: this.instanceSettings.instanceType,
 					isLeader: this.instanceSettings.isLeader,
@@ -449,7 +461,7 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 					consumerId: this.license.getConsumerId(),
 				},
 			},
-		});
+		);
 	}
 
 	async run() {
@@ -472,6 +484,14 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		}
 
 		await this.server.start();
+
+		if (Container.get(DegradedBootState).isDegraded) {
+			this.logger.warn(
+				'Server started in degraded boot mode; skipping scheduler and active workflow startup until license recovery completes',
+				{ reason: Container.get(DegradedBootState).snapshot().reason },
+			);
+			return;
+		}
 
 		// The runner provisions the durable system task jobs, so it must finish
 		// before the scheduler can claim one.

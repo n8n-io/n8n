@@ -54,6 +54,7 @@ export class StepSettledHandler {
 		private readonly responseSender: ExecutionResponseSender,
 		private readonly cancelExecution: CancelExecutionService,
 		private readonly logger: EngineLogger,
+		private readonly onExecutionEnded?: () => void,
 	) {}
 
 	async handle(event: StepSettledEvent): Promise<void> {
@@ -155,6 +156,7 @@ export class StepSettledHandler {
 		const finished = await this.executionStore.finishExecution(execution.id, 'failed');
 		await this.stepStore.cancelPendingSteps(execution.id);
 		if (finished) {
+			this.onExecutionEnded?.();
 			this.lifecycleEventPublisherFactory.create(execution).publish({
 				type: 'execution:failed',
 				executionId: execution.id,
@@ -290,6 +292,7 @@ export class StepSettledHandler {
 			failed ? 'failed' : 'completed',
 		);
 		if (finished) {
+			this.onExecutionEnded?.();
 			this.lifecycleEventPublisherFactory.create(execution).publish({
 				type: failed ? 'execution:failed' : 'execution:completed',
 				executionId: execution.id,

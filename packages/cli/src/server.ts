@@ -25,7 +25,9 @@ import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-rela
 import type { ICredentialsOverwrite } from '@/interfaces';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { handleMfaDisable, isMfaFeatureEnabled } from '@/mfa/helpers';
+import { DegradedBootState } from '@/degraded-boot.state';
 import { createContentSecurityPolicyMiddleware } from '@/middlewares/content-security-policy';
+import { createDegradedModeMiddleware } from '@/middlewares/degraded-mode.middleware';
 import { loadPublicApiVersions } from '@/public-api';
 import { Push } from '@/push';
 import * as ResponseHelper from '@/response-helper';
@@ -195,6 +197,8 @@ export class Server extends AbstractServer {
 	}
 
 	async configure(): Promise<void> {
+		this.app.use(createDegradedModeMiddleware(Container.get(DegradedBootState)));
+
 		if (this.globalConfig.endpoints.metrics.enable) {
 			const { PrometheusMetricsService } = await import('@/metrics/prometheus/index.js');
 			Container.get(PrometheusMetricsService).init(this.app);

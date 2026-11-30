@@ -26,6 +26,7 @@ export class CancelExecutionService {
 		private readonly lifecycleEventPublisherFactory: LifecycleEventPublisherFactory,
 		private readonly responseSender: ExecutionResponseSender,
 		private readonly stepQueue: WorkQueue<StepMessage>,
+		private readonly onExecutionEnded?: () => void,
 	) {}
 
 	/** @throws {ExecutionNotFoundError} if absent. */
@@ -35,6 +36,7 @@ export class CancelExecutionService {
 		const execution = await this.executionStore.loadExecution(executionId);
 
 		if (cancelled) {
+			this.onExecutionEnded?.();
 			await this.stepStore.cancelPendingSteps(executionId);
 			// Only the request whose write won announces the end.
 			this.lifecycleEventPublisherFactory.create(execution).publish({

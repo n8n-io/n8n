@@ -1,7 +1,7 @@
 import { EngineConfig, ExecutionsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 
-import { AllowAllAdmittance } from './admittance';
+import { BackpressureAdmittance, createLiveBackpressureSignalProvider } from './admittance';
 import { SharedSecretIdentityVerifier } from './auth';
 import { createDataSource, runMigrations } from './database';
 import { noopExecutionFilesDeleter } from './dependencies';
@@ -42,9 +42,34 @@ async function main(): Promise<void> {
 	);
 	await runMigrations(dataSource);
 
+	const queues = createInMemoryWorkQueues({
+		concurrency: {
+			step: config.stepConcurrency,
+			orchestration: config.orchestrationConcurrency,
+		},
+		logger,
+	});
+
+	let admittance!: BackpressureAdmittance;
+	admittance = new BackpressureAdmittance(
+		createLiveBackpressureSignalProvider({
+			queues,
+			getActiveExecutions: () =>
+				Math.max(0, admittance.getInFlightCount() - admittance.getPendingReservationCount()),
+		}),
+		{
+			maxHeapUsedRatio: 0.9,
+			maxRssRatio: 0.9,
+			maxQueueDepth: 10_000,
+			maxActiveExecutions: 1_000,
+			maxPayloadBytes: 64 * 1024 * 1024,
+			baseRetryAfterSeconds: 5,
+		},
+	);
+
 	const runtime = createEngineRuntime({
 		dataSource,
-		admittance: new AllowAllAdmittance(),
+		admittance,
 		identityVerifier: new SharedSecretIdentityVerifier(config.authSecret),
 		logger,
 		// Nothing in this process waits for a response: the caller reads the run
@@ -52,13 +77,7 @@ async function main(): Promise<void> {
 		responseSender: noopExecutionResponseSender,
 		// Runs no `v1-node` steps, so it writes no binary files.
 		externalDependencies: () => ({ deleteExecutionFiles: noopExecutionFilesDeleter }),
-		queues: createInMemoryWorkQueues({
-			concurrency: {
-				step: config.stepConcurrency,
-				orchestration: config.orchestrationConcurrency,
-			},
-			logger,
-		}),
+		queues,
 		retention: retentionPolicyFromHours({
 			enabled: pruneData,
 			maxAgeHours: pruneDataMaxAge,

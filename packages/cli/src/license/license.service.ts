@@ -4,11 +4,12 @@ import { EventService, UrlService } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
 import type { Person, User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { BadRequestError } from '@n8n/errors';
 import { LicenseEulaRequiredError } from '@/errors/response-errors/license-eula-required.error';
+import { DegradedBootState } from '@/degraded-boot.state';
 import { License } from '@/license';
 
 const REQUEST_TIMEOUT_MS = 30 * Time.seconds.toMilliseconds;
@@ -157,6 +158,8 @@ export class LicenseService {
 			const message = this.mapErrorMessage(ensureError(e), 'activate');
 			throw new BadRequestError(message);
 		}
+
+		this.tryRecoverDegradedBoot();
 	}
 
 	private isEulaRequiredError(
@@ -190,6 +193,20 @@ export class LicenseService {
 		}
 
 		this.eventService.emit('license-renewal-attempted', { success: true });
+		this.tryRecoverDegradedBoot();
+	}
+
+	private tryRecoverDegradedBoot(): void {
+		const degradedBootState = Container.get(DegradedBootState);
+		if (!degradedBootState.isDegraded) return;
+		// oxlint-disable-next-line typescript/no-deprecated
+		if (
+			degradedBootState.snapshot().reason === 'MULTI_MAIN_LICENSE_REQUIRED' &&
+			!this.license.isMultiMainLicensed()
+		) {
+			return;
+		}
+		degradedBootState.recover();
 	}
 
 	private mapErrorMessage(error: Error, action: 'activate' | 'renew') {

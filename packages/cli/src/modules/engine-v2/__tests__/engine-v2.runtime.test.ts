@@ -114,6 +114,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('@n8n/engine', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/engine')>()),
 	AllowAllAdmittance: vi.fn(),
+	BackpressureAdmittance: vi.fn(),
 	SharedSecretIdentityVerifier: vi.fn(),
 	createDataSource: mocks.createDataSource,
 	runMigrations: mocks.runMigrations,

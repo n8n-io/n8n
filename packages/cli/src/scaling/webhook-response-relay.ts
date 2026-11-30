@@ -12,6 +12,15 @@
 import { Logger } from '@n8n/backend-common';
 import { ExecutionsConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
+import {
+	defaultPayloadRedactor,
+	encodeBoundedWebhookResponse,
+	FileSystemPayloadBlobStore,
+	type BoundedWebhookRelayOptions,
+	type BoundedWebhookResponseEnvelope,
+	type PayloadBlobStore,
+	type PayloadRedactor,
+} from '@n8n/engine';
 import { jsonSizeExceeds } from '@n8n/utils/json/json-size-exceeds';
 import {
 	BinaryDataConfig,
@@ -172,6 +181,23 @@ export class WebhookResponseRelay {
 		this.assertOffloadAvailable();
 
 		return await this.offload(response, offloadable, context);
+	}
+
+	/**
+	 * Encodes an Engine v2 webhook response into a bounded, redacted envelope
+	 * with header sanitization and BlobRef offloading above `inlineMaxBytes`.
+	 */
+	async prepareBoundedEnvelope(
+		response: {
+			statusCode: number;
+			headers: Record<string, string | readonly string[] | number | undefined>;
+			body: unknown;
+		},
+		redactor: PayloadRedactor = defaultPayloadRedactor,
+		blobStore: PayloadBlobStore = new FileSystemPayloadBlobStore(),
+		options?: BoundedWebhookRelayOptions,
+	): Promise<BoundedWebhookResponseEnvelope> {
+		return await encodeBoundedWebhookResponse(response, redactor, blobStore, options);
 	}
 
 	/**

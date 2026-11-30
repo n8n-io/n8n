@@ -85,7 +85,12 @@ describe('StartExecutionService', () => {
 		});
 
 		expect(result.executionId).toBe('exec-id-1');
-		expect(admittance.evaluate).toHaveBeenCalledWith({ workflowId: 'wf-1' });
+		expect(admittance.evaluate).toHaveBeenCalledWith(
+			expect.objectContaining({
+				workflowId: 'wf-1',
+				estimatedPayloadBytes: expect.any(Number),
+			}),
+		);
 		expect(store.createExecution).toHaveBeenCalledWith({
 			id: 'exec-id-1',
 			workflowId: 'wf-1',

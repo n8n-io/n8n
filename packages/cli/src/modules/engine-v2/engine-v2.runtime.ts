@@ -1,7 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { EngineConfig, ExecutionsConfig, PrometheusMetricsConfig } from '@n8n/config';
 import { readPoolStats } from '@n8n/db';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import type {
 	EngineRole,
 	EngineRuntime,
@@ -10,9 +10,10 @@ import type {
 	LifecycleEventCallback,
 } from '@n8n/engine';
 import {
-	AllowAllAdmittance,
+	BackpressureAdmittance,
 	createDataSource,
 	createEngineRuntime,
+	createLiveBackpressureSignalProvider,
 	ENGINE_ROLES,
 	mintApprovalCallback,
 	mintResumeToken,
@@ -32,6 +33,7 @@ import type { Registry } from 'prom-client';
 
 import { CredentialTypes } from '@/credential-types';
 import { CredentialsHelper } from '@/credentials-helper';
+import { DegradedBootState } from '@/degraded-boot.state';
 import { NodeTypesProxy } from '@n8n/backend-services';
 
 import { EngineAdditionalDataBuilder } from './engine-additional-data';
@@ -172,12 +174,31 @@ export class EngineV2Runtime {
 			maxCount: this.executionsConfig.pruneDataMaxCount,
 		});
 
+		const maxPayloadBytes =
+			this.executionsConfig.payloadOffloadEnabled === false ? 1_048_576 : 64 * 1024 * 1024;
+
+		let admittance!: BackpressureAdmittance;
+		admittance = new BackpressureAdmittance(
+			createLiveBackpressureSignalProvider({
+				queues,
+				getActiveExecutions: () =>
+					Math.max(0, admittance.getInFlightCount() - admittance.getPendingReservationCount()),
+				isDegradedMode: () => Container.get(DegradedBootState).isDegraded,
+			}),
+			{
+				maxHeapUsedRatio: 0.9,
+				maxRssRatio: 0.9,
+				maxQueueDepth: 10_000,
+				maxActiveExecutions: 1_000,
+				maxPayloadBytes,
+				baseRetryAfterSeconds: 5,
+			},
+		);
+
 		this.engine = createEngineRuntime({
 			roles,
 			dataSource: this.dataSource,
-			// TODO(CAT-2909): placeholder policy — every execution is admitted and no
-			// limits are applied.
-			admittance: new AllowAllAdmittance(),
+			admittance,
 			identityVerifier: runsApi
 				? new SharedSecretIdentityVerifier(this.engineConfig.authSecret)
 				: undefined,
