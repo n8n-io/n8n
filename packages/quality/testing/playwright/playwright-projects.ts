@@ -354,7 +354,7 @@ export function getProjects(): Project[] {
 	// Attaches to a running Helm stack when N8N_HELM_STACK_INFO is set,
 	// or creates and tears down its own K3s stack when running without N8N_BASE_URL.
 	// Excluded when N8N_BASE_URL points at a non-Helm local n8n instance.
-	if (!isLocal || Boolean(process.env.N8N_HELM_STACK_INFO)) {
+	if (!isLocal || Boolean(process.env.N8N_HELM_STACK_INFO?.trim())) {
 		projects.push({
 			name: 'helm',
 			testDir: './tests/helm',

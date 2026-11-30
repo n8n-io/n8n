@@ -13,10 +13,13 @@ import {
 	type HelmStackInfo,
 } from 'n8n-containers';
 import { nanoid } from 'nanoid';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { promisify } from 'node:util';
 
 import { INSTANCE_OWNER_CREDENTIALS } from '../../config/test-users';
+
+const execFileAsync = promisify(execFile);
 
 export interface HelmRequestOptions {
 	method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD';
@@ -111,11 +114,17 @@ export class HelmProbe {
 	}
 
 	async dispose(): Promise<void> {
-		await this.context.dispose();
-		for (const ctx of this.extraContexts.values()) {
-			await ctx.dispose();
-		}
+		const contexts = [this.context, ...this.extraContexts.values()];
 		this.extraContexts.clear();
+		const results = await Promise.allSettled(contexts.map(async (ctx) => await ctx.dispose()));
+		const firstRejected = results.find(
+			(result): result is PromiseRejectedResult => result.status === 'rejected',
+		);
+		if (firstRejected) {
+			throw firstRejected.reason instanceof Error
+				? firstRejected.reason
+				: new Error(String(firstRejected.reason));
+		}
 	}
 
 	private async contextForUrl(targetBaseUrl: string): Promise<APIRequestContext> {
@@ -164,7 +173,8 @@ export class HelmProbe {
 			...options.headers,
 		};
 		const cookie = this.cookieHeader();
-		if (cookie && !('cookie' in headers)) {
+		const hasCookieHeader = Object.keys(headers).some((key) => key.toLowerCase() === 'cookie');
+		if (cookie && !hasCookieHeader) {
 			headers.cookie = cookie;
 		}
 
@@ -187,12 +197,17 @@ export class HelmProbe {
 		let lastBody = '';
 
 		while (Date.now() < readinessDeadline) {
-			const res = await this.send('healthz/readiness');
-			lastStatus = res.status();
-			lastBody = await res.text();
-			if (res.ok()) {
-				ready = true;
-				break;
+			try {
+				const res = await this.send('healthz/readiness');
+				lastStatus = res.status();
+				lastBody = await res.text();
+				if (res.ok()) {
+					ready = true;
+					break;
+				}
+			} catch (error) {
+				lastStatus = 0;
+				lastBody = error instanceof Error ? error.message : String(error);
 			}
 			await sleep(250);
 		}
@@ -468,22 +483,27 @@ export class HelmProbe {
 		const queryString = options.query ? `?${new URLSearchParams(options.query).toString()}` : '';
 		const targetPath = `webhook/${normalizeRelativePath(webhookPath)}${queryString}`;
 
-		let lastResponse: APIResponse | undefined;
 		for (let attempt = 0; attempt <= maxNotFoundRetries; attempt++) {
-			lastResponse = await ctx.fetch(targetPath, {
-				method: options.method ?? 'GET',
-				headers: options.headers,
-				data: options.data,
-				timeout: options.timeout,
-			});
-			if (lastResponse.status() !== 404 || attempt === maxNotFoundRetries) {
-				const parsed = await parseJsonBody(lastResponse);
-				return {
-					status: lastResponse.status(),
-					ok: lastResponse.ok(),
-					body: parsed.body,
-					text: parsed.text,
-				};
+			try {
+				const lastResponse = await ctx.fetch(targetPath, {
+					method: options.method ?? 'GET',
+					headers: options.headers,
+					data: options.data,
+					timeout: options.timeout,
+				});
+				if (lastResponse.status() !== 404 || attempt === maxNotFoundRetries) {
+					const parsed = await parseJsonBody(lastResponse);
+					return {
+						status: lastResponse.status(),
+						ok: lastResponse.ok(),
+						body: parsed.body,
+						text: parsed.text,
+					};
+				}
+			} catch (error) {
+				if (attempt === maxNotFoundRetries) {
+					throw error;
+				}
 			}
 			await sleep(retryDelayMs);
 		}
@@ -503,6 +523,7 @@ export class HelmProbe {
 		});
 
 		let settledIds: string[] = [];
+		let lastCompletedCount = 0;
 		while (Date.now() < deadline) {
 			const listRes = await this.send(`rest/executions?${params.toString()}`);
 			const { body, text } = await parseJsonBody(listRes);
@@ -538,6 +559,7 @@ export class HelmProbe {
 				);
 			}
 
+			lastCompletedCount = completed.length;
 			if (completed.length >= expectedCount) {
 				settledIds = completed.slice(0, expectedCount).map((entry) => entry.id);
 				break;
@@ -547,7 +569,7 @@ export class HelmProbe {
 
 		if (settledIds.length < expectedCount) {
 			throw new Error(
-				`Expected ${expectedCount} finished execution(s) for workflow ${workflowId} within ${timeoutMs}ms, found ${settledIds.length}`,
+				`Expected ${expectedCount} finished execution(s) for workflow ${workflowId} within ${timeoutMs}ms, found ${lastCompletedCount}`,
 			);
 		}
 
@@ -641,18 +663,43 @@ export function extractBinaryDataId(
 
 // -- Kubernetes helpers -------------------------------------------------------
 
-function kubectl(kubeConfigPath: string, args: string[], timeoutMs = 30_000): string {
-	return execFileSync('kubectl', args, {
+async function kubectl(
+	kubeConfigPath: string,
+	args: string[],
+	timeoutMs = 30_000,
+): Promise<string> {
+	const { stdout } = await execFileAsync('kubectl', args, {
 		env: { ...process.env, KUBECONFIG: kubeConfigPath },
 		encoding: 'utf8',
 		maxBuffer: 20 * 1024 * 1024,
 		timeout: timeoutMs,
 	});
+	return stdout;
+}
+
+/** Match an execution log message for an exact execution ID so numeric IDs like `1` do not match `10`. */
+export function executionLogPattern(
+	prefix: 'Enqueued execution' | 'Worker started execution' | 'Worker finished execution',
+	executionId: string,
+): RegExp {
+	const escapedId = executionId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	return new RegExp(`${prefix} ${escapedId}\\b`);
+}
+
+function matchesLogNeedle(logs: string, needle: string | RegExp): boolean {
+	return typeof needle === 'string' ? logs.includes(needle) : needle.test(logs);
+}
+
+function formatLogNeedle(needle: string | RegExp): string {
+	return typeof needle === 'string' ? needle : needle.toString();
 }
 
 /** Return sorted names of all pods matching `selector`, regardless of phase or readiness. */
-export function getPodsBySelector(kubeConfigPath: string, selector: string): string[] {
-	const raw = kubectl(kubeConfigPath, [
+export async function getPodsBySelector(
+	kubeConfigPath: string,
+	selector: string,
+): Promise<string[]> {
+	const raw = await kubectl(kubeConfigPath, [
 		'get',
 		'pods',
 		'-l',
@@ -663,58 +710,76 @@ export function getPodsBySelector(kubeConfigPath: string, selector: string): str
 	return raw.trim().split(/\s+/).filter(Boolean).sort();
 }
 
-export function getPodLogs(kubeConfigPath: string, podName: string, container?: string): string {
+export async function getPodLogs(
+	kubeConfigPath: string,
+	podName: string,
+	container?: string,
+): Promise<string> {
 	const args = ['logs', podName];
 	if (container) {
 		args.push('-c', container);
 	}
-	return kubectl(kubeConfigPath, args);
+	return await kubectl(kubeConfigPath, args);
 }
 
 export async function waitForPodLogsContaining(
 	kubeConfigPath: string,
 	podName: string,
-	expectedSubstrings: string[],
+	expectedNeedles: Array<string | RegExp>,
 	options: { container?: string; timeoutMs?: number; pollMs?: number } = {},
 ): Promise<string> {
 	const timeoutMs = options.timeoutMs ?? 20_000;
 	const pollMs = options.pollMs ?? 500;
 	const deadline = Date.now() + timeoutMs;
 	let lastLogs = '';
+	let lastError: string | undefined;
 
 	while (Date.now() < deadline) {
-		lastLogs = getPodLogs(kubeConfigPath, podName, options.container);
-		if (expectedSubstrings.every((needle) => lastLogs.includes(needle))) {
-			return lastLogs;
+		try {
+			lastLogs = await getPodLogs(kubeConfigPath, podName, options.container);
+			lastError = undefined;
+			if (expectedNeedles.every((needle) => matchesLogNeedle(lastLogs, needle))) {
+				return lastLogs;
+			}
+		} catch (error) {
+			lastError = error instanceof Error ? error.message : String(error);
 		}
 		await sleep(pollMs);
 	}
 
-	const missing = expectedSubstrings.filter((needle) => !lastLogs.includes(needle));
+	const missing = expectedNeedles
+		.filter((needle) => !matchesLogNeedle(lastLogs, needle))
+		.map(formatLogNeedle);
+	const errorDetail = lastError ? `\nLast kubectl error: ${lastError}` : '';
 	throw new Error(
-		`Pod ${podName} logs did not contain ${JSON.stringify(missing)} within ${timeoutMs}ms.\nTail:\n${lastLogs.slice(-2000)}`,
+		`Pod ${podName} logs did not contain ${JSON.stringify(missing)} within ${timeoutMs}ms.${errorDetail}\nTail:\n${lastLogs.slice(-2000)}`,
 	);
 }
 
 export async function waitForAnyPodLogContaining(
 	kubeConfigPath: string,
 	podNames: string[],
-	expectedSubstring: string,
+	expectedNeedle: string | RegExp,
 	options: { container?: string; timeoutMs?: number; pollMs?: number } = {},
 ): Promise<{ matchingPods: string[]; logsByPod: Record<string, string> }> {
 	const timeoutMs = options.timeoutMs ?? 20_000;
 	const pollMs = options.pollMs ?? 500;
 	const deadline = Date.now() + timeoutMs;
 	let logsByPod: Record<string, string> = {};
+	let lastError: string | undefined;
 
 	while (Date.now() < deadline) {
 		logsByPod = {};
 		const matchingPods: string[] = [];
 		for (const podName of podNames) {
-			const logs = getPodLogs(kubeConfigPath, podName, options.container);
-			logsByPod[podName] = logs;
-			if (logs.includes(expectedSubstring)) {
-				matchingPods.push(podName);
+			try {
+				const logs = await getPodLogs(kubeConfigPath, podName, options.container);
+				logsByPod[podName] = logs;
+				if (matchesLogNeedle(logs, expectedNeedle)) {
+					matchingPods.push(podName);
+				}
+			} catch (error) {
+				lastError = error instanceof Error ? error.message : String(error);
 			}
 		}
 		if (matchingPods.length > 0) {
@@ -723,8 +788,9 @@ export async function waitForAnyPodLogContaining(
 		await sleep(pollMs);
 	}
 
+	const errorDetail = lastError ? ` Last kubectl error: ${lastError}` : '';
 	throw new Error(
-		`None of pods [${podNames.join(', ')}] logged "${expectedSubstring}" within ${timeoutMs}ms.`,
+		`None of pods [${podNames.join(', ')}] logged ${JSON.stringify(formatLogNeedle(expectedNeedle))} within ${timeoutMs}ms.${errorDetail}`,
 	);
 }
 
@@ -737,7 +803,12 @@ export async function waitForMainPodsToEnqueueExecutions(
 	const timeoutMs = options.timeoutMs ?? 20_000;
 	const pollMs = options.pollMs ?? 500;
 	const deadline = Date.now() + timeoutMs;
+	const patternsById = executionIds.map((id) => ({
+		id,
+		pattern: executionLogPattern('Enqueued execution', id),
+	}));
 	let lastLogsByPod: Record<string, string> = {};
+	let lastError: string | undefined;
 
 	while (Date.now() < deadline) {
 		lastLogsByPod = {};
@@ -745,14 +816,18 @@ export async function waitForMainPodsToEnqueueExecutions(
 		const claimedIds = new Set<string>();
 
 		for (const podName of podNames) {
-			const logs = getPodLogs(kubeConfigPath, podName, options.container);
-			lastLogsByPod[podName] = logs;
-			const matchedId = executionIds.find(
-				(id) => !claimedIds.has(id) && logs.includes(`Enqueued execution ${id}`),
-			);
-			if (matchedId) {
-				matchedByPod[podName] = matchedId;
-				claimedIds.add(matchedId);
+			try {
+				const logs = await getPodLogs(kubeConfigPath, podName, options.container);
+				lastLogsByPod[podName] = logs;
+				const matched = patternsById.find(
+					({ id, pattern }) => !claimedIds.has(id) && pattern.test(logs),
+				);
+				if (matched) {
+					matchedByPod[podName] = matched.id;
+					claimedIds.add(matched.id);
+				}
+			} catch (error) {
+				lastError = error instanceof Error ? error.message : String(error);
 			}
 		}
 
@@ -765,8 +840,9 @@ export async function waitForMainPodsToEnqueueExecutions(
 	const summaries = podNames
 		.map((podName) => `--- ${podName} ---\n${(lastLogsByPod[podName] ?? '').slice(-1000)}`)
 		.join('\n');
+	const errorDetail = lastError ? `\nLast kubectl error: ${lastError}` : '';
 	throw new Error(
-		`Expected each main pod [${podNames.join(', ')}] to enqueue a distinct execution from [${executionIds.join(', ')}] within ${timeoutMs}ms.\n${summaries}`,
+		`Expected each main pod [${podNames.join(', ')}] to enqueue a distinct execution from [${executionIds.join(', ')}] within ${timeoutMs}ms.${errorDetail}\n${summaries}`,
 	);
 }
 
@@ -831,8 +907,9 @@ function parseHelmStackInfoFile(filePath: string): HelmStackInfo {
 }
 
 function readAttachedStackInfo(): HelmStackInfo | undefined {
-	if (process.env.N8N_HELM_STACK_INFO) {
-		return parseHelmStackInfoFile(process.env.N8N_HELM_STACK_INFO);
+	const infoPath = process.env.N8N_HELM_STACK_INFO?.trim();
+	if (infoPath) {
+		return parseHelmStackInfoFile(infoPath);
 	}
 	return undefined;
 }
@@ -847,11 +924,12 @@ async function attachFailureDiagnostics(kubeConfigPath: string): Promise<void> {
 			'k8s-n8n-logs.txt',
 			['logs', '-l', 'app.kubernetes.io/name=n8n', '--all-containers', '--tail=200'],
 		],
+		['k8s-localstack-logs.txt', ['logs', '-l', 'app=localstack', '--all-containers', '--tail=200']],
 	];
 
 	for (const [name, args] of snapshots) {
 		try {
-			const output = kubectl(kubeConfigPath, args);
+			const output = await kubectl(kubeConfigPath, args);
 			if (output.trim()) {
 				await testInfo.attach(name, { body: output, contentType: 'text/plain' });
 			}
@@ -870,10 +948,11 @@ export async function withHelmProfile(
 	run: (ctx: HelmProfileContext) => Promise<void>,
 ): Promise<void> {
 	const attached = readAttachedStackInfo();
-	if (attached?.profile && attached.profile !== profile) {
-		throw new Error(
-			`Attached Helm stack runs profile "${attached.profile}", but this spec requires "${profile}"`,
-		);
+	if (attached && attached.profile !== profile) {
+		const actual = attached.profile
+			? `profile "${attached.profile}"`
+			: `example "${attached.example}" (no profile)`;
+		throw new Error(`Attached Helm stack runs ${actual}, but this spec requires "${profile}"`);
 	}
 	let ownedStack: HelmStack | undefined;
 	let info: HelmStackInfo | undefined = attached;

@@ -16,19 +16,19 @@ test(
 	},
 	async () => {
 		await withHelmProfile('s3', async ({ info, probe }) => {
-			const mainPods = getPodsBySelector(
+			const mainPods = await getPodsBySelector(
 				info.kubeConfigPath,
 				'app.kubernetes.io/name=n8n,app.kubernetes.io/component=main',
 			);
-			const workerPods = getPodsBySelector(
+			const workerPods = await getPodsBySelector(
 				info.kubeConfigPath,
 				'app.kubernetes.io/name=n8n,app.kubernetes.io/component=worker',
 			);
-			const webhookPods = getPodsBySelector(
+			const webhookPods = await getPodsBySelector(
 				info.kubeConfigPath,
 				'app.kubernetes.io/name=n8n,app.kubernetes.io/component=webhook-processor',
 			);
-			const localstackPods = getPodsBySelector(info.kubeConfigPath, 'app=localstack');
+			const localstackPods = await getPodsBySelector(info.kubeConfigPath, 'app=localstack');
 
 			expect(mainPods, 'Expected two n8n-main pods in S3 profile').toHaveLength(2);
 			expect(workerPods, 'Expected one n8n-worker pod in S3 profile').toHaveLength(1);
@@ -74,33 +74,35 @@ test(
 					'Expected main pod to read the same worker-written binary file from S3',
 				).toBe(expectedExtracted);
 
-				const s3Client = createHelmS3Client(s3Info);
-				const objects = await s3Client.listObjects(s3Info.bucket);
-				expect(
-					objects.length,
-					`Expected binary objects in LocalStack S3 bucket "${s3Info.bucket}"`,
-				).toBeGreaterThan(0);
-
 				const workflowPrefix = `workflows/${workflowId}/executions/`;
 				const executionPrefix = `${workflowPrefix}${executionId}/binary_data/`;
-				expect(
-					objects.some((object) => object.key.startsWith(executionPrefix)),
-					`Expected S3 objects under "${executionPrefix}", got: ${objects.map((object) => object.key).join(', ')}`,
-				).toBe(true);
+				const s3Client = createHelmS3Client(s3Info);
+				try {
+					const objects = await s3Client.listObjects(s3Info.bucket, workflowPrefix);
+					expect(
+						objects.length,
+						`Expected binary objects under "${workflowPrefix}" in LocalStack S3 bucket "${s3Info.bucket}"`,
+					).toBeGreaterThan(0);
 
-				const storedPayloads = await Promise.all(
-					objects
-						.filter((object) => object.key.startsWith(workflowPrefix))
-						.map(async (object) => await s3Client.getObjectText(s3Info.bucket, object.key)),
-				);
-				expect(
-					storedPayloads,
-					`Expected uploaded binary payload "${payload}" in LocalStack S3 bucket "${s3Info.bucket}"`,
-				).toContain(payload);
-				expect(
-					storedPayloads,
-					`Expected worker-written binary payload "${expectedExtracted}" in LocalStack S3 bucket "${s3Info.bucket}"`,
-				).toContain(expectedExtracted);
+					expect(
+						objects.some((object) => object.key.startsWith(executionPrefix)),
+						`Expected S3 objects under "${executionPrefix}", got: ${objects.map((object) => object.key).join(', ')}`,
+					).toBe(true);
+
+					const storedPayloads = await Promise.all(
+						objects.map(async (object) => await s3Client.getObjectText(s3Info.bucket, object.key)),
+					);
+					expect(
+						storedPayloads,
+						`Expected uploaded binary payload "${payload}" in LocalStack S3 bucket "${s3Info.bucket}"`,
+					).toContain(payload);
+					expect(
+						storedPayloads,
+						`Expected worker-written binary payload "${expectedExtracted}" in LocalStack S3 bucket "${s3Info.bucket}"`,
+					).toContain(expectedExtracted);
+				} finally {
+					s3Client.destroy();
+				}
 			});
 		});
 	},

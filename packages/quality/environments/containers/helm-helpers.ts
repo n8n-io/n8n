@@ -15,6 +15,7 @@ export const DEFAULT_CHART_REPO = 'https://github.com/n8n-io/n8n-hosting.git';
 export const DEFAULT_CHART_REF = 'v2.0.0-rc.2';
 export const DEFAULT_EXAMPLE = 'standalone';
 export const DEFAULT_STARTUP_TIMEOUT_MS = 300_000;
+export const EXTENDED_STARTUP_TIMEOUT_MS = 420_000;
 
 export const N8N_NODE_PORT = 30080;
 export const WEBHOOK_NODE_PORT = 30081;
@@ -159,13 +160,27 @@ export interface HelmStackConfig {
 	mainReplicaCount?: number;
 	/** Expose a NodePort service for `n8n-webhook-processor` (default: false) */
 	exposeWebhookProcessor?: boolean;
+	/**
+	 * Override whether the Helm chart manages `N8N_LICENSE_ACTIVATION_KEY` and
+	 * `N8N_LICENSE_TENANT_ID` via `n8n-license` Secret (`license.enabled: true`).
+	 * Defaults to the matching profile or example setting (`true` for `multi-main` / `s3`).
+	 */
+	usesChartLicenseSecret?: boolean;
 	/** Additional environment variables to inject into n8n pods via Helm set-flags (merge-last-wins over defaults) */
 	env?: Record<string, string>;
+	/** Optional abort signal to cancel startup and trigger teardown (e.g. on SIGINT/SIGTERM) */
+	signal?: AbortSignal;
 }
 
 export interface HelmStack extends HelmStackInfo {
 	/** Stop the K3s container and clean up */
 	stop: () => Promise<void>;
+}
+
+export interface ResolvedLicenseEnv {
+	activationKey?: string;
+	cert?: string;
+	tenantId?: string;
 }
 
 export interface ResolvedHelmStackOptions {
@@ -186,6 +201,7 @@ export interface ResolvedHelmStackOptions {
 	exposeWebhookProcessor: boolean;
 	requiresLicense: boolean;
 	usesChartLicenseSecret: boolean;
+	license: ResolvedLicenseEnv;
 	envOverrides?: Record<string, string>;
 }
 
@@ -227,20 +243,41 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function nonEmptyString(value: string | undefined): string | undefined {
+	if (value === undefined) return undefined;
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? trimmed : undefined;
+}
+
 export function isHelmProfileName(value: string): value is HelmProfileName {
 	return Object.hasOwn(HELM_PROFILES, value);
 }
 
-export function resolveLicenseEnv(hostEnv: NodeJS.ProcessEnv = process.env): {
-	activationKey?: string;
-	cert?: string;
-	tenantId?: string;
-} {
-	const activationKey = hostEnv.N8N_LICENSE_ACTIVATION_KEY || undefined;
-	const cert = hostEnv.N8N_LICENSE_CERT || undefined;
-	const explicitTenantId = hostEnv.N8N_LICENSE_TENANT_ID || undefined;
-	const tenantId =
-		explicitTenantId ?? (activationKey || cert ? DEFAULT_LICENSE_TENANT_ID : undefined);
+export function resolveLicenseEnv(
+	hostEnv: NodeJS.ProcessEnv = process.env,
+	envOverrides?: Record<string, string>,
+): ResolvedLicenseEnv {
+	const rawActivationKey =
+		envOverrides && Object.hasOwn(envOverrides, 'N8N_LICENSE_ACTIVATION_KEY')
+			? envOverrides.N8N_LICENSE_ACTIVATION_KEY
+			: hostEnv.N8N_LICENSE_ACTIVATION_KEY;
+	const rawCert =
+		envOverrides && Object.hasOwn(envOverrides, 'N8N_LICENSE_CERT')
+			? envOverrides.N8N_LICENSE_CERT
+			: hostEnv.N8N_LICENSE_CERT;
+	const hasExplicitTenantOverride =
+		envOverrides !== undefined && Object.hasOwn(envOverrides, 'N8N_LICENSE_TENANT_ID');
+	const rawTenantId = hasExplicitTenantOverride
+		? envOverrides.N8N_LICENSE_TENANT_ID
+		: hostEnv.N8N_LICENSE_TENANT_ID;
+
+	const activationKey = rawActivationKey || undefined;
+	const cert = rawCert || undefined;
+	const tenantId = hasExplicitTenantOverride
+		? rawTenantId || undefined
+		: ((rawTenantId || undefined) ??
+			(activationKey || cert ? DEFAULT_LICENSE_TENANT_ID : undefined));
+
 	return { activationKey, cert, tenantId };
 }
 
@@ -248,6 +285,7 @@ export function resolveHelmStackOptions(
 	config: HelmStackConfig = {},
 	hostEnv: NodeJS.ProcessEnv = process.env,
 ): ResolvedHelmStackOptions {
+	const explicitExample = nonEmptyString(config.example);
 	let profileDef: HelmProfileDefinition | undefined;
 	if (config.profile !== undefined) {
 		if (!isHelmProfileName(config.profile)) {
@@ -255,34 +293,56 @@ export function resolveHelmStackOptions(
 			throw new Error(`Unknown Helm profile "${String(config.profile)}". Use one of: ${valid}`);
 		}
 		profileDef = HELM_PROFILES[config.profile];
-		if (config.example !== undefined && config.example !== profileDef.example) {
+		if (explicitExample !== undefined && explicitExample !== profileDef.example) {
 			throw new Error(
-				`Cannot combine Helm profile "${profileDef.name}" (example "${profileDef.example}") with different example "${config.example}"`,
+				`Cannot combine Helm profile "${profileDef.name}" (example "${profileDef.example}") with different example "${explicitExample}"`,
 			);
 		}
 	}
 
-	const example = config.example ?? profileDef?.example ?? DEFAULT_EXAMPLE;
+	const example = explicitExample ?? profileDef?.example ?? DEFAULT_EXAMPLE;
+	const matchedExampleProfile =
+		profileDef ?? Object.values(HELM_PROFILES).find((entry) => entry.example === example);
 	const localstackS3 = config.localstackS3 ?? profileDef?.localstackS3 ?? false;
 	const exposeMainPods = config.exposeMainPods ?? profileDef?.exposeMainPods ?? false;
 	const exposeWebhookProcessor =
 		config.exposeWebhookProcessor ?? profileDef?.exposeWebhookProcessor ?? false;
 	const mainReplicaCount =
-		config.mainReplicaCount ?? (exposeMainPods ? (profileDef?.expectedMainReplicas ?? 2) : 1);
+		config.mainReplicaCount ??
+		(exposeMainPods ? Math.max(2, profileDef?.expectedMainReplicas ?? 2) : 1);
 	const runPreHook = config.runPreHook ?? !localstackS3;
-	const requiresLicense = profileDef?.requiresLicense ?? false;
-	const usesChartLicenseSecret = profileDef?.usesChartLicenseSecret ?? false;
+	const requiresLicense = matchedExampleProfile?.requiresLicense ?? false;
+	const usesChartLicenseSecret =
+		config.usesChartLicenseSecret ?? matchedExampleProfile?.usesChartLicenseSecret ?? false;
 
 	if (exposeMainPods && (!Number.isInteger(mainReplicaCount) || mainReplicaCount < 2)) {
 		throw new Error(`mainReplicaCount must be an integer >= 2, got ${String(mainReplicaCount)}`);
 	}
+	if (!exposeMainPods && (!Number.isInteger(mainReplicaCount) || mainReplicaCount < 1)) {
+		throw new Error(`mainReplicaCount must be an integer >= 1, got ${String(mainReplicaCount)}`);
+	}
 
-	if (requiresLicense) {
-		const { activationKey, cert } = resolveLicenseEnv(hostEnv);
-		if (!activationKey && !cert) {
-			throw new Error(
-				`Helm profile "${profileDef?.name ?? example}" requires N8N_LICENSE_ACTIVATION_KEY or N8N_LICENSE_CERT`,
-			);
+	const license = resolveLicenseEnv(hostEnv, config.env);
+	if (requiresLicense && !license.activationKey && !license.cert) {
+		const target = profileDef ? `profile "${profileDef.name}"` : `example "${example}"`;
+		throw new Error(`Helm ${target} requires N8N_LICENSE_ACTIVATION_KEY or N8N_LICENSE_CERT`);
+	}
+
+	let envOverrides: Record<string, string> | undefined;
+	if (config.env) {
+		const remaining: Record<string, string> = {};
+		for (const [key, value] of Object.entries(config.env)) {
+			if (
+				key === 'N8N_LICENSE_ACTIVATION_KEY' ||
+				key === 'N8N_LICENSE_CERT' ||
+				key === 'N8N_LICENSE_TENANT_ID'
+			) {
+				continue;
+			}
+			remaining[key] = value;
+		}
+		if (Object.keys(remaining).length > 0) {
+			envOverrides = remaining;
 		}
 	}
 
@@ -294,20 +354,30 @@ export function resolveHelmStackOptions(
 		throw new Error('s3Bucket requires localstackS3 to be enabled');
 	}
 
+	for (const file of config.valuesFiles ?? []) {
+		if (file.trim().length === 0) {
+			throw new Error('Custom Helm values file path cannot be empty');
+		}
+	}
+
 	const extraValuesFiles = [
 		...(profileDef?.valuesFiles ?? []),
 		...(config.valuesFiles ?? []).map((file) => resolve(file)),
 	];
 
+	const startupTimeoutMs =
+		config.startupTimeoutMs ??
+		(localstackS3 || exposeMainPods ? EXTENDED_STARTUP_TIMEOUT_MS : DEFAULT_STARTUP_TIMEOUT_MS);
+
 	return {
 		profile: profileDef?.name,
 		stackLabel: profileDef?.name ?? example,
 		example,
-		n8nImage: config.n8nImage ?? TEST_CONTAINER_IMAGES.n8n,
-		k3sImage: config.k3sImage ?? DEFAULT_K3S_IMAGE,
-		helmChartRef: config.helmChartRef ?? DEFAULT_CHART_REF,
-		helmChartRepo: config.helmChartRepo ?? DEFAULT_CHART_REPO,
-		startupTimeoutMs: config.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS,
+		n8nImage: nonEmptyString(config.n8nImage) ?? TEST_CONTAINER_IMAGES.n8n,
+		k3sImage: nonEmptyString(config.k3sImage) ?? DEFAULT_K3S_IMAGE,
+		helmChartRef: nonEmptyString(config.helmChartRef) ?? DEFAULT_CHART_REF,
+		helmChartRepo: nonEmptyString(config.helmChartRepo) ?? DEFAULT_CHART_REPO,
+		startupTimeoutMs,
 		extraValuesFiles,
 		runPreHook,
 		localstackS3,
@@ -317,7 +387,8 @@ export function resolveHelmStackOptions(
 		exposeWebhookProcessor,
 		requiresLicense,
 		usesChartLicenseSecret,
-		envOverrides: config.env,
+		license,
+		envOverrides,
 	};
 }
 
@@ -424,13 +495,23 @@ export function extractReadyPodNames(podsJson: string): string[] {
 	return names.sort();
 }
 
-/** Escape commas and backslashes for Helm `--set` / `--set-string` values. */
+/** Escape characters interpreted by Helm's `--set` / `--set-string` parser (`\`, `,`, `{`, `}`). */
 export function escapeHelmSetValue(value: string): string {
-	return value.replace(/\\/g, '\\\\').replace(/,/g, '\\,');
+	return value.replace(/([\\,{}])/g, '\\$1');
 }
 
 export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
 	const { image, baseUrl, webhookUrl, localstackS3, license, envOverrides } = options;
+
+	if (license?.chartManagesLicense && envOverrides) {
+		for (const key of ['N8N_LICENSE_ACTIVATION_KEY', 'N8N_LICENSE_TENANT_ID'] as const) {
+			if (Object.hasOwn(envOverrides, key)) {
+				throw new Error(
+					`Cannot pass ${key} in envOverrides when chartManagesLicense is true; pass it via license config so it is synced into ${LICENSE_SECRET_NAME}`,
+				);
+			}
+		}
+	}
 
 	const env: Record<string, string> = {
 		N8N_DIAGNOSTICS_ENABLED: 'false',
@@ -442,19 +523,19 @@ export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
 	}
 
 	const flags: string[] = [
-		'--set',
+		'--set-string',
 		`image.repository=${escapeHelmSetValue(image.repository)}`,
-		'--set',
+		'--set-string',
 		`image.tag=${escapeHelmSetValue(image.tag)}`,
-		'--set',
+		'--set-string',
 		`taskRunners.image.repository=${escapeHelmSetValue(image.runnersRepository)}`,
 		// The chart defaults public URLs to https. This stack serves plain HTTP on NodePorts.
-		'--set',
+		'--set-string',
 		`editor.url=${escapeHelmSetValue(baseUrl)}`,
 	];
 
 	if (webhookUrl) {
-		flags.push('--set', `webhook.url=${escapeHelmSetValue(webhookUrl)}`);
+		flags.push('--set-string', `webhook.url=${escapeHelmSetValue(webhookUrl)}`);
 	}
 
 	if (localstackS3) {
@@ -636,7 +717,10 @@ export function parseHelmCliArgs(argv: string[]): ParsedHelmCliArgs {
 			's3-bucket': { type: 'string' },
 			'no-pre-hook': { type: 'boolean' },
 			'expose-main-pods': { type: 'boolean' },
+			'main-replica-count': { type: 'string' },
 			'expose-webhook-processor': { type: 'boolean' },
+			'chart-license-secret': { type: 'boolean' },
+			'no-chart-license-secret': { type: 'boolean' },
 			image: { type: 'string' },
 			'chart-ref': { type: 'string' },
 			'chart-repo': { type: 'string' },
@@ -662,6 +746,35 @@ export function parseHelmCliArgs(argv: string[]): ParsedHelmCliArgs {
 		profile = values.profile;
 	}
 
+	if (values['chart-license-secret'] && values['no-chart-license-secret']) {
+		throw new Error('Cannot combine --chart-license-secret with --no-chart-license-secret');
+	}
+	const usesChartLicenseSecret = values['chart-license-secret']
+		? true
+		: values['no-chart-license-secret']
+			? false
+			: undefined;
+
+	let mainReplicaCount: number | undefined;
+	if (values['main-replica-count'] !== undefined) {
+		const raw = values['main-replica-count'].trim();
+		if (!/^\d+$/.test(raw)) {
+			throw new Error(
+				`Invalid --main-replica-count "${values['main-replica-count']}" (expected positive integer)`,
+			);
+		}
+		mainReplicaCount = Number.parseInt(raw, 10);
+		if (mainReplicaCount < 1) {
+			throw new Error(
+				`Invalid --main-replica-count "${values['main-replica-count']}" (expected positive integer)`,
+			);
+		}
+	}
+
+	if (values.values?.some((file) => file.trim().length === 0)) {
+		throw new Error('Invalid --values argument: path cannot be empty');
+	}
+
 	const envOverrides: Record<string, string> = {};
 	for (const entry of values.env ?? []) {
 		const eqIndex = entry.indexOf('=');
@@ -681,7 +794,9 @@ export function parseHelmCliArgs(argv: string[]): ParsedHelmCliArgs {
 			s3Bucket: values['s3-bucket'],
 			runPreHook: values['no-pre-hook'] ? false : undefined,
 			exposeMainPods: values['expose-main-pods'] ? true : undefined,
+			mainReplicaCount,
 			exposeWebhookProcessor: values['expose-webhook-processor'] ? true : undefined,
+			usesChartLicenseSecret,
 			n8nImage: values.image,
 			helmChartRef: values['chart-ref'],
 			helmChartRepo: values['chart-repo'],

@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { nanoid } from 'nanoid';
 
 import {
+	executionLogPattern,
 	getPodsBySelector,
 	waitForAnyPodLogContaining,
 	waitForMainPodsToEnqueueExecutions,
@@ -18,15 +19,15 @@ test(
 	},
 	async () => {
 		await withHelmProfile('multi-main', async ({ info, probe }) => {
-			const mainPodsFromK8s = getPodsBySelector(
+			const mainPodsFromK8s = await getPodsBySelector(
 				info.kubeConfigPath,
 				'app.kubernetes.io/name=n8n,app.kubernetes.io/component=main',
 			);
-			const workerPods = getPodsBySelector(
+			const workerPods = await getPodsBySelector(
 				info.kubeConfigPath,
 				'app.kubernetes.io/name=n8n,app.kubernetes.io/component=worker',
 			);
-			const webhookPods = getPodsBySelector(
+			const webhookPods = await getPodsBySelector(
 				info.kubeConfigPath,
 				'app.kubernetes.io/name=n8n,app.kubernetes.io/component=webhook-processor',
 			);
@@ -121,8 +122,8 @@ test(
 					info.kubeConfigPath,
 					workerPods[0],
 					executionIds.flatMap((id) => [
-						`Worker started execution ${id}`,
-						`Worker finished execution ${id}`,
+						executionLogPattern('Worker started execution', id),
+						executionLogPattern('Worker finished execution', id),
 					]),
 					{ container: 'n8n-worker' },
 				);

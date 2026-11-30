@@ -55,7 +55,7 @@ The chart ref is pinned to a tag in `helm-helpers.ts`. The stack needs chart 2.0
 
 ```
 Host Machine (helm, kubectl)
-├── KUBECONFIG=~/.kube/n8n-helm-<example>.yaml
+├── KUBECONFIG=~/.kube/n8n-helm-<profile-or-example>.yaml
 └── Docker
     └── K3s Container (privileged, NodePort 30080 → host random port)
         ├── containerd (K3s runtime)
@@ -99,7 +99,7 @@ N8N_BASE_URL=http://localhost:<port> RESET_E2E_DB=true \
 pnpm stack:helm:clean
 ```
 
-The stack passes `N8N_LICENSE_ACTIVATION_KEY`, `N8N_LICENSE_TENANT_ID`, and `N8N_LICENSE_CERT` from the host environment to the n8n pods. An `--env` value overrides the host value.
+The stack passes `N8N_LICENSE_ACTIVATION_KEY`, `N8N_LICENSE_TENANT_ID`, and `N8N_LICENSE_CERT` from the host environment to the n8n pods through the `n8n-license` Kubernetes Secret. An `--env` value for any of those keys overrides the host value (an empty value clears it) and syncs into the same Secret.
 
 ### Test a Specific Version Matrix
 
@@ -138,7 +138,10 @@ Every new profile is opt-in. Existing `standalone` and `minimal` runs stay uncha
 --s3-bucket <name>         S3 bucket name for LocalStack S3 (requires --localstack-s3)
 --no-pre-hook              Skip charts/n8n/ci/install/<example>.pre.sh even when present
 --expose-main-pods         Expose per-pod NodePort services for each n8n-main replica
+--main-replica-count <n>   Number of n8n-main replicas to expose (default: 2 with --expose-main-pods)
 --expose-webhook-processor Expose n8n-webhook-processor via NodePort
+--chart-license-secret     Treat the chart as managing N8N_LICENSE_ACTIVATION_KEY / TENANT_ID
+--no-chart-license-secret  Pass host/override license env vars via env.shared secretKeyRef instead
 --image <image>            n8n Docker image (default: n8nio/n8n:local). The runner image is the
                            same name with `runners` as the last path segment.
 --chart-ref <ref>          Git branch/tag for n8n-hosting (default: the tag pinned in helm-helpers.ts)
@@ -191,7 +194,7 @@ If empty, run `pnpm build:docker` first.
 
 Use kubectl to inspect the cluster:
 ```bash
-export KUBECONFIG=~/.kube/n8n-helm-<example>.yaml
+export KUBECONFIG=~/.kube/n8n-helm-<profile-or-example>.yaml
 kubectl get pods -o wide
 kubectl describe pod -l app.kubernetes.io/name=n8n
 kubectl get events --sort-by=.lastTimestamp
@@ -201,7 +204,7 @@ kubectl get events --sort-by=.lastTimestamp
 
 NodePort routing is stateless (kube-proxy), so connectivity issues typically indicate the pod is unhealthy. Check pod status:
 ```bash
-export KUBECONFIG=~/.kube/n8n-helm-<example>.yaml
+export KUBECONFIG=~/.kube/n8n-helm-<profile-or-example>.yaml
 kubectl get pods -o wide
 kubectl describe pod -l app.kubernetes.io/name=n8n
 kubectl version --client

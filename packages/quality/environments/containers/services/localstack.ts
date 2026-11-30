@@ -633,6 +633,11 @@ export class S3Client {
 		const buckets = await this.listBuckets();
 		await Promise.all(buckets.map(async (bucket) => await this.deleteBucket(bucket)));
 	}
+
+	/** Close underlying HTTP sockets so short-lived CLI processes can exit cleanly. */
+	destroy(): void {
+		this.client.destroy();
+	}
 }
 
 function resolveMeta(endpointOrMeta: string | LocalStackMeta): LocalStackMeta {

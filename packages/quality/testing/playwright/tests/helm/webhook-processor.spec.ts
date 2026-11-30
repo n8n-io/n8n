@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { nanoid } from 'nanoid';
 
 import {
+	executionLogPattern,
 	getPodLogs,
 	getPodsBySelector,
 	waitForPodLogsContaining,
@@ -17,15 +18,15 @@ test(
 	},
 	async () => {
 		await withHelmProfile('webhook-processor', async ({ info, probe }) => {
-			const mainPods = getPodsBySelector(
+			const mainPods = await getPodsBySelector(
 				info.kubeConfigPath,
 				'app.kubernetes.io/name=n8n,app.kubernetes.io/component=main',
 			);
-			const webhookPods = getPodsBySelector(
+			const webhookPods = await getPodsBySelector(
 				info.kubeConfigPath,
 				'app.kubernetes.io/name=n8n,app.kubernetes.io/component=webhook-processor',
 			);
-			const workerPods = getPodsBySelector(
+			const workerPods = await getPodsBySelector(
 				info.kubeConfigPath,
 				'app.kubernetes.io/name=n8n,app.kubernetes.io/component=worker',
 			);
@@ -70,7 +71,7 @@ test(
 				const [execution] = await probe.readExecutions(workflowId, 1);
 				const { executionId } = execution;
 				const expectedWebhookLog = `Received webhook "POST" for path "${webhookPath}"`;
-				const expectedEnqueuedLog = `Enqueued execution ${executionId}`;
+				const expectedEnqueuedLog = executionLogPattern('Enqueued execution', executionId);
 
 				await waitForPodLogsContaining(
 					info.kubeConfigPath,
@@ -82,16 +83,19 @@ test(
 				await waitForPodLogsContaining(
 					info.kubeConfigPath,
 					workerPods[0],
-					[`Worker started execution ${executionId}`, `Worker finished execution ${executionId}`],
+					[
+						executionLogPattern('Worker started execution', executionId),
+						executionLogPattern('Worker finished execution', executionId),
+					],
 					{ container: 'n8n-worker' },
 				);
 
-				const mainLogs = getPodLogs(info.kubeConfigPath, mainPods[0], 'n8n-main');
+				const mainLogs = await getPodLogs(info.kubeConfigPath, mainPods[0], 'n8n-main');
 				expect(
 					mainLogs,
 					`Expected main pod not to log receiving production webhook "${webhookPath}"`,
 				).not.toContain(expectedWebhookLog);
-				expect(mainLogs, `Expected main pod not to enqueue execution ${executionId}`).not.toContain(
+				expect(mainLogs, `Expected main pod not to enqueue execution ${executionId}`).not.toMatch(
 					expectedEnqueuedLog,
 				);
 			});

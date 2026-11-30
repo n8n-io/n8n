@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 import { writeFileSync } from 'node:fs';
 
-import { parseHelmCliArgs, type HelmStackInfo } from './helm-helpers';
+import { parseHelmCliArgs, type HelmStack, type HelmStackInfo } from './helm-helpers';
 import { createHelmStack } from './helm-stack';
 
 const colors = {
@@ -41,7 +41,10 @@ ${colors.yellow}Options:${colors.reset}
   --s3-bucket <name>        S3 bucket name to create in LocalStack S3 (requires --localstack-s3)
   --no-pre-hook             Skip charts/n8n/ci/install/<example>.pre.sh even when it exists
   --expose-main-pods        Expose per-pod NodePort services for each n8n-main replica
+  --main-replica-count <n>  Number of n8n-main replicas to expose (default: 2 with --expose-main-pods)
   --expose-webhook-processor Expose n8n-webhook-processor service via NodePort
+  --chart-license-secret    Treat the chart as managing N8N_LICENSE_ACTIVATION_KEY / TENANT_ID
+  --no-chart-license-secret Pass host/override license env vars via env.shared secretKeyRef instead
   --image <image>           n8n Docker image (default: n8nio/n8n:local). The runner image is the
                             same name with "runners" as the last path segment.
   --chart-ref <ref>         Git branch/tag for n8n-hosting repo (default: the tag pinned in
@@ -91,48 +94,69 @@ async function main() {
 
 	log.header('Starting n8n Helm Stack');
 
-	const stack = await createHelmStack(parsed.config);
-
-	log.header('Stack Ready');
-	log.success(`n8n URL: ${colors.bright}${colors.green}${stack.baseUrl}${colors.reset}`);
-	if (stack.webhookUrl) {
-		log.success(`Webhook URL: ${colors.bright}${colors.green}${stack.webhookUrl}${colors.reset}`);
-	}
-	if (stack.mainPods.length > 0) {
-		for (const pod of stack.mainPods) {
-			log.info(`Main pod ${pod.name}: ${colors.bright}${pod.url}${colors.reset}`);
+	const abortController = new AbortController();
+	const onSignal = (signalName: NodeJS.Signals) => {
+		if (!abortController.signal.aborted) {
+			log.error(`Received ${signalName} during startup — cleaning up...`);
+			abortController.abort(new Error(`Startup interrupted by ${signalName}`));
 		}
-	}
-	if (stack.s3) {
-		log.info(
-			`LocalStack S3: ${colors.bright}${stack.s3.endpoint}${colors.reset} (bucket: ${stack.s3.bucket})`,
-		);
-	}
-	log.info(`Kubeconfig: ${colors.bright}${stack.kubeConfigPath}${colors.reset}`);
+	};
+	process.on('SIGINT', onSignal);
+	process.on('SIGTERM', onSignal);
 
-	if (parsed.urlFile) {
-		writeFileSync(parsed.urlFile, stack.baseUrl);
-		log.info(`URL written to ${parsed.urlFile}`);
-	}
-
-	if (parsed.kubeconfigFile) {
-		writeFileSync(parsed.kubeconfigFile, stack.kubeConfigPath);
-		log.info(`Kubeconfig path written to ${parsed.kubeconfigFile}`);
+	let stack: HelmStack;
+	try {
+		stack = await createHelmStack({ ...parsed.config, signal: abortController.signal });
+	} finally {
+		process.off('SIGINT', onSignal);
+		process.off('SIGTERM', onSignal);
 	}
 
-	if (parsed.infoFile) {
-		const info: HelmStackInfo = {
-			baseUrl: stack.baseUrl,
-			kubeConfigPath: stack.kubeConfigPath,
-			example: stack.example,
-			profile: stack.profile,
-			mainUrls: stack.mainUrls,
-			mainPods: stack.mainPods,
-			webhookUrl: stack.webhookUrl,
-			s3: stack.s3,
-		};
-		writeFileSync(parsed.infoFile, JSON.stringify(info, null, 2));
-		log.info(`Stack info written to ${parsed.infoFile}`);
+	try {
+		log.header('Stack Ready');
+		log.success(`n8n URL: ${colors.bright}${colors.green}${stack.baseUrl}${colors.reset}`);
+		if (stack.webhookUrl) {
+			log.success(`Webhook URL: ${colors.bright}${colors.green}${stack.webhookUrl}${colors.reset}`);
+		}
+		if (stack.mainPods.length > 0) {
+			for (const pod of stack.mainPods) {
+				log.info(`Main pod ${pod.name}: ${colors.bright}${pod.url}${colors.reset}`);
+			}
+		}
+		if (stack.s3) {
+			log.info(
+				`LocalStack S3: ${colors.bright}${stack.s3.endpoint}${colors.reset} (bucket: ${stack.s3.bucket})`,
+			);
+		}
+		log.info(`Kubeconfig: ${colors.bright}${stack.kubeConfigPath}${colors.reset}`);
+
+		if (parsed.urlFile) {
+			writeFileSync(parsed.urlFile, stack.baseUrl);
+			log.info(`URL written to ${parsed.urlFile}`);
+		}
+
+		if (parsed.kubeconfigFile) {
+			writeFileSync(parsed.kubeconfigFile, stack.kubeConfigPath);
+			log.info(`Kubeconfig path written to ${parsed.kubeconfigFile}`);
+		}
+
+		if (parsed.infoFile) {
+			const info: HelmStackInfo = {
+				baseUrl: stack.baseUrl,
+				kubeConfigPath: stack.kubeConfigPath,
+				example: stack.example,
+				profile: stack.profile,
+				mainUrls: stack.mainUrls,
+				mainPods: stack.mainPods,
+				webhookUrl: stack.webhookUrl,
+				s3: stack.s3,
+			};
+			writeFileSync(parsed.infoFile, JSON.stringify(info, null, 2));
+			log.info(`Stack info written to ${parsed.infoFile}`);
+		}
+	} catch (error) {
+		await stack.stop().catch(() => undefined);
+		throw error;
 	}
 
 	console.log('');

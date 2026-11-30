@@ -11,8 +11,10 @@ on:
       - '.github/workflows/test-e2e-helm.yml'
       - 'packages/quality/environments/containers/helm-*.ts'
       - 'packages/quality/environments/containers/helm-values/**'
+      - 'packages/quality/environments/containers/index.ts'
       - 'packages/quality/environments/containers/services/localstack.ts'
       - 'packages/quality/environments/containers/startup-deadline.ts'
+      - 'packages/quality/environments/containers/test-containers.ts'
       - 'packages/quality/testing/playwright/playwright-projects.ts'
       - 'packages/quality/testing/playwright/playwright.config.ts'
       - 'packages/quality/testing/playwright/tests/helm/**'
@@ -143,6 +145,7 @@ jobs:
           TESTCONTAINERS_RYUK_DISABLED: 'true'
           HELM_PROFILE: ${{ matrix.profile }}
           HELM_EXAMPLE: ${{ matrix.example }}
+          TEST_PROJECT: ${{ matrix.test_project }}
           N8N_LICENSE_ACTIVATION_KEY: ${{ matrix.requires_license && secrets.N8N_LICENSE_ACTIVATION_KEY || '' }}
           N8N_LICENSE_CERT: ${{ matrix.requires_license && secrets.N8N_LICENSE_CERT || '' }}
         run: |
@@ -151,13 +154,17 @@ jobs:
           # must run via that package (root `npx tsx` stopped resolving when
           # shamefully-hoist was removed).
           STACK_ARGS=(
-            --env E2E_TESTS=true
-            --env NODE_ENV=development
             --image "${DOCKER_IMAGE}"
             --url-file /tmp/n8n-helm-url.txt
             --kubeconfig-file /tmp/n8n-helm-kubeconfig.txt
             --info-file /tmp/n8n-helm-info.json
           )
+          if [ "${TEST_PROJECT}" = "e2e" ]; then
+            STACK_ARGS+=(
+              --env E2E_TESTS=true
+              --env NODE_ENV=development
+            )
+          fi
           if [ -n "${HELM_EXAMPLE}" ]; then
             STACK_ARGS+=(--example "${HELM_EXAMPLE}")
           else
@@ -185,6 +192,7 @@ jobs:
           RESET_E2E_DB: ${{ matrix.reset_e2e_db }}
           TEST_RETRIES: ${{ matrix.retries }}
           PLAYWRIGHT_SKIP_WEBSERVER: 'true'
+          PLAYWRIGHT_HTML_OPEN: 'never'
         run: |
           set -euo pipefail
           pnpm exec playwright test \
@@ -192,28 +200,36 @@ jobs:
             "${TEST_SPEC}" \
             --workers=1 \
             --retries="${TEST_RETRIES}" \
-            --reporter=list
+            --reporter=list,html
 
       - name: Debug K8s State
         if: failure()
         run: |
           echo "=== Pod Status ==="
-          kubectl get pods -o wide
+          kubectl get pods -o wide || true
           echo ""
           echo "=== Services ==="
-          kubectl get svc -o wide
+          kubectl get svc -o wide || true
           echo ""
           echo "=== Pod Descriptions ==="
-          kubectl describe pods -l app.kubernetes.io/name=n8n
+          kubectl describe pods -l app.kubernetes.io/name=n8n || true
+          kubectl describe pods -l app=localstack || true
           echo ""
           echo "=== Recent Events ==="
-          kubectl get events --sort-by=.lastTimestamp | tail -30
+          kubectl get events --sort-by=.lastTimestamp | tail -30 || true
           echo ""
           echo "=== n8n Pod Logs (last 100 lines) ==="
           kubectl logs -l app.kubernetes.io/name=n8n --all-containers --tail=100 || true
           echo ""
+          echo "=== LocalStack Pod Logs (last 100 lines) ==="
+          kubectl logs -l app=localstack --all-containers --tail=100 || true
+          echo ""
           echo "=== Health Check ==="
-          curl -s -o /dev/null -w "HTTP %{http_code}" "${N8N_BASE_URL}/healthz/readiness" || echo "UNREACHABLE"
+          if [ -n "${N8N_BASE_URL:-}" ]; then
+            curl -s -o /dev/null -w "HTTP %{http_code}" "${N8N_BASE_URL}/healthz/readiness" || echo "UNREACHABLE"
+          else
+            echo "N8N_BASE_URL not set"
+          fi
 
       - name: Upload Failure Artifacts
         if: failure()

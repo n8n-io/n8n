@@ -35,7 +35,6 @@ import {
 	N8N_NODE_PORT,
 	resolveChartFiles,
 	resolveHelmStackOptions,
-	resolveLicenseEnv,
 	S3_SECRET_NAME,
 	WEBHOOK_NODE_PORT,
 	type HelmMainPodEndpoint,
@@ -60,10 +59,17 @@ const execAsync = promisify(execCallback);
 const execFileAsync = promisify(execFileCallback);
 
 const HEALTH_POLL_INTERVAL_MS = 2_000;
+const POLL_REQUEST_TIMEOUT_MS = 10_000;
 const CONTAINERD_READY_TIMEOUT_MS = 30_000;
 const K3S_STARTUP_TIMEOUT_MS = 120_000;
 const COMMAND_TIMEOUT_MS = 600_000;
-const EXTENDED_STARTUP_TIMEOUT_MS = 420_000;
+
+function createPollRequestSignal(remainingMs: number, signal?: AbortSignal): AbortSignal {
+	const timeoutSignal = AbortSignal.timeout(
+		Math.max(1, Math.min(remainingMs, POLL_REQUEST_TIMEOUT_MS)),
+	);
+	return signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+}
 
 // -- Logging ------------------------------------------------------------------
 
@@ -334,22 +340,29 @@ async function pollLocalStackS3Ready(
 	signal?: AbortSignal,
 ): Promise<void> {
 	const url = `${endpoint}/_localstack/health`;
-	const startTime = Date.now();
+	const deadline = Date.now() + timeoutMs;
 
-	while (Date.now() - startTime < timeoutMs) {
+	while (Date.now() < deadline) {
 		signal?.throwIfAborted();
+		const remainingMs = deadline - Date.now();
+		if (remainingMs <= 0) break;
 		try {
-			const response = await fetch(url, { signal });
+			const response = await fetch(url, { signal: createPollRequestSignal(remainingMs, signal) });
 			if (response.status === 200) {
 				const body = await response.text();
 				if (isLocalStackS3Healthy(body)) {
 					return;
 				}
+			} else {
+				await response.body?.cancel().catch(() => undefined);
 			}
 		} catch {
 			if (signal?.aborted) signal.throwIfAborted();
 		}
-		await wait(HEALTH_POLL_INTERVAL_MS, { signal });
+		const waitMs = Math.min(HEALTH_POLL_INTERVAL_MS, Math.max(0, deadline - Date.now()));
+		if (waitMs > 0) {
+			await wait(waitMs, { signal });
+		}
 	}
 
 	throw new Error(
@@ -383,13 +396,17 @@ async function startLocalStackInK3s(
 
 	const credentials = { ...LOCALSTACK_S3_CREDENTIALS };
 	const s3Client = new S3Client(s3Endpoint, { region: LOCALSTACK_S3_REGION, credentials });
-	await deadline.run(async (signal) => {
-		const bucketSignal = AbortSignal.any([
-			signal,
-			AbortSignal.timeout(Math.max(1, Math.min(deadline.remainingMs, 30_000))),
-		]);
-		await s3Client.createBucket(bucket, { abortSignal: bucketSignal });
-	});
+	try {
+		await deadline.run(async (signal) => {
+			const bucketSignal = AbortSignal.any([
+				signal,
+				AbortSignal.timeout(Math.max(1, Math.min(deadline.remainingMs, 30_000))),
+			]);
+			await s3Client.createBucket(bucket, { abortSignal: bucketSignal });
+		});
+	} finally {
+		s3Client.destroy();
+	}
 	log(`LocalStack S3 ready at ${s3Endpoint} (bucket: ${bucket})`);
 
 	return {
@@ -458,19 +475,25 @@ export async function pollHealthEndpoint(
 	signal?: AbortSignal,
 ): Promise<void> {
 	const url = `${baseUrl}/healthz/readiness`;
-	const startTime = Date.now();
+	const deadline = Date.now() + timeoutMs;
 
-	while (Date.now() - startTime < timeoutMs) {
+	while (Date.now() < deadline) {
 		signal?.throwIfAborted();
+		const remainingMs = deadline - Date.now();
+		if (remainingMs <= 0) break;
 		try {
-			const response = await fetch(url, { signal });
+			const response = await fetch(url, { signal: createPollRequestSignal(remainingMs, signal) });
+			await response.body?.cancel().catch(() => undefined);
 			if (response.status === 200) {
 				return;
 			}
 		} catch {
 			if (signal?.aborted) signal.throwIfAborted();
 		}
-		await wait(HEALTH_POLL_INTERVAL_MS, { signal });
+		const waitMs = Math.min(HEALTH_POLL_INTERVAL_MS, Math.max(0, deadline - Date.now()));
+		if (waitMs > 0) {
+			await wait(waitMs, { signal });
+		}
 	}
 
 	throw new Error(`n8n health check at ${url} did not return 200 within ${timeoutMs / 1000}s`);
@@ -480,12 +503,7 @@ export async function pollHealthEndpoint(
 
 export async function createHelmStack(config: HelmStackConfig = {}): Promise<HelmStack> {
 	const resolved = resolveHelmStackOptions(config);
-	const effectiveStartupTimeoutMs =
-		config.startupTimeoutMs ??
-		(resolved.localstackS3 || resolved.exposeMainPods
-			? EXTENDED_STARTUP_TIMEOUT_MS
-			: resolved.startupTimeoutMs);
-	const startupDeadline = new StartupDeadline(effectiveStartupTimeoutMs);
+	const startupDeadline = new StartupDeadline(resolved.startupTimeoutMs, config.signal);
 
 	const {
 		profile,
@@ -503,13 +521,13 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		mainReplicaCount,
 		exposeWebhookProcessor,
 		usesChartLicenseSecret,
+		license: resolvedLicense,
 		envOverrides,
 	} = resolved;
 
 	const containerName = `n8n-helm-${stackLabel}-${Date.now().toString(36)}`;
 	const { repository, tag, runnersRepository, runnersImage } = deriveRunnersImage(n8nImage);
 	const exposedPorts = getExposedNodePorts(resolved);
-	const hostLicense = resolveLicenseEnv();
 
 	log('Starting K3s + Helm stack');
 	if (profile) log(`  Profile: ${profile}`);
@@ -544,67 +562,83 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 				...(profile ? { 'n8n.helm.profile': profile } : {}),
 			})
 			.withExposedPorts(...exposedPorts)
-			.withStartupTimeout(Math.min(K3S_STARTUP_TIMEOUT_MS, startupDeadline.remainingMs))
+			.withStartupTimeout(
+				Math.min(K3S_STARTUP_TIMEOUT_MS, Math.max(1, startupDeadline.remainingMs)),
+			)
 			.start();
 	} catch (error) {
-		if (chartDir) rmSync(chartDir, { recursive: true, force: true });
+		if (chartDir) {
+			try {
+				rmSync(chartDir, { recursive: true, force: true });
+			} catch {
+				/* ignore */
+			}
+		}
 		startupDeadline.dispose();
 		throw error;
 	}
-	const hostPort = k3s.getMappedPort(N8N_NODE_PORT);
-	const baseUrl = `http://localhost:${hostPort}`;
-	const webhookUrl = exposeWebhookProcessor
-		? `http://localhost:${k3s.getMappedPort(WEBHOOK_NODE_PORT)}`
-		: undefined;
-	const localstackEndpoint = localstackS3
-		? `http://localhost:${k3s.getMappedPort(LOCALSTACK_NODE_PORT)}`
-		: undefined;
-	log(`K3s started (NodePort ${N8N_NODE_PORT} -> host ${hostPort})`);
 
-	// Step 3: Write kubeconfig to a stable path and merge into ~/.kube/config
-	const kubeDir = join(homedir(), '.kube');
-	mkdirSync(kubeDir, { recursive: true });
-	const contextName = `n8n-helm-${stackLabel}`;
-	const kubeConfigPath = join(kubeDir, `${contextName}.yaml`);
-
-	// K3s names everything 'default' — rename to avoid clashing with existing contexts
-	const rawKubeconfig = k3s.getKubeConfig();
-	const namedKubeconfig = rawKubeconfig
-		.replace(/\bname: default\b/g, `name: ${contextName}`)
-		.replace(/\bcurrent-context: default\b/, `current-context: ${contextName}`)
-		.replace(/\bcluster: default\b/g, `cluster: ${contextName}`)
-		.replace(/\buser: default\b/g, `user: ${contextName}`);
-	writeFileSync(kubeConfigPath, namedKubeconfig);
-
-	// Merge into ~/.kube/config so kubectl works without KUBECONFIG env var
-	const defaultKubeconfig = join(kubeDir, 'config');
-	if (existsSync(defaultKubeconfig)) {
-		copyFileSync(defaultKubeconfig, `${defaultKubeconfig}.bak`);
-	}
-	try {
-		const merged = execFileSync('kubectl', ['config', 'view', '--flatten'], {
-			env: {
-				...process.env,
-				KUBECONFIG: existsSync(defaultKubeconfig)
-					? `${kubeConfigPath}:${defaultKubeconfig}`
-					: kubeConfigPath,
-			},
-			stdio: 'pipe',
-			encoding: 'utf-8',
-		});
-		writeFileSync(defaultKubeconfig, merged);
-		execFileSync('kubectl', ['config', 'use-context', contextName], {
-			env: { ...process.env, KUBECONFIG: defaultKubeconfig },
-			stdio: 'pipe',
-		});
-		log(`Kubeconfig merged into ~/.kube/config (context: ${contextName})`);
-	} catch {
-		log(`Warning: could not merge kubeconfig — use: export KUBECONFIG=${kubeConfigPath}`);
-	}
-
-	const env: NodeJS.ProcessEnv = { ...process.env, KUBECONFIG: kubeConfigPath };
+	let kubeConfigPath: string | undefined;
+	let env: NodeJS.ProcessEnv | undefined;
 
 	try {
+		startupDeadline.throwIfAborted();
+
+		const hostPort = k3s.getMappedPort(N8N_NODE_PORT);
+		const baseUrl = `http://localhost:${hostPort}`;
+		const webhookUrl = exposeWebhookProcessor
+			? `http://localhost:${k3s.getMappedPort(WEBHOOK_NODE_PORT)}`
+			: undefined;
+		const localstackEndpoint = localstackS3
+			? `http://localhost:${k3s.getMappedPort(LOCALSTACK_NODE_PORT)}`
+			: undefined;
+		log(`K3s started (NodePort ${N8N_NODE_PORT} -> host ${hostPort})`);
+
+		// Step 3: Write kubeconfig to a stable path and merge into ~/.kube/config
+		const kubeDir = join(homedir(), '.kube');
+		mkdirSync(kubeDir, { recursive: true });
+		const contextName = `n8n-helm-${stackLabel}`;
+		const resolvedKubeConfigPath = join(kubeDir, `${contextName}.yaml`);
+
+		// K3s names everything 'default' — rename to avoid clashing with existing contexts
+		const rawKubeconfig = k3s.getKubeConfig();
+		const namedKubeconfig = rawKubeconfig
+			.replace(/\bname: default\b/g, `name: ${contextName}`)
+			.replace(/\bcurrent-context: default\b/, `current-context: ${contextName}`)
+			.replace(/\bcluster: default\b/g, `cluster: ${contextName}`)
+			.replace(/\buser: default\b/g, `user: ${contextName}`);
+		writeFileSync(resolvedKubeConfigPath, namedKubeconfig);
+		kubeConfigPath = resolvedKubeConfigPath;
+
+		// Merge into ~/.kube/config so kubectl works without KUBECONFIG env var
+		const defaultKubeconfig = join(kubeDir, 'config');
+		if (existsSync(defaultKubeconfig)) {
+			copyFileSync(defaultKubeconfig, `${defaultKubeconfig}.bak`);
+		}
+		try {
+			const merged = execFileSync('kubectl', ['config', 'view', '--flatten'], {
+				env: {
+					...process.env,
+					KUBECONFIG: existsSync(defaultKubeconfig)
+						? `${resolvedKubeConfigPath}:${defaultKubeconfig}`
+						: resolvedKubeConfigPath,
+				},
+				stdio: 'pipe',
+				encoding: 'utf-8',
+			});
+			writeFileSync(defaultKubeconfig, merged);
+			execFileSync('kubectl', ['config', 'use-context', contextName], {
+				env: { ...process.env, KUBECONFIG: defaultKubeconfig },
+				stdio: 'pipe',
+			});
+			log(`Kubeconfig merged into ~/.kube/config (context: ${contextName})`);
+		} catch {
+			log(`Warning: could not merge kubeconfig — use: export KUBECONFIG=${resolvedKubeConfigPath}`);
+		}
+
+		const clusterEnv: NodeJS.ProcessEnv = { ...process.env, KUBECONFIG: resolvedKubeConfigPath };
+		env = clusterEnv;
+
 		// Step 4: Wait for containerd readiness
 		log('Waiting for containerd...');
 		const deadline = Date.now() + CONTAINERD_READY_TIMEOUT_MS;
@@ -625,10 +659,15 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 
 		// Step 6: Run the chart's own CI preparation script, so this stack follows the chart
 		log('Creating Secrets and starting the Postgres and Redis fixtures...');
+		const {
+			ACTIVATION_KEY: _ambientActivationKey,
+			TENANT_ID: _ambientTenantId,
+			...cleanPrepareEnv
+		} = clusterEnv;
 		const prepareEnv: NodeJS.ProcessEnv = {
-			...env,
-			...(hostLicense.activationKey ? { ACTIVATION_KEY: hostLicense.activationKey } : {}),
-			...(hostLicense.tenantId ? { TENANT_ID: hostLicense.tenantId } : {}),
+			...cleanPrepareEnv,
+			...(resolvedLicense.activationKey ? { ACTIVATION_KEY: resolvedLicense.activationKey } : {}),
+			...(resolvedLicense.tenantId ? { TENANT_ID: resolvedLicense.tenantId } : {}),
 		};
 		await execFileOnHost(
 			'bash',
@@ -641,12 +680,12 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 
 		// Ensure `n8n-license` includes license-key, tenant-id, and license-cert as needed
 		// (prepare-cluster.sh only creates it when ACTIVATION_KEY and TENANT_ID are both set).
-		await syncLicenseSecret(hostLicense, env, startupDeadline);
+		await syncLicenseSecret(resolvedLicense, clusterEnv, startupDeadline);
 
 		// Step 6b: Start LocalStack S3 inside K3s or run the chart's pre-install hook
 		let s3: HelmS3Config | undefined;
 		if (localstackS3 && localstackEndpoint && s3Bucket) {
-			s3 = await startLocalStackInK3s(localstackEndpoint, s3Bucket, env, startupDeadline);
+			s3 = await startLocalStackInK3s(localstackEndpoint, s3Bucket, clusterEnv, startupDeadline);
 		}
 
 		if (runPreHook && preHookPath) {
@@ -654,7 +693,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			await execFileOnHost(
 				'bash',
 				[preHookPath],
-				env,
+				clusterEnv,
 				`Pre-install hook for ${example}`,
 				startupDeadline,
 				{ cwd: chartDir },
@@ -679,7 +718,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 						}
 					: undefined,
 			license: {
-				...hostLicense,
+				...resolvedLicense,
 				chartManagesLicense: usesChartLicenseSecret,
 			},
 			envOverrides,
@@ -697,11 +736,19 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 				'--timeout',
 				'5m',
 			],
-			env,
+			clusterEnv,
 			'Helm install',
 			startupDeadline,
 		);
 		log(`Helm install complete:\n${helmOutput.trim()}`);
+
+		// Chart files are unused after helm install; remove chartDir now so CLI runs do not leak tmp dirs.
+		try {
+			rmSync(chartDir, { recursive: true, force: true });
+			chartDir = '';
+		} catch {
+			/* ignore */
+		}
 
 		// Step 8: Patch n8n services to NodePort so traffic goes through K3s's exposed ports
 		log(`Patching n8n-main service to NodePort ${N8N_NODE_PORT}...`);
@@ -721,7 +768,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 					},
 				}),
 			],
-			env,
+			clusterEnv,
 			'Patch n8n-main service to NodePort',
 			startupDeadline,
 		);
@@ -744,7 +791,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 						},
 					}),
 				],
-				env,
+				clusterEnv,
 				'Patch n8n-webhook-processor service to NodePort',
 				startupDeadline,
 			);
@@ -770,7 +817,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		}
 
 		const mainPods = exposeMainPods
-			? await exposeIndividualMainPods(k3s, mainReplicaCount, env, startupDeadline)
+			? await exposeIndividualMainPods(k3s, mainReplicaCount, clusterEnv, startupDeadline)
 			: [];
 		const mainUrls = mainPods.map((pod) => pod.url);
 
@@ -778,7 +825,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 
 		return {
 			baseUrl,
-			kubeConfigPath,
+			kubeConfigPath: resolvedKubeConfigPath,
 			example,
 			profile,
 			mainUrls,
@@ -788,70 +835,96 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			stop: async () => {
 				log('Shutting down...');
 				try {
-					unlinkSync(kubeConfigPath);
+					unlinkSync(resolvedKubeConfigPath);
 				} catch {
 					/* ignore */
 				}
-				try {
-					rmSync(chartDir, { recursive: true, force: true });
-				} catch {
-					/* ignore */
+				if (chartDir) {
+					try {
+						rmSync(chartDir, { recursive: true, force: true });
+					} catch {
+						/* ignore */
+					}
 				}
 				await k3s.stop();
 				log('K3s stopped');
 			},
 		};
 	} catch (error) {
-		// Dump debug info from host kubectl
-		const debugDeadline = new StartupDeadline(30_000);
-		try {
-			const podStatus = await execOnHost(
-				'kubectl get pods -o wide 2>/dev/null || true',
-				env,
-				'debug',
-				debugDeadline,
-			);
-			console.error('\n--- Pod Status ---');
-			console.error(podStatus);
+		if (env && !config.signal?.aborted) {
+			// Dump debug info from host kubectl
+			const debugDeadline = new StartupDeadline(30_000);
+			try {
+				const podStatus = await execOnHost(
+					'kubectl get pods -o wide 2>/dev/null || true',
+					env,
+					'debug',
+					debugDeadline,
+				);
+				console.error('\n--- Pod Status ---');
+				console.error(podStatus);
 
-			const podLogs = await execOnHost(
-				'kubectl logs -l app.kubernetes.io/name=n8n --all-containers --tail=50 2>/dev/null || true',
-				env,
-				'debug',
-				debugDeadline,
-			);
-			if (podLogs.trim()) {
-				console.error('\n--- Pod Logs ---');
-				console.error(podLogs);
+				const podLogs = await execOnHost(
+					'kubectl logs -l app.kubernetes.io/name=n8n --all-containers --tail=50 2>/dev/null || true',
+					env,
+					'debug',
+					debugDeadline,
+				);
+				if (podLogs.trim()) {
+					console.error('\n--- Pod Logs ---');
+					console.error(podLogs);
+				}
+
+				if (localstackS3) {
+					const localstackLogs = await execOnHost(
+						'kubectl logs -l app=localstack --all-containers --tail=50 2>/dev/null || true',
+						env,
+						'debug',
+						debugDeadline,
+					);
+					if (localstackLogs.trim()) {
+						console.error('\n--- LocalStack Logs ---');
+						console.error(localstackLogs);
+					}
+				}
+
+				const events = await execOnHost(
+					'kubectl get events --sort-by=.lastTimestamp 2>/dev/null || true',
+					env,
+					'debug',
+					debugDeadline,
+				);
+				console.error('\n--- Events ---');
+				console.error(events);
+				console.error('----------------\n');
+			} catch {
+				// Best-effort debugging output
+			} finally {
+				debugDeadline.dispose();
 			}
-
-			const events = await execOnHost(
-				'kubectl get events --sort-by=.lastTimestamp 2>/dev/null || true',
-				env,
-				'debug',
-				debugDeadline,
-			);
-			console.error('\n--- Events ---');
-			console.error(events);
-			console.error('----------------\n');
-		} catch {
-			// Best-effort debugging output
-		} finally {
-			debugDeadline.dispose();
 		}
 
-		try {
-			unlinkSync(kubeConfigPath);
-		} catch {
-			/* ignore */
+		if (kubeConfigPath) {
+			try {
+				unlinkSync(kubeConfigPath);
+			} catch {
+				/* ignore */
+			}
 		}
-		if (chartDir)
+		if (chartDir) {
 			try {
 				rmSync(chartDir, { recursive: true, force: true });
 			} catch {
 				/* ignore */
 			}
-		await k3s.stop();
+		}
+		try {
+			await k3s.stop();
+		} catch (stopError: unknown) {
+			log(
+				`Warning: failed to stop K3s during startup cleanup: ${stopError instanceof Error ? stopError.message : String(stopError)}`,
+			);
+		}
 		startupDeadline.dispose();
 		throw error;
 	}

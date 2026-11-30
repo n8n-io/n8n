@@ -7,9 +7,12 @@ import {
 	buildHelmSetFlags,
 	buildLocalStackManifest,
 	buildMainPodServiceManifest,
+	DEFAULT_CHART_REF,
 	DEFAULT_LICENSE_TENANT_ID,
+	DEFAULT_STARTUP_TIMEOUT_MS,
 	deriveRunnersImage,
 	escapeHelmSetValue,
+	EXTENDED_STARTUP_TIMEOUT_MS,
 	extractReadyPodNames,
 	getExposedNodePorts,
 	isHelmProfileName,
@@ -82,6 +85,43 @@ describe('helm-helpers', () => {
 				activationKey: 'key-value',
 				cert: undefined,
 				tenantId: '2042',
+			});
+		});
+
+		test('merges env overrides over host license values and supports clearing with empty string', () => {
+			expect(
+				resolveLicenseEnv(
+					{
+						N8N_LICENSE_ACTIVATION_KEY: 'host-key',
+						N8N_LICENSE_CERT: 'host-cert',
+						N8N_LICENSE_TENANT_ID: '2000',
+					},
+					{
+						N8N_LICENSE_ACTIVATION_KEY: 'override-key',
+						N8N_LICENSE_CERT: '',
+					},
+				),
+			).toEqual({
+				activationKey: 'override-key',
+				cert: undefined,
+				tenantId: '2000',
+			});
+
+			expect(
+				resolveLicenseEnv(
+					{ N8N_LICENSE_ACTIVATION_KEY: 'host-key' },
+					{ N8N_LICENSE_ACTIVATION_KEY: '', N8N_LICENSE_TENANT_ID: '' },
+				),
+			).toEqual({
+				activationKey: undefined,
+				cert: undefined,
+				tenantId: undefined,
+			});
+
+			expect(resolveLicenseEnv({}, { N8N_LICENSE_CERT: 'cli-cert' })).toEqual({
+				activationKey: undefined,
+				cert: 'cli-cert',
+				tenantId: DEFAULT_LICENSE_TENANT_ID,
 			});
 		});
 	});
@@ -207,12 +247,89 @@ describe('helm-helpers', () => {
 					profile: 's3',
 					runPreHook: true,
 					valuesFiles: ['custom-a.yaml'],
+					usesChartLicenseSecret: false,
 				},
 				{ N8N_LICENSE_CERT: 'cert-value' },
 			);
 			expect(resolved.runPreHook).toBe(true);
+			expect(resolved.usesChartLicenseSecret).toBe(false);
+			expect(resolved.startupTimeoutMs).toBe(EXTENDED_STARTUP_TIMEOUT_MS);
 			expect(resolved.extraValuesFiles).toHaveLength(1);
 			expect(resolved.extraValuesFiles[0]).toMatch(/custom-a\.yaml$/);
+		});
+
+		test('inherits license ownership and requirement for profileless licensed examples and allows explicit overrides', () => {
+			expect(() => resolveHelmStackOptions({ example: 'multi-main-queue' }, {})).toThrow(
+				/Helm example "multi-main-queue" requires N8N_LICENSE_ACTIVATION_KEY or N8N_LICENSE_CERT/,
+			);
+			expect(() => resolveHelmStackOptions({ example: 'production-s3' }, {})).toThrow(
+				/Helm example "production-s3" requires N8N_LICENSE_ACTIVATION_KEY or N8N_LICENSE_CERT/,
+			);
+
+			const directMultiMain = resolveHelmStackOptions(
+				{ example: 'multi-main-queue' },
+				{ N8N_LICENSE_ACTIVATION_KEY: 'key-value' },
+			);
+			expect(directMultiMain.profile).toBeUndefined();
+			expect(directMultiMain.requiresLicense).toBe(true);
+			expect(directMultiMain.usesChartLicenseSecret).toBe(true);
+			expect(directMultiMain.extraValuesFiles).toEqual([]);
+			expect(directMultiMain.exposeMainPods).toBe(false);
+			expect(directMultiMain.startupTimeoutMs).toBe(DEFAULT_STARTUP_TIMEOUT_MS);
+
+			const customLicensed = resolveHelmStackOptions(
+				{ example: 'custom-example', usesChartLicenseSecret: true },
+				{ N8N_LICENSE_ACTIVATION_KEY: 'key-value' },
+			);
+			expect(customLicensed.usesChartLicenseSecret).toBe(true);
+		});
+
+		test('accepts --env N8N_LICENSE_* overrides on licensed profiles and strips them from envOverrides', () => {
+			const resolved = resolveHelmStackOptions(
+				{
+					profile: 'multi-main',
+					env: {
+						N8N_LICENSE_ACTIVATION_KEY: 'cli-key',
+						N8N_LICENSE_TENANT_ID: '2042',
+						N8N_LOG_LEVEL: 'debug',
+					},
+				},
+				{},
+			);
+			expect(resolved.license).toEqual({
+				activationKey: 'cli-key',
+				cert: undefined,
+				tenantId: '2042',
+			});
+			expect(resolved.envOverrides).toEqual({ N8N_LOG_LEVEL: 'debug' });
+			expect(resolved.startupTimeoutMs).toBe(EXTENDED_STARTUP_TIMEOUT_MS);
+		});
+
+		test('defaults mainReplicaCount to 2 when exposeMainPods is enabled on single-main profiles and ignores empty CLI strings', () => {
+			const singleWithExpose = resolveHelmStackOptions(
+				{ profile: 'standalone', exposeMainPods: true },
+				{},
+			);
+			expect(singleWithExpose.mainReplicaCount).toBe(2);
+			expect(singleWithExpose.startupTimeoutMs).toBe(EXTENDED_STARTUP_TIMEOUT_MS);
+
+			const withExplicitCount = resolveHelmStackOptions(
+				{ profile: 'standalone', exposeMainPods: true, mainReplicaCount: 3 },
+				{},
+			);
+			expect(withExplicitCount.mainReplicaCount).toBe(3);
+
+			const emptyStrings = resolveHelmStackOptions(
+				{ example: '  ', helmChartRef: '', n8nImage: ' ' },
+				{},
+			);
+			expect(emptyStrings.example).toBe('standalone');
+			expect(emptyStrings.helmChartRef).toBe(DEFAULT_CHART_REF);
+			expect(emptyStrings.n8nImage).toBeTruthy();
+
+			expect(() => resolveHelmStackOptions({ valuesFiles: ['   '] }, {})).toThrow(
+				/Custom Helm values file path cannot be empty/,
+			);
 		});
 	});
 
@@ -364,8 +481,9 @@ describe('helm-helpers', () => {
 			return parsed;
 		}
 
-		test('escapes commas and backslashes', () => {
+		test('escapes commas, backslashes, and braces for Helm strvals', () => {
 			expect(escapeHelmSetValue('a,b\\c')).toBe('a\\,b\\\\c');
+			expect(escapeHelmSetValue('{"a":1,"b":"x\\y"}')).toBe('\\{"a":1\\,"b":"x\\\\y"\\}');
 		});
 
 		test('merges envOverrides last-wins over defaults and escapes special characters', () => {
@@ -402,7 +520,7 @@ describe('helm-helpers', () => {
 
 			const overridden = parseHelmSetFlags(
 				buildHelmSetFlags({
-					image: baseImage,
+					image: { ...baseImage, tag: '2.10' },
 					baseUrl: 'http://localhost:30080',
 					webhookUrl: 'http://localhost:30081/hook,path',
 					localstackS3: {
@@ -415,12 +533,29 @@ describe('helm-helpers', () => {
 						N8N_DIAGNOSTICS_ENABLED: 'true',
 						N8N_EXTERNAL_STORAGE_S3_PROTOCOL: 'https',
 						CUSTOM_LIST: 'a,b\\c',
+						CUSTOM_JSON: '{"k":"v"}',
 					},
 				}),
 			);
 
+			expect(overridden.get('image.repository')).toEqual({
+				flag: '--set-string',
+				value: 'n8nio/n8n',
+			});
+			expect(overridden.get('image.tag')).toEqual({
+				flag: '--set-string',
+				value: '2.10',
+			});
+			expect(overridden.get('taskRunners.image.repository')).toEqual({
+				flag: '--set-string',
+				value: 'n8nio/runners',
+			});
+			expect(overridden.get('editor.url')).toEqual({
+				flag: '--set-string',
+				value: 'http://localhost:30080',
+			});
 			expect(overridden.get('webhook.url')).toEqual({
-				flag: '--set',
+				flag: '--set-string',
 				value: 'http://localhost:30081/hook\\,path',
 			});
 			expect(overridden.get('env.shared.N8N_DIAGNOSTICS_ENABLED')).toEqual({
@@ -438,6 +573,10 @@ describe('helm-helpers', () => {
 			expect(overridden.get('env.shared.CUSTOM_LIST')).toEqual({
 				flag: '--set-string',
 				value: 'a\\,b\\\\c',
+			});
+			expect(overridden.get('env.shared.CUSTOM_JSON')).toEqual({
+				flag: '--set-string',
+				value: '\\{"k":"v"\\}',
 			});
 		});
 
@@ -471,6 +610,21 @@ describe('helm-helpers', () => {
 			const values = [...parsed.values()].map((entry) => entry.value);
 			expect(values).not.toContain('act-key');
 			expect(values).not.toContain('cert-data');
+
+			expect(() =>
+				buildHelmSetFlags({
+					image: baseImage,
+					baseUrl: 'http://localhost:30080',
+					license: {
+						activationKey: 'act-key',
+						tenantId: '1001',
+						chartManagesLicense: true,
+					},
+					envOverrides: {
+						N8N_LICENSE_ACTIVATION_KEY: 'duplicate-key',
+					},
+				}),
+			).toThrow(/Cannot pass N8N_LICENSE_ACTIVATION_KEY in envOverrides/);
 		});
 
 		test('lets envOverrides supersede host license secretKeyRef entries without conflicting keys', () => {
@@ -590,7 +744,10 @@ describe('helm-helpers', () => {
 				'custom-bucket',
 				'--no-pre-hook',
 				'--expose-main-pods',
+				'--main-replica-count',
+				'3',
 				'--expose-webhook-processor',
+				'--no-chart-license-secret',
 				'--image',
 				'n8nio/n8n:local',
 				'--env',
@@ -613,7 +770,9 @@ describe('helm-helpers', () => {
 					s3Bucket: 'custom-bucket',
 					runPreHook: false,
 					exposeMainPods: true,
+					mainReplicaCount: 3,
 					exposeWebhookProcessor: true,
+					usesChartLicenseSecret: false,
 					n8nImage: 'n8nio/n8n:local',
 					helmChartRef: undefined,
 					helmChartRepo: undefined,
@@ -626,10 +785,20 @@ describe('helm-helpers', () => {
 			});
 		});
 
-		test('rejects invalid --env format and unknown --profile', () => {
+		test('rejects invalid --env format, unknown --profile, invalid --main-replica-count, conflicting license flags, and empty --values', () => {
 			expect(() => parseHelmCliArgs(['--env', 'MISSING_EQUALS'])).toThrow(/Invalid --env format/);
 			expect(() => parseHelmCliArgs(['--env', '=no-key'])).toThrow(/Invalid --env format/);
 			expect(() => parseHelmCliArgs(['--profile', 'bogus'])).toThrow(/Unknown --profile "bogus"/);
+			expect(() => parseHelmCliArgs(['--main-replica-count', '0'])).toThrow(
+				/Invalid --main-replica-count/,
+			);
+			expect(() => parseHelmCliArgs(['--main-replica-count', 'two'])).toThrow(
+				/Invalid --main-replica-count/,
+			);
+			expect(() =>
+				parseHelmCliArgs(['--chart-license-secret', '--no-chart-license-secret']),
+			).toThrow(/Cannot combine --chart-license-secret with --no-chart-license-secret/);
+			expect(() => parseHelmCliArgs(['--values', ''])).toThrow(/Invalid --values argument/);
 		});
 	});
 });
