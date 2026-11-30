@@ -2050,13 +2050,12 @@ onBeforeUnmount(() => {
 					data-test-id="workflow-settings-cancel-button"
 					@click="closeDialog"
 				/>
-				<div data-test-id="workflow-settings-save-button">
-					<N8nButton
-						:disabled="readOnlyEnv || !workflowPermissions.update || hasCustomTelemetryTagErrors"
-						:label="i18n.baseText('workflowSettings.save')"
-						@click="saveSettings"
-					/>
-				</div>
+				<N8nButton
+					:disabled="readOnlyEnv || !workflowPermissions.update || hasCustomTelemetryTagErrors"
+					:label="i18n.baseText('workflowSettings.save')"
+					data-test-id="workflow-settings-save-button"
+					@click="saveSettings"
+				/>
 			</N8nDialogFooter>
 		</N8nDialog>
 		<RedactionMembersModal
