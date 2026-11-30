@@ -287,7 +287,12 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 		it('runs the agent on its own server, records the result and releases the server', async () => {
 			const { service, run, cloudBrowserService, runSpawnedTask, records } = setup();
 			const { taskId } = (await service.startTask(
-				{ ...task, startUrl: 'https://example.com/pricing' },
+				{
+					...task,
+					userRequest: 'How much is the Pro plan?',
+					context: 'The user means the example.com plan.',
+					startUrl: 'https://example.com/pricing',
+				},
 				run,
 			)) as { taskId: string };
 
@@ -303,6 +308,8 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 				expect.objectContaining({
 					brief: {
 						goal: 'Find the price of the Pro plan',
+						userRequest: 'How much is the Pro plan?',
+						context: 'The user means the example.com plan.',
 						startUrl: 'https://example.com/pricing',
 					},
 				}),
@@ -316,6 +323,24 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 				}),
 			]);
 			expect(cloudBrowserService.release).toHaveBeenCalledWith(taskId);
+		});
+
+		it('removes secrets from the request and context before the agent gets them', async () => {
+			const { service, run, runSpawnedTask } = setup();
+			await service.startTask(
+				{
+					...task,
+					userRequest: 'Sign in with password=hunter2 and find the price',
+					context: 'The account uses api_key=abc123',
+				},
+				run,
+			);
+
+			await runSpawnedTask();
+
+			const { brief } = vi.mocked(runCloudBrowserAgent).mock.calls[0][0];
+			expect(brief.userRequest).not.toContain('hunter2');
+			expect(brief.context).not.toContain('abc123');
 		});
 
 		it('gives the agent its server as the host for user actions', async () => {
@@ -899,6 +924,26 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 			expect(result?.actorRun).toBe(actorRun);
 		});
 
+		it('puts the request and context in the trace input', async () => {
+			const { service, run, spawnOptions } = setup();
+			await service.startTask(
+				{ ...task, userRequest: 'How much is the Pro plan?', context: 'The example.com plan.' },
+				run,
+			);
+
+			await spawnOptions().createTraceContext?.();
+
+			expect(createInstanceAiTraceContext).toHaveBeenCalledWith(
+				expect.objectContaining({
+					input: expect.objectContaining({
+						goal: 'Find the price of the Pro plan',
+						userRequest: 'How much is the Pro plan?',
+						context: 'The example.com plan.',
+					}),
+				}),
+			);
+		});
+
 		it('runs the task untraced when the trace cannot be created', async () => {
 			const { service, run, logger, spawnOptions } = setup();
 			vi.mocked(createInstanceAiTraceContext).mockRejectedValue(new Error('No tracing'));
@@ -1199,6 +1244,21 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 			const message = startFollowUpRun.mock.calls[0][2];
 			expect(message).toContain('a'.repeat(4000));
 			expect(message).not.toContain('CUT');
+			// Outside the untrusted block, so the orchestrator does not present the report as complete.
+			expect(message).toContain(
+				'</untrusted_data>\nThe report was cut after 4000 of its 4003 characters. Tell the user that the end is missing.',
+			);
+		});
+
+		it('adds no cut note to a summary within 4000 characters', async () => {
+			const { service, run, startFollowUpRun, runSpawnedTask } = setup();
+			vi.mocked(runCloudBrowserAgent).mockResolvedValue(agentResult({ summary: 'a'.repeat(4000) }));
+			await service.startTask(task, run);
+			await runSpawnedTask();
+
+			await service.deliverPendingResults(run.user, THREAD_ID);
+
+			expect(startFollowUpRun.mock.calls[0][2]).not.toContain('The report was cut');
 		});
 
 		it('keeps the whole report hidden from the user when a summary holds its closing tag', async () => {
