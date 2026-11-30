@@ -8,6 +8,7 @@ import { HeldLease } from '../held-lease';
 describe('HeldLease', () => {
 	let leases: ReturnType<typeof mock<LeaseRepository>>;
 	let lease: HeldLease;
+	let onEnded: ReturnType<typeof vi.fn<() => void>>;
 
 	const fence = {
 		leaseKind: 'test-kind',
@@ -18,6 +19,7 @@ describe('HeldLease', () => {
 
 	beforeEach(() => {
 		leases = mock<LeaseRepository>();
+		onEnded = vi.fn<() => void>();
 		lease = new HeldLease({
 			kind: 'test-kind',
 			key: 'a',
@@ -26,6 +28,7 @@ describe('HeldLease', () => {
 			leaseSessionId: 'session-1',
 			createdAtMs: 1000,
 			leases,
+			onEnded,
 		});
 	});
 
@@ -103,5 +106,21 @@ describe('HeldLease', () => {
 
 		await expect(result).rejects.toThrow(UnexpectedError);
 		await expect(result).rejects.toThrow(/test-kind.*\ba\b/);
+	});
+
+	describe('finish', () => {
+		it('runs onEnded once across an abort and a later finish', () => {
+			lease.abort('lost');
+			lease.finish();
+
+			expect(onEnded).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not run onEnded again when an ended lease is aborted', () => {
+			lease.finish();
+			lease.abort('lost');
+
+			expect(onEnded).toHaveBeenCalledTimes(1);
+		});
 	});
 });
