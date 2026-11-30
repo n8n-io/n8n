@@ -238,9 +238,9 @@ describe('WorkflowPublicationApplier', () => {
 			expect(leasedTriggerPolicy.partition).toHaveBeenCalledWith(oldNodes, oldSettings);
 		});
 
-		test('does not activate a leased node on the leader', async () => {
-			leaseNodes('L');
-			setTriggerSets([], [triggerNode('L'), triggerNode('A')]);
+		test('does not activate or tear down leased nodes on the leader', async () => {
+			leaseNodes('L', 'M');
+			setTriggerSets([triggerNode('L'), triggerNode('B')], [triggerNode('M'), triggerNode('A')]);
 
 			await applier.apply(makeRecord(), abort);
 
@@ -251,6 +251,12 @@ describe('WorkflowPublicationApplier', () => {
 				'update',
 				abort,
 				new Set(),
+			);
+			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'wf-1' }),
+				oldVersion,
+				new Set(['B']),
+				abort,
 			);
 		});
 
@@ -267,17 +273,9 @@ describe('WorkflowPublicationApplier', () => {
 				'wf-1',
 				[expect.objectContaining({ id: 'A' })],
 			);
-			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
-				expect.objectContaining({ id: 'wf-1' }),
-				newVersion,
-				new Set(['A']),
-				'update',
-				abort,
-				new Set(),
-			);
 		});
 
-		test('completes without activating when only a leased node is added', async () => {
+		test('completes and refreshes the trigger count when only a leased node is added', async () => {
 			leaseNodes('L');
 			setTriggerSets([], [triggerNode('L')]);
 
@@ -285,34 +283,12 @@ describe('WorkflowPublicationApplier', () => {
 
 			expect(result.type).toBe('completed');
 			expect(workflowTriggerActivator.activate).not.toHaveBeenCalled();
-			expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalled();
-		});
-
-		test('does not tear down a leased node of the old version', async () => {
-			leaseNodes('L');
-			setTriggerSets([triggerNode('L'), triggerNode('B')], []);
-
-			await applier.apply(makeRecord(), abort);
-
-			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
-				expect.objectContaining({ id: 'wf-1' }),
-				oldVersion,
-				new Set(['B']),
-				abort,
-			);
-		});
-
-		test('refreshes the trigger count when a leased node is added and the leader diff is empty', async () => {
-			leaseNodes('L');
-			setTriggerSets([], [triggerNode('L')]);
-
-			await applier.apply(makeRecord(), abort);
-
 			expect(workflowTriggerActivator.updateTriggerCount).toHaveBeenCalledTimes(1);
 			expect(workflowTriggerActivator.updateTriggerCount).toHaveBeenCalledWith(
 				expect.objectContaining({ id: 'wf-1' }),
 				newVersion,
 			);
+			expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalled();
 		});
 
 		test('keeps the published version unchanged when the trigger count refresh fails', async () => {
