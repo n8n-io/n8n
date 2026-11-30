@@ -68,7 +68,6 @@ import { WAIT_NODE_TYPE, AGENT_NODE_TYPE } from '@/app/constants';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useUsersStore } from '@n8n/stores/users.store';
 import { AI_GATEWAY_TOP_UP_MODAL_KEY } from '@/app/constants';
 
 const mockConfirm = vi.fn();
@@ -2421,13 +2420,9 @@ describe('ParameterInputList', () => {
 			default: 0.7,
 		};
 
-		function setup({
-			hiddenPremiumModels = true,
-			isInstanceOwner = true,
-		}: { hiddenPremiumModels?: boolean; isInstanceOwner?: boolean } = {}) {
+		function setup({ hiddenPremiumModels = true }: { hiddenPremiumModels?: boolean } = {}) {
 			const aiGatewayStore = mockedStore(useAiGatewayStore);
 			aiGatewayStore.hasHiddenPremiumModels.mockReturnValue(hiddenPremiumModels);
-			mockedStore(useUsersStore).isInstanceOwner = isInstanceOwner;
 			ndvStore.activeNode = {
 				...TEST_NODE_NO_ISSUES,
 				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
@@ -2514,7 +2509,7 @@ describe('ParameterInputList', () => {
 			expect(queryByTestId('ai-gateway-premium-models-notice')).not.toBeInTheDocument();
 		});
 
-		it('opens the upgrade modal from the notice link for the instance owner', async () => {
+		it('opens the premium models modal from the notice link', async () => {
 			const { uiStore } = setup();
 
 			const { getByTestId, getByText } = await render([modelParameter]);
@@ -2527,18 +2522,6 @@ describe('ParameterInputList', () => {
 			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
 				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
 				data: { variant: 'premiumModels' },
-			});
-		});
-
-		it('opens the contact-admin modal from the notice link for users who cannot upgrade', async () => {
-			const { uiStore } = setup({ isInstanceOwner: false });
-
-			const { getByText } = await render([modelParameter]);
-			await fireEvent.click(getByText('generic.upgrade'));
-
-			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
-				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
-				data: { variant: 'member' },
 			});
 		});
 	});

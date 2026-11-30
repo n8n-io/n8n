@@ -9,7 +9,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 
 export type AiGatewayTopUpSource = 'settings_page' | 'credential_selector' | 'agent_budget_card';
 
-/** `premiumModels` explains a trial limit to the Instance Owner. */
+/** `premiumModels` explains a plan limit to all users. */
 export type AiGatewayTopUpVariant = 'member' | 'memberTrial' | 'ownerTrial' | 'premiumModels';
 
 export function useAiGatewayTopUp() {
@@ -54,12 +54,9 @@ export function useAiGatewayTopUp() {
 		});
 	}
 
-	/** Opens the modal that explains a trial limit. Users other than the Instance Owner get the contact-admin modal. */
+	/** Opens the modal that explains a plan limit. */
 	function openUpgrade(variant: 'premiumModels'): void {
-		uiStore.openModalWithData({
-			name: AI_GATEWAY_TOP_UP_MODAL_KEY,
-			data: { variant: usersStore.isInstanceOwner ? variant : resolveVariant() },
-		});
+		uiStore.openModalWithData({ name: AI_GATEWAY_TOP_UP_MODAL_KEY, data: { variant } });
 	}
 
 	return { openTopUp, openUpgrade };

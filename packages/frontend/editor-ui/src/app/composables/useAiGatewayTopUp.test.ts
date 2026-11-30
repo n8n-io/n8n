@@ -126,31 +126,19 @@ describe('useAiGatewayTopUp', () => {
 	});
 
 	describe('openUpgrade', () => {
-		it.each(['premiumModels'] as const)(
-			'opens the %s upgrade dialog for the Instance Owner',
-			(variant) => {
+		it.each([true, false])(
+			'opens the plan limit dialog when isInstanceOwner is %s',
+			(isInstanceOwner) => {
 				const uiStore = mockedStore(useUIStore);
-				mockedStore(useUsersStore).isInstanceOwner = true;
+				mockedStore(useUsersStore).isInstanceOwner = isInstanceOwner;
 
-				useAiGatewayTopUp().openUpgrade(variant);
+				useAiGatewayTopUp().openUpgrade('premiumModels');
 
 				expect(uiStore.openModalWithData).toHaveBeenCalledWith({
 					name: AI_GATEWAY_TOP_UP_MODAL_KEY,
-					data: { variant },
+					data: { variant: 'premiumModels' },
 				});
 			},
 		);
-
-		it('opens the contact-admin dialog for other users', () => {
-			const uiStore = mockedStore(useUIStore);
-			mockedStore(useCloudPlanStore).userIsTrialing = true;
-
-			useAiGatewayTopUp().openUpgrade('premiumModels');
-
-			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
-				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
-				data: { variant: 'memberTrial' },
-			});
-		});
 	});
 });

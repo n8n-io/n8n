@@ -49,10 +49,12 @@ const renderComponent = createComponentRenderer(AiGatewayTopUpModal);
 
 function renderModal({
 	variant,
+	isInstanceOwner = false,
 	allUsers = [],
 	fetchUsers,
 }: {
 	variant: AiGatewayTopUpVariant;
+	isInstanceOwner?: boolean;
 	allUsers?: IUser[];
 	fetchUsers?: () => Promise<void>;
 }) {
@@ -60,6 +62,7 @@ function renderModal({
 	setActivePinia(pinia);
 	const usersStore = mockedStore(useUsersStore);
 	const uiStore = mockedStore(useUIStore);
+	usersStore.isInstanceOwner = isInstanceOwner;
 	usersStore.allUsers = allUsers;
 	usersStore.fetchUsers = fetchUsers
 		? vi.fn().mockImplementation(fetchUsers)
@@ -156,7 +159,7 @@ describe('AiGatewayTopUpModal.vue', () => {
 	});
 
 	it('shows Upgrade copy and covered services for owners during trial', async () => {
-		renderModal({ variant: 'ownerTrial' });
+		renderModal({ variant: 'ownerTrial', isInstanceOwner: true });
 
 		expect(screen.getByText('Upgrade your plan to top-up')).toBeInTheDocument();
 		expect(screen.getByText(/Access to a paid plan is required/)).toBeInTheDocument();
@@ -179,7 +182,7 @@ describe('AiGatewayTopUpModal.vue', () => {
 	] as const)(
 		'shows the $variant upgrade copy without services',
 		async ({ variant, title, description, source, campaign }) => {
-			const { usersStore } = renderModal({ variant });
+			const { usersStore } = renderModal({ variant, isInstanceOwner: true });
 
 			expect(screen.getByText(title)).toBeInTheDocument();
 			expect(screen.getByText(description)).toBeInTheDocument();
@@ -192,8 +195,25 @@ describe('AiGatewayTopUpModal.vue', () => {
 		},
 	);
 
+	it('shows the premiumModels copy with Contact admin to other users on any plan', async () => {
+		renderModal({
+			variant: 'premiumModels',
+			allUsers: [{ email: 'owner@example.com', role: ROLE.Owner } as IUser],
+		});
+
+		expect(screen.getByText('Upgrade your plan to use premium models')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Upgrade' })).not.toBeInTheDocument();
+
+		await userEvent.click(screen.getByRole('button', { name: 'Contact admin' }));
+
+		expect(windowOpen).toHaveBeenCalledWith(
+			'mailto:owner@example.com?subject=Gateway%20credits%20top-up',
+		);
+		expect(mockGoToUpgrade).not.toHaveBeenCalled();
+	});
+
 	it('names every featured partner, installed or not', () => {
-		renderModal({ variant: 'ownerTrial' });
+		renderModal({ variant: 'ownerTrial', isInstanceOwner: true });
 
 		for (const name of [
 			'OpenAI',
@@ -213,7 +233,7 @@ describe('AiGatewayTopUpModal.vue', () => {
 	});
 
 	it('shows a logo for every featured partner, installed or not', () => {
-		renderModal({ variant: 'ownerTrial' });
+		renderModal({ variant: 'ownerTrial', isInstanceOwner: true });
 
 		for (const credentialType of [
 			'openAiApi',
