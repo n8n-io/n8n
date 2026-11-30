@@ -93,6 +93,19 @@ describe('resolveNodeTypeDefinition — operation split without resources', () =
 		writeFileSync(join(jwtDir, 'operation_sign.ts'), '// jwt sign def');
 		writeFileSync(join(jwtDir, 'operation_decode.ts'), '// jwt decode def');
 
+		const jwtDefaultDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'jwtWithDefault', 'v1');
+		mkdirSync(jwtDefaultDir, { recursive: true });
+		writeFileSync(
+			join(jwtDefaultDir, 'index.ts'),
+			'/**\n * JWT Node - Version 1\n * Re-exports all discriminator combinations.\n * Default operation: sign\n */\n',
+		);
+		writeFileSync(
+			join(jwtDefaultDir, 'operation_sign.ts'),
+			'export type JwtV1SignOutput = { token?: string };',
+		);
+		writeFileSync(join(jwtDefaultDir, 'operation_decode.ts'), '// jwt decode def');
+		writeFileSync(join(jwtDefaultDir, 'operation_verify.ts'), '// jwt verify def');
+
 		const totpDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'totp', 'v1');
 		mkdirSync(totpDir, { recursive: true });
 		writeFileSync(join(totpDir, 'operation_generate_secret.ts'), '// totp def');
@@ -122,7 +135,26 @@ describe('resolveNodeTypeDefinition — operation split without resources', () =
 		expect(result.content).toBe('// jwt sign def');
 	});
 
-	it('lists the operations when the operation is omitted', () => {
+	it('returns the default operation when the operation is omitted', () => {
+		const result = resolveNodeTypeDefinition('n8n-nodes-base.jwtWithDefault', [defsDir]);
+
+		expect(result.error).toBeUndefined();
+		expect(result.content).toContain('export type JwtV1SignOutput');
+		expect(result.content).toContain(
+			'This is the `sign` operation. Other operations: decode, verify. Pass `operation` to get one of them.',
+		);
+	});
+
+	it('returns the given operation of a node with a default operation without a note', () => {
+		const result = resolveNodeTypeDefinition('n8n-nodes-base.jwtWithDefault', [defsDir], {
+			operation: 'decode',
+		});
+
+		expect(result.error).toBeUndefined();
+		expect(result.content).toBe('// jwt decode def');
+	});
+
+	it('lists the operations when the operation is omitted and no default is known', () => {
 		const result = resolveNodeTypeDefinition('n8n-nodes-base.jwt', [defsDir]);
 
 		expect(result.error).toContain('requires operation discriminator');

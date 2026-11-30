@@ -25,6 +25,8 @@ export {
 	isValidPathComponent,
 	isValidVersionSegment,
 	listOperationOnlyValues,
+	readDefaultOperation,
+	defaultOperationNote,
 	validatePathWithinBase,
 	parseNodeId,
 	toSnakeCase,

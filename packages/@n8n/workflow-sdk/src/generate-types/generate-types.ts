@@ -3002,6 +3002,20 @@ export function generateResourceIndexFile(
 }
 
 /**
+ * The default `operation` of a node that splits by operation only. The node
+ * definition resolvers read it from the index header, so a request without an
+ * operation gets the file of the operation that a new node uses.
+ */
+function findDefaultOperation(
+	node: NodeTypeDescription,
+	tree: DiscriminatorTree,
+): string | undefined {
+	if (tree.type !== 'single' || tree.discriminatorName !== 'operation') return undefined;
+	const value = node.properties.find((p) => p.name === 'operation')?.default;
+	return typeof value === 'string' && tree.discriminatorValues?.includes(value) ? value : undefined;
+}
+
+/**
  * Generate version-level index file for split structure (e.g., v1/index.ts)
  * Re-exports _shared.ts and all discriminator directories
  *
@@ -3023,6 +3037,8 @@ export function generateSplitVersionIndexFile(
 	lines.push('/**');
 	lines.push(` * ${node.displayName} Node - Version ${version}`);
 	lines.push(' * Re-exports all discriminator combinations.');
+	const defaultOperation = findDefaultOperation(node, tree);
+	if (defaultOperation) lines.push(` * Default operation: ${defaultOperation}`);
 	lines.push(' */');
 	lines.push('');
 

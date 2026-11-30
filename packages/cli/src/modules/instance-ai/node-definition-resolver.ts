@@ -13,6 +13,8 @@ import {
 	isValidVersionSegment,
 	versionDirToNumber,
 	listOperationOnlyValues,
+	readDefaultOperation,
+	defaultOperationNote,
 } from '@n8n/ai-utilities/node-catalog';
 import { safeJoinPath } from '@n8n/backend-common';
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
@@ -88,6 +90,8 @@ interface PathResolutionResult {
 	filePath?: string;
 	/** All mode variants, returned when a mode-split node is requested without a mode. */
 	modeVariants?: Array<{ mode: string; filePath: string }>;
+	/** A line to put before the file content, for example on a default operation. */
+	note?: string;
 	error?: string;
 }
 
@@ -223,6 +227,10 @@ function resolveOperationOnlyFile(
 	operations: string[],
 	discriminators?: { operation?: string },
 ): PathResolutionResult {
+	if (!discriminators?.operation && operations.length > 1) {
+		const defaultResult = resolveDefaultOperationFile(nodeId, nodeDir, targetVersion, operations);
+		if (defaultResult) return defaultResult;
+	}
 	const operation =
 		discriminators?.operation ?? (operations.length === 1 ? operations[0] : undefined);
 	if (!operation) {
@@ -238,6 +246,31 @@ function resolveOperationOnlyFile(
 		operation,
 		operations,
 	);
+}
+
+/**
+ * The default operation file, with a note that names the other operations.
+ * Undefined when the version index names no default operation.
+ */
+function resolveDefaultOperationFile(
+	nodeId: string,
+	nodeDir: string,
+	targetVersion: string,
+	operations: string[],
+): PathResolutionResult | undefined {
+	const defaultOperation = readDefaultOperation(safeJoinPath(nodeDir, targetVersion));
+	if (!defaultOperation || !operations.includes(defaultOperation)) return undefined;
+	const result = resolveFlatDiscriminatorFile(
+		nodeId,
+		nodeDir,
+		targetVersion,
+		'operation',
+		defaultOperation,
+		operations,
+	);
+	return result.filePath
+		? { ...result, note: defaultOperationNote(defaultOperation, operations) }
+		: result;
 }
 
 /** Resolve `v<N>/<kind>_<value>.ts` for a discriminator that has its files in the version directory. */
@@ -449,7 +482,8 @@ ${readFileSync(variant.filePath, 'utf-8')}`,
 			return { content: [header, ...sections].join('\n\n'), version: actualVersion };
 		}
 		const filePath = result.filePath!;
-		const content = readFileSync(filePath, 'utf-8');
+		const fileContent = readFileSync(filePath, 'utf-8');
+		const content = result.note ? `${result.note}\n\n${fileContent}` : fileContent;
 		const actualVersion = filePath.match(/\/(v\d+)(?:\/|\.ts)/)?.[1];
 		return { content, version: actualVersion };
 	} catch (error) {

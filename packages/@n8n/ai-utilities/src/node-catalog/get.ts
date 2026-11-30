@@ -173,6 +173,28 @@ export function listOperationOnlyValues(versionDir: string): string[] {
 		.sort();
 }
 
+/** The header line that the SDK type generator writes into the version index file. */
+const DEFAULT_OPERATION_HEADER_PATTERN = /^ \* Default operation: (\S+)$/m;
+
+/**
+ * The default `operation` of a node without resources, from the header of the
+ * generated `index.ts` in the version directory. Undefined when it has none.
+ */
+export function readDefaultOperation(versionDir: string): string | undefined {
+	try {
+		const content = readFileSync(join(versionDir, 'index.ts'), 'utf-8');
+		return DEFAULT_OPERATION_HEADER_PATTERN.exec(content)?.[1];
+	} catch {
+		return undefined;
+	}
+}
+
+/** The note on a default operation definition that names the other operations. */
+export function defaultOperationNote(defaultOperation: string, operations: string[]): string {
+	const others = operations.filter((operation) => operation !== defaultOperation);
+	return `// This is the \`${defaultOperation}\` operation. Other operations: ${others.join(', ')}. Pass \`operation\` to get one of them.`;
+}
+
 /**
  * Get available discriminators for a split version
  * Returns { resources, modes, operations } based on directory structure
@@ -311,6 +333,8 @@ interface PathResolutionResult {
 	availableDiscriminators?: AvailableDiscriminators;
 	/** All mode variants, returned when a mode-split node is requested without a mode. */
 	modeVariants?: Array<{ mode: string; filePath: string }>;
+	/** A line to put before the file content, for example on a default operation. */
+	note?: string;
 }
 
 /**
@@ -447,6 +471,10 @@ function resolveOperationOnlyPath(
 	operation?: string,
 ): PathResolutionResult {
 	const operations = available.operations ?? [];
+	if (!operation && operations.length > 1) {
+		const defaultResult = resolveDefaultOperationPath(nodeDir, targetVersion, nodeId, operations);
+		if (defaultResult) return defaultResult;
+	}
 	const value = operation ?? (operations.length === 1 ? operations[0] : undefined);
 	if (!value) {
 		return {
@@ -463,6 +491,31 @@ function resolveOperationOnlyPath(
 		value,
 		operations,
 	);
+}
+
+/**
+ * The default operation file, with a note that names the other operations.
+ * Undefined when the version index names no default operation.
+ */
+function resolveDefaultOperationPath(
+	nodeDir: string,
+	targetVersion: string,
+	nodeId: string,
+	operations: string[],
+): PathResolutionResult | undefined {
+	const defaultOperation = readDefaultOperation(join(nodeDir, targetVersion));
+	if (!defaultOperation || !operations.includes(defaultOperation)) return undefined;
+	const result = resolveFlatDiscriminatorFile(
+		nodeDir,
+		targetVersion,
+		nodeId,
+		'operation',
+		defaultOperation,
+		operations,
+	);
+	return result.filePath
+		? { ...result, note: defaultOperationNote(defaultOperation, operations) }
+		: result;
 }
 
 /** Resolve `v<N>/<kind>_<value>.ts` for a discriminator that has its files in the version directory. */
@@ -689,7 +742,8 @@ export function getNodeTypeDefinition(
 	}
 
 	try {
-		const content = readFileSync(pathResult.filePath, 'utf-8');
+		const fileContent = readFileSync(pathResult.filePath, 'utf-8');
+		const content = pathResult.note ? `${pathResult.note}\n\n${fileContent}` : fileContent;
 
 		// Extract version from file path - handles both flat (v1.ts) and split (v1/...) structures
 		const actualVersion = pathResult.filePath.match(/\/(v\d+)(?:\/|\.ts)/)?.[1];

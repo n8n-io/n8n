@@ -95,6 +95,10 @@ describe('generated output types for nodes split by operation only', () => {
 			expect(body).not.toContain('payload');
 		});
 
+		it('names the default operation in the version index', () => {
+			expect(generatedFile(files, 'v1/index.ts')).toContain(' * Default operation: sign\n');
+		});
+
 		it('types the decode output with the payload field', () => {
 			const body = outputTypeBody(
 				generatedFile(files, 'v1/operation_decode.ts'),
