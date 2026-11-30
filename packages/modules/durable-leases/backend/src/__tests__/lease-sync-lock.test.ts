@@ -87,6 +87,7 @@ describe('LeaseSyncLock', () => {
 		expect(await outcome).toBeInstanceOf(OperationalError);
 		const attempts = kinds.takeSyncLock.mock.calls.length;
 		expect(attempts).toBeGreaterThan(1);
+		expect(attemptTimes.at(-1)! - attemptTimes[0]).toBeGreaterThanOrEqual(LOCK_SECONDS * 1000);
 		expect(attemptTimes.at(-1)! - attemptTimes[0]).toBeLessThanOrEqual(LOCK_SECONDS * 1000 + 300);
 
 		await vi.advanceTimersByTimeAsync(10_000);
