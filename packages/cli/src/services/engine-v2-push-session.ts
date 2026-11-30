@@ -1,6 +1,6 @@
+import type { ExecutionSecurityContext } from '@n8n/engine';
 import type { ExecutionSecurityContextV2, LivePushWorkflowNodeV2 } from '@n8n/hooks-api';
 import type {
-	ExecutionSecurityContext,
 	INodeExecutionData,
 	WorkflowExecuteMode,
 	WorkflowExecutionSource,

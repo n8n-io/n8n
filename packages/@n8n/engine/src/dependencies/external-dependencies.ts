@@ -172,6 +172,8 @@ export const noopExecutionFilesDeleter: ExecutionFilesDeleter = async () => {};
 export interface ExternalDependencies {
 	/** Executes `v1-node` steps — supplied by the host in integrated mode. */
 	v1StepExecutor?: IStepExecutor;
+	/** Executes `agent` steps — supplied by the host in integrated mode. */
+	agentStepExecutor?: IStepExecutor;
 	/** Ships lifecycle events to the host. A failed delivery never fails a step. */
 	lifecycleEventCallback?: LifecycleEventCallback;
 	/**

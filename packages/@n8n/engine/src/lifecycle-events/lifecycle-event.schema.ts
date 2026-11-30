@@ -77,6 +77,28 @@ export const lifecycleEventSchema = z.discriminatedUnion('type', [
 	}),
 	/** The step paused until a deadline or a resume request. It has no outcome yet. */
 	z.object({ type: z.literal('step:waiting'), ...stepFields }),
+	/**
+	 * Ephemeral live stream chunk emitted by a running step (for example an agent
+	 * step's token delta, reasoning delta, or tool-call progress). Never persisted
+	 * to Postgres; delivered best-effort over the ephemeral event plane.
+	 */
+	z.object({
+		type: z.literal('step:stream-chunk'),
+		...stepFields,
+		ephemeral: z.literal(true),
+		round: z.number().int().nonnegative(),
+		sequence: z.number().int().nonnegative(),
+		chunkType: z.enum([
+			'text-delta',
+			'reasoning-delta',
+			'tool-call',
+			'tool-result',
+			'approval-requested',
+			'round-started',
+			'round-completed',
+		]),
+		payload: z.custom<JsonValue>(),
+	}),
 ]);
 
 /** Body of the host's lifecycle event endpoint. */

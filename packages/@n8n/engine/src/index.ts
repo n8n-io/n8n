@@ -130,10 +130,12 @@ export type {
 export {
 	compareByConcatenationOrder,
 	deriveLoops,
+	isAgentStepConfig,
 	isBatchStepConfig,
 	validateExecutableGraph,
 } from './graph';
 export type {
+	AgentStepConfig,
 	BatchStepConfig,
 	GraphEdge,
 	GraphNode,
@@ -201,14 +203,8 @@ export {
 	stepErrorDetails,
 } from './execution';
 export type {
-	AuthMethod,
 	CallerContext,
 	ChildSecurityContextInput,
-	ExecutionSecurityContext,
-	PrincipalKind,
-	PrincipalRef,
-	RedactionPolicyRef,
-	TrustSource,
 	SubExecutionOutcome,
 	SubExecutionResult,
 	SubExecutionResumeCause,
@@ -270,3 +266,42 @@ export {
 	type Repair,
 	type Repairs,
 } from './reconciliation';
+
+export {
+	AgentRoundLedger,
+	InMemoryExecutionSignalInbox,
+	actionTargetSchema,
+	agentStepRoundStateSchema,
+	authMethodSchema,
+	blobRefSchema,
+	boundedPayloadSchema,
+	executionSecurityContextSchema,
+	executionSignalSchema,
+	policyIdRedactionPolicyRefSchema,
+	principalRefSchema,
+	redactionPolicyRefSchema,
+	spawnedActionDeclarationSchema,
+	toBoundedPayload,
+	track2RedactionPolicyRefSchema,
+	trustSourceSchema,
+} from './agent-convergence';
+export type {
+	ActionTarget,
+	AgentRoundStatus,
+	AgentStepRoundState,
+	AuthMethod,
+	BlobOffloader,
+	CallerExecutionSecurityContext,
+	EnqueueSignalInput,
+	ExecutionSecurityContext,
+	ExecutionSignal,
+	ExecutionSignalInbox,
+	ExecutionSignalKind,
+	PolicyIdRedactionPolicyRef,
+	PrincipalKind,
+	PrincipalRef,
+	RedactionPolicyRef,
+	SpawnedActionDeclaration,
+	Track2RedactionPolicyRef,
+	TrustSource,
+} from './agent-convergence';

@@ -37,6 +37,19 @@ import { DegradedBootState } from '@/degraded-boot.state';
 import { NodeTypesProxy } from '@n8n/backend-services';
 
 import { EngineAdditionalDataBuilder } from './engine-additional-data';
+import {
+	ControlPlaneAgentLedgerBridge,
+	type AgentLedgerSink,
+} from './agent-convergence/cp-agent-ledger-bridge';
+import { DataPlaneAgentStepExecutor } from './agent-convergence/dp-agent-step-executor';
+import {
+	BinaryDataSnapshotBlobStore,
+	DefaultAgentRedactionGuard,
+	DurableAgentRoundLedger,
+	DurableExecutionSignalInbox,
+	EngineV2AgentStepExecutorAdapter,
+	type AgentStepRuntimeProviders,
+} from './agent-convergence/production-agent-adapters';
 import { EngineControlPlaneTransport } from './control-plane/engine-control-plane-transport';
 import { EngineCredentialsClient } from './credentials/engine-credentials-client';
 import { EngineWorkflowResolveClient } from './workflow-resolve/engine-workflow-resolve-client';
@@ -55,6 +68,8 @@ export interface EngineV2RuntimeOptions {
 	roles?: readonly EngineRole[];
 	/** Where the data plane metrics register. Without it, none register. */
 	metricsRegistry?: Registry;
+	/** Optional overrides for durable agent step providers and model driver resolution. */
+	agentStepProviders?: AgentStepRuntimeProviders;
 }
 
 /**
@@ -161,6 +176,7 @@ export class EngineV2Runtime {
 		lifecycleEventSender,
 		queues,
 		roles,
+		agentStepProviders,
 	}: EngineV2RuntimeOptions): void {
 		assert(this.dataSource, 'Engine v2 cannot start without a data source');
 
@@ -227,10 +243,76 @@ export class EngineV2Runtime {
 							stopping.signal,
 						),
 				}),
+				agentStepExecutor: this.createAgentStepExecutorAdapter(
+					lifecycleEventSender,
+					stopping.signal,
+					agentStepProviders,
+				),
 			}),
 		});
 		// Stored first, so the rollback can stop a queue that began consuming before `start()` threw.
 		this.engine.start();
+	}
+
+	private createAgentStepExecutorAdapter(
+		lifecycleEventSender: { send: LifecycleEventCallback } | undefined,
+		abortSignal: AbortSignal,
+		providers?: AgentStepRuntimeProviders,
+	) {
+		const dpAgentExecutor = new DataPlaneAgentStepExecutor({
+			roundLedger: providers?.roundLedger ?? new DurableAgentRoundLedger(),
+			signalInbox: providers?.signalInbox ?? new DurableExecutionSignalInbox(),
+			blobStore:
+				providers?.blobStore ??
+				new BinaryDataSnapshotBlobStore(this.binaryDataService, {
+					ttlMs: providers?.snapshotTtlMs,
+				}),
+			redactionGuard: providers?.redactionGuard ?? new DefaultAgentRedactionGuard(),
+			emitLifecycleEvent: (event) => {
+				if (!lifecycleEventSender || abortSignal.aborted) return;
+				void lifecycleEventSender.send([event], abortSignal).catch((error) => {
+					this.logger.warn('Failed to emit agent lifecycle event', {
+						executionId: event.executionId,
+						type: event.type,
+						error,
+					});
+				});
+			},
+			clock: providers?.clock,
+		});
+
+		const ledgerSink: AgentLedgerSink = providers?.ledgerSink ?? {
+			recordEnvelope: (envelope) => {
+				this.logger.debug('Recorded agent execution event envelope', {
+					eventId: envelope.eventId,
+					cursor: envelope.cursor,
+					executionId: envelope.executionId,
+					round: envelope.round,
+					status: envelope.status,
+				});
+			},
+			recordLedgerEntry: (entry) => {
+				this.logger.debug('Recorded agent execution ledger entry', {
+					executionId: entry.executionId,
+					projectId: entry.projectId,
+					status: entry.status,
+					roundCount: entry.roundCount,
+				});
+			},
+		};
+		const ledgerBridge = new ControlPlaneAgentLedgerBridge(
+			ledgerSink,
+			providers?.ledgerCursorStore,
+		);
+
+		return new EngineV2AgentStepExecutorAdapter({
+			dpAgentExecutor,
+			resolveModelDriver: providers?.resolveModelDriver,
+			onRoundPersisted: (roundState, securityContext) => {
+				ledgerBridge.onRoundPersisted(roundState, securityContext, 'graph');
+				providers?.onRoundPersisted?.(roundState, securityContext);
+			},
+		});
 	}
 
 	private resumeMinters(): Pick<

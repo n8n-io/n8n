@@ -33,6 +33,9 @@ export class EngineV2PushRegistry {
 				Pick<EngineV2PushSession, 'mode' | 'securityContext' | 'workflowSettings' | 'workflowNodes'>
 			>,
 	): void {
+		if (this.sessions.has(executionId)) {
+			this.end(executionId);
+		}
 		this.evict();
 		this.sessions.set(
 			executionId,
