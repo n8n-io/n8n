@@ -69,8 +69,9 @@ const teamProjectWith = async (user: User, role: 'project:editor' | 'project:adm
 	return project;
 };
 
-// A node type that is not registered: the run check then inspects every credential of
-// the node, so it cannot pass because the node does not declare the credential.
+// The node type is not registered on purpose. Without a type description, the run check
+// inspects every credential that the node holds. With a registered type that does not list
+// this credential type, the check would skip the credential and pass without a check.
 const nodeUsing = (credential: CredentialsEntity): INode => ({
 	id: 'action',
 	name: 'Action',

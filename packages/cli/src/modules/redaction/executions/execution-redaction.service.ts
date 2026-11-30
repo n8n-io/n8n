@@ -350,6 +350,8 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 				),
 			];
 			// What sub-workflows reported onto the calling nodes' tasks: their output is embedded here.
+			// A credential that an own node also uses follows the own-node rule: the viewer already
+			// sees its data in that node, so the same credential in a sub-workflow adds no access.
 			const reported = [
 				...new Set(runDataUsedCredentialIds(execution.data.resultData?.runData)),
 			].filter((id) => !own.includes(id));
