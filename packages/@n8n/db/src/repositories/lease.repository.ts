@@ -201,7 +201,7 @@ export class LeaseRepository {
 	}
 
 	/** Returns true when the fence matches a live, unrevoked lease whose session has not expired. */
-	async lockIfHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
+	async lockAndCheckStillHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
 		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
 		const manager = this.table.managerFor(ctx);
 		const query = manager
