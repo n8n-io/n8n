@@ -19,16 +19,11 @@ import { formatTokenCount } from '../utils/token-count';
 import { useRelativeTimestamp } from '../utils/relative-time';
 import { useThreadTitle } from '../utils/thread-title';
 import { resolveToolNameForDisplay } from '../utils/toolDisplayName';
+import type { SessionTreeRow } from '../utils/session-tree';
 
 type OriginPresentation = { icon: IconName; label: string };
 const props = defineProps<{
-	row: {
-		thread: AgentExecutionThread;
-		depth: number;
-		isLast: boolean;
-		hasChildren: boolean;
-		guides: boolean[];
-	};
+	row: SessionTreeRow;
 	projectId: string;
 	agentId: string;
 	actions: Array<DropdownMenuItemProps<string>>;
@@ -391,6 +386,8 @@ function formatDuration(ms: number): string {
 }
 
 .listEnd {
+	position: relative;
+	z-index: 2;
 	flex-shrink: 0;
 	white-space: nowrap;
 	justify-content: flex-end;

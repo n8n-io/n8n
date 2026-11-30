@@ -222,7 +222,7 @@ export function buildAgentSessionFixWithAssistantPrompt(
 		'…',
 	).value;
 	let prompt = renderSessionPrompt(diagnostic, i18n);
-	// JSON escaping can make the draft longer than the diagnostic text.
+	/** JSON escaping can make the draft longer than the diagnostic text. */
 	while (prompt.length > MAX_FIX_WITH_ASSISTANT_DRAFT_LENGTH && diagnostic.length > 0) {
 		diagnostic = truncate(diagnostic, Math.floor(diagnostic.length / 2), '…').value;
 		prompt = renderSessionPrompt(diagnostic, i18n);
