@@ -11,7 +11,7 @@ import type {
 	LifecycleEventCallback,
 } from '@n8n/engine';
 import {
-	AllowAllAdmittance,
+	BackpressureAdmittance,
 	createDataSource,
 	createEngineRuntime,
 	ENGINE_ROLES,
@@ -177,12 +177,36 @@ export class EngineV2Runtime {
 			maxCount: this.executionsConfig.pruneDataMaxCount,
 		});
 
+		const admittance = new BackpressureAdmittance(
+			{
+				sample: async () => {
+					const mem = process.memoryUsage();
+					const heapUsedRatio = mem.heapTotal > 0 ? mem.heapUsed / mem.heapTotal : 0;
+					const rssLimitBytes = 2 * 1024 * 1024 * 1024;
+					return {
+						degradedMode: false,
+						redisMemoryBlocked: false,
+						heapUsedRatio: Math.min(1, heapUsedRatio),
+						rssRatio: Math.min(1, mem.rss / rssLimitBytes),
+						queueDepth: 0,
+						activeExecutions: 0,
+					};
+				},
+			},
+			{
+				maxHeapUsedRatio: 0.9,
+				maxRssRatio: 0.9,
+				maxQueueDepth: 10_000,
+				maxActiveExecutions: 1_000,
+				maxPayloadBytes: 64 * 1024 * 1024,
+				baseRetryAfterSeconds: 5,
+			},
+		);
+
 		this.engine = createEngineRuntime({
 			roles,
 			dataSource: this.dataSource,
-			// TODO(CAT-2909): placeholder policy — every execution is admitted and no
-			// limits are applied.
-			admittance: new AllowAllAdmittance(),
+			admittance,
 			identityVerifier: runsApi
 				? new SharedSecretIdentityVerifier(this.engineConfig.authSecret)
 				: undefined,

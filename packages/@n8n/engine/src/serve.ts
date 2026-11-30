@@ -1,7 +1,7 @@
 import { EngineConfig, ExecutionsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 
-import { AllowAllAdmittance } from './admittance';
+import { BackpressureAdmittance } from './admittance';
 import { SharedSecretIdentityVerifier } from './auth';
 import { createDataSource, runMigrations } from './database';
 import { noopExecutionFilesDeleter } from './dependencies';
@@ -42,9 +42,35 @@ async function main(): Promise<void> {
 	);
 	await runMigrations(dataSource);
 
+	const admittance = new BackpressureAdmittance(
+		{
+			sample: async () => {
+				const mem = process.memoryUsage();
+				const heapUsedRatio = mem.heapTotal > 0 ? mem.heapUsed / mem.heapTotal : 0;
+				const rssLimitBytes = 2 * 1024 * 1024 * 1024;
+				return {
+					degradedMode: false,
+					redisMemoryBlocked: false,
+					heapUsedRatio: Math.min(1, heapUsedRatio),
+					rssRatio: Math.min(1, mem.rss / rssLimitBytes),
+					queueDepth: 0,
+					activeExecutions: 0,
+				};
+			},
+		},
+		{
+			maxHeapUsedRatio: 0.9,
+			maxRssRatio: 0.9,
+			maxQueueDepth: 10_000,
+			maxActiveExecutions: 1_000,
+			maxPayloadBytes: 64 * 1024 * 1024,
+			baseRetryAfterSeconds: 5,
+		},
+	);
+
 	const runtime = createEngineRuntime({
 		dataSource,
-		admittance: new AllowAllAdmittance(),
+		admittance,
 		identityVerifier: new SharedSecretIdentityVerifier(config.authSecret),
 		logger,
 		// Nothing in this process waits for a response: the caller reads the run

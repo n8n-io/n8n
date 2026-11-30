@@ -37,4 +37,46 @@ describe('WorkerBackpressureGuard', () => {
 		expect(guard.isPaused).toBe(false);
 		expect(queue.resume).toHaveBeenCalledWith(true);
 	});
+
+	it('serializes concurrent pause calls, fails closed on NaN samples, and rejects NaN config', async () => {
+		let pauseCalls = 0;
+		const resolvers: Array<() => void> = [];
+		const guard = new WorkerBackpressureGuard(
+			{
+				pause: async () => {
+					pauseCalls += 1;
+					await new Promise<void>((resolve) => {
+						resolvers.push(resolve);
+					});
+				},
+				resume: async () => {},
+			},
+			() => ({ heapUsedRatio: 0.92, rssRatio: 0.92 }),
+			{ pauseHeapRatio: 0.85, resumeHeapRatio: 0.72 },
+		);
+
+		const p1 = guard.evaluate();
+		const p2 = guard.evaluate();
+		for (const resolve of resolvers) resolve();
+		await Promise.all([p1, p2]);
+		expect(pauseCalls).toBe(1);
+
+		const pauseSpy = vi.fn(async () => {});
+		const nanGuard = new WorkerBackpressureGuard(
+			{ pause: pauseSpy, resume: vi.fn(async () => {}) },
+			() => ({ heapUsedRatio: 0.99, rssRatio: Number.NaN }),
+			{ pauseHeapRatio: 0.85, resumeHeapRatio: 0.72 },
+		);
+		expect(await nanGuard.evaluate()).toBe('paused');
+		expect(pauseSpy).toHaveBeenCalledTimes(1);
+
+		expect(
+			() =>
+				new WorkerBackpressureGuard(
+					{ pause: vi.fn(), resume: vi.fn() },
+					() => ({ heapUsedRatio: 0.5, rssRatio: 0.5 }),
+					{ pauseHeapRatio: Number.NaN, resumeHeapRatio: 0.72 },
+				),
+		).toThrow(RangeError);
+	});
 });
