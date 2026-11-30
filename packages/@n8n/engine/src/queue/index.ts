@@ -4,6 +4,16 @@ export type {
 	StepSettledEvent,
 	StepMessage,
 	StepReadyEvent,
-	WorkQueue,
+	WorkQueueConsumer,
+	WorkQueueConsumerOptions,
+	WorkQueueFactory,
+	WorkQueuePublisher,
 } from './work-queue.types';
-export { InMemoryWorkQueue } from './in-memory-work-queue';
+export { createInMemoryWorkQueueFactory, InMemoryWorkQueue } from './in-memory-work-queue';
+export { RedisWorkQueueConsumer, RedisWorkQueuePublisher } from './redis-work-queue';
+export type {
+	RedisWorkQueueConsumerOptions,
+	WorkQueueConsumerClient,
+	WorkQueuePublisherClient,
+} from './redis-work-queue';
+export { orchestrationMessageSchema, stepMessageSchema } from './work-queue.schemas';

@@ -1,9 +1,116 @@
-import { resetConfig, ScopeLockdownRule, setConfig } from '@n8n/playwright-janitor';
-import { readFileSync } from 'node:fs';
+import {
+	createDefaultRunner,
+	NoPageInFlowRule,
+	resetConfig,
+	ScopeLockdownRule,
+	setConfig,
+} from '@n8n/playwright-janitor';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { Project } from 'ts-morph';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import config from './janitor.config.mjs';
+
+describe('Benchmark duplicate-logic configuration', () => {
+	let rootDir: string;
+
+	beforeEach(() => {
+		rootDir = mkdtempSync(join(tmpdir(), 'janitor-benchmarks-'));
+		setConfig({ ...config, rootDir });
+	});
+
+	afterEach(() => {
+		resetConfig();
+		rmSync(rootDir, { recursive: true, force: true });
+	});
+
+	function writeSpec(path: string, content: string) {
+		const file = join(rootDir, path);
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, content);
+	}
+
+	function findings(rule: string) {
+		const runner = createDefaultRunner();
+		runner.enableOnly([rule]);
+		return runner.run({ rootDir }).results.flatMap((result) => result.violations);
+	}
+
+	test.each(['benchmarks', 'benchmarks-local'])(
+		'allows comparable workload profiles in %s and still checks their owners',
+		(directory) => {
+			for (const workers of [1, 2]) {
+				writeSpec(
+					`tests/infrastructure/${directory}/throughput/workers-${workers}.spec.ts`,
+					`test('${workers} workers', async () => {
+						const workload = await prepareWorkload({ workers: ${workers} });
+						await workload.measure();
+					});`,
+				);
+			}
+
+			expect(findings('duplicate-logic')).toEqual([]);
+			expect(findings('valid-owner-annotation').map(({ message }) => message)).toEqual([
+				'Spec has no owner annotation',
+				'Spec has no owner annotation',
+			]);
+		},
+	);
+
+	test('still reports copied test bodies outside the benchmark directories', () => {
+		for (const name of ['first', 'second']) {
+			writeSpec(
+				`tests/e2e/workflows/${name}.spec.ts`,
+				`test('${name}', async ({ n8n }) => {
+					await n8n.start.fromBlankCanvas();
+					await n8n.canvas.clickZoomToFitButton();
+				});`,
+			);
+		}
+
+		const violations = findings('duplicate-logic');
+		expect(violations).toHaveLength(1);
+		expect(violations[0].message).toContain('Duplicate test logic: "second"');
+	});
+});
+
+describe('Composable browser orchestration configuration', () => {
+	beforeEach(() => setConfig(config));
+	afterEach(() => resetConfig());
+
+	const analyze = (body: string) => {
+		const project = new Project({ useInMemoryFileSystem: true });
+		const file = project.createSourceFile(
+			`${config.rootDir}/composables/ExampleComposer.ts`,
+			`export class ExampleComposer {\nasync setup() {\n${body}\n}\n}`,
+		);
+		return new NoPageInFlowRule().analyzeProject(project, [file]).map(({ line }) => line - 2);
+	};
+
+	test('allows browser orchestration', () => {
+		expect(
+			analyze(`await this.n8n.page.route('**/rest/example', async () => {});
+				await this.n8n.page.unroute('**/rest/example');
+				await this.n8n.page.waitForRequest('**/run');
+				await this.n8n.page.waitForResponse('**/run');
+				await this.n8n.page.waitForEvent('popup');
+				await this.n8n.page.context().newPage();
+				this.n8n.page.context().browser();`),
+		).toEqual([]);
+	});
+
+	test('reports DOM access behind an allowed operation', () => {
+		expect(
+			analyze(`this.n8n.page.context().pages()[0].getByTestId('button').click();
+				this.n8n.page.context().newPage().locator('button').click();
+				await this.n8n.page.route('**/rest/example', async () => {
+					await this.n8n.page.getByTestId('button').click();
+				});`),
+		).toEqual([1, 2, 4]);
+	});
+});
 
 describe('AIAssistantPage scope configuration', () => {
 	beforeEach(() => setConfig(config));
@@ -157,6 +264,70 @@ describe('NodeDetailsViewPage scope configuration', () => {
 		expect(new ScopeLockdownRule().analyzeProject(project, [file])).toEqual([]);
 	});
 
+	test('allows the teleported run selector list', () => {
+		const project = new Project({ useInMemoryFileSystem: true });
+		const file = project.createSourceFile(
+			`${config.rootDir}/pages/NodeDetailsViewPage.ts`,
+			`export class NodeDetailsViewPage {
+				get container() { return this.page.getByTestId('ndv'); }
+				chooseOption(listId: string, value: string) {
+					return this.page.locator(\`[id="\${listId}"]\`).getByRole('option', {
+						name: value,
+						includeHidden: true,
+					});
+				}
+			}`,
+		);
+
+		expect(new ScopeLockdownRule().analyzeProject(project, [file])).toEqual([]);
+	});
+
+	test.each([
+		// eslint-disable-next-line n8n-local-rules/no-interpolation-in-regular-string -- literal source text for the generated file
+		'this.page.locator(`[id="${listId}"]`)',
+		// eslint-disable-next-line n8n-local-rules/no-interpolation-in-regular-string -- literal source text for the generated file
+		'this.page.locator(`[id="${listId}"]`).getByRole(\'option\', { name: value, exact: true })',
+		// eslint-disable-next-line n8n-local-rules/no-interpolation-in-regular-string -- literal source text for the generated file
+		'this.page.locator(`[id="${listId}"]`).getByRole(\'option\', { name: value, exact: true, includeHidden: true })',
+		"this.page.getByRole('option', { name: value, exact: true, includeHidden: true })",
+	])('reports a run selector locator that leaves the NDV: %s', (locator) => {
+		const project = new Project({ useInMemoryFileSystem: true });
+		const file = project.createSourceFile(
+			`${config.rootDir}/pages/NodeDetailsViewPage.ts`,
+			`export class NodeDetailsViewPage {
+				get container() { return this.page.getByTestId('ndv'); }
+				getControl() { return ${locator}; }
+			}`,
+		);
+
+		const violations = new ScopeLockdownRule().analyzeProject(project, [file]);
+		expect(violations).toHaveLength(1);
+		expect(violations[0].message).toContain('Unscoped locator');
+	});
+
+	test.each([
+		{ fileName: 'OtherPage.ts', className: 'NodeDetailsViewPage' },
+		{ fileName: 'NodeDetailsViewPage.ts', className: 'OtherPage' },
+	])('keeps the run selector list scoped to $fileName:$className', ({ fileName, className }) => {
+		const project = new Project({ useInMemoryFileSystem: true });
+		const file = project.createSourceFile(
+			`${config.rootDir}/pages/${fileName}`,
+			`export class ${className} {
+				get container() { return this.page.getByTestId('ndv'); }
+				chooseOption(listId: string, value: string) {
+					return this.page.locator(\`[id="\${listId}"]\`).getByRole('option', {
+						name: value,
+						includeHidden: true,
+					});
+				}
+			}`,
+		);
+
+		const violations = new ScopeLockdownRule().analyzeProject(project, [file]);
+		expect(violations).toHaveLength(1);
+		expect(violations[0].message).toContain('Unscoped locator');
+	});
+
 	test('allows the exact fullscreen editor locator outside a has filter', () => {
 		const project = new Project({ useInMemoryFileSystem: true });
 		const file = project.createSourceFile(
@@ -250,6 +421,9 @@ describe('SidebarPage scope configuration', () => {
 		"this.page.getByTestId('main-sidebar-account-trigger')",
 		"this.page.getByTestId('main-sidebar-source-control-push')",
 		"this.page.getByRole('link', { name: 'Settings' }).click()",
+		"this.page.getByRole('tab', { name: 'Workflows' }).click()",
+		"this.page.getByTestId('other-tabs').getByRole('tab', { name: 'Workflows' }).click()",
+		"this.page.getByTestId('project-tabs').getByRole('tab', { name: 'Settings' }).click()",
 		"this.page.getByTestId('about-modal').getByRole('button')",
 		"this.page.locator('body').getByTestId('universal-add')",
 	])('reports an unscoped sidebar control: %s', (locator) => {

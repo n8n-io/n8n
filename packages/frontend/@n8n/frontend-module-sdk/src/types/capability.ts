@@ -1,11 +1,12 @@
 import type {
 	CreateCredentialDto,
 	EnvironmentsVersion,
+	InstanceAiPrefillPayload,
 	SelfHealingResultDetail,
 } from '@n8n/api-types';
 import type { Scope } from '@n8n/permissions';
 import type { Project } from '@n8n/rest-api-client';
-import type { ICredentialsDecrypted } from 'n8n-workflow';
+import type { ICredentialsDecrypted, INodeTypeDescription } from 'n8n-workflow';
 import type { ComputedRef, Ref } from 'vue';
 
 /**
@@ -31,6 +32,26 @@ export interface ModalOpeners {
 	openModalWithData(payload: { name: string; data: Record<string, unknown> }): void;
 }
 
+/**
+ * Method syntax keeps the parameter bivariant, so the shell can provide a closer
+ * typed with the narrower `ModalKey` union without a cast.
+ */
+export interface ModalCloser {
+	closeModal(name: string): void;
+}
+
+/**
+ * Prefetches the code of the given modals, in list order, after the calling
+ * component mounts. A key with no lazy loader does nothing.
+ *
+ * `enabled` tells if the page can open the modals now. The prefetch starts when it
+ * first returns true.
+ */
+export type ModalPrefetch = (
+	keys: readonly string[],
+	options?: { enabled?: () => boolean },
+) => void;
+
 export interface ProjectPermissions {
 	/** The user's global scopes plus their scopes in the project. Reads reactive state, so call it in a `computed`. */
 	scopesFor(projectId: string): Scope[];
@@ -38,6 +59,20 @@ export interface ProjectPermissions {
 	defaultProjectId?(): string | undefined;
 	/** Whether the instance blocks writes (source control read-only branch). Reads reactive state. */
 	isReadOnly(): boolean;
+}
+
+export type McpPreferencesEntryPoint = 'banner' | 'connection_row';
+
+export type McpPreferencesEntrySource = McpPreferencesEntryPoint | 'connect_dialog';
+
+export interface McpPreferencesEntryPoints {
+	entryPoint(): McpPreferencesEntryPoint | undefined;
+	trackExposure(): void;
+	fetchPreferenceCount(): Promise<number>;
+	isBannerDismissed(): boolean;
+	dismissBanner(): void;
+	trackEntryPointClicked(source: McpPreferencesEntrySource): void;
+	trackPromptCopied(client: string): void;
 }
 
 export interface McpExposeAllOffer {
@@ -171,12 +206,34 @@ export interface EnvironmentsSettings {
 	useVersionSwitch(): EnvironmentsVersionSwitch;
 }
 
+/** The node and credential types that the editor loaded. */
+export interface TypeDescriptions {
+	/** Loads the node and credential types once. */
+	load(): Promise<void>;
+	/** Every loaded version of every node type, with the generated tool variants. Reads reactive state. */
+	nodeTypes(): INodeTypeDescription[];
+	/** `undefined` when the type is unknown or not loaded. Reads reactive state. */
+	credentialTypeDisplayName(name: string): string | undefined;
+}
+
 /** The tag names of this instance. */
 export interface TagNames {
 	/** Loads the tags once. Resolves without tags when the user cannot list them. */
 	load(): Promise<void>;
 	/** Reads reactive state. `undefined` when the tag is unknown or not loaded. */
 	nameOf(id: string): string | undefined;
+}
+
+export interface McpServerAssistantHandoff {
+	/** Whether the Assistant is ready to open a thread on a custom MCP server. */
+	available: ComputedRef<boolean>;
+	/** Opens the Assistant on a new thread with the server as a tab. */
+	openServer(input: {
+		serverId: string;
+		projectId: string;
+		serverName?: string;
+		prefill?: InstanceAiPrefillPayload;
+	}): Promise<boolean>;
 }
 
 export interface AppAssistantHandoff {
@@ -187,3 +244,19 @@ export interface AppAssistantHandoff {
 	/** Opens the Assistant empty state for a new App. */
 	createApp(input: { appId: string; projectId: string }): Promise<void>;
 }
+
+export interface CreateSampleSubworkflowInput {
+	projectId: string;
+}
+
+export interface CreatedSampleSubworkflow {
+	id: string;
+	name: string;
+	/** ID of the Execute Workflow trigger node, so the caller can open the editor on it. */
+	triggerNodeId: string;
+}
+
+/** Creates a new unpublished workflow from the sample sub-workflow template in the project. */
+export type CreateSampleSubworkflow = (
+	input: CreateSampleSubworkflowInput,
+) => Promise<CreatedSampleSubworkflow>;
