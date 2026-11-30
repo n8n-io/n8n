@@ -114,6 +114,32 @@ function responseRefusal(response: OpenAiResponse): string | undefined {
 	return refusals.length > 0 ? refusals.join('') : undefined;
 }
 
+/**
+ * The SDK joins the text of a Responses answer before it hands one back, and that pass
+ * reads `output` and `content` without a guard. A gateway that leaves either out fails
+ * inside the client, where the reason reaches the user as an internal type error.
+ */
+async function readResponse(
+	ctx: IExecuteFunctions,
+	itemIndex: number,
+	send: () => Promise<OpenAiResponse>,
+): Promise<OpenAiResponse> {
+	try {
+		return await send();
+	} catch (error) {
+		if (!(error instanceof TypeError)) throw error;
+		throw new NodeOperationError(
+			ctx.getNode(),
+			'The gateway sent an answer this node cannot read',
+			{
+				itemIndex,
+				description:
+					'The answer is missing the output of a Responses call. Check that the gateway serves /responses in the OpenAI format.',
+			},
+		);
+	}
+}
+
 /** What the node treats as a filled-in `json` field, for Extra Body and for Metadata alike. */
 function hasJsonValue(value: unknown): boolean {
 	return typeof value === 'string' ? value.trim() !== '' : Boolean(value);
@@ -148,17 +174,17 @@ function textFor(ctx: IExecuteFunctions, itemIndex: number, name: string, label:
 	const value = ctx.getNodeParameter(name, itemIndex, '');
 	if (value === undefined || value === null) return '';
 
-	// A date or a list of strings stringifies to something the gateway can read. A plain
-	// object does not, and sending "[object Object]" bills the user for nothing.
-	const text = String(value);
-	if (text.includes('[object Object]')) {
+	// A date or a list of strings stringifies to something the gateway can read, and
+	// `isRecord` lets both through. Anything else it matches has no useful text form, so
+	// it would reach the gateway as a placeholder and bill the user for nothing.
+	if (isRecord(value) && !(value instanceof Date)) {
 		throw new NodeOperationError(ctx.getNode(), `The "${label}" field needs text`, {
 			itemIndex,
-			description: 'The expression in this field resolved to an object. Send text instead.',
+			description: 'The value in this field is an object. Send text instead.',
 		});
 	}
 
-	return text.trim();
+	return String(value).trim();
 }
 
 function responsesBodyFor(
@@ -425,9 +451,12 @@ export class CustomModelEndpoint implements INodeType {
 				const signal = this.getExecutionCancelSignal();
 
 				if (usesResponses) {
-					const response = await client.responses.create(body as ResponseCreateParamsNonStreaming, {
-						signal,
-					});
+					const response = await readResponse(
+						this,
+						itemIndex,
+						async () =>
+							await client.responses.create(body as ResponseCreateParamsNonStreaming, { signal }),
+					);
 
 					reportTokenUsage(this, response.usage);
 

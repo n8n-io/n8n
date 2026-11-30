@@ -676,6 +676,33 @@ describe('CustomModelEndpoint', () => {
 			expect(sentResponsesBody().input).toContain('2026');
 		});
 
+		// The SDK joins the answer text itself and throws on a shape it does not expect,
+		// which would otherwise surface as an internal type error
+		it('names the gateway when the SDK cannot read the answer', async () => {
+			responsesCreate.mockRejectedValue(new TypeError('output.content is not iterable'));
+
+			await expect(run(RESPONSES)).rejects.toThrow('answer this node cannot read');
+		});
+
+		it('leaves an error that is not a type error alone', async () => {
+			responsesCreate.mockRejectedValue(new Error('gateway refused the key'));
+
+			await expect(run(RESPONSES)).rejects.toThrow('gateway refused the key');
+		});
+
+		// A prompt about an "[object Object]" bug is text, not an object
+		it('sends prompt text that mentions [object Object]', async () => {
+			await run({ ...RESPONSES, input: 'my console prints [object Object] instead of the name' });
+
+			expect(sentResponsesBody().input).toContain('[object Object]');
+		});
+
+		it('refuses a Map in Input, which has no useful text form', async () => {
+			await expect(run({ ...RESPONSES, input: new Map([['a', 1]]) })).rejects.toThrow(
+				'The "Input" field needs text',
+			);
+		});
+
 		it('merges Extra Body into the Responses request', async () => {
 			await run({ ...RESPONSES, extraBody: '{"tools":[]}' });
 
