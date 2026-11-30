@@ -19,6 +19,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Setup and build using repository action
+        id: build
         uses: ./.github/actions/setup-nodejs
         with:
           node-version: '24.22.2'
@@ -55,13 +56,24 @@ jobs:
           mapfile -t files < <(git diff --name-only "$BASELINE_SHA" HEAD -- 'packages/*.ts')
           test "${#files[@]}" -gt 0
           pnpm exec biome format "${files[@]}"
-      - name: Check package type safety
-        shell: bash
-        run: |
-          set -euo pipefail
-          pnpm --filter n8n-editor-ui typecheck
-          pnpm --filter n8n-nodes-base typecheck
-          pnpm --filter n8n typecheck
+      - name: Editor typecheck
+        if: always() && steps.build.outcome == 'success'
+        run: pnpm --filter n8n-editor-ui typecheck
+      - name: Editor lint
+        if: always() && steps.build.outcome == 'success'
+        run: pnpm --filter n8n-editor-ui lint
+      - name: Nodes typecheck
+        if: always() && steps.build.outcome == 'success'
+        run: pnpm --filter n8n-nodes-base typecheck
+      - name: Nodes lint
+        if: always() && steps.build.outcome == 'success'
+        run: pnpm --filter n8n-nodes-base lint
+      - name: CLI typecheck
+        if: always() && steps.build.outcome == 'success'
+        run: pnpm --filter n8n typecheck
+      - name: CLI lint
+        if: always() && steps.build.outcome == 'success'
+        run: pnpm --filter n8n lint
       - name: Verify clean source tree
         if: always()
         run: git diff --exit-code -- packages

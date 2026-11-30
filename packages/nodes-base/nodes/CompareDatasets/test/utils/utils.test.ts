@@ -78,14 +78,17 @@ describe('findMatches fuzzy comparison', () => {
 	it.each([
 		{ nodeVersion: 2, expected: [0, 1, 0, 0] },
 		{ nodeVersion: 2.1, expected: [0, 0, 1, 0] },
-	])('should preserve comparison semantics for version $nodeVersion', ({ nodeVersion, expected }) => {
-		const result = findMatches(
-			[{ json: { id: 1 } }],
-			[{ json: { id: 1, status: 'paid' } }],
-			[{ field1: 'id', field2: 'id' }],
-			{ fuzzyCompare: true, nodeVersion, resolve: 'preferInput1' },
-		);
+	])(
+		'should preserve comparison semantics for version $nodeVersion',
+		({ nodeVersion, expected }) => {
+			const result = findMatches(
+				[{ json: { id: 1 } }],
+				[{ json: { id: 1, status: 'paid' } }],
+				[{ field1: 'id', field2: 'id' }],
+				{ fuzzyCompare: true, nodeVersion, resolve: 'preferInput1' },
+			);
 
-		expect(result.map((items) => items.length)).toEqual(expected);
-	});
+			expect(result.map((items) => items.length)).toEqual(expected);
+		},
+	);
 });
