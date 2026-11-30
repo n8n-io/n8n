@@ -6,7 +6,6 @@ const versions = { stable: '3.4.1', beta: '3.5.0' };
 const preCutoverVersions = { stable: '2.9.2', beta: '2.10.1' };
 const releaseTag = (version) => (version ? { version, tag: `n8n@${version}` } : null);
 const resolveReleaseTagForTrack = mock.fn((track) => releaseTag(versions[track]));
-const trySh = mock.fn(() => ({ ok: true, out: '' }));
 
 mock.module('./github-helpers.mjs', {
 	namedExports: {
@@ -17,7 +16,6 @@ mock.module('./github-helpers.mjs', {
 				['n8n@3.0.0', 'prerelease'],
 			]),
 		resolveReleaseTagForTrack,
-		trySh,
 		writeGithubOutput: () => {},
 	},
 });
@@ -72,7 +70,6 @@ describe('determineTrack', () => {
 	});
 
 	it('releases a new minor to beta and promotes the previous beta', () => {
-		trySh.mock.resetCalls();
 		assert.deepEqual(determineTrack('3.6.0'), {
 			track: 'beta',
 			version: '3.6.0',
@@ -83,7 +80,6 @@ describe('determineTrack', () => {
 			rc_branch: 'release-candidate/3.6.x',
 			prerelease: false,
 		});
-		assert.equal(trySh.mock.callCount(), 0);
 	});
 
 	it('sets the release type for a release candidate', () => {
@@ -108,12 +104,11 @@ describe('determineTrack', () => {
 });
 
 describe('first normal v3 release', () => {
-	it('promotes the v3 baseline when the release descends from it', (t) => {
+	it('releases 3.5.0 to beta and promotes 3.4.1 to stable from a v2 beta', (t) => {
 		resolveReleaseTagForTrack.mock.mockImplementation((track) =>
 			releaseTag(preCutoverVersions[track]),
 		);
 		t.after(() => resolveReleaseTagForTrack.mock.restore());
-		trySh.mock.resetCalls();
 		assert.deepEqual(determineTrack('3.5.0'), {
 			previous_version: '3.4.1',
 			version: '3.5.0',
@@ -124,19 +119,14 @@ describe('first normal v3 release', () => {
 			rc_branch: 'release-candidate/3.5.x',
 			prerelease: false,
 		});
-		assert.deepEqual(trySh.mock.calls[0].arguments, [
-			'git',
-			['merge-base', '--is-ancestor', 'refs/tags/n8n@3.4.1', 'HEAD'],
-		]);
 	});
 
-	it('rejects a release that does not descend from the v3 baseline', (t) => {
+	it('rejects other v3 minor releases while beta is still on v2', (t) => {
 		resolveReleaseTagForTrack.mock.mockImplementation((track) =>
 			releaseTag(preCutoverVersions[track]),
 		);
 		t.after(() => resolveReleaseTagForTrack.mock.restore());
-		trySh.mock.mockImplementationOnce(() => ({ ok: false, out: '' }));
-		assert.throws(() => determineTrack('3.5.0'), /must descend from n8n@3\.4\.1/);
+		assert.throws(() => determineTrack('3.6.0'), /Major version bumps are not allowed/);
 	});
 });
 

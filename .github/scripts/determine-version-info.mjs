@@ -5,7 +5,6 @@ import {
 	listRemoteTagsWithCommits,
 	resolveReleaseTagForTrack,
 	tagVersionInfoToReleaseCandidateBranchName,
-	trySh,
 	writeGithubOutput,
 } from './github-helpers.mjs';
 import semver from 'semver';
@@ -95,10 +94,6 @@ export function determineTrack(packageVersion, { prerelease = false } = {}) {
 			semver.major(previousBeta) === 2 &&
 			packageVersion === semver.inc(V3_CUTOVER_BASELINE, 'minor')
 		) {
-			const baselineTag = `${RELEASE_PREFIX}${V3_CUTOVER_BASELINE}`;
-			if (!trySh('git', ['merge-base', '--is-ancestor', `refs/tags/${baselineTag}`, 'HEAD']).ok) {
-				throw new Error(`The v3 cutover release must descend from ${baselineTag}.`);
-			}
 			previousBeta = V3_CUTOVER_BASELINE;
 		}
 		// If not track was found in current versions, we verify we're building a
