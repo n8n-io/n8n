@@ -17,7 +17,7 @@ export function dbNowLiteral(isPostgres: boolean): string {
 /**
  * @returns The DB-clock time when the expression is evaluated, so a check made after a lock wait uses the time after the wait.
  */
-export function dbStatementNowLiteral(isPostgres: boolean): string {
+export function dbClockNowLiteral(isPostgres: boolean): string {
 	return isPostgres ? 'clock_timestamp()::timestamptz(3)' : dbNowLiteral(false);
 }
 

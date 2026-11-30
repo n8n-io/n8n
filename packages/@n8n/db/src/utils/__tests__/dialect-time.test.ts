@@ -1,7 +1,7 @@
 import {
 	dbNowLiteral,
 	dbNowPlusMsLiteral,
-	dbStatementNowLiteral,
+	dbClockNowLiteral,
 	dbStatementStartLiteral,
 	dbStatementStartPlusMsLiteral,
 	laterOfColumnAndNowPlusMsLiteral,
@@ -15,13 +15,13 @@ describe('dbNowLiteral', () => {
 	});
 });
 
-describe('dbStatementNowLiteral', () => {
+describe('dbClockNowLiteral', () => {
 	it('reads the statement time at millisecond precision on postgres', () => {
-		expect(dbStatementNowLiteral(true)).toBe('clock_timestamp()::timestamptz(3)');
+		expect(dbClockNowLiteral(true)).toBe('clock_timestamp()::timestamptz(3)');
 	});
 
 	it('equals dbNowLiteral on sqlite', () => {
-		expect(dbStatementNowLiteral(false)).toBe(dbNowLiteral(false));
+		expect(dbClockNowLiteral(false)).toBe(dbNowLiteral(false));
 	});
 });
 
