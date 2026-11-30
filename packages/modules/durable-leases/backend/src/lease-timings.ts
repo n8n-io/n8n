@@ -80,6 +80,7 @@ export function assertClaimSettings(settings: ClaimSettings): void {
 			`N8N_LEASES_BACKOFF_BASE_SECONDS must be at most N8N_LEASES_BACKOFF_MAX_SECONDS (${backoffMaxSeconds}), got ${backoffBaseSeconds}`,
 		);
 	}
+	// Leaves room for beat jitter, a skipped beat during a slow renewal, the check's round trip and the old holder's shutdown.
 	const minHandoverSeconds = 2 * renewSeconds + marginSeconds;
 	if (handoverSeconds < minHandoverSeconds) {
 		throw new UserError(
