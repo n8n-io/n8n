@@ -1,4 +1,5 @@
 import type { HookSpec } from './spec';
+import { FILES } from './spec';
 
 type HookedMethod = Pick<HookSpec, 'file' | 'target' | 'method'> & {
 	/** First release that has the method; scenarios on older images do not hook it. */
@@ -6,7 +7,10 @@ type HookedMethod = Pick<HookSpec, 'file' | 'target' | 'method'> & {
 };
 
 /** Methods the scenarios hook, so a contract test can check they exist in each image. */
-export const HOOKED_METHODS: HookedMethod[] = [];
+export const HOOKED_METHODS: HookedMethod[] = [
+	{ file: FILES.bullScripts, target: '', method: 'extendLock' },
+	{ file: FILES.jobProcessor, target: 'JobProcessor.prototype', method: 'processJob' },
+];
 
 const release = (version: string) => version.split('.').map(Number);
 
