@@ -5,8 +5,8 @@ LangTracer MCP tools, not as a file on disk:
 
 ```
 create_test_case (drafts suite) → scrub_test_case → update_test_case
-(scenarios, agentRun, tags) → review → update_test_case (rows) → calibrate
-→ move to "Agents — runtime"
+(scenarios, agentRun, tags) → review → update_test_case (rows, needs L2) →
+calibrate → move to "Agents — runtime"
 ```
 
 The order matters. Each step uses the output of the one before it.
@@ -138,11 +138,15 @@ Write the tables with `update_test_case` (`seed`), without `rows` at first.
 LangTracer refuses `rows` on a case marked `containsUserData`, and a case
 with seeded Agents keeps that mark until a person clears it after review.
 Until then, keep the rows in the local scratch file
-([calibrating.md](calibrating.md#get-the-case-onto-disk)). Right after the
-review clears `containsUserData`, write them with `update_test_case`
-(`seed`), before you calibrate locally or remotely: both runs read the case
-from LangTracer, not from your scratch file. **Pending L2** for `rows`:
-LangTracer stores seed tables as schema only today.
+([calibrating.md](calibrating.md#get-the-case-onto-disk)). A local smoke run
+from the scratch file works at any time, before review and before L2.
+
+**Pending L2** for `rows`: LangTracer stores seed tables as schema only today,
+so `update_test_case` cannot save rows yet. Once L2 is deployed and the review
+cleared `containsUserData`, write the rows with `update_test_case` (`seed`)
+before any run that reads the case from LangTracer: a local run with
+`--source langtracer`, and remote calibration. Until L2 is deployed, the rows
+live only in the scratch file, and only the local smoke run is possible.
 
 ## 3b. Workflow tools
 

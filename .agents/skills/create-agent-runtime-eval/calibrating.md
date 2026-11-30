@@ -1,11 +1,12 @@
 # Calibrating and publishing
 
-The case lives in LangTracer ([building.md](building.md)). Calibrate only
-after the review, once a person cleared `containsUserData` and you wrote the
-seed `rows` to the case
-([building.md](building.md#3-seed-tables-and-rows)). Both runs below read the
-case from LangTracer, so rows left only in a scratch file are not seen. Run it
-locally first to catch case errors. Calibrate remotely, where every provider and
+The case lives in LangTracer ([building.md](building.md)). Run it locally
+first to catch case errors. The local smoke run from the scratch file works
+at any time, before review and before L2. A run that reads the case from
+LangTracer (`--source langtracer`, and every remote run) needs the seed `rows`
+saved on the case, which needs L2 deployed and the review done
+([building.md](building.md#3-seed-tables-and-rows)). Rows left only in the
+scratch file are not seen by those runs. Calibrate remotely, where every provider and
 episodic memory work. Publish by adding the case to the suite. There is no push
 from a disk file: do not use `eval:langtracer-push` for runtime cases.
 
@@ -84,7 +85,8 @@ remotely before then.
    Rebuild after each change to the stack.
 2. Start the run with `start_evaluation`. Set `configuration.image` to that
    GHCR image. Select the case by id (`selection.kind: "cases"`). It does not
-   need to be in the suite yet. It must already hold its seed `rows`.
+   need to be in the suite yet. It must already hold its seed `rows`
+   (after L2).
 3. Run each new case 3–5 times. A runtime case uses real models and a
    simulated user, so one green proves little.
 
