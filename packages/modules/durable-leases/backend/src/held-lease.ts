@@ -94,7 +94,11 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		this.readyMarked = true;
 	}
 
-	/** On Postgres before 17, a transaction that stays busy with many short statements is not bounded. */
+	/**
+	 * On Postgres before 17, a transaction that stays busy with many short statements is not bounded.
+	 * On Postgres 17 and later, a non-zero `transaction_timeout` that the operator sets applies instead of the fence bound when it is longer.
+	 * On Postgres before 17, the fence timeouts replace lower operator timeouts until the transaction ends.
+	 */
 	async isHeld(ctx: LeaseTransaction): Promise<boolean> {
 		if (ctx.trx === undefined) {
 			throw new UnexpectedError(
