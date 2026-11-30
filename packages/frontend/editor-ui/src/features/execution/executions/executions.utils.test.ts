@@ -565,7 +565,7 @@ describe('getExecutionErrorToastConfiguration', () => {
 			);
 
 			await userEvent.click(screen.getByText('Upgrade'));
-			expect(openUpgradeMock).toHaveBeenCalledWith('requestLimit');
+			await vi.waitFor(() => expect(openUpgradeMock).toHaveBeenCalledWith('requestLimit'));
 		});
 
 		it('asks users who cannot upgrade to contact the owner', () => {

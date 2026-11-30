@@ -49,7 +49,6 @@ import {
 	isGatewayTrialRequestCostLimitError,
 	useAiGatewayStore,
 } from '@/app/stores/aiGateway.store';
-import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
 import { sanitizeHtml } from '@n8n/frontend-utils/htmlUtils';
 import { parse } from 'flatted';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -359,10 +358,11 @@ export function getExecutionErrorMessage({
 const GatewayRequestLimitMessage: FunctionalComponent<{ message: string }> = ({ message }) =>
 	h('span', {
 		innerHTML: sanitizeHtml(message),
-		onClick: (event: MouseEvent) => {
-			if (event.target instanceof HTMLAnchorElement) {
-				useAiGatewayTopUp().openUpgrade('requestLimit');
-			}
+		onClick: async (event: MouseEvent) => {
+			if (!(event.target instanceof HTMLAnchorElement)) return;
+			// Lazy, because a static import pulls the editor stores into every importer of this module.
+			const { useAiGatewayTopUp } = await import('@/app/composables/useAiGatewayTopUp');
+			useAiGatewayTopUp().openUpgrade('requestLimit');
 		},
 	});
 
