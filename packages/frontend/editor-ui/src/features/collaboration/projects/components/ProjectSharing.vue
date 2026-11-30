@@ -483,17 +483,18 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 }
 
 .selectedProjects {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--2xs);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+
 	li {
-		padding: 0;
-		border-bottom: var(--border);
-
-		&:first-child {
-			padding-top: var(--spacing--md);
-		}
-
-		&:last-child {
-			border-bottom: none;
-		}
+		padding-block: 0;
+		padding-inline: var(--spacing--xs);
+		border-radius: var(--radius);
+		background-color: light-dark(var(--background--subtle), var(--background--surface));
 	}
 }
 
