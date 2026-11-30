@@ -42,7 +42,7 @@ const { mockConfirm, mockRouterPush, mockWorkflowDocumentStore } = vi.hoisted(()
 		getPinDataSnapshot: vi.fn().mockReturnValue({}),
 		pinnedDataByNodeName: {},
 		settings: {},
-		isArchived: false,
+		isArchived: false as boolean,
 		scopes: ['workflow:update'] as Scope[],
 	} satisfies Partial<ReturnType<typeof useWorkflowDocumentStore>>,
 }));
@@ -590,6 +590,7 @@ describe('useExecutionDebugging()', () => {
 			seedWorkflowListEntry(false);
 			mockedStore(useSourceControlStore).preferences.branchReadOnly = false;
 			mockedStore(useCollaborationStore).shouldBeReadOnly = false;
+			mockedStore(useCollaborationStore).isCurrentUserWriter = false;
 		});
 
 		it('imports and pins execution data when the workflow is editable', async () => {
@@ -611,6 +612,7 @@ describe('useExecutionDebugging()', () => {
 		it.each([
 			{
 				state: 'workflow is archived',
+				expectedMessage: 'This workflow is archived. Unarchive it to make changes.',
 				apply: () => {
 					mockWorkflowDocumentStore.isArchived = true;
 					seedWorkflowListEntry(true);
@@ -618,32 +620,94 @@ describe('useExecutionDebugging()', () => {
 			},
 			{
 				state: 'source control branch is read-only',
+				expectedMessage: "You can't edit workflows on a protected instance",
 				apply: () => {
 					mockedStore(useSourceControlStore).preferences.branchReadOnly = true;
 				},
 			},
 			{
-				state: 'collaboration session is read-only',
+				state: 'collaboration session is read-only (another user)',
+				expectedMessage: 'This workflow is read-only while someone else is editing it',
 				apply: () => {
 					mockedStore(useCollaborationStore).shouldBeReadOnly = true;
+					mockedStore(useCollaborationStore).isCurrentUserWriter = false;
+				},
+			},
+			{
+				state: 'collaboration session is read-only (another tab)',
+				expectedMessage: "You're editing this workflow in another tab",
+				apply: () => {
+					mockedStore(useCollaborationStore).shouldBeReadOnly = true;
+					mockedStore(useCollaborationStore).isCurrentUserWriter = true;
+				},
+			},
+			{
+				state: 'user lacks workflow update permission',
+				expectedMessage: "You don't have permission to edit this workflow",
+				apply: () => {
+					mockWorkflowDocumentStore.scopes = ['workflow:read'];
+					const workflow = {
+						id: 'test-workflow',
+						scopes: ['workflow:read'],
+						isArchived: false,
+					} as IWorkflowDb;
+					const workflowsListStore = mockedStore(useWorkflowsListStore);
+					workflowsListStore.workflowsById['test-workflow'] = workflow;
+					workflowsListStore.getWorkflowById.mockReturnValue(workflow);
 				},
 			},
 		])(
 			'does not pin data, mark state dirty, or show imported toast when $state',
-			async ({ apply }) => {
+			async ({ apply, expectedMessage }) => {
 				apply();
 				const uiStore = mockedStore(useUIStore);
+				const workflowStore = mockedStore(useWorkflowsStore);
 				const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
 
 				await executionDebugging.applyExecutionData('1');
 
+				expect(workflowStore.getExecution).not.toHaveBeenCalled();
 				expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
 				expect(uiStore.markStateDirty).not.toHaveBeenCalled();
 				expect(setWorkflowExecutionData).not.toHaveBeenCalled();
 				expect(toast.showToast).not.toHaveBeenCalledWith(
 					expect.objectContaining({ title: 'Execution data imported' }),
 				);
+				expect(toast.showToast).toHaveBeenCalledWith(
+					expect.objectContaining({
+						title: 'Execution data not imported',
+						message: expectedMessage,
+						type: 'warning',
+					}),
+				);
+				expect(mockRouterPush).toHaveBeenCalledWith({
+					name: VIEWS.EXECUTION_PREVIEW,
+					params: { workflowId: 'test-workflow', executionId: '1' },
+				});
 			},
 		);
+
+		it('aborts and redirects if the workflow becomes archived while fetching the execution', async () => {
+			const uiStore = mockedStore(useUIStore);
+			const workflowStore = mockedStore(useWorkflowsStore);
+			const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
+			workflowStore.getExecution.mockImplementationOnce(async () => {
+				mockWorkflowDocumentStore.isArchived = true;
+				return mockExecution;
+			});
+
+			await executionDebugging.applyExecutionData('1');
+
+			expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
+			expect(uiStore.markStateDirty).not.toHaveBeenCalled();
+			expect(setWorkflowExecutionData).not.toHaveBeenCalled();
+			expect(toast.showToast).not.toHaveBeenCalledWith(
+				expect.objectContaining({ title: 'Execution data imported' }),
+			);
+			expect(mockRouterPush).toHaveBeenCalledWith({
+				name: VIEWS.EXECUTION_PREVIEW,
+				params: { workflowId: 'test-workflow', executionId: '1' },
+			});
+		});
 	});
 });

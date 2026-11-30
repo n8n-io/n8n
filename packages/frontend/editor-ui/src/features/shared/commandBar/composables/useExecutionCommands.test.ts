@@ -289,6 +289,18 @@ describe('useExecutionCommands', () => {
 					},
 				},
 				{
+					state: 'workflow is archived in list store only',
+					apply: () => {
+						setActivePinia(createTestingPinia({ stubActions: false }));
+						useWorkflowsListStore().workflowsById['workflow-1'] = {
+							id: 'workflow-1',
+							name: 'Test Workflow',
+							scopes: ['workflow:update', 'workflow:execute'],
+							isArchived: true,
+						} as IWorkflowDb;
+					},
+				},
+				{
 					state: 'source control branch is read-only',
 					apply: () => {
 						useSourceControlStore().preferences.branchReadOnly = true;

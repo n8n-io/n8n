@@ -225,7 +225,10 @@ export function useWorkflowInitialization(
 			const executionId = route.params.executionId;
 			if (typeof executionId === 'string') {
 				await applyExecutionData(executionId);
-				executionStateStore.setIsInDebugMode(true);
+				// applyExecutionData redirects back to preview when editing is blocked
+				if (route.name === VIEWS.EXECUTION_DEBUG) {
+					executionStateStore.setIsInDebugMode(true);
+				}
 			}
 		}
 	}

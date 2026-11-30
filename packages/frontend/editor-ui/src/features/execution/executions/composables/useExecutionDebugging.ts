@@ -1,18 +1,22 @@
 import { h, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
+import { getResourcePermissions } from '@n8n/permissions';
 import { useAiSimulatedDataGuard } from '@/app/composables/useAiSimulatedDataGuard';
 import { useMessage } from '@/app/composables/useMessage';
 import { useToast } from '@n8n/composables/useToast';
 import { EnterpriseEditionFeature, MODAL_CONFIRM, VIEWS } from '@/app/constants';
-import { DEBUG_PAYWALL_MODAL_KEY } from '../executions.constants';
+import { DEBUG_PAYWALL_MODAL_KEY } from '@/features/execution/executions/executions.constants';
 import type { INodeUi } from '@/Interface';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import {
 	createWorkflowDocumentId,
 	injectWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -21,6 +25,31 @@ import { isFullExecutionResponse } from '@/app/utils/typeGuards';
 import { sanitizeHtml } from '@/app/utils/htmlUtils';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { isTrimmedNodeExecutionData } from 'n8n-workflow';
+
+export function getWorkflowNotEditableReason(options: {
+	canUpdate: boolean;
+	isArchived: boolean;
+	isReadOnlyEnv: boolean;
+	isCollaborationReadOnly: boolean;
+	isCurrentUserWriter: boolean;
+	i18n: ReturnType<typeof useI18n>;
+}): string | undefined {
+	if (!options.canUpdate) {
+		return options.i18n.baseText('executionsList.debug.button.noPermission.tooltip');
+	}
+	if (options.isReadOnlyEnv) {
+		return options.i18n.baseText('executionsList.debug.button.readOnlyEnv.tooltip');
+	}
+	if (options.isArchived) {
+		return options.i18n.baseText('executionsList.debug.button.archived.tooltip');
+	}
+	if (options.isCollaborationReadOnly) {
+		return options.isCurrentUserWriter
+			? options.i18n.baseText('executionsList.debug.button.collaborationReadOnlyAnotherTab.tooltip')
+			: options.i18n.baseText('executionsList.debug.button.collaborationReadOnly.tooltip');
+	}
+	return undefined;
+}
 
 export const useExecutionDebugging = () => {
 	const telemetry = useTelemetry();
@@ -31,7 +60,10 @@ export const useExecutionDebugging = () => {
 	const aiSimulatedDataGuard = useAiSimulatedDataGuard();
 	const toast = useToast();
 	const workflowsStore = useWorkflowsStore();
+	const workflowsListStore = useWorkflowsListStore();
 	const workflowDocumentStore = injectWorkflowDocumentStore();
+	const sourceControlStore = useSourceControlStore();
+	const collaborationStore = useCollaborationStore();
 	const settingsStore = useSettingsStore();
 	const uiStore = useUIStore();
 	const { markStateDirty } = uiStore;
@@ -42,7 +74,47 @@ export const useExecutionDebugging = () => {
 		() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.DebugInEditor],
 	);
 
+	const getNotEditableReason = (): string | undefined => {
+		const workflow = workflowsListStore.getWorkflowById(workflowDocumentStore.value.workflowId);
+		const scopes =
+			workflowDocumentStore.value.scopes.length > 0
+				? workflowDocumentStore.value.scopes
+				: workflow?.scopes;
+		return getWorkflowNotEditableReason({
+			canUpdate: Boolean(getResourcePermissions(scopes).workflow.update),
+			isArchived: Boolean(workflowDocumentStore.value.isArchived || workflow?.isArchived),
+			isReadOnlyEnv: sourceControlStore.preferences.branchReadOnly,
+			isCollaborationReadOnly: collaborationStore.shouldBeReadOnly,
+			isCurrentUserWriter: collaborationStore.isCurrentUserWriter,
+			i18n,
+		});
+	};
+
+	const redirectIfNotEditable = async (executionId: string): Promise<boolean> => {
+		const notEditableReason = getNotEditableReason();
+		if (!notEditableReason) {
+			return false;
+		}
+
+		// The preview disables the button and the command bar hides the action,
+		// but a pasted debug URL or a mid-import state change can still reach here.
+		toast.showToast({
+			title: i18n.baseText('nodeView.showMessage.debug.notEditable.title'),
+			message: notEditableReason,
+			type: 'warning',
+		});
+		await router.push({
+			name: VIEWS.EXECUTION_PREVIEW,
+			params: { workflowId: workflowDocumentStore.value.workflowId, executionId },
+		});
+		return true;
+	};
+
 	const applyExecutionData = async (executionId: string): Promise<void> => {
+		if (await redirectIfNotEditable(executionId)) {
+			return;
+		}
+
 		let execution = await workflowsStore.getExecution(executionId);
 
 		// getExecution sends no redaction flag, so it always returns the policy-redacted
@@ -72,6 +144,10 @@ export const useExecutionDebugging = () => {
 			if (unredacted?.data) {
 				execution = unredacted;
 			}
+		}
+
+		if (await redirectIfNotEditable(executionId)) {
+			return;
 		}
 
 		const workflowNodes = workflowDocumentStore.value.allNodes;
@@ -118,6 +194,9 @@ export const useExecutionDebugging = () => {
 			);
 
 			if (overWritePinnedDataConfirm === MODAL_CONFIRM) {
+				if (await redirectIfNotEditable(executionId)) {
+					return;
+				}
 				matchingPinnedNodeNames.forEach((name) => {
 					workflowDocumentStore.value.unpinNodeData(name);
 				});
@@ -146,9 +225,15 @@ export const useExecutionDebugging = () => {
 		const simulatedPinnableNodes = pinnableNodes.filter((node) =>
 			aiSimulatedDataGuard.isSimulatedNodeOutput(executionId, node.name),
 		);
-		if (simulatedPinnableNodes.length > 0 && !(await aiSimulatedDataGuard.confirmAdoption())) {
-			const simulatedNames = new Set(simulatedPinnableNodes.map((node) => node.name));
-			pinnableNodes = pinnableNodes.filter((node) => !simulatedNames.has(node.name));
+		if (simulatedPinnableNodes.length > 0) {
+			const adopted = await aiSimulatedDataGuard.confirmAdoption();
+			if (await redirectIfNotEditable(executionId)) {
+				return;
+			}
+			if (!adopted) {
+				const simulatedNames = new Set(simulatedPinnableNodes.map((node) => node.name));
+				pinnableNodes = pinnableNodes.filter((node) => !simulatedNames.has(node.name));
+			}
 		}
 
 		let pinnings = 0;

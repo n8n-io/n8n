@@ -11,6 +11,8 @@ import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
+import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { mockedStore } from '@/__tests__/utils';
 import type { IWorkflowDb } from '@/Interface';
@@ -54,9 +56,10 @@ vi.mock('@/app/api/workflows', async (importOriginal) => ({
 	getNewWorkflowData: vi.fn().mockResolvedValue({ name: 'New Workflow', settings: {} }),
 }));
 
+const mockApplyExecutionData = vi.hoisted(() => vi.fn());
 vi.mock('@/features/execution/executions/composables/useExecutionDebugging', () => ({
 	useExecutionDebugging: vi.fn(() => ({
-		applyExecutionData: vi.fn(),
+		applyExecutionData: mockApplyExecutionData,
 	})),
 }));
 
@@ -497,6 +500,44 @@ describe('useWorkflowInitialization', () => {
 			} as unknown as IWorkflowDb);
 
 			expect(mockWorkflowDocumentStore.setHomeProject).toHaveBeenCalledWith(homeProject);
+		});
+	});
+
+	describe('handleDebugModeRoute', () => {
+		it('marks debug mode active when applyExecutionData keeps the debug route', async () => {
+			mockRoute.name = VIEWS.EXECUTION_DEBUG;
+			mockRoute.params = { executionId: 'exec-1' };
+			mockApplyExecutionData.mockResolvedValueOnce(undefined);
+
+			let handleDebugModeRoute!: () => Promise<void>;
+			renderWithComposable((init) => {
+				handleDebugModeRoute = init.handleDebugModeRoute;
+			});
+
+			const executionStateStore = useWorkflowExecutionStateStore(createWorkflowDocumentId('wf-1'));
+			await handleDebugModeRoute();
+
+			expect(mockApplyExecutionData).toHaveBeenCalledWith('exec-1');
+			expect(executionStateStore.setIsInDebugMode).toHaveBeenCalledWith(true);
+		});
+
+		it('does not mark debug mode active when applyExecutionData redirects away', async () => {
+			mockRoute.name = VIEWS.EXECUTION_DEBUG;
+			mockRoute.params = { executionId: 'exec-1' };
+			mockApplyExecutionData.mockImplementationOnce(async () => {
+				mockRoute.name = VIEWS.EXECUTION_PREVIEW;
+			});
+
+			let handleDebugModeRoute!: () => Promise<void>;
+			renderWithComposable((init) => {
+				handleDebugModeRoute = init.handleDebugModeRoute;
+			});
+
+			const executionStateStore = useWorkflowExecutionStateStore(createWorkflowDocumentId('wf-1'));
+			await handleDebugModeRoute();
+
+			expect(mockApplyExecutionData).toHaveBeenCalledWith('exec-1');
+			expect(executionStateStore.setIsInDebugMode).not.toHaveBeenCalled();
 		});
 	});
 });

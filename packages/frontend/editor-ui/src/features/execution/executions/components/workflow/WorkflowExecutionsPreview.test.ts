@@ -794,23 +794,49 @@ describe('WorkflowExecutionsPreview.vue', () => {
 		describe.each([
 			{
 				state: 'workflow is archived',
+				expectedTooltip: 'This workflow is archived. Unarchive it to make changes.',
 				apply: () => {
 					seedWorkflow(true);
 				},
 			},
 			{
 				state: 'source control branch is read-only',
+				expectedTooltip: "You can't edit workflows on a protected instance",
 				apply: () => {
 					useSourceControlStore().preferences.branchReadOnly = true;
 				},
 			},
 			{
-				state: 'collaboration session is read-only',
+				state: 'collaboration session is read-only (another user)',
+				expectedTooltip: 'This workflow is read-only while someone else is editing it',
 				apply: () => {
 					mockedStore(useCollaborationStore).shouldBeReadOnly = true;
+					mockedStore(useCollaborationStore).isCurrentUserWriter = false;
 				},
 			},
-		])('when $state', ({ apply }) => {
+			{
+				state: 'collaboration session is read-only (another tab)',
+				expectedTooltip: "You're editing this workflow in another tab",
+				apply: () => {
+					mockedStore(useCollaborationStore).shouldBeReadOnly = true;
+					mockedStore(useCollaborationStore).isCurrentUserWriter = true;
+				},
+			},
+			{
+				state: 'user lacks workflow update permission',
+				expectedTooltip: "You don't have permission to edit this workflow",
+				apply: () => {
+					useWorkflowDocumentStore(createWorkflowDocumentId(workflowId)).setScopes([
+						'workflow:read',
+					]);
+					useWorkflowsListStore().workflowsById[workflowId] = {
+						id: workflowId,
+						scopes: ['workflow:read'],
+						isArchived: false,
+					} as IWorkflowDb;
+				},
+			},
+		])('when $state', ({ apply, expectedTooltip }) => {
 			test.each([
 				{ status: 'success' as const, label: 'Copy to editor' },
 				{ status: 'error' as const, label: 'Debug in editor' },
@@ -835,10 +861,28 @@ describe('WorkflowExecutionsPreview.vue', () => {
 
 					const tooltip = debugButton.closest('[data-tooltip-content]');
 					expect(tooltip?.getAttribute('data-tooltip-disabled')).toBe('false');
-					expect(tooltip?.getAttribute('data-tooltip-content')).toBeTruthy();
+					expect(tooltip?.getAttribute('data-tooltip-content')).toBe(expectedTooltip);
 					expect(tooltip?.getAttribute('data-tooltip-content')).not.toBe(redactedTooltip);
 				},
 			);
+		});
+
+		it('does not open the debug paywall modal when clicking a disabled button on an archived workflow', async () => {
+			seedWorkflow(true);
+			useSettingsStore().settings.enterprise = {
+				...(useSettingsStore().settings.enterprise ?? {}),
+				[EnterpriseEditionFeature.DebugInEditor]: false,
+			} as FrontendSettings['enterprise'];
+			const openModalWithData = vi.spyOn(useUIStore(), 'openModalWithData');
+			const execution = createExecution('error');
+			const previewPath = `/workflow/${workflowId}/executions/${execution.id}`;
+			await router.push(previewPath);
+
+			const { getByTestId } = renderComponent({ props: { execution } });
+
+			await userEvent.click(getByTestId('execution-debug-button'));
+			expect(router.currentRoute.value.path).toBe(previewPath);
+			expect(openModalWithData).not.toHaveBeenCalled();
 		});
 	});
 });

@@ -4,6 +4,12 @@ import { useI18n } from '@n8n/i18n';
 import { N8nIcon } from '@n8n/design-system';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import {
+	createWorkflowDocumentId,
+	useExistingWorkflowDocumentStore,
+} from '@/app/stores/workflowDocument.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
@@ -30,6 +36,8 @@ export function useExecutionCommands(): CommandGroup {
 	const route = useRoute();
 	const executionsStore = useExecutionsStore();
 	const workflowsListStore = useWorkflowsListStore();
+	const sourceControlStore = useSourceControlStore();
+	const collaborationStore = useCollaborationStore();
 	const settingsStore = useSettingsStore();
 	const toast = useToast();
 	const message = useMessage();
@@ -51,6 +59,19 @@ export function useExecutionCommands(): CommandGroup {
 		() =>
 			getResourcePermissions(workflowsListStore.getWorkflowById(workflowId.value)?.scopes)
 				.execution,
+	);
+	const isWorkflowArchived = computed(() =>
+		Boolean(
+			(workflowId.value &&
+				useExistingWorkflowDocumentStore(createWorkflowDocumentId(workflowId.value))?.isArchived) ||
+				workflowsListStore.getWorkflowById(workflowId.value)?.isArchived,
+		),
+	);
+	const isEditorReadOnly = computed(
+		() =>
+			isWorkflowArchived.value ||
+			sourceControlStore.preferences.branchReadOnly ||
+			collaborationStore.shouldBeReadOnly,
 	);
 
 	const isAnnotationEnabled = computed(
@@ -216,7 +237,7 @@ export function useExecutionCommands(): CommandGroup {
 
 		const commands: CommandBarItem[] = [];
 
-		if (workflowPermissions.value.update) {
+		if (workflowPermissions.value.update && !isEditorReadOnly.value) {
 			const isSuccess = activeExecution.value.status === 'success';
 			commands.push({
 				id: ITEM_ID.DEBUG_EXECUTION,
