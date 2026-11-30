@@ -90,6 +90,21 @@ Primitives, object values, and `valueKey` / `labelKey` mapping are intentionally
 - `align?: 'start' | 'center' | 'end'` Alignment of the dropdown against the trigger. Default: `start`. Use `end` to line the menu up with the trigger's end edge (the right edge in LTR).
 - `contentClass?: string` Additional CSS class(es) applied to the dropdown content container (portaled).
 
+**Content tokens**
+
+Set a token on the dropdown content, or on an ancestor of the portaled menu. The menu uses the token. When the token is unset, it uses the default.
+
+- `--n8n-select--content-width` Width of the menu. | default: `max-content`
+- `--n8n-select--content-min-width` Minimum width of the menu. | default: the trigger width, or `--spacing--4xl` when the trigger is narrower
+- `--n8n-select--content-max-width` Maximum width of the menu. | default: `none`
+
+**Item label tokens**
+
+Set a token on the dropdown content. The item label in the menu uses the token. The trigger label does not use these tokens. When a token is unset, the label stays on one line and ends with an ellipsis.
+
+- `--n8n-select--item-overflow` Overflow of the item label. | default: `hidden`
+- `--n8n-select--item-text-overflow` End of an item label that is wider than the row. | default: `ellipsis`
+- `--n8n-select--item-white-space` Line wrapping of the item label. | default: `nowrap`
 
 **UI Props**
 

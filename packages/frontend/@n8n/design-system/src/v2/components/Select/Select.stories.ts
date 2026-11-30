@@ -726,13 +726,43 @@ export const LongScrollableList = {
 	},
 } satisfies Story;
 
+// Story templates drop a `<style>` block, and the menu is portaled, so the
+// width tokens have to live in a real stylesheet on `contentClass`.
+const MATCH_TRIGGER_STYLE_ID = 'n8n-select-story-match-trigger';
+
+function ensureMatchTriggerStyle() {
+	if (typeof document === 'undefined') {
+		return;
+	}
+
+	let style = document.getElementById(MATCH_TRIGGER_STYLE_ID);
+	if (!style) {
+		style = document.createElement('style');
+		style.id = MATCH_TRIGGER_STYLE_ID;
+		document.head.appendChild(style);
+	}
+
+	style.textContent =
+		'.n8n-select-story-match-trigger {' +
+		'--n8n-select--content-width: var(--reka-select-trigger-width);' +
+		'--n8n-select--content-min-width: var(--reka-select-trigger-width);' +
+		'--n8n-select--content-max-width: var(--reka-select-trigger-width);' +
+		'}' +
+		'.n8n-select-story-wrap-items {' +
+		'--n8n-select--item-white-space: normal;' +
+		'}';
+}
+
 export const MixedItemLengths = {
 	render: (args) => ({
 		components: { Select, N8nInputLabel, N8nText },
 		setup() {
+			ensureMatchTriggerStyle();
 			const narrowValue = ref(args.modelValue);
 			const wideValue = ref(args.modelValue);
-			return { args, narrowValue, wideValue };
+			const matchNarrowValue = ref(args.modelValue);
+			const matchWideValue = ref(args.modelValue);
+			return { args, narrowValue, wideValue, matchNarrowValue, matchWideValue };
 		},
 		template: `
 		<div style="padding: 40px; display: flex; flex-direction: column; gap: var(--spacing--lg);">
@@ -750,6 +780,78 @@ export const MixedItemLengths = {
 				<Select
 					v-bind="args"
 					v-model="wideValue"
+					:style="{ width: '320px' }"
+				/>
+			</N8nInputLabel>
+			<N8nText size="small" color="text-light" tag="p" style="margin: 0;">
+				Menu matches the trigger width. Long labels end with an ellipsis.
+			</N8nText>
+			<N8nInputLabel label="Matches trigger (160px)">
+				<Select
+					v-bind="args"
+					v-model="matchNarrowValue"
+					content-class="n8n-select-story-match-trigger"
+					:style="{ width: '160px' }"
+				/>
+			</N8nInputLabel>
+			<N8nInputLabel label="Matches trigger (320px)">
+				<Select
+					v-bind="args"
+					v-model="matchWideValue"
+					content-class="n8n-select-story-match-trigger"
+					:style="{ width: '320px' }"
+				/>
+			</N8nInputLabel>
+		</div>
+		`,
+	}),
+	args: {
+		items: [
+			{ label: 'OK', value: 'ok' },
+			{ label: 'Done', value: 'done' },
+			{
+				label: 'Quarterly automation rollout for customer onboarding',
+				value: 'long-1',
+			},
+			{ label: 'Sync', value: 'sync' },
+			{
+				label: 'Failed to refresh OAuth token for the connected CRM workspace',
+				value: 'long-2',
+			},
+			{ label: 'Archive', value: 'archive' },
+		],
+		modelValue: undefined,
+		placeholder: 'Pick one',
+	},
+} satisfies Story;
+
+export const WrappedItemLabels = {
+	render: (args) => ({
+		components: { Select, N8nInputLabel, N8nText },
+		setup() {
+			ensureMatchTriggerStyle();
+			const narrowValue = ref(args.modelValue);
+			const wideValue = ref(args.modelValue);
+			return { args, narrowValue, wideValue };
+		},
+		template: `
+		<div style="padding: 40px; display: flex; flex-direction: column; gap: var(--spacing--lg);">
+			<N8nText size="small" color="text-light" tag="p" style="margin: 0;">
+				Menu matches the trigger width. Long labels wrap onto more than one line.
+			</N8nText>
+			<N8nInputLabel label="Wraps (160px)">
+				<Select
+					v-bind="args"
+					v-model="narrowValue"
+					content-class="n8n-select-story-match-trigger n8n-select-story-wrap-items"
+					:style="{ width: '160px' }"
+				/>
+			</N8nInputLabel>
+			<N8nInputLabel label="Wraps (320px)">
+				<Select
+					v-bind="args"
+					v-model="wideValue"
+					content-class="n8n-select-story-match-trigger n8n-select-story-wrap-items"
 					:style="{ width: '320px' }"
 				/>
 			</N8nInputLabel>
