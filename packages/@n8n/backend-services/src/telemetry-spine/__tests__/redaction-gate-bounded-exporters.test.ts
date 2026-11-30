@@ -1,4 +1,5 @@
 import {
+	BoundedExporterQueue,
 	type BoundedTelemetryExporter,
 	TelemetrySpineDispatcher,
 } from '../bounded-telemetry-exporter';
@@ -253,12 +254,63 @@ describe('TelemetryRedactionGate & TelemetrySpineDispatcher', () => {
 		});
 
 		const firstFlush = await dispatcher.flushAll({ timeoutMs: 20 });
-		expect(firstFlush['billing-metering']).toBe(0);
+		expect(firstFlush['billing-metering']).toBe(2);
 		expect(firstFlush['hung-sink']).toBe(0);
 		expect(meteringQueue.getStats().droppedEvents).toBe(0);
-
-		const secondFlush = await meteringQueue.flushOnce();
-		expect(secondFlush).toBe(2);
 		expect(meteringQueue.getStats().exportedEvents).toBe(2);
+	});
+
+	it('allows realistic 80ms exports under default timeout, rejects NaN caps, and retains metering retries under concurrent flushOnce()', async () => {
+		const slowQueue = new BoundedExporterQueue(
+			{
+				name: 'otel-slow',
+				tier: 'best-effort',
+				exportBatch: async (batch) => {
+					await new Promise((r) => setTimeout(r, 80));
+					return batch.length;
+				},
+			},
+			{ maxEvents: 10, maxBytes: 100_000, maxRetries: 1 },
+		);
+		slowQueue.enqueue(makeEnvelope({ eventId: 'slow-1' }));
+		expect(await slowQueue.flushOnce()).toBe(1);
+
+		const nanQueue = new BoundedExporterQueue(
+			{
+				name: 'nan-exporter',
+				kind: 'otel',
+				exportBatch: vi.fn().mockResolvedValue(undefined),
+			},
+			{ maxQueuedEvents: Number.NaN, maxQueuedBytes: Number.NaN },
+		);
+		expect(nanQueue.enqueue(makeEnvelope({ eventId: 'nan-1' }))).toBe(false);
+
+		let rejectFirst!: (err: Error) => void;
+		let calls = 0;
+		const concurrentQueue = new BoundedExporterQueue(
+			{
+				name: 'metering-concurrent',
+				kind: 'metering',
+				exportBatch: vi.fn().mockImplementation(async () => {
+					calls += 1;
+					if (calls === 1) {
+						return await new Promise<void>((_, reject) => {
+							rejectFirst = reject;
+						});
+					}
+				}),
+			},
+			{ maxQueuedEvents: 2, maxBatchSize: 1, maxRetries: 2 },
+		);
+		concurrentQueue.enqueue(makeEnvelope({ eventId: 'm1' }));
+		concurrentQueue.enqueue(makeEnvelope({ eventId: 'm2' }));
+		const f1 = concurrentQueue.flushOnce();
+		const f2 = concurrentQueue.flushOnce();
+		concurrentQueue.enqueue(makeEnvelope({ eventId: 'm3' }));
+		concurrentQueue.enqueue(makeEnvelope({ eventId: 'm4' }));
+		rejectFirst(new Error('transient'));
+		await Promise.all([f1, f2]);
+
+		expect(concurrentQueue.stats().droppedEvents).toBe(0);
 	});
 });
