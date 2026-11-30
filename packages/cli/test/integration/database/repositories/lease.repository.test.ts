@@ -296,7 +296,7 @@ describe('LeaseRepository', () => {
 			await insertLease('a', { leaseSessionId: await insertSession(), revokedAt });
 
 			const rows = await Container.get(TransactionRunner).run({}, async (ctx) => {
-				return await repository.lockClaimable(filter(), 10, ctx);
+				return await repository.lockAndFetchClaimable(filter(), 10, ctx);
 			});
 
 			expect(rows.map((row) => row.revokedAt?.getTime())).toEqual([revokedAt.getTime()]);
@@ -1211,7 +1211,7 @@ describe('LeaseRepository', () => {
 			});
 			await insertLease('free');
 
-			const digests = await repository.findDigests(kind, ['held', 'revoked', 'free'], {});
+			const digests = await repository.fetchStoredDigests(kind, ['held', 'revoked', 'free'], {});
 
 			expect(
 				Object.fromEntries(digests.map(({ key, held, revoked }) => [key, { held, revoked }])),

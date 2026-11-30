@@ -339,7 +339,7 @@ describe('LeaseKindSync', () => {
 				spec('free'),
 				spec('deleted'),
 			]);
-			leases.findDigests.mockResolvedValue([
+			leases.fetchStoredDigests.mockResolvedValue([
 				digest('held', true),
 				digest('again', true, true),
 				digest('free', false),
@@ -348,7 +348,7 @@ describe('LeaseKindSync', () => {
 				digest('gone-free', false),
 				digest('gone-locked', false),
 			]);
-			leases.replaceData.mockResolvedValue(['held', 'again', 'free']);
+			leases.replaceDataAndRevokeHeld.mockResolvedValue(['held', 'again', 'free']);
 			leases.removeOrMarkRemoved.mockResolvedValue({
 				marked: ['gone-held'],
 				skipped: ['gone-locked'],
@@ -377,7 +377,7 @@ describe('LeaseKindSync', () => {
 
 		it('counts a round whose lock is lost as failed and records no rows', async () => {
 			source.listDesired.mockResolvedValue([spec('a')]);
-			kinds.confirmSyncLock.mockResolvedValue(false);
+			kinds.confirmAndExtendSyncLock.mockResolvedValue(false);
 
 			await expect(sync.syncKeys(['a'])).rejects.toThrow(OperationalError);
 
@@ -647,7 +647,7 @@ describe('LeaseKindSync', () => {
 			source.pageDesired
 				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
 				.mockResolvedValueOnce({ specs: [], nextCursor: undefined });
-			leases.findKeysAfter.mockResolvedValueOnce(['a']);
+			leases.fetchKeysAfter.mockResolvedValueOnce(['a']);
 
 			await runSyncAll();
 
