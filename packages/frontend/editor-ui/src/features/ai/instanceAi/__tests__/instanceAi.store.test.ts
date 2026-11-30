@@ -10,6 +10,7 @@ import {
 	renameThread as renameThreadApi,
 } from '../instanceAi.memory.api';
 import { useInstanceAiStore } from '../instanceAi.store';
+import { createThreadRuntime } from '../instanceAi.threadRuntime';
 import type { InstanceAiThreadHistoryResponse, InstanceAiThreadSummary } from '@n8n/api-types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -54,6 +55,11 @@ vi.mock('../instanceAi.api', () => ({
 	postFeedback: vi.fn(),
 	postMessage: vi.fn(),
 }));
+
+vi.mock('../instanceAi.threadRuntime', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../instanceAi.threadRuntime')>();
+	return { ...actual, createThreadRuntime: vi.fn(actual.createThreadRuntime) };
+});
 
 vi.mock('../instanceAi.memory.api', () => ({
 	fetchThreads: vi.fn().mockResolvedValue({ threads: [], total: 0, page: 1, hasMore: false }),
@@ -112,6 +118,17 @@ describe('useInstanceAiStore - runtime registry', () => {
 		await Promise.all([store.loadThreads(), store.loadThreads()]);
 
 		expect(fetchThreads).toHaveBeenCalledTimes(1);
+	});
+
+	it('sends a new thread list request when a run finishes during a load', async () => {
+		const store = useInstanceAiStore();
+		const load = store.loadThreads();
+
+		store.getOrCreateRuntime('thread-1');
+		vi.mocked(createThreadRuntime).mock.calls[0][1].onRunFinish();
+
+		expect(fetchThreads).toHaveBeenCalledTimes(2);
+		await load;
 	});
 
 	it('pages the chat history once per row and drops a response that predates a reset', async () => {

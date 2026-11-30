@@ -77,7 +77,7 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		},
 		// Refresh thread list to pick up auto-generated titles
 		onRunFinish: () => {
-			void loadThreads();
+			void refreshThreads();
 		},
 		getThreadMetadata: (threadId) => threads.value.find((t) => t.id === threadId)?.metadata,
 		onOnboardingLeft: leaveOnboarding,
@@ -135,9 +135,8 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		return [...threads.value, ...threadHistory.value.threads].filter((t) => t.id === threadId);
 	}
 
-	// Callers that overlap share one request. The sidebar and the Assistant view
-	// both load the threads when the Assistant opens.
-	const loadThreads = singleFlight(async (): Promise<boolean> => {
+	/** Always sends a request. Use it when the list must be newer than a load in progress. */
+	async function refreshThreads(): Promise<boolean> {
 		try {
 			const result = await fetchThreadsApi(rootStore.restApiContext);
 			for (const thread of result.threads) {
@@ -153,7 +152,11 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 			// Silently ignore — threads will remain client-side only
 			return false;
 		}
-	});
+	}
+
+	// The sidebar and the Assistant view both load the threads when the Assistant
+	// opens, so loads that overlap share one request.
+	const loadThreads = singleFlight(refreshThreads);
 
 	/** Fetch a thread the sidebar list does not hold, e.g. an older one opened by URL. */
 	async function loadThread(threadId: string): Promise<void> {

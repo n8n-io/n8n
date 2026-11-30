@@ -2,7 +2,6 @@ import { defineStore } from 'pinia';
 import { ref, computed, reactive, toRaw, watch } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { singleFlight } from '@n8n/utils/promise/single-flight';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { useToast } from '@n8n/composables/useToast';
 import {
@@ -341,9 +340,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 
 	// ── Browser Use ────────────────────────────────────────────────────────
 
-	// Callers that overlap share one request. The Assistant view and the push
-	// reconnect watcher both fetch the status when the Assistant opens.
-	const fetchBrowserStatus = singleFlight(async (): Promise<void> => {
+	async function fetchBrowserStatus(): Promise<void> {
 		try {
 			const status = await getBrowserStatus(rootStore.restApiContext);
 			browserConnected.value = status.connected;
@@ -354,7 +351,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		} finally {
 			browserStatusLoaded.value = true;
 		}
-	});
+	}
 
 	function clearBrowserConnectUrl(): void {
 		browserConnectUrlRequestId++;

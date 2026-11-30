@@ -551,20 +551,6 @@ describe('useInstanceAiSettingsStore', () => {
 		});
 	});
 
-	describe('fetchBrowserStatus', () => {
-		it('shares one status request between callers that overlap', async () => {
-			mockGetBrowserStatus.mockResolvedValue({
-				connected: false,
-				connectedAt: null,
-				toolCategories: [],
-			});
-
-			await Promise.all([store.fetchBrowserStatus(), store.fetchBrowserStatus()]);
-
-			expect(mockGetBrowserStatus).toHaveBeenCalledTimes(1);
-		});
-	});
-
 	describe('isBrowserUseAvailable', () => {
 		it('is available when the admin allows Browser Use and the device supports it', () => {
 			setModuleSettings(settingsStore, { browserUseEnabled: true });
