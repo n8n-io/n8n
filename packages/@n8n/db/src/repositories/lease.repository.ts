@@ -395,7 +395,7 @@ export class LeaseRepository {
 						"lastErrorAt" = NULL,
 						"removedAt" = NULL,
 						"updatedAt" = ${dbNowLiteral(true)},
-						"revokedAt" = CASE WHEN l."leaseSessionId" IS NULL THEN NULL ELSE COALESCE(l."revokedAt", ${dbNowLiteral(true)}) END
+						"revokedAt" = CASE WHEN l."leaseSessionId" IS NULL THEN NULL ELSE COALESCE(l."revokedAt", ${dbStatementNowLiteral(true)}) END
 					FROM (VALUES ${rows.join(', ')}) AS v(key, data, hash)
 					WHERE l."leaseKind" = $1 AND l."key" = v.key
 					RETURNING l."key"`,
@@ -418,7 +418,7 @@ export class LeaseRepository {
 					lastErrorAt: null,
 					removedAt: null,
 					revokedAt: () =>
-						`CASE WHEN "leaseSessionId" IS NULL THEN NULL ELSE COALESCE("revokedAt", ${dbNowLiteral(this.isPostgres)}) END`,
+						`CASE WHEN "leaseSessionId" IS NULL THEN NULL ELSE COALESCE("revokedAt", ${dbStatementNowLiteral(this.isPostgres)}) END`,
 				})
 				.where('"leaseKind" = :leaseKind AND "key" = :key', { leaseKind, key: lease.key })
 				.execute();
@@ -472,8 +472,8 @@ export class LeaseRepository {
 						.createQueryBuilder()
 						.update(Lease)
 						.set({
-							removedAt: () => `COALESCE("removedAt", ${dbNowLiteral(true)})`,
-							revokedAt: () => `COALESCE("revokedAt", ${dbNowLiteral(true)})`,
+							removedAt: () => `COALESCE("removedAt", ${dbStatementNowLiteral(true)})`,
+							revokedAt: () => `COALESCE("revokedAt", ${dbStatementNowLiteral(true)})`,
 						})
 						.where('"leaseKind" = :leaseKind AND "key" IN (:...keys)', {
 							leaseKind,
