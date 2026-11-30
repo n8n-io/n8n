@@ -19,6 +19,8 @@ describe('LeaseClaimer', () => {
 	const BATCH = 2;
 	const CHECK_TIMEOUT_MS = 1000;
 	const HANDOVER_SECONDS = 45;
+	const MARGIN_SECONDS = 2;
+	const FAIL_SAFE_MS = 37_500;
 	const txCtx = { trx: 'transaction' } as unknown as OperationContext;
 
 	let leases: ReturnType<typeof mock<LeaseRepository>>;
@@ -56,7 +58,10 @@ describe('LeaseClaimer', () => {
 				heldLeaseCheckTimeoutMs: CHECK_TIMEOUT_MS,
 				backoffBaseSeconds: 5,
 				backoffMaxSeconds: 300,
+				renewSeconds: 5,
+				renewJitterRatio: 0.1,
 				handoverSeconds: HANDOVER_SECONDS,
+				marginSeconds: MARGIN_SECONDS,
 			},
 			leases,
 			kinds,
@@ -779,9 +784,9 @@ describe('LeaseClaimer', () => {
 			]);
 		});
 
-		it('logs and aborts nothing when the read fails', async () => {
+		it('logs and aborts nothing when the read fails before the fail-safe threshold', async () => {
 			await claimHeld(['a']);
-			nowMs = 100;
+			nowMs = FAIL_SAFE_MS;
 			leases.fetchHeldKeysAndTokens.mockRejectedValue(new Error('database unavailable'));
 
 			await beat();
@@ -835,6 +840,103 @@ describe('LeaseClaimer', () => {
 
 			expect(leases.fetchHeldKeysAndTokens).toHaveBeenCalledTimes(2);
 			expect(leaseOf('a').signal.reason).toMatchObject({ reason: 'lost' });
+		});
+
+		it('aborts every held lease with lost when reads keep failing past the fail-safe threshold', async () => {
+			await claimHeld(['a', 'b']);
+			leases.fetchHeldKeysAndTokens.mockRejectedValue(new Error('database unavailable'));
+			nowMs = 100;
+			await beat();
+			nowMs = 20_000;
+			await beat();
+
+			expect(leaseOf('a').signal.aborted).toBe(false);
+
+			nowMs = FAIL_SAFE_MS + 1;
+			await beat();
+
+			for (const lease of heldLeases()) {
+				expect(lease.signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
+			}
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(2);
+		});
+
+		it('counts the fail-safe threshold from the start of the last successful read', async () => {
+			await claimHeld(['a']);
+			nowMs = 10_000;
+			let finishRead!: (
+				rows: Array<{ key: string; fencingToken: number; revoked: boolean }>,
+			) => void;
+			leases.fetchHeldKeysAndTokens.mockImplementationOnce(
+				async () => await new Promise((resolve) => (finishRead = resolve)),
+			);
+			await beat();
+			nowMs = 20_000;
+			finishRead([{ key: 'a', fencingToken: 11, revoked: false }]);
+			await vi.advanceTimersByTimeAsync(0);
+			leases.fetchHeldKeysAndTokens.mockRejectedValue(new Error('database unavailable'));
+
+			nowMs = 10_000 + FAIL_SAFE_MS;
+			await beat();
+
+			expect(leaseOf('a').signal.aborted).toBe(false);
+
+			nowMs = 10_000 + FAIL_SAFE_MS + 1;
+			await beat();
+
+			expect(leaseOf('a').signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
+		});
+
+		it('checks normally on later beats after the fail-safe abort', async () => {
+			await claimHeld(['a']);
+			leases.fetchHeldKeysAndTokens.mockRejectedValueOnce(new Error('database unavailable'));
+			nowMs = FAIL_SAFE_MS + 1;
+			await beat();
+			expect(leaseOf('a').signal.aborted).toBe(true);
+
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('c')]);
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+			nowMs = FAIL_SAFE_MS + 100;
+			leases.fetchHeldKeysAndTokens.mockResolvedValueOnce([
+				{ key: 'c', fencingToken: 11, revoked: false },
+			]);
+			await beat();
+			nowMs = FAIL_SAFE_MS + 200;
+			leases.fetchHeldKeysAndTokens.mockRejectedValueOnce(new Error('database unavailable'));
+			await beat();
+
+			expect(leases.fetchHeldKeysAndTokens).toHaveBeenCalledTimes(3);
+			expect(leaseOf('c').signal.aborted).toBe(false);
+		});
+
+		it('aborts every held lease with lost when a timed-out read crosses the fail-safe threshold', async () => {
+			await claimHeld(['a', 'b']);
+			nowMs = FAIL_SAFE_MS + 1;
+			leases.fetchHeldKeysAndTokens.mockImplementationOnce(async () => await new Promise(() => {}));
+
+			await beat();
+			await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
+
+			for (const lease of heldLeases()) {
+				expect(lease.signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
+			}
+		});
+
+		it('aborts every held lease with lost when a beat skipped for an abandoned read crosses the fail-safe threshold', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			leases.fetchHeldKeysAndTokens.mockImplementationOnce(async () => await new Promise(() => {}));
+			await beat();
+			await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
+
+			expect(leaseOf('a').signal.aborted).toBe(false);
+
+			nowMs = FAIL_SAFE_MS + 1;
+			await beat();
+
+			expect(leases.fetchHeldKeysAndTokens).toHaveBeenCalledTimes(1);
+			expect(leaseOf('a').signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
 		});
 
 		it('starts no read for a renewal after the claimer stopped', async () => {
