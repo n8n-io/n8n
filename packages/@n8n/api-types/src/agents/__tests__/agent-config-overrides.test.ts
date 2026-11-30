@@ -1,3 +1,5 @@
+import { deepCopy } from 'n8n-workflow';
+
 import { agentConfigOverrideError, applyAgentConfigOverrides } from '../agent-config-overrides';
 import type { AgentJsonConfig } from '../agent-json-config.schema';
 
@@ -113,7 +115,7 @@ describe('agentConfigOverrideError', () => {
 	});
 
 	it('names the field an invalid override breaks, for a config of unknown shape', () => {
-		const raw: unknown = JSON.parse(JSON.stringify(seeded));
+		const raw: unknown = deepCopy(seeded);
 
 		expect(
 			agentConfigOverrideError(raw, { memory: { observationalMemory: { lockTtlMs: -1 } } }),

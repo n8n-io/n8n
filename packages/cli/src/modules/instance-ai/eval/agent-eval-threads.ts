@@ -6,9 +6,11 @@ import type { AgentMessage } from '@n8n/agents';
 // With memory stripped (the default), the Agent runtime keeps no history of
 // its own: the eval service keeps each thread's messages here and replays them
 // on the next turn. With memory kept (`agentRun.keepMemory`), the runtime's
-// own thread memory holds the history instead (see `planThreadTurn`). A "world" is what one simulated user (resource id) shares
-// across its threads: the generated seed and the tool mocks it steers, so a
-// later session sees the same orders, tickets, and tool catalog.
+// own thread memory holds the history instead (see `planThreadTurn`).
+//
+// A "world" is what one simulated user (resource id) shares across its
+// threads: the generated seed and the tool mocks it steers, so a later session
+// sees the same orders, tickets, and tool catalog.
 //
 // In process, main mode only (the service refuses queue mode). Entries idle
 // for IDLE_TTL_MS are dropped, each map is capped by entry count, and thread
