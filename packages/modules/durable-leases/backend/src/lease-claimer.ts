@@ -315,6 +315,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 			leases: this.deps.leases,
 			onEnded: () => this.leaseEnded(lease),
 			onReady: () => this.leaseReady(),
+			onFenceChecked: (held) =>
+				this.deps.metrics.recordFenceCheck(this.deps.kind, held ? 'held' : 'refused'),
 			// Undefined once the manager's session is not this lease's session.
 			remainingMs: () => {
 				const { session } = this.deps;
