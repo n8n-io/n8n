@@ -99,7 +99,22 @@ export class PublicExecutionPushHooksService implements ExecutionPushHooksV2 {
 			return { action: 'allow', taskData };
 		}
 
-		const frozenContext = deepCloneAndFreeze(context);
+		let frozenContext: LivePushNodeAfterContextV2;
+		try {
+			frozenContext = deepCloneAndFreeze(context);
+		} catch (error) {
+			this.logger.error('Failed to clone live push node-after context; failing closed', {
+				executionId: context.executionId,
+				nodeName: context.nodeName,
+				error,
+			});
+			return {
+				action: 'redact',
+				taskData: this.stripTaskData(taskData) as TTaskData,
+				sendDataFrame: false,
+			};
+		}
+
 		let current: Record<string, unknown> = taskData;
 		let redacted = false;
 		let sendDataFrame = true;
@@ -110,10 +125,13 @@ export class PublicExecutionPushHooksService implements ExecutionPushHooksV2 {
 				if (!isValidNodeAfterDecision(decision)) {
 					throw new Error('Push hook returned a malformed node-after decision');
 				}
-				current = decision.taskData;
 				if (decision.action === 'redact') {
+					current = decision.taskData;
 					redacted = true;
 					sendDataFrame = sendDataFrame && decision.sendDataFrame;
+				} else if (!redacted) {
+					// Once an earlier handler redacts taskData, a later `allow` handler cannot overwrite it.
+					current = decision.taskData;
 				}
 			} catch (error) {
 				this.logger.error('Live push node-after hook failed; failing closed', {
@@ -149,7 +167,19 @@ export class PublicExecutionPushHooksService implements ExecutionPushHooksV2 {
 			return { action: 'allow', chunk };
 		}
 
-		const frozenContext = deepCloneAndFreeze(context);
+		let frozenContext: LivePushStreamChunkContextV2;
+		try {
+			frozenContext = deepCloneAndFreeze(context);
+		} catch (error) {
+			this.logger.error('Failed to clone live push stream-chunk context; failing closed', {
+				executionId: context.executionId,
+				nodeName: context.nodeName,
+				stepId: context.stepId,
+				error,
+			});
+			return { action: 'drop' };
+		}
+
 		let current = chunk;
 		let redacted = false;
 
@@ -162,9 +192,12 @@ export class PublicExecutionPushHooksService implements ExecutionPushHooksV2 {
 				if (decision.action === 'drop') {
 					return { action: 'drop' };
 				}
-				current = decision.chunk;
 				if (decision.action === 'redact') {
+					current = decision.chunk;
 					redacted = true;
+				} else if (!redacted) {
+					// Once an earlier handler redacts the chunk, a later `allow` handler cannot overwrite it.
+					current = decision.chunk;
 				}
 			} catch (error) {
 				this.logger.error('Live push stream-chunk hook failed; failing closed', {

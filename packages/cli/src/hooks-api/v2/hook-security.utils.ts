@@ -38,7 +38,12 @@ export function deepCloneAndFreeze<T>(value: T): T {
 		const clone: Record<string, unknown> = {};
 		seen.set(input, clone);
 		for (const key of Object.keys(input)) {
-			clone[key] = visit((input as Record<string, unknown>)[key]);
+			Object.defineProperty(clone, key, {
+				value: visit((input as Record<string, unknown>)[key]),
+				writable: true,
+				enumerable: true,
+				configurable: true,
+			});
 		}
 		return Object.freeze(clone);
 	};

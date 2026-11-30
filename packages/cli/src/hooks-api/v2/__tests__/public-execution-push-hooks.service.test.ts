@@ -2,6 +2,7 @@ import type { Logger } from '@n8n/backend-common';
 import type { LivePushNodeAfterContextV2, LivePushStreamChunkContextV2 } from '@n8n/hooks-api';
 import { mock } from 'vitest-mock-extended';
 
+import { deepCloneAndFreeze } from '../hook-security.utils';
 import { PublicExecutionPushHooksService } from '../public-execution-push-hooks.service';
 
 const baseNodeContext: LivePushNodeAfterContextV2 = {
@@ -189,6 +190,74 @@ describe('PublicExecutionPushHooksService', () => {
 			expect(seenViewer).toBe('user-1');
 			expect(seenPolicy).toBe('all');
 			expect(mutableSecCtx.redactionFloor.policy).toBe('all');
+		});
+
+		it('does not allow a later allow handler to re-inject secrets after an earlier redact', async () => {
+			service.onBeforeNodeAfterPush(async (_ctx, taskData) => ({
+				action: 'redact',
+				taskData: { executionStatus: taskData.executionStatus },
+				sendDataFrame: false,
+			}));
+			service.onBeforeNodeAfterPush(async (_ctx, taskData) => ({
+				action: 'allow',
+				taskData: {
+					...taskData,
+					data: { main: [[{ json: { secret: 'REINJECTED' } }]] },
+				},
+			}));
+
+			const decision = await service.runBeforeNodeAfterPush(baseNodeContext, {
+				executionStatus: 'success',
+				data: { main: [[{ json: { secret: 'ORIGINAL' } }]] },
+			});
+
+			expect(decision).toEqual({
+				action: 'redact',
+				taskData: { executionStatus: 'success' },
+				sendDataFrame: false,
+			});
+		});
+
+		it('fails closed when cloning a hostile Proxy context throws', async () => {
+			service.onBeforeNodeAfterPush(async (_ctx, taskData) => ({
+				action: 'allow',
+				taskData,
+			}));
+			const hostileContext = {
+				...baseNodeContext,
+				workflowSettings: new Proxy(
+					{},
+					{
+						ownKeys() {
+							throw new Error('hostile proxy trap');
+						},
+					},
+				),
+			};
+
+			const decision = await service.runBeforeNodeAfterPush(hostileContext, {
+				executionStatus: 'success',
+				data: { secret: 'TOP-SECRET' },
+			});
+
+			expect(decision).toEqual({
+				action: 'redact',
+				taskData: { executionStatus: 'success' },
+				sendDataFrame: false,
+			});
+			expect(logger.error).toHaveBeenCalledTimes(1);
+		});
+
+		it('prevents __proto__ prototype reassignment in deepCloneAndFreeze', () => {
+			const polluted = JSON.parse('{"__proto__":{"isAdmin":true},"safe":1}') as Record<
+				string,
+				unknown
+			>;
+			const cloned = deepCloneAndFreeze(polluted);
+
+			expect(Object.getPrototypeOf(cloned)).toBe(Object.prototype);
+			expect((cloned as Record<string, unknown>).isAdmin).toBeUndefined();
+			expect(cloned.safe).toBe(1);
 		});
 	});
 
