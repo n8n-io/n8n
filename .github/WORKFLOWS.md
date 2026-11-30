@@ -1322,22 +1322,26 @@ cosign verify-attestation --type openvex \
 
 Embargoed security work happens in `n8n-io/n8n-private`. `sec-sync-public-to-private.yml`
 runs hourly there (and on `workflow_dispatch` with `force` for conflict recovery),
-mirroring public `master` and `1.x` into private with `reset --hard` +
-`--force-with-lease` — skipping a branch when private is ahead, ignoring `chore: Bundle`
+mirroring public `master`, `2.x`, and `1.x` into private with `--force-with-lease`.
+It skips a branch when private is ahead, ignoring `chore: Bundle`
 commits when judging "ahead". A skipped branch, or a hard failure, is reported to
-`#alerts-build`: a non-`chore: Bundle` commit on private `master`/`1.x` leaves the mirror
-stuck every hour until it is removed or a `force` dispatch overwrites it. Fixes are never
-committed to private `master`/`1.x` directly: `ci-restrict-private-merges.yml` requires
-PRs into them to come from the long-lived integration
-branches `bundle/2.x` and `bundle/1.x` (a `bundle/2.x` merge is
-backported to `bundle/1.x` by `util-backport-bundle.yml`). Once a bundle branch is merged
-into private `master`/`1.x` as a `chore: Bundle/*` PR, `sec-publish-fix.yml` /
-`sec-publish-fix-1x.yml` cherry-pick that commit onto a fresh branch in the public repo and
-open the PR there. That PR **must stay a single-parent squash** — the publish step is a bare
+`#alerts-build`. `ci-restrict-private-merges.yml` requires PRs into private `master`,
+`2.x`, and `1.x` to come from `bundle/3.x`, `bundle/2.x`, and `bundle/1.x`, respectively.
+
+[`util-backport-bundle.yml`](workflows/util-backport-bundle.yml) opens backport PRs to
+`bundle/2.x` and `bundle/1.x` only when a PR merges into `bundle/3.x`. A merge into
+`bundle/2.x` does not trigger a backport. For a manual run, use the number of a PR
+merged into `bundle/3.x`. At cutover, sync the updated workflow to `bundle/3.x` and
+`bundle/2.x` before merging backports so `bundle/2.x` stops running the old rule.
+
+Once a bundle branch merges into its private base as a `chore: Bundle/*` PR,
+`sec-publish-fix.yml` (or `sec-publish-fix-1x.yml` for `1.x`) cherry-picks that commit
+onto a fresh branch in the public repo and opens a PR there. The bundle PR **must use
+squash merge** — the publish step is a bare
 `git cherry-pick` of `HEAD`, which aborts on a merge commit. A `chore: Bundle/*` PR whose
 *Required Checks* go red holds back every fix batched into it, so `ci-pull-requests.yml`
-posts to `#alerts-build` when that gate fails on a PR opened *from* `bundle/2.x` or
-`bundle/1.x` (link only, no PR title, since the branch is embargoed).
+posts to `#alerts-build` when that gate fails on a PR opened *from* a bundle branch
+(link only, no PR title, since the branch is embargoed).
 
 `sec-sync-bundle-branches.yml` keeps those branches current nightly at 03:00 UTC and on
 `workflow_dispatch`, including before a bundle cut. It **merges the public base into** the
@@ -1346,7 +1350,7 @@ bundle branch via
 Every push is verified to carry exactly the tree a merge of the two sides would produce (`git
 merge-tree`); a mismatch, or a conflict marker, fails the run instead of pushing.
 
-**A bundle branch is only ever built on published history.** The sync fetches `master` or `1.x`
+**A bundle branch is only ever built on published history.** The sync fetches `master`, `2.x`, or `1.x`
 directly from `https://github.com/n8n-io/n8n.git`. It creates a missing bundle branch at that
 exact public SHA and merges that public SHA into an existing bundle branch. It never reads the
 private base branch. This matters because the `chore: Bundle/*` squash on private `master` is
@@ -1356,8 +1360,8 @@ the bundle branch is deleted. The next bundle branch must not inherit the replac
 Deleting a bundle branch takes its open PRs with it: GitHub moves each one onto the deleted
 branch's own base, and re-creating the branch does not move them back. The next nightly or manual
 sync re-creates the branch and then calls
-[`sec-sync-retarget-prs.yml`](workflows/sec-sync-retarget-prs.yml), which moves every open PR
-on `master` onto `bundle/2.x` and every one on `1.x` onto `bundle/1.x`. It skips a bundle
+[`sec-sync-retarget-prs.yml`](workflows/sec-sync-retarget-prs.yml), which moves open PRs
+from `master`, `2.x`, and `1.x` to their respective bundle branches. It skips a bundle
 branch that does not exist, and skips PRs whose *head* is `bundle/*` — those are the
 `chore: Bundle/*` cut PRs, which target the base on purpose. GitHub does not allow the base
 of a PR in a stack to change, so the workflow also skips those PRs. It is also dispatchable
@@ -1370,7 +1374,7 @@ GitHub shows it carrying everyone else's fixes, in the commit list *and* in the 
 can then trip required checks like *PR Size Limit*). It compounds — each refresh between
 rewrites picks up another duplicate generation of the same fixes and starts conflicting with
 itself. To refresh a fix branch, use GitHub's **Update branch** button or
-`git merge origin/bundle/2.x`; squash-merging a fix *into* the bundle branch leaves every
+`git merge origin/bundle/3.x`; squash-merging a fix *into* the bundle branch leaves every
 sibling PR's merge base untouched, which is why only a rewrite breaks this.
 
 The costs of merging are deliberate and paid for: a merge commit per run, and fixes that have
