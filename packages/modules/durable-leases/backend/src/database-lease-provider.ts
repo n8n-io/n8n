@@ -66,9 +66,13 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			throw new InvalidLeaseKindOptionsError(kind, 'leaseSeconds', leaseSeconds, { cause: error });
 		}
 
-		const serverVersion = await (this.serverVersion ??= this.deps.leases.readPostgresServerVersion(
-			{},
-		));
+		const serverVersion = await this.readServerVersion();
+		if (this.stopped) {
+			this.deps.logger.debug('Skipped lease kind registration: the lease provider has stopped', {
+				kind,
+			});
+			return;
+		}
 		const fenceBound = chooseFenceBound(serverVersion, {
 			leaseSeconds,
 			marginSeconds: config.marginSeconds,
@@ -112,6 +116,16 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			this.claimers.delete(kind);
 			track(this.stoppingManagers, claimer.stop());
 			track(this.stoppingManagers, manager.stop());
+			throw error;
+		}
+	}
+
+	private async readServerVersion(): Promise<number | undefined> {
+		this.serverVersion ??= this.deps.leases.readPostgresServerVersion({});
+		try {
+			return await this.serverVersion;
+		} catch (error) {
+			this.serverVersion = undefined;
 			throw error;
 		}
 	}
