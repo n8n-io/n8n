@@ -17,7 +17,8 @@ beforeEach(() => {
 });
 
 describe('TriggerEventKeyPruningTask', () => {
-	it('should run once for the cluster with retries and a takeover run on the fallback timer', () => {
+	it('should run every 10 minutes once for the cluster, with retries and a takeover run on the fallback timer', () => {
+		expect(task.schedule).toEqual({ kind: 'interval', intervalSeconds: 600 });
 		expect(task.target).toEqual({
 			scope: 'cluster',
 			scheduler: { retryOnFailure: true },
@@ -25,20 +26,7 @@ describe('TriggerEventKeyPruningTask', () => {
 		});
 	});
 
-	it('should run every 10 minutes', () => {
-		expect(task.schedule).toEqual({ kind: 'interval', intervalSeconds: 600 });
-	});
-
 	describe('run', () => {
-		it('should stop after a batch that deletes nothing', async () => {
-			repository.deleteExpired.mockResolvedValue(0);
-
-			await task.run(signal);
-
-			expect(repository.deleteExpired).toHaveBeenCalledTimes(1);
-			expect(repository.deleteExpired).toHaveBeenCalledWith(BATCH_SIZE, {});
-		});
-
 		it('should keep going after a short non-zero batch until a batch deletes nothing', async () => {
 			repository.deleteExpired
 				.mockResolvedValueOnce(BATCH_SIZE)
@@ -48,6 +36,7 @@ describe('TriggerEventKeyPruningTask', () => {
 			await task.run(signal);
 
 			expect(repository.deleteExpired).toHaveBeenCalledTimes(3);
+			expect(repository.deleteExpired).toHaveBeenCalledWith(BATCH_SIZE, {});
 		});
 
 		it('should stop looping when the signal is aborted', async () => {
