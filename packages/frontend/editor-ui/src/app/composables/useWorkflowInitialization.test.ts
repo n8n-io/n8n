@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ref, shallowRef, defineComponent, h } from 'vue';
+import { shallowRef, defineComponent, h } from 'vue';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { render } from '@testing-library/vue';
@@ -99,8 +99,9 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	})),
 }));
 
+const mockWorkflowId = vi.hoisted(() => ({ value: 'wf-1' }));
 vi.mock('@/app/composables/useWorkflowId', () => ({
-	useWorkflowId: vi.fn(() => ref('wf-1')),
+	useWorkflowId: vi.fn(() => mockWorkflowId),
 }));
 
 const mockNDVStore = vi.hoisted(() => ({}));
@@ -178,6 +179,7 @@ describe('useWorkflowInitialization', () => {
 		setActivePinia(createTestingPinia());
 		vi.clearAllMocks();
 		mockBuilderStore.streaming = false;
+		mockWorkflowId.value = 'wf-1';
 		mockRoute.name = 'workflow';
 		mockRoute.params = {};
 		mockRoute.query = {};
@@ -585,6 +587,79 @@ describe('useWorkflowInitialization', () => {
 
 			expect(mockRouter.push).toHaveBeenCalledWith({ name: VIEWS.NEW_WORKFLOW });
 			expect(mockApplyExecutionData).not.toHaveBeenCalled();
+			expect(mockSetDocumentTitle).not.toHaveBeenCalled();
+		});
+
+		it('skips debug mode handling when the loaded workflow document does not match the target workflowId', async () => {
+			mockWorkflowId.value = 'wf-2';
+			mockRoute.name = VIEWS.EXECUTION_DEBUG;
+			mockRoute.params = { workflowId: 'wf-2', executionId: 'exec-2' };
+
+			let handleDebugModeRoute!: () => Promise<void>;
+			renderWithComposable((init) => {
+				handleDebugModeRoute = init.handleDebugModeRoute;
+			});
+
+			const wf1StateStore = useWorkflowExecutionStateStore(createWorkflowDocumentId('wf-1'));
+			const wf2StateStore = useWorkflowExecutionStateStore(createWorkflowDocumentId('wf-2'));
+			await handleDebugModeRoute();
+
+			expect(mockApplyExecutionData).not.toHaveBeenCalled();
+			expect(wf1StateStore.setIsInDebugMode).not.toHaveBeenCalled();
+			expect(wf2StateStore.setIsInDebugMode).not.toHaveBeenCalled();
+			expect(mockSetDocumentTitle).not.toHaveBeenCalled();
+		});
+
+		it('does not mark debug mode active or set DEBUG title when the route workflowId changes during applyExecutionData', async () => {
+			mockRoute.name = VIEWS.EXECUTION_DEBUG;
+			mockRoute.params = { workflowId: 'wf-1', executionId: 'exec-1' };
+			mockApplyExecutionData.mockImplementationOnce(async () => {
+				mockWorkflowId.value = 'wf-2';
+				mockRoute.params = { workflowId: 'wf-2', executionId: 'exec-1' };
+			});
+
+			let handleDebugModeRoute!: () => Promise<void>;
+			renderWithComposable((init) => {
+				handleDebugModeRoute = init.handleDebugModeRoute;
+			});
+
+			const executionStateStore = useWorkflowExecutionStateStore(createWorkflowDocumentId('wf-1'));
+			await handleDebugModeRoute();
+
+			expect(mockApplyExecutionData).toHaveBeenCalledWith('exec-1');
+			expect(executionStateStore.setIsInDebugMode).not.toHaveBeenCalled();
+			expect(mockSetDocumentTitle).not.toHaveBeenCalled();
+		});
+
+		it('does not mark debug mode active from a superseded handleDebugModeRoute call after ABA re-entry', async () => {
+			mockRoute.name = VIEWS.EXECUTION_DEBUG;
+			mockRoute.params = { workflowId: 'wf-1', executionId: 'exec-1' };
+			const firstCallDeferred = Promise.withResolvers<void>();
+			const secondCallDeferred = Promise.withResolvers<void>();
+			mockApplyExecutionData
+				.mockReturnValueOnce(firstCallDeferred.promise)
+				.mockReturnValueOnce(secondCallDeferred.promise);
+
+			let handleDebugModeRoute!: () => Promise<void>;
+			renderWithComposable((init) => {
+				handleDebugModeRoute = init.handleDebugModeRoute;
+			});
+
+			const executionStateStore = useWorkflowExecutionStateStore(createWorkflowDocumentId('wf-1'));
+			const firstCall = handleDebugModeRoute();
+			const secondCall = handleDebugModeRoute();
+
+			firstCallDeferred.resolve();
+			await firstCall;
+
+			expect(executionStateStore.setIsInDebugMode).not.toHaveBeenCalled();
+			expect(mockSetDocumentTitle).not.toHaveBeenCalled();
+
+			mockRoute.name = VIEWS.EXECUTION_PREVIEW;
+			secondCallDeferred.resolve();
+			await secondCall;
+
+			expect(executionStateStore.setIsInDebugMode).not.toHaveBeenCalled();
 			expect(mockSetDocumentTitle).not.toHaveBeenCalled();
 		});
 	});

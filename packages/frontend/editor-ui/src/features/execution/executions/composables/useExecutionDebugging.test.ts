@@ -1018,6 +1018,108 @@ describe('useExecutionDebugging()', () => {
 			expect(mockRouterPush).not.toHaveBeenCalled();
 		});
 
+		it('aborts silently when route workflowId does not match the loaded workflow document', async () => {
+			mockWorkflowDocumentStore.workflowId = 'test-workflow';
+			mockWorkflowDocumentStore.isArchived = true;
+			seedWorkflowListEntry(true);
+			mockCurrentRoute.value = {
+				name: VIEWS.EXECUTION_DEBUG,
+				params: { workflowId: 'other-workflow', executionId: '2' },
+			};
+			const collaborationStore = mockedStore(useCollaborationStore);
+			const workflowStore = mockedStore(useWorkflowsStore);
+
+			await executionDebugging.applyExecutionData('2');
+
+			expect(collaborationStore.ensureWriteLockState).not.toHaveBeenCalled();
+			expect(workflowStore.getExecution).not.toHaveBeenCalled();
+			expect(toast.showToast).not.toHaveBeenCalled();
+			expect(mockRouterReplace).not.toHaveBeenCalled();
+			expect(mockRouterPush).not.toHaveBeenCalled();
+		});
+
+		it('aborts silently if route workflowId changes to another workflow while awaiting write-lock state', async () => {
+			const collaborationStore = mockedStore(useCollaborationStore);
+			collaborationStore.ensureWriteLockState.mockImplementationOnce(async () => {
+				mockCurrentRoute.value = {
+					name: VIEWS.EXECUTION_DEBUG,
+					params: { workflowId: 'other-workflow', executionId: '1' },
+				};
+				return { shouldBeReadOnly: true, isCurrentUserWriter: false };
+			});
+			const workflowStore = mockedStore(useWorkflowsStore);
+
+			await executionDebugging.applyExecutionData('1');
+
+			expect(collaborationStore.ensureWriteLockState).toHaveBeenCalledWith('test-workflow');
+			expect(workflowStore.getExecution).not.toHaveBeenCalled();
+			expect(toast.showToast).not.toHaveBeenCalled();
+			expect(mockRouterReplace).not.toHaveBeenCalled();
+			expect(mockRouterPush).not.toHaveBeenCalled();
+		});
+
+		it('ignores a superseded invocation after ABA navigation back to the same debug route', async () => {
+			const firstExecution = Promise.withResolvers<IExecutionResponse>();
+			const secondExecution = Promise.withResolvers<IExecutionResponse>();
+			const workflowStore = mockedStore(useWorkflowsStore);
+			workflowStore.getExecution
+				.mockReturnValueOnce(firstExecution.promise)
+				.mockReturnValueOnce(secondExecution.promise);
+			const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
+
+			const firstCall = executionDebugging.applyExecutionData('1');
+			await vi.waitFor(() => {
+				expect(workflowStore.getExecution).toHaveBeenCalledTimes(1);
+			});
+
+			const secondCall = executionDebugging.applyExecutionData('1');
+			await vi.waitFor(() => {
+				expect(workflowStore.getExecution).toHaveBeenCalledTimes(2);
+			});
+
+			firstExecution.resolve(mockExecution);
+			await firstCall;
+
+			expect(setWorkflowExecutionData).not.toHaveBeenCalled();
+			expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
+			expect(toast.showToast).not.toHaveBeenCalled();
+
+			secondExecution.resolve(mockExecution);
+			await secondCall;
+
+			expect(setWorkflowExecutionData).toHaveBeenCalledTimes(1);
+			expect(mockWorkflowDocumentStore.pinNodeData).toHaveBeenCalledTimes(1);
+			expect(toast.showToast).toHaveBeenCalledTimes(1);
+			expect(mockRouterReplace).not.toHaveBeenCalled();
+			expect(mockRouterPush).not.toHaveBeenCalled();
+		});
+
+		it('does not let a canceled confirmation from a superseded invocation redirect away from the active debug session', async () => {
+			const firstConfirm = Promise.withResolvers<string>();
+			mockWorkflowDocumentStore.pinnedDataByNodeName = {
+				TriggerNode: [{ json: { existing: true } }],
+			};
+			mockConfirm.mockReturnValueOnce(firstConfirm.promise).mockResolvedValueOnce(MODAL_CONFIRM);
+
+			const firstCall = executionDebugging.applyExecutionData('1');
+			await vi.waitFor(() => {
+				expect(mockConfirm).toHaveBeenCalledTimes(1);
+			});
+
+			const secondCall = executionDebugging.applyExecutionData('1');
+			await secondCall;
+
+			expect(mockConfirm).toHaveBeenCalledTimes(2);
+			expect(mockWorkflowDocumentStore.pinNodeData).toHaveBeenCalledTimes(1);
+
+			firstConfirm.resolve('cancel');
+			await firstCall;
+
+			expect(mockRouterPush).not.toHaveBeenCalled();
+			expect(mockRouterReplace).not.toHaveBeenCalled();
+			expect(mockWorkflowDocumentStore.pinNodeData).toHaveBeenCalledTimes(1);
+		});
+
 		it('falls back to workflow list scopes when document store scopes are empty', () => {
 			mockWorkflowDocumentStore.scopes = [];
 			seedWorkflowListEntry(false);

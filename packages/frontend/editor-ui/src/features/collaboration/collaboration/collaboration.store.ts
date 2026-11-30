@@ -206,7 +206,9 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 				hasKnownWriteLockState = true;
 			}
 			if (writeLock && !currentWriterLock.value) {
+				lockStatePollingSuspended = false;
 				currentWriterLock.value = writeLock;
+				syncWriteLockTimers(workflowId);
 			}
 			// Prefer live state if a push event populated the lock while the fetch was in flight.
 			if (currentWriterLock.value) {
@@ -305,9 +307,19 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 			return;
 		}
 
+		const generation = initializeGeneration;
 		const writeLock = await fetchWriteLockState(workflowId);
+		if (initializeGeneration !== generation || collaboratingWorkflowId.value !== workflowId) {
+			return;
+		}
 
-		// If lock is gone on backend but still exists in frontend, clear it
+		if (writeLock === undefined) {
+			// Mark lock state unknown so edit guards re-verify and fail closed instead of
+			// trusting the cleared lock after a failed poll.
+			hasKnownWriteLockState = false;
+		}
+
+		// If lock is gone on backend (or poll failed) but still exists in frontend, clear it
 		if (!writeLock && currentWriterLock.value) {
 			currentWriterLock.value = null;
 			stopLockStatePolling();
@@ -324,6 +336,16 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 			LOCK_STATE_POLL_INTERVAL,
 		);
 	};
+
+	function syncWriteLockTimers(workflowId: string) {
+		if (isCurrentTabWriter.value) {
+			startWriteLockHeartbeat();
+			stopLockStatePolling();
+		} else {
+			stopWriteLockHeartbeat();
+			startLockStatePolling(workflowId);
+		}
+	}
 
 	addBeforeUnloadHandler(() => {
 		// Notify that workflow is closed straight away
@@ -523,14 +545,7 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 
 		if (writeLock) {
 			currentWriterLock.value = writeLock;
-
-			// If current tab holds the lock, restart the heartbeat
-			if (isCurrentTabWriter.value) {
-				startWriteLockHeartbeat();
-			} else {
-				// If someone else has the lock, start polling
-				startLockStatePolling(workflowId);
-			}
+			syncWriteLockTimers(workflowId);
 		}
 
 		pushStoreEventListenerRemovalFn.value = pushStore.addEventListener((event) => {

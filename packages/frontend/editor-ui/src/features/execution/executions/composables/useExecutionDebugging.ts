@@ -93,17 +93,33 @@ export const useExecutionDebugging = () => {
 		return undefined;
 	};
 
-	const isStillOnTargetDebugRoute = (targetWorkflowId: string, executionId: string): boolean => {
-		if (!targetWorkflowId || workflowDocumentStore.value.workflowId !== targetWorkflowId) {
+	let applyExecutionInvocationId = 0;
+
+	const isStillOnTargetDebugRoute = (
+		targetWorkflowId: string,
+		executionId: string,
+		invocationId: number,
+	): boolean => {
+		if (
+			invocationId !== applyExecutionInvocationId ||
+			!targetWorkflowId ||
+			workflowDocumentStore.value.workflowId !== targetWorkflowId
+		) {
 			return false;
 		}
 		const currentRoute = router.currentRoute?.value;
-		if (
-			currentRoute &&
-			(currentRoute.name !== VIEWS.EXECUTION_DEBUG ||
-				currentRoute.params?.executionId !== executionId)
-		) {
-			return false;
+		if (currentRoute) {
+			const rawRouteWorkflowId = currentRoute.params?.workflowId;
+			const routeWorkflowId = Array.isArray(rawRouteWorkflowId)
+				? rawRouteWorkflowId[0]
+				: rawRouteWorkflowId;
+			if (
+				currentRoute.name !== VIEWS.EXECUTION_DEBUG ||
+				currentRoute.params?.executionId !== executionId ||
+				(routeWorkflowId !== undefined && routeWorkflowId !== targetWorkflowId)
+			) {
+				return false;
+			}
 		}
 		return true;
 	};
@@ -111,8 +127,9 @@ export const useExecutionDebugging = () => {
 	const redirectIfNotEditable = async (
 		executionId: string,
 		targetWorkflowId: string,
+		invocationId: number,
 	): Promise<boolean> => {
-		if (!isStillOnTargetDebugRoute(targetWorkflowId, executionId)) {
+		if (!isStillOnTargetDebugRoute(targetWorkflowId, executionId, invocationId)) {
 			return true;
 		}
 
@@ -120,8 +137,9 @@ export const useExecutionDebugging = () => {
 		if (!notEditableReason) {
 			const collaborationLockState =
 				await collaborationStore.ensureWriteLockState(targetWorkflowId);
-			// Re-check after awaiting: navigation may have swapped the active workflow or left debug view.
-			if (!isStillOnTargetDebugRoute(targetWorkflowId, executionId)) {
+			// Re-check after awaiting: navigation may have swapped the active workflow,
+			// left debug view, or superseded this invocation.
+			if (!isStillOnTargetDebugRoute(targetWorkflowId, executionId, invocationId)) {
 				return true;
 			}
 			notEditableReason = getNotEditableReason(targetWorkflowId, collaborationLockState);
@@ -146,13 +164,14 @@ export const useExecutionDebugging = () => {
 	};
 
 	const applyExecutionData = async (executionId: string): Promise<void> => {
+		const invocationId = ++applyExecutionInvocationId;
 		const targetWorkflowId = workflowDocumentStore.value.workflowId;
-		if (await redirectIfNotEditable(executionId, targetWorkflowId)) {
+		if (await redirectIfNotEditable(executionId, targetWorkflowId, invocationId)) {
 			return;
 		}
 
 		let execution = await workflowsStore.getExecution(executionId);
-		if (!isStillOnTargetDebugRoute(targetWorkflowId, executionId)) {
+		if (!isStillOnTargetDebugRoute(targetWorkflowId, executionId, invocationId)) {
 			return;
 		}
 
@@ -185,7 +204,7 @@ export const useExecutionDebugging = () => {
 			}
 		}
 
-		if (await redirectIfNotEditable(executionId, targetWorkflowId)) {
+		if (await redirectIfNotEditable(executionId, targetWorkflowId, invocationId)) {
 			return;
 		}
 
@@ -232,7 +251,7 @@ export const useExecutionDebugging = () => {
 				},
 			);
 
-			if (!isStillOnTargetDebugRoute(targetWorkflowId, executionId)) {
+			if (!isStillOnTargetDebugRoute(targetWorkflowId, executionId, invocationId)) {
 				return;
 			}
 
@@ -244,7 +263,7 @@ export const useExecutionDebugging = () => {
 				return;
 			}
 
-			if (await redirectIfNotEditable(executionId, targetWorkflowId)) {
+			if (await redirectIfNotEditable(executionId, targetWorkflowId, invocationId)) {
 				return;
 			}
 		}
@@ -261,7 +280,7 @@ export const useExecutionDebugging = () => {
 		);
 		if (simulatedPinnableNodes.length > 0) {
 			const adopted = await aiSimulatedDataGuard.confirmAdoption();
-			if (await redirectIfNotEditable(executionId, targetWorkflowId)) {
+			if (await redirectIfNotEditable(executionId, targetWorkflowId, invocationId)) {
 				return;
 			}
 			if (!adopted) {

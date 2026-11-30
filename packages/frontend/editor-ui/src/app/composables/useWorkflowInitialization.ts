@@ -209,6 +209,13 @@ export function useWorkflowInitialization(
 		return true;
 	}
 
+	let debugRouteInvocationId = 0;
+
+	function getRouteWorkflowId(): string | undefined {
+		const rawWorkflowId = route.params.workflowId;
+		return Array.isArray(rawWorkflowId) ? rawWorkflowId[0] : rawWorkflowId;
+	}
+
 	/**
 	 * Handle debug mode route (VIEWS.EXECUTION_DEBUG)
 	 * Loads execution data for debugging
@@ -216,20 +223,34 @@ export function useWorkflowInitialization(
 	async function handleDebugModeRoute() {
 		if (!isDebugRoute.value || !currentWorkflowDocumentStore.value) return;
 
-		const targetWorkflowId = currentWorkflowDocumentStore.value.workflowId;
+		const targetWorkflowId = workflowId.value;
+		const routeWorkflowId = getRouteWorkflowId();
+		if (
+			!targetWorkflowId ||
+			currentWorkflowDocumentStore.value.workflowId !== targetWorkflowId ||
+			(routeWorkflowId !== undefined && routeWorkflowId !== targetWorkflowId)
+		) {
+			return;
+		}
+
+		const invocationId = ++debugRouteInvocationId;
 		const executionStateStore = useWorkflowExecutionStateStore(
-			createWorkflowDocumentId(workflowId.value),
+			createWorkflowDocumentId(targetWorkflowId),
 		);
 		if (!executionStateStore.isInDebugMode) {
 			const executionId = route.params.executionId;
 			if (typeof executionId === 'string') {
 				await applyExecutionData(executionId);
 				// applyExecutionData redirects back to preview when editing is blocked,
-				// or aborts if navigation swapped the active workflow while awaiting.
+				// or aborts if navigation swapped the active workflow or superseded this call.
+				const currentRouteWorkflowId = getRouteWorkflowId();
 				if (
+					invocationId !== debugRouteInvocationId ||
 					route.name !== VIEWS.EXECUTION_DEBUG ||
 					route.params.executionId !== executionId ||
-					currentWorkflowDocumentStore.value?.workflowId !== targetWorkflowId
+					workflowId.value !== targetWorkflowId ||
+					currentWorkflowDocumentStore.value?.workflowId !== targetWorkflowId ||
+					(currentRouteWorkflowId !== undefined && currentRouteWorkflowId !== targetWorkflowId)
 				) {
 					return;
 				}
