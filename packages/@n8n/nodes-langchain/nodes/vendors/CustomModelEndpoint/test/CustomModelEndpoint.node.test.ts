@@ -651,6 +651,69 @@ describe('CustomModelEndpoint', () => {
 			expect(accumulateTokenUsage).toHaveBeenCalledWith(expect.anything(), 11, 7);
 		});
 
+		it('sends each item its own Input and pairs each answer with its own item', async () => {
+			const ctx = contextWith(RESPONSES, 3);
+			const forItem = vi.mocked(ctx.getNodeParameter).getMockImplementation() as (
+				name: string,
+				itemIndex: number,
+				fallback: unknown,
+			) => unknown;
+			ctx.getNodeParameter = vi
+				.fn()
+				.mockImplementation((name: string, itemIndex: number, fallback: unknown) =>
+					name === 'input' ? `prompt ${itemIndex}` : forItem(name, itemIndex, fallback),
+				);
+
+			const items = (await new CustomModelEndpoint().execute.call(ctx))[0];
+
+			expect(responsesPost.mock.calls.map((call) => call[1].body.input)).toEqual([
+				'prompt 0',
+				'prompt 1',
+				'prompt 2',
+			]);
+			expect(items.map((item) => item.pairedItem)).toEqual([{ item: 0 }, { item: 1 }, { item: 2 }]);
+		});
+
+		it('names the item the gateway failed on', async () => {
+			responsesPost
+				.mockResolvedValueOnce(responsesAnswer())
+				.mockResolvedValueOnce({ object: 'response' });
+
+			const failure = await new CustomModelEndpoint().execute
+				.call(contextWith(RESPONSES, 3))
+				.catch((error: NodeOperationError) => error);
+
+			expect(failure).toMatchObject({
+				message: 'The gateway did not answer with a response',
+				context: { itemIndex: 1 },
+			});
+		});
+
+		it('leaves the calls out of the item when the model made none', async () => {
+			const [item] = await run(RESPONSES);
+
+			expect(item.json).not.toHaveProperty('toolCalls');
+		});
+
+		it('leaves the reasoning summary out when the user chose none', async () => {
+			await run(RESPONSES);
+
+			expect(sentResponsesBody()).not.toHaveProperty('reasoning');
+		});
+
+		it('names the Instructions field when it holds an object', async () => {
+			await expect(run({ ...RESPONSES, instructions: { tone: 'brief' } })).rejects.toThrow(
+				'The "Instructions" field needs text',
+			);
+		});
+
+		it('refuses an Input list that mixes text with an object', async () => {
+			await expect(run({ ...RESPONSES, input: ['Summarise this:', { a: 1 }] })).rejects.toThrow(
+				'The "Input" field needs text',
+			);
+			expect(responsesPost).not.toHaveBeenCalled();
+		});
+
 		it('merges Extra Body into the Responses request', async () => {
 			await run({ ...RESPONSES, extraBody: '{"tools":[]}' });
 
@@ -882,6 +945,27 @@ describe('CustomModelEndpoint, through the real transport', () => {
 			{ object: 'response', output: [{ type: 'message', content: null }] },
 		],
 		['an output item that is not an object', { object: 'response', output: [null] }],
+		[
+			'one readable output item and one that is not',
+			{
+				object: 'response',
+				output: [{ type: 'message', content: [{ type: 'output_text', text: 'hi' }] }, null],
+			},
+		],
+		[
+			'one readable content part and one that is not',
+			{
+				object: 'response',
+				output: [{ type: 'message', content: [{ type: 'output_text', text: 'hi' }, null] }],
+			},
+		],
+		[
+			'a text part whose text is not text',
+			{
+				object: 'response',
+				output: [{ type: 'message', content: [{ type: 'output_text', text: { value: 'hi' } }] }],
+			},
+		],
 		[
 			'a content part that is not an object',
 			{ object: 'response', output: [{ type: 'message', content: [null] }] },

@@ -106,15 +106,24 @@ function failOnStatedFailure(ctx: IExecuteFunctions, itemIndex: number, answer: 
 	);
 }
 
-/** What the node can read: a list of output items, each one an object, and readable message content. */
-function isResponse(value: unknown): value is OpenAiResponse {
-	if (!isRecord(value) || !Array.isArray(value.output)) return false;
+/** Only a text part is read, so only a text part has to carry text. */
+function isReadablePart(part: unknown): boolean {
+	if (!isRecord(part)) return false;
 
-	return value.output.every(
-		(item) =>
-			isRecord(item) &&
-			(item.type !== 'message' || (Array.isArray(item.content) && item.content.every(isRecord))),
-	);
+	return part.type !== 'output_text' || typeof part.text === 'string';
+}
+
+/** A call rides as an item of its own and is passed on whole; a message is read. */
+function isReadableItem(item: unknown): boolean {
+	if (!isRecord(item)) return false;
+	if (item.type !== 'message') return true;
+
+	return Array.isArray(item.content) && item.content.every(isReadablePart);
+}
+
+/** What the node can read: a list of output items, every one of them readable. */
+function isResponse(value: unknown): value is OpenAiResponse {
+	return isRecord(value) && Array.isArray(value.output) && value.output.every(isReadableItem);
 }
 
 /** The client joins this itself, but only for a body that states `object: "response"`. */
