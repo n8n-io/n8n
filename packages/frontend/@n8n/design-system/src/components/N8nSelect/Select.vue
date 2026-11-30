@@ -102,21 +102,50 @@ const syncControlAriaAttributes = () => {
 	}
 };
 
-const getOptionElement = (option: unknown): Node | null => {
-	if (typeof option === 'object' && option !== null && '$el' in option) {
-		return option.$el instanceof Node ? option.$el : null;
+interface ElOptionInstance {
+	$el?: unknown;
+	visible?: unknown;
+	disabled?: unknown;
+	created?: unknown;
+	hover?: unknown;
+	states?: { groupDisabled?: unknown };
+}
+
+const isOptionInstance = (option: unknown): option is ElOptionInstance =>
+	typeof option === 'object' && option !== null;
+
+const getOptionElement = (option: unknown): Node | null =>
+	isOptionInstance(option) && option.$el instanceof Node ? option.$el : null;
+
+const isSelectableOption = (option: unknown): boolean =>
+	isOptionInstance(option) &&
+	Boolean(option.visible) &&
+	!option.disabled &&
+	!option.states?.groupDisabled;
+
+const findDefaultFirstOptionIndex = (entries: Array<[unknown, unknown]>): number => {
+	let firstSelectableIndex = -1;
+	for (let i = 0; i < entries.length; i++) {
+		const option = entries[i]?.[1];
+		if (!isSelectableOption(option)) continue;
+		if (isOptionInstance(option) && option.created) return i;
+		if (firstSelectableIndex === -1) firstSelectableIndex = i;
 	}
-	return null;
+	return firstSelectableIndex;
 };
 
 /**
  * Element Plus tracks options in a Map keyed by mount order because N8nOption
  * wraps ElOption instead of passing ElOption VNodes directly. Sync the Map to
  * the DOM order after filtering so default-first-option and arrow-key
- * navigation match the rendered list.
+ * navigation match the rendered list, and keep hoverIndex pointing to the
+ * intended option.
  */
 const syncOptionOrder = () => {
-	const options = innerSelect.value?.options;
+	const select = innerSelect.value;
+	if (!select) return;
+
+	const { options } = select;
 	if (!(options instanceof Map) || options.size <= 1) return;
 
 	const entries = Array.from(options.entries());
@@ -135,6 +164,12 @@ const syncOptionOrder = () => {
 	}
 	if (inOrder) return;
 
+	const hoveredOption =
+		select.hoverIndex >= 0
+			? (entries.find(([, option]) => option === select.hoverOption)?.[1] ??
+				entries[select.hoverIndex]?.[1])
+			: undefined;
+
 	entries.sort(([, a], [, b]) => {
 		const aEl = getOptionElement(a);
 		const bEl = getOptionElement(b);
@@ -145,6 +180,20 @@ const syncOptionOrder = () => {
 	options.clear();
 	for (const [key, option] of entries) {
 		options.set(key, option);
+	}
+
+	if (select.hoverIndex >= 0) {
+		const nextHoverIndex = props.defaultFirstOption
+			? findDefaultFirstOptionIndex(entries)
+			: entries.findIndex(([, option]) => option === hoveredOption);
+		const nextHoveredOption = nextHoverIndex >= 0 ? entries[nextHoverIndex]?.[1] : undefined;
+		select.hoverIndex = nextHoverIndex;
+		select.hoverOption = nextHoveredOption ?? {};
+		for (const [, option] of entries) {
+			if (isOptionInstance(option)) {
+				option.hover = option === nextHoveredOption;
+			}
+		}
 	}
 };
 
