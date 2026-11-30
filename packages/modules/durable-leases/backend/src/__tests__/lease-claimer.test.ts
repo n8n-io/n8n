@@ -811,7 +811,9 @@ describe('LeaseClaimer', () => {
 		it('starts no read while an abandoned read is pending and reads again once it settles', async () => {
 			await claimHeld(['a']);
 			nowMs = 100;
-			let finishAbandoned!: (rows: Array<{ key: string; fencingToken: number }>) => void;
+			let finishAbandoned!: (
+				rows: Array<{ key: string; fencingToken: number; revoked: boolean }>,
+			) => void;
 			leases.fetchHeldKeysAndTokens.mockImplementationOnce(
 				async () => await new Promise((resolve) => (finishAbandoned = resolve)),
 			);
@@ -827,7 +829,7 @@ describe('LeaseClaimer', () => {
 				expect.objectContaining({ kind: 'test-kind', sessionId: 'session-1' }),
 			);
 
-			finishAbandoned([{ key: 'a', fencingToken: 11 }]);
+			finishAbandoned([{ key: 'a', fencingToken: 11, revoked: false }]);
 			await vi.advanceTimersByTimeAsync(0);
 			await beat();
 

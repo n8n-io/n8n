@@ -32,6 +32,7 @@ export interface ClaimableFilter {
 	claimingSessionId: string;
 	maxFailedStartAttempts: number | null;
 	excludedKeys: readonly string[];
+	handoverSeconds: number;
 }
 
 export interface ClaimableLease {
@@ -57,6 +58,7 @@ export interface LeaseHolderFence {
 export interface HeldLeaseToken {
 	key: string;
 	fencingToken: number;
+	revoked: boolean;
 }
 
 export interface DesiredLease {
@@ -280,11 +282,15 @@ export class LeaseRepository {
 		const rows = await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(Lease, 'l')
-			.select(['l.key', 'l.fencingToken'])
+			.select(['l.key', 'l.fencingToken', 'l.revokedAt'])
 			.where('l.leaseKind = :leaseKind', { leaseKind })
 			.andWhere('l.leaseSessionId = :leaseSessionId', { leaseSessionId })
 			.getMany();
-		return rows.map((row) => ({ key: row.key, fencingToken: row.fencingToken }));
+		return rows.map((row) => ({
+			key: row.key,
+			fencingToken: row.fencingToken,
+			revoked: row.revokedAt !== null,
+		}));
 	}
 
 	/** Returns up to `limit` keys of the kind in ascending order, starting after `afterKey`. */
@@ -551,11 +557,16 @@ export class LeaseRepository {
 		if (filter.maxFailedStartAttempts !== null) {
 			assertNonNegativeSafeInteger(filter.maxFailedStartAttempts, 'maxFailedStartAttempts');
 		}
+		assertNonNegativeSafeInteger(filter.handoverSeconds, 'handoverSeconds');
+		const handoverDeadline = dbStatementStartPlusMsLiteral(
+			this.isPostgres,
+			-filter.handoverSeconds * 1000,
+		);
 		query
 			.where('l.leaseKind = :claimKind', { claimKind: filter.leaseKind })
 			.andWhere('l.removedAt IS NULL')
 			.andWhere(
-				`(l.leaseSessionId IS NULL OR (l.leaseSessionId <> :claimingSessionId AND NOT EXISTS ${this.sessionAliveSubquery(query, 'l.leaseSessionId')}))`,
+				`(l.leaseSessionId IS NULL OR (l.leaseSessionId <> :claimingSessionId AND (NOT EXISTS ${this.sessionAliveSubquery(query, 'l.leaseSessionId')} OR (l.revokedAt IS NOT NULL AND l.revokedAt <= ${handoverDeadline}))))`,
 				{ claimingSessionId: filter.claimingSessionId },
 			)
 			.andWhere(
