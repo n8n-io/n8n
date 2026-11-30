@@ -384,7 +384,7 @@ describe('NodeErrorView.vue', () => {
 				context: {},
 			}) as NodeError;
 
-		it('opens the upgrade modal from the Upgrade button for users who can upgrade', async () => {
+		it('opens the upgrade modal from the Upgrade button for the instance owner', async () => {
 			mockedStore(useAiGatewayStore).canUpgrade = true;
 			const uiStore = mockedStore(useUIStore);
 
@@ -405,17 +405,17 @@ describe('NodeErrorView.vue', () => {
 			});
 		});
 
-		it('hides the Upgrade button for users who cannot upgrade', () => {
+		it('opens the contact-admin modal from the Upgrade button for users who cannot upgrade', async () => {
 			mockedStore(useAiGatewayStore).canUpgrade = false;
+			const uiStore = mockedStore(useUIStore);
 
-			const { getByTestId, queryByTestId } = renderComponent({
-				props: { error: gatewayLimitError() },
+			const { getByTestId } = renderComponent({ props: { error: gatewayLimitError() } });
+			await userEvent.click(getByTestId('node-error-view-ai-gateway-upgrade-button'));
+
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
+				data: { variant: 'member' },
 			});
-
-			expect(getByTestId('node-error-description')).toHaveTextContent(
-				'Use your own credential, or ask your instance owner to upgrade.',
-			);
-			expect(queryByTestId('node-error-view-ai-gateway-upgrade-button')).not.toBeInTheDocument();
 		});
 
 		it('hides the Upgrade button for other errors', () => {

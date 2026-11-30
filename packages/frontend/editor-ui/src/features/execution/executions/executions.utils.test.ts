@@ -71,12 +71,6 @@ vi.mock('@n8n/i18n', () => ({
 	},
 }));
 
-const usersStore = vi.hoisted(() => ({ isInstanceOwner: false }));
-
-vi.mock('@n8n/stores/users.store', () => ({
-	useUsersStore: () => usersStore,
-}));
-
 const openUpgradeMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/app/composables/useAiGatewayTopUp', () => ({
@@ -550,9 +544,7 @@ describe('getExecutionErrorToastConfiguration', () => {
 			node: { name: 'OpenAI Chat Model' },
 		});
 
-		it('links to the upgrade modal for users who can upgrade', async () => {
-			usersStore.isInstanceOwner = true;
-
+		it('links to the upgrade modal', async () => {
 			const { title, message } = getExecutionErrorToastConfiguration({ error: gatewayLimitError });
 			render({ render: () => message });
 
@@ -562,17 +554,6 @@ describe('getExecutionErrorToastConfiguration', () => {
 
 			await userEvent.click(screen.getByText('Upgrade'));
 			await vi.waitFor(() => expect(openUpgradeMock).toHaveBeenCalledWith('requestLimit'));
-		});
-
-		it('asks users who cannot upgrade to contact the owner', () => {
-			usersStore.isInstanceOwner = false;
-
-			const result = getExecutionErrorToastConfiguration({ error: gatewayLimitError });
-
-			expect(result).toEqual({
-				title: 'aiGateway.requestLimit.toast.title',
-				message: 'aiGateway.requestLimit.toast.message.member',
-			});
 		});
 	});
 });

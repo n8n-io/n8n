@@ -30,7 +30,6 @@ import type { ChatRequest } from '@/features/ai/assistant/assistant.types';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useAIAssistantHelpers } from '@/features/ai/assistant/composables/useAIAssistantHelpers';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
-import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { isGatewayTrialRequestCostLimitError } from '@/features/ai/gateway/gatewayErrors';
 import {
 	N8nInlineAskAssistantButton,
@@ -63,7 +62,6 @@ const rootStore = useRootStore();
 const assistantStore = useAssistantStore();
 const chatPanelStore = useChatPanelStore();
 const uiStore = useUIStore();
-const aiGatewayStore = useAiGatewayStore();
 const { openUpgrade: openAiGatewayUpgrade } = useAiGatewayTopUp();
 
 const executionId = computed(() => workflowExecutionStateStore.value.activeExecution?.id);
@@ -218,11 +216,7 @@ function prepareDescription(description: string): string {
 
 function getErrorDescription(): string {
 	if (isAiGatewayRequestLimitError.value) {
-		return i18n.baseText(
-			aiGatewayStore.canUpgrade
-				? 'aiGateway.requestLimit.toast.message'
-				: 'aiGateway.requestLimit.toast.message.member',
-		);
+		return i18n.baseText('aiGateway.requestLimit.toast.message');
 	}
 
 	if (props.error.context?.descriptionKey) {
@@ -536,7 +530,7 @@ async function onInstanceAiHandoffClick() {
 					@click="onOpenErrorNodeDetailClick"
 				/>
 			</div>
-			<div v-if="isAiGatewayRequestLimitError && aiGatewayStore.canUpgrade">
+			<div v-if="isAiGatewayRequestLimitError">
 				<N8nButton
 					variant="outline"
 					:label="i18n.baseText('generic.upgrade')"

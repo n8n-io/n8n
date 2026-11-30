@@ -46,7 +46,6 @@ import { i18n } from '@n8n/i18n';
 import { h, type FunctionalComponent } from 'vue';
 import NodeExecutionErrorMessage from '@/app/components/NodeExecutionErrorMessage.vue';
 import { isGatewayTrialRequestCostLimitError } from '@/features/ai/gateway/gatewayErrors';
-import { useUsersStore } from '@n8n/stores/users.store';
 import { N8nLink } from '@n8n/design-system';
 import { parse } from 'flatted';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -392,14 +391,8 @@ export function getExecutionErrorToastConfiguration({
 	}
 
 	if (isGatewayTrialRequestCostLimitError(error)) {
-		const title = i18n.baseText('aiGateway.requestLimit.toast.title');
-		// Same rule as `useAiGatewayStore().canUpgrade`. The store import creates a module cycle here.
-		if (!useUsersStore().isInstanceOwner) {
-			return { title, message: i18n.baseText('aiGateway.requestLimit.toast.message.member') };
-		}
-
 		return {
-			title,
+			title: i18n.baseText('aiGateway.requestLimit.toast.title'),
 			message: h(GatewayRequestLimitMessage, {
 				message: i18n.baseText('aiGateway.requestLimit.toast.message'),
 			}),
