@@ -23,4 +23,16 @@ describe('leaseDataHash', () => {
 		expect(leaseDataHash({ a: 1 })).not.toBe(leaseDataHash({ a: 2 }));
 		expect(leaseDataHash({ a: 1 })).not.toBe(leaseDataHash({ b: 1 }));
 	});
+
+	it('gives a different hash for data that differs only in a date', () => {
+		expect(leaseDataHash({ at: new Date('2026-01-01T00:00:00.000Z') })).not.toBe(
+			leaseDataHash({ at: new Date('2026-01-02T00:00:00.000Z') }),
+		);
+	});
+
+	it('hashes a date like its ISO string', () => {
+		expect(leaseDataHash({ at: new Date('2026-01-01T00:00:00.000Z') })).toBe(
+			leaseDataHash({ at: '2026-01-01T00:00:00.000Z' }),
+		);
+	});
 });

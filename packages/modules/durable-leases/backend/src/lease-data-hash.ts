@@ -14,6 +14,6 @@ function canonical(value: unknown): unknown {
 
 export function leaseDataHash(data: Record<string, unknown>): string {
 	return createHash('sha256')
-		.update(JSON.stringify(canonical(data)))
+		.update(JSON.stringify(canonical(JSON.parse(JSON.stringify(data)))))
 		.digest('hex');
 }
