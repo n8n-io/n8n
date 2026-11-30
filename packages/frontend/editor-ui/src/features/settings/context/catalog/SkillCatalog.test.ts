@@ -105,26 +105,21 @@ describe('SkillCatalog', () => {
 			}),
 		);
 	});
-	it.each(['n8n-io/skills', 'N8N-IO/Skills'])(
-		'matches an installed folder from %s and shows its scope',
-		(repository) => {
-			const entry = SKILL_CATALOG[0];
-			const view = renderCatalog({
-				props: {
-					sources: [
-						mock<SkillSourceListItem>({
-							projectId: null,
-							skills: [
-								{ id: 'renamed-skill', webUrl: entry.url.replace('n8n-io/skills', repository) },
-							],
-						}),
-					],
-				},
-			});
-			expect(
-				within(view.getByTestId(`skill-catalog-${entry.id}`)).getByText('Added to Global'),
-			).toBeVisible();
-			expect(view.getAllByTestId('skill-catalog-installed')).toHaveLength(1);
-		},
-	);
+	it('shows the visible scope of an installed catalog entry', () => {
+		const entry = SKILL_CATALOG[0];
+		const view = renderCatalog({
+			props: {
+				sources: [
+					mock<SkillSourceListItem>({
+						projectId: null,
+						catalogSkills: [{ id: 'saved-skill', catalogSkillId: entry.id }],
+					}),
+				],
+			},
+		});
+		expect(
+			within(view.getByTestId(`skill-catalog-${entry.id}`)).getByText('Added to Global'),
+		).toBeVisible();
+		expect(view.getAllByTestId('skill-catalog-installed')).toHaveLength(1);
+	});
 });

@@ -225,10 +225,17 @@ watch(
 		repositorySearch.value = props.preset?.url ?? '';
 		resetRepositories();
 		reviewed.value = false;
-		if (scope.value) {
-			void loadCredentialTypes();
-			void loadCredentials();
-		}
+	},
+	{ immediate: true },
+);
+
+watch(
+	() =>
+		props.open && (!props.preset || showCredential.value || !!credentialId.value) && scope.value,
+	(target, previous) => {
+		if (!target) return;
+		if (!previous) void loadCredentialTypes();
+		void loadCredentials();
 	},
 	{ immediate: true },
 );
@@ -475,7 +482,6 @@ function onScopeChange(value: string) {
 	// The credential and the repository stay when the new scope can use them.
 	scope.value = value;
 	createdCredential.value = null;
-	void loadCredentials();
 }
 
 const credentialModalOpen = computed(
@@ -592,7 +598,7 @@ const duplicateError = computed(() => {
 });
 
 const canGoNext = computed(
-	() => !!sourceUrl.value && !!scope.value && !discovering.value && !isBlocked.value,
+	() => !!sourceUrl.value && !!selectedScope.value && !discovering.value && !isBlocked.value,
 );
 
 // The picked skills that the review shows as needing review. A tick covers only these.
@@ -613,7 +619,8 @@ watch(needsReview, (needed) => {
 });
 
 const canImport = computed(
-	() => selected.value.length > 0 && (!needsReview.value || reviewed.value),
+	() =>
+		!!selectedScope.value && selected.value.length > 0 && (!needsReview.value || reviewed.value),
 );
 
 async function onNext() {

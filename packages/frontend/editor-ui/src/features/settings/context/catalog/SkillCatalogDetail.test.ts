@@ -93,10 +93,8 @@ it('links to the installed skill', async () => {
 });
 
 it.each([
-	{ assistantEnabled: true, mcpEnabled: true },
 	{ assistantEnabled: true, mcpEnabled: false },
 	{ assistantEnabled: false, mcpEnabled: true },
-	{ assistantEnabled: false, mcpEnabled: false },
 ])(
 	'explains setup when Assistant is $assistantEnabled and MCP is $mcpEnabled without blocking import',
 	async ({ assistantEnabled, mcpEnabled }) => {

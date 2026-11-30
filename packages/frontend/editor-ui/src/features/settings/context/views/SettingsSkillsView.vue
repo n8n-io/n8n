@@ -219,8 +219,9 @@ const viewTabs = computed(() => [
 	{ value: 'discover', label: i18n.baseText('settings.context.skills.catalog.discover') },
 ]);
 
-function onViewChange(view: string) {
-	void router.push({ query: { ...route.query, view, catalogSkill: undefined } });
+async function onViewChange(view: string) {
+	if (view === activeView.value) return;
+	await router.push({ query: { skillsFrom: route.query.skillsFrom, view } });
 }
 
 function onCatalogSelect(entry: SkillCatalogEntry) {
@@ -729,7 +730,7 @@ function failedNames(failed: FailedSkill[]): string {
 async function onSourceConnected({ response, sourceLabel, scopeLabel }: SkillSourceConnected) {
 	const failed = response.failed.length > 0 ? failedNames(response.failed) : '';
 	if (response.imported.length > 0) {
-		onViewChange('installed');
+		await onViewChange('installed');
 		showMessage({
 			title: i18n.baseText('settings.context.skills.connect.success', {
 				interpolate: {
@@ -1121,7 +1122,9 @@ async function onSourceCredentialReplaced() {
 async function loadSources() {
 	if (!skillSyncEnabled.value) return;
 	try {
-		const sources = await skillsStore.fetchSources();
+		const sources = await skillsStore.fetchSources(
+			activeView.value === 'discover' ? { includeCatalogSkills: true } : undefined,
+		);
 		if (!sources) return;
 		// Forget folds of sources that are gone, so the list stays within what the API accepts.
 		const known = new Set(sources.map(({ id }) => id));
@@ -1215,7 +1218,7 @@ async function onSourceMoved(sourceId: string) {
 
 async function onOpenSource(sourceId: string) {
 	connectOpen.value = false;
-	onViewChange('installed');
+	await onViewChange('installed');
 	search.value = '';
 	filters.value = { ...NO_FILTERS };
 	collapsedSourceIds.value = collapsedSourceIds.value.filter((id) => id !== sourceId);
@@ -1231,9 +1234,13 @@ async function goBack() {
 }
 
 // The flags can arrive after the page: with Skill Sync on, the list groups and the sources load.
-watch(skillSyncEnabled, async (enabled) => {
-	if (!enabled) filters.value = { ...filters.value, sourceIds: [] };
-	await Promise.all([load(), ...(enabled ? [loadSources()] : [])]);
+watch([skillSyncEnabled, activeView], async ([enabled, view], [wasEnabled]) => {
+	if (enabled !== wasEnabled) {
+		if (!enabled) filters.value = { ...filters.value, sourceIds: [] };
+		await Promise.all([load(), ...(enabled ? [loadSources()] : [])]);
+	} else if (enabled && view === 'discover') {
+		await loadSources();
+	}
 });
 
 onMounted(async () => {
@@ -1258,6 +1265,7 @@ onMounted(async () => {
 	}
 	// Deep links: one skill to open, or a new one to start. The skill may be on another
 	// page, so it is read by id rather than from the list.
+	if (route.query.catalogSkill || route.query.view === 'discover') return;
 	const { skillId, create, sourceId } = route.query;
 	if (typeof skillId === 'string') {
 		await openEditModal({ id: skillId });

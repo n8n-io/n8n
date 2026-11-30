@@ -201,48 +201,57 @@ describe('SkillSourceController', () => {
 		);
 	});
 
-	it('includes visible installed folders only for editor source lists', async () => {
-		const { data } = await discover(owner, { url: REPO, scope: 'instance' });
-		const result = await connect(owner, {
-			url: REPO,
-			scope: 'instance',
-			skillKeys: keysOf(data, ['docx']),
+	it('loads matching installed skills only when Discover requests badges', async () => {
+		const entry = SKILL_CATALOG[0];
+		github.push(entry.repository, {
+			...FILES,
+			[`${entry.location}/SKILL.md`]: skillMd('saved-name'),
 		});
-		github.push('acme/hidden', FILES);
-		const hiddenUrl = 'https://github.com/acme/hidden';
-		const hidden = await discover(owner, {
-			url: hiddenUrl,
+		const target = {
+			url: `https://github.com/${entry.repository.toUpperCase()}`,
 			scope: 'project',
-			projectId: otherTeam.id,
+		};
+		const { data: available } = await discover(member, { ...target, projectId: personal.id });
+		const result = await connect(member, {
+			...target,
+			projectId: personal.id,
+			skillKeys: keysOf(available, ['saved-name', 'docx']),
 		});
 		await connect(owner, {
-			url: hiddenUrl,
-			scope: 'project',
+			...target,
 			projectId: otherTeam.id,
-			skillKeys: keysOf(hidden.data, ['docx']),
+			skillKeys: keysOf(available, ['saved-name']),
 		});
-		const response = await member.get('/skill-sources').expect(200);
-		const sources = (response.body as Body<SkillSourceListItem[]>).data;
-		expect(sources).toHaveLength(1);
-		expect(sources[0].skills).toEqual([
-			{ id: result.data.imported[0].skillId, webUrl: `${REPO}/tree/main/skills/docx` },
-		]);
-		const installedSkills = vi.spyOn(Container.get(SkillSourceRepository), 'findInstalledSkills');
+		const unrelated = { url: REPO, scope: 'instance' };
+		const { data } = await discover(owner, unrelated);
+		await connect(owner, { ...unrelated, skillKeys: keysOf(data, ['pdf']) });
+		const lookup = vi.spyOn(Container.get(SkillSourceRepository), 'findInstalledSkills');
 		try {
-			const summaries = await Container.get(SkillSourceService).list(memberUser);
-			expect(summaries).toHaveLength(1);
-			expect(summaries[0]).toMatchObject({ id: sources[0].id, skillCount: 1 });
-			expect(summaries[0]).not.toHaveProperty('skills');
+			const list = async (includeCatalogSkills?: boolean) =>
+				(
+					(await member.get('/skill-sources').query({ includeCatalogSkills }).expect(200))
+						.body as Body<SkillSourceListItem[]>
+				).data;
+			expect((await list()).every((source) => !source.catalogSkills)).toBe(true);
+			expect(lookup).not.toHaveBeenCalled();
+
+			const sources = await list(true);
+			expect(lookup).toHaveBeenCalledExactlyOnceWith([result.data.sourceId]);
+			expect(sources.flatMap((source) => source.catalogSkills ?? [])).toEqual([
+				{
+					id: result.data.imported.find((item) => item.name === 'saved-name')?.skillId,
+					catalogSkillId: entry.id,
+				},
+			]);
+
 			postHog.getFeatureFlags.mockResolvedValue({
 				[SKILL_SYNC_FLAG]: true,
 				[RECOMMENDED_SKILLS_FLAG]: 'control',
 			});
-			const { body } = await member.get('/skill-sources').expect(200);
-			expect(body.data[0]).toMatchObject({ id: sources[0].id, skillCount: 1 });
-			expect(body.data[0]).not.toHaveProperty('skills');
-			expect(installedSkills).not.toHaveBeenCalled();
+			expect((await list(true)).every((source) => !source.catalogSkills)).toBe(true);
+			expect(lookup).toHaveBeenCalledTimes(1);
 		} finally {
-			installedSkills.mockRestore();
+			lookup.mockRestore();
 		}
 	});
 
@@ -1425,7 +1434,7 @@ describe('SkillSourceController', () => {
 			navigation_source: 'agent_picker_discover',
 			flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
 			add_entry_point: 'discover_detail',
-			catalog_skill_id: 'n8n-workflows',
+			catalog_skill_id: 'n8n-workflow-lifecycle-official',
 		};
 		const attributed = {
 			...attribution,

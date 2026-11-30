@@ -25,7 +25,7 @@ import {
 	type ArchiveLimits,
 	type RepositoryArchive,
 } from './github-archive';
-import { createPublicFolderCache, readRepositoryFolder } from './github-folder';
+import { readRepositoryFolder } from './github-folder';
 import {
 	GITHUB_HOST,
 	gitHubTreeUrl,
@@ -127,7 +127,6 @@ export class GitHubSkillSourceClient extends SkillSourceClient {
 	private readonly http: HttpRequestClient;
 
 	private readonly heads = new Map<string, Promise<string>>();
-	private readonly publicFolderCache = createPublicFolderCache();
 
 	private readonly catalogFiles = new LRUCache<string, string>({
 		maxSize: 4 * 1024 * 1024,
@@ -507,12 +506,6 @@ export class GitHubSkillSourceClient extends SkillSourceClient {
 						limit(Math.max(this.archiveLimits.maxTextFileBytes, 1024)),
 					),
 				async (file, blob) => await this.sendStream(fileTarget(file, blob), auth, deadline.signal),
-				auth
-					? undefined
-					: {
-							repository: `${owner}/${repository}`.toLowerCase(),
-							listings: this.publicFolderCache,
-						},
 			);
 		} finally {
 			clearTimeout(timer);

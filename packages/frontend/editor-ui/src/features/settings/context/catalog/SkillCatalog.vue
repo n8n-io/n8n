@@ -54,27 +54,20 @@ const selected = computed(() =>
 const { scopeDisplay } = useSkillScopeDisplay();
 const installations = computed(() =>
 	props.sources.flatMap((source) =>
-		(source.skills ?? []).map((skill) => ({
+		(source.catalogSkills ?? []).map((skill) => ({
 			...skill,
 			label: scopeDisplay({ ...source, scope: source.projectId ? 'project' : 'instance' }).label,
 		})),
 	),
 );
-function repositoryUrl(url: string) {
-	// Repository names ignore case, but branches and file paths do not.
-	const [protocol, separator, host, owner, repository, ...path] = url.split('/');
-	return [protocol, separator, host, owner?.toLowerCase(), repository?.toLowerCase(), ...path].join(
-		'/',
-	);
-}
 function installed(entry: SkillCatalogEntry) {
-	return installations.value.filter(
-		(skill) => repositoryUrl(skill.webUrl) === repositoryUrl(entry.url),
-	);
+	return installations.value.filter((skill) => skill.catalogSkillId === entry.id);
 }
 function openDetails(entry?: SkillCatalogEntry) {
 	openedFrom = search.value.trim() ? 'search' : 'browse';
-	void router.push({ query: { ...route.query, view: 'discover', catalogSkill: entry?.id } });
+	void router.push({
+		query: { skillsFrom: route.query.skillsFrom, view: 'discover', catalogSkill: entry?.id },
+	});
 }
 const i18n = useI18n();
 const search = ref('');

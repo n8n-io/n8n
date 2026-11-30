@@ -9,25 +9,22 @@ export const CATALOG_CATEGORIES = [
 ] as const;
 export type SkillCatalogCategory = (typeof CATALOG_CATEGORIES)[number];
 
-interface CatalogEntry<TextKey extends string> {
-	location: string;
-	id: string;
+interface CatalogEntry<Slug extends string, TextKey extends string> {
+	slug: Slug;
+	id?: string;
+	repository: string;
 	category: SkillCatalogCategory;
 	publisher: string;
 	isOfficial?: boolean;
-	url: string;
-	nameKey: TextKey;
-	descriptionKey: TextKey;
-	excerptKey: TextKey;
 	requirementsKey: TextKey;
 	license: string;
 	reviewedRevision: string;
 	referenceFiles: readonly string[];
 	installs?: number;
-	rank?: number;
 }
 
 const N8N_SKILL_DEFAULTS = {
+	repository: 'n8n-io/skills',
 	publisher: 'n8n',
 	isOfficial: true,
 	requirementsKey: 'settings.context.skills.catalog.requirements.n8n',
@@ -36,6 +33,7 @@ const N8N_SKILL_DEFAULTS = {
 } as const;
 
 const MARKETING_SKILL_DEFAULTS = {
+	repository: 'coreyhaines31/marketingskills',
 	publisher: 'coreyhaines31',
 	category: 'writing',
 	requirementsKey: 'settings.context.skills.catalog.requirements.text',
@@ -43,18 +41,32 @@ const MARKETING_SKILL_DEFAULTS = {
 	reviewedRevision: '1f837447b20bb6f0e72d87b80ece1c221c362c7d',
 } as const;
 
-function defineCatalog<TextKey extends string>(entries: ReadonlyArray<CatalogEntry<TextKey>>) {
-	return entries;
+function defineCatalog<Slug extends string, TextKey extends string>(
+	entries: ReadonlyArray<CatalogEntry<Slug, TextKey>>,
+) {
+	return entries.map(({ slug, id = slug, ...entry }) => {
+		const location = `skills/${slug}`;
+		const key = `settings.context.skills.catalog.entries.${slug}` as const;
+		const branch = 'main';
+		return {
+			...entry,
+			id,
+			location,
+			branch,
+			url: `https://github.com/${entry.repository}/tree/${branch}/${location}`,
+			nameKey: `${key}.name` as const,
+			descriptionKey: `${key}.description` as const,
+			excerptKey: `${key}.excerpt` as const,
+		};
+	});
 }
 
 /** A reviewed selection. Browsing this list makes no network requests. */
 export const SKILL_CATALOG = defineCatalog([
 	{
 		...N8N_SKILL_DEFAULTS,
-		id: 'n8n-workflow-lifecycle-official',
+		slug: 'n8n-workflow-lifecycle-official',
 		category: 'build',
-		url: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-workflow-lifecycle-official',
-		location: 'skills/n8n-workflow-lifecycle-official',
 		referenceFiles: [
 			'references/FOLDER_LIMITATIONS.md',
 			'references/MCP_ACCESS_PER_WORKFLOW.md',
@@ -65,39 +77,23 @@ export const SKILL_CATALOG = defineCatalog([
 			'references/TESTING.md',
 			'references/VALIDATION_CHECKLIST.md',
 		],
-		nameKey: 'settings.context.skills.catalog.entries.n8n-workflow-lifecycle-official.name',
-		descriptionKey:
-			'settings.context.skills.catalog.entries.n8n-workflow-lifecycle-official.description',
-		excerptKey: 'settings.context.skills.catalog.entries.n8n-workflow-lifecycle-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
-		id: 'n8n-subworkflows-official',
+		slug: 'n8n-subworkflows-official',
 		category: 'build',
-		url: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-subworkflows-official',
-		location: 'skills/n8n-subworkflows-official',
 		referenceFiles: ['references/NAMING_AND_DISCOVERY.md', 'references/SUBWORKFLOW_PATTERNS.md'],
-		nameKey: 'settings.context.skills.catalog.entries.n8n-subworkflows-official.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.n8n-subworkflows-official.description',
-		excerptKey: 'settings.context.skills.catalog.entries.n8n-subworkflows-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
-		id: 'n8n-expressions-official',
+		slug: 'n8n-expressions-official',
 		category: 'build',
-		url: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-expressions-official',
-		location: 'skills/n8n-expressions-official',
 		referenceFiles: [],
-		nameKey: 'settings.context.skills.catalog.entries.n8n-expressions-official.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.n8n-expressions-official.description',
-		excerptKey: 'settings.context.skills.catalog.entries.n8n-expressions-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
-		id: 'n8n-node-configuration-official',
+		slug: 'n8n-node-configuration-official',
 		category: 'build',
-		url: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-node-configuration-official',
-		location: 'skills/n8n-node-configuration-official',
 		referenceFiles: [
 			'references/AI_NODES.md',
 			'references/COMMS_NODES.md',
@@ -108,43 +104,27 @@ export const SKILL_CATALOG = defineCatalog([
 			'references/TRIGGER_NODES.md',
 			'references/WEBHOOK_NODES.md',
 		],
-		nameKey: 'settings.context.skills.catalog.entries.n8n-node-configuration-official.name',
-		descriptionKey:
-			'settings.context.skills.catalog.entries.n8n-node-configuration-official.description',
-		excerptKey: 'settings.context.skills.catalog.entries.n8n-node-configuration-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
-		id: 'n8n-code-nodes-official',
+		slug: 'n8n-code-nodes-official',
 		category: 'build',
-		url: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-code-nodes-official',
-		location: 'skills/n8n-code-nodes-official',
 		referenceFiles: [
 			'references/ARROW_FUNCTIONS_IN_EDIT_FIELDS.md',
 			'references/DECISION_TREE.md',
 			'references/JAVASCRIPT_PATTERNS.md',
 		],
-		nameKey: 'settings.context.skills.catalog.entries.n8n-code-nodes-official.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.n8n-code-nodes-official.description',
-		excerptKey: 'settings.context.skills.catalog.entries.n8n-code-nodes-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
-		id: 'n8n-loops-official',
+		slug: 'n8n-loops-official',
 		category: 'build',
-		url: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-loops-official',
-		location: 'skills/n8n-loops-official',
 		referenceFiles: ['references/HTTP_PAGINATION.md', 'references/LOOP_OVER_ITEMS.md'],
-		nameKey: 'settings.context.skills.catalog.entries.n8n-loops-official.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.n8n-loops-official.description',
-		excerptKey: 'settings.context.skills.catalog.entries.n8n-loops-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
-		id: 'n8n-agents-official',
+		slug: 'n8n-agents-official',
 		category: 'agents',
-		url: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-agents-official',
-		location: 'skills/n8n-agents-official',
 		referenceFiles: [
 			'references/APPROVALS.md',
 			'references/CHANNELS.md',
@@ -159,137 +139,91 @@ export const SKILL_CATALOG = defineCatalog([
 			'references/TASKS.md',
 			'references/TOOLS.md',
 		],
-		nameKey: 'settings.context.skills.catalog.entries.n8n-agents-official.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.n8n-agents-official.description',
-		excerptKey: 'settings.context.skills.catalog.entries.n8n-agents-official.excerpt',
 	},
 
 	{
 		...N8N_SKILL_DEFAULTS,
-		id: 'n8n-debugging-official',
+		slug: 'n8n-debugging-official',
 		category: 'improve',
-		url: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-debugging-official',
-		location: 'skills/n8n-debugging-official',
 		referenceFiles: ['references/FETCHING_N8N_SOURCE.md', 'references/PARAMETER_VERIFICATION.md'],
-		nameKey: 'settings.context.skills.catalog.entries.n8n-debugging-official.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.n8n-debugging-official.description',
-		excerptKey: 'settings.context.skills.catalog.entries.n8n-debugging-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
-		id: 'n8n-credentials-and-security-official',
+		slug: 'n8n-credentials-and-security-official',
 		category: 'build',
-		url: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-credentials-and-security-official',
-		location: 'skills/n8n-credentials-and-security-official',
 		referenceFiles: [
 			'references/CREDENTIAL_SYSTEM.md',
 			'references/CUSTOM_CREDENTIALS.md',
 			'references/FINDING_API_DOCS.md',
 			'references/HTTP_REQUEST_WITH_AUTH.md',
 		],
-		nameKey: 'settings.context.skills.catalog.entries.n8n-credentials-and-security-official.name',
-		descriptionKey:
-			'settings.context.skills.catalog.entries.n8n-credentials-and-security-official.description',
-		excerptKey:
-			'settings.context.skills.catalog.entries.n8n-credentials-and-security-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
-		id: 'n8n-binary-and-data-official',
+		slug: 'n8n-binary-and-data-official',
 		category: 'data',
-		url: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-binary-and-data-official',
-		location: 'skills/n8n-binary-and-data-official',
 		referenceFiles: [
 			'references/AGENT_TOOL_BINARY.md',
 			'references/BINARY_BASICS.md',
 			'references/CDN_REQUIREMENT.md',
 			'references/MERGE_FOR_CONTEXT.md',
 		],
-		nameKey: 'settings.context.skills.catalog.entries.n8n-binary-and-data-official.name',
-		descriptionKey:
-			'settings.context.skills.catalog.entries.n8n-binary-and-data-official.description',
-		excerptKey: 'settings.context.skills.catalog.entries.n8n-binary-and-data-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
-		id: 'n8n-data-tables-official',
+		slug: 'n8n-data-tables-official',
 		category: 'data',
-		url: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-data-tables-official',
-		location: 'skills/n8n-data-tables-official',
 		referenceFiles: [
 			'references/DEDUP_PATTERNS.md',
 			'references/OPERATIONS.md',
 			'references/SCHEMA_DESIGN.md',
 		],
-		nameKey: 'settings.context.skills.catalog.entries.n8n-data-tables-official.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.n8n-data-tables-official.description',
-		excerptKey: 'settings.context.skills.catalog.entries.n8n-data-tables-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
-		id: 'n8n-extending-mcp-official',
+		slug: 'n8n-extending-mcp-official',
 		category: 'agents',
-		url: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-extending-mcp-official',
-		location: 'skills/n8n-extending-mcp-official',
 		referenceFiles: [],
-		nameKey: 'settings.context.skills.catalog.entries.n8n-extending-mcp-official.name',
-		descriptionKey:
-			'settings.context.skills.catalog.entries.n8n-extending-mcp-official.description',
-		excerptKey: 'settings.context.skills.catalog.entries.n8n-extending-mcp-official.excerpt',
 	},
 	{
 		id: 'anthropics/skills/frontend-design',
+		slug: 'frontend-design',
 		category: 'design',
 		publisher: 'anthropics',
-		url: 'https://github.com/anthropics/skills/tree/main/skills/frontend-design',
-		location: 'skills/frontend-design',
+		repository: 'anthropics/skills',
 		referenceFiles: [],
-		nameKey: 'settings.context.skills.catalog.entries.frontend-design.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.frontend-design.description',
-		excerptKey: 'settings.context.skills.catalog.entries.frontend-design.excerpt',
 		requirementsKey: 'settings.context.skills.catalog.requirements.design',
 		license: 'Apache-2.0',
 		installs: 1130034,
-		rank: 15,
 		reviewedRevision: 'e4bb5d960d87126ff3b3a8af1a104b7db67560ba',
 	},
 	{
 		id: 'juliusbrussee/caveman/caveman',
+		slug: 'caveman',
 		category: 'writing',
 		publisher: 'juliusbrussee',
-		url: 'https://github.com/juliusbrussee/caveman/tree/main/skills/caveman',
-		location: 'skills/caveman',
+		repository: 'juliusbrussee/caveman',
 		referenceFiles: [],
-		nameKey: 'settings.context.skills.catalog.entries.caveman.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.caveman.description',
-		excerptKey: 'settings.context.skills.catalog.entries.caveman.excerpt',
 		requirementsKey: 'settings.context.skills.catalog.requirements.text',
 		license: 'Apache-2.0',
 		installs: 631596,
-		rank: 102,
 		reviewedRevision: '9b243662ff98d392bc0a95b865a554583d71be75',
 	},
 	{
 		...MARKETING_SKILL_DEFAULTS,
 		id: 'coreyhaines31/marketingskills/copywriting',
-		url: 'https://github.com/coreyhaines31/marketingskills/tree/main/skills/copywriting',
-		location: 'skills/copywriting',
+		slug: 'copywriting',
 		referenceFiles: [
 			'references/ai-tells.md',
 			'references/copy-frameworks.md',
 			'references/natural-transitions.md',
 		],
-		nameKey: 'settings.context.skills.catalog.entries.copywriting.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.copywriting.description',
-		excerptKey: 'settings.context.skills.catalog.entries.copywriting.excerpt',
 		installs: 258118,
-		rank: 302,
 	},
 	{
 		...MARKETING_SKILL_DEFAULTS,
 		id: 'coreyhaines31/marketingskills/seo-audit',
-		url: 'https://github.com/coreyhaines31/marketingskills/tree/main/skills/seo-audit',
-		location: 'skills/seo-audit',
+		slug: 'seo-audit',
 		referenceFiles: [
 			'references/ai-writing-detection.md',
 			'references/international-seo.md',
@@ -299,42 +233,27 @@ export const SKILL_CATALOG = defineCatalog([
 			'references/rankings-push.md',
 			'references/title-tags.md',
 		],
-		nameKey: 'settings.context.skills.catalog.entries.seo-audit.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.seo-audit.description',
-		excerptKey: 'settings.context.skills.catalog.entries.seo-audit.excerpt',
 		requirementsKey: 'settings.context.skills.catalog.requirements.web',
 		installs: 257461,
-		rank: 304,
 	},
 	{
 		...MARKETING_SKILL_DEFAULTS,
 		id: 'coreyhaines31/marketingskills/marketing-psychology',
-		url: 'https://github.com/coreyhaines31/marketingskills/tree/main/skills/marketing-psychology',
-		location: 'skills/marketing-psychology',
+		slug: 'marketing-psychology',
 		referenceFiles: [],
-		nameKey: 'settings.context.skills.catalog.entries.marketing-psychology.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.marketing-psychology.description',
-		excerptKey: 'settings.context.skills.catalog.entries.marketing-psychology.excerpt',
 		installs: 179908,
-		rank: 347,
 	},
 	{
 		...MARKETING_SKILL_DEFAULTS,
 		id: 'coreyhaines31/marketingskills/content-strategy',
-		url: 'https://github.com/coreyhaines31/marketingskills/tree/main/skills/content-strategy',
-		location: 'skills/content-strategy',
+		slug: 'content-strategy',
 		referenceFiles: ['references/content-distribution.md', 'references/headless-cms.md'],
-		nameKey: 'settings.context.skills.catalog.entries.content-strategy.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.content-strategy.description',
-		excerptKey: 'settings.context.skills.catalog.entries.content-strategy.excerpt',
 		installs: 179830,
-		rank: 348,
 	},
 	{
 		...MARKETING_SKILL_DEFAULTS,
 		id: 'coreyhaines31/marketingskills/ai-seo',
-		url: 'https://github.com/coreyhaines31/marketingskills/tree/main/skills/ai-seo',
-		location: 'skills/ai-seo',
+		slug: 'ai-seo',
 		referenceFiles: [
 			'references/agent-defaults.md',
 			'references/agent-readiness.md',
@@ -352,52 +271,33 @@ export const SKILL_CATALOG = defineCatalog([
 			'references/prompt-portfolio.md',
 			'references/youtube-ai-citations.md',
 		],
-		nameKey: 'settings.context.skills.catalog.entries.ai-seo.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.ai-seo.description',
-		excerptKey: 'settings.context.skills.catalog.entries.ai-seo.excerpt',
 		requirementsKey: 'settings.context.skills.catalog.requirements.web',
 		installs: 167146,
-		rank: 353,
 	},
 	{
 		...MARKETING_SKILL_DEFAULTS,
 		id: 'coreyhaines31/marketingskills/copy-editing',
-		url: 'https://github.com/coreyhaines31/marketingskills/tree/main/skills/copy-editing',
-		location: 'skills/copy-editing',
+		slug: 'copy-editing',
 		referenceFiles: [
 			'references/checklist.md',
 			'references/content-refresh.md',
 			'references/plain-english-alternatives.md',
 		],
-		nameKey: 'settings.context.skills.catalog.entries.copy-editing.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.copy-editing.description',
-		excerptKey: 'settings.context.skills.catalog.entries.copy-editing.excerpt',
 		installs: 164102,
-		rank: 354,
 	},
 	{
 		...MARKETING_SKILL_DEFAULTS,
 		id: 'coreyhaines31/marketingskills/programmatic-seo',
-		url: 'https://github.com/coreyhaines31/marketingskills/tree/main/skills/programmatic-seo',
-		location: 'skills/programmatic-seo',
+		slug: 'programmatic-seo',
 		referenceFiles: ['references/implementation-platforms.md', 'references/playbooks.md'],
-		nameKey: 'settings.context.skills.catalog.entries.programmatic-seo.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.programmatic-seo.description',
-		excerptKey: 'settings.context.skills.catalog.entries.programmatic-seo.excerpt',
 		installs: 163422,
-		rank: 355,
 	},
 	{
 		...MARKETING_SKILL_DEFAULTS,
 		id: 'coreyhaines31/marketingskills/marketing-ideas',
-		url: 'https://github.com/coreyhaines31/marketingskills/tree/main/skills/marketing-ideas',
-		location: 'skills/marketing-ideas',
+		slug: 'marketing-ideas',
 		referenceFiles: ['references/guerrilla-marketing.md', 'references/ideas-by-category.md'],
-		nameKey: 'settings.context.skills.catalog.entries.marketing-ideas.name',
-		descriptionKey: 'settings.context.skills.catalog.entries.marketing-ideas.description',
-		excerptKey: 'settings.context.skills.catalog.entries.marketing-ideas.excerpt',
 		installs: 159635,
-		rank: 359,
 	},
 ]);
 

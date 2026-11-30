@@ -17,6 +17,7 @@ import type {
 	SkillSourceDiscovery,
 	ListSkillSourceCredentialsQueryDto,
 	ListSkillSourceRepositoriesQueryDto,
+	ListSkillSourcesQueryDto,
 } from '@n8n/api-types';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
@@ -158,9 +159,9 @@ export const useSkillsStore = defineStore('contextSkills', () => {
 	const { next: nextSourcesRead } = useLatestFetch();
 
 	/** The sources that the user can see. A newer read wins, as for skills. */
-	async function fetchSources() {
+	async function fetchSources(query?: ListSkillSourcesQueryDto) {
 		const isLatest = nextSourcesRead();
-		const response = await api.listSkillSources(rootStore.restApiContext);
+		const response = await api.listSkillSources(rootStore.restApiContext, query);
 		if (!isLatest()) return undefined;
 		sources.value = response;
 		return response;

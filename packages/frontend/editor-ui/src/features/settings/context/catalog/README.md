@@ -20,7 +20,7 @@ catalog badge. The agent picker links to Discover in a new tab.
 ## Selection reviewed on November 17, 2026
 
 [`skill-catalog.ts`](../../../../../../../@n8n/api-types/src/skills/skill-catalog.ts) records each source, reviewed commit, category, and requirement.
-Community install counts and ranks come from the
+Community install counts come from the
 [Skills.sh all-time leaderboard](https://skills.sh/). They are a dated snapshot.
 The ten community entries are a reviewed selection from that leaderboard.
 Popularity alone does not establish compatibility.
@@ -56,7 +56,3 @@ Do not execute scripts from candidate repositories during this review.
 The existing review shows skipped files, including development fixtures. A
 GitHub branch can change after catalog review, so the import checks the current
 content. Existing source permissions, duplicate rules, and update checks apply.
-If the repository is already connected, the dialog offers **View source**.
-Importing a sibling outside that source's original folder needs a separate
-change to the importer, tracked in [CONTEXT-545](https://linear.app/n8n/issue/CONTEXT-545).
-This catalog does not extend source membership or updates.

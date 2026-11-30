@@ -171,7 +171,9 @@ describe('SettingsSkillsView', () => {
 		for (const key of Object.keys(routeQuery)) delete routeQuery[key];
 		push.mockClear();
 		push.mockImplementation(({ query }: { query?: Record<string, string> }) => {
-			if (query) Object.assign(routeQuery, query);
+			if (!query) return;
+			for (const key of Object.keys(routeQuery)) delete routeQuery[key];
+			Object.assign(routeQuery, query);
 		});
 		confirmMock.mockClear();
 		confirmMock.mockResolvedValue('confirm');
@@ -1786,12 +1788,23 @@ describe('SettingsSkillsView', () => {
 		it('opens the detail page before the GitHub import dialog', async () => {
 			mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
 			enableSkillSync();
-			routeQuery.skillsFrom = 'agent_picker_discover';
+			routeQuery.skillsFrom = 'assistant_menu';
+			routeQuery.create = 'true';
 			const view = renderWithDialogStub();
+			await waitFor(() => expect(uiStore.openModalWithData).toHaveBeenCalled());
+			expect(skillsStore.fetchSources).not.toHaveBeenCalledWith({ includeCatalogSkills: true });
+			trackMock.mockClear();
 			await userEvent.click(view.getByRole('tab', { name: 'Discover' }));
 			await view.findByTestId('skill-catalog');
+			expect(routeQuery.create).toBeUndefined();
+			expect(skillsStore.fetchSources).toHaveBeenCalledWith({ includeCatalogSkills: true });
 			await userEvent.click(view.getAllByTestId('skill-catalog-details')[0]);
 			expect(await view.findByTestId('skill-catalog-detail')).toBeVisible();
+			expect(routeQuery).toEqual({
+				skillsFrom: 'assistant_menu',
+				view: 'discover',
+				catalogSkill: expect.any(String),
+			});
 			expect(skillsApi.getCatalogSkillFile).toHaveBeenCalledWith(
 				expect.anything(),
 				expect.objectContaining({ path: 'SKILL.md' }),
@@ -1810,7 +1823,7 @@ describe('SettingsSkillsView', () => {
 			);
 			expect(started).toHaveLength(1);
 			expect(started[0][1]).toMatchObject({
-				navigation_source: 'agent_picker_discover',
+				navigation_source: 'assistant_menu',
 				add_entry_point: 'discover_detail',
 				catalog_skill_id: expect.any(String),
 			});

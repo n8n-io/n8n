@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SKILL_CATALOG } from './skill-catalog';
 
 export const skillNavigationSourceSchema = z.enum([
 	'context_settings',
@@ -28,10 +29,10 @@ export const skillTelemetryContextSchema = z.object({
 	add_entry_point: skillAddEntryPointSchema.optional(),
 	catalog_skill_id: z
 		.string()
-		.max(200)
-		.regex(/^[a-zA-Z0-9_./-]+$/)
+		.refine((id) => SKILL_CATALOG.some((entry) => entry.id === id))
 		.optional(),
 	recommended_skill_id: z.enum(['humanizer', 'cold-email', 'research']).optional(),
 });
 
 export type SkillTelemetryContext = z.infer<typeof skillTelemetryContextSchema>;
+export const optionalSkillTelemetry = skillTelemetryContextSchema.optional().catch(undefined);

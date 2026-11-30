@@ -1,5 +1,6 @@
 import type {
 	CatalogSkillFileQueryDto,
+	ListSkillSourcesQueryDto,
 	MoveSkillSourceDto,
 	DeleteSkillSourceQueryDto,
 	SkillSourceMovePreview,
@@ -190,8 +191,10 @@ export async function connectSkillSource(
 }
 
 /** The sources that the user can see, for their rows in the skills table. */
-export async function listSkillSources(context: IRestApiContext): Promise<SkillSourceListItem[]> {
-	return await makeRestApiRequest<SkillSourceListItem[]>(context, 'GET', SOURCES_ENDPOINT);
+export async function listSkillSources(context: IRestApiContext, query?: ListSkillSourcesQueryDto) {
+	return await makeRestApiRequest<SkillSourceListItem[]>(context, 'GET', SOURCES_ENDPOINT, {
+		...query,
+	});
 }
 
 /** Removes a source and optionally keeps its skills. */

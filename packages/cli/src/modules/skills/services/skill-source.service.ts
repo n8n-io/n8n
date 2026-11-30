@@ -15,6 +15,7 @@ import {
 	type SkillSourceReason,
 	type ListSkillSourceCredentialsQueryDto,
 	type ListSkillSourceRepositoriesQueryDto,
+	type ListSkillSourcesQueryDto,
 	type SkillSourceCredentialOption,
 	type SkillSourceRepositoryList,
 	type SkillSourceListItem,
@@ -39,6 +40,7 @@ import { ProjectScopeService } from '@n8n/backend-services';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { v7 as uuidv7, validate as isUuid } from 'uuid';
+import groupBy from 'lodash/groupBy';
 
 import type {
 	SkillSourceConnection,
@@ -100,6 +102,10 @@ import {
 
 /** Skills fetched at the same time from one source. */
 const FETCH_CONCURRENCY = 8;
+const catalogByRepositoryBranch = groupBy(
+	SKILL_CATALOG,
+	({ repository, branch }) => `${repository.toLowerCase()}/${branch}`,
+);
 
 type ScopeType = 'global' | 'team' | 'personal';
 type SourceToolSurface = 'assistant' | 'mcp';
@@ -428,15 +434,22 @@ export class SkillSourceService {
 	/** Visible sources and pending update counts for the skills table. */
 	async list(
 		user: User,
-		{ includeSkills = false }: { includeSkills?: boolean } = {},
+		{ includeCatalogSkills }: ListSkillSourcesQueryDto = {},
 	): Promise<SkillSourceListItem[]> {
 		await this.flagGate.assertEnabled(user);
-		includeSkills = includeSkills && (await this.recommendedSkillsGate.isEnabled(user));
+		const showCatalog = includeCatalogSkills && (await this.recommendedSkillsGate.isEnabled(user));
 		const projectIds = await this.skillAccess.visibleSourceProjects(user);
 		const sources = await this.sourceRepository.findVisibleSources(projectIds);
 		const shown = sources.flatMap((source) => {
 			const client = this.clients.get(source.type);
-			return client ? [{ source, client }] : [];
+			if (!client) return [];
+			const description = client.describe(source.locator);
+			const entries =
+				showCatalog && source.type === 'github'
+					? (catalogByRepositoryBranch[`${description.label.toLowerCase()}/${description.ref}`] ??
+						[])
+					: [];
+			return [{ source, client, description, entries }];
 		});
 		const [counts, projects, canReview, canImport, canDelete, installed] = await Promise.all([
 			this.sourceRepository.countLinksBySource(shown.map(({ source }) => source.id)),
@@ -444,35 +457,37 @@ export class SkillSourceService {
 			this.skillAccess.accessCheck(user, 'update'),
 			this.skillAccess.accessCheck(user, 'create'),
 			this.skillAccess.accessCheck(user, 'delete'),
-			includeSkills
-				? this.sourceRepository.findInstalledSkills(shown.map(({ source }) => source.id))
-				: undefined,
+			showCatalog
+				? this.sourceRepository.findInstalledSkills(
+						shown.flatMap(({ source, entries }) => (entries.length ? [source.id] : [])),
+					)
+				: [],
 		]);
+		const linksBySource = groupBy(installed, 'sourceId');
 		const missingLinks = await this.sourceRepository.findMissingLinks(
 			shown.map(({ source }) => source.id),
 		);
 		const missingNames = await this.skillRepository.findLatestSummaries(
 			missingLinks.map(({ skillId }) => skillId),
 		);
-		return shown.map(({ source, client }) => {
+		return shown.map(({ source, client, description, entries }) => {
 			const project = source.projectId ? projects.get(source.projectId) : undefined;
 			const count = counts.get(source.id) ?? { skills: 0, available: 0, blocked: 0 };
 			return {
 				id: source.id,
 				type: source.type,
-				...client.describe(source.locator),
+				...description,
 				webUrl: client.webUrl(source.locator),
 				projectId: source.projectId,
 				projectName: project?.name ?? null,
 				projectType: project ? (project.type === 'personal' ? 'personal' : 'team') : null,
 				projectIcon: project?.icon ?? null,
-				...(includeSkills && {
-					skills: installed
-						?.filter((link) => link.sourceId === source.id)
-						.map((link) => ({
-							id: link.skillId,
-							webUrl: client.webUrl(source.locator, link.remoteRef),
-						})),
+				...(entries.length > 0 && {
+					catalogSkills: (linksBySource[source.id] ?? []).flatMap((link) => {
+						const path = client.location(link.remoteRef);
+						const entry = entries.find((item) => item.location === path);
+						return entry ? [{ id: link.skillId, catalogSkillId: entry.id }] : [];
+					}),
 				}),
 				skillCount: count.skills,
 				updatesAvailable: canReview(source) ? count.available : 0,
