@@ -87,4 +87,51 @@ describe('RedactingPayloadGuard', () => {
 			payload: '[REDACTED]',
 		});
 	});
+
+	it('redacts dotted OTel keys, nested secrets, compound names, Buffers, and Error stacks, and fails closed on partial floors', () => {
+		const err = new Error('DB failed: postgres://admin:s3cr3t@db.internal/prod');
+		const out = guard.guardTelemetryAttributes(redactedCtx, 'webhook', {
+			'http.request.header.authorization': 'Bearer sk-live-otel',
+			'gen_ai.prompt': 'Patient SSN: 123-45-6789',
+			'n8n.credential.api_key': 'cred-key-999',
+			accessToken: 'jwt-access-token',
+			clientSecret: 'oauth-client-secret',
+			nested: { authorization: 'Bearer sk-nested', password: 'hunter2' },
+			rawBuffer: Buffer.from('binary-secret-token'),
+			errorStack: err.stack,
+		});
+
+		const serialized = JSON.stringify(out);
+		for (const secret of [
+			'sk-live-otel',
+			'123-45-6789',
+			'cred-key-999',
+			'jwt-access-token',
+			'oauth-client-secret',
+			'sk-nested',
+			'hunter2',
+			's3cr3t',
+			'binary-secret-token',
+		]) {
+			expect(serialized).not.toContain(secret);
+		}
+
+		const malformedOut = guard.guardTelemetryAttributes({} as ExecutionSecurityContext, 'webhook', {
+			password: 'secret',
+		});
+		expect(malformedOut.password).toBe('[REDACTED]');
+	});
+
+	it('wraps redactor throws in RedactionGuardViolationError', () => {
+		const circular: Record<string, unknown> = { secret: 'top-secret' };
+		circular.self = circular;
+		expect(() =>
+			guard.guardBoundedPayload(
+				redactedCtx,
+				'webhook',
+				{ kind: 'inline', bytes: 64, value: circular },
+				(val) => JSON.parse(JSON.stringify(val)) as Record<string, unknown>,
+			),
+		).toThrow(RedactionGuardViolationError);
+	});
 });
