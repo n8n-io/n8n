@@ -1012,11 +1012,33 @@ describe('LeaseSessionManager', () => {
 			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
 			expect(sessions.countLive).toHaveBeenCalledTimes(1);
 
-			await session.stop();
+			const stopping = session.stop();
 			finishCount(3);
-			await vi.advanceTimersByTimeAsync(0);
+			await stopping;
 
 			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
+		});
+
+		it('starts no second count while one is pending, and stop waits for the pending count', async () => {
+			let finishCount!: (count: number) => void;
+			sessions.countLive.mockImplementationOnce(
+				async () => await new Promise<number>((resolve) => (finishCount = resolve)),
+			);
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
+
+			expect(sessions.renewLive).toHaveBeenCalledTimes(2);
+			expect(sessions.countLive).toHaveBeenCalledTimes(1);
+
+			let stopped = false;
+			const stopping = session.stop().then(() => (stopped = true));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(stopped).toBe(false);
+
+			finishCount(3);
+			await stopping;
+			expect(stopped).toBe(true);
 		});
 
 		it('sets no gauge when the session is lost during the count', async () => {

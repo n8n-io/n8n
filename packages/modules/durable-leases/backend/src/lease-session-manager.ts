@@ -72,6 +72,8 @@ export class LeaseSessionManager {
 
 	private inFlightInsert: InsertInFlight | undefined;
 
+	private inFlightCount: Promise<void> | undefined;
+
 	private readonly pendingDeletes = new Set<Promise<void>>();
 
 	private readonly abandonedInserts = new Set<Promise<void>>();
@@ -164,6 +166,7 @@ export class LeaseSessionManager {
 
 		await this.waitForInserts();
 		await Promise.all(this.pendingDeletes);
+		await this.inFlightCount;
 	}
 
 	private async waitForInserts(): Promise<void> {
@@ -274,7 +277,7 @@ export class LeaseSessionManager {
 			if (this.currentId === id) {
 				this.moveDeadlines(sent);
 				this.notifySessionRenewed(id);
-				if (this.deps.metrics.recording) void this.reportLiveSessions(id);
+				if (this.deps.metrics.recording) this.countLiveSessions(id);
 			} else {
 				this.deleteRow(id);
 			}
@@ -282,6 +285,13 @@ export class LeaseSessionManager {
 		}
 
 		if (this.currentId === id) this.lose('renewal found the lease session expired');
+	}
+
+	private countLiveSessions(id: string): void {
+		if (this.inFlightCount !== undefined) return;
+		this.inFlightCount = this.reportLiveSessions(id).finally(() => {
+			this.inFlightCount = undefined;
+		});
 	}
 
 	private async reportLiveSessions(id: string): Promise<void> {
