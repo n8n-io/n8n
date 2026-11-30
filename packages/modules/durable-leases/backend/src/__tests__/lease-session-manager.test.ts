@@ -61,7 +61,7 @@ describe('LeaseSessionManager', () => {
 		sessions.deleteSession.mockResolvedValue();
 		logger = mock<Logger>();
 		metrics = mock<LeaseMetrics>({ recording: true });
-		sessions.countLive.mockResolvedValue(3);
+		sessions.countUnexpired.mockResolvedValue(3);
 		session = build();
 	});
 
@@ -946,7 +946,7 @@ describe('LeaseSessionManager', () => {
 
 			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
 
-			expect(sessions.countLive).toHaveBeenCalledWith('test-kind', expect.anything());
+			expect(sessions.countUnexpired).toHaveBeenCalledWith('test-kind', expect.anything());
 			expect(metrics.setLiveSessions).toHaveBeenCalledExactlyOnceWith('test-kind', 3);
 		});
 
@@ -958,7 +958,7 @@ describe('LeaseSessionManager', () => {
 			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
 
 			expect(sessions.renewLive).toHaveBeenCalledTimes(1);
-			expect(sessions.countLive).not.toHaveBeenCalled();
+			expect(sessions.countUnexpired).not.toHaveBeenCalled();
 			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
 		});
 
@@ -978,13 +978,13 @@ describe('LeaseSessionManager', () => {
 			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
 
 			expect(sessions.renewLive).toHaveBeenCalledTimes(2);
-			expect(sessions.countLive).toHaveBeenCalledTimes(1);
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(1);
 			expect(metrics.setLiveSessions).toHaveBeenCalledExactlyOnceWith('test-kind', 3);
 		});
 
 		it('starts no second count while one is pending, and stop waits for the pending count and discards it', async () => {
 			let finishCount!: (count: number) => void;
-			sessions.countLive.mockImplementationOnce(
+			sessions.countUnexpired.mockImplementationOnce(
 				async () => await new Promise<number>((resolve) => (finishCount = resolve)),
 			);
 			await session.start();
@@ -992,7 +992,7 @@ describe('LeaseSessionManager', () => {
 			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
 
 			expect(sessions.renewLive).toHaveBeenCalledTimes(2);
-			expect(sessions.countLive).toHaveBeenCalledTimes(1);
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(1);
 
 			let stopped = false;
 			const stopping = session.stop().then(() => (stopped = true));
@@ -1007,12 +1007,12 @@ describe('LeaseSessionManager', () => {
 
 		it('sets no gauge when the session is lost during the count', async () => {
 			let finishCount!: (count: number) => void;
-			sessions.countLive.mockImplementationOnce(
+			sessions.countUnexpired.mockImplementationOnce(
 				async () => await new Promise<number>((resolve) => (finishCount = resolve)),
 			);
 			await session.start();
 			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
-			expect(sessions.countLive).toHaveBeenCalledTimes(1);
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(1);
 
 			now.mono += DEADLINE_MS + 1;
 			await vi.advanceTimersByTimeAsync(100);
@@ -1035,7 +1035,7 @@ describe('LeaseSessionManager', () => {
 		});
 
 		it('logs a failing count at debug level and renews on the next beat', async () => {
-			sessions.countLive.mockRejectedValueOnce(new Error('database unavailable'));
+			sessions.countUnexpired.mockRejectedValueOnce(new Error('database unavailable'));
 			await session.start();
 			const [first] = insertedSessions();
 

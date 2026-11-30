@@ -154,6 +154,6 @@ export class HeldLease implements Lease<LeaseTransaction> {
 			);
 		}
 
-		return await this.leases.lockIfHeld(this.fence, ctx);
+		return await this.leases.lockAndCheckStillHeld(this.fence, ctx);
 	}
 }
