@@ -176,6 +176,7 @@ export class LeaseKindSync {
 		try {
 			roundId = await this.lock.take(this.abort.signal);
 		} catch (error) {
+			if (this.abort.signal.aborted) throw error;
 			metrics.recordSyncRound(
 				kind,
 				error instanceof LeaseSyncLockBusyError ? 'lock-busy' : 'failed',
