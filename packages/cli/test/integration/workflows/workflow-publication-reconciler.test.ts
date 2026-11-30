@@ -692,6 +692,35 @@ describe('WorkflowPublicationReconciler (integration)', () => {
 		expect(activeWorkflowTriggers.get(workflow.id)).toBeUndefined();
 	});
 
+	test('treats a workflow whose rows are all leased as reported and not missing', async () => {
+		const owner = await createOwner();
+
+		const trigger = scheduleNode('leased');
+		const workflow = await createWorkflowWithHistory({ active: true, nodes: [trigger] }, owner);
+		await setActiveVersion(workflow.id, workflow.versionId);
+		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await triggerStatusRepository.replaceForWorkflow(workflow.id, [
+			{
+				nodeId: trigger.id,
+				versionId: workflow.versionId,
+				status: 'activated',
+				triggerKind: 'leased',
+				errorMessage: null,
+			},
+		]);
+
+		expect(await outboxRepository.findUnreportedPublishedWorkflowIds()).not.toContain(workflow.id);
+		expect(await triggerStatusRepository.findActivatedInMemoryTriggers()).not.toContainEqual(
+			expect.objectContaining({ workflowId: workflow.id }),
+		);
+
+		await reconciler.reconcile('reconcile');
+
+		expect(await outboxRepository.claimNextPendingRecord()).toBeNull();
+		expect(activeWorkflowTriggers.get(workflow.id)).toBeUndefined();
+		expect(await triggerStatusRepository.findByWorkflowId(workflow.id)).toHaveLength(1);
+	});
+
 	test('a pass with nothing missing enqueues no work', async () => {
 		const owner = await createOwner();
 

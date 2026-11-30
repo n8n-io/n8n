@@ -386,6 +386,181 @@ describe('WorkflowPublicationApplier', () => {
 		});
 	});
 
+	describe('leased trigger status rows', () => {
+		const leasedRow = (id: string) => ({
+			nodeId: id,
+			nodeName: id,
+			status: 'activated',
+			triggerKind: 'leased',
+		});
+		const leaderRow = (id: string) => ({
+			nodeId: id,
+			nodeName: id,
+			status: 'activated',
+			triggerKind: 'in-memory',
+		});
+
+		test('writes a leased row next to the leader rows when a trigger is added', async () => {
+			leaseNodes('L');
+			setTriggerSets([], [triggerNode('L'), triggerNode('A')]);
+			workflowTriggerActivator.activate.mockResolvedValue({ activated: ['A'], failures: [] });
+
+			const result = await applier.apply(makeRecord(), abort);
+
+			expect(result).toEqual({
+				type: 'completed',
+				triggerStatuses: [leasedRow('L'), leaderRow('A')],
+			});
+		});
+
+		test('writes a leased row when the leader diff is empty', async () => {
+			leaseNodes('L');
+			setTriggerSets([triggerNode('L'), triggerNode('A')], [triggerNode('L'), triggerNode('A')]);
+
+			const result = await applier.apply(makeRecord(), abort);
+
+			expect(result).toEqual({
+				type: 'completed',
+				triggerStatuses: [leasedRow('L'), leaderRow('A')],
+			});
+		});
+
+		test('completes with one leased row when the workflow holds only a leased trigger', async () => {
+			leaseNodes('L');
+			setTriggerSets([], [triggerNode('L')]);
+
+			const result = await applier.apply(makeRecord(), abort);
+
+			expect(result).toEqual({ type: 'completed', triggerStatuses: [leasedRow('L')] });
+		});
+
+		test('stays failed when every leader trigger fails, keeping the leased row', async () => {
+			leaseNodes('L');
+			setTriggerSets([], [triggerNode('L'), triggerNode('A')]);
+			const error = new WebhookPathTakenError('A');
+			workflowTriggerActivator.activate.mockResolvedValue({
+				activated: [],
+				failures: [{ nodeId: 'A', nodeName: 'A', error }],
+			});
+
+			const result = await applier.apply(makeRecord(), abort);
+
+			expect(result).toMatchObject({
+				type: 'failed',
+				triggerState: {
+					versionId: 'v-2',
+					triggerStatuses: [
+						leasedRow('L'),
+						{ nodeId: 'A', status: 'failed', triggerKind: 'in-memory' },
+					],
+				},
+			});
+		});
+
+		test('keeps the leased row when a refusal fails every leader trigger', async () => {
+			leaseNodes('L');
+			setTriggerSets([], [triggerNode('L'), triggerNode('A')]);
+			credentialsPermissionChecker.check.mockRejectedValue(new UserError('No access'));
+
+			const result = await applier.apply(makeRecord(), abort);
+
+			expect(result).toMatchObject({
+				type: 'failed',
+				triggerState: {
+					versionId: 'v-2',
+					triggerStatuses: [
+						leasedRow('L'),
+						{ nodeId: 'A', status: 'failed', triggerKind: 'in-memory', errorMessage: 'No access' },
+					],
+				},
+			});
+		});
+
+		test('keeps the leased row when the version holds an unresolvable node', async () => {
+			leaseNodes('L');
+			const unknownNode = triggerNode('x', { type: 'n8n-nodes-base.executeCommand' });
+			nodeTypes.getByNameAndVersion.mockImplementation((type) => {
+				if (type === unknownNode.type) {
+					throw new UnrecognizedNodeTypeError('n8n-nodes-base', 'executeCommand');
+				}
+				return mock<INodeType>();
+			});
+			workflowHistoryRepository.findOneBy.mockResolvedValue({
+				...newVersion,
+				nodes: [triggerNode('L'), triggerNode('A'), unknownNode],
+			} as WorkflowHistory);
+			workflowTriggerActivator.getEnabledTriggerNodes.mockReturnValue([
+				triggerNode('L'),
+				triggerNode('A'),
+			]);
+
+			const result = await applier.apply(makeRecord(), abort);
+
+			nodeTypes.getByNameAndVersion.mockReset();
+			expect(result).toMatchObject({
+				type: 'failed',
+				triggerState: {
+					triggerStatuses: [
+						leasedRow('L'),
+						{ nodeId: 'A', status: 'failed', triggerKind: 'in-memory' },
+						{ nodeId: 'x', status: 'failed', triggerKind: 'persisted' },
+					],
+				},
+			});
+		});
+
+		test('keeps the leased row when a node id is too long', async () => {
+			leaseNodes('L');
+			const longTrigger = triggerNode('x'.repeat(NODE_ID_MAX_LENGTH + 1), { name: 'Long' });
+			workflowHistoryRepository.findOneBy.mockResolvedValue({
+				...newVersion,
+				nodes: [longTrigger, triggerNode('L'), triggerNode('A')],
+			} as WorkflowHistory);
+			workflowTriggerActivator.getEnabledTriggerNodes.mockReturnValue([
+				longTrigger,
+				triggerNode('L'),
+				triggerNode('A'),
+			]);
+
+			const result = await applier.apply(makeRecord(), abort);
+
+			expect(result).toMatchObject({
+				type: 'failed',
+				triggerState: {
+					versionId: 'v-2',
+					triggerStatuses: [
+						leasedRow('L'),
+						{ nodeId: 'A', status: 'failed', triggerKind: 'in-memory' },
+					],
+				},
+			});
+		});
+
+		test('does not report a leased node of the live version as not registered after a refusal', async () => {
+			leaseNodes('L');
+			const version = { ...newVersion, nodes: [triggerNode('L'), triggerNode('B')] };
+			workflowHistoryRepository.findOneBy.mockResolvedValue(version);
+			workflowPublishedVersionRepository.findOne.mockResolvedValue(makePublishedVersion(version));
+			workflowTriggerActivator.getEnabledTriggerNodes.mockImplementation(
+				(candidate) => candidate?.nodes ?? [],
+			);
+			workflowTriggerActivator.getUnregisteredNonWebhookTriggerNodeIds.mockImplementation(
+				(_workflowId, nodes) => new Set(nodes.filter((node) => node.id === 'L').map((n) => n.id)),
+			);
+			credentialsPermissionChecker.check.mockRejectedValueOnce(new UserError('No access'));
+
+			const result = await applier.apply(makeRecord(), abort);
+
+			expect(result).toMatchObject({
+				type: 'failed',
+				triggerState: {
+					versionId: 'v-2',
+					triggerStatuses: [leasedRow('L'), leaderRow('B')],
+				},
+			});
+		});
+	});
+
 	describe('unpublish (activeVersionId is null)', () => {
 		// `activeVersionId` is the source of truth, not the deprecated `active` flag.
 		beforeEach(() => {
