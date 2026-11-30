@@ -432,10 +432,15 @@ $send-reserve: calc(
 	flex: 1;
 	min-width: 0;
 	box-sizing: border-box;
+	// The input reaches the top and bottom borders in both layouts, and the paddings
+	// keep the text in place. So the pill and the box differ only in height, and the
+	// switch between them animates without a jump. The extra bottom padding lines the
+	// one-line text up with the send button.
+	$input-padding-bottom: calc(#{$form-padding-block} + var(--spacing--4xs));
 	// One line. resizeInput() sets the height of a longer prompt.
-	height: var(--height--xs);
-	margin: 0 0 var(--spacing--4xs);
-	padding: 0;
+	height: calc(var(--height--xs) + #{$form-padding-block} + #{$input-padding-bottom});
+	margin: calc(#{$form-padding-block} * -1) 0;
+	padding: $form-padding-block 0 $input-padding-bottom;
 	border: 0;
 	outline: none;
 	resize: none;
@@ -458,14 +463,12 @@ $send-reserve: calc(
 		opacity: 1;
 	}
 
-	// The input reaches the top, right and bottom borders, so the prompt scrolls under
-	// them and the scrollbar sits on the right border. The paddings keep the text in
-	// place and clear of the send button, which sits on top of the input.
+	// The input also reaches the right border, so the prompt scrolls under the borders
+	// and the scrollbar sits on the right border. The padding keeps the text clear of
+	// the send button, which sits on top of the input.
 	.formMultiline & {
-		margin-block: calc(#{$form-padding-block} * -1);
 		// The send button's clearance margin also takes space, so the input runs past it too.
 		margin-right: calc(#{$send-reserve} * -1);
-		padding-block: $form-padding-block;
 		padding-right: $send-reserve;
 		overflow-y: auto;
 		@include mixins.scroll-bar;
