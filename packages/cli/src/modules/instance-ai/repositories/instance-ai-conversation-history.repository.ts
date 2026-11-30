@@ -14,6 +14,7 @@ import {
 import {
 	SystemAgentConversationService,
 	type SystemAgentConversationScope,
+	type SystemAgentConversationThread,
 	type SystemAgentMessageQuery,
 } from '@/modules/agents/system-agents/system-agent-conversation.service';
 
@@ -328,7 +329,7 @@ export class InstanceAiConversationHistoryRepository {
 	 */
 	private mergeByRecency(
 		legacy: ConversationThreadSearchRow[],
-		agent: Array<{ id: string; title: string; updatedAt: Date }>,
+		agent: SystemAgentConversationThread[],
 		params: ConversationThreadScope & { limit: number },
 	): ConversationThreadSearchRow[] {
 		const owner = { userId: params.userId, projectId: params.projectId };
