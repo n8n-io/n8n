@@ -109,7 +109,8 @@ export const requestHeaderFields: INodeProperties[] = [
 ];
 
 /** Shared so a change to a gateway option reaches both nodes. */
-const sharedOptions: INodeProperties[] = [
+/** Every gateway option, each one gated on the format that accepts it. */
+export const bothFormatOptions: INodeProperties[] = [
 	{
 		displayName: 'Frequency Penalty',
 		name: 'frequencyPenalty',
@@ -232,9 +233,6 @@ const sharedOptions: INodeProperties[] = [
 	},
 ];
 
-/** Both formats, for a node that offers the API Format field. */
-export const bothFormatOptions: INodeProperties[] = sharedOptions;
-
 export const chatModelOptions: INodeProperties = {
 	displayName: 'Options',
 	name: 'options',
@@ -242,5 +240,5 @@ export const chatModelOptions: INodeProperties = {
 	placeholder: 'Add Option',
 	description: 'Additional options to add',
 	default: {},
-	options: sharedOptions,
+	options: bothFormatOptions,
 };

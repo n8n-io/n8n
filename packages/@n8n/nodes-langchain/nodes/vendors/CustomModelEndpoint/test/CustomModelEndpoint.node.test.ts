@@ -259,6 +259,16 @@ describe('CustomModelEndpoint', () => {
 		await expect(run()).rejects.toThrow('upstream provider is down');
 	});
 
+	// Both routes read the same gateway, so both take the reason in either shape
+	it.each([
+		['a bare string', 'model not found', 'model not found'],
+		['a message that is not text', { message: { detail: 'quota' } }, 'did not finish the answer'],
+	])('reads a Chat Completions 200 error given as %s', async (_case, error, expected) => {
+		create.mockResolvedValue({ error });
+
+		await expect(run()).rejects.toThrow(expected);
+	});
+
 	it('carries a Chat Completions refusal beside the text', async () => {
 		create.mockResolvedValue(
 			answer({
@@ -745,6 +755,46 @@ describe('CustomModelEndpoint', () => {
 			await run({ ...RESPONSES, input: ['line one', 'line two'] });
 
 			expect(sentResponsesBody().input).toBe('line one,line two');
+		});
+
+		// `responses.create` used to reject these shapes for free; posting the route
+		// directly means the node has to
+		it.each([
+			['an HTML error page', '<html><body>Not found</body></html>'],
+			['no body at all', null],
+		])('refuses a 200 that carries %s', async (_case, answerBody) => {
+			responsesCreate.mockResolvedValue(answerBody);
+
+			await expect(run(RESPONSES)).rejects.toThrow('did not answer with a response');
+		});
+
+		// A proxy can forward the terminal status without the error body
+		it('fails the item on a stated failure that carries no error object', async () => {
+			responsesCreate.mockResolvedValue(responsesAnswer({ status: 'failed', error: null }));
+
+			await expect(run(RESPONSES)).rejects.toThrow('did not finish the answer');
+		});
+
+		// Truncation still returns the text the model did write, so it is not a failure
+		it('passes an incomplete answer on with the text it carries', async () => {
+			responsesCreate.mockResolvedValue(
+				responsesAnswer({ status: 'incomplete', output_text: 'half' }),
+			);
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json).toMatchObject({ text: 'half', status: 'incomplete' });
+		});
+
+		it('keeps a credential out of the status it reports', async () => {
+			const key = 'sk-proj-A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6';
+			responsesCreate.mockResolvedValue(
+				responsesAnswer({ status: `failed: ${key} was rejected`, error: { message: 'bad key' } }),
+			);
+
+			const failure = await run(RESPONSES).catch((error: NodeOperationError) => error);
+
+			expect((failure as NodeOperationError).description).not.toContain(key);
 		});
 
 		it('merges Extra Body into the Responses request', async () => {

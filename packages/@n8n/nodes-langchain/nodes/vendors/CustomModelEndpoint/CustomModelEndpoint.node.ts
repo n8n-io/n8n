@@ -115,6 +115,33 @@ function responseRefusal(response: OpenAiResponse): string | undefined {
 	return refusals.length > 0 ? refusals.join('') : undefined;
 }
 
+/**
+ * A gateway can answer 200 with an HTML error page, an empty body or anything else its
+ * front end serves. `responses.create` used to fail on that shape; posting the route
+ * directly means nothing checks it before the answer is read as an empty one.
+ */
+function assertAnswer(
+	ctx: IExecuteFunctions,
+	itemIndex: number,
+	response: unknown,
+): asserts response is OpenAiResponse {
+	if (isRecord(response)) return;
+
+	throw new NodeOperationError(ctx.getNode(), 'The gateway did not answer with a response', {
+		itemIndex,
+		description: 'Check that the Base URL of the credential serves /responses.',
+	});
+}
+
+// The type promises an object with a message, but a gateway is free to send the reason as
+// text or to leave it out. A 200 body takes the known-value filter alone, so the redaction
+// heuristic runs here rather than let a credential the gateway echoed reach the user.
+function statedReason(error: unknown): string | undefined {
+	const stated = typeof error === 'string' ? error : isRecord(error) ? error.message : undefined;
+
+	return typeof stated === 'string' && stated.trim() ? redactSecrets(stated.trim()) : undefined;
+}
+
 /** What the node treats as a filled-in `json` field, for Extra Body and for Metadata alike. */
 function hasJsonValue(value: unknown): boolean {
 	return typeof value === 'string' ? value.trim() !== '' : Boolean(value);
@@ -433,30 +460,20 @@ export class CustomModelEndpoint implements INodeType {
 					// and `content` with no guard, so a trimmed answer fails inside the client
 					// before the node sees it. Posting the route directly keeps the reading here.
 					const response = await client.post<OpenAiResponse>('/responses', { body, signal });
+					assertAnswer(this, itemIndex, response);
 
 					reportTokenUsage(this, response.usage);
 
 					// Responses reports a generation failure in the body of a 200, so the SDK
 					// does not throw and the item would otherwise pass as a success.
-					if (response.error) {
-						// The type promises an object with a message, but a gateway is free to send
-						// the reason as text or to leave it out, which would throw with no message.
-						const stated =
-							typeof response.error === 'string' ? response.error : response.error.message;
-						// A 200 body takes the known-value filter alone, so the heuristic runs here
-						// rather than let a credential the gateway echoed reach the user
-						const reason =
-							typeof stated === 'string' && stated.trim()
-								? redactSecrets(stated.trim())
-								: undefined;
-
+					// `incomplete` still carries the text the model did write, so only a stated
+					// failure counts, whether the gateway puts it in `error` or in `status` alone
+					if (response.error || response.status === 'failed') {
+						const status = redactSecrets(String(response.status ?? 'failed'));
 						throw new NodeOperationError(
 							this.getNode(),
-							reason ?? 'The gateway did not finish the answer',
-							{
-								itemIndex,
-								description: `The gateway answered with status "${response.status ?? 'failed'}".`,
-							},
+							statedReason(response.error) ?? 'The gateway did not finish the answer',
+							{ itemIndex, description: `The gateway answered with status "${status}".` },
 						);
 					}
 
@@ -485,13 +502,11 @@ export class CustomModelEndpoint implements INodeType {
 
 				// A gateway in front of several providers reports an upstream failure in the body
 				// of a 200 on this route too, which would otherwise pass as an empty answer.
-				const failed = (response as { error?: { message?: string } }).error;
+				const failed = (response as { error?: unknown }).error;
 				if (failed) {
 					throw new NodeOperationError(
 						this.getNode(),
-						failed.message?.trim()
-							? redactSecrets(failed.message.trim())
-							: 'The gateway did not finish the answer',
+						statedReason(failed) ?? 'The gateway did not finish the answer',
 						{ itemIndex },
 					);
 				}
