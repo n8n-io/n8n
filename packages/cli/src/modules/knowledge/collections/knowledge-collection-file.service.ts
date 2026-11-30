@@ -18,6 +18,7 @@ import { cleanupUploadedTempFiles } from '../files/knowledge-upload.middleware';
 import { toKnowledgeCollectionFileDto, toKnowledgeContentFileName } from '../files/storage-naming';
 import { KnowledgeConfig } from '../knowledge.config';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
+import { KnowledgeProjectDeletionRepository } from '../repositories/knowledge-project-deletion.repository';
 import {
 	KnowledgeCollectionCatalogService,
 	type KnowledgeCollectionRef,
@@ -40,6 +41,7 @@ export class KnowledgeCollectionFileService {
 		private readonly fileStore: KnowledgeFileStore,
 		private readonly knowledgeFileService: KnowledgeFileService,
 		private readonly config: KnowledgeConfig,
+		private readonly projectDeletionRepository: KnowledgeProjectDeletionRepository,
 		logger: Logger,
 	) {
 		this.logger = logger.scoped('knowledge');
@@ -78,7 +80,7 @@ export class KnowledgeCollectionFileService {
 			const uploadedFiles: KnowledgeFile[] = [];
 			try {
 				for (const file of files) {
-					uploadedFiles.push(await this.storeFile({ user, collectionId, file }));
+					uploadedFiles.push(await this.storeFile({ user, projectId, collectionId, file }));
 				}
 			} catch (error) {
 				await this.cleanupFailedUploadBatch(uploadedFiles);
@@ -170,13 +172,18 @@ export class KnowledgeCollectionFileService {
 		}
 	}
 
-	/** Stores the bytes of the file, then its row. */
+	/**
+	 * Stores the bytes of the file, then its row. The row goes in only while the
+	 * project is not being deleted, so a project delete never misses a file.
+	 */
 	private async storeFile({
 		user,
+		projectId,
 		collectionId,
 		file,
 	}: {
 		user: User;
+		projectId: string;
 		collectionId: string;
 		file: Express.Multer.File;
 	}): Promise<KnowledgeFile> {
@@ -189,17 +196,22 @@ export class KnowledgeCollectionFileService {
 		});
 
 		try {
-			return await this.fileRepository.saveUploadedFile(
-				{
-					id: fileId,
-					knowledgeCollectionId: collectionId,
-					name: file.originalname,
-					storedAt: storageReference.storedAt,
-					storageKey: storageReference.storageKey,
-					mimeType: file.mimetype,
-					fileSizeBytes: file.size,
-					createdById: user.id,
-				},
+			return await this.projectDeletionRepository.withWritableProject(
+				projectId,
+				async (ctx) =>
+					await this.fileRepository.saveUploadedFile(
+						{
+							id: fileId,
+							knowledgeCollectionId: collectionId,
+							name: file.originalname,
+							storedAt: storageReference.storedAt,
+							storageKey: storageReference.storageKey,
+							mimeType: file.mimetype,
+							fileSizeBytes: file.size,
+							createdById: user.id,
+						},
+						ctx,
+					),
 				{},
 			);
 		} catch (error) {
