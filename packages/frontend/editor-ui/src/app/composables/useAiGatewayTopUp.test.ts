@@ -5,7 +5,6 @@ import { mockedStore } from '@/__tests__/utils';
 import { useCloudPlanStore } from '@n8n/stores/cloudPlan.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { AI_GATEWAY_TOP_UP_MODAL_KEY, CLOUD_N8N_CONNECT_TOP_UP_PATH } from '@/app/constants';
 import { useAiGatewayTopUp } from './useAiGatewayTopUp';
 
@@ -128,10 +127,10 @@ describe('useAiGatewayTopUp', () => {
 
 	describe('openUpgrade', () => {
 		it.each(['premiumModels', 'requestLimit'] as const)(
-			'opens the %s upgrade dialog for users who can upgrade',
+			'opens the %s upgrade dialog for the Instance Owner',
 			(variant) => {
 				const uiStore = mockedStore(useUIStore);
-				mockedStore(useAiGatewayStore).canUpgrade = true;
+				mockedStore(useUsersStore).isInstanceOwner = true;
 
 				useAiGatewayTopUp().openUpgrade(variant);
 
@@ -142,9 +141,8 @@ describe('useAiGatewayTopUp', () => {
 			},
 		);
 
-		it('opens the contact-admin dialog for users who cannot upgrade', () => {
+		it('opens the contact-admin dialog for other users', () => {
 			const uiStore = mockedStore(useUIStore);
-			mockedStore(useAiGatewayStore).canUpgrade = false;
 			mockedStore(useCloudPlanStore).userIsTrialing = true;
 
 			useAiGatewayTopUp().openUpgrade('requestLimit');

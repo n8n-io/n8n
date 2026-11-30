@@ -6,7 +6,6 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { AI_GATEWAY_TOP_UP_MODAL_KEY, CLOUD_N8N_CONNECT_TOP_UP_PATH } from '@/app/constants';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 
 export type AiGatewayTopUpSource = 'settings_page' | 'credential_selector' | 'agent_budget_card';
 
@@ -21,7 +20,6 @@ export type AiGatewayTopUpVariant =
 export function useAiGatewayTopUp() {
 	const uiStore = useUIStore();
 	const usersStore = useUsersStore();
-	const aiGatewayStore = useAiGatewayStore();
 	const cloudPlanStore = useCloudPlanStore();
 	const telemetry = useTelemetry();
 	const toast = useToast();
@@ -61,11 +59,11 @@ export function useAiGatewayTopUp() {
 		});
 	}
 
-	/** Opens the modal that explains a trial limit. Users who cannot upgrade get the contact-admin modal. */
+	/** Opens the modal that explains a trial limit. Users other than the Instance Owner get the contact-admin modal. */
 	function openUpgrade(variant: 'premiumModels' | 'requestLimit'): void {
 		uiStore.openModalWithData({
 			name: AI_GATEWAY_TOP_UP_MODAL_KEY,
-			data: { variant: aiGatewayStore.canUpgrade ? variant : resolveVariant() },
+			data: { variant: usersStore.isInstanceOwner ? variant : resolveVariant() },
 		});
 	}
 
