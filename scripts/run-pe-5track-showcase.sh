@@ -33,7 +33,7 @@ check_invariants() {
 	fi
 	echo "PASS: packages/@n8n/hooks-api/api/v1.d.ts has 0 mutations"
 
-	node packages/@n8n/hooks-api/scripts/check-api.mjs
+	pnpm --filter @n8n/hooks-api run check:api
 
 	local new_di_imports
 	new_di_imports="$(git diff c2a0add9aa012924e151595afc0aa545febe4e1d -- packages/@n8n/engine/src | grep -E '^\+.*from .@n8n/di.' || true)"
