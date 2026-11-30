@@ -4,6 +4,7 @@ export class CreateTriggerEventKeyTable1796035223122 implements ReversibleMigrat
 	async up({ schemaBuilder: { createTable, createIndex, column } }: MigrationContext) {
 		await createTable('trigger_event_key').withColumns(
 			column('key').varchar(255).primary.comment('Deduplication key of a trigger event'),
+			// Rows of a deleted workflow expire and the prune task deletes them; a cascade would delete many rows at once.
 			column('workflowId')
 				.varchar(36)
 				.notNull.comment('Workflow that received the event; no foreign key'),

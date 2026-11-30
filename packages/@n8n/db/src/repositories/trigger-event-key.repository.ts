@@ -39,6 +39,7 @@ interface NormalisedTriggerEventKeyClaim {
 
 function shortenTriggerEventKey(key: string): string {
 	if (key.length <= MAX_KEY_LENGTH) return key;
+	// Replace the tail with a SHA-256 of the full key, so that long keys stay distinct within the column length.
 	const digest = createHash('sha256').update(key).digest('hex');
 	return `${key.slice(0, KEY_PREFIX_LENGTH)}:${digest}`;
 }
@@ -54,6 +55,7 @@ function normaliseTriggerEventKeyClaim(
 	}
 	const requested: readonly ExecutionStatus[] = input.acceptedStatuses ?? ['success'];
 	const acceptedStatuses = new Set<TerminalExecutionStatus>();
+	// A crashed owner is always taken over, so `crashed` is never an accepted status.
 	for (const status of requested) {
 		if (isTerminalExecutionStatus(status) && status !== 'crashed') acceptedStatuses.add(status);
 	}
@@ -91,9 +93,11 @@ export class TriggerEventKeyRepository {
 		this.isPostgres = config.type === 'postgresdb';
 	}
 
+	/** Claims the key for a new execution, or returns the duplicate outcome when another execution holds the key. */
 	async claim(input: TriggerEventKeyClaim, ctx: OperationContext): Promise<ClaimResult> {
 		const claim = normaliseTriggerEventKeyClaim(input);
 		return await this.table.runInTransaction(ctx, async (manager) => {
+			// Retry once when the conflicting row is deleted before it can be read.
 			for (let attempt = 0; attempt < 2; attempt++) {
 				if (await this.insertNew(manager, claim)) return { kind: 'claimed' };
 				const result = await this.resolveConflict(manager, claim);
@@ -103,6 +107,7 @@ export class TriggerEventKeyRepository {
 		});
 	}
 
+	/** Sets the owning execution of a claimed key; throws when the key has an owner already. */
 	async setOwner(key: string, executionId: string, ctx: OperationContext): Promise<void> {
 		const result = await this.table
 			.managerFor(ctx)
@@ -116,6 +121,7 @@ export class TriggerEventKeyRepository {
 		}
 	}
 
+	/** Sets the final status of the owning execution and restarts the window from now; matches no row for an execution without a key. */
 	async setOutcome(
 		executionId: string,
 		status: TerminalExecutionStatus,
@@ -133,6 +139,7 @@ export class TriggerEventKeyRepository {
 			.execute();
 	}
 
+	/** Deletes at most `batchSize` rows that expired more than the prune grace period ago, and returns the number deleted. */
 	async deleteExpired(batchSize: number, ctx: OperationContext): Promise<number> {
 		const manager = this.table.managerFor(ctx);
 		const cutoff = dbNowPlusMsLiteral(this.isPostgres, -TRIGGER_EVENT_KEY_PRUNE_GRACE_MS);
@@ -148,6 +155,7 @@ export class TriggerEventKeyRepository {
 			.delete()
 			.from(TriggerEventKey)
 			.where('"key" IN (:...keys)', { keys: rows.map((row) => row.key) })
+			// Repeat the expiry condition, so that a row that a take-over renewed after the select stays.
 			.andWhere(`"expiresAt" < ${cutoff}`)
 			.execute();
 		return result.affected ?? 0;
@@ -174,12 +182,14 @@ export class TriggerEventKeyRepository {
 				expiresAt: () => dbNowPlusMsLiteral(this.isPostgres, claim.windowSeconds * 1000),
 			})
 			.orIgnore();
+		// The TypeORM fork throws on RETURNING for SQLite, so both drivers decide the claim from the affected-row count.
 		if (this.isPostgres) query.returning('"key"');
 		const [sql, parameters] = query.getQueryAndParameters();
 		const result = await queryRunner.query(sql, parameters, true);
 		return (result.affected ?? 0) > 0;
 	}
 
+	/** Applies the claim rules to an existing row; returns `undefined` when the row is gone. */
 	private async resolveConflict(
 		manager: EntityManager,
 		claim: NormalisedTriggerEventKeyClaim,
@@ -191,6 +201,7 @@ export class TriggerEventKeyRepository {
 				'expired',
 			)
 			.where('"row"."key" = :key', { key: claim.key });
+		// SQLite has one write connection, so only Postgres needs the row lock.
 		if (this.isPostgres) query.setLock('pessimistic_write');
 		const { entities, raw } = await query.getRawAndEntities<{ expired: number | string }>();
 		const row = entities[0];
@@ -226,6 +237,7 @@ export class TriggerEventKeyRepository {
 		manager: EntityManager,
 		executionId: string,
 	): Promise<ExecutionStatus | undefined> {
+		// A non-integer id cannot match an execution row, so the owner counts as gone.
 		if (!/^\d+$/.test(executionId) || !Number.isSafeInteger(Number(executionId))) return undefined;
 		const execution = await manager.findOne(ExecutionEntity, {
 			where: { id: executionId },
@@ -235,6 +247,7 @@ export class TriggerEventKeyRepository {
 		return execution?.status;
 	}
 
+	/** Gives the key to a new claim; throws when the old owner no longer holds the key. */
 	private async takeOver(
 		manager: EntityManager,
 		claim: NormalisedTriggerEventKeyClaim,
@@ -250,6 +263,7 @@ export class TriggerEventKeyRepository {
 				expiresAt: () => dbNowPlusMsLiteral(this.isPostgres, claim.windowSeconds * 1000),
 			})
 			.where('"key" = :key', { key: claim.key });
+		// Match the old owner, so that the take-over never replaces an owner that another claim set.
 		if (previousOwner === undefined || previousOwner === null) {
 			query.andWhere('"executionId" IS NULL');
 		} else {
