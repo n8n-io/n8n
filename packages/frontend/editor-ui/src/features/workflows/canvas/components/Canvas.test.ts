@@ -1668,9 +1668,12 @@ describe('Canvas', () => {
 			if (!mask) throw new Error('Minimap mask not found');
 
 			// Vue Flow defaults to no outline and a fixed light grey mask.
-			expect(mask).not.toHaveAttribute('stroke', 'none');
-			expect(mask.getAttribute('stroke')).toMatch(/^var\(--/);
-			expect(mask.getAttribute('fill')).toContain('var(--');
+			expect(mask).toHaveAttribute('stroke', 'var(--text-color--subtler)');
+			expect(mask).toHaveAttribute('stroke-width', '1.5');
+			expect(mask).toHaveAttribute(
+				'fill',
+				'color-mix(in srgb, var(--color--background--light-2) 50%, transparent)',
+			);
 		});
 	});
 
