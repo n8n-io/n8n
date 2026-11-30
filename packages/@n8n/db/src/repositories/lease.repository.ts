@@ -295,7 +295,7 @@ export class LeaseRepository {
 	}
 
 	/** Returns up to `limit` keys of the kind in ascending order, starting after `afterKey`. */
-	async findKeysAfter(
+	async fetchKeysAfter(
 		leaseKind: string,
 		afterKey: string | undefined,
 		limit: number,

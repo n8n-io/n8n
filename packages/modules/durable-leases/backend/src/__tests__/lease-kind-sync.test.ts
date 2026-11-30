@@ -499,7 +499,7 @@ describe('LeaseKindSync', () => {
 
 		beforeEach(() => {
 			source.pageDesired.mockResolvedValue({ specs: [], nextCursor: undefined });
-			leases.findKeysAfter.mockResolvedValue([]);
+			leases.fetchKeysAfter.mockResolvedValue([]);
 		});
 
 		it('writes every page of the source until it has no next cursor without asking listDesired', async () => {
@@ -527,7 +527,7 @@ describe('LeaseKindSync', () => {
 			);
 			expect(writtenKeys(leases.replaceDataAndRevokeHeld.mock.calls)).toEqual(['b']);
 			expect(leases.removeOrMarkRemoved).not.toHaveBeenCalled();
-			const firstStoredPage = leases.findKeysAfter.mock.invocationCallOrder[0];
+			const firstStoredPage = leases.fetchKeysAfter.mock.invocationCallOrder[0];
 			expect(firstStoredPage).toBeDefined();
 			for (const order of source.listDesired.mock.invocationCallOrder) {
 				expect(order).toBeGreaterThan(firstStoredPage);
@@ -536,7 +536,7 @@ describe('LeaseKindSync', () => {
 
 		it('removes the stored keys the source no longer has and keeps the ones it has', async () => {
 			source.pageDesired.mockResolvedValue({ specs: [spec('a')], nextCursor: undefined });
-			leases.findKeysAfter.mockResolvedValueOnce(['a', 'gone']).mockResolvedValue([]);
+			leases.fetchKeysAfter.mockResolvedValueOnce(['a', 'gone']).mockResolvedValue([]);
 			source.listDesired.mockImplementation(async (keys) =>
 				keys.includes('a') ? [spec('a')] : [],
 			);
@@ -548,7 +548,7 @@ describe('LeaseKindSync', () => {
 
 			await runSyncAll();
 
-			expect(leases.findKeysAfter).toHaveBeenCalledWith(KIND, undefined, PAGE, {});
+			expect(leases.fetchKeysAfter).toHaveBeenCalledWith(KIND, undefined, PAGE, {});
 			expect([...source.listDesired.mock.calls[0][0]].sort()).toEqual(['a', 'gone']);
 			expect(leases.removeOrMarkRemoved).toHaveBeenCalledWith(KIND, ['gone'], txCtx);
 			const removed = leases.removeOrMarkRemoved.mock.calls.flatMap(([, keys]) => keys);
@@ -560,11 +560,11 @@ describe('LeaseKindSync', () => {
 				{ length: PAGE },
 				(_, index) => `key-${String(index).padStart(4, '0')}`,
 			);
-			leases.findKeysAfter.mockResolvedValueOnce(fullPage).mockResolvedValueOnce(['key-1000']);
+			leases.fetchKeysAfter.mockResolvedValueOnce(fullPage).mockResolvedValueOnce(['key-1000']);
 
 			await runSyncAll();
 
-			expect(leases.findKeysAfter.mock.calls).toEqual([
+			expect(leases.fetchKeysAfter.mock.calls).toEqual([
 				[KIND, undefined, PAGE, {}],
 				[KIND, 'key-0999', PAGE, {}],
 			]);
@@ -581,7 +581,7 @@ describe('LeaseKindSync', () => {
 				[undefined, PAGE],
 				['c1', PAGE],
 			]);
-			expect(leases.findKeysAfter).not.toHaveBeenCalled();
+			expect(leases.fetchKeysAfter).not.toHaveBeenCalled();
 		});
 
 		it('joins a full sync already in flight instead of paging the source again', async () => {
@@ -592,14 +592,14 @@ describe('LeaseKindSync', () => {
 			await Promise.all([first, second]);
 
 			expect(source.pageDesired).toHaveBeenCalledTimes(1);
-			expect(leases.findKeysAfter).toHaveBeenCalledTimes(1);
+			expect(leases.fetchKeysAfter).toHaveBeenCalledTimes(1);
 		});
 
 		it('takes and releases the lock once for each page', async () => {
 			source.pageDesired
 				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
 				.mockResolvedValueOnce({ specs: [spec('b')], nextCursor: undefined });
-			leases.findKeysAfter.mockResolvedValueOnce(['a', 'b']);
+			leases.fetchKeysAfter.mockResolvedValueOnce(['a', 'b']);
 
 			await runSyncAll();
 
@@ -653,7 +653,7 @@ describe('LeaseKindSync', () => {
 			expect(await running).toBe('rejected');
 			expect(kinds.takeSyncLock).toHaveBeenCalledTimes(1);
 			expect(source.pageDesired).toHaveBeenCalledTimes(1);
-			expect(leases.findKeysAfter).not.toHaveBeenCalled();
+			expect(leases.fetchKeysAfter).not.toHaveBeenCalled();
 			expect(logger.warn).not.toHaveBeenCalled();
 		});
 
