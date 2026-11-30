@@ -194,6 +194,7 @@ describe('LeaseClaimer', () => {
 			claimer = build(0);
 			session.currentSessionId = 'session-1';
 			claimer.onSessionStarted('session-1');
+			vi.setSystemTime(Date.now() + FIRST_CLAIM_WAIT_MS);
 
 			await vi.advanceTimersByTimeAsync(POLL_MS - 1);
 			expect(leases.hasClaimableWithoutLocking).not.toHaveBeenCalled();
