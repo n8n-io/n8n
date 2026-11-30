@@ -5,6 +5,7 @@ import {
 	ExecutionEntity,
 	ExecutionRepository,
 	TriggerEventKey,
+	TriggerEventKeyRepository,
 	type KeyedCreateExecutionPayload,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -21,6 +22,9 @@ describe('trigger event key write path', () => {
 
 	const keyRow = async (key: string) =>
 		await dataSource().getRepository(TriggerEventKey).findOneBy({ key });
+
+	const executionRow = async (id: string) =>
+		await dataSource().getRepository(ExecutionEntity).findOneBy({ id });
 
 	const executionCount = async () =>
 		await dataSource().getRepository(ExecutionEntity).count({ withDeleted: true });
@@ -126,14 +130,17 @@ describe('trigger event key write path', () => {
 	});
 
 	describe('tombstone reclaim', () => {
-		it('never deletes the unfinished owner of a key', async () => {
+		it('keeps the unfinished owner row when its expired key is taken over', async () => {
 			const ownerId = await claimOwner('key-1');
+			await dataSource()
+				.getRepository(TriggerEventKey)
+				.update({ key: 'key-1' }, { expiresAt: new Date(Date.now() - 60_000) });
 
-			const second = await executionPersistence.create(keyedPayload('key-1'));
+			const retry = await executionPersistence.create(keyedPayload('key-1'));
 
-			expect(second).toEqual({ kind: 'duplicate', outcome: 'in-progress' });
-			const owner = await dataSource().getRepository(ExecutionEntity).findOneBy({ id: ownerId });
-			expect(owner?.status).toBe('new');
+			expect(retry).toEqual({ kind: 'created', executionId: expect.any(String) });
+			expect((await executionRow(ownerId))?.status).toBe('new');
+			expect(await executionCount()).toBe(2);
 		});
 	});
 
@@ -168,6 +175,8 @@ describe('trigger event key write path', () => {
 			expect(row?.executionId).toBe(retry.kind === 'created' ? retry.executionId : undefined);
 			expect(row?.executionId).not.toBe(ownerId);
 			expect(row?.status ?? null).toBeNull();
+			expect(await executionRow(ownerId)).not.toBeNull();
+			expect(await executionCount()).toBe(2);
 		});
 
 		it('takes over from a crashed owner', async () => {
@@ -178,6 +187,8 @@ describe('trigger event key write path', () => {
 				kind: 'created',
 				executionId: expect.any(String),
 			});
+			expect(await executionRow(ownerId)).not.toBeNull();
+			expect(await executionCount()).toBe(2);
 		});
 
 		it('takes over from an owner marked crashed by the crash sweep', async () => {
@@ -191,6 +202,8 @@ describe('trigger event key write path', () => {
 			expect((await keyRow('key-1'))?.executionId).toBe(
 				retry.kind === 'created' ? retry.executionId : undefined,
 			);
+			expect(await executionRow(ownerId)).not.toBeNull();
+			expect(await executionCount()).toBe(2);
 		});
 
 		it('reports succeeded when the owner row was hard-deleted after it succeeded', async () => {
@@ -209,7 +222,7 @@ describe('trigger event key write path', () => {
 		});
 
 		it('takes over from an expired row', async () => {
-			await claimOwner('key-1');
+			const ownerId = await claimOwner('key-1');
 			await dataSource()
 				.getRepository(TriggerEventKey)
 				.update({ key: 'key-1' }, { expiresAt: new Date(Date.now() - 60_000) });
@@ -218,6 +231,8 @@ describe('trigger event key write path', () => {
 				kind: 'created',
 				executionId: expect.any(String),
 			});
+			expect(await executionRow(ownerId)).not.toBeNull();
+			expect(await executionCount()).toBe(2);
 		});
 
 		it('treats a canceled owner as succeeded when canceled is accepted', async () => {
@@ -305,6 +320,19 @@ describe('trigger event key write path', () => {
 			const result = await finish(ownerId, 'success');
 
 			expect(result.ended).toBe(false);
+			expect((await keyRow('key-1'))?.status ?? null).toBeNull();
+		});
+
+		it('rolls back the final status when recording the outcome fails', async () => {
+			const ownerId = await claimOwner('key-1');
+			const setOutcome = vi
+				.spyOn(Container.get(TriggerEventKeyRepository), 'setOutcome')
+				.mockRejectedValueOnce(new Error('outcome write failed'));
+
+			await expect(finish(ownerId, 'success')).rejects.toThrow('outcome write failed');
+			setOutcome.mockRestore();
+
+			expect((await executionRow(ownerId))?.status).toBe('new');
 			expect((await keyRow('key-1'))?.status ?? null).toBeNull();
 		});
 
