@@ -23,6 +23,7 @@ import {
 	type AgentIntegrationConfig,
 	type AgentTaskConfig,
 	type AgentJsonConfig,
+	type AgentModelNodeConfig,
 	type AgentJsonNodeToolConfig,
 	type AgentJsonWorkflowToolConfig,
 	type AgentSkill,
@@ -37,6 +38,7 @@ import {
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 
+import { suppliesLanguageModel } from '@/node-execution/supplies-language-model';
 import { getMissingSkillIds } from '@/modules/agents/utils/agent-missing-skill-ids';
 import { deniedNodeTypes } from '@/modules/type-availability-policies/type-violation';
 import { NodeTypesProxy } from '@n8n/backend-services';
@@ -570,6 +572,25 @@ export class AgentValidationService {
 		} else if (!AgentModelSchema.safeParse(config.model).success) {
 			issues.push(agentIssue('invalid_value', 'model'));
 		}
+
+		if (config.modelNode && !this.findModelNodeType(config.modelNode)) {
+			issues.push(agentIssue('missing_reference', 'modelNode.nodeType'));
+		}
+	}
+
+	private modelNodeDeclaresCredential(node: AgentModelNodeConfig, credentialType: string): boolean {
+		const declared = this.findModelNodeType(node)?.description.credentials ?? [];
+		return declared.some(({ name }) => name === credentialType);
+	}
+
+	/** The type of a model node, when it is installed and supplies a language model. */
+	private findModelNodeType(node: AgentModelNodeConfig) {
+		try {
+			const nodeType = this.nodeTypes.getByNameAndVersion(node.nodeType, node.nodeTypeVersion);
+			return suppliesLanguageModel(nodeType) ? nodeType : undefined;
+		} catch {
+			return undefined;
+		}
 	}
 
 	private async collectMainCredentialIssues(
@@ -609,7 +630,11 @@ export class AgentValidationService {
 		}
 
 		const model = config.model?.trim();
-		if (
+		if (config.modelNode) {
+			if (!this.modelNodeDeclaresCredential(config.modelNode, credential.type)) {
+				issues.push(agentIssue('incompatible_credential', 'credential'));
+			}
+		} else if (
 			model &&
 			AgentModelSchema.safeParse(model).success &&
 			!this.credentialSupportsModel(credential.type, model)

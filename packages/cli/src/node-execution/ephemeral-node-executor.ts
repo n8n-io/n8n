@@ -13,12 +13,14 @@ import type {
 	INodeParameters,
 	ITaskDataConnections,
 	IWorkflowExecuteAdditionalData,
+	NodeEgressFilter,
 	NodeOutput,
 } from 'n8n-workflow';
 import {
 	Workflow,
 	Node,
 	AI_VENDOR_NODE_TYPES,
+	assertCredentialAllowsUrl,
 	createEmptyRunExecutionData,
 	DATA_TABLE_TOOL_NODE_TYPE,
 	NodeConnectionTypes,
@@ -33,12 +35,22 @@ import { stripToolSuffix, withExpressionIsolate } from '@/utils';
 import { getBase } from '@/workflow-execute-additional-data';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
+import { suppliesLanguageModel } from './supplies-language-model';
+
 import {
 	isUnsupportedEphemeralNodeOperation,
 	unsupportedEphemeralNodeOperationMessage,
 } from './node-tool-operation-support';
 
 /** Minimal tool shape for constructing an in-memory single-node execution. */
+/** What a model built from a chat model node must respect when it sends a request. */
+export type ModelEndpointChecks = {
+	/** The egress filter of the node's context. */
+	egressFilter: NodeEgressFilter;
+	/** Throws when the allowed domains of the node's credential exclude the URL. */
+	assertAllowedUrl: (url: string) => Promise<void>;
+};
+
 export type EphemeralWorkflowToolLike = {
 	binaryDataAccess?: string[];
 	projectId: string;
@@ -369,6 +381,80 @@ export class EphemeralNodeExecutor {
 	}
 
 	/**
+	 * Calls `supplyData` of a chat model node outside a workflow and passes the
+	 * response to `onModel`, with the egress filter of the node's context that the
+	 * model must send its requests through. The resources of the node close when
+	 * `onModel` returns, so `onModel` must not keep the response.
+	 */
+	async supplyLanguageModel<T>(
+		tool: EphemeralWorkflowToolLike,
+		onModel: (response: unknown, endpoint: ModelEndpointChecks) => Promise<T>,
+	): Promise<T> {
+		const nodeType = this.nodeTypes.getByNameAndVersion(tool.nodeType, tool.nodeTypeVersion);
+		if (!suppliesLanguageModel(nodeType)) {
+			throw new UserError(`Node "${tool.nodeType}" does not supply a language model`);
+		}
+		const { supplyData } = nodeType;
+
+		const credentials = await this.verifyCredentialDetailsForProject(
+			tool.projectId,
+			tool.credentials ?? {},
+		);
+		const parts = await this.buildEphemeralContextParts({ ...tool, credentials }, []);
+		await this.enforceRunPolicy(parts.node, tool.projectId);
+		const closeFunctions: CloseFunction[] = [];
+		const context = new SupplyDataContext(
+			parts.workflow,
+			parts.node,
+			parts.additionalData,
+			parts.mode,
+			parts.runExecutionData,
+			0,
+			[],
+			parts.inputData,
+			NodeConnectionTypes.AiLanguageModel,
+			parts.executeData,
+			closeFunctions,
+		);
+
+		try {
+			return await withExpressionIsolate(parts.workflow, async () => {
+				const { response, closeFunction } = await supplyData.call(context, 0);
+				if (closeFunction) closeFunctions.push(closeFunction);
+				return await onModel(response, {
+					egressFilter: context.helpers.getSecureEgressFilter(),
+					assertAllowedUrl: async (url) => {
+						for (const type of Object.keys(parts.node.credentials ?? {})) {
+							const credentialData = await context.getCredentials(type, 0);
+							// As for the OpenAI nodes: the URL of the credential is the pinned URL.
+							assertCredentialAllowsUrl({
+								node: parts.node,
+								credentialData,
+								url,
+								pinnedUrl: typeof credentialData.url === 'string' ? credentialData.url : undefined,
+								surface: 'chat model',
+							});
+						}
+					},
+				});
+			});
+		} finally {
+			await this.closeAll(closeFunctions, 'model');
+		}
+	}
+
+	/** Runs every close function, so one that fails does not keep the others open. */
+	private async closeAll(closeFunctions: readonly CloseFunction[], resource: 'model' | 'tool') {
+		for (const closeFunction of closeFunctions) {
+			try {
+				await closeFunction();
+			} catch (error) {
+				this.logger.warn(`Error closing ${resource} resource`, { error });
+			}
+		}
+	}
+
+	/**
 	 * Execute a node directly without persisting a workflow or execution to the DB.
 	 * Mirrors the pattern from WorkflowExecute.executeNode and DynamicNodeParametersService.
 	 */
@@ -592,13 +678,7 @@ export class EphemeralNodeExecutor {
 			const violations = findPolicyViolations(error);
 			return { ok: false, error: getErrorMessage(error), ...(violations && { violations }) };
 		} finally {
-			for (const closeFunction of closeFunctions) {
-				try {
-					await closeFunction();
-				} catch (error) {
-					this.logger.warn(`Error closing tool resource: ${String(error)}`);
-				}
-			}
+			await this.closeAll(closeFunctions, 'tool');
 		}
 	}
 
