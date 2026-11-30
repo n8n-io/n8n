@@ -50,6 +50,8 @@ export class LeaseKindSync {
 
 	private retryDelayMs = RETRY_MIN_DELAY_MS;
 
+	private newKeysDuringRetry = false;
+
 	constructor(private readonly deps: LeaseKindSyncDeps) {
 		this.lock = new LeaseSyncLock({
 			kind: deps.kind,
@@ -113,6 +115,7 @@ export class LeaseKindSync {
 		if (keys.length === 0) return;
 		for (const key of keys) this.retryKeys.add(key);
 		this.retryDelayMs = RETRY_MIN_DELAY_MS;
+		if (this.retrying) this.newKeysDuringRetry = true;
 		if (this.retryTimer && this.retryDueMs > this.deps.clock.monotonicMs() + RETRY_MIN_DELAY_MS) {
 			clearTimeout(this.retryTimer);
 			this.retryTimer = undefined;
@@ -120,13 +123,13 @@ export class LeaseKindSync {
 		this.armRetry();
 	}
 
-	private armRetry(): void {
+	private armRetry(delayMs = this.retryDelayMs): void {
 		if (this.stopped || this.retrying || this.retryTimer || this.retryKeys.size === 0) return;
-		this.retryDueMs = this.deps.clock.monotonicMs() + this.retryDelayMs;
+		this.retryDueMs = this.deps.clock.monotonicMs() + delayMs;
 		this.retryTimer = setTimeout(() => {
 			this.retryTimer = undefined;
 			this.retryRun = this.retry();
-		}, this.retryDelayMs);
+		}, delayMs);
 	}
 
 	private async retry(): Promise<void> {
@@ -145,7 +148,9 @@ export class LeaseKindSync {
 			this.deps.logger.warn('Lease sync retry failed', { kind: this.deps.kind, error });
 		} finally {
 			this.retrying = false;
-			this.armRetry();
+			const sawNewKeys = this.newKeysDuringRetry;
+			this.newKeysDuringRetry = false;
+			this.armRetry(sawNewKeys ? RETRY_MIN_DELAY_MS : this.retryDelayMs);
 		}
 	}
 
