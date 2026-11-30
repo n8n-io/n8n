@@ -115,7 +115,7 @@ describe('DurableLeaseService', () => {
 		const kind = kindNamed('kind-a');
 		vi.mocked(kind.source.listDesired).mockResolvedValue([{ key: 'a', data: { name: 'a' } }]);
 		kinds.takeSyncLock.mockResolvedValue(true);
-		kinds.confirmSyncLock.mockResolvedValue(true);
+		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
 		leases.findDigests.mockResolvedValue([]);
 		leases.insertNew.mockResolvedValue();
