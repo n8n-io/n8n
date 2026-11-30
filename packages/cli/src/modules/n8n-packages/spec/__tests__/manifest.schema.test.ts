@@ -240,31 +240,49 @@ describe('Preference package compatibility', () => {
 	const preferences = [
 		{ id: '7dfb1649-a8b9-49bf-bbed-5a3c933584b2', name: 'Preference', target: 'preferences/rule' },
 	];
-	it('requires format 3 for Preferences, including an empty collection', () => {
+	it('rejects Preferences in format 1, including an empty collection', () => {
 		for (const entries of [preferences, []]) {
 			expect(
 				packageManifestSchema.safeParse({ ...validManifest, preferences: entries }).success,
 			).toBe(false);
+		}
+	});
+	it('rejects unsupported format versions', () => {
+		for (const packageFormatVersion of ['0', '4', '']) {
+			expect(
+				packageManifestSchema.safeParse({ ...validManifest, packageFormatVersion }).success,
+			).toBe(false);
+		}
+	});
+	// CONTEXT-636: Preferences and explicit Skill selection share package format 2.
+	it('accepts Preferences in format 2, including an empty collection', () => {
+		for (const entries of [preferences, []]) {
 			expect(
 				packageManifestSchema.safeParse({
 					...validManifest,
-					packageFormatVersion: '3',
+					packageFormatVersion: '2',
 					preferences: entries,
 				}).success,
 			).toBe(true);
 		}
 	});
-	it('rejects unknown collections in format 3 and unsupported format 2', () => {
+	it('rejects unknown fields in a format 2 manifest', () => {
+		expect(
+			packageManifestSchema.safeParse({
+				...validManifest,
+				packageFormatVersion: '2',
+				preferences,
+				unknownEntities: [],
+			}).success,
+		).toBe(false);
+	});
+	it('rejects format 3, which no release has written', () => {
 		expect(
 			packageManifestSchema.safeParse({
 				...validManifest,
 				packageFormatVersion: '3',
 				preferences,
-				unknownEntities: [],
 			}).success,
-		).toBe(false);
-		expect(
-			packageManifestSchema.safeParse({ ...validManifest, packageFormatVersion: '2' }).success,
 		).toBe(false);
 	});
 	it('rejects duplicate or invalid Preference identities', () => {
@@ -275,7 +293,7 @@ describe('Preference package compatibility', () => {
 			expect(
 				packageManifestSchema.safeParse({
 					...validManifest,
-					packageFormatVersion: '3',
+					packageFormatVersion: '2',
 					preferences: entries,
 				}).success,
 			).toBe(false);

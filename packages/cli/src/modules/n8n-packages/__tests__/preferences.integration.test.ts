@@ -20,7 +20,7 @@ import {
 	type User,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { ConflictError, ForbiddenError } from '@n8n/errors';
+import { BadRequestError, ConflictError, ForbiddenError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 
 import { ProjectService } from '@/services/project.service.ee';
@@ -88,7 +88,7 @@ async function bundle(
 ) {
 	const writer = new TarPackageWriter();
 	const manifest: PackageManifest = {
-		packageFormatVersion: includeCollection ? '3' : '1',
+		packageFormatVersion: includeCollection ? '2' : '1',
 		sourceId: 'source-instance',
 		sourceN8nVersion: '2.50.0',
 		...(includeCollection ? { preferences: [] } : {}),
@@ -188,6 +188,43 @@ it('exports project Preferences and creates the same identities in a destination
 		createdById: destinationActor.id,
 	});
 	expect(result.counts.preferences).toEqual({ created: 1, updated: 0, removed: 0, skipped: 0 });
+});
+
+// CONTEXT-636: Preferences and explicit Skill selection share package format 2.
+it('writes package format 2 for a Preference export', async () => {
+	const project = await createTeamProject('Format rules', owner);
+	await preferences.create(
+		owner,
+		{ scope: 'project', projectId: project.id, content: 'Use format 2' },
+		'ui',
+	);
+	const exported = await service.exportPackage({
+		user: owner,
+		projectIds: [project.id],
+		includePreferences: true,
+	});
+	const files = await unpackTar(await streamToBuffer(exported.stream));
+	const manifestFile = files.find(({ name }) => name === 'manifest.json')!;
+	expect(JSON.parse(manifestFile.content.toString())).toMatchObject({
+		packageFormatVersion: '2',
+		preferences: [expect.objectContaining({ name: expect.any(String) })],
+	});
+});
+
+it('rejects a format 3 Preference package before writes', async () => {
+	const id = randomUUID();
+	const { buffer } = await bundle(
+		[{ id, scope: 'instance', content: 'Unsupported' }],
+		undefined,
+		true,
+		{
+			manifest: { packageFormatVersion: '3' } as unknown as Partial<PackageManifest>,
+		},
+	);
+	await expect(
+		service.importPackage(importPackageRequest({ user: owner, packageBuffer: buffer })),
+	).rejects.toThrow(BadRequestError);
+	expect(await repository.existsBy({ id })).toBe(false);
 });
 
 it('maps loose project Preferences to the requested destination project', async () => {
