@@ -7,7 +7,7 @@ export class AddLeaseClaimColumns1795794900000 implements ReversibleMigration {
 		const nextStartAttemptAt = escape.columnName('nextStartAttemptAt');
 		const lastError = escape.columnName('lastError');
 		const lastErrorAt = escape.columnName('lastErrorAt');
-		const timestamp = isPostgres ? 'timestamptz(3)' : 'datetime';
+		const timestamp = isPostgres ? 'timestamptz(3)' : 'datetime(3)';
 
 		await runQuery(
 			`ALTER TABLE ${tableName} ADD COLUMN ${failedStartAttempts} INTEGER NOT NULL DEFAULT 0`,
@@ -35,6 +35,7 @@ export class AddLeaseClaimColumns1795794900000 implements ReversibleMigration {
 	async down({ escape, runQuery }: MigrationContext) {
 		const tableName = escape.tableName('lease');
 
+		// Drops the failed-start counter, the next start time and the last error of each lease.
 		for (const column of [
 			'failedStartAttempts',
 			'nextStartAttemptAt',
