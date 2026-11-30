@@ -60,13 +60,25 @@ export function deriveChildSecurityContext(
 		(parent.redactionFloor.manual && !child.redactionFloor.manual) ||
 		(parent.redactionFloor.production && !child.redactionFloor.production);
 
-	const actor: PrincipalRef = child.actor
-		? Object.freeze({ ...child.actor })
+	// Prevent privilege escalation: a child context cannot introduce or switch
+	// to a user principal that does not match the parent's user identity.
+	const parentUserId =
+		parent.onBehalfOf?.kind === 'user'
+			? parent.onBehalfOf.id
+			: parent.actor.kind === 'user'
+				? parent.actor.id
+				: undefined;
+	const childRequestsForbiddenUser =
+		child.actor?.kind === 'user' && (parentUserId === undefined || child.actor.id !== parentUserId);
+	const effectiveChildActor = childRequestsForbiddenUser ? undefined : child.actor;
+
+	const actor: PrincipalRef = effectiveChildActor
+		? Object.freeze({ ...effectiveChildActor })
 		: Object.freeze({ ...parent.actor });
 
 	const onBehalfOf: PrincipalRef | undefined = parent.onBehalfOf
 		? Object.freeze({ ...parent.onBehalfOf })
-		: child.actor
+		: effectiveChildActor
 			? Object.freeze({ ...parent.actor })
 			: undefined;
 
@@ -86,37 +98,50 @@ export function deriveChildSecurityContext(
 }
 
 const VALID_PRINCIPAL_KINDS = new Set<string>(['user', 'agent', 'workflow', 'service', 'external']);
+const VALID_AUTH_METHODS = new Set<string>([
+	'session',
+	'oauth2',
+	'api-key',
+	'service-account',
+	'trusted-source',
+	'external-broker',
+	'system',
+]);
 const VALID_TRUST_SOURCES = new Set<string>(['cp-sts', 'local', 'external-broker']);
 
 function isPrincipalRef(value: unknown): value is PrincipalRef {
-	if (typeof value !== 'object' || value === null) return false;
+	if (typeof value !== 'object' || value === null || !Object.isFrozen(value)) return false;
 	const candidate = value as Record<string, unknown>;
 	return (
 		typeof candidate.kind === 'string' &&
 		VALID_PRINCIPAL_KINDS.has(candidate.kind) &&
 		typeof candidate.id === 'string' &&
-		candidate.id.length > 0 &&
-		(candidate.issuer === undefined || typeof candidate.issuer === 'string')
+		candidate.id.trim().length > 0 &&
+		(candidate.issuer === undefined ||
+			(typeof candidate.issuer === 'string' && candidate.issuer.trim().length > 0))
 	);
 }
 
 export function isExecutionSecurityContext(value: unknown): value is ExecutionSecurityContext {
-	if (typeof value !== 'object' || value === null) return false;
+	if (typeof value !== 'object' || value === null || !Object.isFrozen(value)) return false;
 	const candidate = value as Record<string, unknown>;
 	const floor = candidate.redactionFloor as Record<string, unknown> | undefined;
 	return (
 		isPrincipalRef(candidate.actor) &&
 		(candidate.onBehalfOf === undefined || isPrincipalRef(candidate.onBehalfOf)) &&
 		typeof candidate.authMethod === 'string' &&
+		VALID_AUTH_METHODS.has(candidate.authMethod) &&
 		typeof candidate.projectId === 'string' &&
-		candidate.projectId.length > 0 &&
+		candidate.projectId.trim().length > 0 &&
 		typeof candidate.trustSource === 'string' &&
 		VALID_TRUST_SOURCES.has(candidate.trustSource) &&
 		typeof floor === 'object' &&
 		floor !== null &&
+		Object.isFrozen(floor) &&
 		floor.version === 2 &&
 		typeof floor.production === 'boolean' &&
 		typeof floor.manual === 'boolean' &&
+		!(floor.manual && !floor.production) &&
 		(floor.source === 'instance' || floor.source === 'workflow' || floor.source === 'inherited')
 	);
 }

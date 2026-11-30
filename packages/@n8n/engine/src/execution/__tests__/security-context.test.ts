@@ -10,15 +10,15 @@ import {
 
 const makeParent = (overrides: Partial<ExecutionSecurityContext> = {}): ExecutionSecurityContext =>
 	Object.freeze<ExecutionSecurityContext>({
-		actor: { kind: 'user', id: 'user-1' },
+		actor: Object.freeze({ kind: 'user', id: 'user-1' }),
 		authMethod: 'session',
 		projectId: 'project-a',
-		redactionFloor: {
+		redactionFloor: Object.freeze({
 			version: 2,
 			production: true,
 			manual: false,
 			source: 'workflow',
-		},
+		}),
 		trustSource: 'cp-sts',
 		...overrides,
 	});
@@ -85,6 +85,44 @@ describe('ExecutionSecurityContext', () => {
 		expect(isExecutionSecurityContext(makeParent())).toBe(true);
 		expect(isExecutionSecurityContext(null)).toBe(false);
 		expect(isExecutionSecurityContext({ actor: { kind: 'user', id: '' } })).toBe(false);
+		expect(
+			isExecutionSecurityContext(
+				Object.freeze({
+					...makeParent(),
+					authMethod: '' as ExecutionSecurityContext['authMethod'],
+				}),
+			),
+		).toBe(false);
+		expect(
+			isExecutionSecurityContext(
+				Object.freeze({
+					...makeParent(),
+					redactionFloor: Object.freeze({
+						version: 2,
+						production: false,
+						manual: true,
+						source: 'workflow',
+					}),
+				}),
+			),
+		).toBe(false);
+		expect(isExecutionSecurityContext({ ...makeParent() })).toBe(false);
+	});
+
+	it('blocks user impersonation when a non-user parent derives a child context', () => {
+		const serviceParent = makeParent({
+			actor: Object.freeze({ kind: 'service', id: 'svc-webhook' }),
+			authMethod: 'system',
+		});
+
+		const child = deriveChildSecurityContext(serviceParent, {
+			projectId: 'project-b',
+			actor: { kind: 'user', id: 'victim-owner' },
+			redactionFloor: { version: 2, production: true, manual: false, source: 'workflow' },
+		});
+
+		expect(child.actor).toEqual({ kind: 'service', id: 'svc-webhook' });
+		expect(child.onBehalfOf).toBeUndefined();
 	});
 
 	it('keeps security-context.types.ts free of @n8n/di, TypeORM, and Express imports', () => {
