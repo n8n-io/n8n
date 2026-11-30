@@ -786,6 +786,24 @@ const applyNodeVersion = (targetVersion: number) => {
 	openPanel.value = 'params';
 };
 
+const undoNodeVersion = () => {
+	const currentNode = node.value;
+	if (!currentNode || props.readOnly) return;
+
+	const command = historyStore.takeLastCommand(
+		(undoable): undoable is ChangeNodeVersionCommand =>
+			undoable instanceof ChangeNodeVersionCommand && undoable.nodeId === currentNode.id,
+	);
+	// Clear the banner before the revert, so it never renders with the old version.
+	ndvStore.value.clearNodeVersionChange(currentNode.id);
+	// `revert()` emits before it returns, so the node is written in this call.
+	if (command) void command.revert();
+
+	// The node object keeps its identity, so the node watcher does not run.
+	setNodeValues();
+	hiddenIssuesInputs.value = [];
+};
+
 const onStopExecution = () => {
 	emit('stopExecution');
 };
@@ -985,7 +1003,9 @@ function handleSelectAction(params: INodeParameters) {
 					:node-type="nodeType"
 					:key="`${versionChange.fromVersion}-${node.typeVersion}`"
 					:change="versionChange"
+					:read-only="readOnly"
 					:class="$style.versionChangeBanner"
+					@undo="undoNodeVersion"
 				/>
 				<NodeWebhooks :node="node" :node-type-description="nodeType" />
 

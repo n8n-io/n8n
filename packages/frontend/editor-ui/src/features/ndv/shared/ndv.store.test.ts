@@ -84,6 +84,16 @@ describe('ndv.store', () => {
 			});
 		});
 
+		it('clears only the entry of the given node id', () => {
+			const { ndvStore } = createStores();
+			ndvStore.setNodeVersionChange('node-a', change);
+			ndvStore.setNodeVersionChange('node-b', change);
+
+			ndvStore.clearNodeVersionChange('node-a');
+
+			expect(ndvStore.nodeVersionChanges).toEqual({ 'node-b': change });
+		});
+
 		it('clears every entry when the panel closes', () => {
 			const { ndvStore } = createStores();
 			ndvStore.setActiveNodeName('Node A', 'other');

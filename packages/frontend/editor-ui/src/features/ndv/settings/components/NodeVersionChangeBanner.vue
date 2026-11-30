@@ -23,7 +23,10 @@ const props = defineProps<{
 	node: INodeUi;
 	nodeType: INodeTypeDescription;
 	change: NodeVersionChange;
+	readOnly?: boolean;
 }>();
+
+defineEmits<{ undo: [] }>();
 
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
@@ -119,6 +122,16 @@ const changedDefaultRows = computed(() => {
 				<div>
 					{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
 				</div>
+
+				<button
+					v-if="!readOnly"
+					type="button"
+					:class="[$style.summary, $style.undo]"
+					data-test-id="node-version-change-undo"
+					@click="$emit('undo')"
+				>
+					{{ i18n.baseText('nodeSettings.versionChange.undo') }}
+				</button>
 
 				<details
 					v-if="setAsideRows.length > 0"
@@ -251,6 +264,15 @@ const changedDefaultRows = computed(() => {
 	}
 
 	@include focus.focus-visible-ring;
+}
+
+.undo {
+	padding: 0;
+	border: 0;
+	background: none;
+	font: inherit;
+	color: inherit;
+	text-align: start;
 }
 
 .chevron {

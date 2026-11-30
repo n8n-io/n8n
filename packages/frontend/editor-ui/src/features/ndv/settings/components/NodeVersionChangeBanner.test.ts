@@ -1,4 +1,4 @@
-import { within } from '@testing-library/vue';
+import { fireEvent, within } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
 import { NodeConnectionTypes, type INodeProperties, type INodeTypeDescription } from 'n8n-workflow';
 import { createTestNode } from '@/__tests__/mocks';
@@ -327,5 +327,28 @@ describe('NodeVersionChangeBanner', () => {
 
 		expect(getByTestId('node-version-change-banner')).toHaveTextContent(RED_HEADLINE);
 		expect(getByTestId('node-version-change-unused-credential')).toHaveTextContent(CREDENTIAL_HINT);
+	});
+
+	describe('undo', () => {
+		it('emits undo from a button', async () => {
+			const { getByTestId, emitted } = renderBanner();
+
+			const undo = getByTestId('node-version-change-undo');
+			expect(undo.tagName).toBe('BUTTON');
+			expect(undo).toHaveAttribute('type', 'button');
+			expect(undo).toHaveTextContent('Undo');
+			await fireEvent.click(undo);
+
+			expect(emitted('undo')).toEqual([[]]);
+		});
+
+		it('has no undo button when read-only', async () => {
+			const { getByTestId, queryByTestId, rerender } = renderBanner();
+
+			await rerender({ readOnly: true });
+
+			expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
+			expect(getByTestId('node-version-change-banner')).toHaveTextContent(GREEN_HEADLINE);
+		});
 	});
 });
