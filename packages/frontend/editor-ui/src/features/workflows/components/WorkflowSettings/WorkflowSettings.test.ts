@@ -614,6 +614,36 @@ describe('WorkflowSettingsVue', () => {
 		},
 	);
 
+	it.each([
+		['saveManualExecutions', 'Save', true, 'workflow-settings-save-manual-executions'],
+		['saveManualExecutions', 'Do not save', false, 'workflow-settings-save-manual-executions'],
+		['saveExecutionProgress', 'Save', true, 'workflow-settings-save-execution-progress'],
+		['saveExecutionProgress', 'Do not save', false, 'workflow-settings-save-execution-progress'],
+	] as const)(
+		'should save %s "%s" as the boolean %s',
+		async (setting, optionLabel, expected, testId) => {
+			const { getByTestId, getByRole } = createComponent({ pinia });
+			await flushPromises();
+
+			const dropdownItems = await getDropdownItems(getByTestId(testId));
+			const option = Array.from(dropdownItems).find(
+				(item) => item.textContent?.trim() === optionLabel,
+			);
+			if (!option) {
+				throw new Error(`Missing option ${optionLabel}`);
+			}
+			await userEvent.click(option);
+			await userEvent.click(getByRole('button', { name: 'Save' }));
+			await flushPromises();
+
+			// The select emits the option key as a string. The saved value must stay a boolean.
+			const [, data] = workflowsStore.updateWorkflow.mock.calls[0];
+			expect(data.settings?.[setting]).toBe(expected);
+			expect(typeof data.settings?.[setting]).toBe('boolean');
+			expect(workflowDocumentStore.getSettingsSnapshot()[setting]).toBe(expected);
+		},
+	);
+
 	it('should save time saved per execution correctly', async () => {
 		workflowDocumentStore.setSettings({ timeSavedMode: 'fixed' });
 		const { getByTestId, getByRole } = createComponent({ pinia });
