@@ -7,7 +7,7 @@ import {
 	type INodeTypeDescription,
 	type NodeParameterValueType,
 } from 'n8n-workflow';
-import { N8nCallout, N8nIcon } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nIcon } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { INodeUi } from '@/Interface';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -119,20 +119,24 @@ const changedDefaultRows = computed(() => {
 				:class="[$style.icon, isDanger ? $style.dangerIcon : $style.successIcon]"
 			/>
 			<div :class="$style.body">
-				<div>
-					{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
-				</div>
+				<div :class="$style.headline">
+					<div>
+						{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
+					</div>
 
-				<button
-					v-if="!readOnly"
-					type="button"
-					:class="[$style.summary, $style.undo]"
-					:aria-label="i18n.baseText('nodeSettings.versionChange.undoAriaLabel')"
-					data-test-id="node-version-change-undo"
-					@click="emit('undo')"
-				>
-					{{ i18n.baseText('nodeSettings.versionChange.undo') }}
-				</button>
+					<N8nButton
+						v-if="!readOnly"
+						variant="outline"
+						size="xsmall"
+						:class="$style.undo"
+						:aria-label="i18n.baseText('nodeSettings.versionChange.undoAriaLabel')"
+						data-test-id="node-version-change-undo"
+						@click="emit('undo')"
+					>
+						<N8nIcon icon="undo-2" size="xsmall" />
+						{{ i18n.baseText('nodeSettings.versionChange.undo') }}
+					</N8nButton>
+				</div>
 
 				<details
 					v-if="setAsideRows.length > 0"
@@ -246,6 +250,7 @@ const changedDefaultRows = computed(() => {
 .body {
 	display: flex;
 	flex-direction: column;
+	flex: 1;
 	gap: var(--spacing--3xs);
 	min-width: 0;
 	line-height: var(--line-height--md);
@@ -267,13 +272,15 @@ const changedDefaultRows = computed(() => {
 	@include focus.focus-visible-ring;
 }
 
+.headline {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--spacing--xs);
+}
+
 .undo {
-	padding: 0;
-	border: 0;
-	background: none;
-	font: inherit;
-	color: inherit;
-	text-align: start;
+	flex: none;
 }
 
 .chevron {
