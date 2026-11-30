@@ -718,7 +718,9 @@ describe('WorkflowPublicationReconciler (integration)', () => {
 
 		expect(await outboxRepository.claimNextPendingRecord()).toBeNull();
 		expect(activeWorkflowTriggers.get(workflow.id)).toBeUndefined();
-		expect(await triggerStatusRepository.findByWorkflowId(workflow.id)).toHaveLength(1);
+		expect(await triggerStatusRepository.findByWorkflowId(workflow.id)).toEqual([
+			expect.objectContaining({ nodeId: trigger.id, status: 'activated', triggerKind: 'leased' }),
+		]);
 	});
 
 	test('a pass with nothing missing enqueues no work', async () => {

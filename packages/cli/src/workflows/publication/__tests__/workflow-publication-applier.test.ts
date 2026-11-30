@@ -365,22 +365,16 @@ describe('WorkflowPublicationApplier', () => {
 			triggerKind: 'in-memory',
 		});
 
-		test('writes a leased row next to the leader rows when a trigger is added', async () => {
+		test.each([
+			['a trigger is added', []],
+			['the leader diff is empty', ['L', 'A']],
+		])('writes a leased row next to the leader rows when %s', async (_, oldIds) => {
 			leaseNodes('L');
-			setTriggerSets([], [triggerNode('L'), triggerNode('A')]);
+			setTriggerSets(
+				oldIds.map((id) => triggerNode(id)),
+				[triggerNode('L'), triggerNode('A')],
+			);
 			workflowTriggerActivator.activate.mockResolvedValue({ activated: ['A'], failures: [] });
-
-			const result = await applier.apply(makeRecord(), abort);
-
-			expect(result).toEqual({
-				type: 'completed',
-				triggerStatuses: [leasedRow('L'), leaderRow('A')],
-			});
-		});
-
-		test('writes a leased row when the leader diff is empty', async () => {
-			leaseNodes('L');
-			setTriggerSets([triggerNode('L'), triggerNode('A')], [triggerNode('L'), triggerNode('A')]);
 
 			const result = await applier.apply(makeRecord(), abort);
 
@@ -541,48 +535,33 @@ describe('WorkflowPublicationApplier', () => {
 			});
 		});
 
-		test('reports the rows of the live version when it holds only a leased trigger', async () => {
-			leaseNodes('L');
-			const version = { ...newVersion, nodes: [triggerNode('L')] };
-			workflowHistoryRepository.findOneBy.mockResolvedValue(version);
-			workflowPublishedVersionRepository.findOne.mockResolvedValue(makePublishedVersion(version));
-			workflowTriggerActivator.getEnabledTriggerNodes.mockImplementation(
-				(candidate) => candidate?.nodes ?? [],
-			);
-			credentialsPermissionChecker.check.mockRejectedValueOnce(new UserError('No access'));
+		test.each([
+			['only a leased trigger', ['L'], [leasedRow('L')]],
+			['a leased and a leader trigger', ['L', 'B'], [leasedRow('L'), leaderRow('B')]],
+		])(
+			'reports the rows of the live version after a refusal when it holds %s',
+			async (_, ids, rows) => {
+				leaseNodes('L');
+				const version = { ...newVersion, nodes: ids.map((id) => triggerNode(id)) };
+				workflowHistoryRepository.findOneBy.mockResolvedValue(version);
+				workflowPublishedVersionRepository.findOne.mockResolvedValue(makePublishedVersion(version));
+				workflowTriggerActivator.getEnabledTriggerNodes.mockImplementation(
+					(candidate) => candidate?.nodes ?? [],
+				);
+				workflowTriggerActivator.getUnregisteredNonWebhookTriggerNodeIds.mockImplementation(
+					(_workflowId, nodes) => new Set(nodes.filter((node) => node.id === 'L').map((n) => n.id)),
+				);
+				credentialsPermissionChecker.check.mockRejectedValueOnce(new UserError('No access'));
 
-			const result = await applier.apply(makeRecord(), abort);
+				const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toMatchObject({
-				type: 'failed',
-				triggerState: { versionId: 'v-2', triggerStatuses: [leasedRow('L')] },
-			});
-			expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
-		});
-
-		test('does not report a leased node of the live version as not registered after a refusal', async () => {
-			leaseNodes('L');
-			const version = { ...newVersion, nodes: [triggerNode('L'), triggerNode('B')] };
-			workflowHistoryRepository.findOneBy.mockResolvedValue(version);
-			workflowPublishedVersionRepository.findOne.mockResolvedValue(makePublishedVersion(version));
-			workflowTriggerActivator.getEnabledTriggerNodes.mockImplementation(
-				(candidate) => candidate?.nodes ?? [],
-			);
-			workflowTriggerActivator.getUnregisteredNonWebhookTriggerNodeIds.mockImplementation(
-				(_workflowId, nodes) => new Set(nodes.filter((node) => node.id === 'L').map((n) => n.id)),
-			);
-			credentialsPermissionChecker.check.mockRejectedValueOnce(new UserError('No access'));
-
-			const result = await applier.apply(makeRecord(), abort);
-
-			expect(result).toMatchObject({
-				type: 'failed',
-				triggerState: {
-					versionId: 'v-2',
-					triggerStatuses: [leasedRow('L'), leaderRow('B')],
-				},
-			});
-		});
+				expect(result).toMatchObject({
+					type: 'failed',
+					triggerState: { versionId: 'v-2', triggerStatuses: rows },
+				});
+				expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
+			},
+		);
 	});
 
 	describe('unpublish (activeVersionId is null)', () => {
