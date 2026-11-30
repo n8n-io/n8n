@@ -178,10 +178,6 @@ export class OAuthConsentService {
 	}
 
 	/**
-	 * The client's requested scopes are a ceiling: the user may narrow a grant
-	 * but never widen it beyond what the client asked for.
-	 */
-	/**
 	 * Scopes the resource supports, narrowed to what this user may grant and to
 	 * what the resource allows for the redirect URI that receives the code. A
 	 * resource without these rules falls back to its full advertised set.
@@ -200,6 +196,10 @@ export class OAuthConsentService {
 			: scopes;
 	}
 
+	/**
+	 * The client's requested scopes are a ceiling: the user may narrow a grant
+	 * but never widen it beyond what the client asked for.
+	 */
 	private grantableScopes(
 		supportedScopes: string[],
 		requestedScopes?: string[],
@@ -418,8 +418,9 @@ export class OAuthConsentService {
 		if (resource.skipConsent && this.isOwnClient(resource, sessionPayload)) {
 			if (!(await resource.authorize(user))) return null;
 			const scopes = this.grantableScopes(
-				await this.supportedScopesFor(resource, user),
+				await this.supportedScopesFor(resource, user, sessionPayload.redirectUri),
 				sessionPayload.requestedScopes,
+				resource.requestOnlyScopes,
 			);
 			return await this.issueGrant(user, sessionPayload, scopes);
 		}
@@ -455,9 +456,10 @@ export class OAuthConsentService {
 		// would never converge, because the picker preselects only the previously
 		// granted ones.
 		const consented = grantable.filter((scope) => consent.scope.includes(scope));
-		// Zero-scope resources (per-workflow MCP triggers) always grant `[]`, so
-		// an empty intersection only blocks reuse when there were scopes to keep.
-		if (grantable.length > 0 && consented.length === 0) return null;
+		// Zero-scope resources (per-workflow MCP triggers) always grant `[]`. A resource
+		// with scopes re-prompts when nothing is left to reissue, also when none of its
+		// scopes are grantable for this request.
+		if (resource.scopes.length > 0 && consented.length === 0) return null;
 
 		if (!(await resource.authorize(user))) {
 			this.logger.debug('Consent reuse skipped: user no longer authorized for resource', {

@@ -116,6 +116,7 @@ describe('AiGatewayService', () => {
 
 	afterEach(() => {
 		vi.clearAllMocks();
+		vi.useRealTimers();
 	});
 
 	describe('assertEnabled()', () => {
@@ -1279,7 +1280,6 @@ describe('AiGatewayService', () => {
 					},
 				}),
 			);
-			vi.useRealTimers();
 		});
 
 		it('never returns the cached execution token and never caches the external one', async () => {

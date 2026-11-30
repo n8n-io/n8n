@@ -47,6 +47,13 @@ describe('isFullAccessGrant', () => {
 	it('still reports missing scopes that the instance does offer', () => {
 		expect(isFullAccessGrant(['workflow:read'], nonAgentScopes)).toBe(false);
 	});
+
+	it('does not require a scope the client must ask for by name, such as aiGateway:token', () => {
+		const defaultGrant = MCP_INSTANCE_SCOPES.filter((scope) => scope !== 'aiGateway:token');
+
+		expect(isFullAccessGrant(defaultGrant)).toBe(true);
+		expect(isFullAccessGrant(defaultGrant, [...MCP_INSTANCE_SCOPES])).toBe(true);
+	});
 });
 
 describe('getAccessSummary', () => {

@@ -239,6 +239,12 @@ export class McpController {
 		res.header('Cache-Control', 'no-store');
 		const { mcpScopes, mcpCaller } = req as McpAuthenticatedRequest;
 
+		// First, so a client learns that Gateway credits are off instead of a missing scope.
+		if (!this.aiGatewayService.isEnabled()) {
+			res.json({ available: false });
+			return;
+		}
+
 		if (!canIssueGatewayToken(mcpScopes)) {
 			res.header('WWW-Authenticate', 'Bearer error="insufficient_scope", scope="aiGateway:token"');
 			res
@@ -256,11 +262,6 @@ export class McpController {
 			!canClientHoldGatewayToken(client.redirectUris, this.config.gatewayCreditsAllowedOrigins)
 		) {
 			res.status(403).json({ message: 'This app is not allowed to use Gateway credits' });
-			return;
-		}
-
-		if (!this.aiGatewayService.isEnabled()) {
-			res.json({ available: false });
 			return;
 		}
 

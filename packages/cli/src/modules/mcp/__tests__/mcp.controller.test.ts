@@ -701,6 +701,16 @@ describe('McpController', () => {
 			expect(aiGatewayService.issueExternalClientToken).not.toHaveBeenCalled();
 		});
 
+		test('reports unavailable when Gateway credits are off, before checking the scope', async () => {
+			aiGatewayService.isEnabled.mockReturnValue(false);
+			const res = createTokenRes();
+
+			await controller.issueGatewayToken(createReq({ mcpScopes: [], mcpCaller: oauthCaller }), res);
+
+			expect(res.json).toHaveBeenCalledWith({ available: false });
+			expect(res.status).not.toHaveBeenCalled();
+		});
+
 		test('answers 502 without details when the gateway fails', async () => {
 			aiGatewayService.issueExternalClientToken.mockRejectedValue(new Error('HTTP 403'));
 			const res = createTokenRes();

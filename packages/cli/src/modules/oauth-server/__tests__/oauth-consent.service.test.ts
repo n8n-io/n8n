@@ -994,6 +994,30 @@ describe('OAuthConsentService', () => {
 			expect(authorizationCodeService.createAuthorizationCode).not.toHaveBeenCalled();
 		});
 
+		it('returns null when the resource has scopes but none are grantable for this request', async () => {
+			protectedResourceRegistry.getByResourceUrl.mockResolvedValue({
+				isFirstParty: true,
+				scopes: ['workflow:read', 'aiGateway:token'],
+				requestOnlyScopes: ['aiGateway:token'],
+				// The redirect URI does not qualify for the only scope the client asked for.
+				narrowScopesForRedirectUri: (scopes: string[]) =>
+					scopes.filter((scope) => scope !== 'aiGateway:token'),
+				authorize: async () => true,
+			} as unknown as ProtectedResource);
+			userConsentRepository.findGrant.mockResolvedValue({
+				scope: ['workflow:read'],
+			} as unknown as UserConsent);
+
+			const result = await service.tryReuseConsent(mock<User>({ id: 'user-1' }), {
+				...sessionPayload,
+				requestedScopes: ['aiGateway:token'],
+			});
+
+			expect(result).toBeNull();
+			expect(userConsentRepository.saveGrant).not.toHaveBeenCalled();
+			expect(authorizationCodeService.createAuthorizationCode).not.toHaveBeenCalled();
+		});
+
 		it('reuses a consent that predates a newly supported scope, without granting it', async () => {
 			// An upgrade can widen the supported set (communityPackage:install). A
 			// stored consent must neither be invalidated by that — the picker
