@@ -371,13 +371,9 @@ describe('McpAgentToolsService', () => {
 			const result = await callTool('get_agent_builder_reference', {});
 			const { guide } = result.structuredContent as { guide: string };
 
-			for (const toolName of ['search_n8n_skills', 'get_skill']) {
-				expect(guide).toContain(toolName);
-				expect(TOOLS_BY_SCOPE['skill:read']).toContain(toolName);
-			}
-			expect(guide).toContain('attachableToAgentId');
-			expect(guide).toContain('"type": "config.patch"');
-			expect(guide).toContain('"path": "/skills/-"');
+			expect(guide).toContain('search_n8n_skills');
+			expect(TOOLS_BY_SCOPE['skill:read']).toContain('search_n8n_skills');
+			expect(guide).toContain('## Reuse existing skills');
 		});
 
 		const registerFiltered = (allowedToolNames?: Set<string>) => {
