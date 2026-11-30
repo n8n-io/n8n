@@ -20,6 +20,7 @@ import type { Agent, ProjectAgent } from '../entities/agent.entity';
 import type { AgentRepository } from '../repositories/agent.repository';
 import type { ToolRegistry } from '../tool-registry';
 import type { WorkflowToolContext } from '../tools/workflow-tool-factory';
+import type { ToolGuardrailApprovalContext } from '../guardrail-approval';
 import { createAgentSkillRefsService, storedRunSource } from './test-utils/stored-agent-config';
 import { SimulationSession } from '../simulation/simulation-session';
 
@@ -142,11 +143,13 @@ describe('AgentRuntimeCacheService', () => {
 		reconstructionService.reconstructFromAgentEntity.mockResolvedValue({
 			...makeRuntime(),
 			guardrailModel,
+			guardrailModelId: 'openai/gpt-4o-mini',
 		});
 
 		const runtime = await service.getRuntime({ agentId, projectId });
 
 		expect(runtime.guardrailModel).toBe(guardrailModel);
+		expect(runtime.guardrailModelId).toBe('openai/gpt-4o-mini');
 	});
 
 	it('carries the guardrail workflow context from the reconstruction onto the cached runtime', async () => {
@@ -162,6 +165,29 @@ describe('AgentRuntimeCacheService', () => {
 		const runtime = await service.getRuntime({ agentId, projectId });
 
 		expect(runtime.guardrailWorkflowContext).toBe(guardrailWorkflowContext);
+	});
+
+	it('carries the guardrail review context from the reconstruction onto the cached runtime', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const agent = makeAgent();
+		const guardrailApproval = {
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			published: false,
+			integrations: [],
+			configurations: [],
+		} as unknown as ToolGuardrailApprovalContext;
+		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue({
+			...makeRuntime(),
+			guardrailApproval,
+		});
+
+		const runtime = await service.getRuntime({ agentId, projectId });
+
+		// Without this carry, every cache-backed run (chat, resume, task,
+		// wake) drops the review routing identity.
+		expect(runtime.guardrailApproval).toBe(guardrailApproval);
 	});
 
 	it('keeps task runtimes separate and disables their background tools', async () => {
