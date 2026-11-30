@@ -24,7 +24,13 @@ describe('PrometheusLeaseMetricsService', () => {
 		'n8n_lease_claims_total',
 		'n8n_lease_sessions_lost_total',
 		'n8n_lease_fence_checks_total',
+		'n8n_lease_sync_rounds_total',
+		'n8n_lease_sync_rows_inserted_total',
+		'n8n_lease_sync_rows_revoked_total',
+		'n8n_lease_sync_rows_removed_total',
 	];
+
+	const rows = { inserted: 1, revoked: 1, removed: 1 };
 
 	const value = async (name: string, kind: string) => {
 		const metric = await promClient.register.getSingleMetric(name)?.get();
@@ -79,6 +85,8 @@ describe('PrometheusLeaseMetricsService', () => {
 				service.recordClaims('test-kind', 1);
 				service.recordSessionLost('test-kind');
 				service.recordFenceCheck('test-kind', 'held');
+				service.recordSyncRound('test-kind', 'ok');
+				service.recordSyncRows('test-kind', rows);
 			}).not.toThrow();
 
 			expect(promClient.register.getMetricsAsArray()).toEqual([]);
@@ -92,7 +100,7 @@ describe('PrometheusLeaseMetricsService', () => {
 			expect(service.recording).toBe(true);
 		});
 
-		it('registers exactly the six metrics with the configured prefix', () => {
+		it('registers exactly the ten metrics with the configured prefix', () => {
 			Object.assign(config, { prefix: 'custom_' });
 
 			service.init();
@@ -103,7 +111,7 @@ describe('PrometheusLeaseMetricsService', () => {
 			);
 		});
 
-		it('labels each metric with the kind, and the fence checks also with the result', async () => {
+		it('labels each metric with the kind, and the fence checks and sync rounds also with the result', async () => {
 			service.init();
 			service.setLeasesHeld('test-kind', 1);
 			service.setLeasesReady('test-kind', 1);
@@ -111,15 +119,29 @@ describe('PrometheusLeaseMetricsService', () => {
 			service.recordClaims('test-kind', 1);
 			service.recordSessionLost('test-kind');
 			service.recordFenceCheck('test-kind', 'held');
+			service.recordSyncRound('test-kind', 'ok');
+			service.recordSyncRows('test-kind', rows);
 
 			const metrics = await promClient.register.getMetricsAsJSON();
+			const labelSets = (values: Array<{ labels: Record<string, unknown> }>) => [
+				...new Set(
+					values.map(({ labels }) => {
+						const { le: _le, ...rest } = labels;
+						return JSON.stringify(rest);
+					}),
+				),
+			];
 			expect(
 				Object.fromEntries(
-					metrics.map(({ name, values }) => [name, values.map(({ labels }) => labels)]),
+					metrics.map(({ name, values }) => [
+						name,
+						labelSets(values).map((set) => JSON.parse(set)),
+					]),
 				),
 			).toEqual({
 				...Object.fromEntries(names.map((name) => [name, [{ kind: 'test-kind' }]])),
 				n8n_lease_fence_checks_total: [{ kind: 'test-kind', result: 'held' }],
+				n8n_lease_sync_rounds_total: [{ kind: 'test-kind', result: 'ok' }],
 			});
 		});
 	});
@@ -196,6 +218,36 @@ describe('PrometheusLeaseMetricsService', () => {
 				]),
 			);
 			expect(metric?.values).toHaveLength(3);
+		});
+
+		it('counts the sync rounds of a kind by result', async () => {
+			service.recordSyncRound('kind-a', 'ok');
+			service.recordSyncRound('kind-a', 'ok');
+			service.recordSyncRound('kind-a', 'failed');
+			service.recordSyncRound('kind-b', 'lock-busy');
+
+			const metric = await promClient.register
+				.getSingleMetric('n8n_lease_sync_rounds_total')
+				?.get();
+			expect(metric?.values.map(({ labels, value }) => ({ labels, value }))).toEqual(
+				expect.arrayContaining([
+					{ labels: { kind: 'kind-a', result: 'ok' }, value: 2 },
+					{ labels: { kind: 'kind-a', result: 'failed' }, value: 1 },
+					{ labels: { kind: 'kind-b', result: 'lock-busy' }, value: 1 },
+				]),
+			);
+			expect(metric?.values).toHaveLength(3);
+		});
+
+		it('adds the rows that sync inserted, revoked and removed for a kind', async () => {
+			service.recordSyncRows('kind-a', { inserted: 3, revoked: 2, removed: 1 });
+			service.recordSyncRows('kind-a', { inserted: 1, revoked: 0, removed: 4 });
+			service.recordSyncRows('kind-b', { inserted: 7, revoked: 0, removed: 0 });
+
+			expect(await value('n8n_lease_sync_rows_inserted_total', 'kind-a')).toBe(4);
+			expect(await value('n8n_lease_sync_rows_revoked_total', 'kind-a')).toBe(2);
+			expect(await value('n8n_lease_sync_rows_removed_total', 'kind-a')).toBe(5);
+			expect(await value('n8n_lease_sync_rows_inserted_total', 'kind-b')).toBe(7);
 		});
 	});
 });

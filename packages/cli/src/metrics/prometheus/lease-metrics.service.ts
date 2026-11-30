@@ -17,6 +17,10 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 	private claims!: promClient.Counter<'kind'>;
 	private sessionsLost!: promClient.Counter<'kind'>;
 	private fenceChecks!: promClient.Counter<'kind' | 'result'>;
+	private syncRounds!: promClient.Counter<'kind' | 'result'>;
+	private syncRowsInserted!: promClient.Counter<'kind'>;
+	private syncRowsRevoked!: promClient.Counter<'kind'>;
+	private syncRowsRemoved!: promClient.Counter<'kind'>;
 
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
@@ -75,6 +79,30 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 			labelNames: ['kind', 'result'],
 		});
 
+		this.syncRounds = new promClient.Counter({
+			name: `${prefix}lease_sync_rounds_total`,
+			help: 'Total number of lease sync rounds of a kind by result: ok when the round committed, lock-busy when another instance held the sync lock, failed otherwise.',
+			labelNames: ['kind', 'result'],
+		});
+
+		this.syncRowsInserted = new promClient.Counter({
+			name: `${prefix}lease_sync_rows_inserted_total`,
+			help: 'Total number of lease rows of a kind that committed sync rounds of this instance inserted.',
+			labelNames: ['kind'],
+		});
+
+		this.syncRowsRevoked = new promClient.Counter({
+			name: `${prefix}lease_sync_rows_revoked_total`,
+			help: 'Total number of held lease rows of a kind that committed sync rounds of this instance revoked.',
+			labelNames: ['kind'],
+		});
+
+		this.syncRowsRemoved = new promClient.Counter({
+			name: `${prefix}lease_sync_rows_removed_total`,
+			help: 'Total number of lease rows of a kind that committed sync rounds of this instance deleted.',
+			labelNames: ['kind'],
+		});
+
 		this.initialized = true;
 	}
 
@@ -111,5 +139,17 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 	recordFenceCheck(kind: string, result: 'held' | 'refused'): void {
 		if (!this.initialized) return;
 		this.fenceChecks.inc({ kind, result });
+	}
+
+	recordSyncRound(kind: string, result: 'ok' | 'failed' | 'lock-busy'): void {
+		if (!this.initialized) return;
+		this.syncRounds.inc({ kind, result });
+	}
+
+	recordSyncRows(kind: string, rows: { inserted: number; revoked: number; removed: number }): void {
+		if (!this.initialized) return;
+		this.syncRowsInserted.inc({ kind }, rows.inserted);
+		this.syncRowsRevoked.inc({ kind }, rows.revoked);
+		this.syncRowsRemoved.inc({ kind }, rows.removed);
 	}
 }

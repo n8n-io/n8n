@@ -1606,8 +1606,8 @@ describe('LeaseRepository', () => {
 			const digests = await repository.fetchStoredDigests(kind, ['a', 'c', 'missing'], {});
 
 			expect([...digests].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
-				{ key: 'a', dataHash: 'hash-a', removed: false },
-				{ key: 'c', dataHash: 'hash-c', removed: false },
+				{ key: 'a', dataHash: 'hash-a', removed: false, held: false, revoked: false },
+				{ key: 'c', dataHash: 'hash-c', removed: false, held: false, revoked: false },
 			]);
 		});
 
@@ -1618,9 +1618,28 @@ describe('LeaseRepository', () => {
 			const digests = await repository.fetchStoredDigests(kind, ['a', 'b'], {});
 
 			expect([...digests].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
-				{ key: 'a', dataHash: 'hash-a', removed: true },
-				{ key: 'b', dataHash: 'hash-b', removed: false },
+				{ key: 'a', dataHash: 'hash-a', removed: true, held: false, revoked: false },
+				{ key: 'b', dataHash: 'hash-b', removed: false, held: false, revoked: false },
 			]);
+		});
+
+		it('reports which rows are held and which are revoked', async () => {
+			await insertLease('held', { leaseSessionId: ownSessionId });
+			await insertLease('revoked', {
+				leaseSessionId: ownSessionId,
+				revokedAt: new Date(Date.now() - 1000),
+			});
+			await insertLease('free');
+
+			const digests = await repository.fetchStoredDigests(kind, ['held', 'revoked', 'free'], {});
+
+			expect(
+				Object.fromEntries(digests.map(({ key, held, revoked }) => [key, { held, revoked }])),
+			).toEqual({
+				held: { held: true, revoked: false },
+				revoked: { held: true, revoked: true },
+				free: { held: false, revoked: false },
+			});
 		});
 
 		it('ignores rows of another kind', async () => {

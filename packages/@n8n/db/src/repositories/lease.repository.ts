@@ -81,6 +81,8 @@ export interface StoredLeaseDigest {
 	key: string;
 	dataHash: string;
 	removed: boolean;
+	held: boolean;
+	revoked: boolean;
 }
 
 export interface LeaseRemovalResult {
@@ -453,7 +455,7 @@ export class LeaseRepository {
 		return rows.map((row) => row.key);
 	}
 
-	/** Returns the stored data hash and removal mark of each key that has a lease row. */
+	/** Returns the stored data hash, removal mark, holder presence and revoke mark of each key that has a lease row. */
 	async fetchStoredDigests(
 		leaseKind: string,
 		keys: readonly string[],
@@ -464,12 +466,18 @@ export class LeaseRepository {
 		for (const batch of chunk(keys, DIGEST_CHUNK_SIZE)) {
 			const rows = await manager
 				.createQueryBuilder(Lease, 'l')
-				.select(['l.key', 'l.dataHash', 'l.removedAt'])
+				.select(['l.key', 'l.dataHash', 'l.removedAt', 'l.leaseSessionId', 'l.revokedAt'])
 				.where('l.leaseKind = :leaseKind', { leaseKind })
 				.andWhere('l.key IN (:...keys)', { keys: batch })
 				.getMany();
 			for (const row of rows) {
-				digests.push({ key: row.key, dataHash: row.dataHash, removed: row.removedAt !== null });
+				digests.push({
+					key: row.key,
+					dataHash: row.dataHash,
+					removed: row.removedAt !== null,
+					held: row.leaseSessionId !== null,
+					revoked: row.revokedAt !== null,
+				});
 			}
 		}
 		return digests;
