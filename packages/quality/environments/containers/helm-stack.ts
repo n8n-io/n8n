@@ -1,5 +1,9 @@
 import { K3sContainer, type StartedK3sContainer } from '@testcontainers/k3s';
-import { exec as execCallback, execFile as execFileCallback, execSync } from 'node:child_process';
+import {
+	exec as execCallback,
+	execFile as execFileCallback,
+	execFileSync,
+} from 'node:child_process';
 import {
 	copyFileSync,
 	existsSync,
@@ -20,6 +24,7 @@ import {
 	buildLocalStackManifest,
 	buildMainPodServiceManifest,
 	deriveRunnersImage,
+	extractReadyPodNames,
 	getExposedNodePorts,
 	isLocalStackS3Healthy,
 	LICENSE_SECRET_NAME,
@@ -115,6 +120,9 @@ async function execFileOnHost(
 			signal: deadline.signal,
 		});
 		if (options.input !== undefined && promise.child.stdin) {
+			promise.child.stdin.on('error', () => {
+				// Ignore EPIPE when the child exits before consuming stdin; execFileAsync reports the exit error.
+			});
 			promise.child.stdin.end(options.input);
 		}
 		const { stdout } = await promise;
@@ -212,16 +220,26 @@ async function cloneChartToHost(
 ): Promise<string> {
 	log(`Downloading chart from ${repo} @ ${ref}...`);
 	const dir = mkdtempSync(join(tmpdir(), 'n8n-chart-'));
+	const archivePath = join(dir, 'chart.tar.gz');
 	const repoPath = repo.replace('https://github.com/', '').replace('.git', '');
 	const tarUrl = `https://github.com/${repoPath}/archive/${ref}.tar.gz`;
 
 	try {
-		await execOnHost(
-			`curl -fsSL "${tarUrl}" | tar xz -C "${dir}" --strip-components=1`,
+		await execFileOnHost(
+			'curl',
+			['-fsSL', '-o', archivePath, tarUrl],
 			process.env,
 			'Download Helm chart',
 			deadline,
 		);
+		await execFileOnHost(
+			'tar',
+			['xzf', archivePath, '-C', dir, '--strip-components=1'],
+			process.env,
+			'Extract Helm chart',
+			deadline,
+		);
+		rmSync(archivePath, { force: true });
 	} catch (error) {
 		try {
 			rmSync(dir, { recursive: true, force: true });
@@ -358,7 +376,13 @@ async function startLocalStackInK3s(
 
 	const credentials = { ...LOCALSTACK_S3_CREDENTIALS };
 	const s3Client = new S3Client(s3Endpoint, { region: LOCALSTACK_S3_REGION, credentials });
-	await s3Client.createBucket(bucket);
+	await deadline.run(async (signal) => {
+		const bucketSignal = AbortSignal.any([
+			signal,
+			AbortSignal.timeout(Math.max(1, Math.min(deadline.remainingMs, 30_000))),
+		]);
+		await s3Client.createBucket(bucket, { abortSignal: bucketSignal });
+	});
 	log(`LocalStack S3 ready at ${s3Endpoint} (bucket: ${bucket})`);
 
 	return {
@@ -375,7 +399,7 @@ async function exposeIndividualMainPods(
 	env: NodeJS.ProcessEnv,
 	deadline: StartupDeadline,
 ): Promise<HelmMainPodEndpoint[]> {
-	const rawNames = await execFileOnHost(
+	const rawPodsJson = await execFileOnHost(
 		'kubectl',
 		[
 			'get',
@@ -383,13 +407,13 @@ async function exposeIndividualMainPods(
 			'-l',
 			'app.kubernetes.io/name=n8n,app.kubernetes.io/component=main',
 			'-o',
-			'jsonpath={.items[*].metadata.name}',
+			'json',
 		],
 		env,
 		'List n8n-main pods',
 		deadline,
 	);
-	const podNames = rawNames.trim().split(/\s+/).filter(Boolean).sort();
+	const podNames = extractReadyPodNames(rawPodsJson);
 	if (podNames.length < expectedCount) {
 		throw new Error(
 			`Expected at least ${expectedCount} n8n-main pods to expose, found ${podNames.length}: ${podNames.join(', ')}`,
@@ -559,7 +583,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		copyFileSync(defaultKubeconfig, `${defaultKubeconfig}.bak`);
 	}
 	try {
-		const merged = execSync('kubectl config view --flatten', {
+		const merged = execFileSync('kubectl', ['config', 'view', '--flatten'], {
 			env: {
 				...process.env,
 				KUBECONFIG: existsSync(defaultKubeconfig)
@@ -570,7 +594,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			encoding: 'utf-8',
 		});
 		writeFileSync(defaultKubeconfig, merged);
-		execSync(`kubectl config use-context ${contextName}`, { stdio: 'pipe' });
+		execFileSync('kubectl', ['config', 'use-context', contextName], { stdio: 'pipe' });
 		log(`Kubeconfig merged into ~/.kube/config (context: ${contextName})`);
 	} catch {
 		log(`Warning: could not merge kubeconfig — use: export KUBECONFIG=${kubeConfigPath}`);
@@ -777,8 +801,8 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		};
 	} catch (error) {
 		// Dump debug info from host kubectl
+		const debugDeadline = new StartupDeadline(30_000);
 		try {
-			const debugDeadline = new StartupDeadline(30_000);
 			const podStatus = await execOnHost(
 				'kubectl get pods -o wide 2>/dev/null || true',
 				env,
@@ -808,9 +832,10 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			console.error('\n--- Events ---');
 			console.error(events);
 			console.error('----------------\n');
-			debugDeadline.dispose();
 		} catch {
 			// Best-effort debugging output
+		} finally {
+			debugDeadline.dispose();
 		}
 
 		try {

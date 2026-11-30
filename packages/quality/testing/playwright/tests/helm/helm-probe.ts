@@ -5,6 +5,7 @@ import { request, test, type APIRequestContext, type APIResponse } from '@playwr
 import flatted from 'flatted';
 import {
 	createHelmStack,
+	extractReadyPodNames,
 	S3Client,
 	type HelmMainPodEndpoint,
 	type HelmProfileName,
@@ -641,24 +642,18 @@ export function extractBinaryDataId(
 
 // -- Kubernetes helpers -------------------------------------------------------
 
-function kubectl(kubeConfigPath: string, args: string[]): string {
+function kubectl(kubeConfigPath: string, args: string[], timeoutMs = 30_000): string {
 	return execFileSync('kubectl', args, {
 		env: { ...process.env, KUBECONFIG: kubeConfigPath },
 		encoding: 'utf8',
 		maxBuffer: 20 * 1024 * 1024,
+		timeout: timeoutMs,
 	});
 }
 
 export function getPodsBySelector(kubeConfigPath: string, selector: string): string[] {
-	const raw = kubectl(kubeConfigPath, [
-		'get',
-		'pods',
-		'-l',
-		selector,
-		'-o',
-		'jsonpath={.items[*].metadata.name}',
-	]);
-	return raw.trim().split(/\s+/).filter(Boolean).sort();
+	const raw = kubectl(kubeConfigPath, ['get', 'pods', '-l', selector, '-o', 'json']);
+	return extractReadyPodNames(raw);
 }
 
 export function getPodLogs(kubeConfigPath: string, podName: string, container?: string): string {
@@ -882,6 +877,11 @@ export async function withHelmProfile(
 	run: (ctx: HelmProfileContext) => Promise<void>,
 ): Promise<void> {
 	const attached = readAttachedStackInfo();
+	if (attached?.profile && attached.profile !== profile) {
+		throw new Error(
+			`Attached Helm stack runs profile "${attached.profile}", but this spec requires "${profile}"`,
+		);
+	}
 	let ownedStack: HelmStack | undefined;
 	let info: HelmStackInfo | undefined = attached;
 	let probe: HelmProbe | undefined;

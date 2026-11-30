@@ -10,6 +10,7 @@ import {
 	DEFAULT_LICENSE_TENANT_ID,
 	deriveRunnersImage,
 	escapeHelmSetValue,
+	extractReadyPodNames,
 	getExposedNodePorts,
 	isHelmProfileName,
 	isLocalStackS3Healthy,
@@ -156,10 +157,22 @@ describe('helm-helpers', () => {
 			]);
 		});
 
-		test('rejects unknown profile, invalid bucket name, and s3Bucket without localstackS3', () => {
+		test('rejects unknown profile, conflicting example, invalid bucket name, and s3Bucket without localstackS3', () => {
 			expect(() => resolveHelmStackOptions({ profile: 'azure' as 's3' }, {})).toThrow(
 				/Unknown Helm profile "azure"/,
 			);
+			expect(() =>
+				resolveHelmStackOptions(
+					{ profile: 'multi-main', example: 'standalone' },
+					{ N8N_LICENSE_CERT: 'cert-value' },
+				),
+			).toThrow(/Cannot combine Helm profile "multi-main"/);
+			expect(
+				resolveHelmStackOptions(
+					{ profile: 'multi-main', example: 'multi-main-queue' },
+					{ N8N_LICENSE_CERT: 'cert-value' },
+				).example,
+			).toBe('multi-main-queue');
 			expect(() =>
 				resolveHelmStackOptions({ localstackS3: true, s3Bucket: 'INVALID_BUCKET' }, {}),
 			).toThrow(/Invalid S3 bucket name/);
@@ -278,103 +291,283 @@ describe('helm-helpers', () => {
 				]),
 			).toBe(false);
 		});
+
+		test('ignores nested enabled keys inside license block and parses inline flow mappings', () => {
+			expect(
+				usesChartLicenseSecret([
+					'license:\n  enabled: true\n  externalSecret:\n    enabled: false\n',
+				]),
+			).toBe(true);
+			expect(usesChartLicenseSecret(['license:\n  externalSecret:\n    enabled: true\n'])).toBe(
+				false,
+			);
+			expect(
+				usesChartLicenseSecret(['license:\n  nested:\n    enabled: false\n  enabled: true\n']),
+			).toBe(true);
+			expect(usesChartLicenseSecret(['license: { enabled: true }\n'])).toBe(true);
+			expect(
+				usesChartLicenseSecret([
+					'license: { enabled: true }\n',
+					'license: { externalSecret: { enabled: true }, enabled: false }\n',
+				]),
+			).toBe(false);
+			expect(
+				usesChartLicenseSecret([
+					'license: { note: "a,b # not a comment", externalSecret: { enabled: false }, enabled: true }\n',
+				]),
+			).toBe(true);
+		});
+	});
+
+	describe('extractReadyPodNames', () => {
+		test('returns sorted Running and Ready non-terminating pod names only', () => {
+			const json = JSON.stringify({
+				items: [
+					{
+						metadata: { name: 'n8n-main-b' },
+						status: {
+							phase: 'Running',
+							conditions: [{ type: 'Ready', status: 'True' }],
+						},
+					},
+					{
+						metadata: { name: 'n8n-main-terminating', deletionTimestamp: '2026-11-30T10:00:00Z' },
+						status: {
+							phase: 'Running',
+							conditions: [{ type: 'Ready', status: 'True' }],
+						},
+					},
+					{
+						metadata: { name: 'n8n-main-not-ready' },
+						status: {
+							phase: 'Running',
+							conditions: [{ type: 'Ready', status: 'False' }],
+						},
+					},
+					{
+						metadata: { name: 'n8n-main-pending' },
+						status: {
+							phase: 'Pending',
+							conditions: [{ type: 'Ready', status: 'True' }],
+						},
+					},
+					{
+						metadata: { name: 'n8n-main-a' },
+						status: {
+							phase: 'Running',
+							conditions: [
+								{ type: 'Initialized', status: 'True' },
+								{ type: 'Ready', status: 'True' },
+							],
+						},
+					},
+				],
+			});
+
+			expect(extractReadyPodNames(json)).toEqual(['n8n-main-a', 'n8n-main-b']);
+			expect(extractReadyPodNames(JSON.stringify({ items: [] }))).toEqual([]);
+			expect(extractReadyPodNames(JSON.stringify({}))).toEqual([]);
+		});
 	});
 
 	describe('buildHelmSetFlags and escapeHelmSetValue', () => {
+		const baseImage = {
+			repository: 'n8nio/n8n',
+			tag: 'local',
+			runnersRepository: 'n8nio/runners',
+		};
+
+		function parseHelmSetFlags(flags: string[]): Map<string, { flag: string; value: string }> {
+			expect(flags.length % 2).toBe(0);
+			const parsed = new Map<string, { flag: string; value: string }>();
+			for (let i = 0; i < flags.length; i += 2) {
+				const flag = flags[i];
+				const assignment = flags[i + 1];
+				expect(['--set', '--set-string']).toContain(flag);
+				const eqIndex = assignment.indexOf('=');
+				expect(eqIndex).toBeGreaterThan(0);
+				const key = assignment.slice(0, eqIndex);
+				const value = assignment.slice(eqIndex + 1);
+				expect(parsed.has(key), `duplicate Helm flag key "${key}"`).toBe(false);
+				parsed.set(key, { flag, value });
+			}
+			return parsed;
+		}
+
 		test('escapes commas and backslashes', () => {
 			expect(escapeHelmSetValue('a,b\\c')).toBe('a\\,b\\\\c');
 		});
 
-		test('builds base flags for standalone without webhook or S3 overrides', () => {
-			const flags = buildHelmSetFlags({
-				image: {
-					repository: 'n8nio/n8n',
-					tag: 'local',
-					runnersRepository: 'n8nio/runners',
-				},
-				baseUrl: 'http://localhost:30080',
-				envOverrides: { E2E_TESTS: 'true' },
-			});
+		test('merges envOverrides last-wins over defaults and escapes special characters', () => {
+			const defaults = parseHelmSetFlags(
+				buildHelmSetFlags({
+					image: baseImage,
+					baseUrl: 'http://localhost:30080',
+					localstackS3: {
+						bucket: 'n8n-helm-s3-1234',
+						region: LOCALSTACK_S3_REGION,
+						host: LOCALSTACK_S3_SERVICE_HOST,
+						accessKeyId: LOCALSTACK_S3_CREDENTIALS.accessKeyId,
+					},
+				}),
+			);
 
-			expect(flags).toEqual([
-				'--set',
-				'image.repository=n8nio/n8n',
-				'--set',
-				'image.tag=local',
-				'--set',
-				'taskRunners.image.repository=n8nio/runners',
-				'--set',
-				'editor.url=http://localhost:30080',
-				'--set-string',
-				'env.shared.N8N_DIAGNOSTICS_ENABLED=false',
-				'--set-string',
-				'env.shared.N8N_DYNAMIC_BANNERS_ENABLED=false',
-				'--set-string',
-				'env.shared.E2E_TESTS=true',
-			]);
+			expect(defaults.get('env.shared.N8N_DIAGNOSTICS_ENABLED')).toEqual({
+				flag: '--set-string',
+				value: 'false',
+			});
+			expect(defaults.get('env.shared.N8N_EXTERNAL_STORAGE_S3_PROTOCOL')).toEqual({
+				flag: '--set-string',
+				value: 'http',
+			});
+			expect(defaults.get('s3.auth.secretAccessKeySecret.name')).toEqual({
+				flag: '--set-string',
+				value: S3_SECRET_NAME,
+			});
+			expect(defaults.get('s3.auth.secretAccessKeySecret.key')).toEqual({
+				flag: '--set-string',
+				value: 'secret-access-key',
+			});
+			expect(defaults.has('webhook.url')).toBe(false);
+
+			const overridden = parseHelmSetFlags(
+				buildHelmSetFlags({
+					image: baseImage,
+					baseUrl: 'http://localhost:30080',
+					webhookUrl: 'http://localhost:30081/hook,path',
+					localstackS3: {
+						bucket: 'n8n-helm-s3-1234',
+						region: LOCALSTACK_S3_REGION,
+						host: LOCALSTACK_S3_SERVICE_HOST,
+						accessKeyId: LOCALSTACK_S3_CREDENTIALS.accessKeyId,
+					},
+					envOverrides: {
+						N8N_DIAGNOSTICS_ENABLED: 'true',
+						N8N_EXTERNAL_STORAGE_S3_PROTOCOL: 'https',
+						CUSTOM_LIST: 'a,b\\c',
+					},
+				}),
+			);
+
+			expect(overridden.get('webhook.url')).toEqual({
+				flag: '--set',
+				value: 'http://localhost:30081/hook\\,path',
+			});
+			expect(overridden.get('env.shared.N8N_DIAGNOSTICS_ENABLED')).toEqual({
+				flag: '--set-string',
+				value: 'true',
+			});
+			expect(overridden.get('env.shared.N8N_DYNAMIC_BANNERS_ENABLED')).toEqual({
+				flag: '--set-string',
+				value: 'false',
+			});
+			expect(overridden.get('env.shared.N8N_EXTERNAL_STORAGE_S3_PROTOCOL')).toEqual({
+				flag: '--set-string',
+				value: 'https',
+			});
+			expect(overridden.get('env.shared.CUSTOM_LIST')).toEqual({
+				flag: '--set-string',
+				value: 'a\\,b\\\\c',
+			});
 		});
 
-		test('avoids duplicating N8N_LICENSE_ACTIVATION_KEY when chart manages license', () => {
-			const flags = buildHelmSetFlags({
-				image: {
-					repository: 'n8nio/n8n',
-					tag: 'local',
-					runnersRepository: 'n8nio/runners',
-				},
-				baseUrl: 'http://localhost:30080',
-				license: {
-					activationKey: 'act-key',
-					cert: 'cert-data',
-					tenantId: '1001',
-					chartManagesLicense: true,
-				},
-			});
-
-			expect(flags).toContain(
-				`env.shared.N8N_LICENSE_CERT.secretKeyRef.name=${LICENSE_SECRET_NAME}`,
+		test('avoids duplicating chart-managed license env vars and keeps secret material out of flags', () => {
+			const parsed = parseHelmSetFlags(
+				buildHelmSetFlags({
+					image: baseImage,
+					baseUrl: 'http://localhost:30080',
+					license: {
+						activationKey: 'act-key',
+						cert: 'cert-data',
+						tenantId: '1001',
+						chartManagesLicense: true,
+					},
+				}),
 			);
-			expect(flags).toContain('env.shared.N8N_LICENSE_CERT.secretKeyRef.key=license-cert');
-			expect(flags.join(' ')).not.toContain('N8N_LICENSE_ACTIVATION_KEY');
-			expect(flags.join(' ')).not.toContain('N8N_LICENSE_TENANT_ID');
-			expect(flags.join(' ')).not.toContain('act-key');
-			expect(flags.join(' ')).not.toContain('cert-data');
+
+			expect(parsed.get('env.shared.N8N_LICENSE_CERT.secretKeyRef.name')).toEqual({
+				flag: '--set-string',
+				value: LICENSE_SECRET_NAME,
+			});
+			expect(parsed.get('env.shared.N8N_LICENSE_CERT.secretKeyRef.key')).toEqual({
+				flag: '--set-string',
+				value: 'license-cert',
+			});
+			const keys = [...parsed.keys()];
+			expect(keys.some((key) => key.startsWith('env.shared.N8N_LICENSE_ACTIVATION_KEY'))).toBe(
+				false,
+			);
+			expect(keys.some((key) => key.startsWith('env.shared.N8N_LICENSE_TENANT_ID'))).toBe(false);
+			const values = [...parsed.values()].map((entry) => entry.value);
+			expect(values).not.toContain('act-key');
+			expect(values).not.toContain('cert-data');
 		});
 
-		test('adds webhook.url and LocalStack S3 settings when enabled', () => {
-			const flags = buildHelmSetFlags({
-				image: {
-					repository: 'n8nio/n8n',
-					tag: 'local',
-					runnersRepository: 'n8nio/runners',
-				},
-				baseUrl: 'http://localhost:30080',
-				webhookUrl: 'http://localhost:30081',
-				localstackS3: {
-					bucket: 'n8n-helm-s3-1234',
-					region: LOCALSTACK_S3_REGION,
-					host: LOCALSTACK_S3_SERVICE_HOST,
-					accessKeyId: LOCALSTACK_S3_CREDENTIALS.accessKeyId,
-				},
-				license: {
-					activationKey: 'act-key',
-					tenantId: '1001',
-					chartManagesLicense: false,
-				},
-			});
+		test('lets envOverrides supersede host license secretKeyRef entries without conflicting keys', () => {
+			const withoutOverrides = parseHelmSetFlags(
+				buildHelmSetFlags({
+					image: baseImage,
+					baseUrl: 'http://localhost:30080',
+					license: {
+						activationKey: 'host-key',
+						cert: 'host-cert',
+						tenantId: '1001',
+						chartManagesLicense: false,
+					},
+				}),
+			);
 
-			expect(flags).toContain('webhook.url=http://localhost:30081');
-			expect(flags).toContain('s3.enabled=true');
-			expect(flags).toContain('s3.bucket.name=n8n-helm-s3-1234');
-			expect(flags).toContain(`s3.bucket.host=${LOCALSTACK_S3_SERVICE_HOST}`);
-			expect(flags).toContain('s3.storage.forcePathStyle=true');
-			expect(flags).toContain(`s3.auth.secretAccessKeySecret.name=${S3_SECRET_NAME}`);
-			expect(flags).toContain('env.shared.N8N_EXTERNAL_STORAGE_S3_PROTOCOL=http');
-			expect(flags).toContain(
-				`env.shared.N8N_LICENSE_ACTIVATION_KEY.secretKeyRef.name=${LICENSE_SECRET_NAME}`,
+			expect(
+				withoutOverrides.get('env.shared.N8N_LICENSE_ACTIVATION_KEY.secretKeyRef.name'),
+			).toEqual({
+				flag: '--set-string',
+				value: LICENSE_SECRET_NAME,
+			});
+			expect(withoutOverrides.get('env.shared.N8N_LICENSE_TENANT_ID.secretKeyRef.name')).toEqual({
+				flag: '--set-string',
+				value: LICENSE_SECRET_NAME,
+			});
+			expect(withoutOverrides.get('env.shared.N8N_LICENSE_CERT.secretKeyRef.name')).toEqual({
+				flag: '--set-string',
+				value: LICENSE_SECRET_NAME,
+			});
+			const hostValues = [...withoutOverrides.values()].map((entry) => entry.value);
+			expect(hostValues).not.toContain('host-key');
+			expect(hostValues).not.toContain('host-cert');
+
+			const withOverrides = parseHelmSetFlags(
+				buildHelmSetFlags({
+					image: baseImage,
+					baseUrl: 'http://localhost:30080',
+					license: {
+						activationKey: 'host-key',
+						cert: 'host-cert',
+						tenantId: '1001',
+						chartManagesLicense: false,
+					},
+					envOverrides: {
+						N8N_LICENSE_ACTIVATION_KEY: 'override-key',
+						N8N_LICENSE_CERT: '',
+					},
+				}),
 			);
-			expect(flags).toContain(
-				`env.shared.N8N_LICENSE_TENANT_ID.secretKeyRef.name=${LICENSE_SECRET_NAME}`,
+
+			expect(withOverrides.get('env.shared.N8N_LICENSE_ACTIVATION_KEY')).toEqual({
+				flag: '--set-string',
+				value: 'override-key',
+			});
+			expect(withOverrides.has('env.shared.N8N_LICENSE_ACTIVATION_KEY.secretKeyRef.name')).toBe(
+				false,
 			);
+			expect(withOverrides.get('env.shared.N8N_LICENSE_CERT')).toEqual({
+				flag: '--set-string',
+				value: '',
+			});
+			expect(withOverrides.has('env.shared.N8N_LICENSE_CERT.secretKeyRef.name')).toBe(false);
+			expect(withOverrides.get('env.shared.N8N_LICENSE_TENANT_ID.secretKeyRef.name')).toEqual({
+				flag: '--set-string',
+				value: LICENSE_SECRET_NAME,
+			});
 		});
 	});
 

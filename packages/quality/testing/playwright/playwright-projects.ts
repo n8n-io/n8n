@@ -351,17 +351,21 @@ export function getProjects(): Project[] {
 	});
 
 	// API-only, no browser: verifies Helm chart deployment profiles in K3s.
-	// Attaches to a running Helm stack when N8N_HELM_STACK_INFO or N8N_BASE_URL
-	// is set, or creates and tears down its own K3s stack otherwise.
-	projects.push({
-		name: 'helm',
-		testDir: './tests/helm',
-		grep: /@cell:HLM-/,
-		workers: 1,
-		timeout: 360_000,
-		retries: 0,
-		use: { trace: 'off', video: 'off', screenshot: 'off' },
-	});
+	// Attaches to a running Helm stack when N8N_HELM_STACK_INFO or KUBECONFIG
+	// is set, or creates and tears down its own K3s stack when running without N8N_BASE_URL.
+	// Excluded when N8N_BASE_URL points at a non-Helm local n8n instance.
+	if (!isLocal || Boolean(process.env.N8N_HELM_STACK_INFO || process.env.KUBECONFIG)) {
+		projects.push({
+			name: 'helm',
+			testDir: './tests/helm',
+			grep: /@cell:HLM-/,
+			workers: 1,
+			// Exceeds the 420s extended K3s startup budget (multi-main / s3) plus test and cleanup time.
+			timeout: 540_000,
+			retries: 0,
+			use: { trace: 'off', video: 'off', screenshot: 'off' },
+		});
+	}
 
 	projects.push({
 		name: 'performance',

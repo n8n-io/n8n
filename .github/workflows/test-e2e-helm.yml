@@ -11,6 +11,10 @@ on:
       - '.github/workflows/test-e2e-helm.yml'
       - 'packages/quality/environments/containers/helm-*.ts'
       - 'packages/quality/environments/containers/helm-values/**'
+      - 'packages/quality/environments/containers/services/localstack.ts'
+      - 'packages/quality/environments/containers/startup-deadline.ts'
+      - 'packages/quality/testing/playwright/playwright-projects.ts'
+      - 'packages/quality/testing/playwright/playwright.config.ts'
       - 'packages/quality/testing/playwright/tests/helm/**'
   workflow_dispatch:
     inputs:
@@ -37,7 +41,65 @@ jobs:
     permissions:
       packages: write
       contents: read
+    outputs:
+      matrix: ${{ steps.matrix.outputs.include }}
     steps:
+      - name: Select Helm test matrix
+        id: matrix
+        env:
+          # Fork PRs do not receive repository license secrets, so skip licensed profiles there.
+          INCLUDE_LICENSED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          set -euo pipefail
+          MATRIX_JSON=$(jq -cn --arg include_licensed "${INCLUDE_LICENSED}" '[
+            {
+              profile: "standalone",
+              example: "standalone",
+              test_project: "e2e",
+              test_spec: "tests/e2e/nodes/code-node-api.spec.ts",
+              reset_e2e_db: "true",
+              retries: "2",
+              requires_license: false
+            },
+            {
+              profile: "minimal",
+              example: "minimal",
+              test_project: "e2e",
+              test_spec: "tests/e2e/nodes/code-node-api.spec.ts",
+              reset_e2e_db: "true",
+              retries: "2",
+              requires_license: false
+            },
+            {
+              profile: "multi-main",
+              example: "",
+              test_project: "helm",
+              test_spec: "tests/helm/multi-main.spec.ts",
+              reset_e2e_db: "false",
+              retries: "0",
+              requires_license: true
+            },
+            {
+              profile: "webhook-processor",
+              example: "",
+              test_project: "helm",
+              test_spec: "tests/helm/webhook-processor.spec.ts",
+              reset_e2e_db: "false",
+              retries: "0",
+              requires_license: false
+            },
+            {
+              profile: "s3",
+              example: "",
+              test_project: "helm",
+              test_spec: "tests/helm/s3-binary-storage.spec.ts",
+              reset_e2e_db: "false",
+              retries: "0",
+              requires_license: true
+            }
+          ] | map(select($include_licensed == "true" or (.requires_license | not)))')
+          echo "include=${MATRIX_JSON}" >> "$GITHUB_OUTPUT"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,34 +135,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - profile: standalone
-            example: standalone
-            test_project: e2e
-            test_spec: tests/e2e/nodes/code-node-api.spec.ts
-            reset_e2e_db: 'true'
-            retries: '2'
-          - profile: minimal
-            example: minimal
-            test_project: e2e
-            test_spec: tests/e2e/nodes/code-node-api.spec.ts
-            reset_e2e_db: 'true'
-            retries: '2'
-          - profile: multi-main
-            test_project: helm
-            test_spec: tests/helm/multi-main.spec.ts
-            reset_e2e_db: 'false'
-            retries: '0'
-          - profile: webhook-processor
-            test_project: helm
-            test_spec: tests/helm/webhook-processor.spec.ts
-            reset_e2e_db: 'false'
-            retries: '0'
-          - profile: s3
-            test_project: helm
-            test_spec: tests/helm/s3-binary-storage.spec.ts
-            reset_e2e_db: 'false'
-            retries: '0'
+        include: ${{ fromJSON(needs.build.outputs.matrix) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,8 +164,8 @@ jobs:
           TESTCONTAINERS_RYUK_DISABLED: 'true'
           HELM_PROFILE: ${{ matrix.profile }}
           HELM_EXAMPLE: ${{ matrix.example }}
-          N8N_LICENSE_ACTIVATION_KEY: ${{ secrets.N8N_LICENSE_ACTIVATION_KEY }}
-          N8N_LICENSE_CERT: ${{ secrets.N8N_LICENSE_CERT }}
+          N8N_LICENSE_ACTIVATION_KEY: ${{ matrix.requires_license && secrets.N8N_LICENSE_ACTIVATION_KEY || '' }}
+          N8N_LICENSE_CERT: ${{ matrix.requires_license && secrets.N8N_LICENSE_CERT || '' }}
         run: |
           set -euo pipefail
           # tsx is a devDependency of n8n-containers, not the repo root, so it

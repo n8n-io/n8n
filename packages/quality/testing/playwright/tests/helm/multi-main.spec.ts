@@ -57,18 +57,21 @@ test(
 				});
 
 				const mains = clusterInfo.instances.filter((entry) => entry.instanceType === 'main');
-				expect(mains.filter((entry) => entry.instanceRole === 'leader')).toHaveLength(1);
-				expect(mains.filter((entry) => entry.instanceRole === 'follower')).toHaveLength(1);
+				const leader = mains.find((entry) => entry.instanceRole === 'leader');
+				const follower = mains.find((entry) => entry.instanceRole === 'follower');
+				expect(leader?.hostId, 'Expected elected leader hostId in instance registry').toBeTruthy();
+				expect(follower?.hostId, 'Expected follower hostId in instance registry').toBeTruthy();
+				expect(leader?.hostId).not.toBe(follower?.hostId);
 
 				const { matchingPods } = await waitForAnyPodLogContaining(
 					info.kubeConfigPath,
 					mainPodsFromK8s,
-					'Leader is now this instance',
+					`[Instance ID ${leader!.hostId}] Leader is now this instance`,
 					{ container: 'n8n-main' },
 				);
 				expect(
 					matchingPods,
-					'Expected exactly one main pod to log becoming the elected leader',
+					`Expected the elected leader pod (${leader!.hostId}) to log leadership takeover`,
 				).toHaveLength(1);
 			});
 

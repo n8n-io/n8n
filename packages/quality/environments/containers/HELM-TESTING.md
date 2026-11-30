@@ -157,7 +157,7 @@ The `test-e2e-helm.yml` workflow handles everything:
 
 - **Trigger:** Nightly, a pull request that changes the harness or Helm specs, or manual dispatch
 - **Build:** Creates the n8n and runner Docker images, pushes to GHCR
-- **Test:** Runs `standalone` and `minimal` with a Code node execution, and runs `multi-main`, `webhook-processor`, and `s3` against their Helm profile specs (`tests/helm/`)
+- **Test:** Runs `standalone` and `minimal` with a Code node execution, and runs `multi-main`, `webhook-processor`, and `s3` against their Helm profile specs (`tests/helm/`). Only `multi-main` and `s3` receive license secrets, and fork PRs skip those two licensed profiles.
 - **Cleanup:** Removes the ephemeral GHCR images
 - **Alert:** A nightly failure posts to Slack
 

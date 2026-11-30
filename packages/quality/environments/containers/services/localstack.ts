@@ -420,7 +420,7 @@ export class S3Client {
 	}
 
 	/** Create a bucket. Succeeds if the account already owns the bucket. */
-	async createBucket(bucket: string): Promise<void> {
+	async createBucket(bucket: string, options: { abortSignal?: AbortSignal } = {}): Promise<void> {
 		validateBucketName(bucket);
 		try {
 			await this.client.send(
@@ -430,6 +430,7 @@ export class S3Client {
 						? { LocationConstraint: this.region }
 						: undefined,
 				}),
+				options.abortSignal ? { abortSignal: options.abortSignal } : undefined,
 			);
 		} catch (error) {
 			if (error instanceof Error && error.name === 'BucketAlreadyOwnedByYou') {

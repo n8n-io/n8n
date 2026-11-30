@@ -248,6 +248,11 @@ export function resolveHelmStackOptions(
 			throw new Error(`Unknown Helm profile "${String(config.profile)}". Use one of: ${valid}`);
 		}
 		profileDef = HELM_PROFILES[config.profile];
+		if (config.example !== undefined && config.example !== profileDef.example) {
+			throw new Error(
+				`Cannot combine Helm profile "${profileDef.name}" (example "${profileDef.example}") with different example "${config.example}"`,
+			);
+		}
 	}
 
 	const example = config.example ?? profileDef?.example ?? DEFAULT_EXAMPLE;
@@ -384,6 +389,72 @@ export function resolveChartFiles(
 	};
 }
 
+function stripYamlComment(line: string): string {
+	let quote: "'" | '"' | undefined;
+	for (let i = 0; i < line.length; i++) {
+		const ch = line[i];
+		if (quote) {
+			if (ch === '\\' && quote === '"') {
+				i++;
+			} else if (ch === quote) {
+				quote = undefined;
+			}
+			continue;
+		}
+		if (ch === "'" || ch === '"') {
+			quote = ch;
+		} else if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
+			return line.slice(0, i);
+		}
+	}
+	return line;
+}
+
+/** Parse a top-level `enabled: true|false` entry from a YAML inline flow mapping `{ ... }`. */
+function parseInlineEnabled(mapping: string): boolean | undefined {
+	const trimmed = mapping.trim();
+	if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
+		return undefined;
+	}
+	const inner = trimmed.slice(1, -1);
+	let depth = 0;
+	let quote: "'" | '"' | undefined;
+	let start = 0;
+	const entries: string[] = [];
+
+	for (let i = 0; i < inner.length; i++) {
+		const ch = inner[i];
+		if (quote) {
+			if (ch === '\\' && quote === '"') {
+				i++;
+			} else if (ch === quote) {
+				quote = undefined;
+			}
+			continue;
+		}
+		if (ch === "'" || ch === '"') {
+			quote = ch;
+		} else if (ch === '{' || ch === '[') {
+			depth++;
+		} else if (ch === '}' || ch === ']') {
+			depth = Math.max(0, depth - 1);
+		} else if (ch === ',' && depth === 0) {
+			entries.push(inner.slice(start, i));
+			start = i + 1;
+		}
+	}
+	entries.push(inner.slice(start));
+
+	let result: boolean | undefined;
+	for (const entry of entries) {
+		const match = /^\s*(?:enabled|'enabled'|"enabled")\s*:\s*(true|false)\s*$/.exec(entry);
+		if (match) {
+			result = match[1] === 'true';
+		}
+	}
+	return result;
+}
+
 /**
  * Inspect ordered YAML values contents and report whether `license.enabled` is true.
  * Used to avoid passing `env.shared.N8N_LICENSE_ACTIVATION_KEY` when the chart owns it
@@ -393,24 +464,72 @@ export function usesChartLicenseSecret(valuesFileContents: string[]): boolean {
 	let enabled = false;
 	for (const content of valuesFileContents) {
 		let inLicenseBlock = false;
+		let licenseChildIndent: number | undefined;
 		for (const rawLine of content.split(/\r?\n/)) {
-			const line = rawLine.replace(/#.*$/, '');
+			const line = stripYamlComment(rawLine);
 			if (line.trim().length === 0) continue;
 
-			if (!/^\s/.test(line)) {
-				inLicenseBlock = /^license\s*:/.test(line);
+			const indent = line.length - line.trimStart().length;
+			if (indent === 0) {
+				licenseChildIndent = undefined;
+				const topMatch = /^license\s*:(.*)$/.exec(line);
+				if (!topMatch) {
+					inLicenseBlock = false;
+					continue;
+				}
+				const rest = topMatch[1].trim();
+				if (rest.length === 0) {
+					inLicenseBlock = true;
+				} else {
+					inLicenseBlock = false;
+					const inlineEnabled = parseInlineEnabled(rest);
+					if (inlineEnabled !== undefined) {
+						enabled = inlineEnabled;
+					}
+				}
 				continue;
 			}
 
 			if (inLicenseBlock) {
-				const match = /^\s+enabled\s*:\s*(true|false)\s*$/.exec(line);
-				if (match) {
-					enabled = match[1] === 'true';
+				if (licenseChildIndent === undefined) {
+					licenseChildIndent = indent;
+				}
+				if (indent === licenseChildIndent) {
+					const match = /^(?:enabled|'enabled'|"enabled")\s*:\s*(true|false)\s*$/.exec(line.trim());
+					if (match) {
+						enabled = match[1] === 'true';
+					}
 				}
 			}
 		}
 	}
 	return enabled;
+}
+
+/** Extract sorted names of Running, Ready, non-terminating pods from `kubectl get pods -o json`. */
+export function extractReadyPodNames(podsJson: string): string[] {
+	const parsed: unknown = JSON.parse(podsJson);
+	if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
+		return [];
+	}
+
+	const names: string[] = [];
+	for (const item of parsed.items) {
+		if (!isRecord(item) || !isRecord(item.metadata) || !isRecord(item.status)) continue;
+		const name = typeof item.metadata.name === 'string' ? item.metadata.name : '';
+		if (!name || item.metadata.deletionTimestamp) continue;
+		if (item.status.phase !== 'Running') continue;
+		const conditions = Array.isArray(item.status.conditions) ? item.status.conditions : [];
+		const isReady = conditions.some(
+			(condition) =>
+				isRecord(condition) && condition.type === 'Ready' && condition.status === 'True',
+		);
+		if (isReady) {
+			names.push(name);
+		}
+	}
+
+	return names.sort();
 }
 
 /** Escape commas and backslashes for Helm `--set` / `--set-string` values. */
@@ -472,7 +591,7 @@ export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
 	// Inject license secrets via secretKeyRef so license material stays out of Helm values and ConfigMaps.
 	// When the chart enables `license.enabled`, it already maps N8N_LICENSE_ACTIVATION_KEY from `n8n-license`
 	// and `n8n.validateEnv` refuses duplicate `env.shared.N8N_LICENSE_ACTIVATION_KEY` definitions.
-	if (license?.cert && !envOverrides?.N8N_LICENSE_CERT) {
+	if (license?.cert && envOverrides?.N8N_LICENSE_CERT === undefined) {
 		flags.push(
 			'--set-string',
 			`env.shared.N8N_LICENSE_CERT.secretKeyRef.name=${LICENSE_SECRET_NAME}`,
@@ -481,7 +600,7 @@ export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
 		);
 	}
 	if (!license?.chartManagesLicense) {
-		if (license?.activationKey && !envOverrides?.N8N_LICENSE_ACTIVATION_KEY) {
+		if (license?.activationKey && envOverrides?.N8N_LICENSE_ACTIVATION_KEY === undefined) {
 			flags.push(
 				'--set-string',
 				`env.shared.N8N_LICENSE_ACTIVATION_KEY.secretKeyRef.name=${LICENSE_SECRET_NAME}`,
@@ -489,7 +608,7 @@ export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
 				'env.shared.N8N_LICENSE_ACTIVATION_KEY.secretKeyRef.key=license-key',
 			);
 		}
-		if (license?.tenantId && !envOverrides?.N8N_LICENSE_TENANT_ID) {
+		if (license?.tenantId && envOverrides?.N8N_LICENSE_TENANT_ID === undefined) {
 			flags.push(
 				'--set-string',
 				`env.shared.N8N_LICENSE_TENANT_ID.secretKeyRef.name=${LICENSE_SECRET_NAME}`,
