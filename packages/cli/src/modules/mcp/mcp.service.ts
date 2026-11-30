@@ -137,6 +137,11 @@ import {
 	type McpScriptMode,
 	type ScriptableTool,
 } from './tools/run-script.tool';
+import {
+	createPrepareWorkflowBuildTool,
+	PLAIN_MODE_CREATE_CODE_DESCRIPTION,
+	PLAIN_MODE_DESCRIPTIONS,
+} from './tools/prepare-workflow-build.tool';
 import { createMoveWorkflowsToFolderTool } from './tools/move-workflows-to-folder.tool';
 import { createPrepareTestPinDataTool } from './tools/prepare-workflow-pin-data.tool';
 import { createPublishWorkflowTool } from './tools/publish-workflow.tool';
@@ -339,7 +344,8 @@ export class McpService {
 			codeModeFlag === 'only' ||
 			codeModeFlag === 'lean' ||
 			codeModeFlag === 'guided' ||
-			codeModeFlag === 'builder'
+			codeModeFlag === 'builder' ||
+			codeModeFlag === 'plain'
 				? { codeMode: codeModeFlag }
 				: {}),
 		};
@@ -414,7 +420,7 @@ export class McpService {
 		auth?: McpAuthContext,
 		ctx: OperationContext = {},
 		/** PROTOTYPE (Code Mode study): records each tool for scripts. `only` hides it from the tool list. */
-		codeMode?: { mode: McpScriptMode; tools: Map<string, ScriptableTool> },
+		codeMode?: { mode: McpScriptMode | 'plain'; tools: Map<string, ScriptableTool> },
 	) {
 		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 		const caller = auth?.caller;
@@ -489,7 +495,17 @@ export class McpService {
 				}
 			};
 
-			const { inputSchema, outputSchema, ...config } = tool.config;
+			const { inputSchema: declaredInputSchema, outputSchema, ...config } = tool.config;
+			let inputSchema = declaredInputSchema;
+			if (codeMode?.mode === 'plain') {
+				config.description = PLAIN_MODE_DESCRIPTIONS[tool.name] ?? config.description;
+				if (tool.name === 'create_workflow_from_code' && inputSchema?.code) {
+					inputSchema = {
+						...inputSchema,
+						code: inputSchema.code.describe(PLAIN_MODE_CREATE_CODE_DESCRIPTION),
+					};
+				}
+			}
 			if (codeMode) {
 				codeMode.tools.set(tool.name, {
 					name: tool.name,
@@ -1014,8 +1030,15 @@ export class McpService {
 		}
 
 		if (codeMode) {
-			const registerScriptTool = this.createToolRegistrar(server, user, clientInfo, auth, ctx);
-			for (const tool of createScriptTools(codeMode.tools, codeMode.mode)) registerScriptTool(tool);
+			const registerExtraTool = this.createToolRegistrar(server, user, clientInfo, auth, ctx);
+			if (codeMode.mode === 'plain') {
+				const prepareTool = createPrepareWorkflowBuildTool(codeMode.tools);
+				if (prepareTool)
+					registerExtraTool(prepareTool as ToolDefinition<z.ZodRawShape, ToolHandlerResult>);
+			} else {
+				for (const tool of createScriptTools(codeMode.tools, codeMode.mode))
+					registerExtraTool(tool);
+			}
 		}
 
 		return server;
@@ -1310,7 +1333,7 @@ export class McpService {
 		const sdkRefTool = createGetWorkflowSdkReferenceTool(
 			user,
 			this.telemetry,
-			featureFlags.codeMode === 'lean',
+			featureFlags.codeMode === 'lean' || featureFlags.codeMode === 'plain',
 		);
 		registerIfAllowed(sdkRefTool);
 	}

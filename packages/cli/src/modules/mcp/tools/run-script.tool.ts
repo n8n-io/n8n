@@ -17,11 +17,13 @@ import type { ToolDefinition, ToolHandlerResult } from '../mcp.types';
  * `lean`: no script tool, a shorter default SDK reference.
  * `guided`: the script tool next to all tools, limited to read-only tools, with a build example.
  * `builder`: like `guided`, but scripts can call every tool, with a second example that validates and creates.
+ * `plain`: no script tool and no code from the model. The shorter SDK reference, one lookup tool,
+ *   and descriptions that tell the client to send the workflow code one time.
  */
-export type McpCodeMode = 'hybrid' | 'only' | 'lean' | 'guided' | 'builder';
+export type McpCodeMode = 'hybrid' | 'only' | 'lean' | 'guided' | 'builder' | 'plain';
 
 /** The modes that register the script tool. */
-export type McpScriptMode = Exclude<McpCodeMode, 'lean'>;
+export type McpScriptMode = Exclude<McpCodeMode, 'lean' | 'plain'>;
 
 export const MCP_RUN_SCRIPT_TOOL_NAME = 'run_script';
 export const MCP_SEARCH_TOOLS_TOOL_NAME = 'search_tools';
