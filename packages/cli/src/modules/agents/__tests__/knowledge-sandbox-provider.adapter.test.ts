@@ -109,7 +109,8 @@ describe('AgentKnowledgeSandboxProvider', () => {
 	});
 
 	describe('refreshAgents', () => {
-		const agents: ProjectScoped<Pick<Agent, 'id' | 'projectId'>>[] = [
+		type AgentProject = ProjectScoped<Pick<Agent, 'id' | 'projectId'>>;
+		const agents: AgentProject[] = [
 			{ id: 'agent-1', projectId: 'project-1' },
 			{ id: 'agent-2', projectId: 'project-2' },
 		];
@@ -166,7 +167,7 @@ describe('AgentKnowledgeSandboxProvider', () => {
 		it('resolves before the sandbox checks run, so a collection on many agents does not hold the request', async () => {
 			const { provider, agentRepository, runtimeCacheService, knowledgeRetrievalService } =
 				makeProvider(mock<AgentSandboxRuntimeService>());
-			let releaseLookup: (agents: typeof agents) => void = () => {};
+			let releaseLookup: (found: AgentProject[]) => void = () => {};
 			agentRepository.findProjectIdsByIds.mockReturnValue(
 				new Promise((resolve) => {
 					releaseLookup = resolve;
