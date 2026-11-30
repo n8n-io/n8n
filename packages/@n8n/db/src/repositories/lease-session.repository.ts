@@ -83,10 +83,9 @@ export class LeaseSessionRepository {
 		return await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(LeaseSession, 'leaseSession')
-			.where(
-				`"leaseKind" = :leaseKind AND "expiresAt" > ${dbStatementNowLiteral(this.isPostgres)}`,
-				{ leaseKind },
-			)
+			.where(`"leaseKind" = :leaseKind AND "expiresAt" > ${dbClockNowLiteral(this.isPostgres)}`, {
+				leaseKind,
+			})
 			.getCount();
 	}
 

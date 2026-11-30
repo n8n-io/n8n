@@ -112,16 +112,16 @@ describe('HeldLease', () => {
 	});
 
 	it('reports ready once when ready is called twice at the same time', async () => {
-		leases.markReady.mockResolvedValue(true);
+		leases.markReadyIfStillHeld.mockResolvedValue(true);
 
 		await Promise.all([lease.ready(), lease.ready()]);
 
 		expect(onReady).toHaveBeenCalledTimes(1);
 	});
 
-	it('does not report ready when the holder finished while markReady was pending', async () => {
+	it('does not report ready when the holder finished while markReadyIfStillHeld was pending', async () => {
 		let resolveMarkReady: (marked: boolean) => void = () => {};
-		leases.markReady.mockReturnValue(
+		leases.markReadyIfStillHeld.mockReturnValue(
 			new Promise<boolean>((resolve) => {
 				resolveMarkReady = resolve;
 			}),
