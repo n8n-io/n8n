@@ -244,7 +244,7 @@ describe('LeaseKindRepository', () => {
 			it.runIf(process.env.DB_TYPE === 'postgresdb')(
 				'returns false without waiting while another transaction holds the kind row',
 				async () => {
-					const queryRunner = Container.get(DataSource).createQueryRunner();
+					const queryRunner = secondaryDataSource!.createQueryRunner();
 					await queryRunner.connect();
 					await queryRunner.startTransaction();
 					try {
@@ -274,7 +274,7 @@ describe('LeaseKindRepository', () => {
 			it.runIf(process.env.DB_TYPE === 'postgresdb')(
 				'takes the lock without waiting while another transaction holds the kind row for key share',
 				async () => {
-					const queryRunner = Container.get(DataSource).createQueryRunner();
+					const queryRunner = secondaryDataSource!.createQueryRunner();
 					await queryRunner.connect();
 					await queryRunner.startTransaction();
 					try {
