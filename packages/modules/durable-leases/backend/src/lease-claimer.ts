@@ -27,6 +27,7 @@ export interface LeaseClaimerDeps {
 		| 'claimBatch'
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
+		| 'handoverSeconds'
 	>;
 	leases: LeaseRepository;
 	kinds: LeaseKindRepository;
@@ -103,11 +104,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
 			return;
 		}
-		const tokensByKey = new Map(rows.map((row) => [row.key, row.fencingToken]));
+		const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 		for (const lease of this.heldLeasesByKey.values()) {
 			// The read can miss a lease claimed after it started, so a missing row does not prove that the lease is lost.
 			if (lease.leaseSessionId !== sessionId || lease.createdAtMs >= readStartedMs) continue;
-			if (tokensByKey.get(lease.key) !== lease.fencingToken) lease.abort('lost');
+			const row = rowsByKey.get(lease.key);
+			if (row?.fencingToken !== lease.fencingToken || row.revoked) lease.abort('lost');
 		}
 	}
 
@@ -179,6 +181,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			claimingSessionId: sessionId,
 			maxFailedStartAttempts: this.deps.maxFailedStarts,
 			excludedKeys: [],
+			handoverSeconds: this.deps.config.handoverSeconds,
 		};
 	}
 
