@@ -112,7 +112,7 @@ describe('AgentTestRunController', () => {
 			);
 
 			const authService = mock<AuthService>();
-			authService.createAuthMiddleware.mockReturnValue((authRequest, _response, next) => {
+			authService.createAuthMiddleware.mockReturnValue(async (authRequest, _response, next) => {
 				(authRequest as AuthenticatedRequest).user = user;
 				next();
 			});
