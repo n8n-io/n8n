@@ -14,6 +14,7 @@ interface HeldLeaseArgs {
 	createdAtMs: number;
 	leases: LeaseRepository;
 	onEnded: () => void;
+	onReady: () => void;
 }
 
 export class HeldLease implements Lease<LeaseTransaction> {
@@ -35,6 +36,8 @@ export class HeldLease implements Lease<LeaseTransaction> {
 
 	private readonly onEnded: () => void;
 
+	private readonly onReady: () => void;
+
 	private readonly controller = new AbortController();
 
 	private endReason: LeaseEndReason | undefined;
@@ -52,6 +55,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		this.createdAtMs = args.createdAtMs;
 		this.leases = args.leases;
 		this.onEnded = args.onEnded;
+		this.onReady = args.onReady;
 	}
 
 	get signal(): AbortSignal {
@@ -96,6 +100,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 			throw new LeaseEndedError('lost');
 		}
 		this.readyMarked = true;
+		this.onReady();
 	}
 
 	async isHeld(_transaction: LeaseTransaction): Promise<boolean> {
