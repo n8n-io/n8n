@@ -143,7 +143,8 @@ export class SchemaRegistryApi implements ICredentialType {
 				{
 					name: 'Request Body',
 					value: 'body',
-					description: 'Send the client ID and secret as form fields',
+					description:
+						'Send the client ID and secret as form fields. Use this if the provider rejects a correct secret that contains special characters.',
 				},
 			],
 			default: 'header',
