@@ -217,6 +217,14 @@ function prepareDescription(description: string): string {
 }
 
 function getErrorDescription(): string {
+	if (isAiGatewayRequestLimitError.value) {
+		return i18n.baseText(
+			aiGatewayStore.canUpgrade
+				? 'aiGateway.requestLimit.toast.message'
+				: 'aiGateway.requestLimit.toast.message.member',
+		);
+	}
+
 	if (props.error.context?.descriptionKey) {
 		const interpolate = {
 			nodeCause: props.error.context.nodeCause as string,
@@ -259,7 +267,9 @@ function getErrorMessage(): string {
 	const isNonEmptyString = (value?: unknown): value is string =>
 		!!value && typeof value === 'string';
 
-	if (isSubNodeError.value) {
+	if (isAiGatewayRequestLimitError.value) {
+		message = i18n.baseText('aiGateway.requestLimit.toast.title');
+	} else if (isSubNodeError.value) {
 		message = i18n.baseText('nodeErrorView.errorSubNode', {
 			interpolate: { node: props.error.node?.name ?? '' },
 		});

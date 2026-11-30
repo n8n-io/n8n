@@ -389,6 +389,14 @@ describe('NodeErrorView.vue', () => {
 			const uiStore = mockedStore(useUIStore);
 
 			const { getByTestId } = renderComponent({ props: { error: gatewayLimitError() } });
+
+			expect(getByTestId('node-error-message')).toHaveTextContent(
+				'Request is over your Gateway credits limit for trial plan',
+			);
+			expect(getByTestId('node-error-description')).toHaveTextContent(
+				'This execution was estimated to cost over the $0.50 limit. Upgrade to a paid plan, or use your own credential.',
+			);
+
 			await userEvent.click(getByTestId('node-error-view-ai-gateway-upgrade-button'));
 
 			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
@@ -400,8 +408,13 @@ describe('NodeErrorView.vue', () => {
 		it('hides the Upgrade button for users who cannot upgrade', () => {
 			mockedStore(useAiGatewayStore).canUpgrade = false;
 
-			const { queryByTestId } = renderComponent({ props: { error: gatewayLimitError() } });
+			const { getByTestId, queryByTestId } = renderComponent({
+				props: { error: gatewayLimitError() },
+			});
 
+			expect(getByTestId('node-error-description')).toHaveTextContent(
+				'Use your own credential, or ask your instance owner to upgrade.',
+			);
 			expect(queryByTestId('node-error-view-ai-gateway-upgrade-button')).not.toBeInTheDocument();
 		});
 
