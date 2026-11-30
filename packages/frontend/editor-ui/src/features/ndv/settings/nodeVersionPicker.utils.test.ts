@@ -196,7 +196,12 @@ describe('formatVersionChangeValue', () => {
 
 describe('buildVersionChangeAssistantMessage', () => {
 	it('leaves out a section that has no rows', () => {
-		const summary = { nodeName: 'HTTP Request', fromVersion: 1, toVersion: 4.2 };
+		const summary = {
+			nodeName: 'HTTP Request',
+			fromVersion: 1,
+			toVersion: 4.2,
+			needsAttention: [],
+		};
 		const intro =
 			'I updated the "HTTP Request" node from version 1 to version 4.2. Help me set the parameters that still need a value.';
 		const setAside = [
@@ -223,5 +228,13 @@ describe('buildVersionChangeAssistantMessage', () => {
 		expect(
 			buildVersionChangeAssistantMessage({ ...summary, setAside: [], changedDefaults: [] }),
 		).toBe(intro);
+		expect(
+			buildVersionChangeAssistantMessage({
+				...summary,
+				needsAttention: ['Send Message To'],
+				setAside: [],
+				changedDefaults: [],
+			}),
+		).toBe([intro, '', 'Fields that still need a value:', '- Send Message To'].join('\n'));
 	});
 });

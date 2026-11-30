@@ -134,6 +134,7 @@ async function onFixWithAssistantClick() {
 				nodeName: props.node.name,
 				fromVersion: props.change.fromVersion,
 				toVersion: props.node.typeVersion,
+				needsAttention: needsAttentionLabels.value,
 				setAside: setAsideRows.value,
 				changedDefaults: changedDefaultRows.value,
 			}),
@@ -237,21 +238,19 @@ async function onFixWithAssistantClick() {
 				</details>
 
 				<div :class="$style.hint">{{ i18n.baseText('nodeSettings.versionChange.behavior') }}</div>
+
+				<div
+					v-if="canFixWithAssistant"
+					:class="$style.actions"
+					data-test-id="node-version-change-fix-with-assistant"
+				>
+					<N8nInlineAskAssistantButton
+						:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
+						@click="onFixWithAssistantClick"
+					/>
+				</div>
 			</div>
 		</div>
-
-		<template #trailingContent>
-			<div
-				v-if="canFixWithAssistant"
-				:class="$style.actions"
-				data-test-id="node-version-change-fix-with-assistant"
-			>
-				<N8nInlineAskAssistantButton
-					:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
-					@click="onFixWithAssistantClick"
-				/>
-			</div>
-		</template>
 	</N8nCallout>
 </template>
 
@@ -266,11 +265,8 @@ async function onFixWithAssistantClick() {
 
 .actions {
 	display: flex;
-	flex: none;
-	align-self: flex-start;
 	gap: var(--spacing--2xs);
-	margin-left: var(--spacing--xs);
-	white-space: nowrap;
+	margin-top: var(--spacing--4xs);
 }
 
 .icon {

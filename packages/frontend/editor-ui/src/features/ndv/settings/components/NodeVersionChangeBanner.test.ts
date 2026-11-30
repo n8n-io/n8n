@@ -345,6 +345,9 @@ describe('NodeVersionChangeBanner', () => {
 				message: [
 					'I updated the "My Node" node from version 1 to version 2. Help me set the parameters that still need a value.',
 					'',
+					'Fields that still need a value:',
+					'- Token',
+					'',
 					'Values that did not carry over:',
 					'- Legacy Field (legacyField): "abc"',
 					'- rules.values[0].kind: "x"',

@@ -100,6 +100,7 @@ export function buildVersionChangeAssistantMessage(summary: {
 	nodeName: string;
 	fromVersion: number;
 	toVersion: number;
+	needsAttention: string[];
 	setAside: Array<{ name: string; label: string; value: string }>;
 	changedDefaults: Array<{ label: string; oldValue: string; newValue: string }>;
 }): string {
@@ -107,6 +108,15 @@ export function buildVersionChangeAssistantMessage(summary: {
 	const sections = [
 		`I updated the ${JSON.stringify(summary.nodeName)} node from version ${summary.fromVersion} to version ${summary.toVersion}. Help me set the parameters that still need a value.`,
 	];
+
+	if (summary.needsAttention.length > 0) {
+		sections.push(
+			[
+				'Fields that still need a value:',
+				...summary.needsAttention.map((label) => `- ${label}`),
+			].join('\n'),
+		);
+	}
 
 	if (summary.setAside.length > 0) {
 		sections.push(
