@@ -107,7 +107,9 @@ async function main() {
 			continue;
 		}
 		const duration =
-			item.metrics.avgDuration < 1000 ? DEFAULT_DURATION : Math.round(item.metrics.avgDuration);
+			!item.metrics.avgDuration || item.metrics.avgDuration <= 0
+				? DEFAULT_DURATION
+				: Math.round(item.metrics.avgDuration);
 		output.specs[item.spec] = {
 			avgDuration: duration,
 			testCount: item.metrics.suiteSize,
