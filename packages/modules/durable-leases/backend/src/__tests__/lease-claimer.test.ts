@@ -1504,8 +1504,8 @@ describe('LeaseClaimer', () => {
 
 	describe('fence checks counter', () => {
 		const heldLease = async (fenceBound: FenceBound = { type: 'none' }) => {
-			leases.existsClaimable.mockResolvedValueOnce(true);
-			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 			leases.limitFencedTransaction.mockResolvedValue();
 			leases.lockAndCheckStillHeld.mockResolvedValue(true);
 			await claimer.stop();
