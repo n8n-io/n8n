@@ -67,6 +67,7 @@ import { OwnershipService } from '@/services/ownership.service';
 import * as WebhookHelpers from '@/webhooks/webhook-helpers';
 import { WebhookService } from '@/webhooks/webhook.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
+import { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
 import { TriggerExecutionContextFactory } from '@/workflows/triggers/trigger-execution-context.factory';
 import { getErrorDescription, getErrorNodeId } from '@/workflows/utils';
 import { WorkflowPublisherService } from '@/workflows/workflow-publisher.service';
@@ -130,6 +131,7 @@ export class ActiveWorkflowManager {
 		private readonly credentialsPermissionChecker: CredentialsPermissionChecker,
 		private readonly workflowPublisherService: WorkflowPublisherService,
 		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
+		private readonly leasedTriggerPolicy: LeasedTriggerPolicy,
 	) {
 		this.logger = this.logger.scoped(['workflow-activation']);
 	}
@@ -1277,9 +1279,11 @@ export class ActiveWorkflowManager {
 			resolveWorkflowData,
 		);
 
-		const triggerAndPollNodeIds = [...workflow.getTriggerNodes(), ...workflow.getPollNodes()].map(
-			(node) => node.id,
-		);
+		const { leaderOwned } = this.leasedTriggerPolicy.partition([
+			...workflow.getTriggerNodes(),
+			...workflow.getPollNodes(),
+		]);
+		const triggerAndPollNodeIds = leaderOwned.map((node) => node.id);
 		const nodeIdsToAdd = nodeIds
 			? triggerAndPollNodeIds.filter((id) => nodeIds.has(id))
 			: triggerAndPollNodeIds;
