@@ -851,6 +851,29 @@ describe('LeaseRepository', () => {
 			expect(row.revokedAt!.getTime()).toBe(firstRevokedAt);
 		});
 
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'stamps the revocation with the statement time, not the transaction start',
+			async () => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+
+				const transactionStart = await Container.get(TransactionRunner).run({}, async (ctx) => {
+					const manager = (
+						ctx.trx as unknown as {
+							getEntityManager(): { query(sql: string): Promise<Array<{ start: Date | string }>> };
+						}
+					).getEntityManager();
+					const [{ start }] = await manager.query('SELECT CURRENT_TIMESTAMP AS "start"');
+					await sleep(200);
+					await repository.replaceDataAndRevokeHeld(kind, [changed('a')], ctx);
+					return parseDbTime(start).getTime();
+				});
+
+				expect((await findRow('a')).revokedAt!.getTime()).toBeGreaterThanOrEqual(
+					transactionStart + 190,
+				);
+			},
+		);
+
 		it('replaces the data of an unheld row without revoking it and clears attempts and error', async () => {
 			await insertLease('a', failedRow());
 
