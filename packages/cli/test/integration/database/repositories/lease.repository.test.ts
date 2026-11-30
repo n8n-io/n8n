@@ -581,7 +581,7 @@ describe('LeaseRepository', () => {
 				revokedAt: new Date(Date.now() - 1000),
 			});
 
-			const result = await repository.release(fence('a', ownSessionId, 7), {});
+			const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), {});
 
 			expect(result).toBe(true);
 			expect(await leases().findOneBy({ leaseKind: kind, key: 'a' })).toBeNull();
@@ -605,7 +605,7 @@ describe('LeaseRepository', () => {
 						setTimeout(() => resolve('timed out'), 2000),
 					);
 					const result = await Promise.race([
-						repository.release(fence('a', ownSessionId, 7), {}),
+						repository.releaseIfStillHeld(fence('a', ownSessionId, 7), {}),
 						timeout,
 					]);
 
