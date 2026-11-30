@@ -179,6 +179,23 @@ describe('agentRun case contract', () => {
 			expect(issueMessages(withScenarioTable(seedTable.columns))).toEqual([]);
 		});
 
+		it('is accepted with the same columns in another order', () => {
+			const columns = [
+				{ name: 'sku', type: 'string' },
+				{ name: 'price', type: 'number' },
+			];
+			const base = withScenarioTable([...columns].reverse());
+			const seed = { ...base.seed, dataTables: [{ ...seedTable, columns }] };
+
+			expect(issueMessages({ ...base, seed })).toEqual([]);
+		});
+
+		it('is rejected when a column has another type', () => {
+			const messages = issueMessages(withScenarioTable([{ name: 'sku', type: 'number' }]));
+
+			expect(messages.some((m) => m.includes('price_list') && m.includes('columns'))).toBe(true);
+		});
+
 		it('is rejected with different columns', () => {
 			const messages = issueMessages(withScenarioTable([{ name: 'price', type: 'number' }]));
 

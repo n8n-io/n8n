@@ -242,8 +242,13 @@ function scenarioTurnIssues(c: AgentRunCaseView): CaseIssue[] {
 	});
 }
 
+/** Rows are matched by column name, so column order does not matter. */
+function columnKey(table: TableShape): string {
+	return JSON.stringify(table.columns.map(({ name, type }) => [name, type]).sort());
+}
+
 function sameColumns(a: TableShape, b: TableShape): boolean {
-	return JSON.stringify(a.columns) === JSON.stringify(b.columns);
+	return columnKey(a) === columnKey(b);
 }
 
 /** A scenario table with a seed table's name fills that table, so its columns
