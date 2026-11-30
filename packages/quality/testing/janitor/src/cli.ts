@@ -46,7 +46,11 @@ import {
 	showTestScopedHelp,
 } from './cli/index.js';
 import { setConfig, getConfig, defineConfig, type JanitorConfig } from './config.js';
-import { affectedPackages, findWorkspaceRoot } from './core/affected-packages-analyzer.js';
+import {
+	affectedPackages,
+	dependencyAffectedPackages,
+	findWorkspaceRoot,
+} from './core/affected-packages-analyzer.js';
 import { matchesSinkPackage } from './core/global-triggers.js';
 import { parseTestRunArgs, runTestRun, spawnDryRun, spawnRun } from './core/test-run.js';
 import {
@@ -689,14 +693,23 @@ function readLockfileSignal(options: CliOptions, changedFiles: string[] | null):
 		: parseLockfileImpact(process.env.LOCKFILE_IMPACTED_PACKAGES);
 }
 
-function resolveAffectedPackages(
+function resolveAffectedPackages(rootDir: string, changedFiles: string[] | null): string[] | null {
+	if (changedFiles === null) return null;
+	try {
+		return affectedPackages({ rootDir, changedFiles });
+	} catch (error) {
+		console.warn(`[janitor] Could not compute affected packages: ${(error as Error).message}`);
+		return null;
+	}
+}
+
+function resolveDependencyAffectedPackages(
 	rootDir: string,
 	changedFiles: string[] | null,
-	lockfileImpactedPackages: string[] | null = null,
 ): string[] | null {
 	if (changedFiles === null) return null;
 	try {
-		return affectedPackages({ rootDir, changedFiles, lockfileImpactedPackages });
+		return dependencyAffectedPackages({ rootDir, changedFiles });
 	} catch (error) {
 		console.warn(`[janitor] Could not compute affected packages: ${(error as Error).message}`);
 		return null;
@@ -719,7 +732,7 @@ function runTestRunCmd(options: CliOptions): void {
 	const rootDir = findWorkspaceRoot(process.cwd());
 	const changedFiles = readChangedFiles(options);
 	const lockfileImpactedPackages = readLockfileSignal(options, changedFiles);
-	const affected = resolveAffectedPackages(rootDir, changedFiles, lockfileImpactedPackages);
+	const dependencyAffected = resolveDependencyAffectedPackages(rootDir, changedFiles);
 	const sinkAffected = resolveAffectedPackages(
 		rootDir,
 		changedFiles?.filter(matchesSinkPackage) ?? null,
@@ -733,7 +746,7 @@ function runTestRunCmd(options: CliOptions): void {
 				rootDir,
 				changedFiles,
 				packageName: task.package,
-				affectedPackages: affected,
+				dependencyAffectedPackages: dependencyAffected,
 				sinkAffectedPackages: sinkAffected,
 				lockfileImpactedPackages,
 			}),
@@ -762,7 +775,7 @@ function runTestScopedCmd(options: CliOptions): void {
 		rootDir,
 		changedFiles,
 		packageName: readPackageName(packageDir),
-		affectedPackages: resolveAffectedPackages(rootDir, changedFiles, lockfileImpactedPackages),
+		dependencyAffectedPackages: resolveDependencyAffectedPackages(rootDir, changedFiles),
 		lockfileImpactedPackages,
 		sinkAffectedPackages: resolveAffectedPackages(
 			rootDir,
@@ -784,7 +797,7 @@ function runScope(options: CliOptions): void {
 		changedFiles,
 		rootDir,
 		packageName: readPackageName(packageDir),
-		affectedPackages: resolveAffectedPackages(rootDir, changedFiles, lockfileImpactedPackages),
+		dependencyAffectedPackages: resolveDependencyAffectedPackages(rootDir, changedFiles),
 		lockfileImpactedPackages,
 		sinkAffectedPackages: resolveAffectedPackages(
 			rootDir,
