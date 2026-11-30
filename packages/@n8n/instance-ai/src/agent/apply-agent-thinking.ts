@@ -1,5 +1,10 @@
-import type { Agent, AnthropicThinkingEffort, ModelConfig } from '@n8n/agents';
-import { PROVIDER_CAPABILITIES } from '@n8n/api-types';
+import type {
+	Agent,
+	AnthropicThinkingEffort,
+	GoogleThinkingConfig,
+	ModelConfig,
+} from '@n8n/agents';
+import { isGoogleVertexAnthropicModel, PROVIDER_CAPABILITIES } from '@n8n/api-types';
 
 import { resolveModelIdString, resolveModelProvider } from './model-config-identity';
 import {
@@ -31,9 +36,19 @@ function isGpt56OrNewerModel(modelId: ModelConfig): boolean {
 const ANTHROPIC_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 type AnthropicEffort = (typeof ANTHROPIC_EFFORTS)[number];
 
+const GOOGLE_THINKING_LEVELS = ['minimal', 'low', 'medium', 'high'] as const;
+type GoogleThinkingLevel = NonNullable<GoogleThinkingConfig['thinkingLevel']>;
+
 function getConfiguredEffort(): AnthropicEffort | undefined {
 	const effort = parseReasoningEffort(process.env.N8N_INSTANCE_AI_REASONING_EFFORT);
 	return ANTHROPIC_EFFORTS.find((supported) => supported === effort);
+}
+
+function getConfiguredGoogleThinkingLevel(
+	effort?: AnthropicThinkingEffort,
+): GoogleThinkingLevel | undefined {
+	const value = effort ?? parseReasoningEffort(process.env.N8N_INSTANCE_AI_REASONING_EFFORT);
+	return GOOGLE_THINKING_LEVELS.find((supported) => supported === value);
 }
 
 /** An explicit effort wins over the env override and the OpenAI per-model default. */
@@ -47,6 +62,33 @@ export function applyAgentThinking(
 	if (provider === 'openrouter') {
 		const reasoningEffort = effort ?? getConfiguredEffort();
 		if (reasoningEffort !== undefined) agent.reasoning(reasoningEffort);
+		return;
+	}
+
+	if (provider === 'google') {
+		const thinkingLevel = getConfiguredGoogleThinkingLevel(effort);
+		if (thinkingLevel !== undefined) {
+			agent.thinking('google', { thinkingLevel });
+		}
+		return;
+	}
+
+	if (provider === 'google-vertex') {
+		const resolvedModelId = resolveModelIdString(modelId) ?? '';
+		if (isGoogleVertexAnthropicModel(resolvedModelId)) {
+			agent.thinking('google-vertex-anthropic', {
+				mode: 'adaptive',
+				effort: effort ?? getConfiguredEffort() ?? 'medium',
+			});
+			return;
+		}
+		const modelName = resolvedModelId.slice('google-vertex/'.length);
+		if (modelName.startsWith('gemini-')) {
+			const thinkingLevel = getConfiguredGoogleThinkingLevel(effort);
+			if (thinkingLevel !== undefined) {
+				agent.thinking('google', { thinkingLevel });
+			}
+		}
 		return;
 	}
 

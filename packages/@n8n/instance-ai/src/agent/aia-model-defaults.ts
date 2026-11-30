@@ -1,5 +1,9 @@
 import type { ModelConfig, PromptCachingConfig, ReasoningLevel } from '@n8n/agents';
-import { PROVIDER_CAPABILITIES, resolvePromptCaching } from '@n8n/api-types';
+import {
+	isGoogleVertexAnthropicModel,
+	PROVIDER_CAPABILITIES,
+	resolvePromptCaching,
+} from '@n8n/api-types';
 
 import { resolveModelIdString, resolveModelProvider } from './model-config-identity';
 import { resolveCustomModelExperimentDefaults } from '../utils/custom-model-defaults';
@@ -10,11 +14,13 @@ const AIA_ANTHROPIC_PROMPT_CACHING = { enabled: true, anthropic: { ttl: '5m' as 
 export function resolveAIAPromptCaching(model: ModelConfig): PromptCachingConfig | undefined {
 	const provider = resolveModelProvider(model);
 	if (!provider) return undefined;
+	const modelId = resolveModelIdString(model);
+	const capability =
+		modelId && isGoogleVertexAnthropicModel(modelId)
+			? 'ttl'
+			: (PROVIDER_CAPABILITIES[provider]?.promptCaching ?? false);
 
-	return resolvePromptCaching(
-		AIA_ANTHROPIC_PROMPT_CACHING,
-		PROVIDER_CAPABILITIES[provider]?.promptCaching ?? false,
-	);
+	return resolvePromptCaching(AIA_ANTHROPIC_PROMPT_CACHING, capability);
 }
 
 export function resolveAIAReasoning(model: ModelConfig): ReasoningLevel {

@@ -24,6 +24,8 @@ export function withModelName(
 	switch (config.kind) {
 		case 'vertex-anthropic':
 			return { ...config, id: `google-vertex-anthropic/${nameFor('google-vertex-anthropic')}` };
+		case 'google-vertex':
+			return { ...config, id: `google-vertex/${nameFor('google-vertex')}` };
 		case 'endpoint': {
 			const provider = splitModelId(config.id).provider || 'custom';
 			return { ...config, id: `${provider}/${nameFor(provider)}` };

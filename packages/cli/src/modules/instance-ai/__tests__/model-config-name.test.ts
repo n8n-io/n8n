@@ -36,8 +36,45 @@ describe('withModelName', () => {
 				location: 'us-east5',
 			},
 		],
+		[
+			{
+				kind: 'google-vertex',
+				id: 'google-vertex/gemini-4-neon',
+				project: 'acme',
+				location: 'global',
+				clientEmail: 'svc@acme.iam.gserviceaccount.com',
+				privateKey: 'key',
+			},
+			'gemini-3.8-flash',
+			{
+				kind: 'google-vertex',
+				id: 'google-vertex/gemini-3.8-flash',
+				project: 'acme',
+				location: 'global',
+				clientEmail: 'svc@acme.iam.gserviceaccount.com',
+				privateKey: 'key',
+			},
+		],
 	])('keeps the provider and credentials of %j', (config, modelName, expected) => {
 		expect(withModelName(config, modelName)).toEqual(expected);
+	});
+
+	it('drops matching google-vertex/ prefix with dropMainProviderPrefix', () => {
+		const config: ModelConfig = {
+			kind: 'google-vertex',
+			id: 'google-vertex/gemini-4-neon',
+			project: 'acme',
+			location: 'global',
+			clientEmail: 'svc@acme.iam.gserviceaccount.com',
+			privateKey: 'key',
+		};
+
+		expect(
+			withModelName(config, 'google-vertex/gemini-3.8-flash', { dropMainProviderPrefix: true }),
+		).toEqual({
+			...config,
+			id: 'google-vertex/gemini-3.8-flash',
+		});
 	});
 
 	it('keeps a matching provider prefix by default', () => {

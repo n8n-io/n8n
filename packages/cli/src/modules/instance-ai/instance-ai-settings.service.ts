@@ -28,11 +28,13 @@ import type { CredentialsEntity, ICredentialsDb, OperationContext, User } from '
 import { Container, Service } from '@n8n/di';
 import {
 	resolveCustomModelExperimentDefaultsFromEnv,
+	type GoogleVertexModelConfig,
 	type ModelConfig,
 	type VertexAnthropicModelConfig,
 } from '@n8n/instance-ai';
 import { hasGlobalScope } from '@n8n/permissions';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { isRecord } from '@n8n/utils/is-record';
 import type { ICredentialDataDecryptedObject, IUserSettings } from 'n8n-workflow';
 import { jsonParse } from 'n8n-workflow';
 
@@ -180,16 +182,29 @@ function isVertexAnthropicModelId(
 	return id.startsWith('google-vertex-anthropic/');
 }
 
-/** `project_id` from a GCP service-account JSON blob, if present and parseable. */
-function projectIdFromServiceAccountJson(json: string | undefined): string {
-	if (!json?.trim()) return '';
+function isGoogleVertexModelId(id: `${string}/${string}`): id is `google-vertex/${string}` {
+	return id.startsWith('google-vertex/');
+}
+
+interface ParsedVertexServiceAccount {
+	projectId: string;
+	clientEmail: string;
+	privateKey: string;
+}
+
+/** Extract service-account fields from a GCP JSON blob, if present and parseable. */
+function parseVertexServiceAccount(json: string | undefined): ParsedVertexServiceAccount | null {
+	if (!json?.trim()) return null;
 	try {
 		const parsed: unknown = JSON.parse(json);
-		if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return '';
-		const projectId = (parsed as Record<string, unknown>).project_id;
-		return typeof projectId === 'string' ? projectId.trim() : '';
+		if (!isRecord(parsed)) return null;
+		return {
+			projectId: typeof parsed.project_id === 'string' ? parsed.project_id.trim() : '',
+			clientEmail: typeof parsed.client_email === 'string' ? parsed.client_email.trim() : '',
+			privateKey: typeof parsed.private_key === 'string' ? parsed.private_key.trim() : '',
+		};
 	} catch {
-		return '';
+		return null;
 	}
 }
 
@@ -442,8 +457,7 @@ export class InstanceAiSettingsService {
 		const providerModelApiKeyConfigured = Boolean(
 			modelProviderApiKeyEnv && process.env[modelProviderApiKeyEnv]?.trim(),
 		);
-		const vertexModelEnvConfigured =
-			modelProvider === 'google-vertex-anthropic' && Boolean(this.resolveVertexProjectId());
+		const vertexModelEnvConfigured = this.hasVertexEnvironmentConnection(modelProvider);
 		const modelConnectionEnvConfigured = Boolean(
 			c.modelApiKey.trim() ||
 				c.modelUrl.trim() ||
@@ -1603,8 +1617,8 @@ export class InstanceAiSettingsService {
 
 	private hasEnvironmentModelConnection(): boolean {
 		const provider = this.config.model.split('/', 1)[0] ?? '';
-		if (provider === 'google-vertex-anthropic') {
-			return Boolean(this.resolveVertexProjectId());
+		if (provider === 'google-vertex' || provider === 'google-vertex-anthropic') {
+			return this.hasVertexEnvironmentConnection(provider);
 		}
 		const providerApiKeyEnv = MODEL_PROVIDER_API_KEY_ENV.get(provider);
 		return Boolean(
@@ -1641,7 +1655,7 @@ export class InstanceAiSettingsService {
 			: `custom/${model}`;
 		const customOptions = this.customModelOptionsFor(id);
 
-		const vertexConfig = this.vertexAnthropicModelConfig(id);
+		const vertexConfig = this.vertexModelConfig(id);
 		if (vertexConfig) return vertexConfig;
 
 		if (modelUrl) {
@@ -1667,11 +1681,24 @@ export class InstanceAiSettingsService {
 		return model;
 	}
 
+	private hasVertexEnvironmentConnection(provider: string): boolean {
+		if (provider === 'google-vertex-anthropic') {
+			return Boolean(this.resolveVertexProjectId());
+		}
+		if (provider === 'google-vertex') {
+			const serviceAccount = parseVertexServiceAccount(this.config.vertexServiceAccountJson);
+			return Boolean(
+				this.resolveVertexProjectId() && serviceAccount?.clientEmail && serviceAccount?.privateKey,
+			);
+		}
+		return false;
+	}
+
 	private resolveVertexProjectId(): string {
 		return (
 			this.config.vertexProjectId?.trim() ||
 			process.env.GOOGLE_VERTEX_PROJECT?.trim() ||
-			projectIdFromServiceAccountJson(this.config.vertexServiceAccountJson) ||
+			parseVertexServiceAccount(this.config.vertexServiceAccountJson)?.projectId ||
 			''
 		);
 	}
@@ -1683,21 +1710,36 @@ export class InstanceAiSettingsService {
 	}
 
 	/**
-	 * Build a typed Vertex Anthropic model config from Instance AI env vars.
-	 * Returns null when the model id is not `google-vertex-anthropic/*`.
+	 * Build a typed Vertex model config from Instance AI env vars.
+	 * Returns null when the model id is not `google-vertex/*` or `google-vertex-anthropic/*`.
 	 */
-	private vertexAnthropicModelConfig(id: `${string}/${string}`): VertexAnthropicModelConfig | null {
-		if (!isVertexAnthropicModelId(id)) return null;
+	private vertexModelConfig(
+		id: `${string}/${string}`,
+	): VertexAnthropicModelConfig | GoogleVertexModelConfig | null {
+		if (isVertexAnthropicModelId(id)) {
+			const googleCredentials = this.config.vertexServiceAccountJson?.trim() || undefined;
+			return {
+				kind: 'vertex-anthropic',
+				id,
+				project: this.resolveVertexProjectId(),
+				location: this.resolveVertexLocation(),
+				...(googleCredentials ? { googleCredentials } : {}),
+			};
+		}
 
-		const googleCredentials = this.config.vertexServiceAccountJson?.trim() || undefined;
+		if (isGoogleVertexModelId(id)) {
+			const serviceAccount = parseVertexServiceAccount(this.config.vertexServiceAccountJson);
+			return {
+				kind: 'google-vertex',
+				id,
+				project: this.resolveVertexProjectId(),
+				location: this.resolveVertexLocation(),
+				clientEmail: serviceAccount?.clientEmail ?? '',
+				privateKey: serviceAccount?.privateKey ?? '',
+			};
+		}
 
-		return {
-			kind: 'vertex-anthropic',
-			id,
-			project: this.resolveVertexProjectId(),
-			location: this.resolveVertexLocation(),
-			...(googleCredentials ? { googleCredentials } : {}),
-		};
+		return null;
 	}
 
 	/** Optional custom/* knobs from env override → known-model map → omit. */

@@ -399,9 +399,9 @@ jobs:
             else
               MODEL_API_KEY=""
             fi
-          elif [ "$MODEL_PROVIDER" = "google-vertex-anthropic" ]; then
+          elif [ "$MODEL_PROVIDER" = "google-vertex" ] || [ "$MODEL_PROVIDER" = "google-vertex-anthropic" ]; then
             if [ -n "$INSTANCE_AI_MODEL_URL" ]; then
-              echo "::error::google-vertex-anthropic/* does not use model-url (leave it empty)"
+              echo "::error::${MODEL_PROVIDER}/* does not use model-url (leave it empty)"
               exit 1
             fi
             require_secret EVALS_VERTEX_KEY "$EVALS_VERTEX_KEY"
