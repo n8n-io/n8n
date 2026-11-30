@@ -6,6 +6,7 @@ import {
 	mcpToolWorkflow,
 } from '../../../__tests__/agent-tool-workflow';
 import { executeTool } from '../../../__tests__/tool-test-utils';
+import { createDomainAccessTracker, type DomainAccessTracker } from '../../../domain-access';
 import { successfulVerification } from '../../../__tests__/verification-fixtures';
 import type { WorkflowLoopStorage } from '../../../storage/workflow-loop-storage';
 import type {
@@ -502,6 +503,7 @@ interface VerifyToolContext {
 		workflowService?: InstanceAiWorkflowService;
 		dataTableService?: InstanceAiDataTableService;
 		credentialService?: { list: Mock };
+		domainAccessTracker?: DomainAccessTracker;
 	};
 	logger: { debug: Mock; info: Mock; warn: Mock; error: Mock };
 }
@@ -2551,5 +2553,112 @@ describe('workflow_builder_verify_built_workflow tool — publish state', () => 
 		expect(result.success).toBe(true);
 		expect(result.claim?.liveState).toBeUndefined();
 		expect(result.liveStateNote).toBeUndefined();
+	});
+});
+
+describe('workflow_builder_verify_built_workflow tool — request hosts', () => {
+	const executeVerdict = (nodeName: string) => ({
+		nodeName,
+		verdict: 'execute' as const,
+		reason: 'HTTP GET request — read-only by HTTP semantics',
+		confidence: 'high' as const,
+		source: 'deterministic' as const,
+	});
+	const workflowNodes = [
+		{ name: 'Start', type: 'n8n-nodes-base.manualTrigger' },
+		{
+			name: 'Fetch',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { method: 'GET', url: 'https://api.example.com/items' },
+		},
+	];
+
+	function setup(tracker = createDomainAccessTracker()) {
+		const context = makeContext(
+			makeBuildOutcome({ nodeSimulationPlan: [executeVerdict('Fetch')] }),
+			{ executionId: 'exec-1', status: 'success', data: {} },
+			{ workflowNodes },
+		);
+		context.ctx.domainContext.domainAccessTracker = tracker;
+		const tool = createVerifyBuiltWorkflowTool(context.ctx as unknown as OrchestrationContext);
+		return { ...context, tool };
+	}
+
+	it('asks for the host before it runs a request node the user has not allowed', async () => {
+		const { ctx, tool } = setup();
+		const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+
+		const payload = await executeTool(
+			tool,
+			{ workItemId: 'wi-1', workflowId: 'wf-1' },
+			{ suspend },
+		);
+
+		expect(suspend).toHaveBeenCalledTimes(1);
+		expect(payload).toMatchObject({
+			domainAccess: { url: 'https://api.example.com/items', host: 'api.example.com' },
+		});
+		expect(ctx.domainContext.executionService.run).not.toHaveBeenCalled();
+		expect(ctx.workflowTaskService.startVerification).not.toHaveBeenCalled();
+	});
+
+	it('runs the request node for real after the user allows the host', async () => {
+		const { ctx, tool } = setup();
+		const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+		const card = await executeTool(tool, { workItemId: 'wi-1', workflowId: 'wf-1' }, { suspend });
+
+		const result = await executeTool<VerifyBuiltWorkflowOutput>(
+			tool,
+			{ workItemId: 'wi-1', workflowId: 'wf-1' },
+			{
+				suspend,
+				resumeData: { approved: true, domainAccessAction: 'allow_once' },
+				suspendPayload: card,
+			},
+		);
+
+		expect(suspend).toHaveBeenCalledTimes(1);
+		const run = vi.mocked(ctx.domainContext.executionService.run);
+		expect(run).toHaveBeenCalledTimes(1);
+		expect(run.mock.calls[0][2].verificationPinData).toBeUndefined();
+		expect(result.simulatedNodes).toBeUndefined();
+	});
+
+	it('simulates the request node after the user denies the host', async () => {
+		const { ctx, tool } = setup();
+		const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+		const card = await executeTool(tool, { workItemId: 'wi-1', workflowId: 'wf-1' }, { suspend });
+
+		await executeTool<VerifyBuiltWorkflowOutput>(
+			tool,
+			{ workItemId: 'wi-1', workflowId: 'wf-1' },
+			{ suspend, resumeData: { approved: false }, suspendPayload: card },
+		);
+
+		const run = vi.mocked(ctx.domainContext.executionService.run);
+		expect(run).toHaveBeenCalledTimes(1);
+		expect(run.mock.calls[0][2]).toMatchObject({ verificationPinData: { Fetch: [{}] } });
+	});
+
+	it('runs the request node without a card when the thread already allows the host', async () => {
+		const { ctx, tool } = setup(
+			createDomainAccessTracker({ grantedKeys: new Set(['fetch-url:api.example.com']) }),
+		);
+		const suspend = vi.fn();
+
+		await executeTool(tool, { workItemId: 'wi-1', workflowId: 'wf-1' }, { suspend });
+
+		expect(suspend).not.toHaveBeenCalled();
+		const run = vi.mocked(ctx.domainContext.executionService.run);
+		expect(run.mock.calls[0][2].verificationPinData).toBeUndefined();
+	});
+
+	it('simulates the request node when the call cannot show a card', async () => {
+		const { ctx, tool } = setup();
+
+		await executeTool(tool, { workItemId: 'wi-1', workflowId: 'wf-1' });
+
+		const run = vi.mocked(ctx.domainContext.executionService.run);
+		expect(run.mock.calls[0][2]).toMatchObject({ verificationPinData: { Fetch: [{}] } });
 	});
 });

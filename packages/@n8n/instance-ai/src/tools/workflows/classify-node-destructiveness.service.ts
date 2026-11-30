@@ -190,6 +190,23 @@ function getStringParam(node: WorkflowNode, key: string): string | undefined {
 	return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
+/** Generated node tools use the same operations as their base node. */
+export function baseNodeType(type: string): string {
+	return type.startsWith('n8n-nodes-base.') && type.endsWith('Tool') ? type.slice(0, -4) : type;
+}
+
+/** True for a Code node whose source can reach the network, the filesystem or a process. */
+export function isCodeNodeWithIo(node: WorkflowNode): boolean {
+	if (!CODE_NODE_TYPES.has(baseNodeType(node.type))) return false;
+	const source = (
+		getStringParam(node, 'jsCode') ??
+		getStringParam(node, 'pythonCode') ??
+		getStringParam(node, 'functionCode') ??
+		''
+	).toLowerCase();
+	return CODE_IO_TOKENS.some((token) => source.includes(token));
+}
+
 function deterministic(
 	nodeName: string,
 	verdict: 'simulate' | 'execute',
@@ -202,11 +219,7 @@ function deterministicVerdict(
 	node: WorkflowNode & { name: string },
 	mockedNodeNames: Set<string>,
 ): NodeSimulationVerdict | 'ambiguous' {
-	// Generated node tools use the same operations as their base node.
-	const nodeType =
-		node.type.startsWith('n8n-nodes-base.') && node.type.endsWith('Tool')
-			? node.type.slice(0, -4)
-			: node.type;
+	const nodeType = baseNodeType(node.type);
 	if (mockedNodeNames.has(node.name)) {
 		return deterministic(node.name, 'simulate', 'Credentials are not configured for this node');
 	}
@@ -266,14 +279,7 @@ function deterministicVerdict(
 	}
 
 	if (CODE_NODE_TYPES.has(nodeType)) {
-		const source = (
-			getStringParam(node, 'jsCode') ??
-			getStringParam(node, 'pythonCode') ??
-			getStringParam(node, 'functionCode') ??
-			''
-		).toLowerCase();
-		const hasIo = CODE_IO_TOKENS.some((token) => source.includes(token));
-		if (!hasIo) {
+		if (!isCodeNodeWithIo(node)) {
 			return deterministic(node.name, 'execute', 'Code without network or filesystem access');
 		}
 		return 'ambiguous';

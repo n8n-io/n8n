@@ -26,6 +26,12 @@ import {
 import { prepareVerificationRun } from './verification/prepare-run';
 import { resolvePublishState } from './verification/publish-state';
 import { reconcileStaleCredentialPlan } from './verification/reconcile-plan';
+import {
+	collectRequestNodes,
+	gateRequestHosts,
+	verificationHostGateSuspendSchema,
+	withSimulatedRequestNodes,
+} from './verification/request-host-gate';
 import { resolveVerificationTarget } from './verification/resolve-target';
 import {
 	buildResolvedParameterNote,
@@ -36,6 +42,7 @@ import {
 import { runWorkflowVerification } from './verification/run-workflow-verification';
 import { checkToolSimulationSupport } from './verification/tool-simulation-preflight';
 import { createVerificationGraph, getTriggerMainFlowScope } from '../workflows/verification-graph';
+import { domainGatingResumeSchema } from '../../domain-access';
 import { describeClaimLiveState } from '../../workflow-loop/render-claim';
 import type { VerificationClaim } from '../../workflow-loop/workflow-loop-state';
 import {
@@ -202,7 +209,9 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 		)
 		.input(verifyBuiltWorkflowInputSchema)
 		.output(verifyBuiltWorkflowOutputSchema)
-		.handler(async (input: VerifyInput) => {
+		.suspend(verificationHostGateSuspendSchema)
+		.resume(domainGatingResumeSchema)
+		.handler(async (input: VerifyInput, ctx) => {
 			const targetResult = await resolveVerificationTarget(input, context);
 			if (targetResult.kind === 'blocked') return targetResult.result;
 			const { target } = targetResult;
@@ -225,7 +234,7 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 
 			// Credentials assigned after the build never rebuild the plan, so
 			// refresh stale mocked-credential verdicts before pinning.
-			const buildOutcome = await reconcileStaleCredentialPlan({
+			const reconciledOutcome = await reconcileStaleCredentialPlan({
 				buildOutcome: target.buildOutcome,
 				workflowId,
 				domainContext: target.domainContext,
@@ -235,7 +244,7 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 				modelFetch: context.modelFetch,
 			});
 
-			if (buildOutcome.nodeSimulationPlan === undefined) {
+			if (reconciledOutcome.nodeSimulationPlan === undefined) {
 				return await handleMissingSimulationPlan({
 					input: resolvedInput,
 					context,
@@ -243,15 +252,6 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 					workflowId,
 				});
 			}
-
-			const preparedResult = prepareVerificationRun(buildOutcome, resolvedInput);
-			if (preparedResult.kind === 'blocked') {
-				return {
-					...preparedResult.result,
-					resolvedWorkItemId: resolvedInput.workItemId,
-				};
-			}
-			const { prepared } = preparedResult;
 
 			const workflow = await target.domainContext.workflowService
 				.getAsWorkflowJSON(workflowId)
@@ -288,6 +288,51 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 						'Verification was not run because saved pinned data could not be inspected. Retry verification.',
 				});
 			}
+
+			// Nodes that send requests run for real only when the user allowed their
+			// host. The others get simulated output for this call only.
+			let requestScope: ReadonlySet<string> | undefined;
+			if (workflow && resolvedInput.triggerNodeName !== undefined) {
+				try {
+					requestScope = createVerificationGraph(workflow).withTools(
+						getTriggerMainFlowScope(workflow.connections, resolvedInput.triggerNodeName),
+					);
+				} catch {
+					requestScope = undefined;
+				}
+			}
+			const hostGate = await gateRequestHosts({
+				requestNodes:
+					workflow && Array.isArray(workflow.nodes)
+						? collectRequestNodes({
+								workflow,
+								plan: reconciledOutcome.nodeSimulationPlan,
+								pinnedNodeNames: new Set(workflowPinnedNodeNames),
+								scope: requestScope,
+							})
+						: [],
+				permissionMode: target.domainContext.permissions?.fetchUrl,
+				tracker: target.domainContext.domainAccessTracker,
+				runId: context.runId,
+				resumeData: ctx.resumeData,
+				suspendPayload: ctx.suspendPayload,
+				canAsk: typeof ctx.suspend === 'function',
+			});
+			if (hostGate.kind === 'suspend') return await ctx.suspend(hostGate.payload);
+			const buildOutcome = withSimulatedRequestNodes(
+				reconciledOutcome,
+				reconciledOutcome.nodeSimulationPlan,
+				hostGate.simulatedNodes,
+			);
+
+			const preparedResult = prepareVerificationRun(buildOutcome, resolvedInput);
+			if (preparedResult.kind === 'blocked') {
+				return {
+					...preparedResult.result,
+					resolvedWorkItemId: resolvedInput.workItemId,
+				};
+			}
+			const { prepared } = preparedResult;
 			const blocker = checkToolSimulationSupport({
 				workflow,
 				workflowPinnedNodeNames,
