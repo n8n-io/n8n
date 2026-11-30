@@ -42,6 +42,7 @@ describe('source imports', () => {
 	it('imports only files inside src and @n8n/errors', () => {
 		const outside = sourceFiles.flatMap((file) =>
 			importSpecifiers(readFileSync(join(srcDir, file), 'utf8'))
+				.filter((specifier) => specifier !== '@n8n/errors')
 				.filter(
 					(specifier) =>
 						!specifier.startsWith('.') ||
