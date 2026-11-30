@@ -243,7 +243,7 @@ export class LeaseRepository {
 			.select('1')
 			.from(LeaseSession, 's')
 			.where('s.id = l.leaseSessionId')
-			// Statement time, so a session that expired while the claim waited for a lock counts as expired.
+			// Evaluation time, so a session that expired while the claim waited for a lock counts as expired.
 			.andWhere(`s.expiresAt > ${dbStatementNowLiteral(this.isPostgres)}`)
 			.getQuery();
 		query
