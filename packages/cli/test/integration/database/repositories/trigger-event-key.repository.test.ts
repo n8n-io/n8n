@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { createWorkflow, testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -439,8 +441,55 @@ describe('TriggerEventKeyRepository', () => {
 			await expect(repository.claim(claimInput(''), {})).rejects.toThrow(UserError);
 		});
 
-		it('rejects a key over 255 characters', async () => {
-			await expect(repository.claim(claimInput('a'.repeat(256)), {})).rejects.toThrow(UserError);
+		describe('a key over 255 characters', () => {
+			const prefix = `t1:${'w'.repeat(36)}:${'n'.repeat(36)}:`;
+			const longKey = (suffix: string) => `${prefix}${suffix.repeat(300)}`;
+			const storedKeys = async () =>
+				(await dataSource().getRepository(TriggerEventKey).find()).map((row) => row.key);
+
+			it('is stored shortened to at most 255 characters and keeps its prefix', async () => {
+				const key = longKey('a');
+
+				expect(await repository.claim(claimInput(key), {})).toEqual({ kind: 'claimed' });
+
+				const [stored] = await storedKeys();
+				expect(stored.length).toBeLessThanOrEqual(255);
+				expect(stored.startsWith(prefix)).toBe(true);
+				expect(await findRow(key)).toBeNull();
+			});
+
+			it('is stored under the same shortened key every time', async () => {
+				const key = longKey('a');
+
+				await repository.claim(claimInput(key), {});
+				await testDb.truncate(['TriggerEventKey']);
+				await repository.claim(claimInput(key), {});
+
+				const [again] = await storedKeys();
+				const expected = `${key.slice(0, 190)}:${createHash('sha256').update(key).digest('hex')}`;
+				expect(again).toBe(expected);
+			});
+
+			it('stores two different long keys with the same prefix under different keys', async () => {
+				const first = await repository.claim(claimInput(longKey('a')), {});
+				const second = await repository.claim(claimInput(longKey('b')), {});
+
+				expect(first).toEqual({ kind: 'claimed' });
+				expect(second).toEqual({ kind: 'claimed' });
+				const stored = await storedKeys();
+				expect(new Set(stored).size).toBe(2);
+				expect(stored.every((key) => key.length <= 255)).toBe(true);
+			});
+
+			it('detects a duplicate of the same long key', async () => {
+				const key = longKey('a');
+				await repository.claim(claimInput(key), {});
+
+				const result = await repository.claim(claimInput(key), {});
+
+				expect(result).toEqual({ kind: 'duplicate', outcome: 'in-progress' });
+				expect(await storedKeys()).toHaveLength(1);
+			});
 		});
 
 		it('accepts a key of 255 characters', async () => {

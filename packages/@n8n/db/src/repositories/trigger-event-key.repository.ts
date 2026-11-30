@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { DatabaseConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
@@ -23,6 +25,8 @@ import { BaseRepository } from './base-repository';
 export const TRIGGER_EVENT_KEY_PRUNE_GRACE_MS = 10 * Time.minutes.toMilliseconds;
 
 const MAX_KEY_LENGTH = 255;
+const KEY_DIGEST_LENGTH = 64;
+const KEY_PREFIX_LENGTH = MAX_KEY_LENGTH - KEY_DIGEST_LENGTH - 1;
 const MAX_WINDOW_SECONDS = 3600;
 
 interface NormalisedTriggerEventKeyClaim {
@@ -33,16 +37,17 @@ interface NormalisedTriggerEventKeyClaim {
 	redelivered?: boolean;
 }
 
+function shortenTriggerEventKey(key: string): string {
+	if (key.length <= MAX_KEY_LENGTH) return key;
+	const digest = createHash('sha256').update(key).digest('hex');
+	return `${key.slice(0, KEY_PREFIX_LENGTH)}:${digest}`;
+}
+
 function normaliseTriggerEventKeyClaim(
 	input: TriggerEventKeyClaim,
 ): NormalisedTriggerEventKeyClaim {
 	if (input.key.length === 0) {
 		throw new UserError('The trigger event key must not be empty');
-	}
-	if (input.key.length > MAX_KEY_LENGTH) {
-		throw new UserError(
-			`The trigger event key must not be longer than ${MAX_KEY_LENGTH} characters`,
-		);
 	}
 	if (!Number.isInteger(input.windowSeconds) || input.windowSeconds <= 0) {
 		throw new UserError('The trigger event key window must be a positive whole number of seconds');
@@ -53,7 +58,7 @@ function normaliseTriggerEventKeyClaim(
 		if (isTerminalExecutionStatus(status) && status !== 'crashed') acceptedStatuses.add(status);
 	}
 	return {
-		key: input.key,
+		key: shortenTriggerEventKey(input.key),
 		workflowId: input.workflowId,
 		windowSeconds: Math.min(input.windowSeconds, MAX_WINDOW_SECONDS),
 		acceptedStatuses,
