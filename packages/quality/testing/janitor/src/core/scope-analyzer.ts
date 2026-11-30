@@ -51,7 +51,8 @@ export interface ComputeScopeOptions {
 	 *  dependency or a turbo extra input (from `dependencyAffectedPackages()`).
 	 *  A package listed here runs its full suite, also when it has its own
 	 *  changes: `vitest related` cannot see a change in another package.
-	 *  `null`/undefined = no signal. */
+	 *  `null` = the graph could not be read → a change outside the package
+	 *  runs full. `undefined` = no check. */
 	dependencyAffectedPackages?: string[] | null;
 	/** Packages affected by the changed files in sink packages (`@n8n/db`,
 	 *  `workflow`, `core`, `vitest-config`): those packages and their transitive
@@ -127,6 +128,12 @@ export function computeScope(options: ComputeScopeOptions): ScopeResult {
 	const inPackage = options.changedFiles.filter(
 		(f) => f === pkgPrefix || f.startsWith(pkgPrefixSlash),
 	);
+	if (
+		options.dependencyAffectedPackages === null &&
+		inPackage.length < options.changedFiles.length
+	) {
+		return { kind: 'full', reason: 'Could not resolve upstream workspace dependencies' };
+	}
 	if (inPackage.length === 0) {
 		return { kind: 'skip', reason: 'No changed files in package' };
 	}

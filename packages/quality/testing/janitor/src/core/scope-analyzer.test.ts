@@ -301,6 +301,33 @@ describe('computeScope', () => {
 			expect(result.kind).toBe('skip');
 		});
 
+		it('runs full on a change outside the package when the graph could not be read', () => {
+			const rootDir = makePackageDir('packages/cli');
+			const options = {
+				packageDir: 'packages/cli',
+				rootDir,
+				packageName: 'n8n',
+				dependencyAffectedPackages: null,
+			};
+			const expected = {
+				kind: 'full',
+				reason: 'Could not resolve upstream workspace dependencies',
+			};
+			expect(computeScope({ ...options, changedFiles: ['packages/other/src/x.ts'] })).toEqual(
+				expected,
+			);
+			expect(
+				computeScope({
+					...options,
+					changedFiles: ['packages/other/src/x.ts', 'packages/cli/src/a.ts'],
+				}),
+			).toEqual(expected);
+			expect(computeScope({ ...options, changedFiles: ['packages/cli/src/a.ts'] })).toEqual({
+				kind: 'scoped',
+				files: ['packages/cli/src/a.ts'],
+			});
+		});
+
 		it('stays scoped when the package has only its own changes', () => {
 			const rootDir = makePackageDir('packages/cli');
 			const result = computeScope({
