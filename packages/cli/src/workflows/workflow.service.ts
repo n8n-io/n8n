@@ -1160,7 +1160,11 @@ export class WorkflowService {
 		workflowId: string,
 		workflow: WorkflowEntity,
 		mode: 'activate' | 'update',
-		options: { source: WorkflowActionSource; publicApi?: PublicApiCaller } = { source: 'ui' },
+		options: {
+			source: WorkflowActionSource;
+			publicApi?: PublicApiCaller;
+			previousActiveVersionId?: string | null;
+		} = { source: 'ui' },
 		ctx: OperationContext = {},
 	): Promise<void> {
 		let didPublish = false;
@@ -1229,6 +1233,7 @@ export class WorkflowService {
 					user,
 					workflowId,
 					workflow,
+					previousActiveVersionId: options.previousActiveVersionId ?? undefined,
 					publicApi: options.publicApi ?? false,
 					source: options.source,
 					loginId: loginIdOf(ctx),
@@ -1495,6 +1500,7 @@ export class WorkflowService {
 				user,
 				workflowId,
 				workflow: activatedWorkflow,
+				previousActiveVersionId: previousActiveVersionId ?? undefined,
 				publicApi,
 				source,
 				loginId,
@@ -1544,7 +1550,7 @@ export class WorkflowService {
 				workflowId,
 				workflowForActivation,
 				activationMode,
-				{ source, publicApi },
+				{ source, publicApi, previousActiveVersionId },
 				ctx,
 			);
 		}
