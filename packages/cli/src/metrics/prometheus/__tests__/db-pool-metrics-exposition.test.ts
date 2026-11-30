@@ -35,6 +35,7 @@ import type { PrometheusSsrfMetricsService } from '../ssrf-metrics.service';
 import type { PrometheusExecutionLedgerMetricsService } from '../execution-ledger-metrics.service';
 import type { PrometheusExecutionLimitsMetricsService } from '../execution-limits-metrics.service';
 import type { PrometheusLeaseMetricsService } from '../lease-metrics.service';
+import type { PrometheusTriggerEventKeyMetricsService } from '../trigger-event-key-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../system-task-metrics.service';
 import type { PrometheusTokenExchangeMetricsService } from '../token-exchange-metrics.service';
@@ -86,6 +87,7 @@ describe('database pool metrics exposition', () => {
 		executionLedger: mock<PrometheusExecutionLedgerMetricsService>({ enabled: false }),
 		executionLimits: mock<PrometheusExecutionLimitsMetricsService>({ enabled: false }),
 		lease: mock<PrometheusLeaseMetricsService>({ enabled: false }),
+		triggerEventKey: mock<PrometheusTriggerEventKeyMetricsService>({ enabled: false }),
 	};
 	let config: GlobalConfig;
 	let metrics: DbConnectionMetrics;
@@ -165,6 +167,7 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.executionLedger,
 			disabledCollectors.executionLimits,
 			disabledCollectors.lease,
+			disabledCollectors.triggerEventKey,
 			Container.get(DatabaseIndependentRoutes),
 		);
 		prometheusMetrics.init(server.app);
