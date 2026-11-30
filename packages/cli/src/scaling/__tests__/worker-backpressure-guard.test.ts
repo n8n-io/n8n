@@ -79,4 +79,24 @@ describe('WorkerBackpressureGuard', () => {
 				),
 		).toThrow(RangeError);
 	});
+
+	it('fails closed when only one of heapUsedRatio or rssRatio is NaN', async () => {
+		const pauseHeap = vi.fn().mockResolvedValue(undefined);
+		const guardBadHeap = new WorkerBackpressureGuard(
+			{ pause: pauseHeap, resume: vi.fn().mockResolvedValue(undefined) },
+			() => ({ heapUsedRatio: Number.NaN, rssRatio: 0.2 }),
+			{ pauseHeapRatio: 0.85, resumeHeapRatio: 0.72 },
+		);
+		expect(await guardBadHeap.evaluate()).toBe('paused');
+		expect(pauseHeap).toHaveBeenCalledTimes(1);
+
+		const pauseRss = vi.fn().mockResolvedValue(undefined);
+		const guardBadRss = new WorkerBackpressureGuard(
+			{ pause: pauseRss, resume: vi.fn().mockResolvedValue(undefined) },
+			() => ({ heapUsedRatio: 0.2, rssRatio: Number.NaN }),
+			{ pauseHeapRatio: 0.85, resumeHeapRatio: 0.72 },
+		);
+		expect(await guardBadRss.evaluate()).toBe('paused');
+		expect(pauseRss).toHaveBeenCalledTimes(1);
+	});
 });

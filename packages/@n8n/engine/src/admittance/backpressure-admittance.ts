@@ -26,6 +26,7 @@ function isFiniteNonNegative(value: number): boolean {
 export class BackpressureAdmittance implements AdmittanceService {
 	private evaluationChain: Promise<unknown> = Promise.resolve();
 	private reservationTimestamps: number[] = [];
+	private activeCount = 0;
 
 	constructor(
 		private readonly signals: BackpressureSignalProvider,
@@ -33,8 +34,22 @@ export class BackpressureAdmittance implements AdmittanceService {
 		private readonly reservationTtlMs = DEFAULT_RESERVATION_TTL_MS,
 	) {}
 
-	/** Releases one in-flight reservation early once telemetry accounts for it. */
+	/** Returns the number of admitted executions that have not yet been released. */
+	getInFlightCount(): number {
+		return this.activeCount;
+	}
+
+	/** Returns the number of unexpired short-window reservations currently held. */
+	getPendingReservationCount(nowMs = Date.now()): number {
+		this.pruneExpiredReservations(nowMs);
+		return this.reservationTimestamps.length;
+	}
+
+	/** Releases one in-flight reservation once the execution completes, fails, or aborts. */
 	release(): void {
+		if (this.activeCount > 0) {
+			this.activeCount -= 1;
+		}
 		if (this.reservationTimestamps.length > 0) {
 			this.reservationTimestamps.shift();
 		}
@@ -188,6 +203,7 @@ export class BackpressureAdmittance implements AdmittanceService {
 		}
 
 		this.reservationTimestamps.push(nowMs);
+		this.activeCount += 1;
 		return { accept: true };
 	}
 }

@@ -76,9 +76,10 @@ export class WorkerBackpressureGuard {
 		const validRss = Number.isFinite(rssRatio) && rssRatio >= 0 ? rssRatio : null;
 
 		const shouldPause =
-			(validHeap === null && validRss === null) ||
-			(validHeap !== null && validHeap >= this.config.pauseHeapRatio) ||
-			(validRss !== null && validRss >= this.config.pauseHeapRatio);
+			validHeap === null ||
+			validRss === null ||
+			validHeap >= this.config.pauseHeapRatio ||
+			validRss >= this.config.pauseHeapRatio;
 
 		if (!this.paused && shouldPause) {
 			await this.queue.pause(true);

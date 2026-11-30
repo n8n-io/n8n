@@ -32,6 +32,11 @@ export type AdmittanceDecision =
 
 export interface AdmittanceService {
 	evaluate(request: AdmittanceRequest): Promise<AdmittanceDecision>;
+	/**
+	 * Releases one in-flight execution reservation once the execution completes,
+	 * fails, is cancelled, or aborts before enqueueing.
+	 */
+	release?(): void;
 }
 
 export interface BackpressureSignals {

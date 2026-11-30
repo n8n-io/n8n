@@ -1,7 +1,7 @@
 import { EngineConfig, ExecutionsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 
-import { BackpressureAdmittance } from './admittance';
+import { BackpressureAdmittance, createLiveBackpressureSignalProvider } from './admittance';
 import { SharedSecretIdentityVerifier } from './auth';
 import { createDataSource, runMigrations } from './database';
 import { noopExecutionFilesDeleter } from './dependencies';
@@ -42,22 +42,21 @@ async function main(): Promise<void> {
 	);
 	await runMigrations(dataSource);
 
-	const admittance = new BackpressureAdmittance(
-		{
-			sample: async () => {
-				const mem = process.memoryUsage();
-				const heapUsedRatio = mem.heapTotal > 0 ? mem.heapUsed / mem.heapTotal : 0;
-				const rssLimitBytes = 2 * 1024 * 1024 * 1024;
-				return {
-					degradedMode: false,
-					redisMemoryBlocked: false,
-					heapUsedRatio: Math.min(1, heapUsedRatio),
-					rssRatio: Math.min(1, mem.rss / rssLimitBytes),
-					queueDepth: 0,
-					activeExecutions: 0,
-				};
-			},
+	const queues = createInMemoryWorkQueues({
+		concurrency: {
+			step: config.stepConcurrency,
+			orchestration: config.orchestrationConcurrency,
 		},
+		logger,
+	});
+
+	let admittance!: BackpressureAdmittance;
+	admittance = new BackpressureAdmittance(
+		createLiveBackpressureSignalProvider({
+			queues,
+			getActiveExecutions: () =>
+				Math.max(0, admittance.getInFlightCount() - admittance.getPendingReservationCount()),
+		}),
 		{
 			maxHeapUsedRatio: 0.9,
 			maxRssRatio: 0.9,
@@ -78,13 +77,7 @@ async function main(): Promise<void> {
 		responseSender: noopExecutionResponseSender,
 		// Runs no `v1-node` steps, so it writes no binary files.
 		externalDependencies: () => ({ deleteExecutionFiles: noopExecutionFilesDeleter }),
-		queues: createInMemoryWorkQueues({
-			concurrency: {
-				step: config.stepConcurrency,
-				orchestration: config.orchestrationConcurrency,
-			},
-			logger,
-		}),
+		queues,
 		retention: retentionPolicyFromHours({
 			enabled: pruneData,
 			maxAgeHours: pruneDataMaxAge,

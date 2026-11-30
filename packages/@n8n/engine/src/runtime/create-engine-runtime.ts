@@ -190,6 +190,12 @@ export function createEngineRuntime({
 		lifecycleEventPublisher,
 	);
 
+	const releaseAdmittance = () => {
+		if (admittance.release) {
+			admittance.release();
+		}
+	};
+
 	// One cancel path for the API and for an execution that ends with sub-executions.
 	const cancelExecution = new CancelExecutionService(
 		executionStore,
@@ -197,6 +203,7 @@ export function createEngineRuntime({
 		lifecycleEventPublisherFactory,
 		responseSender,
 		stepQueue,
+		releaseAdmittance,
 	);
 	const orchestrationWorker = new OrchestrationWorker(
 		orchestrationQueue,
@@ -215,6 +222,7 @@ export function createEngineRuntime({
 			responseSender,
 			cancelExecution,
 			logger,
+			releaseAdmittance,
 		),
 	);
 	const waitSweeper = new WaitSweeper(stepStore, stepQueue, logger, waitSweepIntervalMs);

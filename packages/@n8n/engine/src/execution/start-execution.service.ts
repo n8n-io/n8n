@@ -157,38 +157,47 @@ export class StartExecutionService {
 		const { executionId } = request;
 
 		let created: CreateExecutionResult;
+		let enqueued = false;
 		try {
-			created = await this.executionStore.createExecution({
-				id: executionId,
-				workflowId: request.workflowId,
-				// admitted; a worker flips this to 'running' when it starts
-				status: 'queued',
-				mode: request.mode ?? 'production',
-				graph: toStoredGraph(request.graph, request.seededSteps ?? {}),
-				workflow: request.workflow,
-				triggerOutputs: request.triggerOutputs ?? null,
-				seededSteps: request.seededSteps,
-				callerContext: request.callerContext,
-				responseExpectation: request.responseExpectation ?? { kind: 'none' },
-				parent: request.parent ?? null,
-				errorSource: request.errorSource ?? null,
-				resolveErrorWorkflowOnFailure: request.resolveErrorWorkflowOnFailure ?? false,
-				lifecycleEventSubscription: request.lifecycleEventSubscription,
-			});
-		} catch (error) {
-			endedParentAsInvalid(error);
-		}
-		// Only an error execution can lose to an earlier start for the same source.
-		if (created.errorExecutionAlreadyExists)
-			return { executionId, errorExecutionAlreadyExists: true };
+			try {
+				created = await this.executionStore.createExecution({
+					id: executionId,
+					workflowId: request.workflowId,
+					// admitted; a worker flips this to 'running' when it starts
+					status: 'queued',
+					mode: request.mode ?? 'production',
+					graph: toStoredGraph(request.graph, request.seededSteps ?? {}),
+					workflow: request.workflow,
+					triggerOutputs: request.triggerOutputs ?? null,
+					seededSteps: request.seededSteps,
+					callerContext: request.callerContext,
+					responseExpectation: request.responseExpectation ?? { kind: 'none' },
+					parent: request.parent ?? null,
+					errorSource: request.errorSource ?? null,
+					resolveErrorWorkflowOnFailure: request.resolveErrorWorkflowOnFailure ?? false,
+					lifecycleEventSubscription: request.lifecycleEventSubscription,
+				});
+			} catch (error) {
+				endedParentAsInvalid(error);
+			}
+			// Only an error execution can lose to an earlier start for the same source.
+			if (created.errorExecutionAlreadyExists) {
+				return { executionId, errorExecutionAlreadyExists: true };
+			}
 
-		// The persist above and this publish aren't atomic. A crash between them
-		// leaves the execution 'queued' until the reconciliation sweeper
-		// publishes the event again.
-		await this.workQueue.publish({
-			type: 'execution:enqueued',
-			executionId,
-		});
+			// The persist above and this publish aren't atomic. A crash between them
+			// leaves the execution 'queued' until the reconciliation sweeper
+			// publishes the event again.
+			await this.workQueue.publish({
+				type: 'execution:enqueued',
+				executionId,
+			});
+			enqueued = true;
+		} finally {
+			if (!enqueued && this.admittance.release) {
+				this.admittance.release();
+			}
+		}
 
 		return { executionId };
 	}

@@ -14,6 +14,7 @@ import {
 	BackpressureAdmittance,
 	createDataSource,
 	createEngineRuntime,
+	createLiveBackpressureSignalProvider,
 	ENGINE_ROLES,
 	mintApprovalCallback,
 	mintResumeToken,
@@ -177,22 +178,13 @@ export class EngineV2Runtime {
 			maxCount: this.executionsConfig.pruneDataMaxCount,
 		});
 
-		const admittance = new BackpressureAdmittance(
-			{
-				sample: async () => {
-					const mem = process.memoryUsage();
-					const heapUsedRatio = mem.heapTotal > 0 ? mem.heapUsed / mem.heapTotal : 0;
-					const rssLimitBytes = 2 * 1024 * 1024 * 1024;
-					return {
-						degradedMode: false,
-						redisMemoryBlocked: false,
-						heapUsedRatio: Math.min(1, heapUsedRatio),
-						rssRatio: Math.min(1, mem.rss / rssLimitBytes),
-						queueDepth: 0,
-						activeExecutions: 0,
-					};
-				},
-			},
+		let admittance!: BackpressureAdmittance;
+		admittance = new BackpressureAdmittance(
+			createLiveBackpressureSignalProvider({
+				queues,
+				getActiveExecutions: () =>
+					Math.max(0, admittance.getInFlightCount() - admittance.getPendingReservationCount()),
+			}),
 			{
 				maxHeapUsedRatio: 0.9,
 				maxRssRatio: 0.9,

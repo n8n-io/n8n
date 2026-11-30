@@ -14,3 +14,8 @@ export {
 	type AdmittanceRejectedOptions,
 } from './admittance-rejected.error';
 export { BackpressureAdmittance } from './backpressure-admittance';
+export {
+	createLiveBackpressureSignalProvider,
+	resolveMemoryLimitBytes,
+	type LiveBackpressureSignalOptions,
+} from './live-backpressure-signals';
