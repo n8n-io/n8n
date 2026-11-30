@@ -321,15 +321,25 @@ export function mergeConversationResult(
 }
 
 /** The memory stored after the last turn that reported it, with the memory
- *  tasks of every turn; stale when the last memory turn could not read it.
- *  Undefined when memory was off. */
+ *  tasks of every turn; stale when the last memory turn could not read it,
+ *  unavailable when no memory turn could. Undefined when memory was off. */
 function conversationMemory(
 	results: InstanceAiEvalAgentExecutionResult[],
 ): InstanceAiEvalAgentMemoryState | undefined {
 	const states = results.flatMap((r) => (r.memory ? [r.memory] : []));
 	const last = states[states.length - 1];
-	if (!last) return undefined;
 	const lastMemoryTurn = results.filter((r) => r.memoryConfig !== undefined).at(-1);
+	if (!last) {
+		return lastMemoryTurn === undefined
+			? undefined
+			: {
+					observations: [],
+					episodicEntries: [],
+					pendingCandidates: 0,
+					tasks: [],
+					unavailable: true,
+				};
+	}
 	const stale = lastMemoryTurn !== undefined && lastMemoryTurn.memory === undefined;
 	return {
 		...last,

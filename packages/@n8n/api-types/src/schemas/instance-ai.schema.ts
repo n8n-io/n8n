@@ -3420,6 +3420,9 @@ export interface InstanceAiEvalAgentMemoryState {
 	/** Set by the harness when the last memory turn could not read the store:
 	 *  this is the state after an earlier turn. */
 	stale?: boolean;
+	/** Set by the harness when no memory turn could read the store: the lists
+	 *  are empty because nothing was read. */
+	unavailable?: boolean;
 }
 
 /** One model call made beside the agent loop: title, observer, reflector, episodic. */

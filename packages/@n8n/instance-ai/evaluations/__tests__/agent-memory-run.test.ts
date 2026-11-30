@@ -294,25 +294,49 @@ describe('executeAgentScenario with memory (AGENT-1666)', () => {
 		return vi.mocked(verifyBuildExpectations).mock.calls[0]?.[1].artifactContext ?? '';
 	}
 
-	it('caps the stored entries the judge reads, by count and by length', async () => {
+	it('caps the stored entries the judge reads by count, keeping the newest', async () => {
 		const many = (turn: number): InstanceAiEvalAgentMemoryState => ({
 			...memoryAfter(turn),
-			episodicEntries: [
-				{ content: `long entry ${'x'.repeat(2_000)}`, createdAt: '2026-11-27T00:00:00.000Z' },
-				...Array.from({ length: 29 }, (_, index) => ({
-					content: `entry number ${String(index + 2)}`,
-					createdAt: '2026-11-27T00:00:00.000Z',
-				})),
-			],
+			episodicEntries: Array.from({ length: 30 }, (_, index) => ({
+				content: `entry number ${String(index + 1)};`,
+				createdAt: '2026-11-27T00:00:00.000Z',
+			})),
 		});
 
 		await run(twoSessions, [], agentRun, many);
 
 		const context = judgeContext();
-		expect(context).toContain('entry number 20');
-		expect(context).not.toContain('entry number 21');
-		expect(context).toContain('10 more');
+		expect(context).toContain('entry number 30;');
+		expect(context).toContain('entry number 11;');
+		expect(context).not.toContain('entry number 10;');
+		expect(context).toContain('10 older');
+	});
+
+	it('caps the length of each stored entry and task error the judge reads', async () => {
+		const long = (turn: number): InstanceAiEvalAgentMemoryState => ({
+			...memoryAfter(turn),
+			episodicEntries: [
+				{ content: `long entry ${'x'.repeat(2_000)}`, createdAt: '2026-11-27T00:00:00.000Z' },
+			],
+			tasks: [{ taskKind: 'episodic', outcome: 'failed', error: `boom ${'y'.repeat(2_000)}` }],
+		});
+
+		await run(twoSessions, [], agentRun, long);
+
+		const context = judgeContext();
 		expect(context).not.toContain('x'.repeat(1_000));
+		expect(context).not.toContain('y'.repeat(1_000));
+	});
+
+	it('tells the judge the memory could not be read when no turn read it', async () => {
+		const result = await run(twoSessions, [], agentRun, () => undefined);
+
+		expect(result.agentEvalResult?.memory).toMatchObject({
+			unavailable: true,
+			episodicEntries: [],
+			observations: [],
+		});
+		expect(judgeContext()).toContain('UNAVAILABLE');
 	});
 
 	it('gives the judge task counts per kind and outcome, not one line per task', async () => {

@@ -745,12 +745,14 @@ const MAX_MEMORY_ITEMS = 20;
 const MAX_MEMORY_ITEM_CHARS = 400;
 const MAX_LISTED_TASK_FAILURES = 5;
 
-/** Bulleted, capped by count and length, with "(+N more)" for the rest. */
+/** Bulleted, capped by count and length. The store lists oldest first, so the
+ *  newest are kept (what a recall expectation checks), after a line counting
+ *  the older ones left out. */
 function cappedList(items: string[]): string[] {
 	if (items.length === 0) return ['(none)'];
-	const shown = items.slice(0, MAX_MEMORY_ITEMS).map((item) => `- ${truncateMemoryItem(item)}`);
+	const shown = items.slice(-MAX_MEMORY_ITEMS).map((item) => `- ${truncateMemoryItem(item)}`);
 	const hidden = items.length - shown.length;
-	return hidden > 0 ? [...shown, `(+${String(hidden)} more)`] : shown;
+	return hidden > 0 ? [`(${String(hidden)} older not shown)`, ...shown] : shown;
 }
 
 function truncateMemoryItem(item: string): string {
@@ -774,7 +776,10 @@ function memoryTaskSummary(tasks: InstanceAiEvalAgentMemoryState['tasks']): stri
 	);
 	const unfinished = tasks
 		.filter((task) => task.outcome !== 'completed')
-		.map((task) => `${task.taskKind} ${task.outcome}${task.error ? `: ${task.error}` : ''}`);
+		.map(
+			(task) =>
+				`${task.taskKind} ${task.outcome}${task.error ? `: ${truncateMemoryItem(task.error)}` : ''}`,
+		);
 	return unfinished.length === 0
 		? lines
 		: [...lines, 'Not completed:', ...cappedFailures(unfinished)];
@@ -795,6 +800,12 @@ function agentMemorySection(memory: InstanceAiEvalAgentMemoryState): string[] {
 	return [
 		'## Agent memory after the run (ground truth — read from the memory store)',
 		'',
+		...(memory.unavailable
+			? [
+					'⚠ UNAVAILABLE: the memory store could not be read after any turn; the lists below are empty because nothing was read, not because nothing was stored.',
+					'',
+				]
+			: []),
 		...(memory.stale
 			? [
 					'⚠ STALE: the memory store could not be read after the last turn; this is the state after an earlier turn.',
