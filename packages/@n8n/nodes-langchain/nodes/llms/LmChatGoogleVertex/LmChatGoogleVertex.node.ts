@@ -32,7 +32,13 @@ import {
 	searchGoogleProjects,
 } from '@utils/google-vertex';
 
-const THINKING_LEVELS = ['LOW', 'MEDIUM', 'HIGH', 'XHIGH', 'MAX'];
+const THINKING_LEVELS = ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH', 'MAX'];
+
+// LangChain types the level as LOW | MEDIUM | HIGH. It forwards other strings as is,
+// and the Vertex API accepts the other levels.
+function isThinkingLevel(value: string): value is NonNullable<ChatVertexAIInput['thinkingLevel']> {
+	return THINKING_LEVELS.includes(value);
+}
 
 function errorDescriptionMapper(error: NodeError) {
 	if (error.description?.includes('properties: should be non-empty for OBJECT type')) {
@@ -216,16 +222,15 @@ export class LmChatGoogleVertex implements INodeType {
 			};
 
 			if (options.thinkingLevel) {
-				// Gemini 4 models reject a thinking budget, and the API rejects both together
+				// Some models reject a thinking budget. The API also rejects a level and a budget together.
 				const level = options.thinkingLevel.toUpperCase();
-				if (!THINKING_LEVELS.includes(level)) {
+				if (!isThinkingLevel(level)) {
 					throw new NodeOperationError(
 						this.getNode(),
 						`Unknown thinking level "${options.thinkingLevel}". Use one of: ${THINKING_LEVELS.map((l) => l.toLowerCase()).join(', ')}.`,
 					);
 				}
-				// LangChain types the level as LOW | MEDIUM | HIGH but forwards any string as is
-				modelConfig.thinkingLevel = level as ChatVertexAIInput['thinkingLevel'];
+				modelConfig.thinkingLevel = level;
 			} else if (options.thinkingBudget !== undefined) {
 				modelConfig.thinkingBudget = options.thinkingBudget;
 			}

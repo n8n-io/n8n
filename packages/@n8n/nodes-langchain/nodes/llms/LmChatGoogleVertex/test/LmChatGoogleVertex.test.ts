@@ -256,6 +256,7 @@ describe('LmChatGoogleVertex - Thinking Budget', () => {
 		};
 
 		it.each([
+			['minimal', 'MINIMAL'],
 			['low', 'LOW'],
 			['medium', 'MEDIUM'],
 			['high', 'HIGH'],
@@ -302,8 +303,8 @@ describe('LmChatGoogleVertex - Thinking Budget', () => {
 		});
 
 		it('should reject an unknown level', async () => {
-			await expect(supplyWithOptions({ thinkingLevel: 'minimal' })).rejects.toThrow(
-				'Unknown thinking level "minimal"',
+			await expect(supplyWithOptions({ thinkingLevel: 'ultra' })).rejects.toThrow(
+				'Unknown thinking level "ultra"',
 			);
 			expect(MockedChatVertexAI).not.toHaveBeenCalled();
 		});

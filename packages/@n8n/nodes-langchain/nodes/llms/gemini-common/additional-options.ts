@@ -116,6 +116,7 @@ export function getAdditionalOptions({
 			// eslint-disable-next-line n8n-nodes-base/node-param-options-type-unsorted-items
 			options: [
 				{ name: 'Model Default', value: '' },
+				{ name: 'Minimal', value: 'minimal' },
 				{ name: 'Low', value: 'low' },
 				{ name: 'Medium', value: 'medium' },
 				{ name: 'High', value: 'high' },
