@@ -129,7 +129,9 @@ export class LeaseKindRepository {
 		intervalSeconds: number,
 		ctx: OperationContext,
 	): Promise<boolean> {
-		assertLockSeconds(intervalSeconds);
+		if (!Number.isSafeInteger(intervalSeconds) || intervalSeconds < 1) {
+			throw new UnexpectedError('Full sync interval seconds must be a positive safe integer');
+		}
 		const result = await this.table
 			.managerFor(ctx)
 			.createQueryBuilder()

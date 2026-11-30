@@ -450,7 +450,7 @@ describe('LeaseKindRepository', () => {
 			'throws for interval seconds %s',
 			async (intervalSeconds) => {
 				await expect(repository.takeFullSyncTurn('test-kind', intervalSeconds, {})).rejects.toThrow(
-					UnexpectedError,
+					new UnexpectedError('Full sync interval seconds must be a positive safe integer'),
 				);
 			},
 		);
