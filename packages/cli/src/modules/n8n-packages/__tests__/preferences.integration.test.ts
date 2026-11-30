@@ -20,7 +20,7 @@ import {
 	type User,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { ConflictError, ForbiddenError } from '@n8n/errors';
+import { BadRequestError, ConflictError, ForbiddenError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 
 import { ProjectService } from '@/services/project.service.ee';
@@ -88,7 +88,7 @@ async function bundle(
 ) {
 	const writer = new TarPackageWriter();
 	const manifest: PackageManifest = {
-		packageFormatVersion: includeCollection ? '3' : '1',
+		packageFormatVersion: includeCollection ? '2' : '1',
 		sourceId: 'source-instance',
 		sourceN8nVersion: '2.50.0',
 		...(includeCollection ? { preferences: [] } : {}),
@@ -167,6 +167,8 @@ it('exports project Preferences and creates the same identities in a destination
 	});
 	const buffer = await streamToBuffer(exported.stream);
 	const files = await unpackTar(buffer);
+	const manifestFile = files.find(({ name }) => name === 'manifest.json')!;
+	expect(JSON.parse(manifestFile.content.toString())).toMatchObject({ packageFormatVersion: '2' });
 	const preferenceFile = files.find(({ name }) => name.endsWith('/preference.json'))!;
 	expect(JSON.parse(preferenceFile.content.toString())).toEqual({
 		id: row.id,
@@ -343,6 +345,24 @@ it('checks permissions and actual API key actions before writing', async () => {
 		'Forbidden',
 	);
 	expect(await repository.count()).toBe(0);
+});
+
+it.each([
+	['format 1 with Preferences', { packageFormatVersion: '1' }],
+	['the unreleased format 3', { packageFormatVersion: '3' }],
+	['an unknown format 2 field', { unknownEntities: [] }],
+])('rejects %s before writing', async (_, manifest) => {
+	const { buffer } = await bundle(
+		[{ id: randomUUID(), scope: 'instance', content: 'Rejected' }],
+		'new-project',
+		true,
+		{ manifest: manifest as Partial<PackageManifest> },
+	);
+	await expect(
+		service.importPackage(importPackageRequest({ user: owner, packageBuffer: buffer })),
+	).rejects.toThrow(BadRequestError);
+	expect(await repository.count()).toBe(0);
+	expect(await Container.get(ProjectRepository).existsBy({ id: 'new-project' })).toBe(false);
 });
 
 it('protects shared creates, edits, moves, removals and package imports while keeping personal writes', async () => {
