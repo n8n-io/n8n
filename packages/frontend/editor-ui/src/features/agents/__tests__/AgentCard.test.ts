@@ -95,6 +95,12 @@ vi.mock('../composables/useAgentPermissions', () => ({
 	useAgentPermissions: () => agentPermissionsMock,
 }));
 
+const talkToAgentMock = { isTalkToAgentEnabled: ref(false), openAgentChat: vi.fn() };
+
+vi.mock('../composables/useTalkToAgent', () => ({
+	useTalkToAgent: () => talkToAgentMock,
+}));
+
 // First mount eats the SFC transform cost for AgentCard + deps; give the
 // whole suite headroom.
 vi.setConfig({ testTimeout: 30_000 });
@@ -399,6 +405,38 @@ describe('AgentCard', () => {
 		expect(wrapper.find('[data-action="toggleMCPAccess"]').text()).toBe(
 			'agents.list.actions.disableMCPAccess',
 		);
+	});
+
+	describe('talk to your agent (n8n Chat variant C)', () => {
+		beforeEach(() => {
+			talkToAgentMock.isTalkToAgentEnabled.value = false;
+			talkToAgentMock.openAgentChat.mockClear();
+		});
+
+		it('is hidden outside variant C', async () => {
+			const wrapper = await renderComponent(createAgent({ activeVersionId: 'v1' }));
+			expect(wrapper.find('[data-test-id="agent-card-talk-to-agent"]').exists()).toBe(false);
+		});
+
+		it('opens the agent chat page for a published agent in variant C', async () => {
+			talkToAgentMock.isTalkToAgentEnabled.value = true;
+			const wrapper = await renderComponent(createAgent({ activeVersionId: 'v1' }));
+
+			await wrapper.find('[data-test-id="agent-card-talk-to-agent"]').trigger('click');
+
+			expect(talkToAgentMock.openAgentChat).toHaveBeenCalledWith('agent-1');
+		});
+
+		it('is hidden for an unpublished or archived agent', async () => {
+			talkToAgentMock.isTalkToAgentEnabled.value = true;
+			const unpublished = await renderComponent(createAgent({ activeVersionId: null }));
+			expect(unpublished.find('[data-test-id="agent-card-talk-to-agent"]').exists()).toBe(false);
+
+			const archived = await renderComponent(
+				createAgent({ activeVersionId: 'v1', isArchived: true }),
+			);
+			expect(archived.find('[data-test-id="agent-card-talk-to-agent"]').exists()).toBe(false);
+		});
 	});
 
 	describe('publication indicator', () => {

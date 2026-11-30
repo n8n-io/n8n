@@ -57,6 +57,10 @@ const platformCanFinish = ref(false);
 const platformCredentialRequired = ref<boolean | undefined>();
 const credentialModalOpen = ref(false);
 
+vi.mock('../composables/useAgentsN8nChatVariantC', () => ({
+	useAgentsN8nChatVariantC: () => ({ isVariantC: { value: false } }),
+}));
+
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({ baseText: (key: string) => key }),
 }));

@@ -4,6 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
 
 import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
+import { useStandaloneAgentChat } from '@/features/agents/composables/useStandaloneAgentChat';
 
 /**
  * `fill`: the agent chat view's content (the chat panel) manages its own
@@ -14,6 +15,8 @@ withDefaults(defineProps<{ fill?: boolean }>(), { fill: false });
 
 const i18n = useI18n();
 const router = useRouter();
+// Variant C opens the page in its own tab, with no app shell to go back to.
+const { isStandaloneAgentChat } = useStandaloneAgentChat();
 // Back always leads to the n8n Assistant home page, not to the previous history entry.
 function goBack(): void {
 	void router.push({ name: INSTANCE_AI_VIEW });
@@ -21,14 +24,20 @@ function goBack(): void {
 </script>
 
 <template>
-	<div :class="[$style.page, { [$style.fill]: fill }]">
+	<div :class="[$style.page, { [$style.fill]: fill, [$style.dotted]: isStandaloneAgentChat }]">
 		<div :class="$style.topRow">
-			<button type="button" :class="$style.backLink" data-testid="n8n-chat-back" @click="goBack">
+			<button
+				v-if="!isStandaloneAgentChat"
+				type="button"
+				:class="$style.backLink"
+				data-testid="n8n-chat-back"
+				@click="goBack"
+			>
 				<N8nIcon icon="arrow-left" size="small" />
 				{{ i18n.baseText('generic.back') }}
 			</button>
 			<template v-if="$slots.leading">
-				<span :class="$style.divider" aria-hidden="true" />
+				<span v-if="!isStandaloneAgentChat" :class="$style.divider" aria-hidden="true" />
 				<slot name="leading" />
 			</template>
 		</div>
@@ -53,6 +62,16 @@ function goBack(): void {
 	&.fill {
 		overflow-y: hidden;
 	}
+}
+
+// The standalone page sits on a dotted canvas, like the workflow canvas.
+.dotted {
+	background-image: radial-gradient(
+		circle,
+		var(--color--foreground) var(--border-width),
+		transparent var(--border-width)
+	);
+	background-size: var(--spacing--sm) var(--spacing--sm);
 }
 
 .topRow {

@@ -23,6 +23,7 @@ import { useAgentArchive } from '../composables/useAgentArchive';
 import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
 import { useAgentPermissions } from '../composables/useAgentPermissions';
 import { useAgentPublish } from '../composables/useAgentPublish';
+import { useTalkToAgent } from '../composables/useTalkToAgent';
 import { removeProjectAgentFromListCache } from '../composables/useProjectAgentsList';
 import type { AgentListItem } from '../agent.types';
 import type { AgentResource } from '../types';
@@ -56,6 +57,7 @@ const mcpStore = useMCPStore();
 const mcp = useMcp();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
 const { publish, unpublish } = useAgentPublish();
+const { isTalkToAgentEnabled, openAgentChat } = useTalkToAgent();
 const { archive, unarchive } = useAgentArchive();
 const { canCreate, canUpdate, canDelete, canPublish, canUnpublish } = useAgentPermissions(
 	() => props.projectId,
@@ -307,6 +309,19 @@ async function toggleMCPAccess(enabled: boolean) {
 					:data-state="hasUnpublishedChanges ? 'changes-to-publish' : 'published'"
 					data-test-id="agent-card-publish-indicator"
 				/>
+				<N8nTooltip
+					v-if="isTalkToAgentEnabled && isPublished && !agent.isArchived"
+					:content="locale.baseText('agents.list.actions.talkToAgent')"
+				>
+					<N8nIconButton
+						icon="message-circle"
+						variant="ghost"
+						size="medium"
+						:aria-label="locale.baseText('agents.list.actions.talkToAgent')"
+						data-test-id="agent-card-talk-to-agent"
+						@click="openAgentChat(agent.id)"
+					/>
+				</N8nTooltip>
 				<N8nTooltip
 					v-if="!agent.isArchived"
 					:content="locale.baseText('agents.list.actions.newTest')"

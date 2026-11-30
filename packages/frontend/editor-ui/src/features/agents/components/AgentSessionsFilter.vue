@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { n8nChatOriginLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import { N8nBadge, N8nButton, N8nOption, N8nPopover, N8nSelect } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ElDatePicker } from 'element-plus';
@@ -39,7 +40,7 @@ const origins: Array<{ id: AgentSessionOrigin | 'all'; name: string }> = [
 	{ id: 'sub-agent', name: i18n.baseText('agentSessions.origin.subAgent') },
 	{ id: 'schedule', name: i18n.baseText('agentSessions.origin.schedule') },
 	{ id: 'workflow', name: i18n.baseText('agentSessions.origin.workflow') },
-	{ id: 'n8n_chat_production', name: i18n.baseText('agentSessions.origin.n8nChat') },
+	{ id: 'n8n_chat_production', name: i18n.baseText(n8nChatOriginLabelKey()) },
 	{ id: 'slack', name: i18n.baseText('agentSessions.origin.slack') },
 	{ id: 'telegram', name: i18n.baseText('agentSessions.origin.telegram') },
 	{ id: 'linear', name: i18n.baseText('agentSessions.origin.linear') },

@@ -15,7 +15,7 @@ import { useToast } from '@n8n/composables/useToast';
 import ChatHistoryDropdown, {
 	type ChatHistoryItemData,
 } from '@/features/ai/shared/components/ChatHistoryDropdown.vue';
-import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
+import { useAgentsInChat } from '@/features/agents/composables/useAgentsN8nChatVariantC';
 import RecentChatIcon from '@/features/agents/n8nChatPage/components/RecentChatIcon.vue';
 import { useAgentN8nChatThreadsStore } from '@/features/agents/n8nChatPage/n8nChatThreads.store';
 import { useMergedChatHistory } from '@/features/agents/n8nChatPage/useMergedChatHistory';
@@ -66,7 +66,7 @@ const i18n = useI18n();
 const router = useRouter();
 const route = useRoute();
 const toast = useToast();
-const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
+const isAgentsN8nChatFlag = useAgentsInChat();
 // An embedding host that scopes or disables navigation has no route for an agent
 // thread to land on — show only the Assistant threads it asked for, same as before
 // n8n Chat threads existed.

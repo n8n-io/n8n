@@ -316,6 +316,7 @@ defineExpose({ onSetupTaskAction });
 							@trigger-added="emit('trigger-added', $event)"
 							@trigger-removed="emit('trigger-removed', $event)"
 							@agent-changed="emit('agent-changed')"
+							@publish-agent="emit('publish-agent')"
 							@toggle-task="emit('toggle-task', $event)"
 							@tasks-changed="emit('tasks-changed')"
 							@preview-task="emit('preview-task', $event)"

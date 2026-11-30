@@ -14,6 +14,7 @@ import {
 	AGENT_N8N_CHAT_RECENT_THREADS_LIMIT,
 } from '../constants';
 import { getN8nChatAgent } from '../composables/useAgentApi';
+import { useStandaloneAgentChat } from '../composables/useStandaloneAgentChat';
 import { useAgentPermissions } from '../composables/useAgentPermissions';
 import { useAgentProjectBreadcrumb } from '../composables/useAgentProjectBreadcrumb';
 import { isNotFoundError } from '../utils/errors';
@@ -31,6 +32,7 @@ import { firstMessageTitle } from '@/features/ai/instanceAi/instanceAi.threadRun
 const props = defineProps<{ agentId: string; agentThreadId?: string }>();
 
 const router = useRouter();
+const { isStandaloneAgentChat } = useStandaloneAgentChat();
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
@@ -237,7 +239,21 @@ const agentPageRoute = computed(() => {
 			@agent-unavailable="notFound = true"
 		>
 			<template #empty-state>
-				<div :class="$style.emptyState" data-testid="agent-n8n-chat-empty-state">
+				<div
+					v-if="isStandaloneAgentChat"
+					:class="$style.standaloneHeading"
+					data-testid="agent-n8n-chat-empty-state"
+				>
+					<AgentPersonalisationIcon :personalisation="agent.personalisation" :size="32" />
+					<N8nText tag="h2" size="xlarge" bold>
+						{{
+							i18n.baseText('agents.n8nChatPage.standalone.heading', {
+								interpolate: { agentName: agent.name },
+							})
+						}}
+					</N8nText>
+				</div>
+				<div v-else :class="$style.emptyState" data-testid="agent-n8n-chat-empty-state">
 					<AgentPersonalisationIcon :personalisation="agent.personalisation" :size="64" />
 					<div :class="$style.nameRow">
 						<N8nText tag="h2" bold>{{ agent.name }}</N8nText>
@@ -289,6 +305,15 @@ const agentPageRoute = computed(() => {
 	padding-bottom: var(--spacing--lg);
 	gap: var(--spacing--3xs);
 	text-align: center;
+}
+
+// Variant C: the icon sits on the same line as the heading.
+.standaloneHeading {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--spacing--xs);
+	padding-bottom: var(--spacing--sm);
 }
 
 .description {

@@ -2,6 +2,8 @@ import { N8N_CHAT_INTEGRATION_TYPE, type AgentIntegrationDisconnectWarning } fro
 import { N8nButton } from '@n8n/design-system';
 import { h, readonly, ref } from 'vue';
 
+import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
+
 import AgentChannelDiscordSetup from '../components/AgentChannelDiscordSetup.vue';
 import AgentChannelDiscordEditView from './discord/AgentChannelDiscordEditView.vue';
 import AgentChannelFallbackView from './fallback/AgentChannelFallbackView.vue';
@@ -241,8 +243,18 @@ const platforms = {
 		type: N8N_CHAT_INTEGRATION_TYPE,
 		setupComponent: AgentChannelN8nChatView,
 		editComponent: AgentChannelN8nChatView,
-		getConnectAction: ({ text }) => ({ label: text('agents.channels.n8nChat.makeAvailable') }),
-		getListDescription: ({ text }) => text('agents.channels.n8nChat.listDescription'),
+		// Variant C reads "Connect", like every other channel.
+		getConnectAction: ({ text }) => ({
+			label: useAgentsN8nChatVariantC().isVariantC.value
+				? text('generic.connect')
+				: text('agents.channels.n8nChat.makeAvailable'),
+		}),
+		getListDescription: ({ text }) =>
+			text(
+				useAgentsN8nChatVariantC().isVariantC.value
+					? 'agents.channels.n8nChat.listDescriptionVariantC'
+					: 'agents.channels.n8nChat.listDescription',
+			),
 	},
 } satisfies Record<string, AgentChannelPlatform>;
 

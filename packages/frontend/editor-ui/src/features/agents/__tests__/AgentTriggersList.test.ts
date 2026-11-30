@@ -7,6 +7,11 @@ import type { AgentTriggerChannelItem } from '../components/AgentTriggersList.ty
 
 enableAutoUnmount(afterEach);
 
+vi.mock('../composables/useAgentsN8nChatVariantC', async () => {
+	const { ref } = await import('vue');
+	return { useAgentsN8nChatVariantC: () => ({ isVariantC: ref(false) }) };
+});
+
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: {} }),
 }));
