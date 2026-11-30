@@ -142,11 +142,6 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 			...ms,
 			'instance-ai': merged,
 		};
-		// Turning the Assistant on or off can show or hide self-healing in the Inbox.
-		// The save does not wait for it.
-		if (prev?.enabled !== merged.enabled) {
-			void settingsStore.refreshInboxSettings().catch(() => {});
-		}
 		await settingsStore.getModuleSettings().catch(() => {});
 	}
 	const canManage = computed(() =>

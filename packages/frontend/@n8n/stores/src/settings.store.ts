@@ -284,10 +284,7 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		() => settings.value.useWorkflowPublicationService ?? false,
 	);
 
-	let inboxRefreshSeq = 0;
-
 	const setSettings = (newSettings: FrontendSettings) => {
-		inboxRefreshSeq += 1;
 		settings.value = newSettings;
 
 		userManagement.value = newSettings.userManagement;
@@ -330,7 +327,6 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 	};
 
 	const setWorkflowReviewsPolicy = (policy: WorkflowReviewsPolicy) => {
-		inboxRefreshSeq += 1;
 		settings.value.workflowReviews = policy;
 
 		const inbox = settings.value.inbox;
@@ -418,14 +414,6 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		}
 	};
 
-	const refreshInboxSettings = async () => {
-		const seq = ++inboxRefreshSeq;
-		const { inbox } = await settingsApi.getSettings(useRootStore().restApiContext);
-		if (seq === inboxRefreshSeq) {
-			settings.value.inbox = inbox;
-		}
-	};
-
 	const getSettings = async () => {
 		applySettings(await settingsApi.getSettings(useRootStore().restApiContext));
 		showInsecureConnectionWarningIfNeeded();
@@ -502,7 +490,6 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 	};
 
 	const reset = () => {
-		inboxRefreshSeq += 1;
 		settings.value = {} as FrontendSettings;
 	};
 
@@ -605,7 +592,6 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		disableTemplates,
 		stopShowingSetupPage,
 		getSettings,
-		refreshInboxSettings,
 		applyEmbeddedSettings,
 		setSettings,
 		setWorkflowReviewsPolicy,
