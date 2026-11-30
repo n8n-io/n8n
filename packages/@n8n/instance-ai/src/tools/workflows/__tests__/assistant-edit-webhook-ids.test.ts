@@ -153,4 +153,23 @@ describe('Assistant edit keeps webhook IDs', () => {
 		expect(addedWebhookId).toEqual(expect.any(String));
 		expect(SAVED_WEBHOOK_IDS).not.toContain(addedWebhookId);
 	});
+
+	it('should give a copied node its own webhookId, not the one of the node it copies', async () => {
+		const context = createContext();
+		// The agent copies two saved declarations, with their webhookId lines, under new names.
+		const declarations =
+			"const replyCopy = node({ type: 'n8n-nodes-base.slack', version: 2.3, config: { name: 'Second Reply', parameters: { text: 'Hi' }, webhookId: 'slack-reply-webhook' } });\n" +
+			"const webhookCopy = trigger({ type: 'n8n-nodes-base.webhook', version: 2, config: { name: 'Webhook Copy', parameters: { path: 'other' }, webhookId: 'webhook-webhook' } });\n\n";
+		const original = await getAsCode(context);
+		const code = `${original.replace('const wf = workflow(', `${declarations}const wf = workflow(`).trimEnd()}\n  .add(replyCopy)\n  .add(webhookCopy)\n`;
+
+		const saved = await rebuildAndSave(context, code);
+
+		expect(webhookIdOf(saved, 'Reply in Slack')).toBe('slack-reply-webhook');
+		expect(webhookIdOf(saved, 'Webhook')).toBe('webhook-webhook');
+		for (const copy of ['Second Reply', 'Webhook Copy']) {
+			expect(webhookIdOf(saved, copy)).toEqual(expect.any(String));
+			expect(SAVED_WEBHOOK_IDS).not.toContain(webhookIdOf(saved, copy));
+		}
+	});
 });

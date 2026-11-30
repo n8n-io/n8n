@@ -155,8 +155,9 @@ async function loadSavedNodesForWebhookIds(
  * Resolve the webhookId of a built node:
  *   1. the saved ID of the node with the same node ID and type. It wins over an ID the
  *      build holds, because the SDK creates a new ID for webhook nodes at `toJSON()`;
- *   2. otherwise the ID the build holds;
- *   3. otherwise the saved ID of the node with the same type and name, if no other node uses it.
+ *   2. otherwise the ID the build holds, if no other node owns it;
+ *   3. otherwise the saved ID of the node with the same type and name, if no other node owns it.
+ * Each ID has one owner, so a copied node does not share the URL of the node it copies.
  */
 function createWebhookIdResolver(
 	savedNodes: WorkflowNode[],
@@ -175,20 +176,24 @@ function createWebhookIdResolver(
 		return saved?.type === node.type ? saved.webhookId : undefined;
 	};
 
-	// Claim up front the ID each node keeps. A new node that takes the old name of a
-	// renamed node then cannot take the renamed node's ID.
-	const claimed = new Set<string>();
+	// The owner of an ID is the node that matches its saved node by node ID, else the first
+	// node that holds it. A new node that takes the old name of a renamed node, or a copy
+	// of a node, then cannot take that node's ID.
+	const owners = new Map<string, WorkflowNode>();
 	for (const node of builtNodes) {
-		const webhookId = fromNodeId(node) ?? node.webhookId;
-		if (webhookId) claimed.add(webhookId);
+		const webhookId = fromNodeId(node);
+		if (webhookId) owners.set(webhookId, node);
+	}
+	for (const node of builtNodes) {
+		if (node.webhookId && !owners.has(node.webhookId)) owners.set(node.webhookId, node);
 	}
 
 	return (node) => {
 		const kept = fromNodeId(node) ?? node.webhookId;
-		if (kept) return kept;
+		if (kept && owners.get(kept) === node) return kept;
 		const fromName = node.name ? byTypeAndName.get(typeAndNameKey(node))?.webhookId : undefined;
-		if (!fromName || claimed.has(fromName)) return undefined;
-		claimed.add(fromName);
+		if (!fromName || owners.has(fromName)) return undefined;
+		owners.set(fromName, node);
 		return fromName;
 	};
 }
@@ -211,7 +216,9 @@ export async function ensureWebhookIds(
 	for (const node of builtNodes) {
 		const webhookId =
 			resolveWebhookId(node) ?? (WEBHOOK_NODE_TYPES.has(node.type) ? randomUUID() : undefined);
+		// Without an ID, the save gives a node with webhooks a new one.
 		if (webhookId) node.webhookId = webhookId;
+		else delete node.webhookId;
 	}
 }
 
