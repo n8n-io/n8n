@@ -4,29 +4,18 @@
  * credential with a custom URL, the real agent runtime and AI SDK build the
  * model, and the test reads the requests on the wire. Only `fetch` is fake.
  */
-import { Agent, Tool, type ModelConfig } from '@n8n/agents';
-import { Logger } from '@n8n/backend-common';
-import type { OutboundHttp } from '@n8n/backend-network';
-import type { CredentialsFinderService, EventService, TelemetryProxy } from '@n8n/backend-services';
-import type { GlobalConfig, InstanceAiConfig } from '@n8n/config';
-import type { DbLockService, SettingsRepository, User } from '@n8n/db';
-import { Container } from '@n8n/di';
-import { applyAgentThinking } from '@n8n/instance-ai';
+import type { ModelConfig } from '@n8n/agents';
+import type { User } from '@n8n/db';
 import { jsonParse } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
 
-import type { CredentialsService } from '@/credentials/credentials.service';
-import type { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
-import type { License } from '@/license';
-import type { AiService } from '@/services/ai.service';
-import type { SandboxSettingsService } from '@/services/sandbox-settings.service';
-
-import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
-import type { InstanceAiModelService } from '../instance-ai-model.service';
-import { InstanceAiSettingsService } from '../instance-ai-settings.service';
-import { InstanceAiVerificationService } from '../instance-ai-verification.service';
-import type { InstanceAiThreadRepository } from '../repositories/instance-ai-thread.repository';
+import {
+	createSettingsService,
+	createToolAgent,
+	createVerificationService,
+	TOOL_TURN_PROMPT,
+} from './assistant-model-path.harness';
+import type { InstanceAiSettingsService } from '../instance-ai-settings.service';
 
 type WireRequest = { path: string; body: Record<string, unknown> };
 
@@ -148,39 +137,13 @@ const rejectMaxTokens: Reject = ({ body }) =>
 		: undefined;
 
 describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
-	const logger = mock<Logger>();
-	const globalConfig = {
-		instanceAi: {
-			model: 'openai/gpt-4',
-			modelUrl: '',
-			modelApiKey: '',
-			n8nSandboxServiceUrl: '',
-		} as unknown as InstanceAiConfig,
-		deployment: { type: 'default' },
-	} as unknown as GlobalConfig;
-	const outboundHttp = mock<OutboundHttp>();
 	let settingsService: InstanceAiSettingsService;
 
 	beforeEach(() => {
 		vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', '');
 		vi.stubEnv('N8N_INSTANCE_AI_SUPPORTS_STRUCTURED_OUTPUTS', '');
 		vi.stubEnv('N8N_INSTANCE_AI_REPLAY_REASONING', '');
-		logger.scoped.mockReturnValue(logger);
-		Container.set(Logger, logger);
-		settingsService = new InstanceAiSettingsService(
-			globalConfig,
-			mock<DbLockService>(),
-			mock<SettingsRepository>(),
-			mock<AiService>(),
-			mock<CredentialsService>(),
-			mock<CredentialsFinderService>(),
-			mock<InstanceCredentialBroker>(),
-			mock<SandboxSettingsService>(),
-			mock<EventService>(),
-			mock<License>(),
-			mock<InstanceAiThreadRepository>(),
-			mock<InstanceAiCloudBrowserService>(),
-		);
+		settingsService = createSettingsService();
 	});
 
 	afterEach(() => {
@@ -194,20 +157,8 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 		);
 
 	/** Runs one Assistant-like turn: a reasoning model that calls one tool, then answers. */
-	async function runToolTurn(modelConfig: ModelConfig, fetch: typeof globalThis.fetch) {
-		const listWorkflows = new Tool('list_workflows')
-			.description('List the workflows of the user.')
-			.input(z.object({}))
-			.handler(async () => ({ workflows: ['Daily report'] }));
-		const agent = new Agent('assistant-endpoint-test')
-			.model(modelConfig)
-			.modelFetch(fetch)
-			.instructions('Use tools to answer.')
-			.tool(listWorkflows)
-			.checkpoint('memory');
-		applyAgentThinking(agent, modelConfig);
-		return await agent.generate('How many workflows do I have?', { maxIterations: 3 });
-	}
+	const runToolTurn = async (modelConfig: ModelConfig, fetch: typeof globalThis.fetch) =>
+		await createToolAgent(modelConfig, fetch).generate(TOOL_TURN_PROMPT, { maxIterations: 3 });
 
 	it('resolves a GPT model on a custom URL to the OpenAI provider', () => {
 		expect(modelConfigFor('https://api.langdock.com/openai/eu/v1', 'gpt-5.6-sol')).toMatchObject({
@@ -272,17 +223,7 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 
 	it('verifies a GPT-5 model on a chat-only endpoint that refuses max_tokens', async () => {
 		const server = fakeServer({ servesResponses: false, rejectChat: rejectMaxTokens });
-		const transport = mock<ReturnType<OutboundHttp['transport']>>();
-		transport.asCustomFetch.mockReturnValue(server.fetch);
-		outboundHttp.transport.mockReturnValue(transport);
-		const verification = new InstanceAiVerificationService(
-			logger,
-			globalConfig,
-			settingsService,
-			mock<InstanceAiModelService>(),
-			outboundHttp,
-			mock<TelemetryProxy>(),
-		);
+		const verification = createVerificationService(settingsService, server.fetch);
 
 		const result = await verification.verifyModel(mock<User>(), {
 			connection: {
