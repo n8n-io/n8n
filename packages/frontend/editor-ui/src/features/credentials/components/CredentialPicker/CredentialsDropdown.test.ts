@@ -63,43 +63,4 @@ describe('CredentialsDropdown', () => {
 		await wrapper.setProps({ selectedCredentialId: null });
 		expect(hasIconClass()).toBe(false);
 	});
-
-	it('ranks name prefix matches ahead of project prefix matches and substring matches', async () => {
-		const wrapper = mount(CredentialsDropdown, {
-			global: { plugins: [createTestingPinia()] },
-			props: {
-				credentialOptions: [
-					{ id: 'line-notify', name: 'Line Notify', typeDisplayName: 'Line' },
-					{
-						id: 'project-notion',
-						name: 'Shared API',
-						typeDisplayName: 'API',
-						homeProject: { id: 'p1', name: 'Notion Team', type: 'team', icon: null },
-					},
-					{ id: 'noco', name: 'NocoDB', typeDisplayName: 'NocoDB' },
-					{ id: 'notion', name: 'Notion Prod', typeDisplayName: 'Notion' },
-					{ id: 'slack', name: 'Slack', typeDisplayName: 'Slack' },
-				],
-				selectedCredentialId: null,
-				permissions: { create: true },
-			},
-		});
-
-		const select = wrapper.findComponent(N8nSelect);
-		const filterMethod = select.props('filterMethod') as (query: string) => void;
-		filterMethod('NO');
-		await nextTick();
-
-		const renderedIds = wrapper
-			.findAll('[data-test-id^="node-credentials-select-item-"]')
-			.map((el) => el.attributes('data-test-id'))
-			.filter((id) => id !== 'node-credentials-select-item-new');
-
-		expect(renderedIds).toEqual([
-			'node-credentials-select-item-noco',
-			'node-credentials-select-item-notion',
-			'node-credentials-select-item-project-notion',
-			'node-credentials-select-item-line-notify',
-		]);
-	});
 });

@@ -411,6 +411,25 @@ describe('CredentialsSelectModal — search', () => {
 		]);
 	});
 
+	it('clears the search query and restores the full list when the dropdown closes', async () => {
+		const wrapper = await mountLoaded(searchTypes);
+
+		await search(wrapper, 'Notion');
+		expect(names(wrapper)).toEqual(['notionApi']);
+
+		wrapper.findComponent({ name: 'N8nSelect' }).vm.$emit('visible-change', false);
+		await nextTick();
+
+		expect(names(wrapper)).toEqual([
+			'lineNotifyOAuth2Api',
+			'nocoDb',
+			'notionApi',
+			'serviceNowOAuth2Api',
+			'slackApi',
+			'snowflake',
+		]);
+	});
+
 	it('ranks prefix matches within each usability group so restricted types stay below usable ones', async () => {
 		const mixedTypes = [
 			...searchTypes,

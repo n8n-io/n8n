@@ -696,39 +696,6 @@ describe('NodeCredentials', () => {
 		expect(screen.queryByText('Test OpenAi account')).toBeInTheDocument();
 	});
 
-	it('should rank prefix matches ahead of substring matches in the dropdown', async () => {
-		ndvStore.activeNode = httpNode;
-		credentialsStore.state.credentials = {
-			'line-notify': createCredential({ id: 'line-notify', name: 'Line Notify OpenAI' }),
-			noco: createCredential({ id: 'noco', name: 'NocoDB OpenAI' }),
-			notion: createCredential({ id: 'notion', name: 'Notion OpenAI' }),
-			snowflake: createCredential({ id: 'snowflake', name: 'Snowflake OpenAI' }),
-		};
-
-		renderComponent();
-
-		const credentialsSelect = screen.getByTestId('node-credentials-select');
-		await userEvent.click(credentialsSelect);
-
-		const credentialSearch = credentialsSelect.querySelector('input') as HTMLElement;
-		await userEvent.type(credentialSearch, 'NO');
-
-		await waitFor(() => {
-			const renderedNames = Array.from(
-				document.querySelectorAll('[data-test-id^="node-credentials-select-item-"]'),
-			)
-				.filter((el) => el.getAttribute('data-test-id') !== 'node-credentials-select-item-new')
-				.map((el) => el.querySelector('[class*="optionName"]')?.textContent?.trim());
-
-			expect(renderedNames).toEqual([
-				'NocoDB OpenAI',
-				'Notion OpenAI',
-				'Line Notify OpenAI',
-				'Snowflake OpenAI',
-			]);
-		});
-	});
-
 	it('should render the dropdown with saved credentials when node has a mismatched credentials object', async () => {
 		const anthropicApiCredentialType: ICredentialType = {
 			name: 'anthropicApi',

@@ -127,9 +127,11 @@ const credentialTypeOptions = computed(() =>
 );
 
 const selectableCredentialTypes = computed(() =>
-	filterByPrefix(credentialTypeOptions.value, searchQuery.value, ({ type }) => type.displayName, {
-		groupRank: optionRank,
-	}),
+	filterByPrefix(
+		credentialTypeOptions.value,
+		searchQuery.value,
+		({ type }) => type.displayName,
+	).toSorted((a, b) => optionRank(a) - optionRank(b)),
 );
 
 function filterCredentials(query: string) {
