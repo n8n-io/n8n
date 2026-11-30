@@ -17,6 +17,8 @@ const COLUMNS: Array<{ table: string; column: string; from: 128 | 255 }> = [
 	{ table: 'agent_chat_attachments', column: 'threadId', from: 128 },
 	{ table: 'agent_chat_attachments', column: 'createdByThreadId', from: 128 },
 	{ table: 'agent_thread_grants', column: 'threadId', from: 128 },
+	// Foreign key to `agent_execution_threads.id`.
+	{ table: 'agent_attention_flags', column: 'sessionId', from: 128 },
 	{ table: 'agent_file_grants', column: 'threadId', from: 128 },
 	// The session ledger key is the root thread id.
 	{ table: 'agent_budget_spend', column: 'key', from: 128 },
@@ -51,7 +53,7 @@ const COLUMNS: Array<{ table: string; column: string; from: 128 | 255 }> = [
  * no index rebuild. Narrowing back stops before any change when a stored id
  * does not fit, because cutting an id would break the rows keyed on it.
  */
-export class WidenAgentThreadIdColumns1794241634816 implements ReversibleMigration {
+export class WidenAgentThreadIdColumns1796037586000 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await setWidths(
 			context,

@@ -10,7 +10,7 @@ import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-const MIGRATION_NAME = 'WidenAgentThreadIdColumns1794241634816';
+const MIGRATION_NAME = 'WidenAgentThreadIdColumns1796037586000';
 const isSqlite = (process.env.DB_TYPE ?? 'sqlite') === 'sqlite';
 
 const COLUMNS = [
@@ -25,6 +25,7 @@ const COLUMNS = [
 	['agent_chat_attachments', 'threadId', 128],
 	['agent_chat_attachments', 'createdByThreadId', 128],
 	['agent_thread_grants', 'threadId', 128],
+	['agent_attention_flags', 'sessionId', 128],
 	['agent_file_grants', 'threadId', 128],
 	['agent_budget_spend', 'key', 128],
 	['agents_messages', 'threadId', 255],
