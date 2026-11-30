@@ -97,7 +97,10 @@ export class LeaseClaimer implements LeaseSessionListener {
 		if (this.deps.clock.monotonicMs() < this.claimNotBefore) return false;
 
 		const filter = this.claimableFilter(sessionId);
-		if (!(await leases.existsClaimable(filter, {}))) return false;
+		if (!(await leases.existsClaimable(filter, {}))) {
+			metrics.setLeasesHeld(kind, this.heldCount);
+			return false;
+		}
 
 		const claimed = await txRunner.run({}, async (ctx) => {
 			const counter = await kinds.lockForClaim(kind, ctx);
