@@ -105,4 +105,59 @@ describe('BackpressureAdmittance', () => {
 			retryAfterSeconds: 5,
 		});
 	});
+
+	it('serializes concurrent evaluations to prevent TOCTOU concurrency bypass', async () => {
+		const gate = new BackpressureAdmittance(
+			{
+				sample: async () => {
+					await Promise.resolve();
+					return makeSignals({ activeExecutions: 99 });
+				},
+			},
+			DEFAULT_THRESHOLDS,
+		);
+
+		const decisions = await Promise.all(
+			Array.from({ length: 100 }, (_, i) => gate.evaluate({ workflowId: `wf-${i}` })),
+		);
+		expect(decisions.filter((d) => d.accept)).toHaveLength(1);
+	});
+
+	it('fails closed on NaN telemetry and provider outages with finite positive Retry-After', async () => {
+		const nanGate = new BackpressureAdmittance(
+			{
+				sample: async () =>
+					makeSignals({
+						heapUsedRatio: Number.NaN,
+						rssRatio: Number.NaN,
+						queueDepth: Number.NaN,
+						activeExecutions: Number.NaN,
+					}),
+			},
+			{ ...DEFAULT_THRESHOLDS, baseRetryAfterSeconds: Number.NaN },
+		);
+
+		const nanDecision = await nanGate.evaluate({
+			workflowId: 'wf-nan',
+			estimatedPayloadBytes: Number.NaN,
+		});
+		expect(nanDecision.accept).toBe(false);
+		if (!nanDecision.accept) {
+			expect(Number.isFinite(nanDecision.retryAfterSeconds)).toBe(true);
+			expect(nanDecision.retryAfterSeconds).toBeGreaterThanOrEqual(1);
+		}
+
+		const outageGate = new BackpressureAdmittance(
+			{
+				sample: async () => {
+					throw new Error('Redis OOM');
+				},
+			},
+			DEFAULT_THRESHOLDS,
+		);
+		expect(await outageGate.evaluate({ workflowId: 'wf-outage' })).toMatchObject({
+			accept: false,
+			httpStatus: 503,
+		});
+	});
 });

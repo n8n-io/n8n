@@ -1,5 +1,5 @@
 import { AdmittanceRejectedError, type AdmittanceService } from '../admittance';
-import { UnexpectedError } from '../common';
+import { estimateJsonBytes, UnexpectedError } from '../common';
 import {
 	createNodeLabeler,
 	deriveLoops,
@@ -132,7 +132,18 @@ export class StartExecutionService {
 			}
 		}
 
-		const decision = await this.admittance.evaluate({ workflowId: request.workflowId });
+		const estimatedPayloadBytes = estimateJsonBytes(
+			{
+				workflow: request.workflow,
+				triggerOutputs: request.triggerOutputs ?? null,
+				seededSteps: request.seededSteps ?? null,
+			},
+			64 * 1024 * 1024,
+		);
+		const decision = await this.admittance.evaluate({
+			workflowId: request.workflowId,
+			estimatedPayloadBytes,
+		});
 		if (!decision.accept) {
 			throw new AdmittanceRejectedError(decision.reason, {
 				code: decision.code,
