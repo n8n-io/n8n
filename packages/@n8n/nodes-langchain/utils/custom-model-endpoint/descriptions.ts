@@ -232,9 +232,12 @@ const sharedOptions: INodeProperties[] = [
 	},
 ];
 
+/** Both formats, for a node that offers the API Format field. */
+export const bothFormatOptions: INodeProperties[] = sharedOptions;
+
 /**
  * For a node that sends Chat Completions alone. The Responses options are shown on
- * `/apiFormat`, which only the sub-node offers, so anywhere else they are dead weight.
+ * `/apiFormat`, so without that field they are dead weight.
  */
 export const chatCompletionsOptions: INodeProperties[] = sharedOptions.filter(
 	(option) => !option.displayOptions?.show?.['/apiFormat']?.includes(RESPONSES_FORMAT),

@@ -68,10 +68,22 @@ const answer = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 
+const responsesAnswer = (overrides: Record<string, unknown> = {}) => ({
+	id: 'resp_1',
+	status: 'completed',
+	output_text: 'hello',
+	output: [{ type: 'message', content: [{ type: 'output_text', text: 'hello' }] }],
+	usage: { input_tokens: 11, output_tokens: 7 },
+	...overrides,
+});
+
+const RESPONSES = { apiFormat: 'responses', input: 'ask me' };
+
 /** Built rather than written, so the node-param lint rule does not read it as a display name. */
 const BLANK = ' '.repeat(1);
 
 let create: ReturnType<typeof vi.fn>;
+let responsesCreate: ReturnType<typeof vi.fn>;
 
 const contextWith = (params: Params = {}, items = 1) => {
 	const ctx = createMockExecuteFunction<IExecuteFunctions>(
@@ -108,6 +120,7 @@ const run = async (params: Params = {}, items = 1): Promise<INodeExecutionData[]
 	return result[0];
 };
 
+const sentResponsesBody = () => responsesCreate.mock.calls[0][0];
 const sentBody = () => create.mock.calls[0][0];
 const sentOptions = () => create.mock.calls[0][1];
 const transportOptions = (call: number) =>
@@ -122,8 +135,12 @@ describe('CustomModelEndpoint', () => {
 		vi.clearAllMocks();
 		create = vi.fn().mockResolvedValue(answer());
 		// A constructor, not an arrow: the node calls `new OpenAI(...)`
+		responsesCreate = vi.fn().mockResolvedValue(responsesAnswer());
 		MockedOpenAI.mockImplementation(function () {
-			return { chat: { completions: { create } } } as unknown as OpenAI;
+			return {
+				chat: { completions: { create } },
+				responses: { create: responsesCreate },
+			} as unknown as OpenAI;
 		});
 	});
 
@@ -402,6 +419,143 @@ describe('CustomModelEndpoint', () => {
 			description: 'Allow the host on the credential.',
 			context: { itemIndex: 1 },
 		});
+	});
+
+	describe('the Responses format', () => {
+		it('calls the Responses route with the instruction and the input', async () => {
+			await run({ ...RESPONSES, instructions: 'be brief' });
+
+			expect(create).not.toHaveBeenCalled();
+			expect(sentResponsesBody()).toMatchObject({ input: 'ask me', instructions: 'be brief' });
+		});
+
+		it('leaves the instruction out when the user wrote none', async () => {
+			await run(RESPONSES);
+
+			expect(sentResponsesBody()).not.toHaveProperty('instructions');
+		});
+
+		it('refuses to call the gateway with no input', async () => {
+			await expect(run({ ...RESPONSES, input: '   ' })).rejects.toThrow('no input to send');
+			expect(responsesCreate).not.toHaveBeenCalled();
+		});
+
+		it('maps every Responses option to its own field', async () => {
+			await run({
+				...RESPONSES,
+				options: {
+					maxOutputTokens: 256,
+					temperature: 0.4,
+					topP: 0.9,
+					reasoningSummary: 'concise',
+					storeResponse: false,
+					truncation: 'auto',
+					previousResponseId: 'resp_0',
+					metadata: { run: 'nightly' },
+				},
+			});
+
+			expect(sentResponsesBody()).toMatchObject({
+				max_output_tokens: 256,
+				temperature: 0.4,
+				top_p: 0.9,
+				reasoning: { summary: 'concise' },
+				store: false,
+				truncation: 'auto',
+				previous_response_id: 'resp_0',
+				metadata: { run: 'nightly' },
+			});
+		});
+
+		// The Chat Completions fields are hidden on this format, so a stale value must not ride along
+		it('sends none of the Chat Completions fields', async () => {
+			await run({
+				...RESPONSES,
+				options: {
+					maxTokens: 50,
+					maxCompletionTokens: 60,
+					seed: 1,
+					stop: 'a,b',
+					frequencyPenalty: 1,
+				},
+			});
+
+			const body = sentResponsesBody() as Record<string, unknown>;
+			for (const field of [
+				'max_tokens',
+				'max_completion_tokens',
+				'seed',
+				'stop',
+				'frequency_penalty',
+				'messages',
+			]) {
+				expect(body).not.toHaveProperty(field);
+			}
+		});
+
+		it('returns the text, the status and the raw response', async () => {
+			const [item] = await run(RESPONSES);
+
+			expect(item.json).toMatchObject({ text: 'hello', status: 'completed' });
+			expect(item.json.response).toMatchObject({ id: 'resp_1' });
+			expect(item.json).not.toHaveProperty('toolCalls');
+		});
+
+		// A gateway that trims `output_text` still sends the parts it was joined from
+		it('joins the text from the output parts when the gateway sends no output_text', async () => {
+			responsesCreate.mockResolvedValue(
+				responsesAnswer({
+					output_text: undefined,
+					output: [
+						{
+							type: 'message',
+							content: [
+								{ type: 'output_text', text: 'one ' },
+								{ type: 'output_text', text: 'two' },
+							],
+						},
+					],
+				}),
+			);
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json.text).toBe('one two');
+		});
+
+		it('returns the calls the model made, which ride beside the message', async () => {
+			const call = { type: 'function_call', name: 'lookup', arguments: '{}', call_id: 'c1' };
+			responsesCreate.mockResolvedValue(
+				responsesAnswer({
+					output: [{ type: 'message', content: [{ type: 'output_text', text: 'hi' }] }, call],
+				}),
+			);
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json.toolCalls).toEqual([call]);
+		});
+
+		// Responses counts input and output where Chat Completions counts prompt and completion
+		it('reports token usage from the Responses counts', async () => {
+			await run(RESPONSES);
+
+			expect(accumulateTokenUsage).toHaveBeenCalledWith(expect.anything(), 11, 7);
+		});
+
+		it('merges Extra Body into the Responses request', async () => {
+			await run({ ...RESPONSES, extraBody: '{"tools":[]}' });
+
+			expect(sentResponsesBody()).toMatchObject({ tools: [] });
+		});
+	});
+
+	// Every node saved before the field existed has no apiFormat at all
+	it('calls Chat Completions when the format is not set', async () => {
+		await run({ messages: { message: [{ role: 'user', content: 'hi' }] } });
+
+		expect(create).toHaveBeenCalled();
+		expect(responsesCreate).not.toHaveBeenCalled();
 	});
 
 	it('runs on an OpenAI credential as well as its own', async () => {

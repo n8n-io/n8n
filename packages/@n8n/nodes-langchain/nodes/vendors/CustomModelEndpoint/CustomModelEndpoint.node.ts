@@ -1,6 +1,10 @@
 import { isRecord } from '@n8n/utils/is-record';
 import { OpenAI } from 'openai';
 import type { ChatCompletion, ChatCompletionCreateParamsNonStreaming } from 'openai/resources';
+import type {
+	Response as OpenAiResponse,
+	ResponseCreateParamsNonStreaming,
+} from 'openai/resources/responses/responses';
 import {
 	accumulateTokenUsage,
 	NodeConnectionTypes,
@@ -12,13 +16,17 @@ import {
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 
-import { actionNodeOptions, messagesField } from './descriptions';
+import { actionNodeOptions, inputField, instructionsField, messagesField } from './descriptions';
 import { parseExtraBody } from '../../llms/shared/extra-body';
 
 import { n8nContextHeaders } from '@utils/custom-model-endpoint/context-headers';
 import {
+	apiFormatField,
+	CHAT_COMPLETIONS_FORMAT,
 	modelField,
 	requestHeaderFields,
+	responsesFormatNotice,
+	RESPONSES_FORMAT,
 	SEARCH_ALIASES,
 } from '@utils/custom-model-endpoint/descriptions';
 import {
@@ -34,6 +42,7 @@ import { searchModels } from '@utils/custom-model-endpoint/models';
 interface Options {
 	maxTokens?: number;
 	maxCompletionTokens?: number;
+	maxOutputTokens?: number;
 	frequencyPenalty?: number;
 	presencePenalty?: number;
 	temperature?: number;
@@ -41,6 +50,11 @@ interface Options {
 	seed?: number;
 	stop?: string;
 	timeout?: number;
+	reasoningSummary?: 'auto' | 'concise' | 'detailed';
+	storeResponse?: boolean;
+	truncation?: 'auto' | 'disabled';
+	previousResponseId?: string;
+	metadata?: unknown;
 }
 
 interface MessageRow {
@@ -61,12 +75,62 @@ function limitOrUnset(value: number | undefined): number | undefined {
 const asTokenCount = (value: unknown): number | undefined =>
 	typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
-function reportTokenUsage(ctx: IExecuteFunctions, usage: ChatCompletion['usage']): void {
-	const inputTokens = asTokenCount(usage?.prompt_tokens);
-	const outputTokens = asTokenCount(usage?.completion_tokens);
+function reportTokenUsage(
+	ctx: IExecuteFunctions,
+	usage: ChatCompletion['usage'] | OpenAiResponse['usage'],
+): void {
+	// Chat Completions counts prompt and completion, Responses counts input and output
+	const counts = usage as Record<string, unknown> | undefined;
+	const inputTokens = asTokenCount(counts?.prompt_tokens ?? counts?.input_tokens);
+	const outputTokens = asTokenCount(counts?.completion_tokens ?? counts?.output_tokens);
 	if (inputTokens === undefined && outputTokens === undefined) return;
 
 	accumulateTokenUsage(ctx, inputTokens ?? 0, outputTokens ?? 0);
+}
+
+/** The text of a Responses answer, joined from the output parts the model wrote. */
+function responseText(response: OpenAiResponse): string {
+	if (typeof response.output_text === 'string') return response.output_text;
+
+	return (response.output ?? [])
+		.flatMap((item) => (item.type === 'message' ? item.content : []))
+		.flatMap((part) => (part.type === 'output_text' ? [part.text] : []))
+		.join('');
+}
+
+/** A Responses answer carries its calls as output items, not beside the message. */
+function responseToolCalls(response: OpenAiResponse) {
+	return (response.output ?? []).filter((item) => item.type === 'function_call');
+}
+
+function responsesBodyFor(
+	ctx: IExecuteFunctions,
+	itemIndex: number,
+	model: string,
+	options: Options,
+): ResponseCreateParamsNonStreaming {
+	const input = String(ctx.getNodeParameter('input', itemIndex, '') ?? '').trim();
+	if (!input) {
+		throw new NodeOperationError(ctx.getNode(), 'This node has no input to send', {
+			itemIndex,
+			description: 'Fill in the Input field.',
+		});
+	}
+	const instructions = String(ctx.getNodeParameter('instructions', itemIndex, '') ?? '').trim();
+
+	return {
+		model,
+		input,
+		...(instructions ? { instructions } : {}),
+		max_output_tokens: limitOrUnset(options.maxOutputTokens),
+		temperature: options.temperature,
+		top_p: options.topP,
+		...(options.reasoningSummary ? { reasoning: { summary: options.reasoningSummary } } : {}),
+		...(options.storeResponse === undefined ? {} : { store: options.storeResponse }),
+		...(options.truncation ? { truncation: options.truncation } : {}),
+		...(options.previousResponseId ? { previous_response_id: options.previousResponseId } : {}),
+		...(isRecord(options.metadata) ? { metadata: options.metadata as Record<string, string> } : {}),
+	};
 }
 
 function messagesFor(
@@ -169,8 +233,12 @@ export class CustomModelEndpoint implements INodeType {
 				default: '',
 				displayOptions: { show: { authentication: [OPENAI_CREDENTIAL] } },
 			},
+			apiFormatField,
+			responsesFormatNotice,
 			modelField,
 			messagesField,
+			instructionsField,
+			inputField,
 			...requestHeaderFields,
 			actionNodeOptions,
 		],
@@ -243,20 +311,31 @@ export class CustomModelEndpoint implements INodeType {
 
 				const hasExtraBody =
 					typeof extraBody === 'string' ? extraBody.trim() !== '' : Boolean(extraBody);
+				const usesResponses =
+					this.getNodeParameter('apiFormat', itemIndex, CHAT_COMPLETIONS_FORMAT) ===
+					RESPONSES_FORMAT;
 
-				const body: ChatCompletionCreateParamsNonStreaming = {
-					model,
-					messages: messagesFor(this, itemIndex),
-					max_tokens: limitOrUnset(options.maxTokens),
-					max_completion_tokens: limitOrUnset(options.maxCompletionTokens),
-					frequency_penalty: options.frequencyPenalty,
-					presence_penalty: options.presencePenalty,
-					temperature: options.temperature,
-					top_p: options.topP,
-					seed: options.seed,
-					stop: options.stop ? options.stop.split(',').map((entry) => entry.trim()) : undefined,
-					...(hasExtraBody ? parseExtraBody(this, extraBody, itemIndex) : {}),
-				};
+				const body: ChatCompletionCreateParamsNonStreaming | ResponseCreateParamsNonStreaming =
+					usesResponses
+						? {
+								...responsesBodyFor(this, itemIndex, model, options),
+								...(hasExtraBody ? parseExtraBody(this, extraBody, itemIndex) : {}),
+							}
+						: {
+								model,
+								messages: messagesFor(this, itemIndex),
+								max_tokens: limitOrUnset(options.maxTokens),
+								max_completion_tokens: limitOrUnset(options.maxCompletionTokens),
+								frequency_penalty: options.frequencyPenalty,
+								presence_penalty: options.presencePenalty,
+								temperature: options.temperature,
+								top_p: options.topP,
+								seed: options.seed,
+								stop: options.stop
+									? options.stop.split(',').map((entry) => entry.trim())
+									: undefined,
+								...(hasExtraBody ? parseExtraBody(this, extraBody, itemIndex) : {}),
+							};
 
 				// `stream` makes the SDK return a Stream, so there is no body for the node to read
 				if ('stream' in body && body.stream) {
@@ -282,9 +361,32 @@ export class CustomModelEndpoint implements INodeType {
 					options.timeout,
 				);
 
-				const response = await client.chat.completions.create(body, {
-					signal: this.getExecutionCancelSignal(),
-				});
+				const signal = this.getExecutionCancelSignal();
+
+				if (usesResponses) {
+					const response = await client.responses.create(body as ResponseCreateParamsNonStreaming, {
+						signal,
+					});
+
+					reportTokenUsage(this, response.usage);
+					const toolCalls = responseToolCalls(response);
+
+					returnData.push({
+						json: {
+							text: responseText(response),
+							status: response.status ?? null,
+							...(toolCalls.length ? { toolCalls } : {}),
+							response: response as unknown as IDataObject,
+						},
+						pairedItem: { item: itemIndex },
+					});
+					continue;
+				}
+
+				const response = await client.chat.completions.create(
+					body as ChatCompletionCreateParamsNonStreaming,
+					{ signal },
+				);
 
 				reportTokenUsage(this, response.usage);
 
