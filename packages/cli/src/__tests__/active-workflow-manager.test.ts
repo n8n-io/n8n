@@ -54,6 +54,7 @@ import type {
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import type { OwnershipService } from '@/services/ownership.service';
+import type { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
 import type { PollCursorService } from '@/workflows/triggers/poll-cursor.service';
 import { TriggerExecutionContextFactory } from '@/workflows/triggers/trigger-execution-context.factory';
 import type { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
@@ -81,9 +82,15 @@ describe('ActiveWorkflowManager', () => {
 	const workflowVersionedSettings = new WorkflowVersionedSettingsService(
 		mock<ModuleRegistry>({ eligibleModules: [] }),
 	);
+	const leasedTriggerPolicy = mock<LeasedTriggerPolicy>();
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		leasedTriggerPolicy.isLeased.mockReturnValue(false);
+		leasedTriggerPolicy.partition.mockImplementation((nodes) => ({
+			leased: [],
+			leaderOwned: nodes,
+		}));
 		// `clearAllMocks` keeps implementations, so restore the clearing defaults.
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(mock<Project>({ id: 'project-1' }));
 		policyEnforcementService.hasChecksFor.mockReturnValue(true);
@@ -113,6 +120,7 @@ describe('ActiveWorkflowManager', () => {
 			credentialsPermissionChecker,
 			workflowPublisherService,
 			workflowVersionedSettings,
+			leasedTriggerPolicy,
 		);
 	});
 
@@ -266,6 +274,7 @@ describe('ActiveWorkflowManager', () => {
 				credentialsPermissionChecker,
 				workflowPublisherService,
 				workflowVersionedSettings,
+				leasedTriggerPolicy,
 			);
 
 		const makeWorkflow = (overrides: Partial<WorkflowEntity> = {}) =>
@@ -886,6 +895,7 @@ describe('ActiveWorkflowManager', () => {
 				credentialsPermissionChecker,
 				workflowPublisherService,
 				workflowVersionedSettings,
+				leasedTriggerPolicy,
 			);
 		});
 
@@ -1187,6 +1197,7 @@ describe('ActiveWorkflowManager', () => {
 				credentialsPermissionChecker,
 				workflowPublisherService,
 				workflowVersionedSettings,
+				leasedTriggerPolicy,
 			);
 		});
 
@@ -1424,6 +1435,7 @@ describe('ActiveWorkflowManager', () => {
 				credentialsPermissionChecker,
 				workflowPublisherService,
 				workflowVersionedSettings,
+				leasedTriggerPolicy,
 			);
 		});
 
@@ -1882,6 +1894,7 @@ describe('ActiveWorkflowManager', () => {
 				credentialsPermissionChecker,
 				workflowPublisherService,
 				workflowVersionedSettings,
+				leasedTriggerPolicy,
 			);
 		});
 
@@ -2073,6 +2086,7 @@ describe('ActiveWorkflowManager', () => {
 				credentialsPermissionChecker,
 				workflowPublisherService,
 				workflowVersionedSettings,
+				leasedTriggerPolicy,
 			);
 
 		beforeEach(() => vi.clearAllMocks());
@@ -2129,6 +2143,8 @@ describe('ActiveWorkflowManager', () => {
 		const scheduleTriggerJobRegistrar = mock<ScheduleTriggerJobRegistrar>();
 		const scheduleCollectionSession = mock<ScheduleTriggerCollectionSession>();
 		const triggerNode = mock<INode>({ id: 'trigger-a' });
+		const leasedNode = mock<INode>({ id: 'trigger-leased' });
+		const isLeasedNode = (node: INode) => node.id === leasedNode.id;
 
 		const makeManager = () =>
 			new ActiveWorkflowManager(
@@ -2155,6 +2171,7 @@ describe('ActiveWorkflowManager', () => {
 				credentialsPermissionChecker,
 				workflowPublisherService,
 				workflowVersionedSettings,
+				leasedTriggerPolicy,
 			);
 
 		const makeWorkflow = () => {
@@ -2203,6 +2220,59 @@ describe('ActiveWorkflowManager', () => {
 
 			expect(scheduleCollectionSession.commit).not.toHaveBeenCalled();
 			expect(scheduleCollectionSession.discard).toHaveBeenCalledWith('wf-1', 'trigger-a');
+		});
+
+		describe('leased triggers', () => {
+			beforeEach(() => {
+				activeWorkflowTriggers.addTriggers.mockResolvedValue(undefined);
+			});
+
+			const addTo = async (workflow: Workflow) =>
+				await makeManager().addNonWebhookTriggers(
+					mock<WorkflowEntity>({ id: 'wf-1' }),
+					workflow,
+					registrationContext(),
+				);
+
+			const makeWorkflowWith = (nodes: INode[]) => {
+				const workflow = mock<Workflow>({ id: 'wf-1' });
+				workflow.getTriggerNodes.mockReturnValue(nodes);
+				workflow.getPollNodes.mockReturnValue([]);
+				return workflow;
+			};
+
+			const useLeasedNode = () => {
+				leasedTriggerPolicy.isLeased.mockImplementation(isLeasedNode);
+				leasedTriggerPolicy.partition.mockImplementation((nodes) => ({
+					leased: nodes.filter(isLeasedNode),
+					leaderOwned: nodes.filter((node) => !isLeasedNode(node)),
+				}));
+			};
+
+			test('adds every trigger node when the policy leases nothing', async () => {
+				await addTo(makeWorkflowWith([triggerNode, leasedNode]));
+
+				const [, , nodeIds] = activeWorkflowTriggers.addTriggers.mock.calls[0];
+				expect(nodeIds).toEqual(['trigger-a', 'trigger-leased']);
+			});
+
+			test('does not add a leased node and still adds leader-owned nodes', async () => {
+				useLeasedNode();
+
+				await addTo(makeWorkflowWith([triggerNode, leasedNode]));
+
+				const [, , nodeIds] = activeWorkflowTriggers.addTriggers.mock.calls[0];
+				expect(nodeIds).toEqual(['trigger-a']);
+			});
+
+			test('adds nothing when every node is leased', async () => {
+				useLeasedNode();
+
+				const result = await addTo(makeWorkflowWith([leasedNode]));
+
+				expect(result).toBe(false);
+				expect(activeWorkflowTriggers.addTriggers).not.toHaveBeenCalled();
+			});
 		});
 	});
 });
