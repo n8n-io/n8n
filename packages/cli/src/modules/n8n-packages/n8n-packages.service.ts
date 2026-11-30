@@ -180,6 +180,7 @@ export class N8nPackagesService {
 				dataTables: result.counts.dataTables,
 				variables: result.counts.variables,
 				tags: result.counts.tags,
+				...(result.counts.skills !== undefined ? { skills: result.counts.skills } : {}),
 			},
 			credentialExportPolicy: result.credentialExportPolicy,
 			includeArchived: result.includeArchived,

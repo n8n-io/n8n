@@ -1061,6 +1061,7 @@ it.each(['skill:import', 'workflow:import'] as const)(
 				sourceN8nVersion: '2.0.0',
 				sourceId: 'source',
 				skills: [],
+				selectedSkillIds: [],
 				requirements: {
 					nodeTypes: [
 						{ type: 'example', typeVersion: 1, usedBy: [{ kind: 'workflow', id: 'unused' }] },
