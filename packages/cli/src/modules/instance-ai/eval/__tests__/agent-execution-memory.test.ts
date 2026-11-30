@@ -10,7 +10,6 @@ import { mock } from 'vitest-mock-extended';
 import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evaluation.service';
 import type { AgentEvaluationPreparation } from '@/modules/agents/evaluation/agent-evaluation.contracts';
 
-import { EvalAgentMemoryReader } from '../agent-eval-memory-reader';
 import { EvalAgentExecutionService } from '../agent-execution.service';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { createLlmMockHandler } from '../mock-handler';
@@ -18,16 +17,12 @@ import { createLlmMockHandler } from '../mock-handler';
 vi.mock('@/modules/agents/evaluation/agent-evaluation.service', () => ({
 	AgentEvaluationService: class AgentEvaluationService {},
 }));
-vi.mock('../agent-eval-memory-reader', () => ({
-	EvalAgentMemoryReader: class EvalAgentMemoryReader {},
-}));
 vi.mock('@/utils/ai-proxy-fetch', () => ({ createAiProxyFetch: vi.fn(() => vi.fn()) }));
 vi.mock('../agent-scenario-seed', () => ({ generateAgentScenarioSeed: vi.fn() }));
 vi.mock('../mcp-mock-fetch', () => ({ createMcpMockFetch: vi.fn(() => vi.fn()) }));
 vi.mock('../mock-handler', () => ({ createLlmMockHandler: vi.fn() }));
 
 const agentEvaluation = mock<AgentEvaluationService>();
-const memoryReader = mock<EvalAgentMemoryReader>();
 const user = mock<User>({ id: 'user-1' });
 const buildRuntime = vi.fn();
 
@@ -127,9 +122,8 @@ describe('EvalAgentExecutionService with memory (AGENT-1666)', () => {
 			allMemoryTasksObserver: (observer: (event: MemoryTaskEvent) => void) =>
 				observers.push(observer),
 		}));
-		Container.set(EvalAgentMemoryReader, memoryReader);
-		memoryReader.pendingCandidateCount.mockResolvedValue(0);
-		memoryReader.read.mockResolvedValue({ observations: [], episodicEntries: [] });
+		agentEvaluation.pendingMemoryCandidateCount.mockResolvedValue(0);
+		agentEvaluation.readStoredMemory.mockResolvedValue({ observations: [], episodicEntries: [] });
 	});
 
 	afterEach(() => {
@@ -250,7 +244,7 @@ describe('EvalAgentExecutionService with memory (AGENT-1666)', () => {
 	it('without awaitMemory, waits for side-call reports but never fails the turn on memory', async () => {
 		generate.mockResolvedValueOnce(reply('Noted.'));
 		waitForBackgroundTasks.mockRejectedValue(new Error('Background tasks still running: episodic'));
-		memoryReader.pendingCandidateCount.mockResolvedValue(2);
+		agentEvaluation.pendingMemoryCandidateCount.mockResolvedValue(2);
 
 		const result = await buildService().executeWithLlmMock(
 			'agent-1',
@@ -280,14 +274,14 @@ describe('EvalAgentExecutionService with memory (AGENT-1666)', () => {
 
 	it('fails the turn with "memory not settled" when flagged memories are still pending', async () => {
 		generate.mockResolvedValueOnce(reply('Noted.'));
-		memoryReader.pendingCandidateCount.mockResolvedValue(2);
+		agentEvaluation.pendingMemoryCandidateCount.mockResolvedValue(2);
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, {
 			...turn(THREAD_A, 'user-a', 'Hi'),
 			awaitMemory: true,
 		});
 
-		expect(memoryReader.pendingCandidateCount).toHaveBeenCalledWith('agent-1', 'user-a');
+		expect(agentEvaluation.pendingMemoryCandidateCount).toHaveBeenCalledWith('agent-1', 'user-a');
 		expect(result.success).toBe(false);
 		expect(result.errors.join(' ')).toContain('memory not settled');
 	});
@@ -323,7 +317,7 @@ describe('EvalAgentExecutionService with memory (AGENT-1666)', () => {
 				{ content: 'The user is allergic to peanuts', createdAt: '2026-11-27T00:00:00.000Z' },
 			],
 		};
-		memoryReader.read.mockResolvedValue(stored);
+		agentEvaluation.readStoredMemory.mockResolvedValue(stored);
 
 		const result = await buildService().executeWithLlmMock(
 			'agent-1',
@@ -331,7 +325,7 @@ describe('EvalAgentExecutionService with memory (AGENT-1666)', () => {
 			turn(THREAD_A, 'user-a', 'Hi'),
 		);
 
-		expect(memoryReader.read).toHaveBeenCalledWith('agent-1', 'user-a', [THREAD_A]);
+		expect(agentEvaluation.readStoredMemory).toHaveBeenCalledWith('agent-1', 'user-a', [THREAD_A]);
 		expect(result.memory).toEqual({
 			...stored,
 			pendingCandidates: 0,
@@ -456,7 +450,7 @@ describe('EvalAgentExecutionService with memory (AGENT-1666)', () => {
 			}
 			return reply('Noted.');
 		});
-		memoryReader.pendingCandidateCount.mockResolvedValue(1);
+		agentEvaluation.pendingMemoryCandidateCount.mockResolvedValue(1);
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, {
 			...turn(THREAD_A, 'user-a', 'Hi'),

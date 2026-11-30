@@ -34,7 +34,6 @@ import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evalua
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
-import { EvalAgentMemoryReader } from './agent-eval-memory-reader';
 import { EvalAgentThreadStore, planThreadTurn, type EvalAgentThread } from './agent-eval-threads';
 import { createAgentModelTurnRecorder } from './agent-model-turn-recorder';
 import { generateAgentScenarioSeed } from './agent-scenario-seed';
@@ -402,11 +401,11 @@ export class EvalAgentExecutionService {
 	/** What the Agent's memory holds for the resource after the turn. Best-effort. */
 	private async memoryState(world: EvalAgentWorld, memoryTurn: MemoryTurn) {
 		const { agentId, persistence, tasks } = memoryTurn;
-		const reader = Container.get(EvalAgentMemoryReader);
+		const agentEvaluation = Container.get(AgentEvaluationService);
 		try {
 			const [stored, pendingCandidates] = await Promise.all([
-				reader.read(agentId, persistence.resourceId, [...world.threadIds]),
-				reader.pendingCandidateCount(agentId, persistence.resourceId),
+				agentEvaluation.readStoredMemory(agentId, persistence.resourceId, [...world.threadIds]),
+				agentEvaluation.pendingMemoryCandidateCount(agentId, persistence.resourceId),
 			]);
 			return { ...stored, pendingCandidates, tasks };
 		} catch (error) {
@@ -848,8 +847,11 @@ export class EvalAgentExecutionService {
 
 	/** Flagged memories of the resource not yet turned into entries, or undefined. */
 	private async pendingMemoryReason({ agentId, persistence }: MemoryTurn) {
-		const reader = Container.get(EvalAgentMemoryReader);
-		const pending = await reader.pendingCandidateCount(agentId, persistence.resourceId);
+		const agentEvaluation = Container.get(AgentEvaluationService);
+		const pending = await agentEvaluation.pendingMemoryCandidateCount(
+			agentId,
+			persistence.resourceId,
+		);
 		if (pending === 0) return undefined;
 		return `${String(pending)} flagged memories are still pending for ${persistence.resourceId}`;
 	}

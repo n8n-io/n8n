@@ -1,15 +1,14 @@
 import type { InstanceAiEvalAgentMemoryState } from '@n8n/api-types';
 import { Service } from '@n8n/di';
-import { In } from '@n8n/typeorm';
 
-import { AgentMemoryEntryCandidateRepository } from '@/modules/agents/repositories/agent-memory-entry-candidate.repository';
-import { AgentMemoryEntryRepository } from '@/modules/agents/repositories/agent-memory-entry.repository';
-import { AgentObservationRepository } from '@/modules/agents/repositories/agent-observation.repository';
+import { AgentMemoryEntryCandidateRepository } from '../repositories/agent-memory-entry-candidate.repository';
+import { AgentMemoryEntryRepository } from '../repositories/agent-memory-entry.repository';
+import { AgentObservationRepository } from '../repositories/agent-observation.repository';
 
 /** Enough to tell "none left" from "some left"; the eval never needs the exact backlog. */
 const PENDING_CANDIDATE_PROBE = 100;
 
-type StoredMemory = Pick<InstanceAiEvalAgentMemoryState, 'observations' | 'episodicEntries'>;
+export type StoredMemory = Pick<InstanceAiEvalAgentMemoryState, 'observations' | 'episodicEntries'>;
 
 /**
  * Reads what an eval Agent's memory stored for one simulated user (resource),
@@ -38,12 +37,7 @@ export class EvalAgentMemoryReader {
 	/** Active observations of the threads and active episodic entries of the resource. */
 	async read(agentId: string, resourceId: string, threadIds: string[]): Promise<StoredMemory> {
 		const [observations, entries] = await Promise.all([
-			threadIds.length === 0
-				? []
-				: this.observations.find({
-						where: { agentId, observationScopeId: In(threadIds), status: 'active' },
-						order: { createdAt: 'ASC', id: 'ASC' },
-					}),
+			threadIds.length === 0 ? [] : this.observations.findActiveForScopes(agentId, threadIds),
 			this.entries.find({
 				where: { agentId, resourceId, status: 'active' },
 				order: { createdAt: 'ASC', id: 'ASC' },

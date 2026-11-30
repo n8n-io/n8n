@@ -43,6 +43,7 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 	const skillRefs = createAgentSkillRefsService();
 	const reconstruction = mock<Dependencies[4]>();
 	const credentials = mock<Dependencies[5]>();
+	const memoryReader = mock<Dependencies[6]>();
 	const saved = Object.assign(new Agent(), {
 		id: 'agent-1',
 		projectId: 'proj-1',
@@ -61,6 +62,7 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 			skillRefs,
 			reconstruction,
 			credentials,
+			memoryReader,
 		),
 		settings,
 		executions,
@@ -68,6 +70,7 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 		skillRefs,
 		reconstruction,
 		credentials,
+		memoryReader,
 		saved,
 	};
 }
@@ -377,4 +380,28 @@ describe('AgentEvaluationService', () => {
 		},
 		1_000,
 	);
+
+	describe('stored memory reads (AGENT-1666)', () => {
+		it('returns what the memory store holds for the resource', async () => {
+			const { service, memoryReader } = setup();
+			const stored = {
+				observations: [{ threadId: 'thread-1', marker: 'm', text: 'likes tea' }],
+				episodicEntries: [{ content: 'ordered tea', createdAt: '2026-11-30T00:00:00.000Z' }],
+			};
+			memoryReader.read.mockResolvedValue(stored);
+
+			await expect(service.readStoredMemory('agent-1', 'user-a', ['thread-1'])).resolves.toEqual(
+				stored,
+			);
+			expect(memoryReader.read).toHaveBeenCalledWith('agent-1', 'user-a', ['thread-1']);
+		});
+
+		it('counts the flagged memories still pending for the resource', async () => {
+			const { service, memoryReader } = setup();
+			memoryReader.pendingCandidateCount.mockResolvedValue(3);
+
+			await expect(service.pendingMemoryCandidateCount('agent-1', 'user-a')).resolves.toBe(3);
+			expect(memoryReader.pendingCandidateCount).toHaveBeenCalledWith('agent-1', 'user-a');
+		});
+	});
 });

@@ -23,6 +23,7 @@ import type {
 	AgentEvaluationPreparationResult,
 	AgentEvaluationSkippedFeature,
 } from './agent-evaluation.contracts';
+import { EvalAgentMemoryReader, type StoredMemory } from './agent-evaluation-memory-reader';
 import { pruneConfigForEval, summarizeTools } from './evaluation-config';
 
 @Service()
@@ -34,7 +35,25 @@ export class AgentEvaluationService {
 		private readonly skillRefs: AgentSkillRefsService,
 		private readonly reconstruction: AgentRuntimeReconstructionService,
 		private readonly credentials: CredentialsService,
+		private readonly memoryReader: EvalAgentMemoryReader,
 	) {}
+
+	/**
+	 * What an eval Agent's memory stored for one simulated user (resource), so
+	 * the judge can grade memory expectations against it (AGENT-1666).
+	 */
+	async readStoredMemory(
+		agentId: string,
+		resourceId: string,
+		threadIds: string[],
+	): Promise<StoredMemory> {
+		return await this.memoryReader.read(agentId, resourceId, threadIds);
+	}
+
+	/** Flagged memories of the resource not yet turned into entries. */
+	async pendingMemoryCandidateCount(agentId: string, resourceId: string): Promise<number> {
+		return await this.memoryReader.pendingCandidateCount(agentId, resourceId);
+	}
 
 	private async accessError(
 		user: User,
