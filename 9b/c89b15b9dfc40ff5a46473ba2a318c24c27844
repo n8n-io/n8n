@@ -1,0 +1,24 @@
+packages/frontend/editor-ui/tsconfig.json
+  s_47fabe3275beb4::t_4705f645528f8e 28-29
+  s_47fabe3275beb4::t_0ea70a3ef718dd 30-31
+packages/frontend/@n8n/frontend-vite-config/index.ts
+  s_47fabe3275beb4::t_4705f645528f8e 47
+pnpm-lock.yaml
+  s_47fabe3275beb4::t_c6a20fd095de2d 7191,8935
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9bc89b15b9dfc40ff5a46473ba2a318c24c27844",
+  "prompts": {},
+  "sessions": {
+    "s_47fabe3275beb4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d17ddcbc-e92b-4d7f-9946-89b7aa8d08e7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
