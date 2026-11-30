@@ -127,7 +127,7 @@ describe('useAiGatewayTopUp', () => {
 	});
 
 	describe('openUpgrade', () => {
-		it.each(['premiumModels'] as const)(
+		it.each(['premiumModels', 'requestLimit'] as const)(
 			'opens the %s upgrade dialog for users who can upgrade',
 			(variant) => {
 				const uiStore = mockedStore(useUIStore);
@@ -146,7 +146,7 @@ describe('useAiGatewayTopUp', () => {
 			const uiStore = mockedStore(useUIStore);
 			mockedStore(useAiGatewayStore).canUpgrade = false;
 
-			useAiGatewayTopUp().openUpgrade('premiumModels');
+			useAiGatewayTopUp().openUpgrade('requestLimit');
 
 			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
 		});

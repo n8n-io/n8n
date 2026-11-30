@@ -10,8 +10,13 @@ import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 
 export type AiGatewayTopUpSource = 'settings_page' | 'credential_selector' | 'agent_budget_card';
 
-/** `premiumModels` explains a trial limit to the Instance Owner. */
-export type AiGatewayTopUpVariant = 'member' | 'memberTrial' | 'ownerTrial' | 'premiumModels';
+/** `premiumModels` and `requestLimit` explain a trial limit to the Instance Owner. */
+export type AiGatewayTopUpVariant =
+	| 'member'
+	| 'memberTrial'
+	| 'ownerTrial'
+	| 'premiumModels'
+	| 'requestLimit';
 
 export function useAiGatewayTopUp() {
 	const uiStore = useUIStore();
@@ -57,7 +62,7 @@ export function useAiGatewayTopUp() {
 	}
 
 	/** Opens the modal that explains a trial limit. Only users who can upgrade see it. */
-	function openUpgrade(variant: 'premiumModels'): void {
+	function openUpgrade(variant: 'premiumModels' | 'requestLimit'): void {
 		if (!aiGatewayStore.canUpgrade) return;
 		uiStore.openModalWithData({ name: AI_GATEWAY_TOP_UP_MODAL_KEY, data: { variant } });
 	}
