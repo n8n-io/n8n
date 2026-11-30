@@ -642,7 +642,7 @@ describe('AgentRuntimeReconstructionService — workspace attachment', () => {
 				.flatMap(([tools]) => (Array.isArray(tools) ? tools : [tools]))
 				.map((tool) => (tool as { build?: () => { name: string; description?: string } }).build?.())
 				.find((tool) => tool?.name === 'find_file');
-			expect(findFileTool?.description?.includes('knowledge collections')).toBe(expectHint);
+			expect(findFileTool?.description?.includes('knowledge collection')).toBe(expectHint);
 		},
 	);
 
