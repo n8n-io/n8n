@@ -24,8 +24,9 @@ export class WorkflowSettingsModal extends BasePage {
 	}
 
 	getErrorWorkflowList(): Locator {
-		// The select teleports the list outside the modal content.
-		return this.page.getByRole('listbox').filter({ visible: true });
+		// The select teleports the list outside the dialog. The dialog marks that
+		// list hidden from assistive tech, while it stays on screen.
+		return this.page.getByRole('listbox', { includeHidden: true }).filter({ visible: true });
 	}
 
 	getErrorWorkflowWarning(workflowName: string): Locator {
