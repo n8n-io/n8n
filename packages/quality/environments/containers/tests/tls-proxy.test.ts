@@ -199,6 +199,7 @@ describe('selectDefaultSni, buildTlsProxyCaddyfile, and buildTlsProxyContainerNa
 			upstream: 'http://proxyserver:1080/',
 		});
 		expect(httpProxy).toContain('reverse_proxy http://proxyserver:1080');
+		expect(httpProxy).not.toContain('header_up Host');
 		expect(httpProxy).not.toContain('tls_insecure_skip_verify');
 
 		const httpsProxy = buildTlsProxyCaddyfile({
@@ -208,6 +209,7 @@ describe('selectDefaultSni, buildTlsProxyCaddyfile, and buildTlsProxyContainerNa
 			upstreamInsecureSkipVerify: true,
 		});
 		expect(httpsProxy).toContain('reverse_proxy https://upstream:8443 {');
+		expect(httpsProxy).toContain('header_up Host {upstream_hostport}');
 		expect(httpsProxy).toContain('tls_insecure_skip_verify');
 
 		const strictHttpsProxy = buildTlsProxyCaddyfile({
@@ -215,7 +217,8 @@ describe('selectDefaultSni, buildTlsProxyCaddyfile, and buildTlsProxyContainerNa
 			upstream: 'https://upstream:8443',
 			upstreamInsecureSkipVerify: false,
 		});
-		expect(strictHttpsProxy).toContain('reverse_proxy https://upstream:8443');
+		expect(strictHttpsProxy).toContain('reverse_proxy https://upstream:8443 {');
+		expect(strictHttpsProxy).toContain('header_up Host {upstream_hostport}');
 		expect(strictHttpsProxy).not.toContain('tls_insecure_skip_verify');
 		expect(strictHttpsProxy).not.toContain('default_sni');
 		expect(strictHttpsProxy).not.toContain('fallback_sni');
@@ -233,7 +236,10 @@ describe('selectDefaultSni, buildTlsProxyCaddyfile, and buildTlsProxyContainerNa
 
 	test('builds container names and HTTPS URLs pointing healthUrl at TLS_PROXY_READINESS_PATH', () => {
 		expect(buildTlsProxyContainerName('proj')).toBe('proj-tls-proxy');
-		expect(buildTlsProxyContainerName('proj', 'private-api')).toBe('proj-private-api');
+		expect(buildTlsProxyContainerName('proj', DEFAULT_TLS_PROXY_HOSTNAME)).toBe('proj-tls-proxy');
+		expect(buildTlsProxyContainerName('proj', 'private-api')).toBe('proj-tls-proxy-private-api');
+		expect(buildTlsProxyContainerName('proj', 'n8n')).toBe('proj-tls-proxy-n8n');
+		expect(buildTlsProxyContainerName('proj', 'proxy-n8n')).toBe('proj-tls-proxy-proxy-n8n');
 
 		expect(
 			buildTlsProxyUrls(DEFAULT_TLS_PROXY_HOSTNAME, DEFAULT_TLS_PROXY_PORT, '127.0.0.1', 49152),
@@ -281,6 +287,40 @@ describe('extractPemCertificates, normalizeCustomCaCerts, and prepareCustomCaDir
 		fixture.cleanup();
 		expect(existsSync(fixture.dir)).toBe(false);
 		expect(() => fixture.cleanup()).not.toThrow();
+	});
+
+	test('canonicalizes PEM line endings and base64 wrapping before deduplicating certificates', () => {
+		const ca = createPrivateCa({ commonName: 'n8n-custom-ca-canon' });
+		onTestFinished(() => ca.cleanup());
+
+		const crlfPem = ca.caCertPem.replace(/\n/g, '\r\n');
+		const base64Body = ca.caCertPem
+			.split('\n')
+			.filter((line) => !line.startsWith('-----') && line.trim().length > 0)
+			.join('');
+		const rewrappedPem = [
+			'-----BEGIN CERTIFICATE-----',
+			...(base64Body.match(/.{1,40}/g) ?? []),
+			'-----END CERTIFICATE-----',
+		].join('\r\n');
+
+		const [canonicalOriginal] = extractPemCertificates(ca.caCertPem);
+		const [canonicalCrlf] = extractPemCertificates(crlfPem);
+		const [canonicalRewrapped] = extractPemCertificates(rewrappedPem);
+		expect(canonicalCrlf).toBe(canonicalOriginal);
+		expect(canonicalRewrapped).toBe(canonicalOriginal);
+		expect(canonicalOriginal.includes('\r')).toBe(false);
+		expect(canonicalOriginal.endsWith('\n')).toBe(true);
+		expect(canonicalOriginal.endsWith('\n\n')).toBe(false);
+
+		expect(normalizeCustomCaCerts([ca.caCertPem, crlfPem, rewrappedPem])).toEqual([
+			canonicalOriginal,
+		]);
+
+		const fixture = prepareCustomCaDir([ca.caCertPem, crlfPem, rewrappedPem]);
+		onTestFinished(() => fixture.cleanup());
+		expect(fixture.certFiles).toHaveLength(1);
+		expect(readFileSync(fixture.certFiles[0], 'utf8')).toBe(canonicalOriginal);
 	});
 
 	test('preserves unrelated files and permissions in an existing caller-owned directory and refuses to overwrite collisions', () => {
@@ -412,6 +452,55 @@ describe('assertCompatibleStackTlsOptions (tlsProxy and customCaCerts)', () => {
 					readOnlyRootfs: true,
 					tmpfs: { '/tmp': 'rw', '/opt-other': 'rw' },
 				},
+			}),
+		).not.toThrow();
+	});
+
+	test('rejects copied files targeting /opt/custom-certificates when custom CA mount is active', () => {
+		const ca = createPrivateCa();
+		onTestFinished(() => ca.cleanup());
+
+		for (const target of [
+			'/opt/custom-certificates',
+			'/opt/custom-certificates/',
+			'/opt/custom-certificates/extra.pem',
+			'/opt/custom-certificates/nested/extra.pem',
+			'opt/custom-certificates/extra.pem',
+		]) {
+			expect(() =>
+				assertCompatibleStackTlsOptions({
+					tlsProxy: { mountCaCert: true },
+					files: [{ target, content: ca.caCertPem }],
+				}),
+			).toThrow(
+				`Cannot copy "${target}" when mounting custom CA certificates: the bind mount at "${CUSTOM_CERTIFICATES_CONTAINER_DIR}" hides this path`,
+			);
+			expect(() =>
+				assertCompatibleStackTlsOptions({
+					customCaCerts: [ca.caCertPem],
+					files: [{ target, content: ca.caCertPem }],
+				}),
+			).toThrow(
+				`Cannot copy "${target}" when mounting custom CA certificates: the bind mount at "${CUSTOM_CERTIFICATES_CONTAINER_DIR}" hides this path`,
+			);
+		}
+
+		expect(() =>
+			assertCompatibleStackTlsOptions({
+				customCaCerts: [ca.caCertPem],
+				files: [
+					{ target: '/opt/custom-certificates-other/extra.pem', content: ca.caCertPem },
+					{ target: '/opt/custom-certificates/../other.pem', content: ca.caCertPem },
+					{ target: '/tmp/server.crt', content: ca.caCertPem },
+				],
+			}),
+		).not.toThrow();
+
+		// Allowed when no custom CA bind mount is configured.
+		expect(() =>
+			assertCompatibleStackTlsOptions({
+				tlsProxy: true,
+				files: [{ target: '/opt/custom-certificates/extra.pem', content: ca.caCertPem }],
 			}),
 		).not.toThrow();
 	});

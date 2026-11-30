@@ -129,10 +129,16 @@ export interface N8NProcessUrl {
 	url: string;
 }
 
-function n8nProcessRole(containerName: string): N8NProcessUrl['role'] | undefined {
-	if (containerName.endsWith('-n8n') || containerName.includes('-n8n-main-')) return 'main';
-	if (containerName.includes('-n8n-worker-')) return 'worker';
-	if (containerName.includes('-n8n-webhook-')) return 'webhook';
+function n8nProcessRole(
+	containerName: string,
+	projectName: string,
+): N8NProcessUrl['role'] | undefined {
+	const name = containerName.replace(/^\//, '');
+	if (name === `${projectName}-n8n` || name.startsWith(`${projectName}-n8n-main-`)) {
+		return 'main';
+	}
+	if (name.startsWith(`${projectName}-n8n-worker-`)) return 'worker';
+	if (name.startsWith(`${projectName}-n8n-webhook-`)) return 'webhook';
 	return undefined;
 }
 
@@ -210,6 +216,13 @@ function normalizePathPrefix(value: string): string {
 	return `${prefix}/`;
 }
 
+const NATIVE_HTTPS_INCOMPATIBLE_SERVICES = ['victoriaMetrics', 'ngrok', 'cloudflared'] as const;
+
+function isPathAtOrBelow(path: string, directory: string): boolean {
+	const relative = posix.relative(directory, path);
+	return relative !== '..' && !relative.startsWith('../');
+}
+
 export function assertCompatibleStackTlsOptions(
 	config: Pick<
 		StackConfig,
@@ -222,6 +235,7 @@ export function assertCompatibleStackTlsOptions(
 		| 'redisAcl'
 		| 'tlsProxy'
 		| 'customCaCerts'
+		| 'files'
 		| 'services'
 		| 'engine'
 		| 'external'
@@ -277,10 +291,22 @@ export function assertCompatibleStackTlsOptions(
 	}
 
 	const needsLoadBalancer =
-		(config.mains ?? 1) > 1 || (config.webhooks ?? 0) > 0 || config.pathPrefix !== undefined;
+		(config.mains ?? 1) > 1 ||
+		(config.webhooks ?? 0) > 0 ||
+		config.pathPrefix !== undefined ||
+		enabledServices.includes('loadBalancer');
 	if (nativeHttps.nativeHttps && needsLoadBalancer) {
 		throw new Error(
-			'Cannot enable native HTTPS (N8N_PROTOCOL=https with N8N_SSL_KEY and N8N_SSL_CERT) when the Caddy load balancer is active (mains > 1, webhooks > 0, or pathPrefix)',
+			'Cannot enable native HTTPS (N8N_PROTOCOL=https with N8N_SSL_KEY and N8N_SSL_CERT) when the Caddy load balancer is active (mains > 1, webhooks > 0, pathPrefix, or services includes "loadBalancer")',
+		);
+	}
+
+	const incompatibleHttpServices = NATIVE_HTTPS_INCOMPATIBLE_SERVICES.filter((service) =>
+		enabledServices.includes(service),
+	);
+	if (nativeHttps.nativeHttps && incompatibleHttpServices.length > 0) {
+		throw new Error(
+			`Cannot enable native HTTPS (N8N_PROTOCOL=https with N8N_SSL_KEY and N8N_SSL_CERT) with HTTP-only service(s): ${incompatibleHttpServices.join(', ')}`,
 		);
 	}
 
@@ -291,11 +317,21 @@ export function assertCompatibleStackTlsOptions(
 		);
 	}
 
+	if (mountsCustomCa && config.files) {
+		const hidden = config.files.find(({ target }) =>
+			isPathAtOrBelow(posix.resolve('/', target), CUSTOM_CERTIFICATES_CONTAINER_DIR),
+		);
+		if (hidden) {
+			throw new Error(
+				`Cannot copy "${hidden.target}" when mounting custom CA certificates: the bind mount at "${CUSTOM_CERTIFICATES_CONTAINER_DIR}" hides this path. Pass additional CA certificates via customCaCerts instead.`,
+			);
+		}
+	}
+
 	if (mountsCustomCa && config.n8nContainer?.tmpfs) {
 		for (const mountPath of Object.keys(config.n8nContainer.tmpfs)) {
 			const mount = posix.resolve('/', mountPath);
-			const relative = posix.relative(mount, CUSTOM_CERTIFICATES_CONTAINER_DIR);
-			if (relative !== '..' && !relative.startsWith('../')) {
+			if (isPathAtOrBelow(CUSTOM_CERTIFICATES_CONTAINER_DIR, mount)) {
 				throw new Error(
 					`Cannot mount custom CA certificates at "${CUSTOM_CERTIFICATES_CONTAINER_DIR}": the tmpfs mount at "${mountPath}" hides this path`,
 				);
@@ -605,8 +641,10 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 			resources.trackPath(binaryDataHostDir);
 			resources.beforeStop(async (signal) => await openSharedStorage(storageContainers, signal));
 		}
+		const n8nContainers: StartedTestContainer[] = [];
 		const registerN8NContainer = (container: StartedTestContainer) => {
 			registerContainer(container);
+			if (!n8nContainers.includes(container)) n8nContainers.push(container);
 			if (binaryDataHostDir) storageContainers.add(container);
 		};
 
@@ -730,21 +768,20 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 		const internalMainUrls: string[] = [];
 		for (let i = 1; i <= mains; i++) {
 			const mainNameSuffix = mains > 1 ? `-n8n-main-${i}` : '-n8n';
-			const mainContainer = containers.find((c) => c.getName().endsWith(mainNameSuffix));
+			const mainName = `${uniqueProjectName}${mainNameSuffix}`;
+			const mainContainer = n8nContainers.find((c) => c.getName().replace(/^\//, '') === mainName);
 			if (mainContainer) {
 				const mainPort = mainContainer.getMappedPort(5678);
 				mainUrls.push(buildN8nUrl(n8nProtocol, 'localhost', mainPort));
-				internalMainUrls.push(
-					buildN8nUrl(n8nProtocol, `${uniqueProjectName}${mainNameSuffix}`, 5678),
-				);
+				internalMainUrls.push(buildN8nUrl(n8nProtocol, mainName, 5678));
 			}
 		}
 		log(`Direct main URLs: ${mainUrls.join(', ')}`);
 
 		const processUrls: N8NProcessUrl[] = [];
-		for (const container of containers) {
+		for (const container of n8nContainers) {
 			const name = container.getName().replace(/^\//, '');
-			const role = n8nProcessRole(name);
+			const role = n8nProcessRole(name, uniqueProjectName);
 			if (role) {
 				const roleProtocol = role === 'worker' ? 'http' : n8nProtocol;
 				processUrls.push({
@@ -756,10 +793,9 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 		}
 
 		// Run verification hooks (e.g. keycloak connectivity check)
-		const n8nContainers = containers.filter((c) => {
-			const name = c.getName();
-			return name.includes('-n8n-main-') || name.endsWith('-n8n');
-		});
+		const mainContainers = n8nContainers.filter(
+			(c) => n8nProcessRole(c.getName(), uniqueProjectName) === 'main',
+		);
 
 		const verifications: string[] = [];
 		for (const name of servicesToStart) {
@@ -767,7 +803,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 			if (service.verifyFromN8n && serviceResults[name]) {
 				telemetry.startStage(`verify:${name}`);
 				try {
-					await service.verifyFromN8n(serviceResults[name], n8nContainers);
+					await service.verifyFromN8n(serviceResults[name], mainContainers);
 					telemetry.finishStage();
 				} catch (error) {
 					telemetry.finishStage('failure', error);
@@ -881,10 +917,15 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 						`replaceN8N cannot change protocol from "${n8nProtocol}" to "${replacementProtocol}" (stack URLs keep the original "${n8nProtocol}" scheme)`,
 					);
 				}
-				const current = containers.find((c) => c.getName().endsWith('-n8n'));
+				const current = n8nContainers.find(
+					(c) => c.getName().replace(/^\//, '') === `${uniqueProjectName}-n8n`,
+				);
 				if (current) {
 					await current.stop();
-					containers.splice(containers.indexOf(current), 1);
+					const allIndex = containers.indexOf(current);
+					if (allIndex !== -1) containers.splice(allIndex, 1);
+					const n8nIndex = n8nContainers.indexOf(current);
+					if (n8nIndex !== -1) n8nContainers.splice(n8nIndex, 1);
 					storageContainers.delete(current);
 				}
 				const endAcquisition = resources.beginAcquisition();

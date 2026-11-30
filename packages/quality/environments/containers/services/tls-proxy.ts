@@ -305,20 +305,24 @@ export function buildTlsProxyCaddyfile(options: {
 		globalLines.push(`\tfallback_sni ${options.defaultSni}`);
 	}
 
-	const mainHandlerLines = upstream
-		? upstreamInsecureSkipVerify
-			? [
-					`\t\treverse_proxy ${upstream} {`,
-					'\t\t\ttransport http {',
-					'\t\t\t\ttls_insecure_skip_verify',
-					'\t\t\t}',
-					'\t\t}',
-				]
-			: [`\t\treverse_proxy ${upstream}`]
-		: [
-				'\t\theader Content-Type application/json',
-				'\t\trespond `{"status":"ok","service":"tls-proxy"}` 200',
-			];
+	let mainHandlerLines: string[];
+	if (!upstream) {
+		mainHandlerLines = [
+			'\t\theader Content-Type application/json',
+			'\t\trespond `{"status":"ok","service":"tls-proxy"}` 200',
+		];
+	} else if (upstream.startsWith('https://')) {
+		mainHandlerLines = [
+			`\t\treverse_proxy ${upstream} {`,
+			'\t\t\theader_up Host {upstream_hostport}',
+			...(upstreamInsecureSkipVerify
+				? ['\t\t\ttransport http {', '\t\t\t\ttls_insecure_skip_verify', '\t\t\t}']
+				: []),
+			'\t\t}',
+		];
+	} else {
+		mainHandlerLines = [`\t\treverse_proxy ${upstream}`];
+	}
 
 	return [
 		'{',
@@ -367,7 +371,9 @@ export function buildTlsProxyContainerName(
 	projectName: string,
 	hostname = DEFAULT_TLS_PROXY_HOSTNAME,
 ): string {
-	return `${projectName}-${hostname}`;
+	return hostname === DEFAULT_TLS_PROXY_HOSTNAME
+		? `${projectName}-${DEFAULT_TLS_PROXY_HOSTNAME}`
+		: `${projectName}-${DEFAULT_TLS_PROXY_HOSTNAME}-${hostname}`;
 }
 
 /**

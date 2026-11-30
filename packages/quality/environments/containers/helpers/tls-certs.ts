@@ -606,13 +606,14 @@ export function extractPemCertificates(pem: string): string[] {
 	}
 
 	return blocks.map((block) => {
+		let parsed: X509Certificate;
 		try {
-			new X509Certificate(block);
+			parsed = new X509Certificate(block);
 		} catch (error: unknown) {
 			const message = error instanceof Error ? error.message : String(error);
 			throw new Error(`Invalid custom CA X.509 certificate: ${message}`);
 		}
-		return `${block.trim()}\n`;
+		return `${parsed.toString().trim()}\n`;
 	});
 }
 

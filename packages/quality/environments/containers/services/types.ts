@@ -127,7 +127,7 @@ export interface StackConfig {
 	 * Opt-in PEM-encoded CA certificates to mount into `/opt/custom-certificates` on n8n containers.
 	 * Off by default. Mounted from an ephemeral container-writable host directory so `c_rehash`
 	 * succeeds at startup, and removed automatically on `stack.stop()`.
-	 * Incompatible with `external: true` and tmpfs mounts that hide `/opt/custom-certificates`.
+	 * Incompatible with `external: true`, `files` targeting `/opt/custom-certificates`, and tmpfs mounts that hide `/opt/custom-certificates`.
 	 */
 	customCaCerts?: readonly string[];
 	/**

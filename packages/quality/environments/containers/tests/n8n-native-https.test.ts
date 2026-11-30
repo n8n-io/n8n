@@ -159,19 +159,48 @@ describe('assertCompatibleStackTlsOptions (native HTTPS)', () => {
 		expect(() =>
 			assertCompatibleStackTlsOptions({ pathPrefix: '/n8n/', env: NATIVE_HTTPS_ENV }),
 		).toThrow(/Cannot enable native HTTPS.*Caddy load balancer/);
+		expect(() =>
+			assertCompatibleStackTlsOptions({
+				mains: 1,
+				services: ['loadBalancer'],
+				env: NATIVE_HTTPS_ENV,
+			}),
+		).toThrow(/Cannot enable native HTTPS.*Caddy load balancer/);
 	});
 
-	test('allows load balancer when N8N_PROTOCOL=https has no SSL key/cert or when N8N_PROTOCOL is unset', () => {
+	test('rejects native HTTPS with HTTP-only sidecars (victoriaMetrics, ngrok, cloudflared)', () => {
+		for (const service of ['victoriaMetrics', 'ngrok', 'cloudflared'] as const) {
+			expect(() =>
+				assertCompatibleStackTlsOptions({
+					services: [service],
+					env: NATIVE_HTTPS_ENV,
+				}),
+			).toThrow(
+				`Cannot enable native HTTPS (N8N_PROTOCOL=https with N8N_SSL_KEY and N8N_SSL_CERT) with HTTP-only service(s): ${service}`,
+			);
+		}
+
+		expect(() =>
+			assertCompatibleStackTlsOptions({
+				services: ['victoriaMetrics', 'cloudflared'],
+				env: NATIVE_HTTPS_ENV,
+			}),
+		).toThrow(/HTTP-only service\(s\): victoriaMetrics, cloudflared/);
+	});
+
+	test('allows load balancer and HTTP-only sidecars when N8N_PROTOCOL=https has no SSL key/cert or when N8N_PROTOCOL is unset', () => {
 		expect(() =>
 			assertCompatibleStackTlsOptions({
 				mains: 2,
 				pathPrefix: '/n8n/',
+				services: ['loadBalancer', 'victoriaMetrics', 'ngrok', 'cloudflared'],
 				env: { N8N_PROTOCOL: 'https' },
 			}),
 		).not.toThrow();
 		expect(() =>
 			assertCompatibleStackTlsOptions({
 				mains: 2,
+				services: ['loadBalancer', 'victoriaMetrics', 'ngrok', 'cloudflared'],
 				env: NATIVE_HTTPS_ENV,
 				unsetEnv: ['N8N_PROTOCOL'],
 			}),

@@ -534,6 +534,15 @@ async function createContainer(
 		customCertificatesHostDir && customCaCerts && customCaCerts.length > 0,
 	);
 	if (hasCustomCaCerts) {
+		const hiddenByCustomCaMount = filesToCopy.find(({ target }) => {
+			const file = posix.resolve('/', target);
+			return isAtOrBelow(file, CUSTOM_CERTIFICATES_CONTAINER_DIR);
+		});
+		if (hiddenByCustomCaMount) {
+			throw new Error(
+				`Container "${name}" cannot copy "${hiddenByCustomCaMount.target}": the bind mount at "${CUSTOM_CERTIFICATES_CONTAINER_DIR}" hides this path. Pass additional CA certificates via customCaCerts instead.`,
+			);
+		}
 		for (const mountPath of Object.keys(tmpfs ?? {})) {
 			const mount = posix.resolve('/', mountPath);
 			const resolvedMount = resolveRunAlias(mount);
@@ -822,6 +831,8 @@ export async function createN8NInstances(
 		startupDeadline,
 		image,
 		binaryDataHostDir,
+		customCertificatesHostDir,
+		customCaCerts,
 		user,
 		startupTimeoutMs,
 	};

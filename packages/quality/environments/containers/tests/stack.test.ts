@@ -9,6 +9,7 @@ import {
 } from 'testcontainers';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 
+import { createPrivateCa, CUSTOM_CERTIFICATES_CONTAINER_DIR } from '../helpers/tls-certs';
 import * as containerUtils from '../helpers/utils';
 import { ENGINE_SHARED_STORAGE_PATH } from '../services/engine';
 import { createN8NInstances } from '../services/n8n';
@@ -52,7 +53,7 @@ function startedContainer(name: string): StartedTestContainer {
 		getId: () => name,
 		getName: () => `/${name}`,
 		getHost: () => 'docker-host.test',
-		getMappedPort: (port: number) => (port === 80 ? 8080 : 5678),
+		getMappedPort: vi.fn((port: number) => (port === 80 ? 8080 : port)),
 		exec: vi.fn().mockImplementation(async (command: string[]) => ({
 			exitCode: 0,
 			output:
@@ -549,3 +550,113 @@ test('starts one engine container per role with split engine roles, and none whe
 	await createN8NInstances({ ...options, reuseEngine: true });
 	expect(engines()).toEqual([]);
 });
+
+test('mounts /opt/custom-certificates on engine containers in container engine mode', async () => {
+	const ca = createPrivateCa();
+	const customCertificatesHostDir = await mkdtemp(join(tmpdir(), 'n8n-engine-custom-ca-'));
+	const startupDeadline = new StartupDeadline(60_000);
+	onTestFinished(async () => {
+		startupDeadline.dispose();
+		ca.cleanup();
+		await rm(customCertificatesHostDir, { recursive: true, force: true });
+	});
+
+	await createN8NInstances({
+		mains: 1,
+		workers: 0,
+		projectName,
+		network: { getName: () => 'test-network' } as unknown as StartedNetwork,
+		serviceEnvironment: { DB_TYPE: 'postgresdb', N8N_ENGINE_DATABASE_URL: 'postgres://e/db' },
+		usePostgres: true,
+		engine: 'container',
+		splitEngineRoles: true,
+		engineAuthSecret: 'a'.repeat(32),
+		customCertificatesHostDir,
+		customCaCerts: [ca.caCertPem],
+		startupDeadline,
+	});
+
+	for (const name of [
+		main,
+		`${main}-engine`,
+		`${main}-engine-orchestrator`,
+		`${main}-engine-step-worker`,
+	]) {
+		const container = built.get(name);
+		expect(container?.bindMounts).toContainEqual({
+			source: join(customCertificatesHostDir, name),
+			target: CUSTOM_CERTIFICATES_CONTAINER_DIR,
+			mode: 'rw',
+		});
+		expect(container?.reuse).toBe(false);
+	}
+});
+
+test.each([
+	{
+		source: 'stackFiles',
+		extra: {
+			stackFiles: [{ target: `${CUSTOM_CERTIFICATES_CONTAINER_DIR}/extra.pem`, content: 'cert' }],
+		},
+	},
+	{
+		source: 'service filesToMount',
+		extra: {
+			filesToMount: [{ target: `${CUSTOM_CERTIFICATES_CONTAINER_DIR}/extra.pem`, content: 'cert' }],
+		},
+	},
+])(
+	'rejects $source targeting /opt/custom-certificates when customCaCerts bind mount is active',
+	async ({ extra }) => {
+		const ca = createPrivateCa();
+		const customCertificatesHostDir = await mkdtemp(join(tmpdir(), 'n8n-custom-ca-conflict-'));
+		const startupDeadline = new StartupDeadline(60_000);
+		onTestFinished(async () => {
+			startupDeadline.dispose();
+			ca.cleanup();
+			await rm(customCertificatesHostDir, { recursive: true, force: true });
+		});
+
+		await expect(
+			createN8NInstances({
+				mains: 1,
+				workers: 0,
+				projectName,
+				network: { getName: () => 'test-network' } as unknown as StartedNetwork,
+				serviceEnvironment: {},
+				usePostgres: false,
+				customCertificatesHostDir,
+				customCaCerts: [ca.caCertPem],
+				startupDeadline,
+				...extra,
+			}),
+		).rejects.toThrow(
+			`cannot copy "${CUSTOM_CERTIFICATES_CONTAINER_DIR}/extra.pem": the bind mount at "${CUSTOM_CERTIFICATES_CONTAINER_DIR}" hides this path`,
+		);
+		expect(built.size).toBe(0);
+	},
+);
+
+test.each(['proxy-n8n', 'n8n', 'custom-n8n-worker-1'])(
+	'keeps tlsProxy hostname %j isolated from n8n container discovery and replaceN8N',
+	async (hostname) => {
+		const startedStack = await startStack({ services: [], tlsProxy: { hostname } });
+		const tlsProxyContainerName = `${projectName}-tls-proxy-${hostname}`;
+		const tlsProxyContainer = started.get(tlsProxyContainerName)!;
+		const mainContainer = started.get(main)!;
+
+		expect(tlsProxyContainer).toBeDefined();
+		expect(startedStack.tlsProxy?.host).toBe(hostname);
+		expect(startedStack.mainUrls).toEqual(['http://localhost:5678']);
+		expect(startedStack.internalMainUrls).toEqual([`http://${main}:5678`]);
+		expect(startedStack.processUrls).toEqual([
+			{ role: 'main', name: main, url: 'http://localhost:5678' },
+		]);
+		expect(tlsProxyContainer.getMappedPort).toHaveBeenCalledWith(8443);
+		expect(tlsProxyContainer.getMappedPort).not.toHaveBeenCalledWith(5678);
+
+		await startedStack.replaceN8N({ image: 'n8nio/n8n:next' });
+		expect(mainContainer.stop).toHaveBeenCalledOnce();
+		expect(tlsProxyContainer.stop).not.toHaveBeenCalled();
+	},
+);
