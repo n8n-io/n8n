@@ -2,13 +2,33 @@ import type { StoryFn } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
 import { ref, watch } from 'vue';
 
-import N8nTabs from './Tabs.vue';
 import type { TabOptions } from '../../types/tabs';
+import N8nButton from '../N8nButton';
+import N8nTabs from './Tabs.vue';
 
 export default {
 	title: 'Core/Tabs',
 	component: N8nTabs,
-	argTypes: {},
+	argTypes: {
+		variant: {
+			control: 'select',
+			options: ['underline', 'filled'],
+		},
+		size: {
+			control: 'select',
+			options: ['small', 'medium', 'large'],
+		},
+		orientation: {
+			control: 'select',
+			options: ['horizontal', 'vertical'],
+		},
+		justified: {
+			control: 'boolean',
+		},
+		showBorder: {
+			control: 'boolean',
+		},
+	},
 	parameters: {
 		docs: {
 			description: {
@@ -19,48 +39,73 @@ export default {
 	},
 };
 
-const methods = {
-	onUpdateModelValue: action('update:modelValue'),
-};
+type DefaultTab = 'overview' | 'usage' | 'accessibility';
 
-const Template: StoryFn = (args, { argTypes }) => ({
-	setup: () => ({ args }),
-	props: Object.keys(argTypes),
-	components: {
-		N8nTabs,
+const defaultTabs: Array<TabOptions<DefaultTab>> = [
+	{ label: 'Overview', value: 'overview' },
+	{ label: 'Usage', value: 'usage' },
+	{ label: 'Accessibility', value: 'accessibility' },
+];
+
+export const Default: StoryFn = (args) => ({
+	components: { N8nTabs },
+	setup() {
+		const val = ref<DefaultTab>('overview');
+		return { args, val, options: defaultTabs };
 	},
-	template: `<n8n-tabs v-model="val" v-bind="args" @update:modelValue="onUpdateModelValue">
-		</n8n-tabs>`,
-	methods,
-	data() {
-		return {
-			val: '',
-		};
+	methods: {
+		onUpdateModelValue: action('update:modelValue'),
 	},
+	template: `
+		<n8n-tabs
+			v-model="val"
+			:options="options"
+			:variant="args.variant"
+			:size="args.size"
+			:orientation="args.orientation"
+			:justified="args.justified"
+			:show-border="args.showBorder"
+			@update:model-value="onUpdateModelValue"
+		>
+			<template #content="{ value }">
+				<p v-if="value === 'overview'" style="padding: var(--spacing--sm);">
+					Tabs let users switch between related views without leaving the page.
+					Each tab shows one view at a time.
+				</p>
+				<p v-else-if="value === 'usage'" style="padding: var(--spacing--sm);">
+					Use tabs for content at the same level of hierarchy.
+					Keep labels short, and do not use more tabs than fit in one row.
+				</p>
+				<p v-else style="padding: var(--spacing--sm);">
+					Use the arrow keys to move between tabs.
+					Press Enter or Space to select the focused tab.
+				</p>
+			</template>
+		</n8n-tabs>
+	`,
 });
-
-export const Default = Template.bind({});
 Default.args = {
-	modelValue: 'first',
-	options: [
-		{
-			label: 'First',
-			value: 'first',
-		},
-		{
-			label: 'Second',
-			value: 'second',
-		},
-		{
-			label: 'Github',
-			value: 'github',
-			href: 'https://github.com/',
-		},
-	],
+	variant: 'underline',
+	size: 'medium',
+	orientation: 'horizontal',
+	justified: false,
+	showBorder: false,
 };
 
 const playgroundItemCounts = [2, 3, 4, 5] as const;
 type PlaygroundItemCount = (typeof playgroundItemCounts)[number];
+
+type PlaygroundArgs = {
+	itemCount: PlaygroundItemCount;
+	size: 'small' | 'medium' | 'large';
+	variant: 'underline' | 'filled';
+	orientation: 'horizontal' | 'vertical';
+	justified: boolean;
+	showBorder: boolean;
+	options?: Array<TabOptions<string>>;
+	modelValue?: string;
+	defaultValue?: string;
+};
 
 const playgroundOptionsByCount: Record<PlaygroundItemCount, Array<TabOptions<string>>> = {
 	2: [
@@ -87,15 +132,7 @@ const playgroundOptionsByCount: Record<PlaygroundItemCount, Array<TabOptions<str
 	],
 };
 
-type PlaygroundArgs = {
-	itemCount: PlaygroundItemCount;
-	size: 'small' | 'medium';
-	variant: 'modern' | 'legacy';
-	options?: Array<TabOptions<string>>;
-	modelValue?: string;
-	justified?: boolean;
-};
-
+/** itemCount is a Figma-style variant: each value swaps in a hard-coded options list. */
 export const Playground: StoryFn<PlaygroundArgs> = (args) => ({
 	components: { N8nTabs },
 	setup() {
@@ -124,6 +161,9 @@ export const Playground: StoryFn<PlaygroundArgs> = (args) => ({
 			:options="playgroundOptionsByCount[args.itemCount]"
 			:size="args.size"
 			:variant="args.variant"
+			:orientation="args.orientation"
+			:justified="args.justified"
+			:show-border="args.showBorder"
 			@update:model-value="onUpdateModelValue"
 		/>
 	`,
@@ -131,7 +171,10 @@ export const Playground: StoryFn<PlaygroundArgs> = (args) => ({
 Playground.args = {
 	itemCount: 3,
 	size: 'medium',
-	variant: 'legacy',
+	variant: 'underline',
+	orientation: 'horizontal',
+	justified: false,
+	showBorder: false,
 };
 Playground.argTypes = {
 	itemCount: {
@@ -141,134 +184,294 @@ Playground.argTypes = {
 	},
 	options: { table: { disable: true } },
 	modelValue: { table: { disable: true } },
-	justified: { table: { disable: true } },
+	defaultValue: { table: { disable: true } },
 };
 
-const options: Array<TabOptions<string>> = [
-	{
-		label: 'First',
-		value: 'first',
+const sharedArgs = {
+	variant: 'underline',
+	size: 'medium',
+	orientation: 'horizontal',
+	justified: false,
+	showBorder: false,
+};
+
+const overflowTabs: Array<TabOptions<string>> = [
+	'Overview',
+	'Executions',
+	'Settings',
+	'Credentials',
+	'Variables',
+	'Templates',
+	'Members',
+	'Billing',
+	'Usage',
+	'Security',
+	'Logs',
+	'Integrations',
+	'Notifications',
+	'Advanced',
+].map((label) => ({ label, value: label.toLowerCase() }));
+
+export const Overflow: StoryFn = (args) => ({
+	components: { N8nTabs },
+	setup() {
+		const val = ref('overview');
+		return { args, val, options: overflowTabs };
 	},
-	{
-		label: 'Second',
-		value: 'second',
+	methods: {
+		onUpdateModelValue: action('update:modelValue'),
 	},
-	{
-		label: 'External Link',
-		value: 'external',
-		href: 'https://github.com/',
-	},
-	{
-		label: 'Danger',
-		value: 'danger',
-		variant: 'danger',
-		icon: 'triangle-alert',
-	},
-	{
-		label: 'Right Icon',
-		value: 'rightIcon',
-		icon: 'circle',
-		iconPosition: 'right',
-	},
-	{
-		value: 'iconOnly',
-		tooltip: 'Icon only tab',
-		icon: 'circle',
-	},
-	{
-		label: 'Notification',
-		value: 'notification',
-		notification: true,
-	},
-	{
-		label: 'Count',
-		value: 'count',
-		tag: '2',
-	},
-	{
-		label: 'Settings',
-		value: 'settings',
-		icon: 'cog',
-		align: 'right',
-	},
+	template: `
+		<div style="max-width: 480px;">
+			<n8n-tabs
+				v-model="val"
+				:options="options"
+				:variant="args.variant"
+				:size="args.size"
+				:orientation="args.orientation"
+				:justified="args.justified"
+				:show-border="args.showBorder"
+				@update:model-value="onUpdateModelValue"
+			>
+				<template #content="{ value }">
+					<p style="padding: var(--spacing--sm);">
+						This is the {{ options.find((option) => option.value === value)?.label }} tab.
+						The tab row is wider than its container, so use the arrow buttons to scroll.
+					</p>
+				</template>
+			</n8n-tabs>
+		</div>
+	`,
+});
+Overflow.args = { ...sharedArgs };
+
+type IconTab = 'home' | 'members' | 'settings';
+
+const iconTabs: Array<TabOptions<IconTab>> = [
+	{ label: 'Home', value: 'home', icon: 'house' },
+	{ label: 'Members', value: 'members', icon: 'users', notification: true },
+	{ label: 'Settings', value: 'settings', icon: 'settings' },
 ];
 
-export const Variants = Template.bind({});
-Variants.args = {
-	modelValue: 'first',
-	options,
-};
-
-export const Overflow: StoryFn = () => ({
+export const Icons: StoryFn = (args) => ({
 	components: { N8nTabs },
-	data() {
-		return { val: 'first', options };
+	setup() {
+		const val = ref<IconTab>('home');
+		return { args, val, options: iconTabs };
+	},
+	methods: {
+		onUpdateModelValue: action('update:modelValue'),
 	},
 	template: `
-		<div style="width: 40%; min-width: var(--spacing--xl); display: flex; flex-direction: column; gap: var(--spacing--xl);">
-			<n8n-tabs v-model="val" :options="options" />
-			<n8n-tabs v-model="val" size="small" :options="options" />
-			<n8n-tabs v-model="val" variant="modern" :options="options" />
-			<n8n-tabs v-model="val" variant="modern" size="small" :options="options" />
+		<n8n-tabs
+			v-model="val"
+			:options="options"
+			:variant="args.variant"
+			:size="args.size"
+			:orientation="args.orientation"
+			:justified="args.justified"
+			:show-border="args.showBorder"
+			@update:model-value="onUpdateModelValue"
+		>
+			<template #content="{ value }">
+				<p v-if="value === 'home'" style="padding: var(--spacing--sm);">
+					See a summary of recent activity in the project.
+				</p>
+				<p v-else-if="value === 'members'" style="padding: var(--spacing--sm);">
+					Add or remove the users who have access to the project.
+				</p>
+				<p v-else style="padding: var(--spacing--sm);">
+					Change the settings of the project.
+				</p>
+			</template>
+		</n8n-tabs>
+	`,
+});
+Icons.args = { ...sharedArgs };
+
+export const Justified: StoryFn = (args) => ({
+	components: { N8nTabs },
+	setup() {
+		const val = ref<DefaultTab>('overview');
+		return { args, val, options: defaultTabs };
+	},
+	methods: {
+		onUpdateModelValue: action('update:modelValue'),
+	},
+	template: `
+		<n8n-tabs
+			v-model="val"
+			:options="options"
+			:variant="args.variant"
+			:size="args.size"
+			:orientation="args.orientation"
+			:justified="args.justified"
+			:show-border="args.showBorder"
+			@update:model-value="onUpdateModelValue"
+		>
+			<template #content="{ value }">
+				<p v-if="value === 'overview'" style="padding: var(--spacing--sm);">
+					Justified tabs fill the full width of the container.
+					Each tab gets the same width.
+				</p>
+				<p v-else-if="value === 'usage'" style="padding: var(--spacing--sm);">
+					Use justified tabs when there are few tabs and the container is narrow.
+				</p>
+				<p v-else style="padding: var(--spacing--sm);">
+					Use the arrow keys to move between tabs.
+					Press Enter or Space to select the focused tab.
+				</p>
+			</template>
+		</n8n-tabs>
+	`,
+});
+Justified.args = { ...sharedArgs, justified: true };
+
+export const Vertical: StoryFn = (args) => ({
+	components: { N8nTabs },
+	setup() {
+		const val = ref<DefaultTab>('overview');
+		return { args, val, options: defaultTabs };
+	},
+	methods: {
+		onUpdateModelValue: action('update:modelValue'),
+	},
+	template: `
+		<n8n-tabs
+			v-model="val"
+			:options="options"
+			:variant="args.variant"
+			:size="args.size"
+			:orientation="args.orientation"
+			:justified="args.justified"
+			:show-border="args.showBorder"
+			@update:model-value="onUpdateModelValue"
+		>
+			<template #content="{ value }">
+				<p v-if="value === 'overview'" style="padding: var(--spacing--sm);">
+					Vertical tabs show the tab list in a column next to the content.
+				</p>
+				<p v-else-if="value === 'usage'" style="padding: var(--spacing--sm);">
+					Use vertical tabs for settings pages or when there are many tabs.
+				</p>
+				<p v-else style="padding: var(--spacing--sm);">
+					Use the Up and Down arrow keys to move between tabs.
+					Press Enter or Space to select the focused tab.
+				</p>
+			</template>
+		</n8n-tabs>
+	`,
+});
+Vertical.args = { ...sharedArgs, orientation: 'vertical' };
+
+export const ControlledUncontrolled: StoryFn = () => ({
+	components: { N8nButton, N8nTabs },
+	setup() {
+		const value = ref<DefaultTab>('overview');
+		return { value, options: defaultTabs };
+	},
+	template: `
+		<div style="display: flex; flex-direction: column; gap: var(--spacing--xl);">
+			<section style="display: flex; flex-direction: column; gap: var(--spacing--sm);">
+				<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
+					Controlled
+				</h3>
+				<n8n-tabs v-model="value" :options="options" />
+				<div style="display: flex; gap: var(--spacing--2xs); flex-wrap: wrap;">
+					<n8n-button
+						v-for="option in options"
+						:key="option.value"
+						size="small"
+						variant="outline"
+						@click="value = option.value"
+					>
+						{{ option.label }}
+					</n8n-button>
+				</div>
+			</section>
+			<section style="display: flex; flex-direction: column; gap: var(--spacing--sm);">
+				<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
+					Uncontrolled
+				</h3>
+				<n8n-tabs default-value="overview" :options="options" />
+			</section>
 		</div>
 	`,
 });
+ControlledUncontrolled.storyName = 'Controlled/Uncontrolled';
 
-export const OversizedTab: StoryFn = () => ({
+const variants = ['underline', 'filled'] as const;
+const sizes = ['small', 'medium', 'large'] as const;
+const orientations = ['horizontal', 'vertical'] as const;
+
+/** Shows each variant and size together, with and without the container border. */
+export const VariantsAndSizes: StoryFn = () => ({
 	components: { N8nTabs },
-	data() {
-		return {
-			val: 'wide',
-			options: [
-				{
-					value: 'wide',
-					label:
-						'A very long tab label that is wider than its container and needs several scroll steps to read',
-					tag: '2',
-				},
-			],
-		};
+	setup() {
+		const value = ref<DefaultTab>('overview');
+		return { value, options: defaultTabs, variants, sizes };
 	},
 	template: `
-		<div style="width: 40%;">
-			<n8n-tabs v-model="val" :options="options" />
+		<div style="display: grid; grid-template-columns: repeat(2, max-content); gap: var(--spacing--lg) var(--spacing--2xl);">
+			<template v-for="variant in variants" :key="variant">
+				<template v-for="size in sizes" :key="variant + size">
+					<section v-for="showBorder in [false, true]" :key="variant + size + showBorder">
+						<p style="margin: 0 0 var(--spacing--2xs); font-size: var(--font-size--2xs); color: var(--text-color--subtle);">
+							{{ variant }} / {{ size }} / show-border: {{ showBorder }}
+						</p>
+						<n8n-tabs v-model="value" :options="options" :variant="variant" :size="size" :show-border="showBorder" />
+					</section>
+				</template>
+			</template>
 		</div>
 	`,
 });
+VariantsAndSizes.storyName = 'Variants and sizes';
 
-export const Justified: StoryFn = () => ({
+/** Shows each orientation with each variant, with and without the container border. */
+export const OrientationAndBorder: StoryFn = () => ({
 	components: { N8nTabs },
-	data() {
-		return {
-			val: 'first',
-			options: [
-				{ value: 'first', label: 'A long first tab label', notification: true },
-				{ value: 'second', label: 'Second tab' },
-				{ value: 'third', label: 'A long third tab label' },
-			],
-		};
+	setup() {
+		const value = ref<DefaultTab>('overview');
+		return { value, options: defaultTabs, variants, orientations };
 	},
 	template: `
-		<div style="width: 40%;">
-			<n8n-tabs v-model="val" justified :options="options" />
+		<div style="display: grid; grid-template-columns: repeat(4, max-content); gap: var(--spacing--lg) var(--spacing--2xl); align-items: start;">
+			<template v-for="orientation in orientations" :key="orientation">
+				<template v-for="variant in variants" :key="orientation + variant">
+					<section v-for="showBorder in [false, true]" :key="orientation + variant + showBorder">
+						<p style="margin: 0 0 var(--spacing--2xs); font-size: var(--font-size--2xs); color: var(--text-color--subtle);">
+							{{ orientation }} / {{ variant }} / show-border: {{ showBorder }}
+						</p>
+						<n8n-tabs v-model="value" :options="options" :variant="variant" :orientation="orientation" :show-border="showBorder" />
+					</section>
+				</template>
+			</template>
 		</div>
 	`,
 });
+OrientationAndBorder.storyName = 'Orientation and border';
 
-export const Sizes: StoryFn = () => ({
+/**
+ * The parent rejects every change, so focus can move to an inactive tab.
+ * Use the arrow keys to see the focus border on the inactive tab.
+ */
+export const FocusOnInactiveTab: StoryFn = () => ({
 	components: { N8nTabs },
-	data() {
-		return {
-			val: 'first',
-			options,
-		};
+	setup() {
+		return { options: defaultTabs, orientations };
 	},
 	template: `
-		<div style="display: flex; flex-direction: column; gap: 24px;">
-			<n8n-tabs v-model="val" size="medium" :options="options" />
-			<n8n-tabs v-model="val" size="small" :options="options" />
-			<n8n-tabs v-model="val" variant="modern" size="medium" :options="options" />
-			<n8n-tabs v-model="val" variant="modern" size="small" :options="options" />
+		<div style="display: flex; gap: var(--spacing--2xl); align-items: start;">
+			<n8n-tabs
+				v-for="orientation in orientations"
+				:key="orientation"
+				model-value="overview"
+				:options="options"
+				:orientation="orientation"
+				show-border
+			/>
 		</div>
 	`,
 });
+FocusOnInactiveTab.storyName = 'Focus on inactive tab';

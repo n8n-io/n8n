@@ -1,12 +1,14 @@
 import { describe, test, expect } from 'vitest';
+import { toArtifactTurns } from '../agentTreeArtifactTurns';
 import { ref, nextTick, watchEffect } from 'vue';
 import type {
 	InstanceAiMessage,
 	InstanceAiAgentNode,
 	InstanceAiToolCallState,
 } from '@n8n/api-types';
-import { useResourceRegistry } from '../useResourceRegistry';
-import type { ResourceEntry, TransientWorkflowArtifactReference } from '../useResourceRegistry';
+import { turnHasArtifact, useResourceRegistry } from '../useResourceRegistry';
+import type { ArtifactTurn } from '../artifactTurns';
+import type { ResourceEntry } from '../useResourceRegistry';
 
 // ---------------------------------------------------------------------------
 // Factories
@@ -53,8 +55,9 @@ function setup(
 	pendingWorkflowAttachment?: () =>
 		| { type: 'workflow'; id: string; name?: string; executionId?: string }
 		| undefined,
-	transientWorkflowReferences?: () => readonly TransientWorkflowArtifactReference[],
 	agentBuilderTargets?: () => Array<{ agentId: string; projectId: string; name?: string }>,
+	appTargets?: () => Array<{ appId: string; projectId: string; name?: string }>,
+	mcpServerTarget?: () => { serverId: string; projectId: string; name?: string } | undefined,
 ) {
 	const messages = ref<InstanceAiMessage[]>([]);
 	const {
@@ -63,16 +66,15 @@ function setup(
 		linkableResourceNameIndex,
 		producedArtifactOrigins,
 		seedArtifactOrigins,
-	} = useResourceRegistry(
-		() => messages.value,
+	} = useResourceRegistry(() => toArtifactTurns(messages.value), {
 		workflowNameLookup,
-		undefined,
 		agentBuilderTarget,
 		pendingAgentTarget,
 		pendingWorkflowAttachment,
-		transientWorkflowReferences,
 		agentBuilderTargets,
-	);
+		appTargets,
+		mcpServerTarget,
+	});
 	return {
 		messages,
 		producedArtifacts,
@@ -88,6 +90,29 @@ function setup(
 // ---------------------------------------------------------------------------
 
 describe('useResourceRegistry', () => {
+	test('registers an App linked in thread metadata as a preview artifact', async () => {
+		const appTargets = ref([
+			{ appId: '019a4012-272c-7313-91af-5c94a3d819a9', projectId: 'project-1', name: 'Portal' },
+		]);
+		const { producedArtifacts, linkableResourceNameIndex } = setup(
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			() => appTargets.value,
+		);
+		await nextTick();
+
+		expect(producedArtifacts.get(appTargets.value[0].appId)).toEqual({
+			type: 'app',
+			id: appTargets.value[0].appId,
+			name: 'Portal',
+			projectId: 'project-1',
+		});
+		expect(linkableResourceNameIndex.has('portal')).toBe(false);
+	});
+
 	describe('producedArtifacts — workflow registration', () => {
 		test('registers workflow with workflowName from result', async () => {
 			const { messages, producedArtifacts, resourceNameIndex, linkableResourceNameIndex } = setup();
@@ -248,6 +273,127 @@ describe('useResourceRegistry', () => {
 			expect(resourceNameIndex.get('existing workflow')?.id).toBe('wf-existing');
 		});
 
+		test('registers a get_workflow_as_code read under the workflow name', async () => {
+			const { messages, producedArtifacts, linkableResourceNameIndex } = setup();
+
+			messages.value = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolName: 'get_workflow_as_code',
+								args: { workflowId: '234' },
+								result: {
+									workflowId: '234',
+									name: 'Add labels to Github PRs',
+									nodeCount: 1,
+									nodes: [{ name: 'Schedule Trigger', line: 3 }],
+									filePath: '/workspace/workflows/234.ts',
+									status: 'written',
+								},
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(producedArtifacts.get('234')).toEqual(
+				expect.objectContaining({ type: 'workflow', id: '234', name: 'Add labels to Github PRs' }),
+			);
+			expect(linkableResourceNameIndex.get('add labels to github prs')?.id).toBe('234');
+			expect(linkableResourceNameIndex.has('untitled')).toBe(false);
+		});
+
+		test('keeps the workflow name when a versioned get_workflow read returns a version label', async () => {
+			const { messages, producedArtifacts, linkableResourceNameIndex } = setup();
+
+			messages.value = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolName: 'get_workflow_as_code',
+								args: { workflowId: '234' },
+								result: { workflowId: '234', name: 'Add labels to Github PRs', nodes: [] },
+							}),
+							makeToolCall({
+								toolCallId: 'tc-2',
+								toolName: 'get_workflow',
+								args: { workflowId: '234', versionId: 'v-1' },
+								result: {
+									workflowId: '234',
+									versionId: 'v-1',
+									name: 'Before refactor',
+									nodes: [],
+									connections: {},
+								},
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(producedArtifacts.get('234')?.name).toBe('Add labels to Github PRs');
+			expect(linkableResourceNameIndex.has('before refactor')).toBe(false);
+		});
+
+		test('registers a large get_workflow read that returns a structure summary', async () => {
+			const { messages, producedArtifacts, linkableResourceNameIndex } = setup();
+
+			messages.value = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolName: 'get_workflow',
+								args: { workflowId: '234' },
+								result: {
+									id: '234',
+									name: 'Add labels to Github PRs',
+									nodeCount: 40,
+									structure: 'Schedule Trigger → GitHub → If Community',
+									note: 'Node parameters omitted to keep context small.',
+								},
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(producedArtifacts.get('234')).toEqual(
+				expect.objectContaining({ type: 'workflow', id: '234', name: 'Add labels to Github PRs' }),
+			);
+			expect(linkableResourceNameIndex.get('add labels to github prs')?.id).toBe('234');
+		});
+
+		test.each([
+			{
+				toolName: 'get_workflow',
+				result: { workflowId: 'wf-missing', found: false, error: 'Not found' },
+			},
+			{
+				toolName: 'get_workflow_as_code',
+				result: { workflowId: 'wf-missing', name: '', code: '', error: 'Not found' },
+			},
+		])('does not register a failed $toolName read', async ({ toolName, result }) => {
+			const { messages, producedArtifacts, linkableResourceNameIndex } = setup();
+
+			messages.value = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [makeToolCall({ toolName, args: { workflowId: 'wf-missing' }, result })],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(producedArtifacts.has('wf-missing')).toBe(false);
+			expect(linkableResourceNameIndex.size).toBe(0);
+		});
+
 		test('does not collide when multiple workflows have no name', async () => {
 			const { messages, producedArtifacts } = setup();
 
@@ -336,30 +482,6 @@ describe('useResourceRegistry', () => {
 			});
 		});
 
-		test('keeps transient workflow references produced but not linkable', async () => {
-			const transient = ref<TransientWorkflowArtifactReference[]>([
-				{
-					referenceId: 'draft-1',
-					workflowId: 'wf-1',
-					workflowName: 'Orders',
-				},
-			]);
-			const { producedArtifacts, linkableResourceNameIndex } = setup(
-				() => 'Canonical Orders',
-				undefined,
-				undefined,
-				undefined,
-				() => transient.value,
-			);
-			await nextTick();
-
-			expect(producedArtifacts.get('wf-1')?.name).toBe('Canonical Orders');
-			expect(linkableResourceNameIndex.has('canonical orders')).toBe(false);
-
-			transient.value = [];
-			await nextTick();
-			expect(producedArtifacts.has('wf-1')).toBe(false);
-		});
 		test('keeps a pending new-agent attachment produced but not linkable', async () => {
 			const { messages, producedArtifacts, linkableResourceNameIndex } = setup();
 
@@ -441,132 +563,6 @@ describe('useResourceRegistry', () => {
 
 			expect(producedArtifacts.get('wf-blank')?.name).toBe('Untitled');
 			expect(linkableResourceNameIndex.get('untitled')?.id).toBe('wf-blank');
-		});
-	});
-
-	describe('producedArtifacts — targetResource registration', () => {
-		test('registers a builder sub-agent targetResource as a produced workflow', async () => {
-			const { messages, producedArtifacts } = setup();
-
-			messages.value = [
-				makeMessage({
-					agentTree: makeAgentNode({
-						children: [
-							makeAgentNode({
-								agentId: 'agent-builder-1',
-								role: 'workflow-builder',
-								kind: 'builder',
-								status: 'active',
-								targetResource: { type: 'workflow', id: 'wf-edit', name: 'Existing WF' },
-							}),
-						],
-					}),
-				}),
-			];
-			await nextTick();
-
-			expect(producedArtifacts.get('wf-edit')).toEqual(
-				expect.objectContaining({ type: 'workflow', id: 'wf-edit', name: 'Existing WF' }),
-			);
-		});
-
-		test('ignores targetResource without an id (create flow)', async () => {
-			const { messages, producedArtifacts } = setup();
-
-			messages.value = [
-				makeMessage({
-					agentTree: makeAgentNode({
-						children: [
-							makeAgentNode({
-								agentId: 'agent-builder-1',
-								role: 'workflow-builder',
-								kind: 'builder',
-								status: 'active',
-								targetResource: { type: 'workflow' },
-							}),
-						],
-					}),
-				}),
-			];
-			await nextTick();
-
-			expect(producedArtifacts.size).toBe(0);
-		});
-
-		test('ignores credential targetResource (not surfaced in the artifacts panel)', async () => {
-			const { messages, producedArtifacts } = setup();
-
-			messages.value = [
-				makeMessage({
-					agentTree: makeAgentNode({
-						children: [
-							makeAgentNode({
-								agentId: 'agent-cred-1',
-								role: 'credential-setup',
-								kind: 'builder',
-								status: 'active',
-								targetResource: { type: 'credential', id: 'cred-1' },
-							}),
-						],
-					}),
-				}),
-			];
-			await nextTick();
-
-			expect(producedArtifacts.size).toBe(0);
-		});
-
-		test('falls back to Untitled when targetResource has no name', async () => {
-			const { messages, producedArtifacts } = setup();
-
-			messages.value = [
-				makeMessage({
-					agentTree: makeAgentNode({
-						children: [
-							makeAgentNode({
-								agentId: 'agent-builder-1',
-								role: 'workflow-builder',
-								kind: 'builder',
-								status: 'active',
-								targetResource: { type: 'workflow', id: 'wf-edit' },
-							}),
-						],
-					}),
-				}),
-			];
-			await nextTick();
-
-			expect(producedArtifacts.get('wf-edit')?.name).toBe('Untitled');
-		});
-
-		test('later build-workflow result overwrites the placeholder name', async () => {
-			const { messages, producedArtifacts } = setup();
-
-			messages.value = [
-				makeMessage({
-					agentTree: makeAgentNode({
-						children: [
-							makeAgentNode({
-								agentId: 'agent-builder-1',
-								role: 'workflow-builder',
-								kind: 'builder',
-								status: 'completed',
-								targetResource: { type: 'workflow', id: 'wf-edit' },
-								toolCalls: [
-									makeToolCall({
-										toolName: 'submit-workflow',
-										result: { workflowId: 'wf-edit', workflowName: 'Renamed' },
-									}),
-								],
-							}),
-						],
-					}),
-				}),
-			];
-			await nextTick();
-
-			expect(producedArtifacts.size).toBe(1);
-			expect(producedArtifacts.get('wf-edit')?.name).toBe('Renamed');
 		});
 	});
 
@@ -668,56 +664,6 @@ describe('useResourceRegistry', () => {
 	});
 
 	describe('producedArtifacts — agent registration', () => {
-		test('registers an agent from a targetResource on the agent tree', async () => {
-			const { messages, producedArtifacts, resourceNameIndex, linkableResourceNameIndex } = setup();
-
-			messages.value = [
-				makeMessage({
-					agentTree: makeAgentNode({
-						targetResource: {
-							type: 'agent',
-							id: 'agent-1',
-							name: 'SEO Auditor',
-							projectId: 'project-1',
-						},
-					}),
-				}),
-			];
-			await nextTick();
-
-			expect(producedArtifacts.get('agent-1')).toEqual({
-				type: 'agent',
-				id: 'agent-1',
-				name: 'SEO Auditor',
-				projectId: 'project-1',
-			});
-			expect(resourceNameIndex.get('seo auditor')?.id).toBe('agent-1');
-			expect(linkableResourceNameIndex.get('seo auditor')?.id).toBe('agent-1');
-		});
-
-		test('hydrates projectId from the persisted agent-builder target', async () => {
-			const { messages, producedArtifacts } = setup(undefined, () => ({
-				agentId: 'agent-1',
-				projectId: 'project-1',
-			}));
-
-			messages.value = [
-				makeMessage({
-					agentTree: makeAgentNode({
-						targetResource: { type: 'agent', id: 'agent-1', name: 'Legacy Agent' },
-					}),
-				}),
-			];
-			await nextTick();
-
-			expect(producedArtifacts.get('agent-1')).toEqual({
-				type: 'agent',
-				id: 'agent-1',
-				name: 'Legacy Agent',
-				projectId: 'project-1',
-			});
-		});
-
 		test('registers an agent with agentName from a build-agent tool result', async () => {
 			const { messages, producedArtifacts, resourceNameIndex } = setup();
 
@@ -829,7 +775,6 @@ describe('useResourceRegistry', () => {
 				undefined,
 				undefined,
 				undefined,
-				undefined,
 				() => [{ agentId: 'agent-1', projectId: 'project-1' }],
 			);
 
@@ -854,109 +799,6 @@ describe('useResourceRegistry', () => {
 			await nextTick();
 
 			expect(producedArtifacts.has('agent-1')).toBe(false);
-		});
-
-		test('registers an Agent at spawn while the builder is creating it', async () => {
-			const { messages, producedArtifacts } = setup();
-
-			messages.value = [
-				makeMessage({
-					agentTree: makeAgentNode({
-						children: [
-							makeAgentNode({
-								agentId: 'agent-builder:agent-1',
-								activity: 'creating',
-								status: 'active',
-								targetResource: { type: 'agent', id: 'agent-1', name: 'Support Bot' },
-							}),
-						],
-						toolCalls: [
-							makeToolCall({
-								toolName: 'agent_builder_build_agent',
-								isLoading: true,
-							}),
-						],
-					}),
-				}),
-			];
-			await nextTick();
-
-			expect(producedArtifacts.get('agent-1')).toMatchObject({
-				type: 'agent',
-				id: 'agent-1',
-				name: 'Support Bot',
-			});
-		});
-
-		test('registers an Agent at spawn while the builder is editing it', async () => {
-			const { messages, producedArtifacts } = setup();
-
-			messages.value = [
-				makeMessage({
-					agentTree: makeAgentNode({
-						children: [
-							makeAgentNode({
-								agentId: 'agent-builder:agent-1',
-								activity: 'editing',
-								status: 'active',
-								targetResource: { type: 'agent', id: 'agent-1', name: 'Support Bot' },
-							}),
-						],
-						toolCalls: [
-							makeToolCall({
-								toolName: 'agent_builder_build_agent',
-								isLoading: true,
-							}),
-						],
-					}),
-				}),
-			];
-			await nextTick();
-
-			expect(producedArtifacts.get('agent-1')).toMatchObject({
-				type: 'agent',
-				id: 'agent-1',
-				name: 'Support Bot',
-			});
-		});
-
-		test('keeps a spawn-registered Agent when the build settles with no change', async () => {
-			const { messages, producedArtifacts } = setup();
-
-			messages.value = [
-				makeMessage({
-					agentTree: makeAgentNode({
-						children: [
-							makeAgentNode({
-								agentId: 'agent-builder:agent-1',
-								activity: 'creating',
-								status: 'active',
-								targetResource: { type: 'agent', id: 'agent-1', name: 'Support Bot' },
-							}),
-						],
-						toolCalls: [
-							makeToolCall({
-								toolName: 'agent_builder_build_agent',
-								isLoading: true,
-							}),
-						],
-					}),
-				}),
-			];
-			await nextTick();
-
-			expect(producedArtifacts.has('agent-1')).toBe(true);
-
-			const buildAgentCall = messages.value[0].agentTree!.toolCalls[0];
-			buildAgentCall.isLoading = false;
-			buildAgentCall.result = { ok: true, agentId: 'agent-1', agentChange: 'none' };
-			await nextTick();
-
-			expect(producedArtifacts.get('agent-1')).toMatchObject({
-				type: 'agent',
-				id: 'agent-1',
-				name: 'Support Bot',
-			});
 		});
 
 		test('keeps a pending Agent unconfirmed until a build changes it', async () => {
@@ -1013,7 +855,6 @@ describe('useResourceRegistry', () => {
 			const { messages, producedArtifacts } = setup(
 				undefined,
 				() => ({ agentId: 'agent-2', projectId: 'project-1', name: 'Second Agent' }),
-				undefined,
 				undefined,
 				undefined,
 				() => [
@@ -1208,14 +1049,14 @@ describe('useResourceRegistry', () => {
 						toolCalls: [
 							makeToolCall({
 								toolCallId: 'tc-get',
-								toolName: 'apps',
-								args: { action: 'get', appId: 'app-2' },
+								toolName: 'get_app',
+								args: { appId: 'app-2' },
 								result: { app: { ...app, id: 'app-2' } },
 							}),
 							makeToolCall({
 								toolCallId: 'tc-commit',
-								toolName: 'apps',
-								args: { action: 'commit', appId: 'app-1', label: 'Add list' },
+								toolName: 'commit_app',
+								args: { appId: 'app-1', label: 'Add list' },
 								result: { app, versionId: 'v1', buildStatus: 'succeeded' },
 							}),
 						],
@@ -1226,6 +1067,40 @@ describe('useResourceRegistry', () => {
 
 			expect(producedArtifacts.get('app-1')).toEqual({ type: 'app', ...app });
 			expect(producedArtifacts.has('app-2')).toBe(false);
+		});
+
+		test('keeps the latest app name from a tool result over thread metadata', async () => {
+			const appTargets = ref([{ appId: 'app-1', projectId: 'project-1', name: 'Old name' }]);
+			const { messages, producedArtifacts, resourceNameIndex, linkableResourceNameIndex } = setup(
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				() => appTargets.value,
+			);
+			messages.value = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolName: 'commit_app',
+								args: { appId: 'app-1' },
+								result: {
+									app: { id: 'app-1', name: 'New name', projectId: 'project-1' },
+									versionId: 'v1',
+								},
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(producedArtifacts.get('app-1')?.name).toBe('New name');
+			expect(resourceNameIndex.get('new name')?.id).toBe('app-1');
+			expect(linkableResourceNameIndex.get('new name')?.id).toBe('app-1');
+			expect(resourceNameIndex.has('old name')).toBe(false);
 		});
 	});
 
@@ -1330,6 +1205,287 @@ describe('useResourceRegistry', () => {
 			await nextTick();
 
 			expect(producedArtifacts.size).toBe(0);
+		});
+	});
+
+	describe('producedArtifacts — custom MCP server registration', () => {
+		function untrusted(result: Record<string, unknown>) {
+			return {
+				type: 'content',
+				value: [
+					{
+						type: 'text',
+						text: `<untrusted_data source="tool:custom-mcp-servers">\n${JSON.stringify(result)}\n</untrusted_data>`,
+					},
+				],
+			};
+		}
+
+		test('registers a custom MCP server linked in thread metadata as a linkable preview artifact', async () => {
+			const target = ref({ serverId: 'srv-1', projectId: 'project-1', name: 'Marketing tools' });
+			const { producedArtifacts, linkableResourceNameIndex } = setup(
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				() => target.value,
+			);
+			await nextTick();
+
+			expect(producedArtifacts.get('srv-1')).toEqual({
+				type: 'mcp-server',
+				id: 'srv-1',
+				name: 'Marketing tools',
+				projectId: 'project-1',
+			});
+			expect(linkableResourceNameIndex.get('marketing tools')?.id).toBe('srv-1');
+		});
+
+		test('registers created and mutated servers, indexes listed servers, and ignores reads/denials', async () => {
+			const { messages, producedArtifacts, resourceNameIndex, linkableResourceNameIndex } = setup();
+			const server = { id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' };
+
+			messages.value = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolCallId: 'tc-list',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'list' },
+								result: untrusted({
+									servers: [
+										server,
+										{ id: 'srv-2', name: 'Read only server', projectId: 'project-1' },
+									],
+								}),
+							}),
+							makeToolCall({
+								toolCallId: 'tc-denied',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'update', serverId: 'srv-2', name: 'Denied' },
+								result: untrusted({ success: false, denied: true }),
+							}),
+							makeToolCall({
+								toolCallId: 'tc-create',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'create', name: 'Support tools', projectId: 'project-2' },
+								result: untrusted({
+									success: true,
+									server: { id: 'srv-3', name: 'Support tools', projectId: 'project-2' },
+								}),
+							}),
+							makeToolCall({
+								toolCallId: 'tc-add',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'add-tools', serverId: 'srv-1', workflowIds: ['wf-1'] },
+								result: untrusted({ success: true, serverMutated: true, server, tools: [] }),
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(resourceNameIndex.get('read only server')?.id).toBe('srv-2');
+			expect(producedArtifacts.has('srv-2')).toBe(false);
+			expect(producedArtifacts.get('srv-3')).toEqual({
+				type: 'mcp-server',
+				id: 'srv-3',
+				name: 'Support tools',
+				projectId: 'project-2',
+			});
+			expect(linkableResourceNameIndex.get('support tools')?.id).toBe('srv-3');
+			expect(producedArtifacts.get('srv-1')).toEqual({
+				type: 'mcp-server',
+				id: 'srv-1',
+				name: 'Marketing tools',
+				projectId: 'project-1',
+			});
+		});
+
+		test('removes a deleted server from the registry and does not re-add it from thread metadata', async () => {
+			const target = ref({ serverId: 'srv-1', projectId: 'project-1', name: 'Marketing tools' });
+			const { messages, producedArtifacts, resourceNameIndex, linkableResourceNameIndex } = setup(
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				() => target.value,
+			);
+
+			messages.value = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolCallId: 'tc-create',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'create', name: 'Support tools', projectId: 'project-2' },
+								result: untrusted({
+									success: true,
+									server: { id: 'srv-2', name: 'Support tools', projectId: 'project-2' },
+								}),
+							}),
+							makeToolCall({
+								toolCallId: 'tc-delete-target',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'delete', serverId: 'srv-1' },
+								result: untrusted({ success: true, serverMutated: true, serverId: 'srv-1' }),
+							}),
+							makeToolCall({
+								toolCallId: 'tc-delete-created',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'delete', serverId: 'srv-2' },
+								result: untrusted({ success: true, serverMutated: true, serverId: 'srv-2' }),
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(producedArtifacts.has('srv-1')).toBe(false);
+			expect(producedArtifacts.has('srv-2')).toBe(false);
+			expect(resourceNameIndex.has('marketing tools')).toBe(false);
+			expect(resourceNameIndex.has('support tools')).toBe(false);
+			expect(linkableResourceNameIndex.has('marketing tools')).toBe(false);
+			expect(linkableResourceNameIndex.has('support tools')).toBe(false);
+		});
+
+		test('prefers the latest name from an update tool call over thread metadata', async () => {
+			const target = ref({ serverId: 'srv-1', projectId: 'project-1', name: 'Old name' });
+			const { messages, producedArtifacts, linkableResourceNameIndex } = setup(
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				() => target.value,
+			);
+
+			messages.value = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolCallId: 'tc-update',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'update', serverId: 'srv-1', name: 'Revenue tools' },
+								result: untrusted({
+									success: true,
+									serverMutated: true,
+									server: { id: 'srv-1', name: 'Revenue tools', projectId: 'project-1' },
+								}),
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(producedArtifacts.get('srv-1')?.name).toBe('Revenue tools');
+			expect(linkableResourceNameIndex.get('revenue tools')?.id).toBe('srv-1');
+		});
+
+		test('registers name and projectId from tool-mutation server summary without a prior lookup', async () => {
+			const { messages, producedArtifacts, linkableResourceNameIndex } = setup();
+
+			messages.value = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolCallId: 'tc-add',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'add-tools', serverId: 'srv-1', workflowIds: ['wf-1'] },
+								result: untrusted({
+									success: true,
+									serverMutated: true,
+									server: { id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' },
+									tools: [],
+								}),
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(producedArtifacts.get('srv-1')).toEqual({
+				type: 'mcp-server',
+				id: 'srv-1',
+				name: 'Marketing tools',
+				projectId: 'project-1',
+			});
+			expect(linkableResourceNameIndex.get('marketing tools')?.id).toBe('srv-1');
+		});
+
+		test('shows the new name after a rename that follows a lookup of the old name', async () => {
+			const target = ref({ serverId: 'srv-1', projectId: 'project-1', name: 'Marketing tools' });
+			const { messages, producedArtifacts, resourceNameIndex } = setup(
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				() => target.value,
+			);
+			const oldServer = { id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' };
+			const newServer = { ...oldServer, name: 'Sales tools' };
+			const getCall = makeToolCall({
+				toolCallId: 'tc-get',
+				toolName: 'custom-mcp-servers',
+				args: { action: 'get', serverId: 'srv-1' },
+				result: untrusted({ server: oldServer, tools: [] }),
+			});
+			messages.value = [makeMessage({ agentTree: makeAgentNode({ toolCalls: [getCall] }) })];
+			await nextTick();
+			expect(producedArtifacts.get('srv-1')?.name).toBe('Marketing tools');
+
+			const renameCall = makeToolCall({
+				toolCallId: 'tc-rename',
+				toolName: 'custom-mcp-servers',
+				args: { action: 'update', serverId: 'srv-1', name: 'Sales tools' },
+				result: untrusted({ success: true, serverMutated: true, server: newServer }),
+			});
+			messages.value = [
+				makeMessage({ agentTree: makeAgentNode({ toolCalls: [getCall, renameCall] }) }),
+			];
+			await nextTick();
+			expect(producedArtifacts.get('srv-1')?.name).toBe('Sales tools');
+
+			messages.value = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							getCall,
+							renameCall,
+							makeToolCall({
+								toolCallId: 'tc-remove',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'remove-tool', serverId: 'srv-1', toolId: 't-1' },
+								result: untrusted({
+									success: true,
+									serverMutated: true,
+									server: newServer,
+									toolId: 't-1',
+								}),
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(producedArtifacts.get('srv-1')?.name).toBe('Sales tools');
+			expect(resourceNameIndex.get('marketing tools')?.name).toBe('Marketing tools');
 		});
 	});
 
@@ -1597,6 +1753,48 @@ describe('useResourceRegistry', () => {
 		);
 	});
 
+	describe('batch data table changes', () => {
+		const table = (id: string, name: string) => ({ id, name, projectId: 'proj-1' });
+
+		test('registers each changed table as a built artifact and skips deleted tables', async () => {
+			const { messages, producedArtifacts, linkableResourceNameIndex, producedArtifactOrigins } =
+				setup();
+
+			messages.value = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolName: 'change_data_tables',
+								args: { changes: [] },
+								result: {
+									success: false,
+									applied: [
+										{ index: 0, action: 'create', table: table('dt-a', 'Leads'), result: {} },
+										{ index: 1, action: 'insert-rows', table: table('dt-b', 'Orders'), result: {} },
+										{ index: 2, action: 'add-column', table: table('dt-c', 'Old'), result: {} },
+										{ index: 3, action: 'delete', table: table('dt-c', 'Old'), result: {} },
+									],
+									failed: { index: 4, action: 'update-rows', error: 'Bad filter' },
+									skipped: [5],
+								},
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect([...producedArtifacts.keys()]).toEqual(['dt-a', 'dt-b']);
+			expect(producedArtifacts.get('dt-b')).toEqual({
+				type: 'data-table',
+				...table('dt-b', 'Orders'),
+			});
+			expect(linkableResourceNameIndex.get('leads')?.id).toBe('dt-a');
+			expect(producedArtifactOrigins.get('dt-a')).toBe('built');
+		});
+	});
+
 	describe('in-place reactivity contract', () => {
 		function setupWithArtifact() {
 			const result = setup();
@@ -1710,11 +1908,9 @@ describe('useResourceRegistry', () => {
 		test('field-level changes notify field readers, and removed fields are swept', async () => {
 			const messages = ref<InstanceAiMessage[]>([]);
 			const archived = ref<ReadonlySet<string>>(new Set());
-			const { producedArtifacts } = useResourceRegistry(
-				() => messages.value,
-				undefined,
-				() => archived.value,
-			);
+			const { producedArtifacts } = useResourceRegistry(() => toArtifactTurns(messages.value), {
+				archivedWorkflowIds: () => archived.value,
+			});
 			messages.value = [
 				makeMessage({
 					agentTree: makeAgentNode({
@@ -1771,17 +1967,19 @@ describe('useResourceRegistry', () => {
 			});
 
 		test('records how each artifact entered: built, attached, or mentioned', async () => {
-			const transient = ref<TransientWorkflowArtifactReference[]>([
-				{ referenceId: 'ref-1', workflowId: 'wf-mentioned', workflowName: 'Leads' },
-			]);
-			const { messages, producedArtifactOrigins } = setup(
+			const { messages, producedArtifactOrigins, seedArtifactOrigins } = setup(
 				undefined,
 				undefined,
 				undefined,
 				() => ({ type: 'workflow', id: 'wf-handoff', name: 'Canvas' }),
-				() => transient.value,
 			);
-			messages.value = [attachMessage('wf-attached'), buildMessage('wf-built')];
+			// A mention is a message attachment on the wire; the send seeds its origin first.
+			seedArtifactOrigins(['wf-mentioned'], 'mentioned');
+			messages.value = [
+				attachMessage('wf-attached'),
+				buildMessage('wf-built'),
+				attachMessage('wf-mentioned'),
+			];
 			await nextTick();
 
 			expect(Object.fromEntries(producedArtifactOrigins)).toEqual({
@@ -1869,24 +2067,14 @@ describe('useResourceRegistry', () => {
 			expect(producedArtifactOrigins.get('wf-1')).toBe('attached');
 		});
 
-		test('keeps a mention as mentioned once its send turns it into a message attachment', async () => {
-			const transient = ref<TransientWorkflowArtifactReference[]>([
-				{ referenceId: 'ref-1', workflowId: 'wf-1', workflowName: 'Orders' },
-			]);
-			const { messages, producedArtifactOrigins } = setup(
-				undefined,
-				undefined,
-				undefined,
-				undefined,
-				() => transient.value,
-			);
+		test('keeps a mention as mentioned when the agent later edits the workflow', async () => {
+			const { messages, producedArtifactOrigins, seedArtifactOrigins } = setup();
+			seedArtifactOrigins(['wf-1'], 'mentioned');
+			messages.value = [attachMessage('wf-1')];
 			await nextTick();
 			expect(producedArtifactOrigins.get('wf-1')).toBe('mentioned');
 
-			// The optimistic message lands first; the reference is released after.
-			messages.value = [attachMessage('wf-1')];
-			await nextTick();
-			transient.value = [];
+			messages.value = [...messages.value, buildMessage('wf-1')];
 			await nextTick();
 
 			expect(producedArtifactOrigins.get('wf-1')).toBe('mentioned');
@@ -1916,22 +2104,92 @@ describe('useResourceRegistry', () => {
 		});
 
 		test('forgets the origin of an artifact that leaves the thread', async () => {
-			const transient = ref<TransientWorkflowArtifactReference[]>([
-				{ referenceId: 'ref-1', workflowId: 'wf-1', workflowName: 'Orders' },
-			]);
-			const { producedArtifactOrigins } = setup(
-				undefined,
-				undefined,
-				undefined,
-				undefined,
-				() => transient.value,
-			);
+			const { messages, producedArtifactOrigins, seedArtifactOrigins } = setup();
+			seedArtifactOrigins(['wf-1'], 'mentioned');
+			messages.value = [attachMessage('wf-1')];
 			await nextTick();
+			expect(producedArtifactOrigins.get('wf-1')).toBe('mentioned');
 
-			transient.value = [];
+			// A refused send rolls its optimistic message back.
+			messages.value = [];
 			await nextTick();
 
 			expect(producedArtifactOrigins.has('wf-1')).toBe(false);
 		});
+	});
+});
+
+describe('turnHasArtifact', () => {
+	function turn(overrides: Partial<ArtifactTurn> = {}): ArtifactTurn {
+		return { id: 'turn-1', role: 'assistant', isLive: false, toolCalls: [], ...overrides };
+	}
+
+	test('is true when the agent built a workflow in the turn', () => {
+		const built = turn({
+			toolCalls: [
+				{
+					toolCallId: 'tc-1',
+					toolName: 'workflow_builder_build_workflow',
+					args: {},
+					result: { workflowId: 'wf-1', workflowName: 'My Workflow' },
+					isLoading: false,
+				},
+			],
+		});
+
+		expect(turnHasArtifact(built)).toBe(true);
+	});
+
+	test('is true when the agent opened an existing workflow in the turn', () => {
+		const opened = turn({
+			toolCalls: [
+				{
+					toolCallId: 'tc-1',
+					toolName: 'workflow_builder_workflows',
+					args: { action: 'get-json', workflowId: 'wf-existing' },
+					result: { id: 'wf-existing', name: 'Existing Workflow', nodes: [], connections: {} },
+					isLoading: false,
+				},
+			],
+		});
+
+		expect(turnHasArtifact(opened)).toBe(true);
+	});
+
+	test('is false when the turn has no tool calls', () => {
+		expect(turnHasArtifact(turn())).toBe(false);
+	});
+
+	test('is false when no tool call produces an artifact', () => {
+		const other = turn({
+			toolCalls: [{ toolCallId: 'tc-1', toolName: 'some-tool', args: {}, isLoading: false }],
+		});
+
+		expect(turnHasArtifact(other)).toBe(false);
+	});
+
+	test('is false when the build failed and returned no result', () => {
+		const failed = turn({
+			toolCalls: [
+				{
+					toolCallId: 'tc-1',
+					toolName: 'workflow_builder_build_workflow',
+					args: {},
+					error: 'The build failed',
+					isLoading: false,
+				},
+			],
+		});
+
+		expect(turnHasArtifact(failed)).toBe(false);
+	});
+
+	test('is false for a resource that the user attached to the message', () => {
+		const attached = turn({
+			role: 'user',
+			attachments: [{ type: 'workflow', id: 'wf-attached', name: 'Attached' }],
+		});
+
+		expect(turnHasArtifact(attached)).toBe(false);
 	});
 });

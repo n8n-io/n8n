@@ -26,6 +26,7 @@ import type { AgentRepository } from '../repositories/agent.repository';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import { SYSTEM_CHAT_SOURCE } from '../utils/agent-thread-access';
+import { productionChatMemoryResourceId } from '../utils/agent-memory-scope';
 
 function makeThread(overrides: Partial<AgentExecutionThread> = {}): AgentExecutionThread {
 	return mock<AgentExecutionThread>({
@@ -140,6 +141,31 @@ describe('AgentMessageQueueService', () => {
 			);
 		});
 
+		it('discards pending work without clearing input when audit history must remain', async () => {
+			threadRepository.lockById.mockResolvedValue(makeThread());
+			executionRepository.findRunningByThread.mockResolvedValue([]);
+			repository.listPending.mockResolvedValue([
+				mock<AgentMessageQueue>({
+					id: 'queue-1',
+					messageId: 'message-1',
+					message: mock<AgentMessageEntity>({
+						content: { role: 'user', content: [{ type: 'text', text: 'Keep this request.' }] },
+					}),
+				}),
+			]);
+
+			await service.prepareSessionStop('thread-1', { preserveInput: true });
+
+			expect(repository.discardPendingForSession).toHaveBeenCalledWith(
+				'thread-1',
+				expect.anything(),
+			);
+			expect(messages.clearPendingInput).not.toHaveBeenCalled();
+			expect(threadRepository.lockById.mock.invocationCallOrder[0]).toBeLessThan(
+				repository.discardPendingForSession.mock.invocationCallOrder[0],
+			);
+		});
+
 		it('does not discard input when the session no longer exists', async () => {
 			threadRepository.lockById.mockResolvedValue(null);
 			await expect(service.prepareSessionStop('thread-1')).rejects.toThrow(NotFoundError);
@@ -225,6 +251,25 @@ describe('AgentMessageQueueService', () => {
 					inputMessageIds: ['message-1'],
 				}),
 			);
+		});
+
+		it('restores the chat mode of a queued preview message when it is claimed', async () => {
+			repository.findHead.mockResolvedValue(
+				mock<AgentMessageQueue>({
+					id: 'queue-1',
+					steeringExecutionId: null,
+					payload: { kind: 'preview', stopReportId: 'stop-1', mode: 'test' },
+					message: mock<AgentMessageEntity>({
+						resourceId: 'draft-chat:user-1',
+						content: { role: 'user', content: [{ type: 'text', text: 'Summarize the stop' }] },
+						origin: { source: 'chat', hidden: true },
+					}),
+				}),
+			);
+
+			const claimed = await service.claimNext('thread-1', async () => true);
+
+			expect(claimed?.payload).toMatchObject({ kind: 'preview', mode: 'test' });
 		});
 
 		it('holds the head while captured work runs and claims it after settlement', async () => {
@@ -323,9 +368,57 @@ describe('AgentMessageQueueService', () => {
 				expect.anything(),
 			);
 		});
+
+		it('stores an n8n Chat report with the n8n Chat source, kind and memory', async () => {
+			messages.createInput.mockResolvedValue(mock({ id: 'message-1' }));
+
+			await service.enqueueStopReport(makeThread(), 'stop-1', 'Summarize the stop', {}, 'n8n-chat');
+
+			expect(messages.createInput).toHaveBeenCalledWith(
+				expect.objectContaining({
+					resourceId: productionChatMemoryResourceId('user-1'),
+					origin: { source: N8N_CHAT_PRODUCTION_SOURCE, hidden: true, stopReport: true },
+				}),
+				expect.anything(),
+			);
+			expect(repository.enqueue).toHaveBeenCalledWith(
+				'thread-1',
+				'message-1',
+				{ kind: 'n8n_chat', stopReportId: 'stop-1' },
+				expect.anything(),
+			);
+		});
 	});
 
 	describe('integration messages', () => {
+		it('keeps the chat mode of a preview message in the dispatch', async () => {
+			agentRepository.findByIdAndProjectId.mockResolvedValue(mock<ProjectAgent>({ name: 'Agent' }));
+			messages.createInput.mockResolvedValue(mock({ id: 'message-1' }));
+			repository.enqueue.mockResolvedValue(mock<AgentMessageQueue>({ threadId: 'thread-1' }));
+
+			await service.enqueue({
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				threadId: 'thread-1',
+				sessionMode: 'new',
+				source: 'chat',
+				payload: {
+					kind: 'preview',
+					message: 'hello',
+					resourceId: 'draft-chat:user-1',
+					userId: 'user-1',
+					mode: 'test',
+				},
+			});
+
+			expect(repository.enqueue).toHaveBeenCalledWith(
+				'thread-1',
+				'message-1',
+				{ kind: 'preview', mode: 'test' },
+				expect.anything(),
+			);
+		});
+
 		it('stores the typed platform context on the origin, outside the dispatch', async () => {
 			agentRepository.findByIdAndProjectId.mockResolvedValue(mock<ProjectAgent>({ name: 'Agent' }));
 			messages.createInput.mockResolvedValue(mock({ id: 'message-1' }));
@@ -717,6 +810,49 @@ describe('AgentMessageQueueService', () => {
 				kind,
 			});
 
+			expect(repository.reserveSteering).toHaveBeenCalledWith(
+				'thread-1',
+				'1',
+				'execution-1',
+				expect.anything(),
+			);
+		});
+
+		async function steerTestMessage(testChat: boolean) {
+			threadRepository.lockById.mockResolvedValue(makeThread({ testChat }));
+			executionRepository.findFirstSourceByThreadIds.mockResolvedValue(
+				new Map([['thread-1', 'chat']]),
+			);
+			repository.findItem.mockResolvedValue(
+				mock<AgentMessageQueue>({
+					id: '1',
+					payload: { kind: 'preview', mode: 'test' } as AgentMessageQueue['payload'],
+					executionId: null,
+					steeringExecutionId: null,
+				}),
+			);
+			steering.findEligible.mockResolvedValue(mock<AgentExecution>({ id: 'execution-1' }));
+			repository.reserveSteering.mockResolvedValue(true);
+			return await service.steer({
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				threadId: 'thread-1',
+				userId: 'user-1',
+				queueId: '1',
+				executionId: 'execution-1',
+				kind: 'preview',
+			});
+		}
+
+		it('never steers a message that asked for a test run into a live run', async () => {
+			const steered = steerTestMessage(false);
+			await expect(steered).rejects.toThrow(ConflictError);
+			await expect(steered).rejects.toThrow('This chat runs live');
+			expect(repository.reserveSteering).not.toHaveBeenCalled();
+		});
+
+		it("steers a message that asked for a test run into a test chat's run", async () => {
+			await steerTestMessage(true);
 			expect(repository.reserveSteering).toHaveBeenCalledWith(
 				'thread-1',
 				'1',

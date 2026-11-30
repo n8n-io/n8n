@@ -11,7 +11,7 @@ import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { JsonWebTokenError } from 'jsonwebtoken';
 import type { OAuthResourceGrant } from 'n8n-workflow';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { authorizeAgainstGrant } from '@/modules/inbound-auth-core/grant-authorization';
@@ -377,6 +377,20 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			this.accessTokenRepository.delete({ clientId, userId }),
 			this.refreshTokenRepository.delete({ clientId, userId }),
 		]);
+	}
+
+	/**
+	 * Deletes the refresh tokens for one protected resource: of one user when `userId` is set,
+	 * otherwise of all users. Returns the count.
+	 */
+	async revokeRefreshTokensForResource(resource: string, userId?: string): Promise<number> {
+		const revoked = userId
+			? await this.refreshTokenRepository.deleteByUserAndResource(userId, resource, {})
+			: await this.refreshTokenRepository.deleteByResource(resource, {});
+
+		this.logger.info('Refresh tokens revoked for resource', { resource, userId, count: revoked });
+
+		return revoked;
 	}
 
 	async revokeAccessToken(token: string, clientId: string): Promise<boolean> {

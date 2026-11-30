@@ -1,8 +1,7 @@
 import { Logger } from '@n8n/backend-common';
-import { RoleService, UrlService } from '@n8n/backend-services';
+import { ProjectScopeService, UrlService } from '@n8n/backend-services';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { GlobalConfig } from '@n8n/config';
-import { ProjectRelationRepository } from '@n8n/db';
 import type { ResourcePrincipal } from '@n8n/inbound-auth';
 import { mock } from 'vitest-mock-extended';
 
@@ -14,13 +13,13 @@ import { AppHostService } from '../../serving/app-host.service';
 
 const id = '11111111-1111-4111-8111-111111111111';
 const url = `https://sales.apps.example.com/_n8n/auth/${id}/callback`;
+const previewUrl = `https://sales--preview.apps.example.com/_n8n/auth/${id}/callback`;
 
 function setup(deploymentType = 'default') {
 	const app = mock<App>({
 		id,
 		namespace: 'sales',
 		projectId: 'project',
-		visibility: 'project',
 		publishedVersionId: 'version',
 	});
 	const apps = mock<AppRepository>();
@@ -30,24 +29,22 @@ function setup(deploymentType = 'default') {
 		mock<GlobalConfig>({
 			host: 'foo.app.n8n.cloud',
 			deployment: mock<GlobalConfig['deployment']>({ type: deploymentType }),
+			sentry: mock<GlobalConfig['sentry']>({ deploymentName: 'foo' }),
 		}),
 		mock<UrlService>({
 			getInstanceBaseUrl: () => 'https://foo.app.n8n.cloud',
 			getWebhookBaseUrl: () => 'https://foo.app.n8n.cloud',
 		}),
 	);
-	const roles = mock<RoleService>();
-	roles.rolesWithScope.mockResolvedValue(['project:viewer']);
-	const projects = mock<ProjectRelationRepository>();
-	projects.getAccessibleProjectsByRoles.mockResolvedValue(['project']);
-	const resource = new AppProtectedResource(apps, hosts, roles, projects);
+	const projectScope = mock<ProjectScopeService>();
+	projectScope.hasScopes.mockResolvedValue(true);
+	const resource = new AppProtectedResource(apps, hosts, projectScope);
 	const registry = new ProtectedResourceRegistry(mock<Logger>());
 	registry.registerResolver(resource);
 	return {
 		app,
 		apps,
-		roles,
-		projects,
+		projectScope,
 		resource,
 		registry,
 	};
@@ -69,7 +66,9 @@ describe('AppProtectedResource', () => {
 		await expect(registry.getByResourceUrl(mainUrl)).resolves.toBeUndefined();
 		expect(apps.findById).not.toHaveBeenCalled();
 
-		expect((await registry.getByResourceUrl(url))?.getResourceUrl()).toBe(url);
+		const descriptor = await registry.getByResourceUrl(url);
+		expect(descriptor?.getResourceUrl()).toBe(url);
+		expect(descriptor?.skipConsent).toBe(false);
 		expect(apps.findById).toHaveBeenCalledExactlyOnceWith(id);
 	});
 
@@ -115,48 +114,48 @@ describe('AppProtectedResource', () => {
 		).resolves.toBeUndefined();
 	});
 
-	it('checks current project grants and visibility', async () => {
-		const { resource, app, roles, projects } = setup();
+	it('checks current project grants', async () => {
+		const { resource, app, projectScope } = setup();
 		const user = mock<ResourcePrincipal>({
 			id: 'user',
 			role: { slug: 'global:member', scopes: [] },
 		});
 		const descriptor = resource.forApp(app);
 		expect(await descriptor.authorize(user)).toBe(true);
-		expect(roles.rolesWithScope).toHaveBeenCalledExactlyOnceWith('project', ['app:read']);
-		expect(projects.getAccessibleProjectsByRoles).toHaveBeenCalledExactlyOnceWith('user', [
-			'project:viewer',
-		]);
-		projects.getAccessibleProjectsByRoles.mockResolvedValue([]);
+		expect(projectScope.hasScopes).toHaveBeenCalledExactlyOnceWith(user, 'project', ['app:read']);
+		projectScope.hasScopes.mockResolvedValue(false);
 		expect(await descriptor.authorize(user)).toBe(false);
-		app.visibility = 'instance';
-		expect(await descriptor.authorize(user)).toBe(true);
 	});
 
-	it('requires read access regardless of visibility', async () => {
-		const { resource, app, projects } = setup();
+	it('requires read access in the project of the app', async () => {
+		const { resource, app, projectScope } = setup();
 		const user = mock<ResourcePrincipal>({
 			id: 'user',
 			role: { slug: 'global:member', scopes: [] },
 		});
-		app.visibility = 'public';
 
 		expect(await resource.canRead(app, user)).toBe(true);
-		projects.getAccessibleProjectsByRoles.mockResolvedValue([]);
+		projectScope.hasScopes.mockResolvedValue(false);
 		expect(await resource.canRead(app, user)).toBe(false);
 	});
 
-	it('grants global app read access without project membership', async () => {
-		const { resource, app, roles, projects } = setup();
-		const user = mock<ResourcePrincipal>({
-			id: 'user',
-			role: { slug: 'global:member', scopes: [{ slug: 'app:read' }] },
-		});
-		projects.getAccessibleProjectsByRoles.mockResolvedValue([]);
+	it('offers a grant that requires app:read in the project of the app', async () => {
+		const { resource, app } = setup();
 
-		expect(await resource.forApp(app).authorize(user)).toBe(true);
-		expect(roles.rolesWithScope).not.toHaveBeenCalled();
-		expect(projects.getAccessibleProjectsByRoles).not.toHaveBeenCalled();
+		expect(resource.forApp(app).getGrant?.()).toEqual({
+			audiences: [url],
+			projectAccess: { projectId: 'project', scopes: ['app:read'] },
+		});
+	});
+
+	it('uses the given app without a lookup when revalidation is off', async () => {
+		const { resource, app, apps } = setup();
+		const user = mock<ResourcePrincipal>({ id: 'user' });
+		const descriptor = resource.forApp(app, { revalidate: false });
+
+		expect(await descriptor.isAvailable?.()).toBe(true);
+		expect(await descriptor.authorize(user)).toBe(true);
+		expect(apps.findById).not.toHaveBeenCalled();
 	});
 
 	it('makes old resources unavailable after unpublish or rename', async () => {
@@ -167,5 +166,46 @@ describe('AppProtectedResource', () => {
 		apps.findById.mockResolvedValue(mock<App>({ ...app, publishedVersionId: null }));
 		expect(await descriptor.isAvailable?.()).toBe(false);
 		expect(await resource.resolveByUrl(url)).toBeUndefined();
+	});
+
+	describe('preview resource', () => {
+		const user = mock<ResourcePrincipal>({ id: 'user' });
+
+		it('resolves by the preview callback URL without a published version', async () => {
+			const { registry, apps, app } = setup();
+			apps.findById.mockResolvedValue(mock<App>({ ...app, publishedVersionId: null }));
+
+			const descriptor = await registry.getByResourceUrl(previewUrl);
+
+			expect(descriptor?.id).toBe(`app-preview:${id}`);
+			expect(descriptor?.skipConsent).toBe(true);
+			expect(descriptor?.getAudiences()).toEqual([previewUrl]);
+			expect(descriptor?.getGrant?.()).toEqual({
+				audiences: [previewUrl],
+				projectAccess: { projectId: 'project', scopes: ['app:read'] },
+			});
+			expect(await descriptor?.isAvailable?.()).toBe(true);
+		});
+
+		it('requires read access', async () => {
+			const { resource, app, projectScope } = setup();
+			const descriptor = resource.forApp(app, { kind: 'preview' });
+
+			expect(await descriptor.authorize(user)).toBe(true);
+			projectScope.hasScopes.mockResolvedValue(false);
+			expect(await descriptor.authorize(user)).toBe(false);
+			expect(descriptor.getGrant?.()).toEqual({
+				audiences: [previewUrl],
+				projectAccess: { projectId: 'project', scopes: ['app:read'] },
+			});
+		});
+
+		it('becomes unavailable after a rename', async () => {
+			const { resource, app, apps } = setup();
+			const descriptor = resource.forApp(app, { kind: 'preview' });
+			apps.findById.mockResolvedValue(mock<App>({ ...app, namespace: 'renamed' }));
+
+			expect(await descriptor.isAvailable?.()).toBe(false);
+		});
 	});
 });

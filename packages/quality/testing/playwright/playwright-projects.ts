@@ -241,21 +241,33 @@ export function getProjects(): Project[] {
 		}
 
 		// Engine v2 parity: the same e2e specs against a main that routes every
-		// workflow to the new engine, which runs in its own container with no
-		// control plane database access. Opt-in by tag while the engine matures:
-		// any `@engine:*` tag selects the spec, and the parity fixture then runs,
-		// skips or expects failure by bucket. Drop the grep once the suite is
-		// triaged. The CI job e2e-engine blocks merges, so a spec this grep selects
+		// workflow to the new engine. The engine runs as one container per role
+		// (api, orchestrator, step-worker) with no control plane database access,
+		// so the roles also prove they work together over Redis. Opt-in by tag
+		// while the engine matures: any `@engine:*` tag selects the spec, and the
+		// parity fixture then runs, skips or expects failure by bucket. Drop the
+		// grep once the suite is triaged. The CI job e2e-engine blocks merges, so a spec this grep selects
 		// fails the PR when it misses the outcome its bucket asks for.
 		projects.push({
 			name: 'engine-v2:e2e',
 			testDir: './tests/e2e',
 			grep: new RegExp(ENGINE_TAG_PREFIX),
 			timeout: 180000,
-			// One worker, one stack. Every worker boots its own Postgres, main and
+			// One worker, one stack. Every worker boots its own Postgres, mains and
 			// engine, and the CI job asks for one worker anyway.
 			workers: 1,
-			use: { containerConfig: { postgres: true, engine: 'container' } },
+			// Two mains, so the execution channel runs over Redis in multi-main as
+			// it does in production. The worker runs what stays on the legacy
+			// engine: in multi-main the mains send manual runs to workers.
+			use: {
+				containerConfig: {
+					postgres: true,
+					engine: 'container',
+					splitEngineRoles: true,
+					mains: 2,
+					workers: 1,
+				},
+			},
 		});
 
 		projects.push({
@@ -299,6 +311,23 @@ export function getProjects(): Project[] {
 			retries: 0,
 			// No browser runs here — the global trace/video/screenshot capture
 			// only produces empty artifacts for these tests.
+			use: { trace: 'off', video: 'off', screenshot: 'off' },
+		});
+
+		// API-only, no browser: each cell boots its own stack against published
+		// images and runs the deployment probe (no e2e controller). When CI sets
+		// channel and arch, the project name becomes the Currents group.
+		const deploymentProjectName =
+			process.env.DEPLOYMENT_CHANNEL && process.env.DEPLOYMENT_ARCH
+				? `deployment · ${process.env.DEPLOYMENT_CHANNEL} · ${process.env.DEPLOYMENT_ARCH}`
+				: 'deployment';
+		projects.push({
+			name: deploymentProjectName,
+			testDir: './tests/deployment',
+			grep: /@cell:/,
+			workers: 1,
+			timeout: 300_000,
+			retries: 0,
 			use: { trace: 'off', video: 'off', screenshot: 'off' },
 		});
 

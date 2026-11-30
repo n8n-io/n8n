@@ -1,14 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { toArtifactTurns } from '../agentTreeArtifactTurns';
 import { createTestingPinia } from '@pinia/testing';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { IconBodyLoaderKey } from '@n8n/design-system';
 import { nextTick, reactive, ref } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
-import type { InstanceAiAgentNode, InstanceAiHandoffContext, TaskList } from '@n8n/api-types';
+import type {
+	InstanceAiAgentNode,
+	InstanceAiHandoffContext,
+	InstanceAiMessage,
+	TaskList,
+} from '@n8n/api-types';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { ResourceEntry } from '../useResourceRegistry';
 import InstanceAiArtifactsPanel from '../components/InstanceAiArtifactsPanel.vue';
+import { createArtifactTestRouter } from './artifactTestRouter';
 
 const storeState = reactive({
 	id: 'thread-1',
@@ -19,6 +26,10 @@ const storeState = reactive({
 		context?: Record<string, unknown>;
 		agentTree?: InstanceAiAgentNode;
 	}>,
+	get artifactTurns() {
+		// The fixtures fill only the fields that the panel reads.
+		return toArtifactTurns(this.messages as InstanceAiMessage[]);
+	},
 	projectId: undefined as string | undefined,
 	hydrationStatus: 'ready' as 'idle' | 'hydrating' | 'ready',
 });
@@ -40,6 +51,7 @@ vi.mock('../instanceAi.store', () => ({
 const renderComponent = createComponentRenderer(InstanceAiArtifactsPanel, {
 	pinia: createTestingPinia(),
 	global: {
+		plugins: [createArtifactTestRouter()],
 		provide: {
 			// Lucide-only icons (outside the curated set) need the async body loader.
 			[IconBodyLoaderKey as symbol]: async () => '<path d="M1 1"/>',
@@ -515,22 +527,17 @@ describe('InstanceAiArtifactsPanel', () => {
 					status: 'active',
 					textContent: '',
 					reasoning: '',
-					toolCalls: [],
-					timeline: [],
-					children: [
+					toolCalls: [
 						{
-							agentId: 'builder-1',
-							kind: 'agent-builder',
-							role: 'agent-builder',
-							status: 'active',
-							textContent: '',
-							reasoning: '',
-							toolCalls: [],
-							timeline: [],
-							children: [],
-							targetResource: { type: 'agent', id: 'agent-1' },
+							toolCallId: 'tc-select',
+							toolName: 'agent_builder_select_agent',
+							args: {},
+							result: { ok: true, agentId: 'agent-1' },
+							isLoading: false,
 						},
 					],
+					timeline: [],
+					children: [],
 				} as InstanceAiAgentNode,
 			},
 		];
@@ -628,5 +635,75 @@ describe('InstanceAiArtifactsPanel', () => {
 
 		expect(wasDefaultPreventedByComponent).toBe(false);
 		expect(openAgentPreview).not.toHaveBeenCalled();
+	});
+
+	it('keeps the router base in artifact links', () => {
+		storeState.producedArtifacts = new Map<string, ResourceEntry>([
+			['wf-1', { type: 'workflow', id: 'wf-1', name: 'Sales workflow' }],
+			['dt-1', { type: 'data-table', id: 'dt-1', name: 'Orphan table' }],
+			['app-1', { type: 'app', id: 'app-1', name: 'Unscoped app' }],
+			[
+				'srv-1',
+				{ type: 'mcp-server', id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' },
+			],
+		]);
+
+		const { getByRole } = renderComponent({
+			global: { plugins: [createArtifactTestRouter('/n8n/')] },
+		});
+
+		const hrefOf = (name: string) =>
+			getByRole('link', { name: `Open ${name}` }).getAttribute('href');
+		expect(hrefOf('Sales workflow')).toBe('/n8n/workflow/wf-1');
+		expect(hrefOf('Orphan table')).toBe('/n8n/home/datatables');
+		expect(hrefOf('Unscoped app')).toBe('#');
+		expect(hrefOf('Marketing tools')).toBe('/n8n/projects/project-1/mcp-servers/srv-1');
+	});
+
+	it('opens the custom MCP server preview when clicking its artifact row', () => {
+		const openMcpServerPreview = vi.fn();
+		storeState.producedArtifacts = new Map<string, ResourceEntry>([
+			[
+				'srv-1',
+				{ type: 'mcp-server', id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' },
+			],
+		]);
+
+		const { getByRole } = renderComponent({
+			global: { provide: { openMcpServerPreview } },
+		});
+
+		const link = getByRole('link', { name: 'Open Marketing tools' });
+		const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+		link.dispatchEvent(event);
+
+		expect(event.defaultPrevented).toBe(true);
+		expect(openMcpServerPreview).toHaveBeenCalledExactlyOnceWith('srv-1', 'project-1');
+	});
+
+	it('lets a projectless custom MCP server artifact fall through to its list link', () => {
+		const openMcpServerPreview = vi.fn();
+		storeState.producedArtifacts = new Map<string, ResourceEntry>([
+			['srv-1', { type: 'mcp-server', id: 'srv-1', name: 'Marketing tools' }],
+		]);
+
+		const { getByRole } = renderComponent({
+			global: {
+				plugins: [createArtifactTestRouter('/')],
+				provide: { openMcpServerPreview },
+			},
+		});
+
+		const link = getByRole('link', { name: 'Open Marketing tools' });
+		expect(link.getAttribute('href')).toBe('/home/mcp-servers');
+		let wasDefaultPreventedByComponent: boolean | undefined;
+		link.addEventListener('click', (event) => {
+			wasDefaultPreventedByComponent = event.defaultPrevented;
+			event.preventDefault();
+		});
+		link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+
+		expect(wasDefaultPreventedByComponent).toBe(false);
+		expect(openMcpServerPreview).not.toHaveBeenCalled();
 	});
 });

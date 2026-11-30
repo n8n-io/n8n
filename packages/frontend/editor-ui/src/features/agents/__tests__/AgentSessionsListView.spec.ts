@@ -4,6 +4,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { readFileSync } from 'node:fs';
 
 // Hoisted mock state so vi.mock factories (which run before any imports)
 // can reference these without hitting a temporal-dead-zone error.
@@ -43,6 +44,29 @@ let documentRemoveEventListenerSpy: ReturnType<typeof vi.spyOn>;
 const stopSession = vi.hoisted(() => vi.fn());
 const agentPermissions = vi.hoisted(() => ({ canExecute: { value: true } }));
 
+const attentionFlagsState = vi.hoisted(() => ({
+	flags: [] as Array<{ id: string; type: 'session-error'; sessionId: string; createdAt: string }>,
+	dismiss: vi.fn(),
+}));
+
+vi.mock('../composables/useAgentAttentionFlags', async () => {
+	const { computed } = await import('vue');
+	return {
+		useAgentAttentionFlags: () => {
+			const flags = computed(() => attentionFlagsState.flags);
+			return {
+				flags,
+				count: computed(() => flags.value.length),
+				hasFlags: computed(() => flags.value.length > 0),
+				flaggedSessionIds: computed(() => new Set(flags.value.map(({ sessionId }) => sessionId))),
+				isFlagged: () => false,
+				dismiss: attentionFlagsState.dismiss,
+				dismissSession: vi.fn(),
+			};
+		},
+	};
+});
+
 vi.mock('../composables/useAgentPermissions', () => ({
 	useAgentPermissions: () => agentPermissions,
 }));
@@ -75,6 +99,8 @@ vi.mock('@n8n/i18n', () => ({
 					'agentSessions.origin.schedule': 'Schedule',
 					'agentSessions.origin.workflow': 'Workflow',
 					'agentSessions.origin.n8nChat': 'n8n Chat',
+					'agentSessions.origin.webhook': 'API',
+					'agentSessions.origin.publicApi': 'Public API',
 					'agentSessions.empty': 'No agent sessions',
 					'agentSessions.emptyDescription':
 						'Sessions will appear here after you preview your agent.',
@@ -84,6 +110,7 @@ vi.mock('@n8n/i18n', () => ({
 					'agentSessions.status.error': 'Error',
 					'agentSessions.status.cancelled': 'Canceled',
 					'agentSessions.status.interrupted': 'Interrupted',
+					'agentSessions.status.awaiting': 'Awaiting',
 				}[key] ?? key
 			);
 		},
@@ -154,6 +181,16 @@ vi.mock('../agentSessions.store', () => ({
 	}),
 }));
 
+vi.mock('../components/AgentSessionFlagCard.vue', () => ({
+	default: {
+		name: 'AgentSessionFlagCard',
+		props: ['hasSentToAssistant'],
+		emits: ['fix-error', 'action'],
+		template:
+			'<button v-if="!hasSentToAssistant" data-test-id="agent-session-flag-card-fix" @click="$emit(\'fix-error\')" />',
+	},
+}));
+
 vi.mock('../components/AgentSessionsFilter.vue', () => ({
 	default: {
 		name: 'AgentSessionsFilter',
@@ -188,6 +225,9 @@ vi.mock('element-plus', () => ({
 
 import type { AgentExecutionThread, AgentSessionFilters } from '../composables/useAgentThreadsApi';
 import AgentSessionsListView from '../views/AgentSessionsListView.vue';
+import { computed, reactive } from 'vue';
+import { AGENT_PREVIEW_HANDOFF_MAX_SESSIONS } from '@n8n/api-types';
+import { AGENT_SESSION_ASSISTANT_KEY } from '../components/agentBuilderInjectionKeys';
 
 const defaultFilters: AgentSessionFilters = {
 	status: 'all',
@@ -232,10 +272,12 @@ async function mountView({
 	threads = [makeThread()],
 	manageStoreLifecycle = true,
 	filters = { status: 'all', origin: 'all', startDate: '', endDate: '' },
+	provide = {},
 }: {
 	threads?: AgentExecutionThread[];
 	manageStoreLifecycle?: boolean;
 	filters?: typeof storeState.filters;
+	provide?: Record<symbol, unknown>;
 } = {}) {
 	storeState.threads = threads;
 	storeState.loading = false;
@@ -249,7 +291,7 @@ async function mountView({
 			agentId: 'agent-1',
 			manageStoreLifecycle,
 		},
-		global: { plugins: [createTestingPinia({ createSpy: vi.fn })] },
+		global: { plugins: [createTestingPinia({ createSpy: vi.fn })], provide },
 	});
 }
 
@@ -365,6 +407,7 @@ describe('AgentSessionsListView', () => {
 		['error', 'Error', 'danger', true],
 		['cancelled', 'Canceled', 'warning', true],
 		['interrupted', 'Interrupted', 'warning', true],
+		['awaiting', 'Awaiting', 'secondary', true],
 		['running', 'Running', 'text-base', false],
 	] as const)('renders the %s session state', async (status, label, color, showsDuration) => {
 		const wrapper = await mountView({
@@ -466,6 +509,19 @@ describe('AgentSessionsListView', () => {
 		);
 	});
 
+	it('lets the empty-state row grow in the narrow layout', async () => {
+		const wrapper = await mountView({ threads: [] });
+		const emptyRow = wrapper.get('[data-test-id="agent-sessions-empty"]').element.closest('tr');
+		expect(emptyRow?.className).toContain('lastRow');
+
+		// jsdom does not evaluate container queries, so check the rule itself.
+		// A block cell keeps a fixed `height` and clips the two-line empty state.
+		const source = readFileSync('src/features/agents/views/AgentSessionsListView.vue', 'utf8');
+		const narrowLayout = source.slice(source.indexOf('@container sessions (max-width: 44rem)'));
+		const lastRowCell = narrowLayout.match(/\.wrapper \.sessionsTable \.lastRow td \{([^}]*)\}/);
+		expect(lastRowCell?.[1]).toMatch(/height:\s*auto;/);
+	});
+
 	it('shows the filtered empty state when no sessions match', async () => {
 		const wrapper = await mountView({
 			threads: [],
@@ -476,6 +532,107 @@ describe('AgentSessionsListView', () => {
 			'No sessions match these filters',
 		);
 		expect(wrapper.find('[data-test-id="agent-sessions-empty-description"]').exists()).toBe(false);
+	});
+
+	describe('flag card', () => {
+		afterEach(() => {
+			attentionFlagsState.flags = [];
+			attentionFlagsState.dismiss.mockReset();
+		});
+
+		it('keeps Fix available for unsent flags and sends each flag only once', async () => {
+			attentionFlagsState.flags = reactive(
+				Array.from({ length: AGENT_PREVIEW_HANDOFF_MAX_SESSIONS + 5 }, (_, index) => ({
+					id: `flag-${index}`,
+					type: 'session-error' as const,
+					sessionId: `session-${index}`,
+					createdAt: '2026-07-20T10:00:00.000Z',
+				})),
+			);
+			const handoff = vi.fn().mockResolvedValue(true);
+			const wrapper = await mountView({
+				provide: {
+					[AGENT_SESSION_ASSISTANT_KEY as symbol]: {
+						isAvailable: computed(() => true),
+						handoff,
+					},
+				},
+			});
+
+			await wrapper.get('[data-test-id="agent-session-flag-card-fix"]').trigger('click');
+			await flushPromises();
+
+			const sentIds = attentionFlagsState.flags
+				.slice(0, AGENT_PREVIEW_HANDOFF_MAX_SESSIONS)
+				.map(({ sessionId }) => sessionId);
+			expect(handoff).toHaveBeenCalledWith(
+				expect.objectContaining({ threadId: 'session-0', threadIds: sentIds }),
+			);
+			expect(wrapper.find('[data-test-id="agent-session-flag-card-fix"]').exists()).toBe(true);
+
+			await wrapper.get('[data-test-id="agent-session-flag-card-fix"]').trigger('click');
+			await flushPromises();
+
+			const remainingIds = attentionFlagsState.flags
+				.slice(AGENT_PREVIEW_HANDOFF_MAX_SESSIONS)
+				.map(({ sessionId }) => sessionId);
+			expect(handoff).toHaveBeenNthCalledWith(
+				2,
+				expect.objectContaining({ threadId: remainingIds[0], threadIds: remainingIds }),
+			);
+			expect(wrapper.find('[data-test-id="agent-session-flag-card-fix"]').exists()).toBe(false);
+
+			attentionFlagsState.flags.push({
+				id: 'new-flag',
+				type: 'session-error',
+				sessionId: 'new-session',
+				createdAt: '2026-07-20T11:00:00.000Z',
+			});
+			await flushPromises();
+			await wrapper.get('[data-test-id="agent-session-flag-card-fix"]').trigger('click');
+			await flushPromises();
+
+			expect(handoff).toHaveBeenNthCalledWith(
+				3,
+				expect.objectContaining({ threadId: 'new-session', threadIds: ['new-session'] }),
+			);
+			expect(wrapper.find('[data-test-id="agent-session-flag-card-fix"]').exists()).toBe(false);
+			expect(attentionFlagsState.dismiss).not.toHaveBeenCalled();
+		});
+
+		it.each(['refused', 'failed'])('keeps flags available after a %s handoff', async (outcome) => {
+			attentionFlagsState.flags = [
+				{
+					id: 'flag-1',
+					type: 'session-error',
+					sessionId: 'session-1',
+					createdAt: '2026-07-20T10:00:00.000Z',
+				},
+			];
+			const handoff = vi.fn().mockResolvedValue(true);
+			if (outcome === 'refused') handoff.mockResolvedValueOnce(false);
+			else handoff.mockRejectedValueOnce(new Error('Handoff failed'));
+			const wrapper = await mountView({
+				provide: {
+					[AGENT_SESSION_ASSISTANT_KEY as symbol]: {
+						isAvailable: computed(() => true),
+						handoff,
+					},
+				},
+			});
+
+			await wrapper.get('[data-test-id="agent-session-flag-card-fix"]').trigger('click');
+			await flushPromises();
+			await wrapper.get('[data-test-id="agent-session-flag-card-fix"]').trigger('click');
+			await flushPromises();
+
+			expect(handoff).toHaveBeenCalledTimes(2);
+			expect(handoff).toHaveBeenLastCalledWith(
+				expect.objectContaining({ threadId: 'session-1', threadIds: ['session-1'] }),
+			);
+			expect(wrapper.find('[data-test-id="agent-session-flag-card-fix"]').exists()).toBe(false);
+			expect(attentionFlagsState.dismiss).not.toHaveBeenCalled();
+		});
 	});
 
 	it('opens the parent trace in the current tab by default', async () => {
@@ -579,6 +736,8 @@ describe('AgentSessionsListView', () => {
 		[{ source: 'n8n_chat' }, 'Preview', 'flask-conical'],
 		[{ source: 'n8n_chat_production' }, 'n8n Chat', 'message-square'],
 		[{ source: 'workflow' }, 'Workflow', 'workflow'],
+		[{ source: 'webhook' }, 'API', 'plug'],
+		[{ source: 'public_api' }, 'Public API', 'plug'],
 		[{ source: 'subagent' }, 'Sub-agent', 'bot'],
 		[{ parentThreadId: 'parent-1', source: 'slack' }, 'Sub-agent', 'bot'],
 		[{ source: 'task' }, 'Schedule', 'clock'],

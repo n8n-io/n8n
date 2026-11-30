@@ -5,6 +5,59 @@
 			"status": "covered",
 			"nodeOperation": "audit:generate"
 		},
+		"DELETE /agents/{agentId}": {
+			"status": "gap"
+		},
+		"GET /agents": {
+			"status": "gap"
+		},
+		"GET /agents/{agentId}": {
+			"status": "gap"
+		},
+		"GET /agents/{agentId}/executions": {
+			"status": "gap"
+		},
+		"GET /agents/{agentId}/versions": {
+			"status": "gap"
+		},
+		"GET /agents/{agentId}/versions/{versionId}": {},
+		"POST /agents": {
+			"status": "gap"
+		},
+		"POST /agents/{agentId}/archive": {
+			"status": "gap"
+		},
+		"POST /agents/{agentId}/executions/{executionId}/stop": {
+			"status": "gap"
+		},
+		"POST /agents/{agentId}/publish": {
+			"status": "gap"
+		},
+		"POST /agents/{agentId}/run": {},
+		"POST /agents/{agentId}/unarchive": {
+			"status": "gap"
+		},
+		"POST /agents/{agentId}/unpublish": {
+			"status": "gap"
+		},
+		"PUT /agents/{agentId}": {
+			"status": "gap"
+		},
+		"DELETE /ai-preferences/{aiPreferenceId}": {
+			"status": "gap"
+		},
+		"GET /ai-preferences": {
+			"status": "gap"
+		},
+		"GET /ai-preferences/{aiPreferenceId}": {
+			"status": "gap"
+		},
+		"PUT /ai-preferences/{aiPreferenceId}": {
+			"status": "gap"
+		},
+		"POST /ai-preferences": {
+			"status": "gap"
+		},
 		"GET /roles": {
 			"status": "gap"
 		},
@@ -196,6 +249,9 @@
 		"GET /workflows/{workflowId}/dependencies": {
 			"status": "gap"
 		},
+		"POST /workflows/{workflowId}/run": {
+			"status": "gap"
+		},
 		"GET /workflows/{workflowId}/test-runs": {
 			"status": "gap"
 		},
@@ -218,7 +274,8 @@
 			"status": "gap"
 		},
 		"GET /users/{userId}": {
-			"status": "gap"
+			"status": "covered",
+			"nodeOperation": "user:get"
 		},
 		"DELETE /users/{userId}": {
 			"status": "gap"
@@ -233,6 +290,12 @@
 			"status": "gap"
 		},
 		"POST /source-control/push": {
+			"status": "gap"
+		},
+		"GET /promotions/settings": {
+			"status": "gap"
+		},
+		"PATCH /promotions/settings": {
 			"status": "gap"
 		},
 		"GET /promotions/providers": {
@@ -280,6 +343,9 @@
 		"GET /promotions/environments/{promotionEnvironmentId}/projects": {
 			"status": "gap"
 		},
+		"GET /promotions/environments/{promotionEnvironmentId}/missing-projects": {
+			"status": "gap"
+		},
 		"POST /promotions/environments/{promotionEnvironmentId}/projects/{projectId}": {
 			"status": "gap"
 		},
@@ -287,6 +353,12 @@
 			"status": "gap"
 		},
 		"POST /promotions/environments/{promotionEnvironmentId}/promote": {
+			"status": "gap"
+		},
+		"GET /promotions/projects/{projectId}/changes/{direction}": {
+			"status": "gap"
+		},
+		"POST /promotions/projects/{projectId}/changes/{direction}/details": {
 			"status": "gap"
 		},
 		"POST /promotions/projects/{projectId}/promote": {
@@ -302,6 +374,18 @@
 			"status": "gap"
 		},
 		"POST /promotions/environments/{promotionEnvironmentId}/apply": {
+			"status": "gap"
+		},
+		"GET /promotions/environments/{promotionEnvironmentId}/changes": {
+			"status": "gap"
+		},
+		"POST /promotions/environments/{promotionEnvironmentId}/changes/details": {
+			"status": "gap"
+		},
+		"GET /promotions/reviews": {
+			"status": "gap"
+		},
+		"GET /promotions/reviews/{promotionReviewId}": {
 			"status": "gap"
 		},
 		"GET /settings/security-policy": {
@@ -528,6 +612,12 @@
 			"status": "gap"
 		},
 		"PUT /credential-type-policies/scopes/{scopeId}/attachments": {
+			"status": "gap"
+		},
+		"GET /execution-limits/instance": {
+			"status": "gap"
+		},
+		"PUT /execution-limits/instance": {
 			"status": "gap"
 		}
 	}

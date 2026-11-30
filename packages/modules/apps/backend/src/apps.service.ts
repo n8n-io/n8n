@@ -7,11 +7,12 @@ import {
 	type ListAppsQueryDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { ProjectScopeService } from '@n8n/backend-services';
+import { EventService, ProjectScopeService } from '@n8n/backend-services';
 import { DbLock, DbLockService, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 
+import type { AppActor } from './app-events';
 import { appStorageLockSubKey } from './storage/app-storage-lock';
 import { AppVersionRepository } from './versions/app-version.repository';
 import { AppWorkspaceService } from './build/app-workspace.service';
@@ -25,7 +26,6 @@ function toResponse(app: App, hosts: AppHostService): AppResponse {
 		projectId: app.projectId,
 		name: app.name,
 		namespace: app.namespace,
-		visibility: app.visibility,
 		draftVersionId: app.draftVersionId,
 		publishedVersionId: app.publishedVersionId,
 		publishedUrl: app.publishedVersionId ? hosts.origin(app.namespace) : null,
@@ -44,12 +44,13 @@ export class AppsService {
 		private readonly workspaces: AppWorkspaceService,
 		private readonly logger: Logger,
 		private readonly hosts: AppHostService,
+		private readonly events: EventService,
 	) {}
 
 	async createApp(
 		projectId: string,
 		dto: CreateAppDto,
-		options: { id?: string } = {},
+		options: { id?: string; actor?: AppActor } = {},
 	): Promise<AppResponse> {
 		if (options.id && !appSchema.shape.id.safeParse(options.id).success) {
 			throw new BadRequestError('App IDs must be UUIDs.');
@@ -58,7 +59,17 @@ export class AppsService {
 		this.assertValidNamespace(dto.namespace);
 		const app = await this.appRepository.createApp(projectId, { ...dto, id: options.id });
 		this.logger.debug('Created app.', { projectId, appId: app.id });
+		this.events.emit('app-created', {
+			...options.actor,
+			appId: app.id,
+			projectId,
+		});
 		return toResponse(app, this.hosts);
+	}
+
+	/** The longest namespace that forms valid app URLs on this instance. */
+	maxNamespaceLength(): number {
+		return this.hosts.maxNamespaceLength();
 	}
 
 	async getApp(projectId: string, appId: string): Promise<AppResponse> {
@@ -92,18 +103,19 @@ export class AppsService {
 		return toResponse(app, this.hosts);
 	}
 
-	async deleteApp(projectId: string, appId: string) {
+	async deleteApp(projectId: string, appId: string, actor?: AppActor) {
 		this.assertValidAppId(appId);
 		const deleted = await this.locks.withLockContext(
 			DbLock.APPS_STORAGE,
 			async (ctx) => {
-				if (!(await this.appRepository.findInProject(projectId, appId, ctx))) return false;
+				const app = await this.appRepository.findInProject(projectId, appId, ctx);
+				if (!app) return null;
 				if (await this.appVersions.hasRunningBuild(appId, ctx)) {
 					throw new ConflictError(
 						'The app has a running build. Wait for the build to finish before deleting it.',
 					);
 				}
-				return await this.appRepository.deleteInProject(projectId, appId, ctx);
+				return (await this.appRepository.deleteInProject(projectId, appId, ctx)) ? app : null;
 			},
 			{ subKey: appStorageLockSubKey(appId) },
 		);
@@ -111,6 +123,11 @@ export class AppsService {
 			throw new NotFoundError('App not found');
 		}
 		this.logger.debug('Deleted app.', { projectId, appId });
+		this.events.emit('app-deleted', {
+			...actor,
+			appId,
+			wasPublished: deleted.publishedVersionId !== null,
+		});
 		try {
 			await this.workspaces.delete(projectId, appId);
 		} catch (error) {

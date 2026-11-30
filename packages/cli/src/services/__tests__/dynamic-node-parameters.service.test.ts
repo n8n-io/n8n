@@ -3,12 +3,13 @@ import { OutboundHttp } from '@n8n/backend-network';
 import type { HttpRequestClient } from '@n8n/backend-network';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { CredentialsRepository, SharedWorkflowRepository } from '@n8n/db';
-import type { CredentialsEntity } from '@n8n/db';
+import type { CredentialsEntity, Project } from '@n8n/db';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { RoutingNode } from 'n8n-core';
 import {
 	type ILoadOptionsFunctions,
+	type ILocalLoadOptionsFunctions,
 	type INodeParameters,
 	type INodeType,
 	type IExecutionContext,
@@ -594,6 +595,7 @@ describe('DynamicNodeParametersService', () => {
 				'test',
 				mock<IWorkflowExecuteAdditionalData>(),
 				{ name: 'TestNode', version: 1 },
+				mock<User>(),
 			);
 			expect(result).toEqual({
 				fields: [
@@ -603,6 +605,38 @@ describe('DynamicNodeParametersService', () => {
 				],
 			});
 		});
+
+		it('should load referenced workflows with a loader scoped to the requesting user', async () => {
+			const user = mock<User>({ id: 'user-1' });
+			const scopedLoader = { get: vi.fn().mockResolvedValue({ id: 'workflow-1', nodes: [] }) };
+			workflowLoaderService.forUser.mockReturnValue(scopedLoader);
+
+			const localResourceMappingMethod = vi.fn(async function (this: ILocalLoadOptionsFunctions) {
+				await this.getWorkflowNodeContext('n8n-nodes-base.executeWorkflowTrigger');
+				return { fields: [] };
+			});
+			nodeTypes.getByNameAndVersion.mockReturnValue(
+				mock<INodeType>({
+					description: { properties: [] },
+					methods: { localResourceMapping: { getFields: localResourceMappingMethod } },
+				}),
+			);
+
+			await service.getLocalResourceMappingFields(
+				'getFields',
+				'parameters.workflowInputs',
+				mock<IWorkflowExecuteAdditionalData>({
+					currentNodeParameters: {
+						workflowId: { __rl: true, value: 'workflow-1', mode: 'id' },
+					},
+				}),
+				{ name: 'TestNode', version: 1 },
+				user,
+			);
+
+			expect(workflowLoaderService.forUser).toHaveBeenCalledWith(user);
+			expect(scopedLoader.get).toHaveBeenCalledWith('workflow-1');
+		});
 	});
 
 	describe('refineResourceIds', () => {
@@ -610,7 +644,6 @@ describe('DynamicNodeParametersService', () => {
 
 		beforeEach(() => {
 			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
-			sharedWorkflowRepository.getWorkflowOwningProject.mockResolvedValue(undefined);
 			// No end-user credentials unless a test says otherwise.
 			credentialsRepository.getManyByIds.mockResolvedValue([]);
 		});
@@ -845,6 +878,39 @@ describe('DynamicNodeParametersService', () => {
 				['credential:read'],
 				{ excludeSeeOnlyRoles: true },
 			);
+		});
+
+		it("should use the workflow's owning project instead of the supplied project", async () => {
+			sharedWorkflowRepository.getWorkflowOwningProject.mockResolvedValue(
+				mock<Project>({ id: 'owning-project' }),
+			);
+			const payload = { projectId: 'former-project', workflowId: 'workflow-1' };
+
+			await service.refineResourceIds(user, payload);
+
+			expect(payload.projectId).toBe('owning-project');
+		});
+
+		it('should not use the owning project when the user cannot edit the workflow', async () => {
+			vi.spyOn(checkAccess, 'userHasScopes').mockImplementation(
+				async (_user, scopes) =>
+					!scopes.includes('workflow:update') && !scopes.includes('dataTable:listProject'),
+			);
+			const payload = { projectId: 'project-1', workflowId: 'workflow-1' };
+
+			await service.refineResourceIds(user, payload);
+
+			expect(sharedWorkflowRepository.getWorkflowOwningProject).not.toHaveBeenCalled();
+			expect(payload.projectId).toBeUndefined();
+		});
+
+		it('should keep the supplied project when the workflow is not saved yet', async () => {
+			sharedWorkflowRepository.getWorkflowOwningProject.mockResolvedValue(undefined);
+			const payload = { projectId: 'project-1', workflowId: 'unsaved-workflow' };
+
+			await service.refineResourceIds(user, payload);
+
+			expect(payload.projectId).toBe('project-1');
 		});
 
 		it('should run credential check regardless of whether workflowId is present', async () => {

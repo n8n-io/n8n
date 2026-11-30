@@ -168,6 +168,21 @@ describe('AgentMessageQueueConsumer', () => {
 		expect(queue.recordFailure).not.toHaveBeenCalled();
 	});
 
+	it('passes the chat mode of a preview message to the draft run', async () => {
+		const item = claim('session');
+		item.payload = { kind: 'preview', message: 'hi', resourceId: 'draft-chat:user', mode: 'test' };
+		repository.findThreadIds.mockResolvedValue(['session']);
+		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+		consumer.start();
+		await vi.waitFor(() =>
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
+		);
+
+		expect(testRuns.executePreparedDraftRun).toHaveBeenCalledWith(
+			expect.objectContaining({ chatMode: 'test' }),
+		);
+	});
+
 	it('runs a hidden stop report and disables tools through the report mode', async () => {
 		const item = claim('session');
 		item.payload = {
@@ -378,6 +393,28 @@ describe('AgentMessageQueueConsumer', () => {
 			executionId: item.admission.executionId,
 		});
 		expect(queue.recordFailure).not.toHaveBeenCalled();
+	});
+
+	it('runs a hidden n8n Chat stop report as a pause report', async () => {
+		const item = claim('session');
+		item.payload = {
+			kind: 'n8n_chat',
+			message: 'stop',
+			resourceId: 'n8n-chat:user',
+			hidden: true,
+			stopReportId: 'stop-1',
+		};
+		item.item.payload = { kind: 'n8n_chat' };
+		repository.findThreadIds.mockResolvedValue(['session']);
+		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+		orchestrator.executeForN8nChatPublished.mockImplementation(async function* () {});
+		consumer.start();
+		await vi.waitFor(() =>
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
+		);
+		expect(orchestrator.executeForN8nChatPublished).toHaveBeenCalledWith(
+			expect.objectContaining({ pauseReport: true, hideUserMessageFromTranscript: true }),
+		);
 	});
 
 	it('does not finish an n8n Chat turn that suspended for HITL', async () => {
