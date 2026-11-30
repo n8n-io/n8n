@@ -290,10 +290,19 @@ export class PromotionsService {
 		);
 
 		const includeSkills = this.skillSelection.enabled;
-		if (!includeSkills && (await readLeftoverManifest(packageFolder))?.skills !== undefined) {
-			throw new BadRequestError(
-				'Skills are unavailable. Enable Skills before replacing this package.',
-			);
+		if (await pathExists(path.join(packageFolder, MANIFEST_FILE))) {
+			const manifest = await readLeftoverManifest(packageFolder);
+			if (!manifest) {
+				throw new BadRequestError('The existing package manifest is invalid or unsupported.');
+			}
+			if (
+				!includeSkills &&
+				(manifest.skills !== undefined || manifest.selectedSkillIds !== undefined)
+			) {
+				throw new BadRequestError(
+					'Skills are unavailable. Enable Skills before replacing this package.',
+				);
+			}
 		}
 
 		// The instance environment covers every team project, including projects with

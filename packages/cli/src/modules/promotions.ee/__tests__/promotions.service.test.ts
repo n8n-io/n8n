@@ -472,7 +472,10 @@ describe('PromotionsService', () => {
 			n8nPackagesService.exportPackageToDirectory.mockImplementation(
 				async (_request, { targetDir }) => {
 					await mkdir(path.join(targetDir, 'projects', 'alpha'), { recursive: true });
-					await writeFile(path.join(targetDir, 'manifest.json'), '{"projects":[]}');
+					await writeFile(
+						path.join(targetDir, 'manifest.json'),
+						JSON.stringify({ ...emptyManifest, projects: [] }),
+					);
 					await writeFile(path.join(targetDir, 'projects', 'alpha', 'project.json'), '{}');
 					return {
 						manifest: emptyManifest,
@@ -490,6 +493,35 @@ describe('PromotionsService', () => {
 			);
 		});
 
+		it.each([
+			{ packageFormatVersion: '99' },
+			{ packageFormatVersion: '2', futureCollection: [] },
+			{ packageFormatVersion: '2', selectedSkillIds: [] },
+			{
+				packageFormatVersion: '2',
+				skills: [{ id: 's1', name: 'Guide', target: 'skills/guide-s1' }],
+				selectedSkillIds: ['s1'],
+			},
+		])('keeps an unsupported or unavailable package: %j', async (manifest) => {
+			const packageFolder = path.join(
+				workingDirectory.paths(ENVIRONMENT_ID).repositoryFolder,
+				'n8n',
+			);
+			await mkdir(packageFolder, { recursive: true });
+			const before = JSON.stringify({ ...emptyManifest, ...manifest });
+			await writeFile(path.join(packageFolder, 'manifest.json'), before);
+			await writeFile(path.join(packageFolder, 'saved-content.json'), 'Saved content');
+
+			await expect(service.promote(ENVIRONMENT_ID, actor, {})).rejects.toThrow(BadRequestError);
+
+			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(before);
+			expect(await readFile(path.join(packageFolder, 'saved-content.json'), 'utf-8')).toBe(
+				'Saved content',
+			);
+			expect(n8nPackagesService.exportPackageToDirectory).not.toHaveBeenCalled();
+			expect(gitService.commitAndPush).not.toHaveBeenCalled();
+		});
+
 		it('keeps the package when Skills become unavailable before the export', async () => {
 			skillsGate.isEnabled = true;
 			const packageFolder = path.join(
@@ -501,6 +533,7 @@ describe('PromotionsService', () => {
 				...emptyManifest,
 				packageFormatVersion: '2',
 				skills: [{ id: 's1', name: 'Guide', target: 'skills/guide-s1' }],
+				selectedSkillIds: ['s1'],
 			});
 			await writeFile(path.join(packageFolder, 'manifest.json'), before);
 			projectRepository.findTeamProjectIds.mockImplementationOnce(async () => {
@@ -582,7 +615,8 @@ describe('PromotionsService', () => {
 			const { repositoryFolder } = workingDirectory.paths(ENVIRONMENT_ID);
 			const packageFolder = path.join(repositoryFolder, 'n8n');
 			await mkdir(packageFolder, { recursive: true });
-			await writeFile(path.join(packageFolder, 'manifest.json'), '{"projects":["before"]}');
+			const before = JSON.stringify(emptyManifest);
+			await writeFile(path.join(packageFolder, 'manifest.json'), before);
 			const controller = new AbortController();
 			vi.spyOn(environmentLock, 'run').mockImplementation(
 				async (_environmentId, fn) => await fn(controller.signal),
@@ -599,9 +633,7 @@ describe('PromotionsService', () => {
 				PromotionLockLostError,
 			);
 
-			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(
-				'{"projects":["before"]}',
-			);
+			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(before);
 			await expect(stat(path.join(packageFolder, 'projects'))).rejects.toThrow();
 			expect(gitService.commitAndPush).not.toHaveBeenCalled();
 		});
@@ -963,7 +995,7 @@ describe('PromotionsService', () => {
 			expect(path.dirname(stagingFolder)).toBe(repositoryFolder);
 			expect(path.basename(stagingFolder)).toMatch(/^\.n8n-/);
 			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(
-				'{"projects":[]}',
+				JSON.stringify({ ...emptyManifest, projects: [] }),
 			);
 			// `.git` and user files at the root are untouched.
 			expect(await readFile(path.join(repositoryFolder, '.git', 'HEAD'), 'utf-8')).toBe(
@@ -1051,7 +1083,8 @@ describe('PromotionsService', () => {
 			await writeFile(path.join(repositoryFolder, '.git', 'HEAD'), 'ref: refs/heads/staging');
 			await writeFile(path.join(repositoryFolder, 'README.md'), '# my repo');
 			await mkdir(packageFolder, { recursive: true });
-			await writeFile(path.join(packageFolder, 'manifest.json'), '{"previous":true}');
+			const before = JSON.stringify(emptyManifest);
+			await writeFile(path.join(packageFolder, 'manifest.json'), before);
 			n8nPackagesService.exportPackageToDirectory.mockRejectedValueOnce(
 				new BadRequestError('A project dependency is missing'),
 			);
@@ -1075,9 +1108,7 @@ describe('PromotionsService', () => {
 				'ref: refs/heads/staging',
 			);
 			expect(await readFile(path.join(repositoryFolder, 'README.md'), 'utf-8')).toBe('# my repo');
-			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(
-				'{"previous":true}',
-			);
+			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(before);
 			await expect(stat(stagingFolder)).rejects.toThrow();
 		});
 
