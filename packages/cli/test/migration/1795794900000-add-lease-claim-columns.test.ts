@@ -71,7 +71,7 @@ describe('AddLeaseClaimColumns migration', () => {
 
 	it('gives existing leases zero failed attempts and null for the other columns', async () => {
 		const leaseKind = `k-${randomUUID().slice(0, 8)}`;
-		await withContext((context) => insertLease(context, leaseKind));
+		await withContext(async (context) => insertLease(context, leaseKind));
 
 		await runSingleMigration(MIGRATION_NAME);
 
