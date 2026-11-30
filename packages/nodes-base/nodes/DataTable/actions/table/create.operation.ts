@@ -6,7 +6,7 @@ import type {
 	INodeProperties,
 } from 'n8n-workflow';
 
-import { getDataTableAggregateProxy } from '../../common/utils';
+import { findDataTableByName, getDataTableAggregateProxy } from '../../common/utils';
 
 export const FIELD = 'create';
 
@@ -105,15 +105,8 @@ export async function execute(
 
 	// If "Create If Not Exists" is enabled, check if table already exists
 	if (options.createIfNotExists) {
-		const existingTables = await aggregateProxy.getManyAndCount({
-			filter: { name: tableName },
-			take: 1,
-		});
-
-		// If a table with exact name match exists, return it
-		if (existingTables.data.length > 0 && existingTables.data[0].name === tableName) {
-			return [{ json: existingTables.data[0] }];
-		}
+		const existingTable = await findDataTableByName(this, tableName);
+		if (existingTable) return [{ json: existingTable }];
 	}
 
 	const columns: CreateDataTableColumnOptions[] = columnsData.map((col, idx) => ({
