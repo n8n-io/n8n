@@ -40,16 +40,19 @@ export class LeaseKindRepository {
 			.execute();
 	}
 
+	/** Locks the kind row and returns its fencing token counter, or undefined when the row is missing. */
 	async lockForClaim(kind: string, ctx: OperationContext): Promise<number | undefined> {
 		const query = this.table
 			.managerFor(ctx)
 			.createQueryBuilder(LeaseKind, 'leaseKind')
 			.where('leaseKind.kind = :kind', { kind });
+		// Claims of a kind wait here so token ranges never overlap, and session inserts that reference the row do not wait; SQLite write transactions already run one at a time.
 		if (this.isPostgres) query.setLock('for_no_key_update');
 		const row = await query.getOne();
 		return row?.fencingTokenCounter;
 	}
 
+	/** Moves the fencing token counter up by `count`; call it after `lockForClaim` in the same transaction. */
 	async reserveTokens(kind: string, count: number, ctx: OperationContext): Promise<void> {
 		if (!Number.isSafeInteger(count) || count < 1) {
 			throw new UnexpectedError('Token reservation must be a positive safe integer');
