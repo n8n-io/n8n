@@ -57,7 +57,7 @@ describe('DurableLeaseService', () => {
 		const kinds = mockInstance(LeaseKindRepository);
 		kinds.insertIfMissing.mockResolvedValue();
 		leases = mockInstance(LeaseRepository);
-		leases.existsClaimable.mockResolvedValue(false);
+		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
 		Container.set(TransactionRunner, mock<TransactionRunner>());
 		sessions = mockInstance(LeaseSessionRepository);
 		sessions.insertSession.mockResolvedValue();
@@ -168,8 +168,8 @@ describe('DurableLeaseService', () => {
 		await service.stop();
 
 		const [inserted] = insertedSessions();
-		expect(leases.existsClaimable).toHaveBeenCalledWith(
-			expect.objectContaining({ leaseKind: 'kind-a', ownSessionId: inserted.id }),
+		expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledWith(
+			expect.objectContaining({ leaseKind: 'kind-a', claimingSessionId: inserted.id }),
 			{},
 		);
 	});
