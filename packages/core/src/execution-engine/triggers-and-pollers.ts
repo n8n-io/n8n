@@ -15,7 +15,6 @@ import type {
 	IExecuteResponsePromiseData,
 	IRun,
 	ExecutionError,
-	TriggerEventDuplicate,
 } from 'n8n-workflow';
 import assert from 'node:assert';
 
@@ -109,10 +108,8 @@ export class TriggersAndPollers {
 
 				triggerFunctions.emit = (
 					data: INodeExecutionData[][],
-					responsePromise?:
-						| IDeferredPromise<IExecuteResponsePromiseData>
-						| IDeferredPromise<IExecuteResponsePromiseData | TriggerEventDuplicate>,
-					donePromise?: IDeferredPromise<IRun> | IDeferredPromise<IRun | TriggerEventDuplicate>,
+					responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+					donePromise?: IDeferredPromise<IRun>,
 				) => {
 					if (responsePromise) {
 						hooks.addHandler('sendResponse', (response) => responsePromise.resolve(response));

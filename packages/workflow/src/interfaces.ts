@@ -1661,17 +1661,11 @@ export interface ITriggerFunctions
 	extends FunctionsBaseWithRequiredKeys<'getMode' | 'getActivationMode'> {
 	emit(
 		data: INodeExecutionData[][],
-		responsePromise:
-			| IDeferredPromise<IExecuteResponsePromiseData | TriggerEventDuplicate>
-			| undefined,
-		donePromise: IDeferredPromise<IRun | TriggerEventDuplicate> | undefined,
-		deduplication: EmitDeduplication,
-	): void;
-	emit(
-		data: INodeExecutionData[][],
-		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
-		donePromise?: IDeferredPromise<IRun>,
-		deduplicationKey?: string,
+		responsePromise?:
+			| IDeferredPromise<IExecuteResponsePromiseData>
+			| IDeferredPromise<IExecuteResponsePromiseData | TriggerEventDuplicate>,
+		donePromise?: IDeferredPromise<IRun> | IDeferredPromise<IRun | TriggerEventDuplicate>,
+		deduplication?: string | EmitDeduplication,
 	): void;
 	/**
 	 * Persist the current run as a failed execution and run the error workflow if configured.

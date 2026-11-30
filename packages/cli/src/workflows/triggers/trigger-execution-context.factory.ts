@@ -24,6 +24,7 @@ import type {
 	INode,
 	INodeExecutionData,
 	IPollFunctions,
+	ITriggerFunctions,
 	IRun,
 	IWorkflowBase,
 	IWorkflowExecuteAdditionalData,
@@ -66,24 +67,31 @@ function awaitedByTrigger(
 	return 'none';
 }
 
-type LegacyEmitArgs = [
-	data: INodeExecutionData[][],
-	responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
-	donePromise?: IDeferredPromise<IRun | undefined>,
-	deduplicationKey?: string,
-];
+interface DuplicateAware {
+	readonly duplicateAware: true;
+}
 
-type KeyedEmitArgs = [
-	data: INodeExecutionData[][],
-	responsePromise:
-		| IDeferredPromise<IExecuteResponsePromiseData | TriggerEventDuplicate>
-		| undefined,
-	donePromise: IDeferredPromise<IRun | undefined | TriggerEventDuplicate> | undefined,
-	deduplication: EmitDeduplication,
-];
+interface DuplicateUnaware {
+	readonly duplicateUnaware: true;
+}
 
-function isKeyedEmit(args: LegacyEmitArgs | KeyedEmitArgs): args is KeyedEmitArgs {
-	return typeof args[3] === 'object';
+function isLegacyResponse(
+	_promise:
+		| IDeferredPromise<IExecuteResponsePromiseData>
+		| IDeferredPromise<IExecuteResponsePromiseData | TriggerEventDuplicate>,
+	deduplication: string | EmitDeduplication | undefined,
+): _promise is IDeferredPromise<IExecuteResponsePromiseData> & DuplicateUnaware {
+	return typeof deduplication !== 'object';
+}
+
+function acceptsDuplicate(
+	_promise:
+		| IDeferredPromise<IExecuteResponsePromiseData>
+		| IDeferredPromise<IExecuteResponsePromiseData | TriggerEventDuplicate>,
+	deduplication: string | EmitDeduplication | undefined,
+): _promise is IDeferredPromise<IExecuteResponsePromiseData | TriggerEventDuplicate> &
+	DuplicateAware {
+	return typeof deduplication === 'object';
 }
 
 export type TriggerFailureHandler = (opts: {
@@ -336,22 +344,35 @@ export class TriggerExecutionContextFactory {
 					.catch((error: unknown) => this.logTriggerExecutionFailure(error, workflowData, node));
 			};
 
-			const emit = (...args: LegacyEmitArgs | KeyedEmitArgs) => {
-				if (isKeyedEmit(args)) {
-					const [data, responsePromise, donePromise, deduplication] = args;
+			const emit: ITriggerFunctions['emit'] = (
+				data,
+				responsePromise,
+				donePromise,
+				deduplication,
+			) => {
+				if (typeof deduplication === 'object') {
 					const runResponsePromise = responsePromise
 						? createDeferredPromise<IExecuteResponsePromiseData>()
 						: undefined;
 					if (responsePromise && runResponsePromise) {
 						void runResponsePromise.promise.then(responsePromise.resolve, responsePromise.reject);
 					}
-					startEmit(data, runResponsePromise, donePromise, deduplication, (duplicate) =>
-						responsePromise?.resolve(duplicate),
-					);
+					startEmit(data, runResponsePromise, donePromise, deduplication, (duplicate) => {
+						if (responsePromise && acceptsDuplicate(responsePromise, deduplication)) {
+							responsePromise.resolve(duplicate);
+						}
+					});
 					return;
 				}
-				const [data, responsePromise, donePromise, deduplication] = args;
-				startEmit(data, responsePromise, donePromise, deduplication, () => {});
+				startEmit(
+					data,
+					responsePromise && isLegacyResponse(responsePromise, deduplication)
+						? responsePromise
+						: undefined,
+					donePromise,
+					deduplication,
+					() => {},
+				);
 			};
 
 			const emitError = (error: Error): void => {

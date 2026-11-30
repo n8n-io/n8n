@@ -1,5 +1,5 @@
 import { passthroughEgressFilter, type SsrfBridge } from '@n8n/backend-network';
-import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type * as express from 'express';
 import { type IncomingHttpHeaders } from 'http';
 import get from 'lodash/get';
@@ -10,17 +10,12 @@ import type { InstanceSettings, ExecutionLifecycleHooks } from 'n8n-core';
 import {
 	type IBinaryData,
 	type ICredentialDataDecryptedObject,
-	type EmitDeduplication,
 	type IDataObject,
-	type IExecuteResponsePromiseData,
 	type IHttpRequestOptions,
 	type INode,
-	type INodeExecutionData,
 	type INodeType,
 	type INodeTypes,
-	type IRun,
 	type ITriggerFunctions,
-	type TriggerEventDuplicate,
 	type IWebhookFunctions,
 	type IWorkflowExecuteAdditionalData,
 	type Logger as WorkflowLogger,
@@ -84,17 +79,7 @@ export async function testTriggerNode(
 	options: TestTriggerNodeOptions = {},
 ) {
 	const trigger = 'description' in Trigger ? Trigger : new Trigger();
-	const emit =
-		vi.fn<
-			(
-				data: INodeExecutionData[][],
-				responsePromise?:
-					| IDeferredPromise<IExecuteResponsePromiseData>
-					| IDeferredPromise<IExecuteResponsePromiseData | TriggerEventDuplicate>,
-				donePromise?: IDeferredPromise<IRun> | IDeferredPromise<IRun | TriggerEventDuplicate>,
-				deduplication?: string | EmitDeduplication,
-			) => void
-		>();
+	const emit: MockedFunction<ITriggerFunctions['emit']> = vi.fn();
 	const emitError: MockedFunction<ITriggerFunctions['emitError']> = vi.fn();
 
 	const timezone = options.timezone ?? 'Europe/Berlin';
