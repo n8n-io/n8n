@@ -10,6 +10,10 @@ import path from 'node:path';
 export const RESTART_WORKFLOW_PREFIX = 'Smoke Restart Persistence';
 export const RESTART_CREDENTIAL_PREFIX = 'Smoke Restart Credential';
 
+export function restartCredentialHeaderName(marker: string): string {
+	return `x-smoke-restart-${marker}`;
+}
+
 export interface SmokeConfig {
 	baseUrl: string;
 	ownerEmail: string;
@@ -36,12 +40,18 @@ export interface SmokeWorkflowSummary {
 	name: string;
 	versionId: string;
 	active: boolean;
+	isArchived?: boolean;
+	updatedAt?: string;
 }
 
 export interface SmokeCredentialSummary {
 	id: string;
 	name: string;
 	type: string;
+}
+
+export interface SmokeCredentialDetail extends SmokeCredentialSummary {
+	data?: Record<string, unknown>;
 }
 
 export interface SmokeExecutionSummary {
@@ -96,7 +106,7 @@ export function resolveSmokeConfig(env: NodeJS.ProcessEnv = process.env): SmokeC
 	return {
 		baseUrl: baseUrl.replace(/\/+$/, ''),
 		ownerEmail: env.SMOKE_OWNER_EMAIL?.trim() || 'smoke-owner@example.com',
-		ownerPassword: env.SMOKE_OWNER_PASSWORD?.trim() || 'SmokeTest123!',
+		ownerPassword: env.SMOKE_OWNER_PASSWORD || 'SmokeTest123!',
 		ownerFirstName: env.SMOKE_OWNER_FIRST_NAME?.trim() || 'Smoke',
 		ownerLastName: env.SMOKE_OWNER_LAST_NAME?.trim() || 'Owner',
 		externalUrl: env.SMOKE_EXTERNAL_URL?.trim() || undefined,
@@ -189,6 +199,8 @@ export function extractNodeJsonItems(
 export class SmokeClient {
 	readonly baseUrl: string;
 	readonly config: SmokeConfig;
+	private authenticatedSession?: { version: string; settings: Record<string, unknown> };
+	private cachedEndpointWebhook?: string;
 
 	private constructor(
 		config: SmokeConfig,
@@ -266,8 +278,11 @@ export class SmokeClient {
 
 	async getModuleSettings(): Promise<Record<string, unknown>> {
 		const res = await this.fetch('rest/module-settings');
-		if (!res.ok()) return {};
-		const { body } = await parseJsonBody(res);
+		if (res.status() === 404) return {};
+		const { body, text } = await parseJsonBody(res);
+		if (!res.ok()) {
+			throw new Error(`GET rest/module-settings failed (${res.status()}): ${text.slice(0, 300)}`);
+		}
 		return unwrapData(body);
 	}
 
@@ -282,6 +297,10 @@ export class SmokeClient {
 	 * suppresses first-run survey/callout modals so UI interactions stay deterministic.
 	 */
 	async ensureOwnerAndSignIn(): Promise<{ version: string; settings: Record<string, unknown> }> {
+		if (this.authenticatedSession) {
+			return this.authenticatedSession;
+		}
+
 		await this.waitForReady();
 
 		if (await this.needsOwnerSetup()) {
@@ -296,8 +315,9 @@ export class SmokeClient {
 			});
 			if (!setupRes.ok()) {
 				const text = await setupRes.text();
-				// If another process bootstrapped the owner concurrently, fall through to login.
-				if (setupRes.status() !== 400 && setupRes.status() !== 409) {
+				// Only tolerate 400/409 if another process already completed owner setup.
+				const stillNeedsSetup = await this.needsOwnerSetup().catch(() => true);
+				if (stillNeedsSetup || (setupRes.status() !== 400 && setupRes.status() !== 409)) {
 					throw new Error(
 						`POST rest/owner/setup failed (${setupRes.status()}): ${text.slice(0, 300)}`,
 					);
@@ -314,7 +334,8 @@ export class SmokeClient {
 
 		await this.dismissFirstRunPrompts(version);
 
-		return { version, settings };
+		this.authenticatedSession = { version, settings };
+		return this.authenticatedSession;
 	}
 
 	async login(): Promise<void> {
@@ -325,7 +346,7 @@ export class SmokeClient {
 				password: this.config.ownerPassword,
 			},
 		});
-		if (!loginRes.ok()) {
+		if (loginRes.status() === 400) {
 			loginRes = await this.fetch('rest/login', {
 				method: 'POST',
 				data: {
@@ -367,20 +388,27 @@ export class SmokeClient {
 		}).catch(() => undefined);
 	}
 
+	async getWebhookEndpointPrefix(): Promise<string> {
+		if (this.cachedEndpointWebhook) return this.cachedEndpointWebhook;
+		const settings = await this.getSettings();
+		this.cachedEndpointWebhook =
+			typeof settings.endpointWebhook === 'string' && settings.endpointWebhook.length > 0
+				? normalizeRelativePath(settings.endpointWebhook).replace(/\/+$/, '')
+				: 'webhook';
+		return this.cachedEndpointWebhook;
+	}
+
 	/**
 	 * Resolves the webhook base URL reachable from inside n8n itself (for HTTP Request -> self-webhook).
 	 */
 	async resolveInternalWebhookUrl(webhookPath: string): Promise<string> {
 		const cleanPath = normalizeRelativePath(webhookPath);
+		const endpointWebhook = await this.getWebhookEndpointPrefix();
 		if (this.config.internalBaseUrl) {
-			return `${normalizeBaseUrl(this.config.internalBaseUrl)}webhook/${cleanPath}`;
+			return `${normalizeBaseUrl(this.config.internalBaseUrl)}${endpointWebhook}/${cleanPath}`;
 		}
 
 		const settings = await this.getSettings();
-		const endpointWebhook =
-			typeof settings.endpointWebhook === 'string' && settings.endpointWebhook.length > 0
-				? normalizeRelativePath(settings.endpointWebhook)
-				: 'webhook';
 		const urlBaseWebhook =
 			typeof settings.urlBaseWebhook === 'string' && settings.urlBaseWebhook.startsWith('http')
 				? normalizeBaseUrl(settings.urlBaseWebhook)
@@ -441,6 +469,8 @@ export class SmokeClient {
 				name: typeof item.name === 'string' ? item.name : '',
 				versionId: typeof item.versionId === 'string' ? item.versionId : '',
 				active: Boolean(item.active),
+				isArchived: Boolean(item.isArchived),
+				updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : undefined,
 			}))
 			.filter((item) => item.id.length > 0);
 	}
@@ -516,12 +546,16 @@ export class SmokeClient {
 		};
 	}
 
-	async getCredential(credentialId: string): Promise<SmokeCredentialSummary> {
-		const res = await this.fetch(`rest/credentials/${credentialId}`);
+	async getCredential(
+		credentialId: string,
+		options: { includeData?: boolean } = {},
+	): Promise<SmokeCredentialDetail> {
+		const query = options.includeData ? '?includeData=true' : '';
+		const res = await this.fetch(`rest/credentials/${credentialId}${query}`);
 		const { body, text } = await parseJsonBody(res);
 		if (!res.ok()) {
 			throw new Error(
-				`GET rest/credentials/${credentialId} failed (${res.status()}): ${text.slice(0, 400)}`,
+				`GET rest/credentials/${credentialId}${query} failed (${res.status()}): ${text.slice(0, 400)}`,
 			);
 		}
 		const data = unwrapData(body);
@@ -529,6 +563,7 @@ export class SmokeClient {
 			id: toIdString(data.id),
 			name: typeof data.name === 'string' ? data.name : '',
 			type: typeof data.type === 'string' ? data.type : '',
+			data: isRecord(data.data) ? data.data : undefined,
 		};
 	}
 
@@ -561,6 +596,11 @@ export class SmokeClient {
 		await this.fetch(`rest/credentials/${credentialId}`, { method: 'DELETE' }).catch(
 			() => undefined,
 		);
+	}
+
+	async cleanupArtifacts(artifacts: { workflowId?: string; credentialId?: string }): Promise<void> {
+		if (artifacts.workflowId) await this.deleteWorkflowSafe(artifacts.workflowId);
+		if (artifacts.credentialId) await this.deleteCredentialSafe(artifacts.credentialId);
 	}
 
 	async listExecutions(workflowId: string, limit = 10): Promise<SmokeExecutionSummary[]> {
@@ -674,7 +714,8 @@ export class SmokeClient {
 		const maxNotFoundRetries = options.maxNotFoundRetries ?? 20;
 		const retryDelayMs = options.retryDelayMs ?? 250;
 		const queryString = options.query ? `?${new URLSearchParams(options.query).toString()}` : '';
-		const targetPath = `webhook/${normalizeRelativePath(webhookPath)}${queryString}`;
+		const endpointWebhook = await this.getWebhookEndpointPrefix();
+		const targetPath = `${endpointWebhook}/${normalizeRelativePath(webhookPath)}${queryString}`;
 
 		let lastResponse: APIResponse | undefined;
 		for (let attempt = 0; attempt <= maxNotFoundRetries; attempt++) {
@@ -702,7 +743,8 @@ export class SmokeClient {
 	): Promise<number> {
 		const timeoutMs = options.timeoutMs ?? 10_000;
 		const deadline = Date.now() + timeoutMs;
-		const targetPath = `webhook/${normalizeRelativePath(webhookPath)}`;
+		const endpointWebhook = await this.getWebhookEndpointPrefix();
+		const targetPath = `${endpointWebhook}/${normalizeRelativePath(webhookPath)}`;
 		let lastStatus = 0;
 
 		while (Date.now() < deadline) {
@@ -759,7 +801,10 @@ export class SmokeClient {
 		}
 
 		const workflows = await this.listWorkflows();
-		const seededWorkflow = workflows.find((wf) => wf.name.startsWith(RESTART_WORKFLOW_PREFIX));
+		const matchingWorkflows = workflows
+			.filter((wf) => !wf.isArchived && wf.name.startsWith(RESTART_WORKFLOW_PREFIX))
+			.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+		const seededWorkflow = matchingWorkflows[0];
 		if (!seededWorkflow) {
 			throw new Error(
 				`No pre-restart state found at "${this.config.stateFile}" and no workflow starting with "${RESTART_WORKFLOW_PREFIX}" exists on ${this.baseUrl}. Run --grep @smoke:pre-restart first.`,

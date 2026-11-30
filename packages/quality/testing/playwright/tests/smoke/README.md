@@ -33,7 +33,7 @@ Wait for readiness:
 curl -sf http://localhost:5678/healthz/readiness
 ```
 
-Run the full smoke suite (single-shot):
+Run the smoke suite (runs journeys 1–7 plus `@smoke:pre-restart`; excludes `@smoke:post-restart` by default so restart persistence never reports a false pass without a restart):
 
 ```bash
 N8N_BASE_URL=http://localhost:5678 pnpm --filter n8n-playwright test:smoke
@@ -44,19 +44,19 @@ N8N_BASE_URL=http://localhost:5678 pnpm --filter n8n-playwright test:smoke
 Run all journeys including the pre-restart seed, restart n8n, wait for readiness, and run the post-restart check:
 
 ```bash
-N8N_BASE_URL=http://localhost:5678 pnpm --filter n8n-playwright test:smoke --grep-invert @smoke:post-restart
+N8N_BASE_URL=http://localhost:5678 pnpm --filter n8n-playwright test:smoke
 docker restart n8n-smoke
 until curl -sf http://localhost:5678/healthz/readiness > /dev/null; do sleep 1; done
 N8N_BASE_URL=http://localhost:5678 pnpm --filter n8n-playwright test:smoke --grep @smoke:post-restart
 ```
 
-You can also run only the restart persistence pair:
+You can also run only the restart persistence pair (using `--grep` or `SMOKE_PHASE`):
 
 ```bash
 N8N_BASE_URL=http://localhost:5678 pnpm --filter n8n-playwright test:smoke --grep @smoke:pre-restart
 docker restart n8n-smoke
 until curl -sf http://localhost:5678/healthz/readiness > /dev/null; do sleep 1; done
-N8N_BASE_URL=http://localhost:5678 pnpm --filter n8n-playwright test:smoke --grep @smoke:post-restart
+SMOKE_PHASE=post-restart N8N_BASE_URL=http://localhost:5678 pnpm --filter n8n-playwright test:smoke
 ```
 
 Clean up the local container and volume when done:
@@ -69,14 +69,15 @@ docker rm -f n8n-smoke && docker volume rm n8n-smoke-data
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `N8N_BASE_URL` | `http://localhost:5678` | Target n8n URL for browser navigation, REST calls, and webhook requests |
+| `N8N_BASE_URL` | `http://localhost:5678` | Target n8n origin / host root (without a subpath prefix) for browser navigation, REST calls, and webhook requests |
 | `SMOKE_OWNER_EMAIL` | `smoke-owner@example.com` | Owner email used to bootstrap a fresh instance or sign in to an existing one |
 | `SMOKE_OWNER_PASSWORD` | `SmokeTest123!` | Owner password used for setup and sign-in |
 | `SMOKE_OWNER_FIRST_NAME` | `Smoke` | Owner first name used during fresh-instance setup |
 | `SMOKE_OWNER_LAST_NAME` | `Owner` | Owner last name used during fresh-instance setup |
-| `SMOKE_EXTERNAL_URL` | _(unset)_ | Optional controlled HTTP endpoint for the HTTP Request credential test. When unset, the test creates a local echo webhook on the target instance. Set this if `N8N_SSRF_PROTECTION_ENABLED=true` blocks loopback requests |
+| `SMOKE_EXTERNAL_URL` | _(unset)_ | Optional controlled HTTP header-echo endpoint for the HTTP Request credential test. It must return JSON containing the received request headers under `headers` or `request.headers` (for example, `httpbin.org/headers` or an echo container) so the test verifies the `x-smoke-auth` credential header. When unset, the test creates a local echo webhook on the target instance. Set this if `N8N_SSRF_PROTECTION_ENABLED=true` blocks loopback requests |
 | `SMOKE_INTERNAL_BASE_URL` | `urlBaseWebhook` from `/rest/settings` (fallback: `N8N_BASE_URL`) | Optional base URL that n8n uses from inside its container to reach its own echo webhook |
-| `SMOKE_ASSISTANT_ENABLED` | `false` | Set to `true` to run n8n Assistant verification. When unset or when AI credentials are absent, the test skips cleanly with an explicit annotation |
+| `SMOKE_ASSISTANT_ENABLED` | `false` | Set to `true` to run n8n Assistant verification (fails if Assistant is disabled on the target; skips cleanly with an explicit annotation when unset or when AI credentials are absent) |
+| `SMOKE_PHASE` | _(unset)_ | Optional phase selector (`pre-restart` or `post-restart`). By default `test:smoke` excludes `@smoke:post-restart` unless `SMOKE_PHASE=post-restart` or `--grep @smoke:post-restart` is passed |
 | `SMOKE_STATE_FILE` | `<tmpdir>/n8n-smoke-restart-state-<hash>.json` | Optional path where `@smoke:pre-restart` saves seeded IDs for `@smoke:post-restart` |
-| `SMOKE_CHANNEL` | `local` | Release channel annotation (`master` or `3.x` in CI). Combined with `SMOKE_PROFILE` to form the Playwright project and Currents group name `smoke · <channel> · <profile>` |
-| `SMOKE_PROFILE` | `external` | Deployment profile annotation (`compose` or `cloud-runtime` in CI) |
+| `SMOKE_CHANNEL` | `local` (annotation default) | Release channel annotation (`master` or `3.x` in CI). When both `SMOKE_CHANNEL` and `SMOKE_PROFILE` are set, the Playwright project and Currents group name becomes `smoke · <channel> · <profile>`; otherwise the project name is `smoke` |
+| `SMOKE_PROFILE` | `external` (annotation default) | Deployment profile annotation (`compose` or `cloud-runtime` in CI). Combined with `SMOKE_CHANNEL` when both are set |

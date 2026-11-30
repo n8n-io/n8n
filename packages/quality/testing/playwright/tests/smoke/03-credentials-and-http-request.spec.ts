@@ -26,12 +26,12 @@ test.describe(
 				{ name: headerName, value: secretValue },
 				{ name: credentialName },
 			);
+			const createdCredential = await smokeClient.findCredentialByName(credentialName);
+			smokeCleanup.trackCredential(createdCredential.id);
+
 			await expect(n8n.credentials.cards.getCredential(credentialName)).toBeVisible({
 				timeout: 15_000,
 			});
-
-			const createdCredential = await smokeClient.findCredentialByName(credentialName);
-			smokeCleanup.trackCredential(createdCredential.id);
 
 			// Prepare controlled endpoint (SMOKE_EXTERNAL_URL or local echo webhook)
 			const target = await smokeUi.prepareHttpIntegrationTarget({
@@ -63,7 +63,12 @@ test.describe(
 				expectedStatus: 'success',
 			});
 
-			await smokeUi.verifyHttpIntegrationResult(n8n, execution, { token, target });
+			await smokeUi.verifyHttpIntegrationResult(n8n, execution, {
+				token,
+				headerName,
+				secretValue,
+				target,
+			});
 		});
 	},
 );

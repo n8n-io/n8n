@@ -75,7 +75,12 @@ export interface SmokeUiHelpers {
 	verifyHttpIntegrationResult(
 		n8n: n8nPage,
 		execution: SmokeExecutionDetail,
-		options: { token: string; target: HttpIntegrationTarget },
+		options: {
+			token: string;
+			headerName: string;
+			secretValue: string;
+			target: HttpIntegrationTarget;
+		},
 	): Promise<void>;
 
 	/**
@@ -131,6 +136,34 @@ async function dismissPersonalizationModalIfVisible(page: Page): Promise<void> {
 	}
 	await page.keyboard.press('Escape').catch(() => undefined);
 	await personalizationDialog.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined);
+}
+
+function findHeaderValueCaseInsensitive(
+	headers: Record<string, unknown>,
+	headerName: string,
+): string | undefined {
+	const expectedKey = headerName.toLowerCase();
+	for (const [key, value] of Object.entries(headers)) {
+		if (key.toLowerCase() !== expectedKey) continue;
+		if (typeof value === 'string') return value;
+		if (Array.isArray(value) && typeof value[0] === 'string') return value[0];
+	}
+	return undefined;
+}
+
+function extractEchoedHeaderValue(
+	item: Record<string, unknown>,
+	headerName: string,
+): string | undefined {
+	if (isRecord(item.headers)) {
+		const direct = findHeaderValueCaseInsensitive(item.headers, headerName);
+		if (direct !== undefined) return direct;
+	}
+	if (isRecord(item.request) && isRecord(item.request.headers)) {
+		const nested = findHeaderValueCaseInsensitive(item.request.headers, headerName);
+		if (nested !== undefined) return nested;
+	}
+	return undefined;
 }
 
 function createSmokeUiHelpers(config: SmokeConfig, client: SmokeClient): SmokeUiHelpers {
@@ -284,7 +317,7 @@ function createSmokeUiHelpers(config: SmokeConfig, client: SmokeClient): SmokeUi
 			};
 		},
 
-		async verifyHttpIntegrationResult(n8n, execution, { token, target }) {
+		async verifyHttpIntegrationResult(n8n, execution, { token, headerName, secretValue, target }) {
 			await n8n.canvas.openNode('HTTP Request');
 			const outputPanel = n8n.ndv.getOutputDataContainer();
 			await expect(outputPanel).toBeVisible({ timeout: 15_000 });
@@ -303,6 +336,14 @@ function createSmokeUiHelpers(config: SmokeConfig, client: SmokeClient): SmokeUi
 						}),
 					]),
 				);
+			} else {
+				const echoedValue = items
+					.map((item) => extractEchoedHeaderValue(item, headerName))
+					.find((value) => value !== undefined);
+				expect(
+					echoedValue,
+					`Expected SMOKE_EXTERNAL_URL (${target.targetUrl}) to echo header "${headerName}" in JSON "headers" or "request.headers"`,
+				).toBe(secretValue);
 			}
 
 			await n8n.ndv.close();
@@ -346,12 +387,24 @@ function createSmokeUiHelpers(config: SmokeConfig, client: SmokeClient): SmokeUi
 				await expect(n8n.instanceAi.getChatInput()).toBeVisible({ timeout: 30_000 });
 				await n8n.instanceAi.sendMessage('Reply with the single word: pong');
 				await expect(n8n.instanceAi.getUserMessages().first()).toBeVisible({ timeout: 15_000 });
-				await n8n.instanceAi.waitForAssistantResponse(60_000);
-				await expect(n8n.instanceAi.getAssistantMessages().first()).toBeVisible();
+				await n8n.instanceAi.waitForResponseComplete(60_000);
+				await expect(n8n.instanceAi.getOutOfCreditsError()).toHaveCount(0);
+				const assistantMessage = n8n.instanceAi.getAssistantMessages().first();
+				await expect(assistantMessage).toBeVisible();
+				await expect(assistantMessage.locator('.n8n-callout')).toHaveCount(0);
+				await expect(assistantMessage).toContainText(/pong/i);
 				return;
 			}
 
 			if (legacyAssistant?.enabled === true) {
+				if (legacyAssistant.setup !== true) {
+					const reason =
+						'Legacy aiAssistant is enabled, but AI credentials are not configured (setup=false); skipping';
+					testInfo.annotations.push({ type: 'skip-reason', description: reason });
+					testInfo.skip(true, reason);
+					return;
+				}
+
 				await n8n.start.fromBlankCanvas();
 				const trigger = n8n.aiAssistant
 					.getAskAssistantFloatingButton()
@@ -363,14 +416,16 @@ function createSmokeUiHelpers(config: SmokeConfig, client: SmokeClient): SmokeUi
 				await expect(n8n.aiAssistant.getChatInput()).toBeVisible({ timeout: 15_000 });
 				await n8n.aiAssistant.sendMessage('Reply with the single word: pong');
 				await n8n.aiAssistant.waitForStreamingComplete({ timeout: 60_000 });
-				await expect(n8n.aiAssistant.getChatMessagesAssistant().first()).toBeVisible();
+				const assistantMessage = n8n.aiAssistant.getChatMessagesAssistant().last();
+				await expect(assistantMessage).toBeVisible();
+				await expect(assistantMessage.locator('.n8n-callout')).toHaveCount(0);
+				await expect(assistantMessage).toContainText(/pong/i);
 				return;
 			}
 
-			const reason =
-				'Neither instance-ai nor aiAssistant is enabled on the target instance; skipping n8n Assistant verification';
-			testInfo.annotations.push({ type: 'skip-reason', description: reason });
-			testInfo.skip(true, reason);
+			throw new Error(
+				'SMOKE_ASSISTANT_ENABLED=true, but neither instance-ai nor aiAssistant is enabled on the target instance',
+			);
 		},
 	};
 }
@@ -440,20 +495,22 @@ export const test = base.extend<SmokeTestFixtures, SmokeWorkerFixtures>({
 		const workflowIds: string[] = [];
 		const credentialIds: string[] = [];
 
-		await use({
-			trackWorkflow(workflowId: string) {
-				workflowIds.push(workflowId);
-			},
-			trackCredential(credentialId: string) {
-				credentialIds.push(credentialId);
-			},
-		});
-
-		for (const workflowId of workflowIds.reverse()) {
-			await smokeClient.deleteWorkflowSafe(workflowId);
-		}
-		for (const credentialId of credentialIds.reverse()) {
-			await smokeClient.deleteCredentialSafe(credentialId);
+		try {
+			await use({
+				trackWorkflow(workflowId: string) {
+					workflowIds.push(workflowId);
+				},
+				trackCredential(credentialId: string) {
+					credentialIds.push(credentialId);
+				},
+			});
+		} finally {
+			for (const workflowId of workflowIds.reverse()) {
+				await smokeClient.deleteWorkflowSafe(workflowId);
+			}
+			for (const credentialId of credentialIds.reverse()) {
+				await smokeClient.deleteCredentialSafe(credentialId);
+			}
 		}
 	},
 });

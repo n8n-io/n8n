@@ -198,6 +198,18 @@ const LOCAL_ONLY_BENCHMARK_PROFILES: BenchmarkProfile[] = [
 	},
 ];
 
+function hasPostRestartCliGrep(argv: string[]): boolean {
+	for (let i = 0; i < argv.length; i++) {
+		const arg = argv[i];
+		if (arg === '--grep' || arg === '-g') {
+			if (argv[i + 1]?.includes('@smoke:post-restart')) return true;
+		} else if (arg.startsWith('--grep=') && arg.includes('@smoke:post-restart')) {
+			return true;
+		}
+	}
+	return false;
+}
+
 export function getProjects(): Project[] {
 	const isLocal = !!getBackendUrl();
 	const projects: Project[] = [];
@@ -382,28 +394,46 @@ export function getProjects(): Project[] {
 
 	// External-URL browser smoke suite (no n8n-containers, no e2e controller).
 	// Targets any already-running n8n instance via N8N_BASE_URL (default localhost:5678).
+	// Gated on PLAYWRIGHT_SKIP_WEBSERVER=true (set by `pnpm test:smoke`) so unscoped runs
+	// like `pnpm test:all` do not hit or mutate an unrelated local instance on localhost:5678.
+	// Excludes `@smoke:post-restart` by default so a single-shot run does not report restart
+	// persistence as passing without a real restart; opt in via `--grep @smoke:post-restart`
+	// or `SMOKE_PHASE=post-restart`.
 	// When CI sets SMOKE_CHANNEL and SMOKE_PROFILE, the project name becomes the Currents group.
-	const smokeBaseUrl = process.env.N8N_BASE_URL ?? 'http://localhost:5678';
-	const smokeProjectName =
-		process.env.SMOKE_CHANNEL && process.env.SMOKE_PROFILE
-			? `smoke · ${process.env.SMOKE_CHANNEL} · ${process.env.SMOKE_PROFILE}`
-			: 'smoke';
-	projects.push({
-		name: smokeProjectName,
-		testDir: './tests/smoke',
-		workers: 1,
-		fullyParallel: false,
-		timeout: 120_000,
-		retries: 0,
-		use: {
-			baseURL: smokeBaseUrl,
-			browserName: 'chromium',
-			navigationTimeout: 30_000,
-			trace: 'retain-on-failure',
-			video: 'retain-on-failure',
-			screenshot: 'only-on-failure',
-		},
-	});
+	if (process.env.PLAYWRIGHT_SKIP_WEBSERVER === 'true') {
+		const smokeBaseUrl = process.env.N8N_BASE_URL ?? 'http://localhost:5678';
+		const smokeProjectName =
+			process.env.SMOKE_CHANNEL && process.env.SMOKE_PROFILE
+				? `smoke · ${process.env.SMOKE_CHANNEL} · ${process.env.SMOKE_PROFILE}`
+				: 'smoke';
+		const smokePhase = process.env.SMOKE_PHASE?.trim();
+		const smokeGrep =
+			smokePhase === 'post-restart'
+				? /@smoke:post-restart/
+				: smokePhase === 'pre-restart'
+					? /@smoke:pre-restart/
+					: undefined;
+		const smokeGrepInvert =
+			smokeGrep || hasPostRestartCliGrep(process.argv) ? undefined : /@smoke:post-restart/;
+		projects.push({
+			name: smokeProjectName,
+			testDir: './tests/smoke',
+			grep: smokeGrep,
+			grepInvert: smokeGrepInvert,
+			workers: 1,
+			fullyParallel: false,
+			timeout: 120_000,
+			retries: 0,
+			use: {
+				baseURL: smokeBaseUrl,
+				browserName: 'chromium',
+				navigationTimeout: 30_000,
+				trace: 'retain-on-failure',
+				video: 'retain-on-failure',
+				screenshot: 'only-on-failure',
+			},
+		});
+	}
 
 	return projects;
 }
