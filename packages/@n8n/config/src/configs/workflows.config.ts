@@ -116,7 +116,7 @@ export class WorkflowsConfig {
 	groupsWithManyBoundariesEnabled: boolean = false;
 
 	/**
-	 * Comma-separated list of trigger node types that n8n arms under a lease instead of on the leader, for example `n8n-nodes-base.rabbitmqTrigger@1.1`. Write each entry as `<nodeType>@<minVersion>`. n8n leases nodes of that type at that version or later. When the list is empty, the leader arms all triggers. The list has an effect only when the `durable-leases` module is enabled. This setting is experimental, so keep the list empty until lease holders are available. If an entry is invalid or listed twice, n8n ignores the whole list and logs a warning.
+	 * Comma-separated list of trigger node types, written as `<nodeType>@<minVersion>` (for example `n8n-nodes-base.rabbitmqTrigger@1.1`), that n8n arms under a lease instead of on the leader. The list has an effect only when the `durable-leases` module is enabled. This setting is experimental, so keep the list empty until lease holders are available.
 	 */
 	@Env('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES', leasedTriggerNodeTypesSchema)
 	leasedTriggerNodeTypes: LeasedTriggerNodeEntry[] = [];
