@@ -5,12 +5,13 @@ import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import WorkflowSettingsVue from '@/features/workflows/components/WorkflowSettings/WorkflowSettings.vue';
 import {
-	createWorkflowSettingsStubs,
 	getSavedSettings,
+	isWorkflowSettingsModalOpen,
 	saveSettings,
 	selectOption,
 	setupWorkflowSettingsTest,
 	TEST_WORKFLOW_ID,
+	workflowSettingsStubs,
 	type WorkflowSettingsTestContext,
 } from './utils';
 
@@ -39,9 +40,8 @@ vi.mock('@/app/composables/useExternalHooks', () => ({
 	useExternalHooks: () => ({ run: runExternalHook }),
 }));
 
-const onModalClose = vi.fn();
 const renderComponent = createComponentRenderer(WorkflowSettingsVue, {
-	global: { stubs: createWorkflowSettingsStubs(onModalClose) },
+	global: { stubs: workflowSettingsStubs },
 });
 
 describe('WorkflowSettings save flow', () => {
@@ -75,7 +75,7 @@ describe('WorkflowSettings save flow', () => {
 				type: 'success',
 			});
 			expect(toast.showError).not.toHaveBeenCalled();
-			expect(onModalClose).toHaveBeenCalledTimes(1);
+			expect(isWorkflowSettingsModalOpen(context.uiStore)).toBe(false);
 		});
 
 		it('sends the request for the open workflow with its version and checksum', async () => {
@@ -148,7 +148,7 @@ describe('WorkflowSettings save flow', () => {
 
 			expect(toast.showError).toHaveBeenCalledWith(saveError, 'Problem saving settings');
 			expect(toast.showMessage).not.toHaveBeenCalled();
-			expect(onModalClose).not.toHaveBeenCalled();
+			expect(isWorkflowSettingsModalOpen(context.uiStore)).toBe(true);
 			expect(track).not.toHaveBeenCalledWith('User updated workflow settings', expect.anything());
 		});
 
@@ -175,7 +175,7 @@ describe('WorkflowSettings save flow', () => {
 				title: 'Workflow settings saved',
 				type: 'success',
 			});
-			expect(onModalClose).toHaveBeenCalledTimes(1);
+			expect(isWorkflowSettingsModalOpen(context.uiStore)).toBe(false);
 		});
 
 		// Current behaviour, not the wanted one: the first save removes the instance maximum

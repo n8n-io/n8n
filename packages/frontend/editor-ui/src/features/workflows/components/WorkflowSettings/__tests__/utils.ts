@@ -1,4 +1,3 @@
-import { defineComponent, type PropType } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import type { RenderResult } from '@testing-library/vue';
@@ -7,11 +6,12 @@ import type { FrontendSettings } from '@n8n/api-types';
 import type { Scope } from '@n8n/permissions';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import type { EventBus } from '@n8n/utils/event-bus';
 import { mock } from 'vitest-mock-extended';
 import { createTestWorkflow } from '@/__tests__/mocks';
 import { getDropdownItems, mockedStore, type MockedStore } from '@/__tests__/utils';
+import { WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants/modals';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import {
@@ -25,14 +25,11 @@ import type { IWorkflowDb } from '@/Interface';
 export const TEST_WORKFLOW_ID = '1';
 
 /**
- * The modal shell and the switch are stubbed. The shell needs the UI store to open, and the
- * real switch toggles on pointer movement in jsdom.
+ * The switch is stubbed. The real switch toggles on pointer movement in jsdom.
+ * The dialog itself is the real `N8nDialog`. It renders its fields only while the
+ * settings modal is open. `setupWorkflowSettingsTest` opens that modal.
  */
 export const workflowSettingsStubs = {
-	Modal: {
-		template:
-			'<div role="dialog"><slot name="header" /><slot name="content" /><slot name="footer" /></div>',
-	},
 	N8nSwitch: {
 		props: ['modelValue', 'disabled'],
 		emits: ['update:modelValue'],
@@ -41,20 +38,9 @@ export const workflowSettingsStubs = {
 	},
 };
 
-/**
- * Stubs with a modal shell that reports when the component asks the modal to close.
- */
-export function createWorkflowSettingsStubs(onClose: () => void) {
-	return {
-		...workflowSettingsStubs,
-		Modal: defineComponent({
-			props: { eventBus: { type: Object as PropType<EventBus>, default: undefined } },
-			setup(props) {
-				props.eventBus?.on('close', onClose);
-			},
-			template: workflowSettingsStubs.Modal.template,
-		}),
-	};
+/** True while the workflow settings dialog is open in the UI store. */
+export function isWorkflowSettingsModalOpen(uiStore: ReturnType<typeof useUIStore>): boolean {
+	return uiStore.modalsById[WORKFLOW_SETTINGS_MODAL_KEY]?.open === true;
 }
 
 export type WorkflowSettingsTestOptions = {
@@ -76,6 +62,7 @@ export type WorkflowSettingsTestContext = {
 	sourceControlStore: MockedStore<typeof useSourceControlStore>;
 	projectsStore: MockedStore<typeof useProjectsStore>;
 	rootStore: ReturnType<typeof useRootStore>;
+	uiStore: ReturnType<typeof useUIStore>;
 	workflowDocumentStore: ReturnType<typeof useWorkflowDocumentStore>;
 	testWorkflow: IWorkflowDb;
 };
@@ -101,6 +88,8 @@ export function setupWorkflowSettingsTest(
 	const sourceControlStore = mockedStore(useSourceControlStore);
 	const projectsStore = mockedStore(useProjectsStore);
 	const rootStore = useRootStore();
+	const uiStore = useUIStore();
+	uiStore.openModal(WORKFLOW_SETTINGS_MODAL_KEY);
 
 	vi.spyOn(useNodeTypesStore(), 'isNodeTypeUnavailable').mockReturnValue(false);
 
@@ -142,6 +131,7 @@ export function setupWorkflowSettingsTest(
 		sourceControlStore,
 		projectsStore,
 		rootStore,
+		uiStore,
 		workflowDocumentStore,
 		testWorkflow,
 	};
