@@ -1345,8 +1345,26 @@ describe('GlobalConfig', () => {
 			]);
 		});
 
+		it('should trim whitespace around the @ separator', () => {
+			expect(parse('a @ 2')).toEqual([{ nodeType: 'a', minVersion: 2 }]);
+		});
+
+		it('should parse a scoped type with a fractional version', () => {
+			expect(parse('@scope/n8n-nodes-x.fooTrigger@2.5')).toEqual([
+				{ nodeType: '@scope/n8n-nodes-x.fooTrigger', minVersion: 2.5 },
+			]);
+		});
+
+		it('should return an empty list for a blank value', () => {
+			expect(parse('  , ')).toEqual([]);
+		});
+
 		it.each([
 			['a missing version', 'a'],
+			['an empty version', 'a@'],
+			['a negative version', 'a@-1'],
+			['an infinite version', 'a@Infinity'],
+			['a duplicate type with different spacing', 'a@1, a @2'],
 			['a non-numeric version', 'a@x'],
 			['a zero version', 'a@0'],
 			['a duplicate type', 'a@1,a@2'],

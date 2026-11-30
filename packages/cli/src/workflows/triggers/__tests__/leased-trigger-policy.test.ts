@@ -53,6 +53,52 @@ describe('LeasedTriggerPolicy', () => {
 		expect(moduleRegistry.isActive).toHaveBeenCalledWith('durable-leases');
 	});
 
+	it('should compare fractional versions against the minimum', () => {
+		const policy = create(listed('custom.trigger', 1.2));
+
+		expect(policy.isLeased(node('n1', 'custom.trigger', { typeVersion: 1.1 }))).toBe(false);
+		expect(policy.isLeased(node('n2', 'custom.trigger', { typeVersion: 1.2 }))).toBe(true);
+		expect(policy.isLeased(node('n3', 'custom.trigger', { typeVersion: 1.3 }))).toBe(true);
+	});
+
+	it('should match a scoped type name', () => {
+		const type = '@scope/n8n-nodes-x.fooTrigger';
+		const policy = create(listed(type, 2));
+
+		expect(policy.isLeased(node('n1', type, { typeVersion: 2 }))).toBe(true);
+		expect(policy.isLeased(node('n2', 'n8n-nodes-x.fooTrigger', { typeVersion: 2 }))).toBe(false);
+	});
+
+	it('should resolve the node type with the node version', () => {
+		const policy = create(listed('custom.trigger', 2));
+
+		policy.isLeased(node('n1', 'custom.trigger', { typeVersion: 3 }));
+
+		expect(nodeTypes.getByNameAndVersion).toHaveBeenCalledWith('custom.trigger', 3);
+	});
+
+	it('should not resolve the node type when the version is below the minimum', () => {
+		const policy = create(listed('custom.trigger', 2));
+
+		policy.isLeased(node('n1', 'custom.trigger', { typeVersion: 1 }));
+
+		expect(nodeTypes.getByNameAndVersion).not.toHaveBeenCalled();
+	});
+
+	it('should return an empty partition for no nodes', () => {
+		const policy = create(listed('custom.trigger'));
+
+		expect(policy.partition([])).toEqual({ leased: [], leaderOwned: [] });
+	});
+
+	it('should put every node in leaderOwned when the module is inactive', () => {
+		moduleRegistry.isActive.mockReturnValue(false);
+		const policy = create(listed('custom.trigger'));
+		const a = node('a', 'custom.trigger');
+
+		expect(policy.partition([a])).toEqual({ leased: [], leaderOwned: [a] });
+	});
+
 	it('should not lease a listed type below the minimum version', () => {
 		const policy = create(listed('custom.trigger', 2));
 
