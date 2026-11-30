@@ -4,6 +4,7 @@ import {
 	instanceAiResourceAttachmentSchema,
 	type InstanceAiAgentPreviewHandoffContext,
 	type InstanceAiElementAttachment,
+	type InstanceAiGatewayActionAttachment,
 	type InstanceAiNodesAttachment,
 	type InstanceAiResourceAttachment,
 	type InstanceAiThreadArtifact,
@@ -650,6 +651,16 @@ function toTagSafeJson(value: unknown): string {
 	return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 }
 
+const GATEWAY_ACTIONS_HEADER =
+	'The user chose these Gateway credits actions to add to the workflow of this conversation:';
+
+const GATEWAY_ACTIONS_GUIDANCE =
+	'Add each chosen action as a tool of an AI Agent node in that workflow, and give the AI Agent a chat model on Gateway credits when it has none. Then run the workflow again with the same test input as the last run, and show the new result.';
+
+function buildGatewayActionAttachmentLine(attachment: InstanceAiGatewayActionAttachment): string {
+	return `  - "${sanitisePromptText(attachment.title)}" (node type \`${sanitisePromptText(attachment.nodeTypeName)}\`)`;
+}
+
 function attachmentToThreadArtifact(
 	attachment: Extract<InstanceAiResourceAttachment, { type: 'workflow' | 'agent' }>,
 ): InstanceAiThreadArtifact {
@@ -724,6 +735,8 @@ export function buildThreadArtifactsBlock(
 			handoffLines.push(buildElementAttachmentLine(attachment));
 			continue;
 		}
+		// Chosen actions are a request, not something the user looks at: own section below.
+		if (attachment.type === 'gateway-action') continue;
 		if (listedKeys.has(`${attachment.type}:${attachment.id}`)) continue;
 		handoffLines.push(
 			formatThreadArtifactLine(
@@ -749,6 +762,10 @@ export function buildThreadArtifactsBlock(
 	const inspectGuidance =
 		'Use these ids only when the request is about these items. Do not inspect, run, change, or describe them beyond what it needs.';
 
+	const gatewayActionLines = resourceAttachments.flatMap((attachment) =>
+		attachment.type === 'gateway-action' ? [buildGatewayActionAttachmentLine(attachment)] : [],
+	);
+
 	const prose = [
 		...(previewLines.length > 0 ? [PREVIEW_TABS_HEADER, ...previewLines] : []),
 		...(handoffLines.length > 0
@@ -756,6 +773,9 @@ export function buildThreadArtifactsBlock(
 					'The user opened this conversation from the editor, where they are looking at:',
 					...handoffLines,
 				]
+			: []),
+		...(gatewayActionLines.length > 0
+			? [GATEWAY_ACTIONS_HEADER, ...gatewayActionLines, GATEWAY_ACTIONS_GUIDANCE]
 			: []),
 		currentGuidance,
 		pendingAgentGuidance,
