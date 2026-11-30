@@ -123,8 +123,8 @@ const redactionToggleOptions = ref<Array<{ key: string; value: string }>>([
 ]);
 const saveDataErrorExecutionOptions = ref<Array<{ key: string; value: string }>>([]);
 const saveDataSuccessExecutionOptions = ref<Array<{ key: string; value: string }>>([]);
-const saveExecutionProgressOptions = ref<Array<{ key: string | boolean; value: string }>>([]);
-const saveManualOptions = ref<Array<{ key: string | boolean; value: string }>>([]);
+const saveExecutionProgressOptions = ref<Array<{ key: string; value: string }>>([]);
+const saveManualOptions = ref<Array<{ key: string; value: string }>>([]);
 const executionLogicAllOptions = ref<Array<{ key: string; value: string; description: string }>>([
 	{
 		key: 'v0',
@@ -226,16 +226,9 @@ const executionLogic = computed(() => {
 	return workflowSettings.value.executionOrder || 'v0';
 });
 
-function isOneOf<T extends string>(
-	value: string | number | undefined,
-	allowed: readonly T[],
-): value is T {
-	return typeof value === 'string' && allowed.some((item) => item === value);
-}
-
-function toSelectItems(options: ReadonlyArray<{ key: string | boolean; value: string }>) {
+function toSelectItems(options: ReadonlyArray<{ key: string; value: string }>) {
 	return options.map((option) => ({
-		value: option.key === true ? 'true' : option.key === false ? 'false' : option.key,
+		value: option.key,
 		label: option.value,
 	}));
 }
@@ -258,20 +251,26 @@ function onEngineTypeChange(value: string | number | undefined) {
 }
 
 function onCallerPolicyChange(value: string | number | undefined) {
-	if (!isOneOf(value, ['any', 'none', 'workflowsFromAList', 'workflowsFromSameOwner'] as const)) {
-		return;
+	if (
+		value === 'any' ||
+		value === 'none' ||
+		value === 'workflowsFromAList' ||
+		value === 'workflowsFromSameOwner'
+	) {
+		workflowSettings.value.callerPolicy = value;
 	}
-	workflowSettings.value.callerPolicy = value;
 }
 
 function onSaveDataErrorChange(value: string | number | undefined) {
-	if (!isOneOf(value, ['DEFAULT', 'all', 'none'] as const)) return;
-	workflowSettings.value.saveDataErrorExecution = value;
+	if (value === 'DEFAULT' || value === 'all' || value === 'none') {
+		workflowSettings.value.saveDataErrorExecution = value;
+	}
 }
 
 function onSaveDataSuccessChange(value: string | number | undefined) {
-	if (!isOneOf(value, ['DEFAULT', 'all', 'none'] as const)) return;
-	workflowSettings.value.saveDataSuccessExecution = value;
+	if (value === 'DEFAULT' || value === 'all' || value === 'none') {
+		workflowSettings.value.saveDataSuccessExecution = value;
+	}
 }
 
 function onBooleanSettingChange(
@@ -509,11 +508,11 @@ const hasSavedTimeNodes = computed(() => {
 const timeSavedModeOptions = computed(() => [
 	{
 		label: i18n.baseText('workflowSettings.timeSavedPerExecution.tab.fixed'),
-		value: 'fixed' as const,
+		value: 'fixed',
 	},
 	{
 		label: i18n.baseText('workflowSettings.timeSavedPerExecution.tab.dynamic'),
-		value: 'dynamic' as const,
+		value: 'dynamic',
 	},
 ]);
 
@@ -655,11 +654,11 @@ const loadSaveExecutionProgressOptions = async () => {
 			}),
 		},
 		{
-			key: true,
+			key: 'true',
 			value: i18n.baseText('workflowSettings.saveExecutionProgressOptions.save'),
 		},
 		{
-			key: false,
+			key: 'false',
 			value: i18n.baseText('workflowSettings.saveExecutionProgressOptions.doNotSave'),
 		},
 	];
@@ -678,11 +677,11 @@ const loadSaveManualOptions = async () => {
 			}),
 		},
 		{
-			key: true,
+			key: 'true',
 			value: i18n.baseText('workflowSettings.saveManualOptions.save'),
 		},
 		{
-			key: false,
+			key: 'false',
 			value: i18n.baseText('workflowSettings.saveManualOptions.doNotSave'),
 		},
 	];
