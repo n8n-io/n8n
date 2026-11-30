@@ -417,6 +417,21 @@ describe('createOpenAiConfigModel', () => {
 		expect(requests).toHaveLength(1);
 	});
 
+	it('gives failures to onFailedAttempt also when the config sets no maxRetries', async () => {
+		responders.push(serverError);
+		const onFailedAttempt = vi.fn<(error: unknown) => void>(() => {
+			throw new Error('Do not retry');
+		});
+		const { maxRetries: _, ...withoutRetries } = integratorConfig();
+		const model = await createOpenAiConfigModel({ ...withoutRetries, onFailedAttempt }, allowAll);
+
+		await expect(generateText({ model, prompt: 'Hi', maxRetries: 0 })).rejects.toThrow(
+			'Do not retry',
+		);
+
+		expect(onFailedAttempt).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 500 }));
+	});
+
 	it('reports the given id instead of the id of the SDK model', async () => {
 		const model = await createOpenAiConfigModel(integratorConfig(), allowAll, {
 			id: 'community/n8n-nodes-eurouter.eUrouterChatModel/mistral-small',

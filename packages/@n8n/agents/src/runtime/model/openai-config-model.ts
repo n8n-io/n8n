@@ -162,8 +162,14 @@ function withProviderTools(providerTools: readonly ProviderTool[]): LanguageMode
 	};
 }
 
-/** The delay before the first retry. It doubles with each attempt. */
+/** The delay before the first retry. It doubles with each attempt, up to the maximum. */
 const FIRST_RETRY_DELAY_MS = 1000;
+
+/** Keeps the delay far below the largest timer delay of Node, which is about 24 days. */
+const MAX_RETRY_DELAY_MS = 60_000;
+
+/** The retries of the AI SDK when the config sets none. */
+const DEFAULT_MAX_RETRIES = 2;
 
 /**
  * Retries a call as often as `maxRetries` of the config allows, and gives
@@ -196,7 +202,9 @@ function withRetries(
 						isRetryable: false,
 					});
 				}
-				await delay(FIRST_RETRY_DELAY_MS * 2 ** attempt, { abortSignal });
+				await delay(Math.min(FIRST_RETRY_DELAY_MS * 2 ** attempt, MAX_RETRY_DELAY_MS), {
+					abortSignal,
+				});
 			}
 		}
 	};
@@ -300,9 +308,10 @@ export async function createOpenAiConfigModel(
 			? []
 			: [strictToolsByDefault(config.supportsStrictToolCalling)]),
 		...(config.providerTools?.length ? [withProviderTools(config.providerTools)] : []),
-		...(config.maxRetries === undefined
+		// Without either setting, the retries of the AI SDK apply as they are.
+		...(config.maxRetries === undefined && config.onFailedAttempt === undefined
 			? []
-			: [withRetries(config.maxRetries, config.onFailedAttempt)]),
+			: [withRetries(config.maxRetries ?? DEFAULT_MAX_RETRIES, config.onFailedAttempt)]),
 	];
 	const [providerId, ...modelId] = id?.split('/') ?? [];
 	return wrapLanguageModel({
