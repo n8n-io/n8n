@@ -1,4 +1,5 @@
 import type { EngineLogger } from '../logging';
+import type { BoundedReconciliationGuard } from './reconciliation-dlq';
 import type { Detector, Finding, Repairs } from './reconciliation.types';
 
 /** How often a detector runs, unless the host sets another value. */
@@ -24,12 +25,14 @@ export class ReconciliationSweeper {
 	private readonly timers = new Map<Detector, NodeJS.Timeout>();
 	/** The passes in progress, so `stop` can wait for them. */
 	private readonly passes = new Set<Promise<void>>();
+	private readonly failureAttempts = new Map<string, number>();
 	private stopped = true;
 
 	constructor(
 		private readonly detectors: readonly Detector[],
 		private readonly repairs: Repairs,
 		private readonly logger: EngineLogger,
+		private readonly dlqGuard?: BoundedReconciliationGuard,
 	) {}
 
 	/** Does nothing when the sweeper is already started, so each detector has one timer. */
@@ -88,15 +91,37 @@ export class ReconciliationSweeper {
 		finding: Extract<Finding, { kind: K }>,
 		at: Date,
 	): Promise<RepairOutcome> {
+		const findingKey =
+			'executionId' in finding
+				? `${finding.kind}:${finding.executionId}`
+				: `${finding.kind}:${finding.stepId}`;
 		try {
 			const repair = this.repairs[finding.kind];
 			if (repair === undefined) {
 				this.logger.error('Reconciliation finding has no repair', { finding });
 				return 'failed';
 			}
-			return (await repair.apply(finding, at)) ? 'repaired' : 'unchanged';
+			const repaired = await repair.apply(finding, at);
+			this.failureAttempts.delete(findingKey);
+			return repaired ? 'repaired' : 'unchanged';
 		} catch (error) {
 			this.logger.error('Reconciliation repair failed', { finding, error });
+			if (this.dlqGuard) {
+				const priorAttempts = this.failureAttempts.get(findingKey) ?? 0;
+				const executionId = 'executionId' in finding ? finding.executionId : finding.stepId;
+				const outcome = await this.dlqGuard.evaluateAttempt({
+					executionId,
+					workflowId: finding.kind,
+					priorAttempts,
+					error: { message: error instanceof Error ? error.message : String(error) },
+					now: at,
+				});
+				if (outcome.action === 'dead_letter') {
+					this.failureAttempts.delete(findingKey);
+				} else {
+					this.failureAttempts.set(findingKey, outcome.attempt);
+				}
+			}
 			return 'failed';
 		}
 	}
