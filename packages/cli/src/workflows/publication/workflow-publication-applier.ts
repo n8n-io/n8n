@@ -41,6 +41,7 @@ import {
 	isTriggerLikeNodeType,
 	type WorkflowTriggerVersion,
 } from '@/workflows/triggers/enabled-trigger-nodes';
+import { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
 import { WorkflowPublisherService } from '@/workflows/workflow-publisher.service';
 import { WorkflowService } from '@/workflows/workflow.service';
 import {
@@ -82,6 +83,11 @@ function isUserIntent(record: WorkflowPublicationOutbox): boolean {
 	);
 }
 
+function hasSameNodeIds(a: INode[], b: INode[]): boolean {
+	const ids = new Set(a.map((node) => node.id));
+	return ids.size === b.length && b.every((node) => ids.has(node.id));
+}
+
 /** Removes every old trigger and adds every new one, so unchanged triggers also register again. */
 function replaceAllTriggers(oldTriggers: INode[], newTriggers: INode[]): TriggerDiff {
 	return {
@@ -118,6 +124,7 @@ export class WorkflowPublicationApplier {
 		private readonly credentialsPermissionChecker: CredentialsPermissionChecker,
 		private readonly workflowPublisherService: WorkflowPublisherService,
 		private readonly triggerStatusRepository: WorkflowPublicationTriggerStatusRepository,
+		private readonly leasedTriggerPolicy: LeasedTriggerPolicy,
 	) {
 		this.logger = this.logger.scoped('workflow-publication');
 	}
@@ -209,11 +216,17 @@ export class WorkflowPublicationApplier {
 		const desiredTriggerNodes = this.workflowTriggerActivator.getEnabledTriggerNodes(newVersion);
 		const triggerKinds = this.workflowTriggerActivator.getTriggerKinds(desiredTriggerNodes);
 
+		const { leased: leasedDesired, leaderOwned: desiredLeaderNodes } =
+			this.leasedTriggerPolicy.partition(desiredTriggerNodes);
+		const { leased: leasedOld, leaderOwned: oldLeaderCandidates } =
+			this.leasedTriggerPolicy.partition(oldTriggerCandidates);
+		const leasedSetChanged = !hasSameNodeIds(leasedDesired, leasedOld);
+
 		const versionChanged = oldVersion !== null && oldVersion.versionId !== newVersion.versionId;
 		const { toAdd, toRemove } =
 			record.reason === WorkflowPublicationReason.Transfer
-				? replaceAllTriggers(oldTriggerCandidates, desiredTriggerNodes)
-				: computeTriggerDiff(oldTriggerCandidates, desiredTriggerNodes, { versionChanged });
+				? replaceAllTriggers(oldLeaderCandidates, desiredLeaderNodes)
+				: computeTriggerDiff(oldLeaderCandidates, desiredLeaderNodes, { versionChanged });
 
 		this.logger.debug(
 			`Calculated trigger diff for workflow publication: ${toAdd.size} to add, ${toRemove.size} to remove`,
@@ -229,7 +242,7 @@ export class WorkflowPublicationApplier {
 		// present locally, even if they aren't in this version diff. This is
 		// necessary for startup/retry/crash recovery.
 		this.workflowTriggerActivator
-			.getUnregisteredNonWebhookTriggerNodeIds(record.workflowId, desiredTriggerNodes)
+			.getUnregisteredNonWebhookTriggerNodeIds(record.workflowId, desiredLeaderNodes)
 			.forEach((nodeId) => toAdd.add(nodeId));
 
 		// Webhook triggers live in the `webhook_entity` table, so reconcile them
@@ -243,6 +256,9 @@ export class WorkflowPublicationApplier {
 		// triggers keep running and re-read the new version on their next fire.
 		if (toAdd.size === 0 && toRemove.size === 0) {
 			await this.advancePublishedVersion(record);
+			if (leasedSetChanged) {
+				await this.workflowTriggerActivator.updateTriggerCount(workflow, newVersion);
+			}
 			return {
 				type: 'completed',
 				triggerStatuses: this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
@@ -463,12 +479,21 @@ export class WorkflowPublicationApplier {
 		nodeIds: Set<INode['id']>,
 		abort: TriggerOperationAbort,
 	): Promise<TriggerTeardownFailure[]> {
-		if (!old || nodeIds.size === 0) return [];
+		if (!old) return [];
+
+		const leasedIds = new Set(
+			this.workflowTriggerActivator
+				.getEnabledTriggerNodes(old.runnable)
+				.filter((node) => this.leasedTriggerPolicy.isLeased(node))
+				.map((node) => node.id),
+		);
+		const leaderNodeIds = new Set([...nodeIds].filter((id) => !leasedIds.has(id)));
+		if (leaderNodeIds.size === 0) return [];
 
 		abort.signal.throwIfAborted();
 
 		const unresolvableIds = new Set(old.unresolvable.map(({ node }) => node.id));
-		const resolvable = new Set([...nodeIds].filter((id) => !unresolvableIds.has(id)));
+		const resolvable = new Set([...leaderNodeIds].filter((id) => !unresolvableIds.has(id)));
 
 		let teardownFailures: TriggerTeardownFailure[] = [];
 		if (resolvable.size > 0) {
@@ -477,7 +502,7 @@ export class WorkflowPublicationApplier {
 		}
 		await this.workflowTriggerActivator.deregisterUnresolvableNodes(
 			workflow.id,
-			old.unresolvable.map(({ node }) => node).filter((node) => nodeIds.has(node.id)),
+			old.unresolvable.map(({ node }) => node).filter((node) => leaderNodeIds.has(node.id)),
 			abort,
 		);
 		return teardownFailures;
