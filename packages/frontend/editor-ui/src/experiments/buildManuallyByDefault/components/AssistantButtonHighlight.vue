@@ -1,23 +1,61 @@
 <script setup lang="ts">
 import { useI18n } from '@n8n/i18n';
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 import { useBuildManuallyByDefaultStore } from '../stores/buildManuallyByDefault.store';
 
-// The tip shows after a 560ms delay for 3600ms, as in the design prototype.
-const HIGHLIGHT_DURATION_MS = 560 + 3600;
+// The tip opens a moment after the composer minimizes and stays for about four seconds.
+const TIP_DELAY_MS = 560;
+const TIP_DURATION_MS = 4000;
+
+defineSlots<{
+	/**
+	 * The button and its tooltip. While the tip shows, bind `tipVisible` and `tipContent`
+	 * to the tooltip's `visible` and `content`. Both are undefined otherwise, so the
+	 * tooltip works on hover as usual.
+	 */
+	default(props: { tipVisible: boolean | undefined; tipContent: string | undefined }): unknown;
+}>();
 
 const i18n = useI18n();
 const store = useBuildManuallyByDefaultStore();
 
 const isHighlighted = ref(false);
+/** 'closing' holds the tooltip closed for one tick before it goes back to hover control. */
+const tipState = ref<'hidden' | 'shown' | 'closing'>('hidden');
+let showTimer: ReturnType<typeof setTimeout> | undefined;
 let hideTimer: ReturnType<typeof setTimeout> | undefined;
+
+const tipVisible = computed(() => {
+	if (tipState.value === 'shown') return true;
+	if (tipState.value === 'closing') return false;
+	return undefined;
+});
+const tipContent = computed(() =>
+	tipState.value === 'shown'
+		? i18n.baseText('experiments.buildManuallyByDefault.assistantButton.tip')
+		: undefined,
+);
+
+function clearTimers() {
+	clearTimeout(showTimer);
+	clearTimeout(hideTimer);
+}
+
+async function hideTip() {
+	isHighlighted.value = false;
+	if (tipState.value === 'hidden') return;
+	// Close the controlled tooltip first. Going straight to hover control could leave it open.
+	tipState.value = 'closing';
+	await nextTick();
+	if (tipState.value === 'closing') tipState.value = 'hidden';
+}
 
 watch(
 	() => store.isAssistantButtonHighlightPending,
 	async (isPending) => {
 		if (!isPending || !store.consumeAssistantButtonHighlight()) return;
-		clearTimeout(hideTimer);
+		clearTimers();
 		// Remove the class for one painted frame, so a minimize during a highlight
 		// replays the CSS animation.
 		if (isHighlighted.value) {
@@ -26,33 +64,27 @@ watch(
 			await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 		}
 		isHighlighted.value = true;
+		showTimer = setTimeout(() => {
+			tipState.value = 'shown';
+		}, TIP_DELAY_MS);
 		hideTimer = setTimeout(() => {
-			isHighlighted.value = false;
-		}, HIGHLIGHT_DURATION_MS);
+			void hideTip();
+		}, TIP_DELAY_MS + TIP_DURATION_MS);
 	},
 	{ immediate: true },
 );
 
-onBeforeUnmount(() => clearTimeout(hideTimer));
+onBeforeUnmount(clearTimers);
 </script>
 
 <template>
 	<span :class="[$style.wrapper, { [$style.highlighted]: isHighlighted }]">
-		<slot />
-		<span
-			v-if="isHighlighted"
-			:class="$style.tip"
-			role="status"
-			data-test-id="canvas-assistant-button-tip"
-		>
-			{{ i18n.baseText('experiments.buildManuallyByDefault.assistantButton.tip') }}
-		</span>
+		<slot :tip-visible="tipVisible" :tip-content="tipContent" />
 	</span>
 </template>
 
 <style lang="scss" module>
-// Keyframes, timings and the tip box come from the design prototype. No duration
-// token matches them.
+// Keyframes and timings come from the design prototype. No duration token matches them.
 .wrapper {
 	--highlight--color: var(--background--brand);
 
@@ -69,48 +101,9 @@ onBeforeUnmount(() => clearTimeout(hideTimer));
 	}
 }
 
-.tip {
-	position: absolute;
-	top: 50%;
-	// No spacing token is 10px.
-	right: calc(100% + 10px);
-	display: flex;
-	align-items: center;
-	height: var(--height--sm);
-	padding: 0 10px;
-	margin-top: calc(var(--height--sm) / -2);
-	border-radius: var(--radius--2xs);
-	background: var(--color--neutral-800);
-	box-shadow: 0 var(--spacing--4xs) var(--spacing--xs) var(--color--black-alpha-400);
-	color: var(--color--neutral-white);
-	font-size: var(--font-size--2xs);
-	font-weight: var(--font-weight--medium);
-	line-height: var(--line-height--xs);
-	white-space: nowrap;
-	pointer-events: none;
-	animation: tip 3600ms ease 560ms both;
-
-	// Arrow that points at the button.
-	&::after {
-		content: '';
-		position: absolute;
-		top: 50%;
-		right: calc(var(--spacing--4xs) * -1);
-		width: var(--spacing--2xs);
-		height: var(--spacing--2xs);
-		margin-top: calc(var(--spacing--2xs) / -2);
-		background: inherit;
-		transform: rotate(45deg);
-	}
-}
-
 @media (prefers-reduced-motion: reduce) {
 	.highlighted,
 	.highlighted svg {
-		animation: none;
-	}
-
-	.tip {
 		animation: none;
 	}
 }
@@ -144,22 +137,6 @@ onBeforeUnmount(() => clearTimeout(hideTimer));
 	0%,
 	45% {
 		color: var(--highlight--color);
-	}
-}
-
-@keyframes tip {
-	0% {
-		opacity: 0;
-		transform: translateX(var(--spacing--3xs));
-	}
-	8%,
-	86% {
-		opacity: 1;
-		transform: translateX(0);
-	}
-	100% {
-		opacity: 0;
-		transform: translateX(0);
 	}
 }
 </style>

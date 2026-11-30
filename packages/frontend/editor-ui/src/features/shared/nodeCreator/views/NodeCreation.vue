@@ -256,13 +256,18 @@ function openCommandBar(event: MouseEvent) {
 			<!-- Instance AI hand-off (mimics the assistant button) — shown when the
 			Instance AI feature is on and the host provides the workflow action.
 			Clicking hands the current workflow off to a new Instance AI thread. -->
-			<!-- Experiment cleanup (158_build_manually_by_default): remove the AssistantButtonHighlight wrapper and keep the tooltip. -->
+			<!-- Experiment cleanup (158_build_manually_by_default): remove the AssistantButtonHighlight wrapper, its slot props and the `visible` binding, and keep the tooltip. -->
 			<AssistantButtonHighlight
 				v-if="
 					chatPanelStore.isEditableCanvasView && instanceAi && !!instanceAiCapability.openWorkflow
 				"
+				v-slot="{ tipVisible, tipContent }"
 			>
-				<N8nTooltip placement="left" :content="i18n.baseText('aiAssistant.openInAssistant')">
+				<N8nTooltip
+					placement="left"
+					:content="tipContent ?? i18n.baseText('aiAssistant.openInAssistant')"
+					:visible="tipVisible"
+				>
 					<N8nIconButton
 						variant="ghost"
 						size="large"

@@ -18,6 +18,22 @@ vi.mock('../stores/buildManuallyByDefault.store', () => ({
 
 const render = createComponentRenderer(AssistantButtonHighlight);
 
+// Prints the slot props, as the canvas binds them to the button's tooltip.
+const slot = `
+	<template #default="{ tipVisible, tipContent }">
+		<button
+			data-test-id="assistant-button"
+			:data-tip-visible="String(tipVisible)"
+			:data-tip-content="tipContent ?? ''"
+		>Assistant</button>
+	</template>
+`;
+
+function renderButton() {
+	const { getByTestId } = render({ slots: { default: slot } });
+	return () => getByTestId('assistant-button');
+}
+
 describe('AssistantButtonHighlight', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
@@ -27,38 +43,44 @@ describe('AssistantButtonHighlight', () => {
 
 	afterEach(() => vi.useRealTimers());
 
-	it('shows no tip until the composer minimizes', () => {
-		const { queryByTestId } = render({ slots: { default: '<button>Assistant</button>' } });
+	it('leaves the tooltip on hover control until the composer minimizes', () => {
+		const button = renderButton();
 
-		expect(queryByTestId('canvas-assistant-button-tip')).not.toBeInTheDocument();
+		expect(button()).toHaveAttribute('data-tip-visible', 'undefined');
+		expect(button()).toHaveAttribute('data-tip-content', '');
 	});
 
-	it('shows the tip after a minimize and hides it when the animation ends', async () => {
-		const { findByTestId, queryByTestId } = render({
-			slots: { default: '<button>Assistant</button>' },
-		});
+	it('opens the tooltip with the tip a moment after a minimize, for about four seconds', async () => {
+		const button = renderButton();
 
 		store.isAssistantButtonHighlightPending = true;
+		await vi.advanceTimersByTimeAsync(500);
+		expect(button()).toHaveAttribute('data-tip-visible', 'undefined');
 
-		expect(await findByTestId('canvas-assistant-button-tip')).toBeInTheDocument();
-		await vi.advanceTimersByTimeAsync(560 + 3600);
-		expect(queryByTestId('canvas-assistant-button-tip')).not.toBeInTheDocument();
+		await vi.advanceTimersByTimeAsync(100);
+		expect(button()).toHaveAttribute('data-tip-visible', 'true');
+		expect(button()).toHaveAttribute('data-tip-content', 'Ask the Assistant anytime');
+
+		await vi.advanceTimersByTimeAsync(3900);
+		expect(button()).toHaveAttribute('data-tip-visible', 'true');
+
+		await vi.advanceTimersByTimeAsync(100);
+		expect(button()).toHaveAttribute('data-tip-content', '');
+		// Back to hover control, with the tooltip's own content.
+		await vi.waitFor(() => expect(button()).toHaveAttribute('data-tip-visible', 'undefined'));
 	});
 
-	it('restarts the highlight when the composer minimizes again during it', async () => {
-		const { findByTestId, queryByTestId } = render({
-			slots: { default: '<button>Assistant</button>' },
-		});
+	it('restarts the tip when the composer minimizes again during it', async () => {
+		const button = renderButton();
 
 		store.isAssistantButtonHighlightPending = true;
-		await findByTestId('canvas-assistant-button-tip');
 		await vi.advanceTimersByTimeAsync(3000);
 
 		store.isAssistantButtonHighlightPending = true;
 		await vi.advanceTimersByTimeAsync(3000);
 
 		// The first cycle would have ended by now. The second one keeps the tip.
-		expect(queryByTestId('canvas-assistant-button-tip')).toBeInTheDocument();
+		expect(button()).toHaveAttribute('data-tip-visible', 'true');
 		expect(store.consumeAssistantButtonHighlight).toHaveBeenCalledTimes(2);
 	});
 });

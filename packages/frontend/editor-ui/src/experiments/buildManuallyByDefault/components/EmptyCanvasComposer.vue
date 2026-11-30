@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { N8nButton, N8nIcon, N8nSendStopButton } from '@n8n/design-system';
 import { getClientBrand, MCP_SETTINGS_VIEW, useMCPStore } from '@n8n/frontend-module-mcp';
+import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -22,21 +23,68 @@ const props = defineProps<{
 
 // The canvas Assistant button that the composer minimizes into.
 const ASSISTANT_BUTTON_SELECTOR = '[data-test-id="instance-ai-canvas-action-button"]';
+// The input grows with the prompt up to this many lines, then scrolls.
+const MAX_INPUT_LINES = 8;
 
 const i18n = useI18n();
 const router = useRouter();
+const toast = useToast();
 const store = useBuildManuallyByDefaultStore();
+const mcpStore = useMCPStore();
 const { startThread } = useInstanceAiHandoff();
 
 const claudeIcon = getClientBrand('Claude').icon;
 
 const formRef = useTemplateRef<HTMLFormElement>('form');
+const inputRef = useTemplateRef<HTMLTextAreaElement>('input');
 const flightRef = useTemplateRef<HTMLDivElement>('flight');
 const flightDotRef = useTemplateRef<HTMLDivElement>('flightDot');
 
 const prompt = ref('');
 const isSending = ref(false);
 const hasText = computed(() => prompt.value.trim().length > 0);
+/** True when the prompt takes more than one line. The composer is a pill until then. */
+const isMultiline = ref(false);
+
+/**
+ * Sizes the input to its content, from one line to MAX_INPUT_LINES lines.
+ * Returns true when the prompt switched between one line and more.
+ */
+function resizeInput(): boolean {
+	const input = inputRef.value;
+	if (!input) return false;
+	const lineHeight = parseFloat(getComputedStyle(input).lineHeight);
+	if (!lineHeight) return false;
+
+	// Measure the content at its natural height without animating, then animate
+	// from the previous height to the new one.
+	const previousHeight = input.style.height;
+	const transition = input.style.transition;
+	input.style.transition = 'none';
+	input.style.height = '0';
+	const style = getComputedStyle(input);
+	const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) || 0;
+	const lines = Math.max(1, Math.round((input.scrollHeight - padding) / lineHeight));
+	input.style.height = previousHeight;
+	void input.offsetHeight;
+	input.style.transition = transition;
+
+	const wasMultiline = isMultiline.value;
+	isMultiline.value = lines > 1;
+	input.style.height = isMultiline.value
+		? `${Math.min(lines, MAX_INPUT_LINES) * lineHeight + padding}px`
+		: '';
+	return isMultiline.value !== wasMultiline;
+}
+
+watch(prompt, async () => {
+	await nextTick();
+	// The multiline layout changes the input's width and paddings, so measure again.
+	if (resizeInput()) {
+		await nextTick();
+		resizeInput();
+	}
+});
 
 /** Start and end of the dot that flies from the composer to the Assistant button. */
 const flight = ref<{ x: number; fromY: number; toY: number } | null>(null);
@@ -118,7 +166,10 @@ async function onSubmit() {
 	isSending.value = true;
 	try {
 		const projectId = await ensurePersonalProjectId();
-		if (!projectId) return;
+		if (!projectId) {
+			showStartFailed();
+			return;
+		}
 		const outcome = await startThread(
 			projectId,
 			message,
@@ -129,9 +180,20 @@ async function onSubmit() {
 		// Track only a started thread, so failed hand-offs do not count as sends.
 		store.trackComposerPromptSent(message);
 		prompt.value = '';
+	} catch {
+		showStartFailed();
 	} finally {
 		isSending.value = false;
 	}
+}
+
+// startThread shows its own toast when it returns 'failed'. This one covers the
+// cases where nothing else tells the user.
+function showStartFailed() {
+	toast.showError(
+		new Error(i18n.baseText('experiments.buildManuallyByDefault.composer.startFailed.message')),
+		i18n.baseText('experiments.buildManuallyByDefault.composer.startFailed.title'),
+	);
 }
 
 function onKeyDown(event: KeyboardEvent) {
@@ -142,10 +204,12 @@ function onKeyDown(event: KeyboardEvent) {
 
 async function onConnectOptionClick(client: EmptyCanvasConnectOption) {
 	store.trackConnectOptionClicked(client);
+	// While MCP access is off, a client can't connect: the settings page asks to turn it on first.
+	const opensConnectDialog = client === 'claude' && mcpStore.mcpAccessEnabled;
 	const failure = await router.push({ name: MCP_SETTINGS_VIEW });
 	// The connect dialog lives on the MCP settings page and opens on Claude by default.
 	// Open it only after the page loaded, so it never shows on a later visit.
-	if (!failure && client === 'claude') useMCPStore().openConnectPopover();
+	if (!failure && opensConnectDialog) mcpStore.openConnectPopover();
 }
 </script>
 
@@ -162,13 +226,15 @@ async function onConnectOptionClick(client: EmptyCanvasConnectOption) {
 			>
 				<form
 					ref="form"
-					:class="[$style.form, { [$style.formTyped]: hasText }]"
+					:class="[$style.form, { [$style.formMultiline]: isMultiline }]"
 					@submit.prevent="onSubmit"
+					@transitionend.self="resizeInput"
 				>
 					<textarea
+						ref="input"
 						v-model="prompt"
 						:class="[$style.textarea, 'ignore-key-press-canvas', 'ignore-key-press-node-creator']"
-						rows="3"
+						rows="1"
 						:aria-label="i18n.baseText('experiments.buildManuallyByDefault.composer.label')"
 						:placeholder="i18n.baseText('experiments.buildManuallyByDefault.composer.placeholder')"
 						:disabled="isSending"
@@ -177,6 +243,7 @@ async function onConnectOptionClick(client: EmptyCanvasConnectOption) {
 						@keydown="onKeyDown"
 					/>
 					<N8nSendStopButton
+						:class="$style.send"
 						:disabled="!hasText || isSending"
 						send-button-test-id="empty-canvas-composer-send"
 						data-attr="empty-canvas-composer-send"
@@ -249,6 +316,11 @@ $ease-grow: cubic-bezier(0.2, 0.8, 0.2, 1);
 $form-width: 400px;
 // Space for the canvas zoom controls at the bottom left: up to five buttons, their margin and a gap.
 $controls-reserve: 240px;
+// The form's paddings and the gap before the medium send button.
+$form-padding-block: var(--spacing--2xs);
+$form-padding-right: var(--spacing--2xs);
+$form-gap: var(--spacing--4xs);
+$send-button-size: var(--height--md);
 
 .root {
 	position: absolute;
@@ -286,27 +358,30 @@ $controls-reserve: 240px;
 	display: flex;
 	align-items: flex-end;
 	justify-content: space-between;
-	gap: var(--spacing--4xs);
+	gap: $form-gap;
 	width: $form-width;
 	max-width: calc(100cqw - var(--spacing--xl) * 2);
 
 	@container (max-width: #{$form-width + $controls-reserve * 2 - 1}) {
 		max-width: calc(100cqw - #{$controls-reserve} - var(--spacing--sm));
 	}
-	padding-block: var(--spacing--2xs);
+	padding-block: $form-padding-block;
 	padding-left: var(--spacing--sm);
-	padding-right: var(--spacing--2xs);
+	padding-right: $form-padding-right;
 	background: var(--background--surface);
 	border: var(--border-width, 1px) var(--border-style, solid) var(--border-color--subtle);
 	// Half the 48px bar height, so the empty composer is a pill.
 	border-radius: var(--radius--xl);
 	box-shadow: var(--shadow--xs);
+	// Clips the input's scrollbar to the rounded corners.
+	overflow: hidden;
 	transition:
 		border-radius 240ms $ease-grow,
 		padding-left 240ms $ease-grow;
 }
 
-.formTyped {
+// The prompt wraps: the pill becomes a rounded box.
+.formMultiline {
 	border-radius: var(--radius--lg);
 	padding-left: var(--spacing--xs);
 }
@@ -314,6 +389,8 @@ $controls-reserve: 240px;
 .textarea {
 	flex: 1;
 	min-width: 0;
+	box-sizing: border-box;
+	// One line. resizeInput() sets the height of a longer prompt.
 	height: var(--height--xs);
 	margin: 0 0 var(--spacing--4xs);
 	padding: 0;
@@ -327,21 +404,31 @@ $controls-reserve: 240px;
 	font-size: var(--font-size--md);
 	font-weight: var(--font-weight--regular);
 	line-height: var(--line-height--xl);
-	transition:
-		height 240ms $ease-grow,
-		margin-bottom 240ms $ease-grow;
+	// Only the height animates: resizeInput() measures the margins and paddings.
+	transition: height 240ms $ease-grow;
 
 	&::placeholder {
 		color: var(--text-color--subtler);
 		opacity: 1;
 	}
 
-	.formTyped & {
-		// Three lines, as in the design.
-		height: calc(var(--font-size--md) * var(--line-height--xl) * 3);
-		margin-bottom: 0;
+	// The input reaches the top, right and bottom borders, so the prompt scrolls under
+	// them and the scrollbar sits on the right border. The paddings keep the text in
+	// place and clear of the send button, which sits on top of the input.
+	.formMultiline & {
+		margin-block: calc(#{$form-padding-block} * -1);
+		margin-right: calc((#{$form-gap} + #{$send-button-size} + #{$form-padding-right}) * -1);
+		padding-block: $form-padding-block;
+		padding-right: calc(#{$form-gap} + #{$send-button-size} + #{$form-padding-right});
 		overflow-y: auto;
+		scrollbar-color: var(--border-color) transparent;
+		scrollbar-width: thin;
 	}
+}
+
+// Keeps the send button above the input, which runs under it.
+.send {
+	position: relative;
 }
 
 .connectRow {

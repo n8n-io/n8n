@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	startThread: vi.fn(),
 	ensurePersonalProjectId: vi.fn(),
 	openConnectPopover: vi.fn(),
+	showError: vi.fn(),
 	trackComposerShown: vi.fn(),
 	trackComposerPromptSent: vi.fn(),
 	minimizeComposer: vi.fn(),
@@ -37,9 +38,15 @@ vi.mock('@/features/ai/instanceAi/composables/useInstanceAiHandoff', () => ({
 	useInstanceAiHandoff: () => ({ startThread: mocks.startThread }),
 }));
 
+const mcpStore = reactive({ mcpAccessEnabled: true, openConnectPopover: mocks.openConnectPopover });
+
 vi.mock('@n8n/frontend-module-mcp', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/frontend-module-mcp')>()),
-	useMCPStore: () => ({ openConnectPopover: mocks.openConnectPopover }),
+	useMCPStore: () => mcpStore,
+}));
+
+vi.mock('@n8n/composables/useToast', () => ({
+	useToast: () => ({ showError: mocks.showError }),
 }));
 
 vi.mock('vue-router', async (importOriginal) => ({
@@ -53,6 +60,7 @@ describe('EmptyCanvasComposer', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		store.showConnectRow = true;
+		mcpStore.mcpAccessEnabled = true;
 		mocks.ensurePersonalProjectId.mockResolvedValue('project-1');
 		mocks.startThread.mockResolvedValue('started');
 	});
@@ -158,6 +166,17 @@ describe('EmptyCanvasComposer', () => {
 		expect(mocks.openConnectPopover).toHaveBeenCalledTimes(1);
 	});
 
+	it('opens only the MCP settings page for Claude when MCP access is off', async () => {
+		mcpStore.mcpAccessEnabled = false;
+		const { getByTestId } = render({ props: { isCanvasEmpty: true } });
+
+		await userEvent.click(getByTestId('empty-canvas-composer-connect-claude'));
+
+		expect(mocks.trackConnectOptionClicked).toHaveBeenCalledWith('claude');
+		expect(mocks.push).toHaveBeenCalledWith({ name: MCP_SETTINGS_VIEW });
+		expect(mocks.openConnectPopover).not.toHaveBeenCalled();
+	});
+
 	it('opens the MCP settings page for other assistants', async () => {
 		const { getByTestId } = render({ props: { isCanvasEmpty: true } });
 
@@ -166,5 +185,110 @@ describe('EmptyCanvasComposer', () => {
 		expect(mocks.trackConnectOptionClicked).toHaveBeenCalledWith('other_assistants');
 		expect(mocks.push).toHaveBeenCalledWith({ name: MCP_SETTINGS_VIEW });
 		expect(mocks.openConnectPopover).not.toHaveBeenCalled();
+	});
+
+	describe('when the Assistant does not start', () => {
+		async function sendPrompt() {
+			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
+			await userEvent.type(getByTestId('empty-canvas-composer-input'), 'Send me a daily summary');
+			await userEvent.click(getByTestId('empty-canvas-composer-send'));
+			return getByTestId('empty-canvas-composer-input');
+		}
+
+		it('shows an error when the personal project is missing', async () => {
+			mocks.ensurePersonalProjectId.mockResolvedValue(null);
+
+			const input = await sendPrompt();
+
+			await waitFor(() => expect(mocks.showError).toHaveBeenCalledTimes(1));
+			expect(mocks.showError).toHaveBeenCalledWith(
+				new Error('Try again.'),
+				"Couldn't start the Assistant",
+			);
+			expect(mocks.startThread).not.toHaveBeenCalled();
+			expect(input).toHaveValue('Send me a daily summary');
+		});
+
+		it('shows an error when the hand-off throws', async () => {
+			mocks.startThread.mockRejectedValue(new Error('Network error'));
+
+			const input = await sendPrompt();
+
+			await waitFor(() => expect(mocks.showError).toHaveBeenCalledTimes(1));
+			expect(mocks.trackComposerPromptSent).not.toHaveBeenCalled();
+			expect(input).not.toBeDisabled();
+		});
+
+		it('adds no error when the hand-off already reported its failure', async () => {
+			mocks.startThread.mockResolvedValue('failed');
+
+			await sendPrompt();
+
+			await waitFor(() => expect(mocks.startThread).toHaveBeenCalledTimes(1));
+			expect(mocks.showError).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('input height', () => {
+		const LINE_HEIGHT = 24;
+		const getComputedStyle = window.getComputedStyle;
+
+		beforeEach(() => {
+			// jsdom has no layout: each line of the value is one line of content.
+			vi.spyOn(window, 'getComputedStyle').mockImplementation(
+				(element) =>
+					({
+						...getComputedStyle(element),
+						lineHeight: `${LINE_HEIGHT}px`,
+						paddingTop: '0px',
+						paddingBottom: '0px',
+					}) as CSSStyleDeclaration,
+			);
+			vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
+				this: HTMLTextAreaElement,
+			) {
+				return this.value.split('\n').length * LINE_HEIGHT;
+			});
+		});
+
+		afterEach(() => vi.restoreAllMocks());
+
+		it('keeps one line for a short prompt', async () => {
+			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
+			const input = getByTestId('empty-canvas-composer-input');
+
+			await userEvent.type(input, 'Hi');
+
+			await waitFor(() => expect(input.style.height).toBe(''));
+		});
+
+		it('grows with the prompt', async () => {
+			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
+			const input = getByTestId('empty-canvas-composer-input');
+
+			await userEvent.type(input, 'One{Shift>}{Enter}{/Shift}Two{Shift>}{Enter}{/Shift}Three');
+
+			await waitFor(() => expect(input.style.height).toBe(`${3 * LINE_HEIGHT}px`));
+		});
+
+		it('stops growing at eight lines', async () => {
+			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
+			const input = getByTestId('empty-canvas-composer-input');
+
+			await userEvent.type(input, 'Line{Shift>}{Enter}{/Shift}'.repeat(11) + 'Last');
+
+			await waitFor(() => expect(input.style.height).toBe(`${8 * LINE_HEIGHT}px`));
+		});
+
+		it('goes back to one line when the prompt is cleared', async () => {
+			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
+			const input = getByTestId('empty-canvas-composer-input');
+			await userEvent.type(input, 'One{Shift>}{Enter}{/Shift}Two');
+			await waitFor(() => expect(input.style.height).toBe(`${2 * LINE_HEIGHT}px`));
+
+			await userEvent.clear(input);
+
+			await waitFor(() => expect(input.style.height).toBe(''));
+		});
 	});
 });

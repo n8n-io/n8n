@@ -1207,7 +1207,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	CANVAS_ASSISTANT_BUTTON_TIP_SHOWN: {
 		name: 'Canvas Assistant button tip shown',
 		description:
-			'The tip "Assistant is always here" appeared next to the canvas Assistant button after the empty canvas composer minimized. Fires for users in the canvas-composer variant of experiment 158, once for each minimize.',
+			'The tip "Ask the Assistant anytime" appeared next to the canvas Assistant button after the empty canvas composer minimized. Fires for users in the canvas-composer variant of experiment 158, once for each minimize.',
 		properties: z.object(buildManuallyComposerProps),
 	},
 	// EOF Experiment cleanup
