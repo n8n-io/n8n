@@ -4,6 +4,8 @@ import { isMcpAiGatewayAuthentication, type INode } from 'n8n-workflow';
 import type { AiGatewayConfigDto, AiGatewayUsageEntry } from '@n8n/api-types';
 import { STORES } from '@n8n/stores';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useUsersStore } from '@n8n/stores/users.store';
 
 import {
 	getGatewayConfig,
@@ -78,8 +80,30 @@ export function usesFreeCreditsLabel(
 	return hasEverToppedUp !== true && (balance === undefined || balance > 0);
 }
 
+// On trial and free plans, the gateway hides the premium models of these nodes.
+const PREMIUM_MODEL_NODE_TYPES = new Set([
+	'@n8n/n8n-nodes-langchain.openAi',
+	'@n8n/n8n-nodes-langchain.anthropic',
+	'@n8n/n8n-nodes-langchain.googleGemini',
+	'@n8n/n8n-nodes-langchain.lmChatOpenAi',
+	'@n8n/n8n-nodes-langchain.lmChatAnthropic',
+	'@n8n/n8n-nodes-langchain.lmChatGoogleGemini',
+	'@n8n/n8n-nodes-langchain.lmOpenAi',
+	'@n8n/n8n-nodes-langchain.openAiAssistant',
+]);
+
 export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 	const rootStore = useRootStore();
+	const settingsStore = useSettingsStore();
+	const usersStore = useUsersStore();
+
+	const isTrialOrFreePlan = computed(() => {
+		const planGroup = settingsStore.settings.license?.planGroup;
+		return planGroup === 'trial' || planGroup === 'free';
+	});
+
+	/** Whether the current user can upgrade the plan to remove Gateway credits limits. */
+	const canUpgrade = computed(() => usersStore.isInstanceOwner);
 
 	const config = ref<AiGatewayConfigDto | null>(null);
 	const balance = ref<number | undefined>(undefined);
@@ -247,6 +271,14 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 		return Object.values(node.credentials).some((cred) => cred.__aiGatewayManaged === true);
 	}
 
+	function hasHiddenPremiumModels(node: INode | null): boolean {
+		return (
+			isTrialOrFreePlan.value &&
+			hasGatewayManagedCredential(node) &&
+			PREMIUM_MODEL_NODE_TYPES.has(stripToolSuffix(node.type))
+		);
+	}
+
 	function isNodePropertyHidden(node: INode | null, propertyName: string): boolean {
 		if (!hasGatewayManagedCredential(node)) return false;
 
@@ -293,6 +325,7 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 		budget,
 		hasEverToppedUp,
 		creditsLabelKey,
+		canUpgrade,
 		usageEntries,
 		usageTotal,
 		fetchError,
@@ -309,5 +342,6 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 		isActionOptionVisible,
 		isNodePropertyHidden,
 		hasGatewayManagedCredential,
+		hasHiddenPremiumModels,
 	};
 });
