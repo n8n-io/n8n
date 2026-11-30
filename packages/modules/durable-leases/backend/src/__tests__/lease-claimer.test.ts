@@ -814,7 +814,7 @@ describe('LeaseClaimer', () => {
 			leases.limitFencedTransaction.mockResolvedValue();
 			leases.lockIfHeld.mockResolvedValue(true);
 			await claimer.stop();
-			claimer = build(fenceBound);
+			claimer = build({ fenceBound });
 			await startAndPoll();
 			const [lease] = heldLeases();
 			return lease;
