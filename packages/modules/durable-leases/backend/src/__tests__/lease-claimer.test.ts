@@ -1133,6 +1133,14 @@ describe('LeaseClaimer', () => {
 			expect(metrics.recordClaims).toHaveBeenCalledExactlyOnceWith('test-kind', 2);
 		});
 
+		it('records no claims when a claim round claims nothing', async () => {
+			await startAndPoll();
+
+			expect(txRunner.run).toHaveBeenCalledTimes(1);
+			expect(metrics.recordClaims).not.toHaveBeenCalled();
+			expect(heldGauge()).toEqual([['test-kind', 0]]);
+		});
+
 		it('raises the held gauge after a claim', async () => {
 			leases.lockClaimable.mockResolvedValueOnce([row('a'), row('b')]);
 
