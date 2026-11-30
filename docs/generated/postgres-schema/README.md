@@ -2252,7 +2252,7 @@ erDiagram
   varchar_255_ jti
 }
 "public.trigger_event_key" {
-  integer executionId
+  varchar_36_ executionId
   timestamp_3__with_time_zone expiresAt
   varchar_255_ key
   varchar_16_ status

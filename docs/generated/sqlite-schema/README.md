@@ -2235,7 +2235,7 @@ erDiagram
   varchar_255_ jti PK
 }
 "trigger_event_key" {
-  INTEGER executionId
+  varchar_36_ executionId
   datetime_3_ expiresAt
   varchar_255_ key PK
   varchar_16_ status
