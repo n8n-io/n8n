@@ -27,3 +27,11 @@ export type {
 	ResponseMessage,
 	UndeliverableMessage,
 } from './execution-response.types';
+export {
+	decodeBoundedWebhookResponse,
+	encodeBoundedWebhookResponse,
+} from './bounded-webhook-relay';
+export type {
+	BoundedWebhookRelayOptions,
+	BoundedWebhookResponseEnvelope,
+} from './bounded-webhook-relay';
