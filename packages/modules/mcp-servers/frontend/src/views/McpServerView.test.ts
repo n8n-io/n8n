@@ -1,10 +1,11 @@
-import type { McpServerResponse } from '@n8n/api-types';
+import type { McpServerDetailResponse } from '@n8n/api-types';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import type { Scope } from '@n8n/permissions';
 import { ResponseError } from '@n8n/rest-api-client';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
+import { computed, defineComponent } from 'vue';
 
 import {
 	MCP_SERVER_CONNECTIONS_VIEW,
@@ -17,6 +18,7 @@ const api = vi.hoisted(() => ({
 	getMcpServer: vi.fn(),
 	updateMcpServer: vi.fn(),
 	deleteMcpServer: vi.fn(),
+	listMcpServerConnections: vi.fn(),
 }));
 vi.mock('../mcp-servers.api', () => api);
 
@@ -43,7 +45,7 @@ vi.mock('vue-router', async (importOriginal) => {
 	};
 });
 
-const server: McpServerResponse = {
+const server: McpServerDetailResponse = {
 	id: '0190a8d6-4a2e-7000-8000-000000000001',
 	projectId: 'project-1',
 	project: { name: 'Marketing', type: 'team' },
@@ -52,6 +54,22 @@ const server: McpServerResponse = {
 	description: 'Pipeline numbers',
 	createdAt: '2026-11-24T10:00:00.000Z',
 	updatedAt: '2026-11-24T10:00:00.000Z',
+	tools: [
+		{
+			id: '0190a8d6-4a2e-7000-8000-0000000000a1',
+			serverId: '0190a8d6-4a2e-7000-8000-000000000001',
+			kind: 'workflow',
+			targetId: 'wf-1',
+			toolName: 'get_pipeline',
+			description: 'Returns the pipeline numbers',
+			draftSource: 'ai',
+			position: 0,
+			brokenReason: null,
+			createdAt: '2026-11-24T10:00:00.000Z',
+			updatedAt: '2026-11-24T10:00:00.000Z',
+		},
+	],
+	toolDraftsAvailable: true,
 };
 
 const BUILDER: Scope[] = [
@@ -63,19 +81,50 @@ const BUILDER: Scope[] = [
 const VIEWER: Scope[] = ['mcpServer:read', 'mcpServer:list'];
 
 // The Contents tab loads the tools. Its own test covers it.
+const McpServerContentsTabStub = defineComponent({
+	props: ['assistantAvailable', 'refreshKey'],
+	emits: ['build-with-assistant', 'tools-changed'],
+	template: `<div data-test-id="mcp-server-contents" :data-refresh-key="refreshKey">
+		<button data-test-id="stub-add-tool" type="button" @click="$emit('tools-changed', 1)" />
+		<button
+			v-if="assistantAvailable"
+			data-test-id="stub-build"
+			type="button"
+			@click="$emit('build-with-assistant')"
+		/>
+	</div>`,
+});
+
 const renderComponent = createComponentRenderer(McpServerView, {
 	global: {
-		stubs: { McpServerContentsTab: { template: '<div data-test-id="mcp-server-contents" />' } },
+		stubs: {
+			McpServerContentsTab: McpServerContentsTabStub,
+		},
 	},
 });
 
-async function renderPage(scopes: Scope[] = BUILDER, readOnly = false) {
+const openServer = vi.fn();
+
+/** The Assistant hand-off capability of the shell. */
+function provideAssistant({ available = true } = {}) {
+	capabilityRegistry.provide(capabilities.createMcpServerAssistantHandoff, () => ({
+		available: computed(() => available),
+		openServer,
+	}));
+}
+
+async function renderPage(
+	scopes: Scope[] = BUILDER,
+	readOnly = false,
+	props: Record<string, unknown> = {},
+) {
 	capabilityRegistry.provide(capabilities.projectPermissions, {
 		scopesFor: () => scopes,
 		isReadOnly: () => readOnly,
 	});
-	renderComponent();
+	const result = renderComponent({ props });
 	await screen.findByTestId('mcp-server-name');
+	return result;
 }
 
 async function openMenuItem(label: string) {
@@ -93,6 +142,7 @@ describe('McpServerView', () => {
 			...body,
 		}));
 		api.deleteMcpServer.mockResolvedValue(undefined);
+		api.listMcpServerConnections.mockResolvedValue({ connections: [], blocks: [] });
 	});
 
 	afterEach(() => {
@@ -100,14 +150,285 @@ describe('McpServerView', () => {
 		vi.clearAllMocks();
 	});
 
-	describe('tabs', () => {
-		it('shows the tabs "Contents" and "Connections", with "Contents" open', async () => {
+	describe('Assistant', () => {
+		it('shows no "Assistant" or "Build with Assistant" when the instance has no Assistant', async () => {
+			provideAssistant({ available: false });
 			await renderPage();
 
-			expect(screen.getByText('Contents')).toBeInTheDocument();
-			expect(screen.getByText('Connections')).toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-server-assistant-button')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('stub-build')).not.toBeInTheDocument();
+		});
+
+		it('shows no "Assistant" or "Build with Assistant" to a project viewer', async () => {
+			provideAssistant();
+			await renderPage(VIEWER);
+
+			expect(screen.queryByTestId('mcp-server-assistant-button')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('stub-build')).not.toBeInTheDocument();
+		});
+
+		it('opens the Assistant view with the server when clicking "Assistant"', async () => {
+			provideAssistant();
+			await renderPage();
+
+			await userEvent.click(screen.getByTestId('mcp-server-assistant-button'));
+
+			expect(openServer).toHaveBeenCalledWith({
+				serverId: server.id,
+				projectId: 'project-1',
+				serverName: 'Sales tools',
+			});
+		});
+
+		it('opens the Assistant view with a prompt from "Build with Assistant"', async () => {
+			provideAssistant();
+			await renderPage();
+
+			await userEvent.click(screen.getByTestId('stub-build'));
+
+			expect(openServer).toHaveBeenCalledWith({
+				serverId: server.id,
+				projectId: 'project-1',
+				serverName: 'Sales tools',
+				prefill: {
+					text: 'Build out the MCP server "Sales tools". It is for [team] to [what they need to do].\n\nAdd the workflows that fit, and give each tool a clear name and description.',
+					prefillType: 'mcp_server_build_prompt',
+				},
+			});
+		});
+	});
+
+	describe('artifact mode', () => {
+		// Another project than the route ever had: the thread route has no project or server.
+		const ARTIFACT_PROJECT = 'project-artifact';
+		const artifactProps = {
+			artifactMode: true,
+			artifactProjectId: ARTIFACT_PROJECT,
+			artifactServerId: server.id,
+		};
+		const routeParams = { ...route.params };
+
+		beforeEach(() => {
+			route.name = 'InstanceAiThread';
+			liveRoute.current!.params = { threadId: 'thread-1' } as unknown as typeof route.params;
+			api.getMcpServer.mockResolvedValue({ ...server, projectId: ARTIFACT_PROJECT });
+		});
+
+		afterEach(() => {
+			liveRoute.current!.params = { ...routeParams };
+		});
+
+		/** The scopes apply in the artifact project only. */
+		function provideArtifactScopes(scopes: Scope[]) {
+			capabilityRegistry.provide(capabilities.projectPermissions, {
+				scopesFor: (projectId: string) => (projectId === ARTIFACT_PROJECT ? scopes : []),
+				isReadOnly: () => false,
+			});
+		}
+
+		async function renderArtifact(scopes: Scope[] = BUILDER) {
+			provideArtifactScopes(scopes);
+			const result = renderComponent({ props: artifactProps });
+			await screen.findByTestId('mcp-server-name');
+			return result;
+		}
+
+		it('loads the server and its connections from the artifact props, not from the route', async () => {
+			provideAssistant();
+			await renderArtifact();
+
+			expect(api.getMcpServer).toHaveBeenCalledWith(expect.anything(), ARTIFACT_PROJECT, server.id);
+			await waitFor(() =>
+				expect(api.listMcpServerConnections).toHaveBeenCalledWith(
+					expect.anything(),
+					ARTIFACT_PROJECT,
+					server.id,
+				),
+			);
+		});
+
+		it('offers Delete only with mcpServer:delete in the artifact project', async () => {
+			provideAssistant();
+			await renderArtifact(['mcpServer:read', 'mcpServer:list', 'mcpServer:update']);
+
+			await userEvent.click(screen.getByTestId('mcp-server-menu').querySelector('button')!);
+
+			expect(await screen.findByText('Rename')).toBeInTheDocument();
+			expect(screen.queryByText('Delete')).not.toBeInTheDocument();
+		});
+
+		it.each([
+			['offers', BUILDER, true],
+			['does not offer', VIEWER, false],
+		])(
+			'%s Block on the Access tab by the scopes in the artifact project',
+			async (_, scopes, shown) => {
+				const usedAt = '2026-11-24T10:00:00.000Z';
+				api.listMcpServerConnections.mockResolvedValue({
+					connections: [
+						{
+							userId: 'user-1',
+							firstName: 'Tom',
+							lastName: 'Becker',
+							email: 'tom@acme.com',
+							oauthClientId: 'cursor',
+							clientName: 'Cursor',
+							firstUsedAt: usedAt,
+							lastUsedAt: usedAt,
+						},
+					],
+					blocks: [],
+				});
+				provideAssistant();
+				await renderArtifact(scopes);
+
+				await userEvent.click(await screen.findByText('Access 1'));
+
+				expect(screen.getByTestId('mcp-server-connection-person')).toBeInTheDocument();
+				expect(screen.queryByTestId('mcp-server-connection-block') !== null).toBe(shown);
+			},
+		);
+
+		it('hides breadcrumbs and Assistant hand-off controls', async () => {
+			provideAssistant();
+			await renderArtifact();
+
+			expect(screen.queryByTestId('mcp-server-breadcrumbs')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-server-assistant-button')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('stub-build')).not.toBeInTheDocument();
+		});
+
+		it('switches between Build and Access locally without changing the route', async () => {
+			provideAssistant();
+			await renderArtifact();
+
+			expect(screen.getByTestId('mcp-server-contents')).toBeInTheDocument();
+			await userEvent.click(await screen.findByText('Access 0'));
+
+			expect(screen.getByTestId('mcp-server-connections')).toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-server-contents')).not.toBeInTheDocument();
+			expect(push).not.toHaveBeenCalled();
+
+			await userEvent.click(screen.getByText('Build'));
+			expect(screen.getByTestId('mcp-server-contents')).toBeInTheDocument();
+		});
+
+		it('refreshes the server and tools in place when refresh() is called, and emits deleted on 404', async () => {
+			provideAssistant();
+			provideArtifactScopes(BUILDER);
+			const onDeleted = vi.fn();
+			const Host = defineComponent({
+				components: { McpServerView },
+				setup() {
+					return { onDeleted };
+				},
+				template: `<div>
+					<McpServerView
+						ref="view"
+						artifact-mode
+						artifact-project-id="${ARTIFACT_PROJECT}"
+						artifact-server-id="${server.id}"
+						@deleted="onDeleted"
+					/>
+					<button data-test-id="trigger-refresh" type="button" @click="$refs.view.refresh()" />
+				</div>`,
+			});
+			const renderHost = createComponentRenderer(Host, {
+				global: { stubs: { McpServerContentsTab: McpServerContentsTabStub } },
+			});
+			renderHost();
+			await screen.findByTestId('mcp-server-name');
+			const initialRefreshKey = screen.getByTestId('mcp-server-contents').dataset.refreshKey;
+
+			api.getMcpServer.mockResolvedValueOnce({ ...server, name: 'Revenue tools' });
+			await userEvent.click(screen.getByTestId('trigger-refresh'));
+
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-server-name')).toHaveTextContent('Revenue tools'),
+			);
+			expect(screen.getByTestId('mcp-server-contents').dataset.refreshKey).not.toBe(
+				initialRefreshKey,
+			);
+
+			// Failed reload keeps the page in place
+			api.getMcpServer.mockRejectedValueOnce(
+				new ResponseError('Server error', { httpStatusCode: 500 }),
+			);
+			await userEvent.click(screen.getByTestId('trigger-refresh'));
+			await waitFor(() => expect(api.getMcpServer).toHaveBeenCalledTimes(3));
+			expect(screen.getByTestId('mcp-server-name')).toHaveTextContent('Revenue tools');
+
+			// 404 emits deleted instead of routing
+			api.getMcpServer.mockRejectedValueOnce(
+				new ResponseError('Not found', { httpStatusCode: 404 }),
+			);
+			await userEvent.click(screen.getByTestId('trigger-refresh'));
+			await waitFor(() => expect(onDeleted).toHaveBeenCalledWith(server.id));
+			expect(push).not.toHaveBeenCalled();
+		});
+
+		it('emits deleted instead of routing when deleting a server', async () => {
+			provideAssistant();
+			const { emitted } = await renderArtifact();
+
+			await openMenuItem('Delete');
+			const dialog = await screen.findByRole('dialog');
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+			await waitFor(() => expect(emitted('deleted')).toEqual([[server.id]]));
+			expect(push).not.toHaveBeenCalled();
+		});
+
+		it('emits the server name after the load and after a rename', async () => {
+			provideAssistant();
+			const { emitted } = await renderArtifact();
+			await waitFor(() => expect(emitted('nameChange')).toEqual([[server.name]]));
+
+			await openMenuItem('Rename');
+			const input = await screen.findByTestId('rename-mcp-server-name');
+			await userEvent.clear(input);
+			await userEvent.type(input, 'Revenue tools');
+			await userEvent.click(screen.getByTestId('rename-mcp-server-submit'));
+
+			await waitFor(() =>
+				expect(emitted('nameChange')).toEqual([[server.name], ['Revenue tools']]),
+			);
+		});
+	});
+
+	describe('tabs', () => {
+		it('shows the tabs "Build" and "Access", with "Build" open', async () => {
+			await renderPage();
+
+			expect(screen.getByText('Build')).toBeInTheDocument();
+			expect(await screen.findByText('Access 0')).toBeInTheDocument();
 			expect(screen.getByTestId('mcp-server-contents')).toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-server-connections')).not.toBeInTheDocument();
+		});
+
+		it('counts a row for each person and client, and for a blocked person with no client', async () => {
+			const person = { firstName: 'Tom', lastName: 'Becker', email: 'tom@acme.com' };
+			const usedAt = '2026-11-24T10:00:00.000Z';
+			const connection = {
+				...person,
+				clientName: 'Cursor',
+				firstUsedAt: usedAt,
+				lastUsedAt: usedAt,
+			};
+			api.listMcpServerConnections.mockResolvedValue({
+				connections: [
+					{ ...connection, userId: 'user-1', oauthClientId: 'cursor' },
+					{ ...connection, userId: 'user-1', oauthClientId: 'claude-code' },
+				],
+				blocks: [
+					{ ...person, userId: 'user-1', blockedById: null, blockedAt: usedAt },
+					{ ...person, userId: 'user-2', blockedById: null, blockedAt: usedAt },
+				],
+			});
+
+			await renderPage();
+
+			expect(await screen.findByText('Access 3')).toBeInTheDocument();
 		});
 
 		it('opens the connections on their own route', async () => {
@@ -121,8 +442,9 @@ describe('McpServerView', () => {
 		it('changes the route when a tab is selected', async () => {
 			await renderPage();
 
-			await userEvent.click(screen.getByText('Connections'));
+			await userEvent.click(await screen.findByText('Access 0'));
 
+			expect(api.listMcpServerConnections).toHaveBeenCalledTimes(2);
 			expect(push).toHaveBeenCalledWith({
 				name: MCP_SERVER_CONNECTIONS_VIEW,
 				params: route.params,
@@ -131,14 +453,76 @@ describe('McpServerView', () => {
 	});
 
 	describe('header', () => {
-		it('shows the name, the description, and the URL, with no project label', async () => {
+		it('shows the name, the URL with "Copy URL", "Share", and the menu, without the description or project label', async () => {
 			await renderPage();
 
 			expect(api.getMcpServer).toHaveBeenCalledWith(expect.anything(), 'project-1', server.id);
 			expect(screen.getByTestId('mcp-server-name')).toHaveTextContent('Sales tools');
-			expect(screen.getByTestId('mcp-server-description')).toHaveTextContent('Pipeline numbers');
 			expect(screen.getByTestId('mcp-server-url')).toHaveTextContent('/mcp-servers/sales-tools');
+			expect(screen.getByTestId('mcp-server-copy-url')).toHaveTextContent('Copy URL');
+			expect(screen.getByTestId('mcp-server-share-button')).toHaveTextContent('Share');
+			expect(screen.getByTestId('mcp-server-header')).not.toHaveTextContent('Pipeline numbers');
 			expect(screen.getByTestId('mcp-server-header')).not.toHaveTextContent('Marketing');
+		});
+
+		it('copies the URL from the header "Copy URL" button', async () => {
+			await renderPage();
+
+			await userEvent.click(screen.getByTestId('mcp-server-copy-url'));
+
+			expect(copy).toHaveBeenCalledWith('http://localhost:5678/mcp-servers/sales-tools');
+		});
+
+		it('copies the share link from the header "Share" button', async () => {
+			await renderPage(VIEWER);
+
+			await userEvent.click(screen.getByTestId('mcp-server-share-button'));
+
+			expect(copy).toHaveBeenCalledWith('http://localhost:5678/mcp-share/sales-tools');
+			expect(toast.showMessage).toHaveBeenCalledWith({
+				type: 'success',
+				title: 'Share link copied',
+				message: 'Only members of the Marketing project can connect.',
+			});
+		});
+
+		it('turns off "Share" and "Copy share link" until the server has a working tool', async () => {
+			api.getMcpServer.mockResolvedValue({ ...server, tools: [] });
+			await renderPage();
+
+			const share = screen.getByTestId('mcp-server-share-button');
+			expect(share).toHaveAttribute('aria-disabled', 'true');
+			expect(share).toHaveAccessibleDescription('Add a tool first');
+			await userEvent.click(share);
+			expect(copy).not.toHaveBeenCalled();
+
+			await userEvent.click(screen.getByTestId('mcp-server-menu').querySelector('button')!);
+			expect(
+				(await screen.findByText('Copy share link')).closest('[data-disabled]'),
+			).not.toBeNull();
+			expect(copy).not.toHaveBeenCalled();
+
+			await userEvent.keyboard('{Escape}');
+			await userEvent.click(screen.getByTestId('stub-add-tool'));
+
+			expect(share).not.toHaveAttribute('aria-disabled');
+			expect(share).not.toHaveAttribute('aria-describedby');
+		});
+
+		it('keeps "Share" and "Copy share link" off when every tool is broken', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server,
+				tools: [{ ...server.tools[0], brokenReason: 'moved' }],
+			});
+			await renderPage();
+
+			const share = screen.getByTestId('mcp-server-share-button');
+			expect(share).toHaveAttribute('aria-disabled', 'true');
+			await userEvent.click(screen.getByTestId('mcp-server-menu').querySelector('button')!);
+			expect(
+				(await screen.findByText('Copy share link')).closest('[data-disabled]'),
+			).not.toBeNull();
+			expect(copy).not.toHaveBeenCalled();
 		});
 
 		it('renames the server from the dialog that a double-click on the title opens', async () => {
@@ -165,63 +549,6 @@ describe('McpServerView', () => {
 			await openMenuItem('Rename');
 
 			expect(await screen.findByTestId('rename-mcp-server-dialog')).toBeInTheDocument();
-		});
-
-		async function editDescription() {
-			await userEvent.click(
-				within(screen.getByTestId('mcp-server-description')).getByRole('button'),
-			);
-			const input = await waitFor(() => {
-				const textarea = screen.getByTestId('mcp-server-description').querySelector('textarea');
-				expect(textarea).toHaveFocus();
-				return textarea as HTMLTextAreaElement;
-			});
-			return input;
-		}
-
-		it('saves a description with line breaks when the field loses focus', async () => {
-			await renderPage();
-
-			const input = await editDescription();
-			await userEvent.clear(input);
-			await userEvent.type(input, 'For the revenue team{Enter}Ask before you send mail');
-			await userEvent.tab();
-
-			await waitFor(() =>
-				expect(api.updateMcpServer).toHaveBeenCalledWith(
-					expect.anything(),
-					'project-1',
-					server.id,
-					{ description: 'For the revenue team\nAsk before you send mail' },
-				),
-			);
-		});
-
-		it('saves an empty description', async () => {
-			await renderPage();
-
-			const input = await editDescription();
-			await userEvent.clear(input);
-			await userEvent.tab();
-
-			await waitFor(() =>
-				expect(api.updateMcpServer).toHaveBeenCalledWith(
-					expect.anything(),
-					'project-1',
-					server.id,
-					{ description: '' },
-				),
-			);
-		});
-
-		it('keeps the description when the builder presses Escape', async () => {
-			await renderPage();
-
-			const input = await editDescription();
-			await userEvent.type(input, ' and more{Escape}');
-
-			expect(screen.getByTestId('mcp-server-description')).toHaveTextContent('Pipeline numbers');
-			expect(api.updateMcpServer).not.toHaveBeenCalled();
 		});
 
 		it('deletes the server after the confirmation and goes back to the list', async () => {
@@ -251,7 +578,7 @@ describe('McpServerView', () => {
 			api.getMcpServer.mockResolvedValue({ ...server, project });
 			await renderPage();
 
-			await openMenuItem('Copy URL');
+			await openMenuItem('Copy server URL');
 
 			await waitFor(() =>
 				expect(copy).toHaveBeenCalledWith(expect.stringMatching(/\/mcp-servers\/sales-tools$/)),
@@ -263,32 +590,43 @@ describe('McpServerView', () => {
 			});
 		});
 
-		it('gives a project viewer no rename, no delete, and no description edit', async () => {
+		it('copies the link of the share page from the menu', async () => {
+			await renderPage(VIEWER);
+
+			await openMenuItem('Copy share link');
+
+			expect(copy).toHaveBeenCalledWith('http://localhost:5678/mcp-share/sales-tools');
+		});
+
+		it('copies the server URL from the menu', async () => {
+			await renderPage(VIEWER);
+
+			await openMenuItem('Copy server URL');
+
+			expect(copy).toHaveBeenCalledWith('http://localhost:5678/mcp-servers/sales-tools');
+		});
+
+		it('gives a project viewer no rename and no delete', async () => {
 			await renderPage(VIEWER);
 
 			await fireEvent.dblClick(screen.getByTestId('mcp-server-name'));
 			await userEvent.click(screen.getByTestId('mcp-server-menu').querySelector('button')!);
 
-			expect(await screen.findByText('Copy URL')).toBeInTheDocument();
+			expect(await screen.findByText('Copy share link')).toBeInTheDocument();
+			expect(screen.getByText('Copy server URL')).toBeInTheDocument();
 			expect(screen.queryByText('Rename')).not.toBeInTheDocument();
 			expect(screen.queryByText('Delete')).not.toBeInTheDocument();
 			expect(screen.queryByTestId('rename-mcp-server-dialog')).not.toBeInTheDocument();
-			const description = screen.getByTestId('mcp-server-description');
-			expect(description).not.toHaveAttribute('role', 'button');
-			await userEvent.click(description);
-			expect(description.querySelector('input, textarea')).toBeNull();
-			expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 		});
 
-		it('gives no rename, no delete, and no description edit on a read-only branch', async () => {
+		it('gives no rename and no delete on a read-only branch', async () => {
 			await renderPage(BUILDER, true);
 
 			await userEvent.click(screen.getByTestId('mcp-server-menu').querySelector('button')!);
 
-			expect(await screen.findByText('Copy URL')).toBeInTheDocument();
+			expect(await screen.findByText('Copy server URL')).toBeInTheDocument();
 			expect(screen.queryByText('Rename')).not.toBeInTheDocument();
 			expect(screen.queryByText('Delete')).not.toBeInTheDocument();
-			expect(screen.getByTestId('mcp-server-description')).not.toHaveAttribute('role', 'button');
 		});
 
 		it('closes the delete dialog when the route moves to another server', async () => {
@@ -315,6 +653,22 @@ describe('McpServerView', () => {
 			expect(await screen.findByTestId('mcp-server-not-found')).toHaveTextContent(
 				'MCP server not found',
 			);
+		});
+
+		it('does not load the connections of a server that does not exist', async () => {
+			api.getMcpServer.mockRejectedValue(new ResponseError('Not found', { httpStatusCode: 404 }));
+			api.listMcpServerConnections.mockRejectedValue(
+				new ResponseError('Not found', { httpStatusCode: 404 }),
+			);
+			capabilityRegistry.provide(capabilities.projectPermissions, {
+				scopesFor: () => BUILDER,
+				isReadOnly: () => false,
+			});
+			renderComponent();
+
+			await screen.findByTestId('mcp-server-not-found');
+			// The connections call would answer 404 too and show a second error toast.
+			expect(api.listMcpServerConnections).not.toHaveBeenCalled();
 		});
 	});
 });

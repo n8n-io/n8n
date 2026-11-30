@@ -6,7 +6,7 @@ import {
 	type LifecycleEventPublisher,
 } from '../../lifecycle-events';
 import type { EngineLogger } from '../../logging';
-import type { OrchestrationMessage, StepMessage, WorkQueue } from '../../queue';
+import type { OrchestrationMessage, StepMessage, WorkQueuePublisher } from '../../queue';
 import type { ExecutionResponseSender } from '../../response-channel';
 import type { CancelExecutionService } from '../cancel-execution.service';
 import {
@@ -23,6 +23,7 @@ import {
 	type StepStore,
 	type StepSummary,
 } from '../step-store';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 /**
  * trigger -> a -> {b (out 0), c (out 1)} -> m. So `a` fans out across two output
@@ -165,12 +166,12 @@ function makeStepStore(
 	} satisfies StepStore;
 }
 
-function makeStepQueue(): WorkQueue<StepMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn(), size: vi.fn() };
+function makeStepQueue(): WorkQueuePublisher<StepMessage> {
+	return fakeWorkQueuePublisher();
 }
 
-function makeOrchestrationQueue(): WorkQueue<OrchestrationMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn(), size: vi.fn() };
+function makeOrchestrationQueue(): WorkQueuePublisher<OrchestrationMessage> {
+	return fakeWorkQueuePublisher();
 }
 
 /** A publisher fake; tests that care assert on `publish`. */
