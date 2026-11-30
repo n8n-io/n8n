@@ -25,6 +25,6 @@ export class TriggerEventKeyPruningTask implements SystemTask {
 		do {
 			if (signal.aborted) break;
 			deleted = await this.triggerEventKeyRepository.deleteExpired(BATCH_SIZE, {});
-		} while (deleted >= BATCH_SIZE);
+		} while (deleted > 0);
 	}
 }
