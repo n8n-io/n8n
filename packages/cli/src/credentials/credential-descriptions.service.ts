@@ -1,15 +1,14 @@
 import { CREDENTIAL_DESCRIPTIONS_FLAG } from '@n8n/api-types';
-import { PostHogClient } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
+
+import { CliFeatureFlagService } from '@/services/feature-flag.service';
 
 @Service()
 export class CredentialDescriptionsService {
-	constructor(private readonly postHogClient: PostHogClient) {}
+	constructor(private readonly featureFlags: CliFeatureFlagService) {}
 
 	async isEnabled(): Promise<boolean> {
-		return (
-			(await this.postHogClient.getFeatureFlagForInstance(CREDENTIAL_DESCRIPTIONS_FLAG)) === true
-		);
+		return await this.featureFlags.isEnabled(CREDENTIAL_DESCRIPTIONS_FLAG);
 	}
 
 	/** Remove the field from a response or write payload. Stored values stay intact. */

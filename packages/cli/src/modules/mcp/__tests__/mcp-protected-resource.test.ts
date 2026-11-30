@@ -20,7 +20,8 @@ const denyGlobalScopes = (...denied: string[]) =>
 
 import type { McpConfig } from '../mcp.config';
 import type { McpSettingsService } from '../mcp.settings.service';
-import type { UrlService, PostHogClient } from '@n8n/backend-services';
+import type { UrlService } from '@n8n/backend-services';
+import type { CliFeatureFlagService } from '@/services/feature-flag.service';
 
 import { Container } from '@n8n/di';
 
@@ -50,7 +51,7 @@ describe('McpProtectedResource', () => {
 	const mcpConfig = mock<McpConfig>();
 	const moduleRegistry = mock<ModuleRegistry>({ settings: mock<ModuleRegistry['settings']>() });
 	const licenseState = mock<LicenseState>();
-	const postHogClient = mock<PostHogClient>();
+	const featureFlags = mock<CliFeatureFlagService>();
 	const resource = new McpProtectedResource(
 		urlService,
 		mcpSettingsService,
@@ -58,7 +59,7 @@ describe('McpProtectedResource', () => {
 		makeGlobalConfig(),
 		moduleRegistry,
 		licenseState,
-		postHogClient,
+		featureFlags,
 	);
 
 	function mockModuleSettings(overrides: Record<string, Record<string, unknown>>) {
@@ -71,8 +72,8 @@ describe('McpProtectedResource', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
-		postHogClient.getFeatureFlags.mockResolvedValue({});
+		featureFlags.isEnabled.mockResolvedValue(true);
+		featureFlags.resolveAll.mockResolvedValue({ featureFlags: {}, featureFlagPayloads: {} });
 		mcpConfig.baseUrl = '';
 		moduleRegistry.isActive.mockReturnValue(true);
 		mockModuleSettings({});
@@ -91,7 +92,7 @@ describe('McpProtectedResource', () => {
 
 	describe('getScopeTools', () => {
 		it.each([true, false])('lists description updates only when enabled: %s', async (enabled) => {
-			postHogClient.getFeatureFlagForInstance.mockImplementation(async (flag) =>
+			featureFlags.isEnabled.mockImplementation(async (flag) =>
 				flag === CREDENTIAL_DESCRIPTIONS_FLAG ? enabled : true,
 			);
 			expect((await resource.getScopeTools())['credential:update']).toEqual(
@@ -217,7 +218,7 @@ describe('McpProtectedResource', () => {
 				makeGlobalConfig({ activityLogEnabled: false }),
 				moduleRegistry,
 				licenseState,
-				postHogClient,
+				featureFlags,
 			).getScopeTools();
 
 			for (const tool of ACTIVITY_LOG_TOOLS) {
@@ -230,9 +231,7 @@ describe('McpProtectedResource', () => {
 		it('checks the credential descriptions flag once without a user argument', async () => {
 			await resource.getScopeTools();
 
-			expect(postHogClient.getFeatureFlagForInstance.mock.calls).toEqual([
-				[CREDENTIAL_DESCRIPTIONS_FLAG],
-			]);
+			expect(featureFlags.isEnabled.mock.calls).toEqual([[CREDENTIAL_DESCRIPTIONS_FLAG]]);
 		});
 
 		it('should drop tools this instance does not expose', async () => {
@@ -243,7 +242,7 @@ describe('McpProtectedResource', () => {
 				makeGlobalConfig({ builderEnabled: false, tagsDisabled: true }),
 				moduleRegistry,
 				licenseState,
-				postHogClient,
+				featureFlags,
 			);
 
 			const scopeTools = await limitedResource.getScopeTools();
@@ -301,7 +300,7 @@ describe('McpProtectedResource', () => {
 				makeGlobalConfig({ builderEnabled: false }),
 				moduleRegistry,
 				licenseState,
-				postHogClient,
+				featureFlags,
 			);
 
 			expect((await withoutBuilder.getScopeTools())['aiPreference:read']).toEqual([
@@ -485,7 +484,7 @@ describe('McpProtectedResource', () => {
 				makeGlobalConfig({ managedByEnv: true }),
 				moduleRegistry,
 				licenseState,
-				postHogClient,
+				featureFlags,
 			);
 
 			expect(await envManaged.getGrantableScopes(user)).not.toContain('communityPackage:install');
@@ -509,7 +508,7 @@ describe('McpProtectedResource', () => {
 
 				expect(scopes).toContain('aiPreference:read');
 				expect(scopes).toContain('aiPreference:write');
-				expect(postHogClient.getFeatureFlags).not.toHaveBeenCalled();
+				expect(featureFlags.resolveAll).not.toHaveBeenCalled();
 			});
 
 			it('keeps the preference scopes when the install scope is narrowed', async () => {

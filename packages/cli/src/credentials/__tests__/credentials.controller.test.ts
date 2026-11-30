@@ -26,7 +26,8 @@ import type { CredentialRequest } from '@/requests';
 
 import { createNewCredentialsPayload, createdCredentialsWithScopes } from './credentials.test-data';
 import type { CredentialDependencyService } from '../credential-dependency.service';
-import type { CredentialsFinderService, PostHogClient } from '@n8n/backend-services';
+import type { CredentialsFinderService } from '@n8n/backend-services';
+import type { CliFeatureFlagService } from '@/services/feature-flag.service';
 import { CredentialsController } from '../credentials.controller';
 import { CredentialsService } from '../credentials.service';
 import type { EnterpriseCredentialsService } from '../credentials.service.ee';
@@ -44,8 +45,8 @@ describe('CredentialsController', () => {
 
 	// Mock the credentialsRepository with a working create method
 	const credentialsRepository = mock<CredentialsRepository>();
-	const postHogClient = mock<PostHogClient>();
-	const credentialDescriptions = new CredentialDescriptionsService(postHogClient);
+	const featureFlags = mock<CliFeatureFlagService>();
+	const credentialDescriptions = new CredentialDescriptionsService(featureFlags);
 
 	// real CredentialsService instance with mocked dependencies
 	const credentialsService = new CredentialsService(
@@ -118,7 +119,7 @@ describe('CredentialsController', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
-		postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
+		featureFlags.isEnabled.mockResolvedValue(true);
 		decryptSpy = vi.spyOn(credentialsService, 'decrypt');
 		createEncryptedDataSpy = vi.spyOn(credentialsService, 'createEncryptedData');
 		prepareUpdateDataSpy = vi.spyOn(credentialsService, 'prepareUpdateData');
