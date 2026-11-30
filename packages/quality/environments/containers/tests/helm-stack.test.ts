@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import {
 	buildHelmSetFlags,
@@ -23,6 +23,7 @@ import {
 	LOCALSTACK_S3_REGION,
 	LOCALSTACK_S3_SERVICE_HOST,
 	MAIN_POD_NODE_PORT_BASE,
+	MAX_MAIN_REPLICA_COUNT,
 	N8N_NODE_PORT,
 	parseHelmCliArgs,
 	parseImageName,
@@ -32,6 +33,8 @@ import {
 	S3_SECRET_NAME,
 	WEBHOOK_NODE_PORT,
 } from '../helm-helpers';
+import { startContainerWithDeadline } from '../helm-stack';
+import { StartupDeadline } from '../startup-deadline';
 
 describe('helm-helpers', () => {
 	const tempDirs: string[] = [];
@@ -235,10 +238,54 @@ describe('helm-helpers', () => {
 			);
 		});
 
-		test('rejects exposeMainPods with fewer than 2 replicas', () => {
+		test('rejects out-of-range, unsafe, or non-exposed mainReplicaCount values', () => {
+			expect(() => resolveHelmStackOptions({ mainReplicaCount: 2 }, {})).toThrow(
+				/mainReplicaCount requires exposeMainPods/,
+			);
+			expect(() =>
+				resolveHelmStackOptions(
+					{ profile: 's3', mainReplicaCount: 2 },
+					{ N8N_LICENSE_CERT: 'cert-value' },
+				),
+			).toThrow(/mainReplicaCount requires exposeMainPods/);
+			expect(
+				resolveHelmStackOptions(
+					{ profile: 'multi-main', mainReplicaCount: 3 },
+					{ N8N_LICENSE_CERT: 'cert-value' },
+				).mainReplicaCount,
+			).toBe(3);
 			expect(() =>
 				resolveHelmStackOptions({ exposeMainPods: true, mainReplicaCount: 1 }, {}),
-			).toThrow(/mainReplicaCount must be an integer >= 2/);
+			).toThrow(`mainReplicaCount must be an integer between 2 and ${MAX_MAIN_REPLICA_COUNT}`);
+			expect(() =>
+				resolveHelmStackOptions(
+					{ exposeMainPods: true, mainReplicaCount: MAX_MAIN_REPLICA_COUNT + 1 },
+					{},
+				),
+			).toThrow(`mainReplicaCount must be an integer between 2 and ${MAX_MAIN_REPLICA_COUNT}`);
+			expect(() =>
+				resolveHelmStackOptions(
+					{ exposeMainPods: true, mainReplicaCount: Number.MAX_SAFE_INTEGER + 1 },
+					{},
+				),
+			).toThrow(`mainReplicaCount must be an integer between 2 and ${MAX_MAIN_REPLICA_COUNT}`);
+			expect(() =>
+				getExposedNodePorts({
+					exposeWebhookProcessor: false,
+					localstackS3: false,
+					exposeMainPods: true,
+					mainReplicaCount: MAX_MAIN_REPLICA_COUNT + 1,
+				}),
+			).toThrow(`mainReplicaCount must be an integer between 2 and ${MAX_MAIN_REPLICA_COUNT}`);
+
+			const maxPorts = getExposedNodePorts({
+				exposeWebhookProcessor: false,
+				localstackS3: false,
+				exposeMainPods: true,
+				mainReplicaCount: MAX_MAIN_REPLICA_COUNT,
+			});
+			expect(maxPorts).toHaveLength(1 + MAX_MAIN_REPLICA_COUNT);
+			expect(Math.max(...maxPorts)).toBeLessThanOrEqual(32767);
 		});
 
 		test('allows explicit overrides on top of profile defaults', () => {
@@ -792,6 +839,15 @@ describe('helm-helpers', () => {
 			expect(() => parseHelmCliArgs(['--main-replica-count', '0'])).toThrow(
 				/Invalid --main-replica-count/,
 			);
+			expect(() => parseHelmCliArgs(['--main-replica-count', '1'])).toThrow(
+				/Invalid --main-replica-count/,
+			);
+			expect(() =>
+				parseHelmCliArgs(['--main-replica-count', String(MAX_MAIN_REPLICA_COUNT + 1)]),
+			).toThrow(/Invalid --main-replica-count/);
+			expect(() => parseHelmCliArgs(['--main-replica-count', '99999999999999999999999'])).toThrow(
+				/Invalid --main-replica-count/,
+			);
 			expect(() => parseHelmCliArgs(['--main-replica-count', 'two'])).toThrow(
 				/Invalid --main-replica-count/,
 			);
@@ -799,6 +855,67 @@ describe('helm-helpers', () => {
 				parseHelmCliArgs(['--chart-license-secret', '--no-chart-license-secret']),
 			).toThrow(/Cannot combine --chart-license-secret with --no-chart-license-secret/);
 			expect(() => parseHelmCliArgs(['--values', ''])).toThrow(/Invalid --values argument/);
+		});
+	});
+
+	describe('startContainerWithDeadline', () => {
+		test('cancels pending start on abort, runs immediate cleanup, and stops late-resolving container', async () => {
+			const parentController = new AbortController();
+			const deadline = new StartupDeadline(60_000, parentController.signal);
+			const stop = vi.fn().mockResolvedValue(undefined);
+			const onCancelled = vi.fn().mockResolvedValue(undefined);
+			let resolveStart!: (value: { stop: () => Promise<void> }) => void;
+
+			const starting = startContainerWithDeadline(
+				async () =>
+					await new Promise<{ stop: () => Promise<void> }>((resolve) => {
+						resolveStart = resolve;
+					}),
+				deadline,
+				onCancelled,
+			);
+
+			parentController.abort(new Error('Startup interrupted by SIGINT'));
+			await expect(starting).rejects.toThrow('Startup interrupted by SIGINT');
+			expect(onCancelled).toHaveBeenCalledOnce();
+			expect(stop).not.toHaveBeenCalled();
+
+			resolveStart({ stop });
+			await new Promise((resolve) => setImmediate(resolve));
+			expect(stop).toHaveBeenCalledOnce();
+			deadline.dispose();
+		});
+
+		test('does not invoke start when deadline is already aborted', async () => {
+			const parentController = new AbortController();
+			parentController.abort(new Error('Already cancelled'));
+			const deadline = new StartupDeadline(60_000, parentController.signal);
+			const start = vi.fn();
+			const onCancelled = vi.fn();
+
+			await expect(startContainerWithDeadline(start, deadline, onCancelled)).rejects.toThrow(
+				'Already cancelled',
+			);
+			expect(start).not.toHaveBeenCalled();
+			expect(onCancelled).not.toHaveBeenCalled();
+			deadline.dispose();
+		});
+
+		test('propagates start errors without running cancellation cleanup when not aborted', async () => {
+			const deadline = new StartupDeadline(60_000);
+			const onCancelled = vi.fn();
+
+			await expect(
+				startContainerWithDeadline(
+					async () => {
+						throw new Error('Docker daemon unreachable');
+					},
+					deadline,
+					onCancelled,
+				),
+			).rejects.toThrow('Docker daemon unreachable');
+			expect(onCancelled).not.toHaveBeenCalled();
+			deadline.dispose();
 		});
 	});
 });

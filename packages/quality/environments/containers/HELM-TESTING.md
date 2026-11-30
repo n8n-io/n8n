@@ -138,7 +138,8 @@ Every new profile is opt-in. Existing `standalone` and `minimal` runs stay uncha
 --s3-bucket <name>         S3 bucket name for LocalStack S3 (requires --localstack-s3)
 --no-pre-hook              Skip charts/n8n/ci/install/<example>.pre.sh even when present
 --expose-main-pods         Expose per-pod NodePort services for each n8n-main replica
---main-replica-count <n>   Number of n8n-main replicas to expose (default: 2 with --expose-main-pods)
+--main-replica-count <n>   Number of n8n-main replicas to expose (requires --expose-main-pods or
+                           --profile multi-main; default: 2)
 --expose-webhook-processor Expose n8n-webhook-processor via NodePort
 --chart-license-secret     Treat the chart as managing N8N_LICENSE_ACTIVATION_KEY / TENANT_ID
 --no-chart-license-secret  Pass host/override license env vars via env.shared secretKeyRef instead

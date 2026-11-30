@@ -62,6 +62,7 @@ const HEALTH_POLL_INTERVAL_MS = 2_000;
 const POLL_REQUEST_TIMEOUT_MS = 10_000;
 const CONTAINERD_READY_TIMEOUT_MS = 30_000;
 const K3S_STARTUP_TIMEOUT_MS = 120_000;
+const CANCELLED_START_CLEANUP_TIMEOUT_MS = 10_000;
 const COMMAND_TIMEOUT_MS = 600_000;
 
 function createPollRequestSignal(remainingMs: number, signal?: AbortSignal): AbortSignal {
@@ -272,11 +273,21 @@ async function cloneChartToHost(
  * credentials never appear in CLI arguments or process listings.
  */
 async function syncLicenseSecret(
-	license: { activationKey?: string; cert?: string; tenantId?: string },
+	license: {
+		activationKey?: string;
+		cert?: string;
+		tenantId?: string;
+		chartManagesLicense?: boolean;
+	},
 	env: NodeJS.ProcessEnv,
 	deadline: StartupDeadline,
 ): Promise<void> {
-	if (!license.activationKey && !license.cert && !license.tenantId) {
+	if (
+		!license.chartManagesLicense &&
+		!license.activationKey &&
+		!license.cert &&
+		!license.tenantId
+	) {
 		return;
 	}
 	const secretDir = mkdtempSync(join(tmpdir(), 'n8n-helm-license-'));
@@ -286,11 +297,12 @@ async function syncLicenseSecret(
 		writeFileSync(keyPath, license.activationKey ?? '', { mode: 0o600 });
 		args.push(`--from-file=license-key=${keyPath}`);
 
-		if (license.tenantId) {
-			const tenantPath = join(secretDir, 'tenant-id');
-			writeFileSync(tenantPath, license.tenantId, { mode: 0o600 });
-			args.push(`--from-file=tenant-id=${tenantPath}`);
-		}
+		// Always include tenant-id (empty string when cleared) so chart secretKeyRef mounts without
+		// optional: true never fail with CreateContainerConfigError.
+		const tenantPath = join(secretDir, 'tenant-id');
+		writeFileSync(tenantPath, license.tenantId ?? '', { mode: 0o600 });
+		args.push(`--from-file=tenant-id=${tenantPath}`);
+
 		if (license.cert) {
 			const certPath = join(secretDir, 'license-cert');
 			writeFileSync(certPath, license.cert, { mode: 0o600 });
@@ -499,6 +511,47 @@ export async function pollHealthEndpoint(
 	throw new Error(`n8n health check at ${url} did not return 200 within ${timeoutMs / 1000}s`);
 }
 
+/**
+ * Race a non-abortable container `start()` call against `deadline`.
+ * If cancelled before `start()` settles, run best-effort immediate cleanup and
+ * stop the container if the start promise resolves later.
+ */
+export async function startContainerWithDeadline<T extends { stop: () => Promise<unknown> }>(
+	start: () => Promise<T>,
+	deadline: StartupDeadline,
+	onCancelled?: () => Promise<void>,
+): Promise<T> {
+	deadline.throwIfAborted();
+	let startPromise: Promise<T> | undefined;
+	try {
+		return await deadline.run(async () => {
+			startPromise = start();
+			return await startPromise;
+		});
+	} catch (error) {
+		if (startPromise && deadline.signal.aborted) {
+			void startPromise.then(
+				async (lateContainer) => {
+					try {
+						await lateContainer.stop();
+					} catch (stopError: unknown) {
+						log(
+							`Warning: failed to stop K3s after cancelled startup: ${stopError instanceof Error ? stopError.message : String(stopError)}`,
+						);
+					}
+				},
+				() => undefined,
+			);
+			try {
+				await onCancelled?.();
+			} catch {
+				// Best-effort cleanup.
+			}
+		}
+		throw error;
+	}
+}
+
 // -- Main entry point ---------------------------------------------------------
 
 export async function createHelmStack(config: HelmStackConfig = {}): Promise<HelmStack> {
@@ -554,18 +607,27 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		// Step 2: Start K3s with NodePorts exposed (bypasses flaky kubectl port-forward)
 		// Ryuk is disabled so the container survives process exit — clean up via stack:helm:clean.
 		log('Starting K3s container (privileged)...');
-		k3s = await new K3sContainer(k3sImage)
-			.withName(containerName)
-			.withLabels({
-				'n8n.helm': 'true',
-				'n8n.helm.example': example,
-				...(profile ? { 'n8n.helm.profile': profile } : {}),
-			})
-			.withExposedPorts(...exposedPorts)
-			.withStartupTimeout(
-				Math.min(K3S_STARTUP_TIMEOUT_MS, Math.max(1, startupDeadline.remainingMs)),
-			)
-			.start();
+		k3s = await startContainerWithDeadline(
+			async () =>
+				await new K3sContainer(k3sImage)
+					.withName(containerName)
+					.withLabels({
+						'n8n.helm': 'true',
+						'n8n.helm.example': example,
+						...(profile ? { 'n8n.helm.profile': profile } : {}),
+					})
+					.withExposedPorts(...exposedPorts)
+					.withStartupTimeout(
+						Math.min(K3S_STARTUP_TIMEOUT_MS, Math.max(1, startupDeadline.remainingMs)),
+					)
+					.start(),
+			startupDeadline,
+			async () => {
+				await execFileAsync('docker', ['rm', '-f', containerName], {
+					timeout: CANCELLED_START_CLEANUP_TIMEOUT_MS,
+				});
+			},
+		);
 	} catch (error) {
 		if (chartDir) {
 			try {
@@ -680,7 +742,11 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 
 		// Ensure `n8n-license` includes license-key, tenant-id, and license-cert as needed
 		// (prepare-cluster.sh only creates it when ACTIVATION_KEY and TENANT_ID are both set).
-		await syncLicenseSecret(resolvedLicense, clusterEnv, startupDeadline);
+		await syncLicenseSecret(
+			{ ...resolvedLicense, chartManagesLicense: usesChartLicenseSecret },
+			clusterEnv,
+			startupDeadline,
+		);
 
 		// Step 6b: Start LocalStack S3 inside K3s or run the chart's pre-install hook
 		let s3: HelmS3Config | undefined;
@@ -853,7 +919,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 	} catch (error) {
 		if (env && !config.signal?.aborted) {
 			// Dump debug info from host kubectl
-			const debugDeadline = new StartupDeadline(30_000);
+			const debugDeadline = new StartupDeadline(30_000, config.signal);
 			try {
 				const podStatus = await execOnHost(
 					'kubectl get pods -o wide 2>/dev/null || true',

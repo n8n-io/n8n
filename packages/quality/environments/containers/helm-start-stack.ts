@@ -41,7 +41,8 @@ ${colors.yellow}Options:${colors.reset}
   --s3-bucket <name>        S3 bucket name to create in LocalStack S3 (requires --localstack-s3)
   --no-pre-hook             Skip charts/n8n/ci/install/<example>.pre.sh even when it exists
   --expose-main-pods        Expose per-pod NodePort services for each n8n-main replica
-  --main-replica-count <n>  Number of n8n-main replicas to expose (default: 2 with --expose-main-pods)
+  --main-replica-count <n>  Number of n8n-main replicas to expose (requires --expose-main-pods or
+                            --profile multi-main; default: 2)
   --expose-webhook-processor Expose n8n-webhook-processor service via NodePort
   --chart-license-secret    Treat the chart as managing N8N_LICENSE_ACTIVATION_KEY / TENANT_ID
   --no-chart-license-secret Pass host/override license env vars via env.shared secretKeyRef instead
@@ -96,10 +97,12 @@ async function main() {
 
 	const abortController = new AbortController();
 	const onSignal = (signalName: NodeJS.Signals) => {
-		if (!abortController.signal.aborted) {
-			log.error(`Received ${signalName} during startup — cleaning up...`);
-			abortController.abort(new Error(`Startup interrupted by ${signalName}`));
+		if (abortController.signal.aborted) {
+			log.error(`Received second ${signalName} — exiting immediately`);
+			process.exit(signalName === 'SIGINT' ? 130 : 143);
 		}
+		log.error(`Received ${signalName} during startup — cleaning up...`);
+		abortController.abort(new Error(`Startup interrupted by ${signalName}`));
 	};
 	process.on('SIGINT', onSignal);
 	process.on('SIGTERM', onSignal);
@@ -155,7 +158,11 @@ async function main() {
 			log.info(`Stack info written to ${parsed.infoFile}`);
 		}
 	} catch (error) {
-		await stack.stop().catch(() => undefined);
+		await stack.stop().catch((stopError: unknown) => {
+			log.error(
+				`Failed to stop stack after startup error: ${stopError instanceof Error ? stopError.message : String(stopError)}`,
+			);
+		});
 		throw error;
 	}
 

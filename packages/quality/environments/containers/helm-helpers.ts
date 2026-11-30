@@ -21,6 +21,8 @@ export const N8N_NODE_PORT = 30080;
 export const WEBHOOK_NODE_PORT = 30081;
 export const LOCALSTACK_NODE_PORT = 30082;
 export const MAIN_POD_NODE_PORT_BASE = 30083;
+// Keep exposed main pod ports well within Kubernetes's 30000-32767 NodePort range.
+export const MAX_MAIN_REPLICA_COUNT = 32;
 
 export const LOCALSTACK_S3_SERVICE_HOST = 'localstack:4566';
 export const LOCALSTACK_S3_REGION = 'us-east-1';
@@ -307,19 +309,26 @@ export function resolveHelmStackOptions(
 	const exposeMainPods = config.exposeMainPods ?? profileDef?.exposeMainPods ?? false;
 	const exposeWebhookProcessor =
 		config.exposeWebhookProcessor ?? profileDef?.exposeWebhookProcessor ?? false;
-	const mainReplicaCount =
-		config.mainReplicaCount ??
-		(exposeMainPods ? Math.max(2, profileDef?.expectedMainReplicas ?? 2) : 1);
+	if (!exposeMainPods && config.mainReplicaCount !== undefined) {
+		throw new Error('mainReplicaCount requires exposeMainPods to be enabled');
+	}
+	const mainReplicaCount = exposeMainPods
+		? (config.mainReplicaCount ?? Math.max(2, profileDef?.expectedMainReplicas ?? 2))
+		: 1;
 	const runPreHook = config.runPreHook ?? !localstackS3;
 	const requiresLicense = matchedExampleProfile?.requiresLicense ?? false;
 	const usesChartLicenseSecret =
 		config.usesChartLicenseSecret ?? matchedExampleProfile?.usesChartLicenseSecret ?? false;
 
-	if (exposeMainPods && (!Number.isInteger(mainReplicaCount) || mainReplicaCount < 2)) {
-		throw new Error(`mainReplicaCount must be an integer >= 2, got ${String(mainReplicaCount)}`);
-	}
-	if (!exposeMainPods && (!Number.isInteger(mainReplicaCount) || mainReplicaCount < 1)) {
-		throw new Error(`mainReplicaCount must be an integer >= 1, got ${String(mainReplicaCount)}`);
+	if (
+		exposeMainPods &&
+		(!Number.isSafeInteger(mainReplicaCount) ||
+			mainReplicaCount < 2 ||
+			mainReplicaCount > MAX_MAIN_REPLICA_COUNT)
+	) {
+		throw new Error(
+			`mainReplicaCount must be an integer between 2 and ${MAX_MAIN_REPLICA_COUNT}, got ${String(mainReplicaCount)}`,
+		);
 	}
 
 	const license = resolveLicenseEnv(hostEnv, config.env);
@@ -406,6 +415,15 @@ export function getExposedNodePorts(
 		ports.push(LOCALSTACK_NODE_PORT);
 	}
 	if (options.exposeMainPods) {
+		if (
+			!Number.isSafeInteger(options.mainReplicaCount) ||
+			options.mainReplicaCount < 2 ||
+			options.mainReplicaCount > MAX_MAIN_REPLICA_COUNT
+		) {
+			throw new Error(
+				`mainReplicaCount must be an integer between 2 and ${MAX_MAIN_REPLICA_COUNT}, got ${String(options.mainReplicaCount)}`,
+			);
+		}
 		for (let i = 0; i < options.mainReplicaCount; i++) {
 			ports.push(MAIN_POD_NODE_PORT_BASE + i);
 		}
@@ -760,13 +778,17 @@ export function parseHelmCliArgs(argv: string[]): ParsedHelmCliArgs {
 		const raw = values['main-replica-count'].trim();
 		if (!/^\d+$/.test(raw)) {
 			throw new Error(
-				`Invalid --main-replica-count "${values['main-replica-count']}" (expected positive integer)`,
+				`Invalid --main-replica-count "${values['main-replica-count']}" (expected integer between 2 and ${MAX_MAIN_REPLICA_COUNT})`,
 			);
 		}
 		mainReplicaCount = Number.parseInt(raw, 10);
-		if (mainReplicaCount < 1) {
+		if (
+			!Number.isSafeInteger(mainReplicaCount) ||
+			mainReplicaCount < 2 ||
+			mainReplicaCount > MAX_MAIN_REPLICA_COUNT
+		) {
 			throw new Error(
-				`Invalid --main-replica-count "${values['main-replica-count']}" (expected positive integer)`,
+				`Invalid --main-replica-count "${values['main-replica-count']}" (expected integer between 2 and ${MAX_MAIN_REPLICA_COUNT})`,
 			);
 		}
 	}

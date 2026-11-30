@@ -80,6 +80,29 @@ function toIdString(value: unknown): string {
 	return '';
 }
 
+const PRE_CONNECT_ERROR_PATTERN =
+	/\b(ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|ENOTFOUND)\b/i;
+const IDEMPOTENT_TRANSIENT_ERROR_PATTERN = /\b(ECONNRESET|EPIPE)\b|socket hang up/i;
+
+function formatErrorText(error: unknown, depth = 0): string {
+	if (!(error instanceof Error)) return String(error);
+	const code = 'code' in error && typeof error.code === 'string' ? ` ${error.code}` : '';
+	const cause =
+		depth < 2 && error.cause !== undefined ? ` ${formatErrorText(error.cause, depth + 1)}` : '';
+	return `${error.message}${code}${cause}`;
+}
+
+function isRetryableWebhookError(error: unknown, method: string): boolean {
+	const text = formatErrorText(error);
+	if (PRE_CONNECT_ERROR_PATTERN.test(text)) {
+		return true;
+	}
+	if (method === 'GET' || method === 'HEAD') {
+		return IDEMPOTENT_TRANSIENT_ERROR_PATTERN.test(text);
+	}
+	return false;
+}
+
 async function parseJsonBody(response: APIResponse): Promise<{ body: unknown; text: string }> {
 	const text = await response.text();
 	try {
@@ -474,38 +497,51 @@ export class HelmProbe {
 			retryNotFound?: boolean;
 			maxNotFoundRetries?: number;
 			retryDelayMs?: number;
+			retryTimeoutMs?: number;
 		} = {},
 	): Promise<HelmWebhookResponse> {
 		const ctx = await this.contextForUrl(targetBaseUrl);
+		const method = options.method ?? 'GET';
 		const retryNotFound = options.retryNotFound ?? true;
 		const maxNotFoundRetries = retryNotFound ? (options.maxNotFoundRetries ?? 20) : 0;
 		const retryDelayMs = options.retryDelayMs ?? 250;
+		const retryDeadline = Date.now() + (options.retryTimeoutMs ?? 30_000);
 		const queryString = options.query ? `?${new URLSearchParams(options.query).toString()}` : '';
 		const targetPath = `webhook/${normalizeRelativePath(webhookPath)}${queryString}`;
 
 		for (let attempt = 0; attempt <= maxNotFoundRetries; attempt++) {
+			let response: APIResponse;
 			try {
-				const lastResponse = await ctx.fetch(targetPath, {
-					method: options.method ?? 'GET',
+				response = await ctx.fetch(targetPath, {
+					method,
 					headers: options.headers,
 					data: options.data,
 					timeout: options.timeout,
 				});
-				if (lastResponse.status() !== 404 || attempt === maxNotFoundRetries) {
-					const parsed = await parseJsonBody(lastResponse);
-					return {
-						status: lastResponse.status(),
-						ok: lastResponse.ok(),
-						body: parsed.body,
-						text: parsed.text,
-					};
-				}
 			} catch (error) {
-				if (attempt === maxNotFoundRetries) {
+				const remainingMs = retryDeadline - Date.now();
+				if (
+					attempt === maxNotFoundRetries ||
+					remainingMs <= 0 ||
+					!isRetryableWebhookError(error, method)
+				) {
 					throw error;
 				}
+				await sleep(Math.min(retryDelayMs, remainingMs));
+				continue;
 			}
-			await sleep(retryDelayMs);
+
+			const remainingMs = retryDeadline - Date.now();
+			if (response.status() !== 404 || attempt === maxNotFoundRetries || remainingMs <= 0) {
+				const parsed = await parseJsonBody(response);
+				return {
+					status: response.status(),
+					ok: response.ok(),
+					body: parsed.body,
+					text: parsed.text,
+				};
+			}
+			await sleep(Math.min(retryDelayMs, remainingMs));
 		}
 
 		throw new Error(`No response received from ${targetBaseUrl}/${targetPath}`);
@@ -771,6 +807,7 @@ export async function waitForAnyPodLogContaining(
 	while (Date.now() < deadline) {
 		logsByPod = {};
 		const matchingPods: string[] = [];
+		let iterationError: string | undefined;
 		for (const podName of podNames) {
 			try {
 				const logs = await getPodLogs(kubeConfigPath, podName, options.container);
@@ -779,9 +816,10 @@ export async function waitForAnyPodLogContaining(
 					matchingPods.push(podName);
 				}
 			} catch (error) {
-				lastError = error instanceof Error ? error.message : String(error);
+				iterationError = error instanceof Error ? error.message : String(error);
 			}
 		}
+		lastError = iterationError;
 		if (matchingPods.length > 0) {
 			return { matchingPods, logsByPod };
 		}
@@ -814,6 +852,7 @@ export async function waitForMainPodsToEnqueueExecutions(
 		lastLogsByPod = {};
 		const matchedByPod: Record<string, string> = {};
 		const claimedIds = new Set<string>();
+		let iterationError: string | undefined;
 
 		for (const podName of podNames) {
 			try {
@@ -827,9 +866,10 @@ export async function waitForMainPodsToEnqueueExecutions(
 					claimedIds.add(matched.id);
 				}
 			} catch (error) {
-				lastError = error instanceof Error ? error.message : String(error);
+				iterationError = error instanceof Error ? error.message : String(error);
 			}
 		}
+		lastError = iterationError;
 
 		if (Object.keys(matchedByPod).length === podNames.length) {
 			return matchedByPod;
