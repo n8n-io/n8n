@@ -1,14 +1,30 @@
+import type { Logger } from '@n8n/backend-common';
 import { testDb } from '@n8n/backend-test-utils';
-import { LeaseKind, LeaseKindRepository, TransactionRunner } from '@n8n/db';
+import { DbConnectionOptions, LeaseKind, LeaseKindRepository, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { createRequire } from 'node:module';
+import { mock } from 'vitest-mock-extended';
+
+const { TypeOrmTransactionRunner } = createRequire(__filename)(
+	'@n8n/db/dist/services/typeorm-transaction',
+) as typeof import('@n8n/db/dist/services/typeorm-transaction');
 
 describe('LeaseKindRepository', () => {
 	let repository: LeaseKindRepository;
+	let secondaryDataSource: DataSource | undefined;
+	let secondaryRunner: TransactionRunner;
 
 	beforeAll(async () => {
 		await testDb.init();
 		repository = Container.get(LeaseKindRepository);
+		if (Container.get(DataSource).options.type === 'postgres') {
+			secondaryDataSource = new DataSource(Container.get(DbConnectionOptions).getOptions());
+			await secondaryDataSource.initialize();
+			secondaryRunner = new TypeOrmTransactionRunner(secondaryDataSource, mock<Logger>());
+		} else {
+			secondaryRunner = Container.get(TransactionRunner);
+		}
 	});
 
 	beforeEach(async () => {
@@ -16,6 +32,7 @@ describe('LeaseKindRepository', () => {
 	});
 
 	afterAll(async () => {
+		if (secondaryDataSource?.isInitialized) await secondaryDataSource.destroy();
 		await testDb.terminate();
 	});
 
@@ -91,9 +108,8 @@ describe('LeaseKindRepository', () => {
 
 		it('gives two concurrent transactions disjoint token ranges', async () => {
 			await repository.insertIfMissing('test-kind', {});
-			const runner = Container.get(TransactionRunner);
 
-			const reserve = async () =>
+			const reserve = async (runner: TransactionRunner) =>
 				await runner.run({}, async (ctx) => {
 					const counter = await repository.lockForClaim('test-kind', ctx);
 					await new Promise((resolve) => setTimeout(resolve, 100));
@@ -101,7 +117,10 @@ describe('LeaseKindRepository', () => {
 					return counter;
 				});
 
-			const counters = await Promise.all([reserve(), reserve()]);
+			const counters = await Promise.all([
+				reserve(Container.get(TransactionRunner)),
+				reserve(secondaryRunner),
+			]);
 
 			expect(counters.sort()).toEqual([0, 3]);
 			expect(await readCounter()).toBe(6);
