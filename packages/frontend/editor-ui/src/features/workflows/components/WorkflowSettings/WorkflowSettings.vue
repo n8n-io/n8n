@@ -529,6 +529,8 @@ const onCallerIdsInput = (str: string) => {
 
 const uiStore = useUIStore();
 
+const modalOpen = computed(() => uiStore.modalsById[WORKFLOW_SETTINGS_MODAL_KEY]?.open === true);
+
 const closeDialog = () => {
 	uiStore.closeModal(WORKFLOW_SETTINGS_MODAL_KEY);
 	void externalHooks.run('workflowSettings.dialogVisibleChanged', {
@@ -1133,7 +1135,7 @@ onBeforeUnmount(() => {
 
 <template>
 	<div>
-		<N8nDialog :open="true" size="3xlarge" @update:open="onDialogOpenChange">
+		<N8nDialog :open="modalOpen" size="3xlarge" @update:open="onDialogOpenChange">
 			<N8nDialogHeader>
 				<N8nDialogTitle>
 					{{
