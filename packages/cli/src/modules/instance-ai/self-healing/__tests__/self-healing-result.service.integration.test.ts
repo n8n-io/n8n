@@ -6,7 +6,7 @@ import {
 	mockInstance,
 	shareWorkflowWithUsers,
 } from '@n8n/backend-test-utils';
-import { GlobalConfig } from '@n8n/config';
+import { GlobalConfig, InstanceAiConfig } from '@n8n/config';
 import {
 	ExecutionRepository,
 	GLOBAL_ADMIN_ROLE,
@@ -76,6 +76,9 @@ mockInstance(TelemetryProxy);
 mockInstance(WorkflowPublicationNotifier);
 const validation = mockInstance(WorkflowValidationService);
 const runtime = mockInstance(InstanceAiService);
+
+// Only the instance-ai module loads here, so the agents tables the Assistant agent needs are missing.
+Container.get(InstanceAiConfig).assistantAgentEnabled = false;
 
 const testServer = setupTestServer({
 	modules: ['instance-ai'],
