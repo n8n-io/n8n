@@ -616,6 +616,57 @@ describe('CustomModelEndpoint', () => {
 			expect(sentResponsesBody().temperature).toBe(0.2);
 		});
 
+		it('joins the text of every message item, not only the first', async () => {
+			responsesPost.mockResolvedValue(
+				responsesAnswer({
+					output: [
+						{ type: 'message', content: [{ type: 'output_text', text: 'half a ' }] },
+						{ type: 'function_call', call_id: 'c1', name: 'lookup', arguments: '{}' },
+						{ type: 'message', content: [{ type: 'output_text', text: 'sentence' }] },
+					],
+				}),
+			);
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json.text).toBe('half a sentence');
+		});
+
+		it('joins the refusal of every message item, not only the first', async () => {
+			responsesPost.mockResolvedValue(
+				responsesAnswer({
+					output: [
+						{ type: 'message', content: [{ type: 'refusal', refusal: 'I cannot ' }] },
+						{ type: 'message', content: [{ type: 'refusal', refusal: 'help with that' }] },
+					],
+				}),
+			);
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json).toMatchObject({ text: '', refusal: 'I cannot help with that' });
+		});
+
+		// A gateway does not have to state a status, and the item keeps the field either way
+		it('reports a null status when the gateway stated none', async () => {
+			responsesPost.mockResolvedValue(
+				responsesAnswer({ status: undefined, output: responsesAnswer().output }),
+			);
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json.status).toBeNull();
+		});
+
+		// Half a usage block is still a cost the gateway billed
+		it('counts the one token total a partial usage block carries', async () => {
+			responsesPost.mockResolvedValue(responsesAnswer({ usage: { input_tokens: 11 } }));
+
+			await run(RESPONSES);
+
+			expect(accumulateTokenUsage).toHaveBeenCalledWith(expect.anything(), 11, 0);
+		});
+
 		it('joins the text parts with nothing between them', async () => {
 			responsesPost.mockResolvedValue(
 				responsesAnswer({
@@ -816,6 +867,25 @@ describe('CustomModelEndpoint', () => {
 
 		await expect(run()).rejects.toThrow(expected);
 	});
+
+	it('counts the tokens of a Chat Completions answer the gateway states it did not finish', async () => {
+		create.mockResolvedValue({
+			error: { message: 'upstream is down' },
+			usage: { prompt_tokens: 11, completion_tokens: 7 },
+		});
+
+		await expect(run()).rejects.toThrow('upstream is down');
+		expect(accumulateTokenUsage).toHaveBeenCalledWith(expect.anything(), 11, 7);
+	});
+
+	it.each(['END,STOP', 'END, STOP'])(
+		'splits Stop Sequences on the comma alone, given %s',
+		async (stop) => {
+			await run({ options: { stop } });
+
+			expect(sentBody().stop).toEqual(['END', 'STOP']);
+		},
+	);
 
 	// Chat Completions sends no status, so naming one would send the user looking for it
 	it.each([
@@ -1102,6 +1172,23 @@ describe('CustomModelEndpoint, through the real transport', () => {
 			.catch((error: Error) => error);
 
 		expect((failure as Error).message).toContain('Rate limit reached');
+	});
+
+	// A proxy answering an unknown route with 204 resolves to null, not to an object
+	it('refuses a 204 that carries no body', async () => {
+		gateway.reply = (url) =>
+			url === TOKEN_URL
+				? new Response(JSON.stringify({ access_token: 'token', expires_in: 3600 }), {
+						status: 200,
+						headers: { 'content-type': 'application/json' },
+					})
+				: new Response(null, { status: 204 });
+
+		const failure = await new CustomModelEndpoint().execute
+			.call(respondingWithOAuth2(1))
+			.catch((error: Error) => error);
+
+		expect((failure as Error).message).toContain('did not answer with a response');
 	});
 
 	// The table above resolves to something; an empty JSON body throws inside the client
