@@ -14,7 +14,6 @@ import { UnexpectedError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { UnexpectedError } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 const { TypeOrmTransactionRunner } = createRequire(__filename)(
