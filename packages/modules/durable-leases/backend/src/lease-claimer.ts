@@ -82,7 +82,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 			this.checkingHeldLeases = false;
 			const queued = this.queuedCheckSessionId;
 			this.queuedCheckSessionId = undefined;
-			if (queued !== undefined && !this.stopped) this.onSessionRenewed(queued);
+			if (queued !== undefined && !this.stopped && queued === this.deps.session.currentSessionId)
+				this.onSessionRenewed(queued);
 		});
 	}
 
@@ -100,7 +101,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async checkHeldLeases(sessionId: string): Promise<void> {
-		const { kind, clock, leases, logger } = this.deps;
+		const { kind, clock, leases, logger, session } = this.deps;
 		const readStartedMs = clock.monotonicMs();
 		let rows: HeldLeaseToken[];
 		try {
@@ -108,10 +109,14 @@ export class LeaseClaimer implements LeaseSessionListener {
 		} catch (error) {
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
 			// Failed reads cannot show a revoke, so past the threshold the holder gives up every lease before another instance may claim one.
-			if (clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs())
+			if (
+				session.currentSessionId === sessionId &&
+				clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs()
+			)
 				this.abortAllLost();
 			return;
 		}
+		if (session.currentSessionId !== sessionId) return;
 		// A read proves the state only as of its start.
 		this.lastSuccessfulCheckStartMs = readStartedMs;
 		const rowsByKey = new Map(rows.map((row) => [row.key, row]));
