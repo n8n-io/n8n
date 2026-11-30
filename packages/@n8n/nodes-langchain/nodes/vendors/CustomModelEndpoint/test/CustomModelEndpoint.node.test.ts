@@ -714,6 +714,38 @@ describe('CustomModelEndpoint', () => {
 			expect(responsesPost).not.toHaveBeenCalled();
 		});
 
+		it.each([
+			['Extra Body', 'extraBody'],
+			['Metadata', 'metadata'],
+		])('reads %s given as an object by an expression', async (_case, field) => {
+			const asObject = { tools: [] };
+			await run(
+				field === 'extraBody'
+					? { ...RESPONSES, extraBody: asObject }
+					: { ...RESPONSES, options: { metadata: { run: 'nightly' } } },
+			);
+
+			expect(sentResponsesBody()).toMatchObject(
+				field === 'extraBody' ? { tools: [] } : { metadata: { run: 'nightly' } },
+			);
+		});
+
+		it.each([
+			['a list', '[1,2]', 'The value in the "Metadata" field must be a JSON object'],
+			['a reserved key', '{"__proto__":{}}', 'The "Metadata" field cannot set "__proto__"'],
+		])('names the Metadata field when it holds %s', async (_case, metadata, expected) => {
+			await expect(run({ ...RESPONSES, options: { metadata } })).rejects.toThrow(expected);
+		});
+
+		it('names the Metadata key whose value is not text', async () => {
+			const failure = await run({
+				...RESPONSES,
+				options: { metadata: '{"run":"nightly","attempt":3}' },
+			}).catch((error: NodeOperationError) => error);
+
+			expect((failure as NodeOperationError).description).toContain('"attempt" is not text');
+		});
+
 		it('merges Extra Body into the Responses request', async () => {
 			await run({ ...RESPONSES, extraBody: '{"tools":[]}' });
 
@@ -797,6 +829,12 @@ describe('CustomModelEndpoint', () => {
 		expect((failure as NodeOperationError).description).toBe(
 			'The gateway answered with an error in place of an answer.',
 		);
+	});
+
+	it('leaves the refusal key off a Chat Completions answer that is not one', async () => {
+		const [item] = await run();
+
+		expect(Object.keys(item.json)).not.toContain('refusal');
 	});
 
 	it('carries a Chat Completions refusal beside the text', async () => {
@@ -964,6 +1002,13 @@ describe('CustomModelEndpoint, through the real transport', () => {
 			{
 				object: 'response',
 				output: [{ type: 'message', content: [{ type: 'output_text', text: { value: 'hi' } }] }],
+			},
+		],
+		[
+			'a refusal part whose refusal is not text',
+			{
+				object: 'response',
+				output: [{ type: 'message', content: [{ type: 'refusal', refusal: { code: 'policy' } }] }],
 			},
 		],
 		[

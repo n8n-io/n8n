@@ -106,11 +106,13 @@ function failOnStatedFailure(ctx: IExecuteFunctions, itemIndex: number, answer: 
 	);
 }
 
-/** Only a text part is read, so only a text part has to carry text. */
+/** The node joins both leaves of a message as text, so both have to carry text. */
 function isReadablePart(part: unknown): boolean {
 	if (!isRecord(part)) return false;
+	if (part.type === 'output_text') return typeof part.text === 'string';
+	if (part.type === 'refusal') return typeof part.refusal === 'string';
 
-	return part.type !== 'output_text' || typeof part.text === 'string';
+	return true;
 }
 
 /** A call rides as an item of its own and is passed on whole; a message is read. */
