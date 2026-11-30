@@ -11,6 +11,8 @@ import type { AgentJsonToolRef, AgentSkill } from '../types';
 import { findDirectlyAttachedMentions } from '@/features/agents/utils/skillWorkflows';
 import AgentChipButton from './AgentChipButton.vue';
 import AgentCapabilitiesSubSection from './AgentCapabilitiesSubSection.vue';
+import AgentChipRow from './AgentChipRow.vue';
+import type { AgentCapabilityRowVariant } from './AgentCapabilitiesSection.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
 
 const props = withDefaults(
@@ -21,12 +23,14 @@ const props = withDefaults(
 		validationIssues?: AgentConfigValidationIssue[];
 		outdatedSkillIds?: string[];
 		tools?: AgentJsonToolRef[];
+		rowVariant?: AgentCapabilityRowVariant;
 	}>(),
 	{
 		disabled: false,
 		validationIssues: () => [],
 		outdatedSkillIds: () => [],
 		tools: () => [],
+		rowVariant: 'subSection',
 	},
 );
 
@@ -71,9 +75,16 @@ const alreadyAttachedNotes = computed(() => {
 </script>
 
 <template>
-	<AgentCapabilitiesSubSection
-		:title="i18n.baseText('agents.builder.skills.title')"
-		:description="i18n.baseText('agents.builder.skills.description')"
+	<component
+		:is="props.rowVariant === 'chipRow' ? AgentChipRow : AgentCapabilitiesSubSection"
+		v-bind="
+			props.rowVariant === 'chipRow'
+				? { label: i18n.baseText('agents.builder.skills.title') }
+				: {
+						title: i18n.baseText('agents.builder.skills.title'),
+						description: i18n.baseText('agents.builder.skills.description'),
+					}
+		"
 		:item-count="skills.length"
 		:add-label="i18n.baseText('agents.builder.skills.add')"
 		add-button-test-id="agent-capabilities-add-skill"
@@ -100,7 +111,7 @@ const alreadyAttachedNotes = computed(() => {
 				<template #content>{{ alreadyAttachedNotes.get(id) }}</template>
 			</N8nTooltip>
 		</div>
-	</AgentCapabilitiesSubSection>
+	</component>
 </template>
 
 <style module lang="scss">

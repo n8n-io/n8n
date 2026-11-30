@@ -51,12 +51,14 @@ import { buildToolRows, chipRestrictionText } from './AgentCapabilitiesSection.u
 
 import AgentChipButton from './AgentChipButton.vue';
 import AgentCapabilitiesSubSection from './AgentCapabilitiesSubSection.vue';
+import AgentChipRow from './AgentChipRow.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
 import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
 import AgentWebSearchSection from './AgentWebSearchSection.vue';
 
 export type AgentCapabilitySection = 'tools' | 'tasks' | 'skills' | 'subAgents';
+export type AgentCapabilityRowVariant = 'subSection' | 'chipRow';
 type CapabilityRow = Exclude<AgentCapabilitySection, 'tasks'> | 'workflows';
 
 const props = withDefaults(
@@ -83,6 +85,8 @@ const props = withDefaults(
 
 		sections?: AgentCapabilitySection[];
 		showSkillWorkflows?: boolean;
+		/** `chipRow` renders compact rows with no description, for the NDV. */
+		rowVariant?: AgentCapabilityRowVariant;
 	}>(),
 	{
 		disabled: false,
@@ -94,8 +98,17 @@ const props = withDefaults(
 		validationIssues: () => [],
 
 		sections: () => ['tools', 'subAgents', 'skills', 'tasks'],
+		rowVariant: 'subSection',
 	},
 );
+
+const rowComponent = computed(() =>
+	props.rowVariant === 'chipRow' ? AgentChipRow : AgentCapabilitiesSubSection,
+);
+
+function rowHeading(title: string, description: string) {
+	return props.rowVariant === 'chipRow' ? { label: title } : { title, description };
+}
 
 const visibleSections = computed(() => new Set(props.sections));
 function showSection(section: AgentCapabilitySection): boolean {
@@ -674,10 +687,15 @@ function openExistingSubAgentModal(subAgent: {
 	<div>
 		<div :class="$style.section" data-testid="agent-capabilities-section">
 			<template v-for="section in orderedCapabilityRows" :key="section">
-				<AgentCapabilitiesSubSection
+				<component
+					:is="rowComponent"
 					v-if="section === 'tools'"
-					:title="i18n.baseText('agents.builder.tools.title')"
-					:description="i18n.baseText('agents.builder.capabilities.tools.description')"
+					v-bind="
+						rowHeading(
+							i18n.baseText('agents.builder.tools.title'),
+							i18n.baseText('agents.builder.capabilities.tools.description'),
+						)
+					"
 					:item-count="toolRows.length"
 					:add-label="i18n.baseText('agents.builder.tools.add')"
 					add-button-test-id="agent-capabilities-add-tool"
@@ -827,12 +845,17 @@ function openExistingSubAgentModal(subAgent: {
 							</AgentChipButton>
 						</AgentItemContextMenu>
 					</div>
-				</AgentCapabilitiesSubSection>
+				</component>
 
-				<AgentCapabilitiesSubSection
+				<component
+					:is="rowComponent"
 					v-else-if="section === 'workflows'"
-					:title="i18n.baseText('generic.workflows')"
-					:description="i18n.baseText('agents.builder.capabilities.workflows.description')"
+					v-bind="
+						rowHeading(
+							i18n.baseText('generic.workflows'),
+							i18n.baseText('agents.builder.capabilities.workflows.description'),
+						)
+					"
 					:item-count="workflowRowCount"
 					:add-label="i18n.baseText('workflows.add')"
 					add-button-test-id="agent-capabilities-add-workflow"
@@ -909,7 +932,7 @@ function openExistingSubAgentModal(subAgent: {
 							</span>
 						</AgentChipButton>
 					</div>
-				</AgentCapabilitiesSubSection>
+				</component>
 
 				<AgentSkillsSection
 					v-else-if="section === 'skills'"
@@ -918,15 +941,21 @@ function openExistingSubAgentModal(subAgent: {
 					:tools="props.tools"
 					:validation-issues="props.validationIssues"
 					:outdated-skill-ids="props.outdatedSkillIds"
+					:row-variant="props.rowVariant"
 					@open-skill="emit('open-skill', $event)"
 					@add-skill="emit('add-skill')"
 					@remove-skill="emit('remove-skill', $event)"
 				/>
 
-				<AgentCapabilitiesSubSection
+				<component
+					:is="rowComponent"
 					v-else
-					:title="i18n.baseText('agents.builder.capabilities.subAgents.title')"
-					:description="i18n.baseText('agents.builder.capabilities.subAgents.description')"
+					v-bind="
+						rowHeading(
+							i18n.baseText('agents.builder.capabilities.subAgents.title'),
+							i18n.baseText('agents.builder.capabilities.subAgents.description'),
+						)
+					"
 					:item-count="selectedSubAgents.length"
 					:add-label="i18n.baseText('agents.builder.subAgents.add')"
 					add-button-test-id="agent-capabilities-add-sub-agent"
@@ -962,9 +991,14 @@ function openExistingSubAgentModal(subAgent: {
 							</AgentChipButton>
 						</AgentItemContextMenu>
 					</div>
-				</AgentCapabilitiesSubSection>
-				<div :class="$style.divider" aria-hidden="true" />
+				</component>
+				<div
+					v-if="props.rowVariant === 'subSection'"
+					:class="$style.divider"
+					aria-hidden="true"
+				/>
 			</template>
+			<div v-if="props.rowVariant === 'chipRow'" :class="$style.divider" aria-hidden="true" />
 			<AgentWebSearchSection
 				:config="props.config"
 				:disabled="props.disabled"
