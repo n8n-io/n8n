@@ -1,755 +1,755 @@
 {
-  "updatedAt": "2026-11-30T14:35:22.897Z",
+  "updatedAt": "2026-11-30T14:48:26.571Z",
   "source": "currents",
   "projectId": "nHHLA5",
   "specs": {
     "tests/e2e/workflows/editor/canvas/node-groups.spec.ts": {
-      "avgDuration": 227429,
+      "avgDuration": 227399,
       "testCount": 28,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/canvas/actions.spec.ts": {
-      "avgDuration": 211493,
+      "avgDuration": 211484,
       "testCount": 20,
       "flakyRate": 0.0073
     },
     "tests/e2e/agents/agent-builder-chat-modes.spec.ts": {
-      "avgDuration": 190517,
+      "avgDuration": 190461,
       "testCount": 11,
       "flakyRate": 0.0137
     },
     "tests/e2e/projects/projects.spec.ts": {
-      "avgDuration": 169310,
+      "avgDuration": 169237,
       "testCount": 7,
       "flakyRate": 0.0024
     },
     "tests/e2e/workflows/list/workflows.spec.ts": {
-      "avgDuration": 169199,
+      "avgDuration": 169190,
       "testCount": 10,
-      "flakyRate": 0.1445
+      "flakyRate": 0.1446
     },
     "tests/e2e/instance-ai/instance-ai-workflow-execution.spec.ts": {
-      "avgDuration": 165876,
+      "avgDuration": 165864,
       "testCount": 5,
-      "flakyRate": 0.0228
+      "flakyRate": 0.0229
     },
     "tests/e2e/data-tables/details.spec.ts": {
-      "avgDuration": 156566,
+      "avgDuration": 156495,
       "testCount": 14,
       "flakyRate": 0.0018
     },
     "tests/e2e/credentials/crud.spec.ts": {
-      "avgDuration": 153248,
+      "avgDuration": 153238,
       "testCount": 14,
       "flakyRate": 0.0127
     },
     "tests/e2e/workflows/editor/canvas/canvas-nodes.spec.ts": {
-      "avgDuration": 149991,
+      "avgDuration": 150005,
       "testCount": 8,
       "flakyRate": 0.0024
     },
     "tests/e2e/nodes/webhook.spec.ts": {
-      "avgDuration": 149221,
+      "avgDuration": 149187,
       "testCount": 12,
       "flakyRate": 0.0013
     },
     "tests/e2e/workflows/editor/canvas/undo-redo.spec.ts": {
-      "avgDuration": 146467,
+      "avgDuration": 146430,
       "testCount": 14,
       "flakyRate": 0
     },
     "tests/e2e/projects/project-settings.spec.ts": {
-      "avgDuration": 145532,
+      "avgDuration": 145551,
       "testCount": 13,
       "flakyRate": 0
     },
     "tests/e2e/settings/personal/two-factor-authentication.spec.ts": {
-      "avgDuration": 143381,
+      "avgDuration": 143385,
       "testCount": 7,
       "flakyRate": 0.0101
     },
     "tests/e2e/redaction-enforcement/redaction-enforcement.spec.ts": {
-      "avgDuration": 140695,
+      "avgDuration": 140460,
       "testCount": 20,
       "flakyRate": 0.0006
     },
     "tests/e2e/workflows/editor/code/editors.spec.ts": {
-      "avgDuration": 138180,
+      "avgDuration": 138101,
       "testCount": 11,
-      "flakyRate": 0.0155
+      "flakyRate": 0.0156
     },
     "tests/e2e/ai/langchain-agents.spec.ts": {
-      "avgDuration": 134582,
+      "avgDuration": 134547,
       "testCount": 7,
       "flakyRate": 0.0119
     },
     "tests/e2e/workflows/editor/ndv/ndv-core.spec.ts": {
-      "avgDuration": 130794,
+      "avgDuration": 130785,
       "testCount": 14,
       "flakyRate": 0.0346
     },
     "tests/e2e/workflows/editor/canvas/canvas-zoom.spec.ts": {
-      "avgDuration": 129297,
+      "avgDuration": 129202,
       "testCount": 13,
       "flakyRate": 0
     },
     "tests/e2e/data-tables/tables.spec.ts": {
-      "avgDuration": 126923,
+      "avgDuration": 126975,
       "testCount": 7,
       "flakyRate": 0
     },
     "tests/e2e/projects/folders-operations.spec.ts": {
-      "avgDuration": 122077,
+      "avgDuration": 122015,
       "testCount": 14,
       "flakyRate": 0.0346
     },
     "tests/e2e/ai/assistant-basic.spec.ts": {
-      "avgDuration": 117480,
+      "avgDuration": 117401,
       "testCount": 11,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/ndv/ndv-data-display.spec.ts": {
-      "avgDuration": 116548,
+      "avgDuration": 116535,
       "testCount": 11,
-      "flakyRate": 0.0911
+      "flakyRate": 0.0913
     },
     "tests/e2e/nodes/form-trigger-node.spec.ts": {
-      "avgDuration": 113830,
+      "avgDuration": 113849,
       "testCount": 10,
       "flakyRate": 0
     },
     "tests/e2e/workflows/checklist/production-checklist.spec.ts": {
-      "avgDuration": 113247,
+      "avgDuration": 113178,
       "testCount": 9,
       "flakyRate": 0
     },
     "tests/e2e/ai/builder-setup-wizard.spec.ts": {
-      "avgDuration": 112439,
+      "avgDuration": 112259,
       "testCount": 9,
       "flakyRate": 0
     },
     "tests/e2e/context/skill-source-updates.spec.ts": {
-      "avgDuration": 107276,
+      "avgDuration": 107231,
       "testCount": 1,
       "flakyRate": 0.0154
     },
     "tests/e2e/building-blocks/credentials.spec.ts": {
-      "avgDuration": 102010,
+      "avgDuration": 101927,
       "testCount": 7,
-      "flakyRate": 0.0245
+      "flakyRate": 0.0236
     },
     "tests/e2e/workflows/editor/expressions/inline.spec.ts": {
-      "avgDuration": 99348,
+      "avgDuration": 99142,
       "testCount": 8,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/ndv/ndv-parameters.spec.ts": {
-      "avgDuration": 98933,
+      "avgDuration": 98863,
       "testCount": 9,
-      "flakyRate": 0.0209
+      "flakyRate": 0.021
     },
     "tests/e2e/workflows/templates/credentials-setup.spec.ts": {
-      "avgDuration": 98360,
+      "avgDuration": 98307,
       "testCount": 8,
       "flakyRate": 0.0128
     },
     "tests/e2e/building-blocks/canvas-actions.spec.ts": {
-      "avgDuration": 96136,
+      "avgDuration": 96067,
       "testCount": 9,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/tags.spec.ts": {
-      "avgDuration": 95132,
+      "avgDuration": 95134,
       "testCount": 7,
-      "flakyRate": 0.1291
+      "flakyRate": 0.1294
     },
     "tests/e2e/auth/oidc.spec.ts": {
-      "avgDuration": 94472,
+      "avgDuration": 94520,
       "testCount": 2,
       "flakyRate": 0.0019
     },
     "tests/e2e/workflows/editor/execution/execution.spec.ts": {
       "avgDuration": 93524,
-      "testCount": 9,
+      "testCount": 15,
       "flakyRate": 0.0157
     },
     "tests/e2e/instance-ai/instance-ai-workflow-preview.spec.ts": {
-      "avgDuration": 92199,
+      "avgDuration": 92172,
       "testCount": 4,
       "flakyRate": 0.0015
     },
     "tests/e2e/workflows/editor/ndv/pinning.spec.ts": {
-      "avgDuration": 91923,
-      "testCount": 2,
+      "avgDuration": 91815,
+      "testCount": 12,
       "flakyRate": 0.0031
     },
     "tests/e2e/workflows/editor/execution/logs.spec.ts": {
-      "avgDuration": 91121,
+      "avgDuration": 90984,
       "testCount": 10,
-      "flakyRate": 0.0079
+      "flakyRate": 0.0078
     },
     "tests/e2e/building-blocks/node-details-configuration.spec.ts": {
-      "avgDuration": 87863,
+      "avgDuration": 87856,
       "testCount": 7,
       "flakyRate": 0.0009
     },
-    "tests/e2e/workflows/editor/expressions/mapping.spec.ts": {
-      "avgDuration": 87438,
-      "testCount": 10,
-      "flakyRate": 0.0406
-    },
     "tests/e2e/sharing/credential-visibility.spec.ts": {
-      "avgDuration": 87368,
+      "avgDuration": 87425,
       "testCount": 4,
       "flakyRate": 0.0051
     },
+    "tests/e2e/workflows/editor/expressions/mapping.spec.ts": {
+      "avgDuration": 87407,
+      "testCount": 10,
+      "flakyRate": 0.0406
+    },
     "tests/e2e/workflows/editor/viewer-permissions.spec.ts": {
-      "avgDuration": 86320,
+      "avgDuration": 86306,
       "testCount": 3,
-      "flakyRate": 0.0058
+      "flakyRate": 0.0059
     },
     "tests/e2e/settings/environments/source-control.spec.ts": {
-      "avgDuration": 83690,
+      "avgDuration": 83699,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/projects/folders-basic.spec.ts": {
-      "avgDuration": 83574,
+      "avgDuration": 83479,
       "testCount": 10,
       "flakyRate": 0.0064
     },
     "tests/e2e/workflows/editor/expressions/modal.spec.ts": {
-      "avgDuration": 78001,
+      "avgDuration": 77931,
       "testCount": 6,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/workflow-actions/archive.spec.ts": {
-      "avgDuration": 73070,
+      "avgDuration": 73044,
       "testCount": 9,
       "flakyRate": 0
     },
     "tests/e2e/settings/community-nodes/node-api-version-guard.spec.ts": {
-      "avgDuration": 72689,
+      "avgDuration": 72666,
       "testCount": 9,
       "flakyRate": 0.0076
     },
     "tests/e2e/instance-ai/instance-ai-onboarding.spec.ts": {
-      "avgDuration": 71974,
+      "avgDuration": 72053,
       "testCount": 2,
-      "flakyRate": 0.0985
+      "flakyRate": 0.1004
     },
     "tests/e2e/projects/folders-advanced.spec.ts": {
-      "avgDuration": 71118,
+      "avgDuration": 71033,
       "testCount": 6,
       "flakyRate": 0.0018
     },
     "tests/e2e/workflows/editor/expressions/quickjs-engine.spec.ts": {
-      "avgDuration": 70396,
+      "avgDuration": 70386,
       "testCount": 5,
       "flakyRate": 0.0008
     },
     "tests/e2e/workflows/editor/code/code-node.spec.ts": {
-      "avgDuration": 69991,
+      "avgDuration": 69883,
       "testCount": 5,
       "flakyRate": 0.0318
     },
     "tests/e2e/workflows/editor/ndv/resource-locator.spec.ts": {
-      "avgDuration": 69400,
+      "avgDuration": 69399,
       "testCount": 7,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/routing.spec.ts": {
-      "avgDuration": 68558,
+      "avgDuration": 68569,
       "testCount": 6,
-      "flakyRate": 0.0115
+      "flakyRate": 0.0116
     },
     "tests/e2e/workflows/editor/workflow-actions/publish.spec.ts": {
-      "avgDuration": 68424,
+      "avgDuration": 68415,
       "testCount": 8,
       "flakyRate": 0.0198
     },
     "tests/e2e/workflows/editor/expressions/transformation.spec.ts": {
-      "avgDuration": 67731,
+      "avgDuration": 67668,
       "testCount": 6,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/execution/executions-list-infinite-scroll.spec.ts": {
-      "avgDuration": 67530,
+      "avgDuration": 67492,
       "testCount": 2,
       "flakyRate": 0.0156
     },
     "tests/e2e/ai/assistant-credential-help.spec.ts": {
-      "avgDuration": 67474,
+      "avgDuration": 67391,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/instance-ai/instance-ai-artifacts.spec.ts": {
-      "avgDuration": 66820,
+      "avgDuration": 66771,
       "testCount": 2,
       "flakyRate": 0.0015
     },
     "tests/e2e/inbound-auth/chat-trigger.spec.ts": {
-      "avgDuration": 66547,
+      "avgDuration": 66564,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/ndv/paired-item.spec.ts": {
-      "avgDuration": 65891,
+      "avgDuration": 65860,
       "testCount": 6,
       "flakyRate": 0.0214
     },
     "tests/e2e/workflows/executions/list.spec.ts": {
-      "avgDuration": 65676,
-      "testCount": 12,
+      "avgDuration": 65554,
+      "testCount": 1,
       "flakyRate": 0.0134
     },
     "tests/e2e/workflows/templates/templates.spec.ts": {
-      "avgDuration": 63398,
+      "avgDuration": 63351,
       "testCount": 10,
       "flakyRate": 0.0008
     },
-    "tests/e2e/type-availability-policies/node-type-policy.spec.ts": {
-      "avgDuration": 62323,
-      "testCount": 12,
-      "flakyRate": 0.0008
-    },
     "tests/e2e/agents/background-workflow-stop.spec.ts": {
-      "avgDuration": 62282,
+      "avgDuration": 62296,
       "testCount": 1,
       "flakyRate": 0.006
     },
     "tests/e2e/ai/langchain-vectorstores.spec.ts": {
-      "avgDuration": 62272,
+      "avgDuration": 62279,
       "testCount": 2,
       "flakyRate": 0.0016
     },
+    "tests/e2e/type-availability-policies/node-type-policy.spec.ts": {
+      "avgDuration": 62244,
+      "testCount": 12,
+      "flakyRate": 0.0008
+    },
     "tests/e2e/projects/projects-move-resources.spec.ts": {
-      "avgDuration": 62128,
+      "avgDuration": 62133,
       "testCount": 2,
       "flakyRate": 0.0009
     },
     "tests/e2e/credentials/global.spec.ts": {
-      "avgDuration": 61906,
+      "avgDuration": 61874,
       "testCount": 5,
       "flakyRate": 0.0008
     },
     "tests/e2e/type-availability-policies/instance-policy-focus.spec.ts": {
-      "avgDuration": 61694,
+      "avgDuration": 61681,
       "testCount": 7,
       "flakyRate": 0
     },
     "tests/e2e/dynamic-credentials/execution-status.spec.ts": {
-      "avgDuration": 59302,
+      "avgDuration": 59319,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/inbound-auth/mcp-trigger.spec.ts": {
-      "avgDuration": 58626,
+      "avgDuration": 58590,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/type-availability-policies/instance-policy-bulk.spec.ts": {
-      "avgDuration": 58037,
+      "avgDuration": 58101,
       "testCount": 5,
       "flakyRate": 0
     },
     "tests/e2e/settings/log-streaming/log-streaming.spec.ts": {
-      "avgDuration": 57518,
+      "avgDuration": 57521,
       "testCount": 6,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/subworkflows/workflow-selector.spec.ts": {
-      "avgDuration": 57206,
+      "avgDuration": 57160,
       "testCount": 5,
       "flakyRate": 0.0042
     },
     "tests/e2e/settings/external-secrets/vault.spec.ts": {
-      "avgDuration": 56327,
+      "avgDuration": 56331,
       "testCount": 2,
-      "flakyRate": 0.0354
+      "flakyRate": 0.0353
     },
     "tests/e2e/ai/assistant-support-chat.spec.ts": {
-      "avgDuration": 55845,
+      "avgDuration": 55810,
       "testCount": 3,
       "flakyRate": 0.0008
     },
     "tests/e2e/chat-hub/chat-hub-tools.spec.ts": {
-      "avgDuration": 54635,
+      "avgDuration": 54658,
       "testCount": 1,
       "flakyRate": 0
     },
+    "tests/e2e/workflows/editor/execution/debug.spec.ts": {
+      "avgDuration": 54586,
+      "testCount": 5,
+      "flakyRate": 0.0006
+    },
     "tests/e2e/chat-hub/chat-hub-attachment.spec.ts": {
-      "avgDuration": 54624,
+      "avgDuration": 54535,
       "testCount": 3,
       "flakyRate": 0
     },
-    "tests/e2e/workflows/editor/execution/debug.spec.ts": {
-      "avgDuration": 54608,
-      "testCount": 2,
-      "flakyRate": 0.0006
-    },
     "tests/e2e/ai/assistant-code-help.spec.ts": {
-      "avgDuration": 53974,
+      "avgDuration": 53971,
       "testCount": 2,
       "flakyRate": 0.0008
     },
     "tests/e2e/scheduling/schedule-trigger-durable.spec.ts": {
-      "avgDuration": 53293,
+      "avgDuration": 53287,
       "testCount": 4,
       "flakyRate": 0
     },
-    "tests/e2e/instance-ai/instance-ai-mentions.spec.ts": {
-      "avgDuration": 52743,
-      "testCount": 2,
-      "flakyRate": 0.0244
-    },
     "tests/e2e/workflow-reviews/required-approval.spec.ts": {
-      "avgDuration": 52687,
+      "avgDuration": 52706,
       "testCount": 1,
       "flakyRate": 0
     },
+    "tests/e2e/instance-ai/instance-ai-mentions.spec.ts": {
+      "avgDuration": 52674,
+      "testCount": 2,
+      "flakyRate": 0.0245
+    },
     "tests/e2e/ai/langchain-chains.spec.ts": {
-      "avgDuration": 52520,
+      "avgDuration": 52467,
       "testCount": 4,
       "flakyRate": 0.0016
     },
     "tests/e2e/nodes/kafka-nodes.spec.ts": {
-      "avgDuration": 51373,
+      "avgDuration": 51375,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/ndv/resource-mapper.spec.ts": {
-      "avgDuration": 50996,
+      "avgDuration": 50947,
       "testCount": 5,
       "flakyRate": 0
     },
-    "tests/e2e/agents/agent-sessions.spec.ts": {
-      "avgDuration": 50619,
-      "testCount": 3,
-      "flakyRate": 0
-    },
     "tests/e2e/workflow-reviews/review-round-trip.spec.ts": {
-      "avgDuration": 50588,
+      "avgDuration": 50580,
       "testCount": 1,
       "flakyRate": 0
     },
+    "tests/e2e/agents/agent-sessions.spec.ts": {
+      "avgDuration": 50576,
+      "testCount": 3,
+      "flakyRate": 0
+    },
     "tests/e2e/cloud/cloud.spec.ts": {
-      "avgDuration": 49551,
+      "avgDuration": 49521,
       "testCount": 3,
       "flakyRate": 0
     },
     "tests/e2e/settings/external-secrets/secret-providers-connections-ui.spec.ts": {
-      "avgDuration": 48743,
+      "avgDuration": 48671,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/settings/log-streaming/log-streaming-observability.spec.ts": {
-      "avgDuration": 47904,
+      "avgDuration": 47906,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/sentry/sentry-baseline.spec.ts": {
-      "avgDuration": 47212,
+      "avgDuration": 47214,
       "testCount": 3,
       "flakyRate": 0
     },
     "tests/e2e/chat-hub/chat-hub-workflow-agent.spec.ts": {
-      "avgDuration": 47191,
+      "avgDuration": 47171,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/subworkflows/extraction.spec.ts": {
-      "avgDuration": 46934,
+      "avgDuration": 46931,
       "testCount": 3,
       "flakyRate": 0
     },
     "tests/e2e/instance-ai/instance-ai-remediation-guard.spec.ts": {
-      "avgDuration": 46927,
+      "avgDuration": 46900,
       "testCount": 1,
       "flakyRate": 0.0008
     },
     "tests/e2e/workflows/editor/ndv/ndv-floating-nodes.spec.ts": {
-      "avgDuration": 46527,
+      "avgDuration": 46548,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/agents/agent-builder-write-lock.spec.ts": {
-      "avgDuration": 46207,
+      "avgDuration": 46105,
       "testCount": 1,
       "flakyRate": 0.0008
     },
     "tests/e2e/type-availability-policies/credential-type-policy.spec.ts": {
-      "avgDuration": 45680,
+      "avgDuration": 45647,
       "testCount": 13,
       "flakyRate": 0.0008
     },
     "tests/e2e/nodes/deprecated-nodes.spec.ts": {
-      "avgDuration": 45344,
+      "avgDuration": 45316,
       "testCount": 2,
       "flakyRate": 0.0061
     },
     "tests/e2e/app-config/security-notifications.spec.ts": {
-      "avgDuration": 43812,
+      "avgDuration": 43802,
       "testCount": 5,
       "flakyRate": 0.0082
     },
     "tests/e2e/ai/ai-2505-pdf-embed.spec.ts": {
-      "avgDuration": 42640,
+      "avgDuration": 42614,
       "testCount": 1,
       "flakyRate": 0.0008
     },
     "tests/e2e/agents/agent-data-table-tool.spec.ts": {
-      "avgDuration": 42399,
+      "avgDuration": 42390,
       "testCount": 1,
       "flakyRate": 0.0008
     },
     "tests/e2e/settings/log-streaming/log-streaming-delivery.spec.ts": {
-      "avgDuration": 42249,
+      "avgDuration": 42229,
       "testCount": 5,
       "flakyRate": 0.0009
     },
     "tests/e2e/workflows/editor/subworkflows/debugging.spec.ts": {
-      "avgDuration": 42140,
+      "avgDuration": 42153,
       "testCount": 5,
       "flakyRate": 0.0006
     },
     "tests/e2e/app-config/embedded-settings.spec.ts": {
-      "avgDuration": 42056,
+      "avgDuration": 41999,
       "testCount": 4,
       "flakyRate": 0.0009
     },
     "tests/e2e/ai/workflow-builder.spec.ts": {
-      "avgDuration": 41528,
+      "avgDuration": 41535,
       "testCount": 3,
       "flakyRate": 0
     },
     "tests/e2e/ai/rag-callout.spec.ts": {
-      "avgDuration": 41373,
+      "avgDuration": 41335,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/regression/ADO-4462-template-setup-experiment.spec.ts": {
-      "avgDuration": 40776,
+      "avgDuration": 40792,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/workflows/demo-diff.spec.ts": {
-      "avgDuration": 40410,
+      "avgDuration": 40423,
       "testCount": 9,
       "flakyRate": 0.001
     },
     "tests/e2e/instance-ai/instance-ai-agent-test-layout.spec.ts": {
-      "avgDuration": 40133,
+      "avgDuration": 40085,
       "testCount": 1,
       "flakyRate": 0.0008
     },
     "tests/e2e/agents/agent-test-layout.spec.ts": {
-      "avgDuration": 39972,
+      "avgDuration": 39908,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/chat-hub/chat-hub-chat-user.spec.ts": {
-      "avgDuration": 39868,
+      "avgDuration": 39874,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/nodes/send-and-wait.spec.ts": {
-      "avgDuration": 39727,
+      "avgDuration": 39736,
       "testCount": 5,
       "flakyRate": 0.0055
     },
     "tests/e2e/instance-ai/instance-ai-chat-basics.spec.ts": {
-      "avgDuration": 39522,
+      "avgDuration": 39436,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/mcp/mcp-oauth.spec.ts": {
-      "avgDuration": 39269,
+      "avgDuration": 39243,
       "testCount": 17,
       "flakyRate": 0
     },
     "tests/e2e/settings/environments/promotion-environments.spec.ts": {
-      "avgDuration": 38138,
+      "avgDuration": 38066,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/api/send-and-wait-step-bound.spec.ts": {
-      "avgDuration": 37282,
+      "avgDuration": 37303,
       "testCount": 8,
       "flakyRate": 0.0025
     },
     "tests/e2e/settings/environments/variables.spec.ts": {
-      "avgDuration": 37235,
+      "avgDuration": 37267,
       "testCount": 7,
       "flakyRate": 0
     },
     "tests/e2e/scheduling/schedule-trigger-misfire-coalesce.spec.ts": {
-      "avgDuration": 36883,
+      "avgDuration": 36876,
       "testCount": 1,
       "flakyRate": 0.0063
     },
     "tests/e2e/a11y/a11y-landmark-structure.spec.ts": {
-      "avgDuration": 36318,
+      "avgDuration": 36329,
       "testCount": 14,
       "flakyRate": 0.0015
     },
     "tests/e2e/settings/personal/personal.spec.ts": {
-      "avgDuration": 36227,
+      "avgDuration": 36231,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/scheduling/poll-trigger-misfire-skip.spec.ts": {
-      "avgDuration": 35831,
-      "testCount": 1,
-      "flakyRate": 0
-    },
-    "tests/e2e/instance-ai/instance-ai-connector-menu.spec.ts": {
-      "avgDuration": 35816,
+      "avgDuration": 35840,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/context/skill-diagrams-enforced-policy.spec.ts": {
-      "avgDuration": 35790,
+      "avgDuration": 35818,
+      "testCount": 1,
+      "flakyRate": 0
+    },
+    "tests/e2e/instance-ai/instance-ai-connector-menu.spec.ts": {
+      "avgDuration": 35764,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/scheduling/poll-trigger-durable.spec.ts": {
-      "avgDuration": 35761,
+      "avgDuration": 35758,
       "testCount": 4,
       "flakyRate": 0.0013
     },
     "tests/e2e/node-creator/navigation.spec.ts": {
-      "avgDuration": 35595,
+      "avgDuration": 35581,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/workflows/list/import.spec.ts": {
-      "avgDuration": 35492,
+      "avgDuration": 35445,
       "testCount": 5,
       "flakyRate": 0
     },
     "tests/e2e/instance-ai/instance-ai-sidebar.spec.ts": {
-      "avgDuration": 35414,
+      "avgDuration": 35380,
       "testCount": 4,
       "flakyRate": 0.0025
     },
     "tests/e2e/context/skill-diagrams.spec.ts": {
-      "avgDuration": 35310,
+      "avgDuration": 35294,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/mcp-registry/mcp-registry.spec.ts": {
-      "avgDuration": 35141,
+      "avgDuration": 35132,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/push/sse-push-backend.spec.ts": {
-      "avgDuration": 34494,
+      "avgDuration": 34473,
+      "testCount": 1,
+      "flakyRate": 0
+    },
+    "tests/e2e/agents/agent-chat-description.spec.ts": {
+      "avgDuration": 34232,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/settings/external-secrets/aws-secrets-manager.spec.ts": {
-      "avgDuration": 34147,
+      "avgDuration": 34133,
       "testCount": 1,
-      "flakyRate": 0.0164
-    },
-    "tests/e2e/agents/agent-chat-description.spec.ts": {
-      "avgDuration": 34061,
-      "testCount": 1,
-      "flakyRate": 0
+      "flakyRate": 0.0163
     },
     "tests/e2e/workflows/editor/expressions/quickjs-engine-strict-csp.spec.ts": {
-      "avgDuration": 34041,
+      "avgDuration": 34036,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/expressions/env-access.spec.ts": {
-      "avgDuration": 33835,
+      "avgDuration": 33821,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/instance-ai/instance-ai-confirmations.spec.ts": {
-      "avgDuration": 33821,
+      "avgDuration": 33811,
       "testCount": 3,
-      "flakyRate": 0.0656
+      "flakyRate": 0.0657
     },
     "tests/e2e/workflows/editor/execution/logs-layout.spec.ts": {
-      "avgDuration": 33729,
+      "avgDuration": 33723,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/ai/chat-session.spec.ts": {
-      "avgDuration": 33550,
+      "avgDuration": 33561,
       "testCount": 1,
       "flakyRate": 0
     },
-    "tests/e2e/building-blocks/workflow-entry-points.spec.ts": {
-      "avgDuration": 33482,
-      "testCount": 6,
-      "flakyRate": 0
-    },
     "tests/e2e/api/webhook-isolation.spec.ts": {
-      "avgDuration": 33471,
+      "avgDuration": 33482,
       "testCount": 16,
       "flakyRate": 0
     },
+    "tests/e2e/building-blocks/workflow-entry-points.spec.ts": {
+      "avgDuration": 33442,
+      "testCount": 2,
+      "flakyRate": 0
+    },
     "tests/e2e/scheduling/poll-trigger-cursor-unmigrated.spec.ts": {
-      "avgDuration": 33406,
+      "avgDuration": 33403,
       "testCount": 2,
       "flakyRate": 0.0063
     },
     "tests/e2e/api/binary-data-xss.spec.ts": {
-      "avgDuration": 33232,
+      "avgDuration": 33235,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/settings/environments/promotion-checkout-cleanup-multimain.spec.ts": {
-      "avgDuration": 32841,
+      "avgDuration": 32833,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/api/form-endpoint-isolation.spec.ts": {
-      "avgDuration": 32768,
+      "avgDuration": 32786,
       "testCount": 2,
       "flakyRate": 0
     },
-    "tests/e2e/building-blocks/user-service.spec.ts": {
-      "avgDuration": 32415,
-      "testCount": 8,
-      "flakyRate": 0
-    },
     "tests/e2e/workflows/editor/editor-after-route-changes.spec.ts": {
-      "avgDuration": 32410,
+      "avgDuration": 32417,
       "testCount": 1,
       "flakyRate": 0
     },
+    "tests/e2e/building-blocks/user-service.spec.ts": {
+      "avgDuration": 32407,
+      "testCount": 8,
+      "flakyRate": 0
+    },
     "tests/e2e/regression/AI-812-partial-execs-broken-when-using-chat-trigger.spec.ts": {
-      "avgDuration": 32392,
+      "avgDuration": 32394,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/nodes/community-nodes.spec.ts": {
-      "avgDuration": 32317,
+      "avgDuration": 32340,
       "testCount": 3,
       "flakyRate": 0
     },
     "tests/e2e/api/wait-webhook-deadline.spec.ts": {
-      "avgDuration": 32046,
+      "avgDuration": 32050,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/scheduling/poll-trigger-backoff.spec.ts": {
-      "avgDuration": 31803,
+      "avgDuration": 31796,
       "testCount": 1,
       "flakyRate": 0.005
     },
     "tests/e2e/capabilities/process-internals.spec.ts": {
-      "avgDuration": 31761,
+      "avgDuration": 31734,
       "testCount": 4,
       "flakyRate": 0.0012
     },
     "tests/e2e/node-creator/actions.spec.ts": {
-      "avgDuration": 31694,
+      "avgDuration": 31714,
       "testCount": 4,
       "flakyRate": 0
     },
@@ -759,32 +759,32 @@
       "flakyRate": 0
     },
     "tests/e2e/api/send-and-wait-telegram-callback.spec.ts": {
-      "avgDuration": 31297,
+      "avgDuration": 31306,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/auth/token-exchange.spec.ts": {
-      "avgDuration": 31287,
+      "avgDuration": 31283,
       "testCount": 9,
-      "flakyRate": 0.015
+      "flakyRate": 0.0149
     },
     "tests/e2e/chat-hub/chat-hub-personal-agent.spec.ts": {
-      "avgDuration": 31273,
+      "avgDuration": 31239,
       "testCount": 2,
       "flakyRate": 0.0258
     },
     "tests/e2e/instance-ai/instance-ai-multimain.spec.ts": {
-      "avgDuration": 30852,
+      "avgDuration": 30888,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/api/publish-unreachable-node.spec.ts": {
-      "avgDuration": 30830,
+      "avgDuration": 30827,
       "testCount": 5,
-      "flakyRate": 0.0509
+      "flakyRate": 0.0507
     },
     "tests/e2e/api/workflow-publication-service.spec.ts": {
-      "avgDuration": 30645,
+      "avgDuration": 30659,
       "testCount": 2,
       "flakyRate": 0
     },
@@ -794,52 +794,52 @@
       "flakyRate": 0
     },
     "tests/e2e/settings/environments/promotion-environment-lock-multimain.spec.ts": {
-      "avgDuration": 29509,
+      "avgDuration": 29504,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/ndv/html-display-mode.spec.ts": {
-      "avgDuration": 29452,
+      "avgDuration": 29473,
       "testCount": 4,
       "flakyRate": 0.0008
     },
     "tests/e2e/building-blocks/credential-mismatch.spec.ts": {
-      "avgDuration": 29376,
+      "avgDuration": 29390,
       "testCount": 2,
       "flakyRate": 0.0009
     },
     "tests/e2e/auth/password-reset.spec.ts": {
-      "avgDuration": 28916,
+      "avgDuration": 28930,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/chat-hub/chat-hub-settings.spec.ts": {
-      "avgDuration": 28277,
+      "avgDuration": 28237,
       "testCount": 2,
       "flakyRate": 0.0009
     },
     "tests/e2e/scheduling/schedule-trigger-timezone.spec.ts": {
-      "avgDuration": 28019,
+      "avgDuration": 28013,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/settings/users/users.spec.ts": {
-      "avgDuration": 27868,
+      "avgDuration": 27880,
       "testCount": 5,
       "flakyRate": 0.0009
     },
-    "tests/e2e/nodes/mcp-trigger.spec.ts": {
-      "avgDuration": 27212,
-      "testCount": 23,
-      "flakyRate": 0.0012
-    },
     "tests/e2e/nodes/n8n-trigger.spec.ts": {
-      "avgDuration": 27183,
+      "avgDuration": 27170,
       "testCount": 2,
       "flakyRate": 0
     },
+    "tests/e2e/nodes/mcp-trigger.spec.ts": {
+      "avgDuration": 27170,
+      "testCount": 23,
+      "flakyRate": 0.0012
+    },
     "tests/e2e/instance-ai/instance-ai-oversized-attachments.spec.ts": {
-      "avgDuration": 27076,
+      "avgDuration": 27052,
       "testCount": 5,
       "flakyRate": 0
     },
@@ -849,37 +849,37 @@
       "flakyRate": 0
     },
     "tests/e2e/instance-ai/instance-ai-attachments.spec.ts": {
-      "avgDuration": 26946,
+      "avgDuration": 26907,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/credentials/oauth.spec.ts": {
-      "avgDuration": 26810,
+      "avgDuration": 26761,
       "testCount": 2,
       "flakyRate": 0.0008
     },
-    "tests/e2e/instance-ai/open-by-default.spec.ts": {
-      "avgDuration": 26581,
-      "testCount": 3,
-      "flakyRate": 0
-    },
     "tests/e2e/type-availability-policies/credential-type-policy-worker.spec.ts": {
-      "avgDuration": 26575,
+      "avgDuration": 26572,
       "testCount": 1,
       "flakyRate": 0
     },
+    "tests/e2e/instance-ai/open-by-default.spec.ts": {
+      "avgDuration": 26556,
+      "testCount": 3,
+      "flakyRate": 0
+    },
     "tests/e2e/regression/PAY-4367-node-shifting-cyclic.spec.ts": {
-      "avgDuration": 26324,
+      "avgDuration": 26315,
       "testCount": 3,
       "flakyRate": 0
     },
     "tests/e2e/capabilities/task-runner.spec.ts": {
-      "avgDuration": 26248,
+      "avgDuration": 26244,
       "testCount": 2,
       "flakyRate": 0.0057
     },
     "tests/e2e/nodes/email-send-node.spec.ts": {
-      "avgDuration": 25991,
+      "avgDuration": 25967,
       "testCount": 1,
       "flakyRate": 0
     },
@@ -889,117 +889,117 @@
       "flakyRate": 0
     },
     "tests/e2e/dynamic-credentials/form-trigger-submit-gate-client.spec.ts": {
-      "avgDuration": 25713,
+      "avgDuration": 25715,
+      "testCount": 2,
+      "flakyRate": 0
+    },
+    "tests/e2e/regression/ado-5599-from-ai-button-alignment.spec.ts": {
+      "avgDuration": 25462,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/node-creator/special-nodes.spec.ts": {
-      "avgDuration": 25442,
+      "avgDuration": 25420,
       "testCount": 3,
       "flakyRate": 0
     },
-    "tests/e2e/regression/ado-5599-from-ai-button-alignment.spec.ts": {
-      "avgDuration": 25431,
-      "testCount": 2,
-      "flakyRate": 0
-    },
     "tests/e2e/sharing/workflow-sharing.spec.ts": {
-      "avgDuration": 24888,
+      "avgDuration": 24883,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/app-config/demo-reimport.spec.ts": {
-      "avgDuration": 23795,
+      "avgDuration": 23718,
       "testCount": 3,
       "flakyRate": 0.0147
     },
     "tests/e2e/node-creator/vector-stores.spec.ts": {
-      "avgDuration": 23543,
+      "avgDuration": 23518,
       "testCount": 3,
       "flakyRate": 0
     },
     "tests/e2e/regression/node-5991-tooltip-list.spec.ts": {
-      "avgDuration": 23258,
+      "avgDuration": 23254,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/execution/partial.spec.ts": {
-      "avgDuration": 23039,
+      "avgDuration": 23020,
       "testCount": 3,
       "flakyRate": 0.0006
     },
     "tests/e2e/workflows/editor/workflow-actions/settings-save.spec.ts": {
-      "avgDuration": 22878,
+      "avgDuration": 22928,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/capabilities/proxy-server.spec.ts": {
-      "avgDuration": 22377,
+      "avgDuration": 22382,
       "testCount": 4,
       "flakyRate": 0.0008
     },
     "tests/e2e/nodes/if-node.spec.ts": {
-      "avgDuration": 22186,
+      "avgDuration": 22185,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/dynamic-credentials/form-trigger-end-user-credential-shell.spec.ts": {
-      "avgDuration": 22068,
+      "avgDuration": 22065,
       "testCount": 2,
       "flakyRate": 0.0273
     },
     "tests/e2e/sharing/credential-sharing.spec.ts": {
-      "avgDuration": 21425,
+      "avgDuration": 21396,
       "testCount": 3,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/ndv/io-filter.spec.ts": {
-      "avgDuration": 21388,
+      "avgDuration": 21367,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/workflows/executions/filter.spec.ts": {
-      "avgDuration": 21357,
+      "avgDuration": 21324,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/app-config/demo.spec.ts": {
-      "avgDuration": 21220,
+      "avgDuration": 21202,
       "testCount": 4,
       "flakyRate": 0.0105
     },
     "tests/e2e/workflows/executions/preview-isolation.spec.ts": {
-      "avgDuration": 20946,
+      "avgDuration": 20930,
       "testCount": 2,
       "flakyRate": 0.0105
     },
     "tests/e2e/regression/ADO-5630-execute-button-layout.spec.ts": {
-      "avgDuration": 19952,
+      "avgDuration": 19848,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/nodes/http-request-node.spec.ts": {
-      "avgDuration": 19867,
+      "avgDuration": 19847,
       "testCount": 2,
       "flakyRate": 0.0008
     },
-    "tests/e2e/api/wait-form-resume.spec.ts": {
-      "avgDuration": 19391,
-      "testCount": 3,
-      "flakyRate": 0.0018
-    },
     "tests/e2e/instance-ai/thread-launcher.spec.ts": {
-      "avgDuration": 19381,
+      "avgDuration": 19358,
       "testCount": 2,
       "flakyRate": 0
     },
+    "tests/e2e/api/wait-form-resume.spec.ts": {
+      "avgDuration": 19301,
+      "testCount": 3,
+      "flakyRate": 0.0018
+    },
     "tests/e2e/chat-hub/chat-hub-basic.spec.ts": {
-      "avgDuration": 19014,
+      "avgDuration": 19007,
       "testCount": 2,
       "flakyRate": 0.0062
     },
     "tests/e2e/api/engine-v2-binary-data.spec.ts": {
-      "avgDuration": 17770,
+      "avgDuration": 17775,
       "testCount": 2,
       "flakyRate": 0.0058
     },
@@ -1009,327 +1009,327 @@
       "flakyRate": 0
     },
     "tests/e2e/settings/log-streaming/log-streaming-ui-e2e.spec.ts": {
-      "avgDuration": 17098,
+      "avgDuration": 17080,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/regression/ADO-2372-prevent-clipping-params.spec.ts": {
-      "avgDuration": 16354,
+      "avgDuration": 16338,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/node-creator/workflows.spec.ts": {
-      "avgDuration": 16094,
+      "avgDuration": 16076,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/api/discovery.spec.ts": {
-      "avgDuration": 15039,
+      "avgDuration": 15082,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/settings/workers/workers.spec.ts": {
-      "avgDuration": 14639,
+      "avgDuration": 14632,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/subworkflows/output.spec.ts": {
-      "avgDuration": 14165,
-      "testCount": 12,
+      "avgDuration": 14166,
+      "testCount": 14,
       "flakyRate": 0.0165
     },
     "tests/e2e/scheduling/poll-trigger-cursor-migrated.spec.ts": {
-      "avgDuration": 13993,
+      "avgDuration": 13991,
       "testCount": 3,
       "flakyRate": 0.0151
     },
     "tests/e2e/workflows/editor/canvas/stickies.spec.ts": {
-      "avgDuration": 13611,
+      "avgDuration": 13598,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/regression/ligo-1544-execution-filter-latest-spacing.spec.ts": {
-      "avgDuration": 13436,
+      "avgDuration": 13415,
       "testCount": 3,
       "flakyRate": 0
     },
     "tests/e2e/ai/workflow-builder-smoke.spec.ts": {
-      "avgDuration": 13185,
+      "avgDuration": 13174,
       "testCount": 1,
       "flakyRate": 0
     },
-    "tests/e2e/regression/kno-271-filter-focus-outline.spec.ts": {
-      "avgDuration": 12951,
+    "tests/e2e/source-control/pull-layout.spec.ts": {
+      "avgDuration": 12952,
       "testCount": 2,
       "flakyRate": 0
     },
-    "tests/e2e/source-control/pull-layout.spec.ts": {
-      "avgDuration": 12950,
+    "tests/e2e/regression/kno-271-filter-focus-outline.spec.ts": {
+      "avgDuration": 12931,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/ndv/schema-preview.spec.ts": {
-      "avgDuration": 12504,
+      "avgDuration": 12506,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/ai/eval-collections-compare.spec.ts": {
-      "avgDuration": 12001,
+      "avgDuration": 11986,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/instance-ai/instance-ai-out-of-credits.spec.ts": {
-      "avgDuration": 11882,
+      "avgDuration": 11892,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/api/waiting-endpoint-security.spec.ts": {
-      "avgDuration": 11448,
+      "avgDuration": 11399,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/ndv/binary-data-download.spec.ts": {
-      "avgDuration": 11386,
+      "avgDuration": 11387,
       "testCount": 1,
       "flakyRate": 0.0006
     },
     "tests/e2e/api/loop-paired-items.spec.ts": {
-      "avgDuration": 11318,
+      "avgDuration": 11317,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/regression/SUG-121-fields-reset-after-closing-ndv.spec.ts": {
-      "avgDuration": 11212,
+      "avgDuration": 11213,
       "testCount": 1,
       "flakyRate": 0.0232
     },
     "tests/e2e/regression/AI-716-correctly-set-up-agent-model-shows-error.spec.ts": {
-      "avgDuration": 10751,
+      "avgDuration": 10757,
       "testCount": 1,
       "flakyRate": 0.0128
     },
     "tests/e2e/regression/CAT-726-canvas-node-connectors-not-rendered-when-nodes-inserted.spec.ts": {
-      "avgDuration": 10636,
+      "avgDuration": 10632,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/regression/ADO-1338-ndv-missing-input-panel.spec.ts": {
-      "avgDuration": 10445,
+      "avgDuration": 10447,
       "testCount": 1,
       "flakyRate": 0.0006
     },
     "tests/e2e/regression/ADO-5808-stale-node-execution-data.spec.ts": {
-      "avgDuration": 10080,
+      "avgDuration": 10084,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/nodes/pdf-node.spec.ts": {
-      "avgDuration": 10077,
+      "avgDuration": 10072,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/scheduling/schedule-trigger-restart.spec.ts": {
-      "avgDuration": 10017,
+      "avgDuration": 10041,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/mcp/mcp-service.spec.ts": {
-      "avgDuration": 9936,
+      "avgDuration": 9981,
       "testCount": 26,
       "flakyRate": 0
     },
     "tests/e2e/instance-ai/instance-ai-background-lifecycle.spec.ts": {
-      "avgDuration": 9859,
+      "avgDuration": 9889,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/regression/AI-1401-sub-nodes-input-panel.spec.ts": {
-      "avgDuration": 9728,
+      "avgDuration": 9729,
       "testCount": 1,
       "flakyRate": 0.0008
     },
     "tests/e2e/workflows/editor/subworkflows/wait.spec.ts": {
-      "avgDuration": 9558,
+      "avgDuration": 9550,
       "testCount": 5,
       "flakyRate": 0.0049
     },
     "tests/e2e/settings/community-nodes/community-nodes.spec.ts": {
-      "avgDuration": 9486,
+      "avgDuration": 9493,
       "testCount": 1,
       "flakyRate": 0.0009
     },
     "tests/e2e/auth/signin.spec.ts": {
-      "avgDuration": 9331,
+      "avgDuration": 9323,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/app-config/versions.spec.ts": {
-      "avgDuration": 9226,
+      "avgDuration": 9235,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/regression/SUG-38-inline-expression-preview.spec.ts": {
-      "avgDuration": 9169,
+      "avgDuration": 9172,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/regression/CAT-2395-node-spacing.spec.ts": {
-      "avgDuration": 8919,
+      "avgDuration": 8923,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/sharing/credential-picker-scope.spec.ts": {
-      "avgDuration": 8831,
+      "avgDuration": 8833,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/regression/ADO-2230-ndv-reset-data-pagination.spec.ts": {
-      "avgDuration": 8577,
+      "avgDuration": 8579,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/nodes/schedule-trigger-node.spec.ts": {
-      "avgDuration": 8498,
+      "avgDuration": 8497,
       "testCount": 1,
-      "flakyRate": 0
-    },
-    "tests/e2e/api/manual-run-partial.spec.ts": {
-      "avgDuration": 8314,
-      "testCount": 7,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/workflow-actions/error-workflow-tooltip.spec.ts": {
-      "avgDuration": 8312,
+      "avgDuration": 8307,
       "testCount": 1,
       "flakyRate": 0.0008
     },
+    "tests/e2e/api/manual-run-partial.spec.ts": {
+      "avgDuration": 8282,
+      "testCount": 7,
+      "flakyRate": 0
+    },
     "tests/e2e/workflows/editor/canvas/focus-panel.spec.ts": {
-      "avgDuration": 7608,
+      "avgDuration": 7610,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/dynamic-credentials/external-user-trigger.spec.ts": {
-      "avgDuration": 7381,
+      "avgDuration": 7210,
       "testCount": 1,
       "flakyRate": 0.0012
     },
     "tests/e2e/journeys/admin-views-executions-list.spec.ts": {
-      "avgDuration": 7193,
+      "avgDuration": 7194,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/mcp/mcp-copy-button-hover.spec.ts": {
-      "avgDuration": 7001,
+      "avgDuration": 7002,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/inbound-auth/form-trigger.spec.ts": {
-      "avgDuration": 6873,
+      "avgDuration": 6870,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/regression/ADO-2929-can-load-old-switch-node-workflows.spec.ts": {
-      "avgDuration": 6839,
+      "avgDuration": 6841,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/inbound-auth/instance-mcp.spec.ts": {
-      "avgDuration": 6335,
+      "avgDuration": 6406,
       "testCount": 3,
       "flakyRate": 0
     },
     "tests/e2e/regression/AI-2795-chat-panel-header-height.spec.ts": {
-      "avgDuration": 6281,
+      "avgDuration": 6284,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/workflows/demo-executable-chat-trigger.spec.ts": {
-      "avgDuration": 6275,
+      "avgDuration": 6277,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/nodes/data-table-node.spec.ts": {
-      "avgDuration": 5845,
+      "avgDuration": 5826,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/auth/admin-smoke.spec.ts": {
-      "avgDuration": 5424,
+      "avgDuration": 5419,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/instance-ai/instance-ai-workflow-setup.spec.ts": {
-      "avgDuration": 5268,
+      "avgDuration": 5269,
       "testCount": 10,
       "flakyRate": 0
     },
-    "tests/e2e/dynamic-credentials/mcp-trigger-credential-gate.spec.ts": {
-      "avgDuration": 4832,
+    "tests/e2e/api/manual-run-outcome.spec.ts": {
+      "avgDuration": 4782,
       "testCount": 2,
       "flakyRate": 0
     },
-    "tests/e2e/api/manual-run-outcome.spec.ts": {
-      "avgDuration": 4794,
+    "tests/e2e/dynamic-credentials/mcp-trigger-credential-gate.spec.ts": {
+      "avgDuration": 4752,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/execution/engine-type-setting.spec.ts": {
-      "avgDuration": 4657,
+      "avgDuration": 4648,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/inbound-auth/webhook-trigger.spec.ts": {
-      "avgDuration": 4538,
+      "avgDuration": 4536,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/webhooks/webhook-trigger-oauth2.spec.ts": {
-      "avgDuration": 4493,
+      "avgDuration": 4492,
       "testCount": 3,
       "flakyRate": 0
     },
     "tests/e2e/api/wait-webhook-early-resume.spec.ts": {
-      "avgDuration": 4438,
+      "avgDuration": 4439,
       "testCount": 2,
       "flakyRate": 0.0017
     },
     "tests/e2e/dynamic-credentials/webhook-trigger-private-credential.spec.ts": {
-      "avgDuration": 3472,
+      "avgDuration": 3474,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/execution/subworkflow-stop.spec.ts": {
-      "avgDuration": 3231,
+      "avgDuration": 3234,
       "testCount": 3,
       "flakyRate": 0
     },
     "tests/e2e/workflows/editor/subworkflows/subworkflow-version-resolution.spec.ts": {
-      "avgDuration": 3221,
+      "avgDuration": 3220,
       "testCount": 4,
       "flakyRate": 0
     },
     "tests/e2e/scheduling/schedule-trigger-legacy.spec.ts": {
-      "avgDuration": 3057,
+      "avgDuration": 3056,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/inbound-auth/public-api.spec.ts": {
-      "avgDuration": 2910,
+      "avgDuration": 2907,
       "testCount": 3,
       "flakyRate": 0
     },
     "tests/e2e/api/webhook-streaming.spec.ts": {
-      "avgDuration": 2868,
+      "avgDuration": 2895,
       "testCount": 1,
       "flakyRate": 0.0216
     },
     "tests/e2e/api/same-slot-convergence.spec.ts": {
-      "avgDuration": 2525,
+      "avgDuration": 2515,
       "testCount": 2,
       "flakyRate": 0
     },
     "tests/e2e/credentials/api-operations.spec.ts": {
-      "avgDuration": 2260,
+      "avgDuration": 2258,
       "testCount": 5,
       "flakyRate": 0
     },
@@ -1339,27 +1339,27 @@
       "flakyRate": 0
     },
     "tests/e2e/api/wait-webhook-last-node.spec.ts": {
-      "avgDuration": 1205,
+      "avgDuration": 1204,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/nodes/code-node-api.spec.ts": {
-      "avgDuration": 60000,
+      "avgDuration": 813,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/dynamic-credentials/resolver-deletion.spec.ts": {
-      "avgDuration": 60000,
+      "avgDuration": 812,
       "testCount": 3,
       "flakyRate": 0.0014
     },
     "tests/e2e/settings/external-secrets/secret-providers-connections.spec.ts": {
-      "avgDuration": 60000,
+      "avgDuration": 450,
       "testCount": 1,
       "flakyRate": 0
     },
     "tests/e2e/app-config/env-feature-flags.spec.ts": {
-      "avgDuration": 60000,
+      "avgDuration": 389,
       "testCount": 2,
       "flakyRate": 0
     },

@@ -95,12 +95,8 @@ jobs:
       - name: Setup Environment
         uses: ./.github/actions/setup-nodejs
         with:
-          # Container runs test the prebuilt Docker image and only need the workspace
-          # packages that n8n-playwright imports on the host.
-          build-command: >-
-            ${{ inputs.test-mode == 'docker-artifact' &&
-              'pnpm turbo run build --filter=n8n-containers... --filter=@n8n/workflow-sdk... --filter=@n8n/test-impact... --filter=@n8n/playwright-janitor... --filter=@n8n/api-types... --filter=@n8n/constants... --filter=@n8n/utils... --filter=n8n-workflow...' ||
-              'pnpm build' }}
+          # Container runs test the prebuilt Docker image and only need host Playwright deps.
+          build-command: ${{ inputs.test-mode == 'docker-artifact' && 'pnpm --filter=n8n-playwright build:host-deps' || 'pnpm build' }}
         env:
           QA_METRICS_WEBHOOK_URL: ${{ secrets.QA_METRICS_WEBHOOK_URL }}
           QA_METRICS_WEBHOOK_USER: ${{ secrets.QA_METRICS_WEBHOOK_USER }}

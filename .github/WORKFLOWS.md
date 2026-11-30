@@ -314,7 +314,7 @@ survive. The run is skipped when `latest` already matches the lockfile; a
 | PR dequeued (not merged or manual) | `util-notify-merge-queue-removal.yml`  | Writes one PR comment with the reason. Later removals update the same comment. |
 | Merge group destroyed (`invalidated` or `dequeued`) | `util-cancel-destroyed-merge-group.yml` | Cancels queued and in-progress `merge_group` runs on the destroyed head SHA via `cancel-destroyed-merge-group.mjs`. |
 
-This workflow uses `pull_request`, because GitHub does not start a
+`util-notify-merge-queue-removal.yml` uses `pull_request`, because GitHub does not start a
 `pull_request_target` run for the `dequeued` type. On PRs from external
 contributors and bots, a run waits for approval. On fork PRs, the token is
 read-only, so the comment step fails. The `concurrency` group keeps at most one
@@ -975,12 +975,12 @@ Scripts in `.github/scripts/`:
 | `quality/check-cubic-config.mjs` | Validate `cubic.yaml` against the vendored cubic schema; enforce its silent agent/character limits. `--refresh` re-pulls the schema | `test-workflow-scripts-reusable.yml`, `util-refresh-cubic-schema.yml` |
 | `glob.mjs`              | Builtin-only glob matcher for changed-file paths (`**`, `*`, dot segments) | `quality/check-pr-size.mjs` |
 | `probe-registry.mjs`    | Registry path throughput probe (temporary) | `util-probe-registry.yml` |
+| `cancel-destroyed-merge-group.mjs` | Cancel active `merge_group` runs when GitHub invalidates or dequeues a merge group | `util-cancel-destroyed-merge-group.yml` |
 
 ### Preview Scripts
 
 | Script                          | Purpose                                                                 | Called By                      |
 |---------------------------------|-------------------------------------------------------------------------|--------------------------------|
-| `cancel-destroyed-merge-group.mjs` | Cancel active `merge_group` runs when GitHub invalidates or dequeues a merge group | `util-cancel-destroyed-merge-group.yml` |
 | `codespace-preview.mjs`         | Map a `pull_request` event or a manual operation onto a preview operation, comment the result | `util-codespace-preview.yml` |
 | `../../scripts/codespace-preview/preview.mjs`     | One codespace for each PR: `up`, `refresh`, `down`, `ls`. `--json` for CI | `codespace-preview.mjs`, developers |
 | `../../scripts/codespace-preview/preview-remote-env.mjs` | Fetch extra environment for a preview from the webhook, inside the box | `../../scripts/codespace-preview/preview-serve.mjs` |

@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it, mock } from 'node:test';
 
 let event;
-let runsByStatus;
+let runs;
 const listWorkflowRunsForRepo = () => {};
 const cancelWorkflowRun = mock.fn(async () => ({}));
-const paginate = mock.fn(async (_method, params) => runsByStatus[params.status] ?? []);
+const paginate = mock.fn(async () => runs);
 const octokit = {
 	paginate,
 	rest: {
@@ -40,10 +40,20 @@ describe('shouldCancelDestroyedMergeGroup', () => {
 });
 
 describe('selectRunsToCancel', () => {
-	it('deduplicates run IDs and excludes the current workflow run', () => {
+	it('deduplicates non-completed run IDs and excludes completed and current runs', () => {
 		assert.deepEqual(
-			selectRunsToCancel([{ id: 10 }, { id: 20 }, { id: 10 }, { id: 99 }], 99),
-			[10, 20],
+			selectRunsToCancel(
+				[
+					{ id: 10, status: 'in_progress' },
+					{ id: 20, status: 'queued' },
+					{ id: 25, status: 'waiting' },
+					{ id: 30, status: 'completed' },
+					{ id: 10, status: 'in_progress' },
+					{ id: 99, status: 'in_progress' },
+				],
+				99,
+			),
+			[10, 20, 25],
 		);
 	});
 });
@@ -55,24 +65,26 @@ describe('main', () => {
 			reason: 'invalidated',
 			merge_group: { head_sha: 'deadbeef' },
 		};
-		runsByStatus = {
-			in_progress: [{ id: 101 }, { id: 999 }],
-			queued: [{ id: 102 }],
-		};
+		runs = [
+			{ id: 101, status: 'in_progress' },
+			{ id: 102, status: 'queued' },
+			{ id: 103, status: 'pending' },
+			{ id: 104, status: 'completed' },
+			{ id: 999, status: 'in_progress' },
+		];
 		paginate.mock.resetCalls();
 		cancelWorkflowRun.mock.resetCalls();
 		cancelWorkflowRun.mock.restore();
 	});
 
-	it('cancels in-progress and queued merge_group runs for the dead SHA', async () => {
-		assert.equal(await main(), '2');
-		assert.equal(paginate.mock.callCount(), 2);
+	it('cancels all non-completed merge_group runs for the dead SHA in one query', async () => {
+		assert.equal(await main(), '3');
+		assert.equal(paginate.mock.callCount(), 1);
 		assert.deepEqual(paginate.mock.calls[0].arguments[1], {
 			owner: 'n8n-io',
 			repo: 'n8n',
 			event: 'merge_group',
 			head_sha: 'deadbeef',
-			status: 'in_progress',
 			per_page: 100,
 		});
 		assert.deepEqual(
@@ -80,6 +92,7 @@ describe('main', () => {
 			[
 				{ owner: 'n8n-io', repo: 'n8n', run_id: 101 },
 				{ owner: 'n8n-io', repo: 'n8n', run_id: 102 },
+				{ owner: 'n8n-io', repo: 'n8n', run_id: 103 },
 			],
 		);
 	});
@@ -92,6 +105,10 @@ describe('main', () => {
 	});
 
 	it('continues when a run completes before cancellation (HTTP 409)', async () => {
+		runs = [
+			{ id: 101, status: 'in_progress' },
+			{ id: 102, status: 'queued' },
+		];
 		cancelWorkflowRun.mock.mockImplementation(async ({ run_id }) => {
 			if (run_id === 101) {
 				const err = new Error('Cannot cancel a workflow run that is completed.');

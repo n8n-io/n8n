@@ -8,7 +8,6 @@
 import { getEventFromGithubEventPath, initGithub } from './github-helpers.mjs';
 
 const CANCELLABLE_REASONS = new Set(['invalidated', 'dequeued']);
-const ACTIVE_STATUSES = ['in_progress', 'queued'];
 
 /** @param {string | undefined} reason */
 export function shouldCancelDestroyedMergeGroup(reason) {
@@ -16,14 +15,18 @@ export function shouldCancelDestroyedMergeGroup(reason) {
 }
 
 /**
- * @param {Array<{ id: number }>} runs
+ * Selects non-completed run IDs to cancel, excluding the current workflow run.
+ *
+ * @param {Array<{ id: number, status?: string }>} runs
  * @param {number} currentRunId
  */
 export function selectRunsToCancel(runs, currentRunId) {
 	const seen = new Set();
 	const ids = [];
 	for (const run of runs) {
-		if (!run?.id || run.id === currentRunId || seen.has(run.id)) continue;
+		if (!run?.id || run.id === currentRunId || run.status === 'completed' || seen.has(run.id)) {
+			continue;
+		}
 		seen.add(run.id);
 		ids.push(run.id);
 	}
@@ -47,20 +50,17 @@ export async function main() {
 	const currentRunId = Number(process.env.GITHUB_RUN_ID || 0);
 	const { octokit, owner, repo } = initGithub();
 
-	const activeRuns = [];
-	for (const status of ACTIVE_STATUSES) {
-		const runs = await octokit.paginate(octokit.rest.actions.listWorkflowRunsForRepo, {
-			owner,
-			repo,
-			event: 'merge_group',
-			head_sha: headSha,
-			status,
-			per_page: 100,
-		});
-		activeRuns.push(...runs);
-	}
+	// Query all statuses in one call so runs in waiting/requested/pending or
+	// transitioning between queued and in_progress are never missed.
+	const allRuns = await octokit.paginate(octokit.rest.actions.listWorkflowRunsForRepo, {
+		owner,
+		repo,
+		event: 'merge_group',
+		head_sha: headSha,
+		per_page: 100,
+	});
 
-	const runIds = selectRunsToCancel(activeRuns, currentRunId);
+	const runIds = selectRunsToCancel(allRuns, currentRunId);
 	if (runIds.length === 0) {
 		console.log(`No active merge_group runs found for ${headSha} (reason: ${reason})`);
 		return '0';
