@@ -79,7 +79,12 @@ import {
 	hasLostAllSavedNodeIds,
 	isTriggerNodeType,
 } from './workflow-json-utils';
-import { computeChangedNodeNames, downgradeUnchangedNodeBlockers } from './workflow-node-diff';
+import {
+	computeChangedNodeNames,
+	downgradeUnchangedNodeBlockers,
+	findChangedNodeSettings,
+	nodeSettingsChangedWarning,
+} from './workflow-node-diff';
 import { compileWorkflowSource } from './workflow-source-compiler';
 import { appendWorkflowSourceDiagnostics } from './workflow-source-diagnostics';
 import {
@@ -1475,6 +1480,12 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						severity: 'informational',
 					});
 				}
+
+				// Runs after the save preparation, so a webhookId that it restores is not reported.
+				const settingsWarning =
+					savedWorkflowSnapshot &&
+					nodeSettingsChangedWarning(findChangedNodeSettings(json, savedWorkflowSnapshot));
+				if (settingsWarning) informational.push(settingsWarning);
 
 				const hasMockedCredentialNodes = mockResult.mockedNodeNames.length > 0;
 				const hasResolvedCredentials = Object.keys(mockResult.resolvedCredentialsByNode).length > 0;
