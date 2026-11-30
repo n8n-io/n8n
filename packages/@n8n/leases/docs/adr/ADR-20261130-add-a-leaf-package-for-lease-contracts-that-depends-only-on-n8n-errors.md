@@ -53,13 +53,11 @@ dependency does not couple consumers and backends to each other.
 1. The package cannot name the transaction type of the consumer. Every type that touches a
    transaction takes the handle as the type parameter `TTransaction`, and the package never looks
    inside it. The cli binds `TTransaction` to its `OperationContext`.
-2. A consumer and a backend must agree on one `TTransaction` type. The compiler checks that they
-   agree.
+2. A consumer and a backend must agree on one `TTransaction` type.
 3. The package cannot hold logic that needs a database. That logic lives in the backend.
 4. A test of the package checks that its manifest lists only `@n8n/errors` as a dependency and
    that its source imports only its own files and `@n8n/errors`. Any other dependency needs its
    own record.
-5. `@n8n/errors` builds before `@n8n/leases`.
 
 ## Links
 
