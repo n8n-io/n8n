@@ -302,12 +302,12 @@ describe('LeaseKindRepository', () => {
 			);
 		});
 
-		describe('confirmSyncLock', () => {
+		describe('confirmAndExtendSyncLock', () => {
 			it('confirms the owning round and extends the expiry', async () => {
 				await repository.takeSyncLock('test-kind', roundA, LOCK_SECONDS, {});
 				const before = await readLock();
 
-				const confirmed = await repository.confirmSyncLock(
+				const confirmed = await repository.confirmAndExtendSyncLock(
 					'test-kind',
 					roundA,
 					LOCK_SECONDS * 2,
@@ -324,7 +324,12 @@ describe('LeaseKindRepository', () => {
 				await repository.takeSyncLock('test-kind', roundA, LOCK_SECONDS, {});
 				const before = await readLock();
 
-				const confirmed = await repository.confirmSyncLock('test-kind', roundB, LOCK_SECONDS, {});
+				const confirmed = await repository.confirmAndExtendSyncLock(
+					'test-kind',
+					roundB,
+					LOCK_SECONDS,
+					{},
+				);
 
 				expect(confirmed).toBe(false);
 				expect(await readLock()).toEqual(before);
@@ -335,7 +340,12 @@ describe('LeaseKindRepository', () => {
 				await expireLock();
 				const before = await readLock();
 
-				const confirmed = await repository.confirmSyncLock('test-kind', roundA, LOCK_SECONDS, {});
+				const confirmed = await repository.confirmAndExtendSyncLock(
+					'test-kind',
+					roundA,
+					LOCK_SECONDS,
+					{},
+				);
 
 				expect(confirmed).toBe(false);
 				expect(await readLock()).toEqual(before);
@@ -343,7 +353,7 @@ describe('LeaseKindRepository', () => {
 
 			it.each([0, -1, 1.5])('throws for lock seconds %s', async (lockSeconds) => {
 				await expect(
-					repository.confirmSyncLock('test-kind', roundA, lockSeconds, {}),
+					repository.confirmAndExtendSyncLock('test-kind', roundA, lockSeconds, {}),
 				).rejects.toThrow(UnexpectedError);
 			});
 		});
