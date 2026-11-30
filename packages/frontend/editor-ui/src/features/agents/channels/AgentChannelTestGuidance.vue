@@ -45,16 +45,40 @@ const DISCORD_TYPE = 'discord';
 function isPublicUrl(url: string) {
 	try {
 		const { protocol, hostname } = new URL(url);
-		return (
-			protocol === 'https:' &&
-			hostname !== 'localhost' &&
-			!hostname.endsWith('.localhost') &&
-			!hostname.startsWith('127.') &&
-			hostname !== '[::1]'
-		);
+		return protocol === 'https:' && !isPrivateHost(hostname);
 	} catch {
 		return false;
 	}
+}
+
+/** Loopback, link-local, private-range and local-name hosts. `URL` normalises IP forms. */
+function isPrivateHost(hostname: string) {
+	if (hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local')) {
+		return true;
+	}
+
+	const ipv4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(hostname);
+	if (ipv4) {
+		const [first, second] = [Number(ipv4[1]), Number(ipv4[2])];
+		return (
+			first === 127 ||
+			first === 10 ||
+			(first === 172 && second >= 16 && second <= 31) ||
+			(first === 192 && second === 168) ||
+			(first === 169 && second === 254)
+		);
+	}
+
+	if (hostname.startsWith('[')) {
+		const firstGroup = hostname.slice(1).split(':')[0];
+		// `::1` and other `::` forms have an empty first group.
+		if (firstGroup === '') return true;
+		const value = parseInt(firstGroup, 16);
+		// fc00::/7 (unique local) and fe80::/10 (link-local).
+		return (value & 0xfe00) === 0xfc00 || (value & 0xffc0) === 0xfe80;
+	}
+
+	return false;
 }
 
 const webhookBaseUrl = computed(() => rootStore.urlBaseWebhook.replace(/\/$/, ''));

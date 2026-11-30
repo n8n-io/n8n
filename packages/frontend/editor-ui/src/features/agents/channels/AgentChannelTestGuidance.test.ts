@@ -79,6 +79,15 @@ describe('AgentChannelTestGuidance', () => {
 		'https://localhost:5678/',
 		'https://127.0.0.1/',
 		'https://app.localhost/',
+		'https://n8n.local/',
+		'https://10.1.2.3/',
+		'https://172.16.0.5:5678/',
+		'https://172.31.255.1/',
+		'https://192.168.1.20/',
+		'https://169.254.10.10/',
+		'https://[::1]/',
+		'https://[fd12:3456::1]/',
+		'https://[fe80::1]/',
 	])('warns that %s is not reachable for webhook-based channels', (url) => {
 		rootStore.urlBaseWebhook = url;
 		const wrapper = render();
@@ -113,7 +122,15 @@ describe('AgentChannelTestGuidance', () => {
 		expect(find(render({ integrationType: 'telegram' }), 'discord-buttons').exists()).toBe(false);
 	});
 
-	it('does not warn for a public HTTPS URL', () => {
+	it.each([
+		'https://n8n.example.com/',
+		'https://172.32.0.1/',
+		'https://192.169.1.1/',
+		'https://8.8.8.8/',
+		'https://[2001:db8::1]/',
+	])('does not warn for the public HTTPS URL %s', (url) => {
+		rootStore.urlBaseWebhook = url;
+
 		expect(find(render(), 'unreachable').exists()).toBe(false);
 	});
 });
