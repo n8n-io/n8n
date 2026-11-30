@@ -614,6 +614,19 @@ describe('downgradeUnchangedNodeBlockers', () => {
 			]);
 		});
 
+		it.each([
+			['note', { notes: 'Checked by the security team' }],
+			['note display', { notesInFlow: true }],
+			['webhook ID', { webhookId: 'new-webhook-id' }],
+		])('allows an edit that changes only the %s', (_field, overrides) => {
+			const saved = makeWorkflow([node]);
+			const built = makeWorkflow([{ ...node, ...overrides }]);
+
+			expect(downgradeUnchangedNodeBlockers([finding], built, saved)).toEqual([
+				expect.objectContaining({ code: finding.code, severity: 'informational' }),
+			]);
+		});
+
 		it('keeps the finding blocking for a new node', () => {
 			const built = makeWorkflow([node]);
 

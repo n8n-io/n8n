@@ -20,7 +20,7 @@ import {
 	isCredentialFieldName,
 	type WorkflowJSON,
 } from '@n8n/workflow-sdk';
-import { NODE_SETTING_PROPERTIES } from 'n8n-workflow';
+import { NODE_EXECUTION_SETTING_PROPERTIES, NODE_SETTING_PROPERTIES } from 'n8n-workflow';
 import { isDeepStrictEqual } from 'node:util';
 
 import type { ValidationWarning } from './workflow-validation-warnings';
@@ -139,11 +139,17 @@ const isComparedWorkflowSetting = (
 	field: WorkflowSettingProperty,
 ): field is ComparedWorkflowSetting => field !== 'continueOnFail';
 
-/** The workflow diff list, plus `extendsCredential`, which that diff does not compare. */
-const NODE_SETTING_FIELDS: readonly NodeSettingField[] = [
-	...NODE_SETTING_PROPERTIES.filter(isComparedWorkflowSetting),
+/** A workflow diff list, plus `extendsCredential`, which that diff does not compare. */
+const toBuilderFields = (properties: readonly WorkflowSettingProperty[]): NodeSettingField[] => [
+	...properties.filter(isComparedWorkflowSetting),
 	'extendsCredential',
 ];
+
+/** All settings, for the report of settings that a build changes. */
+const NODE_SETTING_FIELDS = toBuilderFields(NODE_SETTING_PROPERTIES);
+
+/** Only the settings that change how a node runs, for the credential-warning downgrade. */
+const EXECUTION_SETTING_FIELDS = toBuilderFields(NODE_EXECUTION_SETTING_PROPERTIES);
 
 export interface NodeSettingChange {
 	field: NodeSettingField;
@@ -159,14 +165,18 @@ export interface ChangedNodeSettings {
 /** Codegen writes boolean settings only when true, so `false` and absent compare equal. */
 const normalizeSetting = (value: NodeSettingValue) => (value === false ? undefined : value);
 
-function settingChanges(node: NodeJSON, saved: NodeJSON): NodeSettingChange[] {
-	return NODE_SETTING_FIELDS.filter(
-		(field) => normalizeSetting(node[field]) !== normalizeSetting(saved[field]),
-	).map((field) => ({ field, saved: saved[field], built: node[field] }));
+function settingChanges(
+	node: NodeJSON,
+	saved: NodeJSON,
+	fields: readonly NodeSettingField[] = NODE_SETTING_FIELDS,
+): NodeSettingChange[] {
+	return fields
+		.filter((field) => normalizeSetting(node[field]) !== normalizeSetting(saved[field]))
+		.map((field) => ({ field, saved: saved[field], built: node[field] }));
 }
 
-function settingsUnchanged(node: NodeJSON, saved: NodeJSON): boolean {
-	return settingChanges(node, saved).length === 0;
+function executionSettingsUnchanged(node: NodeJSON, saved: NodeJSON): boolean {
+	return settingChanges(node, saved, EXECUTION_SETTING_FIELDS).length === 0;
 }
 
 /**
@@ -345,7 +355,7 @@ export function downgradeUnchangedNodeBlockers(
 		} else if (warning.code === 'PREFER_PREDEFINED_CREDENTIAL') {
 			if (
 				!nodeUnchanged(node, saved) ||
-				!settingsUnchanged(node, saved) ||
+				!executionSettingsUnchanged(node, saved) ||
 				wiredIntoFlow(node, saved, builtSignatures, savedSignatures)
 			)
 				return warning;

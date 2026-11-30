@@ -26,6 +26,17 @@ export type DiffableWorkflow<N extends DiffableNode = DiffableNode> = {
 	nodeGroups?: IWorkflowGroup[];
 };
 
+/** Persisted node settings that change how a node runs. */
+export const NODE_EXECUTION_SETTING_PROPERTIES = [
+	'onError',
+	'continueOnFail',
+	'retryOnFail',
+	'maxTries',
+	'waitBetweenTries',
+	'alwaysOutputData',
+	'executeOnce',
+] as const satisfies ReadonlyArray<keyof INode>;
+
 /**
  * Persisted node settings: the node fields other than its identity, parameters,
  * credentials, disabled state and position. `compareNodes` compares them, and the
@@ -35,13 +46,7 @@ export const NODE_SETTING_PROPERTIES = [
 	'webhookId',
 	'notes',
 	'notesInFlow',
-	'onError',
-	'continueOnFail',
-	'retryOnFail',
-	'maxTries',
-	'waitBetweenTries',
-	'alwaysOutputData',
-	'executeOnce',
+	...NODE_EXECUTION_SETTING_PROPERTIES,
 ] as const satisfies ReadonlyArray<keyof INode>;
 
 export const enum NodeDiffStatus {
