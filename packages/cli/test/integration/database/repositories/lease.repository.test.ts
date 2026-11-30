@@ -1,7 +1,9 @@
 import { testDb } from '@n8n/backend-test-utils';
+import type { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import type { ClaimableFilter, LeaseAssignment, LeaseHolderFence } from '@n8n/db';
 import {
+	DbConnectionOptions,
 	dbNowLiteral,
 	Lease,
 	LeaseKind,
@@ -17,12 +19,20 @@ import { DataSource } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { sleep } from '@n8n/utils/sleep';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { mock } from 'vitest-mock-extended';
+
+const { TypeOrmTransactionRunner } = createRequire(__filename)(
+	'@n8n/db/dist/services/typeorm-transaction',
+) as typeof import('@n8n/db/dist/services/typeorm-transaction');
 
 describe('LeaseRepository', () => {
 	const kind = 'test-kind';
 	let repository: LeaseRepository;
 	let isPostgres: boolean;
 	let ownSessionId: string;
+	let secondaryDataSource: DataSource | undefined;
+	let secondaryRunner: TransactionRunner;
 
 	const leases = () => Container.get(DataSource).getRepository(Lease);
 	const findRow = async (key: string) => await leases().findOneByOrFail({ leaseKind: kind, key });
@@ -88,6 +98,13 @@ describe('LeaseRepository', () => {
 		await testDb.init();
 		repository = Container.get(LeaseRepository);
 		isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
+		if (isPostgres) {
+			secondaryDataSource = new DataSource(Container.get(DbConnectionOptions).getOptions());
+			await secondaryDataSource.initialize();
+			secondaryRunner = new TypeOrmTransactionRunner(secondaryDataSource, mock<Logger>());
+		} else {
+			secondaryRunner = Container.get(TransactionRunner);
+		}
 	});
 
 	beforeEach(async () => {
@@ -97,6 +114,7 @@ describe('LeaseRepository', () => {
 	});
 
 	afterAll(async () => {
+		if (secondaryDataSource?.isInitialized) await secondaryDataSource.destroy();
 		await testDb.terminate();
 	});
 
@@ -233,8 +251,8 @@ describe('LeaseRepository', () => {
 			const sessionA = await insertSession();
 			const sessionB = await insertSession();
 
-			const claim = async (sessionId: string) =>
-				await Container.get(TransactionRunner).run({}, async (ctx) => {
+			const claim = async (runner: TransactionRunner, sessionId: string) =>
+				await runner.run({}, async (ctx) => {
 					const rows = await repository.lockClaimable(filter({ ownSessionId: sessionId }), 3, ctx);
 					await sleep(100);
 					await repository.assign(
@@ -246,7 +264,10 @@ describe('LeaseRepository', () => {
 					return rows.map((row) => row.key);
 				});
 
-			const [first, second] = await Promise.all([claim(sessionA), claim(sessionB)]);
+			const [first, second] = await Promise.all([
+				claim(Container.get(TransactionRunner), sessionA),
+				claim(secondaryRunner, sessionB),
+			]);
 
 			expect(first).toHaveLength(3);
 			expect(second).toHaveLength(3);
@@ -264,25 +285,28 @@ describe('LeaseRepository', () => {
 			'skips rows another open transaction has locked',
 			async () => {
 				for (const key of ['a', 'b', 'c', 'd']) await insertLease(key);
-				const runner = Container.get(TransactionRunner);
 				let releaseA!: () => void;
 				const aMayFinish = new Promise<void>((resolve) => (releaseA = resolve));
 				let aLocked!: (keys: string[]) => void;
 				const aHasLocked = new Promise<string[]>((resolve) => (aLocked = resolve));
 
-				const transactionA = runner.run({}, async (ctx) => {
+				const transactionA = secondaryRunner.run({}, async (ctx) => {
 					const rows = await repository.lockClaimable(filter(), 2, ctx);
 					aLocked(rows.map((row) => row.key));
 					await aMayFinish;
 				});
-				const lockedByA = await aHasLocked;
-
-				const takenByB = await runner.run({}, async (ctx) => {
-					const rows = await repository.lockClaimable(filter(), 4, ctx);
-					return rows.map((row) => row.key);
-				});
-				releaseA();
-				await transactionA;
+				let lockedByA: string[];
+				let takenByB: string[];
+				try {
+					lockedByA = await aHasLocked;
+					takenByB = await Container.get(TransactionRunner).run({}, async (ctx) => {
+						const rows = await repository.lockClaimable(filter(), 4, ctx);
+						return rows.map((row) => row.key);
+					});
+				} finally {
+					releaseA();
+					await transactionA;
+				}
 
 				expect(lockedByA).toEqual(['a', 'b']);
 				expect(takenByB).toEqual(['c', 'd']);
