@@ -52,7 +52,7 @@ import { importCurlEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import NodeStorageLimitCallout from '@/features/core/dataTable/components/NodeStorageLimitCallout.vue';
 import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
-import { RenameNodeCommand } from '@/app/models/history';
+import { ChangeNodeVersionCommand, RenameNodeCommand } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
@@ -715,6 +715,8 @@ const applyNodeVersion = (targetVersion: number) => {
 	);
 
 	const fromVersion = currentNode.typeVersion;
+	// The store writes into the node object, so copy it before the write.
+	const before = deepCopy(currentNode);
 	workflowDocumentStore.value.setNodeTypeVersion(
 		currentNode.name,
 		targetVersion,
@@ -754,6 +756,16 @@ const applyNodeVersion = (targetVersion: number) => {
 		);
 		removedConnections.push(connection);
 	}
+	historyStore.pushCommandToUndo(
+		new ChangeNodeVersionCommand(
+			currentNode.id,
+			before,
+			updatedNode,
+			removedConnections,
+			[],
+			Date.now(),
+		),
+	);
 
 	if (ndvStore.value.activeNodeName === currentNode.name) {
 		ndvStore.value.setNodeVersionChange(currentNode.id, {

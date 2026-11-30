@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { defineComponent, h, nextTick, ref, shallowRef } from 'vue';
@@ -32,6 +32,9 @@ import {
 } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useUIStore } from '@/app/stores/ui.store';
+import { useHistoryStore } from '@/app/stores/history.store';
+import { ChangeNodeVersionCommand, historyBus } from '@/app/models/history';
+import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { getUsableCredentials } from '@/features/credentials/credentials.api';
 
@@ -832,6 +835,7 @@ describe('NodeSettings', () => {
 			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
 			expect(markStateDirty).not.toHaveBeenCalled();
 			expect(useNDVStore(workflowDocumentStore.documentId).nodeVersionChanges).toEqual({});
+			expect(useHistoryStore().undoStack).toEqual([]);
 		});
 
 		it('writes a version that shares its description with other versions', async () => {
@@ -1048,6 +1052,55 @@ describe('NodeSettings', () => {
 				expect(
 					getByTestId('node-version-change-connections').querySelector('summary'),
 				).toHaveTextContent('1 connection removed');
+			});
+
+			// The store writes into the connections it is given, so each test gets its own.
+			const bothOutputs = () => ({ main: [[main('A')], [main('B')]] });
+			const withRemovedConnection = (): RenderOptions => ({
+				nodeTypes: [{ ...typeV1, outputs: ['main', 'main'] }, typeV2],
+				nodes: [otherNode('A'), otherNode('B')],
+				connections: { [httpNode.name]: bothOutputs() },
+			});
+			const removedConnection = [main(httpNode.name, 1), main('B')];
+
+			const revertHandlers: Array<(payload: RevertChangeNodeVersionPayload) => void> = [];
+			const onRevert = (handler: (payload: RevertChangeNodeVersionPayload) => void) => {
+				revertHandlers.push(handler);
+				historyBus.on('revertChangeNodeVersion', handler);
+			};
+			const lastCommand = () => {
+				const command = useHistoryStore().undoStack.at(-1);
+				if (!(command instanceof ChangeNodeVersionCommand)) throw new Error('No version command');
+				return command;
+			};
+
+			afterEach(() => {
+				revertHandlers
+					.splice(0)
+					.forEach((handler) => historyBus.off('revertChangeNodeVersion', handler));
+			});
+
+			it('adds one history entry that holds the node and the connections from before', async () => {
+				await renderAndUpdate(withRemovedConnection());
+
+				expect(useHistoryStore().undoStack).toHaveLength(1);
+				const payloads: RevertChangeNodeVersionPayload[] = [];
+				onRevert((payload) => payloads.push(payload));
+				await lastCommand().revert();
+
+				expect(payloads).toHaveLength(1);
+				expect(payloads[0]).toMatchObject({
+					nodeId: httpNode.id,
+					fromVersion: 2,
+					connectionsToRestore: [removedConnection],
+					connectionsToRemove: [],
+				});
+				// The store wrote into the node object after the copy was taken.
+				expect(payloads[0].node).toEqual({
+					name: httpNode.name,
+					typeVersion: 1,
+					parameters: { url: 'https://example.com', timeout: 10 },
+				});
 			});
 
 			it('counts the outputs that depend on a parameter of that version', async () => {
