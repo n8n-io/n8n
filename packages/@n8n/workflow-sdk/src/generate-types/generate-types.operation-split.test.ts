@@ -24,6 +24,15 @@ function readGeneratedTypeFiles(outputDir: string, nodeFileName: string): Map<st
 	return files;
 }
 
+/** One generated file. Throws when the generator did not write it. */
+function generatedFile(files: Map<string, string>, relativePath: string): string {
+	const content = files.get(relativePath);
+	if (content === undefined) {
+		throw new Error(`${relativePath} was not generated. Files: ${[...files.keys()].join(', ')}`);
+	}
+	return content;
+}
+
 /** The body of `export type <name> = { ... };` in a generated file. */
 function outputTypeBody(content: string, typeName: string): string {
 	const start = content.indexOf(`export type ${typeName} = {`);
@@ -80,14 +89,17 @@ describe('generated output types for nodes split by operation only', () => {
 		}, 60_000);
 
 		it('types the sign output with the token field', () => {
-			const body = outputTypeBody(files.get('v1/operation_sign.ts') ?? '', 'JwtV1SignOutput');
+			const body = outputTypeBody(generatedFile(files, 'v1/operation_sign.ts'), 'JwtV1SignOutput');
 
 			expect(body).toContain('token?: string');
 			expect(body).not.toContain('payload');
 		});
 
 		it('types the decode output with the payload field', () => {
-			const body = outputTypeBody(files.get('v1/operation_decode.ts') ?? '', 'JwtV1DecodeOutput');
+			const body = outputTypeBody(
+				generatedFile(files, 'v1/operation_decode.ts'),
+				'JwtV1DecodeOutput',
+			);
 
 			expect(body).toContain('payload?:');
 			expect(body).not.toContain('token?:');
@@ -135,8 +147,14 @@ describe('generated output types for nodes split by operation only', () => {
 		it('gives each operation its own output type', () => {
 			const files = readGeneratedTypeFiles(outputDir, 'opSplitTest');
 
-			const aBody = outputTypeBody(files.get('v1/operation_a.ts') ?? '', 'OpSplitTestV1AOutput');
-			const bBody = outputTypeBody(files.get('v1/operation_b.ts') ?? '', 'OpSplitTestV1BOutput');
+			const aBody = outputTypeBody(
+				generatedFile(files, 'v1/operation_a.ts'),
+				'OpSplitTestV1AOutput',
+			);
+			const bBody = outputTypeBody(
+				generatedFile(files, 'v1/operation_b.ts'),
+				'OpSplitTestV1BOutput',
+			);
 			expect(aBody).toContain('aField?: string');
 			expect(aBody).not.toContain('bField');
 			expect(bBody).toContain('bField?: boolean');
@@ -145,7 +163,7 @@ describe('generated output types for nodes split by operation only', () => {
 
 		it('includes the parameter variant of an operation', () => {
 			const files = readGeneratedTypeFiles(outputDir, 'opSplitTest');
-			const content = files.get('v1/operation_a.ts') ?? '';
+			const content = generatedFile(files, 'v1/operation_a.ts');
 
 			expect(outputTypeBody(content, 'OpSplitTestV1ASimpleFalseOutput')).toContain(
 				'aRawField?: number',
@@ -198,7 +216,7 @@ describe('generated output types for nodes split by operation only', () => {
 
 		await orchestrateGeneration({ nodes: [node], outputDir });
 
-		const content = readGeneratedTypeFiles(outputDir, 'noOpTest').get('v1.ts') ?? '';
+		const content = generatedFile(readGeneratedTypeFiles(outputDir, 'noOpTest'), 'v1.ts');
 		expect(content).not.toContain('sendField');
 	});
 
@@ -218,7 +236,7 @@ describe('generated output types for nodes split by operation only', () => {
 
 		await orchestrateGeneration({ nodes: [node], outputDir });
 
-		const content = readGeneratedTypeFiles(outputDir, 'triggerOutputTest').get('v1.ts') ?? '';
+		const content = generatedFile(readGeneratedTypeFiles(outputDir, 'triggerOutputTest'), 'v1.ts');
 		expect(outputTypeBody(content, 'TriggerOutputTestV1Output')).toContain('triggerField?: string');
 	});
 });
