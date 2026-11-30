@@ -28,6 +28,7 @@ import { JobOutcomeTracker } from './job-outcome-tracker';
 import { JobProcessor } from './job-processor';
 import { throwJobBackToQueue } from './job-return';
 import { DEFAULT_QUEUE_NAME, resolveQueueName, resolveWorkerPoolName } from './queue-name';
+import { WorkerBackpressureGuard } from './worker-backpressure-guard';
 import type {
 	JobQueue,
 	Job,
@@ -55,6 +56,10 @@ const CURRENT_JOBS_SETTLE_TIMEOUT_MS = 5 * Time.seconds.toMilliseconds;
 
 @Service()
 export class ScalingService {
+	/** Pull-side worker backpressure guard and its polling interval. */
+	private workerBackpressureGuard?: WorkerBackpressureGuard;
+	private workerBackpressureInterval?: NodeJS.Timeout;
+
 	/** Bull queues keyed by queue name. Pool queues are created lazily. */
 	private readonly queueByName = new Map<string, JobQueue>();
 
@@ -211,7 +216,31 @@ export class ScalingService {
 			}
 		});
 
+		this.startWorkerBackpressureGuard();
+
 		this.logger.debug('Worker setup completed');
+	}
+
+	private startWorkerBackpressureGuard() {
+		if (this.workerBackpressureInterval) return;
+
+		this.workerBackpressureGuard = new WorkerBackpressureGuard(this.defaultQueue, () => {
+			const mem = process.memoryUsage();
+			const heapUsedRatio = mem.heapTotal > 0 ? mem.heapUsed / mem.heapTotal : 0;
+			const rssLimitBytes = 2 * 1024 * 1024 * 1024;
+			return {
+				heapUsedRatio: Math.min(1, heapUsedRatio),
+				rssRatio: Math.min(1, mem.rss / rssLimitBytes),
+			};
+		});
+
+		this.workerBackpressureInterval = setInterval(() => {
+			if (this.stopping || !this.workerBackpressureGuard) return;
+			void this.workerBackpressureGuard.evaluate().catch((error: unknown) => {
+				this.logger.warn('Worker backpressure evaluation failed', { error });
+			});
+		}, 5_000);
+		this.workerBackpressureInterval.unref();
 	}
 
 	private async reportJobProcessingError(error: Error, job: Job) {
@@ -272,6 +301,11 @@ export class ScalingService {
 
 	private async stopWorker() {
 		this.stopping = true;
+
+		if (this.workerBackpressureInterval) {
+			clearInterval(this.workerBackpressureInterval);
+			this.workerBackpressureInterval = undefined;
+		}
 
 		const start = Date.now();
 

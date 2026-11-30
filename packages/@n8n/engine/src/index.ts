@@ -64,6 +64,8 @@ export type {
 
 export {
 	createResponseEmitter,
+	decodeBoundedWebhookResponse,
+	encodeBoundedWebhookResponse,
 	EXECUTION_CHANNEL_TOPICS,
 	MAX_FRAME_BYTES,
 	executionResponseSchema,
@@ -73,6 +75,8 @@ export {
 	responseExpectationSchema,
 } from './response-channel';
 export type {
+	BoundedWebhookRelayOptions,
+	BoundedWebhookResponseEnvelope,
 	ChunkMessage,
 	EndedMessage,
 	ExecutionChannelCodec,
@@ -91,8 +95,37 @@ export type {
 	UnsubscribeFromExecutionChannel,
 } from './response-channel';
 
-export { jsonObjectSchema, UnimplementedError } from './common';
-export type { JsonObject, JsonValue } from './common';
+export {
+	BoundedReconciliationGuard,
+	DEFAULT_RECONCILIATION_RETRY_POLICY,
+} from './reconciliation';
+export type {
+	DeadLetterErrorSummary,
+	DeadLetterRecord,
+	DeadLetterSink,
+	ReconciliationAttemptOutcome,
+	ReconciliationRetryPolicy,
+} from './reconciliation';
+
+export {
+	boundPayload,
+	isBlobRefPayload,
+	isInlinePayload,
+	jsonObjectSchema,
+	PayloadTooLargeError,
+	resolveBoundedPayload,
+	UnimplementedError,
+} from './common';
+export type {
+	BlobRef,
+	BoundPayloadOptions,
+	BoundedPayload,
+	JsonObject,
+	JsonValue,
+	PayloadBlobPutInput,
+	PayloadBlobStore,
+	PayloadRedactor,
+} from './common';
 
 export {
 	compareByConcatenationOrder,
@@ -125,11 +158,17 @@ export type {
 } from './dependencies';
 export { noopExecutionFilesDeleter } from './dependencies';
 
-export { AllowAllAdmittance, AdmittanceRejectedError } from './admittance';
+export { AllowAllAdmittance, AdmittanceRejectedError, BackpressureAdmittance } from './admittance';
 export type {
 	AdmittanceDecision,
+	AdmittanceHttpStatus,
+	AdmittanceRejectedOptions,
+	AdmittanceRejectionCode,
 	AdmittanceRequest,
 	AdmittanceService,
+	BackpressureSignalProvider,
+	BackpressureSignals,
+	BackpressureThresholds,
 } from './admittance';
 
 export type {
