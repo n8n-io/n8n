@@ -40,6 +40,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private readonly holdersInFlight = new Set<Promise<void>>();
 
+	private readonly keysWithUnfinishedHolders = new Set<string>();
+
 	private polling = false;
 
 	private stopped = false;
@@ -122,7 +124,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			leaseKind: this.deps.kind,
 			ownSessionId: sessionId,
 			maxFailedStarts: this.deps.maxFailedStarts,
-			keysWithUnfinishedHolders: [],
+			keysWithUnfinishedHolders: [...this.keysWithUnfinishedHolders],
 		};
 	}
 
@@ -137,6 +139,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			leases: this.deps.leases,
 		});
 		this.heldLeasesByKey.set(lease.key, lease);
+		this.keysWithUnfinishedHolders.add(lease.key);
 		track(this.holdersInFlight, this.runHolder(lease));
 	}
 
@@ -153,5 +156,6 @@ export class LeaseClaimer implements LeaseSessionListener {
 			logger.warn('Failed to release lease', { kind, key: lease.key, error });
 		}
 		if (this.heldLeasesByKey.get(lease.key) === lease) this.heldLeasesByKey.delete(lease.key);
+		this.keysWithUnfinishedHolders.delete(lease.key);
 	}
 }
