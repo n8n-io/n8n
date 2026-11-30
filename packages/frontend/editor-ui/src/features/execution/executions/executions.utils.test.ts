@@ -63,7 +63,7 @@ vi.mock('@n8n/i18n', () => ({
 			const texts: { [key: string]: string } = {
 				'pushConnection.executionError': `Execution error${options?.interpolate?.error}`,
 				'pushConnection.executionError.details': `Details: ${options?.interpolate?.details}`,
-				'aiGateway.requestLimit.toast.message': 'Over the limit.',
+				'aiGateway.requestLimit.message': 'Over the limit.',
 				'generic.upgrade': 'Upgrade',
 			};
 			return texts[key] || key;
@@ -548,7 +548,7 @@ describe('getExecutionErrorToastConfiguration', () => {
 			const { title, message } = getExecutionErrorToastConfiguration({ error: gatewayLimitError });
 			render({ render: () => message });
 
-			expect(title).toBe('aiGateway.requestLimit.toast.title');
+			expect(title).toBe('aiGateway.requestLimit.title');
 			expect((message as VNode).props).toEqual({ message: 'Over the limit.' });
 			expect(screen.getByText(/Over the limit\./)).toHaveTextContent('Over the limit.Upgrade');
 

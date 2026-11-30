@@ -216,7 +216,7 @@ function prepareDescription(description: string): string {
 
 function getErrorDescription(): string {
 	if (isAiGatewayRequestLimitError.value) {
-		return i18n.baseText('aiGateway.requestLimit.toast.message');
+		return i18n.baseText('aiGateway.requestLimit.message');
 	}
 
 	if (props.error.context?.descriptionKey) {
@@ -266,7 +266,7 @@ function getErrorMessage(): string {
 			interpolate: { node: props.error.node?.name ?? '' },
 		});
 	} else if (isAiGatewayRequestLimitError.value) {
-		message = i18n.baseText('aiGateway.requestLimit.toast.title');
+		message = i18n.baseText('aiGateway.requestLimit.title');
 	} else if (
 		isNonEmptyString(props.error.message) &&
 		(props.error.message === props.error.description || !props.error.context?.messageTemplate)

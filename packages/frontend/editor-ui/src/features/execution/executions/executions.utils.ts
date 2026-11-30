@@ -392,9 +392,9 @@ export function getExecutionErrorToastConfiguration({
 
 	if (isGatewayTrialRequestCostLimitError(error)) {
 		return {
-			title: i18n.baseText('aiGateway.requestLimit.toast.title'),
+			title: i18n.baseText('aiGateway.requestLimit.title'),
 			message: h(GatewayRequestLimitMessage, {
-				message: i18n.baseText('aiGateway.requestLimit.toast.message'),
+				message: i18n.baseText('aiGateway.requestLimit.message'),
 			}),
 		};
 	}
