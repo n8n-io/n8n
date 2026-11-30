@@ -882,10 +882,21 @@ describe('Gateway credits action', () => {
 			'MCP',
 			'Model Context Protocol',
 			'Read web page',
-			'Read web page MCP',
 			'web scraping',
 			'read page',
 		]);
+	});
+
+	// Node search ranks an exact name match first, so "read web page" finds it.
+	it('is named after its task, without the MCP suffix', () => {
+		const node = serverToNodeDescription(
+			readWebPageAiGatewayActionMockServer,
+			deepCopy(baseDescription),
+			isKnownCredentialType,
+		);
+
+		expect(node?.displayName).toBe('Read web page');
+		expect(node?.defaults).toEqual({ name: 'Read web page' });
 	});
 
 	it('leaves the alias of a vendor AI Gateway server unchanged', () => {

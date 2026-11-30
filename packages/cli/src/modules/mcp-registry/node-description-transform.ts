@@ -434,7 +434,9 @@ export function serverToNodeDescription(
 	const credentials = getNodeDescriptionCredentials(server, isKnownCredentialType);
 	if (credentials.length === 0) return null;
 
-	const displayName = `${server.title} MCP`;
+	// An action is named after its task ("Read web page"). Node search ranks an exact
+	// name match first, so a search for the task finds it.
+	const displayName = isAiGatewayAction(server) ? server.title : `${server.title} MCP`;
 	const description = structuredClone(baseDescription);
 
 	// A paired AI Gateway row stays loaded for saved workflows. Its twin offers it.
@@ -450,7 +452,7 @@ export function serverToNodeDescription(
 	description.defaults = { name: displayName };
 	description.credentials = credentials;
 	if (description.codex) {
-		description.codex.alias?.push(server.title, displayName);
+		description.codex.alias?.push(...new Set([server.title, displayName]));
 		// An action is named after a task, so its tags ("web-scraping") are the words
 		// a user searches for. Other rows keep their alias.
 		if (isAiGatewayAction(server)) {
