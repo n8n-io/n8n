@@ -1683,24 +1683,31 @@ export class InstanceAiSettingsService {
 
 	private hasVertexEnvironmentConnection(provider: string): boolean {
 		if (provider === 'google-vertex-anthropic') {
+			// Supports ADC, so a project ID is enough without service-account JSON.
 			return Boolean(this.resolveVertexProjectId());
 		}
 		if (provider === 'google-vertex') {
+			// Requires explicit service-account credentials; @n8n/agents does not use ADC here.
 			const serviceAccount = parseVertexServiceAccount(this.config.vertexServiceAccountJson);
 			return Boolean(
-				this.resolveVertexProjectId() && serviceAccount?.clientEmail && serviceAccount?.privateKey,
+				this.resolveVertexProjectId(serviceAccount) &&
+					serviceAccount?.clientEmail &&
+					serviceAccount?.privateKey,
 			);
 		}
 		return false;
 	}
 
-	private resolveVertexProjectId(): string {
-		return (
-			this.config.vertexProjectId?.trim() ||
-			process.env.GOOGLE_VERTEX_PROJECT?.trim() ||
-			parseVertexServiceAccount(this.config.vertexServiceAccountJson)?.projectId ||
-			''
-		);
+	private resolveVertexProjectId(serviceAccount?: ParsedVertexServiceAccount | null): string {
+		const envProject =
+			this.config.vertexProjectId?.trim() || process.env.GOOGLE_VERTEX_PROJECT?.trim();
+		if (envProject) return envProject;
+
+		const parsed =
+			serviceAccount === undefined
+				? parseVertexServiceAccount(this.config.vertexServiceAccountJson)
+				: serviceAccount;
+		return parsed?.projectId || '';
 	}
 
 	private resolveVertexLocation(): string {
@@ -1732,7 +1739,7 @@ export class InstanceAiSettingsService {
 			return {
 				kind: 'google-vertex',
 				id,
-				project: this.resolveVertexProjectId(),
+				project: this.resolveVertexProjectId(serviceAccount),
 				location: this.resolveVertexLocation(),
 				clientEmail: serviceAccount?.clientEmail ?? '',
 				privateKey: serviceAccount?.privateKey ?? '',
