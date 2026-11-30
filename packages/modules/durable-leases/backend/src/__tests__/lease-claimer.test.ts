@@ -395,6 +395,62 @@ describe('LeaseClaimer', () => {
 		});
 	});
 
+	describe('keys with an unfinished local holder', () => {
+		const filterOf = (
+			calls: Array<[{ keysWithUnfinishedHolders: readonly string[] }, ...unknown[]]>,
+			index = -1,
+		) => calls.at(index)![0].keysWithUnfinishedHolders;
+
+		beforeEach(() => {
+			leases.existsClaimable.mockResolvedValue(true);
+		});
+
+		it('passes the key of a running holder to the existence check and the lock', async () => {
+			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
+
+			await startAndPoll('session-1', POLL_MS * 2.5);
+
+			expect(leases.existsClaimable).toHaveBeenCalledTimes(2);
+			expect(filterOf(leases.existsClaimable.mock.calls, 0)).toEqual([]);
+			expect(filterOf(leases.existsClaimable.mock.calls)).toEqual(['a']);
+			expect(leases.lockClaimable).toHaveBeenCalledTimes(2);
+			expect(filterOf(leases.lockClaimable.mock.calls, 0)).toEqual([]);
+			expect(filterOf(leases.lockClaimable.mock.calls)).toEqual(['a']);
+		});
+
+		it('keeps the key while the release of a finished holder is pending', async () => {
+			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
+			hold.mockResolvedValue();
+			let finishRelease!: () => void;
+			leases.release.mockImplementation(
+				async () => await new Promise<boolean>((resolve) => (finishRelease = () => resolve(true))),
+			);
+
+			await startAndPoll('session-1', POLL_MS * 2.5);
+
+			expect(leases.release).toHaveBeenCalledTimes(1);
+			expect(filterOf(leases.existsClaimable.mock.calls)).toEqual(['a']);
+			expect(filterOf(leases.lockClaimable.mock.calls)).toEqual(['a']);
+
+			finishRelease();
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+
+			expect(filterOf(leases.existsClaimable.mock.calls)).toEqual([]);
+			expect(filterOf(leases.lockClaimable.mock.calls)).toEqual([]);
+		});
+
+		it('claims the key again once its holder has finished', async () => {
+			leases.lockClaimable.mockResolvedValue([row('a')]);
+			hold.mockResolvedValue();
+
+			await startAndPoll('session-1', POLL_MS * 2.5);
+
+			expect(filterOf(leases.existsClaimable.mock.calls)).toEqual([]);
+			expect(filterOf(leases.lockClaimable.mock.calls)).toEqual([]);
+			expect(heldLeases().map((lease) => lease.key)).toEqual(['a', 'a']);
+		});
+	});
+
 	describe('stop', () => {
 		it('aborts every held lease with shutdown and waits for the holders to release', async () => {
 			leases.existsClaimable.mockResolvedValueOnce(true);
