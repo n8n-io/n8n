@@ -77,8 +77,12 @@ describe('AssistantButtonHighlight', () => {
 		await vi.advanceTimersByTimeAsync(3000);
 
 		store.isAssistantButtonHighlightPending = true;
-		await vi.advanceTimersByTimeAsync(3000);
+		// The tip closes through the prop, so the tooltip opens again even if a click
+		// closed it in the meantime.
+		await vi.advanceTimersByTimeAsync(100);
+		expect(button()).not.toHaveAttribute('data-tip-visible', 'true');
 
+		await vi.advanceTimersByTimeAsync(2900);
 		// The first cycle would have ended by now. The second one keeps the tip.
 		expect(button()).toHaveAttribute('data-tip-visible', 'true');
 		expect(store.consumeAssistantButtonHighlight).toHaveBeenCalledTimes(2);

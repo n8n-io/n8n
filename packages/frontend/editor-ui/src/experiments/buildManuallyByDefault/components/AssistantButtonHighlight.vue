@@ -63,6 +63,13 @@ watch(
 			await nextTick();
 			await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 		}
+		// A click outside closes the tooltip inside the tooltip itself, while `visible`
+		// stays true. Close it through the prop first, so the next `true` opens it again.
+		if (tipState.value === 'shown') {
+			tipState.value = 'closing';
+			await nextTick();
+			tipState.value = 'hidden';
+		}
 		isHighlighted.value = true;
 		showTimer = setTimeout(() => {
 			tipState.value = 'shown';

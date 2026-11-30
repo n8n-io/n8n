@@ -4,6 +4,7 @@ import { getClientBrand, MCP_SETTINGS_VIEW, useMCPStore } from '@n8n/frontend-mo
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { useResizeObserver } from '@vueuse/core';
 import { useRouter } from 'vue-router';
 
 import {
@@ -77,13 +78,26 @@ function resizeInput(): boolean {
 	return isMultiline.value !== wasMultiline;
 }
 
-watch(prompt, async () => {
+async function fitInput() {
 	await nextTick();
-	// The multiline layout changes the input's width and paddings, so measure again.
+	// The multiline input is narrower and has paddings, so measure again in that layout.
+	// It is never wider than the one-line input, so the measurements cannot switch
+	// back and forth.
 	if (resizeInput()) {
 		await nextTick();
 		resizeInput();
 	}
+}
+
+watch(prompt, fitInput);
+
+// A narrower canvas narrows the form, so the prompt wraps again.
+let formWidth = 0;
+useResizeObserver(formRef, ([entry]) => {
+	const width = entry.contentRect.width;
+	if (width === formWidth) return;
+	formWidth = width;
+	if (prompt.value) void fitInput();
 });
 
 /** Start and end of the dot that flies from the composer to the Assistant button. */
@@ -228,7 +242,6 @@ async function onConnectOptionClick(client: EmptyCanvasConnectOption) {
 					ref="form"
 					:class="[$style.form, { [$style.formMultiline]: isMultiline }]"
 					@submit.prevent="onSubmit"
-					@transitionend.self="resizeInput"
 				>
 					<textarea
 						ref="input"
@@ -309,6 +322,7 @@ async function onConnectOptionClick(client: EmptyCanvasConnectOption) {
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/common/var';
+@use '@n8n/design-system/css/mixins/mixins';
 
 // Timings and curves come from the design prototype. No duration token matches them.
 $ease-grow: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -321,6 +335,13 @@ $form-padding-block: var(--spacing--2xs);
 $form-padding-right: var(--spacing--2xs);
 $form-gap: var(--spacing--4xs);
 $send-button-size: var(--height--md);
+// Extra space between the send button and the right border in the multiline layout,
+// so a classic scrollbar (about 11px) does not run under the button.
+$scrollbar-clearance: var(--spacing--4xs);
+// Space the input keeps free for the send button in the multiline layout.
+$send-reserve: calc(
+	#{$form-gap} + #{$send-button-size} + #{$form-padding-right} + #{$scrollbar-clearance}
+);
 
 .root {
 	position: absolute;
@@ -370,20 +391,23 @@ $send-button-size: var(--height--md);
 	padding-right: $form-padding-right;
 	background: var(--background--surface);
 	border: var(--border-width, 1px) var(--border-style, solid) var(--border-color--subtle);
-	// Half the 48px bar height, so the empty composer is a pill.
-	border-radius: var(--radius--xl);
+	// Half the height of the one-line form (the send button, the paddings and the
+	// border), so it is a full pill. --radius--full would animate badly to the box.
+	border-radius: calc(#{$send-button-size} / 2 + #{$form-padding-block} + var(--border-width, 1px));
 	box-shadow: var(--shadow--xs);
 	// Clips the input's scrollbar to the rounded corners.
 	overflow: hidden;
-	transition:
-		border-radius 240ms $ease-grow,
-		padding-left 240ms $ease-grow;
+	transition: border-radius 240ms $ease-grow;
+
+	@media (prefers-reduced-motion: reduce) {
+		transition: none;
+	}
 }
 
-// The prompt wraps: the pill becomes a rounded box.
+// The prompt wraps: the pill becomes a rounded box. The paddings stay the same, so
+// the text keeps its width.
 .formMultiline {
 	border-radius: var(--radius--lg);
-	padding-left: var(--spacing--xs);
 }
 
 .textarea {
@@ -407,6 +431,10 @@ $send-button-size: var(--height--md);
 	// Only the height animates: resizeInput() measures the margins and paddings.
 	transition: height 240ms $ease-grow;
 
+	@media (prefers-reduced-motion: reduce) {
+		transition: none;
+	}
+
 	&::placeholder {
 		color: var(--text-color--subtler);
 		opacity: 1;
@@ -417,18 +445,22 @@ $send-button-size: var(--height--md);
 	// place and clear of the send button, which sits on top of the input.
 	.formMultiline & {
 		margin-block: calc(#{$form-padding-block} * -1);
-		margin-right: calc((#{$form-gap} + #{$send-button-size} + #{$form-padding-right}) * -1);
+		// The send button's clearance margin also takes space, so the input runs past it too.
+		margin-right: calc(#{$send-reserve} * -1);
 		padding-block: $form-padding-block;
-		padding-right: calc(#{$form-gap} + #{$send-button-size} + #{$form-padding-right});
+		padding-right: $send-reserve;
 		overflow-y: auto;
-		scrollbar-color: var(--border-color) transparent;
-		scrollbar-width: thin;
+		@include mixins.scroll-bar;
 	}
 }
 
 // Keeps the send button above the input, which runs under it.
 .send {
 	position: relative;
+
+	.formMultiline & {
+		margin-right: $scrollbar-clearance;
+	}
 }
 
 .connectRow {

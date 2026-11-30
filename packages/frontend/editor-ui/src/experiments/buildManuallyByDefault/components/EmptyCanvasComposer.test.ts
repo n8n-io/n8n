@@ -49,6 +49,17 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError: mocks.showError }),
 }));
 
+let resizeObserverCallback:
+	| ((entries: Array<{ contentRect: { width: number } }>) => void)
+	| undefined;
+
+vi.mock('@vueuse/core', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@vueuse/core')>()),
+	useResizeObserver: (_target: unknown, callback: typeof resizeObserverCallback) => {
+		resizeObserverCallback = callback;
+	},
+}));
+
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('vue-router')>()),
 	useRouter: () => ({ push: mocks.push }),
@@ -278,6 +289,22 @@ describe('EmptyCanvasComposer', () => {
 			await userEvent.type(input, 'Line{Shift>}{Enter}{/Shift}'.repeat(11) + 'Last');
 
 			await waitFor(() => expect(input.style.height).toBe(`${8 * LINE_HEIGHT}px`));
+		});
+
+		it('measures again when the form gets narrower', async () => {
+			let lines = 2;
+			vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(
+				() => lines * LINE_HEIGHT,
+			);
+			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
+			const input = getByTestId('empty-canvas-composer-input');
+			await userEvent.type(input, 'A long prompt');
+			await waitFor(() => expect(input.style.height).toBe(`${2 * LINE_HEIGHT}px`));
+
+			lines = 3;
+			resizeObserverCallback?.([{ contentRect: { width: 300 } }]);
+
+			await waitFor(() => expect(input.style.height).toBe(`${3 * LINE_HEIGHT}px`));
 		});
 
 		it('goes back to one line when the prompt is cleared', async () => {
