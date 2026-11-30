@@ -8,8 +8,8 @@ import {
 	mintResumeToken,
 	mintStepBoundResumeToken,
 	SharedSecretIdentityVerifier,
-	type EngineWorkQueues,
 	type ExecutionResponseSender,
+	type WorkQueueFactory,
 } from '@n8n/engine';
 import type { V1StepExecutorDeps } from '@n8n/node-engine-compatibility';
 import type { BinaryDataService } from 'n8n-core';
@@ -159,7 +159,7 @@ describe('EngineV2Runtime', () => {
 	const initOptions = () => ({
 		responseSender: mock<ExecutionResponseSender>(),
 		lifecycleEventSender: { send: vi.fn().mockResolvedValue(undefined) },
-		queues: mock<EngineWorkQueues>(),
+		workQueueFactory: mock<WorkQueueFactory>(),
 	});
 
 	const newRuntime = (
@@ -274,13 +274,19 @@ describe('EngineV2Runtime', () => {
 			});
 		});
 
-		it('passes the work queues it is given to the engine', async () => {
+		it('passes the work queue factory it is given and the concurrency of the engine config to the engine', async () => {
 			const options = initOptions();
 
-			await newRuntime().init(options);
+			await newRuntime('postgres://engine', {
+				orchestrationConcurrency: 2,
+				stepConcurrency: 3,
+			}).init(options);
 
 			expect(mocks.createEngineRuntime).toHaveBeenCalledWith(
-				expect.objectContaining({ queues: options.queues }),
+				expect.objectContaining({
+					workQueueFactory: options.workQueueFactory,
+					concurrency: { orchestration: 2, step: 3 },
+				}),
 			);
 		});
 
@@ -367,7 +373,7 @@ describe('EngineV2Runtime', () => {
 		it('injects no lifecycle event callback without a lifecycle event sender', async () => {
 			await newRuntime().init({
 				responseSender: mock<ExecutionResponseSender>(),
-				queues: mock<EngineWorkQueues>(),
+				workQueueFactory: mock<WorkQueueFactory>(),
 			});
 
 			expect(
@@ -626,7 +632,7 @@ describe('EngineV2Runtime', () => {
 
 		const engineOptions = () =>
 			mocks.createEngineRuntime.mock.calls[0][0] as {
-				queues: unknown;
+				workQueueFactory: unknown;
 				instrumentation?: { wrapStores: (stores: unknown) => unknown };
 			};
 
@@ -636,7 +642,7 @@ describe('EngineV2Runtime', () => {
 
 			await newRuntime().init(options);
 
-			expect(engineOptions().queues).not.toBe(options.queues);
+			expect(engineOptions().workQueueFactory).not.toBe(options.workQueueFactory);
 			expect(registry.getSingleMetric('n8n_engine_queue_depth')).toBeDefined();
 			const finishExecution = vi.fn().mockResolvedValue({ finishedAt: new Date() });
 			const stores = engineOptions().instrumentation?.wrapStores({
@@ -669,7 +675,7 @@ describe('EngineV2Runtime', () => {
 
 			await newRuntime().init(options);
 
-			expect(engineOptions().queues).toBe(options.queues);
+			expect(engineOptions().workQueueFactory).toBe(options.workQueueFactory);
 			expect(engineOptions().instrumentation).toBeUndefined();
 			expect(externalDependencies({ executionStore: {}, stepStore: {} }).v1StepExecutor).toBe(
 				mocks.v1StepExecutor,
