@@ -46,6 +46,12 @@ export interface OpenSimulationInput {
 	testRunRequested?: boolean;
 }
 
+/**
+ * The longest time held actions keep a session past its idle time, counted from when the session
+ * opened. After it, an idle session expires and its held actions are lost.
+ */
+export const HELD_ACTIONS_MAX_SESSION_LIFETIME_MS = 4 * Time.hours.toMilliseconds;
+
 /** Decides whether a draft run is a test run. A marked test chat stays one, also with the flag off. */
 @Service()
 export class SimulationSessionService {
@@ -57,6 +63,11 @@ export class SimulationSessionService {
 		(expired) => {
 			void this.closeWorld(expired.session);
 		},
+		// The held actions exist only in the session, so it stays until they are committed.
+		// The cap stops an abandoned chat from keeping its world open for ever.
+		(cached) =>
+			cached.session.hasPendingHeldActions() &&
+			Date.now() - cached.createdAt < HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
 	);
 
 	private readonly opening = new Map<string, Promise<SimulationSession | undefined>>();
@@ -73,6 +84,39 @@ export class SimulationSessionService {
 		private readonly chatIntegrations: ChatIntegrationRegistry,
 		private readonly credentialsFinder: CredentialsFinderService,
 	) {}
+
+	/**
+	 * Returns the active simulation session bound to this owner, project, agent, and test chat.
+	 * Returns nothing when the test chat was removed or the connections of the draft changed,
+	 * so the held actions of that world cannot run.
+	 */
+	async getSession(params: SessionOwner): Promise<SimulationSession | undefined> {
+		const key = sessionKey(params);
+		const cached = this.sessions.get(key);
+		if (!cached) return undefined;
+		const valid = await this.isStillValid(params, cached);
+		// A new turn can replace the entry during the lookups. Its world is not the one read here.
+		if (this.sessions.get(key) !== cached) return undefined;
+		if (!valid) {
+			this.dropSession(key, cached);
+			return undefined;
+		}
+		this.sessions.touch(key);
+		return cached.session;
+	}
+
+	/** The checks of each turn: the thread keeps its marker and the connections did not change. */
+	private async isStillValid(params: SessionOwner, cached: CachedSession): Promise<boolean> {
+		if (
+			cached.marked &&
+			!(await this.threadRepository.findTestChatState(params.testChatId))?.testChat
+		) {
+			return false;
+		}
+		if (cached.bindingDigest === undefined) return true;
+		const { config } = await this.describeAgent(params.agentId, params.projectId);
+		return (await this.bindingFor(config, params.user)).digest === cached.bindingDigest;
+	}
 
 	async openForDraftRun(input: OpenSimulationInput): Promise<SimulationSession | undefined> {
 		const key = sessionKey(input);
@@ -290,6 +334,7 @@ export class SimulationSessionService {
 			// The binding stays in this process. The backend never receives it.
 			...(binding ? { bindingDigest: binding.digest } : {}),
 			marked,
+			createdAt: Date.now(),
 		};
 		this.sessions.set(sessionKey(input), entry);
 		return session;
@@ -494,6 +539,8 @@ interface CachedSession {
 	bindingDigest?: string;
 	/** True after this session stored the test chat marker of its thread. */
 	marked: boolean;
+	/** When the session opened, in milliseconds since the epoch. */
+	createdAt: number;
 }
 
 interface DescribedAgent {
@@ -503,8 +550,10 @@ interface DescribedAgent {
 	hostGaps: Map<string, string>;
 }
 
+type SessionOwner = Pick<OpenSimulationInput, 'user' | 'projectId' | 'agentId' | 'testChatId'>;
+
 /** A session belongs to one chat of one agent and user, so a reused chat ID never shares a world. */
-function sessionKey({ user, projectId, agentId, testChatId }: OpenSimulationInput): string {
+function sessionKey({ user, projectId, agentId, testChatId }: SessionOwner): string {
 	return `${user.id}:${projectId}:${agentId}:${testChatId}`;
 }
 
