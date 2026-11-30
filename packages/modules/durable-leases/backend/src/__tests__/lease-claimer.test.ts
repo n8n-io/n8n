@@ -539,6 +539,148 @@ describe('LeaseClaimer', () => {
 		});
 	});
 
+	describe('beat check', () => {
+		const claimHeld = async (keys: string[]) => {
+			leases.existsClaimable.mockResolvedValueOnce(true);
+			leases.lockClaimable.mockResolvedValueOnce(keys.map((key) => row(key)));
+			await startAndPoll();
+		};
+
+		const leaseOf = (key: string) => heldLeases().find((lease) => lease.key === key)!;
+
+		const beat = async (id = 'session-1') => {
+			(claimer as unknown as { onSessionRenewed(id: string): void }).onSessionRenewed(id);
+			await vi.advanceTimersByTimeAsync(0);
+		};
+
+		let nowMs: number;
+
+		beforeEach(() => {
+			nowMs = 0;
+			vi.spyOn(clock, 'monotonicMs').mockImplementation(() => nowMs);
+		});
+
+		it('reads the rows of the renewed session', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			leases.findHeldBySession.mockResolvedValue([{ key: 'a', fencingToken: 11 }]);
+
+			await beat();
+
+			expect(leases.findHeldBySession).toHaveBeenCalledWith('test-kind', 'session-1', {});
+		});
+
+		it('keeps a lease whose row still has its token', async () => {
+			await claimHeld(['a', 'b']);
+			nowMs = 100;
+			leases.findHeldBySession.mockResolvedValue([
+				{ key: 'a', fencingToken: 11 },
+				{ key: 'b', fencingToken: 12 },
+			]);
+
+			await beat();
+
+			expect(leaseOf('a').signal.aborted).toBe(false);
+			expect(leaseOf('b').signal.aborted).toBe(false);
+		});
+
+		it('aborts with lost a lease whose row is gone', async () => {
+			await claimHeld(['a', 'b']);
+			nowMs = 100;
+			leases.findHeldBySession.mockResolvedValue([{ key: 'b', fencingToken: 12 }]);
+
+			await beat();
+
+			expect(leaseOf('a').signal.aborted).toBe(true);
+			expect(leaseOf('a').signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
+			expect(leaseOf('b').signal.aborted).toBe(false);
+		});
+
+		it('aborts with lost a lease whose row has another token', async () => {
+			await claimHeld(['a', 'b']);
+			nowMs = 100;
+			leases.findHeldBySession.mockResolvedValue([
+				{ key: 'a', fencingToken: 99 },
+				{ key: 'b', fencingToken: 12 },
+			]);
+
+			await beat();
+
+			expect(leaseOf('a').signal.reason).toMatchObject({ reason: 'lost' });
+			expect(leaseOf('b').signal.aborted).toBe(false);
+		});
+
+		it('aborts with lost a lease whose row moved to another session', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			leases.findHeldBySession.mockResolvedValue([{ key: 'z', fencingToken: 11 }]);
+
+			await beat();
+
+			expect(leaseOf('a').signal.reason).toMatchObject({ reason: 'lost' });
+		});
+
+		it('skips a lease created at the moment the read started', async () => {
+			await claimHeld(['a']);
+			leases.findHeldBySession.mockResolvedValue([]);
+
+			await beat();
+
+			expect(leaseOf('a').signal.aborted).toBe(false);
+		});
+
+		it('skips a lease claimed while the read is in flight', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			let finishRead!: (rows: Array<{ key: string; fencingToken: number }>) => void;
+			leases.findHeldBySession.mockImplementation(
+				async () => await new Promise((resolve) => (finishRead = resolve)),
+			);
+			await beat();
+
+			nowMs = 200;
+			leases.existsClaimable.mockResolvedValueOnce(true);
+			leases.lockClaimable.mockResolvedValueOnce([row('c')]);
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+			finishRead([{ key: 'a', fencingToken: 11 }]);
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(leaseOf('c').signal.aborted).toBe(false);
+			expect(leaseOf('a').signal.aborted).toBe(false);
+		});
+
+		it('runs one check at a time', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			let finishRead!: (rows: Array<{ key: string; fencingToken: number }>) => void;
+			leases.findHeldBySession.mockImplementation(
+				async () => await new Promise((resolve) => (finishRead = resolve)),
+			);
+
+			await beat();
+			await beat();
+
+			expect(leases.findHeldBySession).toHaveBeenCalledTimes(1);
+
+			finishRead([{ key: 'a', fencingToken: 11 }]);
+			await vi.advanceTimersByTimeAsync(0);
+			await beat();
+
+			expect(leases.findHeldBySession).toHaveBeenCalledTimes(2);
+		});
+
+		it('logs and aborts nothing when the read fails', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			leases.findHeldBySession.mockRejectedValue(new Error('database unavailable'));
+
+			await beat();
+
+			expect(logger.warn).toHaveBeenCalled();
+			expect(leaseOf('a').signal.aborted).toBe(false);
+		});
+	});
+
 	describe('session loss', () => {
 		it('aborts every held lease with lost when the session is lost', async () => {
 			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);

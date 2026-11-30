@@ -780,6 +780,85 @@ describe('LeaseSessionManager', () => {
 		await expectHeld(first.id);
 	});
 
+	it('tells the listener after each successful renewal of the current session', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const onSessionRenewed = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed });
+		await session.start();
+		const [first] = insertedSessions();
+		expect(onSessionRenewed).not.toHaveBeenCalled();
+
+		await nextBeat();
+
+		expect(onSessionRenewed).toHaveBeenCalledTimes(1);
+		expect(onSessionRenewed).toHaveBeenCalledWith(first.id);
+
+		await nextBeat();
+
+		expect(onSessionRenewed).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not tell the listener of a renewal when the renewal finds the session expired', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const onSessionRenewed = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed });
+		sessions.renewLive.mockResolvedValue(false);
+		await session.start();
+
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+		expect(onSessionRenewed).not.toHaveBeenCalled();
+	});
+
+	it('does not tell the listener of a renewal that fails', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const onSessionRenewed = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed });
+		sessions.renewLive.mockRejectedValue(new Error('database unavailable'));
+		await session.start();
+
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+		expect(onSessionRenewed).not.toHaveBeenCalled();
+	});
+
+	it('does not tell the listener of a renewal of a session that is no longer current', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const onSessionRenewed = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed });
+		let finishRenewal!: (renewed: boolean) => void;
+		sessions.renewLive.mockImplementationOnce(
+			async () => await new Promise<boolean>((resolve) => (finishRenewal = resolve)),
+		);
+		await session.start();
+		await nextBeat();
+		now.mono += DEADLINE_MS + 1;
+		await vi.advanceTimersByTimeAsync(100);
+
+		finishRenewal(true);
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(onSessionRenewed).not.toHaveBeenCalled();
+	});
+
+	it('keeps renewing and logs a warning when the renewal listener throws', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		session.setListener({
+			onSessionStarted: vi.fn(),
+			onSessionRenewed: () => {
+				throw new Error('listener failed');
+			},
+		});
+		await session.start();
+		const [first] = insertedSessions();
+
+		await nextBeat();
+
+		expect(logger.warn).toHaveBeenCalled();
+		expect(session.currentSessionId).toBe(first.id);
+		await expectHeld(first.id);
+	});
+
 	it('tells the listener the lost session id on a deadline loss, with the id already cleared', async () => {
 		const seen: Array<{ id: string; current: string | undefined }> = [];
 		session.setListener({
