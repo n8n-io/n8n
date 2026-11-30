@@ -1,73 +1,72 @@
 import { escapeLike, LIKE_ESCAPE_CLAUSE } from '@n8n/db';
 
+import type { SystemAgentMessageFilter } from '@/modules/agents/system-agents/system-agent-conversation.service';
+
 import {
 	ASK_USER_TOOL_NAMES,
 	INVALID_TOOL_CALL_PART_TYPE,
 	TOOL_CALL_PART_TYPE,
 } from '../conversation-history-content';
 
-const toAskUserMarker = (toolName: string) => `%"toolName":"${toolName}"%`;
+const askUserText = (toolName: string) => `"toolName":"${toolName}"`;
+const toolCallText = `"type":"${TOOL_CALL_PART_TYPE}"`;
+const invalidToolCallText = `"type":"${INVALID_TOOL_CALL_PART_TYPE}"`;
 
 /** Query parameters that match ask-user rows under the current and every former tool name. */
 export const ASK_USER_CONTENT_MARKERS: Record<string, string> = Object.fromEntries(
 	ASK_USER_TOOL_NAMES.map((toolName, index) => [
 		`askUserMarker${index}`,
-		toAskUserMarker(toolName),
+		`%${askUserText(toolName)}%`,
 	]),
 );
 
-/**
- * The serialized message of a row. Legacy rows store it as text. Agents rows
- * store it in a JSON column, which Postgres cannot match with `LIKE`, so the
- * Agents variant casts it to text first.
- */
-export function contentText(alias: string, storage: 'text' | 'json' = 'text'): string {
-	return storage === 'json' ? `CAST(${alias}.content AS TEXT)` : `${alias}.content`;
-}
-
-const askUserCondition = (content: string) =>
+const askUserCondition = (alias: string) =>
 	`(${Object.keys(ASK_USER_CONTENT_MARKERS)
-		.map((key) => `${content} LIKE :${key}`)
+		.map((key) => `${alias}.content LIKE :${key}`)
 		.join(' OR ')})`;
 
 export function buildSearchLikePattern(query: string): string {
 	return `%${escapeLike(query.toLowerCase())}%`;
 }
 
-export function buildVisibleRowCondition(alias: string, content = contentText(alias)): string {
+export function buildVisibleRowCondition(alias: string): string {
 	return (
 		`(${alias}.role = 'user'` +
-		` OR (${content} NOT LIKE :toolCallMarker AND ${content} NOT LIKE :invalidToolCallMarker)` +
-		` OR ${askUserCondition(content)})`
+		` OR (${alias}.content NOT LIKE :toolCallMarker AND ${alias}.content NOT LIKE :invalidToolCallMarker)` +
+		` OR ${askUserCondition(alias)})`
 	);
 }
 
 export const VISIBLE_ROW_MARKERS = {
 	...ASK_USER_CONTENT_MARKERS,
-	toolCallMarker: `%"type":"${TOOL_CALL_PART_TYPE}"%`,
-	invalidToolCallMarker: `%"type":"${INVALID_TOOL_CALL_PART_TYPE}"%`,
+	toolCallMarker: `%${toolCallText}%`,
+	invalidToolCallMarker: `%${invalidToolCallText}%`,
 };
 
-export function buildMessageMatchCondition(alias: string, content = contentText(alias)): string {
+export function buildMessageMatchCondition(alias: string): string {
 	return (
-		`((${alias}.role = 'user' AND LOWER(${content}) LIKE :pattern ${LIKE_ESCAPE_CLAUSE})` +
-		` OR (${alias}.role = 'assistant' AND ${askUserCondition(content)}` +
-		` AND LOWER(${content}) LIKE :pattern ${LIKE_ESCAPE_CLAUSE}))`
+		`((${alias}.role = 'user' AND LOWER(${alias}.content) LIKE :pattern ${LIKE_ESCAPE_CLAUSE})` +
+		` OR (${alias}.role = 'assistant' AND ${askUserCondition(alias)}` +
+		` AND LOWER(${alias}.content) LIKE :pattern ${LIKE_ESCAPE_CLAUSE}))`
 	);
 }
+
+const ASK_USER_TEXTS = ASK_USER_TOOL_NAMES.map(askUserText);
 
 /**
- * Agents rows that the transcript shows. Machine turns, such as stop reports
- * and hidden system messages, carry `origin.hidden` and are not conversation.
- * An input with an origin and no `modelContextAt` is still queued, was
- * discarded or was rejected: the runtime history leaves it out, so recall
- * does too.
+ * {@link buildVisibleRowCondition} for Agents threads: user rows, assistant
+ * rows without tool calls, and ask-user rows.
  */
-export function buildShownAgentRowCondition(alias: string): string {
-	return (
-		`((${alias}.origin IS NULL OR CAST(${alias}.origin AS TEXT) NOT LIKE :hiddenOriginMarker)` +
-		` AND (${alias}.modelContextAt IS NOT NULL OR ${alias}.origin IS NULL))`
-	);
-}
+export const AGENT_VISIBLE_ROW_FILTERS: SystemAgentMessageFilter[] = [
+	{ roles: ['user'] },
+	{ roles: ['assistant'], containsNone: [toolCallText, invalidToolCallText] },
+	{ roles: ['assistant'], containsAny: ASK_USER_TEXTS },
+];
 
-export const HIDDEN_ORIGIN_MARKERS = { hiddenOriginMarker: '%"hidden":true%' };
+/** {@link buildMessageMatchCondition} for Agents threads. */
+export function agentMessageMatchFilters(query: string): SystemAgentMessageFilter[] {
+	return [
+		{ roles: ['user'], text: query },
+		{ roles: ['assistant'], containsAny: ASK_USER_TEXTS, text: query },
+	];
+}

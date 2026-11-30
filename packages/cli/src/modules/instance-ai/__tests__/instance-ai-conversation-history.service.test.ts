@@ -64,6 +64,8 @@ function threadHit(
 		title: 'Weekly digest',
 		updatedAt: UPDATED_AT,
 		source: 'instance-ai',
+		userId: USER_ID,
+		projectId: PROJECT_ID,
 		...overrides,
 	};
 }
@@ -568,6 +570,8 @@ describe('InstanceAiConversationHistoryService', () => {
 				id: PAST_THREAD_ID,
 				title: 'Weekly digest',
 				source: 'instance-ai',
+				userId: USER_ID,
+				projectId: PROJECT_ID,
 				...overrides,
 			};
 			repository.findOwnedThread.mockResolvedValue(thread);

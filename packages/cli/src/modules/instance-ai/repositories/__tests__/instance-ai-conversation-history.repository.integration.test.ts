@@ -3,18 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import type { Project } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
 import { jsonParse } from 'n8n-workflow';
-import { ensureInstanceAgent } from '@test-integration/db/agents';
-import { createMember } from '@test-integration/db/users';
-
-import { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import {
-	AgentMessageEntity,
-	type AgentMessageOrigin,
-} from '@/modules/agents/entities/agent-message.entity';
-import { AgentThreadEntity } from '@/modules/agents/entities/agent-thread.entity';
-import { systemChatMemoryResourceId } from '@/modules/agents/utils/agent-memory-scope';
+	createAgentSession,
+	createAgentSessionMessage,
+	deleteAgentSessions,
+	ensureInstanceAgent,
+} from '@test-integration/db/agents';
+import { createMember } from '@test-integration/db/users';
 
 import {
 	askUserContent,
@@ -40,8 +36,6 @@ import { InstanceAiThreadRepository } from '../instance-ai-thread.repository';
 const USER_ID = '00000000-0000-4000-8000-000000000001';
 const OTHER_USER_ID = '00000000-0000-4000-8000-000000000002';
 
-const legacy = (id: string): ConversationThreadRef => ({ id, source: 'instance-ai' });
-
 describe('InstanceAiConversationHistoryRepository', () => {
 	let repository: InstanceAiConversationHistoryRepository;
 	// Entity repositories are fixture setup only — the reads under test all
@@ -54,6 +48,12 @@ describe('InstanceAiConversationHistoryRepository', () => {
 
 	const base = new Date('2026-01-01T10:00:00.000Z');
 	const at = (offsetMs: number) => new Date(base.getTime() + offsetMs);
+	const legacy = (id: string): ConversationThreadRef => ({
+		id,
+		source: 'instance-ai',
+		userId: USER_ID,
+		projectId: project.id,
+	});
 
 	beforeAll(async () => {
 		// Both runtimes' tables are mapped, so the legacy cases below also run
@@ -882,12 +882,15 @@ describe('InstanceAiConversationHistoryRepository', () => {
 	describe('Assistant agent threads', () => {
 		let ownerId: string;
 		let otherOwnerId: string;
-		let dataSource: DataSource;
 
-		const agent = (id: string): ConversationThreadRef => ({ id, source: 'assistant-agent' });
+		const agent = (id: string): ConversationThreadRef => ({
+			id,
+			source: 'assistant-agent',
+			userId: ownerId,
+			projectId: project.id,
+		});
 
 		beforeAll(async () => {
-			dataSource = Container.get(DataSource);
 			await ensureInstanceAgent(ASSISTANT_AGENT_ID, ASSISTANT_AGENT_NAME);
 			await ensureInstanceAgent('other-instance-agent', 'Other agent');
 			ownerId = (await createMember()).id;
@@ -895,9 +898,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 		});
 
 		beforeEach(async () => {
-			await dataSource.getRepository(AgentMessageEntity).delete({});
-			await dataSource.getRepository(AgentThreadEntity).delete({});
-			await dataSource.getRepository(AgentExecutionThread).delete({});
+			await deleteAgentSessions();
 		});
 
 		/** A session with one opening message, as the Assistant agent writes it. */
@@ -906,31 +907,23 @@ describe('InstanceAiConversationHistoryRepository', () => {
 				ownerId?: string;
 				projectId?: string;
 				agentId?: string;
-				accessScope?: AgentExecutionThread['accessScope'];
+				accessScope?: 'user' | 'project';
 				title?: string | null;
 				updatedAt?: Date;
 				parentThreadId?: string;
 				withOpeningMessage?: boolean;
 			} = {},
 		): Promise<string> {
-			const id = randomUUID();
 			const owner = options.ownerId ?? ownerId;
-			await dataSource.getRepository(AgentExecutionThread).insert({
-				id,
+			const id = await createAgentSession({
 				agentId: options.agentId ?? ASSISTANT_AGENT_ID,
 				agentName: ASSISTANT_AGENT_NAME,
-				projectId: options.projectId ?? project.id,
-				accessScope: options.accessScope ?? 'user',
 				ownerId: owner,
-				title: options.title === undefined ? null : options.title,
-				parentThreadId: options.parentThreadId ?? null,
+				projectId: options.projectId ?? project.id,
+				accessScope: options.accessScope,
+				title: options.title,
+				parentThreadId: options.parentThreadId,
 				updatedAt: options.updatedAt ?? base,
-			});
-			await dataSource.getRepository(AgentThreadEntity).insert({
-				id,
-				resourceId: systemChatMemoryResourceId(owner),
-				title: null,
-				metadata: null,
 			});
 			if (options.withOpeningMessage !== false) {
 				await createAgentMessage({
@@ -952,27 +945,16 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			content: string;
 			id?: string;
 			createdAt?: Date;
-			origin?: AgentMessageOrigin | null;
+			origin?: Parameters<typeof createAgentSessionMessage>[0]['origin'];
 			/** When the runtime consumed the row. Defaults to `createdAt`. */
 			modelContextAt?: Date | null;
 		}): Promise<string> {
-			const id = options.id ?? randomUUID();
-			const createdAt = options.createdAt ?? base;
-			await dataSource.getRepository(AgentMessageEntity).insert({
-				id,
-				threadId: options.threadId,
-				resourceId: systemChatMemoryResourceId(options.ownerId ?? ownerId),
-				role: options.role,
-				type: null,
+			return await createAgentSessionMessage({
+				...options,
+				ownerId: options.ownerId ?? ownerId,
 				content: jsonParse(options.content),
-				author: null,
-				origin: options.origin === undefined ? { source: 'chat' } : options.origin,
-				modelContent: null,
-				modelContextAt: options.modelContextAt === undefined ? createdAt : options.modelContextAt,
-				createdAt,
-				updatedAt: createdAt,
+				createdAt: options.createdAt ?? base,
 			});
-			return id;
 		}
 
 		async function searchAs(userId: string, query: string, limit = 10) {
@@ -997,9 +979,10 @@ describe('InstanceAiConversationHistoryRepository', () => {
 
 			const rows = await searchAs(ownerId, 'blue-heron');
 
+			const owner = { source: 'assistant-agent', userId: ownerId, projectId: project.id };
 			expect(rows).toEqual([
-				{ id: byMessage, title: 'Project setup', updatedAt: base, source: 'assistant-agent' },
-				{ id: byTitle, title: 'Blue-Heron rollout', updatedAt: at(-1), source: 'assistant-agent' },
+				{ id: byMessage, title: 'Project setup', updatedAt: base, ...owner },
+				{ id: byTitle, title: 'Blue-Heron rollout', updatedAt: at(-1), ...owner },
 			]);
 		});
 
@@ -1094,6 +1077,8 @@ describe('InstanceAiConversationHistoryRepository', () => {
 				id: threadId,
 				title: '',
 				source: 'assistant-agent',
+				userId: ownerId,
+				projectId: project.id,
 			});
 			await expect(
 				repository.findOwnedThread(threadId, otherOwnerId, project.id),
