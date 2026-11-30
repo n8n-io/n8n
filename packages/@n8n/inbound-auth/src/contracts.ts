@@ -76,6 +76,12 @@ export interface ProtectedResource {
 	 */
 	requestOnlyScopes?: readonly string[];
 
+	/**
+	 * Removes scopes that must not be granted when the authorization code goes to
+	 * `redirectUri`. Applied to every consent decision, after `getGrantableScopes`.
+	 */
+	narrowScopesForRedirectUri?(scopes: string[], redirectUri: string): string[];
+
 	/** Tool names unlocked by each grantable scope, for display on the consent screen. */
 	getScopeTools?(): Record<string, string[]> | Promise<Record<string, string[]>>;
 

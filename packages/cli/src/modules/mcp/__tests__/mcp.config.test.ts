@@ -10,6 +10,7 @@ describe('McpConfig', () => {
 	afterEach(() => {
 		delete process.env.N8N_MCP_SERVER_RATE_LIMIT;
 		delete process.env.N8N_MCP_BASE_URL;
+		delete process.env.N8N_MCP_GATEWAY_CREDITS_ALLOWED_ORIGINS;
 	});
 
 	it('applies the documented default limit', () => {
@@ -70,5 +71,32 @@ describe('McpConfig', () => {
 				expect(Container.get(McpConfig).baseUrl).toBe('');
 			},
 		);
+	});
+
+	describe('gatewayCreditsAllowedOrigins', () => {
+		it('defaults to an empty list', () => {
+			expect(Container.get(McpConfig).gatewayCreditsAllowedOrigins).toEqual([]);
+		});
+
+		it('reads a comma-separated list and keeps only each origin', () => {
+			process.env.N8N_MCP_GATEWAY_CREDITS_ALLOWED_ORIGINS =
+				'https://nod.example.com/app, https://nod2.example.com:8443,https://nod.example.com';
+
+			expect(Container.get(McpConfig).gatewayCreditsAllowedOrigins).toEqual([
+				'https://nod.example.com',
+				'https://nod2.example.com:8443',
+				'https://nod.example.com',
+			]);
+		});
+
+		it.each([
+			'http://nod.example.com',
+			'not-a-url',
+			'https://ok.example.com,http://bad.example.com',
+		])('falls back to an empty list when given a value that is not HTTPS (%s)', (value) => {
+			process.env.N8N_MCP_GATEWAY_CREDITS_ALLOWED_ORIGINS = value;
+
+			expect(Container.get(McpConfig).gatewayCreditsAllowedOrigins).toEqual([]);
+		});
 	});
 });

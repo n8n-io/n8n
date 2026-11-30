@@ -7,9 +7,11 @@ import { lazyImport } from '@n8n/utils/lazy-import';
 import type { Request, Response } from 'express';
 import { ErrorReporter } from 'n8n-core';
 
+import { OAuthClientRepository } from '@/modules/oauth-server/database/repositories/oauth-client.repository';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 
 import { McpProtectedResource } from './mcp-protected-resource';
+import { canClientHoldGatewayToken } from './mcp-gateway-token';
 import { canIssueGatewayToken } from './mcp-scopes';
 import { McpServerMiddlewareService } from './mcp-server-middleware.service';
 import { McpConfig } from './mcp.config';
@@ -46,6 +48,8 @@ export class McpController {
 		private readonly logger: Logger,
 		private readonly mcpProtectedResource: McpProtectedResource,
 		private readonly aiGatewayService: AiGatewayService,
+		private readonly oauthClientRepository: OAuthClientRepository,
+		private readonly config: McpConfig,
 	) {}
 
 	// Add CORS headers helper
@@ -224,7 +228,8 @@ export class McpController {
 	 * This is a plain endpoint and not an MCP tool on purpose: a tool result goes into a
 	 * model's context, and a model can be told to leak it. An OAuth grant needs the
 	 * `aiGateway:token` scope, which the consent screen offers only when the client asks for it.
-	 * An MCP API key is refused. The route sends no CORS headers, so a web page cannot read the token.
+	 * An MCP API key is refused. The client's redirect URIs must all be on the user's own computer or
+	 * on an allowlisted origin. The route sends no CORS headers, so a web page cannot read the token.
 	 */
 	@Post('/gateway-token', {
 		ipRateLimit: createIpRateLimit(mcpConfig.rateLimitServer),
@@ -241,6 +246,18 @@ export class McpController {
 			res
 				.status(403)
 				.json({ message: 'An OAuth connection that grants the aiGateway:token scope is required' });
+			return;
+		}
+
+		// Checked on every call, not only at consent, so removing an origin stops existing grants.
+		const client = mcpCaller?.clientId
+			? await this.oauthClientRepository.findById(mcpCaller.clientId, {})
+			: null;
+		if (
+			!client ||
+			!canClientHoldGatewayToken(client.redirectUris, this.config.gatewayCreditsAllowedOrigins)
+		) {
+			res.status(403).json({ message: 'This app is not allowed to use Gateway credits' });
 			return;
 		}
 

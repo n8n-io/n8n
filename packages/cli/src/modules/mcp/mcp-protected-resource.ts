@@ -29,6 +29,7 @@ import {
 	isCommunityNodeInstallAvailable,
 	isMigrationReportAvailable,
 } from './mcp-tool-availability';
+import { GATEWAY_TOKEN_SCOPE, isGatewayTokenRedirectUri } from './mcp-gateway-token';
 import { McpConfig } from './mcp.config';
 import { McpSettingsService } from './mcp.settings.service';
 
@@ -44,7 +45,6 @@ const MIGRATION_REPORT_SCOPES = new Set<string>([
 	'breakingChanges:migrate',
 ]);
 
-const GATEWAY_TOKEN_SCOPE = 'aiGateway:token';
 const MCP_RESOURCE_PATH = '/mcp-server/http';
 
 // Pre-RFC-8707 audience value. Do not modify — existing tokens were signed with this string
@@ -217,6 +217,17 @@ export class McpProtectedResource implements ProtectedResource {
 				(installAvailable || scope !== 'communityPackage:install') &&
 				(migrationReportReadable || !MIGRATION_REPORT_SCOPES.has(scope)),
 		);
+	}
+
+	/**
+	 * `aiGateway:token` is granted only when the code goes to the user's own computer or to an
+	 * allowlisted origin. A remote app cannot receive a code at either.
+	 */
+	narrowScopesForRedirectUri(scopes: string[], redirectUri: string): string[] {
+		if (isGatewayTokenRedirectUri(redirectUri, this.mcpConfig.gatewayCreditsAllowedOrigins)) {
+			return scopes;
+		}
+		return scopes.filter((scope) => scope !== GATEWAY_TOKEN_SCOPE);
 	}
 
 	async isAvailable(): Promise<boolean> {

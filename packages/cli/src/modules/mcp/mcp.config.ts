@@ -20,6 +20,30 @@ const baseUrlSchema = z
 		return `${url.origin}${url.pathname}`.replace(/\/$/, '');
 	});
 
+/** Parses a comma-separated list of HTTPS URLs into their origins. */
+const httpsOriginListSchema = z
+	.string()
+	.transform((raw) =>
+		[...new Set(raw.split(',').map((entry) => entry.trim()))].filter((entry) => entry.length > 0),
+	)
+	.pipe(
+		z.array(
+			z
+				.string()
+				.refine(
+					(value) => {
+						try {
+							return new URL(value).protocol === 'https:';
+						} catch {
+							return false;
+						}
+					},
+					{ message: 'Must be a valid https URL' },
+				)
+				.transform((value) => new URL(value).origin),
+		),
+	);
+
 /** Configuration for the instance MCP server module. */
 @Config
 export class McpConfig {
@@ -57,4 +81,12 @@ export class McpConfig {
 	 */
 	@Env('N8N_MCP_COMMUNITY_NODE_DISCOVERY_ENABLED')
 	communityNodeDiscoveryEnabled: boolean = true;
+
+	/**
+	 * Comma-separated list of HTTPS origins of apps outside n8n that can use your users' Gateway
+	 * credits after the user approves, for example `https://nod.example.com`. Apps that run on the
+	 * user's own computer can always ask. When unset, only those apps can use Gateway credits.
+	 */
+	@Env('N8N_MCP_GATEWAY_CREDITS_ALLOWED_ORIGINS', httpsOriginListSchema)
+	gatewayCreditsAllowedOrigins: string[] = [];
 }

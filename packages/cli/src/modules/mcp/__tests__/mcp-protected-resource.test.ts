@@ -64,6 +64,7 @@ describe('McpProtectedResource', () => {
 		postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
 		postHogClient.getFeatureFlags.mockResolvedValue({});
 		mcpConfig.baseUrl = '';
+		mcpConfig.gatewayCreditsAllowedOrigins = [];
 		moduleRegistry.isActive.mockReturnValue(true);
 		vi.mocked(moduleRegistry.settings.get).mockReturnValue(undefined);
 		licenseState.isFoldersLicensed.mockReturnValue(true);
@@ -83,6 +84,27 @@ describe('McpProtectedResource', () => {
 		it('is supported while Gateway credits are enabled, and unlocks no tool', async () => {
 			expect(resource.scopes).toContain('aiGateway:token');
 			expect((await resource.getScopeTools())['aiGateway:token']).toEqual([]);
+		});
+
+		it('is kept for a redirect URI on the user computer or an allowlisted origin', () => {
+			mcpConfig.gatewayCreditsAllowedOrigins = ['https://nod.example.com'];
+
+			for (const uri of ['http://127.0.0.1:4000/cb', 'https://nod.example.com/cb']) {
+				expect(
+					resource.narrowScopesForRedirectUri(['workflow:read', 'aiGateway:token'], uri),
+				).toEqual(['workflow:read', 'aiGateway:token']);
+			}
+		});
+
+		it('is removed for any other redirect URI, leaving the other scopes', () => {
+			mcpConfig.gatewayCreditsAllowedOrigins = [];
+
+			expect(
+				resource.narrowScopesForRedirectUri(
+					['workflow:read', 'aiGateway:token'],
+					'https://client.example.org/cb',
+				),
+			).toEqual(['workflow:read']);
 		});
 
 		it('is withheld while Gateway credits are disabled', async () => {

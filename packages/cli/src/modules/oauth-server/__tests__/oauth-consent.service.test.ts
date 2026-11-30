@@ -222,6 +222,7 @@ describe('OAuthConsentService', () => {
 					// the deep mock would otherwise auto-create one returning undefined.
 					getGrantableScopes: async () => [...INSTANCE_SCOPES],
 					requestOnlyScopes: [],
+					narrowScopesForRedirectUri: (scopes: string[]) => scopes,
 					getScopeTools: async () => scopeTools,
 				});
 				protectedResourceRegistry.getDefaultResource.mockReturnValue(resource);
@@ -1108,6 +1109,30 @@ describe('OAuthConsentService', () => {
 
 		it('rejects an approval for a request-only scope the client did not request', async () => {
 			oauthSessionService.verifySession.mockReturnValue(sessionPayload);
+
+			await expect(
+				service.handleConsentDecision('t', mock<User>({ id: 'user-1' }), true, [
+					'workflow:read',
+					REQUEST_ONLY,
+				]),
+			).rejects.toThrow(`Scopes cannot be granted: ${REQUEST_ONLY}`);
+		});
+
+		it('applies the resource rule for the redirect URI that receives the code', async () => {
+			protectedResourceRegistry.getDefaultResource.mockReturnValue({
+				...resource,
+				narrowScopesForRedirectUri: (scopes: string[], redirectUri: string) =>
+					redirectUri.startsWith('http://127.0.0.1')
+						? scopes
+						: scopes.filter((scope) => scope !== REQUEST_ONLY),
+			} as unknown as ProtectedResource);
+			oauthSessionService.verifySession.mockReturnValue({
+				...sessionPayload,
+				requestedScopes: ['workflow:read', REQUEST_ONLY],
+			});
+
+			const result = await service.getConsentDetails('t', mock<User>({ id: 'user-1' }));
+			expect(result).toMatchObject({ ok: true, scopes: ['workflow:read'] });
 
 			await expect(
 				service.handleConsentDecision('t', mock<User>({ id: 'user-1' }), true, [

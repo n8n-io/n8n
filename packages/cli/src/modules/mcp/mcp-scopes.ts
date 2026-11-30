@@ -11,6 +11,7 @@ import {
 	MCP_UNDO_USER_PREFERENCE_TOOL_NAME,
 	MCP_UPDATE_USER_PREFERENCE_TOOL_NAME,
 } from './mcp.constants';
+import { GATEWAY_TOKEN_SCOPE } from './mcp-gateway-token';
 
 /**
  * Maps each grantable OAuth scope to the MCP tools it unlocks. A tool is
@@ -248,7 +249,7 @@ export const SKILL_TOOLS: ReadonlySet<string> = new Set([
  * credits from outside n8n, and API keys live long and are often stored in client config files.
  */
 export function canIssueGatewayToken(grantedScopes: string[] | undefined): boolean {
-	return grantedScopes?.includes('aiGateway:token') ?? false;
+	return grantedScopes?.includes(GATEWAY_TOKEN_SCOPE) ?? false;
 }
 
 function isMcpScope(scope: string): scope is McpScope {
