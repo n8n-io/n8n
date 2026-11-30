@@ -893,6 +893,7 @@ describe('NodeSettings', () => {
 							removedConnections: [],
 							droppedCredentials: [],
 							fromVersion: 1,
+							toVersion: 1,
 						});
 					},
 				});
@@ -1004,8 +1005,24 @@ describe('NodeSettings', () => {
 						removedConnections: [],
 						droppedCredentials: [],
 						fromVersion: 1,
+						toVersion: 2,
 					},
 				});
+			});
+
+			it('shows the banner only while the node is on the version of the change', async () => {
+				const { workflowDocumentStore, queryByTestId } = await renderAndUpdate();
+				const node = workflowDocumentStore.getNodeByName(httpNode.name)!;
+				const updatedParameters = { ...node.parameters };
+				expect(queryByTestId('node-version-change-banner')).toBeInTheDocument();
+
+				workflowDocumentStore.setNodeTypeVersion(httpNode.name, 1, httpNode.parameters);
+				await nextTick();
+				expect(queryByTestId('node-version-change-banner')).not.toBeInTheDocument();
+
+				workflowDocumentStore.setNodeTypeVersion(httpNode.name, 2, updatedParameters);
+				await nextTick();
+				expect(queryByTestId('node-version-change-banner')).toBeInTheDocument();
 			});
 
 			it('turns the banner green when the required parameter of that version gets a value', async () => {

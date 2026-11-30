@@ -263,9 +263,11 @@ const showVersionPicker = computed(
 
 const isVersionPickerDisabled = computed(() => isReadOnly.value || isRestricted.value);
 
-const versionChange = computed(() =>
-	node.value ? ndvStore.value.nodeVersionChanges[node.value.id] : undefined,
-);
+// The change outlives the panel, so it is shown only while the node is on the version it describes.
+const versionChange = computed(() => {
+	const change = node.value ? ndvStore.value.nodeVersionChanges[node.value.id] : undefined;
+	return change?.toVersion === node.value?.typeVersion ? change : undefined;
+});
 
 const hasNewerVersion = computed(() => {
 	const { latest } = versionChoices.value;
@@ -774,6 +776,7 @@ const applyNodeVersion = (targetVersion: number) => {
 			removedConnections,
 			droppedCredentials,
 			fromVersion,
+			toVersion: currentNode.typeVersion,
 		});
 	}
 
