@@ -1,0 +1,40 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentChannelModal.vue
+  s_5f40f18cbe706c::t_a1ddd17228205b 49-50,895-902
+  s_5f40f18cbe706c::t_e040131310c2a6 71,153-163
+  s_5f40f18cbe706c::t_3033bc71a87854 30-31
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderEditorColumn.vue
+  s_5f40f18cbe706c::t_3033bc71a87854 27,306
+packages/frontend/editor-ui/src/features/agents/channels/AgentChannelTestGuidance.vue
+  s_5f40f18cbe706c::t_a6354b6be521bf 114
+  s_5f40f18cbe706c::t_6e6a6bacd474a4 1,3-19,21-76,78-113,115-116
+  s_5f40f18cbe706c::t_9491de370b651b 2,20
+  s_5f40f18cbe706c::t_a59dc75784e8e9 77
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_5f40f18cbe706c::t_a6354b6be521bf 11514-11525
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggersSection.vue
+  s_5f40f18cbe706c::t_e040131310c2a6 56-57,76,535
+packages/frontend/editor-ui/src/features/agents/channels/AgentChannelTestGuidance.test.ts
+  s_5f40f18cbe706c::t_6150e8f886d73b 49-51
+  s_5f40f18cbe706c::t_9491de370b651b 54-55
+  s_5f40f18cbe706c::t_e199c33cdccbc5 1-48,52-53,56-100
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChannelModal.test.ts
+  s_5f40f18cbe706c::t_d2ff3e8b1dcd60 310-320,501-526,528
+  s_5f40f18cbe706c::t_756d0795a7a5a7 238-241
+  s_5f40f18cbe706c::t_6150e8f886d73b 527
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "473c3c7a8e66b19aaea5a2ed5fb4590b6b46dd1b",
+  "prompts": {},
+  "sessions": {
+    "s_5f40f18cbe706c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "369ac57a-1400-45c7-8fb0-9c730f90f9e8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benjamin Schroth <benjamin@n8n.io>"
+    }
+  }
+}
