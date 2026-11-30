@@ -207,5 +207,10 @@ describe('verifyActionToken', () => {
 				executionId: 'exec-123',
 			}),
 		).toThrow(InvalidActionTokenError);
+
+		// A bound token must fail closed when expectedBinding is omitted.
+		expect(() => verifyActionToken(secret, token, 'credentials:read')).toThrow(
+			InvalidActionTokenError,
+		);
 	});
 });

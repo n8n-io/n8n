@@ -99,5 +99,23 @@ describe('EngineControlPlaneTransport', () => {
 
 			expect(() => verifyActionToken(authSecret, mintedToken(), 'credentials:read')).not.toThrow();
 		});
+
+		it('sends binding headers and binds the minted token when ActionTokenBinding is provided', () => {
+			newTransport().forScope('credentials:read', {
+				executionId: 'exec-1',
+				projectId: 'proj-1',
+			});
+
+			const headers = clientOptions?.headers;
+			const resolved = typeof headers === 'function' ? headers() : headers;
+			expect(resolved?.['x-n8n-execution-id']).toBe('exec-1');
+			expect(resolved?.['x-n8n-project-id']).toBe('proj-1');
+			expect(() =>
+				verifyActionToken(authSecret, mintedToken(), 'credentials:read', {
+					executionId: 'exec-1',
+					projectId: 'proj-1',
+				}),
+			).not.toThrow();
+		});
 	});
 });

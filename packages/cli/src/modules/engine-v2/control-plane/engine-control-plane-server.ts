@@ -100,30 +100,41 @@ export class EngineControlPlaneServer {
 			res.status(200).json({ status: 'ok' });
 		});
 
-		// Auth is per route, because each route requires its own token scope. It
-		// runs before the body parser, so an unauthenticated body is never read.
+		// Auth is per route, because each route requires its own token scope.
+		// The pre-body check rejects unauthenticated callers before reading the
+		// body; the post-body check enforces ActionTokenBinding against both
+		// headers and the parsed request body.
 		// n8n's parser bounds the body by `N8N_PAYLOAD_SIZE_MAX`.
 		app.post(
 			CREDENTIALS_RESOLVE_PATH,
-			createEngineControlPlaneAuthMiddleware(this.engineConfig, this.logger, 'credentials:read'),
+			createEngineControlPlaneAuthMiddleware(this.engineConfig, this.logger, 'credentials:read', {
+				skipBindingCheck: true,
+			}),
 			rawBodyReader,
 			bodyParser,
+			createEngineControlPlaneAuthMiddleware(this.engineConfig, this.logger, 'credentials:read'),
 			send(async (req, res) => await this.credentialsController.resolveCredential(req, res)),
 		);
 
 		app.post(
 			DATA_TABLES_CALL_PATH,
-			createEngineControlPlaneAuthMiddleware(this.engineConfig, this.logger, 'data-tables:use'),
+			createEngineControlPlaneAuthMiddleware(this.engineConfig, this.logger, 'data-tables:use', {
+				skipBindingCheck: true,
+			}),
 			rawBodyReader,
 			bodyParser,
+			createEngineControlPlaneAuthMiddleware(this.engineConfig, this.logger, 'data-tables:use'),
 			send(async (req, res) => await this.dataTablesController.call(req, res)),
 		);
 
 		app.post(
 			WORKFLOWS_RESOLVE_PATH,
-			createEngineControlPlaneAuthMiddleware(this.engineConfig, this.logger, 'workflows:resolve'),
+			createEngineControlPlaneAuthMiddleware(this.engineConfig, this.logger, 'workflows:resolve', {
+				skipBindingCheck: true,
+			}),
 			rawBodyReader,
 			bodyParser,
+			createEngineControlPlaneAuthMiddleware(this.engineConfig, this.logger, 'workflows:resolve'),
 			send(async (req, res) => await this.workflowResolveController.resolveWorkflow(req, res)),
 		);
 	}

@@ -57,6 +57,7 @@ export function createEngineControlPlaneAuthMiddleware(
 	engineConfig: EngineConfig,
 	logger: Logger,
 	requiredScope: ActionScope,
+	options?: { readonly skipBindingCheck?: boolean },
 ): SyncRequestHandler {
 	const reject = (req: Request, res: Response, reason: string): void => {
 		// Logged, never returned: an operator needs the reason, a caller must not.
@@ -73,12 +74,13 @@ export function createEngineControlPlaneAuthMiddleware(
 		}
 
 		try {
-			const expectedBinding = extractExpectedBinding(req);
+			const expectedBinding = options?.skipBindingCheck ? undefined : extractExpectedBinding(req);
 			verifyActionToken(
 				engineConfig.authSecret,
 				header.replace(BEARER_PREFIX, ''),
 				requiredScope,
 				expectedBinding,
+				options,
 			);
 		} catch (error) {
 			if (!(error instanceof InvalidActionTokenError)) throw error;

@@ -54,23 +54,42 @@ export function mintActionToken(
 	});
 }
 
+/** Options controlling action token verification. */
+export interface VerifyActionTokenOptions {
+	/**
+	 * When `true`, skips `executionId`/`projectId` binding verification.
+	 * Use only for a pre-body-parser gate paired with a post-body binding check.
+	 */
+	readonly skipBindingCheck?: boolean;
+}
+
 /**
  * Throws unless the token is trustworthy, carries `requiredScope`, and matches
- * any required `expectedBinding` (`executionId` / `projectId`). The secret is
- * read per call, and an unset or under-length one rejects everything.
+ * any required `expectedBinding` (`executionId` / `projectId`). When a token
+ * carries an `executionId` or `projectId` binding, `expectedBinding` must carry
+ * the matching value (fail closed). The secret is read per call, and an unset
+ * or under-length one rejects everything.
  */
 export function verifyActionToken(
 	secret: string,
 	token: string,
 	requiredScope: ActionScope,
 	expectedBinding?: ActionTokenBinding,
+	options?: VerifyActionTokenOptions,
 ): void {
 	const claims = verifySharedSecretToken(ACTION_TOKEN_SPEC, secret, token, actionClaimsSchema);
 	if (claims?.scope !== requiredScope) throw new InvalidActionTokenError();
-	if (expectedBinding?.executionId && claims.executionId !== expectedBinding.executionId) {
+	if (options?.skipBindingCheck) return;
+	if (
+		(claims.executionId !== undefined || expectedBinding?.executionId !== undefined) &&
+		claims.executionId !== expectedBinding?.executionId
+	) {
 		throw new InvalidActionTokenError();
 	}
-	if (expectedBinding?.projectId && claims.projectId !== expectedBinding.projectId) {
+	if (
+		(claims.projectId !== undefined || expectedBinding?.projectId !== undefined) &&
+		claims.projectId !== expectedBinding?.projectId
+	) {
 		throw new InvalidActionTokenError();
 	}
 }

@@ -183,4 +183,28 @@ describe('createEngineControlPlaneAuthMiddleware', () => {
 		expect(next).toHaveBeenCalledTimes(1);
 		expect(matchedRes.status).not.toHaveBeenCalled();
 	});
+
+	it('fails closed when a bound token arrives without body or header binding', () => {
+		const middleware = createEngineControlPlaneAuthMiddleware(
+			mock<EngineConfig>({ authSecret }),
+			logger,
+			'credentials:read',
+		);
+		const token = mintActionToken(authSecret, 'credentials:read', {
+			executionId: 'exec-a',
+			projectId: 'proj-a',
+		});
+		const req = {
+			method: 'POST',
+			originalUrl: '/internal/credentials/resolve',
+			body: undefined,
+			header: vi.fn((name: string) =>
+				name.toLowerCase() === 'authorization' ? `Bearer ${token}` : undefined,
+			),
+		} as unknown as Request;
+		const res = newResponse();
+
+		middleware(req, res, next);
+		expectRejected(res);
+	});
 });
