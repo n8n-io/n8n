@@ -190,4 +190,46 @@ describe('ExecutionLedgerCursorConsumer', () => {
 		await expect(consumer.pollOnce(feed, writer, checkpoints)).rejects.toThrow('postgres timeout');
 		expect(checkpoints.commitCursor).not.toHaveBeenCalled();
 	});
+
+	it('advances base64url execution cursors chronologically even when localeCompare order inverts', async () => {
+		const encodeCursor = (timestamp: string, id: string) =>
+			Buffer.from(JSON.stringify({ t: timestamp, id }), 'utf8').toString('base64url');
+
+		let prevCursor = encodeCursor('2026-11-30T10:00:00.000Z', 'e1');
+		let nextCursor = encodeCursor('2026-11-30T10:00:00.001Z', 'e2');
+		for (let ms = 0; ms < 200; ms++) {
+			const a = encodeCursor(`2026-11-30T10:00:00.${String(ms).padStart(3, '0')}Z`, 'e1');
+			const b = encodeCursor(`2026-11-30T10:00:00.${String(ms + 1).padStart(3, '0')}Z`, 'e2');
+			if (b.localeCompare(a, undefined, { numeric: true }) < 0) {
+				prevCursor = a;
+				nextCursor = b;
+				break;
+			}
+		}
+		expect(nextCursor.localeCompare(prevCursor, undefined, { numeric: true })).toBeLessThan(0);
+
+		const consumer = new ExecutionLedgerCursorConsumer();
+		const writer = mock<ExecutionLedgerWriter>();
+		writer.writeEnded.mockResolvedValue({ hasOwnerProject: true });
+
+		let committedCursor: string | null = prevCursor;
+		const checkpoints: CursorCheckpointStore = {
+			getCursor: async () => committedCursor,
+			commitCursor: async (_id, cursor) => {
+				committedCursor = cursor;
+			},
+		};
+
+		const feed: ExecutionCursorFeedV2<ExecutionLedgerEventPayload> = {
+			fetchAfter: async () => ({
+				events: [makeEnvelope({ eventId: 'evt-chrono', cursor: nextCursor, status: 'completed' })],
+				nextCursor,
+				hasMore: false,
+			}),
+		};
+
+		const result = await consumer.pollOnce(feed, writer, checkpoints);
+		expect(committedCursor).toBe(nextCursor);
+		expect(result.lastCursor).toBe(nextCursor);
+	});
 });
