@@ -443,6 +443,33 @@ export async function getChangedFiles(pullRequestNumber) {
 }
 
 /**
+ * Returns true if any comment in the list starts with the override command and
+ * comes from a user with write access or above.
+ *
+ * @param {Array<{ body?: string, user: { login: string } | null }>} comments
+ * @param {string} command - the override command, e.g. `/size-limit-override`
+ * @param {(username: string) => Promise<string>} getPermission - returns the permission level string
+ * @returns {Promise<boolean>}
+ */
+export async function hasValidOverride(comments, command, getPermission) {
+	for (const comment of comments) {
+		if (!comment.body?.startsWith(command)) {
+			continue;
+		}
+
+		if (!comment.user) {
+			return false;
+		}
+
+		const perm = await getPermission(comment.user.login);
+		if (['admin', 'write', 'maintain'].includes(perm)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
  * The comment a previous run left, found by its bot marker.
  *
  * @param { number } pullRequestNumber

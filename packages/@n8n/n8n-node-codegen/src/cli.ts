@@ -6,6 +6,14 @@ import { compareOperations, findBreakingChanges, loadProperties } from './contra
 import { generate } from './generate';
 import { N8N_NODE_CONFIG } from './n8n-node.config';
 
+type CheckReport = {
+	errors: string[];
+	breaks: string[];
+	outOfDate: boolean;
+	added: string[];
+	removed: string[];
+};
+
 const listOf = (title: string, items: string[]) =>
 	items.length > 0 ? [title, ...items.map((item) => `- ${item}`)] : [];
 
@@ -14,26 +22,20 @@ function fail(lines: string[]) {
 	process.exitCode = 1;
 }
 
-async function main() {
-	const { check, base } = parseArgs({
-		options: { check: { type: 'boolean', default: false }, base: { type: 'string' } },
-	}).values;
-	if (base !== undefined && !check) {
-		fail(['--base works only with --check.']);
-		return;
-	}
+async function run(check: boolean, base: string | undefined): Promise<CheckReport> {
+	const result: CheckReport = { errors: [], breaks: [], outOfDate: false, added: [], removed: [] };
 	const { report, errors, properties, content } = await generate(N8N_NODE_CONFIG);
 	console.log(report);
 	if (errors.length > 0) {
 		fail(listOf('The node cannot be generated:', errors));
-		return;
+		return { ...result, errors };
 	}
 
 	if (base !== undefined) {
-		const breaks = findBreakingChanges(await loadProperties(base), properties);
-		if (breaks.length > 0) {
+		result.breaks = findBreakingChanges(await loadProperties(base), properties);
+		if (result.breaks.length > 0) {
 			fail([
-				...listOf('These changes break saved workflows:', breaks),
+				...listOf('These changes break saved workflows:', result.breaks),
 				'See "Breaking changes" in packages/@n8n/n8n-node-codegen/README.md.',
 			]);
 		} else {
@@ -51,6 +53,7 @@ async function main() {
 			committed === undefined ? [] : await loadProperties(file),
 			properties,
 		);
+		Object.assign(result, { outOfDate: true, added, removed });
 		fail([
 			`${name} is out of date. Run: pnpm --filter @n8n/n8n-node-codegen generate`,
 			...listOf(
@@ -63,6 +66,25 @@ async function main() {
 	} else {
 		await writeFile(file, content);
 		console.log(`\nWrote ${name}.`);
+	}
+	return result;
+}
+
+async function main() {
+	const { check, base, report } = parseArgs({
+		options: {
+			check: { type: 'boolean', default: false },
+			base: { type: 'string' },
+			report: { type: 'string' },
+		},
+	}).values;
+	if ((base !== undefined || report !== undefined) && !check) {
+		fail(['--base and --report work only with --check.']);
+		return;
+	}
+	const result = await run(check, base);
+	if (report !== undefined) {
+		await writeFile(report, JSON.stringify(result, null, '\t'));
 	}
 }
 

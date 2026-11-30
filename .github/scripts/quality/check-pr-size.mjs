@@ -12,7 +12,7 @@
  *   1 – PR exceeds the limit with no valid override
  */
 
-import { initGithub, getEventFromGithubEventPath } from '../github-helpers.mjs';
+import { initGithub, getEventFromGithubEventPath, hasValidOverride } from '../github-helpers.mjs';
 import { matchesGlob } from '../glob.mjs';
 import { isTestFile, TEST_PATTERNS } from '../test-files.mjs';
 
@@ -31,32 +31,6 @@ export const MISC_PATTERNS = [
 export const EXCLUDE_PATTERNS = [...TEST_PATTERNS, ...MISC_PATTERNS];
 
 const BOT_MARKER = '<!-- pr-size-check -->';
-
-/**
- * Returns true if any comment in the list is a valid `/size-limit-override` from a
- * user with write access or above.
- *
- * @param {Array<{ body?: string, user: { login: string } | null }>} comments
- * @param {(username: string) => Promise<string>} getPermission - returns the permission level string
- * @returns {Promise<boolean>}
- */
-export async function hasValidOverride(comments, getPermission) {
-	for (const comment of comments) {
-		if (!comment.body?.startsWith(OVERRIDE_COMMAND)) {
-			continue;
-		}
-
-		if (!comment.user) {
-			return false;
-		}
-
-		const perm = await getPermission(comment.user.login);
-		if (['admin', 'write', 'maintain'].includes(perm)) {
-			return true;
-		}
-	}
-	return false;
-}
 
 /**
  * Returns the total additions across all files, excluding those matching any exclude pattern.
@@ -94,7 +68,7 @@ export async function main() {
 		direction: 'desc',
 	});
 
-	const overrideFound = await hasValidOverride(comments, async (username) => {
+	const overrideFound = await hasValidOverride(comments, OVERRIDE_COMMAND, async (username) => {
 		const { data: perm } = await octokit.rest.repos.getCollaboratorPermissionLevel({
 			owner,
 			repo,

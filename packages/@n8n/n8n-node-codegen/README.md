@@ -16,6 +16,7 @@ public API endpoint gets into the node with no manual node code.
 | `pnpm --filter @n8n/n8n-node-codegen generate` | Prints the operations of the node and writes `properties.generated.ts`. When the file is up to date, it does not change the file. |
 | `pnpm --filter @n8n/n8n-node-codegen generate --check` | Fails when `properties.generated.ts` is out of date, and names the new and the removed operations. It does not write the file. |
 | `pnpm --filter @n8n/n8n-node-codegen generate --check --base <file>` | Runs `generate --check`, and also fails when your changes break saved workflows. See [Check for breaking changes](#check-for-breaking-changes). |
+| `pnpm --filter @n8n/n8n-node-codegen generate --check --report <file>` | Runs `generate --check`, and also writes the result to a JSON file: the errors, the breaking changes, and the new and the removed operations. Use it together with `--base`. |
 | `pnpm --filter @n8n/n8n-node-codegen test` | Runs the tests. |
 
 The `generate` commands fail when the node has errors, and then they do not
