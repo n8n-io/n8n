@@ -1391,7 +1391,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	AGENT_SESSION_STARTED: {
 		name: 'Agent session started',
 		description:
-			'A new top-level project agent session started. Fires once per thread after the thread row commits, across both control and variant arms of 161_agents_goal_based_runs. Excludes delegated sub-agent child threads and system agents. Denominator for the session-level percentage of goal-based runs.',
+			'A new agent session started. Fires once per session across all channels. Excludes sub-agent sessions and the built-in n8n Assistant.',
 		properties: z.object({
 			agent_id: z.string(),
 			thread_id: z.string(),
@@ -1409,7 +1409,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	AGENT_CREATED_PLAN: {
 		name: 'Agent created plan',
 		description:
-			'A top-level agent created an active plan through create_plan. Fires once per plan after the plan commits. Filter is_first_plan = true (or count distinct thread_id) to count goal-based sessions, and pair with "Agent session started" for the percentage of goal-based runs.',
+			'An agent created a plan through create_plan. Fires once per plan. Filter is_first_plan = true (or count distinct thread_id) to count sessions that used a plan.',
 		properties: z.object({
 			agent_id: z.string(),
 			thread_id: z.string(),
@@ -1424,7 +1424,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			is_first_plan: z
 				.boolean()
 				.describe(
-					'True when this is the first plan created in this session thread. Filter is_first_plan = true to count each goal-based session once',
+					'True when this is the first plan created in this session. Filter is_first_plan = true to count each goal-based session once',
 				),
 			task_count: z
 				.number()
@@ -1437,7 +1437,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_STOPPED_AGENT_RUN: {
 		name: 'User stopped agent run',
 		description:
-			'A user stopped a running or paused agent session, turn, or task group. Covers all stop paths: Stop all tasks, background task stop, foreground turn stop, and Stop session. Filter has_plan = true (or has_active_plan = true) and count distinct user_id against "Agent created plan" for the percentage of users who aborted a goal-based run.',
+			'A user stopped a running or paused agent session, turn, or task group. Covers Stop all tasks, background task stop, foreground Stop, and Stop session.',
 		properties: z.object({
 			agent_id: z.string(),
 			thread_id: z.string(),
