@@ -39,7 +39,7 @@ export type RevertChangeNodeVersionPayload = {
 	fromVersion: number;
 	connectionsToRestore: Array<[IConnection, IConnection]>;
 	connectionsToRemove: Array<[IConnection, IConnection]>;
-	onReverted: (live: NodeVersionSnapshot) => void;
+	onBeforeRevert: (live: NodeVersionSnapshot) => void;
 };
 
 export abstract class Undoable {
@@ -342,7 +342,7 @@ export class ReplaceNodeParametersCommand extends Command {
 	}
 }
 
-function snapshotNode(node: NodeVersionSnapshot): NodeVersionSnapshot {
+export function snapshotNode(node: NodeVersionSnapshot): NodeVersionSnapshot {
 	return {
 		name: node.name,
 		typeVersion: node.typeVersion,
@@ -369,6 +369,10 @@ export class ChangeNodeVersionCommand extends Command {
 		this.after = snapshotNode(after);
 	}
 
+	get toVersion(): number {
+		return this.after.typeVersion;
+	}
+
 	getReverseCommand(timestamp: number): Command {
 		return new ChangeNodeVersionCommand(
 			this.nodeId,
@@ -389,7 +393,7 @@ export class ChangeNodeVersionCommand extends Command {
 		);
 	}
 
-	// The listener must call `onReverted` synchronously inside `emit`: `getReverseCommand()` runs right after `revert()` resolves.
+	// The listener must call `onBeforeRevert` synchronously inside `emit`: `getReverseCommand()` runs right after `revert()` resolves.
 	async revert(): Promise<void> {
 		return await new Promise<void>((resolve) => {
 			const payload: RevertChangeNodeVersionPayload = {
@@ -398,7 +402,7 @@ export class ChangeNodeVersionCommand extends Command {
 				fromVersion: this.after.typeVersion,
 				connectionsToRestore: this.connectionsToRestore,
 				connectionsToRemove: this.connectionsToRemove,
-				onReverted: (live) => {
+				onBeforeRevert: (live) => {
 					this.after = snapshotNode(live);
 				},
 			};

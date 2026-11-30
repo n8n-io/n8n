@@ -228,7 +228,7 @@ describe('useHistoryHelper', () => {
 		};
 		const onRevert = (payload: RevertChangeNodeVersionPayload) => {
 			payloads.push(payload);
-			payload.onReverted(editedNode);
+			payload.onBeforeRevert(editedNode);
 		};
 
 		beforeEach(() => {

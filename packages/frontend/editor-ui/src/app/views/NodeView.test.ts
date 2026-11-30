@@ -1030,7 +1030,7 @@ describe('NodeView', () => {
 			fromVersion: 2,
 			connectionsToRestore: [],
 			connectionsToRemove: [],
-			onReverted: vi.fn(),
+			onBeforeRevert: vi.fn(),
 		});
 
 		beforeEach(() => {
@@ -1058,15 +1058,15 @@ describe('NodeView', () => {
 			expect(workflowDocumentStore.getNodeById('set-1')?.typeVersion).toBe(2);
 			const revert = payload();
 			// The store mutates the node in place, so keep what the handler receives.
-			const onReverted = vi.fn((live: RevertChangeNodeVersionPayload['node']) => ({
+			const onBeforeRevert = vi.fn((live: RevertChangeNodeVersionPayload['node']) => ({
 				typeVersion: live.typeVersion,
 				parameters: { ...live.parameters },
 			}));
 
-			historyBus.emit('revertChangeNodeVersion', { ...revert, onReverted });
+			historyBus.emit('revertChangeNodeVersion', { ...revert, onBeforeRevert });
 
-			expect(onReverted).toHaveBeenCalledTimes(1);
-			expect(onReverted).toHaveReturnedWith({ typeVersion: 2, parameters: { mode: 'raw' } });
+			expect(onBeforeRevert).toHaveBeenCalledTimes(1);
+			expect(onBeforeRevert).toHaveReturnedWith({ typeVersion: 2, parameters: { mode: 'raw' } });
 			expect(workflowDocumentStore.getNodeById('set-1')).toMatchObject({
 				typeVersion: 1,
 				parameters: { mode: 'manual' },
@@ -1081,7 +1081,7 @@ describe('NodeView', () => {
 
 			historyBus.emit('revertChangeNodeVersion', revert);
 
-			expect(revert.onReverted).not.toHaveBeenCalled();
+			expect(revert.onBeforeRevert).not.toHaveBeenCalled();
 			expect(workflowDocumentStore.getNodeById('set-1')).toMatchObject({
 				typeVersion: 2,
 				parameters: { mode: 'raw' },

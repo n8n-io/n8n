@@ -26,7 +26,7 @@ const props = defineProps<{
 	readOnly?: boolean;
 }>();
 
-defineEmits<{ undo: [] }>();
+const emit = defineEmits<{ undo: [] }>();
 
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
@@ -127,8 +127,9 @@ const changedDefaultRows = computed(() => {
 					v-if="!readOnly"
 					type="button"
 					:class="[$style.summary, $style.undo]"
+					:aria-label="i18n.baseText('nodeSettings.versionChange.undoAriaLabel')"
 					data-test-id="node-version-change-undo"
-					@click="$emit('undo')"
+					@click="emit('undo')"
 				>
 					{{ i18n.baseText('nodeSettings.versionChange.undo') }}
 				</button>

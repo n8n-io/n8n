@@ -337,6 +337,7 @@ describe('NodeVersionChangeBanner', () => {
 			expect(undo.tagName).toBe('BUTTON');
 			expect(undo).toHaveAttribute('type', 'button');
 			expect(undo).toHaveTextContent('Undo');
+			expect(undo).toHaveAttribute('aria-label', 'Undo version change');
 			await fireEvent.click(undo);
 
 			expect(emitted('undo')).toEqual([[]]);

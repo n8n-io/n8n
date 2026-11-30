@@ -523,19 +523,20 @@ export function useCanvasOperations() {
 		replaceNodeParameters(nodeId, newParameters, currentParameters);
 	}
 
+	// Must stay synchronous: the command reads what `onBeforeRevert` captured right after `emit`. The caller enforces read-only.
 	function revertChangeNodeVersion({
 		nodeId,
 		node,
 		fromVersion,
 		connectionsToRestore,
 		connectionsToRemove,
-		onReverted,
+		onBeforeRevert,
 	}: RevertChangeNodeVersionPayload) {
 		const current = workflowDocumentStore.value.getNodeById(nodeId);
 		// Only revert a node that is on the version the command expects to leave.
 		if (!current || current.typeVersion !== fromVersion) return;
 
-		onReverted(current);
+		onBeforeRevert(current);
 
 		const { name } = current;
 		const hasCredentials = node.credentials !== undefined || current.credentials !== undefined;
@@ -553,12 +554,14 @@ export function useCanvasOperations() {
 		}
 
 		// The node may have been renamed since the snapshot was taken.
-		const withCurrentName = (connection: [IConnection, IConnection]) =>
-			connection.map((endpoint) =>
-				endpoint.node === node.name ? { ...endpoint, node: name } : endpoint,
-			) as [IConnection, IConnection];
-		connectionsToRemove.map(withCurrentName).forEach(revertCreateConnection);
-		connectionsToRestore.map(withCurrentName).forEach(revertDeleteConnection);
+		const withCurrentName = (endpoint: IConnection) =>
+			endpoint.node === node.name ? { ...endpoint, node: name } : endpoint;
+		const remap = ([source, target]: [IConnection, IConnection]): [IConnection, IConnection] => [
+			withCurrentName(source),
+			withCurrentName(target),
+		];
+		connectionsToRemove.map(remap).forEach(revertCreateConnection);
+		connectionsToRestore.map(remap).forEach(revertDeleteConnection);
 
 		nodeHelpers.updateNodeParameterIssuesByName(name);
 		nodeHelpers.updateNodeCredentialIssuesByName(name);

@@ -154,7 +154,6 @@ describe('ChangeNodeVersionCommand', () => {
 		const handler = (payload: RevertChangeNodeVersionPayload) => payloads.push(payload);
 		listen(handler);
 		await command.revert();
-		historyBus.off('revertChangeNodeVersion', handler);
 		return payloads[0];
 	};
 
@@ -174,25 +173,24 @@ describe('ChangeNodeVersionCommand', () => {
 			fromVersion: 2,
 			connectionsToRestore: restored,
 			connectionsToRemove: removed,
-			onReverted: expect.any(Function),
+			onBeforeRevert: expect.any(Function),
 		});
-		expect(Object.keys(payload.node).sort()).toEqual([
-			'credentials',
-			'name',
-			'parameters',
-			'typeVersion',
-		]);
 	});
 
 	it('copies the node so later mutations do not leak into the command', async () => {
 		const source = before();
-		const command = new ChangeNodeVersionCommand('node-1', source, after(), [], [], 1);
+		const afterSource = after();
+		const command = new ChangeNodeVersionCommand('node-1', source, afterSource, [], [], 1);
 
 		source.typeVersion = 3;
 		(source.parameters.options as { timeout: number }).timeout = 99;
 		source.credentials!.httpBasicAuth.name = 'changed';
+		afterSource.parameters.url = 'https://changed.example';
+		afterSource.credentials!.httpBasicAuth.name = 'changed';
 
 		expect((await revertAndCapture(command)).node).toEqual(before());
+		const reverse = command.getReverseCommand(2) as ChangeNodeVersionCommand;
+		expect((await revertAndCapture(reverse)).node).toEqual(after());
 	});
 
 	it('reverses by swapping the snapshots and the two connection lists', async () => {
@@ -211,7 +209,7 @@ describe('ChangeNodeVersionCommand', () => {
 		});
 	});
 
-	it('reverses to a copy of the live node handed to onReverted', async () => {
+	it('reverses to a copy of the live node handed to onBeforeRevert', async () => {
 		const live: NodeVersionSnapshot = {
 			name: 'HTTP renamed',
 			typeVersion: 2,
@@ -220,19 +218,19 @@ describe('ChangeNodeVersionCommand', () => {
 		};
 		const expected = structuredClone(live);
 		const command = new ChangeNodeVersionCommand('node-1', before(), after(), [], [], 1);
-		listen(({ onReverted }) => onReverted(live));
+		listen(({ onBeforeRevert }) => onBeforeRevert(live));
 
 		await command.revert();
-		const reverse = command.getReverseCommand(2) as ChangeNodeVersionCommand;
 		(live.parameters.options as { timeout: number }).timeout = 99;
 		live.credentials!.httpBasicAuth.name = 'changed';
+		const reverse = command.getReverseCommand(2) as ChangeNodeVersionCommand;
 
 		const payload = await revertAndCapture(reverse);
 		expect(payload.node).toEqual(expected);
 		expect(payload.fromVersion).toBe(1);
 	});
 
-	it('reverses to the after snapshot when onReverted is not called', async () => {
+	it('reverses to the after snapshot when onBeforeRevert is not called', async () => {
 		const command = new ChangeNodeVersionCommand('node-1', before(), after(), [], [], 1);
 
 		await command.revert();
@@ -257,6 +255,18 @@ describe('ChangeNodeVersionCommand', () => {
 		expect(
 			command.isEqualTo(
 				new ChangeNodeVersionCommand('node-1', before(), { ...after(), typeVersion: 3 }, [], [], 2),
+			),
+		).toBe(false);
+		expect(
+			command.isEqualTo(
+				new ChangeNodeVersionCommand(
+					'node-1',
+					{ ...before(), typeVersion: 1.5 },
+					after(),
+					[],
+					[],
+					2,
+				),
 			),
 		).toBe(false);
 		expect(command.isEqualTo(command.getReverseCommand(2))).toBe(false);

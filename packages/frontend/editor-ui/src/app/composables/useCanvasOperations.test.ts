@@ -8430,7 +8430,7 @@ describe('useCanvasOperations', () => {
 				fromVersion: 2,
 				connectionsToRestore: [toRestore],
 				connectionsToRemove: [toRemove],
-				onReverted: vi.fn(),
+				onBeforeRevert: vi.fn(),
 			};
 		};
 		const liveNode = (overrides: Partial<INodeUi> = {}) =>
@@ -8442,8 +8442,8 @@ describe('useCanvasOperations', () => {
 				parameters: { url: 'https://edited.example' },
 				...overrides,
 			});
-		const expectNoWrite = (onReverted: ReturnType<typeof vi.fn>) => {
-			expect(onReverted).not.toHaveBeenCalled();
+		const expectNoWrite = (onBeforeRevert: ReturnType<typeof vi.fn>) => {
+			expect(onBeforeRevert).not.toHaveBeenCalled();
 			expect(workflowDocumentStoreInstance.setNodeTypeVersion).not.toHaveBeenCalled();
 			expect(workflowDocumentStoreInstance.updateNodeProperties).not.toHaveBeenCalled();
 			expect(workflowDocumentStoreInstance.addConnection).not.toHaveBeenCalled();
@@ -8455,7 +8455,7 @@ describe('useCanvasOperations', () => {
 
 			useCanvasOperations().revertChangeNodeVersion({ ...payload, nodeId: 'deleted' });
 
-			expectNoWrite(payload.onReverted);
+			expectNoWrite(payload.onBeforeRevert);
 		});
 
 		it('does nothing when the node is not on the version the command expects to leave', () => {
@@ -8463,7 +8463,7 @@ describe('useCanvasOperations', () => {
 
 			useCanvasOperations().revertChangeNodeVersion(payload);
 
-			expectNoWrite(payload.onReverted);
+			expectNoWrite(payload.onBeforeRevert);
 		});
 
 		it('hands over the live node, then writes the node, then restores the connections', () => {
@@ -8472,7 +8472,7 @@ describe('useCanvasOperations', () => {
 
 			useCanvasOperations().revertChangeNodeVersion(payload);
 
-			expect(payload.onReverted).toHaveBeenCalledWith(live);
+			expect(payload.onBeforeRevert).toHaveBeenCalledWith(live);
 			expect(workflowDocumentStoreInstance.setNodeTypeVersion).toHaveBeenCalledWith('HTTP', 1, {
 				url: 'https://n8n.io',
 			});
@@ -8482,13 +8482,33 @@ describe('useCanvasOperations', () => {
 			expect(workflowDocumentStoreInstance.removeConnection).toHaveBeenCalledWith({
 				connection: toRemove,
 			});
-			const [reverted] = payload.onReverted.mock.invocationCallOrder;
+			const [reverted] = payload.onBeforeRevert.mock.invocationCallOrder;
 			const [written] = vi.mocked(workflowDocumentStoreInstance.setNodeTypeVersion).mock
 				.invocationCallOrder;
 			const [restored] = vi.mocked(workflowDocumentStoreInstance.addConnection).mock
 				.invocationCallOrder;
 			expect(reverted).toBeLessThan(written);
 			expect(written).toBeLessThan(restored);
+		});
+
+		it('updates the issues of the node under its current name', () => {
+			const payload = setup(liveNode({ name: 'HTTP renamed' }));
+			const parameterIssues = vi.fn();
+			const credentialIssues = vi.fn();
+			const inputIssues = vi.fn();
+			const nodeHelpersOriginal = nodeHelpers.useNodeHelpers();
+			vi.spyOn(nodeHelpers, 'useNodeHelpers').mockImplementation(() => ({
+				...nodeHelpersOriginal,
+				updateNodeParameterIssuesByName: parameterIssues,
+				updateNodeCredentialIssuesByName: credentialIssues,
+				updateNodeInputIssuesByName: inputIssues,
+			}));
+
+			useCanvasOperations().revertChangeNodeVersion(payload);
+
+			expect(parameterIssues).toHaveBeenCalledWith('HTTP renamed');
+			expect(credentialIssues).toHaveBeenCalledWith('HTTP renamed');
+			expect(inputIssues).toHaveBeenCalledWith('HTTP renamed');
 		});
 
 		it('uses the current name of a node renamed after the change', () => {

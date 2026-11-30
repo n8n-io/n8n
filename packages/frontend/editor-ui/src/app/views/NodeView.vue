@@ -860,6 +860,7 @@ async function onRevertReplaceNodeParameters({
 	await revertReplaceNodeParameters(nodeId, currentProperties, newProperties);
 }
 
+// Must stay synchronous: the command reads what `onBeforeRevert` captured right after `emit`.
 function onRevertChangeNodeVersion(payload: RevertChangeNodeVersionPayload) {
 	if (isCanvasReadOnly.value) return;
 

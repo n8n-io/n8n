@@ -52,7 +52,7 @@ import { importCurlEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import NodeStorageLimitCallout from '@/features/core/dataTable/components/NodeStorageLimitCallout.vue';
 import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
-import { ChangeNodeVersionCommand, RenameNodeCommand } from '@/app/models/history';
+import { ChangeNodeVersionCommand, RenameNodeCommand, snapshotNode } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
@@ -716,7 +716,7 @@ const applyNodeVersion = (targetVersion: number) => {
 
 	const fromVersion = currentNode.typeVersion;
 	// The store writes into the node object, so copy it before the write.
-	const before = deepCopy(currentNode);
+	const before = snapshotNode(currentNode);
 	workflowDocumentStore.value.setNodeTypeVersion(
 		currentNode.name,
 		targetVersion,
@@ -788,11 +788,14 @@ const applyNodeVersion = (targetVersion: number) => {
 
 const undoNodeVersion = () => {
 	const currentNode = node.value;
+	// `readOnly` covers a click that races the prop.
 	if (!currentNode || props.readOnly) return;
 
 	const command = historyStore.takeLastCommand(
 		(undoable): undoable is ChangeNodeVersionCommand =>
-			undoable instanceof ChangeNodeVersionCommand && undoable.nodeId === currentNode.id,
+			undoable instanceof ChangeNodeVersionCommand &&
+			undoable.nodeId === currentNode.id &&
+			undoable.toVersion === currentNode.typeVersion,
 	);
 	// Clear the banner before the revert, so it never renders with the old version.
 	ndvStore.value.clearNodeVersionChange(currentNode.id);
