@@ -16,11 +16,13 @@ export type BoundedPayload<T> =
 	| { readonly kind: 'blob'; readonly ref: BlobRef };
 
 export class RedactionGuardViolationError extends Error {
-	constructor(message: string) {
-		super(message);
+	constructor(message: string, options?: { cause?: unknown }) {
+		super(message, options);
 		this.name = 'RedactionGuardViolationError';
 	}
 }
+
+const REDACTED_VALUE = '[REDACTED]';
 
 const SENSITIVE_TELEMETRY_KEYS = new Set([
 	'data',
@@ -32,23 +34,95 @@ const SENSITIVE_TELEMETRY_KEYS = new Set([
 	'completion',
 	'content',
 	'headers',
+	'header',
 	'authorization',
+	'auth',
 	'token',
 	'secret',
 	'password',
+	'passwd',
+	'pwd',
 	'cookie',
 	'apikey',
 	'api_key',
+	'key',
+	'credential',
+	'credentials',
+	'ssn',
+	'stack',
+	'bearer',
+	'private',
+	'session',
+	'jwt',
 ]);
+
+const SENSITIVE_STRING_PATTERNS = [
+	/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
+	/[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/gi,
+	/\b\d{3}-\d{2}-\d{4}\b/g,
+	/\bsk-[A-Za-z0-9_-]{4,}\b/g,
+];
+
+function isSensitiveTelemetryKey(key: string): boolean {
+	const lowered = key.toLowerCase();
+	if (SENSITIVE_TELEMETRY_KEYS.has(lowered)) return true;
+
+	// Split dotted OTel keys, snake_case, kebab-case, and camelCase segments.
+	const normalized = key.replace(/([a-z0-9])([A-Z])/g, '$1.$2').toLowerCase();
+	const segments = normalized.split(/[._-]+/).filter((segment) => segment.length > 0);
+	return segments.some((segment) => SENSITIVE_TELEMETRY_KEYS.has(segment));
+}
+
+function sanitizeTelemetryString(value: string): string {
+	let sanitized = value;
+	for (const pattern of SENSITIVE_STRING_PATTERNS) {
+		sanitized = sanitized.replace(pattern, REDACTED_VALUE);
+	}
+	return sanitized;
+}
+
+function sanitizeTelemetryValue(value: unknown, seen = new WeakSet<object>()): unknown {
+	if (value === null || value === undefined) return value;
+	if (typeof value === 'string') return sanitizeTelemetryString(value);
+	if (typeof value === 'number' || typeof value === 'boolean') return value;
+	if (typeof value !== 'object') return REDACTED_VALUE;
+
+	if (Buffer.isBuffer(value) || ArrayBuffer.isView(value) || value instanceof Error) {
+		return REDACTED_VALUE;
+	}
+
+	if (seen.has(value)) return REDACTED_VALUE;
+	seen.add(value);
+
+	try {
+		if (Array.isArray(value)) {
+			return value.map((item) => sanitizeTelemetryValue(item, seen));
+		}
+
+		const safe: Record<string, unknown> = {};
+		for (const [key, nestedValue] of Object.entries(value as Record<string, unknown>)) {
+			safe[key] = isSensitiveTelemetryKey(key)
+				? REDACTED_VALUE
+				: sanitizeTelemetryValue(nestedValue, seen);
+		}
+		return safe;
+	} catch {
+		return REDACTED_VALUE;
+	}
+}
 
 function requiresRedaction(
 	securityContext: ExecutionSecurityContext | undefined,
 	mode: WorkflowExecuteMode,
 ): boolean {
-	if (!securityContext) return true;
-	return mode === 'manual'
-		? securityContext.redactionFloor.manual
-		: securityContext.redactionFloor.production;
+	if (!securityContext || typeof securityContext !== 'object') return true;
+	const candidate = securityContext as unknown as Record<string, unknown>;
+	const rawFloor =
+		candidate.redactionFloor !== undefined ? candidate.redactionFloor : candidate.redactionPolicy;
+	if (!rawFloor || typeof rawFloor !== 'object') return true;
+	const floor = rawFloor as Record<string, unknown>;
+	const flag = mode === 'manual' ? floor.manual : floor.production;
+	return typeof flag === 'boolean' ? flag : true;
 }
 
 /**
@@ -82,7 +156,17 @@ export class RedactingPayloadGuard {
 			);
 		}
 
-		const redactedValue = redactInline(payload.value);
+		let redactedValue: T;
+		try {
+			redactedValue = redactInline(payload.value);
+		} catch (error) {
+			if (error instanceof RedactionGuardViolationError) throw error;
+			throw new RedactionGuardViolationError(
+				'Inline BoundedPayload redactor failed under active redactionFloor',
+				{ cause: error },
+			);
+		}
+
 		return {
 			kind: 'inline',
 			bytes: payload.bytes,
@@ -100,12 +184,11 @@ export class RedactingPayloadGuard {
 		}
 
 		const safe: Record<string, unknown> = {};
+		const seen = new WeakSet<object>();
 		for (const [key, value] of Object.entries(attributes)) {
-			if (SENSITIVE_TELEMETRY_KEYS.has(key.toLowerCase())) {
-				safe[key] = '[REDACTED]';
-			} else {
-				safe[key] = value;
-			}
+			safe[key] = isSensitiveTelemetryKey(key)
+				? REDACTED_VALUE
+				: sanitizeTelemetryValue(value, seen);
 		}
 		return safe;
 	}

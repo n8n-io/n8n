@@ -120,4 +120,43 @@ describe('LivePushRedactionHook (ExecutionPushHooksV2)', () => {
 
 		expect(await hook.onBeforeNodeAfterPush(ctx, payload)).toBe(payload);
 	});
+
+	it('fails closed on partial redactionFloor, sanitizes metadata, strips extra fields, and handles null data', async () => {
+		const hook = new LivePushRedactionHook();
+		const partialCtx = makeContext({
+			mode: 'webhook',
+			securityContext: {
+				...makeContext().securityContext,
+				redactionFloor: { version: 2, source: 'instance' },
+			} as unknown as ExecutionSecurityContext,
+		});
+
+		const chunk = await hook.onBeforeStreamChunkPush(partialCtx, {
+			nodeName: 'Agent',
+			executionId: 'exec-1',
+			content: 'secret',
+			delta: 'extra-secret',
+		} as unknown as { nodeName: string; executionId: string; content: string });
+		expect(chunk.content).toBe(REDACTED_STREAM_PLACEHOLDER);
+		expect(JSON.stringify(chunk)).not.toContain('extra-secret');
+
+		const nodeRes = await hook.onBeforeNodeAfterPush(makeContext(), {
+			nodeName: 'Node',
+			executionId: 'exec-1',
+			data: {
+				executionStatus: 'Bearer leaked-status',
+				authorization: 'Bearer secret',
+			},
+			rawSecret: 'leaked-top-level',
+		} as unknown as { nodeName: string; executionId: string; data: Record<string, unknown> });
+		expect(JSON.stringify(nodeRes)).not.toContain('leaked-status');
+		expect(JSON.stringify(nodeRes)).not.toContain('leaked-top-level');
+
+		const nullDataRes = await hook.onBeforeNodeAfterPush(makeContext(), {
+			nodeName: 'Node',
+			executionId: 'exec-1',
+			data: null as unknown as Record<string, unknown>,
+		});
+		expect(nullDataRes.data).toEqual({ redacted: true });
+	});
 });

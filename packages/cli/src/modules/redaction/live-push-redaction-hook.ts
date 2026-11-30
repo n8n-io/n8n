@@ -47,15 +47,30 @@ export type ViewerRevealChecker = (params: {
 
 export const REDACTED_STREAM_PLACEHOLDER = '[REDACTED]';
 
+const SAFE_EXECUTION_STATUSES = new Set([
+	'canceled',
+	'crashed',
+	'error',
+	'new',
+	'running',
+	'success',
+	'unknown',
+	'waiting',
+]);
+
 function requiresRedactionForMode(
 	securityContext: ExecutionSecurityContext | undefined,
 	mode: WorkflowExecuteMode,
 ): boolean {
-	// Fail closed when securityContext is missing.
-	if (!securityContext) return true;
-	return mode === 'manual'
-		? securityContext.redactionFloor.manual
-		: securityContext.redactionFloor.production;
+	// Fail closed when securityContext or its redactionFloor/redactionPolicy is missing or partial.
+	if (!securityContext || typeof securityContext !== 'object') return true;
+	const candidate = securityContext as unknown as Record<string, unknown>;
+	const rawFloor =
+		candidate.redactionFloor !== undefined ? candidate.redactionFloor : candidate.redactionPolicy;
+	if (!rawFloor || typeof rawFloor !== 'object') return true;
+	const floor = rawFloor as Record<string, unknown>;
+	const flag = mode === 'manual' ? floor.manual : floor.production;
+	return typeof flag === 'boolean' ? flag : true;
 }
 
 /**
@@ -87,19 +102,22 @@ export class LivePushRedactionHook implements ExecutionPushHooksV2 {
 		}
 
 		const safeMetadata: Record<string, unknown> = { redacted: true };
-		for (const key of [
-			'startTime',
-			'executionTime',
-			'executionIndex',
-			'executionStatus',
-		] as const) {
-			if (key in payload.data) {
-				safeMetadata[key] = payload.data[key];
+		if (payload.data && typeof payload.data === 'object') {
+			for (const key of ['startTime', 'executionTime', 'executionIndex'] as const) {
+				const value = payload.data[key];
+				if (typeof value === 'number' && Number.isFinite(value)) {
+					safeMetadata[key] = value;
+				}
+			}
+			const status = payload.data.executionStatus;
+			if (typeof status === 'string' && SAFE_EXECUTION_STATUSES.has(status)) {
+				safeMetadata.executionStatus = status;
 			}
 		}
 
 		return {
-			...payload,
+			nodeName: payload.nodeName,
+			executionId: payload.executionId,
 			data: safeMetadata,
 		};
 	}
@@ -117,14 +135,20 @@ export class LivePushRedactionHook implements ExecutionPushHooksV2 {
 		}
 
 		return {
-			...payload,
+			nodeName: payload.nodeName,
+			executionId: payload.executionId,
 			content: REDACTED_STREAM_PLACEHOLDER,
 			metadata: { redacted: true },
 		};
 	}
 
 	private async canViewerReveal(ctx: ExecutionPushHookContextV2): Promise<boolean> {
-		if (!ctx.viewerUserId || !ctx.securityContext) {
+		if (
+			!ctx.viewerUserId ||
+			!ctx.securityContext ||
+			typeof ctx.securityContext.projectId !== 'string' ||
+			ctx.securityContext.projectId.trim().length === 0
+		) {
 			return false;
 		}
 		try {
