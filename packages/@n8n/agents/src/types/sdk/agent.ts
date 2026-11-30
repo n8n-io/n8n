@@ -469,8 +469,8 @@ export interface StreamResult {
 export interface ResumeOptions {
 	runId: string;
 	toolCallId: string;
-	/** Finish after executing the resumed tool call, before another model step. */
-	toolCallOnly?: true;
+	/** For a single suspended call. Refresh history after it settles, then give the model this instruction. */
+	continuationInstruction?: string;
 	/** Merge these host metadata keys after the resume claim succeeds. Requires persistence. */
 	hostMetadata?: JSONObject;
 	/** @internal Host lifecycle hook invoked after the checkpoint claim succeeds. */

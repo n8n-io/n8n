@@ -7800,25 +7800,54 @@ describe('AgentRuntime.resume() — checkpoint lifecycle', () => {
 		expect(third.finishReason).toBe('stop');
 	});
 
-	it('runs the saved tool without another model step when resumed as background work', async () => {
-		const { runtime } = createRuntimeWithTools([makeApprovalTool()], 1);
+	it('continues a resumed tool with its result and the conversation that happened while it waited', async () => {
+		const memory = new InMemoryMemory();
+		const persistence = { threadId: 'thread-1', resourceId: 'user-1' };
+		const handler = vi.fn(async (_input: unknown, ctx: InterruptibleToolContext) =>
+			ctx.resumeData ? { count: 82 } : await ctx.suspend({ reason: 'needs approval' }),
+		);
+		const followUp = vi.fn(async () => ({ saved: true }));
+		const config = {
+			name: 'test',
+			model: 'openai/gpt-4o-mini',
+			instructions: 'You are a test assistant.',
+			memory,
+			tools: [makeSuspendingTool('suspend_tool', handler), makeMockTool('save_count', followUp)],
+		};
+		const runtime = new AgentRuntime({ ...config, checkpointStorage: 'memory' });
 		generateText.mockResolvedValueOnce(
 			makeGenerateWithToolCalls([{ toolCallId: 'tc-1', toolName: 'suspend_tool', args: {} }]),
 		);
-		const first = await runtime.generate('run tool');
+		const first = await runtime.generate('Check the ledger', { persistence });
 		const { runId, toolCallId } = first.pendingSuspend![0];
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess('I will save the total.'));
+		await new AgentRuntime(config).generate('Save the count once it is ready.', { persistence });
+
+		streamText
+			.mockReturnValueOnce(
+				makeStreamWithToolCalls([{ toolCallId: 'tc-2', toolName: 'save_count', args: {} }]),
+			)
+			.mockReturnValueOnce(makeStreamSuccess('I saved the count of 82 rows.'));
 		const resumed = await runtime.resume(
 			'stream',
 			{ approved: true },
-			{ runId, toolCallId, toolCallOnly: true },
+			{ runId, toolCallId, continuationInstruction: 'Continue the original request.' },
 		);
 		const chunks = await collectChunks(resumed.stream);
 
-		expect(chunks).toContainEqual(expect.objectContaining({ type: 'tool-result', toolCallId }));
-		expect(streamText).not.toHaveBeenCalled();
-		await expect(
-			runtime.resume('stream', { approved: true }, { runId, toolCallId, toolCallOnly: true }),
-		).rejects.toThrow('No suspended run');
+		expect(handler).toHaveBeenCalledTimes(2);
+		expect(followUp).toHaveBeenCalledOnce();
+		expect(streamText).toHaveBeenCalledTimes(2);
+		const modelInput = JSON.stringify(streamText.mock.calls[0][0].messages);
+		expect(modelInput).toContain('Check the ledger');
+		expect(modelInput).toContain('"count":82');
+		expect(modelInput).toContain('Save the count once it is ready.');
+		expect(modelInput).toContain('I will save the total.');
+		expect(modelInput).toContain('Continue the original request.');
+		expect(chunks).toContainEqual(
+			expect.objectContaining({ type: 'text-delta', delta: 'I saved the count of 82 rows.' }),
+		);
 	});
 
 	it('deletes the checkpoint after a resumed stream run completes', async () => {

@@ -129,6 +129,8 @@ export class AgentMessageList {
 
 	private lastCreatedAt: number = 0;
 
+	private resumedToolCallHost?: AgentDbMessage;
+
 	/**
 	 * Observation-cursor keyset boundary. When set, messages at or before it are
 	 * hidden from the LLM window (`forLlm`) but remain in `all` for turnDelta /
@@ -240,6 +242,21 @@ export class AgentMessageList {
 			this.historySet.add(dbMsg);
 		}
 		this.sortAllByCreatedAt();
+	}
+
+	/** Refresh history without replacing the input and results of the active turn. */
+	refreshHistory(messages: AgentDbMessage[]): void {
+		const activeIds = new Set(this.turnDelta().map(({ id }) => id));
+		const history = messages.filter(({ id }) => !activeIds.has(id));
+		const refreshedIds = new Set(history.map(({ id }) => id));
+		this.all = this.all.filter(
+			(message) => !(refreshedIds.has(message.id) && this.historySet.delete(message)),
+		);
+		this.addHistory(history);
+	}
+
+	keepResumedToolVisible(toolCallId: string): void {
+		this.resumedToolCallHost = this.findToolCallHost(toolCallId);
 	}
 
 	addInput(messages: AgentMessage[] | AgentDbMessage[]): void {
@@ -421,6 +438,7 @@ export class AgentMessageList {
 		const boundary = this.observationMaskBoundary;
 		if (!boundary) return this.all;
 		return this.all.filter((m) => {
+			if (m === this.resumedToolCallHost) return true;
 			if (this.inputSet.has(m) && 'role' in m && m.role === 'user') return true;
 			// createdAt can be an ISO string after a checkpoint JSON round-trip. An
 			// unparseable date cannot be compared — keep the message visible rather

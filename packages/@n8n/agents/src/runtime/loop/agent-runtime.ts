@@ -64,6 +64,7 @@ import { removeToolResultRun } from '../../workspace';
 import { GuardrailRunner } from '../guardrails/guardrail-runner';
 import { createFilteredLogger } from '../logger';
 import { MemoryOrchestrator } from '../memory/memory-orchestrator';
+import { settleOrphanedToolMessages } from '../memory/strip-orphaned-tool-messages';
 import { sanitizeOffloadedToolResultsForMemory } from '../memory/tool-result-memory';
 import { generateThreadTitle } from '../memory/title-generation';
 import {
@@ -438,12 +439,11 @@ export class AgentRuntime {
 				runId: _rid,
 				toolCallId: _tcid,
 				onResumeClaimed: _onResumeClaimed,
-				toolCallOnly,
+				continuationInstruction,
 				hostMetadata,
 				...callerExecOptions
 			} = options;
 			const mergedExecOptions = mergeResumeExecutionOptions(state, callerExecOptions);
-			if (toolCallOnly) mergedExecOptions.onInputBoundary = undefined;
 
 			const claimed = await this.runState.claimResume(this.runId, state);
 			if (!claimed) {
@@ -464,7 +464,7 @@ export class AgentRuntime {
 			const pendingResume: PendingResume = {
 				pendingToolCalls: state.pendingToolCalls,
 				resumeToolCallId: options.toolCallId,
-				toolCallOnly,
+				continuationInstruction,
 				resumeData,
 			};
 
@@ -589,8 +589,8 @@ export class AgentRuntime {
 			throw new StaleResumeError(`No suspended run found for runId: ${this.runId}`);
 		}
 
-		if (options.toolCallOnly && Object.keys(state.pendingToolCalls).length !== 1) {
-			throw new Error('A tool-only resume requires one pending tool call');
+		if (options.continuationInstruction && Object.keys(state.pendingToolCalls).length !== 1) {
+			throw new Error('Refreshing history on resume requires one pending tool call');
 		}
 		const toolCall = state.pendingToolCalls[options.toolCallId];
 		if (!toolCall) {
@@ -1083,12 +1083,32 @@ export class AgentRuntime {
 		// Save the resumed results before the next model call, so a reader of memory during
 		// the rest of the turn sees them settled, such as the user's answers in a question card.
 		await this.memory.persistTurnDelta(ctx.list, ctx.options);
+		if (pendingResume.continuationInstruction) {
+			const { list, options } = ctx;
+			if (options?.persistence) {
+				const history = await this.memory.loadHistoryMessages(
+					options.persistence,
+					this.telemetry.resolve(options),
+				);
+				list.refreshHistory(
+					settleOrphanedToolMessages(history, new Set(options.pendingBackgroundToolCallIds)),
+				);
+			}
+			list.keepResumedToolVisible(pendingResume.resumeToolCallId);
+			list.addInput([
+				{
+					type: 'custom',
+					data: {
+						type: 'n8n:runtime-context-cue',
+						cueIds: [`resumed-tool:${pendingResume.resumeToolCallId}`],
+						content: pendingResume.continuationInstruction,
+					},
+				},
+			]);
+		}
 		// Resumed tool results form a new observation boundary before the next model call.
 		await this.memory.maybeObserveMidRun(ctx.list, ctx.options);
-		if (
-			pendingResume.toolCallOnly ||
-			resumedTurnEnds(ctx.list.messages(), pendingResume.resumeToolCallId, toolMap)
-		) {
+		if (resumedTurnEnds(ctx.list.messages(), pendingResume.resumeToolCallId, toolMap)) {
 			state.lastFinishReason = 'stop';
 			state.reachedStopCondition = true;
 		}

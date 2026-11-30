@@ -316,12 +316,7 @@ export class AgentTurnExecutionService {
 	): AsyncGenerator<AgentExecutionStreamChunk> {
 		const attributionTracker = createAttributionTracker(config.mcpServerAttributions);
 
-		const chunks = streamAgentChunks(stream);
-		const reportedChunks =
-			turn.type === 'resume' && turn.options.toolCallOnly
-				? withBackgroundApprovalOutcome(chunks, turn.options.toolCallId)
-				: chunks;
-		for await (let chunk of reportedChunks) {
+		for await (let chunk of streamAgentChunks(stream)) {
 			if (chunk.type === 'input-boundary') {
 				chunk.acknowledge();
 				continue;
@@ -843,32 +838,5 @@ export class AgentTurnExecutionService {
 			recorder.record(notice);
 			yield notice;
 		}
-	}
-}
-
-async function* withBackgroundApprovalOutcome(
-	stream: AsyncGenerator<StreamChunk>,
-	toolCallId: string,
-): AsyncGenerator<StreamChunk> {
-	let approved: boolean | undefined;
-	let result: Extract<StreamChunk, { type: 'tool-result' }> | undefined;
-	for await (const chunk of stream) {
-		if (
-			chunk.type === 'tool-approval' &&
-			chunk.toolCallId === toolCallId &&
-			chunk.phase === 'resolved'
-		)
-			approved = chunk.response.approved;
-		if (chunk.type === 'tool-result' && chunk.toolCallId === toolCallId) result = chunk;
-		if (chunk.type === 'finish' && result) {
-			const delta =
-				approved === false
-					? `Approval was declined for ${result.toolName}.`
-					: approved !== true || result.canceled || result.isError
-						? `The pending action for ${result.toolName} did not complete. See the session for details.`
-						: `The approved call to ${result.toolName} finished.`;
-			yield { type: 'text-delta', id: toolCallId, delta };
-		}
-		yield chunk;
 	}
 }
