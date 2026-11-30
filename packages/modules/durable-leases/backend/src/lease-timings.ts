@@ -44,6 +44,7 @@ export interface ClaimSettings {
 	renewJitterRatio: number;
 	backoffBaseSeconds: number;
 	backoffMaxSeconds: number;
+	handoverSeconds: number;
 }
 
 export function assertClaimSettings(settings: ClaimSettings): void {
@@ -55,6 +56,7 @@ export function assertClaimSettings(settings: ClaimSettings): void {
 		renewJitterRatio,
 		backoffBaseSeconds,
 		backoffMaxSeconds,
+		handoverSeconds,
 	} = settings;
 
 	const maxClaimPollMs = Math.floor(
@@ -74,6 +76,11 @@ export function assertClaimSettings(settings: ClaimSettings): void {
 	if (backoffBaseSeconds > backoffMaxSeconds) {
 		throw new UserError(
 			`N8N_LEASES_BACKOFF_BASE_SECONDS must be at most N8N_LEASES_BACKOFF_MAX_SECONDS (${backoffMaxSeconds}), got ${backoffBaseSeconds}`,
+		);
+	}
+	if (handoverSeconds <= renewSeconds) {
+		throw new UserError(
+			`N8N_LEASES_HANDOVER_SECONDS must be more than N8N_LEASES_RENEW_SECONDS (${renewSeconds}), got ${handoverSeconds}`,
 		);
 	}
 }
