@@ -540,6 +540,26 @@ describe('settings.store', () => {
 		expect(sessionStarted).not.toHaveBeenCalled();
 	});
 
+	it('ignores an older Inbox refresh when refreshes finish out of order', async () => {
+		const settingsStore = useSettingsStore();
+		const first = Promise.withResolvers<FrontendSettings>();
+		const latestInbox = { enabled: false, availableTypes: [], failedTypes: [] };
+		getSettings
+			.mockReturnValueOnce(first.promise)
+			.mockResolvedValueOnce({ ...mockSettings, inbox: latestInbox });
+
+		const olderRefresh = settingsStore.refreshInboxSettings();
+		await settingsStore.refreshInboxSettings();
+
+		first.resolve({
+			...mockSettings,
+			inbox: { enabled: true, availableTypes: ['self_healing_result'], failedTypes: [] },
+		});
+		await olderRefresh;
+
+		expect(settingsStore.settings.inbox).toEqual(latestInbox);
+	});
+
 	describe('getSettings', () => {
 		describe('telemetry', () => {
 			it('should fetch settings and call sessionStarted if telemetry is enabled', async () => {
