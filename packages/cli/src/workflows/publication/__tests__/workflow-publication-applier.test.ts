@@ -378,6 +378,16 @@ describe('WorkflowPublicationApplier', () => {
 			);
 		});
 
+		test('keeps the published version unchanged when the trigger count refresh fails', async () => {
+			leaseNodes('L');
+			setTriggerSets([], [triggerNode('L')]);
+			workflowTriggerActivator.updateTriggerCount.mockRejectedValueOnce(new Error('db down'));
+
+			await expect(applier.apply(makeRecord(), abort)).rejects.toThrow('db down');
+
+			expect(workflowPublishedVersionRepository.setPublishedVersion).not.toHaveBeenCalled();
+		});
+
 		test('does not refresh the trigger count when neither the leased set nor the leader diff changed', async () => {
 			leaseNodes('L');
 			setTriggerSets([triggerNode('L')], [triggerNode('L')]);
