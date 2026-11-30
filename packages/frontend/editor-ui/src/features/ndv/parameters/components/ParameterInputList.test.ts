@@ -68,7 +68,6 @@ import { WAIT_NODE_TYPE, AGENT_NODE_TYPE } from '@/app/constants';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useI18n } from '@n8n/i18n';
 import { AI_GATEWAY_TOP_UP_MODAL_KEY } from '@/app/constants';
 
 const mockConfirm = vi.fn();
@@ -2437,8 +2436,11 @@ describe('ParameterInputList', () => {
 		}
 
 		async function render(parameters: INodeProperties[], path = 'parameters') {
+			// `I18nT` resolves against the real global i18n instance.
+			const { i18nInstance } = await vi.importActual<typeof import('@n8n/i18n')>('@n8n/i18n');
 			const result = renderComponent({
 				props: { parameters, nodeValues: { parameters: {} }, path },
+				global: { plugins: [i18nInstance] },
 			});
 			await flushPromises();
 			return result;
@@ -2513,26 +2515,18 @@ describe('ParameterInputList', () => {
 
 		it('opens the upgrade modal from the notice link for users who can upgrade', async () => {
 			const { uiStore } = setup();
-			const baseTextSpy = vi
-				.spyOn(useI18n(), 'baseText')
-				.mockImplementation((key: string) =>
-					key === 'aiGateway.premiumModels.notice'
-						? "Some models aren't listed. <a data-key='upgrade'>Upgrade</a>"
-						: key,
-				);
 
 			const { getByTestId, getByText } = await render([modelParameter]);
 			expect(getByTestId('ai-gateway-premium-models-notice')).toHaveTextContent(
-				"Some models aren't listed. Upgrade",
+				"Some models aren't listed. Premium models with Gateway credits require a paid plan. generic.upgrade or use your own credential",
 			);
 
-			await fireEvent.click(getByText('Upgrade'));
+			await fireEvent.click(getByText('generic.upgrade'));
 
 			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
 				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
 				data: { variant: 'premiumModels' },
 			});
-			baseTextSpy.mockRestore();
 		});
 
 		it('shows the notice without an upgrade link for users who cannot upgrade', async () => {

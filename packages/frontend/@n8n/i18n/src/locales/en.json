@@ -3194,7 +3194,7 @@
 	"aiGateway.topUp.modal.cta.contactAdmin": "Contact admin",
 	"aiGateway.topUp.modal.cta.contactAdmin.subject": "Gateway credits top-up",
 	"aiGateway.topUp.modal.cta.openAdminPanelError": "Could not open the Cloud console",
-	"aiGateway.premiumModels.notice": "Some models aren't listed. Premium models with Gateway credits require a paid plan. <a data-key='upgrade'>Upgrade</a> or use your own credential.",
+	"aiGateway.premiumModels.notice": "Some models aren't listed. Premium models with Gateway credits require a paid plan. {upgrade} or use your own credential",
 	"aiGateway.premiumModels.notice.member": "Some models aren't listed. Premium models with Gateway credits require a paid plan. Use your own credential, or ask your instance owner to upgrade.",
 	"aiGateway.upgrade.modal.title.premiumModels": "Upgrade your plan to use premium models",
 	"aiGateway.upgrade.modal.description.premiumModels": "Premium models aren't available with Gateway credits on a trial. Upgrade to a paid plan to use them. You can also use a premium model with your own credential.",
