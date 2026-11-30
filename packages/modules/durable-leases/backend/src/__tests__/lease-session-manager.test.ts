@@ -831,8 +831,11 @@ describe('LeaseSessionManager', () => {
 
 		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
 
-		const [, second] = insertedSessions();
-		expect(logger.warn).toHaveBeenCalled();
+		const [first, second] = insertedSessions();
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Lease session listener failed',
+			expect.objectContaining({ sessionId: first.id }),
+		);
 		expect(session.currentSessionId).toBe(second.id);
 	});
 });
