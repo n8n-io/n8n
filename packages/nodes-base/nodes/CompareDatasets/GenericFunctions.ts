@@ -339,7 +339,11 @@ export function findMatches(
 
 			let isItemsEqual = true;
 			if (options.fuzzyCompare) {
-				for (const key of Object.keys(entryFromInput1)) {
+				const keysToCompare =
+					(options.nodeVersion as number) >= 2.1
+						? union(Object.keys(entryFromInput1), Object.keys(entryFromInput2))
+						: Object.keys(entryFromInput1);
+				for (const key of keysToCompare) {
 					if (!isEntriesEqual(entryFromInput1[key], entryFromInput2[key])) {
 						isItemsEqual = false;
 						break;
