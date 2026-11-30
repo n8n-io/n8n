@@ -133,11 +133,24 @@ describe('DurableLeaseService', () => {
 		await service.stop();
 	});
 
-	it('fails to sync a registered kind until the provider can sync', async () => {
+	it('syncs every registered kind that has a source', async () => {
 		const service = build();
-		await service.registerKind(kindNamed('kind-a'));
+		const kind = kindNamed('kind-a');
+		vi.mocked(kind.source.pageDesired).mockResolvedValue({ specs: [], nextCursor: undefined });
+		vi.mocked(kind.source.listDesired).mockResolvedValue([]);
+		kinds.takeSyncLock.mockResolvedValue(true);
+		kinds.confirmSyncLock.mockResolvedValue(true);
+		kinds.releaseSyncLock.mockResolvedValue();
+		leases.findDigests.mockResolvedValue([]);
+		leases.findKeysAfter.mockResolvedValue([]);
+		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
+		await service.registerKind(kind);
 
-		await expect(service.syncAll()).rejects.toThrow('Failed to sync lease kinds: kind-a');
+		const syncing = expect(service.syncAll()).resolves.toBeUndefined();
+		await vi.advanceTimersByTimeAsync(1000);
+		await syncing;
+
+		expect(kind.source.pageDesired).toHaveBeenCalledWith(undefined, 1000);
 		await service.stop();
 	});
 
