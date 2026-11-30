@@ -432,8 +432,8 @@ export class LeaseRepository {
 						.createQueryBuilder()
 						.update(Lease)
 						.set({
-							removedAt: () => `COALESCE("removedAt", ${dbNowLiteral(true)})`,
-							revokedAt: () => `COALESCE("revokedAt", ${dbNowLiteral(true)})`,
+							removedAt: () => `COALESCE("removedAt", ${dbStatementStartLiteral(true)})`,
+							revokedAt: () => `COALESCE("revokedAt", ${dbStatementStartLiteral(true)})`,
 						})
 						.where('"leaseKind" = :leaseKind AND "key" IN (:...keys)', {
 							leaseKind,
