@@ -15,6 +15,7 @@ import {
 	resolveRelativePath,
 } from 'n8n-workflow';
 import { computed, defineAsyncComponent, nextTick, onErrorCaptured, ref, watch } from 'vue';
+import { I18nT } from 'vue-i18n';
 
 import type { INodeUi, IUpdateInformation } from '@/Interface';
 
@@ -42,6 +43,8 @@ import ResourceMapper from './ResourceMapper/ResourceMapper.vue';
 
 import { useCalloutHelpers } from '@/app/composables/useCalloutHelpers';
 import { useAiGateway } from '@/app/composables/useAiGateway';
+import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useCollectionOverhaul } from '@/app/composables/useCollectionOverhaul';
 import {
 	getParameterTypeOption,
@@ -56,6 +59,7 @@ import {
 	N8nCallout,
 	N8nIcon,
 	N8nIconButton,
+	N8nInfoTip,
 	N8nInputLabel,
 	N8nLink,
 	N8nNotice,
@@ -123,6 +127,8 @@ const {
 	isRagStarterCalloutVisible,
 } = useCalloutHelpers();
 const aiGateway = useAiGateway();
+const aiGatewayStore = useAiGatewayStore();
+const { openUpgrade: openAiGatewayUpgrade } = useAiGatewayTopUp();
 
 const MODEL_PARAMETER_NAMES = new Set(['modelId', 'model', 'modelName']);
 
@@ -667,6 +673,14 @@ const aiGatewayUnsupportedNoticeIndex = computed(() => {
 		: items.findIndex((item) => item.parameter.name === 'operation');
 });
 
+// Render the premium-models hint once, under the top-level model parameter.
+const aiGatewayPremiumModelsHintIndex = computed(() => {
+	// The tool configuration panel renders the top-level parameters with an empty path.
+	const isTopLevel = props.path === '' || props.path === 'parameters';
+	if (!isTopLevel || !aiGatewayStore.hasHiddenPremiumModels(node.value)) return -1;
+	return parameterItems.value.findIndex((item) => MODEL_PARAMETER_NAMES.has(item.parameter.name));
+});
+
 const aiGatewayOperationDisplayName = computed(() => {
 	const params = props.path
 		? (get(props.nodeValues, props.path) as INodeParameters | undefined)
@@ -1064,6 +1078,21 @@ watch(
 					})
 				}}
 			</N8nNotice>
+
+			<N8nInfoTip
+				v-if="index === aiGatewayPremiumModelsHintIndex"
+				:bold="false"
+				class="mt-2xs"
+				data-test-id="ai-gateway-premium-models-notice"
+			>
+				<I18nT keypath="aiGateway.premiumModels.notice" tag="span" scope="global">
+					<template #upgrade>
+						<N8nLink theme="text" size="small" @click="openAiGatewayUpgrade('premiumModels')">
+							{{ i18n.baseText('generic.upgrade') }}
+						</N8nLink>
+					</template>
+				</I18nT>
+			</N8nInfoTip>
 		</div>
 		<div v-if="parameterItems.length === 0" :class="{ indent }">
 			<slot />

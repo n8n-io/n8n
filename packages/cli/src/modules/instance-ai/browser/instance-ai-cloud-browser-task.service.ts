@@ -387,6 +387,8 @@ export class InstanceAiCloudBrowserTaskService {
 				for (const requestId of confirmationCards) await this.closeConfirmationCard(requestId);
 			}
 		} catch (error) {
+			// A stop releases the browser in the background. Wait for it, so the login save results are final.
+			await mcpServer?.release();
 			await this.taskStore.markFinished(threadId, taskId, {
 				outcome: 'failed',
 				summary: `The browser task failed: ${error instanceof Error ? error.message : String(error)}`,

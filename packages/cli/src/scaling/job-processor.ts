@@ -349,6 +349,7 @@ export class JobProcessor {
 			workflowRun = workflowExecute.processRunExecutionData(workflow);
 		} else {
 			const data: IWorkflowExecutionDataProcess = {
+				binaryDataAccess: execution.data.binaryDataAccess,
 				executionMode: execution.mode,
 				workflowData: execution.workflowData,
 				destinationNode: startData?.destinationNode,
@@ -544,6 +545,7 @@ export class JobProcessor {
 				mcpType: 'trigger',
 				sessionId: job.data.mcpSessionId,
 				messageId: job.data.mcpMessageId ?? '',
+				toolName,
 				response: toolResult, // Actual tool result
 				workerId: this.instanceSettings.hostId,
 			};
@@ -582,6 +584,7 @@ export class JobProcessor {
 			lastNodeExecuted: run.data.resultData.lastNodeExecuted,
 			usedDynamicCredentials: !!run.data.executionData?.runtimeData?.credentials,
 			metadata: run.data.resultData.metadata,
+			triggerNodeType: run.data.startData?.triggerNodeType,
 			waitTill: run.waitTill ?? null,
 			...(run.data.resultData.failedBeforeStart && {
 				failedBeforeStart: run.data.resultData.failedBeforeStart,

@@ -1,4 +1,3 @@
-import { useCredentialDescriptionsExperiment } from '@/experiments/credentialDescriptions/useCredentialDescriptionsExperiment';
 import type { INodeUi } from '@/Interface';
 import type {
 	CredentialFetchScope,
@@ -48,7 +47,6 @@ const scopeKey = (scope: CredentialFetchScope): string =>
 	`${'workflowId' in scope ? `workflow:${scope.workflowId}` : `project:${scope.projectId}`}${scope.forAgent ? ':agent' : ''}${scope.forAssistant ? ':assistant' : ''}`;
 
 export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
-	const { isEnabled: credentialDescriptionsEnabled } = useCredentialDescriptionsExperiment();
 	const state = ref<ICredentialsState>({ credentialTypes: {}, credentials: {} });
 
 	/**
@@ -324,12 +322,40 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		}
 	};
 
+	// The request that runs now, if there is one. A call without `forceFetch` joins it, so the
+	// editor sends one request when many callers start together.
+	let credentialTypesLoad: Promise<void> | undefined;
+	// Requests can end out of order, for example a startup load and a forced refresh.
+	// A response is applied only when no newer request has been applied yet.
+	let credentialTypesRequestCount = 0;
+	let appliedCredentialTypesRequest = 0;
+
 	const fetchCredentialTypes = async (forceFetch: boolean) => {
-		if (allCredentialTypes.value.length > 0 && !forceFetch) {
-			return;
+		if (!forceFetch) {
+			if (allCredentialTypes.value.length > 0) {
+				return;
+			}
+			if (credentialTypesLoad) {
+				await credentialTypesLoad;
+				return;
+			}
 		}
-		const credentialTypes = await credentialsApi.getCredentialTypes(rootStore.baseUrl);
-		setCredentialTypes(credentialTypes);
+
+		const request = ++credentialTypesRequestCount;
+		const load = credentialsApi
+			.getCredentialTypes(rootStore.baseUrl)
+			.then((credentialTypes) => {
+				if (request < appliedCredentialTypesRequest) return;
+				appliedCredentialTypesRequest = request;
+				setCredentialTypes(credentialTypes);
+			})
+			.finally(() => {
+				if (credentialTypesLoad === load) {
+					credentialTypesLoad = undefined;
+				}
+			});
+		credentialTypesLoad = load;
+		await load;
 	};
 
 	const fetchAllCredentials = async (
@@ -463,9 +489,7 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		const settingsStore = useSettingsStore();
 		const credential = await credentialsApi.createNewCredential(rootStore.restApiContext, {
 			name: data.name,
-			...(credentialDescriptionsEnabled.value && data.description !== undefined
-				? { description: data.description }
-				: {}),
+			...(data.description !== undefined ? { description: data.description } : {}),
 			type: data.type,
 			data: data.data ?? {},
 			projectId,
@@ -504,7 +528,7 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		const { description, ...data } = params.data;
 		const payload = {
 			...data,
-			...(credentialDescriptionsEnabled.value && description !== undefined ? { description } : {}),
+			...(description !== undefined ? { description } : {}),
 		};
 		credentialTestResults.value.delete(id);
 		const credential = await credentialsApi.updateCredential(rootStore.restApiContext, id, payload);

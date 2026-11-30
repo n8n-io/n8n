@@ -43,8 +43,10 @@ import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionSt
 import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { i18n } from '@n8n/i18n';
-import { h } from 'vue';
+import { h, type FunctionalComponent } from 'vue';
 import NodeExecutionErrorMessage from '@/app/components/NodeExecutionErrorMessage.vue';
+import { isGatewayTrialRequestCostLimitError } from '@/features/ai/gateway/gatewayErrors';
+import { N8nLink } from '@n8n/design-system';
 import { parse } from 'flatted';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 
@@ -348,6 +350,26 @@ export function getExecutionErrorMessage({
 	return errorMessage;
 }
 
+// The toast can show outside the canvas, where no global link actions are registered.
+// Error toast telemetry reads the `message` prop.
+const GatewayRequestLimitMessage: FunctionalComponent<{ message: string }> = ({ message }) =>
+	h('span', [
+		message,
+		h('br'),
+		h(
+			N8nLink,
+			{
+				theme: 'text',
+				onClick: async () => {
+					// Lazy, because a static import pulls the editor stores into every importer of this module.
+					const { useAiGatewayTopUp } = await import('@/app/composables/useAiGatewayTopUp');
+					useAiGatewayTopUp().openUpgrade('requestLimit');
+				},
+			},
+			() => i18n.baseText('generic.upgrade'),
+		),
+	]);
+
 export function getExecutionErrorToastConfiguration({
 	error,
 	lastNodeExecuted,
@@ -366,6 +388,15 @@ export function getExecutionErrorToastConfiguration({
 
 	if (error.name === 'SubworkflowOperationError') {
 		return { title: error.message, message: error.description ?? '' };
+	}
+
+	if (isGatewayTrialRequestCostLimitError(error)) {
+		return {
+			title: i18n.baseText('aiGateway.requestLimit.title'),
+			message: h(GatewayRequestLimitMessage, {
+				message: i18n.baseText('aiGateway.requestLimit.message'),
+			}),
+		};
 	}
 
 	if (

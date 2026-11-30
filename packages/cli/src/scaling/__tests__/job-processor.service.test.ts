@@ -875,6 +875,41 @@ describe('JobProcessor', () => {
 		);
 	});
 
+	it('should restore persisted binary grants for a reconstructed manual execution', async () => {
+		const executionPersistence = mock<ExecutionPersistence>();
+		executionPersistence.findSingleExecution.mockResolvedValue(
+			mock<IExecutionResponse>({
+				mode: 'manual',
+				workflowData: { id: 'workflow-id', nodes: [], staticData: {} },
+				data: createRunExecutionData({
+					binaryDataAccess: ['binary-id'],
+					executionData: null,
+				}),
+			}),
+		);
+		const manualExecutionService = createManualExecutionServiceMock();
+		const jobProcessor = new JobProcessor(
+			logger,
+			mock(),
+			executionPersistence,
+			mock(),
+			mock(),
+			mock(),
+			manualExecutionService,
+			executionsConfig,
+			mock(),
+			mock(),
+		);
+
+		await jobProcessor.processJob(
+			mock<Job>({ data: { executionId: 'execution-id', loadStaticData: false } }),
+		);
+
+		expect([
+			...(vi.mocked(manualExecutionService.runManually).mock.calls[0][0].binaryDataAccess ?? []),
+		]).toEqual(['binary-id']);
+	});
+
 	it('should set restartExecutionId on additionalData when provided in job data', async () => {
 		const executionRepository = mock<ExecutionRepository>();
 		const execution = mock<IExecutionResponse>({
@@ -1375,6 +1410,7 @@ describe('JobProcessor', () => {
 				mcpType: 'trigger',
 				sessionId: 'session-tool',
 				messageId: 'msg-tool',
+				toolName: 'test-tool',
 				workerId: 'worker-host-123',
 			});
 		});
@@ -2815,7 +2851,7 @@ describe('JobProcessor', () => {
 	});
 
 	describe('waitTill propagation', () => {
-		it('carries waitTill on JobFinishedProps from the worker run (lightweight path)', () => {
+		it('carries the recorded trigger and waitTill in the worker summary', () => {
 			const waitTill = new Date(Date.now() + 60_000);
 			const jobProcessor = new JobProcessor(
 				logger,
@@ -2833,6 +2869,7 @@ describe('JobProcessor', () => {
 				status: 'waiting',
 				stoppedAt: new Date(),
 				data: mock<IRunExecutionData>({
+					startData: { triggerNodeType: 'n8n-nodes-base.webhook' },
 					resultData: { runData: {}, error: undefined },
 					executionData: undefined,
 				}),
@@ -2844,6 +2881,7 @@ describe('JobProcessor', () => {
 
 			expect(props.waitTill).toBe(waitTill);
 			expect(props.status).toBe('waiting');
+			expect(props.triggerNodeType).toBe('n8n-nodes-base.webhook');
 		});
 
 		it('defaults waitTill to null on JobFinishedProps when the run is not waiting', () => {
