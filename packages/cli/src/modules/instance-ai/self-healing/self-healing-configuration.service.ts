@@ -85,12 +85,12 @@ export class SelfHealingConfigurationService {
 	}
 
 	/**
-	 * Tells whether the n8n Assistant has a model and a sandbox for a run. A run does not
-	 * need web search. This reads the Assistant setup from the database, so call it only when
-	 * a run is about to start or a user saves a configuration.
+	 * Tells whether the n8n Assistant setup is complete. This reads the Assistant setup
+	 * from the database, so call it only when a run is about to start or a user saves a
+	 * configuration.
 	 */
 	async hasAssistantSetup(): Promise<boolean> {
-		return await this.instanceAiSettings.isModelAndSandboxConfigured();
+		return await this.instanceAiSettings.isSetupCompleted();
 	}
 
 	private async requireAssistantReady(): Promise<void> {

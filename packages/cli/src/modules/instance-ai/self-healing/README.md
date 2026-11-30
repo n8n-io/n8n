@@ -447,11 +447,10 @@ The `instance-ai` module must be loaded. Entities and migrations do not depend o
 Saved review services do not require Assistant model availability. Recovery of existing
 investigations remains available when the flag is off.
 
-Self-healing requires the n8n Assistant to be enabled, with a model and a sandbox. When the
-Assistant is disabled, no new investigation starts. The model and sandbox check reads the Assistant
-setup from the database, so it runs only for a failure in a watched workflow, and when a user
-creates or enables a configuration. A run does not need web search, so self-healing does not wait
-for the web search choice that the Assistant setup asks for. On Cloud and proxy-managed instances, the model and the sandbox count as configured.
+Self-healing requires the n8n Assistant to be enabled and set up. When the Assistant is disabled,
+no new investigation starts. The setup check reads the Assistant setup from the database, so it runs
+only for a failure in a watched workflow, and when a user creates or enables a configuration. On
+Cloud and proxy-managed instances, setup counts as complete.
 Self-healing is off on self-hosted Enterprise instances even when the environment variable is on.
 Every Cloud plan requires both `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED=true` and the PostHog
 instance flag `150_self_healing`.

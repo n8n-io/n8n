@@ -110,7 +110,7 @@ beforeEach(() => {
 	Container.get(GlobalConfig).instanceAi.workflowSuggestionsEnabled = true;
 	const instanceAiSettings = Container.get(InstanceAiSettingsService);
 	vi.spyOn(instanceAiSettings, 'isInstanceAiEnabled').mockReturnValue(true);
-	vi.spyOn(instanceAiSettings, 'isModelAndSandboxConfigured').mockResolvedValue(true);
+	vi.spyOn(instanceAiSettings, 'isSetupCompleted').mockResolvedValue(true);
 	runtime.startSelfHealingRun.mockReset();
 	runtime.routeCancelRun.mockReset();
 	validation.validateTriggerNodeIds.mockReturnValue({ isValid: true });

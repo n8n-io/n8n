@@ -180,7 +180,7 @@ describe('SelfHealingInvestigationService', () => {
 		expect(telemetry.track).not.toHaveBeenCalled();
 	});
 
-	it('does not admit an investigation when the Assistant has no model or sandbox', async () => {
+	it('does not admit an investigation when the Assistant setup is incomplete', async () => {
 		configurationService.hasAssistantSetup.mockResolvedValue(false);
 
 		expect(await service.start(input)).toBeNull();

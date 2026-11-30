@@ -353,10 +353,7 @@ describe('InstanceAiModule.init', () => {
 			workflowBuilderAvailable: false,
 			unavailableReason: null,
 		} as never);
-		settings.getPublicSetupState.mockResolvedValue({
-			setupCompleted: true,
-			modelAndSandboxConfigured: true,
-		});
+		settings.isSetupCompleted.mockResolvedValue(true);
 		runtime.areMcpConnectionsAvailable.mockReturnValue(false);
 		runtime.isProxyEnabled.mockReturnValue(false);
 

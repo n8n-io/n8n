@@ -87,7 +87,7 @@ beforeAll(async () => {
 beforeEach(() => {
 	const instanceAiSettings = Container.get(InstanceAiSettingsService);
 	vi.spyOn(instanceAiSettings, 'isInstanceAiEnabled').mockReturnValue(true);
-	vi.spyOn(instanceAiSettings, 'isModelAndSandboxConfigured').mockResolvedValue(true);
+	vi.spyOn(instanceAiSettings, 'isSetupCompleted').mockResolvedValue(true);
 	runtime.routeCancelRun.mockReset();
 });
 
@@ -537,7 +537,7 @@ it.each(cases.map((testCase) => ({ assistantEnabled: true, ...testCase })))(
 		vi.spyOn(Container.get(License), 'isEnterprisePlan').mockReturnValue(enterprise);
 		vi.spyOn(instanceAiSettings, 'isInstanceAiEnabled').mockReturnValue(assistantEnabled);
 		// The availability check reads no database, so it does not read the Assistant setup.
-		const assistantSetup = vi.spyOn(instanceAiSettings, 'isModelAndSandboxConfigured');
+		const assistantSetup = vi.spyOn(instanceAiSettings, 'isSetupCompleted');
 
 		try {
 			expect(await configurations.isEnabled()).toBe(expected);
@@ -577,7 +577,7 @@ it.each([
 		const created = (await agent.post(url).send(input).expect(200)).body.data;
 		const instanceAiSettings = Container.get(InstanceAiSettingsService);
 		vi.spyOn(instanceAiSettings, 'isInstanceAiEnabled').mockReturnValue(assistantEnabled);
-		vi.spyOn(instanceAiSettings, 'isModelAndSandboxConfigured').mockResolvedValue(setupCompleted);
+		vi.spyOn(instanceAiSettings, 'isSetupCompleted').mockResolvedValue(setupCompleted);
 
 		const createRes = await agent.post(url).send(input).expect(400);
 		expect(createRes.body.message).toBe(message);

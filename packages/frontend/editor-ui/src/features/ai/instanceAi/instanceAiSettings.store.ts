@@ -127,7 +127,6 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 			proxyEnabled: prev?.proxyEnabled ?? false,
 			cloudManaged: prev?.cloudManaged ?? false,
 			setupCompleted: isManaged || setupState.setupCompleted,
-			modelAndSandboxConfigured: isManaged || setupState.modelAndSandboxConfigured,
 			sandboxEnabled: adminRes.sandboxEnabled,
 			workflowBuilderAvailable: adminRes.sandboxEnabled
 				? (prev?.workflowBuilderAvailable ?? true)
