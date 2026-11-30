@@ -58,7 +58,7 @@ import { useCollaborationStore } from '@/features/collaboration/collaboration/co
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { getResourcePermissions } from '@n8n/permissions';
-import { useI18n } from '@n8n/i18n';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useDebounce } from '@n8n/composables/useDebounce';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
@@ -551,7 +551,7 @@ const executionTimeoutCapSeconds = computed(() => {
 	return cap;
 });
 
-const formatTimeoutPart = (count: number, oneKey: string, manyKey: string) => {
+const formatTimeoutPart = (count: number, oneKey: BaseTextKey, manyKey: BaseTextKey) => {
 	if (count <= 0) return undefined;
 	if (count === 1) return i18n.baseText(oneKey);
 	return i18n.baseText(manyKey, { interpolate: { count } });
