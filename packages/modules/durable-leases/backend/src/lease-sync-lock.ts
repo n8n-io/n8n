@@ -39,6 +39,7 @@ export class LeaseSyncLock {
 	}
 
 	private async sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+		this.throwIfAborted(signal);
 		await new Promise<void>((resolve) => {
 			const done = () => {
 				clearTimeout(timer);
