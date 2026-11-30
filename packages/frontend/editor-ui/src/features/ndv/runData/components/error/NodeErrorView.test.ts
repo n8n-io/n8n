@@ -14,7 +14,6 @@ import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useUsersStore } from '@n8n/stores/users.store';
 import { AI_GATEWAY_TOP_UP_MODAL_KEY } from '@/app/constants';
 
 const mockRouterResolve = vi.fn(() => ({
@@ -384,8 +383,7 @@ describe('NodeErrorView.vue', () => {
 				context: {},
 			}) as NodeError;
 
-		it('opens the upgrade modal from the Upgrade button for the instance owner', async () => {
-			mockedStore(useUsersStore).isInstanceOwner = true;
+		it('opens the request limit modal from the Upgrade button', async () => {
 			const uiStore = mockedStore(useUIStore);
 
 			const { getByTestId } = renderComponent({ props: { error: gatewayLimitError() } });
@@ -402,18 +400,6 @@ describe('NodeErrorView.vue', () => {
 			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
 				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
 				data: { variant: 'requestLimit' },
-			});
-		});
-
-		it('opens the contact-admin modal from the Upgrade button for other users', async () => {
-			const uiStore = mockedStore(useUIStore);
-
-			const { getByTestId } = renderComponent({ props: { error: gatewayLimitError() } });
-			await userEvent.click(getByTestId('node-error-view-ai-gateway-upgrade-button'));
-
-			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
-				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
-				data: { variant: 'member' },
 			});
 		});
 

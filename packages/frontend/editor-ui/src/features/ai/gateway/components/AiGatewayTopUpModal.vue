@@ -78,7 +78,7 @@ const FEATURED_SERVICES = [
 	logo: Component;
 }>;
 
-// Variants without a link cannot upgrade, so their action contacts the Instance Owner.
+// Only the Instance Owner can upgrade. Other users, and variants without a link, contact the Instance Owner.
 const UPGRADE_LINKS = {
 	ownerTrial: ['ai-gateway-top-up', 'upgrade-ai-gateway-top-up'],
 	premiumModels: ['ai-gateway-premium-models', 'upgrade-ai-gateway-premium-models'],
@@ -97,7 +97,9 @@ const usersStore = useUsersStore();
 const { goToUpgrade } = usePageRedirectionHelper();
 
 const isOpen = ref(true);
-const upgradeLink = computed(() => UPGRADE_LINKS[props.variant]);
+const upgradeLink = computed(() =>
+	usersStore.isInstanceOwner ? UPGRADE_LINKS[props.variant] : undefined,
+);
 const needsOwnerEmail = computed(() => upgradeLink.value === undefined);
 const showsServices = computed(
 	() => props.variant === 'ownerTrial' || props.variant === 'memberTrial',
