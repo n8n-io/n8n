@@ -122,7 +122,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [knowledge_collection](knowledge_collection.md) | 11 |  | table |
 | [knowledge_file](knowledge_file.md) | 11 |  | table |
 | [knowledge_vector_store](knowledge_vector_store.md) | 12 |  | table |
-| [lease](lease.md) | 15 |  | table |
+| [lease](lease.md) | 16 |  | table |
 | [lease_kind](lease_kind.md) | 7 |  | table |
 | [lease_session](lease_session.md) | 7 |  | table |
 | [mcp_registry_server](mcp_registry_server.md) | 7 |  | table |
@@ -1758,6 +1758,7 @@ erDiagram
   varchar leaseSessionId
   datetime_3_ nextStartAttemptAt
   datetime_3_ readyAt
+  datetime removedAt
   datetime_3_ revokedAt
   datetime_3_ updatedAt
 }
