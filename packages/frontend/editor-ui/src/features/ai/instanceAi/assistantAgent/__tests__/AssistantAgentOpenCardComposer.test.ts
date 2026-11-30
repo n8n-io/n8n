@@ -3,6 +3,7 @@
  * extension, as an Assistant host does. Only the history request and `fetch`
  * are mocked, so the test sees the requests that a send makes.
  */
+import { defineComponent, h, ref, type PropType } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@testing-library/vue';
@@ -12,6 +13,8 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import AgentChatPanel from '@/features/agents/components/AgentChatPanel.vue';
+
+import type { AgentsChatInteractionExtension } from '@/features/ai/shared/agentsChat/interactionRegistry';
 
 import { assistantConfirmationExtension } from '../assistantConfirmation';
 import { ASSISTANT_AGENT_ID } from '../assistantAgentThreads';
@@ -29,6 +32,7 @@ vi.mock('@/features/agents/composables/useAgentApi', async (importOriginal) => {
 
 const THREAD_ID = 'thread-1';
 const STEER_TEXT = 'Reply with exactly the word INTERRUPTED';
+const HOST_TEXT = 'Build a daily digest';
 
 /** A thread whose last turn waits on an Assistant approval card. */
 const historyWithOpenApproval: AgentChatMessagesResponse = {
@@ -72,24 +76,44 @@ function resumeRequests() {
 	return fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/resume'));
 }
 
-const renderPanel = createComponentRenderer(AgentChatPanel, {
+/**
+ * Mounts the panel the way an Assistant host does. The host button sends a
+ * message from outside the composer, as a suggestion click does.
+ */
+const Host = defineComponent({
 	props: {
-		projectId: 'project-1',
-		agentId: ASSISTANT_AGENT_ID,
-		mode: 'inline',
-		continueSessionId: THREAD_ID,
-		agentConfig: null,
-		agentStatus: 'production',
-		connectedTriggers: [],
-		channel: 'system',
-		interactionExtensions: [assistantConfirmationExtension],
+		panelProps: { type: Object as PropType<Record<string, unknown>>, default: () => ({}) },
+	},
+	setup(props) {
+		const panel = ref<InstanceType<typeof AgentChatPanel>>();
+		return () => [
+			h(AgentChatPanel, {
+				ref: panel,
+				projectId: 'project-1',
+				agentId: ASSISTANT_AGENT_ID,
+				mode: 'inline',
+				continueSessionId: THREAD_ID,
+				agentConfig: null,
+				agentStatus: 'production',
+				connectedTriggers: [],
+				channel: 'system',
+				interactionExtensions: [assistantConfirmationExtension],
+				...props.panelProps,
+			}),
+			h('button', {
+				'data-test-id': 'host-send',
+				onClick: () => panel.value?.sendMessageFromOutside(HOST_TEXT),
+			}),
+		];
 	},
 });
+
+const renderHost = createComponentRenderer(Host);
 
 async function renderWithOpenCard(props: Record<string, unknown> = {}) {
 	const pinia = createTestingPinia();
 	mockedStore(usePushConnectionStore).addEventListener.mockReturnValue(() => {});
-	const result = renderPanel({ pinia, props });
+	const result = renderHost({ pinia, props: { panelProps: props } });
 	// The card is an async component, so its first import can be slow.
 	await waitFor(
 		() =>
@@ -140,6 +164,22 @@ describe('Assistant composer while a card waits for an answer', () => {
 			});
 
 			expect(container.querySelector('[data-test-id="instance-ai-stop-button"]')).not.toBeNull();
+		});
+
+		it('keeps a host send as a draft when the card takes the composer text as its answer', async () => {
+			const answersFromComposer: AgentsChatInteractionExtension = {
+				...assistantConfirmationExtension,
+				composerResumeData: (_input, text) => ({ answer: text }),
+			};
+			const { composer, getByTestId } = await renderWithOpenCard({
+				steerOpenCards: false,
+				interactionExtensions: [answersFromComposer],
+			});
+
+			await userEvent.click(getByTestId('host-send'));
+
+			await waitFor(() => expect(composer).toHaveValue(HOST_TEXT));
+			expect(resumeRequests()).toHaveLength(0);
 		});
 	});
 

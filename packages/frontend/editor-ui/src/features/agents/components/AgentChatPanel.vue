@@ -1457,6 +1457,9 @@ async function submitDraft(
 ): Promise<SubmitResult> {
 	if (!text && files.length === 0) return 'rejected';
 	if (isSubmissionBlocked.value) return 'busy';
+	// The open card takes its answer on the card only. A host send, such as a
+	// suggestion, stays in the composer as the user's draft.
+	if (isWaitingOnOpenCard.value) return 'busy';
 	// Taken before any await, so a user send made while this hand-off runs cannot claim it.
 	const ownedHandoffPreview = submittingQueuedExternalMessage ? handoffPreview : undefined;
 	if (ownedHandoffPreview) handoffPreview = undefined;
@@ -1476,8 +1479,6 @@ async function submitDraft(
 	}
 
 	if (hasOpenInteractiveQuestion.value) {
-		// A host send, such as a suggestion, stays in the composer as the user's draft.
-		if (isWaitingOnOpenCard.value) return 'busy';
 		if (!text) return 'rejected';
 		// Steering sends the text without the files or the client context.
 		emitMessageSending({ text, files: [] });
