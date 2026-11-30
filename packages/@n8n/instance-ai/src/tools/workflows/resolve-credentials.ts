@@ -45,6 +45,21 @@ export interface CredentialEntry {
 export type CredentialMap = Map<string, CredentialEntry[]>;
 
 /**
+ * Names that the builder wrote in `newCredential('name')` calls without an id,
+ * keyed by node name and then credential type. The SDK serializes these calls
+ * to `undefined`, so the build step collects the names on a separate channel.
+ */
+export type RequestedCredentialNames = Record<string, Record<string, string>>;
+
+/** A stored credential that a node of the workflow already uses. */
+interface SiblingBinding {
+	id: string;
+	name: string;
+	/** The name that the builder wrote for the slot that this binding filled. */
+	requestedName?: string;
+}
+
+/**
  * Build a credential map from all available credentials.
  * Non-fatal — returns an empty map if listing fails.
  */
@@ -193,6 +208,10 @@ export async function isN8nCreditsWalletDepleted(
  * mocked and left for credential setup instead of being silently filled from a
  * sibling node, the saved workflow, the sole stored candidate, or n8n credits.
  *
+ * `requestedCredentialNames` holds the names of unresolved `newCredential()`
+ * slots. A slot that names a different account than the sibling credential of
+ * its type does not reuse that credential, so setup asks for it.
+ *
  * Nothing is ever written into json.pinData — the saved workflow stays clean.
  */
 export async function resolveCredentials(
@@ -202,6 +221,7 @@ export async function resolveCredentials(
 	availableCredentials?: CredentialMap,
 	preferNewCredentialTypes?: readonly string[],
 	setupSelections?: Record<string, ResolvedCredential[]>,
+	requestedCredentialNames?: RequestedCredentialNames,
 ): Promise<CredentialResolutionResult> {
 	const preferNewTypes = new Set(preferNewCredentialTypes ?? []);
 	const heldForNewCredentialTypes = new Set<string>();
@@ -314,8 +334,12 @@ export async function resolveCredentials(
 	// saved workflow, so per-slot sibling reuse below is a map lookup instead of a
 	// rescan of every node. Bindings created during resolution register themselves
 	// so they stay visible to later slots of the same type.
-	const siblingBindingsByType = new Map<string, { id: string; name: string }>();
-	const registerSiblingBinding = (credentialType: string, value: unknown) => {
+	const siblingBindingsByType = new Map<string, SiblingBinding>();
+	const registerSiblingBinding = (
+		credentialType: string,
+		value: unknown,
+		requestedName?: string,
+	) => {
 		// A generic-auth binding on a sibling node may belong to a different
 		// service than this node calls, so it never qualifies for reuse.
 		// (Templated Custom Auth instances do record their serviceHost, but
@@ -325,7 +349,11 @@ export async function resolveCredentials(
 		const id = getCredentialId(value);
 		if (!id) return;
 		if (!isKnownCredentialForType(value, credentialType, availableCredentials)) return;
-		siblingBindingsByType.set(credentialType, { id, name: getCredentialName(value) ?? id });
+		siblingBindingsByType.set(credentialType, {
+			id,
+			name: getCredentialName(value) ?? id,
+			...(requestedName ? { requestedName } : {}),
+		});
 	};
 	for (const node of json.nodes ?? []) {
 		for (const [credentialType, value] of Object.entries(node.credentials ?? {})) {
@@ -352,6 +380,10 @@ export async function resolveCredentials(
 			// The user asked to create this credential, so no automatic attachment may
 			// answer the slot on their behalf — it goes to setup unresolved.
 			const wantsNewCredential = preferNewTypes.has(key);
+			const requestedName = node.name ? requestedCredentialNames?.[node.name]?.[key] : undefined;
+			// The builder named another account than the one the workflow already uses for
+			// this type, so neither the sibling nor the sole stored credential may answer it.
+			const namesAnotherAccount = isAnotherAccount(requestedName, siblingBindingsByType.get(key));
 
 			const recordResolvedCredential = (id: string, name: string) => {
 				if (!node.name) return;
@@ -382,7 +414,7 @@ export async function resolveCredentials(
 			// already settled on that credential for the service, so a new node of
 			// the same service must not re-prompt setup for it.
 			const reuseSiblingNodeCredential = () => {
-				if (wantsNewCredential) return false;
+				if (wantsNewCredential || namesAnotherAccount) return false;
 				const sibling = siblingBindingsByType.get(key);
 				if (!sibling) return false;
 				creds[key] = { id: sibling.id, name: sibling.name };
@@ -544,12 +576,13 @@ export async function resolveCredentials(
 			const credentialsForType = availableCredentials?.get(key);
 			if (
 				!wantsNewCredential &&
+				!namesAnotherAccount &&
 				credentialsForType &&
 				shouldAutoResolveCredential(key, credentialsForType.length)
 			) {
 				const [credential] = credentialsForType;
 				creds[key] = { id: credential.id, name: credential.name };
-				registerSiblingBinding(key, creds[key]);
+				registerSiblingBinding(key, creds[key], requestedName);
 				recordResolvedCredential(credential.id, credential.name);
 				cleanupMockPinData(json, node.name);
 				continue;
@@ -631,6 +664,19 @@ export async function resolveCredentials(
 		resolvedCredentialsByNode,
 		gatewayRejectionsByNode,
 	};
+}
+
+function isAnotherAccount(
+	requestedName: string | undefined,
+	sibling: SiblingBinding | undefined,
+): boolean {
+	if (!requestedName || !sibling) return false;
+	const normalize = (name: string) => name.trim().toLowerCase();
+	const requested = normalize(requestedName);
+	if (requested === '') return false;
+	return ![sibling.name, sibling.requestedName].some(
+		(name) => name !== undefined && normalize(name) === requested,
+	);
 }
 
 function getCredentialId(value: unknown): string | undefined {
