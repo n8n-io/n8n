@@ -12,7 +12,6 @@ export const OPENROUTER_VENDOR_BY_PROVIDER: Partial<Record<AgentModelProvider, s
 	openai: 'openai',
 	anthropic: 'anthropic',
 	google: 'google',
-	'google-vertex': 'google',
 	xai: 'x-ai',
 	mistral: 'mistralai',
 	deepseek: 'deepseek',
@@ -25,10 +24,19 @@ export const OPENROUTER_VENDOR_BY_PROVIDER: Partial<Record<AgentModelProvider, s
 /** Hosts that serve other vendors' models as `<vendor>/<model>`. A host model
  *  with no vendor segment (e.g. `groq/llama-3.1-8b-instant`) has no OpenRouter twin. */
 export const OPENROUTER_HOST_PROVIDERS: ReadonlySet<string> = new Set<AgentModelProvider>([
+	'google-vertex',
 	'groq',
 	'nvidia',
 	'vercel',
 ]);
+
+/** Host models with no vendor segment that are the vendor's own ids, by
+ *  provider: Vertex serves Gemini as `gemini-*`, other vendors as `<vendor>/<model>`. */
+export const OPENROUTER_UNPREFIXED_HOST_MODELS: Partial<
+	Record<AgentModelProvider, { pattern: RegExp; vendor: string }>
+> = {
+	'google-vertex': { pattern: /^gemini-/, vendor: 'google' },
+};
 
 /** Claude served by another host, by provider: the capture is Anthropic's own
  *  model name. Vertex adds `@<version>`, Bedrock a region, `anthropic.` and

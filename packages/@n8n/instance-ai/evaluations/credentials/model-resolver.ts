@@ -20,6 +20,7 @@ import {
 	isAgentModelProvider,
 	splitModelId,
 	type AgentJsonConfig,
+	type AgentModelProvider,
 } from '@n8n/api-types';
 
 import {
@@ -32,6 +33,7 @@ import {
 	NO_OPENROUTER_TWIN,
 	OPENROUTER_MODEL_OVERRIDES,
 	OPENROUTER_FREE_SUFFIX,
+	OPENROUTER_UNPREFIXED_HOST_MODELS,
 	SMALL_MODEL_TOKENS,
 	type ModelTier,
 } from './model-tiers';
@@ -205,8 +207,13 @@ function openRouterTwin(model: string): string | undefined {
 	if (vendor) return openRouterId(vendor, name);
 	if (!OPENROUTER_HOST_PROVIDERS.has(provider)) return undefined;
 	const hosted = splitModelId(name);
-	if (hosted.provider === '') return undefined;
+	if (hosted.provider === '') return unprefixedHostTwin(provider, name);
 	return openRouterId(OPENROUTER_VENDOR_ALIASES[hosted.provider] ?? hosted.provider, hosted.model);
+}
+
+function unprefixedHostTwin(provider: AgentModelProvider, name: string): string | undefined {
+	const own = OPENROUTER_UNPREFIXED_HOST_MODELS[provider];
+	return own?.pattern.test(name) ? openRouterId(own.vendor, name) : undefined;
 }
 
 function isFreeVariant(model: string): boolean {
