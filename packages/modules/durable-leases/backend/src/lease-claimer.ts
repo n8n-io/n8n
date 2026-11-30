@@ -42,6 +42,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private polling = false;
 
+	private checkingHeldLeases = false;
+
 	private stopped = false;
 
 	private pollTimer: NodeJS.Timeout | undefined;
@@ -54,12 +56,35 @@ export class LeaseClaimer implements LeaseSessionListener {
 		this.schedulePoll();
 	}
 
+	onSessionRenewed(sessionId: string): void {
+		if (this.checkingHeldLeases) return;
+		this.checkingHeldLeases = true;
+		void this.checkHeldLeases(sessionId).finally(() => {
+			this.checkingHeldLeases = false;
+		});
+	}
+
 	async stop(): Promise<void> {
 		this.stopped = true;
 		clearTimeout(this.pollTimer);
 		this.pollTimer = undefined;
 		for (const lease of this.heldLeasesByKey.values()) lease.abort('shutdown');
 		await Promise.all(this.holdersInFlight);
+	}
+
+	private async checkHeldLeases(sessionId: string): Promise<void> {
+		const { kind, clock, leases, logger } = this.deps;
+		const readStartedMs = clock.monotonicMs();
+		try {
+			const rows = await leases.findHeldBySession(kind, sessionId, {});
+			const tokensByKey = new Map(rows.map((row) => [row.key, row.fencingToken]));
+			for (const lease of this.heldLeasesByKey.values()) {
+				if (lease.leaseSessionId !== sessionId || lease.createdAtMs >= readStartedMs) continue;
+				if (tokensByKey.get(lease.key) !== lease.fencingToken) lease.abort('lost');
+			}
+		} catch (error) {
+			logger.warn('Failed to check held leases', { kind, sessionId, error });
+		}
 	}
 
 	private schedulePoll(): void {
