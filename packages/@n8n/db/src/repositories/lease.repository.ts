@@ -219,7 +219,7 @@ export class LeaseRepository {
 					fence,
 				);
 			if (this.isPostgres) {
-				lockQuery.setLock('pessimistic_write');
+				lockQuery.setLock('for_no_key_update');
 			}
 			const row = await lockQuery.getOne();
 			if (row?.removedAt) {
