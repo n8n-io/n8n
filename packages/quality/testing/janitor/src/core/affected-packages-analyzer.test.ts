@@ -322,6 +322,25 @@ describe('dependencyAffectedPackages', () => {
 		).toEqual(['app', 'ui']);
 	});
 
+	it('lists editor-ui when design-system and editor-ui changed together', () => {
+		const rootDir = makeFixture({
+			patterns: ['packages/frontend/**'],
+			packages: {
+				'packages/frontend/@n8n/design-system': { name: '@n8n/design-system' },
+				'packages/frontend/editor-ui': { name: 'n8n-editor-ui', deps: ['@n8n/design-system'] },
+			},
+		});
+		expect(
+			dependencyAffectedPackages({
+				rootDir,
+				changedFiles: [
+					'packages/frontend/@n8n/design-system/src/components/N8nScrollArea/N8nScrollArea.vue',
+					'packages/frontend/editor-ui/src/a.ts',
+				],
+			}),
+		).toEqual(['n8n-editor-ui']);
+	});
+
 	it('returns empty when only packages without changed dependencies changed', () => {
 		const rootDir = makeFixture(chain);
 		expect(

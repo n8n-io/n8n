@@ -260,15 +260,18 @@ describe('computeScope', () => {
 			expect(formatScope(result)).toBe('RUN_FULL');
 		});
 
-		it('runs full when an upstream dependency changed next to in-package files', () => {
+		it.each([
+			['@n8n/i18n', 'packages/frontend/@n8n/i18n/src/locales/en.json'],
+			[
+				'@n8n/design-system',
+				'packages/frontend/@n8n/design-system/src/components/N8nScrollArea/N8nScrollArea.vue',
+			],
+		])('runs full when %s changed next to in-package files', (_label, upstreamFile) => {
 			const rootDir = makePackageDir('packages/frontend/editor-ui');
 			const result = computeScope({
 				packageDir: 'packages/frontend/editor-ui',
 				rootDir,
-				changedFiles: [
-					'packages/frontend/@n8n/i18n/src/locales/en.json',
-					'packages/frontend/editor-ui/src/a.test.ts',
-				],
+				changedFiles: [upstreamFile, 'packages/frontend/editor-ui/src/a.test.ts'],
 				packageName: 'n8n-editor-ui',
 				dependencyAffectedPackages: ['n8n-editor-ui'],
 			});
