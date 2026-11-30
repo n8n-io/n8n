@@ -136,6 +136,43 @@ function flatDiscriminatorValue(fileName: string, prefix: string): string | unde
 	return fileName.slice(prefix.length, -'.ts'.length);
 }
 
+/** The header line that the SDK type generator writes into each operation file. */
+const OPERATION_HEADER_PATTERN = /^ \* Discriminator: operation=(\S+)$/m;
+
+/** The `operation` value in the header of a generated file, or undefined. */
+function readOperationHeader(filePath: string): string | undefined {
+	try {
+		return OPERATION_HEADER_PATTERN.exec(readFileSync(filePath, 'utf-8'))?.[1];
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The operations of a node without resources, as parameter values (`sendAndWait`).
+ * The file names hold the snake-case form (`operation_send_and_wait.ts`), which is
+ * not a valid parameter value, so this reads the header of each file. A file
+ * without the header gives its file-name value. The values are sorted.
+ */
+export function listOperationOnlyValues(versionDir: string): string[] {
+	let fileNames: string[];
+	try {
+		fileNames = readdirSync(versionDir, { withFileTypes: true })
+			.filter((entry) => entry.isFile())
+			.map((entry) => entry.name);
+	} catch {
+		return [];
+	}
+	return fileNames
+		.map((name) => {
+			const fileValue = flatDiscriminatorValue(name, 'operation_');
+			if (fileValue === undefined) return undefined;
+			return readOperationHeader(join(versionDir, name)) ?? fileValue;
+		})
+		.filter((value): value is string => value !== undefined)
+		.sort();
+}
+
 /**
  * Get available discriminators for a split version
  * Returns { resources, modes, operations } based on directory structure
@@ -151,18 +188,16 @@ function getAvailableDiscriminators(nodeDir: string, versionStr: string): Availa
 		const resources = entries
 			.filter((entry) => entry.isDirectory() && entry.name.startsWith('resource_'))
 			.map((entry) => entry.name.replace('resource_', ''));
-		const files = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
-		const valuesFor = (prefix: string) =>
-			files
-				.map((name) => flatDiscriminatorValue(name, prefix))
-				.filter((value): value is string => value !== undefined);
-		const modes = valuesFor('mode_');
-		const operations = valuesFor('operation_');
+		const modes = entries
+			.filter((entry) => entry.isFile())
+			.map((entry) => flatDiscriminatorValue(entry.name, 'mode_'))
+			.filter((value): value is string => value !== undefined);
+		const operations = listOperationOnlyValues(versionDir);
 
 		return {
 			resources: resources.length > 0 ? resources : undefined,
 			modes: modes.length > 0 ? modes : undefined,
-			operations: operations.length > 0 ? operations.sort() : undefined,
+			operations: operations.length > 0 ? operations : undefined,
 		};
 	} catch {
 		return {};

@@ -96,6 +96,17 @@ describe('resolveNodeTypeDefinition — operation split without resources', () =
 		const totpDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'totp', 'v1');
 		mkdirSync(totpDir, { recursive: true });
 		writeFileSync(join(totpDir, 'operation_generate_secret.ts'), '// totp def');
+
+		const chatDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'chat', 'v13');
+		mkdirSync(chatDir, { recursive: true });
+		writeFileSync(
+			join(chatDir, 'operation_send.ts'),
+			'/**\n * Chat Node - Version 1.3\n * Discriminator: operation=send\n */\n',
+		);
+		writeFileSync(
+			join(chatDir, 'operation_send_and_wait.ts'),
+			'/**\n * Chat Node - Version 1.3\n * Discriminator: operation=sendAndWait\n */\n',
+		);
 	});
 
 	afterAll(() => {
@@ -131,6 +142,27 @@ describe('resolveNodeTypeDefinition — operation split without resources', () =
 
 		expect(result.error).toBeUndefined();
 		expect(result.content).toBe('// totp def');
+	});
+
+	it('lists the parameter values of the operations, not the file names', () => {
+		expect(listNodeDiscriminators('n8n-nodes-base.chat', [defsDir])).toEqual({
+			operations: ['send', 'sendAndWait'],
+		});
+	});
+
+	it('names the parameter values of the operations when the operation is omitted', () => {
+		const result = resolveNodeTypeDefinition('n8n-nodes-base.chat', [defsDir]);
+
+		expect(result.error).toContain('Available operations: send, sendAndWait.');
+	});
+
+	it('returns the definition for the parameter value of an operation', () => {
+		const result = resolveNodeTypeDefinition('n8n-nodes-base.chat', [defsDir], {
+			operation: 'sendAndWait',
+		});
+
+		expect(result.error).toBeUndefined();
+		expect(result.content).toContain('operation=sendAndWait');
 	});
 
 	it('lists the operations as the discriminators of the node', () => {

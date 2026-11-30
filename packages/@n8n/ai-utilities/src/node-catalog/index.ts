@@ -24,6 +24,7 @@ export {
 	getNodeTypes,
 	isValidPathComponent,
 	isValidVersionSegment,
+	listOperationOnlyValues,
 	validatePathWithinBase,
 	parseNodeId,
 	toSnakeCase,

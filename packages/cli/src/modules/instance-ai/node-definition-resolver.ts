@@ -12,6 +12,7 @@ import {
 	isValidPathComponent,
 	isValidVersionSegment,
 	versionDirToNumber,
+	listOperationOnlyValues,
 } from '@n8n/ai-utilities/node-catalog';
 import { safeJoinPath } from '@n8n/backend-common';
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
@@ -303,7 +304,7 @@ function resolveFilePath(
 			.filter((e) => e.isDirectory() && e.name.startsWith('resource_'))
 			.map((e) => e.name.replace('resource_', ''));
 		const modes = flatDiscriminatorValues(entries, 'mode_');
-		const operations = flatDiscriminatorValues(entries, 'operation_').sort();
+		const operations = listOperationOnlyValues(versionDir);
 
 		if (resources.length > 0) {
 			return resolveResourceOperationFile(
@@ -394,7 +395,7 @@ export function listNodeDiscriminators(
 	const resources = listResourceOperations(versionDir, entries);
 	if (resources.length > 0) return { resources };
 
-	const operations = flatDiscriminatorValues(entries, 'operation_').sort();
+	const operations = listOperationOnlyValues(versionDir);
 	return operations.length > 0 ? { operations } : null;
 }
 

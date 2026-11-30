@@ -27,6 +27,17 @@ describe('getNodeTypeDefinition — split-node discriminator handling', () => {
 		const totpDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'totp', 'v1');
 		mkdirSync(totpDir, { recursive: true });
 		writeFileSync(join(totpDir, 'operation_generate_secret.ts'), '// totp def');
+
+		const chatDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'chat', 'v13');
+		mkdirSync(chatDir, { recursive: true });
+		writeFileSync(
+			join(chatDir, 'operation_send.ts'),
+			'/**\n * Chat Node - Version 1.3\n * Discriminator: operation=send\n */\n',
+		);
+		writeFileSync(
+			join(chatDir, 'operation_send_and_wait.ts'),
+			'/**\n * Chat Node - Version 1.3\n * Discriminator: operation=sendAndWait\n */\n',
+		);
 	});
 
 	afterAll(() => {
@@ -73,6 +84,12 @@ describe('getNodeTypeDefinition — split-node discriminator handling', () => {
 
 		expect(result.error).toContain('requires operation discriminator');
 		expect(result.error).toContain('decode, sign');
+	});
+
+	it('names the parameter values of the operations when the operation is omitted', () => {
+		const result = getNodeTypeDefinition('n8n-nodes-base.chat', undefined, [defsDir]);
+
+		expect(result.error).toContain('Available operations: send, sendAndWait.');
 	});
 
 	it('errors for an invalid operation of a node without resources', () => {
