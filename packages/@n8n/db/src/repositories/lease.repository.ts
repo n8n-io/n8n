@@ -263,7 +263,7 @@ export class LeaseRepository {
 			.createQueryBuilder(LeaseSession, 's')
 			.select('1', 'found')
 			.where('s.id = :sessionId', { sessionId: fence.leaseSessionId })
-			.andWhere(`s.expiresAt > ${dbStatementNowLiteral(this.isPostgres)}`)
+			.andWhere('s.expiresAt > clock_timestamp()::timestamptz(3)')
 			.getRawOne();
 		return alive !== undefined;
 	}
