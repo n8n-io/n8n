@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CredentialTypeAvailability } from '@n8n/api-types';
 import type { ICredentialType, INodeProperties } from 'n8n-workflow';
+import { filterByPrefix } from '@n8n/utils/search/prefix-search';
 import { computed, ref, useTemplateRef } from 'vue';
 import ScopesNotice from './ScopesNotice.vue';
 import NodeCredentials from './NodeCredentials.vue';
@@ -51,6 +52,7 @@ const {
 // The select mounts every option while closed, so the row popovers mount on the first open only.
 // They stay mounted: the select closes on the release in a popover, before its click arrives.
 const hasListOpened = ref(false);
+const searchQuery = ref('');
 
 const allCredentialTypes = computed(() => credentialsStore.allCredentialTypes);
 const scopes = computed(() => {
@@ -80,6 +82,24 @@ const credentialTypeOptions = computed(() => {
 		...options.filter((option) => option.restriction),
 	];
 });
+
+const filteredCredentialTypeOptions = computed(() =>
+	filterByPrefix(credentialTypeOptions.value, searchQuery.value, ({ type }) => type.displayName, {
+		groupRank: (option) => (option.restriction ? 1 : 0),
+	}),
+);
+
+function filterCredentials(query: string) {
+	searchQuery.value = query;
+}
+
+function onVisibleChange(visible: boolean) {
+	if (visible) {
+		hasListOpened.value = true;
+	} else {
+		searchQuery.value = '';
+	}
+}
 
 const selectedRestriction = computed(() => {
 	const value = props.node?.parameters[props.parameter.name];
@@ -136,6 +156,7 @@ defineExpose({ focus });
 				ref="innerSelectRef"
 				:size="inputSize"
 				filterable
+				:filter-method="filterCredentials"
 				:model-value="displayValue"
 				:placeholder="i18n.baseText('parameterInput.select')"
 				:title="displayTitle"
@@ -145,11 +166,11 @@ defineExpose({ focus });
 				@keydown.stop
 				@focus="emit('setFocus')"
 				@blur="emit('onBlur')"
-				@visible-change="(visible: boolean) => visible && (hasListOpened = true)"
+				@visible-change="onVisibleChange"
 			>
 				<!-- A press on a disabled row would move the focus out of the search input, so typing would stop filtering. -->
 				<N8nOption
-					v-for="{ type: credType, restriction } in credentialTypeOptions"
+					v-for="{ type: credType, restriction } in filteredCredentialTypeOptions"
 					:key="credType.name"
 					:value="credType.name"
 					:label="credType.displayName"

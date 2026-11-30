@@ -30,6 +30,7 @@ import {
 	useTypeAvailabilityPoliciesStore,
 } from '@n8n/frontend-module-type-availability-policies';
 import type { ICredentialType } from 'n8n-workflow';
+import { filterByPrefix } from '@n8n/utils/search/prefix-search';
 import CredentialTypeRestrictedMarker from './CredentialTypeRestrictedMarker.vue';
 import { useContactAdminDialog } from '../composables/useContactAdminDialog';
 import {
@@ -125,24 +126,22 @@ const credentialTypeOptions = computed(() =>
 		.toSorted((a, b) => optionRank(a) - optionRank(b)),
 );
 
-const selectableCredentialTypes = computed(() => {
-	const q = searchQuery.value.trim().toLowerCase();
-	if (!q) return credentialTypeOptions.value;
-
-	return credentialTypeOptions.value
-		.filter(({ type }) => type.displayName.toLowerCase().includes(q))
-		.toSorted((a, b) => {
-			const rankDiff = optionRank(a) - optionRank(b);
-			if (rankDiff !== 0) return rankDiff;
-
-			const aIsPrefix = a.type.displayName.toLowerCase().startsWith(q) ? 0 : 1;
-			const bIsPrefix = b.type.displayName.toLowerCase().startsWith(q) ? 0 : 1;
-			return aIsPrefix - bIsPrefix;
-		});
-});
+const selectableCredentialTypes = computed(() =>
+	filterByPrefix(credentialTypeOptions.value, searchQuery.value, ({ type }) => type.displayName, {
+		groupRank: optionRank,
+	}),
+);
 
 function filterCredentials(query: string) {
 	searchQuery.value = query;
+}
+
+function onVisibleChange(visible: boolean) {
+	if (visible) {
+		hasListOpened.value = true;
+	} else {
+		searchQuery.value = '';
+	}
 }
 
 function onSelect(type: string) {
@@ -218,7 +217,7 @@ function openCredentialType() {
 						:filter-method="filterCredentials"
 						data-test-id="new-credential-type-select"
 						@update:model-value="onSelect"
-						@visible-change="(visible: boolean) => visible && (hasListOpened = true)"
+						@visible-change="onVisibleChange"
 					>
 						<template #prefix>
 							<N8nIcon icon="search" />

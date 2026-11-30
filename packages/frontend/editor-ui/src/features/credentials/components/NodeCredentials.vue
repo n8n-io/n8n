@@ -62,6 +62,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { assert } from '@n8n/utils/assert';
+import { filterByPrefix, getPrefixMatchRank } from '@n8n/utils/search/prefix-search';
 import { isEmpty } from '@/app/utils/typesUtils';
 import { getResourcePermissions } from '@n8n/permissions';
 import {
@@ -1257,7 +1258,7 @@ function onSelectVisibleChange(credentialType: string, isVisible: boolean) {
 }
 
 function matches(needle: string, haystack: string | undefined) {
-	return (haystack ?? '').toLocaleLowerCase().includes(needle.toLocaleLowerCase());
+	return getPrefixMatchRank(needle, haystack) !== -1;
 }
 
 /**
@@ -1420,22 +1421,25 @@ function buildUsableRows(
 	credentialType: string,
 	options: CredentialDropdownOption[],
 ): CredentialRow[] {
-	const visible: OptionRow[] = options
-		.filter((option) => matches(filter.value, option.name))
+	// Restricted types sink to the end of their group, so the group headings stay true.
+	const optionRows: OptionRow[] = options
 		.map((option) => ({
-			kind: 'option',
+			kind: 'option' as const,
 			key: option.id,
 			option,
 			restriction: getCredentialTypeRestriction(option.type),
-		}));
+		}))
+		.toSorted((a, b) => Number(!!a.restriction) - Number(!!b.restriction));
+
+	const sorted = filterByPrefix(optionRows, filter.value, ({ option }) => option.name, {
+		groupRank: (row) => (row.restriction ? 1 : 0),
+	});
 
 	// Yours either because it travels with you into this project, or because
 	// this is your own space and the credential is not published instance-wide.
 	const isYours = ({ option }: OptionRow) =>
 		option.sharedRoute === 'personal' || (isPersonalSpace.value && !option.isGlobal);
 
-	// Restricted types sink to the end of their group, so the group headings stay true.
-	const sorted = visible.toSorted((a, b) => Number(!!a.restriction) - Number(!!b.restriction));
 	const yours: CredentialRow[] = sorted.filter(isYours);
 	const shared = sorted.filter((row) => !isYours(row));
 	const rows: CredentialRow[] = [];

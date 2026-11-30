@@ -21,6 +21,11 @@ import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/
 import { listenForModalChanges, useUIStore } from '@/app/stores/ui.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import { isCredentialsResource } from '@/app/utils/typeGuards';
+import {
+	comparePrefixMatch,
+	filterByPrefix,
+	getPrefixMatchRank,
+} from '@n8n/utils/search/prefix-search';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import pickBy from 'lodash/pickBy';
@@ -161,6 +166,22 @@ function restrictionOf(credential: ICredentialsResponse) {
 }
 
 const allCredentialTypes = computed<ICredentialType[]>(() => credentialsStore.allCredentialTypes);
+const typeSearchQuery = ref('');
+const filteredCredentialTypes = computed(() =>
+	filterByPrefix(
+		allCredentialTypes.value,
+		typeSearchQuery.value,
+		(credentialType) => credentialType.displayName,
+	),
+);
+
+const onTypeFilter = (query: string) => {
+	typeSearchQuery.value = query;
+};
+
+const onTypeVisibleChange = (visible: boolean) => {
+	if (!visible) typeSearchQuery.value = '';
+};
 
 const credentialTypesById = computed<ICredentialTypeMap>(
 	() => credentialsStore.credentialTypesById,
@@ -217,17 +238,51 @@ listenForModalChanges({
 	},
 });
 
+const getCredentialSearchTexts = (resource: Resource): Array<string | undefined> => {
+	if (!isCredentialsResource(resource)) return [resource.name];
+	return [resource.name, credentialTypesById.value[resource.type]?.displayName];
+};
+
+const withSearchPrefixRank =
+	(fallback: (a: Resource, b: Resource) => number) =>
+	(a: Resource, b: Resource): number => {
+		const search = filters.value.search;
+		if (search) {
+			const rankDiff = comparePrefixMatch(
+				search,
+				getCredentialSearchTexts(a),
+				getCredentialSearchTexts(b),
+			);
+			if (rankDiff !== 0) return rankDiff;
+		}
+		return fallback(a, b);
+	};
+
+const sortFns = {
+	lastUpdated: withSearchPrefixRank((a, b) =>
+		'updatedAt' in a && 'updatedAt' in b
+			? new Date(b.updatedAt ?? '').valueOf() - new Date(a.updatedAt ?? '').valueOf()
+			: 0,
+	),
+	lastCreated: withSearchPrefixRank((a, b) =>
+		'createdAt' in a && 'createdAt' in b
+			? new Date(b.createdAt ?? '').valueOf() - new Date(a.createdAt ?? '').valueOf()
+			: 0,
+	),
+	nameAsc: withSearchPrefixRank((a, b) =>
+		(a.name || '').trim().localeCompare((b.name || '').trim()),
+	),
+	nameDesc: withSearchPrefixRank((a, b) =>
+		(b.name || '').trim().localeCompare((a.name || '').trim()),
+	),
+};
+
 const onFilter = (resource: Resource, newFilters: BaseFilters, matches: boolean): boolean => {
 	if (!isCredentialsResource(resource)) return false;
 	const filtersToApply = newFilters as Filters;
 
 	if (filtersToApply.search) {
-		const searchString = filtersToApply.search.toLowerCase();
-		const matchesTypeDisplayName =
-			credentialTypesById.value[resource.type]?.displayName.toLowerCase().includes(searchString) ??
-			false;
-
-		matches = matches || matchesTypeDisplayName;
+		matches = getPrefixMatchRank(filtersToApply.search, getCredentialSearchTexts(resource)) !== -1;
 	}
 
 	// Re-apply homeProject because the search OR above can override the project check in ResourcesListLayout.
@@ -374,6 +429,7 @@ onMounted(() => {
 		:resources="allCredentials"
 		:initialize="initialize"
 		:additional-filters-handler="onFilter"
+		:sort-fns="sortFns"
 		:type-props="{ itemSize: 77 }"
 		:loading="loading"
 		:disabled="readOnlyEnv || !projectPermissions.credential.create"
@@ -416,12 +472,14 @@ onMounted(() => {
 					size="medium"
 					multiple
 					filterable
+					:filter-method="onTypeFilter"
 					data-test-id="credential-filter-type"
 					:class="$style['type-input']"
 					@update:model-value="setKeyValue('type', $event)"
+					@visible-change="onTypeVisibleChange"
 				>
 					<N8nOption
-						v-for="credentialType in allCredentialTypes"
+						v-for="credentialType in filteredCredentialTypes"
 						:key="credentialType.name"
 						:value="credentialType.name"
 						:label="credentialType.displayName"

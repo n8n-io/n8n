@@ -13,6 +13,7 @@ import {
 } from '@n8n/design-system';
 import { nextTick, ref, computed } from 'vue';
 import type { PermissionsRecord } from '@n8n/permissions';
+import { filterByPrefix, getPrefixMatchRank } from '@n8n/utils/search/prefix-search';
 import type { ProjectSharingData } from '@/features/collaboration/projects/projects.types';
 
 export type CredentialOption = {
@@ -55,21 +56,15 @@ const i18n = useI18n();
 const selectRefs = ref<InstanceType<typeof N8nSelect> | null>(null);
 const filter = ref('');
 
-function matches(needle: string, haystack: string) {
-	return haystack.toLocaleLowerCase().includes(needle.toLocaleLowerCase());
-}
-
-const filteredOptions = computed(() => {
-	if (!filter.value) return props.credentialOptions;
-	return props.credentialOptions.filter(
-		(option) =>
-			matches(filter.value, option.name) ||
-			(option.homeProject?.name && matches(filter.value, option.homeProject.name)),
-	);
-});
+const filteredOptions = computed(() =>
+	filterByPrefix(props.credentialOptions, filter.value, (option) => [
+		option.name,
+		option.homeProject?.name,
+	]),
+);
 
 const showManagedOption = computed(
-	() => props.managedOption && (!filter.value || matches(filter.value, props.managedOption.label)),
+	() => props.managedOption && getPrefixMatchRank(filter.value, props.managedOption.label) !== -1,
 );
 
 const isManagedSelected = computed(

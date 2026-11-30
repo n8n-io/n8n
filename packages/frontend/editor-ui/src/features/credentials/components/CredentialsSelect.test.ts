@@ -31,6 +31,7 @@ vi.mock('@n8n/design-system', async () => {
 			props: {
 				modelValue: { type: String, default: '' },
 				filterable: { type: Boolean, default: false },
+				filterMethod: { type: Function, default: undefined },
 				size: { type: String, default: '' },
 				placeholder: { type: String, default: '' },
 				disabled: { type: Boolean, default: false },
@@ -548,6 +549,59 @@ describe('CredentialsSelect — restricted credential types', () => {
 			expect(
 				fieldMarker(wrapper).findComponent({ name: 'RestrictedNodePopover' }).props('nodeTypeName'),
 			).toBe('Basic Auth');
+		});
+	});
+
+	describe('search', () => {
+		const searchTypes = [
+			credentialType('lineNotifyOAuth2Api', 'Line Notify OAuth2 API'),
+			credentialType('nocoDb', 'NocoDB'),
+			credentialType('notionApi', 'Notion API'),
+			credentialType('serviceNowOAuth2Api', 'ServiceNow OAuth2 API'),
+			credentialType('slackApi', 'Slack'),
+			credentialType('snowflake', 'Snowflake'),
+		];
+
+		async function search(wrapper: ReturnType<typeof mountSelect>, query: string) {
+			const filterMethod = wrapper.findComponent({ name: 'N8nSelect' }).props('filterMethod') as
+				| ((query: string) => void)
+				| undefined;
+			expect(filterMethod).toBeTypeOf('function');
+			filterMethod?.(query);
+			await nextTick();
+		}
+
+		it('ranks prefix matches ahead of substring matches within usable and restricted groups', async () => {
+			mockRestrictedCredentialTypes({ nocoDb: 'instance', serviceNowOAuth2Api: 'instance' });
+			const wrapper = mountSelect('n8n-nodes-base.httpRequest', searchTypes);
+
+			await search(wrapper, 'NO');
+
+			expect(renderedCredentialNames(wrapper)).toEqual([
+				'notionApi',
+				'lineNotifyOAuth2Api',
+				'snowflake',
+				'nocoDb',
+				'serviceNowOAuth2Api',
+			]);
+		});
+
+		it('resets the search query when the dropdown closes', async () => {
+			mockRestrictedCredentialTypes({});
+			const wrapper = mountSelect('n8n-nodes-base.httpRequest', searchTypes);
+
+			await search(wrapper, 'Notion');
+			expect(renderedCredentialNames(wrapper)).toEqual(['notionApi']);
+
+			await setListVisible(wrapper, false);
+			expect(renderedCredentialNames(wrapper)).toEqual([
+				'lineNotifyOAuth2Api',
+				'nocoDb',
+				'notionApi',
+				'serviceNowOAuth2Api',
+				'slackApi',
+				'snowflake',
+			]);
 		});
 	});
 });
