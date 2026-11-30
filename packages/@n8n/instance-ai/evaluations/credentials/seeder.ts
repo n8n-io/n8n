@@ -243,8 +243,10 @@ export function hasRealCredentialKey(credentialType: string): boolean {
 	return realToken(CREDENTIAL_TEMPLATES[credentialType]) !== undefined;
 }
 
-/** True when a declared credential will be created with a real token. */
+/** True when a declared credential will be created with a real token. A blank
+ *  one is created as `{}`, so it never holds a key. */
 export function credentialGetsRealKey(credential: TestCaseCredential): boolean {
+	if (credential.blank) return false;
 	const template = CREDENTIAL_TEMPLATES[credential.type];
 	if (template?.realKeyOnlyForModels && !credential.realModelKey) return false;
 	return realToken(template) !== undefined;

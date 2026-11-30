@@ -127,6 +127,27 @@ describe('draftAgentVerdict', () => {
 			'Agent has no model configured',
 		);
 	});
+
+	it.each(['openAiApi', 'googlePalmApi', 'anthropicApi', 'openRouterApi'])(
+		'blames the builder for a built Agent with no model when the case declared %s',
+		(type) => {
+			expect(draftAgentVerdict(artifact({ ...seeded, model: '' }), [{ type }])?.attribution).toBe(
+				'builder_issue',
+			);
+		},
+	);
+
+	it('says a seeded model credential declared blank has no real key', () => {
+		vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
+
+		expect(
+			draftAgentVerdict(
+				artifact(seeded),
+				[{ type: 'anthropicApi', realModelKey: true, blank: true }],
+				seeded,
+			)?.execError,
+		).toBe('No real key for anthropicApi');
+	});
 });
 
 describe('seededAgentResolution', () => {

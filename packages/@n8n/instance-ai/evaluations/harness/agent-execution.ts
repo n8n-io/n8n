@@ -8,6 +8,7 @@
 
 import { getProviderPrefix } from '@n8n/ai-utilities/agent-config';
 import {
+	AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES,
 	getAgentModelProviderCredentialTypes,
 	type InstanceAiEvalAgentExecutionResult,
 } from '@n8n/api-types';
@@ -43,7 +44,10 @@ import type { AgentModelResolution } from '../credentials/model-resolver';
 import { credentialGetsRealKey } from '../credentials/seeder';
 
 /** LLM credential types the eval seeder can create (credentials/seeder.ts). */
-const LLM_CREDENTIAL_TYPES = new Set(['openAiApi', 'googlePalmApi']);
+/** Every credential type that can drive an Agent model. */
+const LLM_CREDENTIAL_TYPES: ReadonlySet<string> = new Set(
+	Object.values(AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES).flat(),
+);
 
 /** The seed's config for the Agent under test, when the seed restored that Agent.
  *  `createdAgentIds` is positional to `seed.agents`; an Agent the live turn
