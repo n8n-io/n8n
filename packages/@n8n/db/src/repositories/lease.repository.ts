@@ -281,6 +281,27 @@ export class LeaseRepository {
 		return rows.map((row) => ({ key: row.key, fencingToken: row.fencingToken }));
 	}
 
+	async findKeysAfter(
+		leaseKind: string,
+		afterKey: string | undefined,
+		limit: number,
+		ctx: OperationContext,
+	): Promise<string[]> {
+		if (!Number.isSafeInteger(limit) || limit <= 0) {
+			throw new UnexpectedError('limit must be a positive safe integer');
+		}
+		const query = this.table
+			.managerFor(ctx)
+			.createQueryBuilder(Lease, 'l')
+			.select('l.key')
+			.where('l.leaseKind = :leaseKind', { leaseKind });
+		if (afterKey !== undefined) {
+			query.andWhere('l.key > :afterKey', { afterKey });
+		}
+		const rows = await query.orderBy('l.key', 'ASC').limit(limit).getMany();
+		return rows.map((row) => row.key);
+	}
+
 	/** Returns the stored data hash and removal mark of each key that has a lease row. */
 	async fetchStoredDigests(
 		leaseKind: string,
