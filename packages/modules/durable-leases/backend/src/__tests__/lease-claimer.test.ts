@@ -418,11 +418,11 @@ describe('LeaseClaimer', () => {
 			expect(filterOf(leases.lockClaimable.mock.calls)).toEqual(['a']);
 		});
 
-		it('keeps the key while the release of a finished holder is pending', async () => {
+		it('keeps the key until the release of a finished holder settles, then claims it again', async () => {
 			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
 			hold.mockResolvedValue();
 			let finishRelease!: () => void;
-			leases.release.mockImplementation(
+			leases.release.mockImplementationOnce(
 				async () => await new Promise<boolean>((resolve) => (finishRelease = () => resolve(true))),
 			);
 
@@ -433,17 +433,8 @@ describe('LeaseClaimer', () => {
 			expect(filterOf(leases.lockClaimable.mock.calls)).toEqual(['a']);
 
 			finishRelease();
+			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
 			await vi.advanceTimersByTimeAsync(POLL_MS);
-
-			expect(filterOf(leases.existsClaimable.mock.calls)).toEqual([]);
-			expect(filterOf(leases.lockClaimable.mock.calls)).toEqual([]);
-		});
-
-		it('claims the key again once its holder has finished', async () => {
-			leases.lockClaimable.mockResolvedValue([row('a')]);
-			hold.mockResolvedValue();
-
-			await startAndPoll('session-1', POLL_MS * 2.5);
 
 			expect(filterOf(leases.existsClaimable.mock.calls)).toEqual([]);
 			expect(filterOf(leases.lockClaimable.mock.calls)).toEqual([]);
