@@ -521,38 +521,47 @@ describe('WorkflowSettingsVue', () => {
 		});
 	});
 
-	it('should not remove valid workflow ID characters including hyphens and underscores', async () => {
-		const validWorkflowList =
-			'1234567890, abcde, efgh, 1234, luPpn77f_KhU1e-F9bQXu, another-valid_id';
-
+	it('saves the workflows the user allows to call this one', async () => {
 		settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
-		const { getByTestId } = createComponent({ pinia });
+		searchWorkflowsSpy.mockResolvedValue([
+			createTestWorkflow({
+				id: '1',
+				name: 'Test Workflow',
+				active: true,
+				scopes: ['workflow:update'],
+			}),
+			createTestWorkflow({
+				id: 'caller-1',
+				name: 'Caller workflow',
+				active: true,
+				scopes: ['workflow:read'],
+			}),
+		]);
 
+		const { getByTestId, getByRole } = createComponent({ pinia });
 		await flushPromises();
 
-		const dropdownItems = await getDropdownItems(getByTestId('workflow-caller-policy'));
-		await userEvent.click(dropdownItems[2]);
-
-		await userEvent.type(getByTestId('workflow-caller-policy-workflow-ids'), validWorkflowList);
-
-		expect(getByTestId('workflow-caller-policy-workflow-ids')).toHaveValue(validWorkflowList);
-	});
-
-	it('should remove invalid workflow ID characters', async () => {
-		const invalidWorkflowList = '1234567890@, abc/de, ef*gh, 12%34';
-		const cleanedUpWorkflowList = '1234567890, abcde, efgh, 1234';
-
-		settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
-		const { getByTestId } = createComponent({ pinia });
-
+		const policyItems = await getDropdownItems(getByTestId('workflow-caller-policy'));
+		await userEvent.click(policyItems[2]);
 		await flushPromises();
 
-		const dropdownItems = await getDropdownItems(getByTestId('workflow-caller-policy'));
-		await userEvent.click(dropdownItems[2]);
+		const callerItems = Array.from(
+			await getDropdownItems(getByTestId('workflow-caller-policy-workflow-ids')),
+		);
+		expect(callerItems.some((item) => item.textContent?.includes('Test Workflow'))).toBe(false);
+		const callerOption = callerItems.find((item) => item.textContent?.includes('Caller workflow'));
+		if (!callerOption) throw new Error('Caller workflow is not in the list');
+		await userEvent.click(callerOption);
+		await flushPromises();
 
-		await userEvent.type(getByTestId('workflow-caller-policy-workflow-ids'), invalidWorkflowList);
+		await userEvent.click(getByRole('button', { name: 'Save' }));
 
-		expect(getByTestId('workflow-caller-policy-workflow-ids')).toHaveValue(cleanedUpWorkflowList);
+		expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({
+				settings: expect.objectContaining({ callerIds: 'caller-1' }),
+			}),
+		);
 	});
 
 	test.each([

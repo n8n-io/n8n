@@ -537,11 +537,17 @@ const executionLogicOptions = computed(() => {
 	return executionLogicAllOptions.value.filter((option) => option.key !== 'v2');
 });
 
-const onCallerIdsInput = (str: string) => {
-	workflowSettings.value.callerIds = /^[a-zA-Z0-9,\s_-]+$/.test(str)
-		? str
-		: str.replace(/[^a-zA-Z0-9,\s_-]/g, '');
-};
+function callerIdsFromSettings(): string[] {
+	return (workflowSettings.value.callerIds ?? '')
+		.split(',')
+		.map((id) => id.trim())
+		.filter((id) => id.length > 0);
+}
+
+function onCallerWorkflowsChange(value: string | string[] | undefined) {
+	const ids = Array.isArray(value) ? value : [];
+	workflowSettings.value.callerIds = ids.join(',');
+}
 
 const closeDialog = () => {
 	modalBus.emit('close');
@@ -734,6 +740,38 @@ const loadWorkflows = async (searchTerm?: string) => {
 	workflows.value = workflowsData;
 };
 
+type CallerWorkflowOption = { value: string; label: string };
+
+const callerWorkflowOptions = ref<CallerWorkflowOption[]>([]);
+
+async function loadCallerWorkflows(query = '') {
+	const term = query.trim();
+	const selectedIds = callerIdsFromSettings().filter((id) => id !== workflowId.value);
+	const [matches, selected] = await Promise.all([
+		workflowsListStore.searchWorkflows({
+			query: term || undefined,
+			isArchived: false,
+		}),
+		selectedIds.length > 0
+			? workflowsListStore.searchWorkflows({ ids: selectedIds, isArchived: false })
+			: Promise.resolve([]),
+	]);
+
+	const byId = new Map<string, CallerWorkflowOption>();
+	for (const workflow of [...selected, ...matches]) {
+		if (!workflow.id || workflow.id === workflowId.value) continue;
+		byId.set(workflow.id, { value: workflow.id, label: workflow.name || workflow.id });
+	}
+	callerWorkflowOptions.value = [...byId.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+watch(
+	() => workflowSettings.value.callerPolicy,
+	(policy) => {
+		if (policy === 'workflowsFromAList') void loadCallerWorkflows();
+	},
+);
+
 const errorWorkflowItems = computed(() =>
 	workflows.value.map((workflow) => ({
 		value: workflow.id,
@@ -778,6 +816,14 @@ const handleEditResolver = async () => {
 
 const { debounce } = useDebounce();
 const debouncedLoadWorkflows = debounce(loadWorkflows, { debounceTime: 300, trailing: true });
+const debouncedLoadCallerWorkflows = debounce(loadCallerWorkflows, {
+	debounceTime: 300,
+	trailing: true,
+});
+
+function onCallerWorkflowSearch(term: string) {
+	void debouncedLoadCallerWorkflows(term);
+}
 
 const credentialResolverItems = computed(() => {
 	const items: Array<{
@@ -1198,6 +1244,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
 	debouncedLoadWorkflows.cancel?.();
+	debouncedLoadCallerWorkflows.cancel?.();
 	unregisterCustomAction('openSavedTimeNodeCreator');
 });
 </script>
@@ -1432,13 +1479,17 @@ onBeforeUnmount(() => {
 							</N8nTooltip>
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nInput
-								v-model="workflowSettings.callerIds"
+							<N8nCombobox2
+								:model-value="callerIdsFromSettings()"
+								:items="callerWorkflowOptions"
+								multiple
+								ignore-filter
+								size="medium"
 								:disabled="readOnlyEnv || !workflowPermissions.update"
 								:placeholder="i18n.baseText('workflowSettings.callerIds.placeholder')"
-								type="text"
 								data-test-id="workflow-caller-policy-workflow-ids"
-								@update:model-value="onCallerIdsInput"
+								@update:model-value="onCallerWorkflowsChange"
+								@update:search-term="onCallerWorkflowSearch"
 							/>
 						</ElCol>
 					</ElRow>

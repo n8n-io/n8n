@@ -71,6 +71,17 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 		return content.querySelectorAll('[role="option"]');
 	}
 
+	// The combobox input does not set aria-controls. The open listbox is the menu.
+	// An Element Plus select keeps `.select-trigger`, so it stays on the path below.
+	if (!dropdownTriggerParent.querySelector('.select-trigger')) {
+		const listbox = await waitFor(() => {
+			const node = document.querySelector('[role="listbox"][data-state="open"]');
+			expect(node).toBeInTheDocument();
+			return node as HTMLElement;
+		});
+		return listbox.querySelectorAll('[role="option"]');
+	}
+
 	const selectTrigger = dropdownTriggerParent.querySelector(
 		'.select-trigger[aria-describedby]',
 	) as HTMLElement;
