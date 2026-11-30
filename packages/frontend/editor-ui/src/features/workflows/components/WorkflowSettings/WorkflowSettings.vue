@@ -539,29 +539,22 @@ const executionTimeoutCapSeconds = computed(() => {
 	return cap;
 });
 
-const formatTimeoutPart = (count: number, oneKey: BaseTextKey, manyKey: BaseTextKey) => {
+const formatTimeoutPart = (count: number, key: BaseTextKey) => {
 	if (count <= 0) return undefined;
-	if (count === 1) return i18n.baseText(oneKey);
-	return i18n.baseText(manyKey, { interpolate: { count } });
+	return i18n.baseText(key, {
+		adjustToNumber: count,
+		interpolate: { count },
+	});
 };
 
 const formatTimeoutCap = (capSeconds: number) => {
 	const parts = [
-		formatTimeoutPart(
-			Math.floor(capSeconds / 3600),
-			'workflowSettings.timeoutMaximum.hour',
-			'workflowSettings.timeoutMaximum.hours',
-		),
+		formatTimeoutPart(Math.floor(capSeconds / 3600), 'workflowSettings.timeoutMaximum.hours'),
 		formatTimeoutPart(
 			Math.floor((capSeconds % 3600) / 60),
-			'workflowSettings.timeoutMaximum.minute',
 			'workflowSettings.timeoutMaximum.minutes',
 		),
-		formatTimeoutPart(
-			capSeconds % 60,
-			'workflowSettings.timeoutMaximum.second',
-			'workflowSettings.timeoutMaximum.seconds',
-		),
+		formatTimeoutPart(capSeconds % 60, 'workflowSettings.timeoutMaximum.seconds'),
 	].filter((part): part is string => part !== undefined);
 
 	if (parts.length <= 1) return parts[0] ?? '';
