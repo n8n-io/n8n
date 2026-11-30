@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-const MIGRATION_NAME = 'AddLeaseClaimColumns1795790000000';
+const MIGRATION_NAME = 'AddLeaseClaimColumns1795794900000';
 
 const isSqlite = (process.env.DB_TYPE ?? 'sqlite') === 'sqlite';
 
@@ -71,7 +71,7 @@ describe('AddLeaseClaimColumns migration', () => {
 
 	it('gives existing leases zero failed attempts and null for the other columns', async () => {
 		const leaseKind = `k-${randomUUID().slice(0, 8)}`;
-		await withContext((context) => insertLease(context, leaseKind));
+		await withContext(async (context) => insertLease(context, leaseKind));
 
 		await runSingleMigration(MIGRATION_NAME);
 

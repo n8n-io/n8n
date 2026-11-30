@@ -56,6 +56,7 @@ describe('DurableLeaseService', () => {
 		kinds.insertIfMissing.mockResolvedValue();
 		leases = mockInstance(LeaseRepository);
 		leases.existsClaimable.mockResolvedValue(false);
+		leases.findHeldBySession.mockResolvedValue([]);
 		Container.set(TransactionRunner, mock<TransactionRunner>());
 		sessions = mockInstance(LeaseSessionRepository);
 		sessions.insertSession.mockResolvedValue();
@@ -152,7 +153,9 @@ describe('DurableLeaseService', () => {
 		const service = build();
 
 		await service.registerKind(kindNamed('kind-a'));
-		await vi.advanceTimersByTimeAsync(validTimings.claimPollMs * 1.2);
+		await vi.advanceTimersByTimeAsync(
+			validTimings.renewSeconds * 1000 + validTimings.claimPollMs * 1.2,
+		);
 		await service.stop();
 
 		const [inserted] = insertedSessions();

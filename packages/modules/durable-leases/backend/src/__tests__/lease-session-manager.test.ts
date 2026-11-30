@@ -742,6 +742,7 @@ describe('LeaseSessionManager', () => {
 		session.setListener({
 			onSessionStarted: (id) => seen.push({ id, current: session.currentSessionId }),
 			onSessionRenewed: vi.fn(),
+			onSessionLost: vi.fn(),
 		});
 
 		await session.start();
@@ -753,7 +754,7 @@ describe('LeaseSessionManager', () => {
 	it('tells the listener again for the session that replaces a lost one', async () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 		const onSessionStarted = vi.fn();
-		session.setListener({ onSessionStarted, onSessionRenewed: vi.fn() });
+		session.setListener({ onSessionStarted, onSessionRenewed: vi.fn(), onSessionLost: vi.fn() });
 		sessions.renewLive.mockResolvedValueOnce(false);
 		await session.start();
 
@@ -769,6 +770,7 @@ describe('LeaseSessionManager', () => {
 				throw new Error('listener failed');
 			},
 			onSessionRenewed: vi.fn(),
+			onSessionLost: vi.fn(),
 		});
 
 		await expect(session.start()).resolves.toBeUndefined();
@@ -782,7 +784,7 @@ describe('LeaseSessionManager', () => {
 	it('tells the listener after each successful renewal of the current session', async () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 		const onSessionRenewed = vi.fn();
-		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed });
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed, onSessionLost: vi.fn() });
 		await session.start();
 		const [first] = insertedSessions();
 		expect(onSessionRenewed).not.toHaveBeenCalled();
@@ -800,7 +802,7 @@ describe('LeaseSessionManager', () => {
 	it('does not tell the listener of a renewal when the renewal finds the session expired', async () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 		const onSessionRenewed = vi.fn();
-		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed });
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed, onSessionLost: vi.fn() });
 		sessions.renewLive.mockResolvedValue(false);
 		await session.start();
 
@@ -812,7 +814,7 @@ describe('LeaseSessionManager', () => {
 	it('does not tell the listener of a renewal that fails', async () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 		const onSessionRenewed = vi.fn();
-		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed });
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed, onSessionLost: vi.fn() });
 		sessions.renewLive.mockRejectedValue(new Error('database unavailable'));
 		await session.start();
 
@@ -824,7 +826,7 @@ describe('LeaseSessionManager', () => {
 	it('does not tell the listener of a renewal of a session that is no longer current', async () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 		const onSessionRenewed = vi.fn();
-		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed });
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed, onSessionLost: vi.fn() });
 		let finishRenewal!: (renewed: boolean) => void;
 		sessions.renewLive.mockImplementationOnce(
 			async () => await new Promise<boolean>((resolve) => (finishRenewal = resolve)),
@@ -847,6 +849,7 @@ describe('LeaseSessionManager', () => {
 			onSessionRenewed: () => {
 				throw new Error('listener failed');
 			},
+			onSessionLost: vi.fn(),
 		});
 		await session.start();
 		const [first] = insertedSessions();
@@ -856,5 +859,66 @@ describe('LeaseSessionManager', () => {
 		expect(logger.warn).toHaveBeenCalled();
 		expect(session.currentSessionId).toBe(first.id);
 		await expectHeld(first.id);
+	});
+
+	it('tells the listener the lost session id on a deadline loss, with the id already cleared', async () => {
+		const seen: Array<{ id: string; current: string | undefined }> = [];
+		session.setListener({
+			onSessionStarted: vi.fn(),
+			onSessionRenewed: vi.fn(),
+			onSessionLost: (id: string) => seen.push({ id, current: session.currentSessionId }),
+		});
+		await session.start();
+		const [first] = insertedSessions();
+
+		now.mono += DEADLINE_MS + 1;
+		await vi.advanceTimersByTimeAsync(100);
+
+		expect(seen).toEqual([{ id: first.id, current: undefined }]);
+	});
+
+	it('tells the listener the lost session id when a renewal finds the session expired', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const onSessionLost = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed: vi.fn(), onSessionLost });
+		sessions.renewLive.mockResolvedValueOnce(false);
+		await session.start();
+
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+		const [first] = insertedSessions();
+		expect(onSessionLost.mock.calls).toEqual([[first.id]]);
+	});
+
+	it('does not tell the listener about a lost session on stop', async () => {
+		const onSessionLost = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed: vi.fn(), onSessionLost });
+		await session.start();
+
+		await session.stop();
+
+		expect(onSessionLost).not.toHaveBeenCalled();
+	});
+
+	it('replaces the session and logs a warning when the listener throws on a loss', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		session.setListener({
+			onSessionStarted: vi.fn(),
+			onSessionRenewed: vi.fn(),
+			onSessionLost: () => {
+				throw new Error('listener failed');
+			},
+		});
+		sessions.renewLive.mockResolvedValueOnce(false);
+		await session.start();
+
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
+
+		const [first, second] = insertedSessions();
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Lease session listener failed',
+			expect.objectContaining({ sessionId: first.id }),
+		);
+		expect(session.currentSessionId).toBe(second.id);
 	});
 });
