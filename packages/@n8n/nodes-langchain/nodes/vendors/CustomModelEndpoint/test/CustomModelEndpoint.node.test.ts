@@ -792,8 +792,11 @@ describe('CustomModelEndpoint, through the real transport', () => {
 	/** The same context, pointed at the Responses route. */
 	const respondingWithOAuth2 = (items: number) => {
 		const ctx = contextSignedInWithOAuth2(items);
-		const parameters = ctx.getNodeParameter as ReturnType<typeof vi.fn>;
-		const chatCompletions = parameters.getMockImplementation()!;
+		const chatCompletions = vi.mocked(ctx.getNodeParameter).getMockImplementation() as (
+			name: string,
+			itemIndex: number,
+			fallback: unknown,
+		) => unknown;
 		ctx.getNodeParameter = vi
 			.fn()
 			.mockImplementation((name: string, itemIndex: number, fallback: unknown) => {
