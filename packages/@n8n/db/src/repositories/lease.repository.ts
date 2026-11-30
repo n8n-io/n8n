@@ -312,8 +312,9 @@ export class LeaseRepository {
 		leaseKind: string,
 		leases: readonly DesiredLease[],
 		ctx: OperationContext,
-	): Promise<void> {
+	): Promise<string[]> {
 		const manager = this.table.managerFor(ctx);
+		const updated: string[] = [];
 		// No key column is set, so Postgres takes a no-key lock and does not wait on a holder's FOR KEY SHARE fence.
 		// A held row keeps its first revoke time, so a second change does not push the hand-over deadline back.
 		if (this.isPostgres) {
@@ -324,7 +325,7 @@ export class LeaseRepository {
 					const first = parameters.length - 2;
 					return `($${first}, $${first + 1}, $${first + 2})`;
 				});
-				await manager.query(
+				const [returned]: [Array<{ key: string }>, number] = await manager.query(
 					`UPDATE ${this.tableName} AS l SET
 						"data" = v.data::json,
 						"dataHash" = v.hash,
@@ -336,14 +337,16 @@ export class LeaseRepository {
 						"updatedAt" = ${dbNowLiteral(true)},
 						"revokedAt" = CASE WHEN l."leaseSessionId" IS NULL THEN NULL ELSE COALESCE(l."revokedAt", ${dbStatementStartLiteral(true)}) END
 					FROM (VALUES ${rows.join(', ')}) AS v(key, data, hash)
-					WHERE l."leaseKind" = $1 AND l."key" = v.key`,
+					WHERE l."leaseKind" = $1 AND l."key" = v.key
+					RETURNING l."key"`,
 					parameters,
 				);
+				updated.push(...returned.map((row) => row.key));
 			}
-			return;
+			return updated;
 		}
 		for (const lease of leases) {
-			await manager
+			const result = await manager
 				.createQueryBuilder()
 				.update(Lease)
 				.set({
@@ -359,7 +362,9 @@ export class LeaseRepository {
 				})
 				.where('"leaseKind" = :leaseKind AND "key" = :key', { leaseKind, key: lease.key })
 				.execute();
+			if (result.affected === 1) updated.push(lease.key);
 		}
+		return updated;
 	}
 
 	async removeOrMarkRemoved(
