@@ -3,6 +3,7 @@ import { OperationalError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 
 import type { SessionClock } from './lease-session-manager';
+import { sleepUnlessAborted } from './promises';
 
 export interface LeaseSyncLockDeps {
 	kind: string;
@@ -41,15 +42,7 @@ export class LeaseSyncLock {
 	/** Sleeps for the given time, or until the signal aborts and then throws. */
 	private async sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
 		this.throwIfAborted(signal);
-		await new Promise<void>((resolve) => {
-			const done = () => {
-				clearTimeout(timer);
-				signal?.removeEventListener('abort', done);
-				resolve();
-			};
-			const timer = setTimeout(done, ms);
-			signal?.addEventListener('abort', done, { once: true });
-		});
+		await sleepUnlessAborted(ms, signal);
 		this.throwIfAborted(signal);
 	}
 
