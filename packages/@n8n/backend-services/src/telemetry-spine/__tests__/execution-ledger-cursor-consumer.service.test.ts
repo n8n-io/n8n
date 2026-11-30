@@ -86,7 +86,7 @@ describe('ExecutionLedgerCursorConsumer', () => {
 		const result = await consumer.pollOnce(feed, writer, checkpoints);
 
 		expect(result).toEqual({
-			processed: 3,
+			processed: 2,
 			skippedDuplicates: 0,
 			lastCursor: 'cur-3',
 			hasMore: false,
@@ -113,7 +113,7 @@ describe('ExecutionLedgerCursorConsumer', () => {
 		);
 	});
 
-	it('deduplicates replayed eventIds and handles BlobRef payloads safely', async () => {
+	it('deduplicates replayed inline eventIds and skips unresolved BlobRef payloads safely', async () => {
 		const consumer = new ExecutionLedgerCursorConsumer();
 		const writer = mock<ExecutionLedgerWriter>();
 		writer.writeEnded.mockResolvedValue({ hasOwnerProject: true });
@@ -125,6 +125,12 @@ describe('ExecutionLedgerCursorConsumer', () => {
 				savedCursor = cursor;
 			},
 		};
+
+		const inlineEnvelope = makeEnvelope({
+			eventId: 'evt-inline-dup',
+			cursor: 'cur-9',
+			status: 'failed',
+		});
 
 		const blobEnvelope = makeEnvelope({
 			eventId: 'evt-blob',
@@ -145,7 +151,7 @@ describe('ExecutionLedgerCursorConsumer', () => {
 
 		const feed: ExecutionCursorFeedV2<ExecutionLedgerEventPayload> = {
 			fetchAfter: async () => ({
-				events: [blobEnvelope, blobEnvelope],
+				events: [inlineEnvelope, inlineEnvelope, blobEnvelope],
 				nextCursor: 'cur-10',
 				hasMore: false,
 			}),
@@ -159,7 +165,7 @@ describe('ExecutionLedgerCursorConsumer', () => {
 			expect.objectContaining({
 				executionId: 'exec-100',
 				outcome: 'error',
-				runtimeMs: 0,
+				runtimeMs: 420,
 			}),
 			{},
 		);

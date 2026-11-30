@@ -32,6 +32,26 @@ const DEFAULT_BATCH_LIMIT = 100;
 const DEFAULT_BATCH_MAX_BYTES = 1_048_576; // 1 MiB
 const DEFAULT_MAX_SEEN_IDS = 10_000;
 
+/**
+ * Tracks event IDs already projected to a given writer so a consumer restart
+ * after a crash before cursor commit does not duplicate writes against it.
+ */
+const WRITTEN_EVENTS_BY_WRITER = new WeakMap<ExecutionLedgerWriter, Set<string>>();
+
+function compareCursors(a: string, b: string): number {
+	if (a === b) return 0;
+	return a.localeCompare(b, undefined, { numeric: true });
+}
+
+function getWriterSeenSet(writer: ExecutionLedgerWriter): Set<string> {
+	let seen = WRITTEN_EVENTS_BY_WRITER.get(writer);
+	if (!seen) {
+		seen = new Set<string>();
+		WRITTEN_EVENTS_BY_WRITER.set(writer, seen);
+	}
+	return seen;
+}
+
 function mapStatusToLedgerOutcome(
 	status: string,
 ): Exclude<ExecutionLedgerOutcome, 'none' | 'blocked'> | null {
@@ -59,6 +79,7 @@ function mapStatusToLedgerOutcome(
 @Service()
 export class ExecutionLedgerCursorConsumer {
 	private readonly seenEventIds = new Set<string>();
+	private pollQueue: Promise<unknown> = Promise.resolve();
 
 	async pollOnce(
 		feed: ExecutionCursorFeedV2<ExecutionLedgerEventPayload>,
@@ -67,6 +88,21 @@ export class ExecutionLedgerCursorConsumer {
 		ctx: OperationContext = {},
 		options: CursorConsumerOptions = {},
 	): Promise<CursorConsumerBatchResult> {
+		const run = this.pollQueue.then(
+			async () => await this.executePollOnce(feed, writer, checkpoints, ctx, options),
+			async () => await this.executePollOnce(feed, writer, checkpoints, ctx, options),
+		);
+		this.pollQueue = run.catch(() => {});
+		return await run;
+	}
+
+	private async executePollOnce(
+		feed: ExecutionCursorFeedV2<ExecutionLedgerEventPayload>,
+		writer: ExecutionLedgerWriter,
+		checkpoints: CursorCheckpointStore,
+		ctx: OperationContext,
+		options: CursorConsumerOptions,
+	): Promise<CursorConsumerBatchResult> {
 		const consumerId = options.consumerId ?? DEFAULT_CONSUMER_ID;
 		const limit = options.limit ?? DEFAULT_BATCH_LIMIT;
 		const maxBytes = options.maxBytes ?? DEFAULT_BATCH_MAX_BYTES;
@@ -74,33 +110,44 @@ export class ExecutionLedgerCursorConsumer {
 
 		const startCursor = await checkpoints.getCursor(consumerId);
 		const page = await feed.fetchAfter(startCursor, { limit, maxBytes });
+		const writerSeen = getWriterSeenSet(writer);
 
 		let processed = 0;
 		let skippedDuplicates = 0;
 		let lastCursor = startCursor;
 
 		for (const envelope of page.events) {
-			if (this.seenEventIds.has(envelope.eventId)) {
+			if (this.seenEventIds.has(envelope.eventId) || writerSeen.has(envelope.eventId)) {
 				skippedDuplicates += 1;
 				lastCursor = envelope.cursor;
 				continue;
 			}
 
-			await this.projectEnvelope(envelope, writer, ctx);
-			this.rememberEventId(envelope.eventId, maxSeenEventIds);
-			processed += 1;
+			const wrote = await this.projectEnvelope(envelope, writer, ctx);
+			this.rememberEventId(this.seenEventIds, envelope.eventId, maxSeenEventIds);
+			if (wrote) {
+				this.rememberEventId(writerSeen, envelope.eventId, maxSeenEventIds);
+				processed += 1;
+			}
 			lastCursor = envelope.cursor;
 		}
 
-		const cursorToCommit = page.nextCursor ?? lastCursor;
-		if (cursorToCommit !== null && cursorToCommit !== startCursor) {
-			await checkpoints.commitCursor(consumerId, cursorToCommit);
+		const candidateCursor = page.nextCursor ?? lastCursor;
+		let committedCursor = startCursor;
+		if (candidateCursor !== null) {
+			const latestCursor = await checkpoints.getCursor(consumerId);
+			if (latestCursor === null || compareCursors(candidateCursor, latestCursor) > 0) {
+				await checkpoints.commitCursor(consumerId, candidateCursor);
+				committedCursor = candidateCursor;
+			} else {
+				committedCursor = latestCursor;
+			}
 		}
 
 		return {
 			processed,
 			skippedDuplicates,
-			lastCursor: cursorToCommit,
+			lastCursor: committedCursor,
 			hasMore: page.hasMore,
 		};
 	}
@@ -109,17 +156,26 @@ export class ExecutionLedgerCursorConsumer {
 		envelope: ExecutionEventEnvelope<ExecutionLedgerEventPayload>,
 		writer: ExecutionLedgerWriter,
 		ctx: OperationContext,
-	): Promise<void> {
+	): Promise<boolean> {
 		// Step-level or round-level events do not create top-level execution ledger rows.
 		if (envelope.stepKind !== undefined || envelope.round !== undefined) {
-			return;
+			return false;
 		}
 
-		const inlinePayload = envelope.payload.kind === 'inline' ? envelope.payload.value : undefined;
+		// Do not synthesize corrupted ledger rows from unresolved blob_ref payloads.
+		if (envelope.payload.kind !== 'inline') {
+			return false;
+		}
+
+		const occurredAt = new Date(envelope.timestamp);
+		if (Number.isNaN(occurredAt.getTime())) {
+			return false;
+		}
+
+		const inlinePayload = envelope.payload.value;
 		const workflowId = inlinePayload?.workflowId ?? envelope.executionId;
 		const workflowName = inlinePayload?.workflowName ?? envelope.executionKind;
 		const mode: WorkflowExecuteMode = inlinePayload?.mode ?? 'internal';
-		const occurredAt = new Date(envelope.timestamp);
 
 		const baseFacts = {
 			executionId: envelope.executionId,
@@ -133,7 +189,7 @@ export class ExecutionLedgerCursorConsumer {
 
 		if (envelope.status === 'running' || envelope.status === 'started') {
 			await writer.writeStarted(baseFacts, ctx);
-			return;
+			return true;
 		}
 
 		if (envelope.status === 'blocked') {
@@ -146,7 +202,7 @@ export class ExecutionLedgerCursorConsumer {
 				},
 				ctx,
 			);
-			return;
+			return true;
 		}
 
 		const outcome = mapStatusToLedgerOutcome(envelope.status);
@@ -160,15 +216,18 @@ export class ExecutionLedgerCursorConsumer {
 				},
 				ctx,
 			);
+			return true;
 		}
+
+		return false;
 	}
 
-	private rememberEventId(eventId: string, maxSeenEventIds: number): void {
-		this.seenEventIds.add(eventId);
-		if (this.seenEventIds.size > maxSeenEventIds) {
-			const oldest = this.seenEventIds.values().next().value;
+	private rememberEventId(target: Set<string>, eventId: string, maxSeenEventIds: number): void {
+		target.add(eventId);
+		if (target.size > maxSeenEventIds) {
+			const oldest = target.values().next().value;
 			if (oldest !== undefined) {
-				this.seenEventIds.delete(oldest);
+				target.delete(oldest);
 			}
 		}
 	}
