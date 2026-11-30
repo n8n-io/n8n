@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +11,11 @@ import { FeatureFlagRegistry } from '../feature-flag-registry';
 import { FeatureFlagResolverService } from '../feature-flag-resolver.service';
 import type { FlagEvaluationContext } from '../feature-flag-resolver.types';
 import { PostHogFlagProvider } from '../posthog-flag.provider';
-import { StaticSnapshotFlagProvider } from '../static-snapshot-flag.provider';
+import {
+	StaticSnapshotFlagProvider,
+	defaultSnapshotFetcher,
+	validateSnapshotUrl,
+} from '../static-snapshot-flag.provider';
 
 function makeGlobalConfig(overrides: {
 	diagnosticsEnabled?: boolean;
@@ -275,5 +280,83 @@ describe('FeatureFlagResolverService', () => {
 		const bundle = await resolver.resolveAll(baseCtx);
 		expect(Object.getPrototypeOf(bundle.featureFlagPayloads)).toBe(Object.prototype);
 		expect((bundle.featureFlagPayloads as Record<string, unknown>).admin).toBeUndefined();
+	});
+
+	it('hardens remote snapshot transport: rejects http/SSRF URLs, aborts oversized streaming bodies, and enforces HMAC signatures', async () => {
+		expect(() => validateSnapshotUrl('http://flags.example.com/snapshot.json')).toThrow(/https/i);
+		expect(() => validateSnapshotUrl('file:///etc/passwd')).toThrow(/https/i);
+		expect(() => validateSnapshotUrl('http://169.254.169.254/latest/meta-data')).toThrow(/https/i);
+		expect(() => validateSnapshotUrl('https://169.254.169.254/latest/meta-data')).toThrow(
+			/blocked host/i,
+		);
+		expect(() => validateSnapshotUrl('https://127.0.0.1/flags.json')).toThrow(/blocked host/i);
+		expect(() => validateSnapshotUrl('https://localhost/flags.json')).toThrow(/blocked host/i);
+		expect(() => validateSnapshotUrl('https://[::1]/flags.json')).toThrow(/blocked host/i);
+		expect(() => validateSnapshotUrl('https://flags.n8n.io/snapshot.json')).not.toThrow();
+
+		// Oversized streaming body MUST abort via reader.cancel() without buffering full stream
+		let chunksPulled = 0;
+		const cancelSpy = vi.fn().mockResolvedValue(undefined);
+		const oversizedStream = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				chunksPulled += 1;
+				controller.enqueue(new Uint8Array(64).fill(65));
+			},
+			cancel: cancelSpy,
+		});
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+			new Response(oversizedStream, {
+				status: 200,
+				headers: { 'content-type': 'application/json' },
+			}),
+		);
+		try {
+			await expect(
+				defaultSnapshotFetcher('https://flags.n8n.io/snapshot.json', {}, 1500, 100),
+			).rejects.toThrow(/exceeds maxBytes/i);
+			expect(chunksPulled).toBeLessThanOrEqual(3);
+			expect(cancelSpy).toHaveBeenCalledTimes(1);
+			expect(fetchSpy).toHaveBeenCalledWith(
+				'https://flags.n8n.io/snapshot.json',
+				expect.objectContaining({ redirect: 'error' }),
+			);
+		} finally {
+			fetchSpy.mockRestore();
+		}
+
+		// Optional HMAC-SHA256 signature verification fails closed when key is configured
+		const globalConfig = makeGlobalConfig({
+			diagnosticsEnabled: false,
+			snapshotUrl: 'https://flags.n8n.io/snapshot.json',
+		});
+		const staticProvider = new StaticSnapshotFlagProvider(globalConfig);
+		const secret = 'snapshot-signing-secret';
+		staticProvider.setSignatureVerificationKey(secret);
+
+		const bodyText = JSON.stringify({ featureFlags: { signed_flag: true } });
+		// Missing signature -> rejected
+		staticProvider.setFetcher(async () => ({ status: 200, bodyText, etag: '"v1"' }));
+		expect((await staticProvider.getFlags(baseCtx)).featureFlags).toEqual({});
+
+		// Invalid signature -> rejected
+		staticProvider.clearCache();
+		staticProvider.setFetcher(async () => ({
+			status: 200,
+			bodyText,
+			etag: '"v1"',
+			signature: `sha256=${'0'.repeat(64)}`,
+		}));
+		expect((await staticProvider.getFlags(baseCtx)).featureFlags).toEqual({});
+
+		// Valid HMAC-SHA256 signature -> accepted
+		staticProvider.clearCache();
+		const validSig = `sha256=${createHmac('sha256', secret).update(bodyText, 'utf8').digest('hex')}`;
+		staticProvider.setFetcher(async () => ({
+			status: 200,
+			bodyText,
+			etag: '"v1"',
+			signature: validSig,
+		}));
+		expect((await staticProvider.getFlags(baseCtx)).featureFlags).toEqual({ signed_flag: true });
 	});
 });

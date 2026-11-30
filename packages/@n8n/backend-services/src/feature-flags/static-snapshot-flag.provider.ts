@@ -1,4 +1,6 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import { GlobalConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import type { FeatureFlagPayloads, FeatureFlags } from 'n8n-workflow';
@@ -14,12 +16,14 @@ export interface SnapshotFetchResponse {
 	etag?: string | null;
 	bodyText?: string;
 	contentLength?: number;
+	signature?: string | null;
 }
 
 export type SnapshotFetcher = (
 	url: string,
 	headers: Record<string, string>,
 	timeoutMs: number,
+	maxBytes?: number,
 ) => Promise<SnapshotFetchResponse>;
 
 interface ParsedSnapshot {
@@ -28,6 +32,7 @@ interface ParsedSnapshot {
 }
 
 const REMOTE_FETCH_TIMEOUT_MS = 1500;
+const DEFAULT_SNAPSHOT_MAX_BYTES = 256 * 1024;
 const EMPTY_BUNDLE: FeatureFlagBundle = { featureFlags: {}, featureFlagPayloads: {} };
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const ENVELOPE_METADATA_KEYS = new Set([
@@ -39,6 +44,85 @@ const ENVELOPE_METADATA_KEYS = new Set([
 	'featureFlags',
 	'featureFlagPayloads',
 ]);
+
+function isBlockedIpv4(ip: string): boolean {
+	const parts = ip.split('.').map(Number);
+	if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+		return true;
+	}
+	const [a, b] = parts;
+	return (
+		a === 0 || // 0.0.0.0/8
+		a === 10 || // 10.0.0.0/8
+		a === 127 || // 127.0.0.0/8
+		(a === 169 && b === 254) || // 169.254.0.0/16 (link-local / cloud metadata)
+		(a === 172 && b >= 16 && b <= 31) || // 172.16.0.0/12
+		(a === 192 && b === 168) || // 192.168.0.0/16
+		(a === 100 && b >= 64 && b <= 127) // 100.64.0.0/10 (CGNAT)
+	);
+}
+
+function isBlockedHost(rawHostname: string): boolean {
+	const host = rawHostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+	if (!host) return true;
+	if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) {
+		return true;
+	}
+	const ipVersion = isIP(host);
+	if (ipVersion === 4) {
+		return isBlockedIpv4(host);
+	}
+	if (ipVersion === 6) {
+		if (host === '::1' || host === '::') return true;
+		if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:')) return true;
+		if (host.startsWith('::ffff:')) {
+			const mapped = host.slice('::ffff:'.length);
+			return isIP(mapped) === 4 ? isBlockedIpv4(mapped) : true;
+		}
+		return false;
+	}
+	return false;
+}
+
+/**
+ * Validates that a remote feature-flag snapshot URL uses HTTPS and targets a
+ * public host (blocks http/file/ftp, userinfo, localhost, and private/metadata IPs).
+ */
+export function validateSnapshotUrl(rawUrl: string): URL {
+	let parsed: URL;
+	try {
+		parsed = new URL(rawUrl);
+	} catch {
+		throw new Error('Invalid feature flag snapshot URL');
+	}
+	if (parsed.protocol !== 'https:') {
+		throw new Error(`Feature flag snapshot URL must use https: (got ${parsed.protocol})`);
+	}
+	if (parsed.username || parsed.password) {
+		throw new Error('Feature flag snapshot URL must not contain credentials');
+	}
+	if (isBlockedHost(parsed.hostname)) {
+		throw new Error(`Feature flag snapshot URL targets a blocked host: ${parsed.hostname}`);
+	}
+	return parsed;
+}
+
+function verifySnapshotHmacSignature(
+	bodyText: string,
+	signatureHeader: string | null | undefined,
+	secret: string,
+): boolean {
+	if (!signatureHeader || typeof signatureHeader !== 'string') return false;
+	const trimmed = signatureHeader.trim();
+	const providedHex = trimmed.startsWith('sha256=') ? trimmed.slice('sha256='.length) : trimmed;
+	if (!/^[a-f0-9]{64}$/i.test(providedHex)) return false;
+
+	const expectedHex = createHmac('sha256', secret).update(bodyText, 'utf8').digest('hex');
+	const providedBuf = Buffer.from(providedHex.toLowerCase(), 'hex');
+	const expectedBuf = Buffer.from(expectedHex, 'hex');
+	if (providedBuf.length !== expectedBuf.length) return false;
+	return timingSafeEqual(providedBuf, expectedBuf);
+}
 
 function sanitizeJsonValue(value: unknown): unknown {
 	if (Array.isArray(value)) {
@@ -55,23 +139,65 @@ function sanitizeJsonValue(value: unknown): unknown {
 	return value;
 }
 
-async function defaultSnapshotFetcher(
+export async function defaultSnapshotFetcher(
 	url: string,
 	headers: Record<string, string>,
 	timeoutMs: number,
+	maxBytes = DEFAULT_SNAPSHOT_MAX_BYTES,
 ): Promise<SnapshotFetchResponse> {
+	validateSnapshotUrl(url);
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), timeoutMs);
 	try {
-		const res = await fetch(url, { headers, signal: controller.signal });
+		const res = await fetch(url, {
+			headers,
+			signal: controller.signal,
+			redirect: 'error',
+		});
 		const contentLengthHeader = res.headers.get('content-length');
 		const contentLength = contentLengthHeader ? Number(contentLengthHeader) : undefined;
 		const etag = res.headers.get('etag');
+		const signature = res.headers.get('x-n8n-snapshot-signature');
 		if (res.status === 304) {
-			return { status: 304, etag };
+			return { status: 304, etag, signature };
 		}
-		const bodyText = await res.text();
-		return { status: res.status, etag, bodyText, contentLength };
+		if (contentLength !== undefined && Number.isFinite(contentLength) && contentLength > maxBytes) {
+			await res.body?.cancel().catch(() => {});
+			controller.abort();
+			throw new Error(`Snapshot response Content-Length (${contentLength}) exceeds maxBytes (${maxBytes})`);
+		}
+
+		let bodyText: string;
+		if (res.body && typeof res.body.getReader === 'function') {
+			const reader = res.body.getReader();
+			const chunks: Uint8Array[] = [];
+			let totalBytes = 0;
+			try {
+				while (true) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					if (value) {
+						totalBytes += value.byteLength;
+						if (totalBytes > maxBytes) {
+							await reader.cancel().catch(() => {});
+							controller.abort();
+							throw new Error(`Snapshot response body exceeds maxBytes (${maxBytes})`);
+						}
+						chunks.push(value);
+					}
+				}
+			} finally {
+				reader.releaseLock();
+			}
+			bodyText = Buffer.concat(chunks).toString('utf8');
+		} else {
+			bodyText = await res.text();
+			if (Buffer.byteLength(bodyText, 'utf8') > maxBytes) {
+				throw new Error(`Snapshot response body exceeds maxBytes (${maxBytes})`);
+			}
+		}
+
+		return { status: res.status, etag, bodyText, contentLength, signature };
 	} finally {
 		clearTimeout(timer);
 	}
@@ -97,10 +223,17 @@ export class StaticSnapshotFlagProvider implements FeatureFlagProvider {
 
 	private fetcher: SnapshotFetcher = defaultSnapshotFetcher;
 
+	private signatureSecret?: string = process.env.N8N_FEATURE_FLAG_SNAPSHOT_SIGNATURE_SECRET;
+
 	constructor(private readonly globalConfig: GlobalConfig) {}
 
 	setFetcher(fetcher: SnapshotFetcher): void {
 		this.fetcher = fetcher;
+	}
+
+	/** Configures an HMAC-SHA256 verification secret for `x-n8n-snapshot-signature`. */
+	setSignatureVerificationKey(secret: string | undefined): void {
+		this.signatureSecret = secret?.trim() || undefined;
 	}
 
 	isEnabled(): boolean {
@@ -177,7 +310,7 @@ export class StaticSnapshotFlagProvider implements FeatureFlagProvider {
 				headers['If-None-Match'] = this.cachedEtag;
 			}
 
-			const response = await this.fetcher(url, headers, REMOTE_FETCH_TIMEOUT_MS);
+			const response = await this.fetcher(url, headers, REMOTE_FETCH_TIMEOUT_MS, maxBytes);
 			if (response.status === 304) {
 				if (response.etag) this.cachedEtag = response.etag;
 				return;
@@ -188,6 +321,12 @@ export class StaticSnapshotFlagProvider implements FeatureFlagProvider {
 			if (
 				(response.contentLength !== undefined && response.contentLength > maxBytes) ||
 				Buffer.byteLength(response.bodyText, 'utf8') > maxBytes
+			) {
+				return;
+			}
+			if (
+				this.signatureSecret &&
+				!verifySnapshotHmacSignature(response.bodyText, response.signature, this.signatureSecret)
 			) {
 				return;
 			}

@@ -12,4 +12,10 @@ export {
 export { FeatureFlagRegistry } from './feature-flag-registry';
 export { FeatureFlagResolverService } from './feature-flag-resolver.service';
 export { PostHogFlagProvider } from './posthog-flag.provider';
-export { StaticSnapshotFlagProvider, type SnapshotFetcher } from './static-snapshot-flag.provider';
+export {
+	StaticSnapshotFlagProvider,
+	defaultSnapshotFetcher,
+	validateSnapshotUrl,
+	type SnapshotFetcher,
+	type SnapshotFetchResponse,
+} from './static-snapshot-flag.provider';
