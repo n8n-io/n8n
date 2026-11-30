@@ -113,6 +113,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		} else if (bound.type === 'session-remaining') {
 			const remaining = this.remainingMs();
 			if (remaining === undefined || remaining <= 0) return false;
+			// Rounded up because a timeout of 0 turns the Postgres timeout off.
 			const timeoutMs = Math.ceil(remaining);
 			await this.leases.limitFencedTransaction(
 				{ statementTimeoutMs: timeoutMs, idleInTransactionTimeoutMs: timeoutMs },

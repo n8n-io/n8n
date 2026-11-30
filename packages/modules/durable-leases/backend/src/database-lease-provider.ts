@@ -67,6 +67,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		}
 
 		const serverVersion = await this.readServerVersion();
+		// Stop can run while the version read is pending.
 		if (this.stopped) {
 			this.deps.logger.debug('Skipped lease kind registration: the lease provider has stopped', {
 				kind,

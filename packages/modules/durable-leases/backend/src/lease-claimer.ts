@@ -144,6 +144,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			leaseSessionId,
 			createdAtMs: this.deps.clock.monotonicMs(),
 			leases: this.deps.leases,
+			// Undefined once the manager's session is not this lease's session.
 			remainingMs: () => {
 				const { session } = this.deps;
 				return session.currentSessionId === leaseSessionId ? session.remainingMs : undefined;

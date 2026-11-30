@@ -238,6 +238,7 @@ export class LeaseRepository {
 		return rows.map((row) => ({ key: row.key, fencingToken: row.fencingToken }));
 	}
 
+	/** Returns true when the fence matches a live, unrevoked lease whose session has not expired. */
 	async lockIfHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
 		assertFence(fence);
 		const manager = this.table.managerFor(ctx);
@@ -257,8 +258,10 @@ export class LeaseRepository {
 				.getRawOne();
 			return row !== undefined;
 		}
+		// FOR KEY SHARE makes a claim's FOR UPDATE SKIP LOCKED skip the row, while the holder's own non-key updates do not wait.
 		const locked = await query.setLock('for_key_share').getRawOne();
 		if (locked === undefined) return false;
+		// A separate statement, so the clock is read after any lock wait.
 		const alive = await manager
 			.createQueryBuilder(LeaseSession, 's')
 			.select('1', 'found')
@@ -268,6 +271,7 @@ export class LeaseRepository {
 		return alive !== undefined;
 	}
 
+	/** Sets transaction-local timeouts that bound the current transaction. */
 	async limitFencedTransaction(
 		limits: FencedTransactionLimits,
 		ctx: OperationContext,
@@ -283,6 +287,7 @@ export class LeaseRepository {
 		);
 	}
 
+	/** Returns `server_version_num` on Postgres and undefined on other databases. */
 	async readPostgresServerVersion(ctx: OperationContext): Promise<number | undefined> {
 		if (!this.isPostgres) return undefined;
 		const rows: unknown = await this.table

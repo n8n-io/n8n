@@ -5,6 +5,7 @@ export type FenceBound =
 	| { type: 'transaction'; timeoutMs: number }
 	| { type: 'session-remaining' };
 
+// `transaction_timeout` exists from Postgres 17.
 export const TRANSACTION_TIMEOUT_MIN_VERSION = 170000;
 
 export function chooseFenceBound(
