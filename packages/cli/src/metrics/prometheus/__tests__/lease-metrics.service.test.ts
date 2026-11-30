@@ -98,15 +98,17 @@ describe('PrometheusLeaseMetricsService', () => {
 			);
 		});
 
-		it.each(names)('labels %s with the kind only', async (name) => {
+		it('labels each metric with the kind only', async () => {
 			service.init();
 			service.setLeasesHeld('test-kind', 1);
 			service.setLiveSessions('test-kind', 1);
 			service.recordClaims('test-kind', 1);
 			service.recordSessionLost('test-kind');
 
-			const metric = await promClient.register.getSingleMetric(name)?.get();
-			expect(metric?.values.map(({ labels }) => labels)).toEqual([{ kind: 'test-kind' }]);
+			const metrics = await promClient.register.getMetricsAsJSON();
+			expect(metrics.map(({ values }) => values.map(({ labels }) => labels))).toEqual(
+				names.map(() => [{ kind: 'test-kind' }]),
+			);
 		});
 	});
 
