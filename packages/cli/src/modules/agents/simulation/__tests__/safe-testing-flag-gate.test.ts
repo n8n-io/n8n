@@ -1,17 +1,18 @@
 import { AGENT_SAFE_TESTING_FLAG } from '@n8n/api-types';
-import type { PostHogClient } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
+
+import type { CliFeatureFlagService } from '@/services/feature-flag.service';
 
 import { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 
 const user = mock<User>({ id: 'user-1' });
 
 function gateWith(flags: Record<string, unknown> | undefined) {
-	const postHogClient = mock<PostHogClient>();
-	postHogClient.getFeatureFlags.mockResolvedValue(flags as never);
-	return new SafeTestingFlagGate(postHogClient);
+	const featureFlags = mock<CliFeatureFlagService>();
+	featureFlags.isEnabled.mockResolvedValue(flags?.[AGENT_SAFE_TESTING_FLAG] === true);
+	return new SafeTestingFlagGate(featureFlags);
 }
 
 describe('SafeTestingFlagGate', () => {

@@ -4,6 +4,7 @@ import {
 	InstanceRegistryProxyService,
 	PostHogClient,
 	TelemetryProxy,
+	TelemetryRedactionGate,
 	type TelemetryTracker,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
@@ -16,7 +17,7 @@ import {
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import type { InferTelemetryProps, TelemetryEventDef } from '@n8n/telemetry';
-import { redactTelemetryProperties, TELEMETRY_EVENT } from '@n8n/telemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type RudderStack from '@rudderstack/rudder-sdk-node';
 import type { AxiosRequestConfig } from 'axios';
 import { ErrorReporter, InstanceSettings } from 'n8n-core';
@@ -29,7 +30,6 @@ import type { PublicApiClient } from '@/public-api/public-api-client';
 import type { PublicApiResult } from '@/public-api/types';
 
 import { SourceControlPreferencesService } from '../modules/source-control.ee/source-control-preferences.service.ee';
-import { USER_CALLED_MCP_TOOL_EVENT } from '../modules/mcp/mcp.constants';
 import { summarizeFootprint } from './cluster-footprint';
 
 /** A full queue of 500 events takes under 2 s on a healthy server. */
@@ -104,6 +104,8 @@ export class Telemetry implements TelemetryTracker {
 
 	/** Event names already reported by `warnAboutMissingUserId`, so each one is said once. */
 	private readonly eventsMissingUserId = new Set<string>();
+
+	private readonly redactionGate = new TelemetryRedactionGate();
 
 	constructor(
 		private readonly logger: Logger,
@@ -432,6 +434,55 @@ export class Telemetry implements TelemetryTracker {
 		}
 	}
 
+	private redactThroughGate(
+		eventName: string,
+		payload: Record<string, unknown>,
+		userId?: string,
+		maxInlineBytes = 32 * 1024,
+	): Record<string, unknown> | null {
+		const gate = this.redactionGate ?? new TelemetryRedactionGate();
+		const gated = gate.verifyAndRedact(
+			{
+				eventId: eventName,
+				cursor: '0',
+				executionId: 'n/a',
+				executionKind: 'workflow_v2',
+				status: eventName,
+				timestamp: new Date().toISOString(),
+				securityContext: {
+					actor: { id: userId ?? 'instance', kind: userId ? 'user' : 'system' },
+					authMethod: 'session',
+					projectId: 'instance',
+					redactionFloor: { policyId: 'default', version: '1' },
+					trustSource: 'local',
+				},
+				payload: {
+					kind: 'inline',
+					value: payload,
+					bytes: 0,
+					redacted: true,
+				},
+			},
+			{ maxInlineBytes },
+		);
+		if (!gated.accepted || gated.envelope.payload.kind !== 'inline') {
+			const stats = gate.getDropStats();
+			if (stats.totalDropped <= 5 || stats.totalDropped % 100 === 0) {
+				this.logger?.warn('Telemetry event dropped by TelemetryRedactionGate', {
+					eventName,
+					reason: gated.accepted ? 'non-inline-payload' : gated.reason,
+					dropStats: stats,
+				});
+			}
+			return null;
+		}
+		return gated.envelope.payload.value;
+	}
+
+	getRedactionDropStats() {
+		return (this.redactionGate ?? new TelemetryRedactionGate()).getDropStats();
+	}
+
 	// Sets instance group properties and attaches user to instance group.
 	groupIdentify({
 		userId,
@@ -450,11 +501,29 @@ export class Telemetry implements TelemetryTracker {
 		const { instanceId } = this.instanceSettings;
 		if (!instanceId) return;
 
+		let redactedTraits: Record<string, string | number> | undefined;
+		if (traits !== undefined) {
+			const gated = this.redactThroughGate('groupIdentify', traits, userId);
+			if (gated === null) return;
+			redactedTraits = gated as Record<string, string | number>;
+		}
+
+		let redactedPostHogTraits: Record<string, string | number> | undefined;
+		if (postHog.traits !== undefined) {
+			if (postHog.traits === traits) {
+				redactedPostHogTraits = redactedTraits;
+			} else {
+				const gated = this.redactThroughGate('groupIdentify', postHog.traits, postHog.userId);
+				if (gated === null) return;
+				redactedPostHogTraits = gated as Record<string, string | number>;
+			}
+		}
+
 		if (this.postHog && postHog.userId) {
 			this.postHog.groupIdentify({
 				distinctId: `${instanceId}#${postHog.userId}`,
 				instanceId,
-				properties: this.withInstallId(postHog.traits),
+				properties: this.withInstallId(redactedPostHogTraits),
 			});
 		}
 
@@ -462,7 +531,7 @@ export class Telemetry implements TelemetryTracker {
 			this.rudderStack.group({
 				groupId: instanceId,
 				userId: userId ? `${instanceId}#${userId}` : instanceId, // Rudderstack requires a userId for group calls, using instanceId as fallback
-				traits: this.withInstallId(traits),
+				traits: this.withInstallId(redactedTraits),
 				context: {
 					ip: '0.0.0.0',
 				},
@@ -477,10 +546,17 @@ export class Telemetry implements TelemetryTracker {
 		const { instanceId, installId } = this.instanceSettings;
 		if (!instanceId) return;
 
+		let redactedTraits: Record<string, unknown> | undefined;
+		if (traits !== undefined) {
+			const gated = this.redactThroughGate('identify', traits as Record<string, unknown>, userId);
+			if (gated === null) return;
+			redactedTraits = gated;
+		}
+
 		if (this.rudderStack) {
 			this.rudderStack.identify({
 				userId: userId ? `${instanceId}#${userId}` : instanceId, // If no userId provided, falling back to instanceId for cross-compatibility
-				traits: { ...traits, instanceId, ...(installId && { installId }) },
+				traits: { ...redactedTraits, instanceId, ...(installId && { installId }) },
 				context: {
 					ip: '0.0.0.0',
 				},
@@ -490,7 +566,7 @@ export class Telemetry implements TelemetryTracker {
 		if (this.postHog && userId) {
 			this.postHog.identify({
 				distinctId: `${instanceId}#${userId}`,
-				properties: traits,
+				properties: redactedTraits,
 			});
 		}
 	}
@@ -523,18 +599,52 @@ export class Telemetry implements TelemetryTracker {
 
 		const { instanceId, installId } = this.instanceSettings;
 		const { user_id } = properties;
+		const maxPayloadSize = 32 << 10; // 32 KB
+
+		const gated = this.redactionGate.verifyAndRedact(
+			{
+				eventId: eventName,
+				cursor: eventName,
+				executionId: instanceId || 'telemetry',
+				executionKind: 'workflow_v2',
+				status: 'completed',
+				timestamp: new Date().toISOString(),
+				securityContext: {
+					actor: {
+						id: typeof user_id === 'string' && user_id ? user_id : 'anonymous',
+						kind: 'user',
+					},
+					authMethod: 'session',
+					projectId: 'instance',
+					redactionFloor: { policyId: 'telemetry-default', version: '1' },
+					trustSource: 'local',
+				},
+				payload: {
+					kind: 'inline',
+					value: properties as Record<string, unknown>,
+					bytes: 0,
+					redacted: true,
+				},
+			},
+			{ maxInlineBytes: maxPayloadSize },
+		);
+
+		if (!gated.accepted || gated.envelope.payload.kind !== 'inline') {
+			return;
+		}
+
+		const redactedProperties = gated.envelope.payload.value;
+		const safeUserId = redactedProperties.user_id as string | undefined;
 		const updatedProperties = {
-			...(eventName === USER_CALLED_MCP_TOOL_EVENT
-				? redactTelemetryProperties(properties)
-				: properties),
+			...redactedProperties,
 			instance_id: instanceId,
 			...(installId && { install_id: installId }),
-			user_id: user_id ?? undefined,
+			user_id: safeUserId ?? undefined,
 			version_cli: N8N_VERSION,
 		};
 
 		const payload = {
-			userId: `${instanceId}${user_id ? `#${user_id}` : ''}`,
+			userId: `${instanceId}${safeUserId ? `#${safeUserId}` : ''}`,
 			event: eventName,
 			properties: updatedProperties,
 			context: this.userCloudId ? { traits: { user_cloud_id: this.userCloudId } } : {},
@@ -549,7 +659,6 @@ export class Telemetry implements TelemetryTracker {
 
 		// Limiting payload size to 32 KB - measure the actual payload sent to RudderStack
 		const payloadSize = Buffer.byteLength(JSON.stringify(rudderStackPayload), 'utf8');
-		const maxPayloadSize = 32 << 10; // 32 KB
 
 		if (payloadSize > maxPayloadSize) {
 			return;

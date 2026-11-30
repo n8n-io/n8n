@@ -39,6 +39,7 @@ import {
 import type { IUserSettings } from 'n8n-workflow';
 import { validate as uuidValidate } from 'uuid';
 
+import type { CliFeatureFlagService } from './feature-flag.service';
 import { OwnershipService } from './ownership.service';
 import { ProjectService } from './project.service.ee';
 import { PublicApiKeyService } from './public-api-key.service';
@@ -173,6 +174,7 @@ export class UserService {
 		user: User,
 		options?: {
 			posthog?: PostHogClient;
+			featureFlagResolver?: Pick<CliFeatureFlagService, 'resolveAll'>;
 			withScopes?: boolean;
 			mfaAuthenticated?: boolean;
 		},
@@ -183,7 +185,9 @@ export class UserService {
 			isOwner: user.role.slug === 'global:owner',
 		};
 
-		if (options?.posthog) {
+		if (options?.featureFlagResolver) {
+			publicUser = await this.addResolvedFeatureFlags(publicUser, options.featureFlagResolver);
+		} else if (options?.posthog) {
 			publicUser = await this.addFeatureFlags(publicUser, options.posthog);
 		}
 
@@ -222,6 +226,37 @@ export class UserService {
 	private serviceAccountFields(user: User): Omit<PublicUser, 'role' | 'isOwner'> {
 		const { id, createdAt, disabled, settings } = user;
 		return { id, createdAt, disabled, settings, isPending: false, signInType: 'email' };
+	}
+
+	private async addResolvedFeatureFlags(
+		publicUser: PublicUser,
+		resolver: Pick<CliFeatureFlagService, 'resolveAll'>,
+	) {
+		let timer: NodeJS.Timeout | undefined;
+		let timedOut = false;
+		const timeoutPromise = new Promise<PublicUser>((resolve) => {
+			timer = setTimeout(() => {
+				timedOut = true;
+				resolve(publicUser);
+			}, 1500);
+		});
+
+		const fetchPromise = resolver
+			.resolveAll(publicUser)
+			.then(({ featureFlags, featureFlagPayloads }) => {
+				if (!timedOut) {
+					publicUser.featureFlags = featureFlags;
+					publicUser.featureFlagPayloads = featureFlagPayloads;
+				}
+				return publicUser;
+			})
+			.catch(() => publicUser);
+
+		try {
+			return await Promise.race([fetchPromise, timeoutPromise]);
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	private async addFeatureFlags(publicUser: PublicUser, posthog: PostHogClient) {

@@ -204,6 +204,9 @@ export class Server extends AbstractServer {
 			Container.get(PrometheusMetricsService).init(this.app);
 		}
 
+		const { TelemetrySpineService } = await import('@/telemetry/telemetry-spine.service.js');
+		Container.get(TelemetrySpineService).init();
+
 		const { frontendService } = this;
 		if (frontendService) {
 			const frontendSettings = await frontendService.getSettings();
