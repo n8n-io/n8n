@@ -25,10 +25,11 @@ import {
 	getAppTargetsFromThreadMetadata,
 	getAgentPreviewSessionFromThreadMetadata,
 	getAgentPreviewViewFromThreadMetadata,
+	getMcpServerTargetFromThreadMetadata,
 	getThreadDisplayTitle,
-	threadTargetsAgent,
 } from './instanceAi.threadRuntime';
 import { isArtifactTab, isSavedArtifactTab, useCanvasPreview } from './useCanvasPreview';
+import { provideOpenResource } from './openResourceContext';
 import { useAssistantAwayTelemetry } from './composables/useAssistantAwayTelemetry';
 import { getCurrentTurn } from './assistantTurn';
 import { CloudBrowserTasksKey, useCloudBrowserTasks } from './composables/useCloudBrowserTasks';
@@ -59,7 +60,6 @@ import { useSetupPanelWorkflow } from '@/features/ai/instanceAi/composables/useS
 import InstanceAiTestAgentPanel from './components/InstanceAiTestAgentPanel.vue';
 import InstanceAiTestAgentPreviewPanel from './components/InstanceAiTestAgentPreviewPanel.vue';
 import InstanceAiPreviewTabBar from './components/InstanceAiPreviewTabBar.vue';
-import InstanceAiResourcePicker from './components/InstanceAiResourcePicker.vue';
 import InstanceAiViewHeader from './components/InstanceAiViewHeader.vue';
 import InstanceAiConversation from './components/InstanceAiConversation.vue';
 // Experiment cleanup: remove with openWorkflowInAssistant.
@@ -82,6 +82,8 @@ import { isStagingDraft } from './instanceAi.workflowStaging';
 import { useDraftWorkflowPreview } from './composables/useDraftWorkflowPreview';
 import InstanceAiSkillPreview from './components/InstanceAiSkillPreview.vue';
 import InstanceAiAppPreview from './components/InstanceAiAppPreview.vue';
+import InstanceAiMcpServerPreview from './components/InstanceAiMcpServerPreview.vue';
+import InstanceAiMcpServerEmptyState from './components/InstanceAiMcpServerEmptyState.vue';
 import { useAgentEvalsFlag } from '@/features/ai/evaluation.ee/composables/useAgentEvalsFlag';
 import { useAgentCapabilitySummary } from '@/features/agents/composables/useAgentCapabilitySummary';
 import { useAgentEvalsStore } from '@/features/agents/agentEvals.store';
@@ -300,6 +302,9 @@ const draftPreview = useDraftWorkflowPreview({
 const appTargets = computed(() =>
 	getAppTargetsFromThreadMetadata(store.getThreadMetadata(props.threadId)),
 );
+const mcpServerTarget = computed(() =>
+	getMcpServerTargetFromThreadMetadata(store.getThreadMetadata(props.threadId)),
+);
 const requestedAppId = computed(() => {
 	const appId = route.query[INSTANCE_AI_APP_ID_QUERY];
 	return typeof appId === 'string' && appTargets.value.some((target) => target.appId === appId)
@@ -314,6 +319,7 @@ const preview = useCanvasPreview({
 	initialAgentId: () =>
 		getAgentBuilderTargetFromThreadMetadata(store.getThreadMetadata(props.threadId))?.agentId,
 	initialAppId: () => requestedAppId.value ?? appTargets.value[0]?.appId,
+	initialMcpServerId: () => mcpServerTarget.value?.serverId,
 	tabsStorage: {
 		load: async () => (await fetchThreadTabs(rootStore.restApiContext, props.threadId)).state,
 		save: async (state) => {
@@ -431,6 +437,7 @@ provide(CloudBrowserLiveViewRefreshKey, cloudBrowserLiveViews.refresh);
 provide('openAgentChatPreview', openAgentChatPreview);
 provide('openSkillPreview', preview.openSkillPreview);
 provide('openAppPreview', preview.openAppPreview);
+provide('openMcpServerPreview', preview.openMcpServerPreview);
 provide('pendingComposerContext', handoffContext);
 provide(
 	'dismissPendingComposerContext',
@@ -441,10 +448,12 @@ provide(
 const showDebugPanel = ref(false);
 const isDebugEnabled = computed(() => localStorage.getItem('instanceAi.debugMode') === 'true');
 const hasPreviewTabs = computed(() => preview.openTabs.value.length > 0);
-// Wait for the stored tabs: a resource opened before they load replaces them.
-const showOpenResourcePicker = computed(
-	() => preview.tabsLoaded.value && !preview.isPreviewVisible.value && !hasPreviewTabs.value,
-);
+provideOpenResource({
+	projectId: () => thread.projectId,
+	isAvailable: () => preview.tabsLoaded.value,
+	excludedTabs: () => preview.openTabs.value.filter(isArtifactTab),
+	open: preview.openTab,
+});
 const artifactsPanelTransitionGate = useTransitionGate({
 	isBlocked: () => thread.isHydratingThread,
 });
@@ -897,35 +906,9 @@ function handleNewThreadClick() {
 								</N8nTooltip>
 							</span>
 						</Transition>
-						<!-- With no tabs to show, the toggle opens a resource in a new tab. -->
-						<InstanceAiResourcePicker
-							v-if="showOpenResourcePicker && thread.projectId"
-							:project-id="thread.projectId"
-							:excluded-tabs="preview.openTabs.value.filter(isArtifactTab)"
-							placement="bottom-end"
-							content-test-id="instance-ai-open-resource-picker"
-							@select="preview.openTab"
-						>
-							<template #trigger>
-								<N8nTooltip
-									:content="i18n.baseText('instanceAi.artifactsPanel.openResource')"
-									placement="bottom"
-									:show-after="TOOLTIP_DELAY_MS"
-									as-child
-								>
-									<N8nIconButton
-										icon="square-plus"
-										variant="ghost"
-										size="small"
-										icon-size="large"
-										data-test-id="instance-ai-open-resource"
-										:aria-label="i18n.baseText('instanceAi.artifactsPanel.openResource')"
-									/>
-								</N8nTooltip>
-							</template>
-						</InstanceAiResourcePicker>
-						<Transition v-else name="preview-toggle-opacity" :css="isPreviewPanelTransitionEnabled">
-							<span v-if="!preview.isPreviewVisible.value">
+						<!-- With no tab open, the "+" menu of the composer opens a resource. -->
+						<Transition name="preview-toggle-opacity" :css="isPreviewPanelTransitionEnabled">
+							<span v-if="hasPreviewTabs && !preview.isPreviewVisible.value">
 								<N8nTooltip
 									as-child
 									:content="artifactsPreviewToggleLabel"
@@ -940,8 +923,6 @@ function handleNewThreadClick() {
 										data-test-id="instance-ai-artifacts-preview-toggle"
 										:aria-label="artifactsPreviewToggleLabel"
 										:aria-pressed="preview.isPreviewVisible.value"
-										:disabled="!hasPreviewTabs"
-										focusable-when-disabled
 										@click="toggleArtifactsPreview"
 									/>
 								</N8nTooltip>
@@ -972,11 +953,14 @@ function handleNewThreadClick() {
 					@thread-missing="onThreadMissing"
 					@agent-attachment-restored="onAgentAttachmentRestored"
 				>
-					<!-- A thread that builds an agent always runs in Manual mode. -->
-					<template
-						v-if="!threadTargetsAgent(store.getThreadMetadata(props.threadId))"
-						#composer-controls
-					>
+					<template v-if="mcpServerTarget" #empty>
+						<InstanceAiMcpServerEmptyState
+							:project-id="mcpServerTarget.projectId"
+							:server-id="mcpServerTarget.serverId"
+							@select="conversationRef?.setPrefill($event)"
+						/>
+					</template>
+					<template #composer-controls>
 						<ApprovalModeSelector :thread-id="props.threadId" />
 					</template>
 					<template #above-input>
@@ -1181,6 +1165,15 @@ function handleNewThreadClick() {
 								:refresh-key="preview.appRefreshKey.value"
 								:assistant-working="preview.isActiveAppInLiveTurn.value"
 								@deleted="preview.closeTab"
+							/>
+							<InstanceAiMcpServerPreview
+								v-if="preview.isPreviewVisible.value && preview.activeMcpServer.value"
+								:class="$style.previewSlot"
+								:project-id="preview.activeMcpServer.value.projectId"
+								:server-id="preview.activeMcpServer.value.id"
+								:refresh-key="preview.mcpServerRefreshKey.value"
+								@deleted="preview.closeTab"
+								@name-change="preview.renameMcpServerTab(preview.activeMcpServer.value.id, $event)"
 							/>
 						</div>
 					</N8nTabsRoot>
