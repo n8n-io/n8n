@@ -52,10 +52,10 @@ describe('Track 5 — Flags & Telemetry (Before/After Architectural Showcase)', 
 			await writeFile(
 				snapshotPath,
 				JSON.stringify({
-					version: 1,
-					flags: {
-						airgap_snapshot_flag: { value: true },
+					featureFlags: {
+						airgap_snapshot_flag: true,
 					},
+					featureFlagPayloads: {},
 				}),
 				'utf8',
 			);
@@ -189,7 +189,7 @@ describe('Track 5 — Flags & Telemetry (Before/After Architectural Showcase)', 
 		];
 
 		const feed = {
-			readBatch: async () => ({
+			fetchAfter: async () => ({
 				events: batchEvents,
 				nextCursor: 'cur-2',
 				hasMore: false,

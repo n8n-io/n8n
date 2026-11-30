@@ -32,10 +32,7 @@ describe('Track 2 — Execution Security (Before/After Architectural Showcase)',
 		);
 
 		const redactionEnforcement = mock<InstanceRedactionEnforcementService>();
-		(redactionEnforcement as unknown as Record<string, unknown>).getEffectivePolicy = async () => ({
-			redactManualExecutions: false,
-			redactProductionExecutions: true,
-		});
+		redactionEnforcement.get.mockResolvedValue('production');
 		const ownership = mock<OwnershipService>();
 		ownership.getWorkflowProjectCached.mockResolvedValue({ id: 'proj-alpha' } as never);
 
@@ -43,7 +40,7 @@ describe('Track 2 — Execution Security (Before/After Architectural Showcase)',
 
 		const rootCtx = await factory.createForAdmission({
 			workflow: { id: 'wf-root', settings: {} },
-			actor: { kind: 'service-account', id: 'svc-scheduler' },
+			actor: { kind: 'service', id: 'svc-scheduler' },
 			onBehalfOf: { kind: 'user', id: 'user-alice' },
 			authMethod: 'session',
 			projectId: 'proj-alpha',
@@ -60,14 +57,11 @@ describe('Track 2 — Execution Security (Before/After Architectural Showcase)',
 		expect(callerCtx.securityContext).toBe(rootCtx);
 
 		// Sub-execution attempting to weaken parent's production redaction floor must fail monotonically
-		(redactionEnforcement as unknown as Record<string, unknown>).getEffectivePolicy = async () => ({
-			redactManualExecutions: false,
-			redactProductionExecutions: false,
-		});
+		redactionEnforcement.get.mockResolvedValue('off');
 		const childCtx = await factory.createForAdmission({
 			workflow: { id: 'wf-child', settings: {} },
-			actor: { kind: 'service-account', id: 'svc-scheduler' },
-			authMethod: 'internal',
+			actor: { kind: 'service', id: 'svc-scheduler' },
+			authMethod: 'system',
 			projectId: 'proj-alpha',
 			parentContext: rootCtx,
 		});
@@ -174,7 +168,7 @@ describe('Track 2 — Execution Security (Before/After Architectural Showcase)',
 			actor: { kind: 'user', id: 'user-1' },
 			authMethod: 'session',
 			projectId: 'proj-alpha',
-			redactionFloor: { manual: false, production: true },
+			redactionFloor: { version: 2, manual: false, production: true, source: 'instance' },
 			trustSource: 'local',
 		};
 
