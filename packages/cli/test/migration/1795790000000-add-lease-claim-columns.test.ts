@@ -14,6 +14,8 @@ const MIGRATION_NAME = 'AddLeaseClaimColumns1795790000000';
 
 const isSqlite = (process.env.DB_TYPE ?? 'sqlite') === 'sqlite';
 
+const zero = isSqlite ? '0' : "'0'";
+
 const NEW_COLUMNS = ['failedStartAttempts', 'nextStartAttemptAt', 'lastError', 'lastErrorAt'];
 
 describe('AddLeaseClaimColumns migration', () => {
@@ -96,7 +98,7 @@ describe('AddLeaseClaimColumns migration', () => {
 				return [column?.type, column?.length, column?.isNullable, column?.default];
 			};
 
-			expect(describe('failedStartAttempts')).toEqual(['integer', '', false, '0']);
+			expect(describe('failedStartAttempts')).toEqual(['integer', '', false, zero]);
 			expect(describe('nextStartAttemptAt')).toEqual([timestamp, '', true, undefined]);
 			expect(describe('lastError')).toEqual([varchar, '2048', true, undefined]);
 			expect(describe('lastErrorAt')).toEqual([timestamp, '', true, undefined]);
