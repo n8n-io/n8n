@@ -18,7 +18,7 @@ import {
 	noopLifecycleEventPublisher,
 } from '../../lifecycle-events';
 import { InMemoryWorkQueue, type OrchestrationMessage, type StepMessage } from '../../queue';
-import { fakeWorkQueue } from '../../queue/__tests__/fake-work-queue';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import type { CancelExecutionService } from '../cancel-execution.service';
 import { ExecutionStartHandler } from '../execution-start-handler';
@@ -138,7 +138,7 @@ describe('execution start (integration)', () => {
 
 	it('is idempotent across duplicate execution:enqueued deliveries', async () => {
 		const { executionStore, stepStore } = stores();
-		const queue = fakeWorkQueue<OrchestrationMessage>();
+		const queue = fakeWorkQueuePublisher<OrchestrationMessage>();
 		const { publish } = queue;
 		const handler = new ExecutionStartHandler(
 			executionStore,

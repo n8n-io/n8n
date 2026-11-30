@@ -1,88 +1,16 @@
 import { CREDENTIAL_BLANKING_VALUE } from 'n8n-workflow';
-import { nanoid } from 'nanoid';
 
 import { expect, test } from './fixtures';
-import {
-	extractNodeJsonItems,
-	RESTART_CREDENTIAL_PREFIX,
-	RESTART_WORKFLOW_PREFIX,
-	restartCredentialHeaderName,
-} from './smoke-client';
-import { buildRestartPersistenceWorkflow } from './smoke-workflows';
+import { extractNodeJsonItems, restartCredentialHeaderName } from './smoke-client';
 
+// Kept in its own spec file (separate from 08-restart-persistence-pre.spec.ts)
+// so phase 2 reports cleanly to the same Currents run and group after restart.
 test.describe(
 	'Smoke: Restart persistence',
 	{
 		annotation: [{ type: 'owner', description: 'Developer Platform' }],
 	},
 	() => {
-		test.describe.configure({ mode: 'serial' });
-
-		test(
-			'seeds workflow, credential, and execution before restart',
-			{ tag: '@smoke:pre-restart' },
-			async ({ n8n, smokeClient, smokeUi }) => {
-				smokeClient.clearRestartState();
-				await smokeClient.cleanupPreviousRestartArtifacts();
-
-				const marker = nanoid(8);
-				const workflowName = `${RESTART_WORKFLOW_PREFIX} (${marker})`;
-				const credentialName = `${RESTART_CREDENTIAL_PREFIX} (${marker})`;
-				let createdWorkflowId: string | undefined;
-				let createdCredentialId: string | undefined;
-
-				try {
-					const credential = await smokeClient.createCredential({
-						name: credentialName,
-						type: 'httpHeaderAuth',
-						data: {
-							name: restartCredentialHeaderName(marker),
-							value: `persist-${marker}`,
-						},
-					});
-					createdCredentialId = credential.id;
-
-					const workflow = await smokeClient.createWorkflow(
-						buildRestartPersistenceWorkflow({ name: workflowName, marker }),
-					);
-					createdWorkflowId = workflow.id;
-
-					await n8n.start.fromExistingWorkflow(workflow.id);
-					await smokeUi.executeWorkflowOnCanvas(n8n);
-					await expect(n8n.canvas.getNodeSuccessStatusIndicator('Persist Marker')).toBeVisible({
-						timeout: 30_000,
-					});
-
-					const execution = await smokeClient.waitForExecution(workflow.id, {
-						mode: 'manual',
-						expectedStatus: 'success',
-					});
-					const items = extractNodeJsonItems(execution.runData, 'Persist Marker');
-					expect(items).toEqual(
-						expect.arrayContaining([
-							expect.objectContaining({ marker, persisted: 'survived-restart' }),
-						]),
-					);
-
-					smokeClient.writeRestartState({
-						marker,
-						workflowId: workflow.id,
-						workflowName,
-						credentialId: credential.id,
-						credentialName,
-						executionId: execution.id,
-					});
-				} catch (error) {
-					await smokeClient.cleanupArtifacts({
-						workflowId: createdWorkflowId,
-						credentialId: createdCredentialId,
-					});
-					smokeClient.clearRestartState();
-					throw error;
-				}
-			},
-		);
-
 		test(
 			'verifies seeded workflow, credential, and execution survive restart',
 			{ tag: '@smoke:post-restart' },

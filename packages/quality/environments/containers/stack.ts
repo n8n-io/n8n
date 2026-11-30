@@ -54,6 +54,8 @@ export interface ReplaceN8NOptions {
 	image: string;
 	/** Merged over the stack's original user env (e.g. a feature flag flip). */
 	env?: Record<string, string>;
+	/** Abort readiness polling immediately if the replacement container exits during startup. Off by default. */
+	abortOnContainerExit?: boolean;
 }
 
 export interface N8NStack {
@@ -813,6 +815,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 						user,
 						n8nContainer,
 						startupTimeoutMs,
+						abortOnContainerExit: options.abortOnContainerExit,
 					});
 				} finally {
 					replacementDeadline.dispose();
