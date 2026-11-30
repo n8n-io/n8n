@@ -926,6 +926,7 @@ const resizable = computed(() => {
 			:composer-height="props.composerHeight"
 			:max-length="EXTENDED_PROMPT_MAX_LENGTH"
 			show-voice
+			:accepts-tab="!inputText && !!props.contextualSuggestion"
 			show-attach
 			:show-attach-button="false"
 			:accepted-mime-types="props.acceptedMimeTypes"

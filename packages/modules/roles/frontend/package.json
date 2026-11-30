@@ -31,7 +31,6 @@
     "@n8n/stores": "workspace:*",
     "@vueuse/core": "catalog:frontend",
     "dateformat": "^3.0.3",
-    "element-plus": "catalog:frontend",
     "lodash": "catalog:",
     "pinia": "catalog:frontend",
     "vue": "catalog:frontend",
