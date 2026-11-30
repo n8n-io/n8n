@@ -130,10 +130,12 @@ export type {
 export {
 	compareByConcatenationOrder,
 	deriveLoops,
+	isAgentStepConfig,
 	isBatchStepConfig,
 	validateExecutableGraph,
 } from './graph';
 export type {
+	AgentStepConfig,
 	BatchStepConfig,
 	GraphEdge,
 	GraphNode,
@@ -248,3 +250,39 @@ export {
 	WorkflowStepExecution,
 } from './database';
 export type { EngineStores } from './database';
+
+export {
+	AgentRoundLedger,
+	InMemoryExecutionSignalInbox,
+	actionTargetSchema,
+	agentStepRoundStateSchema,
+	authMethodSchema,
+	blobRefSchema,
+	boundedPayloadSchema,
+	executionSecurityContextSchema,
+	executionSignalSchema,
+	principalRefSchema,
+	redactionPolicyRefSchema,
+	spawnedActionDeclarationSchema,
+	toBoundedPayload,
+	trustSourceSchema,
+} from './agent-convergence';
+export type {
+	ActionTarget,
+	AgentRoundStatus,
+	AgentStepRoundState,
+	AuthMethod,
+	BlobOffloader,
+	BlobRef,
+	BoundedPayload,
+	EnqueueSignalInput,
+	ExecutionSecurityContext,
+	ExecutionSignal,
+	ExecutionSignalInbox,
+	ExecutionSignalKind,
+	PrincipalKind,
+	PrincipalRef,
+	RedactionPolicyRef,
+	SpawnedActionDeclaration,
+	TrustSource,
+} from './agent-convergence';

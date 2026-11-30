@@ -588,3 +588,28 @@ export type { JSONObject, JSONArray, JSONValue } from './types/utils/json';
 
 export { getCatalogModelId, modelConfigToId } from './utils/model';
 export { isZodSchema, zodToJsonSchema } from './utils/zod';
+
+export { executeSingleRound } from './runtime/durable-host';
+export type {
+	AgentRoundCheckpoint,
+	AgentRoundInput,
+	AgentRoundMessage,
+	AgentRoundOutcome,
+	AgentTurnDelta,
+	DurableAgentHost,
+	HostActionTarget,
+	HostBlobRef,
+	HostBoundedPayload,
+	HostExecutionSecurityContext,
+	HostExecutionSignal,
+	HostExecutionSignalKind,
+	HostPrincipalRef,
+	HostRedactionPolicyRef,
+	HostSpawnedAction,
+	HostStreamChunk,
+	HostStreamChunkType,
+	PlannedActionCall,
+	RoundModelDriver,
+	RoundModelOutput,
+	SettledActionResult,
+} from './runtime/durable-host';
