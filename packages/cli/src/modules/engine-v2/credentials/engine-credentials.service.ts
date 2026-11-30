@@ -57,8 +57,8 @@ export class EngineCredentialsService {
 	) {
 		this.logger = this.logger.scoped('engine-v2');
 		this.unifiedCredentialResolver.registerProvider({
-			sourceKind: 'workflow-store',
-			supports: (req) => req.sourceKind === 'workflow-store' && this.pendingResolutions.has(req),
+			sourceKind: 'stored',
+			supports: (req) => req.sourceKind === 'stored' && this.pendingResolutions.has(req),
 			resolve: async (_securityCtx, req) => {
 				const pending = this.pendingResolutions.get(req);
 				if (!pending) {
@@ -74,7 +74,7 @@ export class EngineCredentialsService {
 				);
 				return {
 					data: decrypted,
-					sourceKind: 'workflow-store',
+					sourceKind: 'stored',
 					credentialId: credential.id,
 					release() {
 						// Decrypted object is handed directly to the control-plane response serializer.
@@ -138,7 +138,7 @@ export class EngineCredentialsService {
 		});
 
 		const resolutionRequest: CredentialResolutionRequest = {
-			sourceKind: 'workflow-store',
+			sourceKind: 'stored',
 			credentialId: credential.id,
 			credentialType: credential.type,
 			nodeType: consumer.nodeType,
