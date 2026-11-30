@@ -86,8 +86,8 @@ interface RuntimeInitialization {
 export class AgentRuntimeCacheService {
 	/**
 	 * Cached agent runtimes.  Keys follow the pattern:
-	 *   Draft:     `{agentId}:draft[:preview][:{integrationType}][:no-background-tasks][:plans][:bg-tasks][:{callerScope}]`
-	 *   Published: `{agentId}:published[:{integrationType}][:no-background-tasks][:plans][:bg-tasks][:{callerScope}]`
+	 *   Draft:     `{agentId}:draft[:preview][:{integrationType}][:plans][:bg-tasks][:{callerScope}]`
+	 *   Published: `{agentId}:published[:{integrationType}][:plans][:bg-tasks][:{callerScope}]`
 	 *
 	 * TTL = 30 minutes of inactivity (sliding — each cache hit refreshes the
 	 * expiry) so actively used runtimes stay cached while idle agents are
@@ -138,9 +138,10 @@ export class AgentRuntimeCacheService {
 		// runtime count becomes a problem — `@n8n/agents` has no such option yet.
 		if (params.previewChat) parts.push('preview');
 		if (params.integrationType) parts.push(params.integrationType);
-		if (params.allowBackgroundTasks === false) parts.push('no-background-tasks');
 		if (goalBasedFlags.planToolsEnabled) parts.push('plans');
-		if (goalBasedFlags.backgroundTasksEnabled) parts.push('bg-tasks');
+		if (params.allowBackgroundTasks !== false && goalBasedFlags.backgroundTasksEnabled) {
+			parts.push('bg-tasks');
+		}
 		if (params.attributionUserId) parts.push(`attribution:${params.attributionUserId}`);
 		// Per-user runtimes have node/workflow tools filtered by that user's
 		// access — keying by user id keeps them from colliding with each other

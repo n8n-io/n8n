@@ -155,9 +155,11 @@ describe('AgentRuntimeCacheService', () => {
 		expect(runtime.guardrailModel).toBe(guardrailModel);
 	});
 
-	it('keeps task runtimes separate and disables their background tools', async () => {
-		const { service, agentRepository, reconstructionService } = makeService();
+	it('keeps task runtimes separate when background tasks are enabled and shares them when disabled', async () => {
+		const { service, agentRepository, reconstructionService, goalBasedFlags } = makeService();
 		const agent = makeAgent();
+		const enabledFlags = { planToolsEnabled: false, backgroundTasksEnabled: true };
+		goalBasedFlags.resolveFlags.mockResolvedValue(enabledFlags);
 		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
 		reconstructionService.reconstructFromAgentEntity
 			.mockResolvedValueOnce(makeRuntime())
@@ -181,8 +183,13 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{ allowBackgroundTasks: false, goalBasedFlags: defaultGoalBasedFlags },
+			{ allowBackgroundTasks: false, goalBasedFlags: enabledFlags },
 		);
+
+		// When the flag is off, both interactive and task runtimes disable background tasks and share the entry.
+		goalBasedFlags.resolveFlags.mockResolvedValue(defaultGoalBasedFlags);
+		await service.getRuntime({ agentId, projectId });
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
 	});
 
 	it('defers closing an expired runtime until its active lease is released', async () => {
