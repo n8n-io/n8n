@@ -52,9 +52,9 @@ describe('LeaseKindSync', () => {
 		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
 		leases = mock<LeaseRepository>();
-		leases.findDigests.mockResolvedValue([]);
-		leases.insertNew.mockResolvedValue();
-		leases.replaceData.mockResolvedValue();
+		leases.fetchStoredDigests.mockResolvedValue([]);
+		leases.insertMissing.mockResolvedValue();
+		leases.replaceDataAndRevokeHeld.mockResolvedValue();
 		source = mock<LeaseSource>();
 		source.listDesired.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
@@ -89,14 +89,14 @@ describe('LeaseKindSync', () => {
 
 		await sync.syncKeys(['a', 'b']);
 
-		expect(leases.findDigests).toHaveBeenCalledWith(KIND, ['a', 'b'], txCtx);
-		expect(leases.insertNew).toHaveBeenCalledWith(
+		expect(leases.fetchStoredDigests).toHaveBeenCalledWith(KIND, ['a', 'b'], txCtx);
+		expect(leases.insertMissing).toHaveBeenCalledWith(
 			KIND,
 			expect.arrayContaining([desired('a'), desired('b', { n: 2 })]),
 			txCtx,
 		);
-		expect(writtenKeys(leases.insertNew.mock.calls)).toEqual(['a', 'b']);
-		expect(writtenKeys(leases.replaceData.mock.calls)).toEqual([]);
+		expect(writtenKeys(leases.insertMissing.mock.calls)).toEqual(['a', 'b']);
+		expect(writtenKeys(leases.replaceDataAndRevokeHeld.mock.calls)).toEqual([]);
 	});
 
 	it('asks the source once for each key in scope', async () => {
@@ -108,12 +108,12 @@ describe('LeaseKindSync', () => {
 
 	it('writes only keys in scope and ignores other specs from the source', async () => {
 		source.listDesired.mockResolvedValue([spec('a'), spec('outside')]);
-		leases.findDigests.mockResolvedValue([{ key: 'b', dataHash: 'stale' }]);
+		leases.fetchStoredDigests.mockResolvedValue([{ key: 'b', dataHash: 'stale' }]);
 
 		await sync.syncKeys(['a', 'b']);
 
-		expect(writtenKeys(leases.insertNew.mock.calls)).toEqual(['a']);
-		expect(writtenKeys(leases.replaceData.mock.calls)).toEqual([]);
+		expect(writtenKeys(leases.insertMissing.mock.calls)).toEqual(['a']);
+		expect(writtenKeys(leases.replaceDataAndRevokeHeld.mock.calls)).toEqual([]);
 	});
 
 	it('replaces the data only of keys whose hash changed', async () => {
@@ -122,20 +122,20 @@ describe('LeaseKindSync', () => {
 			spec('changed', { name: 'new' }),
 			spec('missing'),
 		]);
-		leases.findDigests.mockResolvedValue([
+		leases.fetchStoredDigests.mockResolvedValue([
 			{ key: 'same', dataHash: leaseDataHash({ name: 'same' }) },
 			{ key: 'changed', dataHash: leaseDataHash({ name: 'old' }) },
 		]);
 
 		await sync.syncKeys(['same', 'changed', 'missing']);
 
-		expect(leases.replaceData).toHaveBeenCalledWith(
+		expect(leases.replaceDataAndRevokeHeld).toHaveBeenCalledWith(
 			KIND,
 			[desired('changed', { name: 'new' })],
 			txCtx,
 		);
-		expect(writtenKeys(leases.replaceData.mock.calls)).toEqual(['changed']);
-		expect(writtenKeys(leases.insertNew.mock.calls)).toEqual(['missing']);
+		expect(writtenKeys(leases.replaceDataAndRevokeHeld.mock.calls)).toEqual(['changed']);
+		expect(writtenKeys(leases.insertMissing.mock.calls)).toEqual(['missing']);
 	});
 
 	it('asks the source before the transaction and never inside it', async () => {
@@ -166,7 +166,7 @@ describe('LeaseKindSync', () => {
 			txCtx,
 		);
 		expect(kinds.confirmAndExtendSyncLock.mock.invocationCallOrder[0]).toBeLessThan(
-			leases.findDigests.mock.invocationCallOrder[0],
+			leases.fetchStoredDigests.mock.invocationCallOrder[0],
 		);
 	});
 
@@ -176,9 +176,9 @@ describe('LeaseKindSync', () => {
 
 		await expect(sync.syncKeys(['a'])).rejects.toThrow(OperationalError);
 
-		expect(leases.findDigests).not.toHaveBeenCalled();
-		expect(leases.insertNew).not.toHaveBeenCalled();
-		expect(leases.replaceData).not.toHaveBeenCalled();
+		expect(leases.fetchStoredDigests).not.toHaveBeenCalled();
+		expect(leases.insertMissing).not.toHaveBeenCalled();
+		expect(leases.replaceDataAndRevokeHeld).not.toHaveBeenCalled();
 	});
 
 	it('releases the lock inside the transaction after the writes', async () => {
@@ -188,14 +188,14 @@ describe('LeaseKindSync', () => {
 
 		expect(kinds.releaseSyncLock).toHaveBeenCalledTimes(1);
 		expect(kinds.releaseSyncLock).toHaveBeenCalledWith(KIND, roundId(), txCtx);
-		expect(leases.insertNew.mock.invocationCallOrder[0]).toBeLessThan(
+		expect(leases.insertMissing.mock.invocationCallOrder[0]).toBeLessThan(
 			kinds.releaseSyncLock.mock.invocationCallOrder[0],
 		);
 	});
 
 	it('releases the lock outside the transaction when the write fails', async () => {
 		source.listDesired.mockResolvedValue([spec('a')]);
-		leases.insertNew.mockRejectedValue(new Error('write failed'));
+		leases.insertMissing.mockRejectedValue(new Error('write failed'));
 
 		await expect(sync.syncKeys(['a'])).rejects.toThrow('write failed');
 
@@ -213,7 +213,7 @@ describe('LeaseKindSync', () => {
 
 	it('rethrows the original error and logs when the release also fails', async () => {
 		source.listDesired.mockResolvedValue([spec('a')]);
-		leases.findDigests.mockRejectedValue(new Error('read failed'));
+		leases.fetchStoredDigests.mockRejectedValue(new Error('read failed'));
 		kinds.releaseSyncLock.mockRejectedValue(new Error('release failed'));
 
 		await expect(sync.syncKeys(['a'])).rejects.toThrow('read failed');
@@ -236,8 +236,8 @@ describe('LeaseKindSync', () => {
 		expect(settled).toBe(true);
 		expect(source.listDesired).not.toHaveBeenCalled();
 		expect(txRunner.run).not.toHaveBeenCalled();
-		expect(leases.insertNew).not.toHaveBeenCalled();
-		expect(leases.replaceData).not.toHaveBeenCalled();
+		expect(leases.insertMissing).not.toHaveBeenCalled();
+		expect(leases.replaceDataAndRevokeHeld).not.toHaveBeenCalled();
 	});
 
 	it('rejects a sync after stop', async () => {
@@ -245,6 +245,6 @@ describe('LeaseKindSync', () => {
 
 		await expect(sync.syncKeys(['a'])).rejects.toThrow(OperationalError);
 		expect(kinds.takeSyncLock).not.toHaveBeenCalled();
-		expect(leases.insertNew).not.toHaveBeenCalled();
+		expect(leases.insertMissing).not.toHaveBeenCalled();
 	});
 });
