@@ -154,7 +154,11 @@ export class LeaseKindSync {
 				else if (digest.removed || digest.dataHash !== lease.dataHash) changed.push(lease);
 			}
 			if (missing.length > 0) await leases.insertMissing(kind, missing, ctx);
-			if (changed.length > 0) await leases.replaceDataAndRevokeHeld(kind, changed, ctx);
+			if (changed.length > 0) {
+				const updated = new Set(await leases.replaceDataAndRevokeHeld(kind, changed, ctx));
+				const deleted = changed.filter((lease) => !updated.has(lease.key));
+				if (deleted.length > 0) await leases.insertMissing(kind, deleted, ctx);
+			}
 			const desiredKeys = new Set(desired.map((lease) => lease.key));
 			const gone = [...stored.keys()].filter((key) => !desiredKeys.has(key));
 			const retry: string[] = [];

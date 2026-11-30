@@ -842,6 +842,20 @@ describe('LeaseRepository', () => {
 			},
 		);
 
+		it('returns only the keys that have a row', async () => {
+			await insertLease('a');
+			await insertLease('b');
+
+			const updated = await repository.replaceDataAndRevokeHeld(
+				kind,
+				[changed('a'), changed('missing'), changed('b')],
+				{},
+			);
+
+			expect([...updated].sort()).toEqual(['a', 'b']);
+			expect(await leases().findOneBy({ leaseKind: kind, key: 'missing' })).toBeNull();
+		});
+
 		it('clears the removal of a row', async () => {
 			await insertLease('a', {
 				leaseSessionId: ownSessionId,
