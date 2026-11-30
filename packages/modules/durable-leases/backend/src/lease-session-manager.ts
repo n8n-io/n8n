@@ -148,6 +148,7 @@ export class LeaseSessionManager {
 		this.watchdogTimer = undefined;
 		this.inFlightInsert?.giveUp();
 
+		// No `onSessionLost` here: the claimer stops first and aborts its leases with `shutdown`.
 		const id = this.currentId;
 		this.currentId = undefined;
 		if (id !== undefined) this.deleteRow(id);
