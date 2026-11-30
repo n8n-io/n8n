@@ -1,0 +1,19 @@
+packages/cli/test/integration/chat-trigger-test-webhook-auth.api.test.ts
+  s_b290bd733bc096::t_69aefa6743ca5e 17,73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "683659eebda9e0065fe21286297f6ca4e47ffe18",
+  "prompts": {},
+  "sessions": {
+    "s_b290bd733bc096": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d9afadac-a2d8-46bc-8630-360e56d54ce0",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
