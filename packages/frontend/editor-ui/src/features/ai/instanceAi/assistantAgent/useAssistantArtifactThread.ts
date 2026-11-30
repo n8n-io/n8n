@@ -2,6 +2,7 @@ import type {
 	AssistantAgentTargetsState,
 	InstanceAiAppTarget,
 	InstanceAiHandoffContext,
+	InstanceAiMcpServerTarget,
 	InstanceAiWorkflowAttachment,
 } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
@@ -25,6 +26,8 @@ interface UseAssistantArtifactThreadOptions {
 	projectId: string;
 	messages: () => ReadonlyArray<DeepReadonly<ChatMessage>>;
 	isStreaming: () => boolean;
+	/** The chat waits for the user to answer a card. The run is not over, so its turn stays live. */
+	isAwaitingUser?: () => boolean;
 	isLoadingHistory: () => boolean;
 	/**
 	 * Sends a message to the chat, for the previews that ask the Assistant
@@ -41,6 +44,8 @@ interface UseAssistantArtifactThreadOptions {
 	agentTargets?: () => DeepReadonly<AssistantAgentTargetsState> | null;
 	/** The apps that the thread metadata binds. */
 	appTargets?: () => readonly InstanceAiAppTarget[];
+	/** The custom MCP server that the thread metadata binds. */
+	mcpServerTarget?: () => InstanceAiMcpServerTarget | undefined;
 	/** The artifact of the active preview tab. */
 	activeArtifactId?: () => string | undefined;
 }
@@ -54,7 +59,10 @@ export function useAssistantArtifactThread(options: UseAssistantArtifactThreadOp
 	const i18n = useI18n();
 
 	const artifactTurns = computed(() =>
-		toAssistantArtifactTurns(options.messages(), options.isStreaming()),
+		toAssistantArtifactTurns(
+			options.messages(),
+			options.isStreaming() || (options.isAwaitingUser?.() ?? false),
+		),
 	);
 	const currentTasks = computed(() => findLatestAssistantTasks(options.messages()));
 	const isHydratingThread = computed(() => options.isLoadingHistory());
@@ -72,6 +80,7 @@ export function useAssistantArtifactThread(options: UseAssistantArtifactThreadOp
 		},
 		agentBuilderTargets: () => [...(options.agentTargets?.()?.targets ?? [])],
 		appTargets: options.appTargets,
+		mcpServerTarget: options.mcpServerTarget,
 	});
 
 	const thread: ArtifactThread = reactive({
