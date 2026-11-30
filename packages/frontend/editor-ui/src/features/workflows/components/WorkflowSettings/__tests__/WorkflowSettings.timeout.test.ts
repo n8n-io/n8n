@@ -51,6 +51,13 @@ describe('WorkflowSettings timeout', () => {
 		return rendered;
 	}
 
+	async function openTimeoutTooltip(rendered: Awaited<ReturnType<typeof renderSettings>>) {
+		const form = rendered.getByTestId('workflow-settings-timeout-form');
+		const icon = form.querySelector('svg');
+		if (!icon) throw new Error('There is no timeout help icon');
+		await userEvent.hover(icon);
+	}
+
 	it('hides the timeout fields when the workflow has no timeout', async () => {
 		const rendered = await renderSettings();
 
@@ -139,13 +146,75 @@ describe('WorkflowSettings timeout', () => {
 		expect(toast.showMessage).not.toHaveBeenCalled();
 	});
 
-	it('refuses to save a stored timeout above the instance maximum', async () => {
+	it('explains the instance maximum in the timeout tooltip', async () => {
+		context.rootStore.setMaxExecutionTimeout(ONE_HOUR);
+		context.workflowDocumentStore.setSettings({ executionOrder: 'v1', executionTimeout: 60 });
+		const rendered = await renderSettings();
+
+		await openTimeoutTooltip(rendered);
+
+		expect(
+			await rendered.findByText(
+				'How long the workflow should wait before timing out. The maximum is 1 hour.',
+			),
+		).toBeVisible();
+	});
+
+	it('lists every unit of the instance maximum in the timeout tooltip', async () => {
+		context.rootStore.setMaxExecutionTimeout(3723);
+		context.workflowDocumentStore.setSettings({ executionOrder: 'v1', executionTimeout: 60 });
+		const rendered = await renderSettings();
+
+		await openTimeoutTooltip(rendered);
+
+		expect(
+			await rendered.findByText(
+				'How long the workflow should wait before timing out. The maximum is 1 hour, 2 minutes, and 3 seconds.',
+			),
+		).toBeVisible();
+	});
+
+	it('keeps an entered timeout above the instance maximum and rejects the save', async () => {
+		context.rootStore.setMaxExecutionTimeout(ONE_HOUR);
+		const rendered = await renderSettings();
+
+		await userEvent.click(rendered.getByTestId('workflow-settings-timeout-workflow'));
+		await setTimeoutField(rendered, 'minutes', '30');
+		await setTimeoutField(rendered, 'hours', '1');
+
+		expect(getTimeoutInput(rendered, 'hours')).toHaveValue('1');
+		expect(getTimeoutInput(rendered, 'minutes')).toHaveValue('30');
+		expect(getTimeoutInput(rendered, 'seconds')).toHaveValue('0');
+
+		await saveSettings(rendered);
+
+		expect(context.workflowsStore.updateWorkflow).not.toHaveBeenCalled();
+		expect(toast.showError).toHaveBeenCalledWith(
+			new Error('Maximum Timeout is: 1 hour'),
+			'Problem saving settings',
+			{ message: 'The timeout is longer than allowed:' },
+		);
+	});
+
+	it('keeps a stored timeout above the instance maximum and rejects the save', async () => {
 		context.rootStore.setMaxExecutionTimeout(ONE_HOUR);
 		context.workflowDocumentStore.setSettings({
 			executionOrder: 'v1',
-			executionTimeout: ONE_HOUR + 1,
+			executionTimeout: 7323,
 		});
 		const rendered = await renderSettings();
+
+		expect(getTimeoutInput(rendered, 'hours')).toHaveValue('2');
+		expect(getTimeoutInput(rendered, 'minutes')).toHaveValue('2');
+		expect(getTimeoutInput(rendered, 'seconds')).toHaveValue('3');
+
+		await userEvent.click(getTimeoutInput(rendered, 'hours'));
+		await userEvent.tab();
+		await userEvent.tab();
+
+		expect(getTimeoutInput(rendered, 'hours')).toHaveValue('2');
+		expect(getTimeoutInput(rendered, 'minutes')).toHaveValue('2');
+		expect(getTimeoutInput(rendered, 'seconds')).toHaveValue('3');
 
 		await saveSettings(rendered);
 

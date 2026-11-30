@@ -530,8 +530,6 @@ const closeDialog = () => {
 	});
 };
 
-const TIMEOUT_FIELD_MAX = 60;
-
 // A cap of 0 or less means the instance sets no maximum.
 const executionTimeoutCapSeconds = computed(() => {
 	const cap = workflowSettings.value.maxExecutionTimeout;
@@ -578,58 +576,14 @@ const executionTimeoutTooltip = computed(() => {
 	});
 });
 
-// The cap is one total. Each field stops at the time still available.
-// A loaded value above that cap stays in range. The field must not rewrite it on blur.
-const timeoutFieldMax = computed(() => {
-	const cap = executionTimeoutCapSeconds.value;
-	const { hours, minutes, seconds } = timeoutHMS.value;
-	if (cap === undefined) {
-		return { hours: undefined, minutes: TIMEOUT_FIELD_MAX, seconds: TIMEOUT_FIELD_MAX };
-	}
-
-	const maxHours = Math.max(hours, Math.floor(cap / 3600));
-	const maxMinutes = Math.max(
-		minutes,
-		Math.min(TIMEOUT_FIELD_MAX, Math.max(0, Math.floor((cap - hours * 3600) / 60))),
-	);
-	const maxSeconds = Math.max(
-		seconds,
-		Math.min(TIMEOUT_FIELD_MAX, Math.max(0, cap - hours * 3600 - minutes * 60)),
-	);
-	return { hours: maxHours, minutes: maxMinutes, seconds: maxSeconds };
-});
-
-const clampTimeout = (value: ITimeoutHMS): ITimeoutHMS => {
-	const cap = executionTimeoutCapSeconds.value;
-	let { hours, minutes, seconds } = value;
-	if (cap === undefined) {
-		return {
-			hours,
-			minutes: Math.min(TIMEOUT_FIELD_MAX, minutes),
-			seconds: Math.min(TIMEOUT_FIELD_MAX, seconds),
-		};
-	}
-
-	hours = Math.min(hours, Math.floor(cap / 3600));
-	minutes = Math.min(
-		TIMEOUT_FIELD_MAX,
-		minutes,
-		Math.max(0, Math.floor((cap - hours * 3600) / 60)),
-	);
-	seconds = Math.min(TIMEOUT_FIELD_MAX, seconds, Math.max(0, cap - hours * 3600 - minutes * 60));
-	return { hours, minutes, seconds };
-};
-
 const setTheTimeout = (key: keyof ITimeoutHMS, value: string | number | null | undefined) => {
 	const parsed = typeof value === 'number' ? value : value ? parseInt(value, 10) : 0;
 	const time = Number.isFinite(parsed) ? Math.max(0, Math.trunc(parsed)) : 0;
-	// A blur emits the current value again. Leave the other parts unchanged.
-	if (timeoutHMS.value[key] === time) return;
 
-	timeoutHMS.value = clampTimeout({
+	timeoutHMS.value = {
 		...timeoutHMS.value,
 		[key]: time,
-	});
+	};
 };
 
 const loadWorkflowCallerPolicyOptions = async () => {
@@ -1181,7 +1135,6 @@ onMounted(async () => {
 	}
 
 	// Keep a saved timeout that is above the instance cap. Save reports that value.
-	// A clamp here changes the timeout when the user saves another setting.
 	timeoutHMS.value = convertToHMS(workflowSettingsData.executionTimeout);
 	isLoading.value = false;
 
@@ -1937,7 +1890,6 @@ onBeforeUnmount(() => {
 										:disabled="readOnlyEnv || !workflowPermissions.update"
 										:model-value="timeoutHMS.hours"
 										:min="0"
-										:max="timeoutFieldMax.hours"
 										@update:model-value="(value) => setTheTimeout('hours', value)"
 									/>
 								</label>
@@ -1953,7 +1905,6 @@ onBeforeUnmount(() => {
 										:disabled="readOnlyEnv || !workflowPermissions.update"
 										:model-value="timeoutHMS.minutes"
 										:min="0"
-										:max="timeoutFieldMax.minutes"
 										@update:model-value="(value) => setTheTimeout('minutes', value)"
 									/>
 								</label>
@@ -1969,7 +1920,6 @@ onBeforeUnmount(() => {
 										:disabled="readOnlyEnv || !workflowPermissions.update"
 										:model-value="timeoutHMS.seconds"
 										:min="0"
-										:max="timeoutFieldMax.seconds"
 										@update:model-value="(value) => setTheTimeout('seconds', value)"
 									/>
 								</label>
