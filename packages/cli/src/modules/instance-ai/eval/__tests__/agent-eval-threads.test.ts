@@ -50,6 +50,26 @@ describe('EvalAgentThreadStore', () => {
 		expect(store.thread('t-new')).toBeDefined();
 	});
 
+	it('evicts the least recently used threads when their history exceeds the size budget', () => {
+		const budgeted = new EvalAgentThreadStore<{ name: string }>(() => now, {
+			maxHistoryChars: 1000,
+		});
+		const bigThread = (resourceId: string) => ({
+			...thread(resourceId),
+			messages: [
+				{ role: 'user' as const, content: [{ type: 'text' as const, text: 'x'.repeat(400) }] },
+			],
+		});
+
+		budgeted.saveThread('t-1', bigThread('r'));
+		budgeted.saveThread('t-2', bigThread('r'));
+		budgeted.saveThread('t-3', bigThread('r'));
+
+		expect(budgeted.thread('t-1')).toBeUndefined();
+		expect(budgeted.thread('t-2')).toBeDefined();
+		expect(budgeted.thread('t-3')).toBeDefined();
+	});
+
 	it('drops a resource: its world and its threads, and nothing else', () => {
 		store.saveWorld('r-1', { name: 'world 1' });
 		store.saveWorld('r-2', { name: 'world 2' });

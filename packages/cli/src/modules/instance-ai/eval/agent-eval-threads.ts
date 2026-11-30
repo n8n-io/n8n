@@ -10,12 +10,15 @@ import type { AgentMessage } from '@n8n/agents';
 // later session sees the same orders, tickets, and tool catalog.
 //
 // In process, main mode only (the service refuses queue mode). Entries idle
-// for IDLE_TTL_MS are dropped, and each map is capped, so a harness that never
-// finishes its threads cannot grow memory without bound.
+// for IDLE_TTL_MS are dropped, each map is capped by entry count, and thread
+// history by total size, so a harness that never finishes its threads cannot
+// grow memory without bound.
 // ---------------------------------------------------------------------------
 
 const IDLE_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_ENTRIES = 500;
+/** Total serialized size of all thread histories (UTF-16 chars, ~100 MB). */
+const MAX_HISTORY_CHARS = 50_000_000;
 
 export interface EvalAgentThread {
 	resourceId: string;
@@ -30,11 +33,20 @@ export interface EvalAgentThread {
 interface Entry<T> {
 	value: T;
 	lastUsedAt: number;
+	size: number;
 }
 
-/** A map whose entries expire when idle; when full, the least recently used goes first. */
+/** A map whose entries expire when idle; when full (by count or by total size),
+ *  the least recently used goes first. */
 class IdleMap<T> {
 	private readonly entries = new Map<string, Entry<T>>();
+
+	private totalSize = 0;
+
+	constructor(
+		private readonly sizeOf: (value: T) => number = () => 0,
+		private readonly maxSize = Number.POSITIVE_INFINITY,
+	) {}
 
 	get(key: string, now: number): T | undefined {
 		this.evict(now);
@@ -42,30 +54,39 @@ class IdleMap<T> {
 		if (!entry) return undefined;
 		// Re-insert so iteration order is least recently used first.
 		this.entries.delete(key);
-		this.entries.set(key, { value: entry.value, lastUsedAt: now });
+		this.entries.set(key, { ...entry, lastUsedAt: now });
 		return entry.value;
 	}
 
 	deleteWhere(matches: (value: T, key: string) => boolean): void {
 		for (const [key, entry] of this.entries) {
-			if (matches(entry.value, key)) this.entries.delete(key);
+			if (matches(entry.value, key)) this.remove(key);
 		}
 	}
 
 	set(key: string, value: T, now: number): void {
-		this.entries.delete(key);
-		this.entries.set(key, { value, lastUsedAt: now });
+		this.remove(key);
+		const size = this.sizeOf(value);
+		this.entries.set(key, { value, lastUsedAt: now, size });
+		this.totalSize += size;
 		this.evict(now);
+	}
+
+	private remove(key: string): void {
+		const entry = this.entries.get(key);
+		if (!entry) return;
+		this.entries.delete(key);
+		this.totalSize -= entry.size;
 	}
 
 	private evict(now: number): void {
 		for (const [key, entry] of this.entries) {
-			if (now - entry.lastUsedAt > IDLE_TTL_MS) this.entries.delete(key);
+			if (now - entry.lastUsedAt > IDLE_TTL_MS) this.remove(key);
 		}
-		while (this.entries.size > MAX_ENTRIES) {
+		while (this.entries.size > MAX_ENTRIES || this.totalSize > this.maxSize) {
 			const oldest = this.entries.keys().next().value;
 			if (oldest === undefined) break;
-			this.entries.delete(oldest);
+			this.remove(oldest);
 		}
 	}
 }
@@ -73,9 +94,17 @@ class IdleMap<T> {
 export class EvalAgentThreadStore<World> {
 	private readonly worlds = new IdleMap<World>();
 
-	private readonly threads = new IdleMap<EvalAgentThread>();
+	private readonly threads: IdleMap<EvalAgentThread>;
 
-	constructor(private readonly now: () => number = Date.now) {}
+	constructor(
+		private readonly now: () => number = Date.now,
+		options: { maxHistoryChars?: number } = {},
+	) {
+		this.threads = new IdleMap<EvalAgentThread>(
+			(thread) => JSON.stringify(thread.messages).length,
+			options.maxHistoryChars ?? MAX_HISTORY_CHARS,
+		);
+	}
 
 	world(resourceId: string): World | undefined {
 		return this.worlds.get(resourceId, this.now());
