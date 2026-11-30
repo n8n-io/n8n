@@ -2514,7 +2514,7 @@ describe('ParameterInputList', () => {
 
 			const { getByTestId, getByText } = await render([modelParameter]);
 			expect(getByTestId('ai-gateway-premium-models-notice')).toHaveTextContent(
-				"Some models aren't listed. Premium models with Gateway credits require a paid plan. generic.upgrade or use your own credential",
+				"Some models aren't listed. Using premium models with Gateway credits requires a paid plan. generic.upgrade or use your own credential",
 			);
 
 			await fireEvent.click(getByText('generic.upgrade'));
