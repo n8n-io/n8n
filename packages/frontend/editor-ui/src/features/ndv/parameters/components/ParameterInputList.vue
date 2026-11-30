@@ -15,6 +15,7 @@ import {
 	resolveRelativePath,
 } from 'n8n-workflow';
 import { computed, defineAsyncComponent, nextTick, onErrorCaptured, ref, watch } from 'vue';
+import { I18nT } from 'vue-i18n';
 
 import type { INodeUi, IUpdateInformation } from '@/Interface';
 
@@ -58,6 +59,7 @@ import {
 	N8nCallout,
 	N8nIcon,
 	N8nIconButton,
+	N8nInfoTip,
 	N8nInputLabel,
 	N8nLink,
 	N8nNotice,
@@ -1077,19 +1079,26 @@ watch(
 				}}
 			</N8nNotice>
 
-			<N8nNotice
+			<N8nInfoTip
 				v-if="index === aiGatewayPremiumModelsHintIndex"
-				theme="info"
-				:content="
-					i18n.baseText(
-						aiGatewayStore.canUpgrade
-							? 'aiGateway.premiumModels.notice'
-							: 'aiGateway.premiumModels.notice.member',
-					)
-				"
+				:bold="false"
+				class="mt-2xs"
 				data-test-id="ai-gateway-premium-models-notice"
-				@action="openAiGatewayUpgrade('premiumModels')"
-			/>
+			>
+				<I18nT
+					v-if="aiGatewayStore.canUpgrade"
+					keypath="aiGateway.premiumModels.notice"
+					tag="span"
+					scope="global"
+				>
+					<template #upgrade>
+						<N8nLink theme="text" size="small" @click="openAiGatewayUpgrade('premiumModels')">
+							{{ i18n.baseText('generic.upgrade') }}
+						</N8nLink>
+					</template>
+				</I18nT>
+				<template v-else>{{ i18n.baseText('aiGateway.premiumModels.notice.member') }}</template>
+			</N8nInfoTip>
 		</div>
 		<div v-if="parameterItems.length === 0" :class="{ indent }">
 			<slot />
