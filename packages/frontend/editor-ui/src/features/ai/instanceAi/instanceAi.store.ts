@@ -9,6 +9,7 @@ import {
 	type InjectionKey,
 } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { singleFlight } from '@n8n/utils/promise/single-flight';
 import { useToast } from '@n8n/composables/useToast';
 import { i18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -134,7 +135,9 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		return [...threads.value, ...threadHistory.value.threads].filter((t) => t.id === threadId);
 	}
 
-	async function loadThreads(): Promise<boolean> {
+	// Callers that overlap share one request. The sidebar and the Assistant view
+	// both load the threads when the Assistant opens.
+	const loadThreads = singleFlight(async (): Promise<boolean> => {
 		try {
 			const result = await fetchThreadsApi(rootStore.restApiContext);
 			for (const thread of result.threads) {
@@ -150,7 +153,7 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 			// Silently ignore — threads will remain client-side only
 			return false;
 		}
-	}
+	});
 
 	/** Fetch a thread the sidebar list does not hold, e.g. an older one opened by URL. */
 	async function loadThread(threadId: string): Promise<void> {

@@ -6,6 +6,7 @@ import {
 	deleteThread as deleteThreadApi,
 	fetchThreadHistory,
 	fetchThread,
+	fetchThreads,
 	renameThread as renameThreadApi,
 } from '../instanceAi.memory.api';
 import { useInstanceAiStore } from '../instanceAi.store';
@@ -104,6 +105,14 @@ describe('useInstanceAiStore - runtime registry', () => {
 	function historyThread(id: string) {
 		return { id, title: id, resourceId: 'user', createdAt: '2026-01-01', updatedAt: '2026-01-01' };
 	}
+
+	it('shares one thread list request between callers that overlap', async () => {
+		const store = useInstanceAiStore();
+
+		await Promise.all([store.loadThreads(), store.loadThreads()]);
+
+		expect(fetchThreads).toHaveBeenCalledTimes(1);
+	});
 
 	it('pages the chat history once per row and drops a response that predates a reset', async () => {
 		const store = useInstanceAiStore();
