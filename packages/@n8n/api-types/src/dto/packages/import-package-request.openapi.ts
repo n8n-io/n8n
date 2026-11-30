@@ -3,11 +3,11 @@ import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 export const importPackageRequestFieldDocs = {
 	preferenceConflictPolicy: {
 		description:
-			'For shared Preferences with changed content: fail blocks import, skip keeps the destination, and replace explicitly replaces its content. Identical content is always skipped. Defaults to fail. Source and creator stay unchanged on replacement.',
+			'For Preferences with changed content: fail blocks import, skip keeps the destination, and replace explicitly replaces its content. Identical content is always skipped. Defaults to fail. Source and creator stay unchanged on replacement. Personal Preferences belong to the importing user.',
 	},
 	deletedPreferenceIds: {
 		description:
-			'JSON array of destination shared Preference UUIDs to remove. Other Preferences remain unchanged. Requires a Preferences collection. Project IDs must belong to the destination project or package projects.',
+			'JSON array of destination Preference UUIDs to remove. Personal Preferences must belong to the caller. Other Preferences remain unchanged. Requires a Preferences collection. Project IDs must belong to the destination project or package projects.',
 	},
 	package: { description: 'Gzip-compressed tar package (`.n8np`).' },
 	projectId: {
@@ -269,7 +269,7 @@ export const importPackageRequestFieldDocs = {
 export const importPackageSelectionRequestFieldDocs = {
 	selectedPreferenceIds: {
 		description:
-			'JSON array of shared Preference UUIDs to import. Omit to import no Preferences. Project Preferences must belong to selectedProjectId. Instance Preferences can be selected explicitly.',
+			'JSON array of Preference UUIDs to import. Omit to import no Preferences. Project Preferences must belong to selectedProjectId. Instance and personal Preferences can be selected explicitly.',
 	},
 	selectedProjectId: {
 		description:

@@ -44,7 +44,7 @@ export default class PackageExport extends BaseCommand {
 	static override flags = {
 		...BaseCommand.baseFlags,
 		preferenceId: Flags.string({
-			description: 'Shared Preference UUID to include',
+			description: 'Preference UUID to include. Personal Preferences must belong to you',
 			multiple: true,
 			aliases: ['preference-id'],
 		}),

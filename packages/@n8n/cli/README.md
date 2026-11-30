@@ -140,8 +140,8 @@ pnpm typecheck
 
 See [LICENSE.md](LICENSE.md) for details.
 
-Shared Preferences can travel in packages. Personal Preferences stay local.
-See [Shared Preferences](docs/commands/package.md#shared-preferences) for scope,
+Shared Preferences and your own personal Preferences can travel in packages.
+See [Preferences](docs/commands/package.md#preferences) for scope,
 permission, protection, and format requirements.
 
 | Package flag | Purpose |

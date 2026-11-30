@@ -388,9 +388,15 @@ export class AiPreferenceService {
 		}
 	}
 
-	/** Load candidates for an internal plan. The caller must authorize the planned actions. */
-	async findByIds(ids: string[], ctx: OperationContext = {}): Promise<AiPreference[]> {
-		return await this.aiPreferenceRepository.findByIdsWithRelations(ids, ctx);
+	/** Authorize existing rows before the importer compares their scope or content. */
+	async findByIds(user: User, ids: string[], ctx: OperationContext = {}): Promise<AiPreference[]> {
+		const rows = await this.aiPreferenceRepository.findByIdsWithRelations(ids, ctx);
+		const access = this.projectAccess(user, ctx);
+		for (const row of rows) {
+			if (!(await this.canSee(user, row, access)))
+				throw new NotFoundError(`Preference with id ${row.id} not found`);
+		}
+		return rows;
 	}
 
 	private async authorizeSharedChanges(
@@ -404,6 +410,11 @@ export class AiPreferenceService {
 		for (const item of items) {
 			if (item.previous?.project?.type === 'personal')
 				throw new BadRequestError('Personal project Preferences cannot be imported.');
+			if (
+				item.scope === 'user' &&
+				(item.userId !== user.id || (item.previous && item.previous.userId !== user.id))
+			)
+				throw new ForbiddenError('You can import only your own personal Preferences.');
 			const operation = item.action === 'skip' ? 'read' : item.action;
 			if (operation === 'read' && !item.previous) continue;
 			const key = JSON.stringify([item.scope, item.projectId, operation]);
@@ -454,7 +465,11 @@ export class AiPreferenceService {
 				} else if (item.action === 'update' && item.previous) {
 					await this.aiPreferenceRepository.updateIfUnchanged(
 						item.previous,
-						{ content: item.content!, userId: null, projectId: item.projectId ?? null },
+						{
+							content: item.content!,
+							userId: item.scope === 'user' ? user.id : null,
+							projectId: item.projectId ?? null,
+						},
 						ctx,
 					);
 				} else if (item.action === 'create') {
@@ -462,7 +477,7 @@ export class AiPreferenceService {
 						this.aiPreferenceRepository.create({
 							id: item.id,
 							content: item.content!,
-							userId: null,
+							userId: item.scope === 'user' ? user.id : null,
 							projectId: item.projectId ?? null,
 							source: 'import',
 							createdById: user.id,
@@ -473,7 +488,15 @@ export class AiPreferenceService {
 			} catch (cause) {
 				throw new SharedPreferenceApplyError(cause, outcomes, item.id);
 			}
-			const { id, scope, projectId, action: status } = item;
+			const { id, scope, projectId, action } = item;
+			const status = (
+				{
+					create: 'created',
+					update: 'updated',
+					delete: 'deleted',
+					skip: 'skipped',
+				} as const
+			)[action];
 			outcomes.push(
 				scope === 'project' ? { id, scope, projectId: projectId!, status } : { id, scope, status },
 			);
@@ -482,7 +505,7 @@ export class AiPreferenceService {
 	}
 
 	private async validateSharedChanges(plan: SharedPreferencePlan, ctx: OperationContext) {
-		if (plan.items.some((item) => item.action !== 'skip'))
+		if (plan.items.some((item) => item.action !== 'skip' && item.scope !== 'user'))
 			this.assertWritable({ userId: null, projectId: null });
 		for (const item of plan.items) {
 			if (item.previous) await this.aiPreferenceRepository.checkUnchanged(item.previous, ctx);
@@ -491,7 +514,7 @@ export class AiPreferenceService {
 		}
 		const groups = new Map<string, SharedPreferencePlan['items']>();
 		for (const item of plan.items) {
-			const key = item.scope === 'project' ? `project:${item.projectId}` : 'instance';
+			const key = item.scope === 'project' ? `project:${item.projectId}` : item.scope;
 			const group = groups.get(key) ?? [];
 			group.push(item);
 			groups.set(key, group);
@@ -1015,6 +1038,7 @@ function escapeTags(text: string): string {
 }
 
 function changeTarget(change: SharedPreferenceChange) {
+	if (change.scope === 'user') return { scope: 'user' as const, userId: change.userId! };
 	return change.scope === 'project'
 		? { scope: 'project' as const, projectId: change.projectId! }
 		: { scope: 'instance' as const };

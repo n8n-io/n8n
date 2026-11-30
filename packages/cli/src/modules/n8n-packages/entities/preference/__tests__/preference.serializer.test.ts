@@ -34,10 +34,10 @@ describe('PreferenceSerializer', () => {
 		});
 	});
 
-	it('refuses personal Preferences', () => {
-		expect(() =>
+	it('exports personal Preferences without the source user', () => {
+		expect(
 			serializer.serialize({ ...preference, userId: 'user-1', projectId: null, project: null }),
-		).toThrow('Personal Preferences cannot be exported.');
+		).toEqual({ id: preference.id, scope: 'user', content: preference.content });
 	});
 
 	it('refuses Preferences in personal projects', () => {
@@ -46,6 +46,6 @@ describe('PreferenceSerializer', () => {
 				...preference,
 				project: { id: 'project-1', name: 'Personal', type: 'personal', icon: null },
 			}),
-		).toThrow('Personal Preferences cannot be exported.');
+		).toThrow('Preferences in personal projects cannot be exported.');
 	});
 });
