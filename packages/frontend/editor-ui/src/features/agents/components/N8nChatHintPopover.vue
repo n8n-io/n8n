@@ -43,12 +43,13 @@ watch(
 );
 
 // The hint can open while its target is off screen, so scroll the target into view.
+// Watch the target too: a hint that is open at mount has no target until after setup.
 watch(
-	open,
-	(isOpen) => {
-		if (isOpen) unrefElement(target)?.scrollIntoView({ block: 'nearest' });
+	() => open.value && unrefElement(target),
+	(el) => {
+		if (el) el.scrollIntoView({ block: 'nearest' });
 	},
-	{ immediate: true, flush: 'post' },
+	{ flush: 'post' },
 );
 
 // Only "Got it" dismisses. The popover's `update:open` is not wired: it reports focus

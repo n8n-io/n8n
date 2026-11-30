@@ -1,6 +1,7 @@
 import { configure, fireEvent } from '@testing-library/vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
+import { nextTick } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 
@@ -87,6 +88,15 @@ describe('N8nChatHintPopover', () => {
 		expect(scrollIntoView).not.toHaveBeenCalled();
 
 		await rerender({ ...baseProps, active: true });
+
+		expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+		expect(scrollIntoView.mock.contexts[0]).toBe(getByTestId('target'));
+	});
+
+	it('scrolls the target into view when the hint is open at mount', async () => {
+		const { getByTestId } = renderComponent({ props: { ...baseProps, active: true } });
+
+		await nextTick();
 
 		expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
 		expect(scrollIntoView.mock.contexts[0]).toBe(getByTestId('target'));
