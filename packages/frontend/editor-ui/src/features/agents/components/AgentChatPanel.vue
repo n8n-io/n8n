@@ -182,6 +182,12 @@ const props = withDefaults(
 		 */
 		interactionExtensions?: readonly AgentsChatInteractionExtension[];
 		/**
+		 * When true, a message sent while a card waits for an answer cancels the
+		 * card and steers the run with the message. When false, the composer is
+		 * disabled until the user answers or skips the card. Stop stays available.
+		 */
+		steerOpenCards?: boolean;
+		/**
 		 * Disables the composer, for example when the host knows the server would
 		 * refuse the turn. Cards that wait for an answer stay usable. Host sends are
 		 * not blocked; use `beforeSend` to refuse them.
@@ -213,6 +219,7 @@ const props = withDefaults(
 		acceptedMimeTypes: undefined,
 		attachButtonIcon: 'paperclip',
 		interactionExtensions: () => [],
+		steerOpenCards: true,
 		disabled: false,
 	},
 );
@@ -1015,11 +1022,15 @@ const hasDraft = computed(
 );
 const isPreparingToSend = ref(false);
 /**
- * The composer takes no input while the host disables it, a send starts, or a
- * queued message moves back into it.
+ * The composer takes no input while the host disables it, a send starts, a
+ * queued message moves back into it, or an open card must be answered first.
  */
 const isComposerBlocked = computed(
-	() => props.disabled || isPreparingToSend.value || !!editingQueueId.value,
+	() =>
+		props.disabled ||
+		isPreparingToSend.value ||
+		!!editingQueueId.value ||
+		isWaitingOnOpenCard.value,
 );
 let disposed = false;
 let queuedExternalMessage: string | undefined;
@@ -1079,6 +1090,10 @@ const hasOpenApproval = computed(() => openInteractive.value?.toolName === APPRO
 const hasOpenWaitCard = computed(() => openInteractive.value?.toolName === WAIT_TOOL_NAME);
 const hasOpenInteractiveQuestion = computed(
 	() => hasOpenInteraction.value && !hasOpenApproval.value && !hasOpenWaitCard.value,
+);
+// The host does not let the composer steer an open card, so the user must answer or skip it.
+const isWaitingOnOpenCard = computed(
+	() => !props.steerOpenCards && hasOpenInteractiveQuestion.value,
 );
 
 /**
@@ -1180,7 +1195,8 @@ const hasInFlightToolCalls = computed(() =>
 );
 const showStop = computed(
 	() =>
-		!hasDraft.value &&
+		// A blocked composer cannot clear its draft, so the draft must not hide Stop.
+		(!hasDraft.value || isWaitingOnOpenCard.value) &&
 		!isLoadingHistory.value &&
 		(isStreaming.value ||
 			isCancelling.value ||
@@ -1190,6 +1206,10 @@ const showStop = computed(
 );
 
 const chatPlaceholder = computed(() => {
+	if (isWaitingOnOpenCard.value) {
+		return locale.baseText('agents.chat.input.placeholder.waitingOnCard');
+	}
+
 	if (hasOpenInteractiveQuestion.value) {
 		return locale.baseText('agents.chat.answerQuestionPlaceholder');
 	}
@@ -1456,6 +1476,8 @@ async function submitDraft(
 	}
 
 	if (hasOpenInteractiveQuestion.value) {
+		// A host send, such as a suggestion, stays in the composer as the user's draft.
+		if (isWaitingOnOpenCard.value) return 'busy';
 		if (!text) return 'rejected';
 		// Steering sends the text without the files or the client context.
 		emitMessageSending({ text, files: [] });
@@ -2063,7 +2085,7 @@ onBeforeUnmount(() => {
 						:show-attach="showAttach"
 						:show-attach-button="false"
 						:accepted-mime-types="acceptedMimeTypes"
-						:can-submit="!props.disabled && !isSubmissionBlocked && hasDraft"
+						:can-submit="!isComposerBlocked && !isSubmissionBlocked && hasDraft"
 						:disabled="isComposerBlocked"
 						data-testid="chat-input"
 						@submit="onSubmit"

@@ -150,6 +150,12 @@ describe('AssistantAgentPanelThread', () => {
 		expect(extensions.map((extension) => extension.key)).toContain('assistant_auto_approval');
 	});
 
+	it('keeps the composer from steering a card that waits for an answer', async () => {
+		await render();
+
+		expect(panelProps.current['steer-open-cards']).toBe(false);
+	});
+
 	it('passes the preview ref to the composer without reading its frames', async () => {
 		const placeholderPreview = ref<string | undefined>('Build');
 		const Host = defineComponent({
