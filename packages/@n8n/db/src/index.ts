@@ -20,6 +20,7 @@ export {
 	dbTxNowPlusMsLiteral,
 	dbClockNowLiteral,
 	dbClockNowPlusMsLiteral,
+	dbNowPlusColumnSecondsLiteral,
 	parseDbTime,
 } from './utils/dialect-time';
 export { toDialectQuery } from './utils/dialect-sql';

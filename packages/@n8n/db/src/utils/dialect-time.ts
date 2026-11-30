@@ -56,6 +56,13 @@ export function dbTxNowPlusMsLiteral(isPostgres: boolean, ms: number): string {
 	return `STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW', '${seconds < 0 ? '' : '+'}${seconds} seconds')`;
 }
 
+export function dbNowPlusColumnSecondsLiteral(isPostgres: boolean, columnExpr: string): string {
+	if (isPostgres) {
+		return `CURRENT_TIMESTAMP(3) + (${columnExpr} * interval '1 second')`;
+	}
+	return `STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW', '+' || ${columnExpr} || ' seconds')`;
+}
+
 /**
  * DB current time plus a millisecond offset, per dialect.
  * A negative `ms` gives an instant in the past.
