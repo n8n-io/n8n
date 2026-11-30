@@ -112,6 +112,7 @@ describe('trigger event key write path', () => {
 
 			const row = await dataSource().getRepository(ExecutionEntity).findOneBy({ id: executionId });
 
+			expect(row).not.toBeNull();
 			expect(row?.deduplicationKey ?? null).toBeNull();
 		});
 
