@@ -135,8 +135,12 @@ export function configurePool(credentials: IDataObject) {
 	return new mssql.ConnectionPool(config);
 }
 
-/** The driver code and the network errors behind a failed connect. A refused connection hides them in `originalError.cause`. */
-export function describeConnectionError(error: Error) {
+/**
+ * Return the driver code and the network causes of a failed connect, or `undefined`.
+ * A refused connection hides the causes in `originalError.cause`.
+ */
+export function describeConnectionError(error: unknown) {
+	if (!(error instanceof Error)) return undefined;
 	const code = 'code' in error && typeof error.code === 'string' ? `Error code: ${error.code}` : '';
 	const original =
 		'originalError' in error && error.originalError instanceof Error ? error.originalError : error;

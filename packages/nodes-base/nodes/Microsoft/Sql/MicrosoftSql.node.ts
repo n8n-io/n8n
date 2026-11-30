@@ -261,9 +261,12 @@ export class MicrosoftSql implements INodeType {
 					const pool = configurePool(credentials);
 					await pool.connect();
 				} catch (error) {
+					const description = describeConnectionError(error);
 					return {
 						status: 'Error',
-						message: error.message,
+						message: description
+							? `${error.message.replace(/\.$/, '')}. ${description}`
+							: error.message,
 					};
 				}
 				return {

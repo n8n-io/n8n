@@ -669,7 +669,23 @@ describe('MSSQL tests', () => {
 				'Error code: ESOCKET. Cause: getaddrinfo ENOTFOUND db.example',
 			],
 			['a timeout', driverError('ETIMEOUT'), 'Error code: ETIMEOUT'],
+			['a login failure', driverError('ELOGIN'), 'Error code: ELOGIN'],
+			[
+				// The pool's `error` event rejects with the tedious error, which has no `originalError`.
+				'an unwrapped tedious error',
+				Object.assign(
+					new Error('Connection lost - read ECONNRESET', { cause: new Error('read ECONNRESET') }),
+					{ code: 'ESOCKET' },
+				),
+				'Error code: ESOCKET. Cause: read ECONNRESET',
+			],
+			[
+				'a cause that is not an error',
+				driverError('ESOCKET', 'socket closed'),
+				'Error code: ESOCKET',
+			],
 			['an error without driver details', new Error('Connection failed'), undefined],
+			['a value that is not an error', 'Connection failed', undefined],
 		])('should describe %s', (_, error, expected) => {
 			expect(describeConnectionError(error)).toBe(expected);
 		});
