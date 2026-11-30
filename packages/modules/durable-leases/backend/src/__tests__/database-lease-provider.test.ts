@@ -185,8 +185,8 @@ describe('DatabaseLeaseProvider', () => {
 		kinds.takeSyncLock.mockResolvedValue(true);
 		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
-		leases.findDigests.mockResolvedValue([]);
-		leases.insertNew.mockResolvedValue();
+		leases.fetchStoredDigests.mockResolvedValue([]);
+		leases.insertMissing.mockResolvedValue();
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		const otherSource = mock<LeaseSource>();
 		provider.registerSource('test-kind', source);
@@ -198,7 +198,7 @@ describe('DatabaseLeaseProvider', () => {
 
 		expect(source.listDesired).toHaveBeenCalledWith(['a']);
 		expect(otherSource.listDesired).not.toHaveBeenCalled();
-		expect(leases.insertNew).toHaveBeenCalledWith(
+		expect(leases.insertMissing).toHaveBeenCalledWith(
 			'test-kind',
 			[expect.objectContaining({ key: 'a', data: { name: 'a' } })],
 			expect.anything(),
