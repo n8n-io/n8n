@@ -14,6 +14,12 @@ import { sleep } from '@n8n/utils/sleep';
 const PARALLEL_CLAIMS = 8;
 const TEST_TIMEOUT_MS = 20_000;
 
+type StructuredQuery = (
+	sql: string,
+	parameters?: unknown[],
+	structured?: boolean,
+) => Promise<{ records: unknown[] }>;
+
 const withTimeout = async <T>(promise: Promise<T>, label: string): Promise<T> => {
 	let timer: NodeJS.Timeout | undefined;
 	const timeout = new Promise<never>((_resolve, reject) => {
@@ -138,12 +144,16 @@ describe('TriggerEventKeyRepository concurrency', () => {
 				const createQueryRunner = driver.createQueryRunner.bind(driver);
 				vi.spyOn(driver, 'createQueryRunner').mockImplementation((mode) => {
 					const runner = createQueryRunner(mode);
-					const query = runner.query.bind(runner);
-					vi.spyOn(runner, 'query').mockImplementation(async (sql, parameters, structured) => {
+					const query = (runner.query as StructuredQuery).bind(runner);
+					vi.spyOn(runner, 'query').mockImplementation((async (
+						sql: string,
+						parameters?: unknown[],
+						structured?: boolean,
+					) => {
 						const result = await query(sql, parameters, structured);
 						if (/^\s*INSERT INTO/i.test(sql)) returned.push(result.records);
 						return result;
-					});
+					}) as typeof runner.query);
 					return runner;
 				});
 
