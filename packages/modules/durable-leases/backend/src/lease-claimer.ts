@@ -9,7 +9,7 @@ import type {
 	LeaseSessionRepository,
 	TransactionRunner,
 } from '@n8n/db';
-import type { Lease } from '@n8n/leases';
+import type { Lease, LeaseMetrics } from '@n8n/leases';
 
 import { backoffSeconds } from './claim-backoff';
 import type { LeaseTransaction } from './durable-lease.service';
@@ -46,6 +46,7 @@ export interface LeaseClaimerDeps {
 	clock: SessionClock;
 	hold: (lease: Lease<LeaseTransaction>) => Promise<void>;
 	logger: Logger;
+	metrics: LeaseMetrics;
 }
 
 export class LeaseClaimer implements LeaseSessionListener {
@@ -54,6 +55,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private readonly holdersInFlight = new Set<Promise<void>>();
 
 	private readonly keysWithUnfinishedHolders = new Set<string>();
+	private heldCount = 0;
 
 	private polling = false;
 
@@ -226,7 +228,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async claimRound(): Promise<boolean> {
-		const { kind, config, leases, kinds, sessions, txRunner, session } = this.deps;
+		const { kind, config, leases, kinds, sessions, txRunner, session, metrics } = this.deps;
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
 
@@ -259,9 +261,11 @@ export class LeaseClaimer implements LeaseSessionListener {
 			return rows.map((row, i) => ({ row, fencingToken: assignments[i].fencingToken }));
 		});
 
+		if (claimed.length > 0) metrics.recordClaims(kind, claimed.length);
 		// Holders start only after commit, and a session that has since been replaced no longer holds these rows.
 		if (this.stopped || session.currentSessionId !== sessionId) return false;
 		for (const { row, fencingToken } of claimed) this.startHolder(row, fencingToken, sessionId);
+		metrics.setLeasesHeld(kind, this.heldCount);
 		return claimed.length === config.claimBatch;
 	}
 
@@ -290,9 +294,11 @@ export class LeaseClaimer implements LeaseSessionListener {
 				return session.currentSessionId === leaseSessionId ? session.remainingMs : undefined;
 			},
 			fenceBound: this.deps.fenceBound,
+			onEnded: () => this.leaseEnded(),
 		});
 		this.heldLeasesByKey.set(lease.key, lease);
 		this.keysWithUnfinishedHolders.add(lease.key);
+		this.heldCount++;
 		track(this.holdersInFlight, this.runHolder(lease));
 	}
 
@@ -308,9 +314,15 @@ export class LeaseClaimer implements LeaseSessionListener {
 		} catch (error) {
 			logger.warn('Failed to release lease', { kind, key: lease.key, error });
 		}
+		lease.finish();
 		// Guards against a claim that returns a key whose holder has not finished.
 		if (this.heldLeasesByKey.get(lease.key) === lease) this.heldLeasesByKey.delete(lease.key);
 		// Remove the key only after the holder and its release settle, so this process never runs two holders for one key.
 		this.keysWithUnfinishedHolders.delete(lease.key);
+	}
+
+	private leaseEnded(): void {
+		this.heldCount--;
+		this.deps.metrics.setLeasesHeld(this.deps.kind, this.heldCount);
 	}
 }

@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { LeaseKindRepository, LeaseSessionRepository } from '@n8n/db';
 import { OperationalError } from '@n8n/errors';
+import type { LeaseMetrics } from '@n8n/leases';
 import { randomUUID } from 'node:crypto';
 
 import { settled, track } from './promises';
@@ -27,6 +28,7 @@ export interface LeaseSessionManagerDeps {
 	sessions: LeaseSessionRepository;
 	clock: SessionClock;
 	logger: Logger;
+	metrics: LeaseMetrics;
 }
 
 export interface LeaseSessionListener {
@@ -272,6 +274,7 @@ export class LeaseSessionManager {
 			if (this.currentId === id) {
 				this.moveDeadlines(sent);
 				this.notifySessionRenewed(id);
+				if (this.deps.metrics.recording) void this.reportLiveSessions(id);
 			} else {
 				this.deleteRow(id);
 			}
@@ -279,6 +282,17 @@ export class LeaseSessionManager {
 		}
 
 		if (this.currentId === id) this.lose('renewal found the lease session expired');
+	}
+
+	private async reportLiveSessions(id: string): Promise<void> {
+		const { kind, sessions, metrics, logger } = this.deps;
+		try {
+			const count = await sessions.countLive(kind, {});
+			if (this.stopped || this.currentId !== id) return;
+			metrics.setLiveSessions(kind, count);
+		} catch (error) {
+			logger.debug('Failed to count live lease sessions', { kind, sessionId: id, error });
+		}
 	}
 
 	private abandonStaleInsert(): void {
@@ -314,6 +328,7 @@ export class LeaseSessionManager {
 		if (id === undefined) return;
 		this.currentId = undefined;
 		this.warn('Lost lease session', { sessionId: id, reason });
+		this.deps.metrics.recordSessionLost(this.deps.kind);
 		this.deleteRow(id);
 		this.notifySessionLost(id);
 	}
