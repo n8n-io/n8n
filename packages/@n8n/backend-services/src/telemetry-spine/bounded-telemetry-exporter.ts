@@ -10,15 +10,18 @@ export type TelemetryExporterKind = 'otel' | 'insights' | 'langtracer' | 'meteri
 
 export interface BoundedTelemetryExporter {
 	readonly name: string;
-	readonly kind: TelemetryExporterKind;
+	readonly kind?: TelemetryExporterKind;
+	readonly tier?: 'best-effort' | 'metering';
 	/** Whether this exporter requires external diagnostics to be enabled. */
 	readonly requiresDiagnostics?: boolean;
-	exportBatch(events: ReadonlyArray<ExecutionEventEnvelope>): Promise<void>;
+	exportBatch(events: ReadonlyArray<ExecutionEventEnvelope>): Promise<void | number>;
 }
 
 export interface BoundedQueueConfig {
 	readonly maxQueuedEvents?: number;
 	readonly maxQueuedBytes?: number;
+	readonly maxEvents?: number;
+	readonly maxBytes?: number;
 	readonly maxBatchSize?: number;
 	readonly maxRetries?: number;
 	readonly exportTimeoutMs?: number;
@@ -36,7 +39,19 @@ const DEFAULT_MAX_QUEUED_EVENTS = 1_000;
 const DEFAULT_MAX_QUEUED_BYTES = 4 * 1024 * 1024; // 4 MiB
 const DEFAULT_MAX_BATCH_SIZE = 100;
 const DEFAULT_METERING_MAX_RETRIES = 3;
-const DEFAULT_EXPORT_TIMEOUT_MS = 30;
+const DEFAULT_EXPORT_TIMEOUT_MS = 5_000;
+
+function resolveCap(value: number | undefined, fallback: number): number {
+	if (value === undefined) return fallback;
+	if (!Number.isFinite(value) || value < 0) return 0;
+	return Math.floor(value);
+}
+
+function resolvePositiveSetting(value: number | undefined, fallback: number): number {
+	if (value === undefined) return fallback;
+	if (!Number.isFinite(value) || value <= 0) return fallback;
+	return Math.floor(value);
+}
 
 function estimateEnvelopeBytes(envelope: ExecutionEventEnvelope): number {
 	if (envelope.payload.kind === 'inline') {
@@ -85,6 +100,7 @@ interface QueuedEnvelope {
  */
 export class BoundedExporterQueue {
 	private readonly queue: QueuedEnvelope[] = [];
+	private readonly retryQueue: QueuedEnvelope[] = [];
 	private queuedBytes = 0;
 	private exportedEvents = 0;
 	private droppedEvents = 0;
@@ -100,16 +116,29 @@ export class BoundedExporterQueue {
 		readonly exporter: BoundedTelemetryExporter,
 		config: BoundedQueueConfig = {},
 	) {
-		this.maxQueuedEvents = config.maxQueuedEvents ?? DEFAULT_MAX_QUEUED_EVENTS;
-		this.maxQueuedBytes = config.maxQueuedBytes ?? DEFAULT_MAX_QUEUED_BYTES;
-		this.maxBatchSize = config.maxBatchSize ?? DEFAULT_MAX_BATCH_SIZE;
-		this.maxRetries =
-			config.maxRetries ?? (exporter.kind === 'metering' ? DEFAULT_METERING_MAX_RETRIES : 0);
-		this.exportTimeoutMs = config.exportTimeoutMs ?? DEFAULT_EXPORT_TIMEOUT_MS;
+		const isMetering = exporter.kind === 'metering' || exporter.tier === 'metering';
+		this.maxQueuedEvents = resolveCap(
+			config.maxQueuedEvents ?? config.maxEvents,
+			DEFAULT_MAX_QUEUED_EVENTS,
+		);
+		this.maxQueuedBytes = resolveCap(
+			config.maxQueuedBytes ?? config.maxBytes,
+			DEFAULT_MAX_QUEUED_BYTES,
+		);
+		this.maxBatchSize = resolvePositiveSetting(config.maxBatchSize, DEFAULT_MAX_BATCH_SIZE);
+		this.maxRetries = resolveCap(config.maxRetries, isMetering ? DEFAULT_METERING_MAX_RETRIES : 0);
+		this.exportTimeoutMs = resolvePositiveSetting(
+			config.exportTimeoutMs,
+			DEFAULT_EXPORT_TIMEOUT_MS,
+		);
+	}
+
+	private get pendingCount(): number {
+		return this.retryQueue.length + this.queue.length;
 	}
 
 	enqueue(envelope: ExecutionEventEnvelope): boolean {
-		if (this.queue.length >= this.maxQueuedEvents) {
+		if (this.pendingCount >= this.maxQueuedEvents) {
 			this.droppedEvents += 1;
 			return false;
 		}
@@ -125,15 +154,33 @@ export class BoundedExporterQueue {
 		return true;
 	}
 
-	async flushOnce(timeoutMs?: number): Promise<number> {
-		if (this.queue.length === 0) return 0;
+	private dequeueBatch(): QueuedEnvelope[] {
+		const slice: QueuedEnvelope[] = [];
+		while (slice.length < this.maxBatchSize && this.retryQueue.length > 0) {
+			const next = this.retryQueue.shift();
+			if (next) slice.push(next);
+		}
+		if (slice.length < this.maxBatchSize && this.queue.length > 0) {
+			const remaining = this.maxBatchSize - slice.length;
+			slice.push(...this.queue.splice(0, remaining));
+		}
+		return slice;
+	}
 
-		const slice = this.queue.splice(0, this.maxBatchSize);
+	async flushOnce(timeoutMs?: number): Promise<number> {
+		if (this.pendingCount === 0) return 0;
+
+		const slice = this.dequeueBatch();
+		if (slice.length === 0) return 0;
+
 		let sliceBytes = 0;
 		for (const item of slice) sliceBytes += item.bytes;
 		this.queuedBytes = Math.max(0, this.queuedBytes - sliceBytes);
 
-		const effectiveTimeoutMs = timeoutMs ?? this.exportTimeoutMs;
+		const effectiveTimeoutMs =
+			timeoutMs !== undefined && Number.isFinite(timeoutMs) && timeoutMs > 0
+				? timeoutMs
+				: this.exportTimeoutMs;
 
 		try {
 			await runWithTimeout(
@@ -148,12 +195,13 @@ export class BoundedExporterQueue {
 			if (this.maxRetries > 0) {
 				const retryable: QueuedEnvelope[] = [];
 				let retryBytes = 0;
+				const maxRetryEvents = Math.max(this.maxQueuedEvents, this.maxBatchSize);
 				for (const item of slice) {
 					const nextAttempts = item.attempts + 1;
 					if (
 						nextAttempts <= this.maxRetries &&
-						this.queue.length + retryable.length < this.maxQueuedEvents &&
-						this.queuedBytes + retryBytes + item.bytes <= this.maxQueuedBytes
+						this.retryQueue.length + retryable.length < maxRetryEvents &&
+						retryBytes + item.bytes <= this.maxQueuedBytes
 					) {
 						retryable.push({ ...item, attempts: nextAttempts });
 						retryBytes += item.bytes;
@@ -162,7 +210,7 @@ export class BoundedExporterQueue {
 					}
 				}
 				if (retryable.length > 0) {
-					this.queue.unshift(...retryable);
+					this.retryQueue.unshift(...retryable);
 					this.queuedBytes += retryBytes;
 				}
 			} else {
@@ -175,9 +223,15 @@ export class BoundedExporterQueue {
 
 	async flushAll(timeoutMs?: number): Promise<number> {
 		let totalExported = 0;
-		while (this.queue.length > 0) {
+		let consecutiveFailures = 0;
+		while (this.pendingCount > 0) {
 			const exported = await this.flushOnce(timeoutMs);
-			if (exported === 0) break;
+			if (exported === 0) {
+				consecutiveFailures += 1;
+				if (consecutiveFailures > this.maxRetries) break;
+				continue;
+			}
+			consecutiveFailures = 0;
 			totalExported += exported;
 		}
 		return totalExported;
@@ -185,12 +239,16 @@ export class BoundedExporterQueue {
 
 	getStats(): ExporterQueueStats {
 		return {
-			queuedEvents: this.queue.length,
+			queuedEvents: this.pendingCount,
 			queuedBytes: this.queuedBytes,
 			exportedEvents: this.exportedEvents,
 			droppedEvents: this.droppedEvents,
 			failedBatches: this.failedBatches,
 		};
+	}
+
+	stats(): ExporterQueueStats {
+		return this.getStats();
 	}
 }
 
