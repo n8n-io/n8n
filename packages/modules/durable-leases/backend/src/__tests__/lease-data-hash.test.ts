@@ -30,6 +30,12 @@ describe('leaseDataHash', () => {
 		);
 	});
 
+	it('gives a different hash for data with an own __proto__ key', () => {
+		const withProtoKey: Record<string, unknown> = JSON.parse('{"__proto__":{"x":1}}');
+
+		expect(leaseDataHash(withProtoKey)).not.toBe(leaseDataHash({}));
+	});
+
 	it('hashes a date like its ISO string', () => {
 		expect(leaseDataHash({ at: new Date('2026-01-01T00:00:00.000Z') })).toBe(
 			leaseDataHash({ at: '2026-01-01T00:00:00.000Z' }),
