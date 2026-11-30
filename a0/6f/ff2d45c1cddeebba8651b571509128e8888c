@@ -1,0 +1,26 @@
+.github/WORKFLOWS.md
+  h_52a137d26d774c 496,499,517,530,532-533,554-558
+.github/scripts/determine-version-info.mjs
+  h_52a137d26d774c 1,4-11,15-21,23-24,26,30-36
+.github/scripts/determine-version-info.test.mjs
+  h_52a137d26d774c 2-3,5-9,12-13,16-17,20-29,31-32,35,37-41
+.github/workflows/release-create-pr.yml
+  h_52a137d26d774c 1-2,41-51,55,117,154-155
+.github/workflows/release-publish-post-release.yml
+  h_52a137d26d774c 18-43,51
+.github/workflows/release-publish.yml
+  h_52a137d26d774c 8,11,16,26,37,39-45,79,88,90,94,102,121,124-125,133,146-147,152,182
+.github/workflows/release-push-to-channel.yml
+  h_52a137d26d774c 46,49-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a06fff2d45c1cddeebba8651b571509128e8888c",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

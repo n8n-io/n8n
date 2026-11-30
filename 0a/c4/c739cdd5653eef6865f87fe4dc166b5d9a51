@@ -1,0 +1,19 @@
+packages/cli/src/execution-lifecycle/__tests__/execution-lifecycle-hooks.test.ts
+  s_319860e13bb07f::t_64843c6c39526c 2090-2095
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "0ac4c739cdd5653eef6865f87fe4dc166b5d9a51",
+  "prompts": {},
+  "sessions": {
+    "s_319860e13bb07f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8758aa73-d1af-4856-b560-49744553dbdd",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
