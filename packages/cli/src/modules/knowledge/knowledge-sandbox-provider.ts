@@ -53,8 +53,9 @@ export interface KnowledgeSandboxProvider {
 	/**
 	 * Makes these consumers match their knowledge after a change made in this
 	 * module, such as the delete of a collection they used: each drops its cached
-	 * runtime, on every main, and loses its knowledge sandbox when it has no file
-	 * left to mirror. Best effort; never throws.
+	 * runtime, on every main, before the call resolves, and loses its knowledge
+	 * sandbox when it has no file left to mirror, in the background. Best effort;
+	 * never throws.
 	 */
 	refreshAgents(agentIds: string[]): Promise<void>;
 }

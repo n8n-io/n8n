@@ -574,8 +574,10 @@ describe('knowledge collection routes', () => {
 			);
 			// The agents that used the collection are read before the cascade removes their links.
 			expect(refreshAgents).toHaveBeenCalledExactlyOnceWith([agent.id]);
-			// The agent has no file left to mirror, so its knowledge sandbox goes too.
-			expect(destroyKnowledgeSandbox).toHaveBeenCalledExactlyOnceWith(project.id, agent.id);
+			// The agent has no file left to mirror, so its knowledge sandbox goes too, after the response.
+			await vi.waitFor(() =>
+				expect(destroyKnowledgeSandbox).toHaveBeenCalledExactlyOnceWith(project.id, agent.id),
+			);
 		});
 
 		it('answers 200 and deletes nothing for a collection of another project and for a missing one', async () => {

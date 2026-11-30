@@ -61,28 +61,33 @@ export class AgentKnowledgeSandboxProvider implements KnowledgeSandboxProvider {
 	}
 
 	/**
-	 * The runtime clear comes first: it cannot fail, and it reaches the other
-	 * mains through its own broadcast. The sandbox check follows for each agent
-	 * that still exists. The change in the knowledge module has committed by
-	 * now, so a failure of the check is logged, not thrown.
+	 * The runtime clear runs in the request: it cannot fail, and it reaches the
+	 * other mains through its own broadcast. The sandbox checks run in the
+	 * background, one agent after another: a collection can be on many agents,
+	 * and each agent left without a file to mirror costs remote calls. The
+	 * change in the knowledge module has committed by now, so a failed check is
+	 * logged, not thrown.
 	 */
 	async refreshAgents(agentIds: string[]): Promise<void> {
 		for (const agentId of agentIds) {
 			this.runtimeCacheService.clearRuntimes(agentId);
 		}
 
-		try {
-			for (const agent of await this.agentRepository.findProjectIdsByIds(agentIds)) {
-				await this.knowledgeRetrievalService.destroySandboxWithoutFiles({
-					kind: 'agent',
-					projectId: agent.projectId,
-					agentId: agent.id,
-				});
-			}
-		} catch (error) {
+		void this.destroySandboxesWithoutFiles(agentIds).catch((error: unknown) => {
 			this.logger.warn('Failed to check the knowledge sandboxes of refreshed agents', {
 				agentIds,
 				error: ensureError(error).message,
+			});
+		});
+	}
+
+	/** For each agent that still exists. One at a time, so a large collection does not flood the provider. */
+	private async destroySandboxesWithoutFiles(agentIds: string[]): Promise<void> {
+		for (const agent of await this.agentRepository.findProjectIdsByIds(agentIds)) {
+			await this.knowledgeRetrievalService.destroySandboxWithoutFiles({
+				kind: 'agent',
+				projectId: agent.projectId,
+				agentId: agent.id,
 			});
 		}
 	}
