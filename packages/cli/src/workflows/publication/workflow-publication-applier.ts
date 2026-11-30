@@ -259,10 +259,10 @@ export class WorkflowPublicationApplier {
 		// No trigger changed: advance the published version and finish. Unchanged
 		// triggers keep running and re-read the new version on their next fire.
 		if (toAdd.size === 0 && toRemove.size === 0) {
-			await this.advancePublishedVersion(record);
 			if (leasedSetChanged) {
 				await this.workflowTriggerActivator.updateTriggerCount(workflow, newVersion);
 			}
+			await this.advancePublishedVersion(record);
 			return {
 				type: 'completed',
 				triggerStatuses: this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {
