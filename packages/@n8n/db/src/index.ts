@@ -17,6 +17,7 @@ export { generateNanoId } from '@n8n/utils/generate-nano-id';
 export { chunkIds } from './utils/chunk-ids';
 export {
 	dbNowLiteral,
+	dbNowPlusColumnSecondsLiteral,
 	dbNowPlusMsLiteral,
 	parseDbTime,
 } from './utils/dialect-time';
