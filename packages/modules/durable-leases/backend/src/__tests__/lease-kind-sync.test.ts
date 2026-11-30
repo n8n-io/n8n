@@ -566,6 +566,20 @@ describe('LeaseKindSync', () => {
 			]);
 		});
 
+		it('rejects with an operational error naming the kind when the source cursor does not advance', async () => {
+			source.pageDesired.mockResolvedValue({ specs: [spec('a')], nextCursor: 'c1' });
+
+			const outcome = runSyncAll();
+
+			await expect(outcome).rejects.toThrow(OperationalError);
+			await expect(outcome).rejects.toThrow(KIND);
+			expect(source.pageDesired.mock.calls).toEqual([
+				[undefined, PAGE],
+				['c1', PAGE],
+			]);
+			expect(leases.findKeysAfter).not.toHaveBeenCalled();
+		});
+
 		it('takes and releases the lock once for each page', async () => {
 			source.pageDesired
 				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
