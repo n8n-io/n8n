@@ -25,7 +25,7 @@ import type {
 	LifecycleEventSubscription,
 } from '../../lifecycle-events';
 import {
-	createInMemoryWorkQueues,
+	createInMemoryWorkQueueFactory,
 	InMemoryWorkQueue,
 	type OrchestrationMessage,
 } from '../../queue';
@@ -133,7 +133,8 @@ describe('step execution (integration)', () => {
 			identityVerifier: new SharedSecretIdentityVerifier(secret),
 			responseSender: noopExecutionResponseSender,
 			waitSweepIntervalMs,
-			queues: createInMemoryWorkQueues({ concurrency }),
+			workQueueFactory: createInMemoryWorkQueueFactory(),
+			concurrency,
 			// The spies below sit on the wrappers, so a handler that bypasses them never resolves the run.
 			instrumentation: {
 				wrapStores: (stores) => ({

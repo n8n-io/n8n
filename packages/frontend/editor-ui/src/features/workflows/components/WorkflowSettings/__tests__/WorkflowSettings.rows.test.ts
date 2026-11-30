@@ -165,7 +165,7 @@ describe('WorkflowSettings rows', () => {
 			const rendered = await renderSettings();
 
 			expect((await getOptionLabels(rendered.getByTestId('workflow-settings-timezone')))[0]).toBe(
-				'Default - Default Timezone not valid',
+				'Default - Default timezone not valid',
 			);
 		});
 
@@ -272,7 +272,7 @@ describe('WorkflowSettings rows', () => {
 				binaryMode: 'combined',
 			});
 			expect(toast.showMessage).toHaveBeenCalledWith(
-				expect.objectContaining({ title: 'Execution Logic changed', type: 'warning' }),
+				expect.objectContaining({ title: 'Execution logic changed', type: 'warning' }),
 			);
 		});
 

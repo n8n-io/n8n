@@ -201,13 +201,33 @@ the base branch, as before.
 
 `ci-filter` tests the whole PR when one of these is true:
 
-- The event is not a push to an open PR (`opened`, `reopened`, merge queue).
-- No earlier PR commit passed CI.
+- The event is not a push to an open PR (`opened`, `reopened`, `ready_for_review`, merge queue).
+- No earlier PR commit passed CI (for a ready PR, runs created before the latest `ready_for_review` event are ignored because draft runs skip E2E).
 - The earlier commit is not an ancestor of the head (force push or rebase).
 - The new commits include a merge, for example from master.
 - The merge base changed, for example because the PR now targets another branch.
 - The PR has the `force-full-ci` label. The script reads the label from the
   API, so a "Re-run all jobs" after you add the label tests the whole PR.
+
+### Draft PRs and stacked PRs
+
+`ci-pull-requests.yml` scopes work on draft PRs to keep fast feedback without
+flooding runners on WIP stacks:
+
+- **Upper-stack drafts** (`draft == true` and `base.ref` is not `master`, `3.x`,
+  `1.x`, `2.x`, `release/*`, `release-candidate/*`, or `bundle/*`): all jobs in
+  `ci-pull-requests.yml` (including `Required Checks`) are skipped. Add the
+  `run-ci` label to opt in while still in draft. CI runs automatically once the
+  PR retargets `master` or moves to ready for review.
+- **All other drafts** (standalone drafts and bottom-of-stack drafts targeting
+  trunk or a release branch): build, format, lint, typecheck, unit, packaging,
+  and DB tests still run, but `prepare-docker`, `e2e`, `e2e-engine`, and
+  `e2e-performance` are skipped unless overridden by `force-e2e`,
+  `force-engine-e2e`, or `run-perf-tests`.
+- **Ready for review:** marking a PR ready fires `ready_for_review`, which runs
+  the full PR diff (including E2E). `find-last-green-commit.mjs` ignores
+  draft-era runs on ready PRs so subsequent pushes never skip E2E for earlier
+  commits.
 
 **Why:** a small fix, such as one line in a test, ran all E2E shards and DB
 legs again because an earlier commit had changed runtime code. The earlier
@@ -292,8 +312,9 @@ survive. The run is skipped when `latest` already matches the lockfile; a
 | Event                              | Workflow                               | Effect |
 |------------------------------------|----------------------------------------|--------|
 | PR dequeued (not merged or manual) | `util-notify-merge-queue-removal.yml`  | Writes one PR comment with the reason. Later removals update the same comment. |
+| Merge group destroyed (`invalidated` or `dequeued`) | `util-cancel-destroyed-merge-group.yml` | Cancels queued and in-progress `merge_group` runs on the destroyed head SHA via `cancel-destroyed-merge-group.mjs`. |
 
-This workflow uses `pull_request`, because GitHub does not start a
+`util-notify-merge-queue-removal.yml` uses `pull_request`, because GitHub does not start a
 `pull_request_target` run for the `dequeued` type. On PRs from external
 contributors and bots, a run waits for approval. On fork PRs, the token is
 read-only, so the comment step fails. The `concurrency` group keeps at most one
@@ -954,6 +975,7 @@ Scripts in `.github/scripts/`:
 | `quality/check-cubic-config.mjs` | Validate `cubic.yaml` against the vendored cubic schema; enforce its silent agent/character limits. `--refresh` re-pulls the schema | `test-workflow-scripts-reusable.yml`, `util-refresh-cubic-schema.yml` |
 | `glob.mjs`              | Builtin-only glob matcher for changed-file paths (`**`, `*`, dot segments) | `quality/check-pr-size.mjs` |
 | `probe-registry.mjs`    | Registry path throughput probe (temporary) | `util-probe-registry.yml` |
+| `cancel-destroyed-merge-group.mjs` | Cancel active `merge_group` runs when GitHub invalidates or dequeues a merge group | `util-cancel-destroyed-merge-group.yml` |
 
 ### Preview Scripts
 
