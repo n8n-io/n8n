@@ -16,6 +16,7 @@ import type { SessionClock } from '../lease-session-manager';
 
 describe('LeaseClaimer', () => {
 	const POLL_MS = 2000;
+	const JITTER_RATIO = 0.25;
 	const BATCH = 2;
 	const txCtx = { trx: 'transaction' } as unknown as OperationContext;
 
@@ -43,12 +44,16 @@ describe('LeaseClaimer', () => {
 
 	const heldLeases = () => hold.mock.calls.map(([lease]) => lease);
 
-	const build = (fenceBound: FenceBound = { type: 'none' }) =>
+	const build = ({
+		fenceBound = { type: 'none' },
+		claimPollJitterRatio = JITTER_RATIO,
+	}: { fenceBound?: FenceBound; claimPollJitterRatio?: number } = {}) =>
 		new LeaseClaimer({
 			kind: 'test-kind',
 			maxFailedStarts: 5,
 			config: {
 				claimPollMs: POLL_MS,
+				claimPollJitterRatio,
 				claimBatch: BATCH,
 				backoffBaseSeconds: 5,
 				backoffMaxSeconds: 300,
@@ -157,8 +162,8 @@ describe('LeaseClaimer', () => {
 		});
 
 		it.each([
-			{ random: 0, delayMs: POLL_MS * 0.8 },
-			{ random: 1, delayMs: POLL_MS * 1.2 },
+			{ random: 0, delayMs: POLL_MS * (1 - JITTER_RATIO) },
+			{ random: 1, delayMs: POLL_MS * (1 + JITTER_RATIO) },
 		])(
 			'polls after $delayMs ms when the jitter source returns $random',
 			async ({ random, delayMs }) => {
@@ -176,6 +181,19 @@ describe('LeaseClaimer', () => {
 				expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledTimes(2);
 			},
 		);
+
+		it('polls after exactly the poll interval when the jitter ratio is 0', async () => {
+			vi.spyOn(Math, 'random').mockReturnValue(1);
+			claimer = build({ claimPollJitterRatio: 0 });
+			session.currentSessionId = 'session-1';
+			claimer.onSessionStarted('session-1');
+
+			await vi.advanceTimersByTimeAsync(POLL_MS - 1);
+			expect(leases.hasClaimableWithoutLocking).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	describe('claim round', () => {
@@ -344,7 +362,7 @@ describe('LeaseClaimer', () => {
 			leases.limitFencedTransaction.mockResolvedValue();
 			leases.lockIfHeld.mockResolvedValue(true);
 			await claimer.stop();
-			claimer = build({ type: 'session-remaining' });
+			claimer = build({ fenceBound: { type: 'session-remaining' } });
 			session.remainingMs = 4000;
 
 			await startAndPoll();
