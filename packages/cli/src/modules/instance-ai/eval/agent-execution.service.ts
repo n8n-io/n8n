@@ -317,6 +317,13 @@ export class EvalAgentExecutionService {
 		}
 		if (options.thread)
 			return await this.executeGuardedThreadTurn(agentId, user, options, options.thread);
+		// Only a thread turn passes persistence, so a single-shot run would keep
+		// the memory config without using it.
+		if (options.agentRun?.keepMemory) {
+			return this.errorResult(
+				'agentRun.keepMemory needs a thread: send the run as a one-turn thread so memory is used',
+			);
+		}
 
 		const world = await this.createWorld(agentId, user, options, caseInput);
 		if ('error' in world) return world.error;

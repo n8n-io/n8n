@@ -14,6 +14,9 @@ import type {
 /**
  * `keepMemory` (AGENT-1666): the run keeps the Agent's memory config, and its
  * worker models and embeddings run for real. Otherwise memory is stripped.
+ * Delegated sub-agent configs are pruned without it on purpose: the eval
+ * waits for and reads only the evaluated Agent's memory, so a sub-agent's
+ * memory would run ungraded and unsettled.
  */
 export function pruneConfigForEval(
 	original: AgentJsonConfig,

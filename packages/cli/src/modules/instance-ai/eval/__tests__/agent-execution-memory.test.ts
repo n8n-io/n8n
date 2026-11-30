@@ -142,6 +142,19 @@ describe('EvalAgentExecutionService with memory (AGENT-1666)', () => {
 			keepMemory: true,
 			configOverrides: { memory: { episodicMemory: { topK: 3 } } },
 		};
+		// `prepare` applies the overrides; the run reports the config it prepared.
+		const overridden = {
+			...memory,
+			episodicMemory: { enabled: true, credential: 'cred-embed', topK: 3 },
+		} as AgentJsonConfig['memory'];
+		agentEvaluation.prepare.mockResolvedValue({
+			preparation: {
+				config: { ...config, memory: overridden },
+				tools: [],
+				skippedFeatures: [],
+				buildRuntime,
+			},
+		});
 
 		const result = await buildService().executeWithLlmMock('agent-1', user, {
 			...turn(THREAD_A, 'user-a'),
@@ -149,7 +162,7 @@ describe('EvalAgentExecutionService with memory (AGENT-1666)', () => {
 		});
 
 		expect(agentEvaluation.prepare).toHaveBeenCalledWith(user, 'proj-1', 'agent-1', agentRun);
-		expect(result.memoryConfig).toEqual(memory);
+		expect(result.memoryConfig).toMatchObject({ episodicMemory: { topK: 3 } });
 	});
 
 	it('reports no memory config when the prepared Agent has memory off', async () => {
@@ -417,16 +430,15 @@ describe('EvalAgentExecutionService with memory (AGENT-1666)', () => {
 		expect(result.success).toBe(true);
 	});
 
-	it('reports no memory config on a single-shot run, which has no thread memory', async () => {
-		generate.mockResolvedValueOnce(reply('Hi.'));
-
+	it('refuses keepMemory on a single-shot run: only a thread turn uses memory', async () => {
 		const result = await buildService().executeWithLlmMock('agent-1', user, {
 			projectId: 'proj-1',
 			agentRun: { keepMemory: true },
 		});
 
-		expect(result.memoryConfig).toBeUndefined();
-		expect(generate.mock.calls[0][1]).not.toHaveProperty('persistence');
+		expect(result.success).toBe(false);
+		expect(result.errors.join(' ')).toContain('keepMemory');
+		expect(generate).not.toHaveBeenCalled();
 	});
 
 	it('names the failed and skipped memory tasks of the turn in "memory not settled"', async () => {
