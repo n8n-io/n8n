@@ -552,6 +552,8 @@ describe('EngineLifecycleEventPushRelay', () => {
 				type: 'execution:started',
 				executionId: 'exec-manual-redacted',
 				workflowId: 'wf-1',
+				mode: 'manual',
+				hostMode: 'manual',
 				at: '2026-08-25T10:00:00.000Z',
 			},
 			{
