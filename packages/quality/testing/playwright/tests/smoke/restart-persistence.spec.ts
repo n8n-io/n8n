@@ -1,3 +1,4 @@
+import { CREDENTIAL_BLANKING_VALUE } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
 
 import { expect, test } from './fixtures';
@@ -21,6 +22,7 @@ test.describe(
 			'seeds workflow, credential, and execution before restart',
 			{ tag: '@smoke:pre-restart' },
 			async ({ n8n, smokeClient, smokeUi }) => {
+				smokeClient.clearRestartState();
 				await smokeClient.cleanupPreviousRestartArtifacts();
 
 				const marker = nanoid(8);
@@ -75,6 +77,7 @@ test.describe(
 						workflowId: createdWorkflowId,
 						credentialId: createdCredentialId,
 					});
+					smokeClient.clearRestartState();
 					throw error;
 				}
 			},
@@ -136,8 +139,10 @@ test.describe(
 						persistedCredential.data?.name,
 						'Expected seeded credential data to decrypt with the marker-scoped header name after restart',
 					).toBe(restartCredentialHeaderName(state.marker));
-					expect(persistedCredential.data?.value).toEqual(expect.any(String));
-					expect(persistedCredential.data?.value).not.toBe('');
+					expect(
+						persistedCredential.data?.value,
+						'Expected seeded credential secret value to remain stored (redacted with blanking sentinel, not empty)',
+					).toBe(CREDENTIAL_BLANKING_VALUE);
 
 					await n8n.navigate.toCredentials();
 					await n8n.credentials.search(state.credentialName);

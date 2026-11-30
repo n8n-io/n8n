@@ -807,7 +807,7 @@ export class SmokeClient {
 		const seededWorkflow = matchingWorkflows[0];
 		if (!seededWorkflow) {
 			throw new Error(
-				`No pre-restart state found at "${this.config.stateFile}" and no workflow starting with "${RESTART_WORKFLOW_PREFIX}" exists on ${this.baseUrl}. Run --grep @smoke:pre-restart first.`,
+				`No pre-restart state found at "${this.config.stateFile}" and no workflow starting with "${RESTART_WORKFLOW_PREFIX}" exists on ${this.baseUrl}. Run with SMOKE_PHASE=pre-restart first.`,
 			);
 		}
 

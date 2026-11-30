@@ -7,22 +7,17 @@ test.describe(
 	},
 	() => {
 		test('signs in (or bootstraps owner) in browser and loads the workflow editor', async ({
-			browser,
+			page,
 			smokeUi,
 		}, testInfo) => {
-			const session = await smokeUi.bootstrapOrSignInInBrowser(browser, testInfo);
-			try {
-				const { n8n } = session;
+			const n8n = await smokeUi.bootstrapOrSignInInBrowser(page, testInfo);
 
-				await n8n.start.fromHome();
-				await expect(n8n.page).toHaveURL(/\/home\/workflows/);
+			await n8n.start.fromHome();
+			await expect(n8n.page).toHaveURL(/\/home\/workflows/);
 
-				await n8n.start.fromBlankCanvas();
-				await expect(n8n.canvas.canvasPane()).toBeVisible();
-				await expect(n8n.notifications.getErrorNotifications()).toHaveCount(0);
-			} finally {
-				await session.dispose();
-			}
+			await n8n.start.fromBlankCanvas();
+			await expect(n8n.canvas.canvasPane()).toBeVisible();
+			await expect(n8n.notifications.getErrorNotifications()).toHaveCount(0);
 		});
 	},
 );

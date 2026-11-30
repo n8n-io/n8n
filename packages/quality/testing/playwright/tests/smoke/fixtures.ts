@@ -1,5 +1,5 @@
 import { isRecord } from '@n8n/utils/is-record';
-import type { Browser, Page, TestInfo } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 
 import {
 	extractNodeJsonItems,
@@ -31,13 +31,10 @@ export interface HttpIntegrationTarget {
 
 export interface SmokeUiHelpers {
 	/**
-	 * Opens an unauthenticated browser context and completes either the owner
-	 * setup form (fresh instance) or the sign-in form (existing instance) in the UI.
+	 * Completes either the owner setup form (fresh instance) or the sign-in form
+	 * (existing instance) in the UI using the provided unauthenticated page.
 	 */
-	bootstrapOrSignInInBrowser(
-		browser: Browser,
-		testInfo: TestInfo,
-	): Promise<{ n8n: n8nPage; dispose: () => Promise<void> }>;
+	bootstrapOrSignInInBrowser(page: Page, testInfo: TestInfo): Promise<n8nPage>;
 
 	/**
 	 * Clicks Execute workflow in the editor, waits for the run POST response,
@@ -85,7 +82,9 @@ export interface SmokeUiHelpers {
 
 	/**
 	 * Verifies n8n Assistant when `SMOKE_ASSISTANT_ENABLED=true` and AI
-	 * credentials are configured; skips cleanly with an explicit annotation otherwise.
+	 * credentials are configured. Skips with an explicit annotation when
+	 * `SMOKE_ASSISTANT_ENABLED` is not `true` or AI credentials are absent,
+	 * and fails if `SMOKE_ASSISTANT_ENABLED=true` while no Assistant is enabled.
 	 */
 	verifyAssistantOrSkip(n8n: n8nPage, testInfo: TestInfo): Promise<void>;
 }
@@ -168,63 +167,47 @@ function extractEchoedHeaderValue(
 
 function createSmokeUiHelpers(config: SmokeConfig, client: SmokeClient): SmokeUiHelpers {
 	return {
-		async bootstrapOrSignInInBrowser(browser: Browser, testInfo: TestInfo) {
+		async bootstrapOrSignInInBrowser(page: Page, testInfo: TestInfo) {
 			await client.waitForReady();
 			const needsSetup = await client.needsOwnerSetup();
-
-			const context = await browser.newContext({
-				baseURL: config.baseUrl,
-				ignoreHTTPSErrors: true,
-			});
-			const page = await context.newPage();
 			const n8n = createN8nFacade(page);
 
-			try {
-				if (needsSetup) {
-					await page.goto('/setup');
-					const setupForm = page.getByTestId('setup-form');
-					await expect(setupForm).toBeVisible({ timeout: 30_000 });
+			if (needsSetup) {
+				await page.goto('/setup');
+				const setupForm = page.getByTestId('setup-form');
+				await expect(setupForm).toBeVisible({ timeout: 30_000 });
 
-					await setupForm
-						.locator('input[type="email"], input[name="email"]')
-						.first()
-						.fill(config.ownerEmail);
-					await setupForm.locator('input[name="firstName"]').fill(config.ownerFirstName);
-					await setupForm.locator('input[name="lastName"]').fill(config.ownerLastName);
-					await setupForm
-						.locator('input[type="password"], input[name="password"]')
-						.first()
-						.fill(config.ownerPassword);
+				await setupForm
+					.locator('input[type="email"], input[name="email"]')
+					.first()
+					.fill(config.ownerEmail);
+				await setupForm.locator('input[name="firstName"]').fill(config.ownerFirstName);
+				await setupForm.locator('input[name="lastName"]').fill(config.ownerLastName);
+				await setupForm
+					.locator('input[type="password"], input[name="password"]')
+					.first()
+					.fill(config.ownerPassword);
 
-					const setupResponse = page.waitForResponse(
-						(res) => res.url().includes('/rest/owner/setup') && res.request().method() === 'POST',
-						{ timeout: 30_000 },
-					);
-					await setupForm.getByTestId('form-submit-button').click();
-					const res = await setupResponse;
-					expect(res.ok(), `Owner setup failed with HTTP ${res.status()}`).toBe(true);
+				const setupResponse = page.waitForResponse(
+					(res) => res.url().includes('/rest/owner/setup') && res.request().method() === 'POST',
+					{ timeout: 30_000 },
+				);
+				await setupForm.getByTestId('form-submit-button').click();
+				const res = await setupResponse;
+				expect(res.ok(), `Owner setup failed with HTTP ${res.status()}`).toBe(true);
 
-					await page.waitForURL((url) => !url.pathname.endsWith('/setup'), { timeout: 30_000 });
-					const { version } = await client.ensureOwnerAndSignIn();
-					testInfo.annotations.push({ type: 'n8n-version', description: version });
-					await dismissPersonalizationModalIfVisible(page);
-				} else {
-					await n8n.signIn.loginWithEmailAndPassword(config.ownerEmail, config.ownerPassword);
-					await page.waitForURL((url) => !url.pathname.endsWith('/signin'), { timeout: 30_000 });
-					const { version } = await client.ensureOwnerAndSignIn();
-					testInfo.annotations.push({ type: 'n8n-version', description: version });
-				}
-			} catch (error) {
-				await context.close();
-				throw error;
+				await page.waitForURL((url) => !url.pathname.endsWith('/setup'), { timeout: 30_000 });
+				const { version } = await client.ensureOwnerAndSignIn();
+				testInfo.annotations.push({ type: 'n8n-version', description: version });
+				await dismissPersonalizationModalIfVisible(page);
+			} else {
+				await n8n.signIn.loginWithEmailAndPassword(config.ownerEmail, config.ownerPassword);
+				await page.waitForURL((url) => !url.pathname.endsWith('/signin'), { timeout: 30_000 });
+				const { version } = await client.ensureOwnerAndSignIn();
+				testInfo.annotations.push({ type: 'n8n-version', description: version });
 			}
 
-			return {
-				n8n,
-				dispose: async () => {
-					await context.close();
-				},
-			};
+			return n8n;
 		},
 
 		async executeWorkflowOnCanvas(n8n: n8nPage) {
@@ -416,9 +399,11 @@ function createSmokeUiHelpers(config: SmokeConfig, client: SmokeClient): SmokeUi
 				await expect(n8n.aiAssistant.getChatInput()).toBeVisible({ timeout: 15_000 });
 				await n8n.aiAssistant.sendMessage('Reply with the single word: pong');
 				await n8n.aiAssistant.waitForStreamingComplete({ timeout: 60_000 });
+				await expect(
+					n8n.aiAssistant.getAskAssistantSidebar().getByTestId('error-retry-button'),
+				).toHaveCount(0);
 				const assistantMessage = n8n.aiAssistant.getChatMessagesAssistant().last();
 				await expect(assistantMessage).toBeVisible();
-				await expect(assistantMessage.locator('.n8n-callout')).toHaveCount(0);
 				await expect(assistantMessage).toContainText(/pong/i);
 				return;
 			}
@@ -466,25 +451,15 @@ export const test = base.extend<SmokeTestFixtures, SmokeWorkerFixtures>({
 		{ auto: true },
 	],
 
-	n8n: async ({ browser, smokeConfig, smokeSession }, use, testInfo) => {
+	n8n: async ({ page, smokeSession }, use, testInfo) => {
 		testInfo.annotations.push({ type: 'n8n-version', description: smokeSession.version });
-		const context = await browser.newContext({
-			baseURL: smokeConfig.baseUrl,
-			storageState: smokeSession.storageState,
-			ignoreHTTPSErrors: true,
-		});
-		const page = await context.newPage();
+		await page.context().setStorageState(smokeSession.storageState);
 		await page.addInitScript(() => {
 			sessionStorage.setItem('N8N_DEBOUNCE_MULTIPLIER', '1');
 			localStorage.setItem('N8N_AGENTS_N8N_CHAT_HINT_NEW_CHAT_SIDEBAR_DISMISSED', 'true');
 			localStorage.setItem('N8N_AGENTS_N8N_CHAT_HINT_CHANNEL_CHIP_DISMISSED', 'true');
 		});
-		const n8n = createN8nFacade(page);
-		try {
-			await use(n8n);
-		} finally {
-			await context.close();
-		}
+		await use(createN8nFacade(page));
 	},
 
 	smokeUi: async ({ smokeConfig, smokeClient }, use) => {

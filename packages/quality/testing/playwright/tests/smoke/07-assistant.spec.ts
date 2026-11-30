@@ -6,7 +6,7 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Developer Platform' }],
 	},
 	() => {
-		test('verifies n8n Assistant panel and response when enabled, or skips cleanly', async ({
+		test('verifies n8n Assistant when SMOKE_ASSISTANT_ENABLED=true, or skips when unset or AI credentials are absent', async ({
 			n8n,
 			smokeUi,
 		}, testInfo) => {
