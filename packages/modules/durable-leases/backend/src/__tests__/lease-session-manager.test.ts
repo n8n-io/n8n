@@ -981,7 +981,7 @@ describe('LeaseSessionManager', () => {
 			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
 		});
 
-		it('sets no gauge when a renewal fails with a database error', async () => {
+		it('sets the gauge only after the renewal that succeeds when a renewal fails with a database error', async () => {
 			sessions.renewLive.mockRejectedValueOnce(new Error('database unavailable'));
 			await session.start();
 
@@ -992,7 +992,7 @@ describe('LeaseSessionManager', () => {
 			expect(metrics.setLiveSessions).toHaveBeenCalledTimes(1);
 		});
 
-		it('sets no gauge when a renewal finds the session expired', async () => {
+		it('sets the gauge only after the renewal that succeeds when a later renewal finds the session expired', async () => {
 			sessions.renewLive.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 			await session.start();
 
@@ -1077,7 +1077,10 @@ describe('LeaseSessionManager', () => {
 
 			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
 
-			expect(logger.debug).toHaveBeenCalled();
+			expect(logger.debug).toHaveBeenCalledWith(
+				'Failed to count live lease sessions',
+				expect.objectContaining({ kind: 'test-kind' }),
+			);
 			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
 
 			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
