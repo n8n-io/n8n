@@ -54,7 +54,7 @@ describe('LeaseKindSync', () => {
 		leases = mock<LeaseRepository>();
 		leases.fetchStoredDigests.mockResolvedValue([]);
 		leases.insertMissing.mockResolvedValue();
-		leases.replaceDataAndRevokeHeld.mockResolvedValue();
+		leases.replaceDataAndRevokeHeld.mockImplementation(async (_kind, rows) => rows.map((row) => row.key));
 		leases.removeOrMarkRemoved.mockResolvedValue({ marked: [], skipped: [] });
 		source = mock<LeaseSource>();
 		source.listDesired.mockResolvedValue([]);
@@ -266,6 +266,23 @@ describe('LeaseKindSync', () => {
 
 		expect(leases.replaceDataAndRevokeHeld).toHaveBeenCalledWith(KIND, [desired('a')], txCtx);
 		expect(writtenKeys(leases.insertMissing.mock.calls)).toEqual([]);
+	});
+
+	it('inserts a replaced key again when its row was deleted before the update', async () => {
+		source.listDesired.mockResolvedValue([spec('a'), spec('b')]);
+		leases.fetchStoredDigests.mockResolvedValue([
+			{ key: 'a', dataHash: hashLeaseData({ name: 'a' }), removed: true },
+			{ key: 'b', dataHash: 'stale', removed: false },
+		]);
+		leases.replaceDataAndRevokeHeld.mockResolvedValue(['b']);
+
+		await sync.syncKeys(['a', 'b']);
+
+		expect(leases.insertMissing).toHaveBeenCalledWith(KIND, [desired('a')], txCtx);
+		expect(leases.insertMissing.mock.invocationCallOrder[0]).toBeGreaterThan(
+			leases.replaceDataAndRevokeHeld.mock.invocationCallOrder[0],
+		);
+		expect(writtenKeys(leases.insertMissing.mock.calls)).toEqual(['a']);
 	});
 
 	describe('retry list', () => {
