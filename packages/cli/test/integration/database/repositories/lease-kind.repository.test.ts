@@ -1,6 +1,8 @@
+import type { Logger } from '@n8n/backend-common';
 import { testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import {
+	DbConnectionOptions,
 	dbNowLiteral,
 	LeaseKind,
 	LeaseKindRepository,
@@ -10,14 +12,29 @@ import {
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { UnexpectedError } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
+
+const { TypeOrmTransactionRunner } = createRequire(__filename)(
+	'@n8n/db/dist/services/typeorm-transaction',
+) as typeof import('@n8n/db/dist/services/typeorm-transaction');
 
 describe('LeaseKindRepository', () => {
 	let repository: LeaseKindRepository;
+	let secondaryDataSource: DataSource | undefined;
+	let secondaryRunner: TransactionRunner;
 
 	beforeAll(async () => {
 		await testDb.init();
 		repository = Container.get(LeaseKindRepository);
+		if (Container.get(DataSource).options.type === 'postgres') {
+			secondaryDataSource = new DataSource(Container.get(DbConnectionOptions).getOptions());
+			await secondaryDataSource.initialize();
+			secondaryRunner = new TypeOrmTransactionRunner(secondaryDataSource, mock<Logger>());
+		} else {
+			secondaryRunner = Container.get(TransactionRunner);
+		}
 	});
 
 	beforeEach(async () => {
@@ -25,6 +42,7 @@ describe('LeaseKindRepository', () => {
 	});
 
 	afterAll(async () => {
+		if (secondaryDataSource?.isInitialized) await secondaryDataSource.destroy();
 		await testDb.terminate();
 	});
 
@@ -100,9 +118,8 @@ describe('LeaseKindRepository', () => {
 
 		it('gives two concurrent transactions disjoint token ranges', async () => {
 			await repository.insertIfMissing('test-kind', {});
-			const runner = Container.get(TransactionRunner);
 
-			const reserve = async () =>
+			const reserve = async (runner: TransactionRunner) =>
 				await runner.run({}, async (ctx) => {
 					const counter = await repository.lockForClaim('test-kind', ctx);
 					await new Promise((resolve) => setTimeout(resolve, 100));
@@ -110,7 +127,10 @@ describe('LeaseKindRepository', () => {
 					return counter;
 				});
 
-			const counters = await Promise.all([reserve(), reserve()]);
+			const counters = await Promise.all([
+				reserve(Container.get(TransactionRunner)),
+				reserve(secondaryRunner),
+			]);
 
 			expect(counters.sort()).toEqual([0, 3]);
 			expect(await readCounter()).toBe(6);
@@ -207,7 +227,7 @@ describe('LeaseKindRepository', () => {
 			it.runIf(process.env.DB_TYPE === 'postgresdb')(
 				'returns false without waiting while another transaction holds the kind row',
 				async () => {
-					const queryRunner = Container.get(DataSource).createQueryRunner();
+					const queryRunner = secondaryDataSource!.createQueryRunner();
 					await queryRunner.connect();
 					await queryRunner.startTransaction();
 					try {
@@ -237,7 +257,7 @@ describe('LeaseKindRepository', () => {
 			it.runIf(process.env.DB_TYPE === 'postgresdb')(
 				'takes the lock without waiting while another transaction holds the kind row for key share',
 				async () => {
-					const queryRunner = Container.get(DataSource).createQueryRunner();
+					const queryRunner = secondaryDataSource!.createQueryRunner();
 					await queryRunner.connect();
 					await queryRunner.startTransaction();
 					try {
