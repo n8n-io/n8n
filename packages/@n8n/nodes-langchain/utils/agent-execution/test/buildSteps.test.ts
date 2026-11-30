@@ -2505,13 +2505,31 @@ describe('buildSteps', () => {
 				id: ['langchain_core', 'messages', 'HumanMessage'],
 				kwargs: { content: 'hello' },
 			};
+			const serializedAIMessage = {
+				lc: 1,
+				type: 'constructor',
+				id: ['langchain_core', 'messages', 'AIMessage'],
+				kwargs: { content: 'hi', tool_calls: [] },
+			};
+			// Each entry breaks exactly one part of the serialized AIMessage shape
+			const nearMisses = [
+				{ ...serializedAIMessage, lc: 2 },
+				{ ...serializedAIMessage, type: 'not_implemented' },
+				{ ...serializedAIMessage, id: ['langchain_core', 'messages', 'AIMessage', 'extra'] },
+				{ ...serializedAIMessage, id: ['other_lib', 'messages', 'AIMessage'] },
+			];
 			const previousRequests = [
 				{
 					action: {
 						tool: 'previous_tool',
 						toolInput: {},
 						log: 'Previous log',
-						messageLog: [mockMessage, serializedHumanMessage] as unknown as AIMessage[],
+						messageLog: [
+							mockMessage,
+							serializedHumanMessage,
+							null,
+							...nearMisses,
+						] as unknown as AIMessage[],
 						toolCallId: 'call_prev',
 						type: 'tool_call',
 					},
@@ -2523,6 +2541,10 @@ describe('buildSteps', () => {
 
 			expect(result[0].action.messageLog![0]).toBe(mockMessage);
 			expect(result[0].action.messageLog![1]).toBe(serializedHumanMessage);
+			expect(result[0].action.messageLog![2]).toBeNull();
+			nearMisses.forEach((nearMiss, index) => {
+				expect(result[0].action.messageLog![3 + index]).toBe(nearMiss);
+			});
 		});
 
 		it('should not mutate the stored payload', () => {
