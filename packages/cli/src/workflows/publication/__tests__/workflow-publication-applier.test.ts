@@ -27,6 +27,7 @@ import type { Telemetry } from '@/telemetry';
 import { WorkflowPublicationApplier } from '@/workflows/publication/workflow-publication-applier';
 import type { DurableJobProvisioner } from '@/scheduling/durable-job-provisioner';
 import type { WorkflowScheduledJobOwner } from '@/scheduling/workflow-scheduled-job-owner';
+import type { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
 import type { WorkflowTriggerActivator } from '@/workflows/triggers/workflow-trigger-activator';
 import type { WorkflowPublishedDataService } from '@n8n/backend-services';
 import type { WorkflowPublisherService } from '@/workflows/workflow-publisher.service';
@@ -55,6 +56,7 @@ describe('WorkflowPublicationApplier', () => {
 	const credentialsPermissionChecker = mock<CredentialsPermissionChecker>();
 	const workflowPublisherService = mock<WorkflowPublisherService>();
 	const triggerStatusRepository = mock<WorkflowPublicationTriggerStatusRepository>();
+	const leasedTriggerPolicy = mock<LeasedTriggerPolicy>();
 
 	const applier = new WorkflowPublicationApplier(
 		logger,
@@ -73,6 +75,7 @@ describe('WorkflowPublicationApplier', () => {
 		credentialsPermissionChecker,
 		workflowPublisherService,
 		triggerStatusRepository,
+		leasedTriggerPolicy,
 	);
 
 	function makeRecord(
@@ -143,8 +146,22 @@ describe('WorkflowPublicationApplier', () => {
 		);
 	}
 
+	function leaseNodes(...ids: string[]) {
+		const leasedIds = new Set(ids);
+		leasedTriggerPolicy.isLeased.mockImplementation((node) => leasedIds.has(node.id));
+		leasedTriggerPolicy.partition.mockImplementation((nodes) => ({
+			leased: nodes.filter((node) => leasedIds.has(node.id)),
+			leaderOwned: nodes.filter((node) => !leasedIds.has(node.id)),
+		}));
+	}
+
 	beforeEach(() => {
 		vi.clearAllMocks();
+		leasedTriggerPolicy.isLeased.mockReturnValue(false);
+		leasedTriggerPolicy.partition.mockImplementation((nodes) => ({
+			leased: [],
+			leaderOwned: nodes,
+		}));
 		workflowRepository.findOneBy.mockResolvedValue(makeWorkflow({ activeVersionId: 'v-1' }));
 		workflowPublishedVersionRepository.findOne.mockResolvedValue(makePublishedVersion(oldVersion));
 		workflowPublishedVersionRepository.setPublishedVersion.mockResolvedValue(undefined);
@@ -176,6 +193,155 @@ describe('WorkflowPublicationApplier', () => {
 		expect(result).toEqual({ type: 'skipped', reason: 'workflow-not-found' });
 		expect(workflowTriggerActivator.getEnabledTriggerNodes).not.toHaveBeenCalled();
 		expect(workflowPublishedVersionRepository.setPublishedVersion).not.toHaveBeenCalled();
+	});
+
+	describe('leased trigger nodes', () => {
+		test('publishes exactly as before when the policy leases nothing', async () => {
+			setTriggerSets([triggerNode('b')], [triggerNode('a')]);
+
+			await applier.apply(makeRecord(), abort);
+
+			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'wf-1' }),
+				newVersion,
+				new Set(['a']),
+				'update',
+				abort,
+				new Set(),
+			);
+			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'wf-1' }),
+				oldVersion,
+				new Set(['b']),
+				abort,
+			);
+		});
+
+		test('does not activate a leased node on the leader', async () => {
+			leaseNodes('L');
+			setTriggerSets([], [triggerNode('L'), triggerNode('A')]);
+
+			await applier.apply(makeRecord(), abort);
+
+			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'wf-1' }),
+				newVersion,
+				new Set(['A']),
+				'update',
+				abort,
+				new Set(),
+			);
+		});
+
+		test('does not offer leased nodes to the unregistered-trigger augmentation', async () => {
+			leaseNodes('L');
+			setTriggerSets([], [triggerNode('L'), triggerNode('A')]);
+			workflowTriggerActivator.getUnregisteredNonWebhookTriggerNodeIds.mockImplementation(
+				(_workflowId, nodes) => new Set(nodes.map((node) => node.id)),
+			);
+
+			await applier.apply(makeRecord(), abort);
+
+			expect(workflowTriggerActivator.getUnregisteredNonWebhookTriggerNodeIds).toHaveBeenCalledWith(
+				'wf-1',
+				[expect.objectContaining({ id: 'A' })],
+			);
+			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'wf-1' }),
+				newVersion,
+				new Set(['A']),
+				'update',
+				abort,
+				new Set(),
+			);
+		});
+
+		test('completes without activating when only a leased node is added', async () => {
+			leaseNodes('L');
+			setTriggerSets([], [triggerNode('L')]);
+
+			const result = await applier.apply(makeRecord(), abort);
+
+			expect(result.type).toBe('completed');
+			expect(workflowTriggerActivator.activate).not.toHaveBeenCalled();
+			expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalled();
+		});
+
+		test('does not tear down a leased node of the old version', async () => {
+			leaseNodes('L');
+			setTriggerSets([triggerNode('L'), triggerNode('B')], []);
+
+			await applier.apply(makeRecord(), abort);
+
+			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'wf-1' }),
+				oldVersion,
+				new Set(['B']),
+				abort,
+			);
+		});
+
+		test('does not deactivate when only a leased node is removed', async () => {
+			leaseNodes('L');
+			setTriggerSets([triggerNode('L')], []);
+
+			await applier.apply(makeRecord(), abort);
+
+			expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
+		});
+
+		test('does not tear down a leased old node on unpublish', async () => {
+			leaseNodes('L');
+			workflowRepository.findOneBy.mockResolvedValue(makeWorkflow({ activeVersionId: null }));
+			workflowTriggerActivator.getEnabledTriggerNodes.mockReturnValue([
+				triggerNode('L'),
+				triggerNode('B'),
+			]);
+
+			await applier.apply(makeRecord(), abort);
+
+			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'wf-1' }),
+				oldVersion,
+				new Set(['B']),
+				abort,
+			);
+		});
+
+		test('refreshes the trigger count when a leased node is added and the leader diff is empty', async () => {
+			leaseNodes('L');
+			setTriggerSets([], [triggerNode('L')]);
+
+			await applier.apply(makeRecord(), abort);
+
+			expect(workflowTriggerActivator.updateTriggerCount).toHaveBeenCalledTimes(1);
+			expect(workflowTriggerActivator.updateTriggerCount).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'wf-1' }),
+				newVersion,
+			);
+		});
+
+		test('refreshes the trigger count when a leased node is removed and the leader diff is empty', async () => {
+			leaseNodes('L');
+			setTriggerSets([triggerNode('L')], []);
+
+			await applier.apply(makeRecord(), abort);
+
+			expect(workflowTriggerActivator.updateTriggerCount).toHaveBeenCalledTimes(1);
+			expect(workflowTriggerActivator.updateTriggerCount).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'wf-1' }),
+				newVersion,
+			);
+		});
+
+		test('does not refresh the trigger count when neither the leased set nor the leader diff changed', async () => {
+			leaseNodes('L');
+			setTriggerSets([triggerNode('L')], [triggerNode('L')]);
+
+			await applier.apply(makeRecord(), abort);
+
+			expect(workflowTriggerActivator.updateTriggerCount).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('unpublish (activeVersionId is null)', () => {
