@@ -68,6 +68,7 @@ import { WAIT_NODE_TYPE, AGENT_NODE_TYPE } from '@/app/constants';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useUIStore } from '@/app/stores/ui.store';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { AI_GATEWAY_TOP_UP_MODAL_KEY } from '@/app/constants';
 
 const mockConfirm = vi.fn();
@@ -2422,11 +2423,11 @@ describe('ParameterInputList', () => {
 
 		function setup({
 			hiddenPremiumModels = true,
-			canUpgrade = true,
-		}: { hiddenPremiumModels?: boolean; canUpgrade?: boolean } = {}) {
+			isInstanceOwner = true,
+		}: { hiddenPremiumModels?: boolean; isInstanceOwner?: boolean } = {}) {
 			const aiGatewayStore = mockedStore(useAiGatewayStore);
 			aiGatewayStore.hasHiddenPremiumModels.mockReturnValue(hiddenPremiumModels);
-			aiGatewayStore.canUpgrade = canUpgrade;
+			mockedStore(useUsersStore).isInstanceOwner = isInstanceOwner;
 			ndvStore.activeNode = {
 				...TEST_NODE_NO_ISSUES,
 				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
@@ -2530,7 +2531,7 @@ describe('ParameterInputList', () => {
 		});
 
 		it('opens the contact-admin modal from the notice link for users who cannot upgrade', async () => {
-			const { uiStore } = setup({ canUpgrade: false });
+			const { uiStore } = setup({ isInstanceOwner: false });
 
 			const { getByText } = await render([modelParameter]);
 			await fireEvent.click(getByText('generic.upgrade'));
