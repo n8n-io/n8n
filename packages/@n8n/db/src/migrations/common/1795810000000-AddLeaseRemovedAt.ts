@@ -4,7 +4,7 @@ export class AddLeaseRemovedAt1795810000000 implements ReversibleMigration {
 	async up({ escape, runQuery, isPostgres }: MigrationContext) {
 		const tableName = escape.tableName('lease');
 		const removedAt = escape.columnName('removedAt');
-		const timestamp = isPostgres ? 'timestamptz(3)' : 'datetime';
+		const timestamp = isPostgres ? 'timestamptz(3)' : 'datetime(3)';
 
 		await runQuery(`ALTER TABLE ${tableName} ADD COLUMN ${removedAt} ${timestamp}`);
 
