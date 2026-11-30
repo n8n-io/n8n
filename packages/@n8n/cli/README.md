@@ -146,7 +146,7 @@ permission, protection, and format requirements.
 
 | Package flag | Purpose |
 | --- | --- |
-| `export --preference-id=<uuid>` | Export a selected shared Preference. Repeat for more IDs. |
+| `export --preference-id=<uuid>` | Export a selected shared or personal Preference. Personal Preferences must belong to you. Repeat for more IDs. |
 | `export --project-id=<id> --include-preferences=true` | Include shared project Preferences. |
 | `import --preference-conflict-policy=replace` | Explicitly replace changed content for matching IDs. |
 | `import-selection --selected-preference-ids=<uuid>` | Import only selected Preferences. |
