@@ -1,7 +1,6 @@
 import { createWorkflow, testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import {
-	dbNowPlusMsLiteral,
 	parseDbTime,
 	TransactionRunner,
 	TRIGGER_EVENT_KEY_PRUNE_GRACE_MS,
@@ -31,7 +30,6 @@ describe('TriggerEventKeyRepository concurrency', () => {
 	let repository: TriggerEventKeyRepository;
 	let transactionRunner: TransactionRunner;
 	let workflowId: string;
-	let isPostgres: boolean;
 
 	const dataSource = () => Container.get(DataSource);
 
@@ -42,12 +40,15 @@ describe('TriggerEventKeyRepository concurrency', () => {
 		await testDb.init();
 		repository = Container.get(TriggerEventKeyRepository);
 		transactionRunner = Container.get(TransactionRunner);
-		isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
 	});
 
 	beforeEach(async () => {
 		await testDb.truncate(['TriggerEventKey', 'ExecutionEntity', 'WorkflowEntity']);
 		workflowId = (await createWorkflow()).id;
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
 	});
 
 	afterAll(async () => {
@@ -117,40 +118,39 @@ describe('TriggerEventKeyRepository concurrency', () => {
 
 	describe('conflicting insert', () => {
 		it(
-			'reports a new row only for the inserting statement',
+			'claims a new key once and reports the second claim as a duplicate',
 			async () => {
-				const runInsert = async (key: string) => {
-					return await dataSource().transaction(async (tx) => {
-						const query = tx
-							.createQueryBuilder()
-							.insert()
-							.into(TriggerEventKey)
-							.values({
-								key,
-								workflowId,
-								executionId: null,
-								status: null,
-								windowSeconds: 60,
-								expiresAt: () => dbNowPlusMsLiteral(isPostgres, 60_000),
-							})
-							.orIgnore();
-						if (isPostgres) query.returning('"key"');
-						const [sql, parameters] = query.getQueryAndParameters();
-						const result = await tx.queryRunner!.query(sql, parameters, true);
-						return { affected: result.affected ?? 0, records: result.records as unknown[] };
-					});
-				};
+				const first = await withTimeout(repository.claim(claimInput('insert-key'), {}), 'first');
+				const second = await withTimeout(repository.claim(claimInput('insert-key'), {}), 'second');
 
-				const first = await withTimeout(runInsert('insert-key'), 'first insert');
-				const second = await withTimeout(runInsert('insert-key'), 'second insert');
-
-				expect(first.affected).toBe(1);
-				expect(second.affected).toBe(0);
-				if (isPostgres) {
-					expect(first.records).toEqual([{ key: 'insert-key' }]);
-					expect(second.records).toEqual([]);
-				}
+				expect(first).toEqual({ kind: 'claimed' });
+				expect(second).toEqual({ kind: 'duplicate', outcome: 'in-progress' });
 				expect(await dataSource().getRepository(TriggerEventKey).count()).toBe(1);
+			},
+			TEST_TIMEOUT_MS,
+		);
+
+		it.skipIf(Container.get(GlobalConfig).database.type !== 'postgresdb')(
+			'returns a row from the insert only for the inserting claim',
+			async () => {
+				const returned: unknown[][] = [];
+				const driver = dataSource().driver;
+				const createQueryRunner = driver.createQueryRunner.bind(driver);
+				vi.spyOn(driver, 'createQueryRunner').mockImplementation((mode) => {
+					const runner = createQueryRunner(mode);
+					const query = runner.query.bind(runner);
+					vi.spyOn(runner, 'query').mockImplementation(async (sql, parameters, structured) => {
+						const result = await query(sql, parameters, structured);
+						if (/^\s*INSERT INTO/i.test(sql)) returned.push(result.records);
+						return result;
+					});
+					return runner;
+				});
+
+				await withTimeout(repository.claim(claimInput('insert-key'), {}), 'first');
+				await withTimeout(repository.claim(claimInput('insert-key'), {}), 'second');
+
+				expect(returned).toEqual([[{ key: 'insert-key' }], []]);
 			},
 			TEST_TIMEOUT_MS,
 		);
@@ -169,7 +169,7 @@ describe('TriggerEventKeyRepository concurrency', () => {
 	});
 
 	describe('prune against a take-over', () => {
-		it(
+		it.skipIf(Container.get(GlobalConfig).database.type !== 'postgresdb')(
 			'does not delete a row that a take-over renewed',
 			async () => {
 				const staleExpiry = new Date(Date.now() - TRIGGER_EVENT_KEY_PRUNE_GRACE_MS - 60_000);
@@ -200,15 +200,29 @@ describe('TriggerEventKeyRepository concurrency', () => {
 
 				await withTimeout(holding, 'take-over start');
 				const prune = repository.deleteExpired(100, {});
-				await sleep(300);
+				const tableName = dataSource().getMetadata(TriggerEventKey).tableName;
+				const isDeleteBlocked = async () => {
+					const rows: unknown[] = await dataSource().query(
+						`SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE $1`,
+						[`DELETE FROM%${tableName}%`],
+					);
+					return rows.length > 0;
+				};
+				await withTimeout(
+					(async () => {
+						while (!(await isDeleteBlocked())) await sleep(20);
+					})(),
+					'prune delete to block',
+				);
 				releaseTakeOver();
 
-				const [takeOverResult] = await withTimeout(
+				const [takeOverResult, pruned] = await withTimeout(
 					Promise.all([takeOver, prune]),
 					'take-over and prune',
 				);
 
 				expect(takeOverResult).toEqual({ kind: 'claimed' });
+				expect(pruned).toBe(0);
 				const row = await dataSource()
 					.getRepository(TriggerEventKey)
 					.findOneBy({ key: 'stale-key' });
