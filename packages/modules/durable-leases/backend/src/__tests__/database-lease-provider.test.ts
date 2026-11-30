@@ -52,6 +52,7 @@ describe('DatabaseLeaseProvider', () => {
 		sessions.deleteSession.mockResolvedValue();
 		leases = mock<LeaseRepository>();
 		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
+		leases.findHeldBySession.mockResolvedValue([]);
 		provider = new DatabaseLeaseProvider({
 			config,
 			kinds,

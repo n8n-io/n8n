@@ -3,6 +3,7 @@ import type { LeasesConfig } from '@n8n/config';
 import type {
 	ClaimableFilter,
 	ClaimableLease,
+	HeldLeaseRow,
 	LeaseKindRepository,
 	LeaseRepository,
 	LeaseSessionRepository,
@@ -92,15 +93,17 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private async checkHeldLeases(sessionId: string): Promise<void> {
 		const { kind, clock, leases, logger } = this.deps;
 		const readStartedMs = clock.monotonicMs();
+		let rows: HeldLeaseRow[];
 		try {
-			const rows = await leases.findHeldBySession(kind, sessionId, {});
-			const tokensByKey = new Map(rows.map((row) => [row.key, row.fencingToken]));
-			for (const lease of this.heldLeasesByKey.values()) {
-				if (lease.leaseSessionId !== sessionId || lease.createdAtMs >= readStartedMs) continue;
-				if (tokensByKey.get(lease.key) !== lease.fencingToken) lease.abort('lost');
-			}
+			rows = await leases.findHeldBySession(kind, sessionId, {});
 		} catch (error) {
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
+			return;
+		}
+		const tokensByKey = new Map(rows.map((row) => [row.key, row.fencingToken]));
+		for (const lease of this.heldLeasesByKey.values()) {
+			if (lease.leaseSessionId !== sessionId || lease.createdAtMs >= readStartedMs) continue;
+			if (tokensByKey.get(lease.key) !== lease.fencingToken) lease.abort('lost');
 		}
 	}
 
