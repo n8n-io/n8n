@@ -536,6 +536,42 @@ describe('WorkflowPublicationApplier', () => {
 			});
 		});
 
+		test('is partial when one leader trigger activates and another fails beside a leased one', async () => {
+			leaseNodes('L');
+			setTriggerSets([], [triggerNode('L'), triggerNode('A'), triggerNode('B')]);
+			workflowTriggerActivator.activate.mockResolvedValue({
+				activated: ['A'],
+				failures: [{ nodeId: 'B', nodeName: 'B', error: new WebhookPathTakenError('B') }],
+			});
+
+			const result = await applier.apply(makeRecord(), abort);
+
+			expect(result).toMatchObject({
+				type: 'partial',
+				triggerStatuses: [
+					leasedRow('L'),
+					leaderRow('A'),
+					{ nodeId: 'B', status: 'failed', triggerKind: 'in-memory' },
+				],
+			});
+		});
+
+		test('keeps the plain refusal when the live version holds only a leased trigger', async () => {
+			leaseNodes('L');
+			const version = { ...newVersion, nodes: [triggerNode('L')] };
+			workflowHistoryRepository.findOneBy.mockResolvedValue(version);
+			workflowPublishedVersionRepository.findOne.mockResolvedValue(makePublishedVersion(version));
+			workflowTriggerActivator.getEnabledTriggerNodes.mockImplementation(
+				(candidate) => candidate?.nodes ?? [],
+			);
+			credentialsPermissionChecker.check.mockRejectedValueOnce(new UserError('No access'));
+
+			const result = await applier.apply(makeRecord(), abort);
+
+			expect(result).toMatchObject({ type: 'failed' });
+			expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
+		});
+
 		test('does not report a leased node of the live version as not registered after a refusal', async () => {
 			leaseNodes('L');
 			const version = { ...newVersion, nodes: [triggerNode('L'), triggerNode('B')] };
