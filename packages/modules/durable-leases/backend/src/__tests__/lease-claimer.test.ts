@@ -517,8 +517,8 @@ describe('LeaseClaimer', () => {
 
 	describe('session loss', () => {
 		it('aborts every held lease with lost when the session is lost', async () => {
-			leases.existsClaimable.mockResolvedValueOnce(true);
-			leases.lockClaimable.mockResolvedValueOnce([row('a'), row('b')]);
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a'), row('b')]);
 			await startAndPoll();
 			expect(heldLeases()).toHaveLength(2);
 
@@ -533,12 +533,12 @@ describe('LeaseClaimer', () => {
 
 	describe('first claim wait', () => {
 		it('claims nothing in the first renewal interval of the first session, then claims', async () => {
-			leases.existsClaimable.mockResolvedValueOnce(true);
-			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 
 			await startAndPoll('session-1', FIRST_CLAIM_WAIT_MS - 1);
 
-			expect(leases.existsClaimable).not.toHaveBeenCalled();
+			expect(leases.hasClaimableWithoutLocking).not.toHaveBeenCalled();
 			expect(hold).not.toHaveBeenCalled();
 
 			await vi.advanceTimersByTimeAsync(POLL_MS * 1.2);
@@ -547,21 +547,21 @@ describe('LeaseClaimer', () => {
 		});
 
 		it('waits again for a session that starts after a loss', async () => {
-			leases.existsClaimable.mockResolvedValueOnce(true);
-			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 			await startAndPoll();
 			expect(heldLeases().map((lease) => lease.key)).toEqual(['a']);
 
 			claimer.onSessionLost('session-1');
 			session.currentSessionId = 'session-2';
 			claimer.onSessionStarted('session-2');
-			leases.existsClaimable.mockClear();
-			leases.existsClaimable.mockResolvedValueOnce(true);
-			leases.lockClaimable.mockResolvedValueOnce([row('b')]);
+			leases.hasClaimableWithoutLocking.mockClear();
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('b')]);
 
 			await vi.advanceTimersByTimeAsync(FIRST_CLAIM_WAIT_MS - 1);
 
-			expect(leases.existsClaimable).not.toHaveBeenCalled();
+			expect(leases.hasClaimableWithoutLocking).not.toHaveBeenCalled();
 			expect(heldLeases().map((lease) => lease.key)).toEqual(['a']);
 
 			await vi.advanceTimersByTimeAsync(POLL_MS * 1.2);
