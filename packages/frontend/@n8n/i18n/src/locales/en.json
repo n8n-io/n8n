@@ -6766,7 +6766,7 @@
 	"credentialResolverEdit.clearCredentials.warning": "When making changes to a resolver, it is advised to clear the existing credentials for that resolver. Please choose whether to take that action.",
 	"workflowSettings.timeSavedPerExecution": "Estimated time saved",
 	"workflowSettings.timeSavedPerExecution.hint": "Minutes per production execution",
-	"workflowSettings.timeSavedPerExecution.tooltip": "The Overview page summarizes total time savings",
+	"workflowSettings.timeSavedPerExecution.tooltip": "The Overview page summarizes total time savings.",
 	"workflowSettings.timeSavedPerExecution.minutesSaved": "Minutes saved",
 	"workflowSettings.timeSavedPerExecution.tab.fixed": "Fixed",
 	"workflowSettings.timeSavedPerExecution.tab.dynamic": "Dynamic (uses time saved nodes)",
