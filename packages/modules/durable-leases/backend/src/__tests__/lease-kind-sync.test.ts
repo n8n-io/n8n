@@ -507,7 +507,7 @@ describe('LeaseKindSync', () => {
 				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
 				.mockResolvedValueOnce({ specs: [spec('b', { n: 2 }), spec('c')], nextCursor: 'c2' })
 				.mockResolvedValueOnce({ specs: [], nextCursor: undefined });
-			leases.findDigests.mockImplementation(async (_kind, keys) =>
+			leases.fetchStoredDigests.mockImplementation(async (_kind, keys) =>
 				keys.includes('b') ? [{ key: 'b', dataHash: 'stale', removed: false }] : [],
 			);
 
@@ -518,10 +518,14 @@ describe('LeaseKindSync', () => {
 				['c1', PAGE],
 				['c2', PAGE],
 			]);
-			expect(leases.insertNew).toHaveBeenCalledWith(KIND, [desired('a')], txCtx);
-			expect(writtenKeys(leases.insertNew.mock.calls)).toEqual(['a', 'c']);
-			expect(leases.replaceData).toHaveBeenCalledWith(KIND, [desired('b', { n: 2 })], txCtx);
-			expect(writtenKeys(leases.replaceData.mock.calls)).toEqual(['b']);
+			expect(leases.insertMissing).toHaveBeenCalledWith(KIND, [desired('a')], txCtx);
+			expect(writtenKeys(leases.insertMissing.mock.calls)).toEqual(['a', 'c']);
+			expect(leases.replaceDataAndRevokeHeld).toHaveBeenCalledWith(
+				KIND,
+				[desired('b', { n: 2 })],
+				txCtx,
+			);
+			expect(writtenKeys(leases.replaceDataAndRevokeHeld.mock.calls)).toEqual(['b']);
 			expect(leases.removeOrMarkRemoved).not.toHaveBeenCalled();
 			const firstStoredPage = leases.findKeysAfter.mock.invocationCallOrder[0];
 			expect(firstStoredPage).toBeDefined();
@@ -536,7 +540,7 @@ describe('LeaseKindSync', () => {
 			source.listDesired.mockImplementation(async (keys) =>
 				keys.includes('a') ? [spec('a')] : [],
 			);
-			leases.findDigests.mockImplementation(async (_kind, keys) =>
+			leases.fetchStoredDigests.mockImplementation(async (_kind, keys) =>
 				keys
 					.filter((key) => key === 'a' || key === 'gone')
 					.map((key) => ({ key, dataHash: hashLeaseData({ name: key }), removed: false })),
