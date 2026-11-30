@@ -100,8 +100,11 @@ const requirements = computed<BaseTextKey[]>(() => {
 					:plugins="[formatDescription]"
 				/>
 				<N8nText size="small" color="text-light">
-					{{ entry.publisher }} · {{ i18n.baseText('settings.context.skills.catalog.license') }}:
-					{{ entry.license }}
+					{{
+						i18n.baseText('settings.context.skills.catalog.publisherLicense', {
+							interpolate: { publisher: entry.publisher, license: entry.license },
+						})
+					}}
 				</N8nText>
 			</div>
 			<div :class="$style.actions">

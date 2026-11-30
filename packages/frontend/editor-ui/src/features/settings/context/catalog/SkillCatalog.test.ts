@@ -92,10 +92,12 @@ describe('SkillCatalog', () => {
 			opened_from: 'search',
 		});
 	});
-	it('attributes a direct detail link without reporting a list view', () => {
+	it('focuses and attributes a direct detail link without reporting a list view', async () => {
 		query.catalogSkill = SKILL_CATALOG[0].id;
 		query.skillsFrom = 'agent_picker_discover';
-		renderCatalog();
+		const view = renderCatalog();
+		await view.findByTestId('skill-catalog-detail');
+		expect(view.getByTestId('skill-catalog')).toHaveFocus();
 		expect(track).toHaveBeenCalledExactlyOnceWith(
 			TELEMETRY_EVENT.CONTEXT.USER_VIEWED_CATALOG_SKILL,
 			expect.objectContaining({

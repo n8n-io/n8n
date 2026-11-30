@@ -12658,7 +12658,7 @@
 	"settings.context.skills.catalog.requirements.text": "Provide the relevant text, audience, and product context in the conversation. Optional local context files and integrations are not included.",
 	"settings.context.skills.catalog.requirements.web": "Provide page content and search reports, or connect web search and page-reading tools. Browser checks need a browser tool. The skill does not connect tools.",
 	"settings.context.skills.catalog.requirements.design": "Provide a design brief. Can draft design guidance and code. Applying changes or previewing a site needs separate tools.",
-	"settings.context.skills.catalog.license": "License",
+	"settings.context.skills.catalog.publisherLicense": "{publisher} · License: {license}",
 	"settings.context.skills.catalog.installs": "{count} installs on Skills.sh",
 	"settings.context.skills.catalog.noResults": "No skills match your search. Try another term or category.",
 	"settings.context.skills.catalog.noPermission": "Ask an admin for permission to create skills in a project or globally.",

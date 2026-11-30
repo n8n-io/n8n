@@ -1786,6 +1786,7 @@ describe('SettingsSkillsView', () => {
 		it('opens the detail page before the GitHub import dialog', async () => {
 			mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
 			enableSkillSync();
+			mockedStore(useProjectsStore).myProjects = [];
 			routeQuery.skillsFrom = 'assistant_menu';
 			routeQuery.create = 'true';
 			const view = renderWithDialogStub();
@@ -1841,6 +1842,7 @@ describe('SettingsSkillsView', () => {
 			async ({ read, create }) => {
 				mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
 				enableSkillSync();
+				mockedStore(useProjectsStore).personalProject = null;
 				mockedStore(useProjectsStore).myProjects = [
 					{ id: 'read-project', type: 'team', scopes: read ? ['projectSkill:read'] : [] },
 					{ id: 'create-project', type: 'team', scopes: create ? ['projectSkill:create'] : [] },

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, useTemplateRef, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
 	CATALOG_CATEGORIES,
@@ -45,8 +45,12 @@ let openedFrom: 'browse' | 'search' | 'direct' = 'direct';
 const catalog = useTemplateRef<HTMLElement>('catalog');
 watch(
 	() => route.query.catalogSkill,
-	() => catalog.value?.focus(),
-	{ flush: 'post' },
+	async (id, previousId) => {
+		if (!id && !previousId) return;
+		await nextTick();
+		catalog.value?.focus();
+	},
+	{ immediate: true },
 );
 const selected = computed(() =>
 	SKILL_CATALOG.find((entry) => entry.id === route.query.catalogSkill),

@@ -1025,11 +1025,17 @@ async function loadLibrarySkills() {
 	}
 }
 
+const canRefreshPicker = computed(
+	() => hasPicker && modalOpen.value && step.value === 'select' && catalogEnabled.value,
+);
+const refreshPending = ref(false);
 useEventListener(window, 'focus', () => {
-	if (!catalogEnabled.value) return;
-	if (hasPicker && modalOpen.value && step.value === 'select' && !libraryLoading.value) {
-		void loadLibrarySkills();
-	}
+	refreshPending.value = canRefreshPicker.value;
+});
+watch([refreshPending, libraryLoading], ([pending, loading]) => {
+	if (!pending || loading) return;
+	refreshPending.value = false;
+	if (canRefreshPicker.value) void loadLibrarySkills();
 });
 
 function targetForPickerCategory(category: ToolCategoryKey): AgentSkillAvailability {

@@ -1371,22 +1371,24 @@ describe('AgentSkillModal', () => {
 
 		it('refreshes skills on return without replacing the picker or overlapping requests', async () => {
 			enableCatalog();
-			listAttachableSkills.mockResolvedValue([projectSkill]);
+			const initial = Promise.withResolvers<SkillListItem[]>();
+			const refresh = Promise.withResolvers<SkillListItem[]>();
+			listAttachableSkills
+				.mockReturnValueOnce(initial.promise)
+				.mockReturnValueOnce(refresh.promise);
 			const onAttach = vi.fn();
 			const view = renderModal({ skillRefsEnabled: true, onAttach });
-			await view.findByText(projectSkill.name);
 			const picker = view.getByTestId('agent-skill-picker');
-			let finishRefresh = (_skills: SkillListItem[]) => {};
-			listAttachableSkills.mockImplementationOnce(
-				async () => await new Promise<SkillListItem[]>((resolve) => (finishRefresh = resolve)),
-			);
 
 			await fireEvent(window, new Event('focus'));
 			await fireEvent(window, new Event('focus'));
+			expect(listAttachableSkills).toHaveBeenCalledTimes(1);
+			initial.resolve([projectSkill]);
+			await view.findByText(projectSkill.name);
 
 			expect(listAttachableSkills).toHaveBeenCalledTimes(2);
 			expect(view.getByText(projectSkill.name)).toBeVisible();
-			finishRefresh([projectSkill, instanceSkill]);
+			refresh.resolve([projectSkill, instanceSkill]);
 			await view.findByText(instanceSkill.name);
 			expect(view.getByTestId('agent-skill-picker')).toBe(picker);
 			const addedRow = view
