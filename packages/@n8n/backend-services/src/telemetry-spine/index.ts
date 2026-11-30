@@ -24,6 +24,7 @@ export {
 	TelemetryRedactionGate,
 	type RedactionGateOptions,
 	type RedactionGateResult,
+	type TelemetryRedactionDropStats,
 	type TelemetryRedactionHook,
 } from './telemetry-redaction-gate.service';
 export {

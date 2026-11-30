@@ -466,9 +466,21 @@ export class Telemetry implements TelemetryTracker {
 			{ maxInlineBytes },
 		);
 		if (!gated.accepted || gated.envelope.payload.kind !== 'inline') {
+			const stats = gate.getDropStats();
+			if (stats.totalDropped <= 5 || stats.totalDropped % 100 === 0) {
+				this.logger?.warn('Telemetry event dropped by TelemetryRedactionGate', {
+					eventName,
+					reason: gated.accepted ? 'non-inline-payload' : gated.reason,
+					dropStats: stats,
+				});
+			}
 			return null;
 		}
 		return gated.envelope.payload.value;
+	}
+
+	getRedactionDropStats() {
+		return (this.redactionGate ?? new TelemetryRedactionGate()).getDropStats();
 	}
 
 	// Sets instance group properties and attaches user to instance group.

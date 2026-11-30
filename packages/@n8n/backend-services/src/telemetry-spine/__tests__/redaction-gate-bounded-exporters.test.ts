@@ -347,4 +347,57 @@ describe('TelemetryRedactionGate & TelemetrySpineDispatcher', () => {
 
 		expect(concurrentQueue.stats().droppedEvents).toBe(0);
 	});
+
+	it('tracks per-reason drop counters in TelemetryRedactionGate.getDropStats() for oversized, circular, unredacted, and hook errors', () => {
+		const gate = new TelemetryRedactionGate();
+
+		// 1. Oversized (>32 KB)
+		const oversized = gate.verifyAndRedact(
+			makeEnvelope({
+				payload: { kind: 'inline', value: { big: 'x'.repeat(40_000) }, bytes: 0, redacted: true },
+			}),
+			{ maxInlineBytes: 32 * 1024 },
+		);
+		expect(oversized.accepted).toBe(false);
+
+		// 2. Circular payload
+		const circularObj: Record<string, unknown> = { ok: true };
+		circularObj.self = circularObj;
+		const circular = gate.verifyAndRedact(
+			makeEnvelope({
+				payload: { kind: 'inline', value: circularObj, bytes: 0, redacted: true },
+			}),
+		);
+		expect(circular.accepted).toBe(false);
+
+		// 3. Unredacted payload
+		const unredacted = gate.verifyAndRedact(
+			makeEnvelope({
+				payload: {
+					kind: 'inline',
+					value: { ok: true },
+					bytes: 16,
+					redacted: false as unknown as true,
+				},
+			}),
+		);
+		expect(unredacted.accepted).toBe(false);
+
+		// 4. Redaction hook error
+		gate.setRedactionHook({
+			redact: () => {
+				throw new Error('boom');
+			},
+		});
+		const hookErr = gate.verifyAndRedact(makeEnvelope());
+		expect(hookErr.accepted).toBe(false);
+
+		expect(gate.getDropStats()).toEqual({
+			totalDropped: 4,
+			oversized: 1,
+			circular: 1,
+			unredacted: 1,
+			redactionError: 1,
+		});
+	});
 });
