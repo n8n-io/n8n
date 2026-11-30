@@ -22,7 +22,9 @@ function createFixture() {
 	qb.skip.mockReturnThis();
 	qb.take.mockReturnThis();
 
+	const create = vi.fn();
 	const manager = mock<EntityManager>({
+		create,
 		createQueryBuilder: vi.fn().mockReturnValue(qb),
 	});
 
@@ -33,7 +35,7 @@ function createFixture() {
 	const personRepository = mock<PersonRepository>();
 	const repository = new ScimUserRepository(dataSource, transactionRunner, personRepository);
 
-	return { repository, dataSource, manager, qb, transactionRunner, personRepository };
+	return { repository, dataSource, manager, create, qb, transactionRunner, personRepository };
 }
 
 const makePerson = (overrides: Partial<Person> = {}): Person =>
@@ -141,7 +143,7 @@ describe('ScimUserRepository', () => {
 
 	describe('createProvisioned', () => {
 		it('creates the person and links the auth identity inside a transaction', async () => {
-			const { repository, manager, transactionRunner, personRepository } = createFixture();
+			const { repository, manager, create, transactionRunner, personRepository } = createFixture();
 			const input = makeProvisionedInput();
 			const created = makePerson();
 			const authIdentity = AuthIdentity.create(created, 'idp-ext-1', 'saml');
@@ -151,7 +153,7 @@ describe('ScimUserRepository', () => {
 				user: created,
 				project: mock<Project>(),
 			});
-			manager.create.mockReturnValue(authIdentity);
+			create.mockReturnValue(authIdentity);
 			manager.save.mockResolvedValue(authIdentity);
 
 			const result = await repository.createProvisioned(
