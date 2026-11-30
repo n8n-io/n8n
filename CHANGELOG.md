@@ -1,3 +1,16 @@
+## [2.50.5](https://github.com/n8n-io/n8n/compare/n8n@2.50.4...n8n@2.50.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* **core:** Raise a pulled workflow redaction policy to the instance floor ([#45685](https://github.com/n8n-io/n8n/issues/45685)) ([045bbca](https://github.com/n8n-io/n8n/commit/045bbca0b38d2e24bba38097a3fb9193c75e819d))
+
+
+### Features
+
+* **core:** Enable workflow suggestions and self-healing by default ([#45796](https://github.com/n8n-io/n8n/issues/45796)) ([f978d7c](https://github.com/n8n-io/n8n/commit/f978d7c5afb2b640d4b5a7f4ab85ca34c9680e3b))
+
+
 ## [2.50.4](https://github.com/n8n-io/n8n/compare/n8n@2.50.3...n8n@2.50.4) (2026-11-30)
 
 
