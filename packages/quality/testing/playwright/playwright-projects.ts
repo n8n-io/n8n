@@ -350,6 +350,19 @@ export function getProjects(): Project[] {
 		timeout: 60000,
 	});
 
+	// API-only, no browser: verifies Helm chart deployment profiles in K3s.
+	// Attaches to a running Helm stack when N8N_HELM_STACK_INFO or N8N_BASE_URL
+	// is set, or creates and tears down its own K3s stack otherwise.
+	projects.push({
+		name: 'helm',
+		testDir: './tests/helm',
+		grep: /@cell:HLM-/,
+		workers: 1,
+		timeout: 360_000,
+		retries: 0,
+		use: { trace: 'off', video: 'off', screenshot: 'off' },
+	});
+
 	projects.push({
 		name: 'performance',
 		testDir: './tests/performance',

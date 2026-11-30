@@ -1,0 +1,6 @@
+# Overlay for the dedicated webhook processor Helm test profile (HLM-04).
+# Builds on charts/n8n/examples/mcp-server.yaml and ci/install/mcp-server.yaml:
+# - Enables debug logging so pod logs record webhook receipt alongside queue enqueue events.
+env:
+  shared:
+    N8N_LOG_LEVEL: debug

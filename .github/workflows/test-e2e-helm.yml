@@ -9,8 +9,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/test-e2e-helm.yml'
-      - 'packages/quality/environments/containers/helm-stack.ts'
-      - 'packages/quality/environments/containers/helm-start-stack.ts'
+      - 'packages/quality/environments/containers/helm-*.ts'
+      - 'packages/quality/environments/containers/helm-values/**'
+      - 'packages/quality/testing/playwright/tests/helm/**'
   workflow_dispatch:
     inputs:
       branch:
@@ -18,7 +19,7 @@ on:
         required: false
         default: ''
       helm-chart-ref:
-        description: 'n8n-hosting branch/tag for Helm chart. Empty uses the tag pinned in helm-stack.ts.'
+        description: 'n8n-hosting branch/tag for Helm chart. Empty uses the tag pinned in helm-helpers.ts.'
         required: false
         default: ''
 
@@ -63,7 +64,7 @@ jobs:
           RUNNERS_IMAGE_BASE_NAME: ghcr.io/${{ github.repository_owner }}/runners
 
   helm-e2e:
-    name: 'Helm E2E (${{ matrix.example }})'
+    name: 'Helm E2E (${{ matrix.profile }})'
     needs: build
     runs-on: blacksmith-4vcpu-ubuntu-2204
     timeout-minutes: 30
@@ -72,7 +73,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        example: [standalone, minimal]
+        include:
+          - profile: standalone
+            example: standalone
+            test_project: e2e
+            test_spec: tests/e2e/nodes/code-node-api.spec.ts
+            reset_e2e_db: 'true'
+            retries: '2'
+          - profile: minimal
+            example: minimal
+            test_project: e2e
+            test_spec: tests/e2e/nodes/code-node-api.spec.ts
+            reset_e2e_db: 'true'
+            retries: '2'
+          - profile: multi-main
+            test_project: helm
+            test_spec: tests/helm/multi-main.spec.ts
+            reset_e2e_db: 'false'
+            retries: '0'
+          - profile: webhook-processor
+            test_project: helm
+            test_spec: tests/helm/webhook-processor.spec.ts
+            reset_e2e_db: 'false'
+            retries: '0'
+          - profile: s3
+            test_project: helm
+            test_spec: tests/helm/s3-binary-storage.spec.ts
+            reset_e2e_db: 'false'
+            retries: '0'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,6 +114,7 @@ jobs:
           build-command: 'pnpm build'
 
       - name: Install Browsers
+        if: matrix.test_project == 'e2e'
         working-directory: packages/quality/testing/playwright
         run: pnpm exec playwright install chromium
 
@@ -98,17 +127,33 @@ jobs:
       - name: Start K3s + Helm stack
         env:
           TESTCONTAINERS_RYUK_DISABLED: 'true'
+          HELM_PROFILE: ${{ matrix.profile }}
+          HELM_EXAMPLE: ${{ matrix.example }}
+          N8N_LICENSE_ACTIVATION_KEY: ${{ secrets.N8N_LICENSE_ACTIVATION_KEY }}
+          N8N_LICENSE_CERT: ${{ secrets.N8N_LICENSE_CERT }}
         run: |
+          set -euo pipefail
           # tsx is a devDependency of n8n-containers, not the repo root, so it
           # must run via that package (root `npx tsx` stopped resolving when
           # shamefully-hoist was removed).
-          pnpm --filter n8n-containers exec tsx helm-start-stack.ts \
-            --env E2E_TESTS=true --env NODE_ENV=development \
-            --example "${{ matrix.example }}" \
-            --image "${{ env.DOCKER_IMAGE }}" \
-            ${HELM_CHART_REF:+--chart-ref "$HELM_CHART_REF"} \
-            --url-file /tmp/n8n-helm-url.txt \
+          STACK_ARGS=(
+            --env E2E_TESTS=true
+            --env NODE_ENV=development
+            --image "${DOCKER_IMAGE}"
+            --url-file /tmp/n8n-helm-url.txt
             --kubeconfig-file /tmp/n8n-helm-kubeconfig.txt
+            --info-file /tmp/n8n-helm-info.json
+          )
+          if [ -n "${HELM_EXAMPLE}" ]; then
+            STACK_ARGS+=(--example "${HELM_EXAMPLE}")
+          else
+            STACK_ARGS+=(--profile "${HELM_PROFILE}")
+          fi
+          if [ -n "${HELM_CHART_REF}" ]; then
+            STACK_ARGS+=(--chart-ref "${HELM_CHART_REF}")
+          fi
+
+          pnpm --filter n8n-containers exec tsx helm-start-stack.ts "${STACK_ARGS[@]}"
 
           N8N_URL=$(cat /tmp/n8n-helm-url.txt)
           echo "n8n URL: ${N8N_URL}"
@@ -116,17 +161,23 @@ jobs:
 
           KUBECONFIG_PATH=$(cat /tmp/n8n-helm-kubeconfig.txt)
           echo "KUBECONFIG=${KUBECONFIG_PATH}" >> "$GITHUB_ENV"
+          echo "N8N_HELM_STACK_INFO=/tmp/n8n-helm-info.json" >> "$GITHUB_ENV"
 
-      - name: Run Code node execution test
+      - name: Run Helm E2E test
         working-directory: packages/quality/testing/playwright
+        env:
+          TEST_PROJECT: ${{ matrix.test_project }}
+          TEST_SPEC: ${{ matrix.test_spec }}
+          RESET_E2E_DB: ${{ matrix.reset_e2e_db }}
+          TEST_RETRIES: ${{ matrix.retries }}
+          PLAYWRIGHT_SKIP_WEBSERVER: 'true'
         run: |
-          N8N_BASE_URL="${{ env.N8N_BASE_URL }}" \
-          RESET_E2E_DB=true \
-          npx playwright test \
-            --project=e2e \
-            tests/e2e/nodes/code-node-api.spec.ts \
+          set -euo pipefail
+          pnpm exec playwright test \
+            --project="${TEST_PROJECT}" \
+            "${TEST_SPEC}" \
             --workers=1 \
-            --retries=2 \
+            --retries="${TEST_RETRIES}" \
             --reporter=list
 
       - name: Debug K8s State
@@ -134,6 +185,9 @@ jobs:
         run: |
           echo "=== Pod Status ==="
           kubectl get pods -o wide
+          echo ""
+          echo "=== Services ==="
+          kubectl get svc -o wide
           echo ""
           echo "=== Pod Descriptions ==="
           kubectl describe pods -l app.kubernetes.io/name=n8n
@@ -145,13 +199,13 @@ jobs:
           kubectl logs -l app.kubernetes.io/name=n8n --all-containers --tail=100 || true
           echo ""
           echo "=== Health Check ==="
-          curl -s -o /dev/null -w "HTTP %{http_code}" "${{ env.N8N_BASE_URL }}/healthz/readiness" || echo "UNREACHABLE"
+          curl -s -o /dev/null -w "HTTP %{http_code}" "${N8N_BASE_URL}/healthz/readiness" || echo "UNREACHABLE"
 
       - name: Upload Failure Artifacts
         if: failure()
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          name: helm-e2e-report-${{ matrix.example }}
+          name: helm-e2e-report-${{ matrix.profile }}
           path: |
             packages/quality/testing/playwright/test-results/
             packages/quality/testing/playwright/playwright-report/
