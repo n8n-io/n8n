@@ -1,4 +1,6 @@
 import {
+	SKILL_CATALOG,
+	type CatalogSkillFileQueryDto,
 	type AgentSkill,
 	type ConnectPublicSkillSource,
 	type ConnectSkillSourceDto,
@@ -55,6 +57,8 @@ import {
 	skillSourceReasonOf,
 	toSkillSourceRequestError,
 } from '../errors/skill-source-request.error';
+import { GitHubSkillSourceClient } from '../sources/github/github-skill-source-client';
+import { SKILL_FILE } from '../sources/github/skill-discovery';
 import { SkillSourceClientRegistry } from '../sources/skill-source-client-registry.service';
 import {
 	skillSourceIdentityKey,
@@ -170,7 +174,30 @@ export class SkillSourceService {
 		private readonly toolBudget: SkillSourceToolBudget,
 		private readonly backoff: SkillSourceBackoff,
 		private readonly recommendedSkillsGate: RecommendedSkillsFlagGate,
+		private readonly github: GitHubSkillSourceClient,
 	) {}
+
+	async readCatalogFile(
+		user: User,
+		{ id, path }: CatalogSkillFileQueryDto,
+		projectId: string | null,
+	): Promise<string> {
+		if (!(await this.recommendedSkillsGate.isEnabled(user))) throw new NotFoundError('Not found');
+		await this.skillAccess.assertCanCreate(user, { projectId });
+		const entry = SKILL_CATALOG.find((item) => item.id === id);
+		if (!entry || (path !== SKILL_FILE && !entry.referenceFiles.includes(path))) {
+			throw new NotFoundError('Catalog file not found');
+		}
+		try {
+			return await this.github.readPublicFile(
+				entry.url,
+				entry.reviewedRevision,
+				`${entry.location}/${path}`,
+			);
+		} catch (error) {
+			throw toSkillSourceRequestError(error);
+		}
+	}
 
 	/**
 	 * Reads a link and lists its skills for the picker. Writes nothing. The connect funnel

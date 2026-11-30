@@ -1230,6 +1230,9 @@ describe('AgentSkillModal', () => {
 		});
 
 		function enableCatalog() {
+			mockedStore(useProjectsStore).myProjects = [
+				{ id: 'team-1', type: 'team', scopes: ['projectSkill:read', 'projectSkill:create'] },
+			] as ProjectListItem[];
 			recommendedSkills.show.value = true;
 			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
 				(flag) => flag === SKILL_SYNC_FLAG,
@@ -1241,14 +1244,7 @@ describe('AgentSkillModal', () => {
 		}
 
 		it('offers discovery alongside the three recommendations when Skill Sync is enabled', async () => {
-			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
-				(flag) => flag === SKILL_SYNC_FLAG,
-			);
-			mockedStore(useSettingsStore).moduleSettings.skills = {
-				skillSyncEnabled: true,
-				skillSyncManagedByEnv: false,
-			};
-			recommendedSkills.show.value = true;
+			enableCatalog();
 			resolveRoute.mockReturnValueOnce({ href: '/settings/context/skills?view=discover' });
 			const open = vi.spyOn(window, 'open').mockReturnValue(null);
 			const view = renderModal({ skillRefsEnabled: true, onAttach: vi.fn() });
@@ -1273,13 +1269,13 @@ describe('AgentSkillModal', () => {
 		});
 
 		it.each([
-			{ sync: false, recommended: true },
-			{ sync: true, recommended: false },
-		])('hides discovery without both gates: %o', ({ sync, recommended }) => {
+			{ sync: false, recommended: true, writable: true },
+			{ sync: true, recommended: false, writable: true },
+			{ sync: true, recommended: true, writable: false },
+		])('hides discovery when access is missing (%o)', ({ sync, recommended, writable }) => {
+			enableCatalog();
 			recommendedSkills.show.value = recommended;
-			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
-				(flag) => flag === SKILL_SYNC_FLAG,
-			);
+			if (!writable) mockedStore(useProjectsStore).myProjects[0].scopes = ['projectSkill:read'];
 			mockedStore(useSettingsStore).moduleSettings.skills = {
 				skillSyncEnabled: sync,
 				skillSyncManagedByEnv: false,

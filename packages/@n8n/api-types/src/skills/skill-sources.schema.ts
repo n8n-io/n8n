@@ -34,6 +34,11 @@ export const SKILL_SOURCE_REASONS = [
 
 export type SkillSourceReason = (typeof SKILL_SOURCE_REASONS)[number];
 
+export class CatalogSkillFileQueryDto extends Z.class({
+	id: z.string().min(1).max(256),
+	path: z.string().min(1).max(512),
+}) {}
+
 /** Where a source puts its skills: Global (`instance`), or a team or personal project. */
 export const skillSourceScopeSchema = z.enum(['instance', 'project']);
 

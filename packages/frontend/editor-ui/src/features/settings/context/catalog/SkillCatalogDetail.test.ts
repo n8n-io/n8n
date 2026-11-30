@@ -2,11 +2,11 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import { waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import type { FrontendModuleSettings } from '@n8n/api-types';
+import { SKILL_CATALOG, type FrontendModuleSettings } from '@n8n/api-types';
+import * as restApi from '@n8n/rest-api-client';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mock } from 'vitest-mock-extended';
 import SkillCatalogDetail from './SkillCatalogDetail.vue';
-import { SKILL_CATALOG } from './skillCatalog';
 const entry = {
 	...SKILL_CATALOG[0],
 	referenceFiles: ['references/guide.md', 'references/nested/notes.md'],
@@ -20,11 +20,11 @@ const source = [
 	'See [another skill](references/other-skill.md) and `references/example.md`.',
 ].join('\n');
 const render = createComponentRenderer(SkillCatalogDetail, {
-	props: { entry, installed: [], canAdd: true },
+	props: { entry, installed: [], projectId: null },
 });
 beforeEach(() => {
 	createTestingPinia();
-	vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(source));
+	vi.spyOn(restApi, 'makeRestApiRequest').mockResolvedValue(source);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -37,36 +37,40 @@ it('shows the author description, file tree, and reviewed file with just the mai
 	expect(view.getByRole('link', { name: 'Open in GitHub' })).toHaveAttribute('href', entry.url);
 	expect(view.getByRole('treeitem', { name: 'guide.md' })).toBeVisible();
 	expect(view.queryByRole('treeitem', { name: /other-skill|example\.md/ })).not.toBeInTheDocument();
-	expect(fetch).toHaveBeenCalledExactlyOnceWith(
-		`https://raw.githubusercontent.com/n8n-io/skills/${entry.reviewedRevision}/${entry.location}/SKILL.md`,
-		expect.objectContaining({ credentials: 'omit' }),
+	expect(restApi.makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+		expect.anything(),
+		'GET',
+		'/skill-sources/catalog/file',
+		{ id: entry.id, path: 'SKILL.md' },
 	);
 	await userEvent.click(view.getByTestId('skill-catalog-add'));
 	expect(view.emitted('add')).toHaveLength(1);
 });
 
 it('opens a reference while the main file loads and reuses its request when navigating back', async () => {
-	const mainFile = Promise.withResolvers<Response>();
-	vi.mocked(fetch).mockReturnValueOnce(mainFile.promise);
-	const view = render();
+	const mainFile = Promise.withResolvers<string>();
+	vi.mocked(restApi.makeRestApiRequest).mockReturnValueOnce(mainFile.promise);
+	const view = render({ props: { projectId: 'team-1' } });
 	await userEvent.click(view.getByRole('button', { name: 'Expand nested' }));
-	vi.mocked(fetch).mockResolvedValueOnce(new Response('# Nested notes'));
+	vi.mocked(restApi.makeRestApiRequest).mockResolvedValueOnce('# Nested notes');
 	await userEvent.click(view.getByRole('treeitem', { name: 'notes.md' }));
 	expect(await view.findByLabelText('references/nested/notes.md')).toHaveTextContent(
 		'# Nested notes',
 	);
-	expect(fetch).toHaveBeenLastCalledWith(
-		`https://raw.githubusercontent.com/n8n-io/skills/${entry.reviewedRevision}/${entry.location}/references/nested/notes.md`,
-		expect.objectContaining({ credentials: 'omit' }),
+	expect(restApi.makeRestApiRequest).toHaveBeenLastCalledWith(
+		expect.anything(),
+		'GET',
+		'/projects/team-1/skill-sources/catalog/file',
+		{ id: entry.id, path: 'references/nested/notes.md' },
 	);
 	await userEvent.click(view.getByRole('treeitem', { name: 'SKILL.md' }));
-	mainFile.resolve(new Response(source));
+	mainFile.resolve(source);
 	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Reviewed instructions');
-	expect(fetch).toHaveBeenCalledTimes(2);
+	expect(restApi.makeRestApiRequest).toHaveBeenCalledTimes(2);
 });
 
 it('keeps the excerpt visible and lets the user retry a failed file read', async () => {
-	vi.mocked(fetch).mockResolvedValueOnce(new Response('', { status: 503 }));
+	vi.mocked(restApi.makeRestApiRequest).mockRejectedValueOnce(new Error('Unavailable'));
 	const view = render();
 	expect(await view.findByText(/Couldn’t load SKILL.md/)).toBeVisible();
 	expect(view.getByRole('treeitem', { name: 'guide.md' })).toBeVisible();
@@ -76,23 +80,14 @@ it('keeps the excerpt visible and lets the user retry a failed file read', async
 });
 
 it('lists only the main file when the skill has no reference paths', async () => {
-	vi.mocked(fetch).mockResolvedValueOnce(new Response('# Instructions'));
+	vi.mocked(restApi.makeRestApiRequest).mockResolvedValueOnce('# Instructions');
 	const view = render({ props: { entry: { ...entry, referenceFiles: [] } } });
 	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Instructions');
 	expect(view.getAllByRole('treeitem')).toHaveLength(1);
 });
 
-it('keeps browsing available without permission to add and links to the installed skill', async () => {
-	const view = render({
-		props: { canAdd: false, installed: [{ id: 'saved-1', label: 'Global' }] },
-	});
-	expect(await view.findByLabelText('SKILL.md')).toBeVisible();
-	expect(view.getByTestId('skill-catalog-add')).toHaveAttribute('aria-disabled', 'true');
-	const add = view.getByTestId('skill-catalog-add');
-	expect(add).toHaveAccessibleDescription(/Ask an admin for permission/);
-	add.focus();
-	await userEvent.keyboard('{Enter}');
-	expect(view.emitted('add')).toBeUndefined();
+it('links to the installed skill', async () => {
+	const view = render({ props: { installed: [{ id: 'saved-1', label: 'Global' }] } });
 	await userEvent.click(view.getByRole('button', { name: 'View skill in Global' }));
 	expect(view.emitted('openInstalled')).toEqual([['saved-1']]);
 });

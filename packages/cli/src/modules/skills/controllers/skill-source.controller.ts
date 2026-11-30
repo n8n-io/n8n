@@ -1,5 +1,6 @@
 import {
 	AcceptSkillSourceUpdatesDto,
+	CatalogSkillFileQueryDto,
 	ReviewSkillSourceUpdateQueryDto,
 	SkillSourceCommitQueryDto,
 	ConnectSkillSourceDto,
@@ -11,7 +12,18 @@ import {
 	DeleteSkillSourceQueryDto,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
-import { Body, Delete, Get, Middleware, Param, Post, Query, RestController } from '@n8n/decorators';
+import {
+	Body,
+	Delete,
+	Get,
+	GlobalScope,
+	Middleware,
+	Param,
+	Post,
+	ProjectScope,
+	Query,
+	RestController,
+} from '@n8n/decorators';
 import type { NextFunction, Response } from 'express';
 
 import { SkillSourceService } from '../services/skill-source.service';
@@ -42,6 +54,16 @@ export class SkillSourceController {
 			return;
 		}
 		next();
+	}
+
+	@Get('/catalog/file')
+	@GlobalScope('skill:read')
+	async catalogFile(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Query query: CatalogSkillFileQueryDto,
+	) {
+		return await this.skillSourceService.readCatalogFile(req.user, query, null);
 	}
 
 	/** The credentials that can read a private source in the scope, for the credential select. */
@@ -190,9 +212,8 @@ export class SkillSourceController {
 	}
 }
 
-/** Project credential routes. The service checks that the source belongs to the project in the URL. */
 @RestController('/projects/:projectId/skill-sources')
-export class ProjectSkillSourceCredentialController {
+export class ProjectSkillSourceController {
 	constructor(
 		private readonly skillSourceService: SkillSourceService,
 		private readonly flagGate: SkillSyncFlagGate,
@@ -205,6 +226,17 @@ export class ProjectSkillSourceCredentialController {
 			return;
 		}
 		next();
+	}
+
+	@Get('/catalog/file')
+	@ProjectScope('projectSkill:read')
+	async catalogFile(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Query query: CatalogSkillFileQueryDto,
+	) {
+		return await this.skillSourceService.readCatalogFile(req.user, query, projectId);
 	}
 
 	@Get('/:sourceId/credentials')

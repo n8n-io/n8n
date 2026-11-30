@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue';
+import { computed, ref } from 'vue';
 import { useAsyncState } from '@vueuse/core';
+import type { SkillCatalogEntry } from '@n8n/api-types';
 import type MarkdownIt from 'markdown-it';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import {
 	N8nButton,
@@ -11,22 +13,22 @@ import {
 	N8nHeading,
 	N8nMarkdown,
 	N8nText,
-	N8nTooltip,
 	N8nTree2,
 } from '@n8n/design-system';
 
-import { fileTree, getCatalogDescription, readCatalogFile } from './catalogSkillFiles';
-import type { SkillCatalogEntry, SkillCatalogInstallation } from './skillCatalog';
+import { getCatalogSkillFile } from '@/features/settings/context/skills.api';
+import { fileTree, getCatalogDescription } from './catalogSkillFiles';
 
 const props = defineProps<{
 	entry: SkillCatalogEntry;
-	installed: SkillCatalogInstallation[];
-	canAdd: boolean;
+	installed: Array<{ id: string; label: string }>;
+	projectId: string | null;
+	disabled?: boolean;
 }>();
 const emit = defineEmits<{ add: []; openInstalled: [id: string] }>();
 const i18n = useI18n();
+const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
-const permissionId = useId();
 
 function formatDescription(markdown: MarkdownIt) {
 	// Descriptions support inline formatting. They must not load embedded content.
@@ -45,7 +47,11 @@ const {
 } = useAsyncState(async (path = 'SKILL.md') => {
 	const cached = files.get(path);
 	if (cached) return await cached;
-	const request = readCatalogFile(props.entry, path);
+	const request = getCatalogSkillFile(
+		rootStore.restApiContext,
+		{ id: props.entry.id, path },
+		props.projectId,
+	);
 	files.set(path, request);
 	try {
 		const text = await request;
@@ -112,26 +118,11 @@ const requirements = computed<BaseTextKey[]>(() => {
 						})
 					}}
 				</N8nButton>
-				<N8nTooltip
-					as-child
-					:disabled="canAdd"
-					:content="i18n.baseText('settings.context.skills.catalog.noPermission')"
-				>
-					<N8nButton
-						:disabled="!canAdd"
-						focusable-when-disabled
-						:aria-describedby="canAdd ? undefined : permissionId"
-						data-test-id="skill-catalog-add"
-						@click="emit('add')"
-					>
-						{{ i18n.baseText('settings.context.skills.catalog.add') }}
-					</N8nButton>
-				</N8nTooltip>
+				<N8nButton :disabled="disabled" data-test-id="skill-catalog-add" @click="emit('add')">
+					{{ i18n.baseText('settings.context.skills.catalog.add') }}
+				</N8nButton>
 			</div>
 		</header>
-		<N8nText v-if="!canAdd" :id="permissionId" size="small" color="text-light">{{
-			i18n.baseText('settings.context.skills.catalog.noPermission')
-		}}</N8nText>
 		<section :class="$style.requirements">
 			<N8nHeading tag="h2" size="small" bold>{{
 				i18n.baseText('settings.context.skills.catalog.requirements')

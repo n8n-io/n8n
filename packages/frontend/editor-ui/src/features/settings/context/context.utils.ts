@@ -117,6 +117,24 @@ export function canWriteInstanceSkillScope(): boolean {
 	return getResourcePermissions(currentUser?.globalScopes).skill?.create === true;
 }
 
+/** Destinations where the user can both read and add skills. Global uses a null project ID. */
+export function getSkillCatalogTargets(): Array<string | null> {
+	const { myProjects, personalProject } = useProjectsStore();
+	const targets: Array<string | null> = [];
+	const global = useUsersStore().currentUser?.globalScopes;
+	if (global?.includes('skill:read') && global.includes('skill:create')) targets.push(null);
+	for (const project of myProjects) {
+		if (project.type !== 'team' && project.id !== personalProject?.id) continue;
+		if (
+			project.scopes?.includes('projectSkill:read') &&
+			project.scopes.includes('projectSkill:create')
+		) {
+			targets.push(project.id);
+		}
+	}
+	return targets;
+}
+
 /**
  * Skills are on while agents, n8n Assistant or instance MCP access is on, and the
  * agents module is active. The backend `SkillsGate` uses the same rule. The skills

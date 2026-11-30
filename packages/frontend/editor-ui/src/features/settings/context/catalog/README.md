@@ -1,10 +1,9 @@
 # Skills catalog
 
 The editor includes the catalog and a short excerpt from each reviewed SKILL.md.
-The detail page shows the file paths stored in the catalog. It loads SKILL.md
-from the reviewed commit on GitHub's raw file host to show the instructions and
-the author's description. Selecting a reference loads only that file from the
-same commit. Neither action calls the GitHub REST API.
+The detail page asks the instance for SKILL.md or the selected reference.
+The instance checks the path against the catalog and caches the file from the
+reviewed commit on GitHub's raw file host. These reads do not use the GitHub REST API.
 Adding a skill reads the current source and runs the content checks in the
 existing GitHub import flow. Catalog changes ship with n8n releases.
 
@@ -12,6 +11,7 @@ Discover and its installed-skill metadata require the `variant`
 treatment of `143_recommended_skills`. Skill Sync must also be enabled. New
 navigation and add-flow telemetry uses the same experiment gate. Existing skill
 and source events still fire without experiment attribution in control.
+Users see Discover when they can read and create skills in the same project or globally.
 
 Installed badges use saved source folders and visible scopes. A renamed synced
 skill still matches. Manual copies and skills that stopped syncing have no
@@ -19,7 +19,7 @@ catalog badge. The agent picker links to Discover in a new tab.
 
 ## Selection reviewed on November 17, 2026
 
-`skillCatalog.ts` records each source, reviewed commit, category, and requirement.
+[`skill-catalog.ts`](../../../../../../../@n8n/api-types/src/skills/skill-catalog.ts) records each source, reviewed commit, category, and requirement.
 Community install counts and ranks come from the
 [Skills.sh all-time leaderboard](https://skills.sh/). They are a dated snapshot.
 The ten community entries are a reviewed selection from that leaderboard.

@@ -1,5 +1,6 @@
 import {
 	connectPublicSkillSourceSchema,
+	SKILL_CATALOG,
 	SKILL_SYNC_FLAG,
 	RECOMMENDED_SKILLS_FLAG,
 	type SkillSourceConnectResponse,
@@ -144,6 +145,60 @@ describe('SkillSourceController', () => {
 		// The flag is checked before the body, so an invalid body does not reveal the route.
 		await discover(owner, {}, 404);
 		await connect(owner, {}, 404);
+	});
+
+	describe('GET /skill-sources/catalog/file', () => {
+		const entry = SKILL_CATALOG[0];
+		const read = (id: string, path: string, agent = owner, projectId?: string) =>
+			agent
+				.get(`${projectId ? `/projects/${projectId}` : ''}/skill-sources/catalog/file`)
+				.query({ id, path });
+
+		it.each(['SKILL.md', entry.referenceFiles[0]])(
+			'reads and caches the pinned public file %s across authorized destinations',
+			async (path) => {
+				github.stop();
+				const upstream = nock('https://raw.githubusercontent.com', {
+					badheaders: ['authorization', 'cookie'],
+				})
+					.get(`/n8n-io/skills/${entry.reviewedRevision}/${entry.location}/${path}`)
+					.once()
+					.reply(200, '# Reviewed file');
+				const expected = { data: '# Reviewed file' };
+				await read(entry.id, path).expect(200, expected);
+				await read(entry.id, path, member, personal.id).expect(200, expected);
+				await read(entry.id, path, editor, team.id).expect(200, expected);
+				await read(entry.id, path, viewer, team.id).expect(403);
+				expect(upstream.isDone()).toBe(true);
+			},
+		);
+
+		it('denies a member access to Global and to an unrelated project', async () => {
+			await read(entry.id, 'SKILL.md', member).expect(403);
+			await read(entry.id, 'SKILL.md', member, otherTeam.id).expect(403);
+		});
+
+		it('requires a signed-in user', async () => {
+			await server.authlessAgent
+				.get('/skill-sources/catalog/file')
+				.query({ id: entry.id, path: 'SKILL.md' })
+				.expect(401);
+		});
+
+		it('rejects unknown skills and paths before fetching files', async () => {
+			await read('unknown', 'SKILL.md').expect(404);
+			await read(entry.id, 'references/not-reviewed.md').expect(404);
+			expect(github.requests.files).toBe(0);
+		});
+
+		it.each([{}, { [SKILL_SYNC_FLAG]: true }, { [RECOMMENDED_SKILLS_FLAG]: 'variant' }])(
+			'requires both experiment flags before serving a file',
+			async (flags) => {
+				postHog.getFeatureFlags.mockResolvedValue(flags);
+				await read(entry.id, 'SKILL.md').expect(404);
+				expect(github.requests.files).toBe(0);
+			},
+		);
 	});
 
 	it('includes visible installed folders only for editor source lists', async () => {

@@ -1,5 +1,3 @@
-import type { BaseTextKey } from '@n8n/i18n';
-
 export const CATALOG_REVIEWED_AT = '2026-11-17';
 export const CATALOG_CATEGORIES = [
 	'build',
@@ -11,22 +9,20 @@ export const CATALOG_CATEGORIES = [
 ] as const;
 export type SkillCatalogCategory = (typeof CATALOG_CATEGORIES)[number];
 
-export type SkillCatalogInstallation = { id: string; label: string };
-
-export interface SkillCatalogEntry {
+interface CatalogEntry<TextKey extends string> {
 	location: string;
 	id: string;
 	category: SkillCatalogCategory;
 	publisher: string;
 	isOfficial?: boolean;
 	url: string;
-	nameKey: BaseTextKey;
-	descriptionKey: BaseTextKey;
-	excerptKey: BaseTextKey;
-	requirementsKey: BaseTextKey;
+	nameKey: TextKey;
+	descriptionKey: TextKey;
+	excerptKey: TextKey;
+	requirementsKey: TextKey;
 	license: string;
 	reviewedRevision: string;
-	referenceFiles: string[];
+	referenceFiles: readonly string[];
 	installs?: number;
 	rank?: number;
 }
@@ -37,7 +33,7 @@ const N8N_SKILL_DEFAULTS = {
 	requirementsKey: 'settings.context.skills.catalog.requirements.n8n',
 	license: 'Apache-2.0',
 	reviewedRevision: '626f50fdf2934116eea2c5469339e03d2d524e83',
-} satisfies Partial<SkillCatalogEntry>;
+} as const;
 
 const MARKETING_SKILL_DEFAULTS = {
 	publisher: 'coreyhaines31',
@@ -45,10 +41,14 @@ const MARKETING_SKILL_DEFAULTS = {
 	requirementsKey: 'settings.context.skills.catalog.requirements.text',
 	license: 'MIT',
 	reviewedRevision: '1f837447b20bb6f0e72d87b80ece1c221c362c7d',
-} satisfies Partial<SkillCatalogEntry>;
+} as const;
+
+function defineCatalog<TextKey extends string>(entries: ReadonlyArray<CatalogEntry<TextKey>>) {
+	return entries;
+}
 
 /** A reviewed selection. Browsing this list makes no network requests. */
-export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
+export const SKILL_CATALOG = defineCatalog([
 	{
 		...N8N_SKILL_DEFAULTS,
 		id: 'n8n-workflow-lifecycle-official',
@@ -399,4 +399,6 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		installs: 159635,
 		rank: 359,
 	},
-];
+]);
+
+export type SkillCatalogEntry = (typeof SKILL_CATALOG)[number];

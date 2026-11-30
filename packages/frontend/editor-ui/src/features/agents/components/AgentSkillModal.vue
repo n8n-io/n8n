@@ -40,7 +40,10 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
-import { preferenceUserName } from '@/features/settings/context/context.utils';
+import {
+	getSkillCatalogTargets,
+	preferenceUserName,
+} from '@/features/settings/context/context.utils';
 import SkillScopeBadge from '@/features/settings/context/components/SkillScopeBadge.vue';
 import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncFlag';
 import { parseScope } from '@/features/settings/context/skills.utils';
@@ -376,7 +379,10 @@ const {
 	trackSkillAdded: trackRecommendedSkillAdded,
 } = useRecommendedSkillsExperiment();
 const skillSyncEnabled = useSkillSyncEnabled();
-const catalogEnabled = computed(() => skillSyncEnabled.value && showRecommendedSkills.value);
+const catalogEnabled = computed(
+	() =>
+		skillSyncEnabled.value && showRecommendedSkills.value && getSkillCatalogTargets().length > 0,
+);
 const recommendedSkillId = ref<RecommendedSkillId>();
 const { loadRecommendedSkill } = useRecommendedSkillLoader();
 const pickerCategories = computed<ToolCategoryKey[]>(() =>

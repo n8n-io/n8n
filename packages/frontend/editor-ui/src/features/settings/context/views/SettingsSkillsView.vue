@@ -31,6 +31,7 @@ import {
 	type SkillSourceListItem,
 	type SkillTelemetryContext,
 	type SkillUserDto,
+	type SkillCatalogEntry,
 } from '@n8n/api-types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useI18n } from '@n8n/i18n';
@@ -96,7 +97,6 @@ import SkillSourceConnectDialog, {
 	type SkillSourcePreset,
 } from '../components/SkillSourceConnectDialog.vue';
 import SkillsTable from '../components/SkillsTable.vue';
-import type { SkillCatalogEntry } from '@/features/settings/context/catalog/skillCatalog';
 import SkillSourceDeleteDialog from '../components/SkillSourceDeleteDialog.vue';
 import SkillSourceCredentialDialog from '../components/SkillSourceCredentialDialog.vue';
 import { useSkillSyncEnabled, useSkillSyncFlag } from '../composables/useSkillSyncFlag';
@@ -108,6 +108,7 @@ import {
 import {
 	canWriteInstanceSkillScope,
 	canWriteProjectSkillScope,
+	getSkillCatalogTargets,
 	keepSortOnClear,
 	preferenceUserName,
 	toSortOption,
@@ -197,7 +198,10 @@ const {
 	trackExposure: trackRecommendedSkillsExposure,
 	trackSkillAdded: trackRecommendedSkillAdded,
 } = useRecommendedSkillsExperiment();
-const catalogEnabled = computed(() => skillSyncEnabled.value && showRecommendedSkills.value);
+const catalogTargets = computed(getSkillCatalogTargets);
+const catalogEnabled = computed(
+	() => skillSyncEnabled.value && showRecommendedSkills.value && catalogTargets.value.length > 0,
+);
 const connectOpen = ref(false);
 const catalogPreset = ref<SkillSourcePreset>();
 const connectTelemetry = ref<SkillTelemetryContext>();
@@ -398,6 +402,12 @@ const scopeOptions = computed<AgentSkillModalScopeOption[]>(() => {
 	}
 	return options;
 });
+
+const catalogScopeOptions = computed(() =>
+	scopeOptions.value.filter(
+		({ target }) => target && catalogTargets.value.includes(target.projectId),
+	),
+);
 
 // Only the newest load updates the page state, so a slow earlier search cannot win.
 const { next: nextLoad } = useLatestFetch();
@@ -1591,7 +1601,7 @@ onMounted(async () => {
 		<SkillCatalog
 			v-if="catalogEnabled && activeView === 'discover'"
 			:loading="uploadBusy"
-			:can-add="scopeOptions.length > 0"
+			:project-id="catalogTargets[0]"
 			:sources="skillsStore.sources"
 			:telemetry-context="skillTelemetry.context"
 			@select="onCatalogSelect"
@@ -1620,7 +1630,7 @@ onMounted(async () => {
 		<SkillSourceConnectDialog
 			v-if="skillSyncEnabled"
 			v-model:open="connectOpen"
-			:scope-options="scopeOptions"
+			:scope-options="catalogPreset ? catalogScopeOptions : scopeOptions"
 			:preset="catalogPreset"
 			:telemetry-context="connectTelemetry"
 			@connected="onSourceConnected"

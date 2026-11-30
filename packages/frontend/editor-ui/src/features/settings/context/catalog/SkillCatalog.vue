@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import type { SkillSourceListItem, SkillTelemetryContext } from '@n8n/api-types';
+import {
+	CATALOG_CATEGORIES,
+	CATALOG_REVIEWED_AT,
+	SKILL_CATALOG,
+	type SkillCatalogCategory,
+	type SkillCatalogEntry,
+	type SkillSourceListItem,
+	type SkillTelemetryContext,
+} from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useSkillTelemetry } from '@/features/settings/context/skills.telemetry';
 import { useSkillScopeDisplay } from '@/features/settings/context/skills.utils';
@@ -17,22 +25,14 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 
-import {
-	CATALOG_CATEGORIES,
-	CATALOG_REVIEWED_AT,
-	SKILL_CATALOG,
-	type SkillCatalogCategory,
-	type SkillCatalogEntry,
-} from './skillCatalog';
-
 const props = withDefaults(
 	defineProps<{
 		loading?: boolean;
-		canAdd?: boolean;
+		projectId: string | null;
 		sources?: SkillSourceListItem[];
 		telemetryContext?: SkillTelemetryContext;
 	}>(),
-	{ canAdd: false, sources: () => [] },
+	{ sources: () => [] },
 );
 const emit = defineEmits<{ select: [entry: SkillCatalogEntry]; openInstalled: [id: string] }>();
 const SkillCatalogDetail = defineAsyncComponent(
@@ -176,7 +176,8 @@ function installs(entry: SkillCatalogEntry) {
 			:key="selected.id"
 			:entry="selected"
 			:installed="installed(selected)"
-			:can-add="canAdd && !loading"
+			:project-id="projectId"
+			:disabled="loading"
 			@add="emit('select', selected)"
 			@open-installed="emit('openInstalled', $event)"
 		/>

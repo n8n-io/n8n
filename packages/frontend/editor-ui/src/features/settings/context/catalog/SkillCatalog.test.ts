@@ -6,7 +6,7 @@ import { within, waitFor } from '@testing-library/vue';
 import { reactive } from 'vue';
 import { mock } from 'vitest-mock-extended';
 import { createTestingPinia } from '@pinia/testing';
-import type { SkillSourceListItem } from '@n8n/api-types';
+import { SKILL_CATALOG, type SkillSourceListItem } from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 const track = vi.fn();
@@ -34,9 +34,8 @@ beforeEach(() => {
 });
 
 import SkillCatalog from './SkillCatalog.vue';
-import { SKILL_CATALOG } from './skillCatalog';
 
-const renderCatalog = createComponentRenderer(SkillCatalog);
+const renderCatalog = createComponentRenderer(SkillCatalog, { props: { projectId: null } });
 
 describe('SkillCatalog', () => {
 	it('combines the purpose filter and search and explains empty results', async () => {
