@@ -79,7 +79,7 @@ describe('findAssistantArtifactCards', () => {
 		});
 	});
 
-	it('shows an Agent card at the latest finished change of a turn, also while the turn is live', () => {
+	it('shows an Agent card at the latest finished change of a turn, during the turn and after it', () => {
 		const running = { ...patchConfig('c2', 'a1'), result: undefined, isLoading: true };
 		const live = findAssistantArtifactCards(
 			[turn('t1', [selectAgent('c1', 'a1'), running], true)],
@@ -88,7 +88,7 @@ describe('findAssistantArtifactCards', () => {
 		expect([...live.keys()]).toEqual(['c1']);
 
 		const cards = findAssistantArtifactCards(
-			[turn('t1', [selectAgent('c1', 'a1'), patchConfig('c2', 'a1')], true)],
+			[turn('t1', [selectAgent('c1', 'a1'), patchConfig('c2', 'a1')])],
 			undefined,
 		);
 		expect([...cards.keys()]).toEqual(['c2']);
