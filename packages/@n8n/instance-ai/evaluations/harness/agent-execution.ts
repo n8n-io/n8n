@@ -35,7 +35,11 @@ import {
 	type EvalAttribution,
 } from './attribution';
 import type { EvalLogger } from './logger';
-import { writeScenarioVerificationSnapshot, type VerificationArtifact } from './scenario-execution';
+import {
+	writeScenarioVerificationSnapshot,
+	type VerificationArtifact,
+	type VerifierInput,
+} from './scenario-execution';
 import { reseedScenarioTables, type ScenarioSeedContext } from './seed-tables';
 import {
 	throwIfFrameworkIssue,
@@ -318,7 +322,7 @@ interface AgentScenarioVerdict {
 		result: ChecklistResult | undefined;
 		verificationResults: ChecklistResult[];
 		verifierAttempts: VerifierAttemptDebug[];
-		verifierInput: { checklist: ChecklistItem[]; artifact: VerificationArtifact };
+		verifierInput: VerifierInput;
 	};
 }
 
@@ -395,10 +399,12 @@ async function gradeAgentExpectations(
 	artifact: VerificationArtifact,
 ): Promise<AgentScenarioVerdict> {
 	const artifactContext = [artifact.workflowContext, artifact.scenarioContext].join('\n\n');
-	const verdicts = await verifyBuildExpectations(
-		units.map((unit) => unit.text),
-		{ transcript, artifactContext, subject: 'agent-runtime' },
-	);
+	const expectations = units.map((unit) => unit.text);
+	const verdicts = await verifyBuildExpectations(expectations, {
+		transcript,
+		artifactContext,
+		subject: 'agent-runtime',
+	});
 	const results = units.map((unit, index) => keyedVerdict(unit, verdicts[index]));
 	const checklist = units.map(
 		(unit, id): ChecklistItem => ({
@@ -420,7 +426,7 @@ async function gradeAgentExpectations(
 				strategy: 'llm',
 			})),
 			verifierAttempts: [],
-			verifierInput: { checklist, artifact },
+			verifierInput: { checklist, artifact, transcript, expectations },
 		},
 	};
 }

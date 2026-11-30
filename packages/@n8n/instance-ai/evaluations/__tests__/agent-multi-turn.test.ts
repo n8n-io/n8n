@@ -9,6 +9,7 @@ import { verifyChecklist } from '../checklist/verifier';
 import type { N8nClient } from '../clients/n8n-client';
 import { AgentRunError } from '../harness/agent-conversation';
 import { executeAgentScenario } from '../harness/agent-execution';
+import { writeScenarioVerificationSnapshot } from '../harness/scenario-execution';
 import type { EvalLogger } from '../harness/logger';
 import type { BuildExpectationResult, ExecutionScenario, TranscriptTurn } from '../types';
 import { createAgentUserProxy, type AgentUserProxy } from '../utils/user-proxy/agent-user';
@@ -403,6 +404,19 @@ describe('executeAgentScenario: per-expectation grading', () => {
 
 		expect(vi.mocked(verifyBuildExpectations).mock.calls[0]?.[1]).toMatchObject({
 			subject: 'agent-runtime',
+		});
+	});
+
+	it('records the transcript and expectation texts the judge read in the snapshot', async () => {
+		vi.mocked(verifyBuildExpectations).mockResolvedValue(verdicts(true, true));
+
+		await run(graded, []);
+
+		const [texts, build] = vi.mocked(verifyBuildExpectations).mock.calls[0] ?? [];
+		const snapshot = vi.mocked(writeScenarioVerificationSnapshot).mock.calls[0]?.[0];
+		expect(snapshot?.verifierInput).toMatchObject({
+			expectations: texts,
+			transcript: build?.transcript,
 		});
 	});
 
