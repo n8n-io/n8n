@@ -1,4 +1,5 @@
 import { Service } from '@n8n/di';
+import { posix } from 'node:path';
 
 /**
  * Generalized fail-closed degraded-mode boot state unifying single-main
@@ -30,6 +31,39 @@ export const DEFAULT_DEGRADED_ALLOWED_ROUTE_PREFIXES: readonly string[] = [
 	'/rest/settings',
 	'/rest/license',
 ];
+
+const DOT_DOT_SEGMENT_RE = /(?:^|\/)\.\.(?:\/|$)/;
+
+/**
+ * Canonicalizes a request pathname for fail-closed degraded-mode routing.
+ * Returns `null` when the path is malformed or contains traversal segments
+ * (`..`), backslashes, or null bytes.
+ */
+export function canonicalizeDegradedRoutePath(pathname: string): string | null {
+	const raw = (pathname.split(/[?#]/)[0] ?? '').trim();
+	if (!raw || raw.includes('\0') || raw.includes('\\') || DOT_DOT_SEGMENT_RE.test(raw)) {
+		return null;
+	}
+
+	let decoded: string;
+	try {
+		decoded = decodeURIComponent(raw);
+	} catch {
+		return null;
+	}
+
+	if (decoded.includes('\0') || decoded.includes('\\') || DOT_DOT_SEGMENT_RE.test(decoded)) {
+		return null;
+	}
+
+	const normalized = posix.normalize(decoded.startsWith('/') ? decoded : `/${decoded}`);
+	if (DOT_DOT_SEGMENT_RE.test(normalized)) {
+		return null;
+	}
+
+	const stripped = normalized.length > 1 ? normalized.replace(/\/+$/, '') : normalized;
+	return stripped.toLowerCase();
+}
 
 @Service()
 export class DegradedBootState {
@@ -69,9 +103,13 @@ export class DegradedBootState {
 
 	isRouteAllowed(pathname: string): boolean {
 		if (this.mode === 'normal') return true;
-		const normalized = pathname.split('?')[0] ?? pathname;
-		return this.allowedRoutePrefixes.some(
-			(prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
-		);
+		const canonical = canonicalizeDegradedRoutePath(pathname);
+		if (canonical === null || canonical === '/healthz/readiness') {
+			return false;
+		}
+		return this.allowedRoutePrefixes.some((prefix) => {
+			const normalizedPrefix = prefix.toLowerCase().replace(/\/+$/, '');
+			return canonical === normalizedPrefix || canonical.startsWith(`${normalizedPrefix}/`);
+		});
 	}
 }

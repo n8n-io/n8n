@@ -82,4 +82,22 @@ describe('DegradedBootState & createDegradedModeMiddleware', () => {
 		expect(state.isDegraded).toBe(false);
 		expect(invokeMiddleware(state, '/rest/executions').nextCalled).toBe(true);
 	});
+
+	it('blocks path traversal and non-canonical readiness probe bypasses with 503', () => {
+		const state = new DegradedBootState();
+		state.enterDegradedMode('LICENSE_EXPIRED');
+
+		for (const bypassPath of [
+			'/healthz/../webhook/order-created',
+			'/rest/license/../../webhook/order-created',
+			'/healthz/%2e%2e/webhook/order-created',
+			'/healthz/readiness/',
+			'/healthz/READINESS',
+			'/HEALTHZ/readiness/',
+		]) {
+			const result = invokeMiddleware(state, bypassPath);
+			expect(result.statusCode).toBe(503);
+			expect(result.nextCalled).toBe(false);
+		}
+	});
 });
