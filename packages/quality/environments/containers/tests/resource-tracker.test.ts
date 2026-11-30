@@ -1,7 +1,8 @@
-import { existsSync } from 'node:fs';
+import { existsSync, symlinkSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 
-import { createPrivateCa } from '../helpers/tls-certs';
+import { createPrivateCa, prepareCustomCaDir } from '../helpers/tls-certs';
 import { ResourceTracker } from '../resource-tracker';
 
 function container(id: string, stop = vi.fn().mockResolvedValue(undefined)) {
@@ -99,5 +100,19 @@ describe('ResourceTracker', () => {
 		expect(existsSync(ca.dir)).toBe(true);
 		await expect(tracker.dispose()).resolves.toEqual({ failures: [], remaining: [] });
 		expect(existsSync(ca.dir)).toBe(false);
+	});
+
+	test('removes tracked custom-CA mount directories including c_rehash symlinks on dispose', async () => {
+		const tracker = new ResourceTracker();
+		const ca = createPrivateCa();
+		const customCaDir = prepareCustomCaDir([ca.caCertPem]);
+		symlinkSync(basename(customCaDir.certFiles[0]), join(customCaDir.dir, 'deadbeef.0'));
+		tracker.trackPath(ca.dir);
+		tracker.trackPath(customCaDir.dir);
+
+		expect(existsSync(customCaDir.dir)).toBe(true);
+		await expect(tracker.dispose()).resolves.toEqual({ failures: [], remaining: [] });
+		expect(existsSync(ca.dir)).toBe(false);
+		expect(existsSync(customCaDir.dir)).toBe(false);
 	});
 });
