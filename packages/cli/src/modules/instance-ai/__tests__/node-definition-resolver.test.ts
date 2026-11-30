@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { resolveNodeTypeDefinition } from '../node-definition-resolver';
+import { listNodeDiscriminators, resolveNodeTypeDefinition } from '../node-definition-resolver';
 
 describe('resolveNodeTypeDefinition', () => {
 	let defsDir: string;
@@ -66,6 +66,12 @@ describe('resolveNodeTypeDefinition — resource/operation split', () => {
 		expect(result.error).toContain('message (post, update)');
 	});
 
+	it('lists the resources and their operations as the discriminators of the node', () => {
+		expect(listNodeDiscriminators('n8n-nodes-base.slack', [defsDir])).toEqual({
+			resources: [{ name: 'message', operations: ['post', 'update'] }],
+		});
+	});
+
 	it('returns the definition when both discriminators are given', () => {
 		const result = resolveNodeTypeDefinition('n8n-nodes-base.slack', [defsDir], {
 			resource: 'message',
@@ -125,6 +131,12 @@ describe('resolveNodeTypeDefinition — operation split without resources', () =
 
 		expect(result.error).toBeUndefined();
 		expect(result.content).toBe('// totp def');
+	});
+
+	it('lists the operations as the discriminators of the node', () => {
+		expect(listNodeDiscriminators('n8n-nodes-base.jwt', [defsDir])).toEqual({
+			operations: ['decode', 'sign'],
+		});
 	});
 });
 

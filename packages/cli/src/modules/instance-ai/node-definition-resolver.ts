@@ -340,51 +340,62 @@ export interface NodeTypeDefinitionResult {
 	error?: string;
 }
 
-export interface NodeDiscriminators {
-	resources: Array<{ name: string; operations: string[] }>;
+/**
+ * The discriminators of a split node: resources with their operations, or the
+ * operations of a node without resources.
+ */
+export type NodeDiscriminators =
+	| { resources: Array<{ name: string; operations: string[] }> }
+	| { operations: string[] };
+
+/** The `resource_<name>/operation_<name>.ts` files of a version directory. */
+function listResourceOperations(
+	versionDir: string,
+	entries: Dirent[],
+): Array<{ name: string; operations: string[] }> {
+	return entries
+		.filter((e) => e.isDirectory() && e.name.startsWith('resource_'))
+		.map((dir) => ({
+			name: dir.name.replace('resource_', ''),
+			operations: flatDiscriminatorValues(
+				readdirSync(safeJoinPath(versionDir, dir.name), { withFileTypes: true }),
+				'operation_',
+			),
+		}));
 }
 
-/**
- * List available resource/operation discriminators for a node.
- * Returns null for flat (non-split) nodes that don't need discriminators.
- */
-export function listNodeDiscriminators(
-	nodeId: string,
-	nodeDefinitionDirs: string[],
-): NodeDiscriminators | null {
+/** The latest split version directory of a node, or null for a flat node. */
+function findLatestSplitVersionDir(nodeId: string, nodeDefinitionDirs: string[]): string | null {
 	const parsed = parseNodeId(nodeId);
 	if (!parsed) return null;
 	if (!isValidPathComponent(parsed.packageName) || !isValidPathComponent(parsed.nodeName))
 		return null;
 
-	const nodesPaths = getNodesPaths(nodeDefinitionDirs);
-	const found = findNodeDir(parsed, nodesPaths);
-	if (!found) return null;
-
-	const { nodeDir } = found;
-
-	// Find latest version
+	const found = findNodeDir(parsed, getNodesPaths(nodeDefinitionDirs));
 	const versions = getNodeVersions(nodeId, nodeDefinitionDirs);
-	if (versions.length === 0) return null;
+	if (!found || versions.length === 0) return null;
 
-	const versionDir = safeJoinPath(nodeDir, versions[0]);
-	if (!existsSync(versionDir) || !statSync(versionDir).isDirectory()) return null;
+	const versionDir = safeJoinPath(found.nodeDir, versions[0]);
+	return existsSync(versionDir) && statSync(versionDir).isDirectory() ? versionDir : null;
+}
+
+/**
+ * List the resource/operation or operation discriminators of a node.
+ * Returns null for flat (non-split) nodes and mode-split nodes.
+ */
+export function listNodeDiscriminators(
+	nodeId: string,
+	nodeDefinitionDirs: string[],
+): NodeDiscriminators | null {
+	const versionDir = findLatestSplitVersionDir(nodeId, nodeDefinitionDirs);
+	if (!versionDir) return null;
 
 	const entries = readdirSync(versionDir, { withFileTypes: true });
-	const resourceDirs = entries.filter((e) => e.isDirectory() && e.name.startsWith('resource_'));
+	const resources = listResourceOperations(versionDir, entries);
+	if (resources.length > 0) return { resources };
 
-	if (resourceDirs.length === 0) return null;
-
-	const resources = resourceDirs.map((dir) => {
-		const resourceName = dir.name.replace('resource_', '');
-		const resourcePath = safeJoinPath(versionDir, dir.name);
-		const ops = readdirSync(resourcePath)
-			.filter((f) => f.startsWith('operation_') && f.endsWith('.ts'))
-			.map((f) => f.replace('operation_', '').replace('.ts', ''));
-		return { name: resourceName, operations: ops };
-	});
-
-	return { resources };
+	const operations = flatDiscriminatorValues(entries, 'operation_').sort();
+	return operations.length > 0 ? { operations } : null;
 }
 
 /**
