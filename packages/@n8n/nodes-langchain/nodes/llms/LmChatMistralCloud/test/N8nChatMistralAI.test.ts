@@ -112,4 +112,36 @@ describe('N8nChatMistralAI', () => {
 			statusCode: 503,
 		});
 	});
+
+	it('should not rewrite the status of rate-limit errors that mention validation in the body', async () => {
+		const fetcher = vi
+			.fn()
+			.mockImplementation(async () =>
+				Response.json(
+					{ message: 'Request validation failed, retry later' },
+					{ status: 429, headers: { 'retry-after': '2' } },
+				),
+			);
+		const model = new N8nChatMistralAI({
+			apiKey: 'test-api-key',
+			model: 'test-model',
+			maxRetries: 0,
+			httpClient: new HTTPClient({ fetcher }),
+			onFailedAttempt: makeN8nLlmFailedAttemptHandler(ctx),
+		});
+
+		const error = (await model.invoke('Hello').catch((caught: unknown) => caught)) as {
+			name: string;
+			status: number;
+			statusCode: number;
+			retryAfterMs: number;
+		};
+
+		expect(error).toMatchObject({
+			name: 'SDKError',
+			status: 429,
+			statusCode: 429,
+			retryAfterMs: 2000,
+		});
+	});
 });

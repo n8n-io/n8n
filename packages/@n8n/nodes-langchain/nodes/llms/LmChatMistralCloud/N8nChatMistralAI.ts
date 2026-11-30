@@ -5,6 +5,7 @@ import type { ChatCompletionRequest } from '@mistralai/mistralai/models/componen
 import type { ChatCompletionResponse } from '@mistralai/mistralai/models/components/chatcompletionresponse.js';
 import type { ChatCompletionStreamRequest } from '@mistralai/mistralai/models/components/chatcompletionstreamrequest.js';
 import type { CompletionEvent } from '@mistralai/mistralai/models/components/completionevent.js';
+import { isRecord } from '@n8n/utils/is-record';
 
 export class N8nChatMistralAI extends ChatMistralAI {
 	private readonly failedAttemptHandler: FailedAttemptHandler | undefined;
@@ -56,6 +57,7 @@ export class N8nChatMistralAI extends ChatMistralAI {
 			} catch (error) {
 				if (
 					error instanceof Error &&
+					!hasNumericStatus(error) &&
 					(error.message.includes('status: 400') ||
 						error.message.toLowerCase().includes('status 400') ||
 						error.message.includes('validation failed'))
@@ -69,3 +71,9 @@ export class N8nChatMistralAI extends ChatMistralAI {
 		});
 	}
 }
+
+const hasNumericStatus = (error: unknown) => {
+	if (!isRecord(error)) return false;
+	const { status, statusCode } = error;
+	return typeof status === 'number' || typeof statusCode === 'number';
+};
