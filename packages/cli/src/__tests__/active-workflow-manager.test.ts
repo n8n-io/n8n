@@ -2273,6 +2273,43 @@ describe('ActiveWorkflowManager', () => {
 				expect(result).toBe(false);
 				expect(activeWorkflowTriggers.addTriggers).not.toHaveBeenCalled();
 			});
+
+			test('adds nothing when the requested node ids are all leased', async () => {
+				useLeasedNode();
+				const workflow = makeWorkflowWith([triggerNode, leasedNode]);
+
+				const result = await makeManager().addNonWebhookTriggers(
+					mock<WorkflowEntity>({ id: 'wf-1' }),
+					workflow,
+					{ ...registrationContext(), nodeIds: new Set(['trigger-leased']) },
+				);
+
+				expect(result).toBe(false);
+				expect(activeWorkflowTriggers.addTriggers).not.toHaveBeenCalled();
+			});
+
+			test('commits and discards schedule collection only for leader-owned nodes', async () => {
+				useLeasedNode();
+
+				await addTo(makeWorkflowWith([triggerNode, leasedNode]));
+
+				expect(scheduleCollectionSession.commit).toHaveBeenCalledTimes(1);
+				expect(scheduleCollectionSession.commit).toHaveBeenCalledWith('wf-1', 'trigger-a');
+				expect(scheduleCollectionSession.discard).toHaveBeenCalledTimes(1);
+				expect(scheduleCollectionSession.discard).toHaveBeenCalledWith('wf-1', 'trigger-a');
+			});
+
+			test('partitions poll nodes together with trigger nodes', async () => {
+				useLeasedNode();
+				const workflow = makeWorkflowWith([triggerNode]);
+				const pollNode = mock<INode>({ id: 'poll-a' });
+				workflow.getPollNodes.mockReturnValue([pollNode, mock<INode>({ id: 'trigger-leased' })]);
+
+				await addTo(workflow);
+
+				const [, , nodeIds] = activeWorkflowTriggers.addTriggers.mock.calls[0];
+				expect(nodeIds).toEqual(['trigger-a', 'poll-a']);
+			});
 		});
 	});
 });
