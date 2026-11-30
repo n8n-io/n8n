@@ -549,9 +549,8 @@ function hasExpectedDisplayValueType(
 }
 
 /**
- * `displayParameter` matches values strictly, while nodes may read them loosely
- * (`if (value)`), so a value whose type differs from the rule's values or from the
- * parameter's declared type can hide a credential the node still uses.
+ * Returns true when a value tested by the display options has a type that the
+ * strict match in `displayParameter` cannot compare reliably.
  */
 function hasUnexpectedDisplayValueType(
 	parameters: INodeParameters,
