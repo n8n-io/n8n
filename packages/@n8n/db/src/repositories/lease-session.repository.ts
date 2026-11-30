@@ -68,8 +68,8 @@ export class LeaseSessionRepository {
 		return result.affected === 1;
 	}
 
-	/** Returns true when the session exists and has not expired at the time of the check, after any lock wait. */
-	async isLive(id: string, ctx: OperationContext): Promise<boolean> {
+	/** Returns true when the session row exists and has not expired at the time of the check, after any lock wait. */
+	async existsUnexpired(id: string, ctx: OperationContext): Promise<boolean> {
 		const count = await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(LeaseSession, 'leaseSession')
