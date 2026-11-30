@@ -1,0 +1,128 @@
+import { nanoid } from 'nanoid';
+
+import { expect, test } from './fixtures';
+import {
+	extractNodeJsonItems,
+	RESTART_CREDENTIAL_PREFIX,
+	RESTART_WORKFLOW_PREFIX,
+} from './smoke-client';
+import { buildRestartPersistenceWorkflow } from './smoke-workflows';
+
+test.describe(
+	'Smoke: Restart persistence',
+	{
+		annotation: [{ type: 'owner', description: 'Developer Platform' }],
+	},
+	() => {
+		test.describe.configure({ mode: 'serial' });
+
+		test(
+			'seeds workflow, credential, and execution before restart',
+			{ tag: '@smoke:pre-restart' },
+			async ({ n8n, smokeClient, smokeUi }) => {
+				await smokeClient.cleanupPreviousRestartArtifacts();
+
+				const marker = nanoid(8);
+				const workflowName = `${RESTART_WORKFLOW_PREFIX} (${marker})`;
+				const credentialName = `${RESTART_CREDENTIAL_PREFIX} (${marker})`;
+
+				const credential = await smokeClient.createCredential({
+					name: credentialName,
+					type: 'httpHeaderAuth',
+					data: {
+						name: 'x-smoke-restart',
+						value: `persist-${marker}`,
+					},
+				});
+
+				const workflow = await smokeClient.createWorkflow(
+					buildRestartPersistenceWorkflow({ name: workflowName, marker }),
+				);
+
+				await n8n.start.fromExistingWorkflow(workflow.id);
+				await smokeUi.executeWorkflowOnCanvas(n8n);
+				await expect(n8n.canvas.getNodeSuccessStatusIndicator('Persist Marker')).toBeVisible({
+					timeout: 30_000,
+				});
+
+				const execution = await smokeClient.waitForExecution(workflow.id, {
+					mode: 'manual',
+					expectedStatus: 'success',
+				});
+				const items = extractNodeJsonItems(execution.runData, 'Persist Marker');
+				expect(items).toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({ marker, persisted: 'survived-restart' }),
+					]),
+				);
+
+				smokeClient.writeRestartState({
+					marker,
+					workflowId: workflow.id,
+					workflowName,
+					credentialId: credential.id,
+					credentialName,
+					executionId: execution.id,
+				});
+			},
+		);
+
+		test(
+			'verifies seeded workflow, credential, and execution survive restart',
+			{ tag: '@smoke:post-restart' },
+			async ({ n8n, smokeClient, smokeUi }) => {
+				await smokeClient.waitForReady();
+				const state = await smokeClient.loadRestartState();
+
+				// Verify seeded workflow survives in API and renders in the browser editor
+				const persistedWorkflow = await smokeClient.getWorkflow(state.workflowId);
+				expect(persistedWorkflow.name).toBe(state.workflowName);
+
+				await n8n.start.fromExistingWorkflow(state.workflowId);
+				await expect(n8n.canvas.getWorkflowName()).toHaveAttribute('title', state.workflowName);
+				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
+
+				// Verify pre-restart execution survives in browser Executions tab and API
+				await n8n.canvas.clickExecutionsTab();
+				await expect(n8n.executions.getSuccessfulExecutionItems().first()).toBeVisible({
+					timeout: 20_000,
+				});
+
+				const persistedExecution = await smokeClient.getExecution(state.executionId);
+				expect(persistedExecution.status).toBe('success');
+				const persistedItems = extractNodeJsonItems(persistedExecution.runData, 'Persist Marker');
+				expect(persistedItems).toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({ marker: state.marker, persisted: 'survived-restart' }),
+					]),
+				);
+
+				// Verify the restarted instance still runs workflows cleanly
+				await n8n.canvas.clickEditorTab();
+				await n8n.canvas.waitForCanvasReady();
+				await smokeUi.executeWorkflowOnCanvas(n8n);
+				const postRestartExecution = await smokeClient.waitForExecution(state.workflowId, {
+					mode: 'manual',
+					expectedStatus: 'success',
+					excludeIds: new Set([state.executionId]),
+				});
+				expect(postRestartExecution.status).toBe('success');
+
+				// Verify seeded credential survives in API and renders in Credentials UI
+				const persistedCredential = await smokeClient.getCredential(state.credentialId);
+				expect(persistedCredential.name).toBe(state.credentialName);
+
+				await n8n.navigate.toCredentials();
+				await n8n.credentials.search(state.credentialName);
+				await expect(n8n.credentials.cards.getCredential(state.credentialName)).toBeVisible({
+					timeout: 15_000,
+				});
+
+				// Clean up persisted smoke artifacts after verification succeeds
+				await smokeClient.deleteWorkflowSafe(state.workflowId);
+				await smokeClient.deleteCredentialSafe(state.credentialId);
+				smokeClient.clearRestartState();
+			},
+		);
+	},
+);

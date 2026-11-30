@@ -380,5 +380,30 @@ export function getProjects(): Project[] {
 		use: { containerConfig: {} },
 	});
 
+	// External-URL browser smoke suite (no n8n-containers, no e2e controller).
+	// Targets any already-running n8n instance via N8N_BASE_URL (default localhost:5678).
+	// When CI sets SMOKE_CHANNEL and SMOKE_PROFILE, the project name becomes the Currents group.
+	const smokeBaseUrl = process.env.N8N_BASE_URL ?? 'http://localhost:5678';
+	const smokeProjectName =
+		process.env.SMOKE_CHANNEL && process.env.SMOKE_PROFILE
+			? `smoke · ${process.env.SMOKE_CHANNEL} · ${process.env.SMOKE_PROFILE}`
+			: 'smoke';
+	projects.push({
+		name: smokeProjectName,
+		testDir: './tests/smoke',
+		workers: 1,
+		fullyParallel: false,
+		timeout: 120_000,
+		retries: 0,
+		use: {
+			baseURL: smokeBaseUrl,
+			browserName: 'chromium',
+			navigationTimeout: 30_000,
+			trace: 'retain-on-failure',
+			video: 'retain-on-failure',
+			screenshot: 'only-on-failure',
+		},
+	});
+
 	return projects;
 }
