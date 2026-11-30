@@ -345,7 +345,7 @@ describe('LeaseClaimer', () => {
 		);
 
 		it('bounds a held lease by its own session time left and fails it once the session changes', async () => {
-			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 			leases.limitFencedTransaction.mockResolvedValue();
 			leases.lockIfHeld.mockResolvedValue(true);
 			await claimer.stop();
@@ -790,8 +790,8 @@ describe('LeaseClaimer', () => {
 
 	describe('fence checks counter', () => {
 		const heldLease = async (fenceBound: FenceBound = { type: 'none' }) => {
-			leases.existsClaimable.mockResolvedValueOnce(true);
-			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 			leases.limitFencedTransaction.mockResolvedValue();
 			leases.lockIfHeld.mockResolvedValue(true);
 			await claimer.stop();
