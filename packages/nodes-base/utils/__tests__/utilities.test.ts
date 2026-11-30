@@ -10,6 +10,7 @@ import {
 	getResolvables,
 	keysToLowercase,
 	removeTrailingSlash,
+	resolveExpressions,
 	shuffleArray,
 	sortItemKeysByPriorityList,
 	wrapData,
@@ -114,6 +115,38 @@ describe('Test keysToLowercase', () => {
 		expect(test4).toEqual(true);
 		expect(test5).toEqual(null);
 		expect(test6).toEqual(undefined);
+	});
+});
+
+describe('resolveExpressions', () => {
+	const evaluate = (values: Record<string, unknown>) => (resolvable: string) => values[resolvable];
+
+	it.each(['$&', '$$', "$'", '$`', "'^[0-9]+$'"])('should insert %s literally', (value) => {
+		expect(resolveExpressions('SELECT {{ $json.v }}', evaluate({ '{{ $json.v }}': value }))).toBe(
+			`SELECT ${value}`,
+		);
+	});
+
+	it('should not substitute an expression inside an already resolved value', () => {
+		const values = { '{{ $json.a }}': '{{ $json.b }}', '{{ $json.b }}': 'b' };
+
+		expect(resolveExpressions('{{ $json.a }} {{ $json.b }}', evaluate(values))).toBe(
+			'{{ $json.b }} b',
+		);
+	});
+
+	it('should resolve repeated expressions', () => {
+		expect(
+			resolveExpressions('{{ $json.a }}-{{ $json.a }}', evaluate({ '{{ $json.a }}': 1 })),
+		).toBe('1-1');
+	});
+
+	it('should keep String.replace semantics in legacy mode', () => {
+		const values = { '{{ $json.a }}': '{{ $json.b }}$$', '{{ $json.b }}': 'b' };
+
+		expect(
+			resolveExpressions('{{ $json.a }} {{ $json.b }}', evaluate(values), { legacy: true }),
+		).toBe('b$ {{ $json.b }}');
 	});
 });
 
@@ -411,4 +444,65 @@ describe('addExecutionHints', () => {
 		);
 		expect(context.addExecutionHints).toHaveBeenCalledWith(selectHint);
 	});
+
+	// These operations also send one query for each input item, but only Postgres has them
+	it.each(['listSchemas', 'listTables'])(
+		'should add run per item hint to Postgres %s operation',
+		(operation) => {
+			const context = {
+				addExecutionHints: vi.fn(),
+			} as unknown as IExecuteFunctions;
+
+			addExecutionHints(
+				context,
+				mock<INode>({
+					type: POSTGRES_NODE_TYPE,
+				}),
+				[{ json: {} }, { json: {} }],
+				operation,
+				false,
+			);
+			expect(context.addExecutionHints).toHaveBeenCalledWith(selectHint);
+		},
+	);
+
+	it.each(['listSchemas', 'listTables'])(
+		'should add no hint to MySQL %s operation',
+		(operation) => {
+			const context = {
+				addExecutionHints: vi.fn(),
+			} as unknown as IExecuteFunctions;
+
+			addExecutionHints(
+				context,
+				mock<INode>({
+					type: MYSQL_NODE_TYPE,
+				}),
+				[{ json: {} }, { json: {} }],
+				operation,
+				false,
+			);
+			expect(context.addExecutionHints).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(['listSchemas', 'listTables'])(
+		'should add no hint to Postgres %s operation when execute once is on',
+		(operation) => {
+			const context = {
+				addExecutionHints: vi.fn(),
+			} as unknown as IExecuteFunctions;
+
+			addExecutionHints(
+				context,
+				mock<INode>({
+					type: POSTGRES_NODE_TYPE,
+				}),
+				[{ json: {} }, { json: {} }],
+				operation,
+				true,
+			);
+			expect(context.addExecutionHints).not.toHaveBeenCalled();
+		},
+	);
 });

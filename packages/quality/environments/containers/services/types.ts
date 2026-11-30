@@ -9,6 +9,7 @@ export const SERVICE_NAMES = [
 	'postgres',
 	'enginePostgres',
 	'redis',
+	'redisCluster',
 	'mailpit',
 	'gitea',
 	'keycloak',
@@ -18,18 +19,21 @@ export const SERVICE_NAMES = [
 	'tracing',
 	'proxy',
 	'taskRunner',
+	'engineTaskRunner',
 	'loadBalancer',
 	'cloudflared',
 	'kafka',
 	'ngrok',
 	'mysql',
 	'localstack',
+	'azurite',
 	'vault',
 	'kent',
 	'postgresExporter',
 	'cadvisor',
 	'sandbox',
 	'npmRegistry',
+	'litellm',
 ] as const;
 
 export type ServiceName = (typeof SERVICE_NAMES)[number];
@@ -85,10 +89,22 @@ export interface StackConfig {
 	/**
 	 * Runs engine v2. `container` starts a data plane container next to the
 	 * main; `in-process` hosts it in the main. Needs Postgres (`postgres: true`
-	 * or a service that brings it), one main, no workers, no webhook procs.
+	 * or a service that brings it) and no webhook procs. `in-process` also needs
+	 * exactly one main and no workers.
 	 */
 	engine?: EngineMode;
+	/**
+	 * With `engine: 'container'`, starts one engine container per role (`api`,
+	 * `orchestrator`, `step-worker`) instead of one with every role.
+	 */
+	splitEngineRoles?: boolean;
+	/** Share one temporary storage directory across all n8n containers. */
+	sharedStorage?: boolean;
 	env?: Record<string, string>;
+	/** Remove these keys after the stack merges the n8n environment. */
+	unsetEnv?: string[];
+	/** Copy these files into each main, worker, and webhook container. */
+	files?: FileToMount[];
 	projectName?: string;
 	resourceQuota?: { memory?: number; cpu?: number };
 	workerResourceQuota?: { memory?: number; cpu?: number };
@@ -100,8 +116,12 @@ export interface StackConfig {
 	/** When set, the Docker network uses this exact name instead of a random UUID. */
 	networkName?: string;
 	/**
-	 * Caddy load-balancer upstream-selection policy. Only applies when `mains > 1`
-	 * or `webhooks > 0` (anything that triggers the LB to start).
+	 * Start Caddy and serve n8n under an absolute subpath, such as `/n8n/`.
+	 * Use with `n8n-playwright/containers` and relative paths; root-relative requests receive HTTP 404.
+	 */
+	pathPrefix?: string;
+	/**
+	 * Caddy upstream-selection policy. Applies when the stack starts Caddy.
 	 * Defaults to `'first'` — sticky to main #1, useful for UI debuggability.
 	 * Benchmarks should set `'round_robin'` to actually distribute load.
 	 */
@@ -128,6 +148,23 @@ export interface StackConfig {
 	userHomeHostDir?: string;
 	/** Run the n8n containers as this uid:gid (e.g. the host user for bind mounts). */
 	user?: string;
+	/** Container settings for the main, worker, and webhook processes. */
+	n8nContainer?: {
+		/** Make the root filesystem read-only. Incompatible with copied files. */
+		readOnlyRootfs?: boolean;
+		/** Map from container paths to Docker tmpfs options. Keep copied files outside these paths. */
+		tmpfs?: Record<string, string>;
+		/** Docker platform, for example `linux/arm64`. Requires a matching local image. */
+		platform?: string;
+		/** Override the container entrypoint (Docker `Entrypoint`). */
+		entrypoint?: string[];
+		/** Override the container command (Docker `Cmd`). Worker and webhook roles append their subcommand. */
+		command?: string[];
+		/** Hard container memory limit in bytes (Docker `HostConfig.Memory`). Overrides `resourceQuota.memory`. */
+		memoryBytes?: number;
+		/** Total memory plus swap limit in bytes (Docker `HostConfig.MemorySwap`). Requires a memory limit; set equal to memory to disable swap, or `-1` for unlimited swap. */
+		memorySwapBytes?: number;
+	};
 }
 
 export interface Service<TResult extends ServiceResult = ServiceResult> {

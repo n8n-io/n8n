@@ -526,7 +526,7 @@ async function unpublishWorkflow() {
 		name: WORKFLOW_HISTORY_VERSION_UNPUBLISH,
 		data: {
 			workflowId: props.data.id,
-			versionName: props.data.name,
+			workflowName: props.data.name,
 			eventBus: unpublishEventBus,
 		},
 	});
@@ -822,6 +822,7 @@ const tags = computed(
 					:actions="actions"
 					placement="bottom-end"
 					theme="dark"
+					icon-size="medium"
 					data-test-id="workflow-card-actions"
 					@action="onAction"
 				/>
