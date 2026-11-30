@@ -78,11 +78,20 @@ async function decide(
 			cache: true,
 		}).structuredOutput(agentUserDecisionSchema);
 		const result = await agent.generate(prompt);
+		if (result.error !== undefined) {
+			const message = describeError(result.error);
+			config.logger?.warn(`[agent-user] model call failed: ${message}`);
+			return { error: `the simulated user's model call failed: ${message}` };
+		}
 		const parsed = agentUserDecisionSchema.safeParse(result.structuredOutput);
 		return parsed.success ? parsed.data : { error: 'the simulated user gave no usable decision' };
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
+		const message = describeError(error);
 		config.logger?.warn(`[agent-user] decision failed: ${message}`);
 		return { error: `the simulated user's model call failed: ${message}` };
 	}
+}
+
+function describeError(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
 }

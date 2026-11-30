@@ -53,6 +53,24 @@ describe('createAgentUserProxy', () => {
 		});
 	});
 
+	it('reports and logs a provider failure returned on the result', async () => {
+		answering(async () => ({ error: new Error('overloaded') }));
+		const warn = vi.fn();
+		const logger = {
+			info: vi.fn(),
+			verbose: vi.fn(),
+			success: vi.fn(),
+			warn,
+			error: vi.fn(),
+			isVerbose: false,
+		};
+
+		const reply = await createAgentUserProxy({ logger }).nextMessage(context);
+
+		expect(reply).toEqual({ kind: 'error', error: expect.stringContaining('overloaded') });
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining('overloaded'));
+	});
+
 	it('returns an error when the model gives no usable decision', async () => {
 		answering(async () => ({ structuredOutput: { action: 'send_message' } }));
 
