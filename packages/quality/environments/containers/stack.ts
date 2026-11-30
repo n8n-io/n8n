@@ -25,7 +25,8 @@ import {
 	type N8NInstancesResult,
 	type N8NStartupDiagnostics,
 } from './services/n8n';
-import type { PostgresHelper } from './services/postgres';
+import { resolvePostgresTlsOptions, type PostgresHelper } from './services/postgres';
+import { resolveRedisAclOptions, resolveRedisTlsOptions } from './services/redis';
 import { assertCompatibleRedisServices } from './services/redis-cluster';
 import { helperFactories, services } from './services/registry';
 import type { TaskRunnerResult } from './services/task-runner';
@@ -196,12 +197,32 @@ function normalizePathPrefix(value: string): string {
 	return `${prefix}/`;
 }
 
+export function assertCompatibleStackTlsOptions(
+	config: Pick<StackConfig, 'postgres' | 'postgresTls' | 'redisTls' | 'redisAcl' | 'services'>,
+): void {
+	const enabledServices = config.services ?? [];
+	const postgresTls = resolvePostgresTlsOptions(config.postgresTls);
+	const redisTls = resolveRedisTlsOptions(config.redisTls);
+	const redisAcl = resolveRedisAclOptions(config.redisAcl);
+
+	if (config.postgres === false && postgresTls) {
+		throw new Error('Cannot enable postgresTls when postgres is set to false');
+	}
+
+	if (enabledServices.includes('redisCluster') && (redisTls || redisAcl)) {
+		throw new Error(
+			'Cannot configure standalone Redis TLS or ACL options together with "redisCluster"',
+		);
+	}
+}
+
 export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> {
 	const {
 		mains = 1,
 		workers = 0,
 		webhooks = 0,
 		postgres: usePostgresConfig = false,
+		postgresTls,
 		engine,
 		splitEngineRoles,
 		sharedStorage,
@@ -228,6 +249,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 	}
 
 	assertCompatibleRedisServices(enabledServices);
+	assertCompatibleStackTlsOptions(config);
 
 	const log = createElapsedLogger('stack');
 
@@ -235,7 +257,11 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 		config.pathPrefix === undefined ? undefined : normalizePathPrefix(config.pathPrefix);
 	const isQueueMode = mains > 1 || workers > 0 || webhooks > 0;
 	const needsLoadBalancer = mains > 1 || webhooks > 0 || pathPrefix !== undefined;
-	const usePostgres = usePostgresConfig || isQueueMode || enabledServices.includes('keycloak');
+	const usePostgres =
+		usePostgresConfig ||
+		Boolean(postgresTls) ||
+		isQueueMode ||
+		enabledServices.includes('keycloak');
 
 	assertEngineSupported({ engine, splitEngineRoles, mains, workers, webhooks, usePostgres });
 

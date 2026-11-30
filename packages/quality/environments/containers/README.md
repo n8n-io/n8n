@@ -202,6 +202,16 @@ import { test } from 'n8n-playwright/containers';
 test.use({ capability: { pathPrefix: '/n8n/' } });
 ```
 
+### Private-CA TLS and Redis ACL
+
+All TLS and Redis ACL options are off by default.
+
+- `createPrivateCa()` and `createUntrustedCa()` generate ephemeral root CAs and leaf certificates with container hostname SANs. Call `cleanup()` when you create a CA directly.
+- `postgresTls`: Pass `true` or `{ ca, subjectAltNames, requireTls }` to run PostgreSQL with `ssl=on`, `pg_hba.conf` requiring `hostssl`, and `DB_POSTGRESDB_SSL_*` pointing at the private CA.
+- `redisTls`: Pass `true` or `{ ca, subjectAltNames, port }` to run standalone Redis on TLS only (`--port 0 --tls-port 6380`) with `QUEUE_BULL_REDIS_TLS=true` and `NODE_EXTRA_CA_CERTS`.
+- `redisAcl`: Pass `true` or `{ username, password }` to disable the `default` Redis user and configure `QUEUE_BULL_REDIS_USERNAME` and `QUEUE_BULL_REDIS_PASSWORD`.
+- When the stack generates an ephemeral CA (`postgresTls: true` or `redisTls: true`), `stack.stop()` removes the temporary certificate directory automatically.
+
 ## Architecture
 
 ```
@@ -435,8 +445,8 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 
 | Service | Helper | Description |
 |---------|--------|-------------|
-| `postgres` | - | PostgreSQL database (version from `postgres-versions.json`) |
-| `redis` | - | Redis for queue mode |
+| `postgres` | ✓ | PostgreSQL database (version from `postgres-versions.json`, opt-in `postgresTls`) |
+| `redis` | ✓ | Redis for queue mode (opt-in `redisTls` and `redisAcl`) |
 | `redisCluster` | ✓ | 3-node Redis Cluster for queue mode (`QUEUE_BULL_REDIS_CLUSTER_NODES`) |
 | `mailpit` | ✓ | Email testing (SMTP + UI) |
 | `gitea` | ✓ | Git server for source control |
