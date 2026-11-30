@@ -894,6 +894,7 @@ describe('useExecutionDebugging()', () => {
 
 			await executionDebugging.applyExecutionData('1');
 
+			expect(collaborationStore.ensureWriteLockState).toHaveBeenCalledWith('test-workflow');
 			expect(workflowStore.getExecution).not.toHaveBeenCalled();
 			expect(toast.showToast).not.toHaveBeenCalled();
 			expect(mockRouterReplace).not.toHaveBeenCalled();
@@ -913,6 +914,7 @@ describe('useExecutionDebugging()', () => {
 
 			await executionDebugging.applyExecutionData('1');
 
+			expect(collaborationStore.ensureWriteLockState).toHaveBeenCalledWith('test-workflow');
 			expect(workflowStore.getExecution).not.toHaveBeenCalled();
 			expect(toast.showToast).not.toHaveBeenCalled();
 			expect(mockRouterReplace).not.toHaveBeenCalled();
@@ -932,6 +934,7 @@ describe('useExecutionDebugging()', () => {
 
 			await executionDebugging.applyExecutionData('1');
 
+			expect(collaborationStore.ensureWriteLockState).toHaveBeenCalledWith('test-workflow');
 			expect(workflowStore.getExecution).not.toHaveBeenCalled();
 			expect(toast.showToast).not.toHaveBeenCalled();
 			expect(mockRouterReplace).not.toHaveBeenCalled();
@@ -949,6 +952,7 @@ describe('useExecutionDebugging()', () => {
 
 			await executionDebugging.applyExecutionData('1');
 
+			expect(workflowStore.getExecution).toHaveBeenCalledWith('1');
 			expect(setWorkflowExecutionData).not.toHaveBeenCalled();
 			expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
 			expect(uiStore.markStateDirty).not.toHaveBeenCalled();
@@ -970,6 +974,7 @@ describe('useExecutionDebugging()', () => {
 
 			await executionDebugging.applyExecutionData('1');
 
+			expect(mockConfirm).toHaveBeenCalledTimes(1);
 			expect(mockWorkflowDocumentStore.unpinNodeData).not.toHaveBeenCalled();
 			expect(setWorkflowExecutionData).not.toHaveBeenCalled();
 			expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
@@ -991,6 +996,7 @@ describe('useExecutionDebugging()', () => {
 
 			await executionDebugging.applyExecutionData('1');
 
+			expect(mockConfirm).toHaveBeenCalledTimes(1);
 			expect(setWorkflowExecutionData).not.toHaveBeenCalled();
 			expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
 			expect(uiStore.markStateDirty).not.toHaveBeenCalled();
