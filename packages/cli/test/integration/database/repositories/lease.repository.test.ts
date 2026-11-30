@@ -102,7 +102,6 @@ describe('LeaseRepository', () => {
 	});
 
 	beforeAll(async () => {
-		Container.get(GlobalConfig).database.postgresdb.poolSize = 4;
 		await testDb.init();
 		repository = Container.get(LeaseRepository);
 		isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
@@ -554,13 +553,12 @@ describe('LeaseRepository', () => {
 			async () => {
 				const holder = await insertSession();
 				await heldRow({ leaseSessionId: holder });
-				const runner = Container.get(TransactionRunner);
 				let finishFenced!: () => void;
 				const fencedMayFinish = new Promise<void>((resolve) => (finishFenced = resolve));
 				let fenceChecked!: (held: boolean) => void;
 				const fenceHasChecked = new Promise<boolean>((resolve) => (fenceChecked = resolve));
 
-				const fenced = runner.run({}, async (ctx) => {
+				const fenced = secondaryRunner.run({}, async (ctx) => {
 					fenceChecked(await repository.lockIfHeld(fence('a', holder, 7), ctx));
 					await fencedMayFinish;
 				});
@@ -583,7 +581,7 @@ describe('LeaseRepository', () => {
 			async () => {
 				const holder = await insertSession();
 				await heldRow({ leaseSessionId: holder });
-				const blocker = Container.get(DataSource).createQueryRunner();
+				const blocker = secondaryDataSource!.createQueryRunner();
 				await blocker.connect();
 				await blocker.startTransaction();
 				await blocker.manager
