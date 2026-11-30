@@ -1126,6 +1126,52 @@ describe('POST /workflows', () => {
 		expect(response.statusCode).toBe(200);
 	});
 
+	describe('in a team project', () => {
+		const workflowUsing = (credential: { id: string; name: string }, projectId: string) => ({
+			...makeWorkflow({ withPinData: false, withCredential: credential }),
+			projectId,
+		});
+
+		it('rejects the owner saving a personal credential of another user that the project does not hold', async () => {
+			const teamProject = await createTeamProject();
+			const credential = await saveCredential(randomCredentialPayload(), { user: member });
+
+			const response = await authOwnerAgent
+				.post('/workflows')
+				.send(workflowUsing(credential, teamProject.id));
+
+			expect(response.statusCode).toBe(400);
+			expect(response.body.message).toBe(
+				'The workflow you are trying to save contains credentials that are not shared with you',
+			);
+		});
+
+		it('lets the owner save a credential that a team project holds', async () => {
+			const teamProject = await createTeamProject();
+			const otherTeamProject = await createTeamProject();
+			const credential = await saveCredential(randomCredentialPayload(), { user: member });
+			await shareCredentialWithProjects(credential, [otherTeamProject]);
+
+			const response = await authOwnerAgent
+				.post('/workflows')
+				.send(workflowUsing(credential, teamProject.id));
+
+			expect(response.statusCode).toBe(200);
+		});
+
+		it('lets a project member save their own personal credential', async () => {
+			const teamProject = await createTeamProject();
+			await linkUserToProject(member, teamProject, 'project:editor');
+			const credential = await saveCredential(randomCredentialPayload(), { user: member });
+
+			const response = await authMemberAgent
+				.post('/workflows')
+				.send(workflowUsing(credential, teamProject.id));
+
+			expect(response.statusCode).toBe(200);
+		});
+	});
+
 	test('Should always create workflow history version', async () => {
 		const payload = {
 			name: 'testing',
