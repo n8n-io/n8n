@@ -89,9 +89,29 @@ export class EngineV2DurableAgentHost implements DurableAgentHost {
 		return this.options.clock ? this.options.clock() : new Date().toISOString();
 	}
 
-	async readSnapshot(ref: HostBlobRef): Promise<AgentRoundCheckpoint> {
+	private async verifyAndReadBlob(ref: HostBlobRef): Promise<string> {
+		const expiresMs = Date.parse(ref.expiresAt);
+		const nowMs = Date.parse(this.nowIso());
+		if (Number.isNaN(expiresMs) || (!Number.isNaN(nowMs) && expiresMs <= nowMs)) {
+			throw new Error(`Snapshot blob expired: ${ref.uri}`);
+		}
 		const raw = await this.options.blobStore.read(ref);
+		const actualSha256 = createHash('sha256').update(raw).digest('hex');
+		if (actualSha256 !== ref.sha256) {
+			throw new Error(
+				`Snapshot blob integrity mismatch for ${ref.uri}: expected ${ref.sha256}, got ${actualSha256}`,
+			);
+		}
+		return raw;
+	}
+
+	async readSnapshot(ref: HostBlobRef): Promise<AgentRoundCheckpoint> {
+		const raw = await this.verifyAndReadBlob(ref);
 		return JSON.parse(raw) as AgentRoundCheckpoint;
+	}
+
+	async readBlob(ref: HostBlobRef): Promise<string> {
+		return await this.verifyAndReadBlob(ref);
 	}
 
 	async writeSnapshot(checkpoint: AgentRoundCheckpoint): Promise<HostBlobRef> {
@@ -107,6 +127,23 @@ export class EngineV2DurableAgentHost implements DurableAgentHost {
 			this.options.inlinePayloadLimitBytes,
 			this.options.blobStore,
 		);
+	}
+
+	async peekSignals(executionId: string, stepId: string): Promise<readonly HostExecutionSignal[]> {
+		return this.options.signalInbox.peekPending(executionId, stepId);
+	}
+
+	async ackSignals(
+		executionId: string,
+		stepId: string,
+		signalIds: readonly string[],
+	): Promise<void> {
+		if (signalIds.length === 0) return;
+		if (this.options.signalInbox.ackSignals) {
+			this.options.signalInbox.ackSignals(executionId, stepId, signalIds, this.nowIso());
+			return;
+		}
+		this.options.signalInbox.drainPending(executionId, stepId, this.nowIso());
 	}
 
 	async drainSignals(executionId: string, stepId: string): Promise<readonly HostExecutionSignal[]> {
@@ -132,6 +169,10 @@ export class EngineV2DurableAgentHost implements DurableAgentHost {
 			chunkType: chunk.chunkType,
 			payload: redactedPayload,
 		};
-		this.options.emitLifecycleEvent(event);
+		try {
+			this.options.emitLifecycleEvent(event);
+		} catch {
+			// Ephemeral stream chunk delivery is best-effort and must not abort a durable round.
+		}
 	}
 }

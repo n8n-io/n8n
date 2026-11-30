@@ -36,6 +36,9 @@ import { CredentialsHelper } from '@/credentials-helper';
 import { NodeTypesProxy } from '@n8n/backend-services';
 
 import { EngineAdditionalDataBuilder } from './engine-additional-data';
+import { DataPlaneAgentStepExecutor } from './agent-convergence/dp-agent-step-executor';
+import { InMemorySnapshotBlobStore } from './agent-convergence/engine-v2-durable-agent-host';
+import { AgentRoundLedger, InMemoryExecutionSignalInbox, UnimplementedError } from '@n8n/engine';
 import { EngineControlPlaneTransport } from './control-plane/engine-control-plane-transport';
 import { EngineCredentialsClient } from './credentials/engine-credentials-client';
 import { EngineWorkflowResolveClient } from './workflow-resolve/engine-workflow-resolve-client';
@@ -211,10 +214,38 @@ export class EngineV2Runtime {
 							stopping.signal,
 						),
 				}),
+				agentStepExecutor: this.createAgentStepExecutorAdapter(lifecycleEventSender),
 			}),
 		});
 		// Stored first, so the rollback can stop a queue that began consuming before `start()` threw.
 		this.engine.start();
+	}
+
+	private createAgentStepExecutorAdapter(lifecycleEventSender?: { send: LifecycleEventCallback }) {
+		const dpAgentExecutor = new DataPlaneAgentStepExecutor({
+			roundLedger: new AgentRoundLedger(),
+			signalInbox: new InMemoryExecutionSignalInbox(),
+			blobStore: new InMemorySnapshotBlobStore(),
+			redactionGuard: {
+				redact<T>(value: T): T {
+					return value;
+				},
+			},
+			emitLifecycleEvent: (event) => {
+				if (lifecycleEventSender) {
+					void lifecycleEventSender.send([event], new AbortController().signal).catch(() => {});
+				}
+			},
+		});
+
+		return {
+			dpAgentExecutor,
+			execute: async () => {
+				throw new UnimplementedError(
+					'Agent step model driver binding must be supplied per execution via DataPlaneAgentStepExecutor',
+				);
+			},
+		};
 	}
 
 	private resumeMinters(): Pick<
