@@ -37,7 +37,7 @@ on:
         type: string
         default: ''
       n8n_pc_image:
-        description: 'Optional pointer-compressed n8n image reference (repo@sha256:... or repo:tag); overrides channel default'
+        description: 'Optional pointer-compressed n8n image reference (repo@sha256:... or repo:tag)'
         required: false
         type: string
         default: ''
@@ -47,7 +47,7 @@ on:
         type: string
         default: ''
       runners_distroless_image:
-        description: 'Optional distroless runners image reference (repo@sha256:... or repo:tag); overrides channel default'
+        description: 'Optional distroless runners image reference (repo@sha256:... or repo:tag)'
         required: false
         type: string
         default: ''
@@ -60,7 +60,23 @@ concurrency:
   group: >-
     release-smoke-${{
       github.event_name == 'workflow_run'
-      && (github.event.workflow_run.name == 'Build: v3 Nightly Docker Images' && '3.x' || 'master')
+      && contains(github.workflow_ref, '/.github/workflows/test-release-smoke.yml@')
+      && inputs.channel == ''
+      && (
+        github.repository == 'n8n-io/n8n'
+        && github.event.workflow_run.conclusion == 'success'
+        && github.event.workflow_run.head_branch == 'master'
+        && (
+          (github.event.workflow_run.name == 'Docker: Build and Push'
+            && github.event.workflow_run.event == 'schedule'
+            && 'master')
+          || (github.event.workflow_run.name == 'Build: v3 Nightly Docker Images'
+            && (github.event.workflow_run.event == 'schedule'
+              || github.event.workflow_run.event == 'workflow_dispatch')
+            && '3.x')
+        )
+        || format('skip-{0}', github.run_id)
+      )
       || (inputs.channel || 'master')
     }}
   cancel-in-progress: false
@@ -69,16 +85,24 @@ jobs:
   resolve:
     name: Resolve published images
     # Skip fork repos, failed builds, and ad-hoc branch dispatches of Docker: Build and Push.
-    # For workflow_call, github.event_name matches the caller's trigger (for example pull_request),
-    # so only workflow_run events go through the nightly build filter.
+    # For workflow_call, github.event_name matches the caller's trigger (which may itself be
+    # workflow_run), so only direct workflow_run triggers of this file go through the nightly filter.
     if: |
       github.repository == 'n8n-io/n8n' &&
-      (github.event_name != 'workflow_run' ||
+      (!(github.event_name == 'workflow_run' &&
+         contains(github.workflow_ref, '/.github/workflows/test-release-smoke.yml@') &&
+         inputs.channel == '' &&
+         inputs.n8n_image == '' &&
+         inputs.n8n_pc_image == '' &&
+         inputs.runners_image == '' &&
+         inputs.runners_distroless_image == '') ||
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_branch == 'master' &&
-        (github.event.workflow_run.event == 'schedule' ||
+        ((github.event.workflow_run.name == 'Docker: Build and Push' &&
+          github.event.workflow_run.event == 'schedule') ||
          (github.event.workflow_run.name == 'Build: v3 Nightly Docker Images' &&
-          github.event.workflow_run.event == 'workflow_dispatch'))))
+          (github.event.workflow_run.event == 'schedule' ||
+           github.event.workflow_run.event == 'workflow_dispatch')))))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -102,6 +126,7 @@ jobs:
         id: context
         env:
           EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
           INPUT_CHANNEL: ${{ inputs.channel }}
           INPUT_N8N_IMAGE: ${{ inputs.n8n_image }}
           INPUT_N8N_PC_IMAGE: ${{ inputs.n8n_pc_image }}
@@ -110,20 +135,55 @@ jobs:
           TRIGGER_WORKFLOW: ${{ github.event.workflow_run.name }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "workflow_run" ]; then
-            if [ "$TRIGGER_WORKFLOW" = "Build: v3 Nightly Docker Images" ]; then
-              CHANNEL="3.x"
-            else
-              CHANNEL="master"
-            fi
+          IS_DIRECT_WORKFLOW_RUN=false
+          if [ "$EVENT_NAME" = "workflow_run" ] && \
+             [[ "$WORKFLOW_REF" == *"/.github/workflows/test-release-smoke.yml@"* ]] && \
+             [ -z "$INPUT_CHANNEL" ] && \
+             [ -z "$INPUT_N8N_IMAGE" ] && \
+             [ -z "$INPUT_N8N_PC_IMAGE" ] && \
+             [ -z "$INPUT_RUNNERS_IMAGE" ] && \
+             [ -z "$INPUT_RUNNERS_DISTROLESS_IMAGE" ]; then
+            IS_DIRECT_WORKFLOW_RUN=true
+          fi
+
+          if [ "$IS_DIRECT_WORKFLOW_RUN" = "true" ]; then
+            case "$TRIGGER_WORKFLOW" in
+              'Build: v3 Nightly Docker Images') CHANNEL="3.x" ;;
+              'Docker: Build and Push') CHANNEL="master" ;;
+              *)
+                echo "::error::Unexpected workflow_run trigger workflow '${TRIGGER_WORKFLOW}'"
+                exit 1
+                ;;
+            esac
           else
             CHANNEL="${INPUT_CHANNEL:-master}"
           fi
 
-          if [[ ! "$CHANNEL" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+          if [[ "$CHANNEL" == *$'\n'* || "$CHANNEL" == *$'\r'* || ! "$CHANNEL" =~ ^[A-Za-z0-9._/-]+$ ]]; then
             echo "::error::Invalid channel '${CHANNEL}'"
             exit 1
           fi
+
+          IMAGE_NAME_RE='([A-Za-z0-9][A-Za-z0-9._-]*(:[0-9]+)?/)?[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*'
+          IMAGE_TAG_RE=':[A-Za-z0-9_][A-Za-z0-9._-]{0,127}'
+          IMAGE_DIGEST_RE='@sha256:[a-f0-9]{64}'
+          IMAGE_REF_RE="^${IMAGE_NAME_RE}(${IMAGE_TAG_RE})?(${IMAGE_DIGEST_RE})?$"
+
+          validate_image_ref() {
+            local name="$1" ref="$2"
+            if [ -z "$ref" ]; then
+              return 0
+            fi
+            if [[ "$ref" == *$'\n'* || "$ref" == *$'\r'* || ! "$ref" =~ $IMAGE_REF_RE ]]; then
+              echo "::error::Invalid Docker image reference for ${name}: '${ref}'"
+              exit 1
+            fi
+          }
+
+          validate_image_ref "n8n_image" "$INPUT_N8N_IMAGE"
+          validate_image_ref "n8n_pc_image" "$INPUT_N8N_PC_IMAGE"
+          validate_image_ref "runners_image" "$INPUT_RUNNERS_IMAGE"
+          validate_image_ref "runners_distroless_image" "$INPUT_RUNNERS_DISTROLESS_IMAGE"
 
           DEFAULT_TAG=""
           case "$CHANNEL" in
@@ -141,9 +201,11 @@ jobs:
           }
 
           N8N_REF="$(resolve_ref "$INPUT_N8N_IMAGE" "ghcr.io/n8n-io/n8n" "")"
-          N8N_PC_REF="$(resolve_ref "$INPUT_N8N_PC_IMAGE" "ghcr.io/n8n-io/n8n" "-pc")"
           RUNNERS_REF="$(resolve_ref "$INPUT_RUNNERS_IMAGE" "ghcr.io/n8n-io/runners" "")"
-          RUNNERS_DISTROLESS_REF="$(resolve_ref "$INPUT_RUNNERS_DISTROLESS_IMAGE" "ghcr.io/n8n-io/runners" "-distroless")"
+          # Only resolve -pc and -distroless when explicitly passed via workflow_call;
+          # default resolution for those tags belongs with the cloud-runtime profile job.
+          N8N_PC_REF="$INPUT_N8N_PC_IMAGE"
+          RUNNERS_DISTROLESS_REF="$INPUT_RUNNERS_DISTROLESS_IMAGE"
 
           if [ -z "$N8N_REF" ] || [ -z "$RUNNERS_REF" ]; then
             echo "::error::Unsupported channel '${CHANNEL}' without explicit n8n_image and runners_image inputs"
@@ -209,17 +271,21 @@ jobs:
           RUNNERS_DISTROLESS_DIGEST: ${{ steps.digests.outputs.runners_distroless_digest }}
         run: |
           set -euo pipefail
+          IMAGE_NAME_RE='([A-Za-z0-9][A-Za-z0-9._-]*(:[0-9]+)?/)?[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*'
+          IMAGE_TAG_RE=':[A-Za-z0-9_][A-Za-z0-9._-]{0,127}'
+          PINNED_REF_RE="^${IMAGE_NAME_RE}(${IMAGE_TAG_RE})?@sha256:[a-f0-9]{64}$"
+
           pin() {
             local key="$1" pinned="$2" image="$3" digest="$4" required="$5"
             local ref=""
             if [ -n "$pinned" ]; then
               ref="$pinned"
-              if [[ ! "$ref" =~ ^[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]]; then
+              if [[ "$ref" == *$'\n'* || "$ref" == *$'\r'* || ! "$ref" =~ $PINNED_REF_RE ]]; then
                 echo "::error::Invalid pinned image reference for ${key}: '${ref}'"
                 exit 1
               fi
             elif [ -n "$image" ] || [ -n "$digest" ] || [ "$required" = "true" ]; then
-              if [[ -z "$image" || ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+              if [[ "$image" == *$'\n'* || "$image" == *$'\r'* || ! "$image" =~ ^${IMAGE_NAME_RE}$ || ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
                 echo "::error::Failed to resolve valid digest for ${key}: image='${image}' digest='${digest}'"
                 exit 1
               fi
@@ -253,6 +319,11 @@ jobs:
       SMOKE_RUNNERS_IMAGE: ${{ needs.resolve.outputs.runners }}
       SMOKE_CHANNEL: ${{ needs.resolve.outputs.channel }}
       SMOKE_PROFILE: 'compose'
+      # Keep http://localhost:5678 (not 127.0.0.1) and leave N8N_SECURE_COOKIE at the
+      # get-n8n.sh default (true) to test the real one-line installer defaults: Chromium
+      # and Playwright's APIRequestContext both treat localhost as a secure context.
+      # Leave SMOKE_EXTERNAL_URL unset so spec 03 uses the deterministic local echo
+      # webhook (N8N_SSRF_PROTECTION_ENABLED defaults to false on master and 3.x).
       N8N_BASE_URL: 'http://localhost:5678'
       CURRENTS_PROJECT_ID: 'tlfUav'
       CURRENTS_CI_BUILD_ID: ${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -293,19 +364,46 @@ jobs:
         with:
           login-ghcr: true
 
+      # Fetch 3.x's own get-n8n.sh and get-n8n-compose.yml while keeping the
+      # smoke suite itself on the workflow's checked-out test ref.
+      - name: Checkout 3.x Compose profile
+        if: needs.resolve.outputs.channel == '3.x'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: '3.x'
+          path: .smoke-compose-source
+          sparse-checkout: |
+            docker/get-n8n.sh
+            docker/get-n8n-compose.yml
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          persist-credentials: false
+
       - name: Prepare Compose profile
         env:
           COMPOSE_DIR: ${{ runner.temp }}/release-smoke-compose
         run: |
           set -euo pipefail
+          if [ -z "$SMOKE_N8N_IMAGE" ] || [ -z "$SMOKE_RUNNERS_IMAGE" ]; then
+            echo "::error::SMOKE_N8N_IMAGE and SMOKE_RUNNERS_IMAGE must be non-empty"
+            exit 1
+          fi
+
+          COMPOSE_SOURCE_DIR="$GITHUB_WORKSPACE/docker"
+          if [ "$SMOKE_CHANNEL" = "3.x" ]; then
+            COMPOSE_SOURCE_DIR="$GITHUB_WORKSPACE/.smoke-compose-source/docker"
+          fi
+
           rm -rf "$COMPOSE_DIR"
 
-          # Generate compose.yml, searxng-settings.yml, and .env from the checked-out
+          # Generate compose.yml, searxng-settings.yml, and .env from the channel's
           # one-line installer so sandbox pins and secrets stay in lockstep with get-n8n.sh.
           N8N_DIR="$COMPOSE_DIR" \
-            N8N_COMPOSE_URL="$GITHUB_WORKSPACE/docker/get-n8n-compose.yml" \
+            N8N_COMPOSE_URL="$COMPOSE_SOURCE_DIR/get-n8n-compose.yml" \
             DO_NOT_TRACK=1 \
-            sh docker/get-n8n.sh --no-start --version 0.0.0
+            sh "$COMPOSE_SOURCE_DIR/get-n8n.sh" --no-start --version 0.0.0
+
+          rm -rf .smoke-compose-source
 
           cat > "$COMPOSE_DIR/compose.override.yml" <<'EOF'
           services:
@@ -315,15 +413,21 @@ jobs:
               image: ${SMOKE_RUNNERS_IMAGE}
           EOF
 
-          rendered="$(docker compose -f "$COMPOSE_DIR/compose.yml" -f "$COMPOSE_DIR/compose.override.yml" config)"
-          echo "$rendered" | grep -Fq "image: ${SMOKE_N8N_IMAGE}" || {
-            echo "::error::Compose did not pin n8n image to ${SMOKE_N8N_IMAGE}"
-            exit 1
-          }
-          echo "$rendered" | grep -Fq "image: ${SMOKE_RUNNERS_IMAGE}" || {
-            echo "::error::Compose did not pin runners image to ${SMOKE_RUNNERS_IMAGE}"
-            exit 1
-          }
+          docker compose -f "$COMPOSE_DIR/compose.yml" -f "$COMPOSE_DIR/compose.override.yml" config --format json | \
+            node -e '
+              const fs = require("node:fs");
+              const cfg = JSON.parse(fs.readFileSync(0, "utf8"));
+              for (const [svc, expected] of [
+                ["n8n", process.env.SMOKE_N8N_IMAGE],
+                ["runners", process.env.SMOKE_RUNNERS_IMAGE],
+              ]) {
+                const actual = cfg.services?.[svc]?.image;
+                if (actual !== expected) {
+                  console.error(`::error::Compose service "${svc}" image is "${actual ?? ""}", expected "${expected}"`);
+                  process.exit(1);
+                }
+              }
+            '
 
       - name: Pull images and start Compose stack
         env:
@@ -346,21 +450,27 @@ jobs:
           COMPOSE_DIR: ${{ runner.temp }}/release-smoke-compose
         run: |
           set -euo pipefail
-          for i in $(seq 1 90); do
+          compose_cmd=(docker compose -f "$COMPOSE_DIR/compose.yml" -f "$COMPOSE_DIR/compose.override.yml")
+
+          timeout_s=180
+          SECONDS=0
+          ready=false
+          while [ "$SECONDS" -lt "$timeout_s" ]; do
             if curl -sf --max-time 3 http://127.0.0.1:5678/healthz > /dev/null && \
                curl -sf --max-time 3 http://127.0.0.1:5678/healthz/readiness > /dev/null; then
-              echo "n8n /healthz and /healthz/readiness ready after ~$((i * 2))s"
+              echo "n8n /healthz and /healthz/readiness ready after ${SECONDS}s"
+              ready=true
               break
-            fi
-            if [ "$i" -eq 90 ]; then
-              echo "::error::n8n did not reach /healthz readiness within 180s"
-              docker compose -f "$COMPOSE_DIR/compose.yml" -f "$COMPOSE_DIR/compose.override.yml" ps -a || true
-              exit 1
             fi
             sleep 2
           done
+          if [ "$ready" != "true" ]; then
+            echo "::error::n8n did not reach /healthz readiness within ${timeout_s}s"
+            "${compose_cmd[@]}" ps -a || true
+            exit 1
+          fi
 
-          ps_out="$(docker compose -f "$COMPOSE_DIR/compose.yml" -f "$COMPOSE_DIR/compose.override.yml" ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}')"
+          ps_out="$("${compose_cmd[@]}" ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}')"
           echo "$ps_out"
           echo "$ps_out" | grep -q '^sandbox-certs exited 0' || {
             echo "::error::Expected compose service 'sandbox-certs' to exit 0"
@@ -378,6 +488,18 @@ jobs:
           SMOKE_STATE_FILE: ${{ runner.temp }}/release-smoke-restart-state.json
         run: |
           set -euo pipefail
+          PW_DIR="packages/quality/testing/playwright"
+          PHASE_DIR="$RUNNER_TEMP/playwright-artifacts/phase-1"
+          rm -rf "$RUNNER_TEMP/playwright-artifacts"
+          mkdir -p "$PHASE_DIR"
+          preserve_artifacts() {
+            for artifact in test-results playwright-report results.xml test-results.json; do
+              if [ -e "$PW_DIR/$artifact" ]; then
+                mv "$PW_DIR/$artifact" "$PHASE_DIR/$artifact" || true
+              fi
+            done
+          }
+          trap preserve_artifacts EXIT
           pnpm --filter n8n-playwright test:smoke
 
       - name: Restart n8n and wait for /healthz readiness
@@ -385,17 +507,16 @@ jobs:
           COMPOSE_DIR: ${{ runner.temp }}/release-smoke-compose
         run: |
           set -euo pipefail
-          n8n_cid="$(docker compose -f "$COMPOSE_DIR/compose.yml" -f "$COMPOSE_DIR/compose.override.yml" ps -q n8n)"
+          compose_cmd=(docker compose -f "$COMPOSE_DIR/compose.yml" -f "$COMPOSE_DIR/compose.override.yml")
+
+          n8n_cid="$("${compose_cmd[@]}" ps -q n8n)"
           if [ -z "$n8n_cid" ]; then
             echo "::error::Could not resolve n8n container ID before restart"
             exit 1
           fi
           started_before="$(docker inspect -f '{{.State.StartedAt}}' "$n8n_cid")"
 
-          docker compose \
-            -f "$COMPOSE_DIR/compose.yml" \
-            -f "$COMPOSE_DIR/compose.override.yml" \
-            restart n8n
+          "${compose_cmd[@]}" restart n8n
 
           started_after="$(docker inspect -f '{{.State.StartedAt}}' "$n8n_cid")"
           if [ "$started_before" = "$started_after" ]; then
@@ -404,16 +525,38 @@ jobs:
           fi
           echo "n8n restarted (${started_before} -> ${started_after})"
 
-          for i in $(seq 1 60); do
-            if curl -sf --max-time 3 http://127.0.0.1:5678/healthz > /dev/null && \
-               curl -sf --max-time 3 http://127.0.0.1:5678/healthz/readiness > /dev/null; then
-              echo "n8n /healthz and /healthz/readiness ready after restart (~$((i * 2))s)"
-              exit 0
+          # Cap post-restart readiness tightly so Phase 2 starts well within Currents'
+          # run-completion inactivity timeout for the shared CURRENTS_CI_BUILD_ID.
+          timeout_s=90
+          SECONDS=0
+          ready=false
+          while [ "$SECONDS" -lt "$timeout_s" ]; do
+            if curl -sf --max-time 2 http://127.0.0.1:5678/healthz > /dev/null && \
+               curl -sf --max-time 2 http://127.0.0.1:5678/healthz/readiness > /dev/null; then
+              echo "n8n /healthz and /healthz/readiness ready after restart (${SECONDS}s)"
+              ready=true
+              break
             fi
-            sleep 2
+            sleep 1
           done
-          echo "::error::n8n did not reach /healthz readiness within 120s after restart"
-          exit 1
+          if [ "$ready" != "true" ]; then
+            echo "::error::n8n did not reach /healthz readiness within ${timeout_s}s after restart"
+            "${compose_cmd[@]}" ps -a || true
+            exit 1
+          fi
+
+          ps_out="$("${compose_cmd[@]}" ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}')"
+          echo "$ps_out"
+          echo "$ps_out" | grep -q '^sandbox-certs exited 0' || {
+            echo "::error::Expected compose service 'sandbox-certs' to exit 0 after restart"
+            exit 1
+          }
+          for svc in sandbox-api sandbox-runner-1 n8n runners searxng; do
+            if ! echo "$ps_out" | grep -q "^${svc} running"; then
+              echo "::error::Expected compose service '${svc}' to be running after restart"
+              exit 1
+            fi
+          done
 
       - name: Run post-restart persistence check
         env:
@@ -421,6 +564,18 @@ jobs:
           SMOKE_STATE_FILE: ${{ runner.temp }}/release-smoke-restart-state.json
         run: |
           set -euo pipefail
+          PW_DIR="packages/quality/testing/playwright"
+          PHASE_DIR="$RUNNER_TEMP/playwright-artifacts/phase-2"
+          rm -rf "$PHASE_DIR"
+          mkdir -p "$PHASE_DIR"
+          preserve_artifacts() {
+            for artifact in test-results playwright-report results.xml test-results.json; do
+              if [ -e "$PW_DIR/$artifact" ]; then
+                mv "$PW_DIR/$artifact" "$PHASE_DIR/$artifact" || true
+              fi
+            done
+          }
+          trap preserve_artifacts EXIT
           pnpm --filter n8n-playwright test:smoke
 
       - name: Collect Compose logs on failure
@@ -431,12 +586,17 @@ jobs:
           if [ ! -f "$COMPOSE_DIR/compose.yml" ]; then
             exit 0
           fi
+          compose_files=(-f "$COMPOSE_DIR/compose.yml")
+          if [ -f "$COMPOSE_DIR/compose.override.yml" ]; then
+            compose_files+=(-f "$COMPOSE_DIR/compose.override.yml")
+          fi
           DIAG_DIR="$RUNNER_TEMP/compose-diagnostics"
+          rm -rf "$DIAG_DIR"
           mkdir -p "$DIAG_DIR"
-          docker compose -f "$COMPOSE_DIR/compose.yml" -f "$COMPOSE_DIR/compose.override.yml" ps -a > "$DIAG_DIR/compose-ps.txt" 2>&1 || true
-          docker compose -f "$COMPOSE_DIR/compose.yml" -f "$COMPOSE_DIR/compose.override.yml" logs --timestamps --no-color > "$DIAG_DIR/compose-logs.txt" 2>&1 || true
+          docker compose "${compose_files[@]}" ps -a > "$DIAG_DIR/compose-ps.txt" 2>&1 || true
+          docker compose "${compose_files[@]}" logs --timestamps --no-color > "$DIAG_DIR/compose-logs.txt" 2>&1 || true
           for svc in sandbox-certs sandbox-api sandbox-runner-1 n8n runners searxng; do
-            docker compose -f "$COMPOSE_DIR/compose.yml" -f "$COMPOSE_DIR/compose.override.yml" logs --timestamps --no-color "$svc" > "$DIAG_DIR/${svc}.log" 2>&1 || true
+            docker compose "${compose_files[@]}" logs --timestamps --no-color "$svc" > "$DIAG_DIR/${svc}.log" 2>&1 || true
           done
 
       - name: Upload failure artifacts
@@ -445,10 +605,7 @@ jobs:
         with:
           name: release-smoke-${{ needs.resolve.outputs.channel_slug }}-compose-${{ github.run_attempt }}
           path: |
-            packages/quality/testing/playwright/test-results/
-            packages/quality/testing/playwright/playwright-report/
-            packages/quality/testing/playwright/results.xml
-            packages/quality/testing/playwright/test-results.json
+            ${{ runner.temp }}/playwright-artifacts/
             ${{ runner.temp }}/compose-diagnostics/
           retention-days: 7
           if-no-files-found: ignore
@@ -460,9 +617,13 @@ jobs:
           SMOKE_STATE_FILE: ${{ runner.temp }}/release-smoke-restart-state.json
         run: |
           if [ -f "$COMPOSE_DIR/compose.yml" ]; then
-            docker compose -f "$COMPOSE_DIR/compose.yml" -f "$COMPOSE_DIR/compose.override.yml" down -v --remove-orphans || true
-            rm -rf "$COMPOSE_DIR"
+            compose_files=(-f "$COMPOSE_DIR/compose.yml")
+            if [ -f "$COMPOSE_DIR/compose.override.yml" ]; then
+              compose_files+=(-f "$COMPOSE_DIR/compose.override.yml")
+            fi
+            docker compose "${compose_files[@]}" down -v --remove-orphans || true
           fi
+          rm -rf "$COMPOSE_DIR" "$RUNNER_TEMP/compose-diagnostics" "$RUNNER_TEMP/playwright-artifacts" .smoke-compose-source
           rm -f "$SMOKE_STATE_FILE"
 
       - name: Cancel Currents run if workflow is cancelled
