@@ -9,7 +9,6 @@ import { Lease, LeaseSession } from '../entities';
 import {
 	dbNowLiteral,
 	dbStatementNowLiteral,
-	dbStatementNowPlusMsLiteral,
 	dbStatementStartLiteral,
 	dbStatementStartPlusMsLiteral,
 } from '../utils/dialect-time';
@@ -520,7 +519,7 @@ export class LeaseRepository {
 	}
 
 	private applyClaimable(query: SelectQueryBuilder<Lease>, filter: ClaimableFilter) {
-		const handoverDeadline = dbStatementNowPlusMsLiteral(
+		const handoverDeadline = dbStatementStartPlusMsLiteral(
 			this.isPostgres,
 			-filter.handoverSeconds * 1000,
 		);
