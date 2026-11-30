@@ -19,9 +19,13 @@ different places and change at different times, so they need a shared contract t
 neither of them.
 
 A fence check runs inside a transaction of the consumer, so the contract must carry a transaction
-handle. `@n8n/errors` is the shared base for errors. It has one dependency, `callsites`. It is the
-only non-deprecated route for the `extra` and `level` of an error to reach Sentry. The deprecated
-`ApplicationError` also carries them.
+handle. In the cli, business logic passes its transaction as an `OperationContext`.
+
+When a lease error puts a value in its message, Sentry reports one error class as many issues. So
+the messages must stay fixed, and the values must still reach Sentry.
+
+`@n8n/errors` is the shared base for errors and has one runtime dependency, `callsites`. It is the
+only non-deprecated route for the `extra` and `level` of an error to reach Sentry.
 
 ## Decision
 
@@ -53,11 +57,15 @@ dependency does not couple consumers and backends to each other.
 1. The package cannot name the transaction type of the consumer. Every type that touches a
    transaction takes the handle as the type parameter `TTransaction`, and the package never looks
    inside it. The cli binds `TTransaction` to its `OperationContext`.
-2. A consumer and a backend must agree on one `TTransaction` type.
+2. A consumer and a backend must agree on one `TTransaction` type. The compiler checks that they
+   agree.
 3. The package cannot hold logic that needs a database. That logic lives in the backend.
 4. A test of the package checks that its manifest lists only `@n8n/errors` as a dependency and
    that its source imports only its own files and `@n8n/errors`. Any other dependency needs its
    own record.
+5. The public types of the lease errors refer to the types of `@sentry/node` through
+   `@n8n/errors`. A type check of the package outside this repository must resolve
+   `@sentry/node`.
 
 ## Links
 
