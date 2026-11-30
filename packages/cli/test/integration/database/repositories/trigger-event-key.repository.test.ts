@@ -72,6 +72,7 @@ describe('TriggerEventKeyRepository', () => {
 	};
 
 	beforeAll(async () => {
+		Container.get(GlobalConfig).database.postgresdb.poolSize = 4;
 		await testDb.init();
 		repository = Container.get(TriggerEventKeyRepository);
 	});
@@ -339,30 +340,34 @@ describe('TriggerEventKeyRepository', () => {
 	});
 
 	describe('conflicting row deleted before the lock', () => {
-		it('retries the insert once and claims', async () => {
-			await seedRow('k');
-			const queryRunnerPrototype = Object.getPrototypeOf(dataSource().createQueryRunner());
-			const original = queryRunnerPrototype.query as (...args: unknown[]) => Promise<unknown>;
-			let inserts = 0;
-			vi.spyOn(queryRunnerPrototype, 'query').mockImplementation(async function (
-				this: unknown,
-				...args: unknown[]
-			) {
-				const result = await original.apply(this, args);
-				const sql = String(args[0]);
-				if (/^\s*insert/i.test(sql) && sql.includes('trigger_event_key')) {
-					inserts++;
-					if (inserts === 1) await dataSource().getRepository(TriggerEventKey).delete({ key: 'k' });
-				}
-				return result;
-			});
+		it.skipIf(Container.get(GlobalConfig).database.type !== 'postgresdb')(
+			'retries the insert once and claims',
+			async () => {
+				await seedRow('k');
+				const queryRunnerPrototype = Object.getPrototypeOf(dataSource().createQueryRunner());
+				const original = queryRunnerPrototype.query as (...args: unknown[]) => Promise<unknown>;
+				let inserts = 0;
+				vi.spyOn(queryRunnerPrototype, 'query').mockImplementation(async function (
+					this: unknown,
+					...args: unknown[]
+				) {
+					const result = await original.apply(this, args);
+					const sql = String(args[0]);
+					if (/^\s*insert/i.test(sql) && sql.includes('trigger_event_key')) {
+						inserts++;
+						if (inserts === 1)
+							await dataSource().getRepository(TriggerEventKey).delete({ key: 'k' });
+					}
+					return result;
+				});
 
-			const result = await repository.claim(claimInput('k', { redelivered: true }), {});
+				const result = await repository.claim(claimInput('k', { redelivered: true }), {});
 
-			expect(result).toEqual({ kind: 'claimed' });
-			expect(inserts).toBe(2);
-			expectNoOwner(await findRow('k'));
-		});
+				expect(result).toEqual({ kind: 'claimed' });
+				expect(inserts).toBe(2);
+				expectNoOwner(await findRow('k'));
+			},
+		);
 	});
 
 	describe('transactions', () => {
