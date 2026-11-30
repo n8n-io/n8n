@@ -1,5 +1,6 @@
 {
 	"agents.hitl.destinationHint": "A workflow, a person or a group in one of your channels",
+	"agents.hitl.guardrailDestinationHint": "Guardrails send the content they flag to this review, so it must stay a workflow. Channel destinations are not available.",
 	"agents.hitl.people": "People",
 	"agents.hitl.discordPeopleSearchHint": "Type the start of a username or server nickname",
 	"agents.hitl.channels": "Channels",

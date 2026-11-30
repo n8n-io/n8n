@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { N8nButton, N8nIcon, N8nSelect2, N8nSettingsRowGroup } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nSelect2, N8nSettingsRowGroup, N8nText } from '@n8n/design-system';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useI18n } from '@n8n/i18n';
 import type { AgentHitlConfiguration } from '@n8n/api-types';
@@ -50,6 +50,18 @@ const toolKeys = ref(hitlConfigurationToolKeys(props.context.getConfig(), props.
 const toolsChanged = ref(false);
 const hasTools = computed(() => hitlToolKeys(props.context.getConfig()).length > 0);
 
+/**
+ * Guardrails that send the content they flag to this review. A channel
+ * destination can neither block, redact, nor notify, so saving a channel
+ * switch would silently rewrite those guardrails to blocking. The menu then
+ * offers workflow destinations only, and the hint below says why.
+ */
+const usedByGuardrails = computed(() =>
+	(props.context.getConfig()?.config?.guardrails?.tools ?? []).filter(
+		(guardrail) => guardrail.approvalConfigurationId === props.configuration.id,
+	),
+);
+
 onMounted(async () => {
 	const selected = destination.value;
 	if (selected.method !== 'workflow') return;
@@ -98,6 +110,7 @@ function save() {
 					<AgentApprovalDestinationMenu
 						:context="context"
 						:project-id="projectId"
+						:workflow-only="usedByGuardrails.length > 0"
 						:label="i18n.baseText('agents.hitl.mcpRoute')"
 						@select="destination = $event"
 					>
@@ -120,6 +133,14 @@ function save() {
 							</button>
 						</template>
 					</AgentApprovalDestinationMenu>
+					<N8nText
+						v-if="usedByGuardrails.length > 0"
+						size="small"
+						:class="$style.hint"
+						data-testid="agent-hitl-guardrail-destination-hint"
+					>
+						{{ i18n.baseText('agents.hitl.guardrailDestinationHint') }}
+					</N8nText>
 				</AgentFormSettingRow>
 			</N8nSettingsRowGroup>
 			<N8nSettingsRowGroup :class="$style.group">
@@ -225,5 +246,10 @@ function save() {
 }
 .destinationChevron {
 	margin-inline-start: auto;
+}
+.hint {
+	display: block;
+	margin-top: var(--spacing--3xs);
+	color: var(--text-color--subtler);
 }
 </style>

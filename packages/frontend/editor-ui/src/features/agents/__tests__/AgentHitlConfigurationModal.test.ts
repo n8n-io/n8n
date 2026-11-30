@@ -138,6 +138,78 @@ it('keeps a custom name when the destination changes', async () => {
 	wrapper.unmount();
 });
 
+it('offers workflow destinations only when a guardrail sends its flags to this review', async () => {
+	const wrapper = render(
+		{},
+		{
+			...context,
+			getConfig: () => ({
+				name: 'Agent',
+				model: 'anthropic/test',
+				instructions: 'Help',
+				config: {
+					guardrails: {
+						tools: [
+							{
+								kind: 'keywords',
+								id: 'g1',
+								keywords: ['secret'],
+								response: 'approval',
+								approvalConfigurationId: 'approval',
+							},
+						],
+					},
+				},
+			}),
+		},
+	);
+
+	// The menu offers workflows only, and the hint below says why.
+	expect(wrapper.getComponent(AgentApprovalDestinationMenu).props('workflowOnly')).toBe(true);
+	expect(wrapper.get('[data-testid="agent-hitl-guardrail-destination-hint"]').text()).toContain(
+		'stay a workflow',
+	);
+
+	// The channel list is never fetched, so no channel destination can slip in.
+	await wrapper.get('[data-testid="agent-hitl-destination"]').trigger('click');
+	await flushPromises();
+	expect(mocks.channels).not.toHaveBeenCalled();
+	wrapper.unmount();
+});
+
+it('keeps channel destinations when no guardrail sends to this review', () => {
+	const wrapper = render(
+		{},
+		{
+			...context,
+			getConfig: () => ({
+				name: 'Agent',
+				model: 'anthropic/test',
+				instructions: 'Help',
+				config: {
+					guardrails: {
+						tools: [
+							{
+								kind: 'keywords',
+								id: 'g1',
+								keywords: ['secret'],
+								response: 'approval',
+								approvalConfigurationId: 'other-review',
+							},
+						],
+					},
+				},
+			}),
+		},
+	);
+
+	expect(wrapper.getComponent(AgentApprovalDestinationMenu).props('workflowOnly')).toBe(false);
+	expect(wrapper.find('[data-testid="agent-hitl-guardrail-destination-hint"]').exists()).toBe(
+		false,
+	);
+	wrapper.unmount();
+});
+
 it.each([true, undefined])(
 	'keeps the menu linked to its trigger (teleported: %s)',
 	async (teleported) => {
