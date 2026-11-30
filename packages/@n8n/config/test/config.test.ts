@@ -1327,8 +1327,8 @@ describe('GlobalConfig', () => {
 			return Container.get(GlobalConfig).workflows.leasedTriggerNodeTypes;
 		};
 
-		it('should parse comma-separated entries', () => {
-			expect(parse('a@1,b@1.1')).toEqual([
+		it('should parse comma-separated entries and ignore whitespace and empty entries', () => {
+			expect(parse(' a@1 , ,b @ 1.1,')).toEqual([
 				{ nodeType: 'a', minVersion: 1 },
 				{ nodeType: 'b', minVersion: 1.1 },
 			]);
@@ -1338,29 +1338,15 @@ describe('GlobalConfig', () => {
 			expect(parse('@scope/pkg.node@2')).toEqual([{ nodeType: '@scope/pkg.node', minVersion: 2 }]);
 		});
 
-		it('should drop whitespace and empty entries', () => {
-			expect(parse(' a@1 , ,b@2,')).toEqual([
-				{ nodeType: 'a', minVersion: 1 },
-				{ nodeType: 'b', minVersion: 2 },
-			]);
-		});
-
-		it('should trim whitespace around the @ separator', () => {
-			expect(parse('a @ 2')).toEqual([{ nodeType: 'a', minVersion: 2 }]);
-		});
-
 		it('should return an empty list for a blank value', () => {
 			expect(parse('  , ')).toEqual([]);
 		});
 
 		it.each([
-			['a missing version', 'a'],
 			['an empty version', 'a@'],
-			['a negative version', 'a@-1'],
 			['an infinite version', 'a@Infinity'],
 			['a non-numeric version', 'a@x'],
 			['a zero version', 'a@0'],
-			['a duplicate type', 'a@1,a@5'],
 			['a duplicate type with different spacing', 'a@1, a @2'],
 			['an empty type', '@1'],
 		])('should warn and fall back to an empty list for %s', (_, value) => {

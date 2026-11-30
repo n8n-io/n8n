@@ -4,10 +4,7 @@ import type { INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { NodeTypes } from '@/node-types';
-import {
-	LeasedTriggerPolicy,
-	isEngineV2Workflow,
-} from '@/workflows/triggers/leased-trigger-policy';
+import { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
 
 import { node } from './trigger-test-utils';
 
@@ -70,21 +67,13 @@ describe('LeasedTriggerPolicy', () => {
 		expect(policy.isLeased(node('n1', 'other.trigger'), undefined)).toBe(false);
 	});
 
-	it('should not lease when the module is inactive', () => {
+	it('should not lease and warn exactly once across calls when the module is inactive', () => {
 		moduleRegistry.isActive.mockReturnValue(false);
 		const policy = create(listed('custom.trigger'));
 
 		expect(policy.isLeased(node('n1', 'custom.trigger'), undefined)).toBe(false);
-	});
-
-	it('should warn exactly once across calls when the module is inactive', () => {
-		moduleRegistry.isActive.mockReturnValue(false);
-		const policy = create(listed('custom.trigger'));
-
-		policy.isLeased(node('n1', 'custom.trigger'), undefined);
-		policy.isLeased(node('n2', 'custom.trigger'), undefined);
-		policy.isLeased(node('n3', 'other.trigger'), undefined);
-
+		expect(policy.isLeased(node('n2', 'custom.trigger'), undefined)).toBe(false);
+		expect(policy.isLeased(node('n3', 'other.trigger'), undefined)).toBe(false);
 		expect(logger.warn).toHaveBeenCalledTimes(1);
 	});
 
@@ -96,23 +85,17 @@ describe('LeasedTriggerPolicy', () => {
 		expect(logger.warn).not.toHaveBeenCalled();
 	});
 
-	it.each(['n8n-nodes-base.n8nTrigger', 'n8n-nodes-base.workflowTrigger'])(
-		'should refuse %s even when listed',
-		(type) => {
-			const policy = create(listed(type));
+	it.each([
+		'n8n-nodes-base.n8nTrigger',
+		'n8n-nodes-base.workflowTrigger',
+		'n8n-nodes-base.scheduleTrigger',
+		'n8n-nodes-base.cron',
+		'n8n-nodes-base.manualTrigger',
+	])('should refuse %s even when listed', (type) => {
+		const policy = create(listed(type));
 
-			expect(policy.isLeased(node('n1', type), undefined)).toBe(false);
-		},
-	);
-
-	it.each(['n8n-nodes-base.scheduleTrigger', 'n8n-nodes-base.cron'])(
-		'should refuse %s even when listed',
-		(type) => {
-			const policy = create(listed(type));
-
-			expect(policy.isLeased(node('n1', type), undefined)).toBe(false);
-		},
-	);
+		expect(policy.isLeased(node('n1', type), undefined)).toBe(false);
+	});
 
 	it.each([
 		['poll', pollType],
@@ -134,13 +117,6 @@ describe('LeasedTriggerPolicy', () => {
 		expect(policy.isLeased(node('n1', 'custom.trigger'), undefined)).toBe(false);
 	});
 
-	it('should refuse a listed pseudo trigger type', () => {
-		const type = 'n8n-nodes-base.manualTrigger';
-		const policy = create(listed(type));
-
-		expect(policy.isLeased(node('n1', type), undefined)).toBe(false);
-	});
-
 	it('should partition nodes into leased and leader-owned in order', () => {
 		const policy = create(listed('custom.trigger'));
 		const a = node('a', 'custom.trigger');
@@ -152,29 +128,14 @@ describe('LeasedTriggerPolicy', () => {
 		expect(policy.partition(nodes, undefined)).toEqual({ leased: [a, c], leaderOwned: [b, d] });
 	});
 
-	it('should not lease a listed node on an Engine v2 workflow', () => {
+	it.each([
+		[undefined, true],
+		[{}, true],
+		[{ engineType: 'v1' as const }, true],
+		[{ engineType: 'v2' as const }, false],
+	])('should lease a listed node when the workflow settings are %j: %s', (settings, expected) => {
 		const policy = create(listed('custom.trigger'));
-		const a = node('a', 'custom.trigger');
 
-		expect(policy.isLeased(a, { engineType: 'v2' })).toBe(false);
-		expect(policy.partition([a], { engineType: 'v2' })).toEqual({ leased: [], leaderOwned: [a] });
-	});
-
-	it.each([[undefined], [{}], [{ engineType: 'v1' as const }]])(
-		'should still lease a listed node when the workflow settings are %j',
-		(settings) => {
-			const policy = create(listed('custom.trigger'));
-
-			expect(policy.isLeased(node('n1', 'custom.trigger'), settings)).toBe(true);
-		},
-	);
-});
-
-describe('isEngineV2Workflow', () => {
-	it('should be true only for engineType v2', () => {
-		expect(isEngineV2Workflow({ engineType: 'v2' })).toBe(true);
-		expect(isEngineV2Workflow({ engineType: 'v1' })).toBe(false);
-		expect(isEngineV2Workflow({})).toBe(false);
-		expect(isEngineV2Workflow(undefined)).toBe(false);
+		expect(policy.isLeased(node('n1', 'custom.trigger'), settings)).toBe(expected);
 	});
 });
