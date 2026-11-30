@@ -71,9 +71,7 @@ test.describe(
 
 			await n8n.start.fromExistingWorkflow(workflow.id);
 			await modal.open();
-			await expect(modal.getSelectInput(modal.getExecutionOrderField())).toHaveValue(
-				'v1 (recommended)',
-			);
+			await expect(modal.getSelectInput(modal.getExecutionOrderField())).toHaveValue('v1');
 			await expect(modal.getSelectInput(modal.getErrorWorkflowField())).toHaveValue(
 				errorWorkflowName,
 			);
