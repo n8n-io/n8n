@@ -4,22 +4,19 @@ import { backoffSeconds } from '../claim-backoff';
 
 describe('backoffSeconds', () => {
 	it.each([
-		{ attempt: 1, expected: 5 },
-		{ attempt: 2, expected: 10 },
-		{ attempt: 3, expected: 20 },
-		{ attempt: 4, expected: 40 },
-	])('returns $expected seconds for attempt $attempt', ({ attempt, expected }) => {
-		expect(backoffSeconds(attempt, 5, 300)).toBe(expected);
-	});
-
-	it('stops at the maximum', () => {
-		expect(backoffSeconds(7, 5, 300)).toBe(300);
-		expect(backoffSeconds(1000, 5, 300)).toBe(300);
-	});
-
-	it('returns the maximum when the base equals it', () => {
-		expect(backoffSeconds(3, 300, 300)).toBe(300);
-	});
+		{ attempt: 1, base: 5, expected: 5 },
+		{ attempt: 2, base: 5, expected: 10 },
+		{ attempt: 3, base: 5, expected: 20 },
+		{ attempt: 4, base: 5, expected: 40 },
+		{ attempt: 7, base: 5, expected: 300 },
+		{ attempt: 1000, base: 5, expected: 300 },
+		{ attempt: 3, base: 300, expected: 300 },
+	])(
+		'returns $expected seconds for attempt $attempt with base $base and maximum 300',
+		({ attempt, base, expected }) => {
+			expect(backoffSeconds(attempt, base, 300)).toBe(expected);
+		},
+	);
 
 	it.each([0, -1, 1.5, Number.NaN])('throws for the attempt %s', (attempt) => {
 		expect(() => backoffSeconds(attempt, 5, 300)).toThrow(UnexpectedError);

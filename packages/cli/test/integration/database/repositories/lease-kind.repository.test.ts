@@ -75,29 +75,18 @@ describe('LeaseKindRepository', () => {
 	});
 
 	describe('reserveTokens', () => {
-		it('moves the counter up by the count', async () => {
+		it('moves the counter up by the count from the value read under the lock', async () => {
 			await repository.insertIfMissing('test-kind', {});
 			await setCounter(7);
 
-			await Container.get(TransactionRunner).run({}, async (ctx) => {
-				await repository.lockForClaim('test-kind', ctx);
+			const locked = await Container.get(TransactionRunner).run({}, async (ctx) => {
+				const counter = await repository.lockForClaim('test-kind', ctx);
 				await repository.reserveTokens('test-kind', 3, ctx);
+				return counter;
 			});
 
+			expect(locked).toBe(7);
 			expect(await readCounter()).toBe(10);
-		});
-
-		it('lets the caller use the three tokens above the old counter', async () => {
-			await repository.insertIfMissing('test-kind', {});
-			await setCounter(7);
-
-			const counter = await Container.get(TransactionRunner).run({}, async (ctx) => {
-				const locked = await repository.lockForClaim('test-kind', ctx);
-				await repository.reserveTokens('test-kind', 3, ctx);
-				return locked;
-			});
-
-			expect([1, 2, 3].map((index) => counter! + index)).toEqual([8, 9, 10]);
 		});
 
 		it('gives two concurrent transactions disjoint token ranges', async () => {
@@ -109,12 +98,12 @@ describe('LeaseKindRepository', () => {
 					const counter = await repository.lockForClaim('test-kind', ctx);
 					await new Promise((resolve) => setTimeout(resolve, 100));
 					await repository.reserveTokens('test-kind', 3, ctx);
-					return [1, 2, 3].map((index) => counter! + index);
+					return counter;
 				});
 
-			const [first, second] = await Promise.all([reserve(), reserve()]);
+			const counters = await Promise.all([reserve(), reserve()]);
 
-			expect([...first, ...second].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6]);
+			expect(counters.sort()).toEqual([0, 3]);
 			expect(await readCounter()).toBe(6);
 		});
 	});
