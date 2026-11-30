@@ -373,35 +373,7 @@ describe('LeaseKindSync', () => {
 			await expectRetryAfter('x', 2000);
 		});
 
-		it('does not count keys added by another round during a retry run', async () => {
-			stored = new Set(['x']);
-			stuck = new Set(['x']);
-			await sync.syncKeys(['x']);
-			await expectRetryAfter('x', 1000);
-
-			let openGate!: () => void;
-			const gate = new Promise<void>((resolve) => (openGate = resolve));
-			source.listDesired.mockImplementation(async (keys) => {
-				if (keys.includes('x')) await gate;
-				return [];
-			});
-			stuck.delete('x');
-			await vi.advanceTimersByTimeAsync(2000);
-			expect(runsWith('x')).toBe(3);
-
-			stored.add('z');
-			stuck.add('z');
-			await sync.syncKeys(['z']);
-			openGate();
-			await vi.advanceTimersByTimeAsync(0);
-			const zRuns = runsWith('z');
-
-			await vi.advanceTimersByTimeAsync(1000);
-
-			expect(runsWith('z')).toBeGreaterThan(zRuns);
-		});
-
-		it('retries a key marked during a retry run after 1 s when the run keeps its own keys stuck', async () => {
+		it('treats a key added by another round during a retry run as neither shrinking nor staying', async () => {
 			stored = new Set(['x']);
 			stuck = new Set(['x']);
 			await sync.syncKeys(['x']);
@@ -425,6 +397,7 @@ describe('LeaseKindSync', () => {
 			await vi.advanceTimersByTimeAsync(0);
 
 			await expectRetryAfter('z', 1000);
+			await expectRetryAfter('z', 4000);
 		});
 
 		it('does not double the delay when another round marks a key the retry run deleted', async () => {
