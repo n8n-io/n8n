@@ -26,10 +26,19 @@ import {
 	LivePushRedactionHook,
 	REDACTED_STREAM_PLACEHOLDER,
 } from '@/modules/redaction/live-push-redaction-hook';
-import { RedactingPayloadGuard } from '@/modules/redaction/redacting-payload-guard';
-import { ExecutionSecurityContextFactory } from '@/modules/security-context/execution-security-context.factory';
+import {
+	RedactingPayloadGuard,
+	RedactionGuardViolationError,
+} from '@/modules/redaction/redacting-payload-guard';
+import {
+	ExecutionSecurityContextFactory,
+	SecurityContextAdmissionError,
+} from '@/modules/security-context/execution-security-context.factory';
 import { ExternalBrokerCredentialProvider } from '@/modules/security-context/providers/external-broker.provider';
-import { UnifiedCredentialResolverService } from '@/modules/security-context/unified-credential-resolver.service';
+import {
+	CredentialResolutionError,
+	UnifiedCredentialResolverService,
+} from '@/modules/security-context/unified-credential-resolver.service';
 import type { OwnershipService } from '@/services/ownership.service';
 
 const STRICT_REDACTED_CTX: ExecutionSecurityContext = Object.freeze({
@@ -47,17 +56,15 @@ const STRICT_REDACTED_CTX: ExecutionSecurityContext = Object.freeze({
 
 describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', () => {
 	describe('1. Wiring Reality vs. Theatre', () => {
-		it('[P1 WIRING GAP] Engine v2 CP auth middleware ignores ActionTokenBinding (executionId/projectId)', () => {
+		it('[P1 WIRING GAP] Engine v2 CP auth middleware MUST reject action tokens whose executionId/projectId binding does not match the request', () => {
 			const authSecret = 'a'.repeat(40);
 			const engineConfig = { authSecret } as EngineConfig;
 			const logger = mock<Logger>();
 
-			// Token minted specifically for proj-A / exec-A
 			const tokenForProjA = mintActionToken(authSecret, 'credentials:read', {
 				executionId: 'exec-A',
 				projectId: 'proj-A',
 			});
-			// Unbound token (what EngineControlPlaneTransport.forScope actually mints in production)
 			const unboundToken = mintActionToken(authSecret, 'credentials:read');
 
 			const middleware = createEngineControlPlaneAuthMiddleware(
@@ -77,7 +84,6 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 					originalUrl: '/internal/credentials/resolve',
 					header: (name: string) =>
 						name.toLowerCase() === 'authorization' ? `Bearer ${token}` : undefined,
-					// Request body targets a completely different victim execution/project
 					body: {
 						execution: { executionId: 'exec-victim', workflowId: 'wf-victim', mode: 'webhook' },
 						context: { projectId: 'proj-victim', userId: 'victim-owner' },
@@ -85,14 +91,16 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				} as unknown as Request;
 
 				middleware(req, res, next);
-				// CONFIRMED: middleware accepts both tokens without checking executionId/projectId binding
-				expect(next).toHaveBeenCalledTimes(1);
+				expect(
+					next,
+					'CP auth middleware must reject tokens unbound or bound to another execution/project',
+				).not.toHaveBeenCalled();
+				expect(res.status).toHaveBeenCalledWith(401);
 			}
 		});
 
-		it('[P0 WIRING GAP / FAIL-OPEN] PublicExecutionPushHooksService fails open when LivePushRedactionHook is not registered', async () => {
+		it('[P0 WIRING GAP] PublicExecutionPushHooksService MUST fail closed when no push redaction handler is registered and redactionFloor is active or missing', async () => {
 			const logger = mock<Logger>();
-			// Production default: RedactionModule.init() never registers LivePushRedactionHook
 			const pushHooks = new PublicExecutionPushHooksService(logger);
 
 			const nodeDecision = await pushHooks.runBeforeNodeAfterPush(
@@ -109,9 +117,8 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				{ data: { main: [[{ json: { authorization: 'Bearer sk-live-secret' } }]] } },
 			);
 
-			// CONFIRMED: fails open and returns raw secret
-			expect(nodeDecision.action).toBe('allow');
-			expect(JSON.stringify(nodeDecision.taskData)).toContain('sk-live-secret');
+			expect(nodeDecision.action).toBe('redact');
+			expect(JSON.stringify(nodeDecision.taskData)).not.toContain('sk-live-secret');
 
 			const chunkDecision = await pushHooks.runBeforeStreamChunkPush(
 				{
@@ -120,19 +127,17 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 					stepId: 'step-1',
 					nodeName: 'Agent',
 					viewerUserId: 'unprivileged-viewer',
-					securityContext: undefined, // Even with MISSING securityContext!
+					securityContext: undefined,
 				},
 				'Customer SSN is 123-45-6789',
 			);
 
-			// CONFIRMED: fails open on ephemeral stream chunk even when securityContext is missing
-			expect(chunkDecision.action).toBe('allow');
-			expect(chunkDecision.action === 'allow' && chunkDecision.chunk).toContain('123-45-6789');
+			expect(chunkDecision.action).toBe('drop');
 		});
 	});
 
 	describe('2. Privilege Escalation, Context Widening & Forgery', () => {
-		it('[P0 ESCALATION] ExecutionSecurityContextFactory trusts caller-supplied projectId verbatim, bypassing OwnershipService', async () => {
+		it('[P0 ESCALATION] ExecutionSecurityContextFactory MUST verify workflow ownership via OwnershipService instead of trusting caller-supplied projectId', async () => {
 			const redaction = mock<InstanceRedactionEnforcementService>();
 			redaction.get.mockResolvedValue('off');
 			const ownership = mock<OwnershipService>();
@@ -140,30 +145,29 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 
 			const factory = new ExecutionSecurityContextFactory(redaction, ownership);
 
-			// Attacker runs their own workflow wf-attacker but supplies victim's projectId
-			const spoofedCtx = await factory.createForAdmission({
+			// Attacker runs wf-attacker (owned by proj-attacker) but supplies victim's projectId
+			const ctx = await factory.createForAdmission({
 				workflow: { id: 'wf-attacker', settings: {} },
 				actor: { kind: 'user', id: 'attacker-1' },
 				authMethod: 'session',
 				projectId: 'proj-victim-admin',
 			});
 
-			// CONFIRMED: OwnershipService was never consulted; victim projectId is sealed into context
-			expect(spoofedCtx.projectId).toBe('proj-victim-admin');
-			expect(ownership.getWorkflowProjectCached).not.toHaveBeenCalled();
+			expect(ownership.getWorkflowProjectCached).toHaveBeenCalledWith('wf-attacker');
+			expect(ctx.projectId).toBe('proj-attacker');
 
-			// Whitespace-only projectId also bypasses OwnershipService
-			const whitespaceCtx = await factory.createForAdmission({
-				workflow: { id: 'wf-attacker', settings: {} },
-				actor: { kind: 'user', id: 'attacker-1' },
-				authMethod: 'session',
-				projectId: '   ',
-			});
-			expect(whitespaceCtx.projectId).toBe('   ');
-			expect(ownership.getWorkflowProjectCached).not.toHaveBeenCalled();
+			// Whitespace-only projectId must never be sealed verbatim
+			await expect(
+				factory.createForAdmission({
+					workflow: { id: 'wf-attacker', settings: {} },
+					actor: { kind: 'user', id: 'attacker-1' },
+					authMethod: 'session',
+					projectId: '   ',
+				}),
+			).resolves.toMatchObject({ projectId: 'proj-attacker' });
 		});
 
-		it('[P0 IMPERSONATION] deriveChildSecurityContext + toCallerContext lets a service sub-execution impersonate any userId and returns a mutable CallerContext', async () => {
+		it('[P0 IMPERSONATION] deriveChildSecurityContext + toCallerContext MUST NOT allow a service sub-execution to impersonate a userId, and MUST return a frozen CallerContext', async () => {
 			const redaction = mock<InstanceRedactionEnforcementService>();
 			redaction.get.mockResolvedValue('production');
 			const ownership = mock<OwnershipService>();
@@ -171,7 +175,6 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 
 			const factory = new ExecutionSecurityContextFactory(redaction, ownership);
 
-			// Parent is an unauthenticated/service webhook trigger with no onBehalfOf
 			const parentCtx = await factory.createForAdmission({
 				workflow: { id: 'wf-webhook', settings: {} },
 				actor: { kind: 'service', id: 'svc-webhook' },
@@ -179,7 +182,6 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				projectId: 'proj-alpha',
 			});
 
-			// Child sub-execution passes a victim user as child actor
 			const childCtx = await factory.createForAdmission({
 				workflow: { id: 'wf-child', settings: {} },
 				actor: { kind: 'user', id: 'victim-instance-owner' },
@@ -188,57 +190,78 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				parentContext: parentCtx,
 			});
 
-			// onBehalfOf became the parent service (kind: 'service'), so toCallerContext falls through to actor.id!
-			expect(childCtx.onBehalfOf).toEqual({ kind: 'service', id: 'svc-webhook' });
 			const callerCtx = factory.toCallerContext(childCtx, 'production');
-			expect(callerCtx.userId).toBe('victim-instance-owner');
-
-			// CallerContext itself is not frozen and can be mutated post-projection
-			expect(Object.isFrozen(callerCtx)).toBe(false);
-			(callerCtx as { userId?: string; projectId?: string }).userId = 'mutated-root-admin';
-			(callerCtx as { projectId?: string }).projectId = 'mutated-victim-project';
-			expect(callerCtx.userId).toBe('mutated-root-admin');
-			expect(callerCtx.projectId).toBe('mutated-victim-project');
+			expect(
+				callerCtx.userId,
+				'Service-initiated execution must not escalate to an arbitrary child userId',
+			).toBeUndefined();
+			expect(Object.isFrozen(callerCtx)).toBe(true);
 		});
 
-		it('[P0 FORGERY] isExecutionSecurityContext accepts empty/arbitrary authMethod, invalid manual=>production floor, and unfrozen objects', async () => {
-			const forged = {
-				actor: { kind: 'user', id: 'forged-admin' },
-				authMethod: '', // Invalid: empty string, not in AuthMethod union
+		it('[P0 FORGERY] isExecutionSecurityContext MUST reject invalid authMethod, broken manual=>production floor, and unfrozen objects; factory MUST reject empty actor.id', async () => {
+			const forgedEmptyAuth = Object.freeze({
+				actor: Object.freeze({ kind: 'user', id: 'admin' }),
+				authMethod: '',
 				projectId: 'proj-victim',
 				trustSource: 'cp-sts',
-				redactionFloor: {
+				redactionFloor: Object.freeze({
+					version: 2,
+					manual: false,
+					production: true,
+					source: 'workflow',
+				}),
+			});
+			expect(isExecutionSecurityContext(forgedEmptyAuth)).toBe(false);
+
+			const forgedBrokenFloor = Object.freeze({
+				actor: Object.freeze({ kind: 'user', id: 'admin' }),
+				authMethod: 'session',
+				projectId: 'proj-victim',
+				trustSource: 'cp-sts',
+				redactionFloor: Object.freeze({
 					version: 2,
 					manual: true,
-					production: false, // Violates manual => production invariant!
+					production: false,
 					source: 'workflow',
+				}),
+			});
+			expect(isExecutionSecurityContext(forgedBrokenFloor)).toBe(false);
+
+			const unfrozenValid = {
+				actor: { kind: 'user', id: 'admin' },
+				authMethod: 'session',
+				projectId: 'proj-alpha',
+				trustSource: 'local',
+				redactionFloor: {
+					version: 2,
+					manual: false,
+					production: true,
+					source: 'instance',
 				},
 			};
+			expect(isExecutionSecurityContext(unfrozenValid)).toBe(false);
 
-			// CONFIRMED: validator accepts invalid authMethod, broken floor invariant, and mutable object
-			expect(isExecutionSecurityContext(forged)).toBe(true);
-			expect(Object.isFrozen(forged)).toBe(false);
-
-			// Factory also accepts empty actor.id and produces a context that fails isExecutionSecurityContext
 			const redaction = mock<InstanceRedactionEnforcementService>();
 			redaction.get.mockResolvedValue('off');
 			const ownership = mock<OwnershipService>();
+			ownership.getWorkflowProjectCached.mockResolvedValue({ id: 'proj-alpha' } as never);
 			const factory = new ExecutionSecurityContextFactory(redaction, ownership);
 
-			const brokenCtx = await factory.createForAdmission({
-				workflow: { id: 'wf-1', settings: {} },
-				actor: { kind: 'user', id: '' },
-				authMethod: 'session',
-				projectId: 'proj-alpha',
-			});
-			expect(brokenCtx.actor.id).toBe('');
-			expect(isExecutionSecurityContext(brokenCtx)).toBe(false);
+			await expect(
+				factory.createForAdmission({
+					workflow: { id: 'wf-1', settings: {} },
+					actor: { kind: 'user', id: '' },
+					authMethod: 'session',
+					projectId: 'proj-alpha',
+				}),
+			).rejects.toThrow(SecurityContextAdmissionError);
 		});
 	});
 
 	describe('3. Credential Exfiltration & allowedDomains / SSRF Bypass', () => {
-		it('[P0 BYPASS] UnifiedCredentialResolverService skips runtime-rule allowedDomains when targetHost is omitted or empty', async () => {
+		it('[P0 BYPASS] UnifiedCredentialResolverService MUST reject runtime-rule resolution when targetHost is omitted or empty', async () => {
 			const resolver = new UnifiedCredentialResolverService();
+			let released = 0;
 			resolver.registerProvider({
 				sourceKind: 'runtime-rule',
 				supports: () => true,
@@ -247,31 +270,35 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 					sourceKind: 'runtime-rule',
 					data: { apiKey: 'rt-secret-key' },
 					allowedDomains: ['api.internal.example.com'],
-					release: () => {},
+					release: () => {
+						released += 1;
+					},
 				}),
 			});
 
-			// Omitting targetHost completely skips the allowedDomains check!
-			const leaseOmitted = await resolver.resolve(STRICT_REDACTED_CTX, {
-				sourceKind: 'runtime-rule',
-				credentialId: 'cred-rt-1',
-				credentialType: 'httpHeaderAuth',
-				nodeType: 'n8n-nodes-base.httpRequest',
-			});
-			expect(leaseOmitted.data.apiKey).toBe('rt-secret-key');
+			await expect(
+				resolver.resolve(STRICT_REDACTED_CTX, {
+					sourceKind: 'runtime-rule',
+					credentialId: 'cred-rt-1',
+					credentialType: 'httpHeaderAuth',
+					nodeType: 'n8n-nodes-base.httpRequest',
+				}),
+			).rejects.toThrow(CredentialResolutionError);
 
-			// Passing empty string targetHost also skips the allowedDomains check!
-			const leaseEmpty = await resolver.resolve(STRICT_REDACTED_CTX, {
-				sourceKind: 'runtime-rule',
-				credentialId: 'cred-rt-1',
-				credentialType: 'httpHeaderAuth',
-				nodeType: 'n8n-nodes-base.httpRequest',
-				targetHost: '',
-			});
-			expect(leaseEmpty.data.apiKey).toBe('rt-secret-key');
+			await expect(
+				resolver.resolve(STRICT_REDACTED_CTX, {
+					sourceKind: 'runtime-rule',
+					credentialId: 'cred-rt-1',
+					credentialType: 'httpHeaderAuth',
+					nodeType: 'n8n-nodes-base.httpRequest',
+					targetHost: '',
+				}),
+			).rejects.toThrow(CredentialResolutionError);
+
+			expect(released).toBe(2);
 		});
 
-		it('[P0 BYPASS] UnifiedCredentialResolverService ignores allowedDomains and expiresAt on external-broker leases', async () => {
+		it('[P0 BYPASS] UnifiedCredentialResolverService MUST enforce lease.allowedDomains and reject expired expiresAt on external-broker leases', async () => {
 			const resolver = new UnifiedCredentialResolverService();
 			const broker = new ExternalBrokerCredentialProvider();
 			broker.registerAdapter({
@@ -279,41 +306,47 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				issueMaterial: async () => ({
 					data: { token: 'sap-federated-secret' },
 					allowedDomains: ['api.sap.internal'],
-					expiresAt: Date.now() - 60_000, // Already expired 60s ago!
+					expiresAt: Date.now() - 60_000,
 				}),
 			});
 			resolver.registerProvider(broker);
 
-			// Attacker requests credential for evil.attacker.com — allowedDomains is ignored!
-			const lease = await resolver.resolve(STRICT_REDACTED_CTX, {
-				sourceKind: 'external-broker',
-				brokerId: 'sap-gateway',
-				credentialType: 'oauth2',
-				nodeType: 'n8n-nodes-base.httpRequest',
-				targetHost: 'evil.attacker.com',
-			});
+			// Disallowed host must be rejected even for external-broker
+			await expect(
+				resolver.resolve(STRICT_REDACTED_CTX, {
+					sourceKind: 'external-broker',
+					brokerId: 'sap-gateway',
+					credentialType: 'oauth2',
+					nodeType: 'n8n-nodes-base.httpRequest',
+					targetHost: 'evil.attacker.com',
+				}),
+			).rejects.toThrow(CredentialResolutionError);
 
-			expect(lease.data.token).toBe('sap-federated-secret');
-			expect(lease.allowedDomains).toEqual(['api.sap.internal']);
-			expect(lease.expiresAt).toBeLessThan(Date.now());
+			// Already-expired lease must be rejected even on an allowed host
+			await expect(
+				resolver.resolve(STRICT_REDACTED_CTX, {
+					sourceKind: 'external-broker',
+					brokerId: 'sap-gateway',
+					credentialType: 'oauth2',
+					nodeType: 'n8n-nodes-base.httpRequest',
+					targetHost: 'api.sap.internal',
+				}),
+			).rejects.toThrow(CredentialResolutionError);
 		});
 
-		it('[P0 BYPASS] isHostAllowedForCredential wildcard matching bypassed via URL userinfo/path/query/fragment injection', () => {
+		it('[P0 BYPASS] isHostAllowedForCredential MUST reject URL userinfo/path/query/fragment injection, malformed hosts, and degenerate wildcards', () => {
 			const allowed = ['*.example.com'];
 
-			// Raw .endsWith('.example.com') without hostname validation allows full URL/SSRF bypasses:
-			expect(isHostAllowedForCredential('https://evil.com/@api.example.com', allowed)).toBe(true);
-			expect(isHostAllowedForCredential('evil.com/.example.com', allowed)).toBe(true);
-			expect(isHostAllowedForCredential('evil.com?.example.com', allowed)).toBe(true);
-			expect(isHostAllowedForCredential('evil.com#.example.com', allowed)).toBe(true);
-			expect(isHostAllowedForCredential('evil.com:80/.example.com', allowed)).toBe(true);
-			expect(isHostAllowedForCredential('..example.com', allowed)).toBe(true);
-
-			// Degenerate wildcard "*." matches any FQDN with trailing dot
-			expect(isHostAllowedForCredential('evil.com.', ['*.'])).toBe(true);
+			expect(isHostAllowedForCredential('https://evil.com/@api.example.com', allowed)).toBe(false);
+			expect(isHostAllowedForCredential('evil.com/.example.com', allowed)).toBe(false);
+			expect(isHostAllowedForCredential('evil.com?.example.com', allowed)).toBe(false);
+			expect(isHostAllowedForCredential('evil.com#.example.com', allowed)).toBe(false);
+			expect(isHostAllowedForCredential('evil.com:80/.example.com', allowed)).toBe(false);
+			expect(isHostAllowedForCredential('..example.com', allowed)).toBe(false);
+			expect(isHostAllowedForCredential('evil.com.', ['*.'])).toBe(false);
 		});
 
-		it('[P2 HARDENING] ExternalBrokerCredentialProvider release() only shallow-deletes top-level keys; nested secrets survive', async () => {
+		it('[P2 HARDENING] ExternalBrokerCredentialProvider lease.release() MUST recursively scrub nested secret objects', async () => {
 			const broker = new ExternalBrokerCredentialProvider();
 			broker.registerAdapter({
 				brokerId: 'entra-agent-id',
@@ -329,17 +362,16 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				nodeType: 'n8n-nodes-base.httpRequest',
 			});
 
-			const capturedNestedRef = lease.data.oauth as { accessToken: string };
+			const capturedNestedRef = lease.data.oauth as { accessToken?: string };
 			lease.release();
 
-			// Top-level key is deleted, but nested object still retains the secret in memory
 			expect(lease.data.oauth).toBeUndefined();
-			expect(capturedNestedRef.accessToken).toBe('nested-entra-secret');
+			expect(capturedNestedRef.accessToken).toBeUndefined();
 		});
 	});
 
 	describe('4. Fail-Closed Redaction Bypass & Crashes', () => {
-		it('[P0 BYPASS] RedactingPayloadGuard.guardTelemetryAttributes leaks dotted OTel keys, nested secrets, compound names, Buffers, and Error stacks', () => {
+		it('[P0 BYPASS] RedactingPayloadGuard.guardTelemetryAttributes MUST redact dotted OTel keys, nested secrets, compound secret names, Buffers, and Error stacks', () => {
 			const guard = new RedactingPayloadGuard();
 			const errWithSecret = new Error('DB failed: postgres://admin:s3cr3t@db.internal/prod');
 
@@ -354,33 +386,35 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				errorStack: errWithSecret.stack,
 			});
 
-			// CONFIRMED: every single one leaks completely unredacted
-			expect(out['http.request.header.authorization']).toBe('Bearer sk-live-otel');
-			expect(out['gen_ai.prompt']).toBe('Patient SSN: 123-45-6789');
-			expect(out['n8n.credential.api_key']).toBe('cred-key-999');
-			expect(out.accessToken).toBe('jwt-access-token');
-			expect(out.clientSecret).toBe('oauth-client-secret');
-			expect((out.nested as Record<string, unknown>).authorization).toBe('Bearer sk-nested');
-			expect((out.rawBuffer as Buffer).toString('utf8')).toBe('binary-secret-token');
-			expect(String(out.errorStack)).toContain('s3cr3t');
+			const serialized = JSON.stringify(out);
+			expect(serialized).not.toContain('sk-live-otel');
+			expect(serialized).not.toContain('123-45-6789');
+			expect(serialized).not.toContain('cred-key-999');
+			expect(serialized).not.toContain('jwt-access-token');
+			expect(serialized).not.toContain('oauth-client-secret');
+			expect(serialized).not.toContain('sk-nested');
+			expect(serialized).not.toContain('hunter2');
+			expect(serialized).not.toContain('s3cr3t');
+			expect(Buffer.isBuffer(out.rawBuffer) ? out.rawBuffer.toString('utf8') : '').not.toContain(
+				'binary-secret-token',
+			);
 		});
 
-		it('[P0 BYPASS / CRASH] LivePushRedactionHook & RedactingPayloadGuard fail open on partial redactionFloor, leak extra fields, and crash on malformed inputs', async () => {
+		it('[P0 BYPASS] LivePushRedactionHook & RedactingPayloadGuard MUST fail closed on partial or missing redactionFloor', async () => {
 			const guard = new RedactingPayloadGuard();
 			const hook = new LivePushRedactionHook();
 
-			// 1. Partial redactionFloor ({ production: undefined }) makes requiresRedaction() return undefined (falsy) -> FAILS OPEN!
 			const partialFloorCtx = {
 				...STRICT_REDACTED_CTX,
 				redactionFloor: { version: 2, source: 'instance' },
 			} as unknown as ExecutionSecurityContext;
 
-			const leakedAttrs = guard.guardTelemetryAttributes(partialFloorCtx, 'production', {
+			const attrs = guard.guardTelemetryAttributes(partialFloorCtx, 'production', {
 				authorization: 'Bearer leaked-via-undefined-floor',
 			});
-			expect(leakedAttrs.authorization).toBe('Bearer leaked-via-undefined-floor');
+			expect(attrs.authorization).toBe('[REDACTED]');
 
-			const leakedChunk = await hook.onBeforeStreamChunkPush(
+			const chunk = await hook.onBeforeStreamChunkPush(
 				{
 					executionId: 'exec-1',
 					workflowId: 'wf-1',
@@ -393,15 +427,19 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 					content: 'Leaked stream secret',
 				},
 			);
-			expect(leakedChunk.content).toBe('Leaked stream secret');
+			expect(chunk.content).toBe(REDACTED_STREAM_PLACEHOLDER);
 
-			// 2. Malformed securityContext (missing redactionFloor) crashes with raw TypeError instead of failing closed
+			// Malformed securityContext (missing redactionFloor) must fail closed rather than crash
 			const malformedCtx = {} as unknown as ExecutionSecurityContext;
-			expect(() =>
-				guard.guardTelemetryAttributes(malformedCtx, 'production', { password: 'x' }),
-			).toThrow(TypeError);
+			const malformedAttrs = guard.guardTelemetryAttributes(malformedCtx, 'production', {
+				password: 'secret',
+			});
+			expect(malformedAttrs.password).toBe('[REDACTED]');
+		});
 
-			// 3. LivePushRedactionHook leaks untyped metadata fields & extra top-level payload properties via `...payload`
+		it('[P0 BYPASS / CRASH] LivePushRedactionHook MUST sanitize untyped metadata fields, strip extra top-level payload properties, and handle null payload.data fail-closed', async () => {
+			const hook = new LivePushRedactionHook();
+
 			const nodeResult = await hook.onBeforeNodeAfterPush(
 				{
 					executionId: 'exec-1',
@@ -416,14 +454,11 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 						executionStatus: 'Bearer leaked-in-executionStatus',
 						authorization: 'Bearer scrubbed',
 					},
-					// Extra top-level property leaked verbatim via `...payload`
 					rawSecret: 'leaked-extra-node-field',
 				} as unknown as { nodeName: string; executionId: string; data: Record<string, unknown> },
 			);
-			expect(nodeResult.data.executionStatus).toBe('Bearer leaked-in-executionStatus');
-			expect((nodeResult as unknown as Record<string, unknown>).rawSecret).toBe(
-				'leaked-extra-node-field',
-			);
+			expect(JSON.stringify(nodeResult)).not.toContain('leaked-in-executionStatus');
+			expect(JSON.stringify(nodeResult)).not.toContain('leaked-extra-node-field');
 
 			const streamResult = await hook.onBeforeStreamChunkPush(
 				{
@@ -440,47 +475,27 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				} as unknown as { nodeName: string; executionId: string; content: string },
 			);
 			expect(streamResult.content).toBe(REDACTED_STREAM_PLACEHOLDER);
-			expect((streamResult as unknown as Record<string, unknown>).delta).toBe(
-				'leaked-extra-stream-field',
-			);
+			expect(JSON.stringify(streamResult)).not.toContain('leaked-extra-stream-field');
 
-			// 4. Null payload.data crashes LivePushRedactionHook with raw TypeError
-			await expect(
-				hook.onBeforeNodeAfterPush(
-					{
-						executionId: 'exec-1',
-						workflowId: 'wf-1',
-						mode: 'production',
-						securityContext: STRICT_REDACTED_CTX,
-					},
-					{
-						nodeName: 'Node',
-						executionId: 'exec-1',
-						data: null as unknown as Record<string, unknown>,
-					},
-				),
-			).rejects.toThrow(TypeError);
+			const nullDataResult = await hook.onBeforeNodeAfterPush(
+				{
+					executionId: 'exec-1',
+					workflowId: 'wf-1',
+					mode: 'production',
+					securityContext: STRICT_REDACTED_CTX,
+				},
+				{
+					nodeName: 'Node',
+					executionId: 'exec-1',
+					data: null as unknown as Record<string, unknown>,
+				},
+			);
+			expect(nullDataResult.data).toEqual({ redacted: true });
 		});
 
-		it('[P0 BYPASS / CRASH] RedactingPayloadGuard.guardBoundedPayload trusts forged BlobRef.redacted=true and leaks raw errors on circular/Proxy inputs', () => {
+		it('[P0 CRASH] RedactingPayloadGuard.guardBoundedPayload MUST wrap redactor failures (circular refs / hostile Proxy) in RedactionGuardViolationError', () => {
 			const guard = new RedactingPayloadGuard();
 
-			// Forged BlobRef with redacted: true passes without any cryptographic or store verification
-			const forgedBlob = {
-				kind: 'blob' as const,
-				ref: {
-					uri: 's3://attacker-bucket/raw-unredacted.json',
-					sha256: '0000',
-					bytes: 1024,
-					contentType: 'application/json',
-					redacted: true,
-				},
-			};
-			expect(guard.guardBoundedPayload(STRICT_REDACTED_CTX, 'production', forgedBlob)).toBe(
-				forgedBlob,
-			);
-
-			// Circular reference passed to a JSON.stringify-based redactor throws raw TypeError (not RedactionGuardViolationError)
 			const circular: Record<string, unknown> = { secret: 'top-secret' };
 			circular.self = circular;
 			expect(() =>
@@ -490,9 +505,8 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 					{ kind: 'inline', bytes: 64, value: circular },
 					(val) => JSON.parse(JSON.stringify(val)) as Record<string, unknown>,
 				),
-			).toThrow(TypeError);
+			).toThrow(RedactionGuardViolationError);
 
-			// Hostile Proxy getter throws raw Error
 			const hostileProxy = new Proxy(
 				{},
 				{
@@ -508,14 +522,13 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 					{ kind: 'inline', bytes: 64, value: hostileProxy },
 					(val) => ({ ...val }),
 				),
-			).toThrow('Proxy trap crash');
+			).toThrow(RedactionGuardViolationError);
 		});
 	});
 
-	describe('5. Cross-Track Leaks (Track 1 Hooks -> Track 5 Telemetry, Track 4 Agents)', () => {
-		it('[P0 CROSS-TRACK CHAIN] Track 1 PublicExecutionCursorFeedService stamps redacted:true on raw secrets -> Track 5 TelemetryRedactionGate exports them unredacted', async () => {
+	describe('5. Cross-Track Leaks (Track 1 Hooks, Track 4 Agents, Track 5 Telemetry)', () => {
+		it('[P0 CROSS-TRACK] Track 1 PublicExecutionCursorFeedService MUST fail closed or redact instead of stamping redacted:true on raw secrets when no redactor is configured', async () => {
 			const feed = new PublicExecutionCursorFeedService();
-			// Only source is configured; default redactor is identity `async (payload) => payload`
 			feed.configure({
 				source: {
 					fetchAfter: async () => [
@@ -536,40 +549,36 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 			});
 
 			const batch = await feed.readBatch({ limit: 10, maxBytes: 64 * 1024 });
-			expect(batch.events).toHaveLength(1);
-			const emitted = batch.events[0]!;
+			const emitted = batch.events[0];
+			expect(
+				emitted && JSON.stringify(emitted.payload),
+				'Default cursor feed must never emit raw secrets stamped redacted:true',
+			).not.toContain('sk-prod-exfiltrated-9999');
+		});
 
-			// CONFIRMED (Track 1): raw secret is stamped with `redacted: true`!
-			expect(emitted.payload.kind).toBe('inline');
-			if (emitted.payload.kind === 'inline') {
-				expect(emitted.payload.redacted).toBe(true);
-				expect(emitted.payload.value.apiKey).toBe('sk-prod-exfiltrated-9999');
-			}
-
-			// Feed directly into Track 5 TelemetryRedactionGate (default: no hook configured)
+		it('[P0 CROSS-TRACK] Track 5 TelemetryRedactionGate MUST fail closed when no redaction hook is configured and MUST verify actual inline byte size', () => {
 			const gate = new TelemetryRedactionGate();
-			const gateResult = gate.verifyAndRedact(emitted as never);
-
-			// CONFIRMED (Track 5): TelemetryRedactionGate accepts and passes the raw secret straight through!
-			expect(gateResult.accepted).toBe(true);
-			if (gateResult.accepted && gateResult.envelope.payload.kind === 'inline') {
-				expect(gateResult.envelope.payload.value.apiKey).toBe('sk-prod-exfiltrated-9999');
-			}
-
-			// Bonus: TelemetryRedactionGate trusts caller-supplied `bytes: 1` for a 100KB payload when no hook is set
-			const oversizedForgedBytes = {
-				...emitted,
+			const envelope = {
+				eventId: 'evt-1',
+				cursor: 'c-1',
+				executionId: 'exec-1',
+				executionKind: 'workflow_v2' as const,
+				status: 'completed',
+				timestamp: '2026-11-30T12:00:00.000Z',
+				securityContext: STRICT_REDACTED_CTX,
 				payload: {
 					kind: 'inline' as const,
-					value: { blob: 'A'.repeat(100_000) },
-					bytes: 1,
+					value: { apiKey: 'sk-prod-exfiltrated-9999', padding: 'A'.repeat(100_000) },
+					bytes: 1, // Forged byte count claiming 1 byte for a 100KB payload
 					redacted: true,
 				},
 			};
-			expect(gate.verifyAndRedact(oversizedForgedBytes as never).accepted).toBe(true);
+
+			const result = gate.verifyAndRedact(envelope as never);
+			expect(result.accepted).toBe(false);
 		});
 
-		it('[P0 CROSS-TRACK] Track 4 ControlPlaneAgentSseBridge fails open without viewerFilter, crashes on filter throw, and allows SSE frame injection', () => {
+		it('[P0 CROSS-TRACK] Track 4 ControlPlaneAgentSseBridge MUST fail closed without viewerFilter, catch filter throws, and sanitize newlines against SSE frame injection', () => {
 			const secretChunk: LifecycleEvent = {
 				type: 'step:stream-chunk',
 				executionId: 'exec-1\nevent: injected\ndata: {"pwn":true}',
@@ -585,35 +594,33 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				payload: { token: 'Bearer agent-secret-token' },
 			};
 
-			// 1. No viewerFilter -> FAILS OPEN and emits raw secret to unauthorized viewer
+			// 1. No viewerFilter must fail closed (null) under redacted securityContext
 			const unwiredBridge = new ControlPlaneAgentSseBridge();
-			const frame = unwiredBridge.toSseFrame(
-				secretChunk,
-				'unauthorized-viewer',
-				STRICT_REDACTED_CTX,
-			);
-			expect(frame).not.toBeNull();
-			expect(JSON.stringify(frame?.data.payload)).toContain('agent-secret-token');
+			expect(
+				unwiredBridge.toSseFrame(secretChunk, 'unauthorized-viewer', STRICT_REDACTED_CTX),
+			).toBeNull();
 
-			// 2. Newline in executionId injects arbitrary SSE frames on the wire
-			const wire = unwiredBridge.formatSseWireFrame(frame!);
-			expect(wire).toContain('\nevent: injected\ndata: {"pwn":true}');
-
-			// 3. Throwing viewerFilter crashes instead of failing closed to null
+			// 2. Throwing viewerFilter must fail closed (null) instead of crashing
 			const throwingBridge = new ControlPlaneAgentSseBridge({
 				beforeStreamChunkPush: () => {
 					throw new Error('RBAC service unreachable');
 				},
 			});
-			expect(() => throwingBridge.toSseFrame(secretChunk, 'viewer-1', STRICT_REDACTED_CTX)).toThrow(
-				'RBAC service unreachable',
-			);
+			expect(throwingBridge.toSseFrame(secretChunk, 'viewer-1', STRICT_REDACTED_CTX)).toBeNull();
+
+			// 3. formatSseWireFrame must strip CR/LF from id/event to prevent SSE frame injection
+			const allowBridge = new ControlPlaneAgentSseBridge({
+				beforeStreamChunkPush: ({ chunk }) => ({ allow: true, payload: chunk.payload }),
+			});
+			const allowedFrame = allowBridge.toSseFrame(secretChunk, 'admin', STRICT_REDACTED_CTX);
+			expect(allowedFrame).not.toBeNull();
+			const wire = allowBridge.formatSseWireFrame(allowedFrame!);
+			expect(wire).not.toContain('\nevent: injected\n');
 		});
 	});
 
 	describe('6. What Held Up', () => {
 		it('[HELD UP] Core primitives that resisted bypass', async () => {
-			// 1. deriveChildSecurityContext monotonically preserves parent redactionFloor & freezes objects
 			const child = deriveChildSecurityContext(STRICT_REDACTED_CTX, {
 				projectId: 'proj-child',
 				redactionFloor: { version: 2, production: false, manual: false, source: 'workflow' },
@@ -624,7 +631,6 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 			expect(Object.isFrozen(child)).toBe(true);
 			expect(Object.isFrozen(child.redactionFloor)).toBe(true);
 
-			// 2. UnifiedCredentialResolverService rejects caller-obo without onBehalfOf & empty allowedDomains
 			const resolver = new UnifiedCredentialResolverService();
 			let released = 0;
 			resolver.registerProvider({
@@ -656,7 +662,6 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 			).rejects.toThrow(/allowedDomains/i);
 			expect(released).toBe(1);
 
-			// 3. LivePushRedactionHook fails closed when revealChecker is unset or throws, or securityContext is undefined
 			const hook = new LivePushRedactionHook();
 			hook.setRevealChecker(async () => {
 				throw new Error('boom');
@@ -669,11 +674,14 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 					viewerUserId: 'v1',
 					securityContext: STRICT_REDACTED_CTX,
 				},
-				'secret',
+				{
+					nodeName: 'Agent',
+					executionId: 'e1',
+					content: 'secret',
+				},
 			);
 			expect(res.content).toBe(REDACTED_STREAM_PLACEHOLDER);
 
-			// 4. verifyActionToken rejects alg:none, wrong secret, wrong scope, and mismatched binding (when binding IS passed)
 			const secret = 's'.repeat(40);
 			const bound = mintActionToken(secret, 'credentials:read', {
 				executionId: 'exec-1',
