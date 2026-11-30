@@ -1,3 +1,20 @@
+## [2.50.4](https://github.com/n8n-io/n8n/compare/n8n@2.50.3...n8n@2.50.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ai-builder:** Use approval modes in Assistant threads that build agents ([#45547](https://github.com/n8n-io/n8n/issues/45547)) ([d5e5c89](https://github.com/n8n-io/n8n/commit/d5e5c89048e42642d3605c742f6e54a9ec8c78a1))
+* **core:** Ask the caller to reconnect when the OAuth2 refresh token is rejected ([#45453](https://github.com/n8n-io/n8n/issues/45453)) ([2092b93](https://github.com/n8n-io/n8n/commit/2092b93415971bcc4d4d3f973c5721545dc4a531))
+* **core:** Assign binary data stored before its execution to that execution ([#45519](https://github.com/n8n-io/n8n/issues/45519)) ([c160e56](https://github.com/n8n-io/n8n/commit/c160e562068cbb3cc7ae6d014940ddf1daecbb6d))
+* **core:** Stop retrying permanent LLM provider errors ([#45464](https://github.com/n8n-io/n8n/issues/45464)) ([6b9ef3f](https://github.com/n8n-io/n8n/commit/6b9ef3f5ffb6faa81a72405ad1a50ba967cd07b1))
+* **core:** Store evaluation outputs per test case when Set Outputs uses the default operation ([#45649](https://github.com/n8n-io/n8n/issues/45649)) ([88b255b](https://github.com/n8n-io/n8n/commit/88b255bb387967de888394dc2b29ce4636b61a66))
+
+
+### Performance Improvements
+
+* **core:** Load rarely used libraries of the expression runtime at their first call ([#45602](https://github.com/n8n-io/n8n/issues/45602)) ([12e9a5e](https://github.com/n8n-io/n8n/commit/12e9a5e34ff7872aafb27d4602fa82f32855158a))
+
+
 ## [2.50.3](https://github.com/n8n-io/n8n/compare/n8n@2.50.2...n8n@2.50.3) (2026-11-27)
 
 
