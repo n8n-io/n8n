@@ -3456,7 +3456,6 @@ export function useCanvasOperations() {
 				workflowData,
 				NodeViewUtils.getNewNodePosition(workflowDocumentStore.value.allNodes, pastePosition, {
 					size: groupSize,
-					viewport,
 					getNodeSize: getNodePlacementSize,
 				}),
 			);

@@ -243,7 +243,7 @@ defineExpose({
 	ensureNodesAreVisible: (ids: string[]) => {
 		const canvasElement = viewportRef.value;
 
-		if (!canvasElement) {
+		if (!canvasElement || ids.length === 0) {
 			return;
 		}
 

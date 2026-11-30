@@ -73,19 +73,34 @@ afterEach(() => {
 });
 
 describe('WorkflowCanvas', () => {
-	it('asks the canvas to select and pan to nodes that are not mounted yet', async () => {
-		const eventBus = createEventBus<CanvasEventBusEvents>();
-		const emit = vi.spyOn(eventBus, 'emit');
-		const canvas = ref<InstanceType<typeof WorkflowCanvas>>();
-		const Host = defineComponent({
-			setup: () => () => h(WorkflowCanvas, { ref: canvas, id: 'canvas', eventBus }),
+	describe('ensureNodesAreVisible', () => {
+		async function renderWithExposedCanvas() {
+			const eventBus = createEventBus<CanvasEventBusEvents>();
+			const emit = vi.spyOn(eventBus, 'emit');
+			const canvas = ref<InstanceType<typeof WorkflowCanvas>>();
+			const Host = defineComponent({
+				setup: () => () => h(WorkflowCanvas, { ref: canvas, id: 'canvas', eventBus }),
+			});
+			const { container } = createComponentRenderer(Host)();
+			await waitFor(() => expect(container.querySelector('.vue-flow__pane')).toBeInTheDocument());
+			return { canvas, emit };
+		}
+
+		it('asks the canvas to select and pan to nodes that are not mounted yet', async () => {
+			const { canvas, emit } = await renderWithExposedCanvas();
+
+			canvas.value?.ensureNodesAreVisible(['new']);
+
+			expect(emit).toHaveBeenCalledWith('nodes:select', { ids: ['new'], panIntoView: true });
 		});
-		const { container } = createComponentRenderer(Host)();
-		await waitFor(() => expect(container.querySelector('.vue-flow__pane')).toBeInTheDocument());
 
-		canvas.value?.ensureNodesAreVisible(['new']);
+		it('keeps the selection when there are no nodes to show', async () => {
+			const { canvas, emit } = await renderWithExposedCanvas();
 
-		expect(emit).toHaveBeenCalledWith('nodes:select', { ids: ['new'], panIntoView: true });
+			canvas.value?.ensureNodesAreVisible([]);
+
+			expect(emit).not.toHaveBeenCalledWith('nodes:select', expect.anything());
+		});
 	});
 
 	it('should initialize with default props', () => {
