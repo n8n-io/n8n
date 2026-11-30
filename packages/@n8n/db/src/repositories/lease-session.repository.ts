@@ -3,7 +3,7 @@ import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
 import { LeaseSession } from '../entities';
-import { dbNowLiteral, dbNowPlusMsLiteral } from '../utils/dialect-time';
+import { dbNowLiteral, dbNowPlusMsLiteral, dbStatementNowLiteral } from '../utils/dialect-time';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 
@@ -66,6 +66,15 @@ export class LeaseSessionRepository {
 			.where(`id = :id AND "expiresAt" > ${dbNowLiteral(this.isPostgres)}`, { id })
 			.execute();
 		return result.affected === 1;
+	}
+
+	async isLive(id: string, ctx: OperationContext): Promise<boolean> {
+		const count = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(LeaseSession, 'leaseSession')
+			.where(`id = :id AND "expiresAt" > ${dbStatementNowLiteral(this.isPostgres)}`, { id })
+			.getCount();
+		return count === 1;
 	}
 
 	async deleteSession(id: string, ctx: OperationContext): Promise<void> {
