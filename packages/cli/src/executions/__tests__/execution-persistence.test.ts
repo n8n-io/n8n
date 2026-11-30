@@ -19,6 +19,8 @@ import {
 	type ExecutionRepository,
 	type OperationContext,
 	type Transaction,
+	type TransactionRunner,
+	type TriggerEventKeyRepository,
 } from '@n8n/db';
 import { QueryFailedError } from '@n8n/typeorm';
 import type { BinaryDataService, ErrorReporter, StorageConfig } from 'n8n-core';
@@ -49,8 +51,16 @@ describe('ExecutionPersistence', () => {
 		pruneDataHardDeleteBuffer: 1,
 	});
 
+	const triggerEventKeyRepository = mock<TriggerEventKeyRepository>();
+	const txRunner = mock<TransactionRunner>();
+
 	beforeEach(() => {
 		vi.clearAllMocks();
+		txRunner.run.mockImplementation(async (ctx, cb) => await cb(ctx));
+		executionRepository.updateColumns.mockImplementation(async (where, values) => {
+			const result = await executionRepository.update(where, values);
+			return { affected: result?.affected ?? 0 };
+		});
 	});
 
 	const workflowData = mock<IWorkflowBase>({
@@ -86,13 +96,14 @@ describe('ExecutionPersistence', () => {
 		return mockTx;
 	};
 
-	const createMockTx = (tx: EntityManager) =>
-		vi.fn().mockImplementation(async <T>(cb: (em: EntityManager) => Promise<T>) => await cb(tx));
-
 	const txCtx: OperationContext = { trx: mock<Transaction>() };
 
-	const createMockRunInTransaction = (tx: EntityManager) =>
-		vi
+	const createMockRunInTransaction = (tx: EntityManager) => {
+		executionRepository.updateColumns.mockImplementation(async (where, values) => {
+			const result = await tx.update(ExecutionEntity, where, values);
+			return { affected: result?.affected ?? 0 };
+		});
+		return vi
 			.fn()
 			.mockImplementation(
 				async <T>(
@@ -100,6 +111,7 @@ describe('ExecutionPersistence', () => {
 					cb: (em: EntityManager, ctx: OperationContext) => Promise<T>,
 				) => await cb(tx, txCtx),
 			) as unknown as typeof executionRepository.runInTransaction;
+	};
 
 	const createPersistenceService = (
 		modeTag: 'db' | 'fs' | 's3' | 'az',
@@ -119,6 +131,8 @@ describe('ExecutionPersistence', () => {
 			errorReporter,
 			eventService,
 			ledger,
+			triggerEventKeyRepository,
+			txRunner,
 		);
 
 	it('keeps retained execution payloads when deletion is requested', async () => {
@@ -958,7 +972,7 @@ describe('ExecutionPersistence', () => {
 				mockEntity('db');
 				dbStore.overwrite.mockResolvedValue(123);
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				const result = await executionPersistence.saveExecutionOutcome(executionId, {
 					data: runData,
@@ -998,7 +1012,7 @@ describe('ExecutionPersistence', () => {
 				dbStore.overwrite.mockResolvedValue(123);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				const payload = {
 					data: runData,
@@ -1052,7 +1066,7 @@ describe('ExecutionPersistence', () => {
 				dbStore.overwrite.mockResolvedValue(256);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(executionId, {
 					data: runData,
@@ -1076,7 +1090,7 @@ describe('ExecutionPersistence', () => {
 				);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await expect(
 					executionPersistence.updateExistingExecution(executionId, {
@@ -1096,7 +1110,7 @@ describe('ExecutionPersistence', () => {
 				dbStore.readWorkflowData.mockResolvedValue(existingBundle);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(executionId, { data: runData });
 
@@ -1117,7 +1131,7 @@ describe('ExecutionPersistence', () => {
 				dbStore.readWorkflowData.mockResolvedValue(existingBundle);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(executionId, { data: runData });
 
@@ -1133,7 +1147,7 @@ describe('ExecutionPersistence', () => {
 				dbStore.read.mockResolvedValue(existingBundle);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(executionId, { workflowData });
 
@@ -1149,7 +1163,7 @@ describe('ExecutionPersistence', () => {
 
 				const mockTx = mock<EntityManager>();
 				mockTx.update.mockResolvedValue({ affected: 0, generatedMaps: [], raw: {} });
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				const result = await executionPersistence.updateExistingExecution(
 					executionId,
@@ -1168,7 +1182,7 @@ describe('ExecutionPersistence', () => {
 				dbStore.readWorkflowData.mockResolvedValue(null);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await expect(
 					executionPersistence.updateExistingExecution(executionId, { data: runData }),
@@ -1188,7 +1202,7 @@ describe('ExecutionPersistence', () => {
 				} as unknown as ExecutionDataPayload);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await expect(
 					executionPersistence.updateExistingExecution(executionId, { workflowData }),
@@ -1227,7 +1241,7 @@ describe('ExecutionPersistence', () => {
 					where: { id: executionId, status: 'waiting' },
 					select: ['id', 'workflowId', 'storedAt', 'workflowVersionId'],
 				});
-				expect(executionRepository.manager.transaction).not.toHaveBeenCalled();
+				expect(executionRepository.runInTransaction).not.toHaveBeenCalled();
 			});
 		});
 
@@ -1237,7 +1251,7 @@ describe('ExecutionPersistence', () => {
 				mockEntity('fs');
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				const payload = {
 					data: runData,
@@ -1287,7 +1301,7 @@ describe('ExecutionPersistence', () => {
 				jsonStore.read.mockResolvedValue(existingBundle); // bundle still holds the real version id
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(executionId, {
 					data: runData,
@@ -1310,7 +1324,7 @@ describe('ExecutionPersistence', () => {
 				jsonStore.read.mockResolvedValue(existingBundle);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(executionId, { data: runData });
 
@@ -1331,7 +1345,7 @@ describe('ExecutionPersistence', () => {
 				jsonStore.read.mockResolvedValue(existingBundle);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(executionId, { data: runData });
 
@@ -1347,7 +1361,7 @@ describe('ExecutionPersistence', () => {
 
 				const mockTx = mock<EntityManager>();
 				mockTx.update.mockResolvedValue({ affected: 0, generatedMaps: [], raw: {} });
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				const result = await executionPersistence.updateExistingExecution(
 					executionId,
@@ -1372,7 +1386,7 @@ describe('ExecutionPersistence', () => {
 				jsonStore.write.mockResolvedValue(512);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				const result = await executionPersistence.updateExistingExecution(executionId, {
 					data: runData,
@@ -1395,7 +1409,7 @@ describe('ExecutionPersistence', () => {
 
 				const mockTx = createMockTransaction();
 				mockTx.findOne.mockResolvedValue(null);
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				const result = await executionPersistence.updateExistingExecution(
 					executionId,
@@ -1416,7 +1430,7 @@ describe('ExecutionPersistence', () => {
 
 				const mockTx = createMockTransaction();
 				mockTx.findOne.mockResolvedValue({ id: executionId });
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(
 					executionId,
@@ -1438,7 +1452,7 @@ describe('ExecutionPersistence', () => {
 
 				const mockTx = createMockTransaction();
 				mockTx.findOne.mockResolvedValue({ id: executionId });
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(
 					executionId,
@@ -1459,7 +1473,7 @@ describe('ExecutionPersistence', () => {
 
 				const mockTx = createMockTransaction();
 				mockTx.findOne.mockResolvedValue({ id: executionId });
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				const result = await executionPersistence.updateExistingExecution(
 					executionId,
@@ -1481,7 +1495,7 @@ describe('ExecutionPersistence', () => {
 				jsonStore.write.mockRejectedValue(writeError);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await expect(
 					executionPersistence.updateExistingExecution(executionId, {
@@ -1497,7 +1511,7 @@ describe('ExecutionPersistence', () => {
 				jsonStore.read.mockResolvedValue(null);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await expect(
 					executionPersistence.updateExistingExecution(executionId, { data: runData }),
@@ -1512,7 +1526,7 @@ describe('ExecutionPersistence', () => {
 				jsonStore.read.mockResolvedValue(existingBundle);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(
 					executionId,
@@ -1533,7 +1547,7 @@ describe('ExecutionPersistence', () => {
 
 				const mockTx = mock<EntityManager>();
 				mockTx.update.mockResolvedValue({ affected: undefined, generatedMaps: [], raw: {} });
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				const result = await executionPersistence.updateExistingExecution(
 					executionId,
@@ -1552,7 +1566,7 @@ describe('ExecutionPersistence', () => {
 				jsonStore.read.mockResolvedValue(existingBundle);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(
 					executionId,
@@ -1573,7 +1587,7 @@ describe('ExecutionPersistence', () => {
 				jsonStore.read.mockResolvedValue(existingBundle);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				const startedAt = new Date();
 
@@ -1604,7 +1618,7 @@ describe('ExecutionPersistence', () => {
 				jsonStore.write.mockResolvedValue(2048);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(executionId, { data: runData });
 
@@ -1625,7 +1639,7 @@ describe('ExecutionPersistence', () => {
 				dbStore.overwrite.mockResolvedValue(1536);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				// fast path overwrites via `dbStore.overwrite`, which reports the byte size
 				await executionPersistence.updateExistingExecution(executionId, {
@@ -1650,7 +1664,7 @@ describe('ExecutionPersistence', () => {
 				dbStore.overwrite.mockResolvedValue(1536);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(executionId, {
 					data: runData,
@@ -1691,7 +1705,7 @@ describe('ExecutionPersistence', () => {
 				jsonStore.write.mockResolvedValue(2048);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(executionId, {
 					data: runDataWithBinary([{ a: { id: 'fs:1', bytes: 200 } }]),
@@ -1711,7 +1725,7 @@ describe('ExecutionPersistence', () => {
 				jsonStore.write.mockResolvedValue(512);
 
 				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
 				await executionPersistence.updateExistingExecution(executionId, { workflowData });
 
@@ -2649,7 +2663,7 @@ describe('ExecutionPersistence', () => {
 
 		it('emits a successful write event on create', async () => {
 			const executionPersistence = createPersistenceService('db');
-			executionRepository.manager.transaction = createMockTx(createMockTransaction());
+			executionRepository.runInTransaction = createMockRunInTransaction(createMockTransaction());
 
 			await executionPersistence.create(createPayload);
 
@@ -2666,7 +2680,7 @@ describe('ExecutionPersistence', () => {
 
 		it('emits a failed write event when the store write throws', async () => {
 			const executionPersistence = createPersistenceService('db');
-			executionRepository.manager.transaction = createMockTx(createMockTransaction());
+			executionRepository.runInTransaction = createMockRunInTransaction(createMockTransaction());
 			dbStore.write.mockRejectedValueOnce(new Error('disk full'));
 
 			await expect(executionPersistence.create(createPayload)).rejects.toThrow('disk full');
@@ -2706,7 +2720,7 @@ describe('ExecutionPersistence', () => {
 		it('emits a read failure and no write when the read-merge bundle is missing', async () => {
 			const executionPersistence = createPersistenceService('db');
 			executionRepository.findOne.mockResolvedValue(entity('db'));
-			executionRepository.manager.transaction = createMockTx(createMockTransaction());
+			executionRepository.runInTransaction = createMockRunInTransaction(createMockTransaction());
 			dbStore.readWorkflowData.mockResolvedValue(null);
 
 			await expect(
@@ -2789,7 +2803,7 @@ describe('ExecutionPersistence', () => {
 		it('emits a read failure with one unreadable bundle when the read-merge read reports corruption', async () => {
 			const executionPersistence = createPersistenceService('db');
 			executionRepository.findOne.mockResolvedValue(entity('db'));
-			executionRepository.manager.transaction = createMockTx(createMockTransaction());
+			executionRepository.runInTransaction = createMockRunInTransaction(createMockTransaction());
 			dbStore.readWorkflowData.mockRejectedValueOnce(
 				new CorruptedExecutionDataError(
 					{ workflowId: 'wf-1', executionId: 'exec-1' },

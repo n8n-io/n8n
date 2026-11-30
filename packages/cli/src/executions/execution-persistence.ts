@@ -28,7 +28,14 @@ import type {
 	OperationContext,
 	UpdateExecutionConditions,
 } from '@n8n/db';
-import { ExecutionEntity, ExecutionRepository, In, Not } from '@n8n/db';
+import {
+	ExecutionEntity,
+	ExecutionRepository,
+	In,
+	Not,
+	TransactionRunner,
+	TriggerEventKeyRepository,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { stringify } from 'flatted';
 import chunk from 'lodash/chunk';
@@ -72,6 +79,10 @@ export type CreateExecutionOptions = {
 	skipLedger?: true;
 };
 
+const isKeyedPayload = (
+	payload: CreateExecutionPayload | KeyedCreateExecutionPayload,
+): payload is KeyedCreateExecutionPayload => 'triggerEventKey' in payload;
+
 type InFlightExecutionOutcome = Pick<IExecutionResponse, 'status' | 'finished' | 'stoppedAt'>;
 
 /** `ended` is true only for the write that moved the run from an unfinished to a terminal status. */
@@ -93,11 +104,6 @@ type UpdatableEntityColumns = Omit<
 >;
 
 type OutcomeColumns = UpdatableEntityColumns & Pick<Partial<IExecutionResponse>, 'deletedAt'>;
-
-type UpdateEntity = (
-	where: FindOptionsWhere<ExecutionEntity>,
-	columns: OutcomeColumns,
-) => Promise<{ affected?: number }>;
 
 /**
  * Performs a persistence operation on an execution and its blob of data.
@@ -129,6 +135,8 @@ export class ExecutionPersistence {
 		private readonly errorReporter: ErrorReporter,
 		private readonly eventService: EventService,
 		private readonly executionLedger: ExecutionLedger,
+		private readonly triggerEventKeyRepository: TriggerEventKeyRepository,
+		private readonly txRunner: TransactionRunner,
 	) {}
 
 	/**
@@ -150,11 +158,20 @@ export class ExecutionPersistence {
 		options?: CreateExecutionOptions,
 	): Promise<string>;
 	async create(
-		payload: CreateExecutionPayload,
+		payload: CreateExecutionPayload | KeyedCreateExecutionPayload,
 		ctx: OperationContext = {},
 		options: CreateExecutionOptions = {},
 	): Promise<string | CreateKeyedResult> {
-		const { data: rawData, workflowData, ...rest } = payload;
+		let claim: KeyedCreateExecutionPayload['triggerEventKey'] | undefined;
+		let unkeyed: CreateExecutionPayload;
+		if (isKeyedPayload(payload)) {
+			const { triggerEventKey, ...plain } = payload;
+			claim = triggerEventKey;
+			unkeyed = plain;
+		} else {
+			unkeyed = payload;
+		}
+		const { data: rawData, workflowData, ...rest } = unkeyed;
 		const { id } = workflowData;
 		const workflowSnapshot = toWorkflowSnapshot(workflowData);
 		const storedAt = this.storageConfig.modeTag;
@@ -166,10 +183,15 @@ export class ExecutionPersistence {
 			blobTarget: (ExecutionRef & { storedAt: BlobStorageLocation }) | null;
 		} = { blobTarget: null };
 		try {
-			const executionId = await this.executionRepository.runInTransaction(ctx, async (tx, c) => {
+			const created = await this.executionRepository.runInTransaction(ctx, async (tx, c) => {
+				if (claim) {
+					const claimed = await this.triggerEventKeyRepository.claim(claim, c);
+					if (claimed.kind === 'duplicate') return claimed;
+				}
 				reclaimedTombstone = await this.reclaimTombstone(tx, executionEntity.deduplicationKey);
 				const { identifiers } = await tx.insert(ExecutionEntity, executionEntity);
 				const executionId = String(identifiers[0].id);
+				if (claim) await this.triggerEventKeyRepository.setOwner(claim.key, executionId, c);
 				const ref = { workflowId: id, executionId };
 				if (storedAt !== 'db') failedCreate.blobTarget = { ...ref, storedAt };
 
@@ -213,11 +235,14 @@ export class ExecutionPersistence {
 				return executionId;
 			});
 
+			if (typeof created !== 'string') return { kind: 'duplicate', outcome: created.outcome };
+			const executionId = created;
+
 			// Clear the reclaimed tombstone's blob only now, once the replacement has
 			// committed (blob deletes are not transactional; see the method).
 			await this.deleteReclaimedTombstoneData(reclaimedTombstone);
 
-			return executionId;
+			return claim ? { kind: 'created', executionId } : executionId;
 		} catch (error) {
 			const failedTarget = failedCreate.blobTarget;
 			if (failedTarget) {
@@ -806,12 +831,16 @@ export class ExecutionPersistence {
 	}
 
 	private async writeOutcome(executionId: string, columns: OutcomeColumns) {
-		return await this.writeEntityColumns(
-			async (where, values) => await this.executionRepository.update(where, values),
-			executionId,
-			columns,
-			{ requireNotCanceled: true },
-			true,
+		return await this.txRunner.run(
+			{},
+			async (ctx) =>
+				await this.writeEntityColumns(
+					ctx,
+					executionId,
+					columns,
+					{ requireNotCanceled: true },
+					true,
+				),
 		);
 	}
 
@@ -963,12 +992,10 @@ export class ExecutionPersistence {
 		const updatableColumns = this.pickUpdatableEntityColumns(execution);
 		if (Object.keys(updatableColumns).length === 0) return { updated: true, ended: false };
 
-		return await this.writeEntityColumns(
-			async (where, columns) => await this.executionRepository.update(where, columns),
-			executionId,
-			updatableColumns,
-			conditions,
-			gate,
+		return await this.txRunner.run(
+			{},
+			async (ctx) =>
+				await this.writeEntityColumns(ctx, executionId, updatableColumns, conditions, gate),
 		);
 	}
 
@@ -978,7 +1005,7 @@ export class ExecutionPersistence {
 	 * nothing, the plain statement runs, so a late write still lands as before.
 	 */
 	private async writeEntityColumns(
-		update: UpdateEntity,
+		ctx: OperationContext,
 		executionId: string,
 		columns: OutcomeColumns,
 		conditions: UpdateExecutionConditions | undefined,
@@ -990,17 +1017,26 @@ export class ExecutionPersistence {
 			: undefined;
 
 		if (!endingWhere) {
-			const { affected } = await update(where, columns);
-			return { updated: (affected ?? 0) > 0, ended: false };
+			const { affected } = await this.executionRepository.updateColumns(where, columns, ctx);
+			return { updated: affected > 0, ended: false };
 		}
 
-		const { affected: endedRows } = await update(endingWhere, columns);
-		if ((endedRows ?? 0) > 0) return { updated: true, ended: true };
+		const { affected: endedRows } = await this.executionRepository.updateColumns(
+			endingWhere,
+			columns,
+			ctx,
+		);
+		if (endedRows > 0) {
+			if (isTerminalExecutionStatus(columns.status)) {
+				await this.triggerEventKeyRepository.setOutcome(executionId, columns.status, ctx);
+			}
+			return { updated: true, ended: true };
+		}
 		// The required status is unfinished here, so the plain statement would match nothing too.
 		if (conditions?.requireStatus) return { updated: false, ended: false };
 
-		const { affected } = await update(where, columns);
-		return { updated: (affected ?? 0) > 0, ended: false };
+		const { affected } = await this.executionRepository.updateColumns(where, columns, ctx);
+		return { updated: affected > 0, ended: false };
 	}
 
 	private buildEndingWhereCondition(
@@ -1038,13 +1074,13 @@ export class ExecutionPersistence {
 			workflowData !== undefined &&
 			(workflowVersionId !== null || mode === 'db');
 
-		return await this.executionRepository.manager.transaction(async (tx) => {
+		return await this.executionRepository.runInTransaction({}, async (tx, ctx) => {
 			const whereCondition = this.buildEntityWhereCondition(ref.executionId, conditions);
 			let ended = false;
 
 			if (Object.keys(updatableColumns).length > 0) {
 				const result = await this.writeEntityColumns(
-					async (where, columns) => await tx.update(ExecutionEntity, where, columns),
+					ctx,
 					ref.executionId,
 					updatableColumns,
 					conditions,
