@@ -233,6 +233,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		this.stopped = true;
 		clearTimeout(this.periodicTimer);
 		this.periodicTimer = undefined;
+		// Claimers stop first, so holders release their leases while the session row still exists.
 		await Promise.allSettled([
 			...[...this.syncs.values()].map(async (sync) => await sync.stop()),
 			...[...this.claimers.values()].map(async (claimer) => await claimer.stop()),

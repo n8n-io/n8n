@@ -56,6 +56,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	constructor(private readonly deps: LeaseClaimerDeps) {}
 
 	onSessionStarted(_sessionId: string): void {
+		// A new session waits one renewal interval before it claims, because its view of the live sessions is new.
 		this.claimNotBefore = this.deps.clock.monotonicMs() + this.deps.config.renewSeconds * 1000;
 		if (this.stopped || this.polling) return;
 		this.polling = true;
@@ -63,7 +64,9 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	onSessionRenewed(sessionId: string): void {
+		if (this.stopped) return;
 		if (this.checkingHeldLeases) {
+			// Queue one follow-up check so a renewal during a running check is not dropped.
 			this.queuedCheckSessionId = sessionId;
 			return;
 		}
@@ -95,11 +98,13 @@ export class LeaseClaimer implements LeaseSessionListener {
 		try {
 			rows = await leases.findHeldBySession(kind, sessionId, {});
 		} catch (error) {
+			// A failed read aborts nothing; the next renewal checks again.
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
 			return;
 		}
 		const tokensByKey = new Map(rows.map((row) => [row.key, row.fencingToken]));
 		for (const lease of this.heldLeasesByKey.values()) {
+			// The read can miss a lease claimed after it started, so a missing row does not prove that the lease is lost.
 			if (lease.leaseSessionId !== sessionId || lease.createdAtMs >= readStartedMs) continue;
 			if (tokensByKey.get(lease.key) !== lease.fencingToken) lease.abort('lost');
 		}
@@ -107,6 +112,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private schedulePoll(): void {
 		if (this.stopped) return;
+		// Jitter every poll, the first included, so instances that start together do not poll together.
 		const jitter = 1 + (Math.random() * 2 - 1) * CLAIM_POLL_JITTER;
 		this.pollTimer = setTimeout(() => {
 			this.pollTimer = undefined;
@@ -135,8 +141,10 @@ export class LeaseClaimer implements LeaseSessionListener {
 		const claimed = await txRunner.run({}, async (ctx) => {
 			const counter = await kinds.lockForClaim(kind, ctx);
 			if (counter === undefined) return [];
+			// The session can expire while the claim waits for the kind lock.
 			if (!(await sessions.isLive(sessionId, ctx))) return [];
 			const rows = await leases.lockClaimable(filter, config.claimBatch, ctx);
+			// `reserveTokens` rejects a count of zero.
 			if (rows.length === 0) return [];
 			await kinds.reserveTokens(kind, rows.length, ctx);
 			const assignments = rows.map((row, i) => {
@@ -156,6 +164,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			return rows.map((row, i) => ({ row, fencingToken: assignments[i].fencingToken }));
 		});
 
+		// Holders start only after commit, and a session that has since been replaced no longer holds these rows.
 		if (this.stopped || session.currentSessionId !== sessionId) return false;
 		for (const { row, fencingToken } of claimed) this.startHolder(row, fencingToken, sessionId);
 		return claimed.length === config.claimBatch;
@@ -196,6 +205,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		} catch (error) {
 			logger.warn('Failed to release lease', { kind, key: lease.key, error });
 		}
+		// A newer lease of the same key can replace this one before this holder finishes.
 		if (this.heldLeasesByKey.get(lease.key) === lease) this.heldLeasesByKey.delete(lease.key);
 	}
 }
