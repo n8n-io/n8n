@@ -26,7 +26,11 @@ import {
 } from '../create-engine-runtime';
 
 const fakePublisher = <T>() => ({ publish: vi.fn(async (_message: T) => {}) });
-const fakeConsumer = () => ({ start: vi.fn(), stop: vi.fn(async () => {}) });
+const fakeConsumer = () => ({
+	start: vi.fn(),
+	stop: vi.fn(async () => {}),
+	size: vi.fn(async () => 0),
+});
 /** The queues that the runtime asks for, by name, and the factory that it asks. */
 const fakeQueues = () => {
 	const queues = {
@@ -353,7 +357,9 @@ describe('createEngineRuntime', () => {
 
 	it('runs on the queues the host gives it', async () => {
 		const executionId = generateId();
-		vi.spyOn(TypeOrmExecutionStore.prototype, 'createExecution').mockResolvedValue();
+		vi.spyOn(TypeOrmExecutionStore.prototype, 'createExecution').mockResolvedValue({
+			errorExecutionAlreadyExists: false,
+		});
 		// Lets the wait sweeper publish to the step queue without a database.
 		vi.spyOn(TypeOrmStepStore.prototype, 'nextWaitDeadline').mockResolvedValue(null);
 		vi.spyOn(TypeOrmStepStore.prototype, 'resumeDueSteps')
@@ -449,6 +455,10 @@ describe('createEngineRuntime', () => {
 				.spyOn(TypeOrmExecutionStore.prototype, 'findPrunableExecutions')
 				.mockResolvedValueOnce([{ id: 'exec-1', workflowId: 'wf-1', finishedAt: new Date(0) }])
 				.mockResolvedValue([]);
+			const countCutoff = { id: 'exec-0', finishedAt: new Date(0) };
+			const findCutoff = vi
+				.spyOn(TypeOrmExecutionStore.prototype, 'findRetentionCountCutoff')
+				.mockResolvedValue(countCutoff);
 			vi.spyOn(TypeOrmExecutionStore.prototype, 'deleteEndedExecutions').mockResolvedValue(1);
 			const deleteExecutionFiles = vi.fn(async () => {});
 			const engine = createEngineRuntime({
@@ -459,7 +469,7 @@ describe('createEngineRuntime', () => {
 				responseSender,
 				externalDependencies: () => ({ deleteExecutionFiles }),
 				workQueueFactory: createInMemoryWorkQueueFactory(),
-				retention: { maxAgeMs: 1_000, intervalMs: 1 },
+				retention: { maxAgeMs: 1_000, intervalMs: 1, maxCount: 5 },
 			});
 			engine.start();
 
@@ -469,7 +479,8 @@ describe('createEngineRuntime', () => {
 					executionId: 'exec-1',
 				}),
 			);
-			expect(findPrunable).toHaveBeenCalledWith({ maxAgeMs: 1_000, limit: 100 });
+			expect(findCutoff).toHaveBeenCalledWith(5);
+			expect(findPrunable).toHaveBeenCalledWith({ maxAgeMs: 1_000, limit: 100, countCutoff });
 			await engine.stop();
 		},
 	);
@@ -551,6 +562,8 @@ describe('createEngineRuntime', () => {
 		{ maxAgeMs: 0, intervalMs: 2 ** 31 },
 		{ maxAgeMs: 0, batchSize: 0 },
 		{ maxAgeMs: 0, batchSize: 1.5 },
+		{ maxAgeMs: 0, maxCount: -1 },
+		{ maxAgeMs: 0, maxCount: 1.5 },
 	])('refuses the retention policy %o', (retention) => {
 		expect(() =>
 			createEngineRuntime({
@@ -610,7 +623,7 @@ describe('createEngineRuntime', () => {
 		await stopping;
 	});
 
-	it.each([Number.NaN, Number.POSITIVE_INFINITY, 0, -1, 1.5])(
+	it.each([Number.NaN, Number.POSITIVE_INFINITY, 0, -1, 1.5, undefined as unknown as number])(
 		'refuses a staleness threshold of %s',
 		(queuedMs) => {
 			expect(() =>
@@ -625,6 +638,19 @@ describe('createEngineRuntime', () => {
 			).toThrow('The staleness threshold "queuedMs" must be a positive whole number');
 		},
 	);
+
+	it('refuses an error workflow wait that is set but not a positive whole number', () => {
+		expect(() =>
+			createEngineRuntime({
+				dataSource: fakeDataSource(),
+				admittance: new AllowAllAdmittance(),
+				identityVerifier,
+				responseSender,
+				workQueueFactory: createInMemoryWorkQueueFactory(),
+				staleness: { queuedMs: 1, runningStepMs: 60_000, errorWorkflowPendingMs: 0 },
+			}),
+		).toThrow('The staleness threshold "errorWorkflowPendingMs" must be a positive whole number');
+	});
 
 	it('accepts positive whole staleness thresholds', () => {
 		expect(() =>

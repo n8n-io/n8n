@@ -4,12 +4,13 @@ import { checkWorkQueueConcurrency } from './work-queue-concurrency';
 import type { WorkQueueConsumer, WorkQueuePublisher } from './work-queue.types';
 
 /**
- * The commands that write to a work queue list. ioredis `Redis` and `Cluster`
- * have them. One connection can serve all queues.
+ * The commands that write to a work queue list and count it. ioredis `Redis`
+ * and `Cluster` have them. One connection can serve all queues.
  */
 export interface WorkQueuePublisherClient {
 	lpush(key: string, value: string): Promise<number>;
 	rpush(key: string, value: string): Promise<number>;
+	llen(key: string): Promise<number>;
 }
 
 /**
@@ -149,6 +150,10 @@ export class RedisWorkQueueConsumer<TMessage> implements WorkQueueConsumer<TMess
 			timeout.abort();
 		}
 		await handlersDone;
+	}
+
+	async size(): Promise<number> {
+		return await this.publisher.llen(this.key);
 	}
 
 	private async consume(

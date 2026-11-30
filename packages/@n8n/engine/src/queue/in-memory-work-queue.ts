@@ -65,6 +65,10 @@ export class InMemoryWorkQueue<TMessage>
 		await new Promise<void>((resolve) => this.idleWaiters.push(resolve));
 	}
 
+	async size(): Promise<number> {
+		return this.pending.length;
+	}
+
 	/** Starts queued messages until every slot is busy. Safe to call on every publish. */
 	private fillSlots(): void {
 		while (this.handler && this.inFlight < this.concurrency && this.pending.length > 0) {
@@ -122,6 +126,7 @@ export function createInMemoryWorkQueueFactory(): WorkQueueFactory {
 			return {
 				start: (handler) => queue.start(async (message) => await handler(parse(message))),
 				stop: async () => await queue.stop(),
+				size: async () => await queue.size(),
 			};
 		},
 	};

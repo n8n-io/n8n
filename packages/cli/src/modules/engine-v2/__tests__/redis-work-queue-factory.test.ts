@@ -7,6 +7,7 @@ import { createInstanceRedisWorkQueueFactory } from '../work-queue/redis-work-qu
 const publisher = {
 	lpush: vi.fn(async () => 1),
 	rpush: vi.fn(async () => 1),
+	llen: vi.fn(async () => 0),
 	disconnect: vi.fn(),
 };
 

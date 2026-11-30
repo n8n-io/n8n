@@ -119,6 +119,7 @@ describe('Redis work queue (integration)', () => {
 		}
 
 		const next = startProcess(key, 1);
+		expect(await next.consumer.size()).toBe(2);
 		const nextReceived: number[] = [];
 		next.consumer.start(async ({ n }) => {
 			nextReceived.push(n);
