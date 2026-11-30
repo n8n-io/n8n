@@ -15,8 +15,10 @@ export type WorkflowPublicationTriggerStatusType = 'activated' | 'failed';
  * registry. `persisted` also covers the no-op pseudo triggers (manual,
  * executeWorkflow, error): the execution engine fires them directly, so
  * neither leader handoff nor reconciliation has registry work to redo.
+ * `leased` marks a trigger armed under a lease rather than by the leader, so
+ * reconciliation has no registry work for it either.
  */
-export type WorkflowPublicationTriggerKind = 'in-memory' | 'persisted';
+export type WorkflowPublicationTriggerKind = 'in-memory' | 'persisted' | 'leased';
 
 /**
  * Per-trigger outcome of the most recent version-advancing publication for a
