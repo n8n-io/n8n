@@ -50,6 +50,11 @@ export function dbNowPlusMsLiteral(isPostgres: boolean, ms: number): string {
 	return `STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW', '${seconds < 0 ? '' : '+'}${seconds} seconds')`;
 }
 
+export function dbStatementNowPlusMsLiteral(isPostgres: boolean, ms: number): string {
+	if (!isPostgres) return dbNowPlusMsLiteral(false, ms);
+	return `${dbStatementNowLiteral(true)} + (${Math.round(ms)} || ' milliseconds')::interval`;
+}
+
 /**
  * A column's value plus a millisecond offset, per dialect. Unlike
  * {@link dbNowPlusMsLiteral}, the base is a stored column, not DB-now, so a value
