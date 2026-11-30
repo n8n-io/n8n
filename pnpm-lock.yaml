@@ -8934,9 +8934,6 @@ importers:
 
   packages/modules/log-streaming.ee/frontend:
     dependencies:
-      '@n8n/api-types':
-        specifier: workspace:*
-        version: link:../../../@n8n/api-types
       '@n8n/composables':
         specifier: workspace:*
         version: link:../../../frontend/@n8n/composables
@@ -8955,9 +8952,6 @@ importers:
       '@n8n/i18n':
         specifier: workspace:*
         version: link:../../../frontend/@n8n/i18n
-      '@n8n/permissions':
-        specifier: workspace:*
-        version: link:../../../@n8n/permissions
       '@n8n/rest-api-client':
         specifier: workspace:*
         version: link:../../../frontend/@n8n/rest-api-client

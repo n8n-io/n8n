@@ -764,7 +764,7 @@ Keep the package name, the descriptor `id` and the `license` field. Only the dir
 changes. Because the directory name and the module id are now different, the CLI does not find
 the module again: `pnpm n8n-module-sdk create <id> --stack=backend` writes
 `packages/modules/<id>/backend`. Put a backend half under `packages/modules/<id>.ee/` by hand.
-`packages/modules/log-streaming.ee` is the example.
+`packages/modules/log-streaming.ee` is an example of a `.ee` module directory.
 
 ## Future work
 
