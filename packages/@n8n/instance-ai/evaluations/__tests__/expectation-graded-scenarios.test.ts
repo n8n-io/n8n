@@ -29,7 +29,7 @@ const testCase: WorkflowTestCase = {
 	complexity: 'simple',
 	tags: [],
 	datasets: ['pr'],
-	agentRun: { mode: 'direct' },
+	agentRun: {},
 	executionScenarios: [graded, checklist],
 };
 

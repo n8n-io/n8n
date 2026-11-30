@@ -378,7 +378,7 @@ describe('eval-results.json — dispatcher contract', () => {
 			tags: [],
 			datasets: ['full'],
 			executionScenarios: [scenario],
-			agentRun: { mode: 'direct' },
+			agentRun: {},
 		};
 		const transcript: TranscriptTurn[] = [
 			{

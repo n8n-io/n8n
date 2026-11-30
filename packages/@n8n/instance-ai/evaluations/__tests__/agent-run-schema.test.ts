@@ -2,8 +2,7 @@ import { agentExpectationUnits, isDirectAgentRun } from '../harness/agent-run-sc
 import { EvalTestCaseSchema } from '../harness/schema';
 
 // The case contract shared with lang-tracer: `agentRun` on the case, `userTurns`
-// / `sessions` on each scenario. Only single-turn direct runs work today; the
-// rest is pinned now so both repos can build on one shape.
+// / `sessions` on each scenario.
 
 const SEED_AGENT_ID = 'seed-agent-0001';
 

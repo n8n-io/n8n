@@ -670,7 +670,7 @@ describe('createCasePipeline', () => {
 		const lane = makeLane();
 		const orchestrator = makeOrchestrator({ build: okBuild(), lane, buildDurationMs: 1 });
 		vi.mocked(orchestrator.getOrBuild).mockRejectedValue(new Error('restore exploded'));
-		const directCase = { ...scenarioCase(['happy-path']), agentRun: { mode: 'direct' as const } };
+		const directCase = { ...scenarioCase(['happy-path']), agentRun: {} };
 		const pipeline = createCasePipeline(
 			makeDeps(orchestrator, { testCaseByFileSlug: new Map([['case-a', directCase]]) }),
 		);
