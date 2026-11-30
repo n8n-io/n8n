@@ -238,7 +238,7 @@ describe('LeaseKindSync', () => {
 	it('rejects a sync after stop', async () => {
 		await sync.stop();
 
-		await expect(sync.syncKeys(['a'])).rejects.toThrow();
+		await expect(sync.syncKeys(['a'])).rejects.toThrow(OperationalError);
 		expect(kinds.takeSyncLock).not.toHaveBeenCalled();
 		expect(leases.insertNew).not.toHaveBeenCalled();
 	});

@@ -6,7 +6,7 @@ import type {
 	LeaseRepository,
 	TransactionRunner,
 } from '@n8n/db';
-import { OperationalError, UnexpectedError } from '@n8n/errors';
+import { OperationalError } from '@n8n/errors';
 import type { LeaseSource } from '@n8n/leases';
 
 import { leaseDataHash } from './lease-data-hash';
@@ -45,7 +45,7 @@ export class LeaseKindSync {
 
 	async syncKeys(keys: readonly string[]): Promise<void> {
 		if (this.stopped) {
-			throw new UnexpectedError(`Lease sync of kind "${this.deps.kind}" has stopped`);
+			throw new OperationalError(`Lease sync of kind "${this.deps.kind}" has stopped`);
 		}
 		const round = this.runRound([...new Set(keys)]);
 		track(this.rounds, settled(round));
