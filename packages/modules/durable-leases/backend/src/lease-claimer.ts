@@ -102,7 +102,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		if (this.deps.clock.monotonicMs() < this.claimNotBefore) return false;
 
 		const filter = this.claimableFilter(sessionId);
-		if (!(await leases.existsClaimable(filter, {}))) {
+		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) {
 			// Every round writes the gauge, because the host drops writes until its metrics start.
 			metrics.setLeasesHeld(kind, this.heldCount);
 			metrics.setLeasesReady(kind, this.readyCount);
@@ -114,7 +114,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			if (counter === undefined) return [];
 			// The session can expire while the claim waits for the kind lock.
 			if (!(await sessions.isLive(sessionId, ctx))) return [];
-			const rows = await leases.lockClaimable(filter, config.claimBatch, ctx);
+			const rows = await leases.lockAndFetchClaimable(filter, config.claimBatch, ctx);
 			// `reserveTokens` rejects a count of zero.
 			if (rows.length === 0) return [];
 			await kinds.reserveTokens(kind, rows.length, ctx);
@@ -131,7 +131,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 					),
 				};
 			});
-			await leases.assign(kind, sessionId, assignments, ctx);
+			await leases.assignToSession(kind, sessionId, assignments, ctx);
 			return rows.map((row, i) => ({ row, fencingToken: assignments[i].fencingToken }));
 		});
 
@@ -148,9 +148,9 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private claimableFilter(sessionId: string): ClaimableFilter {
 		return {
 			leaseKind: this.deps.kind,
-			ownSessionId: sessionId,
-			maxFailedStarts: this.deps.maxFailedStarts,
-			keysWithUnfinishedHolders: [],
+			claimingSessionId: sessionId,
+			maxFailedStartAttempts: this.deps.maxFailedStarts,
+			excludedKeys: [],
 		};
 	}
 
@@ -179,7 +179,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			logger.debug('Lease holder failed', { kind, key: lease.key, error });
 		}
 		try {
-			await leases.release(lease.fence, {});
+			await leases.releaseIfStillHeld(lease.fence, {});
 		} catch (error) {
 			logger.warn('Failed to release lease', { kind, key: lease.key, error });
 		}
