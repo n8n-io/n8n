@@ -9,6 +9,8 @@
 import { getProviderPrefix } from '@n8n/ai-utilities/agent-config';
 import {
 	AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES,
+	agentModelSlots,
+	AgentModelSlotsViewSchema,
 	getAgentModelProviderCredentialTypes,
 	type InstanceAiEvalAgentExecutionResult,
 } from '@n8n/api-types';
@@ -39,7 +41,6 @@ import type {
 	TestCaseCredential,
 } from '../types';
 import type { CaseSeed } from './schema';
-import { agentModelSlots, AgentModelSlotsViewSchema } from '../credentials/agent-model-slots';
 import type { AgentModelResolution } from '../credentials/model-resolver';
 import { credentialGetsRealKey } from '../credentials/seeder';
 

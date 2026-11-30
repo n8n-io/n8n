@@ -1,10 +1,11 @@
 // ---------------------------------------------------------------------------
-// The model slots of an Agent config: one walker for the own-model resolver
-// and the draft verdict (harness/agent-execution.ts), so both see the same
-// models — the main one, sub-agent tiers, and the memory workers.
+// The model slots of an Agent config: one walker for every reader that needs
+// the models a config runs (the eval's own-model resolver and draft verdict,
+// and the eval restore that binds model credentials), so they cannot drift
+// when another model-bearing slot is added.
 // ---------------------------------------------------------------------------
 
-import { AgentJsonConfigBaseSchema, type AgentJsonConfig } from '@n8n/api-types';
+import { AgentJsonConfigBaseSchema, type AgentJsonConfig } from './agent-json-config.schema';
 
 /** A `{ model, credential }` pair. A reference into the config, so a caller
  *  that cloned the config can rewrite it in place. */

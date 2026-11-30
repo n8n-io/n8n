@@ -15,10 +15,12 @@
 
 import {
 	AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES,
+	agentModelSlots,
 	getAgentModelProviderCredentialTypes,
 	getProviderPrefix,
 	isAgentModelProvider,
 	splitModelId,
+	unsetMemoryWorkerSlots,
 	type AgentJsonConfig,
 	type AgentModelProvider,
 } from '@n8n/api-types';
@@ -37,7 +39,6 @@ import {
 	SMALL_MODEL_TOKENS,
 	type ModelTier,
 } from './model-tiers';
-import { agentModelSlots, unsetMemoryWorkerSlots } from './agent-model-slots';
 import { hasRealCredentialKey } from './seeder';
 import { z } from 'zod';
 import { isDirectAgentRun } from '../harness/agent-run-schema';

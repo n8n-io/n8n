@@ -1,9 +1,9 @@
 import {
 	AgentJsonConfigSchema,
+	agentModelSlots,
 	findSeedFolderIssues,
 	findUnbackedSeedWorkflowTools,
 	getAgentModelProviderCredentialTypes,
-	SUB_AGENT_TASK_DIFFICULTIES,
 	type AgentJsonConfig,
 	type InstanceAiEvalRestoreThreadRequest,
 	type InstanceAiEvalSeedAgent,
@@ -484,8 +484,10 @@ export class EvalThreadRestoreService {
 	 *  type (among those the allowlist admits), as `resolveNodeCredentials` does
 	 *  for a node. Zero or several candidates keep the blank: the case declared no
 	 *  LLM credential, or any pick would be a guess. Covers the main model, the
-	 *  sub-agent tiers, and the memory worker models; episodic memory's embeddings
-	 *  always run on OpenAI, so its credential (even `managed`) binds to `openAiApi`. */
+	 *  sub-agent tiers, and the memory worker models that will run, by the walker
+	 *  the eval's own-model resolver uses (`agentModelSlots`). Episodic memory's
+	 *  embeddings always run on OpenAI, so its credential (even `managed`) binds
+	 *  to `openAiApi`. */
 	private async bindModelCredentials(
 		config: AgentJsonConfig,
 		projectId: string,
@@ -494,11 +496,11 @@ export class EvalThreadRestoreService {
 		const bindType = async (types: readonly string[]) =>
 			await this.soleAllowedCredential(types, projectId, allowedCredentialIds);
 		const bound = structuredClone(config);
-		for (const slot of modelCredentialSlots(bound)) {
+		for (const { target } of agentModelSlots(bound)) {
 			const id = await bindType(
-				getAgentModelProviderCredentialTypes(getProviderPrefix(slot.model)),
+				getAgentModelProviderCredentialTypes(getProviderPrefix(target.model)),
 			);
-			if (id) slot.credential = id;
+			if (id) target.credential = id;
 		}
 		const episodic = bound.memory?.episodicMemory;
 		const embeddingId = episodic?.enabled
@@ -865,29 +867,4 @@ export class EvalThreadRestoreService {
 			throw error;
 		}
 	}
-}
-
-/** A `{ model, credential }` pair in an agent config, as a live reference. */
-type ModelCredentialSlot = Pick<AgentJsonConfig, 'model' | 'credential'>;
-
-/** Every `{ model, credential }` pair in an agent config, as live references:
- *  the main model, the sub-agent tiers, and the memory worker models. */
-function modelCredentialSlots(config: AgentJsonConfig): ModelCredentialSlot[] {
-	const byDifficulty = config.subAgents?.modelsByDifficulty;
-	const tiers = SUB_AGENT_TASK_DIFFICULTIES.map((level) => byDifficulty?.[level]);
-	return [
-		...(config.model ? [config] : []),
-		...[...tiers, ...memoryWorkerSlots(config.memory)].filter((slot) => slot !== undefined),
-	];
-}
-
-function memoryWorkerSlots(
-	memory: AgentJsonConfig['memory'],
-): Array<ModelCredentialSlot | undefined> {
-	const episodic = memory?.episodicMemory;
-	return [
-		memory?.observationalMemory?.observerModel,
-		memory?.observationalMemory?.reflectorModel,
-		episodic?.enabled ? episodic.reflectorModel : undefined,
-	];
 }
