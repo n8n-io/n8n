@@ -444,6 +444,25 @@ describe('CustomModelEndpoint', () => {
 			expect(sentResponsesBody()).toMatchObject({ input: 'ask me', instructions: 'be brief' });
 		});
 
+		it('sends the model the user picked', async () => {
+			await run({ ...RESPONSES, model: 'llama-3.1-70b' });
+
+			expect(sentResponsesBody().model).toBe('llama-3.1-70b');
+		});
+
+		// Zero is a real setting on both of these, and the gateway default is not zero
+		it('sends a temperature and a topP of zero rather than dropping them', async () => {
+			await run({ ...RESPONSES, options: { temperature: 0, topP: 0 } });
+
+			expect(sentResponsesBody()).toMatchObject({ temperature: 0, top_p: 0 });
+		});
+
+		it('treats a blank Previous Response ID as unset', async () => {
+			await run({ ...RESPONSES, options: { previousResponseId: '' } });
+
+			expect(sentResponsesBody()).not.toHaveProperty('previous_response_id');
+		});
+
 		it('leaves the instruction out when the user wrote none', async () => {
 			await run(RESPONSES);
 
@@ -709,7 +728,7 @@ describe('CustomModelEndpoint', () => {
 			expect(accumulateTokenUsage).toHaveBeenCalledWith(expect.anything(), 11, 7);
 		});
 
-		it('sends each item its own Input and pairs each answer with its own item', async () => {
+		it('sends each item its own Input and Instructions, paired with its own item', async () => {
 			const ctx = contextWith(RESPONSES, 3);
 			const forItem = vi.mocked(ctx.getNodeParameter).getMockImplementation() as (
 				name: string,
@@ -719,15 +738,22 @@ describe('CustomModelEndpoint', () => {
 			ctx.getNodeParameter = vi
 				.fn()
 				.mockImplementation((name: string, itemIndex: number, fallback: unknown) =>
-					name === 'input' ? `prompt ${itemIndex}` : forItem(name, itemIndex, fallback),
+					name === 'input' || name === 'instructions'
+						? `${name} ${itemIndex}`
+						: forItem(name, itemIndex, fallback),
 				);
 
 			const items = (await new CustomModelEndpoint().execute.call(ctx))[0];
 
 			expect(responsesPost.mock.calls.map((call) => call[1].body.input)).toEqual([
-				'prompt 0',
-				'prompt 1',
-				'prompt 2',
+				'input 0',
+				'input 1',
+				'input 2',
+			]);
+			expect(responsesPost.mock.calls.map((call) => call[1].body.instructions)).toEqual([
+				'instructions 0',
+				'instructions 1',
+				'instructions 2',
 			]);
 			expect(items.map((item) => item.pairedItem)).toEqual([{ item: 0 }, { item: 1 }, { item: 2 }]);
 		});
