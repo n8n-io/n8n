@@ -203,7 +203,7 @@ describe('TriggerEventKeyRepository concurrency', () => {
 				const tableName = dataSource().getMetadata(TriggerEventKey).tableName;
 				const isDeleteBlocked = async () => {
 					const rows: unknown[] = await dataSource().query(
-						`SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE $1`,
+						"SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE $1",
 						[`DELETE FROM%${tableName}%`],
 					);
 					return rows.length > 0;
