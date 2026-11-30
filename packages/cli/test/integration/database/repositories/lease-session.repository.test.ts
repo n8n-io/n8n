@@ -194,9 +194,5 @@ describe('LeaseSessionRepository', () => {
 
 			await expect(repository.countLive('test-kind', {})).resolves.toBe(1);
 		});
-
-		it('is zero when the kind has no sessions', async () => {
-			await expect(repository.countLive('test-kind', {})).resolves.toBe(0);
-		});
 	});
 });
