@@ -130,37 +130,86 @@ export function getReferencedWorkflowIds(json: WorkflowJSON): string[] {
 	return referencedWorkflowIds;
 }
 
+type WorkflowNode = WorkflowJSON['nodes'][number];
+
+const typeAndNameKey = (node: WorkflowNode) => `${node.type}:${node.name}`;
+
+async function loadSavedNodesForWebhookIds(
+	workflowId: string | undefined,
+	ctx: InstanceAiContext,
+): Promise<WorkflowNode[]> {
+	if (!workflowId) return [];
+	try {
+		const existing = await ctx.workflowService.getAsWorkflowJSON(workflowId);
+		return existing.nodes ?? [];
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		throw new Error(
+			`Failed to load existing workflow ${workflowId} to preserve webhook IDs: ${message}`,
+			{ cause: error },
+		);
+	}
+}
+
 /**
- * Ensure webhook nodes have a webhookId so n8n registers clean URL paths.
- * For updates, preserve existing webhookIds by node name so URLs remain stable.
+ * Find the saved webhookId of a built node: first through the same node ID and type,
+ * then through the same type and name. Each saved webhookId goes to one node only.
+ */
+function createSavedWebhookIdLookup(
+	savedNodes: WorkflowNode[],
+	builtNodes: WorkflowNode[],
+): (node: WorkflowNode) => string | undefined {
+	const byNodeId = new Map<string, WorkflowNode>();
+	const byTypeAndName = new Map<string, WorkflowNode>();
+	for (const saved of savedNodes) {
+		if (!saved.webhookId) continue;
+		if (saved.id) byNodeId.set(saved.id, saved);
+		if (saved.name) byTypeAndName.set(typeAndNameKey(saved), saved);
+	}
+
+	const sameNode = (node: WorkflowNode) => {
+		const saved = node.id ? byNodeId.get(node.id) : undefined;
+		return saved?.type === node.type ? saved : undefined;
+	};
+
+	// Claim up front each ID a node holds or gets through its node ID. A new node that
+	// takes the old name of a renamed node then cannot take the renamed node's ID.
+	const claimed = new Set<string>();
+	for (const node of builtNodes) {
+		const webhookId = node.webhookId ?? sameNode(node)?.webhookId;
+		if (webhookId) claimed.add(webhookId);
+	}
+
+	return (node) => {
+		const fromNodeId = sameNode(node)?.webhookId;
+		if (fromNodeId) return fromNodeId;
+		const fromName = node.name ? byTypeAndName.get(typeAndNameKey(node))?.webhookId : undefined;
+		if (!fromName || claimed.has(fromName)) return undefined;
+		claimed.add(fromName);
+		return fromName;
+	};
+}
+
+/**
+ * Keep the saved webhookId of each node, so its webhook URL stays the same. On save,
+ * n8n gives a new webhookId to each node that has webhooks and no webhookId (for
+ * example Slack Trigger), and the external service then calls a URL that does not exist.
+ * Webhook-based nodes without a saved ID get a new one, so n8n registers clean URL paths.
  */
 export async function ensureWebhookIds(
 	json: WorkflowJSON,
 	workflowId: string | undefined,
 	ctx: InstanceAiContext,
 ): Promise<void> {
-	const existingWebhookIds = new Map<string, string>();
-	if (workflowId) {
-		try {
-			const existing = await ctx.workflowService.getAsWorkflowJSON(workflowId);
-			for (const node of existing.nodes ?? []) {
-				if (node.webhookId && node.name) {
-					existingWebhookIds.set(node.name, node.webhookId);
-				}
-			}
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			throw new Error(
-				`Failed to load existing workflow ${workflowId} to preserve webhook IDs: ${message}`,
-				{ cause: error },
-			);
-		}
-	}
+	const builtNodes = json.nodes ?? [];
+	const savedNodes = await loadSavedNodesForWebhookIds(workflowId, ctx);
+	const findSavedWebhookId = createSavedWebhookIdLookup(savedNodes, builtNodes);
 
-	for (const node of json.nodes ?? []) {
-		if (WEBHOOK_NODE_TYPES.has(node.type) && !node.webhookId) {
-			node.webhookId = (node.name && existingWebhookIds.get(node.name)) ?? randomUUID();
-		}
+	for (const node of builtNodes) {
+		if (node.webhookId) continue;
+		const webhookId =
+			findSavedWebhookId(node) ?? (WEBHOOK_NODE_TYPES.has(node.type) ? randomUUID() : undefined);
+		if (webhookId) node.webhookId = webhookId;
 	}
 }
 
