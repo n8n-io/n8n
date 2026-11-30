@@ -99,4 +99,36 @@ describe('WorkerBackpressureGuard', () => {
 		expect(await guardBadRss.evaluate()).toBe('paused');
 		expect(pauseRss).toHaveBeenCalledTimes(1);
 	});
+
+	it('recovers when heap drops below resumeHeapRatio even if RSS stays elevated from allocator retention, while pausing on genuine RSS emergency', async () => {
+		const queue: PausableWorkerQueue = {
+			pause: vi.fn(async () => {}),
+			resume: vi.fn(async () => {}),
+		};
+		let snapshot: WorkerMemorySnapshot = { heapUsedRatio: 0.9, rssRatio: 0.86 };
+		const guard = new WorkerBackpressureGuard(queue, () => snapshot, {
+			pauseHeapRatio: 0.85,
+			resumeHeapRatio: 0.72,
+			emergencyRssRatio: 0.95,
+		});
+
+		// Heap spikes to 0.90 -> pause
+		expect(await guard.evaluate()).toBe('paused');
+		expect(guard.isPaused).toBe(true);
+
+		// GC reclaims heap to 0.50 while glibc/V8 retains RSS at 0.86 -> worker MUST recover
+		snapshot = { heapUsedRatio: 0.5, rssRatio: 0.86 };
+		expect(await guard.evaluate()).toBe('resumed');
+		expect(guard.isPaused).toBe(false);
+
+		// Genuine RSS OOM (>= 0.95 of workerMemoryLimitMb) -> MUST pause even if heap is low
+		snapshot = { heapUsedRatio: 0.4, rssRatio: 0.96 };
+		expect(await guard.evaluate()).toBe('paused');
+		expect(guard.isPaused).toBe(true);
+
+		// Stays paused while RSS remains in emergency OOM band
+		snapshot = { heapUsedRatio: 0.3, rssRatio: 0.95 };
+		expect(await guard.evaluate()).toBe('unchanged');
+		expect(guard.isPaused).toBe(true);
+	});
 });

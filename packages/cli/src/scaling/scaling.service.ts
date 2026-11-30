@@ -17,6 +17,7 @@ import { jsonStringify } from 'n8n-workflow';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import type { IRun } from 'n8n-workflow';
 import assert, { strict } from 'node:assert';
+import v8 from 'node:v8';
 
 import { ActiveExecutions } from '@/active-executions';
 import { ExecutionCrashService } from '@/executions/execution-crash.service';
@@ -226,7 +227,8 @@ export class ScalingService {
 
 		this.workerBackpressureGuard = new WorkerBackpressureGuard(this.defaultQueue, () => {
 			const mem = process.memoryUsage();
-			const heapUsedRatio = mem.heapTotal > 0 ? mem.heapUsed / mem.heapTotal : 0;
+			const heapSizeLimit = Math.max(1, v8.getHeapStatistics().heap_size_limit);
+			const heapUsedRatio = mem.heapUsed / heapSizeLimit;
 			const rssLimitBytes = 2 * 1024 * 1024 * 1024;
 			return {
 				heapUsedRatio: Math.min(1, heapUsedRatio),

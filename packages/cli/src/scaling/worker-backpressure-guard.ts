@@ -20,11 +20,21 @@ export interface WorkerMemorySnapshot {
 export interface WorkerBackpressureConfig {
 	readonly pauseHeapRatio: number;
 	readonly resumeHeapRatio: number;
+	/**
+	 * Emergency RSS OOM ceiling as a fraction of the configured worker memory limit.
+	 * Heap hysteresis (`pauseHeapRatio`/`resumeHeapRatio` against V8 `heap_size_limit`)
+	 * drives normal pause/resume so glibc/V8 RSS retention after GC does not permanently
+	 * wedge a worker; RSS only forces a pause when it crosses this emergency threshold.
+	 */
+	readonly emergencyRssRatio?: number;
 }
+
+const DEFAULT_EMERGENCY_RSS_RATIO = 0.95;
 
 export class WorkerBackpressureGuard {
 	private paused = false;
 	private inFlight: Promise<'paused' | 'resumed' | 'unchanged'> | null = null;
+	private readonly emergencyRssRatio: number;
 
 	constructor(
 		private readonly queue: PausableWorkerQueue,
@@ -32,18 +42,23 @@ export class WorkerBackpressureGuard {
 		private readonly config: WorkerBackpressureConfig = {
 			pauseHeapRatio: 0.85,
 			resumeHeapRatio: 0.72,
+			emergencyRssRatio: DEFAULT_EMERGENCY_RSS_RATIO,
 		},
 	) {
+		this.emergencyRssRatio = config.emergencyRssRatio ?? DEFAULT_EMERGENCY_RSS_RATIO;
 		if (
 			!Number.isFinite(config.pauseHeapRatio) ||
 			!Number.isFinite(config.resumeHeapRatio) ||
+			!Number.isFinite(this.emergencyRssRatio) ||
 			config.resumeHeapRatio < 0 ||
 			config.pauseHeapRatio <= 0 ||
 			config.pauseHeapRatio > 1 ||
-			config.resumeHeapRatio >= config.pauseHeapRatio
+			config.resumeHeapRatio >= config.pauseHeapRatio ||
+			this.emergencyRssRatio <= config.resumeHeapRatio ||
+			this.emergencyRssRatio > 1
 		) {
 			throw new RangeError(
-				'pauseHeapRatio and resumeHeapRatio must be finite ratios in [0, 1] with resumeHeapRatio < pauseHeapRatio',
+				'pauseHeapRatio, resumeHeapRatio, and emergencyRssRatio must be finite ratios in [0, 1] with resumeHeapRatio < pauseHeapRatio and resumeHeapRatio < emergencyRssRatio',
 			);
 		}
 	}
@@ -79,7 +94,7 @@ export class WorkerBackpressureGuard {
 			validHeap === null ||
 			validRss === null ||
 			validHeap >= this.config.pauseHeapRatio ||
-			validRss >= this.config.pauseHeapRatio;
+			validRss >= this.emergencyRssRatio;
 
 		if (!this.paused && shouldPause) {
 			await this.queue.pause(true);
@@ -91,7 +106,7 @@ export class WorkerBackpressureGuard {
 			validHeap !== null &&
 			validRss !== null &&
 			validHeap <= this.config.resumeHeapRatio &&
-			validRss <= this.config.resumeHeapRatio;
+			validRss < this.emergencyRssRatio;
 
 		if (this.paused && canResume) {
 			await this.queue.resume(true);
