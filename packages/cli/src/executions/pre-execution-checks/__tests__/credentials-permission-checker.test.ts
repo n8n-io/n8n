@@ -116,7 +116,9 @@ describe('CredentialsPermissionChecker', () => {
 	});
 
 	it('should not throw an error if the workflow has no credentials', async () => {
-		await expect(permissionChecker.check(workflowId, [])).resolves.not.toThrow();
+		await expect(permissionChecker.check(workflowId, [])).resolves.toEqual({
+			personalCredentialsCount: 0,
+		});
 
 		expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).not.toHaveBeenCalled();
 	});
@@ -149,6 +151,7 @@ describe('CredentialsPermissionChecker', () => {
 				homeProject: personalProject,
 				inaccessibleIds: ['a', 'c'],
 				unusableForActingUser: [],
+				personalRouteIds: [],
 			});
 			expect(credentialsRepository.findGlobalProjectCredentialIds).toHaveBeenCalledWith([
 				'a',
@@ -214,6 +217,7 @@ describe('CredentialsPermissionChecker', () => {
 				);
 
 				expect(result.inaccessibleIds).toEqual([]);
+				expect(result.personalRouteIds).toEqual([]);
 				// This is what keeps every workflow that runs today running.
 				expect(credentialsFinderService.findUnusableCredentialsForUser).not.toHaveBeenCalled();
 			});
@@ -228,6 +232,7 @@ describe('CredentialsPermissionChecker', () => {
 				);
 
 				expect(result.inaccessibleIds).toEqual([]);
+				expect(result.personalRouteIds).toEqual([credentialId]);
 				expect(credentialsFinderService.findUnusableCredentialsForUser).toHaveBeenCalledWith(
 					actingUser,
 					[credentialId],
@@ -308,6 +313,7 @@ describe('CredentialsPermissionChecker', () => {
 		// and the run goes ahead anyway because the person it acts as may use it.
 		it('throws nothing when the acting user may use the credential', async () => {
 			credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValue([]);
+			sharedCredentialsRepository.findOwnerProjectsByCredentialIds.mockResolvedValue(new Map());
 
 			await expect(
 				permissionChecker.check(workflowId, [node], actingUser.id),
@@ -318,6 +324,62 @@ describe('CredentialsPermissionChecker', () => {
 				[credentialId],
 				{ ignoreGlobalUseScope: false },
 			);
+		});
+
+		describe('personal credentials count', () => {
+			const actingUserPersonalProject = mock<Project>({ id: 'acting-personal', type: 'personal' });
+
+			beforeEach(() => {
+				credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValue([]);
+				ownershipService.getPersonalProjectOwnersCached.mockResolvedValue(
+					new Map([
+						[actingUserPersonalProject.id, actingUser],
+						['colleague-personal', mock<User>({ id: 'colleague' })],
+					]),
+				);
+			});
+
+			it('counts a credential that the acting user personal project owns', async () => {
+				sharedCredentialsRepository.findOwnerProjectsByCredentialIds.mockResolvedValue(
+					new Map([[credentialId, actingUserPersonalProject]]),
+				);
+
+				await expect(permissionChecker.check(workflowId, [node], actingUser.id)).resolves.toEqual({
+					personalCredentialsCount: 1,
+				});
+			});
+
+			it('does not count a team credential that the acting user can use as a member', async () => {
+				sharedCredentialsRepository.findOwnerProjectsByCredentialIds.mockResolvedValue(
+					new Map([[credentialId, mock<Project>({ id: 'marketing', type: 'team' })]]),
+				);
+
+				await expect(permissionChecker.check(workflowId, [node], actingUser.id)).resolves.toEqual({
+					personalCredentialsCount: 0,
+				});
+				expect(ownershipService.getPersonalProjectOwnersCached).not.toHaveBeenCalled();
+			});
+
+			it('does not count a credential that a colleague shared with the acting user', async () => {
+				sharedCredentialsRepository.findOwnerProjectsByCredentialIds.mockResolvedValue(
+					new Map([[credentialId, mock<Project>({ id: 'colleague-personal', type: 'personal' })]]),
+				);
+
+				await expect(permissionChecker.check(workflowId, [node], actingUser.id)).resolves.toEqual({
+					personalCredentialsCount: 0,
+				});
+			});
+
+			it('does not look up owners when the project carries every credential', async () => {
+				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([
+					credentialId,
+				]);
+
+				await expect(permissionChecker.check(workflowId, [node], actingUser.id)).resolves.toEqual({
+					personalCredentialsCount: 0,
+				});
+				expect(sharedCredentialsRepository.findOwnerProjectsByCredentialIds).not.toHaveBeenCalled();
+			});
 		});
 
 		it('names the credential, the node, and the project to ask', async () => {
@@ -781,6 +843,24 @@ describe('CredentialsPermissionChecker', () => {
 					expect.arrayContaining([staleCredentialId, activeCredentialId]),
 				);
 			});
+
+			it('should check every credential for a non-string value in a displayed selector parameter', async () => {
+				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([]);
+
+				const node = makeNode({
+					authentication: 'predefinedCredentialType',
+					nodeCredentialType: ['slackApi'] as unknown as string,
+				});
+
+				await expect(permissionChecker.check(workflowId, [node])).rejects.toThrow(
+					'Node "HTTP Request" does not have access to the credential',
+				);
+
+				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
+					[teamProject.id],
+					expect.arrayContaining([staleCredentialId, activeCredentialId]),
+				);
+			});
 		});
 
 		describe('with a default-valued authentication parameter', () => {
@@ -851,6 +931,132 @@ describe('CredentialsPermissionChecker', () => {
 
 			it('should return the credential id for the node', () => {
 				expect(permissionChecker.getCredentialIdsForNodes([node])).toEqual([credentialId]);
+			});
+		});
+
+		describe('with a boolean display option on a credential', () => {
+			const gatedCredentialId = 'gated-cred';
+			const description = {
+				credentials: [
+					{
+						name: 'testGatedApi',
+						required: true,
+						displayOptions: { show: { useGatedAuth: [true] } },
+					},
+				],
+				properties: [
+					{
+						displayName: 'Gated Credential',
+						name: 'useGatedAuth',
+						type: 'boolean',
+						default: false,
+					},
+				],
+			};
+
+			const makeGatedNode = (parameters: INode['parameters']): INode => ({
+				id: 'node-7',
+				name: 'Gated Node',
+				type: 'n8n-nodes-base.gatedNode',
+				typeVersion: 4.2,
+				position: [0, 0],
+				parameters,
+				credentials: {
+					testGatedApi: { id: gatedCredentialId, name: 'Gated Credential' },
+				},
+			});
+
+			beforeEach(() => {
+				nodeTypes.getByNameAndVersion.mockReturnValue({ description } as never);
+				credentialsRepository.findGlobalProjectCredentialIds.mockResolvedValue([]);
+			});
+
+			it.each([
+				[1],
+				[0],
+				['true'],
+				['false'],
+				[{}],
+				[[]],
+				[[false]],
+				[{ __rl: true, value: false }],
+				[{ __rl: true, mode: 'id', value: false }],
+				[null],
+			])('should check the credential when the boolean parameter is %j', async (value) => {
+				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([]);
+				const node = makeGatedNode({
+					useGatedAuth: value,
+				} as unknown as INode['parameters']);
+
+				await expect(permissionChecker.check(workflowId, [node])).rejects.toThrow(
+					'Node "Gated Node" does not have access to the credential',
+				);
+
+				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
+					[teamProject.id],
+					[gatedCredentialId],
+				);
+			});
+
+			it('should allow execution when the boolean parameter has another type and the credential is accessible', async () => {
+				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([
+					gatedCredentialId,
+				]);
+				const node = makeGatedNode({
+					useGatedAuth: 1,
+				} as unknown as INode['parameters']);
+
+				await expect(permissionChecker.check(workflowId, [node])).resolves.not.toThrow();
+
+				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
+					[teamProject.id],
+					[gatedCredentialId],
+				);
+			});
+
+			it('should skip the credential when the boolean parameter is false or omitted', async () => {
+				const falseNode = makeGatedNode({ useGatedAuth: false });
+				const omittedNode = makeGatedNode({});
+
+				await expect(permissionChecker.check(workflowId, [falseNode])).resolves.not.toThrow();
+				await expect(permissionChecker.check(workflowId, [omittedNode])).resolves.not.toThrow();
+
+				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).not.toHaveBeenCalled();
+			});
+
+			it('should check the credential when the boolean parameter is true', async () => {
+				sharedCredentialsRepository.getFilteredAccessibleCredentials.mockResolvedValue([]);
+				const node = makeGatedNode({ useGatedAuth: true });
+
+				await expect(permissionChecker.check(workflowId, [node])).rejects.toThrow(
+					'Node "Gated Node" does not have access to the credential',
+				);
+
+				expect(sharedCredentialsRepository.getFilteredAccessibleCredentials).toHaveBeenCalledWith(
+					[teamProject.id],
+					[gatedCredentialId],
+				);
+			});
+
+			it('should return the credential id from getCredentialIdsForNodes when the boolean parameter has another type', () => {
+				expect(
+					permissionChecker.getCredentialIdsForNodes([
+						makeGatedNode({ useGatedAuth: 1 } as unknown as INode['parameters']),
+					]),
+				).toEqual([gatedCredentialId]);
+				expect(
+					permissionChecker.getCredentialIdsForNodes([
+						makeGatedNode({ useGatedAuth: 'true' } as unknown as INode['parameters']),
+					]),
+				).toEqual([gatedCredentialId]);
+				expect(
+					permissionChecker.getCredentialIdsForNodes([
+						makeGatedNode({ useGatedAuth: {} } as unknown as INode['parameters']),
+					]),
+				).toEqual([gatedCredentialId]);
+				expect(
+					permissionChecker.getCredentialIdsForNodes([makeGatedNode({ useGatedAuth: false })]),
+				).toEqual([]);
 			});
 		});
 
@@ -975,6 +1181,25 @@ describe('CredentialsPermissionChecker', () => {
 				actingUser,
 				[credentialId],
 				{},
+			);
+		});
+
+		it("checks only the user's own access when asked to ignore the instance-wide scope", async () => {
+			const owner = mock<User>({ id: userId, role: GLOBAL_OWNER_ROLE });
+			userRepository.findOne.mockResolvedValueOnce(owner);
+			credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([
+				{ id: credentialId, name: "Alice's Gmail", exists: true, ownerProject: null },
+			]);
+
+			await expect(
+				permissionChecker.checkForUser(userId, [node], { ignoreGlobalUseScope: true }),
+			).rejects.toThrow(
+				'Node "Test Node" uses the credential "Alice\'s Gmail", which you cannot use',
+			);
+			expect(credentialsFinderService.findUnusableCredentialsForUser).toHaveBeenCalledWith(
+				owner,
+				[credentialId],
+				{ ignoreGlobalUseScope: true },
 			);
 		});
 
@@ -1310,6 +1535,22 @@ describe('CredentialsPermissionChecker', () => {
 			).resolves.toEqual([credentialId]);
 			expect(credentialsFinderService.findUnusableCredentialsForUser).not.toHaveBeenCalled();
 		});
+	});
+
+	it("filterUsableThroughOwnAccess keeps only what the user's own access allows", async () => {
+		const user = mock<User>({ role: GLOBAL_OWNER_ROLE });
+		credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([
+			{ id: 'colleague', name: 'Their Gmail', exists: true, ownerProject: null },
+		]);
+
+		await expect(
+			permissionChecker.filterUsableThroughOwnAccess(user, [{ id: 'own' }, { id: 'colleague' }]),
+		).resolves.toEqual([{ id: 'own' }]);
+		expect(credentialsFinderService.findUnusableCredentialsForUser).toHaveBeenCalledWith(
+			user,
+			['own', 'colleague'],
+			{ ignoreGlobalUseScope: true },
+		);
 	});
 
 	describe('resolveInaccessibleCredentialIdsForUserId', () => {

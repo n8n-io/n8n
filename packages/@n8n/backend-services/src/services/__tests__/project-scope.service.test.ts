@@ -1,4 +1,10 @@
-import { ProjectRelationRepository, User } from '@n8n/db';
+import {
+	ProjectRelationRepository,
+	RoleRepository,
+	User,
+	type OperationContext,
+	type Transaction,
+} from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import { ProjectScopeService } from '../project-scope.service';
@@ -16,10 +22,56 @@ const makeUser = (globalScopes: string[] = []) =>
 describe('ProjectScopeService', () => {
 	const roleService = mock<RoleService>();
 	const projectRelationRepository = mock<ProjectRelationRepository>();
-	const service = new ProjectScopeService(roleService, projectRelationRepository);
+	const roleRepository = mock<RoleRepository>();
+	const service = new ProjectScopeService(roleService, projectRelationRepository, roleRepository);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	describe('hasScopes', () => {
+		it('grants access through the global role without a query', async () => {
+			const result = await service.hasScopes(
+				makeUser(['agent:read', 'agent:update']),
+				'project-1',
+				['agent:read', 'agent:update'],
+			);
+
+			expect(result).toBe(true);
+			expect(roleService.rolesWithScope).not.toHaveBeenCalled();
+			expect(projectRelationRepository.hasAnyRoleInProject).not.toHaveBeenCalled();
+		});
+
+		it('needs all scopes from the global role to skip the project check', async () => {
+			roleService.rolesWithScope.mockResolvedValue([]);
+			projectRelationRepository.hasAnyRoleInProject.mockResolvedValue(false);
+
+			const result = await service.hasScopes(makeUser(['agent:read']), 'project-1', [
+				'agent:read',
+				'agent:update',
+			]);
+
+			expect(result).toBe(false);
+			expect(roleService.rolesWithScope).toHaveBeenCalledWith('project', [
+				'agent:read',
+				'agent:update',
+			]);
+		});
+
+		it.each([true, false])('returns %s from the project role check', async (hasRole) => {
+			roleService.rolesWithScope.mockResolvedValue(['project:admin', 'project:editor']);
+			projectRelationRepository.hasAnyRoleInProject.mockResolvedValue(hasRole);
+
+			const result = await service.hasScopes(makeUser(), 'project-1', ['agent:update']);
+
+			expect(result).toBe(hasRole);
+			expect(roleService.rolesWithScope).toHaveBeenCalledWith('project', ['agent:update']);
+			expect(projectRelationRepository.hasAnyRoleInProject).toHaveBeenCalledWith(
+				'user-1',
+				'project-1',
+				['project:admin', 'project:editor'],
+			);
+		});
 	});
 
 	describe('getProjectRoleSlugs', () => {
@@ -63,12 +115,55 @@ describe('ProjectScopeService', () => {
 		const result = await service.getProjectIds(makeUser(), ['agent:update']);
 
 		expect(roleService.rolesWithScope).toHaveBeenCalledOnce();
-		expect(roleService.rolesWithScope).toHaveBeenCalledWith('project', ['agent:update']);
+		expect(roleService.rolesWithScope).toHaveBeenCalledWith(
+			'project',
+			['agent:update'],
+			expect.any(Function),
+		);
 		expect(projectRelationRepository.getAccessibleProjectsByRoles).toHaveBeenCalledOnce();
-		expect(projectRelationRepository.getAccessibleProjectsByRoles).toHaveBeenCalledWith('user-1', [
-			'project:admin',
-			'project:editor',
-		]);
+		expect(projectRelationRepository.getAccessibleProjectsByRoles).toHaveBeenCalledWith(
+			'user-1',
+			['project:admin', 'project:editor'],
+			{},
+		);
 		expect(result).toEqual(['project-1', 'project-2']);
+	});
+
+	it('uses the supplied context for role loading and project membership checks', async () => {
+		const ctx: OperationContext = { trx: mock<Transaction>() };
+		roleRepository.findAll.mockResolvedValue([]);
+		roleService.rolesWithScope.mockImplementationOnce(async (_namespace, _scopes, loadRoles) => {
+			await loadRoles?.();
+			return ['project:editor'];
+		});
+		projectRelationRepository.getAccessibleProjectsByRoles.mockResolvedValue(['project-1']);
+
+		await expect(service.getProjectIds(makeUser(), ['agent:update'], ctx)).resolves.toEqual([
+			'project-1',
+		]);
+		expect(roleRepository.findAll).toHaveBeenCalledWith(ctx);
+		expect(projectRelationRepository.getAccessibleProjectsByRoles).toHaveBeenCalledWith(
+			'user-1',
+			['project:editor'],
+			ctx,
+		);
+	});
+
+	describe('getMemberProjectIds', () => {
+		it('returns only member projects for a user with the global scope', async () => {
+			roleService.rolesWithScope.mockResolvedValue(['project:admin']);
+			projectRelationRepository.getAccessibleProjectsByRoles.mockResolvedValue(['project-1']);
+
+			const result = await service.getMemberProjectIds(makeUser(['agent:update']), [
+				'agent:update',
+			]);
+
+			expect(projectRelationRepository.getAccessibleProjectsByRoles).toHaveBeenCalledWith(
+				'user-1',
+				['project:admin'],
+				{},
+			);
+			expect(result).toEqual(['project-1']);
+		});
 	});
 });

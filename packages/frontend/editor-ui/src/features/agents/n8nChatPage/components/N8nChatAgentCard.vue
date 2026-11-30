@@ -2,61 +2,76 @@
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import type { AgentChatListItem } from '@n8n/api-types';
-import { N8nText } from '@n8n/design-system';
+import { N8nButton, N8nText } from '@n8n/design-system';
+import { useI18n } from '@n8n/i18n';
 
-import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
 import { AGENT_N8N_CHAT_VIEW } from '../../constants';
 import { useAgentTelemetry, type N8nChatAgentSource } from '../../composables/useAgentTelemetry';
 import AgentPersonalisationIcon from '../../components/AgentPersonalisationIcon.vue';
-import { useN8nAssistantIdentity } from '../composables/useN8nAssistantIdentity';
 
 const props = defineProps<{
-	/** `null` renders the n8n Assistant, which links back to the Assistant page. */
-	agent: AgentChatListItem | null;
+	agent: AgentChatListItem;
 	/** Where the card was shown, for the selection telemetry event. */
 	source: N8nChatAgentSource;
 }>();
 
-const assistant = useN8nAssistantIdentity();
+const emit = defineEmits<{
+	'make-available': [agent: AgentChatListItem];
+}>();
+
+const i18n = useI18n();
 const agentTelemetry = useAgentTelemetry();
 
-const to = computed(() =>
-	props.agent
-		? { name: AGENT_N8N_CHAT_VIEW, params: { agentId: props.agent.id } }
-		: { name: INSTANCE_AI_VIEW },
-);
-const name = computed(() => props.agent?.name ?? assistant.name.value);
-const description = computed(() =>
-	props.agent ? props.agent.description : assistant.description.value,
-);
+const to = computed(() => ({ name: AGENT_N8N_CHAT_VIEW, params: { agentId: props.agent.id } }));
+// An agent the user owns that is not in n8n Chat yet: no link, only the "Make available" action.
+const isUnavailable = computed(() => !props.agent.availableInChat);
 
 function onClick(): void {
-	if (!props.agent) return;
+	if (isUnavailable.value) return;
 	agentTelemetry.trackSelectedN8nChatAgent({ agentId: props.agent.id, source: props.source });
 }
 </script>
 
 <template>
-	<RouterLink :to="to" :class="$style.card" data-test-id="n8n-chat-agent-card" @click="onClick">
-		<AgentPersonalisationIcon
-			:personalisation="agent ? agent.personalisation : assistant.personalisation"
-			:size="40"
-		/>
-		<div :class="$style.content">
-			<N8nText bold :class="$style.title" data-test-id="n8n-chat-agent-card-name">
-				{{ name }}
-			</N8nText>
-			<N8nText
-				v-if="description"
-				size="small"
-				color="text-light"
-				:class="$style.description"
-				data-test-id="n8n-chat-agent-card-description"
-			>
-				{{ description }}
-			</N8nText>
+	<component
+		:is="isUnavailable ? 'div' : RouterLink"
+		:to="isUnavailable ? undefined : to"
+		:class="[$style.card, { [$style.unavailable]: isUnavailable }]"
+		data-test-id="n8n-chat-agent-card"
+		@click="onClick"
+	>
+		<div :class="$style.main">
+			<AgentPersonalisationIcon
+				:personalisation="agent.personalisation"
+				:size="40"
+				:class="$style.muted"
+			/>
+			<div :class="[$style.content, $style.muted]">
+				<N8nText bold :class="$style.title" data-test-id="n8n-chat-agent-card-name">
+					{{ agent.name }}
+				</N8nText>
+				<N8nText
+					v-if="agent.description"
+					size="small"
+					color="text-light"
+					:class="$style.description"
+					data-test-id="n8n-chat-agent-card-description"
+				>
+					{{ agent.description }}
+				</N8nText>
+			</div>
 		</div>
-	</RouterLink>
+		<N8nButton
+			v-if="isUnavailable"
+			variant="ghost"
+			size="small"
+			:class="$style.makeAvailable"
+			data-test-id="n8n-chat-agent-card-make-available"
+			@click="emit('make-available', agent)"
+		>
+			{{ i18n.baseText('agents.n8nChatPage.makeAvailable.action') }}
+		</N8nButton>
+	</component>
 </template>
 
 <style lang="scss" module>
@@ -64,8 +79,9 @@ function onClick(): void {
 
 .card {
 	display: flex;
-	align-items: center;
-	gap: var(--spacing--sm);
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--spacing--xs);
 	padding: var(--spacing--sm);
 	background-color: var(--color--background--light-3);
 	border: var(--border);
@@ -79,6 +95,31 @@ function onClick(): void {
 	}
 
 	@include focus.focus-visible-ring;
+}
+
+.main {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--sm);
+	width: 100%;
+}
+
+.unavailable {
+	border-style: dashed;
+	background-color: var(--color--background--light-2);
+
+	&:hover {
+		box-shadow: none;
+	}
+
+	.muted {
+		opacity: 0.5;
+	}
+}
+
+// Lines the button text up with the card content, not its own padding.
+.makeAvailable {
+	margin-left: calc(-1 * var(--spacing--2xs));
 }
 
 .content {
