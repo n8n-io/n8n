@@ -906,6 +906,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 				ownerId?: string;
 				projectId?: string;
 				agentId?: string;
+				accessScope?: AgentExecutionThread['accessScope'];
 				title?: string | null;
 				updatedAt?: Date;
 				parentThreadId?: string;
@@ -919,7 +920,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 				agentId: options.agentId ?? ASSISTANT_AGENT_ID,
 				agentName: ASSISTANT_AGENT_NAME,
 				projectId: options.projectId ?? project.id,
-				accessScope: 'user',
+				accessScope: options.accessScope ?? 'user',
 				ownerId: owner,
 				title: options.title === undefined ? null : options.title,
 				parentThreadId: options.parentThreadId ?? null,
@@ -934,6 +935,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			if (options.withOpeningMessage !== false) {
 				await createAgentMessage({
 					threadId: id,
+					ownerId: owner,
 					role: 'user',
 					content: userContent('opening message'),
 				});
@@ -943,6 +945,8 @@ describe('InstanceAiConversationHistoryRepository', () => {
 
 		async function createAgentMessage(options: {
 			threadId: string;
+			/** The session owner. Defaults to the primary owner. */
+			ownerId?: string;
 			role: string;
 			/** Serialized `AgentMessage`, from the shared fixtures. */
 			content: string;
@@ -955,7 +959,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			await dataSource.getRepository(AgentMessageEntity).insert({
 				id,
 				threadId: options.threadId,
-				resourceId: systemChatMemoryResourceId(ownerId),
+				resourceId: systemChatMemoryResourceId(options.ownerId ?? ownerId),
 				role: options.role,
 				type: null,
 				content: jsonParse(options.content),
@@ -1001,6 +1005,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			const mine = await createAgentThread({ title: 'Slack digest' });
 			await createAgentThread({ title: 'Slack alerts', ownerId: otherOwnerId });
 			await createAgentThread({ title: 'Slack reports', projectId: otherProject.id });
+			await createAgentThread({ title: 'Slack shared', accessScope: 'project' });
 			await createAgentThread({ title: 'Slack child', parentThreadId: mine });
 			await createAgentThread({ title: 'Slack other agent', agentId: 'other-instance-agent' });
 			await createAgentThread({ title: 'Slack not sent', withOpeningMessage: false });
@@ -1094,6 +1099,9 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			await expect(
 				repository.findOwnedThread(threadId, ownerId, otherProject.id),
 			).resolves.toBeNull();
+
+			const shared = await createAgentThread({ accessScope: 'project' });
+			await expect(repository.findOwnedThread(shared, ownerId, project.id)).resolves.toBeNull();
 		});
 
 		it('reads candidates, the opening message, anchors and windows from Agents rows', async () => {
