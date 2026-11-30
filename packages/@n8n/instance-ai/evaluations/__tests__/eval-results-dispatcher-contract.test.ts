@@ -449,7 +449,7 @@ describe('eval-results.json — dispatcher contract', () => {
 			tags: [],
 			datasets: ['full'],
 			executionScenarios: [scenario],
-			agentRun: { mode: 'direct', keepMemory: true },
+			agentRun: { keepMemory: true },
 		};
 		const memoryConfig = {
 			enabled: true,
@@ -538,7 +538,7 @@ describe('eval-results.json — dispatcher contract', () => {
 			tags: [],
 			datasets: ['full'],
 			executionScenarios: [graded],
-			agentRun: { mode: 'direct' },
+			agentRun: {},
 		};
 		const run = (success: boolean): WorkflowTestCaseResult => ({
 			testCase: directCase,

@@ -416,10 +416,10 @@ describe('planPush for Agent cases', () => {
 	});
 
 	it('updates a case whose agentRun changed, and leaves one with the same agentRun alone', () => {
-		const agentRun = { mode: 'direct', keepMemory: true };
+		const agentRun = { keepMemory: true };
 		const changed = planPush(
 			[item('c', { agentRun })],
-			{ 'c.json': body({ agentRun: { mode: 'direct' } }) },
+			{ 'c.json': body({ agentRun: {} }) },
 			{ c: 5 },
 		);
 		const same = planPush([item('c', { agentRun })], { 'c.json': body({ agentRun }) }, { c: 5 });
@@ -447,7 +447,7 @@ describe('toUpdatePatch', () => {
 	});
 
 	it('keeps the agentRun when the case has one', () => {
-		const agentRun = { mode: 'direct' as const, keepMemory: true };
+		const agentRun = { keepMemory: true };
 		expect(toUpdatePatch(createBody({ agentRun })).agentRun).toEqual(agentRun);
 	});
 

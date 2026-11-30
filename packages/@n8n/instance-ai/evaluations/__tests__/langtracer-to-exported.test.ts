@@ -473,7 +473,7 @@ describe('the agent runtime contract on push', () => {
 		const sessions = [{ goal: 'g', maxTurns: 3, expectations: ['Recalls it'] }];
 		const body = diskCaseToLangTracerCreate(
 			diskCase({
-				agentRun: { mode: 'direct', keepMemory: true },
+				agentRun: { keepMemory: true },
 				executionScenarios: [
 					{
 						...scenario,
@@ -488,7 +488,7 @@ describe('the agent runtime contract on push', () => {
 			opts,
 		);
 
-		expect(body.agentRun).toEqual({ mode: 'direct', keepMemory: true });
+		expect(body.agentRun).toEqual({ keepMemory: true });
 		expect(body.scenarios).toEqual([
 			expect.objectContaining({
 				expectations: ['Quotes it'],

@@ -135,7 +135,6 @@ describe('agentRun case contract', () => {
 			directCase({
 				seed: memorySeed,
 				agentRun: {
-					mode: 'direct',
 					configOverrides: { memory: { observationalMemory: { observerThresholdTokens: -1 } } },
 				},
 			}),
@@ -149,7 +148,6 @@ describe('agentRun case contract', () => {
 			directCase({
 				seed: memorySeed,
 				agentRun: {
-					mode: 'direct',
 					configOverrides: { memory: { observationalMemory: { observerThresholdToken: 2000 } } },
 				},
 			}),
@@ -167,7 +165,6 @@ describe('agentRun case contract', () => {
 			directCase({
 				seed: memorySeed,
 				agentRun: {
-					mode: 'direct',
 					keepMemory: true,
 					configOverrides: { memory: { episodicMemory: { enabled: true, credential: 'cred-9' } } },
 				},
@@ -182,7 +179,6 @@ describe('agentRun case contract', () => {
 			directCase({
 				seed: memorySeed,
 				agentRun: {
-					mode: 'direct',
 					keepMemory: true,
 					configOverrides: {
 						memory: { observationalMemory: { observerModel: { model: 'openai/gpt-5' } } },
