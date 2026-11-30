@@ -11,6 +11,7 @@ export type {
 } from './bounded-payload.types';
 export {
 	boundPayload,
+	estimateJsonBytes,
 	isBlobRefPayload,
 	isInlinePayload,
 	PayloadTooLargeError,

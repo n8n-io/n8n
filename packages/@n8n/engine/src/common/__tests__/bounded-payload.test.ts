@@ -94,4 +94,78 @@ describe('boundPayload', () => {
 
 		expect(putSpy).not.toHaveBeenCalled();
 	});
+
+	it('short-circuits oversized, deeply nested, and circular payloads before redaction', async () => {
+		const store = createMemoryBlobStore();
+		const redactSpy = vi.fn();
+		const trackingRedactor: PayloadRedactor = {
+			redact: <T>(v: T): T => {
+				redactSpy(v);
+				return v;
+			},
+		};
+
+		await expect(
+			boundPayload({ bomb: 'A'.repeat(1024 * 1024) }, trackingRedactor, store, {
+				inlineMaxBytes: 64,
+				hardMaxBytes: 128,
+			}),
+		).rejects.toBeInstanceOf(PayloadTooLargeError);
+		expect(redactSpy).not.toHaveBeenCalled();
+
+		let nested: Record<string, unknown> = { leaf: 1 };
+		for (let i = 0; i < 15_000; i += 1) {
+			nested = { a: nested };
+		}
+		await expect(
+			boundPayload(nested, trackingRedactor, store, { inlineMaxBytes: 64, hardMaxBytes: 1024 }),
+		).rejects.toBeInstanceOf(PayloadTooLargeError);
+
+		const circular: Record<string, unknown> = { name: 'loop' };
+		circular.self = circular;
+		await expect(
+			boundPayload(circular, trackingRedactor, store, { inlineMaxBytes: 64, hardMaxBytes: 1024 }),
+		).rejects.toBeInstanceOf(PayloadTooLargeError);
+	});
+
+	it('rejects NaN and Infinity bounds with RangeError', async () => {
+		const store = createMemoryBlobStore();
+		await expect(
+			boundPayload({ ok: true }, secretRedactor, store, {
+				inlineMaxBytes: 64,
+				hardMaxBytes: Number.NaN,
+			}),
+		).rejects.toThrow(RangeError);
+
+		await expect(
+			boundPayload({ ok: true }, secretRedactor, store, {
+				inlineMaxBytes: Number.POSITIVE_INFINITY,
+				hardMaxBytes: Number.POSITIVE_INFINITY,
+			}),
+		).rejects.toThrow(RangeError);
+	});
+
+	it('verifies sha256, byte length, and expiresAt when resolving BlobRefs', async () => {
+		const store = createMemoryBlobStore();
+		const bounded = await boundPayload({ padded: 'a'.repeat(256) }, secretRedactor, store, {
+			inlineMaxBytes: 64,
+			hardMaxBytes: 4096,
+		});
+		expect(isBlobRefPayload(bounded)).toBe(true);
+		if (!isBlobRefPayload(bounded)) return;
+
+		store.blobs.set(bounded.ref.uri, Buffer.from(JSON.stringify({ tampered: true }), 'utf8'));
+		await expect(resolveBoundedPayload(bounded, store)).rejects.toThrow(/size|sha256|mismatch/i);
+
+		const fresh = await boundPayload({ padded: 'b'.repeat(256) }, secretRedactor, store, {
+			inlineMaxBytes: 64,
+			hardMaxBytes: 4096,
+		});
+		if (!isBlobRefPayload(fresh)) return;
+		const expired = {
+			kind: 'blob_ref' as const,
+			ref: { ...fresh.ref, expiresAt: '2020-01-01T00:00:00.000Z' },
+		};
+		await expect(resolveBoundedPayload(expired, store)).rejects.toThrow(/expired/i);
+	});
 });
