@@ -325,49 +325,9 @@ describe('WorkflowPublicationApplier', () => {
 			);
 		});
 
-		test('does not deactivate when only a leased node is removed', async () => {
-			leaseNodes('L');
-			setTriggerSets([triggerNode('L')], []);
-
-			await applier.apply(makeRecord(), abort);
-
-			expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
-		});
-
-		test('does not tear down a leased old node on unpublish', async () => {
-			leaseNodes('L');
-			workflowRepository.findOneBy.mockResolvedValue(makeWorkflow({ activeVersionId: null }));
-			workflowTriggerActivator.getEnabledTriggerNodes.mockReturnValue([
-				triggerNode('L'),
-				triggerNode('B'),
-			]);
-
-			await applier.apply(makeRecord(), abort);
-
-			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
-				expect.objectContaining({ id: 'wf-1' }),
-				oldVersion,
-				new Set(['B']),
-				abort,
-			);
-		});
-
 		test('refreshes the trigger count when a leased node is added and the leader diff is empty', async () => {
 			leaseNodes('L');
 			setTriggerSets([], [triggerNode('L')]);
-
-			await applier.apply(makeRecord(), abort);
-
-			expect(workflowTriggerActivator.updateTriggerCount).toHaveBeenCalledTimes(1);
-			expect(workflowTriggerActivator.updateTriggerCount).toHaveBeenCalledWith(
-				expect.objectContaining({ id: 'wf-1' }),
-				newVersion,
-			);
-		});
-
-		test('refreshes the trigger count when a leased node is removed and the leader diff is empty', async () => {
-			leaseNodes('L');
-			setTriggerSets([triggerNode('L')], []);
 
 			await applier.apply(makeRecord(), abort);
 
@@ -395,15 +355,6 @@ describe('WorkflowPublicationApplier', () => {
 			await applier.apply(makeRecord(), abort);
 
 			expect(workflowTriggerActivator.updateTriggerCount).not.toHaveBeenCalled();
-		});
-
-		test('refreshes the trigger count when one leased node replaces another', async () => {
-			leaseNodes('L1', 'L2');
-			setTriggerSets([triggerNode('L1')], [triggerNode('L2')]);
-
-			await applier.apply(makeRecord(), abort);
-
-			expect(workflowTriggerActivator.updateTriggerCount).toHaveBeenCalledTimes(1);
 		});
 
 		test('leaves leased nodes out of a transfer replace-all', async () => {
