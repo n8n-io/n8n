@@ -124,6 +124,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 
 	private async shutDown(): Promise<void> {
 		this.stopped = true;
+		// Claimers stop first, so holders release their leases while the session row still exists.
 		await Promise.allSettled(
 			[...this.claimers.values()].map(async (claimer) => await claimer.stop()),
 		);
