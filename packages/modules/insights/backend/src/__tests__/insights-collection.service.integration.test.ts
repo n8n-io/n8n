@@ -8,6 +8,7 @@ import {
 import type { Project, WorkflowEntity, IWorkflowDb, SharedWorkflowRepository } from '@n8n/db';
 import type { WorkflowExecuteAfterContext } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { DataSource, type Repository } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { DateTime } from 'luxon';
 import {
@@ -21,7 +22,8 @@ import { mock } from 'vitest-mock-extended';
 
 import type { TypeUnit } from '../insights-shared';
 import { InsightsMetadataRepository } from '../insights-metadata.repository';
-import { InsightsRawRepository } from '../insights-raw.repository';
+import { InsightsRaw } from '../insights-raw.entity';
+import type { InsightsRawRepository } from '../insights-raw.repository';
 import { InsightsCollectionService } from '../insights-collection.service';
 import { InsightsConfig } from '../insights.config';
 
@@ -53,11 +55,11 @@ const createCtx = (overrides: Partial<WorkflowExecuteAfterContext>) =>
 
 describe('workflowExecuteAfterHandler', () => {
 	let insightsCollectionService: InsightsCollectionService;
-	let insightsRawRepository: InsightsRawRepository;
+	let insightsRawTable: Repository<InsightsRaw>;
 	let insightsMetadataRepository: InsightsMetadataRepository;
 	beforeAll(async () => {
 		insightsCollectionService = Container.get(InsightsCollectionService);
-		insightsRawRepository = Container.get(InsightsRawRepository);
+		insightsRawTable = Container.get(DataSource).getRepository(InsightsRaw);
 		insightsMetadataRepository = Container.get(InsightsMetadataRepository);
 		insightsCollectionService.init();
 	});
@@ -110,7 +112,7 @@ describe('workflowExecuteAfterHandler', () => {
 			projectName: project.name,
 		});
 
-		const allInsights = await insightsRawRepository.find();
+		const allInsights = await insightsRawTable.find();
 		expect(allInsights).toHaveLength(status === 'success' ? 4 : 3);
 		expect(allInsights).toContainEqual(
 			expect.objectContaining({ metaId: metadata.metaId, type, value: 1 }),
@@ -167,7 +169,7 @@ describe('workflowExecuteAfterHandler', () => {
 
 		// ASSERT
 		const metadata = await insightsMetadataRepository.findOneBy({ workflowId: workflow.id });
-		const allInsights = await insightsRawRepository.find();
+		const allInsights = await insightsRawTable.find();
 		expect(metadata).toBeNull();
 		expect(allInsights).toHaveLength(0);
 	});
@@ -195,7 +197,7 @@ describe('workflowExecuteAfterHandler', () => {
 
 		// ASSERT
 		const metadata = await insightsMetadataRepository.findOneBy({ workflowId: workflow.id });
-		const allInsights = await insightsRawRepository.find();
+		const allInsights = await insightsRawTable.find();
 		expect(metadata).toBeNull();
 		expect(allInsights).toHaveLength(0);
 	});
@@ -237,7 +239,7 @@ describe('workflowExecuteAfterHandler', () => {
 				projectName: project.name,
 			});
 
-			const allInsights = await insightsRawRepository.find();
+			const allInsights = await insightsRawTable.find();
 			expect(allInsights).toHaveLength(expectedInsightCount);
 			expect(allInsights).toContainEqual(
 				expect.objectContaining({ metaId: metadata.metaId, type: 'success', value: 1 }),
@@ -283,7 +285,7 @@ describe('workflowExecuteAfterHandler', () => {
 		await insightsCollectionService.flushEvents();
 
 		expect(await insightsMetadataRepository.findOneBy({ workflowId: workflow.id })).toBeNull();
-		expect(await insightsRawRepository.find()).toHaveLength(0);
+		expect(await insightsRawTable.find()).toHaveLength(0);
 	});
 
 	test('stores a failure but no billable event for a run that failed before start', async () => {
@@ -302,7 +304,7 @@ describe('workflowExecuteAfterHandler', () => {
 		await insightsCollectionService.handleWorkflowExecuteAfter(ctx);
 		await insightsCollectionService.flushEvents();
 
-		const allInsights = await insightsRawRepository.find();
+		const allInsights = await insightsRawTable.find();
 		expect(allInsights).toContainEqual(expect.objectContaining({ type: 'failure', value: 1 }));
 		expect(allInsights).not.toContainEqual(expect.objectContaining({ type: 'billable' }));
 	});
@@ -316,7 +318,7 @@ describe('workflowExecuteAfterHandler - cacheMetadata', () => {
 		findOwnerProjectsByWorkflowIds: vi.fn(),
 		findByWorkflowIds: vi.fn(),
 		upsertWorkflowMetadata: vi.fn(),
-		insert: vi.fn(),
+		insertEvents: vi.fn(),
 	};
 	const sharedWorkflowRepositoryMock = mock<SharedWorkflowRepository>(repositoryMocks);
 	const metadataRepositoryMock = mock<InsightsMetadataRepository>(repositoryMocks);
@@ -364,7 +366,7 @@ describe('workflowExecuteAfterHandler - cacheMetadata', () => {
 			},
 		]);
 		repositoryMocks.upsertWorkflowMetadata.mockClear();
-		repositoryMocks.insert.mockClear();
+		repositoryMocks.insertEvents.mockClear();
 	});
 
 	test('reuses cached metadata for subsequent executions of the same workflow', async () => {
@@ -459,7 +461,7 @@ describe('workflowExecuteAfterHandler - flushEvents', () => {
 		upsertWorkflowMetadata: repoMocks.upsertMetadata,
 	});
 	const insightsRawRepositoryMock = mock<InsightsRawRepository>({
-		insert: repoMocks.insertInsightsRaw,
+		insertEvents: repoMocks.insertInsightsRaw,
 	});
 	const startedAt = DateTime.utc();
 	const stoppedAt = startedAt.plus({ seconds: 5 });
@@ -704,6 +706,7 @@ describe('workflowExecuteAfterHandler - flushEvents', () => {
 
 		expect(repoMocks.insertInsightsRaw).toHaveBeenCalledWith(
 			expect.arrayContaining([expect.objectContaining({ type: 'time_saved_min', value: 5 })]),
+			{},
 		);
 	});
 
@@ -725,6 +728,7 @@ describe('workflowExecuteAfterHandler - flushEvents', () => {
 
 			expect(repoMocks.insertInsightsRaw).toHaveBeenCalledWith(
 				expect.arrayContaining([expect.objectContaining({ type: 'time_saved_min', value: 0 })]),
+				{},
 			);
 		},
 	);
@@ -744,6 +748,7 @@ describe('workflowExecuteAfterHandler - flushEvents', () => {
 
 		expect(repoMocks.insertInsightsRaw).toHaveBeenCalledWith(
 			expect.arrayContaining([expect.objectContaining({ type: 'runtime_ms', value: 0 })]),
+			{},
 		);
 	});
 

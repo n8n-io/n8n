@@ -183,11 +183,12 @@ export class InsightsCompactionService {
 		// Build the query to gather raw insights data for the batch
 		const batchQuery = this.insightsRawRepository.getRawInsightsBatchQuery(
 			this.insightsConfig.compactionBatchSize,
+			{},
 		);
 
 		return await this.insightsByPeriodRepository.compactSourceDataIntoInsightPeriod({
 			sourceBatchQuery: batchQuery,
-			sourceTableName: this.insightsRawRepository.metadata.tableName,
+			sourceTableName: this.insightsRawRepository.getTableName({}),
 			periodUnitToCompactInto: 'hour',
 		});
 	}

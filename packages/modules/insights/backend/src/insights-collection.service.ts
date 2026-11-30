@@ -266,7 +266,7 @@ export class InsightsCollectionService {
 		if (events.length === 0) return;
 
 		this.logger.debug(`Inserting ${events.length} insights raw`);
-		await this.insightsRawRepository.insert(events);
+		await this.insightsRawRepository.insertEvents(events, {});
 	}
 
 	async flushEvents() {
