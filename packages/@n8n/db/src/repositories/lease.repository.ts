@@ -283,6 +283,7 @@ export class LeaseRepository {
 		return rows.map((row) => ({ key: row.key, fencingToken: row.fencingToken }));
 	}
 
+	/** Returns up to `limit` keys of the kind in ascending order, starting after `afterKey`. */
 	async findKeysAfter(
 		leaseKind: string,
 		afterKey: string | undefined,

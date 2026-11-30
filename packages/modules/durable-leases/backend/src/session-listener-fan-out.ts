@@ -9,6 +9,7 @@ function callEach(
 		try {
 			notify(listener);
 		} catch (error) {
+			// Later listeners still get the event; the claimer is first and its failure must not skip the rest.
 			errors.push(error);
 		}
 	}

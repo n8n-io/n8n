@@ -10,6 +10,7 @@ export async function settled(promise: Promise<unknown>): Promise<void> {
 	);
 }
 
+/** Resolves after `ms`, or at once when the signal aborts. */
 export async function sleepUnlessAborted(
 	ms: number,
 	signal: AbortSignal | undefined,
