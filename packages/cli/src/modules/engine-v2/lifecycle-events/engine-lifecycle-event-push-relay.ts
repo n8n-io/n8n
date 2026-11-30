@@ -3,12 +3,12 @@ import { Service } from '@n8n/di';
 import type { LifecycleEvent, StepError } from '@n8n/engine';
 import { fromStepInputs, fromV1ErrorDetails } from '@n8n/node-engine-compatibility';
 import { stringify } from 'flatted';
-import type {
-	ExecutionSecurityContext,
-	ExecutionStatus,
-	INodeExecutionData,
-	ITaskData,
-	WorkflowExecuteMode,
+import {
+	requiresRedactionForMode,
+	type ExecutionStatus,
+	type INodeExecutionData,
+	type ITaskData,
+	type WorkflowExecuteMode,
 } from 'n8n-workflow';
 
 import { Push } from '@/push';
@@ -16,35 +16,6 @@ import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service
 import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
 import { EngineV2StepRun } from '@/services/engine-v2-push-session';
 import { getItemCountByConnectionType } from '@/utils/get-item-count-by-connection-type';
-
-function requiresRedactionForSession(
-	securityContext: ExecutionSecurityContext | undefined,
-	mode: WorkflowExecuteMode,
-): boolean {
-	if (!securityContext || typeof securityContext !== 'object') return false;
-	const candidate = securityContext as unknown as Record<string, unknown>;
-	const rawFloor =
-		candidate.redactionFloor !== undefined ? candidate.redactionFloor : candidate.redactionPolicy;
-	if (!rawFloor || typeof rawFloor !== 'object') return true;
-	const floor = rawFloor as Record<string, unknown>;
-	if (typeof floor.production === 'boolean' && typeof floor.manual === 'boolean') {
-		return mode === 'manual' ? floor.manual : floor.production || floor.manual;
-	}
-	if (floor.enforcedByLicense === true || floor.policy === 'all') {
-		return true;
-	}
-	if (floor.policy === 'production') {
-		return mode !== 'manual';
-	}
-	if (floor.policy === 'off' || floor.policy === 'none') {
-		return false;
-	}
-	if (typeof floor.policyId === 'string') {
-		const normalized = floor.policyId.trim().toLowerCase();
-		return normalized !== 'off' && normalized !== 'none';
-	}
-	return true;
-}
 
 export interface StreamChunkRelayEvent {
 	readonly executionId: string;
@@ -126,7 +97,8 @@ export class EngineLifecycleEventPushRelay {
 		mode?: WorkflowExecuteMode,
 	): boolean {
 		const effectiveMode = mode ?? session.start?.mode ?? session.mode ?? 'trigger';
-		return requiresRedactionForSession(session.securityContext, effectiveMode);
+		if (!session.securityContext) return false;
+		return requiresRedactionForMode(session.securityContext, effectiveMode);
 	}
 
 	private relayOne(update: LifecycleEvent, session: EngineV2PushSession): void {
