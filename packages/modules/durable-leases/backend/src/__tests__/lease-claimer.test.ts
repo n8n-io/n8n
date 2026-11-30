@@ -1393,8 +1393,8 @@ describe('LeaseClaimer', () => {
 				});
 
 			it('observes the time from claim to ready once', async () => {
-				leases.lockClaimable.mockResolvedValueOnce([row('a')]);
-				leases.markReady.mockResolvedValue(true);
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+				leases.markReadyIfStillHeld.mockResolvedValue(true);
 				readyAfterDelay(2);
 
 				await startAndPoll();
@@ -1403,9 +1403,9 @@ describe('LeaseClaimer', () => {
 				expect(metrics.recordClaimToReady.mock.calls).toEqual([['test-kind', 1.5]]);
 			});
 
-			it('observes no time when markReady fails', async () => {
-				leases.lockClaimable.mockResolvedValueOnce([row('a')]);
-				leases.markReady.mockResolvedValue(false);
+			it('observes no time when markReadyIfStillHeld fails', async () => {
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+				leases.markReadyIfStillHeld.mockResolvedValue(false);
 				hold.mockImplementation(async (lease) => {
 					await new Promise((resolve) => setTimeout(resolve, READY_AFTER_MS));
 					await lease.ready().catch(() => {});
@@ -1419,10 +1419,10 @@ describe('LeaseClaimer', () => {
 			});
 
 			it('observes the hand-over time from the revoke in database time plus claim to ready', async () => {
-				leases.lockClaimable.mockResolvedValueOnce([
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([
 					row('a', 0, new Date('2027-01-01T00:00:04.000Z')),
 				]);
-				leases.markReady.mockResolvedValue(true);
+				leases.markReadyIfStillHeld.mockResolvedValue(true);
 				readyAfterDelay(2);
 
 				await startAndPoll();
@@ -1432,8 +1432,8 @@ describe('LeaseClaimer', () => {
 			});
 
 			it('observes no hand-over time for a lease that was not revoked', async () => {
-				leases.lockClaimable.mockResolvedValueOnce([row('a')]);
-				leases.markReady.mockResolvedValue(true);
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+				leases.markReadyIfStillHeld.mockResolvedValue(true);
 				readyAfterDelay();
 
 				await startAndPoll();
