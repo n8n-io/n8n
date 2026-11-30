@@ -1,9 +1,11 @@
 import { createComponentRenderer } from '@/__tests__/render';
-import type {
-	TeamsAgentSetupState,
-	TeamsCatalogState,
-	TeamsManagedSetupState,
+import {
+	TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE,
+	type TeamsAgentSetupState,
+	type TeamsCatalogState,
+	type TeamsManagedSetupState,
 } from '@n8n/api-types';
+import { ResponseError } from '@n8n/rest-api-client';
 import { createTestingPinia } from '@pinia/testing';
 import { configure, fireEvent, waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
@@ -150,11 +152,6 @@ describe('AgentChannelTeamsManagedSetup', () => {
 		expect(queryByTestId('teams-manager-credential-select')).not.toBeInTheDocument();
 	});
 
-	/**
-	 * A sign-in cannot ask for Graph and Azure together — a code is redeemed for
-	 * one resource — so the single prompt covering both is the administrator
-	 * consent, offered here.
-	 */
 	it('copies one administrator prompt covering both Microsoft APIs', async () => {
 		const { getByTestId } = render();
 
@@ -777,6 +774,38 @@ describe('AgentChannelTeamsManagedSetup', () => {
 				expect(getByTestId('teams-managed-error-create-bot')).toHaveTextContent('no longer valid'),
 			);
 			expect(queryByTestId('teams-bot-no-subscription')).not.toBeInTheDocument();
+		});
+
+		it('offers the admin approval link when Azure was never approved', async () => {
+			const loadSubscriptions = vi.fn().mockRejectedValue(
+				new ResponseError("Your organization hasn't approved n8n for Azure yet.", {
+					errorCode: TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE,
+					httpStatusCode: 400,
+				}),
+			);
+			const { getByTestId } = render(
+				signedIn({
+					provisionedApp: ref({
+						credentialId: 'bot-cred-1',
+						appId: 'app-1',
+						appName: 'Support Bot (n8n)',
+						organizationName: 'Acme Corp',
+						entraAppUrl: 'https://entra.microsoft.com/app-1',
+						fileAccessConsentUrl: null,
+						secretExpiresAt: '2028-09-17T00:00:00Z',
+					}),
+					subscriptions: ref([]),
+					loadSubscriptions,
+				}),
+			);
+
+			await waitFor(() =>
+				expect(getByTestId('teams-managed-error-create-bot')).toHaveTextContent(
+					"hasn't approved n8n for Azure",
+				),
+			);
+			await fireEvent.click(getByTestId('teams-step-admin-consent'));
+			expect(copySpy).toHaveBeenCalledWith(expect.stringContaining('adminconsent'));
 		});
 
 		/**

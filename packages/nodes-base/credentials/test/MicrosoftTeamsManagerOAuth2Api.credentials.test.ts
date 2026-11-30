@@ -29,16 +29,8 @@ describe('MicrosoftTeamsManagerOAuth2Api Credential', () => {
 		expect(String(defaultOf('authUrl'))).not.toContain('/common/');
 	});
 
-	it('asks for the Graph permissions the setup needs', () => {
-		const scope = String(defaultOf('scope'));
-		expect(scope.split(' ')).toEqual(
-			expect.arrayContaining([
-				'offline_access',
-				'https://graph.microsoft.com/Application.ReadWrite.All',
-				'https://graph.microsoft.com/AppCatalog.ReadWrite.All',
-				'https://graph.microsoft.com/AppCatalog.Submit',
-			]),
-		);
+	it('asks for every permission on the app registration at once', () => {
+		expect(String(defaultOf('scope')).split(' ')).toContain('https://graph.microsoft.com/.default');
 	});
 
 	/**
@@ -55,17 +47,6 @@ describe('MicrosoftTeamsManagerOAuth2Api Credential', () => {
 		);
 
 		expect([...resources]).toEqual(['https://graph.microsoft.com']);
-	});
-
-	/**
-	 * n8n publishes the app to the organisation catalogue. It installs nothing
-	 * for anyone and never reads back what they have, so neither write nor read
-	 * over their apps is asked for.
-	 */
-	it("asks for nothing over the user's apps", () => {
-		const scope = String(defaultOf('scope'));
-
-		expect(scope).not.toContain('TeamsAppInstallation');
 	});
 
 	it('keeps a refresh token, without which the Azure token cannot be minted', () => {
