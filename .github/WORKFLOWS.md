@@ -475,9 +475,6 @@ release-publish.yml
     │                                 └──────────▶  security-trivy-scan-callable.yml
     └──────────────────────────▶  sbom-generation-callable.yml
 
-release-publish-post-release.yml
-    └──────────────────────────▶  release-push-to-channel.yml  (v2 Docker tags)
-
 test-sbom-nightly.yml
     └──────────────────────────▶  sbom-validation-callable.yml
 
@@ -496,17 +493,13 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 │                                                                            │
 │  STAGE 1: Create Release PR                                                │
 │  ───────────────────────────                                               │
-│  Trigger: Manual workflow_dispatch                                         │
+│  Trigger: Manual workflow_dispatch on 2.x                                   │
 │                                                                            │
 │  release-create-pr.yml                                                     │
-│  ├─ bump-versions.mjs ────────▶ Calculate X.Y.Z                            │
+│  ├─ bump-versions.mjs ────────▶ Increment the patch version                │
 │  ├─ update-changelog.mjs ─────▶ Generate CHANGELOG                         │
 │  └─ Create PR: release-pr/X.Y.Z → release/X.Y.Z                            │
 │                                                                            │
-│  Inputs:                                                                   │
-│  ├─ release-type: patch │ minor │ major │ experimental │ premajor          │
-│  ├─ base-branch: default master                                            │
-│  └─ prerelease: skip release channel and branch maintenance                │
 │                          │                                                 │
 │                          ▼                                                 │
 │  STAGE 2: CI Validation                                                    │
@@ -521,7 +514,7 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 │  ├─ publish-to-npm                                                         │
 │  │   ├─ trim-fe-packageJson.js ───▶ Strip devDeps                          │
 │  │   ├─ ensure-provenance-fields.mjs ───▶ Add license fields               │
-│  │   └─ npm publish (tag: rc or latest)                                    │
+│  │   └─ npm publish (tag: release-v2)                                       │
 │  ├─ publish-to-docker-hub ────────▶ docker-build-push.yml                  │
 │  │   ├─ Build the application once on amd64                                │
 │  │   ├─ Build/push images on native amd64 + arm64 runners                  │
@@ -534,11 +527,10 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 │  └─ trigger-release-note (stable only)                                     │
 │                          │                                                 │
 │                          ▼                                                 │
-│  STAGE 4: Channel Promotion (optional)                                     │
+│  STAGE 4: v2 Tag Updates                                                    │
 │  ──────────────────────────────────────                                    │
-│  Trigger: Manual release-push-to-channel.yml                               │
-│  ├─ beta ─────▶ npm tags: next, beta                                       │
-│  └─ stable ───▶ npm tags: latest, stable                                   │
+│  ├─ Move the Git v2 tag to the release commit                               │
+│  └─ Move the Docker 2 tags on Docker Hub and GHCR                          │
 │                                                                            │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -559,9 +551,11 @@ On Docker Hub and GHCR, `n8n:2` tracks the supported n8n v2 release. Use
 `runners:2` or `runners:2-distroless` for a matching task runner. Use an exact
 version tag if you do not want the image to change on the next pull.
 
-Create the release from `2.x`. Each production release advances the Git `v2`
-tag and the Docker `2` tags. It does not change the global `latest`, `stable`,
-`beta`, or `next` tags. Prereleases do not advance the v2 pointers.
+Run `release-create-pr.yml` on `2.x`. It increments only the patch number. The
+publish workflow checks the new version against the release commit's parent.
+It publishes to npm with the `release-v2` dist-tag, advances the Git `v2` tag
+and Docker `2` tags, and merges the release back into `2.x`. It does not change
+the global `latest`, `stable`, `beta`, or `next` tags.
 
 ### Release PR verification
 

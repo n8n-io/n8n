@@ -5,40 +5,27 @@ on:
     types:
       - closed
     branches:
-      - 'release/*'
+      - 'release/2.*'
 
 concurrency:
-  group: ${{ contains(github.event.pull_request.body, '<!-- release-prerelease -->') && 'sync-master-to-3x' || 'release-publish-v2' }}
+  group: release-publish-v2
   cancel-in-progress: false
 
 jobs:
   determine-version-info:
-    name: Determine publishing track
+    name: Validate v2 patch
     runs-on: ubuntu-latest
     if: github.event.pull_request.merged == true
     outputs:
-      track: ${{ steps.determine-info.outputs.track }}
       previous_version: ${{ steps.determine-info.outputs.previous_version }}
       version: ${{ steps.determine-info.outputs.version }}
-      bump: ${{ steps.determine-info.outputs.bump }}
-      release_type: ${{ steps.determine-info.outputs.release_type }}
-      rc_branch: ${{ steps.determine-info.outputs.rc_branch }}
-      prerelease: ${{ steps.determine-info.outputs.prerelease }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
           fetch-depth: 0
           fetch-tags: true
-
-      - name: Verify prerelease source
-        if: contains(github.event.pull_request.body, '<!-- release-prerelease -->')
-        run: |
-          git fetch origin "refs/heads/3.x:refs/remotes/origin/3.x"
-          if ! git merge-base --is-ancestor origin/3.x HEAD; then
-            echo "::error::Standalone prereleases must descend from the current 3.x branch."
-            exit 1
-          fi
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-nodejs
@@ -47,11 +34,15 @@ jobs:
           install-command: pnpm install --frozen-lockfile --dir ./.github/scripts --lockfile-dir ${{ github.workspace }}/.github/scripts --ignore-workspace
           cache-dependency-path: .github/scripts/pnpm-lock.yaml
 
-      - name: Determine track from package version number
+      - name: Validate release source and version
         id: determine-info
-        env:
-          PRERELEASE: ${{ contains(github.event.pull_request.body, '<!-- release-prerelease -->') }}
-        run: node .github/scripts/determine-version-info.mjs
+        run: |
+          RELEASE_BASE_SHA="$(git rev-parse HEAD^1)"
+          if ! git merge-base --is-ancestor "$RELEASE_BASE_SHA" origin/2.x; then
+            echo '::error::The release PR must be based on 2.x.'
+            exit 1
+          fi
+          RELEASE_BASE_SHA="$RELEASE_BASE_SHA" node .github/scripts/determine-version-info.mjs
 
   publish-to-npm:
     name: Publish to NPM
@@ -85,7 +76,7 @@ jobs:
           node .github/scripts/trim-fe-packageJson.js
           node .github/scripts/ensure-provenance-fields.mjs
           cp README.md packages/cli/README.md
-          sed -i "s/default: 'dev'/default: '${{ needs.determine-version-info.outputs.release_type }}'/g" packages/cli/dist/config/schema.js
+          sed -i "s/default: 'dev'/default: 'stable'/g" packages/cli/dist/config/schema.js
 
       # Publishing via `pnpm publish -r` is idempotent, as it checks if the package exists
       # and only publishes if it doesn't. This is why we do the sub-packages before the main n8n package.
@@ -93,26 +84,14 @@ jobs:
       - name: Publish other packages to NPM
         env:
           PUBLISH_BRANCH: ${{ github.event.pull_request.base.ref }}
-          PUBLISH_TAG: ${{ needs.determine-version-info.outputs.track }}
         run: |
-          # Prefix version-like track names (e.g. "1", "v1") to avoid npm rejecting them as semver ranges
-          if [[ "$PUBLISH_TAG" =~ ^v?[0-9] ]]; then
-            PUBLISH_TAG="release-${PUBLISH_TAG}"
-          fi
-          "$PNPM_HOME/pnpm" publish -r --filter '!n8n' --publish-branch "$PUBLISH_BRANCH" --access public --tag "$PUBLISH_TAG" --no-git-checks
+          "$PNPM_HOME/pnpm" publish -r --filter '!n8n' --publish-branch "$PUBLISH_BRANCH" --access public --tag release-v2 --no-git-checks
 
-      # If we don't use the --tag rc, all releases will default to "latest".
-      - name: Publish n8n to NPM with rc tag
-        if: needs.determine-version-info.outputs.prerelease != 'true'
+      - name: Publish n8n to NPM on release-v2
         env:
           PUBLISH_BRANCH: ${{ github.event.pull_request.base.ref }}
         run: |
-          "$PNPM_HOME/pnpm" --filter n8n publish --publish-branch "$PUBLISH_BRANCH" --access public --tag rc --no-git-checks
-
-      - name: Cleanup rc tag
-        if: needs.determine-version-info.outputs.prerelease != 'true'
-        run: npm dist-tag rm n8n rc
-        continue-on-error: true
+          "$PNPM_HOME/pnpm" --filter n8n publish --publish-branch "$PUBLISH_BRANCH" --access public --tag release-v2 --no-git-checks
 
   publish-to-docker-hub:
     name: Publish to DockerHub
@@ -120,7 +99,7 @@ jobs:
     uses: ./.github/workflows/docker-build-push.yml
     with:
       n8n_version: ${{ needs.determine-version-info.outputs.version }}
-      release_type: ${{ needs.determine-version-info.outputs.release_type }}
+      release_type: stable
       create_attestations: true
     secrets: inherit
 
@@ -139,22 +118,19 @@ jobs:
     if: github.event.pull_request.merged == true
     uses: ./.github/workflows/release-create-github-releases.yml
     with:
-      track: ${{ needs.determine-version-info.outputs.track }}
+      track: v2
       version-tag: 'n8n@${{ needs.determine-version-info.outputs.version }}'
       body: ${{ github.event.pull_request.body }}
-      commit: ${{ github.event.pull_request.base.ref }}
-      is_experimental: ${{ needs.determine-version-info.outputs.release_type == 'rc' }}
+      commit: ${{ github.event.pull_request.merge_commit_sha }}
+      is_experimental: false
     secrets: inherit
 
   move-track-tag:
     name: Move track tag
     needs: [determine-version-info, create-github-release]
-    if: |
-      github.event.pull_request.merged == true &&
-      needs.determine-version-info.outputs.release_type != 'rc'
     uses: ./.github/workflows/release-update-pointer-tag.yml
     with:
-      track: ${{ needs.determine-version-info.outputs.track }}
+      track: v2
       version-tag: 'n8n@${{ needs.determine-version-info.outputs.version }}'
     secrets: inherit
 
@@ -167,44 +143,13 @@ jobs:
       release_tag_ref: 'n8n@${{ needs.determine-version-info.outputs.version }}'
     secrets: inherit
 
-  merge-release-tag-to-master:
-    name: Merge release tag to master on minor release
+  merge-release-tag-to-2x:
+    name: Merge release tag to 2.x
     needs: [determine-version-info, publish-to-npm, create-github-release]
-    if: |
-      github.event.pull_request.merged == true &&
-      needs.determine-version-info.outputs.track != 'v2' &&
-      needs.determine-version-info.outputs.bump == 'minor' &&
-      needs.determine-version-info.outputs.release_type != 'rc'
     uses: ./.github/workflows/release-merge-tag-to-branch.yml
     with:
       version: ${{ needs.determine-version-info.outputs.version }}
-      target-branch: master
-    secrets: inherit
-
-  merge-release-tag-to-rc-branch:
-    name: Merge release tag to the maintenance or RC branch
-    needs: [determine-version-info, publish-to-npm, create-github-release]
-    if: |
-      github.event.pull_request.merged == true &&
-      (needs.determine-version-info.outputs.track == 'v2' || needs.determine-version-info.outputs.bump == 'patch') &&
-      needs.determine-version-info.outputs.release_type != 'rc'
-    uses: ./.github/workflows/release-merge-tag-to-branch.yml
-    with:
-      version: ${{ needs.determine-version-info.outputs.version }}
-      target-branch: ${{ needs.determine-version-info.outputs.rc_branch }}
-    secrets: inherit
-
-  merge-prerelease-tag-to-3x:
-    name: Merge prerelease tag to 3.x
-    needs: [determine-version-info, publish-to-npm, create-github-release]
-    if: |
-      github.event.pull_request.merged == true &&
-      needs.determine-version-info.outputs.prerelease == 'true'
-    uses: ./.github/workflows/release-merge-tag-to-branch.yml
-    with:
-      version: ${{ needs.determine-version-info.outputs.version }}
-      target-branch: 3.x
-      fast-forward-only: true
+      target-branch: 2.x
     secrets: inherit
 
   post-release:
@@ -217,18 +162,10 @@ jobs:
         move-track-tag,
         build-daytona-snapshot,
       ]
-    if: |
-      always() &&
-      needs.publish-to-npm.result == 'success' &&
-      needs.create-github-release.result == 'success' &&
-      needs.build-daytona-snapshot.result == 'success' &&
-      (needs.move-track-tag.result == 'success' || needs.move-track-tag.result == 'skipped')
     uses: ./.github/workflows/release-publish-post-release.yml
     with:
       previous_version: ${{ needs.determine-version-info.outputs.previous_version }}
       version: ${{ needs.determine-version-info.outputs.version }}
-      release_type: ${{ needs.determine-version-info.outputs.release_type }}
-      prerelease: ${{ needs.determine-version-info.outputs.prerelease == 'true' }}
     secrets: inherit
 
   notify-on-failure:
@@ -242,9 +179,7 @@ jobs:
         create-github-release,
         move-track-tag,
         generate-and-attach-sbom,
-        merge-release-tag-to-master,
-        merge-release-tag-to-rc-branch,
-        merge-prerelease-tag-to-3x,
+        merge-release-tag-to-2x,
         post-release,
       ]
     if: |

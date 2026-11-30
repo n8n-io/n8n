@@ -11,24 +11,36 @@ on:
         description: 'Release version acquired from determine-version-info. (e.g. 2.9.3, 1.123.23)'
         required: true
         type: string
-      release_type:
-        description: 'Release type acquired from determine-version-info. (stable or rc)'
-        required: true
-        type: string
-      prerelease:
-        description: 'Whether this is a standalone v3 prerelease.'
-        required: true
-        type: boolean
 
 jobs:
   push-new-release-to-channel:
     name: Publish v2 Docker tags
-    if: inputs.release_type != 'rc'
-    uses: ./.github/workflows/release-push-to-channel.yml
-    secrets: inherit
-    with:
-      version: ${{ inputs.version }}
-      release-channel: v2
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/docker-registry-login
+        with:
+          login-dockerhub: true
+          dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
+          dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Tag v2 images on Docker Hub and GHCR
+        env:
+          DOCKERHUB_NAMESPACE: ${{ secrets.DOCKER_USERNAME }}
+          GHCR_NAMESPACE: ghcr.io/${{ github.repository_owner }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          for namespace in "$DOCKERHUB_NAMESPACE" "$GHCR_NAMESPACE"; do
+            docker buildx imagetools create -t "${namespace}/runners:2" "${namespace}/runners:${VERSION}"
+            docker buildx imagetools create -t "${namespace}/runners:2-distroless" "${namespace}/runners:${VERSION}-distroless"
+            docker buildx imagetools create -t "${namespace}/n8n:2" "${namespace}/n8n:${VERSION}"
+          done
 
   populate-cloud-with-releases:
     name: 'Populate cloud database with releases'
@@ -36,13 +48,11 @@ jobs:
     with:
       previous-version: ${{ inputs.previous_version }}
       version: ${{ inputs.version }}
-      experimental: ${{ inputs.release_type == 'rc' && !inputs.prerelease }}
+      experimental: false
     secrets: inherit
 
   send-version-release-notification:
     name: 'Send version release notifications'
-    if: |
-      inputs.release_type != 'rc'
     uses: ./.github/workflows/release-version-release-notification.yml
     with:
       previous-version: ${{ inputs.previous_version }}
