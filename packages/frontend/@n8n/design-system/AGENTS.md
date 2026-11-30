@@ -107,7 +107,7 @@ export interface SettingsEnableRowProps {
 	/** Row title. */
 	title: string;
 	/** Text under the title. */
-	description?: string;
+	description: string;
 	/** Current enabled state. The parent owns this value. */
 	enabled: boolean;
 }
