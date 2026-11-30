@@ -112,8 +112,9 @@ export class LeaseKindSync {
 	}
 
 	private addNewRetryKeys(keys: readonly string[]): void {
-		if (keys.length === 0) return;
-		for (const key of keys) this.retryKeys.add(key);
+		const added = keys.filter((key) => !this.retryKeys.has(key));
+		for (const key of added) this.retryKeys.add(key);
+		if (added.length === 0) return;
 		this.retryDelayMs = RETRY_MIN_DELAY_MS;
 		if (this.retrying) this.newKeysDuringRetry = true;
 		if (this.retryTimer && this.retryDueMs > this.deps.clock.monotonicMs() + RETRY_MIN_DELAY_MS) {
