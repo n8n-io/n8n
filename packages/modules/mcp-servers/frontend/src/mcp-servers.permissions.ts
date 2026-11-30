@@ -6,12 +6,20 @@ export function isCustomMcpServersEnabled() {
 	return capabilityRegistry.tryUse(capabilities.customMcpServersEnabled)?.() === true;
 }
 
+/** Reads reactive state, so call it in a `computed`. */
 export function getMcpServerPermissions(projectId: string) {
 	const permissions = capabilityRegistry.use(capabilities.projectPermissions);
-	const mcpServer = getResourcePermissions(permissions.scopesFor(projectId)).mcpServer;
+	const resources = getResourcePermissions(permissions.scopesFor(projectId));
+	const mcpServer = resources.mcpServer;
+	const writable = !permissions.isReadOnly();
 
 	return {
 		canList: Boolean(mcpServer?.list),
 		canRead: Boolean(mcpServer?.read),
+		canCreate: writable && Boolean(mcpServer?.create),
+		canUpdate: writable && Boolean(mcpServer?.update),
+		canDelete: writable && Boolean(mcpServer?.delete),
+		canCreateWorkflow: writable && Boolean(resources.workflow?.create),
+		canCreateAgent: writable && Boolean(resources.agent?.create),
 	};
 }
