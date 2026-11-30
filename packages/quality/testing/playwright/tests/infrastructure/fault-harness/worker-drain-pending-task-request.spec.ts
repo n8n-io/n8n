@@ -23,8 +23,6 @@ test(
 	'worker drain: a task request no runner accepts ends inside the shutdown window',
 	{ annotation: [{ type: 'owner', description: 'Core Execution' }] },
 	async () => {
-		test.setTimeout(300_000);
-
 		const harness = await HarnessStack.start({
 			name: 'pending-request',
 			workers: 1,

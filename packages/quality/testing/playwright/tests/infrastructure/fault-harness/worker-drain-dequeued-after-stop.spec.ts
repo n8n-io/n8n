@@ -22,8 +22,6 @@ test(
 	'worker drain: a job handed to the worker after stop began runs on another worker',
 	{ annotation: [{ type: 'owner', description: 'Core Execution' }] },
 	async () => {
-		test.setTimeout(300_000);
-
 		const harness = await HarnessStack.start({
 			name: 'dequeued-after-stop',
 			workers: 2,

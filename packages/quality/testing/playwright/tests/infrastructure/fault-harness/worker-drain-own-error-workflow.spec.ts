@@ -25,8 +25,6 @@ test(
 	'worker drain: a worker does not wait on the error workflow it enqueued',
 	{ annotation: [{ type: 'owner', description: 'Core Execution' }] },
 	async () => {
-		test.setTimeout(300_000);
-
 		const harness = await HarnessStack.start({
 			name: 'own-error-wf',
 			workers: 1,
