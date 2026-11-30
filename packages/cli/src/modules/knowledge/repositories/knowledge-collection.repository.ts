@@ -268,7 +268,18 @@ export class KnowledgeCollectionRepository {
 	): Promise<string[]> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const where = { id, projectId, kind: 'shared' as const };
-			if (!(await manager.existsBy(KnowledgeCollection, where))) {
+			// A link added between the read and the delete would be removed without a
+			// refresh of its agent. SQLite write transactions serialize this operation.
+			// PostgreSQL needs a row lock: the foreign key check of a link insert waits for it.
+			const collection = await manager.findOne(KnowledgeCollection, {
+				select: ['id'],
+				where,
+				lock:
+					manager.connection.options.type === 'postgres'
+						? { mode: 'pessimistic_write' }
+						: undefined,
+			});
+			if (!collection) {
 				return [];
 			}
 
