@@ -8,7 +8,7 @@ import type {
 	LeaseSessionRepository,
 	TransactionRunner,
 } from '@n8n/db';
-import type { Lease } from '@n8n/leases';
+import type { Lease, LeaseMetrics } from '@n8n/leases';
 
 import { backoffSeconds } from './claim-backoff';
 import type { LeaseTransaction } from './durable-lease.service';
@@ -31,6 +31,7 @@ export interface LeaseClaimerDeps {
 	clock: SessionClock;
 	hold: (lease: Lease<LeaseTransaction>) => Promise<void>;
 	logger: Logger;
+	metrics: LeaseMetrics;
 }
 
 const CLAIM_POLL_JITTER = 0.2;
@@ -39,6 +40,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private readonly heldLeasesByKey = new Map<string, HeldLease>();
 
 	private readonly holdersInFlight = new Set<Promise<void>>();
+
+	private heldCount = 0;
 
 	private polling = false;
 
@@ -88,7 +91,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async claimRound(): Promise<boolean> {
-		const { kind, config, leases, kinds, sessions, txRunner, session } = this.deps;
+		const { kind, config, leases, kinds, sessions, txRunner, session, metrics } = this.deps;
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
 		if (this.deps.clock.monotonicMs() < this.claimNotBefore) return false;
@@ -120,8 +123,10 @@ export class LeaseClaimer implements LeaseSessionListener {
 			return rows.map((row, i) => ({ row, fencingToken: assignments[i].fencingToken }));
 		});
 
+		if (claimed.length > 0) metrics.recordClaims(kind, claimed.length);
 		if (this.stopped || session.currentSessionId !== sessionId) return false;
 		for (const { row, fencingToken } of claimed) this.startHolder(row, fencingToken, sessionId);
+		metrics.setLeasesHeld(kind, this.heldCount);
 		return claimed.length === config.claimBatch;
 	}
 
@@ -143,8 +148,10 @@ export class LeaseClaimer implements LeaseSessionListener {
 			leaseSessionId,
 			createdAtMs: this.deps.clock.monotonicMs(),
 			leases: this.deps.leases,
+			onEnded: () => this.leaseEnded(),
 		});
 		this.heldLeasesByKey.set(lease.key, lease);
+		this.heldCount++;
 		track(this.holdersInFlight, this.runHolder(lease));
 	}
 
@@ -160,6 +167,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 		} catch (error) {
 			logger.warn('Failed to release lease', { kind, key: lease.key, error });
 		}
+		lease.finish();
 		if (this.heldLeasesByKey.get(lease.key) === lease) this.heldLeasesByKey.delete(lease.key);
+	}
+
+	private leaseEnded(): void {
+		this.heldCount--;
+		this.deps.metrics.setLeasesHeld(this.deps.kind, this.heldCount);
 	}
 }
