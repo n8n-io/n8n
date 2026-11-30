@@ -992,6 +992,10 @@ export class ExecutionPersistence {
 		const updatableColumns = this.pickUpdatableEntityColumns(execution);
 		if (Object.keys(updatableColumns).length === 0) return { updated: true, ended: false };
 
+		if (!gate || !this.endingFromStatuses(updatableColumns, conditions)) {
+			return await this.writeEntityColumns({}, executionId, updatableColumns, conditions, gate);
+		}
+
 		return await this.txRunner.run(
 			{},
 			async (ctx) =>
