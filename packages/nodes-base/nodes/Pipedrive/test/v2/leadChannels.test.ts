@@ -1,4 +1,5 @@
 import type { ILoadOptionsFunctions } from 'n8n-workflow';
+import { requestPath } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 
 import { getLeadChannels } from '../../v2/methods/loadOptions';
@@ -35,7 +36,7 @@ describe('PipedriveV2 loadOptions => getLeadChannels', () => {
 		const result = await getLeadChannels.call(mockThis);
 
 		expect(request).toHaveBeenCalledTimes(1);
-		expect(request).toHaveBeenCalledWith('GET', '/leadFields', {});
+		expect(request).toHaveBeenCalledWith('GET', requestPath`/leadFields`, {});
 		expect(result).toEqual(sortedOptions);
 	});
 
@@ -47,8 +48,8 @@ describe('PipedriveV2 loadOptions => getLeadChannels', () => {
 		const result = await getLeadChannels.call(mockThis);
 
 		expect(request).toHaveBeenCalledTimes(2);
-		expect(request).toHaveBeenNthCalledWith(1, 'GET', '/leadFields', {});
-		expect(request).toHaveBeenNthCalledWith(2, 'GET', '/dealFields', {});
+		expect(request).toHaveBeenNthCalledWith(1, 'GET', requestPath`/leadFields`, {});
+		expect(request).toHaveBeenNthCalledWith(2, 'GET', requestPath`/dealFields`, {});
 		expect(result).toEqual(sortedOptions);
 	});
 
@@ -59,7 +60,7 @@ describe('PipedriveV2 loadOptions => getLeadChannels', () => {
 
 		const result = await getLeadChannels.call(mockThis);
 
-		expect(request).toHaveBeenNthCalledWith(2, 'GET', '/dealFields', {});
+		expect(request).toHaveBeenNthCalledWith(2, 'GET', requestPath`/dealFields`, {});
 		expect(result).toEqual(sortedOptions);
 	});
 

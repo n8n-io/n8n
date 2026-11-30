@@ -242,7 +242,7 @@ export async function getLeadLabels(this: ILoadOptionsFunctions): Promise<INodeP
 export async function getLeadChannels(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
-	const channelOptions = async (endpoint: string) => {
+	const channelOptions = async (endpoint: RequestPath) => {
 		const { data } = await pipedriveApiRequestAllItemsOffset.call(this, 'GET', endpoint, {});
 		const channel = (
 			data as Array<{ key: string; options?: Array<{ id: number; label: string }> }>
@@ -252,7 +252,9 @@ export async function getLeadChannels(
 	};
 
 	const options =
-		(await channelOptions('/leadFields')) ?? (await channelOptions('/dealFields')) ?? [];
+		(await channelOptions(requestPath`/leadFields`)) ??
+		(await channelOptions(requestPath`/dealFields`)) ??
+		[];
 
 	return sortOptionParameters(options.map((option) => ({ name: option.label, value: option.id })));
 }
