@@ -1,4 +1,3 @@
-import { mockInstance } from '@n8n/backend-test-utils';
 import { Time } from '@n8n/constants';
 import type { LifecycleEvent } from '@n8n/engine';
 import { UnexpectedError } from '@n8n/errors';
@@ -6,15 +5,18 @@ import type { IWorkflowExecutionDataProcess } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import {
+	type EngineV2RunOutcome,
+	EngineV2RunAwaiter,
+} from '@/modules/engine-v2/engine-v2-run-awaiter.service';
+import type {
 	EngineV2LifecycleSubscriptions,
-	type LifecycleEventListener,
+	LifecycleEventListener,
 } from '@/modules/engine-v2/lifecycle-events/engine-lifecycle-event-subscriptions';
 import {
 	type EngineDataPlaneProxyService,
 	EngineV2UnavailableError,
 } from '@/services/engine-data-plane-proxy.service';
 import type { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
-import { type EngineV2RunOutcome, EngineV2RunService } from '@/services/engine-v2-run.service';
 import type { WorkflowRunner } from '@/workflow-runner';
 
 const data = {
@@ -24,13 +26,13 @@ const data = {
 const options = { timeoutMs: 1_000 };
 const success: EngineV2RunOutcome = { kind: 'finished', status: 'success' };
 
-describe('EngineV2RunService', () => {
+describe('EngineV2RunAwaiter', () => {
 	const runner = mock<WorkflowRunner>();
 	const dispatcher = mock<EngineV2Dispatcher>();
 	const proxy = mock<EngineDataPlaneProxyService>();
-	const subscriptions = mockInstance(EngineV2LifecycleSubscriptions);
+	const subscriptions = mock<EngineV2LifecycleSubscriptions>();
 	const removeListener = vi.fn<() => void>();
-	const runs = new EngineV2RunService(runner, dispatcher, proxy);
+	const runs = new EngineV2RunAwaiter(runner, dispatcher, proxy, subscriptions);
 	let listener: LifecycleEventListener | undefined;
 
 	const listenedId = () => subscriptions.listen.mock.calls[0][0];

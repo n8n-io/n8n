@@ -1,5 +1,5 @@
 import { Time } from '@n8n/constants';
-import { Container, Service } from '@n8n/di';
+import { Service } from '@n8n/di';
 import type { LifecycleEvent } from '@n8n/engine';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -13,6 +13,8 @@ import {
 } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { WorkflowRunner } from '@/workflow-runner';
+
+import { EngineV2LifecycleSubscriptions } from './lifecycle-events/engine-lifecycle-event-subscriptions';
 
 const MAX_TIMEOUT_MS = Time.days.toMilliseconds;
 
@@ -34,16 +36,21 @@ const FINISHED_STATUS: Partial<Record<LifecycleEvent['type'], TerminalExecutionS
 };
 
 /**
- * Starts engine v2 runs for control-plane code that waits for their end.
- * It is not part of {@link EngineV2Dispatcher}, because `WorkflowRunner`
- * depends on the dispatcher.
+ * Runs a workflow on engine v2 and waits for its outcome. Use it in a feature
+ * that needs the result of a run, such as the Assistant.
+ *
+ * It starts the run through `WorkflowRunner`, like every other caller, and the
+ * runner hands it to {@link EngineV2Dispatcher}. The dispatcher returns when the
+ * data plane accepts the run. This service also listens for the lifecycle events
+ * before the start, and resolves when the run ends, times out or aborts.
  */
 @Service()
-export class EngineV2RunService {
+export class EngineV2RunAwaiter {
 	constructor(
 		private readonly runner: WorkflowRunner,
 		private readonly dispatcher: EngineV2Dispatcher,
 		private readonly proxy: EngineDataPlaneProxyService,
+		private readonly subscriptions: EngineV2LifecycleSubscriptions,
 	) {}
 
 	routesToEngineV2(data: IWorkflowExecutionDataProcess): boolean {
@@ -80,19 +87,12 @@ export class EngineV2RunService {
 		}
 		if (!this.proxy.isAvailable()) throw new EngineV2UnavailableError();
 
-		// Lazily imported: the subscriptions belong to the engine-v2 module.
-		const { EngineV2LifecycleSubscriptions } = await import(
-			'@/modules/engine-v2/lifecycle-events/engine-lifecycle-event-subscriptions.js'
-		);
 		const executionId = createExecutionIdV2();
 		const ended = createDeferredPromise<EngineV2RunOutcome>();
-		const removeListener = await Container.get(EngineV2LifecycleSubscriptions).listen(
-			executionId,
-			(event) => {
-				const status = FINISHED_STATUS[event.type];
-				if (status !== undefined) ended.resolve({ kind: 'finished', status });
-			},
-		);
+		const removeListener = await this.subscriptions.listen(executionId, (event) => {
+			const status = FINISHED_STATUS[event.type];
+			if (status !== undefined) ended.resolve({ kind: 'finished', status });
+		});
 		try {
 			const startedId = await this.start(data, executionId);
 			if (startedId !== executionId) {

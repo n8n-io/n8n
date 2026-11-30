@@ -25,7 +25,7 @@ import { createLifecycleEventCodec } from '@/modules/engine-v2/execution-channel
 import { LifecycleEventChannelSender } from '@/modules/engine-v2/execution-channel/lifecycle-event-sender';
 import { Push } from '@/push';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
-import { EngineV2RunService } from '@/services/engine-v2-run.service';
+import { EngineV2RunAwaiter } from '@/modules/engine-v2/engine-v2-run-awaiter.service';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
 import { Telemetry } from '@/telemetry';
 import { WorkflowRunner } from '@/workflow-runner';
@@ -325,7 +325,7 @@ describe('lifecycle events of engine v2 runs', () => {
 describe('waiting for the end of an engine v2 run', () => {
 	const runAndWait = async (pushRef?: string) => {
 		const { data } = await manualRunData(pushRef);
-		return await Container.get(EngineV2RunService).runAndWait(data, { timeoutMs: 5_000 });
+		return await Container.get(EngineV2RunAwaiter).runAndWait(data, { timeoutMs: 5_000 });
 	};
 
 	test.each([
