@@ -35,9 +35,23 @@ const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 export const NO_LIST_FALLBACK =
 	'The list of n8n PRs is not available for this run. Compare the release notes of n8n.';
 
-/** @param {string[]} args */
-const runGit = (args) =>
-	execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
+/**
+ * Returns a function that runs git in `cwd` and returns the trimmed stdout.
+ *
+ * @param {{ cwd?: string, env?: NodeJS.ProcessEnv }} [options]
+ * @returns {(args: string[]) => string}
+ */
+export const createGit =
+	({ cwd, env } = {}) =>
+	(args) =>
+		execFileSync('git', args, {
+			cwd,
+			env,
+			encoding: 'utf8',
+			maxBuffer: 64 * 1024 * 1024,
+		}).trim();
+
+const runGit = createGit();
 
 /**
  * Returns the SHA of the tagged commit that sets the CLI to `version`, or null.

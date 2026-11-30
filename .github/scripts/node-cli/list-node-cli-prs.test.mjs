@@ -1,7 +1,11 @@
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
 	NODE_CLI_DIR,
+	createGit,
 	findReleaseCommit,
 	formatPrList,
 	listNodeCliPrs,
@@ -119,6 +123,87 @@ describe('listNodeCliPrs', () => {
 		assert.throws(
 			() => listNodeCliPrs({ from: '0.1.0', to: '0.58.9', git }),
 			/No release commit for @n8n\/node-cli@0\.1\.0/,
+		);
+	});
+});
+
+describe('listNodeCliPrs with a git repository', () => {
+	/** @type {string} */
+	let repo;
+	/** @type {(args: string[]) => string} */
+	let git;
+	/** @type {string} */
+	let directPushSha;
+
+	// Ignore the git config of the machine, for example commit signing.
+	const env = {
+		...process.env,
+		GIT_CONFIG_GLOBAL: '/dev/null',
+		GIT_CONFIG_NOSYSTEM: '1',
+		GIT_AUTHOR_NAME: 'Test',
+		GIT_AUTHOR_EMAIL: 'test@example.com',
+		GIT_COMMITTER_NAME: 'Test',
+		GIT_COMMITTER_EMAIL: 'test@example.com',
+	};
+
+	/** Writes `files` and commits them with `subject`. */
+	const commit = (subject, files) => {
+		for (const [rel, content] of Object.entries(files)) {
+			const file = path.join(repo, rel);
+			fs.mkdirSync(path.dirname(file), { recursive: true });
+			fs.writeFileSync(file, content);
+		}
+		git(['add', '--all']);
+		git(['commit', '--quiet', '--message', subject]);
+		return git(['rev-parse', 'HEAD']);
+	};
+
+	const packageJson = (version) =>
+		`${JSON.stringify({ name: '@n8n/node-cli', version }, null, '\t')}\n`;
+
+	before(() => {
+		repo = fs.mkdtempSync(path.join(os.tmpdir(), 'list-node-cli-prs-'));
+		git = createGit({ cwd: repo, env });
+		git(['init', '--quiet']);
+
+		commit(':rocket: Release 1.0.0 (#1)', {
+			[`${NODE_CLI_DIR}/package.json`]: packageJson('0.1.0'),
+			[`${NODE_CLI_DIR}/src/a.ts`]: 'a\n',
+		});
+		git(['tag', 'n8n@1.0.0']);
+		commit('feat: Add a template (#10)', { [`${NODE_CLI_DIR}/src/a.ts`]: 'a2\n' });
+		commit('fix: Change another package (#11)', { 'packages/other/x.ts': 'x\n' });
+		directPushSha = commit('chore: Direct push', { [`${NODE_CLI_DIR}/src/b.ts`]: 'b\n' });
+		commit(':rocket: Release 1.0.1 (#12)', {
+			[`${NODE_CLI_DIR}/package.json`]: packageJson('0.1.1'),
+		});
+		git(['tag', 'n8n@1.0.1']);
+	});
+
+	after(() => {
+		fs.rmSync(repo, { recursive: true, force: true });
+	});
+
+	it('should list the CLI commits between the two release tags', () => {
+		assert.equal(
+			listNodeCliPrs({ from: '0.1.0', to: '0.1.1', git }),
+			[
+				'### n8n PRs that changed `@n8n/node-cli` since `0.1.0`',
+				'',
+				`- \`chore: Direct push\` n8n-io/n8n@${directPushSha}`,
+				'- `feat: Add a template` n8n-io/n8n#10',
+			].join('\n'),
+		);
+	});
+
+	it('should return an empty string when both versions are the same', () => {
+		assert.equal(listNodeCliPrs({ from: '0.1.1', to: '0.1.1', git }), '');
+	});
+
+	it('should throw when no tagged commit sets the version', () => {
+		assert.throws(
+			() => listNodeCliPrs({ from: '0.0.9', to: '0.1.1', git }),
+			/No release commit for @n8n\/node-cli@0\.0\.9/,
 		);
 	});
 });
