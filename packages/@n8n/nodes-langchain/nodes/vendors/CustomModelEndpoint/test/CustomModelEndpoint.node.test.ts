@@ -68,10 +68,24 @@ const answer = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 
+/** `output_text` is the SDK's own, set once it has recognised an answer and joined it. */
+const responsesAnswer = (overrides: Record<string, unknown> = {}) => ({
+	id: 'resp_1',
+	object: 'response',
+	status: 'completed',
+	output_text: 'hello',
+	output: [{ type: 'message', content: [{ type: 'output_text', text: 'hello' }] }],
+	usage: { input_tokens: 11, output_tokens: 7 },
+	...overrides,
+});
+
+const RESPONSES = { apiFormat: 'responses', input: 'ask me' };
+
 /** Built rather than written, so the node-param lint rule does not read it as a display name. */
 const BLANK = ' '.repeat(1);
 
 let create: ReturnType<typeof vi.fn>;
+let responsesCreate: ReturnType<typeof vi.fn>;
 
 const contextWith = (params: Params = {}, items = 1) => {
 	const ctx = createMockExecuteFunction<IExecuteFunctions>(
@@ -108,6 +122,7 @@ const run = async (params: Params = {}, items = 1): Promise<INodeExecutionData[]
 	return result[0];
 };
 
+const sentResponsesBody = () => responsesCreate.mock.calls[0][0];
 const sentBody = () => create.mock.calls[0][0];
 const sentOptions = () => create.mock.calls[0][1];
 const transportOptions = (call: number) =>
@@ -121,9 +136,13 @@ describe('CustomModelEndpoint', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		create = vi.fn().mockResolvedValue(answer());
+		responsesCreate = vi.fn().mockResolvedValue(responsesAnswer());
 		// A constructor, not an arrow: the node calls `new OpenAI(...)`
 		MockedOpenAI.mockImplementation(function () {
-			return { chat: { completions: { create } } } as unknown as OpenAI;
+			return {
+				chat: { completions: { create } },
+				responses: { create: responsesCreate },
+			} as unknown as OpenAI;
 		});
 	});
 
@@ -404,6 +423,242 @@ describe('CustomModelEndpoint', () => {
 		});
 	});
 
+	describe('the Responses format', () => {
+		// The Messages field is hidden in this format, so a node saved in it holds none
+		it('sends without the messages of the other format', async () => {
+			await run({ ...RESPONSES, 'messages.message': [] });
+
+			expect(sentResponsesBody()).toMatchObject({ input: 'ask me' });
+		});
+
+		it('calls the Responses route with the instruction and the input', async () => {
+			await run({ ...RESPONSES, instructions: 'be brief' });
+
+			expect(create).not.toHaveBeenCalled();
+			expect(sentResponsesBody()).toMatchObject({ input: 'ask me', instructions: 'be brief' });
+		});
+
+		it('leaves the instruction out when the user wrote none', async () => {
+			await run(RESPONSES);
+
+			expect(sentResponsesBody()).not.toHaveProperty('instructions');
+		});
+
+		it('sends a date in the Input field as a timestamp', async () => {
+			await run({ ...RESPONSES, input: new Date('2026-01-02T03:04:05.000Z') });
+
+			expect(sentResponsesBody()).toMatchObject({ input: '2026-01-02T03:04:05.000Z' });
+		});
+
+		it('refuses to call the gateway with no input', async () => {
+			await expect(run({ ...RESPONSES, input: '   ' })).rejects.toThrow('no input to send');
+			expect(responsesCreate).not.toHaveBeenCalled();
+		});
+
+		it('maps every Responses option to its own field', async () => {
+			await run({
+				...RESPONSES,
+				options: {
+					maxOutputTokens: 256,
+					temperature: 0.4,
+					topP: 0.9,
+					reasoningSummary: 'concise',
+					storeResponse: false,
+					truncation: 'auto',
+					previousResponseId: 'resp_0',
+					metadata: '{ "run": "nightly" }',
+				},
+			});
+
+			expect(sentResponsesBody()).toMatchObject({
+				max_output_tokens: 256,
+				temperature: 0.4,
+				top_p: 0.9,
+				reasoning: { summary: 'concise' },
+				store: false,
+				truncation: 'auto',
+				previous_response_id: 'resp_0',
+				metadata: { run: 'nightly' },
+			});
+		});
+
+		it('treats the -1 Max Output Tokens default as unset', async () => {
+			await run({ ...RESPONSES, options: { maxOutputTokens: -1 } });
+
+			expect(sentResponsesBody().max_output_tokens).toBeUndefined();
+		});
+
+		// The Chat Completions fields are hidden here, so a stale value must not ride along
+		it('sends none of the Chat Completions fields', async () => {
+			await run({
+				...RESPONSES,
+				options: { maxTokens: 50, seed: 1, stop: 'a,b', frequencyPenalty: 1 },
+			});
+
+			const body = sentResponsesBody() as Record<string, unknown>;
+			for (const field of ['max_tokens', 'seed', 'stop', 'frequency_penalty', 'messages']) {
+				expect(body).not.toHaveProperty(field);
+			}
+		});
+
+		it('refuses a metadata value that is not text', async () => {
+			await expect(run({ ...RESPONSES, options: { metadata: '{"n": 1}' } })).rejects.toThrow(
+				'needs text for every value',
+			);
+		});
+
+		// The field the message names is the field the user has to go and fix
+		it('names the Metadata field when its JSON does not parse', async () => {
+			await expect(run({ ...RESPONSES, options: { metadata: '{oops' } })).rejects.toThrow(
+				'The value in the "Metadata" field is not valid JSON',
+			);
+		});
+
+		it('passes the execution cancel signal to the Responses request', async () => {
+			const signal = new AbortController().signal;
+			const ctx = contextWith(RESPONSES);
+			ctx.getExecutionCancelSignal = vi.fn().mockReturnValue(signal);
+
+			await new CustomModelEndpoint().execute.call(ctx);
+
+			expect(responsesCreate.mock.calls[0][1].signal).toBe(signal);
+		});
+
+		it('treats a blank Metadata field as unset, as Extra Body does', async () => {
+			await run({ ...RESPONSES, options: { metadata: '  \n ' } });
+
+			expect(sentResponsesBody()).not.toHaveProperty('metadata');
+		});
+
+		it('returns the text the SDK joined, the status and the raw response', async () => {
+			const [item] = await run(RESPONSES);
+
+			expect(item.json).toMatchObject({ text: 'hello', status: 'completed' });
+			expect(item.json.response).toMatchObject({ id: 'resp_1' });
+			expect(item.json).not.toHaveProperty('refusal');
+		});
+
+		it('returns the calls the model made, which ride beside the message', async () => {
+			const custom = { type: 'custom_tool_call', call_id: 'c1', name: 'exec', input: 'ls' };
+			const fn = { type: 'function_call', call_id: 'c2', name: 'lookup', arguments: '{}' };
+			responsesCreate.mockResolvedValue(responsesAnswer({ output: [custom, fn] }));
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json.toolCalls).toEqual([custom, fn]);
+		});
+
+		it('carries a refusal beside the text rather than as an empty answer', async () => {
+			responsesCreate.mockResolvedValue(
+				responsesAnswer({
+					output_text: '',
+					output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'I cannot help' }] }],
+				}),
+			);
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json).toMatchObject({ text: '', refusal: 'I cannot help' });
+		});
+
+		// Responses counts input and output where Chat Completions counts prompt and completion
+		it('reports token usage from the Responses counts', async () => {
+			await run(RESPONSES);
+
+			expect(accumulateTokenUsage).toHaveBeenCalledWith(expect.anything(), 11, 7);
+		});
+
+		it.each([
+			['a bare string', 'upstream is down', 'upstream is down'],
+			['an empty reason', { code: 'server_error', message: '' }, 'did not finish the answer'],
+			['no error object, only the status', undefined, 'did not finish the answer'],
+		])('fails the item on a stated failure given as %s', async (_case, error, expected) => {
+			responsesCreate.mockResolvedValue(responsesAnswer({ status: 'failed', error }));
+
+			await expect(run(RESPONSES)).rejects.toThrow(expected);
+		});
+
+		// Truncation still returns the text the model did write
+		it('passes an incomplete answer on with the text it carries', async () => {
+			responsesCreate.mockResolvedValue(
+				responsesAnswer({ status: 'incomplete', output_text: 'half' }),
+			);
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json).toMatchObject({ text: 'half', status: 'incomplete' });
+		});
+
+		it('keeps a credential the gateway echoed out of the failure it reports', async () => {
+			const key = 'sk-proj-A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6';
+			responsesCreate.mockResolvedValue(
+				responsesAnswer({
+					status: `failed: ${key}`,
+					error: { message: `Incorrect API key provided: ${key}` },
+				}),
+			);
+
+			const failure = await run(RESPONSES).catch((error: NodeOperationError) => error);
+
+			expect(
+				`${(failure as Error).message} ${(failure as NodeOperationError).description}`,
+			).not.toContain(key);
+		});
+
+		it('merges Extra Body into the Responses request', async () => {
+			await run({ ...RESPONSES, extraBody: '{"tools":[]}' });
+
+			expect(sentResponsesBody()).toMatchObject({ tools: [] });
+		});
+
+		it.each([['a list of objects', [{ role: 'user' }], 'The "Input" field needs text']])(
+			'refuses %s in Input',
+			async (_case, input, expected) => {
+				await expect(run({ ...RESPONSES, input })).rejects.toThrow(expected);
+			},
+		);
+
+		it('sends a list of strings and a date as text', async () => {
+			await run({ ...RESPONSES, input: ['one', 'two'] });
+
+			expect(sentResponsesBody().input).toBe('one,two');
+		});
+
+		it('sends prompt text that mentions [object Object]', async () => {
+			await run({ ...RESPONSES, input: 'my console prints [object Object]' });
+
+			expect(sentResponsesBody().input).toContain('[object Object]');
+		});
+	});
+
+	// Every node saved before the field existed has no apiFormat at all
+	it('calls Chat Completions when the format is not set', async () => {
+		await run({ messages: { message: [{ role: 'user', content: 'hi' }] } });
+
+		expect(create).toHaveBeenCalled();
+		expect(responsesCreate).not.toHaveBeenCalled();
+	});
+
+	// Both routes read the same gateway, so both take a 200 that carries an error
+	it.each([
+		['a bare string', 'model not found', 'model not found'],
+		['a message that is not text', { message: { detail: 'quota' } }, 'did not finish the answer'],
+	])('fails a Chat Completions item on a 200 error given as %s', async (_case, error, expected) => {
+		create.mockResolvedValue({ error });
+
+		await expect(run()).rejects.toThrow(expected);
+	});
+
+	it('carries a Chat Completions refusal beside the text', async () => {
+		create.mockResolvedValue(
+			answer({ choices: [{ message: { content: '', refusal: 'no' }, finish_reason: 'stop' }] }),
+		);
+
+		const [item] = await run();
+
+		expect(item.json).toMatchObject({ text: '', refusal: 'no' });
+	});
+
 	it('runs on an OpenAI credential as well as its own', async () => {
 		const ctx = contextWith({});
 		ctx.getNode = vi.fn().mockReturnValue({
@@ -423,6 +678,7 @@ describe('CustomModelEndpoint', () => {
 const GATEWAY = 'https://gateway.example.com/v1';
 const TOKEN_URL = 'https://gateway.example.com/oauth2/token';
 const CHAT_URL = `${GATEWAY}/chat/completions`;
+const RESPONSES_URL = `${GATEWAY}/responses`;
 
 /**
  * Everything above mocks the transport away. This block runs the real one against a
@@ -473,6 +729,91 @@ describe('CustomModelEndpoint, through the real transport', () => {
 
 		return ctx;
 	};
+
+	/** The same signed-in context, pointed at the Responses route. */
+	const respondingWithOAuth2 = (items: number) => {
+		const ctx = contextSignedInWithOAuth2(items);
+		const chatCompletions = vi.mocked(ctx.getNodeParameter).getMockImplementation() as (
+			name: string,
+			itemIndex: number,
+			fallback: unknown,
+		) => unknown;
+		ctx.getNodeParameter = vi
+			.fn()
+			.mockImplementation((name: string, itemIndex: number, fallback: unknown) => {
+				if (name === 'apiFormat') return 'responses';
+				if (name === 'input') return 'ask me';
+				return chatCompletions(name, itemIndex, fallback);
+			});
+
+		return ctx;
+	};
+
+	const servingResponses =
+		(body: unknown, status = 200, contentType?: string) =>
+		(url: string) =>
+			url === TOKEN_URL
+				? new Response(JSON.stringify({ access_token: 'token', expires_in: 3600 }), {
+						status: 200,
+						headers: { 'content-type': 'application/json' },
+					})
+				: new Response(typeof body === 'string' ? body : JSON.stringify(body), {
+						status,
+						headers: {
+							'content-type':
+								contentType ?? (typeof body === 'string' ? 'text/html' : 'application/json'),
+						},
+					});
+
+	// Everything above drives a mocked SDK, which skips the pass the client makes over an
+	// answer. These go through the real client, where the reading actually happens.
+	it('posts the Responses body, with the login and the headers of the item', async () => {
+		gateway.reply = servingResponses({
+			object: 'response',
+			status: 'completed',
+			output: [{ type: 'message', content: [{ type: 'output_text', text: 'hello' }] }],
+		});
+
+		const items = await new CustomModelEndpoint().execute.call(respondingWithOAuth2(1));
+
+		const [call] = gateway.calls.filter((entry) => entry.url === RESPONSES_URL);
+		expect(call).toBeDefined();
+		expect(call.headers.get('authorization')).toBe('Bearer token');
+		expect(call.headers.get('x-item-0')).toBe('set');
+		expect(items[0][0].json).toMatchObject({ text: 'hello', status: 'completed' });
+	});
+
+	// Measured against the SDK: each of these either throws while it joins the text, or
+	// resolves to something with no `output_text`, which is the mark of a real answer
+	it.each([
+		['an HTML page', '<html>nope</html>'],
+		['an empty object', {}],
+		['a bare array', []],
+		['a response with no output', { object: 'response', status: 'completed' }],
+		[
+			'a message with no content',
+			{ object: 'response', output: [{ type: 'message', content: null }] },
+		],
+	])('refuses a 200 carrying %s', async (_case, body) => {
+		gateway.reply = servingResponses(body);
+
+		const failure = await new CustomModelEndpoint().execute
+			.call(respondingWithOAuth2(1))
+			.catch((error: Error) => error);
+
+		expect((failure as Error).message).toContain('did not answer with a response');
+	});
+
+	// The table above resolves to something; an empty JSON body throws inside the client
+	it('refuses a 200 carrying nothing at all', async () => {
+		gateway.reply = servingResponses('', 200, 'application/json');
+
+		const failure = await new CustomModelEndpoint().execute
+			.call(respondingWithOAuth2(1))
+			.catch((error: Error) => error);
+
+		expect((failure as Error).message).toContain('did not answer with a response');
+	});
 
 	it.each([2, 5])('signs in one time for a run of %i items', async (items) => {
 		gateway.reply = (url) =>

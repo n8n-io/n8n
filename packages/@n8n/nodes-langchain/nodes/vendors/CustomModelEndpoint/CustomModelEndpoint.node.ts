@@ -1,6 +1,11 @@
+import { redactSecrets } from '@n8n/ai-utilities';
 import { isRecord } from '@n8n/utils/is-record';
 import { OpenAI } from 'openai';
 import type { ChatCompletion, ChatCompletionCreateParamsNonStreaming } from 'openai/resources';
+import type {
+	Response as OpenAiResponse,
+	ResponseCreateParamsNonStreaming,
+} from 'openai/resources/responses/responses';
 import {
 	accumulateTokenUsage,
 	NodeConnectionTypes,
@@ -12,13 +17,17 @@ import {
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 
-import { actionNodeOptions, messagesField } from './descriptions';
+import { actionNodeOptions, inputField, instructionsField, messagesField } from './descriptions';
 import { parseExtraBody } from '../../llms/shared/extra-body';
 
 import { n8nContextHeaders } from '@utils/custom-model-endpoint/context-headers';
 import {
+	apiFormatField,
+	CHAT_COMPLETIONS_FORMAT,
 	modelField,
 	requestHeaderFields,
+	responsesFormatNotice,
+	RESPONSES_FORMAT,
 	SEARCH_ALIASES,
 } from '@utils/custom-model-endpoint/descriptions';
 import {
@@ -34,6 +43,12 @@ import { searchModels } from '@utils/custom-model-endpoint/models';
 interface Options {
 	maxTokens?: number;
 	maxCompletionTokens?: number;
+	maxOutputTokens?: number;
+	reasoningSummary?: 'auto' | 'concise' | 'detailed';
+	storeResponse?: boolean;
+	truncation?: 'auto' | 'disabled';
+	previousResponseId?: string;
+	metadata?: unknown;
 	frequencyPenalty?: number;
 	presencePenalty?: number;
 	temperature?: number;
@@ -61,12 +76,152 @@ function limitOrUnset(value: number | undefined): number | undefined {
 const asTokenCount = (value: unknown): number | undefined =>
 	typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
-function reportTokenUsage(ctx: IExecuteFunctions, usage: ChatCompletion['usage']): void {
-	const inputTokens = asTokenCount(usage?.prompt_tokens);
-	const outputTokens = asTokenCount(usage?.completion_tokens);
+function reportTokenUsage(
+	ctx: IExecuteFunctions,
+	usage: ChatCompletion['usage'] | OpenAiResponse['usage'],
+): void {
+	const counts: Record<string, unknown> = isRecord(usage) ? usage : {};
+	const inputTokens = asTokenCount(counts.prompt_tokens ?? counts.input_tokens);
+	const outputTokens = asTokenCount(counts.completion_tokens ?? counts.output_tokens);
 	if (inputTokens === undefined && outputTokens === undefined) return;
 
 	accumulateTokenUsage(ctx, inputTokens ?? 0, outputTokens ?? 0);
+}
+
+/**
+ * Both routes answer 200 with an `error` when the gateway in front of them could not
+ * finish, and Responses can state it in the status alone. Either way it is not an answer.
+ */
+function failOnStatedFailure(ctx: IExecuteFunctions, itemIndex: number, answer: unknown): void {
+	if (!isRecord(answer)) return;
+	if (!answer.error && answer.status !== 'failed') return;
+
+	const status = redactSecrets(String(answer.status ?? 'failed'));
+	throw new NodeOperationError(
+		ctx.getNode(),
+		statedReason(answer.error) ?? 'The gateway did not finish the answer',
+		{ itemIndex, description: `The gateway answered with status "${status}".` },
+	);
+}
+
+/**
+ * A gateway that serves something other than `/responses` answers 200 with whatever its
+ * front end has: an HTML page, an empty body, a bare array. Measured against the SDK,
+ * each of those either throws while it joins the answer text or resolves to an object
+ * that is not an answer, and `output_text` is the mark it leaves when it recognised one.
+ */
+async function respond(
+	ctx: IExecuteFunctions,
+	itemIndex: number,
+	send: () => Promise<OpenAiResponse>,
+): Promise<OpenAiResponse> {
+	const notAnAnswer = () =>
+		new NodeOperationError(ctx.getNode(), 'The gateway did not answer with a response', {
+			itemIndex,
+			description: 'Check that the Base URL of the credential serves /responses.',
+		});
+
+	let answer: OpenAiResponse;
+	try {
+		answer = await send();
+	} catch (error) {
+		if (error instanceof TypeError || error instanceof SyntaxError) throw notAnAnswer();
+		throw error;
+	}
+
+	if (typeof answer?.output_text !== 'string') throw notAnAnswer();
+
+	return answer;
+}
+
+/**
+ * A gateway is free to state a failure as text, or to leave the reason out. The reason
+ * comes off a 200, which the transport filters for known credential values only, so the
+ * heuristic runs here rather than let a key the gateway echoed reach the user.
+ */
+function statedReason(error: unknown): string | undefined {
+	const stated = typeof error === 'string' ? error : isRecord(error) ? error.message : undefined;
+
+	return typeof stated === 'string' && stated.trim() ? redactSecrets(stated.trim()) : undefined;
+}
+
+/** A `json` field holds the text the user typed unless the whole value is an expression. */
+function hasJsonValue(value: unknown): boolean {
+	return typeof value === 'string' ? value.trim() !== '' : Boolean(value);
+}
+
+/** The endpoint stores metadata as text, so a number is refused here, not by the gateway. */
+function asMetadata(
+	ctx: IExecuteFunctions,
+	value: unknown,
+	itemIndex: number,
+): Record<string, string> {
+	const isText = (pair: [string, unknown]): pair is [string, string] => typeof pair[1] === 'string';
+
+	const entries = Object.entries(parseExtraBody(ctx, value, itemIndex, 'Metadata'));
+	const wrong = entries.find((pair) => !isText(pair));
+	if (wrong) {
+		throw new NodeOperationError(ctx.getNode(), 'The "Metadata" field needs text for every value', {
+			itemIndex,
+			description: `"${wrong[0]}" is not text. The endpoint stores metadata as strings.`,
+		});
+	}
+
+	return Object.fromEntries(entries.filter(isText));
+}
+
+function textFor(ctx: IExecuteFunctions, itemIndex: number, name: string, label: string): string {
+	const value = ctx.getNodeParameter(name, itemIndex, '');
+	if (value === undefined || value === null) return '';
+	if (typeof value !== 'object') return String(value).trim();
+	if (value instanceof Date) return value.toISOString();
+
+	// An object is worth sending only when it renders itself. A Luxon DateTime does, and so
+	// does a list of strings; a plain object and a list of them come out as "[object ...]",
+	// which would reach the gateway as a placeholder and bill for nothing.
+	const text = String(value);
+	if (text.includes('[object ')) {
+		throw new NodeOperationError(ctx.getNode(), `The "${label}" field needs text`, {
+			itemIndex,
+			description: 'The value in this field is an object. Send text instead.',
+		});
+	}
+
+	return text.trim();
+}
+
+function responsesBodyFor(
+	ctx: IExecuteFunctions,
+	itemIndex: number,
+	model: string,
+	options: Options,
+): ResponseCreateParamsNonStreaming {
+	const input = textFor(ctx, itemIndex, 'input', 'Input');
+	if (!input) {
+		throw new NodeOperationError(ctx.getNode(), 'This node has no input to send', {
+			itemIndex,
+			description: 'Fill in the Input field.',
+		});
+	}
+
+	const instructions = textFor(ctx, itemIndex, 'instructions', 'Instructions');
+	const metadata = hasJsonValue(options.metadata)
+		? asMetadata(ctx, options.metadata, itemIndex)
+		: undefined;
+
+	return {
+		model,
+		input,
+		...(instructions ? { instructions } : {}),
+		max_output_tokens: limitOrUnset(options.maxOutputTokens),
+		temperature: options.temperature,
+		top_p: options.topP,
+		...(options.reasoningSummary ? { reasoning: { summary: options.reasoningSummary } } : {}),
+		...(options.storeResponse === undefined ? {} : { store: options.storeResponse }),
+		...(options.truncation ? { truncation: options.truncation } : {}),
+		...(options.previousResponseId ? { previous_response_id: options.previousResponseId } : {}),
+		...(metadata ? { metadata } : {}),
+	};
 }
 
 function messagesFor(
@@ -170,7 +325,11 @@ export class CustomModelEndpoint implements INodeType {
 				displayOptions: { show: { authentication: [OPENAI_CREDENTIAL] } },
 			},
 			modelField,
+			apiFormatField,
+			responsesFormatNotice,
 			messagesField,
+			instructionsField,
+			inputField,
 			...requestHeaderFields,
 			actionNodeOptions,
 		],
@@ -241,25 +400,14 @@ export class CustomModelEndpoint implements INodeType {
 				const extraBody: unknown = this.getNodeParameter('extraBody', itemIndex, '');
 				const headerRows = this.getNodeParameter('headers.header', itemIndex, []) as IDataObject[];
 
-				const hasExtraBody =
-					typeof extraBody === 'string' ? extraBody.trim() !== '' : Boolean(extraBody);
-
-				const body: ChatCompletionCreateParamsNonStreaming = {
-					model,
-					messages: messagesFor(this, itemIndex),
-					max_tokens: limitOrUnset(options.maxTokens),
-					max_completion_tokens: limitOrUnset(options.maxCompletionTokens),
-					frequency_penalty: options.frequencyPenalty,
-					presence_penalty: options.presencePenalty,
-					temperature: options.temperature,
-					top_p: options.topP,
-					seed: options.seed,
-					stop: options.stop ? options.stop.split(',').map((entry) => entry.trim()) : undefined,
-					...(hasExtraBody ? parseExtraBody(this, extraBody, itemIndex) : {}),
-				};
+				const hasExtraBody = hasJsonValue(extraBody);
+				const usesResponses =
+					this.getNodeParameter('apiFormat', itemIndex, CHAT_COMPLETIONS_FORMAT) ===
+					RESPONSES_FORMAT;
+				const extra = hasExtraBody ? parseExtraBody(this, extraBody, itemIndex) : {};
 
 				// `stream` makes the SDK return a Stream, so there is no body for the node to read
-				if ('stream' in body && body.stream) {
+				if (extra.stream) {
 					throw new NodeOperationError(this.getNode(), 'This node cannot stream the answer', {
 						itemIndex,
 						description:
@@ -282,19 +430,69 @@ export class CustomModelEndpoint implements INodeType {
 					options.timeout,
 				);
 
-				const response = await client.chat.completions.create(body, {
-					signal: this.getExecutionCancelSignal(),
-				});
+				const signal = this.getExecutionCancelSignal();
+
+				if (usesResponses) {
+					const body = { ...responsesBodyFor(this, itemIndex, model, options), ...extra };
+					const response = await respond(
+						this,
+						itemIndex,
+						async () => await client.responses.create(body, { signal }),
+					);
+
+					reportTokenUsage(this, response.usage);
+					failOnStatedFailure(this, itemIndex, response);
+
+					// The SDK joins the text for us and the calls ride as output items of their own
+					const toolCalls = (response.output ?? []).filter(
+						(item) => item.type === 'function_call' || item.type === 'custom_tool_call',
+					);
+					const refusal = (response.output ?? [])
+						.flatMap((item) => (item.type === 'message' ? (item.content ?? []) : []))
+						.flatMap((part) => (part.type === 'refusal' ? [part.refusal] : []))
+						.join('');
+
+					returnData.push({
+						json: {
+							text: response.output_text,
+							status: response.status ?? null,
+							...(refusal ? { refusal } : {}),
+							...(toolCalls.length ? { toolCalls } : {}),
+							response: response as unknown as IDataObject,
+						},
+						pairedItem: { item: itemIndex },
+					});
+					continue;
+				}
+
+				const body: ChatCompletionCreateParamsNonStreaming = {
+					model,
+					messages: messagesFor(this, itemIndex),
+					max_tokens: limitOrUnset(options.maxTokens),
+					max_completion_tokens: limitOrUnset(options.maxCompletionTokens),
+					frequency_penalty: options.frequencyPenalty,
+					presence_penalty: options.presencePenalty,
+					temperature: options.temperature,
+					top_p: options.topP,
+					seed: options.seed,
+					stop: options.stop ? options.stop.split(',').map((entry) => entry.trim()) : undefined,
+					...extra,
+				};
+
+				const response = await client.chat.completions.create(body, { signal });
 
 				reportTokenUsage(this, response.usage);
+				failOnStatedFailure(this, itemIndex, response);
 
 				const choice = response.choices?.[0];
 				const toolCalls = choice?.message?.tool_calls;
+				const refusal = choice?.message?.refusal;
 
 				returnData.push({
 					json: {
 						text: choice?.message?.content ?? '',
 						finishReason: choice?.finish_reason ?? null,
+						...(refusal ? { refusal } : {}),
 						...(toolCalls?.length ? { toolCalls } : {}),
 						response: response as unknown as IDataObject,
 					},
