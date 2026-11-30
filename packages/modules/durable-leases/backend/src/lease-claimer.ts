@@ -109,10 +109,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 			rows = await leases.findHeldBySession(kind, sessionId, {});
 		} catch (error) {
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
+			// Failed reads cannot show a revoke, so past the threshold the holder gives up every lease before another instance may claim one.
 			if (clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs())
 				this.abortAllLost();
 			return;
 		}
+		// A read proves the state only as of its start.
 		this.lastSuccessfulCheckStartMs = readStartedMs;
 		const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 		for (const lease of this.heldLeasesByKey.values()) {
@@ -123,6 +125,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		}
 	}
 
+	/** Time since the start of the last successful read after which a held lease can no longer be trusted. */
 	private failSafeMs(): number {
 		const { handoverSeconds, renewSeconds, marginSeconds } = this.deps.config;
 		return (handoverSeconds - (renewSeconds * (1 + BEAT_JITTER) + marginSeconds)) * 1000;
