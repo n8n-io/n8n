@@ -1266,22 +1266,21 @@ onBeforeUnmount(() => {
 						</N8nTooltip>
 					</ElCol>
 					<ElCol :span="14" class="ignore-key-press-canvas">
-						<div data-test-id="workflow-settings-engine-type-select">
-							<N8nSelect2
-								size="medium"
-								:model-value="engineType"
-								:items="engineTypeItems"
-								:disabled="isWorkflowSettingsReadOnly"
-								@update:model-value="onEngineTypeChange"
-							>
-								<template #item-label="{ item }">
-									<div class="list-option">
-										<div class="option-headline">{{ item.label }}</div>
-										<div class="option-description">{{ engineTypeDescription(item.value) }}</div>
-									</div>
-								</template>
-							</N8nSelect2>
-						</div>
+						<N8nSelect2
+							size="medium"
+							:model-value="engineType"
+							:items="engineTypeItems"
+							:disabled="isWorkflowSettingsReadOnly"
+							data-test-id="workflow-settings-engine-type-select"
+							@update:model-value="onEngineTypeChange"
+						>
+							<template #item-label="{ item }">
+								<div class="list-option">
+									<div class="option-headline">{{ item.label }}</div>
+									<div class="option-description">{{ engineTypeDescription(item.value) }}</div>
+								</div>
+							</template>
+						</N8nSelect2>
 					</ElCol>
 				</ElRow>
 				<ElRow v-if="isExecutionLogicSettingVisible">
@@ -1289,26 +1288,25 @@ onBeforeUnmount(() => {
 						{{ i18n.baseText('workflowSettings.executionLogic') }}
 					</ElCol>
 					<ElCol :span="14" class="ignore-key-press-canvas">
-						<div data-test-id="workflow-settings-execution-order">
-							<N8nSelect2
-								size="medium"
-								:model-value="executionLogic"
-								:items="executionLogicItems"
-								:placeholder="i18n.baseText('workflowSettings.executionLogic.placeholder')"
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								@update:model-value="onExecutionLogicSelect"
-							>
-								<template #item-label="{ item }">
-									<div class="list-option">
-										<div class="option-headline">{{ item.label }}</div>
-										<div
-											v-n8n-html="executionLogicDescription(item.value)"
-											class="option-description"
-										></div>
-									</div>
-								</template>
-							</N8nSelect2>
-						</div>
+						<N8nSelect2
+							size="medium"
+							:model-value="executionLogic"
+							:items="executionLogicItems"
+							:placeholder="i18n.baseText('workflowSettings.executionLogic.placeholder')"
+							:disabled="readOnlyEnv || !workflowPermissions.update"
+							data-test-id="workflow-settings-execution-order"
+							@update:model-value="onExecutionLogicSelect"
+						>
+							<template #item-label="{ item }">
+								<div class="list-option">
+									<div class="option-headline">{{ item.label }}</div>
+									<div
+										v-n8n-html="executionLogicDescription(item.value)"
+										class="option-description"
+									></div>
+								</div>
+							</template>
+						</N8nSelect2>
 					</ElCol>
 				</ElRow>
 
@@ -1425,20 +1423,19 @@ onBeforeUnmount(() => {
 						</ElCol>
 
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<div data-test-id="workflow-caller-policy-select">
-								<N8nSelect2
-									size="medium"
-									:model-value="workflowSettings.callerPolicy"
-									:items="callerPolicyItems"
-									:disabled="
-										readOnlyEnv ||
-										!workflowPermissions.update ||
-										nodeTypesStore.isNodeTypeUnavailable(EXECUTE_WORKFLOW_NODE_TYPE)
-									"
-									:placeholder="i18n.baseText('workflowSettings.selectOption')"
-									@update:model-value="onCallerPolicyChange"
-								/>
-							</div>
+							<N8nSelect2
+								size="medium"
+								:model-value="workflowSettings.callerPolicy"
+								:items="callerPolicyItems"
+								:disabled="
+									readOnlyEnv ||
+									!workflowPermissions.update ||
+									nodeTypesStore.isNodeTypeUnavailable(EXECUTE_WORKFLOW_NODE_TYPE)
+								"
+								:placeholder="i18n.baseText('workflowSettings.selectOption')"
+								data-test-id="workflow-caller-policy-select"
+								@update:model-value="onCallerPolicyChange"
+							/>
 						</ElCol>
 					</ElRow>
 					<ElRow v-if="workflowSettings.callerPolicy === 'workflowsFromAList'">
@@ -1506,16 +1503,15 @@ onBeforeUnmount(() => {
 						</N8nTooltip>
 					</ElCol>
 					<ElCol :span="14" class="ignore-key-press-canvas">
-						<div data-test-id="workflow-settings-save-failed-executions">
-							<N8nSelect2
-								size="medium"
-								:model-value="workflowSettings.saveDataErrorExecution"
-								:items="saveDataErrorItems"
-								:placeholder="i18n.baseText('workflowSettings.selectOption')"
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								@update:model-value="onSaveDataErrorChange"
-							/>
-						</div>
+						<N8nSelect2
+							size="medium"
+							:model-value="workflowSettings.saveDataErrorExecution"
+							:items="saveDataErrorItems"
+							:placeholder="i18n.baseText('workflowSettings.selectOption')"
+							:disabled="readOnlyEnv || !workflowPermissions.update"
+							data-test-id="workflow-settings-save-failed-executions"
+							@update:model-value="onSaveDataErrorChange"
+						/>
 					</ElCol>
 				</ElRow>
 				<ElRow>
@@ -1529,16 +1525,15 @@ onBeforeUnmount(() => {
 						</N8nTooltip>
 					</ElCol>
 					<ElCol :span="14" class="ignore-key-press-canvas">
-						<div data-test-id="workflow-settings-save-success-executions">
-							<N8nSelect2
-								size="medium"
-								:model-value="workflowSettings.saveDataSuccessExecution"
-								:items="saveDataSuccessItems"
-								:placeholder="i18n.baseText('workflowSettings.selectOption')"
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								@update:model-value="onSaveDataSuccessChange"
-							/>
-						</div>
+						<N8nSelect2
+							size="medium"
+							:model-value="workflowSettings.saveDataSuccessExecution"
+							:items="saveDataSuccessItems"
+							:placeholder="i18n.baseText('workflowSettings.selectOption')"
+							:disabled="readOnlyEnv || !workflowPermissions.update"
+							data-test-id="workflow-settings-save-success-executions"
+							@update:model-value="onSaveDataSuccessChange"
+						/>
 					</ElCol>
 				</ElRow>
 				<ElRow>
@@ -1552,16 +1547,15 @@ onBeforeUnmount(() => {
 						</N8nTooltip>
 					</ElCol>
 					<ElCol :span="14" class="ignore-key-press-canvas">
-						<div data-test-id="workflow-settings-save-manual-executions">
-							<N8nSelect2
-								size="medium"
-								:model-value="booleanChoiceValue(workflowSettings.saveManualExecutions)"
-								:items="saveManualItems"
-								:placeholder="i18n.baseText('workflowSettings.selectOption')"
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								@update:model-value="onSaveManualExecutionsChange"
-							/>
-						</div>
+						<N8nSelect2
+							size="medium"
+							:model-value="booleanChoiceValue(workflowSettings.saveManualExecutions)"
+							:items="saveManualItems"
+							:placeholder="i18n.baseText('workflowSettings.selectOption')"
+							:disabled="readOnlyEnv || !workflowPermissions.update"
+							data-test-id="workflow-settings-save-manual-executions"
+							@update:model-value="onSaveManualExecutionsChange"
+						/>
 					</ElCol>
 				</ElRow>
 				<ElRow>
@@ -1575,16 +1569,15 @@ onBeforeUnmount(() => {
 						</N8nTooltip>
 					</ElCol>
 					<ElCol :span="14" class="ignore-key-press-canvas">
-						<div data-test-id="workflow-settings-save-execution-progress">
-							<N8nSelect2
-								size="medium"
-								:model-value="booleanChoiceValue(workflowSettings.saveExecutionProgress)"
-								:items="saveProgressItems"
-								:placeholder="i18n.baseText('workflowSettings.selectOption')"
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								@update:model-value="onSaveExecutionProgressChange"
-							/>
-						</div>
+						<N8nSelect2
+							size="medium"
+							:model-value="booleanChoiceValue(workflowSettings.saveExecutionProgress)"
+							:items="saveProgressItems"
+							:placeholder="i18n.baseText('workflowSettings.selectOption')"
+							:disabled="readOnlyEnv || !workflowPermissions.update"
+							data-test-id="workflow-settings-save-execution-progress"
+							@update:model-value="onSaveExecutionProgressChange"
+						/>
 					</ElCol>
 				</ElRow>
 				<template v-if="isRedactionSettingVisible">
@@ -1660,21 +1653,20 @@ onBeforeUnmount(() => {
 										></span
 									>
 								</template>
-								<div data-test-id="workflow-settings-redact-production-select">
-									<N8nSelect2
-										size="medium"
-										:model-value="redactProductionData"
-										:items="redactionItems"
-										:disabled="
-											!isDataRedactionLicensed ||
-											readOnlyEnv ||
-											isProductionRedactionLocked ||
-											workflowHasDynamicCredentials
-										"
-										:placeholder="i18n.baseText('workflowSettings.selectOption')"
-										@update:model-value="onRedactProductionDataChange"
-									/>
-								</div>
+								<N8nSelect2
+									size="medium"
+									:model-value="redactProductionData"
+									:items="redactionItems"
+									:disabled="
+										!isDataRedactionLicensed ||
+										readOnlyEnv ||
+										isProductionRedactionLocked ||
+										workflowHasDynamicCredentials
+									"
+									:placeholder="i18n.baseText('workflowSettings.selectOption')"
+									data-test-id="workflow-settings-redact-production-select"
+									@update:model-value="onRedactProductionDataChange"
+								/>
 							</N8nTooltip>
 						</ElCol>
 					</ElRow>
@@ -1766,21 +1758,20 @@ onBeforeUnmount(() => {
 										i18n.baseText('workflowSettings.redactManualData.requiresProductionHint')
 									}}</span>
 								</template>
-								<div data-test-id="workflow-settings-redact-manual-select">
-									<N8nSelect2
-										size="medium"
-										:model-value="redactManualData"
-										:items="redactionItems"
-										:disabled="
-											!isDataRedactionLicensed ||
-											readOnlyEnv ||
-											isManualRedactionLocked ||
-											isManualRedactionDisabledByProduction
-										"
-										:placeholder="i18n.baseText('workflowSettings.selectOption')"
-										@update:model-value="onRedactManualDataChange"
-									/>
-								</div>
+								<N8nSelect2
+									size="medium"
+									:model-value="redactManualData"
+									:items="redactionItems"
+									:disabled="
+										!isDataRedactionLicensed ||
+										readOnlyEnv ||
+										isManualRedactionLocked ||
+										isManualRedactionDisabledByProduction
+									"
+									:placeholder="i18n.baseText('workflowSettings.selectOption')"
+									data-test-id="workflow-settings-redact-manual-select"
+									@update:model-value="onRedactManualDataChange"
+								/>
 							</N8nTooltip>
 						</ElCol>
 					</ElRow>
@@ -1964,15 +1955,14 @@ onBeforeUnmount(() => {
 					</ElCol>
 					<ElCol :span="14">
 						<div class="ignore-key-press-canvas">
-							<div data-test-id="workflow-settings-time-saved-mode">
-								<N8nSelect2
-									size="medium"
-									:model-value="workflowSettings.timeSavedMode"
-									:items="timeSavedModeOptions"
-									:disabled="readOnlyEnv || !workflowPermissions.update"
-									@update:model-value="onTimeSavedModeChange"
-								/>
-							</div>
+							<N8nSelect2
+								size="medium"
+								:model-value="workflowSettings.timeSavedMode"
+								:items="timeSavedModeOptions"
+								:disabled="readOnlyEnv || !workflowPermissions.update"
+								data-test-id="workflow-settings-time-saved-mode"
+								@update:model-value="onTimeSavedModeChange"
+							/>
 						</div>
 					</ElCol>
 				</ElRow>

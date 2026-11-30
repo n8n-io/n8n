@@ -15,13 +15,22 @@ import { useRBACStore } from '@n8n/stores/rbac.store';
 import WorkflowSettingsVue from '@/features/workflows/components/WorkflowSettings/WorkflowSettings.vue';
 
 function expectFieldDisabled(field: HTMLElement, disabled = true) {
-	if (field.getAttribute('data-test-id') === 'select-trigger') {
+	// Reka renders the select trigger as a div. It marks the disabled state with
+	// `data-disabled`, and the workflow test id replaces `select-trigger` on that div.
+	const isRekaTrigger =
+		field.getAttribute('role') === 'combobox' && !(field instanceof HTMLInputElement);
+	if (isRekaTrigger) {
 		if (disabled) expect(field).toHaveAttribute('data-disabled');
 		else expect(field).not.toHaveAttribute('data-disabled');
 		return;
 	}
 	if (disabled) expect(field).toBeDisabled();
 	else expect(field).not.toBeDisabled();
+}
+
+function comboboxOf(root: HTMLElement) {
+	if (root.getAttribute('role') === 'combobox') return root;
+	return within(root).getByRole('combobox');
 }
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
@@ -347,7 +356,7 @@ describe('WorkflowSettingsVue', () => {
 		const { getByTestId, queryByTestId } = createComponent({ pinia });
 		await flushPromises();
 
-		expectFieldDisabled(within(getByTestId('workflow-caller-policy-select')).getByRole('combobox'));
+		expectFieldDisabled(comboboxOf(getByTestId('workflow-caller-policy-select')));
 		expect(queryByTestId('workflow-caller-policy-workflow-ids')).not.toBeInTheDocument();
 	});
 
@@ -918,9 +927,7 @@ describe('WorkflowSettingsVue', () => {
 			}
 
 			const selectedEngine = (getByTestId: (id: string) => HTMLElement) =>
-				within(getByTestId('workflow-settings-engine-type-select'))
-					.getByRole('combobox')
-					.textContent?.trim();
+				comboboxOf(getByTestId('workflow-settings-engine-type-select')).textContent?.trim();
 
 			beforeEach(() => {
 				vi.mocked(confirmEngineV2Switch).mockResolvedValue(false);
@@ -1090,7 +1097,7 @@ describe('WorkflowSettingsVue', () => {
 
 				// The floor shows production as redacted, but Save keeps the stored policy.
 				expect(
-					within(getByTestId('workflow-settings-redact-production-select')).getByRole('combobox'),
+					comboboxOf(getByTestId('workflow-settings-redact-production-select')),
 				).toHaveTextContent('Redact');
 				await selectEngine(getByTestId, 'v2');
 				expect(confirmEngineV2Switch).not.toHaveBeenCalled();
@@ -1138,9 +1145,7 @@ describe('WorkflowSettingsVue', () => {
 			const { getByTestId } = createComponent({ pinia });
 			await flushPromises();
 
-			expectFieldDisabled(
-				within(getByTestId('workflow-settings-engine-type-select')).getByRole('combobox'),
-			);
+			expectFieldDisabled(comboboxOf(getByTestId('workflow-settings-engine-type-select')));
 		});
 
 		it('should disable the select if user has no permission to update workflow', async () => {
@@ -1156,9 +1161,7 @@ describe('WorkflowSettingsVue', () => {
 			const { getByTestId } = createComponent({ pinia });
 			await flushPromises();
 
-			expectFieldDisabled(
-				within(getByTestId('workflow-settings-engine-type-select')).getByRole('combobox'),
-			);
+			expectFieldDisabled(comboboxOf(getByTestId('workflow-settings-engine-type-select')));
 		});
 	});
 
@@ -1312,9 +1315,7 @@ describe('WorkflowSettingsVue', () => {
 			const { getByTestId } = createComponent({ pinia });
 			await flushPromises();
 
-			const executionOrderDropdown = within(
-				getByTestId('workflow-settings-execution-order'),
-			).getByRole('combobox');
+			const executionOrderDropdown = comboboxOf(getByTestId('workflow-settings-execution-order'));
 
 			expectFieldDisabled(executionOrderDropdown);
 		});
@@ -1337,9 +1338,7 @@ describe('WorkflowSettingsVue', () => {
 			const { getByTestId } = createComponent({ pinia });
 			await flushPromises();
 
-			const executionOrderDropdown = within(
-				getByTestId('workflow-settings-execution-order'),
-			).getByRole('combobox');
+			const executionOrderDropdown = comboboxOf(getByTestId('workflow-settings-execution-order'));
 
 			expectFieldDisabled(executionOrderDropdown);
 		});
@@ -1781,12 +1780,10 @@ describe('WorkflowSettingsVue', () => {
 			const { getByTestId } = createComponent({ pinia });
 			await flushPromises();
 
-			const productionCombobox = within(
+			const productionCombobox = comboboxOf(
 				getByTestId('workflow-settings-redact-production-select'),
-			).getByRole('combobox');
-			const manualCombobox = within(
-				getByTestId('workflow-settings-redact-manual-select'),
-			).getByRole('combobox');
+			);
+			const manualCombobox = comboboxOf(getByTestId('workflow-settings-redact-manual-select'));
 			expectFieldDisabled(productionCombobox);
 			expectFieldDisabled(manualCombobox);
 		});
@@ -1947,15 +1944,13 @@ describe('WorkflowSettingsVue', () => {
 			await flushPromises();
 
 			// Current policy is 'none' (default), so enabling = requires enableRedaction → unlocked
-			const productionCombobox = within(
+			const productionCombobox = comboboxOf(
 				getByTestId('workflow-settings-redact-production-select'),
-			).getByRole('combobox');
+			);
 			expectFieldDisabled(productionCombobox, false);
 
 			// Manual select stays disabled until production is set to redact (workflow-level invariant).
-			const manualCombobox = within(
-				getByTestId('workflow-settings-redact-manual-select'),
-			).getByRole('combobox');
+			const manualCombobox = comboboxOf(getByTestId('workflow-settings-redact-manual-select'));
 			expectFieldDisabled(manualCombobox);
 		});
 
@@ -1980,15 +1975,13 @@ describe('WorkflowSettingsVue', () => {
 			await flushPromises();
 
 			await waitFor(() => {
-				const productionCombobox = within(
+				const productionCombobox = comboboxOf(
 					getByTestId('workflow-settings-redact-production-select'),
-				).getByRole('combobox');
+				);
 				expectFieldDisabled(productionCombobox);
 			});
 
-			const manualCombobox = within(
-				getByTestId('workflow-settings-redact-manual-select'),
-			).getByRole('combobox');
+			const manualCombobox = comboboxOf(getByTestId('workflow-settings-redact-manual-select'));
 			expectFieldDisabled(manualCombobox);
 		});
 
@@ -2032,7 +2025,7 @@ describe('WorkflowSettingsVue', () => {
 			});
 
 			const productionSelect = getByTestId('workflow-settings-redact-production-select');
-			expect(within(productionSelect).getByRole('combobox')).toHaveAttribute('data-disabled');
+			expect(comboboxOf(productionSelect)).toHaveAttribute('data-disabled');
 		});
 
 		describe('manual requires production', () => {
@@ -2061,9 +2054,7 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const manualCombobox = within(
-					getByTestId('workflow-settings-redact-manual-select'),
-				).getByRole('combobox');
+				const manualCombobox = comboboxOf(getByTestId('workflow-settings-redact-manual-select'));
 				expectFieldDisabled(manualCombobox);
 			});
 
@@ -2073,9 +2064,7 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const manualCombobox = within(
-					getByTestId('workflow-settings-redact-manual-select'),
-				).getByRole('combobox');
+				const manualCombobox = comboboxOf(getByTestId('workflow-settings-redact-manual-select'));
 				expectFieldDisabled(manualCombobox, false);
 			});
 
@@ -2087,7 +2076,7 @@ describe('WorkflowSettingsVue', () => {
 
 				// Sanity check: both selects start as "Redact"
 				const manualSelect = getByTestId('workflow-settings-redact-manual-select');
-				expect(within(manualSelect).getByRole('combobox')).toHaveTextContent('Redact');
+				expect(comboboxOf(manualSelect)).toHaveTextContent('Redact');
 
 				const productionItems = await getDropdownItems(
 					getByTestId('workflow-settings-redact-production-select'),
@@ -2097,9 +2086,7 @@ describe('WorkflowSettingsVue', () => {
 				await flushPromises();
 
 				// Manual select should have visibly reset to "Default - Do not redact"
-				expect(within(manualSelect).getByRole('combobox')).toHaveTextContent(
-					'Default - Do not redact',
-				);
+				expect(comboboxOf(manualSelect)).toHaveTextContent('Default - Do not redact');
 
 				toast.showError.mockClear();
 				await userEvent.click(getByRole('button', { name: 'Save' }));
@@ -2122,9 +2109,7 @@ describe('WorkflowSettingsVue', () => {
 				// No other lock is in play.
 				expect(queryByTestId('workflow-settings-redaction-floor-lock')).not.toBeInTheDocument();
 
-				const manualCombobox = within(
-					getByTestId('workflow-settings-redact-manual-select'),
-				).getByRole('combobox');
+				const manualCombobox = comboboxOf(getByTestId('workflow-settings-redact-manual-select'));
 				expectFieldDisabled(manualCombobox);
 			});
 		});
@@ -2275,9 +2260,9 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId, getAllByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const productionInput = within(
+				const productionInput = comboboxOf(
 					getByTestId('workflow-settings-redact-production-select'),
-				).getByRole('combobox');
+				);
 				expect(productionInput).toHaveAttribute('data-disabled');
 				expect(productionInput).toHaveTextContent('Redact');
 
@@ -2285,9 +2270,7 @@ describe('WorkflowSettingsVue', () => {
 				expect(floorIcons).toHaveLength(1);
 
 				// Production was coerced to 'redact', so the IAM-697 rule no longer blocks the manual select.
-				const manualInput = within(getByTestId('workflow-settings-redact-manual-select')).getByRole(
-					'combobox',
-				);
+				const manualInput = comboboxOf(getByTestId('workflow-settings-redact-manual-select'));
 				expectFieldDisabled(manualInput, false);
 			});
 
@@ -2297,12 +2280,10 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId, getAllByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const productionInput = within(
+				const productionInput = comboboxOf(
 					getByTestId('workflow-settings-redact-production-select'),
-				).getByRole('combobox');
-				const manualInput = within(getByTestId('workflow-settings-redact-manual-select')).getByRole(
-					'combobox',
 				);
+				const manualInput = comboboxOf(getByTestId('workflow-settings-redact-manual-select'));
 				expect(productionInput).toHaveAttribute('data-disabled');
 				expect(manualInput).toHaveAttribute('data-disabled');
 				expect(productionInput).toHaveTextContent('Redact');
@@ -2317,12 +2298,10 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId, queryByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const productionInput = within(
+				const productionInput = comboboxOf(
 					getByTestId('workflow-settings-redact-production-select'),
-				).getByRole('combobox');
-				const manualInput = within(getByTestId('workflow-settings-redact-manual-select')).getByRole(
-					'combobox',
 				);
+				const manualInput = comboboxOf(getByTestId('workflow-settings-redact-manual-select'));
 				expectFieldDisabled(productionInput, false);
 				expectFieldDisabled(manualInput, false);
 				expect(queryByTestId('workflow-settings-redaction-floor-lock')).not.toBeInTheDocument();
@@ -2347,9 +2326,7 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId, queryByText } = createComponent({ pinia });
 				await flushPromises();
 
-				const manualInput = within(getByTestId('workflow-settings-redact-manual-select')).getByRole(
-					'combobox',
-				);
+				const manualInput = comboboxOf(getByTestId('workflow-settings-redact-manual-select'));
 				expectFieldDisabled(manualInput, false);
 				// IAM-697 hint must not be shown — production is forced to redact.
 				expect(
@@ -2420,7 +2397,7 @@ describe('WorkflowSettingsVue', () => {
 				// Production is floor-locked to "Redact"; manual stays editable. Turning manual on
 				// implies production (IAM-697), so the genuine, intended save is "all".
 				const manualSelect = getByTestId('workflow-settings-redact-manual-select');
-				await userEvent.click(within(manualSelect).getByRole('combobox'));
+				await userEvent.click(comboboxOf(manualSelect));
 				const redactOption = await within(document.body as HTMLElement).findByRole('option', {
 					name: 'Redact',
 				});
@@ -2466,12 +2443,10 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId, queryByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const productionInput = within(
+				const productionInput = comboboxOf(
 					getByTestId('workflow-settings-redact-production-select'),
-				).getByRole('combobox');
-				const manualInput = within(getByTestId('workflow-settings-redact-manual-select')).getByRole(
-					'combobox',
 				);
+				const manualInput = comboboxOf(getByTestId('workflow-settings-redact-manual-select'));
 				expectFieldDisabled(productionInput, false);
 				expectFieldDisabled(manualInput, false);
 				expect(queryByTestId('workflow-settings-redaction-floor-lock')).not.toBeInTheDocument();
@@ -2487,12 +2462,10 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId, queryByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const productionInput = within(
+				const productionInput = comboboxOf(
 					getByTestId('workflow-settings-redact-production-select'),
-				).getByRole('combobox');
-				const manualInput = within(getByTestId('workflow-settings-redact-manual-select')).getByRole(
-					'combobox',
 				);
+				const manualInput = comboboxOf(getByTestId('workflow-settings-redact-manual-select'));
 				expectFieldDisabled(productionInput);
 				expectFieldDisabled(manualInput);
 

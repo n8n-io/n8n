@@ -68,7 +68,11 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 		});
 	}
 
-	const combobox = within(dropdownTriggerParent).getByRole('combobox');
+	// Callers pass either a parent or the combobox itself. `within` only searches descendants.
+	const combobox =
+		dropdownTriggerParent.getAttribute('role') === 'combobox'
+			? dropdownTriggerParent
+			: within(dropdownTriggerParent).getByRole('combobox');
 	await userEvent.click(combobox);
 
 	const selectContentId = combobox.getAttribute('aria-controls');

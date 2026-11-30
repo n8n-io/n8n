@@ -82,11 +82,11 @@ export class WorkflowSettingsModal extends BasePage {
 	}
 
 	getRedactProductionCombobox(): Locator {
-		return this.getRedactProductionSelect().getByRole('combobox');
+		return this.getRedactProductionSelect();
 	}
 
 	getRedactManualCombobox(): Locator {
-		return this.getRedactManualSelect().getByRole('combobox');
+		return this.getRedactManualSelect();
 	}
 
 	async hoverRedactProductionSelect(): Promise<void> {
