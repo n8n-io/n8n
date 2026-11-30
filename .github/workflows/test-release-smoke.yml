@@ -205,8 +205,20 @@ jobs:
           RUNNERS_REF="$(resolve_ref "$INPUT_RUNNERS_IMAGE" "ghcr.io/n8n-io/runners" "")"
           RUNNERS_DISTROLESS_REF="$(resolve_ref "$INPUT_RUNNERS_DISTROLESS_IMAGE" "ghcr.io/n8n-io/runners" "-distroless")"
 
-          if [ -z "$N8N_REF" ] || [ -z "$N8N_PC_REF" ] || [ -z "$RUNNERS_REF" ] || [ -z "$RUNNERS_DISTROLESS_REF" ]; then
-            echo "::error::Unsupported channel '${CHANNEL}' without explicit n8n_image, n8n_pc_image, runners_image, and runners_distroless_image inputs"
+          if { [ -n "$N8N_REF" ] && [ -z "$RUNNERS_REF" ]; } || \
+             { [ -z "$N8N_REF" ] && [ -n "$RUNNERS_REF" ]; }; then
+            echo "::error::Channel '${CHANNEL}' requires both n8n_image and runners_image when either compose image input is provided"
+            exit 1
+          fi
+
+          if { [ -n "$N8N_PC_REF" ] && [ -z "$RUNNERS_DISTROLESS_REF" ]; } || \
+             { [ -z "$N8N_PC_REF" ] && [ -n "$RUNNERS_DISTROLESS_REF" ]; }; then
+            echo "::error::Channel '${CHANNEL}' requires both n8n_pc_image and runners_distroless_image when either cloud-runtime image input is provided"
+            exit 1
+          fi
+
+          if [ -z "$N8N_REF" ] && [ -z "$N8N_PC_REF" ]; then
+            echo "::error::Unsupported channel '${CHANNEL}' without explicit compose (n8n_image, runners_image) or cloud-runtime (n8n_pc_image, runners_distroless_image) image inputs"
             exit 1
           fi
 
@@ -255,15 +267,19 @@ jobs:
         id: pin
         env:
           CHANNEL: ${{ steps.context.outputs.channel }}
+          N8N_TAG: ${{ steps.context.outputs.n8n_tag }}
           N8N_PINNED: ${{ steps.context.outputs.n8n_pinned }}
           N8N_IMAGE: ${{ steps.digests.outputs.n8n_image }}
           N8N_DIGEST: ${{ steps.digests.outputs.n8n_digest }}
+          N8N_PC_TAG: ${{ steps.context.outputs.n8n_pc_tag }}
           N8N_PC_PINNED: ${{ steps.context.outputs.n8n_pc_pinned }}
           N8N_PC_IMAGE: ${{ steps.digests.outputs.n8n_pc_image }}
           N8N_PC_DIGEST: ${{ steps.digests.outputs.n8n_pc_digest }}
+          RUNNERS_TAG: ${{ steps.context.outputs.runners_tag }}
           RUNNERS_PINNED: ${{ steps.context.outputs.runners_pinned }}
           RUNNERS_IMAGE: ${{ steps.digests.outputs.runners_image }}
           RUNNERS_DIGEST: ${{ steps.digests.outputs.runners_digest }}
+          RUNNERS_DISTROLESS_TAG: ${{ steps.context.outputs.runners_distroless_tag }}
           RUNNERS_DISTROLESS_PINNED: ${{ steps.context.outputs.runners_distroless_pinned }}
           RUNNERS_DISTROLESS_IMAGE: ${{ steps.digests.outputs.runners_distroless_image }}
           RUNNERS_DISTROLESS_DIGEST: ${{ steps.digests.outputs.runners_distroless_digest }}
@@ -274,7 +290,7 @@ jobs:
           PINNED_REF_RE="^${IMAGE_NAME_RE}(${IMAGE_TAG_RE})?@sha256:[a-f0-9]{64}$"
 
           pin() {
-            local key="$1" pinned="$2" image="$3" digest="$4" required="$5"
+            local key="$1" tag="$2" pinned="$3" image="$4" digest="$5"
             local ref=""
             if [ -n "$pinned" ]; then
               ref="$pinned"
@@ -282,7 +298,7 @@ jobs:
                 echo "::error::Invalid pinned image reference for ${key}: '${ref}'"
                 exit 1
               fi
-            elif [ -n "$image" ] || [ -n "$digest" ] || [ "$required" = "true" ]; then
+            elif [ -n "$tag" ] || [ -n "$image" ] || [ -n "$digest" ]; then
               if [[ "$image" == *$'\n'* || "$image" == *$'\r'* || ! "$image" =~ ^${IMAGE_NAME_RE}$ || ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
                 echo "::error::Failed to resolve valid digest for ${key}: image='${image}' digest='${digest}'"
                 exit 1
@@ -296,14 +312,15 @@ jobs:
           }
 
           echo "### Resolved smoke images (${CHANNEL})" >> "$GITHUB_STEP_SUMMARY"
-          pin "n8n" "$N8N_PINNED" "$N8N_IMAGE" "$N8N_DIGEST" "true"
-          pin "n8n_pc" "$N8N_PC_PINNED" "$N8N_PC_IMAGE" "$N8N_PC_DIGEST" "true"
-          pin "runners" "$RUNNERS_PINNED" "$RUNNERS_IMAGE" "$RUNNERS_DIGEST" "true"
-          pin "runners_distroless" "$RUNNERS_DISTROLESS_PINNED" "$RUNNERS_DISTROLESS_IMAGE" "$RUNNERS_DISTROLESS_DIGEST" "true"
+          pin "n8n" "$N8N_TAG" "$N8N_PINNED" "$N8N_IMAGE" "$N8N_DIGEST"
+          pin "n8n_pc" "$N8N_PC_TAG" "$N8N_PC_PINNED" "$N8N_PC_IMAGE" "$N8N_PC_DIGEST"
+          pin "runners" "$RUNNERS_TAG" "$RUNNERS_PINNED" "$RUNNERS_IMAGE" "$RUNNERS_DIGEST"
+          pin "runners_distroless" "$RUNNERS_DISTROLESS_TAG" "$RUNNERS_DISTROLESS_PINNED" "$RUNNERS_DISTROLESS_IMAGE" "$RUNNERS_DISTROLESS_DIGEST"
 
   compose:
     name: smoke · ${{ needs.resolve.outputs.channel }} · compose
     needs: resolve
+    if: needs.resolve.outputs.n8n != '' && needs.resolve.outputs.runners != ''
     runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
     timeout-minutes: 25
     permissions:
@@ -635,6 +652,7 @@ jobs:
   cloud-runtime:
     name: smoke · ${{ needs.resolve.outputs.channel }} · cloud-runtime
     needs: resolve
+    if: needs.resolve.outputs.n8n_pc != '' && needs.resolve.outputs.runners_distroless != ''
     runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
     timeout-minutes: 25
     permissions:
