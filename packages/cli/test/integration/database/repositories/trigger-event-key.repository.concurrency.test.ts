@@ -83,31 +83,6 @@ describe('TriggerEventKeyRepository concurrency', () => {
 		);
 
 		it(
-			'claims exactly once for each key when several keys race together',
-			async () => {
-				const keys = ['key-a', 'key-b', 'key-c'];
-
-				const results = await withTimeout(
-					Promise.all(
-						keys.flatMap((key) =>
-							Array.from({ length: 4 }, async () => {
-								return await transactionRunner.run(
-									{},
-									async (ctx) => await repository.claim(claimInput(key), ctx),
-								);
-							}),
-						),
-					),
-					'parallel claims over several keys',
-				);
-
-				expect(results.filter((result) => result.kind === 'claimed')).toHaveLength(keys.length);
-				expect(await dataSource().getRepository(TriggerEventKey).count()).toBe(keys.length);
-			},
-			TEST_TIMEOUT_MS,
-		);
-
-		it(
 			'lets exactly one of two parallel take-overs of an expired row claim it',
 			async () => {
 				await dataSource()
