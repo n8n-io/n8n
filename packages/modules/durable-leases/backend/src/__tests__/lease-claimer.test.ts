@@ -360,7 +360,7 @@ describe('LeaseClaimer', () => {
 		it('bounds a held lease by its own session time left and fails it once the session changes', async () => {
 			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 			leases.limitFencedTransaction.mockResolvedValue();
-			leases.lockIfHeld.mockResolvedValue(true);
+			leases.lockAndCheckStillHeld.mockResolvedValue(true);
 			await claimer.stop();
 			claimer = build({ fenceBound: { type: 'session-remaining' } });
 			session.remainingMs = 4000;
@@ -378,7 +378,7 @@ describe('LeaseClaimer', () => {
 				{ statementTimeoutMs: 4000, idleInTransactionTimeoutMs: 4000 },
 				txCtx,
 			);
-			expect(leases.lockIfHeld).toHaveBeenCalledTimes(1);
+			expect(leases.lockAndCheckStillHeld).toHaveBeenCalledTimes(1);
 		});
 	});
 

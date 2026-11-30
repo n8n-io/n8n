@@ -34,7 +34,7 @@ describe('HeldLease', () => {
 	beforeEach(() => {
 		leases = mock<LeaseRepository>();
 		leases.limitFencedTransaction.mockResolvedValue();
-		leases.lockIfHeld.mockResolvedValue(true);
+		leases.lockAndCheckStillHeld.mockResolvedValue(true);
 		ctx = { trx: mock<Transaction>() };
 		lease = build({ type: 'none' });
 	});
@@ -124,7 +124,7 @@ describe('HeldLease', () => {
 			await expect(result).rejects.toThrow(UnexpectedError);
 			await expect(result).rejects.toThrow(/test-kind.*\ba\b/);
 			expect(leases.limitFencedTransaction).not.toHaveBeenCalled();
-			expect(leases.lockIfHeld).not.toHaveBeenCalled();
+			expect(leases.lockAndCheckStillHeld).not.toHaveBeenCalled();
 		});
 
 		it('returns false after abort and calls no repository method', async () => {
@@ -133,7 +133,7 @@ describe('HeldLease', () => {
 
 			await expect(lease.isHeld(ctx)).resolves.toBe(false);
 			expect(leases.limitFencedTransaction).not.toHaveBeenCalled();
-			expect(leases.lockIfHeld).not.toHaveBeenCalled();
+			expect(leases.lockAndCheckStillHeld).not.toHaveBeenCalled();
 		});
 
 		it.each([0, undefined])(
@@ -143,14 +143,14 @@ describe('HeldLease', () => {
 
 				await expect(lease.isHeld(ctx)).resolves.toBe(false);
 				expect(leases.limitFencedTransaction).not.toHaveBeenCalled();
-				expect(leases.lockIfHeld).not.toHaveBeenCalled();
+				expect(leases.lockAndCheckStillHeld).not.toHaveBeenCalled();
 			},
 		);
 
 		it.each([true, false])(
 			'limits the transaction, then locks the row and returns %s',
 			async (held) => {
-				leases.lockIfHeld.mockResolvedValue(held);
+				leases.lockAndCheckStillHeld.mockResolvedValue(held);
 				lease = build({ type: 'transaction', timeoutMs: 15_000 });
 
 				await expect(lease.isHeld(ctx)).resolves.toBe(held);
@@ -159,9 +159,12 @@ describe('HeldLease', () => {
 					{ transactionTimeoutMs: 15_000 },
 					ctx,
 				);
-				expect(leases.lockIfHeld).toHaveBeenCalledWith(expect.objectContaining(fence), ctx);
+				expect(leases.lockAndCheckStillHeld).toHaveBeenCalledWith(
+					expect.objectContaining(fence),
+					ctx,
+				);
 				expect(leases.limitFencedTransaction.mock.invocationCallOrder[0]).toBeLessThan(
-					leases.lockIfHeld.mock.invocationCallOrder[0],
+					leases.lockAndCheckStillHeld.mock.invocationCallOrder[0],
 				);
 			},
 		);
@@ -175,9 +178,12 @@ describe('HeldLease', () => {
 				{ statementTimeoutMs: 1235, idleInTransactionTimeoutMs: 1235 },
 				ctx,
 			);
-			expect(leases.lockIfHeld).toHaveBeenCalledWith(expect.objectContaining(fence), ctx);
+			expect(leases.lockAndCheckStillHeld).toHaveBeenCalledWith(
+				expect.objectContaining(fence),
+				ctx,
+			);
 			expect(leases.limitFencedTransaction.mock.invocationCallOrder[0]).toBeLessThan(
-				leases.lockIfHeld.mock.invocationCallOrder[0],
+				leases.lockAndCheckStillHeld.mock.invocationCallOrder[0],
 			);
 		});
 
@@ -185,7 +191,10 @@ describe('HeldLease', () => {
 			await expect(lease.isHeld(ctx)).resolves.toBe(true);
 
 			expect(leases.limitFencedTransaction).not.toHaveBeenCalled();
-			expect(leases.lockIfHeld).toHaveBeenCalledWith(expect.objectContaining(fence), ctx);
+			expect(leases.lockAndCheckStillHeld).toHaveBeenCalledWith(
+				expect.objectContaining(fence),
+				ctx,
+			);
 		});
 	});
 });
