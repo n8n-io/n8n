@@ -1,11 +1,12 @@
 import { Logger } from '@n8n/backend-common';
-import { Service } from '@n8n/di';
+import { NodeTypesProxy } from '@n8n/backend-services';
+import { Container, Service } from '@n8n/di';
 import type {
 	ExecutionAdmissionContextV2,
 	ExecutionAdmissionDecisionV2,
 	ExecutionAdmissionHooksV2,
 } from '@n8n/hooks-api';
-import type { IWorkflowBase, Workflow } from 'n8n-workflow';
+import { type IWorkflowBase, Workflow } from 'n8n-workflow';
 
 import { ExternalHooks } from '@/external-hooks';
 import { WorkflowHookContextService } from '@/workflow-hook-context.service';
@@ -21,6 +22,10 @@ type AdmissionHandler = (
 ) => Promise<ExecutionAdmissionDecisionV2>;
 
 const DEFAULT_ADMISSION_TIMEOUT_MS = 5_000;
+
+function isWorkflowBase(value: Workflow | IWorkflowBase): value is IWorkflowBase {
+	return Array.isArray(value.nodes);
+}
 
 function isValidAdmissionDecision(decision: unknown): decision is ExecutionAdmissionDecisionV2 {
 	if (!isPlainRecord(decision)) return false;
@@ -78,9 +83,20 @@ export class PublicExecutionAdmissionHooksService implements ExecutionAdmissionH
 		// Bridge frozen v1 workflow.preExecute hooks first when a Workflow instance or entity is available.
 		if (bridgeWorkflow) {
 			try {
+				const workflowInstance = isWorkflowBase(bridgeWorkflow)
+					? new Workflow({
+							id: bridgeWorkflow.id,
+							name: bridgeWorkflow.name,
+							nodes: bridgeWorkflow.nodes,
+							connections: bridgeWorkflow.connections,
+							active: bridgeWorkflow.active,
+							nodeTypes: Container.get(NodeTypesProxy),
+							settings: bridgeWorkflow.settings,
+						})
+					: bridgeWorkflow;
 				await this.withTimeout(
 					this.externalHooks.run('workflow.preExecute', [
-						bridgeWorkflow,
+						workflowInstance,
 						v2Context.mode,
 						this.workflowHookContextService,
 						undefined,
