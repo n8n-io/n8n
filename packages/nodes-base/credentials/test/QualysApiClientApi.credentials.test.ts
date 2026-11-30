@@ -88,6 +88,21 @@ describe('QualysApiClientApi Credential', () => {
 		});
 	});
 
+	it.each([
+		[{ pod: 'eu1' }, 'https://gateway.qg1.apps.qualys.eu'],
+		[{ pod: 'custom', baseUrl: 'gateway.example.com' }, 'https://gateway.example.com'],
+		[{ pod: 'custom', baseUrl: ' http://gateway.example.com' }, 'https://gateway.example.com'],
+	])('should test against the HTTPS gateway for %o', (credentials, expected) => {
+		const expression = String(credential.test.request.baseURL);
+		const body = expression.replace(/^=\{\{/, '').replace(/\}\}$/, '');
+		// eslint-disable-next-line @typescript-eslint/no-implied-eval
+		const evaluate = new Function('$credentials', `return (${body});`) as (
+			value: Record<string, string>,
+		) => string;
+
+		expect(evaluate(credentials)).toBe(expected);
+	});
+
 	it('should send the client secret only as a password field', () => {
 		const secret = credential.properties.find((property) => property.name === 'clientSecret');
 

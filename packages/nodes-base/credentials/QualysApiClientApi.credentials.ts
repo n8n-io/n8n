@@ -26,7 +26,7 @@ const GATEWAY_BY_POD = JSON.stringify(
  */
 const GATEWAY_URL =
 	"={{ $credentials.pod === 'custom'" +
-	" ? 'https://' + $credentials.baseUrl.trim().replace(/^[a-z][a-z0-9+.-]*:///i, '')" +
+	" ? 'https://' + $credentials.baseUrl.trim().split('://').pop()" +
 	` : 'https://' + (${GATEWAY_BY_POD})[$credentials.pod] }}`;
 
 /**
