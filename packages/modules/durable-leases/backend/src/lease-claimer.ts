@@ -22,7 +22,12 @@ export interface LeaseClaimerDeps {
 	maxFailedStarts: number | null;
 	config: Pick<
 		LeasesConfig,
-		'claimPollMs' | 'claimBatch' | 'backoffBaseSeconds' | 'backoffMaxSeconds' | 'renewSeconds'
+		| 'claimPollMs'
+		| 'claimPollJitterRatio'
+		| 'claimBatch'
+		| 'backoffBaseSeconds'
+		| 'backoffMaxSeconds'
+		| 'renewSeconds'
 	>;
 	leases: LeaseRepository;
 	kinds: LeaseKindRepository;
@@ -38,8 +43,6 @@ export interface LeaseClaimerDeps {
 	logger: Logger;
 	metrics: LeaseMetrics;
 }
-
-const CLAIM_POLL_JITTER = 0.2;
 
 export class LeaseClaimer implements LeaseSessionListener {
 	private readonly heldLeasesByKey = new Map<string, HeldLease>();
@@ -84,7 +87,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private schedulePoll(): void {
 		if (this.stopped) return;
 		// Jitter every poll, the first included, so instances that start together do not poll together.
-		const jitter = 1 + (Math.random() * 2 - 1) * CLAIM_POLL_JITTER;
+		const jitter = 1 + (Math.random() * 2 - 1) * this.deps.config.claimPollJitterRatio;
 		this.pollTimer = setTimeout(() => {
 			this.pollTimer = undefined;
 			void this.pollLoop().finally(() => this.schedulePoll());

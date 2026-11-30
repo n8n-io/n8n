@@ -28,6 +28,7 @@ describe('DurableLeaseService', () => {
 		renewSeconds: 5,
 		marginSeconds: 5,
 		claimPollMs: 2000,
+		claimPollJitterRatio: 0.2,
 		claimBatch: 25,
 		backoffBaseSeconds: 5,
 		backoffMaxSeconds: 300,
