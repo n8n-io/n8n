@@ -1,4 +1,8 @@
-import type { McpServerToolCandidate, McpServerToolResponse } from '@n8n/api-types';
+import type {
+	McpServerToolCandidate,
+	McpServerToolDetailResponse,
+	McpServerToolResponse,
+} from '@n8n/api-types';
 import {
 	createActiveWorkflow,
 	createTeamProject,
@@ -7,8 +11,14 @@ import {
 	linkUserToProject,
 	testDb,
 } from '@n8n/backend-test-utils';
+import {
+	clearMcpServerTables,
+	createMcpServer,
+	createMcpServerTool,
+	findMcpServerTools,
+	softDeleteMcpServer,
+} from '@n8n/backend-module-mcp-servers/testing';
 import { EventService, PostHogClient } from '@n8n/backend-services';
-import { McpServer, McpServerTool } from '@n8n/backend-module-mcp-servers';
 import type { Project, User } from '@n8n/db';
 import {
 	SharedWorkflowRepository,
@@ -17,10 +27,11 @@ import {
 	WorkflowRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { stringify } from 'flatted';
 import type { INode } from 'n8n-workflow';
 import { v7 as uuidv7 } from 'uuid';
 
+import { createExecution } from '../shared/db/executions';
 import { createMember, createOwner } from '../shared/db/users';
 import * as utils from '../shared/utils/';
 
@@ -75,15 +86,13 @@ function enableFlag(on = true) {
 
 async function createServer(inProject = project) {
 	const id = uuidv7();
-	await Container.get(DataSource)
-		.getRepository(McpServer)
-		.insert({
-			id,
-			projectId: inProject.id,
-			name: 'Marketing tools',
-			slug: `marketing-tools-${id.slice(-8)}`,
-			description: 'Campaign numbers for the marketing team.',
-		});
+	await createMcpServer({
+		id,
+		projectId: inProject.id,
+		name: 'Marketing tools',
+		slug: `marketing-tools-${id.slice(-8)}`,
+		description: 'Campaign numbers for the marketing team.',
+	});
 	return id;
 }
 
@@ -107,7 +116,8 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-	await testDb.truncate(['McpServerTool', 'McpServer', 'WorkflowEntity', 'SharedWorkflow']);
+	await clearMcpServerTables();
+	await testDb.truncate(['ExecutionEntity', 'WorkflowEntity', 'SharedWorkflow']);
 	project = await createTeamProject('Marketing');
 	await linkUserToProject(admin, project, 'project:admin');
 	await linkUserToProject(editor, project, 'project:editor');
@@ -267,16 +277,90 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools', () => {
 	it('refuses a workflow that cannot be a tool, and saves nothing', async () => {
 		const serverId = await createServer();
 		const callable = await createToolWorkflow('Get campaign numbers');
-		const unpublished = await createWorkflow({ name: 'Draft only', nodes: [TRIGGER] }, project);
+		const noTrigger = await createWorkflow(
+			{ name: 'Manual draft', nodes: [MANUAL_TRIGGER] },
+			project,
+		);
 
 		await testServer
 			.authAgentFor(editor)
 			.post(`${base(serverId)}/tools`)
-			.send({ workflowIds: [callable.id, unpublished.id] })
+			.send({ workflowIds: [callable.id, noTrigger.id] })
 			.expect(400);
 
 		const detail = await testServer.authAgentFor(editor).get(base(serverId)).expect(200);
 		expect(detail.body.data.tools).toEqual([]);
+	});
+
+	it('allows adding an unpublished workflow with the trigger and returns brokenReason not_published', async () => {
+		const serverId = await createServer();
+		const unpublished = await createWorkflow({ name: 'Draft only', nodes: [TRIGGER] }, project);
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tools`)
+			.send({
+				workflowIds: [unpublished.id],
+				toolName: 'draft_tool',
+				description: 'Runs the draft workflow.',
+				draftSource: 'ai',
+			})
+			.expect(200);
+
+		expect(response.body.data).toEqual([
+			expect.objectContaining({
+				targetId: unpublished.id,
+				toolName: 'draft_tool',
+				description: 'Runs the draft workflow.',
+				draftSource: 'ai',
+				brokenReason: 'not_published',
+			}),
+		]);
+	});
+
+	it('reports an unpublished workflow without the trigger as missing_trigger', async () => {
+		const serverId = await createServer();
+		const manualDraft = await createWorkflow(
+			{ name: 'Manual draft', nodes: [MANUAL_TRIGGER] },
+			project,
+		);
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.get(`${base(serverId)}/tool-candidates`)
+			.expect(200);
+
+		expect(response.body.data).toEqual([
+			expect.objectContaining({ workflowId: manualDraft.id, reason: 'missing_trigger' }),
+		]);
+	});
+
+	it('refuses custom tool text when adding multiple workflows', async () => {
+		const serverId = await createServer();
+		const first = await createToolWorkflow('First');
+		const second = await createToolWorkflow('Second');
+
+		await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [first.id, second.id], toolName: 'one_name' })
+			.expect(400);
+	});
+
+	it('refuses a custom tool name that another tool of the server already has', async () => {
+		const serverId = await createServer();
+		const first = await createToolWorkflow('First');
+		const second = await createToolWorkflow('Second');
+		const agent = testServer.authAgentFor(editor);
+
+		await agent
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [first.id] })
+			.expect(200);
+		await agent
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [second.id], toolName: 'first' })
+			.expect(409);
 	});
 
 	it('refuses a workflow that the server already has', async () => {
@@ -307,6 +391,20 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools', () => {
 			.post(`${base(serverId)}/tools`)
 			.send({ workflowIds: [workflow.id] })
 			.expect(400);
+	});
+
+	it('refuses an unpublished workflow of another project with custom tool text, and saves nothing', async () => {
+		const serverId = await createServer();
+		const other = await createTeamProject('Other');
+		const elsewhere = await createWorkflow({ name: 'Elsewhere', nodes: [TRIGGER] }, other);
+
+		await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [elsewhere.id], toolName: 'elsewhere', draftSource: 'ai' })
+			.expect(400);
+
+		expect(await findMcpServerTools(serverId)).toEqual([]);
 	});
 
 	it('saves one tool when the same workflow comes twice', async () => {
@@ -439,6 +537,138 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId/tools/:toolId', () =>
 			.send({ description: 'x' })
 			.expect(404);
 	});
+	it('stores the settings of trigger inputs, and GET of the tool returns them', async () => {
+		const serverId = await createServer();
+		const tool = await addTool(serverId);
+		const agent = testServer.authAgentFor(editor);
+
+		const patched = await agent
+			.patch(`${base(serverId)}/tools/${tool.id}`)
+			.send({
+				inputs: { email: { description: 'The email of the contact.', required: true } },
+			})
+			.expect(200);
+
+		// Input settings are not the tool text, so the draft source stays.
+		expect(patched.body.data).toMatchObject({ draftSource: 'defaults' });
+		const detail = await agent.get(`${base(serverId)}/tools/${tool.id}`).expect(200);
+		expect(detail.body.data.inputs).toEqual([
+			{
+				name: 'email',
+				type: 'string',
+				mode: 'ai',
+				description: 'The email of the contact.',
+				required: true,
+			},
+		]);
+	});
+
+	it('stores fixed input values and switches an input between AI and Fixed mode', async () => {
+		const serverId = await createServer();
+		const workflow = await createToolWorkflow('Get campaign numbers', {
+			nodes: [
+				{
+					...TRIGGER,
+					parameters: {
+						inputSource: 'workflowInputs',
+						workflowInputs: {
+							values: [
+								{ name: 'email', type: 'string' },
+								{ name: 'days', type: 'number' },
+								{ name: 'active', type: 'boolean' },
+							],
+						},
+					},
+				},
+			],
+		});
+		const agent = testServer.authAgentFor(editor);
+		const added = await agent
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [workflow.id] })
+			.expect(200);
+		const toolId: string = added.body.data[0].id;
+
+		await agent
+			.patch(`${base(serverId)}/tools/${toolId}`)
+			.send({
+				inputs: {
+					email: { mode: 'ai', description: 'Contact email.', required: true },
+					days: { mode: 'fixed', value: 30 },
+					active: { mode: 'fixed', value: true },
+				},
+			})
+			.expect(200);
+
+		const fixedDetail = await agent.get(`${base(serverId)}/tools/${toolId}`).expect(200);
+		expect(fixedDetail.body.data.inputs).toEqual([
+			{ name: 'email', type: 'string', mode: 'ai', description: 'Contact email.', required: true },
+			{ name: 'days', type: 'number', mode: 'fixed', value: 30 },
+			{ name: 'active', type: 'boolean', mode: 'fixed', value: true },
+		]);
+
+		// Switch `days` back to AI mode.
+		await agent
+			.patch(`${base(serverId)}/tools/${toolId}`)
+			.send({
+				inputs: {
+					days: { mode: 'ai', description: 'Number of days.', required: false },
+				},
+			})
+			.expect(200);
+
+		const aiDetail = await agent.get(`${base(serverId)}/tools/${toolId}`).expect(200);
+		expect(aiDetail.body.data.inputs).toEqual([
+			{ name: 'email', type: 'string', mode: 'ai', description: 'Contact email.', required: true },
+			{ name: 'days', type: 'number', mode: 'ai', description: 'Number of days.', required: false },
+			{ name: 'active', type: 'boolean', mode: 'fixed', value: true },
+		]);
+	});
+
+	it('refuses a fixed value that does not match the trigger input type, or Expression mode', async () => {
+		const serverId = await createServer();
+		const tool = await addTool(serverId);
+		const agent = testServer.authAgentFor(editor);
+
+		await agent
+			.patch(`${base(serverId)}/tools/${tool.id}`)
+			.send({ inputs: { email: { mode: 'fixed', value: 123 } } })
+			.expect(400);
+
+		await agent
+			.patch(`${base(serverId)}/tools/${tool.id}`)
+			.send({ inputs: { email: { mode: 'expression', value: '={{ $json.email }}' } } })
+			.expect(400);
+	});
+
+	it('ignores the settings of inputs that the trigger does not declare', async () => {
+		const serverId = await createServer();
+		const tool = await addTool(serverId);
+		const agent = testServer.authAgentFor(editor);
+
+		await agent
+			.patch(`${base(serverId)}/tools/${tool.id}`)
+			.send({ inputs: { unknown_input: { description: 'Not an input.', required: true } } })
+			.expect(200);
+
+		const [stored] = await findMcpServerTools(serverId);
+		expect(stored.toolData).toBeNull();
+		const detail = await agent.get(`${base(serverId)}/tools/${tool.id}`).expect(200);
+		expect(detail.body.data.inputs).toEqual([
+			{ name: 'email', type: 'string', mode: 'ai', description: '', required: false },
+		]);
+	});
+
+	it('refuses input settings without the "required" setting', async () => {
+		const serverId = await createServer();
+		const tool = await addTool(serverId);
+
+		await testServer
+			.authAgentFor(editor)
+			.patch(`${base(serverId)}/tools/${tool.id}`)
+			.send({ inputs: { email: { description: 'The email.' } } })
+			.expect(400);
+	});
 });
 
 describe('DELETE /projects/:projectId/mcp-servers/:serverId/tools/:toolId', () => {
@@ -484,10 +714,11 @@ describe('GET /projects/:projectId/mcp-servers/:serverId', () => {
 		const unpublish = await createToolWorkflow('Unpublish me');
 		const remove = await createToolWorkflow('Delete me');
 		const retrigger = await createToolWorkflow('Change my trigger');
+		const move = await createToolWorkflow('Move me');
 		await testServer
 			.authAgentFor(editor)
 			.post(`${base(serverId)}/tools`)
-			.send({ workflowIds: [unpublish.id, remove.id, retrigger.id] })
+			.send({ workflowIds: [unpublish.id, remove.id, retrigger.id, move.id] })
 			.expect(200);
 
 		const workflows = Container.get(WorkflowRepository);
@@ -497,6 +728,11 @@ describe('GET /projects/:projectId/mcp-servers/:serverId', () => {
 		await Container.get(WorkflowHistoryRepository).update(
 			{ workflowId: retrigger.id },
 			{ nodes: [MANUAL_TRIGGER] },
+		);
+		const other = await createTeamProject('Other', owner);
+		await Container.get(SharedWorkflowRepository).update(
+			{ workflowId: move.id, role: 'workflow:owner' },
+			{ projectId: other.id },
 		);
 
 		const response = await testServer.authAgentFor(editor).get(base(serverId)).expect(200);
@@ -510,6 +746,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId', () => {
 			['unpublish_me', 'not_published'],
 			['delete_me', 'deleted'],
 			['change_my_trigger', 'missing_trigger'],
+			['move_me', 'moved'],
 		]);
 	});
 
@@ -521,6 +758,140 @@ describe('GET /projects/:projectId/mcp-servers/:serverId', () => {
 	});
 });
 
+describe('GET /projects/:projectId/mcp-servers/:serverId/tools/:toolId', () => {
+	it('returns source name, trigger inputs, and output fields from the last successful execution', async () => {
+		const serverId = await createServer();
+		const workflow = await createToolWorkflow('Get campaign numbers');
+		const added = await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [workflow.id] })
+			.expect(200);
+		const toolId = added.body.data[0].id as string;
+
+		await createExecution(
+			{
+				status: 'success',
+				finished: true,
+				data: stringify({
+					resultData: {
+						lastNodeExecuted: 'Format',
+						runData: {
+							Start: [
+								{
+									startTime: 0,
+									executionTime: 1,
+									data: { main: [[{ json: { email: 'a@example.com' } }]] },
+								},
+							],
+							Format: [
+								{
+									startTime: 1,
+									executionTime: 2,
+									data: {
+										main: [
+											[
+												{
+													json: {
+														campaign: 'Spring launch',
+														clicks: 142,
+														active: true,
+													},
+												},
+											],
+										],
+									},
+								},
+							],
+						},
+					},
+				}),
+			},
+			workflow,
+		);
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.get(`${base(serverId)}/tools/${toolId}`)
+			.expect(200);
+
+		const detail: McpServerToolDetailResponse = response.body.data;
+		expect(detail).toMatchObject({
+			id: toolId,
+			toolName: 'get_campaign_numbers',
+			brokenReason: null,
+			sourceName: 'Get campaign numbers',
+			inputs: [{ name: 'email', type: 'string' }],
+			outputs: [
+				{ name: 'campaign', type: 'string' },
+				{ name: 'clicks', type: 'number' },
+				{ name: 'active', type: 'boolean' },
+			],
+		});
+	});
+
+	it('returns null outputs when the workflow has no successful execution', async () => {
+		const serverId = await createServer();
+		const workflow = await createToolWorkflow('Get campaign numbers');
+		const added = await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [workflow.id] })
+			.expect(200);
+		const toolId = added.body.data[0].id as string;
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.get(`${base(serverId)}/tools/${toolId}`)
+			.expect(200);
+
+		expect(response.body.data).toMatchObject({
+			id: toolId,
+			sourceName: 'Get campaign numbers',
+			inputs: [{ name: 'email', type: 'string' }],
+			outputs: null,
+		});
+	});
+
+	it('still returns source name and trigger inputs when the workflow is unpublished', async () => {
+		const serverId = await createServer();
+		const workflow = await createToolWorkflow('Draft later');
+		const added = await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [workflow.id] })
+			.expect(200);
+		const toolId = added.body.data[0].id as string;
+
+		await Container.get(WorkflowRepository).update(workflow.id, {
+			activeVersionId: null,
+			active: false,
+		});
+		await Container.get(WorkflowPublishedVersionRepository).removePublishedVersion(workflow.id);
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.get(`${base(serverId)}/tools/${toolId}`)
+			.expect(200);
+
+		expect(response.body.data).toMatchObject({
+			id: toolId,
+			brokenReason: 'not_published',
+			sourceName: 'Draft later',
+			inputs: [{ name: 'email', type: 'string' }],
+			outputs: null,
+		});
+	});
+
+	it('answers 404 for an unknown tool id', async () => {
+		const serverId = await createServer();
+		await testServer
+			.authAgentFor(editor)
+			.get(`${base(serverId)}/tools/${uuidv7()}`)
+			.expect(404);
+	});
+});
+
 describe('access', () => {
 	type Call = [string, (serverId: string, toolId: string) => [string, string, object?]];
 	const calls: Call[] = [
@@ -528,6 +899,7 @@ describe('access', () => {
 		['add', (s) => ['post', `${base(s)}/tools`, { workflowIds: ['x'] }]],
 		['edit', (s, t) => ['patch', `${base(s)}/tools/${t}`, { description: 'x' }]],
 		['draft', (s, t) => ['post', `${base(s)}/tools/${t}/draft`, {}]],
+		['tool-draft', (s) => ['post', `${base(s)}/tool-draft`, { workflowId: 'x' }]],
 		['remove', (s, t) => ['delete', `${base(s)}/tools/${t}`]],
 	];
 
@@ -576,8 +948,7 @@ describe('access', () => {
 			const other = await createTeamProject('Other', owner);
 			const otherServerId = await createServer(other);
 			const otherToolId = uuidv7();
-			const tools = Container.get(DataSource).getRepository(McpServerTool);
-			await tools.insert({
+			await createMcpServerTool({
 				id: otherToolId,
 				serverId: otherServerId,
 				kind: 'workflow',
@@ -589,7 +960,7 @@ describe('access', () => {
 			});
 
 			expect((await send(editor, call(otherServerId, otherToolId))).status).toBe(404);
-			expect(await tools.findBy({ serverId: otherServerId })).toEqual([
+			expect(await findMcpServerTools(otherServerId)).toEqual([
 				expect.objectContaining({
 					id: otherToolId,
 					toolName: 'other_tool',
@@ -600,11 +971,23 @@ describe('access', () => {
 	);
 
 	it('a project viewer reads the server and its tools, a chat user and an outsider cannot', async () => {
-		const { serverId } = await setup();
+		const { serverId, toolId } = await setup();
 
 		await testServer.authAgentFor(viewer).get(base(serverId)).expect(200);
+		await testServer
+			.authAgentFor(viewer)
+			.get(`${base(serverId)}/tools/${toolId}`)
+			.expect(200);
 		await testServer.authAgentFor(chatUser).get(base(serverId)).expect(403);
+		await testServer
+			.authAgentFor(chatUser)
+			.get(`${base(serverId)}/tools/${toolId}`)
+			.expect(403);
 		await testServer.authAgentFor(outsider).get(base(serverId)).expect(403);
+		await testServer
+			.authAgentFor(outsider)
+			.get(`${base(serverId)}/tools/${toolId}`)
+			.expect(403);
 	});
 
 	it.each([
@@ -625,6 +1008,7 @@ describe('access', () => {
 				.send({ workflowIds: [workflow.id] })
 				.expect(200);
 			const toolId = added.body.data[0].id as string;
+			await agent.get(`${base(serverId)}/tools/${toolId}`).expect(200);
 			await agent
 				.patch(`${base(serverId)}/tools/${toolId}`)
 				.send({ description: 'Campaign numbers.' })
@@ -638,6 +1022,10 @@ describe('access', () => {
 		enableFlag(false);
 
 		await testServer.authAgentFor(editor).get(base(serverId)).expect(404);
+		await testServer
+			.authAgentFor(editor)
+			.get(`${base(serverId)}/tools/${toolId}`)
+			.expect(404);
 		for (const [, call] of calls) {
 			expect((await send(editor, call(serverId, toolId))).status).toBe(404);
 		}
@@ -645,17 +1033,13 @@ describe('access', () => {
 
 	it('keeps the tools of a deleted server out of reach', async () => {
 		const { serverId, toolId } = await setup();
-		await Container.get(DataSource)
-			.getRepository(McpServer)
-			.update(serverId, { deletedAt: new Date() });
+		await softDeleteMcpServer({ id: serverId });
 
 		await testServer.authAgentFor(editor).get(base(serverId)).expect(404);
 		await testServer
 			.authAgentFor(editor)
 			.delete(`${base(serverId)}/tools/${toolId}`)
 			.expect(404);
-		expect(await Container.get(DataSource).getRepository(McpServerTool).countBy({ serverId })).toBe(
-			1,
-		);
+		expect((await findMcpServerTools(serverId)).length).toBe(1);
 	});
 });
