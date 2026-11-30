@@ -81,7 +81,7 @@ describe('NodeCatalogService', () => {
 		MockNodeTypeParser.mockClear();
 
 		activeModules = ['data-table', 'agents'];
-		moduleSettings = new Map([['agents', { modules: ['human-review'] }]]);
+		moduleSettings = new Map([['agents', { modules: ['approval'] }]]);
 		// A plain stub: a deep mock would proxy the settings Map and break `Map#get`.
 		const moduleRegistry = {
 			isActive: (moduleName: string) => activeModules.includes(moduleName),

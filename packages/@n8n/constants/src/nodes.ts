@@ -42,7 +42,7 @@ export function getNodeGatingModule(nodeType: string): NodeGatingModule | undefi
 	return isModuleGatedNodeType(nodeType) ? MODULE_GATED_NODE_TYPES[nodeType] : undefined;
 }
 
-export const HUMAN_REVIEW_MODULE = 'human-review';
+export const AGENT_APPROVAL_MODULE = 'approval';
 
 export const HUMAN_REVIEW_NODE_TYPES = [
 	'n8n-nodes-base.agentDecisionTrigger',

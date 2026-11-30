@@ -1,4 +1,4 @@
-import { Time, HUMAN_REVIEW_MODULE } from '@n8n/constants';
+import { Time, AGENT_APPROVAL_MODULE } from '@n8n/constants';
 import { z } from 'zod';
 
 import { CommaSeparatedStringArray } from '../custom-types';
@@ -14,7 +14,7 @@ const agentSandboxEgressPolicySchema = z.enum(AGENT_SANDBOX_EGRESS_POLICIES);
  * `N8N_AGENTS_MODULES`. The backend fails fast on unknown tokens so typos
  * surface at startup instead of silently disabling a feature.
  */
-export const AGENTS_MODULE_NAMES = [HUMAN_REVIEW_MODULE] as const;
+export const AGENTS_MODULE_NAMES = [AGENT_APPROVAL_MODULE] as const;
 
 export type AgentsModuleName = (typeof AGENTS_MODULE_NAMES)[number];
 
@@ -22,8 +22,12 @@ class AgentsModuleArray extends CommaSeparatedStringArray<AgentsModuleName> {
 	constructor(str: string) {
 		super(str);
 
-		for (const name of this) {
+		for (const [index, name] of this.entries()) {
 			const moduleName: string = name;
+			if (moduleName === 'human-review') {
+				this[index] = AGENT_APPROVAL_MODULE;
+				continue;
+			}
 			if (!AGENTS_MODULE_NAMES.includes(name)) {
 				const validTokens = AGENTS_MODULE_NAMES.join(', ');
 				throw new Error(
@@ -76,15 +80,15 @@ export class AgentsConfig {
 	tracingRecordOutputs: boolean = true;
 
 	/**
-	 * Comma-separated list of optional Agent features to enable. Set `human-review`
-	 * to route tool approvals through workflows or connected channels. An empty list
-	 * keeps these features off, and n8n rejects unknown feature names at startup.
+	 * Comma-separated list of optional Agent features to enable. Set `approval` to route
+	 * tool approvals through workflows or connected channels. Existing configurations
+	 * can still use `human-review` for this feature.
 	 */
 	@Env('N8N_AGENTS_MODULES')
 	modules: AgentsModuleArray = [];
 
 	get humanReviewEnabled(): boolean {
-		return this.modules.includes(HUMAN_REVIEW_MODULE);
+		return this.modules.includes(AGENT_APPROVAL_MODULE);
 	}
 
 	/**

@@ -8,7 +8,7 @@ handles external review. Workflow and task callers have no chat requester and
 start with the configured reviewers.
 Without a route, the tool keeps its existing conversational approval behavior.
 
-Enable the Agents module and include `human-review` in `N8N_AGENTS_MODULES`.
+Enable the Agents module and include `approval` in `N8N_AGENTS_MODULES`.
 The option is off by default. It gates configuration writes, new configured
 requests, and decision node discovery. Pending requests can finish after it is off.
 Message an Agent still defaults to version 3.1. Select version 4 to let a workflow
