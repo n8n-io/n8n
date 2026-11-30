@@ -5,6 +5,9 @@ export const FILES = {
 	jobProcessor: 'n8n/dist/scaling/job-processor.js',
 } as const;
 
+const ROLES = ['main', 'worker'] as const;
+export type Role = (typeof ROLES)[number];
+
 const methodRef = z.object({
 	file: z.string().min(1),
 	target: z.string(),
@@ -12,6 +15,7 @@ const methodRef = z.object({
 });
 
 const point = z.string().regex(/^[\w-]+$/, 'letters, digits, _ and - only');
+const roles = z.array(z.enum(ROLES)).min(1).optional();
 
 export const hookSpecSchema = methodRef
 	.extend({
@@ -37,6 +41,11 @@ export const hookSpecSchema = methodRef
 			.optional(),
 		detail: z.record(z.string()).optional(),
 		phase: z.enum(['before', 'after']).optional(),
+		roles,
+		/** Set when the patched file loads only on first use, so the install check skips it. */
+		lazy: z.boolean().optional(),
+		/** Set when older images lack the file; the install check then fails only when the file loads and the method is missing. */
+		optional: z.boolean().optional(),
 	})
 	.strict();
 
@@ -50,6 +59,9 @@ export const setHookSpecSchema = z
 		values: z
 			.record(z.unknown())
 			.refine((values) => Object.keys(values).length > 0, 'set at least one value'),
+		roles,
+		lazy: z.boolean().optional(),
+		optional: z.boolean().optional(),
 	})
 	.strict();
 

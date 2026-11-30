@@ -17,6 +17,8 @@ describe('hookSpecSchema', () => {
 			],
 			detail: { id: 'args.0.id' },
 			phase: 'after',
+			roles: ['main', 'worker'],
+			lazy: true,
 		};
 		expect(hookSpecSchema.parse(spec)).toEqual(spec);
 	});
@@ -79,6 +81,9 @@ describe('setHookSpecSchema', () => {
 		const spec = {
 			...set,
 			values: { a: 1, b: { c: true } },
+			roles: ['main'],
+			lazy: false,
+			optional: true,
 		};
 		expect(setHookSpecSchema.parse(spec)).toEqual(spec);
 	});
