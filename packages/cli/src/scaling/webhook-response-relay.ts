@@ -13,7 +13,9 @@ import { Logger } from '@n8n/backend-common';
 import { ExecutionsConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import {
+	defaultPayloadRedactor,
 	encodeBoundedWebhookResponse,
+	FileSystemPayloadBlobStore,
 	type BoundedWebhookRelayOptions,
 	type BoundedWebhookResponseEnvelope,
 	type PayloadBlobStore,
@@ -186,9 +188,13 @@ export class WebhookResponseRelay {
 	 * with header sanitization and BlobRef offloading above `inlineMaxBytes`.
 	 */
 	async prepareBoundedEnvelope(
-		response: { statusCode: number; headers: Record<string, string>; body: unknown },
-		redactor: PayloadRedactor,
-		blobStore: PayloadBlobStore,
+		response: {
+			statusCode: number;
+			headers: Record<string, string | readonly string[] | number | undefined>;
+			body: unknown;
+		},
+		redactor: PayloadRedactor = defaultPayloadRedactor,
+		blobStore: PayloadBlobStore = new FileSystemPayloadBlobStore(),
 		options?: BoundedWebhookRelayOptions,
 	): Promise<BoundedWebhookResponseEnvelope> {
 		return await encodeBoundedWebhookResponse(response, redactor, blobStore, options);

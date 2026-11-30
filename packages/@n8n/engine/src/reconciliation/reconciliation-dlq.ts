@@ -47,6 +47,13 @@ function buildFallbackInlineError(
 ): BoundedPayload<DeadLetterErrorSummary> {
 	const maxMessageChars = Math.max(32, Math.min(512, Math.floor(inlineMaxBytes / 2)));
 	const rawMessage = typeof error.message === 'string' ? error.message : String(error.message);
+	const maxCodeChars = Math.max(8, Math.min(64, Math.floor(inlineMaxBytes / 4)));
+	const rawCode = typeof error.code === 'string' ? error.code : undefined;
+	const truncatedCode =
+		rawCode && rawCode.length > maxCodeChars
+			? `${rawCode.slice(0, maxCodeChars)}${TRUNCATION_SUFFIX}`
+			: rawCode;
+
 	const truncated =
 		rawMessage.length > maxMessageChars
 			? `${rawMessage.slice(0, maxMessageChars)}${TRUNCATION_SUFFIX}`
@@ -54,7 +61,7 @@ function buildFallbackInlineError(
 
 	const candidate: DeadLetterErrorSummary = {
 		message: truncated,
-		...(error.code ? { code: error.code } : {}),
+		...(truncatedCode ? { code: truncatedCode } : {}),
 	};
 
 	let redacted: DeadLetterErrorSummary;
@@ -63,11 +70,22 @@ function buildFallbackInlineError(
 	} catch {
 		redacted = {
 			message: '[REDACTED_ERROR]',
-			...(error.code ? { code: error.code } : {}),
+			...(truncatedCode ? { code: truncatedCode } : {}),
 		};
 	}
 
-	const bytes = Buffer.byteLength(JSON.stringify(redacted), 'utf8');
+	// Enforce hard inline byte ceiling even if redactor expanded fields or inlineMaxBytes is small.
+	let bytes = Buffer.byteLength(JSON.stringify(redacted), 'utf8');
+	if (bytes > inlineMaxBytes && redacted.code) {
+		redacted = { message: redacted.message };
+		bytes = Buffer.byteLength(JSON.stringify(redacted), 'utf8');
+	}
+	if (bytes > inlineMaxBytes) {
+		const budget = Math.max(0, inlineMaxBytes - Buffer.byteLength('{"message":""}', 'utf8'));
+		redacted = { message: redacted.message.slice(0, budget) };
+		bytes = Buffer.byteLength(JSON.stringify(redacted), 'utf8');
+	}
+
 	return {
 		kind: 'inline',
 		value: redacted,

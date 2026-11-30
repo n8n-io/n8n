@@ -1,5 +1,13 @@
 import { AdmittanceRejectedError, type AdmittanceService } from '../admittance';
-import { estimateJsonBytes, UnexpectedError } from '../common';
+import {
+	boundPayload,
+	defaultPayloadRedactor,
+	estimateJsonBytes,
+	FileSystemPayloadBlobStore,
+	UnexpectedError,
+	type PayloadBlobStore,
+	type PayloadRedactor,
+} from '../common';
 import {
 	createNodeLabeler,
 	deriveLoops,
@@ -109,6 +117,8 @@ export class StartExecutionService {
 		private readonly stepStore: StepStore,
 		private readonly workQueue: WorkQueue<OrchestrationMessage>,
 		private readonly validateGraph: (graph: WorkflowGraph) => void = validateExecutableGraph,
+		private readonly payloadBlobStore: PayloadBlobStore = new FileSystemPayloadBlobStore(),
+		private readonly payloadRedactor: PayloadRedactor = defaultPayloadRedactor,
 	) {}
 
 	async start(request: StartExecutionRequest): Promise<StartExecutionResult> {
@@ -149,6 +159,13 @@ export class StartExecutionService {
 				code: decision.code,
 				httpStatus: decision.httpStatus,
 				retryAfterSeconds: decision.retryAfterSeconds,
+			});
+		}
+
+		if (request.triggerOutputs !== null && request.triggerOutputs !== undefined) {
+			await boundPayload(request.triggerOutputs, this.payloadRedactor, this.payloadBlobStore, {
+				inlineMaxBytes: 1024 * 1024,
+				hardMaxBytes: 64 * 1024 * 1024,
 			});
 		}
 
