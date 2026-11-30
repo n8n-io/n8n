@@ -245,15 +245,27 @@ describe('WorkflowExecutionService', () => {
 			);
 		});
 
-		test('should route an options object to `triggerEventKey` and not to `deduplicationKey`', async () => {
+		test.each([
+			[
+				'an options object to `triggerEventKey`',
+				{ key: 't1:wf-1:node-1:message:event-1', windowSeconds: 600 },
+				{
+					deduplicationKey: undefined,
+					triggerEventKey: { key: 't1:wf-1:node-1:message:event-1', windowSeconds: 600 },
+				},
+			],
+			[
+				'a string key to `deduplicationKey`',
+				'wf-1:node-1:1700000000000',
+				{ deduplicationKey: 'wf-1:node-1:1700000000000', triggerEventKey: undefined },
+			],
+		])('should route %s only', async (_label, deduplication, expected) => {
 			const node = mock<INode>();
 			const workflow = mock<IWorkflowBase>({
 				active: true,
 				activeVersionId: 'some-version-id',
 				nodes: [node],
 			});
-			const deduplication = { key: 't1:wf-1:node-1:message:event-1', windowSeconds: 600 };
-
 			workflowRunner.run.mockResolvedValue('fake-execution-id');
 
 			await workflowExecutionService.runWorkflow(
@@ -267,33 +279,10 @@ describe('WorkflowExecutionService', () => {
 			);
 
 			const runData = workflowRunner.run.mock.calls.at(-1)![0];
-			expect(runData.triggerEventKey).toEqual(deduplication);
-			expect(runData.deduplicationKey).toBeUndefined();
-		});
-
-		test('should keep a string key on `deduplicationKey` and leave `triggerEventKey` unset', async () => {
-			const node = mock<INode>();
-			const workflow = mock<IWorkflowBase>({
-				active: true,
-				activeVersionId: 'some-version-id',
-				nodes: [node],
-			});
-
-			workflowRunner.run.mockResolvedValue('fake-execution-id');
-
-			await workflowExecutionService.runWorkflow(
-				workflow,
-				node,
-				[[]],
-				mock(),
-				'trigger',
-				undefined,
-				'wf-1:node-1:1700000000000',
-			);
-
-			const runData = workflowRunner.run.mock.calls.at(-1)![0];
-			expect(runData.deduplicationKey).toBe('wf-1:node-1:1700000000000');
-			expect(runData.triggerEventKey).toBeUndefined();
+			expect({
+				deduplicationKey: runData.deduplicationKey,
+				triggerEventKey: runData.triggerEventKey,
+			}).toEqual(expected);
 		});
 
 		test('grants only binary data that the trigger is allowed to read', async () => {

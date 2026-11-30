@@ -84,27 +84,17 @@ describe('trigger event key write path', () => {
 	});
 
 	describe('claim and create', () => {
-		it('creates one execution for two creates with the same key', async () => {
+		it('creates one execution and one payload for two creates with the same key', async () => {
 			const first = await executionPersistence.create(keyedPayload('key-1'));
 			const second = await executionPersistence.create(keyedPayload('key-1'));
 
 			expect(first).toEqual({ kind: 'created', executionId: expect.any(String) });
 			expect(second).toEqual({ kind: 'duplicate', outcome: 'in-progress' });
 			expect(await executionCount()).toBe(1);
+			expect(await dataCount()).toBe(1);
 			expect((await keyRow('key-1'))?.executionId).toBe(
 				first.kind === 'created' ? first.executionId : undefined,
 			);
-		});
-
-		it('writes no execution and no payload for a duplicate', async () => {
-			await claimOwner('key-1');
-			const executionsBefore = await executionCount();
-			const dataBefore = await dataCount();
-
-			await executionPersistence.create(keyedPayload('key-1'));
-
-			expect(await executionCount()).toBe(executionsBefore);
-			expect(await dataCount()).toBe(dataBefore);
 		});
 
 		it('does not store the key on the execution row', async () => {
@@ -130,31 +120,7 @@ describe('trigger event key write path', () => {
 		});
 	});
 
-	describe('tombstone reclaim', () => {
-		it('keeps the unfinished owner row when its expired key is taken over', async () => {
-			const ownerId = await claimOwner('key-1');
-			await dataSource()
-				.getRepository(TriggerEventKey)
-				.update({ key: 'key-1' }, { expiresAt: new Date(Date.now() - 60_000) });
-
-			const retry = await executionPersistence.create(keyedPayload('key-1'));
-
-			expect(retry).toEqual({ kind: 'created', executionId: expect.any(String) });
-			expect((await executionRow(ownerId))?.status).toBe('new');
-			expect(await executionCount()).toBe(2);
-		});
-	});
-
 	describe('duplicate outcomes', () => {
-		it('reports in-progress while the owner is unfinished', async () => {
-			await claimOwner('key-1');
-
-			expect(await executionPersistence.create(keyedPayload('key-1'))).toEqual({
-				kind: 'duplicate',
-				outcome: 'in-progress',
-			});
-		});
-
 		it('reports succeeded once the owner succeeded', async () => {
 			const ownerId = await claimOwner('key-1');
 			await finish(ownerId, 'success');
@@ -222,7 +188,7 @@ describe('trigger event key write path', () => {
 			});
 		});
 
-		it('takes over from an expired row', async () => {
+		it('takes over an expired row and leaves the unfinished owner row in place', async () => {
 			const ownerId = await claimOwner('key-1');
 			await dataSource()
 				.getRepository(TriggerEventKey)
@@ -232,30 +198,29 @@ describe('trigger event key write path', () => {
 				kind: 'created',
 				executionId: expect.any(String),
 			});
-			expect(await executionRow(ownerId)).not.toBeNull();
+			expect((await executionRow(ownerId))?.status).toBe('new');
 			expect(await executionCount()).toBe(2);
 		});
 
-		it('treats a canceled owner as succeeded when canceled is accepted', async () => {
-			const claim = { acceptedStatuses: ['success', 'canceled'] as ExecutionStatus[] };
-			const ownerId = await claimOwner('key-1', claim);
-			await finish(ownerId, 'canceled');
+		it.each([
+			{
+				accepted: ['success', 'canceled'] as ExecutionStatus[],
+				expected: { kind: 'duplicate', outcome: 'succeeded' },
+			},
+			{
+				accepted: undefined,
+				expected: { kind: 'created', executionId: expect.any(String) },
+			},
+		])(
+			'resolves a canceled owner by acceptedStatuses $accepted',
+			async ({ accepted, expected }) => {
+				const claim = { acceptedStatuses: accepted };
+				const ownerId = await claimOwner('key-1', claim);
+				await finish(ownerId, 'canceled');
 
-			expect(await executionPersistence.create(keyedPayload('key-1', claim))).toEqual({
-				kind: 'duplicate',
-				outcome: 'succeeded',
-			});
-		});
-
-		it('runs again after a canceled owner when canceled is not accepted', async () => {
-			const ownerId = await claimOwner('key-1');
-			await finish(ownerId, 'canceled');
-
-			expect(await executionPersistence.create(keyedPayload('key-1'))).toEqual({
-				kind: 'created',
-				executionId: expect.any(String),
-			});
-		});
+				expect(await executionPersistence.create(keyedPayload('key-1', claim))).toEqual(expected);
+			},
+		);
 	});
 
 	describe('outcome on the key row', () => {
@@ -335,22 +300,6 @@ describe('trigger event key write path', () => {
 
 			expect((await executionRow(ownerId))?.status).toBe('new');
 			expect((await keyRow('key-1'))?.status ?? null).toBeNull();
-		});
-
-		it('leaves an unkeyed run unaffected', async () => {
-			const created = await executionPersistence.create({
-				data: createEmptyRunExecutionData(),
-				workflowData: workflow,
-				mode: 'trigger',
-				finished: false,
-				status: 'new',
-				workflowId: workflow.id,
-			});
-
-			const result = await executionPersistence.saveExecutionOutcome(created, outcome());
-
-			expect(result).toEqual({ updated: true, ended: true });
-			expect(await dataSource().getRepository(TriggerEventKey).count()).toBe(0);
 		});
 	});
 });

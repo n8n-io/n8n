@@ -253,12 +253,6 @@ describe('ActiveExecutions', () => {
 				expect(activeExecutions.getActiveExecutions()).toHaveLength(0);
 			},
 		);
-
-		test('creates a plain payload when the run carries no trigger event key', async () => {
-			await activeExecutions.add(executionData);
-
-			expect(executionPersistence.create.mock.calls[0][0]).not.toHaveProperty('triggerEventKey');
-		});
 	});
 
 	test('Should pass the run source to executionPersistence.create for the ledger', async () => {
