@@ -2,6 +2,7 @@ import { createWorkflow, testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import {
 	dbNowLiteral,
+	ExecutionEntity,
 	parseDbTime,
 	TransactionRunner,
 	TriggerEventKey,
@@ -307,6 +308,63 @@ describe('TriggerEventKeyRepository', () => {
 				expect(result).toEqual({ kind: 'claimed' });
 			},
 		);
+
+		it.each(['abc', '1e3', '-5', '12.5', '99999999999999999999'])(
+			'treats the owner id %s as gone and takes over',
+			async (executionId) => {
+				await seedRow('k', { executionId });
+
+				const result = await repository.claim(claimInput('k', { redelivered: true }), {});
+
+				expect(result).toEqual({ kind: 'claimed' });
+				expectNoOwner(await findRow('k'));
+			},
+		);
+
+		it('reports succeeded when the owner is gone but the key row status is accepted', async () => {
+			await seedRow('k', { executionId: '2147480000', status: 'success' });
+
+			const result = await repository.claim(claimInput('k', { redelivered: true }), {});
+
+			expect(result).toEqual({ kind: 'duplicate', outcome: 'succeeded' });
+		});
+
+		it('still sees an owner execution that was soft-deleted', async () => {
+			const owner = await createOwner('running');
+			await dataSource().getRepository(ExecutionEntity).softDelete({ id: owner });
+			await seedRow('k', { executionId: owner });
+
+			const result = await repository.claim(claimInput('k', { redelivered: true }), {});
+
+			expect(result).toEqual({ kind: 'duplicate', outcome: 'in-progress' });
+		});
+
+		it('accepts nothing when acceptedStatuses is empty', async () => {
+			const owner = await createOwner('success');
+			await seedRow('k', { executionId: owner, status: 'success' });
+
+			const result = await repository.claim(
+				claimInput('k', { redelivered: true, acceptedStatuses: [] }),
+				{},
+			);
+
+			expect(result).toEqual({ kind: 'claimed' });
+		});
+
+		it('keeps the terminal values when acceptedStatuses mixes them with non-terminal ones', async () => {
+			const owner = await createOwner('error');
+			await seedRow('k', { executionId: owner, status: 'error' });
+
+			const result = await repository.claim(
+				claimInput('k', {
+					redelivered: true,
+					acceptedStatuses: ['running', 'error', 'error', 'crashed'],
+				}),
+				{},
+			);
+
+			expect(result).toEqual({ kind: 'duplicate', outcome: 'succeeded' });
+		});
 	});
 
 	describe('take-over', () => {
@@ -383,6 +441,24 @@ describe('TriggerEventKeyRepository', () => {
 			expect(await findRow('k')).toBeNull();
 			expect(await repository.claim(claimInput('k'), {})).toEqual({ kind: 'claimed' });
 		});
+
+		it('rolls a take-over back with the caller transaction', async () => {
+			const owner = await createOwner('error');
+			await seedRow('k', { executionId: owner, status: 'error' });
+
+			await expect(
+				Container.get(TransactionRunner).run({}, async (ctx) => {
+					expect(await repository.claim(claimInput('k', { redelivered: true }), ctx)).toEqual({
+						kind: 'claimed',
+					});
+					throw new Error('roll back');
+				}),
+			).rejects.toThrow('roll back');
+
+			const row = await findRow('k');
+			expect(row?.executionId).toBe(owner);
+			expect(row?.status).toBe('error');
+		});
 	});
 
 	describe('claim validation', () => {
@@ -420,6 +496,20 @@ describe('TriggerEventKeyRepository', () => {
 			const row = await findRow('k');
 			expect(row?.windowSeconds).toBe(3600);
 			expect(parseDbTime(row!.expiresAt).getTime()).toBeLessThan(before + 3600_000 + 60_000);
+		});
+
+		it('keeps windowSeconds 3600 and clamps 3601', async () => {
+			await repository.claim(claimInput('at', { windowSeconds: 3600 }), {});
+			await repository.claim(claimInput('over', { windowSeconds: 3601 }), {});
+
+			expect((await findRow('at'))?.windowSeconds).toBe(3600);
+			expect((await findRow('over'))?.windowSeconds).toBe(3600);
+		});
+
+		it('rejects Infinity as windowSeconds', async () => {
+			await expect(
+				repository.claim(claimInput('k', { windowSeconds: Number.POSITIVE_INFINITY }), {}),
+			).rejects.toThrow(UserError);
 		});
 
 		it('defaults acceptedStatuses to success only', async () => {
