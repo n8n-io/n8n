@@ -57,7 +57,7 @@ const genericCredentialRequest = async (ctx: ISupplyDataFunctions, itemIndex: nu
 	const genericType = ctx.getNodeParameter('genericAuthType', itemIndex) as string;
 
 	if (genericType === 'httpBasicAuth' || genericType === 'httpDigestAuth') {
-		const basicAuth = await ctx.getCredentials('httpBasicAuth', itemIndex);
+		const basicAuth = await ctx.getCredentials(genericType, itemIndex);
 		const sendImmediately = genericType === 'httpDigestAuth' ? false : undefined;
 
 		return async (options: IHttpRequestOptions) => {
@@ -125,16 +125,12 @@ const genericCredentialRequest = async (ctx: ISupplyDataFunctions, itemIndex: nu
 		};
 	}
 
-	if (genericType === 'httpTemplatedCustomAuth') {
-		const templatedAuth = await ctx.getCredentials('httpTemplatedCustomAuth', itemIndex);
+	if (genericType === 'httpTemplatedCustomAuth' || genericType === 'httpMultipleHeadersAuth') {
+		const credentials = await ctx.getCredentials(genericType, itemIndex);
 
 		return async (options: IHttpRequestOptions) => {
-			assertCredentialUrlAllowed(ctx, templatedAuth, options);
-			return await ctx.helpers.httpRequestWithAuthentication.call(
-				ctx,
-				'httpTemplatedCustomAuth',
-				options,
-			);
+			assertCredentialUrlAllowed(ctx, credentials, options);
+			return await ctx.helpers.httpRequestWithAuthentication.call(ctx, genericType, options);
 		};
 	}
 

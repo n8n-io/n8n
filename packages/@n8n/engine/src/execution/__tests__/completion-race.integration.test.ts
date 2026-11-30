@@ -28,6 +28,10 @@ class RecordingQueue<T> implements WorkQueue<T> {
 	start() {}
 
 	async stop() {}
+
+	async size() {
+		return this.published.length;
+	}
 }
 
 class RecordingPublisher implements LifecycleEventPublisher {
@@ -78,6 +82,7 @@ async function setup(dataSource: DataSource, graph: WorkflowGraph, queued: strin
 		new LifecycleEventPublisherFactory(publisher),
 		noopExecutionResponseSender,
 		{ cancelSubExecutions: vi.fn() } as unknown as CancelExecutionService,
+		{ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 	);
 	const executionId = generateId();
 
@@ -92,6 +97,8 @@ async function setup(dataSource: DataSource, graph: WorkflowGraph, queued: strin
 		callerContext: { hostMode: 'trigger' },
 		responseExpectation: { kind: 'none' },
 		parent: null,
+		errorSource: null,
+		resolveErrorWorkflowOnFailure: false,
 		lifecycleEventSubscription: { kind: 'all' },
 	});
 	await stepStore.createSteps(executionId, [
@@ -111,7 +118,7 @@ async function setup(dataSource: DataSource, graph: WorkflowGraph, queued: strin
 		async complete(nodeId: string, { iteration = 0, outputs = items } = {}) {
 			const id = await stepId(nodeId, iteration);
 			expect(await stepStore.claimStep(id)).not.toBeNull();
-			expect(await stepStore.completeStep(id, outputs)).toBe(true);
+			expect(await stepStore.completeStep(id, outputs, null)).toBe(true);
 		},
 		async settle(nodeId: string, iteration = 0) {
 			const id = await stepId(nodeId, iteration);
