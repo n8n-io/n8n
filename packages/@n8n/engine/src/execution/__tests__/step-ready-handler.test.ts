@@ -9,7 +9,11 @@ import {
 } from '../../lifecycle-events';
 import { noopExecutionResponseSender, type ExecutionResponseSender } from '../../response-channel';
 import type { OrchestrationMessage, WorkQueue } from '../../queue';
-import type { ExecutionRecord, ExecutionStore } from '../execution-store';
+import {
+	ExecutionNotFoundError,
+	type ExecutionRecord,
+	type ExecutionStore,
+} from '../execution-store';
 import {
 	stepKeyId,
 	type StepSlots,
@@ -20,6 +24,7 @@ import { InvalidParentLinkError, type StartExecutionService } from '../start-exe
 import { attachStepErrorDetails } from '../step-error-details';
 import { resolveInputReads, StepReadyHandler } from '../step-ready-handler';
 import type { StepRecord, StepStore, StepSummary } from '../step-store';
+import { fakeWorkQueue } from '../../queue/__tests__/fake-work-queue';
 
 /** Key for a `loadStepsByKeys` result at iteration 0, as the handler requests them. */
 const at = (nodeId: string) => stepKeyId({ nodeId, iteration: 0 });
@@ -119,6 +124,7 @@ function makeExecutionStore(
 		refreshLiveStatus: vi.fn(),
 		loadLiveSubExecutionIds: vi.fn().mockResolvedValue([]),
 		findPrunableExecutions: vi.fn(),
+		findRetentionCountCutoff: vi.fn(),
 		deleteEndedExecutions: vi.fn(),
 	};
 }
@@ -163,13 +169,16 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		renewQueuedStep: vi.fn(),
 		findStaleRunningSteps: vi.fn().mockResolvedValue([]),
 		failStaleRunningStep: vi.fn(),
+		findStaleSettledSteps: vi.fn().mockResolvedValue([]),
+		renewSettledStep: vi.fn(),
+		acknowledgeSettledStep: vi.fn(),
 		failWaitingStep: vi.fn().mockResolvedValue(true),
 		...overrides,
 	} satisfies StepStore;
 }
 
 function makeQueue(): WorkQueue<OrchestrationMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn() };
+	return fakeWorkQueue();
 }
 
 function makeExecutor(result: unknown = { outputs: [[{ json: { ok: true } }]] }): IStepExecutor {
@@ -812,6 +821,60 @@ describe('StepReadyHandler', () => {
 		expect(stepStore.completeStep).not.toHaveBeenCalled();
 		expect(stepStore.failStep).not.toHaveBeenCalled();
 		expect(queue.publish).not.toHaveBeenCalled();
+	});
+
+	it('does nothing and does not reject when the execution has no row after the claim', async () => {
+		const stepStore = makeStepStore();
+		const queue = makeQueue();
+		const executor = makeExecutor();
+		const executionStore = makeExecutionStore();
+		vi.mocked(executionStore.loadExecution).mockRejectedValue(new ExecutionNotFoundError('exec-1'));
+		const lifecycleEventPublisher = makeLifecycleEventPublisher();
+		const handler = makeHandler(
+			executionStore,
+			stepStore,
+			queue,
+			{ v1StepExecutor: executor },
+			lifecycleEventPublisher,
+		);
+
+		await expect(handler.handle(event)).resolves.toBeUndefined();
+
+		expect(executor.execute).not.toHaveBeenCalled();
+		expect(stepStore.cancelStep).not.toHaveBeenCalled();
+		expect(stepStore.completeStep).not.toHaveBeenCalled();
+		expect(queue.publish).not.toHaveBeenCalled();
+		expect(lifecycleEventPublisher.publish).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ reason: 'the missing execution is another one', step: {}, missingExecutionId: 'exec-2' },
+		{
+			reason: 'the execution has no row and the claimed step belongs to another execution',
+			step: { executionId: 'exec-other' },
+			missingExecutionId: 'exec-1',
+		},
+	])('rejects when $reason', async ({ step, missingExecutionId }) => {
+		const executionStore = makeExecutionStore();
+		vi.mocked(executionStore.loadExecution).mockRejectedValue(
+			new ExecutionNotFoundError(missingExecutionId),
+		);
+		const handler = makeHandler(executionStore, makeStepStore(step), makeQueue(), {
+			v1StepExecutor: makeExecutor(),
+		});
+
+		await expect(handler.handle(event)).rejects.toBeInstanceOf(ExecutionNotFoundError);
+	});
+
+	it('rejects when the execution load fails for another reason', async () => {
+		const executionStore = makeExecutionStore();
+		const loadError = new Error('connection lost');
+		vi.mocked(executionStore.loadExecution).mockRejectedValue(loadError);
+		const handler = makeHandler(executionStore, makeStepStore(), makeQueue(), {
+			v1StepExecutor: makeExecutor(),
+		});
+
+		await expect(handler.handle(event)).rejects.toBe(loadError);
 	});
 
 	it('settles a claimed step as cancelled when its execution has ended, announcing nothing', async () => {
@@ -1730,14 +1793,11 @@ describe('StepReadyHandler lifecycle events', () => {
 			}),
 			stop: vi.fn(),
 		};
-		const queue: WorkQueue<OrchestrationMessage> = {
-			publish: vi.fn(async (message: OrchestrationMessage) => {
-				order.push(`queue:${message.type}`);
-				await Promise.resolve();
-			}),
-			start: vi.fn(),
-			stop: vi.fn(),
-		};
+		const queue = fakeWorkQueue<OrchestrationMessage>();
+		queue.publish.mockImplementation(async (message) => {
+			order.push(`queue:${message.type}`);
+			await Promise.resolve();
+		});
 		const handler = makeHandler(
 			makeExecutionStore(),
 			makeStepStore(),
