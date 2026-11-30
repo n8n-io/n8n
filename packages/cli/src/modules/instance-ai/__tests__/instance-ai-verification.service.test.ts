@@ -112,8 +112,7 @@ describe('InstanceAiVerificationService', () => {
 			);
 			expect(createModelMock).toHaveBeenCalledWith(modelConfig, expect.any(Function));
 			expect(generateTextMock).toHaveBeenCalledWith(
-				// OpenAI's Responses API rejects max_output_tokens below 16.
-				expect.objectContaining({ prompt: 'Reply with OK.', maxOutputTokens: 16 }),
+				expect.objectContaining({ prompt: 'Reply with OK.' }),
 			);
 		});
 

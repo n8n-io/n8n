@@ -27,12 +27,6 @@ const VERIFICATION_TIMEOUT_MS = 30_000;
 const MAX_ERROR_MESSAGE_LENGTH = 512;
 
 /**
- * The probe only needs the call to succeed, not its text, but OpenAI's
- * Responses API rejects `max_output_tokens` below 16.
- */
-const VERIFICATION_MAX_OUTPUT_TOKENS = 16;
-
-/**
  * Providers can echo credentials back in error messages. Scrub known secret
  * shapes (API keys, bearer tokens, key=value pairs), drop URL query strings
  * (e.g. ?key=...), and cap the length.
@@ -138,8 +132,8 @@ export class InstanceAiVerificationService {
 			const startedAt = performance.now();
 			await generateText({
 				model: createModel(modelConfig, createAiProxyFetch(this.outboundHttp)),
+				// No output limit: on /chat/completions it becomes `max_tokens`, which GPT-5 models refuse.
 				prompt: 'Reply with OK.',
-				maxOutputTokens: VERIFICATION_MAX_OUTPUT_TOKENS,
 				abortSignal: AbortSignal.timeout(VERIFICATION_TIMEOUT_MS),
 			});
 			return { ok: true, latencyMs: Math.round(performance.now() - startedAt) };
