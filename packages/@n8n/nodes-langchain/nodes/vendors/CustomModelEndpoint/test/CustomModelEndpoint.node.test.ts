@@ -737,6 +737,7 @@ describe('CustomModelEndpoint', () => {
 const GATEWAY = 'https://gateway.example.com/v1';
 const TOKEN_URL = 'https://gateway.example.com/oauth2/token';
 const CHAT_URL = `${GATEWAY}/chat/completions`;
+const RESPONSES_URL = `${GATEWAY}/responses`;
 
 /**
  * Everything above mocks the transport away. This block runs the real one against a
@@ -787,6 +788,71 @@ describe('CustomModelEndpoint, through the real transport', () => {
 
 		return ctx;
 	};
+
+	/** The same context, pointed at the Responses route. */
+	const respondingWithOAuth2 = (items: number) => {
+		const ctx = contextSignedInWithOAuth2(items);
+		const parameters = ctx.getNodeParameter as ReturnType<typeof vi.fn>;
+		const chatCompletions = parameters.getMockImplementation()!;
+		ctx.getNodeParameter = vi
+			.fn()
+			.mockImplementation((name: string, itemIndex: number, fallback: unknown) => {
+				if (name === 'apiFormat') return 'responses';
+				if (name === 'input') return 'ask me';
+				return chatCompletions(name, itemIndex, fallback);
+			});
+
+		return ctx;
+	};
+
+	const respondsWith = (body: unknown) => (url: string) =>
+		new Response(
+			JSON.stringify(url === TOKEN_URL ? { access_token: 'token', expires_in: 3600 } : body),
+			{ status: 200, headers: { 'content-type': 'application/json' } },
+		);
+
+	// Every Responses assertion above this block runs against a mocked SDK, which skips
+	// the pass the client makes over the answer before it hands one back
+	it('posts the Responses body to /responses, with the login and the gateway headers', async () => {
+		gateway.reply = respondsWith(responsesAnswer());
+
+		const items = await new CustomModelEndpoint().execute.call(respondingWithOAuth2(1));
+
+		const [call] = gateway.calls.filter((entry) => entry.url === RESPONSES_URL);
+		expect(call).toBeDefined();
+		expect(call.headers.get('authorization')).toBe('Bearer token');
+		expect(call.headers.get('x-item-0')).toBe('set');
+		expect(items[0][0].json).toMatchObject({ text: 'hello', status: 'completed' });
+	});
+
+	it('names the gateway when it answers without the output of a Responses call', async () => {
+		gateway.reply = respondsWith({ object: 'response', status: 'completed' });
+
+		const failure = await new CustomModelEndpoint().execute
+			.call(respondingWithOAuth2(1))
+			.catch((error: Error) => error);
+
+		expect((failure as Error).message).toContain('answer this node cannot read');
+	});
+
+	it('reshapes a refused Responses call the way it does a refused chat call', async () => {
+		gateway.reply = (url) =>
+			url === TOKEN_URL
+				? new Response(JSON.stringify({ access_token: 'token', expires_in: 3600 }), {
+						status: 200,
+						headers: { 'content-type': 'application/json' },
+					})
+				: new Response(JSON.stringify({ error: { message: 'the key is not valid' } }), {
+						status: 401,
+						headers: { 'content-type': 'application/json' },
+					});
+
+		const failure = await new CustomModelEndpoint().execute
+			.call(respondingWithOAuth2(1))
+			.catch((error: Error) => error);
+
+		expect((failure as Error).message).toContain('the key is not valid');
+	});
 
 	it.each([2, 5])('signs in one time for a run of %i items', async (items) => {
 		gateway.reply = (url) =>

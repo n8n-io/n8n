@@ -396,8 +396,7 @@ export class CustomModelEndpoint implements INodeType {
 				const extraBody: unknown = this.getNodeParameter('extraBody', itemIndex, '');
 				const headerRows = this.getNodeParameter('headers.header', itemIndex, []) as IDataObject[];
 
-				const hasExtraBody =
-					typeof extraBody === 'string' ? extraBody.trim() !== '' : Boolean(extraBody);
+				const hasExtraBody = hasJsonValue(extraBody);
 				const usesResponses =
 					this.getNodeParameter('apiFormat', itemIndex, CHAT_COMPLETIONS_FORMAT) ===
 					RESPONSES_FORMAT;

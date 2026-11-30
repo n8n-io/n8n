@@ -34,7 +34,7 @@ export const apiFormatField: INodeProperties = {
 
 export const responsesFormatNotice: INodeProperties = {
 	displayName:
-		'Check that your gateway serves /responses. The OpenAI built-in tools are not available here, and a tool definition in Extra Body uses the flat Responses shape.',
+		'Check that your gateway serves /responses. This node has no field for the OpenAI built-in tools, and a tool definition in Extra Body uses the flat Responses shape.',
 	name: 'notice',
 	type: 'notice',
 	default: '',

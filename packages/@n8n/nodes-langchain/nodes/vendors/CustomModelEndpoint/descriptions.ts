@@ -99,7 +99,8 @@ const responsesOnlyFields: INodeProperties[] = [
 		type: 'json',
 		default: '',
 		placeholder: '{ "run": "nightly" }',
-		description: 'Key-value pairs stored on the response, for your own filtering later',
+		description:
+			'Key-value pairs stored on the response, for your own filtering later. Every value is text.',
 		displayOptions: { show: { '/apiFormat': [RESPONSES_FORMAT] } },
 	},
 	{
