@@ -6,7 +6,7 @@
 import { SelectItem as RekaSelectItem, SelectItemIndicator, SelectItemText } from 'reka-ui';
 import { computed, useCssModule } from 'vue';
 
-import type { SelectItemSlots, SelectOptionBase } from './Select.types';
+import type { SelectItemOverflow, SelectItemSlots, SelectOptionBase } from './Select.types';
 import Icon from '../../../components/N8nIcon/Icon.vue';
 
 defineOptions({ inheritAttrs: false });
@@ -14,9 +14,16 @@ defineOptions({ inheritAttrs: false });
 type SelectItemComponentProps = SelectOptionBase & {
 	class?: string | Record<string, boolean> | Array<string | Record<string, boolean>>;
 	strokeWidth?: number;
+	/**
+	 * How the label fits when it is wider than the row.
+	 * @defaultValue 'truncate'
+	 */
+	itemOverflow?: SelectItemOverflow;
 };
 
-const props = defineProps<SelectItemComponentProps>();
+const props = withDefaults(defineProps<SelectItemComponentProps>(), {
+	itemOverflow: 'truncate',
+});
 defineSlots<SelectItemSlots>();
 const $style = useCssModule();
 
@@ -46,7 +53,10 @@ const typeaheadText = computed(() => props.textValue ?? props.label);
 			<Icon v-if="props.icon" :icon="props.icon" color="text-base" v-bind="leadingProps" />
 		</slot>
 
-		<SelectItemText :class="$style.itemText">
+		<SelectItemText
+			:class="[$style.itemText, props.itemOverflow === 'truncate' && $style.itemTextTruncate]"
+			:data-overflow="props.itemOverflow"
+		>
 			<slot name="item-label" :item="props">
 				{{ props.label }}
 			</slot>
@@ -59,7 +69,9 @@ const typeaheadText = computed(() => props.textValue ?? props.label);
 	</RekaSelectItem>
 </template>
 
-<style module>
+<style lang="scss" module>
+@use '../../../css/mixins/utils';
+
 .itemLeading {
 	flex-shrink: 0;
 	margin-top: var(--spacing--5xs);
@@ -68,10 +80,12 @@ const typeaheadText = computed(() => props.textValue ?? props.label);
 .itemText {
 	flex-grow: 1;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: break-word;
 	line-height: var(--line-height--lg);
+}
+
+.itemTextTruncate {
+	@include utils.utils-ellipsis;
 }
 
 .itemIndicator,
