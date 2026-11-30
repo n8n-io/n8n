@@ -2087,9 +2087,12 @@ describe('Execution Lifecycle Hooks', () => {
 	});
 
 	describe('the recorded trigger on workflow events', () => {
-		it.each([getLifecycleHooksForRegularMain, getLifecycleHooksForScalingMain])(
-			'keeps the recorded trigger when an early failure returns new run data (%s)',
-			async (createHooks) => {
+		it.each([
+			{ hooks: 'regular main', create: getLifecycleHooksForRegularMain },
+			{ hooks: 'scaling main', create: getLifecycleHooksForScalingMain },
+		])(
+			'keeps the recorded trigger when an early failure returns new run data ($hooks)',
+			async ({ create: createHooks }) => {
 				const hooks = createHooks(
 					{
 						executionMode: 'webhook',
