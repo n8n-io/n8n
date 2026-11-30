@@ -14,6 +14,7 @@ import type { Lease } from '@n8n/leases';
 import { backoffSeconds } from './claim-backoff';
 import type { LeaseTransaction } from './durable-lease.service';
 import { HeldLease } from './held-lease';
+import { BEAT_JITTER } from './lease-session-manager';
 import type { LeaseSessionListener, SessionClock } from './lease-session-manager';
 import { track } from './promises';
 
@@ -28,6 +29,7 @@ export interface LeaseClaimerDeps {
 		| 'backoffMaxSeconds'
 		| 'renewSeconds'
 		| 'handoverSeconds'
+		| 'marginSeconds'
 	>;
 	leases: LeaseRepository;
 	kinds: LeaseKindRepository;
@@ -58,9 +60,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private claimNotBefore = 0;
 
+	private lastSuccessfulCheckStartMs = 0;
+
 	constructor(private readonly deps: LeaseClaimerDeps) {}
 
 	onSessionStarted(_sessionId: string): void {
+		this.lastSuccessfulCheckStartMs = this.deps.clock.monotonicMs();
 		// A new session waits one renewal interval before it claims, because its view of the live sessions is new.
 		this.claimNotBefore = this.deps.clock.monotonicMs() + this.deps.config.renewSeconds * 1000;
 		if (this.stopped || this.polling) return;
@@ -85,7 +90,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	onSessionLost(_sessionId: string): void {
-		for (const lease of this.heldLeasesByKey.values()) lease.abort('lost');
+		this.abortAllLost();
 	}
 
 	async stop(): Promise<void> {
@@ -103,10 +108,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 		try {
 			rows = await leases.findHeldBySession(kind, sessionId, {});
 		} catch (error) {
-			// A failed read aborts nothing; the next renewal checks again.
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
+			if (clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs())
+				this.abortAllLost();
 			return;
 		}
+		this.lastSuccessfulCheckStartMs = readStartedMs;
 		const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 		for (const lease of this.heldLeasesByKey.values()) {
 			// The read can miss a lease claimed after it started, so a missing row does not prove that the lease is lost.
@@ -114,6 +121,15 @@ export class LeaseClaimer implements LeaseSessionListener {
 			const row = rowsByKey.get(lease.key);
 			if (row?.fencingToken !== lease.fencingToken || row.revoked) lease.abort('lost');
 		}
+	}
+
+	private failSafeMs(): number {
+		const { handoverSeconds, renewSeconds, marginSeconds } = this.deps.config;
+		return (handoverSeconds - (renewSeconds * (1 + BEAT_JITTER) + marginSeconds)) * 1000;
+	}
+
+	private abortAllLost(): void {
+		for (const lease of this.heldLeasesByKey.values()) lease.abort('lost');
 	}
 
 	private schedulePoll(): void {

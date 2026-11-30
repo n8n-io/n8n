@@ -18,6 +18,8 @@ describe('LeaseClaimer', () => {
 	const BATCH = 2;
 	const FIRST_CLAIM_WAIT_MS = 5000;
 	const HANDOVER_SECONDS = 45;
+	const MARGIN_SECONDS = 2;
+	const FAIL_SAFE_MS = 37_500;
 	const txCtx = { trx: 'transaction' } as unknown as OperationContext;
 
 	let leases: ReturnType<typeof mock<LeaseRepository>>;
@@ -55,6 +57,7 @@ describe('LeaseClaimer', () => {
 				backoffMaxSeconds: 300,
 				renewSeconds: 5,
 				handoverSeconds: HANDOVER_SECONDS,
+				marginSeconds: MARGIN_SECONDS,
 			},
 			leases,
 			kinds,
@@ -638,9 +641,9 @@ describe('LeaseClaimer', () => {
 			]);
 		});
 
-		it('logs and aborts nothing when the read fails', async () => {
+		it('logs and aborts nothing when the read fails before the fail-safe threshold', async () => {
 			await claimHeld(['a']);
-			nowMs = 100;
+			nowMs = FAIL_SAFE_MS - FIRST_CLAIM_WAIT_MS;
 			leases.findHeldBySession.mockRejectedValue(new Error('database unavailable'));
 
 			await beat();
@@ -650,6 +653,74 @@ describe('LeaseClaimer', () => {
 				expect.objectContaining({ kind: 'test-kind', sessionId: 'session-1' }),
 			);
 			expect(leaseOf('a').signal.aborted).toBe(false);
+		});
+
+		it('aborts every held lease with lost when reads keep failing past the fail-safe threshold', async () => {
+			await claimHeld(['a', 'b']);
+			leases.findHeldBySession.mockRejectedValue(new Error('database unavailable'));
+			nowMs = 100;
+			await beat();
+			nowMs = 20_000;
+			await beat();
+
+			expect(leaseOf('a').signal.aborted).toBe(false);
+
+			nowMs = FAIL_SAFE_MS - FIRST_CLAIM_WAIT_MS + 1;
+			await beat();
+
+			for (const lease of heldLeases()) {
+				expect(lease.signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
+			}
+			expect(leases.release).toHaveBeenCalledTimes(2);
+		});
+
+		it('counts the fail-safe threshold from the start of the last successful read', async () => {
+			await claimHeld(['a']);
+			nowMs = 10_000;
+			let finishRead!: (
+				rows: Array<{ key: string; fencingToken: number; revoked: boolean }>,
+			) => void;
+			leases.findHeldBySession.mockImplementationOnce(
+				async () => await new Promise((resolve) => (finishRead = resolve)),
+			);
+			await beat();
+			nowMs = 20_000;
+			finishRead([{ key: 'a', fencingToken: 11, revoked: false }]);
+			await vi.advanceTimersByTimeAsync(0);
+			leases.findHeldBySession.mockRejectedValue(new Error('database unavailable'));
+
+			nowMs = 10_000 + FAIL_SAFE_MS;
+			await beat();
+
+			expect(leaseOf('a').signal.aborted).toBe(false);
+
+			nowMs = 10_000 + FAIL_SAFE_MS + 1;
+			await beat();
+
+			expect(leaseOf('a').signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
+		});
+
+		it('checks normally on later beats after the fail-safe abort', async () => {
+			await claimHeld(['a']);
+			leases.findHeldBySession.mockRejectedValueOnce(new Error('database unavailable'));
+			nowMs = FAIL_SAFE_MS;
+			await beat();
+			expect(leaseOf('a').signal.aborted).toBe(true);
+
+			leases.existsClaimable.mockResolvedValueOnce(true);
+			leases.lockClaimable.mockResolvedValueOnce([row('c')]);
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+			nowMs = FAIL_SAFE_MS + 100;
+			leases.findHeldBySession.mockResolvedValueOnce([
+				{ key: 'c', fencingToken: 11, revoked: false },
+			]);
+			await beat();
+			nowMs = FAIL_SAFE_MS + 200;
+			leases.findHeldBySession.mockRejectedValueOnce(new Error('database unavailable'));
+			await beat();
+
+			expect(leases.findHeldBySession).toHaveBeenCalledTimes(3);
+			expect(leaseOf('c').signal.aborted).toBe(false);
 		});
 
 		it('starts no read for a renewal after the claimer stopped', async () => {

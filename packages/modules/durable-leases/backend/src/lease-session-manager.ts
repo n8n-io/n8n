@@ -50,7 +50,7 @@ interface ClockReading {
 
 const WATCHDOG_INTERVAL_MS = 100;
 
-const BEAT_JITTER = 0.1;
+export const BEAT_JITTER = 0.1;
 
 export class LeaseSessionManager {
 	private currentId: string | undefined;
