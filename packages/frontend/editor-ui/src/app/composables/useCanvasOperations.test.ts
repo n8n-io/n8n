@@ -8426,7 +8426,7 @@ describe('useCanvasOperations', () => {
 			);
 			return {
 				nodeId: 'http',
-				node: { name: 'HTTP', typeVersion: 1, parameters: { url: 'https://n8n.io' } },
+				restoreTo: { name: 'HTTP', typeVersion: 1, parameters: { url: 'https://n8n.io' } },
 				fromVersion: 2,
 				connectionsToRestore: [toRestore],
 				connectionsToRemove: [toRemove],
@@ -8545,7 +8545,7 @@ describe('useCanvasOperations', () => {
 
 			useCanvasOperations().revertChangeNodeVersion({
 				...payload,
-				node: { ...payload.node, credentials },
+				restoreTo: { ...payload.restoreTo, credentials },
 			});
 
 			expect(workflowDocumentStoreInstance.updateNodeProperties).toHaveBeenCalledWith({

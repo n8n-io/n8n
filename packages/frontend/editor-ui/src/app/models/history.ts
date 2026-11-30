@@ -35,7 +35,9 @@ export type NodeVersionSnapshot = Pick<
 
 export type RevertChangeNodeVersionPayload = {
 	nodeId: string;
-	node: NodeVersionSnapshot;
+	/** The state to put back: the node before the update on undo, the node before the undo on redo. */
+	restoreTo: NodeVersionSnapshot;
+	/** The version the node must be on now, or the revert does nothing. */
 	fromVersion: number;
 	connectionsToRestore: Array<[IConnection, IConnection]>;
 	connectionsToRemove: Array<[IConnection, IConnection]>;
@@ -398,7 +400,7 @@ export class ChangeNodeVersionCommand extends Command {
 		return await new Promise<void>((resolve) => {
 			const payload: RevertChangeNodeVersionPayload = {
 				nodeId: this.nodeId,
-				node: this.before,
+				restoreTo: this.before,
 				fromVersion: this.after.typeVersion,
 				connectionsToRestore: this.connectionsToRestore,
 				connectionsToRemove: this.connectionsToRemove,

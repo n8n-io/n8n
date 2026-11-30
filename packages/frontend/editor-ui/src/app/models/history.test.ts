@@ -169,7 +169,7 @@ describe('ChangeNodeVersionCommand', () => {
 
 		expect(payload).toEqual({
 			nodeId: 'node-1',
-			node: before(),
+			restoreTo: before(),
 			fromVersion: 2,
 			connectionsToRestore: restored,
 			connectionsToRemove: removed,
@@ -188,9 +188,9 @@ describe('ChangeNodeVersionCommand', () => {
 		afterSource.parameters.url = 'https://changed.example';
 		afterSource.credentials!.httpBasicAuth.name = 'changed';
 
-		expect((await revertAndCapture(command)).node).toEqual(before());
+		expect((await revertAndCapture(command)).restoreTo).toEqual(before());
 		const reverse = command.getReverseCommand(2) as ChangeNodeVersionCommand;
-		expect((await revertAndCapture(reverse)).node).toEqual(after());
+		expect((await revertAndCapture(reverse)).restoreTo).toEqual(after());
 	});
 
 	it('reverses by swapping the snapshots and the two connection lists', async () => {
@@ -202,7 +202,7 @@ describe('ChangeNodeVersionCommand', () => {
 
 		expect(payload).toMatchObject({
 			nodeId: 'node-1',
-			node: after(),
+			restoreTo: after(),
 			fromVersion: 1,
 			connectionsToRestore: removed,
 			connectionsToRemove: restored,
@@ -226,7 +226,7 @@ describe('ChangeNodeVersionCommand', () => {
 		const reverse = command.getReverseCommand(2) as ChangeNodeVersionCommand;
 
 		const payload = await revertAndCapture(reverse);
-		expect(payload.node).toEqual(expected);
+		expect(payload.restoreTo).toEqual(expected);
 		expect(payload.fromVersion).toBe(1);
 	});
 
@@ -238,7 +238,7 @@ describe('ChangeNodeVersionCommand', () => {
 		const payload = await revertAndCapture(
 			command.getReverseCommand(2) as ChangeNodeVersionCommand,
 		);
-		expect(payload.node).toEqual(after());
+		expect(payload.restoreTo).toEqual(after());
 	});
 
 	it('is equal only for the same node id and the same version pair', () => {

@@ -255,8 +255,8 @@ describe('useHistoryHelper', () => {
 			await waitFor(() => expect(pushCommandToUndoMock).toHaveBeenCalledTimes(1));
 
 			expect(payloads).toHaveLength(2);
-			expect(payloads[0]).toMatchObject({ node: before, fromVersion: 2 });
-			expect(payloads[1]).toMatchObject({ node: editedNode, fromVersion: 1 });
+			expect(payloads[0]).toMatchObject({ restoreTo: before, fromVersion: 2 });
+			expect(payloads[1]).toMatchObject({ restoreTo: editedNode, fromVersion: 1 });
 		});
 	});
 });

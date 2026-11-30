@@ -1026,7 +1026,7 @@ describe('NodeView', () => {
 	describe('Revert of a node version change', () => {
 		const payload = (): RevertChangeNodeVersionPayload => ({
 			nodeId: 'set-1',
-			node: { name: 'Set', typeVersion: 1, parameters: { mode: 'manual' } },
+			restoreTo: { name: 'Set', typeVersion: 1, parameters: { mode: 'manual' } },
 			fromVersion: 2,
 			connectionsToRestore: [],
 			connectionsToRemove: [],
@@ -1058,7 +1058,7 @@ describe('NodeView', () => {
 			expect(workflowDocumentStore.getNodeById('set-1')?.typeVersion).toBe(2);
 			const revert = payload();
 			// The store mutates the node in place, so keep what the handler receives.
-			const onBeforeRevert = vi.fn((live: RevertChangeNodeVersionPayload['node']) => ({
+			const onBeforeRevert = vi.fn((live: RevertChangeNodeVersionPayload['restoreTo']) => ({
 				typeVersion: live.typeVersion,
 				parameters: { ...live.parameters },
 			}));

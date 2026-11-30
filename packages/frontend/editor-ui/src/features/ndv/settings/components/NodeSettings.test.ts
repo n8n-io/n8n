@@ -1114,7 +1114,7 @@ describe('NodeSettings', () => {
 					connectionsToRemove: [],
 				});
 				// The store wrote into the node object after the copy was taken.
-				expect(payloads[0].node).toEqual({
+				expect(payloads[0].restoreTo).toEqual({
 					name: httpNode.name,
 					typeVersion: 1,
 					parameters: { url: 'https://example.com', timeout: 10 },

@@ -526,36 +526,37 @@ export function useCanvasOperations() {
 	// Must stay synchronous: the command reads what `onBeforeRevert` captured right after `emit`. The caller enforces read-only.
 	function revertChangeNodeVersion({
 		nodeId,
-		node,
+		restoreTo,
 		fromVersion,
 		connectionsToRestore,
 		connectionsToRemove,
 		onBeforeRevert,
 	}: RevertChangeNodeVersionPayload) {
-		const current = workflowDocumentStore.value.getNodeById(nodeId);
+		const liveNode = workflowDocumentStore.value.getNodeById(nodeId);
 		// Only revert a node that is on the version the command expects to leave.
-		if (!current || current.typeVersion !== fromVersion) return;
+		if (!liveNode || liveNode.typeVersion !== fromVersion) return;
 
-		onBeforeRevert(current);
+		onBeforeRevert(liveNode);
 
-		const { name } = current;
-		const hasCredentials = node.credentials !== undefined || current.credentials !== undefined;
+		const { name } = liveNode;
+		const hasCredentials =
+			restoreTo.credentials !== undefined || liveNode.credentials !== undefined;
 		// The node write comes first: a connection is checked against the ports of the node's version.
 		workflowDocumentStore.value.setNodeTypeVersion(
 			name,
-			node.typeVersion,
-			deepCopy(node.parameters),
+			restoreTo.typeVersion,
+			deepCopy(restoreTo.parameters),
 		);
 		if (hasCredentials) {
 			workflowDocumentStore.value.updateNodeProperties({
 				name,
-				properties: { credentials: deepCopy(node.credentials) },
+				properties: { credentials: deepCopy(restoreTo.credentials) },
 			});
 		}
 
 		// The node may have been renamed since the snapshot was taken.
 		const withCurrentName = (endpoint: IConnection) =>
-			endpoint.node === node.name ? { ...endpoint, node: name } : endpoint;
+			endpoint.node === restoreTo.name ? { ...endpoint, node: name } : endpoint;
 		const remap = ([source, target]: [IConnection, IConnection]): [IConnection, IConnection] => [
 			withCurrentName(source),
 			withCurrentName(target),
