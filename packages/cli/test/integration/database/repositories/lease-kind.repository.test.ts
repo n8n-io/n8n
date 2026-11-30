@@ -378,4 +378,81 @@ describe('LeaseKindRepository', () => {
 			});
 		});
 	});
+
+	describe('takeFullSyncTurn', () => {
+		const INTERVAL_SECONDS = 300;
+
+		const readLastFullSyncAt = async () => {
+			const row = await Container.get(DataSource)
+				.getRepository(LeaseKind)
+				.findOneByOrFail({ kind: 'test-kind' });
+			return row.lastFullSyncAt;
+		};
+
+		const readDbNow = async () => {
+			const isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
+			const [row]: { dbNow: Date | string }[] = await Container.get(DataSource).query(
+				`SELECT ${dbTxNowLiteral(isPostgres)} AS "dbNow"`,
+			);
+			return parseDbTime(row.dbNow).getTime();
+		};
+
+		beforeEach(async () => {
+			await repository.insertIfMissing('test-kind', {});
+		});
+
+		it('takes the first turn and sets the last full sync time from the database time', async () => {
+			const dbBefore = await readDbNow();
+
+			const taken = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+
+			const dbAfter = await readDbNow();
+			const lastFullSyncAt = await readLastFullSyncAt();
+			expect(taken).toBe(true);
+			expect(lastFullSyncAt!.getTime()).toBeGreaterThanOrEqual(dbBefore - 1000);
+			expect(lastFullSyncAt!.getTime()).toBeLessThanOrEqual(dbAfter + 1000);
+		});
+
+		it('refuses an immediate second turn and keeps the last full sync time', async () => {
+			await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+			const before = await readLastFullSyncAt();
+
+			const taken = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+
+			expect(taken).toBe(false);
+			expect(await readLastFullSyncAt()).toEqual(before);
+		});
+
+		it('takes the turn once the last full sync time is one interval old', async () => {
+			await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+			const first = await readLastFullSyncAt();
+			const movedBack = new Date(first!.getTime() - INTERVAL_SECONDS * 1000);
+			await Container.get(DataSource)
+				.getRepository(LeaseKind)
+				.update({ kind: 'test-kind' }, { lastFullSyncAt: movedBack });
+
+			const taken = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+
+			expect(taken).toBe(true);
+			expect((await readLastFullSyncAt())!.getTime()).toBeGreaterThan(movedBack.getTime());
+		});
+
+		it('gives the turn to exactly one of two concurrent takes', async () => {
+			const results = await Promise.all([
+				repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {}),
+				repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {}),
+			]);
+
+			expect(results.filter(Boolean)).toHaveLength(1);
+		});
+
+		it.each([0, -1, Number.NaN, Number.MAX_SAFE_INTEGER + 1])(
+			'throws for interval seconds %s',
+			async (intervalSeconds) => {
+				await expect(repository.takeFullSyncTurn('test-kind', intervalSeconds, {})).rejects.toThrow(
+					UnexpectedError,
+				);
+			},
+		);
+	});
 });
