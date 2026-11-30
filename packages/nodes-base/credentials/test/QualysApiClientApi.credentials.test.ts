@@ -1,4 +1,10 @@
-import type { IHttpRequestHelper, IHttpRequestOptions } from 'n8n-workflow';
+import {
+	Expression,
+	type IHttpRequestHelper,
+	type IHttpRequestOptions,
+	type IWorkflowDataProxyData,
+} from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
 
 import { QualysApiClientApi } from '../QualysApiClientApi.credentials';
 
@@ -89,19 +95,39 @@ describe('QualysApiClientApi Credential', () => {
 	});
 
 	it.each([
-		[{ pod: 'eu1' }, 'https://gateway.qg1.apps.qualys.eu'],
-		[{ pod: 'custom', baseUrl: 'gateway.example.com' }, 'https://gateway.example.com'],
-		[{ pod: 'custom', baseUrl: ' http://gateway.example.com' }, 'https://gateway.example.com'],
-	])('should test against the HTTPS gateway for %o', (credentials, expected) => {
-		const expression = String(credential.test.request.baseURL);
-		const body = expression.replace(/^=\{\{/, '').replace(/\}\}$/, '');
-		// eslint-disable-next-line @typescript-eslint/no-implied-eval
-		const evaluate = new Function('$credentials', `return (${body});`) as (
-			value: Record<string, string>,
-		) => string;
+		{ credentials: { pod: 'eu1' }, expectedUrl: 'https://gateway.qg1.apps.qualys.eu/auth/oidc' },
+		{ credentials: { pod: 'gov1' }, expectedUrl: 'https://gateway.gov1.qualys.us/auth/oidc' },
+		{
+			credentials: { pod: 'custom', baseUrl: 'gateway.example.com' },
+			expectedUrl: 'https://gateway.example.com/auth/oidc',
+		},
+		{
+			credentials: { pod: 'custom', baseUrl: ' http://gateway.example.com' },
+			expectedUrl: 'https://gateway.example.com/auth/oidc',
+		},
+		{
+			credentials: { pod: 'custom', baseUrl: 'https://gateway.example.com' },
+			expectedUrl: 'https://gateway.example.com/auth/oidc',
+		},
+	])(
+		'should test against the HTTPS gateway for $credentials',
+		async ({ credentials, expectedUrl }) => {
+			const expression = new Expression('UTC');
 
-		expect(evaluate(credentials)).toBe(expected);
-	});
+			await expression.withIsolate(async () => {
+				const data = mock<IWorkflowDataProxyData>({
+					$credentials: { clientGrant: 'oidc', ...credentials },
+				});
+				const baseURL = expression.resolveSimpleParameterValue(
+					credential.test.request.baseURL,
+					data,
+				);
+				const url = expression.resolveSimpleParameterValue(credential.test.request.url, data);
+
+				expect(`${baseURL}${url}`).toBe(expectedUrl);
+			});
+		},
+	);
 
 	it('should send the client secret only as a password field', () => {
 		const secret = credential.properties.find((property) => property.name === 'clientSecret');
