@@ -456,6 +456,7 @@ export {
 	statusPayloadSchema,
 	runStartPayloadSchema,
 	runFinishPayloadSchema,
+	ASSISTANT_RUN_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
 	workflowsArchivedPayloadSchema,
 	ASSISTANT_TRACE_EVENT,

@@ -4,6 +4,7 @@ import {
 	WORKFLOW_BUILDER_TOOL_NAMES,
 } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import { OperationalError } from '@n8n/errors';
 import {
 	deriveWorkflowVerificationObligation,
@@ -83,6 +84,7 @@ export class AssistantWorkflowSetupRoute {
 		private readonly threadId: string,
 		private readonly logger: Logger,
 		private readonly options: { setupPanelEnabled: boolean },
+		private readonly telemetry: Pick<TelemetryProxy, 'track'>,
 	) {
 		this.storage = new WorkflowLoopStorage(memory);
 	}
@@ -119,6 +121,31 @@ export class AssistantWorkflowSetupRoute {
 	 */
 	async markWorkflowSetupHandled(workflowId: string): Promise<void> {
 		await this.markRouted(new Set([workflowId]));
+		await this.reportSetupCompleted(workflowId);
+	}
+
+	/**
+	 * Reports that the setup tool completed the setup of a routed build. The
+	 * turn that resumes a setup card calls it when it ends. Best effort.
+	 */
+	async reportSetupCompleted(workflowId: string): Promise<void> {
+		try {
+			const records = await this.storage.listWorkItems(this.threadId);
+			const obligation = records
+				.filter((record) => record.state.setupRoutedAt)
+				.map((record) => this.obligationOf(record))
+				.findLast(
+					(candidate) =>
+						candidate.workflowId === workflowId &&
+						candidate.setupRequirement?.status === 'required',
+				);
+			if (obligation) this.trackObligation(obligation, 'setup_completed_by_tool');
+		} catch (error) {
+			this.logger.warn('Failed to report the completed setup of an Assistant build', {
+				threadId: this.threadId,
+				error: getErrorMessage(error),
+			});
+		}
 	}
 
 	/**
@@ -134,6 +161,7 @@ export class AssistantWorkflowSetupRoute {
 			if (!CONCLUDED_VERIFICATION_STATUSES.has(obligation.status)) continue;
 			if (obligation.setupRequirement?.status !== 'required' || !obligation.workflowId) continue;
 			if ((await this.claimAndMark(record)) !== 'marked') continue;
+			this.trackObligation(obligation, 'setup_follow_up_started');
 			return {
 				reason: WORKFLOW_SETUP_INSTRUCTION_REASON,
 				content: buildSetupInstruction(obligation),
@@ -153,6 +181,28 @@ export class AssistantWorkflowSetupRoute {
 			if ((await this.claimAndMark(record)) === 'failed') failed = true;
 		}
 		if (failed) throw new OperationalError('The workflow setup route was not stored');
+	}
+
+	private trackObligation(
+		obligation: WorkflowVerificationObligation,
+		event: 'setup_completed_by_tool' | 'setup_follow_up_started',
+	): void {
+		this.telemetry.track('instance_ai_workflow_verification_obligation', {
+			event,
+			thread_id: obligation.threadId,
+			run_id: obligation.runId,
+			task_id: obligation.taskId,
+			work_item_id: obligation.workItemId,
+			workflow_id: obligation.workflowId,
+			policy: obligation.policy,
+			status: obligation.status,
+			readiness_status: obligation.readiness?.status,
+			setup_status: obligation.setupRequirement?.status,
+			has_evidence: obligation.evidence?.attempted === true,
+			evidence_success: obligation.evidence?.success,
+			blocking_reason: obligation.blockingReason,
+			runtime: 'agents',
+		});
 	}
 
 	private obligationOf(record: WorkflowLoopWorkItemRecord): WorkflowVerificationObligation {

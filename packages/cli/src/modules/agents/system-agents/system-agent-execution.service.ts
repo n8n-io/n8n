@@ -1,4 +1,4 @@
-import type { SerializableAgentState } from '@n8n/agents';
+import type { JSONObject, SerializableAgentState } from '@n8n/agents';
 import type {
 	AgentExecutionUsage,
 	AgentExecutionUsageEntry,
@@ -362,6 +362,22 @@ export class SystemAgentExecutionService {
 		const persistence = status.status === 'not-found' ? undefined : status.checkpoint?.persistence;
 		if (persistence?.resourceId !== this.resourceIdFor(user)) return undefined;
 		return persistence.threadId;
+	}
+
+	/**
+	 * The host metadata of the run that a thread holds suspended while no turn
+	 * runs. Read it before the cancel, which clears the checkpoint state.
+	 */
+	async findSuspendedHostMetadata(
+		agentId: string,
+		threadId: string,
+	): Promise<JSONObject | undefined> {
+		const { running, suspendedCheckpoint } = await this.conversationState.inspect(
+			agentId,
+			threadId,
+			{},
+		);
+		return running ? undefined : suspendedCheckpoint?.persistence?.hostMetadata;
 	}
 
 	/** Tell the provider that the user stopped a turn. A failure is logged. */
