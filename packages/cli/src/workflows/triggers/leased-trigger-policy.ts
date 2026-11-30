@@ -1,7 +1,7 @@
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { WorkflowsConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
-import type { INode } from 'n8n-workflow';
+import type { INode, IWorkflowSettings } from 'n8n-workflow';
 
 import { NodeTypes } from '@/node-types';
 
@@ -13,6 +13,10 @@ const REFUSED_NODE_TYPES = new Set<string>([
 	'n8n-nodes-base.scheduleTrigger',
 	'n8n-nodes-base.cron',
 ]);
+
+export function isEngineV2Workflow(settings: IWorkflowSettings | undefined): boolean {
+	return settings?.engineType === 'v2';
+}
 
 @Service()
 export class LeasedTriggerPolicy {
@@ -27,7 +31,8 @@ export class LeasedTriggerPolicy {
 		this.logger = this.logger.scoped('workflow-activation');
 	}
 
-	isLeased(node: INode): boolean {
+	isLeased(node: INode, workflowSettings: IWorkflowSettings | undefined): boolean {
+		if (isEngineV2Workflow(workflowSettings)) return false;
 		const list = this.workflowsConfig.leasedTriggerNodeTypes;
 		if (list.length === 0) return false;
 		if (!this.isModuleActive()) return false;
@@ -47,10 +52,14 @@ export class LeasedTriggerPolicy {
 		}
 	}
 
-	partition(nodes: INode[]): { leased: INode[]; leaderOwned: INode[] } {
+	partition(
+		nodes: INode[],
+		workflowSettings: IWorkflowSettings | undefined,
+	): { leased: INode[]; leaderOwned: INode[] } {
 		const leased: INode[] = [];
 		const leaderOwned: INode[] = [];
-		for (const node of nodes) (this.isLeased(node) ? leased : leaderOwned).push(node);
+		for (const node of nodes)
+			(this.isLeased(node, workflowSettings) ? leased : leaderOwned).push(node);
 		return { leased, leaderOwned };
 	}
 
