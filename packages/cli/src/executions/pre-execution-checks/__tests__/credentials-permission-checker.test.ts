@@ -9,6 +9,7 @@ import {
 	GLOBAL_OWNER_ROLE,
 	GLOBAL_MEMBER_ROLE,
 } from '@n8n/db';
+import { EntityNotFoundError } from '@n8n/typeorm';
 import type { INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
@@ -1584,6 +1585,61 @@ describe('CredentialsPermissionChecker', () => {
 				[credentialId],
 				{},
 			);
+		});
+	});
+
+	describe('usesAnyCredentialInOwnWorkflow', () => {
+		const owner = mock<User>({ id: 'owner-id', role: GLOBAL_OWNER_ROLE });
+
+		it('returns true for the owner of the personal project who may use any credential', async () => {
+			ownershipService.getPersonalProjectOwnerCached.mockResolvedValueOnce(owner);
+
+			await expect(
+				permissionChecker.usesAnyCredentialInOwnWorkflow(owner, workflowId),
+			).resolves.toBe(true);
+		});
+
+		it('returns false for a user without an instance-wide `credential:use`', async () => {
+			const member = mock<User>({ id: 'member-id', role: GLOBAL_MEMBER_ROLE });
+			ownershipService.getPersonalProjectOwnerCached.mockResolvedValueOnce(member);
+
+			await expect(
+				permissionChecker.usesAnyCredentialInOwnWorkflow(member, workflowId),
+			).resolves.toBe(false);
+			expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
+		});
+
+		it('returns false when the personal project belongs to another user', async () => {
+			ownershipService.getPersonalProjectOwnerCached.mockResolvedValueOnce(
+				mock<User>({ id: 'other-id', role: GLOBAL_OWNER_ROLE }),
+			);
+
+			await expect(
+				permissionChecker.usesAnyCredentialInOwnWorkflow(owner, workflowId),
+			).resolves.toBe(false);
+		});
+
+		it('returns false for a workflow in a team project', async () => {
+			ownershipService.getWorkflowProjectCached.mockReset();
+			ownershipService.getWorkflowProjectCached.mockResolvedValueOnce(
+				mock<Project>({ id: 'team-project', type: 'team' }),
+			);
+
+			await expect(
+				permissionChecker.usesAnyCredentialInOwnWorkflow(owner, workflowId),
+			).resolves.toBe(false);
+			expect(ownershipService.getPersonalProjectOwnerCached).not.toHaveBeenCalled();
+		});
+
+		it('returns false for a workflow without an owner', async () => {
+			ownershipService.getWorkflowProjectCached.mockReset();
+			ownershipService.getWorkflowProjectCached.mockRejectedValueOnce(
+				new EntityNotFoundError('SharedWorkflow', {}),
+			);
+
+			await expect(
+				permissionChecker.usesAnyCredentialInOwnWorkflow(owner, workflowId),
+			).resolves.toBe(false);
 		});
 	});
 });
