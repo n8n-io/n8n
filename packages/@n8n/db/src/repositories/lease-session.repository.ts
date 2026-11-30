@@ -79,7 +79,7 @@ export class LeaseSessionRepository {
 	}
 
 	/** Counts the unexpired sessions of a lease kind, by database time. */
-	async countLive(leaseKind: string, ctx: OperationContext): Promise<number> {
+	async countUnexpired(leaseKind: string, ctx: OperationContext): Promise<number> {
 		return await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(LeaseSession, 'leaseSession')

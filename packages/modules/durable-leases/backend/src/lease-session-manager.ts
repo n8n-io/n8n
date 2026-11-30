@@ -298,7 +298,7 @@ export class LeaseSessionManager {
 	private async reportLiveSessions(id: string): Promise<void> {
 		const { kind, sessions, metrics, logger } = this.deps;
 		try {
-			const count = await sessions.countLive(kind, {});
+			const count = await sessions.countUnexpired(kind, {});
 			if (this.stopped || this.currentId !== id) return;
 			metrics.setLiveSessions(kind, count);
 		} catch (error) {
