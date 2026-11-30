@@ -125,21 +125,28 @@ test.describe(
 			const connectionStringOption = credentialModal.getVisibleDropdownOption('Connection String');
 
 			// Direct pointer clicks at the background combobox coordinates must be intercepted by
-			// the confirmation overlay rather than reaching the credential modal.
+			// the confirmation overlay rather than reaching the credential form.
 			const comboboxBox = await configTypeCombobox.boundingBox();
 			expect(comboboxBox).not.toBeNull();
 			const clickX = comboboxBox!.x + comboboxBox!.width / 2;
 			const clickY = comboboxBox!.y + comboboxBox!.height / 2;
 
-			const hitInsideCredentialModal = await credentialModal.container.evaluate(
-				(modal, coords) => {
+			const { hitTargetFound, hitInsideCredentialForm } = await credentialModal.getModal().evaluate(
+				(form, coords) => {
 					const hitTarget = document.elementFromPoint(coords.x, coords.y);
-					return hitTarget !== null && modal.contains(hitTarget);
+					return {
+						hitTargetFound: hitTarget !== null,
+						hitInsideCredentialForm: hitTarget !== null && form.contains(hitTarget),
+					};
 				},
 				{ x: clickX, y: clickY },
 			);
 			expect(
-				hitInsideCredentialModal,
+				hitTargetFound,
+				'Expected an element at the Configuration Type combobox coordinates',
+			).toBe(true);
+			expect(
+				hitInsideCredentialForm,
 				'The confirmation overlay must cover the background Configuration Type combobox',
 			).toBe(false);
 
@@ -148,6 +155,16 @@ test.describe(
 			await expect(configTypeCombobox).not.toBeFocused();
 			await expect(configTypeCombobox).not.toHaveAttribute('aria-expanded', 'true');
 			await expect(connectionStringOption).toBeHidden();
+			await expect
+				.poll(
+					async () =>
+						await confirmDialog.evaluate((dialog) => dialog.contains(document.activeElement)),
+					{
+						message:
+							'Keyboard focus must remain inside the confirmation dialog after clicking the overlay',
+					},
+				)
+				.toBe(true);
 
 			// Keyboard Tab and ArrowDown must stay inside the confirmation dialog even after clicking the overlay.
 			const { escapedConfirmationDialog, reachedBackgroundConfigType } =
