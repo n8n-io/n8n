@@ -56,6 +56,12 @@ describe('LeaseRepository', () => {
 		return id;
 	};
 
+	const expireSession = async (id: string) => {
+		await Container.get(DataSource)
+			.getRepository(LeaseSession)
+			.update({ id }, { expiresAt: new Date(Date.now() - 60_000) });
+	};
+
 	const insertLease = async (key: string, overrides: QueryDeepPartialEntity<Lease> = {}) => {
 		await leases().insert({
 			leaseKind: kind,
@@ -95,6 +101,7 @@ describe('LeaseRepository', () => {
 	});
 
 	beforeAll(async () => {
+		Container.get(GlobalConfig).database.postgresdb.poolSize = 4;
 		await testDb.init();
 		repository = Container.get(LeaseRepository);
 		isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
@@ -509,6 +516,92 @@ describe('LeaseRepository', () => {
 			expect(result).toBe(false);
 			expect(await findRow('a')).toEqual(before);
 		});
+	});
+
+	describe('lockIfHeld', () => {
+		const heldRow = async (overrides: Partial<Lease> = {}) => {
+			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7, ...overrides });
+		};
+
+		it('reports true for the holder at its token while its session is live', async () => {
+			await heldRow();
+
+			await expect(repository.lockIfHeld(fence('a', ownSessionId, 7), {})).resolves.toBe(true);
+		});
+
+		it('reports false for another fencing token', async () => {
+			await heldRow();
+
+			await expect(repository.lockIfHeld(fence('a', ownSessionId, 8), {})).resolves.toBe(false);
+		});
+
+		it('reports false for a revoked row', async () => {
+			await heldRow({ revokedAt: new Date(Date.now() - 1000) });
+
+			await expect(repository.lockIfHeld(fence('a', ownSessionId, 7), {})).resolves.toBe(false);
+		});
+
+		it('reports false when the session has expired', async () => {
+			const expired = await insertSession(-1000);
+			await heldRow({ leaseSessionId: expired });
+
+			await expect(repository.lockIfHeld(fence('a', expired, 7), {})).resolves.toBe(false);
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'keeps a claim from taking the row until the fenced transaction ends',
+			async () => {
+				const holder = await insertSession();
+				await heldRow({ leaseSessionId: holder });
+				const runner = Container.get(TransactionRunner);
+				let finishFenced!: () => void;
+				const fencedMayFinish = new Promise<void>((resolve) => (finishFenced = resolve));
+				let fenceChecked!: (held: boolean) => void;
+				const fenceHasChecked = new Promise<boolean>((resolve) => (fenceChecked = resolve));
+
+				const fenced = runner.run({}, async (ctx) => {
+					fenceChecked(await repository.lockIfHeld(fence('a', holder, 7), ctx));
+					await fencedMayFinish;
+				});
+				const held = await fenceHasChecked;
+				await expireSession(holder);
+
+				const takenDuringFence = await claimableKeys();
+				finishFenced();
+				await fenced;
+				const takenAfterFence = await claimableKeys();
+
+				expect(held).toBe(true);
+				expect(takenDuringFence).toEqual([]);
+				expect(takenAfterFence).toEqual(['a']);
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'ends a fenced transaction that outlives its limit and frees the row',
+			async () => {
+				const holder = await insertSession();
+				await heldRow({ leaseSessionId: holder });
+
+				await expect(
+					Container.get(TransactionRunner).run({}, async (ctx) => {
+						await repository.lockIfHeld(fence('a', holder, 7), ctx);
+						const version = await repository.readPostgresServerVersion(ctx);
+						await repository.limitFencedTransaction(
+							version !== undefined && version >= 170000
+								? { transactionTimeoutMs: 300 }
+								: { statementTimeoutMs: 300, idleInTransactionTimeoutMs: 300 },
+							ctx,
+						);
+						await sleep(3000);
+					}),
+				).rejects.toThrow();
+
+				await expireSession(holder);
+				expect(await claimableKeys()).toEqual(['a']);
+			},
+			10_000,
+		);
 	});
 
 	describe('findHeldBySession', () => {

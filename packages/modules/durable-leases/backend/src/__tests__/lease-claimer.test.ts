@@ -22,7 +22,7 @@ describe('LeaseClaimer', () => {
 	let kinds: ReturnType<typeof mock<LeaseKindRepository>>;
 	let sessions: ReturnType<typeof mock<LeaseSessionRepository>>;
 	let logger: ReturnType<typeof mock<Logger>>;
-	let session: { currentSessionId: string | undefined };
+	let session: { currentSessionId: string | undefined; remainingMs: number | undefined };
 	let txRunner: { run: ReturnType<typeof vi.fn> };
 	let hold: ReturnType<typeof vi.fn<(lease: Lease<LeaseTransaction>) => Promise<void>>>;
 	let claimer: LeaseClaimer;
@@ -58,6 +58,7 @@ describe('LeaseClaimer', () => {
 			sessions,
 			txRunner: txRunner as unknown as TransactionRunner,
 			session,
+			fenceBound: { type: 'none' },
 			clock,
 			hold,
 			logger,
@@ -83,7 +84,7 @@ describe('LeaseClaimer', () => {
 		sessions = mock<LeaseSessionRepository>();
 		sessions.isLive.mockResolvedValue(true);
 		logger = mock<Logger>();
-		session = { currentSessionId: undefined };
+		session = { currentSessionId: undefined, remainingMs: undefined };
 		txRunner = {
 			run: vi.fn(
 				async (_ctx: OperationContext, fn: (ctx: OperationContext) => Promise<unknown>) =>

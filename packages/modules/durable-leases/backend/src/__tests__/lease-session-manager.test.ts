@@ -776,4 +776,13 @@ describe('LeaseSessionManager', () => {
 		expect(logger.warn).toHaveBeenCalled();
 		await expectHeld(first.id);
 	});
+
+	it('reports the smaller of the monotonic and wall time left before the deadline', async () => {
+		expect(session.remainingMs).toBeUndefined();
+		await session.start();
+
+		now = { mono: now.mono + 2000, wall: now.wall + 5000 };
+
+		expect(session.remainingMs).toBe(DEADLINE_MS - 5000);
+	});
 });

@@ -201,6 +201,16 @@ describe('DatabaseLeaseProvider', () => {
 		expect(second.id).not.toBe(first.id);
 	});
 
+	it('reads the database server version once for all kinds', async () => {
+		leases.readPostgresServerVersion.mockResolvedValue(170000);
+
+		await provider.registerHolder('kind-a', options, hold);
+		await provider.registerHolder('kind-b', options, hold);
+
+		expect(leases.readPostgresServerVersion).toHaveBeenCalledTimes(1);
+		expect(leases.readPostgresServerVersion).toHaveBeenCalledWith({});
+	});
+
 	it('lets the claimer poll for the first session of the kind', async () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 
