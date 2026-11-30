@@ -25,6 +25,10 @@ describe('LeaseEndedError', () => {
 		expect(new LeaseEndedError('lost').level).toBe('warning');
 	});
 
+	it('is not reported', () => {
+		expect(new LeaseEndedError('lost').shouldReport).toBe(false);
+	});
+
 	it('carries the reason in extra', () => {
 		expect(new LeaseEndedError('start-timeout').extra).toStrictEqual({ reason: 'start-timeout' });
 	});
@@ -56,8 +60,19 @@ describe.each([
 		expect(new ErrorClass('some kind').level).toBe('error');
 	});
 
+	it('is reported', () => {
+		expect(new ErrorClass('some kind').shouldReport).toBe(true);
+	});
+
 	it('carries the kind in extra', () => {
 		expect(new ErrorClass('some kind').extra).toStrictEqual({ kind: 'some kind' });
+	});
+
+	it('keeps an empty kind as is', () => {
+		const error = new ErrorClass('');
+
+		expect(error.kind).toBe('');
+		expect(error.extra).toStrictEqual({ kind: '' });
 	});
 
 	it('has a fixed message that does not contain the kind', () => {
@@ -88,6 +103,11 @@ describe('InvalidLeaseKindOptionsError', () => {
 		['a string', '5'],
 		['Infinity', Infinity],
 		['an object', { nested: true }],
+		['undefined', undefined],
+		['zero', 0],
+		['false', false],
+		['NaN', NaN],
+		['an array', [1, 2]],
 	])('exposes the kind, option and value for %s', (_label, value) => {
 		const error = new InvalidLeaseKindOptionsError('my kind', 'ttlMs', value);
 
@@ -106,6 +126,19 @@ describe('InvalidLeaseKindOptionsError', () => {
 		expect(first.message).not.toContain('first kind');
 		expect(first.message).not.toContain('ttlMs');
 		expect(first.message).not.toContain('12345');
+	});
+
+	it('keeps the value by reference in the property and in extra', () => {
+		const value = { nested: true };
+
+		const error = new InvalidLeaseKindOptionsError('kind', 'ttlMs', value);
+
+		expect(error.value).toBe(value);
+		expect(error.extra?.value).toBe(value);
+	});
+
+	it('is reported', () => {
+		expect(new InvalidLeaseKindOptionsError('kind', 'ttlMs', 1).shouldReport).toBe(true);
 	});
 
 	it('keeps the cause', () => {
