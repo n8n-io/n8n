@@ -20,6 +20,8 @@ export interface BoundedQueueConfig {
 	readonly maxQueuedEvents?: number;
 	readonly maxQueuedBytes?: number;
 	readonly maxBatchSize?: number;
+	readonly maxRetries?: number;
+	readonly exportTimeoutMs?: number;
 }
 
 export interface ExporterQueueStats {
@@ -33,9 +35,48 @@ export interface ExporterQueueStats {
 const DEFAULT_MAX_QUEUED_EVENTS = 1_000;
 const DEFAULT_MAX_QUEUED_BYTES = 4 * 1024 * 1024; // 4 MiB
 const DEFAULT_MAX_BATCH_SIZE = 100;
+const DEFAULT_METERING_MAX_RETRIES = 3;
+const DEFAULT_EXPORT_TIMEOUT_MS = 30;
 
 function estimateEnvelopeBytes(envelope: ExecutionEventEnvelope): number {
-	return envelope.payload.kind === 'inline' ? envelope.payload.bytes : 256;
+	if (envelope.payload.kind === 'inline') {
+		const declared =
+			typeof envelope.payload.bytes === 'number' &&
+			Number.isFinite(envelope.payload.bytes) &&
+			envelope.payload.bytes > 0
+				? envelope.payload.bytes
+				: 0;
+		try {
+			const serialized = JSON.stringify(envelope.payload.value);
+			const actual = serialized ? Buffer.byteLength(serialized, 'utf8') : 0;
+			return Math.max(declared, actual, 1);
+		} catch {
+			return Number.POSITIVE_INFINITY;
+		}
+	}
+
+	return 256;
+}
+
+async function runWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeoutPromise = new Promise<never>((_resolve, reject) => {
+		timer = setTimeout(() => reject(new Error('Telemetry export timed out')), timeoutMs);
+	});
+
+	try {
+		return await Promise.race([promise, timeoutPromise]);
+	} finally {
+		if (timer !== undefined) {
+			clearTimeout(timer);
+		}
+	}
+}
+
+interface QueuedEnvelope {
+	readonly envelope: ExecutionEventEnvelope;
+	readonly bytes: number;
+	readonly attempts: number;
 }
 
 /**
@@ -43,7 +84,7 @@ function estimateEnvelopeBytes(envelope: ExecutionEventEnvelope): number {
  * backpressure so a slow collector never causes OOM or stalls execution.
  */
 export class BoundedExporterQueue {
-	private readonly queue: Array<{ envelope: ExecutionEventEnvelope; bytes: number }> = [];
+	private readonly queue: QueuedEnvelope[] = [];
 	private queuedBytes = 0;
 	private exportedEvents = 0;
 	private droppedEvents = 0;
@@ -52,6 +93,8 @@ export class BoundedExporterQueue {
 	private readonly maxQueuedEvents: number;
 	private readonly maxQueuedBytes: number;
 	private readonly maxBatchSize: number;
+	private readonly maxRetries: number;
+	private readonly exportTimeoutMs: number;
 
 	constructor(
 		readonly exporter: BoundedTelemetryExporter,
@@ -60,24 +103,29 @@ export class BoundedExporterQueue {
 		this.maxQueuedEvents = config.maxQueuedEvents ?? DEFAULT_MAX_QUEUED_EVENTS;
 		this.maxQueuedBytes = config.maxQueuedBytes ?? DEFAULT_MAX_QUEUED_BYTES;
 		this.maxBatchSize = config.maxBatchSize ?? DEFAULT_MAX_BATCH_SIZE;
+		this.maxRetries =
+			config.maxRetries ?? (exporter.kind === 'metering' ? DEFAULT_METERING_MAX_RETRIES : 0);
+		this.exportTimeoutMs = config.exportTimeoutMs ?? DEFAULT_EXPORT_TIMEOUT_MS;
 	}
 
 	enqueue(envelope: ExecutionEventEnvelope): boolean {
-		const bytes = estimateEnvelopeBytes(envelope);
-		if (
-			this.queue.length >= this.maxQueuedEvents ||
-			this.queuedBytes + bytes > this.maxQueuedBytes
-		) {
+		if (this.queue.length >= this.maxQueuedEvents) {
 			this.droppedEvents += 1;
 			return false;
 		}
 
-		this.queue.push({ envelope, bytes });
+		const bytes = estimateEnvelopeBytes(envelope);
+		if (!Number.isFinite(bytes) || bytes < 0 || this.queuedBytes + bytes > this.maxQueuedBytes) {
+			this.droppedEvents += 1;
+			return false;
+		}
+
+		this.queue.push({ envelope, bytes, attempts: 0 });
 		this.queuedBytes += bytes;
 		return true;
 	}
 
-	async flushOnce(): Promise<number> {
+	async flushOnce(timeoutMs?: number): Promise<number> {
 		if (this.queue.length === 0) return 0;
 
 		const slice = this.queue.splice(0, this.maxBatchSize);
@@ -85,15 +133,54 @@ export class BoundedExporterQueue {
 		for (const item of slice) sliceBytes += item.bytes;
 		this.queuedBytes = Math.max(0, this.queuedBytes - sliceBytes);
 
+		const effectiveTimeoutMs = timeoutMs ?? this.exportTimeoutMs;
+
 		try {
-			await this.exporter.exportBatch(slice.map((item) => item.envelope));
+			await runWithTimeout(
+				this.exporter.exportBatch(slice.map((item) => item.envelope)),
+				effectiveTimeoutMs,
+			);
 			this.exportedEvents += slice.length;
 			return slice.length;
 		} catch {
 			this.failedBatches += 1;
-			this.droppedEvents += slice.length;
+
+			if (this.maxRetries > 0) {
+				const retryable: QueuedEnvelope[] = [];
+				let retryBytes = 0;
+				for (const item of slice) {
+					const nextAttempts = item.attempts + 1;
+					if (
+						nextAttempts <= this.maxRetries &&
+						this.queue.length + retryable.length < this.maxQueuedEvents &&
+						this.queuedBytes + retryBytes + item.bytes <= this.maxQueuedBytes
+					) {
+						retryable.push({ ...item, attempts: nextAttempts });
+						retryBytes += item.bytes;
+					} else {
+						this.droppedEvents += 1;
+					}
+				}
+				if (retryable.length > 0) {
+					this.queue.unshift(...retryable);
+					this.queuedBytes += retryBytes;
+				}
+			} else {
+				this.droppedEvents += slice.length;
+			}
+
 			return 0;
 		}
+	}
+
+	async flushAll(timeoutMs?: number): Promise<number> {
+		let totalExported = 0;
+		while (this.queue.length > 0) {
+			const exported = await this.flushOnce(timeoutMs);
+			if (exported === 0) break;
+			totalExported += exported;
+		}
+		return totalExported;
 	}
 
 	getStats(): ExporterQueueStats {
@@ -178,10 +265,12 @@ export class TelemetrySpineDispatcher {
 		};
 	}
 
-	async flushAll(): Promise<Record<string, number>> {
+	async flushAll(options?: { timeoutMs?: number }): Promise<Record<string, number>> {
 		const entries = Array.from(this.queues.entries());
 		const results = await Promise.allSettled(
-			entries.map(async ([name, queue]) => [name, await queue.flushOnce()] as const),
+			entries.map(
+				async ([name, queue]) => [name, await queue.flushAll(options?.timeoutMs)] as const,
+			),
 		);
 		const flushed: Record<string, number> = {};
 		for (const result of results) {

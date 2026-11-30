@@ -21,6 +21,17 @@ const TELEMETRY_REDACTION_OPTIONS: RedactionOptions = {
 };
 
 /**
+ * Identifier keys (`workflow_id`, `source_hash`, `node_ids`, …) may legitimately
+ * hold UUIDs, hashes, or IP-shaped node IDs, so IP detection is skipped while
+ * secrets, emails, URLs, and other PII are still scrubbed.
+ */
+const IDENTIFIER_REDACTION_OPTIONS: RedactionOptions = {
+	secrets: true,
+	detect: SUPPORTED_PII_CATEGORIES.filter((category) => category !== 'ip'),
+	preserveUrlStructure: true,
+};
+
+/**
  * Length cap for a single free-text telemetry property. RudderStack silently
  * drops any event whose serialized payload exceeds 32 KB, so an uncapped
  * assistant message or workflow JSON loses the whole event; this keeps it well
@@ -85,11 +96,35 @@ export function redactTelemetryText(value: string, opts: TelemetryTextOptions = 
 	return redacted.length > maxLength ? `${redacted.slice(0, maxLength)}...` : redacted;
 }
 
+function redactIdentifierText(value: string): string {
+	const redacted = redactText(value, IDENTIFIER_REDACTION_OPTIONS).text;
+
+	return redacted.length > MAX_TELEMETRY_TEXT_LENGTH
+		? `${redacted.slice(0, MAX_TELEMETRY_TEXT_LENGTH)}...`
+		: redacted;
+}
+
 function isNonNullObject(value: TelemetryValue): value is object {
 	return value !== null && typeof value === 'object';
 }
 
-function redactPropertyValue(key: string, value: TelemetryValue, depth: number): TelemetryValue {
+function hasCustomToJson(value: object): value is { toJSON: () => unknown } {
+	if (value instanceof Date && !Object.prototype.hasOwnProperty.call(value, 'toJSON')) {
+		return false;
+	}
+	return typeof (value as { toJSON?: unknown }).toJSON === 'function';
+}
+
+function redactPropertyValue(
+	key: string,
+	value: TelemetryValue,
+	depth: number,
+	seen: WeakSet<object>,
+): TelemetryValue {
+	if (typeof value === 'function') {
+		return undefined;
+	}
+
 	// Runs before the identifier exemption: a secret-shaped key wins over any
 	// key-based pass-through. Numbers/booleans are left alone — they can't carry
 	// a secret, and flags like `has_token` are worth keeping.
@@ -101,25 +136,49 @@ function redactPropertyValue(key: string, value: TelemetryValue, depth: number):
 	}
 
 	if (typeof value === 'string') {
-		return IDENTIFIER_KEY_PATTERN.test(key) ? value : redactTelemetryText(value);
-	}
-
-	if (Array.isArray(value)) {
-		if (depth >= MAX_PROPERTY_DEPTH) return OVER_DEPTH_MARKER;
-		return value.map((entry: TelemetryValue) => redactPropertyValue(key, entry, depth + 1));
+		return IDENTIFIER_KEY_PATTERN.test(key)
+			? redactIdentifierText(value)
+			: redactTelemetryText(value);
 	}
 
 	if (isNonNullObject(value)) {
-		if (depth >= MAX_PROPERTY_DEPTH) return OVER_DEPTH_MARKER;
-		const redacted: Record<string, TelemetryValue> = {};
-		for (const [nestedKey, nestedValue] of Object.entries(value)) {
-			redacted[nestedKey] = redactPropertyValue(
-				nestedKey,
-				nestedValue as TelemetryValue,
-				depth + 1,
-			);
+		if (seen.has(value)) {
+			throw new TypeError('Circular reference in telemetry properties');
 		}
-		return redacted;
+
+		if (value instanceof Date && !Object.prototype.hasOwnProperty.call(value, 'toJSON')) {
+			return new Date(value.getTime());
+		}
+
+		if (depth >= MAX_PROPERTY_DEPTH) return OVER_DEPTH_MARKER;
+
+		seen.add(value);
+		try {
+			if (hasCustomToJson(value)) {
+				const serialized = value.toJSON() as TelemetryValue;
+				return redactPropertyValue(key, serialized, depth + 1, seen);
+			}
+
+			if (Array.isArray(value)) {
+				return value.map((entry: TelemetryValue) =>
+					redactPropertyValue(key, entry, depth + 1, seen),
+				);
+			}
+
+			const redacted: Record<string, TelemetryValue> = {};
+			for (const [nestedKey, nestedValue] of Object.entries(value)) {
+				if (typeof nestedValue === 'function') continue;
+				redacted[nestedKey] = redactPropertyValue(
+					nestedKey,
+					nestedValue as TelemetryValue,
+					depth + 1,
+					seen,
+				);
+			}
+			return redacted;
+		} finally {
+			seen.delete(value);
+		}
 	}
 
 	return value;
@@ -129,15 +188,18 @@ function redactPropertyValue(key: string, value: TelemetryValue, depth: number):
  * Scrub every free-text value in a telemetry payload. Used at boundaries where
  * the property bag is open-ended — a `trackTelemetry` channel handed to tools,
  * or a frontend event whose payload carries user prose — and the values can't
- * be audited call site by call site. Identifier keys and non-string values pass
- * through untouched.
+ * be audited call site by call site. Identifier keys preserve UUIDs/hashes/IPs
+ * while still scanning for embedded secrets and PII.
  */
 export function redactTelemetryProperties<T extends Record<string, TelemetryValue>>(
 	properties: T,
 ): Record<string, TelemetryValue> {
+	const seen = new WeakSet<object>();
+	seen.add(properties);
 	const redacted: Record<string, TelemetryValue> = {};
 	for (const [key, value] of Object.entries(properties)) {
-		redacted[key] = redactPropertyValue(key, value, 0);
+		if (typeof value === 'function') continue;
+		redacted[key] = redactPropertyValue(key, value, 0, seen);
 	}
 	return redacted;
 }
