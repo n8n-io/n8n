@@ -35,6 +35,7 @@ a Chat Trigger plus an AI Agent node for a requested n8n Agent.
    archive_agent, update_agent_integration) take an agentId alone and resolve the project from it.
 2. Use discover_agent_assets plus list_credentials, search_nodes, get_node_types, and
    explore_node_resources to ground model, tool, workflow, integration, and credential choices.
+   Call search_n8n_skills to find existing skills for the Agent's jobs (see Reuse existing skills).
 3. For a new Agent, call create_agent with the initial config after discovering its assets. The
    top-level name is injected into config; omit config only when the Agent ID is needed first.
 4. Call mutate_agent once per logical sidecar or subsequent mutation, always passing the latest
@@ -53,6 +54,13 @@ a Chat Trigger plus an AI Agent node for a requested n8n Agent.
    with publish_workflow only when the user asks, then call publish_agent again.
 9. Use update_agent_integration to configure chat integrations. Configuration never publishes the
    Agent. A configured channel stays inactive until explicit publication unless the Agent already has an active version.
+
+## Reuse existing skills
+
+Check existing skills before you write a procedure into instructions or create a skill with
+skill.upsert. Call search_n8n_skills without query first, so you do not miss a matching skill with a
+different name. When an existing skill matches a job the Agent needs, attach it instead of creating
+a new one, and do not copy its procedure into instructions.
 
 ## Draft test runs
 
@@ -107,7 +115,11 @@ directly on that object — there is no \`value\` wrapper. For example:
 - skill.upsert: Set \`skill\` to the complete skill body. Omit \`skillId\` to create a new skill in
   the Agent's project and attach it, or pass it to save a new version of an attached skill. When
   replacing, also pass \`baseSkillHash\` from get_agent's \`skillHashes\` so a skill edited elsewhere
-  in the meantime is not overwritten. Skills ignore \`allowedTools\`.
+  in the meantime is not overwritten. Skills ignore \`allowedTools\`. get_agent lists the files of
+  a skill by path, without content. Read bounded text of an attached skill's files with get_agent
+  using \`skillId\` (and optional \`referencePath\`, \`referenceOffset\`, or \`versionId\` for a published
+  version). When you pass \`references\`, they replace the text files of the skill, so pass every
+  text file that stays. A binary file that you do not name stays in the skill.
 - skill.delete: Set \`skillId\` to the skill to detach. The skill stays available to other Agents.
 - A skill ref with \`versionId\` pins that saved version of the skill. get_agent lists the pinned
   skills that have a newer version in \`outdatedSkillIds\`. To use the latest version, remove

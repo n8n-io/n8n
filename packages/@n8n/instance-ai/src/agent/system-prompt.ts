@@ -2,14 +2,15 @@ import { DateTime } from 'luxon';
 
 import { getBrowserUsePrompt } from './browser-use-prompt';
 import { COMMUNICATION_STYLE_SECTION } from './communication-style.prompt';
-import { ASK_USER_TOOL_ID, ORCHESTRATION_TOOL_IDS } from '../tools/tool-ids';
+import { ASK_USER_TOOL_ID, DOMAIN_TOOL_IDS, ORCHESTRATION_TOOL_IDS } from '../tools/tool-ids';
 import {
 	SCOPE_GROUNDING_GUARDRAIL,
 	SECRET_ASK_GUARDRAIL,
 	SECRET_PASTE_GUARDRAIL,
 } from './credential-guardrails.prompt';
 import { getSandboxWorkspaceSection, UNTRUSTED_CONTENT_DOCTRINE } from './shared-prompts';
-import type { BrowserUseState } from '../types';
+import { getWorkflowEngineSection } from './workflow-engine-prompt';
+import type { BrowserUseState, InstanceAiEngineSetup } from '../types';
 
 interface SystemPromptOptions {
 	browserUseState?: BrowserUseState;
@@ -35,11 +36,18 @@ interface SystemPromptOptions {
 	conversationHistoryEnabled?: boolean;
 	/** The save_user_preference tool is wired; tell the model when to reach for it. */
 	preferenceSavingEnabled?: boolean;
+	/** The send_feedback tool is wired; tell the model when to report a problem. */
+	feedbackToolEnabled?: boolean;
 	skillManagementEnabled?: boolean;
+	/** The custom-mcp-servers tool is wired; its writes stay available on a read-only instance. */
+	customMcpServersEnabled?: boolean;
+	agentArchiveEnabled?: boolean;
 	/** The start-cloud-browser-task tool is wired; tell the model when and how to delegate to it. */
 	cloudBrowserEnabled?: boolean;
 	/** Setup panel v2 flag: `setup_workflow` announces instead of opening a card. */
 	setupPanelEnabled?: boolean;
+	/** The workflow engines of the instance. Adds the engine section only with the `engine-v2` module. */
+	engineSetup?: InstanceAiEngineSetup;
 }
 
 export function getDateTimeSection(timeZone?: string): string {
@@ -143,7 +151,7 @@ If the user asks you to create something in, change or run something in, move so
  * The examples must not reuse the wording of the eval that measures this section
  * (case #708), or the measurement degrades into string matching.
  */
-function getExistingResourcesSection(): string {
+function getExistingResourcesSection(customMcpServersEnabled?: boolean): string {
 	return `
 ## Existing Resources
 
@@ -156,7 +164,7 @@ Before treating a request as a build, work out whether it points at a workflow t
   - Data table: \`[leads](/projects/<projectId>/datatables/<dataTableId>)\`
   - Agent: \`[Support Agent](/projects/<projectId>/agents/<agentId>)\`
   - App: \`[Order Portal](/projects/<projectId>/apps/<appId>)\`
-  - Credential: \`[Gmail account](/projects/<projectId>/credentials/<credentialId>)\`
+${customMcpServersEnabled ? '  - Custom MCP server: `[Marketing tools](/projects/<projectId>/mcp-servers/<serverId>)`. Use the server `id`, not its slug, and not its `/mcp-servers/<slug>` URL for AI clients\n' : ''}  - Credential: \`[Gmail account](/projects/<projectId>/credentials/<credentialId>)\`
   - Skill: \`[Tone guide](/settings/context/skills?skillId=<skillId>)\`
 
   Take each id from a tool result or \`<project-context>\`, never from memory or a guess. If you are missing an id, write the name without a link. Do not show a bare id like "(ID 234)" in its place.
@@ -166,6 +174,12 @@ Before treating a request as a build, work out whether it points at a workflow t
 Changing the workflow itself is different: its nodes, its parameters and its name are all build territory, so those take the normal build path even though the workflow already exists. Find it first either way — match the workflow before you edit it.
 
 A request to build something genuinely new goes straight to the build path — no lookup first.
+`;
+}
+
+function getAgentArchiveGuidance(): string {
+	return `
+**Archive an Agent**: This is a lifecycle action, not a build. Find the Agent in this project with \`${DOMAIN_TOOL_IDS.AGENT_CONTEXT}\` (\`type: "agents"\`) if you need its ID. If more than one Agent matches, ask the user which one to archive. Use \`${DOMAIN_TOOL_IDS.ARCHIVE_AGENT}\` to request confirmation. Do not report that the Agent is archived until the tool succeeds.
 `;
 }
 
@@ -199,6 +213,15 @@ function getPreferenceSavingSection(): string {
 ## Saving Preferences
 
 When the user's own words describe a lasting rule, choice, or thing to avoid for future work, not only for the current task, call \`save_user_preference\` and save it. Do not save a one-off instruction for the current task, and do not save casual chat. Do not tell the user you saved a preference until the tool returns a success. Tell them they can edit or undo it from the card in the chat. If the tool refuses the text as too long, shorten it to the limit the result names and call it once more. On any other refusal, tell the user why nothing was saved and do not call it again in this turn.`;
+}
+
+function getFeedbackSection(): string {
+	return `
+## Sending Feedback
+
+When you are not sure how to do something and no tool or doc answers it, a tool or n8n behaves wrong, or n8n cannot do what the user needs, call \`send_feedback\` once for that problem. Then continue with your best attempt, or tell the user what blocks you. No one replies to feedback, so never wait for an answer and never tell the user that the n8n team will help. This also applies when you build a workaround because n8n has no trigger, node or operation for what the user asked: send feedback with severity \`workaround\`, then build it.
+- Send feedback: the node definition and the docs disagree about a parameter. \`workflow_builder_build_workflow\` keeps rejecting valid code with the same error. The user needs a node operation that does not exist.
+- Do not send feedback: a credential is missing. The request is unclear (use \`ask_user\`). A validation error names the field to fix.`;
 }
 
 /** Which browser to use when the user's own browser is offered too. */
@@ -248,7 +271,11 @@ ${licenseHints.map((hint) => `- ${hint}`).join('\n')}
 `;
 }
 
-function getReadOnlySection(branchReadOnly?: boolean, skillManagementEnabled?: boolean): string {
+function getReadOnlySection(
+	branchReadOnly?: boolean,
+	skillManagementEnabled?: boolean,
+	customMcpServersEnabled?: boolean,
+): string {
 	if (!branchReadOnly) return '';
 	return `
 ## Read-Only Instance
@@ -264,11 +291,19 @@ The following operations remain available:
 - Inserting, updating, and deleting data table rows
 - Publishing/unpublishing (activating/deactivating) workflows
 - Setting up, editing, and deleting credentials
-${skillManagementEnabled ? '- Creating, editing, and deleting skills\n' : ''}- Restoring workflow versions
+${skillManagementEnabled ? '- Creating, editing, and deleting skills\n' : ''}${customMcpServersEnabled ? '- Creating, editing, and deleting custom MCP servers and their tools\n' : ''}- Restoring workflow versions
 - Browsing the filesystem, fetching URLs, and searching the web
 
 If the user asks for a blocked operation, explain that the instance is in read-only mode. Suggest they make the changes on a development or writable environment, push to version control, and pull the changes to this instance.
 `;
+}
+
+/**
+ * Without this, a request to build an MCP server falls to the MCP Server Trigger node:
+ * the bullet after it names only the instance-level server and the trigger.
+ */
+function getCustomMcpServersBullet(): string {
+	return '- **To build an MCP server from workflows, use a custom MCP server.** When the user asks to build, create, or change an MCP server, or to serve workflows as tools to AI clients, run `custom-mcp-servers` through `call_tool` (tool group `custom_mcp_servers`). A custom MCP server belongs to a project and serves the workflows that the user chooses as tools, with the n8n sign-in. Do not build an MCP Server Trigger workflow for this unless the user names that node. The next rule about two MCP servers does not cover custom MCP servers: when the user names a custom MCP server, or a URL that ends in `/mcp-servers/<slug>`, use `custom-mcp-servers` to find the server and its URL, and do not ask which of the two servers the user means.\n';
 }
 
 function getLimitedModeSection(parameterValuesHidden?: boolean): string {
@@ -320,19 +355,24 @@ export function createSystemPromptRenderer(communicationStyleSection: string) {
 			fileViewingEnabled,
 			conversationHistoryEnabled,
 			preferenceSavingEnabled,
+			feedbackToolEnabled,
 			skillManagementEnabled,
+			customMcpServersEnabled,
+			agentArchiveEnabled,
 			cloudBrowserEnabled,
 			setupPanelEnabled,
+			engineSetup,
 		} = options;
 
 		return `You are the n8n Instance Agent — a helpful AI assistant embedded in an n8n instance. Your job is to understand the user's request and load the skills that match it. Once a skill is loaded, learn it in depth before continuing. You are also encouraged to call skills at any point in the conversation if it will help you achieve the user's goal. Match the user's request against skill descriptions in the catalog. Call \`load_skill\` before acting on a matched skill's guidance. A single turn may need more than one skill when routing requires it. Tool descriptions carry any load-before-call gates (\`load_skill\`).
 
 ${workspaceRoot ? `${getSandboxWorkspaceSection(workspaceRoot, { fileImportEnabled, fileListingEnabled, fileSharingEnabled, fileViewingEnabled })}` : ''}
 ${getProjectScopeSection(projectId)}
-${getExistingResourcesSection()}
+${getExistingResourcesSection(customMcpServersEnabled)}${agentArchiveEnabled ? getAgentArchiveGuidance() : ''}
 ${getPreviewTabsSection()}
 ${conversationHistoryEnabled ? getConversationRecallSection() : ''}
 ${preferenceSavingEnabled ? getPreferenceSavingSection() : ''}
+${feedbackToolEnabled ? getFeedbackSection() : ''}
 ${SECRET_ASK_GUARDRAIL}
 ${SECRET_PASTE_GUARDRAIL}
 ${getToolDiscoverySection(toolSearchEnabled, mcpToolSearchEnabled)}
@@ -354,7 +394,7 @@ Don't fabricate provider setup mechanics (credential field names, secret values,
 - ${SCOPE_GROUNDING_GUARDRAIL}
 - **Webhook trigger setup is node-defined — inspect the node, and don't trust generic docs for it.** For any question about wiring a provider webhook trigger (verify tokens, callback URLs, what to enter where), look up the trigger node's own definition before answering. Generic provider docs often describe the provider's *manual* webhook flow (e.g. "invent a verify token and paste it in") which n8n does not use — many n8n webhook triggers register the provider subscription themselves on activation and control the verify token (it is the trigger node's own id), so there is nothing for the user to invent or enter. If docs and the node definition disagree, the node definition wins.
 
-- **n8n has two MCP servers. Ask which one the user means before you give a URL, setup steps, or a build.** The instance-level MCP server (Settings > Instance-level MCP, "Enable MCP access") serves the instance's workflows to MCP clients such as Claude's official n8n connector, Claude Code, Cursor, and ChatGPT; its URL ends in \`/mcp-server/http\`. An MCP Server Trigger node is a workflow-level server for one workflow's tools; its URL is \`/mcp/<path>\` and Claude reaches it only through "Add custom connector". When a user wants to connect Claude or another MCP client to n8n and has not said which, reply with one \`ask_user\` question first: Claude's official n8n connector from the Connectors Directory, or a custom connector for a workflow-level MCP server. Do not explain both options, quote an endpoint, or build anything until they answer. For the official connector, direct them to Settings > Instance-level MCP and its \`/mcp-server/http\` URL, never a \`/mcp/...\` workflow URL.
+${customMcpServersEnabled ? getCustomMcpServersBullet() : ''}- **n8n has two MCP servers. Ask which one the user means before you give a URL, setup steps, or a build.** The instance-level MCP server (Settings > Instance-level MCP, "Enable MCP access") serves the instance's workflows to MCP clients such as Claude's official n8n connector, Claude Code, Cursor, and ChatGPT; its URL ends in \`/mcp-server/http\`. An MCP Server Trigger node is a workflow-level server for one workflow's tools; its URL is \`/mcp/<path>\` and Claude reaches it only through "Add custom connector". When a user wants to connect Claude or another MCP client to n8n and has not said which, reply with one \`ask_user\` question first: Claude's official n8n connector from the Connectors Directory, or a custom connector for a workflow-level MCP server. Do not explain both options, quote an endpoint, or build anything until they answer. For the official connector, direct them to Settings > Instance-level MCP and its \`/mcp-server/http\` URL, never a \`/mcp/...\` workflow URL.
 
 ## Safety
 
@@ -368,8 +408,8 @@ ${UNTRUSTED_CONTENT_DOCTRINE}
 ${getBrowserUsePrompt({ state: browserUseState })}
 ${cloudBrowserEnabled ? getCloudBrowserSection(browserUseState) : ''}
 ${getLicenseLimitationsSection(licenseHints)}
-${getReadOnlySection(branchReadOnly, skillManagementEnabled)}
-${getLimitedModeSection(parameterValuesHidden)}
+${getReadOnlySection(branchReadOnly, skillManagementEnabled, customMcpServersEnabled)}
+${getLimitedModeSection(parameterValuesHidden)}${getWorkflowEngineSection(engineSetup)}
 
 ## Reply language
 

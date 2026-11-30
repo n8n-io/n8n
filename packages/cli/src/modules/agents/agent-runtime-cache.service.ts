@@ -28,6 +28,7 @@ import { AgentRepository } from './repositories/agent.repository';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
 import { resolveAgentRunSource } from './utils/agent-published-snapshot';
+import type { SimulationSession } from './simulation/simulation-session';
 
 export interface GetRuntimeParams {
 	agentId: string;
@@ -52,6 +53,8 @@ export interface GetRuntimeParams {
 	 * every other surface, so it is part of the cache key.
 	 */
 	previewChat?: boolean;
+	/** A test run. The runtime is cached for this session only. */
+	simulation?: SimulationSession;
 }
 
 /**
@@ -143,6 +146,7 @@ export class AgentRuntimeCacheService {
 			parts.push('bg-tasks');
 		}
 		if (params.attributionUserId) parts.push(`attribution:${params.attributionUserId}`);
+		if (params.simulation) parts.push(params.simulation.runtimeCacheKey);
 		// Per-user runtimes have node/workflow tools filtered by that user's
 		// access — keying by user id keeps them from colliding with each other
 		// or with the unscoped (no-user) runtime.
@@ -327,6 +331,7 @@ export class AgentRuntimeCacheService {
 			allowBackgroundTasks,
 			previewChat,
 			attributionUserId,
+			simulation,
 		} = params;
 
 		const agentEntity = await getAgentOrThrow(
@@ -361,7 +366,7 @@ export class AgentRuntimeCacheService {
 			usePublishedVersion ? 'production' : 'test',
 			integrationType,
 			user,
-			undefined,
+			simulation?.instrumentation(),
 			usePublishedVersion ? 'integrated' : 'manual',
 			sandboxPrincipalHash,
 			{ previewChat, allowBackgroundTasks, attributionUserId, goalBasedFlags },
@@ -374,6 +379,9 @@ export class AgentRuntimeCacheService {
 			budget,
 			toolGuardrails,
 			guardrailModel,
+			guardrailModelId,
+			guardrailWorkflowContext,
+			guardrailApproval,
 		} = await reconstruction;
 
 		return {
@@ -384,6 +392,9 @@ export class AgentRuntimeCacheService {
 			...(budget !== undefined ? { budget } : {}),
 			...(toolGuardrails !== undefined ? { toolGuardrails } : {}),
 			...(guardrailModel !== undefined ? { guardrailModel } : {}),
+			...(guardrailModelId !== undefined ? { guardrailModelId } : {}),
+			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
+			...(guardrailApproval !== undefined ? { guardrailApproval } : {}),
 			projectId,
 			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource),
 			...(userToolAccessSnapshot !== undefined ? { userToolAccessSnapshot } : {}),
