@@ -41,7 +41,7 @@ export class LeaseKindRepository {
 	}
 
 	/** Locks the kind row and returns its fencing token counter, or undefined when the row is missing. */
-	async lockForClaim(kind: string, ctx: OperationContext): Promise<number | undefined> {
+	async lockAndFetchTokenCounter(kind: string, ctx: OperationContext): Promise<number | undefined> {
 		const query = this.table
 			.managerFor(ctx)
 			.createQueryBuilder(LeaseKind, 'leaseKind')
@@ -52,8 +52,8 @@ export class LeaseKindRepository {
 		return row?.fencingTokenCounter;
 	}
 
-	/** Moves the fencing token counter up by `count`; call it after `lockForClaim` in the same transaction. */
-	async reserveTokens(kind: string, count: number, ctx: OperationContext): Promise<void> {
+	/** Moves the fencing token counter up by `count`, and rejects a `count` below one. */
+	async advanceTokenCounter(kind: string, count: number, ctx: OperationContext): Promise<void> {
 		if (!Number.isSafeInteger(count) || count < 1) {
 			throw new UnexpectedError('Token reservation must be a positive safe integer');
 		}
