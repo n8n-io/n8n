@@ -6,7 +6,11 @@ import type { SelectQueryBuilder, UpdateQueryBuilder } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 
 import { Lease, LeaseSession } from '../entities';
-import { dbNowLiteral, dbNowPlusMsLiteral, dbStatementNowLiteral } from '../utils/dialect-time';
+import {
+	dbStatementNowLiteral,
+	dbStatementStartLiteral,
+	dbStatementStartPlusMsLiteral,
+} from '../utils/dialect-time';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 
@@ -176,12 +180,12 @@ export class LeaseRepository {
 				.set({
 					leaseSessionId,
 					fencingToken: assignment.fencingToken,
-					claimedAt: () => dbNowLiteral(this.isPostgres),
+					claimedAt: () => dbStatementStartLiteral(this.isPostgres),
 					readyAt: null,
 					revokedAt: null,
 					failedStartAttempts: assignment.failedStartAttempts,
 					nextStartAttemptAt: () =>
-						dbNowPlusMsLiteral(this.isPostgres, assignment.backoffSeconds * 1000),
+						dbStatementStartPlusMsLiteral(this.isPostgres, assignment.backoffSeconds * 1000),
 				})
 				// The caller holds the row locks from lockClaimable, so the key alone selects the row.
 				.where('"leaseKind" = :leaseKind AND "key" = :key', {
@@ -200,7 +204,7 @@ export class LeaseRepository {
 			.createQueryBuilder()
 			.update(Lease)
 			.set({
-				readyAt: () => dbNowLiteral(this.isPostgres),
+				readyAt: () => dbStatementStartLiteral(this.isPostgres),
 				failedStartAttempts: 0,
 				nextStartAttemptAt: null,
 				lastError: null,
@@ -379,7 +383,7 @@ export class LeaseRepository {
 				{ ownSessionId: filter.ownSessionId },
 			)
 			.andWhere(
-				`(l.nextStartAttemptAt IS NULL OR l.nextStartAttemptAt <= ${dbNowLiteral(this.isPostgres)})`,
+				`(l.nextStartAttemptAt IS NULL OR l.nextStartAttemptAt <= ${dbStatementStartLiteral(this.isPostgres)})`,
 			);
 		if (filter.maxFailedStarts !== null) {
 			query.andWhere('l.failedStartAttempts < :maxFailedStarts', {
