@@ -190,22 +190,29 @@ describe('AgentKnowledgeSandboxProvider', () => {
 			);
 		});
 
-		it('logs a failed sandbox check, with the runtimes already cleared', async () => {
+		it('logs a failed sandbox check and still checks the agents after it, with the runtimes already cleared', async () => {
 			const { provider, agentRepository, runtimeCacheService, knowledgeRetrievalService, logger } =
 				makeProvider(mock<AgentSandboxRuntimeService>());
 			agentRepository.findProjectIdsByIds.mockResolvedValue(agents);
-			knowledgeRetrievalService.destroySandboxWithoutFiles.mockRejectedValue(
-				new Error('database is locked'),
+			knowledgeRetrievalService.destroySandboxWithoutFiles.mockImplementation(
+				async ({ agentId }) => {
+					if (agentId === 'agent-1') throw new Error('database is locked');
+				},
 			);
 
 			await expect(provider.refreshAgents(['agent-1', 'agent-2'])).resolves.toBeUndefined();
 
 			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledTimes(2);
 			await vi.waitFor(() =>
-				expect(logger.warn).toHaveBeenCalledWith(
-					'Failed to check the knowledge sandboxes of refreshed agents',
-					{ agentIds: ['agent-1', 'agent-2'], error: 'database is locked' },
-				),
+				expect(knowledgeRetrievalService.destroySandboxWithoutFiles).toHaveBeenCalledWith({
+					kind: 'agent',
+					projectId: 'project-2',
+					agentId: 'agent-2',
+				}),
+			);
+			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+				'Failed to check the knowledge sandbox of a refreshed agent',
+				{ agentId: 'agent-1', projectId: 'project-1', error: 'database is locked' },
 			);
 		});
 
@@ -219,8 +226,11 @@ describe('AgentKnowledgeSandboxProvider', () => {
 			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledExactlyOnceWith('agent-1');
 			await vi.waitFor(() =>
 				expect(logger.warn).toHaveBeenCalledWith(
-					'Failed to check the knowledge sandboxes of refreshed agents',
-					{ agentIds: ['agent-1'], error: 'connection lost' },
+					'Failed to load the projects of refreshed agents',
+					{
+						agentIds: ['agent-1'],
+						error: 'connection lost',
+					},
 				),
 			);
 			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).not.toHaveBeenCalled();

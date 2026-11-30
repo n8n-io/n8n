@@ -74,21 +74,34 @@ export class AgentKnowledgeSandboxProvider implements KnowledgeSandboxProvider {
 		}
 
 		void this.destroySandboxesWithoutFiles(agentIds).catch((error: unknown) => {
-			this.logger.warn('Failed to check the knowledge sandboxes of refreshed agents', {
+			this.logger.warn('Failed to load the projects of refreshed agents', {
 				agentIds,
 				error: ensureError(error).message,
 			});
 		});
 	}
 
-	/** For each agent that still exists. One at a time, so a large collection does not flood the provider. */
+	/**
+	 * For each agent that still exists. One at a time, so a large collection does
+	 * not flood the provider. A failed check skips only its agent: a brief database
+	 * error must not leave the sandboxes of the other agents behind.
+	 */
 	private async destroySandboxesWithoutFiles(agentIds: string[]): Promise<void> {
 		for (const agent of await this.agentRepository.findProjectIdsByIds(agentIds)) {
-			await this.knowledgeRetrievalService.destroySandboxWithoutFiles({
+			const scope: KnowledgeConsumerScope = {
 				kind: 'agent',
 				projectId: agent.projectId,
 				agentId: agent.id,
-			});
+			};
+			try {
+				await this.knowledgeRetrievalService.destroySandboxWithoutFiles(scope);
+			} catch (error) {
+				this.logger.warn('Failed to check the knowledge sandbox of a refreshed agent', {
+					agentId: agent.id,
+					projectId: agent.projectId,
+					error: ensureError(error).message,
+				});
+			}
 		}
 	}
 }
