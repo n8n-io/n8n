@@ -60,8 +60,10 @@ const scans = `<?xml version="1.0" encoding="UTF-8" ?>
 
 describe('Qualys > VMDR workflows', () => {
 	const credentials = {
+		// The test harness does not run `preAuthentication`, so the credential
+		// holds a token already. The credential tests cover the token request.
 		qualysApiClientApi: {
-			accessToken: '',
+			accessToken: 'test-token',
 			pod: 'us1',
 			clientGrant: 'oidc',
 			clientId: 'test-client-id',
@@ -76,13 +78,6 @@ describe('Qualys > VMDR workflows', () => {
 	};
 
 	beforeAll(() => {
-		// The API client credential gets its token before the first request.
-		nock('https://gateway.qg1.apps.qualys.com')
-			.post('/auth/oidc')
-			.matchHeader('clientId', 'test-client-id')
-			.matchHeader('clientSecret', 'test-client-secret')
-			.reply(200, 'test-token');
-
 		const api = nock('https://qualysapi.qualys.com');
 
 		api
