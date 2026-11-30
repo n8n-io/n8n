@@ -76,6 +76,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		if (this.endReason !== undefined) throw new LeaseEndedError(this.endReason);
 		if (this.readyMarked) return;
 		const marked = await this.leases.markReady(this.fence, {});
+		// The lease can end while `markReady` runs.
 		if (this.endReason !== undefined) throw new LeaseEndedError(this.endReason);
 		if (!marked) {
 			this.abort('lost');

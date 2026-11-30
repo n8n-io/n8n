@@ -113,6 +113,7 @@ export class LeaseRepository {
 		this.tableName = dataSource.driver.escape(`${config.tablePrefix}lease`);
 	}
 
+	/** Returns true when the session can claim at least one lease of the kind now; takes no lock. */
 	async existsClaimable(filter: ClaimableFilter, ctx: OperationContext): Promise<boolean> {
 		assertFilter(filter);
 		const query = this.table.managerFor(ctx).createQueryBuilder(Lease, 'l').select('1', 'found');
@@ -121,6 +122,7 @@ export class LeaseRepository {
 		return row !== undefined;
 	}
 
+	/** Returns up to `limit` claimable leases, never-attempted first, then by next attempt time and key. */
 	async lockClaimable(
 		filter: ClaimableFilter,
 		limit: number,
@@ -136,6 +138,7 @@ export class LeaseRepository {
 			.orderBy('l.nextStartAttemptAt', 'ASC', 'NULLS FIRST')
 			.addOrderBy('l.key', 'ASC')
 			.limit(limit);
+		// SQLite has no row locks; its write transactions run one claim after another.
 		if (this.isPostgres) {
 			query.setLock('pessimistic_write').setOnLocked('skip_locked');
 		}
@@ -147,6 +150,7 @@ export class LeaseRepository {
 		}));
 	}
 
+	/** Gives each lease to the session with its new token and attempt count, and delays its next attempt by its backoff. */
 	async assign(
 		leaseKind: string,
 		leaseSessionId: string,
@@ -159,6 +163,7 @@ export class LeaseRepository {
 			assertString(assignment.key, 'key');
 			assertNonNegativeSafeInteger(assignment.fencingToken, 'fencingToken');
 			assertNonNegativeSafeInteger(assignment.failedStartAttempts, 'failedStartAttempts');
+			// The backoff goes into the SQL text as a literal, not as a bound parameter.
 			if (!Number.isFinite(assignment.backoffSeconds) || assignment.backoffSeconds < 0) {
 				throw new UnexpectedError('backoffSeconds must be finite and non-negative');
 			}
@@ -178,6 +183,7 @@ export class LeaseRepository {
 					nextStartAttemptAt: () =>
 						dbNowPlusMsLiteral(this.isPostgres, assignment.backoffSeconds * 1000),
 				})
+				// The caller holds the row locks from lockClaimable, so the key alone selects the row.
 				.where('"leaseKind" = :leaseKind AND "key" = :key', {
 					leaseKind,
 					key: assignment.key,
@@ -186,6 +192,7 @@ export class LeaseRepository {
 		}
 	}
 
+	/** Marks a held lease ready and clears its failures; returns false when the fence does not match, the lease is revoked or the session expired. */
 	async markReady(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
 		assertFence(fence);
 		const manager = this.table.managerFor(ctx);
@@ -216,6 +223,7 @@ export class LeaseRepository {
 		return result.affected === 1;
 	}
 
+	/** Removes the holder when the fence matches and keeps the attempt count, so the backoff of the claim still applies. */
 	async release(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
 		assertFence(fence);
 		const query = this.table
@@ -228,6 +236,7 @@ export class LeaseRepository {
 		return result.affected === 1;
 	}
 
+	/** Returns the key and token of each lease of the kind that the session holds. */
 	async findHeldBySession(
 		leaseKind: string,
 		leaseSessionId: string,
@@ -360,6 +369,7 @@ export class LeaseRepository {
 			.select('1')
 			.from(LeaseSession, 's')
 			.where('s.id = l.leaseSessionId')
+			// Evaluation time, so a session that expired while the claim waited for a lock counts as expired.
 			.andWhere(`s.expiresAt > ${dbStatementNowLiteral(this.isPostgres)}`)
 			.getQuery();
 		query
