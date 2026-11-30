@@ -7,7 +7,7 @@ import { LeaseKind } from '../entities';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 import {
-	dbStatementNowLiteral,
+	dbClockNowLiteral,
 	dbStatementStartLiteral,
 	dbStatementStartPlusMsLiteral,
 } from '../utils/dialect-time';
@@ -46,7 +46,7 @@ export class LeaseKindRepository {
 	}
 
 	/** Locks the kind row and returns its fencing token counter, or undefined when the row is missing. */
-	async lockForClaim(kind: string, ctx: OperationContext): Promise<number | undefined> {
+	async lockAndFetchTokenCounter(kind: string, ctx: OperationContext): Promise<number | undefined> {
 		const query = this.table
 			.managerFor(ctx)
 			.createQueryBuilder(LeaseKind, 'leaseKind')
@@ -65,7 +65,7 @@ export class LeaseKindRepository {
 		ctx: OperationContext,
 	): Promise<boolean> {
 		assertLockSeconds(lockSeconds);
-		const now = dbStatementNowLiteral(this.isPostgres);
+		const now = dbClockNowLiteral(this.isPostgres);
 		const manager = this.table.managerFor(ctx);
 		const query = manager
 			.createQueryBuilder()
@@ -110,7 +110,7 @@ export class LeaseKindRepository {
 				syncLockExpiresAt: () => dbStatementStartPlusMsLiteral(this.isPostgres, lockSeconds * 1000),
 			})
 			.where(
-				`kind = :kind AND "syncLockRoundId" = :roundId AND "syncLockExpiresAt" > ${dbStatementNowLiteral(this.isPostgres)}`,
+				`kind = :kind AND "syncLockRoundId" = :roundId AND "syncLockExpiresAt" > ${dbClockNowLiteral(this.isPostgres)}`,
 				{ kind, roundId },
 			)
 			.execute();
@@ -150,8 +150,8 @@ export class LeaseKindRepository {
 		return result.affected === 1;
 	}
 
-	/** Moves the fencing token counter up by `count`; call it after `lockForClaim` in the same transaction. */
-	async reserveTokens(kind: string, count: number, ctx: OperationContext): Promise<void> {
+	/** Moves the fencing token counter up by `count`, and rejects a `count` below one. */
+	async advanceTokenCounter(kind: string, count: number, ctx: OperationContext): Promise<void> {
 		if (!Number.isSafeInteger(count) || count < 1) {
 			throw new UnexpectedError('Token reservation must be a positive safe integer');
 		}

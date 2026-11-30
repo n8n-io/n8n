@@ -72,7 +72,7 @@ export {
 	type ClaimableFilter,
 	type ClaimableLease,
 	type DesiredLease,
-	type HeldLeaseRow,
+	type HeldLeaseToken,
 	type LeaseAssignment,
 	type LeaseHolderFence,
 	type StoredLeaseDigest,
