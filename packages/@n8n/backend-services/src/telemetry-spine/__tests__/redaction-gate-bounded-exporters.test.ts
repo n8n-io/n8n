@@ -147,4 +147,118 @@ describe('TelemetryRedactionGate & TelemetrySpineDispatcher', () => {
 			}),
 		);
 	});
+
+	it('scrubs default inline payloads, blob_ref URIs, envelope metadata, and enforces actual byte sizes', () => {
+		const gate = new TelemetryRedactionGate();
+
+		const inlineResult = gate.verifyAndRedact(
+			makeEnvelope({
+				payload: {
+					kind: 'inline',
+					value: {
+						apiKey: 'sk-proj-1234567890abcdef1234567890abcdef',
+						prompt: 'Email bob@acme.com',
+					},
+					bytes: 12,
+					redacted: true,
+				},
+			}),
+		);
+		expect(inlineResult.accepted).toBe(true);
+		if (inlineResult.accepted && inlineResult.envelope.payload.kind === 'inline') {
+			const serialized = JSON.stringify(inlineResult.envelope.payload.value);
+			expect(serialized).not.toContain('sk-proj-1234567890abcdef1234567890abcdef');
+			expect(serialized).not.toContain('bob@acme.com');
+		}
+
+		// Spoofed small byte count with huge payload -> rejected
+		const spoofed = gate.verifyAndRedact(
+			makeEnvelope({
+				payload: {
+					kind: 'inline',
+					value: { dump: 'X'.repeat(100_000) },
+					bytes: 10,
+					redacted: true,
+				},
+			}),
+			{ maxInlineBytes: 65_536 },
+		);
+		expect(spoofed).toEqual({ accepted: false, reason: 'inline-bytes-exceeded' });
+
+		// Circular payload -> fail closed
+		const circular: Record<string, unknown> = { ok: true };
+		circular.self = circular;
+		expect(
+			gate.verifyAndRedact(
+				makeEnvelope({
+					payload: { kind: 'inline', value: circular, bytes: 16, redacted: true },
+				}),
+			),
+		).toEqual({ accepted: false, reason: 'redaction-hook-error' });
+
+		// blob_ref URI query params & envelope metadata scrubbed
+		const blobResult = gate.verifyAndRedact(
+			makeEnvelope({
+				executionId: 'exec-Bearer-sk-live-secret',
+				payload: {
+					kind: 'blob_ref',
+					ref: {
+						uri: 'https://s3.amazonaws.com/bucket/trace.json?X-Amz-Signature=RAW_SIG&token=inv-777',
+						sha256: 'abc',
+						bytes: 1024,
+						contentType: 'application/json',
+						expiresAt: '2026-12-01T00:00:00.000Z',
+						redacted: true,
+					},
+				},
+			}),
+		);
+		expect(blobResult.accepted).toBe(true);
+		if (blobResult.accepted && blobResult.envelope.payload.kind === 'blob_ref') {
+			expect(blobResult.envelope.payload.ref.uri).not.toContain('RAW_SIG');
+			expect(blobResult.envelope.payload.ref.uri).not.toContain('inv-777');
+			expect(blobResult.envelope.executionId).not.toContain('sk-live-secret');
+		}
+	});
+
+	it('retries metering batches on transient failure and bounds hung exporters during flushAll()', async () => {
+		const gate = new TelemetryRedactionGate();
+		const dispatcher = new TelemetrySpineDispatcher(gate);
+
+		let meteringCalls = 0;
+		const meteringExporter: BoundedTelemetryExporter = {
+			name: 'billing-metering',
+			kind: 'metering',
+			exportBatch: async () => {
+				meteringCalls += 1;
+				if (meteringCalls === 1) {
+					throw new Error('HTTP 429 Too Many Requests');
+				}
+			},
+		};
+		const hungExporter: BoundedTelemetryExporter = {
+			name: 'hung-sink',
+			kind: 'insights',
+			exportBatch: () => new Promise<void>(() => {}),
+		};
+
+		const meteringQueue = dispatcher.registerExporter(meteringExporter, {
+			maxQueuedEvents: 10,
+			maxBatchSize: 5,
+		});
+		dispatcher.registerExporter(hungExporter, { exportTimeoutMs: 20 });
+
+		dispatcher.dispatch([makeEnvelope({ eventId: 'b1' }), makeEnvelope({ eventId: 'b2' })], {
+			diagnosticsEnabled: true,
+		});
+
+		const firstFlush = await dispatcher.flushAll({ timeoutMs: 20 });
+		expect(firstFlush['billing-metering']).toBe(0);
+		expect(firstFlush['hung-sink']).toBe(0);
+		expect(meteringQueue.getStats().droppedEvents).toBe(0);
+
+		const secondFlush = await meteringQueue.flushOnce();
+		expect(secondFlush).toBe(2);
+		expect(meteringQueue.getStats().exportedEvents).toBe(2);
+	});
 });

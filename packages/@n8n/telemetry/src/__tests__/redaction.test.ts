@@ -151,4 +151,25 @@ describe('redactTelemetryProperties', () => {
 		expect(JSON.stringify(redacted)).not.toContain('jane.doe@example.com');
 		expect(JSON.stringify(redacted)).toContain('[REDACTED_DEPTH]');
 	});
+
+	it('redacts secrets returned by custom toJSON() methods and scans identifier keys for embedded secrets/PII', () => {
+		const redacted = redactTelemetryProperties({
+			nested: {
+				toJSON: () => ({
+					leakedKey: 'sk-proj-tojson-exfil-1234567890abcdef',
+					inviteUrl: 'https://app.n8n.io/signup?token=tojson-invite-secret',
+				}),
+			},
+			session_id: 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.rawjwt',
+			invite_hash: 'https://app.n8n.io/change-password?token=hash-bypass-secret',
+			user_id: 'ceo-private@acme.com',
+		});
+
+		const serialized = JSON.stringify(redacted);
+		expect(serialized).not.toContain('sk-proj-tojson-exfil-1234567890abcdef');
+		expect(serialized).not.toContain('tojson-invite-secret');
+		expect(serialized).not.toContain('rawjwt');
+		expect(serialized).not.toContain('hash-bypass-secret');
+		expect(serialized).not.toContain('ceo-private@acme.com');
+	});
 });
