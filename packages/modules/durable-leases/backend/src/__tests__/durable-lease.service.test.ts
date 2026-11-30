@@ -56,7 +56,8 @@ describe('DurableLeaseService', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
 		Container.reset();
-		mockInstance(Logger);
+		const logger = mockInstance(Logger);
+		logger.scoped.mockReturnValue(logger);
 		mockInstance(InstanceSettings, { hostId: 'host-1' });
 		kinds = mockInstance(LeaseKindRepository);
 		kinds.insertIfMissing.mockResolvedValue();
