@@ -67,6 +67,7 @@ function awaitedByTrigger(
 	return 'none';
 }
 
+// `emit` accepts two promise types, and only the fourth argument tells them apart, so these guards narrow by it.
 interface DuplicateAware {
 	readonly duplicateAware: true;
 }
@@ -286,6 +287,7 @@ export class TriggerExecutionContextFactory {
 							await this.attributeToPublisher(additionalData, freshWorkflowData),
 							mode,
 							runResponsePromise,
+							// Engine v2 drops the key, so it never skips an event.
 							this.engineV2ActiveTriggers.handles(freshWorkflowData, mode)
 								? undefined
 								: deduplication,
@@ -317,6 +319,7 @@ export class TriggerExecutionContextFactory {
 							this.errorReporter.warn(error, { extra: context, shouldBeLogged: false });
 							return undefined;
 						}
+						// Reject the response promise, so that a node that waits for a response does not wait forever.
 						rejectResponse?.(ensureError(error));
 						throw error;
 					});
@@ -353,6 +356,7 @@ export class TriggerExecutionContextFactory {
 				deduplication,
 			) => {
 				if (typeof deduplication === 'object') {
+					// `runWorkflow` takes a response promise that cannot hold a duplicate, so give it a new one and forward its result.
 					const runResponsePromise = responsePromise
 						? createDeferredPromise<IExecuteResponsePromiseData>()
 						: undefined;

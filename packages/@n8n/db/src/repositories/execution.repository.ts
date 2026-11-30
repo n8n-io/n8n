@@ -636,6 +636,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		}
 	}
 
+	/** Updates the columns of the execution when it meets `conditions`, and returns the number of rows updated. */
 	async writeExecutionColumns(
 		executionId: string,
 		columns: Partial<IExecutionResponse>,
@@ -650,6 +651,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		return result.affected ?? 0;
 	}
 
+	/** Updates the columns of the execution only while its status is one of `fromStatuses`, and returns the number of rows updated. */
 	async writeEndingColumns(
 		executionId: string,
 		columns: Partial<IExecutionResponse>,
@@ -665,6 +667,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		return result.affected ?? 0;
 	}
 
+	/** Builds the filter for one execution and `conditions`; throws when more than one status condition is set. */
 	private buildColumnsWhere(
 		executionId: string,
 		conditions: UpdateExecutionConditions | undefined,

@@ -184,6 +184,7 @@ export class ExecutionPersistence {
 		} = { blobTarget: null };
 		try {
 			const created = await this.executionRepository.runInTransaction(ctx, async (tx, c) => {
+				// Claim the key first, so that a duplicate writes no execution or data.
 				if (claim) {
 					const claimed = await this.triggerEventKeyRepository.claim(claim, c);
 					if (claimed.kind === 'duplicate') return claimed;
@@ -992,6 +993,7 @@ export class ExecutionPersistence {
 		const updatableColumns = this.pickUpdatableEntityColumns(execution);
 		if (Object.keys(updatableColumns).length === 0) return { updated: true, ended: false };
 
+		// Only a write that can end the run also writes the key row, so only that write needs a transaction.
 		if (!gate || !this.endingFromStatuses(updatableColumns, conditions)) {
 			return await this.writeEntityColumns({}, executionId, updatableColumns, conditions, gate);
 		}
@@ -1035,6 +1037,7 @@ export class ExecutionPersistence {
 			ctx,
 		);
 		if (endedRows > 0) {
+			// Use the same `ctx`, so that the key row and the execution row commit together.
 			if (isTerminalExecutionStatus(columns.status)) {
 				await this.triggerEventKeyRepository.setOutcome(executionId, columns.status, ctx);
 			}
