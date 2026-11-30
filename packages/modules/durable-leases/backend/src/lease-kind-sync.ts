@@ -134,8 +134,8 @@ export class LeaseKindSync {
 		try {
 			const retry = await this.syncRound(snapshot);
 			for (const key of retry) this.retryKeys.add(key);
-			const left = snapshot.filter((key) => this.retryKeys.has(key)).length;
-			this.retryDelayMs = left < snapshot.length ? RETRY_MIN_DELAY_MS : this.nextRetryDelay();
+			this.retryDelayMs =
+				retry.length < snapshot.length ? RETRY_MIN_DELAY_MS : this.nextRetryDelay();
 		} catch (error) {
 			for (const key of snapshot) this.retryKeys.add(key);
 			this.retryDelayMs = this.nextRetryDelay();
