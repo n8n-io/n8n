@@ -59,9 +59,15 @@ export function buildMessageMatchCondition(alias: string, content = contentText(
 /**
  * Agents rows that the transcript shows. Machine turns, such as stop reports
  * and hidden system messages, carry `origin.hidden` and are not conversation.
+ * An input with an origin and no `modelContextAt` is still queued, was
+ * discarded or was rejected: the runtime history leaves it out, so recall
+ * does too.
  */
 export function buildShownAgentRowCondition(alias: string): string {
-	return `(${alias}.origin IS NULL OR CAST(${alias}.origin AS TEXT) NOT LIKE :hiddenOriginMarker)`;
+	return (
+		`((${alias}.origin IS NULL OR CAST(${alias}.origin AS TEXT) NOT LIKE :hiddenOriginMarker)` +
+		` AND (${alias}.modelContextAt IS NOT NULL OR ${alias}.origin IS NULL))`
+	);
 }
 
 export const HIDDEN_ORIGIN_MARKERS = { hiddenOriginMarker: '%"hidden":true%' };

@@ -98,13 +98,30 @@ export interface ConversationWindow<T> {
 	hasMoreAfter: boolean;
 }
 
+/** SQL expressions of the message columns that differ between the two sources. */
+interface MessageColumns {
+	/** The serialized message. */
+	content: string;
+	/** The position of the row in the conversation. */
+	createdAt: string;
+}
+
+const LEGACY_COLUMNS: MessageColumns = { content: contentText('m'), createdAt: 'm.createdAt' };
+
 /**
- * Narrows a message query of either source. `content` is the SQL expression
- * of the serialized message, which differs between the two sources.
+ * Agents rows enter the conversation when the runtime consumes them, not when
+ * they are queued. The runtime orders its history by this time, so a message
+ * sent during a turn comes after the replies of that turn.
  */
+const AGENT_COLUMNS: MessageColumns = {
+	content: contentText('m', 'json'),
+	createdAt: 'COALESCE(m.modelContextAt, m.createdAt)',
+};
+
+/** Narrows a message query of either source. */
 type RefineMessages = <E extends ObjectLiteral>(
 	qb: SelectQueryBuilder<E>,
-	content: string,
+	columns: MessageColumns,
 ) => SelectQueryBuilder<E>;
 
 function toLegacyRow(row: InstanceAiMessage): ConversationHistoryRow {
@@ -115,7 +132,7 @@ function toAgentRow(row: AgentMessageEntity): ConversationHistoryRow {
 	return {
 		id: row.id,
 		role: row.role,
-		createdAt: row.createdAt,
+		createdAt: row.modelContextAt ?? row.createdAt,
 		content: JSON.stringify(row.content),
 	};
 }
@@ -209,9 +226,9 @@ export class InstanceAiConversationHistoryRepository {
 
 		const matchParams = { pattern: buildSearchLikePattern(query), ...ASK_USER_CONTENT_MARKERS };
 		for (const thread of threads) {
-			const rows = await this.readMessages(thread, (qb, content) =>
-				this.orderMessages(qb, 'DESC')
-					.andWhere(buildMessageMatchCondition('m', content), matchParams)
+			const rows = await this.readMessages(thread, (qb, columns) =>
+				this.orderMessages(qb, 'DESC', columns)
+					.andWhere(buildMessageMatchCondition('m', columns.content), matchParams)
 					.take(maxRowsPerThread),
 			);
 			byThread.set(thread.id, rows);
@@ -229,8 +246,8 @@ export class InstanceAiConversationHistoryRepository {
 	): Promise<Map<string, ConversationHistoryRow>> {
 		const byThread = new Map<string, ConversationHistoryRow>();
 		for (const thread of threads) {
-			const [row] = await this.readMessages(thread, (qb) =>
-				this.orderMessages(qb, 'ASC').andWhere("m.role = 'user'").take(1),
+			const [row] = await this.readMessages(thread, (qb, columns) =>
+				this.orderMessages(qb, 'ASC', columns).andWhere("m.role = 'user'").take(1),
 			);
 			if (row) byThread.set(thread.id, row);
 		}
@@ -246,8 +263,10 @@ export class InstanceAiConversationHistoryRepository {
 		thread: ConversationThreadRef,
 		messageId: string,
 	): Promise<ConversationHistoryRow | null> {
-		const [row] = await this.readMessages(thread, (qb, content) =>
-			this.conversationRows(qb, content).andWhere('m.id = :messageId', { messageId }).take(1),
+		const [row] = await this.readMessages(thread, (qb, columns) =>
+			this.conversationRows(qb, columns.content)
+				.andWhere('m.id = :messageId', { messageId })
+				.take(1),
 		);
 		return row ?? null;
 	}
@@ -448,9 +467,9 @@ export class InstanceAiConversationHistoryRepository {
 	/**
 	 * One side of a window: up to `limit` visible rows older or newer than the
 	 * anchor (or the thread's tail/head without one), returned oldest-first.
-	 * Ordering mirrors the paging read in `TypeORMAgentMemory.listMessages`:
-	 * (createdAt, id), so rows written in the same millisecond keep a stable
-	 * order. The fetch is over-sized (see {@link WINDOW_OVERFETCH_FACTOR}) so
+	 * Ordering mirrors the history read of each runtime: (createdAt, id), with
+	 * the time the runtime consumed the row for Agents rows, so rows written in
+	 * the same millisecond keep a stable order. The fetch is over-sized (see {@link WINDOW_OVERFETCH_FACTOR}) so
 	 * rows the projector drops do not eat window slots, and the extra row past
 	 * the cap resolves `hasMore` without a second query.
 	 */
@@ -463,17 +482,18 @@ export class InstanceAiConversationHistoryRepository {
 	): Promise<{ rows: T[]; hasMore: boolean }> {
 		const sqlOrder = direction === 'older' ? 'DESC' : 'ASC';
 		const fetchLimit = limit * WINDOW_OVERFETCH_FACTOR + 1;
-		const fetched = await this.readMessages(thread, (qb, content) => {
-			const rows = this.conversationRows(qb, content);
+		const fetched = await this.readMessages(thread, (qb, columns) => {
+			const rows = this.conversationRows(qb, columns.content);
 			if (boundary) {
+				const at = columns.createdAt;
 				const timeOp = direction === 'older' ? '<' : '>';
 				const idOp = direction === 'older' ? (boundary.includeAnchor ? '<=' : '<') : '>';
 				rows.andWhere(
-					`(m.createdAt ${timeOp} :anchorAt OR (m.createdAt = :anchorAt AND m.id ${idOp} :anchorId))`,
+					`(${at} ${timeOp} :anchorAt OR (${at} = :anchorAt AND m.id ${idOp} :anchorId))`,
 					{ anchorAt: boundary.anchor.createdAt, anchorId: boundary.anchor.id },
 				);
 			}
-			return this.orderMessages(rows, sqlOrder).take(fetchLimit);
+			return this.orderMessages(rows, sqlOrder, columns).take(fetchLimit);
 		});
 
 		const rows: T[] = [];
@@ -501,15 +521,12 @@ export class InstanceAiConversationHistoryRepository {
 		refine: RefineMessages,
 	): Promise<ConversationHistoryRow[]> {
 		if (thread.source === 'assistant-agent') {
-			const rows = await refine(
-				this.shownAgentMessages(thread.id),
-				contentText('m', 'json'),
-			).getMany();
+			const rows = await refine(this.shownAgentMessages(thread.id), AGENT_COLUMNS).getMany();
 			return rows.map(toAgentRow);
 		}
 		const rows = await refine(
 			this.legacyMessages().where('m.threadId = :threadId', { threadId: thread.id }),
-			contentText('m'),
+			LEGACY_COLUMNS,
 		).getMany();
 		return rows.map(toLegacyRow);
 	}
@@ -526,8 +543,9 @@ export class InstanceAiConversationHistoryRepository {
 	private orderMessages<E extends ObjectLiteral>(
 		qb: SelectQueryBuilder<E>,
 		order: 'ASC' | 'DESC',
+		columns: MessageColumns,
 	): SelectQueryBuilder<E> {
-		return qb.orderBy('m.createdAt', order).addOrderBy('m.id', order);
+		return qb.orderBy(columns.createdAt, order).addOrderBy('m.id', order);
 	}
 
 	/**
@@ -538,7 +556,7 @@ export class InstanceAiConversationHistoryRepository {
 	private shownAgentMessages(threadId: string): SelectQueryBuilder<AgentMessageEntity> {
 		return this.dataSource
 			.createQueryBuilder(AgentMessageEntity, 'm')
-			.select(['m.id', 'm.role', 'm.createdAt', 'm.content'])
+			.select(['m.id', 'm.role', 'm.createdAt', 'm.modelContextAt', 'm.content'])
 			.where('m.threadId = :threadId', { threadId })
 			.andWhere(buildShownAgentRowCondition('m'), HIDDEN_ORIGIN_MARKERS);
 	}

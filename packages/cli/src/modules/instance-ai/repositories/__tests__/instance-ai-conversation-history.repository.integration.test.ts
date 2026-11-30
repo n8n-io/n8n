@@ -952,7 +952,9 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			content: string;
 			id?: string;
 			createdAt?: Date;
-			origin?: AgentMessageOrigin;
+			origin?: AgentMessageOrigin | null;
+			/** When the runtime consumed the row. Defaults to `createdAt`. */
+			modelContextAt?: Date | null;
 		}): Promise<string> {
 			const id = options.id ?? randomUUID();
 			const createdAt = options.createdAt ?? base;
@@ -964,9 +966,9 @@ describe('InstanceAiConversationHistoryRepository', () => {
 				type: null,
 				content: jsonParse(options.content),
 				author: null,
-				origin: options.origin ?? { source: 'chat' },
+				origin: options.origin === undefined ? { source: 'chat' } : options.origin,
 				modelContent: null,
-				modelContextAt: createdAt,
+				modelContextAt: options.modelContextAt === undefined ? createdAt : options.modelContextAt,
 				createdAt,
 				updatedAt: createdAt,
 			});
@@ -1158,6 +1160,62 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			expect(anchor?.id).toBe(first);
 			expect(window.rows.map((row) => row.id)).toEqual([first, reply]);
 			expect(window.hasMoreBefore).toBe(false);
+		});
+
+		// The runtime orders its history by the time it consumed each row, and
+		// leaves out inputs it never consumed.
+		it('reads Agents rows in runtime order and skips unconsumed inputs', async () => {
+			const threadId = await createAgentThread({ withOpeningMessage: false });
+			const first = await createAgentMessage({
+				threadId,
+				role: 'user',
+				content: userContent('build the digest'),
+				createdAt: at(1000),
+			});
+			// Sent while the first turn ran, consumed after its reply.
+			const followUp = await createAgentMessage({
+				threadId,
+				role: 'user',
+				content: userContent('also post it to slack'),
+				createdAt: at(1500),
+				modelContextAt: at(3000),
+			});
+			const reply = await createAgentMessage({
+				threadId,
+				role: 'assistant',
+				content: assistantTextContent('Built.'),
+				createdAt: at(2000),
+				origin: null,
+			});
+			await createAgentMessage({
+				threadId,
+				role: 'user',
+				content: userContent('also post it to discord'),
+				createdAt: at(2500),
+				modelContextAt: null,
+			});
+
+			const window = await repository.getConversationWindow({
+				thread: agent(threadId),
+				before: 5,
+				after: 0,
+				project: (row) => row,
+			});
+			const aroundReply = await repository.getConversationWindow({
+				thread: agent(threadId),
+				anchor: { createdAt: at(2000), id: reply },
+				before: 0,
+				after: 1,
+				project: (row) => row,
+			});
+
+			expect(window.rows.map((row) => row.id)).toEqual([first, reply, followUp]);
+			expect(window.rows[2].createdAt).toEqual(at(3000));
+			expect(aroundReply.rows.map((row) => row.id)).toEqual([reply, followUp]);
+			expect(await searchAs(ownerId, 'discord')).toEqual([]);
+			expect(await repository.findSearchMatchRows([agent(threadId)], 'discord', 5)).toEqual(
+				new Map([[threadId, []]]),
+			);
 		});
 
 		// The scenario of the bug report, through the service the tool calls.
