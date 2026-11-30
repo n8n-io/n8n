@@ -1,10 +1,15 @@
 import { waitFor } from '@testing-library/vue';
+import { defineComponent, h, ref } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import WorkflowCanvas from './WorkflowCanvas.vue';
 import { createEventBus } from '@n8n/utils/event-bus';
 import { createComponentRenderer } from '@/__tests__/render';
 import { STICKY_NODE_TYPE } from '@/app/constants';
-import { CANVAS_NODE_GROUP_ID_PREFIX, CanvasNodeRenderType } from '../canvas.types';
+import {
+	CANVAS_NODE_GROUP_ID_PREFIX,
+	CanvasNodeRenderType,
+	type CanvasEventBusEvents,
+} from '../canvas.types';
 import { createTestNode, createTestWorkflow, defaultNodeDescriptions } from '@/__tests__/mocks';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
@@ -68,6 +73,21 @@ afterEach(() => {
 });
 
 describe('WorkflowCanvas', () => {
+	it('asks the canvas to select and pan to nodes that are not mounted yet', async () => {
+		const eventBus = createEventBus<CanvasEventBusEvents>();
+		const emit = vi.spyOn(eventBus, 'emit');
+		const canvas = ref<InstanceType<typeof WorkflowCanvas>>();
+		const Host = defineComponent({
+			setup: () => () => h(WorkflowCanvas, { ref: canvas, id: 'canvas', eventBus }),
+		});
+		const { container } = createComponentRenderer(Host)();
+		await waitFor(() => expect(container.querySelector('.vue-flow__pane')).toBeInTheDocument());
+
+		canvas.value?.ensureNodesAreVisible(['new']);
+
+		expect(emit).toHaveBeenCalledWith('nodes:select', { ids: ['new'], panIntoView: true });
+	});
+
 	it('should initialize with default props', () => {
 		const { getByTestId } = renderComponent();
 

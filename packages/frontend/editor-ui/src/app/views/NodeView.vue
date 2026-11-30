@@ -1059,7 +1059,8 @@ async function onAddNodesAndConnections(
 
 	if (addedNodes.length > 0) {
 		const lastAddedNodeId = addedNodes[addedNodes.length - 1].id;
-		selectNodes([lastAddedNodeId]);
+		// The placement does not keep the node in the viewport, so pan to it
+		selectNodes([lastAddedNodeId], { panIntoView: true });
 	}
 }
 
@@ -1761,8 +1762,8 @@ function onViewportChange(viewport: ViewportTransform, dimensions: Dimensions) {
 	uiStore.nodeViewOffsetPosition = [viewport.x, viewport.y];
 }
 
-function selectNodes(ids: string[]) {
-	setTimeout(() => canvasEventBus.emit('nodes:select', { ids }));
+function selectNodes(ids: string[], { panIntoView = false } = {}) {
+	setTimeout(() => canvasEventBus.emit('nodes:select', { ids, panIntoView }));
 }
 
 /**

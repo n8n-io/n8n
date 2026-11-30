@@ -251,6 +251,8 @@ defineExpose({
 		const targetNodes = getNodes.value.filter((node) => ids.includes(node.id));
 
 		if (targetNodes.length === 0) {
+			// The canvas selects the nodes and pans to them when they mount
+			props.eventBus.emit('nodes:select', { ids, panIntoView: true });
 			return;
 		}
 
