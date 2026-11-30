@@ -110,6 +110,28 @@ describe('TriggerEventKeyRepository', () => {
 				const indexed = table?.indices.map((index) => index.columnNames.join(','));
 				expect(indexed).toEqual(expect.arrayContaining(['executionId', 'expiresAt']));
 				expect(table?.foreignKeys).toHaveLength(0);
+
+				const column = (name: string) => table?.findColumnByName(name);
+				const varchar = /^(character varying|varchar)$/;
+				expect(column('key')?.type).toMatch(varchar);
+				expect(column('key')?.length).toBe('255');
+				expect(column('key')?.isNullable).toBe(false);
+				expect(column('key')?.isPrimary).toBe(true);
+				expect(column('workflowId')?.type).toMatch(varchar);
+				expect(column('workflowId')?.length).toBe('36');
+				expect(column('workflowId')?.isNullable).toBe(false);
+				expect(column('executionId')?.type).toMatch(varchar);
+				expect(column('executionId')?.length).toBe('36');
+				expect(column('executionId')?.isNullable).toBe(true);
+				expect(column('status')?.type).toMatch(varchar);
+				expect(column('status')?.length).toBe('16');
+				expect(column('status')?.isNullable).toBe(true);
+				expect(column('windowSeconds')?.type).toMatch(/^(integer|int)$/);
+				expect(column('windowSeconds')?.isNullable).toBe(false);
+				expect(column('expiresAt')?.type).toMatch(
+					/^(timestamp with time zone|timestamp|datetime)$/,
+				);
+				expect(column('expiresAt')?.isNullable).toBe(false);
 			} finally {
 				await runner.release();
 			}
