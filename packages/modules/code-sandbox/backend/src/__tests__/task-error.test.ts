@@ -1,11 +1,10 @@
-import { UserError } from '@n8n/errors';
+import { UserError, WrappedExecutionError } from '@n8n/errors';
 import { SandboxServiceError, type CodeTaskErrorEvent } from '@n8n/sandbox-client';
 
 import {
 	CodeSandboxCrashedError,
 	CodeSandboxTaskFailedError,
 	CodeSandboxUnavailableError,
-	CodeSandboxUserError,
 	toServiceError,
 	toTaskError,
 } from '../task-error';
@@ -24,14 +23,14 @@ describe('toTaskError', () => {
 
 		const error = toTaskError(failure({ userError }));
 
-		expect(error).toBeInstanceOf(CodeSandboxUserError);
+		expect(error).toBeInstanceOf(WrappedExecutionError);
 		expect(error).toMatchObject({ message: 'x is not defined [line 2]', lineNumber: 2 });
 	});
 
 	it('uses the event message when the user error is missing', () => {
 		const error = toTaskError(failure({}));
 
-		expect(error).toBeInstanceOf(CodeSandboxUserError);
+		expect(error).toBeInstanceOf(WrappedExecutionError);
 		expect(error.message).toBe('code execution failed');
 	});
 
@@ -40,7 +39,7 @@ describe('toTaskError', () => {
 		const expected = new UserError('failed');
 
 		expect(toTaskError(failure({ userError }))).toMatchObject({
-			name: 'CodeSandboxUserError',
+			name: 'WrappedExecutionError',
 			level: expected.level,
 			shouldReport: expected.shouldReport,
 		});
