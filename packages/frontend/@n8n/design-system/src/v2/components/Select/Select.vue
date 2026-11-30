@@ -675,7 +675,10 @@ function resolveDisplayValue(value: unknown): string | undefined {
 		--n8n-select--content-min-width,
 		var(--reka-select-trigger-width, var(--spacing--4xl))
 	);
-	max-width: var(--n8n-select--content-max-width, var(--reka-select-trigger-width, none));
+	max-width: var(
+		--n8n-select--content-max-width,
+		var(--n8n-select--content-width, var(--reka-select-trigger-width, none))
+	);
 	max-height: min(var(--reka-select-content-available-height, 50vh), calc(var(--height--5xl) * 3));
 	border-radius: var(--input--radius);
 	background-color: var(--background--surface);
