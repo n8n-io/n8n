@@ -19,10 +19,12 @@ describe('convertDbMessages — execution errors', () => {
 
 		expect(messages).toHaveLength(2);
 		expect(messages[0]).toMatchObject({ content: 'partial output', status: 'error' });
+		expect(messages[0].errorNotice).toBeUndefined();
 		expect(messages[1]).toMatchObject({
 			role: 'assistant',
 			content: 'The model stream stalled: no data received for 90 seconds.',
 			status: 'error',
+			errorNotice: true,
 			executionId: 'exec-1',
 		});
 	});
@@ -42,7 +44,7 @@ describe('convertDbMessages — execution errors', () => {
 		const messages = convertDbMessages(dbMessages);
 
 		const errorBubble = messages.find((m) => m.content === 'fetch failed');
-		expect(errorBubble).toMatchObject({ role: 'assistant', status: 'error' });
+		expect(errorBubble).toMatchObject({ role: 'assistant', status: 'error', errorNotice: true });
 	});
 
 	it('adds no error bubble to successful turns', () => {

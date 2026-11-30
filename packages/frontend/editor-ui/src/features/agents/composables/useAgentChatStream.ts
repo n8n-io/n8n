@@ -1563,6 +1563,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							content: event.message,
 							toolCalls: [],
 							status: CHAT_MESSAGE_STATUS.ERROR,
+							errorNotice: true,
 						}),
 					);
 				}
