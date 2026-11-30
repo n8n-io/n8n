@@ -44,6 +44,29 @@ describe('AiPreferenceRepository', () => {
 		});
 	});
 
+	describe('findByIdsWithRelations', () => {
+		it('loads all candidates through the transaction manager', async () => {
+			const manager = mock<EntityManager>();
+			const rows = [mock<AiPreference>({ id: 'first' }), mock<AiPreference>({ id: 'second' })];
+			manager.find.mockResolvedValueOnce(rows);
+			const ctx = { trx: new TypeOrmTransaction(manager) };
+
+			await expect(repository.findByIdsWithRelations(['first', 'second'], ctx)).resolves.toBe(rows);
+
+			expect(manager.find).toHaveBeenCalledOnce();
+			expect(manager.find).toHaveBeenCalledWith(AiPreference, {
+				where: { id: In(['first', 'second']) },
+				relations: { project: true, user: true, createdBy: true },
+			});
+			expect(entityManager.find).not.toHaveBeenCalled();
+		});
+
+		it('does not query without candidate IDs', async () => {
+			await expect(repository.findByIdsWithRelations([])).resolves.toEqual([]);
+			expect(entityManager.find).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('findApplicable', () => {
 		it('reads instance, user and project rows in one query, oldest first', async () => {
 			entityManager.find.mockResolvedValueOnce([]);
