@@ -78,6 +78,7 @@ export class LeaseSessionRepository {
 		return count === 1;
 	}
 
+	/** Counts the unexpired sessions of a lease kind, by database time. */
 	async countLive(leaseKind: string, ctx: OperationContext): Promise<number> {
 		return await this.table
 			.managerFor(ctx)

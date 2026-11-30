@@ -288,6 +288,7 @@ export class LeaseSessionManager {
 	}
 
 	private countLiveSessions(id: string): void {
+		// One count at a time, so counts never land out of order.
 		if (this.inFlightCount !== undefined) return;
 		this.inFlightCount = this.reportLiveSessions(id).finally(() => {
 			this.inFlightCount = undefined;

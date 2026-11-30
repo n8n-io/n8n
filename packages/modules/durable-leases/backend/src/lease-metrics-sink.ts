@@ -9,6 +9,7 @@ const noOpLeaseMetrics: LeaseMetrics = {
 	recordSessionLost: () => {},
 };
 
+/** The host binds this at module load and the lease service resolves it on start; unbound, every metric is a no-op. */
 @Service()
 export class LeaseMetricsSink {
 	resolve(): LeaseMetrics {

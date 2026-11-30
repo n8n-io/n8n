@@ -55,6 +55,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private readonly holdersInFlight = new Set<Promise<void>>();
 
 	private readonly keysWithUnfinishedHolders = new Set<string>();
+	// Leases not yet ended; `heldLeasesByKey` keeps an aborted lease until its holder returns.
 	private heldCount = 0;
 
 	private polling = false;
@@ -234,6 +235,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 		const filter = this.claimableFilter(sessionId);
 		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) {
+			// Every round writes the gauge, because the host drops writes until its metrics start.
 			metrics.setLeasesHeld(kind, this.heldCount);
 			return false;
 		}
@@ -264,6 +266,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			return rows.map((row, i) => ({ row, fencingToken: assignments[i].fencingToken }));
 		});
 
+		// Counts every committed claim, also one not started because the claimer stopped or the session changed.
 		if (claimed.length > 0) metrics.recordClaims(kind, claimed.length);
 		// Holders start only after commit, and a session that has since been replaced no longer holds these rows.
 		if (this.stopped || session.currentSessionId !== sessionId) return false;
