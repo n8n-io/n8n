@@ -13,6 +13,7 @@ import type {
 	CredentialsPermissionChecker,
 	SubworkflowPolicyChecker,
 } from '@/executions/pre-execution-checks';
+import { PublicExecutionActionHooksService } from '@/hooks-api/v2/public-execution-action-hooks.service';
 import type { OwnershipService } from '@/services/ownership.service';
 import {
 	getDraftWorkflowData,
@@ -546,5 +547,58 @@ describe('EngineWorkflowResolveService, for a sub-workflow', () => {
 
 		expect((await resolveStart()).returnLastRunOnly).toBe(true);
 		expect(triggerReturnsLastRunOnly).toHaveBeenCalledWith(subWorkflow().nodes);
+	});
+
+	it('gates sub-workflow dispatch through ExecutionActionHooksV2 and refuses on deny or hold', async () => {
+		const actionHooks = new PublicExecutionActionHooksService(logger);
+		actionHooks.onBeforeActionDispatch(async () => ({
+			action: 'deny',
+			code: 'ACTION_BLOCKED',
+			reason: 'Sub-workflow action denied by policy',
+		}));
+
+		const gatedService = new EngineWorkflowResolveService(
+			workflowRepository,
+			policyChecker,
+			credentialsPermissionChecker,
+			nodeTypes,
+			mock<OwnershipService>(),
+			mock<UrlService>(),
+			mock<GlobalConfig>({ nodes: { errorTriggerType: ERROR_TRIGGER_TYPE } }),
+			logger,
+			actionHooks,
+		);
+
+		const deniedError: unknown = await gatedService
+			.resolve(request('trigger'))
+			.catch((caught: unknown) => caught);
+		expect(deniedError).toBeInstanceOf(ResponseError);
+		expect((deniedError as ResponseError).httpStatusCode).toBe(403);
+		expect((deniedError as Error).message).toContain('Sub-workflow action denied by policy');
+		expect(getPublishedWorkflowData).not.toHaveBeenCalled();
+
+		const holdHooks = new PublicExecutionActionHooksService(logger);
+		holdHooks.onBeforeActionDispatch(async () => ({
+			action: 'hold',
+			holdReason: 'Requires operator approval',
+		}));
+		const heldService = new EngineWorkflowResolveService(
+			workflowRepository,
+			policyChecker,
+			credentialsPermissionChecker,
+			nodeTypes,
+			mock<OwnershipService>(),
+			mock<UrlService>(),
+			mock<GlobalConfig>({ nodes: { errorTriggerType: ERROR_TRIGGER_TYPE } }),
+			logger,
+			holdHooks,
+		);
+
+		const heldError: unknown = await heldService
+			.resolve(request('trigger'))
+			.catch((caught: unknown) => caught);
+		expect(heldError).toBeInstanceOf(ResponseError);
+		expect((heldError as ResponseError).httpStatusCode).toBe(403);
+		expect((heldError as Error).message).toContain('Requires operator approval');
 	});
 });

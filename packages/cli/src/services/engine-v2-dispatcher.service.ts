@@ -327,6 +327,7 @@ export class EngineV2Dispatcher {
 			executionKind: 'workflow_v2',
 			mode: data.executionMode,
 			securityContext,
+			workflow: data.workflowData,
 		});
 		if (decision.action === 'deny') {
 			throw new UserError(decision.reason);

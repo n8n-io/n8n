@@ -5,12 +5,16 @@ import type {
 	ExecutionAdmissionDecisionV2,
 	ExecutionAdmissionHooksV2,
 } from '@n8n/hooks-api';
-import type { Workflow } from 'n8n-workflow';
+import type { IWorkflowBase, Workflow } from 'n8n-workflow';
 
 import { ExternalHooks } from '@/external-hooks';
 import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 
 import { deepCloneAndFreeze, isPlainRecord } from './hook-security.utils';
+
+export type ExecutionAdmissionRunContext = ExecutionAdmissionContextV2 & {
+	readonly workflow?: Workflow | IWorkflowBase;
+};
 
 type AdmissionHandler = (
 	context: ExecutionAdmissionContextV2,
@@ -65,16 +69,19 @@ export class PublicExecutionAdmissionHooksService implements ExecutionAdmissionH
 	}
 
 	async runPreExecute(
-		context: ExecutionAdmissionContextV2,
-		workflow?: Workflow,
+		context: ExecutionAdmissionRunContext,
+		workflow?: Workflow | IWorkflowBase,
 	): Promise<ExecutionAdmissionDecisionV2> {
-		// Bridge frozen v1 workflow.preExecute hooks first when a Workflow instance is available.
-		if (workflow) {
+		const { workflow: contextWorkflow, ...v2Context } = context;
+		const bridgeWorkflow = workflow ?? contextWorkflow;
+
+		// Bridge frozen v1 workflow.preExecute hooks first when a Workflow instance or entity is available.
+		if (bridgeWorkflow) {
 			try {
 				await this.withTimeout(
 					this.externalHooks.run('workflow.preExecute', [
-						workflow,
-						context.mode,
+						bridgeWorkflow,
+						v2Context.mode,
 						this.workflowHookContextService,
 						undefined,
 					]),
@@ -82,8 +89,8 @@ export class PublicExecutionAdmissionHooksService implements ExecutionAdmissionH
 			} catch (error) {
 				const reason = error instanceof Error ? error.message : 'Blocked by v1 pre-execute hook';
 				this.logger.warn('Execution denied by v1 workflow.preExecute bridge', {
-					executionId: context.executionId,
-					workflowId: context.workflowId,
+					executionId: v2Context.executionId,
+					workflowId: v2Context.workflowId,
 					reason,
 				});
 				return { action: 'deny', code: 'V1_PRE_EXECUTE_DENIED', reason };
@@ -91,7 +98,18 @@ export class PublicExecutionAdmissionHooksService implements ExecutionAdmissionH
 		}
 
 		const handlers = [...this.handlers];
-		const frozenContext = deepCloneAndFreeze(context);
+		let frozenContext: ExecutionAdmissionContextV2;
+		try {
+			frozenContext = deepCloneAndFreeze(v2Context);
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : 'Failed to clone admission context';
+			this.logger.error('Failed to clone admission hook context; failing closed', {
+				executionId: v2Context.executionId,
+				workflowId: v2Context.workflowId,
+				error,
+			});
+			return { action: 'deny', code: 'ADMISSION_HOOK_ERROR', reason };
+		}
 
 		for (const handler of handlers) {
 			try {

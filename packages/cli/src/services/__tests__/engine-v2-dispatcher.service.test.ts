@@ -918,6 +918,18 @@ describe('EngineV2Dispatcher', () => {
 				expect(pushRegistry.register).not.toHaveBeenCalled();
 			});
 
+			it('forwards workflow data to ExecutionAdmissionHooksV2 so v1 workflow.preExecute bridge runs', async () => {
+				const data = runData({ pushRef: 'push-1' });
+				await dispatcher.start(data);
+
+				expect(admissionHooks.runPreExecute).toHaveBeenCalledWith(
+					expect.objectContaining({
+						workflowId: data.workflowData.id,
+						workflow: data.workflowData,
+					}),
+				);
+			});
+
 			it('prepares executionStarted for a run the editor did not start over REST', async () => {
 				await dispatcher.start(
 					webhookRunData(undefined, { pushRef: 'push-1', source: 'instance_ai' }),

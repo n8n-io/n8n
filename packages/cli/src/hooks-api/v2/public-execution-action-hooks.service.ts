@@ -59,7 +59,20 @@ export class PublicExecutionActionHooksService implements ExecutionActionHooksV2
 		context: ExecutionActionContextV2,
 	): Promise<ExecutionActionDecisionV2> {
 		const handlers = [...this.handlers];
-		const frozenContext = deepCloneAndFreeze(context);
+		let frozenContext: ExecutionActionContextV2;
+		try {
+			frozenContext = deepCloneAndFreeze(context);
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : 'Failed to clone action context';
+			this.logger.error('Failed to clone pre-action hook context; failing closed', {
+				executionId: context.executionId,
+				stepId: context.stepId,
+				stepKind: context.stepKind,
+				round: context.round,
+				error,
+			});
+			return { action: 'deny', code: 'ACTION_HOOK_ERROR', reason };
+		}
 
 		for (const handler of handlers) {
 			try {

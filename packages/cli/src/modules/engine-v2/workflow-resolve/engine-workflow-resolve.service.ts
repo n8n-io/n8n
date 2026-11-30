@@ -31,6 +31,7 @@ import {
 	CredentialsPermissionChecker,
 	SubworkflowPolicyChecker,
 } from '@/executions/pre-execution-checks';
+import { PublicExecutionActionHooksService } from '@/hooks-api/v2/public-execution-action-hooks.service';
 import { toEngineWorkflowPayload } from '@/services/engine-v2-workflow-payload';
 import type { EngineWorkflowPayload } from '@/services/engine-v2-workflow-payload';
 import { OwnershipService } from '@/services/ownership.service';
@@ -107,6 +108,7 @@ export class EngineWorkflowResolveService {
 		private readonly urlService: UrlService,
 		private readonly globalConfig: GlobalConfig,
 		private readonly logger: Logger,
+		private readonly actionHooks?: PublicExecutionActionHooksService,
 	) {
 		this.logger = this.logger.scoped('engine-v2');
 	}
@@ -133,6 +135,43 @@ export class EngineWorkflowResolveService {
 		context,
 		items,
 	}: ResolveSubWorkflowRequest): Promise<ResolvedSubWorkflow> {
+		if (this.actionHooks) {
+			const isManual = isManualOrChatExecution(parent.mode);
+			const decision = await this.actionHooks.runBeforeActionDispatch({
+				executionId: parent.executionId,
+				workflowId: parent.workflowId,
+				stepId: parent.node.id,
+				stepKind: 'spawned',
+				round: 0,
+				targetNodeName: parent.node.name,
+				targetType: 'sub-agent',
+				arguments: {
+					targetWorkflowId: workflowId,
+					subExecutionId: executionId,
+					itemCount: items.length,
+				},
+				securityContext: {
+					actor: {
+						id: context.userId ?? 'anonymous',
+						type: context.userId ? 'person' : 'service',
+					},
+					authMethod: context.userId ? 'session-cookie' : 'internal-sts',
+					projectId: context.projectId ?? '',
+					redactionFloor: {
+						policy: isManual ? 'non-manual' : 'all',
+						enforcedByLicense: false,
+					},
+					trustSource: 'local',
+				},
+			});
+			if (decision.action === 'deny') {
+				throw new ForbiddenError(decision.reason);
+			}
+			if (decision.action === 'hold') {
+				throw new ForbiddenError(`Action held for approval: ${decision.holdReason}`);
+			}
+		}
+
 		const { workflowData, ...resolved } = await this.resolveTarget({
 			workflowId,
 			executionId,

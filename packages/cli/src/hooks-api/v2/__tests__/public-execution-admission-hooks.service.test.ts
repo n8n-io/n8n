@@ -59,6 +59,25 @@ describe('PublicExecutionAdmissionHooksService', () => {
 		]);
 	});
 
+	it('bridges v1 workflow.preExecute when workflow is supplied on context without leaking it to v2 handlers', async () => {
+		let receivedKeys: string[] = [];
+		service.onPreExecute(async (ctx) => {
+			receivedKeys = Object.keys(ctx);
+			return { action: 'allow' };
+		});
+
+		const decision = await service.runPreExecute({ ...baseContext, workflow });
+
+		expect(decision).toEqual({ action: 'allow' });
+		expect(externalHooks.run).toHaveBeenCalledWith('workflow.preExecute', [
+			workflow,
+			'manual',
+			hookContextService,
+			undefined,
+		]);
+		expect(receivedKeys).not.toContain('workflow');
+	});
+
 	it('denies execution when v1 workflow.preExecute bridge throws', async () => {
 		vi.mocked(externalHooks.run).mockRejectedValueOnce(new Error('Plan quota exceeded'));
 
