@@ -29,9 +29,15 @@ export interface StreamChunkViewerFilter {
 	}): { readonly allow: true; readonly payload: JsonValue } | { readonly allow: false };
 }
 
+function sanitizeSseFieldValue(value: string): string {
+	return value.replace(/[\r\n]+/g, ' ');
+}
+
 /**
  * Control-plane bridge translating Engine v2 ephemeral `step:stream-chunk`
  * lifecycle events into SSE frames for connected agent UI clients.
+ * Fails closed whenever `viewerFilter` is omitted or throws, and sanitizes
+ * CR/LF characters to prevent SSE wire frame injection.
  */
 export class ControlPlaneAgentSseBridge {
 	constructor(private readonly viewerFilter?: StreamChunkViewerFilter) {}
@@ -45,8 +51,13 @@ export class ControlPlaneAgentSseBridge {
 			return null;
 		}
 
-		let payload: JsonValue = event.payload;
-		if (this.viewerFilter) {
+		// Fail closed: never expose ephemeral agent chunks without an explicit viewer filter.
+		if (!this.viewerFilter) {
+			return null;
+		}
+
+		let payload: JsonValue;
+		try {
 			const decision = this.viewerFilter.beforeStreamChunkPush({
 				viewerUserId,
 				securityContext,
@@ -56,10 +67,12 @@ export class ControlPlaneAgentSseBridge {
 				return null;
 			}
 			payload = decision.payload;
+		} catch {
+			return null;
 		}
 
 		return {
-			id: `${event.executionId}:${event.stepId}:${event.sequence}`,
+			id: sanitizeSseFieldValue(`${event.executionId}:${event.stepId}:${event.sequence}`),
 			event: event.chunkType,
 			data: {
 				executionId: event.executionId,
@@ -73,6 +86,9 @@ export class ControlPlaneAgentSseBridge {
 	}
 
 	formatSseWireFrame(frame: AgentSseFrame): string {
-		return `id: ${frame.id}\nevent: ${frame.event}\ndata: ${JSON.stringify(frame.data)}\n\n`;
+		const safeId = sanitizeSseFieldValue(frame.id);
+		const safeEvent = sanitizeSseFieldValue(frame.event);
+		const safeData = sanitizeSseFieldValue(JSON.stringify(frame.data));
+		return `id: ${safeId}\nevent: ${safeEvent}\ndata: ${safeData}\n\n`;
 	}
 }

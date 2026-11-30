@@ -1,8 +1,10 @@
-import type {
-	AgentStepRoundState,
-	BoundedPayload,
-	ExecutionSecurityContext,
-	JsonValue,
+import {
+	agentStepRoundStateSchema,
+	executionSecurityContextSchema,
+	type AgentStepRoundState,
+	type BoundedPayload,
+	type ExecutionSecurityContext,
+	type JsonValue,
 } from '@n8n/engine';
 
 /**
@@ -49,6 +51,13 @@ export interface AgentLedgerSink {
  */
 export class ControlPlaneAgentLedgerBridge {
 	private cursorSeq = 0;
+	private readonly recordedByEventKey = new Map<
+		string,
+		{
+			readonly envelope: AgentExecutionEventEnvelope;
+			readonly ledgerEntry: AgentExecutionLedgerEntry;
+		}
+	>();
 
 	constructor(private readonly sink: AgentLedgerSink) {}
 
@@ -60,42 +69,57 @@ export class ControlPlaneAgentLedgerBridge {
 		readonly envelope: AgentExecutionEventEnvelope;
 		readonly ledgerEntry: AgentExecutionLedgerEntry;
 	} {
+		const validatedRound = agentStepRoundStateSchema.parse(roundState);
+		const validatedContext = executionSecurityContextSchema.parse(securityContext);
+
+		const dedupKey = JSON.stringify([
+			validatedRound.executionId,
+			validatedRound.stepId,
+			validatedRound.round,
+		]);
+		const existing = this.recordedByEventKey.get(dedupKey);
+		if (existing) {
+			return existing;
+		}
+
 		this.cursorSeq += 1;
 		const cursor = `agent:${String(this.cursorSeq).padStart(12, '0')}`;
 		const envelope: AgentExecutionEventEnvelope = {
-			eventId: `${roundState.executionId}:${roundState.stepId}:r${roundState.round}`,
+			eventId: `${validatedRound.executionId}:${validatedRound.stepId}:r${validatedRound.round}`,
 			cursor,
-			executionId: roundState.executionId,
+			executionId: validatedRound.executionId,
 			executionKind: 'agent_run',
 			stepKind,
-			round: roundState.round,
-			status: roundState.status,
-			timestamp: roundState.recordedAt,
-			securityContext,
-			payload: roundState.turnDelta,
+			round: validatedRound.round,
+			status: validatedRound.status,
+			timestamp: validatedRound.recordedAt,
+			securityContext: validatedContext,
+			payload: validatedRound.turnDelta,
 		};
 
 		const ledgerStatus: AgentExecutionLedgerEntry['status'] =
-			roundState.status === 'completed'
+			validatedRound.status === 'completed'
 				? 'completed'
-				: roundState.status === 'failed'
+				: validatedRound.status === 'failed'
 					? 'failed'
 					: 'running';
 
 		const ledgerEntry: AgentExecutionLedgerEntry = {
-			executionId: roundState.executionId,
+			executionId: validatedRound.executionId,
 			entityType: 'agent',
 			executionKind: 'agent_run',
-			projectId: securityContext.projectId,
-			actorId: securityContext.actor.id,
+			projectId: validatedContext.projectId,
+			actorId: validatedContext.actor.id,
 			status: ledgerStatus,
-			roundCount: roundState.round + 1,
-			latestSnapshotUri: roundState.snapshotRef.uri,
-			recordedAt: roundState.recordedAt,
+			roundCount: validatedRound.round + 1,
+			latestSnapshotUri: validatedRound.snapshotRef.uri,
+			recordedAt: validatedRound.recordedAt,
 		};
 
 		this.sink.recordEnvelope(envelope);
 		this.sink.recordLedgerEntry(ledgerEntry);
-		return { envelope, ledgerEntry };
+		const recorded = { envelope, ledgerEntry };
+		this.recordedByEventKey.set(dedupKey, recorded);
+		return recorded;
 	}
 }
