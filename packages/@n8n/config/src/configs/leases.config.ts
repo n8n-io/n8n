@@ -67,7 +67,7 @@ export class LeasesConfig {
 	backoffMaxSeconds: number = 300;
 
 	/**
-	 * How long a lease whose data changed or that is no longer wanted stays with its current holder before another instance may take it over, in seconds, as a whole number from 1 to 2147483.
+	 * How long a lease whose data changed or that is no longer wanted stays with its current holder before another instance may take it over, in seconds, as a whole number from 1 to 2147483. It must be at least twice `N8N_LEASES_RENEW_SECONDS` plus `N8N_LEASES_MARGIN_SECONDS`. n8n checks this rule when you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`) and doesn't start if the values break it.
 	 */
 	@Env('N8N_LEASES_HANDOVER_SECONDS', leaseSecondsSchema)
 	handoverSeconds: number = 30;
