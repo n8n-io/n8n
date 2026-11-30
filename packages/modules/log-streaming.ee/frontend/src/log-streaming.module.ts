@@ -5,6 +5,11 @@ import { useRBACStore } from '@n8n/stores/rbac.store';
 
 import { LOG_STREAMING_MODALS } from './modals';
 
+/**
+ * Keep this file import-light. Views and modals load lazily, and stores are read only inside
+ * getters, never at module scope: a top-level store read pulls the whole module into the boot
+ * chunk, also when the module is disabled.
+ */
 const SettingsLogStreamingView = async () => await import('./views/SettingsLogStreamingView.vue');
 const LogStreamingPlaceholderView = async () =>
 	await import('./views/LogStreamingPlaceholderView.vue');
