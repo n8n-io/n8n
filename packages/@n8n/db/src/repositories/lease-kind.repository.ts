@@ -91,7 +91,7 @@ export class LeaseKindRepository {
 	}
 
 	/** Extends the lock for the round that still holds it; returns false when the lock expired or another round took it. */
-	async confirmSyncLock(
+	async confirmAndExtendSyncLock(
 		kind: string,
 		roundId: string,
 		lockSeconds: number,
