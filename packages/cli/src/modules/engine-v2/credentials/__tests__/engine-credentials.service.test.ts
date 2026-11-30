@@ -6,6 +6,7 @@ import type { CredentialsHelper } from '@/credentials-helper';
 import { CredentialNotFoundError } from '@/errors/credential-not-found.error';
 import { ForbiddenError, NotFoundError } from '@n8n/errors';
 import type { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
+import { UnifiedCredentialResolverService } from '@/modules/security-context/unified-credential-resolver.service';
 
 import type { ResolveCredentialRequest } from '../engine-credentials.contract';
 import { EngineCredentialsService } from '../engine-credentials.service';
@@ -25,6 +26,7 @@ const decrypted = { name: 'X-Api-Key', value: 'secret' };
 describe('EngineCredentialsService', () => {
 	let permissionChecker: CredentialsPermissionChecker;
 	let credentialsHelper: CredentialsHelper;
+	let unifiedCredentialResolver: UnifiedCredentialResolverService;
 	let logger: Logger;
 	let service: EngineCredentialsService;
 	let additionalData: IWorkflowExecuteAdditionalData;
@@ -33,10 +35,12 @@ describe('EngineCredentialsService', () => {
 		vi.resetAllMocks();
 		permissionChecker = mock<CredentialsPermissionChecker>();
 		credentialsHelper = mock<CredentialsHelper>();
+		unifiedCredentialResolver = new UnifiedCredentialResolverService();
 		logger = mock<Logger>();
 		service = new EngineCredentialsService(
 			permissionChecker,
 			credentialsHelper,
+			unifiedCredentialResolver,
 			mock<Logger>({ scoped: vi.fn().mockReturnValue(logger) }),
 		);
 
