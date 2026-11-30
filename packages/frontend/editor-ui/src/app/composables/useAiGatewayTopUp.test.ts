@@ -142,13 +142,17 @@ describe('useAiGatewayTopUp', () => {
 			},
 		);
 
-		it('does not open a dialog for users who cannot upgrade', () => {
+		it('opens the contact-admin dialog for users who cannot upgrade', () => {
 			const uiStore = mockedStore(useUIStore);
 			mockedStore(useAiGatewayStore).canUpgrade = false;
+			mockedStore(useCloudPlanStore).userIsTrialing = true;
 
 			useAiGatewayTopUp().openUpgrade('premiumModels');
 
-			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
+				data: { variant: 'memberTrial' },
+			});
 		});
 	});
 });

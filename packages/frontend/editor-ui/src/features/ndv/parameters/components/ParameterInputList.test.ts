@@ -2513,7 +2513,7 @@ describe('ParameterInputList', () => {
 			expect(queryByTestId('ai-gateway-premium-models-notice')).not.toBeInTheDocument();
 		});
 
-		it('opens the upgrade modal from the notice link for users who can upgrade', async () => {
+		it('opens the upgrade modal from the notice link for the instance owner', async () => {
 			const { uiStore } = setup();
 
 			const { getByTestId, getByText } = await render([modelParameter]);
@@ -2529,14 +2529,16 @@ describe('ParameterInputList', () => {
 			});
 		});
 
-		it('shows the notice without an upgrade link for users who cannot upgrade', async () => {
-			setup({ canUpgrade: false });
+		it('opens the contact-admin modal from the notice link for users who cannot upgrade', async () => {
+			const { uiStore } = setup({ canUpgrade: false });
 
-			const { getByTestId } = await render([modelParameter]);
+			const { getByText } = await render([modelParameter]);
+			await fireEvent.click(getByText('generic.upgrade'));
 
-			const notice = getByTestId('ai-gateway-premium-models-notice');
-			expect(notice).toHaveTextContent('aiGateway.premiumModels.notice.member');
-			expect(notice.querySelector('a')).toBeNull();
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
+				data: { variant: 'member' },
+			});
 		});
 	});
 

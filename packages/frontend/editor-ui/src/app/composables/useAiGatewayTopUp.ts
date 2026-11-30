@@ -56,10 +56,12 @@ export function useAiGatewayTopUp() {
 		});
 	}
 
-	/** Opens the modal that explains a trial limit. Only users who can upgrade see it. */
+	/** Opens the modal that explains a trial limit. Users who cannot upgrade get the contact-admin modal. */
 	function openUpgrade(variant: 'premiumModels'): void {
-		if (!aiGatewayStore.canUpgrade) return;
-		uiStore.openModalWithData({ name: AI_GATEWAY_TOP_UP_MODAL_KEY, data: { variant } });
+		uiStore.openModalWithData({
+			name: AI_GATEWAY_TOP_UP_MODAL_KEY,
+			data: { variant: aiGatewayStore.canUpgrade ? variant : resolveVariant() },
+		});
 	}
 
 	return { openTopUp, openUpgrade };
