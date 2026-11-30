@@ -738,6 +738,29 @@ describe('LeaseRepository', () => {
 			expect(await findRow('b')).toEqual(before);
 		});
 
+		it('replaces 150 rows of held and unheld leases in one call', async () => {
+			const keys = Array.from({ length: 150 }, (_, index) => `key-${index}`);
+			const isHeld = (index: number) => index % 2 === 0;
+			for (const [index, key] of keys.entries()) {
+				await insertLease(key, isHeld(index) ? { leaseSessionId: ownSessionId } : {});
+			}
+
+			await repository.replaceData(kind, keys.map(changed), {});
+
+			const rows = await leases().findBy({ leaseKind: kind });
+			expect(rows).toHaveLength(150);
+			for (const [index, key] of keys.entries()) {
+				const row = rows.find((candidate) => candidate.key === key)!;
+				expect(row.data).toEqual({ name: `changed-${key}` });
+				expect(row.dataHash).toBe(`changed-hash-${key}`);
+				if (isHeld(index)) {
+					expect(row.revokedAt).toBeInstanceOf(Date);
+				} else {
+					expect(row.revokedAt).toBeNull();
+				}
+			}
+		});
+
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
 			'completes while another transaction holds the row for key share',
 			async () => {

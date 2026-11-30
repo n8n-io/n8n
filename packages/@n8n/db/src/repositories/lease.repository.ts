@@ -67,6 +67,8 @@ const DIGEST_CHUNK_SIZE = 500;
 
 const INSERT_CHUNK_SIZE = 100;
 
+const REPLACE_CHUNK_SIZE = 100;
+
 const assertNonNegativeSafeInteger = (value: number, name: string) => {
 	if (!Number.isSafeInteger(value) || value < 0) {
 		throw new UnexpectedError(`${name} must be a non-negative safe integer`);
@@ -79,6 +81,8 @@ export class LeaseRepository {
 
 	private readonly isPostgres: boolean;
 
+	private readonly tableName: string;
+
 	constructor(
 		dataSource: DataSource,
 		private readonly transactionRunner: TransactionRunner,
@@ -86,6 +90,7 @@ export class LeaseRepository {
 	) {
 		this.table = new LeaseTable(dataSource, transactionRunner);
 		this.isPostgres = config.type === 'postgresdb';
+		this.tableName = dataSource.driver.escape(`${config.tablePrefix}lease`);
 	}
 
 	/** Returns true when the session can claim at least one lease of the kind now; takes no lock. */
@@ -292,6 +297,31 @@ export class LeaseRepository {
 		ctx: OperationContext,
 	): Promise<void> {
 		const manager = this.table.managerFor(ctx);
+		if (this.isPostgres) {
+			for (let start = 0; start < leases.length; start += REPLACE_CHUNK_SIZE) {
+				const parameters: string[] = [leaseKind];
+				const rows = leases.slice(start, start + REPLACE_CHUNK_SIZE).map((lease) => {
+					parameters.push(lease.key, JSON.stringify(lease.data), lease.dataHash);
+					const first = parameters.length - 2;
+					return `($${first}, $${first + 1}, $${first + 2})`;
+				});
+				await manager.query(
+					`UPDATE ${this.tableName} AS l SET
+						"data" = v.data::json,
+						"dataHash" = v.hash,
+						"failedStartAttempts" = 0,
+						"nextStartAttemptAt" = NULL,
+						"lastError" = NULL,
+						"lastErrorAt" = NULL,
+						"updatedAt" = ${dbNowLiteral(true)},
+						"revokedAt" = CASE WHEN l."leaseSessionId" IS NULL THEN NULL ELSE COALESCE(l."revokedAt", ${dbNowLiteral(true)}) END
+					FROM (VALUES ${rows.join(', ')}) AS v(key, data, hash)
+					WHERE l."leaseKind" = $1 AND l."key" = v.key`,
+					parameters,
+				);
+			}
+			return;
+		}
 		for (const lease of leases) {
 			await manager
 				.createQueryBuilder()
