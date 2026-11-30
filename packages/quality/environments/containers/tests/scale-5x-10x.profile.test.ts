@@ -50,4 +50,32 @@ describe('SCALE_5X_10X_PROFILES', () => {
 		expect(result.passed).toBe(false);
 		expect(result.violations).toHaveLength(5);
 	});
+
+	it('fails closed on NaN metrics, negative metrics, and profileId mismatches', () => {
+		const profile = SCALE_5X_10X_PROFILES['redis-noeviction-saturation'];
+		const nanResult = evaluateScaleSlo(profile, {
+			profileId: 'steady-5x',
+			oomKills: Number.NaN,
+			lostAcceptedExecutions: Number.NaN,
+			p99LatencyMs: Number.NaN,
+			peakWorkerRssMb: Number.NaN,
+			blobOffloadCount: Number.NaN,
+			status429Count: Number.NaN,
+			status503Count: Number.NaN,
+		});
+		expect(nanResult.passed).toBe(false);
+		expect(nanResult.violations.length).toBeGreaterThan(0);
+
+		const negResult = evaluateScaleSlo(profile, {
+			profileId: profile.id,
+			oomKills: 0,
+			lostAcceptedExecutions: 0,
+			p99LatencyMs: 100,
+			peakWorkerRssMb: 100,
+			blobOffloadCount: 0,
+			status429Count: -1,
+			status503Count: 0,
+		});
+		expect(negResult.passed).toBe(false);
+	});
 });

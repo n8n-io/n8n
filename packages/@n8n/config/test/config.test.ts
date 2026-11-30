@@ -463,6 +463,7 @@ describe('GlobalConfig', () => {
 				name: '',
 			},
 			suspendExecutionsOnShutdown: false,
+			workerMemoryLimitMb: 1024,
 		},
 		taskRunners: {
 			mode: 'internal',
@@ -634,6 +635,7 @@ describe('GlobalConfig', () => {
 			webhookResponseRelaySizeMaxMiB: 64,
 			webhookResponseRelayOffloadEnabled: false,
 			preExecuteErrorCreatesExecution: false,
+			payloadOffloadEnabled: false,
 		},
 		memoryGuard: {
 			enabled: false,
@@ -711,6 +713,8 @@ describe('GlobalConfig', () => {
 		},
 		redis: {
 			prefix: 'n8n',
+			maxMemoryPolicy: 'noeviction',
+			maxMemoryMb: 256,
 		},
 		externalFrontendHooksUrls: '',
 		// @ts-expect-error structuredClone ignores properties defined as a getter

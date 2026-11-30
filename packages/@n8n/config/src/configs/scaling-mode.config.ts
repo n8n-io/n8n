@@ -192,4 +192,11 @@ export class ScalingModeConfig {
 	 */
 	@Env('N8N_WORKER_SUSPEND_EXECUTIONS_ON_SHUTDOWN')
 	suspendExecutionsOnShutdown: boolean = false;
+
+	/**
+	 * Memory limit in MiB for a queue-mode worker process, used by pull-side backpressure guards
+	 * and sizing profiles to pause job intake before hitting container OOM limits.
+	 */
+	@Env('N8N_WORKER_MEMORY_LIMIT_MB', z.coerce.number().int().positive())
+	workerMemoryLimitMb: number = 1024;
 }
