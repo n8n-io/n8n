@@ -396,14 +396,14 @@ describe('release PR verification gate', () => {
 		assert.equal(verify['continue-on-error'] ?? false, false);
 	});
 
-	it('uses one resolved commit for verification and release preparation', () => {
+	it('uses one resolved commit from 2.x for verification and release preparation', () => {
 		const resolve = workflow.jobs['resolve-release-base'];
 		const verify = workflow.jobs['verify-single-instance-npm-full'];
 		const create = workflow.jobs['create-release-pr'];
 		assert.equal(resolve.outputs.sha, '${{ steps.resolve.outputs.sha }}');
 		assert.equal(
 			resolve.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with.ref,
-			'${{ inputs.base-branch }}',
+			'2.x',
 		);
 		assert.ok(verify.needs.includes('resolve-release-base'));
 		assert.ok(create.needs.includes('resolve-release-base'));
