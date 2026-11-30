@@ -322,7 +322,41 @@ describe('AgentKnowledgeService', () => {
 					BadRequestError,
 				);
 				expect(collectionCatalogService[catalogMethod]).not.toHaveBeenCalled();
+				expect(knowledgeRetrievalService.destroySandboxWithoutFiles).not.toHaveBeenCalled();
 			});
+		});
+
+		it('keeps the sandbox as it is after an add', async () => {
+			await service.addCollection(user, agentId, projectId, 'collection-1');
+
+			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).not.toHaveBeenCalled();
+			expect(knowledgeRetrievalService.destroySandbox).not.toHaveBeenCalled();
+		});
+
+		it('drops a sandbox left without files after a remove', async () => {
+			const calls: string[] = [];
+			collectionCatalogService.removeAgent.mockImplementation(async () => {
+				calls.push('remove');
+			});
+			knowledgeRetrievalService.destroySandboxWithoutFiles.mockImplementation(async () => {
+				calls.push('sandbox');
+			});
+
+			await service.removeCollection(user, agentId, projectId, 'collection-1');
+
+			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).toHaveBeenCalledExactlyOnceWith(
+				scope,
+			);
+			expect(calls).toEqual(['remove', 'sandbox']);
+		});
+
+		it('keeps the sandbox when the remove fails', async () => {
+			collectionCatalogService.removeAgent.mockRejectedValue(new NotFoundError('gone'));
+
+			await expect(
+				service.removeCollection(user, agentId, projectId, 'collection-1'),
+			).rejects.toThrow(NotFoundError);
+			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).not.toHaveBeenCalled();
 		});
 	});
 });

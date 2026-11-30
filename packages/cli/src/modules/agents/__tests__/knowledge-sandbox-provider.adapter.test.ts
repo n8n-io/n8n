@@ -5,9 +5,11 @@ import { mock } from 'vitest-mock-extended';
 import type { InstanceSettings } from 'n8n-core';
 
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
+import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import type { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
-import type { ProjectAgent } from '../entities/agent.entity';
+import type { Agent, ProjectAgent, ProjectScoped } from '../entities/agent.entity';
+import type { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import {
 	type AgentSandboxRuntime,
 	AgentSandboxRuntimeService,
@@ -28,6 +30,28 @@ vi.mock('@n8n/agents/sandbox', async (importOriginal) => ({
 
 const scope: KnowledgeConsumerScope = { kind: 'agent', projectId: 'project-1', agentId: 'agent-1' };
 
+function makeProvider(runtimeService: AgentSandboxRuntimeService) {
+	const agentRepository = mock<AgentRepository>();
+	const runtimeCacheService = mock<AgentRuntimeCacheService>();
+	const knowledgeRetrievalService = mock<KnowledgeRetrievalService>();
+	const logger = mock<Logger>();
+	logger.scoped.mockReturnValue(logger);
+
+	return {
+		provider: new AgentKnowledgeSandboxProvider(
+			runtimeService,
+			agentRepository,
+			runtimeCacheService,
+			knowledgeRetrievalService,
+			logger,
+		),
+		agentRepository,
+		runtimeCacheService,
+		knowledgeRetrievalService,
+		logger,
+	};
+}
+
 describe('AgentKnowledgeSandboxProvider', () => {
 	describe('delegation', () => {
 		let runtimeService: ReturnType<typeof mock<AgentSandboxRuntimeService>>;
@@ -35,7 +59,7 @@ describe('AgentKnowledgeSandboxProvider', () => {
 
 		beforeEach(() => {
 			runtimeService = mock<AgentSandboxRuntimeService>();
-			provider = new AgentKnowledgeSandboxProvider(runtimeService);
+			({ provider } = makeProvider(runtimeService));
 		});
 
 		it('asserts the sandbox configuration for the project and agent of the scope', () => {
@@ -84,6 +108,86 @@ describe('AgentKnowledgeSandboxProvider', () => {
 		});
 	});
 
+	describe('refreshAgents', () => {
+		const agents: ProjectScoped<Pick<Agent, 'id' | 'projectId'>>[] = [
+			{ id: 'agent-1', projectId: 'project-1' },
+			{ id: 'agent-2', projectId: 'project-2' },
+		];
+
+		it('clears the runtimes of every agent, then checks the sandbox of each agent that still exists', async () => {
+			const { provider, agentRepository, runtimeCacheService, knowledgeRetrievalService } =
+				makeProvider(mock<AgentSandboxRuntimeService>());
+			agentRepository.findProjectIdsByIds.mockResolvedValue(agents);
+			const calls: string[] = [];
+			runtimeCacheService.clearRuntimes.mockImplementation((agentId) => {
+				calls.push(`clear:${agentId}`);
+			});
+			knowledgeRetrievalService.destroySandboxWithoutFiles.mockImplementation(
+				async ({ agentId }) => {
+					calls.push(`sandbox:${agentId}`);
+				},
+			);
+
+			await provider.refreshAgents(['agent-1', 'agent-2', 'agent-gone']);
+
+			expect(agentRepository.findProjectIdsByIds).toHaveBeenCalledWith([
+				'agent-1',
+				'agent-2',
+				'agent-gone',
+			]);
+			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).toHaveBeenCalledTimes(2);
+			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).toHaveBeenCalledWith({
+				kind: 'agent',
+				projectId: 'project-1',
+				agentId: 'agent-1',
+			});
+			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).toHaveBeenCalledWith({
+				kind: 'agent',
+				projectId: 'project-2',
+				agentId: 'agent-2',
+			});
+			expect(calls).toEqual([
+				'clear:agent-1',
+				'clear:agent-2',
+				'clear:agent-gone',
+				'sandbox:agent-1',
+				'sandbox:agent-2',
+			]);
+		});
+
+		it('logs a failed sandbox check and resolves, with the runtimes already cleared', async () => {
+			const { provider, agentRepository, runtimeCacheService, knowledgeRetrievalService, logger } =
+				makeProvider(mock<AgentSandboxRuntimeService>());
+			agentRepository.findProjectIdsByIds.mockResolvedValue(agents);
+			knowledgeRetrievalService.destroySandboxWithoutFiles.mockRejectedValue(
+				new Error('database is locked'),
+			);
+
+			await expect(provider.refreshAgents(['agent-1', 'agent-2'])).resolves.toBeUndefined();
+
+			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledTimes(2);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to check the knowledge sandboxes of refreshed agents',
+				{ agentIds: ['agent-1', 'agent-2'], error: 'database is locked' },
+			);
+		});
+
+		it('logs a failed agent lookup and resolves, with the runtimes already cleared', async () => {
+			const { provider, agentRepository, runtimeCacheService, knowledgeRetrievalService, logger } =
+				makeProvider(mock<AgentSandboxRuntimeService>());
+			agentRepository.findProjectIdsByIds.mockRejectedValue(new Error('connection lost'));
+
+			await expect(provider.refreshAgents(['agent-1'])).resolves.toBeUndefined();
+
+			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledExactlyOnceWith('agent-1');
+			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).not.toHaveBeenCalled();
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to check the knowledge sandboxes of refreshed agents',
+				{ agentIds: ['agent-1'], error: 'connection lost' },
+			);
+		});
+	});
+
 	describe('sandbox identity', () => {
 		// The restricted (egress: 'none') sandbox id of (instance-1, project-1, agent-1), pinned so a
 		// scope change cannot silently orphan existing knowledge sandboxes.
@@ -112,7 +216,7 @@ describe('AgentKnowledgeSandboxProvider', () => {
 			createSandboxMock.mockResolvedValue(sandbox);
 			createFilesystemMock.mockReturnValue(mock<WorkspaceFilesystem>());
 
-			const provider = new AgentKnowledgeSandboxProvider(
+			const { provider } = makeProvider(
 				new AgentSandboxRuntimeService(
 					{
 						sandboxImage: 'daytonaio/sandbox:0.5.0',

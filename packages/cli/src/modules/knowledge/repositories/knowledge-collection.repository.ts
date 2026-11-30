@@ -256,11 +256,30 @@ export class KnowledgeCollectionRepository {
 	}
 
 	/**
-	 * Deletes nothing when the project has no shared collection with this id.
-	 * The database cascade deletes the file, vector store, share and agent link rows too.
+	 * Deletes nothing when the project has no shared collection with this id, and
+	 * then answers no agent. The database cascade deletes the file, vector store,
+	 * share and agent link rows too. The answer holds the ids of the agents that
+	 * used the collection, read before the cascade, so the caller can refresh them.
 	 */
-	async deleteSharedInProject(id: string, projectId: string, ctx: OperationContext): Promise<void> {
-		await this.table.managerFor(ctx).delete(KnowledgeCollection, { id, projectId, kind: 'shared' });
+	async deleteSharedInProject(
+		id: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<string[]> {
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			const where = { id, projectId, kind: 'shared' as const };
+			if (!(await manager.existsBy(KnowledgeCollection, where))) {
+				return [];
+			}
+
+			const dependencies = await manager.find(AgentKnowledgeDependency, {
+				select: ['agentId'],
+				where: { knowledgeCollectionId: id },
+			});
+			await manager.delete(KnowledgeCollection, where);
+
+			return dependencies.map(({ agentId }) => agentId);
+		});
 	}
 
 	/**

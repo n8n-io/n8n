@@ -1,4 +1,5 @@
 import type { CommandResult, WorkspaceSandbox } from '@n8n/agents/sandbox';
+import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
@@ -6,18 +7,30 @@ import type {
 	KnowledgeSandboxHandle,
 	KnowledgeSandboxProvider,
 } from '@/modules/knowledge/knowledge-sandbox-provider';
+import { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 
+import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentSandboxRuntimeService } from './agent-sandbox-runtime.service';
+import { AgentRepository } from './repositories/agent.repository';
 
 /**
  * The knowledge sandbox of an agent, as the knowledge module asks for it. Each call
  * hands the scope's project and agent ids to the sandbox runtime unchanged, so the
- * sandbox id derivation and lifecycle settings stay where they are. The agents module
+ * sandbox id derivation and lifecycle settings stay where they are. It also refreshes
+ * the agents that a change in the knowledge module reaches. The agents module
  * registers it on `KnowledgeSandboxProviderProxy` on init.
  */
 @Service()
 export class AgentKnowledgeSandboxProvider implements KnowledgeSandboxProvider {
-	constructor(private readonly agentSandboxRuntimeService: AgentSandboxRuntimeService) {}
+	constructor(
+		private readonly agentSandboxRuntimeService: AgentSandboxRuntimeService,
+		private readonly agentRepository: AgentRepository,
+		private readonly runtimeCacheService: AgentRuntimeCacheService,
+		private readonly knowledgeRetrievalService: KnowledgeRetrievalService,
+		private readonly logger: Logger,
+	) {
+		this.logger = this.logger.scoped('agents');
+	}
 
 	assertConfiguration(scope: KnowledgeConsumerScope): void {
 		this.agentSandboxRuntimeService.assertSandboxConfiguration(scope.projectId, scope.agentId);
@@ -44,5 +57,32 @@ export class AgentKnowledgeSandboxProvider implements KnowledgeSandboxProvider {
 
 	async destroy(scope: KnowledgeConsumerScope): Promise<void> {
 		await this.agentSandboxRuntimeService.destroyKnowledgeSandbox(scope.projectId, scope.agentId);
+	}
+
+	/**
+	 * The runtime clear comes first: it cannot fail, and it reaches the other
+	 * mains through its own broadcast. The sandbox check follows for each agent
+	 * that still exists. The change in the knowledge module has committed by
+	 * now, so a failure of the check is logged, not thrown.
+	 */
+	async refreshAgents(agentIds: string[]): Promise<void> {
+		for (const agentId of agentIds) {
+			this.runtimeCacheService.clearRuntimes(agentId);
+		}
+
+		try {
+			for (const agent of await this.agentRepository.findProjectIdsByIds(agentIds)) {
+				await this.knowledgeRetrievalService.destroySandboxWithoutFiles({
+					kind: 'agent',
+					projectId: agent.projectId,
+					agentId: agent.id,
+				});
+			}
+		} catch (error) {
+			this.logger.warn('Failed to check the knowledge sandboxes of refreshed agents', {
+				agentIds,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 }

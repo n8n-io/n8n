@@ -91,13 +91,16 @@ export class AgentKnowledgeService {
 	}
 
 	async removeCollection(user: User, agentId: string, projectId: string, collectionId: string) {
-		await this.scopeFor(agentId, projectId, { forWrite: true });
+		const scope = await this.scopeFor(agentId, projectId, { forWrite: true });
 		await this.collectionCatalogService.removeAgent(
 			user,
 			{ projectId, collectionId },
 			agentId,
 			this.writeFence(projectId),
 		);
+		// The files of the collection leave the mirror on the next sync. Without any
+		// file left to mirror, the sandbox goes now.
+		await this.knowledgeRetrievalService.destroySandboxWithoutFiles(scope);
 	}
 
 	/** Cleans up files before the agent or project deletion cascades remove their references. */

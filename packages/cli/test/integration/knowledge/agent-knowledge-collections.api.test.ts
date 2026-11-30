@@ -2,7 +2,9 @@ import { createTeamProject, linkUserToProject, testModules } from '@n8n/backend-
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import type { MockInstance } from 'vitest';
 
+import { AgentSandboxRuntimeService } from '@/modules/agents/agent-sandbox-runtime.service';
 import type { ProjectAgent } from '@/modules/agents/entities/agent.entity';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import {
@@ -29,6 +31,7 @@ describe('agent knowledge collection routes', () => {
 	let editor: User;
 	let viewer: User;
 	let agent: ProjectAgent;
+	let destroyKnowledgeSandbox: MockInstance<AgentSandboxRuntimeService['destroyKnowledgeSandbox']>;
 
 	const base = () => `/projects/${project.id}/agents/v2/${agent.id}/knowledge-collections`;
 
@@ -53,8 +56,26 @@ describe('agent knowledge collection routes', () => {
 			.findBy({ agentId: agent.id });
 	}
 
+	async function addFile(collectionId: string, name: string) {
+		const files = Container.get(DataSource).getRepository(KnowledgeFile);
+		// `save` runs the hook that generates the id. `insert` does not.
+		await files.save(
+			files.create({
+				knowledgeCollectionId: collectionId,
+				name,
+				storageKey: `test/${name}`,
+				mimeType: 'text/markdown',
+				fileSizeBytes: 100,
+			}),
+		);
+	}
+
 	beforeEach(async () => {
 		Container.get(KnowledgeConfig).collectionsEnabled = true;
+		// A remove drops a sandbox left without files, up to the remote delete.
+		destroyKnowledgeSandbox = vi
+			.spyOn(Container.get(AgentSandboxRuntimeService), 'destroyKnowledgeSandbox')
+			.mockResolvedValue();
 
 		owner = await createOwner();
 		project = await createTeamProject('Docs', owner);
@@ -65,22 +86,13 @@ describe('agent knowledge collection routes', () => {
 		agent = await createAgent({ projectId: project.id });
 	});
 
+	afterEach(() => vi.restoreAllMocks());
+
 	it('lists the collections of the project by name, with the file count and whether the agent uses each one', async () => {
 		const returns = await createCollection('Returns');
 		await createCollection('Pricing');
-		const files = Container.get(DataSource).getRepository(KnowledgeFile);
-		for (const name of ['refunds.md', 'exchanges.md']) {
-			// `save` runs the hook that generates the id. `insert` does not.
-			await files.save(
-				files.create({
-					knowledgeCollectionId: returns.id,
-					name,
-					storageKey: `test/${name}`,
-					mimeType: 'text/markdown',
-					fileSizeBytes: 100,
-				}),
-			);
-		}
+		await addFile(returns.id, 'refunds.md');
+		await addFile(returns.id, 'exchanges.md');
 		const otherProject = await createTeamProject('Other', owner);
 		await createCollection('Elsewhere', otherProject.id);
 
@@ -117,6 +129,20 @@ describe('agent knowledge collection routes', () => {
 
 		expect((await remove(returns.id)).body.data).toEqual({ success: true });
 		expect((await dependencies()).map((row) => row.knowledgeCollectionId)).toEqual([pricing.id]);
+		// An add keeps the sandbox. The remove leaves an empty collection, which needs none.
+		expect(destroyKnowledgeSandbox).toHaveBeenCalledExactlyOnceWith(project.id, agent.id);
+	});
+
+	it('keeps the sandbox after a remove while a collection with a file stays', async () => {
+		const returns = await createCollection('Returns');
+		const pricing = await createCollection('Pricing');
+		await addFile(returns.id, 'refunds.md');
+		expect((await add(returns.id)).status).toBe(200);
+		expect((await add(pricing.id)).status).toBe(200);
+
+		expect((await remove(pricing.id)).status).toBe(200);
+
+		expect(destroyKnowledgeSandbox).not.toHaveBeenCalled();
 	});
 
 	it('answers 404 to an add of a collection of another project', async () => {
