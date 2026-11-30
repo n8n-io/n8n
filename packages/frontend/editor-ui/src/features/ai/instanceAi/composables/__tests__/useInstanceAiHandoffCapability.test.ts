@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
 	activeExecutionId: undefined as string | undefined,
 	displayedExecutionId: undefined as string | undefined,
 	getExecutionSnapshot: vi.fn(() => null as { status: string; workflowId: string } | null),
+	saveCurrentWorkflow: vi.fn(),
+	stateIsDirty: false,
 }));
 
 vi.mock('vue-router', () => ({
@@ -41,6 +43,18 @@ vi.mock('@/features/collaboration/projects/projects.store', () => ({
 	useProjectsStore: () => ({
 		get personalProject() {
 			return mocks.personalProject;
+		},
+	}),
+}));
+
+vi.mock('@/app/composables/useWorkflowSaving', () => ({
+	useWorkflowSaving: () => ({ saveCurrentWorkflow: mocks.saveCurrentWorkflow }),
+}));
+
+vi.mock('@/app/stores/ui.store', () => ({
+	useUIStore: () => ({
+		get stateIsDirty() {
+			return mocks.stateIsDirty;
 		},
 	}),
 }));
@@ -102,6 +116,15 @@ async function openWorkflowFromCanvas() {
 	await useInstanceAiHandoffCapability().openWorkflow?.('canvas_choice_prompt');
 }
 
+const opener = {
+	message: 'I updated the "HTTP Request" node from version 1 to version 2.',
+	prefillType: 'handoff_node_version_change' as const,
+};
+
+async function openWorkflowFromBanner() {
+	await useInstanceAiHandoffCapability().openWorkflow?.('node_version_banner', opener);
+}
+
 async function openCredentialHelp() {
 	return await useInstanceAiHandoffCapability().openCredential?.(
 		{ credentialType: 'gmailOAuth2', displayName: 'Gmail OAuth2 API' },
@@ -134,6 +157,8 @@ describe('useInstanceAiHandoffCapability', () => {
 		mocks.activeExecutionId = undefined;
 		mocks.displayedExecutionId = undefined;
 		mocks.getExecutionSnapshot.mockReturnValue(null);
+		mocks.saveCurrentWorkflow.mockReset().mockResolvedValue(true);
+		mocks.stateIsDirty = false;
 	});
 
 	describe('openWorkflow', () => {
@@ -233,6 +258,97 @@ describe('useInstanceAiHandoffCapability', () => {
 				{ newTab: false },
 			);
 			expect(mocks.openWorkflowThread).not.toHaveBeenCalled();
+		});
+
+		it('sends the opener instead of the failed execution message', async () => {
+			mocks.getWorkflowById.mockReturnValue({ id: 'temporary-workflow-id' });
+			mocks.activeExecutionId = 'exec-1';
+			mocks.getExecutionSnapshot.mockReturnValue({
+				status: 'error',
+				workflowId: 'temporary-workflow-id',
+			});
+
+			await openWorkflowFromBanner();
+
+			expect(mocks.saveCurrentWorkflow).not.toHaveBeenCalled();
+			expect(mocks.startThread).toHaveBeenCalledWith(
+				'team-project-id',
+				opener.message,
+				{ kind: 'prefill', prefillType: 'handoff_node_version_change' },
+				{
+					source: 'node_version_banner',
+					origin: 'internal',
+					sourceContext: { workflowId: 'temporary-workflow-id', executionId: 'exec-1' },
+				},
+				[
+					{
+						type: 'workflow',
+						id: 'temporary-workflow-id',
+						name: 'My Workflow',
+						executionId: 'exec-1',
+					},
+				],
+				expect.any(Function),
+				{ newTab: false },
+			);
+		});
+
+		it('saves a dirty workflow before it sends the opener', async () => {
+			mocks.getWorkflowById.mockReturnValue({ id: 'temporary-workflow-id' });
+			mocks.stateIsDirty = true;
+
+			await openWorkflowFromBanner();
+
+			expect(mocks.saveCurrentWorkflow).toHaveBeenCalledWith({}, false);
+			expect(mocks.startThread).toHaveBeenCalledTimes(1);
+			expect(mocks.saveCurrentWorkflow.mock.invocationCallOrder[0]).toBeLessThan(
+				mocks.startThread.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('does not hand off when the save fails', async () => {
+			mocks.getWorkflowById.mockReturnValue({ id: 'temporary-workflow-id' });
+			mocks.stateIsDirty = true;
+			mocks.activeNode = { name: 'HTTP Request' };
+			mocks.saveCurrentWorkflow.mockResolvedValue(false);
+
+			await openWorkflowFromBanner();
+
+			expect(mocks.unsetActiveNodeName).not.toHaveBeenCalled();
+			expect(mocks.startThread).not.toHaveBeenCalled();
+			expect(mocks.openWorkflowThread).not.toHaveBeenCalled();
+			expect(mocks.routerPush).not.toHaveBeenCalled();
+		});
+
+		it('does not save a dirty workflow when there is no opener', async () => {
+			mocks.getWorkflowById.mockReturnValue({ id: 'temporary-workflow-id' });
+			mocks.stateIsDirty = true;
+
+			await openWorkflowFromCanvas();
+
+			expect(mocks.saveCurrentWorkflow).not.toHaveBeenCalled();
+			expect(mocks.openWorkflowThread).toHaveBeenCalledTimes(1);
+		});
+
+		it('saves a new workflow and then sends the opener', async () => {
+			mocks.saveCurrentWorkflow.mockImplementation(async () => {
+				mocks.getWorkflowById.mockReturnValue({ id: 'temporary-workflow-id' });
+				return true;
+			});
+
+			await openWorkflowFromBanner();
+
+			expect(mocks.saveCurrentWorkflow).toHaveBeenCalledWith({}, false);
+			expect(mocks.startThread).toHaveBeenCalledWith(
+				'team-project-id',
+				opener.message,
+				{ kind: 'prefill', prefillType: 'handoff_node_version_change' },
+				expect.objectContaining({ source: 'node_version_banner' }),
+				[{ type: 'workflow', id: 'temporary-workflow-id', name: 'My Workflow' }],
+				expect.any(Function),
+				{ newTab: false },
+			);
+			expect(mocks.routerPush).not.toHaveBeenCalled();
 		});
 	});
 

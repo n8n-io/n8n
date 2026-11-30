@@ -6,11 +6,14 @@ import type {
 	InstanceAiCredentialContext,
 	InstanceAiEditorActionSource,
 	InstanceAiEditorCapability,
+	InstanceAiWorkflowOpener,
 } from '@/app/composables/useInstanceAiEditorCapability';
+import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
+import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
@@ -42,6 +45,8 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 	const route = useRoute();
 	const router = useRouter();
 	const telemetry = useTelemetry();
+	const uiStore = useUIStore();
+	const { saveCurrentWorkflow } = useWorkflowSaving({ router });
 	const { startThread, openWorkflowThread } = useInstanceAiHandoff();
 
 	/**
@@ -86,12 +91,12 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 	/**
 	 * Hand the editor's (persisted) workflow off to a new thread: attach it (+ the
 	 * shown execution), seed both for the artifact, and — when there is a real
-	 * ask (failed execution) — send `message` as the opening turn. A plain hand-
+	 * ask (an opener or a failed execution) — send it as the opening turn. A plain hand-
 	 * off opens the thread without an LLM greeting; the workflow rides the user's
 	 * first prompt.
 	 */
 	async function handOffWorkflow(
-		message: string,
+		opener: InstanceAiWorkflowOpener | undefined,
 		source: InstanceAiEditorActionSource,
 		workflowId: string,
 		projectId: string,
@@ -115,7 +120,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 		const executionFailed =
 			executionSnapshot?.status === 'error' || executionSnapshot?.status === 'crashed';
 		const openingMessage =
-			message ||
+			opener?.message ||
 			(executionFailed
 				? 'The execution failed. Look into what went wrong and help me fix it.'
 				: '');
@@ -149,7 +154,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 			await startThread(
 				projectId,
 				openingMessage,
-				{ kind: 'prefill', prefillType: 'handoff_execution_error' },
+				{ kind: 'prefill', prefillType: opener?.prefillType ?? 'handoff_execution_error' },
 				launch,
 				[attachment],
 				prepare,
@@ -165,7 +170,14 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 		});
 	}
 
-	async function openWorkflow(source: InstanceAiEditorActionSource): Promise<void> {
+	async function openWorkflow(
+		source: InstanceAiEditorActionSource,
+		opener?: InstanceAiWorkflowOpener,
+	): Promise<void> {
+		// The opener describes editor state, so the server copy must match it first.
+		if (opener && (uiStore.stateIsDirty || !persistedWorkflow())) {
+			if (!(await saveCurrentWorkflow({}, false))) return;
+		}
 		const persisted = persistedWorkflow();
 		// Hand off only persisted workflows — the agent can't act on one the server
 		// doesn't know, and an unsaved canvas is a "build something new" intent.
@@ -188,7 +200,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 			});
 			return;
 		}
-		await handOffWorkflow('', source, persisted.workflowId, persisted.projectId);
+		await handOffWorkflow(opener, source, persisted.workflowId, persisted.projectId);
 	}
 
 	async function openCredential(
