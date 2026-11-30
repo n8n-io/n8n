@@ -809,6 +809,7 @@ describe('LeaseSessionManager', () => {
 
 		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
 
+		expect(sessions.renewLive).toHaveBeenCalled();
 		expect(onSessionRenewed).not.toHaveBeenCalled();
 	});
 
@@ -821,6 +822,7 @@ describe('LeaseSessionManager', () => {
 
 		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
 
+		expect(sessions.renewLive).toHaveBeenCalled();
 		expect(onSessionRenewed).not.toHaveBeenCalled();
 	});
 
@@ -840,6 +842,7 @@ describe('LeaseSessionManager', () => {
 		finishRenewal(true);
 		await vi.advanceTimersByTimeAsync(0);
 
+		expect(sessions.renewLive).toHaveBeenCalled();
 		expect(onSessionRenewed).not.toHaveBeenCalled();
 	});
 
@@ -857,7 +860,10 @@ describe('LeaseSessionManager', () => {
 
 		await nextBeat();
 
-		expect(logger.warn).toHaveBeenCalled();
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Lease session listener failed',
+			expect.objectContaining({ sessionId: first.id }),
+		);
 		expect(session.currentSessionId).toBe(first.id);
 		await expectHeld(first.id);
 	});
