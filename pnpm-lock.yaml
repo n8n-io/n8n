@@ -7188,7 +7188,7 @@ importers:
         version: link:../../modules/instance-registry/frontend
       '@n8n/frontend-module-log-streaming':
         specifier: workspace:*
-        version: link:../../modules/log-streaming/frontend
+        version: link:../../modules/log-streaming.ee/frontend
       '@n8n/frontend-module-mcp':
         specifier: workspace:*
         version: link:../../modules/mcp/frontend
@@ -8932,7 +8932,7 @@ importers:
         specifier: ^2.2.8
         version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
 
-  packages/modules/log-streaming/frontend:
+  packages/modules/log-streaming.ee/frontend:
     dependencies:
       '@n8n/api-types':
         specifier: workspace:*
