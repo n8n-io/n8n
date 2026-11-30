@@ -153,6 +153,7 @@ export class WorkflowExecutionService {
 			executionData,
 			workflowData,
 			deduplicationKey: typeof deduplication === 'string' ? deduplication : undefined,
+			triggerEventKey: typeof deduplication === 'object' ? deduplication : undefined,
 			projectId,
 			projectName,
 			projectType,

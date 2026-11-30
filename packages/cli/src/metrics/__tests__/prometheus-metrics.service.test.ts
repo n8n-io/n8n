@@ -29,6 +29,7 @@ import type { PrometheusSsrfMetricsService } from '../prometheus/ssrf-metrics.se
 import type { PrometheusExecutionLedgerMetricsService } from '../prometheus/execution-ledger-metrics.service';
 import type { PrometheusExecutionLimitsMetricsService } from '../prometheus/execution-limits-metrics.service';
 import type { PrometheusLeaseMetricsService } from '../prometheus/lease-metrics.service';
+import type { PrometheusTriggerEventKeyMetricsService } from '../prometheus/trigger-event-key-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../prometheus/memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../prometheus/system-task-metrics.service';
 import type { PrometheusTokenExchangeMetricsService } from '../prometheus/token-exchange-metrics.service';
@@ -77,6 +78,7 @@ describe('PrometheusMetricsService', () => {
 	let executionLedger: Mocked<PrometheusExecutionLedgerMetricsService>;
 	let executionLimits: Mocked<PrometheusExecutionLimitsMetricsService>;
 	let lease: Mocked<PrometheusLeaseMetricsService>;
+	let triggerEventKey: Mocked<PrometheusTriggerEventKeyMetricsService>;
 	const databaseIndependentRoutes = mock<DatabaseIndependentRoutes>();
 
 	let service: PrometheusMetricsService;
@@ -115,6 +117,7 @@ describe('PrometheusMetricsService', () => {
 			executionLedger,
 			executionLimits,
 			lease,
+			triggerEventKey,
 			databaseIndependentRoutes,
 		);
 
@@ -160,6 +163,7 @@ describe('PrometheusMetricsService', () => {
 		executionLedger = mock<PrometheusExecutionLedgerMetricsService>({ enabled: true });
 		executionLimits = mock<PrometheusExecutionLimitsMetricsService>({ enabled: true });
 		lease = mock<PrometheusLeaseMetricsService>({ enabled: true });
+		triggerEventKey = mock<PrometheusTriggerEventKeyMetricsService>({ enabled: false });
 
 		service = buildService();
 	});
