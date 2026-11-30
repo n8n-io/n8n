@@ -55,11 +55,27 @@ function isValidStreamChunkDecision(decision: unknown): decision is LivePushStre
 	return false;
 }
 
+function requiresFailClosedWithoutHandlers(securityContext: unknown, mode?: string): boolean {
+	if (!isPlainRecord(securityContext)) return true;
+	const rawFloor =
+		securityContext.redactionFloor !== undefined
+			? securityContext.redactionFloor
+			: securityContext.redactionPolicy;
+	if (!isPlainRecord(rawFloor)) return true;
+	if (rawFloor.policy === 'off' || rawFloor.policy === 'none') return false;
+	if (mode === 'manual') {
+		return typeof rawFloor.manual === 'boolean' ? rawFloor.manual : true;
+	}
+	return typeof rawFloor.production === 'boolean' ? rawFloor.production : true;
+}
+
 /**
  * Control Plane registry and fail-closed runner for {@link ExecutionPushHooksV2}.
  *
  * Any handler error or timeout fails closed: node output payloads are stripped and
  * `nodeExecuteAfterData` is suppressed, while ephemeral stream chunks are dropped.
+ * When no handlers are registered and redaction is active or missing from the
+ * security context, the runner also fails closed.
  */
 @Service()
 export class PublicExecutionPushHooksService implements ExecutionPushHooksV2 {
@@ -96,6 +112,13 @@ export class PublicExecutionPushHooksService implements ExecutionPushHooksV2 {
 	): Promise<LivePushNodeAfterDecisionV2<TTaskData>> {
 		const handlers = [...this.nodeAfterHandlers];
 		if (handlers.length === 0) {
+			if (requiresFailClosedWithoutHandlers(context.securityContext, context.mode)) {
+				return {
+					action: 'redact',
+					taskData: this.stripTaskData(taskData) as TTaskData,
+					sendDataFrame: false,
+				};
+			}
 			return { action: 'allow', taskData };
 		}
 
@@ -146,6 +169,9 @@ export class PublicExecutionPushHooksService implements ExecutionPushHooksV2 {
 	): Promise<LivePushStreamChunkDecisionV2> {
 		const handlers = [...this.streamChunkHandlers];
 		if (handlers.length === 0) {
+			if (requiresFailClosedWithoutHandlers(context.securityContext)) {
+				return { action: 'drop' };
+			}
 			return { action: 'allow', chunk };
 		}
 

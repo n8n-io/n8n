@@ -4,6 +4,14 @@ import { mock } from 'vitest-mock-extended';
 
 import { PublicExecutionPushHooksService } from '../public-execution-push-hooks.service';
 
+const nonRedactedSecurityContext = {
+	actor: { type: 'person' as const, id: 'user-1' },
+	authMethod: 'session-cookie' as const,
+	projectId: 'proj-1',
+	redactionFloor: { policy: 'none' as const, enforcedByLicense: false },
+	trustSource: 'local' as const,
+};
+
 const baseNodeContext: LivePushNodeAfterContextV2 = {
 	executionId: 'exec-1',
 	workflowId: 'wf-1',
@@ -12,6 +20,7 @@ const baseNodeContext: LivePushNodeAfterContextV2 = {
 	nodeName: 'Edit Fields',
 	stepKind: 'graph',
 	viewerUserId: 'user-1',
+	securityContext: nonRedactedSecurityContext,
 };
 
 const baseStreamContext: LivePushStreamChunkContextV2 = {
@@ -21,6 +30,7 @@ const baseStreamContext: LivePushStreamChunkContextV2 = {
 	nodeName: 'AI Agent',
 	round: 1,
 	viewerUserId: 'user-1',
+	securityContext: nonRedactedSecurityContext,
 };
 
 describe('PublicExecutionPushHooksService', () => {
