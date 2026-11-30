@@ -968,6 +968,7 @@ describe('DELETE /credentials/:id', () => {
 			isManaged: savedCredential.isManaged,
 			isGlobal: savedCredential.isGlobal,
 			isResolvable: savedCredential.isResolvable,
+			isRuntime: false,
 			resolvableAllowFallback: savedCredential.resolvableAllowFallback,
 			resolverId: savedCredential.resolverId,
 			createdAt: savedCredential.createdAt.toISOString(),
