@@ -499,7 +499,7 @@ becoming a message the transcript builder would silently drop.
 #### `agents` — "here's an agent you already built, now change it"
 
 > To run the seeded Agent itself against a simulated user, with no assistant
-> turn (`agentRun.mode: "direct"`), see
+> turn (a case with `agentRun`), see
 > [create-agent-runtime-eval](../create-agent-runtime-eval/SKILL.md). This
 > section covers seeds that the assistant then changes.
 

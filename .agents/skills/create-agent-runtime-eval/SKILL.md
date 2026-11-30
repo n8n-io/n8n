@@ -229,7 +229,8 @@ this skill, in the same branch.
 
 ## Completion checklist
 
-- The case runs in direct mode (`agentRun.mode: "direct"`). No assistant turn.
+- The case has `agentRun`, so it runs the seeded Agent directly. No assistant
+  turn.
 - The seed came from the last `config-updated` snapshot of one Agent.
 - The rewrite passed the leak check and keeps the structure.
 - Data Table rows are synthetic. No row came from a trace.

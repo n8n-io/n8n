@@ -226,13 +226,13 @@ matched by name). **Pending LangTracer support** for `expectations`,
 
 ```json
 "agentRun": {
-  "mode": "direct",
   "keepMemory": true,
   "configOverrides": { "memory": { "episodicMemory": { "enabled": false } } }
 }
 ```
 
-- `mode: "direct"` is required. It needs `seed.mode: "inline"`.
+- Any `agentRun`, even `{}`, runs the seeded Agent directly. It needs
+  `seed.mode: "inline"`. There is no `mode` field: the loader refuses it.
 - `agent`: the seed id of the Agent under test. Default: the first seeded
   Agent.
 - `keepMemory`, `configOverrides`: see
@@ -242,7 +242,7 @@ matched by name). **Pending LangTracer support** for `expectations`,
   refused. The resolver owns them.
 
 Write it with `update_test_case`. **Pending LangTracer support** for
-`agentRun` (`mode`, `agent`, `keepMemory`, `configOverrides`).
+`agentRun` (`agent`, `keepMemory`, `configOverrides`).
 
 Direct mode rejects assistant-only fields: `conversation`,
 `processExpectations`, `outcomeExpectations`, `messageBudget`, `promptVersion`,
