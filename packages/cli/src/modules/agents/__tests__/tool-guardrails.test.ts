@@ -450,7 +450,9 @@ describe('withToolGuardrails', () => {
 		expect(context?.agentId).toBe('agent-1');
 		expect(guardrail.id).toBe('g1');
 		expect(toolCtx.toolName).toBe('read_file');
-		expect(payload).toMatchObject({ stage: 'before', value: { note: 'a secret' } });
+		// The routed copy masks the flagged keyword: the review workflow's
+		// execution history must not persist what the guardrail flagged.
+		expect(payload).toMatchObject({ stage: 'before', value: { note: 'a <KEYWORD>' } });
 
 		// The notice marks the review outcome; the budget sink may drop it.
 		expect(notice).toHaveBeenCalledWith({ code: 'guardrail.keywords.g1', outcome: 'approval' });

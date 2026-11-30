@@ -217,6 +217,24 @@ describe('ToolGuardrailApprovalService.route', () => {
 		expect(executeWorkflow.mock.calls[0][3]).toHaveProperty('workflowRunner');
 	});
 
+	it('hides the flagged value when the calling workflow redacts its execution data', async () => {
+		const { service, loader } = makeService();
+		loader.loadWorkflow.mockResolvedValue(workflowWithTrigger as never);
+
+		await service.route({ ...context, argumentsRedacted: true }, approvalGuardrail, toolCtx, {
+			stage: 'before',
+			value: { note: 'a secret' },
+			matchDetails: { matchedKeywords: ['secret'] },
+		});
+
+		expect(executeWorkflow).toHaveBeenCalledTimes(1);
+		const item = executeWorkflow.mock.calls[0][2];
+		expect(item).toMatchObject({ argumentsRedacted: true });
+		expect(item).not.toHaveProperty('toolInput');
+		// The match counts stay: they carry no flagged content.
+		expect(item.description).toEqual(expect.stringContaining('1 keyword match'));
+	});
+
 	it('resolves even when the routing itself throws', async () => {
 		const { service, loader, logger } = makeService();
 		loader.loadWorkflow.mockRejectedValue(new Error('loader blew up'));

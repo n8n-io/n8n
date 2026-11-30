@@ -247,20 +247,11 @@ export class ToolCallExecutor {
 		const outcome = result.value;
 		switch (outcome.outcome) {
 			case 'suspended': {
-				// A dispatched call suspends under the dispatcher's identity:
-				// the checkpoint re-runs the dispatcher on resume, so its own
-				// input must stay on the record for the dispatch to resolve.
-				// The redacted-input carry therefore applies to direct calls
-				// only; a dispatched call that was redacted before suspending
-				// keeps the original dispatcher input.
-				const suspendedOutcome = resolveToolCallTarget(ctx.toolMap, call.toolName, call.input)
-					?.dispatchedBy
-					? { ...outcome, input: undefined }
-					: outcome;
-				batch.suspensions.push(this.buildToolCallSuspension(call, suspendedOutcome));
-				batch.pending[call.toolCallId] = this.buildPendingToolCall(
+				this.collectSuspendedToolCall(
 					call,
-					suspendedOutcome,
+					outcome,
+					this.isDispatchedCall(ctx.toolMap, call),
+					batch,
 					ctx.runId,
 				);
 				return true;
@@ -281,16 +272,48 @@ export class ToolCallExecutor {
 		return false;
 	}
 
+	/**
+	 * A dispatcher (the tool catalog's `call_tool`) resolves the target on
+	 * every run, so a suspended dispatched call must checkpoint the
+	 * dispatcher's own input: the inner tool's input would not resolve the
+	 * dispatch on resume.
+	 */
+	private isDispatchedCall(
+		toolMap: Map<string, BuiltTool>,
+		call: Pick<ToolCallIdentity, 'toolName' | 'input'>,
+	): boolean {
+		return resolveToolCallTarget(toolMap, call.toolName, call.input)?.dispatchedBy !== undefined;
+	}
+
+	/**
+	 * Record a suspended call on the batch: the stream suspension carries the
+	 * input the tool received, while the pending record keeps what a resume
+	 * needs — the dispatcher's input for a dispatched call, the redacted
+	 * input for a redacted direct call, and otherwise the original input so
+	 * the resume parses it fresh, exactly like a first run.
+	 */
+	private collectSuspendedToolCall(
+		call: ToolCallIdentity,
+		outcome: SuspendedToolOutcome,
+		dispatched: boolean,
+		batch: ToolCallBatchResult,
+		runId: string,
+	): void {
+		batch.suspensions.push(this.buildToolCallSuspension(call, outcome, dispatched));
+		batch.pending[call.toolCallId] = this.buildPendingToolCall(call, outcome, dispatched, runId);
+	}
+
 	private buildToolCallSuspension(
 		call: ToolCallIdentity,
 		outcome: SuspendedToolOutcome,
+		dispatched: boolean,
 	): ToolCallSuspension {
 		return {
 			toolCallId: call.toolCallId,
 			toolName: call.toolName,
-			// The outcome's input is the one the tool received, after any
-			// before-stage redaction; the call's is the original.
-			input: outcome.input ?? call.input,
+			// A dispatched call reports the dispatcher's input; a direct call
+			// reports the one the tool received, after any redaction.
+			input: dispatched ? call.input : outcome.input,
 			payload: outcome.payload,
 			resumeSchema: outcome.resumeSchema,
 		};
@@ -299,15 +322,21 @@ export class ToolCallExecutor {
 	private buildPendingToolCall(
 		call: ToolCallIdentity,
 		outcome: SuspendedToolOutcome,
+		dispatched: boolean,
 		runId: string,
 	): PendingToolCall {
 		return {
 			suspended: true,
 			toolCallId: call.toolCallId,
 			toolName: call.toolName,
-			// Persist the redacted input: a resumed call skips the before
-			// hooks, so the original would reach the tool after resume.
-			input: outcome.input ?? call.input,
+			// The dispatcher re-runs on resume, so a dispatched call keeps its
+			// own input, redaction or not. A direct call keeps the redacted
+			// input — a resume skips the before hooks, so the original would
+			// reach the tool — and otherwise the original, so the resume
+			// parses it fresh instead of re-running schema transforms on an
+			// already-parsed value.
+			input: dispatched || !outcome.inputRedacted ? call.input : outcome.input,
+			...(outcome.inputRedacted ? { inputRedacted: true } : {}),
 			suspendPayload: outcome.payload,
 			resumeSchema: outcome.resumeSchema,
 			...(outcome.continuation !== undefined ? { continuation: outcome.continuation } : {}),
@@ -417,7 +446,7 @@ export class ToolCallExecutor {
 			return await this.finalizeBatch(batch, ctx);
 		}
 
-		this.collectResumedToolCall(resumedId, resumedEntry, outcome, batch, ctx.runId);
+		this.collectResumedToolCall(resumedId, resumedEntry, outcome, batch, ctx.toolMap, ctx.runId);
 		await this.executeRemainingToolCalls(ctx, batch);
 		return await this.finalizeBatch(batch, ctx);
 	}
@@ -427,12 +456,21 @@ export class ToolCallExecutor {
 		entry: PendingToolCall,
 		outcome: ToolCallOutcome,
 		batch: ToolCallBatchResult,
+		toolMap: Map<string, BuiltTool>,
 		runId: string,
 	): void {
 		switch (outcome.outcome) {
 			case 'suspended':
-				batch.pending[id] = this.buildPendingToolCall(entry, outcome, runId);
-				batch.suspensions.push(this.buildToolCallSuspension({ ...entry, toolCallId: id }, outcome));
+				// The same dispatched rule as a first suspension: a resumed
+				// call_tool that suspends again must keep the dispatcher's
+				// input, or the next resume cannot resolve the dispatch.
+				this.collectSuspendedToolCall(
+					{ ...entry, toolCallId: id },
+					outcome,
+					this.isDispatchedCall(toolMap, entry),
+					batch,
+					runId,
+				);
 				break;
 			case 'success':
 				this.appendCompletedToolCall(entry, outcome, batch.results);
@@ -558,6 +596,8 @@ export class ToolCallExecutor {
 			abortSignal: ctx.abortSignal,
 			countToolCall: false,
 			previouslySuspended: entry.suspended,
+			// A redacted checkpointed input was validated before the redaction.
+			...(entry.suspended && entry.inputRedacted ? { inputRedacted: true } : {}),
 			...(entry.suspended
 				? {
 						suspendPayload: entry.suspendPayload,

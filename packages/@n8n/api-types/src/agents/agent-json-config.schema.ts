@@ -860,7 +860,8 @@ export const AgentJsonConfigBaseSchema = z.object({
 
 /**
  * An approval-response guardrail routes through a human-review configuration of
- * the same agent, so the referenced id must exist on the document. Shared by
+ * the same agent, so the referenced id must exist on the document and the
+ * configuration must be able to receive the flagged content. Shared by
  * the draft and runnable schemas: a runnable or sub-agent config must not
  * carry a dangling reference either.
  */
@@ -868,16 +869,28 @@ function checkApprovalConfigurationReferences(
 	config: z.infer<typeof AgentJsonConfigBaseSchema>,
 	ctx: z.RefinementCtx,
 ): void {
-	const configurationIds = new Set((config.hitlConfigurations ?? []).map(({ id }) => id));
+	const configurations = new Map(
+		(config.hitlConfigurations ?? []).map((entry) => [entry.id, entry]),
+	);
 	for (const [index, guardrail] of (config.config?.guardrails?.tools ?? []).entries()) {
-		if (
-			guardrail.approvalConfigurationId &&
-			!configurationIds.has(guardrail.approvalConfigurationId)
-		) {
+		if (!guardrail.approvalConfigurationId) continue;
+		const configuration = configurations.get(guardrail.approvalConfigurationId);
+		if (!configuration) {
 			ctx.addIssue({
 				code: z.ZodIssueCode.custom,
 				path: ['config', 'guardrails', 'tools', index, 'approvalConfigurationId'],
 				message: 'Select a human-review configuration of this agent',
+			});
+			continue;
+		}
+		// A channel destination has no notify-only delivery, so an approval
+		// routed there would neither block, redact, nor notify.
+		if (configuration.method === 'channel') {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ['config', 'guardrails', 'tools', index, 'approvalConfigurationId'],
+				message:
+					'Send to review requires a workflow review; a channel review cannot receive guardrail flags',
 			});
 		}
 	}

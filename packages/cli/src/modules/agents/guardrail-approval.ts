@@ -28,6 +28,12 @@ export interface ToolGuardrailApprovalContext {
 	integrations: AgentIntegrationConfig[];
 	/** The agent's human-review configurations, resolved by id at trigger time. */
 	configurations: AgentHitlConfiguration[];
+	/**
+	 * The calling workflow redacts its execution data, so the flagged value
+	 * must not land in the decision workflow's execution history either.
+	 * Mirrors `approvalArgumentsRedacted` on the tool-review path.
+	 */
+	argumentsRedacted?: boolean;
 }
 
 /** The flagged content a guardrail sends for approval. */
@@ -154,7 +160,9 @@ export class ToolGuardrailApprovalService {
 			payload.stage === 'before' ? 'tool input' : 'tool result'
 		} for ${ctx.toolName}${this.describeMatches(payload.matchDetails)}`;
 		// The execution runs on its own: nothing resumes the tool call on its
-		// completion, so the approval informs and never gates.
+		// completion, so the approval informs and never gates. The flagged
+		// value stays out when the calling workflow redacts its execution
+		// data, mirroring the argument-hiding rule of the tool-review path.
 		const { WorkflowRunner } = await import('@/workflow-runner.js');
 		void executeWorkflow(
 			workflow,
@@ -164,8 +172,10 @@ export class ToolGuardrailApprovalService {
 				agentId: context.agentId,
 				toolName: ctx.toolName,
 				description,
-				toolInput: buildApprovalArgs(payload.value),
 				requestedAt: new Date().toISOString(),
+				...(context.argumentsRedacted
+					? { argumentsRedacted: true }
+					: { toolInput: buildApprovalArgs(payload.value) }),
 			},
 			{
 				workflowRunner: Container.get(WorkflowRunner),

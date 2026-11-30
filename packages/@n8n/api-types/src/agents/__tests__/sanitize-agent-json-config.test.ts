@@ -799,6 +799,57 @@ describe('sanitizeAgentJsonConfig', () => {
 		expect(sanitizeAgentJsonConfig(config)).toEqual(config);
 		expect(AgentJsonConfigSchema.safeParse(sanitizeAgentJsonConfig(config)).success).toBe(true);
 	});
+
+	it('heals a review guardrail pointing at a channel configuration', () => {
+		const sanitized = sanitizeAgentJsonConfig({
+			...baseConfig,
+			hitlConfigurations: [
+				{
+					id: 'config-1',
+					name: 'Slack approval',
+					method: 'channel',
+					channel: 'slack',
+					credentialId: 'cred-1',
+					recipient: { kind: 'channel', id: 'C1', name: '#security' },
+				},
+			],
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							keywords: ['secret'],
+							response: 'approval',
+							approvalConfigurationId: 'config-1',
+						},
+					],
+				},
+			},
+		});
+
+		// A channel destination cannot receive guardrail flags, so the
+		// guardrail falls back to blocking and drops the reference.
+		expect(sanitized).toEqual({
+			...baseConfig,
+			hitlConfigurations: [
+				{
+					id: 'config-1',
+					name: 'Slack approval',
+					method: 'channel',
+					channel: 'slack',
+					credentialId: 'cred-1',
+					recipient: { kind: 'channel', id: 'C1', name: '#security' },
+				},
+			],
+			config: {
+				guardrails: {
+					tools: [{ kind: 'keywords', id: 'g1', keywords: ['secret'], response: 'block' }],
+				},
+			},
+		});
+		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
 });
 
 describe('sanitizeAgentSkillBodies', () => {

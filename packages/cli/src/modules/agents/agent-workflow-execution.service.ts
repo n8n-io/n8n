@@ -610,7 +610,12 @@ export class AgentWorkflowExecutionService {
 			guardrailWorkflowContext,
 			guardrailModelId,
 			budget: budgetChargeOptions(budgetInput),
-			guardrailApproval,
+			// The guardrail approval routing must honour the same execution-data
+			// redaction setting as the tool-review path above.
+			guardrailApproval:
+				guardrailApproval && params.approvalArgumentsRedacted
+					? { ...guardrailApproval, argumentsRedacted: true }
+					: guardrailApproval,
 		});
 	}
 

@@ -2319,6 +2319,155 @@ describe('AgentRuntime — guardrails', () => {
 		expect(hook.beforeTool).toHaveBeenCalledTimes(1);
 	});
 
+	it('parses the original input again on resume, so schema transforms run once', async () => {
+		const handlerInputs: unknown[] = [];
+		const transformTool: BuiltTool = {
+			name: 'stamp',
+			description: 'Appends a stamp and suspends once',
+			inputSchema: z.object({ text: z.string().transform((value) => `${value}!`) }),
+			suspendSchema: z.object({ question: z.string() }),
+			resumeSchema: z.object({ approved: z.boolean() }),
+			handler: async (input: unknown, ctx: unknown) => {
+				const { suspend, resumeData } = ctx as InterruptibleToolContext;
+				handlerInputs.push(input);
+				if (!resumeData) {
+					return await suspend({ question: 'approve?' });
+				}
+				return { done: true };
+			},
+		};
+		const { runtime } = createRuntimeWithTools([transformTool], 1);
+
+		generateText.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', 'stamp', { text: 'a' }));
+		const first = await runtime.generate('go');
+		expect(handlerInputs[0]).toEqual({ text: 'a!' });
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess('done'));
+		await runtime.resume(
+			'generate',
+			{ approved: true },
+			{
+				runId: first.pendingSuspend![0].runId,
+				toolCallId: 'tc-1',
+			},
+		);
+		// The checkpoint kept the model's raw input, so the resume parses it
+		// again: the transform runs once more on the raw value, not on its
+		// own output.
+		expect(handlerInputs[1]).toEqual({ text: 'a!' });
+	});
+
+	it('keeps a redaction to null through the suspension and resume', async () => {
+		const handlerInputs: unknown[] = [];
+		const suspendTool: BuiltTool = {
+			...makeInterruptibleTool(),
+			handler: async (input: unknown, ctx: unknown) => {
+				const { suspend, resumeData } = ctx as InterruptibleToolContext;
+				handlerInputs.push(input);
+				if (!resumeData) {
+					return await suspend({ question: 'approve?' });
+				}
+				return { approved: true };
+			},
+		};
+		const hook = makeGuardrail({
+			beforeTool: vi.fn<NonNullable<ModelGuardrail['beforeTool']>>().mockResolvedValue({
+				action: 'redact',
+				code: 'guardrail.redact',
+				value: null,
+			}),
+		});
+		const { runtime } = createRuntimeWithTools([suspendTool], 1);
+
+		generateText.mockResolvedValueOnce(
+			makeGenerateWithToolCall('tc-1', 'approve', { question: 'continue?' }),
+		);
+		const first = await runtime.generate('needs approval', {
+			guardrails: guardrailsOption(hook),
+		});
+		expect(handlerInputs[0]).toBeNull();
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess('approved'));
+		await runtime.resume(
+			'generate',
+			{ approved: true },
+			{
+				runId: first.pendingSuspend![0].runId,
+				toolCallId: 'tc-1',
+			},
+		);
+		// A redaction to null is a result, not an absence: the resume must not
+		// fall back to the original input the guardrail removed.
+		expect(handlerInputs[1]).toBeNull();
+	});
+
+	it('resumes a deferred call_tool suspension that suspends a second time', async () => {
+		const twoPhase: BuiltTool = {
+			...makeInterruptibleTool(),
+			suspendSchema: z.object({ question: z.string() }),
+			resumeSchema: z.object({ step: z.number() }),
+			handler: async (_input: unknown, ctx: unknown) => {
+				const { suspend, resumeData } = ctx as InterruptibleToolContext;
+				const step = (resumeData as { step?: number } | undefined)?.step;
+				if (step === undefined) {
+					return await suspend({ question: 'first' });
+				}
+				if (step < 2) {
+					return await suspend({ question: 'second' });
+				}
+				return { done: true };
+			},
+		};
+		const runtime = new AgentRuntime({
+			name: 'test',
+			model: 'openai/gpt-4o-mini',
+			instructions: 'You are a test assistant.',
+			deferredTools: [twoPhase],
+			toolDeferral: { mode: 'tool-catalog' },
+			checkpointStorage: 'memory',
+		});
+
+		generateText.mockResolvedValueOnce(
+			makeGenerateWithToolCalls([
+				{
+					toolCallId: 'tc-1',
+					toolName: 'call_tool',
+					args: { tool: 'approve', arguments: { question: 'continue?' } },
+				},
+			]),
+		);
+		const first = await runtime.generate('needs approval');
+		expect(first.pendingSuspend![0]).toMatchObject({ toolName: 'approve' });
+
+		// The first resume re-suspends: the checkpoint must keep the
+		// dispatcher's own call_tool input for the second resume to resolve.
+		const second = await runtime.resume(
+			'generate',
+			{ step: 1 },
+			{
+				runId: first.pendingSuspend![0].runId,
+				toolCallId: first.pendingSuspend![0].toolCallId,
+			},
+		);
+		expect(second.error).toBeUndefined();
+		expect(second.pendingSuspend![0]).toMatchObject({ toolName: 'approve' });
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess('done'));
+		const third = await runtime.resume(
+			'generate',
+			{ step: 2 },
+			{
+				runId: second.pendingSuspend![0].runId,
+				toolCallId: second.pendingSuspend![0].toolCallId,
+			},
+		);
+		expect(third.error).toBeUndefined();
+		expect(third.pendingSuspend).toBeUndefined();
+		expect(third.toolCalls).toEqual(
+			expect.arrayContaining([expect.objectContaining({ output: { done: true } })]),
+		);
+	});
+
 	it.each([false, true])('checks approval once with native deferral %s', async (native) => {
 		const approvalTool = new ToolBuilder('delete')
 			.description('Delete a record')

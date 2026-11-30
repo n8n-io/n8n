@@ -159,7 +159,12 @@ export class ToolCallRunner {
 			incrementToolCallCount(params.executionCounter);
 		}
 
-		const validation = await this.validateToolInput(params, builtTool, !!target.dispatchedBy);
+		// A checkpointed input that a guardrail redacted was validated before
+		// the redaction: re-running validation would reject the mask, which is
+		// the guardrail working as configured, not a bad input.
+		const validation = params.inputRedacted
+			? { ok: true as const, input: params.input }
+			: await this.validateToolInput(params, builtTool, !!target.dispatchedBy);
 		if (!validation.ok) return validation.outcome;
 		const input = validation.input;
 
@@ -183,6 +188,8 @@ export class ToolCallRunner {
 		// context wins whenever it exists, so a redaction to `null` or
 		// `undefined` is preserved instead of falling back to the original.
 		const effectiveInput = (guardCtx !== undefined ? guardCtx.input : input) as typeof input;
+		const inputRedacted =
+			params.inputRedacted === true || (guardCtx !== undefined && guardCtx.input !== input);
 
 		if (shouldEmitToolExecutionStart(builtTool, resumeData)) {
 			this.eventBus.emit({
@@ -197,6 +204,7 @@ export class ToolCallRunner {
 			params,
 			builtTool,
 			effectiveInput,
+			inputRedacted,
 			guardrails,
 			guardCtx,
 		);
@@ -206,6 +214,7 @@ export class ToolCallRunner {
 		params: ProcessToolCallParams,
 		builtTool: BuiltTool,
 		input: JSONValue,
+		inputRedacted: boolean,
 		guardrails: GuardrailRunner | undefined,
 		guardCtx: ReturnType<GuardrailRunner['toolCallContext']> | undefined,
 	): Promise<ToolCallOutcome> {
@@ -251,7 +260,7 @@ export class ToolCallRunner {
 		}
 
 		if (isSuspendedToolResult(toolResult)) {
-			return await this.buildSuspendedOutcome(params, builtTool, toolResult, input);
+			return await this.buildSuspendedOutcome(params, builtTool, toolResult, input, inputRedacted);
 		}
 
 		return await this.buildSuccessOutcome(params, builtTool, input, toolResult);
@@ -525,6 +534,7 @@ export class ToolCallRunner {
 		builtTool: BuiltTool,
 		toolResult: SuspendedToolResult,
 		input: JSONValue,
+		inputRedacted: boolean,
 	): Promise<ToolCallOutcome> {
 		if (builtTool.suspendSchema) {
 			const parseResult = await parseWithSchema(builtTool.suspendSchema, toolResult.payload);
@@ -546,8 +556,9 @@ export class ToolCallRunner {
 		return {
 			outcome: 'suspended',
 			// The input the tool received, redactions included, so the
-			// suspension persists the redacted input instead of the original.
+			// executor can persist the redacted input instead of the original.
 			input,
+			inputRedacted,
 			payload: toolResult.payload,
 			resumeSchema,
 			...(toolResult.continuation !== undefined ? { continuation: toolResult.continuation } : {}),

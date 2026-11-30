@@ -214,6 +214,21 @@ function routeApproval(
 	});
 }
 
+/** The kinds whose check runs on an LLM rather than a local pattern. */
+const MODEL_KINDS: ReadonlySet<AgentToolGuardrailKind> = new Set([
+	'jailbreak',
+	'nsfw',
+	'topicalAlignment',
+]);
+
+function isModelKind(guardrail: AgentToolGuardrailConfig): guardrail is ModelToolGuardrailConfig {
+	return (
+		guardrail.kind === 'jailbreak' ||
+		guardrail.kind === 'nsfw' ||
+		guardrail.kind === 'topicalAlignment'
+	);
+}
+
 /** Everything a triggered check needs to apply the configured response. */
 interface ResponseContext {
 	code: string;
@@ -228,41 +243,17 @@ interface ResponseContext {
 }
 
 /**
- * Checks fail closed: a trigger, a reported failure, or a throw all stop a
- * `block` response. A `redact` response re-runs the check on every string of
- * the value and masks the matches in place, so a token that the serialized
- * scan reported with JSON punctuation attached still redacts cleanly. A match
- * that exists only in the serialized form (a serialization artifact, no field
- * content carries it) has nothing to remove, so the call continues. A
- * `approval` response routes the flagged content to the agent's human-review
- * configuration and lets the call continue.
+ * Masks every string the check flags, keeping the value's structure. The
+ * check sees the raw string: the serialized scan already carried the
+ * trigger, and this pass needs the clean tokens.
  */
-async function decide(
-	check: CheckFn,
-	value: unknown,
-	rc: ResponseContext,
-): Promise<GuardrailDecision | undefined> {
-	const outcome = await runCheck(check, value);
-	if (outcome.failed || outcome.result.executionFailed) return { action: 'stop', code: rc.code };
-	if (!outcome.result.tripwireTriggered) return undefined;
-	if (rc.response === 'approval') {
-		if (rc.approval) {
-			rc.notice?.({ code: rc.code, outcome: 'approval' });
-			routeApproval(rc.approval, rc.guardrail, rc.ctx, rc.stage, value, outcome.result);
-		}
-		// The call continues: an approval informs, it never gates.
-		return undefined;
-	}
-	if (rc.response === 'block') return { action: 'stop', code: rc.code };
-
+async function redactValue(check: CheckFn, value: unknown): Promise<unknown> {
 	const isPlainObject = (entry: object): boolean => {
 		const proto = Object.getPrototypeOf(entry);
 		return proto === Object.prototype || proto === null;
 	};
 	const walk = async (entry: unknown): Promise<unknown> => {
 		if (typeof entry === 'string') {
-			// The check sees the raw string: the serialized scan already
-			// carried the trigger, and this pass needs the clean tokens.
 			let result: GuardrailResult | undefined;
 			try {
 				result = await check(entry);
@@ -286,26 +277,48 @@ async function decide(
 		}
 		return entry;
 	};
-	const rewritten = await walk(value);
+	return await walk(value);
+}
+
+/**
+ * Checks fail closed: a trigger, a reported failure, or a throw all stop a
+ * `block` response. A `redact` response re-runs the check on every string of
+ * the value and masks the matches in place, so a token that the serialized
+ * scan reported with JSON punctuation attached still redacts cleanly. A match
+ * that exists only in the serialized form (a serialization artifact, no field
+ * content carries it) has nothing to remove, so the call continues. A
+ * `approval` response routes the flagged content to the agent's human-review
+ * configuration and lets the call continue.
+ */
+async function decide(
+	check: CheckFn,
+	value: unknown,
+	rc: ResponseContext,
+): Promise<GuardrailDecision | undefined> {
+	const outcome = await runCheck(check, value);
+	if (outcome.failed || outcome.result.executionFailed) return { action: 'stop', code: rc.code };
+	if (!outcome.result.tripwireTriggered) return undefined;
+	if (rc.response === 'approval') {
+		if (rc.approval) {
+			rc.notice?.({ code: rc.code, outcome: 'approval' });
+			// A pattern check masks its matches locally, so the routed copy
+			// shows the reviewer where the flags were without persisting the
+			// flagged content in the decision workflow's execution. The model
+			// kinds have no local masker; their copy honours the execution-data
+			// redaction setting instead (guardrail-approval.ts).
+			const routed = MODEL_KINDS.has(rc.guardrail.kind) ? value : await redactValue(check, value);
+			routeApproval(rc.approval, rc.guardrail, rc.ctx, rc.stage, routed, outcome.result);
+		}
+		// The call continues: an approval informs, it never gates.
+		return undefined;
+	}
+	if (rc.response === 'block') return { action: 'stop', code: rc.code };
+
+	const rewritten = await redactValue(check, value);
 	if (checkedText(rewritten) === checkedText(value)) {
 		return undefined;
 	}
 	return { action: 'redact', code: rc.code, value: rewritten };
-}
-
-/** The kinds whose check runs on an LLM rather than a local pattern. */
-const MODEL_KINDS: ReadonlySet<AgentToolGuardrailKind> = new Set([
-	'jailbreak',
-	'nsfw',
-	'topicalAlignment',
-]);
-
-function isModelKind(guardrail: AgentToolGuardrailConfig): guardrail is ModelToolGuardrailConfig {
-	return (
-		guardrail.kind === 'jailbreak' ||
-		guardrail.kind === 'nsfw' ||
-		guardrail.kind === 'topicalAlignment'
-	);
 }
 
 function guardrailCallId(
