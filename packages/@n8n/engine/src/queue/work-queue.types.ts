@@ -39,6 +39,8 @@ export type StepMessage = StepReadyEvent;
 
 export interface WorkQueuePublisher<TMessage> {
 	publish(message: TMessage): Promise<void>;
+	/** The number of messages that wait for a handler. */
+	size(): Promise<number>;
 }
 
 export interface WorkQueueConsumer<TMessage> {
@@ -56,8 +58,6 @@ export interface WorkQueueConsumer<TMessage> {
 	 * being dispatched.
 	 */
 	stop(): Promise<void>;
-	/** The number of messages that wait for a handler. */
-	size(): Promise<number>;
 }
 
 /** What the engine asks of the consumer of one queue. */

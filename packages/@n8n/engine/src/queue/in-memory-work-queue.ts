@@ -126,7 +126,6 @@ export function createInMemoryWorkQueueFactory(): WorkQueueFactory {
 			return {
 				start: (handler) => queue.start(async (message) => await handler(parse(message))),
 				stop: async () => await queue.stop(),
-				size: async () => await queue.size(),
 			};
 		},
 	};

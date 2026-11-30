@@ -74,6 +74,10 @@ export class RedisWorkQueuePublisher<TMessage> implements WorkQueuePublisher<TMe
 	async publish(message: TMessage): Promise<void> {
 		await this.client.lpush(this.key, JSON.stringify(message));
 	}
+
+	async size(): Promise<number> {
+		return await this.client.llen(this.key);
+	}
 }
 
 /**
@@ -150,10 +154,6 @@ export class RedisWorkQueueConsumer<TMessage> implements WorkQueueConsumer<TMess
 			timeout.abort();
 		}
 		await handlersDone;
-	}
-
-	async size(): Promise<number> {
-		return await this.publisher.llen(this.key);
 	}
 
 	private async consume(

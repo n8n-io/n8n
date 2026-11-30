@@ -167,7 +167,7 @@ export function describeWorkQueueContract(adapterName: string, create: CreateQue
 
 			expect(gated.started).toHaveLength(concurrency);
 			expect(gated.maxInFlight()).toBe(concurrency);
-			expect(await consumer.size()).toBe(10 - concurrency);
+			expect(await publisher.size()).toBe(10 - concurrency);
 
 			gated.releaseAll();
 			await eventually(() => {
@@ -279,13 +279,13 @@ export function describeWorkQueueContract(adapterName: string, create: CreateQue
 		it('counts the messages that no handler has taken', async () => {
 			const { publisher, consumer } = await build(1);
 			await publishAll(publisher, [1, 2, 3]);
-			expect(await consumer.size()).toBe(3);
+			expect(await publisher.size()).toBe(3);
 
 			const gated = gatedHandler();
 			consumer.start(gated.handler);
 			await eventually(() => expect(gated.started).toHaveLength(1));
 
-			expect(await consumer.size()).toBe(2);
+			expect(await publisher.size()).toBe(2);
 		});
 
 		it('resolves stop when no consumer ever started', async () => {

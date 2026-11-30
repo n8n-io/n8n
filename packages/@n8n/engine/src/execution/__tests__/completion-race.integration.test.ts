@@ -24,6 +24,10 @@ class RecordingQueue<T> implements WorkQueuePublisher<T> {
 	async publish(message: T) {
 		this.published.push(message);
 	}
+
+	async size() {
+		return this.published.length;
+	}
 }
 
 class RecordingPublisher implements LifecycleEventPublisher {
