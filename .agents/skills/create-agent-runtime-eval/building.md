@@ -4,8 +4,9 @@ LangTracer is the home of a runtime case. You build it there with the
 LangTracer MCP tools, not as a file on disk:
 
 ```
-create_test_case → scrub_test_case → update_test_case (rows, scenarios,
-agentRun, tags) → review → add to the suite
+create_test_case (drafts suite) → scrub_test_case → update_test_case
+(scenarios, agentRun, tags) → review → update_test_case (rows) → move to
+"Agents — runtime"
 ```
 
 The order matters. Each step uses the output of the one before it.
@@ -41,12 +42,18 @@ Map the snapshot to one seed entry: `{ id, config, skills }`.
 Create the case with `create_test_case`:
 
 - `seed: { "mode": "inline", "agents": [ … ] }`.
-- `setKind: "regression"`, and no `suiteId`. The case joins the suite only
-  after review ([calibrating.md](calibrating.md#publish)).
+- `setKind: "regression"`, and `suiteId` set to the drafts suite (for
+  example "Agents — runtime (drafts)"; see
+  [calibrating.md](calibrating.md#get-the-case-onto-disk)). `export_suite` is
+  the only way to pull a case, so a case in no suite can't run locally. It
+  moves to "Agents — runtime" only after review
+  ([calibrating.md](calibrating.md#publish)).
 - `sourceThreadId` and `sourceRunId` (the snapshot run), so the case links to
   its source.
 - Do not set `synthetic: true`. The case holds real prose, so it stays marked
-  `containsUserData`.
+  `containsUserData` until a person clears it after review. LangTracer refuses
+  seed `rows` on such a case, so rows wait until then (see
+  [Seed tables and rows](#3-seed-tables-and-rows)).
 
 Record the case id. Every later step edits this case.
 
@@ -127,8 +134,13 @@ Dates: if the instructions have date rules ("only items from this week",
 before or after. Then the rule gives the same answer on any run date. Write
 the expectations so they hold either way (see Scenarios).
 
-Write the tables with `update_test_case` (`seed`). **Pending L2** for
-`rows`: LangTracer stores seed tables as schema only today.
+Write the tables with `update_test_case` (`seed`), without `rows` at first.
+LangTracer refuses `rows` on a case marked `containsUserData`, and a case
+with seeded Agents keeps that mark until a person clears it after review.
+Until then, keep the rows in the local scratch file
+([calibrating.md](calibrating.md#get-the-case-onto-disk)). After review,
+write them with `update_test_case` (`seed`). **Pending L2** for `rows`:
+LangTracer stores seed tables as schema only today.
 
 ## 3b. Workflow tools
 
@@ -227,6 +239,7 @@ Write it with `update_test_case`. **Pending L2** for `mode` and `agent`,
 
 Direct mode rejects assistant-only fields: `conversation`,
 `processExpectations`, `outcomeExpectations`, `messageBudget`, `promptVersion`,
+`allowUserExecution` and `requiresMemoryCompaction` (when set to true),
 `credentialFixture`, and `seed.messages`, `seed.projects`, `seed.priorRuns`,
 `seed.recordedRuns`.
 

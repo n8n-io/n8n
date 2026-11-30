@@ -70,8 +70,10 @@ Remote runs use the CI keys: Anthropic, OpenAI (also for embeddings), and
 OpenRouter (pending L2).
 
 **Pending L2/L3.** Until LangTracer carries `agentRun` and the multi-turn
-fields, the case runs remotely as an assistant case, which is wrong. Do not
-calibrate remotely before then.
+fields, the exported case is not a direct case. If it carries `userTurns`,
+`sessions` or `expectations` without `agentRun`, the strict loader refuses it.
+Otherwise it runs as an assistant case, which is wrong. Do not calibrate
+remotely before then.
 
 1. Build an n8n image from the top of the stack:
    `gh workflow run docker-build-push.yml --ref <stack-head-branch> -f push_enabled=true`.
@@ -125,13 +127,16 @@ Never weaken an expectation to make a real Agent failure pass.
 Publish only after the review (see [SKILL.md](SKILL.md#review)) and after a
 person cleared `containsUserData`.
 
-1. Get the id of "Agents — runtime" from `list_suites`.
-2. File the case: `move_cases_to_suite` from the drafts suite, or
+1. Write the seed `rows` with `update_test_case` (`seed`). LangTracer
+   refuses them until `containsUserData` is cleared (see
+   [building.md](building.md#3-seed-tables-and-rows)).
+2. Get the id of "Agents — runtime" from `list_suites`.
+3. File the case: `move_cases_to_suite` from the drafts suite, or
    `add_cases_to_suite` if it is in no suite.
-3. Check the source link (`sourceThreadId`, `sourceRunId`) set in
+4. Check the source link (`sourceThreadId`, `sourceRunId`) set in
    [building.md](building.md#1-snapshot--seedagents).
-4. Report the case, the suite, and the source thread as LangTracer links.
-5. Delete the scratch file, if you made one.
+5. Report the case, the suite, and the source thread as LangTracer links.
+6. Delete the scratch file, if you made one.
 
 The nightly schedule and Slack (`#alerts-agents-evals`) are turned on for the
 suite once, after N1–N4 are in the nightly image. Not per case.

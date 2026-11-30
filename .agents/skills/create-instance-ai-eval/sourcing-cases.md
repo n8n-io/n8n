@@ -167,12 +167,13 @@ Two things to expect:
 
 An Agent the assistant built is a snapshot, not a workflow. Find it with
 `list_conversations` (`usedAgentBuilder: true`), then
-`list_conversation_agent_snapshots`, and take the highest-`seq`
-`config-updated` row for one `agentId`. Its instructions and skill bodies are
-real prose: rewrite them before they enter a case. To grade the builder, seed
-from that snapshot as in
+`list_conversation_agent_snapshots` for one `agentId`. Its instructions and
+skill bodies are real prose: rewrite them before they enter a case. To grade
+the builder, seed from the `target-resolved` row of the turn under test (the
+state that turn opened on), as in
 [create-agent-builder-eval](../create-agent-builder-eval/SKILL.md#source-the-case-from-a-real-thread).
-To test the Agent itself, follow
+To test the Agent itself, take the highest-`seq` `config-updated` row (the
+thread's end state) and follow
 [create-agent-runtime-eval](../create-agent-runtime-eval/sourcing.md). Its
 [building.md](../create-agent-runtime-eval/building.md) has the Agent
 counterpart of the workflow scrub below.
