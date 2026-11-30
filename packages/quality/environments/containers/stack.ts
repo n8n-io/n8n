@@ -2,10 +2,11 @@ import getPort from 'get-port';
 import { createHash } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import type { StartedNetwork, StartedTestContainer, StoppedTestContainer } from 'testcontainers';
 import { Network } from 'testcontainers';
 
+import { CUSTOM_CERTIFICATES_CONTAINER_DIR, normalizeCustomCaCerts } from './helpers/tls-certs';
 import {
 	createElapsedLogger,
 	pollContainerHttpEndpoint,
@@ -20,8 +21,10 @@ import {
 } from './services/engine';
 import type { LoadBalancerResult } from './services/load-balancer';
 import {
+	buildN8nUrl,
 	createN8NInstances,
 	N8NStartupError,
+	resolveN8nNativeHttps,
 	type N8NInstancesResult,
 	type N8NStartupDiagnostics,
 } from './services/n8n';
@@ -30,6 +33,12 @@ import { resolveRedisAclOptions, resolveRedisTlsOptions } from './services/redis
 import { assertCompatibleRedisServices } from './services/redis-cluster';
 import { helperFactories, services } from './services/registry';
 import type { TaskRunnerResult } from './services/task-runner';
+import {
+	resolveTlsProxyOptions,
+	startTlsProxy,
+	TlsProxyHelper,
+	type TlsProxyResult,
+} from './services/tls-proxy';
 import type {
 	FileToMount,
 	HelperContext,
@@ -85,6 +94,8 @@ export interface N8NStack {
 	replaceN8N: (options: ReplaceN8NOptions) => Promise<void>;
 	/** The database engine v2 writes to. Present only when the stack runs engine v2. */
 	engineDatabase?: PostgresHelper;
+	/** Private-CA HTTPS target or TLS-re-signing reverse proxy. Present only when `tlsProxy` is enabled. */
+	tlsProxy?: TlsProxyHelper;
 	/** Direct URLs to each main instance (bypasses load balancer). Index 0 = main-1, etc. */
 	mainUrls: string[];
 	/**
@@ -200,20 +211,30 @@ function normalizePathPrefix(value: string): string {
 export function assertCompatibleStackTlsOptions(
 	config: Pick<
 		StackConfig,
+		| 'mains'
+		| 'webhooks'
+		| 'pathPrefix'
 		| 'postgres'
 		| 'postgresTls'
 		| 'redisTls'
 		| 'redisAcl'
+		| 'tlsProxy'
+		| 'customCaCerts'
 		| 'services'
 		| 'engine'
 		| 'external'
 		| 'env'
+		| 'unsetEnv'
+		| 'n8nContainer'
 	>,
 ): void {
 	const enabledServices = config.services ?? [];
 	const postgresTls = resolvePostgresTlsOptions(config.postgresTls);
 	const redisTls = resolveRedisTlsOptions(config.redisTls);
 	const redisAcl = resolveRedisAclOptions(config.redisAcl);
+	const tlsProxy = resolveTlsProxyOptions(config.tlsProxy);
+	const customCaCerts = normalizeCustomCaCerts(config.customCaCerts);
+	const nativeHttps = resolveN8nNativeHttps(config.env ?? {}, config.unsetEnv);
 
 	if (config.postgres === false && postgresTls) {
 		throw new Error('Cannot enable postgresTls when postgres is set to false');
@@ -252,6 +273,33 @@ export function assertCompatibleStackTlsOptions(
 			'Cannot enable redisTls in external mode (Node reads NODE_EXTRA_CA_CERTS only at process startup)',
 		);
 	}
+
+	const needsLoadBalancer =
+		(config.mains ?? 1) > 1 || (config.webhooks ?? 0) > 0 || config.pathPrefix !== undefined;
+	if (nativeHttps.nativeHttps && needsLoadBalancer) {
+		throw new Error(
+			'Cannot enable native HTTPS (N8N_PROTOCOL=https with N8N_SSL_KEY and N8N_SSL_CERT) when the Caddy load balancer is active (mains > 1, webhooks > 0, or pathPrefix)',
+		);
+	}
+
+	const mountsCustomCa = Boolean(tlsProxy?.mountCaCert) || customCaCerts.length > 0;
+	if (config.external && mountsCustomCa) {
+		throw new Error(
+			'Cannot mount custom CA certificates into /opt/custom-certificates in external mode (no n8n container is started)',
+		);
+	}
+
+	if (mountsCustomCa && config.n8nContainer?.tmpfs) {
+		for (const mountPath of Object.keys(config.n8nContainer.tmpfs)) {
+			const mount = posix.resolve('/', mountPath);
+			const relative = posix.relative(mount, CUSTOM_CERTIFICATES_CONTAINER_DIR);
+			if (relative !== '..' && !relative.startsWith('../')) {
+				throw new Error(
+					`Cannot mount custom CA certificates at "${CUSTOM_CERTIFICATES_CONTAINER_DIR}": the tmpfs mount at "${mountPath}" hides this path`,
+				);
+			}
+		}
+	}
 }
 
 export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> {
@@ -261,6 +309,8 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 		webhooks = 0,
 		postgres: usePostgresConfig = false,
 		postgresTls,
+		tlsProxy: tlsProxyConfig,
+		customCaCerts: customCaCertsConfig,
 		engine,
 		splitEngineRoles,
 		sharedStorage,
@@ -495,9 +545,35 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 			log(`Services ready: ${levelNames}`);
 		}
 
+		let tlsProxyResult: TlsProxyResult | undefined;
+		const tlsProxyOptions = resolveTlsProxyOptions(tlsProxyConfig);
+		if (tlsProxyOptions) {
+			const tlsProxyStart = performance.now();
+			telemetry.startStage('service:tlsProxy');
+			const endTlsProxyAcquisition = resources.beginAcquisition();
+			try {
+				startupDeadline.throwIfAborted();
+				tlsProxyResult = await startTlsProxy(network, uniqueProjectName, tlsProxyOptions, ctx);
+				startupDeadline.throwIfAborted();
+				registerContainer(tlsProxyResult.container);
+				telemetry.recordService('tlsProxy', Math.round(performance.now() - tlsProxyStart));
+				telemetry.finishStage();
+				log(`Private-CA TLS proxy ready: ${tlsProxyResult.meta.internalUrl}`);
+			} catch (error) {
+				telemetry.recordService('tlsProxy', Math.round(performance.now() - tlsProxyStart));
+				telemetry.finishStage('failure', error);
+				const message = error instanceof Error ? error.message : String(error);
+				throw new Error(`Service "Private-CA TLS proxy" (tlsProxy) failed to start: ${message}`);
+			} finally {
+				endTlsProxyAcquisition();
+			}
+		}
+
 		// Step 2: Start n8n (main 1 first for DB setup, then rest in parallel)
+		const n8nProtocol = resolveN8nNativeHttps({ ...environment, ...env }, unsetEnv).protocol;
 		const lbResult = serviceResults.loadBalancer as LoadBalancerResult | undefined;
-		const baseUrl = lbResult?.meta.baseUrl ?? `http://localhost:${allocatedMainPort}`;
+		const baseUrl =
+			lbResult?.meta.baseUrl ?? buildN8nUrl(n8nProtocol, 'localhost', allocatedMainPort!);
 		if (pathPrefix) {
 			environment.N8N_PATH = pathPrefix;
 			environment.N8N_EDITOR_BASE_URL = baseUrl;
@@ -509,6 +585,16 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 			const meta = result.meta as { n8nFilesToMount?: FileToMount[] } | undefined;
 			return meta?.n8nFilesToMount ?? [];
 		});
+
+		const customCaCerts = normalizeCustomCaCerts([
+			...(customCaCertsConfig ?? []),
+			...(tlsProxyResult?.meta.mountCaCert ? [tlsProxyResult.meta.caCertPem] : []),
+		]);
+		let customCertificatesHostDir: string | undefined;
+		if (customCaCerts.length > 0) {
+			customCertificatesHostDir = mkdtempSync(join(tmpdir(), `${uniqueProjectName}-custom-ca-`));
+			resources.trackPath(customCertificatesHostDir);
+		}
 
 		let binaryDataHostDir: string | undefined;
 		const storageContainers = new Set<StartedTestContainer>();
@@ -557,6 +643,8 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 				image,
 				userHomeHostDir,
 				binaryDataHostDir,
+				customCertificatesHostDir,
+				customCaCerts,
 				user,
 				n8nContainer,
 				startupTimeoutMs,
@@ -643,8 +731,10 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 			const mainContainer = containers.find((c) => c.getName().endsWith(mainNameSuffix));
 			if (mainContainer) {
 				const mainPort = mainContainer.getMappedPort(5678);
-				mainUrls.push(`http://localhost:${mainPort}`);
-				internalMainUrls.push(`http://${uniqueProjectName}${mainNameSuffix}:5678`);
+				mainUrls.push(buildN8nUrl(n8nProtocol, 'localhost', mainPort));
+				internalMainUrls.push(
+					buildN8nUrl(n8nProtocol, `${uniqueProjectName}${mainNameSuffix}`, 5678),
+				);
 			}
 		}
 		log(`Direct main URLs: ${mainUrls.join(', ')}`);
@@ -654,7 +744,12 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 			const name = container.getName().replace(/^\//, '');
 			const role = n8nProcessRole(name);
 			if (role) {
-				processUrls.push({ role, name, url: `http://localhost:${container.getMappedPort(5678)}` });
+				const roleProtocol = role === 'worker' ? 'http' : n8nProtocol;
+				processUrls.push({
+					role,
+					name,
+					url: buildN8nUrl(roleProtocol, 'localhost', container.getMappedPort(5678)),
+				});
 			}
 		}
 
@@ -752,6 +847,9 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 			services: servicesProxy,
 			// The engine uses its own server when one is started, otherwise the shared one.
 			engineDatabase: engine ? (servicesProxy.enginePostgres ?? servicesProxy.postgres) : undefined,
+			tlsProxy: tlsProxyResult
+				? new TlsProxyHelper(tlsProxyResult.container, tlsProxyResult.meta)
+				: undefined,
 			get logs() {
 				return servicesProxy.observability.logs;
 			},
@@ -771,6 +869,16 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 				if (mains > 1 || needsLoadBalancer) {
 					throw new Error('replaceN8N requires a single main without a load balancer');
 				}
+				const replacementUserEnv = { ...env, ...options.env };
+				const replacementProtocol = resolveN8nNativeHttps(
+					{ ...environment, ...replacementUserEnv },
+					unsetEnv,
+				).protocol;
+				const replacementBaseUrl = buildN8nUrl(
+					replacementProtocol,
+					'localhost',
+					allocatedMainPort!,
+				);
 				const current = containers.find((c) => c.getName().endsWith('-n8n'));
 				if (current) {
 					await current.stop();
@@ -786,7 +894,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 						projectName: uniqueProjectName,
 						network,
 						serviceEnvironment: environment,
-						userEnvironment: { ...env, ...options.env },
+						userEnvironment: replacementUserEnv,
 						unsetEnv,
 						usePostgres,
 						// Without this the replacement main drops the engine-v2 module, and a
@@ -797,7 +905,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 						// The engine containers are not replaced: they keep running against
 						// the new main.
 						reuseEngine: true,
-						baseUrl,
+						baseUrl: replacementBaseUrl,
 						// The same host port keeps `baseUrl` valid across the swap.
 						allocatedPort: allocatedMainPort,
 						resourceQuota,
@@ -810,6 +918,8 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 						userHomeHostDir,
 						// Keep the storage directory across the swap.
 						binaryDataHostDir,
+						customCertificatesHostDir,
+						customCaCerts,
 						user,
 						n8nContainer,
 						startupTimeoutMs,
