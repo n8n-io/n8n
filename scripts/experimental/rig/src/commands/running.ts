@@ -2,6 +2,7 @@ import { defineCommand } from 'citty';
 import pc from 'picocolors';
 
 import { requiredServices } from '../config/env-yaml';
+import { listEnvNames, RigEnv } from '../environment';
 import { RigError } from '../errors';
 import { LogFollower, tailLines } from '../runtime/logs';
 import { preflight } from '../runtime/preflight';
@@ -12,7 +13,7 @@ import { type InspectMode, Supervisor } from '../runtime/supervisor';
 import { serviceAddress, servicesDown, servicesUp } from '../services/compose';
 import type { Component } from '../topology/components';
 import { validateTopology } from '../topology/validate';
-import { PrefixPrinter, table, ui } from '../ui/output';
+import { PrefixPrinter, printError, table, ui } from '../ui/output';
 import { openUrl } from '../integrations/browser';
 import { stopEverything } from './lifecycle';
 import {
@@ -188,16 +189,57 @@ export const runCommand = defineCommand({
 	},
 });
 
+/** Stops all components and the services of one environment. The data stays. */
+async function stopEnvironment(env: RigEnv): Promise<void> {
+	if ((await stopEverything(env)).length === 0) ui.success('No component was running.');
+	if (requiredServices(env.topology).length > 0) {
+		await servicesDown(env.name, env.paths);
+		ui.success('Stopped the services. The data stays.');
+	}
+}
+
+/** Stops every environment. A failure in one environment does not stop the others. */
+async function stopAllEnvironments(): Promise<void> {
+	const names = listEnvNames();
+	if (names.length === 0) {
+		ui.info('No environments.');
+		return;
+	}
+	const failed: string[] = [];
+	for (const name of names) {
+		ui.step(pc.bold(name));
+		try {
+			await stopEnvironment(RigEnv.load(name));
+		} catch (error) {
+			printError(error);
+			failed.push(name);
+		}
+	}
+	if (failed.length > 0) throw new RigError(`Could not stop ${failed.join(', ')}.`);
+	ui.success(`Stopped ${names.length} environment${names.length === 1 ? '' : 's'}.`);
+}
+
 export const stopCommand = defineCommand({
 	meta: {
 		name: 'stop',
-		description: 'Stop components. Without a target, stop all components and the services',
+		description:
+			'Stop components. Without a target, stop all components and the services. With --all, stop every environment',
 	},
 	args: {
 		...envArg,
 		target: { type: 'positional', required: false, description: 'Component or role' },
+		all: {
+			type: 'boolean',
+			alias: 'a',
+			description: 'Stop the components and the services of every environment',
+		},
 	},
 	async run({ args }) {
+		if (args.all) {
+			if (args.target || args.env) throw new RigError('--all does not take a target or --env.');
+			await stopAllEnvironments();
+			return;
+		}
 		const env = loadEnv(args.env);
 		if (args.target) {
 			const targets = positionals(args).flatMap((name) => env.select(name));
@@ -207,11 +249,7 @@ export const stopCommand = defineCommand({
 			);
 			return;
 		}
-		if ((await stopEverything(env)).length === 0) ui.success('No component was running.');
-		if (requiredServices(env.topology).length > 0) {
-			await servicesDown(env.name, env.paths);
-			ui.success('Stopped the services. The data stays.');
-		}
+		await stopEnvironment(env);
 	},
 });
 
