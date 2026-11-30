@@ -4,6 +4,8 @@ import { TriggerEventKeyRepository } from '@n8n/db';
 import { clusterTarget, intervalFromSeconds, SystemTask } from '@n8n/decorators';
 import type { SystemTaskSchedule } from '@n8n/decorators';
 
+const BATCH_SIZE = 500;
+
 @SystemTask()
 export class TriggerEventKeyPruningTask implements SystemTask {
 	readonly name = 'trigger-event-key-pruning';
@@ -23,5 +25,16 @@ export class TriggerEventKeyPruningTask implements SystemTask {
 		this.logger = this.logger.scoped('trigger-event-key');
 	}
 
-	async run(_signal: AbortSignal): Promise<void> {}
+	async run(signal: AbortSignal): Promise<void> {
+		let total = 0;
+		let deleted: number;
+
+		do {
+			if (signal.aborted) break;
+			deleted = await this.triggerEventKeyRepository.deleteExpired(BATCH_SIZE, {});
+			total += deleted;
+		} while (deleted >= BATCH_SIZE);
+
+		this.logger.debug('Pruned expired trigger event keys', { count: total });
+	}
 }
