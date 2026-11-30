@@ -10,6 +10,7 @@ describe('HeldLease', () => {
 	let leases: ReturnType<typeof mock<LeaseRepository>>;
 	let lease: HeldLease;
 	let ctx: OperationContext;
+	let onEnded: ReturnType<typeof vi.fn<() => void>>;
 
 	const fence = {
 		leaseKind: 'test-kind',
@@ -29,10 +30,12 @@ describe('HeldLease', () => {
 			leases,
 			remainingMs,
 			fenceBound,
+			onEnded,
 		});
 
 	beforeEach(() => {
 		leases = mock<LeaseRepository>();
+		onEnded = vi.fn<() => void>();
 		leases.limitFencedTransaction.mockResolvedValue();
 		leases.lockAndCheckStillHeld.mockResolvedValue(true);
 		ctx = { trx: mock<Transaction>() };
@@ -195,6 +198,22 @@ describe('HeldLease', () => {
 				expect.objectContaining(fence),
 				ctx,
 			);
+		});
+	});
+
+	describe('finish', () => {
+		it('runs onEnded once across an abort and a later finish', () => {
+			lease.abort('lost');
+			lease.finish();
+
+			expect(onEnded).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not run onEnded again when an ended lease is aborted', () => {
+			lease.finish();
+			lease.abort('lost');
+
+			expect(onEnded).toHaveBeenCalledTimes(1);
 		});
 	});
 });
