@@ -11,10 +11,12 @@ import {
 	parseDbTime,
 	TransactionRunner,
 } from '@n8n/db';
+import { UnexpectedError } from '@n8n/errors';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
+import { sleep } from '@n8n/utils/sleep';
 import { randomUUID } from 'node:crypto';
-import { UnexpectedError } from 'n8n-workflow';
 
 describe('LeaseRepository', () => {
 	const kind = 'test-kind';
@@ -44,7 +46,7 @@ describe('LeaseRepository', () => {
 		return id;
 	};
 
-	const insertLease = async (key: string, overrides: Partial<Lease> = {}) => {
+	const insertLease = async (key: string, overrides: QueryDeepPartialEntity<Lease> = {}) => {
 		await leases().insert({
 			leaseKind: kind,
 			key,
@@ -81,8 +83,6 @@ describe('LeaseRepository', () => {
 		backoffSeconds: 0,
 		...overrides,
 	});
-
-	const sleep = async (ms: number) => await new Promise((resolve) => setTimeout(resolve, ms));
 
 	beforeAll(async () => {
 		await testDb.init();
