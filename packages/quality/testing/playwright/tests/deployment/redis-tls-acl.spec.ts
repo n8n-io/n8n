@@ -105,7 +105,7 @@ async function readContainerRedisEnv(container: StackContainer): Promise<RedisEn
 	if (result.exitCode !== 0) {
 		throw new Error(`Container Redis env check failed on ${container.getName()}: ${result.output}`);
 	}
-	const parsed: unknown = JSON.parse(result.output);
+	const parsed: unknown = JSON.parse(result.stdout);
 	if (!isRecord(parsed)) {
 		throw new Error(
 			`Unexpected Redis env probe output on ${container.getName()}: ${result.output}`,
