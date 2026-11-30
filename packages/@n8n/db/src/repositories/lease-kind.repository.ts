@@ -6,7 +6,11 @@ import { DataSource } from '@n8n/typeorm';
 import { LeaseKind } from '../entities';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
-import { dbStatementNowLiteral, dbStatementStartPlusMsLiteral } from '../utils/dialect-time';
+import {
+	dbStatementNowLiteral,
+	dbStatementStartLiteral,
+	dbStatementStartPlusMsLiteral,
+} from '../utils/dialect-time';
 
 class LeaseKindTable extends BaseRepository<LeaseKind> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -137,9 +141,9 @@ export class LeaseKindRepository {
 			.managerFor(ctx)
 			.createQueryBuilder()
 			.update(LeaseKind)
-			.set({ lastFullSyncAt: () => dbStatementNowLiteral(this.isPostgres) })
+			.set({ lastFullSyncAt: () => dbStatementStartLiteral(this.isPostgres) })
 			.where(
-				`kind = :kind AND ("lastFullSyncAt" IS NULL OR "lastFullSyncAt" <= ${dbStatementNowPlusMsLiteral(this.isPostgres, -intervalSeconds * 1000)})`,
+				`kind = :kind AND ("lastFullSyncAt" IS NULL OR "lastFullSyncAt" <= ${dbStatementStartPlusMsLiteral(this.isPostgres, -intervalSeconds * 1000)})`,
 				{ kind },
 			)
 			.execute();
