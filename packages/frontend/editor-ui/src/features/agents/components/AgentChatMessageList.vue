@@ -307,7 +307,7 @@ const tailSummaryId = computed(() => {
 interface GroupToolCalls {
 	/** Calls that render as default tool steps. */
 	steps: ToolCall[];
-	/** Finished calls that a host extension renders after the steps: in place of a step, or as a step footer. */
+	/** Finished calls that a host extension renders after the steps: in place of a step, or as a footer. */
 	hostResults: Array<{ toolCall: ToolCall; renderer: AgentsChatToolResultRenderer }>;
 }
 
@@ -331,11 +331,8 @@ const toolCallsByGroupId = computed(() => {
 		for (const toolCall of toolCalls) {
 			const renderer =
 				extensions.length > 0 ? findToolResultRenderer(toolCall, extensions) : undefined;
-			if (renderer) {
-				split.hostResults.push({ toolCall, renderer });
-				continue;
-			}
-			split.steps.push(toolCall);
+			if (renderer) split.hostResults.push({ toolCall, renderer });
+			else split.steps.push(toolCall);
 			const footer =
 				extensions.length > 0 ? findToolFooterRenderer(toolCall, extensions) : undefined;
 			if (footer) split.hostResults.push({ toolCall, renderer: footer });
@@ -743,7 +740,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
-						:key="`result-${result.toolCall.toolCallId}`"
+						:key="`${result.renderer.key}-${result.toolCall.toolCallId}`"
 						:class="$style.toolResult"
 						data-testid="agent-chat-host-tool-result"
 					>
@@ -901,7 +898,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
-						:key="`result-${result.toolCall.toolCallId}`"
+						:key="`${result.renderer.key}-${result.toolCall.toolCallId}`"
 						:class="$style.toolResult"
 						data-testid="agent-chat-host-tool-result"
 					>
