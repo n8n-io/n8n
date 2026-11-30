@@ -66,8 +66,9 @@ export type TypeProjectPoliciesResponse = {
 	/** The team projects that at least one type entry refers to, keyed by project id. */
 	projects: Record<string, PolicyProject>;
 	/**
-	 * Keyed by type name. A type without an entry has no team project policy that restricts it or
-	 * opts in to it.
+	 * Keyed by type name. Only the types that the instance access route of that kind lists can have
+	 * an entry, so a hidden type or a tool variant that follows its base has none. A listed type
+	 * without an entry has no team project policy that restricts it or opts in to it.
 	 */
 	types: Record<string, TypeProjectPolicies>;
 };

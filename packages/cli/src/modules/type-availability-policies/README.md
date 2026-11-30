@@ -402,10 +402,13 @@ column on the instance policy page reads it in one call. Each route needs the `m
 own kind only.
 
 The response is `{ projects, types }`. `types` has an entry only for a type that at least one
-project restricts or opts in to. Each entry holds project ids, and `projects` holds each referenced
-project once, with its name and icon. A project with a deny default can list on almost every type,
-so this keeps the response small. The types are the ones the access route of that kind lists, so
-a hidden type or a tool variant that follows its base has no entry.
+project restricts or opts in to. Only the types that the instance access route of that kind lists
+can have an entry. That page has no row for a hidden type or for a tool variant that follows its
+base, so a project rule on one of them adds no entry, the same as for the counts above.
+
+A project with a deny default restricts each listed type that it does not allow by a rule, so
+`types` can cover almost every listed type. Each entry therefore holds only project ids, and
+`projects` holds each referenced project once, with its name and icon.
 
 - `restrictedBy` lists the projects whose own policy denies the type, by a rule or by its default
   action. A project with a deny default therefore lists on each type that it does not allow by a
