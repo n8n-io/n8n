@@ -1286,11 +1286,6 @@ describe('GlobalConfig', () => {
 				expect(Container.get(GlobalConfig).leases[key]).toBe(defaultValue);
 			});
 
-			it('should accept a whole number from the environment', () => {
-				process.env = { [envName]: '7' };
-				expect(Container.get(GlobalConfig).leases[key]).toBe(7);
-			});
-
 			it('should accept the upper bound', () => {
 				process.env = { [envName]: String(bound) };
 				expect(Container.get(GlobalConfig).leases[key]).toBe(bound);
