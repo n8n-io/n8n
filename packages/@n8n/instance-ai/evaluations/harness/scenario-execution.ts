@@ -322,14 +322,23 @@ async function runScenario(
 		: undefined;
 
 	const execStart = Date.now();
-	let evalResult: InstanceAiEvalExecutionResult;
+	const runWithLlmMock = async () =>
+		await client.executeWithLlmMock(
+			targetWorkflowId,
+			scenario.dataSetup,
+			timeoutMs,
+			pinNodes,
+			seededDataTableIds,
+			scenario.description,
+		);
+	let run = runWithLlmMock;
 	let simReport: SimScenarioReport | undefined;
 	if (sim) {
 		const workflow =
 			workflowJsons.find((wf) => wf.id === targetWorkflowId) ??
 			(await client.getWorkflow(targetWorkflowId));
-		const runSim = async () =>
-			await runScenarioInSim({
+		run = async () => {
+			const outcome = await runScenarioInSim({
 				options: sim.options,
 				buildClient: client,
 				workflow,
@@ -339,59 +348,26 @@ async function runScenario(
 				timeoutMs: timeoutMs ?? 120_000,
 				logger,
 			});
-		let outcome = await runSim();
-		for (
-			let attempt = 1;
-			outcome.kind === 'ran' &&
-			(await retryAfterTransientAbort(outcome.evalResult, attempt, scenario.name, logger));
-			attempt++
-		) {
-			outcome = await runSim();
-		}
-		if (outcome.kind === 'not-covered') {
-			// The run cannot measure the scenario: leave it out of scoring, like an unverified run.
-			const reasoning = `Not covered by the simulated services: ${outcome.reasons.join('; ')}`;
-			logger.info(`    [${scenario.name}] NOT COVERED (excluded from scoring) ${reasoning}`);
-			return {
-				scenario,
-				success: false,
-				workflowId: targetWorkflowId,
-				score: 0,
-				reasoning,
-				failureCategory: 'sim_not_covered',
-				attribution: attributionForScenario({
-					passed: false,
-					incomplete: true,
-					failureCategory: 'sim_not_covered',
-				}),
-				incomplete: true,
-			};
-		}
-		evalResult = outcome.evalResult;
-		simReport = outcome.report;
-	} else {
-		evalResult = await client.executeWithLlmMock(
-			targetWorkflowId,
-			scenario.dataSetup,
-			timeoutMs,
-			pinNodes,
-			seededDataTableIds,
-			scenario.description,
-		);
-		for (
-			let attempt = 1;
-			await retryAfterTransientAbort(evalResult, attempt, scenario.name, logger);
-			attempt++
-		) {
-			evalResult = await client.executeWithLlmMock(
-				targetWorkflowId,
-				scenario.dataSetup,
-				timeoutMs,
-				pinNodes,
-				seededDataTableIds,
-				scenario.description,
+			if (outcome.kind === 'ran') {
+				simReport = outcome.report;
+				return outcome.evalResult;
+			}
+			// Nothing for the sim server to answer, or a node it cannot run next to: the
+			// scenario runs with the LLM mock alone, as in mock mode.
+			logger.info(
+				`    [${scenario.name}] sim: runs with the LLM mock only (${outcome.reasons.join('; ')})`,
 			);
-		}
+			simReport = undefined;
+			return await runWithLlmMock();
+		};
+	}
+	let evalResult = await run();
+	for (
+		let attempt = 1;
+		await retryAfterTransientAbort(evalResult, attempt, scenario.name, logger);
+		attempt++
+	) {
+		evalResult = await run();
 	}
 	// Killed for time, not by the builder — throw so the timeout path classifies it.
 	throwIfServerBudgetStop(evalResult);
@@ -698,7 +674,8 @@ function buildScenarioContextBlock(
 			'',
 			`**Status:** ${evalResult.success ? 'success' : 'failed'}`,
 			`**Simulated services:** ${sim.services.join(', ')}`,
-			`**Nodes that called a simulated service:** ${callers.join(', ') || 'none'}`,
+			`**Nodes that called a simulated service:** ${callers.filter((name) => !mockedNodes.includes(name)).join(', ') || 'none'}`,
+			`**Nodes the LLM mock answered** (no simulation for what they call): ${mockedNodes.join(', ') || 'none'}`,
 			`**Pinned nodes** (trigger input written by the harness): ${pinnedNodes.join(', ') || 'none'}`,
 			`**Real nodes:** ${realNodes.join(', ') || 'none'}`,
 			`**Did not run** (no execution data): ${didNotRun.join(', ') || 'none'}`,
@@ -747,11 +724,13 @@ function buildScenarioContextBlock(
 			if (sim && isRecord(req.mockResponse) && req.mockResponse.simulated === true) {
 				const { status, operation, implemented, error } = req.mockResponse;
 				sections.push(
-					`**Request:** ${req.method} ${req.url} → ${String(status)}${typeof operation === 'string' ? ` (${operation})` : ''}${implemented === false ? ' — not implemented by the simulation' : ''}${typeof error === 'string' ? ` — ${error}` : ''}`,
+					`**Request to a simulated service:** ${req.method} ${req.url} → ${String(status)}${typeof operation === 'string' ? ` (${operation})` : ''}${implemented === false ? ' — not implemented by the simulation' : ''}${typeof error === 'string' ? ` — ${error}` : ''}`,
 				);
 				return;
 			}
-			sections.push(`**Request:** ${req.method} ${req.url}`);
+			sections.push(
+				`**Request${sim ? ' answered by the LLM mock' : ''}:** ${req.method} ${req.url}`,
+			);
 			if (req.requestBody) {
 				sections.push(
 					'```json',

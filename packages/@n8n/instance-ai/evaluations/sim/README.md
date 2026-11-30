@@ -1,12 +1,20 @@
 # Sim mode (`--mocking sim`)
 
-Sim mode runs each execution scenario against simulated services instead of
-the LLM mock. A sim server fakes vendor APIs behind their real hostnames and
-keeps state. The scenario runs on the build instance, in the environment the
-workflow was built in. The eval instance sends every vendor request of the run
-to the sim server, which answers from the scenario's starting data. Calls to
-AI models are answered by the eval model, as in LLM mode: a model call has no
-service data to simulate.
+Sim mode runs each execution scenario against simulated services where a
+simulation exists, and against the LLM mock for everything else. A sim server
+fakes vendor APIs behind their real hostnames and keeps state. The scenario
+runs on the build instance, in the environment the workflow was built in.
+
+Each request of the run has one of two answers:
+
+- **The sim server**, for a host of a service it has data for in this run. It
+  answers from the scenario's starting data.
+- **The LLM mock**, for any other host: a company's own API, a vendor that is
+  not simulated, a service whose data did not seed, an AI model. It answers
+  as in LLM mode.
+
+No request reaches a real service. A scenario with no request for the sim
+server runs in LLM mode.
 
 The build does not change. Only the execution and the verification change.
 
@@ -54,9 +62,11 @@ can serve many lanes: every scenario run uses its own tenant.
 
 1. **Coverage.** The CLI reads the build instance's node descriptions and the
    sim server's manifests. For each node, it finds the service and the n8n
-   credential type. There is no list of services in the harness. A service
-   that serves a model sub-node is a model provider: the instance answers
-   calls to it itself (see step 6), and it gets no world.
+   credential type. There is no list of services in the harness. A node gets
+   the LLM mock when no service has its host, when the sim server issues no
+   credential that fits it, or when it calls an AI model. A service that one
+   node cannot sign in to is left to the LLM mock for every node, because
+   requests are routed by host.
 2. **World.** An LLM writes each service's starting data from the user's
    request and the scenario only. It does not see the workflow. It creates
    the containers the case names or implies (the sheet a workflow logs to),
@@ -94,18 +104,23 @@ can serve many lanes: every scenario run uses its own tenant.
      production;
    - prepares Data Tables, static data and Remove Duplicates history as in
      mock mode, and zeroes time-based waits;
+   - sets the LLM mock on the run, as in LLM mode. Core asks it before
+     credential auth. It answers a request unless the request goes to a
+     service the sim server answers in this run; a node with no issued
+     credential gets a mock credential, as in LLM mode;
    - sets a request guard on the run. Core asks the guard just before it
      sends a node request, after credential auth and signing. The guard
      sends the request to the sim server with n8n's own HTTP client, so the
-     query, the body and the answer are handled as for the real service;
-   - answers calls to AI models with the eval model, as in LLM mode: the
-     model turns of AI chains and agents, and requests that a node sends to
-     a model provider's API;
-   - refuses a host the sim server does not serve, and reports it.
-7. **Evidence.** Node results come from the instance. Vendor requests come
-   from the sim server's event log, matched to node runs by time. The
-   verifier also gets the starting data and the final state of each
-   service.
+     query, the body and the answer are handled as for the real service. It
+     refuses any other host, so nothing reaches the network;
+   - answers the model turns of AI chains and agents with the eval model,
+     as in LLM mode.
+7. **Evidence.** Node results come from the instance. Requests to the sim
+   server come from its event log, matched to node runs by time. Requests
+   the LLM mock answered come with the node results. The trace names the
+   layer that answered each request, and the verifier is told that either
+   layer can be wrong. It also gets the starting data and the final state of
+   each simulated service.
 8. **Cleanup.** The instance deletes the run's credentials. The CLI deletes
    the tenant, unless you pass `--keep-workflows`.
 
@@ -132,10 +147,19 @@ to write it again.
 
 ## Limits
 
-- A host the sim server does not serve is not covered (made-up hosts, small
-  public APIs).
-- A send-and-wait node, or a Wait node that resumes on a webhook or a form,
-  waits for a person or an event the run does not send.
+- Routing is by host. Two services on one host (Google Drive and Google
+  Calendar) both go to the sim server when one of them has data in the run.
+- A service that has no example world gets one try at seeding. When its data
+  does not seed, the LLM mock answers it. A service with an example world
+  gets three tries, and a failure stops the scenario.
+- The LLM mock does not see the sim server's data, except the starting data
+  it gets as context. An answer of one layer can contradict the other.
+- A scenario runs in LLM mode when it has a node that sends no HTTP request
+  the run can route: a send-and-wait node, a database node, an MCP node,
+  Message an Agent, or an AI chain whose model sub-node the eval cannot stand
+  in for. The same holds for a polling trigger whose service has no data.
+- A Wait node that resumes on a webhook or a form waits for an event the run
+  does not send.
 - The eval model answers model calls with a plausible reply, not with the
   real model's reply. A chain or agent whose model sub-node is not an OpenAI
   one calls its provider directly, which this run does not intercept.
@@ -143,7 +167,6 @@ to write it again.
   endpoint and fails.
 - A redirect from the sim server is answered to the node as it is, and is
   not followed.
-- Non-HTTP protocols (SMTP, IMAP, databases) are not routed yet.
 - A polling trigger needs an event that brings its records (Gmail
   `deliver_message`). The sim server has no such event for Google Sheets
   yet, so the second poll of a Sheets trigger finds nothing.

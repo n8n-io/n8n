@@ -3232,15 +3232,13 @@ const simRunFields = {
 		)
 		.max(100)
 		.optional(),
-	/** Host patterns the sim server serves (`api.slack.com`, `*.myshopify.com`); requests to other hosts are refused. */
+	/**
+	 * Host patterns of the services the sim server answers in this run (`api.slack.com`,
+	 * `*.myshopify.com`). The LLM mock answers a request to any other host, as in mock mode.
+	 */
 	simHosts: z.array(z.string().min(1).max(256)).max(10_000),
 	/** The sim server's tenant that holds this run's data. */
 	simTenant: z.string().min(1).max(64),
-	/**
-	 * Host patterns of AI model providers (`api.openai.com`). The eval model answers a
-	 * request to one of them, as in mock mode: a model call has no service state to simulate.
-	 */
-	modelHosts: z.array(z.string().min(1).max(256)).max(1_000).optional(),
 };
 
 /**

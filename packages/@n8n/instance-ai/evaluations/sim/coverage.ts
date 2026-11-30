@@ -146,10 +146,15 @@ export function buildCatalog(services: SimService[]): SimCatalog {
 	};
 }
 
+/**
+ * What answers a node's requests in a run: nothing (`internal`: the node calls no service),
+ * a simulated service, or the LLM mock (`mocked`), as in mock mode. A `mocked` node that
+ * calls a simulated service names it: the run then leaves that whole service to the mock.
+ */
 export type NodeCoverage =
 	| { kind: 'internal' }
 	| { kind: 'service'; service: SimService; credentialType?: string; authValue?: string }
-	| { kind: 'not-covered'; reason: string };
+	| { kind: 'mocked'; reason: string; service?: SimService };
 
 /** Nodes that call the URL in their parameters. On any other node, a `url` parameter is data. */
 const URL_NODE = /^n8n-nodes-base\.(httpRequest|graphql)(Tool)?$/;
@@ -170,7 +175,7 @@ export function staticHost(node: WorkflowNodeResponse): string | undefined | nul
 	return match[1].replace(/:\d+$/, '').toLowerCase();
 }
 
-/** Which simulated service a node needs, the credential to give it, or why it cannot run. */
+/** Which simulated service a node needs and the credential to give it, or why the LLM mock answers it. */
 export function classifyNode(
 	node: WorkflowNodeResponse,
 	nodeTypes: NodeTypeIndex,
@@ -186,16 +191,17 @@ export function classifyNode(
 	if (host === null) return { kind: 'internal' };
 	if (host !== undefined) {
 		const service = catalog.serviceForHost(host);
-		if (!service) return { kind: 'not-covered', reason: `no simulated service for ${host}` };
+		if (!service) return { kind: 'mocked', reason: `no simulated service for ${host}` };
+		if (service.modelProvider) return { kind: 'mocked', reason: 'the eval answers AI model calls' };
 		if (params.authentication === 'predefinedCredentialType') {
 			const type = typeof params.nodeCredentialType === 'string' ? params.nodeCredentialType : '';
 			if (!catalog.credentialSource(type)) {
-				return { kind: 'not-covered', reason: `the simulation issues no ${type} credential` };
+				return { kind: 'mocked', reason: `the simulation issues no ${type} credential`, service };
 			}
 			return { kind: 'service', service, credentialType: type };
 		}
 		if (params.authentication === 'genericCredentialType') {
-			return { kind: 'not-covered', reason: `generic credential on a call to ${host}` };
+			return { kind: 'mocked', reason: `generic credential on a call to ${host}`, service };
 		}
 		return { kind: 'service', service };
 	}
@@ -218,12 +224,15 @@ export function classifyNode(
 	const pick = best(required) ?? best(byAuthentication);
 	if (!pick) {
 		return {
-			kind: 'not-covered',
+			kind: 'mocked',
 			reason: `the simulation issues none of ${required.map((o) => o.type).join(', ')} (${node.type})`,
 		};
 	}
 	const source = catalog.credentialSource(pick.type);
-	if (!source) return { kind: 'not-covered', reason: `no source for ${pick.type}` };
+	if (!source) return { kind: 'mocked', reason: `no source for ${pick.type}` };
+	if (source.service.modelProvider) {
+		return { kind: 'mocked', reason: 'the eval answers AI model calls' };
+	}
 	const switched = !required.includes(pick);
 	const authValue = switched ? pick.show.authentication?.[0] : undefined;
 	return {

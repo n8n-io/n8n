@@ -160,10 +160,19 @@ const sha = (value: unknown) =>
 
 const safeName = (value: string) => value.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 80);
 
+/** Why a service's data did not get into the tenant; no `service` when the tenant itself failed. */
+interface SeedError {
+	service?: string;
+	message: string;
+}
+
+const errorText = (errors: SeedError[]) =>
+	errors.map((e) => (e.service ? `${e.service}: ${e.message}` : e.message)).join('; ');
+
 interface SeededTenant {
 	tenant: string;
 	refs: Record<string, string>;
-	errors: string[];
+	errors: SeedError[];
 }
 
 /** One tenant holds the run's data for every service; each service is seeded from its own world. */
@@ -179,7 +188,7 @@ async function seed(
 			services.map((s) => s.slug),
 		);
 	} catch (error) {
-		seeded.errors.push(getErrorMessage(error));
+		seeded.errors.push({ message: getErrorMessage(error) });
 		return seeded;
 	}
 	for (const service of services) {
@@ -193,7 +202,7 @@ async function seed(
 				),
 			);
 		} catch (error) {
-			seeded.errors.push(`${service.slug}: ${getErrorMessage(error)}`);
+			seeded.errors.push({ service: service.slug, message: getErrorMessage(error) });
 		}
 	}
 	return seeded;
@@ -205,10 +214,10 @@ async function applyArrivals(
 	services: SimService[],
 	seeded: SeededTenant,
 	arrivals: SimArrival[],
-): Promise<string[]> {
-	const errors = arrivals
+): Promise<SeedError[]> {
+	const errors: SeedError[] = arrivals
 		.filter((a) => !services.some((s) => s.slug === a.service))
-		.map((a) => `arrival ${a.type}: no service ${a.service} in this run`);
+		.map((a) => ({ service: a.service, message: `arrival ${a.type}: not a service of this run` }));
 	for (const service of services) {
 		const events = arrivals
 			.filter((a) => a.service === service.slug)
@@ -221,7 +230,7 @@ async function applyArrivals(
 		await context.admin
 			.applyEvents(seeded.tenant, service.slug, events)
 			.catch((error: unknown) =>
-				errors.push(`${service.slug} arrivals: ${getErrorMessage(error)}`),
+				errors.push({ service: service.slug, message: `arrivals: ${getErrorMessage(error)}` }),
 			);
 	}
 	return errors;
@@ -234,7 +243,8 @@ async function dropTenant(context: SimContext, seeded: SeededTenant) {
 /**
  * Written once per scenario and kept on disk; the same worlds seed every run. With
  * `adopt`, the base plan is revised once per build to the container names it uses
- * where the case leaves them open.
+ * where the case leaves them open. A service that has no example world gets one try:
+ * when its data does not seed, the plan lists it as `unseeded` and the LLM mock answers it.
  */
 async function worldPlanFor(
 	context: SimContext,
@@ -264,10 +274,12 @@ async function worldPlanFor(
 	const cached = await readFile(file, 'utf8').then(parseWorldPlan, () => undefined);
 	if (cached) return cached;
 	let plan: WorldPlan | undefined;
-	let errors: string[] = [];
+	let errors: SeedError[] = [];
+	const unseeded = new Set<string>();
 	for (let attempt = 1; attempt <= 3; attempt++) {
+		const trying = services.filter((s) => !unseeded.has(s.slug));
 		plan = await writeWorldPlan({
-			services,
+			services: trying,
 			credentials,
 			userRequest: caseInfo.userRequest,
 			scenario,
@@ -275,7 +287,7 @@ async function worldPlanFor(
 			...(plan && errors.length > 0
 				? {
 						previousPlan: plan,
-						previousErrors: errors,
+						previousErrors: [errorText(errors)],
 						...(adopt ? { adoptFrom: adopt.resources } : {}),
 					}
 				: adopt
@@ -283,23 +295,44 @@ async function worldPlanFor(
 					: {}),
 		});
 		const worlds = plan.worlds;
-		const check = await seed(context, services, worlds);
+		const check = await seed(context, trying, worlds);
 		const arrivalErrors =
-			check.errors.length === 0 ? await applyArrivals(context, services, check, plan.arrivals) : [];
+			check.errors.length === 0 ? await applyArrivals(context, trying, check, plan.arrivals) : [];
 		await dropTenant(context, check);
 		errors = [
-			...services
+			...trying
 				.filter((s) => !worlds[s.slug])
-				.map((s) => `${s.slug}: no world document, or one that is not a JSON object`),
+				.map((s) => ({
+					service: s.slug,
+					message: 'no world document, or one that is not a JSON object',
+				})),
 			...check.errors,
 			...arrivalErrors,
 		];
+		// Without an example the writer has no format to correct towards: a retry does not help.
+		const hopeless = errors.flatMap((e) => {
+			const service = services.find((s) => s.slug === e.service);
+			return service && !service.example ? [service.slug] : [];
+		});
+		if (hopeless.length > 0) {
+			for (const slug of hopeless) unseeded.add(slug);
+			logger.warn(
+				`    [${scenario.name}] sim: no seeded data for ${[...new Set(hopeless)].join(', ')} (${errorText(errors)}); the LLM mock answers it`,
+			);
+			errors = errors.filter((e) => !e.service || !unseeded.has(e.service));
+		}
 		if (errors.length === 0) break;
 		logger.warn(
-			`    [${scenario.name}] sim world attempt ${String(attempt)} did not seed: ${errors.join('; ')}`,
+			`    [${scenario.name}] sim world attempt ${String(attempt)} did not seed: ${errorText(errors)}`,
 		);
 	}
-	if (!plan || errors.length > 0) throw new Error(`sim world did not seed: ${errors.join('; ')}`);
+	if (!plan || errors.length > 0) throw new Error(`sim world did not seed: ${errorText(errors)}`);
+	plan = {
+		...plan,
+		unseeded: [...unseeded],
+		worlds: Object.fromEntries(Object.entries(plan.worlds).filter(([slug]) => !unseeded.has(slug))),
+		arrivals: plan.arrivals.filter((a) => !unseeded.has(a.service)),
+	};
 	await mkdir(context.options.worldCacheDir, { recursive: true });
 	// Write then rename: another run reading the shared cache never sees half a file.
 	const partial = `${file}.${newToken().slice(0, 8)}.tmp`;
@@ -452,34 +485,38 @@ export async function runScenarioInSim(input: {
 	const coverage = new Map<string, NodeCoverage>(
 		enabled.map((n) => [n.name, classifyNode(n, nodeTypes, context.catalog)]),
 	);
-	const reasons = [...coverage.entries()]
-		.filter(
-			(entry): entry is [string, Extract<NodeCoverage, { kind: 'not-covered' }>] =>
-				entry[1].kind === 'not-covered',
-		)
-		.map(([name, c]) => `${name}: ${c.reason}`);
+	const reasons: string[] = [];
 	if (actions.some((n) => n.parameters?.operation === 'sendAndWait')) {
 		reasons.push('a send-and-wait node waits for a person to answer');
 	}
 	if (triggers.length === 0) reasons.push('the workflow has no trigger node to start from');
 	if (reasons.length > 0) return { kind: 'not-covered', reasons };
 
-	const services = [
+	// A service that one node cannot sign in to is left to the LLM mock for every node:
+	// requests are routed by host, so the two answers would mix.
+	const mocked = [...coverage.entries()].flatMap(([name, c]) =>
+		c.kind === 'mocked' ? [{ name, ...c }] : [],
+	);
+	const leftToMock = new Set(mocked.flatMap((m) => (m.service ? [m.service.slug] : [])));
+	const candidates = [
 		...new Map(
 			[...coverage.values()]
 				.filter((c): c is Extract<NodeCoverage, { kind: 'service' }> => c.kind === 'service')
+				.filter((c) => !leftToMock.has(c.service.slug))
 				.map((c) => [c.service.slug, c.service]),
 		).values(),
 	];
-
-	// A model provider keeps no data a scenario depends on: it gets no world and no state read.
-	const dataServices = services.filter((s) => !s.modelProvider);
+	const nothingSimulated = (why: string): SimScenarioOutcome => ({
+		kind: 'not-covered',
+		reasons: [why, ...mocked.map((m) => `${m.name}: ${m.reason}`)],
+	});
+	if (candidates.length === 0) return nothingSimulated('no node calls a simulated service');
 
 	// The world writer models access for the identities n8n signs in as (a bot is not every member).
 	const credentials = [
 		...new Set(
 			[...coverage.values()].flatMap((c) => {
-				if (c.kind !== 'service' || !c.credentialType || c.service.modelProvider) return [];
+				if (c.kind !== 'service' || !c.credentialType || leftToMock.has(c.service.slug)) return [];
 				const source = context.catalog.credentialSource(c.credentialType);
 				const info = source?.service.credentialInfo.find((i) => i.id === source.request.credential);
 				const who = /\b(bot|app)\b/i.test(info?.doc ?? '') ? '' : '; signs in as the persona';
@@ -500,13 +537,19 @@ export async function runScenarioInSim(input: {
 			: undefined;
 	const casePlan = await worldPlanFor(
 		context,
-		dataServices,
+		candidates,
 		credentials,
 		caseInfo,
 		scenario,
 		logger,
 		runStart,
 	);
+	// The services the sim server answers in this run. The LLM mock answers every other request.
+	let services = candidates.filter((s) => !casePlan.unseeded.includes(s.slug));
+	const simulated = (name: string) => {
+		const c = coverage.get(name);
+		return c?.kind === 'service' && services.includes(c.service);
+	};
 	const caseText = [
 		caseInfo.userRequest,
 		scenario.description,
@@ -514,7 +557,7 @@ export async function runScenarioInSim(input: {
 		scenario.successCriteria,
 	].join('\n');
 	const fields = caseFields(
-		workflow.nodes.filter((n) => coverage.get(n.name)?.kind === 'service'),
+		workflow.nodes.filter((n) => simulated(n.name)),
 		caseText,
 	);
 	let plan = casePlan;
@@ -523,7 +566,7 @@ export async function runScenarioInSim(input: {
 		try {
 			const adopted = await worldPlanFor(
 				context,
-				dataServices,
+				services,
 				credentials,
 				caseInfo,
 				scenario,
@@ -538,28 +581,27 @@ export async function runScenarioInSim(input: {
 				arrivals: adopted.arrivals,
 				notes: adopted.notes,
 			};
+			services = services.filter((s) => !adopted.unseeded.includes(s.slug));
 			adoption = "; worlds adopted the build's open names";
 		} catch (error) {
 			adoption = `; name adoption failed, kept the case's worlds (${getErrorMessage(error)})`;
 		}
 	}
+	if (services.length === 0)
+		return nothingSimulated('no simulated service has data for this scenario');
+	if (pollTrigger && !simulated(pollTrigger)) {
+		return nothingSimulated(`the polling trigger "${pollTrigger}" has no seeded data to poll`);
+	}
 	const worlds = plan.worlds;
-	const binding = await bindingFor(
-		context,
-		dataServices,
-		workflow,
-		plan,
-		caseInfo,
-		scenario,
-		fields,
-	);
+	const binding = await bindingFor(context, services, workflow, plan, caseInfo, scenario, fields);
 	const seeded = await seed(context, services, worlds);
 	try {
-		if (seeded.errors.length > 0)
-			throw new Error(`sim seeding failed: ${seeded.errors.join('; ')}`);
+		if (seeded.errors.length > 0) {
+			throw new Error(`sim seeding failed: ${errorText(seeded.errors)}`);
+		}
 		const sendArrivals = async () => {
 			const errors = await applyArrivals(context, services, seeded, plan.arrivals);
-			if (errors.length > 0) throw new Error(`sim arrivals failed: ${errors.join('; ')}`);
+			if (errors.length > 0) throw new Error(`sim arrivals failed: ${errorText(errors)}`);
 		};
 		const applyFaults = async () => {
 			for (const fault of plan.faults) {
@@ -591,7 +633,7 @@ export async function runScenarioInSim(input: {
 			[];
 		for (const node of nodes) {
 			const c = coverage.get(node.name);
-			if (c?.kind !== 'service' || !c.credentialType) continue;
+			if (c?.kind !== 'service' || !c.credentialType || !simulated(node.name)) continue;
 			let data = issuedByType.get(c.credentialType);
 			if (!data) {
 				const source = context.catalog.credentialSource(c.credentialType);
@@ -608,7 +650,7 @@ export async function runScenarioInSim(input: {
 		if (!pollTrigger) await applyFaults();
 
 		const state: Record<string, unknown> = {};
-		for (const service of dataServices) {
+		for (const service of services) {
 			state[service.slug] = await context.admin
 				.state(seeded.tenant, service.slug)
 				.catch(() => ({}));
@@ -641,11 +683,14 @@ export async function runScenarioInSim(input: {
 			}
 		}
 		const unbound = fields.setup.filter((f) => !applied.has(f.path)).map((f) => f.path);
+		const llmMocked = enabled
+			.filter((n) => coverage.get(n.name)?.kind !== 'internal' && !simulated(n.name))
+			.map((n) => n.name);
 		logger.verbose(
 			`    [${scenario.name}] sim binding: ${JSON.stringify(binding)}\n    sim worlds: ${JSON.stringify(worlds)}`,
 		);
 		logger.info(
-			`    [${scenario.name}] sim: ${services.map((s) => s.slug).join(', ')}; ${String(applied.size)}/${String(binding.bindings.length - ignored.length)} bindings${unresolved.length > 0 ? ` (unresolved: ${unresolved.join('; ')}; refs: ${Object.keys(seeded.refs).slice(0, 12).join(', ')})` : ''}${unbound.length > 0 ? `; unbound setup fields: ${unbound.join(', ')}` : ''}${ignored.length > 0 ? `; ignored bindings outside setup fields: ${ignored.join(', ')}` : ''}${adoption}`,
+			`    [${scenario.name}] sim: ${services.map((s) => s.slug).join(', ')}${llmMocked.length > 0 ? `; LLM mock: ${llmMocked.join(', ')}` : ''}; ${String(applied.size)}/${String(binding.bindings.length - ignored.length)} bindings${unresolved.length > 0 ? ` (unresolved: ${unresolved.join('; ')}; refs: ${Object.keys(seeded.refs).slice(0, 12).join(', ')})` : ''}${unbound.length > 0 ? `; unbound setup fields: ${unbound.join(', ')}` : ''}${ignored.length > 0 ? `; ignored bindings outside setup fields: ${ignored.join(', ')}` : ''}${adoption}`,
 		);
 		const substitutions = plan.idSubstitutions
 			.map((s) => ({ from: s.text, to: resolveRef(s.ref, undefined, seeded.refs, state) }))
@@ -672,9 +717,8 @@ export async function runScenarioInSim(input: {
 				.map((n) => [n.name, n.parameters ?? {}]),
 		);
 
-		const hostsOf = (list: SimService[]) => [...new Set(list.flatMap((service) => service.hosts))];
-		const simHosts = hostsOf(context.services.filter((s) => !s.modelProvider));
-		const modelHosts = hostsOf(context.services.filter((s) => s.modelProvider));
+		// Only the seeded services: the LLM mock answers a request to any other host.
+		const simHosts = [...new Set(services.flatMap((service) => service.hosts))];
 
 		let trigger: TriggerInput;
 		let pollState: Record<string, unknown> | undefined;
@@ -685,7 +729,6 @@ export async function runScenarioInSim(input: {
 				credentials: runCredentials,
 				simHosts,
 				simTenant: seeded.tenant,
-				modelHosts,
 			});
 			if (firstPoll.error) throw new Error(`sim first poll failed: ${firstPoll.error}`);
 			await sendArrivals();
@@ -713,7 +756,6 @@ export async function runScenarioInSim(input: {
 				credentials: runCredentials,
 				simHosts,
 				simTenant: seeded.tenant,
-				modelHosts,
 				scenarioHints: dataSetup.slice(0, 10_000),
 				dataContext: JSON.stringify(worlds).slice(0, 20_000),
 				...(input.seededDataTableIds?.length
@@ -731,8 +773,14 @@ export async function runScenarioInSim(input: {
 		const log = await context.admin.events(seeded.tenant);
 		const events: ServiceEvent[] = log.map((e) => ({ ...e, service: e.service ?? '' }));
 		const finalState: Record<string, unknown> = {};
-		for (const service of dataServices) {
-			finalState[service.slug] = await context.admin.state(seeded.tenant, service.slug);
+		for (const service of services) {
+			finalState[service.slug] = await context.admin
+				.state(seeded.tenant, service.slug)
+				.catch((error: unknown) => {
+					// The sim server caps an answer's size. The requests still show what the run wrote.
+					if (!getErrorMessage(error).includes('response_too_large')) throw error;
+					return { note: 'This state is too large to read. Use the requests in the trace.' };
+				});
 		}
 		const typesByName = Object.fromEntries(nodes.map((n) => [n.name, n.type]));
 		const unattributed = attachSimEvents(result.nodeResults, typesByName, events);
@@ -762,7 +810,7 @@ export async function runScenarioInSim(input: {
 				},
 			},
 			report: {
-				services: dataServices.map((s) => s.slug),
+				services: services.map((s) => s.slug),
 				worldNotes: plan.notes,
 				startingWorlds: worlds,
 				arrivals: plan.arrivals,

@@ -71,4 +71,38 @@ describe('sim execution', () => {
 
 		expect(runScenarioInSim).toHaveBeenCalledTimes(2);
 	});
+
+	it('runs the scenario with the LLM mock alone when the sim server has nothing to answer', async () => {
+		vi.mocked(runScenarioInSim).mockReset();
+		vi.mocked(runScenarioInSim).mockResolvedValue({
+			kind: 'not-covered',
+			reasons: ['no node calls a simulated service'],
+		});
+		const client = mock<N8nClient>();
+		client.executeWithLlmMock.mockResolvedValue(ran(['Billing API returned 500']).evalResult);
+
+		await executeScenario(
+			client,
+			'wf-1',
+			scenario,
+			[{ id: 'wf-1', name: 'wf', nodes: [], connections: {}, active: false, versionId: 'v1' }],
+			silentLogger,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{
+				options: { adminUrl: 'http://sim', adminToken: 't', worldCacheDir: '/tmp' },
+				caseInfo: { userRequest: 'forward orders' },
+			},
+		).catch(() => {});
+
+		expect(client.executeWithLlmMock).toHaveBeenCalledTimes(1);
+		expect(client.executeWithLlmMock.mock.calls[0].slice(0, 2)).toEqual([
+			'wf-1',
+			'one order arrives',
+		]);
+	});
 });

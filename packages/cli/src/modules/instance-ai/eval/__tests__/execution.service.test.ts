@@ -2,15 +2,10 @@ import type { NodeTypesProxy, PostHogClient } from '@n8n/backend-services';
 import type { Mock } from 'vitest';
 import type { AgentJsonConfig, InstanceAiEvalSimExecutionRequest } from '@n8n/api-types';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
-import type {
-	ExecutionsConfig,
-	GlobalConfig,
-	InstanceAiConfig,
-	SsrfProtectionConfig,
-} from '@n8n/config';
+import type { ExecutionsConfig, InstanceAiConfig, SsrfProtectionConfig } from '@n8n/config';
 import type { ProcessedDataRepository, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
-import type { BinaryDataService, NodeRequestGuard } from 'n8n-core';
+import type { BinaryDataService, EvalLlmMockHandler, NodeRequestGuard } from 'n8n-core';
 import type {
 	IConnections,
 	INode,
@@ -314,7 +309,6 @@ describe('EvalExecutionService', () => {
 			instanceAiConfig,
 			moduleRegistry,
 			credentialsService,
-			mock<GlobalConfig>({ port: 5678 }),
 			ssrfProtectionConfig,
 		);
 		// Reset to safe default — tests that flip queue mode reassign in-test.
@@ -2898,6 +2892,10 @@ describe('EvalExecutionService', () => {
 				extra('Ask Agent', 'n8n-nodes-base.messageAnAgent'),
 			);
 			workflowFinderService.findWorkflowForUser.mockResolvedValue(stored as never);
+			// A node the mock answers whole: it sends no HTTP request to route.
+			identifyNodesForRunMockMock.mockReturnValue([
+				{ name: 'Query Orders', type: 'n8n-nodes-base.postgres' } as INode,
+			]);
 			// A chain whose model sub-node the wire server cannot stand in for.
 			partitionAiRootsMock.mockReturnValue({
 				unpinNodes: [],
@@ -2918,6 +2916,7 @@ describe('EvalExecutionService', () => {
 			expect(result.hints.warnings).toEqual([
 				expect.stringMatching(/^SIM NOT COVERED: .*"MCP"/),
 				expect.stringMatching(/^SIM NOT COVERED: .*"Ask Agent"/),
+				expect.stringMatching(/^SIM NOT COVERED: .*"Query Orders".*sends no request/),
 				expect.stringMatching(/^SIM NOT COVERED: AI node "Chain".*"Model"/),
 			]);
 			expect(dataTableService.findDataTablesByIds).not.toHaveBeenCalled();
@@ -2931,6 +2930,31 @@ describe('EvalExecutionService', () => {
 
 			expect(result.success).toBe(false);
 			expect(credentialsService.delete).toHaveBeenCalledWith(expect.anything(), 'cred-1');
+		});
+
+		it('gives a request to the LLM mock unless the sim server answers its host', async () => {
+			const mocked = { statusCode: 200, headers: {}, body: { id: 'inv_1' } };
+			const llmMock = vi.fn().mockResolvedValue(mocked);
+			createLlmMockHandlerMock.mockReturnValue(llmMock);
+			let handler: EvalLlmMockHandler | undefined;
+			workflowRunner.run.mockImplementation(async (data) => {
+				const ad = makeMockedAdditionalData() as { evalLlmMockHandler?: EvalLlmMockHandler };
+				await data.configureAdditionalData?.(ad as never);
+				handler = ad.evalLlmMockHandler;
+				return DB_EXECUTION_ID;
+			});
+
+			await service.executeWithSim('wf-1', makeUser(), simRequest());
+			const node = { name: 'HTTP Request', type: 'n8n-nodes-base.httpRequest' } as INode;
+
+			// No answer: core goes on to credential auth, and then to the request guard.
+			expect(
+				await handler?.({ url: 'https://slack.com/api/chat.postMessage' }, node),
+			).toBeUndefined();
+			expect(llmMock).not.toHaveBeenCalled();
+			expect(await handler?.({ url: 'https://billing.acme.example/v1/invoices' }, node)).toBe(
+				mocked,
+			);
 		});
 
 		it('reports a host the sim server does not serve when the run then fails', async () => {
@@ -2991,7 +3015,6 @@ describe('EvalExecutionService', () => {
 			expect(runArg.pinData.Webhook).toEqual([{ json: { body: { email: 'ada@example.com' } } }]);
 			expect(configured.nodeRequestGuard).toEqual(expect.any(Function));
 			expect(configured.credentialsHelper).toBeInstanceOf(EvalMockedCredentialsHelper);
-			expect(configured.evalLlmMockHandler).toBeUndefined();
 			expect(credentialsService.delete).toHaveBeenCalledWith(expect.anything(), 'cred-1');
 		});
 
@@ -3033,18 +3056,13 @@ describe('EvalExecutionService', () => {
 
 			expect(result.errors).toEqual([]);
 			expect(mockWireServerStart).toHaveBeenCalledTimes(1);
-			// The model sub-node has no issued credential: it runs with a stored placeholder.
-			expect(credentialsService.createUnmanagedCredential).toHaveBeenCalledWith(
-				expect.objectContaining({ type: 'openAiApi', data: { apiKey: 'eval-sim' } }),
-				expect.anything(),
-			);
+			// The model sub-node gets a mock credential at run time, as in mock mode: none is stored for it.
 			const runArg = workflowRunner.run.mock.calls[0][0] as unknown as {
 				workflowData: IWorkflowBase;
 			};
-			const model = runArg.workflowData.nodes.find((n) => n.name === 'Model');
-			expect(model?.credentials).toEqual({
-				openAiApi: { id: 'cred-1', name: '[eval-sim] openAiApi' },
-			});
+			expect(
+				runArg.workflowData.nodes.find((n) => n.name === 'Model')?.credentials,
+			).toBeUndefined();
 			expect(mockWireServerStop).toHaveBeenCalledTimes(1);
 		});
 	});

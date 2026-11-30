@@ -2,13 +2,8 @@ import { OutboundHttp } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
-import type {
-	EvalLlmMockHandler,
-	EvalMockHttpResponse,
-	GuardedRequest,
-	NodeRequestGuard,
-} from 'n8n-core';
-import type { IDataObject } from 'n8n-workflow';
+import type { EvalMockHttpResponse, GuardedRequest, NodeRequestGuard } from 'n8n-core';
+import type { IDataObject, IHttpRequestOptions } from 'n8n-workflow';
 
 /**
  * Whether the sim server serves `host`. Patterns come from its manifests: exact hosts,
@@ -28,7 +23,6 @@ export function isSimHost(host: string, patterns: readonly string[]): boolean {
 	});
 }
 
-const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:\/\//i;
 
 /** Where the node sent the request: the URL it wrote, before the query parameters are added. */
@@ -106,42 +100,39 @@ interface SimRequestGuardOptions {
 	simUrl: string;
 	/** The sim server's tenant that holds this run's data. */
 	tenant: string;
-	/** Host patterns the sim server serves. */
+	/** Host patterns of the services the sim server answers in this run. */
 	simHosts: readonly string[];
-	/** Loopback ports the run may reach directly: the instance's own. */
-	loopbackPorts: readonly number[];
-	/**
-	 * Host patterns of AI model providers, the loopback ports that stand in for one (the run's
-	 * wire server), and what answers a request to them.
-	 */
-	modelHosts?: readonly string[];
-	modelPorts?: ReadonlySet<number>;
-	answerModelCall?: EvalLlmMockHandler;
-	/** Receives each host the run called that the sim server does not serve. */
+	/** Receives each host that reached the guard and that the sim server does not answer. */
 	refusedHosts: Set<string>;
+}
+
+/**
+ * Whether a request, as a node hands it to a request helper, goes to a service the sim
+ * server answers in this run. A request with no absolute URL does not.
+ */
+export function isSimRequest(
+	requestOptions: IHttpRequestOptions,
+	simHosts: readonly string[],
+): boolean {
+	try {
+		return isSimHost(targetOf({ library: 'axios', options: requestOptions }).hostname, simHosts);
+	} catch {
+		return false;
+	}
 }
 
 /**
  * The request guard of one simulated-services eval run. Core asks it just before it sends a
  * request of the run, after credential auth and signing, so the request is the one production
- * sends. A request to a host the sim server serves goes to the sim server with its real
- * `Host`, and the answer comes back to the node. A request to an AI model provider goes to
- * the run's model answerer. The instance's own port on loopback is left to the network. Any
- * other host is refused and recorded: the run cannot simulate it.
+ * sends. A request to a host the sim server answers goes to the sim server with its real
+ * `Host`, and the answer comes back to the node. The run's LLM mock answers every other
+ * request before it gets here, so a request to another host is refused and recorded: it
+ * must never reach the network.
  */
 export function createSimRequestGuard(options: SimRequestGuardOptions): NodeRequestGuard {
 	const simOrigin = new URL(options.simUrl).origin;
-	return async (requestOptions, node, sent) => {
+	return async (_requestOptions, _node, sent) => {
 		const url = targetOf(sent);
-		const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
-		const loopback = LOOPBACK.has(url.hostname);
-		if (loopback && options.loopbackPorts.includes(port)) return undefined;
-		const callsModel =
-			isSimHost(url.hostname, options.modelHosts ?? []) ||
-			(loopback && options.modelPorts?.has(port));
-		if (options.answerModelCall && callsModel) {
-			return await options.answerModelCall(requestOptions, node);
-		}
 		if (!isSimHost(url.hostname, options.simHosts)) {
 			options.refusedHosts.add(url.host);
 			throw new OperationalError(

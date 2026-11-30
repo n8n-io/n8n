@@ -115,7 +115,7 @@ describe('classifyNode', () => {
 				catalog,
 			);
 		expect(respond({})).toEqual({ kind: 'internal' });
-		expect(respond({ respondWith: 'jwt' })).toMatchObject({ kind: 'not-covered' });
+		expect(respond({ respondWith: 'jwt' })).toMatchObject({ kind: 'mocked' });
 	});
 
 	it('treats a node without credentials as internal', () => {
@@ -124,15 +124,15 @@ describe('classifyNode', () => {
 		});
 	});
 
-	it('reports a vendor node no simulated service issues credentials for', () => {
+	it('leaves a vendor node to the LLM mock when no simulated service issues its credentials', () => {
 		expect(
 			classifyNode({ name: 'GH', type: 'n8n-nodes-base.github' }, nodeTypes, catalog),
 		).toMatchObject({
-			kind: 'not-covered',
+			kind: 'mocked',
 		});
 	});
 
-	it('routes an HTTP Request by host, wildcards included, and refuses unknown hosts', () => {
+	it('routes an HTTP Request by host, wildcards included, and leaves unknown hosts to the LLM mock', () => {
 		const http = (url: string) => ({
 			name: 'HTTP',
 			type: 'n8n-nodes-base.httpRequest',
@@ -148,9 +148,26 @@ describe('classifyNode', () => {
 		).toMatchObject({
 			kind: 'service',
 		});
-		expect(classifyNode(http('https://api.example.com/x'), nodeTypes, catalog)).toMatchObject({
-			kind: 'not-covered',
+		expect(classifyNode(http('https://api.example.com/x'), nodeTypes, catalog)).toEqual({
+			kind: 'mocked',
+			reason: 'no simulated service for api.example.com',
 		});
+	});
+
+	it('names the service of a call it cannot sign in to, so the run leaves that service to the mock', () => {
+		const coverage = classifyNode(
+			{
+				name: 'HTTP',
+				type: 'n8n-nodes-base.httpRequest',
+				parameters: {
+					url: 'https://hooks.slack.com/services/x',
+					authentication: 'genericCredentialType',
+				},
+			},
+			nodeTypes,
+			catalog,
+		);
+		expect(coverage).toMatchObject({ kind: 'mocked', service: { slug: 'slack' } });
 	});
 
 	it('routes a GraphQL node by its static endpoint host', () => {

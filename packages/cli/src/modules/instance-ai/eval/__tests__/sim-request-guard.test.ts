@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { IHttpRequestOptions, INode, IRequestOptions } from 'n8n-workflow';
 import FormData from 'form-data';
 
-import { createSimRequestGuard, isSimHost } from '../sim-request-guard';
+import { createSimRequestGuard, isSimHost, isSimRequest } from '../sim-request-guard';
 
 const node = { name: 'Slack', type: 'n8n-nodes-base.slack' } as INode;
 
@@ -53,17 +53,12 @@ describe('createSimRequestGuard', () => {
 		await new Promise((resolve) => server.close(resolve));
 	});
 
-	const answerModelCall = vi.fn();
 	const newGuard = () => {
 		const refusedHosts = new Set<string>();
 		const guard = createSimRequestGuard({
 			simUrl,
 			tenant: 'ev-1',
-			simHosts: ['slack.com', 'sheets.googleapis.com', 'api.openai.com'],
-			loopbackPorts: [5678],
-			modelHosts: ['api.openai.com'],
-			modelPorts: new Set([4141]),
-			answerModelCall,
+			simHosts: ['slack.com', 'sheets.googleapis.com'],
 			refusedHosts,
 		});
 		// The node's request, as core hands it to the guard for each request helper.
@@ -195,30 +190,23 @@ describe('createSimRequestGuard', () => {
 		expect(seen).toHaveLength(0);
 	});
 
-	it('hands a request to an AI model provider to the model answerer', async () => {
-		const reply = { statusCode: 200, headers: {}, body: { output: [] } };
-		answerModelCall.mockResolvedValue(reply);
-		const request = { method: 'POST' as const, url: 'https://api.openai.com/v1/responses' };
-
-		expect(await newGuard().guard(request)).toBe(reply);
-
-		expect(answerModelCall).toHaveBeenCalledWith(request, node);
-		expect(seen).toHaveLength(0);
-	});
-
-	it('hands a request to the loopback port that stands in for a model provider to the model answerer', async () => {
-		const reply = { statusCode: 200, headers: {}, body: { output: [] } };
-		answerModelCall.mockResolvedValue(reply);
-
-		expect(await newGuard().guard({ url: 'http://127.0.0.1:4141/v1/responses' })).toBe(reply);
-		expect(seen).toHaveLength(0);
-	});
-
-	it("leaves the instance's own port on loopback to the network", async () => {
+	it('refuses loopback too: the LLM mock answers a request before it reaches the guard', async () => {
 		const { guard } = newGuard();
 
-		expect(await guard({ url: 'http://127.0.0.1:5678/webhook/x' })).toBeUndefined();
-		await expect(guard({ url: 'http://127.0.0.1:9999/x' })).rejects.toThrow('do not serve');
+		await expect(guard({ url: 'http://127.0.0.1:5678/webhook/x' })).rejects.toThrow('do not serve');
 		expect(seen).toHaveLength(0);
+	});
+});
+
+describe('isSimRequest', () => {
+	it('matches the host of a request, with or without a base URL', () => {
+		const simHosts = ['slack.com', '*.myshopify.com'];
+
+		expect(isSimRequest({ url: 'https://slack.com/api/auth.test' }, simHosts)).toBe(true);
+		expect(isSimRequest({ baseURL: 'https://acme.myshopify.com', url: '/admin' }, simHosts)).toBe(
+			true,
+		);
+		expect(isSimRequest({ url: 'https://billing.acme.example/v1' }, simHosts)).toBe(false);
+		expect(isSimRequest({ url: '/relative/only' }, simHosts)).toBe(false);
 	});
 });

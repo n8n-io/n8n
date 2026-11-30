@@ -12,12 +12,7 @@ import {
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { ensureHostsBypassProxy } from '@n8n/backend-network/proxy';
 import { NodeTypesProxy, PostHogClient } from '@n8n/backend-services';
-import {
-	ExecutionsConfig,
-	GlobalConfig,
-	InstanceAiConfig,
-	SsrfProtectionConfig,
-} from '@n8n/config';
+import { ExecutionsConfig, InstanceAiConfig, SsrfProtectionConfig } from '@n8n/config';
 import { ProcessedDataRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
@@ -78,10 +73,7 @@ import { pruneConfigForEval } from '@/modules/agents/evaluation/evaluation-confi
 import { skipTimeBasedWaits } from '../skip-time-based-waits';
 import { resolveCanonicalMcpCatalogs } from './agent-execution.service';
 import { createLlmCompletionMockHandler } from './llm-completion-mock';
-import {
-	EVAL_PROVIDER_URL_FIELD,
-	EvalMockedCredentialsHelper,
-} from './eval-mocked-credentials-helper';
+import { EvalMockedCredentialsHelper } from './eval-mocked-credentials-helper';
 import { normalizeFormTriggerContent } from './form-trigger-content';
 import { createMcpMockFetch } from './mcp-mock-fetch';
 import { createWebSearchMock } from './web-search-mock';
@@ -102,7 +94,7 @@ import {
 	resolveDataTableNodeId,
 } from './data-table-rows';
 import { generatePinData } from './pin-data-generator';
-import { createSimRequestGuard } from './sim-request-guard';
+import { createSimRequestGuard, isSimRequest } from './sim-request-guard';
 import {
 	buildVendorLlmRouting,
 	detectBinaryDependencies,
@@ -120,20 +112,12 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-/** What one simulated-services run works with: its request guard, and its stored credentials. */
+/** What one simulated-services run works with. */
 interface SimRun {
-	/** The run's guard; `answerModelCall` answers its requests to AI model providers. */
-	createGuard(answerModelCall?: EvalLlmMockHandler): NodeRequestGuard;
-	/** Hosts the run called that the sim server does not serve. */
+	/** Sends a request to the sim server; refuses a host the sim server does not answer. */
+	guard: NodeRequestGuard;
+	/** Hosts that reached the guard and that the sim server does not answer. */
 	refusedHosts: Set<string>;
-	/** Loopback ports that stand in for an AI model provider: the run's wire server. */
-	modelPorts: Set<number>;
-	/** Stores a credential for the run only, and gives it to a node. */
-	attachCredential(issued: {
-		nodeName: string;
-		type: string;
-		data: Record<string, unknown>;
-	}): Promise<void>;
 }
 
 /** What a run started, and must stop when it ends. */
@@ -215,7 +199,6 @@ export class EvalExecutionService {
 		private readonly instanceAiConfig: InstanceAiConfig,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly credentialsService: CredentialsService,
-		private readonly globalConfig: GlobalConfig,
 		private readonly ssrfProtectionConfig: SsrfProtectionConfig,
 	) {}
 
@@ -393,7 +376,7 @@ export class EvalExecutionService {
 					throw new OperationalError(`the workflow has no node "${options.startNodeName}"`);
 				}
 				try {
-					await this.pollStartNode(workflow, workflowEntity, startNode, user, sim.createGuard());
+					await this.pollStartNode(workflow, workflowEntity, startNode, user, sim.guard);
 				} catch (error) {
 					// The node's own poll failed: the built workflow answers for it, like a failed run.
 					if (error instanceof SimPollError) return { pollState: {}, error: error.message };
@@ -461,7 +444,7 @@ export class EvalExecutionService {
 			// One stored credential per issued credential, in the workflow's project: the
 			// run resolves, refreshes and permission-checks it like any other.
 			const idsByIssued = new Map<string, string>();
-			const attachCredential: SimRun['attachCredential'] = async (issued) => {
+			for (const issued of options.credentials ?? []) {
 				const key = JSON.stringify([issued.type, issued.data]);
 				let id = idsByIssued.get(key);
 				if (!id) {
@@ -485,27 +468,15 @@ export class EvalExecutionService {
 						[issued.type]: { id, name: `[eval-sim] ${issued.type}` },
 					};
 				}
-			};
-			for (const issued of options.credentials ?? []) await attachCredential(issued);
+			}
 			const refusedHosts = new Set<string>();
-			const modelPorts = new Set<number>();
-			const createGuard: SimRun['createGuard'] = (answerModelCall) =>
-				createSimRequestGuard({
-					simUrl,
-					tenant: options.simTenant,
-					simHosts: options.simHosts,
-					loopbackPorts: [this.globalConfig.port],
-					modelHosts: options.modelHosts,
-					modelPorts,
-					answerModelCall,
-					refusedHosts,
-				});
-			return await run(workflowEntity, {
-				createGuard,
+			const guard = createSimRequestGuard({
+				simUrl,
+				tenant: options.simTenant,
+				simHosts: options.simHosts,
 				refusedHosts,
-				modelPorts,
-				attachCredential,
 			});
+			return await run(workflowEntity, { guard, refusedHosts });
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			return failed(
@@ -840,6 +811,9 @@ export class EvalExecutionService {
 				.map(
 					(node) => `node "${node.name}" (${node.type}) connects outside the run's request guard`,
 				),
+			...identifyNodesForRunMock(workflowEntity).map(
+				(node) => `node "${node.name}" (${node.type}) sends no request the run can route`,
+			),
 			// The eval model stands in for a chain's model only through a sub-node it can route.
 			...partitionAiRoots(workflowEntity, []).autoPinned.map(
 				(entry) =>
@@ -869,32 +843,29 @@ export class EvalExecutionService {
 		// simRefusal already checked that the caller's node starts the workflow.
 		const startNode = workflow.nodes[options.startNodeName];
 
-		// The sim server answers the services. The model turns of AI chains and agents are
-		// answered as in mock mode, by the eval model behind the wire server.
+		// The sim server answers the services it has. Everything else is answered as in mock
+		// mode: the model turns of AI chains and agents by the eval model behind the wire
+		// server, and every other request by the LLM mock.
 		const aiRoots = partitionAiRoots(workflowEntity, []).unpinNodes;
 		const vendorLlmRouting =
 			aiRoots.length > 0 && (await this.isInterceptionEnabled(user))
 				? buildVendorLlmRouting(workflowEntity, aiRoots)
 				: undefined;
 
-		// A node that calls a model provider's API itself (not through a chain) is answered as
-		// in mock mode too.
 		const mockOptions = {
 			scenarioHints: options.scenarioHints,
 			globalContext: hints.globalContext,
 			nodeHints: hints.nodeHints,
 		};
 		const mockAbort = new AbortController();
-		const guard = sim.createGuard(
-			this.createInterceptingHandler(
-				createLlmMockHandler({
-					...mockOptions,
-					pinnedOutputs: summarizePinnedOutputs(hints.bypassPinData),
-					signal: mockAbort.signal,
-				}),
-				nodeResults,
-				timings,
-			),
+		const mockHandler = this.createInterceptingHandler(
+			createLlmMockHandler({
+				...mockOptions,
+				pinnedOutputs: summarizePinnedOutputs(hints.bypassPinData),
+				signal: mockAbort.signal,
+			}),
+			nodeResults,
+			timings,
 		);
 
 		const prepare = async (resources: RunResources): Promise<IWorkflowExecutionDataProcess> => {
@@ -907,28 +878,19 @@ export class EvalExecutionService {
 					nodeResults,
 					vendorLlmRouting.rootToSubNode,
 				);
-				// The run points every model credential at the wire server, so a node that calls
-				// the provider itself sends its request there.
-				sim.modelPorts.add(Number(new URL(serverUrl).port));
-				// A model sub-node needs a stored credential to run.
-				for (const subNodeName of vendorLlmRouting.subNodeToRoot.keys()) {
-					const subNode = workflowEntity.nodes.find((node) => node.name === subNodeName);
-					const type = subNode && this.wireServerCredentialType(subNode);
-					if (type) {
-						await sim.attachCredential({
-							nodeName: subNodeName,
-							type,
-							data: { apiKey: 'eval-sim' },
-						});
-					}
-				}
 			}
 
 			let startItems: INodeExecutionData[];
 			if (options.pollState) {
 				const startTime = Date.now();
 				try {
-					startItems = await this.pollStartNode(workflow, workflowEntity, startNode, user, guard);
+					startItems = await this.pollStartNode(
+						workflow,
+						workflowEntity,
+						startNode,
+						user,
+						sim.guard,
+					);
 				} finally {
 					// The poll's vendor requests happen before the run: its window belongs to the trigger.
 					this.markNodeAsPinned(startNode.name, nodeResults);
@@ -967,7 +929,13 @@ export class EvalExecutionService {
 						vendorLlmRouting?.subNodeToRoot,
 					);
 					additionalData.credentialsHelper = resources.credentialsHelper;
-					additionalData.nodeRequestGuard = guard;
+					// Asked before credential auth, as in mock mode. A request to a service the sim
+					// server answers passes on, gets its credential, and then reaches the guard.
+					additionalData.evalLlmMockHandler = async (requestOptions, node) =>
+						isSimRequest(requestOptions, options.simHosts)
+							? undefined
+							: await mockHandler(requestOptions, node);
+					additionalData.nodeRequestGuard = sim.guard;
 				},
 			};
 		};
@@ -981,7 +949,8 @@ export class EvalExecutionService {
 			budget,
 			prepare,
 			() => {
-				// What the run could not simulate: the verifier must not charge it to the workflow.
+				// A request that got past the LLM mock and was not for the sim server: the run
+				// did not measure the workflow.
 				for (const host of sim.refusedHosts) {
 					hints.warnings.push(`SIM NOT COVERED: ${host} is not served by the simulated services`);
 				}
@@ -1114,14 +1083,6 @@ export class EvalExecutionService {
 		}
 	}
 
-	/** The credential type of a model sub-node that the wire server can stand in for. */
-	private wireServerCredentialType(node: INode): string | undefined {
-		const { credentials } = this.nodeTypes.getByNameAndVersion(
-			node.type,
-			node.typeVersion,
-		).description;
-		return credentials?.find((credential) => credential.name in EVAL_PROVIDER_URL_FIELD)?.name;
-	}
 	// ── Phase 2: Mock execution ────────────────────────────────────────────
 
 	private async execute(

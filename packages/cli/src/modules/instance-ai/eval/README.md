@@ -113,9 +113,9 @@ Production sessions continue to use live model catalogs.
 ## Simulated services — `execute-with-sim`
 
 `POST /eval/execute-with-sim/:workflowId` runs a workflow against a sim server
-instead of the LLM mock (the eval CLI's `--mocking sim`). The run is a normal
-execution of the stored workflow, with the caller's node parameters, on this
-instance:
+for the services it has, and against the LLM mock for every other request (the
+eval CLI's `--mocking sim`). The run is a normal execution of the stored
+workflow, with the caller's node parameters, on this instance:
 
 - The sim server issues the credentials. The run stores them in the workflow's
   project and deletes them afterwards, so credential ids, OAuth2 refresh and
@@ -126,18 +126,22 @@ instance:
   to the sim server's HTTP listener (`N8N_INSTANCE_AI_EVAL_SIM_URL`), with the
   real host in the `Host` header and the run's tenant in `x-gym-tenant`. It
   uses n8n's own HTTP client with the options the node used, so only the
-  address differs from the request that production sends. It
-  leaves loopback traffic to this instance alone, and refuses any other host.
-  The result reports a refused host as `SIM NOT COVERED`. A sub-workflow of
-  the run keeps the guard.
-- Calls to AI models are answered as in mock mode. For a chain or an agent,
-  the model sub-node gets a stored placeholder credential that points at the
-  wire server. A request that a node sends to a model provider's API (the
-  caller's `modelHosts`) goes from the guard to the HTTP mock.
-- MCP nodes and Message an Agent open their own connections, which the guard never
-  sees. A chain or an agent whose model sub-node the wire server cannot stand in
-  for cannot run either. A workflow with one is refused before the run, as
-  `SIM NOT COVERED`.
+  address differs from the request that production sends. It refuses any
+  other host, and the result reports that host as `SIM NOT COVERED`. A
+  sub-workflow of the run keeps the guard.
+- The run also has the LLM mock (`evalLlmMockHandler`), as in mock mode. Core
+  asks it before credential auth. It answers every request except one for a
+  host in the caller's `simHosts`: that request goes on to credential auth and
+  to the guard. So a request to a host no simulation exists for, and a request
+  to an AI model, get the same answer as in mock mode. A node with no issued
+  credential gets a mock credential.
+- The model turns of a chain or an agent are answered through the wire server,
+  as in mock mode.
+- Some nodes send no HTTP request the run can route: MCP nodes and Message an
+  Agent open their own connections, and mock mode answers database and
+  send-and-wait nodes whole. A chain or an agent whose model sub-node the wire
+  server cannot stand in for cannot run either. A workflow with one is refused
+  before the run, as `SIM NOT COVERED`, and the caller runs it in mock mode.
 - Data Tables, static data, Remove Duplicates history and time-based waits are
   prepared as in mock mode.
 - A polling trigger polls as a published workflow does (`trigger` mode).
