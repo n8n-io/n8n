@@ -3,7 +3,7 @@ import type { LeasesConfig } from '@n8n/config';
 import type {
 	ClaimableFilter,
 	ClaimableLease,
-	HeldLeaseRow,
+	HeldLeaseToken,
 	LeaseKindRepository,
 	LeaseRepository,
 	LeaseSessionRepository,
@@ -95,9 +95,9 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private async checkHeldLeases(sessionId: string): Promise<void> {
 		const { kind, clock, leases, logger } = this.deps;
 		const readStartedMs = clock.monotonicMs();
-		let rows: HeldLeaseRow[];
+		let rows: HeldLeaseToken[];
 		try {
-			rows = await leases.findHeldBySession(kind, sessionId, {});
+			rows = await leases.fetchHeldKeysAndTokens(kind, sessionId, {});
 		} catch (error) {
 			// A failed read aborts nothing; the next renewal checks again.
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
