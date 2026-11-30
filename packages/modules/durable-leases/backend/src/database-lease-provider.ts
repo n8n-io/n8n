@@ -11,6 +11,7 @@ import { InvalidLeaseKindOptionsError } from '@n8n/leases';
 import type { Lease, LeaseKindOptions, LeaseProvider, LeaseSource, LeaseStatus } from '@n8n/leases';
 
 import type { LeaseTransaction } from './durable-lease.service';
+import { chooseFenceBound } from './fence-bound';
 import { LeaseClaimer } from './lease-claimer';
 import { LeaseSessionManager, type SessionClock } from './lease-session-manager';
 import { assertLeaseTimings } from './lease-timings';
@@ -43,6 +44,8 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 
 	private stopping: Promise<void> | undefined;
 
+	private serverVersion: Promise<number | undefined> | undefined;
+
 	constructor(private readonly deps: DatabaseLeaseProviderDeps) {}
 
 	async registerHolder(kind: string, options: LeaseKindOptions, hold: Holder): Promise<void> {
@@ -62,6 +65,14 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		} catch (error) {
 			throw new InvalidLeaseKindOptionsError(kind, 'leaseSeconds', leaseSeconds, { cause: error });
 		}
+
+		const serverVersion = await (this.serverVersion ??= this.deps.leases.readPostgresServerVersion(
+			{},
+		));
+		const fenceBound = chooseFenceBound(serverVersion, {
+			leaseSeconds,
+			marginSeconds: config.marginSeconds,
+		});
 
 		const manager = new LeaseSessionManager({
 			kind,
@@ -84,6 +95,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			sessions: this.deps.sessions,
 			txRunner: this.deps.txRunner,
 			session: manager,
+			fenceBound,
 			clock: this.deps.clock,
 			hold,
 			logger: this.deps.logger,
