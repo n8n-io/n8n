@@ -43,6 +43,7 @@ const cases: Array<{
 	parameters: INodeParameters;
 	method: IHttpRequestMethods;
 	path: string;
+	query?: Record<string, string>;
 	response: IDataObject;
 }> = [
 	{
@@ -80,6 +81,20 @@ const cases: Array<{
 		response: { name: postName },
 	},
 	{
+		description: 'post update',
+		parameters: {
+			resource: 'post',
+			operation: 'update',
+			...accountAndLocation,
+			post,
+			additionalOptions: { summary: 'Updated summary' },
+		},
+		method: 'PATCH',
+		path: `/v4/${postName}`,
+		query: { updateMask: 'summary' },
+		response: { name: postName, summary: 'Updated summary' },
+	},
+	{
 		description: 'post delete',
 		parameters: { resource: 'post', operation: 'delete', ...accountAndLocation, post },
 		method: 'DELETE',
@@ -100,7 +115,7 @@ describe('Google Business Profile - expired token refresh', () => {
 		vi.restoreAllMocks();
 	});
 
-	for (const { description, parameters, method, path, response } of cases) {
+	for (const { description, parameters, method, path, query = {}, response } of cases) {
 		describe(description, () => {
 			beforeEach(() => {
 				// A refresh writes the new token into the shared credentials object
@@ -116,6 +131,7 @@ describe('Google Business Profile - expired token refresh', () => {
 
 				nock(baseUrl)
 					.intercept(path, method)
+					.query(query)
 					.matchHeader('Authorization', 'Bearer ACCESSTOKEN')
 					.reply(401, {
 						error: {
@@ -134,6 +150,7 @@ describe('Google Business Profile - expired token refresh', () => {
 
 				nock(baseUrl)
 					.intercept(path, method)
+					.query(query)
 					.matchHeader('Authorization', 'Bearer NEWACCESSTOKEN')
 					.reply(200, response);
 			});
