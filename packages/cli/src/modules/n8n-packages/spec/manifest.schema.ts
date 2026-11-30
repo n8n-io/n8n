@@ -67,7 +67,7 @@ const manifestFieldsSchema = z.object({
 export const packageManifestSchema = z
 	.union([
 		manifestFieldsSchema.extend({ packageFormatVersion: z.literal(FORMAT_VERSION) }),
-		// Format 2 rejects unknown fields, so a reader never omits content it cannot import.
+		// Reject new manifest fields until this reader supports them.
 		manifestFieldsSchema
 			.extend({ packageFormatVersion: z.literal(EXTENDED_FORMAT_VERSION) })
 			.strict(),

@@ -351,6 +351,13 @@ it.each([
 	['format 1 with Preferences', { packageFormatVersion: '1' }],
 	['the unreleased format 3', { packageFormatVersion: '3' }],
 	['an unknown format 2 field', { unknownEntities: [] }],
+	[
+		'an explicit Skill selection',
+		{
+			skills: [{ id: 'skill-1', name: 'Skill', target: 'skills/skill-1' }],
+			selectedSkillIds: ['skill-1'],
+		},
+	],
 ])('rejects %s before writing', async (_, manifest) => {
 	const { buffer } = await bundle(
 		[{ id: randomUUID(), scope: 'instance', content: 'Rejected' }],

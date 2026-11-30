@@ -259,15 +259,30 @@ describe('Preference package compatibility', () => {
 		}
 	});
 
-	it('accepts format 2 with Skills only, and with Preferences and Skills together', () => {
+	it('accepts format 2 with Agent Skill dependencies, with or without Preferences', () => {
+		const agents = [{ id: 'agent-1', name: 'Agent', target: 'agents/agent-1' }];
 		for (const manifest of [
-			{ ...validManifest, packageFormatVersion: '2', skills },
-			{ ...validManifest, packageFormatVersion: '2', preferences, skills },
+			{ ...validManifest, packageFormatVersion: '2', agents, skills },
+			{ ...validManifest, packageFormatVersion: '2', preferences, agents, skills },
 		]) {
 			expect(packageManifestSchema.parse(manifest)).toEqual({
 				...manifest,
 				workflows: [{ ...validManifest.workflows[0], isArchived: false }],
 			});
+		}
+	});
+
+	it('rejects explicit Skill selections until the reader supports them', () => {
+		for (const collections of [{ skills }, { preferences, skills }]) {
+			expect(
+				packageManifestSchema.safeParse({
+					packageFormatVersion: '2',
+					sourceId: validManifest.sourceId,
+					sourceN8nVersion: validManifest.sourceN8nVersion,
+					...collections,
+					selectedSkillIds: ['skill-1'],
+				}).success,
+			).toBe(false);
 		}
 	});
 
