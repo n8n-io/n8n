@@ -45,7 +45,7 @@ export class OnePasswordProvider extends SecretsProvider {
 			name: 'connectionType',
 			type: 'options',
 			default: 'connectServer',
-			required: true,
+			// Not required: vaults saved before this option have no value, and the form would block saving them.
 			noDataExpression: true,
 			typeOptions: { segmentedControl: true },
 			options: [
