@@ -54,10 +54,10 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 		await userEvent.hover(await findByTestId('last-production-execution-icon'));
 
 		expect(await findByTestId('last-production-success')).toHaveTextContent(
-			'Last success 5 days ago',
+			'Last success: 5 days ago',
 		);
 		expect(await findByTestId('last-production-error')).toHaveTextContent(
-			'Last failure 4 days ago',
+			'Last failure: 4 days ago',
 		);
 		expect(queryByTestId('last-production-execution-note')).not.toBeInTheDocument();
 		expect(getWorkflowStatisticsTimes).toHaveBeenCalledWith(expect.anything(), 'wf-1');
@@ -73,7 +73,7 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 
 		expect(icon).toHaveFocus();
 		expect(await findByTestId('last-production-success')).toHaveTextContent(
-			'Last success 5 days ago',
+			'Last success: 5 days ago',
 		);
 		expect(getWorkflowStatisticsTimes).toHaveBeenCalledTimes(2);
 	});
@@ -94,7 +94,7 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 
 		expect(getWorkflowStatisticsTimes).toHaveBeenCalledTimes(2);
 		expect(await findByTestId('last-production-success')).toHaveTextContent(
-			'Last success 2 hours ago',
+			'Last success: 2 hours ago',
 		);
 	});
 
@@ -205,7 +205,7 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 
 		await userEvent.hover(await findByTestId('last-production-execution-icon'));
 		expect(await findByTestId('last-production-success')).toHaveTextContent(
-			'Last success 2 hours ago',
+			'Last success: 2 hours ago',
 		);
 		expect(queryByTestId('last-production-error')).not.toBeInTheDocument();
 	});
