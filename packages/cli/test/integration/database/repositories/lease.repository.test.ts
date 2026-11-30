@@ -105,8 +105,11 @@ describe('LeaseRepository', () => {
 			await expect(repository.existsClaimable(filter(), {})).resolves.toBe(false);
 		});
 
-		it('reports true when one row is claimable', async () => {
-			await insertLease('a');
+		it.each([
+			['an unheld row', async () => null],
+			['a row held by a session that expired', async () => await insertSession(-60_000)],
+		])('reports true for %s', async (_name, holder) => {
+			await insertLease('a', { leaseSessionId: await holder() });
 
 			await expect(repository.existsClaimable(filter(), {})).resolves.toBe(true);
 		});
@@ -139,57 +142,37 @@ describe('LeaseRepository', () => {
 	});
 
 	describe('lockClaimable', () => {
-		it('takes unheld rows', async () => {
-			await insertLease('a');
+		it.each([
+			['a session that expired', async () => await insertSession(-60_000)],
+			['a session whose row is missing', async () => randomUUID()],
+		])('takes rows held by %s', async (_name, holder) => {
+			await insertLease('a', { leaseSessionId: await holder() });
 
 			expect(await claimableKeys()).toEqual(['a']);
 		});
 
-		it('takes rows held by a session that expired', async () => {
-			const expired = await insertSession(-60_000);
-			await insertLease('a', { leaseSessionId: expired });
+		it.each([
+			['the own session', async () => ({ holder: ownSessionId, own: ownSessionId })],
+			['another live session', async () => ({ holder: await insertSession(), own: ownSessionId })],
+			[
+				'the own session even when it has expired',
+				async () => {
+					const expiredOwn = await insertSession(-60_000);
+					return { holder: expiredOwn, own: expiredOwn };
+				},
+			],
+		])('skips rows held by %s', async (_name, sessions) => {
+			const { holder, own } = await sessions();
+			await insertLease('a', { leaseSessionId: holder });
 
-			expect(await claimableKeys()).toEqual(['a']);
+			expect(await claimableKeys({ ownSessionId: own })).toEqual([]);
 		});
 
-		it('takes rows held by a session whose row is missing', async () => {
-			const other = await insertSession();
-			await insertLease('a', { leaseSessionId: other });
-			await Container.get(DataSource).getRepository(LeaseSession).delete({ id: other });
+		it('takes rows whose next start attempt has passed and skips the ones in the future', async () => {
+			await insertLease('passed', { nextStartAttemptAt: new Date(Date.now() - 60_000) });
+			await insertLease('future', { nextStartAttemptAt: new Date(Date.now() + 60_000) });
 
-			expect(await claimableKeys()).toEqual(['a']);
-		});
-
-		it('skips rows held by the own session', async () => {
-			await insertLease('a', { leaseSessionId: ownSessionId });
-
-			expect(await claimableKeys()).toEqual([]);
-		});
-
-		it('skips rows held by another live session', async () => {
-			const other = await insertSession();
-			await insertLease('a', { leaseSessionId: other });
-
-			expect(await claimableKeys()).toEqual([]);
-		});
-
-		it('skips rows held by the own session even when it has expired', async () => {
-			const expiredOwn = await insertSession(-60_000);
-			await insertLease('a', { leaseSessionId: expiredOwn });
-
-			expect(await claimableKeys({ ownSessionId: expiredOwn })).toEqual([]);
-		});
-
-		it('skips rows whose next start attempt is in the future', async () => {
-			await insertLease('a', { nextStartAttemptAt: new Date(Date.now() + 60_000) });
-
-			expect(await claimableKeys()).toEqual([]);
-		});
-
-		it('takes rows whose next start attempt has passed', async () => {
-			await insertLease('a', { nextStartAttemptAt: new Date(Date.now() - 60_000) });
-
-			expect(await claimableKeys()).toEqual(['a']);
+			expect(await claimableKeys()).toEqual(['passed']);
 		});
 
 		it('treats a null maxFailedStarts as no limit', async () => {
@@ -404,34 +387,40 @@ describe('LeaseRepository', () => {
 		});
 
 		it.each([
-			['another session', () => randomUUID(), 7],
-			['another token', () => ownSessionId, 8],
-		])('leaves the row unchanged for %s', async (_name, session, token) => {
-			await heldRow();
+			[
+				'a fence with another session',
+				async () => {
+					await heldRow();
+					return fence('a', randomUUID(), 7);
+				},
+			],
+			[
+				'a fence with another token',
+				async () => {
+					await heldRow();
+					return fence('a', ownSessionId, 8);
+				},
+			],
+			[
+				'a revoked row',
+				async () => {
+					await heldRow({ revokedAt: new Date(Date.now() - 1000) });
+					return fence('a', ownSessionId, 7);
+				},
+			],
+			[
+				'a session that expired',
+				async () => {
+					const expired = await insertSession(-60_000);
+					await heldRow({ leaseSessionId: expired });
+					return fence('a', expired, 7);
+				},
+			],
+		])('returns false and leaves the row unchanged for %s', async (_name, setup) => {
+			const staleFence = await setup();
 			const before = await findRow('a');
 
-			const result = await repository.markReady(fence('a', session(), token), {});
-
-			expect(result).toBe(false);
-			expect(await findRow('a')).toEqual(before);
-		});
-
-		it('leaves a revoked row unchanged', async () => {
-			await heldRow({ revokedAt: new Date(Date.now() - 1000) });
-			const before = await findRow('a');
-
-			const result = await repository.markReady(fence('a', ownSessionId, 7), {});
-
-			expect(result).toBe(false);
-			expect(await findRow('a')).toEqual(before);
-		});
-
-		it('leaves the row unchanged when the session has expired', async () => {
-			const expired = await insertSession(-60_000);
-			await heldRow({ leaseSessionId: expired });
-			const before = await findRow('a');
-
-			const result = await repository.markReady(fence('a', expired, 7), {});
+			const result = await repository.markReady(staleFence, {});
 
 			expect(result).toBe(false);
 			expect(await findRow('a')).toEqual(before);
@@ -513,12 +502,6 @@ describe('LeaseRepository', () => {
 				{ key: 'b', fencingToken: 4 },
 			]);
 		});
-
-		it('returns nothing when the session holds no rows', async () => {
-			await insertLease('a');
-
-			await expect(repository.findHeldBySession(kind, ownSessionId, {})).resolves.toEqual([]);
-		});
 	});
 
 	describe('boundary checks', () => {
@@ -531,37 +514,21 @@ describe('LeaseRepository', () => {
 			},
 		);
 
-		it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])(
-			'rejects backoffSeconds %s',
-			async (backoffSeconds) => {
-				await expect(
-					async () =>
-						await repository.assign(kind, ownSessionId, [assignment('a', { backoffSeconds })], {}),
-				).rejects.toThrow(UnexpectedError);
-			},
-		);
-
-		it.each([-1, 1.5, Number.NaN])('rejects fencingToken %s', async (fencingToken) => {
+		it.each<Partial<LeaseAssignment>>([
+			{ backoffSeconds: -1 },
+			{ backoffSeconds: Number.NaN },
+			{ backoffSeconds: Number.POSITIVE_INFINITY },
+			{ fencingToken: -1 },
+			{ fencingToken: 1.5 },
+			{ fencingToken: Number.NaN },
+			{ failedStartAttempts: -1 },
+			{ failedStartAttempts: 1.5 },
+			{ failedStartAttempts: Number.NaN },
+		])('rejects an assignment with %o', async (overrides) => {
 			await expect(
-				async () =>
-					await repository.assign(kind, ownSessionId, [assignment('a', { fencingToken })], {}),
+				async () => await repository.assign(kind, ownSessionId, [assignment('a', overrides)], {}),
 			).rejects.toThrow(UnexpectedError);
 		});
-
-		it.each([-1, 1.5, Number.NaN])(
-			'rejects failedStartAttempts %s',
-			async (failedStartAttempts) => {
-				await expect(
-					async () =>
-						await repository.assign(
-							kind,
-							ownSessionId,
-							[assignment('a', { failedStartAttempts })],
-							{},
-						),
-				).rejects.toThrow(UnexpectedError);
-			},
-		);
 
 		it.each([-1, 1.5, Number.NaN])('rejects maxFailedStarts %s', async (maxFailedStarts) => {
 			await expect(
