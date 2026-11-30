@@ -51,15 +51,6 @@ export function dbNowPlusMsLiteral(isPostgres: boolean, ms: number): string {
 }
 
 /**
- * DB-clock time of the current statement plus a millisecond offset, per dialect.
- * `ms` is caller-computed (safe to inline).
- */
-export function dbStatementNowPlusMsLiteral(isPostgres: boolean, ms: number): string {
-	if (!isPostgres) return dbNowPlusMsLiteral(false, ms);
-	return `${dbStatementNowLiteral(true)} + (${Math.round(ms)} || ' milliseconds')::interval`;
-}
-
-/**
  * A column's value plus a millisecond offset, per dialect. Unlike
  * {@link dbNowPlusMsLiteral}, the base is a stored column, not DB-now, so a value
  * derived from another column isn't re-anchored to the current instant.

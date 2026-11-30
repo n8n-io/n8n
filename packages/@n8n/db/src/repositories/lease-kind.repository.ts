@@ -6,7 +6,7 @@ import { DataSource } from '@n8n/typeorm';
 import { LeaseKind } from '../entities';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
-import { dbStatementNowLiteral, dbStatementNowPlusMsLiteral } from '../utils/dialect-time';
+import { dbStatementNowLiteral, dbStatementStartPlusMsLiteral } from '../utils/dialect-time';
 
 class LeaseKindTable extends BaseRepository<LeaseKind> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -68,7 +68,7 @@ export class LeaseKindRepository {
 			.update(LeaseKind)
 			.set({
 				syncLockRoundId: roundId,
-				syncLockExpiresAt: () => dbStatementNowPlusMsLiteral(this.isPostgres, lockSeconds * 1000),
+				syncLockExpiresAt: () => dbStatementStartPlusMsLiteral(this.isPostgres, lockSeconds * 1000),
 			});
 		if (this.isPostgres) {
 			// SKIP LOCKED never waits on the claim's kind-row lock; FOR NO KEY UPDATE does not conflict with the FOR KEY SHARE of foreign-key inserts.
@@ -103,7 +103,7 @@ export class LeaseKindRepository {
 			.createQueryBuilder()
 			.update(LeaseKind)
 			.set({
-				syncLockExpiresAt: () => dbStatementNowPlusMsLiteral(this.isPostgres, lockSeconds * 1000),
+				syncLockExpiresAt: () => dbStatementStartPlusMsLiteral(this.isPostgres, lockSeconds * 1000),
 			})
 			.where(
 				`kind = :kind AND "syncLockRoundId" = :roundId AND "syncLockExpiresAt" > ${dbStatementNowLiteral(this.isPostgres)}`,
