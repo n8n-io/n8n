@@ -87,6 +87,9 @@ import {
 	buildMigrationReportContextBlock,
 	resolveMigrationReportFinding,
 } from '../migration-report-handoff';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+import { buildUnpublishedWorkflowsReminderContextBlock } from '../unpublished-workflows-reminder/unpublished-workflows-reminder-handoff';
+// EOF Experiment cleanup
 import { ONBOARDING_OPENING } from '../onboarding-opening';
 import { type OrchestratorResumeReason } from '../tracing';
 
@@ -362,6 +365,9 @@ export class AssistantTurnInputBuilder {
 				finding,
 				skill.instructions,
 			);
+		} else if (handoffContext?.source === 'unpublished-workflows-reminder') {
+			// Experiment cleanup (P-GROX-1813 unpublished workflows reminder): remove this branch.
+			handoffContextBlock = buildUnpublishedWorkflowsReminderContextBlock(handoffContext);
 		} else {
 			handoffContextBlock = buildHandoffContextBlock(handoffContext);
 		}

@@ -4754,6 +4754,19 @@ export interface IUserSettings {
 		impressions: number;
 		lastShownAt: number;
 	};
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	unpublishedWorkflowsReminder?: {
+		/** The local day (`YYYY-MM-DD`) that the unpublished workflows reminder modal last opened. */
+		lastShownDay: string;
+		/** The workflows that the modal showed that day. The workflow cards highlight them. */
+		workflows?: Array<{
+			id: string;
+			name: string;
+			status: string;
+			updatedAt: string;
+			testedAt: string;
+		}>;
+	};
 }
 
 export interface IProcessedDataConfig {

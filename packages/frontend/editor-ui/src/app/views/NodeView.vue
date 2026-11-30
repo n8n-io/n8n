@@ -120,6 +120,9 @@ import { isChatNode } from '@/app/utils/aiUtils';
 import CanvasStopCurrentExecutionButton from '@/features/workflows/canvas/components/elements/buttons/CanvasStopCurrentExecutionButton.vue';
 import CanvasStopWaitingForWebhookButton from '@/features/workflows/canvas/components/elements/buttons/CanvasStopWaitingForWebhookButton.vue';
 import { nodeViewEventBus } from '@/app/event-bus';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+import { UNPUBLISHED_WORKFLOWS_REMINDER_ROUTE_ACTION } from '@/experiments/unpublishedWorkflowsReminder/constants';
+// EOF Experiment cleanup
 import type { PinDataSource } from '@/app/composables/usePinnedData';
 import { useClipboard } from '@n8n/composables/useClipboard';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
@@ -391,6 +394,41 @@ const isLogsPanelOpen = computed(() => logsStore.isOpen);
  * Initialization
  */
 
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+/**
+ * Opens the publish modal once the workflow is loaded. From another workflow, the canvas stays
+ * mounted and the route changes before the new workflow loads. Publish saves first, so an early
+ * publish would save the workflow that is still loading.
+ */
+function publishWhenLoaded(targetWorkflowId: unknown) {
+	const isLoaded = () =>
+		workflowDocumentStore.value.workflowId === targetWorkflowId &&
+		workflowDocumentStore.value.hydrated;
+	// The header reads the new workflow on the next tick.
+	const publish = async () => {
+		await nextTick();
+		nodeViewEventBus.emit('publishWorkflow');
+	};
+	if (isLoaded()) {
+		void publish();
+		return;
+	}
+	const stop = watch(
+		() => [isLoaded(), route.params.workflowId] as const,
+		([loaded, routeWorkflowId]) => {
+			// The user opened another workflow before this one loaded.
+			if (routeWorkflowId !== targetWorkflowId) {
+				stop();
+				return;
+			}
+			if (!loaded) return;
+			stop();
+			void publish();
+		},
+	);
+}
+// EOF Experiment cleanup
+
 function initializeRoute() {
 	// Open node panel if the route has a corresponding action
 	if (route.query.action === 'addEvaluationTrigger') {
@@ -415,6 +453,15 @@ function initializeRoute() {
 		});
 		evaluationsWizardSidepanelStore.open(0);
 	}
+
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	// Same as a click on Publish in the header. Drop the action so a reload does not repeat it.
+	if (route.query.action === UNPUBLISHED_WORKFLOWS_REMINDER_ROUTE_ACTION) {
+		publishWhenLoaded(route.params.workflowId);
+		const { action: _action, ...query } = route.query;
+		void router.replace({ query });
+	}
+	// EOF Experiment cleanup
 
 	// A test case seeded from the executions page hands off a pending execution
 	// via the wizard store, then navigates here. Open the Tests panel from the
