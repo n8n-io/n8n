@@ -1378,6 +1378,32 @@ export class InstanceAiSettingsService {
 		return (await this.resolveCredentialModelConfig(user)) ?? this.envVarModelConfig();
 	}
 
+	/**
+	 * The model config from the admin credential, else from the user's credential.
+	 * Returns `null` when the environment connection applies or no credential
+	 * resolves. `modelName` replaces the saved model name. A self-hosted URL gets
+	 * its route from the model name, so a caller that runs another model on the
+	 * same credential builds it here instead of renaming a resolved config.
+	 */
+	async resolveCredentialModelConfig(user: User, modelName?: string): Promise<ModelConfig | null> {
+		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection()) return null;
+
+		const adminModelConfig = await this.resolveAdminModelConfig(modelName);
+		if (adminModelConfig) return adminModelConfig;
+
+		const prefs = this.readUserPreferences(user);
+		if (!prefs.credentialId) return null;
+		const credential = await this.credentialsFinderService.findCredentialForUser(
+			prefs.credentialId,
+			user,
+			['credential:read'],
+		);
+		if (!credential) return null;
+		const credentialModelName =
+			modelName ?? prefs.modelName ?? this.extractModelName(this.config.model);
+		return await this.buildModelConfigFromCredential(credential, credentialModelName);
+	}
+
 	async resolveModelConfigForVerification(user: User, modelName?: string): Promise<ModelConfig> {
 		if (!modelName) return await this.resolveModelConfig(user);
 		// A saved credential is built again for the selected model, because the model
@@ -1478,33 +1504,6 @@ export class InstanceAiSettingsService {
 	}
 
 	// ── Private helpers ───────────────────────────────────────────────────
-
-	/**
-	 * The model config from the admin credential, else from the user's credential.
-	 * Returns `null` when the environment connection applies or no credential
-	 * resolves. `modelName` replaces the saved model name.
-	 */
-	private async resolveCredentialModelConfig(
-		user: User,
-		modelName?: string,
-	): Promise<ModelConfig | null> {
-		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection()) return null;
-
-		const adminModelConfig = await this.resolveAdminModelConfig(modelName);
-		if (adminModelConfig) return adminModelConfig;
-
-		const prefs = this.readUserPreferences(user);
-		if (!prefs.credentialId) return null;
-		const credential = await this.credentialsFinderService.findCredentialForUser(
-			prefs.credentialId,
-			user,
-			['credential:read'],
-		);
-		if (!credential) return null;
-		const credentialModelName =
-			modelName ?? prefs.modelName ?? this.extractModelName(this.config.model);
-		return await this.buildModelConfigFromCredential(credential, credentialModelName);
-	}
 
 	/**
 	 * The UI saves its self-hosted option as an OpenAI credential with a custom URL.
