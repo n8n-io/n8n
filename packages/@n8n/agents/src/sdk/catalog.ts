@@ -76,6 +76,14 @@ export interface ModelInfo {
 	limits?: ModelLimits;
 }
 
+/** What models.dev reports about a deprecated model. */
+export interface DeprecatedModelInfo {
+	/** Model family (e.g. 'gpt-mini'). */
+	family?: string;
+	/** Whether the model accepts a temperature sampling parameter. */
+	temperature?: boolean;
+}
+
 /** Information about a provider. */
 export interface ProviderInfo {
 	/** Provider ID (e.g. 'anthropic'). */
@@ -87,11 +95,12 @@ export interface ProviderInfo {
 	/**
 	 * Model IDs models.dev marks as deprecated for this provider. Kept out of
 	 * `models` so existing consumers never offer them, but exposed so callers
-	 * can distinguish known-retired IDs (hard error) from merely-absent ones.
+	 * can tell deprecated IDs from merely-absent ones. Instance AI validation
+	 * gives deprecated IDs an informational warning that does not block a save.
 	 */
 	deprecatedModelIds?: string[];
-	/** Model family of each deprecated model ID, when models.dev reports one. */
-	deprecatedModelFamilies?: Record<string, string>;
+	/** What models.dev reports about each deprecated model ID, keyed by that ID. */
+	deprecatedModels?: Record<string, DeprecatedModelInfo>;
 }
 
 /** The full catalog of providers and their models. */
@@ -205,21 +214,24 @@ export async function fetchProviderCatalog(options: {
 		const providerId = toAgentProviderId(key);
 		const models: Record<string, ModelInfo> = {};
 		const deprecatedModelIds = new Set<string>(catalog[providerId]?.deprecatedModelIds);
-		const deprecatedModelFamilies: Record<string, string> = {
-			...catalog[providerId]?.deprecatedModelFamilies,
+		const deprecatedModels: Record<string, DeprecatedModelInfo> = {
+			...catalog[providerId]?.deprecatedModels,
 		};
 		for (const [modelId, rawModel] of Object.entries(provider.models)) {
 			const modelResult = modelsDevModelSchema.safeParse(rawModel);
 			if (!modelResult.success) continue;
 			const model = modelResult.data;
-			// Never offer deprecated models in `models`. Record the id and the
-			// family, so validation can warn about the model and name newer ones.
+			// Never offer deprecated models in `models`. Record the id, the family
+			// and temperature support, so validation can warn about the model,
+			// name newer ones, and still check its parameters.
 			if (model.status === 'deprecated') {
-				deprecatedModelIds.add(modelId);
-				deprecatedModelIds.add(model.id);
-				if (model.family !== undefined) {
-					deprecatedModelFamilies[modelId] = model.family;
-					deprecatedModelFamilies[model.id] = model.family;
+				const info: DeprecatedModelInfo = {
+					...(model.family !== undefined && { family: model.family }),
+					...(model.temperature !== undefined && { temperature: model.temperature }),
+				};
+				for (const id of [modelId, model.id]) {
+					deprecatedModelIds.add(id);
+					deprecatedModels[id] = info;
 				}
 				continue;
 			}
@@ -264,7 +276,7 @@ export async function fetchProviderCatalog(options: {
 				...models,
 			},
 			deprecatedModelIds: Array.from(deprecatedModelIds),
-			deprecatedModelFamilies,
+			deprecatedModels,
 		};
 	}
 

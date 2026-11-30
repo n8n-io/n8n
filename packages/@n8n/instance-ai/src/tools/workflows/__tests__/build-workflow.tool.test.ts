@@ -1928,6 +1928,19 @@ describe('createBuildWorkflowTool', () => {
 			expect((result.warnings ?? []).join('\n')).not.toContain('chat_model_validation');
 		});
 
+		it('refuses a temperature on a deprecated chat model that does not accept one', async () => {
+			const { context, result } = await build({
+				built: chatModelWorkflow(chatModelNode('gpt-5-mini', { temperature: 0.7 })),
+			});
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'chat_model_validation_failed' },
+			});
+			expect(result.errors?.some((e) => e.includes('does not accept temperature'))).toBe(true);
+			expect(context.workflowService.createFromWorkflowJSON).not.toHaveBeenCalled();
+		});
+
 		it('refuses a new chat model that the connected credential cannot reach', async () => {
 			const { context, result } = await build({
 				built: chatModelWorkflow(chatModelNode('gpt-5.4-mini')),

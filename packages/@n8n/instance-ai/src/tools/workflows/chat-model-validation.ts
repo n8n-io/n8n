@@ -1,4 +1,9 @@
-import type { ModelInfo, ProviderCatalog, ProviderInfo } from '@n8n/agents/catalog';
+import type {
+	DeprecatedModelInfo,
+	ModelInfo,
+	ProviderCatalog,
+	ProviderInfo,
+} from '@n8n/agents/catalog';
 import { getCachedCatalog } from '@n8n/agents/catalog';
 import {
 	classifyChatModelFailure,
@@ -202,12 +207,19 @@ function isDeprecatedModelId(provider: ProviderInfo | undefined, modelId: string
 	return catalogIdCandidates(modelId).some((id) => deprecated.has(id));
 }
 
+function lookupDeprecatedModel(
+	provider: ProviderInfo | undefined,
+	modelId: string,
+): DeprecatedModelInfo | undefined {
+	const deprecatedModels = provider?.deprecatedModels ?? {};
+	return catalogIdCandidates(modelId)
+		.map((id) => deprecatedModels[id])
+		.find((info) => info !== undefined);
+}
+
 /** Newest active models of the same family as a deprecated model, newest first. */
 function suggestSameFamilyModels(provider: ProviderInfo, modelId: string): string[] {
-	const families = provider.deprecatedModelFamilies ?? {};
-	const family = catalogIdCandidates(modelId)
-		.map((id) => families[id])
-		.find((value) => value !== undefined);
+	const family = lookupDeprecatedModel(provider, modelId)?.family;
 	if (!family) return [];
 	return Object.values(provider.models)
 		.filter((model) => model.family === family)
@@ -246,9 +258,11 @@ function temperatureFindings(
 	modelId: string,
 	parameters: Record<string, unknown>,
 ): ChatModelFinding[] {
-	const catalogModel = lookupCatalogModel(provider, modelId);
+	const acceptsTemperature =
+		lookupCatalogModel(provider, modelId)?.temperature ??
+		lookupDeprecatedModel(provider, modelId)?.temperature;
 	const options = isRecord(parameters.options) ? parameters.options : {};
-	if (catalogModel?.temperature !== false || typeof options.temperature !== 'number') return [];
+	if (acceptsTemperature !== false || typeof options.temperature !== 'number') return [];
 	return [
 		{
 			parameterPath: 'options.temperature',
@@ -268,10 +282,9 @@ function computeCatalogChatModelFindings(
 	if (!catalog || !entry || !extracted || hasCustomBaseUrl(parameters)) return [];
 
 	const provider = catalog[entry.modelsDevProviderId];
-	if (isDeprecatedModelId(provider, extracted.modelId)) {
-		return [deprecatedModelFinding(extracted.key, extracted.modelId, provider)];
-	}
-	return temperatureFindings(provider, extracted.modelId, parameters);
+	const temperature = temperatureFindings(provider, extracted.modelId, parameters);
+	if (!isDeprecatedModelId(provider, extracted.modelId)) return temperature;
+	return [deprecatedModelFinding(extracted.key, extracted.modelId, provider), ...temperature];
 }
 
 /**

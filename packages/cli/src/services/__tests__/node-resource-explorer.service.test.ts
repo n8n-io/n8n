@@ -444,28 +444,52 @@ describe('NodeResourceExplorerService', () => {
 			expect(result).toEqual([{ name: 'model', displayName: 'Model', currentValue: 'gpt-5.4' }]);
 		});
 
-		test.each([
-			['a bare id against a prefixed list', 'gemini-2.5-flash', 'models/gemini-2.5-flash'],
-			['a prefixed id against a bare list', 'models/gemini-2.5-flash', 'gemini-2.5-flash'],
-		])('matches %s, as the Gemini model list returns', async (_case, current, listed) => {
-			mockAiNode([modelLocator]);
-			mockAvailableModels([listed, 'models/gemini-3.5-flash']);
+		describe('with a Google Gemini credential', () => {
+			const geminiParams = {
+				nodeType: '@n8n/n8n-nodes-langchain.lmChatGoogleGemini',
+				version: 1,
+				credentialType: 'googlePalmApi',
+				credentialId: 'cred-1',
+			};
 
-			const result = await service.findUnavailableResourceLocatorValues(user, {
-				...openAiParams,
-				parameters: { model: current },
+			beforeEach(() => {
+				mockCredentialOwned({ type: 'googlePalmApi', name: 'Gemini account' });
+				mockAiNode([modelLocator]);
 			});
 
-			expect(result).toEqual([]);
+			test.each([
+				['a bare id against a prefixed list', 'gemini-2.5-flash', 'models/gemini-2.5-flash'],
+				['a prefixed id against a bare list', 'models/gemini-2.5-flash', 'gemini-2.5-flash'],
+			])('matches %s, as the Gemini model list returns', async (_case, current, listed) => {
+				mockAvailableModels([listed, 'models/gemini-3.5-flash']);
+
+				const result = await service.findUnavailableResourceLocatorValues(user, {
+					...geminiParams,
+					parameters: { model: current },
+				});
+
+				expect(result).toEqual([]);
+			});
+
+			test('reports a model id that the prefixed list does not contain', async () => {
+				mockAvailableModels(['models/gemini-3.5-flash']);
+
+				const result = await service.findUnavailableResourceLocatorValues(user, {
+					...geminiParams,
+					parameters: { model: 'gemini-2.5-flash' },
+				});
+
+				expect(result).toHaveLength(1);
+			});
 		});
 
-		test('reports a prefixed model id that the list does not contain', async () => {
+		test('compares values exactly for a credential that is not Google', async () => {
 			mockAiNode([modelLocator]);
-			mockAvailableModels(['models/gemini-3.5-flash']);
+			mockAvailableModels(['models/custom-model']);
 
 			const result = await service.findUnavailableResourceLocatorValues(user, {
 				...openAiParams,
-				parameters: { model: 'gemini-2.5-flash' },
+				parameters: { model: 'custom-model' },
 			});
 
 			expect(result).toHaveLength(1);

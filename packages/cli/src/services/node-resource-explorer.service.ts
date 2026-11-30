@@ -33,6 +33,7 @@ import type {
 import { NodeHelpers } from 'n8n-workflow';
 
 import { CredentialsFinderService } from '@n8n/backend-services';
+import { normalizeProviderModelId } from '@/modules/agents/utils/provider-model-id';
 import { NodeTypes } from '@/node-types';
 import { DynamicNodeParametersService } from '@/services/dynamic-node-parameters.service';
 import { getBase } from '@/workflow-execute-additional-data';
@@ -486,8 +487,10 @@ export class NodeResourceExplorerService {
 			// (It also covers a credential that can reach no value of this kind at all,
 			// where reporting the parameter gives the caller nothing to act on.)
 			if (listing.options.length === 0) continue;
-			const currentValue = withoutModelsPrefix(candidate.currentValue);
-			if (listing.options.some((o) => withoutModelsPrefix(o.value) === currentValue)) continue;
+			const provider = providerForCredentialType(params.credentialType);
+			const currentValue = normalizeProviderModelId(provider, candidate.currentValue);
+			if (listing.options.some((o) => normalizeProviderModelId(provider, o.value) === currentValue))
+				continue;
 
 			unavailable.push({
 				name: candidate.name,
@@ -640,6 +643,14 @@ function staticIdentifier(value: string): string | undefined {
 	return value;
 }
 
+/** Credential types whose model list returns Google ids (`models/<id>`). */
+const GOOGLE_MODEL_CREDENTIAL_TYPES = new Set(['googlePalmApi']);
+
+/** The provider name that `normalizeProviderModelId` expects for a credential type. */
+function providerForCredentialType(credentialType: string): string {
+	return GOOGLE_MODEL_CREDENTIAL_TYPES.has(credentialType) ? 'google' : credentialType;
+}
+
 /**
  * Resource-locator properties that resolve their `list` mode through a search method,
  * are visible for the node's current parameters, and hold a concrete value — the only
@@ -657,13 +668,6 @@ function staticIdentifier(value: string): string | undefined {
  * their defaults (n8n strips those on save) still resolve, and so hidden parameters are
  * dropped the same way execution drops them.
  */
-/** Google model lists return `models/<id>`, but nodes often store the bare id. */
-const MODELS_PREFIX = 'models/';
-
-function withoutModelsPrefix(value: string): string {
-	return value.startsWith(MODELS_PREFIX) ? value.slice(MODELS_PREFIX.length) : value;
-}
-
 function collectListBackedLocators(
 	nodeDescription: INodeTypeDescription,
 	parameters: Record<string, unknown>,
