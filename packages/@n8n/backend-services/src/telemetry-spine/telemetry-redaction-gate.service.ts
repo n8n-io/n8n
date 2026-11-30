@@ -28,17 +28,70 @@ const DEFAULT_MAX_INLINE_BYTES = 65_536; // 64 KiB
 const METADATA_SECRET_PATTERN =
 	/(?:bearer[-_\s]+[^\s]+|sk[-_](?:live|test|proj|ant)[-_][A-Za-z0-9_-]+|gh[psoru]_[A-Za-z0-9]+)/gi;
 
+function scrubMetadataText(value: string): string {
+	return redactTelemetryText(value).replace(METADATA_SECRET_PATTERN, '[REDACTED]');
+}
+
+function scrubBlobRefUri(uri: string): string {
+	try {
+		const parsed = new URL(uri);
+		const safePath = parsed.pathname
+			.split('/')
+			.map((segment) =>
+				segment.length > 0
+					? redactTelemetryText(segment, { maxLength: Infinity }).replace(
+							METADATA_SECRET_PATTERN,
+							'REDACTED',
+						)
+					: segment,
+			)
+			.join('/');
+		const paramNames = [...parsed.searchParams.keys()];
+		const query =
+			paramNames.length > 0
+				? `?${paramNames
+						.map((name) => {
+							const safeName = redactTelemetryText(name, { maxLength: Infinity }).replace(
+								METADATA_SECRET_PATTERN,
+								'REDACTED',
+							);
+							return `${encodeURIComponent(safeName)}=REDACTED`;
+						})
+						.join('&')}`
+				: '';
+		const authority = parsed.host ? `//${parsed.host}` : '';
+		return `${parsed.protocol}${authority}${safePath}${query}`;
+	} catch {
+		return '[REDACTED]';
+	}
+}
+
 function sanitizeEnvelopeMetadata<T>(
 	envelope: ExecutionEventEnvelope<T>,
 ): ExecutionEventEnvelope<T> {
-	const scrubId = (value: string): string =>
-		redactTelemetryText(value).replace(METADATA_SECRET_PATTERN, '[REDACTED]');
-
+	const { securityContext } = envelope;
 	return {
 		...envelope,
-		eventId: scrubId(envelope.eventId),
-		cursor: scrubId(envelope.cursor),
-		executionId: scrubId(envelope.executionId),
+		eventId: scrubMetadataText(envelope.eventId),
+		cursor: scrubMetadataText(envelope.cursor),
+		executionId: scrubMetadataText(envelope.executionId),
+		status: scrubMetadataText(envelope.status),
+		securityContext: {
+			...securityContext,
+			actor: {
+				...securityContext.actor,
+				id: scrubMetadataText(securityContext.actor.id),
+			},
+			...(securityContext.onBehalfOf
+				? {
+						onBehalfOf: {
+							...securityContext.onBehalfOf,
+							id: scrubMetadataText(securityContext.onBehalfOf.id),
+						},
+					}
+				: {}),
+			projectId: scrubMetadataText(securityContext.projectId),
+		},
 	};
 }
 
@@ -67,9 +120,7 @@ export class TelemetryRedactionGate {
 
 			try {
 				const sanitizedEnvelope = sanitizeEnvelopeMetadata(envelope);
-				const scrubbedUri = redactTelemetryText(envelope.payload.ref.uri, {
-					maxLength: Infinity,
-				});
+				const scrubbedUri = scrubBlobRefUri(envelope.payload.ref.uri);
 
 				return {
 					accepted: true,

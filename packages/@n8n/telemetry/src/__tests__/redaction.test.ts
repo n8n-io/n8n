@@ -172,4 +172,19 @@ describe('redactTelemetryProperties', () => {
 		expect(serialized).not.toContain('hash-bypass-secret');
 		expect(serialized).not.toContain('ceo-private@acme.com');
 	});
+
+	it('scrubs URL-encoded prefixed secrets, set-cookie headers, and encryption/signing keys', () => {
+		const redacted = redactTelemetryProperties({
+			urlEncoded: 'https://example.com/?api_key%3Dsk-proj-1234567890abcdef',
+			cookieDump: 'set-cookie: session_id=super-secret-cookie-value; HttpOnly',
+			encryption_key: 'my-raw-encryption-key-material',
+			signing_key: 'my-raw-signing-key-material',
+		});
+
+		const serialized = JSON.stringify(redacted);
+		expect(serialized).not.toContain('sk-proj-1234567890abcdef');
+		expect(serialized).not.toContain('super-secret-cookie-value');
+		expect(serialized).not.toContain('my-raw-encryption-key-material');
+		expect(serialized).not.toContain('my-raw-signing-key-material');
+	});
 });

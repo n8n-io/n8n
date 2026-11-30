@@ -220,6 +220,40 @@ describe('TelemetryRedactionGate & TelemetrySpineDispatcher', () => {
 			expect(blobResult.envelope.payload.ref.uri).not.toContain('inv-777');
 			expect(blobResult.envelope.executionId).not.toContain('sk-live-secret');
 		}
+
+		// Non-HTTP(S) blob_ref URI (userinfo, query, fragment) & status/securityContext metadata scrubbed
+		const s3BlobResult = gate.verifyAndRedact(
+			makeEnvelope({
+				status: 'failed: Bearer sk-live-status-secret-9999',
+				securityContext: {
+					...securityContext,
+					actor: { id: 'sk-proj-actor-secret-1234567890', kind: 'user' },
+					projectId: 'proj-ghp_1234567890abcdef1234567890',
+				},
+				payload: {
+					kind: 'blob_ref',
+					ref: {
+						uri: 's3://my_secret_userinfo@bucket/path/file.json?X-Amz-Signature=deadbeef9999&sig=topsecret#fragSecret123',
+						sha256: 'a'.repeat(64),
+						bytes: 100,
+						contentType: 'application/json',
+						expiresAt: '2026-12-01T00:00:00.000Z',
+						redacted: true,
+					},
+				},
+			}),
+		);
+		expect(s3BlobResult.accepted).toBe(true);
+		if (s3BlobResult.accepted) {
+			const serialized = JSON.stringify(s3BlobResult.envelope);
+			expect(serialized).not.toContain('my_secret_userinfo');
+			expect(serialized).not.toContain('deadbeef9999');
+			expect(serialized).not.toContain('topsecret');
+			expect(serialized).not.toContain('fragSecret123');
+			expect(serialized).not.toContain('sk-live-status-secret-9999');
+			expect(serialized).not.toContain('sk-proj-actor-secret-1234567890');
+			expect(serialized).not.toContain('ghp_1234567890abcdef1234567890');
+		}
 	});
 
 	it('retries metering batches on transient failure and bounds hung exporters during flushAll()', async () => {
