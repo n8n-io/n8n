@@ -67,6 +67,7 @@ type EndpointGroup =
 	| 'workflow-reviews'
 	| 'test-webhooks'
 	| 'type-availability-policies'
+	| 'execution-limits'
 	| 'mcp-servers';
 
 type ModuleName =
@@ -93,7 +94,8 @@ type ModuleName =
 	| 'inbound-auth-core'
 	| 'mcp-servers'
 	| 'scim'
-	| 'execution-ledger';
+	| 'execution-ledger'
+	| 'execution-limits';
 
 export interface SetupProps {
 	endpointGroups?: EndpointGroup[];

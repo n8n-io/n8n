@@ -28,19 +28,15 @@ import { useRouter } from 'vue-router';
 
 import { getWorkflow } from '@/app/api/workflows';
 import { VIEWS } from '@/app/constants';
-import {
-	SAMPLE_SUBWORKFLOW_TRIGGER_ID,
-	SAMPLE_SUBWORKFLOW_WORKFLOW,
-} from '@/app/constants/samples';
-import { DEFAULT_NEW_WORKFLOW_NAME } from '@/app/constants/workflows';
+import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { useToast } from '@n8n/composables/useToast';
+import { createSampleSubworkflowInProject } from '@/app/utils/sampleSubworkflow';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useUIStore } from '@/app/stores/ui.store';
 import { stripToolSuffix, useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useInstallNode } from '@/features/settings/communityNodes/composables/useInstallNode';
@@ -160,7 +156,6 @@ provide(
 const router = useRouter();
 const toast = useToast();
 const credentialsStore = useCredentialsStore();
-const workflowsStore = useWorkflowsStore();
 const projectsStore = useProjectsStore();
 const sourceControlStore = useSourceControlStore();
 const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
@@ -623,15 +618,7 @@ async function handleCreateWorkflow() {
 	toolTelemetry.trackAddStarted('workflow');
 
 	try {
-		const sampleName = DEFAULT_NEW_WORKFLOW_NAME;
-		const matchingWorkflows = availableWorkflows.value.filter((workflow) =>
-			workflow.name?.startsWith(sampleName),
-		);
-		const newWorkflow = await workflowsStore.createNewWorkflow({
-			...SAMPLE_SUBWORKFLOW_WORKFLOW,
-			name: `${sampleName} ${matchingWorkflows.length + 1}`,
-			projectId,
-		});
+		const newWorkflow = await createSampleSubworkflowInProject(projectId);
 		const newRef = workflowToNewToolRef(newWorkflow);
 
 		openConfigForNewRef({
