@@ -689,7 +689,7 @@ describe('LeaseClaimer', () => {
 			for (const lease of heldLeases()) {
 				expect(lease.signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
 			}
-			expect(leases.release).toHaveBeenCalledTimes(2);
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(2);
 		});
 
 		it('counts the fail-safe threshold from the start of the last successful read', async () => {
