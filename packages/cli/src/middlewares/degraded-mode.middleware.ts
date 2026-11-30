@@ -1,31 +1,40 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
-import type { DegradedBootState } from '@/degraded-boot.state';
+import { canonicalizeDegradedRoutePath, type DegradedBootState } from '@/degraded-boot.state';
+
+const DEFAULT_RETRY_AFTER_SECONDS = 30;
 
 /**
  * Express middleware enforcing fail-closed degraded-mode boot.
  *
  * When `state.isDegraded` is true:
- * - `/healthz/readiness` returns 503 with the degraded reason so load balancers
- *   remove the node from traffic while `/healthz` stays 200 for liveness.
- * - Allowed admin and license recovery routes pass through.
+ * - `/healthz/readiness` (canonicalized, case-insensitive, trailing-slash tolerant)
+ *   returns 503 with the degraded reason so load balancers remove the node from
+ *   traffic while `/healthz` stays 200 for liveness.
+ * - Allowed admin and license recovery routes pass through after strict path
+ *   canonicalization (rejecting `..` traversal and malformed encodings).
  * - All workflow intake, webhook triggers, and other routes fail closed with 503.
  */
 export function createDegradedModeMiddleware(
 	state: DegradedBootState,
-	retryAfterSeconds = 30,
+	retryAfterSeconds = DEFAULT_RETRY_AFTER_SECONDS,
 ): RequestHandler {
+	const safeRetryAfter =
+		Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+			? Math.max(1, Math.ceil(retryAfterSeconds))
+			: DEFAULT_RETRY_AFTER_SECONDS;
+
 	return (req: Request, res: Response, next: NextFunction): void => {
 		if (!state.isDegraded) {
 			next();
 			return;
 		}
 
-		const pathname = req.path;
+		const canonical = canonicalizeDegradedRoutePath(req.path);
 		const snap = state.snapshot();
 
-		if (pathname === '/healthz/readiness') {
-			res.setHeader('Retry-After', String(retryAfterSeconds));
+		if (canonical === '/healthz/readiness') {
+			res.setHeader('Retry-After', String(safeRetryAfter));
 			res.status(503).json({
 				status: 'degraded',
 				code: 'DEGRADED_MODE',
@@ -35,12 +44,12 @@ export function createDegradedModeMiddleware(
 			return;
 		}
 
-		if (state.isRouteAllowed(pathname)) {
+		if (canonical !== null && state.isRouteAllowed(canonical)) {
 			next();
 			return;
 		}
 
-		res.setHeader('Retry-After', String(retryAfterSeconds));
+		res.setHeader('Retry-After', String(safeRetryAfter));
 		res.status(503).json({
 			error: 'service_unavailable',
 			code: 'DEGRADED_MODE',
