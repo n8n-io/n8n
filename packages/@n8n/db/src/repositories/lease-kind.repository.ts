@@ -128,26 +128,39 @@ export class LeaseKindRepository {
 			.execute();
 	}
 
-	/** Moves lastFullSyncAt to now when the interval has passed; returns true only for the instance that moved it. */
+	/** Moves lastFullSyncAt to now when the interval has passed; returns the time written only to the instance that moved it. */
 	async takeFullSyncTurn(
 		kind: string,
 		intervalSeconds: number,
 		ctx: OperationContext,
-	): Promise<boolean> {
+	): Promise<Date | undefined> {
 		if (!Number.isSafeInteger(intervalSeconds) || intervalSeconds < 1) {
 			throw new UnexpectedError('Full sync interval seconds must be a positive safe integer');
 		}
-		const result = await this.table
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			const result = await manager
+				.createQueryBuilder()
+				.update(LeaseKind)
+				.set({ lastFullSyncAt: () => dbStatementStartLiteral(this.isPostgres) })
+				.where(
+					`kind = :kind AND ("lastFullSyncAt" IS NULL OR "lastFullSyncAt" <= ${dbStatementStartPlusMsLiteral(this.isPostgres, -intervalSeconds * 1000)})`,
+					{ kind },
+				)
+				.execute();
+			if (result.affected !== 1) return undefined;
+			const row = await manager.findOneByOrFail(LeaseKind, { kind });
+			return row.lastFullSyncAt ?? undefined;
+		});
+	}
+
+	async returnFullSyncTurn(kind: string, takenAt: Date, ctx: OperationContext): Promise<void> {
+		await this.table
 			.managerFor(ctx)
 			.createQueryBuilder()
 			.update(LeaseKind)
-			.set({ lastFullSyncAt: () => dbStatementStartLiteral(this.isPostgres) })
-			.where(
-				`kind = :kind AND ("lastFullSyncAt" IS NULL OR "lastFullSyncAt" <= ${dbStatementStartPlusMsLiteral(this.isPostgres, -intervalSeconds * 1000)})`,
-				{ kind },
-			)
+			.set({ lastFullSyncAt: null })
+			.where('kind = :kind AND "lastFullSyncAt" = :takenAt', { kind, takenAt })
 			.execute();
-		return result.affected === 1;
 	}
 
 	/** Moves the fencing token counter up by `count`. Call it after `lockAndFetchTokenCounter` in the same transaction, so token ranges never overlap. Rejects a `count` below one. */
