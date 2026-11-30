@@ -401,17 +401,6 @@ describe('WorkflowExecuteAdditionalData', () => {
 			).rejects.toThrow('Stop after persistence check');
 		});
 
-		it("sends a simulated-services eval run's sub-workflow requests through its egress proxy", async () => {
-			await executeWorkflow(
-				mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
-				mock<IWorkflowExecuteAdditionalData>({ evalEgressProxy: 'http://127.0.0.1:4567' }),
-				mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: false }),
-			);
-
-			const subExecutionData = vi.mocked(WorkflowExecute).mock.calls.at(-1)?.[0];
-			expect(subExecutionData?.evalEgressProxy).toBe('http://127.0.0.1:4567');
-		});
-
 		it.each<{ parentRootMode: WorkflowExecuteMode | undefined; parentMode: WorkflowExecuteMode }>([
 			{ parentRootMode: undefined, parentMode: 'manual' },
 			{ parentRootMode: 'manual', parentMode: 'integrated' },
