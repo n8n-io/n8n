@@ -1,8 +1,7 @@
 // ---------------------------------------------------------------------------
-// Agent runtime case contract (AGENT-1665, AGENT-1666). Shared with lang-tracer:
+// Agent runtime case contract. Shared with lang-tracer:
 // `agentRun` on the case says how its seeded Agent is run, and `userTurns` /
-// `sessions` on a scenario say how the simulated user talks to it. The contract
-// is written up in agent-perf `docs/plans/2026-11-27-case-contract.md`.
+// `sessions` on a scenario say how the simulated user talks to it.
 // ---------------------------------------------------------------------------
 
 import { z } from 'zod';
@@ -24,10 +23,10 @@ export const AgentRunSchema = z
 		mode: z.enum(AGENT_RUN_MODES),
 		/** The seed id of the Agent under test. Defaults to the first seeded Agent. */
 		agent: z.string().min(1).optional(),
-		/** AGENT-1666: keep the seeded Agent's memory config. Omitted or false strips
+		/** Keep the seeded Agent's memory config. Omitted or false strips
 		 *  it, as today. */
 		keepMemory: z.boolean().optional(),
-		/** AGENT-1666: deep-merged onto the seeded Agent config, for test variants
+		/** Deep-merged onto the seeded Agent config, for test variants
 		 *  (for example episodic memory on vs off). Validated against the Agent
 		 *  config schema after the merge. */
 		configOverrides: z.record(z.string(), z.unknown()).optional(),
@@ -51,8 +50,9 @@ export function agentUnderTestIndex(
 	return seedAgents.findIndex((agent) => agent.id === wanted);
 }
 
-/** Contract fields that load today but do nothing until N3 (multi-turn) and N4
- *  (memory) land. Named so the run can warn instead of failing silently. */
+/** Contract fields that load today but do nothing until multi-turn runs and
+ *  memory runs are implemented. Named so the run can warn instead of failing
+ *  silently. */
 export function pendingAgentRunFields(testCase: {
 	agentRun?: AgentRun;
 	executionScenarios?: Array<Partial<Record<'userTurns' | 'sessions', unknown>>>;
@@ -95,9 +95,9 @@ export const AgentSessionsSchema = z.array(AgentSessionSchema).min(1).max(MAX_SE
 export const agentScenarioFields = {
 	/** Required (≥1, here or on a session) in direct mode. */
 	expectations: AgentExpectationsSchema.optional(),
-	/** AGENT-1666: omitted = a single opening message, as today. */
+	/** Omitted = a single opening message, as today. */
 	userTurns: AgentUserTurnsSchema.optional(),
-	/** AGENT-1666: one thread per session, all for the same user (episodic memory). */
+	/** One thread per session, all for the same user (episodic memory). */
 	sessions: AgentSessionsSchema.optional(),
 };
 
@@ -154,7 +154,7 @@ export function scenarioExpectations(scenario: AgentScenarioView): string[] {
 	];
 }
 
-/** Bridge until AGENT-1666 grades each expectation on its own: the judge gets
+/** Bridge until each expectation is graded on its own: the judge gets
  *  them as one bulleted criterion, after `successCriteria` when it has one. */
 export function scenarioJudgeCriteria(scenario: AgentScenarioView): string {
 	const expectations = scenarioExpectations(scenario);

@@ -73,7 +73,7 @@ export interface ToLangTracerOptions {
 export function unsupportedPushReason(testCase: EvalTestCaseInput): string | null {
 	const agentRuntimeFields = agentRuntimeFieldsIn(testCase);
 	if (agentRuntimeFields.length > 0) {
-		return `uses ${agentRuntimeFields.join(', ')}, which the LangTracer case-write contract does not carry yet (AGENT-1665/1666, lang-tracer L2/L3). Pushing would strip them and land a broken assistant case. Keep the case on disk until lang-tracer supports them.`;
+		return `uses ${agentRuntimeFields.join(', ')}, which the LangTracer case-write contract does not carry yet. Pushing would strip them and land a broken assistant case. Keep the case on disk until lang-tracer supports them.`;
 	}
 	if (testCase.credentials?.some((credential) => credential.description !== undefined)) {
 		return 'seeds credential descriptions, which the current LangTracer case-write schema does not store. Keep the case on disk until that contract supports descriptions.';

@@ -424,8 +424,8 @@ describe('attach round-trip: write → export → reparse', () => {
 	});
 });
 
-// lang-tracer's case-write contract has none of the agent runtime fields yet
-// (L2/L3). Pushing would strip them and land a broken assistant case, so the
+// lang-tracer's case-write contract has none of the agent runtime fields yet.
+// Pushing would strip them and land a broken assistant case, so the
 // push refuses with a reason that names the field.
 describe('unsupportedPushReason for the agent runtime contract', () => {
 	const scenario = { name: 's', description: 'd', dataSetup: 'x', successCriteria: 'y' };

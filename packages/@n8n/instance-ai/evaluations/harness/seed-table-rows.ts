@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Synthetic rows for seeded Data Tables (AGENT-1665). The restore inserts them
+// Synthetic rows for seeded Data Tables. The restore inserts them
 // with the table. Each cell is checked against its column here, at case load,
 // so a typo fails the case before it runs instead of as a 400 mid-restore.
 // Rows must be synthetic: real rows are the highest-PII part of a trace.

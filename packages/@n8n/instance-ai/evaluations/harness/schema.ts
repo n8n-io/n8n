@@ -258,7 +258,7 @@ const evalTestCaseObjectSchema = z
 		/** History restored before the live turn — one slot, `mode` says where it
 		 *  comes from. See `CaseSeedSchema`. */
 		seed: CaseSeedSchema.optional(),
-		/** How the seeded Agent is run (AGENT-1665). Omitted: an assistant build.
+		/** How the seeded Agent is run. Omitted: an assistant build.
 		 *  See `harness/agent-run-schema.ts`. */
 		agentRun: AgentRunSchema.optional(),
 		/**

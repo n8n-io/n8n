@@ -227,9 +227,9 @@ export interface ExecutionScenario {
 	 *  (TRUST-311). Seeded under their exact declared names so the built
 	 *  workflow's by-name data-table references resolve. */
 	seedDataTables?: InstanceAiEvalSeedDataTable[];
-	/** AGENT-1666: the simulated user's goal and turn cap. Agent runs only. */
+	/** The simulated user's goal and turn cap. Agent runs only. */
 	userTurns?: AgentUserTurns;
-	/** AGENT-1666: one thread per session, same user. Agent runs only. */
+	/** One thread per session, same user. Agent runs only. */
 	sessions?: AgentSession[];
 	/** Separate graded statements about the Agent run. Required in direct mode. */
 	expectations?: string[];
@@ -289,7 +289,7 @@ export interface WorkflowTestCase {
 	 *  LangSmith trace at run time and supplies the live turn itself, which is why
 	 *  `conversation` is optional for it. See `harness/schema.ts`. */
 	seed?: CaseSeed;
-	/** How the seeded Agent is run (AGENT-1665). Omitted: an assistant build. */
+	/** How the seeded Agent is run. Omitted: an assistant build. */
 	agentRun?: AgentRun;
 	/** Logical groupings this case belongs to (e.g. `['pr', 'full']`). Defaults to `['full']`. */
 	datasets: string[];

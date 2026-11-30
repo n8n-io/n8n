@@ -1,8 +1,8 @@
 // ---------------------------------------------------------------------------
-// Direct Agent runs (AGENT-1665). A case with `agentRun.mode: direct` has no
+// Direct Agent runs. A case with `agentRun.mode: direct` has no
 // assistant turn: the harness restores the seeded Agent into a fresh build
 // project, the restore binds each model to the case's declared credential of
-// its provider (TRUST-608), and the scenarios run straight against the Agent.
+// its provider, and the scenarios run straight against the Agent.
 // The result is shaped like an agent-anchored build, so the case pipeline runs
 // it through its usual agent scenario path.
 // ---------------------------------------------------------------------------

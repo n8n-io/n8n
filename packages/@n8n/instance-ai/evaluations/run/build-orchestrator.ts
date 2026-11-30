@@ -750,7 +750,7 @@ export function createBuildOrchestrator(deps: BuildOrchestratorDeps): BuildOrche
 		);
 	}
 
-	/** A direct Agent run (AGENT-1665): no builder of any kind, so it bypasses the
+	/** A direct Agent run: no builder of any kind, so it bypasses the
 	 *  MCP, prebuilt and assistant paths alike. No retry loop: a transport failure
 	 *  is evicted below and the next row restores again. */
 	async function runDirectAgentCase(

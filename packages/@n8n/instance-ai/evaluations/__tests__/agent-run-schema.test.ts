@@ -1,7 +1,7 @@
 import { scenarioJudgeCriteria } from '../harness/agent-run-schema';
 import { EvalTestCaseSchema } from '../harness/schema';
 
-// The case contract shared with lang-tracer (AGENT-1665/1666): `agentRun` on the
+// The case contract shared with lang-tracer: `agentRun` on the
 // case, `userTurns` / `sessions` on each scenario. Only `mode: direct` runs today;
 // the rest is pinned now so both repos can build on one shape.
 

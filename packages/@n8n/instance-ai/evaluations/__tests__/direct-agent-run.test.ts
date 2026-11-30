@@ -9,8 +9,8 @@ import { prepareDirectAgentRun } from '../run/direct-agent-run';
 import { LaneAllocator } from '../run/lane-allocator';
 import type { ExecutionScenario, WorkflowTestCase } from '../types';
 
-// AGENT-1665: a direct Agent run restores the seeded Agent, binds its model
-// credential through the restore (TRUST-608), and runs the scenarios against it.
+// A direct Agent run restores the seeded Agent, binds its model
+// credential through the restore, and runs the scenarios against it.
 // No assistant turn: the chat endpoint is never called.
 
 vi.mock('../credentials/seeder', async (importOriginal) => ({
