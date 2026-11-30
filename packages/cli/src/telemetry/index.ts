@@ -434,6 +434,43 @@ export class Telemetry implements TelemetryTracker {
 		}
 	}
 
+	private redactThroughGate(
+		eventName: string,
+		payload: Record<string, unknown>,
+		userId?: string,
+		maxInlineBytes = 32 * 1024,
+	): Record<string, unknown> | null {
+		const gate = this.redactionGate ?? new TelemetryRedactionGate();
+		const gated = gate.verifyAndRedact(
+			{
+				eventId: eventName,
+				cursor: '0',
+				executionId: 'n/a',
+				executionKind: 'workflow_v2',
+				status: eventName,
+				timestamp: new Date().toISOString(),
+				securityContext: {
+					actor: { id: userId ?? 'instance', kind: userId ? 'user' : 'system' },
+					authMethod: 'session',
+					projectId: 'instance',
+					redactionFloor: { policyId: 'default', version: '1' },
+					trustSource: 'local',
+				},
+				payload: {
+					kind: 'inline',
+					value: payload,
+					bytes: 0,
+					redacted: true,
+				},
+			},
+			{ maxInlineBytes },
+		);
+		if (!gated.accepted || gated.envelope.payload.kind !== 'inline') {
+			return null;
+		}
+		return gated.envelope.payload.value;
+	}
+
 	// Sets instance group properties and attaches user to instance group.
 	groupIdentify({
 		userId,
@@ -452,11 +489,29 @@ export class Telemetry implements TelemetryTracker {
 		const { instanceId } = this.instanceSettings;
 		if (!instanceId) return;
 
+		let redactedTraits: Record<string, string | number> | undefined;
+		if (traits !== undefined) {
+			const gated = this.redactThroughGate('groupIdentify', traits, userId);
+			if (gated === null) return;
+			redactedTraits = gated as Record<string, string | number>;
+		}
+
+		let redactedPostHogTraits: Record<string, string | number> | undefined;
+		if (postHog.traits !== undefined) {
+			if (postHog.traits === traits) {
+				redactedPostHogTraits = redactedTraits;
+			} else {
+				const gated = this.redactThroughGate('groupIdentify', postHog.traits, postHog.userId);
+				if (gated === null) return;
+				redactedPostHogTraits = gated as Record<string, string | number>;
+			}
+		}
+
 		if (this.postHog && postHog.userId) {
 			this.postHog.groupIdentify({
 				distinctId: `${instanceId}#${postHog.userId}`,
 				instanceId,
-				properties: this.withInstallId(postHog.traits),
+				properties: this.withInstallId(redactedPostHogTraits),
 			});
 		}
 
@@ -464,7 +519,7 @@ export class Telemetry implements TelemetryTracker {
 			this.rudderStack.group({
 				groupId: instanceId,
 				userId: userId ? `${instanceId}#${userId}` : instanceId, // Rudderstack requires a userId for group calls, using instanceId as fallback
-				traits: this.withInstallId(traits),
+				traits: this.withInstallId(redactedTraits),
 				context: {
 					ip: '0.0.0.0',
 				},
@@ -479,10 +534,17 @@ export class Telemetry implements TelemetryTracker {
 		const { instanceId, installId } = this.instanceSettings;
 		if (!instanceId) return;
 
+		let redactedTraits: Record<string, unknown> | undefined;
+		if (traits !== undefined) {
+			const gated = this.redactThroughGate('identify', traits as Record<string, unknown>, userId);
+			if (gated === null) return;
+			redactedTraits = gated;
+		}
+
 		if (this.rudderStack) {
 			this.rudderStack.identify({
 				userId: userId ? `${instanceId}#${userId}` : instanceId, // If no userId provided, falling back to instanceId for cross-compatibility
-				traits: { ...traits, instanceId, ...(installId && { installId }) },
+				traits: { ...redactedTraits, instanceId, ...(installId && { installId }) },
 				context: {
 					ip: '0.0.0.0',
 				},
@@ -492,7 +554,7 @@ export class Telemetry implements TelemetryTracker {
 		if (this.postHog && userId) {
 			this.postHog.identify({
 				distinctId: `${instanceId}#${userId}`,
-				properties: traits,
+				properties: redactedTraits,
 			});
 		}
 	}
