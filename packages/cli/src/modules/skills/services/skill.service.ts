@@ -1138,7 +1138,10 @@ export class SkillService {
 			skill: content,
 			skillHash: getSkillHash(content),
 			usedBy,
-			syncedFrom,
+			syncedFrom: syncedFrom && {
+				...syncedFrom,
+				canStopSyncing: item.canStopSyncing && syncedFrom.canStopSyncing,
+			},
 		};
 	}
 
@@ -1170,6 +1173,7 @@ export class SkillService {
 	}
 
 	private async toListItems(user: User, skills: Skill[]): Promise<SkillListItem[]> {
+		const writable = !this.instanceWriteAccess.isReadOnly();
 		const ids = skills.map((skill) => skill.id);
 		const [latest, usage, projects, creators, canEdit, canDelete, synced, skillSyncOn] =
 			await Promise.all([
@@ -1203,11 +1207,11 @@ export class SkillService {
 				availableToAssistant: skill.availableToAssistant,
 				availableToMCP: skill.availableToMCP,
 				// The source holds the content of a synced skill, so n8n cannot edit it.
-				canEdit: canEdit(skill) && !synced.has(skill.id),
-				canDelete: canDelete(skill),
+				canEdit: writable && canEdit(skill) && !synced.has(skill.id),
+				canDelete: writable && canDelete(skill),
 				// Stop syncing needs the update permission of the scope that the skill shares with its source.
 				// The route answers 404 while the Skill Sync flag is off for the user.
-				canStopSyncing: skillSyncOn && synced.has(skill.id) && canEdit(skill),
+				canStopSyncing: writable && skillSyncOn && synced.has(skill.id) && canEdit(skill),
 				syncState: synced.get(skill.id)?.state ?? null,
 				sourceId: synced.get(skill.id)?.sourceId ?? null,
 				createdAt: skill.createdAt.toISOString(),

@@ -33,7 +33,7 @@ import {
 	UnexpectedError,
 	UserError,
 } from '@n8n/errors';
-import { ProjectScopeService } from '@n8n/backend-services';
+import { InstanceWriteAccessService, ProjectScopeService } from '@n8n/backend-services';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { v7 as uuidv7, validate as isUuid } from 'uuid';
@@ -171,6 +171,7 @@ export class SkillSourceService {
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly toolBudget: SkillSourceToolBudget,
 		private readonly backoff: SkillSourceBackoff,
+		private readonly instanceWriteAccess: InstanceWriteAccessService,
 	) {}
 
 	/**
@@ -394,6 +395,7 @@ export class SkillSourceService {
 	/** Visible sources and pending update counts for the skills table. */
 	async list(user: User): Promise<SkillSourceListItem[]> {
 		await this.flagGate.assertEnabled(user);
+		const writable = !this.instanceWriteAccess.isReadOnly();
 		const projectIds = await this.skillAccess.visibleSourceProjects(user);
 		const sources = await this.sourceRepository.findVisibleSources(projectIds);
 		const shown = sources.flatMap((source) => {
@@ -440,11 +442,11 @@ export class SkillSourceService {
 				missingSkills: missingLinks
 					.filter(({ sourceId }) => sourceId === source.id)
 					.flatMap(({ skillId }) => missingNames.get(skillId)?.name ?? []),
-				canReplaceCredential: canReview(source) && canTakeCredential(source),
-				canReview: canReview(source),
-				canImport: canImport(source),
-				canMove: canDelete(source),
-				canDelete: canDelete(source),
+				canReplaceCredential: writable && canReview(source) && canTakeCredential(source),
+				canReview: writable && canReview(source),
+				canImport: writable && canImport(source),
+				canMove: writable && canDelete(source),
+				canDelete: writable && canDelete(source),
 			};
 		});
 	}
