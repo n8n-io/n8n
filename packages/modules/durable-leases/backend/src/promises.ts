@@ -9,3 +9,18 @@ export async function settled(promise: Promise<unknown>): Promise<void> {
 		() => {},
 	);
 }
+
+export async function sleepUnlessAborted(
+	ms: number,
+	signal: AbortSignal | undefined,
+): Promise<void> {
+	await new Promise<void>((resolve) => {
+		const done = () => {
+			clearTimeout(timer);
+			signal?.removeEventListener('abort', done);
+			resolve();
+		};
+		const timer = setTimeout(done, ms);
+		signal?.addEventListener('abort', done, { once: true });
+	});
+}
