@@ -75,7 +75,7 @@ export class ProjectRepository extends BaseRepository<Project> {
 		);
 	}
 
-	async findForPreferenceTarget(projectId: string, ctx: OperationContext): Promise<Project | null> {
+	async findById(projectId: string, ctx: OperationContext = {}): Promise<Project | null> {
 		return await this.managerFor(ctx).findOneBy(Project, { id: projectId });
 	}
 

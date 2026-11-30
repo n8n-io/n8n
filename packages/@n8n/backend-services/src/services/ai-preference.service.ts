@@ -683,7 +683,7 @@ export class AiPreferenceService {
 				}
 				// Personal projects pass too: the owner holds every scope on them.
 				const project = (await access.has(request.projectId, operation))
-					? await this.projectRepository.findForPreferenceTarget(request.projectId, ctx)
+					? await this.projectRepository.findById(request.projectId, ctx)
 					: null;
 				if (!project) {
 					throw new ForbiddenError('You are not allowed to set preferences for this project');
