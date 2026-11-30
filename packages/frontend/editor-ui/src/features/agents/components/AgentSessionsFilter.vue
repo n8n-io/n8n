@@ -52,6 +52,7 @@ const origins: Array<{ id: AgentSessionFilters['origin']; name: string }> = [
 	{ id: 'whatsapp', name: i18n.baseText('agentSessions.origin.whatsapp') },
 	{ id: 'teams', name: i18n.baseText('agentSessions.origin.teams') },
 	{ id: 'webhook', name: i18n.baseText('agentSessions.origin.webhook') },
+	{ id: 'public_api', name: i18n.baseText('agentSessions.origin.publicApi') },
 ];
 
 const statusItems: SelectItem[] = statuses.map(({ id, name }) => ({ value: id, label: name }));
