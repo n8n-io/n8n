@@ -503,7 +503,7 @@ export async function executeAgentScenario(
 	seedContext?: ScenarioSeedContext,
 	/** The build's project. Absent: the client's personal project. */
 	projectId?: string,
-	/** A direct run's memory and config options (AGENT-1666). */
+	/** A direct run's memory and config options. */
 	agentRun?: InstanceAiEvalAgentRunOptions,
 ): Promise<ExecutionScenarioResult> {
 	if (seedContext) {

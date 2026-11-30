@@ -424,7 +424,8 @@ describe('attach round-trip: write → export → reparse', () => {
 	});
 });
 
-// lang-tracer #613 and L3 carry the agent runtime fields: they are pushed as authored.
+// lang-tracer's case-write contract carries the agent runtime fields: they are
+// pushed as authored.
 describe('the agent runtime contract on push', () => {
 	const scenario = { name: 's', description: 'd', dataSetup: 'x', successCriteria: 'y' };
 	const inlineSeed = (dataTables: unknown[] = []) =>

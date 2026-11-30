@@ -1480,7 +1480,7 @@ export class N8nClient {
 		timeoutMs: number = 120_000,
 		/** A turn of a multi-turn run. Omitted: single-shot, as before. */
 		thread?: InstanceAiEvalAgentThreadTurn,
-		/** Memory and config variants, and whether to wait for memory (AGENT-1666). */
+		/** Memory and config variants, and whether to wait for memory. */
 		options: Pick<InstanceAiEvalAgentExecutionRequest, 'agentRun' | 'awaitMemory'> = {},
 	): Promise<InstanceAiEvalAgentExecutionResult> {
 		const body: Pick<

@@ -68,7 +68,7 @@ function effectiveToolName(toolName: string, input: unknown): string {
 //     yet (vector stores, SSE-transport MCP, chat integrations; memory unless
 //     the request keeps it) are pruned from a config copy and reported as
 //     `skippedFeatures`. Kept memory runs for real: worker models, embeddings,
-//     and the runtime's own thread history (AGENT-1666).
+//     and the runtime's own thread history.
 // The runtime is built UNCACHED (never through AgentRuntimeCacheService) so an
 // instrumented runtime can never leak into a normal chat run.
 // ---------------------------------------------------------------------------
@@ -118,7 +118,7 @@ interface EvalAgentWorld {
 	seed: InstanceAiEvalAgentScenarioSeed;
 	instrumentation: RuntimeInstrumentation;
 	evidence: { current: AgentRunEvidence };
-	/** The prepared config keeps memory: the runtime keeps the threads (AGENT-1666). */
+	/** The prepared config keeps memory: the runtime keeps the threads. */
 	memoryOn: boolean;
 	/** Every thread of this resource so far, for the memory snapshot. */
 	threadIds: Set<string>;

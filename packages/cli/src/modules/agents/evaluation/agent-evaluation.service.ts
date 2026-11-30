@@ -40,7 +40,7 @@ export class AgentEvaluationService {
 
 	/**
 	 * What an eval Agent's memory stored for one simulated user (resource), so
-	 * the judge can grade memory expectations against it (AGENT-1666).
+	 * the judge can grade memory expectations against it.
 	 */
 	async readStoredMemory(
 		agentId: string,

@@ -90,7 +90,7 @@ function turn(
 	};
 }
 
-describe('EvalAgentExecutionService with memory (AGENT-1666)', () => {
+describe('EvalAgentExecutionService with memory', () => {
 	let generate: ReturnType<typeof vi.fn>;
 	let approve: ReturnType<typeof vi.fn>;
 	let close: ReturnType<typeof vi.fn>;

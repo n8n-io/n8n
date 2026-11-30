@@ -173,7 +173,7 @@ function judgeContext(): string {
 	return `${input?.artifactContext ?? ''}\n${input?.scenarioContext ?? ''}`;
 }
 
-describe('executeAgentScenario with memory (AGENT-1666)', () => {
+describe('executeAgentScenario with memory', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		vi.mocked(verifyBuildExpectations).mockImplementation(async (expectations) =>

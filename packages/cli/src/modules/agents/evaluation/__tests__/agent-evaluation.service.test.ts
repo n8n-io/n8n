@@ -182,7 +182,7 @@ describe('AgentEvaluationService', () => {
 		expect(repository.save).not.toHaveBeenCalled();
 	});
 
-	describe('memory and config overrides (AGENT-1666)', () => {
+	describe('memory and config overrides', () => {
 		const memory = {
 			enabled: true,
 			storage: 'n8n',
@@ -381,7 +381,7 @@ describe('AgentEvaluationService', () => {
 		1_000,
 	);
 
-	describe('stored memory reads (AGENT-1666)', () => {
+	describe('stored memory reads', () => {
 		it('returns what the memory store holds for the resource', async () => {
 			const { service, memoryReader } = setup();
 			const stored = {

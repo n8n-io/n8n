@@ -42,7 +42,7 @@ const COMPARED_KEYS = [
 	// Stored at `metadata.seed` and emitted back by the export (lang-tracer #113).
 	// Compared so a seed-only edit isn't misread as unchanged and left unpushed.
 	'seed',
-	// Stored at `metadata.agentRun` and emitted back by the export (lang-tracer L3).
+	// Stored at `metadata.agentRun` and emitted back by the export.
 	'agentRun',
 ] as const;
 

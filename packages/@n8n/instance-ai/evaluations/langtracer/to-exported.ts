@@ -13,7 +13,7 @@ export interface LangTracerScenario {
 	successCriteria?: string;
 	requires?: string;
 	seedDataTables?: ExecutionScenario['seedDataTables'];
-	/** Agent cases (lang-tracer #613 / L3): graded statements, multi-turn chats, sessions. */
+	/** Agent cases: graded statements, multi-turn chats, sessions. */
 	expectations?: ExecutionScenario['expectations'];
 	userTurns?: ExecutionScenario['userTurns'];
 	sessions?: ExecutionScenario['sessions'];
@@ -48,7 +48,7 @@ export interface LangTracerCreateCaseBody {
 	seed?: PushableSeed;
 	credentialFixture?: string;
 	requiresMemoryCompaction?: boolean;
-	/** How the seeded Agent is run (AGENT-1665/1666), stored at `metadata.agentRun`. */
+	/** How the seeded Agent is run, stored at `metadata.agentRun`. */
 	agentRun?: EvalTestCaseInput['agentRun'];
 }
 
@@ -137,7 +137,7 @@ export function unsupportedPushReason(
 	}
 }
 
-/** Seed tables with synthetic rows (AGENT-1665). */
+/** Seed tables with synthetic rows. */
 function hasSeedRows(testCase: EvalTestCaseInput): boolean {
 	const seedTables = testCase.seed?.mode === 'inline' ? testCase.seed.dataTables : [];
 	return seedTables.some((table) => table.rows !== undefined);

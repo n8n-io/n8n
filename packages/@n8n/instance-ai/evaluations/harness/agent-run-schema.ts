@@ -17,9 +17,8 @@ export const MAX_SESSIONS = 5;
 
 /** A case with `agentRun` restores its seeded Agent and runs the scenarios
  *  against it directly, with no assistant turn. A case without `agentRun` is an
- *  assistant build, as before. `keepMemory` and `configOverrides` (AGENT-1666)
- *  are the eval endpoint's `agentRun` options, sent as they are on every turn
- *  of the run. */
+ *  assistant build, as before. `keepMemory` and `configOverrides` are the eval
+ *  endpoint's `agentRun` options, sent as they are on every turn of the run. */
 export const AgentRunSchema = z
 	.object({
 		/** The seed id of the Agent under test. Defaults to the first seeded Agent. */

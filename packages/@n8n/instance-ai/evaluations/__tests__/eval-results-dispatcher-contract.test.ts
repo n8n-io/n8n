@@ -178,7 +178,7 @@ interface DispatcherView {
 				execErrors: string[];
 				/** Agent runs: the multi-turn conversation, sessions marked by `heading`. */
 				transcript?: TranscriptTurn[];
-				/** Graded by its expectations: not a scored scenario unit (AGENT-1666). */
+				/** Graded by its expectations: not a scored scenario unit. */
 				expectationGraded?: boolean;
 				/** Agent memory runs: the memory config the run used. */
 				memoryConfig?: Record<string, unknown>;

@@ -76,7 +76,7 @@ export function withTurnCount(error: unknown, turnCount: number): AgentRunError 
 }
 
 /** `awaitMemory`: wait for the turn's background memory work before the
- *  response, because a later session of the same user follows (AGENT-1666). */
+ *  response, because a later session of the same user follows. */
 export type ExecuteAgentTurn = (
 	thread: InstanceAiEvalAgentThreadTurn,
 	options: { awaitMemory: boolean },

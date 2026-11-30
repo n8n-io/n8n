@@ -4,7 +4,7 @@ import {
 	type AgentJsonConfig,
 } from './agent-json-config.schema';
 
-/** A partial Agent config, deep-merged onto a seeded one (eval variants, AGENT-1666). */
+/** A partial Agent config, deep-merged onto a seeded one (eval variants). */
 export type AgentConfigOverrides = Record<string, unknown>;
 
 export type AgentConfigOverrideResult =

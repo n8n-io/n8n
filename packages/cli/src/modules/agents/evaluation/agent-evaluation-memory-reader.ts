@@ -13,7 +13,7 @@ export type StoredMemory = Pick<InstanceAiEvalAgentMemoryState, 'observations' |
 /**
  * Reads what an eval Agent's memory stored for one simulated user (resource),
  * so the judge can grade memory expectations against it and the eval can tell
- * whether background memory work has settled (AGENT-1666).
+ * whether background memory work has settled.
  */
 @Service()
 export class EvalAgentMemoryReader {
