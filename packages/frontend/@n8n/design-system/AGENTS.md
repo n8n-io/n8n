@@ -13,7 +13,7 @@
 - **Should** bind fixed props of a child component from a fixed props object. Add a comment that tells why each prop must stay fixed.
 - **Should** declare state that the parent owns as a named prop. Declare the change as `update:<name>` on the emits interface.
 - **Should** name the prop for that state. For example, `N8nSettingsEnableRow` uses `enabled`. Callers bind `:enabled` and `@update:enabled`.
-- **Should** use `defineModel` only when the component must also work with no parent binding. `N8nSettingsRow` does this for its disclosure state.
+- **Should** support uncontrolled mode only when the component must also work with no parent binding. Forward to a primitive that handles both modes. If no primitive exists, use `defineModel`. `N8nSettingsRow` does this for its disclosure state. See [Controlled/Uncontrolled](#controlleduncontrolled).
 - **Should** avoid boolean props where possible (e.g `variant: 'default' | 'solid' | 'outline'` instead of `isDefault, isSolid, isOutline`)
 - **Should** use affirmative prop names over inverted ones (e.g `showItems` instead of `hideItems`)
 - **Should** make components deep, not shallow. See [Prefer deep components over shallow ones](#prefer-deep-components-over-shallow-ones).
@@ -35,11 +35,10 @@ Depth gives two benefits:
   they learn.
 - **Locality** for maintainers: a fix in one component fixes all callers.
 
-Use the deletion test. Imagine that you delete the component:
-
-- If the complexity goes away, the component was a pass-through. Remove it or
-  make it deeper.
-- If the complexity comes back in many callers, the component earns its place.
+Depth applies to UI behavior: focus, keyboard, feedback state, layout, and
+accessibility. App logic and data loading stay with the caller. See
+[Decouple global state from UI](#decouple-global-state-from-ui) and
+[Keep interfaces generic for dependency injection](#keep-interfaces-generic-for-dependency-injection).
 
 ❌ Don't: make a wrapper that forwards each style and state as a prop. The caller
 must still know all the behavior.
@@ -80,7 +79,7 @@ that adds no behavior, style, or semantics.
 
 Keep components pure. They must not know about app logic e.g Pinia stores, APIs, Router, feature flags etc.
 
-Use thin wrapper components that handles state (e.g read from store) and passes data downward to the design system component.
+Use thin wrapper components outside the design system that handle state (e.g read from store) and passes data downward to the design system component.
 
 ❌ Don't: read app state inside a design system component.
 
@@ -107,6 +106,8 @@ wrapper connects it to the store.
 export interface SettingsEnableRowProps {
 	/** Row title. */
 	title: string;
+	/** Text under the title. */
+	description?: string;
 	/** Current enabled state. The parent owns this value. */
 	enabled: boolean;
 }
@@ -121,7 +122,7 @@ const emit = defineEmits<SettingsEnableRowEmits>();
 </script>
 
 <template>
-	<N8nSettingsRow :title="title">
+	<N8nSettingsRow :title="title" :description="description">
 		<template #action>
 			<N8nSwitch :model-value="enabled" @update:model-value="emit('update:enabled', $event)" />
 		</template>
@@ -279,14 +280,15 @@ const enabled = ref(false);
 A component with many boolean props for modes is hard to read and hard to
 change.
 
-Split the component into small parts and let callers compose them with slots. If a
+Split the component into parts and let callers compose them with slots. Each part
+must still be deep: it hides its own behavior behind a small interface. If a
 prop only switches which markup renders, it should probably be a slot or a separate component.
 
 ❌ Don't: one component with a flag for each layout part.
 
 ```vue
 <N8nDialog
-	title="Edit profile"
+	header="Edit profile"
 	description="Make changes to your profile."
 	show-footer
 	show-cancel-button
@@ -316,7 +318,7 @@ prop only switches which markup renders, it should probably be a slot or a separ
 
 - **Do** export every part from the component `index.ts` (`N8nDialog`, `N8nDialogBody`, `N8nDialogFooter`, ...).
 - **Do** type slots with `defineSlots` and add a JSDoc comment to each slot.
-- **Do** keep a prop for content that is always plain text (`title`, `description`). Add a slot with the same name when callers need custom markup. `N8nSettingsRow` has a `title` prop and an `info` slot.
+- **Do** keep a prop for content that is always plain text (`header`, `title`, `description`). Add a slot when callers need custom markup. `N8nSettingsRow` has `title` and `description` props, and an `info` slot that replaces them.
 - **Don't** add a boolean to hide each optional part. If the caller does not fill the slot, do not render it. Use `$slots.<name>` to check.
 - **Don't** let a prop and a slot do the same thing without a documented priority.
 
