@@ -21,7 +21,7 @@ const NEW_COLUMNS = ['failedStartAttempts', 'nextStartAttemptAt', 'lastError', '
 describe('AddLeaseClaimColumns migration', () => {
 	let dataSource: DataSource;
 
-	beforeAll(async () => {
+	beforeEach(async () => {
 		const dbConnection = Container.get(DbConnection);
 		await dbConnection.init();
 		dataSource = Container.get(DataSource);
@@ -31,26 +31,28 @@ describe('AddLeaseClaimColumns migration', () => {
 		await initDbUpToMigration(MIGRATION_NAME);
 	});
 
-	afterAll(async () => {
+	afterEach(async () => {
 		await Container.get(DbConnection).close();
 	});
 
-	async function withContext(fn: (context: TestMigrationContext) => Promise<void>) {
+	async function withContext<T>(fn: (context: TestMigrationContext) => Promise<T>) {
 		const context = createTestMigrationContext(dataSource);
 		try {
-			await fn(context);
+			return await fn(context);
 		} finally {
 			await context.queryRunner.release();
 		}
 	}
 
-	async function getLease(context: TestMigrationContext) {
+	async function getLeaseColumns(context: TestMigrationContext) {
 		const table = await context.queryRunner.getTable(`${context.tablePrefix}lease`);
 		if (!table) throw new Error('Table lease not found');
 		return table;
 	}
 
-	async function insertLease(context: TestMigrationContext, leaseKind: string) {
+	async function insertLease(context: TestMigrationContext) {
+		const leaseKind = `k-${randomUUID().slice(0, 8)}`;
+		const key = randomUUID();
 		await context.runQuery(
 			`INSERT INTO ${context.escape.tableName('lease_kind')} ("kind") VALUES (:leaseKind)`,
 			{ leaseKind },
@@ -58,38 +60,35 @@ describe('AddLeaseClaimColumns migration', () => {
 		await context.runQuery(
 			`INSERT INTO ${context.escape.tableName('lease')} ("leaseKind", "key", "data", "dataHash")
 			 VALUES (:leaseKind, :key, '{}', 'hash')`,
-			{ leaseKind, key: randomUUID() },
+			{ leaseKind, key },
+		);
+		return leaseKind;
+	}
+
+	async function readLease(context: TestMigrationContext, leaseKind: string) {
+		return await context.runQuery<Record<string, unknown>[]>(
+			`SELECT * FROM ${context.escape.tableName('lease')} WHERE "leaseKind" = :leaseKind`,
+			{ leaseKind },
 		);
 	}
 
-	it('adds no start attempt or error columns before it runs', async () => {
-		await withContext(async (context) => {
-			const table = await getLease(context);
-			expect(NEW_COLUMNS.filter((name) => table.findColumnByName(name))).toEqual([]);
-		});
-	});
-
 	it('gives existing leases zero failed attempts and null for the other columns', async () => {
-		const leaseKind = `k-${randomUUID().slice(0, 8)}`;
-		await withContext(async (context) => insertLease(context, leaseKind));
+		const leaseKind = await withContext(insertLease);
 
 		await runSingleMigration(MIGRATION_NAME);
 
-		await withContext(async (context) => {
-			const [row] = await context.runQuery<Array<Record<string, unknown>>>(
-				`SELECT * FROM ${context.escape.tableName('lease')} WHERE "leaseKind" = :leaseKind`,
-				{ leaseKind },
-			);
-			expect(Number(row.failedStartAttempts)).toBe(0);
-			expect(row.nextStartAttemptAt).toBeNull();
-			expect(row.lastError).toBeNull();
-			expect(row.lastErrorAt).toBeNull();
-		});
+		const [row] = await withContext(async (context) => await readLease(context, leaseKind));
+		expect(Number(row.failedStartAttempts)).toBe(0);
+		expect(row.nextStartAttemptAt).toBeNull();
+		expect(row.lastError).toBeNull();
+		expect(row.lastErrorAt).toBeNull();
 	});
 
 	it('adds the columns with their types, lengths, nullability and default', async () => {
+		await runSingleMigration(MIGRATION_NAME);
+
 		await withContext(async (context) => {
-			const table = await getLease(context);
+			const table = await getLeaseColumns(context);
 			const timestamp = isSqlite ? 'datetime' : 'timestamp with time zone';
 			const varchar = isSqlite ? 'varchar' : 'character varying';
 
@@ -105,18 +104,25 @@ describe('AddLeaseClaimColumns migration', () => {
 		});
 	});
 
-	it('drops the columns on down and can be re-applied', async () => {
+	it('drops only the new columns on down, keeps existing leases, and can be re-applied', async () => {
+		const leaseKind = await withContext(insertLease);
+		await runSingleMigration(MIGRATION_NAME);
+
 		await undoLastSingleMigration();
 
 		await withContext(async (context) => {
-			const table = await getLease(context);
+			const table = await getLeaseColumns(context);
 			expect(NEW_COLUMNS.filter((name) => table.findColumnByName(name))).toEqual([]);
+
+			const rows = await readLease(context, leaseKind);
+			expect(rows).toHaveLength(1);
+			expect(rows[0].dataHash).toBe('hash');
 		});
 
 		await runSingleMigration(MIGRATION_NAME);
 
 		await withContext(async (context) => {
-			const table = await getLease(context);
+			const table = await getLeaseColumns(context);
 			expect(NEW_COLUMNS.filter((name) => table.findColumnByName(name))).toEqual(NEW_COLUMNS);
 		});
 	});
