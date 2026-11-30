@@ -24,6 +24,18 @@ describe('LeasesConfig', () => {
 		expect(leases.marginSeconds).toBe(4);
 	});
 
+	it('reads the hand-over, sync lock and full pass settings from the environment', () => {
+		vi.stubEnv('N8N_LEASES_HANDOVER_SECONDS', '45');
+		vi.stubEnv('N8N_LEASES_SYNC_LOCK_SECONDS', '15');
+		vi.stubEnv('N8N_LEASES_FULL_PASS_SECONDS', '600');
+
+		const { leases } = Container.get(GlobalConfig);
+
+		expect(leases.handoverSeconds).toBe(45);
+		expect(leases.syncLockSeconds).toBe(15);
+		expect(leases.fullPassSeconds).toBe(600);
+	});
+
 	it('accepts the largest lease timing value', () => {
 		vi.stubEnv('N8N_LEASES_LEASE_SECONDS', '2147483');
 		vi.stubEnv('N8N_LEASES_RENEW_SECONDS', '2147483');
