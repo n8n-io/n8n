@@ -300,10 +300,35 @@ function flushQueuedHandoff(threadId: string) {
 	stashHandoff(threadId, queued);
 }
 
+/** A pre-fill that the host set before the panel had a thread, with the subject it is for. */
+const queuedPrefill = ref<{ draft: PendingComposerDraft; subjectKey: string } | null>(null);
+
+function subjectKeyOf(subject: InstanceAiEmbedSubject): string {
+	return `${subject.type}:${subject.projectId ?? ''}:${subject.id}`;
+}
+
+// A pre-fill for one subject must not reach the thread of the next subject.
+watch(
+	() => subjectKeyOf(props.subject),
+	() => {
+		queuedPrefill.value = null;
+	},
+);
+
+/** The conversation of the thread reads the stash when it mounts. */
+function flushQueuedPrefill(threadId: string) {
+	const queued = queuedPrefill.value;
+	if (!queued) return;
+	queuedPrefill.value = null;
+	if (queued.subjectKey !== subjectKeyOf(props.subject)) return;
+	stashPendingComposerDraft(threadId, queued.draft);
+}
+
 /** Every path that discovers a thread id routes through here so a queued
  * hand-off always lands before the host (and the conversation) see the id. */
 function emitThreadId(threadId: string) {
 	flushQueuedHandoff(threadId);
+	flushQueuedPrefill(threadId);
 	emit('update:threadId', threadId);
 }
 
@@ -338,12 +363,26 @@ function handoff(context: InstanceAiHandoffContext, initialDraft?: PendingCompos
 }
 
 /**
- * Puts n8n-authored text into the mounted conversation's composer without
- * sending it. The host (e.g. the agent builder) owns the wording and the
- * pre-fill tag. A no-op while no thread is mounted yet.
+ * Puts n8n-authored text into the conversation's composer without sending it.
+ * The host (e.g. the agent builder) owns the wording and the pre-fill tag.
+ * Before a conversation mounts, the text waits for the thread that the panel
+ * opens next.
  */
 function setPrefill(prefill: InstanceAiPrefillPayload) {
-	activeChat.value?.setPrefill(prefill);
+	const conversation = activeChat.value;
+	if (conversation) {
+		conversation.setPrefill(prefill);
+		return;
+	}
+	queuedPrefill.value = {
+		draft: {
+			text: prefill.text,
+			prefillType: prefill.prefillType,
+			...(prefill.prefillId ? { prefillId: prefill.prefillId } : {}),
+		},
+		subjectKey: subjectKeyOf(props.subject),
+	};
+	if (activeThreadId.value) flushQueuedPrefill(activeThreadId.value);
 }
 
 /**
@@ -488,6 +527,9 @@ async function resumeOrMintThread() {
  */
 const threadIdVerified = ref(!props.threadId);
 const activeThreadId = computed(() => (threadIdVerified.value ? props.threadId : undefined));
+watch(activeThreadId, (threadId) => {
+	if (threadId) flushQueuedPrefill(threadId);
+});
 /** The verified thread runs on the Assistant agent, not on the current runtime. */
 const isAgentThread = ref(false);
 /** The credit total of the open thread, from the store of its runtime. */
@@ -704,7 +746,7 @@ const ThreadScope = defineComponent({
 		watch(
 			() => buildingArtifactIds.value.has(props.subject.id),
 			(value) => scopeEmit('update:building', value),
-			{ immediate: true },
+			{ immediate: true, flush: 'sync' },
 		);
 		return () =>
 			h(
