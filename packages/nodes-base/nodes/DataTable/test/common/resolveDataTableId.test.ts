@@ -100,7 +100,8 @@ describe('resolveDataTableId', () => {
 			expect(result).toBe('resolved-table-id');
 			expect(mockAggregateProxy.getManyAndCount).toHaveBeenCalledWith({
 				filter: { name: 'my table' },
-				take: 1,
+				take: 100,
+				skip: 0,
 			});
 		});
 
@@ -128,7 +129,8 @@ describe('resolveDataTableId', () => {
 
 			expect(mockAggregateProxy.getManyAndCount).toHaveBeenCalledWith({
 				filter: { name: 'customers' },
-				take: 1,
+				take: 100,
+				skip: 0,
 			});
 		});
 
@@ -183,7 +185,8 @@ describe('resolveDataTableId', () => {
 			expect(result).toBe('table-id');
 			expect(mockAggregateProxy.getManyAndCount).toHaveBeenCalledWith({
 				filter: { name: 'users & customers' },
-				take: 1,
+				take: 100,
+				skip: 0,
 			});
 		});
 	});
