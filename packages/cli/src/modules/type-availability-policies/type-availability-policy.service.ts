@@ -1131,7 +1131,7 @@ export class TypeAvailabilityPolicyService {
 	 * Team projects without a project scope get the result of an unconfigured project scope.
 	 * Throws `NotFoundError` when no loaded type of `kind` has this name.
 	 */
-	async getTeamProjectAccess(kind: string, name: string): Promise<TypeProjectAccessResponse> {
+	async getTypeProjectAccess(kind: string, name: string): Promise<TypeProjectAccessResponse> {
 		const isLoaded = loadedCheckFor(kind, this.nodeTypes, this.loadNodesAndCredentials);
 		if (!isLoaded({ kind: 'name', value: name })) {
 			throw new NotFoundError(`Unknown type "${name}"`);
@@ -1141,13 +1141,17 @@ export class TypeAvailabilityPolicyService {
 			this.composeForAllProjects(kind, [name]),
 			this.projectRepository.findTeamProjectIds(),
 		]);
-		const verdictOf = new Map(byProject.map(({ projectId, verdicts }) => [projectId, verdicts[0]]));
+		// One type was composed, so each verdict list holds one verdict.
+		const [unconfigured] = withoutProjectPolicy;
+		const verdictOf = new Map(
+			byProject.map(({ projectId, verdicts: [verdict] }) => [projectId, verdict]),
+		);
 
 		// Iterating team project IDs drops a deleted project that the snapshot still holds.
 		return {
 			instance: this.instanceAccessReader(kind)(instance, name),
 			projects: teamProjectIds.map((projectId) =>
-				toTeamProjectTypeAccess(projectId, verdictOf.get(projectId) ?? withoutProjectPolicy[0]),
+				toTeamProjectTypeAccess(projectId, verdictOf.get(projectId) ?? unconfigured),
 			),
 		};
 	}

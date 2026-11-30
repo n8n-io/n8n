@@ -2985,7 +2985,7 @@ describe('TypeAvailabilityPolicyService', () => {
 			});
 		});
 
-		describe('getTeamProjectAccess', () => {
+		describe('getTypeProjectAccess', () => {
 			const ALLOW_RULE: PolicyRule = { ...RULE, id: 'r-allow', action: 'allow' };
 			const RULE_FOR_OTHER_TYPE: PolicyRule = {
 				...RULE,
@@ -3012,7 +3012,7 @@ describe('TypeAvailabilityPolicyService', () => {
 
 			it('throws NotFoundError for an unknown name and reads nothing', async () => {
 				await expect(
-					service.getTeamProjectAccess(KIND, 'n8n-nodes-base.doesNotExist'),
+					service.getTypeProjectAccess(KIND, 'n8n-nodes-base.doesNotExist'),
 				).rejects.toThrow(NotFoundError);
 
 				expect(snapshot.read).not.toHaveBeenCalled();
@@ -3022,7 +3022,7 @@ describe('TypeAvailabilityPolicyService', () => {
 			it('gives a team project without a scope row the unconfigured result', async () => {
 				givenScopes(loadedPolicy({ scopeId: 'scope-1' }), []);
 
-				const result = await service.getTeamProjectAccess(KIND, TYPE);
+				const result = await service.getTypeProjectAccess(KIND, TYPE);
 
 				expect(result.projects).toEqual([
 					{ projectId: 'project-a', access: 'allow', source: 'instance' },
@@ -3033,7 +3033,7 @@ describe('TypeAvailabilityPolicyService', () => {
 			it('leaves out a scope row whose project is not a team project', async () => {
 				givenScopes(loadedPolicy({ scopeId: 'scope-1' }), [projectPolicy('personal-1', [RULE])]);
 
-				const result = await service.getTeamProjectAccess(KIND, TYPE);
+				const result = await service.getTypeProjectAccess(KIND, TYPE);
 
 				expect(result.projects.map(({ projectId }) => projectId)).toEqual([
 					'project-a',
@@ -3053,6 +3053,12 @@ describe('TypeAvailabilityPolicyService', () => {
 					instanceRules: [DELEGATE_RULE],
 					projectRules: [],
 					expected: { access: 'deny', source: 'instance' },
+				},
+				{
+					case: 'instance delegate, project deny',
+					instanceRules: [DELEGATE_RULE],
+					projectRules: [RULE],
+					expected: { access: 'deny', source: 'project' },
 				},
 				{
 					case: 'instance delegate, project allow rule',
@@ -3077,7 +3083,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					projectPolicy('project-a', projectRules),
 				]);
 
-				const result = await service.getTeamProjectAccess(KIND, TYPE);
+				const result = await service.getTypeProjectAccess(KIND, TYPE);
 
 				expect(result.projects[0]).toEqual({ projectId: 'project-a', ...expected });
 			});
@@ -3085,7 +3091,7 @@ describe('TypeAvailabilityPolicyService', () => {
 			it('reports the instance access before composition', async () => {
 				givenScopes(loadedPolicy({ scopeId: 'scope-1', rules: [DELEGATE_RULE] }), []);
 
-				const result = await service.getTeamProjectAccess(KIND, TYPE);
+				const result = await service.getTypeProjectAccess(KIND, TYPE);
 
 				expect(result.instance).toEqual({
 					name: TYPE,

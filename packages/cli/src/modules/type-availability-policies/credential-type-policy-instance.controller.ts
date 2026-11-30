@@ -75,12 +75,12 @@ export class CredentialTypePolicyInstanceController {
 	@Get('/project-access')
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
 	@GlobalScope('credentialTypePolicy:manage')
-	async getTeamProjectAccess(
+	async getTypeProjectAccess(
 		_req: AuthenticatedRequest,
 		_res: Response,
 		@Query query: TypeProjectAccessQueryDto,
 	): Promise<TypeProjectAccessResponse> {
-		return await this.service.getTeamProjectAccess(CREDENTIAL_TYPES_KIND, query.name);
+		return await this.service.getTypeProjectAccess(CREDENTIAL_TYPES_KIND, query.name);
 	}
 
 	@Get('/usage')

@@ -78,12 +78,12 @@ export class TypeAvailabilityPolicyInstanceController {
 	@Get('/project-access')
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
 	@GlobalScope('nodeTypePolicy:manage')
-	async getTeamProjectAccess(
+	async getTypeProjectAccess(
 		_req: AuthenticatedRequest,
 		_res: Response,
 		@Query query: TypeProjectAccessQueryDto,
 	): Promise<TypeProjectAccessResponse> {
-		return await this.service.getTeamProjectAccess(NODE_TYPES_KIND, query.name);
+		return await this.service.getTypeProjectAccess(NODE_TYPES_KIND, query.name);
 	}
 
 	@Patch('/instance/access')
