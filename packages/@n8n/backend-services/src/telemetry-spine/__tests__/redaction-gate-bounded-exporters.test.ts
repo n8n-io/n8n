@@ -1,0 +1,264 @@
+import {
+	type BoundedTelemetryExporter,
+	TelemetrySpineDispatcher,
+} from '../bounded-telemetry-exporter';
+import type {
+	ExecutionEventEnvelope,
+	ExecutionSecurityContext,
+} from '../execution-event-envelope.types';
+import { TelemetryRedactionGate } from '../telemetry-redaction-gate.service';
+
+const securityContext: ExecutionSecurityContext = {
+	actor: { id: 'user-7', kind: 'user' },
+	authMethod: 'session',
+	projectId: 'proj-sec',
+	redactionFloor: { policyId: 'strict-pii', version: '2' },
+	trustSource: 'local',
+};
+
+function makeEnvelope(overrides: Partial<ExecutionEventEnvelope> = {}): ExecutionEventEnvelope {
+	return {
+		eventId: 'evt-1',
+		cursor: 'cur-1',
+		executionId: 'exec-1',
+		executionKind: 'workflow_v2',
+		status: 'completed',
+		timestamp: '2026-11-29T12:30:00.000Z',
+		securityContext,
+		payload: {
+			kind: 'inline',
+			value: { workflowId: 'wf-1', secret: 'raw-token' },
+			bytes: 64,
+			redacted: true,
+		},
+		...overrides,
+	};
+}
+
+describe('TelemetryRedactionGate & TelemetrySpineDispatcher', () => {
+	it('fails closed on unredacted payloads, oversized inline payloads, and redaction hook errors', () => {
+		const gate = new TelemetryRedactionGate();
+
+		// Unredacted inline payload (runtime violation)
+		const unredacted = makeEnvelope({
+			payload: {
+				kind: 'inline',
+				value: { leak: 'yes' },
+				bytes: 32,
+				redacted: false as unknown as true,
+			},
+		});
+		expect(gate.verifyAndRedact(unredacted)).toEqual({
+			accepted: false,
+			reason: 'unredacted-payload',
+		});
+
+		// Oversized inline payload
+		const oversized = makeEnvelope({
+			payload: {
+				kind: 'inline',
+				value: { big: 'x' },
+				bytes: 100_000,
+				redacted: true,
+			},
+		});
+		expect(gate.verifyAndRedact(oversized, { maxInlineBytes: 65_536 })).toEqual({
+			accepted: false,
+			reason: 'inline-bytes-exceeded',
+		});
+
+		// Hook throws -> fail closed
+		gate.setRedactionHook({
+			redact: () => {
+				throw new Error('policy engine crashed');
+			},
+		});
+		expect(gate.verifyAndRedact(makeEnvelope())).toEqual({
+			accepted: false,
+			reason: 'redaction-hook-error',
+		});
+	});
+
+	it('applies redaction hook, enforces bounded queue caps, and isolates failing exporters', async () => {
+		const gate = new TelemetryRedactionGate();
+		gate.setRedactionHook({
+			redact: (payload) => ({ ...payload, secret: '[REDACTED]' }),
+		});
+
+		const dispatcher = new TelemetrySpineDispatcher(gate);
+		const insightsBatches: ExecutionEventEnvelope[][] = [];
+
+		const failingOtel: BoundedTelemetryExporter = {
+			name: 'otel',
+			kind: 'otel',
+			exportBatch: async () => {
+				throw new Error('collector unreachable');
+			},
+		};
+		const insightsExporter: BoundedTelemetryExporter = {
+			name: 'insights',
+			kind: 'insights',
+			exportBatch: async (events) => {
+				insightsBatches.push([...events]);
+			},
+		};
+		const externalCloudExporter: BoundedTelemetryExporter = {
+			name: 'external-diagnostics',
+			kind: 'langtracer',
+			requiresDiagnostics: true,
+			exportBatch: async () => {},
+		};
+
+		const otelQueue = dispatcher.registerExporter(failingOtel, { maxQueuedEvents: 2 });
+		const insightsQueue = dispatcher.registerExporter(insightsExporter, { maxQueuedEvents: 2 });
+		const externalQueue = dispatcher.registerExporter(externalCloudExporter, {
+			maxQueuedEvents: 2,
+		});
+
+		// Dispatch 3 events with N8N_DIAGNOSTICS_ENABLED=false -> 3rd dropped by maxQueuedEvents=2
+		const summary = dispatcher.dispatch(
+			[
+				makeEnvelope({ eventId: 'e1' }),
+				makeEnvelope({ eventId: 'e2' }),
+				makeEnvelope({ eventId: 'e3' }),
+			],
+			{ diagnosticsEnabled: false },
+		);
+
+		expect(summary.accepted).toBe(3);
+		expect(summary.rejectedByGate).toBe(0);
+		expect(summary.enqueuedByExporter['insights']).toBe(2);
+		expect(summary.droppedByExporter['insights']).toBe(1);
+		expect(summary.enqueuedByExporter['external-diagnostics']).toBe(0);
+
+		const flushed = await dispatcher.flushAll();
+		expect(flushed['otel']).toBe(0);
+		expect(flushed['insights']).toBe(2);
+		expect(otelQueue.getStats().failedBatches).toBe(1);
+		expect(insightsQueue.getStats().exportedEvents).toBe(2);
+		expect(externalQueue.getStats().exportedEvents).toBe(0);
+
+		// Verify redaction hook scrubbed payload before export
+		expect(insightsBatches[0][0].payload).toEqual(
+			expect.objectContaining({
+				kind: 'inline',
+				value: expect.objectContaining({ secret: '[REDACTED]' }),
+				redacted: true,
+			}),
+		);
+	});
+
+	it('scrubs default inline payloads, blob_ref URIs, envelope metadata, and enforces actual byte sizes', () => {
+		const gate = new TelemetryRedactionGate();
+
+		const inlineResult = gate.verifyAndRedact(
+			makeEnvelope({
+				payload: {
+					kind: 'inline',
+					value: {
+						apiKey: 'sk-proj-1234567890abcdef1234567890abcdef',
+						prompt: 'Email bob@acme.com',
+					},
+					bytes: 12,
+					redacted: true,
+				},
+			}),
+		);
+		expect(inlineResult.accepted).toBe(true);
+		if (inlineResult.accepted && inlineResult.envelope.payload.kind === 'inline') {
+			const serialized = JSON.stringify(inlineResult.envelope.payload.value);
+			expect(serialized).not.toContain('sk-proj-1234567890abcdef1234567890abcdef');
+			expect(serialized).not.toContain('bob@acme.com');
+		}
+
+		// Spoofed small byte count with huge payload -> rejected
+		const spoofed = gate.verifyAndRedact(
+			makeEnvelope({
+				payload: {
+					kind: 'inline',
+					value: { dump: 'X'.repeat(100_000) },
+					bytes: 10,
+					redacted: true,
+				},
+			}),
+			{ maxInlineBytes: 65_536 },
+		);
+		expect(spoofed).toEqual({ accepted: false, reason: 'inline-bytes-exceeded' });
+
+		// Circular payload -> fail closed
+		const circular: Record<string, unknown> = { ok: true };
+		circular.self = circular;
+		expect(
+			gate.verifyAndRedact(
+				makeEnvelope({
+					payload: { kind: 'inline', value: circular, bytes: 16, redacted: true },
+				}),
+			),
+		).toEqual({ accepted: false, reason: 'redaction-hook-error' });
+
+		// blob_ref URI query params & envelope metadata scrubbed
+		const blobResult = gate.verifyAndRedact(
+			makeEnvelope({
+				executionId: 'exec-Bearer-sk-live-secret',
+				payload: {
+					kind: 'blob_ref',
+					ref: {
+						uri: 'https://s3.amazonaws.com/bucket/trace.json?X-Amz-Signature=RAW_SIG&token=inv-777',
+						sha256: 'abc',
+						bytes: 1024,
+						contentType: 'application/json',
+						expiresAt: '2026-12-01T00:00:00.000Z',
+						redacted: true,
+					},
+				},
+			}),
+		);
+		expect(blobResult.accepted).toBe(true);
+		if (blobResult.accepted && blobResult.envelope.payload.kind === 'blob_ref') {
+			expect(blobResult.envelope.payload.ref.uri).not.toContain('RAW_SIG');
+			expect(blobResult.envelope.payload.ref.uri).not.toContain('inv-777');
+			expect(blobResult.envelope.executionId).not.toContain('sk-live-secret');
+		}
+	});
+
+	it('retries metering batches on transient failure and bounds hung exporters during flushAll()', async () => {
+		const gate = new TelemetryRedactionGate();
+		const dispatcher = new TelemetrySpineDispatcher(gate);
+
+		let meteringCalls = 0;
+		const meteringExporter: BoundedTelemetryExporter = {
+			name: 'billing-metering',
+			kind: 'metering',
+			exportBatch: async () => {
+				meteringCalls += 1;
+				if (meteringCalls === 1) {
+					throw new Error('HTTP 429 Too Many Requests');
+				}
+			},
+		};
+		const hungExporter: BoundedTelemetryExporter = {
+			name: 'hung-sink',
+			kind: 'insights',
+			exportBatch: () => new Promise<void>(() => {}),
+		};
+
+		const meteringQueue = dispatcher.registerExporter(meteringExporter, {
+			maxQueuedEvents: 10,
+			maxBatchSize: 5,
+		});
+		dispatcher.registerExporter(hungExporter, { exportTimeoutMs: 20 });
+
+		dispatcher.dispatch([makeEnvelope({ eventId: 'b1' }), makeEnvelope({ eventId: 'b2' })], {
+			diagnosticsEnabled: true,
+		});
+
+		const firstFlush = await dispatcher.flushAll({ timeoutMs: 20 });
+		expect(firstFlush['billing-metering']).toBe(0);
+		expect(firstFlush['hung-sink']).toBe(0);
+		expect(meteringQueue.getStats().droppedEvents).toBe(0);
+
+		const secondFlush = await meteringQueue.flushOnce();
+		expect(secondFlush).toBe(2);
+		expect(meteringQueue.getStats().exportedEvents).toBe(2);
+	});
+});

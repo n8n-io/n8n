@@ -1,6 +1,7 @@
 import { WORKFLOWS_IN_SKILLS_ENABLED_VARIANT, WORKFLOWS_IN_SKILLS_FLAG } from '@n8n/api-types';
-import { PostHogClient } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
+
+import { CliFeatureFlagService } from '@/services/feature-flag.service';
 
 import { SkillsGate } from './skills-gate';
 
@@ -8,13 +9,13 @@ import { SkillsGate } from './skills-gate';
 export class WorkflowsInSkillsFlagGate {
 	constructor(
 		private readonly skillsGate: SkillsGate,
-		private readonly postHog: PostHogClient,
+		private readonly featureFlags: CliFeatureFlagService,
 	) {}
 
 	async isEnabled(): Promise<boolean> {
 		return (
 			this.skillsGate.isEnabled &&
-			(await this.postHog.getFeatureFlagForInstance(WORKFLOWS_IN_SKILLS_FLAG)) ===
+			(await this.featureFlags.getValue<boolean | string>(WORKFLOWS_IN_SKILLS_FLAG)) ===
 				WORKFLOWS_IN_SKILLS_ENABLED_VARIANT
 		);
 	}

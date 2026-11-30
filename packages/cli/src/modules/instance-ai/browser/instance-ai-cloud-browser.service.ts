@@ -3,7 +3,6 @@ import {
 	type InstanceAiCloudBrowserLiveViewResponse,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { PostHogClient } from '@n8n/backend-services';
 import { UserRepository } from '@n8n/db';
 import { OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -13,6 +12,7 @@ import { tmpdir } from 'node:os';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { AiGatewayBrowserUseService } from '@/services/ai-gateway-browser-use.service';
+import { CliFeatureFlagService } from '@/services/feature-flag.service';
 
 import {
 	createBrowserCredential,
@@ -49,7 +49,7 @@ export class InstanceAiCloudBrowserService {
 		private readonly aiGatewayBrowserUseService: AiGatewayBrowserUseService,
 		private readonly userRepository: UserRepository,
 		private readonly credentialsService: CredentialsService,
-		private readonly postHogClient: PostHogClient,
+		private readonly featureFlags: CliFeatureFlagService,
 		private readonly instanceSettings: InstanceSettings,
 	) {
 		this.logger = logger.scoped('instance-ai');
@@ -60,16 +60,13 @@ export class InstanceAiCloudBrowserService {
 	 * it is used. Checks the following:
 	 * - the instance runs a single main
 	 * - AI gateway browser use is enabled
-	 * - the PostHog rollout flag is on for the instance
+	 * - the rollout flag is on for the instance
 	 */
 	async isAvailable(): Promise<boolean> {
 		if (this.instanceSettings.isMultiMain) return false;
 		if (!this.aiGatewayBrowserUseService.isGatewayBrowserUseEnabled()) return false;
 
-		const featureFlag = await this.postHogClient.getFeatureFlagForInstance(
-			INSTANCE_AI_CLOUD_BROWSER_FLAG,
-		);
-		return featureFlag === true;
+		return await this.featureFlags.isEnabled(INSTANCE_AI_CLOUD_BROWSER_FLAG);
 	}
 
 	/**

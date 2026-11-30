@@ -4,6 +4,7 @@ import {
 	InstanceRegistryProxyService,
 	PostHogClient,
 	TelemetryProxy,
+	TelemetryRedactionGate,
 	type TelemetryTracker,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
@@ -16,7 +17,7 @@ import {
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import type { InferTelemetryProps, TelemetryEventDef } from '@n8n/telemetry';
-import { redactTelemetryProperties, TELEMETRY_EVENT } from '@n8n/telemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type RudderStack from '@rudderstack/rudder-sdk-node';
 import type { AxiosRequestConfig } from 'axios';
 import { ErrorReporter, InstanceSettings } from 'n8n-core';
@@ -29,7 +30,6 @@ import type { PublicApiClient } from '@/public-api/public-api-client';
 import type { PublicApiResult } from '@/public-api/types';
 
 import { SourceControlPreferencesService } from '../modules/source-control.ee/source-control-preferences.service.ee';
-import { USER_CALLED_MCP_TOOL_EVENT } from '../modules/mcp/mcp.constants';
 import { summarizeFootprint } from './cluster-footprint';
 
 /** A full queue of 500 events takes under 2 s on a healthy server. */
@@ -104,6 +104,8 @@ export class Telemetry implements TelemetryTracker {
 
 	/** Event names already reported by `warnAboutMissingUserId`, so each one is said once. */
 	private readonly eventsMissingUserId = new Set<string>();
+
+	private readonly redactionGate = new TelemetryRedactionGate();
 
 	constructor(
 		private readonly logger: Logger,
@@ -523,18 +525,52 @@ export class Telemetry implements TelemetryTracker {
 
 		const { instanceId, installId } = this.instanceSettings;
 		const { user_id } = properties;
+		const maxPayloadSize = 32 << 10; // 32 KB
+
+		const gated = this.redactionGate.verifyAndRedact(
+			{
+				eventId: eventName,
+				cursor: eventName,
+				executionId: instanceId || 'telemetry',
+				executionKind: 'workflow_v2',
+				status: 'completed',
+				timestamp: new Date().toISOString(),
+				securityContext: {
+					actor: {
+						id: typeof user_id === 'string' && user_id ? user_id : 'anonymous',
+						kind: 'user',
+					},
+					authMethod: 'session',
+					projectId: 'instance',
+					redactionFloor: { policyId: 'telemetry-default', version: '1' },
+					trustSource: 'local',
+				},
+				payload: {
+					kind: 'inline',
+					value: properties as Record<string, unknown>,
+					bytes: 0,
+					redacted: true,
+				},
+			},
+			{ maxInlineBytes: maxPayloadSize },
+		);
+
+		if (!gated.accepted || gated.envelope.payload.kind !== 'inline') {
+			return;
+		}
+
+		const redactedProperties = gated.envelope.payload.value;
+		const safeUserId = redactedProperties.user_id as string | undefined;
 		const updatedProperties = {
-			...(eventName === USER_CALLED_MCP_TOOL_EVENT
-				? redactTelemetryProperties(properties)
-				: properties),
+			...redactedProperties,
 			instance_id: instanceId,
 			...(installId && { install_id: installId }),
-			user_id: user_id ?? undefined,
+			user_id: safeUserId ?? undefined,
 			version_cli: N8N_VERSION,
 		};
 
 		const payload = {
-			userId: `${instanceId}${user_id ? `#${user_id}` : ''}`,
+			userId: `${instanceId}${safeUserId ? `#${safeUserId}` : ''}`,
 			event: eventName,
 			properties: updatedProperties,
 			context: this.userCloudId ? { traits: { user_cloud_id: this.userCloudId } } : {},
@@ -549,7 +585,6 @@ export class Telemetry implements TelemetryTracker {
 
 		// Limiting payload size to 32 KB - measure the actual payload sent to RudderStack
 		const payloadSize = Buffer.byteLength(JSON.stringify(rudderStackPayload), 'utf8');
-		const maxPayloadSize = 32 << 10; // 32 KB
 
 		if (payloadSize > maxPayloadSize) {
 			return;

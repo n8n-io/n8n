@@ -1,10 +1,11 @@
 import { SKILL_SYNC_FLAG, WORKFLOWS_IN_SKILLS_FLAG } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
-import type { PostHogClient } from '@n8n/backend-services';
 import type { ModuleSettings } from '@n8n/decorators';
 import type { User } from '@n8n/db';
 import { NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
+
+import type { CliFeatureFlagService } from '@/services/feature-flag.service';
 
 import type { SkillUsage } from '../services/skill-usage.contracts';
 import { SkillSyncFlagGate } from '../services/skill-sync-flag-gate';
@@ -26,12 +27,12 @@ describe('skills gates', () => {
 		const proxy = new SkillUsageProxy();
 		const moduleRegistry = { settings } as unknown as ModuleRegistry;
 		const skillsGate = new SkillsGate(proxy, moduleRegistry);
-		const postHog = mock<PostHogClient>();
+		const featureFlags = mock<CliFeatureFlagService>();
 		const skillSyncSettings = mock<SkillSyncSettingsService>();
 		skillSyncSettings.isEnabled.mockReturnValue(true);
-		const syncGate = new SkillSyncFlagGate(skillsGate, postHog, skillSyncSettings);
-		const mentionsGate = new WorkflowsInSkillsFlagGate(skillsGate, postHog);
-		return { proxy, skillsGate, postHog, syncGate, skillSyncSettings, mentionsGate };
+		const syncGate = new SkillSyncFlagGate(skillsGate, featureFlags, skillSyncSettings);
+		const mentionsGate = new WorkflowsInSkillsFlagGate(skillsGate, featureFlags);
+		return { proxy, skillsGate, featureFlags, syncGate, skillSyncSettings, mentionsGate };
 	}
 
 	const user = mock<User>({ id: 'user-1' });
@@ -75,11 +76,11 @@ describe('skills gates', () => {
 	});
 
 	it('keeps workflow mentions off while skills are off, whatever the flag says', async () => {
-		const { postHog, mentionsGate } = createGates();
-		postHog.getFeatureFlagForInstance.mockResolvedValue('variant');
+		const { featureFlags, mentionsGate } = createGates();
+		featureFlags.getValue.mockResolvedValue('variant');
 
 		expect(await mentionsGate.isEnabled()).toBe(false);
-		expect(postHog.getFeatureFlagForInstance).not.toHaveBeenCalled();
+		expect(featureFlags.getValue).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -91,22 +92,25 @@ describe('skills gates', () => {
 	])(
 		'turns workflow mentions on only for the flag value variant (flag: $flag)',
 		async ({ flag, expected }) => {
-			const { proxy, postHog, mentionsGate } = createGates();
-			postHog.getFeatureFlagForInstance.mockResolvedValue(flag);
+			const { proxy, featureFlags, mentionsGate } = createGates();
+			featureFlags.getValue.mockResolvedValue(flag as boolean | string);
 			proxy.register(mock<SkillUsage>());
 
 			expect(await mentionsGate.isEnabled()).toBe(expected);
-			expect(postHog.getFeatureFlagForInstance).toHaveBeenCalledWith(WORKFLOWS_IN_SKILLS_FLAG);
+			expect(featureFlags.getValue).toHaveBeenCalledWith(WORKFLOWS_IN_SKILLS_FLAG);
 		},
 	);
 
 	it('keeps Skill Sync off while skills are off, whatever the flag says', async () => {
-		const { postHog, syncGate } = createGates();
-		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
+		const { featureFlags, syncGate } = createGates();
+		featureFlags.resolveAll.mockResolvedValue({
+			featureFlags: { [SKILL_SYNC_FLAG]: true },
+			featureFlagPayloads: {},
+		});
 
 		expect(await syncGate.isEnabled(user)).toBe(false);
 		await expect(syncGate.assertEnabled(user)).rejects.toThrow(NotFoundError);
-		expect(postHog.getFeatureFlags).not.toHaveBeenCalled();
+		expect(featureFlags.resolveAll).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -117,12 +121,15 @@ describe('skills gates', () => {
 	])(
 		'turns Skill Sync on only for the user flag value true (flag: $flag)',
 		async ({ flag, expected }) => {
-			const { proxy, postHog, syncGate } = createGates();
-			postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: flag });
+			const { proxy, featureFlags, syncGate } = createGates();
+			featureFlags.resolveAll.mockResolvedValue({
+				featureFlags: { [SKILL_SYNC_FLAG]: flag },
+				featureFlagPayloads: {},
+			});
 			proxy.register(mock<SkillUsage>());
 
 			expect(await syncGate.isEnabled(user)).toBe(expected);
-			expect(postHog.getFeatureFlags).toHaveBeenCalledWith(user);
+			expect(featureFlags.resolveAll).toHaveBeenCalledWith(user);
 		},
 	);
 
@@ -134,8 +141,11 @@ describe('skills gates', () => {
 	])(
 		'turns Skill Sync on only with the flag and the switch on (flag: $flag, switch: $switchOn)',
 		async ({ flag, switchOn, expected }) => {
-			const { proxy, postHog, syncGate, skillSyncSettings } = createGates();
-			postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: flag });
+			const { proxy, featureFlags, syncGate, skillSyncSettings } = createGates();
+			featureFlags.resolveAll.mockResolvedValue({
+				featureFlags: { [SKILL_SYNC_FLAG]: flag },
+				featureFlagPayloads: {},
+			});
 			skillSyncSettings.isEnabled.mockReturnValue(switchOn);
 			proxy.register(mock<SkillUsage>());
 
@@ -154,18 +164,21 @@ describe('skills gates', () => {
 	])(
 		'answers $expected for flags that the caller already has, with $name',
 		({ flag, skillsOn, switchOn, expected }) => {
-			const { proxy, postHog, syncGate, skillSyncSettings } = createGates();
+			const { proxy, featureFlags, syncGate, skillSyncSettings } = createGates();
 			skillSyncSettings.isEnabled.mockReturnValue(switchOn);
 			if (skillsOn) proxy.register(mock<SkillUsage>());
 
 			expect(syncGate.isEnabledForFlags({ [SKILL_SYNC_FLAG]: flag })).toBe(expected);
-			expect(postHog.getFeatureFlags).not.toHaveBeenCalled();
+			expect(featureFlags.resolveAll).not.toHaveBeenCalled();
 		},
 	);
 
 	it('answers 404 while the Skill Sync switch is off', async () => {
-		const { proxy, postHog, syncGate, skillSyncSettings } = createGates();
-		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
+		const { proxy, featureFlags, syncGate, skillSyncSettings } = createGates();
+		featureFlags.resolveAll.mockResolvedValue({
+			featureFlags: { [SKILL_SYNC_FLAG]: true },
+			featureFlagPayloads: {},
+		});
 		skillSyncSettings.isEnabled.mockReturnValue(false);
 		proxy.register(mock<SkillUsage>());
 
@@ -173,13 +186,16 @@ describe('skills gates', () => {
 	});
 
 	it('answers 404 for a user without the Skill Sync flag', async () => {
-		const { proxy, postHog, syncGate } = createGates();
+		const { proxy, featureFlags, syncGate } = createGates();
 		proxy.register(mock<SkillUsage>());
 
-		postHog.getFeatureFlags.mockResolvedValue({});
+		featureFlags.resolveAll.mockResolvedValue({ featureFlags: {}, featureFlagPayloads: {} });
 		await expect(syncGate.assertEnabled(user)).rejects.toThrow(NotFoundError);
 
-		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
+		featureFlags.resolveAll.mockResolvedValue({
+			featureFlags: { [SKILL_SYNC_FLAG]: true },
+			featureFlagPayloads: {},
+		});
 		await expect(syncGate.assertEnabled(user)).resolves.toBeUndefined();
 	});
 

@@ -11,7 +11,7 @@ import type { InstanceSettings } from 'n8n-core';
 import type { KeyObject } from 'node:crypto';
 import { createHmac, createPublicKey, generateKeyPairSync } from 'node:crypto';
 
-import { JwtService, type UrlService, type PostHogClient } from '@n8n/backend-services';
+import { JwtService, type UrlService } from '@n8n/backend-services';
 
 import type { AccessToken } from '../database/entities/oauth-access-token.entity';
 import type { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
@@ -29,6 +29,7 @@ import {
 	readStoredPrivateKey,
 	rs256Signer,
 } from './signing-key-fixtures';
+import type { CliFeatureFlagService } from '@/services/feature-flag.service';
 import { McpProtectedResource } from '@/modules/mcp/mcp-protected-resource';
 import type { McpConfig } from '@/modules/mcp/mcp.config';
 import type { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
@@ -1028,7 +1029,7 @@ describe('OAuthTokenService', () => {
 				mock<GlobalConfig>(),
 				mock<ModuleRegistry>(),
 				mock<LicenseState>(),
-				mock<PostHogClient>(),
+				mock<CliFeatureFlagService>(),
 			);
 
 			const configuredRegistry = new ProtectedResourceRegistry(mock<Logger>());

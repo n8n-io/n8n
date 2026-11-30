@@ -6,8 +6,8 @@ import {
 	type EventService,
 	type RoleService,
 	type CredentialsFinderService,
-	type PostHogClient,
 } from '@n8n/backend-services';
+import type { CliFeatureFlagService } from '@/services/feature-flag.service';
 import type {
 	CredentialsRepository,
 	ICredentialsDb,
@@ -116,8 +116,8 @@ describe('CredentialsService', () => {
 	const errorReporter = mock<ErrorReporter>();
 	const credentialTypes = mock<CredentialTypes>();
 	const credentialsRepository = mock<CredentialsRepository>();
-	const postHogClient = mock<PostHogClient>();
-	const credentialDescriptions = new CredentialDescriptionsService(postHogClient);
+	const featureFlags = mock<CliFeatureFlagService>();
+	const credentialDescriptions = new CredentialDescriptionsService(featureFlags);
 	const credentialDependencyService = mock<CredentialDependencyService>();
 	const sharedCredentialsRepository = mock<SharedCredentialsRepository>();
 	const ownershipService = mock<OwnershipService>();
@@ -174,7 +174,7 @@ describe('CredentialsService', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
-		postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
+		featureFlags.isEnabled.mockResolvedValue(true);
 		policyEnforcementService.enforceCredentialSave.mockResolvedValue(cleared);
 		credentialDependencyService.resolveExternalSecretsStoreDependencyFilter.mockResolvedValue(
 			undefined,
@@ -566,7 +566,7 @@ describe('CredentialsService', () => {
 		it.each(['disabled', 'invalid', 'missing', 'policy'])(
 			'rejects %s before hooks and writes',
 			async (reason) => {
-				if (reason === 'disabled') postHogClient.getFeatureFlagForInstance.mockResolvedValue(false);
+				if (reason === 'disabled') featureFlags.isEnabled.mockResolvedValue(false);
 				if (reason === 'missing')
 					credentialsFinderService.findCredentialForUser.mockResolvedValue(null);
 				if (reason === 'policy')
@@ -718,7 +718,7 @@ describe('CredentialsService', () => {
 		it.each([false, undefined])(
 			'ignores description updates when the flag is %s',
 			async (enabled) => {
-				postHogClient.getFeatureFlagForInstance.mockResolvedValue(enabled);
+				featureFlags.isEnabled.mockResolvedValue(Boolean(enabled));
 				for (const description of [null, 'x'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH + 1)]) {
 					const prepared = await prepare(description);
 					expect(prepared.description).toBeUndefined();
@@ -2313,7 +2313,7 @@ describe('CredentialsService', () => {
 					expect.anything(),
 				);
 				expect(result?.description).toBe(storedDescription);
-				expect(postHogClient.getFeatureFlagForInstance).toHaveBeenCalledOnce();
+				expect(featureFlags.isEnabled).toHaveBeenCalledOnce();
 			});
 
 			it('keeps a hook-added description when the flag is enabled', async () => {
@@ -2332,7 +2332,7 @@ describe('CredentialsService', () => {
 			it.each([false, undefined])(
 				'keeps the description out of the write and the response when the flag is %s',
 				async (enabled) => {
-					postHogClient.getFeatureFlagForInstance.mockResolvedValue(enabled);
+					featureFlags.isEnabled.mockResolvedValue(Boolean(enabled));
 					const stored = setUpUpdate();
 					let hookInput: ICredentialsDb | undefined;
 					externalHooks.run.mockImplementation(async (_hookName, params) => {
@@ -2348,14 +2348,14 @@ describe('CredentialsService', () => {
 					expect(result).not.toBeNull();
 					expect(result).not.toHaveProperty('description');
 					expect(stored.description).toBe(storedDescription);
-					expect(postHogClient.getFeatureFlagForInstance).toHaveBeenCalledOnce();
+					expect(featureFlags.isEnabled).toHaveBeenCalledOnce();
 				},
 			);
 
 			it.each([false, undefined])(
 				'keeps a hook-added description out of the write and the response when the flag is %s',
 				async (enabled) => {
-					postHogClient.getFeatureFlagForInstance.mockResolvedValue(enabled);
+					featureFlags.isEnabled.mockResolvedValue(Boolean(enabled));
 					const stored = setUpUpdate();
 					hookSetsDescription('From hook');
 
@@ -2366,7 +2366,7 @@ describe('CredentialsService', () => {
 					expect(result).not.toBeNull();
 					expect(result).not.toHaveProperty('description');
 					expect(stored.description).toBe(storedDescription);
-					expect(postHogClient.getFeatureFlagForInstance).toHaveBeenCalledOnce();
+					expect(featureFlags.isEnabled).toHaveBeenCalledOnce();
 				},
 			);
 		});
@@ -3914,7 +3914,7 @@ describe('CredentialsService', () => {
 		it.each([false, undefined])(
 			'omits descriptions from workflow-scoped lists when the flag is %s',
 			async (enabled) => {
-				postHogClient.getFeatureFlagForInstance.mockResolvedValue(enabled);
+				featureFlags.isEnabled.mockResolvedValue(Boolean(enabled));
 				const credential = Object.assign(new CredentialsEntity(), regularCredential, {
 					description: 'Read-only reporting account',
 				});

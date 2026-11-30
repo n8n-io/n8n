@@ -1,26 +1,30 @@
 import { GROUPS_WITH_MANY_BOUNDARIES_FLAG, GROUPS_WITH_TRIGGERS_FLAG } from '@n8n/api-types';
-import type { PostHogClient } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
+import type { CliFeatureFlagService } from '@/services/feature-flag.service';
+
 import { NodeGroupRulesFlagGate } from '../node-group-rules-flag-gate';
 
 describe('NodeGroupRulesFlagGate', () => {
-	let postHogClient: Mocked<PostHogClient>;
+	let featureFlags: Mocked<CliFeatureFlagService>;
 	let gate: NodeGroupRulesFlagGate;
 
 	const user = mock<User>({ id: 'user-1' });
 
 	beforeEach(() => {
-		postHogClient = mock<PostHogClient>();
-		gate = new NodeGroupRulesFlagGate(postHogClient);
+		featureFlags = mock<CliFeatureFlagService>();
+		gate = new NodeGroupRulesFlagGate(featureFlags);
 	});
 
 	it('enables each rule from its own flag', async () => {
-		postHogClient.getFeatureFlags.mockResolvedValue({
-			[GROUPS_WITH_TRIGGERS_FLAG]: true,
-			[GROUPS_WITH_MANY_BOUNDARIES_FLAG]: true,
+		featureFlags.resolveAll.mockResolvedValue({
+			featureFlags: {
+				[GROUPS_WITH_TRIGGERS_FLAG]: true,
+				[GROUPS_WITH_MANY_BOUNDARIES_FLAG]: true,
+			},
+			featureFlagPayloads: {},
 		});
 
 		expect(await gate.getEnabledRules(user)).toEqual({
@@ -30,7 +34,10 @@ describe('NodeGroupRulesFlagGate', () => {
 	});
 
 	it('enables the trigger rule alone', async () => {
-		postHogClient.getFeatureFlags.mockResolvedValue({ [GROUPS_WITH_TRIGGERS_FLAG]: true });
+		featureFlags.resolveAll.mockResolvedValue({
+			featureFlags: { [GROUPS_WITH_TRIGGERS_FLAG]: true },
+			featureFlagPayloads: {},
+		});
 
 		expect(await gate.getEnabledRules(user)).toEqual({
 			allowTriggerInGroup: true,
@@ -39,7 +46,10 @@ describe('NodeGroupRulesFlagGate', () => {
 	});
 
 	it('enables the boundary rule alone', async () => {
-		postHogClient.getFeatureFlags.mockResolvedValue({ [GROUPS_WITH_MANY_BOUNDARIES_FLAG]: true });
+		featureFlags.resolveAll.mockResolvedValue({
+			featureFlags: { [GROUPS_WITH_MANY_BOUNDARIES_FLAG]: true },
+			featureFlagPayloads: {},
+		});
 
 		expect(await gate.getEnabledRules(user)).toEqual({
 			allowTriggerInGroup: false,
@@ -48,7 +58,7 @@ describe('NodeGroupRulesFlagGate', () => {
 	});
 
 	it('disables both rules when the flags are absent', async () => {
-		postHogClient.getFeatureFlags.mockResolvedValue({});
+		featureFlags.resolveAll.mockResolvedValue({ featureFlags: {}, featureFlagPayloads: {} });
 
 		expect(await gate.getEnabledRules(user)).toEqual({
 			allowTriggerInGroup: false,
@@ -57,9 +67,12 @@ describe('NodeGroupRulesFlagGate', () => {
 	});
 
 	it('disables both rules when the flags are explicitly off', async () => {
-		postHogClient.getFeatureFlags.mockResolvedValue({
-			[GROUPS_WITH_TRIGGERS_FLAG]: false,
-			[GROUPS_WITH_MANY_BOUNDARIES_FLAG]: false,
+		featureFlags.resolveAll.mockResolvedValue({
+			featureFlags: {
+				[GROUPS_WITH_TRIGGERS_FLAG]: false,
+				[GROUPS_WITH_MANY_BOUNDARIES_FLAG]: false,
+			},
+			featureFlagPayloads: {},
 		});
 
 		expect(await gate.getEnabledRules(user)).toEqual({
@@ -68,11 +81,11 @@ describe('NodeGroupRulesFlagGate', () => {
 		});
 	});
 
-	it('reads PostHog once for both rules', async () => {
-		postHogClient.getFeatureFlags.mockResolvedValue({});
+	it('reads feature flags once for both rules', async () => {
+		featureFlags.resolveAll.mockResolvedValue({ featureFlags: {}, featureFlagPayloads: {} });
 
 		await gate.getEnabledRules(user);
 
-		expect(postHogClient.getFeatureFlags).toHaveBeenCalledTimes(1);
+		expect(featureFlags.resolveAll).toHaveBeenCalledTimes(1);
 	});
 });
