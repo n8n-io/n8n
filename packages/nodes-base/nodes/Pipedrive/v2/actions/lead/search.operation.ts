@@ -4,7 +4,7 @@ import type {
 	INodeExecutionData,
 	INodeProperties,
 } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import { NodeOperationError, requestPath } from 'n8n-workflow';
 
 import { updateDisplayOptions } from '../../../../../utils/utilities';
 import { pipedriveApiRequest } from '../../transport';
@@ -168,7 +168,13 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 			const seenCursors = new Set<string>();
 			let morePages = true;
 			while (morePages) {
-				const page = await pipedriveApiRequest.call(this, 'GET', '/leads/search', {}, qs);
+				const page = await pipedriveApiRequest.call(
+					this,
+					'GET',
+					requestPath`/leads/search`,
+					{},
+					qs,
+				);
 				const pageItems = ((page.data as IDataObject)?.items as IDataObject[]) ?? [];
 				results.push(...pageItems);
 				const nextCursor = page.additionalData?.next_cursor as string | undefined;
