@@ -88,8 +88,8 @@ export default defineConfig({
 				/^pages\/NodeDetailsViewPage\.ts:NodeDetailsViewPage: this\.page\.getByRole\('dialog'\)\.filter\(\{\s*has: this\.page\.getByTestId\('code-editor-fullscreen'\),\s*\}\)$/,
 				// Playwright evaluates this `has` locator relative to each dialog.
 				/^pages\/NodeDetailsViewPage\.ts:NodeDetailsViewPage: this\.page\.getByTestId\('code-editor-fullscreen'\)$/,
-				// The error-workflow list is teleported outside the settings content.
-				/^pages\/WorkflowSettingsModal\.ts:WorkflowSettingsModal: this\.page\.getByRole\('listbox'\)\.filter\(\{ visible: true \}\)$/,
+				// The error-workflow list is teleported outside the dialog, which hides it from assistive tech.
+				/^pages\/WorkflowSettingsModal\.ts:WorkflowSettingsModal: this\.page\.getByRole\('listbox', \{ includeHidden: true \}\)\.filter\(\{ visible: true \}\)$/,
 				// The save button is in the footer, outside the settings content slot.
 				/^pages\/WorkflowSettingsModal\.ts:WorkflowSettingsModal: this\.page\.getByTestId\('workflow-settings-save-button'\)\.getByRole\('button'\)$/,
 				// The sharing select teleports its options to the body.
