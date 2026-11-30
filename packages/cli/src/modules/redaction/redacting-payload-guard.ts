@@ -13,7 +13,8 @@ export interface BlobRef {
 
 export type BoundedPayload<T> =
 	| { readonly kind: 'inline'; readonly bytes: number; readonly value: T }
-	| { readonly kind: 'blob'; readonly ref: BlobRef };
+	| { readonly kind: 'blob'; readonly ref: BlobRef }
+	| { readonly kind: 'blob_ref'; readonly ref: BlobRef };
 
 export class RedactionGuardViolationError extends Error {
 	constructor(message: string, options?: { cause?: unknown }) {
@@ -121,8 +122,23 @@ function requiresRedaction(
 		candidate.redactionFloor !== undefined ? candidate.redactionFloor : candidate.redactionPolicy;
 	if (!rawFloor || typeof rawFloor !== 'object') return true;
 	const floor = rawFloor as Record<string, unknown>;
-	const flag = mode === 'manual' ? floor.manual : floor.production;
-	return typeof flag === 'boolean' ? flag : true;
+	if (typeof floor.production === 'boolean' && typeof floor.manual === 'boolean') {
+		return mode === 'manual' ? floor.manual : floor.production || floor.manual;
+	}
+	if (floor.enforcedByLicense === true || floor.policy === 'all') {
+		return true;
+	}
+	if (floor.policy === 'production') {
+		return mode !== 'manual';
+	}
+	if (floor.policy === 'off' || floor.policy === 'none') {
+		return false;
+	}
+	if (typeof floor.policyId === 'string') {
+		const normalized = floor.policyId.trim().toLowerCase();
+		return normalized !== 'off' && normalized !== 'none';
+	}
+	return true;
 }
 
 /**
@@ -141,10 +157,10 @@ export class RedactingPayloadGuard {
 			return payload;
 		}
 
-		if (payload.kind === 'blob') {
-			if (!payload.ref.redacted) {
+		if (payload.kind === 'blob' || payload.kind === 'blob_ref') {
+			if (!payload.ref || !payload.ref.redacted) {
 				throw new RedactionGuardViolationError(
-					`Unredacted BlobRef (${payload.ref.uri}) cannot cross a redacted execution boundary`,
+					`Unredacted BlobRef (${payload.ref?.uri ?? 'unknown'}) cannot cross a redacted execution boundary`,
 				);
 			}
 			return payload;
@@ -179,16 +195,31 @@ export class RedactingPayloadGuard {
 		mode: WorkflowExecuteMode,
 		attributes: Readonly<Record<string, unknown>>,
 	): Record<string, unknown> {
-		if (!requiresRedaction(securityContext, mode)) {
-			return { ...attributes };
+		const mustRedact = requiresRedaction(securityContext, mode);
+
+		let keys: Array<string | symbol>;
+		try {
+			keys = Reflect.ownKeys(attributes);
+		} catch {
+			return { redacted: true };
 		}
 
 		const safe: Record<string, unknown> = {};
 		const seen = new WeakSet<object>();
-		for (const [key, value] of Object.entries(attributes)) {
-			safe[key] = isSensitiveTelemetryKey(key)
-				? REDACTED_VALUE
-				: sanitizeTelemetryValue(value, seen);
+		for (const key of keys) {
+			if (typeof key !== 'string') continue;
+			if (mustRedact && isSensitiveTelemetryKey(key)) {
+				safe[key] = REDACTED_VALUE;
+				continue;
+			}
+			let value: unknown;
+			try {
+				value = attributes[key];
+			} catch {
+				safe[key] = REDACTED_VALUE;
+				continue;
+			}
+			safe[key] = mustRedact ? sanitizeTelemetryValue(value, seen) : value;
 		}
 		return safe;
 	}

@@ -134,4 +134,65 @@ describe('RedactingPayloadGuard', () => {
 			),
 		).toThrow(RedactionGuardViolationError);
 	});
+
+	it('rejects unredacted Track 4 kind="blob_ref" payloads and allows redacted ones', () => {
+		expect(() =>
+			guard.guardBoundedPayload(redactedCtx, 'webhook', {
+				kind: 'blob_ref',
+				ref: {
+					uri: 'abs://bucket/unredacted.json',
+					sha256: 'a'.repeat(64),
+					bytes: 128,
+					contentType: 'application/json',
+					redacted: false,
+				},
+			}),
+		).toThrow(RedactionGuardViolationError);
+
+		const redactedBlobRef = {
+			kind: 'blob_ref' as const,
+			ref: {
+				uri: 'abs://bucket/redacted.json',
+				sha256: 'b'.repeat(64),
+				bytes: 128,
+				contentType: 'application/json',
+				redacted: true,
+			},
+		};
+		expect(guard.guardBoundedPayload(redactedCtx, 'webhook', redactedBlobRef)).toEqual(
+			redactedBlobRef,
+		);
+	});
+
+	it('fails closed when guardTelemetryAttributes receives a Proxy with throwing traps', () => {
+		const hostileOwnKeys = new Proxy(
+			{},
+			{
+				ownKeys() {
+					throw new Error('hostile ownKeys trap');
+				},
+			},
+		) as Readonly<Record<string, unknown>>;
+
+		expect(() =>
+			guard.guardTelemetryAttributes(redactedCtx, 'webhook', hostileOwnKeys),
+		).not.toThrow();
+		expect(guard.guardTelemetryAttributes(redactedCtx, 'webhook', hostileOwnKeys)).toEqual({
+			redacted: true,
+		});
+
+		const hostileGetter = new Proxy(
+			{ safe: 'ok', trap: 'secret' },
+			{
+				get(target, prop, receiver) {
+					if (prop === 'trap') throw new Error('hostile get trap');
+					return Reflect.get(target, prop, receiver);
+				},
+			},
+		) as Readonly<Record<string, unknown>>;
+
+		const result = guard.guardTelemetryAttributes(redactedCtx, 'webhook', hostileGetter);
+		expect(result.safe).toBe('ok');
+		expect(result.trap).toBe('[REDACTED]');
+	});
 });
