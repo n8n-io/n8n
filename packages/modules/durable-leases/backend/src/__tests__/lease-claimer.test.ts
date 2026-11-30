@@ -1178,12 +1178,12 @@ describe('LeaseClaimer', () => {
 			claimer.onSessionLost('session-1');
 
 			expect(heldGauge().at(-1)).toEqual(['test-kind', 0]);
-			expect(leases.release).not.toHaveBeenCalled();
+			expect(leases.releaseIfStillHeld).not.toHaveBeenCalled();
 
 			finishHolders();
 			await vi.advanceTimersByTimeAsync(0);
 
-			expect(leases.release).toHaveBeenCalledTimes(2);
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(2);
 			expect(heldGauge()).toEqual([
 				['test-kind', 2],
 				['test-kind', 2],
@@ -1325,7 +1325,7 @@ describe('LeaseClaimer', () => {
 				finishHolders();
 				await vi.advanceTimersByTimeAsync(0);
 
-				expect(leases.release).toHaveBeenCalledTimes(1);
+				expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(1);
 				expect(readyGauge()).toEqual([
 					['test-kind', 0],
 					['test-kind', 1],
