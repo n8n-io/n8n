@@ -68,14 +68,14 @@ describe('LeaseKindRepository', () => {
 		return row.fencingTokenCounter;
 	};
 
-	describe('lockForClaim', () => {
+	describe('lockAndFetchTokenCounter', () => {
 		it('returns the fencing token counter of the kind', async () => {
 			await repository.insertIfMissing('test-kind', {});
 			await setCounter(7);
 
 			const counter = await Container.get(TransactionRunner).run(
 				{},
-				async (ctx) => await repository.lockForClaim('test-kind', ctx),
+				async (ctx) => await repository.lockAndFetchTokenCounter('test-kind', ctx),
 			);
 
 			expect(counter).toBe(7);
@@ -84,21 +84,21 @@ describe('LeaseKindRepository', () => {
 		it('returns undefined when the kind row is missing', async () => {
 			const counter = await Container.get(TransactionRunner).run(
 				{},
-				async (ctx) => await repository.lockForClaim('missing-kind', ctx),
+				async (ctx) => await repository.lockAndFetchTokenCounter('missing-kind', ctx),
 			);
 
 			expect(counter).toBeUndefined();
 		});
 	});
 
-	describe('reserveTokens', () => {
+	describe('advanceTokenCounter', () => {
 		it('moves the counter up by the count from the value read under the lock', async () => {
 			await repository.insertIfMissing('test-kind', {});
 			await setCounter(7);
 
 			const locked = await Container.get(TransactionRunner).run({}, async (ctx) => {
-				const counter = await repository.lockForClaim('test-kind', ctx);
-				await repository.reserveTokens('test-kind', 3, ctx);
+				const counter = await repository.lockAndFetchTokenCounter('test-kind', ctx);
+				await repository.advanceTokenCounter('test-kind', 3, ctx);
 				return counter;
 			});
 
@@ -111,9 +111,9 @@ describe('LeaseKindRepository', () => {
 
 			const reserve = async (runner: TransactionRunner) =>
 				await runner.run({}, async (ctx) => {
-					const counter = await repository.lockForClaim('test-kind', ctx);
+					const counter = await repository.lockAndFetchTokenCounter('test-kind', ctx);
 					await new Promise((resolve) => setTimeout(resolve, 100));
-					await repository.reserveTokens('test-kind', 3, ctx);
+					await repository.advanceTokenCounter('test-kind', 3, ctx);
 					return counter;
 				});
 
