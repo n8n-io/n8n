@@ -704,17 +704,26 @@ watch(maxInputRun, () => {
 	runInputIndex.value = -1;
 });
 
-watch(inputNodeName, (nodeName) => {
-	setTimeout(() => {
-		ndvStore.value.setInputNodeName(nodeName);
-	}, 0);
-});
+// immediate: the view loads async and can mount after a node is already open
+watch(
+	inputNodeName,
+	(nodeName) => {
+		setTimeout(() => {
+			ndvStore.value.setInputNodeName(nodeName);
+		}, 0);
+	},
+	{ immediate: true },
+);
 
-watch(inputRun, (run) => {
-	setTimeout(() => {
-		ndvStore.value.setInputRunIndex(run);
-	}, 0);
-});
+watch(
+	inputRun,
+	(run) => {
+		setTimeout(() => {
+			ndvStore.value.setInputRunIndex(run);
+		}, 0);
+	},
+	{ immediate: true },
+);
 
 watch(mainPanelRef, (mainPanel) => {
 	if (!mainPanel) return;
