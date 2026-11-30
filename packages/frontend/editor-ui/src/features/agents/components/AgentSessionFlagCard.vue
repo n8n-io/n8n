@@ -15,7 +15,7 @@ interface AgentSessionFlagCardProps {
 	count: number;
 	/** True when the Assistant is available. Shows the Fix errors button. */
 	hasAssistantEnabled: boolean;
-	/** True after the flagged sessions were sent to the Assistant. Hides the Fix errors button. */
+	/** True after all flagged sessions were sent to the Assistant. Hides the Fix errors button. */
 	hasSentToAssistant?: boolean;
 	/** Items for the actions menu. */
 	actions: Array<DropdownMenuItemProps<string>>;

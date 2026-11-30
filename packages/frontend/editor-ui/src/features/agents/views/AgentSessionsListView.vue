@@ -95,15 +95,15 @@ const hasActiveFilters = computed(() => {
 
 /** AgentBuilderView provides the Assistant. It is available when Instance AI is ready. */
 const hasAssistantEnabled = computed(() => sessionAssistant?.isAvailable.value ?? false);
-const hasSentToAssistant = ref(false);
-
-/** Show the Fix errors button again when the set of flags changes. */
-watch(
-	() => attentionFlags.value.map(({ id }) => id).join(','),
-	() => {
-		hasSentToAssistant.value = false;
-	},
+const sentFlagIds = ref(new Set<string>());
+const unsentFlags = computed(() =>
+	attentionFlags.value.filter(({ id }) => !sentFlagIds.value.has(id)),
 );
+const hasSentToAssistant = computed(() => unsentFlags.value.length === 0);
+
+watch([projectId, agentId], () => {
+	sentFlagIds.value = new Set();
+});
 
 const FLAG_CARD_ACTION = {
 	viewSessions: 'viewSessions',
@@ -143,7 +143,7 @@ async function onFlagCardAction(actionId: string) {
 }
 
 /**
- * Hand all flagged sessions to the Assistant in one turn. The first session fills the
+ * Hand unsent flagged sessions to the Assistant. The first session fills the
  * context chip. The Assistant reads each session in `threadIds` with `agent-context`,
  * finds the shared root cause, and fixes the agent.
  * One hand-off carries at most AGENT_PREVIEW_HANDOFF_MAX_SESSIONS sessions.
@@ -152,7 +152,8 @@ async function onFlagCardAction(actionId: string) {
 async function sendFlaggedSessionsToAssistant() {
 	if (!sessionAssistant || !hasAssistantEnabled.value || hasSentToAssistant.value) return;
 
-	const sentFlags = attentionFlags.value.slice(0, AGENT_PREVIEW_HANDOFF_MAX_SESSIONS);
+	const sentFlags = unsentFlags.value.slice(0, AGENT_PREVIEW_HANDOFF_MAX_SESSIONS);
+	const sentIds = sentFlagIds.value;
 	const threadIds = [...new Set(sentFlags.map(({ sessionId }) => sessionId))];
 	const [firstThreadId] = threadIds;
 	if (!firstThreadId) return;
@@ -174,7 +175,9 @@ async function sendFlaggedSessionsToAssistant() {
 			},
 		});
 		if (!handed) return;
-		hasSentToAssistant.value = true;
+		for (const { id } of sentFlags) {
+			sentIds.add(id);
+		}
 	} catch (error) {
 		toast.showError(error, i18n.baseText('instanceAi.handoff.openFailed.title'));
 	}
