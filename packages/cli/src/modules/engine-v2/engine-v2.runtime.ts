@@ -37,8 +37,14 @@ import { NodeTypesProxy } from '@n8n/backend-services';
 
 import { EngineAdditionalDataBuilder } from './engine-additional-data';
 import { DataPlaneAgentStepExecutor } from './agent-convergence/dp-agent-step-executor';
-import { InMemorySnapshotBlobStore } from './agent-convergence/engine-v2-durable-agent-host';
-import { AgentRoundLedger, InMemoryExecutionSignalInbox, UnimplementedError } from '@n8n/engine';
+import {
+	BinaryDataSnapshotBlobStore,
+	DefaultAgentRedactionGuard,
+	DurableAgentRoundLedger,
+	DurableExecutionSignalInbox,
+	EngineV2AgentStepExecutorAdapter,
+	type AgentStepRuntimeProviders,
+} from './agent-convergence/production-agent-adapters';
 import { EngineControlPlaneTransport } from './control-plane/engine-control-plane-transport';
 import { EngineCredentialsClient } from './credentials/engine-credentials-client';
 import { EngineWorkflowResolveClient } from './workflow-resolve/engine-workflow-resolve-client';
@@ -57,6 +63,8 @@ export interface EngineV2RuntimeOptions {
 	roles?: readonly EngineRole[];
 	/** Where the data plane metrics register. Without it, none register. */
 	metricsRegistry?: Registry;
+	/** Optional overrides for durable agent step providers and model driver resolution. */
+	agentStepProviders?: AgentStepRuntimeProviders;
 }
 
 /**
@@ -167,6 +175,7 @@ export class EngineV2Runtime {
 		lifecycleEventSender,
 		queues,
 		roles,
+		agentStepProviders,
 	}: EngineV2RuntimeOptions): void {
 		assert(this.dataSource, 'Engine v2 cannot start without a data source');
 
@@ -214,38 +223,49 @@ export class EngineV2Runtime {
 							stopping.signal,
 						),
 				}),
-				agentStepExecutor: this.createAgentStepExecutorAdapter(lifecycleEventSender),
+				agentStepExecutor: this.createAgentStepExecutorAdapter(
+					lifecycleEventSender,
+					stopping.signal,
+					agentStepProviders,
+				),
 			}),
 		});
 		// Stored first, so the rollback can stop a queue that began consuming before `start()` threw.
 		this.engine.start();
 	}
 
-	private createAgentStepExecutorAdapter(lifecycleEventSender?: { send: LifecycleEventCallback }) {
+	private createAgentStepExecutorAdapter(
+		lifecycleEventSender: { send: LifecycleEventCallback } | undefined,
+		abortSignal: AbortSignal,
+		providers?: AgentStepRuntimeProviders,
+	) {
 		const dpAgentExecutor = new DataPlaneAgentStepExecutor({
-			roundLedger: new AgentRoundLedger(),
-			signalInbox: new InMemoryExecutionSignalInbox(),
-			blobStore: new InMemorySnapshotBlobStore(),
-			redactionGuard: {
-				redact<T>(value: T): T {
-					return value;
-				},
-			},
+			roundLedger: providers?.roundLedger ?? new DurableAgentRoundLedger(),
+			signalInbox: providers?.signalInbox ?? new DurableExecutionSignalInbox(),
+			blobStore:
+				providers?.blobStore ??
+				new BinaryDataSnapshotBlobStore(this.binaryDataService, {
+					ttlMs: providers?.snapshotTtlMs,
+				}),
+			redactionGuard: providers?.redactionGuard ?? new DefaultAgentRedactionGuard(),
 			emitLifecycleEvent: (event) => {
-				if (lifecycleEventSender) {
-					void lifecycleEventSender.send([event], new AbortController().signal).catch(() => {});
-				}
+				if (!lifecycleEventSender || abortSignal.aborted) return;
+				void lifecycleEventSender.send([event], abortSignal).catch((error) => {
+					this.logger.warn('Failed to emit agent lifecycle event', {
+						executionId: event.executionId,
+						type: event.type,
+						error,
+					});
+				});
 			},
+			clock: providers?.clock,
 		});
 
-		return {
+		return new EngineV2AgentStepExecutorAdapter({
 			dpAgentExecutor,
-			execute: async () => {
-				throw new UnimplementedError(
-					'Agent step model driver binding must be supplied per execution via DataPlaneAgentStepExecutor',
-				);
-			},
-		};
+			resolveModelDriver: providers?.resolveModelDriver,
+			onRoundPersisted: providers?.onRoundPersisted,
+		});
 	}
 
 	private resumeMinters(): Pick<

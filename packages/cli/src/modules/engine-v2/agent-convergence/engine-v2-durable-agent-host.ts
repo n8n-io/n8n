@@ -29,12 +29,26 @@ export interface SnapshotBlobStore extends BlobOffloader {
 	read(ref: BlobRef): Promise<string>;
 }
 
+export const DEFAULT_SNAPSHOT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface InMemorySnapshotBlobStoreOptions {
+	readonly ttlMs?: number;
+	readonly clock?: () => number;
+}
+
 /**
  * Simple in-memory redacted blob store for local / unit / vertical-slice tests.
  */
 export class InMemorySnapshotBlobStore implements SnapshotBlobStore {
 	private readonly blobs = new Map<string, string>();
+	private readonly ttlMs: number;
+	private readonly clock: () => number;
 	private counter = 0;
+
+	constructor(options: InMemorySnapshotBlobStoreOptions = {}) {
+		this.ttlMs = options.ttlMs ?? DEFAULT_SNAPSHOT_TTL_MS;
+		this.clock = options.clock ?? (() => Date.now());
+	}
 
 	async offload(payload: string, contentType: string): Promise<BlobRef> {
 		this.counter += 1;
@@ -46,7 +60,7 @@ export class InMemorySnapshotBlobStore implements SnapshotBlobStore {
 			sha256,
 			bytes: Buffer.byteLength(payload, 'utf8'),
 			contentType,
-			expiresAt: '2026-12-06T00:00:00.000Z',
+			expiresAt: new Date(this.clock() + this.ttlMs).toISOString(),
 			redacted: true,
 		};
 	}
@@ -82,8 +96,13 @@ export interface EngineV2DurableAgentHostOptions {
  */
 export class EngineV2DurableAgentHost implements DurableAgentHost {
 	readonly hostKind = 'engine-v2' as const;
+	private readonly fallbackAckedSignalKeys = new Set<string>();
 
 	constructor(private readonly options: EngineV2DurableAgentHostOptions) {}
+
+	private fallbackSignalKey(executionId: string, stepId: string, signalId: string): string {
+		return JSON.stringify([executionId, stepId, signalId]);
+	}
 
 	nowIso(): string {
 		return this.options.clock ? this.options.clock() : new Date().toISOString();
@@ -130,7 +149,14 @@ export class EngineV2DurableAgentHost implements DurableAgentHost {
 	}
 
 	async peekSignals(executionId: string, stepId: string): Promise<readonly HostExecutionSignal[]> {
-		return this.options.signalInbox.peekPending(executionId, stepId);
+		const pending = this.options.signalInbox.peekPending(executionId, stepId);
+		if (this.fallbackAckedSignalKeys.size === 0) return pending;
+		return pending.filter(
+			(signal) =>
+				!this.fallbackAckedSignalKeys.has(
+					this.fallbackSignalKey(executionId, stepId, signal.signalId),
+				),
+		);
 	}
 
 	async ackSignals(
@@ -143,11 +169,34 @@ export class EngineV2DurableAgentHost implements DurableAgentHost {
 			this.options.signalInbox.ackSignals(executionId, stepId, signalIds, this.nowIso());
 			return;
 		}
-		this.options.signalInbox.drainPending(executionId, stepId, this.nowIso());
+		// Legacy inbox fallback: track acknowledged signal IDs individually and only drain
+		// the underlying inbox once every pending signal has been acknowledged, so concurrent
+		// unacknowledged signals are never dropped.
+		for (const signalId of signalIds) {
+			this.fallbackAckedSignalKeys.add(this.fallbackSignalKey(executionId, stepId, signalId));
+		}
+		const pending = this.options.signalInbox.peekPending(executionId, stepId);
+		if (
+			pending.length > 0 &&
+			pending.every((signal) =>
+				this.fallbackAckedSignalKeys.has(
+					this.fallbackSignalKey(executionId, stepId, signal.signalId),
+				),
+			)
+		) {
+			this.options.signalInbox.drainPending(executionId, stepId, this.nowIso());
+		}
 	}
 
 	async drainSignals(executionId: string, stepId: string): Promise<readonly HostExecutionSignal[]> {
-		return this.options.signalInbox.drainPending(executionId, stepId, this.nowIso());
+		const drained = this.options.signalInbox.drainPending(executionId, stepId, this.nowIso());
+		if (this.fallbackAckedSignalKeys.size === 0) return drained;
+		return drained.filter(
+			(signal) =>
+				!this.fallbackAckedSignalKeys.has(
+					this.fallbackSignalKey(executionId, stepId, signal.signalId),
+				),
+		);
 	}
 
 	async emitStreamChunk(chunk: HostStreamChunk): Promise<void> {
