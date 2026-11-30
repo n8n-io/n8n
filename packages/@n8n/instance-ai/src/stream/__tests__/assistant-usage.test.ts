@@ -73,6 +73,7 @@ describe('deriveAssistantUsageTier', () => {
 		[DOMAIN_TOOL_IDS.SKILLS, 'discover-source'],
 		[DOMAIN_TOOL_IDS.EVAL_CONFIG, 'get'],
 		[DOMAIN_TOOL_IDS.EVAL_CONFIG, 'describe'],
+		[DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS, 'tool-candidates'],
 	])('returns broad for the read-only action %s %s', (toolName, action) => {
 		expect(deriveAssistantUsageTier([returnedCall(toolName, { action })])).toBe('broad');
 	});
@@ -80,6 +81,7 @@ describe('deriveAssistantUsageTier', () => {
 	it.each([
 		[DOMAIN_TOOL_IDS.SKILLS, 'create'],
 		[DOMAIN_TOOL_IDS.EVAL_CONFIG, 'delete'],
+		[DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS, 'generate'],
 		[DOMAIN_TOOL_IDS.SKILLS, 'unknown-action'],
 		[DOMAIN_TOOL_IDS.SKILLS, undefined],
 	])('returns strict for the action %s %s', (toolName, action) => {

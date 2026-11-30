@@ -12,6 +12,7 @@ import type {
 } from '@n8n/api-types';
 
 import type { ToolCallSummary } from './work-summary-accumulator';
+import type { CustomMcpServersToolAction } from '../tools/custom-mcp-servers.tool';
 import type { EvalConfigToolAction } from '../tools/evals/eval-config.tool';
 import type { SkillsToolAction } from '../tools/skills.tool';
 import type {
@@ -53,6 +54,21 @@ const EVAL_CONFIG_ACTION_TIERS: Readonly<Record<EvalConfigToolAction, AssistantU
 	create: 'strict',
 	update: 'strict',
 	delete: 'strict',
+};
+
+const CUSTOM_MCP_SERVERS_ACTION_TIERS: Readonly<
+	Record<CustomMcpServersToolAction, AssistantUsageTier>
+> = {
+	list: 'broad',
+	get: 'broad',
+	'tool-candidates': 'broad',
+	create: 'strict',
+	update: 'strict',
+	delete: 'strict',
+	'add-tools': 'strict',
+	'update-tool': 'strict',
+	generate: 'strict',
+	'remove-tool': 'strict',
 };
 
 /**
@@ -188,9 +204,11 @@ const TOOL_TIERS: Readonly<Record<BuiltInToolName, AssistantUsageTier | ActionTi
 	agent_builder_publish_agent: 'strict',
 	agent_builder_unpublish_agent: 'strict',
 	agent_builder_configure_channel: 'strict',
+	archive_agent: 'strict',
 
 	// Other work
 	skills: SKILLS_ACTION_TIERS,
+	'custom-mcp-servers': CUSTOM_MCP_SERVERS_ACTION_TIERS,
 	'share-files': 'strict',
 	'start-cloud-browser-task': 'strict',
 };

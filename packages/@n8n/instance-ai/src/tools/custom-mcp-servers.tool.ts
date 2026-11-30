@@ -178,6 +178,7 @@ const inputSchema = z.discriminatedUnion('action', [
 ]);
 
 type Input = z.infer<typeof inputSchema>;
+export type CustomMcpServersToolAction = Input['action'];
 type ActionInput<A extends Input['action']> = Extract<Input, { action: A }>;
 
 const DESCRIPTION =
