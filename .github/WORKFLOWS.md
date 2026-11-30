@@ -312,6 +312,7 @@ survive. The run is skipped when `latest` already matches the lockfile; a
 | Event                              | Workflow                               | Effect |
 |------------------------------------|----------------------------------------|--------|
 | PR dequeued (not merged or manual) | `util-notify-merge-queue-removal.yml`  | Writes one PR comment with the reason. Later removals update the same comment. |
+| Merge group destroyed (`invalidated` or `dequeued`) | `util-cancel-destroyed-merge-group.yml` | Cancels queued and in-progress `merge_group` runs on the destroyed head SHA via `cancel-destroyed-merge-group.mjs`. |
 
 This workflow uses `pull_request`, because GitHub does not start a
 `pull_request_target` run for the `dequeued` type. On PRs from external
@@ -979,6 +980,7 @@ Scripts in `.github/scripts/`:
 
 | Script                          | Purpose                                                                 | Called By                      |
 |---------------------------------|-------------------------------------------------------------------------|--------------------------------|
+| `cancel-destroyed-merge-group.mjs` | Cancel active `merge_group` runs when GitHub invalidates or dequeues a merge group | `util-cancel-destroyed-merge-group.yml` |
 | `codespace-preview.mjs`         | Map a `pull_request` event or a manual operation onto a preview operation, comment the result | `util-codespace-preview.yml` |
 | `../../scripts/codespace-preview/preview.mjs`     | One codespace for each PR: `up`, `refresh`, `down`, `ls`. `--json` for CI | `codespace-preview.mjs`, developers |
 | `../../scripts/codespace-preview/preview-remote-env.mjs` | Fetch extra environment for a preview from the webhook, inside the box | `../../scripts/codespace-preview/preview-serve.mjs` |

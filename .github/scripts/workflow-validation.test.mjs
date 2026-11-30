@@ -660,6 +660,43 @@ describe('test-e2e-reusable.yml', () => {
 			assert.equal(evaluateStepCondition(revokeStep.if, { env: {}, jobStatus: 'success' }), false);
 		});
 	});
+	describe('Setup Environment build scope', () => {
+		it('builds only host Playwright runtime dependencies in docker-artifact mode', () => {
+			const setupStep = stepNamed(workflow, 'test', 'Setup Environment');
+			const buildCmd = setupStep.with?.['build-command'] ?? '';
+			assert.match(buildCmd, /inputs\.test-mode == 'docker-artifact'/);
+			assert.match(buildCmd, /--filter=n8n-containers\.\.\./);
+			assert.match(buildCmd, /--filter=@n8n\/workflow-sdk\.\.\./);
+			assert.match(buildCmd, /--filter=@n8n\/test-impact\.\.\./);
+			assert.match(buildCmd, /'pnpm build'/);
+		});
+	});
+});
+
+describe('util-cancel-destroyed-merge-group.yml', () => {
+	const workflow = workflowFile('util-cancel-destroyed-merge-group.yml');
+
+	it('triggers on merge_group destroyed and cancels only invalidated or dequeued groups', () => {
+		assert.deepEqual(triggersOf(workflow).merge_group?.types, ['destroyed']);
+		assert.deepEqual(workflow.permissions, {});
+		assert.equal(
+			workflow.jobs.cancel.if,
+			`contains(fromJSON('["invalidated", "dequeued"]'), github.event.reason)`,
+		);
+		assert.deepEqual(workflow.jobs.cancel.permissions, { actions: 'write', contents: 'read' });
+	});
+
+	it('checks out the default branch and runs the cancellation script', () => {
+		const checkout = workflow.jobs.cancel.steps.find((s) =>
+			s.uses?.startsWith('actions/checkout@'),
+		);
+		assert.equal(checkout?.with?.ref, '${{ github.event.repository.default_branch }}');
+		assert.equal(checkout?.with?.['persist-credentials'], false);
+
+		const runStep = stepNamed(workflow, 'cancel', 'Cancel active merge_group runs');
+		assert.equal(runStep.uses, './.github/actions/run-workflow-script');
+		assert.equal(runStep.with?.script, '.github/scripts/cancel-destroyed-merge-group.mjs');
+	});
 });
 
 describe('unpublished package handling', () => {
