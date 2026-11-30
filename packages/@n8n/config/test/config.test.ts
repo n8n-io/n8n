@@ -368,7 +368,7 @@ describe('GlobalConfig', () => {
 			streamStateTtl: 300,
 		},
 		instanceAi: {
-			workflowSuggestionsEnabled: false,
+			workflowSuggestionsEnabled: true,
 			assistantAgentEnabled: false,
 			model: 'anthropic/claude-opus-5-5',
 			modelUrl: '',
