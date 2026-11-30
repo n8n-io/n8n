@@ -15,6 +15,7 @@ export async function sleepUnlessAborted(
 	ms: number,
 	signal: AbortSignal | undefined,
 ): Promise<void> {
+	if (signal?.aborted) return;
 	await new Promise<void>((resolve) => {
 		const done = () => {
 			clearTimeout(timer);
