@@ -1,8 +1,7 @@
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { defineFrontendModule } from '@n8n/frontend-module-sdk';
 import { i18n } from '@n8n/i18n';
-import { EnterpriseEditionFeature } from '@/app/constants/enterprise';
-import { hasPermission } from '@/app/utils/rbac/permissions';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 
 import { LOG_STREAMING_MODALS } from './modals';
 
@@ -19,7 +18,7 @@ export const LogStreamingModule = defineFrontendModule({
 	icon: 'satellite-dish',
 	modals: LOG_STREAMING_MODALS,
 	placeholderPage: {
-		licenseFlag: EnterpriseEditionFeature.LogStreaming,
+		licenseFlag: 'logStreaming',
 		component: LogStreamingPlaceholderView,
 	},
 	settingsPages: [
@@ -34,7 +33,7 @@ export const LogStreamingModule = defineFrontendModule({
 			position: 'top',
 			route: { to: { name: VIEWS.LOG_STREAMING_SETTINGS } },
 			get available() {
-				return hasPermission(['rbac'], { rbac: { scope: 'logStreaming:manage' } });
+				return useRBACStore().hasScope('logStreaming:manage');
 			},
 		},
 	],

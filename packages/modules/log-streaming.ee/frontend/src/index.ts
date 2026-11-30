@@ -2,4 +2,4 @@
 // `modules.manifest.ts`; anything else the shell (or a test) needs must be exported
 // here too — deep paths into `src/` are not part of the contract.
 export { LogStreamingModule } from './log-streaming.module';
-export { useLogStreamingStore } from './log-streaming.store';
+export { useLogStreamingStore } from './logStreaming.store';

@@ -4,7 +4,8 @@
   "type": "module",
   "main": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./log-streaming.module": "./src/log-streaming.module.ts"
   },
   "scripts": {
     "clean": "rimraf .turbo",
@@ -22,14 +23,21 @@
   "dependencies": {
     "@n8n/api-types": "workspace:*",
     "@n8n/composables": "workspace:*",
+    "@n8n/constants": "workspace:*",
     "@n8n/design-system": "workspace:*",
+    "@n8n/frontend-constants": "workspace:*",
     "@n8n/frontend-module-sdk": "workspace:*",
     "@n8n/i18n": "workspace:*",
     "@n8n/permissions": "workspace:*",
     "@n8n/rest-api-client": "workspace:*",
     "@n8n/stores": "workspace:*",
+    "@n8n/utils": "workspace:*",
+    "@vueuse/core": "catalog:frontend",
+    "element-plus": "catalog:frontend",
+    "lodash": "catalog:",
     "n8n-workflow": "workspace:*",
     "pinia": "catalog:frontend",
+    "uuid": "catalog:",
     "vue": "catalog:frontend",
     "vue-router": "catalog:frontend"
   },
@@ -42,9 +50,12 @@
     "@n8n/stylelint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
+    "@pinia/testing": "^0.1.6",
     "@testing-library/jest-dom": "catalog:frontend",
     "@testing-library/vue": "catalog:frontend",
+    "@types/lodash": "catalog:",
     "@vitejs/plugin-vue": "catalog:frontend",
+    "@vue/test-utils": "catalog:frontend",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "stylelint": "catalog:",

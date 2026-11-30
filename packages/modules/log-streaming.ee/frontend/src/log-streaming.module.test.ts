@@ -3,7 +3,7 @@ import { useRBACStore } from '@n8n/stores/rbac.store';
 import { createPinia, setActivePinia } from 'pinia';
 
 import { LOG_STREAM_MODAL_KEY } from './modals';
-import { LogStreamingModule } from './module.descriptor';
+import { LogStreamingModule } from './log-streaming.module';
 
 describe('LogStreamingModule', () => {
 	it('should use the backend module id', () => {

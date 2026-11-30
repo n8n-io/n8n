@@ -1,10 +1,10 @@
 <script lang="ts" setup>
 import { useI18n } from '@n8n/i18n';
 import { N8nEmptyState, N8nInfoTip } from '@n8n/design-system';
-import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
+import { useBasePageRedirectionHelper } from '@n8n/stores/composables/useBasePageRedirectionHelper';
 
 const i18n = useI18n();
-const pageRedirectHelper = usePageRedirectionHelper();
+const pageRedirectHelper = useBasePageRedirectionHelper();
 
 function goToUpgrade() {
 	void pageRedirectHelper.goToUpgrade('log-streaming', 'upgrade-log-streaming');
