@@ -770,7 +770,9 @@ describe('LeaseClaimer', () => {
 			]);
 
 			await beat('session-1');
+			session.currentSessionId = 'session-2';
 			await beat('session-2');
+			session.currentSessionId = 'session-3';
 			await beat('session-3');
 
 			expect(leases.fetchHeldKeysAndTokens).toHaveBeenCalledTimes(1);
@@ -937,6 +939,47 @@ describe('LeaseClaimer', () => {
 
 			expect(leases.fetchHeldKeysAndTokens).toHaveBeenCalledTimes(1);
 			expect(leaseOf('a').signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
+		});
+
+		const moveToSecondSession = async () => {
+			claimer.onSessionLost('session-1');
+			session.currentSessionId = 'session-2';
+			nowMs = 1000;
+			claimer.onSessionStarted('session-2');
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('b')]);
+			await vi.advanceTimersByTimeAsync(POLL_MS * 1.2);
+		};
+
+		it('aborts no lease of a newer session when a check of an earlier session fails past the fail-safe threshold', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			let failRead!: (error: Error) => void;
+			leases.fetchHeldKeysAndTokens.mockImplementationOnce(
+				async () => await new Promise((_resolve, reject) => (failRead = reject)),
+			);
+			await beat('session-1');
+			await moveToSecondSession();
+
+			nowMs = 1000 + FAIL_SAFE_MS + 1;
+			failRead(new Error('database unavailable'));
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(leaseOf('b').signal.aborted).toBe(false);
+		});
+
+		it('keeps the fail-safe clock of a newer session when a check of an earlier session succeeds', async () => {
+			await claimHeld(['a']);
+			await moveToSecondSession();
+			nowMs = 7000;
+			leases.fetchHeldKeysAndTokens.mockResolvedValueOnce([]);
+			await beat('session-1');
+
+			leases.fetchHeldKeysAndTokens.mockRejectedValue(new Error('database unavailable'));
+			nowMs = 1000 + FAIL_SAFE_MS + 1;
+			await beat('session-2');
+
+			expect(leaseOf('b').signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
 		});
 
 		it('starts no read for a renewal after the claimer stopped', async () => {
