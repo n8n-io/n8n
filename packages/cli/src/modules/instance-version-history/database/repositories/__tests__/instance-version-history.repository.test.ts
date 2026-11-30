@@ -62,7 +62,7 @@ describe('InstanceVersionHistoryRepository', () => {
 			const version = { major: 2, minor: 5, patch: 1 };
 			const created = makeEntry({ major: 2, minor: 5, patch: 1 });
 			const saved = makeEntry({ id: 42, major: 2, minor: 5, patch: 1 });
-			entityManager.create.mockReturnValueOnce(created);
+			entityManager.create.mockReturnValueOnce(created as never);
 			entityManager.save.mockResolvedValueOnce(saved);
 
 			const result = await repository.recordVersion(version, ROOT);
@@ -78,7 +78,7 @@ describe('InstanceVersionHistoryRepository', () => {
 		const version = { major: 2, minor: 6, patch: 0 };
 		const created = makeEntry({ major: 2, minor: 6, patch: 0 });
 		const saved = makeEntry({ id: 2, major: 2, minor: 6, patch: 0 });
-		txManager.create.mockReturnValueOnce(created);
+		txManager.create.mockReturnValueOnce(created as never);
 		txManager.save.mockResolvedValueOnce(saved);
 		txManager.find.mockResolvedValueOnce([saved]);
 
