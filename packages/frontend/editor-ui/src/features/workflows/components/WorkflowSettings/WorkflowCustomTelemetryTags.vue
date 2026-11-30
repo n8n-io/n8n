@@ -392,6 +392,8 @@ const onModalOpenChange = (open: boolean) => {
 </template>
 
 <style module lang="scss">
+@use '@/app/css/variables' as *;
+
 .body {
 	max-height: 400px;
 }
@@ -403,6 +405,21 @@ const onModalOpenChange = (open: boolean) => {
 .customTelemetryTags {
 	margin-top: var(--spacing--xs);
 	align-items: flex-start;
+}
+
+// Stack with the other settings when the dialog container is narrow.
+@container (max-width: #{$breakpoint-2xs}) {
+	.customTelemetryTags {
+		flex-wrap: wrap;
+		row-gap: var(--spacing--3xs);
+
+		> .settingName,
+		> .customTelemetryTagsControl {
+			flex: 0 0 100%;
+			max-width: 100%;
+			margin-left: 0;
+		}
+	}
 }
 
 .settingName {

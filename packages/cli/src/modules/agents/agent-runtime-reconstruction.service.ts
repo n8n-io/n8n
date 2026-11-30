@@ -21,6 +21,7 @@ import {
 	isMcpGuardActive,
 	withMcpGuard,
 } from '../mcp-guard/mcp-guard-fetch';
+import type { HydrationModel } from '../mcp-guard/hydration-llm';
 import { wrapToolForApproval } from '@n8n/agents/tool';
 import { isRecord } from '@n8n/utils/is-record';
 import { actionNeedsApproval } from './integrations/integration-tool-definitions';
@@ -297,6 +298,8 @@ interface ToolRunIdentity {
 	backgroundTasksEnabled: boolean;
 	runType: AgentRunTelemetryType;
 	skillIdsByWorkflowId?: ReadonlyMap<string, string[]>;
+	/** The model of the agent, for the guard of its node tools. Set for a guarded test chat only. */
+	guardModel?: HydrationModel;
 }
 
 /**
@@ -1064,7 +1067,17 @@ export class AgentRuntimeReconstructionService {
 			supportsHitl,
 			runtimeProfile,
 			skillIdsByWorkflowId,
+			instrumentation,
+			credentialProvider,
 		} = options;
+		// Test chat only, when enabled: the network calls of node tools go through the guard.
+		// An evaluation run sets its own handler for node tools (and MCP), so the guard stays off for it.
+		const guardActive = isMcpGuardActive(
+			runType,
+			instrumentation?.mcpFetch !== undefined ||
+				instrumentation?.configureToolAdditionalData !== undefined,
+			previewChat,
+		);
 		const canResume = supportsHitl ?? runtimeProfile === 'top-level';
 		return {
 			projectId,
@@ -1092,6 +1105,13 @@ export class AgentRuntimeReconstructionService {
 			backgroundTasksEnabled: backgroundTasksEnabled && canResume,
 			runType,
 			skillIdsByWorkflowId,
+			guardModel: guardActive
+				? {
+						// The hydration uses the model of the agent under test.
+						resolve: async () => await resolveModelConfig(options.config, credentialProvider),
+						fetch: createAiProxyFetch(this.outboundHttp),
+					}
+				: undefined,
 		};
 	}
 
@@ -1297,6 +1317,7 @@ export class AgentRuntimeReconstructionService {
 					projectId: runIdentity.projectId,
 					agentId: runIdentity.agentId,
 					instrumentToolAdditionalData,
+					guardModel: runIdentity.guardModel,
 				});
 			}
 			return null;

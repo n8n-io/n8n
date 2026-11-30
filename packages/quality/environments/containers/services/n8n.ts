@@ -18,7 +18,7 @@ import {
 	ENGINE_PORT,
 	ENGINE_SHARED_STORAGE_PATH,
 	engineContainerEnv,
-	engineHostname,
+	engineContainers,
 	type EngineMode,
 } from './engine';
 import type { FileToMount, StackConfig } from './types';
@@ -86,12 +86,14 @@ export interface N8NInstancesOptions {
 	unsetEnv?: string[];
 	usePostgres: boolean;
 	engine?: EngineMode;
+	/** One engine container per role. `container` engine mode only. */
+	splitEngineRoles?: boolean;
 	engineAuthSecret?: string;
 	/** Per-plane TLS files from `createEngineTlsFiles`. `container` engine mode only. */
 	engineTlsFiles?: Record<'main' | 'engine', FileToMount[]>;
 	/**
-	 * In `container` engine mode, do not start an engine: one from an earlier
-	 * call is still running. `replaceN8N` sets this when it swaps the main.
+	 * In `container` engine mode, do not start the engine containers: those from
+	 * an earlier call are still running. `replaceN8N` sets this when it swaps the main.
 	 */
 	reuseEngine?: boolean;
 	baseUrl?: string;
@@ -229,6 +231,7 @@ interface InstanceConfig {
 	instanceNumber: number;
 	networkAlias?: string;
 	hostPort?: number;
+	command?: string[];
 }
 
 interface SharedConfig {
@@ -474,7 +477,7 @@ async function createContainer(
 
 	container = container.withExposedPorts(...ports).withWaitStrategy(waitStrategy);
 
-	const containerCommand = resolveContainerCommand(role, command);
+	const containerCommand = instance.command ?? resolveContainerCommand(role, command);
 	if (containerCommand !== undefined) {
 		container = container.withCommand(containerCommand);
 	}
@@ -523,6 +526,7 @@ export async function createN8NInstances(
 		n8nContainer,
 		startupTimeoutMs,
 		engine,
+		splitEngineRoles = false,
 		engineTlsFiles,
 		reuseEngine = false,
 	} = options;
@@ -641,14 +645,15 @@ export async function createN8NInstances(
 			}),
 		),
 		...(engine === 'container' && !reuseEngine
-			? [
-					{
-						name: engineHostname(projectName),
-						role: 'engine' as const,
-						instanceNumber: 1,
-						networkAlias: engineHostname(projectName),
-					},
-				]
+			? engineContainers(projectName, splitEngineRoles).map(
+					({ name, command }, i): InstanceConfig => ({
+						name,
+						role: 'engine',
+						instanceNumber: i + 1,
+						networkAlias: name,
+						command,
+					}),
+				)
 			: []),
 	];
 
