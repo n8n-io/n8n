@@ -1,8 +1,12 @@
 import {
 	AgentTestRunCommitRequestDto,
+	AgentTestRunResetDto,
 	type AgentTestRunCommitResponse,
+	type AgentTestRunResetResponse,
 	type AgentTestRunToolsResponse,
 } from '@n8n/api-types';
+import { Logger } from '@n8n/backend-common';
+import { Publisher } from '@n8n/backend-services';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Body, Get, Param, Post, ProjectScope, RestController } from '@n8n/decorators';
 import type { Response } from 'express';
@@ -18,6 +22,8 @@ export class AgentTestRunController {
 		private readonly flagGate: SafeTestingFlagGate,
 		private readonly simulationSessions: SimulationSessionService,
 		private readonly heldActionCommit: HeldActionCommitService,
+		private readonly publisher: Publisher,
+		private readonly logger: Logger,
 	) {}
 
 	/** Which of the agent's tools can run in a test run, before the run starts. */
@@ -55,5 +61,31 @@ export class AgentTestRunController {
 			executionId: payload.executionId,
 			actionIds: payload.actionIds,
 		});
+	}
+
+	/** Closes the current test chat's simulated world so the next run starts fresh. */
+	@Post('/:agentId/test-run/reset')
+	@ProjectScope('agent:execute')
+	async resetTestRun(
+		req: AuthenticatedRequest<{ projectId: string }>,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('agentId') agentId: string,
+		@Body payload: AgentTestRunResetDto,
+	): Promise<AgentTestRunResetResponse> {
+		await this.flagGate.assertEnabled(req.user);
+		// A world belongs to the chat of the run. No run uses a thread that the server could guess.
+		const chat = { userId: req.user.id, projectId, agentId, testChatId: payload.sessionId };
+		this.simulationSessions.resetForTestChat(chat);
+		// Any main can run the chat's next turn, so each one drops its world. A no-op outside queue mode.
+		try {
+			await this.publisher.publishCommand({ command: 'reset-agent-test-run', payload: chat });
+		} catch (error) {
+			this.logger.warn('[SafeTesting] Failed to relay a test run reset', {
+				agentId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+		return { reset: true };
 	}
 }
