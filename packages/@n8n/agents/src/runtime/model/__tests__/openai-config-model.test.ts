@@ -1,6 +1,6 @@
 import type { OpenAiModel } from '@n8n/ai-utilities';
 import type { EgressFilter } from '@n8n/ai-utilities/http-proxy-agent';
-import { generateText, stepCountIs, streamText, tool } from 'ai';
+import { generateText, Output, stepCountIs, streamText, tool } from 'ai';
 import { lookup } from 'node:dns';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -18,6 +18,12 @@ type RecordedRequest = {
 type Responder = (res: ServerResponse, req: IncomingMessage) => void;
 
 const usage = { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 };
+
+const expectedUsage = {
+	inputTokens: usage.prompt_tokens,
+	outputTokens: usage.completion_tokens,
+	totalTokens: usage.total_tokens,
+};
 
 function completion(message: Record<string, unknown>, finishReason = 'stop') {
 	return {
@@ -42,6 +48,11 @@ const json =
 const chunk = (choice: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
 	`data: ${JSON.stringify({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 0, model: 'vendor-model', choices: [{ index: 0, ...choice }], ...extra })}\n\n`;
 
+const serverError: Responder = (res) => {
+	res.writeHead(500, { 'content-type': 'application/json' });
+	res.end(JSON.stringify({ error: { message: 'Overloaded', type: 'server_error' } }));
+};
+
 const textStream: Responder = (res) => {
 	res.writeHead(200, { 'content-type': 'text/event-stream' });
 	res.end(
@@ -64,7 +75,7 @@ const blockAll: EgressFilter = {
 	validateUrl: async () => ({ ok: false, error: new Error('Blocked by the egress policy') }),
 };
 
-const responsesReply = {
+const responsesReplyWithText = (text: string) => ({
 	id: 'resp_1',
 	object: 'response',
 	created_at: 0,
@@ -76,11 +87,17 @@ const responsesReply = {
 			id: 'msg_1',
 			role: 'assistant',
 			status: 'completed',
-			content: [{ type: 'output_text', text: 'Hello', annotations: [] }],
+			content: [{ type: 'output_text', text, annotations: [] }],
 		},
 	],
-	usage: { input_tokens: 11, output_tokens: 7, total_tokens: 18 },
-};
+	usage: {
+		input_tokens: usage.prompt_tokens,
+		output_tokens: usage.completion_tokens,
+		total_tokens: usage.total_tokens,
+	},
+});
+
+const responsesReply = responsesReplyWithText('Hello');
 
 describe('createOpenAiConfigModel', () => {
 	let server: Server;
@@ -165,7 +182,7 @@ describe('createOpenAiConfigModel', () => {
 		const result = await generateText({ model, prompt: 'Hi' });
 
 		expect(result.text).toBe('Hello');
-		expect(result.usage).toMatchObject({ inputTokens: 11, outputTokens: 7, totalTokens: 18 });
+		expect(result.usage).toMatchObject(expectedUsage);
 		expect(requests).toHaveLength(1);
 		const [request] = requests;
 		expect(request.method).toBe('POST');
@@ -188,7 +205,7 @@ describe('createOpenAiConfigModel', () => {
 		const result = streamText({ model, prompt: 'Hi' });
 
 		expect(await result.text).toBe('Hello');
-		expect(await result.usage).toMatchObject({ inputTokens: 11, outputTokens: 7, totalTokens: 18 });
+		expect(await result.usage).toMatchObject(expectedUsage);
 		expect(requests[0].url).toBe('/v1/chat/completions');
 		expect(requests[0].body).toEqual({
 			...expectedConfigFields,
@@ -226,10 +243,7 @@ describe('createOpenAiConfigModel', () => {
 			),
 			json(completion({ content: 'It is sunny in Berlin.' })),
 		);
-		const model = await createOpenAiConfigModel(
-			{ ...integratorConfig(), supportsStrictToolCalling: true },
-			allowAll,
-		);
+		const model = await createOpenAiConfigModel(integratorConfig(), allowAll);
 
 		const result = await generateText({
 			model,
@@ -245,14 +259,11 @@ describe('createOpenAiConfigModel', () => {
 		});
 
 		expect(result.text).toBe('It is sunny in Berlin.');
-		expect(result.totalUsage).toMatchObject({ inputTokens: 22, outputTokens: 14 });
+		expect(result.totalUsage).toMatchObject({
+			inputTokens: 2 * usage.prompt_tokens,
+			outputTokens: 2 * usage.completion_tokens,
+		});
 		expect(requests).toHaveLength(2);
-		expect(requests[0].body.tools).toEqual([
-			{
-				type: 'function',
-				function: expect.objectContaining({ name: 'getWeather', strict: true }),
-			},
-		]);
 		expect(requests[1].body.messages).toEqual([
 			{ role: 'user', content: 'Weather in Berlin?' },
 			{
@@ -274,6 +285,149 @@ describe('createOpenAiConfigModel', () => {
 		]);
 	});
 
+	it.each([
+		['marks a tool strict', true, undefined, true],
+		['marks a tool not strict', false, undefined, false],
+		['keeps the strict setting of a tool', true, false, false],
+	])(
+		'%s by the supportsStrictToolCalling default',
+		async (_, supportsStrictToolCalling, toolStrict, expected) => {
+			responders.push(json(completion({ content: 'Hello' })));
+			const model = await createOpenAiConfigModel(
+				{ ...integratorConfig(), supportsStrictToolCalling },
+				allowAll,
+			);
+
+			await generateText({
+				model,
+				prompt: 'Weather in Berlin?',
+				tools: {
+					getWeather: tool({
+						description: 'Get the weather for a city',
+						inputSchema: z.object({ city: z.string() }),
+						strict: toolStrict,
+					}),
+				},
+			});
+
+			expect(requests[0].body.tools).toEqual([
+				{
+					type: 'function',
+					function: expect.objectContaining({ name: 'getWeather', strict: expected }),
+				},
+			]);
+		},
+	);
+
+	it('does not let additionalParams replace the conversation of a request', async () => {
+		responders.push(json(completion({ content: 'Hello' })));
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), additionalParams: { messages: [], input: 'other', stream: true } },
+			allowAll,
+		);
+
+		await generateText({ model, prompt: 'Hi' });
+
+		expect(requests[0].body.messages).toEqual([{ role: 'user', content: 'Hi' }]);
+		expect(requests[0].body).not.toHaveProperty('input');
+		expect(requests[0].body).not.toHaveProperty('stream');
+	});
+
+	it.each([
+		['sends no token limit for the unlimited value', { maxTokens: -1 }, {}],
+		['sends maxTokens as max_tokens', {}, { max_tokens: 256 }],
+		[
+			'sends maxCompletionTokens as max_completion_tokens, which reasoning models need',
+			{ maxCompletionTokens: 64 },
+			{ max_completion_tokens: 64 },
+		],
+	])('%s', async (_, tokenConfig, expected) => {
+		responders.push(json(completion({ content: 'Hello' })));
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), ...tokenConfig },
+			allowAll,
+		);
+
+		await generateText({ model, prompt: 'Hi' });
+
+		const { max_tokens, max_completion_tokens } = requests[0].body;
+		expect({ max_tokens, max_completion_tokens }).toEqual({
+			max_tokens: undefined,
+			max_completion_tokens: undefined,
+			...expected,
+		});
+	});
+
+	it('sends stop as the stop sequences when stopSequences is not set', async () => {
+		responders.push(json(completion({ content: 'Hello' })));
+		const model = await createOpenAiConfigModel({ ...integratorConfig(), stop: ['END'] }, allowAll);
+
+		await generateText({ model, prompt: 'Hi' });
+
+		expect(requests[0].body.stop).toEqual(['END']);
+	});
+
+	it('does not ask for usage on stream when streamUsage is off', async () => {
+		responders.push(textStream);
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), streamUsage: false },
+			allowAll,
+		);
+
+		await streamText({ model, prompt: 'Hi' }).text;
+
+		expect(requests[0].body).not.toHaveProperty('stream_options');
+	});
+
+	it('retries a failed call as often as maxRetries allows', async () => {
+		responders.push(serverError, json(completion({ content: 'Hello' })));
+		const model = await createOpenAiConfigModel({ ...integratorConfig(), maxRetries: 1 }, allowAll);
+
+		const result = await generateText({ model, prompt: 'Hi' });
+
+		expect(result.text).toBe('Hello');
+		expect(requests).toHaveLength(2);
+	});
+
+	it('lets no caller retry once maxRetries is used up', async () => {
+		responders.push(serverError);
+		const model = await createOpenAiConfigModel({ ...integratorConfig(), maxRetries: 0 }, allowAll);
+
+		// generateText retries a retryable error twice by default.
+		await expect(generateText({ model, prompt: 'Hi' })).rejects.toThrow('Overloaded');
+
+		expect(requests).toHaveLength(1);
+	});
+
+	it('gives each failure to onFailedAttempt, which can stop the retries', async () => {
+		responders.push(serverError);
+		const onFailedAttempt = vi.fn<(error: unknown) => void>(() => {
+			throw new Error('Do not retry');
+		});
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), maxRetries: 2, onFailedAttempt },
+			allowAll,
+		);
+
+		await expect(generateText({ model, prompt: 'Hi', maxRetries: 0 })).rejects.toThrow(
+			'Do not retry',
+		);
+
+		expect(onFailedAttempt).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 500 }));
+		expect(requests).toHaveLength(1);
+	});
+
+	it('reports the given id instead of the id of the SDK model', async () => {
+		const model = await createOpenAiConfigModel(integratorConfig(), allowAll, {
+			id: 'community/n8n-nodes-eurouter.eUrouterChatModel/mistral-small',
+		});
+
+		expect(model).toMatchObject({
+			provider: 'community',
+			modelId: 'n8n-nodes-eurouter.eUrouterChatModel/mistral-small',
+		});
+	});
+
 	it('cancels the request when the call is aborted', async () => {
 		const abort = new AbortController();
 		responders.push(() => abort.abort());
@@ -284,6 +438,22 @@ describe('createOpenAiConfigModel', () => {
 		).rejects.toThrow('This operation was aborted');
 
 		await vi.waitFor(() => expect(closedRequests).toBe(1));
+	});
+
+	it('sends the request through a replacement transport', async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(
+			async () =>
+				new Response(JSON.stringify(completion({ content: 'Recorded' })), {
+					headers: { 'content-type': 'application/json' },
+				}),
+		);
+		const model = await createOpenAiConfigModel(integratorConfig(), blockAll, { fetch });
+
+		const result = await generateText({ model, prompt: 'Hi' });
+
+		expect(result.text).toBe('Recorded');
+		expect(fetch).toHaveBeenCalledWith(`${baseUrl}/chat/completions`, expect.anything());
+		expect(requests).toHaveLength(0);
 	});
 
 	it('does not send a request that the egress filter rejects', async () => {
@@ -298,7 +468,10 @@ describe('createOpenAiConfigModel', () => {
 
 	it('gives up when the endpoint sends no headers within the config timeout', async () => {
 		responders.push(() => {});
-		const model = await createOpenAiConfigModel({ ...integratorConfig(), timeout: 100 }, allowAll);
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), timeout: 100, maxRetries: 0 },
+			allowAll,
+		);
 
 		await expect(generateText({ model, prompt: 'Hi', maxRetries: 0 })).rejects.toThrow(
 			'Headers Timeout Error',
@@ -307,20 +480,7 @@ describe('createOpenAiConfigModel', () => {
 		await vi.waitFor(() => expect(closedRequests).toBe(1));
 	});
 
-	it('sends max_completion_tokens and reasoning_effort for a reasoning model', async () => {
-		responders.push(json(completion({ content: 'Hello' })));
-		const model = await createOpenAiConfigModel(
-			{ ...integratorConfig(), model: 'o3-mini', reasoning: { effort: 'low' } },
-			allowAll,
-		);
-
-		await generateText({ model, prompt: 'Hi' });
-
-		expect(requests[0].body).toMatchObject({ max_completion_tokens: 256, reasoning_effort: 'low' });
-		expect(requests[0].body).not.toHaveProperty('max_tokens');
-	});
-
-	it('does not send reasoning_effort for a model that ChatOpenAI does not treat as reasoning', async () => {
+	it('sends the reasoning effort of the config, whatever the model is called', async () => {
 		responders.push(json(completion({ content: 'Hello' })));
 		const model = await createOpenAiConfigModel(
 			{ ...integratorConfig(), reasoning: { effort: 'low' } },
@@ -329,7 +489,7 @@ describe('createOpenAiConfigModel', () => {
 
 		await generateText({ model, prompt: 'Hi' });
 
-		expect(requests[0].body).not.toHaveProperty('reasoning_effort');
+		expect(requests[0].body.reasoning_effort).toBe('low');
 	});
 
 	it('sends the config to the Responses endpoint when useResponsesApi is set', async () => {
@@ -355,15 +515,25 @@ describe('createOpenAiConfigModel', () => {
 		});
 	});
 
-	it('keeps Responses requests stateless and sends no key of the host without a config key', async () => {
-		vi.stubEnv('OPENAI_API_KEY', 'host-key');
+	it('does not send penalties to the Responses endpoint', async () => {
+		responders.push(json(responsesReply));
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), useResponsesApi: true },
+			allowAll,
+		);
+
+		await generateText({ model, prompt: 'Hi' });
+
+		expect(requests[0].body).not.toHaveProperty('frequency_penalty');
+		expect(requests[0].body).not.toHaveProperty('presence_penalty');
+	});
+
+	it('keeps Responses requests stateless over additionalParams', async () => {
 		responders.push(json(responsesReply));
 		const config = integratorConfig();
 		const model = await createOpenAiConfigModel(
 			{
 				...config,
-				// A node written in JavaScript can leave the key out.
-				apiKey: undefined as unknown as string,
 				useResponsesApi: true,
 				additionalParams: { ...config.additionalParams, store: true },
 			},
@@ -372,7 +542,103 @@ describe('createOpenAiConfigModel', () => {
 
 		await generateText({ model, prompt: 'Hi' });
 
-		expect(requests[0].headers.authorization).not.toContain('host-key');
 		expect(requests[0].body).toMatchObject({ store: false, provider: { data_residency: 'eu' } });
+	});
+
+	it('sends no key of the host when the config has no key', async () => {
+		vi.stubEnv('OPENAI_API_KEY', 'host-key');
+		responders.push(json(responsesReply));
+		const { apiKey: _, ...withoutKey } = integratorConfig();
+		const model = await createOpenAiConfigModel({ ...withoutKey, useResponsesApi: true }, allowAll);
+
+		await generateText({ model, prompt: 'Hi' });
+
+		expect(requests[0].headers.authorization).not.toContain('host-key');
+	});
+
+	it('sends n, logit_bias, user and verbosity to the chat completions endpoint', async () => {
+		responders.push(json(completion({ content: 'Hello' })));
+		const model = await createOpenAiConfigModel(
+			{
+				...integratorConfig(),
+				n: 1,
+				logitBias: { '50256': -100 },
+				user: 'user-1',
+				verbosity: 'low',
+			},
+			allowAll,
+		);
+
+		await generateText({ model, prompt: 'Hi' });
+
+		expect(requests[0].body).toMatchObject({
+			n: 1,
+			logit_bias: { '50256': -100 },
+			user: 'user-1',
+			verbosity: 'low',
+		});
+	});
+
+	it('sends user and verbosity to the Responses endpoint next to the response format', async () => {
+		responders.push(json(responsesReplyWithText('{"answer":"Hello"}')));
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), useResponsesApi: true, user: 'user-1', verbosity: 'low' },
+			allowAll,
+		);
+
+		await generateText({
+			model,
+			prompt: 'Hi',
+			output: Output.object({ schema: z.object({ answer: z.string() }) }),
+		});
+
+		expect(requests[0].body).toMatchObject({
+			user: 'user-1',
+			text: { verbosity: 'low', format: expect.objectContaining({ type: 'json_schema' }) },
+		});
+	});
+
+	it('sends the provider tools of the config through the Responses endpoint', async () => {
+		responders.push(json(responsesReply));
+		const model = await createOpenAiConfigModel(
+			{
+				...integratorConfig(),
+				providerTools: [
+					{ type: 'provider', name: 'web_search', args: { search_context_size: 'low' } },
+				],
+			},
+			allowAll,
+		);
+
+		await generateText({ model, prompt: 'Latest news?' });
+
+		expect(requests[0].url).toBe('/v1/responses');
+		expect(requests[0].body.tools).toEqual([{ type: 'web_search', search_context_size: 'low' }]);
+	});
+
+	it('keeps a tool of the agent that has the name of a provider tool', async () => {
+		responders.push(json(responsesReply));
+		const model = await createOpenAiConfigModel(
+			{
+				...integratorConfig(),
+				providerTools: [{ type: 'provider', name: 'web_search' }],
+			},
+			allowAll,
+		);
+
+		await generateText({
+			model,
+			prompt: 'Latest news?',
+			tools: {
+				web_search: tool({
+					description: 'Search the web',
+					inputSchema: z.object({ query: z.string() }),
+				}),
+			},
+		});
+
+		expect(requests[0].body.tools).toEqual([
+			expect.objectContaining({ type: 'function', name: 'web_search' }),
+		]);
 	});
 });

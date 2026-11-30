@@ -3,6 +3,7 @@ import type { ISupplyDataFunctions } from 'n8n-workflow';
 
 import * as langchainChatModelAdapter from 'src/adapters/langchain-chat-model';
 import { BaseChatModel } from 'src/chat-model/base';
+import type { ChatModel } from 'src/types/chat-model';
 import { isOpenAiModel, supplyModel } from 'src/suppliers/supplyModel';
 import * as failedAttemptHandler from 'src/utils/failed-attempt-handler/n8nLlmFailedAttemptHandler';
 import * as httpProxyAgent from 'src/utils/http-proxy-agent';
@@ -290,7 +291,25 @@ describe('isOpenAiModel', () => {
 		['a BaseChatModel with type "openai"', new OpenAiTypedChatModel('vendor', 'm')],
 		[
 			'a plain ChatModel',
-			{ provider: 'vendor', modelId: 'm', generate: vi.fn(), stream: vi.fn(), withTools: vi.fn() },
+			{
+				provider: 'vendor',
+				modelId: 'm',
+				generate: vi.fn<ChatModel['generate']>(),
+				stream: vi.fn<ChatModel['stream']>(),
+				withTools: vi.fn<ChatModel['withTools']>(),
+			} satisfies ChatModel,
+		],
+		[
+			// Another copy of this package has its own BaseChatModel, so instanceof fails.
+			'a ChatModel with type "openai" from another copy of the package',
+			{
+				type: 'openai',
+				provider: 'vendor',
+				modelId: 'm',
+				generate: vi.fn<ChatModel['generate']>(),
+				stream: vi.fn<ChatModel['stream']>(),
+				withTools: vi.fn<ChatModel['withTools']>(),
+			} satisfies ChatModel & { type: 'openai' },
 		],
 	])('rejects %s', (_, model) => {
 		expect(isOpenAiModel(model)).toBe(false);
