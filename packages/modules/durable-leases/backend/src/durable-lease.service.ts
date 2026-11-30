@@ -35,7 +35,7 @@ export class DurableLeaseService {
 		sessions: LeaseSessionRepository,
 		leases: LeaseRepository,
 		txRunner: TransactionRunner,
-		metrics: LeaseMetricsSink,
+		metricsSink: LeaseMetricsSink,
 	) {
 		assertLeaseTimings(config);
 		assertClaimSettings(config);
@@ -49,7 +49,7 @@ export class DurableLeaseService {
 			bootId: randomUUID(),
 			clock: systemClock,
 			logger: logger.scoped('durable-leases'),
-			metrics,
+			metrics: metricsSink.resolve(),
 		});
 		this.leaseService = new LeaseService(this.provider);
 	}

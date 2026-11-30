@@ -59,7 +59,9 @@ export const packagedModules: PackagedModules = {
 		const { PrometheusLeaseMetricsService } = await import(
 			'../metrics/prometheus/lease-metrics.service.js'
 		);
-		Container.set(LeaseMetricsSink, Container.get(PrometheusLeaseMetricsService));
+		Container.set(LeaseMetricsSink, {
+			resolve: () => Container.get(PrometheusLeaseMetricsService),
+		});
 		return await import('@n8n/backend-module-durable-leases/module');
 	},
 };

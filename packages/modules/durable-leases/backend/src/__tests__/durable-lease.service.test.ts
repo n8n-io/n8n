@@ -263,23 +263,22 @@ describe('DurableLeaseService', () => {
 	});
 
 	describe('metrics', () => {
-		it('passes the no-op sink to the provider when nothing is bound', () => {
+		it('passes no-op metrics to the provider when nothing is bound', () => {
 			build();
 
-			const sink = Container.get(LeaseMetricsSink);
-			expect(sink).toBeInstanceOf(LeaseMetricsSink);
-			expect(sink.recording).toBe(false);
 			expect(DatabaseLeaseProvider).toHaveBeenLastCalledWith(
-				expect.objectContaining({ metrics: sink }),
+				expect.objectContaining({ metrics: expect.objectContaining({ recording: false }) }),
 			);
 		});
 
-		it('passes the bound sink to the provider', () => {
+		it('resolves the bound sink once and passes its metrics to the provider', () => {
 			const bound = mock<LeaseMetrics>({ recording: true });
-			Container.set(LeaseMetricsSink, bound);
+			const resolve = vi.fn(() => bound);
+			Container.set(LeaseMetricsSink, { resolve });
 
 			build();
 
+			expect(resolve).toHaveBeenCalledTimes(1);
 			expect(DatabaseLeaseProvider).toHaveBeenLastCalledWith(
 				expect.objectContaining({ metrics: bound }),
 			);
