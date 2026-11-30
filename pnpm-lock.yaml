@@ -5347,8 +5347,8 @@ importers:
         specifier: 'catalog:'
         version: 1.27.0
       '@n8n_io/license-sdk':
-        specifier: 4.3.0
-        version: 4.3.0
+        specifier: 4.4.0
+        version: 4.4.0
       '@opentelemetry/api':
         specifier: 1.9.1
         version: 1.9.1
@@ -14395,8 +14395,8 @@ packages:
     resolution: {integrity: sha512-xCELByG49K24I1rVx6o3FueAH1+cu66d7ojoQepkbfsphIK0HLZisTCZ3/MmgtZUjvXMUI0Ekg46NWHvMMcJtQ==}
     engines: {node: '>=20.15', pnpm: '>=8.14'}
 
-  '@n8n_io/license-sdk@4.3.0':
-    resolution: {integrity: sha512-JMrJoNFqNk0A7ZFzLKAOaQBy8YcgnxTHIeBDhbmKKm6vmpDTJhB+WEIWdTU+zEsLKIADWbIx0JgQ57fhIM1ouw==}
+  '@n8n_io/license-sdk@4.4.0':
+    resolution: {integrity: sha512-ZpvdiB6YzrSLIn8y6yg4/yJo/2EqqknYWm+RvOj0MYL0B+W+Jsn9bWuEqYnNbjYQ91y73JdEb6vptkFuWjtIlg==}
     engines: {node: '>=22.19.0'}
 
   '@napi-rs/canvas-android-arm64@1.0.11':
@@ -33165,7 +33165,7 @@ snapshots:
 
   '@n8n_io/ai-assistant-sdk@1.27.0': {}
 
-  '@n8n_io/license-sdk@4.3.0':
+  '@n8n_io/license-sdk@4.4.0':
     dependencies:
       crypto-js: 4.2.0
       node-machine-id: 1.1.12
