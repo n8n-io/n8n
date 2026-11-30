@@ -25,6 +25,7 @@ import { FileLocation, type BinaryDataService } from 'n8n-core';
 import type { IBinaryData } from 'n8n-workflow';
 
 import { DataPlaneAgentStepExecutor } from './dp-agent-step-executor';
+import type { AgentLedgerCursorStore, AgentLedgerSink } from './cp-agent-ledger-bridge';
 import {
 	DEFAULT_SNAPSHOT_TTL_MS,
 	type RedactionGuard,
@@ -257,6 +258,8 @@ export interface AgentStepRuntimeProviders {
 	readonly redactionGuard?: RedactionGuard;
 	readonly snapshotTtlMs?: number;
 	readonly resolveModelDriver?: AgentModelDriverResolver;
+	readonly ledgerSink?: AgentLedgerSink;
+	readonly ledgerCursorStore?: AgentLedgerCursorStore;
 	readonly onRoundPersisted?: (
 		roundState: AgentStepRoundState,
 		securityContext: ExecutionSecurityContext,

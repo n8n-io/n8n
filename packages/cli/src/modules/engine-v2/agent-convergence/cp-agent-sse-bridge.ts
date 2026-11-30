@@ -1,4 +1,10 @@
-import type { ExecutionSecurityContext, JsonValue, LifecycleEvent } from '@n8n/engine';
+import {
+	executionSecurityContextSchema,
+	type ExecutionSecurityContext,
+	type JsonValue,
+	type LifecycleEvent,
+} from '@n8n/engine';
+import { redactDeep } from '@n8n/utils/redaction/redact-text';
 
 export type StepStreamChunkEvent = Extract<LifecycleEvent, { type: 'step:stream-chunk' }>;
 
@@ -31,6 +37,37 @@ export interface StreamChunkViewerFilter {
 
 function sanitizeSseFieldValue(value: string): string {
 	return value.replace(/[\r\n]+/g, ' ');
+}
+
+/**
+ * Default fail-closed viewer filter for Control Plane SSE streaming.
+ * Verifies viewer identity and security context, rejects anonymous/unauthenticated
+ * callers, and redacts sensitive keys and secret patterns via `@n8n/utils`.
+ */
+export class DefaultStreamChunkViewerFilter implements StreamChunkViewerFilter {
+	beforeStreamChunkPush(params: {
+		readonly viewerUserId: string;
+		readonly securityContext: ExecutionSecurityContext;
+		readonly chunk: StepStreamChunkEvent;
+	}): { readonly allow: true; readonly payload: JsonValue } | { readonly allow: false } {
+		if (!params.viewerUserId || params.viewerUserId.trim().length === 0) {
+			return { allow: false };
+		}
+		const parsedContext = executionSecurityContextSchema.safeParse(params.securityContext);
+		if (!parsedContext.success) {
+			return { allow: false };
+		}
+		if (parsedContext.data.actor.kind === 'anonymous' || parsedContext.data.authMethod === 'none') {
+			return { allow: false };
+		}
+		try {
+			const redacted = redactDeep(params.chunk.payload, { redactSensitiveKeys: true })
+				.value as JsonValue;
+			return { allow: true, payload: redacted };
+		} catch {
+			return { allow: false };
+		}
+	}
 }
 
 /**

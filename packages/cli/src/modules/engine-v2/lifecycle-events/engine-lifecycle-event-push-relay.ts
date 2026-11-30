@@ -9,7 +9,13 @@ import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service
 import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
 import { EngineV2StepRun } from '@/services/engine-v2-push-session';
 import { getItemCountByConnectionType } from '@/utils/get-item-count-by-connection-type';
-import { ControlPlaneAgentSseBridge } from '../agent-convergence/cp-agent-sse-bridge';
+import {
+	ControlPlaneAgentSseBridge,
+	DefaultStreamChunkViewerFilter,
+	type AgentSseFrame,
+	type StepStreamChunkEvent,
+	type StreamChunkViewerFilter,
+} from '../agent-convergence/cp-agent-sse-bridge';
 
 /** A lifecycle event scoped to one step. */
 type StepUpdate = Extract<LifecycleEvent, { stepId: string }>;
@@ -27,6 +33,8 @@ type StepOutcome =
 /** What a `nodeExecuteAfter` message reports: an outcome, or a wait with none yet. */
 type StepReport = StepOutcome | { status: 'waiting' };
 
+export type AgentStreamFrameListener = (frame: AgentSseFrame, wireFrame: string) => void;
+
 /**
  * Relays engine lifecycle events to the editor as push messages.
  *
@@ -35,7 +43,8 @@ type StepReport = StepOutcome | { status: 'waiting' };
  */
 @Service()
 export class EngineLifecycleEventPushRelay {
-	private readonly agentSseBridge = new ControlPlaneAgentSseBridge();
+	private agentSseBridge: ControlPlaneAgentSseBridge;
+	private readonly streamListeners = new Map<string, Set<AgentStreamFrameListener>>();
 
 	constructor(
 		private readonly registry: EngineV2PushRegistry,
@@ -43,6 +52,33 @@ export class EngineLifecycleEventPushRelay {
 		private readonly logger: Logger,
 	) {
 		this.logger = this.logger.scoped('engine-v2');
+		this.agentSseBridge = new ControlPlaneAgentSseBridge(new DefaultStreamChunkViewerFilter());
+		this.registry.onSessionEnd((executionId) => {
+			this.streamListeners.delete(executionId);
+		});
+	}
+
+	/** Replaces the viewer filter used to authorize and redact ephemeral agent SSE chunks. */
+	setStreamChunkViewerFilter(viewerFilter: StreamChunkViewerFilter): void {
+		this.agentSseBridge = new ControlPlaneAgentSseBridge(viewerFilter);
+	}
+
+	/** Subscribes an SSE client to redacted `step:stream-chunk` frames for one execution. */
+	subscribeAgentStream(executionId: string, listener: AgentStreamFrameListener): () => void {
+		let listeners = this.streamListeners.get(executionId);
+		if (!listeners) {
+			listeners = new Set();
+			this.streamListeners.set(executionId, listeners);
+		}
+		listeners.add(listener);
+		return () => {
+			const current = this.streamListeners.get(executionId);
+			if (!current) return;
+			current.delete(listener);
+			if (current.size === 0) {
+				this.streamListeners.delete(executionId);
+			}
+		};
 	}
 
 	relay(events: LifecycleEvent[]): void {
@@ -79,11 +115,8 @@ export class EngineLifecycleEventPushRelay {
 				return this.onStepSettled(update, session, { status: 'error', error: update.error });
 			case 'step:waiting':
 				return this.onStepWaiting(update, session);
-			case 'step:stream-chunk': {
-				// Ephemeral agent stream chunks flow through ControlPlaneAgentSseBridge (fail-closed without viewer filter).
-				void this.agentSseBridge;
-				return;
-			}
+			case 'step:stream-chunk':
+				return this.onStepStreamChunk(update, session);
 			case 'execution:completed':
 				return this.onExecutionFinished(update.executionId, update.workflowId, 'success', session);
 			case 'execution:failed':
@@ -206,6 +239,29 @@ export class EngineLifecycleEventPushRelay {
 	private executionTimeOf(update: StepUpdate, run: EngineV2StepRun): number {
 		// Same clock, same process — the difference is safe to trust.
 		return Math.max(0, Date.parse(update.at) - run.startTime);
+	}
+
+	private onStepStreamChunk(update: StepStreamChunkEvent, session: EngineV2PushSession): void {
+		if (!session.userId || !session.securityContext) return;
+
+		const frame = this.agentSseBridge.toSseFrame(update, session.userId, session.securityContext);
+		if (!frame) return;
+
+		const listeners = this.streamListeners.get(update.executionId);
+		if (!listeners || listeners.size === 0) return;
+
+		const wireFrame = this.agentSseBridge.formatSseWireFrame(frame);
+		for (const listener of listeners) {
+			try {
+				listener(frame, wireFrame);
+			} catch (error) {
+				this.logger.warn('Failed to deliver agent SSE frame to subscriber', {
+					executionId: update.executionId,
+					stepId: update.stepId,
+					error,
+				});
+			}
+		}
 	}
 
 	private onExecutionFinished(

@@ -36,6 +36,10 @@ import { CredentialsHelper } from '@/credentials-helper';
 import { NodeTypesProxy } from '@n8n/backend-services';
 
 import { EngineAdditionalDataBuilder } from './engine-additional-data';
+import {
+	ControlPlaneAgentLedgerBridge,
+	type AgentLedgerSink,
+} from './agent-convergence/cp-agent-ledger-bridge';
 import { DataPlaneAgentStepExecutor } from './agent-convergence/dp-agent-step-executor';
 import {
 	BinaryDataSnapshotBlobStore,
@@ -261,10 +265,37 @@ export class EngineV2Runtime {
 			clock: providers?.clock,
 		});
 
+		const ledgerSink: AgentLedgerSink = providers?.ledgerSink ?? {
+			recordEnvelope: (envelope) => {
+				this.logger.debug('Recorded agent execution event envelope', {
+					eventId: envelope.eventId,
+					cursor: envelope.cursor,
+					executionId: envelope.executionId,
+					round: envelope.round,
+					status: envelope.status,
+				});
+			},
+			recordLedgerEntry: (entry) => {
+				this.logger.debug('Recorded agent execution ledger entry', {
+					executionId: entry.executionId,
+					projectId: entry.projectId,
+					status: entry.status,
+					roundCount: entry.roundCount,
+				});
+			},
+		};
+		const ledgerBridge = new ControlPlaneAgentLedgerBridge(
+			ledgerSink,
+			providers?.ledgerCursorStore,
+		);
+
 		return new EngineV2AgentStepExecutorAdapter({
 			dpAgentExecutor,
 			resolveModelDriver: providers?.resolveModelDriver,
-			onRoundPersisted: providers?.onRoundPersisted,
+			onRoundPersisted: (roundState, securityContext) => {
+				ledgerBridge.onRoundPersisted(roundState, securityContext, 'graph');
+				providers?.onRoundPersisted?.(roundState, securityContext);
+			},
 		});
 	}
 

@@ -46,11 +46,20 @@ export interface AgentLedgerSink {
 }
 
 /**
+ * Durable checkpoint store for the agent ledger cursor sequence so monotonic
+ * cursor progression survives Control Plane restarts without resetting to 0.
+ */
+export interface AgentLedgerCursorStore {
+	loadCursorSeq(): number;
+	saveCursorSeq(seq: number): void;
+}
+
+/**
  * Control-plane bridge converting durable `AgentStepRoundState` transitions
  * into canonical `ExecutionEventEnvelope` and G&O `execution_ledger` entries.
  */
 export class ControlPlaneAgentLedgerBridge {
-	private cursorSeq = 0;
+	private cursorSeq: number;
 	private readonly recordedByEventKey = new Map<
 		string,
 		{
@@ -59,7 +68,17 @@ export class ControlPlaneAgentLedgerBridge {
 		}
 	>();
 
-	constructor(private readonly sink: AgentLedgerSink) {}
+	constructor(
+		private readonly sink: AgentLedgerSink,
+		private readonly cursorStore?: AgentLedgerCursorStore,
+	) {
+		const loaded = this.cursorStore?.loadCursorSeq() ?? 0;
+		this.cursorSeq = Number.isFinite(loaded) && loaded > 0 ? Math.floor(loaded) : 0;
+	}
+
+	getCursorSeq(): number {
+		return this.cursorSeq;
+	}
 
 	onRoundPersisted(
 		roundState: AgentStepRoundState,
@@ -118,6 +137,7 @@ export class ControlPlaneAgentLedgerBridge {
 
 		this.sink.recordEnvelope(envelope);
 		this.sink.recordLedgerEntry(ledgerEntry);
+		this.cursorStore?.saveCursorSeq(this.cursorSeq);
 		const recorded = { envelope, ledgerEntry };
 		this.recordedByEventKey.set(dedupKey, recorded);
 		return recorded;

@@ -28,12 +28,23 @@ export class EngineV2PushRegistry {
 
 	register(
 		executionId: string,
-		init: Pick<EngineV2PushSession, 'pushRef' | 'userId' | 'workflowId' | 'trigger' | 'start'>,
+		init: Pick<EngineV2PushSession, 'pushRef' | 'userId' | 'workflowId' | 'trigger' | 'start'> &
+			Partial<Pick<EngineV2PushSession, 'securityContext'>>,
 	): void {
+		if (this.sessions.has(executionId)) {
+			this.end(executionId);
+		}
 		this.evict();
 		this.sessions.set(
 			executionId,
-			new EngineV2PushSession(init.pushRef, init.workflowId, init.trigger, init.userId, init.start),
+			new EngineV2PushSession(
+				init.pushRef,
+				init.workflowId,
+				init.trigger,
+				init.userId,
+				init.start,
+				init.securityContext,
+			),
 		);
 	}
 
@@ -70,7 +81,10 @@ export class EngineV2PushRegistry {
 	}
 
 	private end(executionId: string): void {
-		if (!this.sessions.delete(executionId)) return;
+		const session = this.sessions.get(executionId);
+		if (!session) return;
+		session.released = true;
+		this.sessions.delete(executionId);
 
 		for (const listener of this.sessionEndListeners) listener(executionId);
 	}

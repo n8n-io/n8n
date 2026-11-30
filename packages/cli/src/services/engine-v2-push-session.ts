@@ -1,3 +1,4 @@
+import type { ExecutionSecurityContext } from '@n8n/engine';
 import type {
 	INodeExecutionData,
 	WorkflowExecuteMode,
@@ -41,6 +42,8 @@ export class EngineV2PushSession {
 	readonly steps = new Map<string, EngineV2StepRun>();
 	/** When the last lifecycle event for this execution arrived. */
 	lastSeenAt = Date.now();
+	/** True once the session has been released or evicted from the registry. */
+	released = false;
 
 	constructor(
 		/** The only routing key {@link Push.send} accepts. */
@@ -55,5 +58,7 @@ export class EngineV2PushSession {
 		readonly userId?: string,
 		/** Cleared once emitted — the run data can be large. */
 		public start?: EngineV2RunStart,
+		/** Sealed execution security context for fail-closed stream filtering. */
+		readonly securityContext?: ExecutionSecurityContext,
 	) {}
 }
