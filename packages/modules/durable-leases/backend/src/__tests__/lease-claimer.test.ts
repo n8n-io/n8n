@@ -147,8 +147,11 @@ describe('LeaseClaimer', () => {
 
 			await startAndPoll('session-1', POLL_MS * 2.5);
 
-			expect(logger.warn).toHaveBeenCalled();
-			expect(leases.existsClaimable.mock.calls.length).toBeGreaterThanOrEqual(2);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Lease claim round failed',
+				expect.objectContaining({ kind: 'test-kind' }),
+			);
+			expect(leases.existsClaimable).toHaveBeenCalledTimes(2);
 		});
 
 		it.each([
@@ -315,29 +318,24 @@ describe('LeaseClaimer', () => {
 			expect(first.signal.aborted).toBe(false);
 		});
 
-		it('starts no holder when the session changed during the transaction', async () => {
-			leases.lockClaimable.mockImplementation(async () => {
-				session.currentSessionId = 'session-2';
-				return [row('a'), row('b')];
-			});
+		it.each([
+			{ change: 'replaced', currentSessionId: 'session-2' },
+			{ change: 'gone', currentSessionId: undefined },
+		])(
+			'starts no holder when the session is $change after the transaction',
+			async ({ currentSessionId }) => {
+				leases.lockClaimable.mockImplementation(async () => {
+					session.currentSessionId = currentSessionId;
+					return [row('a'), row('b')];
+				});
 
-			await startAndPoll();
+				await startAndPoll();
 
-			expect(leases.assign).toHaveBeenCalled();
-			expect(hold).not.toHaveBeenCalled();
-			expect(leases.lockClaimable).toHaveBeenCalledTimes(1);
-		});
-
-		it('starts no holder when the session is gone after the transaction', async () => {
-			leases.lockClaimable.mockImplementation(async () => {
-				session.currentSessionId = undefined;
-				return [row('a')];
-			});
-
-			await startAndPoll();
-
-			expect(hold).not.toHaveBeenCalled();
-		});
+				expect(leases.assign).toHaveBeenCalled();
+				expect(hold).not.toHaveBeenCalled();
+				expect(leases.lockClaimable).toHaveBeenCalledTimes(1);
+			},
+		);
 	});
 
 	describe('holder end', () => {
@@ -357,17 +355,16 @@ describe('LeaseClaimer', () => {
 				{},
 			);
 
-		it('releases the lease with its fence when the holder returns', async () => {
-			hold.mockResolvedValue();
-
-			await startAndPoll();
-
-			expectReleased();
-			expect(leases.release).toHaveBeenCalledTimes(1);
-		});
-
-		it('releases the lease with its fence when the holder throws', async () => {
-			hold.mockRejectedValue(new Error('arming failed'));
+		it.each([
+			{ ending: 'returns', holder: async () => {} },
+			{
+				ending: 'throws',
+				holder: async () => {
+					throw new Error('arming failed');
+				},
+			},
+		])('releases the lease with its fence when the holder $ending', async ({ holder }) => {
+			hold.mockImplementation(holder);
 
 			await startAndPoll();
 
@@ -385,13 +382,21 @@ describe('LeaseClaimer', () => {
 			expectReleased();
 		});
 
-		it('survives a release that fails', async () => {
+		it('keeps polling and drops the lease when its release fails', async () => {
 			hold.mockResolvedValue();
 			leases.release.mockRejectedValue(new Error('database unavailable'));
 
 			await startAndPoll();
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+			await claimer.stop();
 
 			expect(leases.release).toHaveBeenCalledTimes(1);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to release lease',
+				expect.objectContaining({ kind: 'test-kind', key: 'a' }),
+			);
+			expect(leases.existsClaimable).toHaveBeenCalledTimes(2);
+			expect(heldLeases()[0].signal.aborted).toBe(false);
 		});
 	});
 
