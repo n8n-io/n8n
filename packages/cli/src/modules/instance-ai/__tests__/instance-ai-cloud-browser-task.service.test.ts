@@ -402,6 +402,37 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 			]);
 		});
 
+		it('waits for the server to release before it records the logins of a stopped task', async () => {
+			const { service, run, cloudBrowserService, spawnOptions, startFollowUpRun } = setup();
+			const mcpServer = mock<CloudBrowserLocalMcpServer>();
+			cloudBrowserService.createServer.mockResolvedValue(mcpServer);
+			// The login is saved only when the server's session ends.
+			let isReleased = false;
+			mcpServer.release.mockImplementation(async () => {
+				isReleased = true;
+			});
+			mcpServer.getLoginSaveResults.mockImplementation(() =>
+				isReleased ? [{ domain: 'example.com', status: 'saved' }] : [],
+			);
+			// The stop ends the agent while it waits on a card.
+			vi.mocked(runCloudBrowserAgent).mockRejectedValue(new Error('The task was stopped'));
+			await service.startTask(task, run);
+			const controller = new AbortController();
+			controller.abort();
+
+			await expect(
+				spawnOptions().run(
+					controller.signal,
+					() => [],
+					async () => {},
+					{},
+				),
+			).rejects.toThrow('The task was stopped');
+
+			// A stopped task is delivered when it ends.
+			expect(startFollowUpRun.mock.calls[0][2]).toContain('Logins saved: example.com.');
+		});
+
 		it('records a failed task and releases the server when the agent throws', async () => {
 			const { service, run, cloudBrowserService, runSpawnedTask, records } = setup();
 			vi.mocked(runCloudBrowserAgent).mockRejectedValue(new Error('Session lost'));
