@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from '../common';
+import type { ExecutionSecurityContext } from './security-context.types';
 
 /**
  * Lifecycle status of an execution. A resume does not update it, so it can
@@ -53,6 +54,11 @@ export interface CallerContext {
 	 * to the engine; a v1 host stores its `WorkflowExecuteMode` here.
 	 */
 	hostMode: string;
+	/**
+	 * Immutable security context sealed at admission time and propagated across
+	 * Engine v2 steps and sub-workflows.
+	 */
+	securityContext?: ExecutionSecurityContext;
 }
 
 /**
