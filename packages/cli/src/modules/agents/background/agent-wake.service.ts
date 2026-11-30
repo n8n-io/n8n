@@ -103,6 +103,8 @@ export class AgentWakeService {
 
 	async onParentTurnFinished(threadId: string): Promise<void> {
 		this.failures.delete(threadId);
+		const pending = await this.jobRepository.findWakeableUnconsumed(threadId);
+		if (pending.length === 0) return;
 		await this.requestWake(threadId);
 	}
 

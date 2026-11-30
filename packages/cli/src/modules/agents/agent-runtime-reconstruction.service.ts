@@ -874,10 +874,16 @@ export class AgentRuntimeReconstructionService {
 		options: RuntimeReconstructionOptions,
 	): Promise<ReconstructedAgentRuntime> {
 		const unavailable = [...(options.unavailableTools ?? [])];
-		const goalBasedFlags =
-			options.runtimeProfile === 'top-level'
-				? (options.goalBasedFlags ?? (await Container.get(AgentGoalBasedFlagGate).resolveFlags()))
-				: { planToolsEnabled: false, backgroundTasksEnabled: false };
+		const needsGoalBasedFlags =
+			options.runtimeProfile === 'top-level' &&
+			(options.allowBackgroundTasks !== false || options.allowPlanTools !== false);
+		const goalBasedFlags = needsGoalBasedFlags
+			? (options.goalBasedFlags ??
+				(await raceWithAbort(
+					async () => await Container.get(AgentGoalBasedFlagGate).resolveFlags(),
+					options.abortSignal,
+				)))
+			: { planToolsEnabled: false, backgroundTasksEnabled: false };
 		const backgroundTasksEnabled =
 			options.runtimeProfile === 'top-level' &&
 			(options.allowBackgroundTasks ?? true) &&

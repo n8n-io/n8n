@@ -1191,6 +1191,22 @@ describe('AgentWakeService', () => {
 		expect(orchestrator.executeForWake).toHaveBeenCalledTimes(MAX_CONSECUTIVE_FAILED_WAKES + 1);
 	});
 
+	it('skips scheduling a wake after a parent turn when no pending jobs exist', async () => {
+		vi.useFakeTimers();
+		try {
+			const { service, jobRepository, lockService, publisher } = setup({ worker: true });
+			jobRepository.findWakeableUnconsumed.mockResolvedValue([]);
+
+			await service.onParentTurnFinished('thread-1');
+			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+
+			expect(publisher.publishCommand).not.toHaveBeenCalled();
+			expect(lockService.withLease).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('resets the retry limit after a parent turn', async () => {
 		vi.useFakeTimers();
 		try {
