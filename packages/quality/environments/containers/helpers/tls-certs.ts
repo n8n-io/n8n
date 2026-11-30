@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
 	chmodSync,
-	lstatSync,
+	closeSync,
 	mkdirSync,
 	mkdtempSync,
+	openSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
@@ -82,19 +83,63 @@ function hasControlCharacter(value: string): boolean {
 	return false;
 }
 
-function pathExists(filePath: string): boolean {
+function tryRemoveFile(filePath: string): Error | undefined {
 	try {
-		lstatSync(filePath);
-		return true;
-	} catch {
-		return false;
+		rmSync(filePath, { force: true });
+		return undefined;
+	} catch (error: unknown) {
+		return error instanceof Error ? error : new Error(String(error));
 	}
 }
 
-function assertNoExistingPaths(paths: readonly string[]): void {
-	const existing = paths.filter((filePath) => pathExists(filePath));
-	if (existing.length > 0) {
-		throw new Error(`Refusing to overwrite existing TLS certificate files: ${existing.join(', ')}`);
+function getErrnoCodeAndPath(error: unknown): { code: string; path?: string } | undefined {
+	if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
+	if (typeof error.code !== 'string') return undefined;
+	const path = 'path' in error && typeof error.path === 'string' ? error.path : undefined;
+	return { code: error.code, path };
+}
+
+function createInitialSerial(): string {
+	const bytes = randomBytes(16);
+	// Keep the high bits clear so the serial is always a positive ASN.1 integer.
+	bytes[0] = (bytes[0] & 0x3f) | 0x01;
+	return `${bytes.toString('hex').toUpperCase()}\n`;
+}
+
+/**
+ * Atomically claim each output path with `O_CREAT | O_EXCL` so concurrent
+ * writers cannot overwrite pre-existing files or lose files to cleanup.
+ */
+function claimExclusiveFiles(
+	paths: readonly string[],
+	initialContent?: ReadonlyMap<string, string>,
+): string[] {
+	const claimed: string[] = [];
+	try {
+		for (const filePath of paths) {
+			const fd = openSync(filePath, 'wx', 0o644);
+			claimed.push(filePath);
+			try {
+				const content = initialContent?.get(filePath);
+				if (content !== undefined) {
+					writeFileSync(fd, content, 'utf8');
+				}
+			} finally {
+				closeSync(fd);
+			}
+		}
+		return claimed;
+	} catch (error: unknown) {
+		for (const filePath of claimed) {
+			tryRemoveFile(filePath);
+		}
+		const errno = getErrnoCodeAndPath(error);
+		if (errno?.code === 'EEXIST') {
+			throw new Error(
+				`Refusing to overwrite existing TLS certificate files: ${errno.path ?? paths.join(', ')}`,
+			);
+		}
+		throw error;
 	}
 }
 
@@ -199,22 +244,41 @@ export function certFingerprint(certPem: string): string {
 }
 
 /**
- * Format one `subjectAltName` entry for `generateTlsCerts` without imposing strict
+ * Format one `subjectAltName` entry for `generateTlsCerts` without imposing
  * RFC DNS label length limits, so existing callers such as `createEngineTlsFiles`
- * keep accepting long or underscored project names.
+ * keep accepting long project names.
  */
 function formatLegacySubjectAltName(entry: string): string {
 	const trimmed = entry.trim();
-	if (trimmed.length === 0 || /[\s,\r\n\0]/.test(trimmed)) {
+	if (trimmed.length === 0 || /[\s,]/.test(trimmed) || hasControlCharacter(trimmed)) {
 		throw new Error(
-			`Invalid Subject Alternative Name "${entry}": must be non-empty without whitespace or commas`,
+			`Invalid Subject Alternative Name "${entry}": must be non-empty without whitespace, commas, or control characters`,
 		);
 	}
-	if (trimmed.startsWith('DNS:') || trimmed.startsWith('IP:')) {
-		return trimmed;
+	if (trimmed.startsWith('DNS:')) {
+		const host = trimmed.slice(4);
+		if (host.length === 0 || host.includes('%') || host.includes(':')) {
+			throw new Error(`Invalid DNS Subject Alternative Name "${entry}"`);
+		}
+		return `DNS:${host}`;
+	}
+	if (trimmed.startsWith('IP:')) {
+		const ip = trimmed.slice(3);
+		if (ip.includes('%') || isIP(ip) === 0) {
+			throw new Error(`Invalid IP Subject Alternative Name "${entry}"`);
+		}
+		return `IP:${ip}`;
 	}
 	if (!trimmed.includes('%') && isIP(trimmed) !== 0) {
 		return `IP:${trimmed}`;
+	}
+	if (trimmed.includes(':')) {
+		throw new Error(
+			`Unsupported or invalid Subject Alternative Name "${entry}": use a hostname, IP address, or DNS:/IP: prefix`,
+		);
+	}
+	if (trimmed.includes('%')) {
+		throw new Error(`Invalid DNS Subject Alternative Name "${entry}"`);
 	}
 	return `DNS:${trimmed}`;
 }
@@ -314,25 +378,27 @@ export function createPrivateCa(options: PrivateCaOptions = {}): PrivateCaFixtur
 	const caKeyFile = join(dir, 'ca.key');
 	const caCertFile = join(dir, 'ca.crt');
 	const serialFile = join(dir, 'ca.srl');
+	let cleanupStarted = false;
 	let cleanedUp = false;
 
 	try {
 		if (!ownsDir) {
-			assertNoExistingPaths([
-				caKeyFile,
-				caCertFile,
-				serialFile,
-				...initialLeaves.flatMap(({ name }) => [
-					join(dir, `${name}.key`),
-					join(dir, `${name}.crt`),
-				]),
-			]);
 			mkdirSync(dir, { recursive: true });
 		}
 
-		createdFiles.add(caKeyFile);
-		createdFiles.add(caCertFile);
-		createdFiles.add(serialFile);
+		const initialPaths = [
+			caKeyFile,
+			caCertFile,
+			serialFile,
+			...initialLeaves.flatMap(({ name }) => [join(dir, `${name}.key`), join(dir, `${name}.crt`)]),
+		];
+		for (const filePath of claimExclusiveFiles(
+			initialPaths,
+			new Map([[serialFile, createInitialSerial()]]),
+		)) {
+			createdFiles.add(filePath);
+		}
+
 		signCertificate(
 			'ca',
 			commonName,
@@ -352,8 +418,12 @@ export function createPrivateCa(options: PrivateCaOptions = {}): PrivateCaFixtur
 		const caCertPem = readFileSync(caCertFile, 'utf8');
 		const caKeyPem = readFileSync(caKeyFile, 'utf8');
 
-		const issueLeaf = (rawName: string, rawSubjectAltNames: readonly string[]): TlsLeafCert => {
-			if (cleanedUp) {
+		const issueLeafInternal = (
+			rawName: string,
+			rawSubjectAltNames: readonly string[],
+			alreadyClaimed: boolean,
+		): TlsLeafCert => {
+			if (cleanupStarted) {
 				throw new Error('Cannot issue a leaf certificate after the CA fixture was cleaned up');
 			}
 			const name = validateLeafName(rawName);
@@ -363,10 +433,12 @@ export function createPrivateCa(options: PrivateCaOptions = {}): PrivateCaFixtur
 			const subjectAltNames = normalizeSubjectAltNames(rawSubjectAltNames);
 			const keyFile = join(dir, `${name}.key`);
 			const certFile = join(dir, `${name}.crt`);
-			assertNoExistingPaths([keyFile, certFile]);
+			if (!alreadyClaimed) {
+				for (const filePath of claimExclusiveFiles([keyFile, certFile])) {
+					createdFiles.add(filePath);
+				}
+			}
 
-			createdFiles.add(keyFile);
-			createdFiles.add(certFile);
 			let leaf: TlsLeafCert;
 			try {
 				signCertificate(
@@ -397,30 +469,46 @@ export function createPrivateCa(options: PrivateCaOptions = {}): PrivateCaFixtur
 					subjectAltNames,
 				};
 			} catch (error: unknown) {
-				rmSync(keyFile, { force: true });
-				rmSync(certFile, { force: true });
-				createdFiles.delete(keyFile);
-				createdFiles.delete(certFile);
+				for (const filePath of [keyFile, certFile]) {
+					if (tryRemoveFile(filePath) === undefined) {
+						createdFiles.delete(filePath);
+					}
+				}
 				throw error;
 			}
 			leaves[name] = leaf;
 			return leaf;
 		};
 
+		const issueLeaf = (rawName: string, rawSubjectAltNames: readonly string[]): TlsLeafCert =>
+			issueLeafInternal(rawName, rawSubjectAltNames, false);
+
 		for (const { name, subjectAltNames } of initialLeaves) {
-			issueLeaf(name, subjectAltNames);
+			issueLeafInternal(name, subjectAltNames, true);
 		}
 
 		const cleanup = (): void => {
 			if (cleanedUp) return;
-			cleanedUp = true;
+			cleanupStarted = true;
 			if (ownsDir) {
 				rmSync(dir, { recursive: true, force: true });
+				cleanedUp = true;
 				return;
 			}
-			for (const file of createdFiles) {
-				rmSync(file, { force: true });
+			const failures: Array<{ file: string; error: Error }> = [];
+			for (const file of [...createdFiles]) {
+				const removeError = tryRemoveFile(file);
+				if (removeError) {
+					failures.push({ file, error: removeError });
+				} else {
+					createdFiles.delete(file);
+				}
 			}
+			if (failures.length > 0) {
+				const details = failures.map(({ file, error }) => `${file}: ${error.message}`).join('; ');
+				throw new Error(`Failed to clean up TLS certificate files: ${details}`);
+			}
+			cleanedUp = true;
 		};
 
 		return {
@@ -438,10 +526,16 @@ export function createPrivateCa(options: PrivateCaOptions = {}): PrivateCaFixtur
 		};
 	} catch (error: unknown) {
 		if (ownsDir) {
-			rmSync(dir, { recursive: true, force: true });
+			try {
+				rmSync(dir, { recursive: true, force: true });
+			} catch {
+				// Preserve the original failure.
+			}
 		} else {
-			for (const file of createdFiles) {
-				rmSync(file, { force: true });
+			for (const file of [...createdFiles]) {
+				if (tryRemoveFile(file) === undefined) {
+					createdFiles.delete(file);
+				}
 			}
 		}
 		throw error;
@@ -482,6 +576,7 @@ function signCertificate(
 			'-newkey',
 			'rsa:2048',
 			'-nodes',
+			'-utf8',
 			'-subj',
 			`/CN=${commonName}`,
 			'-keyout',
@@ -513,7 +608,11 @@ function signCertificate(
 				: ['-signkey', keyFile]),
 		]);
 	} finally {
-		rmSync(workDir, { recursive: true, force: true });
+		try {
+			rmSync(workDir, { recursive: true, force: true });
+		} catch {
+			// Preserve any signing error from the try block.
+		}
 	}
 }
 

@@ -136,6 +136,25 @@ describe('assertCompatibleStackTlsOptions (postgres)', () => {
 
 		expect(() =>
 			assertCompatibleStackTlsOptions({
+				postgresTls: true,
+				engine: 'in-process',
+				env: { N8N_ENGINE_DATABASE_URL: '   ' },
+			}),
+		).toThrow(/Cannot enable engine "in-process" when postgresTls requires TLS/);
+
+		expect(() =>
+			assertCompatibleStackTlsOptions({
+				postgresTls: true,
+				engine: 'in-process',
+				env: {
+					N8N_ENGINE_DATABASE_URL:
+						'postgres://n8n_user:test_password@postgres:5432/n8n_engine?sslmode=verify-full',
+				},
+			}),
+		).not.toThrow();
+
+		expect(() =>
+			assertCompatibleStackTlsOptions({
 				postgresTls: { requireTls: false },
 				services: ['postgresExporter'],
 				engine: 'in-process',

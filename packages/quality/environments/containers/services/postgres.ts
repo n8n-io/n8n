@@ -26,7 +26,8 @@ export interface PostgresTlsOptions {
 	ca?: PrivateCaFixture;
 	/**
 	 * Subject Alternative Names for the PostgreSQL server certificate.
-	 * Defaults to `['DNS:postgres', 'DNS:localhost', 'IP:127.0.0.1']`.
+	 * Replaces the default list `['DNS:postgres', 'DNS:localhost', 'IP:127.0.0.1']`.
+	 * Include `'DNS:postgres'` unless you intentionally test a hostname mismatch or connect to a different host.
 	 */
 	subjectAltNames?: readonly string[];
 	/**

@@ -200,7 +200,14 @@ function normalizePathPrefix(value: string): string {
 export function assertCompatibleStackTlsOptions(
 	config: Pick<
 		StackConfig,
-		'postgres' | 'postgresTls' | 'redisTls' | 'redisAcl' | 'services' | 'engine' | 'external'
+		| 'postgres'
+		| 'postgresTls'
+		| 'redisTls'
+		| 'redisAcl'
+		| 'services'
+		| 'engine'
+		| 'external'
+		| 'env'
 	>,
 ): void {
 	const enabledServices = config.services ?? [];
@@ -218,9 +225,13 @@ export function assertCompatibleStackTlsOptions(
 		);
 	}
 
-	if (postgresTls?.requireTls && config.engine === 'in-process') {
+	if (
+		postgresTls?.requireTls &&
+		config.engine === 'in-process' &&
+		!config.env?.N8N_ENGINE_DATABASE_URL?.trim()
+	) {
 		throw new Error(
-			'Cannot enable engine "in-process" when postgresTls requires TLS (engine database URL does not configure TLS)',
+			'Cannot enable engine "in-process" when postgresTls requires TLS without a caller-supplied env.N8N_ENGINE_DATABASE_URL (the default engine database URL does not configure TLS)',
 		);
 	}
 

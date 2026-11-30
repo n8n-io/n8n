@@ -45,7 +45,8 @@ export interface RedisTlsOptions {
 	ca?: PrivateCaFixture;
 	/**
 	 * Subject Alternative Names for the Redis server certificate.
-	 * Defaults to `['DNS:redis', 'DNS:localhost', 'IP:127.0.0.1']`.
+	 * Replaces the default list `['DNS:redis', 'DNS:localhost', 'IP:127.0.0.1']`.
+	 * Include `'DNS:redis'` unless you intentionally test a hostname mismatch or SNI override.
 	 */
 	subjectAltNames?: readonly string[];
 	/**

@@ -92,21 +92,24 @@ export interface StackConfig {
 	 * Opt-in PostgreSQL TLS configuration. Off by default.
 	 * Pass `true` to generate an ephemeral private CA and require TLS on TCP connections,
 	 * or pass an options object to supply a CA fixture or custom SANs.
+	 * Incompatible with `postgres: false`. When `requireTls` is true (default), incompatible with
+	 * `postgresExporter` and with `engine: 'in-process'` unless `env.N8N_ENGINE_DATABASE_URL` is provided.
 	 */
 	postgresTls?: boolean | PostgresTlsOptions;
 	/**
 	 * Opt-in standalone Redis TLS configuration. Off by default.
 	 * Pass `true` to generate an ephemeral private CA and listen on TLS only (`--port 0`),
 	 * or pass an options object to supply a CA fixture, port, or custom SANs.
-	 * Supported in containerized stacks only (not `external: true`).
-	 * On non-queue stacks, this configures only the Redis cache; enable queue mode to exercise Bull queue connections.
+	 * Incompatible with `redisCluster`, `keycloak` (both set `NODE_EXTRA_CA_CERTS`), and `external: true`.
+	 * On non-queue stacks without `engine: 'container'`, this configures only the Redis cache; enable queue mode to exercise Bull queue connections.
 	 */
 	redisTls?: boolean | RedisTlsOptions;
 	/**
 	 * Opt-in standalone Redis ACL authentication configuration. Off by default.
 	 * Pass `true` to disable the `default` user and create a named ACL user,
 	 * or pass `{ username, password }` for custom credentials.
-	 * On non-queue stacks, this configures only the Redis cache; enable queue mode to exercise Bull queue connections.
+	 * Incompatible with `redisCluster`.
+	 * On non-queue stacks without `engine: 'container'`, this configures only the Redis cache; enable queue mode to exercise Bull queue connections.
 	 */
 	redisAcl?: boolean | RedisAclOptions;
 	/**
