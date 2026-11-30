@@ -49,6 +49,10 @@ describe('resolveModel', () => {
 		['google/gemini-2.5-pro', 'openrouter/google/gemini-2.5-pro'],
 		['google/gemini-4-hydrogen', 'openrouter/google/gemini-4-hydrogen'],
 		['google-vertex/gemini-2.5-flash', 'openrouter/google/gemini-2.5-flash'],
+		[
+			'google-vertex/meta/llama-4-maverick-17b-128e-instruct-maas',
+			'openrouter/meta-llama/llama-4-maverick-17b-128e-instruct-maas',
+		],
 		['openai/gpt-5-mini', 'openrouter/openai/gpt-5-mini'],
 		['anthropic/claude-sonnet-4-5', 'openrouter/anthropic/claude-sonnet-4.5'],
 		['anthropic/claude-haiku-4-5-20251001', 'openrouter/anthropic/claude-haiku-4.5'],
@@ -187,6 +191,12 @@ describe('resolveModel', () => {
 		).toMatchObject({ kind: 'comparable', actualModel: 'anthropic/claude-haiku-5-5' });
 	});
 
+	it('maps a Vertex model with no vendor segment and no Gemini name to a comparable model', () => {
+		expect(
+			resolveModel('google-vertex/imagen-4.0-generate-001', keys('openRouterApi')),
+		).toMatchObject({ kind: 'comparable', credentialType: 'openRouterApi' });
+	});
+
 	it('skips when no available provider can serve the model', () => {
 		expect(resolveModel('azure-openai/my-deployment', keys('googlePalmApi'))).toEqual({
 			kind: 'skipped',
@@ -300,6 +310,30 @@ describe('resolveAgentConfigModels', () => {
 		);
 
 		expect(resolution.slots.map((s) => s.slot)).toEqual(['model']);
+	});
+
+	it.each([
+		['observational memory is off', true, false],
+		['memory is off', false, true],
+	])('ignores a stale memory worker model when %s', (_, memoryOn, observationalOn) => {
+		const stale = { model: 'azure-openai/my-deployment', credential: '[redacted]' };
+		const { resolution } = resolveAgentConfigModels(
+			baseConfig({
+				memory: {
+					enabled: memoryOn,
+					storage: 'n8n',
+					observationalMemory: {
+						enabled: observationalOn,
+						observerModel: stale,
+						reflectorModel: stale,
+					},
+				},
+			}),
+			keys('anthropicApi'),
+		);
+
+		expect(resolution.slots.map((s) => s.slot)).toEqual(['model']);
+		expect(resolution.skip).toBeUndefined();
 	});
 
 	it('records the main model and the least direct step as the run resolution', () => {

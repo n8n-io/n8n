@@ -34,7 +34,8 @@ interface MemoryWorkerSlot {
 	runs: boolean;
 }
 
-/** Every model the config names: main, sub-agent tiers, and memory workers. */
+/** Every model the config runs: main, sub-agent tiers, and the memory workers
+ *  that will run. A disabled worker's leftover model is not a slot. */
 export function agentModelSlots(config: AgentModelSlotsView): AgentModelSlot[] {
 	const tiers = Object.entries(config.subAgents?.modelsByDifficulty ?? {});
 	return [
@@ -42,8 +43,8 @@ export function agentModelSlots(config: AgentModelSlotsView): AgentModelSlot[] {
 		...tiers.flatMap(([level, target]) =>
 			target ? [{ slot: `subAgents.modelsByDifficulty.${level}`, target }] : [],
 		),
-		...memoryWorkerSlots(config.memory).flatMap(({ slot, target }) =>
-			target ? [{ slot, target }] : [],
+		...memoryWorkerSlots(config.memory).flatMap(({ slot, target, runs }) =>
+			runs && target ? [{ slot, target }] : [],
 		),
 	];
 }
