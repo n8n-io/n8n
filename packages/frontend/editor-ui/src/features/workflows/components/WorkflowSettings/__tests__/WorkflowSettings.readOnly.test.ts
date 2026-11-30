@@ -157,20 +157,30 @@ describe('WorkflowSettings read-only states', () => {
 		return rendered.getByRole('button', { name: 'Save' });
 	}
 
+	// Each test renders the modal one time and checks every control, because a render is slow.
+	// The control name in each assertion shows which control failed.
+	function expectControls(
+		rendered: RenderResult,
+		controls: SettingsControl[],
+		state: 'enabled' | 'disabled',
+	) {
+		for (const { name, testId } of controls) {
+			const control = getFormControl(rendered, testId);
+			if (state === 'enabled') {
+				expect(control, name).toBeEnabled();
+			} else {
+				expect(control, name).toBeDisabled();
+			}
+		}
+	}
+
 	describe('a user who can update the workflow', () => {
-		it.each(CONTROLS)('can change $name', async ({ testId }) => {
+		it('can change each control and save', async () => {
 			setupAllRows(['workflow:update']);
 
 			const rendered = await renderSettings();
 
-			expect(getFormControl(rendered, testId)).toBeEnabled();
-		});
-
-		it('can save', async () => {
-			setupAllRows(['workflow:update']);
-
-			const rendered = await renderSettings();
-
+			expectControls(rendered, CONTROLS, 'enabled');
 			expect(getSaveButton(rendered)).toBeEnabled();
 		});
 	});
@@ -189,56 +199,44 @@ describe('WorkflowSettings read-only states', () => {
 			},
 		},
 	])('$state', ({ apply }) => {
-		it.each(CONTROLS)('locks $name', async ({ testId }) => {
+		it('locks each control and Save', async () => {
 			setupAllRows(['workflow:update']);
 			apply();
 
 			const rendered = await renderSettings();
 
-			expect(getFormControl(rendered, testId)).toBeDisabled();
-		});
-
-		it('locks Save', async () => {
-			setupAllRows(['workflow:update']);
-			apply();
-
-			const rendered = await renderSettings();
-
+			expectControls(rendered, CONTROLS, 'disabled');
 			expect(getSaveButton(rendered)).toBeDisabled();
 		});
 	});
 
 	describe('a user who cannot update the workflow', () => {
-		it.each(CONTROLS.filter((control) => !control.ignoresUpdatePermission))(
-			'locks $name',
-			async ({ testId }) => {
-				setupAllRows(['workflow:read']);
-
-				const rendered = await renderSettings();
-
-				expect(getFormControl(rendered, testId)).toBeDisabled();
-			},
-		);
-
-		// Current behaviour, not the wanted one: the redaction controls only look at the
-		// project redaction scopes. Only the locked Save button stops the change.
-		it.each(CONTROLS.filter((control) => control.ignoresUpdatePermission))(
-			'does not lock $name',
-			async ({ testId }) => {
-				setupAllRows(['workflow:read']);
-
-				const rendered = await renderSettings();
-
-				expect(getFormControl(rendered, testId)).toBeEnabled();
-			},
-		);
-
-		it('locks Save', async () => {
+		it('locks Save and each control that obeys the update permission', async () => {
 			setupAllRows(['workflow:read']);
 
 			const rendered = await renderSettings();
 
+			expectControls(
+				rendered,
+				CONTROLS.filter((control) => !control.ignoresUpdatePermission),
+				'disabled',
+			);
 			expect(getSaveButton(rendered)).toBeDisabled();
+		});
+
+		// Current behaviour, not the wanted one: the redaction controls only look at the
+		// project redaction scopes. Only the locked Save button stops the change.
+		// Change this test with the fix: https://linear.app/n8n/issue/IAM-2012
+		it('does not lock the redaction controls', async () => {
+			setupAllRows(['workflow:read']);
+
+			const rendered = await renderSettings();
+
+			expectControls(
+				rendered,
+				CONTROLS.filter((control) => control.ignoresUpdatePermission),
+				'enabled',
+			);
 		});
 	});
 });

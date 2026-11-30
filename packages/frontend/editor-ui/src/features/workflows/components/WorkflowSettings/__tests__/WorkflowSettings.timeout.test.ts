@@ -187,6 +187,7 @@ describe('WorkflowSettings timeout', () => {
 
 	// Current behaviour, not the wanted one: text that is not a number becomes NaN, and NaN
 	// passes the "set to 0" check and the maximum check.
+	// Change this test with the fix: https://linear.app/n8n/issue/CAP-843
 	it('sends NaN when a timeout field holds text that is not a number', async () => {
 		context.rootStore.setMaxExecutionTimeout(ONE_HOUR);
 		const rendered = await renderSettings();

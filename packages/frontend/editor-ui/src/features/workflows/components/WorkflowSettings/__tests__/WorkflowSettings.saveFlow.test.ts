@@ -180,6 +180,7 @@ describe('WorkflowSettings save flow', () => {
 
 		// Current behaviour, not the wanted one: the first save removes the instance maximum
 		// from the form, so the next save does not check the timeout against it.
+		// Change this test with the fix: https://linear.app/n8n/issue/CAP-843
 		it('does not check the maximum timeout on the next try', async () => {
 			context.rootStore.setMaxExecutionTimeout(3600);
 			const rendered = await renderSettings();

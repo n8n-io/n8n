@@ -378,7 +378,7 @@ describe('WorkflowSettings enterprise rows', () => {
 			});
 		});
 
-		it('saves the workflow as not available and reports no access', async () => {
+		it('saves the workflow as not available and sends no MCP event', async () => {
 			setupMcp({ moduleActive: true, accessEnabled: true });
 			context.workflowDocumentStore.setSettings({ executionOrder: 'v1', availableInMCP: true });
 			const rendered = await renderSettings();

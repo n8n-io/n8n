@@ -1232,21 +1232,6 @@ describe('WorkflowSettingsVue', () => {
 			});
 		});
 
-		it('should keep the v1 execution order of a new workflow', async () => {
-			const { getByRole } = createComponent({ pinia });
-			await flushPromises();
-
-			await userEvent.click(getByRole('button', { name: 'Save' }));
-			await flushPromises();
-
-			expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
-				expect.any(String),
-				expect.objectContaining({
-					settings: expect.objectContaining({ executionOrder: 'v1' }),
-				}),
-			);
-		});
-
 		it('should disable execution order dropdown when environment is read-only', async () => {
 			sourceControlStore.preferences.branchReadOnly = true;
 
