@@ -31,6 +31,7 @@ export interface LeaseSessionManagerDeps {
 
 export interface LeaseSessionListener {
 	onSessionStarted(sessionId: string): void;
+	onSessionLost(sessionId: string): void;
 }
 
 interface InsertInFlight {
@@ -192,6 +193,14 @@ export class LeaseSessionManager {
 		}
 	}
 
+	private notifySessionLost(id: string): void {
+		try {
+			this.listener?.onSessionLost(id);
+		} catch (error) {
+			this.warn('Lease session listener failed', { sessionId: id, error });
+		}
+	}
+
 	private scheduleBeat(): void {
 		if (this.stopped) return;
 		const jitter = 1 + (Math.random() * 2 - 1) * this.deps.renewJitterRatio;
@@ -289,6 +298,7 @@ export class LeaseSessionManager {
 		this.currentId = undefined;
 		this.warn('Lost lease session', { sessionId: id, reason });
 		this.deleteRow(id);
+		this.notifySessionLost(id);
 	}
 
 	private deleteRow(id: string): void {
