@@ -1,5 +1,5 @@
 import basicAuth from 'basic-auth';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 import type { ICredentialDataDecryptedObject, IUser, IWebhookFunctions } from 'n8n-workflow';
 
 import { ChatTriggerAuthorizationError } from './error';
@@ -11,7 +11,7 @@ import {
 	setChatOAuthToken,
 	setChatRefreshToken,
 } from './shell';
-import type { AuthenticationChatOption, ChatFrameIdentity, ChatShellSession } from './types';
+import type { ChatFrameIdentity, ChatShellSession } from './types';
 
 /** Absolute expiry for an access token the AS just minted, from the duration it reported. */
 function expiryFrom(expiresIn: number): number {
@@ -62,10 +62,7 @@ async function resolveCurrentSessionUserId(context: IWebhookFunctions): Promise<
  * `undefined` for the modes that identify nobody (`none`, `basicAuth`, `setup`).
  */
 export async function validateAuth(context: IWebhookFunctions): Promise<IUser | undefined> {
-	const authentication = context.getNodeParameter(
-		'authentication',
-		'none',
-	) as AuthenticationChatOption;
+	const authentication = context.getNodeParameter('authentication', 'none');
 	const req = context.getRequestObject();
 	const headers = context.getHeaderData();
 
@@ -93,8 +90,11 @@ export async function validateAuth(context: IWebhookFunctions): Promise<IUser | 
 		}
 	} else if (authentication === 'n8nUserAuth') {
 		const webhookName = context.getWebhookName();
+		const mode = context.getNodeParameter('mode', 'hostedChat') as 'hostedChat' | 'webhook';
 
-		if (webhookName !== 'setup') {
+		// The hosted chat page authenticates itself through the OAuth2 handshake, so only
+		// that GET skips this check. In other modes `setup` is not a page.
+		if (!(webhookName === 'setup' && mode === 'hostedChat')) {
 			// The sandboxed frame carries this instead of the session cookie, which an opaque
 			// origin never sends. Checked first so the frame doesn't depend on that cookie.
 			// Verified against n8n's internal AS (not just decoded) so the token also seeds
@@ -102,7 +102,6 @@ export async function validateAuth(context: IWebhookFunctions): Promise<IUser | 
 			// Restricted to hostedChat: that's the only mode with a page to run the frame on,
 			// so a token from it must never authenticate a webhook-mode call — e.g. a stale
 			// token replayed after the node's mode was switched from hostedChat to webhook.
-			const mode = context.getNodeParameter('mode', 'hostedChat') as 'hostedChat' | 'webhook';
 			const resourceUrl =
 				mode === 'hostedChat' ? context.getWebhookResourceUrl('default') : undefined;
 			if (mode === 'hostedChat') {
@@ -154,6 +153,8 @@ export async function validateAuth(context: IWebhookFunctions): Promise<IUser | 
 				);
 			}
 		}
+	} else {
+		throw new ChatTriggerAuthorizationError(500, 'Unsupported authentication method!');
 	}
 
 	return;

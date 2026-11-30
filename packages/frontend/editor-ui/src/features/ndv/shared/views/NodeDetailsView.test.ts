@@ -14,10 +14,16 @@ import {
 } from '@/app/stores/workflowDocument.store';
 
 import { createComponentRenderer } from '@/__tests__/render';
-import { createTestNode, createTestWorkflow, defaultNodeDescriptions } from '@/__tests__/mocks';
+import {
+	createTestNode,
+	createTestWorkflow,
+	defaultNodeDescriptions,
+	mockNodeTypeDescription,
+} from '@/__tests__/mocks';
 import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { computed, shallowRef } from 'vue';
 import { WorkflowDocumentStoreKey, WorkflowIdKey } from '@/app/constants/injectionKeys';
+import type { IConnections } from 'n8n-workflow';
 
 vi.mock('vue-router', () => ({
 	useRouter: () => ({}),
@@ -25,14 +31,17 @@ vi.mock('vue-router', () => ({
 	RouterLink: vi.fn(),
 }));
 
-const setupStore = (nodes: Array<ReturnType<typeof createTestNode>>) => {
+const setupStore = (
+	nodes: Array<ReturnType<typeof createTestNode>>,
+	connections: IConnections = {},
+) => {
 	const pinia = createTestingPinia({
 		stubActions: false,
 	});
 	setActivePinia(pinia);
 
 	const workflow = createTestWorkflow({
-		connections: {},
+		connections,
 		active: true,
 		nodes,
 	});
@@ -167,6 +176,23 @@ describe('NodeDetailsView', () => {
 		});
 	});
 
+	describe('input node', () => {
+		test('should set the input node when a node is already open at mount', async () => {
+			const store = setupStore([manualTriggerNode, setNode], {
+				'Manual Trigger': { main: [[{ node: 'Set', type: 'main', index: 0 }]] },
+			});
+			pinia = store.pinia;
+			workflowId = store.workflow.id;
+			workflowDocumentStoreRef = store.workflowDocumentStoreRef;
+
+			renderComponent({ activeNodeName: 'Set' });
+
+			const ndvStore = useNDVStore(createWorkflowDocumentId(workflowId));
+			await waitFor(() => expect(ndvStore.ndvInputNodeName).toBe('Manual Trigger'));
+			expect(ndvStore.isInputParentOfActiveNode).toBe(true);
+		});
+	});
+
 	describe('keyboard shortcuts', () => {
 		beforeEach(() => {
 			const store = setupStore([manualTriggerNode, setNode, stickyNode]);
@@ -297,6 +323,30 @@ describe('NodeDetailsView', () => {
 			await waitFor(() => {
 				expect(emitted().renameNode).toEqual([['Renamed Trigger']]);
 			});
+		});
+	});
+
+	describe('node rename', () => {
+		beforeEach(() => {
+			const store = setupStore([manualTriggerNode, setNode]);
+			pinia = store.pinia;
+			workflowId = store.workflow.id;
+			workflowDocumentStoreRef = store.workflowDocumentStoreRef;
+		});
+
+		test('should not allow renaming a deprecated node', async () => {
+			useNodeTypesStore().setNodeTypes([
+				mockNodeTypeDescription({ name: SET_NODE_TYPE, deprecated: true }),
+			]);
+			const { getByTestId } = renderComponent({ activeNodeName: 'Set' });
+
+			await waitFor(() => expect(getByTestId('inline-edit-input')).toHaveAttribute('readonly'));
+		});
+
+		test('should not allow renaming a node when read-only', async () => {
+			const { getByTestId } = renderComponent({ activeNodeName: 'Set', readOnly: true });
+
+			await waitFor(() => expect(getByTestId('inline-edit-input')).toHaveAttribute('readonly'));
 		});
 	});
 

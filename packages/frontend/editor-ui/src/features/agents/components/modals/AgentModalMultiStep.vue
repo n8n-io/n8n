@@ -1,46 +1,30 @@
 <script setup lang="ts">
-import type { DialogSize } from '@n8n/design-system';
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import type { SlotAgentModalMultiStepProps } from '@n8n/frontend-module-sdk';
+import { computed, nextTick, ref, watch } from 'vue';
 
 import AgentModal from './AgentModal.vue';
 
-const props = withDefaults(
-	defineProps<{
-		open: boolean;
-		step: string;
-		title: string;
-		editableTitle?: boolean;
-		titlePlaceholder?: string;
-		titleMaxLength?: number;
-		titleError?: string;
-		showBack?: boolean;
-		showFooter?: boolean;
-		showCancel?: boolean;
-		bodyFlush?: boolean;
-		stableHeight?: boolean;
-		busy?: boolean;
-		size?: DialogSize;
-		stacked?: boolean;
-		trapFocus?: boolean;
-		disableOutsidePointerEvents?: boolean;
-	}>(),
-	{
-		editableTitle: false,
-		titlePlaceholder: '',
-		titleMaxLength: 128,
-		titleError: '',
-		showBack: false,
-		showFooter: undefined,
-		showCancel: true,
-		bodyFlush: false,
-		stableHeight: false,
-		busy: false,
-		size: '2xlarge',
-		stacked: false,
-		trapFocus: true,
-		disableOutsidePointerEvents: true,
-	},
-);
+// The module SDK type keeps the `agent-modal-multi-step` slot contract in sync with this component.
+const props = withDefaults(defineProps<SlotAgentModalMultiStepProps>(), {
+	editableTitle: false,
+	titlePlaceholder: '',
+	titleMaxLength: 128,
+	titleError: '',
+	showBack: false,
+	showFooter: undefined,
+	showCancel: true,
+	cancelLabel: undefined,
+	headerDivider: false,
+	headerDividerTone: 'default',
+	bodyFlush: false,
+	fixedSize: false,
+	stableHeight: false,
+	busy: false,
+	size: '2xlarge',
+	stacked: false,
+	trapFocus: true,
+	disableOutsidePointerEvents: true,
+});
 
 const emit = defineEmits<{
 	'update:open': [value: boolean];
@@ -48,15 +32,6 @@ const emit = defineEmits<{
 	back: [];
 	interactOutside: [event: Event];
 }>();
-
-const agentModal = useTemplateRef<InstanceType<typeof AgentModal>>('agentModal');
-
-/** Puts the editable title in edit mode. */
-function focusTitle() {
-	agentModal.value?.focusTitle();
-}
-
-defineExpose({ focusTitle });
 
 const isPickerStep = computed(() => props.step === 'select' || props.step === 'list');
 const stepChanged = ref(false);
@@ -72,7 +47,6 @@ watch(
 
 <template>
 	<AgentModal
-		ref="agentModal"
 		:open="open"
 		:title="title"
 		:editable-title="editableTitle"
@@ -82,8 +56,12 @@ watch(
 		:show-back="showBack"
 		:show-footer="showFooter"
 		:show-cancel="showCancel"
+		:cancel-label="cancelLabel"
+		:header-divider="headerDivider"
+		:header-divider-tone="headerDividerTone"
 		:body-scrollable="!isPickerStep"
 		:body-flush="bodyFlush"
+		:fixed-size="fixedSize"
 		:stable-height="stableHeight"
 		:busy="busy"
 		:size="size"
@@ -97,6 +75,12 @@ watch(
 	>
 		<template v-if="$slots.titlePrefix" #titlePrefix>
 			<slot name="titlePrefix" />
+		</template>
+		<template v-if="$slots.sidePanel" #sidePanel>
+			<slot name="sidePanel" />
+		</template>
+		<template v-if="$slots.titleSuffix" #titleSuffix>
+			<slot name="titleSuffix" />
 		</template>
 		<template #headerActions>
 			<slot name="headerActions" />
