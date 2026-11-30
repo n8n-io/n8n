@@ -93,14 +93,14 @@ export class LeaseClaimer implements LeaseSessionListener {
 		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) return false;
 
 		const claimed = await txRunner.run({}, async (ctx) => {
-			const counter = await kinds.lockForClaim(kind, ctx);
+			const counter = await kinds.lockAndFetchTokenCounter(kind, ctx);
 			if (counter === undefined) return [];
 			// The session can expire while the claim waits for the kind lock.
-			if (!(await sessions.isLive(sessionId, ctx))) return [];
+			if (!(await sessions.existsUnexpired(sessionId, ctx))) return [];
 			const rows = await leases.lockAndFetchClaimable(filter, config.claimBatch, ctx);
-			// `reserveTokens` rejects a count of zero.
+			// `advanceTokenCounter` rejects a count of zero.
 			if (rows.length === 0) return [];
-			await kinds.reserveTokens(kind, rows.length, ctx);
+			await kinds.advanceTokenCounter(kind, rows.length, ctx);
 			const assignments = rows.map((row, i) => {
 				const failedStartAttempts = row.failedStartAttempts + 1;
 				return {
