@@ -2,10 +2,7 @@
 import WorkflowExecutionAnnotationPanel from './WorkflowExecutionAnnotationPanel.ee.vue';
 import WorkflowExecutionAnnotationTags from './WorkflowExecutionAnnotationTags.ee.vue';
 import ExecutionPreviewHost from './ExecutionPreviewHost.vue';
-import {
-	getWorkflowNotEditableReason,
-	useExecutionDebugging,
-} from '@/features/execution/executions/composables/useExecutionDebugging';
+import { useExecutionDebugging } from '@/features/execution/executions/composables/useExecutionDebugging';
 import type { IExecutionUIData } from '../../composables/useExecutionHelpers';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
@@ -13,22 +10,15 @@ import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
 import { EnterpriseEditionFeature, MODAL_CONFIRM, VIEWS } from '@/app/constants';
-import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { formatBytes } from '@n8n/utils/number/bytes';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
-import {
-	createWorkflowDocumentId,
-	useExistingWorkflowDocumentStore,
-} from '@/app/stores/workflowDocument.store';
-import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
-import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import type { AnnotationVote, ExecutionSummary } from 'n8n-workflow';
-import { computed, inject, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useExecutionsStore } from '../../executions.store';
 import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/wizardSidepanel.store';
@@ -64,25 +54,13 @@ const executionHelpers = useExecutionHelpers();
 const message = useMessage();
 const executionDebugging = useExecutionDebugging();
 const workflowsListStore = useWorkflowsListStore();
-const sourceControlStore = useSourceControlStore();
-const collaborationStore = useCollaborationStore();
 const settingsStore = useSettingsStore();
 const retryDropdownRef = ref<DropdownMenuExposed | null>(null);
 const workflowId = useInjectWorkflowId();
-const injectedWorkflowDocumentStore = inject(WorkflowDocumentStoreKey, null);
 const workflow = computed(() => workflowsListStore.getWorkflowById(workflowId.value));
 const workflowPermissions = computed(() => getResourcePermissions(workflow.value?.scopes).workflow);
 const executionPermissions = computed(
 	() => getResourcePermissions(workflow.value?.scopes).execution,
-);
-const isWorkflowArchived = computed(() =>
-	Boolean(
-		(injectedWorkflowDocumentStore?.value?.workflowId === workflowId.value &&
-			injectedWorkflowDocumentStore.value.isArchived) ||
-			(workflowId.value &&
-				useExistingWorkflowDocumentStore(createWorkflowDocumentId(workflowId.value))?.isArchived) ||
-			workflow.value?.isArchived,
-	),
 );
 const executionId = computed(() => route.params.executionId as string);
 const nodeId = computed(() => route.params.nodeId as string);
@@ -129,14 +107,7 @@ const pinBlockedByRedaction = computed(
 );
 
 const debugDisabledTooltip = computed(() => {
-	const notEditableReason = getWorkflowNotEditableReason({
-		canUpdate: Boolean(workflowPermissions.value.update),
-		isArchived: isWorkflowArchived.value,
-		isReadOnlyEnv: sourceControlStore.preferences.branchReadOnly,
-		isCollaborationReadOnly: collaborationStore.shouldBeReadOnly,
-		isCurrentUserWriter: collaborationStore.isCurrentUserWriter,
-		i18n: locale,
-	});
+	const notEditableReason = executionDebugging.getNotEditableReason(workflowId.value);
 	if (notEditableReason) {
 		return notEditableReason;
 	}
@@ -147,15 +118,6 @@ const debugDisabledTooltip = computed(() => {
 });
 
 const isDebugDisabled = computed(() => Boolean(debugDisabledTooltip.value));
-
-function onDebugLinkClick(event: MouseEvent, navigate: (e?: MouseEvent) => void) {
-	if (isDebugDisabled.value) {
-		event.preventDefault();
-		return;
-	}
-	executionDebugging.handleDebugLinkClick(event);
-	navigate(event);
-}
 
 const { isFeatureEnabled: isAddToDatasetFeatureEnabled } = useAddExecutionToDataset(workflowId);
 
@@ -493,7 +455,10 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 							:disabled="isDebugDisabled"
 							:focusable-when-disabled="isDebugDisabled"
 							data-test-id="execution-debug-button"
-							@click="onDebugLinkClick($event, navigate)"
+							@click="
+								executionDebugging.handleDebugLinkClick($event);
+								navigate($event);
+							"
 						>
 							{{ debugButtonData.text }}
 						</N8nButton>

@@ -25,9 +25,15 @@ vi.mock('@n8n/composables/useToast', () => {
 	};
 });
 
-const { mockConfirm, mockRouterPush, mockWorkflowDocumentStore } = vi.hoisted(() => ({
+const {
+	mockConfirm,
+	mockRouterPush,
+	mockUseExistingWorkflowDocumentStore,
+	mockWorkflowDocumentStore,
+} = vi.hoisted(() => ({
 	mockConfirm: vi.fn(),
 	mockRouterPush: vi.fn(),
+	mockUseExistingWorkflowDocumentStore: vi.fn(),
 	mockWorkflowDocumentStore: {
 		documentId: 'test-id@latest',
 		workflowId: 'test-workflow',
@@ -49,6 +55,7 @@ const { mockConfirm, mockRouterPush, mockWorkflowDocumentStore } = vi.hoisted(()
 
 vi.mock('@/app/stores/workflowDocument.store', () => ({
 	useWorkflowDocumentStore: vi.fn().mockReturnValue(mockWorkflowDocumentStore),
+	useExistingWorkflowDocumentStore: mockUseExistingWorkflowDocumentStore,
 	createWorkflowDocumentId: vi.fn().mockReturnValue('test-id'),
 	injectWorkflowDocumentStore: () => ({ value: mockWorkflowDocumentStore }),
 }));
@@ -708,6 +715,106 @@ describe('useExecutionDebugging()', () => {
 				name: VIEWS.EXECUTION_PREVIEW,
 				params: { workflowId: 'test-workflow', executionId: '1' },
 			});
+		});
+
+		it('aborts without mutating editor state if the workflow becomes read-only while confirming pinned data overwrite', async () => {
+			const uiStore = mockedStore(useUIStore);
+			const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
+			const simulatedStore = mockedStore(useAiSimulatedExecutionsStore);
+			simulatedStore.isSimulatedNodeOutput.mockReturnValue(true);
+			mockWorkflowDocumentStore.pinnedDataByNodeName = {
+				TriggerNode: [{ json: { existing: true } }],
+			};
+			mockConfirm.mockImplementationOnce(async () => {
+				mockedStore(useCollaborationStore).shouldBeReadOnly = true;
+				return MODAL_CONFIRM;
+			});
+
+			await executionDebugging.applyExecutionData('1');
+
+			expect(mockConfirm).toHaveBeenCalledTimes(1);
+			expect(mockWorkflowDocumentStore.unpinNodeData).not.toHaveBeenCalled();
+			expect(mockWorkflowDocumentStore.resetAllNodesIssues).not.toHaveBeenCalled();
+			expect(setWorkflowExecutionData).not.toHaveBeenCalled();
+			expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
+			expect(uiStore.markStateDirty).not.toHaveBeenCalled();
+			expect(toast.showToast).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title: 'Execution data not imported',
+					message: 'This workflow is read-only while someone else is editing it',
+					type: 'warning',
+				}),
+			);
+			expect(mockRouterPush).toHaveBeenCalledWith({
+				name: VIEWS.EXECUTION_PREVIEW,
+				params: { workflowId: 'test-workflow', executionId: '1' },
+			});
+		});
+
+		it('aborts without mutating editor state if the workflow becomes read-only while confirming AI-simulated adoption', async () => {
+			const uiStore = mockedStore(useUIStore);
+			const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
+			const simulatedStore = mockedStore(useAiSimulatedExecutionsStore);
+			simulatedStore.isSimulatedNodeOutput.mockReturnValue(true);
+			mockWorkflowDocumentStore.pinnedDataByNodeName = {
+				TriggerNode: [{ json: { existing: true } }],
+			};
+			mockConfirm.mockResolvedValueOnce(MODAL_CONFIRM).mockImplementationOnce(async () => {
+				mockedStore(useCollaborationStore).shouldBeReadOnly = true;
+				return MODAL_CONFIRM;
+			});
+
+			await executionDebugging.applyExecutionData('1');
+
+			expect(mockConfirm).toHaveBeenCalledTimes(2);
+			expect(mockWorkflowDocumentStore.unpinNodeData).not.toHaveBeenCalled();
+			expect(mockWorkflowDocumentStore.resetAllNodesIssues).not.toHaveBeenCalled();
+			expect(setWorkflowExecutionData).not.toHaveBeenCalled();
+			expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
+			expect(uiStore.markStateDirty).not.toHaveBeenCalled();
+			expect(toast.showToast).not.toHaveBeenCalledWith(
+				expect.objectContaining({ title: 'Execution data imported' }),
+			);
+			expect(toast.showToast).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title: 'Execution data not imported',
+					message: 'This workflow is read-only while someone else is editing it',
+					type: 'warning',
+				}),
+			);
+			expect(mockRouterPush).toHaveBeenCalledWith({
+				name: VIEWS.EXECUTION_PREVIEW,
+				params: { workflowId: 'test-workflow', executionId: '1' },
+			});
+		});
+
+		it('falls back to workflow list scopes when document store scopes are empty', () => {
+			mockWorkflowDocumentStore.scopes = [];
+			seedWorkflowListEntry(false);
+
+			expect(executionDebugging.getNotEditableReason()).toBeUndefined();
+
+			const workflowsListStore = mockedStore(useWorkflowsListStore);
+			workflowsListStore.getWorkflowById.mockReturnValue({
+				id: 'test-workflow',
+				scopes: ['workflow:read'],
+				isArchived: false,
+			} as IWorkflowDb);
+
+			expect(executionDebugging.getNotEditableReason()).toBe(
+				"You don't have permission to edit this workflow",
+			);
+		});
+
+		it('resolves existing document store when checking a different workflowId', () => {
+			mockUseExistingWorkflowDocumentStore.mockReturnValueOnce({
+				scopes: ['workflow:update'],
+				isArchived: true,
+			});
+
+			expect(executionDebugging.getNotEditableReason('other-workflow')).toBe(
+				'This workflow is archived. Unarchive it to make changes.',
+			);
 		});
 	});
 });

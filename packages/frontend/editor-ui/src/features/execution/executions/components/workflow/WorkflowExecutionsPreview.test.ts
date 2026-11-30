@@ -884,5 +884,39 @@ describe('WorkflowExecutionsPreview.vue', () => {
 			expect(router.currentRoute.value.path).toBe(previewPath);
 			expect(openModalWithData).not.toHaveBeenCalled();
 		});
+
+		it('uses document store scopes as the single source of truth for editability', async () => {
+			useWorkflowDocumentStore(createWorkflowDocumentId(workflowId)).setScopes(['workflow:read']);
+			useWorkflowsListStore().workflowsById[workflowId] = {
+				id: workflowId,
+				scopes: ['workflow:update'],
+				isArchived: false,
+			} as IWorkflowDb;
+			const execution = createExecution('error');
+			const previewPath = `/workflow/${workflowId}/executions/${execution.id}`;
+			await router.push(previewPath);
+
+			const { getByTestId } = renderComponent({ props: { execution } });
+
+			const debugButton = getByTestId('execution-debug-button');
+			expect(debugButton).toHaveAttribute('aria-disabled', 'true');
+			expect(
+				debugButton.closest('[data-tooltip-content]')?.getAttribute('data-tooltip-content'),
+			).toBe("You don't have permission to edit this workflow");
+		});
+
+		it('enables the debug button when document store grants update permission without a list store entry', async () => {
+			delete useWorkflowsListStore().workflowsById[workflowId];
+			const execution = createExecution('success');
+			const previewPath = `/workflow/${workflowId}/executions/${execution.id}`;
+			const debugPath = `/workflow/${workflowId}/debug/${execution.id}`;
+			await router.push(previewPath);
+
+			const { getByTestId } = renderComponent({ props: { execution } });
+
+			const debugButton = getByTestId('execution-debug-button');
+			expect(debugButton).toHaveAttribute('href', debugPath);
+			expect(debugButton).not.toHaveAttribute('aria-disabled', 'true');
+		});
 	});
 });

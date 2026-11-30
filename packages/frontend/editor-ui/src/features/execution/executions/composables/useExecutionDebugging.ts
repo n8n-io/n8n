@@ -14,6 +14,7 @@ import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionSt
 import {
 	createWorkflowDocumentId,
 	injectWorkflowDocumentStore,
+	useExistingWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
@@ -25,31 +26,6 @@ import { isFullExecutionResponse } from '@/app/utils/typeGuards';
 import { sanitizeHtml } from '@/app/utils/htmlUtils';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { isTrimmedNodeExecutionData } from 'n8n-workflow';
-
-export function getWorkflowNotEditableReason(options: {
-	canUpdate: boolean;
-	isArchived: boolean;
-	isReadOnlyEnv: boolean;
-	isCollaborationReadOnly: boolean;
-	isCurrentUserWriter: boolean;
-	i18n: ReturnType<typeof useI18n>;
-}): string | undefined {
-	if (!options.canUpdate) {
-		return options.i18n.baseText('executionsList.debug.button.noPermission.tooltip');
-	}
-	if (options.isReadOnlyEnv) {
-		return options.i18n.baseText('executionsList.debug.button.readOnlyEnv.tooltip');
-	}
-	if (options.isArchived) {
-		return options.i18n.baseText('executionsList.debug.button.archived.tooltip');
-	}
-	if (options.isCollaborationReadOnly) {
-		return options.isCurrentUserWriter
-			? options.i18n.baseText('executionsList.debug.button.collaborationReadOnlyAnotherTab.tooltip')
-			: options.i18n.baseText('executionsList.debug.button.collaborationReadOnly.tooltip');
-	}
-	return undefined;
-}
 
 export const useExecutionDebugging = () => {
 	const telemetry = useTelemetry();
@@ -74,20 +50,33 @@ export const useExecutionDebugging = () => {
 		() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.DebugInEditor],
 	);
 
-	const getNotEditableReason = (): string | undefined => {
-		const workflow = workflowsListStore.getWorkflowById(workflowDocumentStore.value.workflowId);
+	const getNotEditableReason = (targetWorkflowId?: string): string | undefined => {
+		const resolvedWorkflowId = targetWorkflowId || workflowDocumentStore.value.workflowId;
+		const documentStore =
+			!targetWorkflowId || workflowDocumentStore.value.workflowId === targetWorkflowId
+				? workflowDocumentStore.value
+				: useExistingWorkflowDocumentStore(createWorkflowDocumentId(targetWorkflowId));
+		const workflow = resolvedWorkflowId
+			? workflowsListStore.getWorkflowById(resolvedWorkflowId)
+			: undefined;
 		const scopes =
-			workflowDocumentStore.value.scopes.length > 0
-				? workflowDocumentStore.value.scopes
-				: workflow?.scopes;
-		return getWorkflowNotEditableReason({
-			canUpdate: Boolean(getResourcePermissions(scopes).workflow.update),
-			isArchived: Boolean(workflowDocumentStore.value.isArchived || workflow?.isArchived),
-			isReadOnlyEnv: sourceControlStore.preferences.branchReadOnly,
-			isCollaborationReadOnly: collaborationStore.shouldBeReadOnly,
-			isCurrentUserWriter: collaborationStore.isCurrentUserWriter,
-			i18n,
-		});
+			documentStore && documentStore.scopes.length > 0 ? documentStore.scopes : workflow?.scopes;
+
+		if (!getResourcePermissions(scopes).workflow.update) {
+			return i18n.baseText('executionsList.debug.button.noPermission.tooltip');
+		}
+		if (sourceControlStore.preferences.branchReadOnly) {
+			return i18n.baseText('executionsList.debug.button.readOnlyEnv.tooltip');
+		}
+		if (documentStore?.isArchived || workflow?.isArchived) {
+			return i18n.baseText('executionsList.debug.button.archived.tooltip');
+		}
+		if (collaborationStore.shouldBeReadOnly) {
+			return collaborationStore.isCurrentUserWriter
+				? i18n.baseText('executionsList.debug.button.collaborationReadOnlyAnotherTab.tooltip')
+				: i18n.baseText('executionsList.debug.button.collaborationReadOnly.tooltip');
+		}
+		return undefined;
 	};
 
 	const redirectIfNotEditable = async (executionId: string): Promise<boolean> => {
@@ -193,27 +182,18 @@ export const useExecutionDebugging = () => {
 				},
 			);
 
-			if (overWritePinnedDataConfirm === MODAL_CONFIRM) {
-				if (await redirectIfNotEditable(executionId)) {
-					return;
-				}
-				matchingPinnedNodeNames.forEach((name) => {
-					workflowDocumentStore.value.unpinNodeData(name);
-				});
-			} else {
+			if (overWritePinnedDataConfirm !== MODAL_CONFIRM) {
 				await router.push({
 					name: VIEWS.EXECUTION_PREVIEW,
 					params: { workflowId: workflowDocumentStore.value.workflowId, executionId },
 				});
 				return;
 			}
-		}
 
-		// Set execution data
-		workflowDocumentStore.value.resetAllNodesIssues();
-		useWorkflowExecutionStateStore(workflowDocumentStore.value.documentId).setWorkflowExecutionData(
-			execution,
-		);
+			if (await redirectIfNotEditable(executionId)) {
+				return;
+			}
+		}
 
 		// Pin data of all nodes which do not have a parent node
 		let pinnableNodes = workflowNodes.filter(
@@ -235,6 +215,18 @@ export const useExecutionDebugging = () => {
 				pinnableNodes = pinnableNodes.filter((node) => !simulatedNames.has(node.name));
 			}
 		}
+
+		// Apply mutations after every async guard and confirmation completes so a
+		// mid-import redirect cannot leave partially imported editor state behind.
+		matchingPinnedNodeNames.forEach((name) => {
+			workflowDocumentStore.value.unpinNodeData(name);
+		});
+
+		// Set execution data
+		workflowDocumentStore.value.resetAllNodesIssues();
+		useWorkflowExecutionStateStore(workflowDocumentStore.value.documentId).setWorkflowExecutionData(
+			execution,
+		);
 
 		let pinnings = 0;
 
@@ -309,6 +301,7 @@ export const useExecutionDebugging = () => {
 
 	return {
 		applyExecutionData,
+		getNotEditableReason,
 		handleDebugLinkClick,
 	};
 };
