@@ -777,20 +777,21 @@ describe('LeaseSessionManager', () => {
 		await expectHeld(first.id);
 	});
 
-	it('reports the smaller of the monotonic and wall time left before the deadline', async () => {
+	it('is undefined before the session starts', () => {
 		expect(session.remainingMs).toBeUndefined();
-		await session.start();
-
-		now = { mono: now.mono + 2000, wall: now.wall + 5000 };
-
-		expect(session.remainingMs).toBe(DEADLINE_MS - 5000);
 	});
 
-	it('reports the monotonic time left when it is smaller than the wall time left', async () => {
-		await session.start();
+	it.each([
+		{ mono: 2000, wall: 5000 },
+		{ mono: 5000, wall: 2000 },
+	])(
+		'reports the smaller of the monotonic and wall time left before the deadline (%o)',
+		async (elapsed) => {
+			await session.start();
 
-		now = { mono: now.mono + 5000, wall: now.wall + 2000 };
+			now = { mono: now.mono + elapsed.mono, wall: now.wall + elapsed.wall };
 
-		expect(session.remainingMs).toBe(DEADLINE_MS - 5000);
-	});
+			expect(session.remainingMs).toBe(DEADLINE_MS - 5000);
+		},
+	);
 });
