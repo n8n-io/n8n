@@ -1,4 +1,8 @@
-import type { ExecutionSecurityContext, ICredentialProvider } from 'n8n-workflow';
+import {
+	isHostAllowedForCredential,
+	type ExecutionSecurityContext,
+	type ICredentialProvider,
+} from 'n8n-workflow';
 
 import { ExternalBrokerCredentialProvider } from '../providers/external-broker.provider';
 import {
@@ -35,10 +39,10 @@ describe('UnifiedCredentialResolverService', () => {
 
 	it('rejects caller-obo resolution when onBehalfOf is absent', async () => {
 		const resolver = new UnifiedCredentialResolverService();
-		const noOboCtx: ExecutionSecurityContext = {
+		const noOboCtx: ExecutionSecurityContext = Object.freeze({
 			...baseSecurityCtx,
 			onBehalfOf: undefined,
-		};
+		});
 
 		await expect(
 			resolver.resolve(noOboCtx, {
@@ -108,6 +112,7 @@ describe('UnifiedCredentialResolverService', () => {
 					nodeType: 'n8n-nodes-base.httpRequest',
 					sourceKind: 'external-broker',
 					brokerId: 'sap-gateway',
+					targetHost: 's4.sap.corp',
 				},
 				async (lease) => {
 					capturedData = lease.data;
@@ -118,5 +123,98 @@ describe('UnifiedCredentialResolverService', () => {
 		).rejects.toThrow('downstream 502');
 
 		expect(capturedData).toEqual({});
+	});
+
+	it('rejects runtime-rule resolution when targetHost is omitted or empty', async () => {
+		const resolver = new UnifiedCredentialResolverService();
+		const releaseSpy = vi.fn();
+		resolver.registerProvider({
+			sourceKind: 'runtime-rule',
+			supports: () => true,
+			resolve: async () => ({
+				sourceKind: 'runtime-rule',
+				data: { apiKey: 'secret' },
+				allowedDomains: ['api.internal.example.com'],
+				release: releaseSpy,
+			}),
+		});
+
+		await expect(
+			resolver.resolve(baseSecurityCtx, {
+				sourceKind: 'runtime-rule',
+				credentialType: 'httpHeaderAuth',
+				nodeType: 'n8n-nodes-base.httpRequest',
+			}),
+		).rejects.toThrow(CredentialResolutionError);
+
+		await expect(
+			resolver.resolve(baseSecurityCtx, {
+				sourceKind: 'runtime-rule',
+				credentialType: 'httpHeaderAuth',
+				nodeType: 'n8n-nodes-base.httpRequest',
+				targetHost: '',
+			}),
+		).rejects.toThrow(CredentialResolutionError);
+
+		expect(releaseSpy).toHaveBeenCalledTimes(2);
+	});
+
+	it('enforces allowedDomains and expiresAt on external-broker leases and scrubs nested secrets', async () => {
+		const resolver = new UnifiedCredentialResolverService();
+		const broker = new ExternalBrokerCredentialProvider();
+		broker.registerAdapter({
+			brokerId: 'sap-gateway',
+			issueMaterial: async () => ({
+				data: { oauth: { accessToken: 'nested-secret' } },
+				allowedDomains: ['api.sap.internal'],
+				expiresAt: Date.now() - 10_000,
+			}),
+		});
+		resolver.registerProvider(broker);
+
+		await expect(
+			resolver.resolve(baseSecurityCtx, {
+				sourceKind: 'external-broker',
+				brokerId: 'sap-gateway',
+				credentialType: 'oauth2',
+				nodeType: 'n8n-nodes-base.httpRequest',
+				targetHost: 'evil.attacker.com',
+			}),
+		).rejects.toThrow(CredentialResolutionError);
+
+		await expect(
+			resolver.resolve(baseSecurityCtx, {
+				sourceKind: 'external-broker',
+				brokerId: 'sap-gateway',
+				credentialType: 'oauth2',
+				nodeType: 'n8n-nodes-base.httpRequest',
+				targetHost: 'api.sap.internal',
+			}),
+		).rejects.toThrow(CredentialResolutionError);
+
+		const directLease = await broker.resolve(baseSecurityCtx, {
+			sourceKind: 'external-broker',
+			brokerId: 'sap-gateway',
+			credentialType: 'oauth2',
+			nodeType: 'n8n-nodes-base.httpRequest',
+		});
+		const nestedRef = directLease.data.oauth as { accessToken?: string };
+		directLease.release();
+		expect(directLease.data.oauth).toBeUndefined();
+		expect(nestedRef.accessToken).toBeUndefined();
+	});
+
+	it('rejects URL injection, malformed hosts, and degenerate wildcards in isHostAllowedForCredential', () => {
+		expect(isHostAllowedForCredential('https://evil.com/@api.example.com', ['*.example.com'])).toBe(
+			false,
+		);
+		expect(isHostAllowedForCredential('evil.com/.example.com', ['*.example.com'])).toBe(false);
+		expect(isHostAllowedForCredential('evil.com?.example.com', ['*.example.com'])).toBe(false);
+		expect(isHostAllowedForCredential('evil.com#.example.com', ['*.example.com'])).toBe(false);
+		expect(isHostAllowedForCredential('evil.com:80/.example.com', ['*.example.com'])).toBe(false);
+		expect(isHostAllowedForCredential('..example.com', ['*.example.com'])).toBe(false);
+		expect(isHostAllowedForCredential('evil-example.com', ['example.com'])).toBe(false);
+		expect(isHostAllowedForCredential('evil.com.', ['*.'])).toBe(false);
+		expect(isHostAllowedForCredential('127.0.0.1', ['127.0.0.1'])).toBe(false);
 	});
 });

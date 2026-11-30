@@ -22,6 +22,31 @@ export interface ExternalBrokerAdapter {
 	}>;
 }
 
+function scrubSecretValue(value: unknown, seen = new WeakSet<object>()): void {
+	if (typeof value !== 'object' || value === null) return;
+	if (seen.has(value)) return;
+	seen.add(value);
+
+	if (ArrayBuffer.isView(value)) {
+		new Uint8Array(value.buffer, value.byteOffset, value.byteLength).fill(0);
+		return;
+	}
+
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			scrubSecretValue(item, seen);
+		}
+		value.length = 0;
+		return;
+	}
+
+	const record = value as Record<string, unknown>;
+	for (const key of Object.keys(record)) {
+		scrubSecretValue(record[key], seen);
+		delete record[key];
+	}
+}
+
 /**
  * Hosts external credential brokers (SAP zero-knowledge Agent Gateway,
  * Microsoft Entra Agent ID federated/OBO, and Lighthouse MCP Gateway) behind
@@ -64,9 +89,7 @@ export class ExternalBrokerCredentialProvider implements ICredentialProvider {
 			allowedDomains: material.allowedDomains,
 			expiresAt: material.expiresAt,
 			release() {
-				for (const key of Object.keys(mutableData)) {
-					delete mutableData[key];
-				}
+				scrubSecretValue(mutableData);
 			},
 		};
 	}
