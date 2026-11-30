@@ -49,7 +49,7 @@ describe('LeaseKindSync', () => {
 		const clock: SessionClock = { monotonicMs: () => Date.now(), wallMs: () => Date.now() };
 		kinds = mock<LeaseKindRepository>();
 		kinds.takeSyncLock.mockResolvedValue(true);
-		kinds.confirmSyncLock.mockResolvedValue(true);
+		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
 		leases = mock<LeaseRepository>();
 		leases.findDigests.mockResolvedValue([]);
@@ -159,15 +159,20 @@ describe('LeaseKindSync', () => {
 
 		await sync.syncKeys(['a']);
 
-		expect(kinds.confirmSyncLock).toHaveBeenCalledWith(KIND, roundId(), LOCK_SECONDS, txCtx);
-		expect(kinds.confirmSyncLock.mock.invocationCallOrder[0]).toBeLessThan(
+		expect(kinds.confirmAndExtendSyncLock).toHaveBeenCalledWith(
+			KIND,
+			roundId(),
+			LOCK_SECONDS,
+			txCtx,
+		);
+		expect(kinds.confirmAndExtendSyncLock.mock.invocationCallOrder[0]).toBeLessThan(
 			leases.findDigests.mock.invocationCallOrder[0],
 		);
 	});
 
 	it('writes nothing and rejects with an operational error when the lock is lost', async () => {
 		source.listDesired.mockResolvedValue([spec('a')]);
-		kinds.confirmSyncLock.mockResolvedValue(false);
+		kinds.confirmAndExtendSyncLock.mockResolvedValue(false);
 
 		await expect(sync.syncKeys(['a'])).rejects.toThrow(OperationalError);
 
