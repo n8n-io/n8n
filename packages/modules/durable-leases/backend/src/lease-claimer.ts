@@ -64,6 +64,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	onSessionRenewed(sessionId: string): void {
+		if (this.stopped) return;
 		if (this.checkingHeldLeases) {
 			this.queuedCheckSessionId = sessionId;
 			return;
