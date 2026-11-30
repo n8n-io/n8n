@@ -16,8 +16,10 @@ import {
 	type IGetExecuteTriggerFunctions,
 } from 'n8n-core';
 import type {
+	EmitDeduplication,
 	ExecutionError,
 	IDataObject,
+	TriggerEventDuplicate,
 	IExecuteResponsePromiseData,
 	INode,
 	INodeExecutionData,
@@ -54,7 +56,7 @@ import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.serv
 /** What the trigger node waits on from the run it starts. A done promise outranks a response. */
 function awaitedByTrigger(
 	responsePromise: IDeferredPromise<IExecuteResponsePromiseData> | undefined,
-	donePromise: IDeferredPromise<IRun | undefined> | undefined,
+	donePromise: IDeferredPromise<IRun | undefined | TriggerEventDuplicate> | undefined,
 ): NonNullable<IWorkflowExecutionDataProcess['callerAwaitsOutcome']> {
 	if (donePromise) return 'completion';
 	if (responsePromise) return 'response';
@@ -120,7 +122,7 @@ export class TriggerExecutionContextFactory {
 	 */
 	private settleDonePromise(
 		executePromise: Promise<string | undefined>,
-		donePromise: IDeferredPromise<IRun | undefined>,
+		donePromise: IDeferredPromise<IRun | undefined | TriggerEventDuplicate>,
 	) {
 		void executePromise
 			.then(async (executionId) =>
@@ -201,9 +203,10 @@ export class TriggerExecutionContextFactory {
 			const emit = (
 				data: INodeExecutionData[][],
 				responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
-				donePromise?: IDeferredPromise<IRun | undefined>,
-				deduplicationKey?: string,
+				donePromise?: IDeferredPromise<IRun | undefined | TriggerEventDuplicate>,
+				deduplication?: string | EmitDeduplication,
 			) => {
+				const deduplicationKey = typeof deduplication === 'string' ? deduplication : undefined;
 				this.logger.debug(`Received trigger for workflow "${workflow.name}"`);
 				void this.workflowStaticDataService.saveStaticData(workflow);
 

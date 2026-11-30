@@ -17,6 +17,7 @@ import { assertClearedFor, type PolicyCleared } from '@n8n/decorators';
 import { Time } from '@n8n/constants';
 import type {
 	CreateExecutionPayload,
+	KeyedCreateExecutionPayload,
 	EntityManager,
 	ExecutionDataStorageLocation,
 	ExecutionDeletionCriteria,
@@ -37,6 +38,7 @@ import type {
 	ExecutionStatus,
 	IRunExecutionData,
 	IRunExecutionDataAll,
+	TriggerEventDuplicateOutcome,
 	WorkflowExecuteMode,
 	WorkflowExecutionSource,
 } from 'n8n-workflow';
@@ -57,6 +59,10 @@ import { DuplicateExecutionError } from '../errors/duplicate-execution.error';
 type DeletionTarget = ExecutionRef & { storedAt: ExecutionDataStorageLocation };
 
 type ReclaimedTombstone = DeletionTarget & { mode: WorkflowExecuteMode };
+
+export type CreateKeyedResult =
+	| { kind: 'created'; executionId: string }
+	| { kind: 'duplicate'; outcome: TriggerEventDuplicateOutcome };
 
 export type CreateExecutionOptions = {
 	/** Who started the run. The execution row does not store it, so the ledger gets it here. */
@@ -148,10 +154,20 @@ export class ExecutionPersistence {
 	 * @throws UnexpectedError when the token is missing or is for another workflow than the row.
 	 */
 	async createForAdmittedRun(
+		payload: KeyedCreateExecutionPayload,
+		ctx: AdmittedRunContext,
+		options?: CreateExecutionOptions,
+	): Promise<CreateKeyedResult>;
+	async createForAdmittedRun(
+		payload: CreateExecutionPayload,
+		ctx: AdmittedRunContext,
+		options?: CreateExecutionOptions,
+	): Promise<string>;
+	async createForAdmittedRun(
 		payload: CreateExecutionPayload,
 		ctx: AdmittedRunContext,
 		options: CreateExecutionOptions = {},
-	): Promise<string> {
+	): Promise<string | CreateKeyedResult> {
 		// The token covers the row's workflow, so the snapshot must not name another one.
 		if (payload.workflowData.id !== payload.workflowId) {
 			throw new UnexpectedError('The workflow snapshot does not match the workflow of the run');
@@ -184,10 +200,20 @@ export class ExecutionPersistence {
 	 * else in it; with none, it gets a transaction of its own.
 	 */
 	private async insertExecution(
+		payload: KeyedCreateExecutionPayload,
+		ctx: OperationContext,
+		options: CreateExecutionOptions,
+	): Promise<CreateKeyedResult>;
+	private async insertExecution(
 		payload: CreateExecutionPayload,
 		ctx: OperationContext,
 		options: CreateExecutionOptions,
-	): Promise<string> {
+	): Promise<string>;
+	private async insertExecution(
+		payload: CreateExecutionPayload,
+		ctx: OperationContext,
+		options: CreateExecutionOptions,
+	): Promise<string | CreateKeyedResult> {
 		const { data: rawData, workflowData, ...rest } = payload;
 		const { id } = workflowData;
 		const workflowSnapshot = toWorkflowSnapshot(workflowData);

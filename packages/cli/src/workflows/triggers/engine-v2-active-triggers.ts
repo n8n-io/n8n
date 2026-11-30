@@ -5,6 +5,7 @@ import type {
 	INodeExecutionData,
 	IRun,
 	IWorkflowBase,
+	TriggerEventDuplicate,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
@@ -17,7 +18,7 @@ export type EngineV2ActiveTriggerEmit = {
 	/** Set when the node wants the response a node inside the run produced. */
 	responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>;
 	/** Set when the node wants the finished run. */
-	donePromise?: IDeferredPromise<IRun | undefined>;
+	donePromise?: IDeferredPromise<IRun | undefined | TriggerEventDuplicate>;
 };
 
 /**
