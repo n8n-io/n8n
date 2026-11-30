@@ -1529,7 +1529,7 @@ describe('InstanceAiSettingsService', () => {
 		it.each([
 			['no URL', '', 'model-x', { id: 'openai/model-x' }],
 			['the official OpenAI URL', 'https://api.openai.com/v1', 'model-x', { id: 'openai/model-x' }],
-			['a self-hosted URL', 'https://kimi.example/v1', 'model-x', { id: 'custom/model-x' }],
+			['a self-hosted URL', 'https://kimi.example/v1', 'model-x', { id: 'openai/model-x' }],
 			[
 				'a self-hosted URL and a known model',
 				'https://kimi.example/v1',
