@@ -255,7 +255,7 @@ export class LeaseRepository {
 	}
 
 	/** Returns up to `limit` keys of the kind in ascending order, starting after `afterKey`. */
-	async findKeysAfter(
+	async fetchKeysAfter(
 		leaseKind: string,
 		afterKey: string | undefined,
 		limit: number,
@@ -277,7 +277,7 @@ export class LeaseRepository {
 	}
 
 	/** Returns the stored data hash and removal mark of each key that has a lease row. */
-	async findDigests(
+	async fetchStoredDigests(
 		leaseKind: string,
 		keys: readonly string[],
 		ctx: OperationContext,
@@ -299,7 +299,7 @@ export class LeaseRepository {
 	}
 
 	/** Inserts the leases and skips keys that already have a row. */
-	async insertNew(
+	async insertMissing(
 		leaseKind: string,
 		leases: readonly DesiredLease[],
 		ctx: OperationContext,
@@ -328,7 +328,7 @@ export class LeaseRepository {
 	}
 
 	/** Replaces the data of existing leases, clears their removal mark, resets their start backoff and marks held ones revoked. Returns the keys that still had a row. */
-	async replaceData(
+	async replaceDataAndRevokeHeld(
 		leaseKind: string,
 		leases: readonly DesiredLease[],
 		ctx: OperationContext,
