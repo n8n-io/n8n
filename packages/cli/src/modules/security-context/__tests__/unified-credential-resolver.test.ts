@@ -204,6 +204,32 @@ describe('UnifiedCredentialResolverService', () => {
 		expect(nestedRef.accessToken).toBeUndefined();
 	});
 
+	it('does not throw when releasing frozen nested objects or arrays from an external broker', async () => {
+		const broker = new ExternalBrokerCredentialProvider();
+		broker.registerAdapter({
+			brokerId: 'entra-agent-id',
+			issueMaterial: async () => ({
+				data: {
+					token: 'top-secret',
+					nested: Object.freeze({ apiKey: 'frozen-secret' }),
+					scopes: Object.freeze(['read', 'write']),
+				},
+			}),
+		});
+
+		const lease = await broker.resolve(baseSecurityCtx, {
+			sourceKind: 'external-broker',
+			brokerId: 'entra-agent-id',
+			credentialType: 'oauth2',
+			nodeType: 'n8n-nodes-base.httpRequest',
+		});
+
+		expect(() => lease.release()).not.toThrow();
+		expect(lease.data.token).toBeUndefined();
+		expect(lease.data.nested).toBeUndefined();
+		expect(lease.data.scopes).toBeUndefined();
+	});
+
 	it('rejects URL injection, malformed hosts, and degenerate wildcards in isHostAllowedForCredential', () => {
 		expect(isHostAllowedForCredential('https://evil.com/@api.example.com', ['*.example.com'])).toBe(
 			false,
