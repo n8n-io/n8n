@@ -488,6 +488,8 @@ const openedForPendingAgent = ref(isRouteAgentPending.value);
  * refetch momentarily restores a blank config. No chip is shown for this. */
 const templateApplied = ref(false);
 watch([projectId, agentId], () => {
+	// A Preview that was still opening belongs to the previous agent.
+	previewRequest++;
 	taskPreviewPrompt.value = undefined;
 	showConfiguration.value = false;
 	aiPanelOpenForVisit.value = null;

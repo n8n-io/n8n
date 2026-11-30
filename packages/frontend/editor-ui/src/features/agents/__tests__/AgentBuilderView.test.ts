@@ -3182,6 +3182,43 @@ describe('AgentBuilderView — preview routing', () => {
 		});
 	});
 
+	it('does not open Preview for a new agent when the agent changes while the save finishes in an artifact', async () => {
+		const wrapper = await renderView({
+			props: { artifactMode: true, artifactProjectId: 'p1', artifactAgentId: 'a1' },
+		});
+		const vm = wrapper.vm as unknown as {
+			onConfigFieldUpdate: (updates: Partial<TestAgentConfig>) => void;
+		};
+		let finishSave!: (result: {
+			config: TestAgentConfig | null;
+			versionId: string;
+			stale: boolean;
+		}) => void;
+		updateConfigMock.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishSave = resolve;
+				}),
+		);
+		trackMock.mockClear();
+
+		vm.onConfigFieldUpdate({ instructions: 'Edited before testing' });
+		wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).vm.$emit('open-preview');
+		await vi.waitFor(() => expect(updateConfigMock).toHaveBeenCalledTimes(1));
+		await wrapper.setProps({ artifactAgentId: 'a2' });
+		finishSave({
+			config: withDefaultLlm({ name: 'Agent One', instructions: 'Edited before testing' }),
+			versionId: 'v2',
+			stale: false,
+		});
+		await flushPromises();
+
+		expect(trackMock).not.toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.USER_OPENED_AGENT_PREVIEW,
+			expect.anything(),
+		);
+	});
+
 	it('tests an unsaved schedule as a normal chat, without its timezone', async () => {
 		const wrapper = await renderView();
 
