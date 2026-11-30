@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Own-model resolver (AGENT-1676)
+// Own-model resolver
 //
 // A seeded Agent runs on the model its user picked. The eval only has keys for
 // some providers, so each model in the Agent's config takes the first route
@@ -396,7 +396,7 @@ export function resolveCaseAgentModels<T extends ResolvableCase>(
 }
 
 /** Seeded Agents run on their own model only when the case runs them directly
- *  (`agentRun.mode: 'direct'`, AGENT-1665). A case the assistant builds keeps the
+ *  (`agentRun.mode: 'direct'`). A case the assistant builds keeps the
  *  credentials it declared: those are what the builder is graded against. */
 export function resolveDirectRunAgentModels<T extends ResolvableCase>(
 	testCase: T,
