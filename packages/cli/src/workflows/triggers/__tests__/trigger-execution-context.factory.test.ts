@@ -576,6 +576,57 @@ describe('TriggerExecutionContextFactory', () => {
 					await expect(donePromise.promise).rejects.toBeInstanceOf(ExecutionAlreadyResumingError);
 				});
 
+				test('forwards the run response to the response promise and resolves the done promise with the run', async () => {
+					const runResult = mock<IRun>();
+					const response = { statusCode: 200 };
+					workflowExecutionService.runWorkflow.mockImplementationOnce(
+						async (_workflow, _node, _data, _additionalData, _mode, runResponsePromise) => {
+							runResponsePromise?.resolve(response);
+							return 'exec-1';
+						},
+					);
+					activeExecutions.getPostExecutePromise.mockResolvedValueOnce(runResult);
+					const donePromise = createDeferredPromise<IRun | TriggerEventDuplicate>();
+					const responsePromise = createDeferredPromise<
+						IExecuteResponsePromiseData | TriggerEventDuplicate
+					>();
+
+					triggerFunctions().emit([[]], responsePromise, donePromise, deduplication);
+
+					await expect(responsePromise.promise).resolves.toBe(response);
+					await expect(donePromise.promise).resolves.toBe(runResult);
+					expect(activeExecutions.getPostExecutePromise).toHaveBeenCalledWith('exec-1');
+				});
+
+				test('rejects the response promise when the run response rejects', async () => {
+					workflowExecutionService.runWorkflow.mockImplementationOnce(
+						async (_workflow, _node, _data, _additionalData, _mode, runResponsePromise) => {
+							runResponsePromise?.reject(new Error('response failed'));
+							return 'exec-1';
+						},
+					);
+					const responsePromise = createDeferredPromise<
+						IExecuteResponsePromiseData | TriggerEventDuplicate
+					>();
+
+					triggerFunctions().emit([[]], responsePromise, undefined, deduplication);
+
+					await expect(responsePromise.promise).rejects.toThrow('response failed');
+				});
+
+				test('hands runWorkflow a response promise other than the node own', async () => {
+					const responsePromise = createDeferredPromise<
+						IExecuteResponsePromiseData | TriggerEventDuplicate
+					>();
+
+					triggerFunctions().emit([[]], responsePromise, undefined, deduplication);
+					await sleep(0);
+
+					const runResponsePromise = workflowExecutionService.runWorkflow.mock.calls[0][5];
+					expect(runResponsePromise).toBeDefined();
+					expect(runResponsePromise).not.toBe(responsePromise);
+				});
+
 				test('keeps the legacy string key path unchanged', async () => {
 					workflowExecutionService.runWorkflow.mockRejectedValueOnce(
 						new DuplicateExecutionError('wf-1:node-1:1700000000000'),
@@ -2275,6 +2326,22 @@ describe('TriggerExecutionContextFactory', () => {
 					key: 't1:wf-1:node-1:message:event-1',
 					windowSeconds: 600,
 				});
+				await sleep(0);
+
+				expect(workflowExecutionService.runWorkflow).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.anything(),
+					expect.anything(),
+					expect.anything(),
+					mode,
+					undefined,
+					undefined,
+					'none',
+				);
+			});
+
+			test('drops a legacy string key and never skips', async () => {
+				triggerContext().emit([[{ json: {} }]], undefined, undefined, 'wf-1:node-1:1700000000000');
 				await sleep(0);
 
 				expect(workflowExecutionService.runWorkflow).toHaveBeenCalledWith(
