@@ -1700,7 +1700,7 @@ erDiagram
   varchar leaseSessionId
   datetime nextStartAttemptAt
   datetime_3_ readyAt
-  datetime removedAt
+  datetime_3_ removedAt
   datetime_3_ revokedAt
   datetime_3_ updatedAt
 }
