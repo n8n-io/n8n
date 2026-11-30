@@ -314,6 +314,11 @@ export interface SystemAgentUserStopScope {
 	agentId: string;
 	threadId: string;
 	userId: string;
+	/**
+	 * The host metadata of the suspended run that the stop cancelled. Absent
+	 * when a turn was running: that turn settles as cancelled.
+	 */
+	suspendedHostMetadata?: JSONObject;
 }
 
 /** Work that runs after the thread deletion commits. */

@@ -218,7 +218,10 @@ export {
 	credentialPublicSchema,
 } from './credentials/credential-public.dto';
 export { ListCredentialsQueryDto } from './credentials/list-credentials-query.dto';
-export { AiPreferenceRequestDto } from './ai-preference/ai-preference-request.dto';
+export {
+	AiPreferenceRequestDto,
+	AiPreferenceUpdateRequestDto,
+} from './ai-preference/ai-preference-request.dto';
 export { AiPreferenceSettingsRequestDto } from './ai-preference/ai-preference-settings-request.dto';
 export {
 	AiPreferencePublicDto,
@@ -615,6 +618,7 @@ export * from './packages/folder.schema';
 export * from './packages/project.schema';
 export * from './packages/tag.schema';
 export * from './packages/variable.schema';
+export * from './packages/preference.schema';
 export * from './packages/workflow-metadata.schema';
 export * from './packages/workflow.schema';
 export { CommunityPackageRequestDto } from './community-packages/community-package-request.dto';

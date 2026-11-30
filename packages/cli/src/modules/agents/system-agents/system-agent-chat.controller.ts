@@ -226,6 +226,10 @@ export class SystemAgentChatController {
 		@Query payload: AgentChatCancelDto = {},
 	) {
 		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
+		const suspendedHostMetadata = await this.systemAgents.findSuspendedHostMetadata(
+			agentId,
+			thread.id,
+		);
 		const cancelRequested = await this.chatExecutionService.requestCancel({
 			projectId: thread.projectId,
 			agentId,
@@ -240,6 +244,7 @@ export class SystemAgentChatController {
 				agentId,
 				threadId: thread.id,
 				userId: req.user.id,
+				...(suspendedHostMetadata ? { suspendedHostMetadata } : {}),
 			});
 		}
 		return { cancelRequested };
@@ -256,6 +261,9 @@ export class SystemAgentChatController {
 	) {
 		this.systemAgents.assertRegistered(agentId);
 		const threadId = await this.systemAgents.findThreadIdOfRun(agentId, req.user, runId);
+		const suspendedHostMetadata = threadId
+			? await this.systemAgents.findSuspendedHostMetadata(agentId, threadId)
+			: undefined;
 		const cancelled = await this.orchestrator.cancelChatRun({
 			agentId,
 			runId,
@@ -263,7 +271,12 @@ export class SystemAgentChatController {
 			...(payload.scope === 'foreground' ? { cancelBackgroundJobs: false } : {}),
 		});
 		if (cancelled && threadId) {
-			await this.systemAgents.reportUserStoppedTurn({ agentId, threadId, userId: req.user.id });
+			await this.systemAgents.reportUserStoppedTurn({
+				agentId,
+				threadId,
+				userId: req.user.id,
+				...(suspendedHostMetadata ? { suspendedHostMetadata } : {}),
+			});
 		}
 		return { cancelled };
 	}
