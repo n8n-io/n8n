@@ -53,8 +53,12 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 
 		await userEvent.hover(await findByTestId('last-production-execution-icon'));
 
-		expect(await findByTestId('last-production-success')).toHaveTextContent('Succeeded 5 days ago');
-		expect(await findByTestId('last-production-error')).toHaveTextContent('Failed 4 days ago');
+		expect(await findByTestId('last-production-success')).toHaveTextContent(
+			'Last success 5 days ago',
+		);
+		expect(await findByTestId('last-production-error')).toHaveTextContent(
+			'Last failure 4 days ago',
+		);
 		expect(queryByTestId('last-production-execution-note')).not.toBeInTheDocument();
 		expect(getWorkflowStatisticsTimes).toHaveBeenCalledWith(expect.anything(), 'wf-1');
 	});
@@ -62,13 +66,15 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 	it('shows the tooltip and loads the times again when the icon gets keyboard focus', async () => {
 		const { findByTestId } = renderComponent();
 		const icon = await findByTestId('last-production-execution-icon');
-		expect(icon).toHaveAccessibleName('Last production execution');
+		expect(icon).toHaveAccessibleName('Latest production runs');
 
 		vi.setSystemTime(new Date('2026-10-25T10:00:31.000Z'));
 		await userEvent.tab();
 
 		expect(icon).toHaveFocus();
-		expect(await findByTestId('last-production-success')).toHaveTextContent('Succeeded 5 days ago');
+		expect(await findByTestId('last-production-success')).toHaveTextContent(
+			'Last success 5 days ago',
+		);
 		expect(getWorkflowStatisticsTimes).toHaveBeenCalledTimes(2);
 	});
 
@@ -88,7 +94,7 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 
 		expect(getWorkflowStatisticsTimes).toHaveBeenCalledTimes(2);
 		expect(await findByTestId('last-production-success')).toHaveTextContent(
-			'Succeeded 2 hours ago',
+			'Last success 2 hours ago',
 		);
 	});
 
@@ -199,7 +205,7 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 
 		await userEvent.hover(await findByTestId('last-production-execution-icon'));
 		expect(await findByTestId('last-production-success')).toHaveTextContent(
-			'Succeeded 2 hours ago',
+			'Last success 2 hours ago',
 		);
 		expect(queryByTestId('last-production-error')).not.toBeInTheDocument();
 	});
