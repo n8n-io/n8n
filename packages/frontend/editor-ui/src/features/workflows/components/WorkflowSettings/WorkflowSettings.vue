@@ -245,6 +245,18 @@ function booleanChoiceValue(value: 'DEFAULT' | boolean | undefined) {
 	return 'DEFAULT';
 }
 
+function toBooleanSetting(value: string | number | undefined): 'DEFAULT' | boolean | undefined {
+	if (value === 'true') return true;
+	if (value === 'false') return false;
+	if (value === 'DEFAULT') return 'DEFAULT';
+	return undefined;
+}
+
+function toRedactionMode(value: string | number | undefined): 'default' | 'redact' | undefined {
+	if (value === 'default' || value === 'redact') return value;
+	return undefined;
+}
+
 const callerPolicyItems = computed(() => toSelectItems(workflowCallerPolicyOptions.value));
 const saveDataErrorItems = computed(() => toSelectItems(saveDataErrorExecutionOptions.value));
 const saveDataSuccessItems = computed(() => toSelectItems(saveDataSuccessExecutionOptions.value));
@@ -275,20 +287,24 @@ function onSaveDataSuccessChange(value: string | number | undefined) {
 	}
 }
 
-function onBooleanSettingChange(
-	value: string | number | undefined,
-	apply: (value: 'DEFAULT' | boolean) => void,
-) {
-	if (value === 'true') apply(true);
-	else if (value === 'false') apply(false);
-	else if (value === 'DEFAULT') apply('DEFAULT');
+function onSaveManualExecutionsChange(value: string | number | undefined) {
+	const next = toBooleanSetting(value);
+	if (next !== undefined) workflowSettings.value.saveManualExecutions = next;
 }
 
-function onRedactionChange(
-	value: string | number | undefined,
-	apply: (value: 'default' | 'redact') => void,
-) {
-	if (value === 'default' || value === 'redact') apply(value);
+function onSaveExecutionProgressChange(value: string | number | undefined) {
+	const next = toBooleanSetting(value);
+	if (next !== undefined) workflowSettings.value.saveExecutionProgress = next;
+}
+
+function onRedactProductionDataChange(value: string | number | undefined) {
+	const next = toRedactionMode(value);
+	if (next !== undefined) redactProductionData.value = next;
+}
+
+function onRedactManualDataChange(value: string | number | undefined) {
+	const next = toRedactionMode(value);
+	if (next !== undefined) redactManualData.value = next;
 }
 
 function onTimeSavedModeChange(value: string | number | undefined) {
@@ -1543,12 +1559,7 @@ onBeforeUnmount(() => {
 								:items="saveManualItems"
 								:placeholder="i18n.baseText('workflowSettings.selectOption')"
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								@update:model-value="
-									(value) =>
-										onBooleanSettingChange(value, (next) => {
-											workflowSettings.saveManualExecutions = next;
-										})
-								"
+								@update:model-value="onSaveManualExecutionsChange"
 							/>
 						</div>
 					</ElCol>
@@ -1571,12 +1582,7 @@ onBeforeUnmount(() => {
 								:items="saveProgressItems"
 								:placeholder="i18n.baseText('workflowSettings.selectOption')"
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								@update:model-value="
-									(value) =>
-										onBooleanSettingChange(value, (next) => {
-											workflowSettings.saveExecutionProgress = next;
-										})
-								"
+								@update:model-value="onSaveExecutionProgressChange"
 							/>
 						</div>
 					</ElCol>
@@ -1666,9 +1672,7 @@ onBeforeUnmount(() => {
 											workflowHasDynamicCredentials
 										"
 										:placeholder="i18n.baseText('workflowSettings.selectOption')"
-										@update:model-value="
-											(value) => onRedactionChange(value, (next) => (redactProductionData = next))
-										"
+										@update:model-value="onRedactProductionDataChange"
 									/>
 								</div>
 							</N8nTooltip>
@@ -1774,9 +1778,7 @@ onBeforeUnmount(() => {
 											isManualRedactionDisabledByProduction
 										"
 										:placeholder="i18n.baseText('workflowSettings.selectOption')"
-										@update:model-value="
-											(value) => onRedactionChange(value, (next) => (redactManualData = next))
-										"
+										@update:model-value="onRedactManualDataChange"
 									/>
 								</div>
 							</N8nTooltip>
