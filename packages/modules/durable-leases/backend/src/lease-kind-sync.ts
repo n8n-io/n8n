@@ -56,6 +56,8 @@ export class LeaseKindSync {
 
 	private retryDelayMs = RETRY_MIN_DELAY_MS;
 
+	private fullRun: Promise<void> | undefined;
+
 	private newKeysDuringRetry = false;
 
 	constructor(private readonly deps: LeaseKindSyncDeps) {
@@ -76,9 +78,14 @@ export class LeaseKindSync {
 	/** Writes every desired lease of the source, then removes the stored leases the source no longer has. */
 	async syncAll(): Promise<void> {
 		this.assertNotStopped();
-		const run = this.runFull();
-		track(this.rounds, settled(run));
-		await run;
+		if (this.fullRun === undefined) {
+			const run = this.runFull().finally(() => {
+				this.fullRun = undefined;
+			});
+			this.fullRun = run;
+			track(this.rounds, settled(run));
+		}
+		await this.fullRun;
 	}
 
 	async stop(): Promise<void> {
