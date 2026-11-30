@@ -56,33 +56,38 @@ export class PromotionReviewGateService {
 		environmentId: string,
 	): Promise<PromotionBlocker | null> {
 		if (!this.inbox.isEnabled()) return null;
-		const blocking = await this.findBlockingReview(projectId, environmentId);
-		if (!blocking) return null;
+		const blocking = await this.findBlockingReviews(projectId, environmentId);
+		if (blocking.length === 0) return null;
 		// Outside the lenient lookup: a failed role read must not let the promote through.
+		const readable = await Promise.all(
+			blocking.map(async (review) => await this.inbox.canOpenReview(user, review)),
+		);
+		// A newer review that the viewer cannot read must not hide an older one that they can.
+		const index = Math.max(readable.indexOf(true), 0);
 		return {
 			code: 'reviewOpen',
-			reviewId: blocking.id,
-			viewerCanRead: await this.inbox.canOpenReview(user, blocking),
+			reviewId: blocking[index].id,
+			viewerCanRead: readable[index],
 		};
 	}
 
-	private async findBlockingReview(
+	private async findBlockingReviews(
 		projectId: string,
 		environmentId: string,
-	): Promise<PromotionReview | null> {
+	): Promise<PromotionReview[]> {
 		try {
 			const open = await this.reviewRepository.findOpenByEnvironmentId(environmentId);
-			if (open.length === 0) return null;
+			if (open.length === 0) return [];
 			const runs = await this.runRepository.findByReviewIds(open.map(({ id }) => id));
 			const runsOf = (review: PromotionReview) => runs.filter((run) => run.reviewId === review.id);
 			const covering = open.filter((review) => reviewCoversProject(runsOf(review), projectId));
 			const states = await Promise.all(
 				covering.map(async (review) => await this.readState(review, runsOf(review))),
 			);
-			return covering.find((_, index) => states[index]) ?? null;
+			return covering.filter((_, index) => states[index]);
 		} catch (error) {
 			this.logger.warn('Could not check for an open promotion review', { environmentId, error });
-			return null;
+			return [];
 		}
 	}
 

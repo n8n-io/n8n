@@ -157,6 +157,19 @@ describe('PromotionReviewGateService', () => {
 		});
 	});
 
+	it('links a review that the viewer can read, even when a newer review that they cannot read also blocks', async () => {
+		reviewRepository.findOpenByEnvironmentId.mockResolvedValue([review('r1'), review('r2')]);
+		runRepository.findByReviewIds.mockResolvedValue([run('r1', ['p1']), run('r2', ['p1'])]);
+		inbox.refreshState.mockResolvedValue(live('open'));
+		inbox.canOpenReview.mockImplementation(async (_user, { id }) => id === 'r2');
+
+		await expect(service.findPromoteBlocker(user, 'p1', 'env-1')).resolves.toEqual({
+			code: 'reviewOpen',
+			reviewId: 'r2',
+			viewerCanRead: true,
+		});
+	});
+
 	it.each(['review lookup', 'run lookup'])(
 		'lets the promote through when the %s fails',
 		async (failing) => {

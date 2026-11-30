@@ -1,4 +1,4 @@
-import { testDb, testModules } from '@n8n/backend-test-utils';
+import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import type { User } from '@n8n/db';
 import { UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -9,7 +9,10 @@ import { createMember, createOwner } from '@test-integration/db/users';
 import type { InboxSourceBoundary } from '../../inbox/inbox-source.registry';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
-import { PromotionReviewRepository } from '../database/repositories/promotion-review.repository';
+import {
+	PromotionReviewRepository,
+	type PromotionReviewVisibility,
+} from '../database/repositories/promotion-review.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
 
 let providerRepository: PromotionProviderRepository;
@@ -66,12 +69,14 @@ const ALL = { scope: 'all' } as const;
 
 let reviewCount = 0;
 
-async function insertReview(over: { id?: string; remoteReviewId?: string } = {}) {
+async function insertReview(
+	over: { id?: string; remoteReviewId?: string; projectId?: string | null } = {},
+) {
 	reviewCount += 1;
 	const review = await reviewRepository.insertReview({
 		id: over.id ?? uuidv7(),
 		environmentId,
-		projectId: null,
+		projectId: over.projectId ?? null,
 		type: 'gitlab',
 		remoteReviewId: over.remoteReviewId ?? `7!${reviewCount}`,
 		createdById: owner.id,
@@ -92,6 +97,29 @@ async function insertReview(over: { id?: string; remoteReviewId?: string } = {})
 }
 
 describe('PromotionReviewRepository', () => {
+	it('lists and counts only the reviews of the visible projects', async () => {
+		const sales = await createTeamProject('Sales', owner);
+		const billing = await createTeamProject('Billing', owner);
+		const { review: salesReview } = await insertReview({ projectId: sales.id });
+		const { review: billingReview } = await insertReview({ projectId: billing.id });
+		await insertReview({ projectId: null });
+
+		const onlySales: PromotionReviewVisibility = { scope: 'projects', projectIds: [sales.id] };
+		const both: PromotionReviewVisibility = {
+			scope: 'projects',
+			projectIds: [sales.id, billing.id],
+		};
+
+		const salesRows = await reviewRepository.findForInbox({ state: 'open', limit: 10 }, onlySales);
+		expect(salesRows.map((r) => r.id)).toEqual([salesReview.id]);
+		expect(await reviewRepository.countForInbox(onlySales)).toEqual({ open: 1, closed: 0 });
+
+		const bothRows = await reviewRepository.findForInbox({ state: 'open', limit: 10 }, both);
+		expect(bothRows.map((r) => r.id).sort()).toEqual([salesReview.id, billingReview.id].sort());
+		// A review without a recorded project is never visible through a project scope.
+		expect(await reviewRepository.countForInbox(both)).toEqual({ open: 2, closed: 0 });
+	});
+
 	it('stores a new review as open with the id the caller chose', async () => {
 		const chosenReviewId = '018f6b2e-7c3a-7000-8000-0000000000aa';
 		const { review, run } = await insertReview({ id: chosenReviewId });

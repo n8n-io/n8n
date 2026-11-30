@@ -33,6 +33,7 @@ import {
 	parsePackageManifest,
 	type PreviewSide,
 } from './promotion-preview';
+import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { PromotionReviewHostResolver } from './promotion-review-host.resolver';
 import { PromotionReviewInboxService } from './promotion-review-inbox.service';
@@ -62,6 +63,7 @@ export class PromotionReviewChangesService {
 		private readonly hostResolver: PromotionReviewHostResolver,
 		private readonly mergeRequests: GitLabMergeRequestClient,
 		private readonly promotionsService: PromotionsService,
+		private readonly credentialSelection: PromotionCredentialSelectionService,
 	) {}
 
 	/** Reads the head from the host, so the summary shows the review as it is now. */
@@ -107,11 +109,19 @@ export class PromotionReviewChangesService {
 		if (warnings.length > 0) return { ...commitShas, resources: [], dependencies: [], warnings };
 
 		const projectIds = reviewProjectIds(target.review, base.side.manifest, head.side.manifest);
+		// Owned credentials list only what the viewer can read, as the Promote preview does.
+		const visibleCredentialIds = new Set(
+			(
+				await Promise.all(
+					projectIds.map(async (id) => await this.credentialSelection.findSelectableIds(user, id)),
+				)
+			).flat(),
+		);
 		const { resources, dependencies } = buildPreview({
 			operation: null,
 			projectIds,
-			base: base.side,
-			desired: head.side,
+			base: { ...base.side, visibleCredentialIds },
+			desired: { ...head.side, visibleCredentialIds },
 		});
 		return { ...commitShas, resources, dependencies, warnings };
 	}
