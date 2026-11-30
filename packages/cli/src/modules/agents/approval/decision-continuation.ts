@@ -35,6 +35,10 @@ export function getBackgroundApproval(
 			),
 	);
 	if (!batch || !('content' in batch)) return undefined;
-	if (batch.content.filter((block) => block.type === 'tool-call').length !== 1) return undefined;
+	// The provider completes its own tool calls before the agent runs this batch.
+	const [agentCall, otherAgentCall] = batch.content
+		.filter((block) => block.type === 'tool-call')
+		.filter((block) => block.providerExecuted !== true);
+	if (agentCall?.toolCallId !== call.toolCallId || otherAgentCall) return undefined;
 	return { call, executionId: continuation.data.executionId };
 }

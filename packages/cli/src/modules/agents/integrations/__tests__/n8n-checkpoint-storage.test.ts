@@ -74,7 +74,15 @@ describe('N8NCheckpointStorage', () => {
 			toolName: call.toolName,
 			input: call.input,
 		};
-		const message = { id: 'response', role: 'assistant' as const, content: [block] };
+		const providerCall = {
+			...block,
+			state: 'resolved' as const,
+			toolCallId: 'search-1',
+			toolName: 'anthropic.tool_search',
+			providerExecuted: true,
+			output: [],
+		};
+		const message = { id: 'response', role: 'assistant' as const, content: [providerCall, block] };
 		const background = {
 			...suspendedState,
 			pendingToolCalls: { 'tc-1': call },

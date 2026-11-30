@@ -44,6 +44,9 @@ export function getNodeGatingModule(nodeType: string): NodeGatingModule | undefi
 
 export const AGENT_APPROVAL_MODULE = 'approval';
 
+/** @deprecated Use `AGENT_APPROVAL_MODULE`. */
+export const HUMAN_REVIEW_MODULE = AGENT_APPROVAL_MODULE;
+
 export const HUMAN_REVIEW_NODE_TYPES = [
 	'n8n-nodes-base.agentDecisionTrigger',
 	'n8n-nodes-base.agentDecisionResponse',
