@@ -95,8 +95,9 @@ describe('ExecutionSecurityContextFactory', () => {
 		});
 	});
 
-	it('projects ExecutionSecurityContext onto Engine v2 CallerContext', async () => {
+	it('projects ExecutionSecurityContext onto a frozen Engine v2 CallerContext', async () => {
 		instanceRedactionEnforcement.get.mockResolvedValue('off');
+		ownershipService.getWorkflowProjectCached.mockResolvedValue({ id: 'proj-2' } as never);
 
 		const ctx = await factory.createForAdmission({
 			workflow: { id: 'wf-2', settings: { redactionPolicy: 'non-manual' } },
@@ -115,5 +116,50 @@ describe('ExecutionSecurityContextFactory', () => {
 			hostMode: 'integrated',
 			securityContext: ctx,
 		});
+		expect(Object.isFrozen(callerContext)).toBe(true);
+	});
+
+	it('ignores caller-supplied projectId and derives project ownership from OwnershipService', async () => {
+		instanceRedactionEnforcement.get.mockResolvedValue('off');
+		ownershipService.getWorkflowProjectCached.mockResolvedValue({ id: 'proj-owner' } as never);
+
+		const ctx = await factory.createForAdmission({
+			workflow: { id: 'wf-owned', settings: {} },
+			actor: { kind: 'user', id: 'attacker-1' },
+			authMethod: 'session',
+			projectId: 'proj-victim',
+		});
+
+		expect(ownershipService.getWorkflowProjectCached).toHaveBeenCalledWith('wf-owned');
+		expect(ctx.projectId).toBe('proj-owner');
+	});
+
+	it('rejects empty actor ids and blocks service-to-user sub-execution impersonation', async () => {
+		instanceRedactionEnforcement.get.mockResolvedValue('production');
+		ownershipService.getWorkflowProjectCached.mockResolvedValue({ id: 'proj-alpha' } as never);
+
+		await expect(
+			factory.createForAdmission({
+				workflow: { id: 'wf-1', settings: {} },
+				actor: { kind: 'user', id: '' },
+				authMethod: 'session',
+			}),
+		).rejects.toThrow(SecurityContextAdmissionError);
+
+		const parentCtx = await factory.createForAdmission({
+			workflow: { id: 'wf-parent', settings: {} },
+			actor: { kind: 'service', id: 'svc-webhook' },
+			authMethod: 'system',
+		});
+		const childCtx = await factory.createForAdmission({
+			workflow: { id: 'wf-child', settings: {} },
+			actor: { kind: 'user', id: 'victim-owner' },
+			authMethod: 'system',
+			parentContext: parentCtx,
+		});
+
+		const callerCtx = factory.toCallerContext(childCtx, 'production');
+		expect(callerCtx.userId).toBeUndefined();
+		expect(Object.isFrozen(callerCtx)).toBe(true);
 	});
 });
