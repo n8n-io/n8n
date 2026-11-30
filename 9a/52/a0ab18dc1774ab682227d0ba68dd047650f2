@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/vite/expression-runtime-stub.ts
+  s_7e564314dc76a0::t_8ab69d1f838c07 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9a52a0ab18dc1774ab682227d0ba68dd047650f2",
+  "prompts": {},
+  "sessions": {
+    "s_7e564314dc76a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7cf954dc-094f-44e6-9da7-f50f642cf55c",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
