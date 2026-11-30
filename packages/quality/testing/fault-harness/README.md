@@ -33,12 +33,10 @@ A hook wraps one method in a compiled n8n file. By default it pauses the call un
 | `where` | Conditions on the call, such as `[{ path: 'args.0.node.name', equals: 'Pause' }]`; a condition can use `truthy` instead of `equals` |
 | `detail` | Values to log with each hit, such as `{ executionId: 'args.0.executionId' }` |
 | `phase` | `before` the call (default) or `after` it resolves, when `where` and `detail` can also read `result` |
-| `values` | For a `set` hook: JSON values to write onto the `target` object, such as `{ runningStepMs: 20000 }`. Each key must already be a writable data property of the target, so write a constant on the module that defines it, not on an `index.js` that re-exports it through a getter. Otherwise the hook logs `missing` and writes nothing. The only other fields a `set` hook takes are `point`, `file`, `roles`, `lazy` and `optional` |
-| `roles`, `lazy` | Containers that must show the hook installed before the test starts (`main`, `worker` or `engine`; default `worker`); `lazy` skips that check for a file that loads only on first use |
-| `optional` | For a file that older images do not have: the install check passes when the file never loads, and still fails when it loads without the method or keys |
+| `values` | For a `set` hook: JSON values to write onto the `target` object, such as `{ runningStepMs: 20000 }`. Each key must already be a writable data property of the target, so write a constant on the module that defines it, not on an `index.js` that re-exports it through a getter. Otherwise the hook logs `missing` and writes nothing. The only other fields a `set` hook takes are `point` and `file` |
 
 Paths in `where` and `detail` start at `args`, `this`, `scope.args` or `result`. A paused call continues by itself after two minutes if the test never releases it.
 
 ## Limits
 
-Hooks depend on compiled file paths and on class and method names, so a refactor in n8n can break them. The install check names every hook that does not install. Log text can change between versions.
+Hooks depend on compiled file paths and on class and method names, so a refactor in n8n can break them. Log text can change between versions.

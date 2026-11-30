@@ -17,8 +17,7 @@
 	 * @typedef {MethodRef & {
 	 *   point: string, kind?: string, arm?: string, once?: boolean, scope?: MethodRef,
 	 *   where?: Array<{ path: string, equals?: unknown, truthy?: boolean }>,
-	 *   detail?: Record<string, string>, phase?: string, returns?: unknown, async?: boolean,
-	 *   preserve?: string[], message?: string, roles?: string[], lazy?: boolean, optional?: boolean,
+	 *   detail?: Record<string, string>, phase?: string,
 	 *   values?: Record<string, unknown>, installed?: boolean
 	 * }} Hook
 	 * @typedef {{ args: unknown[], this: unknown, scope?: any, result?: unknown }} Context

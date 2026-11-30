@@ -17,8 +17,6 @@ describe('hookSpecSchema', () => {
 			],
 			detail: { id: 'args.0.id' },
 			phase: 'after',
-			roles: ['main', 'worker'],
-			lazy: true,
 		};
 		expect(hookSpecSchema.parse(spec)).toEqual(spec);
 	});
@@ -75,15 +73,12 @@ describe('parseHookSpecs', () => {
 });
 
 describe('setHookSpecSchema', () => {
-	const set = { point: 'timers', kind: 'set', file: FILES.engineStaleness, target: '' };
+	const set = { point: 'timers', kind: 'set', file: FILES.jobProcessor, target: '' };
 
 	it('accepts a full spec', () => {
 		const spec = {
 			...set,
 			values: { a: 1, b: { c: true } },
-			roles: ['engine'],
-			lazy: false,
-			optional: true,
 		};
 		expect(setHookSpecSchema.parse(spec)).toEqual(spec);
 	});
@@ -98,7 +93,7 @@ describe('parseHookSpecs with set hooks', () => {
 	const set = {
 		point: 'timers',
 		kind: 'set',
-		file: FILES.engineStaleness,
+		file: FILES.jobProcessor,
 		target: '',
 		values: { a: 1 },
 	};
