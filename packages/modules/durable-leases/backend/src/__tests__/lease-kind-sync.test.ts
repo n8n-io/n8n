@@ -401,6 +401,29 @@ describe('LeaseKindSync', () => {
 			expect(runsWith('z')).toBeGreaterThan(zRuns);
 		});
 
+		it('does not double the delay when another round marks a key the retry run deleted', async () => {
+			stored = new Set(['x']);
+			stuck = new Set(['x']);
+			await sync.syncKeys(['x']);
+
+			let openGate!: () => void;
+			const gate = new Promise<void>((resolve) => (openGate = resolve));
+			source.listDesired.mockImplementationOnce(async () => {
+				await gate;
+				return [];
+			});
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(runsWith('x')).toBe(2);
+
+			await sync.syncKeys(['x']);
+			stuck.delete('x');
+			openGate();
+			await vi.advanceTimersByTimeAsync(0);
+			stuck.add('x');
+
+			await expectRetryAfter('x', 1000);
+		});
+
 		it('arms nothing when no key is marked or skipped', async () => {
 			stored = new Set(['x']);
 
