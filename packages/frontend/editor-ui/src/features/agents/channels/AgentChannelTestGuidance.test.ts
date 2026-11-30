@@ -88,6 +88,14 @@ describe('AgentChannelTestGuidance', () => {
 		'https://[::1]/',
 		'https://[fd12:3456::1]/',
 		'https://[fe80::1]/',
+		'https://n8n/',
+		'https://nas.internal/',
+		'https://router.home.arpa/',
+		'https://100.64.0.1/',
+		'https://100.127.255.1/',
+		'https://0.0.0.0/',
+		'https://localhost./',
+		'https://n8n.local./',
 	])('warns that %s is not reachable for webhook-based channels', (url) => {
 		rootStore.urlBaseWebhook = url;
 		const wrapper = render();
@@ -103,6 +111,25 @@ describe('AgentChannelTestGuidance', () => {
 			rootStore.urlBaseWebhook = 'http://localhost:5678/';
 
 			expect(find(render({ integrationType: type }), 'unreachable').exists()).toBe(false);
+		},
+	);
+
+	it.each(['https://192.168.1.20/', 'https://n8n/'])(
+		'warns for Telegram when the backend would use webhooks for %s',
+		(url) => {
+			rootStore.urlBaseWebhook = url;
+			const wrapper = render({ integrationType: 'telegram', integrationLabel: 'Telegram' });
+
+			expect(find(wrapper, 'unreachable').exists()).toBe(true);
+		},
+	);
+
+	it.each(['http://192.168.1.20/', 'https://localhost:5678/', 'https://n8n.example.com/'])(
+		'does not warn for Telegram on %s, where it polls or can reach n8n',
+		(url) => {
+			rootStore.urlBaseWebhook = url;
+
+			expect(find(render({ integrationType: 'telegram' }), 'unreachable').exists()).toBe(false);
 		},
 	);
 
@@ -128,6 +155,9 @@ describe('AgentChannelTestGuidance', () => {
 		'https://192.169.1.1/',
 		'https://8.8.8.8/',
 		'https://[2001:db8::1]/',
+		'https://100.63.255.1/',
+		'https://100.128.0.1/',
+		'https://n8n.example.com./',
 	])('does not warn for the public HTTPS URL %s', (url) => {
 		rootStore.urlBaseWebhook = url;
 

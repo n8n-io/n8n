@@ -35,6 +35,8 @@ const STEP_KEYS: Record<string, BaseTextKey> = {
  */
 const INBOUND_WEBHOOK_TYPES = ['slack', 'teams', 'whatsapp', 'linear'];
 
+const TELEGRAM_TYPE = 'telegram';
+
 /** Discord delivers approval-button clicks over HTTP, so those need a public URL. */
 const DISCORD_TYPE = 'discord';
 
@@ -51,9 +53,21 @@ function isPublicUrl(url: string) {
 	}
 }
 
-/** Loopback, link-local, private-range and local-name hosts. `URL` normalises IP forms. */
-function isPrivateHost(hostname: string) {
-	if (hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local')) {
+/**
+ * Loopback, link-local, private-range and local-name hosts. `URL` normalises IP
+ * forms.
+ *
+ * This only decides whether to show a hint. It is not a security boundary, so it
+ * does not need to catch every unreachable address.
+ */
+function isPrivateHost(rawHostname: string) {
+	// A trailing dot makes a name fully qualified, but it is the same host.
+	const hostname = rawHostname.replace(/\.$/, '');
+
+	if (
+		hostname === 'localhost' ||
+		['.localhost', '.local', '.internal', '.home.arpa'].some((suffix) => hostname.endsWith(suffix))
+	) {
 		return true;
 	}
 
@@ -61,13 +75,18 @@ function isPrivateHost(hostname: string) {
 	if (ipv4) {
 		const [first, second] = [Number(ipv4[1]), Number(ipv4[2])];
 		return (
+			first === 0 ||
 			first === 127 ||
 			first === 10 ||
+			(first === 100 && second >= 64 && second <= 127) ||
 			(first === 172 && second >= 16 && second <= 31) ||
 			(first === 192 && second === 168) ||
 			(first === 169 && second === 254)
 		);
 	}
+
+	// A name with no dot is a local or intranet host name.
+	if (!hostname.startsWith('[') && !hostname.includes('.')) return true;
 
 	if (hostname.startsWith('[')) {
 		const firstGroup = hostname.slice(1).split(':')[0];
@@ -106,8 +125,19 @@ const publicationNotice = computed(() => {
 
 const hasPublicUrl = computed(() => isPublicUrl(webhookBaseUrl.value));
 
+/**
+ * Telegram polls unless the backend sees an `https://` URL without `localhost`.
+ * It only breaks when the backend picks webhooks for a URL that Telegram can't reach.
+ */
+const telegramUsesWebhook = computed(
+	() => webhookBaseUrl.value.startsWith('https://') && !webhookBaseUrl.value.includes('localhost'),
+);
+
 const unreachable = computed(
-	() => INBOUND_WEBHOOK_TYPES.includes(props.integrationType) && !hasPublicUrl.value,
+	() =>
+		!hasPublicUrl.value &&
+		(INBOUND_WEBHOOK_TYPES.includes(props.integrationType) ||
+			(props.integrationType === TELEGRAM_TYPE && telegramUsesWebhook.value)),
 );
 
 const discordButtonsUnreachable = computed(
