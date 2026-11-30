@@ -609,7 +609,11 @@ describe('LeaseKindSync', () => {
 			}
 		});
 
-		it('waits between 100 and 300 ms between rounds', async () => {
+		it.each([
+			[0, 100],
+			[1, 300],
+		])('with random %s waits %s ms between rounds', async (random, pause) => {
+			vi.spyOn(Math, 'random').mockReturnValue(random);
 			source.pageDesired
 				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
 				.mockResolvedValueOnce({ specs: [spec('b')], nextCursor: undefined });
@@ -618,10 +622,10 @@ describe('LeaseKindSync', () => {
 			await vi.advanceTimersByTimeAsync(0);
 			expect(kinds.takeSyncLock).toHaveBeenCalledTimes(1);
 
-			await vi.advanceTimersByTimeAsync(99);
+			await vi.advanceTimersByTimeAsync(pause - 1);
 			expect(kinds.takeSyncLock).toHaveBeenCalledTimes(1);
 
-			await vi.advanceTimersByTimeAsync(201);
+			await vi.advanceTimersByTimeAsync(1);
 			expect(kinds.takeSyncLock).toHaveBeenCalledTimes(2);
 
 			await vi.advanceTimersByTimeAsync(1000);
