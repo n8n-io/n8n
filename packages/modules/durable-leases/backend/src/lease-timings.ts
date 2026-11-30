@@ -41,6 +41,7 @@ export interface ClaimSettings {
 	claimPollJitterRatio: number;
 	renewSeconds: number;
 	renewJitterRatio: number;
+	marginSeconds: number;
 	backoffBaseSeconds: number;
 	backoffMaxSeconds: number;
 	handoverSeconds: number;
@@ -52,6 +53,7 @@ export function assertClaimSettings(settings: ClaimSettings): void {
 		claimPollJitterRatio,
 		renewSeconds,
 		renewJitterRatio,
+		marginSeconds,
 		backoffBaseSeconds,
 		backoffMaxSeconds,
 		handoverSeconds,
@@ -70,9 +72,10 @@ export function assertClaimSettings(settings: ClaimSettings): void {
 			`N8N_LEASES_BACKOFF_BASE_SECONDS must be at most N8N_LEASES_BACKOFF_MAX_SECONDS (${backoffMaxSeconds}), got ${backoffBaseSeconds}`,
 		);
 	}
-	if (handoverSeconds <= renewSeconds) {
+	const minHandoverSeconds = 2 * renewSeconds + marginSeconds;
+	if (handoverSeconds < minHandoverSeconds) {
 		throw new UserError(
-			`N8N_LEASES_HANDOVER_SECONDS must be more than N8N_LEASES_RENEW_SECONDS (${renewSeconds}), got ${handoverSeconds}`,
+			`N8N_LEASES_HANDOVER_SECONDS must be at least ${minHandoverSeconds} seconds, which is twice N8N_LEASES_RENEW_SECONDS (${renewSeconds}) plus N8N_LEASES_MARGIN_SECONDS (${marginSeconds}), got ${handoverSeconds}`,
 		);
 	}
 }
