@@ -1,0 +1,157 @@
+import type { Logger } from '@n8n/backend-common';
+import type { LeasesConfig } from '@n8n/config';
+import type {
+	ClaimableFilter,
+	ClaimableLease,
+	LeaseKindRepository,
+	LeaseRepository,
+	LeaseSessionRepository,
+	TransactionRunner,
+} from '@n8n/db';
+import type { Lease } from '@n8n/leases';
+
+import { backoffSeconds } from './claim-backoff';
+import type { LeaseTransaction } from './durable-lease.service';
+import { HeldLease } from './held-lease';
+import type { LeaseSessionListener, SessionClock } from './lease-session-manager';
+import { track } from './promises';
+
+export interface LeaseClaimerDeps {
+	kind: string;
+	maxFailedStarts: number | null;
+	config: Pick<
+		LeasesConfig,
+		'claimPollMs' | 'claimBatch' | 'backoffBaseSeconds' | 'backoffMaxSeconds' | 'renewSeconds'
+	>;
+	leases: LeaseRepository;
+	kinds: LeaseKindRepository;
+	sessions: LeaseSessionRepository;
+	txRunner: TransactionRunner;
+	session: { readonly currentSessionId: string | undefined };
+	clock: SessionClock;
+	hold: (lease: Lease<LeaseTransaction>) => Promise<void>;
+	logger: Logger;
+}
+
+const CLAIM_POLL_JITTER = 0.2;
+
+export class LeaseClaimer implements LeaseSessionListener {
+	private readonly heldLeasesByKey = new Map<string, HeldLease>();
+
+	private readonly holdersInFlight = new Set<Promise<void>>();
+
+	private polling = false;
+
+	private stopped = false;
+
+	private pollTimer: NodeJS.Timeout | undefined;
+
+	constructor(private readonly deps: LeaseClaimerDeps) {}
+
+	onSessionStarted(_sessionId: string): void {
+		if (this.stopped || this.polling) return;
+		this.polling = true;
+		this.schedulePoll();
+	}
+
+	async stop(): Promise<void> {
+		this.stopped = true;
+		clearTimeout(this.pollTimer);
+		this.pollTimer = undefined;
+		for (const lease of this.heldLeasesByKey.values()) lease.abort('shutdown');
+		await Promise.all(this.holdersInFlight);
+	}
+
+	private schedulePoll(): void {
+		if (this.stopped) return;
+		const jitter = 1 + (Math.random() * 2 - 1) * CLAIM_POLL_JITTER;
+		this.pollTimer = setTimeout(() => {
+			this.pollTimer = undefined;
+			void this.pollLoop().finally(() => this.schedulePoll());
+		}, this.deps.config.claimPollMs * jitter);
+	}
+
+	private async pollLoop(): Promise<void> {
+		try {
+			let batchFull = true;
+			while (batchFull && !this.stopped) batchFull = await this.claimRound();
+		} catch (error) {
+			this.deps.logger.warn('Lease claim round failed', { kind: this.deps.kind, error });
+		}
+	}
+
+	private async claimRound(): Promise<boolean> {
+		const { kind, config, leases, kinds, sessions, txRunner, session } = this.deps;
+		const sessionId = session.currentSessionId;
+		if (sessionId === undefined) return false;
+
+		const filter = this.claimableFilter(sessionId);
+		if (!(await leases.existsClaimable(filter, {}))) return false;
+
+		const claimed = await txRunner.run({}, async (ctx) => {
+			const counter = await kinds.lockForClaim(kind, ctx);
+			if (counter === undefined) return [];
+			if (!(await sessions.isLive(sessionId, ctx))) return [];
+			const rows = await leases.lockClaimable(filter, config.claimBatch, ctx);
+			if (rows.length === 0) return [];
+			await kinds.reserveTokens(kind, rows.length, ctx);
+			const assignments = rows.map((row, i) => {
+				const failedStartAttempts = row.failedStartAttempts + 1;
+				return {
+					key: row.key,
+					fencingToken: counter + i + 1,
+					failedStartAttempts,
+					backoffSeconds: backoffSeconds(
+						failedStartAttempts,
+						config.backoffBaseSeconds,
+						config.backoffMaxSeconds,
+					),
+				};
+			});
+			await leases.assign(kind, sessionId, assignments, ctx);
+			return rows.map((row, i) => ({ row, fencingToken: assignments[i].fencingToken }));
+		});
+
+		if (this.stopped || session.currentSessionId !== sessionId) return false;
+		for (const { row, fencingToken } of claimed) this.startHolder(row, fencingToken, sessionId);
+		return claimed.length === config.claimBatch;
+	}
+
+	private claimableFilter(sessionId: string): ClaimableFilter {
+		return {
+			leaseKind: this.deps.kind,
+			ownSessionId: sessionId,
+			maxFailedStarts: this.deps.maxFailedStarts,
+			keysWithUnfinishedHolders: [],
+		};
+	}
+
+	private startHolder(row: ClaimableLease, fencingToken: number, leaseSessionId: string): void {
+		const lease = new HeldLease({
+			kind: this.deps.kind,
+			key: row.key,
+			data: row.data,
+			fencingToken,
+			leaseSessionId,
+			createdAtMs: this.deps.clock.monotonicMs(),
+			leases: this.deps.leases,
+		});
+		this.heldLeasesByKey.set(lease.key, lease);
+		track(this.holdersInFlight, this.runHolder(lease));
+	}
+
+	private async runHolder(lease: HeldLease): Promise<void> {
+		const { kind, hold, leases, logger } = this.deps;
+		try {
+			await hold(lease);
+		} catch (error) {
+			logger.debug('Lease holder failed', { kind, key: lease.key, error });
+		}
+		try {
+			await leases.release(lease.fence, {});
+		} catch (error) {
+			logger.warn('Failed to release lease', { kind, key: lease.key, error });
+		}
+		if (this.heldLeasesByKey.get(lease.key) === lease) this.heldLeasesByKey.delete(lease.key);
+	}
+}
