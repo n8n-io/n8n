@@ -509,10 +509,8 @@ export class WorkflowRunner {
 		}
 
 		// Records how the run started while its execution is created, for the run's telemetry.
-		const origin = getExecutionOrigin(data);
-		if (origin) {
-			data.telemetryMetadata = { ...data.telemetryMetadata, origin };
-		}
+		// Always set, so a reused `data` object cannot keep the caller of an earlier run.
+		data.telemetryMetadata = { ...data.telemetryMetadata, origin: getExecutionOrigin(data) };
 
 		const establishContextError = await this.establishContextForPersistence(data);
 

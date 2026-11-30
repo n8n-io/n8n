@@ -19,13 +19,20 @@ export function getExecutionOrigin(
 }
 
 function getCaller(data: IWorkflowExecutionDataProcess): WorkflowExecutionCaller | undefined {
-	// The public API endpoints that start runs set it.
-	const origin = data.telemetryMetadata?.origin;
-	if (typeof origin === 'object' && origin.caller) return origin.caller;
+	// Only the public API endpoints that start runs set it. The run data gives every other caller.
+	if (data.telemetryMetadata?.origin?.caller === 'public_api') {
+		return 'public_api';
+	}
 	// A retry copies the run data of the original execution, but its caller starts it.
-	if (data.executionMode === 'retry') return undefined;
-	if (data.executionData?.parentAgentRun) return 'agent';
-	if (data.executionData?.parentExecution) return 'workflow';
+	if (data.executionMode === 'retry') {
+		return undefined;
+	}
+	if (data.executionData?.parentAgentRun) {
+		return 'agent';
+	}
+	if (data.executionData?.parentExecution) {
+		return 'workflow';
+	}
 	// The same source that labels the run's `execution_source`. A worker or a resumed run only has
 	// the copy saved with the execution.
 	if ((data.source ?? data.executionData?.manualData?.source) === 'instance_ai') {
