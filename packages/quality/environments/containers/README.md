@@ -202,6 +202,16 @@ import { test } from 'n8n-playwright/containers';
 test.use({ capability: { pathPrefix: '/n8n/' } });
 ```
 
+### Private-CA TLS and Redis ACL
+
+All TLS and Redis ACL options are off by default.
+
+- `createPrivateCa()` and `createUntrustedCa()` generate ephemeral root CAs and leaf certificates with container hostname SANs. Call `cleanup()` when you create a CA directly.
+- `postgresTls`: Pass `true` or `{ ca, subjectAltNames, requireTls }` to run PostgreSQL with `ssl=on` and `DB_POSTGRESDB_SSL_*` pointing at the private CA. Incompatible with `postgres: false`. When `requireTls` is `true` (default), it also installs a `pg_hba.conf` that requires `hostssl` (rejecting plaintext TCP) and is incompatible with `postgresExporter` and with `engine: 'in-process'` unless you provide `env.N8N_ENGINE_DATABASE_URL`. Set `requireTls: false` to allow plaintext TCP alongside TLS.
+- `redisTls`: Pass `true` or `{ ca, subjectAltNames, port }` to run standalone Redis on TLS only (`--port 0 --tls-port 6380`) with `QUEUE_BULL_REDIS_TLS=true` and `NODE_EXTRA_CA_CERTS`. Incompatible with `redisCluster`, `keycloak` (both set `NODE_EXTRA_CA_CERTS`), and `external: true`. On single-main non-queue stacks without `engine: 'container'`, this configures only the Redis cache; enable queue mode (`workers >= 1`, `mains > 1`, or `webhooks > 0`) to exercise Bull queue connections.
+- `redisAcl`: Pass `true` or `{ username, password }` to disable the `default` Redis user and configure `QUEUE_BULL_REDIS_USERNAME` and `QUEUE_BULL_REDIS_PASSWORD`. Incompatible with `redisCluster`. On single-main non-queue stacks without `engine: 'container'`, this configures only the Redis cache; enable queue mode to exercise Bull queue connections.
+- When the stack generates an ephemeral CA (`postgresTls: true` or `redisTls: true`), `stack.stop()` removes the temporary certificate directory automatically.
+
 ## Architecture
 
 ```
@@ -435,8 +445,8 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 
 | Service | Helper | Description |
 |---------|--------|-------------|
-| `postgres` | - | PostgreSQL database (version from `postgres-versions.json`) |
-| `redis` | - | Redis for queue mode |
+| `postgres` | ✓ | PostgreSQL database (version from `postgres-versions.json`, opt-in `postgresTls`) |
+| `redis` | ✓ | Redis for queue mode (opt-in `redisTls` and `redisAcl`) |
 | `redisCluster` | ✓ | 3-node Redis Cluster for queue mode (`QUEUE_BULL_REDIS_CLUSTER_NODES`) |
 | `mailpit` | ✓ | Email testing (SMTP + UI) |
 | `gitea` | ✓ | Git server for source control |
