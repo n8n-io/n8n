@@ -243,6 +243,7 @@ export class LeaseRepository {
 		return rows.map((row) => ({ key: row.key, fencingToken: row.fencingToken }));
 	}
 
+	/** Returns the stored data hash of each key that has a lease row. */
 	async findDigests(
 		leaseKind: string,
 		keys: readonly string[],
@@ -264,6 +265,7 @@ export class LeaseRepository {
 		return digests;
 	}
 
+	/** Inserts the leases and skips keys that already have a row. */
 	async insertNew(
 		leaseKind: string,
 		leases: readonly DesiredLease[],
@@ -277,6 +279,7 @@ export class LeaseRepository {
 				.into(Lease)
 				.values(
 					leases.slice(start, start + INSERT_CHUNK_SIZE).map(
+						// TypeORM's insert type rejects Record<string, unknown> for the JSON column.
 						(lease) =>
 							({
 								leaseKind,
@@ -291,12 +294,15 @@ export class LeaseRepository {
 		}
 	}
 
+	/** Replaces the data of existing leases, resets their start backoff and marks held ones revoked. */
 	async replaceData(
 		leaseKind: string,
 		leases: readonly DesiredLease[],
 		ctx: OperationContext,
 	): Promise<void> {
 		const manager = this.table.managerFor(ctx);
+		// No key column is set, so Postgres takes a no-key lock and does not wait on a holder's FOR KEY SHARE fence.
+		// A held row keeps its first revoke time, so a second change does not push the hand-over deadline back.
 		if (this.isPostgres) {
 			for (let start = 0; start < leases.length; start += REPLACE_CHUNK_SIZE) {
 				const parameters: string[] = [leaseKind];

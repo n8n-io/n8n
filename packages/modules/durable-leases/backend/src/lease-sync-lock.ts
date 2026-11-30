@@ -38,6 +38,7 @@ export class LeaseSyncLock {
 		}
 	}
 
+	/** Sleeps for the given time, or until the signal aborts and then throws. */
 	private async sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
 		this.throwIfAborted(signal);
 		await new Promise<void>((resolve) => {

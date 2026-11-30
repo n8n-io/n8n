@@ -12,6 +12,7 @@ function canonical(value: unknown): unknown {
 	return value;
 }
 
+/** Hashes the data in its stored JSON form, with object keys sorted. */
 export function leaseDataHash(data: Record<string, unknown>): string {
 	return createHash('sha256')
 		.update(JSON.stringify(canonical(JSON.parse(JSON.stringify(data)))))
