@@ -1,13 +1,17 @@
+import type { ProviderOptions } from '@ai-sdk/provider-utils';
+
 import type { ProviderId } from './provider-credentials';
 import type {
 	AnthropicThinkingConfig,
 	GoogleThinkingConfig,
 	JSONObject,
+	ModelConfig,
 	OpenAIReasoningEffort,
 	OpenAIThinkingConfig,
 	ThinkingConfig,
 	XaiThinkingConfig,
 } from '../../types';
+import { getCatalogModelId } from '../../utils/model';
 
 export interface ProviderQuirks {
 	/**
@@ -85,7 +89,8 @@ function anthropicThinkingToProviderOptions(
 }
 
 /** Anthropic model families that take the adaptive thinking API. */
-const ANTHROPIC_ADAPTIVE_THINKING = /claude-(?:opus-(?:5|4-6|4-7|4-8)|sonnet-(?:5|4-6)|fable-5)/;
+const ANTHROPIC_ADAPTIVE_THINKING =
+	/claude-(?:opus-(?:5|4-6|4-7|4-8)|sonnet-(?:5|4-6)|haiku-5|fable-5)/;
 /** Anthropic model families that predate it and still take a fixed token budget. */
 const ANTHROPIC_BUDGET_THINKING = /claude-(?:sonnet-4-|opus-4-|haiku-4-5|3|instant|v?2)/;
 
@@ -95,10 +100,42 @@ const ANTHROPIC_BUDGET_THINKING = /claude-(?:sonnet-4-|opus-4-|haiku-4-5|3|insta
  * treating an unrecognised `claude-` model as adaptive, so we never send a
  * thinking shape the provider it built the request for would reject.
  */
-function anthropicUsesAdaptiveThinking(modelId: string): boolean {
+export function anthropicUsesAdaptiveThinking(modelId: string): boolean {
 	if (ANTHROPIC_ADAPTIVE_THINKING.test(modelId)) return true;
 	if (ANTHROPIC_BUDGET_THINKING.test(modelId)) return false;
 	return modelId.includes('claude-');
+}
+
+/**
+ * Resolve provider options for internal background calls (memory observation,
+ * reflection, consolidation, and title generation).
+ *
+ * Anthropic adaptive-thinking models (such as Claude Haiku 5.5) default to
+ * `high` effort when no thinking config is sent, which stalls background calls
+ * and triggers gateway timeouts. Cap adaptive models to `low` effort with
+ * omitted display, and leave budget-thinking models (which default to off)
+ * untouched.
+ */
+export function resolveBackgroundCallProviderOptions(
+	model: ModelConfig,
+): ProviderOptions | undefined {
+	const catalogModelId = getCatalogModelId(model);
+	const slashIndex = catalogModelId.indexOf('/');
+	if (slashIndex === -1) return undefined;
+	const provider = catalogModelId.slice(0, slashIndex);
+	const rawModelId = catalogModelId.slice(slashIndex + 1);
+	if (
+		(provider === 'anthropic' || provider === 'google-vertex-anthropic') &&
+		anthropicUsesAdaptiveThinking(rawModelId)
+	) {
+		return {
+			anthropic: {
+				thinking: { type: 'adaptive', display: 'omitted' },
+				effort: 'low',
+			},
+		};
+	}
+	return undefined;
 }
 
 /** Map effort to top-level `reasoningEffort` (OpenAI-compatible chat). */

@@ -50,6 +50,14 @@ vi.mock('ai', async () => {
 			const result = await mockGenerateText(call);
 			return { ...result, finalStep: { providerMetadata: result.providerMetadata } };
 		},
+		streamText: (call: GenerateTextCall) => {
+			const resultPromise = mockGenerateText(call);
+			return {
+				text: resultPromise.then((result) => result.text),
+				usage: resultPromise.then((result) => result.usage),
+				providerMetadata: resultPromise.then((result) => result.providerMetadata),
+			};
+		},
 	};
 });
 
@@ -217,6 +225,30 @@ describe('observation-log observer defaults', () => {
 
 		expect(observeSettled).toBe(true);
 		expect(onUsage).toHaveBeenCalledTimes(1);
+	});
+
+	it('caps Anthropic adaptive thinking to low effort for observer calls', async () => {
+		mockGenerateText.mockResolvedValue({ text: 'NO_OBSERVATIONS' });
+		const baseInput = {
+			observationScopeId: 'thread-1',
+			now: new Date('2026-05-12T14:30:00.000Z'),
+			deltaMessages: [],
+			transcript: '',
+			transcriptTokenCount: 0,
+			observationLogTail: [],
+			renderedObservationLogTail: null,
+		};
+
+		await createObservationLogObserveFn('anthropic/claude-haiku-5-5')(baseInput);
+		await createObservationLogObserveFn('openai/gpt-4o-mini')(baseInput);
+
+		expect(mockGenerateText.mock.calls[0][0].providerOptions).toEqual({
+			anthropic: {
+				thinking: { type: 'adaptive', display: 'omitted' },
+				effort: 'low',
+			},
+		});
+		expect(mockGenerateText.mock.calls[1][0].providerOptions).toBeUndefined();
 	});
 });
 

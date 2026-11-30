@@ -12,6 +12,7 @@ type GenerateTextCall = {
 			parse(value: unknown): unknown;
 		};
 	};
+	providerOptions?: Record<string, unknown>;
 };
 
 type OutputObjectOptions = {
@@ -135,5 +136,36 @@ describe('episodic memory defaults', () => {
 		expect(counter.incrementTokenCount).toHaveBeenCalledWith(13);
 		expect(counter.incrementMessageCount).not.toHaveBeenCalled();
 		expect(counter.incrementToolCallCount).not.toHaveBeenCalled();
+	});
+
+	it('caps Anthropic adaptive thinking to low effort for consolidation calls', async () => {
+		const consolidation = {
+			facts: [
+				{
+					candidateId: 'candidate-1',
+					relations: [{ entryId: 'entry-1', reason: 'Same renewal date.', relation: 'update' }],
+					mergedContent: 'Acme renewal is on 15 March.',
+				},
+			],
+		};
+		mockGenerateText.mockImplementationOnce(async ({ output }) => ({
+			output: output.schema.parse(consolidation),
+			finalStep: { providerMetadata: undefined },
+		}));
+
+		const haikuModel = {
+			provider: 'anthropic.messages',
+			modelId: 'claude-haiku-5-5',
+			doGenerate: vi.fn(),
+		} as unknown as ModelConfig;
+
+		await createEpisodicMemoryConsolidateFn(haikuModel)(consolidatorInput);
+
+		expect(mockGenerateText.mock.calls[0][0].providerOptions).toEqual({
+			anthropic: {
+				thinking: { type: 'adaptive', display: 'omitted' },
+				effort: 'low',
+			},
+		});
 	});
 });

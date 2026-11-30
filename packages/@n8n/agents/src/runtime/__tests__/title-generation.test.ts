@@ -11,6 +11,7 @@ type GenerateTextCall = {
 	instructions?: string;
 	messages: Array<{ role: string; content: string }>;
 	telemetry?: Record<string, unknown>;
+	providerOptions?: Record<string, unknown>;
 };
 
 type GenerateTextResult = { text: string; usage?: { totalTokens?: number } };
@@ -228,6 +229,23 @@ Here's the conversation:
 <conversation>
 Build a daily Berlin rain alert workflow
 </conversation>`,
+		});
+	});
+
+	it('caps Anthropic adaptive thinking to low effort for title generation', async () => {
+		mockGenerateText.mockResolvedValue({ text: '{"title":"Berlin rain alert","emoji":"rain"}' });
+		const haikuModel = {
+			provider: 'anthropic.messages',
+			modelId: 'claude-haiku-5-5',
+		} as unknown as LanguageModel;
+
+		await generateTitleAndEmojiFromMessage(haikuModel, 'Build a daily Berlin rain alert workflow');
+
+		expect(mockGenerateText.mock.calls[0][0].providerOptions).toEqual({
+			anthropic: {
+				thinking: { type: 'adaptive', display: 'omitted' },
+				effort: 'low',
+			},
 		});
 	});
 });

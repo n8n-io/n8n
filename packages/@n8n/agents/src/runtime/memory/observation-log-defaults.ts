@@ -14,6 +14,7 @@ import { getCatalogModelId } from '../../utils/model';
 import { incrementTokenCountFromUsage } from '../loop/execution-counter';
 import { loadAi } from '../model/lazy-ai';
 import { createModel } from '../model/model-factory';
+import { resolveBackgroundCallProviderOptions } from '../model/provider-quirks';
 import { toTokenUsage } from '../streaming/stream';
 import { buildFunctionIdHeaders } from '../telemetry/function-id';
 import { buildAiSdkTelemetry } from '../telemetry/telemetry-options';
@@ -207,17 +208,25 @@ export function createObservationLogObserveFn(
 	options: CreateObservationLogObserveFnOptions = {},
 ): ObservationLogObserveFn {
 	return async (input) => {
-		const { text, usage, finalStep } = await loadAi().generateText({
+		const providerOptions = resolveBackgroundCallProviderOptions(model);
+		// Stream so SSE chunks keep the HTTP connection active during long compactions.
+		const stream = loadAi().streamText({
 			model: createModel(model, input.modelFetch, input.telemetry),
 			instructions: options.observerPrompt ?? DEFAULT_OBSERVATION_LOG_OBSERVER_PROMPT,
 			prompt: buildObservationLogObserverPrompt(input),
 			maxRetries: options.maxRetries ?? DEFAULT_OBSERVATION_LOG_OBSERVER_MAX_RETRIES,
+			...(providerOptions ? { providerOptions } : {}),
 			...buildFunctionIdHeaders(input.functionId, 'memory-observer'),
 			...buildAiSdkTelemetry(input.telemetry, { functionSuffix: 'memory-observer' }),
 		});
+		const [text, usage, providerMetadata] = await Promise.all([
+			stream.text,
+			stream.usage,
+			stream.providerMetadata,
+		]);
 		incrementTokenCountFromUsage(input.executionCounter, usage);
 
-		const tokenUsage = toTokenUsage(usage, finalStep.providerMetadata);
+		const tokenUsage = toTokenUsage(usage, providerMetadata);
 		// The host prices side calls by this id, so report the model a deployment serves.
 		const modelId = getCatalogModelId(model);
 		if (options.onUsage && tokenUsage) {
@@ -384,16 +393,24 @@ export function createObservationLogReflectFn(
 				parentId: entry.parentId ? (referenceById.get(entry.parentId) ?? null) : null,
 			})),
 		);
-		const { text, usage, finalStep } = await loadAi().generateText({
+		const providerOptions = resolveBackgroundCallProviderOptions(model);
+		// Stream so SSE chunks keep the HTTP connection active during long compactions.
+		const stream = loadAi().streamText({
 			model: createModel(model, input.modelFetch, input.telemetry),
 			instructions: options.reflectorPrompt ?? DEFAULT_OBSERVATION_LOG_REFLECTOR_PROMPT,
 			prompt: buildObservationLogReflectorPrompt({ ...input, renderedObservationLog }),
+			...(providerOptions ? { providerOptions } : {}),
 			...buildFunctionIdHeaders(input.functionId, 'memory-reflector'),
 			...buildAiSdkTelemetry(input.telemetry, { functionSuffix: 'memory-reflector' }),
 		});
+		const [text, usage, providerMetadata] = await Promise.all([
+			stream.text,
+			stream.usage,
+			stream.providerMetadata,
+		]);
 		incrementTokenCountFromUsage(input.executionCounter, usage);
 
-		const tokenUsage = toTokenUsage(usage, finalStep.providerMetadata);
+		const tokenUsage = toTokenUsage(usage, providerMetadata);
 		// The host prices side calls by this id, so report the model a deployment serves.
 		const modelId = getCatalogModelId(model);
 		if (options.onUsage && tokenUsage) {

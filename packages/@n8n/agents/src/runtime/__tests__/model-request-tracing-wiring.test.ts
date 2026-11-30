@@ -32,6 +32,14 @@ vi.mock('ai', async () => {
 			const result = await mockGenerateText(call);
 			return { ...result, finalStep: { providerMetadata: undefined } };
 		},
+		streamText: (call: Record<string, unknown>) => {
+			const resultPromise = mockGenerateText(call);
+			return {
+				text: resultPromise.then((result) => result.text),
+				usage: resultPromise.then((result) => result.usage),
+				providerMetadata: Promise.resolve(undefined),
+			};
+		},
 	};
 });
 

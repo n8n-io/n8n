@@ -4,6 +4,7 @@ import {
 	HIGH_REASONING_DEFAULT_MAX_OUTPUT_TOKENS,
 	applyToolProviderOptionDefaults,
 	getProviderQuirks,
+	resolveBackgroundCallProviderOptions,
 	resolveDefaultMaxOutputTokens,
 } from '../model/provider-quirks';
 
@@ -292,5 +293,33 @@ describe('resolveDefaultMaxOutputTokens', () => {
 		expect(resolveDefaultMaxOutputTokens('custom/deepseek-ai/DeepSeek-V4-Pro')).toBeUndefined();
 		expect(resolveDefaultMaxOutputTokens('anthropic/claude-sonnet-4-5')).toBeUndefined();
 		expect(resolveDefaultMaxOutputTokens('openrouter/minimax/minimax-m3')).toBeUndefined();
+	});
+});
+
+describe('resolveBackgroundCallProviderOptions', () => {
+	it.each([
+		'anthropic/claude-haiku-5-5',
+		'anthropic/claude-sonnet-5-5',
+		'anthropic/claude-opus-5-5',
+		'google-vertex-anthropic/claude-haiku-5-5',
+		{ id: 'anthropic/claude-haiku-5-5' },
+		{ id: 'custom/my-deployment', catalogModelId: 'anthropic/claude-haiku-5-5' },
+		{ provider: 'anthropic.messages', modelId: 'claude-haiku-5-5' },
+	] as const)('caps Anthropic adaptive thinking to low effort for %o', (model) => {
+		expect(resolveBackgroundCallProviderOptions(model as never)).toEqual({
+			anthropic: {
+				thinking: { type: 'adaptive', display: 'omitted' },
+				effort: 'low',
+			},
+		});
+	});
+
+	it.each([
+		'anthropic/claude-haiku-4-5-20251001',
+		'anthropic/claude-sonnet-4-5',
+		'openai/gpt-4o-mini',
+		'google/gemini-2.5-flash',
+	] as const)('leaves budget-thinking and non-Anthropic models unset: %s', (model) => {
+		expect(resolveBackgroundCallProviderOptions(model)).toBeUndefined();
 	});
 });
