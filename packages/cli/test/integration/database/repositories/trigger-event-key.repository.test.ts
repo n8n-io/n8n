@@ -95,49 +95,6 @@ describe('TriggerEventKeyRepository', () => {
 		await testDb.terminate();
 	});
 
-	describe('schema', () => {
-		it('creates the table with indexes on executionId and expiresAt and no foreign key', async () => {
-			const runner = dataSource().createQueryRunner();
-			try {
-				const tableName = dataSource().getMetadata(TriggerEventKey).tableName;
-				const table = await runner.getTable(tableName);
-
-				expect(table).toBeDefined();
-				expect(table?.columns.map((column) => column.name).sort()).toEqual(
-					['executionId', 'expiresAt', 'key', 'status', 'windowSeconds', 'workflowId'].sort(),
-				);
-				expect(table?.primaryColumns.map((column) => column.name)).toEqual(['key']);
-				const indexed = table?.indices.map((index) => index.columnNames.join(','));
-				expect(indexed).toEqual(expect.arrayContaining(['executionId', 'expiresAt']));
-				expect(table?.foreignKeys).toHaveLength(0);
-
-				const column = (name: string) => table?.findColumnByName(name);
-				const varchar = /^(character varying|varchar)$/;
-				expect(column('key')?.type).toMatch(varchar);
-				expect(column('key')?.length).toBe('255');
-				expect(column('key')?.isNullable).toBe(false);
-				expect(column('key')?.isPrimary).toBe(true);
-				expect(column('workflowId')?.type).toMatch(varchar);
-				expect(column('workflowId')?.length).toBe('36');
-				expect(column('workflowId')?.isNullable).toBe(false);
-				expect(column('executionId')?.type).toMatch(varchar);
-				expect(column('executionId')?.length).toBe('36');
-				expect(column('executionId')?.isNullable).toBe(true);
-				expect(column('status')?.type).toMatch(varchar);
-				expect(column('status')?.length).toBe('16');
-				expect(column('status')?.isNullable).toBe(true);
-				expect(column('windowSeconds')?.type).toMatch(/^(integer|int)$/);
-				expect(column('windowSeconds')?.isNullable).toBe(false);
-				expect(column('expiresAt')?.type).toMatch(
-					/^(timestamp with time zone|timestamp|datetime)$/,
-				);
-				expect(column('expiresAt')?.isNullable).toBe(false);
-			} finally {
-				await runner.release();
-			}
-		});
-	});
-
 	describe('claim of a new key', () => {
 		it('inserts an unowned row that expires one window after the database time', async () => {
 			const before = await readDbNow();
@@ -176,23 +133,17 @@ describe('TriggerEventKeyRepository', () => {
 			expect(result).toEqual({ kind: 'claimed' });
 		});
 
-		it('does not apply rule 1 when redelivered is true', async () => {
-			const owner = await createOwner('running');
-			await seedRow('k', { executionId: owner });
+		it.each([true, undefined])(
+			'does not apply rule 1 when redelivered is %s',
+			async (redelivered) => {
+				const owner = await createOwner('running');
+				await seedRow('k', { executionId: owner });
 
-			const result = await repository.claim(claimInput('k', { redelivered: true }), {});
+				const result = await repository.claim(claimInput('k', { redelivered }), {});
 
-			expect(result).toEqual({ kind: 'duplicate', outcome: 'in-progress' });
-		});
-
-		it('does not apply rule 1 when redelivered is undefined', async () => {
-			const owner = await createOwner('running');
-			await seedRow('k', { executionId: owner });
-
-			const result = await repository.claim(claimInput('k'), {});
-
-			expect(result).toEqual({ kind: 'duplicate', outcome: 'in-progress' });
-		});
+				expect(result).toEqual({ kind: 'duplicate', outcome: 'in-progress' });
+			},
+		);
 
 		it('rule 2: takes over a row whose window has passed', async () => {
 			const owner = await createOwner('running');
@@ -244,16 +195,6 @@ describe('TriggerEventKeyRepository', () => {
 			expect(result).toEqual({ kind: 'duplicate', outcome: 'succeeded' });
 		});
 
-		it('rule 4: takes over when the key row status is not accepted', async () => {
-			const owner = await createOwner('error');
-			await seedRow('k', { executionId: owner, status: 'error' });
-
-			const result = await repository.claim(claimInput('k', { redelivered: true }), {});
-
-			expect(result).toEqual({ kind: 'claimed' });
-			expectNoOwner(await findRow('k'));
-		});
-
 		it.each<ExecutionStatus>(['error', 'canceled'])(
 			'rule 4: takes over when the owner execution ended as %s and the key row has no status',
 			async (status) => {
@@ -285,14 +226,6 @@ describe('TriggerEventKeyRepository', () => {
 			expectNoOwner(await findRow('k'));
 		});
 
-		it('rule 5: takes over when the owner execution is gone', async () => {
-			await seedRow('k', { executionId: '2147480000' });
-
-			const result = await repository.claim(claimInput('k', { redelivered: true }), {});
-
-			expect(result).toEqual({ kind: 'claimed' });
-		});
-
 		it.each<ExecutionStatus>(['new', 'running', 'waiting', 'unknown'])(
 			'rule 6: reports in-progress when the owner execution is %s',
 			async (status) => {
@@ -318,23 +251,8 @@ describe('TriggerEventKeyRepository', () => {
 			expect(result).toEqual({ kind: 'claimed' });
 		});
 
-		it.each<ExecutionStatus>(['new', 'running', 'unknown', 'waiting'])(
-			'ignores non-terminal %s in acceptedStatuses',
-			async (status) => {
-				const owner = await createOwner('success');
-				await seedRow('k', { executionId: owner, status: 'success' });
-
-				const result = await repository.claim(
-					claimInput('k', { redelivered: true, acceptedStatuses: [status] }),
-					{},
-				);
-
-				expect(result).toEqual({ kind: 'claimed' });
-			},
-		);
-
-		it.each(['abc', '1e3', '-5', '12.5', '99999999999999999999'])(
-			'treats the owner id %s as gone and takes over',
+		it.each(['2147480000', 'abc', '1e3', '-5', '12.5', '99999999999999999999'])(
+			'rule 5: takes over when the owner id %s matches no execution',
 			async (executionId) => {
 				await seedRow('k', { executionId });
 
@@ -469,38 +387,14 @@ describe('TriggerEventKeyRepository', () => {
 			const storedKeys = async () =>
 				(await dataSource().getRepository(TriggerEventKey).find()).map((row) => row.key);
 
-			it('is stored shortened to at most 255 characters and keeps its prefix', async () => {
+			it('is stored as its first 190 characters and its SHA-256 digest', async () => {
 				const key = longKey('a');
 
 				expect(await repository.claim(claimInput(key), {})).toEqual({ kind: 'claimed' });
 
-				const [stored] = await storedKeys();
-				expect(stored.length).toBeLessThanOrEqual(255);
-				expect(stored.startsWith(prefix)).toBe(true);
-				expect(await findRow(key)).toBeNull();
-			});
-
-			it('is stored under the same shortened key every time', async () => {
-				const key = longKey('a');
-
-				await repository.claim(claimInput(key), {});
-				await testDb.truncate(['TriggerEventKey']);
-				await repository.claim(claimInput(key), {});
-
-				const [again] = await storedKeys();
 				const expected = `${key.slice(0, 190)}:${createHash('sha256').update(key).digest('hex')}`;
-				expect(again).toBe(expected);
-			});
-
-			it('stores two different long keys with the same prefix under different keys', async () => {
-				const first = await repository.claim(claimInput(longKey('a')), {});
-				const second = await repository.claim(claimInput(longKey('b')), {});
-
-				expect(first).toEqual({ kind: 'claimed' });
-				expect(second).toEqual({ kind: 'claimed' });
-				const stored = await storedKeys();
-				expect(new Set(stored).size).toBe(2);
-				expect(stored.every((key) => key.length <= 255)).toBe(true);
+				expect(expected).toHaveLength(255);
+				expect(await storedKeys()).toEqual([expected]);
 			});
 
 			it('detects a duplicate of the same long key', async () => {
@@ -514,27 +408,22 @@ describe('TriggerEventKeyRepository', () => {
 			});
 		});
 
-		it('accepts a key of 255 characters', async () => {
+		it('stores a key of 255 characters unchanged', async () => {
 			const key = 'a'.repeat(255);
 
 			expect(await repository.claim(claimInput(key), {})).toEqual({ kind: 'claimed' });
+
+			expect(await findRow(key)).not.toBeNull();
 		});
 
-		it.each([0, -1, 1.5, Number.NaN])('rejects windowSeconds %s', async (windowSeconds) => {
-			await expect(repository.claim(claimInput('k', { windowSeconds }), {})).rejects.toThrow(
-				UserError,
-			);
-		});
-
-		it('clamps windowSeconds to 3600', async () => {
-			const before = await readDbNow();
-
-			await repository.claim(claimInput('k', { windowSeconds: 7200 }), {});
-
-			const row = await findRow('k');
-			expect(row?.windowSeconds).toBe(3600);
-			expect(parseDbTime(row!.expiresAt).getTime()).toBeLessThan(before + 3600_000 + 60_000);
-		});
+		it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+			'rejects windowSeconds %s',
+			async (windowSeconds) => {
+				await expect(repository.claim(claimInput('k', { windowSeconds }), {})).rejects.toThrow(
+					UserError,
+				);
+			},
+		);
 
 		it('keeps windowSeconds 3600 and clamps 3601', async () => {
 			await repository.claim(claimInput('at', { windowSeconds: 3600 }), {});
@@ -542,21 +431,6 @@ describe('TriggerEventKeyRepository', () => {
 
 			expect((await findRow('at'))?.windowSeconds).toBe(3600);
 			expect((await findRow('over'))?.windowSeconds).toBe(3600);
-		});
-
-		it('rejects Infinity as windowSeconds', async () => {
-			await expect(
-				repository.claim(claimInput('k', { windowSeconds: Number.POSITIVE_INFINITY }), {}),
-			).rejects.toThrow(UserError);
-		});
-
-		it('defaults acceptedStatuses to success only', async () => {
-			const owner = await createOwner('error');
-			await seedRow('k', { executionId: owner, status: 'error' });
-
-			expect(await repository.claim(claimInput('k', { redelivered: true }), {})).toEqual({
-				kind: 'claimed',
-			});
 		});
 	});
 

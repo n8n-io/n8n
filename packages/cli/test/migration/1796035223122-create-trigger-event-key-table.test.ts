@@ -43,6 +43,22 @@ describe('CreateTriggerEventKeyTable migration', () => {
 				'executionId',
 				'expiresAt',
 			]);
+			const column = (name: string) => table?.findColumnByName(name);
+			const varchar = /^(character varying|varchar)$/;
+			expect(column('key')).toMatchObject({ length: '255', isNullable: false });
+			expect(column('key')?.type).toMatch(varchar);
+			for (const name of ['workflowId', 'executionId']) {
+				expect(column(name)?.type).toMatch(varchar);
+				expect(column(name)?.length).toBe('36');
+			}
+			expect(column('workflowId')?.isNullable).toBe(false);
+			expect(column('executionId')?.isNullable).toBe(true);
+			expect(column('status')).toMatchObject({ length: '16', isNullable: true });
+			expect(column('status')?.type).toMatch(varchar);
+			expect(column('windowSeconds')?.type).toMatch(/^(integer|int)$/);
+			expect(column('windowSeconds')?.isNullable).toBe(false);
+			expect(column('expiresAt')?.type).toMatch(/^(timestamp with time zone|timestamp|datetime)$/);
+			expect(column('expiresAt')?.isNullable).toBe(false);
 
 			const escapedTable = context.escape.tableName(tableName);
 			const columns = ['key', 'workflowId', 'windowSeconds', 'expiresAt', 'status']
