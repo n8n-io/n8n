@@ -23,6 +23,7 @@ import {
 	And,
 	Raw,
 } from '@n8n/typeorm';
+import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { DateUtils } from '@n8n/typeorm/util/DateUtils';
 import { stringify } from 'flatted';
 import chunk from 'lodash/chunk';
@@ -66,7 +67,7 @@ import type {
 	IExecutionFlattedDb,
 	IExecutionResponse,
 } from '../entities/types-db';
-import { TransactionRunner } from '../services/transaction';
+import { type OperationContext, TransactionRunner } from '../services/transaction';
 import { applyWorkflowBooleanSettingFilter } from '../utils/apply-workflow-boolean-setting-filter';
 import { chunkIds } from '../utils/chunk-ids';
 import { dbNowLiteral, dbNowPlusMsLiteral, parseDbTime } from '../utils/dialect-time';
@@ -634,6 +635,15 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 			this.logger.warn('Failed to load owner projects for crashed executions', { error });
 			return executions;
 		}
+	}
+
+	async updateColumns(
+		where: FindOptionsWhere<ExecutionEntity>,
+		values: QueryDeepPartialEntity<ExecutionEntity>,
+		ctx: OperationContext,
+	): Promise<{ affected: number }> {
+		const result = await this.managerFor(ctx).update(ExecutionEntity, where, values);
+		return { affected: result.affected ?? 0 };
 	}
 
 	async setRunning(executionId: string) {
