@@ -248,6 +248,12 @@ export const WORKFLOW_BUILDER_CUES: ContextCueSet = {
 				'The user wants web search, scraping, enrichment or another capability without naming which service to use.',
 		},
 		{
+			id: 'gateway-credits-actions',
+			text: 'Gateway credits actions are MCP tool nodes named after a task (for example `Search the web`, `Read web page`, `Read entire website`). They run on Gateway credits with no credential. `gatewayCreditsOnly` does not list them: find one with `search_nodes` by the task name and add it as a tool of an AI Agent node.',
+			appliesWhen:
+				'An agent in the workflow must search the web, read a web page or read a whole website, and the user names no service.',
+		},
+		{
 			id: 'no-re-ask',
 			text: 'Never re-ask an answered, deferred or skipped question. A skip grants no permission to change authentication, delete nodes or expand scope.',
 			appliesWhen:

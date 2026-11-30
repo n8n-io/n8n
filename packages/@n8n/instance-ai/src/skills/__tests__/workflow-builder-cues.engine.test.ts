@@ -13,6 +13,18 @@ function cueText(cues: ReturnType<typeof getWorkflowBuilderCues>, id: string): s
 	return cues.cues.find((cue) => cue.id === id)?.text;
 }
 
+describe('Gateway credits actions cue', () => {
+	// `gatewayCreditsOnly` lists nodes from the AI Gateway config. Actions are registry
+	// MCP nodes, so the Assistant must find them by the task name instead.
+	it('tells the Assistant to find an action by its task name and add it as an agent tool', () => {
+		const text = cueText(WORKFLOW_BUILDER_CUES, 'gateway-credits-actions');
+
+		expect(text).toContain('search_nodes');
+		expect(text).toContain('AI Agent');
+		expect(text).toContain('no credential');
+	});
+});
+
 describe('getWorkflowBuilderCues', () => {
 	it.each([undefined, { engineV2Available: false, newWorkflowEngine: 'v1' as const }])(
 		'keeps the cues without the engine-v2 module (%p)',
