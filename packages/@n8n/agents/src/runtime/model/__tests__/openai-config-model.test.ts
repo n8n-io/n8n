@@ -8,6 +8,13 @@ import { z } from 'zod';
 
 import { createOpenAiConfigModel } from '../openai-config-model';
 
+// Retries wait without delay, and the tests read the delays they asked for.
+const delay = vi.hoisted(() => vi.fn(async (_ms?: number | null) => {}));
+vi.mock('@ai-sdk/provider-utils', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	delay,
+}));
+
 type RecordedRequest = {
 	method?: string;
 	url?: string;
@@ -142,6 +149,7 @@ describe('createOpenAiConfigModel', () => {
 		requests.length = 0;
 		responders = [];
 		closedRequests = 0;
+		delay.mockClear();
 	});
 
 	/** Shaped like the config of a published community chat model node. */
@@ -430,6 +438,34 @@ describe('createOpenAiConfigModel', () => {
 		);
 
 		expect(onFailedAttempt).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 500 }));
+	});
+
+	it('retries twice when the config has onFailedAttempt but no maxRetries', async () => {
+		responders.push(serverError, serverError, serverError);
+		const onFailedAttempt = vi.fn<(error: unknown) => void>();
+		const { maxRetries: _, ...withoutRetries } = integratorConfig();
+		const model = await createOpenAiConfigModel({ ...withoutRetries, onFailedAttempt }, allowAll);
+
+		await expect(generateText({ model, prompt: 'Hi', maxRetries: 0 })).rejects.toThrow(
+			'Overloaded',
+		);
+
+		expect(requests).toHaveLength(3);
+		expect(onFailedAttempt).toHaveBeenCalledTimes(3);
+	});
+
+	it('doubles the retry delay up to one minute', async () => {
+		const maxRetries = 8;
+		responders.push(...Array.from({ length: maxRetries + 1 }, () => serverError));
+		const model = await createOpenAiConfigModel({ ...integratorConfig(), maxRetries }, allowAll);
+
+		await expect(generateText({ model, prompt: 'Hi', maxRetries: 0 })).rejects.toThrow(
+			'Overloaded',
+		);
+
+		expect(delay.mock.calls.map(([ms]) => ms)).toEqual([
+			1000, 2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000,
+		]);
 	});
 
 	it('reports the given id instead of the id of the SDK model', async () => {
