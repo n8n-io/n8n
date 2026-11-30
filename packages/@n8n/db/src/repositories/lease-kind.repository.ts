@@ -7,7 +7,7 @@ import { LeaseKind } from '../entities';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 import {
-	dbStatementNowLiteral,
+	dbClockNowLiteral,
 	dbStatementStartLiteral,
 	dbStatementStartPlusMsLiteral,
 } from '../utils/dialect-time';
@@ -46,7 +46,7 @@ export class LeaseKindRepository {
 	}
 
 	/** Locks the kind row and returns its fencing token counter, or undefined when the row is missing. */
-	async lockForClaim(kind: string, ctx: OperationContext): Promise<number | undefined> {
+	async lockAndFetchTokenCounter(kind: string, ctx: OperationContext): Promise<number | undefined> {
 		const query = this.table
 			.managerFor(ctx)
 			.createQueryBuilder(LeaseKind, 'leaseKind')
@@ -65,7 +65,7 @@ export class LeaseKindRepository {
 		ctx: OperationContext,
 	): Promise<boolean> {
 		assertLockSeconds(lockSeconds);
-		const now = dbStatementNowLiteral(this.isPostgres);
+		const now = dbClockNowLiteral(this.isPostgres);
 		const manager = this.table.managerFor(ctx);
 		const query = manager
 			.createQueryBuilder()
@@ -95,7 +95,7 @@ export class LeaseKindRepository {
 	}
 
 	/** Extends the lock for the round that still holds it; returns false when the lock expired or another round took it. */
-	async confirmSyncLock(
+	async confirmAndExtendSyncLock(
 		kind: string,
 		roundId: string,
 		lockSeconds: number,
@@ -110,7 +110,7 @@ export class LeaseKindRepository {
 				syncLockExpiresAt: () => dbStatementStartPlusMsLiteral(this.isPostgres, lockSeconds * 1000),
 			})
 			.where(
-				`kind = :kind AND "syncLockRoundId" = :roundId AND "syncLockExpiresAt" > ${dbStatementNowLiteral(this.isPostgres)}`,
+				`kind = :kind AND "syncLockRoundId" = :roundId AND "syncLockExpiresAt" > ${dbClockNowLiteral(this.isPostgres)}`,
 				{ kind, roundId },
 			)
 			.execute();
@@ -128,30 +128,43 @@ export class LeaseKindRepository {
 			.execute();
 	}
 
-	/** Moves lastFullSyncAt to now when the interval has passed; returns true only for the instance that moved it. */
+	/** Moves lastFullSyncAt to now when the interval has passed; returns the time written only to the instance that moved it. */
 	async takeFullSyncTurn(
 		kind: string,
 		intervalSeconds: number,
 		ctx: OperationContext,
-	): Promise<boolean> {
+	): Promise<Date | undefined> {
 		if (!Number.isSafeInteger(intervalSeconds) || intervalSeconds < 1) {
 			throw new UnexpectedError('Full sync interval seconds must be a positive safe integer');
 		}
-		const result = await this.table
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			const result = await manager
+				.createQueryBuilder()
+				.update(LeaseKind)
+				.set({ lastFullSyncAt: () => dbStatementStartLiteral(this.isPostgres) })
+				.where(
+					`kind = :kind AND ("lastFullSyncAt" IS NULL OR "lastFullSyncAt" <= ${dbStatementStartPlusMsLiteral(this.isPostgres, -intervalSeconds * 1000)})`,
+					{ kind },
+				)
+				.execute();
+			if (result.affected !== 1) return undefined;
+			const row = await manager.findOneByOrFail(LeaseKind, { kind });
+			return row.lastFullSyncAt ?? undefined;
+		});
+	}
+
+	async returnFullSyncTurn(kind: string, takenAt: Date, ctx: OperationContext): Promise<void> {
+		await this.table
 			.managerFor(ctx)
 			.createQueryBuilder()
 			.update(LeaseKind)
-			.set({ lastFullSyncAt: () => dbStatementStartLiteral(this.isPostgres) })
-			.where(
-				`kind = :kind AND ("lastFullSyncAt" IS NULL OR "lastFullSyncAt" <= ${dbStatementStartPlusMsLiteral(this.isPostgres, -intervalSeconds * 1000)})`,
-				{ kind },
-			)
+			.set({ lastFullSyncAt: null })
+			.where('kind = :kind AND "lastFullSyncAt" = :takenAt', { kind, takenAt })
 			.execute();
-		return result.affected === 1;
 	}
 
-	/** Moves the fencing token counter up by `count`; call it after `lockForClaim` in the same transaction. */
-	async reserveTokens(kind: string, count: number, ctx: OperationContext): Promise<void> {
+	/** Moves the fencing token counter up by `count`, and rejects a `count` below one. */
+	async advanceTokenCounter(kind: string, count: number, ctx: OperationContext): Promise<void> {
 		if (!Number.isSafeInteger(count) || count < 1) {
 			throw new UnexpectedError('Token reservation must be a positive safe integer');
 		}

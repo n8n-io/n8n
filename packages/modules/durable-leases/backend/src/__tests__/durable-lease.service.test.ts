@@ -28,6 +28,7 @@ describe('DurableLeaseService', () => {
 		renewSeconds: 5,
 		marginSeconds: 5,
 		claimPollMs: 2000,
+		claimPollJitterRatio: 0.2,
 		claimBatch: 25,
 		backoffBaseSeconds: 5,
 		backoffMaxSeconds: 300,
@@ -64,8 +65,8 @@ describe('DurableLeaseService', () => {
 		kinds = mockInstance(LeaseKindRepository);
 		kinds.insertIfMissing.mockResolvedValue();
 		leases = mockInstance(LeaseRepository);
-		leases.existsClaimable.mockResolvedValue(false);
-		leases.findHeldBySession.mockResolvedValue([]);
+		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
+		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
 		Container.set(TransactionRunner, txRunner);
 		sessions = mockInstance(LeaseSessionRepository);
@@ -119,16 +120,16 @@ describe('DurableLeaseService', () => {
 		const kind = kindNamed('kind-a');
 		vi.mocked(kind.source.listDesired).mockResolvedValue([{ key: 'a', data: { name: 'a' } }]);
 		kinds.takeSyncLock.mockResolvedValue(true);
-		kinds.confirmSyncLock.mockResolvedValue(true);
+		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
-		leases.findDigests.mockResolvedValue([]);
-		leases.insertNew.mockResolvedValue();
+		leases.fetchStoredDigests.mockResolvedValue([]);
+		leases.insertMissing.mockResolvedValue();
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		await service.registerKind(kind);
 
 		await expect(service.changed('kind-a', ['a'])).resolves.toBeUndefined();
 
-		expect(leases.insertNew).toHaveBeenCalledWith(
+		expect(leases.insertMissing).toHaveBeenCalledWith(
 			'kind-a',
 			[expect.objectContaining({ key: 'a' })],
 			expect.anything(),
@@ -142,10 +143,10 @@ describe('DurableLeaseService', () => {
 		vi.mocked(kind.source.pageDesired).mockResolvedValue({ specs: [], nextCursor: undefined });
 		vi.mocked(kind.source.listDesired).mockResolvedValue([]);
 		kinds.takeSyncLock.mockResolvedValue(true);
-		kinds.confirmSyncLock.mockResolvedValue(true);
+		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
-		leases.findDigests.mockResolvedValue([]);
-		leases.findKeysAfter.mockResolvedValue([]);
+		leases.fetchStoredDigests.mockResolvedValue([]);
+		leases.fetchKeysAfter.mockResolvedValue([]);
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		await service.registerKind(kind);
 
@@ -223,8 +224,8 @@ describe('DurableLeaseService', () => {
 		await service.stop();
 
 		const [inserted] = insertedSessions();
-		expect(leases.existsClaimable).toHaveBeenCalledWith(
-			expect.objectContaining({ leaseKind: 'kind-a', ownSessionId: inserted.id }),
+		expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledWith(
+			expect.objectContaining({ leaseKind: 'kind-a', claimingSessionId: inserted.id }),
 			{},
 		);
 	});

@@ -142,7 +142,7 @@ export class LeaseKindSync {
 		let afterKey: string | undefined;
 		while (true) {
 			await this.pauseBetweenRounds();
-			const keys = await this.deps.leases.findKeysAfter(
+			const keys = await this.deps.leases.fetchKeysAfter(
 				this.deps.kind,
 				afterKey,
 				FULL_SYNC_PAGE_SIZE,
@@ -267,11 +267,11 @@ export class LeaseKindSync {
 		const { kind, config, kinds, leases, txRunner, metrics } = this.deps;
 		const { retry, rows } = await txRunner.run({}, async (ctx) => {
 			// First statement of the transaction: its kind-row lock serialises the write with claims.
-			if (!(await kinds.confirmSyncLock(kind, roundId, config.syncLockSeconds, ctx))) {
+			if (!(await kinds.confirmAndExtendSyncLock(kind, roundId, config.syncLockSeconds, ctx))) {
 				throw new OperationalError(`Lease sync lock of kind "${kind}" was lost`);
 			}
 			const stored = new Map(
-				(await leases.findDigests(kind, keys, ctx)).map((digest) => [digest.key, digest]),
+				(await leases.fetchStoredDigests(kind, keys, ctx)).map((digest) => [digest.key, digest]),
 			);
 			const missing: DesiredLease[] = [];
 			const changed: DesiredLease[] = [];
@@ -286,12 +286,12 @@ export class LeaseKindSync {
 			};
 			let inserted = missing.length;
 			let revoked = 0;
-			if (missing.length > 0) await leases.insertNew(kind, missing, ctx);
+			if (missing.length > 0) await leases.insertMissing(kind, missing, ctx);
 			if (changed.length > 0) {
 				// A release can delete a removed-marked row after the digest read.
-				const updated = new Set(await leases.replaceData(kind, changed, ctx));
+				const updated = new Set(await leases.replaceDataAndRevokeHeld(kind, changed, ctx));
 				const deleted = changed.filter((lease) => !updated.has(lease.key));
-				if (deleted.length > 0) await leases.insertNew(kind, deleted, ctx);
+				if (deleted.length > 0) await leases.insertMissing(kind, deleted, ctx);
 				inserted += deleted.length;
 				revoked += [...updated].filter(revocable).length;
 			}

@@ -73,7 +73,7 @@ export {
 	type ClaimableLease,
 	type DesiredLease,
 	type FencedTransactionLimits,
-	type HeldLeaseRow,
+	type HeldLeaseToken,
 	type LeaseAssignment,
 	type LeaseHolderFence,
 	type StoredLeaseDigest,
