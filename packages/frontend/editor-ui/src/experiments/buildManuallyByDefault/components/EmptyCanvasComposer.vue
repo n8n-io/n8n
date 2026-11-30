@@ -326,8 +326,9 @@ async function onConnectOptionClick(client: EmptyCanvasConnectOption) {
 
 // Timings and curves come from the design prototype. No duration token matches them.
 $ease-grow: cubic-bezier(0.2, 0.8, 0.2, 1);
-// No size token fits the 400px width from the design.
+// No size token fits the 400px width or the 280px minimum width from the design.
 $form-width: 400px;
+$form-min-width: 280px;
 // Space for the canvas zoom controls at the bottom left: up to five buttons, their margin and a gap.
 $controls-reserve: 240px;
 // The form's paddings and the gap before the medium send button.
@@ -372,6 +373,8 @@ $send-reserve: calc(
 		right: var(--spacing--sm);
 		translate: none;
 		transform-origin: 100% 100%;
+		// The connect row lines up with the right edge of the composer too.
+		align-items: flex-end;
 	}
 }
 
@@ -382,6 +385,8 @@ $send-reserve: calc(
 	gap: $form-gap;
 	width: $form-width;
 	max-width: calc(100cqw - var(--spacing--xl) * 2);
+	// Wins over max-width, so the composer never gets too small on a narrow canvas.
+	min-width: $form-min-width;
 
 	@container (max-width: #{$form-width + $controls-reserve * 2 - 1}) {
 		max-width: calc(100cqw - #{$controls-reserve} - var(--spacing--sm));
