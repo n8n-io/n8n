@@ -34,7 +34,7 @@ const slots = defineSlots<{
 	prepend?: () => unknown;
 }>();
 
-const { label, meta } = useThinkingLabel(() => props);
+const { label, labelKey, meta } = useThinkingLabel(() => props);
 
 /** Providers can send empty segments. They would show as blank rows. */
 const visibleSegments = computed(() =>
@@ -61,7 +61,9 @@ const hasContent = computed(() => visibleSegments.value.length > 0 || Boolean(sl
 					:enter-from-class="$style.labelEnterFrom"
 					:leave-to-class="$style.labelLeaveTo"
 				>
-					<span :key="label" :class="$style.labelWord">{{ label }}</span>
+					<span :key="labelKey" :class="$style.labelWord" data-test-id="ai-thinking-step-label">{{
+						label
+					}}</span>
 				</Transition>
 			</span>
 		</template>
