@@ -147,8 +147,12 @@ export class EngineAdditionalDataBuilder {
 			startRunnerTask: async (...args) =>
 				await this.codeExecutionBackend.runTask(toCodeTaskRequest(...args)),
 			executeWorkflow: unimplemented('Sub-workflows (executeWorkflow)'),
-			executeAgent: unimplemented('Agents (executeAgent)'),
-			listAgents: unimplemented('Agents (listAgents)'),
+			executeAgent: async () => {
+				throw new UnimplementedError(
+					'Agent execution on Engine v2 routes through DurableAgentHost and DataPlaneAgentStepExecutor',
+				);
+			},
+			listAgents: async () => [],
 			// The Execute Sub-workflow node reads the sub-execution's run data to trace paired
 			// items through it. The data plane has no v1 run data for a sub-execution. The shim
 			// drops the sub-execution items' own marks, so the node pairs them by index.

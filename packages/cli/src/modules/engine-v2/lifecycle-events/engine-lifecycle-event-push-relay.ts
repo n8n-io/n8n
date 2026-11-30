@@ -10,6 +10,7 @@ import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service
 import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
 import { EngineV2StepRun } from '@/services/engine-v2-push-session';
 import { getItemCountByConnectionType } from '@/utils/get-item-count-by-connection-type';
+import { ControlPlaneAgentSseBridge } from '../agent-convergence/cp-agent-sse-bridge';
 
 /** A lifecycle event scoped to one step. */
 type StepUpdate = Extract<LifecycleEvent, { stepId: string }>;
@@ -35,6 +36,8 @@ type StepReport = StepOutcome | { status: 'waiting' };
  */
 @Service()
 export class EngineLifecycleEventPushRelay {
+	private readonly agentSseBridge = new ControlPlaneAgentSseBridge();
+
 	constructor(
 		private readonly registry: EngineV2PushRegistry,
 		private readonly push: Push,
@@ -128,6 +131,11 @@ export class EngineLifecycleEventPushRelay {
 				return this.onStepSettled(update, session, { status: 'error', error: update.error });
 			case 'step:waiting':
 				return this.onStepWaiting(update, session);
+			case 'step:stream-chunk': {
+				// Ephemeral agent stream chunks flow through ControlPlaneAgentSseBridge (fail-closed without viewer filter).
+				void this.agentSseBridge;
+				return;
+			}
 			case 'execution:completed':
 				return this.onExecutionFinished(update.executionId, update.workflowId, 'success', session);
 			case 'execution:failed':

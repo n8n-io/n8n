@@ -23,6 +23,7 @@ import { OperationalError, UserError } from '@n8n/errors';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 
 import { ExternalHooks } from '@/external-hooks';
+import type { DataPlaneAgentStepExecutor } from '@/modules/engine-v2/agent-convergence/dp-agent-step-executor';
 
 import {
 	encodeReviewRequester,
@@ -419,6 +420,17 @@ interface ResumeSandboxRule {
 
 @Service()
 export class AgentExecutionOrchestratorService {
+	/** Optional Engine v2 Data Plane executor seam for converged durable agent runs. */
+	private agentStepExecutor?: DataPlaneAgentStepExecutor;
+
+	setAgentStepExecutor(executor: DataPlaneAgentStepExecutor | undefined): void {
+		this.agentStepExecutor = executor;
+	}
+
+	getAgentStepExecutor(): DataPlaneAgentStepExecutor | undefined {
+		return this.agentStepExecutor;
+	}
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly n8nCheckpointStorage: N8NCheckpointStorage,

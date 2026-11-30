@@ -4,7 +4,7 @@
  * start, immutable for the execution's lifetime.
  */
 
-export type StepType = 'trigger' | 'v1-node' | 'wait' | 'subworkflow' | 'batch';
+export type StepType = 'trigger' | 'v1-node' | 'wait' | 'subworkflow' | 'batch' | 'agent';
 
 /**
  * Per-step configuration. The engine persists it with the graph without
@@ -28,6 +28,37 @@ export function isBatchStepConfig(config: unknown): config is BatchStepConfig {
 	if (typeof config !== 'object' || config === null) return false;
 	const { batchSize } = config as { batchSize?: unknown };
 	return typeof batchSize === 'number' && Number.isInteger(batchSize) && batchSize >= 1;
+}
+
+/**
+ * An agent step's configuration. Unlike `v1-node`, an `agent` step runs a
+ * bounded multi-round loop whose spawned actions and signals are tracked by
+ * the engine without coupling the engine to any AI SDK.
+ */
+export interface AgentStepConfig {
+	agentId: string;
+	maxRounds: number;
+	inlinePayloadLimitBytes?: number;
+}
+
+export function isAgentStepConfig(config: unknown): config is AgentStepConfig {
+	if (typeof config !== 'object' || config === null) return false;
+	const { agentId, maxRounds, inlinePayloadLimitBytes } = config as {
+		agentId?: unknown;
+		maxRounds?: unknown;
+		inlinePayloadLimitBytes?: unknown;
+	};
+	if (typeof agentId !== 'string' || agentId.length === 0) return false;
+	if (typeof maxRounds !== 'number' || !Number.isInteger(maxRounds) || maxRounds < 1) return false;
+	if (
+		inlinePayloadLimitBytes !== undefined &&
+		(typeof inlinePayloadLimitBytes !== 'number' ||
+			!Number.isInteger(inlinePayloadLimitBytes) ||
+			inlinePayloadLimitBytes < 1)
+	) {
+		return false;
+	}
+	return true;
 }
 
 export interface GraphNode {
