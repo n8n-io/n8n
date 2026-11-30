@@ -101,7 +101,7 @@ async function raceAbort<T>(promise: Promise<T>, abort: TriggerOperationAbort): 
 
 // Their trigger() is a no-op — fired by the execution engine, never the
 // registry — so reconciling them against the registry would re-enqueue forever.
-const PSEUDO_TRIGGER_NODE_TYPES = new Set<string>([
+export const PSEUDO_TRIGGER_NODE_TYPES = new Set<string>([
 	MANUAL_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	ERROR_TRIGGER_NODE_TYPE,
