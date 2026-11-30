@@ -54,6 +54,14 @@ const isMultiline = ref(false);
 function resizeInput(): boolean {
 	const input = inputRef.value;
 	if (!input) return false;
+	// An empty input measures its placeholder, which can wrap on a narrow composer.
+	// The empty composer is always the one-line pill.
+	if (input.value === '') {
+		const wasMultiline = isMultiline.value;
+		isMultiline.value = false;
+		input.style.height = '';
+		return wasMultiline;
+	}
 	const lineHeight = parseFloat(getComputedStyle(input).lineHeight);
 	if (!lineHeight) return false;
 
@@ -97,7 +105,7 @@ useResizeObserver(formRef, ([entry]) => {
 	const width = entry.contentRect.width;
 	if (width === formWidth) return;
 	formWidth = width;
-	if (prompt.value) void fitInput();
+	void fitInput();
 });
 
 /** Start and end of the dot that flies from the composer to the Assistant button. */

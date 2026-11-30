@@ -307,6 +307,23 @@ describe('EmptyCanvasComposer', () => {
 			await waitFor(() => expect(input.style.height).toBe(`${3 * LINE_HEIGHT}px`));
 		});
 
+		it('keeps the empty composer on one line when the placeholder wraps', async () => {
+			// The placeholder takes two lines on a narrow composer.
+			vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
+				this: HTMLTextAreaElement,
+			) {
+				return (this.value ? this.value.split('\n').length : 2) * LINE_HEIGHT;
+			});
+			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
+			const input = getByTestId('empty-canvas-composer-input');
+
+			await userEvent.type(input, 'hi');
+			await userEvent.clear(input);
+			resizeObserverCallback?.([{ contentRect: { width: 280 } }]);
+
+			await waitFor(() => expect(input.style.height).toBe(''));
+		});
+
 		it('goes back to one line when the prompt is cleared', async () => {
 			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
 			const input = getByTestId('empty-canvas-composer-input');
