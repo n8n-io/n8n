@@ -524,27 +524,37 @@ describe('knowledge collection routes', () => {
 			return await Container.get(KnowledgeFileStore).readAsBuffer({ storedAt, storageKey });
 		}
 
+		async function withStorageMode(mode: StorageConfig['mode'], run: () => Promise<void>) {
+			const storageConfig = Container.get(StorageConfig);
+			const previousMode = storageConfig.mode;
+			storageConfig.mode = mode;
+
+			try {
+				await run();
+			} finally {
+				storageConfig.mode = previousMode;
+			}
+		}
+
 		it('deletes the stored content of its files and keeps the content of another collection', async () => {
-			const collection = await createCollection();
-			const otherCollection = await createCollection('Pricing');
-			const file = await uploadFile(collection.id, 'refunds.txt');
-			const otherFile = await uploadFile(otherCollection.id, 'pricing.txt');
+			await withStorageMode('database', async () => {
+				const collection = await createCollection();
+				const otherCollection = await createCollection('Pricing');
+				const file = await uploadFile(collection.id, 'refunds.txt');
+				const otherFile = await uploadFile(otherCollection.id, 'pricing.txt');
 
-			expect(file.storedAt).toBe('db');
-			expect(await readStoredContent(file)).not.toBeNull();
+				expect(file.storedAt).toBe('db');
+				expect(await readStoredContent(file)).not.toBeNull();
 
-			expect((await remove(editor, collection.id)).status).toBe(200);
+				expect((await remove(editor, collection.id)).status).toBe(200);
 
-			expect(await readStoredContent(file)).toBeNull();
-			expect(await readStoredContent(otherFile)).not.toBeNull();
+				expect(await readStoredContent(file)).toBeNull();
+				expect(await readStoredContent(otherFile)).not.toBeNull();
+			});
 		});
 
 		it('deletes the stored content of its files when the content is on the filesystem', async () => {
-			const storageConfig = Container.get(StorageConfig);
-			const previousMode = storageConfig.mode;
-			storageConfig.mode = 'filesystem';
-
-			try {
+			await withStorageMode('filesystem', async () => {
 				const collection = await createCollection();
 				const file = await uploadFile(collection.id, 'refunds.txt');
 
@@ -554,9 +564,7 @@ describe('knowledge collection routes', () => {
 				expect((await remove(editor, collection.id)).status).toBe(200);
 
 				expect(await readStoredContent(file)).toBeNull();
-			} finally {
-				storageConfig.mode = previousMode;
-			}
+			});
 		});
 
 		it('deletes the collection with the rows of its files, vector stores, shares and agent links', async () => {
