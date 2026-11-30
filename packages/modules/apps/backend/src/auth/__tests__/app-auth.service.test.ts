@@ -357,6 +357,18 @@ describe('AppAuthService', () => {
 			expect(admission.admitBearer).toHaveBeenCalledOnce();
 		});
 
+		it('looks up the app again after its sign-in settings change', async () => {
+			const { service, req, apps, admission } = setup({ host: 'preview' });
+			req.cookies = sessionCookie;
+
+			await service.admit(req, 'preview');
+			service.forgetApp(appId);
+			await service.admit(req, 'preview');
+
+			expect(apps.findByNamespace).toHaveBeenCalledTimes(2);
+			expect(admission.admitBearer).toHaveBeenCalledTimes(2);
+		});
+
 		it('does not share cached admissions with the published host', async () => {
 			const { service, req, hosts, admission } = setup({ host: 'preview' });
 			req.cookies = sessionCookie;

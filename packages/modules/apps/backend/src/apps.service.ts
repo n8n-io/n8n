@@ -20,6 +20,7 @@ import { AppVersionRepository } from './versions/app-version.repository';
 import { AppWorkspaceService } from './build/app-workspace.service';
 import type { App, StoredAppOidcAuth } from './app.entity';
 import { AppRepository } from './app.repository';
+import { AppAuthService } from './auth/app-auth.service';
 import { AppHostService } from './serving/app-host.service';
 
 function toAuthResponse(auth: StoredAppOidcAuth | null): AppAuth {
@@ -58,6 +59,7 @@ export class AppsService {
 		private readonly hosts: AppHostService,
 		private readonly events: EventService,
 		private readonly cipher: Cipher,
+		private readonly auth: AppAuthService,
 	) {}
 
 	async createApp(
@@ -128,6 +130,7 @@ export class AppsService {
 		});
 		if (!app) throw new NotFoundError('App not found');
 		this.logger.debug('Updated app.', { projectId, appId });
+		if (auth !== undefined) this.auth.forgetApp(appId);
 		if (before && before.visibility !== app.visibility) {
 			this.events.emit('app-visibility-changed', {
 				...actor,

@@ -13,6 +13,7 @@ import { AppWorkspaceService } from '../build/app-workspace.service';
 import type { App } from '../app.entity';
 import { AppRepository } from '../app.repository';
 import { AppsConfig } from '../apps.config';
+import { AppAuthService } from '../auth/app-auth.service';
 import { AppsService } from '../apps.service';
 import { AppHostService } from '../serving/app-host.service';
 
@@ -42,6 +43,7 @@ function createService({ deploymentType = 'default', host = 'n8n.example.net' } 
 	hosts.oidcCallbackUrl.mockReturnValue('https://n8n.example.net/rest/apps/oidc/callback');
 	locks.withLockContext.mockImplementation(async (_key, fn) => await fn({}));
 	appVersions.hasRunningBuild.mockResolvedValue(false);
+	const auth = mock<AppAuthService>();
 	const service = new AppsService(
 		appRepository,
 		appVersions,
@@ -52,6 +54,7 @@ function createService({ deploymentType = 'default', host = 'n8n.example.net' } 
 		hosts,
 		events,
 		mock<Cipher>({ encryptV2: async (value: string | object) => `enc:${JSON.stringify(value)}` }),
+		auth,
 	);
 	return {
 		service,
@@ -63,6 +66,7 @@ function createService({ deploymentType = 'default', host = 'n8n.example.net' } 
 		logger,
 		hosts,
 		events,
+		auth,
 	};
 }
 
@@ -511,6 +515,18 @@ describe('AppsService', () => {
 				createdAt: new Date(),
 				updatedAt: new Date(),
 			}) as App;
+
+		it('forgets cached sign-ins only when the sign-in setting changes', async () => {
+			const { service, appRepository, auth } = createService();
+			appRepository.findInProject.mockResolvedValue(row(null));
+			appRepository.updateApp.mockResolvedValue(row(null));
+
+			await service.updateApp('project-1', appId, { name: 'Sales' });
+			expect(auth.forgetApp).not.toHaveBeenCalled();
+
+			await service.updateApp('project-1', appId, UpdateAppDto.parse({ auth: oidc }));
+			expect(auth.forgetApp).toHaveBeenCalledExactlyOnceWith(appId);
+		});
 
 		it('encrypts a new client secret and leaves it out of the response', async () => {
 			const { service, appRepository } = createService();

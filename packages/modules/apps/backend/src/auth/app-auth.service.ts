@@ -418,6 +418,13 @@ export class AppAuthService {
 		return kind === 'preview' ? this.hosts.previewNamespace(req) : this.hosts.namespace(req);
 	}
 
+	/** Drops the cached sign-ins of an app, so a change to its sign-in settings applies at once. */
+	forgetApp(appId: string): void {
+		for (const [key, admitted] of this.admitted.entries()) {
+			if (admitted.app.id === appId) this.admitted.delete(key);
+		}
+	}
+
 	private cacheKey(kind: AppHostKind, namespace: string | undefined, token: string): string {
 		return `${kind}:${namespace}:${this.hash(token)}`;
 	}
