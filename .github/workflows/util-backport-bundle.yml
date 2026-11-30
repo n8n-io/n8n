@@ -57,6 +57,7 @@ jobs:
           fetch-depth: 0
 
       - name: Backport
+        id: backport
         uses: korthout/backport-action@4aaf0e03a94ff0a619c9a511b61aeb42adea5b02 # v4.2.0
         with:
           github_token: ${{ steps.generate-token.outputs.token }}
@@ -83,9 +84,15 @@ jobs:
           add_author_as_reviewer: true
           copy_assignees: true
           copy_requested_reviewers: false
-          copy_labels_pattern: '^(?!Backport to\b).+'
+          copy_labels_pattern: '^(?!Backport to\b|backport [^ ]+$).+'
           add_labels: 'automation:backport'
           experimental: >
             {
               "conflict_resolution": "draft_commit_conflicts"
             }
+
+      - name: Check backport result
+        if: steps.backport.outputs.was_successful != 'true'
+        run: |
+          echo '::error::A backport failed. Check the source pull request and the action logs.'
+          exit 1

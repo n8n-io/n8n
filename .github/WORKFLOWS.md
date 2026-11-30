@@ -1331,8 +1331,8 @@ commits when judging "ahead". A skipped branch, or a hard failure, is reported t
 [`util-backport-bundle.yml`](workflows/util-backport-bundle.yml) opens backport PRs to
 `bundle/2.x` and `bundle/1.x` only when a PR merges into `bundle/3.x`. A merge into
 `bundle/2.x` does not trigger a backport. For a manual run, use the number of a PR
-merged into `bundle/3.x`. At cutover, sync the updated workflow to `bundle/3.x` and
-`bundle/2.x` before merging backports so `bundle/2.x` stops running the old rule.
+merged into `bundle/3.x`. Remove the old backport workflow from public `2.x` and
+sync both bundles from their public bases before merging backports.
 
 Once a bundle branch merges into its private base as a `chore: Bundle/*` PR,
 `sec-publish-fix.yml` (or `sec-publish-fix-1x.yml` for `1.x`) cherry-picks that commit
@@ -1373,9 +1373,9 @@ PR branches already contain: every such PR's merge base regresses to an old base
 GitHub shows it carrying everyone else's fixes, in the commit list *and* in the diff (which
 can then trip required checks like *PR Size Limit*). It compounds — each refresh between
 rewrites picks up another duplicate generation of the same fixes and starts conflicting with
-itself. To refresh a fix branch, use GitHub's **Update branch** button or
-`git merge origin/bundle/3.x`; squash-merging a fix *into* the bundle branch leaves every
-sibling PR's merge base untouched, which is why only a rewrite breaks this.
+itself. To refresh a fix branch, use GitHub's **Update branch** button or merge the
+bundle branch that the fix PR targets. Squash-merging a fix into the bundle branch
+does not change the merge base of the other PRs.
 
 The costs of merging are deliberate and paid for: a merge commit per run, and fixes that have
 already been published staying in the branch's log. Neither reaches anything downstream,
