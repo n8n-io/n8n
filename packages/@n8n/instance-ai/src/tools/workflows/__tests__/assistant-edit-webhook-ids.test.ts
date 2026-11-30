@@ -1,5 +1,6 @@
 import { createWorkflowToolRouter } from '../../__tests__/workflow-tools-test-utils';
 import { parseWorkflowCodeToBuilder, type WorkflowJSON } from '@n8n/workflow-sdk';
+import { NodeHelpers, type INodeTypeDescription } from 'n8n-workflow';
 
 import { executeTool } from '../../../__tests__/tool-test-utils';
 import type { InstanceAiContext } from '../../../types';
@@ -73,12 +74,21 @@ async function getAsCode(context: InstanceAiContext): Promise<string> {
 	return result.code;
 }
 
-/** Rebuild the code the way the sandbox does, then run the save preparation. */
-async function rebuildAndPrepare(context: InstanceAiContext, code: string): Promise<WorkflowJSON> {
+/** Every node type in these tests declares webhooks, as the real Slack and Webhook nodes do. */
+const DECLARES_WEBHOOKS = {
+	webhooks: [{ name: 'default', httpMethod: 'POST', path: 'webhook' }],
+} as Pick<INodeTypeDescription, 'webhooks'>;
+
+/**
+ * Rebuild the code the way the sandbox does, run the save preparation, then the step
+ * the workflow service runs on save: a node with webhooks and no webhookId gets a new one.
+ */
+async function rebuildAndSave(context: InstanceAiContext, code: string): Promise<WorkflowJSON> {
 	// The SDK parser rejects imports. The sandbox compiles real TypeScript, so they are fine there.
 	const body = code.replace(/^import\s[^\n]*\n+/gm, '');
 	const json = parseWorkflowCodeToBuilder(body).toJSON();
 	await prepareWorkflowForSave(json, 'wf-1', context);
+	for (const node of json.nodes) NodeHelpers.resolveNodeWebhookId(node, DECLARES_WEBHOOKS);
 	return json;
 }
 
@@ -92,7 +102,7 @@ describe('Assistant edit keeps webhook IDs', () => {
 	it('should keep the webhookId of every node when the code is rebuilt unchanged', async () => {
 		const context = createContext();
 
-		const saved = await rebuildAndPrepare(context, await getAsCode(context));
+		const saved = await rebuildAndSave(context, await getAsCode(context));
 
 		expect(webhookIdOf(saved, 'Slack Trigger')).toBe('slack-trigger-webhook');
 		expect(webhookIdOf(saved, 'Reply in Slack')).toBe('slack-reply-webhook');
@@ -104,10 +114,12 @@ describe('Assistant edit keeps webhook IDs', () => {
 		const code = withoutWebhookIds(await getAsCode(context));
 		expect(code).not.toContain('slack-trigger-webhook');
 
-		const saved = await rebuildAndPrepare(context, code);
+		const saved = await rebuildAndSave(context, code);
 
 		expect(webhookIdOf(saved, 'Slack Trigger')).toBe('slack-trigger-webhook');
 		expect(webhookIdOf(saved, 'Reply in Slack')).toBe('slack-reply-webhook');
+		// The SDK creates a new ID for a Webhook node at toJSON(). The saved one must still win.
+		expect(webhookIdOf(saved, 'Webhook')).toBe('webhook-webhook');
 	});
 
 	it('should restore the webhookId of a renamed node through its node ID', async () => {
@@ -117,7 +129,7 @@ describe('Assistant edit keeps webhook IDs', () => {
 			"'Slack Mentions'",
 		);
 
-		const saved = await rebuildAndPrepare(context, code);
+		const saved = await rebuildAndSave(context, code);
 
 		expect(webhookIdOf(saved, 'Slack Mentions')).toBe('slack-trigger-webhook');
 	});
@@ -133,10 +145,12 @@ describe('Assistant edit keeps webhook IDs', () => {
 			"const added = trigger({ type: 'n8n-nodes-base.slackTrigger', version: 1, config: { name: 'Slack Trigger', parameters: { trigger: ['message'] } } });\n\n";
 		const code = `${renamed.replace('const wf = workflow(', `${declaration}const wf = workflow(`).trimEnd()}\n  .add(added)\n`;
 
-		const saved = await rebuildAndPrepare(context, code);
+		const saved = await rebuildAndSave(context, code);
 
 		expect(webhookIdOf(saved, 'Slack Mentions')).toBe('slack-trigger-webhook');
-		expect(saved.nodes.some((node) => node.name === 'Slack Trigger')).toBe(true);
-		expect(SAVED_WEBHOOK_IDS).not.toContain(webhookIdOf(saved, 'Slack Trigger'));
+		// The new trigger gets a webhookId of its own on save, not a saved one.
+		const addedWebhookId = webhookIdOf(saved, 'Slack Trigger');
+		expect(addedWebhookId).toEqual(expect.any(String));
+		expect(SAVED_WEBHOOK_IDS).not.toContain(addedWebhookId);
 	});
 });

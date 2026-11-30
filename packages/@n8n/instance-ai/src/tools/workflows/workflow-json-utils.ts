@@ -152,10 +152,13 @@ async function loadSavedNodesForWebhookIds(
 }
 
 /**
- * Find the saved webhookId of a built node: first through the same node ID and type,
- * then through the same type and name. Each saved webhookId goes to one node only.
+ * Resolve the webhookId of a built node:
+ *   1. the saved ID of the node with the same node ID and type. It wins over an ID the
+ *      build holds, because the SDK creates a new ID for webhook nodes at `toJSON()`;
+ *   2. otherwise the ID the build holds;
+ *   3. otherwise the saved ID of the node with the same type and name, if no other node uses it.
  */
-function createSavedWebhookIdLookup(
+function createWebhookIdResolver(
 	savedNodes: WorkflowNode[],
 	builtNodes: WorkflowNode[],
 ): (node: WorkflowNode) => string | undefined {
@@ -167,22 +170,22 @@ function createSavedWebhookIdLookup(
 		if (saved.name) byTypeAndName.set(typeAndNameKey(saved), saved);
 	}
 
-	const sameNode = (node: WorkflowNode) => {
+	const fromNodeId = (node: WorkflowNode) => {
 		const saved = node.id ? byNodeId.get(node.id) : undefined;
-		return saved?.type === node.type ? saved : undefined;
+		return saved?.type === node.type ? saved.webhookId : undefined;
 	};
 
-	// Claim up front each ID a node holds or gets through its node ID. A new node that
-	// takes the old name of a renamed node then cannot take the renamed node's ID.
+	// Claim up front the ID each node keeps. A new node that takes the old name of a
+	// renamed node then cannot take the renamed node's ID.
 	const claimed = new Set<string>();
 	for (const node of builtNodes) {
-		const webhookId = node.webhookId ?? sameNode(node)?.webhookId;
+		const webhookId = fromNodeId(node) ?? node.webhookId;
 		if (webhookId) claimed.add(webhookId);
 	}
 
 	return (node) => {
-		const fromNodeId = sameNode(node)?.webhookId;
-		if (fromNodeId) return fromNodeId;
+		const kept = fromNodeId(node) ?? node.webhookId;
+		if (kept) return kept;
 		const fromName = node.name ? byTypeAndName.get(typeAndNameKey(node))?.webhookId : undefined;
 		if (!fromName || claimed.has(fromName)) return undefined;
 		claimed.add(fromName);
@@ -203,12 +206,11 @@ export async function ensureWebhookIds(
 ): Promise<void> {
 	const builtNodes = json.nodes ?? [];
 	const savedNodes = await loadSavedNodesForWebhookIds(workflowId, ctx);
-	const findSavedWebhookId = createSavedWebhookIdLookup(savedNodes, builtNodes);
+	const resolveWebhookId = createWebhookIdResolver(savedNodes, builtNodes);
 
 	for (const node of builtNodes) {
-		if (node.webhookId) continue;
 		const webhookId =
-			findSavedWebhookId(node) ?? (WEBHOOK_NODE_TYPES.has(node.type) ? randomUUID() : undefined);
+			resolveWebhookId(node) ?? (WEBHOOK_NODE_TYPES.has(node.type) ? randomUUID() : undefined);
 		if (webhookId) node.webhookId = webhookId;
 	}
 }
