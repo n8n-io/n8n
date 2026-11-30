@@ -74,4 +74,18 @@ export const registerComponentSlots = () => {
 			async () => await import('@/features/credentials/components/CredentialIcon.vue'),
 		),
 	);
+
+	componentRegistry.register(
+		'agent-modal-multi-step',
+		defineAsyncComponent(
+			async () => await import('@/features/agents/components/modals/AgentModalMultiStep.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'tools-connection-modal',
+		defineAsyncComponent(
+			async () => await import('@/features/shared/toolsConnection/ToolsConnectionModal.vue'),
+		),
+	);
 };
