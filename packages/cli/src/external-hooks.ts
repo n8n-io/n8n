@@ -177,8 +177,6 @@ type HookNames = keyof ExternalHooksMap;
 
 export type WorkflowPreExecuteCaller = {
 	workflowId: string;
-	executionId?: string;
-	nodeName?: string;
 };
 
 // TODO: Derive this type from Hooks

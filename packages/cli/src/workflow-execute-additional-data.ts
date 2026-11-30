@@ -446,8 +446,6 @@ export async function executeWorkflow(
 			{
 				// `parentWorkflowId` is set by core; `parentExecution.workflowId` comes from the node.
 				workflowId: options.parentWorkflowId,
-				executionId: options.parentExecution?.executionId,
-				nodeName: options.node?.name,
 			},
 		);
 	} catch (error) {

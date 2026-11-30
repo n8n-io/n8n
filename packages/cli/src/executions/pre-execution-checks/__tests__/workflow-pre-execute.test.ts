@@ -65,7 +65,7 @@ describe('WorkflowPreExecute', () => {
 	});
 
 	it('passes the calling workflow to workflow.preExecute for a sub-workflow run', async () => {
-		const caller = { workflowId: 'parent-wf', executionId: 'parent-exec', nodeName: 'Call B' };
+		const caller = { workflowId: 'parent-wf' };
 
 		await preExecute.run(workflowData, 'integrated', undefined, undefined, 'project-1', caller);
 

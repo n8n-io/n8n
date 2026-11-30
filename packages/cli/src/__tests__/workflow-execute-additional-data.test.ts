@@ -278,7 +278,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 			expect(workflowPreExecute.run.mock.calls[0][4]).toBe('project-id-1');
 		});
 
-		it('passes the calling workflow, execution and node to preExecute', async () => {
+		it('passes the calling workflow to preExecute', async () => {
 			workflowPreExecute.run.mockRejectedValue(new Error('blocked'));
 
 			await expect(
@@ -290,16 +290,11 @@ describe('WorkflowExecuteAdditionalData', () => {
 						doNotWaitToFinish: false,
 						parentWorkflowId: 'parent-workflow',
 						parentExecution: { executionId: 'parent-execution', workflowId: 'node-supplied-id' },
-						node: mock<INode>({ name: 'Call Sub-workflow' }),
 					}),
 				),
 			).rejects.toThrow('blocked');
 
-			expect(workflowPreExecute.run.mock.calls[0][5]).toEqual({
-				workflowId: 'parent-workflow',
-				executionId: 'parent-execution',
-				nodeName: 'Call Sub-workflow',
-			});
+			expect(workflowPreExecute.run.mock.calls[0][5]).toEqual({ workflowId: 'parent-workflow' });
 		});
 
 		it.each([false, true])(
