@@ -26,6 +26,7 @@ import {
 	N8NStartupError,
 	resolveN8nNativeHttps,
 	type N8NInstancesResult,
+	type N8nProtocol,
 	type N8NStartupDiagnostics,
 } from './services/n8n';
 import { resolvePostgresTlsOptions, type PostgresHelper } from './services/postgres';
@@ -129,7 +130,7 @@ export interface N8NProcessUrl {
 	url: string;
 }
 
-function n8nProcessRole(
+export function n8nProcessRole(
 	containerName: string,
 	projectName: string,
 ): N8NProcessUrl['role'] | undefined {
@@ -140,6 +141,24 @@ function n8nProcessRole(
 	if (name.startsWith(`${projectName}-n8n-worker-`)) return 'worker';
 	if (name.startsWith(`${projectName}-n8n-webhook-`)) return 'webhook';
 	return undefined;
+}
+
+/**
+ * Validate that a `replaceN8N` environment keeps the stack's original protocol.
+ * Keeps `baseUrl`, `mainUrls`, `internalMainUrls`, and `processUrls` consistent across swaps.
+ */
+export function assertReplacementN8nProtocol(
+	currentProtocol: N8nProtocol,
+	env: Readonly<Record<string, string | undefined>>,
+	unsetEnv: readonly string[] = [],
+): N8nProtocol {
+	const replacementProtocol = resolveN8nNativeHttps(env, unsetEnv).protocol;
+	if (replacementProtocol !== currentProtocol) {
+		throw new Error(
+			`replaceN8N cannot change protocol from "${currentProtocol}" to "${replacementProtocol}" (stack URLs keep the original "${currentProtocol}" scheme)`,
+		);
+	}
+	return replacementProtocol;
 }
 
 function shouldServiceStart(name: ServiceName, service: Service, ctx: StartContext): boolean {
@@ -908,15 +927,11 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 					throw new Error('replaceN8N requires a single main without a load balancer');
 				}
 				const replacementUserEnv = { ...env, ...options.env };
-				const replacementProtocol = resolveN8nNativeHttps(
+				assertReplacementN8nProtocol(
+					n8nProtocol,
 					{ ...environment, ...replacementUserEnv },
 					unsetEnv,
-				).protocol;
-				if (replacementProtocol !== n8nProtocol) {
-					throw new Error(
-						`replaceN8N cannot change protocol from "${n8nProtocol}" to "${replacementProtocol}" (stack URLs keep the original "${n8nProtocol}" scheme)`,
-					);
-				}
+				);
 				const current = n8nContainers.find(
 					(c) => c.getName().replace(/^\//, '') === `${uniqueProjectName}-n8n`,
 				);

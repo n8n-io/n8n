@@ -19,6 +19,7 @@ import {
 	normalizeCustomCaCerts,
 	prepareCustomCaDir,
 } from '../helpers/tls-certs';
+import { assertContainerCustomCaMount } from '../services/n8n';
 import {
 	buildTlsProxyCaddyfile,
 	buildTlsProxyContainerName,
@@ -34,7 +35,7 @@ import {
 	validateTlsProxyHostname,
 	validateTlsProxyUpstream,
 } from '../services/tls-proxy';
-import { assertCompatibleStackTlsOptions } from '../stack';
+import { assertCompatibleStackTlsOptions, n8nProcessRole } from '../stack';
 
 describe('resolveTlsProxyOptions', () => {
 	test('is off by default when unset or false', () => {
@@ -237,9 +238,14 @@ describe('selectDefaultSni, buildTlsProxyCaddyfile, and buildTlsProxyContainerNa
 	test('builds container names and HTTPS URLs pointing healthUrl at TLS_PROXY_READINESS_PATH', () => {
 		expect(buildTlsProxyContainerName('proj')).toBe('proj-tls-proxy');
 		expect(buildTlsProxyContainerName('proj', DEFAULT_TLS_PROXY_HOSTNAME)).toBe('proj-tls-proxy');
-		expect(buildTlsProxyContainerName('proj', 'private-api')).toBe('proj-tls-proxy-private-api');
-		expect(buildTlsProxyContainerName('proj', 'n8n')).toBe('proj-tls-proxy-n8n');
-		expect(buildTlsProxyContainerName('proj', 'proxy-n8n')).toBe('proj-tls-proxy-proxy-n8n');
+		expect(buildTlsProxyContainerName('proj', 'private-api')).toBe(
+			'proj-tls-proxy-private-api-proxy',
+		);
+		expect(buildTlsProxyContainerName('proj', 'n8n')).toBe('proj-tls-proxy-n8n-proxy');
+		expect(buildTlsProxyContainerName('proj', 'proxy-n8n')).toBe('proj-tls-proxy-proxy-n8n-proxy');
+		expect(buildTlsProxyContainerName('proj', 'custom-n8n-worker-1')).toBe(
+			'proj-tls-proxy-custom-n8n-worker-1-proxy',
+		);
 
 		expect(
 			buildTlsProxyUrls(DEFAULT_TLS_PROXY_HOSTNAME, DEFAULT_TLS_PROXY_PORT, '127.0.0.1', 49152),
@@ -254,6 +260,40 @@ describe('selectDefaultSni, buildTlsProxyCaddyfile, and buildTlsProxyContainerNa
 			healthUrl: `https://private-api.internal:9443${TLS_PROXY_READINESS_PATH}`,
 			url: 'https://localhost:54321',
 		});
+	});
+
+	test('keeps custom TLS proxy container names isolated from n8n role discovery and suffix-anchored queries', () => {
+		const downstreamN8nPatterns = [
+			/-n8n(-main-1)?$/,
+			/-n8n$/,
+			/-n8n-main-\d+$/,
+			/-n8n-worker-\d+$/,
+			/-n8n-webhook-\d+$/,
+		];
+
+		for (const hostname of [
+			DEFAULT_TLS_PROXY_HOSTNAME,
+			'n8n',
+			'proxy-n8n',
+			'n8n-main-1',
+			'custom-n8n-worker-1',
+			'n8n-webhook-1',
+		]) {
+			const dockerName = `/${buildTlsProxyContainerName('proj', hostname)}`;
+			expect(n8nProcessRole(dockerName, 'proj')).toBeUndefined();
+			for (const pattern of downstreamN8nPatterns) {
+				expect(pattern.test(dockerName)).toBe(false);
+			}
+		}
+
+		expect(n8nProcessRole('/proj-n8n', 'proj')).toBe('main');
+		expect(n8nProcessRole('proj-n8n', 'proj')).toBe('main');
+		expect(n8nProcessRole('/proj-n8n-main-1', 'proj')).toBe('main');
+		expect(n8nProcessRole('/proj-n8n-worker-1', 'proj')).toBe('worker');
+		expect(n8nProcessRole('/proj-n8n-webhook-1', 'proj')).toBe('webhook');
+		expect(n8nProcessRole('/proj-n8n-engine', 'proj')).toBeUndefined();
+		expect(n8nProcessRole('/proj-n8n-tracer', 'proj')).toBeUndefined();
+		expect(n8nProcessRole('/other-proj-n8n', 'proj')).toBeUndefined();
 	});
 });
 
@@ -509,5 +549,61 @@ describe('assertCompatibleStackTlsOptions (tlsProxy and customCaCerts)', () => {
 		expect(() => assertCompatibleStackTlsOptions({ customCaCerts: ['not-a-cert'] })).toThrow(
 			/Invalid custom CA certificate/,
 		);
+	});
+});
+
+describe('assertContainerCustomCaMount', () => {
+	test('rejects copied files targeting /opt/custom-certificates when custom CA mount is active', () => {
+		for (const target of [
+			'/opt/custom-certificates',
+			'/opt/custom-certificates/',
+			'/opt/custom-certificates/extra.pem',
+			'/opt/custom-certificates/nested/extra.pem',
+			'opt/custom-certificates/extra.pem',
+		]) {
+			expect(() =>
+				assertContainerCustomCaMount('proj-n8n', {
+					hasCustomCaCerts: true,
+					filesToCopy: [{ target }],
+				}),
+			).toThrow(
+				`Container "proj-n8n" cannot copy "${target}": the bind mount at "${CUSTOM_CERTIFICATES_CONTAINER_DIR}" hides this path`,
+			);
+		}
+	});
+
+	test('rejects tmpfs mounts hiding /opt/custom-certificates when custom CA mount is active', () => {
+		for (const mountPath of ['/opt', '/opt/custom-certificates', '/opt/custom-certificates/']) {
+			expect(() =>
+				assertContainerCustomCaMount('proj-n8n', {
+					hasCustomCaCerts: true,
+					tmpfs: { [mountPath]: 'rw' },
+				}),
+			).toThrow(
+				`Container "proj-n8n" cannot mount "${CUSTOM_CERTIFICATES_CONTAINER_DIR}": the tmpfs mount at "${mountPath}" hides this path`,
+			);
+		}
+	});
+
+	test('allows non-overlapping files/tmpfs and skips validation when custom CA mount is inactive', () => {
+		expect(() =>
+			assertContainerCustomCaMount('proj-n8n', {
+				hasCustomCaCerts: true,
+				filesToCopy: [
+					{ target: '/opt/custom-certificates-other/extra.pem' },
+					{ target: '/opt/custom-certificates/../other.pem' },
+					{ target: '/tmp/server.crt' },
+				],
+				tmpfs: { '/tmp': 'rw', '/opt-other': 'rw' },
+			}),
+		).not.toThrow();
+
+		expect(() =>
+			assertContainerCustomCaMount('proj-n8n', {
+				hasCustomCaCerts: false,
+				filesToCopy: [{ target: '/opt/custom-certificates/extra.pem' }],
+				tmpfs: { '/opt/custom-certificates': 'rw' },
+			}),
+		).not.toThrow();
 	});
 });

@@ -466,6 +466,44 @@ export function resolveContainerMemoryLimits(
 	};
 }
 
+/**
+ * Validate that copied container files and tmpfs mounts do not conflict with the
+ * `/opt/custom-certificates` bind mount when custom CA certificates are enabled.
+ */
+export function assertContainerCustomCaMount(
+	containerName: string,
+	options: {
+		hasCustomCaCerts: boolean;
+		filesToCopy?: ReadonlyArray<Pick<FileToMount, 'target'>>;
+		tmpfs?: Record<string, string>;
+	},
+): void {
+	if (!options.hasCustomCaCerts) return;
+
+	const hiddenByCustomCaMount = (options.filesToCopy ?? []).find(({ target }) => {
+		const file = posix.resolve('/', target);
+		return isAtOrBelow(file, CUSTOM_CERTIFICATES_CONTAINER_DIR);
+	});
+	if (hiddenByCustomCaMount) {
+		throw new Error(
+			`Container "${containerName}" cannot copy "${hiddenByCustomCaMount.target}": the bind mount at "${CUSTOM_CERTIFICATES_CONTAINER_DIR}" hides this path. Pass additional CA certificates via customCaCerts instead.`,
+		);
+	}
+
+	for (const mountPath of Object.keys(options.tmpfs ?? {})) {
+		const mount = posix.resolve('/', mountPath);
+		const resolvedMount = resolveRunAlias(mount);
+		if (
+			isAtOrBelow(CUSTOM_CERTIFICATES_CONTAINER_DIR, mount) ||
+			isAtOrBelow(resolveRunAlias(CUSTOM_CERTIFICATES_CONTAINER_DIR), resolvedMount)
+		) {
+			throw new Error(
+				`Container "${containerName}" cannot mount "${CUSTOM_CERTIFICATES_CONTAINER_DIR}": the tmpfs mount at "${mountPath}" hides this path.`,
+			);
+		}
+	}
+}
+
 async function createContainer(
 	instance: InstanceConfig,
 	shared: SharedConfig,
@@ -533,29 +571,11 @@ async function createContainer(
 	const hasCustomCaCerts = Boolean(
 		customCertificatesHostDir && customCaCerts && customCaCerts.length > 0,
 	);
-	if (hasCustomCaCerts) {
-		const hiddenByCustomCaMount = filesToCopy.find(({ target }) => {
-			const file = posix.resolve('/', target);
-			return isAtOrBelow(file, CUSTOM_CERTIFICATES_CONTAINER_DIR);
-		});
-		if (hiddenByCustomCaMount) {
-			throw new Error(
-				`Container "${name}" cannot copy "${hiddenByCustomCaMount.target}": the bind mount at "${CUSTOM_CERTIFICATES_CONTAINER_DIR}" hides this path. Pass additional CA certificates via customCaCerts instead.`,
-			);
-		}
-		for (const mountPath of Object.keys(tmpfs ?? {})) {
-			const mount = posix.resolve('/', mountPath);
-			const resolvedMount = resolveRunAlias(mount);
-			if (
-				isAtOrBelow(CUSTOM_CERTIFICATES_CONTAINER_DIR, mount) ||
-				isAtOrBelow(resolveRunAlias(CUSTOM_CERTIFICATES_CONTAINER_DIR), resolvedMount)
-			) {
-				throw new Error(
-					`Container "${name}" cannot mount "${CUSTOM_CERTIFICATES_CONTAINER_DIR}": the tmpfs mount at "${mountPath}" hides this path.`,
-				);
-			}
-		}
-	}
+	assertContainerCustomCaMount(name, {
+		hasCustomCaCerts,
+		filesToCopy,
+		tmpfs,
+	});
 	const { consumer, throwWithLogs, getLogs } = createSilentLogConsumer();
 	const readiness = resolveN8nReadinessProbe(role, environment);
 	const { strategy: waitStrategy, getLastBody: getLastReadinessBody } = createReadinessProbe(

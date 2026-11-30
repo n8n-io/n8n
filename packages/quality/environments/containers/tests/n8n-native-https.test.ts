@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { buildN8nUrl, resolveN8nNativeHttps, resolveN8nReadinessProbe } from '../services/n8n';
-import { assertCompatibleStackTlsOptions } from '../stack';
+import { assertCompatibleStackTlsOptions, assertReplacementN8nProtocol } from '../stack';
 
 const NATIVE_HTTPS_ENV = {
 	N8N_PROTOCOL: 'https',
@@ -214,6 +214,38 @@ describe('assertCompatibleStackTlsOptions (native HTTPS)', () => {
 		expect(() =>
 			assertCompatibleStackTlsOptions({
 				env: { N8N_PROTOCOL: 'https', N8N_SSL_KEY: '/tmp/server.key' },
+			}),
+		).toThrow(/requires both N8N_SSL_KEY and N8N_SSL_CERT/);
+	});
+});
+
+describe('assertReplacementN8nProtocol', () => {
+	test('allows keeping the original HTTP or HTTPS protocol', () => {
+		expect(assertReplacementN8nProtocol('http', {})).toBe('http');
+		expect(assertReplacementN8nProtocol('http', { N8N_PROTOCOL: 'https' })).toBe('http');
+		expect(assertReplacementN8nProtocol('https', NATIVE_HTTPS_ENV)).toBe('https');
+	});
+
+	test('rejects switching between HTTP and HTTPS during replacement', () => {
+		expect(() => assertReplacementN8nProtocol('http', NATIVE_HTTPS_ENV)).toThrow(
+			/replaceN8N cannot change protocol from "http" to "https"/,
+		);
+		expect(() => assertReplacementN8nProtocol('https', { N8N_PROTOCOL: 'http' })).toThrow(
+			/replaceN8N cannot change protocol from "https" to "http"/,
+		);
+		expect(() => assertReplacementN8nProtocol('https', NATIVE_HTTPS_ENV, ['N8N_PROTOCOL'])).toThrow(
+			/replaceN8N cannot change protocol from "https" to "http"/,
+		);
+	});
+
+	test('rejects invalid or half-configured native HTTPS env during replacement', () => {
+		expect(() => assertReplacementN8nProtocol('http', { N8N_PROTOCOL: 'ftp' })).toThrow(
+			/Invalid N8N_PROTOCOL/,
+		);
+		expect(() =>
+			assertReplacementN8nProtocol('https', {
+				N8N_PROTOCOL: 'https',
+				N8N_SSL_KEY: '/tmp/server.key',
 			}),
 		).toThrow(/requires both N8N_SSL_KEY and N8N_SSL_CERT/);
 	});

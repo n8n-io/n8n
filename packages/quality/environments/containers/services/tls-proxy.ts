@@ -373,7 +373,7 @@ export function buildTlsProxyContainerName(
 ): string {
 	return hostname === DEFAULT_TLS_PROXY_HOSTNAME
 		? `${projectName}-${DEFAULT_TLS_PROXY_HOSTNAME}`
-		: `${projectName}-${DEFAULT_TLS_PROXY_HOSTNAME}-${hostname}`;
+		: `${projectName}-${DEFAULT_TLS_PROXY_HOSTNAME}-${hostname}-proxy`;
 }
 
 /**
