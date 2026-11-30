@@ -669,6 +669,30 @@ describe('LeaseClaimer', () => {
 			expect(leases.findHeldBySession).toHaveBeenCalledTimes(2);
 		});
 
+		it('runs one more check with the latest session id when renewals arrive during a check', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			let finishRead!: (rows: Array<{ key: string; fencingToken: number }>) => void;
+			leases.findHeldBySession.mockImplementationOnce(
+				async () => await new Promise((resolve) => (finishRead = resolve)),
+			);
+			leases.findHeldBySession.mockResolvedValue([{ key: 'a', fencingToken: 11 }]);
+
+			await beat('session-1');
+			await beat('session-2');
+			await beat('session-3');
+
+			expect(leases.findHeldBySession).toHaveBeenCalledTimes(1);
+
+			finishRead([{ key: 'a', fencingToken: 11 }]);
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(leases.findHeldBySession.mock.calls.map(([, sessionId]) => sessionId)).toEqual([
+				'session-1',
+				'session-3',
+			]);
+		});
+
 		it('logs and aborts nothing when the read fails', async () => {
 			await claimHeld(['a']);
 			nowMs = 100;
