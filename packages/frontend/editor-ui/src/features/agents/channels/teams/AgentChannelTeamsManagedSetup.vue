@@ -434,6 +434,10 @@ watch(
 			errorMessage.value = '';
 			errorStepId.value = '';
 			adminApprovalNeeded.value = false;
+			// A sign-in that did not finish returns before it changes the selection,
+			// so this never clears a failure that belongs to the new account.
+			connectFailed.value = false;
+			requestCopied.value = false;
 		}
 		if (isConnected && !subscriptionsChecked.value) void checkSubscriptions();
 	},

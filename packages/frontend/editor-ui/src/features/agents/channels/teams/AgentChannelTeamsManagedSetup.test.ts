@@ -428,6 +428,29 @@ describe('AgentChannelTeamsManagedSetup', () => {
 		expect(copySpy).toHaveBeenCalledWith(expect.stringContaining('adminconsent'));
 	});
 
+	it('forgets a sign-in that did not finish when another one is chosen', async () => {
+		const managerCredentials = [
+			{ ...connectedCredential, connected: false },
+			{ ...connectedCredential, id: 'cred-2', name: 'Other organization', connected: false },
+		];
+		const runtime = buildRuntime({ connectManagerCredential: vi.fn().mockResolvedValue(false) });
+		const { getByTestId, queryByTestId, rerender } = render({
+			modelValue: 'cred-1',
+			setup: setupState({ managerCredentials }),
+			runtime,
+		});
+
+		await fireEvent.click(getByTestId('teams-manager-connect'));
+		await waitFor(() => expect(getByTestId('teams-manager-error')).toBeVisible());
+
+		await rerender(
+			props({ modelValue: 'cred-2', setup: setupState({ managerCredentials }), runtime }),
+		);
+
+		await waitFor(() => expect(queryByTestId('teams-manager-error')).not.toBeInTheDocument());
+		expect(getByTestId('teams-admin-consent')).toBeVisible();
+	});
+
 	it('reports a sign-in that threw', async () => {
 		const { getByTestId } = render({
 			runtime: buildRuntime({
