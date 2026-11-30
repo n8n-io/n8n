@@ -834,6 +834,17 @@ describe('LeaseClaimer', () => {
 			expect(metrics.recordFenceCheck).toHaveBeenCalledExactlyOnceWith('test-kind', 'refused');
 		});
 
+		it('counts a check that fails in the database as refused and rethrows', async () => {
+			const lease = await heldLease();
+			leases.lockIfHeld.mockRejectedValue(
+				new Error('canceling statement due to statement timeout'),
+			);
+
+			await expect(lease.isHeld(txCtx)).rejects.toThrow('statement timeout');
+
+			expect(metrics.recordFenceCheck).toHaveBeenCalledExactlyOnceWith('test-kind', 'refused');
+		});
+
 		it('counts nothing when the check throws without a transaction', async () => {
 			const lease = await heldLease();
 
