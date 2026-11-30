@@ -63,14 +63,22 @@ vi.mock('../components/AgentWorkflowPicker.vue', () => ({
 	},
 }));
 
-// The destination menu is covered by the approval suites; the stub offers one fixed workflow destination.
+// The destination menu is covered by the approval suites; the stub offers one
+// fixed workflow destination, overridable per test.
+const menuDestination = vi.hoisted(() => ({
+	value: { method: 'workflow' as const, workflowId: 'wf-9', name: 'Security review' },
+}));
 vi.mock('../components/AgentApprovalDestinationMenu.vue', () => ({
 	default: {
 		name: 'AgentApprovalDestinationMenu',
 		props: { context: Object, projectId: String, disabled: Boolean, label: String },
 		emits: ['select', 'attach'],
-		template:
-			"<button type=\"button\" v-bind=\"$attrs\" @click=\"$emit('select', { method: 'workflow', workflowId: 'wf-9', name: 'Security review' })\" />",
+		computed: {
+			destination() {
+				return menuDestination.value;
+			},
+		},
+		template: '<button type="button" v-bind="$attrs" @click="$emit(\'select\', destination)" />',
 	},
 }));
 
@@ -237,13 +245,17 @@ function savedConfig(wrapper: ReturnType<typeof mountModal>): AgentToolGuardrail
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	menuDestination.value = { method: 'workflow', workflowId: 'wf-9', name: 'Security review' };
 });
 
 describe('AgentGuardrailModal', () => {
-	it('disables create until the kind requires no more input', async () => {
+	it('validates on submit instead of disabling save, and keeps the form open on failure', async () => {
 		const wrapper = mountModal();
 
-		expect(saveButton(wrapper).attributes('disabled')).toBeDefined();
+		// Save stays enabled; a submit with no keywords saves nothing and
+		// names the problem.
+		await saveButton(wrapper).trigger('click');
+		expect(wrapper.emitted('save')).toBeUndefined();
 
 		const keywordInput = wrapper.find('[data-testid="agent-guardrail-keywords"]');
 		await keywordInput.setValue('internal');
@@ -253,7 +265,8 @@ describe('AgentGuardrailModal', () => {
 		expect(wrapper.get('[data-testid="agent-guardrail-keywords-tag"]').text()).toContain(
 			'internal',
 		);
-		expect(saveButton(wrapper).attributes('disabled')).toBeUndefined();
+		await saveButton(wrapper).trigger('click');
+		expect(wrapper.emitted('save')).toHaveLength(1);
 	});
 
 	it('creates a keywords guardrail with all tools and no tools field', async () => {
@@ -304,7 +317,7 @@ describe('AgentGuardrailModal', () => {
 		expect(savedConfig(wrapper).id).toBe('block_secrets-2');
 	});
 
-	it('writes typed tool refs for selected tools and stays disabled until one is picked', async () => {
+	it('writes typed tool refs for selected tools and fails a submit until one is picked', async () => {
 		const wrapper = mountModal();
 
 		const keywordInput = wrapper.find('[data-testid="agent-guardrail-keywords"]');
@@ -313,7 +326,9 @@ describe('AgentGuardrailModal', () => {
 
 		// The "All tools" switch starts on; toggling it off narrows the scope.
 		await wrapper.get('[data-testid="agent-guardrail-tools-all"]').trigger('click');
-		expect(saveButton(wrapper).attributes('disabled')).toBeDefined();
+		await saveButton(wrapper).trigger('click');
+		expect(wrapper.emitted('save')).toBeUndefined();
+		expect(wrapper.text()).toContain('agents.builder.guardrails.validation.tools');
 
 		// The picker lists node and workflow tools with a stable id; the legacy
 		// workflow without one is skipped.
@@ -327,7 +342,6 @@ describe('AgentGuardrailModal', () => {
 			'node:HTTP Request',
 			'workflow:wf-1',
 		]);
-		expect(saveButton(wrapper).attributes('disabled')).toBeUndefined();
 
 		await saveButton(wrapper).trigger('click');
 
@@ -343,10 +357,11 @@ describe('AgentGuardrailModal', () => {
 
 		// The switch starts on: every entity is covered. Toggling it off narrows the scope.
 		await wrapper.get('[data-testid="agent-guardrail-pii-all"]').trigger('click');
-		expect(saveButton(wrapper).attributes('disabled')).toBeDefined();
+		await saveButton(wrapper).trigger('click');
+		expect(wrapper.emitted('save')).toBeUndefined();
+		expect(wrapper.text()).toContain('agents.builder.guardrails.validation.entities');
 
 		await selectMultiple(wrapper, 'agent-guardrail-pii-entities', ['EMAIL_ADDRESS', 'US_SSN']);
-		expect(saveButton(wrapper).attributes('disabled')).toBeUndefined();
 
 		await saveButton(wrapper).trigger('click');
 
@@ -540,11 +555,13 @@ describe('AgentGuardrailModal', () => {
 		await keywordInput.trigger('keydown.enter');
 		await selectSingle(wrapper, 'agent-guardrail-response', 'approval');
 
-		// No configurations exist: the empty-state hint shows and save stays off.
+		// No configurations exist: the empty-state hint shows and a submit fails.
 		expect(wrapper.find('[data-testid="agent-guardrail-approval-configuration"]').exists()).toBe(
 			false,
 		);
-		expect(saveButton(wrapper).attributes('disabled')).toBeDefined();
+		await saveButton(wrapper).trigger('click');
+		expect(wrapper.emitted('save')).toBeUndefined();
+		expect(wrapper.text()).toContain('agents.builder.guardrails.validation.approvalTarget');
 
 		await wrapper.setProps({
 			approvalConfigurations: [
@@ -552,7 +569,6 @@ describe('AgentGuardrailModal', () => {
 			],
 		});
 		await selectSingle(wrapper, 'agent-guardrail-approval-configuration', 'config-1');
-		expect(saveButton(wrapper).attributes('disabled')).toBeUndefined();
 		await saveButton(wrapper).trigger('click');
 
 		expect(savedConfig(wrapper)).toMatchObject({
@@ -595,7 +611,6 @@ describe('AgentGuardrailModal', () => {
 
 		// The configuration list derives from the agent config, so it re-renders.
 		await wrapper.setProps({ approvalConfigurations: [configuration] });
-		expect(saveButton(wrapper).attributes('disabled')).toBeUndefined();
 		await saveButton(wrapper).trigger('click');
 
 		expect(savedConfig(wrapper)).toMatchObject({
@@ -604,6 +619,34 @@ describe('AgentGuardrailModal', () => {
 			response: 'approval',
 			approvalConfigurationId: configuration.id,
 		});
+	});
+
+	it('ignores a channel destination: a guardrail review routes to workflows only', async () => {
+		const saveConfiguration = vi.fn();
+		const approvalContext: AgentHitlContext = {
+			getConfig: () => null,
+			saveConfiguration,
+		};
+		menuDestination.value = {
+			method: 'channel',
+			channel: 'slack',
+			credentialId: 'cred-1',
+			recipient: { kind: 'user', id: 'U1', name: '@reviewer' },
+			name: '@reviewer',
+		};
+		const wrapper = mountModal({ kind: 'keywords', approvalContext });
+		const keywordInput = wrapper.find('[data-testid="agent-guardrail-keywords"]');
+		await keywordInput.setValue('secret');
+		await keywordInput.trigger('keydown.enter');
+		await selectSingle(wrapper, 'agent-guardrail-response', 'approval');
+
+		await wrapper
+			.get('[data-testid="agent-guardrail-approval-configuration-add"]')
+			.trigger('click');
+
+		// A channel destination can neither block, redact, nor notify, so the
+		// guardrail never saves or selects one.
+		expect(saveConfiguration).not.toHaveBeenCalled();
 	});
 
 	it('keeps the plain hint without a review context', async () => {
@@ -621,10 +664,12 @@ describe('AgentGuardrailModal', () => {
 
 	it('requires a check workflow for the workflow kind and writes its id', async () => {
 		const wrapper = mountModal({ kind: 'workflow' });
-		expect(saveButton(wrapper).attributes('disabled')).toBeDefined();
+
+		await saveButton(wrapper).trigger('click');
+		expect(wrapper.emitted('save')).toBeUndefined();
+		expect(wrapper.text()).toContain('agents.builder.guardrails.validation.checkWorkflow');
 
 		await wrapper.find('[data-testid="agent-guardrail-check-workflow"]').setValue('wf-7');
-		expect(saveButton(wrapper).attributes('disabled')).toBeUndefined();
 		await saveButton(wrapper).trigger('click');
 
 		expect(savedConfig(wrapper)).toMatchObject({

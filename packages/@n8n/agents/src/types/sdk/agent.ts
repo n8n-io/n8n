@@ -558,9 +558,8 @@ export type PendingToolCall = {
 			continuation?: JSONValue;
 			runId: string;
 			/**
-			 * The input was schema-validated and then rewritten by a
-			 * before-stage guardrail redaction. A resume keeps the rewrite
-			 * and skips re-validation, which the mask can fail.
+			 * If the input was schema-validated and then rewritten by a
+			 * before-stage guardrail redaction.
 			 */
 			inputRedacted?: true;
 	  }

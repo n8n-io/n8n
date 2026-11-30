@@ -202,7 +202,7 @@ watch(
 	width: 100%;
 	justify-content: space-between;
 	align-items: center;
-	text-align: left;
+	text-align: start;
 	padding: var(--spacing--sm) var(--spacing--md);
 	cursor: pointer;
 

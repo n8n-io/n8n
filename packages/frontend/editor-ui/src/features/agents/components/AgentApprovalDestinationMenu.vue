@@ -27,6 +27,8 @@ const props = defineProps<{
 	excludeIds?: string[];
 	iconOnly?: boolean;
 	teleported?: boolean;
+	/** Offer workflow destinations only; a guardrail review cannot route to a channel. */
+	workflowOnly?: boolean;
 	label: string;
 	testId?: string;
 }>();
@@ -43,7 +45,8 @@ const createWorkflow = useCreateApprovalWorkflow();
 const PAGE_SIZE = 20;
 const existingApprovers = computed(() =>
 	(props.context.getConfig()?.hitlConfigurations ?? []).filter(
-		({ id }) => !props.excludeIds?.includes(id),
+		({ id, method }) =>
+			!props.excludeIds?.includes(id) && (!props.workflowOnly || method === 'workflow'),
 	),
 );
 // The portaled menu sits above the fullscreen Builder and below the dialog overlay.
@@ -136,6 +139,10 @@ watch([open, agentId, () => props.projectId], async ([value, id, projectId], _, 
 		active = false;
 	});
 	if (!value || !id) return;
+	if (props.workflowOnly) {
+		channels.value = [];
+		return;
+	}
 	try {
 		const result = await getAgentHitlChannels(api, projectId, id);
 		if (active) channels.value = result;
@@ -379,7 +386,7 @@ async function enter(value: typeof source.value) {
 						<N8nIcon icon="chevron-right" :class="$style.chevron" />
 					</button>
 					<button
-						v-for="channel in channels"
+						v-for="channel in workflowOnly ? [] : channels"
 						:key="`${channel.channel}:${channel.credentialId}`"
 						type="button"
 						:class="$style.item"
@@ -520,6 +527,9 @@ async function enter(value: typeof source.value) {
 	font-size: var(--font-size--2xs);
 	color: var(--text-color--subtler);
 }
+/* Raw buttons, not N8nDropdownMenu: each source opens a nested popover with
+   its own search, loading and failure states, which dropdown items cannot
+   express yet (migration tracked as follow-up). */
 .item {
 	display: flex;
 	align-items: center;
@@ -527,7 +537,7 @@ async function enter(value: typeof source.value) {
 	width: 100%;
 	padding: var(--spacing--2xs) var(--spacing--xs);
 	border: 0;
-	text-align: left;
+	text-align: start;
 	background: transparent;
 	color: var(--text-color);
 	font-size: var(--font-size--sm);
@@ -544,6 +554,6 @@ async function enter(value: typeof source.value) {
 	}
 }
 .chevron {
-	margin-left: auto;
+	margin-inline-start: auto;
 }
 </style>

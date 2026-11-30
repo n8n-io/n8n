@@ -99,6 +99,8 @@ const approvalConfigurationId = ref('');
 const checkWorkflowId = ref('');
 const toolScope = ref<'all' | 'selected'>('all');
 const selectedToolKeys = ref<string[]>([]);
+/** Save validates on submit; errors appear only after a failed attempt. */
+const submitted = ref(false);
 
 /** True while the form is loaded from the entry, so a kind change does not wipe it. */
 let initializing = false;
@@ -129,6 +131,7 @@ watch(
 	(open) => {
 		if (!open) return;
 		initializing = true;
+		submitted.value = false;
 		const guardrail = props.guardrail;
 		name.value = guardrail?.name ?? '';
 		selectedKind.value = guardrail?.kind ?? props.kind;
@@ -264,6 +267,10 @@ const approvalConfigurationOptions = computed(() =>
  */
 function addApprovalConfiguration(destination: ApprovalDestination) {
 	if (!props.approvalContext || props.disabled) return;
+	// A guardrail review must route to a workflow: a channel destination can
+	// neither block, redact, nor notify. The menu offers workflows only; the
+	// guard keeps a stale channel destination from slipping through.
+	if (destination.method !== 'workflow') return;
 	const configuration = { ...destination, id: generateNanoId() };
 	props.approvalContext.saveConfiguration(configuration);
 	approvalConfigurationId.value = configuration.id;
@@ -288,6 +295,59 @@ const canSave = computed(() => {
 	if (threshold.value !== undefined && (threshold.value < 0 || threshold.value > 1)) return false;
 	return true;
 });
+
+/**
+ * Errors appear only after a submit attempt; the failing fields are marked
+ * and focused in order.
+ */
+const keywordsError = computed(
+	() => submitted.value && selectedKind.value === 'keywords' && keywords.value.length === 0,
+);
+const entitiesError = computed(
+	() =>
+		submitted.value &&
+		selectedKind.value === 'pii' &&
+		piiType.value === 'selected' &&
+		piiEntities.value.length === 0,
+);
+const checkWorkflowError = computed(
+	() => submitted.value && selectedKind.value === 'workflow' && checkWorkflowId.value.trim() === '',
+);
+const thresholdError = computed(
+	() =>
+		submitted.value &&
+		threshold.value !== undefined &&
+		(threshold.value < 0 || threshold.value > 1),
+);
+const approvalTargetError = computed(
+	() =>
+		submitted.value && response.value === 'approval' && approvalConfigurationId.value.length === 0,
+);
+const toolsError = computed(
+	() => submitted.value && toolScope.value === 'selected' && selectedTools.value.length === 0,
+);
+
+/** Focus the first failing control, in field order. */
+function focusFirstInvalid(): boolean {
+	const testId = keywordsError.value
+		? 'agent-guardrail-keywords'
+		: entitiesError.value
+			? 'agent-guardrail-pii-entities'
+			: checkWorkflowError.value
+				? 'agent-guardrail-check-workflow'
+				: thresholdError.value
+					? 'agent-guardrail-threshold'
+					: approvalTargetError.value
+						? 'agent-guardrail-approval-configuration'
+						: toolsError.value
+							? 'agent-guardrail-tools-picker'
+							: undefined;
+	if (!testId) return false;
+	const root = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+	if (!root) return false;
+	(root.querySelector('input') ?? root).focus();
+	return true;
+}
 
 /**
  * The response field, narrowed to the kind the config carries: the picker only
@@ -371,7 +431,11 @@ function buildConfig(): AgentToolGuardrailConfig {
 }
 
 function onSave() {
-	if (!canSave.value) return;
+	submitted.value = true;
+	if (!canSave.value) {
+		focusFirstInvalid();
+		return;
+	}
 	emit('save', buildConfig());
 	emit('update:open', false);
 }
@@ -436,9 +500,17 @@ function onRemove() {
 								v-model="keywords"
 								:placeholder="i18n.baseText('agents.builder.guardrails.keywords.placeholder')"
 								:disabled="disabled"
+								:aria-invalid="keywordsError"
+								:aria-describedby="keywordsError ? 'agent-guardrail-keywords-error' : undefined"
 								test-id="agent-guardrail-keywords"
 							/>
-							<N8nText v-if="keywords.length === 0" size="small" :class="$style.hint">
+							<N8nText
+								v-if="keywords.length === 0"
+								id="agent-guardrail-keywords-error"
+								size="small"
+								:color="keywordsError ? 'danger' : undefined"
+								:class="$style.hint"
+							>
 								{{ i18n.baseText('agents.builder.guardrails.keywords.hint') }}
 							</N8nText>
 						</div>
@@ -477,6 +549,8 @@ function onRemove() {
 								size="small"
 								:disabled="disabled"
 								:class="$style.tagSelect"
+								:aria-invalid="entitiesError"
+								:aria-describedby="entitiesError ? 'agent-guardrail-entities-error' : undefined"
 								data-testid="agent-guardrail-pii-entities"
 								@update:model-value="piiEntities = $event"
 							>
@@ -487,6 +561,15 @@ function onRemove() {
 									:label="option.label"
 								/>
 							</N8nSelect>
+							<N8nText
+								v-if="entitiesError"
+								id="agent-guardrail-entities-error"
+								size="small"
+								color="danger"
+								:class="$style.hint"
+							>
+								{{ i18n.baseText('agents.builder.guardrails.validation.entities') }}
+							</N8nText>
 						</div>
 					</template>
 
@@ -571,11 +654,24 @@ function onRemove() {
 								:project-id="projectId"
 								:disabled="disabled"
 								for-guardrail-check
+								:aria-invalid="checkWorkflowError"
+								:aria-describedby="
+									checkWorkflowError ? 'agent-guardrail-check-workflow-error' : undefined
+								"
 								data-testid="agent-guardrail-check-workflow"
 								@update:model-value="checkWorkflowId = $event"
 							/>
 							<N8nText size="small" :class="$style.hint">
 								{{ i18n.baseText('agents.builder.guardrails.workflow.checkWorkflow.hint') }}
+							</N8nText>
+							<N8nText
+								v-if="checkWorkflowError"
+								id="agent-guardrail-check-workflow-error"
+								size="small"
+								color="danger"
+								:class="$style.hint"
+							>
+								{{ i18n.baseText('agents.builder.guardrails.validation.checkWorkflow') }}
 							</N8nText>
 						</div>
 					</template>
@@ -614,11 +710,22 @@ function onRemove() {
 								:placeholder="
 									i18n.baseText('agents.builder.guardrails.model.threshold.placeholder')
 								"
+								:aria-invalid="thresholdError"
+								:aria-describedby="thresholdError ? 'agent-guardrail-threshold-error' : undefined"
 								data-testid="agent-guardrail-threshold"
 								@update:model-value="threshold = $event ?? undefined"
 							/>
 							<N8nText size="small" :class="$style.hint">
 								{{ i18n.baseText('agents.builder.guardrails.model.threshold.hint') }}
+							</N8nText>
+							<N8nText
+								v-if="thresholdError"
+								id="agent-guardrail-threshold-error"
+								size="small"
+								color="danger"
+								:class="$style.hint"
+							>
+								{{ i18n.baseText('agents.builder.guardrails.validation.threshold') }}
 							</N8nText>
 						</div>
 					</template>
@@ -657,6 +764,8 @@ function onRemove() {
 						:model-value="approvalConfigurationId"
 						size="small"
 						:disabled="disabled"
+						:aria-invalid="approvalTargetError"
+						:aria-describedby="approvalTargetError ? 'agent-guardrail-approval-error' : undefined"
 						data-testid="agent-guardrail-approval-configuration"
 						@update:model-value="approvalConfigurationId = $event"
 					>
@@ -670,11 +779,21 @@ function onRemove() {
 					<N8nText v-else size="small" :class="$style.hint">
 						{{ i18n.baseText('agents.builder.guardrails.approval.configuration.none') }}
 					</N8nText>
+					<N8nText
+						v-if="approvalTargetError"
+						id="agent-guardrail-approval-error"
+						size="small"
+						color="danger"
+						:class="$style.hint"
+					>
+						{{ i18n.baseText('agents.builder.guardrails.validation.approvalTarget') }}
+					</N8nText>
 					<AgentApprovalDestinationMenu
 						v-if="approvalContext"
 						:context="approvalContext"
 						:project-id="projectId ?? ''"
 						:disabled="disabled"
+						workflow-only
 						:class="$style.addReview"
 						:label="i18n.baseText('agents.builder.guardrails.approval.configuration.add')"
 						data-testid="agent-guardrail-approval-configuration-add"
@@ -711,6 +830,8 @@ function onRemove() {
 							size="small"
 							:disabled="disabled"
 							:class="$style.toolSelect"
+							:aria-invalid="toolsError"
+							:aria-describedby="toolsError ? 'agent-guardrail-tools-error' : undefined"
 							data-testid="agent-guardrail-tools-picker"
 							@update:model-value="selectedToolKeys = $event"
 						>
@@ -723,6 +844,15 @@ function onRemove() {
 						</N8nSelect>
 						<N8nText v-else size="small" :class="$style.hint">
 							{{ i18n.baseText('agents.builder.guardrails.tools.none') }}
+						</N8nText>
+						<N8nText
+							v-if="toolsError"
+							id="agent-guardrail-tools-error"
+							size="small"
+							color="danger"
+							:class="$style.hint"
+						>
+							{{ i18n.baseText('agents.builder.guardrails.validation.tools') }}
 						</N8nText>
 					</template>
 				</div>
@@ -747,7 +877,7 @@ function onRemove() {
 		<template #footerActions>
 			<N8nButton
 				variant="solid"
-				:disabled="disabled || !canSave"
+				:disabled="disabled"
 				data-testid="agent-guardrail-save"
 				@click="onSave"
 			>

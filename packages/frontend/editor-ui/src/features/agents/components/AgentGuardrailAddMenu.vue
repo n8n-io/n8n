@@ -63,7 +63,7 @@ const anchor = computed(() => {
 <style module lang="scss">
 .emptyAddButton {
 	--button--color: var(--text-color--subtler);
-	margin-left: calc(-1 * var(--spacing--xs));
+	margin-inline-start: calc(-1 * var(--spacing--xs));
 	margin-top: calc(-1 * var(--spacing--4xs));
 
 	&:hover {
