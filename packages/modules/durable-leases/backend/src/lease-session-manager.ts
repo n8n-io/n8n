@@ -28,6 +28,10 @@ export interface LeaseSessionManagerDeps {
 	logger: Logger;
 }
 
+export interface LeaseSessionListener {
+	onSessionStarted(sessionId: string): void;
+}
+
 interface InsertInFlight {
 	id: string;
 	startedMono: number;
@@ -69,7 +73,17 @@ export class LeaseSessionManager {
 
 	private readonly abandonedInserts = new Set<Promise<void>>();
 
+	private listener: LeaseSessionListener | undefined;
+
 	constructor(private readonly deps: LeaseSessionManagerDeps) {}
+
+	get currentSessionId(): string | undefined {
+		return this.currentId;
+	}
+
+	setListener(listener: LeaseSessionListener): void {
+		this.listener = listener;
+	}
 
 	async start(): Promise<void> {
 		if (this.stopped) return;
@@ -168,6 +182,15 @@ export class LeaseSessionManager {
 		}
 		this.currentId = id;
 		this.moveDeadlines(sent);
+		this.notifySessionStarted(id);
+	}
+
+	private notifySessionStarted(id: string): void {
+		try {
+			this.listener?.onSessionStarted(id);
+		} catch (error) {
+			this.warn('Lease session listener failed', { sessionId: id, error });
+		}
 	}
 
 	private scheduleBeat(): void {
