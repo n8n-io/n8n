@@ -45,6 +45,16 @@ export class ExecutionSecurityContextFactory {
 	) {}
 
 	async createForAdmission(input: AdmissionSecurityInput): Promise<ExecutionSecurityContext> {
+		if (!input.actor || typeof input.actor.id !== 'string' || input.actor.id.trim().length === 0) {
+			throw new SecurityContextAdmissionError('Actor id must be a non-empty string');
+		}
+		if (
+			input.onBehalfOf !== undefined &&
+			(typeof input.onBehalfOf.id !== 'string' || input.onBehalfOf.id.trim().length === 0)
+		) {
+			throw new SecurityContextAdmissionError('onBehalfOf id must be a non-empty string');
+		}
+
 		const projectId = await this.resolveProjectId(input);
 		const redactionFloor = await this.resolveRedactionFloor(input.workflow);
 
@@ -72,33 +82,34 @@ export class ExecutionSecurityContextFactory {
 	 * receive verified actor, OBO, projectId, and redactionFloor invariants.
 	 */
 	toCallerContext(securityContext: ExecutionSecurityContext, hostMode: string): CallerContext {
-		const userId =
-			securityContext.onBehalfOf?.kind === 'user'
+		const userId = securityContext.onBehalfOf
+			? securityContext.onBehalfOf.kind === 'user'
 				? securityContext.onBehalfOf.id
-				: securityContext.actor.kind === 'user'
-					? securityContext.actor.id
-					: undefined;
+				: undefined
+			: securityContext.actor.kind === 'user'
+				? securityContext.actor.id
+				: undefined;
 
-		return {
+		return Object.freeze({
 			...(userId ? { userId } : {}),
 			projectId: securityContext.projectId,
 			hostMode,
 			securityContext,
-		};
+		});
 	}
 
 	private async resolveProjectId(input: AdmissionSecurityInput): Promise<string> {
-		if (input.projectId && input.projectId.length > 0) {
-			return input.projectId;
-		}
+		// Always derive project ownership from authoritative server state; never trust
+		// caller-supplied projectId values.
 		try {
 			const project = await this.ownershipService.getWorkflowProjectCached(input.workflow.id);
-			if (!project?.id) {
+			const projectId = typeof project?.id === 'string' ? project.id.trim() : '';
+			if (projectId.length === 0) {
 				throw new SecurityContextAdmissionError(
 					`Cannot resolve owning project for workflow ${input.workflow.id}`,
 				);
 			}
-			return project.id;
+			return projectId;
 		} catch (error) {
 			if (error instanceof SecurityContextAdmissionError) throw error;
 			throw new SecurityContextAdmissionError(
