@@ -1,53 +1,8 @@
-name: 'Release: Create Pull Request'
-run-name: "Release: Create ${{ inputs['release-type'] }} PR from ${{ inputs['base-branch'] }}"
+name: 'Release: Create v2 Patch Pull Request'
+run-name: 'Release: Create patch PR from 2.x'
 
 on:
-  workflow_call:
-    inputs:
-      base-branch:
-        description: 'The branch, tag, or commit to create this release PR from.'
-        required: true
-        type: string
-
-      release-type:
-        description: 'A SemVer release type.'
-        required: true
-        type: string
-
-      prerelease:
-        description: 'Publish without promoting release channels or running stable release maintenance.'
-        required: false
-        type: boolean
-        default: false
-
-    outputs:
-      pull-request-number:
-        description: 'Number of the created pull request'
-        value: ${{ jobs.create-release-pr.outputs.pull-request-number }}
-
   workflow_dispatch:
-    inputs:
-      base-branch:
-        description: 'The branch, tag, or commit to create this release PR from.'
-        required: true
-        default: 'master'
-
-      release-type:
-        description: 'A SemVer release type.'
-        required: true
-        type: choice
-        default: 'minor'
-        options:
-          - patch
-          - minor
-          - major
-          - experimental
-          - premajor
-
-      prerelease:
-        description: 'Publish without promoting release channels or running stable release maintenance.'
-        type: boolean
-        default: false
 
 permissions: {}
 
@@ -60,10 +15,17 @@ jobs:
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
     steps:
+      - name: Verify the workflow runs on 2.x
+        run: |
+          if [[ "$GITHUB_REF" != 'refs/heads/2.x' ]]; then
+            echo '::error::Run this workflow on the 2.x branch.'
+            exit 1
+          fi
+
       - name: Checkout release base
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.base-branch }}
+          ref: 2.x
           persist-credentials: false
 
       - name: Resolve base commit
@@ -86,24 +48,6 @@ jobs:
       pull-request-number: ${{ steps.create-pr.outputs.pull-request-number }}
 
     steps:
-      - name: Validate release inputs
-        env:
-          BASE_BRANCH: ${{ inputs.base-branch }}
-          PRERELEASE: ${{ inputs.prerelease }}
-          RELEASE_TYPE: ${{ inputs.release-type }}
-        run: |
-          if [ "$PRERELEASE" != "true" ]; then
-            exit 0
-          fi
-          if [ "$BASE_BRANCH" != "3.x" ]; then
-            echo "::error::Standalone prereleases must use the 3.x base branch."
-            exit 1
-          fi
-          if [[ ! "$RELEASE_TYPE" =~ ^(major|minor|patch)$ ]]; then
-            echo "::error::Standalone prereleases only support major, minor, or patch release types."
-            exit 1
-          fi
-
       - name: Generate GitHub App Token
         id: generate_token
         uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # v2.2.1
@@ -143,7 +87,7 @@ jobs:
           fi
           echo "NEXT_RELEASE=$NEXT_RELEASE" >> "$GITHUB_ENV"
         env:
-          RELEASE_TYPE: ${{ inputs.release-type }}
+          RELEASE_TYPE: patch
 
       - name: Update Changelog
         run: node .github/scripts/update-changelog.mjs
@@ -156,8 +100,6 @@ jobs:
 
       - name: Generate PR body
         id: generate-body
-        env:
-          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -e
           CHANGELOG_FILE="CHANGELOG-${{ env.NEXT_RELEASE }}.md"
@@ -165,9 +107,6 @@ jobs:
 
           {
             echo "content<<${DELIMITER}"
-            if [ "$PRERELEASE" = "true" ]; then
-              echo '<!-- release-prerelease -->'
-            fi
             if [ -f "${CHANGELOG_FILE}" ]; then
               cat "${CHANGELOG_FILE}"
             else
@@ -185,8 +124,8 @@ jobs:
           branch: 'release-pr/${{ env.NEXT_RELEASE }}'
           commit-message: ':rocket: Release ${{ env.NEXT_RELEASE }}'
           delete-branch: true
-          labels: release,release:${{ inputs.release-type }},automation:release
-          title: "${{ inputs.prerelease && ':rocket: Pre-release' || ':rocket: Release' }} ${{ env.NEXT_RELEASE }}"
+          labels: release,release:patch,automation:release
+          title: ':rocket: Release ${{ env.NEXT_RELEASE }}'
           body: ${{ steps.generate-body.outputs.content }}
 
   approve-and-automerge:
