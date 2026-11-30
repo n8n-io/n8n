@@ -138,12 +138,12 @@ describe('LeaseSessionRepository', () => {
 		expect(await findRow(session.id)).toBeNull();
 	});
 
-	describe('isLive', () => {
-		it('is true for a live session', async () => {
+	describe('existsUnexpired', () => {
+		it('is true for an unexpired session', async () => {
 			const session = newSession(20);
 			await repository.insertSession(session, {});
 
-			await expect(repository.isLive(session.id, {})).resolves.toBe(true);
+			await expect(repository.existsUnexpired(session.id, {})).resolves.toBe(true);
 		});
 
 		it('is false for an expired session', async () => {
@@ -153,15 +153,15 @@ describe('LeaseSessionRepository', () => {
 				.getRepository(LeaseSession)
 				.update({ id: session.id }, { expiresAt: new Date(Date.now() - 60_000) });
 
-			await expect(repository.isLive(session.id, {})).resolves.toBe(false);
+			await expect(repository.existsUnexpired(session.id, {})).resolves.toBe(false);
 		});
 
 		it('is false for a missing session', async () => {
-			await expect(repository.isLive(randomUUID(), {})).resolves.toBe(false);
+			await expect(repository.existsUnexpired(randomUUID(), {})).resolves.toBe(false);
 		});
 	});
 
-	describe('countLive', () => {
+	describe('countUnexpired', () => {
 		const expire = async (id: string) =>
 			await Container.get(DataSource)
 				.getRepository(LeaseSession)
@@ -179,7 +179,7 @@ describe('LeaseSessionRepository', () => {
 			await repository.insertSession({ ...newSession(20), leaseKind: 'other-kind' }, {});
 			await expire(expired.id);
 
-			await expect(repository.countLive('test-kind', {})).resolves.toBe(2);
+			await expect(repository.countUnexpired('test-kind', {})).resolves.toBe(2);
 		});
 	});
 });
