@@ -5,6 +5,7 @@ import type { ClaimableFilter, LeaseAssignment, LeaseHolderFence } from '@n8n/db
 import {
 	DbConnectionOptions,
 	dbNowLiteral,
+	dbNowPlusMsLiteral,
 	Lease,
 	LeaseKind,
 	LeaseRepository,
@@ -594,7 +595,11 @@ describe('LeaseRepository', () => {
 					.getRawOne();
 				await Container.get(DataSource)
 					.getRepository(LeaseSession)
-					.update({ id: holder }, { expiresAt: new Date(Date.now() + 300) });
+					.createQueryBuilder()
+					.update()
+					.set({ expiresAt: () => dbNowPlusMsLiteral(true, 300) })
+					.where('id = :id', { id: holder })
+					.execute();
 
 				const startedAt = Date.now();
 				const fenced = Container.get(TransactionRunner).run(
