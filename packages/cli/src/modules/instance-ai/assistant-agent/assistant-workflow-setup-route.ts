@@ -119,26 +119,29 @@ export class AssistantWorkflowSetupRoute {
 	 * its checklist in the setup panel, which does not suspend the turn. Throws
 	 * when a marker is not stored, so that the tool can retry.
 	 */
-	async markWorkflowSetupHandled(workflowId: string): Promise<void> {
+	async markWorkflowSetupHandled(workflowId: string, runId: string): Promise<void> {
 		await this.markRouted(new Set([workflowId]));
-		await this.reportSetupCompleted(workflowId);
+		await this.reportSetupCompleted(workflowId, runId);
 	}
 
 	/**
 	 * Reports that the setup tool completed the setup of a routed build. The
-	 * turn that resumes a setup card calls it when it ends. Best effort.
+	 * turn that resumes a setup card calls it when it ends. A workflow can have
+	 * more than one routed build: the build of the run wins, then the latest.
+	 * Best effort.
 	 */
-	async reportSetupCompleted(workflowId: string): Promise<void> {
+	async reportSetupCompleted(workflowId: string, runId: string): Promise<void> {
 		try {
 			const records = await this.storage.listWorkItems(this.threadId);
-			const obligation = records
+			const routed = records
 				.filter((record) => record.state.setupRoutedAt)
 				.map((record) => this.obligationOf(record))
-				.findLast(
+				.filter(
 					(candidate) =>
 						candidate.workflowId === workflowId &&
 						candidate.setupRequirement?.status === 'required',
 				);
+			const obligation = routed.findLast((candidate) => candidate.runId === runId) ?? routed.at(-1);
 			if (obligation) this.trackObligation(obligation, 'setup_completed_by_tool');
 		} catch (error) {
 			this.logger.warn('Failed to report the completed setup of an Assistant build', {

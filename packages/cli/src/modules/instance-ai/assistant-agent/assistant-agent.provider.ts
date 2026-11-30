@@ -569,7 +569,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					// A suspended turn can still be building the workflows it marked.
 					if (outcome.status !== 'suspended') {
 						if (answeredSetupWorkflowId) {
-							await setupRoute.reportSetupCompleted(answeredSetupWorkflowId);
+							await setupRoute.reportSetupCompleted(answeredSetupWorkflowId, runId);
 						}
 						const archived = await this.archiveTemporaryWorkflows(
 							environment.context.workflowService,
@@ -837,7 +837,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			},
 			// The setup panel announces the checklist without suspending the turn.
 			markWorkflowSetupHandled: async (workflowId) =>
-				await setupRoute.markWorkflowSetupHandled(workflowId),
+				await setupRoute.markWorkflowSetupHandled(workflowId, options.runId),
 			sandbox: {
 				resolveConfig: async () =>
 					lease?.config ?? {

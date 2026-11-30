@@ -366,18 +366,28 @@ export class SystemAgentExecutionService {
 
 	/**
 	 * The host metadata of the run that a thread holds suspended while no turn
-	 * runs. Read it before the cancel, which clears the checkpoint state.
+	 * runs. Read it before the cancel, which clears the checkpoint state. Best
+	 * effort: only the stop callback of the provider reads it.
 	 */
 	async findSuspendedHostMetadata(
 		agentId: string,
 		threadId: string,
 	): Promise<JSONObject | undefined> {
-		const { running, suspendedCheckpoint } = await this.conversationState.inspect(
-			agentId,
-			threadId,
-			{},
-		);
-		return running ? undefined : suspendedCheckpoint?.persistence?.hostMetadata;
+		try {
+			const { running, suspendedCheckpoint } = await this.conversationState.inspect(
+				agentId,
+				threadId,
+				{},
+			);
+			return running ? undefined : suspendedCheckpoint?.persistence?.hostMetadata;
+		} catch (error) {
+			this.logger.warn('Failed to read the suspended run of a system agent thread', {
+				agentId,
+				threadId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return undefined;
+		}
 	}
 
 	/** Tell the provider that the user stopped a turn. A failure is logged. */

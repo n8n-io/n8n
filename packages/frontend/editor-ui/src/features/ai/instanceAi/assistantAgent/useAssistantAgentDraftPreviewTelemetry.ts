@@ -56,7 +56,9 @@ export function useAssistantAgentDraftPreviewTelemetry(options: {
 			if (isRecord(event.payload) && typeof event.payload.runId === 'string') {
 				startRun(event.payload.runId);
 			}
-		} else if (event.type === 'finish' || event.type === 'error' || event.type === 'done') {
+		} else if (event.type === 'finish' || event.type === 'error') {
+			// A run that waits on a card is still active, so that leaving it counts.
+			if (event.type === 'finish' && event.finishReason === 'paused') return;
 			if (event.type === 'finish' && event.finishReason === 'cancelled') {
 				cancelledRunId.value = activeRunId.value;
 			}

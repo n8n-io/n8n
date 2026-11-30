@@ -91,7 +91,7 @@ describe('AssistantWorkflowSetupRoute', () => {
 		const memory = createMemory();
 		await saveBuild(memory, outcome());
 
-		await createRoute(memory).markWorkflowSetupHandled('wf-1');
+		await createRoute(memory).markWorkflowSetupHandled('wf-1', 'run-1');
 
 		expect(telemetry.track.mock.calls).toEqual([
 			['instance_ai_workflow_verification_obligation', obligationEvent('setup_completed_by_tool')],
@@ -109,11 +109,27 @@ describe('AssistantWorkflowSetupRoute', () => {
 		await suspended.markSuspendedSetupsRouted();
 		// A card that waits for the user is not a completed setup.
 		expect(telemetry.track).not.toHaveBeenCalled();
-		await createRoute(memory).reportSetupCompleted('wf-1');
+		await createRoute(memory).reportSetupCompleted('wf-1', 'run-1');
 
 		expect(telemetry.track.mock.calls).toEqual([
 			['instance_ai_workflow_verification_obligation', obligationEvent('setup_completed_by_tool')],
 		]);
+	});
+
+	it('reports the build of the resumed run when a workflow has more than one routed build', async () => {
+		const memory = createMemory();
+		await saveBuild(memory, outcome());
+		await saveBuild(memory, outcome({ workItemId: 'wi-2', runId: 'run-2' }));
+		const suspended = createRoute(memory);
+		suspended.observeSuspension('setup_workflow', { workflowId: 'wf-1', setupRequests: [] });
+		await suspended.markSuspendedSetupsRouted();
+
+		await createRoute(memory).reportSetupCompleted('wf-1', 'run-1');
+
+		expect(telemetry.track).toHaveBeenCalledWith(
+			'instance_ai_workflow_verification_obligation',
+			expect.objectContaining({ work_item_id: 'wi-1', run_id: 'run-1' }),
+		);
 	});
 
 	it('releases the claim after a failed marker, so the retry stores it', async () => {
@@ -121,8 +137,8 @@ describe('AssistantWorkflowSetupRoute', () => {
 		await saveBuild(memory, outcome());
 		const route = createRoute(memory);
 
-		await expect(route.markWorkflowSetupHandled('wf-1')).rejects.toThrow();
-		await route.markWorkflowSetupHandled('wf-1');
+		await expect(route.markWorkflowSetupHandled('wf-1', 'run-1')).rejects.toThrow();
+		await route.markWorkflowSetupHandled('wf-1', 'run-1');
 
 		expect(await routedAt(memory)).toEqual(expect.any(String));
 	});
@@ -131,7 +147,7 @@ describe('AssistantWorkflowSetupRoute', () => {
 		const memory = createMemory({ rejectRoutedMarker: true });
 		await saveBuild(memory, outcome());
 
-		await expect(createRoute(memory).markWorkflowSetupHandled('wf-1')).rejects.toThrow(
+		await expect(createRoute(memory).markWorkflowSetupHandled('wf-1', 'run-1')).rejects.toThrow(
 			'The workflow setup route was not stored',
 		);
 	});

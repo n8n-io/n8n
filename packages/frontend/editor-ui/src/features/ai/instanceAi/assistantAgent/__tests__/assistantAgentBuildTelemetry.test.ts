@@ -104,6 +104,21 @@ describe('Assistant agent build telemetry', () => {
 			expect(track).not.toHaveBeenCalled();
 		});
 
+		it('reports a user who leaves a run that waits on a card', async () => {
+			const { artifactTurns, telemetry, startRun } = setup();
+			startRun('run-1');
+			artifactTurns.value = [assistantTurn([buildCall('tc-1')])];
+			await nextTick();
+			telemetry.handleStreamEvent({ type: 'finish', finishReason: 'paused' });
+
+			for (const scope of scopes.splice(0)) scope.stop();
+
+			expect(track).toHaveBeenLastCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.RUN_ABANDONED,
+				expect.objectContaining({ run_id: 'run-1', reason: 'left' }),
+			);
+		});
+
 		it('keeps the run of a turn that resumes a card', async () => {
 			const { artifactTurns, telemetry, startRun } = setup();
 			startRun('run-1');
