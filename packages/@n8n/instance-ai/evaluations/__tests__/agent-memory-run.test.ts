@@ -167,6 +167,12 @@ async function run(
 	);
 }
 
+/** Everything the judge read: the cached Agent context and the per-scenario context. */
+function judgeContext(): string {
+	const input = vi.mocked(verifyBuildExpectations).mock.calls[0]?.[1];
+	return `${input?.artifactContext ?? ''}\n${input?.scenarioContext ?? ''}`;
+}
+
 describe('executeAgentScenario with memory (AGENT-1666)', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -215,7 +221,7 @@ describe('executeAgentScenario with memory (AGENT-1666)', () => {
 
 		await run(twoSessions, calls);
 
-		const context = vi.mocked(verifyBuildExpectations).mock.calls[0]?.[1].artifactContext ?? '';
+		const context = judgeContext();
 		expect(context).toContain('entry after turn 3');
 		expect(context).toContain('observation after turn 3');
 		expect(context).not.toContain('entry after turn 1');
@@ -289,10 +295,6 @@ describe('executeAgentScenario with memory (AGENT-1666)', () => {
 		).rejects.toThrow(/FRAMEWORK ISSUE: .*not retried/);
 		expect(client.executeAgentWithLlmMock).toHaveBeenCalledTimes(1);
 	});
-
-	function judgeContext(): string {
-		return vi.mocked(verifyBuildExpectations).mock.calls[0]?.[1].artifactContext ?? '';
-	}
 
 	it('caps the stored entries the judge reads by count, keeping the newest', async () => {
 		const many = (turn: number): InstanceAiEvalAgentMemoryState => ({
