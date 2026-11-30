@@ -27,6 +27,13 @@ const leasedTriggerNodeTypesSchema = z
 				});
 				return z.NEVER;
 			}
+			if (entries.some((entry) => entry.nodeType === nodeType)) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message: `node type "${nodeType}" is listed twice`,
+				});
+				return z.NEVER;
+			}
 			entries.push({ nodeType, minVersion });
 		}
 		return entries;
