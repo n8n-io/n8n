@@ -202,18 +202,21 @@ describe('PrometheusMetricsService', () => {
 			expect(memoryGuard.init).toHaveBeenCalledWith(app);
 			expect(executionLedger.init).toHaveBeenCalledWith(app);
 			expect(executionLimits.init).toHaveBeenCalledWith(app);
+			expect(lease.init).toHaveBeenCalledWith(app);
 		});
 
 		it('should NOT call init on disabled collectors', () => {
 			vi.spyOn(cache, 'enabled', 'get').mockReturnValue(false);
 			vi.spyOn(queue, 'enabled', 'get').mockReturnValue(false);
 			vi.spyOn(pss, 'enabled', 'get').mockReturnValue(false);
+			vi.spyOn(lease, 'enabled', 'get').mockReturnValue(false);
 
 			service.init(app);
 
 			expect(cache.init).not.toHaveBeenCalled();
 			expect(queue.init).not.toHaveBeenCalled();
 			expect(pss.init).not.toHaveBeenCalled();
+			expect(lease.init).not.toHaveBeenCalled();
 
 			// Still call enabled ones
 			expect(version.init).toHaveBeenCalledWith(app);
