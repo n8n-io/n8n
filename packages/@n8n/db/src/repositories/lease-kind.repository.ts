@@ -124,6 +124,25 @@ export class LeaseKindRepository {
 			.execute();
 	}
 
+	async takeFullSyncTurn(
+		kind: string,
+		intervalSeconds: number,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		assertLockSeconds(intervalSeconds);
+		const result = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.update(LeaseKind)
+			.set({ lastFullSyncAt: () => dbClockNowLiteral(this.isPostgres) })
+			.where(
+				`kind = :kind AND ("lastFullSyncAt" IS NULL OR "lastFullSyncAt" <= ${dbStatementStartPlusMsLiteral(this.isPostgres, -intervalSeconds * 1000)})`,
+				{ kind },
+			)
+			.execute();
+		return result.affected === 1;
+	}
+
 	/** Moves the fencing token counter up by `count`. Call it after `lockAndFetchTokenCounter` in the same transaction, so token ranges never overlap. Rejects a `count` below one. */
 	async advanceTokenCounter(kind: string, count: number, ctx: OperationContext): Promise<void> {
 		if (!Number.isSafeInteger(count) || count < 1) {
