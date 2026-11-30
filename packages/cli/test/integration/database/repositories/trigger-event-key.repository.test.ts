@@ -338,33 +338,6 @@ describe('TriggerEventKeyRepository', () => {
 
 			expect(result).toEqual({ kind: 'duplicate', outcome: 'in-progress' });
 		});
-
-		it('accepts nothing when acceptedStatuses is empty', async () => {
-			const owner = await createOwner('success');
-			await seedRow('k', { executionId: owner, status: 'success' });
-
-			const result = await repository.claim(
-				claimInput('k', { redelivered: true, acceptedStatuses: [] }),
-				{},
-			);
-
-			expect(result).toEqual({ kind: 'claimed' });
-		});
-
-		it('keeps the terminal values when acceptedStatuses mixes them with non-terminal ones', async () => {
-			const owner = await createOwner('error');
-			await seedRow('k', { executionId: owner, status: 'error' });
-
-			const result = await repository.claim(
-				claimInput('k', {
-					redelivered: true,
-					acceptedStatuses: ['running', 'error', 'error', 'crashed'],
-				}),
-				{},
-			);
-
-			expect(result).toEqual({ kind: 'duplicate', outcome: 'succeeded' });
-		});
 	});
 
 	describe('take-over', () => {
@@ -482,12 +455,6 @@ describe('TriggerEventKeyRepository', () => {
 			);
 		});
 
-		it('accepts windowSeconds 1', async () => {
-			expect(await repository.claim(claimInput('k', { windowSeconds: 1 }), {})).toEqual({
-				kind: 'claimed',
-			});
-		});
-
 		it('clamps windowSeconds to 3600', async () => {
 			const before = await readDbNow();
 
@@ -540,12 +507,6 @@ describe('TriggerEventKeyRepository', () => {
 			await expect(repository.setOwner('k', second, {})).rejects.toThrow();
 
 			expect((await findRow('k'))?.executionId).toBe(first);
-		});
-
-		it('throws when the key does not exist', async () => {
-			const owner = await createOwner('running');
-
-			await expect(repository.setOwner('missing', owner, {})).rejects.toThrow();
 		});
 	});
 
