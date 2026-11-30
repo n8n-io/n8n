@@ -140,9 +140,9 @@ describe('DurableLeaseService', () => {
 		vi.mocked(kind.source.pageDesired).mockResolvedValue({ specs: [], nextCursor: undefined });
 		vi.mocked(kind.source.listDesired).mockResolvedValue([]);
 		kinds.takeSyncLock.mockResolvedValue(true);
-		kinds.confirmSyncLock.mockResolvedValue(true);
+		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
-		leases.findDigests.mockResolvedValue([]);
+		leases.fetchStoredDigests.mockResolvedValue([]);
 		leases.findKeysAfter.mockResolvedValue([]);
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		await service.registerKind(kind);

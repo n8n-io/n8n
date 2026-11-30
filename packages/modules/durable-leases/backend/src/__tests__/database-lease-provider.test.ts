@@ -48,10 +48,10 @@ describe('DatabaseLeaseProvider', () => {
 		source.pageDesired.mockResolvedValue({ specs: [], nextCursor: undefined });
 		source.listDesired.mockResolvedValue([]);
 		kinds.takeSyncLock.mockResolvedValue(true);
-		kinds.confirmSyncLock.mockResolvedValue(true);
+		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
-		leases.findDigests.mockResolvedValue([]);
-		leases.insertNew.mockResolvedValue();
+		leases.fetchStoredDigests.mockResolvedValue([]);
+		leases.insertMissing.mockResolvedValue();
 		leases.findKeysAfter.mockResolvedValue([]);
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		return source;
