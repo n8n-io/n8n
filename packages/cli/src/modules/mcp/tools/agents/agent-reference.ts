@@ -59,13 +59,16 @@ a Chat Trigger plus an AI Agent node for a requested n8n Agent.
 
 Check existing skills before you write a procedure into instructions or create a skill with
 skill.upsert. Call search_n8n_skills without query first, so you do not miss a matching skill with a
-different name. When the Agent exists, pass attachableToAgentId to list only the skills it can
-attach. Call get_skill when a description is not enough to confirm a match.
+different name. If count exceeds the returned page, narrow with query or page with skip. An Agent
+can attach only instance skills and skills of its own project. When the Agent exists, pass
+attachableToAgentId to list only those. Call get_skill when a description is not enough to confirm
+a match.
 
-When an existing skill matches a job the Agent needs, attach it with config.patch:
-{ "op": "add", "path": "/skills/-", "value": { "type": "skill", "id": "<skillId>" } }
+When an existing skill matches a job the Agent needs and its ID is not already in config.skills,
+attach it with mutate_agent:
+{ "type": "config.patch", "patch": [{ "op": "add", "path": "/skills/-", "value": { "type": "skill", "id": "<skillId>" } }] }
 Do not recreate it with skill.upsert, and do not copy its procedure into instructions. Tell the user
-which existing skills you attached. Create a new skill only when no existing skill matches.
+which existing skills you attached.
 
 ## Draft test runs
 

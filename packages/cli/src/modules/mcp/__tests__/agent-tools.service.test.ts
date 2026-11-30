@@ -367,6 +367,19 @@ describe('McpAgentToolsService', () => {
 			expect(new Set(tools.keys())).toEqual(new Set(AGENT_TOOLS));
 		});
 
+		it('tells the client how to find and attach an existing skill', async () => {
+			const result = await callTool('get_agent_builder_reference', {});
+			const { guide } = result.structuredContent as { guide: string };
+
+			for (const toolName of ['search_n8n_skills', 'get_skill']) {
+				expect(guide).toContain(toolName);
+				expect(TOOLS_BY_SCOPE['skill:read']).toContain(toolName);
+			}
+			expect(guide).toContain('attachableToAgentId');
+			expect(guide).toContain('"type": "config.patch"');
+			expect(guide).toContain('"path": "/skills/-"');
+		});
+
 		const registerFiltered = (allowedToolNames?: Set<string>) => {
 			const filteredTools = new Map<string, RegisteredTool>();
 			const resource = vi.fn();
