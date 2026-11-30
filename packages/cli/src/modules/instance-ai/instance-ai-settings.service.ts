@@ -1375,41 +1375,16 @@ export class InstanceAiSettingsService {
 	}
 
 	async resolveModelConfig(user: User): Promise<ModelConfig> {
-		const prefs = this.readUserPreferences(user);
-		const fallbackModelName = prefs.modelName ?? this.extractModelName(this.config.model);
-		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection())
-			return this.envVarModelConfig();
-
-		const adminModelConfig = await this.resolveAdminModelConfig();
-		if (adminModelConfig) {
-			return adminModelConfig;
-		}
-
-		const credentialId = prefs.credentialId ?? null;
-
-		if (!credentialId) {
-			return this.envVarModelConfig();
-		}
-
-		const credential = await this.credentialsFinderService.findCredentialForUser(
-			credentialId,
-			user,
-			['credential:read'],
-		);
-
-		if (!credential) {
-			return this.envVarModelConfig();
-		}
-
-		return (
-			(await this.buildModelConfigFromCredential(credential, fallbackModelName)) ??
-			this.envVarModelConfig()
-		);
+		return (await this.resolveCredentialModelConfig(user)) ?? this.envVarModelConfig();
 	}
 
 	async resolveModelConfigForVerification(user: User, modelName?: string): Promise<ModelConfig> {
+		if (!modelName) return await this.resolveModelConfig(user);
+		// A saved credential is built again for the selected model, because the model
+		// name decides the route of a self-hosted URL (see `customProviderFor`).
+		const credentialConfig = await this.resolveCredentialModelConfig(user, modelName);
+		if (credentialConfig) return credentialConfig;
 		const config = await this.resolveModelConfig(user);
-		if (!modelName) return config;
 		return withModelName(config, modelName) ?? config;
 	}
 
@@ -1430,7 +1405,8 @@ export class InstanceAiSettingsService {
 		return config;
 	}
 
-	private async resolveAdminModelConfig(): Promise<ModelConfig | null> {
+	/** `modelName` replaces the saved admin model name. Without a saved name, no admin config applies. */
+	private async resolveAdminModelConfig(modelName?: string): Promise<ModelConfig | null> {
 		if (
 			this.isCloud ||
 			this.aiService.isProxyEnabled() ||
@@ -1439,8 +1415,7 @@ export class InstanceAiSettingsService {
 			return null;
 
 		return await this.withPersistedAdminSettings(async (ctx, persisted) => {
-			const modelName = persisted.modelName ?? null;
-			if (!modelName) return null;
+			if (!persisted.modelName) return null;
 
 			const resolved = await this.resolveServiceCredential(
 				INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
@@ -1449,7 +1424,11 @@ export class InstanceAiSettingsService {
 			);
 			if (!resolved) return null;
 
-			const config = this.buildModelConfig(resolved.type, resolved.data, modelName);
+			const config = this.buildModelConfig(
+				resolved.type,
+				resolved.data,
+				modelName ?? persisted.modelName,
+			);
 			if (!config) {
 				this.warnCredentialFallback(
 					'model',
@@ -1499,6 +1478,33 @@ export class InstanceAiSettingsService {
 	}
 
 	// ── Private helpers ───────────────────────────────────────────────────
+
+	/**
+	 * The model config from the admin credential, else from the user's credential.
+	 * Returns `null` when the environment connection applies or no credential
+	 * resolves. `modelName` replaces the saved model name.
+	 */
+	private async resolveCredentialModelConfig(
+		user: User,
+		modelName?: string,
+	): Promise<ModelConfig | null> {
+		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection()) return null;
+
+		const adminModelConfig = await this.resolveAdminModelConfig(modelName);
+		if (adminModelConfig) return adminModelConfig;
+
+		const prefs = this.readUserPreferences(user);
+		if (!prefs.credentialId) return null;
+		const credential = await this.credentialsFinderService.findCredentialForUser(
+			prefs.credentialId,
+			user,
+			['credential:read'],
+		);
+		if (!credential) return null;
+		const credentialModelName =
+			modelName ?? prefs.modelName ?? this.extractModelName(this.config.model);
+		return await this.buildModelConfigFromCredential(credential, credentialModelName);
+	}
 
 	/**
 	 * The UI saves its self-hosted option as an OpenAI credential with a custom URL.

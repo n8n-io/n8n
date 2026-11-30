@@ -1565,6 +1565,45 @@ describe('InstanceAiSettingsService', () => {
 			});
 		});
 
+		it.each([
+			[
+				'an unmapped model after a mapped one',
+				'moonshotai/Kimi-K3',
+				'gpt-5.6-sol',
+				{ id: 'openai/gpt-5.6-sol' },
+			],
+			[
+				'a mapped model after an unmapped one',
+				'gpt-5.6-sol',
+				'moonshotai/Kimi-K3',
+				{ id: 'custom/moonshotai/Kimi-K3', supportsStructuredOutputs: true },
+			],
+		])(
+			'verifies %s on a saved self-hosted URL with the route of the selected model',
+			async (_, savedModelName, selectedModelName, expected) => {
+				const url = 'https://kimi.example/v1';
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+					data: { apiKey: 'admin-key', url },
+				});
+				instanceCredentialBroker.assignForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+				});
+				await service.updateAdminSettings({
+					modelCredentialId: 'cred-1',
+					modelName: savedModelName,
+				});
+
+				await expect(
+					service.resolveModelConfigForVerification(mock<User>(), selectedModelName),
+				).resolves.toEqual({ kind: 'endpoint', ...expected, url, apiKey: 'admin-key' });
+			},
+		);
+
 		it('uses the environment model connection without resolving stored credentials', async () => {
 			Object.assign(globalConfig.instanceAi, {
 				model: 'openai/gpt-5',
