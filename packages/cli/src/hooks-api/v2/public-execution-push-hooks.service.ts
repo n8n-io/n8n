@@ -8,6 +8,8 @@ import type {
 	LivePushStreamChunkDecisionV2,
 } from '@n8n/hooks-api';
 
+import { deepCloneAndFreeze, isPlainRecord } from './hook-security.utils';
+
 type NodeAfterPushHandler = (
 	context: LivePushNodeAfterContextV2,
 	taskData: Record<string, unknown>,
@@ -19,6 +21,39 @@ type StreamChunkPushHandler = (
 ) => Promise<LivePushStreamChunkDecisionV2>;
 
 const DEFAULT_HANDLER_TIMEOUT_MS = 5_000;
+
+/**
+ * Strict allowlist of non-sensitive `ITaskData` metadata fields preserved when
+ * a push hook fails closed. Everything outside this set is stripped.
+ */
+const SAFE_TASK_DATA_METADATA_KEYS = [
+	'startTime',
+	'executionTime',
+	'executionIndex',
+	'executionStatus',
+	'source',
+	'redacted',
+] as const;
+
+function isValidNodeAfterDecision(decision: unknown): decision is LivePushNodeAfterDecisionV2 {
+	if (!isPlainRecord(decision)) return false;
+	if (!isPlainRecord(decision.taskData)) return false;
+	if (decision.action === 'allow') return true;
+	if (decision.action === 'redact' && typeof decision.sendDataFrame === 'boolean') return true;
+	return false;
+}
+
+function isValidStreamChunkDecision(decision: unknown): decision is LivePushStreamChunkDecisionV2 {
+	if (!isPlainRecord(decision)) return false;
+	if (decision.action === 'drop') return true;
+	if (
+		(decision.action === 'allow' || decision.action === 'redact') &&
+		typeof decision.chunk === 'string'
+	) {
+		return true;
+	}
+	return false;
+}
 
 /**
  * Control Plane registry and fail-closed runner for {@link ExecutionPushHooksV2}.
@@ -59,17 +94,22 @@ export class PublicExecutionPushHooksService implements ExecutionPushHooksV2 {
 		context: LivePushNodeAfterContextV2,
 		taskData: TTaskData,
 	): Promise<LivePushNodeAfterDecisionV2<TTaskData>> {
-		if (this.nodeAfterHandlers.length === 0) {
+		const handlers = [...this.nodeAfterHandlers];
+		if (handlers.length === 0) {
 			return { action: 'allow', taskData };
 		}
 
+		const frozenContext = deepCloneAndFreeze(context);
 		let current: Record<string, unknown> = taskData;
 		let redacted = false;
 		let sendDataFrame = true;
 
-		for (const handler of this.nodeAfterHandlers) {
+		for (const handler of handlers) {
 			try {
-				const decision = await this.withTimeout(handler(context, current));
+				const decision = await this.withTimeout(handler(frozenContext, current));
+				if (!isValidNodeAfterDecision(decision)) {
+					throw new Error('Push hook returned a malformed node-after decision');
+				}
 				current = decision.taskData;
 				if (decision.action === 'redact') {
 					redacted = true;
@@ -104,16 +144,21 @@ export class PublicExecutionPushHooksService implements ExecutionPushHooksV2 {
 		context: LivePushStreamChunkContextV2,
 		chunk: string,
 	): Promise<LivePushStreamChunkDecisionV2> {
-		if (this.streamChunkHandlers.length === 0) {
+		const handlers = [...this.streamChunkHandlers];
+		if (handlers.length === 0) {
 			return { action: 'allow', chunk };
 		}
 
+		const frozenContext = deepCloneAndFreeze(context);
 		let current = chunk;
 		let redacted = false;
 
-		for (const handler of this.streamChunkHandlers) {
+		for (const handler of handlers) {
 			try {
-				const decision = await this.withTimeout(handler(context, current));
+				const decision = await this.withTimeout(handler(frozenContext, current));
+				if (!isValidStreamChunkDecision(decision)) {
+					throw new Error('Push hook returned a malformed stream-chunk decision');
+				}
 				if (decision.action === 'drop') {
 					return { action: 'drop' };
 				}
@@ -135,9 +180,14 @@ export class PublicExecutionPushHooksService implements ExecutionPushHooksV2 {
 		return redacted ? { action: 'redact', chunk: current } : { action: 'allow', chunk: current };
 	}
 
-	private stripTaskData(taskData: Record<string, unknown>): Record<string, unknown> {
-		const { data: _data, error: _error, ...metadata } = taskData;
-		return metadata;
+	stripTaskData(taskData: Record<string, unknown>): Record<string, unknown> {
+		const safe: Record<string, unknown> = {};
+		for (const key of SAFE_TASK_DATA_METADATA_KEYS) {
+			if (Object.hasOwn(taskData, key) && taskData[key] !== undefined) {
+				safe[key] = taskData[key];
+			}
+		}
+		return safe;
 	}
 
 	private async withTimeout<T>(promise: Promise<T>): Promise<T> {

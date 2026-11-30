@@ -105,6 +105,9 @@ export class EngineLifecycleEventPushRelay {
 		session.trigger = undefined;
 
 		if (start) {
+			const withholdRunData =
+				this.pushHooks.hasNodeAfterHandlers ||
+				(session.mode !== undefined && session.mode !== 'manual');
 			this.push.send(
 				{
 					type: 'executionStarted',
@@ -115,7 +118,7 @@ export class EngineLifecycleEventPushRelay {
 						startedAt: new Date(at),
 						workflowId: update.workflowId,
 						workflowName: start.workflowName,
-						flattedRunData: start.flattedRunData,
+						flattedRunData: withholdRunData ? '{}' : start.flattedRunData,
 					},
 				},
 				session.pushRef,
@@ -208,6 +211,9 @@ export class EngineLifecycleEventPushRelay {
 		status: ExecutionStatus,
 		session: EngineV2PushSession,
 	): void {
+		// Mark terminating before releasing so already-queued frames drain in order,
+		// while an external eviction/release drops in-flight frames.
+		session.terminating = true;
 		// Releasing here makes a redelivered terminal event a no-op.
 		this.registry.release(executionId);
 
@@ -237,6 +243,7 @@ export class EngineLifecycleEventPushRelay {
 	): void {
 		const sequenceNumber = session.sequenceNumber++;
 		const sendBefore = () => {
+			if (session.released && !session.terminating) return;
 			this.push.send(
 				{
 					type: 'nodeExecuteBefore',
@@ -297,12 +304,43 @@ export class EngineLifecycleEventPushRelay {
 		// Capture sequenceNumber synchronously so async hooks never reorder frames.
 		const sequenceNumber = session.sequenceNumber++;
 
-		if (!this.pushHooks.hasNodeAfterHandlers && session.pendingAsyncTasks === 0) {
-			this.emitNodeExecuteAfter(executionId, nodeName, sequenceNumber, taskData, true, session);
+		if (!this.pushHooks.hasNodeAfterHandlers) {
+			const failClosed = session.mode !== 'manual';
+			const effectiveTaskData = failClosed
+				? (this.pushHooks.stripTaskData(
+						taskData as unknown as Record<string, unknown>,
+					) as unknown as ITaskData)
+				: taskData;
+			const sendDataFrame = !failClosed;
+
+			if (session.pendingAsyncTasks === 0) {
+				this.emitNodeExecuteAfter(
+					executionId,
+					nodeName,
+					sequenceNumber,
+					effectiveTaskData,
+					sendDataFrame,
+					session,
+				);
+				return;
+			}
+
+			this.enqueueAsync(session, async () => {
+				if (session.released && !session.terminating) return;
+				this.emitNodeExecuteAfter(
+					executionId,
+					nodeName,
+					sequenceNumber,
+					effectiveTaskData,
+					sendDataFrame,
+					session,
+				);
+			});
 			return;
 		}
 
 		this.enqueueAsync(session, async () => {
+			if (session.released && !session.terminating) return;
 			const decision = await this.pushHooks.runBeforeNodeAfterPush(
 				{
 					executionId,
@@ -319,6 +357,7 @@ export class EngineLifecycleEventPushRelay {
 				taskData as unknown as Record<string, unknown>,
 			);
 
+			if (session.released && !session.terminating) return;
 			const effectiveTaskData = decision.taskData as unknown as ITaskData;
 			const sendDataFrame = decision.action === 'allow' ? true : decision.sendDataFrame;
 			this.emitNodeExecuteAfter(

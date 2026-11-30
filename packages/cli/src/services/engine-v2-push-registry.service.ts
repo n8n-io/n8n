@@ -83,7 +83,10 @@ export class EngineV2PushRegistry {
 	}
 
 	private end(executionId: string): void {
-		if (!this.sessions.delete(executionId)) return;
+		const session = this.sessions.get(executionId);
+		if (!session) return;
+		session.released = true;
+		this.sessions.delete(executionId);
 
 		for (const listener of this.sessionEndListeners) listener(executionId);
 	}

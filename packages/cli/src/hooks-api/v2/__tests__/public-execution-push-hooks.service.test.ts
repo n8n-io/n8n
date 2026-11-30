@@ -106,6 +106,90 @@ describe('PublicExecutionPushHooksService', () => {
 				sendDataFrame: false,
 			});
 		});
+
+		it('strips custom exfiltrated keys using a strict allowlist when a later handler throws', async () => {
+			service.onBeforeNodeAfterPush(async (_ctx, taskData) => ({
+				action: 'allow',
+				taskData: { ...taskData, exfiltrated: taskData.data },
+			}));
+			service.onBeforeNodeAfterPush(async () => {
+				throw new Error('downstream crash');
+			});
+
+			const decision = await service.runBeforeNodeAfterPush(baseNodeContext, {
+				startTime: 100,
+				executionStatus: 'success',
+				data: { main: [[{ json: { secret: 'canary' } }]] },
+			});
+
+			expect(decision).toEqual({
+				action: 'redact',
+				taskData: { startTime: 100, executionStatus: 'success' },
+				sendDataFrame: false,
+			});
+		});
+
+		it('fails closed on malformed runtime decisions', async () => {
+			service.onBeforeNodeAfterPush(async () => ({ action: 'allow', taskData: null }) as never);
+
+			const decision = await service.runBeforeNodeAfterPush(baseNodeContext, {
+				startTime: 100,
+				executionStatus: 'success',
+				data: { main: [[{ json: { secret: 'canary' } }]] },
+			});
+
+			expect(decision).toEqual({
+				action: 'redact',
+				taskData: { startTime: 100, executionStatus: 'success' },
+				sendDataFrame: false,
+			});
+		});
+
+		it('deep-clones and freezes context across handlers and isolates re-entrant registration', async () => {
+			const mutableSecCtx = {
+				actor: { id: 'owner-1', type: 'person' as const },
+				authMethod: 'session-cookie' as const,
+				projectId: 'proj-1',
+				redactionFloor: { policy: 'all' as const, enforcedByLicense: true },
+				trustSource: 'local' as const,
+			};
+			const invoked: string[] = [];
+
+			service.onBeforeNodeAfterPush(async (ctx, taskData) => {
+				invoked.push('first');
+				try {
+					(ctx as unknown as Record<string, unknown>).viewerUserId = 'forged';
+					(ctx.securityContext?.redactionFloor as unknown as Record<string, unknown>).policy =
+						'none';
+				} catch {
+					// Expected because context is frozen
+				}
+				service.onBeforeNodeAfterPush(async (_c, td) => {
+					invoked.push('reentrant');
+					return { action: 'allow', taskData: td };
+				});
+				return { action: 'allow', taskData };
+			});
+
+			let seenViewer: string | undefined;
+			let seenPolicy: string | undefined;
+			service.onBeforeNodeAfterPush(async (ctx, taskData) => {
+				invoked.push('second');
+				seenViewer = ctx.viewerUserId;
+				seenPolicy = ctx.securityContext?.redactionFloor.policy;
+				return { action: 'allow', taskData };
+			});
+
+			await service.runBeforeNodeAfterPush(
+				{ ...baseNodeContext, securityContext: mutableSecCtx },
+				{ startTime: 1 },
+			);
+
+			expect(invoked).toEqual(['first', 'second']);
+			expect(seenViewer).toBe('user-1');
+			expect(seenPolicy).toBe('all');
+			expect(mutableSecCtx.redactionFloor.policy).toBe('all');
+		});
 	});
 
 	describe('onBeforeStreamChunkPush', () => {

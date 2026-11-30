@@ -142,7 +142,8 @@ describe('EngineLifecycleEventPushRelay', () => {
 						source: 'instance_ai',
 						workflowName: 'My workflow',
 						startedAt: new Date(executionStarted.at),
-						flattedRunData: start.flattedRunData,
+						// Non-manual mode withholds unredacted flattedRunData fail-closed.
+						flattedRunData: '{}',
 					},
 				},
 			]);
@@ -620,6 +621,63 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(sentOfType('nodeExecuteAfterData')[0].data.data.data).toEqual({
 				main: [[{ json: { secret: '[REDACTED]' } }]],
 			});
+		});
+
+		it('fails closed in production mode when no push redaction hook is registered', () => {
+			registry.register(EXECUTION_ID, {
+				pushRef: PUSH_REF,
+				userId: USER_ID,
+				workflowId: WORKFLOW_ID,
+				mode: 'trigger',
+			});
+
+			relay.relay([stepStarted, stepCompleted]);
+
+			expect(sentOfType('nodeExecuteAfter')).toHaveLength(1);
+			expect(sentOfType('nodeExecuteAfterData')).toHaveLength(0);
+			expect(JSON.stringify(sent())).not.toContain('hi');
+		});
+
+		it('withholds flattedRunData on executionStarted in production mode', () => {
+			registry.register(EXECUTION_ID, {
+				pushRef: PUSH_REF,
+				userId: USER_ID,
+				workflowId: WORKFLOW_ID,
+				mode: 'trigger',
+				start: {
+					mode: 'trigger',
+					flattedRunData: '["SENSITIVE_START_TOKEN"]',
+					workflowName: 'Prod WF',
+				},
+			});
+
+			relay.relay([executionStarted]);
+
+			const started = sentOfType('executionStarted')[0];
+			expect(started).toBeDefined();
+			expect(JSON.stringify(started)).not.toContain('SENSITIVE_START_TOKEN');
+		});
+
+		it('drops in-flight push frames if the session is released before async hooks settle', async () => {
+			let releaseHook!: () => void;
+			pushHooks.onBeforeNodeAfterPush(
+				async (_ctx, taskData) =>
+					await new Promise((resolve) => {
+						releaseHook = () => resolve({ action: 'allow', taskData });
+					}),
+			);
+
+			register();
+			const session = registry.get(EXECUTION_ID)!;
+
+			relay.relay([stepCompleted]);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			registry.release(EXECUTION_ID);
+			releaseHook();
+			await session.relayQueue;
+
+			expect(sentOfType('nodeExecuteAfter')).toHaveLength(0);
+			expect(sentOfType('nodeExecuteAfterData')).toHaveLength(0);
 		});
 	});
 });

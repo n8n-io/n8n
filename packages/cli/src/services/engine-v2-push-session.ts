@@ -46,6 +46,10 @@ export class EngineV2PushSession {
 	relayQueue: Promise<void> = Promise.resolve();
 	/** Count of in-flight async relay tasks queued for this session. */
 	pendingAsyncTasks = 0;
+	/** True once the session is removed from the registry (released or evicted). */
+	released = false;
+	/** True when `executionFinished` is draining already-queued frames before closing. */
+	terminating = false;
 
 	constructor(
 		/** The only routing key {@link Push.send} accepts. */
