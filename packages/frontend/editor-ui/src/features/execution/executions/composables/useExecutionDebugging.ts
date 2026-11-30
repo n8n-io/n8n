@@ -1,4 +1,4 @@
-import { h, computed } from 'vue';
+import { h, computed, getCurrentScope, onScopeDispose, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
@@ -94,6 +94,35 @@ export const useExecutionDebugging = () => {
 	};
 
 	let applyExecutionInvocationId = 0;
+
+	const invalidatePendingExecutionData = (): void => {
+		applyExecutionInvocationId++;
+	};
+
+	const getRouteDebugKey = (): string | null => {
+		const currentRoute = router.currentRoute?.value;
+		if (!currentRoute || currentRoute.name !== VIEWS.EXECUTION_DEBUG) {
+			return null;
+		}
+		const rawWorkflowId = currentRoute.params?.workflowId;
+		const routeWorkflowId = Array.isArray(rawWorkflowId) ? rawWorkflowId[0] : rawWorkflowId;
+		const rawExecutionId = currentRoute.params?.executionId;
+		const routeExecutionId = Array.isArray(rawExecutionId) ? rawExecutionId[0] : rawExecutionId;
+		return `${routeWorkflowId ?? ''}:${routeExecutionId ?? ''}`;
+	};
+
+	if (getCurrentScope()) {
+		watch(
+			getRouteDebugKey,
+			(newKey, oldKey) => {
+				if (oldKey !== null && newKey !== oldKey) {
+					invalidatePendingExecutionData();
+				}
+			},
+			{ flush: 'sync' },
+		);
+		onScopeDispose(invalidatePendingExecutionData);
+	}
 
 	const isStillOnTargetDebugRoute = (
 		targetWorkflowId: string,
@@ -376,5 +405,6 @@ export const useExecutionDebugging = () => {
 		applyExecutionData,
 		getNotEditableReason,
 		handleDebugLinkClick,
+		invalidatePendingExecutionData,
 	};
 };

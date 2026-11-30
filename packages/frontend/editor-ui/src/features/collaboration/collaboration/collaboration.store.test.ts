@@ -638,6 +638,237 @@ describe('useCollaborationStore', () => {
 
 				expect(store.shouldBeReadOnly).toBe(true);
 			});
+
+			test('ignores a stale lock poll resolving null after another client acquires the lock mid-poll', async () => {
+				const stalePoll = Promise.withResolvers<{ clientId: string; userId: string } | null>();
+				const newWriterLock = { clientId: 'third-client', userId: 'third-user' };
+				const store = useCollaborationStore();
+				await store.initialize('workflow-1');
+				const handler = mockPushStore.addEventListener.mock.calls[0][0] as PushHandler;
+				handler({
+					type: 'writeAccessAcquired',
+					data: { workflowId: 'workflow-1', ...otherWriterLock },
+				});
+
+				mockGetWorkflowWriteLock.mockClear();
+				mockGetWorkflowWriteLock.mockReturnValueOnce(stalePoll.promise);
+				await vi.advanceTimersByTimeAsync(20_000);
+				expect(mockGetWorkflowWriteLock).toHaveBeenCalledTimes(1);
+
+				// Another client acquires the lock via push event while the poll is in flight.
+				handler({
+					type: 'writeAccessAcquired',
+					data: { workflowId: 'workflow-1', ...newWriterLock },
+				});
+
+				stalePoll.resolve(null);
+				await Promise.resolve();
+
+				expect(store.shouldBeReadOnly).toBe(true);
+				expect(await store.ensureWriteLockState('workflow-1')).toEqual({
+					shouldBeReadOnly: true,
+					isCurrentUserWriter: false,
+				});
+				expect(mockGetWorkflowWriteLock).toHaveBeenCalledTimes(1);
+
+				// Polling for the new lock should still be active.
+				mockGetWorkflowWriteLock.mockResolvedValueOnce(null);
+				await vi.advanceTimersByTimeAsync(20_000);
+				expect(mockGetWorkflowWriteLock).toHaveBeenCalledTimes(2);
+				expect(store.shouldBeReadOnly).toBe(false);
+			});
+
+			test('ignores a stale failed lock poll after the current tab acquires the lock mid-poll', async () => {
+				const stalePoll = Promise.withResolvers<{ clientId: string; userId: string } | null>();
+				const store = useCollaborationStore();
+				await store.initialize('workflow-1');
+				const handler = mockPushStore.addEventListener.mock.calls[0][0] as PushHandler;
+				handler({
+					type: 'writeAccessAcquired',
+					data: { workflowId: 'workflow-1', ...otherWriterLock },
+				});
+
+				mockGetWorkflowWriteLock.mockClear();
+				mockGetWorkflowWriteLock.mockReturnValueOnce(stalePoll.promise);
+				await vi.advanceTimersByTimeAsync(20_000);
+
+				// Current tab acquires the lock while the poll is in flight.
+				handler({
+					type: 'writeAccessAcquired',
+					data: { workflowId: 'workflow-1', clientId: 'push-1', userId: 'user-1' },
+				});
+
+				stalePoll.reject(new Error('network error'));
+				await Promise.resolve();
+				await Promise.resolve();
+
+				expect(store.isCurrentTabWriter).toBe(true);
+				expect(store.shouldBeReadOnly).toBe(false);
+				expect(await store.ensureWriteLockState('workflow-1')).toEqual({
+					shouldBeReadOnly: false,
+					isCurrentUserWriter: true,
+				});
+				expect(mockGetWorkflowWriteLock).toHaveBeenCalledTimes(1);
+			});
+
+			test('ignores a stale failed lock poll after writeAccessReleased arrives mid-poll', async () => {
+				const stalePoll = Promise.withResolvers<{ clientId: string; userId: string } | null>();
+				const store = useCollaborationStore();
+				await store.initialize('workflow-1');
+				const handler = mockPushStore.addEventListener.mock.calls[0][0] as PushHandler;
+				handler({
+					type: 'writeAccessAcquired',
+					data: { workflowId: 'workflow-1', ...otherWriterLock },
+				});
+
+				mockGetWorkflowWriteLock.mockClear();
+				mockGetWorkflowWriteLock.mockReturnValueOnce(stalePoll.promise);
+				await vi.advanceTimersByTimeAsync(20_000);
+
+				handler({
+					type: 'writeAccessReleased',
+					data: { workflowId: 'workflow-1', ...otherWriterLock },
+				});
+
+				stalePoll.reject(new Error('network error'));
+				await Promise.resolve();
+				await Promise.resolve();
+
+				// Live push event confirmed the lock was released, so ensureWriteLockState keeps the fast path.
+				expect(await store.ensureWriteLockState('workflow-1')).toEqual({
+					shouldBeReadOnly: false,
+					isCurrentUserWriter: false,
+				});
+				expect(mockGetWorkflowWriteLock).toHaveBeenCalledTimes(1);
+			});
+
+			test('ignores a stale failed lock poll after the lock holder leaves collaborators mid-poll', async () => {
+				const stalePoll = Promise.withResolvers<{ clientId: string; userId: string } | null>();
+				const store = useCollaborationStore();
+				await store.initialize('workflow-1');
+				const handler = mockPushStore.addEventListener.mock.calls[0][0] as (event: {
+					type: string;
+					data: Record<string, unknown>;
+				}) => void;
+				handler({
+					type: 'writeAccessAcquired',
+					data: { workflowId: 'workflow-1', ...otherWriterLock },
+				});
+
+				mockGetWorkflowWriteLock.mockClear();
+				mockGetWorkflowWriteLock.mockReturnValueOnce(stalePoll.promise);
+				await vi.advanceTimersByTimeAsync(20_000);
+
+				handler({
+					type: 'collaboratorsChanged',
+					data: { workflowId: 'workflow-1', collaborators: [] },
+				});
+				expect(store.shouldBeReadOnly).toBe(false);
+
+				stalePoll.reject(new Error('network error'));
+				await Promise.resolve();
+				await Promise.resolve();
+
+				expect(await store.ensureWriteLockState('workflow-1')).toEqual({
+					shouldBeReadOnly: false,
+					isCurrentUserWriter: false,
+				});
+				expect(mockGetWorkflowWriteLock).toHaveBeenCalledTimes(1);
+			});
+
+			test('unsuspends lock-state polling when ensureWriteLockState succeeds with no active lock after a 401', async () => {
+				const store = useCollaborationStore();
+				await store.initialize('workflow-1');
+				const handler = mockPushStore.addEventListener.mock.calls[0][0] as PushHandler;
+				handler({
+					type: 'writeAccessAcquired',
+					data: { workflowId: 'workflow-1', ...otherWriterLock },
+				});
+
+				// 401 suspends polling and clears known lock state.
+				mockGetWorkflowWriteLock.mockRejectedValueOnce(
+					new ResponseError('Unauthorized', { httpStatusCode: 401 }),
+				);
+				mockGetWorkflowWriteLock.mockClear();
+				await vi.advanceTimersByTimeAsync(20_000);
+				expect(mockGetWorkflowWriteLock).toHaveBeenCalledTimes(1);
+
+				// Auth recovers while nobody holds the lock.
+				mockGetWorkflowWriteLock.mockResolvedValueOnce(null);
+				expect(await store.ensureWriteLockState('workflow-1')).toEqual({
+					shouldBeReadOnly: false,
+					isCurrentUserWriter: false,
+				});
+
+				// When another user later acquires the lock, polling must resume.
+				handler({
+					type: 'writeAccessAcquired',
+					data: { workflowId: 'workflow-1', ...otherWriterLock },
+				});
+				expect(store.shouldBeReadOnly).toBe(true);
+
+				mockGetWorkflowWriteLock.mockClear();
+				mockGetWorkflowWriteLock.mockResolvedValueOnce(null);
+				await vi.advanceTimersByTimeAsync(20_000);
+
+				expect(mockGetWorkflowWriteLock).toHaveBeenCalledTimes(1);
+				expect(store.shouldBeReadOnly).toBe(false);
+			});
+
+			test('refreshes lastActivityTime when ensureWriteLockState recovers the current tab lock after inactivity', async () => {
+				mockGetWorkflowWriteLock
+					.mockRejectedValueOnce(new Error('transient error'))
+					.mockResolvedValueOnce({ clientId: 'push-1', userId: 'user-1' });
+				const store = useCollaborationStore();
+
+				await store.initialize('workflow-1');
+				// Wait past the 20s inactivity threshold before recovering the lock.
+				await vi.advanceTimersByTimeAsync(25_000);
+				mockPushStore.send.mockClear();
+
+				const state = await store.ensureWriteLockState('workflow-1');
+				expect(state).toEqual({ shouldBeReadOnly: false, isCurrentUserWriter: true });
+				expect(store.isCurrentTabWriter).toBe(true);
+
+				// The next 5s inactivity check must not immediately drop the recovered lock.
+				await vi.advanceTimersByTimeAsync(5_000);
+				expect(store.isCurrentTabWriter).toBe(true);
+				expect(mockPushStore.send).not.toHaveBeenCalledWith(
+					expect.objectContaining({ type: 'writeAccessReleaseRequested' }),
+				);
+
+				// After a full 20s of inactivity from recovery, the lock is released normally.
+				await vi.advanceTimersByTimeAsync(15_000);
+				expect(store.isCurrentTabWriter).toBe(false);
+				expect(mockPushStore.send).toHaveBeenCalledWith({
+					type: 'writeAccessReleaseRequested',
+					workflowId: 'workflow-1',
+				});
+			});
+
+			test('prefers live state when writeAccessReleased arrives while ensureWriteLockState is in flight', async () => {
+				const fetchDeferred = Promise.withResolvers<{ clientId: string; userId: string } | null>();
+				mockGetWorkflowWriteLock
+					.mockRejectedValueOnce(new Error('transient error'))
+					.mockReturnValueOnce(fetchDeferred.promise);
+				const store = useCollaborationStore();
+
+				await store.initialize('workflow-1');
+				const handler = mockPushStore.addEventListener.mock.calls[0][0] as PushHandler;
+
+				const ensurePromise = store.ensureWriteLockState('workflow-1');
+				handler({
+					type: 'writeAccessReleased',
+					data: { workflowId: 'workflow-1', ...otherWriterLock },
+				});
+
+				// Stale HTTP response still reports the lock that was just released.
+				fetchDeferred.resolve(otherWriterLock);
+				const state = await ensurePromise;
+
+				expect(state).toEqual({ shouldBeReadOnly: false, isCurrentUserWriter: false });
+				expect(store.shouldBeReadOnly).toBe(false);
+			});
 		});
 	});
 });

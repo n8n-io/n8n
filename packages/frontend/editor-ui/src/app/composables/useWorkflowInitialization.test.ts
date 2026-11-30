@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { shallowRef, defineComponent, h } from 'vue';
+import { shallowRef, defineComponent, h, reactive } from 'vue';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { render } from '@testing-library/vue';
@@ -57,9 +57,11 @@ vi.mock('@/app/api/workflows', async (importOriginal) => ({
 }));
 
 const mockApplyExecutionData = vi.hoisted(() => vi.fn());
+const mockInvalidatePendingExecutionData = vi.hoisted(() => vi.fn());
 vi.mock('@/features/execution/executions/composables/useExecutionDebugging', () => ({
 	useExecutionDebugging: vi.fn(() => ({
 		applyExecutionData: mockApplyExecutionData,
+		invalidatePendingExecutionData: mockInvalidatePendingExecutionData,
 	})),
 }));
 
@@ -131,12 +133,17 @@ vi.mock('@/app/stores/workflowDocument.store', async (importOriginal) => ({
 	disposeWorkflowDocumentStore: vi.fn(),
 }));
 
-const mockRoute = vi.hoisted(() => ({
-	name: 'workflow' as string | symbol,
-	params: {} as Record<string, unknown>,
-	query: {} as Record<string, unknown>,
-	meta: {} as Record<string, unknown>,
-}));
+const mockRoute = reactive<{
+	name: string | symbol;
+	params: Record<string, unknown>;
+	query: Record<string, unknown>;
+	meta: Record<string, unknown>;
+}>({
+	name: 'workflow',
+	params: {},
+	query: {},
+	meta: {},
+});
 const mockRouter = vi.hoisted(() => ({
 	replace: vi.fn(),
 	push: vi.fn(),
@@ -661,6 +668,88 @@ describe('useWorkflowInitialization', () => {
 
 			expect(executionStateStore.setIsInDebugMode).not.toHaveBeenCalled();
 			expect(mockSetDocumentTitle).not.toHaveBeenCalled();
+		});
+
+		it('invalidates a pending debug route call when unmounted and remounted on the same debug route', async () => {
+			mockRoute.name = VIEWS.EXECUTION_DEBUG;
+			mockRoute.params = { workflowId: 'wf-1', executionId: 'exec-1' };
+			const firstCallDeferred = Promise.withResolvers<void>();
+			mockApplyExecutionData.mockReturnValueOnce(firstCallDeferred.promise);
+			const workflowDocumentStoreRef = shallowRef<typeof mockWorkflowDocumentStore | null>(
+				mockWorkflowDocumentStore,
+			);
+
+			let firstInit!: ReturnType<typeof useWorkflowInitialization>;
+			const firstRender = renderWithComposable((init) => {
+				firstInit = init;
+			}, workflowDocumentStoreRef);
+
+			const executionStateStore = useWorkflowExecutionStateStore(createWorkflowDocumentId('wf-1'));
+			const firstCall = firstInit.handleDebugModeRoute();
+
+			// Navigate away to another layout (cleanup + unmount) and remount on the same debug route.
+			mockRoute.name = VIEWS.HOMEPAGE;
+			mockRoute.params = {};
+			firstInit.cleanup();
+			firstRender.unmount();
+
+			mockRoute.name = VIEWS.EXECUTION_DEBUG;
+			mockRoute.params = { workflowId: 'wf-1', executionId: 'exec-1' };
+			workflowDocumentStoreRef.value = mockWorkflowDocumentStore;
+			renderWithComposable(() => {}, workflowDocumentStoreRef);
+
+			firstCallDeferred.resolve();
+			await firstCall;
+
+			expect(mockInvalidatePendingExecutionData).toHaveBeenCalled();
+			expect(executionStateStore.setIsInDebugMode).not.toHaveBeenCalled();
+			expect(mockSetDocumentTitle).not.toHaveBeenCalled();
+		});
+
+		it('invalidates a pending debug route call when switching workflows and returning before fetch finishes', async () => {
+			mockRoute.name = VIEWS.EXECUTION_DEBUG;
+			mockRoute.params = { workflowId: 'wf-1', executionId: 'exec-1' };
+			const debugCallDeferred = Promise.withResolvers<void>();
+			const wf2FetchDeferred = Promise.withResolvers<IWorkflowDb>();
+			mockApplyExecutionData.mockReturnValueOnce(debugCallDeferred.promise);
+			mockedStore(useWorkflowsListStore).fetchWorkflow.mockReturnValueOnce(
+				wf2FetchDeferred.promise,
+			);
+
+			let init!: ReturnType<typeof useWorkflowInitialization>;
+			renderWithComposable((composable) => {
+				init = composable;
+			});
+
+			const executionStateStore = useWorkflowExecutionStateStore(createWorkflowDocumentId('wf-1'));
+			const firstDebugCall = init.handleDebugModeRoute();
+
+			// Switch to wf-2 (starting a reload while currentWorkflowDocumentStore is still wf-1)
+			// and return to wf-1's debug route before wf-2's fetch completes.
+			mockWorkflowId.value = 'wf-2';
+			mockRoute.name = VIEWS.WORKFLOW;
+			mockRoute.params = { workflowId: 'wf-2' };
+			const wf2Init = init.initializeWorkflow(true);
+			await flushPromises();
+
+			mockWorkflowId.value = 'wf-1';
+			mockRoute.name = VIEWS.EXECUTION_DEBUG;
+			mockRoute.params = { workflowId: 'wf-1', executionId: 'exec-1' };
+
+			debugCallDeferred.resolve();
+			await firstDebugCall;
+
+			expect(mockInvalidatePendingExecutionData).toHaveBeenCalled();
+			expect(executionStateStore.setIsInDebugMode).not.toHaveBeenCalled();
+			expect(mockSetDocumentTitle).not.toHaveBeenCalled();
+
+			wf2FetchDeferred.resolve({
+				id: 'wf-2',
+				name: 'WF 2',
+				nodes: [],
+				connections: {},
+			} as unknown as IWorkflowDb);
+			await wf2Init;
 		});
 	});
 });

@@ -1,4 +1,4 @@
-import { ref, computed } from 'vue';
+import { ref, computed, getCurrentScope, onScopeDispose, watch } from 'vue';
 import { type RouteRecordNameGeneric, useRoute, useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { safeParseWorkflowStructure, WorkflowStructureValidationError } from 'n8n-workflow';
@@ -79,7 +79,7 @@ export function useWorkflowInitialization(
 		openWorkflowTemplate,
 		openWorkflowTemplateFromJSON,
 	} = useCanvasOperations();
-	const { applyExecutionData } = useExecutionDebugging();
+	const { applyExecutionData, invalidatePendingExecutionData } = useExecutionDebugging();
 
 	const isLoading = ref(true);
 	const initializedWorkflowId = ref<string | undefined>();
@@ -216,6 +216,33 @@ export function useWorkflowInitialization(
 		return Array.isArray(rawWorkflowId) ? rawWorkflowId[0] : rawWorkflowId;
 	}
 
+	function getDebugRouteKey(): string | null {
+		if (!isDebugRoute.value) {
+			return null;
+		}
+		const rawExecutionId = route.params.executionId;
+		const routeExecutionId = Array.isArray(rawExecutionId) ? rawExecutionId[0] : rawExecutionId;
+		return `${getRouteWorkflowId() ?? ''}:${routeExecutionId ?? ''}`;
+	}
+
+	function invalidatePendingDebugRoute() {
+		debugRouteInvocationId++;
+		invalidatePendingExecutionData();
+	}
+
+	if (getCurrentScope()) {
+		watch(
+			getDebugRouteKey,
+			(newKey, oldKey) => {
+				if (oldKey !== null && newKey !== oldKey) {
+					invalidatePendingDebugRoute();
+				}
+			},
+			{ flush: 'sync' },
+		);
+		onScopeDispose(invalidatePendingDebugRoute);
+	}
+
 	/**
 	 * Handle debug mode route (VIEWS.EXECUTION_DEBUG)
 	 * Loads execution data for debugging
@@ -300,6 +327,7 @@ export function useWorkflowInitialization(
 	}
 
 	async function openWorkflow(data: IWorkflowDb) {
+		invalidatePendingDebugRoute();
 		const validationResult = safeParseWorkflowStructure({
 			nodes: data.nodes,
 			connections: data.connections,
@@ -475,6 +503,8 @@ export function useWorkflowInitialization(
 	}
 
 	async function initializeWorkflow(force = false) {
+		invalidatePendingDebugRoute();
+
 		// Handle blank redirect (used by template import to prevent double initialization)
 		// The flag is set by openWorkflowTemplate before navigation. We clear it here
 		// when detected, ensuring WorkflowLayout doesn't interfere with template import.
@@ -539,6 +569,7 @@ export function useWorkflowInitialization(
 	}
 
 	function cleanup() {
+		invalidatePendingDebugRoute();
 		// Capture the outgoing workflow id before disposal nulls the current document
 		// store, so teardown targets the workflow being left (not the route's next one).
 		const outgoingWorkflowId = currentWorkflowDocumentStore.value?.workflowId;

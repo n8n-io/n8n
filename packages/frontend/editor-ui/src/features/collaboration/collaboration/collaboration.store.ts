@@ -71,6 +71,7 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 	// re-initialized to avoid a sustained stream of failing requests.
 	let lockStatePollingSuspended = false;
 	let initializeGeneration = 0;
+	let writeLockEventVersion = 0;
 	let hasKnownWriteLockState = false;
 	let writeLockFetchId = 0;
 	let writeLockFetchPromise: Promise<WriteLock | null | undefined> | null = null;
@@ -181,6 +182,7 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 		}
 
 		const generation = initializeGeneration;
+		const lockEventVersion = writeLockEventVersion;
 		const { fetchId, promise } = getOrStartWriteLockFetch(workflowId);
 		const writeLock = await promise;
 
@@ -203,14 +205,29 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 		// without leaving a stale lock behind across workflow switches.
 		if (collaboratingWorkflowId.value === workflowId) {
 			if (writeLock !== undefined) {
+				lockStatePollingSuspended = false;
+			}
+			// Prefer live state if a push event updated the lock while the fetch was in flight.
+			if (writeLockEventVersion !== lockEventVersion && hasKnownWriteLockState) {
+				if (
+					writeLock !== undefined &&
+					shouldBeReadOnly.value &&
+					lockStatePollTimer.value === null
+				) {
+					startLockStatePolling(workflowId);
+				}
+				return {
+					shouldBeReadOnly: shouldBeReadOnly.value,
+					isCurrentUserWriter: isCurrentUserWriter.value,
+				};
+			}
+			if (writeLock !== undefined) {
 				hasKnownWriteLockState = true;
 			}
 			if (writeLock && !currentWriterLock.value) {
-				lockStatePollingSuspended = false;
 				currentWriterLock.value = writeLock;
 				syncWriteLockTimers(workflowId);
 			}
-			// Prefer live state if a push event populated the lock while the fetch was in flight.
 			if (currentWriterLock.value) {
 				return {
 					shouldBeReadOnly: shouldBeReadOnly.value,
@@ -308,8 +325,13 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 		}
 
 		const generation = initializeGeneration;
+		const lockEventVersion = writeLockEventVersion;
 		const writeLock = await fetchWriteLockState(workflowId);
-		if (initializeGeneration !== generation || collaboratingWorkflowId.value !== workflowId) {
+		if (
+			initializeGeneration !== generation ||
+			collaboratingWorkflowId.value !== workflowId ||
+			writeLockEventVersion !== lockEventVersion
+		) {
 			return;
 		}
 
@@ -339,6 +361,7 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 
 	function syncWriteLockTimers(workflowId: string) {
 		if (isCurrentTabWriter.value) {
+			recordActivity();
 			startWriteLockHeartbeat();
 			stopLockStatePolling();
 		} else {
@@ -400,6 +423,9 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 	}
 
 	function releaseWriteAccess() {
+		if (currentWriterLock.value !== null) {
+			writeLockEventVersion++;
+		}
 		currentWriterLock.value = null;
 		stopWriteLockHeartbeat();
 
@@ -515,6 +541,7 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 		);
 
 		if (!writerStillPresent) {
+			writeLockEventVersion++;
 			currentWriterLock.value = null;
 		}
 	}
@@ -562,21 +589,14 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 				event.type === 'writeAccessAcquired' &&
 				event.data.workflowId === collaboratingWorkflowId.value
 			) {
+				writeLockEventVersion++;
 				hasKnownWriteLockState = true;
 				currentWriterLock.value = {
 					clientId: event.data.clientId,
 					userId: event.data.userId,
 				};
 
-				// Start heartbeat and record activity if current tab acquired the lock
-				if (isCurrentTabWriter.value) {
-					recordActivity();
-					startWriteLockHeartbeat();
-					stopLockStatePolling();
-				} else {
-					// Start polling if someone else has the lock
-					startLockStatePolling(workflowId);
-				}
+				syncWriteLockTimers(workflowId);
 				return;
 			}
 
@@ -584,6 +604,7 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 				event.type === 'writeAccessReleased' &&
 				event.data.workflowId === collaboratingWorkflowId.value
 			) {
+				writeLockEventVersion++;
 				hasKnownWriteLockState = true;
 				currentWriterLock.value = null;
 				stopWriteLockHeartbeat();
@@ -608,6 +629,7 @@ export const useCollaborationStore = defineStore(STORES.COLLABORATION, () => {
 
 	function terminate() {
 		initializeGeneration++;
+		writeLockEventVersion++;
 		initializeFetchId = null;
 		writeLockFetchPromise = null;
 		writeLockFetchWorkflowId = null;

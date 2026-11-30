@@ -1,3 +1,4 @@
+import { effectScope, ref } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { mockedStore } from '@/__tests__/utils';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
@@ -27,19 +28,12 @@ vi.mock('@n8n/composables/useToast', () => {
 
 const {
 	mockConfirm,
-	mockCurrentRoute,
 	mockRouterPush,
 	mockRouterReplace,
 	mockUseExistingWorkflowDocumentStore,
 	mockWorkflowDocumentStore,
 } = vi.hoisted(() => ({
 	mockConfirm: vi.fn(),
-	mockCurrentRoute: {
-		value: {
-			name: 'ExecutionDebug' as string,
-			params: { workflowId: 'test-workflow', executionId: '1' } as Record<string, string>,
-		},
-	},
 	mockRouterPush: vi.fn(),
 	mockRouterReplace: vi.fn(),
 	mockUseExistingWorkflowDocumentStore: vi.fn(),
@@ -62,6 +56,14 @@ const {
 	} satisfies Partial<ReturnType<typeof useWorkflowDocumentStore>>,
 }));
 
+const mockCurrentRoute = ref<{
+	name: string;
+	params: Record<string, string>;
+}>({
+	name: 'ExecutionDebug',
+	params: { workflowId: 'test-workflow', executionId: '1' },
+});
+
 vi.mock('@/app/stores/workflowDocument.store', () => ({
 	useWorkflowDocumentStore: vi.fn().mockReturnValue(mockWorkflowDocumentStore),
 	useExistingWorkflowDocumentStore: mockUseExistingWorkflowDocumentStore,
@@ -78,7 +80,9 @@ vi.mock('vue-router', async (importOriginal) => ({
 	useRouter: () => ({
 		push: mockRouterPush,
 		replace: mockRouterReplace,
-		currentRoute: mockCurrentRoute,
+		get currentRoute() {
+			return mockCurrentRoute;
+		},
 	}),
 }));
 
@@ -1118,6 +1122,90 @@ describe('useExecutionDebugging()', () => {
 			expect(mockRouterPush).not.toHaveBeenCalled();
 			expect(mockRouterReplace).not.toHaveBeenCalled();
 			expect(mockWorkflowDocumentStore.pinNodeData).toHaveBeenCalledTimes(1);
+		});
+
+		it('aborts a pending invocation when its scope is disposed before remounting on the same debug route', async () => {
+			const firstExecution = Promise.withResolvers<IExecutionResponse>();
+			const secondExecution = Promise.withResolvers<IExecutionResponse>();
+			const workflowStore = mockedStore(useWorkflowsStore);
+			workflowStore.getExecution
+				.mockReturnValueOnce(firstExecution.promise)
+				.mockReturnValueOnce(secondExecution.promise);
+			const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
+
+			const firstScope = effectScope();
+			const secondScope = effectScope();
+			try {
+				const firstDebugging = firstScope.run(() => useExecutionDebugging())!;
+				const firstCall = firstDebugging.applyExecutionData('1');
+				await vi.waitFor(() => {
+					expect(workflowStore.getExecution).toHaveBeenCalledTimes(1);
+				});
+
+				// Dispose the first scope directly to prove onScopeDispose invalidates the
+				// pending invocation even when the route and shared document store match again.
+				firstScope.stop();
+
+				const secondDebugging = secondScope.run(() => useExecutionDebugging())!;
+				const secondCall = secondDebugging.applyExecutionData('1');
+				await vi.waitFor(() => {
+					expect(workflowStore.getExecution).toHaveBeenCalledTimes(2);
+				});
+
+				firstExecution.resolve(mockExecution);
+				await firstCall;
+
+				expect(setWorkflowExecutionData).not.toHaveBeenCalled();
+				expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
+				expect(toast.showToast).not.toHaveBeenCalled();
+
+				secondExecution.resolve(mockExecution);
+				await secondCall;
+
+				expect(setWorkflowExecutionData).toHaveBeenCalledTimes(1);
+				expect(mockWorkflowDocumentStore.pinNodeData).toHaveBeenCalledTimes(1);
+				expect(toast.showToast).toHaveBeenCalledTimes(1);
+			} finally {
+				firstScope.stop();
+				secondScope.stop();
+			}
+		});
+
+		it('aborts a pending invocation after ABA navigation leaves and returns to the same debug route without a second call', async () => {
+			const pendingExecution = Promise.withResolvers<IExecutionResponse>();
+			const workflowStore = mockedStore(useWorkflowsStore);
+			workflowStore.getExecution.mockReturnValueOnce(pendingExecution.promise);
+			const setWorkflowExecutionData = vi.spyOn(executionStateStore, 'setWorkflowExecutionData');
+
+			const scope = effectScope();
+			try {
+				const scopedDebugging = scope.run(() => useExecutionDebugging())!;
+				const pendingCall = scopedDebugging.applyExecutionData('1');
+				await vi.waitFor(() => {
+					expect(workflowStore.getExecution).toHaveBeenCalledTimes(1);
+				});
+
+				// Leave the debug route and immediately return before the execution fetch resolves.
+				mockCurrentRoute.value = {
+					name: VIEWS.WORKFLOW,
+					params: { workflowId: 'other-workflow' },
+				};
+				mockCurrentRoute.value = {
+					name: VIEWS.EXECUTION_DEBUG,
+					params: { workflowId: 'test-workflow', executionId: '1' },
+				};
+
+				pendingExecution.resolve(mockExecution);
+				await pendingCall;
+
+				expect(setWorkflowExecutionData).not.toHaveBeenCalled();
+				expect(mockWorkflowDocumentStore.pinNodeData).not.toHaveBeenCalled();
+				expect(toast.showToast).not.toHaveBeenCalled();
+				expect(mockRouterReplace).not.toHaveBeenCalled();
+				expect(mockRouterPush).not.toHaveBeenCalled();
+			} finally {
+				scope.stop();
+			}
 		});
 
 		it('falls back to workflow list scopes when document store scopes are empty', () => {
