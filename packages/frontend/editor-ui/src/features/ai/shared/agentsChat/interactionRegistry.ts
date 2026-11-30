@@ -62,6 +62,12 @@ export interface AgentsChatInteractionExtension<TInput = unknown> {
 	 */
 	composerResumeData?(input: TInput, text: string): unknown;
 	/**
+	 * True when an open card of this type takes the place of the composer, as a
+	 * tool approval does. The chat restores the composer and its draft after the
+	 * card closes. The default keeps the card in the conversation.
+	 */
+	replacesComposer?(input: TInput): boolean;
+	/**
 	 * True when the host renders the result of this tool call. The chat asks
 	 * only for calls that finished with an output, without an error or a cancel.
 	 */

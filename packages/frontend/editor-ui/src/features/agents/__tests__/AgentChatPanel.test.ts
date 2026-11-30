@@ -345,6 +345,7 @@ vi.mock('../components/AgentChatMessageList.vue', async () => {
 				'taskTraceRoute',
 				'preparingSummary',
 				'summaryMissing',
+				'dockedToolCallId',
 			],
 			emits: ['send-to-assistant', 'increase-budget', 'retry'],
 			setup() {
@@ -821,25 +822,25 @@ describe('AgentChatPanel', () => {
 			wrapper.unmount();
 		});
 
+		function openExtensionMessage(): ChatMessage {
+			return {
+				id: 'assistant-1',
+				role: 'assistant',
+				content: '',
+				status: 'awaitingUser',
+				interactive: {
+					toolName: INTERACTION_EXTENSION_TOOL_NAME,
+					extensionKey: TEST_EXTENSION_KEY,
+					toolCallId: 'tc-ext',
+					runId: 'run-ext',
+					input: { question: 'Continue?', tool: 'ask_host' },
+				},
+			};
+		}
+
 		describe('composerResumeData', () => {
 			const composer = (wrapper: ReturnType<typeof mountPanel>) =>
 				wrapper.findComponent({ name: 'ChatInputBase' });
-
-			function openExtensionMessage(): ChatMessage {
-				return {
-					id: 'assistant-1',
-					role: 'assistant',
-					content: '',
-					status: 'awaitingUser',
-					interactive: {
-						toolName: INTERACTION_EXTENSION_TOOL_NAME,
-						extensionKey: TEST_EXTENSION_KEY,
-						toolCallId: 'tc-ext',
-						runId: 'run-ext',
-						input: { question: 'Continue?', tool: 'ask_host' },
-					},
-				};
-			}
 
 			function withComposerResumeData(
 				composerResumeData: (input: TestCardInput, text: string) => unknown,
@@ -956,6 +957,62 @@ describe('AgentChatPanel', () => {
 
 				expect(resumeMock).toHaveBeenCalledOnce();
 				expect(composer(wrapper).props('modelValue')).toBe('use Teams');
+				wrapper.unmount();
+			});
+		});
+
+		describe('replacesComposer', () => {
+			const dockingExtensions = [{ ...testInteractionExtension, replacesComposer: () => true }];
+			const dockedToolCallId = (wrapper: ReturnType<typeof mountPanel>) =>
+				wrapper.findComponent({ name: 'AgentChatMessageList' }).props('dockedToolCallId');
+
+			it('shows the open card in place of the composer, then restores the draft', async () => {
+				const wrapper = mountPanel({ interactionExtensions: dockingExtensions }, document.body);
+				try {
+					wrapper.findComponent({ name: 'ChatInputBase' }).vm.$emit('update:modelValue', 'Draft');
+					messagesMock.value = [openExtensionMessage()];
+					await flushPromises();
+
+					const docked = wrapper.get('[data-testid="agent-chat-approvals"]');
+					expect(docked.find('[data-testid="test-card"]').exists()).toBe(true);
+					expect(wrapper.findComponent({ name: 'ChatInputBase' }).exists()).toBe(false);
+					expect(dockedToolCallId(wrapper)).toBe('tc-ext');
+
+					(wrapper.vm as unknown as FocusVm).focusOpenInteraction();
+					const answer = docked.get('[data-testid="test-card-answer"]');
+					expect(document.activeElement).toBe(answer.element);
+
+					await answer.trigger('click');
+					expect(resumeMock).toHaveBeenCalledExactlyOnceWith(
+						{ runId: 'run-ext', toolCallId: 'tc-ext', resumeData: { answer: 'yes' } },
+						undefined,
+					);
+
+					messagesMock.value[0].interactive!.resolvedAt = 1;
+					await flushPromises();
+					const composer = wrapper.findComponent({ name: 'ChatInputBase' });
+					expect(wrapper.find('[data-testid="agent-chat-approvals"]').exists()).toBe(false);
+					expect(composer.props('modelValue')).toBe('Draft');
+					expect(document.activeElement).toBe(composer.get('textarea').element);
+					expect(dockedToolCallId(wrapper)).toBeUndefined();
+				} finally {
+					wrapper.unmount();
+				}
+			});
+
+			it.each([
+				['an extension that does not opt in', testInteractionExtensions, {}],
+				['a card without a run to resume', dockingExtensions, { runId: undefined }],
+			])('keeps the composer for %s', async (_, interactionExtensions, override) => {
+				const message = openExtensionMessage();
+				message.interactive = { ...message.interactive!, ...override };
+				messagesMock.value = [message];
+				const wrapper = mountPanel({ interactionExtensions });
+				await flushPromises();
+
+				expect(wrapper.find('[data-testid="agent-chat-approvals"]').exists()).toBe(false);
+				expect(wrapper.findComponent({ name: 'ChatInputBase' }).exists()).toBe(true);
+				expect(dockedToolCallId(wrapper)).toBeUndefined();
 				wrapper.unmount();
 			});
 		});

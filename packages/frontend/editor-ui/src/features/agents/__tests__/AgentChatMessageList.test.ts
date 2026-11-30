@@ -12,7 +12,9 @@ import { planMessage, planTask, planView } from './fixtures/agent-plan';
 import { computed } from 'vue';
 import { AGENTS_CHAT_INTERACTION_EXTENSIONS } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import { createStoppedMessage } from '@/features/ai/shared/agentsChat/messageMappers';
+import { INTERACTION_EXTENSION_TOOL_NAME } from '@/features/ai/shared/agentsChat/constants';
 import {
+	TEST_EXTENSION_KEY,
 	TEST_HOST_EVENT,
 	TEST_RESULT_TOOL_NAME,
 	testHostEventExtensions,
@@ -1904,6 +1906,44 @@ describe('AgentChatMessageList', () => {
 			expect(cards[0].attributes('data-run-id')).toBe('run-active');
 		},
 	);
+
+	it.each(['', 'A few questions.'])('leaves the docked card to the composer: %s', (content) => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-docked',
+						role: 'assistant',
+						content,
+						toolCalls: [{ tool: 'ask_host', toolCallId: 'tc-docked', state: 'suspended' }],
+						interactives: [
+							{
+								toolName: INTERACTION_EXTENSION_TOOL_NAME,
+								extensionKey: TEST_EXTENSION_KEY,
+								toolCallId: 'tc-docked',
+								runId: 'run-active',
+								input: { question: 'Continue?' },
+							},
+							{
+								toolName: 'chat_action',
+								toolCallId: 'tc-inline',
+								runId: 'run-active',
+								input: {
+									card: { components: [{ type: 'button', label: 'Approve', value: 'approve' }] },
+								},
+							},
+						],
+						status: 'awaitingUser',
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+				dockedToolCallId: 'tc-docked',
+			},
+		});
+
+		const cards = wrapper.findAll('[data-testid="interactive-card-stub"]');
+		expect(cards.map((card) => card.attributes('data-tool-call-id'))).toEqual(['tc-inline']);
+	});
 
 	it('does not render external-wait notice for suspended chat_action tool (toolRun path)', () => {
 		// isGroupable: role=assistant, toolCalls.length>0, content is empty → toolRun group

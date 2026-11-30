@@ -180,4 +180,15 @@ describe('assistantConfirmationExtension', () => {
 
 		expect(interactive).toBeUndefined();
 	});
+
+	it('replaces the composer only for a card with questions', () => {
+		const { replacesComposer } = assistantConfirmationExtension;
+		const questions = parseAssistantConfirmationInput(questionsPayload);
+		const noQuestions = parseAssistantConfirmationInput({ ...questionsPayload, questions: [] });
+		const text = parseAssistantConfirmationInput({ ...questionsPayload, inputType: 'text' });
+
+		expect(questions && replacesComposer?.(questions)).toBe(true);
+		expect(noQuestions && replacesComposer?.(noQuestions)).toBe(false);
+		expect(text && replacesComposer?.(text)).toBe(false);
+	});
 });

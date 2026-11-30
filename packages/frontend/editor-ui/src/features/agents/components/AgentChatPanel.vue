@@ -73,6 +73,7 @@ import type { ChatMessage, ChatMessageAttachment } from '@/features/ai/shared/ag
 import { resolveFileMimeType } from '@/app/utils/fileUtils';
 import { isFileAcceptedByAccept } from '@/features/ai/shared/utils/fileAccept';
 import AgentChatMessageList from './AgentChatMessageList.vue';
+import InteractiveCard from './interactive/InteractiveCard.vue';
 import AgentChatPlan from './AgentChatPlan.vue';
 import AgentChatTaskStopNotice from './AgentChatTaskStopNotice.vue';
 import SessionFilesList from './SessionFilesList.vue';
@@ -592,7 +593,7 @@ const {
 	visible: () => props.visible,
 	messages: () => messages.value,
 	requestStop: requestTaskStop,
-	hasPendingApprovals: () => hasPendingApprovals.value,
+	hasPendingApprovals: () => hasDockedCard.value,
 	focusInput,
 });
 
@@ -694,6 +695,20 @@ const pendingApproval = computed(() => {
 const hasPendingApprovals = computed(
 	() => pendingApproval.value !== undefined || backgroundApproval.value !== undefined,
 );
+/** The open host card of the last turn that takes the place of the composer, as an approval does. */
+const composerCard = computed(() => {
+	const payload = findTailOpenInteractive(messages.value);
+	if (payload?.toolName !== INTERACTION_EXTENSION_TOOL_NAME || !payload.runId) return undefined;
+	const extension = props.interactionExtensions.find(({ key }) => key === payload.extensionKey);
+	return extension?.replacesComposer?.(payload.input) ? payload : undefined;
+});
+const hasDockedCard = computed(() => hasPendingApprovals.value || composerCard.value !== undefined);
+
+function resumeComposerCard(resumeData: unknown, onAccepted?: () => void) {
+	const card = composerCard.value;
+	if (!card?.runId) return;
+	void resume({ runId: card.runId, toolCallId: card.toolCallId, resumeData }, onAccepted);
+}
 const pendingBackgroundResponses = ref(new Set<string>());
 
 async function respondToBackgroundApproval(
@@ -830,7 +845,7 @@ function focusInput(options?: FocusOptions) {
 
 /** Moves focus to the card that the run waits on, for a host that points the user to it. */
 function focusOpenInteraction() {
-	if (hasOpenApproval.value) {
+	if (hasOpenApproval.value || composerCard.value) {
 		approvalCards.value?.querySelector<HTMLElement>('button')?.focus();
 		return;
 	}
@@ -873,7 +888,7 @@ watch(
 	[
 		showBackgroundJobs,
 		canStopBackgroundJobs,
-		hasPendingApprovals,
+		hasDockedCard,
 		() => props.projectId,
 		() => props.agentId,
 		() => props.continueSessionId,
@@ -910,7 +925,7 @@ watch(
 			cancelled ||
 			disposed ||
 			!props.visible ||
-			hasPendingApprovals.value ||
+			hasDockedCard.value ||
 			document.activeElement !== document.body
 		) {
 			return;
@@ -2005,7 +2020,7 @@ onBeforeUnmount(() => {
 						</div>
 					</N8nAiActivityStepGroup>
 				</div>
-				<div v-if="hasPendingApprovals">
+				<div v-if="hasDockedCard">
 					<AgentChatPlan
 						v-if="currentPlan && showPlanCard && planStopActive"
 						v-model:expanded="planExpanded"
@@ -2030,6 +2045,12 @@ onBeforeUnmount(() => {
 									resumeData: $event,
 								})
 							"
+						/>
+						<InteractiveCard
+							v-else-if="composerCard"
+							:key="composerCard.toolCallId"
+							:payload="composerCard"
+							@submit="resumeComposerCard"
 						/>
 						<ToolApprovalCard
 							v-else-if="backgroundApproval"
@@ -2289,6 +2310,7 @@ onBeforeUnmount(() => {
 				:load-older-messages-failed="loadOlderMessagesFailed"
 				:thinking-label="props.thinkingLabel"
 				:stopped-label="props.stoppedLabel"
+				:docked-tool-call-id="composerCard?.toolCallId"
 				:task-trace-route="
 					continueSessionId && capabilities.traceLinks ? backgroundTraceRoute : undefined
 				"
