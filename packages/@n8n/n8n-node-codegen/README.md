@@ -58,6 +58,7 @@ The generator makes these parts of the node:
 | `summary` | Operation name in title case, and the action as it is. A deprecated operation gets ` (deprecated)` |
 | Parameter name | Field name. The display name is the parameter name in title case, for example `workflowVersionId` gives `Workflow Version ID` |
 | Parameter description | Field description, as it is in the spec |
+| Enum value | Dropdown option. The value stays as it is in the spec. The name is the value in title case, with `:`, `/`, `_`, and `-` as word breaks, for example `createdAt:desc` gives `Created At Desc` |
 | Required parameter | Required field |
 | Optional parameter | Field in the `Options` collection. The node sends it only when the user adds it |
 | Path parameter | Part of the URL, through `toPathSegment`. A number path parameter, for example `executionId`, becomes a string field with an empty default |
@@ -66,9 +67,9 @@ The generator makes these parts of the node:
 
 The schema of a parameter gives the type and the default of its field. If the
 schema has no default, a number gets its `minimum`, or `0` without a
-`minimum`. Other fields get an empty value. A string enum becomes a dropdown,
-except the enum `"true"`/`"false"`, which becomes a boolean. An object or an
-array becomes a JSON field.
+`minimum`. Other fields get an empty value. A string enum becomes a dropdown
+with the options sorted by name, except the enum `"true"`/`"false"`, which
+becomes a boolean. An object or an array becomes a JSON field.
 The tests in `src/__tests__/build-properties.test.ts` show each rule.
 
 ### Add an operation to the node
@@ -125,6 +126,9 @@ export const overrides = {
   `'*'` change.
 - Do not set `name`, `displayOptions`, `required`, or `routing`. The generator
   sets them.
+- `options` replaces all the options of a dropdown. Use it to correct a name,
+  for example `gRPC` for `grpc`. The generator does not rename or sort these
+  options, so keep them in alphabetical order. Keep each value of the enum.
 - A resource locator on a path parameter gets the request URL, so that the URL
   mode sends the ID. An operation can have one resource locator in its path.
   The list mode needs its search method in `methods.listSearch` of the node.
@@ -183,6 +187,8 @@ These changes are safe:
 - Mark an operation or a parameter as deprecated.
 - Add an optional parameter (but not `limit` next to `cursor`), or an enum value.
 - Add an operation to the node.
+- Change the name or the order of a dropdown option. A saved workflow stores
+  only the value.
 
 A change in the generator can also break the saved workflows, for example a new
 rule for defaults or an update of `pluralize`.
