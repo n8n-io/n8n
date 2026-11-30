@@ -11,6 +11,7 @@ import {
 	dbStatementNowLiteral,
 	dbStatementStartLiteral,
 	dbStatementStartPlusMsLiteral,
+	parseDbTime,
 } from '../utils/dialect-time';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
@@ -33,6 +34,8 @@ export interface ClaimableLease {
 	key: string;
 	data: Record<string, unknown>;
 	failedStartAttempts: number;
+	revokedAt: Date | null;
+	lockedAt: Date;
 }
 
 export interface LeaseAssignment {
@@ -144,7 +147,7 @@ export class LeaseRepository {
 		return row !== undefined;
 	}
 
-	/** Returns up to `limit` claimable leases, never-attempted first, then by next attempt time and key. */
+	/** Returns up to `limit` claimable leases, never-attempted first, then by next attempt time and key, each with the database time of this statement. */
 	async lockClaimable(
 		filter: ClaimableFilter,
 		limit: number,
@@ -164,11 +167,16 @@ export class LeaseRepository {
 		if (this.isPostgres) {
 			query.setLock('pessimistic_write').setOnLocked('skip_locked');
 		}
-		const rows = await query.getMany();
-		return rows.map((row) => ({
+		query.addSelect(dbStatementStartLiteral(this.isPostgres), 'lockedAt');
+		const { entities, raw } = await query.getRawAndEntities<{ lockedAt: Date | string }>();
+		if (raw.length === 0) return [];
+		const lockedAt = parseDbTime(raw[0].lockedAt);
+		return entities.map((row) => ({
 			key: row.key,
 			data: row.data,
 			failedStartAttempts: row.failedStartAttempts,
+			revokedAt: row.revokedAt,
+			lockedAt,
 		}));
 	}
 

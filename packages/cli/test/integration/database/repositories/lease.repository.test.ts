@@ -255,14 +255,26 @@ describe('LeaseRepository', () => {
 			expect(await claimableKeys({}, 2)).toEqual(['a', 'b']);
 		});
 
-		it('returns key, data and failed start attempts', async () => {
+		it('returns key, data, failed start attempts, revoke time and the database time of the claim', async () => {
 			await insertLease('a', { data: { name: 'x', n: 1 }, failedStartAttempts: 3 });
+			const before = await readDbNow();
 
 			const rows = await Container.get(TransactionRunner).run({}, async (ctx) => {
 				return await repository.lockClaimable(filter(), 10, ctx);
 			});
 
-			expect(rows).toEqual([{ key: 'a', data: { name: 'x', n: 1 }, failedStartAttempts: 3 }]);
+			const after = await readDbNow();
+			expect(rows).toEqual([
+				{
+					key: 'a',
+					data: { name: 'x', n: 1 },
+					failedStartAttempts: 3,
+					revokedAt: null,
+					lockedAt: expect.any(Date),
+				},
+			]);
+			expect(rows[0].lockedAt.getTime()).toBeGreaterThanOrEqual(before);
+			expect(rows[0].lockedAt.getTime()).toBeLessThanOrEqual(after);
 		});
 	});
 
@@ -275,6 +287,19 @@ describe('LeaseRepository', () => {
 
 			await expect(repository.existsClaimable(filter(), {})).resolves.toBe(true);
 			expect(await claimableKeys()).toEqual(['a']);
+		});
+
+		it('returns the revoke time of a revoked row', async () => {
+			const revokedAt = new Date(
+				Math.floor(Date.now() / 1000) * 1000 - (HANDOVER_SECONDS + 30) * 1000,
+			);
+			await insertLease('a', { leaseSessionId: await insertSession(), revokedAt });
+
+			const rows = await Container.get(TransactionRunner).run({}, async (ctx) => {
+				return await repository.lockClaimable(filter(), 10, ctx);
+			});
+
+			expect(rows.map((row) => row.revokedAt?.getTime())).toEqual([revokedAt.getTime()]);
 		});
 
 		it.each([
