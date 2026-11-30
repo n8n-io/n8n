@@ -3,7 +3,7 @@ import type { PushMessage } from '@n8n/api-types';
 import type { LifecycleEvent } from '@n8n/engine';
 import type { HooksApi, RegisterHooks } from '@n8n/hooks-api';
 import type { InstanceSettings } from 'n8n-core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { ExternalHooks } from '@/external-hooks';
@@ -176,7 +176,7 @@ describe('Track 1 — Hooks SDK (Before/After Architectural Showcase)', () => {
 		const http = mock<PublicHttpService>({ version: 1 });
 
 		const capturedApis: Array<HooksApi & { v2?: Record<string, unknown> }> = [];
-		const registerFn: RegisterHooks = (api) => {
+		const registerFn: RegisterHooks = async (api) => {
 			capturedApis.push(api as HooksApi & { v2?: Record<string, unknown> });
 		};
 
