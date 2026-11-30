@@ -42,6 +42,8 @@ export class LeaseKindSync {
 
 	private retryTimer: NodeJS.Timeout | undefined;
 
+	private retryDueMs = 0;
+
 	private retrying = false;
 
 	private retryDelayMs = RETRY_MIN_DELAY_MS;
@@ -57,12 +59,8 @@ export class LeaseKindSync {
 
 	/** Writes the source's desired leases for the keys, one round at a time per kind. */
 	async syncKeys(keys: readonly string[]): Promise<void> {
-		if (this.stopped) {
-			throw new OperationalError(`Lease sync of kind "${this.deps.kind}" has stopped`);
-		}
-		const round = this.runRound([...new Set(keys)]);
-		track(this.rounds, settled(round));
-		await round;
+		const retry = await this.syncRound(keys);
+		this.addNewRetryKeys(retry);
 	}
 
 	async stop(): Promise<void> {
@@ -73,13 +71,21 @@ export class LeaseKindSync {
 		await Promise.allSettled([...this.rounds]);
 	}
 
-	private async runRound(keys: string[]): Promise<void> {
+	private async syncRound(keys: readonly string[]): Promise<string[]> {
+		if (this.stopped) {
+			throw new OperationalError(`Lease sync of kind "${this.deps.kind}" has stopped`);
+		}
+		const round = this.runRound([...new Set(keys)]);
+		track(this.rounds, settled(round));
+		return await round;
+	}
+
+	private async runRound(keys: string[]): Promise<string[]> {
 		const roundId = await this.lock.take(this.abort.signal);
 		try {
 			// The source is read after the lock is taken so an older read cannot overwrite a newer one.
 			const desired = await this.listDesired(keys);
-			const retry = await this.write(roundId, keys, desired);
-			this.addRetryKeys(retry);
+			return await this.write(roundId, keys, desired);
 		} catch (error) {
 			await this.lock.release(roundId).catch((releaseError: unknown) => {
 				this.deps.logger.warn('Failed to release lease sync lock', {
@@ -101,13 +107,20 @@ export class LeaseKindSync {
 		return [...desired.values()];
 	}
 
-	private addRetryKeys(keys: readonly string[]): void {
+	private addNewRetryKeys(keys: readonly string[]): void {
+		if (keys.length === 0) return;
 		for (const key of keys) this.retryKeys.add(key);
+		this.retryDelayMs = RETRY_MIN_DELAY_MS;
+		if (this.retryTimer && this.retryDueMs > this.deps.clock.monotonicMs() + RETRY_MIN_DELAY_MS) {
+			clearTimeout(this.retryTimer);
+			this.retryTimer = undefined;
+		}
 		this.armRetry();
 	}
 
 	private armRetry(): void {
 		if (this.stopped || this.retrying || this.retryTimer || this.retryKeys.size === 0) return;
+		this.retryDueMs = this.deps.clock.monotonicMs() + this.retryDelayMs;
 		this.retryTimer = setTimeout(() => {
 			this.retryTimer = undefined;
 			void this.retry();
@@ -119,7 +132,8 @@ export class LeaseKindSync {
 		this.retryKeys.clear();
 		this.retrying = true;
 		try {
-			await this.syncKeys(snapshot);
+			const retry = await this.syncRound(snapshot);
+			for (const key of retry) this.retryKeys.add(key);
 			const left = snapshot.filter((key) => this.retryKeys.has(key)).length;
 			this.retryDelayMs = left < snapshot.length ? RETRY_MIN_DELAY_MS : this.nextRetryDelay();
 		} catch (error) {
