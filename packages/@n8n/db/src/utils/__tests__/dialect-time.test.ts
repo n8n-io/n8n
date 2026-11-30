@@ -2,6 +2,8 @@ import {
 	dbNowLiteral,
 	dbNowPlusMsLiteral,
 	dbStatementNowLiteral,
+	dbStatementStartLiteral,
+	dbStatementStartPlusMsLiteral,
 	laterOfColumnAndNowPlusMsLiteral,
 	parseDbTime,
 } from '../dialect-time';
@@ -20,6 +22,28 @@ describe('dbStatementNowLiteral', () => {
 
 	it('equals dbNowLiteral on sqlite', () => {
 		expect(dbStatementNowLiteral(false)).toBe(dbNowLiteral(false));
+	});
+});
+
+describe('dbStatementStartLiteral', () => {
+	it('reads the statement start time at millisecond precision on postgres', () => {
+		expect(dbStatementStartLiteral(true)).toBe('statement_timestamp()::timestamptz(3)');
+	});
+
+	it('equals dbNowLiteral on sqlite', () => {
+		expect(dbStatementStartLiteral(false)).toBe(dbNowLiteral(false));
+	});
+});
+
+describe('dbStatementStartPlusMsLiteral', () => {
+	it('offsets the statement start time by whole milliseconds on postgres', () => {
+		expect(dbStatementStartPlusMsLiteral(true, 1500.4)).toBe(
+			"statement_timestamp()::timestamptz(3) + (1500 || ' milliseconds')::interval",
+		);
+	});
+
+	it('equals dbNowPlusMsLiteral on sqlite', () => {
+		expect(dbStatementStartPlusMsLiteral(false, 1500)).toBe(dbNowPlusMsLiteral(false, 1500));
 	});
 });
 
