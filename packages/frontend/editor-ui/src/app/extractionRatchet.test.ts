@@ -31,6 +31,10 @@ const EXTRACTED_MODULES = [
 	// Not a feature, but it left the shell with the API keys feature.
 	{ group: '@/app/components/scopes', package: '@n8n/frontend-module-api-keys' },
 	{ group: '@/features/roles', package: '@n8n/frontend-module-roles' },
+	{
+		group: '@/features/integrations/logStreaming.ee',
+		package: '@n8n/frontend-module-log-streaming',
+	},
 ];
 
 // One representative path per block in `oxlint.config.mts` that sets the rule, plus

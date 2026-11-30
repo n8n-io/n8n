@@ -44,6 +44,11 @@ const extractedFeatures = [
 		message:
 			'roles is the @n8n/frontend-module-roles package. The shell registers a module through src/app/modules.manifest.ts.',
 	},
+	{
+		group: ['@/features/integrations/logStreaming.ee', '@/features/integrations/logStreaming.ee/*'],
+		message:
+			'logStreaming.ee is the @n8n/frontend-module-log-streaming package. The shell registers a module through src/app/modules.manifest.ts.',
+	},
 ];
 
 /**
