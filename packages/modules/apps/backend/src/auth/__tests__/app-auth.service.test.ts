@@ -199,15 +199,15 @@ describe('AppAuthService', () => {
 			expect(flow.begin).not.toHaveBeenCalled();
 		});
 
-		it('sets the visitor session after the callback', async () => {
+		it('sets the visitor session after the handoff from the n8n host', async () => {
 			const { service, app, req, res, oidc, flow } = oidcSetup();
-			oidc.complete.mockResolvedValue({
+			oidc.finishOnAppHost.mockResolvedValue({
 				session: 'visitor-token',
 				maxAge: 1000,
 				returnPath: '/orders',
 			});
 
-			await service.complete(req, res, app.id);
+			await service.completeExternal(req, res, app.id);
 
 			expect(res.cookie).toHaveBeenCalledWith(
 				'__Host-n8n-app-session',
@@ -216,6 +216,13 @@ describe('AppAuthService', () => {
 			);
 			expect(res.redirect).toHaveBeenCalledWith('/orders');
 			expect(flow.complete).not.toHaveBeenCalled();
+		});
+
+		it('refuses the handoff for an app that signs in with n8n', async () => {
+			const { service, app, req, res, oidc } = setup();
+
+			await expect(service.completeExternal(req, res, app.id)).rejects.toThrow('App not found');
+			expect(oidc.finishOnAppHost).not.toHaveBeenCalled();
 		});
 	});
 

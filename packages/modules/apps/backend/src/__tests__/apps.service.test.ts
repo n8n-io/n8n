@@ -39,6 +39,7 @@ function createService({ deploymentType = 'default', host = 'n8n.example.net' } 
 	const hosts = mock<AppHostService>();
 	hosts.origin.mockImplementation((namespace) => configuredHosts.origin(namespace));
 	hosts.previewOrigin.mockImplementation((namespace) => configuredHosts.previewOrigin(namespace));
+	hosts.oidcCallbackUrl.mockReturnValue('https://n8n.example.net/rest/apps/oidc/callback');
 	locks.withLockContext.mockImplementation(async (_key, fn) => await fn({}));
 	appVersions.hasRunningBuild.mockResolvedValue(false);
 	const service = new AppsService(
@@ -190,7 +191,7 @@ describe('AppsService', () => {
 			publishedVersionId: '33333333-3333-4333-8333-333333333333',
 			createdAt: '2026-10-13T00:00:00.000Z',
 			publishedUrl: 'https://updated-app.apps.example.com',
-			signInRedirectUrl: `https://updated-app.apps.example.com/_n8n/auth/${appId}/callback`,
+			signInRedirectUrl: 'https://n8n.example.net/rest/apps/oidc/callback',
 			updatedAt: '2026-10-14T00:00:00.000Z',
 		});
 	});
@@ -271,7 +272,7 @@ describe('AppsService', () => {
 		).resolves.toMatchObject({
 			name: 'Updated app',
 			publishedUrl: null,
-			signInRedirectUrl: null,
+			signInRedirectUrl: 'https://n8n.example.net/rest/apps/oidc/callback',
 		});
 		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith('project-1', appId, {
 			name: 'Updated app',

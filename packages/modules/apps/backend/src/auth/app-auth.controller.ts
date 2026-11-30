@@ -43,6 +43,16 @@ export class AppAuthController {
 		}
 	}
 
+	@Get('/_n8n/auth/:appId/session', {
+		skipAuth: true,
+		usesTemplates: true,
+		ipRateLimit: true,
+		middlewares,
+	})
+	async completeExternalSignIn(req: Request, res: Response) {
+		await this.auth.completeExternal(req, res, String(req.params.appId));
+	}
+
 	@Get('/_n8n/preview', { skipAuth: true, usesTemplates: true, ipRateLimit: true, middlewares })
 	async startPreview(req: Request, res: Response) {
 		await this.preview.exchange(req, res);

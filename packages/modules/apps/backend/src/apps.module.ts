@@ -33,6 +33,7 @@ export class AppsModule implements ModuleInterface {
 		Container.set(AppSourceVersionStore, Container.get(SnapshotAppSourceVersionStore));
 		Container.set(AppBuildResultStore, Container.get(SnapshotAppBuildResultStore));
 		await import('./auth/app-auth.controller.js');
+		await import('./auth/app-oidc-callback.controller.js');
 		await import('./runtime/app-runtime.controller.js');
 		// Register file serving after the app auth and API routes because it handles every remaining path.
 		await import('./serving/app-serving.controller.js');

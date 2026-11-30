@@ -176,6 +176,22 @@ describe('AppServingController', () => {
 			});
 		});
 
+		it('emits nothing for an external visitor', async () => {
+			const { controller, req, res, events } = setup();
+			req.appContext!.visitor = {
+				kind: 'external',
+				id: 'oidc:abc',
+				email: null,
+				firstName: null,
+				lastName: null,
+				name: null,
+			};
+
+			await controller.serve(req, res);
+
+			expect(events.emit).not.toHaveBeenCalled();
+		});
+
 		it('sends the editor of a preview session as the user', async () => {
 			const { controller, req, res, events } = setup();
 			req.appContext!.preview = true;

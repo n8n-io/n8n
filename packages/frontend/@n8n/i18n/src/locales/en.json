@@ -433,7 +433,7 @@
 	"apps.configure.signIn.provider.n8n": "n8n account",
 	"apps.configure.signIn.provider.oidc": "External provider (OpenID Connect)",
 	"apps.configure.signIn.redirectUrl": "Redirect URL",
-	"apps.configure.signIn.redirectUrlDescription": "Add this URL to the allowed redirect URLs of your provider.",
+	"apps.configure.signIn.redirectUrlDescription": "Add this URL to the allowed redirect URLs of your provider. It is the same for every app.",
 	"apps.configure.signIn.issuer": "Issuer URL",
 	"apps.configure.signIn.issuerDescription": "For Google, use https://accounts.google.com",
 	"apps.configure.signIn.clientId": "Client ID",

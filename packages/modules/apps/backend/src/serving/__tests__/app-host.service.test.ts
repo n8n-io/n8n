@@ -19,6 +19,7 @@ function setup({
 		config,
 		mock<GlobalConfig>({
 			proxy_hops: proxyHops,
+			endpoints: mock<GlobalConfig['endpoints']>({ rest: 'rest' }),
 			deployment: mock<GlobalConfig['deployment']>({ type: deploymentType }),
 			sentry: mock<GlobalConfig['sentry']>({ deploymentName }),
 		}),
@@ -54,6 +55,12 @@ describe('AppHostService', () => {
 	it('generates canonical URLs with the configured scheme and port', () => {
 		expect(setup({ baseUrl: 'http://apps.localhost:5678' }).origin('sales')).toBe(
 			'http://sales.apps.localhost:5678',
+		);
+	});
+
+	it('puts the shared OIDC callback on the n8n host', () => {
+		expect(setup({ instanceBaseUrl: 'http://localhost:5678/' }).oidcCallbackUrl()).toBe(
+			'http://localhost:5678/rest/apps/oidc/callback',
 		);
 	});
 

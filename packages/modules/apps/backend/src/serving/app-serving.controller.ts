@@ -67,7 +67,7 @@ export class AppServingController {
 				const visitor = context.preview ? undefined : context.visitor;
 				const userId = context.preview ? context.previewUserId : visitor?.id;
 				if (!userId) throw new UnexpectedError('Authenticated app request has no visitor ID.');
-				if (visitor?.kind === 'user') {
+				if (visitor?.kind !== 'external') {
 					this.events.emit('app-opened', {
 						appId: context.app.id,
 						versionId,

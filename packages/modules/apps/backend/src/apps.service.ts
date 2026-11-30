@@ -40,7 +40,7 @@ function toResponse(app: App, hosts: AppHostService): AppResponse {
 		draftVersionId: app.draftVersionId,
 		publishedVersionId: app.publishedVersionId,
 		publishedUrl: app.publishedVersionId ? origin : null,
-		signInRedirectUrl: origin ? `${origin}/_n8n/auth/${app.id}/callback` : null,
+		signInRedirectUrl: hosts.oidcCallbackUrl(),
 		createdAt: app.createdAt.toISOString(),
 		updatedAt: app.updatedAt.toISOString(),
 	};

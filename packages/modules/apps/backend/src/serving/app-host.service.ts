@@ -21,6 +21,7 @@ export type AppHostKind = 'published' | 'preview';
 export class AppHostService {
 	readonly baseUrl: URL;
 	readonly editorOrigin: string;
+	private readonly instanceBaseUrl: string;
 	private readonly hostSuffix: string = '';
 
 	constructor(
@@ -32,6 +33,7 @@ export class AppHostService {
 			throw new BadRequestError('Set N8N_APPS_BASE_URL before enabling the apps module.');
 		}
 		const instanceBaseUrl = urls.getInstanceBaseUrl();
+		this.instanceBaseUrl = instanceBaseUrl;
 		this.editorOrigin = new URL(instanceBaseUrl).origin;
 		try {
 			const url = new URL(config.baseUrl);
@@ -104,6 +106,14 @@ export class AppHostService {
 			kind === 'preview' ? this.previewOrigin(app.namespace) : this.origin(app.namespace);
 		if (!origin) throw new BadRequestError('Use a valid app namespace before publishing this app.');
 		return `${origin}/_n8n/auth/${app.id}/callback`;
+	}
+
+	/**
+	 * The one redirect URL that every app with an OIDC provider shares. It is on the n8n host, so a
+	 * provider needs only one registered URL, and `localhost` works for local tests.
+	 */
+	oidcCallbackUrl(): string {
+		return `${this.instanceBaseUrl.replace(/\/$/, '')}/${this.globalConfig.endpoints.rest}/apps/oidc/callback`;
 	}
 
 	/** Express trusts the immediate peer when the configured proxy hop count is positive. */

@@ -193,18 +193,20 @@ export class AppAuthService {
 		res.redirect(signIn.authorizeUrl);
 	}
 
-	async complete(req: Request, res: Response, appId: string): Promise<void> {
+	/** Sets the session of an external visitor, after the OIDC callback on the n8n host. */
+	async completeExternal(req: Request, res: Response, appId: string): Promise<void> {
+		res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
 		const app = await this.requireApp(req, appId);
-		if (isOidcApp(app)) {
-			res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
-			const { session, maxAge, returnPath } = await this.oidc.complete(app, req, res);
-			res.cookie(appCookieName(this.hosts.baseUrl, 'session'), session, {
-				...appCookieOptions(this.hosts.baseUrl),
-				maxAge,
-			});
-			res.redirect(this.returnPath(returnPath));
-			return;
-		}
+		if (!isOidcApp(app)) throw new NotFoundError('App not found.');
+		const { session, maxAge, returnPath } = await this.oidc.finishOnAppHost(app, req, res);
+		res.cookie(appCookieName(this.hosts.baseUrl, 'session'), session, {
+			...appCookieOptions(this.hosts.baseUrl),
+			maxAge,
+		});
+		res.redirect(this.returnPath(returnPath));
+	}
+
+	async complete(req: Request, res: Response, appId: string): Promise<void> {
 		const { token, expiresIn, metadata } = await this.finishSignIn(req, res, appId, 'published');
 		res.cookie(appCookieName(this.hosts.baseUrl, 'session'), token, {
 			...appCookieOptions(this.hosts.baseUrl),

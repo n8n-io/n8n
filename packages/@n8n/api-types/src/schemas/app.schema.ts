@@ -62,7 +62,7 @@ export const appSchema = z.object({
 	draftVersionId: z.string().uuid().nullable(),
 	publishedVersionId: z.string().uuid().nullable(),
 	publishedUrl: z.string().url().nullable(),
-	/** The redirect URL to register with an OIDC provider. */
+	/** The redirect URL to register with an OIDC provider. It is the same for every app. */
 	signInRedirectUrl: z.string().url().nullable(),
 	createdAt: z.string().datetime(),
 	updatedAt: z.string().datetime(),

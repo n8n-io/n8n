@@ -386,10 +386,11 @@ export class AppRuntimeController {
 
 	private interacted(req: AppRuntimeRequest, interactionType: AppInteractionType) {
 		const { app, user, versionId, isPreview } = this.context(req);
+		if (user.kind === 'external') return;
 		this.events.emit('app-interacted', {
 			appId: app.id,
 			versionId,
-			userId: user.kind === 'user' ? user.id : undefined,
+			userId: user.id,
 			interactionType,
 			isPreview,
 		});
