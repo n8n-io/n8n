@@ -78,6 +78,17 @@ export class LeaseSessionRepository {
 		return count === 1;
 	}
 
+	async countLive(leaseKind: string, ctx: OperationContext): Promise<number> {
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(LeaseSession, 'leaseSession')
+			.where(
+				`"leaseKind" = :leaseKind AND "expiresAt" > ${dbStatementNowLiteral(this.isPostgres)}`,
+				{ leaseKind },
+			)
+			.getCount();
+	}
+
 	async deleteSession(id: string, ctx: OperationContext): Promise<void> {
 		await this.table.managerFor(ctx).delete(LeaseSession, { id });
 	}
