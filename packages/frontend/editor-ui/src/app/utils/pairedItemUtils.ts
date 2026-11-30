@@ -142,7 +142,7 @@ function addPairedItemIdsRec(
 
 		outputData.forEach((executionData, item: number) => {
 			const pairedItemId = getPairedItemId(node, runIndex, output, item);
-			if (!executionData.pairedItem) {
+			if (executionData.pairedItem === undefined || executionData.pairedItem === null) {
 				paths.data[pairedItemId] = [];
 				return;
 			}
