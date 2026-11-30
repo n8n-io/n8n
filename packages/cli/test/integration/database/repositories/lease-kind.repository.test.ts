@@ -78,14 +78,14 @@ describe('LeaseKindRepository', () => {
 		return row.fencingTokenCounter;
 	};
 
-	describe('lockForClaim', () => {
+	describe('lockAndFetchTokenCounter', () => {
 		it('returns the fencing token counter of the kind', async () => {
 			await repository.insertIfMissing('test-kind', {});
 			await setCounter(7);
 
 			const counter = await Container.get(TransactionRunner).run(
 				{},
-				async (ctx) => await repository.lockForClaim('test-kind', ctx),
+				async (ctx) => await repository.lockAndFetchTokenCounter('test-kind', ctx),
 			);
 
 			expect(counter).toBe(7);
@@ -94,21 +94,21 @@ describe('LeaseKindRepository', () => {
 		it('returns undefined when the kind row is missing', async () => {
 			const counter = await Container.get(TransactionRunner).run(
 				{},
-				async (ctx) => await repository.lockForClaim('missing-kind', ctx),
+				async (ctx) => await repository.lockAndFetchTokenCounter('missing-kind', ctx),
 			);
 
 			expect(counter).toBeUndefined();
 		});
 	});
 
-	describe('reserveTokens', () => {
+	describe('advanceTokenCounter', () => {
 		it('moves the counter up by the count from the value read under the lock', async () => {
 			await repository.insertIfMissing('test-kind', {});
 			await setCounter(7);
 
 			const locked = await Container.get(TransactionRunner).run({}, async (ctx) => {
-				const counter = await repository.lockForClaim('test-kind', ctx);
-				await repository.reserveTokens('test-kind', 3, ctx);
+				const counter = await repository.lockAndFetchTokenCounter('test-kind', ctx);
+				await repository.advanceTokenCounter('test-kind', 3, ctx);
 				return counter;
 			});
 
@@ -121,9 +121,9 @@ describe('LeaseKindRepository', () => {
 
 			const reserve = async (runner: TransactionRunner) =>
 				await runner.run({}, async (ctx) => {
-					const counter = await repository.lockForClaim('test-kind', ctx);
+					const counter = await repository.lockAndFetchTokenCounter('test-kind', ctx);
 					await new Promise((resolve) => setTimeout(resolve, 100));
-					await repository.reserveTokens('test-kind', 3, ctx);
+					await repository.advanceTokenCounter('test-kind', 3, ctx);
 					return counter;
 				});
 
@@ -382,7 +382,7 @@ describe('LeaseKindRepository', () => {
 
 			const dbAfter = await readDbNow();
 			const lastFullSyncAt = await readLastFullSyncAt();
-			expect(taken).toBe(true);
+			expect(taken).toEqual(lastFullSyncAt);
 			expect(lastFullSyncAt!.getTime()).toBeGreaterThanOrEqual(dbBefore - 1000);
 			expect(lastFullSyncAt!.getTime()).toBeLessThanOrEqual(dbAfter + 1000);
 		});
@@ -392,7 +392,7 @@ describe('LeaseKindRepository', () => {
 			{ ageSeconds: INTERVAL_SECONDS - 10, expected: false },
 			{ ageSeconds: INTERVAL_SECONDS, expected: true },
 		])(
-			'returns $expected when the last full sync time is $ageSeconds seconds old',
+			'gives the turn: $expected, when the last full sync time is $ageSeconds seconds old',
 			async ({ ageSeconds, expected }) => {
 				await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
 				const first = await readLastFullSyncAt();
@@ -403,7 +403,7 @@ describe('LeaseKindRepository', () => {
 
 				const taken = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
 
-				expect(taken).toBe(expected);
+				expect(taken !== undefined).toBe(expected);
 				const after = (await readLastFullSyncAt())!.getTime();
 				if (expected) expect(after).toBeGreaterThan(movedBack.getTime());
 				else expect(after).toBe(movedBack.getTime());
@@ -413,7 +413,7 @@ describe('LeaseKindRepository', () => {
 		it('refuses the turn for a kind without a row', async () => {
 			const taken = await repository.takeFullSyncTurn('missing-kind', INTERVAL_SECONDS, {});
 
-			expect(taken).toBe(false);
+			expect(taken).toBeUndefined();
 		});
 
 		it('gives the turn to exactly one of two concurrent takes', async () => {
@@ -433,5 +433,41 @@ describe('LeaseKindRepository', () => {
 				);
 			},
 		);
+	});
+
+	describe('returnFullSyncTurn', () => {
+		const INTERVAL_SECONDS = 300;
+
+		const readLastFullSyncAt = async () => {
+			const row = await Container.get(DataSource)
+				.getRepository(LeaseKind)
+				.findOneByOrFail({ kind: 'test-kind' });
+			return row.lastFullSyncAt;
+		};
+
+		beforeEach(async () => {
+			await repository.insertIfMissing('test-kind', {});
+		});
+
+		it('clears the turn so the next take succeeds', async () => {
+			const takenAt = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+
+			await repository.returnFullSyncTurn('test-kind', takenAt!, {});
+
+			expect(await readLastFullSyncAt()).toBeNull();
+			expect(await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {})).toBeDefined();
+		});
+
+		it('keeps a turn that another instance took since', async () => {
+			const takenAt = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+			const retakenAt = new Date(takenAt!.getTime() + 1000);
+			await Container.get(DataSource)
+				.getRepository(LeaseKind)
+				.update({ kind: 'test-kind' }, { lastFullSyncAt: retakenAt });
+
+			await repository.returnFullSyncTurn('test-kind', takenAt!, {});
+
+			expect(await readLastFullSyncAt()).toEqual(retakenAt);
+		});
 	});
 });

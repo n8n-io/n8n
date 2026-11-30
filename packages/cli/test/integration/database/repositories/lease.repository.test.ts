@@ -69,16 +69,16 @@ describe('LeaseRepository', () => {
 
 	const filter = (overrides: Partial<ClaimableFilter> = {}): ClaimableFilter => ({
 		leaseKind: kind,
-		ownSessionId,
-		maxFailedStarts: null,
-		keysWithUnfinishedHolders: [],
+		claimingSessionId: ownSessionId,
+		maxFailedStartAttempts: null,
+		excludedKeys: [],
 		handoverSeconds: HANDOVER_SECONDS,
 		...overrides,
 	});
 
 	const claimableKeys = async (overrides: Partial<ClaimableFilter> = {}, limit = 100) =>
 		await Container.get(TransactionRunner).run({}, async (ctx) =>
-			(await repository.lockClaimable(filter(overrides), limit, ctx)).map((row) => row.key),
+			(await repository.lockAndFetchClaimable(filter(overrides), limit, ctx)).map((row) => row.key),
 		);
 
 	const fence = (key: string, leaseSessionId: string, fencingToken: number): LeaseHolderFence => ({
@@ -120,9 +120,9 @@ describe('LeaseRepository', () => {
 		await testDb.terminate();
 	});
 
-	describe('existsClaimable', () => {
+	describe('hasClaimableWithoutLocking', () => {
 		it('reports false when the kind has no rows', async () => {
-			await expect(repository.existsClaimable(filter(), {})).resolves.toBe(false);
+			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(false);
 		});
 
 		it.each([
@@ -131,7 +131,7 @@ describe('LeaseRepository', () => {
 		])('reports true for %s', async (_name, holder) => {
 			await insertLease('a', { leaseSessionId: await holder() });
 
-			await expect(repository.existsClaimable(filter(), {})).resolves.toBe(true);
+			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(true);
 		});
 
 		it('ignores rows of another kind', async () => {
@@ -143,18 +143,18 @@ describe('LeaseRepository', () => {
 				dataHash: 'hash',
 			});
 
-			await expect(repository.existsClaimable(filter(), {})).resolves.toBe(false);
+			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(false);
 		});
 
-		it('applies the same predicate as lockClaimable', async () => {
+		it('applies the same predicate as lockAndFetchClaimable', async () => {
 			await insertLease('held', { leaseSessionId: ownSessionId });
 			await insertLease('backoff', { nextStartAttemptAt: new Date(Date.now() + 60_000) });
 			await insertLease('exhausted', { failedStartAttempts: 5 });
 			await insertLease('unfinished');
 
 			await expect(
-				repository.existsClaimable(
-					filter({ maxFailedStarts: 5, keysWithUnfinishedHolders: ['unfinished'] }),
+				repository.hasClaimableWithoutLocking(
+					filter({ maxFailedStartAttempts: 5, excludedKeys: ['unfinished'] }),
 					{},
 				),
 			).resolves.toBe(false);
@@ -163,11 +163,11 @@ describe('LeaseRepository', () => {
 		it('reports false when the only row is removed', async () => {
 			await insertLease('a', { removedAt: new Date(Date.now() - 1000) });
 
-			await expect(repository.existsClaimable(filter(), {})).resolves.toBe(false);
+			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(false);
 		});
 	});
 
-	describe('lockClaimable', () => {
+	describe('lockAndFetchClaimable', () => {
 		it.each([
 			['a session that expired', async () => await insertSession(-60_000)],
 			['a session whose row is missing', async () => randomUUID()],
@@ -198,7 +198,7 @@ describe('LeaseRepository', () => {
 			const { holder, own } = await sessions();
 			await insertLease('a', { leaseSessionId: holder });
 
-			expect(await claimableKeys({ ownSessionId: own })).toEqual([]);
+			expect(await claimableKeys({ claimingSessionId: own })).toEqual([]);
 		});
 
 		it('takes rows whose next start attempt has passed and skips the ones in the future', async () => {
@@ -208,18 +208,18 @@ describe('LeaseRepository', () => {
 			expect(await claimableKeys()).toEqual(['passed']);
 		});
 
-		it('treats a null maxFailedStarts as no limit', async () => {
+		it('treats a null maxFailedStartAttempts as no limit', async () => {
 			await insertLease('a', { failedStartAttempts: 1000 });
 
-			expect(await claimableKeys({ maxFailedStarts: null })).toEqual(['a']);
+			expect(await claimableKeys({ maxFailedStartAttempts: null })).toEqual(['a']);
 		});
 
-		it('takes rows below maxFailedStarts and skips rows at it', async () => {
+		it('takes rows below maxFailedStartAttempts and skips rows at it', async () => {
 			await insertLease('below', { failedStartAttempts: 4 });
 			await insertLease('at', { failedStartAttempts: 5 });
 			await insertLease('above', { failedStartAttempts: 6 });
 
-			expect(await claimableKeys({ maxFailedStarts: 5 })).toEqual(['below']);
+			expect(await claimableKeys({ maxFailedStartAttempts: 5 })).toEqual(['below']);
 		});
 
 		it('skips keys with unfinished holders', async () => {
@@ -227,7 +227,7 @@ describe('LeaseRepository', () => {
 			await insertLease('b');
 			await insertLease('c');
 
-			expect(await claimableKeys({ keysWithUnfinishedHolders: ['a', 'c'] })).toEqual(['b']);
+			expect(await claimableKeys({ excludedKeys: ['a', 'c'] })).toEqual(['b']);
 		});
 
 		it('orders by next start attempt with nulls first, then by key', async () => {
@@ -252,7 +252,7 @@ describe('LeaseRepository', () => {
 			await insertLease('a', { data: { name: 'x', n: 1 }, failedStartAttempts: 3 });
 
 			const rows = await Container.get(TransactionRunner).run({}, async (ctx) => {
-				return await repository.lockClaimable(filter(), 10, ctx);
+				return await repository.lockAndFetchClaimable(filter(), 10, ctx);
 			});
 
 			expect(rows).toEqual([{ key: 'a', data: { name: 'x', n: 1 }, failedStartAttempts: 3 }]);
@@ -311,9 +311,13 @@ describe('LeaseRepository', () => {
 
 			const claim = async (runner: TransactionRunner, sessionId: string) =>
 				await runner.run({}, async (ctx) => {
-					const rows = await repository.lockClaimable(filter({ ownSessionId: sessionId }), 3, ctx);
+					const rows = await repository.lockAndFetchClaimable(
+						filter({ claimingSessionId: sessionId }),
+						3,
+						ctx,
+					);
 					await sleep(100);
-					await repository.assign(
+					await repository.assignToSession(
 						kind,
 						sessionId,
 						rows.map((row, index) => assignment(row.key, { fencingToken: index + 1 })),
@@ -349,7 +353,7 @@ describe('LeaseRepository', () => {
 				const aHasLocked = new Promise<string[]>((resolve) => (aLocked = resolve));
 
 				const transactionA = secondaryRunner.run({}, async (ctx) => {
-					const rows = await repository.lockClaimable(filter(), 2, ctx);
+					const rows = await repository.lockAndFetchClaimable(filter(), 2, ctx);
 					aLocked(rows.map((row) => row.key));
 					await aMayFinish;
 				});
@@ -358,7 +362,7 @@ describe('LeaseRepository', () => {
 				try {
 					lockedByA = await aHasLocked;
 					takenByB = await Container.get(TransactionRunner).run({}, async (ctx) => {
-						const rows = await repository.lockClaimable(filter(), 4, ctx);
+						const rows = await repository.lockAndFetchClaimable(filter(), 4, ctx);
 						return rows.map((row) => row.key);
 					});
 				} finally {
@@ -372,7 +376,7 @@ describe('LeaseRepository', () => {
 		);
 	});
 
-	describe('assign', () => {
+	describe('assignToSession', () => {
 		it('sets session, token, claim time, attempts and backoff, and clears readiness', async () => {
 			await insertLease('a', {
 				failedStartAttempts: 2,
@@ -381,7 +385,7 @@ describe('LeaseRepository', () => {
 			const session = await insertSession();
 
 			const dbBefore = await readDbNow();
-			await repository.assign(
+			await repository.assignToSession(
 				kind,
 				session,
 				[assignment('a', { fencingToken: 42, failedStartAttempts: 3, backoffSeconds: 30 })],
@@ -406,7 +410,7 @@ describe('LeaseRepository', () => {
 			await insertLease('c');
 			const session = await insertSession();
 
-			await repository.assign(
+			await repository.assignToSession(
 				kind,
 				session,
 				[
@@ -425,7 +429,7 @@ describe('LeaseRepository', () => {
 			await insertLease('a', { revokedAt: new Date(Date.now() - 1000) });
 			const session = await insertSession();
 
-			await repository.assign(kind, session, [assignment('a')], {});
+			await repository.assignToSession(kind, session, [assignment('a')], {});
 
 			expect((await findRow('a')).revokedAt).toBeNull();
 		});
@@ -436,7 +440,12 @@ describe('LeaseRepository', () => {
 
 			await expect(
 				Container.get(TransactionRunner).run({}, async (ctx) => {
-					await repository.assign(kind, session, [assignment('a', { fencingToken: 9 })], ctx);
+					await repository.assignToSession(
+						kind,
+						session,
+						[assignment('a', { fencingToken: 9 })],
+						ctx,
+					);
 					throw new Error('roll back');
 				}),
 			).rejects.toThrow('roll back');
@@ -445,7 +454,7 @@ describe('LeaseRepository', () => {
 		});
 	});
 
-	describe('markReady', () => {
+	describe('markReadyIfStillHeld', () => {
 		const heldRow = async (overrides: QueryDeepPartialEntity<Lease> = {}) => {
 			await insertLease('a', {
 				leaseSessionId: ownSessionId,
@@ -462,7 +471,7 @@ describe('LeaseRepository', () => {
 			await heldRow();
 
 			const dbBefore = await readDbNow();
-			const result = await repository.markReady(fence('a', ownSessionId, 7), {});
+			const result = await repository.markReadyIfStillHeld(fence('a', ownSessionId, 7), {});
 			const dbAfter = await readDbNow();
 
 			const row = await findRow('a');
@@ -511,7 +520,7 @@ describe('LeaseRepository', () => {
 			const staleFence = await setup();
 			const before = await findRow('a');
 
-			const result = await repository.markReady(staleFence, {});
+			const result = await repository.markReadyIfStillHeld(staleFence, {});
 
 			expect(result).toBe(false);
 			expect(await findRow('a')).toEqual(before);
@@ -525,9 +534,9 @@ describe('LeaseRepository', () => {
 				const before = await findRow('a');
 
 				const result = await Container.get(TransactionRunner).run({}, async (ctx) => {
-					await repository.findHeldBySession(kind, shortLived, ctx);
+					await repository.fetchHeldKeysAndTokens(kind, shortLived, ctx);
 					await sleep(1500);
-					return await repository.markReady(fence('a', shortLived, 7), ctx);
+					return await repository.markReadyIfStillHeld(fence('a', shortLived, 7), ctx);
 				});
 
 				expect(result).toBe(false);
@@ -536,7 +545,7 @@ describe('LeaseRepository', () => {
 		);
 	});
 
-	describe('release', () => {
+	describe('releaseIfStillHeld', () => {
 		it('clears holder and readiness and keeps attempts, backoff and token', async () => {
 			const backoff = new Date(Date.now() + 60_000);
 			await insertLease('a', {
@@ -547,7 +556,7 @@ describe('LeaseRepository', () => {
 				readyAt: new Date(Date.now() - 1000),
 			});
 
-			const result = await repository.release(fence('a', ownSessionId, 7), {});
+			const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), {});
 
 			const row = await findRow('a');
 			expect(result).toBe(true);
@@ -571,7 +580,7 @@ describe('LeaseRepository', () => {
 			});
 			const before = await findRow('a');
 
-			const result = await repository.release(fence('a', session(), token), {});
+			const result = await repository.releaseIfStillHeld(fence('a', session(), token), {});
 
 			expect(result).toBe(false);
 			expect(await findRow('a')).toEqual(before);
@@ -585,7 +594,7 @@ describe('LeaseRepository', () => {
 				revokedAt: new Date(Date.now() - 1000),
 			});
 
-			const result = await repository.release(fence('a', ownSessionId, 7), {});
+			const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), {});
 
 			expect(result).toBe(true);
 			expect(await leases().findOneBy({ leaseKind: kind, key: 'a' })).toBeNull();
@@ -609,7 +618,7 @@ describe('LeaseRepository', () => {
 						setTimeout(() => resolve('timed out'), 2000),
 					);
 					const result = await Promise.race([
-						repository.release(fence('a', ownSessionId, 7), {}),
+						repository.releaseIfStillHeld(fence('a', ownSessionId, 7), {}),
 						timeout,
 					]);
 
@@ -623,7 +632,7 @@ describe('LeaseRepository', () => {
 		);
 	});
 
-	describe('findHeldBySession', () => {
+	describe('fetchHeldKeysAndTokens', () => {
 		it('returns the key and token of the rows the session holds', async () => {
 			const other = await insertSession();
 			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 3 });
@@ -631,7 +640,7 @@ describe('LeaseRepository', () => {
 			await insertLease('c', { leaseSessionId: other, fencingToken: 5 });
 			await insertLease('d');
 
-			const rows = await repository.findHeldBySession(kind, ownSessionId, {});
+			const rows = await repository.fetchHeldKeysAndTokens(kind, ownSessionId, {});
 
 			expect([...rows].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
 				{ key: 'a', fencingToken: 3, revoked: false },
@@ -1080,7 +1089,7 @@ describe('LeaseRepository', () => {
 			'rejects limit %s',
 			async (limit) => {
 				await expect(
-					async () => await repository.lockClaimable(filter(), limit, {}),
+					async () => await repository.lockAndFetchClaimable(filter(), limit, {}),
 				).rejects.toThrow(UnexpectedError);
 			},
 		);
@@ -1097,15 +1106,20 @@ describe('LeaseRepository', () => {
 			{ failedStartAttempts: Number.NaN },
 		])('rejects an assignment with %o', async (overrides) => {
 			await expect(
-				async () => await repository.assign(kind, ownSessionId, [assignment('a', overrides)], {}),
+				async () =>
+					await repository.assignToSession(kind, ownSessionId, [assignment('a', overrides)], {}),
 			).rejects.toThrow(UnexpectedError);
 		});
 
-		it.each([-1, 1.5, Number.NaN])('rejects maxFailedStarts %s', async (maxFailedStarts) => {
-			await expect(
-				async () => await repository.existsClaimable(filter({ maxFailedStarts }), {}),
-			).rejects.toThrow(UnexpectedError);
-		});
+		it.each([-1, 1.5, Number.NaN])(
+			'rejects maxFailedStartAttempts %s',
+			async (maxFailedStartAttempts) => {
+				await expect(
+					async () =>
+						await repository.hasClaimableWithoutLocking(filter({ maxFailedStartAttempts }), {}),
+				).rejects.toThrow(UnexpectedError);
+			},
+		);
 
 		it.each([-1, 1.5, Number.NaN])('rejects handoverSeconds %s', async (handoverSeconds) => {
 			await expect(
@@ -1118,7 +1132,7 @@ describe('LeaseRepository', () => {
 
 		it('rejects a fencing token in a fence', async () => {
 			await expect(
-				async () => await repository.release(fence('a', ownSessionId, -1), {}),
+				async () => await repository.releaseIfStillHeld(fence('a', ownSessionId, -1), {}),
 			).rejects.toThrow(UnexpectedError);
 		});
 	});

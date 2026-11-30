@@ -3,7 +3,7 @@ import type { LeasesConfig } from '@n8n/config';
 import type {
 	ClaimableFilter,
 	ClaimableLease,
-	HeldLeaseRow,
+	HeldLeaseToken,
 	LeaseKindRepository,
 	LeaseRepository,
 	LeaseSessionRepository,
@@ -24,6 +24,7 @@ export interface LeaseClaimerDeps {
 	config: Pick<
 		LeasesConfig,
 		| 'claimPollMs'
+		| 'claimPollJitterRatio'
 		| 'claimBatch'
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
@@ -40,8 +41,6 @@ export interface LeaseClaimerDeps {
 	hold: (lease: Lease<LeaseTransaction>) => Promise<void>;
 	logger: Logger;
 }
-
-const CLAIM_POLL_JITTER = 0.2;
 
 export class LeaseClaimer implements LeaseSessionListener {
 	private readonly heldLeasesByKey = new Map<string, HeldLease>();
@@ -104,9 +103,9 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private async checkHeldLeases(sessionId: string): Promise<void> {
 		const { kind, clock, leases, logger } = this.deps;
 		const readStartedMs = clock.monotonicMs();
-		let rows: HeldLeaseRow[];
+		let rows: HeldLeaseToken[];
 		try {
-			rows = await leases.findHeldBySession(kind, sessionId, {});
+			rows = await leases.fetchHeldKeysAndTokens(kind, sessionId, {});
 		} catch (error) {
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
 			// Failed reads cannot show a revoke, so past the threshold the holder gives up every lease before another instance may claim one.
@@ -138,7 +137,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private schedulePoll(): void {
 		if (this.stopped) return;
 		// Jitter every poll, the first included, so instances that start together do not poll together.
-		const jitter = 1 + (Math.random() * 2 - 1) * CLAIM_POLL_JITTER;
+		const jitter = 1 + (Math.random() * 2 - 1) * this.deps.config.claimPollJitterRatio;
 		this.pollTimer = setTimeout(() => {
 			this.pollTimer = undefined;
 			void this.pollLoop().finally(() => this.schedulePoll());
@@ -161,17 +160,17 @@ export class LeaseClaimer implements LeaseSessionListener {
 		if (this.deps.clock.monotonicMs() < this.claimNotBefore) return false;
 
 		const filter = this.claimableFilter(sessionId);
-		if (!(await leases.existsClaimable(filter, {}))) return false;
+		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) return false;
 
 		const claimed = await txRunner.run({}, async (ctx) => {
-			const counter = await kinds.lockForClaim(kind, ctx);
+			const counter = await kinds.lockAndFetchTokenCounter(kind, ctx);
 			if (counter === undefined) return [];
 			// The session can expire while the claim waits for the kind lock.
-			if (!(await sessions.isLive(sessionId, ctx))) return [];
-			const rows = await leases.lockClaimable(filter, config.claimBatch, ctx);
-			// `reserveTokens` rejects a count of zero.
+			if (!(await sessions.existsUnexpired(sessionId, ctx))) return [];
+			const rows = await leases.lockAndFetchClaimable(filter, config.claimBatch, ctx);
+			// `advanceTokenCounter` rejects a count of zero.
 			if (rows.length === 0) return [];
-			await kinds.reserveTokens(kind, rows.length, ctx);
+			await kinds.advanceTokenCounter(kind, rows.length, ctx);
 			const assignments = rows.map((row, i) => {
 				const failedStartAttempts = row.failedStartAttempts + 1;
 				return {
@@ -185,7 +184,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 					),
 				};
 			});
-			await leases.assign(kind, sessionId, assignments, ctx);
+			await leases.assignToSession(kind, sessionId, assignments, ctx);
 			return rows.map((row, i) => ({ row, fencingToken: assignments[i].fencingToken }));
 		});
 
@@ -198,9 +197,9 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private claimableFilter(sessionId: string): ClaimableFilter {
 		return {
 			leaseKind: this.deps.kind,
-			ownSessionId: sessionId,
-			maxFailedStarts: this.deps.maxFailedStarts,
-			keysWithUnfinishedHolders: [],
+			claimingSessionId: sessionId,
+			maxFailedStartAttempts: this.deps.maxFailedStarts,
+			excludedKeys: [],
 			handoverSeconds: this.deps.config.handoverSeconds,
 		};
 	}
@@ -227,7 +226,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			logger.debug('Lease holder failed', { kind, key: lease.key, error });
 		}
 		try {
-			await leases.release(lease.fence, {});
+			await leases.releaseIfStillHeld(lease.fence, {});
 		} catch (error) {
 			logger.warn('Failed to release lease', { kind, key: lease.key, error });
 		}
