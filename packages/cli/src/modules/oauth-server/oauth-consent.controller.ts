@@ -2,12 +2,11 @@ import { Logger } from '@n8n/backend-common';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Body, Get, Post, RestController } from '@n8n/decorators';
 import type { Response } from 'express';
-import { UserError } from 'n8n-workflow';
 
 import { ApproveConsentRequestDto } from './dto/approve-consent-request.dto';
 import { OAuthConsentService } from './oauth-consent.service';
 import { OAuthSessionService } from './oauth-session.service';
-import { ForbiddenError } from '@n8n/errors';
+import { ForbiddenError, UserError } from '@n8n/errors';
 
 /** `flow` names the pending authorization request to read, set by the /authorize redirect. */
 type ConsentDetailsRequest = AuthenticatedRequest<{}, {}, {}, { flow?: string }>;
@@ -42,6 +41,7 @@ export class OAuthConsentController {
 						res,
 						403,
 						'You do not have sufficient permissions to authorize this request',
+						consentDetails.refusal && { refusal: consentDetails.refusal },
 					);
 				} else {
 					this.sendErrorResponse(res, 422, 'Authorization target is no longer available');
@@ -124,10 +124,16 @@ export class OAuthConsentController {
 		}
 	}
 
-	private sendErrorResponse(res: Response, statusCode: number, message: string): void {
+	private sendErrorResponse(
+		res: Response,
+		statusCode: number,
+		message: string,
+		meta?: Record<string, unknown>,
+	): void {
 		res.status(statusCode).json({
 			status: 'error',
 			message,
+			...(meta && { meta }),
 		});
 	}
 

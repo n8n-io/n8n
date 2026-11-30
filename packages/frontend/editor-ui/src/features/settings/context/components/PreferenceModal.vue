@@ -93,12 +93,15 @@ function initialScopeValue() {
 
 const initialScope = ref(initialScopeValue());
 
+const expectedUpdatedAt = ref(preference.value?.updatedAt);
+
 const form = reactive({
 	content: preference.value?.content ?? '',
 	scope: initialScope.value,
 });
 
 function resetForm() {
+	expectedUpdatedAt.value = preference.value?.updatedAt;
 	initialScope.value = initialScopeValue();
 	form.content = preference.value?.content ?? props.example?.content ?? '';
 	form.scope = initialScope.value;
@@ -263,7 +266,10 @@ async function handleSubmit() {
 				...(props.example ? { example_id: props.example.id } : {}),
 			});
 		} else if (preference.value) {
-			await contextStore.updatePreference(preference.value.id, payload);
+			await contextStore.updatePreference(preference.value.id, {
+				...payload,
+				expectedUpdatedAt: expectedUpdatedAt.value,
+			});
 			telemetry.track(TELEMETRY_EVENT.CONTEXT.USER_UPDATED_PREFERENCE, {
 				scope_type: scope,
 				text_length: content.length,
@@ -315,7 +321,7 @@ watch(
 				? i18n.baseText('experiments.preferencesEmptyState.examples.modalDescription')
 				: undefined
 		"
-		size="medium"
+		size="xlarge"
 		:disable-outside-pointer-events="true"
 		data-test-id="preference-modal"
 		@update:open="emit('update:open', $event)"
@@ -329,7 +335,7 @@ watch(
 				required
 				:label="i18n.baseText('settings.context.preferences.modal.text.label')"
 				:placeholder="i18n.baseText('settings.context.preferences.modal.text.placeholder')"
-				:autosize="{ minRows: 3, maxRows: 8 }"
+				:autosize="{ minRows: 6, maxRows: 16 }"
 				:maxlength="PREFERENCE_TEXT_MAX_LENGTH"
 				:validate-on-blur="false"
 				:validation-rules="contentValidationRules"

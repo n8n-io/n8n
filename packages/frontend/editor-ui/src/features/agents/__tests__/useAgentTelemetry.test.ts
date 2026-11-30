@@ -49,6 +49,7 @@ describe('useAgentTelemetry', () => {
 		'suspension',
 		'hitl-response',
 		'background-task-signal',
+		'background-task',
 	] as const)('tracks %s trace selection without trace content', (itemType) => {
 		useAgentTelemetry().trackClickedTraceItem({ agentId: 'ag-1', itemType });
 		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
@@ -175,14 +176,10 @@ describe('useAgentTelemetry', () => {
 
 	it('trackSubmittedMessage includes mode, status, agent_config (no raw message)', () => {
 		const fingerprint = {
-			instructions: 'hello',
-			tools: ['a'],
 			skills: [],
 			tasks: [],
 			triggers: [],
-			vector_stores: [],
 			memory: null,
-			model: 'gpt-4',
 			config_version: 'v1',
 		};
 		useAgentTelemetry().trackSubmittedMessage({
@@ -362,7 +359,7 @@ describe('useAgentTelemetry', () => {
 	});
 
 	it('trackSentMessageToN8nChatAgent fires with agent_id, thread_id, is_new_thread, and variant', () => {
-		usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-b' } };
+		usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-a' } };
 
 		useAgentTelemetry().trackSentMessageToN8nChatAgent({
 			agentId: 'agent-1',
@@ -376,7 +373,7 @@ describe('useAgentTelemetry', () => {
 				agent_id: 'agent-1',
 				thread_id: 'thread-1',
 				is_new_thread: true,
-				variant: 'variant-b',
+				variant: 'variant-a',
 				push_ref: 'session-xyz',
 			},
 		);

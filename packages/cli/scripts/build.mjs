@@ -1,10 +1,11 @@
 import path from 'path';
-import { writeFileSync, readFileSync, rmSync, existsSync, mkdirSync } from 'fs';
+import { writeFileSync, readFileSync, rmSync, existsSync, mkdirSync, copyFileSync } from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 import shell from 'shelljs';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { rawTimeZones } from '@vvo/tzdb';
 import glob from 'fast-glob';
+import cliPackageJson from '../package.json' with { type: 'json' };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -20,6 +21,7 @@ const publicApiEnabled = process.env.N8N_PUBLIC_API_DISABLED !== 'true';
 generateUserManagementEmailTemplates();
 generateTimezoneData();
 copyAgentIntegrationAssets();
+copyMcpGuardVendorFiles();
 
 if (publicApiEnabled) {
 	createPublicApiDirectory();
@@ -92,10 +94,12 @@ async function buildPublicApiSpec() {
 	// 3. Assemble the published spec from the envelope and the bundled root.
 	const envelope = parseYaml(readFileSync(path.join(v1Dir, SPEC_FILENAME), 'utf8'));
 	const generated = parseYaml(readFileSync(generatedDistSpec, 'utf8'));
-	writeFileSync(
-		path.join(v1DistDir, SPEC_FILENAME),
-		stringifyYaml(assembleSpec(envelope, generated), YAML_STRINGIFY_OPTS),
-	);
+	const n8nVersion = cliPackageJson.version;
+
+	const openApiSpec = assembleSpec(envelope, generated, n8nVersion);
+	const openApiSpecYaml = stringifyYaml(openApiSpec, YAML_STRINGIFY_OPTS);
+
+	writeFileSync(path.join(v1DistDir, SPEC_FILENAME), openApiSpecYaml);
 
 	// 4. Remove the bundled root. Only the assembled spec is published.
 	rmSync(generatedDistSpec);
@@ -142,6 +146,23 @@ function bundleSpec(sourcePath, distPath) {
 	}
 	if (!existsSync(distPath)) {
 		throw new Error(`redocly did not write the bundle for ${sourcePath} to ${distPath}`);
+	}
+}
+
+function copyMcpGuardVendorFiles() {
+	// tsc emits no non-TS files. The mcp-guard reads its vendor files from next to the compiled code.
+	const sourceDir = path.resolve(ROOT_DIR, 'src', 'modules', 'mcp-guard', 'vendors');
+	const destinationDir = path.resolve(ROOT_DIR, 'dist', 'modules', 'mcp-guard', 'vendors');
+	// Find the files with fast-glob and copy them one by one. A glob that the shell copy expands
+	// does not match a Windows path.
+	const files = glob.sync('*.md', { cwd: sourceDir });
+	// Without a vendor file the guard fails at run time, so fail the build.
+	if (files.length === 0) {
+		throw new Error(`Could not find the mcp-guard vendor files in ${sourceDir}`);
+	}
+	mkdirSync(destinationDir, { recursive: true });
+	for (const file of files) {
+		copyFileSync(path.join(sourceDir, file), path.join(destinationDir, file));
 	}
 }
 

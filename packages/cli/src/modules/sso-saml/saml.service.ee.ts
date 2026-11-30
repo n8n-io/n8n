@@ -2,14 +2,21 @@ import type { SamlPreferences, SamlPreferencesAttributeMapping } from '@n8n/api-
 import { Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import { GlobalConfig } from '@n8n/config';
-import type { Settings, User } from '@n8n/db';
-import { AuthIdentityRepository, isValidEmail, SettingsRepository, UserRepository } from '@n8n/db';
+import type { Person, Settings } from '@n8n/db';
+import {
+	AuthIdentityRepository,
+	isPerson,
+	isValidEmail,
+	PersonRepository,
+	SettingsRepository,
+} from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import { truncate } from '@n8n/utils/string/truncate';
 import { createPublicKey, randomBytes, X509Certificate } from 'crypto';
 import type express from 'express';
 import { Cipher, InstanceSettings } from 'n8n-core';
-import { CREDENTIAL_BLANKING_VALUE, jsonParse, UnexpectedError } from 'n8n-workflow';
+import { CREDENTIAL_BLANKING_VALUE, jsonParse } from 'n8n-workflow';
 import { type IdentityProviderInstance, type ServiceProviderInstance } from 'samlify';
 import type {
 	BindingContext,
@@ -17,7 +24,7 @@ import type {
 	PostBindingContext,
 } from 'samlify/types/src/entity';
 
-import { AuthError, BadRequestError } from '@n8n/errors';
+import { AuthError, BadRequestError, ForbiddenError, UnexpectedError } from '@n8n/errors';
 import { buildSamlClaimsContext } from '@/modules/provisioning.ee/claims-context.builder';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import { CacheService, EventService, UrlService } from '@n8n/backend-services';
@@ -41,7 +48,11 @@ import {
 	updateUserFromSamlAttributes,
 } from './saml-helpers';
 import { SamlValidator } from './saml-validator';
-import { getServiceProviderInstance } from './service-provider.ee';
+import {
+	getServiceProviderEntityId,
+	getServiceProviderInstance,
+	getServiceProviderReturnUrl,
+} from './service-provider.ee';
 import type { SamlLoginBinding, SamlUserAttributes } from './types';
 
 const TEST_CONFIG_TTL_MS = 10 * 60 * 1000;
@@ -95,7 +106,7 @@ export class SamlService {
 		private readonly logger: Logger,
 		private readonly urlService: UrlService,
 		private readonly validator: SamlValidator,
-		private readonly userRepository: UserRepository,
+		private readonly personRepository: PersonRepository,
 		private readonly settingsRepository: SettingsRepository,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly provisioningService: ProvisioningService,
@@ -367,7 +378,7 @@ export class SamlService {
 		binding: SamlLoginBinding,
 		metadataOverride?: string,
 	): Promise<{
-		authenticatedUser: User | undefined;
+		authenticatedUser: Person | undefined;
 		attributes: SamlUserAttributes;
 		rawAttributes: Record<string, unknown>;
 		onboardingRequired: boolean;
@@ -397,6 +408,9 @@ export class SamlService {
 				'saml',
 			);
 			if (identity?.user) {
+				if (!isPerson(identity.user)) {
+					throw new ForbiddenError('A service account cannot log in with SAML');
+				}
 				if (identity.user.email?.toLowerCase() !== lowerCasedEmail) {
 					// The identity is authoritative. A different asserted email usually means the
 					// identity provider sends one principal name for more than one person.
@@ -422,26 +436,23 @@ export class SamlService {
 				};
 			}
 
-			const user = await this.userRepository.findOne({
-				where: { email: lowerCasedEmail },
-				relations: ['authIdentities', 'role'],
-			});
-			if (user) {
+			const person = await this.personRepository.findByEmailWithAuthIdentities(lowerCasedEmail);
+			if (person) {
 				// No identity matches this principal, so the link to the existing user
 				// rests on the email alone. The identity provider must vouch for it.
 				this.assertEmailVerified(attributes.emailVerified, lowerCasedEmail);
 				this.logger.info(
 					'SAML login: linking the asserted principal to an existing user by email',
 					{
-						userId: user.id,
+						userId: person.id,
 						providerId: attributes.userPrincipalName,
 					},
 				);
-				const updatedUser = await updateUserFromSamlAttributes(user, attributes);
-				const onboardingRequired = !updatedUser.firstName || !updatedUser.lastName;
-				await this.applySsoProvisioning(updatedUser, attributes, rawAttributes);
+				const updatedPerson = await updateUserFromSamlAttributes(person, attributes);
+				const onboardingRequired = !updatedPerson.firstName || !updatedPerson.lastName;
+				await this.applySsoProvisioning(updatedPerson, attributes, rawAttributes);
 				return {
-					authenticatedUser: updatedUser,
+					authenticatedUser: updatedPerson,
 					attributes,
 					rawAttributes,
 					onboardingRequired,
@@ -486,20 +497,23 @@ export class SamlService {
 	}
 
 	private async applySsoProvisioning(
-		user: User,
+		person: Person,
 		attributes: SamlPreferencesAttributeMapping,
 		rawAttributes: Record<string, unknown>,
 	): Promise<void> {
 		if (await this.provisioningService.isExpressionMappingEnabled()) {
 			const context = buildSamlClaimsContext(rawAttributes);
-			await this.provisioningService.provisionExpressionMappedRolesForUser(user, context);
+			await this.provisioningService.provisionExpressionMappedRolesForUser(person, context);
 			return;
 		}
 		// Called even when the attribute is missing so the configured default condition applies
-		await this.provisioningService.provisionInstanceRoleForUser(user, attributes?.n8nInstanceRole);
+		await this.provisioningService.provisionInstanceRoleForUser(
+			person,
+			attributes?.n8nInstanceRole,
+		);
 		if (attributes?.n8nProjectRoles) {
 			await this.provisioningService.provisionProjectRolesForUser(
-				user.id,
+				person.id,
 				attributes.n8nProjectRoles,
 			);
 		}
@@ -507,7 +521,7 @@ export class SamlService {
 
 	private async broadcastReloadSAMLConfigurationCommand(): Promise<void> {
 		if (this.instanceSettings.isMultiMain) {
-			const { Publisher } = await import('@/scaling/pubsub/publisher.service.js');
+			const { Publisher } = await import('@n8n/backend-services');
 			await Container.get(Publisher).publishCommand({ command: 'reload-saml-config' });
 		}
 	}
@@ -523,9 +537,12 @@ export class SamlService {
 		this.isReloading = true;
 		try {
 			this.logger.debug('SAML configuration changed, starting to load it from the database');
-			await this.loadFromDbAndApplySamlPreferences(true, false);
-
+			// Read the method that the other main saved before the preferences
+			// apply. Otherwise this main still has `saml` when SAML login turned
+			// off, and it emits `sso-login-disabled` a second time.
 			await reloadAuthenticationMethod();
+
+			await this.loadFromDbAndApplySamlPreferences(true, false);
 
 			const samlLoginEnabled = isSamlLoginEnabled();
 
@@ -799,7 +816,7 @@ export class SamlService {
 				: this.getIdentityProviderInstance();
 			const samlRequest: ESamlHttpRequest = {
 				body: req.body,
-				query: req.query as Record<string, string | undefined>,
+				query: req.query,
 			};
 			parsedSamlResponse = await this.getServiceProviderInstance().parseLoginResponse(
 				idp,
@@ -807,11 +824,18 @@ export class SamlService {
 				samlRequest,
 			);
 		} catch (error) {
-			// throw error;
-			throw new AuthError(
-				// INFO: The error can be a string. Samlify rejects promises with strings.
-				`SAML Authentication failed. Could not parse SAML response. ${error instanceof Error ? error.message : error}`,
+			// INFO: The error can be a string. Samlify rejects promises with strings.
+			const reason = error instanceof Error ? error.message : String(error);
+			const loggedReason = truncate(reason.replace(/\s+/g, ' '), 200);
+			const expectedEntityId = getServiceProviderEntityId();
+			const expectedAcsUrl = getServiceProviderReturnUrl();
+			// The default text log format prints only the message, so the message holds the
+			// values that an admin compares with the identity provider settings
+			this.logger.warn(
+				`SAML response was rejected (${loggedReason}). n8n expects Entity ID ${expectedEntityId} and ACS URL ${expectedAcsUrl}`,
+				{ reason: loggedReason, expectedEntityId, expectedAcsUrl },
 			);
+			throw new AuthError(`SAML Authentication failed. Could not parse SAML response. ${reason}`);
 		}
 		const { attributes, missingAttributes, rawAttributes } = getMappedSamlAttributesFromFlowResult(
 			parsedSamlResponse,

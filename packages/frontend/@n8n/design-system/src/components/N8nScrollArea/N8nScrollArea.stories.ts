@@ -29,6 +29,10 @@ export default {
 		enableVerticalScroll: {
 			control: 'boolean',
 		},
+		edgeFade: {
+			control: 'select',
+			options: [undefined, 'top', 'bottom', 'left', 'right', 'y', 'x'],
+		},
 	},
 
 	parameters: {
@@ -96,6 +100,22 @@ WithMaxHeight.args = {
 	maxHeight: '150px',
 	enableVerticalScroll: true,
 	enableHorizontalScroll: false,
+};
+
+export const WithEdgeFade = Template.bind({});
+WithEdgeFade.args = {
+	type: 'hover',
+	edgeFade: 'y',
+	enableVerticalScroll: true,
+	enableHorizontalScroll: false,
+};
+WithEdgeFade.parameters = {
+	docs: {
+		description: {
+			story:
+				'Fades an edge while content is still hidden past it. The fade hides once you reach that edge. Set `--scroll-area--fade-size` to change its depth.',
+		},
+	},
 };
 
 const HorizontalScrollTemplate: StoryFn = (args) => ({
