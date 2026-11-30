@@ -95,18 +95,12 @@ interface IInternalApiInvocationProperties {
 	client: InternalApiClient;
 }
 
-/** One row for each route, with the calls from each client. A flat list is easier to query in Hex. */
-interface IInternalApiRouteCalls {
-	route: string;
-	editor_ui: number;
-	other: number;
-}
-
 interface IInternalApiInvocationsBufferEntry {
 	total_calls: number;
 	first: Date;
 	clients: Record<InternalApiClient, number>;
-	routeCalls: Map<string, IInternalApiRouteCalls>;
+	/** Calls per route from clients other than the Editor UI. */
+	otherCallsByRoute: Map<string, number>;
 }
 
 function newInternalApiInvocationsBuffer(): IInternalApiInvocationsBufferEntry {
@@ -114,7 +108,7 @@ function newInternalApiInvocationsBuffer(): IInternalApiInvocationsBufferEntry {
 		total_calls: 0,
 		first: new Date(),
 		clients: { editor_ui: 0, other: 0 },
-		routeCalls: new Map(),
+		otherCallsByRoute: new Map(),
 	};
 }
 
@@ -306,7 +300,9 @@ export class Telemetry implements TelemetryTracker {
 		this.track(TELEMETRY_EVENT.INTERNAL_API.INTERNAL_API_USAGE, {
 			total_calls: entry.total_calls,
 			first: entry.first.toISOString(),
-			routes: JSON.stringify([...entry.routeCalls.values()]),
+			routes: JSON.stringify(
+				[...entry.otherCallsByRoute].map(([route, calls]) => ({ route, calls })),
+			),
 			clients: JSON.stringify(entry.clients),
 		});
 
@@ -451,9 +447,11 @@ export class Telemetry implements TelemetryTracker {
 		entry.total_calls++;
 		entry.clients[client]++;
 
-		const routeRow = entry.routeCalls.get(route) ?? { route, editor_ui: 0, other: 0 };
-		routeRow[client]++;
-		entry.routeCalls.set(route, routeRow);
+		// Editor UI calls count only in the totals. Per-route rows for them would grow the
+		// payload with every route the editor uses, and track() drops events above 32 KB.
+		if (client === 'other') {
+			entry.otherCallsByRoute.set(route, (entry.otherCallsByRoute.get(route) ?? 0) + 1);
+		}
 	}
 
 	isEnabled(): boolean {

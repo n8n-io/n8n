@@ -6,8 +6,8 @@ const report = {
 	total_calls: 4,
 	first: '2026-11-16T10:00:00.000Z',
 	routes: JSON.stringify([
-		{ route: 'GET /rest/workflows/{workflowId}', editor_ui: 1, other: 2 },
-		{ route: 'GET /rest/credentials', editor_ui: 0, other: 1 },
+		{ route: 'GET /rest/workflows/{workflowId}', calls: 2 },
+		{ route: 'GET /rest/credentials', calls: 1 },
 	]),
 	clients: JSON.stringify({ editor_ui: 1, other: 3 }),
 };

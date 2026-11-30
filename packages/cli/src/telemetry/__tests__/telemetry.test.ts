@@ -782,15 +782,15 @@ describe('Telemetry', () => {
 			});
 		});
 
-		test('should add one route row with the calls of each client', () => {
+		test('should count Editor UI calls in the totals but not in the route rows', () => {
 			telemetry.trackInternalApiInvocation({ route: 'GET /rest/workflows', client: 'editor_ui' });
+			telemetry.trackInternalApiInvocation({ route: 'GET /rest/credentials', client: 'editor_ui' });
 			telemetry.trackInternalApiInvocation({ route: 'GET /rest/workflows', client: 'other' });
 
 			const buffer = telemetry.getInternalApiInvocationsBuffer();
 
-			expect([...buffer!.routeCalls.values()]).toStrictEqual([
-				{ route: 'GET /rest/workflows', editor_ui: 1, other: 1 },
-			]);
+			expect(buffer.clients).toEqual({ editor_ui: 2, other: 1 });
+			expect([...buffer.otherCallsByRoute]).toStrictEqual([['GET /rest/workflows', 1]]);
 		});
 
 		test('should add the calls to the same route row', () => {
@@ -806,9 +806,9 @@ describe('Telemetry', () => {
 
 			const buffer = telemetry.getInternalApiInvocationsBuffer();
 
-			expect([...buffer!.routeCalls.values()]).toStrictEqual([
-				{ route: 'GET /rest/workflows/{workflowId}', editor_ui: 0, other: 2 },
-				{ route: 'GET /rest/credentials', editor_ui: 0, other: 1 },
+			expect([...buffer.otherCallsByRoute]).toStrictEqual([
+				['GET /rest/workflows/{workflowId}', 2],
+				['GET /rest/credentials', 1],
 			]);
 		});
 
@@ -1400,10 +1400,7 @@ describe('Telemetry', () => {
 			expect(report).toMatchObject({
 				total_calls: 2,
 				clients: JSON.stringify({ editor_ui: 1, other: 1 }),
-				routes: JSON.stringify([
-					{ route: 'GET /rest/workflows/{workflowId}', editor_ui: 0, other: 1 },
-					{ route: 'GET /rest/workflows', editor_ui: 1, other: 0 },
-				]),
+				routes: JSON.stringify([{ route: 'GET /rest/workflows/{workflowId}', calls: 1 }]),
 			});
 			expect(report).not.toHaveProperty('user_id');
 			expect(telemetry.getInternalApiInvocationsBuffer().total_calls).toBe(0);
@@ -1418,7 +1415,7 @@ describe('Telemetry', () => {
 			);
 		});
 
-		test('should send editor route rows when the editor is the only caller', () => {
+		test('should send totals and no route rows when the editor is the only caller', () => {
 			telemetry.trackInternalApiInvocation({ route: 'GET /rest/workflows', client: 'editor_ui' });
 			telemetry.trackInternalApiInvocation({
 				route: 'GET /rest/workflows/{workflowId}',
@@ -1433,10 +1430,7 @@ describe('Telemetry', () => {
 			expect(reports).toHaveLength(1);
 			expect(reports[0]).toMatchObject({
 				total_calls: 2,
-				routes: JSON.stringify([
-					{ route: 'GET /rest/workflows', editor_ui: 1, other: 0 },
-					{ route: 'GET /rest/workflows/{workflowId}', editor_ui: 1, other: 0 },
-				]),
+				routes: '[]',
 				clients: JSON.stringify({ editor_ui: 2, other: 0 }),
 			});
 			for (const [field, schema] of Object.entries(INTERNAL_API_USAGE_JSON_FIELDS)) {
