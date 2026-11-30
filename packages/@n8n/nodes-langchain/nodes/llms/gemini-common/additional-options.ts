@@ -120,7 +120,7 @@ export function getAdditionalOptions({
 				{ name: 'Low', value: 'low' },
 				{ name: 'Medium', value: 'medium' },
 				{ name: 'High', value: 'high' },
-				{ name: 'Extra High', value: 'xhigh' },
+				{ name: 'X-High', value: 'xhigh' },
 				{ name: 'Max', value: 'max' },
 			],
 		});

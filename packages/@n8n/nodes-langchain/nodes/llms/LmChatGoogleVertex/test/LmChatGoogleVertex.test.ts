@@ -15,7 +15,7 @@ vi.mock('@n8n/utils/format-pem-block', () => ({
 const MockedChatVertexAI = vi.mocked(ChatVertexAI);
 const mockedMakeN8nLlmFailedAttemptHandler = vi.mocked(makeN8nLlmFailedAttemptHandler);
 
-describe('LmChatGoogleVertex - Thinking Budget', () => {
+describe('LmChatGoogleVertex - Thinking options', () => {
 	let lmChatGoogleVertex: LmChatGoogleVertex;
 	let mockContext: Mocked<ISupplyDataFunctions>;
 
