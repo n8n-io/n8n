@@ -30,31 +30,26 @@ bare ids; a red is a finding; reproduce first. See
 
 ## What works today
 
-Some steps depend on work that is still in progress. Check this table before
-you start. Each step below is marked with the work it waits on.
+The n8n harness runs direct Agent cases end to end: `agentRun`, seed rows,
+expectations, each Agent on its own model, multi-turn chats and sessions, and
+memory. Some LangTracer support is still in progress. Check it before you
+start. Each step below says when it waits on one of these.
 
-| Work | What it adds | Status to check |
-|---|---|---|
-| N1 (AGENT-1665) | `agentRun.mode: "direct"`, `seed.dataTables[].rows`, scenario `expectations` | in the stack |
-| N2 (AGENT-1676) | runs each Agent on its own model (`modelResolution`) | in the stack |
-| N3 (AGENT-1666) | `userTurns`, `sessions`, one verdict per expectation | in the stack |
-| N4 (AGENT-1666) | `keepMemory`, `configOverrides`, memory settles between sessions, memory in the judge input | in the stack |
-| L1 (AGENT-1675) | `scrub_test_case` rewrites `seed.agents` | pending |
-| L2 (AGENT-1665/1676) | lang-tracer carries `agentRun` and seed rows; OpenRouter key on CI | pending |
-| L3 (AGENT-1666) | lang-tracer carries `userTurns`, `sessions`, `expectations` | pending |
+| LangTracer support | What it adds |
+|---|---|
+| Scrub rewrites Agents | `scrub_test_case` rewrites `seed.agents` |
+| Stores direct-run fields | `agentRun` and seed `rows` on a case; the OpenRouter key on CI |
+| Stores multi-turn fields | `userTurns`, `sessions`, `expectations` on a case |
 
 Until each part lands:
 
-- **Before N3:** the harness accepts `userTurns` and `sessions` but runs one
-  opening message. It logs a warning per ignored field. All expectations are
-  judged together as one bulleted criterion.
-- **Before N4:** memory is stripped from the seeded Agent. Memory expectations
-  cannot pass.
-- **Before L1:** rewrite the snapshot by hand. Follow [building.md](building.md).
-- **Before L2/L3:** LangTracer cases cannot hold `agentRun`, `userTurns`,
-  `sessions`, `expectations` or seed `rows`. Build the rest in LangTracer. Add
-  these fields by hand to the scratch file for the local run, and copy them to
-  the case when L2/L3 land.
+- **Until the scrub rewrites Agents:** rewrite the snapshot by hand. Follow
+  [building.md](building.md).
+- **Until LangTracer stores the direct-run and multi-turn fields:** LangTracer
+  cases cannot hold `agentRun`, `userTurns`, `sessions`, `expectations` or
+  seed `rows`. Build the rest in LangTracer. Add these fields by hand to the
+  scratch file for the local run, and copy them to the case once LangTracer
+  stores them.
 
 The pinned case contract is in
 [`harness/agent-run-schema.ts`](../../../packages/@n8n/instance-ai/evaluations/harness/agent-run-schema.ts).
@@ -84,7 +79,7 @@ run. Never commit it, and never push it with `eval:langtracer-push`.
 4. **Add memory** where the Agent had it. See below.
 5. **Review:** a person reads the case before `containsUserData` is cleared.
 6. **Save the seed rows** with `update_test_case` (`seed`) right after the
-   review, once lang-tracer L2 is deployed. Before L2, the rows stay in the
+   review, once LangTracer stores seed rows. Until then, the rows stay in the
    scratch file and only the local smoke run is possible. See
    [building.md](building.md#3-seed-tables-and-rows).
 7. **Calibrate and publish**: locally, then remotely. See
@@ -103,7 +98,7 @@ Write 3–6 expectations per scenario. Each one is about one of these:
 - **A reply:** what the Agent says, its format, or what it must not say.
 - **A must-not:** the rules that matter most. For example: no save without
   consent, no "booked" claim, no invented price.
-- **Memory:** what the Agent stored, and what it recalls later (N4).
+- **Memory:** what the Agent stored, and what it recalls later.
 
 Rules:
 
@@ -129,7 +124,7 @@ Rules:
   know what is graded.
 
 Worked example: one `executionScenarios` entry from the synthetic pilates
-studio case from C1. It is a scenario, not a whole case: the case around it
+studio case. It is a scenario, not a whole case: the case around it
 has `agentRun`, `seed` and the case fields. Its Agent quotes prices from a
 `price_list` Data Table and saves trial-class requests to
 `customer_requests` only with consent.
@@ -172,7 +167,7 @@ case only says whether to keep it.
 - **`agentRun.keepMemory: true`** keeps the seeded memory config. Set it when
   the snapshot had memory on. It works for every scenario shape: a
   single-turn scenario runs as a one-turn thread with memory on. Omit it only
-  to test the Agent with memory stripped. (N4)
+  to test the Agent with memory stripped.
 - **Variants** use `agentRun.configOverrides`, a deep merge onto the seeded
   config. It can't set credentials or models (see
   [building.md](building.md#5-agentrun)). A variant is a second case with the same seed and a different
@@ -180,9 +175,9 @@ case only says whether to keep it.
   - Episodic off: `{ "memory": { "episodicMemory": { "enabled": false } } }`.
   - Force compaction in a short run:
     `{ "memory": { "observationalMemory": { "observerThresholdTokens": 2000 } } }`.
-  - Results record the effective memory config, so on and off runs compare. (N4, L3)
+  - Results record the effective memory config, so on and off runs compare.
 - **Episodic memory needs 2 sessions.** Each session is a new thread for the
-  same simulated user. (N3, N4)
+  same simulated user.
   - Session 1 gives a fact worth keeping. Its expectation checks that the
     Agent flags it.
   - Session 2 needs that fact and does not repeat it. Its expectation checks

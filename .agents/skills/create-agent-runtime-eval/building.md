@@ -5,17 +5,17 @@ LangTracer MCP tools, not as a file on disk:
 
 ```
 create_test_case (drafts suite) → scrub_test_case → update_test_case
-(scenarios, agentRun, tags) → review → update_test_case (rows, needs L2) →
+(scenarios, agentRun, tags) → review → update_test_case (rows, once stored) →
 calibrate → move to "Agents — runtime"
 ```
 
 The order matters. Each step uses the output of the one before it.
 
-**Pending L2/L3.** Today `create_test_case` and `update_test_case` do not
+**Pending LangTracer support.** Today `create_test_case` and `update_test_case` do not
 carry `agentRun`, `seed.dataTables[].rows`, `expectations`, `userTurns`, or
 `sessions`. Until they do, write those parts in the local smoke-run file
 ([calibrating.md](calibrating.md#run-locally-smoke-test)), and copy them into
-the LangTracer case when L2/L3 land.
+the LangTracer case once LangTracer stores them.
 
 ## 1. Snapshot → `seed.agents`
 
@@ -62,11 +62,11 @@ Record the case id. Every later step edits this case.
 Run `scrub_test_case` with the case id. It keeps the id and stores the
 originals in `metadata.scrubbedFrom`.
 
-**Pending L1.** Until L1 lands, `scrub_test_case` does not rewrite
-`seed.agents`. Rewrite the Agent by hand with the rules below, and write it
+**Pending LangTracer support.** `scrub_test_case` does not rewrite
+`seed.agents` yet. Rewrite the Agent by hand with the rules below, and write it
 back with `update_test_case` (`seed`).
 
-The rules (from the C1 rewrite spec):
+The rules:
 
 - **Keep the shape, change the facts.** Same sections, rules, lists, step
   numbers, and CAPS emphasis. Never trim a rule. Edge sections (health,
@@ -97,7 +97,7 @@ The rules (from the C1 rewrite spec):
 
 ## Check the rewrite
 
-Do this after every scrub, by hand or by L1.
+Do this after every scrub, by hand or by `scrub_test_case`.
 
 - **Leaks:** build a list of the originals (names, ids, numbers, URLs, table
   names, non-English identifier words). Search the case for each one. Zero
@@ -139,13 +139,14 @@ LangTracer refuses `rows` on a case marked `containsUserData`, and a case
 with seeded Agents keeps that mark until a person clears it after review.
 Until then, keep the rows in the local scratch file
 ([calibrating.md](calibrating.md#get-the-case-onto-disk)). A local smoke run
-from the scratch file works at any time, before review and before L2.
+from the scratch file works at any time, before review and before LangTracer stores rows.
 
-**Pending L2** for `rows`: LangTracer stores seed tables as schema only today,
-so `update_test_case` cannot save rows yet. Once L2 is deployed and the review
+**Pending LangTracer support** for `rows`: LangTracer stores seed tables as
+schema only today, so `update_test_case` cannot save rows yet. Once it stores
+rows and the review
 cleared `containsUserData`, write the rows with `update_test_case` (`seed`)
 before any run that reads the case from LangTracer: a local run with
-`--source langtracer`, and remote calibration. Until L2 is deployed, the rows
+`--source langtracer`, and remote calibration. Until LangTracer stores rows, the rows
 live only in the scratch file, and only the local smoke run is possible.
 
 ## 3b. Workflow tools
@@ -185,10 +186,10 @@ Write 1–3 scenarios. Each tests one behavior the user built the Agent for.
 - `userTurns`: `{ goal, maxTurns }` (default 6, max 20). The goal guides the
   simulated user. Write it as a person: who they are, what they ask, in what
   order, when they agree or refuse, and when to stop. Omit `userTurns` for a
-  single opening message. **Pending N3.**
+  single opening message.
 - `sessions`: 1–5 threads for the same user, each with its own `goal`,
   `maxTurns`, and `expectations`. Use it for episodic memory. A scenario has
-  `userTurns` or `sessions`, not both. **Pending N3.**
+  `userTurns` or `sessions`, not both.
 - `expectations`: see the main [SKILL.md](SKILL.md#write-expectations-that-grade-the-agent).
 - `successCriteria`: optional, one or two sentences, not graded.
 
@@ -218,8 +219,8 @@ Things the run doesn't have:
   just wrote. Grade the write call instead.
 
 Write the scenarios with `update_test_case` (`scenarios`, the full set,
-matched by name). **Pending L3** for `expectations`, `userTurns`, and
-`sessions`.
+matched by name). **Pending LangTracer support** for `expectations`,
+`userTurns`, and `sessions`.
 
 ## 5. `agentRun`
 
@@ -240,8 +241,8 @@ matched by name). **Pending L3** for `expectations`, `userTurns`, and
   `credential` or end in `Model`, and `model` and `modelsByDifficulty`, are
   refused. The resolver owns them.
 
-Write it with `update_test_case`. **Pending L2** for `mode` and `agent`,
-**L3** for `keepMemory` and `configOverrides`.
+Write it with `update_test_case`. **Pending LangTracer support** for
+`agentRun` (`mode`, `agent`, `keepMemory`, `configOverrides`).
 
 Direct mode rejects assistant-only fields: `conversation`,
 `processExpectations`, `outcomeExpectations`, `messageBudget`, `promptVersion`,
@@ -261,8 +262,8 @@ the case's `tags`).
 
 Check the case against the schema before the local smoke run. It takes about
 a second and needs no instance. Save the case to a scratch file, then run this
-from `packages/@n8n/instance-ai` in an n8n checkout that has N1–N4 (the stack
-head):
+from `packages/@n8n/instance-ai` in an n8n checkout that has direct Agent runs,
+multi-turn and memory support:
 
 ```bash
 pnpm exec tsx -e "

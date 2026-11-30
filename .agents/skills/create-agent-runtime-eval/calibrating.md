@@ -2,12 +2,13 @@
 
 The case lives in LangTracer ([building.md](building.md)). Run it locally
 first to catch case errors. The local smoke run from the scratch file works
-at any time, before review and before L2. A run that reads the case from
-LangTracer (`--source langtracer`, and every remote run) needs the seed `rows`
-saved on the case, which needs L2 deployed and the review done
+at any time, before review and before LangTracer stores seed rows. A run that
+reads the case from LangTracer (`--source langtracer`, and every remote run)
+needs the seed `rows` saved on the case, which needs LangTracer to store rows
+and the review to be done
 ([building.md](building.md#3-seed-tables-and-rows)). Rows left only in the
-scratch file are not seen by those runs. Calibrate remotely, where every provider and
-episodic memory work. Publish by adding the case to the suite. There is no push
+scratch file are not seen by those runs. Calibrate remotely, where every
+provider and episodic memory work. Publish by adding the case to the suite. There is no push
 from a disk file: do not use `eval:langtracer-push` for runtime cases.
 
 ## Run locally (smoke test)
@@ -54,7 +55,7 @@ with `--filter <case-name>` and no `--source`. This file is scratch:
 - Copy every fix back to LangTracer with `update_test_case`. LangTracer is the
   source of truth.
 
-**Pending L2/L3.** The export does not carry `agentRun`, seed `rows`,
+**Pending LangTracer support.** The export does not carry `agentRun`, seed `rows`,
 `expectations`, `userTurns`, or `sessions` yet. Until it does, add them to the
 scratch file by hand. The first run is the strict loader's check of the case.
 
@@ -66,15 +67,13 @@ Check:
   `openrouter-same`, `comparable`) and the models.
 - No `framework_issue`. A seeding failure (`seedingFailed`) is a case error,
   not an Agent failure. Fix the seed.
-- Before N3/N4 land, the log warns about each ignored field (`userTurns`,
-  `sessions`, `keepMemory`, `configOverrides`). That is expected.
 
 ## Run remotely (calibration)
 
 Remote runs use the CI keys: Anthropic, OpenAI (also for embeddings), and
-OpenRouter (pending L2).
+OpenRouter (pending on CI).
 
-**Pending L2/L3.** Until LangTracer carries `agentRun` and the multi-turn
+**Pending LangTracer support.** Until LangTracer carries `agentRun` and the multi-turn
 fields, the exported case is not a direct case. If it carries `userTurns`,
 `sessions` or `expectations` without `agentRun`, the strict loader refuses it.
 Otherwise it runs as an assistant case, which is wrong. Do not calibrate
@@ -85,13 +84,13 @@ remotely before then.
    Rebuild after each change to the stack.
 2. Start the run with `start_evaluation`. Set `configuration.image` to that
    GHCR image. Select the case by id (`selection.kind: "cases"`). It does not
-   need to be in the suite yet. It must already hold its seed `rows`
-   (after L2).
+   need to be in the suite yet. It must already hold its seed `rows`.
 3. Run each new case 3–5 times. A runtime case uses real models and a
    simulated user, so one green proves little.
 
-Pin the image for every run of this suite until N1–N4 are in the nightly
-image. A direct case on an image without N1 fails.
+Pin the image for every run of this suite until direct Agent runs, multi-turn
+and memory support are in the nightly image. A direct case on an image
+without direct Agent runs fails.
 
 ## Read the result
 
@@ -100,7 +99,7 @@ Read three things for each scenario, not just the verdict:
 - **The transcript:** what the simulated user said, and each Agent reply and
   tool call. Use `get_case_runs`, then `get_eval_transcript`. Did the user
   stay on goal and stop when done? Did it leak the expectations?
-- **The judge input:** the transcript, the tool calls, and (N4) the stored
+- **The judge input:** the transcript, the tool calls, and the stored
   memory and which memory tasks ran. Each expectation needs the evidence it
   grades. A reply-only transcript cannot prove "no row was added".
 - **The judge reason** for each expectation.
@@ -141,4 +140,5 @@ Publish only after calibration. The review and the seed `rows` came before it
 5. Delete the scratch file, if you made one.
 
 The nightly schedule and Slack (`#alerts-agents-evals`) are turned on for the
-suite once, after N1–N4 are in the nightly image. Not per case.
+suite once, after direct Agent runs, multi-turn and memory support are in
+the nightly image. Not per case.

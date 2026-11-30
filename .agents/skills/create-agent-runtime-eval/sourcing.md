@@ -52,7 +52,7 @@ works ([`credentials/model-resolver.ts`](../../../packages/@n8n/instance-ai/eval
 | Resolution | When | Pick it? |
 |---|---|---|
 | `direct` | its provider has a real key (Anthropic, OpenAI) | yes |
-| `openrouter-same` | the same model is on OpenRouter (Google, xAI, Moonshot, ...) | yes. Needs the OpenRouter key on CI (L2). |
+| `openrouter-same` | the same model is on OpenRouter (Google, xAI, Moonshot, ...) | yes. Needs the OpenRouter key on CI. |
 | `comparable` | no same model anywhere; a model of the same tier runs instead | only for coverage. Results are tagged `model-fallback`. |
 | `skipped` | nothing maps | no |
 
