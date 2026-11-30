@@ -19,4 +19,25 @@ describe('fanOutListener', () => {
 			);
 		},
 	);
+
+	it.each(['onSessionStarted', 'onSessionRenewed', 'onSessionLost'] as const)(
+		'calls every listener on %s when one throws and then rethrows the first error',
+		(method) => {
+			const failure = new Error('first failed');
+			const first = mock<LeaseSessionListener>();
+			first[method].mockImplementation(() => {
+				throw failure;
+			});
+			const second = mock<LeaseSessionListener>();
+			second[method].mockImplementation(() => {
+				throw new Error('second failed');
+			});
+			const third = mock<LeaseSessionListener>();
+
+			expect(() => fanOutListener([first, second, third])[method]('session-1')).toThrow(failure);
+
+			expect(second[method]).toHaveBeenCalledWith('session-1');
+			expect(third[method]).toHaveBeenCalledWith('session-1');
+		},
+	);
 });

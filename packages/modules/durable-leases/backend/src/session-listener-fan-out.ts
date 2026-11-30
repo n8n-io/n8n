@@ -1,16 +1,31 @@
 import type { LeaseSessionListener } from './lease-session-manager';
 
-/** Forwards each session event to the listeners in order. */
+function callEach(
+	listeners: readonly LeaseSessionListener[],
+	notify: (listener: LeaseSessionListener) => void,
+): void {
+	const errors: unknown[] = [];
+	for (const listener of listeners) {
+		try {
+			notify(listener);
+		} catch (error) {
+			errors.push(error);
+		}
+	}
+	if (errors.length > 0) throw errors[0];
+}
+
+/** Forwards each session event to the listeners in order, then rethrows the first error. */
 export function fanOutListener(listeners: readonly LeaseSessionListener[]): LeaseSessionListener {
 	return {
 		onSessionStarted(sessionId) {
-			for (const listener of listeners) listener.onSessionStarted(sessionId);
+			callEach(listeners, (listener) => listener.onSessionStarted(sessionId));
 		},
 		onSessionRenewed(sessionId) {
-			for (const listener of listeners) listener.onSessionRenewed(sessionId);
+			callEach(listeners, (listener) => listener.onSessionRenewed(sessionId));
 		},
 		onSessionLost(sessionId) {
-			for (const listener of listeners) listener.onSessionLost(sessionId);
+			callEach(listeners, (listener) => listener.onSessionLost(sessionId));
 		},
 	};
 }
