@@ -16,8 +16,65 @@
 - **Should** use `defineModel` only when the component must also work with no parent binding. `N8nSettingsRow` does this for its disclosure state.
 - **Should** avoid boolean props where possible (e.g `variant: 'default' | 'solid' | 'outline'` instead of `isDefault, isSolid, isOutline`)
 - **Should** use affirmative prop names over inverted ones (e.g `showItems` instead of `hideItems`)
+- **Should** make components deep, not shallow. See [Prefer deep components over shallow ones](#prefer-deep-components-over-shallow-ones).
 
 ## Component Architecture
+
+### Prefer deep components over shallow ones
+
+A deep component hides a lot of behavior behind a small interface. A shallow
+component has an interface that is almost as complex as its implementation.
+
+The interface is everything a caller must know: props, emits, slots, CSS
+variables, invariants, and the order of operations. Make it small. Hide the
+complexity inside the component.
+
+Depth gives two benefits:
+
+- **Leverage** for callers: they get more behavior for each prop or slot that
+  they learn.
+- **Locality** for maintainers: a fix in one component fixes all callers.
+
+Use the deletion test. Imagine that you delete the component:
+
+- If the complexity goes away, the component was a pass-through. Remove it or
+  make it deeper.
+- If the complexity comes back in many callers, the component earns its place.
+
+❌ Don't: make a wrapper that forwards each style and state as a prop. The caller
+must still know all the behavior.
+
+```vue
+<N8nCopyField
+	:value="apiKey"
+	:copied="isCopied"
+	:icon="isCopied ? 'check' : 'copy'"
+	:tooltip="isCopied ? i18n.baseText('generic.copied') : i18n.baseText('generic.copy')"
+	@copy="onCopy"
+/>
+```
+
+✅ Do: put the clipboard, the feedback state, the icon, and the tooltip inside
+the component.
+
+```vue
+<N8nCopyField :value="apiKey" />
+```
+
+- **Do** ask these questions when you design an interface: Can I remove a prop?
+  Can I make a prop type simpler? Can I hide more behavior inside?
+- **Do** test through the public interface (props, emits, slots, rendered
+  output). If a test must look past the interface, the component probably has
+  the wrong shape.
+- **Do** split a component into internal parts when it helps. Keep these parts
+  out of the public interface unless callers must compose them.
+- **Don't** add a seam, such as a prop or slot for a variation, when only one
+  caller needs it. One variant is a hypothetical seam. Two variants is a real
+  seam.
+
+Depth and composition work together. Compound parts such as `N8nDialogFooter`
+are small, but each part must still hide its own behavior. Do not export a part
+that adds no behavior, style, or semantics.
 
 ### Decouple global state from UI
 
