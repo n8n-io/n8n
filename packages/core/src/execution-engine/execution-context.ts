@@ -150,7 +150,8 @@ export const establishExecutionContext = async (
 	const executionData = runExecutionData.executionData;
 	const startData = (runExecutionData.startData ??= {});
 	if (startData.triggerNodeType === undefined) {
-		// Record this execution's start before the context can inherit its parent's trigger.
+		// Must stay above the early return below: resumed, retried and webhook-minted runs
+		// already have a context and still need a value.
 		const nodeType = executionData.nodeExecutionStack?.[0]?.node?.type;
 		startData.triggerNodeType = nodeType && isTriggerNodeType(nodeType) ? nodeType : null;
 	}
