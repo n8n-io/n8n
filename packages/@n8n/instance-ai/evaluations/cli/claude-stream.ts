@@ -185,14 +185,21 @@ export function parseClaudeStream(stdout: string, serverName: string): ClaudeTur
 				) {
 					capture.createdWorkflowIds.push(step.result.workflowId);
 				}
-				// PROTOTYPE (Code Mode study): a script can create the workflow.
-				if (
-					step.toolName === 'run_script' &&
-					isRecord(step.result) &&
-					Array.isArray(step.result.createdWorkflowIds)
-				) {
-					for (const id of step.result.createdWorkflowIds) {
-						if (typeof id === 'string') capture.createdWorkflowIds.push(id);
+				// PROTOTYPE (Code Mode study): a script reports what it created or changed.
+				if (step.toolName === 'run_script' && isRecord(step.result)) {
+					const strings = (value: unknown) =>
+						Array.isArray(value)
+							? value.filter((item): item is string => typeof item === 'string')
+							: [];
+					capture.createdWorkflowIds.push(...strings(step.result.createdWorkflowIds));
+					capture.updatedWorkflowIds.push(...strings(step.result.updatedWorkflowIds));
+					capture.updatedAgentIds.push(...strings(step.result.updatedAgentIds));
+					const agentResults: unknown[] = Array.isArray(step.result.createdAgentResults)
+						? step.result.createdAgentResults
+						: [];
+					for (const result of agentResults) {
+						const created = createAgentResultSchema.safeParse(result);
+						if (created.success) capture.createdAgents.push(created.data.agent);
 					}
 				}
 				// An update whose operations were all skipped changed nothing. A result

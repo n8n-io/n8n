@@ -42,6 +42,17 @@ const MAX_RESULT_CHARS = 20_000;
 const MAX_LOG_CHARS = 4_000;
 const SEARCH_RESULT_LIMIT = 8;
 
+interface ScriptEffects {
+	createdWorkflowIds: string[];
+	updatedWorkflowIds: string[];
+	createdAgentResults: unknown[];
+	updatedAgentIds: string[];
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function textOf(result: ToolHandlerResult): string {
 	if (!('content' in result) || !Array.isArray(result.content)) return '';
 	return result.content
@@ -76,8 +87,31 @@ function stringify(value: unknown): string {
 
 function createScriptApi(tools: Map<string, ScriptableTool>, extra: unknown) {
 	let calls = 0;
-	// The eval harness reads this to find a workflow that a script created.
-	const createdWorkflowIds: string[] = [];
+	// The eval harness reads these to find what a script created or changed.
+	const effects: ScriptEffects = {
+		createdWorkflowIds: [],
+		updatedWorkflowIds: [],
+		createdAgentResults: [],
+		updatedAgentIds: [],
+	};
+	const record = (toolName: string, args: unknown, value: unknown) => {
+		const input = isObject(args) ? args : {};
+		const output = isObject(value) ? value : {};
+		if (toolName === 'create_workflow_from_code' && typeof output.workflowId === 'string') {
+			effects.createdWorkflowIds.push(output.workflowId);
+		}
+		if (
+			toolName === 'update_workflow' &&
+			typeof input.workflowId === 'string' &&
+			output.appliedOperations !== 0
+		) {
+			effects.updatedWorkflowIds.push(input.workflowId);
+		}
+		if (toolName === 'create_agent') effects.createdAgentResults.push(value);
+		if (toolName === 'mutate_agent' && typeof input.agentId === 'string') {
+			effects.updatedAgentIds.push(input.agentId);
+		}
+	};
 	const api: Record<string, (input?: unknown) => Promise<unknown>> = {};
 	for (const tool of tools.values()) {
 		api[tool.name] = async (input: unknown = {}) => {
@@ -91,30 +125,24 @@ function createScriptApi(tools: Map<string, ScriptableTool>, extra: unknown) {
 					.join('; ');
 				throw new Error(`${tool.name}: invalid arguments: ${issues}`);
 			}
-			const value = unwrap(tool.name, await tool.call(parsed ? parsed.data : input, extra));
-			if (
-				tool.name === 'create_workflow_from_code' &&
-				typeof value === 'object' &&
-				value !== null
-			) {
-				const { workflowId } = value as { workflowId?: unknown };
-				if (typeof workflowId === 'string') createdWorkflowIds.push(workflowId);
-			}
+			const args: unknown = parsed ? parsed.data : input;
+			const value = unwrap(tool.name, await tool.call(args, extra));
+			record(tool.name, args, value);
 			return value;
 		};
 	}
-	return { api, getCalls: () => calls, createdWorkflowIds };
+	return { api, getCalls: () => calls, effects };
 }
 
 async function runScript(tools: Map<string, ScriptableTool>, code: string, extra: unknown) {
-	const { api, getCalls, createdWorkflowIds } = createScriptApi(tools, extra);
+	const { api, getCalls, effects } = createScriptApi(tools, extra);
 	const logs: string[] = [];
 	const log = (...values: unknown[]) => {
 		logs.push(values.map(stringify).join(' '));
 	};
 	const logText = () => ({
 		...(logs.length > 0 ? { logs: logs.join('\n').slice(0, MAX_LOG_CHARS) } : {}),
-		...(createdWorkflowIds.length > 0 ? { createdWorkflowIds } : {}),
+		...Object.fromEntries(Object.entries(effects).filter(([, list]) => list.length > 0)),
 	});
 
 	// ponytail: `node:vm` is NOT a security boundary (host objects reach the host
