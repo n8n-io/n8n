@@ -248,4 +248,32 @@ describe('FeatureFlagResolverService', () => {
 			source: 'posthog',
 		});
 	});
+
+	it('does not resolve Object.prototype keys or allow __proto__ pollution in resolveAll()', async () => {
+		const override = JSON.parse('{"__proto__":{"value":true,"payload":{"admin":true}}}') as Record<
+			string,
+			boolean | string | { value: boolean | string; payload?: unknown }
+		>;
+		const globalConfig = makeGlobalConfig({ diagnosticsEnabled: false, override });
+		const registry = new FeatureFlagRegistry();
+		const postHogProvider = new PostHogFlagProvider(mock<PostHogClient>(), globalConfig);
+		const staticProvider = new StaticSnapshotFlagProvider(globalConfig);
+		const resolver = new FeatureFlagResolverService(
+			globalConfig,
+			registry,
+			postHogProvider,
+			staticProvider,
+		);
+
+		const toStringFlag = await resolver.resolve('toString', baseCtx);
+		expect(typeof toStringFlag.value).not.toBe('function');
+		expect(toStringFlag).toEqual({ value: false, source: 'code-default' });
+
+		const constructorFlag = await resolver.resolve('constructor', baseCtx);
+		expect(constructorFlag).toEqual({ value: false, source: 'code-default' });
+
+		const bundle = await resolver.resolveAll(baseCtx);
+		expect(Object.getPrototypeOf(bundle.featureFlagPayloads)).toBe(Object.prototype);
+		expect((bundle.featureFlagPayloads as Record<string, unknown>).admin).toBeUndefined();
+	});
 });

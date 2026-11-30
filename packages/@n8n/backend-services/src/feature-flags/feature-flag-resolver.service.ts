@@ -27,6 +27,22 @@ const FAIL_CLOSED_LICENSE_READER: LicenseEntitlementReader = {
 	isLicensed: () => false,
 };
 
+const FORBIDDEN_FLAG_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function hasOwnFlagKey(record: Record<string, unknown>, key: string): boolean {
+	return !FORBIDDEN_FLAG_KEYS.has(key) && Object.prototype.hasOwnProperty.call(record, key);
+}
+
+function safeCopyEntries<T extends Record<string, unknown>>(
+	target: T,
+	source: Record<string, unknown>,
+): void {
+	for (const [key, value] of Object.entries(source)) {
+		if (FORBIDDEN_FLAG_KEYS.has(key)) continue;
+		(target as Record<string, unknown>)[key] = value;
+	}
+}
+
 /**
  * Single topology-agnostic feature flag resolver.
  *
@@ -56,6 +72,13 @@ export class FeatureFlagResolverService implements FeatureFlagResolver {
 		key: string,
 		ctx: FlagEvaluationContext,
 	): Promise<ResolvedFlag<T>> {
+		if (FORBIDDEN_FLAG_KEYS.has(key)) {
+			return {
+				value: false as T,
+				source: 'code-default',
+			};
+		}
+
 		const def = this.registry.get(key);
 		if (def?.licenseFeature) {
 			const licensed = this.licenseReader.isLicensed(def.licenseFeature);
@@ -91,20 +114,24 @@ export class FeatureFlagResolverService implements FeatureFlagResolver {
 				}
 			} else {
 				const remote = await this.postHogProvider.getFlags(ctx);
-				if (key in remote.featureFlags && remote.featureFlags[key] !== undefined) {
+				if (hasOwnFlagKey(remote.featureFlags, key) && remote.featureFlags[key] !== undefined) {
 					return {
 						value: remote.featureFlags[key] as T,
-						payload: remote.featureFlagPayloads[key],
+						payload: hasOwnFlagKey(remote.featureFlagPayloads, key)
+							? remote.featureFlagPayloads[key]
+							: undefined,
 						source: 'posthog',
 					};
 				}
 			}
 		} else {
 			const snapshot = await this.staticSnapshotProvider.getFlags(ctx);
-			if (key in snapshot.featureFlags && snapshot.featureFlags[key] !== undefined) {
+			if (hasOwnFlagKey(snapshot.featureFlags, key) && snapshot.featureFlags[key] !== undefined) {
 				return {
 					value: snapshot.featureFlags[key] as T,
-					payload: snapshot.featureFlagPayloads[key],
+					payload: hasOwnFlagKey(snapshot.featureFlagPayloads, key)
+						? snapshot.featureFlagPayloads[key]
+						: undefined,
 					source: 'static-snapshot',
 				};
 			}
@@ -128,14 +155,15 @@ export class FeatureFlagResolverService implements FeatureFlagResolver {
 		// Tier 3: remote provider (PostHog if diagnostics enabled, else offline/static snapshot)
 		if (this.postHogProvider.isEnabled()) {
 			const remote = await this.postHogProvider.getFlags(ctx);
-			Object.assign(featureFlags, remote.featureFlags);
-			Object.assign(featureFlagPayloads, remote.featureFlagPayloads);
+			safeCopyEntries(featureFlags, remote.featureFlags);
+			safeCopyEntries(featureFlagPayloads, remote.featureFlagPayloads);
 
 			// Keep resolveAll() consistent with resolve() for instance-scoped flags and userless contexts.
 			const instanceDefs = this.registry
 				.getAll()
 				.filter(
-					(def) => !ctx.user || (def.scope === 'instance' && !(def.key in remote.featureFlags)),
+					(def) =>
+						!ctx.user || (def.scope === 'instance' && !hasOwnFlagKey(remote.featureFlags, def.key)),
 				);
 			if (instanceDefs.length > 0) {
 				const resolvedInstance = await Promise.all(
@@ -144,15 +172,15 @@ export class FeatureFlagResolverService implements FeatureFlagResolver {
 					),
 				);
 				for (const [key, value] of resolvedInstance) {
-					if (value !== undefined) {
+					if (value !== undefined && !FORBIDDEN_FLAG_KEYS.has(key)) {
 						featureFlags[key] = value;
 					}
 				}
 			}
 		} else {
 			const snapshot = await this.staticSnapshotProvider.getFlags(ctx);
-			Object.assign(featureFlags, snapshot.featureFlags);
-			Object.assign(featureFlagPayloads, snapshot.featureFlagPayloads);
+			safeCopyEntries(featureFlags, snapshot.featureFlags);
+			safeCopyEntries(featureFlagPayloads, snapshot.featureFlagPayloads);
 		}
 
 		// Tier 2: license entitlements override remote/defaults (fail-closed)
@@ -164,6 +192,7 @@ export class FeatureFlagResolverService implements FeatureFlagResolver {
 
 		// Tier 1: env overrides win over remote/defaults and can disable licensed flags
 		for (const [key, override] of this.getEnvOverrides().entries()) {
+			if (FORBIDDEN_FLAG_KEYS.has(key)) continue;
 			featureFlags[key] = override.value;
 			if (override.payload === undefined || override.payload === null) {
 				delete featureFlagPayloads[key];
@@ -208,6 +237,7 @@ export class FeatureFlagResolverService implements FeatureFlagResolver {
 
 		// Explicit N8N_FEATURE_FLAG_OVERRIDES entries take precedence over typed booleans
 		for (const [key, raw] of Object.entries(this.globalConfig.featureFlags.override)) {
+			if (FORBIDDEN_FLAG_KEYS.has(key)) continue;
 			if (typeof raw === 'object' && raw !== null) {
 				result.set(key, { value: raw.value, payload: raw.payload });
 			} else {
