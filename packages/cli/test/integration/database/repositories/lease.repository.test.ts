@@ -216,12 +216,12 @@ describe('LeaseRepository', () => {
 
 		it('orders by next start attempt with nulls first, then by key', async () => {
 			const past = (ms: number) => new Date(Date.now() - ms);
-			await insertLease('d', { nextStartAttemptAt: past(60_000) });
-			await insertLease('c', { nextStartAttemptAt: past(120_000) });
+			await insertLease('c', { nextStartAttemptAt: past(60_000) });
+			await insertLease('d', { nextStartAttemptAt: past(120_000) });
 			await insertLease('b');
 			await insertLease('a');
 
-			expect(await claimableKeys()).toEqual(['a', 'b', 'c', 'd']);
+			expect(await claimableKeys()).toEqual(['a', 'b', 'd', 'c']);
 		});
 
 		it('returns at most the limit', async () => {
