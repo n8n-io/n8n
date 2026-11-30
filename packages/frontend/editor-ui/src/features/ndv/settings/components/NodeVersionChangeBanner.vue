@@ -23,7 +23,7 @@ const props = defineProps<{
 	node: INodeUi;
 	nodeType: INodeTypeDescription;
 	change: NodeVersionChange;
-	readOnly?: boolean;
+	canUndo?: boolean;
 }>();
 
 const emit = defineEmits<{ undo: [] }>();
@@ -125,7 +125,7 @@ const changedDefaultRows = computed(() => {
 					</div>
 
 					<N8nButton
-						v-if="!readOnly"
+						v-if="canUndo"
 						variant="outline"
 						size="xsmall"
 						:class="$style.undo"

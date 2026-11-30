@@ -1282,29 +1282,28 @@ describe('NodeSettings', () => {
 					expect(useHistoryStore().undoStack).toEqual([firstUpdate]);
 				});
 
-				it('keeps the other history entries', async () => {
-					const { workflowDocumentStore, getByTestId } = await renderAndUpdate();
-					const node = workflowDocumentStore.getNodeByName(httpNode.name)!;
-					const otherVersionChange = new ChangeNodeVersionCommand(
-						'other-id',
-						node,
-						node,
-						[],
-						[],
-						1,
-					);
+				it('hides the button while a newer history entry is on top', async () => {
+					const { workflowDocumentStore, getByTestId, queryByTestId } = await renderAndUpdate();
+					const command = lastCommand();
 					const rename = new RenameNodeCommand('A', 'B', 2);
-					useHistoryStore().pushCommandToUndo(otherVersionChange);
 					useHistoryStore().pushCommandToUndo(rename);
+					await nextTick();
 
+					expect(getByTestId('node-version-change-banner')).toBeInTheDocument();
+					expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
+
+					useHistoryStore().popUndoableToUndo();
+					await nextTick();
 					await fireEvent.click(getByTestId('node-version-change-undo'));
 
-					expect(node.typeVersion).toBe(1);
-					expect(useHistoryStore().undoStack).toEqual([otherVersionChange, rename]);
+					expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
+					expect(useHistoryStore().undoStack).not.toContain(command);
 				});
 
-				it('keeps an older entry of the node that leads to another version', async () => {
-					const { workflowDocumentStore, getByTestId } = await renderAndUpdate();
+				it('keeps the node and the history when Undo arrives without an entry on top', async () => {
+					const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
+						stubs: { ...pickerStubs, NodeVersionChangeBanner: bannerStub() },
+					});
 					const node = workflowDocumentStore.getNodeByName(httpNode.name)!;
 					const older = new ChangeNodeVersionCommand(
 						httpNode.id,
@@ -1322,19 +1321,18 @@ describe('NodeSettings', () => {
 					expect(useHistoryStore().undoStack).toEqual([older]);
 					expect(node.typeVersion).toBe(2);
 					expect(node.parameters).toEqual(v2Parameters);
+					expect(useNDVStore(workflowDocumentStore.documentId).nodeVersionChanges).toHaveProperty(
+						httpNode.id,
+					);
 				});
 
-				it('clears the banner and keeps the node when the history entry is gone', async () => {
-					const { workflowDocumentStore, getByTestId, queryByTestId } = await renderAndUpdate();
+				it('hides the button when the history entry is gone', async () => {
+					const { getByTestId, queryByTestId } = await renderAndUpdate();
 					useHistoryStore().clearUndoStack();
+					await nextTick();
 
-					await fireEvent.click(getByTestId('node-version-change-undo'));
-
-					expect(queryByTestId('node-version-change-banner')).not.toBeInTheDocument();
-					const node = workflowDocumentStore.getNodeByName(httpNode.name);
-					expect(node?.typeVersion).toBe(2);
-					expect(node?.parameters).toEqual(v2Parameters);
-					expect(useHistoryStore().redoStack).toEqual([]);
+					expect(getByTestId('node-version-change-banner')).toBeInTheDocument();
+					expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
 				});
 
 				it('hides the button when the canvas turns read-only after the update', async () => {

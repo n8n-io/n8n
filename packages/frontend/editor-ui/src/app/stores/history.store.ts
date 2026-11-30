@@ -21,13 +21,6 @@ export const useHistoryStore = defineStore(STORES.HISTORY, {
 
 			return undefined;
 		},
-		takeLastCommand<T extends Undoable>(
-			predicate: (undoable: Undoable) => undoable is T,
-		): T | undefined {
-			const index = this.undoStack.findLastIndex(predicate);
-			if (index === -1) return undefined;
-			return this.undoStack.splice(index, 1)[0] as T;
-		},
 		pushCommandToUndo(undoable: Command, clearRedo = true): void {
 			if (!this.bulkInProgress) {
 				if (this.currentBulkAction) {

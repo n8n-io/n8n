@@ -269,6 +269,16 @@ const versionChange = computed(() => {
 	return change?.toVersion === node.value?.typeVersion ? change : undefined;
 });
 
+// Only the newest history entry can go back alone: a newer entry can depend on the update.
+const undoableVersionChange = computed(() => {
+	const command = historyStore.undoStack.at(-1);
+	return command instanceof ChangeNodeVersionCommand &&
+		command.nodeId === node.value?.id &&
+		command.toVersion === node.value.typeVersion
+		? command
+		: undefined;
+});
+
 const hasNewerVersion = computed(() => {
 	const { latest } = versionChoices.value;
 	return (
@@ -790,20 +800,15 @@ const applyNodeVersion = (targetVersion: number) => {
 };
 
 const undoNodeVersion = () => {
-	const currentNode = node.value;
+	const command = undoableVersionChange.value;
 	// `readOnly` covers a click that races the prop.
-	if (!currentNode || props.readOnly) return;
+	if (!command || props.readOnly) return;
 
-	const command = historyStore.takeLastCommand(
-		(undoable): undoable is ChangeNodeVersionCommand =>
-			undoable instanceof ChangeNodeVersionCommand &&
-			undoable.nodeId === currentNode.id &&
-			undoable.toVersion === currentNode.typeVersion,
-	);
+	historyStore.popUndoableToUndo();
 	// Clear the banner before the revert, so it never renders with the old version.
-	ndvStore.value.clearNodeVersionChange(currentNode.id);
+	ndvStore.value.clearNodeVersionChange(command.nodeId);
 	// `revert()` emits before it returns, so the node is written in this call.
-	if (command) void command.revert();
+	void command.revert();
 
 	// The node object keeps its identity, so the node watcher does not run.
 	setNodeValues();
@@ -1009,7 +1014,7 @@ function handleSelectAction(params: INodeParameters) {
 					:node-type="nodeType"
 					:key="`${versionChange.fromVersion}-${node.typeVersion}`"
 					:change="versionChange"
-					:read-only="readOnly"
+					:can-undo="!readOnly && !!undoableVersionChange"
 					:class="$style.versionChangeBanner"
 					@undo="undoNodeVersion"
 				/>

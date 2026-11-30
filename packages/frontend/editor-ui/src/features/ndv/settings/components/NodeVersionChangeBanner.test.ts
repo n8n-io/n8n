@@ -332,7 +332,8 @@ describe('NodeVersionChangeBanner', () => {
 
 	describe('undo', () => {
 		it('emits undo from a button', async () => {
-			const { getByTestId, emitted } = renderBanner();
+			const { getByTestId, emitted, rerender } = renderBanner();
+			await rerender({ canUndo: true });
 
 			const undo = getByTestId('node-version-change-undo');
 			expect(undo.tagName).toBe('BUTTON');
@@ -344,10 +345,8 @@ describe('NodeVersionChangeBanner', () => {
 			expect(emitted('undo')).toEqual([[]]);
 		});
 
-		it('has no undo button when read-only', async () => {
-			const { getByTestId, queryByTestId, rerender } = renderBanner();
-
-			await rerender({ readOnly: true });
+		it('has no undo button when the change cannot be undone', () => {
+			const { getByTestId, queryByTestId } = renderBanner();
 
 			expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
 			expect(getByTestId('node-version-change-banner')).toHaveTextContent(GREEN_HEADLINE);
