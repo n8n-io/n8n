@@ -115,8 +115,13 @@ describe('TriggerEventKeyRepository concurrency', () => {
 					'parallel take-overs',
 				);
 
-				expect(results.filter((result) => result.kind === 'claimed')).toHaveLength(1);
-				expect(results.filter((result) => result.kind === 'duplicate')).toHaveLength(1);
+				expect(results).toHaveLength(2);
+				expect(results).toEqual(
+					expect.arrayContaining([
+						{ kind: 'claimed' },
+						{ kind: 'duplicate', outcome: 'in-progress' },
+					]),
+				);
 			},
 			TEST_TIMEOUT_MS,
 		);
@@ -161,18 +166,6 @@ describe('TriggerEventKeyRepository concurrency', () => {
 				await withTimeout(repository.claim(claimInput('insert-key'), {}), 'second');
 
 				expect(returned).toEqual([[{ key: 'insert-key' }], []]);
-			},
-			TEST_TIMEOUT_MS,
-		);
-
-		it(
-			'claims nothing when the key exists',
-			async () => {
-				await repository.claim(claimInput('existing-key'), {});
-
-				const result = await repository.claim(claimInput('existing-key'), {});
-
-				expect(result).toEqual({ kind: 'duplicate', outcome: 'in-progress' });
 			},
 			TEST_TIMEOUT_MS,
 		);
