@@ -145,5 +145,71 @@ describe('components', () => {
 				);
 			},
 		);
+
+		it('should highlight and select reordered options in visual order after filter-method runs', async () => {
+			const allOptions = [
+				{ value: 'lineNotifyOAuth2Api', label: 'Line Notify OAuth2 API' },
+				{ value: 'nocoDb', label: 'NocoDB' },
+				{ value: 'notionApi', label: 'Notion API' },
+			];
+
+			const host = defineComponent({
+				components: { N8nSelect, N8nOption },
+				setup() {
+					const selected = ref('');
+					const filtered = ref(allOptions);
+					const onFilter = (q: string) => {
+						const lower = q.trim().toLowerCase();
+						filtered.value = lower
+							? allOptions
+									.filter((o) => o.label.toLowerCase().includes(lower))
+									.toSorted(
+										(a, b) =>
+											(a.label.toLowerCase().startsWith(lower) ? 0 : 1) -
+											(b.label.toLowerCase().startsWith(lower) ? 0 : 1),
+									)
+							: allOptions;
+					};
+					return { selected, filtered, onFilter };
+				},
+				template: `
+					<N8nSelect
+						v-model="selected"
+						filterable
+						default-first-option
+						:teleported="false"
+						:filter-method="onFilter"
+					>
+						<N8nOption
+							v-for="o in filtered"
+							:key="o.value"
+							:value="o.value"
+							:label="o.label"
+						/>
+					</N8nSelect>
+					<div data-test-id="selected">{{ selected }}</div>
+				`,
+			});
+
+			const { container, getByTestId } = render(host);
+			const input = container.querySelector('input')!;
+			await userEvent.click(input);
+			await waitFor(() => expect(input).not.toHaveAttribute('readonly'));
+			await userEvent.keyboard('NO');
+			await waitFor(() => {
+				const items = Array.from(container.querySelectorAll('.el-select-dropdown__item')).map(
+					(el) => el.textContent?.trim(),
+				);
+				expect(items).toEqual(['NocoDB', 'Notion API', 'Line Notify OAuth2 API']);
+			});
+
+			expect(container.querySelector('.el-select-dropdown__item.hover')?.textContent?.trim()).toBe(
+				'NocoDB',
+			);
+
+			// ArrowDown must advance in the reordered visual order (NocoDB -> Notion API).
+			await userEvent.keyboard('{ArrowDown}{Enter}');
+			expect(getByTestId('selected').textContent).toBe('notionApi');
+		});
 	});
 });

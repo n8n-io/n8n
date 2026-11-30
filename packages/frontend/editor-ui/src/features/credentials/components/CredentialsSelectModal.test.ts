@@ -365,6 +365,86 @@ describe('CredentialsSelectModal — search', () => {
 
 		await search(wrapper, 'NO');
 
-		expect(names(wrapper).slice(0, 2)).toEqual(['nocoDb', 'notionApi']);
+		expect(names(wrapper)).toEqual([
+			'nocoDb',
+			'notionApi',
+			'lineNotifyOAuth2Api',
+			'serviceNowOAuth2Api',
+			'snowflake',
+		]);
+	});
+
+	it('keeps multi-word substring matches available below prefix matches', async () => {
+		const wrapper = await mountLoaded([
+			{ name: 'googleSheetsOAuth2Api', displayName: 'Google Sheets OAuth2 API', properties: [] },
+			{ name: 'sheetDbApi', displayName: 'SheetDB API', properties: [] },
+			{ name: 'smartsheetApi', displayName: 'Smartsheet API', properties: [] },
+		]);
+
+		await search(wrapper, 'Sheets');
+		expect(names(wrapper)).toEqual(['googleSheetsOAuth2Api']);
+
+		await search(wrapper, 'Sheet');
+		expect(names(wrapper)).toEqual(['sheetDbApi', 'googleSheetsOAuth2Api', 'smartsheetApi']);
+	});
+
+	it('ignores surrounding whitespace in the search query', async () => {
+		const wrapper = await mountLoaded(searchTypes);
+
+		await search(wrapper, '  no  ');
+		expect(names(wrapper)).toEqual([
+			'nocoDb',
+			'notionApi',
+			'lineNotifyOAuth2Api',
+			'serviceNowOAuth2Api',
+			'snowflake',
+		]);
+
+		await search(wrapper, '   ');
+		expect(names(wrapper)).toEqual([
+			'lineNotifyOAuth2Api',
+			'nocoDb',
+			'notionApi',
+			'serviceNowOAuth2Api',
+			'slackApi',
+			'snowflake',
+		]);
+	});
+
+	it('ranks prefix matches within each usability group so restricted types stay below usable ones', async () => {
+		const mixedTypes = [
+			...searchTypes,
+			{
+				name: 'mailjetNotifyApi',
+				displayName: 'Mailjet Notify',
+				properties: [],
+				supportedNodes: ['n8n-nodes-base.mailjet'],
+			},
+			{
+				name: 'nodeBlockedNotionApi',
+				displayName: 'Notion Blocked Nodes',
+				properties: [],
+				supportedNodes: ['n8n-nodes-base.mailjet'],
+			},
+		] satisfies ICredentialType[];
+
+		mockRestrictedCredentialTypes({ nocoDb: 'instance', serviceNowOAuth2Api: 'instance' });
+		mockRestrictedNodeTypes({ 'n8n-nodes-base.mailjet': 'instance' });
+		const wrapper = await mountLoaded(mixedTypes);
+
+		await search(wrapper, 'NO');
+
+		expect(names(wrapper)).toEqual([
+			// Usable: prefix first, then substring (A–Z)
+			'notionApi',
+			'lineNotifyOAuth2Api',
+			'snowflake',
+			// Blocked: prefix first, then substring (A–Z)
+			'nocoDb',
+			'serviceNowOAuth2Api',
+			// Nodes blocked: prefix first, then substring (A–Z)
+			'nodeBlockedNotionApi',
+			'mailjetNotifyApi',
+		]);
 	});
 });

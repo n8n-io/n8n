@@ -118,7 +118,6 @@ const optionRank = (option: CredentialTypeOption) =>
 /**
  * Usable types first, then the types a policy blocks, then the types whose nodes it blocks.
  * The sort is stable and the store sorts the types by name, so each group keeps that order.
- * It does not depend on the search, so typing only filters.
  */
 const credentialTypeOptions = computed(() =>
 	allSelectableCredentialTypes.value
@@ -127,12 +126,19 @@ const credentialTypeOptions = computed(() =>
 );
 
 const selectableCredentialTypes = computed(() => {
-	const q = searchQuery.value.toLowerCase();
+	const q = searchQuery.value.trim().toLowerCase();
 	if (!q) return credentialTypeOptions.value;
 
-	return credentialTypeOptions.value.filter(({ type }) =>
-		type.displayName.toLowerCase().includes(q),
-	);
+	return credentialTypeOptions.value
+		.filter(({ type }) => type.displayName.toLowerCase().includes(q))
+		.toSorted((a, b) => {
+			const rankDiff = optionRank(a) - optionRank(b);
+			if (rankDiff !== 0) return rankDiff;
+
+			const aIsPrefix = a.type.displayName.toLowerCase().startsWith(q) ? 0 : 1;
+			const bIsPrefix = b.type.displayName.toLowerCase().startsWith(q) ? 0 : 1;
+			return aIsPrefix - bIsPrefix;
+		});
 });
 
 function filterCredentials(query: string) {

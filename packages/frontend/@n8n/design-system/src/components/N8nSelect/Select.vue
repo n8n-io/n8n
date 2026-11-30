@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ElSelect } from 'element-plus';
 import type { ComponentPublicInstance, PropType, Ref } from 'vue';
-import { computed, inject, onMounted, onUpdated, ref, useAttrs } from 'vue';
+import { computed, inject, nextTick, onMounted, onUpdated, ref, useAttrs } from 'vue';
 
 import type { InnerSelectRef, N8nSelectExposed } from './Select.types';
 import type { SelectSize } from '../../types';
@@ -102,6 +102,61 @@ const syncControlAriaAttributes = () => {
 	}
 };
 
+const getOptionElement = (option: unknown): Node | null => {
+	if (typeof option === 'object' && option !== null && '$el' in option) {
+		return option.$el instanceof Node ? option.$el : null;
+	}
+	return null;
+};
+
+/**
+ * Element Plus tracks options in a Map keyed by mount order because N8nOption
+ * wraps ElOption instead of passing ElOption VNodes directly. Sync the Map to
+ * the DOM order after filtering so default-first-option and arrow-key
+ * navigation match the rendered list.
+ */
+const syncOptionOrder = () => {
+	const options = innerSelect.value?.options;
+	if (!(options instanceof Map) || options.size <= 1) return;
+
+	const entries = Array.from(options.entries());
+	let inOrder = true;
+	for (let i = 1; i < entries.length; i++) {
+		const prevEl = getOptionElement(entries[i - 1]?.[1]);
+		const currEl = getOptionElement(entries[i]?.[1]);
+		if (
+			prevEl &&
+			currEl &&
+			!(prevEl.compareDocumentPosition(currEl) & Node.DOCUMENT_POSITION_FOLLOWING)
+		) {
+			inOrder = false;
+			break;
+		}
+	}
+	if (inOrder) return;
+
+	entries.sort(([, a], [, b]) => {
+		const aEl = getOptionElement(a);
+		const bEl = getOptionElement(b);
+		if (!aEl || !bEl || aEl === bEl) return 0;
+		return aEl.compareDocumentPosition(bEl) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+	});
+
+	options.clear();
+	for (const [key, option] of entries) {
+		options.set(key, option);
+	}
+};
+
+const wrappedFilterMethod = computed(() => {
+	const filterMethod = props.filterMethod;
+	if (typeof filterMethod !== 'function') return undefined;
+	return (query: string) => {
+		filterMethod(query);
+		void nextTick(syncOptionOrder);
+	};
+});
+
 onMounted(syncControlAriaAttributes);
 onUpdated(syncControlAriaAttributes);
 
@@ -196,6 +251,7 @@ defineExpose<N8nSelectExposed>({
 		<ElSelect
 			v-bind="{ ...$props, ...listeners }"
 			:ref="setInnerSelect"
+			:filter-method="wrappedFilterMethod"
 			:multiple-limit="props.multipleLimit"
 			:model-value="props.modelValue ?? undefined"
 			:size="computedSize"
