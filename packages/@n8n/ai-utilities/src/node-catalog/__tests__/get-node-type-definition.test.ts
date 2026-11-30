@@ -18,6 +18,15 @@ describe('getNodeTypeDefinition — split-node discriminator handling', () => {
 		mkdirSync(msgDir, { recursive: true });
 		writeFileSync(join(msgDir, 'operation_post.ts'), '// slack post def');
 		writeFileSync(join(msgDir, 'operation_update.ts'), '// slack update def');
+
+		const jwtDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'jwt', 'v1');
+		mkdirSync(jwtDir, { recursive: true });
+		writeFileSync(join(jwtDir, 'operation_sign.ts'), '// jwt sign def');
+		writeFileSync(join(jwtDir, 'operation_decode.ts'), '// jwt decode def');
+
+		const totpDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'totp', 'v1');
+		mkdirSync(totpDir, { recursive: true });
+		writeFileSync(join(totpDir, 'operation_generate_secret.ts'), '// totp def');
 	});
 
 	afterAll(() => {
@@ -48,6 +57,37 @@ describe('getNodeTypeDefinition — split-node discriminator handling', () => {
 		});
 
 		expect(result.error).toContain("Invalid mode 'nope'");
+	});
+
+	it('returns the operation definition of a node without resources', () => {
+		const result = getNodeTypeDefinition('n8n-nodes-base.jwt', undefined, [defsDir], {
+			operation: 'sign',
+		});
+
+		expect(result.error).toBeUndefined();
+		expect(result.content).toBe('// jwt sign def');
+	});
+
+	it('lists the operations when the operation of a node without resources is omitted', () => {
+		const result = getNodeTypeDefinition('n8n-nodes-base.jwt', undefined, [defsDir]);
+
+		expect(result.error).toContain('requires operation discriminator');
+		expect(result.error).toContain('decode, sign');
+	});
+
+	it('errors for an invalid operation of a node without resources', () => {
+		const result = getNodeTypeDefinition('n8n-nodes-base.jwt', undefined, [defsDir], {
+			operation: 'nope',
+		});
+
+		expect(result.error).toContain("Invalid operation 'nope'");
+	});
+
+	it('returns the only operation of a node without resources when the operation is omitted', () => {
+		const result = getNodeTypeDefinition('n8n-nodes-base.totp', undefined, [defsDir]);
+
+		expect(result.error).toBeUndefined();
+		expect(result.content).toBe('// totp def');
 	});
 
 	it('includes the resource→operations index when resource/operation are omitted', () => {

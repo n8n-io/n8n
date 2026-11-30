@@ -15,6 +15,7 @@ import {
 } from '@n8n/ai-utilities/node-catalog';
 import { safeJoinPath } from '@n8n/backend-common';
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import type { Dirent } from 'node:fs';
 
 function getNodesPaths(nodeDefinitionDirs: string[]): string[] {
 	return nodeDefinitionDirs.map((dir) => safeJoinPath(dir, 'nodes'));
@@ -200,21 +201,71 @@ function resolveModeFile(
 			error: `Node '${nodeId}' requires mode discriminator. Available modes: ${modes.join(', ')}.`,
 		};
 	}
-	if (!isValidPathComponent(discriminators.mode)) {
-		return { error: 'Invalid mode value' };
-	}
-
-	const filePath = safeJoinPath(
+	return resolveFlatDiscriminatorFile(
+		nodeId,
 		nodeDir,
 		targetVersion,
-		`mode_${toSnakeCase(discriminators.mode)}.ts`,
+		'mode',
+		discriminators.mode,
+		modes,
 	);
+}
+
+/**
+ * Resolve the operation file of a node without resources (`v<N>/operation_<name>.ts`).
+ * A node with one operation needs no operation value.
+ */
+function resolveOperationOnlyFile(
+	nodeId: string,
+	nodeDir: string,
+	targetVersion: string,
+	operations: string[],
+	discriminators?: { operation?: string },
+): PathResolutionResult {
+	const operation =
+		discriminators?.operation ?? (operations.length === 1 ? operations[0] : undefined);
+	if (!operation) {
+		return {
+			error: `Node '${nodeId}' requires operation discriminator. Available operations: ${operations.join(', ')}.`,
+		};
+	}
+	return resolveFlatDiscriminatorFile(
+		nodeId,
+		nodeDir,
+		targetVersion,
+		'operation',
+		operation,
+		operations,
+	);
+}
+
+/** Resolve `v<N>/<kind>_<value>.ts` for a discriminator that has its files in the version directory. */
+function resolveFlatDiscriminatorFile(
+	nodeId: string,
+	nodeDir: string,
+	targetVersion: string,
+	kind: 'mode' | 'operation',
+	value: string,
+	available: string[],
+): PathResolutionResult {
+	if (!isValidPathComponent(value)) {
+		return { error: `Invalid ${kind} value` };
+	}
+
+	const filePath = safeJoinPath(nodeDir, targetVersion, `${kind}_${toSnakeCase(value)}.ts`);
 	if (!existsSync(filePath)) {
 		return {
-			error: `Invalid mode '${discriminators.mode}' for node '${nodeId}'. Available: ${modes.join(', ')}`,
+			error: `Invalid ${kind} '${value}' for node '${nodeId}'. Available: ${available.join(', ')}`,
 		};
 	}
 	return { filePath };
+}
+
+/** The values of the `<prefix><value>.ts` files, for example `raw` for `mode_raw.ts`. */
+function flatDiscriminatorValues(entries: Dirent[], prefix: string): string[] {
+	return entries
+		.filter((e) => e.isFile() && e.name.startsWith(prefix) && e.name.endsWith('.ts'))
+		.map((e) => e.name.slice(prefix.length, -'.ts'.length));
 }
 
 function resolveFilePath(
@@ -251,9 +302,8 @@ function resolveFilePath(
 		const resources = entries
 			.filter((e) => e.isDirectory() && e.name.startsWith('resource_'))
 			.map((e) => e.name.replace('resource_', ''));
-		const modes = entries
-			.filter((e) => e.isFile() && e.name.startsWith('mode_') && e.name.endsWith('.ts'))
-			.map((e) => e.name.replace('mode_', '').replace('.ts', ''));
+		const modes = flatDiscriminatorValues(entries, 'mode_');
+		const operations = flatDiscriminatorValues(entries, 'operation_').sort();
 
 		if (resources.length > 0) {
 			return resolveResourceOperationFile(
@@ -266,6 +316,9 @@ function resolveFilePath(
 		}
 		if (modes.length > 0) {
 			return resolveModeFile(nodeId, nodeDir, targetVersion, modes, discriminators);
+		}
+		if (operations.length > 0) {
+			return resolveOperationOnlyFile(nodeId, nodeDir, targetVersion, operations, discriminators);
 		}
 
 		return { error: `Node '${nodeId}' has split structure but no recognized discriminators` };

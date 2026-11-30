@@ -122,14 +122,25 @@ function isSplitVersionStructure(nodeDir: string, versionStr: string): boolean {
 	return existsSync(versionDir) && statSync(versionDir).isDirectory();
 }
 
+/** Discriminator values found in the files of a split version directory. */
+interface AvailableDiscriminators {
+	resources?: string[];
+	modes?: string[];
+	/** Operations of a node without resources (`operation_<name>.ts` in the version directory) */
+	operations?: string[];
+}
+
+/** `mode_raw.ts` → `raw` for the prefix `mode_`; undefined for other files. */
+function flatDiscriminatorValue(fileName: string, prefix: string): string | undefined {
+	if (!fileName.startsWith(prefix) || !fileName.endsWith('.ts')) return undefined;
+	return fileName.slice(prefix.length, -'.ts'.length);
+}
+
 /**
  * Get available discriminators for a split version
- * Returns { resources, modes } based on directory structure
+ * Returns { resources, modes, operations } based on directory structure
  */
-function getAvailableDiscriminators(
-	nodeDir: string,
-	versionStr: string,
-): { resources?: string[]; modes?: string[] } {
+function getAvailableDiscriminators(nodeDir: string, versionStr: string): AvailableDiscriminators {
 	const versionDir = join(nodeDir, versionStr);
 	if (!existsSync(versionDir)) {
 		return {};
@@ -137,20 +148,21 @@ function getAvailableDiscriminators(
 
 	try {
 		const entries = readdirSync(versionDir, { withFileTypes: true });
-		const resources: string[] = [];
-		const modes: string[] = [];
-
-		for (const entry of entries) {
-			if (entry.isDirectory() && entry.name.startsWith('resource_')) {
-				resources.push(entry.name.replace('resource_', ''));
-			} else if (entry.isFile() && entry.name.startsWith('mode_') && entry.name.endsWith('.ts')) {
-				modes.push(entry.name.replace('mode_', '').replace('.ts', ''));
-			}
-		}
+		const resources = entries
+			.filter((entry) => entry.isDirectory() && entry.name.startsWith('resource_'))
+			.map((entry) => entry.name.replace('resource_', ''));
+		const files = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
+		const valuesFor = (prefix: string) =>
+			files
+				.map((name) => flatDiscriminatorValue(name, prefix))
+				.filter((value): value is string => value !== undefined);
+		const modes = valuesFor('mode_');
+		const operations = valuesFor('operation_');
 
 		return {
 			resources: resources.length > 0 ? resources : undefined,
 			modes: modes.length > 0 ? modes : undefined,
+			operations: operations.length > 0 ? operations.sort() : undefined,
 		};
 	} catch {
 		return {};
@@ -261,7 +273,7 @@ interface PathResolutionResult {
 	filePath?: string;
 	error?: string;
 	requiresDiscriminators?: boolean;
-	availableDiscriminators?: { resources?: string[]; modes?: string[] };
+	availableDiscriminators?: AvailableDiscriminators;
 	/** All mode variants, returned when a mode-split node is requested without a mode. */
 	modeVariants?: Array<{ mode: string; filePath: string }>;
 }
@@ -273,7 +285,7 @@ function resolveResourceOperationPath(
 	nodeDir: string,
 	targetVersion: string,
 	nodeId: string,
-	available: { resources?: string[]; modes?: string[] },
+	available: AvailableDiscriminators,
 	discriminators?: { resource?: string; operation?: string },
 ): PathResolutionResult {
 	if (!discriminators?.resource || !discriminators?.operation) {
@@ -354,7 +366,7 @@ function resolveModePath(
 	nodeDir: string,
 	targetVersion: string,
 	nodeId: string,
-	available: { resources?: string[]; modes?: string[] },
+	available: AvailableDiscriminators,
 	mode?: string,
 ): PathResolutionResult {
 	if (!mode) {
@@ -378,16 +390,63 @@ function resolveModePath(
 		};
 	}
 
-	// Security: Validate mode value to prevent path traversal
-	if (!isValidPathComponent(mode)) {
+	return resolveFlatDiscriminatorFile(
+		nodeDir,
+		targetVersion,
+		nodeId,
+		'mode',
+		mode,
+		available.modes,
+	);
+}
+
+/**
+ * Resolve the operation file of a node without resources (`v<N>/operation_<name>.ts`).
+ * A node with one operation needs no operation value.
+ */
+function resolveOperationOnlyPath(
+	nodeDir: string,
+	targetVersion: string,
+	nodeId: string,
+	available: AvailableDiscriminators,
+	operation?: string,
+): PathResolutionResult {
+	const operations = available.operations ?? [];
+	const value = operation ?? (operations.length === 1 ? operations[0] : undefined);
+	if (!value) {
 		return {
-			error: `Error: Invalid mode value '${mode}' - contains invalid characters`,
+			error: `Error: Node '${nodeId}' requires operation discriminator. Available operations: ${operations.join(', ')}.`,
+			requiresDiscriminators: true,
+			availableDiscriminators: available,
+		};
+	}
+	return resolveFlatDiscriminatorFile(
+		nodeDir,
+		targetVersion,
+		nodeId,
+		'operation',
+		value,
+		operations,
+	);
+}
+
+/** Resolve `v<N>/<kind>_<value>.ts` for a discriminator that has its files in the version directory. */
+function resolveFlatDiscriminatorFile(
+	nodeDir: string,
+	targetVersion: string,
+	nodeId: string,
+	kind: 'mode' | 'operation',
+	value: string,
+	available: string[] | undefined,
+): PathResolutionResult {
+	// Security: Validate the value to prevent path traversal
+	if (!isValidPathComponent(value)) {
+		return {
+			error: `Error: Invalid ${kind} value '${value}' - contains invalid characters`,
 		};
 	}
 
-	// Validate mode
-	const modeFile = `mode_${toSnakeCase(mode)}.ts`;
-	const filePath = join(nodeDir, targetVersion, modeFile);
+	const filePath = join(nodeDir, targetVersion, `${kind}_${toSnakeCase(value)}.ts`);
 
 	// Security: Final path validation - ensure we're still within nodeDir
 	if (!validatePathWithinBase(filePath, nodeDir)) {
@@ -398,7 +457,7 @@ function resolveModePath(
 
 	if (!existsSync(filePath)) {
 		return {
-			error: `Error: Invalid mode '${mode}' for node '${nodeId}'. Available: ${available.modes?.join(', ')}`,
+			error: `Error: Invalid ${kind} '${value}' for node '${nodeId}'. Available: ${available?.join(', ')}`,
 		};
 	}
 
@@ -493,6 +552,17 @@ function getNodeFilePath(
 		// Handle mode pattern
 		if (available.modes && available.modes.length > 0) {
 			return resolveModePath(nodeDir, targetVersion, nodeId, available, discriminators?.mode);
+		}
+
+		// Handle operation pattern of nodes without resources
+		if (available.operations && available.operations.length > 0) {
+			return resolveOperationOnlyPath(
+				nodeDir,
+				targetVersion,
+				nodeId,
+				available,
+				discriminators?.operation,
+			);
 		}
 
 		// Split structure exists but no recognized discriminator directories

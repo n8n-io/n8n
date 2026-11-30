@@ -77,6 +77,57 @@ describe('resolveNodeTypeDefinition — resource/operation split', () => {
 	});
 });
 
+describe('resolveNodeTypeDefinition — operation split without resources', () => {
+	let defsDir: string;
+
+	beforeAll(() => {
+		defsDir = mkdtempSync(join(tmpdir(), 'node-defs-op-'));
+		const jwtDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'jwt', 'v1');
+		mkdirSync(jwtDir, { recursive: true });
+		writeFileSync(join(jwtDir, 'operation_sign.ts'), '// jwt sign def');
+		writeFileSync(join(jwtDir, 'operation_decode.ts'), '// jwt decode def');
+
+		const totpDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'totp', 'v1');
+		mkdirSync(totpDir, { recursive: true });
+		writeFileSync(join(totpDir, 'operation_generate_secret.ts'), '// totp def');
+	});
+
+	afterAll(() => {
+		rmSync(defsDir, { recursive: true, force: true });
+	});
+
+	it('returns the definition when the operation is given', () => {
+		const result = resolveNodeTypeDefinition('n8n-nodes-base.jwt', [defsDir], {
+			operation: 'sign',
+		});
+
+		expect(result.error).toBeUndefined();
+		expect(result.content).toBe('// jwt sign def');
+	});
+
+	it('lists the operations when the operation is omitted', () => {
+		const result = resolveNodeTypeDefinition('n8n-nodes-base.jwt', [defsDir]);
+
+		expect(result.error).toContain('requires operation discriminator');
+		expect(result.error).toContain('decode, sign');
+	});
+
+	it('errors for an invalid operation', () => {
+		const result = resolveNodeTypeDefinition('n8n-nodes-base.jwt', [defsDir], {
+			operation: 'nope',
+		});
+
+		expect(result.error).toContain("Invalid operation 'nope'");
+	});
+
+	it('returns the only operation when the operation is omitted', () => {
+		const result = resolveNodeTypeDefinition('n8n-nodes-base.totp', [defsDir]);
+
+		expect(result.error).toBeUndefined();
+		expect(result.content).toBe('// totp def');
+	});
+});
+
 describe('resolveNodeTypeDefinition — latest version resolution', () => {
 	let defsDir: string;
 
