@@ -105,8 +105,10 @@ describe('KnowledgeRetrievalService', () => {
 		it('destroys the sandbox of a scope whose only collection is empty, although it keeps the tools', async () => {
 			collectionSourceService.hasSearchableCollection.mockResolvedValue(true);
 
+			await expect(service.hasFiles(scope)).resolves.toBe(true);
 			await service.destroySandboxWithoutFiles(scope);
 
+			expect(collectionSourceService.hasSearchableCollectionFile).toHaveBeenCalledWith(scope);
 			expect(sandboxProviderProxy.destroy).toHaveBeenCalledExactlyOnceWith(scope);
 		});
 

@@ -52,8 +52,9 @@ export interface KnowledgeSandboxProvider {
 
 	/**
 	 * After a change in this module, such as a collection delete: each agent drops its
-	 * cached runtime on every main before the call resolves, and loses its sandbox when
-	 * it has no file left to mirror, in the background. Best effort; never throws.
+	 * cached runtime, on this main before the call resolves and on the other mains
+	 * through a broadcast that is not awaited, and loses its sandbox when it has no
+	 * file left to mirror, in the background. Best effort; never throws.
 	 */
 	refreshAgents(agentIds: string[]): Promise<void>;
 }
