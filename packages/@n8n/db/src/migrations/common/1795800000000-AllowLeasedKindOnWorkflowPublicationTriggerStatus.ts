@@ -17,6 +17,7 @@ export class AllowLeasedKindOnWorkflowPublicationTriggerStatus1795800000000
 
 	async down(context: MigrationContext) {
 		const { escape, runQuery } = context;
+		// The narrower check rejects leased rows.
 		await runQuery(
 			`DELETE FROM ${escape.tableName(tableName)} WHERE ${escape.columnName(columnName)} = 'leased'`,
 		);

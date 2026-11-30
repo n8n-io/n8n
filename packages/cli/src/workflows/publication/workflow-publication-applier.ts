@@ -621,6 +621,7 @@ export class WorkflowPublicationApplier {
 			// The refusal did not change registrations. Keep the stored state if its check fails.
 			return { ...result, triggerState: undefined };
 		}
+		// A workflow with only leased triggers has no leader registrations to compare, so it still reports its rows.
 		if (
 			missingTriggers.length === leaderOwned.length &&
 			(leaderOwned.length > 0 || leased.length === 0)
@@ -792,10 +793,12 @@ export class WorkflowPublicationApplier {
 
 		// Check whether this is a partial or full failure: If at least one trigger
 		// has been activated successfully, it's partial.
+		// Leased rows are written as activated without a leader registration, so they do not count as running.
 		const hasRunningTrigger = triggerStatuses.some(
 			(s) => s.status === 'activated' && s.triggerKind !== 'leased',
 		);
 		if (!hasRunningTrigger) {
+			// With no running trigger, the leased triggers fail with the same error.
 			const failedNodeIds = new Set(outcome.failures.map((failure) => failure.nodeId));
 			const leasedFailures = desiredTriggerNodes
 				.filter((node) => !failedNodeIds.has(node.id))
