@@ -15,7 +15,9 @@ export function appCookieOptions(baseUrl: URL): CookieOptions {
 }
 
 export function embeddedAppCookieOptions(baseUrl: URL): CookieOptions {
-	if (baseUrl.protocol !== 'https:') return appCookieOptions(baseUrl);
+	// Browsers treat localhost as secure, so an embedded preview also works in local development.
+	const isLocalhost = baseUrl.hostname === 'localhost' || baseUrl.hostname.endsWith('.localhost');
+	if (baseUrl.protocol !== 'https:' && !isLocalhost) return appCookieOptions(baseUrl);
 	return { httpOnly: true, secure: true, sameSite: 'none', partitioned: true, path: '/' };
 }
 

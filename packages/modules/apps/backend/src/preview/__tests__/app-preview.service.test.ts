@@ -287,8 +287,23 @@ describe('AppPreviewService', () => {
 			expect(res.redirect).toHaveBeenCalledWith('/');
 		});
 
-		it('uses a same-site cookie on a plain HTTP apps domain', async () => {
+		it('uses a cookie that works in a frame on a localhost apps domain', async () => {
 			const { service, res } = setup('http://apps.localhost:5678');
+
+			await service.complete(previewRequest(), res, appId);
+
+			expect(res.cookie).toHaveBeenCalledWith('n8n-app-session', 'preview-token', {
+				httpOnly: true,
+				secure: true,
+				sameSite: 'none',
+				partitioned: true,
+				path: '/',
+				maxAge: 3_600_000,
+			});
+		});
+
+		it('uses a same-site cookie on a plain HTTP apps domain', async () => {
+			const { service, res } = setup('http://apps.example.com');
 
 			await service.complete(previewRequest(), res, appId);
 
