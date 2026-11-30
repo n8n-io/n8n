@@ -35,7 +35,6 @@ describe('CLI event map', () => {
 			WorkflowPublicationMetricsEventMap &
 			PollTriggerMetricsEventMap &
 			TriggerEventKeyMetricsEventMap &
-			TriggerEventKeyMetricsEventMap &
 			SystemTaskMetricsEventMap &
 			ExecutionLedgerMetricsEventMap &
 			ExecutionLimitsMetricsEventMap &

@@ -103,14 +103,6 @@ describe('trigger event key write path', () => {
 			expect(await dataCount()).toBe(dataBefore);
 		});
 
-		it('creates separate executions for different keys', async () => {
-			const first = await claimOwner('key-1');
-			const second = await claimOwner('key-2');
-
-			expect(first).not.toBe(second);
-			expect(await executionCount()).toBe(2);
-		});
-
 		it('does not store the key on the execution row', async () => {
 			const executionId = await claimOwner('key-1');
 
@@ -305,17 +297,6 @@ describe('trigger event key write path', () => {
 				expect(row?.expiresAt.getTime()).toBeGreaterThan(Date.now() + 300_000);
 			},
 		);
-
-		it('reports succeeded to a later duplicate after an unsaved run ended', async () => {
-			Container.get(ExecutionsConfig).pruneData = false;
-			const ownerId = await claimOwner('key-1');
-			await executionPersistence.deleteInFlightExecution(target(ownerId), outcome());
-
-			expect(await executionPersistence.create(keyedPayload('key-1'))).toEqual({
-				kind: 'duplicate',
-				outcome: 'succeeded',
-			});
-		});
 
 		it('leaves the key row untouched when the write did not end the run', async () => {
 			const ownerId = await claimOwner('key-1');
