@@ -16,6 +16,7 @@ import type { SessionClock } from '../lease-session-manager';
 describe('LeaseClaimer', () => {
 	const POLL_MS = 2000;
 	const BATCH = 2;
+	const FIRST_CLAIM_WAIT_MS = 5000;
 	const txCtx = { trx: 'transaction' } as unknown as OperationContext;
 
 	let leases: ReturnType<typeof mock<LeaseRepository>>;
@@ -27,7 +28,7 @@ describe('LeaseClaimer', () => {
 	let hold: ReturnType<typeof vi.fn<(lease: Lease<LeaseTransaction>) => Promise<void>>>;
 	let claimer: LeaseClaimer;
 
-	const clock: SessionClock = { monotonicMs: () => 0, wallMs: () => 1_800_000_000_000 };
+	const clock: SessionClock = { monotonicMs: () => Date.now(), wallMs: () => 1_800_000_000_000 };
 
 	const untilAborted = async (lease: Lease<LeaseTransaction>) =>
 		await new Promise<void>((resolve) =>
@@ -63,7 +64,7 @@ describe('LeaseClaimer', () => {
 			logger,
 		});
 
-	const startAndPoll = async (id = 'session-1', ms = POLL_MS * 1.2) => {
+	const startAndPoll = async (id = 'session-1', ms = FIRST_CLAIM_WAIT_MS + POLL_MS * 1.2) => {
 		session.currentSessionId = id;
 		claimer.onSessionStarted(id);
 		await vi.advanceTimersByTimeAsync(ms);
@@ -145,7 +146,7 @@ describe('LeaseClaimer', () => {
 		it('logs a warning and polls again when a round throws', async () => {
 			leases.existsClaimable.mockRejectedValueOnce(new Error('database unavailable'));
 
-			await startAndPoll('session-1', POLL_MS * 2.5);
+			await startAndPoll('session-1', FIRST_CLAIM_WAIT_MS + POLL_MS * 2.5);
 
 			expect(logger.warn).toHaveBeenCalled();
 			expect(leases.existsClaimable.mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -160,6 +161,7 @@ describe('LeaseClaimer', () => {
 				vi.spyOn(Math, 'random').mockReturnValue(random);
 				session.currentSessionId = 'session-1';
 				claimer.onSessionStarted('session-1');
+				vi.setSystemTime(Date.now() + FIRST_CLAIM_WAIT_MS);
 
 				await vi.advanceTimersByTimeAsync(delayMs - 1);
 				expect(leases.existsClaimable).not.toHaveBeenCalled();
@@ -267,7 +269,7 @@ describe('LeaseClaimer', () => {
 			leases.lockClaimable.mockResolvedValueOnce([row('a'), row('b')]);
 			leases.lockClaimable.mockResolvedValueOnce([row('c')]);
 
-			await startAndPoll('session-1', POLL_MS);
+			await startAndPoll('session-1', FIRST_CLAIM_WAIT_MS + POLL_MS);
 
 			expect(leases.lockClaimable).toHaveBeenCalledTimes(2);
 			expect(heldLeases().map((lease) => lease.key)).toEqual(['a', 'b', 'c']);
@@ -280,7 +282,7 @@ describe('LeaseClaimer', () => {
 			leases.lockClaimable.mockResolvedValueOnce([row('a')]);
 			leases.lockClaimable.mockResolvedValueOnce([row('b')]);
 
-			await startAndPoll('session-1', POLL_MS);
+			await startAndPoll('session-1', FIRST_CLAIM_WAIT_MS + POLL_MS);
 
 			expect(leases.lockClaimable).toHaveBeenCalledTimes(1);
 			expect(heldLeases().map((lease) => lease.key)).toEqual(['a']);
@@ -444,7 +446,7 @@ describe('LeaseClaimer', () => {
 			hold.mockImplementationOnce(
 				async () => await new Promise<void>((resolve) => (finishFirst = resolve)),
 			);
-			await startAndPoll('session-1', POLL_MS * 2.5);
+			await startAndPoll('session-1', FIRST_CLAIM_WAIT_MS + POLL_MS * 1.5);
 			expect(heldLeases().length).toBeGreaterThanOrEqual(2);
 			const newer = heldLeases().at(-1)!;
 			leases.existsClaimable.mockResolvedValue(false);
