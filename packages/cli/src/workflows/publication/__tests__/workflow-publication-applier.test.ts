@@ -342,6 +342,48 @@ describe('WorkflowPublicationApplier', () => {
 
 			expect(workflowTriggerActivator.updateTriggerCount).not.toHaveBeenCalled();
 		});
+
+		test('refreshes the trigger count when one leased node replaces another', async () => {
+			leaseNodes('L1', 'L2');
+			setTriggerSets([triggerNode('L1')], [triggerNode('L2')]);
+
+			await applier.apply(makeRecord(), abort);
+
+			expect(workflowTriggerActivator.updateTriggerCount).toHaveBeenCalledTimes(1);
+		});
+
+		test('leaves leased nodes out of a transfer replace-all', async () => {
+			leaseNodes('L');
+			setTriggerSets([triggerNode('L'), triggerNode('B')], [triggerNode('L'), triggerNode('A')]);
+
+			await applier.apply(makeRecord({ reason: 'transfer' }), abort);
+
+			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'wf-1' }),
+				newVersion,
+				new Set(['A']),
+				'update',
+				abort,
+				new Set(),
+			);
+			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'wf-1' }),
+				oldVersion,
+				new Set(['B']),
+				abort,
+			);
+		});
+
+		test('does not tear down anything on unpublish when every old node is leased', async () => {
+			leaseNodes('L');
+			workflowRepository.findOneBy.mockResolvedValue(makeWorkflow({ activeVersionId: null }));
+			workflowTriggerActivator.getEnabledTriggerNodes.mockReturnValue([triggerNode('L')]);
+
+			await applier.apply(makeRecord(), abort);
+
+			expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
+			expect(workflowTriggerActivator.deregisterUnresolvableNodes).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('unpublish (activeVersionId is null)', () => {
