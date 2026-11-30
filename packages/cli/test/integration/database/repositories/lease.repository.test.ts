@@ -613,6 +613,19 @@ describe('LeaseRepository', () => {
 			expect(await findRow('a')).toEqual(before);
 			expect(await findRow('b')).toMatchObject({ dataHash: 'new-hash-b', fencingToken: 0 });
 		});
+
+		it('inserts all of 250 rows', async () => {
+			const keys = Array.from({ length: 250 }, (_, index) => `key-${index}`);
+
+			await repository.insertNew(
+				kind,
+				keys.map((key) => desired(key)),
+				{},
+			);
+
+			const rows = await leases().findBy({ leaseKind: kind });
+			expect(rows.map((row) => row.key).sort()).toEqual([...keys].sort());
+		});
 	});
 
 	describe('replaceData', () => {
