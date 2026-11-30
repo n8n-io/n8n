@@ -25,7 +25,7 @@ export class LeasesConfig {
 	marginSeconds: number = 5;
 
 	/**
-	 * How often an instance looks for unclaimed leases to take, in milliseconds, as a whole number from 1 to 1000000000. The actual wait varies by 20% in either direction, so instances don't poll at the same time. The poll interval must not exceed the renewal interval. n8n checks this rule when you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`) and doesn't start if the values break it.
+	 * How often an instance looks for unclaimed leases to take, in milliseconds, as a whole number from 1 to 1000000000. The actual wait varies by 20% in either direction, so instances don't poll at the same time. If you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`), n8n doesn't start when this interval is longer than the renewal interval.
 	 */
 	@Env('N8N_LEASES_CLAIM_POLL_MS', positiveIntSchema.max(1_000_000_000))
 	claimPollMs: number = 2000;
@@ -37,7 +37,7 @@ export class LeasesConfig {
 	claimBatch: number = 25;
 
 	/**
-	 * How long an instance waits before it retries a lease that failed to start, in seconds, as a whole number from 1 to 2147483. The wait doubles after each later failure, up to the maximum. The base wait must not exceed the maximum. n8n checks this rule when you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`) and doesn't start if the values break it.
+	 * How long an instance waits before it retries a lease that failed to start, in seconds, as a whole number from 1 to 2147483. The wait doubles after each later failure, up to `N8N_LEASES_BACKOFF_MAX_SECONDS`. If you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`), n8n doesn't start when this value is greater than `N8N_LEASES_BACKOFF_MAX_SECONDS`.
 	 */
 	@Env('N8N_LEASES_BACKOFF_BASE_SECONDS', leaseSecondsSchema)
 	backoffBaseSeconds: number = 5;
