@@ -1,0 +1,24 @@
+packages/cli/test/integration/chat-trigger-test-webhook-auth.api.test.ts
+  s_b290bd733bc096::t_0fafce403fa779 28
+  s_b290bd733bc096::t_82e6c40ab6d983 237,247-250,252-253
+packages/@n8n/nodes-langchain/nodes/trigger/ChatTrigger/GenericFunctions.ts
+  s_b290bd733bc096::t_c98d5e8e34ce42 101-102
+packages/@n8n/nodes-langchain/nodes/trigger/ChatTrigger/__test__/GenericFunctions.test.ts
+  s_b290bd733bc096::t_d0f6f3996cd4c0 323-334,336-340,348
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "55d0829d63fe9e5d1d2e0665e58ca9a59be8a5fb",
+  "prompts": {},
+  "sessions": {
+    "s_b290bd733bc096": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d9afadac-a2d8-46bc-8630-360e56d54ce0",
+        "model": "unknown"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
