@@ -460,6 +460,16 @@ export class StepReadyHandler {
 			return executor;
 		}
 
+		if (node.type === 'agent') {
+			const executor = this.dependencies.agentStepExecutor;
+			if (!executor) {
+				throw new UnimplementedError(
+					`step ${step.id}: no executor configured for agent steps; the host must supply one in integrated mode`,
+				);
+			}
+			return executor;
+		}
+
 		throw new UnimplementedError(`step ${step.id}: no executor for step type ${node.type}`);
 	}
 }

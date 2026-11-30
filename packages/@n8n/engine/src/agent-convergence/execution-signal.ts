@@ -55,25 +55,35 @@ export interface ExecutionSignalInbox {
 	enqueue(input: EnqueueSignalInput): ExecutionSignal;
 	drainPending(executionId: string, stepId: string, consumedAt: string): readonly ExecutionSignal[];
 	peekPending(executionId: string, stepId: string): readonly ExecutionSignal[];
+	ackSignals?(
+		executionId: string,
+		stepId: string,
+		signalIds: readonly string[],
+		consumedAt: string,
+	): void;
 }
 
 /**
  * Pure, deterministic in-memory signal inbox that enforces per-step monotonic
- * `signalSeq` ordering and idempotent deduplication by `idempotencyKey`,
- * resolving concurrent approval + prompt races cleanly.
+ * `signalSeq` ordering, collision-free keys, two-phase `peekPending` + `ackSignals`,
+ * and idempotent deduplication by `idempotencyKey`.
  */
 export class InMemoryExecutionSignalInbox implements ExecutionSignalInbox {
 	private readonly queues = new Map<string, ExecutionSignal[]>();
 	private readonly byIdempotency = new Map<string, ExecutionSignal>();
 
 	private key(executionId: string, stepId: string): string {
-		return `${executionId}:${stepId}`;
+		return JSON.stringify([executionId, stepId]);
+	}
+
+	private dedupKey(executionId: string, stepId: string, idempotencyKey: string): string {
+		return JSON.stringify([executionId, stepId, idempotencyKey]);
 	}
 
 	enqueue(input: EnqueueSignalInput): ExecutionSignal {
 		const k = this.key(input.executionId, input.stepId);
-		const dedupKey = `${k}:${input.idempotencyKey}`;
-		const existing = this.byIdempotency.get(dedupKey);
+		const dk = this.dedupKey(input.executionId, input.stepId, input.idempotencyKey);
+		const existing = this.byIdempotency.get(dk);
 		if (existing) {
 			return existing;
 		}
@@ -85,13 +95,32 @@ export class InMemoryExecutionSignalInbox implements ExecutionSignalInbox {
 		});
 		queue.push(signal);
 		this.queues.set(k, queue);
-		this.byIdempotency.set(dedupKey, signal);
+		this.byIdempotency.set(dk, signal);
 		return signal;
 	}
 
 	peekPending(executionId: string, stepId: string): readonly ExecutionSignal[] {
 		const queue = this.queues.get(this.key(executionId, stepId)) ?? [];
 		return queue.filter((s) => s.consumedAt === undefined);
+	}
+
+	ackSignals(
+		executionId: string,
+		stepId: string,
+		signalIds: readonly string[],
+		consumedAt: string,
+	): void {
+		if (signalIds.length === 0) return;
+		const idSet = new Set(signalIds);
+		const k = this.key(executionId, stepId);
+		const queue = this.queues.get(k) ?? [];
+		const updated = queue.map((signal) => {
+			if (signal.consumedAt !== undefined || !idSet.has(signal.signalId)) return signal;
+			const consumed: ExecutionSignal = { ...signal, consumedAt };
+			this.byIdempotency.set(this.dedupKey(executionId, stepId, signal.idempotencyKey), consumed);
+			return consumed;
+		});
+		this.queues.set(k, updated);
 	}
 
 	drainPending(
@@ -106,7 +135,7 @@ export class InMemoryExecutionSignalInbox implements ExecutionSignalInbox {
 			if (signal.consumedAt !== undefined) return signal;
 			const consumed: ExecutionSignal = { ...signal, consumedAt };
 			drained.push(consumed);
-			this.byIdempotency.set(`${k}:${signal.idempotencyKey}`, consumed);
+			this.byIdempotency.set(this.dedupKey(executionId, stepId, signal.idempotencyKey), consumed);
 			return consumed;
 		});
 		this.queues.set(k, updated);

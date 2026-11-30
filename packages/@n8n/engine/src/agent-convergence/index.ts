@@ -3,9 +3,12 @@ export {
 	blobRefSchema,
 	boundedPayloadSchema,
 	executionSecurityContextSchema,
+	isExecutionSecurityContext,
+	policyIdRedactionPolicyRefSchema,
 	principalRefSchema,
 	redactionPolicyRefSchema,
 	toBoundedPayload,
+	track2RedactionPolicyRefSchema,
 	trustSourceSchema,
 } from './contracts';
 export type {
@@ -13,10 +16,13 @@ export type {
 	BlobOffloader,
 	BlobRef,
 	BoundedPayload,
+	CallerExecutionSecurityContext,
 	ExecutionSecurityContext,
+	PolicyIdRedactionPolicyRef,
 	PrincipalKind,
 	PrincipalRef,
 	RedactionPolicyRef,
+	Track2RedactionPolicyRef,
 	TrustSource,
 } from './contracts';
 

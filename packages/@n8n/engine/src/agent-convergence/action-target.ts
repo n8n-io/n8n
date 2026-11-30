@@ -102,15 +102,17 @@ export const agentStepRoundStateSchema = z.object({
 	recordedAt: z.string().datetime(),
 });
 
+const TERMINAL_AGENT_ROUND_STATUSES = new Set<AgentRoundStatus>(['completed', 'failed']);
+
 /**
- * Pure in-memory O(R) round ledger enforcing strictly monotonic round indices
- * and immutable prior rounds.
+ * Pure in-memory O(R) round ledger enforcing strictly monotonic round indices,
+ * terminal-state immutability, and collision-free `(executionId, stepId)` keys.
  */
 export class AgentRoundLedger {
 	private readonly rounds = new Map<string, AgentStepRoundState[]>();
 
 	private key(executionId: string, stepId: string): string {
-		return `${executionId}:${stepId}`;
+		return JSON.stringify([executionId, stepId]);
 	}
 
 	append(entry: AgentStepRoundState): void {
@@ -121,6 +123,12 @@ export class AgentRoundLedger {
 		if (validated.round !== expectedRound) {
 			throw new Error(
 				`Non-monotonic agent round for ${k}: expected ${expectedRound}, received ${validated.round}`,
+			);
+		}
+		const latest = list[list.length - 1];
+		if (latest && TERMINAL_AGENT_ROUND_STATUSES.has(latest.status)) {
+			throw new Error(
+				`Cannot append round for terminal agent step ${k} (status: ${latest.status})`,
 			);
 		}
 		list.push(validated);
