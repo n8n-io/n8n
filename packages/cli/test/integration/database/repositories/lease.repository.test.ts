@@ -161,7 +161,7 @@ describe('LeaseRepository', () => {
 		it('reports false when the only row is removed', async () => {
 			await insertLease('a', { removedAt: new Date(Date.now() - 1000) });
 
-			await expect(repository.existsClaimable(filter(), {})).resolves.toBe(false);
+			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(false);
 		});
 	});
 
