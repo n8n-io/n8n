@@ -528,6 +528,7 @@ async function onInstanceAiHandoffClick() {
 			</div>
 			<div v-if="isAiGatewayRequestLimitError && aiGatewayStore.canUpgrade">
 				<N8nButton
+					variant="outline"
 					:label="i18n.baseText('generic.upgrade')"
 					class="node-error-view__button"
 					data-test-id="node-error-view-ai-gateway-upgrade-button"

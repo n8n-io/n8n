@@ -47,7 +47,7 @@ import { h, type FunctionalComponent } from 'vue';
 import NodeExecutionErrorMessage from '@/app/components/NodeExecutionErrorMessage.vue';
 import { isGatewayTrialRequestCostLimitError } from '@/features/ai/gateway/gatewayErrors';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { sanitizeHtml } from '@n8n/frontend-utils/htmlUtils';
+import { N8nLink } from '@n8n/design-system';
 import { parse } from 'flatted';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 
@@ -354,15 +354,22 @@ export function getExecutionErrorMessage({
 // The toast can show outside the canvas, where no global link actions are registered.
 // Error toast telemetry reads the `message` prop.
 const GatewayRequestLimitMessage: FunctionalComponent<{ message: string }> = ({ message }) =>
-	h('span', {
-		innerHTML: sanitizeHtml(message),
-		onClick: async (event: MouseEvent) => {
-			if (!(event.target instanceof HTMLAnchorElement)) return;
-			// Lazy, because a static import pulls the editor stores into every importer of this module.
-			const { useAiGatewayTopUp } = await import('@/app/composables/useAiGatewayTopUp');
-			useAiGatewayTopUp().openUpgrade('requestLimit');
-		},
-	});
+	h('span', [
+		message,
+		h('br'),
+		h(
+			N8nLink,
+			{
+				theme: 'text',
+				onClick: async () => {
+					// Lazy, because a static import pulls the editor stores into every importer of this module.
+					const { useAiGatewayTopUp } = await import('@/app/composables/useAiGatewayTopUp');
+					useAiGatewayTopUp().openUpgrade('requestLimit');
+				},
+			},
+			() => i18n.baseText('generic.upgrade'),
+		),
+	]);
 
 export function getExecutionErrorToastConfiguration({
 	error,
