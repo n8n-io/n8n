@@ -1253,6 +1253,12 @@ export const tasksUpdatePayloadSchema = z.object({
 /** Host event of an Assistant agent turn with the temporary workflows that the turn end archived. */
 export const ASSISTANT_WORKFLOWS_ARCHIVED_EVENT = 'workflows-archived';
 
+/**
+ * Transient host event of an Assistant agent turn: the id of the run that the
+ * turn belongs to. The turns that resume a card keep the id of their run.
+ */
+export const ASSISTANT_RUN_EVENT = 'assistant-run';
+
 export const workflowsArchivedPayloadSchema = z.object({
 	workflowIds: z.array(z.string()),
 });

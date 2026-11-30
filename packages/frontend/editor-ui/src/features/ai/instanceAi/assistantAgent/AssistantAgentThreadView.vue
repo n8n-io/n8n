@@ -61,6 +61,8 @@ import InstanceAiSkillPreview from '../components/InstanceAiSkillPreview.vue';
 import InstanceAiViewHeader from '../components/InstanceAiViewHeader.vue';
 import InstanceAiWorkflowDraftPreview from '../components/InstanceAiWorkflowDraftPreview.vue';
 import { useDraftWorkflowPreview } from '../composables/useDraftWorkflowPreview';
+import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
+import { useDraftCanvasRenderTelemetry } from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry';
 import { useToolLabel } from '../toolLabels';
 import {
 	AGENT_CHAT_MARKDOWN_HOST_KEY,
@@ -154,6 +156,7 @@ import {
 	useAssistantAgentMessageTelemetry,
 	type AssistantAgentSendingMessage,
 } from './useAssistantAgentMessageTelemetry';
+import { useAssistantAgentDraftPreviewTelemetry } from './useAssistantAgentDraftPreviewTelemetry';
 import { useAssistantAgentTurnTelemetry } from './useAssistantAgentTurnTelemetry';
 import {
 	ASSISTANT_AGENT_SETUP_SAVED,
@@ -371,6 +374,7 @@ function onStreamEvent(event: AgentSseEvent): void {
 	trace.recordEvent(event);
 	turnTelemetry.handleStreamEvent(event);
 	workflowDrafts.handleStreamEvent(event);
+	draftPreviewTelemetry.handleStreamEvent(event);
 }
 
 const setupSavedTelemetry = useAssistantAgentSetupSavedTelemetry({
@@ -524,6 +528,12 @@ const thread = useAssistantArtifactThread({
 	activeArtifactId: () => activeArtifactId.value,
 });
 provideArtifactThread(thread);
+useBuiltWorkflowViewedTelemetry({
+	threadId: props.threadId,
+	artifactTurns: () => thread.artifactTurns,
+	isHydratingThread: () => thread.isHydratingThread,
+	runtime: 'agents',
+});
 
 const interactionExtensions = [
 	assistantConfirmationExtension,
@@ -590,6 +600,20 @@ const {
 	readChatTelemetryContext: readSetupChatTelemetryContext,
 } = useSetupPanelWorkflow(thread, preview, setupPanelRef);
 
+// Experiment cleanup (137_instance_ai_draft_workflow_preview)
+const draftPreviewTelemetry = useAssistantAgentDraftPreviewTelemetry({
+	threadId: props.threadId,
+	artifactTurns: () => thread.artifactTurns,
+	isSubmitting: () => panel.value?.isSubmitting ?? false,
+});
+useDraftCanvasRenderTelemetry(preview, draftPreviewTelemetry.trackCanvasRendered);
+// The saved canvas loaded under its draft, so the draft has nothing left to cover.
+function handleSavedWorkflowLoaded(workflowId: string) {
+	// Only the workflow that the build works on counts, not one the user opens.
+	if (draftPreview.isBuiltWorkflow(workflowId)) draftPreviewTelemetry.trackCanvasRendered('saved');
+	workflowDrafts.dismiss(workflowId);
+}
+// EOF Experiment cleanup
 provide('openWorkflowPreview', preview.openWorkflowPreview);
 provide('openDataTablePreview', preview.openDataTablePreview);
 provide('openAppPreview', preview.openAppPreview);
@@ -1302,7 +1326,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:execution-result="preview.activeWorkflowExecutionResult.value"
 								@workflow-failures="handleWorkflowFailures"
 								@workflow-succeeded="handleWorkflowSucceeded"
-								@workflow-loaded="workflowDrafts.dismiss"
+								@workflow-loaded="handleSavedWorkflowLoaded"
 							/>
 							<InstanceAiWorkflowDraftPreview
 								v-if="preview.isPreviewVisible.value && preview.activeWorkflowDraft.value"

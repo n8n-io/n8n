@@ -2,14 +2,17 @@
 import type { InstanceAiAgentNode, InstanceAiMessage } from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { effectScope, nextTick, reactive, ref, type EffectScope } from 'vue';
+import { effectScope, markRaw, nextTick, reactive, ref, type EffectScope } from 'vue';
 
 import {
 	EXPERIMENTS_TO_TRACK,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT,
 } from '@/app/constants/experiments';
 
-import { useDraftWorkflowPreviewTelemetry } from './useDraftWorkflowPreviewTelemetry';
+import {
+	draftWorkflowPreviewTelemetryRunsOf,
+	useDraftWorkflowPreviewTelemetry,
+} from './useDraftWorkflowPreviewTelemetry';
 
 const getVariant = vi.fn();
 const track = vi.fn();
@@ -53,7 +56,9 @@ function setup() {
 	});
 	const scope = effectScope();
 	scopes.push(scope);
-	const telemetry = scope.run(() => useDraftWorkflowPreviewTelemetry(thread))!;
+	const telemetry = scope.run(() =>
+		useDraftWorkflowPreviewTelemetry(draftWorkflowPreviewTelemetryRunsOf(thread)),
+	)!;
 
 	async function startRun(tree: InstanceAiAgentNode = agentTree()) {
 		thread.isSendingMessage = true;
@@ -99,6 +104,19 @@ describe('useDraftWorkflowPreviewTelemetry', () => {
 		await nextTick();
 
 		expect(tracked(TELEMETRY_EVENT.INSTANCE_AI.DRAFT_WORKFLOW_PREVIEW_EXPOSED)).toHaveLength(1);
+	});
+
+	it('reads the build step again when a canvas renders', async () => {
+		const tree = markRaw(agentTree());
+		const { startRun, telemetry } = setup();
+		await startRun(tree);
+
+		// Not tracked, so nothing announces the build step.
+		tree.toolCalls.push(buildCall());
+		telemetry.trackCanvasRendered('draft');
+
+		expect(tracked(TELEMETRY_EVENT.INSTANCE_AI.DRAFT_WORKFLOW_PREVIEW_EXPOSED)).toHaveLength(1);
+		expect(tracked(TELEMETRY_EVENT.INSTANCE_AI.WORKFLOW_CANVAS_FIRST_RENDERED)).toHaveLength(1);
 	});
 
 	it('reports a stop when the live run tree changes in place', async () => {
