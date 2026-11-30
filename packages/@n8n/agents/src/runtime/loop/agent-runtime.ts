@@ -1,6 +1,7 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { TelemetryOptions, ToolCallRepairFunction, ToolSet } from 'ai';
 import { createAbortError } from '../../sdk/abort';
+import type { DurableAgentHost } from '../durable-host';
 
 import {
 	buildCheckpointOptions,
@@ -226,6 +227,17 @@ export class AgentRuntime {
 
 	/** The title call that this run started. Never rejects. */
 	private titleTask?: Promise<void>;
+
+	/** Optional Engine v2 / HP durable host adapter for converged agent execution. */
+	private durableHost?: DurableAgentHost;
+
+	setDurableHost(host: DurableAgentHost | undefined): void {
+		this.durableHost = host;
+	}
+
+	getDurableHost(): DurableAgentHost | undefined {
+		return this.durableHost;
+	}
 
 	private toolCatalog: ToolCatalog | undefined;
 

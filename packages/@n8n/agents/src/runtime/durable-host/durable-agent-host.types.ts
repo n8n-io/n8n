@@ -7,22 +7,43 @@
  */
 
 export interface HostPrincipalRef {
-	readonly kind: 'user' | 'service' | 'api-key' | 'system' | 'anonymous';
+	readonly kind:
+		| 'user'
+		| 'agent'
+		| 'workflow'
+		| 'service'
+		| 'external'
+		| 'api-key'
+		| 'system'
+		| 'anonymous';
 	readonly id: string;
 	readonly tenantId?: string;
+	readonly issuer?: string;
 }
 
-export interface HostRedactionPolicyRef {
-	readonly policyId: string;
-	readonly version: string;
-}
+export type HostRedactionPolicyRef =
+	| {
+			readonly version: 2;
+			readonly production: boolean;
+			readonly manual: boolean;
+			readonly source: 'instance' | 'workflow' | 'inherited';
+	  }
+	| {
+			readonly policyId: string;
+			readonly version: string;
+	  };
 
 export interface HostExecutionSecurityContext {
 	readonly actor: HostPrincipalRef;
 	readonly onBehalfOf?: HostPrincipalRef;
 	readonly authMethod:
 		| 'session'
+		| 'oauth2'
 		| 'api-key'
+		| 'service-account'
+		| 'trusted-source'
+		| 'external-broker'
+		| 'system'
 		| 'jwt'
 		| 'mtls'
 		| 'webhook-secret'
@@ -133,6 +154,7 @@ export interface AgentRoundCheckpoint {
 	readonly round: number;
 	readonly messages: readonly AgentRoundMessage[];
 	readonly pendingApprovalActionIds: readonly string[];
+	readonly pendingActionIds?: readonly string[];
 }
 
 export interface SettledActionResult {
@@ -152,6 +174,8 @@ export interface AgentRoundInput {
 	readonly priorSnapshotRef?: HostBlobRef;
 	readonly incomingPrompt?: string;
 	readonly settledActions?: readonly SettledActionResult[];
+	/** When true, caller acknowledges `consumedSignalIds` after durable ledger commit. */
+	readonly deferSignalAck?: boolean;
 }
 
 export interface PlannedActionCall {
@@ -184,6 +208,7 @@ export interface AgentRoundOutcome {
 	readonly snapshotRef: HostBlobRef;
 	readonly turnDelta: HostBoundedPayload<AgentTurnDelta>;
 	readonly spawnedActions: readonly HostSpawnedAction[];
+	readonly consumedSignalIds?: readonly string[];
 	readonly finalText?: string;
 }
 
@@ -196,7 +221,10 @@ export interface DurableAgentHost {
 	nowIso(): string;
 	readSnapshot(ref: HostBlobRef): Promise<AgentRoundCheckpoint>;
 	writeSnapshot(checkpoint: AgentRoundCheckpoint): Promise<HostBlobRef>;
+	readBlob?(ref: HostBlobRef): Promise<string>;
 	redactAndBound<T>(value: T): Promise<HostBoundedPayload<T>>;
 	drainSignals(executionId: string, stepId: string): Promise<readonly HostExecutionSignal[]>;
+	peekSignals?(executionId: string, stepId: string): Promise<readonly HostExecutionSignal[]>;
+	ackSignals?(executionId: string, stepId: string, signalIds: readonly string[]): Promise<void>;
 	emitStreamChunk(chunk: HostStreamChunk): Promise<void>;
 }
