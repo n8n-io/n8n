@@ -58,6 +58,7 @@ export { InstanceAiFeedbackRequestDto } from './instance-ai/instance-ai-feedback
 export { InstanceAiRenameThreadRequestDto } from './instance-ai/instance-ai-rename-thread-request.dto';
 export { TrackPageHideEventRequestDto } from './telemetry/track-page-hide-event-request.dto';
 export { AssistantThreadTabsRequestDto } from './assistant/assistant-thread-tabs-request.dto';
+export { AssistantSetupCredentialMetadataRequestDto } from './assistant/assistant-setup-credential-metadata-request.dto';
 export { AssistantAgentTargetRequestDto } from './assistant/assistant-agent-target-request.dto';
 export { AssistantAgentFeedbackRequestDto } from './assistant/assistant-agent-feedback-request.dto';
 export {
@@ -217,7 +218,10 @@ export {
 	credentialPublicSchema,
 } from './credentials/credential-public.dto';
 export { ListCredentialsQueryDto } from './credentials/list-credentials-query.dto';
-export { AiPreferenceRequestDto } from './ai-preference/ai-preference-request.dto';
+export {
+	AiPreferenceRequestDto,
+	AiPreferenceUpdateRequestDto,
+} from './ai-preference/ai-preference-request.dto';
 export { AiPreferenceSettingsRequestDto } from './ai-preference/ai-preference-settings-request.dto';
 export {
 	AiPreferencePublicDto,
@@ -614,6 +618,7 @@ export * from './packages/folder.schema';
 export * from './packages/project.schema';
 export * from './packages/tag.schema';
 export * from './packages/variable.schema';
+export * from './packages/preference.schema';
 export * from './packages/workflow-metadata.schema';
 export * from './packages/workflow.schema';
 export { CommunityPackageRequestDto } from './community-packages/community-package-request.dto';
@@ -952,5 +957,10 @@ export {
 	ScimTransferTargetsQueryDto,
 	ScimUserCreateDto,
 } from './scim';
+export {
+	InstanceExecutionLimitDto,
+	PutInstanceExecutionLimitDto,
+	toInstanceExecutionLimit,
+} from './execution-limits/instance-execution-limit.dto';
 export { CreateTrustedSourceDto } from './trusted-source/create-trusted-source.dto';
 export { UpdateTrustedSourceDto } from './trusted-source/update-trusted-source.dto';
