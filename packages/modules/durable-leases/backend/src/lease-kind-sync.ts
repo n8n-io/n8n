@@ -94,7 +94,10 @@ export class LeaseKindSync {
 				throw new OperationalError(`Lease sync lock of kind "${kind}" was lost`);
 			}
 			const stored = new Map(
-				(await leases.findDigests(kind, keys, ctx)).map((digest) => [digest.key, digest.dataHash]),
+				(await leases.fetchStoredDigests(kind, keys, ctx)).map((digest) => [
+					digest.key,
+					digest.dataHash,
+				]),
 			);
 			const missing: DesiredLease[] = [];
 			const changed: DesiredLease[] = [];
@@ -103,8 +106,8 @@ export class LeaseKindSync {
 				if (storedHash === undefined) missing.push(lease);
 				else if (storedHash !== lease.dataHash) changed.push(lease);
 			}
-			if (missing.length > 0) await leases.insertNew(kind, missing, ctx);
-			if (changed.length > 0) await leases.replaceData(kind, changed, ctx);
+			if (missing.length > 0) await leases.insertMissing(kind, missing, ctx);
+			if (changed.length > 0) await leases.replaceDataAndRevokeHeld(kind, changed, ctx);
 			await kinds.releaseSyncLock(kind, roundId, ctx);
 		});
 	}

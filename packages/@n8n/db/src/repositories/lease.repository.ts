@@ -223,7 +223,7 @@ export class LeaseRepository {
 	}
 
 	/** Returns the stored data hash of each key that has a lease row. */
-	async findDigests(
+	async fetchStoredDigests(
 		leaseKind: string,
 		keys: readonly string[],
 		ctx: OperationContext,
@@ -245,7 +245,7 @@ export class LeaseRepository {
 	}
 
 	/** Inserts the leases and skips keys that already have a row. */
-	async insertNew(
+	async insertMissing(
 		leaseKind: string,
 		leases: readonly DesiredLease[],
 		ctx: OperationContext,
@@ -274,7 +274,7 @@ export class LeaseRepository {
 	}
 
 	/** Replaces the data of existing leases, resets their start backoff and marks held ones revoked. */
-	async replaceData(
+	async replaceDataAndRevokeHeld(
 		leaseKind: string,
 		leases: readonly DesiredLease[],
 		ctx: OperationContext,

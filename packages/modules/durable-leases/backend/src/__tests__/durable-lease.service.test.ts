@@ -117,14 +117,14 @@ describe('DurableLeaseService', () => {
 		kinds.takeSyncLock.mockResolvedValue(true);
 		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
-		leases.findDigests.mockResolvedValue([]);
-		leases.insertNew.mockResolvedValue();
+		leases.fetchStoredDigests.mockResolvedValue([]);
+		leases.insertMissing.mockResolvedValue();
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		await service.registerKind(kind);
 
 		await expect(service.changed('kind-a', ['a'])).resolves.toBeUndefined();
 
-		expect(leases.insertNew).toHaveBeenCalledWith(
+		expect(leases.insertMissing).toHaveBeenCalledWith(
 			'kind-a',
 			[expect.objectContaining({ key: 'a' })],
 			expect.anything(),

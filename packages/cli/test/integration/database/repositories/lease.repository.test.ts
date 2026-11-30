@@ -578,7 +578,7 @@ describe('LeaseRepository', () => {
 		});
 	});
 
-	describe('insertNew', () => {
+	describe('insertMissing', () => {
 		const desired = (key: string, overrides: Partial<DesiredLease> = {}): DesiredLease => ({
 			key,
 			data: { name: `new-${key}` },
@@ -587,7 +587,7 @@ describe('LeaseRepository', () => {
 		});
 
 		it('inserts rows with their data, no holder and fencing token 0', async () => {
-			await repository.insertNew(kind, [desired('a'), desired('b', { data: { n: 2 } })], {});
+			await repository.insertMissing(kind, [desired('a'), desired('b', { data: { n: 2 } })], {});
 
 			expect(await findRow('a')).toMatchObject({
 				data: { name: 'new-a' },
@@ -608,7 +608,7 @@ describe('LeaseRepository', () => {
 			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
 			const before = await findRow('a');
 
-			await repository.insertNew(kind, [desired('a'), desired('b')], {});
+			await repository.insertMissing(kind, [desired('a'), desired('b')], {});
 
 			expect(await findRow('a')).toEqual(before);
 			expect(await findRow('b')).toMatchObject({ dataHash: 'new-hash-b', fencingToken: 0 });
@@ -617,7 +617,7 @@ describe('LeaseRepository', () => {
 		it('inserts all of 250 rows', async () => {
 			const keys = Array.from({ length: 250 }, (_, index) => `key-${index}`);
 
-			await repository.insertNew(
+			await repository.insertMissing(
 				kind,
 				keys.map((key) => desired(key)),
 				{},
@@ -628,7 +628,7 @@ describe('LeaseRepository', () => {
 		});
 	});
 
-	describe('replaceData', () => {
+	describe('replaceDataAndRevokeHeld', () => {
 		const changed = (key: string): DesiredLease => ({
 			key,
 			data: { name: `changed-${key}` },
@@ -649,7 +649,7 @@ describe('LeaseRepository', () => {
 			await insertLease('a', failedRow({ leaseSessionId: ownSessionId, fencingToken: 7 }));
 
 			const dbBefore = await readDbNow();
-			await repository.replaceData(kind, [changed('a')], {});
+			await repository.replaceDataAndRevokeHeld(kind, [changed('a')], {});
 			const dbAfter = await readDbNow();
 
 			const row = await findRow('a');
@@ -668,11 +668,11 @@ describe('LeaseRepository', () => {
 
 		it('keeps the first revocation time when a held row is replaced again', async () => {
 			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
-			await repository.replaceData(kind, [changed('a')], {});
+			await repository.replaceDataAndRevokeHeld(kind, [changed('a')], {});
 			const firstRevokedAt = (await findRow('a')).revokedAt!.getTime();
 			await sleep(1100);
 
-			await repository.replaceData(
+			await repository.replaceDataAndRevokeHeld(
 				kind,
 				[{ key: 'a', data: { name: 'again' }, dataHash: 'again-hash' }],
 				{},
@@ -686,7 +686,7 @@ describe('LeaseRepository', () => {
 		it('replaces the data of an unheld row without revoking it and clears attempts and error', async () => {
 			await insertLease('a', failedRow());
 
-			await repository.replaceData(kind, [changed('a')], {});
+			await repository.replaceDataAndRevokeHeld(kind, [changed('a')], {});
 
 			expect(await findRow('a')).toMatchObject({
 				data: { name: 'changed-a' },
@@ -705,7 +705,7 @@ describe('LeaseRepository', () => {
 			await insertLease('b', { leaseSessionId: ownSessionId });
 			const before = await findRow('b');
 
-			await repository.replaceData(kind, [changed('a')], {});
+			await repository.replaceDataAndRevokeHeld(kind, [changed('a')], {});
 
 			expect(await findRow('b')).toEqual(before);
 		});
@@ -717,7 +717,7 @@ describe('LeaseRepository', () => {
 				await insertLease(key, isHeld(index) ? { leaseSessionId: ownSessionId } : {});
 			}
 
-			await repository.replaceData(kind, keys.map(changed), {});
+			await repository.replaceDataAndRevokeHeld(kind, keys.map(changed), {});
 
 			const rows = await leases().findBy({ leaseKind: kind });
 			expect(rows).toHaveLength(150);
@@ -751,7 +751,9 @@ describe('LeaseRepository', () => {
 						setTimeout(() => resolve('timed out'), 2000),
 					);
 					const result = await Promise.race([
-						repository.replaceData(kind, [changed('a')], {}).then(() => 'done' as const),
+						repository
+							.replaceDataAndRevokeHeld(kind, [changed('a')], {})
+							.then(() => 'done' as const),
 						timeout,
 					]);
 
@@ -765,13 +767,13 @@ describe('LeaseRepository', () => {
 		);
 	});
 
-	describe('findDigests', () => {
+	describe('fetchStoredDigests', () => {
 		it('returns the key and hash of the stored rows among the requested keys', async () => {
 			await insertLease('a');
 			await insertLease('b');
 			await insertLease('c');
 
-			const digests = await repository.findDigests(kind, ['a', 'c', 'missing'], {});
+			const digests = await repository.fetchStoredDigests(kind, ['a', 'c', 'missing'], {});
 
 			expect([...digests].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
 				{ key: 'a', dataHash: 'hash-a' },
@@ -783,7 +785,7 @@ describe('LeaseRepository', () => {
 			await Container.get(DataSource).getRepository(LeaseKind).insert({ kind: 'other-kind' });
 			await leases().insert({ leaseKind: 'other-kind', key: 'a', data: {}, dataHash: 'other' });
 
-			await expect(repository.findDigests(kind, ['a'], {})).resolves.toEqual([]);
+			await expect(repository.fetchStoredDigests(kind, ['a'], {})).resolves.toEqual([]);
 		});
 
 		it('returns the stored rows among 600 requested keys', async () => {
@@ -799,7 +801,7 @@ describe('LeaseRepository', () => {
 				);
 			}
 
-			const digests = await repository.findDigests(kind, [...keys, 'missing'], {});
+			const digests = await repository.fetchStoredDigests(kind, [...keys, 'missing'], {});
 
 			expect(digests).toHaveLength(600);
 			expect(new Set(digests.map((digest) => digest.key))).toEqual(new Set(keys));
