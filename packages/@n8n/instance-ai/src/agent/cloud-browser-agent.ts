@@ -181,7 +181,7 @@ The summary says what you did, the data the goal asks for, and what is not done.
 /** The agent's first message. */
 export function buildTaskMessage(brief: CloudBrowserAgentBrief): string {
 	const lines = [`Goal: ${brief.goal}`];
-	if (brief.request) lines.push(`The user's request, in their own words: ${brief.request}`);
+	if (brief.userRequest) lines.push(`The user's request, in their own words: ${brief.userRequest}`);
 	if (brief.context) lines.push(`Context from the conversation: ${brief.context}`);
 	if (brief.startUrl) lines.push(`Start URL: ${brief.startUrl}`);
 	if (brief.credentialsToCreate?.length) {
@@ -210,7 +210,7 @@ export interface CloudBrowserCredentialToCreate {
 export interface CloudBrowserAgentBrief {
 	goal: string;
 	/** The user's request, in their own words. */
-	request?: string;
+	userRequest?: string;
 	/** Facts from the conversation that the request depends on. */
 	context?: string;
 	startUrl?: string;

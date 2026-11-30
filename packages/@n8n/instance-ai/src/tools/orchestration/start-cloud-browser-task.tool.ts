@@ -36,7 +36,7 @@ export const cloudBrowserTaskInputSchema = z.object({
 				'Do not say how to do it: the browser agent sees the page and chooses the steps. ' +
 				'If the user wants results as seen from a specific country, name the country.',
 		),
-	request: z
+	userRequest: z
 		.string()
 		.trim()
 		.min(1)

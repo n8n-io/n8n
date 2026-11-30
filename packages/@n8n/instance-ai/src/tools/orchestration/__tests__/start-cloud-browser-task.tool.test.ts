@@ -32,11 +32,11 @@ describe('start-cloud-browser-task tool', () => {
 			expect(
 				cloudBrowserTaskInputSchema.parse({
 					...task,
-					request: ' How much is the Pro plan? ',
+					userRequest: ' How much is the Pro plan? ',
 					context: ' The user means the plan from the earlier answer. ',
 				}),
 			).toMatchObject({
-				request: 'How much is the Pro plan?',
+				userRequest: 'How much is the Pro plan?',
 				context: 'The user means the plan from the earlier answer.',
 			});
 		});
@@ -45,7 +45,7 @@ describe('start-cloud-browser-task tool', () => {
 			['an empty title', { ...task, title: '  ' }],
 			['a title longer than 60 characters', { ...task, title: 'x'.repeat(61) }],
 			['an empty goal', { ...task, goal: '' }],
-			['an empty request', { ...task, request: '  ' }],
+			['an empty user request', { ...task, userRequest: '  ' }],
 			['an empty context', { ...task, context: '  ' }],
 			['a start URL that is not a URL', { ...task, startUrl: 'example.com' }],
 			['a start URL that is not a website', { ...task, startUrl: 'ftp://example.com' }],

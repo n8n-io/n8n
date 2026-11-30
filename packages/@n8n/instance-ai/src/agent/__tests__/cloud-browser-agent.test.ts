@@ -455,7 +455,7 @@ describe('buildTaskMessage', () => {
 	it("gives the user's request and the context from the conversation after the goal", () => {
 		const message = buildTaskMessage({
 			goal: 'Find the price of the Pro plan on example.com',
-			request: 'How much is the Pro plan?',
+			userRequest: 'How much is the Pro plan?',
 			context: 'The user means the example.com plan from the earlier answer.',
 			startUrl: 'https://example.com/pricing',
 		});

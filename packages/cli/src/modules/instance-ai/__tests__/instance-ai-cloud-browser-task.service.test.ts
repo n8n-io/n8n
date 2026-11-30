@@ -289,7 +289,7 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 			const { taskId } = (await service.startTask(
 				{
 					...task,
-					request: 'How much is the Pro plan?',
+					userRequest: 'How much is the Pro plan?',
 					context: 'The user means the example.com plan.',
 					startUrl: 'https://example.com/pricing',
 				},
@@ -308,7 +308,7 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 				expect.objectContaining({
 					brief: {
 						goal: 'Find the price of the Pro plan',
-						request: 'How much is the Pro plan?',
+						userRequest: 'How much is the Pro plan?',
 						context: 'The user means the example.com plan.',
 						startUrl: 'https://example.com/pricing',
 					},
