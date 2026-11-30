@@ -53,6 +53,7 @@ import {
 } from '../agent-chat-execution.service';
 import type { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
+import type { AgentExecutionLiveness } from '../agent-execution-liveness';
 import type { AgentExecutionService } from '../agent-execution.service';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentRunTracingService } from '../agent-run-tracing.service';
@@ -251,6 +252,7 @@ function makeService(sandboxEnabled = false) {
 		mock<AgentMessageSteeringService>(),
 		backgroundJobs,
 		new SystemAgentRegistry(),
+		mock<AgentExecutionLiveness>(),
 	);
 	const telemetry = mock<AgentUsageTelemetryService>();
 	const knowledgeUsageTracker = mock<AgentKnowledgeUsageTracker>();

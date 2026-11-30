@@ -73,6 +73,10 @@ import { formatPreviewSessionContext } from '@/modules/agents/format-agent-sessi
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import { AgentsSettingsService } from '@/modules/agents/agents-settings.service';
 import type { AgentExecutionUpdateBroadcaster } from '@/modules/agents/agent-execution-update-broadcaster';
+import {
+	AGENT_EXECUTION_LIVENESS_GRACE_MS,
+	AgentExecutionLiveness,
+} from '@/modules/agents/agent-execution-liveness';
 import { AgentInterruptedExecutionSweeper } from '@/modules/agents/agent-interrupted-execution-sweeper';
 import { AgentTurnExecutionService } from '@/modules/agents/agent-turn-execution.service';
 import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
@@ -1670,9 +1674,7 @@ describe('AgentExecutionRepository', () => {
 			timeline,
 		});
 		await repository.update(executionId, {
-			updatedAt: new Date(
-				Date.now() - AgentInterruptedExecutionSweeper.LIVENESS_GRACE_SECONDS * 1000 - 1,
-			),
+			updatedAt: new Date(Date.now() - AGENT_EXECUTION_LIVENESS_GRACE_MS - 1),
 		});
 		const sweeper = new AgentInterruptedExecutionSweeper(
 			mockLogger(),
@@ -1681,6 +1683,7 @@ describe('AgentExecutionRepository', () => {
 			mock<AgentBackgroundJobService>(),
 			mock<AgentWakeService>(),
 			new AgentsConfig(),
+			Container.get(AgentExecutionLiveness),
 		);
 		await sweeper.sweep();
 		const recovered = await repository.findOneByOrFail({ id: executionId });

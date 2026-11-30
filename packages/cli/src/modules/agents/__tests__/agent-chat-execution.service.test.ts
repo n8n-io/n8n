@@ -13,6 +13,7 @@ import type { AgentBackgroundJobService } from '../background/agent-background-j
 import { PARENT_TASK_CANCELLED_REASON } from '../background/sub-agent-background-state';
 import { AgentChatExecutionService } from '../agent-chat-execution.service';
 import { SESSION_STOPPED_REASON } from '../agent-session-stop-reason';
+import type { AgentExecutionLiveness } from '../agent-execution-liveness';
 import type { AgentExecutionService } from '../agent-execution.service';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
 import type { AgentExecution } from '../entities/agent-execution.entity';
@@ -76,6 +77,8 @@ function makeService(isMultiMain = true) {
 	const steering = mock<AgentMessageSteeringService>();
 	const backgroundJobs = mock<AgentBackgroundJobService>();
 	const systemAgents = new SystemAgentRegistry();
+	const liveness = mock<AgentExecutionLiveness>();
+	liveness.isSingleProcess.mockReturnValue(!isMultiMain);
 	const service = new AgentChatExecutionService(
 		Container.get(LockService),
 		repository,
@@ -87,8 +90,11 @@ function makeService(isMultiMain = true) {
 		steering,
 		backgroundJobs,
 		systemAgents,
+		liveness,
 	);
 	executionService.findThreadById.mockResolvedValue(thread);
+	// The running test execution is fresh, so a conditional stop leaves it running.
+	executionService.finalizeCancelledExecution.mockResolvedValue(false);
 	repository.findOneBy.mockImplementation(async (where) =>
 		!Array.isArray(where) && where.id === running.id && where.threadId === running.threadId
 			? running
@@ -279,7 +285,8 @@ it('relays Stop to the owning main and leaves other and later executions running
 	const other = new AbortController();
 	mainA.service.register(context, controller);
 	mainA.service.register({ ...context, threadId: 'thread-2', executionId: 'execution-2' }, other);
-	expect(await mainB.service.requestCancel(context)).toBe(true);
+	// The owning main stops the run. The caller cannot confirm the stop.
+	expect(await mainB.service.requestCancel(context)).toBe(false);
 	expect(mainB.backgroundJobs.cancelForParent).toHaveBeenCalledWith(
 		'agent-1',
 		'thread-1',
@@ -316,7 +323,7 @@ it('keeps pubsub wire compatibility with a main still on the old productionN8nCh
 	mainA.repository.findOneBy.mockResolvedValue(producedExecution);
 	mainB.repository.findOneBy.mockResolvedValue(producedExecution);
 
-	expect(await mainB.service.requestCancel(production)).toBe(true);
+	expect(await mainB.service.requestCancel(production)).toBe(false);
 	const { surface: _surface, ...wireContext } = production;
 	expect(mainB.publisher.publishCommand).toHaveBeenCalledExactlyOnceWith({
 		command: 'cancel-agent-chat-execution',
@@ -346,7 +353,7 @@ it.each(['foreground', 'all'] as const)(
 		mainA.repository.findOneBy.mockResolvedValue(systemExecution);
 		mainB.repository.findOneBy.mockResolvedValue(systemExecution);
 
-		expect(await mainB.service.requestCancel({ ...system, scope })).toBe(true);
+		expect(await mainB.service.requestCancel({ ...system, scope })).toBe(false);
 		const { surface: _surface, ...wireContext } = system;
 		expect(mainB.publisher.publishCommand).toHaveBeenCalledExactlyOnceWith({
 			command:
@@ -434,7 +441,8 @@ describe.each(['foreground', 'all'] as const)('%s Stop during startup', (scope) 
 				created.resolve();
 			}
 			await startup;
-			await expect(stopping).resolves.toBe(true);
+			// A relayed Stop of a fresh run cannot confirm the stop.
+			await expect(stopping).resolves.toBe(arrival === 'local');
 
 			if (scope === 'foreground') {
 				expect(controller.signal.reason).toMatchObject({ name: 'AbortError' });
@@ -600,6 +608,7 @@ describe('cancel access for a task thread', () => {
 	it('keeps the own cancel rule of n8n Chat, which does not check the task', async () => {
 		const { service, executionService, repository } = makeService(false);
 		executionService.findThreadById.mockResolvedValue(taskThread);
+		executionService.finalizeCancelledExecution.mockResolvedValue(true);
 		repository.findOneBy.mockResolvedValue({ ...running, source: 'n8n_chat_production' });
 
 		await expect(service.requestCancel({ ...context, surface: 'n8n-chat' })).resolves.toBe(true);
