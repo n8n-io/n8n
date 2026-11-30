@@ -32,6 +32,20 @@ describe('loadOpenRouterModelIds', () => {
 			await loadOpenRouterModelIds(async () => await Promise.reject(new Error('offline'))),
 		).toBeUndefined();
 	});
+
+	it('treats a list with entries but no string ids as unreadable', async () => {
+		expect(
+			await loadOpenRouterModelIds(
+				async () => await Promise.resolve(response({ data: [{ name: 'Grok' }, { id: 7 }] })),
+			),
+		).toBeUndefined();
+	});
+
+	it('keeps an empty list as an empty catalog', async () => {
+		expect(
+			await loadOpenRouterModelIds(async () => await Promise.resolve(response({ data: [] }))),
+		).toEqual(new Set());
+	});
 });
 
 describe('openRouterModelsForRun', () => {

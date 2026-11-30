@@ -32,6 +32,8 @@ function modelIdsOf(body: unknown): ReadonlySet<string> | undefined {
 	const ids = body.data.flatMap((model: unknown) =>
 		isRecord(model) && typeof model.id === 'string' ? [`openrouter/${model.id}`] : [],
 	);
+	// Entries with no string id are a shape we don't know, not an empty catalog.
+	if (ids.length === 0 && body.data.length > 0) return undefined;
 	return new Set(ids);
 }
 
