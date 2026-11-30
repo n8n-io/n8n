@@ -111,6 +111,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 			this.abort('lost');
 			throw new LeaseEndedError('lost');
 		}
+		if (this.readyMarked) return;
 		this.readyMarked = true;
 		if (!this.ended) this.onReady();
 	}
