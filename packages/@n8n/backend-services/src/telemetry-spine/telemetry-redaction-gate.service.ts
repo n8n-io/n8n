@@ -1,4 +1,5 @@
 import { Service } from '@n8n/di';
+import { redactTelemetryProperties, redactTelemetryText } from '@n8n/telemetry';
 
 import type {
 	ExecutionEventEnvelope,
@@ -24,6 +25,22 @@ export type RedactionGateResult<T = Record<string, unknown>> =
 	  };
 
 const DEFAULT_MAX_INLINE_BYTES = 65_536; // 64 KiB
+const METADATA_SECRET_PATTERN =
+	/(?:bearer[-_\s]+[^\s]+|sk[-_](?:live|test|proj|ant)[-_][A-Za-z0-9_-]+|gh[psoru]_[A-Za-z0-9]+)/gi;
+
+function sanitizeEnvelopeMetadata<T>(
+	envelope: ExecutionEventEnvelope<T>,
+): ExecutionEventEnvelope<T> {
+	const scrubId = (value: string): string =>
+		redactTelemetryText(value).replace(METADATA_SECRET_PATTERN, '[REDACTED]');
+
+	return {
+		...envelope,
+		eventId: scrubId(envelope.eventId),
+		cursor: scrubId(envelope.cursor),
+		executionId: scrubId(envelope.executionId),
+	};
+}
 
 /**
  * Fail-closed redaction and size gate that runs before any telemetry exporter
@@ -47,24 +64,70 @@ export class TelemetryRedactionGate {
 			if (envelope.payload.ref.redacted !== true) {
 				return { accepted: false, reason: 'unredacted-payload' };
 			}
-			return { accepted: true, envelope };
+
+			try {
+				const sanitizedEnvelope = sanitizeEnvelopeMetadata(envelope);
+				const scrubbedUri = redactTelemetryText(envelope.payload.ref.uri, {
+					maxLength: Infinity,
+				});
+
+				return {
+					accepted: true,
+					envelope: {
+						...sanitizedEnvelope,
+						payload: {
+							kind: 'blob_ref',
+							ref: {
+								...envelope.payload.ref,
+								uri: scrubbedUri,
+							},
+						},
+					},
+				};
+			} catch {
+				return { accepted: false, reason: 'redaction-hook-error' };
+			}
 		}
 
 		if (envelope.payload.redacted !== true) {
 			return { accepted: false, reason: 'unredacted-payload' };
 		}
 
-		if (envelope.payload.bytes > maxInlineBytes) {
-			return { accepted: false, reason: 'inline-bytes-exceeded' };
-		}
-
-		if (!this.hook) {
-			return { accepted: true, envelope };
-		}
-
 		try {
-			const redactedValue = this.hook.redact(envelope.payload.value, envelope.securityContext) as T;
-			const redactedBytes = Buffer.byteLength(JSON.stringify(redactedValue), 'utf8');
+			const rawSerialized = JSON.stringify(envelope.payload.value);
+			if (rawSerialized === undefined) {
+				return { accepted: false, reason: 'redaction-hook-error' };
+			}
+
+			const actualRawBytes = Buffer.byteLength(rawSerialized, 'utf8');
+			const declaredBytes =
+				typeof envelope.payload.bytes === 'number' &&
+				Number.isFinite(envelope.payload.bytes) &&
+				envelope.payload.bytes >= 0
+					? envelope.payload.bytes
+					: 0;
+
+			if (Math.max(declaredBytes, actualRawBytes) > maxInlineBytes) {
+				return { accepted: false, reason: 'inline-bytes-exceeded' };
+			}
+
+			const sanitizedEnvelope = sanitizeEnvelopeMetadata(envelope);
+			const redactedValue = (
+				this.hook
+					? this.hook.redact(envelope.payload.value, envelope.securityContext)
+					: redactTelemetryProperties(
+							envelope.payload.value as Record<
+								string,
+								string | number | boolean | object | null | undefined
+							>,
+						)
+			) as T;
+
+			const redactedSerialized = JSON.stringify(redactedValue);
+			if (redactedSerialized === undefined) {
+				return { accepted: false, reason: 'redaction-hook-error' };
+			}
+			const redactedBytes = Buffer.byteLength(redactedSerialized, 'utf8');
 			if (redactedBytes > maxInlineBytes) {
 				return { accepted: false, reason: 'inline-bytes-exceeded' };
 			}
@@ -72,7 +135,7 @@ export class TelemetryRedactionGate {
 			return {
 				accepted: true,
 				envelope: {
-					...envelope,
+					...sanitizedEnvelope,
 					payload: {
 						kind: 'inline',
 						value: redactedValue,
