@@ -126,6 +126,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			this.managers.delete(kind);
 			this.claimers.delete(kind);
 			this.syncs.delete(kind);
+			this.syncedKinds.delete(kind);
 			if (sync) track(this.stoppingManagers, sync.stop());
 			track(this.stoppingManagers, claimer.stop());
 			track(this.stoppingManagers, manager.stop());
