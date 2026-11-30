@@ -17,7 +17,7 @@ const isSqlite = (process.env.DB_TYPE ?? 'sqlite') === 'sqlite';
 describe('AddLeaseRemovedAt migration', () => {
 	let dataSource: DataSource;
 
-	beforeAll(async () => {
+	beforeEach(async () => {
 		const dbConnection = Container.get(DbConnection);
 		await dbConnection.init();
 		dataSource = Container.get(DataSource);
@@ -27,7 +27,7 @@ describe('AddLeaseRemovedAt migration', () => {
 		await initDbUpToMigration(MIGRATION_NAME);
 	});
 
-	afterAll(async () => {
+	afterEach(async () => {
 		await Container.get(DbConnection).close();
 	});
 
@@ -81,6 +81,8 @@ describe('AddLeaseRemovedAt migration', () => {
 	});
 
 	it('adds removedAt as a nullable timestamp without a default', async () => {
+		await runSingleMigration(MIGRATION_NAME);
+
 		await withContext(async (context) => {
 			const table = await getLease(context);
 			const column = table.findColumnByName('removedAt');
@@ -95,6 +97,8 @@ describe('AddLeaseRemovedAt migration', () => {
 	});
 
 	it('drops the column on down and can be re-applied', async () => {
+		await runSingleMigration(MIGRATION_NAME);
+
 		await undoLastSingleMigration();
 
 		await withContext(async (context) => {
