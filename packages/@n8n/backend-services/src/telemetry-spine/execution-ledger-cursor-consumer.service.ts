@@ -38,8 +38,52 @@ const DEFAULT_MAX_SEEN_IDS = 10_000;
  */
 const WRITTEN_EVENTS_BY_WRITER = new WeakMap<ExecutionLedgerWriter, Set<string>>();
 
+interface DecodedExecutionCursor {
+	readonly timestampMs: number;
+	readonly timestampRaw: string;
+	readonly id: string;
+}
+
+function tryDecodeExecutionCursor(cursor: string): DecodedExecutionCursor | null {
+	if (!/^[A-Za-z0-9_-]+$/.test(cursor)) return null;
+	try {
+		const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
+		const parsed: unknown = JSON.parse(decoded);
+		if (
+			typeof parsed !== 'object' ||
+			parsed === null ||
+			Array.isArray(parsed) ||
+			typeof (parsed as Record<string, unknown>).t !== 'string' ||
+			typeof (parsed as Record<string, unknown>).id !== 'string'
+		) {
+			return null;
+		}
+		const timestampRaw = (parsed as { t: string }).t;
+		const id = (parsed as { id: string }).id;
+		const timestampMs = Date.parse(timestampRaw);
+		if (Number.isNaN(timestampMs)) return null;
+		return { timestampMs, timestampRaw, id };
+	} catch {
+		return null;
+	}
+}
+
 function compareCursors(a: string, b: string): number {
 	if (a === b) return 0;
+
+	const decodedA = tryDecodeExecutionCursor(a);
+	const decodedB = tryDecodeExecutionCursor(b);
+	if (decodedA && decodedB) {
+		if (decodedA.timestampMs !== decodedB.timestampMs) {
+			return decodedA.timestampMs - decodedB.timestampMs;
+		}
+		if (decodedA.timestampRaw !== decodedB.timestampRaw) {
+			return decodedA.timestampRaw < decodedB.timestampRaw ? -1 : 1;
+		}
+		if (decodedA.id === decodedB.id) return 0;
+		return decodedA.id.localeCompare(decodedB.id, undefined, { numeric: true });
+	}
+
 	return a.localeCompare(b, undefined, { numeric: true });
 }
 
