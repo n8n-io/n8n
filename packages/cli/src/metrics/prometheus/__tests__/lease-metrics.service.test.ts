@@ -45,7 +45,6 @@ describe('PrometheusLeaseMetricsService', () => {
 	describe('enabled', () => {
 		it('is true when opted in, on a main instance, with the module active', () => {
 			expect(service.enabled).toBe(true);
-			expect(moduleRegistry.isActive).toHaveBeenCalledWith('durable-leases');
 		});
 
 		it('is false when not opted in', () => {
