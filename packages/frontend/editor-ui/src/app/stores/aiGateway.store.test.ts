@@ -975,6 +975,7 @@ describe('aiGateway.store', () => {
 			[true, 'trial', '@n8n/n8n-nodes-langchain.lmChatOpenAi', true],
 			[true, 'free', '@n8n/n8n-nodes-langchain.anthropic', true],
 			[true, 'trial', '@n8n/n8n-nodes-langchain.openAiTool', true],
+			[true, 'trial', '@n8n/n8n-nodes-langchain.lmChatGoogleGemini', true],
 			[false, 'trial', '@n8n/n8n-nodes-langchain.lmChatOpenAi', false],
 			[true, 'paid', '@n8n/n8n-nodes-langchain.lmChatOpenAi', false],
 			[true, undefined, '@n8n/n8n-nodes-langchain.lmChatOpenAi', false],

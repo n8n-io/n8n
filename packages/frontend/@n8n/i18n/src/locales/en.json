@@ -3199,7 +3199,7 @@
 	"aiGateway.requestLimit.toast.message": "This execution was estimated to cost over the $0.50 limit. Upgrade to a paid plan, or use your own credential.",
 	"aiGateway.upgrade.modal.title.premiumModels": "Upgrade your plan to use premium models",
 	"aiGateway.upgrade.modal.title.requestLimit": "Upgrade your plan to send larger requests",
-	"aiGateway.upgrade.modal.description.premiumModels": "Premium models aren't available with Gateway credits on a trial. Upgrade to a paid plan to use them. You can also use a premium model with your own credential.",
+	"aiGateway.upgrade.modal.description.premiumModels": "Premium models aren't available with Gateway credits on a trial or free plan. Upgrade to a paid plan to use them. You can also use a premium model with your own credential.",
 	"aiGateway.upgrade.modal.description.requestLimit": "On a trial, each request with Gateway credits can cost up to $0.50. Upgrade to a paid plan to remove this limit. You can also send larger requests with your own credential.",
 	"nodeCredentials.oauth.accountConnectionFailed": "Account connection failed",
 	"nodeErrorView.cause": "Cause",

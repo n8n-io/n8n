@@ -172,7 +172,7 @@ describe('AiGatewayTopUpModal.vue', () => {
 		{
 			variant: 'premiumModels',
 			title: 'Upgrade your plan to use premium models',
-			description: /Premium models aren't available with Gateway credits on a trial/,
+			description: /Premium models aren't available with Gateway credits on a trial or free plan/,
 			source: 'ai-gateway-premium-models',
 			campaign: 'upgrade-ai-gateway-premium-models',
 		},
