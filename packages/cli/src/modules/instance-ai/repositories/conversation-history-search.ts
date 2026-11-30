@@ -16,20 +16,29 @@ export const ASK_USER_CONTENT_MARKERS: Record<string, string> = Object.fromEntri
 	]),
 );
 
-const askUserCondition = (alias: string) =>
+/**
+ * The serialized message of a row. Legacy rows store it as text. Agents rows
+ * store it in a JSON column, which Postgres cannot match with `LIKE`, so the
+ * Agents variant casts it to text first.
+ */
+export function contentText(alias: string, storage: 'text' | 'json' = 'text'): string {
+	return storage === 'json' ? `CAST(${alias}.content AS TEXT)` : `${alias}.content`;
+}
+
+const askUserCondition = (content: string) =>
 	`(${Object.keys(ASK_USER_CONTENT_MARKERS)
-		.map((key) => `${alias}.content LIKE :${key}`)
+		.map((key) => `${content} LIKE :${key}`)
 		.join(' OR ')})`;
 
 export function buildSearchLikePattern(query: string): string {
 	return `%${escapeLike(query.toLowerCase())}%`;
 }
 
-export function buildVisibleRowCondition(alias: string): string {
+export function buildVisibleRowCondition(alias: string, content = contentText(alias)): string {
 	return (
 		`(${alias}.role = 'user'` +
-		` OR (${alias}.content NOT LIKE :toolCallMarker AND ${alias}.content NOT LIKE :invalidToolCallMarker)` +
-		` OR ${askUserCondition(alias)})`
+		` OR (${content} NOT LIKE :toolCallMarker AND ${content} NOT LIKE :invalidToolCallMarker)` +
+		` OR ${askUserCondition(content)})`
 	);
 }
 
@@ -39,10 +48,20 @@ export const VISIBLE_ROW_MARKERS = {
 	invalidToolCallMarker: `%"type":"${INVALID_TOOL_CALL_PART_TYPE}"%`,
 };
 
-export function buildMessageMatchCondition(alias: string): string {
+export function buildMessageMatchCondition(alias: string, content = contentText(alias)): string {
 	return (
-		`((${alias}.role = 'user' AND LOWER(${alias}.content) LIKE :pattern ${LIKE_ESCAPE_CLAUSE})` +
-		` OR (${alias}.role = 'assistant' AND ${askUserCondition(alias)}` +
-		` AND LOWER(${alias}.content) LIKE :pattern ${LIKE_ESCAPE_CLAUSE}))`
+		`((${alias}.role = 'user' AND LOWER(${content}) LIKE :pattern ${LIKE_ESCAPE_CLAUSE})` +
+		` OR (${alias}.role = 'assistant' AND ${askUserCondition(content)}` +
+		` AND LOWER(${content}) LIKE :pattern ${LIKE_ESCAPE_CLAUSE}))`
 	);
 }
+
+/**
+ * Agents rows that the transcript shows. Machine turns, such as stop reports
+ * and hidden system messages, carry `origin.hidden` and are not conversation.
+ */
+export function buildShownAgentRowCondition(alias: string): string {
+	return `(${alias}.origin IS NULL OR CAST(${alias}.origin AS TEXT) NOT LIKE :hiddenOriginMarker)`;
+}
+
+export const HIDDEN_ORIGIN_MARKERS = { hiddenOriginMarker: '%"hidden":true%' };

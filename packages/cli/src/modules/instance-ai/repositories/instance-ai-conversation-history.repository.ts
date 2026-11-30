@@ -1,14 +1,21 @@
 import { LIKE_ESCAPE_CLAUSE } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, type SelectQueryBuilder } from '@n8n/typeorm';
+import { DataSource, type ObjectLiteral, type SelectQueryBuilder } from '@n8n/typeorm';
 
 import {
 	ASK_USER_CONTENT_MARKERS,
 	buildMessageMatchCondition,
 	buildSearchLikePattern,
+	buildShownAgentRowCondition,
 	buildVisibleRowCondition,
+	contentText,
+	HIDDEN_ORIGIN_MARKERS,
 	VISIBLE_ROW_MARKERS,
 } from './conversation-history-search';
+import { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
+import { AgentMessageEntity } from '@/modules/agents/entities/agent-message.entity';
+
+import { ASSISTANT_AGENT_ID } from '../assistant-agent/assistant-turn-options';
 import { InstanceAiMessage } from '../entities/instance-ai-message.entity';
 import { InstanceAiThread } from '../entities/instance-ai-thread.entity';
 
@@ -24,10 +31,38 @@ const CONVERSATION_ROLES = ['user', 'assistant'];
  */
 const WINDOW_OVERFETCH_FACTOR = 4;
 
-export interface ConversationThreadSearchRow {
+/**
+ * Where a conversation is stored. `instance-ai` threads ran on the current
+ * Assistant runtime (`instance_ai_threads`, `instance_ai_messages`).
+ * `assistant-agent` threads ran on the Agents runtime: ownership, project and
+ * title are in `agent_execution_threads`, the messages in `agents_messages`.
+ */
+export type ConversationThreadSource = 'instance-ai' | 'assistant-agent';
+
+export interface ConversationThreadRef {
 	id: string;
+	source: ConversationThreadSource;
+}
+
+export interface ConversationThreadSearchRow extends ConversationThreadRef {
 	title: string;
 	updatedAt: Date;
+}
+
+export interface ConversationThread extends ConversationThreadRef {
+	title: string;
+}
+
+/**
+ * One stored message, in the same shape for both sources. `content` is the
+ * serialized `AgentMessage` (`{ role, content: parts[] }`), as legacy rows
+ * store it.
+ */
+export interface ConversationHistoryRow {
+	id: string;
+	role: string;
+	createdAt: Date;
+	content: string;
 }
 
 export interface ConversationThreadScope {
@@ -44,7 +79,7 @@ export interface ConversationWindowAnchor {
 }
 
 export interface ConversationWindowParams<T> {
-	threadId: string;
+	thread: ConversationThreadRef;
 	/** Absent for a head/tail read. */
 	anchor?: ConversationWindowAnchor;
 	before: number;
@@ -53,7 +88,7 @@ export interface ConversationWindowParams<T> {
 	 * Maps a fetched row to what the window returns, or `undefined` to drop it.
 	 * The SQL filter is only a coarse pre-filter.
 	 */
-	project: (row: InstanceAiMessage) => T | undefined;
+	project: (row: ConversationHistoryRow) => T | undefined;
 }
 
 export interface ConversationWindow<T> {
@@ -63,7 +98,40 @@ export interface ConversationWindow<T> {
 	hasMoreAfter: boolean;
 }
 
-/** Reads backing the `conversation-history` tool, over threads and messages. */
+/**
+ * Narrows a message query of either source. `content` is the SQL expression
+ * of the serialized message, which differs between the two sources.
+ */
+type RefineMessages = <E extends ObjectLiteral>(
+	qb: SelectQueryBuilder<E>,
+	content: string,
+) => SelectQueryBuilder<E>;
+
+function toLegacyRow(row: InstanceAiMessage): ConversationHistoryRow {
+	return { id: row.id, role: row.role, createdAt: row.createdAt, content: row.content };
+}
+
+function toAgentRow(row: AgentMessageEntity): ConversationHistoryRow {
+	return {
+		id: row.id,
+		role: row.role,
+		createdAt: row.createdAt,
+		content: JSON.stringify(row.content),
+	};
+}
+
+/** Most recently updated first; the id breaks ties, as in each source's own query. */
+function byRecency(a: ConversationThreadSearchRow, b: ConversationThreadSearchRow): number {
+	const diff = b.updatedAt.getTime() - a.updatedAt.getTime();
+	if (diff !== 0) return diff;
+	return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+}
+
+/**
+ * Reads backing the `conversation-history` tool, over the threads and
+ * messages of both Assistant runtimes. Thread reads merge the two sources.
+ * Message reads go to the source of the thread they are given.
+ */
 @Service()
 export class InstanceAiConversationHistoryRepository {
 	constructor(private readonly dataSource: DataSource) {}
@@ -77,19 +145,29 @@ export class InstanceAiConversationHistoryRepository {
 	async searchProjectThreadsForUser(
 		params: ConversationThreadScope & { query: string; limit: number },
 	): Promise<ConversationThreadSearchRow[]> {
-		return await this.pageByRecency(() => this.buildSearchQuery(params), params.limit);
+		return await this.pageByRecency(
+			() => this.buildLegacySearchQuery(params),
+			() => this.buildAgentSearchQuery(params),
+			params.limit,
+		);
 	}
 
 	/** The user's most recently updated threads in one project, no match filter. */
 	async listRecentProjectThreadsForUser(
 		params: ConversationThreadScope & { limit: number },
 	): Promise<ConversationThreadSearchRow[]> {
-		return await this.pageByRecency(() => this.scopedThreads(params), params.limit);
+		return await this.pageByRecency(
+			() => this.scopedLegacyThreads(params),
+			() => this.scopedAgentThreads(params),
+			params.limit,
+		);
 	}
 
 	/** Exact count of the threads `listRecentProjectThreadsForUser` pages over. */
 	async countProjectThreadsForUser(scope: ConversationThreadScope): Promise<number> {
-		return await this.scopedThreads(scope).getCount();
+		const legacy = await this.scopedLegacyThreads(scope).getCount();
+		const agent = this.hasAgentTables() ? await this.scopedAgentThreads(scope).getCount() : 0;
+		return legacy + agent;
 	}
 
 	/** Ownership is part of the query, so a foreign thread reads as missing. */
@@ -97,12 +175,19 @@ export class InstanceAiConversationHistoryRepository {
 		threadId: string,
 		userId: string,
 		projectId: string,
-	): Promise<InstanceAiThread | null> {
-		return await this.threads()
+	): Promise<ConversationThread | null> {
+		const legacy = await this.legacyThreads()
 			.where('t.id = :threadId', { threadId })
 			.andWhere('t.resourceId = :userId', { userId })
 			.andWhere('t.projectId = :projectId', { projectId })
 			.getOne();
+		if (legacy) return { id: legacy.id, title: legacy.title, source: 'instance-ai' };
+
+		if (!this.hasAgentTables()) return null;
+		const agent = await this.ownedAgentThreads(userId, projectId)
+			.andWhere('t.id = :threadId', { threadId })
+			.getOne();
+		return agent ? { id: agent.id, title: agent.title ?? '', source: 'assistant-agent' } : null;
 	}
 
 	/**
@@ -115,23 +200,21 @@ export class InstanceAiConversationHistoryRepository {
 	 * pool holds two connections, and a concurrent burst would occupy both.
 	 */
 	async findSearchMatchRows(
-		threadIds: string[],
+		threads: ConversationThreadRef[],
 		query: string,
 		maxRowsPerThread: number,
-	): Promise<Map<string, InstanceAiMessage[]>> {
-		const byThread = new Map<string, InstanceAiMessage[]>();
+	): Promise<Map<string, ConversationHistoryRow[]>> {
+		const byThread = new Map<string, ConversationHistoryRow[]>();
 		if (maxRowsPerThread <= 0) return byThread;
 
-		for (const threadId of threadIds) {
-			const rows = await this.orderMessages(this.messages(), 'DESC')
-				.where('m.threadId = :threadId', { threadId })
-				.andWhere(buildMessageMatchCondition('m'), {
-					pattern: buildSearchLikePattern(query),
-					...ASK_USER_CONTENT_MARKERS,
-				})
-				.take(maxRowsPerThread)
-				.getMany();
-			byThread.set(threadId, rows);
+		const matchParams = { pattern: buildSearchLikePattern(query), ...ASK_USER_CONTENT_MARKERS };
+		for (const thread of threads) {
+			const rows = await this.readMessages(thread, (qb, content) =>
+				this.orderMessages(qb, 'DESC')
+					.andWhere(buildMessageMatchCondition('m', content), matchParams)
+					.take(maxRowsPerThread),
+			);
+			byThread.set(thread.id, rows);
 		}
 		return byThread;
 	}
@@ -141,15 +224,15 @@ export class InstanceAiConversationHistoryRepository {
 	 * per-thread reads use. One `take(1)` query per thread, sequential like
 	 * {@link findSearchMatchRows}: a correlated `MIN` goes quadratic on long threads.
 	 */
-	async findFirstUserMessages(threadIds: string[]): Promise<Map<string, InstanceAiMessage>> {
-		const byThread = new Map<string, InstanceAiMessage>();
-		for (const threadId of threadIds) {
-			const row = await this.orderMessages(this.messages(), 'ASC')
-				.where('m.threadId = :threadId', { threadId })
-				.andWhere("m.role = 'user'")
-				.take(1)
-				.getOne();
-			if (row) byThread.set(threadId, row);
+	async findFirstUserMessages(
+		threads: ConversationThreadRef[],
+	): Promise<Map<string, ConversationHistoryRow>> {
+		const byThread = new Map<string, ConversationHistoryRow>();
+		for (const thread of threads) {
+			const [row] = await this.readMessages(thread, (qb) =>
+				this.orderMessages(qb, 'ASC').andWhere("m.role = 'user'").take(1),
+			);
+			if (row) byThread.set(thread.id, row);
 		}
 		return byThread;
 	}
@@ -160,12 +243,13 @@ export class InstanceAiConversationHistoryRepository {
 	 * found" instead of yielding an anchor the window then drops.
 	 */
 	async findMessageInThread(
-		threadId: string,
+		thread: ConversationThreadRef,
 		messageId: string,
-	): Promise<InstanceAiMessage | null> {
-		return await this.conversationRows(threadId)
-			.andWhere('m.id = :messageId', { messageId })
-			.getOne();
+	): Promise<ConversationHistoryRow | null> {
+		const [row] = await this.readMessages(thread, (qb, content) =>
+			this.conversationRows(qb, content).andWhere('m.id = :messageId', { messageId }).take(1),
+		);
+		return row ?? null;
 	}
 
 	/**
@@ -178,17 +262,17 @@ export class InstanceAiConversationHistoryRepository {
 	async getConversationWindow<T>(
 		params: ConversationWindowParams<T>,
 	): Promise<ConversationWindow<T>> {
-		const { threadId, anchor, before, after, project } = params;
+		const { thread, anchor, before, after, project } = params;
 
 		if (!anchor) {
 			// The tool rejects `before` + `after` without an anchor, so a tail read
 			// wins here if both ever arrive together.
 			if (before > 0) {
-				const tail = await this.fetchWindowSide(threadId, 'older', before, project);
+				const tail = await this.fetchWindowSide(thread, 'older', before, project);
 				return { rows: tail.rows, hasMoreBefore: tail.hasMore, hasMoreAfter: false };
 			}
 
-			const head = await this.fetchWindowSide(threadId, 'newer', after, project);
+			const head = await this.fetchWindowSide(thread, 'newer', after, project);
 			return { rows: head.rows, hasMoreBefore: false, hasMoreAfter: head.hasMore };
 		}
 
@@ -196,11 +280,11 @@ export class InstanceAiConversationHistoryRepository {
 		// so the anchor is fetched with the same visibility filter as the rest. An
 		// anchor the projector drops simply frees its slot for one more older row.
 		const [anchorAndOlder, newer] = await Promise.all([
-			this.fetchWindowSide(threadId, 'older', before + 1, project, {
+			this.fetchWindowSide(thread, 'older', before + 1, project, {
 				anchor,
 				includeAnchor: true,
 			}),
-			this.fetchWindowSide(threadId, 'newer', after, project, { anchor }),
+			this.fetchWindowSide(thread, 'newer', after, project, { anchor }),
 		]);
 
 		return {
@@ -210,23 +294,45 @@ export class InstanceAiConversationHistoryRepository {
 		};
 	}
 
-	/** One page of threads, most recently updated first. */
+	/**
+	 * One page of threads from both sources, most recently updated first. Each
+	 * source returns its own newest `limit`, so the merged page is exact.
+	 */
 	private async pageByRecency(
-		scope: () => SelectQueryBuilder<InstanceAiThread>,
+		legacyScope: () => SelectQueryBuilder<InstanceAiThread>,
+		agentScope: () => SelectQueryBuilder<AgentExecutionThread>,
 		limit: number,
 	): Promise<ConversationThreadSearchRow[]> {
-		const threads = await scope()
+		const legacy = await legacyScope()
 			.orderBy('t.updatedAt', 'DESC')
 			// Tiebreak so equal timestamps still page deterministically.
 			.addOrderBy('t.id', 'DESC')
 			.limit(limit)
 			.getMany();
-
-		return threads.map((thread) => ({
+		const rows: ConversationThreadSearchRow[] = legacy.map((thread) => ({
 			id: thread.id,
 			title: thread.title,
 			updatedAt: thread.updatedAt,
+			source: 'instance-ai',
 		}));
+
+		if (this.hasAgentTables()) {
+			const agent = await agentScope()
+				.orderBy(this.agentThreadUpdatedAt(), 'DESC')
+				.addOrderBy('t.id', 'DESC')
+				.limit(limit)
+				.getMany();
+			for (const thread of agent) {
+				rows.push({
+					id: thread.id,
+					title: thread.title ?? '',
+					updatedAt: thread.updatedAt,
+					source: 'assistant-agent',
+				});
+			}
+		}
+
+		return rows.sort(byRecency).slice(0, limit);
 	}
 
 	/**
@@ -235,8 +341,10 @@ export class InstanceAiConversationHistoryRepository {
 	 * Sub-agent threads drop out implicitly: their synthetic
 	 * `instance-ai-subagent:*` resource id never equals a user id.
 	 */
-	private scopedThreads(scope: ConversationThreadScope): SelectQueryBuilder<InstanceAiThread> {
-		const qb = this.threads();
+	private scopedLegacyThreads(
+		scope: ConversationThreadScope,
+	): SelectQueryBuilder<InstanceAiThread> {
+		const qb = this.legacyThreads();
 		const hasMessages = qb
 			.subQuery()
 			.select('1')
@@ -251,15 +359,51 @@ export class InstanceAiConversationHistoryRepository {
 			.andWhere(`EXISTS ${hasMessages}`);
 	}
 
+	/** The Agents runtime counterpart of {@link scopedLegacyThreads}. */
+	private scopedAgentThreads(
+		scope: ConversationThreadScope,
+	): SelectQueryBuilder<AgentExecutionThread> {
+		const qb = this.ownedAgentThreads(scope.userId, scope.projectId);
+		const hasMessages = qb
+			.subQuery()
+			.select('1')
+			.from(AgentMessageEntity, 'started')
+			.where('started.threadId = t.id')
+			.getQuery();
+
+		return qb
+			.andWhere('t.id != :excludeThreadId', { excludeThreadId: scope.excludeThreadId })
+			.andWhere(`EXISTS ${hasMessages}`);
+	}
+
+	/**
+	 * The Assistant sessions that the user sees in the sidebar: private
+	 * top-level sessions with the Assistant agent. Delegated child sessions
+	 * (`parentThreadId`) and builder sub-agent memory threads, which have no
+	 * session row, are not conversations of the user.
+	 */
+	private ownedAgentThreads(
+		userId: string,
+		projectId: string,
+	): SelectQueryBuilder<AgentExecutionThread> {
+		return this.dataSource
+			.createQueryBuilder(AgentExecutionThread, 't')
+			.where('t.agentId = :agentId', { agentId: ASSISTANT_AGENT_ID })
+			.andWhere('t.ownerId = :userId', { userId })
+			.andWhere("t.accessScope = 'user'")
+			.andWhere('t.parentThreadId IS NULL')
+			.andWhere('t.projectId = :projectId', { projectId });
+	}
+
 	/**
 	 * Scoping + match filter. The correlated `EXISTS` keeps this a single round
 	 * trip, and reuses `buildMessageMatchCondition` so what counts as a matching
 	 * message stays identical across thread search and excerpt fetching.
 	 */
-	private buildSearchQuery(
+	private buildLegacySearchQuery(
 		params: ConversationThreadScope & { query: string },
 	): SelectQueryBuilder<InstanceAiThread> {
-		const qb = this.scopedThreads(params);
+		const qb = this.scopedLegacyThreads(params);
 
 		const messageMatch = qb
 			.subQuery()
@@ -277,6 +421,30 @@ export class InstanceAiConversationHistoryRepository {
 			});
 	}
 
+	/** The Agents runtime counterpart of {@link buildLegacySearchQuery}. */
+	private buildAgentSearchQuery(
+		params: ConversationThreadScope & { query: string },
+	): SelectQueryBuilder<AgentExecutionThread> {
+		const qb = this.scopedAgentThreads(params);
+
+		const messageMatch = qb
+			.subQuery()
+			.select('1')
+			.from(AgentMessageEntity, 'm')
+			.where('m.threadId = t.id')
+			.andWhere(buildShownAgentRowCondition('m'))
+			.andWhere(buildMessageMatchCondition('m', contentText('m', 'json')))
+			.getQuery();
+
+		return qb
+			.andWhere(`(LOWER(t.title) LIKE :pattern ${LIKE_ESCAPE_CLAUSE} OR EXISTS ${messageMatch})`)
+			.setParameters({
+				pattern: buildSearchLikePattern(params.query),
+				...ASK_USER_CONTENT_MARKERS,
+				...HIDDEN_ORIGIN_MARKERS,
+			});
+	}
+
 	/**
 	 * One side of a window: up to `limit` visible rows older or newer than the
 	 * anchor (or the thread's tail/head without one), returned oldest-first.
@@ -287,25 +455,26 @@ export class InstanceAiConversationHistoryRepository {
 	 * the cap resolves `hasMore` without a second query.
 	 */
 	private async fetchWindowSide<T>(
-		threadId: string,
+		thread: ConversationThreadRef,
 		direction: 'older' | 'newer',
 		limit: number,
-		project: (row: InstanceAiMessage) => T | undefined,
+		project: (row: ConversationHistoryRow) => T | undefined,
 		boundary?: { anchor: ConversationWindowAnchor; includeAnchor?: boolean },
 	): Promise<{ rows: T[]; hasMore: boolean }> {
-		const qb = this.conversationRows(threadId);
-		if (boundary) {
-			const timeOp = direction === 'older' ? '<' : '>';
-			const idOp = direction === 'older' ? (boundary.includeAnchor ? '<=' : '<') : '>';
-			qb.andWhere(
-				`(m.createdAt ${timeOp} :anchorAt OR (m.createdAt = :anchorAt AND m.id ${idOp} :anchorId))`,
-				{ anchorAt: boundary.anchor.createdAt, anchorId: boundary.anchor.id },
-			);
-		}
-
 		const sqlOrder = direction === 'older' ? 'DESC' : 'ASC';
 		const fetchLimit = limit * WINDOW_OVERFETCH_FACTOR + 1;
-		const fetched = await this.orderMessages(qb, sqlOrder).take(fetchLimit).getMany();
+		const fetched = await this.readMessages(thread, (qb, content) => {
+			const rows = this.conversationRows(qb, content);
+			if (boundary) {
+				const timeOp = direction === 'older' ? '<' : '>';
+				const idOp = direction === 'older' ? (boundary.includeAnchor ? '<=' : '<') : '>';
+				rows.andWhere(
+					`(m.createdAt ${timeOp} :anchorAt OR (m.createdAt = :anchorAt AND m.id ${idOp} :anchorId))`,
+					{ anchorAt: boundary.anchor.createdAt, anchorId: boundary.anchor.id },
+				);
+			}
+			return this.orderMessages(rows, sqlOrder).take(fetchLimit);
+		});
 
 		const rows: T[] = [];
 		let moreVisibleFetched = false;
@@ -326,22 +495,75 @@ export class InstanceAiConversationHistoryRepository {
 		return { rows: direction === 'older' ? rows.reverse() : rows, hasMore };
 	}
 
-	private conversationRows(threadId: string): SelectQueryBuilder<InstanceAiMessage> {
-		return this.messages()
-			.where('m.threadId = :threadId', { threadId })
-			.andWhere('m.role IN (:...roles)', { roles: CONVERSATION_ROLES })
-			.andWhere(buildVisibleRowCondition('m'), VISIBLE_ROW_MARKERS);
+	/** The messages of one thread, read from the source of the thread. */
+	private async readMessages(
+		thread: ConversationThreadRef,
+		refine: RefineMessages,
+	): Promise<ConversationHistoryRow[]> {
+		if (thread.source === 'assistant-agent') {
+			const rows = await refine(
+				this.shownAgentMessages(thread.id),
+				contentText('m', 'json'),
+			).getMany();
+			return rows.map(toAgentRow);
+		}
+		const rows = await refine(
+			this.legacyMessages().where('m.threadId = :threadId', { threadId: thread.id }),
+			contentText('m'),
+		).getMany();
+		return rows.map(toLegacyRow);
 	}
 
-	private orderMessages(qb: SelectQueryBuilder<InstanceAiMessage>, order: 'ASC' | 'DESC') {
+	private conversationRows<E extends ObjectLiteral>(
+		qb: SelectQueryBuilder<E>,
+		content: string,
+	): SelectQueryBuilder<E> {
+		return qb
+			.andWhere('m.role IN (:...roles)', { roles: CONVERSATION_ROLES })
+			.andWhere(buildVisibleRowCondition('m', content), VISIBLE_ROW_MARKERS);
+	}
+
+	private orderMessages<E extends ObjectLiteral>(
+		qb: SelectQueryBuilder<E>,
+		order: 'ASC' | 'DESC',
+	): SelectQueryBuilder<E> {
 		return qb.orderBy('m.createdAt', order).addOrderBy('m.id', order);
 	}
 
-	private threads(): SelectQueryBuilder<InstanceAiThread> {
+	/**
+	 * Agents rows of one thread that the transcript shows. Only the columns
+	 * the reads need: `modelContent` holds the enriched model input and can be
+	 * much larger than what the user wrote.
+	 */
+	private shownAgentMessages(threadId: string): SelectQueryBuilder<AgentMessageEntity> {
+		return this.dataSource
+			.createQueryBuilder(AgentMessageEntity, 'm')
+			.select(['m.id', 'm.role', 'm.createdAt', 'm.content'])
+			.where('m.threadId = :threadId', { threadId })
+			.andWhere(buildShownAgentRowCondition('m'), HIDDEN_ORIGIN_MARKERS);
+	}
+
+	/**
+	 * The `updatedAt` of a session row as a sortable value. SQLite can hold
+	 * these timestamps in more than one text format, so it sorts a normalized
+	 * form, as `AgentExecutionThreadRepository` does.
+	 */
+	private agentThreadUpdatedAt(): string {
+		return this.dataSource.options.type === 'postgres'
+			? 't.updatedAt'
+			: "STRFTIME('%Y-%m-%d %H:%M:%f', t.updatedAt)";
+	}
+
+	/** False when the `agents` module is off, so its tables are not mapped. */
+	private hasAgentTables(): boolean {
+		return this.dataSource.hasMetadata(AgentExecutionThread);
+	}
+
+	private legacyThreads(): SelectQueryBuilder<InstanceAiThread> {
 		return this.dataSource.createQueryBuilder(InstanceAiThread, 't');
 	}
 
-	private messages(): SelectQueryBuilder<InstanceAiMessage> {
+	private legacyMessages(): SelectQueryBuilder<InstanceAiMessage> {
 		return this.dataSource.createQueryBuilder(InstanceAiMessage, 'm');
 	}
 }
