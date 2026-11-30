@@ -129,31 +129,66 @@ export function evaluateScaleSlo(
 ): ScaleSloEvaluation {
 	const violations: string[] = [];
 
-	if (observation.oomKills > profile.slo.maxOomKills) {
+	if (observation.profileId !== profile.id) {
+		violations.push(
+			`Observation profileId (${observation.profileId}) does not match evaluated profile (${profile.id})`,
+		);
+	}
+
+	const numericMetrics: ReadonlyArray<readonly [string, number]> = [
+		['oomKills', observation.oomKills],
+		['lostAcceptedExecutions', observation.lostAcceptedExecutions],
+		['p99LatencyMs', observation.p99LatencyMs],
+		['peakWorkerRssMb', observation.peakWorkerRssMb],
+		['blobOffloadCount', observation.blobOffloadCount],
+		['status429Count', observation.status429Count],
+		['status503Count', observation.status503Count],
+	];
+
+	for (const [metricName, value] of numericMetrics) {
+		if (!Number.isFinite(value) || value < 0) {
+			violations.push(`Metric ${metricName} must be a finite non-negative number (got ${value})`);
+		}
+	}
+
+	if (Number.isFinite(observation.oomKills) && observation.oomKills > profile.slo.maxOomKills) {
 		violations.push(
 			`Observed ${observation.oomKills} OOM kills (limit: ${profile.slo.maxOomKills})`,
 		);
 	}
 
-	if (observation.lostAcceptedExecutions > profile.slo.maxLostAcceptedExecutions) {
+	if (
+		Number.isFinite(observation.lostAcceptedExecutions) &&
+		observation.lostAcceptedExecutions > profile.slo.maxLostAcceptedExecutions
+	) {
 		violations.push(
 			`Lost ${observation.lostAcceptedExecutions} accepted executions (limit: ${profile.slo.maxLostAcceptedExecutions})`,
 		);
 	}
 
-	if (observation.p99LatencyMs > profile.slo.maxP99LatencyMs) {
+	if (
+		Number.isFinite(observation.p99LatencyMs) &&
+		observation.p99LatencyMs > profile.slo.maxP99LatencyMs
+	) {
 		violations.push(
 			`p99 latency ${observation.p99LatencyMs}ms exceeded SLO (${profile.slo.maxP99LatencyMs}ms)`,
 		);
 	}
 
-	if (observation.peakWorkerRssMb > profile.workerMemoryMb) {
+	if (
+		Number.isFinite(observation.peakWorkerRssMb) &&
+		observation.peakWorkerRssMb > profile.workerMemoryMb
+	) {
 		violations.push(
 			`Peak worker RSS (${observation.peakWorkerRssMb} MiB) exceeded container limit (${profile.workerMemoryMb} MiB)`,
 		);
 	}
 
-	if (profile.slo.requireBlobOffload && observation.blobOffloadCount === 0) {
+	if (
+		profile.slo.requireBlobOffload &&
+		Number.isFinite(observation.blobOffloadCount) &&
+		observation.blobOffloadCount <= 0
+	) {
 		violations.push(
 			'Expected BlobRef payload offloading during large-payload burst, but offload count was 0',
 		);
@@ -161,7 +196,9 @@ export function evaluateScaleSlo(
 
 	if (
 		profile.slo.requireBackpressureResponses &&
-		observation.status429Count + observation.status503Count === 0
+		Number.isFinite(observation.status429Count) &&
+		Number.isFinite(observation.status503Count) &&
+		observation.status429Count + observation.status503Count <= 0
 	) {
 		violations.push(
 			'Expected fail-closed 429/503 backpressure responses during saturation, but observed 0',
