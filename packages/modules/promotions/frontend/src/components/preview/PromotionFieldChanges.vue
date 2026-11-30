@@ -89,7 +89,7 @@ const sides = computed(() =>
 		</div>
 		<div
 			v-for="dataChange in dataChanges"
-			:key="dataChange.label ?? dataChange.field"
+			:key="`${dataChange.field}:${dataChange.label ?? ''}`"
 			:class="$style.data"
 			data-test-id="promotion-preview-data-diff"
 		>

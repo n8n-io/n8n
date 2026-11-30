@@ -17,6 +17,7 @@ import {
 	type IconName,
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import uniqBy from 'lodash/uniqBy';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 import { usePromotionBindingCreation } from '../../composables/usePromotionBindingCreation';
@@ -147,7 +148,7 @@ type HardConflict = Exclude<
 const conflictRow = (conflict: HardConflict, index: number): BlockerRow => {
 	if (conflict.kind === 'skill')
 		return {
-			key: `skill:${conflict.id}`,
+			key: `skill:${conflict.id}:${conflict.reason}`,
 			status: status('conflict'),
 			detail: i18n.baseText(`promotions.bindings.conflicts.skill-conflict.${conflict.reason}`),
 			icon: resourceIcon('skill'),
@@ -248,7 +249,7 @@ const blockerRows = computed<BlockerRow[]>(() => {
 			status: status('access'),
 			detail: i18n.baseText('promotions.preview.blockers.access'),
 		})),
-		...bindings.hardConflicts.value.map(conflictRow),
+		...uniqBy(bindings.hardConflicts.value.map(conflictRow), 'key'),
 		...movedWorkflows.map((move) => movedRow('workflow', move)),
 		...movedFolders.map((move) => movedRow('folder', move)),
 	];

@@ -11,6 +11,30 @@ const renderComponent = createComponentRenderer(PromotionBlockers, {
 	global: { stubs: { N8nIcon: true } },
 });
 
+it('shows each distinct reason for a Skill once', () => {
+	const result = blocked({
+		missingBindings: [],
+		conflicts: [
+			{ kind: 'skill', code: 'skill-conflict', id: 'skill_one', reason: 'name-conflict' },
+			{ kind: 'skill', code: 'skill-conflict', id: 'skill_one', reason: 'name-conflict' },
+			{ kind: 'skill', code: 'skill-conflict', id: 'skill_one', reason: 'in-use' },
+		],
+	});
+	const { getAllByText } = renderComponent({
+		props: {
+			busy: false,
+			check: {
+				environmentId: result.environmentId,
+				git: result.git,
+				...result.check,
+				movedWorkflows: [],
+				movedFolders: [],
+			},
+		},
+	});
+	expect(getAllByText('skill_one')).toHaveLength(2);
+});
+
 it.each([
 	['unavailable', 'Skills are unavailable on this instance. Ask an instance admin to enable them.'],
 	['in-use', 'An agent still uses this skill. Remove its references before you delete the skill.'],

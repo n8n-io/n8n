@@ -31,6 +31,13 @@ const readOnly = (checked: boolean) => ({ checked, indeterminate: false, disable
 
 const cases: Case[] = [
 	{
+		name: 'a removed Skill without the copied snapshot notice',
+		direction: 'apply',
+		resource: resource({ key: 'skill:s1', name: 'Guide', change: 'deleted' }),
+		shows: ['Guide'],
+		hides: ['Source connections and pinned versions stay unchanged.'],
+	},
+	{
 		name: 'Skill snapshots, consumer impact, and a binary file notice',
 		direction: 'apply',
 		resource: resource({ key: 'skill:s1', name: 'Guide', change: 'added', followingAgentCount: 2 }),

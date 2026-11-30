@@ -183,7 +183,11 @@ const tagNote = computed(() => {
 
 			<CollapsibleContent>
 				<div :class="$style.notices">
-					<N8nCallout v-if="resource.type === 'skill'" theme="info" slim>
+					<N8nCallout
+						v-if="resource.type === 'skill' && resource.change !== 'deleted'"
+						theme="info"
+						slim
+					>
 						{{ i18n.baseText('promotions.preview.skill.snapshot') }}
 						<span v-if="resource.followingAgentCount !== undefined">{{
 							i18n.baseText('promotions.preview.skill.following', {
