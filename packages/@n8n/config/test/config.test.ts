@@ -1360,6 +1360,8 @@ describe('GlobalConfig', () => {
 			['an infinite version', 'a@Infinity'],
 			['a non-numeric version', 'a@x'],
 			['a zero version', 'a@0'],
+			['a duplicate type', 'a@1,a@5'],
+			['a duplicate type with different spacing', 'a@1, a @2'],
 			['an empty type', '@1'],
 		])('should warn and fall back to an empty list for %s', (_, value) => {
 			expect(parse(value)).toEqual([]);
