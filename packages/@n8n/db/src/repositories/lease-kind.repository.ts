@@ -6,6 +6,7 @@ import { DataSource } from '@n8n/typeorm';
 import { LeaseKind } from '../entities';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
+import { dbStatementNowLiteral, dbStatementNowPlusMsLiteral } from '../utils/dialect-time';
 
 class LeaseKindTable extends BaseRepository<LeaseKind> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -52,6 +53,73 @@ export class LeaseKindRepository {
 		return row?.fencingTokenCounter;
 	}
 
+	async takeSyncLock(
+		kind: string,
+		roundId: string,
+		lockSeconds: number,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		assertLockSeconds(lockSeconds);
+		const now = dbStatementNowLiteral(this.isPostgres);
+		const manager = this.table.managerFor(ctx);
+		const query = manager
+			.createQueryBuilder()
+			.update(LeaseKind)
+			.set({
+				syncLockRoundId: roundId,
+				syncLockExpiresAt: () => dbStatementNowPlusMsLiteral(this.isPostgres, lockSeconds * 1000),
+			});
+		if (this.isPostgres) {
+			const target = manager
+				.createQueryBuilder(LeaseKind, 'lk')
+				.select('lk.kind')
+				.where('lk.kind = :kind')
+				.andWhere(`(lk.syncLockRoundId IS NULL OR lk.syncLockExpiresAt <= ${now})`)
+				.setLock('pessimistic_write')
+				.setOnLocked('skip_locked')
+				.getQuery();
+			query.where(`kind IN (${target})`, { kind });
+		} else {
+			query.where(`kind = :kind AND ("syncLockRoundId" IS NULL OR "syncLockExpiresAt" <= ${now})`, {
+				kind,
+			});
+		}
+		const result = await query.execute();
+		return result.affected === 1;
+	}
+
+	async confirmSyncLock(
+		kind: string,
+		roundId: string,
+		lockSeconds: number,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		assertLockSeconds(lockSeconds);
+		const result = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.update(LeaseKind)
+			.set({
+				syncLockExpiresAt: () => dbStatementNowPlusMsLiteral(this.isPostgres, lockSeconds * 1000),
+			})
+			.where(
+				`kind = :kind AND "syncLockRoundId" = :roundId AND "syncLockExpiresAt" > ${dbStatementNowLiteral(this.isPostgres)}`,
+				{ kind, roundId },
+			)
+			.execute();
+		return result.affected === 1;
+	}
+
+	async releaseSyncLock(kind: string, roundId: string, ctx: OperationContext): Promise<void> {
+		await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.update(LeaseKind)
+			.set({ syncLockRoundId: null, syncLockExpiresAt: null })
+			.where('kind = :kind AND "syncLockRoundId" = :roundId', { kind, roundId })
+			.execute();
+	}
+
 	/** Moves the fencing token counter up by `count`. Call it after `lockAndFetchTokenCounter` in the same transaction, so token ranges never overlap. Rejects a `count` below one. */
 	async advanceTokenCounter(kind: string, count: number, ctx: OperationContext): Promise<void> {
 		if (!Number.isSafeInteger(count) || count < 1) {
@@ -64,5 +132,11 @@ export class LeaseKindRepository {
 			.set({ fencingTokenCounter: () => `"fencingTokenCounter" + ${count}` })
 			.where('kind = :kind', { kind })
 			.execute();
+	}
+}
+
+function assertLockSeconds(lockSeconds: number): void {
+	if (!Number.isSafeInteger(lockSeconds) || lockSeconds < 1) {
+		throw new UnexpectedError('Sync lock seconds must be a positive safe integer');
 	}
 }
