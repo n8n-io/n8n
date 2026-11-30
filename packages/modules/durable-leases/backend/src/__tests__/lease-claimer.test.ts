@@ -703,6 +703,16 @@ describe('LeaseClaimer', () => {
 			expect(logger.warn).toHaveBeenCalled();
 			expect(leaseOf('a').signal.aborted).toBe(false);
 		});
+
+		it('starts no read for a renewal after the claimer stopped', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			await claimer.stop();
+
+			await beat();
+
+			expect(leases.findHeldBySession).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('session loss', () => {
