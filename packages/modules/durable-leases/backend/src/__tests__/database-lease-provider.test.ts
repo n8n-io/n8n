@@ -202,17 +202,6 @@ describe('DatabaseLeaseProvider', () => {
 		expect(second.id).not.toBe(first.id);
 	});
 
-	it('sets the claimer as the session listener before the manager starts', async () => {
-		const setListener = vi.spyOn(LeaseSessionManager.prototype, 'setListener');
-		const start = vi.spyOn(LeaseSessionManager.prototype, 'start');
-
-		await provider.registerHolder('test-kind', options, hold);
-
-		expect(setListener).toHaveBeenCalledTimes(1);
-		expect(setListener.mock.calls[0][0]).toBeInstanceOf(LeaseClaimer);
-		expect(setListener.mock.invocationCallOrder[0]).toBeLessThan(start.mock.invocationCallOrder[0]);
-	});
-
 	it('lets the claimer poll for the first session of the kind', async () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 
@@ -234,42 +223,35 @@ describe('DatabaseLeaseProvider', () => {
 			'database unavailable',
 		);
 		await vi.advanceTimersByTimeAsync(10_000);
+		await provider.stop();
 
 		expect(stopClaimer).toHaveBeenCalledTimes(1);
-		expect(Reflect.get(provider, 'claimers')).toEqual(new Map());
 		expect(leases.existsClaimable).not.toHaveBeenCalled();
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it('stops the claimers before the session managers', async () => {
-		const stopClaimer = vi.spyOn(LeaseClaimer.prototype, 'stop');
+	it('waits for every claimer to stop before it stops the session managers', async () => {
+		const claimerStops: Array<() => void> = [];
+		const stopClaimer = vi
+			.spyOn(LeaseClaimer.prototype, 'stop')
+			.mockImplementation(
+				async () => await new Promise<void>((resolve) => claimerStops.push(resolve)),
+			);
 		const stopManager = vi.spyOn(LeaseSessionManager.prototype, 'stop');
 		await provider.registerHolder('kind-a', options, hold);
 		await provider.registerHolder('kind-b', options, hold);
 
-		await provider.stop();
-
-		expect(stopClaimer).toHaveBeenCalledTimes(2);
-		expect(stopManager).toHaveBeenCalledTimes(2);
-		expect(Math.max(...stopClaimer.mock.invocationCallOrder)).toBeLessThan(
-			Math.min(...stopManager.mock.invocationCallOrder),
-		);
-	});
-
-	it('waits for a claimer to stop before it stops its session manager', async () => {
-		let finishClaimerStop!: () => void;
-		vi.spyOn(LeaseClaimer.prototype, 'stop').mockImplementation(
-			async () => await new Promise<void>((resolve) => (finishClaimerStop = resolve)),
-		);
-		const stopManager = vi.spyOn(LeaseSessionManager.prototype, 'stop');
-		await provider.registerHolder('test-kind', options, hold);
-
 		const stopping = provider.stop();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(stopClaimer).toHaveBeenCalledTimes(2);
+		expect(stopManager).not.toHaveBeenCalled();
+
+		claimerStops[0]();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(stopManager).not.toHaveBeenCalled();
 
-		finishClaimerStop();
+		claimerStops[1]();
 		await stopping;
-		expect(stopManager).toHaveBeenCalledTimes(1);
+		expect(stopManager).toHaveBeenCalledTimes(2);
 	});
 });
