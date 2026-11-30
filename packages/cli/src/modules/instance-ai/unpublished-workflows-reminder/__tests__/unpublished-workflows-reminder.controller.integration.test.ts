@@ -9,6 +9,7 @@ import {
 } from '@n8n/backend-test-utils';
 import { UNPUBLISHED_WORKFLOWS_REMINDER_FLAG } from '@n8n/api-types';
 import { PostHogClient } from '@n8n/backend-services';
+import { InstanceAiConfig } from '@n8n/config';
 import { type User, UserRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { stringify } from 'flatted';
@@ -17,6 +18,9 @@ import type { INode, IRunExecutionData, IWorkflowBase, WorkflowExecuteMode } fro
 import { createExecution } from '@test-integration/db/executions';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+
+// Only the instance-ai module loads here, so the agents tables the Assistant agent needs are missing.
+Container.get(InstanceAiConfig).assistantAgentEnabled = false;
 
 const testServer = setupTestServer({
 	endpointGroups: ['instance-ai'],

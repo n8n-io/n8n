@@ -1,3 +1,4 @@
+import { UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG } from '../../internal-messages';
 import { loadReplayedMessages, type AgentDbMessage, type BuiltMemory } from '@n8n/agents';
 import {
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,
@@ -804,6 +805,7 @@ async function buildOpeningTurn(
 		environment?: Record<string, unknown>;
 		user?: User;
 		resumeReason?: string;
+		handoffContext?: Record<string, unknown>;
 	} = {},
 ) {
 	const conversationHistory = {
@@ -831,6 +833,7 @@ async function buildOpeningTurn(
 			fileAttachments: (params.fileAttachments ?? []) as never,
 			contextAttachments: (params.contextAttachments ?? []) as never,
 			...(params.titledByRuntime !== undefined ? { titledByRuntime: params.titledByRuntime } : {}),
+			...(params.handoffContext ? { handoffContext: params.handoffContext as never } : {}),
 		},
 	);
 	const update = memory.patchThread.mock.results[0]?.value as Promise<unknown> | undefined;
@@ -841,6 +844,31 @@ async function buildOpeningTurn(
 			conversationHistory.getPastConversationsSection.mock.calls.length > 0,
 	};
 }
+
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+describe('AssistantTurnInputBuilder — unpublished workflows reminder hand-off', () => {
+	const handoffContext = {
+		source: 'unpublished-workflows-reminder',
+		workflowId: 'wf-1',
+		status: 'manualOnly',
+	};
+
+	it('adds the publish helper for the variant arm', async () => {
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), {
+			handoffContext,
+			environment: { unpublishedWorkflowsReminderEnabled: true },
+		});
+
+		expect(fullMessage).toContain(UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG);
+	});
+
+	it('leaves the publish helper out for users outside the variant arm', async () => {
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), { handoffContext });
+
+		expect(fullMessage).not.toContain(UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG);
+	});
+});
+// EOF Experiment cleanup
 
 describe('AssistantTurnInputBuilder — current user', () => {
 	const openedThread = { title: 'Existing', metadata: { [OPENED_METADATA_KEY]: true } };

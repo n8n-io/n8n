@@ -36,10 +36,6 @@ export class UnpublishedWorkflowsReminderModal extends BasePage {
 		await this.container.waitFor({ state: 'hidden' });
 	}
 
-	/**
-	 * Resolves with the next eligibility check of the reminder. Call it before the
-	 * navigation that loads the app.
-	 */
 	/** Resolves when the server stored the day and the workflows of the modal. */
 	async waitForShownSave(): Promise<Response> {
 		return await this.page.waitForResponse(
@@ -50,6 +46,10 @@ export class UnpublishedWorkflowsReminderModal extends BasePage {
 		);
 	}
 
+	/**
+	 * Resolves with the next eligibility check of the reminder. Call it before the
+	 * navigation that loads the app.
+	 */
 	async waitForEligibilityCheck(): Promise<Response> {
 		return await this.page.waitForResponse(
 			(response) =>
