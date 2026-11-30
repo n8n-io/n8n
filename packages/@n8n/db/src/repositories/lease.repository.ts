@@ -3,6 +3,7 @@ import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
 import type { QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@n8n/typeorm';
+import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 
 import { Lease, LeaseSession } from '../entities';
 import {
@@ -50,6 +51,21 @@ export interface HeldLeaseToken {
 	key: string;
 	fencingToken: number;
 }
+
+export interface DesiredLease {
+	key: string;
+	data: Record<string, unknown>;
+	dataHash: string;
+}
+
+export interface StoredLeaseDigest {
+	key: string;
+	dataHash: string;
+}
+
+const DIGEST_CHUNK_SIZE = 500;
+
+const INSERT_CHUNK_SIZE = 100;
 
 const assertNonNegativeSafeInteger = (value: number, name: string) => {
 	if (!Number.isSafeInteger(value) || value < 0) {
@@ -135,6 +151,7 @@ export class LeaseRepository {
 					fencingToken: assignment.fencingToken,
 					claimedAt: () => dbStatementStartLiteral(this.isPostgres),
 					readyAt: null,
+					revokedAt: null,
 					failedStartAttempts: assignment.failedStartAttempts,
 					nextStartAttemptAt: () =>
 						dbStatementStartPlusMsLiteral(this.isPostgres, assignment.backoffSeconds * 1000),
@@ -219,6 +236,79 @@ export class LeaseRepository {
 			.andWhere('l.leaseSessionId = :leaseSessionId', { leaseSessionId })
 			.getMany();
 		return rows.map((row) => ({ key: row.key, fencingToken: row.fencingToken }));
+	}
+
+	async findDigests(
+		leaseKind: string,
+		keys: readonly string[],
+		ctx: OperationContext,
+	): Promise<StoredLeaseDigest[]> {
+		const manager = this.table.managerFor(ctx);
+		const digests: StoredLeaseDigest[] = [];
+		for (let start = 0; start < keys.length; start += DIGEST_CHUNK_SIZE) {
+			const rows = await manager
+				.createQueryBuilder(Lease, 'l')
+				.select(['l.key', 'l.dataHash'])
+				.where('l.leaseKind = :leaseKind', { leaseKind })
+				.andWhere('l.key IN (:...keys)', { keys: keys.slice(start, start + DIGEST_CHUNK_SIZE) })
+				.getMany();
+			for (const row of rows) {
+				digests.push({ key: row.key, dataHash: row.dataHash });
+			}
+		}
+		return digests;
+	}
+
+	async insertNew(
+		leaseKind: string,
+		leases: readonly DesiredLease[],
+		ctx: OperationContext,
+	): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		for (let start = 0; start < leases.length; start += INSERT_CHUNK_SIZE) {
+			await manager
+				.createQueryBuilder()
+				.insert()
+				.into(Lease)
+				.values(
+					leases.slice(start, start + INSERT_CHUNK_SIZE).map(
+						(lease) =>
+							({
+								leaseKind,
+								key: lease.key,
+								data: lease.data,
+								dataHash: lease.dataHash,
+							}) as QueryDeepPartialEntity<Lease>,
+					),
+				)
+				.orIgnore()
+				.execute();
+		}
+	}
+
+	async replaceData(
+		leaseKind: string,
+		leases: readonly DesiredLease[],
+		ctx: OperationContext,
+	): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		for (const lease of leases) {
+			await manager
+				.createQueryBuilder()
+				.update(Lease)
+				.set({
+					data: lease.data,
+					dataHash: lease.dataHash,
+					failedStartAttempts: 0,
+					nextStartAttemptAt: null,
+					lastError: null,
+					lastErrorAt: null,
+					revokedAt: () =>
+						`CASE WHEN "leaseSessionId" IS NULL THEN NULL ELSE COALESCE("revokedAt", ${dbNowLiteral(this.isPostgres)}) END`,
+				})
+				.where('"leaseKind" = :leaseKind AND "key" = :key', { leaseKind, key: lease.key })
+				.execute();
+		}
 	}
 
 	private whereKeyMatches(query: UpdateQueryBuilder<Lease>, leaseKind: string, key: string) {
