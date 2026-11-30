@@ -62,11 +62,7 @@ export class KnowledgeRetrievalService implements KnowledgeRetriever {
 		await this.sandboxProviderProxy.destroy(scope);
 	}
 
-	/**
-	 * Deletes the sandbox of the scope when it has no file left to mirror, as the
-	 * delete of its last own file does. A collection without files keeps the
-	 * tools, but no tool call needs a sandbox then.
-	 */
+	/** Deletes the sandbox unless the scope still has a file to mirror. */
 	async destroySandboxWithoutFiles(scope: KnowledgeConsumerScope): Promise<void> {
 		if (await this.hasFilesToMirror(scope)) {
 			return;

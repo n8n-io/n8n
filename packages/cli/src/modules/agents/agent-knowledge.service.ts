@@ -103,9 +103,7 @@ export class AgentKnowledgeService {
 			agentId,
 			this.writeFence(projectId),
 		);
-		// The files of the collection leave the mirror on the next sync. Without any
-		// file left to mirror, the sandbox goes now. The link is gone and the caller
-		// still has to clear the runtime, so a failed check must not fail the remove.
+		// The link is gone and the caller still clears the runtime, so a failed check must not fail the remove.
 		try {
 			await this.knowledgeRetrievalService.destroySandboxWithoutFiles(scope);
 		} catch (error) {

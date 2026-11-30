@@ -58,7 +58,7 @@ export class KnowledgeSandboxProviderProxy implements KnowledgeSandboxProvider {
 	}
 
 	async refreshAgents(agentIds: string[]): Promise<void> {
-		// A collection delete calls this after its row is gone, so it must never fail.
+		// A collection delete has committed by then, so this must never fail.
 		if (!this.provider || agentIds.length === 0) return;
 		await this.provider.refreshAgents(agentIds);
 	}

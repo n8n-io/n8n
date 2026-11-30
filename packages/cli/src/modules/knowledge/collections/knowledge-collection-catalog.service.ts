@@ -183,7 +183,7 @@ export class KnowledgeCollectionCatalogService {
 			{},
 		);
 
-		// After the row is gone, so that a runtime rebuilt in between does not keep the collection.
+		// After the delete, so a runtime rebuilt in between does not keep the collection.
 		await this.sandboxProviderProxy.refreshAgents(agentIds);
 
 		return { success: true };

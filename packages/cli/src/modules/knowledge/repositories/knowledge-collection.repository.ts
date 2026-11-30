@@ -256,10 +256,10 @@ export class KnowledgeCollectionRepository {
 	}
 
 	/**
-	 * Deletes nothing when the project has no shared collection with this id, and
-	 * then answers no agent. The database cascade deletes the file, vector store,
-	 * share and agent link rows too. The answer holds the ids of the agents that
-	 * used the collection, read before the cascade, so the caller can refresh them.
+	 * Returns the ids of the agents that used the collection, read before the cascade
+	 * removes their links. Deletes nothing, and returns none, when the project has no
+	 * shared collection with this id. The cascade also removes the file, vector store
+	 * and share rows.
 	 */
 	async deleteSharedInProject(
 		id: string,
@@ -268,9 +268,8 @@ export class KnowledgeCollectionRepository {
 	): Promise<string[]> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const where = { id, projectId, kind: 'shared' as const };
-			// A link added between the read and the delete would be removed without a
-			// refresh of its agent. SQLite write transactions serialize this operation.
-			// PostgreSQL needs a row lock: the foreign key check of a link insert waits for it.
+			// A link inserted between the read and the delete would go without a refresh.
+			// SQLite serializes write transactions; PostgreSQL needs the row lock.
 			const collection = await manager.findOne(KnowledgeCollection, {
 				select: ['id'],
 				where,
