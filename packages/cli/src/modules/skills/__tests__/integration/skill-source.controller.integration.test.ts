@@ -4,7 +4,6 @@ import {
 	RECOMMENDED_SKILLS_FLAG,
 	type SkillSourceConnectResponse,
 	type SkillSourceDiscovery,
-	type SkillSourcePreview,
 	type SkillSourceListItem,
 } from '@n8n/api-types';
 import { PostHogClient } from '@n8n/backend-services';
@@ -145,55 +144,6 @@ describe('SkillSourceController', () => {
 		// The flag is checked before the body, so an invalid body does not reveal the route.
 		await discover(owner, {}, 404);
 		await connect(owner, {}, 404);
-	});
-
-	describe('public preview', () => {
-		it('requires a signed-in user', async () => {
-			await server.authlessAgent.post('/skill-sources/preview').send({ url: REPO }).expect(401);
-		});
-
-		it('lets a viewer read files and checks without creating a source or choosing a save scope', async () => {
-			const response = await viewer
-				.post('/skill-sources/preview')
-				.send({ url: `${REPO}/tree/main/skills/pdf` })
-				.expect(200);
-			const { data } = response.body as Body<SkillSourcePreview>;
-			expect(data.skills).toHaveLength(1);
-			expect(data.skills[0]).toMatchObject({
-				name: 'pdf',
-				nameTaken: false,
-				skippedFiles: ['assets/form.pdf'],
-			});
-			expect(data.skills[0].previewFiles.map((file) => file.path)).toContain('references/pages.md');
-			expect(data.skills[0].check).not.toBeNull();
-			expect(await countSources()).toBe(0);
-		});
-
-		it('requires the feature flag before reading public content', async () => {
-			postHog.getFeatureFlags.mockResolvedValue({});
-			await viewer.post('/skill-sources/preview').send({}).expect(404);
-		});
-
-		it.each(['control', false, true, undefined])(
-			'requires catalog treatment before fetching content (%s)',
-			async (flag) => {
-				postHog.getFeatureFlags.mockResolvedValue({
-					[SKILL_SYNC_FLAG]: true,
-					...(flag === undefined ? {} : { [RECOMMENDED_SKILLS_FLAG]: flag }),
-				});
-				const requestsBefore = { ...github.requests };
-				await viewer.post('/skill-sources/preview').send({ url: REPO }).expect(404);
-				expect(github.requests).toEqual(requestsBefore);
-			},
-		);
-
-		it('does not use a supplied credential to preview private content', async () => {
-			github.push('acme/private', FILES, 'main', { private: true });
-			await viewer
-				.post('/skill-sources/preview')
-				.send({ url: 'https://github.com/acme/private', credentialId: 'not-used' })
-				.expect(404);
-		});
 	});
 
 	it('includes visible installed folders only for editor source lists', async () => {

@@ -1,23 +1,21 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue';
-import type { DiscoveredSkill } from '@n8n/api-types';
+import { computed, ref, shallowRef, useId } from 'vue';
+import { useAsyncState } from '@vueuse/core';
+import type MarkdownIt from 'markdown-it';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { ResponseError } from '@n8n/rest-api-client';
 import {
 	N8nButton,
-	N8nCallout,
+	N8nCodeBlock,
 	N8nExternalLink,
 	N8nHeading,
-	N8nIcon,
+	N8nMarkdown,
 	N8nText,
 	N8nTooltip,
+	N8nTree2,
 } from '@n8n/design-system';
 
-import SkillSourceFilesView from '@/features/settings/context/components/SkillSourceFilesView.vue';
-import { previewSkillSource } from '@/features/settings/context/skills.api';
-import { useSkillSourceReasons } from '@/features/settings/context/skills.utils';
+import { parseCatalogFile, readCatalogFile } from './catalogSkillFiles';
 import type { SkillCatalogEntry, SkillCatalogInstallation } from './skillCatalog';
 
 const props = defineProps<{
@@ -27,14 +25,37 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ add: []; openInstalled: [id: string] }>();
 const i18n = useI18n();
-const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
-const { reasonText, findingsText } = useSkillSourceReasons();
-const skill = ref<DiscoveredSkill>();
-const loading = ref(false);
-const error = ref('');
-const retry = ref(0);
-const explanationId = useId();
+const permissionId = useId();
+
+function formatDescription(markdown: MarkdownIt) {
+	// Descriptions support inline formatting. They must not load embedded content.
+	markdown.configure('zero').enable(['backticks', 'emphasis', 'escape', 'entity']);
+}
+
+const selectedPath = ref('SKILL.md');
+const document = shallowRef<ReturnType<typeof parseCatalogFile>>();
+const files = new Map<string, string>();
+const {
+	state: fileText,
+	isLoading: readingFile,
+	error: fileError,
+	executeImmediate: readFile,
+} = useAsyncState(async (path = 'SKILL.md') => {
+	const cached = files.get(path);
+	if (cached !== undefined) return cached;
+	const text = await readCatalogFile(props.entry, path);
+	if (path === 'SKILL.md') document.value = parseCatalogFile(text);
+	files.set(path, text);
+	return text;
+}, '');
+
+function selectFile([path]: string[]) {
+	if (!path || path === selectedPath.value) return;
+	if (path !== 'SKILL.md' && !document.value?.references.has(path)) return;
+	selectedPath.value = path;
+	void readFile(path);
+}
 
 const requirements = computed<BaseTextKey[]>(() => {
 	if (props.entry.requirementsKey !== 'settings.context.skills.catalog.requirements.n8n') {
@@ -53,71 +74,6 @@ const requirements = computed<BaseTextKey[]>(() => {
 				: 'settings.context.skills.catalog.requirements.mcp.disabled',
 	];
 });
-
-watch(
-	[() => props.entry, retry],
-	async ([entry], _old, onCleanup) => {
-		let active = true;
-		onCleanup(() => {
-			active = false;
-		});
-		skill.value = undefined;
-		error.value = '';
-		loading.value = true;
-		try {
-			const result = await previewSkillSource(rootStore.restApiContext, entry.url);
-			if (!active) return;
-			skill.value = result.skills.find((item) => item.location === entry.location);
-			if (!skill.value) error.value = i18n.baseText('settings.context.skills.catalog.unavailable');
-		} catch (cause) {
-			if (!active) return;
-			const reason = cause instanceof ResponseError ? cause.meta?.reason : undefined;
-			error.value =
-				reason === 'not_found' || reason === 'no_skills_found'
-					? i18n.baseText('settings.context.skills.catalog.unavailable')
-					: reason
-						? reasonText(reason)
-						: i18n.baseText('settings.context.skills.catalog.loadError');
-		} finally {
-			if (active) loading.value = false;
-		}
-	},
-	{ immediate: true },
-);
-
-const blocked = computed(() => !!skill.value?.error || skill.value?.check?.verdict === 'blocked');
-const warnings = computed(() => skill.value?.check?.verdict === 'needs_review');
-const checkLabel = computed(() =>
-	i18n.baseText(
-		blocked.value
-			? 'settings.context.skills.catalog.check.blocked'
-			: warnings.value
-				? 'settings.context.skills.catalog.check.warning'
-				: 'settings.context.skills.catalog.check.passed',
-	),
-);
-const checkDetails = computed(() => {
-	if (skill.value?.error) return reasonText(skill.value.error.reason);
-	return findingsText(
-		skill.value?.check?.findings.filter((finding) => finding.severity !== 'info') ?? [],
-	);
-});
-const addUnavailable = computed(() => {
-	if (!props.canAdd)
-		return {
-			id: `${explanationId}-permission`,
-			text: i18n.baseText('settings.context.skills.catalog.noPermission'),
-		};
-	if (loading.value)
-		return {
-			id: `${explanationId}-loading`,
-			text: i18n.baseText('settings.context.skills.catalog.loading'),
-		};
-	if (error.value) return { id: `${explanationId}-error`, text: error.value };
-	if (blocked.value)
-		return { id: `${explanationId}-check`, text: checkDetails.value || checkLabel.value };
-	return undefined;
-});
 </script>
 
 <template>
@@ -125,16 +81,15 @@ const addUnavailable = computed(() => {
 		<header :class="$style.header">
 			<div :class="$style.identity">
 				<N8nHeading tag="h1" size="xlarge" bold>{{ i18n.baseText(entry.nameKey) }}</N8nHeading>
-				<N8nText tag="p">{{ i18n.baseText(entry.descriptionKey) }}</N8nText>
-				<div :class="$style.metadata">
-					<N8nText size="small" color="text-light"
-						>{{ entry.publisher }} · {{ i18n.baseText('settings.context.skills.catalog.license') }}:
-						{{ entry.license }}</N8nText
-					>
-					<N8nExternalLink :href="entry.url" inline size="small">{{
-						i18n.baseText('settings.context.skills.sources.openInGitHub')
-					}}</N8nExternalLink>
-				</div>
+				<N8nMarkdown
+					:class="$style.description"
+					:content="document?.description ?? i18n.baseText(entry.descriptionKey)"
+					:plugins="[formatDescription]"
+				/>
+				<N8nText size="small" color="text-light">
+					{{ entry.publisher }} · {{ i18n.baseText('settings.context.skills.catalog.license') }}:
+					{{ entry.license }}
+				</N8nText>
 			</div>
 			<div :class="$style.actions">
 				<N8nButton
@@ -150,11 +105,15 @@ const addUnavailable = computed(() => {
 						})
 					}}
 				</N8nButton>
-				<N8nTooltip as-child :disabled="!addUnavailable" :content="addUnavailable?.text">
+				<N8nTooltip
+					as-child
+					:disabled="canAdd"
+					:content="i18n.baseText('settings.context.skills.catalog.noPermission')"
+				>
 					<N8nButton
-						:disabled="!canAdd || loading || !skill || blocked"
-						:focusable-when-disabled="!loading"
-						:aria-describedby="addUnavailable?.id"
+						:disabled="!canAdd"
+						focusable-when-disabled
+						:aria-describedby="canAdd ? undefined : permissionId"
 						data-test-id="skill-catalog-add"
 						@click="emit('add')"
 					>
@@ -163,7 +122,7 @@ const addUnavailable = computed(() => {
 				</N8nTooltip>
 			</div>
 		</header>
-		<N8nText v-if="!canAdd" :id="`${explanationId}-permission`" size="small" color="text-light">{{
+		<N8nText v-if="!canAdd" :id="permissionId" size="small" color="text-light">{{
 			i18n.baseText('settings.context.skills.catalog.noPermission')
 		}}</N8nText>
 		<section :class="$style.requirements">
@@ -178,46 +137,54 @@ const addUnavailable = computed(() => {
 			>
 				{{ i18n.baseText(requirement) }}
 			</N8nText>
-			<div
-				v-if="skill && !blocked && !warnings"
-				:class="$style.check"
-				data-test-id="skill-catalog-check"
-			>
-				<N8nIcon icon="circle-check" size="small" color="text-light" aria-hidden="true" />
-				<N8nText size="small" color="text-light">{{ checkLabel }}</N8nText>
+		</section>
+		<section :class="$style.contents">
+			<div :class="$style.filesHeader">
+				<N8nHeading tag="h2" size="medium" bold>{{
+					i18n.baseText('settings.context.skills.connect.review.files')
+				}}</N8nHeading>
+				<N8nText size="small" color="text-light">
+					<N8nExternalLink :href="entry.url" inline size="small">{{
+						i18n.baseText('settings.context.skills.sources.openInGitHub')
+					}}</N8nExternalLink>
+				</N8nText>
+			</div>
+			<div :class="$style.fileBrowser">
+				<N8nTree2
+					v-if="document"
+					:class="$style.tree"
+					:items="document.tree"
+					:model-value="[selectedPath]"
+					:default-expanded="['references']"
+					:aria-label="i18n.baseText('settings.context.skills.connect.review.files')"
+					@update:model-value="selectFile"
+				/>
+				<div :class="$style.reader">
+					<N8nText v-if="!document" tag="blockquote" :class="$style.excerpt">{{
+						i18n.baseText(entry.excerptKey)
+					}}</N8nText>
+					<N8nText tag="h3" size="small" bold :class="$style.path">{{ selectedPath }}</N8nText>
+					<N8nText v-if="readingFile" role="status" size="small">{{
+						i18n.baseText('settings.context.skills.catalog.loadingFile', {
+							interpolate: { file: selectedPath },
+						})
+					}}</N8nText>
+					<template v-else-if="fileError">
+						<N8nText role="status" size="small">{{
+							i18n.baseText('settings.context.skills.catalog.fileError', {
+								interpolate: { file: selectedPath },
+							})
+						}}</N8nText>
+						<N8nButton variant="outline" :class="$style.retry" @click="readFile(selectedPath)">{{
+							i18n.baseText('settings.context.skills.catalog.retryFile', {
+								interpolate: { file: selectedPath },
+							})
+						}}</N8nButton>
+					</template>
+					<N8nCodeBlock v-else :code="fileText" language="plaintext" :aria-label="selectedPath" />
+				</div>
 			</div>
 		</section>
-		<N8nText v-if="loading" :id="`${explanationId}-loading`" role="status">{{
-			i18n.baseText('settings.context.skills.catalog.loading')
-		}}</N8nText>
-		<template v-else-if="error">
-			<N8nCallout
-				:id="`${explanationId}-error`"
-				theme="warning"
-				data-test-id="skill-catalog-load-error"
-				>{{ error }}</N8nCallout
-			>
-			<N8nButton variant="outline" :class="$style.retry" @click="retry++">{{
-				i18n.baseText('generic.retry')
-			}}</N8nButton>
-		</template>
-		<template v-else-if="skill">
-			<N8nCallout
-				v-if="blocked || warnings"
-				:id="`${explanationId}-check`"
-				:theme="blocked ? 'danger' : 'warning'"
-				data-test-id="skill-catalog-check"
-			>
-				<N8nText bold>{{ checkLabel }}</N8nText>
-				<N8nText v-if="checkDetails" tag="p">{{ checkDetails }}</N8nText>
-			</N8nCallout>
-			<section :class="$style.contents">
-				<N8nHeading tag="h2" size="medium" bold>{{
-					i18n.baseText('settings.context.skills.catalog.contents')
-				}}</N8nHeading>
-				<SkillSourceFilesView :skill="skill" sidebar :class="$style.files" />
-			</section>
-		</template>
 	</section>
 </template>
 
@@ -238,15 +205,14 @@ const addUnavailable = computed(() => {
 }
 .identity {
 	display: flex;
+	flex: 1;
 	flex-direction: column;
 	gap: var(--spacing--2xs);
 	min-width: 0;
+	overflow-wrap: anywhere;
 }
-.metadata {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: var(--spacing--2xs) var(--spacing--sm);
+.description {
+	--n8n-markdown--font-size--base: var(--font-size--sm);
 }
 .actions {
 	display: flex;
@@ -263,24 +229,73 @@ const addUnavailable = computed(() => {
 	border-radius: var(--radius);
 	background: var(--background--surface);
 }
-.check {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
-}
 .contents {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
 	min-width: 0;
+	container: skill-files / inline-size;
 }
-.detail .files {
-	/* A viewport-relative reader keeps long files inside the preview. No height token covers this. */
-	height: 60vh;
+.filesHeader {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: var(--spacing--2xs) var(--spacing--sm);
+}
+.fileBrowser {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	border: var(--border);
 	border-radius: var(--radius);
 	background: var(--background--surface);
-	overflow: hidden;
+}
+.tree {
+	max-height: calc(var(--height--5xl) * 2);
+	overflow: auto;
+	padding: var(--spacing--2xs);
+	border-block-end: var(--border);
+}
+.reader {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--2xs);
+	min-width: 0;
+	/* Reserve the reading area while a file loads. Long files scroll inside it. */
+	height: min(22rem, 65vh);
+	overflow-y: auto;
+	padding: var(--spacing--sm);
+
+	> * {
+		flex-shrink: 0;
+	}
+
+	pre code {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+}
+.path {
+	font-family: var(--font-family--monospace);
+	overflow-wrap: anywhere;
+}
+/* Use the space available beside the Settings navigation. */
+@container skill-files (min-width: 40rem) {
+	.fileBrowser:has(.tree) {
+		grid-template-columns: minmax(0, 2fr) minmax(0, 5fr);
+	}
+	.tree {
+		contain: size;
+		min-height: var(--height--5xl);
+		max-height: none;
+		border-block-end: 0;
+		border-inline-end: var(--border);
+	}
+}
+.excerpt {
+	margin: 0;
+	padding-inline-start: var(--spacing--sm);
+	border-inline-start: var(--border);
 }
 .retry {
 	align-self: start;

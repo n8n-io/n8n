@@ -127,21 +127,30 @@ const categories = computed(() => [
 
 const groups = computed(() => {
 	const term = search.value.trim().toLocaleLowerCase();
-	return CATALOG_CATEGORIES.filter((value) => category.value === 'all' || category.value === value)
-		.map((value) => ({
-			category: value,
-			skills: SKILL_CATALOG.filter(
-				(entry) =>
-					entry.category === value &&
-					[
-						entry.id,
-						i18n.baseText(entry.nameKey),
-						i18n.baseText(entry.descriptionKey),
-						entry.publisher,
-					].some((text) => text.toLocaleLowerCase().includes(term)),
-			),
-		}))
-		.filter((group) => group.skills.length > 0);
+	const matches = SKILL_CATALOG.filter(
+		(entry) =>
+			(category.value === 'all' || category.value === entry.category) &&
+			[
+				entry.id,
+				i18n.baseText(entry.nameKey),
+				i18n.baseText(entry.descriptionKey),
+				entry.publisher,
+			].some((text) => text.toLocaleLowerCase().includes(term)),
+	);
+	matches.sort(
+		(a, b) => CATALOG_CATEGORIES.indexOf(a.category) - CATALOG_CATEGORIES.indexOf(b.category),
+	);
+
+	return [
+		{
+			label: i18n.baseText('settings.context.skills.catalog.fromN8n'),
+			skills: matches.filter((entry) => entry.isOfficial),
+		},
+		{
+			label: i18n.baseText('settings.context.skills.catalog.community'),
+			skills: matches.filter((entry) => !entry.isOfficial),
+		},
+	].filter((group) => group.skills.length > 0);
 });
 
 function installs(entry: SkillCatalogEntry) {
@@ -210,10 +219,13 @@ function installs(entry: SkillCatalogEntry) {
 		<N8nText v-if="groups.length === 0" tag="p" data-test-id="skill-catalog-empty">
 			{{ i18n.baseText('settings.context.skills.catalog.noResults') }}
 		</N8nText>
-		<section v-for="group in groups" :key="group.category" :class="$style.group">
-			<N8nHeading tag="h2" size="medium" bold>{{
-				i18n.baseText(categoryKeys[group.category])
-			}}</N8nHeading>
+		<section
+			v-for="group in groups"
+			:key="group.label"
+			:aria-label="group.label"
+			:class="$style.group"
+		>
+			<N8nHeading tag="h2" size="large" bold>{{ group.label }}</N8nHeading>
 			<ul :class="$style.grid">
 				<li v-for="entry in group.skills" :key="entry.id">
 					<N8nCard :class="$style.card" :data-test-id="`skill-catalog-${entry.id}`">
@@ -221,7 +233,9 @@ function installs(entry: SkillCatalogEntry) {
 							<N8nHeading tag="h3" size="medium" bold>{{
 								i18n.baseText(entry.nameKey)
 							}}</N8nHeading>
-							<N8nText size="small" color="text-light">{{ entry.publisher }}</N8nText>
+							<N8nText size="small" color="text-light">
+								{{ entry.publisher }} · {{ i18n.baseText(categoryKeys[entry.category]) }}
+							</N8nText>
 						</div>
 						<N8nText tag="p" color="text-base" :class="$style.description">{{
 							i18n.baseText(entry.descriptionKey)

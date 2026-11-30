@@ -18,18 +18,21 @@ export interface SkillCatalogEntry {
 	id: string;
 	category: SkillCatalogCategory;
 	publisher: string;
+	isOfficial?: boolean;
 	url: string;
 	nameKey: BaseTextKey;
 	descriptionKey: BaseTextKey;
+	excerptKey: BaseTextKey;
 	requirementsKey: BaseTextKey;
 	license: string;
-	reviewedRevision?: string;
+	reviewedRevision: string;
 	installs?: number;
 	rank?: number;
 }
 
 const N8N_SKILL_DEFAULTS = {
 	publisher: 'n8n',
+	isOfficial: true,
 	requirementsKey: 'settings.context.skills.catalog.requirements.n8n',
 	license: 'Apache-2.0',
 	reviewedRevision: '626f50fdf2934116eea2c5469339e03d2d524e83',
@@ -54,6 +57,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		nameKey: 'settings.context.skills.catalog.entries.n8n-workflow-lifecycle-official.name',
 		descriptionKey:
 			'settings.context.skills.catalog.entries.n8n-workflow-lifecycle-official.description',
+		excerptKey: 'settings.context.skills.catalog.entries.n8n-workflow-lifecycle-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
@@ -63,6 +67,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/n8n-subworkflows-official',
 		nameKey: 'settings.context.skills.catalog.entries.n8n-subworkflows-official.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.n8n-subworkflows-official.description',
+		excerptKey: 'settings.context.skills.catalog.entries.n8n-subworkflows-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
@@ -72,6 +77,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/n8n-expressions-official',
 		nameKey: 'settings.context.skills.catalog.entries.n8n-expressions-official.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.n8n-expressions-official.description',
+		excerptKey: 'settings.context.skills.catalog.entries.n8n-expressions-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
@@ -82,6 +88,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		nameKey: 'settings.context.skills.catalog.entries.n8n-node-configuration-official.name',
 		descriptionKey:
 			'settings.context.skills.catalog.entries.n8n-node-configuration-official.description',
+		excerptKey: 'settings.context.skills.catalog.entries.n8n-node-configuration-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
@@ -91,6 +98,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/n8n-code-nodes-official',
 		nameKey: 'settings.context.skills.catalog.entries.n8n-code-nodes-official.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.n8n-code-nodes-official.description',
+		excerptKey: 'settings.context.skills.catalog.entries.n8n-code-nodes-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
@@ -100,6 +108,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/n8n-loops-official',
 		nameKey: 'settings.context.skills.catalog.entries.n8n-loops-official.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.n8n-loops-official.description',
+		excerptKey: 'settings.context.skills.catalog.entries.n8n-loops-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
@@ -109,6 +118,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/n8n-agents-official',
 		nameKey: 'settings.context.skills.catalog.entries.n8n-agents-official.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.n8n-agents-official.description',
+		excerptKey: 'settings.context.skills.catalog.entries.n8n-agents-official.excerpt',
 	},
 
 	{
@@ -119,6 +129,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/n8n-debugging-official',
 		nameKey: 'settings.context.skills.catalog.entries.n8n-debugging-official.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.n8n-debugging-official.description',
+		excerptKey: 'settings.context.skills.catalog.entries.n8n-debugging-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
@@ -129,6 +140,8 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		nameKey: 'settings.context.skills.catalog.entries.n8n-credentials-and-security-official.name',
 		descriptionKey:
 			'settings.context.skills.catalog.entries.n8n-credentials-and-security-official.description',
+		excerptKey:
+			'settings.context.skills.catalog.entries.n8n-credentials-and-security-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
@@ -139,6 +152,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		nameKey: 'settings.context.skills.catalog.entries.n8n-binary-and-data-official.name',
 		descriptionKey:
 			'settings.context.skills.catalog.entries.n8n-binary-and-data-official.description',
+		excerptKey: 'settings.context.skills.catalog.entries.n8n-binary-and-data-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
@@ -148,6 +162,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/n8n-data-tables-official',
 		nameKey: 'settings.context.skills.catalog.entries.n8n-data-tables-official.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.n8n-data-tables-official.description',
+		excerptKey: 'settings.context.skills.catalog.entries.n8n-data-tables-official.excerpt',
 	},
 	{
 		...N8N_SKILL_DEFAULTS,
@@ -158,6 +173,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		nameKey: 'settings.context.skills.catalog.entries.n8n-extending-mcp-official.name',
 		descriptionKey:
 			'settings.context.skills.catalog.entries.n8n-extending-mcp-official.description',
+		excerptKey: 'settings.context.skills.catalog.entries.n8n-extending-mcp-official.excerpt',
 	},
 	{
 		id: 'anthropics/skills/frontend-design',
@@ -167,6 +183,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/frontend-design',
 		nameKey: 'settings.context.skills.catalog.entries.frontend-design.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.frontend-design.description',
+		excerptKey: 'settings.context.skills.catalog.entries.frontend-design.excerpt',
 		requirementsKey: 'settings.context.skills.catalog.requirements.design',
 		license: 'Apache-2.0',
 		installs: 1130034,
@@ -181,6 +198,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/caveman',
 		nameKey: 'settings.context.skills.catalog.entries.caveman.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.caveman.description',
+		excerptKey: 'settings.context.skills.catalog.entries.caveman.excerpt',
 		requirementsKey: 'settings.context.skills.catalog.requirements.text',
 		license: 'Apache-2.0',
 		installs: 631596,
@@ -194,6 +212,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/copywriting',
 		nameKey: 'settings.context.skills.catalog.entries.copywriting.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.copywriting.description',
+		excerptKey: 'settings.context.skills.catalog.entries.copywriting.excerpt',
 		installs: 258118,
 		rank: 302,
 	},
@@ -204,6 +223,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/seo-audit',
 		nameKey: 'settings.context.skills.catalog.entries.seo-audit.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.seo-audit.description',
+		excerptKey: 'settings.context.skills.catalog.entries.seo-audit.excerpt',
 		requirementsKey: 'settings.context.skills.catalog.requirements.web',
 		installs: 257461,
 		rank: 304,
@@ -215,6 +235,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/marketing-psychology',
 		nameKey: 'settings.context.skills.catalog.entries.marketing-psychology.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.marketing-psychology.description',
+		excerptKey: 'settings.context.skills.catalog.entries.marketing-psychology.excerpt',
 		installs: 179908,
 		rank: 347,
 	},
@@ -225,6 +246,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/content-strategy',
 		nameKey: 'settings.context.skills.catalog.entries.content-strategy.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.content-strategy.description',
+		excerptKey: 'settings.context.skills.catalog.entries.content-strategy.excerpt',
 		installs: 179830,
 		rank: 348,
 	},
@@ -235,6 +257,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/ai-seo',
 		nameKey: 'settings.context.skills.catalog.entries.ai-seo.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.ai-seo.description',
+		excerptKey: 'settings.context.skills.catalog.entries.ai-seo.excerpt',
 		requirementsKey: 'settings.context.skills.catalog.requirements.web',
 		installs: 167146,
 		rank: 353,
@@ -246,6 +269,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/copy-editing',
 		nameKey: 'settings.context.skills.catalog.entries.copy-editing.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.copy-editing.description',
+		excerptKey: 'settings.context.skills.catalog.entries.copy-editing.excerpt',
 		installs: 164102,
 		rank: 354,
 	},
@@ -256,6 +280,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/programmatic-seo',
 		nameKey: 'settings.context.skills.catalog.entries.programmatic-seo.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.programmatic-seo.description',
+		excerptKey: 'settings.context.skills.catalog.entries.programmatic-seo.excerpt',
 		installs: 163422,
 		rank: 355,
 	},
@@ -266,6 +291,7 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
 		location: 'skills/marketing-ideas',
 		nameKey: 'settings.context.skills.catalog.entries.marketing-ideas.name',
 		descriptionKey: 'settings.context.skills.catalog.entries.marketing-ideas.description',
+		excerptKey: 'settings.context.skills.catalog.entries.marketing-ideas.excerpt',
 		installs: 159635,
 		rank: 359,
 	},

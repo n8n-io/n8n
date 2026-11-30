@@ -8,8 +8,6 @@ import {
 	type SkillDetail,
 	type SkillListItem,
 	type SkillSourceCheckResponse,
-	type SkillSourcePreview,
-	type DiscoveredSkill,
 	type SkillUserDto,
 } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -33,7 +31,6 @@ import type { ProjectListItem } from '@/features/collaboration/projects/projects
 
 import SettingsSkillsView from './SettingsSkillsView.vue';
 import { useSkillsStore } from '../skills.store';
-import { previewSkillSource } from '@/features/settings/context/skills.api';
 import { SKILL_CATALOG } from '@/features/settings/context/catalog/skillCatalog';
 
 const push = vi.fn();
@@ -43,10 +40,6 @@ const showMessageMock = vi.fn();
 const showErrorMock = vi.fn();
 const trackMock = vi.fn();
 const saveAsMock = vi.fn();
-
-vi.mock('@/features/settings/context/skills.api', () => ({
-	previewSkillSource: vi.fn().mockRejectedValue(new Error('Unavailable')),
-}));
 
 vi.mock('file-saver', () => ({ saveAs: (...args: unknown[]) => saveAsMock(...args) }));
 
@@ -1730,6 +1723,11 @@ describe('SettingsSkillsView', () => {
 	});
 
 	describe('Skill Sync', () => {
+		beforeEach(() => {
+			const read = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('# Instructions'));
+			return () => read.mockRestore();
+		});
+
 		/** Stands in for the connect dialog, which has its own tests. */
 		const connected = {
 			response: {
@@ -1782,19 +1780,6 @@ describe('SettingsSkillsView', () => {
 		it('opens the detail page before the GitHub import dialog', async () => {
 			mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
 			enableSkillSync();
-			vi.mocked(previewSkillSource).mockResolvedValueOnce(
-				mock<SkillSourcePreview>({
-					skills: [
-						mock<DiscoveredSkill>({
-							location: SKILL_CATALOG[0].location,
-							skippedFiles: [],
-							previewFiles: [],
-							error: null,
-							check: null,
-						}),
-					],
-				}),
-			);
 			routeQuery.skillsFrom = 'agent_picker_discover';
 			const view = renderWithDialogStub();
 			await userEvent.click(view.getByRole('tab', { name: 'Discover' }));
@@ -1877,12 +1862,11 @@ describe('SettingsSkillsView', () => {
 				mockedStore(usePostHog).isVariantEnabled.mockReturnValue(false);
 				routeQuery.catalogSkill = SKILL_CATALOG[0].id;
 				routeQuery.view = 'discover';
-				vi.mocked(previewSkillSource).mockClear();
 				const view = renderWithDialogStub();
 				await view.findByTestId('skills-empty-state');
 				expect(view.queryByTestId('skill-catalog')).not.toBeInTheDocument();
 				expect(view.queryByRole('tab', { name: 'Discover' })).not.toBeInTheDocument();
-				expect(previewSkillSource).not.toHaveBeenCalled();
+				expect(fetch).not.toHaveBeenCalled();
 				expect(trackMock).toHaveBeenCalledExactlyOnceWith(
 					TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILLS,
 					{ count: 0 },

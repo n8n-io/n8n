@@ -41,8 +41,17 @@ const renderCatalog = createComponentRenderer(SkillCatalog);
 describe('SkillCatalog', () => {
 	it('combines the purpose filter and search and explains empty results', async () => {
 		const view = renderCatalog();
+		const official = within(view.getByRole('region', { name: 'From n8n' }));
+		const community = within(view.getByRole('region', { name: 'Community skills' }));
+		expect(official.getByText('n8n · Troubleshoot and optimize')).toAppearBefore(
+			official.getAllByText('n8n · Build agents')[0],
+		);
+		expect(community.getByText('juliusbrussee · Write and plan content')).toAppearBefore(
+			community.getByText('anthropics · Design interfaces'),
+		);
 		await userEvent.click(view.getByTestId('skill-catalog-category'));
 		await userEvent.click(await view.findByRole('option', { name: 'Write and plan content' }));
+		expect(view.queryByRole('region', { name: 'From n8n' })).not.toBeInTheDocument();
 		expect(view.queryByTestId('skill-catalog-n8n-debugging-official')).not.toBeInTheDocument();
 		expect(
 			view.getByTestId('skill-catalog-coreyhaines31/marketingskills/copywriting'),

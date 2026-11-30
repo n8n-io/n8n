@@ -1,12 +1,14 @@
 # Skills catalog
 
-The catalog is a fixed selection in the editor bundle. Browsing it does not read
-Skills.sh or GitHub. Opening a detail page reads public GitHub content through
-the existing reader and scanner. Users can browse files before choosing a save
-scope. Adding a skill opens the existing GitHub import and review flow.
-Catalog changes ship with n8n releases.
+The editor includes the catalog and a short excerpt from each reviewed SKILL.md.
+Opening a detail page loads SKILL.md from the reviewed commit on GitHub's raw
+file host. The detail page reads the author's description and builds a file tree
+from Markdown links and inline paths under `references/`. Selecting a file loads
+only that file from the same commit. Neither action calls the GitHub REST API.
+Adding a skill reads the current source and runs the content checks in the
+existing GitHub import flow. Catalog changes ship with n8n releases.
 
-Discover, its preview API, and its installed-skill metadata require the `variant`
+Discover and its installed-skill metadata require the `variant`
 treatment of `143_recommended_skills`. Skill Sync must also be enabled. New
 navigation and add-flow telemetry uses the same experiment gate. Existing skill
 and source events still fire without experiment attribution in control.

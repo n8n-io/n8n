@@ -2,70 +2,87 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import { waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { ResponseError } from '@n8n/rest-api-client';
-import type { DiscoveredSkill, FrontendModuleSettings, SkillSourcePreview } from '@n8n/api-types';
+import type { FrontendModuleSettings } from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mock } from 'vitest-mock-extended';
 import SkillCatalogDetail from './SkillCatalogDetail.vue';
 import { SKILL_CATALOG } from './skillCatalog';
-import { previewSkillSource } from '@/features/settings/context/skills.api';
-
-vi.mock('@/features/settings/context/skills.api', () => ({ previewSkillSource: vi.fn() }));
-const preview = vi.mocked(previewSkillSource);
 const entry = SKILL_CATALOG[0];
-const skill: DiscoveredSkill = {
-	key: 'selected',
-	location: entry.location,
-	name: 'build',
-	description: 'Build workflows',
-	webUrl: entry.url,
-	skippedFiles: [],
-	previewTruncated: false,
-	nameTaken: false,
-	error: null,
-	previewFiles: [{ path: 'SKILL.md', text: '# Instructions\nRead the workflow first.' }],
-	check: { verdict: 'pass', findings: [] },
-};
-function skillPreview({ skills }: Pick<SkillSourcePreview, 'skills'>): SkillSourcePreview {
-	return {
-		source: {
-			type: 'github',
-			label: 'n8n-io/skills',
-			ref: 'main',
-			path: entry.location,
-			webUrl: entry.url,
-		},
-		skills,
-		truncated: false,
-	};
-}
+const source = [
+	'---',
+	'name: build',
+	'description: Plan with `node()` and **test** before publishing. ![example](https://example.com/preview.png)',
+	'---',
+	'# Reviewed instructions',
+	'[Guide](./references/guide.md#setup) and `references/guide.md`',
+	'`references/nested/notes.md`',
+	'[Website](https://example.com/references/site.md) and `references/../outside.md`',
+].join('\n');
 const render = createComponentRenderer(SkillCatalogDetail, {
 	props: { entry, installed: [], canAdd: true },
 });
 beforeEach(() => {
 	createTestingPinia();
-	preview.mockReset();
-	preview.mockResolvedValue(skillPreview({ skills: [skill] }));
+	vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(source));
 });
+afterEach(() => vi.restoreAllMocks());
 
-it('shows the content before offering the existing import flow', async () => {
+it('shows the author description, file tree, and reviewed file with just the main file request', async () => {
 	const view = render();
-	expect(view.getByTestId('skill-catalog-add')).toBeDisabled();
-	expect(view.getByRole('status')).toHaveTextContent('Fetching skill from GitHub');
-	await waitFor(() => expect(view.getByTestId('skill-catalog-add')).toBeEnabled());
-	expect(view.getByTestId('skill-source-file-content')).toHaveTextContent(
-		'Read the workflow first.',
+	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Reviewed instructions');
+	expect(view.getByText('node()', { selector: 'header code' })).toBeVisible();
+	expect(view.getByText('test', { selector: 'header strong' })).toBeVisible();
+	expect(view.queryByRole('img', { name: 'example' })).not.toBeInTheDocument();
+	expect(view.getByRole('link', { name: 'Open in GitHub' })).toHaveAttribute('href', entry.url);
+	expect(view.getAllByRole('treeitem', { name: 'guide.md' })).toHaveLength(1);
+	expect(view.queryByRole('treeitem', { name: /outside|site\.md/ })).not.toBeInTheDocument();
+	expect(fetch).toHaveBeenCalledExactlyOnceWith(
+		`https://raw.githubusercontent.com/n8n-io/skills/${entry.reviewedRevision}/${entry.location}/SKILL.md`,
+		expect.objectContaining({ credentials: 'omit' }),
 	);
 	await userEvent.click(view.getByTestId('skill-catalog-add'));
 	expect(view.emitted('add')).toHaveLength(1);
-	expect(preview).toHaveBeenCalledWith(expect.anything(), entry.url);
+});
+
+it('reads one selected reference and reuses the main file when navigating back', async () => {
+	const view = render();
+	await view.findByLabelText('SKILL.md');
+	await userEvent.click(view.getByRole('button', { name: 'Expand nested' }));
+	vi.mocked(fetch).mockResolvedValueOnce(new Response('# Nested notes'));
+	await userEvent.click(view.getByRole('treeitem', { name: 'notes.md' }));
+	expect(await view.findByLabelText('references/nested/notes.md')).toHaveTextContent(
+		'# Nested notes',
+	);
+	expect(fetch).toHaveBeenLastCalledWith(
+		`https://raw.githubusercontent.com/n8n-io/skills/${entry.reviewedRevision}/${entry.location}/references/nested/notes.md`,
+		expect.objectContaining({ credentials: 'omit' }),
+	);
+	await userEvent.click(view.getByRole('treeitem', { name: 'SKILL.md' }));
+	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Reviewed instructions');
+	expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the excerpt visible and lets the user retry a failed file read', async () => {
+	vi.mocked(fetch).mockResolvedValueOnce(new Response('', { status: 503 }));
+	const view = render();
+	expect(await view.findByText(/Couldn’t load SKILL.md/)).toBeVisible();
+	expect(view.getByText(/Gather requirements, ask clarifying questions/)).toBeVisible();
+	await userEvent.click(view.getByRole('button', { name: 'Retry loading SKILL.md' }));
+	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Reviewed instructions');
+});
+
+it('lists only the main file when the skill has no reference paths', async () => {
+	vi.mocked(fetch).mockResolvedValueOnce(new Response('# Instructions'));
+	const view = render();
+	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Instructions');
+	expect(view.getAllByRole('treeitem')).toHaveLength(1);
 });
 
 it('keeps browsing available without permission to add and links to the installed skill', async () => {
 	const view = render({
 		props: { canAdd: false, installed: [{ id: 'saved-1', label: 'Global' }] },
 	});
-	await view.findByTestId('skill-source-file-content');
+	expect(await view.findByLabelText('SKILL.md')).toBeVisible();
 	expect(view.getByTestId('skill-catalog-add')).toHaveAttribute('aria-disabled', 'true');
 	const add = view.getByTestId('skill-catalog-add');
 	expect(add).toHaveAccessibleDescription(/Ask an admin for permission/);
@@ -130,39 +147,3 @@ it('keeps requirements for content skills independent of n8n tool settings', () 
 	expect(view.queryByText(/n8n Assistant isn't available/)).not.toBeInTheDocument();
 	expect(view.queryByText(/Instance-level MCP isn't available/)).not.toBeInTheDocument();
 });
-
-it('keeps an unpublished skill unavailable and allows retry after publication', async () => {
-	preview.mockRejectedValueOnce(new ResponseError('Missing', { meta: { reason: 'not_found' } }));
-	const view = render();
-	expect(await view.findByTestId('skill-catalog-load-error')).toHaveTextContent(
-		'after its source is published',
-	);
-	expect(view.getByTestId('skill-catalog-add')).toHaveAttribute('aria-disabled', 'true');
-	await userEvent.click(view.getByRole('button', { name: 'Retry' }));
-	await waitFor(() => expect(view.getByTestId('skill-catalog-add')).toBeEnabled());
-});
-
-it.each(['blocked', 'needs_review'] as const)(
-	'shows %s findings before import',
-	async (verdict) => {
-		preview.mockResolvedValue(
-			skillPreview({
-				skills: [
-					{
-						...skill,
-						check: {
-							verdict,
-							findings: [{ rule: 'new_url', severity: verdict, detail: '', domain: 'example.com' }],
-						},
-					},
-				],
-			}),
-		);
-		const view = render();
-		const check = await view.findByTestId('skill-catalog-check');
-		expect(check).toHaveTextContent('new domain');
-		if (verdict === 'blocked')
-			expect(view.getByTestId('skill-catalog-add')).toHaveAttribute('aria-disabled', 'true');
-		else expect(view.getByTestId('skill-catalog-add')).toBeEnabled();
-	},
-);

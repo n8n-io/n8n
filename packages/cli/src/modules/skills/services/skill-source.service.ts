@@ -8,7 +8,6 @@ import {
 	type DiscoveredSkill,
 	type SkillSourceConnectResponse,
 	type SkillSourceDiscovery,
-	type SkillSourcePreview,
 	type SkillSourceDuplicate,
 	type SkillScanResult,
 	type SkillSourceReason,
@@ -179,55 +178,25 @@ export class SkillSourceService {
 	 * a failed connect. A discover that succeeds reports nothing: the connect reports it.
 	 */
 	async discover(user: User, payload: DiscoverSkillSourceDto): Promise<SkillSourceDiscovery> {
-		const { revision: _revision, ...result } = await this.discoverWith(user, payload, (read, row) =>
-			this.previewSkill(read, row),
+		const { revision: _revision, ...result } = await this.discoverWith(
+			user,
+			payload,
+			(read, row) => {
+				const preview = read.fetched
+					? skillPreview(read.fetched.content)
+					: { files: [], truncated: false };
+				return {
+					...row,
+					description: read.skill?.description ?? read.fetched?.content.description ?? null,
+					skippedFiles: read.fetched?.skippedFiles ?? [],
+					previewFiles: preview.files,
+					previewTruncated: preview.truncated,
+					error: read.error ? { reason: read.error.reason, message: read.error.message } : null,
+					check: read.check ?? null,
+				};
+			},
 		);
 		return result;
-	}
-
-	/** All signed-in users can browse public skills, as they can read Global skills. */
-	async preview(user: User, url: string): Promise<SkillSourcePreview> {
-		await this.flagGate.assertEnabled(user);
-		if (!(await this.recommendedSkillsGate.isEnabled(user))) throw new NotFoundError('Not found');
-		const source = await this.parse({ url }, user, null);
-		const discovered = await this.discoverAll(source);
-		const skills = await this.readAll(source, discovered);
-		return {
-			source: {
-				type: source.type,
-				...source.client.describe(source.locator),
-				webUrl: source.client.webUrl(source.locator),
-			},
-			skills: skills.map((read) =>
-				this.previewSkill(read, {
-					key: read.key,
-					location: source.client.location(read.ref),
-					name: read.skill?.name ?? read.fetched?.content.name ?? null,
-					nameTaken: false,
-					webUrl: source.client.webUrl(source.locator, read.ref),
-				}),
-			),
-			truncated: discovered.truncated,
-			tooDeep: discovered.tooDeep,
-		};
-	}
-
-	private previewSkill(
-		read: ReadSkill,
-		row: Pick<DiscoveredSkill, 'key' | 'location' | 'name' | 'nameTaken' | 'webUrl'>,
-	): DiscoveredSkill {
-		const preview = read.fetched
-			? skillPreview(read.fetched.content)
-			: { files: [], truncated: false };
-		return {
-			...row,
-			description: read.skill?.description ?? read.fetched?.content.description ?? null,
-			skippedFiles: read.fetched?.skippedFiles ?? [],
-			previewFiles: preview.files,
-			previewTruncated: preview.truncated,
-			error: read.error ? { reason: read.error.reason, message: read.error.message } : null,
-			check: read.check ?? null,
-		};
 	}
 
 	async discoverPublic(
