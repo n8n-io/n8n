@@ -187,31 +187,21 @@ describe('DatabaseLeaseProvider', () => {
 		leases.findDigests.mockResolvedValue([]);
 		leases.insertNew.mockResolvedValue();
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
+		const otherSource = mock<LeaseSource>();
 		provider.registerSource('test-kind', source);
+		provider.registerSource('other-kind', otherSource);
 		await provider.registerHolder('test-kind', options, hold);
+		await provider.registerHolder('other-kind', options, hold);
 
 		await provider.sync('test-kind', ['a']);
 
 		expect(source.listDesired).toHaveBeenCalledWith(['a']);
+		expect(otherSource.listDesired).not.toHaveBeenCalled();
 		expect(leases.insertNew).toHaveBeenCalledWith(
 			'test-kind',
 			[expect.objectContaining({ key: 'a', data: { name: 'a' } })],
 			expect.anything(),
 		);
-	});
-
-	it('runs the sync of the kind for the given keys', async () => {
-		const syncKeys = vi.spyOn(LeaseKindSync.prototype, 'syncKeys').mockResolvedValue();
-		provider.registerSource('kind-a', mock<LeaseSource>());
-		provider.registerSource('kind-b', mock<LeaseSource>());
-		await provider.registerHolder('kind-a', options, hold);
-		await provider.registerHolder('kind-b', options, hold);
-
-		await provider.sync('kind-b', ['x', 'y']);
-
-		expect(syncKeys).toHaveBeenCalledTimes(1);
-		expect(syncKeys).toHaveBeenCalledWith(['x', 'y']);
-		expect(syncKeys.mock.contexts[0]).toBeInstanceOf(LeaseKindSync);
 	});
 
 	it('rejects a sync of an unknown kind with an unexpected error', async () => {
