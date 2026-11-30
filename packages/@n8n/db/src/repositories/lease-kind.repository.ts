@@ -122,6 +122,7 @@ export class LeaseKindRepository {
 			.execute();
 	}
 
+	/** Moves lastFullSyncAt to now when the interval has passed; returns true only for the instance that moved it. */
 	async takeFullSyncTurn(
 		kind: string,
 		intervalSeconds: number,
