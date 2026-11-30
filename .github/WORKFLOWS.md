@@ -1245,18 +1245,17 @@ cosign verify-attestation --type openvex \
 
 Embargoed security work happens in `n8n-io/n8n-private`. `sec-sync-public-to-private.yml`
 runs hourly there (and on `workflow_dispatch` with `force` for conflict recovery),
-mirroring public `master` and `1.x` into private with `reset --hard` +
-`--force-with-lease` — skipping a branch when private is ahead, ignoring `chore: Bundle`
+mirroring public `master`, `2.x`, and `1.x` into private with `--force-with-lease`.
+It skips a branch when private is ahead, ignoring `chore: Bundle`
 commits when judging "ahead". A skipped branch, or a hard failure, is reported to
 `#alerts-build`: a non-`chore: Bundle` commit on private `master`/`1.x` leaves the mirror
 stuck every hour until it is removed or a `force` dispatch overwrites it. Fixes are never
-committed to private `master`/`1.x` directly: `ci-restrict-private-merges.yml` requires
-PRs into them to come from the long-lived integration
-branches `bundle/2.x` and `bundle/1.x` (a `bundle/2.x` merge is
-backported to `bundle/1.x` by `util-backport-bundle.yml`). Once a bundle branch is merged
-into private `master`/`1.x` as a `chore: Bundle/*` PR, `sec-publish-fix.yml` /
-`sec-publish-fix-1x.yml` cherry-pick that commit onto a fresh branch in the public repo and
-open the PR there. That PR **must stay a single-parent squash** — the publish step is a bare
+committed to private release branches directly. For v2, `ci-restrict-private-merges.yml`
+requires PRs into private `2.x` to come from `bundle/2.x`. Only merges into `bundle/3.x`
+start automated backports. They go directly to `bundle/2.x` and `bundle/1.x`.
+Once `bundle/2.x` merges into private `2.x` as a `chore: Bundle/*` PR,
+`sec-publish-fix.yml` cherry-picks that commit onto a fresh branch and opens a PR
+against public `2.x`. The bundle PR **must use squash merge** — the publish step is a bare
 `git cherry-pick` of `HEAD`, which aborts on a merge commit. A `chore: Bundle/*` PR whose
 *Required Checks* go red holds back every fix batched into it, so `ci-pull-requests.yml`
 posts to `#alerts-build` when that gate fails on a PR opened *from* `bundle/2.x` or
@@ -1269,7 +1268,7 @@ bundle branch via
 Every push is verified to carry exactly the tree a merge of the two sides would produce (`git
 merge-tree`); a mismatch, or a conflict marker, fails the run instead of pushing.
 
-**A bundle branch is only ever built on published history.** The sync fetches `master` or `1.x`
+**A bundle branch is only ever built on published history.** The sync fetches `master`, `2.x`, or `1.x`
 directly from `https://github.com/n8n-io/n8n.git`. It creates a missing bundle branch at that
 exact public SHA and merges that public SHA into an existing bundle branch. It never reads the
 private base branch. This matters because the `chore: Bundle/*` squash on private `master` is
@@ -1279,8 +1278,9 @@ the bundle branch is deleted. The next bundle branch must not inherit the replac
 Deleting a bundle branch takes its open PRs with it: GitHub moves each one onto the deleted
 branch's own base, and re-creating the branch does not move them back. The next nightly or manual
 sync re-creates the branch and then calls
-[`sec-sync-retarget-prs.yml`](workflows/sec-sync-retarget-prs.yml), which moves every open PR
-on `master` onto `bundle/2.x` and every one on `1.x` onto `bundle/1.x`. It skips a bundle
+[`sec-sync-retarget-prs.yml`](workflows/sec-sync-retarget-prs.yml) on private `master`.
+It moves open PRs from `master`, `2.x`, and `1.x` to `bundle/3.x`, `bundle/2.x`, and
+`bundle/1.x`, respectively. It skips a bundle
 branch that does not exist, and skips PRs whose *head* is `bundle/*` — those are the
 `chore: Bundle/*` cut PRs, which target the base on purpose. GitHub does not allow the base
 of a PR in a stack to change, so the workflow also skips those PRs. It is also dispatchable
