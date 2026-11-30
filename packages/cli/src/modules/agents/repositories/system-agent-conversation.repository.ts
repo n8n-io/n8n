@@ -88,14 +88,15 @@ export class SystemAgentConversationRepository {
 	): Promise<{ id: string; title: string } | null> {
 		if (!this.hasTables()) return null;
 		const thread = await this.ownedThreads(scope)
+			.select(['t.id', 't.title'])
 			.andWhere('t.id = :threadId', { threadId })
 			.getOne();
 		return thread ? { id: thread.id, title: thread.title ?? '' } : null;
 	}
 
 	/**
-	 * Shown messages of one owned session, by `(createdAt, id)`. A session of
-	 * another user, project or agent gives no rows.
+	 * Shown messages of one owned session, ordered by {@link MESSAGE_AT}, then
+	 * by id. A session of another user, project or agent gives no rows.
 	 */
 	async readMessages(
 		scope: SystemAgentConversationScope,
@@ -197,6 +198,8 @@ export class SystemAgentConversationRepository {
 		limit: number,
 	): Promise<SystemAgentConversationThread[]> {
 		const threads = await qb
+			// Only what the caller returns, not the session counters and task data.
+			.select(['t.id', 't.title', 't.updatedAt'])
 			.orderBy(this.updatedAtExpression(), 'DESC')
 			// Tiebreak so equal timestamps still page deterministically.
 			.addOrderBy('t.id', 'DESC')

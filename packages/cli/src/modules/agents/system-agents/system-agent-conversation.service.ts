@@ -51,7 +51,10 @@ export interface SystemAgentMessageQuery {
 	limit: number;
 	/** Only this message. */
 	messageId?: string;
-	/** Only the messages before or after this position, by `(createdAt, id)`. */
+	/**
+	 * Only the messages before or after this position. `createdAt` is the
+	 * `createdAt` of a returned message: the time it entered the conversation.
+	 */
 	boundary?: {
 		createdAt: Date;
 		id: string;
