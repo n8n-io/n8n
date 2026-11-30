@@ -32,22 +32,22 @@ on:
         type: string
         default: master
       n8n_image:
-        description: 'Optional n8n image reference (repo@sha256:... or repo:tag); overrides channel default'
+        description: 'Optional n8n image reference (repo@sha256:... or repo:tag); pair with runners_image (disables channel defaults for omitted profiles)'
         required: false
         type: string
         default: ''
       n8n_pc_image:
-        description: 'Optional pointer-compressed n8n image reference (repo@sha256:... or repo:tag); overrides channel default'
+        description: 'Optional pointer-compressed n8n image reference (repo@sha256:... or repo:tag); pair with runners_distroless_image (disables channel defaults for omitted profiles)'
         required: false
         type: string
         default: ''
       runners_image:
-        description: 'Optional runners image reference (repo@sha256:... or repo:tag); overrides channel default'
+        description: 'Optional runners image reference (repo@sha256:... or repo:tag); pair with n8n_image (disables channel defaults for omitted profiles)'
         required: false
         type: string
         default: ''
       runners_distroless_image:
-        description: 'Optional distroless runners image reference (repo@sha256:... or repo:tag); overrides channel default'
+        description: 'Optional distroless runners image reference (repo@sha256:... or repo:tag); pair with n8n_pc_image (disables channel defaults for omitted profiles)'
         required: false
         type: string
         default: ''
@@ -191,33 +191,33 @@ jobs:
             3.x)    DEFAULT_TAG="v3-nightly" ;;
           esac
 
-          resolve_ref() {
-            local override="$1" fallback_repo="$2" fallback_suffix="$3"
-            if [ -n "$override" ]; then
-              printf '%s\n' "$override"
-            elif [ -n "$DEFAULT_TAG" ]; then
-              printf '%s:%s%s\n' "$fallback_repo" "$DEFAULT_TAG" "$fallback_suffix"
-            fi
-          }
-
-          N8N_REF="$(resolve_ref "$INPUT_N8N_IMAGE" "ghcr.io/n8n-io/n8n" "")"
-          N8N_PC_REF="$(resolve_ref "$INPUT_N8N_PC_IMAGE" "ghcr.io/n8n-io/n8n" "-pc")"
-          RUNNERS_REF="$(resolve_ref "$INPUT_RUNNERS_IMAGE" "ghcr.io/n8n-io/runners" "")"
-          RUNNERS_DISTROLESS_REF="$(resolve_ref "$INPUT_RUNNERS_DISTROLESS_IMAGE" "ghcr.io/n8n-io/runners" "-distroless")"
-
-          if { [ -n "$N8N_REF" ] && [ -z "$RUNNERS_REF" ]; } || \
-             { [ -z "$N8N_REF" ] && [ -n "$RUNNERS_REF" ]; }; then
+          # Reject half-specified profile pairs regardless of channel so an explicit
+          # image is never silently paired with a channel default.
+          if { [ -n "$INPUT_N8N_IMAGE" ] && [ -z "$INPUT_RUNNERS_IMAGE" ]; } || \
+             { [ -z "$INPUT_N8N_IMAGE" ] && [ -n "$INPUT_RUNNERS_IMAGE" ]; }; then
             echo "::error::Channel '${CHANNEL}' requires both n8n_image and runners_image when either compose image input is provided"
             exit 1
           fi
 
-          if { [ -n "$N8N_PC_REF" ] && [ -z "$RUNNERS_DISTROLESS_REF" ]; } || \
-             { [ -z "$N8N_PC_REF" ] && [ -n "$RUNNERS_DISTROLESS_REF" ]; }; then
+          if { [ -n "$INPUT_N8N_PC_IMAGE" ] && [ -z "$INPUT_RUNNERS_DISTROLESS_IMAGE" ]; } || \
+             { [ -z "$INPUT_N8N_PC_IMAGE" ] && [ -n "$INPUT_RUNNERS_DISTROLESS_IMAGE" ]; }; then
             echo "::error::Channel '${CHANNEL}' requires both n8n_pc_image and runners_distroless_image when either cloud-runtime image input is provided"
             exit 1
           fi
 
-          if [ -z "$N8N_REF" ] && [ -z "$N8N_PC_REF" ]; then
+          if [ -n "$INPUT_N8N_IMAGE" ] || [ -n "$INPUT_N8N_PC_IMAGE" ]; then
+            # Do not fall back to channel nightly defaults for omitted profile pairs when
+            # explicit image overrides are passed; each profile runs only if its pair is set.
+            N8N_REF="$INPUT_N8N_IMAGE"
+            N8N_PC_REF="$INPUT_N8N_PC_IMAGE"
+            RUNNERS_REF="$INPUT_RUNNERS_IMAGE"
+            RUNNERS_DISTROLESS_REF="$INPUT_RUNNERS_DISTROLESS_IMAGE"
+          elif [ -n "$DEFAULT_TAG" ]; then
+            N8N_REF="ghcr.io/n8n-io/n8n:${DEFAULT_TAG}"
+            N8N_PC_REF="ghcr.io/n8n-io/n8n:${DEFAULT_TAG}-pc"
+            RUNNERS_REF="ghcr.io/n8n-io/runners:${DEFAULT_TAG}"
+            RUNNERS_DISTROLESS_REF="ghcr.io/n8n-io/runners:${DEFAULT_TAG}-distroless"
+          else
             echo "::error::Unsupported channel '${CHANNEL}' without explicit compose (n8n_image, runners_image) or cloud-runtime (n8n_pc_image, runners_distroless_image) image inputs"
             exit 1
           fi
@@ -849,7 +849,7 @@ jobs:
           ps_out="$("${compose_cmd[@]}" ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}')"
           echo "$ps_out"
           for svc in n8n runners; do
-            if ! echo "$ps_out" | grep -q "^${svc} running"; then
+            if ! grep -q "^${svc} running" <<< "$ps_out"; then
               echo "::error::Expected Cloud runtime service '${svc}' to be running"
               exit 1
             fi
@@ -859,14 +859,14 @@ jobs:
           runner_ready=false
           while [ "$SECONDS" -lt "$runner_deadline" ]; do
             ps_check="$("${compose_cmd[@]}" ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}')"
-            if ! echo "$ps_check" | grep -q '^runners running'; then
+            if ! grep -q '^runners running' <<< "$ps_check"; then
               echo "::error::Cloud runtime 'runners' service stopped while waiting for broker registration"
               echo "$ps_check"
               exit 1
             fi
             runner_logs="$("${compose_cmd[@]}" logs --no-color runners 2>&1 || true)"
-            if printf '%s\n' "$runner_logs" | grep -qE '\[launcher:js\].*Received message.*broker:runnerregistered' && \
-               printf '%s\n' "$runner_logs" | grep -qE '\[launcher:py\].*Received message.*broker:runnerregistered'; then
+            if grep -qE '\[launcher:js\].*Received message.*broker:runnerregistered' <<< "$runner_logs" && \
+               grep -qE '\[launcher:py\].*Received message.*broker:runnerregistered' <<< "$runner_logs"; then
               echo "Distroless JS and Python task runners registered with broker after ${SECONDS}s"
               runner_ready=true
               break
@@ -886,8 +886,8 @@ jobs:
           set -euo pipefail
           compose_cmd=(docker compose -f "$COMPOSE_DIR/compose.yml")
 
-          n8n_cid="$("${compose_cmd[@]}" ps -q n8n)"
-          runners_cid="$("${compose_cmd[@]}" ps -q runners)"
+          n8n_cid="$("${compose_cmd[@]}" ps -aq n8n)"
+          runners_cid="$("${compose_cmd[@]}" ps -aq runners)"
           if [ -z "$n8n_cid" ] || [ -z "$runners_cid" ]; then
             echo "::error::Could not resolve n8n and runners container IDs"
             exit 1
@@ -1045,16 +1045,17 @@ jobs:
           set -euo pipefail
           compose_cmd=(docker compose -f "$COMPOSE_DIR/compose.yml")
 
-          n8n_cid="$("${compose_cmd[@]}" ps -q n8n)"
+          n8n_cid="$("${compose_cmd[@]}" ps -aq n8n)"
           if [ -z "$n8n_cid" ]; then
             echo "::error::Could not resolve n8n container ID before restart"
             exit 1
           fi
 
+          running_before="$(docker inspect -f '{{.State.Running}}' "$n8n_cid")"
           oom_before="$(docker inspect -f '{{.State.OOMKilled}}' "$n8n_cid")"
           restarts_before="$(docker inspect -f '{{.RestartCount}}' "$n8n_cid")"
-          if [ "$oom_before" = "true" ] || [ "$restarts_before" != "0" ]; then
-            echo "::error::n8n container experienced an OOM kill or unexpected restart during phase 1 (OOMKilled=${oom_before}, RestartCount=${restarts_before})"
+          if [ "$oom_before" = "true" ] || [ "$restarts_before" != "0" ] || [ "$running_before" != "true" ]; then
+            echo "::error::n8n container experienced an OOM kill, exit, or unexpected restart during phase 1 (Running=${running_before}, OOMKilled=${oom_before}, RestartCount=${restarts_before})"
             exit 1
           fi
 
@@ -1092,7 +1093,7 @@ jobs:
           ps_out="$("${compose_cmd[@]}" ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}')"
           echo "$ps_out"
           for svc in n8n runners; do
-            if ! echo "$ps_out" | grep -q "^${svc} running"; then
+            if ! grep -q "^${svc} running" <<< "$ps_out"; then
               echo "::error::Expected Cloud runtime service '${svc}' to be running after restart"
               exit 1
             fi
@@ -1134,13 +1135,17 @@ jobs:
           trap preserve_artifacts EXIT
           pnpm --filter n8n-playwright test:smoke
 
-          n8n_cid="$(docker compose -f "$COMPOSE_DIR/compose.yml" ps -q n8n)"
-          if [ -n "$n8n_cid" ]; then
-            oom_after="$(docker inspect -f '{{.State.OOMKilled}}' "$n8n_cid")"
-            if [ "$oom_after" = "true" ]; then
-              echo "::error::n8n container was OOM-killed during phase 2"
-              exit 1
-            fi
+          n8n_cid="$(docker compose -f "$COMPOSE_DIR/compose.yml" ps -aq n8n)"
+          if [ -z "$n8n_cid" ]; then
+            echo "::error::Could not resolve n8n container ID after phase 2"
+            exit 1
+          fi
+          running_after="$(docker inspect -f '{{.State.Running}}' "$n8n_cid")"
+          oom_after="$(docker inspect -f '{{.State.OOMKilled}}' "$n8n_cid")"
+          restarts_after="$(docker inspect -f '{{.RestartCount}}' "$n8n_cid")"
+          if [ "$oom_after" = "true" ] || [ "$restarts_after" != "0" ] || [ "$running_after" != "true" ]; then
+            echo "::error::n8n container experienced an OOM kill, exit, or unexpected restart during phase 2 (Running=${running_after}, OOMKilled=${oom_after}, RestartCount=${restarts_after})"
+            exit 1
           fi
 
       - name: Collect Cloud runtime logs on failure
