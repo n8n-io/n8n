@@ -8,6 +8,7 @@ import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPar
 import { Lease, LeaseSession } from '../entities';
 import {
 	dbClockNowLiteral,
+	dbNowLiteral,
 	dbStatementStartLiteral,
 	dbStatementStartPlusMsLiteral,
 } from '../utils/dialect-time';
@@ -298,7 +299,7 @@ export class LeaseRepository {
 						"lastError" = NULL,
 						"lastErrorAt" = NULL,
 						"updatedAt" = ${dbNowLiteral(true)},
-						"revokedAt" = CASE WHEN l."leaseSessionId" IS NULL THEN NULL ELSE COALESCE(l."revokedAt", ${dbNowLiteral(true)}) END
+						"revokedAt" = CASE WHEN l."leaseSessionId" IS NULL THEN NULL ELSE COALESCE(l."revokedAt", ${dbStatementStartLiteral(true)}) END
 					FROM (VALUES ${rows.join(', ')}) AS v(key, data, hash)
 					WHERE l."leaseKind" = $1 AND l."key" = v.key`,
 					parameters,
@@ -318,7 +319,7 @@ export class LeaseRepository {
 					lastError: null,
 					lastErrorAt: null,
 					revokedAt: () =>
-						`CASE WHEN "leaseSessionId" IS NULL THEN NULL ELSE COALESCE("revokedAt", ${dbNowLiteral(this.isPostgres)}) END`,
+						`CASE WHEN "leaseSessionId" IS NULL THEN NULL ELSE COALESCE("revokedAt", ${dbStatementStartLiteral(this.isPostgres)}) END`,
 				})
 				.where('"leaseKind" = :leaseKind AND "key" = :key', { leaseKind, key: lease.key })
 				.execute();
