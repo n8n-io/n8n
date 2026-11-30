@@ -163,6 +163,8 @@ export class InstanceAiCloudBrowserTaskService {
 		const brief: CloudBrowserAgentBrief = {
 			goal: input.goal,
 			startUrl: input.startUrl,
+			...(input.request ? { request: input.request } : {}),
+			...(input.context ? { context: input.context } : {}),
 			...(credentialsToCreate.length > 0 ? { credentialsToCreate } : {}),
 		};
 
