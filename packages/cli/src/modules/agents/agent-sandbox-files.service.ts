@@ -5,7 +5,6 @@ import {
 	type AgentToolOutputFile,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { PostHogClient } from '@n8n/backend-services';
 import { AgentsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Container, Service } from '@n8n/di';
@@ -13,6 +12,8 @@ import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { extension, lookup } from 'mime-types';
 import { OperationalError, UserError } from '@n8n/errors';
 import { posix } from 'node:path';
+
+import { CliFeatureFlagService } from '@/services/feature-flag.service';
 
 import {
 	AgentChatAttachmentService,
@@ -140,12 +141,12 @@ export class AgentSandboxFilesService {
 		private readonly logger: Logger,
 		private readonly attachmentService: AgentChatAttachmentService,
 		private readonly agentsConfig: AgentsConfig,
-		private readonly postHogClient: PostHogClient,
+		private readonly featureFlags: CliFeatureFlagService,
 	) {}
 
 	/** The sandbox files feature waits for its UX. Off by default. */
 	async isEnabled(): Promise<boolean> {
-		return (await this.postHogClient.getFeatureFlagForInstance(AGENT_SANDBOX_FILES_FLAG)) === true;
+		return await this.featureFlags.isEnabled(AGENT_SANDBOX_FILES_FLAG);
 	}
 
 	/** The largest import into a workspace, in bytes. */

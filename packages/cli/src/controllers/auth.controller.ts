@@ -33,6 +33,7 @@ import { AuthError, BadRequestError, ForbiddenError, InternalServerError } from 
 import { License } from '@/license';
 import { MfaService } from '@/mfa/mfa.service';
 import { AuthlessRequest } from '@/requests';
+import { CliFeatureFlagService } from '@/services/feature-flag.service';
 import { UserService } from '@/services/user.service';
 import {
 	getCurrentAuthenticationMethod,
@@ -55,6 +56,7 @@ export class AuthController {
 		private readonly eventService: EventService,
 		private readonly authHandlerRegistry: AuthHandlerRegistry,
 		private readonly postHog?: PostHogClient,
+		private readonly featureFlagService?: CliFeatureFlagService,
 	) {}
 
 	/** Log in a user */
@@ -109,6 +111,7 @@ export class AuthController {
 
 		return await this.userService.toPublic(person, {
 			posthog: this.postHog,
+			...(this.featureFlagService ? { featureFlagResolver: this.featureFlagService } : {}),
 			withScopes: true,
 			mfaAuthenticated: person.mfaEnabled,
 		});
@@ -203,6 +206,7 @@ export class AuthController {
 
 		return await this.userService.toPublic(user, {
 			posthog: this.postHog,
+			...(this.featureFlagService ? { featureFlagResolver: this.featureFlagService } : {}),
 			withScopes: true,
 			mfaAuthenticated: req.authInfo?.usedMfa,
 		});

@@ -1,31 +1,33 @@
 import { SKILL_SYNC_FLAG } from '@n8n/api-types';
-import { PostHogClient } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
+import type { FeatureFlags } from 'n8n-workflow';
+
+import { CliFeatureFlagService } from '@/services/feature-flag.service';
 
 import { SkillSyncSettingsService } from './skill-sync-settings.service';
 import { SkillsGate } from './skills-gate';
 
 /**
  * Whether a user can use Skill Sync: skills are on, the admin switch is on, and the per-user
- * PostHog flag `SKILL_SYNC_FLAG` is on. `PostHogClient` caches per user and applies the local
- * overrides, so this gate needs no cache of its own.
+ * flag `SKILL_SYNC_FLAG` is on via {@link CliFeatureFlagService}.
  */
 @Service()
 export class SkillSyncFlagGate {
 	constructor(
 		private readonly skillsGate: SkillsGate,
-		private readonly postHog: PostHogClient,
+		private readonly featureFlags: CliFeatureFlagService,
 		private readonly skillSyncSettings: SkillSyncSettingsService,
 	) {}
 
 	async isEnabled(user: User): Promise<boolean> {
 		if (!this.isAvailable) return false;
-		return this.isEnabledForFlags(await this.postHog.getFeatureFlags(user));
+		const { featureFlags } = await this.featureFlags.resolveAll(user);
+		return this.isEnabledForFlags(featureFlags);
 	}
 
-	isEnabledForFlags(flags: Awaited<ReturnType<PostHogClient['getFeatureFlags']>>): boolean {
+	isEnabledForFlags(flags: FeatureFlags | undefined): boolean {
 		return flags?.[SKILL_SYNC_FLAG] === true && this.isAvailable;
 	}
 

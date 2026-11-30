@@ -6,6 +6,7 @@ import { Response } from 'express';
 
 import { AuthService } from '@/auth/auth.service';
 import { BannerService } from '@/services/banner.service';
+import { CliFeatureFlagService } from '@/services/feature-flag.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { UserService } from '@/services/user.service';
 
@@ -17,6 +18,7 @@ export class OwnerController {
 		private readonly userService: UserService,
 		private readonly postHog: PostHogClient,
 		private readonly ownershipService: OwnershipService,
+		private readonly featureFlagService?: CliFeatureFlagService,
 	) {}
 
 	/**
@@ -26,7 +28,11 @@ export class OwnerController {
 	async setupOwner(req: AuthenticatedRequest, res: Response, @Body payload: OwnerSetupRequestDto) {
 		const owner = await this.ownershipService.setupOwner(payload);
 		this.authService.issueCookie(res, owner, req.authInfo?.usedMfa ?? false, req.browserId);
-		return await this.userService.toPublic(owner, { posthog: this.postHog, withScopes: true });
+		return await this.userService.toPublic(owner, {
+			posthog: this.postHog,
+			...(this.featureFlagService ? { featureFlagResolver: this.featureFlagService } : {}),
+			withScopes: true,
+		});
 	}
 
 	@Post('/dismiss-banner')
