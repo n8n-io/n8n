@@ -70,11 +70,10 @@ vi.mock('@n8n/i18n', () => ({
 	},
 }));
 
-const aiGatewayStore = vi.hoisted(() => ({ canUpgrade: false }));
+const usersStore = vi.hoisted(() => ({ isInstanceOwner: false }));
 
-vi.mock('@/app/stores/aiGateway.store', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@/app/stores/aiGateway.store')>()),
-	useAiGatewayStore: () => aiGatewayStore,
+vi.mock('@n8n/stores/users.store', () => ({
+	useUsersStore: () => usersStore,
 }));
 
 const openUpgradeMock = vi.hoisted(() => vi.fn());
@@ -551,7 +550,7 @@ describe('getExecutionErrorToastConfiguration', () => {
 		});
 
 		it('links to the upgrade modal for users who can upgrade', async () => {
-			aiGatewayStore.canUpgrade = true;
+			usersStore.isInstanceOwner = true;
 
 			const { title, message } = getExecutionErrorToastConfiguration({ error: gatewayLimitError });
 			render({ render: () => message });
@@ -569,7 +568,7 @@ describe('getExecutionErrorToastConfiguration', () => {
 		});
 
 		it('asks users who cannot upgrade to contact the owner', () => {
-			aiGatewayStore.canUpgrade = false;
+			usersStore.isInstanceOwner = false;
 
 			const result = getExecutionErrorToastConfiguration({ error: gatewayLimitError });
 

@@ -30,10 +30,8 @@ import type { ChatRequest } from '@/features/ai/assistant/assistant.types';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useAIAssistantHelpers } from '@/features/ai/assistant/composables/useAIAssistantHelpers';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
-import {
-	isGatewayTrialRequestCostLimitError,
-	useAiGatewayStore,
-} from '@/app/stores/aiGateway.store';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import { isGatewayTrialRequestCostLimitError } from '@/features/ai/gateway/gatewayErrors';
 import {
 	N8nInlineAskAssistantButton,
 	N8nButton,
