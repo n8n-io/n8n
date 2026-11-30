@@ -1210,6 +1210,7 @@ export class AgentExecutionOrchestratorService {
 						usePublishedVersion: setup.runtime.usePublishedVersion,
 						sandboxPrincipalHash: setup.sandboxPrincipalHash,
 						attributionUserId: setup.runtime.attributionUserId,
+						outputReaderUserId: setup.runtime.outputReaderUserId,
 						// The Public API is a synchronous channel: nothing can receive a
 						// background job wake, so the run schedules no background tasks.
 						allowBackgroundTasks: false,
@@ -2111,6 +2112,7 @@ export class AgentExecutionOrchestratorService {
 				// No integration channel delivers this run's messages.
 				integrationType: PUBLIC_API_SOURCE,
 				attributionUserId: userId,
+				outputReaderUserId: userId,
 			},
 		};
 	}

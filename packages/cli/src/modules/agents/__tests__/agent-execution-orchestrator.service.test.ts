@@ -3051,6 +3051,8 @@ describe('AgentExecutionOrchestratorService', () => {
 				integrationType: 'public_api',
 				usePublishedVersion: true,
 				attributionUserId: user.id,
+				// The caller reads the reply, so workflow tools are checked for them.
+				outputReaderUserId: user.id,
 				sandboxPrincipalHash: userPrincipalHash,
 				// A synchronous channel: no background task wakes, so no background tasks.
 				allowBackgroundTasks: false,
