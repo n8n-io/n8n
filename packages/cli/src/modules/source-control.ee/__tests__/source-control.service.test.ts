@@ -646,18 +646,15 @@ describe('SourceControlService', () => {
 			};
 
 			const arrangePushableStatus = () => {
-				const exportResult = mock<ExportResult>({ missingIds: [] });
 				mockStatusService.getStatus.mockResolvedValueOnce([conflictingWorkflow]);
 				(isContainedWithin as Mock).mockReturnValue(true);
 				sourceControlExportService.rmFilesFromExportFolder.mockResolvedValueOnce(new Set());
-				sourceControlExportService.exportWorkflowsToWorkFolder.mockResolvedValueOnce(exportResult);
-				sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValueOnce(
-					exportResult,
-				);
-				sourceControlExportService.exportTeamProjectsToWorkFolder.mockResolvedValueOnce(
-					exportResult,
-				);
-				sourceControlExportService.exportTagsToWorkFolder.mockResolvedValueOnce(exportResult);
+				sourceControlExportService.exportWorkflowsToWorkFolder.mockResolvedValueOnce(undefined);
+				sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValueOnce({
+					missingIds: [],
+				});
+				sourceControlExportService.exportTeamProjectsToWorkFolder.mockResolvedValueOnce(undefined);
+				sourceControlExportService.exportTagsToWorkFolder.mockResolvedValueOnce(undefined);
 				gitService.push.mockResolvedValueOnce(mock<PushResult>());
 			};
 
