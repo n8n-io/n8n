@@ -28,6 +28,11 @@ export function dbNowPlusMsLiteral(isPostgres: boolean, ms: number): string {
 	return `STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW', '${seconds < 0 ? '' : '+'}${seconds} seconds')`;
 }
 
+/**
+ * DB-clock `now` plus a number of seconds held in a column, per dialect.
+ * `columnExpr` must already be a safe SQL fragment (a quoted column name), never
+ * caller input.
+ */
 export function dbNowPlusColumnSecondsLiteral(isPostgres: boolean, columnExpr: string): string {
 	if (isPostgres) {
 		return `CURRENT_TIMESTAMP(3) + (${columnExpr} * interval '1 second')`;
