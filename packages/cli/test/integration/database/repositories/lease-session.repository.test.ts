@@ -171,28 +171,15 @@ describe('LeaseSessionRepository', () => {
 			await Container.get(DataSource).getRepository(LeaseKind).insert({ kind: 'other-kind' });
 		});
 
-		it('counts the live sessions of the kind', async () => {
-			await repository.insertSession(newSession(20), {});
-			await repository.insertSession(newSession(20), {});
-
-			await expect(repository.countLive('test-kind', {})).resolves.toBe(2);
-		});
-
-		it('does not count expired sessions', async () => {
-			const live = newSession(20);
+		it('counts only the unexpired sessions of the kind', async () => {
 			const expired = newSession(20);
-			await repository.insertSession(live, {});
+			await repository.insertSession(newSession(20), {});
+			await repository.insertSession(newSession(20), {});
 			await repository.insertSession(expired, {});
+			await repository.insertSession({ ...newSession(20), leaseKind: 'other-kind' }, {});
 			await expire(expired.id);
 
-			await expect(repository.countLive('test-kind', {})).resolves.toBe(1);
-		});
-
-		it('does not count sessions of other kinds', async () => {
-			await repository.insertSession(newSession(20), {});
-			await repository.insertSession({ ...newSession(20), leaseKind: 'other-kind' }, {});
-
-			await expect(repository.countLive('test-kind', {})).resolves.toBe(1);
+			await expect(repository.countLive('test-kind', {})).resolves.toBe(2);
 		});
 	});
 });

@@ -1125,12 +1125,16 @@ describe('LeaseClaimer', () => {
 			finishHolders();
 		});
 
-		it('records the number of claimed leases', async () => {
+		it('records the claimed leases and sets the held gauge on each round', async () => {
 			leases.lockClaimable.mockResolvedValueOnce([row('a'), row('b')]);
 
 			await startAndPoll();
 
 			expect(metrics.recordClaims).toHaveBeenCalledExactlyOnceWith('test-kind', 2);
+			expect(heldGauge()).toEqual([
+				['test-kind', 2],
+				['test-kind', 2],
+			]);
 		});
 
 		it('records no claims when a claim round claims nothing', async () => {
@@ -1139,17 +1143,6 @@ describe('LeaseClaimer', () => {
 			expect(txRunner.run).toHaveBeenCalledTimes(1);
 			expect(metrics.recordClaims).not.toHaveBeenCalled();
 			expect(heldGauge()).toEqual([['test-kind', 0]]);
-		});
-
-		it('raises the held gauge after a claim and sets it again on the next round', async () => {
-			leases.lockClaimable.mockResolvedValueOnce([row('a'), row('b')]);
-
-			await startAndPoll();
-
-			expect(heldGauge()).toEqual([
-				['test-kind', 2],
-				['test-kind', 2],
-			]);
 		});
 
 		it('sets the held gauge on a round with nothing claimable', async () => {
@@ -1174,7 +1167,7 @@ describe('LeaseClaimer', () => {
 			]);
 		});
 
-		it('lowers the held gauge to zero on a session loss before the holders return', async () => {
+		it('lowers the held gauge to zero on a session loss and not again when the aborted holders return', async () => {
 			leases.lockClaimable.mockResolvedValueOnce([row('a'), row('b')]);
 			hold.mockImplementation(async (lease) => {
 				await untilAborted(lease);
@@ -1186,16 +1179,6 @@ describe('LeaseClaimer', () => {
 
 			expect(heldGauge().at(-1)).toEqual(['test-kind', 0]);
 			expect(leases.release).not.toHaveBeenCalled();
-		});
-
-		it('does not lower the held gauge again when an aborted holder returns later', async () => {
-			leases.lockClaimable.mockResolvedValueOnce([row('a'), row('b')]);
-			hold.mockImplementation(async (lease) => {
-				await untilAborted(lease);
-				await holdersFinished;
-			});
-			await startAndPoll();
-			claimer.onSessionLost('session-1');
 
 			finishHolders();
 			await vi.advanceTimersByTimeAsync(0);

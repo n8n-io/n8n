@@ -981,45 +981,27 @@ describe('LeaseSessionManager', () => {
 			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
 		});
 
-		it('sets the gauge only after the renewal that succeeds when a renewal fails with a database error', async () => {
-			sessions.renewLive.mockRejectedValueOnce(new Error('database unavailable'));
+		it.each([
+			[
+				'a renewal fails with a database error',
+				() => sessions.renewLive.mockRejectedValueOnce(new Error('database unavailable')),
+			],
+			[
+				'a later renewal finds the session expired',
+				() => sessions.renewLive.mockResolvedValueOnce(true).mockResolvedValueOnce(false),
+			],
+		])('sets the gauge only after the renewal that succeeds when %s', async (_, arrange) => {
+			arrange();
 			await session.start();
 
 			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
 
 			expect(sessions.renewLive).toHaveBeenCalledTimes(2);
 			expect(sessions.countLive).toHaveBeenCalledTimes(1);
-			expect(metrics.setLiveSessions).toHaveBeenCalledTimes(1);
+			expect(metrics.setLiveSessions).toHaveBeenCalledExactlyOnceWith('test-kind', 3);
 		});
 
-		it('sets the gauge only after the renewal that succeeds when a later renewal finds the session expired', async () => {
-			sessions.renewLive.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-			await session.start();
-
-			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
-
-			expect(sessions.renewLive).toHaveBeenCalledTimes(2);
-			expect(sessions.countLive).toHaveBeenCalledTimes(1);
-			expect(metrics.setLiveSessions).toHaveBeenCalledTimes(1);
-		});
-
-		it('sets no gauge when the manager stops during the count', async () => {
-			let finishCount!: (count: number) => void;
-			sessions.countLive.mockImplementationOnce(
-				async () => await new Promise<number>((resolve) => (finishCount = resolve)),
-			);
-			await session.start();
-			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
-			expect(sessions.countLive).toHaveBeenCalledTimes(1);
-
-			const stopping = session.stop();
-			finishCount(3);
-			await stopping;
-
-			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
-		});
-
-		it('starts no second count while one is pending, and stop waits for the pending count', async () => {
+		it('starts no second count while one is pending, and stop waits for the pending count and discards it', async () => {
 			let finishCount!: (count: number) => void;
 			sessions.countLive.mockImplementationOnce(
 				async () => await new Promise<number>((resolve) => (finishCount = resolve)),
@@ -1039,6 +1021,7 @@ describe('LeaseSessionManager', () => {
 			finishCount(3);
 			await stopping;
 			expect(stopped).toBe(true);
+			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
 		});
 
 		it('sets no gauge when the session is lost during the count', async () => {
