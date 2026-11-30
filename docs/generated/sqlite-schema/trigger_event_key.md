@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "trigger_event_key" ("key" varchar(255) PRIMARY KEY NOT NULL, "workflowId" varchar(36) NOT NULL, "executionId" varchar(36), "status" varchar(16), "windowSeconds" integer NOT NULL, "expiresAt" datetime(3) NOT NULL)
+CREATE TABLE "trigger_event_key" ("key" varchar(255) PRIMARY KEY NOT NULL, "workflowId" varchar(36) NOT NULL, "executionId" varchar(36), "status" varchar(16), "windowSeconds" integer NOT NULL, "expiresAt" datetime(3) NOT NULL, CONSTRAINT "CHK_trigger_event_key_status" CHECK ("status" IN ('canceled', 'crashed', 'error', 'success')))
 ```
 
 </details>
@@ -26,6 +26,7 @@ CREATE TABLE "trigger_event_key" ("key" varchar(255) PRIMARY KEY NOT NULL, "work
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
+| - | CHECK | CHECK ("status" IN ('canceled', 'crashed', 'error', 'success')) |
 | key | PRIMARY KEY | PRIMARY KEY (key) |
 | sqlite_autoindex_trigger_event_key_1 | PRIMARY KEY | PRIMARY KEY (key) |
 

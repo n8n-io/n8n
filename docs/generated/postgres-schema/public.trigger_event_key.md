@@ -4,17 +4,18 @@
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| executionId | varchar(36) |  | true |  |  |  |
-| expiresAt | timestamp(3) with time zone |  | false |  |  |  |
-| key | varchar(255) |  | false |  |  |  |
-| status | varchar(16) |  | true |  |  |  |
-| windowSeconds | integer |  | false |  |  |  |
-| workflowId | varchar(36) |  | false |  |  |  |
+| executionId | varchar(36) |  | true |  |  | Execution that owns the key; no foreign key, may hold a non-integer ID |
+| expiresAt | timestamp(3) with time zone |  | false |  |  | Expiry time on the database clock |
+| key | varchar(255) |  | false |  |  | Deduplication key of a trigger event |
+| status | varchar(16) |  | true |  |  | Terminal status of the owning execution; null until it finishes |
+| windowSeconds | integer |  | false |  |  | Deduplication window in seconds |
+| workflowId | varchar(36) |  | false |  |  | Workflow that received the event; no foreign key |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
+| CHK_trigger_event_key_status | CHECK | CHECK (((status)::text = ANY ((ARRAY['canceled'::character varying, 'crashed'::character varying, 'error'::character varying, 'success'::character varying])::text[]))) |
 | PK_e2f7bd00c2ab4c1d8fd00ecd656 | PRIMARY KEY | PRIMARY KEY (key) |
 | trigger_event_key_expiresAt_not_null | n | NOT NULL "expiresAt" |
 | trigger_event_key_key_not_null | n | NOT NULL key |
