@@ -108,11 +108,11 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 					executionId: 'exec-1',
 					workflowId: 'wf-1',
 					executionKind: 'workflow_v2',
-					mode: 'production',
+					mode: 'production' as never,
 					nodeName: 'HTTP Request',
 					stepKind: 'graph',
 					viewerUserId: 'unprivileged-viewer',
-					securityContext: STRICT_REDACTED_CTX,
+					securityContext: STRICT_REDACTED_CTX as never,
 				},
 				{ data: { main: [[{ json: { authorization: 'Bearer sk-live-secret' } }]] } },
 			);
@@ -375,7 +375,7 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 			const guard = new RedactingPayloadGuard();
 			const errWithSecret = new Error('DB failed: postgres://admin:s3cr3t@db.internal/prod');
 
-			const out = guard.guardTelemetryAttributes(STRICT_REDACTED_CTX, 'production', {
+			const out = guard.guardTelemetryAttributes(STRICT_REDACTED_CTX, 'production' as never, {
 				'http.request.header.authorization': 'Bearer sk-live-otel',
 				'gen_ai.prompt': 'Patient SSN: 123-45-6789',
 				'n8n.credential.api_key': 'cred-key-999',
@@ -409,7 +409,7 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				redactionFloor: { version: 2, source: 'instance' },
 			} as unknown as ExecutionSecurityContext;
 
-			const attrs = guard.guardTelemetryAttributes(partialFloorCtx, 'production', {
+			const attrs = guard.guardTelemetryAttributes(partialFloorCtx, 'production' as never, {
 				authorization: 'Bearer leaked-via-undefined-floor',
 			});
 			expect(attrs.authorization).toBe('[REDACTED]');
@@ -418,7 +418,7 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				{
 					executionId: 'exec-1',
 					workflowId: 'wf-1',
-					mode: 'production',
+					mode: 'production' as never,
 					securityContext: partialFloorCtx,
 				},
 				{
@@ -431,7 +431,7 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 
 			// Malformed securityContext (missing redactionFloor) must fail closed rather than crash
 			const malformedCtx = {} as unknown as ExecutionSecurityContext;
-			const malformedAttrs = guard.guardTelemetryAttributes(malformedCtx, 'production', {
+			const malformedAttrs = guard.guardTelemetryAttributes(malformedCtx, 'production' as never, {
 				password: 'secret',
 			});
 			expect(malformedAttrs.password).toBe('[REDACTED]');
@@ -444,7 +444,7 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				{
 					executionId: 'exec-1',
 					workflowId: 'wf-1',
-					mode: 'production',
+					mode: 'production' as never,
 					securityContext: STRICT_REDACTED_CTX,
 				},
 				{
@@ -464,7 +464,7 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				{
 					executionId: 'exec-1',
 					workflowId: 'wf-1',
-					mode: 'production',
+					mode: 'production' as never,
 					securityContext: STRICT_REDACTED_CTX,
 				},
 				{
@@ -481,7 +481,7 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				{
 					executionId: 'exec-1',
 					workflowId: 'wf-1',
-					mode: 'production',
+					mode: 'production' as never,
 					securityContext: STRICT_REDACTED_CTX,
 				},
 				{
@@ -501,7 +501,7 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 			expect(() =>
 				guard.guardBoundedPayload(
 					STRICT_REDACTED_CTX,
-					'production',
+					'production' as never,
 					{ kind: 'inline', bytes: 64, value: circular },
 					(val) => JSON.parse(JSON.stringify(val)) as Record<string, unknown>,
 				),
@@ -518,7 +518,7 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 			expect(() =>
 				guard.guardBoundedPayload(
 					STRICT_REDACTED_CTX,
-					'production',
+					'production' as never,
 					{ kind: 'inline', bytes: 64, value: hostileProxy },
 					(val) => ({ ...val }),
 				),
@@ -538,7 +538,7 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 							executionKind: 'workflow_v2',
 							status: 'completed',
 							timestamp: '2026-11-30T12:00:00.000Z',
-							securityContext: STRICT_REDACTED_CTX,
+							securityContext: STRICT_REDACTED_CTX as never,
 							rawPayload: {
 								apiKey: 'sk-prod-exfiltrated-9999',
 								customerSsn: '123-45-6789',
@@ -590,7 +590,7 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				ephemeral: true,
 				round: 0,
 				sequence: 1,
-				chunkType: 'text_delta',
+				chunkType: 'text_delta' as never,
 				payload: { token: 'Bearer agent-secret-token' },
 			};
 
@@ -670,7 +670,7 @@ describe('Track 2 — Execution Security Context (Red Team Adversarial Suite)', 
 				{
 					executionId: 'e1',
 					workflowId: 'w1',
-					mode: 'production',
+					mode: 'production' as never,
 					viewerUserId: 'v1',
 					securityContext: STRICT_REDACTED_CTX,
 				},

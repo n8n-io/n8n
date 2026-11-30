@@ -164,13 +164,18 @@ describe('Track 2 — Execution Security (Before/After Architectural Showcase)',
 			}),
 		});
 
-		const ctxWithoutObo = {
-			actor: { kind: 'user', id: 'user-1' },
+		const ctxWithoutObo = Object.freeze({
+			actor: Object.freeze({ kind: 'user', id: 'user-1' }),
 			authMethod: 'session',
 			projectId: 'proj-alpha',
-			redactionFloor: { version: 2, manual: false, production: true, source: 'instance' },
+			redactionFloor: Object.freeze({
+				version: 2,
+				manual: false,
+				production: true,
+				source: 'instance',
+			}),
 			trustSource: 'local',
-		};
+		});
 
 		// 1. caller-obo without onBehalfOf fails closed
 		await expect(

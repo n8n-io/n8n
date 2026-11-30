@@ -1,6 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
 import type { PushMessage } from '@n8n/api-types';
-import type { LifecycleEvent } from '@n8n/engine';
 import type {
 	ExecutionSecurityContextV2,
 	HooksApi,
@@ -72,7 +71,7 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit (RED until fixed)', (
 				{
 					executionId: 'exec-schema-split',
 					workflowId: 'wf-1',
-					mode: 'production',
+					mode: 'production' as never,
 					viewerUserId: 'unprivileged-viewer',
 					securityContext: validV2SecurityContext as unknown as Parameters<
 						LivePushRedactionHook['onBeforeNodeAfterPush']
@@ -88,7 +87,7 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit (RED until fixed)', (
 				{
 					executionId: 'exec-schema-split',
 					workflowId: 'wf-1',
-					mode: 'production',
+					mode: 'production' as never,
 					viewerUserId: 'unprivileged-viewer',
 					securityContext: validV2SecurityContext as unknown as Parameters<
 						LivePushRedactionHook['onBeforeStreamChunkPush']
@@ -158,7 +157,7 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit (RED until fixed)', (
 				pushRef: 'push-1',
 				userId: 'unprivileged-viewer',
 				workflowId: 'wf-1',
-				mode: 'production',
+				mode: 'production' as never,
 				securityContext: sessionSecCtx as unknown as ExecutionSecurityContextV2,
 			});
 
@@ -213,9 +212,9 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit (RED until fixed)', (
 				pushRef: 'push-1',
 				userId: 'unprivileged-viewer',
 				workflowId: 'wf-1',
-				mode: 'production',
+				mode: 'production' as never,
 				start: {
-					mode: 'production',
+					mode: 'production' as never,
 					flattedRunData: '["FLATTED_RUN_DATA_SECRET_TOKEN"]',
 					workflowName: 'Secret WF',
 				},
@@ -227,7 +226,7 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit (RED until fixed)', (
 					type: 'execution:started',
 					executionId: 'exec-strip-bypass',
 					workflowId: 'wf-1',
-					mode: 'production',
+					mode: 'production' as never,
 					hostMode: 'production',
 					at: '2026-11-30T10:00:00.000Z',
 				},
@@ -393,7 +392,7 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit (RED until fixed)', (
 				workflowName: 'Test',
 				workflowActive: true,
 				executionKind: 'workflow_v2',
-				mode: 'production',
+				mode: 'production' as never,
 				securityContext: validV2SecurityContext,
 			});
 
@@ -463,10 +462,10 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit (RED until fixed)', (
 
 			const proxy = mock<EngineDataPlaneProxyService>();
 			proxy.isAvailable.mockReturnValue(true);
-			proxy.startExecution.mockResolvedValue(undefined);
+			proxy.startExecution.mockResolvedValue(undefined as never);
 
 			const credsChecker = mock<CredentialsPermissionChecker>();
-			credsChecker.check.mockResolvedValue(undefined);
+			credsChecker.check.mockResolvedValue(undefined as never);
 
 			const pushRegistry = new EngineV2PushRegistry();
 			const payloadFiles = mock<EngineV2PayloadFiles>();
@@ -487,6 +486,7 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit (RED until fixed)', (
 				id: 'wf-v2-bypass',
 				name: 'V2 Workflow',
 				active: true,
+				activeVersionId: null,
 				isArchived: false,
 				createdAt: new Date(),
 				updatedAt: new Date(),
@@ -530,7 +530,7 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit (RED until fixed)', (
 				pushRef: 'push-1',
 				userId: 'unprivileged-viewer',
 				workflowId: 'wf-1',
-				mode: 'production',
+				mode: 'production' as never,
 			});
 
 			const relay = new EngineLifecycleEventPushRelay(registry, push, logger, pushHooks);
@@ -742,7 +742,7 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit (RED until fixed)', (
 					executionId: 'exec-sync',
 					workflowId: 'wf-1',
 					executionKind: 'workflow_v2',
-					mode: 'production',
+					mode: 'production' as never,
 					nodeName: 'Node A',
 					stepKind: 'graph',
 				},

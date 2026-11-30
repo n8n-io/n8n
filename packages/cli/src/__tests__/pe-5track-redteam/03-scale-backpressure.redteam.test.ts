@@ -178,7 +178,9 @@ describe('Track 3 Red Team — Scale & Backpressure Adversarial Audit (RED Invar
 		it('P0 OOM-BEFORE-CHECK: boundPayload must reject payloads exceeding hardMaxBytes before redacting/cloning the full object', async () => {
 			const store = makeMemoryBlobStore();
 			const redactSpy = vi.fn(<T>(v: T): T => structuredClone(v));
-			const trackingRedactor: PayloadRedactor = { redact: redactSpy };
+			const trackingRedactor: PayloadRedactor = {
+				redact: <T>(v: T): T => redactSpy(v) as T,
+			};
 
 			const fiveMbPayload = { bomb: 'A'.repeat(5 * 1024 * 1024) };
 

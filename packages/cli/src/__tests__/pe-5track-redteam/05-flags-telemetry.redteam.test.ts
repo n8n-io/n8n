@@ -688,6 +688,7 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 		it('[P0] crash between writer.writeEnded() and checkpoints.commitCursor() does not cause duplicate ledger writes on restart', async () => {
 			const writer: ExecutionLedgerWriter = {
 				writeStarted: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
+				getBacklogStats: vi.fn().mockReturnValue({ bufferedCount: 0, droppedCount: 0 }),
 				writeEnded: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
 			};
 
@@ -726,6 +727,7 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 		it('[P0] concurrent pollOnce() calls on the same consumer are serialized and do not double-write events', async () => {
 			const writer: ExecutionLedgerWriter = {
 				writeStarted: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
+				getBacklogStats: vi.fn().mockReturnValue({ bufferedCount: 0, droppedCount: 0 }),
 				writeEnded: vi.fn().mockImplementation(async () => {
 					await new Promise((r) => setTimeout(r, 15));
 					return { hasOwnerProject: true };
@@ -760,6 +762,7 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 		it('[P0] concurrent workers enforce monotonic cursor commits and never regress committed cursor backwards', async () => {
 			const writer: ExecutionLedgerWriter = {
 				writeStarted: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
+				getBacklogStats: vi.fn().mockReturnValue({ bufferedCount: 0, droppedCount: 0 }),
 				writeEnded: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
 			};
 
@@ -809,6 +812,7 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 			const writeEnded = vi.fn().mockResolvedValue({ hasOwnerProject: true });
 			const writer: ExecutionLedgerWriter = {
 				writeStarted: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
+				getBacklogStats: vi.fn().mockReturnValue({ bufferedCount: 0, droppedCount: 0 }),
 				writeEnded,
 			};
 			const checkpoints: CursorCheckpointStore = {
@@ -854,6 +858,7 @@ describe('Track 5 Red Team — Topology-Agnostic Feature Flags & Redacted Teleme
 		it('[P2] step-level, round-level, and unknown-status envelopes do not inflate processed count when nothing is written', async () => {
 			const writer: ExecutionLedgerWriter = {
 				writeStarted: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
+				getBacklogStats: vi.fn().mockReturnValue({ bufferedCount: 0, droppedCount: 0 }),
 				writeEnded: vi.fn().mockResolvedValue({ hasOwnerProject: true }),
 			};
 			const checkpoints: CursorCheckpointStore = {
