@@ -2495,6 +2495,14 @@ describe('ParameterInputList', () => {
 			expect(queryByTestId('ai-gateway-premium-models-notice')).not.toBeInTheDocument();
 		});
 
+		it('shows the notice for top-level parameters without a path', async () => {
+			setup();
+
+			const { queryAllByTestId } = await render([modelParameter], '');
+
+			expect(queryAllByTestId('ai-gateway-premium-models-notice')).toHaveLength(1);
+		});
+
 		it('hides the notice for nested model parameters', async () => {
 			setup();
 

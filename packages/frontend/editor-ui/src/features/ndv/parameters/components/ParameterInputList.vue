@@ -673,7 +673,9 @@ const aiGatewayUnsupportedNoticeIndex = computed(() => {
 
 // Render the premium-models hint once, under the top-level model parameter.
 const aiGatewayPremiumModelsHintIndex = computed(() => {
-	if (props.path !== 'parameters' || !aiGatewayStore.hasHiddenPremiumModels(node.value)) return -1;
+	// The tool configuration panel renders the top-level parameters with an empty path.
+	const isTopLevel = props.path === '' || props.path === 'parameters';
+	if (!isTopLevel || !aiGatewayStore.hasHiddenPremiumModels(node.value)) return -1;
 	return parameterItems.value.findIndex((item) => MODEL_PARAMETER_NAMES.has(item.parameter.name));
 });
 
