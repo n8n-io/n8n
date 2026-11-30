@@ -266,7 +266,7 @@ describe('LeaseRepository', () => {
 			const other = await insertSession();
 			await insertLease('a', { leaseSessionId: other, revokedAt: pastDeadline() });
 
-			await expect(repository.existsClaimable(filter(), {})).resolves.toBe(true);
+			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(true);
 			expect(await claimableKeys()).toEqual(['a']);
 		});
 
@@ -297,7 +297,7 @@ describe('LeaseRepository', () => {
 		])('skips %s', async (_name, overrides) => {
 			await insertLease('a', await overrides());
 
-			await expect(repository.existsClaimable(filter(), {})).resolves.toBe(false);
+			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(false);
 			expect(await claimableKeys()).toEqual([]);
 		});
 	});
@@ -656,7 +656,7 @@ describe('LeaseRepository', () => {
 				revokedAt: new Date(Date.now() - 1000),
 			});
 
-			const rows = await repository.findHeldBySession(kind, ownSessionId, {});
+			const rows = await repository.fetchHeldKeysAndTokens(kind, ownSessionId, {});
 
 			expect([...rows].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
 				{ key: 'a', fencingToken: 3, revoked: false },
@@ -1123,10 +1123,10 @@ describe('LeaseRepository', () => {
 
 		it.each([-1, 1.5, Number.NaN])('rejects handoverSeconds %s', async (handoverSeconds) => {
 			await expect(
-				async () => await repository.existsClaimable(filter({ handoverSeconds }), {}),
+				async () => await repository.hasClaimableWithoutLocking(filter({ handoverSeconds }), {}),
 			).rejects.toThrow(UnexpectedError);
 			await expect(
-				async () => await repository.lockClaimable(filter({ handoverSeconds }), 1, {}),
+				async () => await repository.lockAndFetchClaimable(filter({ handoverSeconds }), 1, {}),
 			).rejects.toThrow(UnexpectedError);
 		});
 
