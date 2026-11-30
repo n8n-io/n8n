@@ -41,23 +41,16 @@ describe('HeldLease', () => {
 		expect(lease.signal.aborted).toBe(false);
 	});
 
-	it('marks the lease ready with its fence', async () => {
-		leases.markReady.mockResolvedValue(true);
-
-		await lease.ready();
-
-		expect(leases.markReady).toHaveBeenCalledWith(expect.objectContaining(fence), {});
-		expect(lease.isReady).toBe(true);
-		expect(lease.signal.aborted).toBe(false);
-	});
-
-	it('marks the lease ready once when ready is called twice', async () => {
+	it('marks the lease ready with its fence once when ready is called twice', async () => {
 		leases.markReady.mockResolvedValue(true);
 
 		await lease.ready();
 		await lease.ready();
 
 		expect(leases.markReady).toHaveBeenCalledTimes(1);
+		expect(leases.markReady).toHaveBeenCalledWith(expect.objectContaining(fence), {});
+		expect(lease.isReady).toBe(true);
+		expect(lease.signal.aborted).toBe(false);
 	});
 
 	it('aborts with lost and rejects when the lease cannot be marked ready', async () => {
