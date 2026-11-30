@@ -6,7 +6,7 @@ import { DataSource } from '@n8n/typeorm';
 import { LeaseKind } from '../entities';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
-import { dbStatementNowLiteral, dbStatementStartPlusMsLiteral } from '../utils/dialect-time';
+import { dbClockNowLiteral, dbStatementStartPlusMsLiteral } from '../utils/dialect-time';
 
 class LeaseKindTable extends BaseRepository<LeaseKind> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -61,7 +61,7 @@ export class LeaseKindRepository {
 		ctx: OperationContext,
 	): Promise<boolean> {
 		assertLockSeconds(lockSeconds);
-		const now = dbStatementNowLiteral(this.isPostgres);
+		const now = dbClockNowLiteral(this.isPostgres);
 		const manager = this.table.managerFor(ctx);
 		const query = manager
 			.createQueryBuilder()
@@ -106,7 +106,7 @@ export class LeaseKindRepository {
 				syncLockExpiresAt: () => dbStatementStartPlusMsLiteral(this.isPostgres, lockSeconds * 1000),
 			})
 			.where(
-				`kind = :kind AND "syncLockRoundId" = :roundId AND "syncLockExpiresAt" > ${dbStatementNowLiteral(this.isPostgres)}`,
+				`kind = :kind AND "syncLockRoundId" = :roundId AND "syncLockExpiresAt" > ${dbClockNowLiteral(this.isPostgres)}`,
 				{ kind, roundId },
 			)
 			.execute();
