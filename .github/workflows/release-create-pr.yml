@@ -2,29 +2,6 @@ name: 'Release: Create v2 Patch Pull Request'
 run-name: 'Release: Create patch PR from 2.x'
 
 on:
-  workflow_call:
-    inputs:
-      base-branch:
-        description: 'The branch, tag, or commit to create this release PR from.'
-        required: true
-        type: string
-
-      release-type:
-        description: 'A SemVer release type.'
-        required: true
-        type: string
-
-      prerelease:
-        description: 'Publish without promoting release channels or running stable release maintenance.'
-        required: false
-        type: boolean
-        default: false
-
-    outputs:
-      pull-request-number:
-        description: 'Number of the created pull request'
-        value: ${{ jobs.create-release-pr.outputs.pull-request-number }}
-
   workflow_dispatch:
 
 permissions: {}
@@ -38,14 +15,10 @@ jobs:
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
     steps:
-      - name: Validate release inputs
-        env:
-          BASE_BRANCH: ${{ inputs['base-branch'] || '2.x' }}
-          RELEASE_TYPE: ${{ inputs['release-type'] || 'patch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
+      - name: Verify the workflow runs on 2.x
         run: |
-          if [[ "$BASE_BRANCH" != '2.x' || "$RELEASE_TYPE" != 'patch' || "$PRERELEASE" == 'true' ]]; then
-            echo '::error::Only stable patch releases from 2.x are supported.'
+          if [[ "$GITHUB_REF" != 'refs/heads/2.x' ]]; then
+            echo '::error::Run this workflow on the 2.x branch.'
             exit 1
           fi
 

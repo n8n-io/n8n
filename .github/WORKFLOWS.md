@@ -442,7 +442,7 @@ Run-workflow dropdown, which only a user with write access can pick.
 | `util-data-tooling.yml`     | SQLite/PostgreSQL export/import validation (manual)     |
 | `util-probe-registry.yml`   | Diagnose slow npm metadata fetches (temporary)          |
 | `sec-sync-bundle-branches.yml` | Sync both bundle branches on demand, including before a bundle cut |
-| `util-publish-api-schema.yml` | Re-publish the Public API spec of a release version (default `stable`) to Cloudflare Pages. Also runs after each release that moves the `stable` tag |
+| `util-publish-api-schema.yml` | Re-publish the Public API spec of a release version (default `stable`) to Cloudflare Pages. The v2 pipeline does not call it. |
 
 ---
 
@@ -510,7 +510,7 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 │                          ▼ [Merge PR]                                      │
 │  STAGE 3: Publish                                                          │
 │  ───────────────                                                           │
-│  release-publish.yml (triggered on merge to release/*)                     │
+│  release-publish.yml (triggered on merge to release/2.*)                   │
 │  ├─ publish-to-npm                                                         │
 │  │   ├─ trim-fe-packageJson.js ───▶ Strip devDeps                          │
 │  │   ├─ ensure-provenance-fields.mjs ───▶ Add license fields               │
@@ -535,16 +535,6 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### npm `latest` promotion
-
-`release-set-stable-npm-packages-to-latest.yml` sets npm `latest` from the Git
-`stable` tag for public `@n8n/*` packages, `n8n-core`, `n8n-editor-ui`,
-`n8n-nodes-base`, and `n8n-workflow`. The three standalone packages
-`@n8n/create-node`, `@n8n/eslint-plugin-community-nodes`, and
-`@n8n/scan-community-package` follow npm `beta` when available and do not
-downgrade a newer `latest`. The channel promotion workflow manages `n8n@latest`
-separately.
-
 ### v2 maintenance releases
 
 On Docker Hub and GHCR, `n8n:2` tracks the supported n8n v2 release. Use
@@ -557,6 +547,14 @@ It publishes to npm with the `release-v2` dist-tag, advances the Git `v2` tag
 and Docker `2` tags, and merges the release back into `2.x`. It does not change
 the global `latest`, `stable`, `beta`, or `next` tags.
 
+### Repairing v2 release tags
+
+Wait for active v2 publish runs to finish. If the Git `v2` tag is missing or
+points to an older release, run `release-update-pointer-tag.yml` on `2.x` with
+track `v2` and the current `n8n@2.x.y` release tag. To repair Docker `2` tags,
+re-run the v2 Docker tagging job from that release. It checks the Git `v2` tag
+before writing to either registry. Do not re-run an older release to repair tags.
+
 ### Release PR verification
 
 When the selected ref contains `packages/quality/policy/code-health`,
@@ -564,43 +562,11 @@ When the selected ref contains `packages/quality/policy/code-health`,
 packages before it creates a release PR. It resolves the selected ref once.
 Verification, release preparation, and the release base branch use
 that commit SHA, even if the selected branch advances. Verification runs in blocking
-mode. A failure stops PR creation and auto-merge setup. This gate also
-applies to patch, minor, and experimental releases that call this workflow.
+mode. A failure stops PR creation and auto-merge setup.
 
 For older release refs without the verifier package, the verification job emits a
 notice and skips dependency verification, even in blocking mode. Release PR creation
 can continue without that check.
-
-### Standalone prereleases
-
-Set `prerelease: true` on `release-create-pr.yml` to publish a bare SemVer as a
-prerelease without moving the stable or beta release channels. This mode:
-
-- publishes public packages under the npm `rc` dist-tag;
-- publishes versioned Docker images without moving channel tags;
-- marks the GitHub release as a prerelease and populates cloud with the same
-  non-experimental payload as a normal minor or patch release;
-- skips pointer tag updates, backport label updates, release notifications, and
-  release-candidate branch maintenance; and
-- fast-forwards `3.x` to the release tag so the next minor version increments
-  from the released version.
-
-Standalone prereleases require `base-branch: 3.x`, a bare v3 version, and a
-`major`, `minor`, or `patch` release type. The release tag update shares a
-concurrency group with the master-to-`3.x` sync. The publish workflow verifies
-that the release descends from the current `3.x` branch before it publishes any
-artifacts. The final branch update fails unless `3.x` can move with a
-fast-forward. Do not merge or push other changes to `3.x` from release PR
-creation until the release tag returns to `3.x`.
-
-For the first v3 prerelease, use `base-branch: 3.x`, `release-type: major`, and
-`prerelease: true`. For later weekly prereleases, use `base-branch: 3.x`,
-`release-type: minor`, and `prerelease: true`.
-
-A major release marks every public package as dirty and increments every package
-by one major version. This gives parallel release lines separate npm version
-namespaces. Minor and patch releases continue to bump only changed packages and
-their dependents.
 
 ### Recovering a failed release
 
@@ -610,7 +576,7 @@ burned — npm versions are immutable. Recovery depends on how far it got:
 | Failure point | Recovery |
 |---|---|
 | Before `n8n` reached npm | **Re-run failed jobs** on the original run. Sub-packages publish before `n8n` and `pnpm publish -r` skips versions already on npm, so a retry is safe. |
-| After `n8n` reached npm | Dispatch **`release-recreate-failed-release.yml`** with `failed-version: X.Y.Z`. |
+| After `n8n` reached npm | If the failed release commit is not in `2.x`, merge it into `2.x` first. Then dispatch **`release-recreate-failed-release.yml`** with `failed-version: X.Y.Z`. |
 
 `release-recreate-failed-release.yml` checks out `release/X.Y.Z`, bumps only the
 root and `packages/cli` versions to `X.Y.(Z+1)`, pushes `release/X.Y.(Z+1)` from
@@ -637,7 +603,6 @@ out: `npm deprecate n8n@X.Y.Z "Failed release, use X.Y.(Z+1)"`.
 |-------------------------------------------|-----------------|------------------------------------------------|
 | `release-standalone-package.yml`           | Manual dispatch | Release individual packages (@n8n/codemirror-lang, @n8n/create-node, etc.) |
 | `release-publish-new-package.yml`         | Manual dispatch or workflow call | Publish an initial version if needed and configure npm trusted publishing for one package |
-| `release-create-patch-pr.yml`              | Manual dispatch | Open a patch release PR for one track          |
 | `release-recreate-failed-release.yml`      | Manual dispatch | Re-release a version whose publish failed after it reached npm |
 
 ---
@@ -1354,12 +1319,6 @@ keep the vulnerability out of public branch names, commits, and test description
 ## Slack Notifications
 
 All workflows post via `.github/scripts/slack/notify.mjs` — a direct `fetch` to `chat.postMessage` that exits non-zero on any Slack error. No third-party action; no silent swallowing.
-
-`release-schedule-patch-prs.yml` sends one alert to `#alerts-build` if any patch
-track fails, including a nested npm-install closure check. The alert includes
-the workflow name and run URL. It applies to manual `workflow_dispatch` runs
-while the cron trigger is disabled. Successful runs, no-change skips, and runs
-with only cancellations send no alert.
 
 ```yaml
 notify-on-failure:

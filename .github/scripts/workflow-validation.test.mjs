@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { evaluateFilter, parseFilters } from '../actions/ci-filter/ci-filter.mjs';
 
@@ -380,6 +381,18 @@ describe('release SBOM validation in PR CI', () => {
 describe('release PR verification gate', () => {
 	const workflow = workflowFile('release-create-pr.yml');
 
+	it('only accepts manual dispatch on 2.x', () => {
+		assert.deepEqual(Object.keys(triggersOf(workflow)), ['workflow_dispatch']);
+		const step = stepNamed(workflow, 'resolve-release-base', 'Verify the workflow runs on 2.x');
+		const run = (ref) =>
+			execFileSync('bash', ['-e', '-c', step.run], {
+				env: { ...process.env, GITHUB_REF: ref },
+				stdio: 'pipe',
+			});
+		assert.doesNotThrow(() => run('refs/heads/2.x'));
+		assert.throws(() => run('refs/heads/master'), { status: 1 });
+	});
+
 	it('requires successful verification before creating the PR', () => {
 		const create = workflow.jobs['create-release-pr'];
 		assert.ok(create.needs.includes('verify-single-instance-npm-full'));
@@ -460,6 +473,56 @@ describe('release PR verification gate', () => {
 		runStep(stepNamed(workflow, 'create-release-pr', 'Push the base branch'));
 		assert.equal(git('--git-dir', remote, 'rev-parse', 'refs/heads/release/1.0.1'), verifiedSha);
 	});
+});
+
+it('blocks stale v2 Git and Docker tag updates but allows retries of the current release', (t) => {
+	const directory = mkdtempSync(join(tmpdir(), 'v2-pointer-'));
+	t.after(() => rmSync(directory, { recursive: true, force: true }));
+	const env = {
+		...process.env,
+		GIT_AUTHOR_NAME: 'Test User',
+		GIT_AUTHOR_EMAIL: 'test@example.com',
+		GIT_COMMITTER_NAME: 'Test User',
+		GIT_COMMITTER_EMAIL: 'test@example.com',
+	};
+	const run = (command, args, overrides = {}) =>
+		execFileSync(command, args, {
+			cwd: directory,
+			env: { ...env, ...overrides },
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'pipe'],
+		}).trim();
+	const git = (...args) => run('git', args);
+	git('init');
+	git('init', '--bare', 'remote.git');
+	git('remote', 'add', 'origin', join(directory, 'remote.git'));
+	for (const version of ['2.50.4', '2.50.5']) {
+		git('commit', '--allow-empty', '-m', version);
+		git('tag', `n8n@${version}`);
+	}
+	git('push', 'origin', '--tags');
+
+	const script = fileURLToPath(new URL('./move-track-tag.mjs', import.meta.url));
+	const move = (version) => run(process.execPath, [script], { TRACK: 'v2', VERSION_TAG: version });
+	move('n8n@2.50.4');
+	move('n8n@2.50.5');
+	assert.throws(() => move('n8n@2.50.4'), { status: 1 });
+	assert.doesNotThrow(() => move('n8n@2.50.5'));
+	assert.equal(
+		git('ls-remote', 'origin', 'refs/tags/v2').split('\t')[0],
+		git('rev-parse', 'n8n@2.50.5'),
+	);
+
+	const verify = stepNamed(
+		workflowFile('release-publish-post-release.yml'),
+		'push-new-release-to-channel',
+		'Verify the current v2 pointer',
+	);
+	const verifyDocker = () => run('bash', ['-e', '-c', verify.run]);
+	git('checkout', '--detach', 'n8n@2.50.4');
+	assert.throws(verifyDocker, { status: 1 });
+	git('checkout', '--detach', 'n8n@2.50.5');
+	assert.doesNotThrow(verifyDocker);
 });
 
 describe('test-e2e-reusable.yml', () => {

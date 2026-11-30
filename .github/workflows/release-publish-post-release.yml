@@ -23,6 +23,16 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - name: Verify the current v2 pointer
+        run: |
+          git fetch --no-tags origin refs/tags/v2
+          if [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$(git rev-parse HEAD)" ]]; then
+            echo '::error::Docker 2 can only be updated for the current Git v2 release.'
+            exit 1
+          fi
 
       - uses: ./.github/actions/docker-registry-login
         with:
