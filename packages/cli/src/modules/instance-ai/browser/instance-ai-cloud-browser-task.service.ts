@@ -163,8 +163,8 @@ export class InstanceAiCloudBrowserTaskService {
 		const brief: CloudBrowserAgentBrief = {
 			goal: input.goal,
 			startUrl: input.startUrl,
-			...(input.userRequest ? { userRequest: input.userRequest } : {}),
-			...(input.context ? { context: input.context } : {}),
+			...(input.userRequest ? { userRequest: scrubSecretsInText(input.userRequest) } : {}),
+			...(input.context ? { context: scrubSecretsInText(input.context) } : {}),
 			...(credentialsToCreate.length > 0 ? { credentialsToCreate } : {}),
 		};
 
@@ -415,7 +415,13 @@ export class InstanceAiCloudBrowserTaskService {
 	): Promise<InstanceAiTraceContext | undefined> {
 		const { taskId, agentId } = task;
 		const spawnedBy = run.tracing;
-		const inputs = { title: task.title, goal: brief.goal, startUrl: brief.startUrl };
+		const inputs = {
+			title: task.title,
+			goal: brief.goal,
+			userRequest: brief.userRequest,
+			context: brief.context,
+			startUrl: brief.startUrl,
+		};
 		try {
 			const tracing = await createInstanceAiTraceContext({
 				threadId: run.threadId,

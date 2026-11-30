@@ -43,7 +43,8 @@ export const cloudBrowserTaskInputSchema = z.object({
 		.optional()
 		.describe(
 			"The user's request for this task, in their own words. Copy it from the conversation and do " +
-				'not reword it. When the request is spread over several messages, copy the parts that apply.',
+				'not reword it. When the request is spread over several messages, copy the parts that apply. ' +
+				'Leave out passwords, codes and other secrets.',
 		),
 	context: z
 		.string()
@@ -53,7 +54,7 @@ export const cloudBrowserTaskInputSchema = z.object({
 		.describe(
 			'Facts from the conversation that the request depends on and that the browser agent cannot ' +
 				'know, for example which account, item or earlier result the user means. Leave it out when ' +
-				'the request is clear without it.',
+				'the request is clear without it. Leave out passwords, codes and other secrets.',
 		),
 	startUrl: z
 		.string()
