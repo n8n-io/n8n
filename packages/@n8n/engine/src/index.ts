@@ -240,3 +240,18 @@ export {
 	WorkflowStepExecution,
 } from './database';
 export type { EngineStores } from './database';
+
+export {
+	defaultPayloadRedactor,
+	FileSystemPayloadBlobStore,
+	type FileSystemPayloadBlobStoreOptions,
+} from './common';
+export {
+	DEFAULT_RECONCILIATION_BATCH_SIZE,
+	DEFAULT_RECONCILIATION_INTERVAL_MS,
+	ReconciliationSweeper,
+	type Detector,
+	type Finding,
+	type Repair,
+	type Repairs,
+} from './reconciliation';

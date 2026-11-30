@@ -22,8 +22,8 @@ export interface BoundedWebhookResponseEnvelope {
 }
 
 export interface BoundedWebhookRelayOptions {
-	readonly inlineMaxBytes: number;
-	readonly hardMaxBytes: number;
+	readonly inlineMaxBytes?: number;
+	readonly hardMaxBytes?: number;
 	readonly ttlSeconds?: number;
 	readonly maxHeaderCount?: number;
 	readonly maxHeaderBytes?: number;
@@ -63,13 +63,30 @@ function findHeaderCaseInsensitive(
 	return undefined;
 }
 
+function normalizeHeaderValue(
+	value: string | readonly string[] | number | undefined,
+): string | undefined {
+	if (value === undefined) return undefined;
+	if (Array.isArray(value)) {
+		return value.map((item) => String(item)).join(', ');
+	}
+	return typeof value === 'string' ? value : String(value);
+}
+
 function sanitizeAndBoundHeaders(
-	headers: Record<string, string>,
+	headers: Record<string, string | readonly string[] | number | undefined>,
 	redactor: PayloadRedactor,
 	maxHeaderCount: number,
 	maxHeaderBytes: number,
 ): Record<string, string> {
-	const entries = Object.entries(headers);
+	if (!Number.isFinite(maxHeaderCount) || maxHeaderCount < 0) {
+		throw new RangeError(`Invalid maxHeaderCount: ${maxHeaderCount}`);
+	}
+	if (!Number.isFinite(maxHeaderBytes) || maxHeaderBytes < 0) {
+		throw new RangeError(`Invalid maxHeaderBytes: ${maxHeaderBytes}`);
+	}
+
+	const entries = Object.entries(headers).filter(([, value]) => value !== undefined);
 	if (entries.length > maxHeaderCount) {
 		throw new PayloadTooLargeError(entries.length, maxHeaderCount);
 	}
@@ -77,9 +94,18 @@ function sanitizeAndBoundHeaders(
 	let totalBytes = 0;
 	const redactedHeaders: Record<string, string> = {};
 
-	for (const [key, value] of entries) {
+	for (const [key, rawValue] of entries) {
 		const isSensitive = SENSITIVE_HEADER_NAMES.has(key.toLowerCase());
-		const safeValue = isSensitive ? '[REDACTED]' : redactor.redact(value);
+		let safeValue: string;
+		if (isSensitive) {
+			safeValue = '[REDACTED]';
+		} else if (Array.isArray(rawValue)) {
+			safeValue = rawValue.map((item) => String(redactor.redact(String(item)))).join(', ');
+		} else {
+			const normalized = normalizeHeaderValue(rawValue) ?? '';
+			const redacted = redactor.redact(normalized);
+			safeValue = typeof redacted === 'string' ? redacted : String(redacted);
+		}
 		totalBytes += Buffer.byteLength(key, 'utf8') + Buffer.byteLength(safeValue, 'utf8') + 4;
 		if (totalBytes > maxHeaderBytes) {
 			throw new PayloadTooLargeError(totalBytes, maxHeaderBytes);
@@ -91,7 +117,11 @@ function sanitizeAndBoundHeaders(
 }
 
 export async function encodeBoundedWebhookResponse(
-	response: { statusCode: number; headers: Record<string, string>; body: unknown },
+	response: {
+		statusCode: number;
+		headers: Record<string, string | readonly string[] | number | undefined>;
+		body: unknown;
+	},
 	redactor: PayloadRedactor,
 	blobStore: PayloadBlobStore,
 	options: BoundedWebhookRelayOptions = DEFAULT_RELAY_OPTIONS,
@@ -99,6 +129,10 @@ export async function encodeBoundedWebhookResponse(
 	const maxHeaderCount = options.maxHeaderCount ?? DEFAULT_RELAY_OPTIONS.maxHeaderCount ?? 100;
 	const maxHeaderBytes =
 		options.maxHeaderBytes ?? DEFAULT_RELAY_OPTIONS.maxHeaderBytes ?? 32 * 1024;
+	const inlineMaxBytes =
+		options.inlineMaxBytes ?? DEFAULT_RELAY_OPTIONS.inlineMaxBytes ?? 1024 * 1024;
+	const hardMaxBytes =
+		options.hardMaxBytes ?? DEFAULT_RELAY_OPTIONS.hardMaxBytes ?? 64 * 1024 * 1024;
 	const safeHeaders = sanitizeAndBoundHeaders(
 		response.headers,
 		redactor,
@@ -108,8 +142,8 @@ export async function encodeBoundedWebhookResponse(
 	const contentType = findHeaderCaseInsensitive(safeHeaders, 'content-type') ?? 'application/json';
 
 	const body = await boundPayload(response.body, redactor, blobStore, {
-		inlineMaxBytes: options.inlineMaxBytes,
-		hardMaxBytes: options.hardMaxBytes,
+		inlineMaxBytes,
+		hardMaxBytes,
 		contentType,
 		ttlSeconds: options.ttlSeconds,
 	});

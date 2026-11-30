@@ -17,3 +17,8 @@ export {
 	PayloadTooLargeError,
 	resolveBoundedPayload,
 } from './bounded-payload';
+export {
+	defaultPayloadRedactor,
+	FileSystemPayloadBlobStore,
+	type FileSystemPayloadBlobStoreOptions,
+} from './fs-payload-blob-store';
