@@ -39,7 +39,6 @@ import { CrashLoopRecovery } from '@/crash-loop/crash-loop-recovery';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { DegradedBootState } from '@/degraded-boot.state';
 import { DeprecationService } from '@/deprecation/deprecation.service';
-import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { Push } from '@/push';
@@ -438,9 +437,12 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		}
 
 		degradedBootState.enterDegradedMode('MULTI_MAIN_LICENSE_REQUIRED');
+		this.instanceSettings.setMultiMainLicensed(false);
 
-		throw new FeatureNotLicensedError(LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES, {
-			extra: {
+		this.logger.error(
+			'Multi-main license check failed; continuing boot in degraded mode so /healthz and license recovery routes stay alive while execution and webhook routes fail closed with 503',
+			{
+				feature: LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES,
 				instance: {
 					type: this.instanceSettings.instanceType,
 					isLeader: this.instanceSettings.isLeader,
@@ -459,7 +461,7 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 					consumerId: this.license.getConsumerId(),
 				},
 			},
-		});
+		);
 	}
 
 	async run() {
@@ -482,6 +484,14 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		}
 
 		await this.server.start();
+
+		if (Container.get(DegradedBootState).isDegraded) {
+			this.logger.warn(
+				'Server started in degraded boot mode; skipping scheduler and active workflow startup until license recovery completes',
+				{ reason: Container.get(DegradedBootState).snapshot().reason },
+			);
+			return;
+		}
 
 		// The runner provisions the durable system task jobs, so it must finish
 		// before the scheduler can claim one.
