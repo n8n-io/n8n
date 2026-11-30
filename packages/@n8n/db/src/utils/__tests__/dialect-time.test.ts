@@ -1,6 +1,7 @@
 import {
 	dbNowLiteral,
 	dbNowPlusMsLiteral,
+	dbStatementNowLiteral,
 	laterOfColumnAndNowPlusMsLiteral,
 	parseDbTime,
 } from '../dialect-time';
@@ -9,6 +10,16 @@ describe('dbNowLiteral', () => {
 	it('uses millisecond precision on both dialects', () => {
 		expect(dbNowLiteral(true)).toBe('CURRENT_TIMESTAMP(3)');
 		expect(dbNowLiteral(false)).toBe("STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')");
+	});
+});
+
+describe('dbStatementNowLiteral', () => {
+	it('reads the statement time at millisecond precision on postgres', () => {
+		expect(dbStatementNowLiteral(true)).toBe('clock_timestamp()::timestamptz(3)');
+	});
+
+	it('equals dbNowLiteral on sqlite', () => {
+		expect(dbStatementNowLiteral(false)).toBe(dbNowLiteral(false));
 	});
 });
 
