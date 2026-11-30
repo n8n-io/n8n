@@ -83,7 +83,9 @@ run. Never commit it, and never push it with `eval:langtracer-push`.
 3. **Write expectations** that grade the Agent. See below.
 4. **Add memory** where the Agent had it. See below.
 5. **Review:** a person reads the case before `containsUserData` is cleared.
-6. **Calibrate and publish**: locally, then remotely. See
+6. **Save the seed rows** with `update_test_case` (`seed`) right after the
+   review. See [building.md](building.md#3-seed-tables-and-rows).
+7. **Calibrate and publish**: locally, then remotely. See
    [calibrating.md](calibrating.md).
 
 ## Write expectations that grade the Agent

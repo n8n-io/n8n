@@ -1,7 +1,11 @@
 # Calibrating and publishing
 
-The case lives in LangTracer ([building.md](building.md)). Run it locally
-first to catch case errors. Calibrate remotely, where every provider and
+The case lives in LangTracer ([building.md](building.md)). Calibrate only
+after the review, once a person cleared `containsUserData` and you wrote the
+seed `rows` to the case
+([building.md](building.md#3-seed-tables-and-rows)). Both runs below read the
+case from LangTracer, so rows left only in a scratch file are not seen. Run it
+locally first to catch case errors. Calibrate remotely, where every provider and
 episodic memory work. Publish by adding the case to the suite. There is no push
 from a disk file: do not use `eval:langtracer-push` for runtime cases.
 
@@ -80,8 +84,7 @@ remotely before then.
    Rebuild after each change to the stack.
 2. Start the run with `start_evaluation`. Set `configuration.image` to that
    GHCR image. Select the case by id (`selection.kind: "cases"`). It does not
-   need to be in the suite yet. A case still marked `containsUserData` runs
-   on your personal dispatcher only.
+   need to be in the suite yet. It must already hold its seed `rows`.
 3. Run each new case 3–5 times. A runtime case uses real models and a
    simulated user, so one green proves little.
 
@@ -124,19 +127,16 @@ Never weaken an expectation to make a real Agent failure pass.
 
 ## Publish
 
-Publish only after the review (see [SKILL.md](SKILL.md#review)) and after a
-person cleared `containsUserData`.
+Publish only after calibration. The review and the seed `rows` came before it
+(see [SKILL.md](SKILL.md#review)), so publishing only files the finished case.
 
-1. Write the seed `rows` with `update_test_case` (`seed`). LangTracer
-   refuses them until `containsUserData` is cleared (see
-   [building.md](building.md#3-seed-tables-and-rows)).
-2. Get the id of "Agents — runtime" from `list_suites`.
-3. File the case: `move_cases_to_suite` from the drafts suite, or
+1. Get the id of "Agents — runtime" from `list_suites`.
+2. File the case: `move_cases_to_suite` from the drafts suite, or
    `add_cases_to_suite` if it is in no suite.
-4. Check the source link (`sourceThreadId`, `sourceRunId`) set in
+3. Check the source link (`sourceThreadId`, `sourceRunId`) set in
    [building.md](building.md#1-snapshot--seedagents).
-5. Report the case, the suite, and the source thread as LangTracer links.
-6. Delete the scratch file, if you made one.
+4. Report the case, the suite, and the source thread as LangTracer links.
+5. Delete the scratch file, if you made one.
 
 The nightly schedule and Slack (`#alerts-agents-evals`) are turned on for the
 suite once, after N1–N4 are in the nightly image. Not per case.
