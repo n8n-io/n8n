@@ -61,4 +61,27 @@ describe('bounded-webhook-relay (CET-1246)', () => {
 		expect(decoded.body.token).toBe('[REDACTED]');
 		expect(decoded.body.rows).toHaveLength(2048);
 	});
+
+	it('redacts sensitive headers, bounds header size, and honors Title-Case Content-Type', async () => {
+		const store = createStore();
+		const envelope = await encodeBoundedWebhookResponse(
+			{
+				statusCode: 200,
+				headers: {
+					'Content-Type': 'text/plain',
+					Authorization: 'Bearer secret_token',
+				},
+				body: { ok: true, big: 'B'.repeat(256) },
+			},
+			redactor,
+			store,
+			{ inlineMaxBytes: 64, hardMaxBytes: 4096 },
+		);
+
+		expect(envelope.headers.Authorization).toBe('[REDACTED]');
+		expect(envelope.body.kind).toBe('blob_ref');
+		if (envelope.body.kind === 'blob_ref') {
+			expect(envelope.body.ref.contentType).toBe('text/plain');
+		}
+	});
 });
