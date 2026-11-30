@@ -147,8 +147,7 @@ async function onFlagCardAction(actionId: string) {
  * context chip. The Assistant reads each session in `threadIds` with `agent-context`,
  * finds the shared root cause, and fixes the agent.
  * One hand-off carries at most AGENT_PREVIEW_HANDOFF_MAX_SESSIONS sessions.
- * After a successful hand-off, dismiss only the flags that were sent. The other flags
- * stay visible, so the user can send them next.
+ * Keep the flags until the user dismisses them.
  */
 async function sendFlaggedSessionsToAssistant() {
 	if (!sessionAssistant || !hasAssistantEnabled.value || hasSentToAssistant.value) return;
@@ -178,13 +177,6 @@ async function sendFlaggedSessionsToAssistant() {
 		hasSentToAssistant.value = true;
 	} catch (error) {
 		toast.showError(error, i18n.baseText('instanceAi.handoff.openFailed.title'));
-		return;
-	}
-
-	try {
-		await dismissFlags(sentFlags);
-	} catch (error) {
-		toast.showError(error, i18n.baseText('agentSessions.flagCard.showError.dismiss'));
 	}
 }
 

@@ -537,7 +537,7 @@ describe('AgentSessionsListView', () => {
 			attentionFlagsState.dismiss.mockReset();
 		});
 
-		it('sends at most the hand-off limit and dismisses only the sent flags', async () => {
+		it('sends at most the hand-off limit and keeps the error flags', async () => {
 			attentionFlagsState.flags = Array.from(
 				{ length: AGENT_PREVIEW_HANDOFF_MAX_SESSIONS + 5 },
 				(_, index) => ({
@@ -566,9 +566,7 @@ describe('AgentSessionsListView', () => {
 			expect(handoff).toHaveBeenCalledWith(
 				expect.objectContaining({ threadId: 'session-0', threadIds: sentIds }),
 			);
-			expect(attentionFlagsState.dismiss).toHaveBeenCalledExactlyOnceWith(
-				attentionFlagsState.flags.slice(0, AGENT_PREVIEW_HANDOFF_MAX_SESSIONS),
-			);
+			expect(attentionFlagsState.dismiss).not.toHaveBeenCalled();
 		});
 	});
 
