@@ -372,7 +372,7 @@ describe('LeaseRepository', () => {
 	});
 
 	describe('markReady', () => {
-		const heldRow = async (overrides: Partial<Lease> = {}) => {
+		const heldRow = async (overrides: QueryDeepPartialEntity<Lease> = {}) => {
 			await insertLease('a', {
 				leaseSessionId: ownSessionId,
 				fencingToken: 7,
