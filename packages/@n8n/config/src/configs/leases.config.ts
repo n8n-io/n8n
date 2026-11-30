@@ -1,5 +1,5 @@
 import { Config, Env } from '../decorators';
-import { positiveIntSchema } from '../schemas';
+import { jitterRatioSchema, positiveIntSchema } from '../schemas';
 
 // Timers take at most 2147483647 ms, so a value in seconds must stay below that once multiplied by 1000.
 const leaseSecondsSchema = positiveIntSchema.max(2_147_483);
@@ -25,10 +25,16 @@ export class LeasesConfig {
 	marginSeconds: number = 5;
 
 	/**
-	 * How often an instance looks for unclaimed leases to take, in milliseconds, as a whole number from 1 to 1000000000. The actual wait varies by 20% in either direction, so instances don't poll at the same time. If you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`), n8n doesn't start when this interval is longer than the renewal interval.
+	 * How often an instance looks for unclaimed leases to take, in milliseconds, as a whole number from 1 to 1000000000. The actual wait varies at random by `N8N_LEASES_CLAIM_POLL_JITTER_RATIO`. If you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`), n8n doesn't start when this interval is longer than the renewal interval.
 	 */
 	@Env('N8N_LEASES_CLAIM_POLL_MS', positiveIntSchema.max(1_000_000_000))
 	claimPollMs: number = 2000;
+
+	/**
+	 * The fraction by which each wait between claim polls varies at random in either direction, as a number from 0 up to but not including 1. For example, 0.2 turns a 2000 ms interval into a wait between 1600 and 2400 ms, so instances don't poll at the same time. Set to 0 to poll at exact intervals.
+	 */
+	@Env('N8N_LEASES_CLAIM_POLL_JITTER_RATIO', jitterRatioSchema)
+	claimPollJitterRatio: number = 0.2;
 
 	/**
 	 * The most leases one instance claims in one round, as a whole number from 1 to 1000.

@@ -560,6 +560,7 @@ describe('GlobalConfig', () => {
 			renewSeconds: 5,
 			marginSeconds: 5,
 			claimPollMs: 2000,
+			claimPollJitterRatio: 0.2,
 			claimBatch: 25,
 			backoffBaseSeconds: 5,
 			backoffMaxSeconds: 300,
@@ -1297,6 +1298,33 @@ describe('GlobalConfig', () => {
 					process.env = { [envName]: value };
 					expect(Container.get(GlobalConfig).leases[key]).toBe(defaultValue);
 					expect(consoleWarnMock).toHaveBeenCalledWith(expect.stringContaining(envName));
+				},
+			);
+		});
+
+		describe('N8N_LEASES_CLAIM_POLL_JITTER_RATIO', () => {
+			it('should default to the documented value', () => {
+				process.env = {};
+				expect(Container.get(GlobalConfig).leases.claimPollJitterRatio).toBe(0.2);
+			});
+
+			it.each([
+				['0', 0],
+				['0.5', 0.5],
+				['0.99', 0.99],
+			])('should accept %s', (value, expected) => {
+				process.env = { N8N_LEASES_CLAIM_POLL_JITTER_RATIO: value };
+				expect(Container.get(GlobalConfig).leases.claimPollJitterRatio).toBe(expected);
+			});
+
+			it.each(['-0.1', '1', '1.5', 'abc'])(
+				'should reject %s and fall back to the default',
+				(value) => {
+					process.env = { N8N_LEASES_CLAIM_POLL_JITTER_RATIO: value };
+					expect(Container.get(GlobalConfig).leases.claimPollJitterRatio).toBe(0.2);
+					expect(consoleWarnMock).toHaveBeenCalledWith(
+						expect.stringContaining('N8N_LEASES_CLAIM_POLL_JITTER_RATIO'),
+					);
 				},
 			);
 		});
