@@ -433,6 +433,23 @@ describe('LeaseKindSync', () => {
 			expect(source.listDesired).toHaveBeenCalledTimes(1);
 		});
 
+		it('logs nothing when stopped while a retry run waits for the lock', async () => {
+			stored = new Set(['x']);
+			stuck = new Set(['x']);
+			await sync.syncKeys(['x']);
+			kinds.takeSyncLock.mockResolvedValue(false);
+			await vi.advanceTimersByTimeAsync(1500);
+
+			await sync.stop();
+
+			expect(logger.warn).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(120_000);
+			expect(logger.warn).not.toHaveBeenCalled();
+			expect(logger.error).not.toHaveBeenCalled();
+			expect(logger.info).not.toHaveBeenCalled();
+			expect(logger.debug).not.toHaveBeenCalled();
+		});
+
 		it('cancels the retry on stop', async () => {
 			stored = new Set(['x']);
 			stuck = new Set(['x']);

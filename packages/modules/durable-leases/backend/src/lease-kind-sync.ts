@@ -46,6 +46,8 @@ export class LeaseKindSync {
 
 	private retrying = false;
 
+	private retryRun: Promise<void> | undefined;
+
 	private retryDelayMs = RETRY_MIN_DELAY_MS;
 
 	constructor(private readonly deps: LeaseKindSyncDeps) {
@@ -68,7 +70,7 @@ export class LeaseKindSync {
 		clearTimeout(this.retryTimer);
 		this.retryTimer = undefined;
 		this.abort.abort();
-		await Promise.allSettled([...this.rounds]);
+		await Promise.allSettled([...this.rounds, this.retryRun]);
 	}
 
 	private async syncRound(keys: readonly string[]): Promise<string[]> {
@@ -123,7 +125,7 @@ export class LeaseKindSync {
 		this.retryDueMs = this.deps.clock.monotonicMs() + this.retryDelayMs;
 		this.retryTimer = setTimeout(() => {
 			this.retryTimer = undefined;
-			void this.retry();
+			this.retryRun = this.retry();
 		}, this.retryDelayMs);
 	}
 
@@ -137,6 +139,7 @@ export class LeaseKindSync {
 			this.retryDelayMs =
 				retry.length < snapshot.length ? RETRY_MIN_DELAY_MS : this.nextRetryDelay();
 		} catch (error) {
+			if (this.stopped) return;
 			for (const key of snapshot) this.retryKeys.add(key);
 			this.retryDelayMs = this.nextRetryDelay();
 			this.deps.logger.warn('Lease sync retry failed', { kind: this.deps.kind, error });
