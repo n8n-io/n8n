@@ -2086,6 +2086,36 @@ describe('Execution Lifecycle Hooks', () => {
 		});
 	});
 
+	describe('the recorded trigger on workflow events', () => {
+		it.each([
+			{ hooks: 'regular main', create: getLifecycleHooksForRegularMain },
+			{ hooks: 'scaling main', create: getLifecycleHooksForScalingMain },
+		])(
+			'keeps the recorded trigger when an early failure returns new run data ($hooks)',
+			async ({ create: createHooks }) => {
+				const hooks = createHooks(
+					{
+						executionMode: 'webhook',
+						workflowData,
+						executionData: createRunExecutionData({
+							startData: { triggerNodeType: 'n8n-nodes-base.webhook' },
+						}),
+					},
+					executionId,
+				);
+				const run = { ...successfulRun, data: createRunExecutionData() };
+
+				await hooks.runHook('workflowExecuteAfter', [run, {}]);
+
+				expect(run.data.startData?.triggerNodeType).toBe('n8n-nodes-base.webhook');
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'workflow-post-execute',
+					expect.objectContaining({ runData: run }),
+				);
+			},
+		);
+	});
+
 	describe('getLifecycleHooksForScalingMain', () => {
 		beforeEach(() => {
 			lifecycleHooks = getLifecycleHooksForScalingMain(

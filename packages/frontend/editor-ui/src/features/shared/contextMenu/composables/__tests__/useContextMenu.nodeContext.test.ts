@@ -15,7 +15,6 @@ import { faker } from '@faker-js/faker';
 import { shallowRef } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
-import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useFocusedNodesStore } from '@/features/ai/assistant/focusedNodes.store';
 import {
@@ -72,7 +71,6 @@ const nodeFactory = (data: Partial<INodeUi> = {}): INodeUi => ({
 
 describe('useContextMenu - add_nodes_to_chat (node context) gating', () => {
 	let sourceControlStore: ReturnType<typeof useSourceControlStore>;
-	let uiStore: ReturnType<typeof useUIStore>;
 	let workflowsStore: ReturnType<typeof useWorkflowsStore>;
 	let workflowDocumentStore: ReturnType<typeof useWorkflowDocumentStore>;
 	let focusedNodesStore: ReturnType<typeof useFocusedNodesStore>;
@@ -85,9 +83,6 @@ describe('useContextMenu - add_nodes_to_chat (node context) gating', () => {
 		vi.spyOn(sourceControlStore, 'preferences', 'get').mockReturnValue({
 			branchReadOnly: false,
 		} as never);
-
-		uiStore = useUIStore();
-		vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(false);
 
 		focusedNodesStore = useFocusedNodesStore();
 		vi.spyOn(focusedNodesStore, 'isFeatureEnabled', 'get').mockReturnValue(true);
@@ -147,10 +142,8 @@ describe('useContextMenu - add_nodes_to_chat (node context) gating', () => {
 
 	it('stays enabled in read-only mode, since it only adds chat context', () => {
 		editorContextFlags.instanceAi = true;
-		vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(true);
-
 		const { open, actions } = useContextMenu();
-		open(mockEvent, { source: 'canvas', nodeIds: [nodes[0].id] });
+		open(mockEvent, { source: 'canvas', nodeIds: [nodes[0].id], readOnly: true });
 
 		const item = actions.value.find((action) => action.id === 'add_nodes_to_chat');
 		expect(item?.disabled).toBeFalsy();
