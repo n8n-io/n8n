@@ -10505,7 +10505,6 @@
 	"agents.chat.tasks.retry": "Retry stopping",
 	"agents.testRun.mode.confirm.listLabel": "These might get sent for real:",
 	"agents.testRun.mode.confirm.noList": "Anything the agent sends will be real.",
-	"agents.testRun.mode.reset.notice": "Agent changed. New chat in Test run.",
 	"agents.testRun.holdReplay.emptyState.title": "Test {agentName} safely",
 	"agents.testRun.holdReplay.emptyState.titleFallback": "Test this agent safely",
 	"agents.testRun.holdReplay.emptyState.bulletReads": "Looks things up in your apps for real",
