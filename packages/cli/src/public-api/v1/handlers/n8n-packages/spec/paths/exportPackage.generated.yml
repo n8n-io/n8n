@@ -28,7 +28,7 @@ description: |-
   Agent definitions include referenced skills, custom tools, and schedules.
   Knowledge base files and runtime data are excluded.
 
-  Select shared Preferences with `preferenceIds`, or include project Preferences with `includePreferences=true`. Personal Preferences stay local. Preference export also needs `aiPreference:export`. Packages with Preferences use format 3 and require a destination that supports this format. Older readers reject them.
+  Select shared Preferences with `preferenceIds`, or include project Preferences with `includePreferences=true`. Personal Preferences stay local. Preference export also needs `aiPreference:export`. Packages with Preferences use format 2 and require a destination that supports this format. Older readers reject them.
 
   Requires one of these API key scopes: `project:export`, `workflow:export`, `agent:export`, `aiPreference:export`.
 x-required-scope: project:export,workflow:export,agent:export,aiPreference:export
@@ -51,7 +51,7 @@ requestBody:
             description: Shared Preference IDs to export. Personal Preferences cannot be exported. Requires aiPreference:export.
           includePreferences:
             type: boolean
-            description: Include the shared Preferences of selected projects. Defaults to false. Instance Preferences require explicit preferenceIds. Requires package format 3 support on the destination.
+            description: Include the shared Preferences of selected projects. Defaults to false. Instance Preferences require explicit preferenceIds. Requires package format 2 support on the destination.
           agentIds:
             type: array
             items:

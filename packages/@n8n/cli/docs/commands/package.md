@@ -370,10 +370,10 @@ needs only `aiPreference:import`. The user must still have access to each
 Preference. Project permissions and permissions for other package entities still
 apply.
 
-Packages with a Preferences collection use package format `3`. They require an
-n8n destination that supports this format and has Preferences enabled. Older
-readers reject the package. Packages without the collection retain format `1`.
-The source n8n version does not override the format check. Format `2` belongs to
-the separate standalone Skills change; readers must support every collection
-before they accept a package. Do not change the format number to bypass a
-rejection.
+Packages with a Preferences collection use package format `2`. Explicit Skill
+selection uses the same format. These packages require an n8n destination that
+supports this format and has Preferences enabled. Older readers reject the
+package. Packages without these additions retain format `1`. A format `2`
+manifest with an unknown field, and any other format number, fails before
+writes. The source n8n version does not override the format check. Do not
+change the format number to bypass a rejection.
