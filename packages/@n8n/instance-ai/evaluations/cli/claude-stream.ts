@@ -185,6 +185,16 @@ export function parseClaudeStream(stdout: string, serverName: string): ClaudeTur
 				) {
 					capture.createdWorkflowIds.push(step.result.workflowId);
 				}
+				// PROTOTYPE (Code Mode study): a script can create the workflow.
+				if (
+					step.toolName === 'run_script' &&
+					isRecord(step.result) &&
+					Array.isArray(step.result.createdWorkflowIds)
+				) {
+					for (const id of step.result.createdWorkflowIds) {
+						if (typeof id === 'string') capture.createdWorkflowIds.push(id);
+					}
+				}
 				// An update whose operations were all skipped changed nothing. A result
 				// without the count (a post-save recovery) still saved the workflow.
 				const appliedNothing = isRecord(step.result) && step.result.appliedOperations === 0;

@@ -570,6 +570,9 @@ export function createBuildOrchestrator(deps: BuildOrchestratorDeps): BuildOrche
 							join(dir, `${build.threadId}.json`),
 							JSON.stringify(buildContextReport(build.threadId, debug)),
 						);
+						if (process.env.EVAL_RUN_DEBUG_RAW === '1') {
+							writeFileSync(join(dir, `${build.threadId}.raw.json`), JSON.stringify(debug));
+						}
 					}
 					return debug;
 				})

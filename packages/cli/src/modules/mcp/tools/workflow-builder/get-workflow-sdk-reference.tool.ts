@@ -37,9 +37,23 @@ const outputSchema = {
  * MCP tool that returns the n8n Workflow SDK reference documentation.
  * This should be called first when building workflows to learn the SDK patterns and syntax.
  */
+/** PROTOTYPE (Code Mode study): the sections a build needs first, small enough to arrive inline. */
+const LEAN_SECTIONS: SdkReferenceSection[] = [
+	'import',
+	'rules',
+	'patterns',
+	'expressions',
+	'guidelines',
+];
+const LEAN_NOTE =
+	'This is the core of the reference. More sections exist: call this tool again with `section` set to ' +
+	'"patterns_detailed" (more examples), "functions" (helper functions), "design" (design guidance) ' +
+	'or "groups" (node groups) when you need one of them.';
+
 export const createGetWorkflowSdkReferenceTool = (
 	user: User,
 	telemetry: TelemetryProxy,
+	leanDefault = false,
 ): ToolDefinition<typeof inputSchema> => ({
 	name: MCP_GET_SDK_REFERENCE_TOOL.toolName,
 	config: {
@@ -62,7 +76,10 @@ export const createGetWorkflowSdkReferenceTool = (
 			parameters: { section },
 		};
 
-		const content = getSdkReferenceContent(section as SdkReferenceSection | undefined);
+		const content =
+			leanDefault && !section
+				? [...LEAN_SECTIONS.map((name) => getSdkReferenceContent(name)), LEAN_NOTE].join('\n\n')
+				: getSdkReferenceContent(section as SdkReferenceSection | undefined);
 
 		telemetryPayload.results = { success: true };
 		telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);

@@ -27,6 +27,7 @@ import {
 import { createToolsFromLocalMcpServer } from '../tools/create-tools-from-mcp-server';
 import {
 	ALWAYS_LOADED_TOOL_NAMES,
+	STUDY_BUILD_TOOL_NAMES,
 	STUDY_READ_TOOL_NAMES,
 	DOMAIN_TOOL_IDS,
 	getMcpToolGroup,
@@ -68,14 +69,23 @@ function resolveModalSessionModelId(
 
 // ── Agent factory ───────────────────────────────────────────────────────────
 
-function splitDeferredTools(tools: InstanceAiToolRegistry, readToolsInFull = false) {
+function splitDeferredTools(
+	tools: InstanceAiToolRegistry,
+	readToolsInFull = false,
+	deferScriptTool = false,
+	buildToolsInFull = false,
+) {
 	const coreTools = createToolRegistry();
 	const deferredTools = createToolRegistry();
 
 	for (const [name, tool] of tools) {
+		const alwaysLoaded =
+			ALWAYS_LOADED_TOOL_NAMES.has(name) &&
+			!(deferScriptTool && name === DOMAIN_TOOL_IDS.RUN_SCRIPT);
 		if (
-			ALWAYS_LOADED_TOOL_NAMES.has(name) ||
-			(readToolsInFull && STUDY_READ_TOOL_NAMES.has(name))
+			alwaysLoaded ||
+			(readToolsInFull && STUDY_READ_TOOL_NAMES.has(name)) ||
+			(buildToolsInFull && STUDY_BUILD_TOOL_NAMES.has(name))
 		) {
 			coreTools.set(name, tool);
 		} else {
@@ -207,6 +217,8 @@ export async function createInstanceAgent(
 	const { coreTools, deferredTools } = splitDeferredTools(
 		tracedOrchestratorTools,
 		domainContext.alwaysLoadedReadTools === true,
+		domainContext.codeModeVariant === 'deferred',
+		domainContext.alwaysLoadedBuildTools === true,
 	);
 	const hasDeferrableTools = !options.disableDeferredTools && deferredTools.size > 0;
 	const hasDeferredExternalMcpTools =

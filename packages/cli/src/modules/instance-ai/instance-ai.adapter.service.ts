@@ -437,7 +437,9 @@ export interface InstanceAiFeatureFlags {
 	folderExplorationEnabled: boolean;
 	/** PROTOTYPE (Code Mode study). */
 	codeModeEnabled?: boolean;
+	codeModeVariant?: 'neutral' | 'deferred';
 	alwaysLoadedReadTools?: boolean;
+	alwaysLoadedBuildTools?: boolean;
 	credentialDescriptionsEnabled: boolean;
 	/** Approval modes: the Manual and Auto selector, and Auto for users without a saved choice. */
 	approvalModesEnabled: boolean;
@@ -590,7 +592,9 @@ export class InstanceAiAdapterService {
 			 *  folder attribution. */
 			folderExplorationEnabled?: boolean;
 			codeModeEnabled?: boolean;
+			codeModeVariant?: 'neutral' | 'deferred';
 			alwaysLoadedReadTools?: boolean;
+			alwaysLoadedBuildTools?: boolean;
 			/** Keeps the temporary workflows of the thread. Absent → the temporary workflow table. */
 			temporaryWorkflowMarkers?: TemporaryWorkflowMarkers;
 			/** True while the thread runs the onboarding flow. Gates the `leave-onboarding` tool. */
@@ -627,7 +631,9 @@ export class InstanceAiAdapterService {
 			conversationHistory,
 			folderExplorationEnabled,
 			codeModeEnabled,
+			codeModeVariant,
 			alwaysLoadedReadTools,
+			alwaysLoadedBuildTools,
 			onboardingThread,
 			credentialDescriptionsEnabled,
 			assistantSkillsEnabled,
@@ -671,7 +677,9 @@ export class InstanceAiAdapterService {
 			assertInThreadProject,
 			...(folderExplorationEnabled ? { folderExplorationEnabled: true } : {}),
 			...(codeModeEnabled ? { codeModeEnabled: true } : {}),
+			...(codeModeVariant ? { codeModeVariant } : {}),
 			...(alwaysLoadedReadTools ? { alwaysLoadedReadTools: true } : {}),
+			...(alwaysLoadedBuildTools ? { alwaysLoadedBuildTools: true } : {}),
 			...(onboardingThread ? { onboardingThread: true } : {}),
 			...(credentialDescriptionsEnabled ? { credentialDescriptionsEnabled: true } : {}),
 			modelId,
@@ -862,6 +870,7 @@ export class InstanceAiAdapterService {
 			// Leave unreadable flags unassigned.
 		}
 		const setupPanelVariant = flags[INSTANCE_AI_SETUP_PANEL_FLAG];
+		const codeModeFlag = flags['999_instance_ai_code_mode_prototype'];
 		const preferencesNoteVariant = flags[INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG];
 		return {
 			credentialDescriptionsEnabled: flags[CREDENTIAL_DESCRIPTIONS_FLAG] === true,
@@ -883,8 +892,14 @@ export class InstanceAiAdapterService {
 				INSTANCE_AI_FOLDER_EXPLORATION_ENABLED_VARIANT,
 			approvalModesEnabled: flags[INSTANCE_AI_APPROVAL_MODES_FLAG] === true,
 			// PROTOTYPE (Code Mode study). No PostHog flag has this name: only N8N_FEATURE_FLAG_OVERRIDES sets it.
-			codeModeEnabled: flags['999_instance_ai_code_mode_prototype'] === true,
+			// `true` = nudged, 'neutral' or 'deferred' = plain description (see `codeModeVariant`).
+			codeModeEnabled:
+				codeModeFlag === true || codeModeFlag === 'neutral' || codeModeFlag === 'deferred',
+			...(codeModeFlag === 'neutral' || codeModeFlag === 'deferred'
+				? { codeModeVariant: codeModeFlag }
+				: {}),
 			alwaysLoadedReadTools: flags['998_instance_ai_read_tools_in_full_prototype'] === true,
+			alwaysLoadedBuildTools: flags['998_instance_ai_read_tools_in_full_prototype'] === 'build',
 			instanceContextEnabled,
 			assistantSkillsEnabled,
 			...(skillSourcesEnabled ? { skillSourcesEnabled } : {}),

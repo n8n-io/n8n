@@ -1809,8 +1809,16 @@ export interface InstanceAiContext {
 	folderExplorationEnabled?: boolean;
 	/** PROTOTYPE (Code Mode study): registers the `run_script` tool. */
 	codeModeEnabled?: boolean;
+	/**
+	 * PROTOTYPE (Code Mode study): how hard the prompt pushes `run_script`.
+	 * `nudged` (default): always loaded, with a rule to prefer it. `neutral`: always
+	 * loaded, plain description. `deferred`: plain description, found like other n8n tools.
+	 */
+	codeModeVariant?: 'nudged' | 'neutral' | 'deferred';
 	/** PROTOTYPE (Code Mode study): sends the granular read tools in full, with no `call_tool` step. */
 	alwaysLoadedReadTools?: boolean;
+	/** PROTOTYPE (Code Mode study): sends the tools of every build in full, with no `find_tools` step. */
+	alwaysLoadedBuildTools?: boolean;
 	/** True while the thread runs the host-seeded onboarding flow. Presence gates `leave-onboarding`. */
 	onboardingThread?: boolean;
 	/**

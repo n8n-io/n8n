@@ -92,6 +92,16 @@ export const STUDY_READ_TOOL_NAMES = new Set<string>([
 	DOMAIN_TOOL_IDS.QUERY_DATA_TABLE,
 ]);
 
+/** PROTOTYPE (Code Mode study). The tools that almost every workflow build calls. */
+export const STUDY_BUILD_TOOL_NAMES = new Set<string>([
+	DOMAIN_TOOL_IDS.BUILD_WORKFLOW,
+	DOMAIN_TOOL_IDS.GET_NODE_TYPES,
+	DOMAIN_TOOL_IDS.GET_WORKFLOW_AS_CODE,
+	DOMAIN_TOOL_IDS.SETUP_WORKFLOW,
+	DOMAIN_TOOL_IDS.LIST_CREDENTIALS,
+	WORKFLOW_BUILDER_TOOL_NAMES.VERIFY_BUILT_WORKFLOW,
+]);
+
 /** Trace-only chain-typed child run emitted by `workflow_builder_build_workflow` with the
  *  compiled workflow JSON — bookkeeping, not an agent-facing tool. Consumed by
  *  the eval harness (`langsmith-seed.ts`) so seed reconstruction can skip the

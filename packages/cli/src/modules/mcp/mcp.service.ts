@@ -131,6 +131,12 @@ import { createListCredentialsTool } from './tools/list-credentials.tool';
 import { createUpdateCredentialDescriptionTool } from './tools/update-credential-description.tool';
 import { createListN8nGatewayServicesTool } from './tools/list-n8n-gateway-services.tool';
 import { createListTagsTool } from './tools/list-tags.tool';
+import {
+	createScriptTools,
+	type McpCodeMode,
+	type McpScriptMode,
+	type ScriptableTool,
+} from './tools/run-script.tool';
 import { createMoveWorkflowsToFolderTool } from './tools/move-workflows-to-folder.tool';
 import { createPrepareTestPinDataTool } from './tools/prepare-workflow-pin-data.tool';
 import { createPublishWorkflowTool } from './tools/publish-workflow.tool';
@@ -181,6 +187,8 @@ export type McpFeatureFlags = {
 	instanceContextEnabled: boolean;
 	skillsExtensionEnabled?: boolean;
 	preferencesNoteVariant?: string;
+	/** PROTOTYPE (Code Mode study): adds the script tool, alone or next to all tools. */
+	codeMode?: McpCodeMode;
 };
 
 type McpAppTelemetryResolution = {
@@ -318,6 +326,7 @@ export class McpService {
 		]);
 		const flags = userFlags.status === 'fulfilled' ? userFlags.value : {};
 		const preferencesNoteFlag = flags[MCP_EMPTY_PREFERENCES_NOTE_FLAG];
+		const codeModeFlag = flags['996_mcp_code_mode_prototype'];
 
 		return {
 			credentialDescriptionsEnabled: flags[CREDENTIAL_DESCRIPTIONS_FLAG] === true,
@@ -326,6 +335,13 @@ export class McpService {
 			skillsExtensionEnabled: flags[MCP_SKILLS_EXTENSION_FLAG] === true,
 			preferencesNoteVariant:
 				typeof preferencesNoteFlag === 'string' ? preferencesNoteFlag : 'unassigned',
+			...(codeModeFlag === 'hybrid' ||
+			codeModeFlag === 'only' ||
+			codeModeFlag === 'lean' ||
+			codeModeFlag === 'guided' ||
+			codeModeFlag === 'builder'
+				? { codeMode: codeModeFlag }
+				: {}),
 		};
 	}
 
@@ -397,6 +413,8 @@ export class McpService {
 		clientInfo?: McpClientInfo,
 		auth?: McpAuthContext,
 		ctx: OperationContext = {},
+		/** PROTOTYPE (Code Mode study): records each tool for scripts. `only` hides it from the tool list. */
+		codeMode?: { mode: McpScriptMode; tools: Map<string, ScriptableTool> },
 	) {
 		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 		const caller = auth?.caller;
@@ -472,6 +490,17 @@ export class McpService {
 			};
 
 			const { inputSchema, outputSchema, ...config } = tool.config;
+			if (codeMode) {
+				codeMode.tools.set(tool.name, {
+					name: tool.name,
+					description: config.description ?? '',
+					inputSchema,
+					outputSchema,
+					readOnly: config.annotations?.readOnlyHint === true,
+					call: async (args, extra) => await instrumentedHandler(args, extra),
+				});
+				if (codeMode.mode === 'only') return undefined;
+			}
 			return server.registerTool(
 				tool.name,
 				{
@@ -577,7 +606,11 @@ export class McpService {
 			},
 		);
 
-		const registerTool = this.createToolRegistrar(server, user, clientInfo, auth, ctx);
+		const codeMode =
+			featureFlags.codeMode && featureFlags.codeMode !== 'lean'
+				? { mode: featureFlags.codeMode, tools: new Map<string, ScriptableTool>() }
+				: undefined;
+		const registerTool = this.createToolRegistrar(server, user, clientInfo, auth, ctx, codeMode);
 		const registerResource = this.createResourceRegistrar(server);
 
 		const registerIfAllowed: RegisterToolFn = (tool) => {
@@ -980,6 +1013,11 @@ export class McpService {
 			}
 		}
 
+		if (codeMode) {
+			const registerScriptTool = this.createToolRegistrar(server, user, clientInfo, auth, ctx);
+			for (const tool of createScriptTools(codeMode.tools, codeMode.mode)) registerScriptTool(tool);
+		}
+
 		return server;
 	}
 
@@ -1269,7 +1307,11 @@ export class McpService {
 
 		// SDK reference tool — always registered alongside the MCP resource above,
 		// so all clients can access the SDK reference regardless of resource support.
-		const sdkRefTool = createGetWorkflowSdkReferenceTool(user, this.telemetry);
+		const sdkRefTool = createGetWorkflowSdkReferenceTool(
+			user,
+			this.telemetry,
+			featureFlags.codeMode === 'lean',
+		);
 		registerIfAllowed(sdkRefTool);
 	}
 
