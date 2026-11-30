@@ -122,6 +122,25 @@ export class LeaseKindRepository {
 			.execute();
 	}
 
+	async takeFullSyncTurn(
+		kind: string,
+		intervalSeconds: number,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		assertLockSeconds(intervalSeconds);
+		const result = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.update(LeaseKind)
+			.set({ lastFullSyncAt: () => dbStatementNowLiteral(this.isPostgres) })
+			.where(
+				`kind = :kind AND ("lastFullSyncAt" IS NULL OR "lastFullSyncAt" <= ${dbStatementNowPlusMsLiteral(this.isPostgres, -intervalSeconds * 1000)})`,
+				{ kind },
+			)
+			.execute();
+		return result.affected === 1;
+	}
+
 	async reserveTokens(kind: string, count: number, ctx: OperationContext): Promise<void> {
 		if (!Number.isSafeInteger(count) || count < 1) {
 			throw new UnexpectedError('Token reservation must be a positive safe integer');
