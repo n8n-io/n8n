@@ -30,39 +30,54 @@ function setup(tables: DataTable[]) {
 		parameters: {},
 	});
 	ctx.helpers = { getDataTableAggregateProxy: async () => proxy } as IExecuteFunctions['helpers'];
-	proxy.getManyAndCount.mockImplementation(async ({ filter, skip = 0, take }: ListDataTableOptions) => {
-		const matches = tables.filter((entry) =>
-			entry.name.toLowerCase().includes(String(filter?.name ?? '').toLowerCase()),
-		);
-		return { count: matches.length, data: matches.slice(skip, take === undefined ? undefined : skip + take) };
-	});
+	proxy.getManyAndCount.mockImplementation(
+		async ({ filter, skip = 0, take }: ListDataTableOptions) => {
+			const matches = tables.filter((entry) =>
+				entry.name.toLowerCase().includes(String(filter?.name ?? '').toLowerCase()),
+			);
+			return {
+				count: matches.length,
+				data: matches.slice(skip, take === undefined ? undefined : skip + take),
+			};
+		},
+	);
 	return { ctx, proxy };
 }
 
 describe('Data Table exact name resolution', () => {
 	it('should select the exact name instead of a substring collision', async () => {
 		const { ctx } = setup([table('wrong', 'Customers Archive'), table('right', 'Customers')]);
-		await expect(resolveDataTableId(ctx, { mode: 'name', value: 'Customers' })).resolves.toBe('right');
+		await expect(resolveDataTableId(ctx, { mode: 'name', value: 'Customers' })).resolves.toBe(
+			'right',
+		);
 	});
 
 	it('should reject a substring-only match', async () => {
 		const { ctx } = setup([table('wrong', 'Customers Archive')]);
-		await expect(resolveDataTableId(ctx, { mode: 'name', value: 'Customers' })).rejects.toThrow('not found');
+		await expect(resolveDataTableId(ctx, { mode: 'name', value: 'Customers' })).rejects.toThrow(
+			'not found',
+		);
 	});
 
 	it('should prefer an exact spelling to a differently cased name', async () => {
 		const { ctx } = setup([table('wrong', 'CUSTOMERS'), table('right', 'Customers')]);
-		await expect(resolveDataTableId(ctx, { mode: 'name', value: 'Customers' })).resolves.toBe('right');
+		await expect(resolveDataTableId(ctx, { mode: 'name', value: 'Customers' })).resolves.toBe(
+			'right',
+		);
 	});
 
 	it('should preserve unambiguous case-insensitive lookup', async () => {
 		const { ctx } = setup([table('right', 'Customers')]);
-		await expect(resolveDataTableId(ctx, { mode: 'name', value: 'CUSTOMERS' })).resolves.toBe('right');
+		await expect(resolveDataTableId(ctx, { mode: 'name', value: 'CUSTOMERS' })).resolves.toBe(
+			'right',
+		);
 	});
 
 	it('should reject ambiguous case-insensitive matches', async () => {
 		const { ctx } = setup([table('one', 'Customers'), table('two', 'CUSTOMERS')]);
-		await expect(resolveDataTableId(ctx, { mode: 'name', value: 'customers' })).rejects.toThrow('ambiguous');
+		await expect(resolveDataTableId(ctx, { mode: 'name', value: 'customers' })).rejects.toThrow(
+			'ambiguous',
+		);
 	});
 
 	it('should find an exact match beyond the first page', async () => {
@@ -70,7 +85,9 @@ describe('Data Table exact name resolution', () => {
 			...Array.from({ length: 101 }, (_, index) => table(String(index), 'Customers ' + index)),
 			table('right', 'Customers'),
 		]);
-		await expect(resolveDataTableId(ctx, { mode: 'name', value: 'Customers' })).resolves.toBe('right');
+		await expect(resolveDataTableId(ctx, { mode: 'name', value: 'Customers' })).resolves.toBe(
+			'right',
+		);
 	});
 });
 
