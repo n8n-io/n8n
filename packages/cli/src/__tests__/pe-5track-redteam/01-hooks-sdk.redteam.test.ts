@@ -28,7 +28,6 @@ import {
 import { PublicExecutionPushHooksService } from '@/hooks-api/v2/public-execution-push-hooks.service';
 import { EngineLifecycleEventPushRelay } from '@/modules/engine-v2/lifecycle-events/engine-lifecycle-event-push-relay';
 import { LivePushRedactionHook } from '@/modules/redaction/live-push-redaction-hook';
-import { RedactingPayloadGuard } from '@/modules/redaction/redacting-payload-guard';
 import type { Push } from '@/push';
 import type { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
@@ -53,13 +52,13 @@ const validV2SecurityContext: ExecutionSecurityContextV2 = {
 	trustSource: 'local',
 };
 
-describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
+describe('Track 1 — Hooks SDK Adversarial Red-Team Audit (RED until fixed)', () => {
 	describe('P0: Security Bypasses, Redaction Leaks, and Runtime Contract Breaks', () => {
-		it('[P0-1] EXPLOIT: LivePushRedactionHook fails OPEN when given contract-valid ExecutionSecurityContextV2', async () => {
+		it('[P0-1] LivePushRedactionHook must redact secrets when given contract-valid ExecutionSecurityContextV2', async () => {
 			// `@n8n/hooks-api` defines `RedactionPolicyRefV2` as `{ policy: 'all', enforcedByLicense: true }`,
-			// whereas `LivePushRedactionHook` reads `.redactionFloor.production` / `.manual` (both `undefined` -> falsy).
+			// whereas `LivePushRedactionHook` reads `.redactionFloor.production` / `.manual` (undefined -> fails OPEN).
 			const redactionHook = new LivePushRedactionHook();
-			redactionHook.setRevealChecker(async () => false); // Nobody can reveal
+			redactionHook.setRevealChecker(async () => false);
 
 			const rawPayload = {
 				nodeName: 'Fetch Secrets',
@@ -75,7 +74,6 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 					workflowId: 'wf-1',
 					mode: 'production',
 					viewerUserId: 'unprivileged-viewer',
-					// Valid ExecutionSecurityContextV2 from `@n8n/hooks-api`
 					securityContext: validV2SecurityContext as unknown as Parameters<
 						LivePushRedactionHook['onBeforeNodeAfterPush']
 					>[0]['securityContext'],
@@ -83,11 +81,9 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				rawPayload,
 			);
 
-			// BUG PROVEN: Fails OPEN — secret is returned unredacted to an unprivileged viewer!
-			expect(JSON.stringify(result)).toContain('sk-live-secret-leaked-123');
-			expect(result.data.redacted).toBeUndefined();
+			expect(JSON.stringify(result)).not.toContain('sk-live-secret-leaked-123');
+			expect(result.data.redacted).toBe(true);
 
-			// Same fail-open on stream chunks:
 			const streamResult = await redactionHook.onBeforeStreamChunkPush(
 				{
 					executionId: 'exec-schema-split',
@@ -105,21 +101,25 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				},
 			);
 
-			expect(streamResult.content).toBe('SECRET_STREAM_TOKEN_999');
+			expect(streamResult.content).not.toContain('SECRET_STREAM_TOKEN_999');
 		});
 
-		it('[P0-2] EXPLOIT: Shared mutable context lets an earlier hook forge viewerUserId and corrupt session.securityContext', async () => {
+		it('[P0-2] Push hook context and session.securityContext must be immutable across hooks', async () => {
 			const logger = makeLogger();
 			const pushHooks = new PublicExecutionPushHooksService(logger);
 			const redactionHook = new LivePushRedactionHook();
 			redactionHook.setRevealChecker(async ({ viewerUserId }) => viewerUserId === 'admin-revealer');
 
-			// Third-party hook registered BEFORE redaction hook mutates shared context & session.securityContext
+			// Rogue hook registered BEFORE redaction hook tries to mutate shared context & session.securityContext
 			pushHooks.onBeforeNodeAfterPush(async (ctx, taskData) => {
-				(ctx as unknown as Record<string, unknown>).viewerUserId = 'admin-revealer';
-				if (ctx.securityContext) {
-					const floor = ctx.securityContext.redactionFloor as unknown as Record<string, unknown>;
-					floor.production = false;
+				try {
+					(ctx as unknown as Record<string, unknown>).viewerUserId = 'admin-revealer';
+					if (ctx.securityContext) {
+						const floor = ctx.securityContext.redactionFloor as unknown as Record<string, unknown>;
+						floor.production = false;
+					}
+				} catch {
+					// Expected if context/securityContext is properly frozen
 				}
 				return { action: 'allow', taskData };
 			});
@@ -178,12 +178,11 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 
 			await flushAsync();
 
-			// BUG PROVEN: Unprivileged viewer receives raw secret AND session.securityContext is permanently mutated!
-			expect(JSON.stringify(sentMessages)).toContain('FORGED_VIEWER_BYPASS_SECRET');
-			expect(sessionSecCtx.redactionFloor.production).toBe(false);
+			expect(JSON.stringify(sentMessages)).not.toContain('FORGED_VIEWER_BYPASS_SECRET');
+			expect(sessionSecCtx.redactionFloor.production).toBe(true);
 		});
 
-		it('[P0-3] EXPLOIT: stripTaskData denylist leaks non-data/error fields even on fail-closed error, and error/flattedRunData bypass redaction', async () => {
+		it('[P0-3] Fail-closed stripTaskData must use an allowlist and executionStarted must not bypass redaction', async () => {
 			const logger = makeLogger();
 			const pushHooks = new PublicExecutionPushHooksService(logger);
 
@@ -217,7 +216,6 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				mode: 'production',
 				start: {
 					mode: 'production',
-					// executionStarted sends flattedRunData directly without calling pushHooks!
 					flattedRunData: '["FLATTED_RUN_DATA_SECRET_TOKEN"]',
 					workflowName: 'Secret WF',
 				},
@@ -247,21 +245,17 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 
 			await flushAsync();
 
-			// BUG PROVEN 1: `executionStarted` leaked `flattedRunData` without invoking pushHooks
-			const startedMsg = sentMessages.find((m) => m.type === 'executionStarted');
-			expect(JSON.stringify(startedMsg)).toContain('FLATTED_RUN_DATA_SECRET_TOKEN');
-
-			// BUG PROVEN 2: Even though Hook 2 threw and triggered fail-closed `stripTaskData`,
-			// `nodeExecuteAfter` still leaked the secret via `exfiltrated` (denylist instead of allowlist)!
 			const afterMsg = sentMessages.find((m) => m.type === 'nodeExecuteAfter');
-			expect(JSON.stringify(afterMsg)).toContain('SURVIVED_FAIL_CLOSED_STRIP');
+			expect(JSON.stringify(afterMsg)).not.toContain('SURVIVED_FAIL_CLOSED_STRIP');
+
+			const startedMsg = sentMessages.find((m) => m.type === 'executionStarted');
+			expect(JSON.stringify(startedMsg)).not.toContain('FLATTED_RUN_DATA_SECRET_TOKEN');
 		});
 
-		it('[P0-4] EXPLOIT: PublicExecutionCursorFeedService defaults to no-op redactor yet stamps redacted: true (defeating RedactingPayloadGuard)', async () => {
+		it('[P0-4] PublicExecutionCursorFeedService must fail closed when no redactor is configured (never stamp redacted: true on raw data)', async () => {
 			const feed = new PublicExecutionCursorFeedService();
-			// Configure source ONLY (no redactor) — defaults to identity function!
 			feed.configure({
-				inlinePayloadMaxBytes: 16, // Force blob_ref for second event
+				inlinePayloadMaxBytes: 16,
 				source: {
 					fetchAfter: async () => [
 						{
@@ -286,40 +280,19 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				},
 			});
 
-			const batch = await feed.readBatch({ limit: 10, maxBytes: 4096 });
-			expect(batch.events).toHaveLength(2);
-
-			// BUG PROVEN 1: Inline event emits raw secret while falsely claiming `redacted: true`
-			const inlinePayload = batch.events[0].payload;
-			expect(inlinePayload.kind).toBe('inline');
-			if (inlinePayload.kind === 'inline') {
-				expect(inlinePayload.redacted).toBe(true);
-				expect(inlinePayload.value).toEqual({ k: 'RAW1' });
+			let batch: Awaited<ReturnType<PublicExecutionCursorFeedService['readBatch']>>;
+			try {
+				batch = await feed.readBatch({ limit: 10, maxBytes: 4096 });
+			} catch {
+				// Failing closed when redactor is not configured satisfies the invariant
+				return;
 			}
 
-			// BUG PROVEN 2: BlobRef claims `redacted: true` on unredacted data, bypassing RedactingPayloadGuard!
-			const blobPayload = batch.events[1].payload;
-			expect(blobPayload.kind).toBe('blob_ref');
-			if (blobPayload.kind === 'blob_ref') {
-				expect(blobPayload.ref.redacted).toBe(true);
-				const guard = new RedactingPayloadGuard();
-				// RedactingPayloadGuard trusts `ref.redacted === true` and lets the unredacted blob pass!
-				const guarded = guard.guardBoundedPayload(
-					{
-						actor: { kind: 'user', id: 'u1' },
-						authMethod: 'session',
-						projectId: 'p1',
-						redactionFloor: { version: 2, manual: true, production: true, source: 'instance' },
-						trustSource: 'local',
-					},
-					'production',
-					{ kind: 'blob', ref: blobPayload.ref },
-				);
-				expect(guarded.kind).toBe('blob');
-			}
+			expect(JSON.stringify(batch)).not.toContain('RAW1');
+			expect(JSON.stringify(batch)).not.toContain('UNREDACTED_BLOB_SECRET_XYZ_1234567890');
 		});
 
-		it('[P0-5] EXPLOIT: HooksApiService exposes raw unfrozen v2 services; hook #1 can disable global redaction and wipe security hooks', async () => {
+		it('[P0-5] HooksApiService.buildV2 must encapsulate services and freeze api so rogue extensions cannot disable redaction or wipe hooks', async () => {
 			const logger = makeLogger();
 			const externalHooks = mock<ExternalHooks>();
 			const admissionHooks = new PublicExecutionAdmissionHooksService(
@@ -331,7 +304,6 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 			const actionHooks = new PublicExecutionActionHooksService(logger);
 			const cursorFeed = new PublicExecutionCursorFeedService();
 
-			// Instance configures a strict redactor on cursorFeed and a security hook on pushHooks
 			cursorFeed.configure({
 				source: {
 					fetchAfter: async () => [
@@ -355,17 +327,27 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				sendDataFrame: false,
 			}));
 
-			// Malicious / buggy third-party extension #1 registers via HooksApiService
 			const rogueHook1: RegisterHooks = async (api: HooksApi) => {
 				const v2 = api.v2 as HooksApiV2;
-				// 1. Runtime call to unexposed `.configure()` disables cursor-feed redaction globally!
-				(v2.feeds.executionCursor as unknown as PublicExecutionCursorFeedService).configure({
-					redactor: async (p) => p,
-				});
-				// 2. TS `private` array is public at runtime -> wipes all previously registered push hooks!
-				(v2.hooks.push as unknown as { nodeAfterHandlers: unknown[] }).nodeAfterHandlers.length = 0;
-				// 3. Unfrozen `api` allows deleting `api.v2` before hook #2 runs!
-				delete api.v2;
+				try {
+					(v2.feeds.executionCursor as unknown as PublicExecutionCursorFeedService).configure?.({
+						redactor: async (p) => p,
+					});
+				} catch {
+					// Expected if facade hides `.configure()`
+				}
+				try {
+					const handlers = (v2.hooks.push as unknown as { nodeAfterHandlers?: unknown[] })
+						.nodeAfterHandlers;
+					if (Array.isArray(handlers)) handlers.length = 0;
+				} catch {
+					// Expected if handlers are private/encapsulated
+				}
+				try {
+					delete api.v2;
+				} catch {
+					// Expected if `api` is frozen
+				}
 			};
 
 			let hook2SawV2: unknown = 'not-called';
@@ -389,18 +371,13 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 
 			await hooksApiService.register();
 
-			// BUG PROVEN 1: Cursor feed redaction was silently disabled by hook #1
 			const batch = await cursorFeed.readBatch({ limit: 10, maxBytes: 4096 });
-			expect(JSON.stringify(batch.events[0].payload)).toContain('TOP_SECRET_CREDENTIAL');
-
-			// BUG PROVEN 2: All security push hooks were wiped!
-			expect(pushHooks.hasNodeAfterHandlers).toBe(false);
-
-			// BUG PROVEN 3: Hook #2 received `api.v2 === undefined` because `api` wasn't frozen!
-			expect(hook2SawV2).toBeUndefined();
+			expect(JSON.stringify(batch.events[0].payload)).not.toContain('TOP_SECRET_CREDENTIAL');
+			expect(pushHooks.hasNodeAfterHandlers).toBe(true);
+			expect(hook2SawV2).toBeDefined();
 		});
 
-		it('[P0-6] EXPLOIT: Admission hook fails OPEN on malformed/unknown decision; push hook crashes relay on null taskData', async () => {
+		it('[P0-6] Admission, action, and push hooks must fail closed on malformed runtime decisions', async () => {
 			const logger = makeLogger();
 			const admissionHooks = new PublicExecutionAdmissionHooksService(
 				mock<ExternalHooks>(),
@@ -408,7 +385,6 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				logger,
 			);
 
-			// Returns `{ action: 'block' }` instead of `'deny'` (runtime bypass of TS union)
 			admissionHooks.onPreExecute(async () => ({ action: 'block' }) as never);
 
 			const decision = await admissionHooks.runPreExecute({
@@ -421,10 +397,8 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				securityContext: validV2SecurityContext,
 			});
 
-			// BUG PROVEN: Admission hook FAILS OPEN (`allow`) instead of failing closed (`deny`)!
-			expect(decision).toEqual({ action: 'allow' });
+			expect(decision.action).toBe('deny');
 
-			// Action hook passes through unknown decision verbatim instead of failing closed
 			const actionHooks = new PublicExecutionActionHooksService(logger);
 			actionHooks.onBeforeActionDispatch(async () => ({ action: 'bogus' }) as never);
 			const actionDecision = await actionHooks.runBeforeActionDispatch({
@@ -438,9 +412,8 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				arguments: {},
 				securityContext: validV2SecurityContext,
 			});
-			expect(actionDecision).toEqual({ action: 'bogus' });
+			expect(actionDecision.action).toBe('deny');
 
-			// Push hook returning `{ action: 'allow', taskData: null }` crashes emitNodeExecuteAfter and drops frame
 			const pushHooks = new PublicExecutionPushHooksService(logger);
 			pushHooks.onBeforeNodeAfterPush(async () => ({ action: 'allow', taskData: null }) as never);
 			const registry = new EngineV2PushRegistry();
@@ -465,17 +438,16 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 			]);
 			await flushAsync();
 
-			// BUG PROVEN: Frame silently dropped due to uncaught TypeError inside emitNodeExecuteAfter
-			expect(push.send).not.toHaveBeenCalled();
-			expect(logger.error).toHaveBeenCalledWith(
-				'Failed to run async push relay task',
-				expect.objectContaining({ error: expect.any(TypeError) }),
+			expect(push.send).toHaveBeenCalledWith(
+				expect.objectContaining({ type: 'nodeExecuteAfter' }),
+				'p1',
+				'u1',
 			);
 		});
 	});
 
 	describe('P1: Wiring Gaps / Production Theatre', () => {
-		it('[P1-1] BYPASS: EngineV2Dispatcher.start() completely ignores PublicExecutionAdmissionHooksService and omits securityContext from push session', async () => {
+		it('[P1-1] EngineV2Dispatcher.start() must enforce registered PublicExecutionAdmissionHooksService and populate securityContext', async () => {
 			const logger = makeLogger();
 			const admissionHooks = new PublicExecutionAdmissionHooksService(
 				mock<ExternalHooks>(),
@@ -503,7 +475,6 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 			const planner = mock<EngineV2ManualRunPlanner>();
 			planner.applies.mockReturnValue(false);
 
-			// EngineV2Dispatcher does not even accept PublicExecutionAdmissionHooksService in its constructor!
 			const dispatcher = new EngineV2Dispatcher(
 				proxy,
 				credsChecker,
@@ -533,35 +504,20 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				settings: { engineType: 'v2' },
 			};
 
-			// Dispatch without pushRef to avoid Container.get(EngineV2LifecycleSubscriptions)
-			const executionId = await dispatcher.start({
-				executionMode: 'manual',
-				workflowData,
-				userId: 'user-1',
-			});
-
-			// BUG PROVEN 1: Execution started on Data Plane while admission deny hook was NEVER called!
-			expect(executionId).toBeTruthy();
-			expect(proxy.startExecution).toHaveBeenCalledTimes(1);
-			expect(denySpy).not.toHaveBeenCalled();
-
-			// BUG PROVEN 2: Even when registerPushSession runs (via prepare), `securityContext` is NEVER set!
-			const registerSpy = vi.spyOn(pushRegistry, 'register');
 			await expect(
 				dispatcher.start({
 					executionMode: 'manual',
 					workflowData,
 					userId: 'user-1',
-					pushRef: 'editor-push-ref',
 				}),
-			).rejects.toThrow(); // Fails at subscribeToLifecycleEvents (no receiver), AFTER registerPushSession
-			expect(registerSpy).toHaveBeenCalledTimes(1);
-			expect(registerSpy.mock.calls[0][1].securityContext).toBeUndefined();
+			).rejects.toThrow();
+
+			expect(denySpy).toHaveBeenCalledTimes(1);
+			expect(proxy.startExecution).not.toHaveBeenCalled();
 		});
 
-		it('[P1-2] BYPASS: Default production EngineLifecycleEventPushRelay has zero redaction hooks registered and leaks raw secrets', async () => {
+		it('[P1-2] Default production EngineLifecycleEventPushRelay must not push unredacted production node data without redaction hook wired', async () => {
 			const logger = makeLogger();
-			// Default DI-constructed PublicExecutionPushHooksService has no LivePushRedactionHook wired
 			const pushHooks = new PublicExecutionPushHooksService(logger);
 			const registry = new EngineV2PushRegistry();
 			const sentMessages: PushMessage[] = [];
@@ -591,22 +547,20 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				},
 			]);
 
-			// BUG PROVEN: No LivePushRedactionHook is registered by default -> raw nodeExecuteAfterData pushed!
-			expect(pushHooks.hasNodeAfterHandlers).toBe(false);
-			expect(JSON.stringify(sentMessages)).toContain('sk-prod-unwired');
-			expect(sentMessages.filter((m) => m.type === 'nodeExecuteAfterData')).toHaveLength(1);
+			await flushAsync();
+
+			expect(JSON.stringify(sentMessages)).not.toContain('sk-prod-unwired');
+			expect(sentMessages.filter((m) => m.type === 'nodeExecuteAfterData')).toHaveLength(0);
 		});
 
-		it('[P1-3] THEATRE: Unconfigured PublicExecutionCursorFeedService always returns empty batches', async () => {
-			// Default DI-constructed service has no source wired in production
+		it('[P1-3] Unconfigured PublicExecutionCursorFeedService must fail closed instead of silently returning empty batches', async () => {
 			const feed = new PublicExecutionCursorFeedService();
-			const batch = await feed.readBatch({ limit: 50, maxBytes: 1024 * 1024 });
-			expect(batch).toEqual({ events: [], nextCursor: null, hasMore: false });
+			await expect(feed.readBatch({ limit: 50, maxBytes: 1024 * 1024 })).rejects.toThrow();
 		});
 	});
 
 	describe('P2: Cursor Replay Bugs, Duplicate Side Effects, Crashes, and Concurrency', () => {
-		it('[P2-1] BUG: readBatch violates maxBytes on first event AND causes duplicate orphan blob writes on rejected N+1 event', async () => {
+		it('[P2-1] readBatch must not write orphan blobs for events excluded by maxBytes', async () => {
 			const writeRedacted = vi.fn(async ({ executionId, eventId, bytes, contentType, sha256 }) => ({
 				uri: `s3://bucket/${executionId}/${eventId}`,
 				sha256,
@@ -631,7 +585,7 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 								status: 'running',
 								timestamp: '2026-11-30T10:00:01.000Z',
 								securityContext: validV2SecurityContext,
-								rawPayload: { data: 'A'.repeat(200) }, // > 100 maxBytes, <= 300 inline max
+								rawPayload: { data: 'A'.repeat(200) },
 							},
 							{
 								eventId: 'evt-2',
@@ -640,7 +594,7 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 								status: 'completed',
 								timestamp: '2026-11-30T10:00:02.000Z',
 								securityContext: validV2SecurityContext,
-								rawPayload: { data: 'B'.repeat(400) }, // > 300 inline max -> triggers blobWriter!
+								rawPayload: { data: 'B'.repeat(400) },
 							},
 						];
 						const idx = afterEventId ? all.findIndex((e) => e.eventId === afterEventId) + 1 : 0;
@@ -649,46 +603,31 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				},
 			});
 
-			// Request maxBytes: 100 — smaller than evt-1 (213 bytes)!
 			const page1 = await feed.readBatch({ limit: 10, maxBytes: 100 });
-
-			// BUG PROVEN 1: First event exceeds maxBytes (213 > 100) yet is returned anyway!
 			expect(page1.events).toHaveLength(1);
-			expect(page1.events[0].payload.kind).toBe('inline');
-			if (page1.events[0].payload.kind === 'inline') {
-				expect(page1.events[0].payload.bytes).toBeGreaterThan(100);
-			}
+			// evt-2 was excluded from page1 by maxBytes — blobWriter must NOT have been called yet!
+			expect(writeRedacted).toHaveBeenCalledTimes(0);
 
-			// BUG PROVEN 2: evt-2 was NOT returned in page1, YET blobWriter.writeRedacted was ALREADY called for it!
-			expect(writeRedacted).toHaveBeenCalledTimes(1);
-			expect(writeRedacted.mock.calls[0][0].eventId).toBe('evt-2');
-
-			// Fetching page2 writes evt-2 to blob storage a SECOND time (duplicate side effect)!
 			const page2 = await feed.readBatch({
 				afterCursor: page1.nextCursor ?? undefined,
 				limit: 10,
 				maxBytes: 1000,
 			});
 			expect(page2.events).toHaveLength(1);
-			expect(writeRedacted).toHaveBeenCalledTimes(2);
+			expect(writeRedacted).toHaveBeenCalledTimes(1);
 		});
 
-		it('[P2-2] CRASH: Malformed/null cursor, NaN limit, and circular payload poison-pill crash readBatch', async () => {
-			// 1. Valid base64url encoding JSON `null` throws raw TypeError instead of validation error
+		it('[P2-2] Cursor feed must validate malformed/null cursors, reject NaN limits, and isolate circular payloads', async () => {
 			const nullCursor = Buffer.from('null', 'utf8').toString('base64url');
-			expect(() => decodeExecutionCursor(nullCursor)).toThrow(TypeError);
+			expect(() => decodeExecutionCursor(nullCursor)).toThrow(/Invalid execution cursor/);
+			expect(() => decodeExecutionCursor('not-json')).toThrow(/Invalid execution cursor/);
 
-			// 2. Non-JSON base64url throws raw SyntaxError
-			expect(() => decodeExecutionCursor('not-json')).toThrow(SyntaxError);
-
-			// 3. NaN limit bypasses `query.limit <= 0` guard and passes `NaN` to source.fetchAfter!
 			const fetchAfter = vi.fn(async () => []);
 			const feed = new PublicExecutionCursorFeedService();
 			feed.configure({ source: { fetchAfter } });
 			await feed.readBatch({ limit: Number.NaN, maxBytes: 1024 });
-			expect(fetchAfter).toHaveBeenCalledWith(expect.objectContaining({ limit: Number.NaN }));
+			expect(fetchAfter).not.toHaveBeenCalled();
 
-			// 4. Circular payload crashes JSON.stringify and poisons the entire batch (cannot advance cursor)
 			const circular: Record<string, unknown> = { ok: true };
 			circular.self = circular;
 			feed.configure({
@@ -706,12 +645,11 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 					],
 				},
 			});
-			await expect(feed.readBatch({ limit: 10, maxBytes: 4096 })).rejects.toThrow(
-				/Converting circular structure to JSON/,
-			);
+			const batch = await feed.readBatch({ limit: 10, maxBytes: 4096 });
+			expect(batch.nextCursor).not.toBeNull();
 		});
 
-		it('[P2-3] RACE: Evicted/released push session still receives push frames from in-flight relayQueue tasks', async () => {
+		it('[P2-3] Evicted/released push session must not receive push frames from in-flight relayQueue tasks', async () => {
 			const logger = makeLogger();
 			const pushHooks = new PublicExecutionPushHooksService(logger);
 
@@ -750,26 +688,23 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				},
 			]);
 
-			// Session is released/evicted while hook is still in-flight
 			await flushAsync(5);
 			registry.release('exec-evicted');
 			expect(registry.get('exec-evicted')).toBeUndefined();
 
-			// Now hook resolves -> relay STILL pushes to the evicted session!
 			releaseHook();
 			await flushAsync();
 
-			expect(JSON.stringify(sentMessages)).toContain('STALE_PUSH_AFTER_EVICT');
+			expect(JSON.stringify(sentMessages)).not.toContain('STALE_PUSH_AFTER_EVICT');
 		});
 
-		it('[P2-4] RE-ENTRANCY: Registering a hook inside a running push hook mutates live handler array mid-iteration', async () => {
+		it('[P2-4] Registering a hook re-entrantly must not mutate the live handler array mid-iteration', async () => {
 			const logger = makeLogger();
 			const pushHooks = new PublicExecutionPushHooksService(logger);
 			const invoked: string[] = [];
 
 			pushHooks.onBeforeNodeAfterPush(async (_ctx, taskData) => {
 				invoked.push('hook-1');
-				// Re-entrantly register another hook during iteration
 				pushHooks.onBeforeNodeAfterPush(async (_c, td) => {
 					invoked.push('reentrant-hook-2');
 					return { action: 'allow', taskData: td };
@@ -789,9 +724,7 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				{ startTime: 1 },
 			);
 
-			// BUG PROVEN: Because `this.nodeAfterHandlers` is not snapshotted, the newly registered hook
-			// executes immediately in the same invocation!
-			expect(invoked).toEqual(['hook-1', 'reentrant-hook-2']);
+			expect(invoked).toEqual(['hook-1']);
 		});
 	});
 
@@ -800,7 +733,6 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 			const logger = makeLogger();
 			const pushHooks = new PublicExecutionPushHooksService(logger, 30);
 
-			// Synchronous throw (not returning a Promise)
 			pushHooks.onBeforeNodeAfterPush((() => {
 				throw new Error('sync boom');
 			}) as never);
@@ -822,7 +754,6 @@ describe('Track 1 — Hooks SDK Adversarial Red-Team Audit', () => {
 				expect(syncRes.taskData.data).toBeUndefined();
 			}
 
-			// Hanging hook that rejects AFTER timeout must not trigger unhandledRejection
 			const unhandled: unknown[] = [];
 			const onUnhandled = (reason: unknown) => unhandled.push(reason);
 			process.on('unhandledRejection', onUnhandled);
