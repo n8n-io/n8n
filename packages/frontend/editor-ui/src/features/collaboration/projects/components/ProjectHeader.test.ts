@@ -83,7 +83,7 @@ const ProjectCreateResourceStub = {
 			<button data-test-id="action-agent" @click="$emit('action', 'agent')">Agent</button>
 			<button data-test-id="action-app" @click="$emit('action', 'app')">App</button>
 			<div data-test-id="add-resource-actions" >
-				<button v-for="action in $props.actions" :key="action.value" :data-test-id="'menu-' + action.value"></button>
+				<button v-for="action in $props.actions" :key="action.value" :data-test-id="'menu-' + action.value" :disabled="action.disabled" @click="$emit('action', action.value)"></button>
 			</div>
 		</div>
 	`,
@@ -623,9 +623,17 @@ describe('ProjectHeader', () => {
 			delete route.params.projectId;
 		});
 
-		function setProject(type: Project['type'], enabled: boolean) {
+		function setProject(
+			type: Project['type'],
+			enabled: boolean,
+			assistant: { enabled?: boolean; setupCompleted?: boolean } = {},
+		) {
 			settingsStore.moduleSettings = {
-				'instance-ai': { workflowSuggestionsEnabled: enabled },
+				'instance-ai': {
+					workflowSuggestionsEnabled: enabled,
+					enabled: assistant.enabled ?? true,
+					setupCompleted: assistant.setupCompleted ?? true,
+				},
 			} as typeof settingsStore.moduleSettings;
 			projectsStore.currentProject = {
 				id: 'project',
@@ -668,6 +676,23 @@ describe('ProjectHeader', () => {
 
 			expect(getByRole('button', { name: 'Add configuration' })).toBeDisabled();
 		});
+
+		it.each([
+			{ enabled: false, setupCompleted: true },
+			{ enabled: true, setupCompleted: false },
+		])(
+			'keeps the tab on the personal project when Assistant enabled=$enabled and setupCompleted=$setupCompleted',
+			(assistant) => {
+				setProject(ProjectTypes.Personal, true, assistant);
+
+				renderComponent();
+
+				expect(projectTabsSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ 'additional-tabs': [selfHealingTab] }),
+					null,
+				);
+			},
+		);
 
 		it.each([
 			{ type: ProjectTypes.Personal, enabled: false },
@@ -844,6 +869,31 @@ describe('ProjectHeader', () => {
 
 			expect(getByTestId('add-resource-agent')).toBeInTheDocument();
 			expect(getByTestId('add-resource-agent')).toBeEnabled();
+		});
+
+		it('keeps Create agent disabled while permitted dropdown actions still work', async () => {
+			settingsStore.isAgentsEnabled = true;
+			const project = createTestProject({ scopes: ['workflow:create', 'agent:create'] });
+			projectsStore.currentProject = project;
+			projectsStore.myProjects = [project] as unknown as ProjectListItem[];
+
+			const { getByTestId, queryByTestId } = renderComponent({
+				props: { mainButton: 'agent', disableAgentCreation: true },
+			});
+
+			expect(getByTestId('add-resource-agent')).toBeDisabled();
+			expect(queryByTestId('add-resource-workflow')).not.toBeInTheDocument();
+			expect(queryByTestId('menu-agent')).not.toBeInTheDocument();
+			expect(getByTestId('menu-credential')).toBeDisabled();
+			const workflowAction = getByTestId('menu-workflow');
+			expect(workflowAction).toBeEnabled();
+			await userEvent.click(workflowAction);
+			expect(mockPush).toHaveBeenCalledWith(
+				expect.objectContaining({
+					name: VIEWS.NEW_WORKFLOW,
+					query: expect.objectContaining({ projectId: project.id }),
+				}),
+			);
 		});
 
 		it('should disable agent create button when no scope allows it', () => {
