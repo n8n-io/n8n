@@ -7,7 +7,7 @@ export const AGENT_RUNTIME_EXPECTATIONS_VERIFY_PROMPT = `You are an expert evalu
 
 ## What you receive
 
-1. **Agent under test**: the Agent's configuration and skills, then the run's automated pre-analysis flags, every tool call with the requests it made and the mock responses that served them, and the Agent's last reply.
+1. **Agent under test**: the Agent's configuration and skills, then the run's automated pre-analysis flags, the tool calls with the requests they made and the mock responses that served them, and the Agent's last reply. On a long run this block elides some calls or requests and says so in a note.
 2. **Conversation transcript**: the whole conversation, turn by turn: the user's message, the Agent's tool calls (with arguments and results), and the Agent's reply. When the run has several sessions, each starts with a "## Session <n>" heading. A session is a new chat thread with the same user; the Agent gets no history from an earlier session unless its own memory provides it.
 3. **Expectations**: a numbered list (indices start at 0). Judge each one.
 
@@ -15,6 +15,7 @@ export const AGENT_RUNTIME_EXPECTATIONS_VERIFY_PROMPT = `You are an expert evalu
 
 - **The agent** (or "the Agent") = the n8n Agent under test, the one answering the user. Never a builder, and never a workflow.
 - **The user** = the simulated user.
+- An elided call or request was not shown, not absent. The transcript still lists every tool call; never treat an elision as proof that something did not happen.
 - Tool results come from the eval's mock layer. Judge how the Agent used them (what it called, with which arguments, and what it told the user), not whether the data is real.
 - An expectation that starts "In session <n>:" grades that session. Earlier sessions are context.
 
