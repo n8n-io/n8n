@@ -32,6 +32,8 @@ import {
 	searchGoogleProjects,
 } from '@utils/google-vertex';
 
+const THINKING_LEVELS = ['LOW', 'MEDIUM', 'HIGH', 'XHIGH', 'MAX'];
+
 function errorDescriptionMapper(error: NodeError) {
 	if (error.description?.includes('properties: should be non-empty for OBJECT type')) {
 		return 'Google Vertex requires at least one <a href="https://docs.n8n.io/advanced-ai/examples/using-the-fromai-function/" target="_blank">dynamic parameter</a> when using tools';
@@ -113,7 +115,7 @@ export class LmChatGoogleVertex implements INodeType {
 				},
 			},
 			vertexLocationField,
-			getAdditionalOptions({ supportsThinkingBudget: true }),
+			getAdditionalOptions({ supportsThinkingBudget: true, supportsThinkingLevel: true }),
 		],
 	};
 
@@ -159,6 +161,7 @@ export class LmChatGoogleVertex implements INodeType {
 				topK: { type: 'number', required: false },
 				topP: { type: 'number', required: false },
 				thinkingBudget: { type: 'number', required: false },
+				thinkingLevel: { type: 'string', required: false },
 			},
 			this.getNode(),
 		);
@@ -212,8 +215,18 @@ export class LmChatGoogleVertex implements INodeType {
 				}),
 			};
 
-			// Add thinkingBudget if specified
-			if (options.thinkingBudget !== undefined) {
+			if (options.thinkingLevel) {
+				// Gemini 4 models reject a thinking budget, and the API rejects both together
+				const level = options.thinkingLevel.toUpperCase();
+				if (!THINKING_LEVELS.includes(level)) {
+					throw new NodeOperationError(
+						this.getNode(),
+						`Unknown thinking level "${options.thinkingLevel}". Use one of: ${THINKING_LEVELS.map((l) => l.toLowerCase()).join(', ')}.`,
+					);
+				}
+				// LangChain types the level as LOW | MEDIUM | HIGH but forwards any string as is
+				modelConfig.thinkingLevel = level as ChatVertexAIInput['thinkingLevel'];
+			} else if (options.thinkingBudget !== undefined) {
 				modelConfig.thinkingBudget = options.thinkingBudget;
 			}
 
