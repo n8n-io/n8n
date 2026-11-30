@@ -2,6 +2,7 @@ import {
 	getViolationVerdict,
 	SCOPE_LABEL_KEY,
 } from '@n8n/frontend-module-type-availability-policies';
+import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { inject, toRef } from 'vue';
 import {
@@ -21,6 +22,11 @@ import { AGENT_TOOL_STEP_LABEL_KEY } from '../components/agentChatInjectionKeys'
 import { TOOL_CALL_STATE } from '../constants';
 import type { AgentFixWithAssistantFailure } from '../types';
 import { isRecoverablePlanError } from '../utils/agent-plan';
+import {
+	parseGuardrailStop,
+	guardrailStopLabelKey,
+	guardrailStopType,
+} from '../utils/guardrail-stop';
 import {
 	getDelegateDifficultySummary,
 	isDelegateSubAgentTool,
@@ -129,6 +135,24 @@ export function toolStepRefusal(tc: ToolCall) {
 	return parseToolPolicyRefusal(tc.output);
 }
 
+/** The guardrail stop of a failed call, if a tool guardrail stopped it. */
+export function toolStepGuardrailStop(tc: ToolCall) {
+	return parseGuardrailStop(tc);
+}
+
+/** A guardrail stop carries the callout's shared info blue, not danger. */
+const GUARDRAIL_STOP_ICON_COLOR = '--icon-color--info';
+
+function toolStepErrorIcon(tc: ToolCall): IconName | undefined {
+	if (toolStepRefusal(tc)) return 'lock';
+	if (toolStepGuardrailStop(tc)) return 'crosshair';
+	return undefined;
+}
+
+function toolStepErrorIconColor(tc: ToolCall): string | undefined {
+	return toolStepGuardrailStop(tc) ? GUARDRAIL_STOP_ICON_COLOR : undefined;
+}
+
 /** The refusal payload is for the model; the callout explains it to the user. */
 function showToolOutput(tc: ToolCall): boolean {
 	return tc.output !== undefined && !toolStepRefusal(tc);
@@ -217,6 +241,14 @@ export function useAgentActivityItems(options: {
 			const { scope } = getViolationVerdict(refusal.violations[0]);
 			return i18n.baseText(SCOPE_LABEL_KEY[scope ?? 'instance']);
 		}
+		// The stop callout names the guardrail kind; the raw stop code stays in
+		// the step's data section.
+		const stop = toolStepGuardrailStop(tc);
+		if (stop) {
+			return i18n.baseText(guardrailStopLabelKey(stop), {
+				interpolate: { type: i18n.baseText(guardrailStopType(stop)) },
+			});
+		}
 		if (isEmptyToolErrorPayload(tc.output)) {
 			return i18n.baseText('agents.chat.toolError.generic');
 		}
@@ -225,6 +257,9 @@ export function useAgentActivityItems(options: {
 
 	function hideToolErrorCallout(tc: ToolCall, showFix: boolean): boolean {
 		if (toolStepRefusal(tc)) return false;
+		// The guardrail stop renders its own standalone callout next to the
+		// step, so the danger wrapper must not nest it.
+		if (toolStepGuardrailStop(tc)) return true;
 		return isRecoverablePlanError(tc) || (showFix && tc.state === TOOL_CALL_STATE.ERROR);
 	}
 
@@ -273,7 +308,8 @@ export function useAgentActivityItems(options: {
 			loading: isToolStepLoading(tc),
 			waiting: isToolStepWaiting(tc),
 			error: toolStepError(tc),
-			errorIcon: toolStepRefusal(tc) ? 'lock' : undefined,
+			errorIcon: toolStepErrorIcon(tc),
+			errorIconColor: toolStepErrorIconColor(tc),
 			hideErrorCallout: hideToolErrorCallout(tc, showFix),
 			customErrorCallout: Boolean(toolStepRefusal(tc)),
 			details: view.details || tc.childProgress?.text || undefined,
@@ -318,9 +354,13 @@ export function useAgentActivityItems(options: {
 			if (dismissedToolCallIds.has(toolCall.toolCallId)) continue;
 			if (isCanceledToolCall(toolCall)) continue;
 			if (toolCall.state !== TOOL_CALL_STATE.ERROR) continue;
+			/** A test run blocked the call on purpose, so there is nothing to fix. */
+			if (toolCall.simulation?.route === 'blocked') continue;
 			if (isRecoverablePlanError(toolCall)) continue;
 			/** The assistant cannot lift a policy. */
 			if (toolStepRefusal(toolCall)) continue;
+			/** A guardrail stops by design; fixing the agent does not change that. */
+			if (toolStepGuardrailStop(toolCall)) continue;
 
 			const error = toolStepError(toolCall)?.trim();
 			if (!error) continue;
