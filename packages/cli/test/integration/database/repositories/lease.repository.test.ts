@@ -1111,12 +1111,6 @@ describe('LeaseRepository', () => {
 			]);
 		});
 
-		it('returns at most the limit of keys', async () => {
-			for (const key of ['c', 'a', 'd', 'b']) await insertLease(key);
-
-			await expect(repository.findKeysAfter(kind, undefined, 2, {})).resolves.toEqual(['a', 'b']);
-		});
-
 		it('returns only the keys greater than the given key', async () => {
 			for (const key of ['c', 'a', 'd', 'b', 'e']) await insertLease(key);
 

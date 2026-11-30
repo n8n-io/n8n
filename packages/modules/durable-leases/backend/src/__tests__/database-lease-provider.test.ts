@@ -285,21 +285,29 @@ describe('DatabaseLeaseProvider', () => {
 		expect(second.id).not.toBe(first.id);
 	});
 
-	it('sets the session listener before the manager starts and passes the session events to the claimer', async () => {
+	it('sets the session listener before the manager starts and passes the session events to the claimer and the startup sync', async () => {
 		const setListener = vi.spyOn(LeaseSessionManager.prototype, 'setListener');
 		const start = vi.spyOn(LeaseSessionManager.prototype, 'start');
+		const started = vi
+			.spyOn(LeaseClaimer.prototype, 'onSessionStarted')
+			.mockImplementation(() => {});
 		const renewed = vi
 			.spyOn(LeaseClaimer.prototype, 'onSessionRenewed')
 			.mockImplementation(() => {});
 		const lost = vi.spyOn(LeaseClaimer.prototype, 'onSessionLost').mockImplementation(() => {});
+		const source = pagedSource();
+		provider.registerSource('test-kind', source);
 
 		await provider.registerHolder('test-kind', options, hold);
+		await vi.advanceTimersByTimeAsync(1000);
 		const [listener] = setListener.mock.calls[0];
 		listener.onSessionRenewed('session-1');
 		listener.onSessionLost('session-1');
 
 		expect(setListener).toHaveBeenCalledTimes(1);
 		expect(setListener.mock.invocationCallOrder[0]).toBeLessThan(start.mock.invocationCallOrder[0]);
+		expect(started).toHaveBeenCalledTimes(1);
+		expect(source.pageDesired).toHaveBeenCalledTimes(1);
 		expect(renewed).toHaveBeenCalledWith('session-1');
 		expect(lost).toHaveBeenCalledWith('session-1');
 	});
