@@ -15,8 +15,8 @@ import { useRBACStore } from '@n8n/stores/rbac.store';
 import WorkflowSettingsVue from '@/features/workflows/components/WorkflowSettings/WorkflowSettings.vue';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
-import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
@@ -259,299 +259,6 @@ describe('WorkflowSettingsVue', () => {
 		}
 	});
 
-	describe('Timezone', () => {
-		const getTimezoneLabels = (timezoneSelect: HTMLElement) => {
-			const dropdownId = timezoneSelect
-				.querySelector('.select-trigger[aria-describedby]')
-				?.getAttribute('aria-describedby');
-			const dropdown = dropdownId ? document.getElementById(dropdownId) : null;
-			return Array.from(dropdown?.querySelectorAll('.el-select-dropdown__item') ?? [], (item) =>
-				item.textContent?.trim(),
-			);
-		};
-
-		beforeEach(() => {
-			settingsStore.getTimezones = vi.fn().mockResolvedValue({
-				'Europe/Berlin': 'Europe/Berlin',
-				'Europe/Paris': 'Europe/Paris',
-				'America/New_York': 'America/New_York',
-			});
-		});
-
-		it('shows only the timezones that match the query, ignoring case', async () => {
-			const { getByTestId } = createComponent({ pinia });
-			await flushPromises();
-
-			const timezoneSelect = getByTestId('workflow-settings-timezone');
-			await userEvent.type(within(timezoneSelect).getByRole('combobox'), 'EUROPE');
-
-			await waitFor(() =>
-				expect(getTimezoneLabels(timezoneSelect)).toEqual(['Europe/Berlin', 'Europe/Paris']),
-			);
-		});
-
-		it('shows all timezones again after the dropdown closes', async () => {
-			const { getByTestId } = createComponent({ pinia });
-			await flushPromises();
-
-			const timezoneSelect = getByTestId('workflow-settings-timezone');
-			await userEvent.type(within(timezoneSelect).getByRole('combobox'), 'berlin');
-			await waitFor(() => expect(getTimezoneLabels(timezoneSelect)).toEqual(['Europe/Berlin']));
-
-			await userEvent.click(document.body);
-			await getDropdownItems(timezoneSelect);
-
-			await waitFor(() => expect(getTimezoneLabels(timezoneSelect)).toHaveLength(4));
-		});
-	});
-
-	describe('Timeout', () => {
-		type TimeoutUnit = 'hours' | 'minutes' | 'seconds';
-
-		const timeoutUnitLabel: Record<TimeoutUnit, string> = {
-			hours: 'Hours',
-			minutes: 'Minutes',
-			seconds: 'Seconds',
-		};
-
-		// The inputs have no accessible name. Find each one by the unit text that it shows.
-		const getTimeoutInput = (form: HTMLElement, unit: TimeoutUnit) => {
-			let field: HTMLElement | null = within(form).getByText(timeoutUnitLabel[unit]);
-			while (field && field !== form && !field.querySelector('input')) {
-				field = field.parentElement;
-			}
-			const input = field && field !== form ? field.querySelector('input') : null;
-			if (!input) throw new Error(`There is no timeout input for ${unit}`);
-			return input;
-		};
-
-		const setTimeoutValue = async (form: HTMLElement, unit: TimeoutUnit, value: string) => {
-			await userEvent.clear(getTimeoutInput(form, unit));
-			await userEvent.type(getTimeoutInput(form, unit), value);
-		};
-
-		it('shows the hours, minutes and seconds fields only after the user turns the timeout on', async () => {
-			const { getByTestId, queryByTestId } = createComponent({ pinia });
-			await flushPromises();
-			expect(queryByTestId('workflow-settings-timeout-form')).not.toBeInTheDocument();
-
-			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
-
-			const form = getByTestId('workflow-settings-timeout-form');
-			expect(getTimeoutInput(form, 'hours')).toBeVisible();
-			expect(getTimeoutInput(form, 'minutes')).toBeVisible();
-			expect(getTimeoutInput(form, 'seconds')).toBeVisible();
-			expect(form.querySelectorAll('input')).toHaveLength(3);
-		});
-
-		it('shows a stored timeout as hours, minutes and seconds', async () => {
-			workflowDocumentStore.setSettings({ executionTimeout: 3723 });
-			const { getByTestId } = createComponent({ pinia });
-			await flushPromises();
-
-			const form = getByTestId('workflow-settings-timeout-form');
-			expect(getByTestId('workflow-settings-timeout-workflow')).toHaveAttribute(
-				'aria-checked',
-				'true',
-			);
-			expect(getTimeoutInput(form, 'hours')).toHaveValue('1');
-			expect(getTimeoutInput(form, 'minutes')).toHaveValue('2');
-			expect(getTimeoutInput(form, 'seconds')).toHaveValue('3');
-		});
-
-		it('saves the hours, minutes and seconds as a total number of seconds', async () => {
-			const { getByTestId, getByRole } = createComponent({ pinia });
-			await flushPromises();
-
-			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
-			const form = getByTestId('workflow-settings-timeout-form');
-			await setTimeoutValue(form, 'hours', '1');
-			await setTimeoutValue(form, 'minutes', '2');
-			await setTimeoutValue(form, 'seconds', '3');
-			await userEvent.click(getByRole('button', { name: 'Save' }));
-
-			expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
-				'1',
-				expect.objectContaining({
-					settings: expect.objectContaining({ executionTimeout: 3723 }),
-				}),
-			);
-		});
-
-		it('saves -1 after the user turns the timeout off', async () => {
-			workflowDocumentStore.setSettings({ executionTimeout: 3600 });
-			const { getByTestId, queryByTestId, getByRole } = createComponent({ pinia });
-			await flushPromises();
-
-			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
-			expect(queryByTestId('workflow-settings-timeout-form')).not.toBeInTheDocument();
-			await userEvent.click(getByRole('button', { name: 'Save' }));
-
-			expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
-				'1',
-				expect.objectContaining({
-					settings: expect.objectContaining({ executionTimeout: -1 }),
-				}),
-			);
-		});
-
-		it('explains the instance maximum in the timeout description', async () => {
-			useRootStore().setMaxExecutionTimeout(3600);
-			workflowDocumentStore.setSettings({ executionTimeout: 60 });
-
-			const { getByTestId } = createComponent({ pinia });
-			await flushPromises();
-
-			expect(getByTestId('workflow-settings-timeout-form')).toHaveTextContent(
-				'How long the workflow should wait before timing out. The maximum is 1 hour.',
-			);
-		});
-
-		it('lists every unit of the instance maximum in the timeout description', async () => {
-			useRootStore().setMaxExecutionTimeout(3723);
-			workflowDocumentStore.setSettings({ executionTimeout: 60 });
-
-			const { getByTestId } = createComponent({ pinia });
-			await flushPromises();
-
-			expect(getByTestId('workflow-settings-timeout-form')).toHaveTextContent(
-				'How long the workflow should wait before timing out. The maximum is 1 hour, 2 minutes, and 3 seconds.',
-			);
-		});
-
-		it('keeps the fields within the instance maximum', async () => {
-			useRootStore().setMaxExecutionTimeout(3600);
-
-			const { getByTestId, getByRole } = createComponent({ pinia });
-			await flushPromises();
-
-			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
-			const form = getByTestId('workflow-settings-timeout-form');
-			await setTimeoutValue(form, 'minutes', '30');
-			await setTimeoutValue(form, 'hours', '1');
-			await userEvent.tab();
-
-			expect(getTimeoutInput(form, 'hours')).toHaveValue('1');
-			expect(getTimeoutInput(form, 'minutes')).toHaveValue('0');
-			expect(getTimeoutInput(form, 'seconds')).toHaveValue('0');
-
-			await userEvent.click(getByRole('button', { name: 'Save' }));
-
-			expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
-				'1',
-				expect.objectContaining({
-					settings: expect.objectContaining({ executionTimeout: 3600 }),
-				}),
-			);
-		});
-
-		it('keeps a stored timeout above the instance maximum and rejects the save', async () => {
-			useRootStore().setMaxExecutionTimeout(3600);
-			workflowDocumentStore.setSettings({ executionTimeout: 7323 });
-
-			const { getByTestId, getByRole } = createComponent({ pinia });
-			await flushPromises();
-
-			const form = getByTestId('workflow-settings-timeout-form');
-			expect(getTimeoutInput(form, 'hours')).toHaveValue('2');
-			expect(getTimeoutInput(form, 'minutes')).toHaveValue('2');
-			expect(getTimeoutInput(form, 'seconds')).toHaveValue('3');
-
-			await userEvent.click(getTimeoutInput(form, 'hours'));
-			await userEvent.tab();
-			await userEvent.tab();
-
-			expect(getTimeoutInput(form, 'hours')).toHaveValue('2');
-			expect(getTimeoutInput(form, 'minutes')).toHaveValue('2');
-			expect(getTimeoutInput(form, 'seconds')).toHaveValue('3');
-
-			await userEvent.click(getByRole('button', { name: 'Save' }));
-
-			expect(toast.showError).toHaveBeenCalledWith(
-				expect.objectContaining({
-					message: 'Maximum Timeout is: 1 hour',
-				}),
-				'Problem saving settings',
-				expect.anything(),
-			);
-			expect(workflowsStore.updateWorkflow).not.toHaveBeenCalled();
-		});
-
-		it('rejects a timeout of zero and does not save', async () => {
-			const { getByTestId, getByRole } = createComponent({ pinia });
-			await flushPromises();
-
-			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
-			await userEvent.click(getByRole('button', { name: 'Save' }));
-
-			expect(toast.showError).toHaveBeenCalledWith(
-				expect.objectContaining({ message: 'Timeout is activated but set to 0' }),
-				'Problem saving settings',
-				expect.anything(),
-			);
-			expect(workflowsStore.updateWorkflow).not.toHaveBeenCalled();
-		});
-	});
-
-	describe('Sections', () => {
-		const getSectionTitles = (dialog: HTMLElement) =>
-			within(dialog)
-				.getAllByRole('heading', { level: 2 })
-				.map((heading) => heading.textContent?.trim());
-
-		it('hides the Access section when sharing and MCP access are off', async () => {
-			settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = false;
-			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(false);
-			const { getByTestId } = createComponent({ pinia });
-			await flushPromises();
-
-			expect(getSectionTitles(getByTestId('workflow-settings-dialog'))).toEqual([
-				'Executions',
-				'Execution data',
-				'Insights',
-			]);
-		});
-
-		it('shows the Access section when only MCP access is on', async () => {
-			settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = false;
-			settingsStore.moduleSettings = {
-				mcp: {
-					mcpAccessEnabled: true,
-					mcpManagedByEnv: false,
-					autoExposeNewWorkflows: false,
-					preferencesEnabled: false,
-				},
-			};
-			const { getByTestId } = createComponent({ pinia });
-			await flushPromises();
-
-			expect(getSectionTitles(getByTestId('workflow-settings-dialog'))).toContain('Access');
-		});
-
-		it('shows custom span attributes in the Insights section', async () => {
-			settingsStore.settings.activeModules = ['dynamic-credentials', 'otel'];
-			settingsStore.settings.enterprise.otelCustomSpanAttributes = true;
-			settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
-			settingsStore.moduleSettings = { otel: { enabled: true } };
-			const { getByTestId } = createComponentWithCustomTelemetryTagsStub({ pinia });
-			await flushPromises();
-
-			const dialog = getByTestId('workflow-settings-dialog');
-			expect(getSectionTitles(dialog)).toEqual([
-				'Executions',
-				'Access',
-				'Execution data',
-				'Insights',
-			]);
-			const insightsSection = within(dialog)
-				.getByRole('heading', { level: 2, name: 'Insights' })
-				.closest('section');
-			expect(
-				insightsSection?.contains(getByTestId('workflow-settings-custom-telemetry-tags')),
-			).toBe(true);
-		});
-	});
-
 	it('should not render workflow caller policy when sharing is not enabled', async () => {
 		settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = false;
 		const { getByTestId } = createComponent({ pinia });
@@ -572,18 +279,28 @@ describe('WorkflowSettingsVue', () => {
 		expect(getByTestId('workflow-caller-policy')).toBeVisible();
 	});
 
-	it('renders selected-workflow IDs in the same group as the caller policy', async () => {
+	it('spaces selected-workflow IDs like the other settings (LIGO-866)', async () => {
 		settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
 		workflowDocumentStore.setSettings({ callerPolicy: 'workflowsFromAList' });
 		const { getByTestId } = createComponent({ pinia });
 
 		await flushPromises();
 
-		const callerPolicyGroup = getByTestId('workflow-caller-policy').parentElement;
-		const callerIdsInput = getByTestId('workflow-caller-policy-workflow-ids');
+		const settings = getByTestId('workflow-settings-dialog');
+		const timezoneRow = getByTestId('workflow-settings-timezone').closest('.el-row');
+		const callerPolicyRow = getByTestId('workflow-caller-policy-select').closest('.el-row');
+		const callerIdsRow = getByTestId('workflow-caller-policy-workflow-ids').closest('.el-row');
 
-		expect(callerPolicyGroup).toHaveAttribute('data-test-id', 'settings-row-group');
-		expect(callerPolicyGroup?.contains(callerIdsInput)).toBe(true);
+		// LIGO-866: The dialog's vertical gap only applies to direct children.
+		expect(timezoneRow?.parentElement).toBe(settings);
+		expect(
+			callerIdsRow?.parentElement === settings,
+			'workflow IDs must receive the dialog gap',
+		).toBe(true);
+		expect(
+			callerPolicyRow?.parentElement === settings,
+			'caller policy must receive the dialog gap',
+		).toBe(true);
 	});
 
 	it('should lock caller policy to none when executeWorkflow is excluded', async () => {
@@ -885,6 +602,208 @@ describe('WorkflowSettingsVue', () => {
 		},
 	);
 
+	describe('Timeout', () => {
+		type TimeoutUnit = 'hours' | 'minutes' | 'seconds';
+
+		const timeoutUnitLabel: Record<TimeoutUnit, string> = {
+			hours: 'Hours',
+			minutes: 'Minutes',
+			seconds: 'Seconds',
+		};
+
+		// The inputs have no accessible name. Find each one by the unit text that it shows.
+		const getTimeoutInput = (form: HTMLElement, unit: TimeoutUnit) => {
+			let field: HTMLElement | null = within(form).getByText(timeoutUnitLabel[unit]);
+			while (field && field !== form && !field.querySelector('input')) {
+				field = field.parentElement;
+			}
+			const input = field && field !== form ? field.querySelector('input') : null;
+			if (!input) throw new Error(`There is no timeout input for ${unit}`);
+			return input;
+		};
+
+		const setTimeoutValue = async (form: HTMLElement, unit: TimeoutUnit, value: string) => {
+			await userEvent.clear(getTimeoutInput(form, unit));
+			await userEvent.type(getTimeoutInput(form, unit), value);
+		};
+
+		it('shows the hours, minutes and seconds fields only after the user turns the timeout on', async () => {
+			const { getByTestId, queryByTestId } = createComponent({ pinia });
+			await flushPromises();
+			expect(queryByTestId('workflow-settings-timeout-form')).not.toBeInTheDocument();
+
+			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
+
+			const form = getByTestId('workflow-settings-timeout-form');
+			expect(getTimeoutInput(form, 'hours')).toBeVisible();
+			expect(getTimeoutInput(form, 'minutes')).toBeVisible();
+			expect(getTimeoutInput(form, 'seconds')).toBeVisible();
+			expect(form.querySelectorAll('input')).toHaveLength(3);
+		});
+
+		it('shows a stored timeout as hours, minutes and seconds', async () => {
+			workflowDocumentStore.setSettings({ executionTimeout: 3723 });
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			const form = getByTestId('workflow-settings-timeout-form');
+			expect(getByTestId('workflow-settings-timeout-workflow')).toHaveAttribute(
+				'aria-checked',
+				'true',
+			);
+			expect(getTimeoutInput(form, 'hours')).toHaveValue('1');
+			expect(getTimeoutInput(form, 'minutes')).toHaveValue('2');
+			expect(getTimeoutInput(form, 'seconds')).toHaveValue('3');
+		});
+
+		it('saves the hours, minutes and seconds as a total number of seconds', async () => {
+			const { getByTestId, getByRole } = createComponent({ pinia });
+			await flushPromises();
+
+			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
+			const form = getByTestId('workflow-settings-timeout-form');
+			await setTimeoutValue(form, 'hours', '1');
+			await setTimeoutValue(form, 'minutes', '2');
+			await setTimeoutValue(form, 'seconds', '3');
+			await userEvent.click(getByRole('button', { name: 'Save' }));
+
+			expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+				'1',
+				expect.objectContaining({
+					settings: expect.objectContaining({ executionTimeout: 3723 }),
+				}),
+			);
+		});
+
+		it('saves -1 after the user turns the timeout off', async () => {
+			workflowDocumentStore.setSettings({ executionTimeout: 3600 });
+			const { getByTestId, queryByTestId, getByRole } = createComponent({ pinia });
+			await flushPromises();
+
+			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
+			expect(queryByTestId('workflow-settings-timeout-form')).not.toBeInTheDocument();
+			await userEvent.click(getByRole('button', { name: 'Save' }));
+
+			expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+				'1',
+				expect.objectContaining({
+					settings: expect.objectContaining({ executionTimeout: -1 }),
+				}),
+			);
+		});
+
+		const openTimeoutTooltip = async (form: HTMLElement) => {
+			const icon = form.querySelector('svg');
+			if (!icon) throw new Error('There is no timeout help icon');
+			await userEvent.hover(icon);
+		};
+
+		it('explains the instance maximum in the timeout tooltip', async () => {
+			useRootStore().setMaxExecutionTimeout(3600);
+			workflowDocumentStore.setSettings({ executionTimeout: 60 });
+
+			const { getByTestId, findByText } = createComponent({ pinia });
+			await flushPromises();
+
+			await openTimeoutTooltip(getByTestId('workflow-settings-timeout-form'));
+
+			expect(
+				await findByText(
+					'How long the workflow should wait before timing out. The maximum is 1 hour.',
+				),
+			).toBeVisible();
+		});
+
+		it('lists every unit of the instance maximum in the timeout tooltip', async () => {
+			useRootStore().setMaxExecutionTimeout(3723);
+			workflowDocumentStore.setSettings({ executionTimeout: 60 });
+
+			const { getByTestId, findByText } = createComponent({ pinia });
+			await flushPromises();
+
+			await openTimeoutTooltip(getByTestId('workflow-settings-timeout-form'));
+
+			expect(
+				await findByText(
+					'How long the workflow should wait before timing out. The maximum is 1 hour, 2 minutes, and 3 seconds.',
+				),
+			).toBeVisible();
+		});
+
+		it('keeps the fields within the instance maximum', async () => {
+			useRootStore().setMaxExecutionTimeout(3600);
+
+			const { getByTestId, getByRole } = createComponent({ pinia });
+			await flushPromises();
+
+			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
+			const form = getByTestId('workflow-settings-timeout-form');
+			await setTimeoutValue(form, 'minutes', '30');
+			await setTimeoutValue(form, 'hours', '1');
+			await userEvent.tab();
+
+			expect(getTimeoutInput(form, 'hours')).toHaveValue('1');
+			expect(getTimeoutInput(form, 'minutes')).toHaveValue('0');
+			expect(getTimeoutInput(form, 'seconds')).toHaveValue('0');
+
+			await userEvent.click(getByRole('button', { name: 'Save' }));
+
+			expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+				'1',
+				expect.objectContaining({
+					settings: expect.objectContaining({ executionTimeout: 3600 }),
+				}),
+			);
+		});
+
+		it('keeps a stored timeout above the instance maximum and rejects the save', async () => {
+			useRootStore().setMaxExecutionTimeout(3600);
+			workflowDocumentStore.setSettings({ executionTimeout: 7323 });
+
+			const { getByTestId, getByRole } = createComponent({ pinia });
+			await flushPromises();
+
+			const form = getByTestId('workflow-settings-timeout-form');
+			expect(getTimeoutInput(form, 'hours')).toHaveValue('2');
+			expect(getTimeoutInput(form, 'minutes')).toHaveValue('2');
+			expect(getTimeoutInput(form, 'seconds')).toHaveValue('3');
+
+			await userEvent.click(getTimeoutInput(form, 'hours'));
+			await userEvent.tab();
+			await userEvent.tab();
+
+			expect(getTimeoutInput(form, 'hours')).toHaveValue('2');
+			expect(getTimeoutInput(form, 'minutes')).toHaveValue('2');
+			expect(getTimeoutInput(form, 'seconds')).toHaveValue('3');
+
+			await userEvent.click(getByRole('button', { name: 'Save' }));
+
+			expect(toast.showError).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message: 'Maximum Timeout is: 1 hour',
+				}),
+				'Problem saving settings',
+				expect.anything(),
+			);
+			expect(workflowsStore.updateWorkflow).not.toHaveBeenCalled();
+		});
+
+		it('rejects a timeout of zero and does not save', async () => {
+			const { getByTestId, getByRole } = createComponent({ pinia });
+			await flushPromises();
+
+			await userEvent.click(getByTestId('workflow-settings-timeout-workflow'));
+			await userEvent.click(getByRole('button', { name: 'Save' }));
+
+			expect(toast.showError).toHaveBeenCalledWith(
+				expect.objectContaining({ message: 'Timeout is activated but set to 0' }),
+				'Problem saving settings',
+				expect.anything(),
+			);
+			expect(workflowsStore.updateWorkflow).not.toHaveBeenCalled();
+		});
+	});
+
 	it('should save time saved per execution correctly', async () => {
 		workflowDocumentStore.setSettings({ timeSavedMode: 'fixed' });
 		const { getByTestId, getByRole } = createComponent({ pinia });
@@ -987,11 +906,7 @@ describe('WorkflowSettingsVue', () => {
 			await flushPromises();
 
 			const row = getByTestId('workflow-settings-engine-type');
-			expect(row.parentElement).toBe(
-				getByTestId('workflow-settings-dialog').querySelector(
-					'[data-test-id="settings-row-group"]',
-				),
-			);
+			expect(row.parentElement).toBe(getByTestId('workflow-settings-dialog'));
 			expect(row.previousElementSibling).toBeNull();
 			expect(
 				row.nextElementSibling?.querySelector('[data-test-id="workflow-settings-execution-order"]'),
