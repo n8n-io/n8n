@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "lease" ("leaseKind" varchar(24) NOT NULL, "key" varchar(255) NOT NULL, "data" text NOT NULL, "dataHash" varchar(64) NOT NULL, "leaseSessionId" varchar, "fencingToken" bigint NOT NULL DEFAULT (0), "claimedAt" datetime(3), "readyAt" datetime(3), "revokedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "failedStartAttempts" INTEGER NOT NULL DEFAULT 0, "nextStartAttemptAt" datetime, "lastError" VARCHAR(2048), "lastErrorAt" datetime, "removedAt" datetime(3), CONSTRAINT "CHK_lease_fencingToken" CHECK ("fencingToken" >= 0), CONSTRAINT "FK_lease_leaseKind" FOREIGN KEY ("leaseKind") REFERENCES "lease_kind" ("kind") ON DELETE CASCADE, PRIMARY KEY ("leaseKind", "key"))
+CREATE TABLE "lease" ("leaseKind" varchar(24) NOT NULL, "key" varchar(255) NOT NULL, "data" text NOT NULL, "dataHash" varchar(64) NOT NULL, "leaseSessionId" varchar, "fencingToken" bigint NOT NULL DEFAULT (0), "claimedAt" datetime(3), "readyAt" datetime(3), "revokedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "failedStartAttempts" INTEGER NOT NULL DEFAULT 0, "nextStartAttemptAt" datetime(3), "lastError" VARCHAR(2048), "lastErrorAt" datetime(3), "removedAt" datetime(3), CONSTRAINT "CHK_lease_fencingToken" CHECK ("fencingToken" >= 0), CONSTRAINT "FK_lease_leaseKind" FOREIGN KEY ("leaseKind") REFERENCES "lease_kind" ("kind") ON DELETE CASCADE, PRIMARY KEY ("leaseKind", "key"))
 ```
 
 </details>
@@ -23,10 +23,10 @@ CREATE TABLE "lease" ("leaseKind" varchar(24) NOT NULL, "key" varchar(255) NOT N
 | fencingToken | bigint | 0 | false |  |  |  |
 | key | varchar(255) |  | false |  |  |  |
 | lastError | VARCHAR(2048) |  | true |  |  |  |
-| lastErrorAt | datetime |  | true |  |  |  |
+| lastErrorAt | datetime(3) |  | true |  |  |  |
 | leaseKind | varchar(24) |  | false |  | [lease_kind](lease_kind.md) |  |
 | leaseSessionId | varchar |  | true |  |  |  |
-| nextStartAttemptAt | datetime |  | true |  |  |  |
+| nextStartAttemptAt | datetime(3) |  | true |  |  |  |
 | readyAt | datetime(3) |  | true |  |  |  |
 | removedAt | datetime(3) |  | true |  |  |  |
 | revokedAt | datetime(3) |  | true |  |  |  |
@@ -65,10 +65,10 @@ erDiagram
   bigint fencingToken
   varchar_255_ key PK
   VARCHAR_2048_ lastError
-  datetime lastErrorAt
+  datetime_3_ lastErrorAt
   varchar_24_ leaseKind PK
   varchar leaseSessionId
-  datetime nextStartAttemptAt
+  datetime_3_ nextStartAttemptAt
   datetime_3_ readyAt
   datetime_3_ removedAt
   datetime_3_ revokedAt

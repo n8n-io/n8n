@@ -6,7 +6,12 @@ import type { EntityManager, SelectQueryBuilder, UpdateQueryBuilder } from '@n8n
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 
 import { Lease, LeaseSession } from '../entities';
-import { dbNowLiteral, dbNowPlusMsLiteral, dbStatementNowLiteral } from '../utils/dialect-time';
+import {
+	dbNowLiteral,
+	dbStatementNowLiteral,
+	dbStatementStartLiteral,
+	dbStatementStartPlusMsLiteral,
+} from '../utils/dialect-time';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 
@@ -184,12 +189,12 @@ export class LeaseRepository {
 				.set({
 					leaseSessionId,
 					fencingToken: assignment.fencingToken,
-					claimedAt: () => dbNowLiteral(this.isPostgres),
+					claimedAt: () => dbStatementStartLiteral(this.isPostgres),
 					readyAt: null,
 					revokedAt: null,
 					failedStartAttempts: assignment.failedStartAttempts,
 					nextStartAttemptAt: () =>
-						dbNowPlusMsLiteral(this.isPostgres, assignment.backoffSeconds * 1000),
+						dbStatementStartPlusMsLiteral(this.isPostgres, assignment.backoffSeconds * 1000),
 				})
 				// The caller holds the row locks from lockClaimable, so the key alone selects the row.
 				.where('"leaseKind" = :leaseKind AND "key" = :key', {
@@ -208,7 +213,7 @@ export class LeaseRepository {
 			.createQueryBuilder()
 			.update(Lease)
 			.set({
-				readyAt: () => dbNowLiteral(this.isPostgres),
+				readyAt: () => dbStatementStartLiteral(this.isPostgres),
 				failedStartAttempts: 0,
 				nextStartAttemptAt: null,
 				lastError: null,
@@ -361,7 +366,7 @@ export class LeaseRepository {
 						"lastErrorAt" = NULL,
 						"removedAt" = NULL,
 						"updatedAt" = ${dbNowLiteral(true)},
-						"revokedAt" = CASE WHEN l."leaseSessionId" IS NULL THEN NULL ELSE COALESCE(l."revokedAt", ${dbNowLiteral(true)}) END
+						"revokedAt" = CASE WHEN l."leaseSessionId" IS NULL THEN NULL ELSE COALESCE(l."revokedAt", ${dbStatementStartLiteral(true)}) END
 					FROM (VALUES ${rows.join(', ')}) AS v(key, data, hash)
 					WHERE l."leaseKind" = $1 AND l."key" = v.key
 					RETURNING l."key"`,
@@ -384,7 +389,7 @@ export class LeaseRepository {
 					lastErrorAt: null,
 					removedAt: null,
 					revokedAt: () =>
-						`CASE WHEN "leaseSessionId" IS NULL THEN NULL ELSE COALESCE("revokedAt", ${dbNowLiteral(this.isPostgres)}) END`,
+						`CASE WHEN "leaseSessionId" IS NULL THEN NULL ELSE COALESCE("revokedAt", ${dbStatementStartLiteral(this.isPostgres)}) END`,
 				})
 				.where('"leaseKind" = :leaseKind AND "key" = :key', { leaseKind, key: lease.key })
 				.execute();
@@ -501,7 +506,7 @@ export class LeaseRepository {
 				{ ownSessionId: filter.ownSessionId },
 			)
 			.andWhere(
-				`(l.nextStartAttemptAt IS NULL OR l.nextStartAttemptAt <= ${dbNowLiteral(this.isPostgres)})`,
+				`(l.nextStartAttemptAt IS NULL OR l.nextStartAttemptAt <= ${dbStatementStartLiteral(this.isPostgres)})`,
 			);
 		if (filter.maxFailedStarts !== null) {
 			query.andWhere('l.failedStartAttempts < :maxFailedStarts', {
