@@ -143,7 +143,7 @@ describe('DurableLeaseService', () => {
 		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
 		leases.fetchStoredDigests.mockResolvedValue([]);
-		leases.findKeysAfter.mockResolvedValue([]);
+		leases.fetchKeysAfter.mockResolvedValue([]);
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		await service.registerKind(kind);
 

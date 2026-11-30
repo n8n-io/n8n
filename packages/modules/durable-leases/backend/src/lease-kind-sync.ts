@@ -141,7 +141,7 @@ export class LeaseKindSync {
 		let afterKey: string | undefined;
 		while (true) {
 			await this.pauseBetweenRounds();
-			const keys = await this.deps.leases.findKeysAfter(
+			const keys = await this.deps.leases.fetchKeysAfter(
 				this.deps.kind,
 				afterKey,
 				FULL_SYNC_PAGE_SIZE,

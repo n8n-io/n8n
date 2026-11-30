@@ -1101,11 +1101,11 @@ describe('LeaseRepository', () => {
 		});
 	});
 
-	describe('findKeysAfter', () => {
+	describe('fetchKeysAfter', () => {
 		it('returns every stored key of the kind ordered by key when no key is given', async () => {
 			for (const key of ['c', 'a', 'd', 'b']) await insertLease(key);
 
-			await expect(repository.findKeysAfter(kind, undefined, 10, {})).resolves.toEqual([
+			await expect(repository.fetchKeysAfter(kind, undefined, 10, {})).resolves.toEqual([
 				'a',
 				'b',
 				'c',
@@ -1116,9 +1116,9 @@ describe('LeaseRepository', () => {
 		it('returns only the keys greater than the given key', async () => {
 			for (const key of ['c', 'a', 'd', 'b', 'e']) await insertLease(key);
 
-			await expect(repository.findKeysAfter(kind, 'b', 2, {})).resolves.toEqual(['c', 'd']);
-			await expect(repository.findKeysAfter(kind, 'd', 2, {})).resolves.toEqual(['e']);
-			await expect(repository.findKeysAfter(kind, 'e', 2, {})).resolves.toEqual([]);
+			await expect(repository.fetchKeysAfter(kind, 'b', 2, {})).resolves.toEqual(['c', 'd']);
+			await expect(repository.fetchKeysAfter(kind, 'd', 2, {})).resolves.toEqual(['e']);
+			await expect(repository.fetchKeysAfter(kind, 'e', 2, {})).resolves.toEqual([]);
 		});
 
 		it('ignores rows of another kind', async () => {
@@ -1126,7 +1126,7 @@ describe('LeaseRepository', () => {
 			await leases().insert({ leaseKind: 'other-kind', key: 'a', data: {}, dataHash: 'other' });
 			await insertLease('b');
 
-			await expect(repository.findKeysAfter(kind, undefined, 10, {})).resolves.toEqual(['b']);
+			await expect(repository.fetchKeysAfter(kind, undefined, 10, {})).resolves.toEqual(['b']);
 		});
 	});
 
