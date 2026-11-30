@@ -65,14 +65,44 @@ describe('HooksApiService', () => {
 			version: 2,
 			instance: { type: 'main' },
 			hooks: {
-				admission: admissionHooksV2,
-				push: pushHooksV2,
-				action: actionHooksV2,
+				admission: { version: 2 },
+				push: { version: 2 },
+				action: { version: 2 },
 			},
 			feeds: {
-				executionCursor: cursorFeedV2,
+				executionCursor: { version: 2 },
 			},
 		});
+		expect(Object.isFrozen(api)).toBe(true);
+		expect(Object.isFrozen(api.v2)).toBe(true);
+		expect(Object.isFrozen(api.v2?.hooks)).toBe(true);
+		expect(Object.isFrozen(api.v2?.feeds)).toBe(true);
+		expect(Object.isFrozen(api.v2?.feeds.executionCursor)).toBe(true);
+		expect('configure' in (api.v2?.feeds.executionCursor ?? {})).toBe(false);
+	});
+
+	it('should delegate v2 facade methods to underlying services', async () => {
+		const register = vi.fn<RegisterHooks>(async (api) => {
+			api.v2?.hooks.admission.onPreExecute(async () => ({ action: 'allow' }));
+			api.v2?.hooks.push.onBeforeNodeAfterPush(async (_ctx, td) => ({
+				action: 'allow',
+				taskData: td,
+			}));
+			api.v2?.hooks.push.onBeforeStreamChunkPush(async (_ctx, chunk) => ({
+				action: 'allow',
+				chunk,
+			}));
+			api.v2?.hooks.action.onBeforeActionDispatch(async () => ({ action: 'allow' }));
+			await api.v2?.feeds.executionCursor.readBatch({ limit: 10, maxBytes: 1024 });
+		});
+
+		await createService([register]).register();
+
+		expect(admissionHooksV2.onPreExecute).toHaveBeenCalledTimes(1);
+		expect(pushHooksV2.onBeforeNodeAfterPush).toHaveBeenCalledTimes(1);
+		expect(pushHooksV2.onBeforeStreamChunkPush).toHaveBeenCalledTimes(1);
+		expect(actionHooksV2.onBeforeActionDispatch).toHaveBeenCalledTimes(1);
+		expect(cursorFeedV2.readBatch).toHaveBeenCalledWith({ limit: 10, maxBytes: 1024 });
 	});
 
 	it('should not offer the HTTP API on workers', async () => {

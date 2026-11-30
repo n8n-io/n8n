@@ -54,10 +54,10 @@ export class HooksApiService {
 			return;
 		}
 
-		const api: HooksApi = {
+		const api: HooksApi = Object.freeze({
 			v1: this.buildV1(instanceType),
 			v2: this.buildV2(instanceType),
-		};
+		});
 
 		for (const register of registerFunctions) {
 			try {
@@ -69,28 +69,47 @@ export class HooksApiService {
 	}
 
 	private buildV1(instanceType: InstanceTypeV1): HooksApiV1 {
-		return {
+		return Object.freeze({
 			version: 1,
-			instance: { type: instanceType, n8nVersion: N8N_VERSION },
+			instance: Object.freeze({ type: instanceType, n8nVersion: N8N_VERSION }),
 			ownership: this.ownership,
 			workflows: this.workflows,
 			http: instanceType === 'worker' ? undefined : this.http,
-			hooks: { workflow: this.workflowHooks },
-		};
+			hooks: Object.freeze({ workflow: this.workflowHooks }),
+		});
 	}
 
 	private buildV2(instanceType: InstanceTypeV1): HooksApiV2 {
-		return {
-			version: 2,
-			instance: { type: instanceType, n8nVersion: N8N_VERSION },
-			hooks: {
-				admission: this.admissionHooksV2,
-				push: this.pushHooksV2,
-				action: this.actionHooksV2,
-			},
-			feeds: {
-				executionCursor: this.cursorFeedV2,
-			},
+		// Expose narrow, frozen facades so extensions cannot mutate internal handler arrays or reconfigure feeds.
+		const admissionFacade: HooksApiV2['hooks']['admission'] = {
+			version: this.admissionHooksV2.version,
+			onPreExecute: (handler) => this.admissionHooksV2.onPreExecute(handler),
 		};
+		const pushFacade: HooksApiV2['hooks']['push'] = {
+			version: this.pushHooksV2.version,
+			onBeforeNodeAfterPush: (handler) => this.pushHooksV2.onBeforeNodeAfterPush(handler),
+			onBeforeStreamChunkPush: (handler) => this.pushHooksV2.onBeforeStreamChunkPush(handler),
+		};
+		const actionFacade: HooksApiV2['hooks']['action'] = {
+			version: this.actionHooksV2.version,
+			onBeforeActionDispatch: (handler) => this.actionHooksV2.onBeforeActionDispatch(handler),
+		};
+		const executionCursorFacade: HooksApiV2['feeds']['executionCursor'] = {
+			version: this.cursorFeedV2.version,
+			readBatch: async (query) => await this.cursorFeedV2.readBatch(query),
+		};
+
+		return Object.freeze({
+			version: 2,
+			instance: Object.freeze({ type: instanceType, n8nVersion: N8N_VERSION }),
+			hooks: Object.freeze({
+				admission: Object.freeze(admissionFacade),
+				push: Object.freeze(pushFacade),
+				action: Object.freeze(actionFacade),
+			}),
+			feeds: Object.freeze({
+				executionCursor: Object.freeze(executionCursorFacade),
+			}),
+		});
 	}
 }

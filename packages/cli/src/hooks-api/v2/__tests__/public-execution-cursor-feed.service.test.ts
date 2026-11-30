@@ -123,6 +123,7 @@ describe('PublicExecutionCursorFeedService', () => {
 
 	it('stops page when maxBytes budget would be exceeded and sets hasMore', async () => {
 		service.configure({
+			redactor: async (payload) => payload,
 			source: {
 				fetchAfter: async () => [
 					makeRecord('evt-1', '2026-11-29T10:00:01.000Z', { body: 'a'.repeat(50) }),
@@ -135,5 +136,81 @@ describe('PublicExecutionCursorFeedService', () => {
 
 		expect(batch.events.map((e) => e.eventId)).toEqual(['evt-1']);
 		expect(batch.hasMore).toBe(true);
+	});
+
+	it('fails closed when no source is configured', async () => {
+		await expect(service.readBatch({ limit: 10, maxBytes: 1024 })).rejects.toThrow(
+			/not configured/,
+		);
+	});
+
+	it('strips raw payloads fail-closed when no redactor is configured', async () => {
+		service.configure({
+			inlinePayloadMaxBytes: 16,
+			source: {
+				fetchAfter: async () => [
+					makeRecord('evt-1', '2026-11-29T10:00:01.000Z', { secret: 'RAW_SECRET_1' }),
+					makeRecord('evt-2', '2026-11-29T10:00:02.000Z', {
+						secret: 'RAW_BLOB_SECRET_12345678901234567890',
+					}),
+				],
+			},
+		});
+
+		const batch = await service.readBatch({ limit: 10, maxBytes: 4096 });
+		expect(JSON.stringify(batch)).not.toContain('RAW_SECRET_1');
+		expect(JSON.stringify(batch)).not.toContain('RAW_BLOB_SECRET_12345678901234567890');
+	});
+
+	it('does not write orphan blobs for events excluded by maxBytes', async () => {
+		const writeRedacted = vi.fn(async ({ executionId, eventId, bytes, contentType, sha256 }) => ({
+			uri: `blob://executions/${executionId}/events/${eventId}`,
+			sha256,
+			bytes: bytes.byteLength,
+			contentType,
+			expiresAt: '2026-12-06T10:00:01.000Z',
+			redacted: true as const,
+		}));
+
+		service.configure({
+			inlinePayloadMaxBytes: 300,
+			redactor: async (payload) => payload,
+			blobWriter: { writeRedacted },
+			source: {
+				fetchAfter: async () => [
+					makeRecord('evt-1', '2026-11-29T10:00:01.000Z', { data: 'A'.repeat(200) }),
+					makeRecord('evt-2', '2026-11-29T10:00:02.000Z', { data: 'B'.repeat(400) }),
+				],
+			},
+		});
+
+		const batch = await service.readBatch({ limit: 10, maxBytes: 100 });
+		expect(batch.events).toHaveLength(1);
+		expect(writeRedacted).not.toHaveBeenCalled();
+	});
+
+	it('validates malformed cursors, rejects NaN limits, and isolates circular payloads', async () => {
+		const nullCursor = Buffer.from('null', 'utf8').toString('base64url');
+		expect(() => decodeExecutionCursor(nullCursor)).toThrow(/Invalid execution cursor/);
+		expect(() => decodeExecutionCursor('not-json')).toThrow(/Invalid execution cursor/);
+
+		const fetchAfter = vi.fn(async () => []);
+		service.configure({ source: { fetchAfter } });
+		const empty = await service.readBatch({ limit: Number.NaN, maxBytes: 1024 });
+		expect(empty.events).toEqual([]);
+		expect(fetchAfter).not.toHaveBeenCalled();
+
+		const circular: Record<string, unknown> = { ok: true };
+		circular.self = circular;
+		service.configure({
+			redactor: async (payload) => payload,
+			source: {
+				fetchAfter: async () => [makeRecord('evt-circular', '2026-11-29T10:00:01.000Z', circular)],
+			},
+		});
+
+		const batch = await service.readBatch({ limit: 10, maxBytes: 4096 });
+		expect(batch.nextCursor).not.toBeNull();
+		expect(batch.events[0].payload.kind).toBe('inline');
 	});
 });

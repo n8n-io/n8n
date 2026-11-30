@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Service } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
 import type {
 	BlobRefV2,
 	BoundedPayloadV2,
@@ -11,6 +12,8 @@ import type {
 	ExecutionSecurityContextV2,
 	StepKindV2,
 } from '@n8n/hooks-api';
+
+import { deepCloneAndFreeze, isPlainRecord } from './hook-security.utils';
 
 export interface RawExecutionCursorRecord {
 	readonly eventId: string;
@@ -56,11 +59,19 @@ export function encodeExecutionCursor(timestamp: string, eventId: string): strin
 }
 
 export function decodeExecutionCursor(cursor: string): { timestamp: string; eventId: string } {
-	const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as {
-		t?: unknown;
-		id?: unknown;
-	};
-	if (typeof parsed.t !== 'string' || typeof parsed.id !== 'string') {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+	} catch {
+		throw new Error('Invalid execution cursor');
+	}
+	if (
+		!isPlainRecord(parsed) ||
+		typeof parsed.t !== 'string' ||
+		parsed.t.length === 0 ||
+		typeof parsed.id !== 'string' ||
+		parsed.id.length === 0
+	) {
 		throw new Error('Invalid execution cursor');
 	}
 	return { timestamp: parsed.t, eventId: parsed.id };
@@ -79,7 +90,8 @@ export class PublicExecutionCursorFeedService implements ExecutionCursorFeedV2 {
 
 	private source?: ExecutionCursorFeedSource;
 
-	private redactor: ExecutionCursorRedactor = async (payload) => payload;
+	// Fail closed by default: never pass raw payloads through unredacted when no redactor is configured.
+	private redactor: ExecutionCursorRedactor = async () => ({ redacted: true });
 
 	private blobWriter: ExecutionCursorBlobWriter = {
 		writeRedacted: async ({ executionId, eventId, bytes, contentType, sha256 }) => ({
@@ -109,34 +121,64 @@ export class PublicExecutionCursorFeedService implements ExecutionCursorFeedV2 {
 	}
 
 	async readBatch(query: ExecutionCursorFeedQueryV2): Promise<ExecutionCursorFeedBatchV2> {
-		if (!this.source || query.limit <= 0 || query.maxBytes <= 0) {
+		if (!this.source) {
+			throw new UnexpectedError('Execution cursor feed source is not configured');
+		}
+
+		if (
+			!Number.isFinite(query.limit) ||
+			!Number.isFinite(query.maxBytes) ||
+			query.limit <= 0 ||
+			query.maxBytes <= 0
+		) {
 			return { events: [], nextCursor: query.afterCursor ?? null, hasMore: false };
 		}
 
+		const limit = Math.floor(query.limit);
 		const decoded = query.afterCursor ? decodeExecutionCursor(query.afterCursor) : undefined;
 		// Fetch limit + 1 so we can accurately determine `hasMore`.
 		const records = await this.source.fetchAfter({
 			afterTimestamp: decoded?.timestamp,
 			afterEventId: decoded?.eventId,
-			limit: query.limit + 1,
+			limit: limit + 1,
 			executionKinds: query.executionKinds,
 		});
 
-		const hasMoreFromSource = records.length > query.limit;
-		const page = records.slice(0, query.limit);
+		const hasMoreFromSource = records.length > limit;
+		const page = records.slice(0, limit);
 
 		const events: ExecutionEventEnvelopeV2[] = [];
 		let totalBytes = 0;
 		let stoppedByMaxBytes = false;
 
 		for (const record of page) {
-			const payload = await this.buildBoundedPayload(record);
-			const envelopeBytes = payload.kind === 'inline' ? payload.bytes : 256;
+			const prepared = await this.prepareSerializedPayload(record);
+			const isInline = prepared.serialized.byteLength <= this.inlinePayloadMaxBytes;
+			const envelopeBytes = isInline ? prepared.serialized.byteLength : 256;
 
 			if (events.length > 0 && totalBytes + envelopeBytes > query.maxBytes) {
 				stoppedByMaxBytes = true;
 				break;
 			}
+
+			// Write blob only after the event is accepted into the batch to avoid orphan blobs.
+			const payload: BoundedPayloadV2 = isInline
+				? {
+						kind: 'inline',
+						value: prepared.value,
+						bytes: prepared.serialized.byteLength,
+						redacted: true,
+					}
+				: {
+						kind: 'blob_ref',
+						ref: await this.blobWriter.writeRedacted({
+							executionId: record.executionId,
+							eventId: record.eventId,
+							bytes: prepared.serialized,
+							contentType: 'application/json',
+							sha256: createHash('sha256').update(prepared.serialized).digest('hex'),
+						}),
+					};
 
 			const cursor = encodeExecutionCursor(record.timestamp, record.eventId);
 			events.push({
@@ -162,32 +204,29 @@ export class PublicExecutionCursorFeedService implements ExecutionCursorFeedV2 {
 		};
 	}
 
-	private async buildBoundedPayload(record: RawExecutionCursorRecord): Promise<BoundedPayloadV2> {
+	private async prepareSerializedPayload(
+		record: RawExecutionCursorRecord,
+	): Promise<{ value: Record<string, unknown>; serialized: Buffer }> {
 		// Invariant: redaction MUST run BEFORE inline serialization or BlobRef write.
-		const redactedPayload = await this.redactor(record.rawPayload, record.securityContext);
-		const serialized = Buffer.from(JSON.stringify(redactedPayload), 'utf8');
+		const frozenSecurityContext = deepCloneAndFreeze(record.securityContext);
+		const redactedPayload = await this.redactor(record.rawPayload, frozenSecurityContext);
 
-		if (serialized.byteLength <= this.inlinePayloadMaxBytes) {
+		try {
+			const json = JSON.stringify(redactedPayload);
+			if (typeof json !== 'string') {
+				throw new Error('Non-serializable redacted payload');
+			}
 			return {
-				kind: 'inline',
 				value: redactedPayload,
-				bytes: serialized.byteLength,
-				redacted: true,
+				serialized: Buffer.from(json, 'utf8'),
+			};
+		} catch {
+			// Isolate circular or non-serializable payloads so a single poison record cannot stall the cursor.
+			const fallback: Record<string, unknown> = { redacted: true, serializationError: true };
+			return {
+				value: fallback,
+				serialized: Buffer.from(JSON.stringify(fallback), 'utf8'),
 			};
 		}
-
-		const sha256 = createHash('sha256').update(serialized).digest('hex');
-		const ref = await this.blobWriter.writeRedacted({
-			executionId: record.executionId,
-			eventId: record.eventId,
-			bytes: serialized,
-			contentType: 'application/json',
-			sha256,
-		});
-
-		return {
-			kind: 'blob_ref',
-			ref,
-		};
 	}
 }
