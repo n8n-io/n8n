@@ -15,6 +15,13 @@ export function dbNowLiteral(isPostgres: boolean): string {
 }
 
 /**
+ * @returns DB-clock time of the current statement, per dialect.
+ */
+export function dbStatementNowLiteral(isPostgres: boolean): string {
+	return isPostgres ? 'clock_timestamp()::timestamptz(3)' : dbNowLiteral(false);
+}
+
+/**
  * DB-clock `now` plus a millisecond offset, per dialect.
  * A negative `ms` gives an instant in the past (e.g. a retention cutoff).
  * `ms` is caller-computed (safe to inline).
