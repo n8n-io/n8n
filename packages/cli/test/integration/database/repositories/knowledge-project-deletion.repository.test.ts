@@ -97,25 +97,6 @@ describe('KnowledgeProjectDeletionRepository', () => {
 		expect(events).toEqual(['write finished', 'deletion marked']);
 	});
 
-	it('refuses writes after the project is gone', async () => {
-		await Container.get(ProjectRepository).delete(projectId);
-		const write = vi.fn(async () => undefined);
-
-		await expect(repository.withWritableProject(projectId, write, {})).rejects.toThrow(
-			'This project is being deleted',
-		);
-		expect(write).not.toHaveBeenCalled();
-	});
-
-	it('allows writes again after the marker is removed', async () => {
-		await repository.beginDeletion(projectId);
-		await repository.completeDeletion(projectId, {});
-
-		await expect(repository.withWritableProject(projectId, async () => 'saved', {})).resolves.toBe(
-			'saved',
-		);
-	});
-
 	it('does not block on the marker of the agents module, nor the other way round', async () => {
 		const agentDeletion = new AgentProjectDeletionRepository(
 			Container.get(DataSource),

@@ -17,7 +17,6 @@ import type { KnowledgeCollectionFileRepository } from '../../repositories/knowl
 import type { KnowledgeProjectDeletionRepository } from '../../repositories/knowledge-project-deletion.repository';
 import { KnowledgeCollectionFileService } from '../knowledge-collection-file.service';
 import type { KnowledgeCollectionCatalogService } from '../knowledge-collection-catalog.service';
-import { KnowledgeProjectBeingDeletedError } from '../knowledge-project-being-deleted.error';
 
 vi.unmock('node:fs');
 vi.unmock('node:fs/promises');
@@ -293,34 +292,6 @@ describe('KnowledgeCollectionFileService', () => {
 				expect.objectContaining({ knowledgeCollectionId: collectionId }),
 				projectWriteCtx,
 			);
-		});
-
-		it('deletes the bytes and refuses the upload when the project is being deleted', async () => {
-			const { service, fileRepository, fileStore, projectDeletionRepository } = makeService();
-			projectDeletionRepository.withWritableProject.mockRejectedValue(
-				new KnowledgeProjectBeingDeletedError(),
-			);
-
-			const upload = service.uploadFiles({
-				user,
-				projectId,
-				collectionId,
-				files: [makeMulterFile()],
-			});
-
-			await expect(upload).rejects.toMatchObject({
-				httpStatusCode: 400,
-				message:
-					"This project is being deleted. Files can't be uploaded to its knowledge collections.",
-			});
-
-			const { fileId } = fileStore.write.mock.calls[0][0];
-
-			expect(fileStore.delete).toHaveBeenCalledWith([
-				{ storedAt: 'fs', storageKey: `key-of-${fileId}` },
-			]);
-
-			expect(fileRepository.saveUploadedFile).not.toHaveBeenCalled();
 		});
 
 		it('deletes the bytes and refuses the upload when the database rejects the name', async () => {

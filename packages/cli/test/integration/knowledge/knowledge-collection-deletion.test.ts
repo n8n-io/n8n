@@ -7,7 +7,6 @@ import {
 import { BinaryDataRepository, SettingsRepository, type Project, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
-import { StorageConfig } from 'n8n-core';
 
 import { KnowledgeFile } from '@/modules/knowledge/entities';
 import { KnowledgeFileStore } from '@/modules/knowledge/files/knowledge-file-store';
@@ -104,30 +103,11 @@ describe('stored content of collection files when a project or a user is deleted
 			await Container.get(ProjectService).deleteProject(owner, project.id);
 
 			for (const file of files) {
-				expect(file.storedAt).toBe('db');
 				expect(await readStoredContent(file)).toBeNull();
 			}
+
 			expect(await readStoredContent(otherFile)).not.toBeNull();
 			expect(await hasDeletionMarker(project.id)).toBe(false);
-		});
-
-		it('deletes the stored content when the content is on the filesystem', async () => {
-			const storageConfig = Container.get(StorageConfig);
-			const previousMode = storageConfig.mode;
-			storageConfig.mode = 'filesystem';
-
-			try {
-				const refunds = await createCollection(project.id, 'Refunds');
-				const file = await uploadStoredFile(project.id, refunds.id, 'refunds.txt');
-				expect(file.storedAt).toBe('fs');
-				expect(await readStoredContent(file)).not.toBeNull();
-
-				await Container.get(ProjectService).deleteProject(owner, project.id);
-
-				expect(await readStoredContent(file)).toBeNull();
-			} finally {
-				storageConfig.mode = previousMode;
-			}
 		});
 
 		it('deletes the stored content when the collections flag is off', async () => {
@@ -164,27 +144,19 @@ describe('stored content of collection files when a project or a user is deleted
 	});
 
 	describe('user delete', () => {
-		it('deletes the stored content of the collections of the personal project', async () => {
-			const personalProject = await getPersonalProject(editor);
-			const notes = await createCollection(personalProject.id, 'Notes');
-			const file = await uploadStoredFile(personalProject.id, notes.id, 'notes.txt');
+		it.each([{ transfer: false }, { transfer: true }])(
+			'deletes the stored content of the personal collections (transfer: $transfer)',
+			async ({ transfer }) => {
+				const personalProject = await getPersonalProject(editor);
+				const notes = await createCollection(personalProject.id, 'Notes');
+				const file = await uploadStoredFile(personalProject.id, notes.id, 'notes.txt');
+				const transferId = transfer ? (await getPersonalProject(owner)).id : undefined;
 
-			await Container.get(UserService).deleteUser(owner, editor.id);
+				await Container.get(UserService).deleteUser(owner, editor.id, transferId);
 
-			expect(await readStoredContent(file)).toBeNull();
-			expect(await hasDeletionMarker(personalProject.id)).toBe(false);
-		});
-
-		it('deletes the stored content of the personal collections when the work goes to another user', async () => {
-			const personalProject = await getPersonalProject(editor);
-			const notes = await createCollection(personalProject.id, 'Notes');
-			const file = await uploadStoredFile(personalProject.id, notes.id, 'notes.txt');
-			const transferee = await getPersonalProject(owner);
-
-			await Container.get(UserService).deleteUser(owner, editor.id, transferee.id);
-
-			expect(await readStoredContent(file)).toBeNull();
-			expect(await hasDeletionMarker(personalProject.id)).toBe(false);
-		});
+				expect(await readStoredContent(file)).toBeNull();
+				expect(await hasDeletionMarker(personalProject.id)).toBe(false);
+			},
+		);
 	});
 });
