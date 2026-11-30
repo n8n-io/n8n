@@ -58,6 +58,9 @@ import InstanceAiFixWithAiPanel from './components/InstanceAiFixWithAiPanel.vue'
 import InstanceAiSetupPanel from './components/setupPanel/InstanceAiSetupPanel.vue';
 import { useSetupPanelWorkflow } from '@/features/ai/instanceAi/composables/useSetupPanelWorkflow';
 import InstanceAiTestAgentPanel from './components/InstanceAiTestAgentPanel.vue';
+import InstanceAiGatewayActionsOffer from './components/InstanceAiGatewayActionsOffer.vue';
+import { useGatewayActionsOffer } from './composables/useGatewayActionsOffer';
+import type { GatewayActionChip } from './gatewayActionsOffer';
 import InstanceAiTestAgentPreviewPanel from './components/InstanceAiTestAgentPreviewPanel.vue';
 import InstanceAiPreviewTabBar from './components/InstanceAiPreviewTabBar.vue';
 import InstanceAiViewHeader from './components/InstanceAiViewHeader.vue';
@@ -165,6 +168,24 @@ const forceAgentWorthTesting = computed(
 // Passed the local runtime because this component provides the thread rather
 // than inheriting it, so the composable's own `useThread()` inject would fail.
 const isAgentWorking = useIsAgentWorking(thread);
+
+// --- Gateway credits actions offer (after a build whose test run worked) ---
+const { offer: gatewayActionsOffer, dismiss: dismissGatewayActionsOffer } = useGatewayActionsOffer({
+	threadId: () => props.threadId,
+	artifactTurns: () => thread.artifactTurns,
+	isStreaming: () => isAgentWorking.value,
+	attachedSlugs: () => store.composerGatewayActionSlugs,
+});
+
+function addGatewayAction(chip: GatewayActionChip) {
+	store.stageGatewayAction({
+		type: 'gateway-action',
+		slug: chip.slug,
+		nodeTypeName: chip.nodeTypeName,
+		title: chip.title,
+	});
+	conversationRef.value?.focus();
+}
 
 // The agent the builder actually persisted in this thread. Absent until then,
 // which is what keeps the suggestion from firing mid-build.
@@ -982,6 +1003,14 @@ function handleNewThreadClick() {
 								:failed-count="activeFixWithAiOffer.errors.length"
 								@fix-with-ai="handleFixWithAiFromOffer"
 								@dismiss="dismissFixWithAiOffer"
+							/>
+						</Transition>
+						<Transition name="confirmation-slide">
+							<InstanceAiGatewayActionsOffer
+								v-if="gatewayActionsOffer"
+								:chips="gatewayActionsOffer.chips"
+								@add="addGatewayAction"
+								@dismiss="dismissGatewayActionsOffer"
 							/>
 						</Transition>
 						<Transition name="confirmation-slide">

@@ -701,6 +701,14 @@ watch(
 			if (attachment.type === 'element') {
 				attachedResources.value = attachedResources.value.filter((a) => a.type !== 'element');
 			}
+			if (
+				attachment.type === 'gateway-action' &&
+				attachedResources.value.some(
+					(a) => a.type === 'gateway-action' && a.slug === attachment.slug,
+				)
+			) {
+				continue;
+			}
 			if (attachment.type === 'nodes') {
 				const existing = attachedResources.value.find(
 					(a): a is Extract<InstanceAiResourceAttachment, { type: 'nodes' }> =>
@@ -728,6 +736,15 @@ watch(
 );
 
 onBeforeUnmount(() => instanceAiStore.setComposerElementAppId(null));
+
+// The offer row leaves out the actions that are already in the composer.
+watch(
+	() => attachedResources.value.flatMap((a) => (a.type === 'gateway-action' ? [a.slug] : [])),
+	(slugs) => instanceAiStore.setComposerGatewayActionSlugs(slugs),
+	{ immediate: true },
+);
+
+onBeforeUnmount(() => instanceAiStore.setComposerGatewayActionSlugs([]));
 
 function handleStop() {
 	mentions.close();

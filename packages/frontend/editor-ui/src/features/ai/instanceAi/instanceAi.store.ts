@@ -19,6 +19,7 @@ import {
 	type InstanceAiThreadSummary,
 	type InstanceAiAttachment,
 	type InstanceAiElementAttachment,
+	type InstanceAiGatewayActionAttachment,
 	type InstanceAiNodesAttachment,
 } from '@n8n/api-types';
 import { selfHealingLaunchTelemetry } from './assistantAgent/assistantAgentThreads';
@@ -343,6 +344,16 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		pendingComposerAttachments.value = [...pendingComposerAttachments.value, element];
 	}
 
+	function stageGatewayAction(action: InstanceAiGatewayActionAttachment): void {
+		pendingComposerAttachments.value = [...pendingComposerAttachments.value, action];
+	}
+
+	// The input reports its chosen actions, so the offer row leaves them out.
+	const composerGatewayActionSlugs = ref<string[]>([]);
+	function setComposerGatewayActionSlugs(slugs: string[]): void {
+		composerGatewayActionSlugs.value = slugs;
+	}
+
 	const composerElementAppId = ref<string | null>(null);
 	function setComposerElementAppId(appId: string | null): void {
 		composerElementAppId.value = appId;
@@ -424,6 +435,9 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		pendingComposerAttachments,
 		stageNodeSets,
 		stageElement,
+		stageGatewayAction,
+		composerGatewayActionSlugs,
+		setComposerGatewayActionSlugs,
 		setComposerElementAppId,
 		hasComposerElementFor,
 		consumePendingAttachments,

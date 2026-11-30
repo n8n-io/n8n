@@ -790,3 +790,79 @@ describe('InstanceAiInput — staged element attachment', () => {
 		expect(attachments).toEqual([expect.objectContaining({ type: 'element', appId: 'app-1' })]);
 	});
 });
+
+describe('Gateway credits action attachments', () => {
+	const searchTheWeb = {
+		type: 'gateway-action' as const,
+		slug: 'n8n-connect-search-the-web',
+		nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
+		title: 'Search the web',
+	};
+
+	beforeEach(() => {
+		setActivePinia(createTestingPinia({ stubActions: false }));
+	});
+
+	it('adds a staged action as one chip, even when it is staged twice', async () => {
+		const { findByTestId, queryAllByTestId } = renderComponent();
+		const store = useInstanceAiStore();
+
+		store.stageGatewayAction(searchTheWeb);
+		await findByTestId('attachment-preview-gateway-action');
+		store.stageGatewayAction(searchTheWeb);
+		await waitFor(() => expect(store.pendingComposerAttachments).toHaveLength(0));
+
+		expect(queryAllByTestId('attachment-preview-gateway-action')).toHaveLength(1);
+	});
+
+	// The offer row leaves out the actions that are in the input.
+	it('reports the chosen actions, and clears one when its chip is removed', async () => {
+		const { findByTestId } = renderComponent();
+		const store = useInstanceAiStore();
+
+		store.stageGatewayAction(searchTheWeb);
+		const chip = await findByTestId('attachment-preview-gateway-action');
+		await waitFor(() =>
+			expect(store.composerGatewayActionSlugs).toEqual(['n8n-connect-search-the-web']),
+		);
+
+		await userEvent.click(within(chip).getByTestId('nodes-chip-remove'));
+
+		await waitFor(() => expect(store.composerGatewayActionSlugs).toEqual([]));
+	});
+
+	it('sends a chosen action as an attachment, with no text needed', async () => {
+		const { emitted, findByTestId } = renderComponent();
+		const store = useInstanceAiStore();
+
+		store.stageGatewayAction(searchTheWeb);
+		await findByTestId('attachment-preview-gateway-action');
+		await userEvent.click(await findByTestId('instance-ai-send-button'));
+
+		await waitFor(() => expect(emitted().submit?.[0]).toBeDefined());
+		const [message, attachments] = emitted().submit[0] as [string, unknown[]];
+		expect(message).toBe('');
+		expect(attachments).toEqual([searchTheWeb]);
+	});
+
+	it('shows an action with its title, as in the sent message', () => {
+		const { getByTestId } = renderAttachmentPreview({ props: { attachment: searchTheWeb } });
+
+		expect(getByTestId('attachment-preview-gateway-action')).toHaveTextContent('Search the web');
+		expect(
+			within(getByTestId('attachment-preview-gateway-action')).queryByTestId('nodes-chip-remove'),
+		).not.toBeInTheDocument();
+	});
+
+	it('lets a removable action chip emit resource removal', async () => {
+		const { getByTestId, emitted } = renderAttachmentPreview({
+			props: { attachment: searchTheWeb, isRemovable: true },
+		});
+
+		await userEvent.click(
+			within(getByTestId('attachment-preview-gateway-action')).getByTestId('nodes-chip-remove'),
+		);
+
+		expect(emitted()['remove-resource']).toHaveLength(1);
+	});
+});
