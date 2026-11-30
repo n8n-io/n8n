@@ -18,7 +18,7 @@ import {
 	ENGINE_PORT,
 	ENGINE_SHARED_STORAGE_PATH,
 	engineContainerEnv,
-	engineHostname,
+	engineContainers,
 	type EngineMode,
 } from './engine';
 import type { FileToMount, StackConfig } from './types';
@@ -86,12 +86,14 @@ export interface N8NInstancesOptions {
 	unsetEnv?: string[];
 	usePostgres: boolean;
 	engine?: EngineMode;
+	/** One engine container per role. `container` engine mode only. */
+	splitEngineRoles?: boolean;
 	engineAuthSecret?: string;
 	/** Per-plane TLS files from `createEngineTlsFiles`. `container` engine mode only. */
 	engineTlsFiles?: Record<'main' | 'engine', FileToMount[]>;
 	/**
-	 * In `container` engine mode, do not start an engine: one from an earlier
-	 * call is still running. `replaceN8N` sets this when it swaps the main.
+	 * In `container` engine mode, do not start the engine containers: those from
+	 * an earlier call are still running. `replaceN8N` sets this when it swaps the main.
 	 */
 	reuseEngine?: boolean;
 	baseUrl?: string;
@@ -128,6 +130,8 @@ export interface N8NInstancesOptions {
 	n8nContainer?: StackConfig['n8nContainer'];
 	/** Readiness timeout override; an old release migrating a fresh DB can exceed the default. */
 	startupTimeoutMs?: number;
+	/** Abort HTTP readiness polling immediately if the container exits during startup. Off by default. */
+	abortOnContainerExit?: boolean;
 }
 
 export interface N8NInstancesResult {
@@ -229,6 +233,7 @@ interface InstanceConfig {
 	instanceNumber: number;
 	networkAlias?: string;
 	hostPort?: number;
+	command?: string[];
 }
 
 interface SharedConfig {
@@ -247,6 +252,7 @@ interface SharedConfig {
 	user?: string;
 	n8nContainer?: StackConfig['n8nContainer'];
 	startupTimeoutMs?: number;
+	abortOnContainerExit?: boolean;
 }
 
 interface ContainerStartResult {
@@ -265,6 +271,16 @@ const SERVICE_LABEL: Record<InstanceRole, string> = {
 class N8NContainer extends GenericContainer {
 	withReadOnlyRootfs(readOnly: boolean): this {
 		this.hostConfig.ReadonlyRootfs = readOnly;
+		return this;
+	}
+
+	withMemoryBytes(memoryBytes: number): this {
+		this.hostConfig.Memory = memoryBytes;
+		return this;
+	}
+
+	withMemorySwapBytes(memorySwapBytes: number): this {
+		this.hostConfig.MemorySwap = memorySwapBytes;
 		return this;
 	}
 
@@ -294,6 +310,70 @@ function resolveRunAlias(path: string): string {
 	return path.replace(/^\/var\/run(?=\/|$)/, '/run');
 }
 
+function resolveContainerCommand(role: InstanceRole, command?: string[]): string[] | undefined {
+	const roleSubcommand = role === 'main' ? undefined : role;
+	if (command === undefined) {
+		return roleSubcommand ? [roleSubcommand] : undefined;
+	}
+	return roleSubcommand ? [...command, roleSubcommand] : [...command];
+}
+
+export interface ResolvedContainerMemoryLimits {
+	memoryBytes?: number;
+	memorySwapBytes?: number;
+}
+
+export function resolveContainerMemoryLimits(
+	containerName: string,
+	options: {
+		memoryBytes?: number;
+		memorySwapBytes?: number;
+		resourceQuotaMemoryGb?: number;
+	},
+): ResolvedContainerMemoryLimits {
+	const { memoryBytes, memorySwapBytes, resourceQuotaMemoryGb } = options;
+
+	if (memoryBytes !== undefined && (!Number.isSafeInteger(memoryBytes) || memoryBytes <= 0)) {
+		throw new Error(
+			`Container "${containerName}" requires n8nContainer.memoryBytes to be a positive integer, got ${memoryBytes}.`,
+		);
+	}
+
+	if (
+		memorySwapBytes !== undefined &&
+		memorySwapBytes !== -1 &&
+		(!Number.isSafeInteger(memorySwapBytes) || memorySwapBytes <= 0)
+	) {
+		throw new Error(
+			`Container "${containerName}" requires n8nContainer.memorySwapBytes to be a positive integer or -1, got ${memorySwapBytes}.`,
+		);
+	}
+
+	const effectiveMemoryBytes =
+		memoryBytes ??
+		(resourceQuotaMemoryGb !== undefined
+			? Math.ceil(resourceQuotaMemoryGb * 1024 ** 3)
+			: undefined);
+
+	if (memorySwapBytes !== undefined) {
+		if (effectiveMemoryBytes === undefined) {
+			throw new Error(
+				`Container "${containerName}" cannot set n8nContainer.memorySwapBytes without n8nContainer.memoryBytes or resourceQuota.memory.`,
+			);
+		}
+		if (memorySwapBytes !== -1 && memorySwapBytes < effectiveMemoryBytes) {
+			throw new Error(
+				`Container "${containerName}" requires n8nContainer.memorySwapBytes (${memorySwapBytes}) to be >= memory limit (${effectiveMemoryBytes}) or -1.`,
+			);
+		}
+	}
+
+	return {
+		memoryBytes,
+		memorySwapBytes,
+	};
+}
+
 async function createContainer(
 	instance: InstanceConfig,
 	shared: SharedConfig,
@@ -314,9 +394,28 @@ async function createContainer(
 		userHomeHostDir,
 		binaryDataHostDir,
 		user,
-		n8nContainer: { readOnlyRootfs, tmpfs, platform } = {},
+		n8nContainer: {
+			readOnlyRootfs,
+			tmpfs,
+			platform,
+			entrypoint,
+			command,
+			memoryBytes,
+			memorySwapBytes,
+		} = {},
 		startupTimeoutMs,
+		abortOnContainerExit,
 	} = shared;
+	if (entrypoint !== undefined && entrypoint.length === 0) {
+		throw new Error(
+			`Container "${name}" requires at least one element in n8nContainer.entrypoint.`,
+		);
+	}
+	const memoryLimits = resolveContainerMemoryLimits(name, {
+		memoryBytes,
+		memorySwapBytes,
+		resourceQuotaMemoryGb: resourceQuota?.memory,
+	});
 	const filesToCopy = [...stackFiles, ...filesToMount];
 	if (filesToCopy.length > 0) {
 		if (readOnlyRootfs) {
@@ -355,6 +454,7 @@ async function createContainer(
 				startupDeadline.remainingMs,
 			),
 			readTimeoutMs: N8N_READ_TIMEOUT_MS,
+			abortOnContainerExit,
 		},
 	);
 
@@ -382,6 +482,9 @@ async function createContainer(
 	}
 	if (platform) {
 		container = container.withPlatform(platform);
+	}
+	if (entrypoint) {
+		container = container.withEntrypoint([...entrypoint]);
 	}
 
 	// withBindMounts REPLACES the mount list, so all mounts go in one call.
@@ -425,14 +528,16 @@ async function createContainer(
 	// Reuse stays off for a container with a host dir mounted: the process must
 	// exit to flush coverage, cycle data belongs to the cycle, and a reused
 	// container would keep the binary data dir of an earlier stack.
-	// Testcontainers does not hash stack file contents or filesystem settings in HostConfig.
+	// Testcontainers does not hash stack file contents or HostConfig settings.
 	if (
 		!coverageHostDir &&
 		!userHomeHostDir &&
 		!binaryDataHostDir &&
 		stackFiles.length === 0 &&
 		!readOnlyRootfs &&
-		!tmpfs
+		!tmpfs &&
+		memoryLimits.memoryBytes === undefined &&
+		memoryLimits.memorySwapBytes === undefined
 	) {
 		container = container.withReuse();
 	}
@@ -443,6 +548,12 @@ async function createContainer(
 
 	if (resourceQuota) {
 		container = container.withResourcesQuota(resourceQuota);
+	}
+	if (memoryLimits.memoryBytes !== undefined) {
+		container = container.withMemoryBytes(memoryLimits.memoryBytes);
+	}
+	if (memoryLimits.memorySwapBytes !== undefined) {
+		container = container.withMemorySwapBytes(memoryLimits.memorySwapBytes);
 	}
 
 	if (networkAlias) {
@@ -458,12 +569,9 @@ async function createContainer(
 
 	container = container.withExposedPorts(...ports).withWaitStrategy(waitStrategy);
 
-	if (role === 'worker') {
-		container = container.withCommand(['worker']);
-	} else if (role === 'webhook') {
-		container = container.withCommand(['webhook']);
-	} else if (role === 'engine') {
-		container = container.withCommand(['engine']);
+	const containerCommand = instance.command ?? resolveContainerCommand(role, command);
+	if (containerCommand !== undefined) {
+		container = container.withCommand(containerCommand);
 	}
 
 	try {
@@ -509,7 +617,9 @@ export async function createN8NInstances(
 		user,
 		n8nContainer,
 		startupTimeoutMs,
+		abortOnContainerExit,
 		engine,
+		splitEngineRoles = false,
 		engineTlsFiles,
 		reuseEngine = false,
 	} = options;
@@ -540,6 +650,7 @@ export async function createN8NInstances(
 		user,
 		n8nContainer,
 		startupTimeoutMs,
+		abortOnContainerExit,
 	};
 
 	const workerShared: SharedConfig = {
@@ -557,6 +668,7 @@ export async function createN8NInstances(
 		user,
 		n8nContainer,
 		startupTimeoutMs,
+		abortOnContainerExit,
 	};
 
 	const webhookShared: SharedConfig = {
@@ -573,6 +685,7 @@ export async function createN8NInstances(
 		user,
 		n8nContainer,
 		startupTimeoutMs,
+		abortOnContainerExit,
 	};
 
 	const engineShared: SharedConfig = {
@@ -588,6 +701,7 @@ export async function createN8NInstances(
 		binaryDataHostDir,
 		user,
 		startupTimeoutMs,
+		abortOnContainerExit,
 	};
 
 	const sharedByRole: Record<InstanceRole, SharedConfig> = {
@@ -628,14 +742,15 @@ export async function createN8NInstances(
 			}),
 		),
 		...(engine === 'container' && !reuseEngine
-			? [
-					{
-						name: engineHostname(projectName),
-						role: 'engine' as const,
-						instanceNumber: 1,
-						networkAlias: engineHostname(projectName),
-					},
-				]
+			? engineContainers(projectName, splitEngineRoles).map(
+					({ name, command }, i): InstanceConfig => ({
+						name,
+						role: 'engine',
+						instanceNumber: i + 1,
+						networkAlias: name,
+						command,
+					}),
+				)
 			: []),
 	];
 

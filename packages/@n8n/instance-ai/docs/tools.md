@@ -340,9 +340,7 @@ of guessable by comparing per-scope counts.
 `folder` (`{ id, name, path }`) is the workflow's folder with its root-relative
 path (`Clients/Acme`). Folder names cannot contain `/`, so `path` is
 unambiguous. Absent for root-level workflows, and absent on every row
-while folder exploration is off for the run (PostHog flag
-`110_instance_ai_folder_exploration`, force-on via
-`N8N_INSTANCE_AI_FOLDER_EXPLORATION_ENABLED`).
+while folder exploration is off for the run.
 
 `folderResolution` (`{ requested, reason, candidates }`) is present only when a
 requested folder did not resolve. `workflows` is then empty on purpose, and
@@ -874,10 +872,7 @@ Cancel a running execution.
 
 ## Credential tools
 
-Both builders use these five tools. The instance PostHog flag
-`120_credential_descriptions` controls description fields and selection
-guidance. Only boolean `true` enables them. When the flag is false or missing,
-`list_credentials` omits `description`, including managed entries.
+Both builders use these five tools.
 
 > **Security note**: The agent never handles raw credential secrets. Credential
 > creation and secret configuration is done through the n8n frontend UI (via
@@ -915,7 +910,7 @@ Pass `credentialId` and `description`.
 The description is a required string. It is trimmed and limited to 512 characters. Pass a blank string to clear it.
 Returns `{ success: true }`.
 
-The tool is available when credential descriptions are enabled. The user must have
+The user must have
 `credential:update` permission, and the credential must belong to the conversation's project.
 Managed credentials allow description updates. Description updates remain available on protected instances.
 The operation keeps credential secrets, names, and types unchanged.
@@ -1335,11 +1330,16 @@ adds one of two versions:
 | `delimiter` | string | no | — | One-character CSV delimiter override |
 | `startRow` | number | no | 0 | Pagination offset for tabular data |
 | `maxRows` | number | no | 20 | Tabular rows to return, from 1 to 100 |
+| `startChar` | number | no | 0 | Character offset for text-like or non-tabular JSON content |
+| `maxChars` | number | no | 40000 | Characters to return for text-like or non-tabular JSON content, from 1 to 40000 |
 
-Tabular results contain normalized column metadata, rows, row counts,
-pagination, truncation state, and warnings. Text-like results contain extracted
-content and can include a title or page count. All results identify the source
-attachment and can contain an error.
+Tabular results (CSV, TSV, XLSX, and flat JSON arrays of flat objects) contain
+normalized column metadata, rows, row counts, pagination (`nextStartRow`),
+truncation state, and warnings. Non-tabular JSON (objects, nested structures,
+primitive arrays, or arrays outside tabular limits) and text-like formats
+contain extracted `content`, `totalChars`, truncation state, `nextStartChar`
+when more characters remain, and can include a title or page count. All results
+identify the source attachment and can contain an error.
 
 ## `import-files`
 
@@ -1544,8 +1544,11 @@ the `apps` tool group, which the skill lists in `recommended_tool_groups`.
 | `commit_app` | `app:update` | Save the folder as one version and wait for its build |
 | `discard_app_changes` | `app:read` | Replace the folder with the current draft. Keeps `node_modules` |
 
-Only `create_app` suspends. A namespace that is taken shows the blueprint again
-with a field error, instead of an error result.
+Only `create_app` suspends. The plan card shows the app title only. When the
+namespace is too long for the instance, n8n cuts it. When the namespace is taken, n8n
+uses the next free numbered namespace (`todos-2`, `todos-3` and so on), within
+the namespace length limit of the instance. When all of them are taken, the tool
+returns an error result.
 
 The model edits the folder with the workspace tools and runs `npm ci` and
 `npm run build` there before it commits. The source moves in and out of the

@@ -6,9 +6,10 @@ import type {
 	ResumeOptions,
 	RunOptions,
 	SideCallUsageReport,
+	ThreadTitleUpdate,
 	StreamChunk,
 } from '@n8n/agents';
-import type { AgentBackgroundJobSignal } from '@n8n/api-types';
+import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
@@ -39,6 +40,7 @@ import {
 } from './agent-execution.service';
 import { ExecutionRecorder } from './execution-recorder';
 import type { ToolRegistry } from './tool-registry';
+import { withChatScope } from '../mcp-guard/chat-scope';
 import { streamAgentChunks } from './utils/agent-stream';
 import { MAX_ITERATIONS_STOPPED_MESSAGE } from './utils/fatal-session-outcome';
 import { createAttributionTracker } from './utils/mcp-attribution';
@@ -105,6 +107,8 @@ interface ExecuteTurnConfig {
 	formatError?: (error: unknown) => Promise<FormattedTurnError | undefined>;
 	/** Called once with the recorder of the turn, so that a host can record its own events. */
 	onRecorderCreated?: (recorder: ExecutionRecorder) => void;
+	/** Reads the test-run route of a settled tool call so the timeline persists it. */
+	getToolSimulation?: (toolCallId: string) => ToolCallSimulation | undefined;
 }
 
 interface TurnExecutionState {
@@ -276,21 +280,31 @@ export class AgentTurnExecutionService {
 		if (turn.type === 'start') {
 			state.executionStarted = true;
 			config.onRuntimeStarted?.();
-			const started = await config.agentInstance.stream(turn.input, turn.options);
+			// The guard of test runs gives each chat its own simulated tenant, see mcp-guard/chat-scope.ts.
+			const started = await withChatScope(
+				config.context.threadId,
+				async () => await config.agentInstance.stream(turn.input, turn.options),
+				config.context.agentId,
+			);
 			state.runId = started.runId;
 			return started.stream;
 		}
 
 		const { options, resumeData } = turn;
-		const resumed = await config.agentInstance.resume('stream', resumeData, {
-			...options,
-			onResumeClaimed: async () => {
-				state.executionStarted = true;
-				config.onRuntimeStarted?.();
-				recorder.recordHitlResponse(options.toolCallId, resumeData);
-				await options.onResumeClaimed?.();
-			},
-		});
+		const resumed = await withChatScope(
+			config.context.threadId,
+			async () =>
+				await config.agentInstance.resume('stream', resumeData, {
+					...options,
+					onResumeClaimed: async () => {
+						state.executionStarted = true;
+						config.onRuntimeStarted?.();
+						recorder.recordHitlResponse(options.toolCallId, resumeData);
+						await options.onResumeClaimed?.();
+					},
+				}),
+			config.context.agentId,
+		);
 		state.runId = resumed.runId;
 		return resumed.stream;
 	}
@@ -335,6 +349,9 @@ export class AgentTurnExecutionService {
 			if (chunk.type === 'error') {
 				const formatted = await config.formatError?.(chunk.error);
 				recorder.record({ ...chunk, error: formatted?.message ?? chunk.error });
+			} else if (chunk.type === 'tool-result') {
+				const simulation = config.getToolSimulation?.(chunk.toolCallId);
+				recorder.record(simulation ? { ...chunk, simulation } : chunk);
 			} else {
 				recorder.record(chunk);
 			}
@@ -789,6 +806,17 @@ export class AgentTurnExecutionService {
 		turn.options.onSideCallUsage = async (report: SideCallUsageReport) => {
 			void this.agentExecutionService.recordSideCallUsage(executionId, threadId, report);
 			await callerOnSideCallUsage?.(report);
+		};
+		// The SDK stores a generated title beside the turn. Copy it to the thread
+		// list as soon as it exists, so open lists do not wait for the turn to end.
+		const callerOnThreadTitle = turn.options.onThreadTitle;
+		turn.options.onThreadTitle = async (update: ThreadTitleUpdate) => {
+			await this.agentExecutionService.applyGeneratedTitle(
+				config.context,
+				update.title,
+				update.emoji ?? null,
+			);
+			await callerOnThreadTitle?.(update);
 		};
 		return await this.startTurn(turn, config, recorder, state);
 	}
