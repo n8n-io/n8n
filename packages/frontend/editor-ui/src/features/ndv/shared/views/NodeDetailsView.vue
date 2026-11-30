@@ -708,9 +708,7 @@ watch(maxInputRun, () => {
 watch(
 	inputNodeName,
 	(nodeName) => {
-		setTimeout(() => {
-			ndvStore.value.setInputNodeName(nodeName);
-		}, 0);
+		ndvStore.value.setInputNodeName(nodeName);
 	},
 	{ immediate: true },
 );
@@ -718,9 +716,7 @@ watch(
 watch(
 	inputRun,
 	(run) => {
-		setTimeout(() => {
-			ndvStore.value.setInputRunIndex(run);
-		}, 0);
+		ndvStore.value.setInputRunIndex(run);
 	},
 	{ immediate: true },
 );
