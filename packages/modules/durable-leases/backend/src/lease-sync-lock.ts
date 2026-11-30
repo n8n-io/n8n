@@ -16,17 +16,39 @@ export class LeaseSyncLock {
 	constructor(private readonly deps: LeaseSyncLockDeps) {}
 
 	/** Retries with jitter for up to the lock length, then throws; returns the round id. */
-	async take(): Promise<string> {
+	async take(signal?: AbortSignal): Promise<string> {
 		const { kind, lockSeconds, kinds, clock } = this.deps;
 		const roundId = randomUUID();
 		const deadline = clock.monotonicMs() + lockSeconds * 1000;
 		while (true) {
+			this.throwIfAborted(signal);
 			if (await kinds.takeSyncLock(kind, roundId, lockSeconds, {})) return roundId;
 			if (clock.monotonicMs() >= deadline) {
 				throw new OperationalError(`Lease sync lock of kind "${kind}" is busy`);
 			}
-			await new Promise((resolve) => setTimeout(resolve, 100 + Math.random() * 200));
+			await this.sleep(100 + Math.random() * 200, signal);
 		}
+	}
+
+	private throwIfAborted(signal: AbortSignal | undefined) {
+		if (signal?.aborted) {
+			throw new OperationalError(
+				`Lease sync lock of kind "${this.deps.kind}" was not taken: the sync stopped`,
+			);
+		}
+	}
+
+	private async sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+		await new Promise<void>((resolve) => {
+			const done = () => {
+				clearTimeout(timer);
+				signal?.removeEventListener('abort', done);
+				resolve();
+			};
+			const timer = setTimeout(done, ms);
+			signal?.addEventListener('abort', done, { once: true });
+		});
+		this.throwIfAborted(signal);
 	}
 
 	async release(roundId: string): Promise<void> {
