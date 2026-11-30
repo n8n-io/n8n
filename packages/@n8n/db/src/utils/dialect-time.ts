@@ -18,7 +18,7 @@ export function dbNowLiteral(isPostgres: boolean): string {
  * @returns DB-clock time of the current statement, per dialect.
  */
 export function dbStatementNowLiteral(isPostgres: boolean): string {
-	return isPostgres ? 'statement_timestamp()::timestamptz(3)' : dbNowLiteral(false);
+	return isPostgres ? 'clock_timestamp()::timestamptz(3)' : dbNowLiteral(false);
 }
 
 /**
