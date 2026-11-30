@@ -1,0 +1,31 @@
+{
+	"description": "CONTEXT-450 regression guard for non-fromAi arrow functions. The prompt asks for a per-item email transform and filter that tempts models to write .map((x) => ...) or .filter((x) => ...) in Workflow SDK code. Guards the updated ArrowFunctionExpression parser guidance: this case intentionally checks workflow validation/build calls in the transcript to verify that arrow-function parse failures stay minimal and that recovery declares static nodes instead of misapplying fromAi(). NOT YET CALIBRATED against a real build.",
+	"conversation": [
+		{
+			"role": "user",
+			"text": "Build a webhook workflow that receives a JSON payload with a contacts array (each item has name and email), maps each item's email to lowercase, keeps only the gmail ones (@gmail.com), and returns the filtered list in the webhook response."
+		}
+	],
+	"complexity": "simple",
+	"tags": ["build", "webhook", "array-transform", "sdk-language", "arrow-function"],
+	"triggerType": "webhook",
+	"datasets": ["mcp", "full"],
+	"processExpectations": [
+		"The workflow builds with at most one arrow-function syntax error (zero preferred) and does not loop through repeated parse retries before producing a valid workflow.",
+		"If any workflow validation or build call fails with an arrow-function syntax error, the next attempt removes the arrow function and declares n8n nodes explicitly rather than retrying with another arrow function, a function expression, or fromAi()."
+	],
+	"outcomeExpectations": [
+		"A Webhook trigger receives the incoming JSON payload containing the contacts array.",
+		"Each contact's email is converted to lowercase and only @gmail.com addresses are kept using n8n workflow nodes (such as Split Out, Set, Filter, Code, or expressions).",
+		"Non-Gmail contacts are excluded from the filtered list returned in the webhook response.",
+		"No node parameter uses $fromAI(), because this workflow has no AI agent or tool nodes."
+	],
+	"executionScenarios": [
+		{
+			"name": "lowercases-and-filters-gmail",
+			"description": "Webhook receives mixed-case Gmail and non-Gmail contacts; only lowercased Gmail entries are returned.",
+			"dataSetup": "The Webhook trigger receives a POST request with JSON body { \"contacts\": [{ \"name\": \"Ada\", \"email\": \"Ada.Lovelace@GMAIL.COM\" }, { \"name\": \"Grace\", \"email\": \"grace@example.com\" }, { \"name\": \"Alan\", \"email\": \"ALAN@Gmail.com\" }] }.",
+			"successCriteria": "The run completes without errors. The returned list contains only the Gmail contacts with lowercased email addresses (ada.lovelace@gmail.com and alan@gmail.com) and excludes grace@example.com."
+		}
+	]
+}
