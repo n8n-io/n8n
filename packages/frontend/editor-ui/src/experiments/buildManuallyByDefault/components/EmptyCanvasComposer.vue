@@ -334,11 +334,16 @@ async function onConnectOptionClick(client: EmptyCanvasConnectOption) {
 
 // Timings and curves come from the design prototype. No duration token matches them.
 $ease-grow: cubic-bezier(0.2, 0.8, 0.2, 1);
-// No size token fits the 400px width or the 280px minimum width from the design.
+// No size token fits the 400px width from the design, or the 300px minimum width,
+// which is the narrowest width where the whole placeholder fits.
 $form-width: 400px;
-$form-min-width: 280px;
+$form-min-width: 300px;
 // Space for the canvas zoom controls at the bottom left: up to five buttons, their margin and a gap.
 $controls-reserve: 240px;
+// Below this canvas width, the "or connect" row (about 332px wide, right-aligned) would
+// cover the zoom controls, so it hides. MCP stays in Settings. About 332px + the
+// controls reserve + the right margin.
+$connect-row-min-canvas: 600px;
 // The form's paddings and the gap before the medium send button.
 $form-padding-block: var(--spacing--2xs);
 $form-padding-right: var(--spacing--2xs);
@@ -489,6 +494,10 @@ $send-reserve: calc(
 		opacity var(--duration--snappy) ease-out 80ms,
 		max-height 240ms $ease-grow,
 		margin-top 240ms $ease-grow;
+
+	@container (max-width: #{$connect-row-min-canvas - 1}) {
+		display: none;
+	}
 }
 
 // Collapses the row and cancels the column gap, so the composer grows into the space.
