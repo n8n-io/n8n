@@ -388,6 +388,13 @@ describe('CustomModelEndpoint', () => {
 		expect(transportOptions(1).contextHeaders).toMatchObject({ 'x-n8n-workflow-id': 'wf-1' });
 	});
 
+	it('refuses to stream on the Responses route too', async () => {
+		await expect(run({ ...RESPONSES, extraBody: '{"stream":true}' })).rejects.toThrow(
+			'This node cannot stream the answer',
+		);
+		expect(responsesPost).not.toHaveBeenCalled();
+	});
+
 	it('refuses to stream, naming the option to remove', async () => {
 		const failure = await run({ extraBody: '{"stream":true}' }).catch(
 			(error: NodeOperationError) => error,
@@ -886,6 +893,30 @@ describe('CustomModelEndpoint', () => {
 			expect(sentBody().stop).toEqual(['END', 'STOP']);
 		},
 	);
+
+	it('sends each item its own message, model and extra body', async () => {
+		const ctx = contextWith({}, 2);
+		const forItem = vi.mocked(ctx.getNodeParameter).getMockImplementation() as (
+			name: string,
+			itemIndex: number,
+			fallback: unknown,
+		) => unknown;
+		ctx.getNodeParameter = vi
+			.fn()
+			.mockImplementation((name: string, i: number, fallback: unknown) => {
+				if (name === 'messages.message') return [{ role: 'user', content: `ask ${i}` }];
+				if (name === 'model') return `model-${i}`;
+				if (name === 'extraBody') return JSON.stringify({ tag: `item-${i}` });
+				return forItem(name, i, fallback);
+			});
+
+		await new CustomModelEndpoint().execute.call(ctx);
+
+		const sent = create.mock.calls.map((call) => call[0]);
+		expect(sent.map((body) => body.messages[0].content)).toEqual(['ask 0', 'ask 1']);
+		expect(sent.map((body) => body.model)).toEqual(['model-0', 'model-1']);
+		expect(sent.map((body) => body.tag)).toEqual(['item-0', 'item-1']);
+	});
 
 	// Chat Completions sends no status, so naming one would send the user looking for it
 	it.each([
