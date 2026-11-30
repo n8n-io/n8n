@@ -77,7 +77,7 @@ describe('InstanceAiCheckpointRepository', () => {
 			expiredAt: null,
 		};
 		const created = makeCheckpoint(values);
-		manager.create.mockReturnValueOnce(created);
+		manager.create.mockReturnValueOnce(created as never);
 
 		await repository.createCheckpoint(values, {});
 
