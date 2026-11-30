@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { AgentStepRoundState, ExecutionSecurityContext, LifecycleEvent } from '@n8n/engine';
 
+import { PublicExecutionPushHooksService } from '@/hooks-api/v2/public-execution-push-hooks.service';
 import type { Push } from '@/push';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
 import { EngineLifecycleEventPushRelay } from '../../lifecycle-events/engine-lifecycle-event-push-relay';
@@ -168,7 +169,8 @@ describe('EngineLifecycleEventPushRelay agent SSE forwarding & EngineV2PushRegis
 		logger.scoped.mockReturnValue(logger);
 		const push = mock<Push>();
 		const registry = new EngineV2PushRegistry();
-		const relay = new EngineLifecycleEventPushRelay(registry, push, logger);
+		const pushHooks = new PublicExecutionPushHooksService(logger);
+		const relay = new EngineLifecycleEventPushRelay(registry, push, logger, pushHooks);
 
 		const received: Array<{ frame: AgentSseFrame; wire: string }> = [];
 		relay.subscribeAgentStream('exec-sse-1', (frame, wire) => {
