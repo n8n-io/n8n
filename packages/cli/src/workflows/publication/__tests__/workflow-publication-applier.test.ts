@@ -217,6 +217,50 @@ describe('WorkflowPublicationApplier', () => {
 			);
 		});
 
+		test('passes the settings of the new and old versions to the policy', async () => {
+			const newSettings = { engineType: 'v2' as const };
+			const oldSettings = { engineType: 'v1' as const };
+			const versionWithSettings = { ...newVersion, settings: newSettings } as WorkflowHistory;
+			const oldWithSettings = { ...oldVersion, settings: oldSettings } as WorkflowHistory;
+			workflowHistoryRepository.findOneBy.mockResolvedValue(versionWithSettings);
+			workflowPublishedVersionRepository.findOne.mockResolvedValue(
+				makePublishedVersion(oldWithSettings),
+			);
+			const newNodes = [triggerNode('a')];
+			const oldNodes = [triggerNode('b')];
+			workflowTriggerActivator.getEnabledTriggerNodes.mockImplementation((version) =>
+				version === null || version === oldWithSettings ? oldNodes : newNodes,
+			);
+
+			await applier.apply(makeRecord(), abort);
+
+			expect(leasedTriggerPolicy.partition).toHaveBeenCalledWith(newNodes, newSettings);
+			expect(leasedTriggerPolicy.partition).toHaveBeenCalledWith(oldNodes, oldSettings);
+		});
+
+		test('activates a listed node on the leader when the version is Engine v2', async () => {
+			leasedTriggerPolicy.partition.mockImplementation((nodes, settings) => ({
+				leased: settings?.engineType === 'v2' ? [] : nodes,
+				leaderOwned: settings?.engineType === 'v2' ? nodes : [],
+			}));
+			const v2Version = { ...newVersion, settings: { engineType: 'v2' } } as WorkflowHistory;
+			workflowHistoryRepository.findOneBy.mockResolvedValue(v2Version);
+			workflowTriggerActivator.getEnabledTriggerNodes.mockImplementation((version) =>
+				version === null || version === oldVersion ? [] : [triggerNode('L')],
+			);
+
+			await applier.apply(makeRecord(), abort);
+
+			expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'wf-1' }),
+				v2Version,
+				new Set(['L']),
+				'update',
+				abort,
+				new Set(),
+			);
+		});
+
 		test('does not activate a leased node on the leader', async () => {
 			leaseNodes('L');
 			setTriggerSets([], [triggerNode('L'), triggerNode('A')]);

@@ -14,7 +14,7 @@ import {
 import { Service } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import type { INode, WorkflowActivateMode } from 'n8n-workflow';
+import type { INode, IWorkflowSettings, WorkflowActivateMode } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
@@ -57,7 +57,11 @@ import { WorkflowPublishedDataService } from '@n8n/backend-services';
 type UnresolvableNode = { node: INode; error: Error };
 
 /** A version split into the part a `Workflow` can be built from and the nodes it cannot include. */
-type PartitionedVersion = { runnable: WorkflowTriggerVersion; unresolvable: UnresolvableNode[] };
+type PartitionedVersion = {
+	runnable: WorkflowTriggerVersion;
+	unresolvable: UnresolvableNode[];
+	settings: IWorkflowSettings | undefined;
+};
 
 /**
  * The activation mode reported to trigger nodes for each enqueue reason, so
@@ -217,9 +221,9 @@ export class WorkflowPublicationApplier {
 		const triggerKinds = this.workflowTriggerActivator.getTriggerKinds(desiredTriggerNodes);
 
 		const { leased: leasedDesired, leaderOwned: desiredLeaderNodes } =
-			this.leasedTriggerPolicy.partition(desiredTriggerNodes);
+			this.leasedTriggerPolicy.partition(desiredTriggerNodes, newVersion.settings);
 		const { leased: leasedOld, leaderOwned: oldLeaderCandidates } =
-			this.leasedTriggerPolicy.partition(oldTriggerCandidates);
+			this.leasedTriggerPolicy.partition(oldTriggerCandidates, old?.settings);
 		const leasedSetChanged = !hasSameNodeIds(leasedDesired, leasedOld);
 
 		const versionChanged = oldVersion !== null && oldVersion.versionId !== newVersion.versionId;
@@ -345,7 +349,9 @@ export class WorkflowPublicationApplier {
 	 * `runnable` is the version without those nodes, so the activator can still
 	 * build a `Workflow` from it.
 	 */
-	private partitionByResolvability(version: WorkflowTriggerVersion): PartitionedVersion {
+	private partitionByResolvability(
+		version: WorkflowTriggerVersion & { settings?: IWorkflowSettings },
+	): PartitionedVersion {
 		const unresolvable: UnresolvableNode[] = [];
 		const resolvable: INode[] = [];
 		for (const node of version.nodes) {
@@ -359,7 +365,7 @@ export class WorkflowPublicationApplier {
 		// The version itself when everything resolves, so callers see the same object.
 		const runnable =
 			unresolvable.length === 0 ? version : { nodes: resolvable, connections: version.connections };
-		return { runnable, unresolvable };
+		return { runnable, unresolvable, settings: version.settings };
 	}
 
 	/**
@@ -484,7 +490,7 @@ export class WorkflowPublicationApplier {
 		const leasedIds = new Set(
 			this.workflowTriggerActivator
 				.getEnabledTriggerNodes(old.runnable)
-				.filter((node) => this.leasedTriggerPolicy.isLeased(node))
+				.filter((node) => this.leasedTriggerPolicy.isLeased(node, old.settings))
 				.map((node) => node.id),
 		);
 		const leaderNodeIds = new Set([...nodeIds].filter((id) => !leasedIds.has(id)));
