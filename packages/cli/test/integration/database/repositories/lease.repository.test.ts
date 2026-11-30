@@ -594,6 +594,37 @@ describe('LeaseRepository', () => {
 			expect(result).toBe(true);
 			expect(await leases().findOneBy({ leaseKind: kind, key: 'a' })).toBeNull();
 		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'completes while another transaction holds the row for key share',
+			async () => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+				const queryRunner = Container.get(DataSource).createQueryRunner();
+				await queryRunner.connect();
+				await queryRunner.startTransaction();
+				try {
+					await queryRunner.manager
+						.createQueryBuilder(Lease, 'lease')
+						.where('lease.leaseKind = :kind AND lease.key = :key', { kind, key: 'a' })
+						.setLock('for_key_share')
+						.getOne();
+
+					const timeout = new Promise<'timed out'>((resolve) =>
+						setTimeout(() => resolve('timed out'), 2000),
+					);
+					const result = await Promise.race([
+						repository.release(fence('a', ownSessionId, 7), {}),
+						timeout,
+					]);
+
+					expect(result).toBe(true);
+				} finally {
+					await queryRunner.rollbackTransaction();
+					await queryRunner.release();
+				}
+				expect((await findRow('a')).leaseSessionId).toBeNull();
+			},
+		);
 	});
 
 	describe('fetchHeldKeysAndTokens', () => {
