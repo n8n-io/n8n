@@ -30,8 +30,8 @@ describe('TriggerEventKeyPruningTask', () => {
 	});
 
 	describe('run', () => {
-		it('should delete one batch when it returns fewer rows than the batch size', async () => {
-			repository.deleteExpired.mockResolvedValue(3);
+		it('should stop after a batch that deletes nothing', async () => {
+			repository.deleteExpired.mockResolvedValue(0);
 
 			await task.run(signal);
 
@@ -39,23 +39,15 @@ describe('TriggerEventKeyPruningTask', () => {
 			expect(repository.deleteExpired).toHaveBeenCalledWith(BATCH_SIZE, {});
 		});
 
-		it('should call deleteExpired until a batch returns fewer rows than the batch size', async () => {
+		it('should keep going after a short non-zero batch until a batch deletes nothing', async () => {
 			repository.deleteExpired
 				.mockResolvedValueOnce(BATCH_SIZE)
-				.mockResolvedValueOnce(BATCH_SIZE)
-				.mockResolvedValueOnce(120);
+				.mockResolvedValueOnce(BATCH_SIZE - 1)
+				.mockResolvedValueOnce(0);
 
 			await task.run(signal);
 
 			expect(repository.deleteExpired).toHaveBeenCalledTimes(3);
-		});
-
-		it('should do one more call when a batch returns exactly the batch size', async () => {
-			repository.deleteExpired.mockResolvedValueOnce(BATCH_SIZE).mockResolvedValueOnce(0);
-
-			await task.run(signal);
-
-			expect(repository.deleteExpired).toHaveBeenCalledTimes(2);
 		});
 
 		it('should stop looping when the signal is aborted', async () => {
