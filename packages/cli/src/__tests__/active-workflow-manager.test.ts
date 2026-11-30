@@ -2310,6 +2310,32 @@ describe('ActiveWorkflowManager', () => {
 				const [, , nodeIds] = activeWorkflowTriggers.addTriggers.mock.calls[0];
 				expect(nodeIds).toEqual(['trigger-a', 'poll-a']);
 			});
+
+			test('passes the settings of the activated workflow to the policy', async () => {
+				const workflow = makeWorkflowWith([triggerNode]);
+				workflow.settings = { engineType: 'v2' };
+
+				await addTo(workflow);
+
+				expect(leasedTriggerPolicy.partition).toHaveBeenCalledWith([triggerNode], {
+					engineType: 'v2',
+				});
+			});
+
+			test('adds a listed node on an Engine v2 workflow', async () => {
+				leasedTriggerPolicy.partition.mockImplementation((nodes, settings) => ({
+					leased: settings?.engineType === 'v2' ? [] : nodes.filter(isLeasedNode),
+					leaderOwned:
+						settings?.engineType === 'v2' ? nodes : nodes.filter((n) => !isLeasedNode(n)),
+				}));
+				const workflow = makeWorkflowWith([triggerNode, leasedNode]);
+				workflow.settings = { engineType: 'v2' };
+
+				await addTo(workflow);
+
+				const [, , nodeIds] = activeWorkflowTriggers.addTriggers.mock.calls[0];
+				expect(nodeIds).toEqual(['trigger-a', 'trigger-leased']);
+			});
 		});
 	});
 });

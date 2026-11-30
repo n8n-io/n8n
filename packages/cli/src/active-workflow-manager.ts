@@ -1279,10 +1279,10 @@ export class ActiveWorkflowManager {
 			resolveWorkflowData,
 		);
 
-		const { leaderOwned } = this.leasedTriggerPolicy.partition([
-			...workflow.getTriggerNodes(),
-			...workflow.getPollNodes(),
-		]);
+		const { leaderOwned } = this.leasedTriggerPolicy.partition(
+			[...workflow.getTriggerNodes(), ...workflow.getPollNodes()],
+			workflow.settings,
+		);
 		const triggerAndPollNodeIds = leaderOwned.map((node) => node.id);
 		const nodeIdsToAdd = nodeIds
 			? triggerAndPollNodeIds.filter((id) => nodeIds.has(id))
