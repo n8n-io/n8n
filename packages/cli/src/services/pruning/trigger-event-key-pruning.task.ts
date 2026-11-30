@@ -22,7 +22,7 @@ export class TriggerEventKeyPruningTask implements SystemTask {
 		private readonly logger: Logger,
 		private readonly triggerEventKeyRepository: TriggerEventKeyRepository,
 	) {
-		this.logger = this.logger.scoped('trigger-event-key');
+		this.logger = this.logger.scoped('pruning');
 	}
 
 	async run(signal: AbortSignal): Promise<void> {
