@@ -1,7 +1,7 @@
 import { redactSecrets } from '@n8n/ai-utilities';
 import { isRecord } from '@n8n/utils/is-record';
 import { OpenAI } from 'openai';
-import type { ChatCompletion, ChatCompletionCreateParamsNonStreaming } from 'openai/resources';
+import type { ChatCompletionCreateParamsNonStreaming } from 'openai/resources';
 import type {
 	Response as OpenAiResponse,
 	ResponseCreateParamsNonStreaming,
@@ -76,10 +76,7 @@ function limitOrUnset(value: number | undefined): number | undefined {
 const asTokenCount = (value: unknown): number | undefined =>
 	typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
-function reportTokenUsage(
-	ctx: IExecuteFunctions,
-	usage: ChatCompletion['usage'] | OpenAiResponse['usage'],
-): void {
+function reportTokenUsage(ctx: IExecuteFunctions, usage: unknown): void {
 	const counts: Record<string, unknown> = isRecord(usage) ? usage : {};
 	const inputTokens = asTokenCount(counts.prompt_tokens ?? counts.input_tokens);
 	const outputTokens = asTokenCount(counts.completion_tokens ?? counts.output_tokens);
@@ -104,16 +101,34 @@ function failOnStatedFailure(ctx: IExecuteFunctions, itemIndex: number, answer: 
 	);
 }
 
+/** What the node can read: a list of output items, with the content of a message readable too. */
+function isResponse(value: unknown): value is OpenAiResponse {
+	if (!isRecord(value) || !Array.isArray(value.output)) return false;
+
+	return value.output.every(
+		(item) => !isRecord(item) || item.type !== 'message' || Array.isArray(item.content),
+	);
+}
+
+/** The client joins this itself, but only for a body that states `object: "response"`. */
+function joinOutputText(output: OpenAiResponse['output']): string {
+	return output
+		.flatMap((item) => (item.type === 'message' ? item.content : []))
+		.flatMap((part) => (part.type === 'output_text' ? [part.text] : []))
+		.join('');
+}
+
 /**
  * A gateway that serves something other than `/responses` answers 200 with whatever its
- * front end has: an HTML page, an empty body, a bare array. Measured against the SDK,
- * each of those either throws while it joins the answer text or resolves to an object
- * that is not an answer, and `output_text` is the mark it leaves when it recognised one.
+ * front end has: an HTML page, an empty body, a bare array, or a reason of its own. The
+ * client is asked for the body alone, because the reader on `responses.create` joins the
+ * text only for a body that states `object: "response"` and throws on one that states it
+ * with no `output` list. Reading it here means a stated reason survives either shape.
  */
 async function respond(
 	ctx: IExecuteFunctions,
 	itemIndex: number,
-	send: () => Promise<OpenAiResponse>,
+	send: () => Promise<unknown>,
 ): Promise<OpenAiResponse> {
 	const notAnAnswer = () =>
 		new NodeOperationError(ctx.getNode(), 'The gateway did not answer with a response', {
@@ -121,15 +136,22 @@ async function respond(
 			description: 'Check that the Base URL of the credential serves /responses.',
 		});
 
-	let answer: OpenAiResponse;
+	let answer: unknown;
 	try {
 		answer = await send();
 	} catch (error) {
-		if (error instanceof TypeError || error instanceof SyntaxError) throw notAnAnswer();
+		// A body the client could not read means the wrong endpoint. A transport failure
+		// hangs a `cause` on the same error types, and keeps the reason it came with.
+		const unreadable = error instanceof TypeError || error instanceof SyntaxError;
+		if (unreadable && !(isRecord(error) && error.cause !== undefined)) throw notAnAnswer();
 		throw error;
 	}
 
-	if (typeof answer?.output_text !== 'string') throw notAnAnswer();
+	// The gateway billed for the attempt, and the reason it states beats a guess at the shape
+	reportTokenUsage(ctx, isRecord(answer) ? answer.usage : undefined);
+	failOnStatedFailure(ctx, itemIndex, answer);
+
+	if (!isResponse(answer)) throw notAnAnswer();
 
 	return answer;
 }
@@ -176,18 +198,22 @@ function textFor(ctx: IExecuteFunctions, itemIndex: number, name: string, label:
 	if (typeof value !== 'object') return String(value).trim();
 	if (value instanceof Date) return value.toISOString();
 
-	// An object is worth sending only when it renders itself. A Luxon DateTime does, and so
-	// does a list of strings; a plain object and a list of them come out as "[object ...]",
-	// which would reach the gateway as a placeholder and bill for nothing.
-	const text = String(value);
-	if (text.includes('[object ')) {
+	// A value is worth sending only when it renders itself. A Luxon DateTime does, and so do
+	// the strings in a list; a plain object comes out as "[object ...]", which would reach the
+	// gateway as a placeholder and bill for nothing. Each part is read on its own, so a line
+	// of text that mentions the placeholder still goes through.
+	const parts: unknown[] = Array.isArray(value) ? value : [value];
+	const isPlaceholder = (part: unknown) =>
+		typeof part === 'object' && part !== null && String(part).includes('[object ');
+
+	if (parts.some(isPlaceholder)) {
 		throw new NodeOperationError(ctx.getNode(), `The "${label}" field needs text`, {
 			itemIndex,
 			description: 'The value in this field is an object. Send text instead.',
 		});
 	}
 
-	return text.trim();
+	return String(value).trim();
 }
 
 function responsesBodyFor(
@@ -406,7 +432,7 @@ export class CustomModelEndpoint implements INodeType {
 					RESPONSES_FORMAT;
 				const extra = hasExtraBody ? parseExtraBody(this, extraBody, itemIndex) : {};
 
-				// `stream` makes the SDK return a Stream, so there is no body for the node to read
+				// A streamed answer arrives as events, and neither route here reads them
 				if (extra.stream) {
 					throw new NodeOperationError(this.getNode(), 'This node cannot stream the answer', {
 						itemIndex,
@@ -437,24 +463,21 @@ export class CustomModelEndpoint implements INodeType {
 					const response = await respond(
 						this,
 						itemIndex,
-						async () => await client.responses.create(body, { signal }),
+						async () => await client.post('/responses', { body, signal }),
 					);
 
-					reportTokenUsage(this, response.usage);
-					failOnStatedFailure(this, itemIndex, response);
-
-					// The SDK joins the text for us and the calls ride as output items of their own
-					const toolCalls = (response.output ?? []).filter(
+					// The calls ride as output items of their own, beside the message
+					const toolCalls = response.output.filter(
 						(item) => item.type === 'function_call' || item.type === 'custom_tool_call',
 					);
-					const refusal = (response.output ?? [])
-						.flatMap((item) => (item.type === 'message' ? (item.content ?? []) : []))
+					const refusal = response.output
+						.flatMap((item) => (item.type === 'message' ? item.content : []))
 						.flatMap((part) => (part.type === 'refusal' ? [part.refusal] : []))
 						.join('');
 
 					returnData.push({
 						json: {
-							text: response.output_text,
+							text: joinOutputText(response.output),
 							status: response.status ?? null,
 							...(refusal ? { refusal } : {}),
 							...(toolCalls.length ? { toolCalls } : {}),

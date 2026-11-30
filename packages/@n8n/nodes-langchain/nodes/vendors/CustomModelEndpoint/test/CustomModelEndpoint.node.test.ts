@@ -68,12 +68,11 @@ const answer = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 
-/** `output_text` is the SDK's own, set once it has recognised an answer and joined it. */
+/** The body a gateway sends. `output_text` is the client's own and is never on the wire. */
 const responsesAnswer = (overrides: Record<string, unknown> = {}) => ({
 	id: 'resp_1',
 	object: 'response',
 	status: 'completed',
-	output_text: 'hello',
 	output: [{ type: 'message', content: [{ type: 'output_text', text: 'hello' }] }],
 	usage: { input_tokens: 11, output_tokens: 7 },
 	...overrides,
@@ -85,7 +84,7 @@ const RESPONSES = { apiFormat: 'responses', input: 'ask me' };
 const BLANK = ' '.repeat(1);
 
 let create: ReturnType<typeof vi.fn>;
-let responsesCreate: ReturnType<typeof vi.fn>;
+let responsesPost: ReturnType<typeof vi.fn>;
 
 const contextWith = (params: Params = {}, items = 1) => {
 	const ctx = createMockExecuteFunction<IExecuteFunctions>(
@@ -122,7 +121,7 @@ const run = async (params: Params = {}, items = 1): Promise<INodeExecutionData[]
 	return result[0];
 };
 
-const sentResponsesBody = () => responsesCreate.mock.calls[0][0];
+const sentResponsesBody = () => responsesPost.mock.calls[0][1].body;
 const sentBody = () => create.mock.calls[0][0];
 const sentOptions = () => create.mock.calls[0][1];
 const transportOptions = (call: number) =>
@@ -136,12 +135,12 @@ describe('CustomModelEndpoint', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		create = vi.fn().mockResolvedValue(answer());
-		responsesCreate = vi.fn().mockResolvedValue(responsesAnswer());
+		responsesPost = vi.fn().mockResolvedValue(responsesAnswer());
 		// A constructor, not an arrow: the node calls `new OpenAI(...)`
 		MockedOpenAI.mockImplementation(function () {
 			return {
 				chat: { completions: { create } },
-				responses: { create: responsesCreate },
+				post: responsesPost,
 			} as unknown as OpenAI;
 		});
 	});
@@ -452,7 +451,7 @@ describe('CustomModelEndpoint', () => {
 
 		it('refuses to call the gateway with no input', async () => {
 			await expect(run({ ...RESPONSES, input: '   ' })).rejects.toThrow('no input to send');
-			expect(responsesCreate).not.toHaveBeenCalled();
+			expect(responsesPost).not.toHaveBeenCalled();
 		});
 
 		it('maps every Responses option to its own field', async () => {
@@ -521,7 +520,7 @@ describe('CustomModelEndpoint', () => {
 
 			await new CustomModelEndpoint().execute.call(ctx);
 
-			expect(responsesCreate.mock.calls[0][1].signal).toBe(signal);
+			expect(responsesPost.mock.calls[0][1].signal).toBe(signal);
 		});
 
 		it('treats a blank Metadata field as unset, as Extra Body does', async () => {
@@ -530,7 +529,7 @@ describe('CustomModelEndpoint', () => {
 			expect(sentResponsesBody()).not.toHaveProperty('metadata');
 		});
 
-		it('returns the text the SDK joined, the status and the raw response', async () => {
+		it('returns the text it joined, the status and the raw response', async () => {
 			const [item] = await run(RESPONSES);
 
 			expect(item.json).toMatchObject({ text: 'hello', status: 'completed' });
@@ -541,7 +540,7 @@ describe('CustomModelEndpoint', () => {
 		it('returns the calls the model made, which ride beside the message', async () => {
 			const custom = { type: 'custom_tool_call', call_id: 'c1', name: 'exec', input: 'ls' };
 			const fn = { type: 'function_call', call_id: 'c2', name: 'lookup', arguments: '{}' };
-			responsesCreate.mockResolvedValue(responsesAnswer({ output: [custom, fn] }));
+			responsesPost.mockResolvedValue(responsesAnswer({ output: [custom, fn] }));
 
 			const [item] = await run(RESPONSES);
 
@@ -549,9 +548,8 @@ describe('CustomModelEndpoint', () => {
 		});
 
 		it('carries a refusal beside the text rather than as an empty answer', async () => {
-			responsesCreate.mockResolvedValue(
+			responsesPost.mockResolvedValue(
 				responsesAnswer({
-					output_text: '',
 					output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'I cannot help' }] }],
 				}),
 			);
@@ -573,15 +571,18 @@ describe('CustomModelEndpoint', () => {
 			['an empty reason', { code: 'server_error', message: '' }, 'did not finish the answer'],
 			['no error object, only the status', undefined, 'did not finish the answer'],
 		])('fails the item on a stated failure given as %s', async (_case, error, expected) => {
-			responsesCreate.mockResolvedValue(responsesAnswer({ status: 'failed', error }));
+			responsesPost.mockResolvedValue(responsesAnswer({ status: 'failed', error }));
 
 			await expect(run(RESPONSES)).rejects.toThrow(expected);
 		});
 
 		// Truncation still returns the text the model did write
 		it('passes an incomplete answer on with the text it carries', async () => {
-			responsesCreate.mockResolvedValue(
-				responsesAnswer({ status: 'incomplete', output_text: 'half' }),
+			responsesPost.mockResolvedValue(
+				responsesAnswer({
+					status: 'incomplete',
+					output: [{ type: 'message', content: [{ type: 'output_text', text: 'half' }] }],
+				}),
 			);
 
 			const [item] = await run(RESPONSES);
@@ -591,7 +592,7 @@ describe('CustomModelEndpoint', () => {
 
 		it('keeps a credential the gateway echoed out of the failure it reports', async () => {
 			const key = 'sk-proj-A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6';
-			responsesCreate.mockResolvedValue(
+			responsesPost.mockResolvedValue(
 				responsesAnswer({
 					status: `failed: ${key}`,
 					error: { message: `Incorrect API key provided: ${key}` },
@@ -624,6 +625,33 @@ describe('CustomModelEndpoint', () => {
 			expect(sentResponsesBody().input).toBe('one,two');
 		});
 
+		// The placeholder is read on each element, not on the joined line
+		it('joins the text parts alone, not every part that carries text', async () => {
+			responsesPost.mockResolvedValue(
+				responsesAnswer({
+					output: [
+						{
+							type: 'message',
+							content: [
+								{ type: 'reasoning_text', text: 'thinking' },
+								{ type: 'output_text', text: 'hello' },
+							],
+						},
+					],
+				}),
+			);
+
+			const [item] = await run(RESPONSES);
+
+			expect(item.json.text).toBe('hello');
+		});
+
+		it('sends a list of lines where one mentions [object Object]', async () => {
+			await run({ ...RESPONSES, input: ['error: [object Object] here', 'retry'] });
+
+			expect(sentResponsesBody().input).toBe('error: [object Object] here,retry');
+		});
+
 		it('sends prompt text that mentions [object Object]', async () => {
 			await run({ ...RESPONSES, input: 'my console prints [object Object]' });
 
@@ -636,7 +664,7 @@ describe('CustomModelEndpoint', () => {
 		await run({ messages: { message: [{ role: 'user', content: 'hi' }] } });
 
 		expect(create).toHaveBeenCalled();
-		expect(responsesCreate).not.toHaveBeenCalled();
+		expect(responsesPost).not.toHaveBeenCalled();
 	});
 
 	// Both routes read the same gateway, so both take a 200 that carries an error
@@ -802,6 +830,85 @@ describe('CustomModelEndpoint, through the real transport', () => {
 			.catch((error: Error) => error);
 
 		expect((failure as Error).message).toContain('did not answer with a response');
+	});
+
+	// The client joins the text only for a body that states `object: "response"`, so these
+	// three shapes are the ones the node has to read for itself
+	it('answers with the text when the gateway states no object', async () => {
+		gateway.reply = servingResponses({
+			id: 'resp_1',
+			status: 'completed',
+			output: [{ type: 'message', content: [{ type: 'output_text', text: 'hello' }] }],
+			usage: { input_tokens: 11, output_tokens: 7 },
+		});
+
+		const items = await new CustomModelEndpoint().execute.call(respondingWithOAuth2(1));
+
+		expect(items[0][0].json).toMatchObject({ text: 'hello', status: 'completed' });
+		expect(accumulateTokenUsage).toHaveBeenCalledWith(expect.anything(), 11, 7);
+	});
+
+	it.each([
+		['a bare error with no envelope', { error: { message: 'Insufficient credits' } }],
+		[
+			'a failure stated with no output list',
+			{ object: 'response', status: 'failed', error: { message: 'Insufficient credits' } },
+		],
+	])('gives the reason the gateway stated in %s', async (_case, body) => {
+		gateway.reply = servingResponses(body);
+
+		const failure = await new CustomModelEndpoint().execute
+			.call(respondingWithOAuth2(1))
+			.catch((error: Error) => error);
+
+		expect((failure as Error).message).toContain('Insufficient credits');
+	});
+
+	// undici states a dropped socket as a TypeError too, and that one keeps its own reason.
+	// With no login the transport passes the body through, so the drop reaches the client.
+	it('keeps the reason when the connection drops part-way through the answer', async () => {
+		const ctx = respondingWithOAuth2(1);
+		ctx.getCredentials = vi.fn().mockResolvedValue({ url: GATEWAY, authentication: 'none' });
+		const withLogin = vi.mocked(ctx.getNodeParameter).getMockImplementation() as (
+			name: string,
+			itemIndex: number,
+			fallback: unknown,
+		) => unknown;
+		ctx.getNodeParameter = vi
+			.fn()
+			.mockImplementation((name: string, itemIndex: number, fallback: unknown) =>
+				name === 'headers.header' ? [] : withLogin(name, itemIndex, fallback),
+			);
+
+		gateway.reply = () =>
+			new Response(
+				new ReadableStream({
+					start(controller) {
+						controller.enqueue(new TextEncoder().encode('{"object":"res'));
+						controller.error(
+							new TypeError('terminated', { cause: new Error('other side closed') }),
+						);
+					},
+				}),
+				{ status: 200, headers: { 'content-type': 'application/json' } },
+			);
+
+		const failure = await new CustomModelEndpoint().execute
+			.call(ctx)
+			.catch((error: Error) => error);
+
+		expect((failure as Error).message).not.toContain('did not answer with a response');
+		expect((failure as Error).message).toContain('other side closed');
+	});
+
+	it('gives the reason the Responses route answered a 429 with', async () => {
+		gateway.reply = servingResponses({ error: { message: 'Rate limit reached' } }, 429);
+
+		const failure = await new CustomModelEndpoint().execute
+			.call(respondingWithOAuth2(1))
+			.catch((error: Error) => error);
+
+		expect((failure as Error).message).toContain('Rate limit reached');
 	});
 
 	// The table above resolves to something; an empty JSON body throws inside the client
