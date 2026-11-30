@@ -6,7 +6,13 @@ import type {
 } from '@n8n/api-types';
 import type { Scope } from '@n8n/permissions';
 import type { Project } from '@n8n/rest-api-client';
-import type { ICredentialsDecrypted, INodeTypeDescription } from 'n8n-workflow';
+import type {
+	ICredentialsDecrypted,
+	INode,
+	INodeCredentials,
+	INodeParameters,
+	INodeTypeDescription,
+} from 'n8n-workflow';
 import type { ComputedRef, Ref } from 'vue';
 
 /**
@@ -260,3 +266,34 @@ export interface CreatedSampleSubworkflow {
 export type CreateSampleSubworkflow = (
 	input: CreateSampleSubworkflowInput,
 ) => Promise<CreatedSampleSubworkflow>;
+
+/**
+ * The node that the `parameter-input-list` slot edits. The slot reads the node from the
+ * workflow document and from the node details view (NDV) of the shell. A module that edits
+ * values outside a workflow, such as a settings form, uses a temporary node in that document.
+ */
+export interface NodeParametersHost {
+	/** Removes a node with the same name, makes `node` the active NDV node, and adds `node`. */
+	setNode(node: INode): void;
+	/** Writes `parameters` and the position [0, 0] to the node. */
+	updateNodeParameters(nodeName: string, parameters: INodeParameters): void;
+	/** Removes the node. Does nothing when the node does not exist. */
+	removeNode(nodeName: string): void;
+	/** Removes all nodes of the document. */
+	removeAllNodes(): void;
+	/** The credentials of the node, as the credential picker sets them. Reads reactive state, so call it in a `computed`. */
+	nodeCredentials(nodeName: string): INodeCredentials | undefined;
+	/** Clears the active NDV node. */
+	clearActiveNode(): void;
+	/** Loads the credential types and all credentials for the credential picker. */
+	prepare(): Promise<void>;
+	/** Marks the editor state as saved. */
+	markStateClean(): void;
+}
+
+/**
+ * Call during component setup. With `provide: true`, the component also provides the workflow
+ * document to its children, so a `parameter-input-list` slot in it finds the document. Without
+ * it, the component uses the document that it injects.
+ */
+export type UseNodeParametersHost = (options?: { provide?: boolean }) => NodeParametersHost;
