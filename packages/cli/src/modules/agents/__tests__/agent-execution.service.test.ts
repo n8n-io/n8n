@@ -11,6 +11,7 @@ import type { AgentExecutionMetrics } from '../agent-execution-metrics';
 import { AgentExecutionService, type RecordMessageParams } from '../agent-execution.service';
 import { SESSION_STOPPED_REASON } from '../agent-session-stop-reason';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
+import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
 import type { AgentUsageTelemetryService } from '../agent-usage-telemetry.service';
 import type {
 	AgentExecutionThread,
@@ -140,6 +141,7 @@ describe('AgentExecutionService', () => {
 		memoryBackend = mock<N8nMemoryImplementation>();
 		n8nMemory.getImplementation.mockReturnValue(memoryBackend);
 		telemetry = mock<AgentUsageTelemetryService>();
+		const goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
 		agentExecutionLogStore = mock<AgentExecutionLogStore>();
 		storageConfig = mock<StorageConfig>({ modeTag: 'db' });
 		errorReporter = mock<ErrorReporter>();
@@ -168,6 +170,7 @@ describe('AgentExecutionService', () => {
 			projectDeletion,
 			integrationMessageContext,
 			executionMetrics,
+			goalBasedTelemetry,
 		);
 	});
 
@@ -986,6 +989,7 @@ describe('AgentExecutionService', () => {
 				projectDeletion,
 				integrationMessageContext,
 				executionMetrics,
+				mock<AgentGoalBasedTelemetryService>(),
 			);
 
 			const record = makeMessageRecord({
@@ -1095,6 +1099,7 @@ describe('AgentExecutionService', () => {
 					projectDeletion,
 					integrationMessageContext,
 					executionMetrics,
+					mock<AgentGoalBasedTelemetryService>(),
 				);
 
 				const record = makeMessageRecord({
@@ -1869,6 +1874,7 @@ describe('AgentExecutionService', () => {
 				projectDeletion,
 				integrationMessageContext,
 				executionMetrics,
+				mock<AgentGoalBasedTelemetryService>(),
 			);
 			const partial = [{ type: 'text', content: 'Partial', timestamp: 1, endTime: 2 }] as const;
 			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);

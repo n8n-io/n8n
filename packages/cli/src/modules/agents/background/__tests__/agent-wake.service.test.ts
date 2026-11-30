@@ -9,10 +9,11 @@ import { mock } from 'vitest-mock-extended';
 
 import type { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import { userHasScopes } from '@/permissions.ee/check-access';
-import type { Publisher } from '@n8n/backend-services';
+import type { PostHogClient, Publisher } from '@n8n/backend-services';
 
 import type { AgentExecutionOrchestratorService } from '../../agent-execution-orchestrator.service';
 import { AgentExecutionRecordingError } from '../../agent-execution-recording.error';
+import { AgentGoalBasedFlagService } from '../../agent-goal-based-flag.service';
 import { AgentConversationStateService } from '../../agent-conversation-state.service';
 import type { AgentPlanService, AgentPlanSnapshot } from '../../agent-plan.service';
 import type { AgentPlanTask } from '../../plans/agent-plan.schema';
@@ -108,6 +109,7 @@ function setup(options: { worker?: boolean; enabled?: boolean } = {}) {
 
 	const cancellations = mock<AgentExecutionThreadRepository>();
 	cancellations.findPendingStopReports.mockResolvedValue([]);
+	const goalBasedFlags = new AgentGoalBasedFlagService(agentsConfig, mock<PostHogClient>());
 	const service = new AgentWakeService(
 		cancellations,
 		jobRepository,
@@ -119,7 +121,7 @@ function setup(options: { worker?: boolean; enabled?: boolean } = {}) {
 		lockService,
 		publisher,
 		instanceSettings,
-		agentsConfig,
+		goalBasedFlags,
 		logger,
 		backgroundJobService,
 		planService,
@@ -435,7 +437,7 @@ describe('AgentWakeService', () => {
 		try {
 			const { service, lockService } = setup();
 
-			service.handleWakeRelay({ threadId: 'thread-1' });
+			await service.handleWakeRelay({ threadId: 'thread-1' });
 			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
 
 			expect(lockService.withLease).toHaveBeenCalledWith(

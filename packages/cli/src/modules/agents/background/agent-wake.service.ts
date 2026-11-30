@@ -1,6 +1,5 @@
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { LockNamespace, LockService, Logger } from '@n8n/backend-common';
-import { AgentsConfig } from '@n8n/config';
 import { UserRepository } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -14,6 +13,7 @@ import { Publisher } from '@n8n/backend-services';
 
 import { AgentConversationStateService } from '../agent-conversation-state.service';
 import { AgentExecutionRecordingError } from '../agent-execution-recording.error';
+import { AgentGoalBasedFlagService } from '../agent-goal-based-flag.service';
 import { AgentPlanService } from '../agent-plan.service';
 import { planLeaves } from '../plans/agent-plan-state';
 import { isFinal as isFinalPlanStatus } from '../plans/agent-plan.validation';
@@ -68,7 +68,7 @@ export class AgentWakeService {
 		private readonly lockService: LockService,
 		private readonly publisher: Publisher,
 		private readonly instanceSettings: InstanceSettings,
-		private readonly agentsConfig: AgentsConfig,
+		private readonly goalBasedFlags: AgentGoalBasedFlagService,
 		private readonly logger: Logger,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly planService: AgentPlanService,
@@ -77,7 +77,7 @@ export class AgentWakeService {
 	}
 
 	async requestWake(threadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
+		if (!(await this.goalBasedFlags.isBackgroundTasksEnabled())) return;
 
 		if (this.instanceSettings.isWorker) {
 			await this.publisher.publishCommand({
@@ -90,14 +90,14 @@ export class AgentWakeService {
 	}
 
 	@OnPubSubEvent('wake-agent-background-job', { instanceType: 'main' })
-	handleWakeRelay({ threadId }: { threadId: string }): void {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
+	async handleWakeRelay({ threadId }: { threadId: string }): Promise<void> {
+		if (!(await this.goalBasedFlags.isBackgroundTasksEnabled())) return;
 
 		this.scheduleLocal(threadId);
 	}
 
 	async drainUnconsumed(): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
+		if (!(await this.goalBasedFlags.isBackgroundTasksEnabled())) return;
 
 		const threadIds = await this.jobRepository.findThreadsWithUnconsumedMail();
 
@@ -119,7 +119,7 @@ export class AgentWakeService {
 	 * Wake runs already receive these results as input and need no hint.
 	 */
 	async getBackgroundUpdates(threadId: string, resourceId: string): Promise<string | undefined> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return undefined;
+		if (!(await this.goalBasedFlags.isBackgroundTasksEnabled())) return undefined;
 		if (this.activeWakes.has(threadId)) return undefined;
 
 		const [pending, stoppedHere] = await Promise.all([
@@ -166,7 +166,7 @@ export class AgentWakeService {
 	}
 
 	async attemptWake(threadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
+		if (!(await this.goalBasedFlags.isBackgroundTasksEnabled())) return;
 
 		try {
 			await this.lockService.withLease(

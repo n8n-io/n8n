@@ -12,7 +12,8 @@ import { mock } from 'vitest-mock-extended';
 import { createAgent, createAgentIdentity } from '@test-integration/db/agents';
 
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
-import type { Publisher } from '@n8n/backend-services';
+import type { PostHogClient, Publisher } from '@n8n/backend-services';
+import { AgentGoalBasedFlagService } from '@/modules/agents/agent-goal-based-flag.service';
 import { AgentConversationStateService } from '@/modules/agents/agent-conversation-state.service';
 import type { AgentExecutionOrchestratorService } from '@/modules/agents/agent-execution-orchestrator.service';
 import type { AgentExecutionUpdateBroadcaster } from '@/modules/agents/agent-execution-update-broadcaster';
@@ -294,6 +295,10 @@ describe('AgentBackgroundJobRepository', () => {
 		const logger = mock<Logger>();
 		logger.scoped.mockReturnValue(logger);
 		const checkpointTtlSeconds = Container.get(AgentsConfig).checkpointTtlSeconds;
+		const agentsConfig = mock<AgentsConfig>({
+			backgroundTasksEnabled: false,
+			checkpointTtlSeconds,
+		});
 		const service = new AgentBackgroundJobService(
 			mock<AgentExecutionThreadRepository>(),
 			repository,
@@ -301,12 +306,13 @@ describe('AgentBackgroundJobRepository', () => {
 			mock<ExecutionPersistence>(),
 			mock<Publisher>(),
 			logger,
-			mock<AgentsConfig>({ backgroundTasksEnabled: false, checkpointTtlSeconds }),
+			agentsConfig,
 			mock<AgentExecutionUpdateBroadcaster>(),
 			Container.get(N8NCheckpointStorage),
 			mock<AgentMessageRepository>(),
 			mock<AgentPlanRepository>(),
 			mock<AgentFileBridge>(),
+			new AgentGoalBasedFlagService(agentsConfig, mock<PostHogClient>()),
 		);
 
 		if (recover) {
@@ -950,7 +956,10 @@ describe('AgentBackgroundJobRepository', () => {
 			Container.get(LockService),
 			mock<Publisher>(),
 			mock<InstanceSettings>({ isWorker: false }),
-			mock<AgentsConfig>({ backgroundTasksEnabled: true }),
+			new AgentGoalBasedFlagService(
+				mock<AgentsConfig>({ backgroundTasksEnabled: true }),
+				mock<PostHogClient>(),
+			),
 			logger,
 			jobService,
 			mock<AgentPlanService>(),
@@ -1006,6 +1015,7 @@ describe('AgentBackgroundJobRepository', () => {
 				mailConsumed();
 				return affected;
 			});
+			const goalBasedFlags = new AgentGoalBasedFlagService(agentsConfig, mock<PostHogClient>());
 			const jobService = new AgentBackgroundJobService(
 				mock<AgentExecutionThreadRepository>(),
 				repository,
@@ -1019,6 +1029,7 @@ describe('AgentBackgroundJobRepository', () => {
 				mock<AgentMessageRepository>(),
 				mock<AgentPlanRepository>(),
 				mock<AgentFileBridge>(),
+				goalBasedFlags,
 			);
 
 			const planService = mock<AgentPlanService>();
@@ -1035,7 +1046,7 @@ describe('AgentBackgroundJobRepository', () => {
 				lockService,
 				publisher,
 				mock<InstanceSettings>({ isWorker: false }),
-				agentsConfig,
+				goalBasedFlags,
 				logger,
 				jobService,
 				planService,

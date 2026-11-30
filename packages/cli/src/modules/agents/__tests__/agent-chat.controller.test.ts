@@ -15,6 +15,9 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import type { PostHogClient } from '@n8n/backend-services';
+import { AgentGoalBasedFlagService } from '../agent-goal-based-flag.service';
+import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
 import { AgentChatController } from '../agent-chat.controller';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import { mockLogger } from '@n8n/backend-test-utils';
@@ -109,6 +112,8 @@ function makeController() {
 
 	const taskCancellation = mock<AgentTaskCancellationService>();
 	const plans = mock<AgentPlanService>();
+	const goalBasedFlags = new AgentGoalBasedFlagService(agentsConfig, mock<PostHogClient>());
+	const goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
 	const controller = new AgentChatController(
 		taskCancellation,
 		agentExecutionOrchestratorService,
@@ -122,9 +127,10 @@ function makeController() {
 		backgroundJobService,
 		chatExecutionService,
 		messageQueue,
-		agentsConfig,
+		goalBasedFlags,
 		new AgentChatRelayService(messageQueue, previewStreams, agentChatAttachmentService),
 		plans,
+		goalBasedTelemetry,
 	);
 
 	return {
@@ -132,6 +138,7 @@ function makeController() {
 		taskCancellation,
 		controller,
 		agentsConfig,
+		goalBasedTelemetry,
 		messageQueue,
 		previewStreams,
 		chatExecutionService,
@@ -2372,5 +2379,55 @@ describe('AgentChatController task cancellation', () => {
 		);
 		expect(taskCancellation.request).not.toHaveBeenCalled();
 		expect(taskCancellation.state).not.toHaveBeenCalled();
+	});
+
+	it('tracks foreground and background-task stop telemetry when a stop succeeds', async () => {
+		const {
+			controller,
+			chatExecutionService,
+			backgroundJobService,
+			agentsService,
+			goalBasedTelemetry,
+		} = makeController();
+		const snapshot = { hasPlan: true, hasActivePlan: true, planId: 'plan-1' };
+		goalBasedTelemetry.capturePlanStopSnapshot.mockResolvedValue(snapshot);
+		chatExecutionService.requestCancel.mockResolvedValueOnce(true);
+		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+		backgroundJobService.listCurrentGroupForThread.mockResolvedValue([]);
+
+		const req = {
+			params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+			user: { id: 'user-1' },
+		};
+
+		await controller.cancelChatExecution(
+			req as never,
+			makeSseResponse([]),
+			'agent-1',
+			'thread-1',
+			'exec-1',
+		);
+
+		expect(goalBasedTelemetry.trackUserStoppedRun).toHaveBeenCalledWith({
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			userId: 'user-1',
+			surface: 'preview',
+			stopKind: 'foreground',
+			planSnapshot: snapshot,
+		});
+
+		goalBasedTelemetry.trackUserStoppedRun.mockClear();
+
+		await controller.stopBackgroundJobs(req as never);
+
+		expect(goalBasedTelemetry.trackUserStoppedRun).toHaveBeenCalledWith({
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			userId: 'user-1',
+			surface: 'preview',
+			stopKind: 'stop_background_tasks',
+			planSnapshot: snapshot,
+		});
 	});
 });

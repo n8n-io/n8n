@@ -1,9 +1,9 @@
 import { Logger } from '@n8n/backend-common';
-import { AgentsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 
 import { AgentExecutionService } from './agent-execution.service';
+import { AgentGoalBasedFlagService } from './agent-goal-based-flag.service';
 import { AgentBackgroundJobService } from './background/agent-background-job.service';
 import { AgentWakeService } from './background/agent-wake.service';
 import { AgentExecutionRepository } from './repositories/agent-execution.repository';
@@ -18,7 +18,7 @@ export class AgentInterruptedExecutionSweeper {
 		private readonly executionService: AgentExecutionService,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly agentWakeService: AgentWakeService,
-		private readonly agentsConfig: AgentsConfig,
+		private readonly goalBasedFlags: AgentGoalBasedFlagService,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
@@ -67,7 +67,7 @@ export class AgentInterruptedExecutionSweeper {
 		// rows created while it was on cannot strand as `running`.
 		if (this.stopped(signal, 'reconcile')) return;
 		try {
-			if (this.agentsConfig.backgroundTasksEnabled) {
+			if (await this.goalBasedFlags.isBackgroundTasksEnabled()) {
 				await this.backgroundJobService.reconcile(signal);
 			} else {
 				await this.backgroundJobService.reconcileWorkflowJobs(signal);

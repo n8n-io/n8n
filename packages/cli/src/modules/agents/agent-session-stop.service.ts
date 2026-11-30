@@ -13,6 +13,7 @@ import { AgentChatExecutionService } from './agent-chat-execution.service';
 import { AgentMessageQueueService } from './agent-message-queue.service';
 import { AgentQueuedTestStreamService } from './agent-queued-test-stream.service';
 import { AgentChatAttachmentService } from './agent-chat-attachment.service';
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import { SystemAgentRegistry } from './system-agents/system-agent-registry';
 
 @Service()
@@ -27,6 +28,7 @@ export class AgentSessionStopService {
 		private readonly queuedStreams: AgentQueuedTestStreamService,
 		private readonly attachments: AgentChatAttachmentService,
 		private readonly threads: AgentExecutionThreadRepository,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 	) {}
 
 	async stopSession(
@@ -49,6 +51,8 @@ export class AgentSessionStopService {
 			await this.messageQueue.prepareSessionStop(threadId);
 		if (executionIds.length === 0 && queueIds.length === 0) return { cancelRequested: false };
 
+		const planSnapshot = await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId);
+
 		const payload = { agentId, threadId, executionIds, queueIds };
 		this.onStopSession(payload);
 		try {
@@ -64,6 +68,16 @@ export class AgentSessionStopService {
 				this.attachments.deleteByIds(attachmentIds),
 			]);
 		}
+
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId,
+			surface: 'sessions',
+			stopKind: 'session',
+			planSnapshot,
+		});
+
 		return { cancelRequested: true };
 	}
 

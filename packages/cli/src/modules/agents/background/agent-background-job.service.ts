@@ -16,6 +16,7 @@ import {
 } from '@/workflows/callable/callable-workflow-result';
 
 import { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
+import { AgentGoalBasedFlagService } from '../agent-goal-based-flag.service';
 import { decodeAgentSandboxHostMetadata } from '../agent-sandbox-principal';
 import { AgentFileBridge } from '../agent-file-bridge.service';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
@@ -146,6 +147,7 @@ export class AgentBackgroundJobService {
 		private readonly messageRepository: AgentMessageRepository,
 		private readonly plans: AgentPlanRepository,
 		private readonly fileBridge: AgentFileBridge,
+		private readonly goalBasedFlags: AgentGoalBasedFlagService,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
@@ -762,7 +764,7 @@ export class AgentBackgroundJobService {
 		jobIds: string[],
 		includePauseReports = false,
 	): Promise<number> {
-		if (this.agentsConfig.backgroundTasksEnabled) {
+		if (await this.goalBasedFlags.isBackgroundTasksEnabled()) {
 			const { AgentWakeService } = await import('./agent-wake.service.js');
 			// A tool can read these results during a wake. Wait for chat delivery before marking them.
 			if (Container.get(AgentWakeService).isWakeActive(parentThreadId)) return 0;
@@ -1029,7 +1031,8 @@ export class AgentBackgroundJobService {
 	}
 
 	private async requestWakeSafely(parentThreadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled && !this.agentsConfig.planToolsEnabled) return;
+		const { backgroundTasksEnabled, planToolsEnabled } = await this.goalBasedFlags.resolveFlags();
+		if (!backgroundTasksEnabled && !planToolsEnabled) return;
 
 		try {
 			const { AgentWakeService } = await import('./agent-wake.service.js');

@@ -9,6 +9,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { AgentChatAttachmentService } from './agent-chat-attachment.service';
 import { AgentChatExecutionService } from './agent-chat-execution.service';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import { AgentMessageQueueService } from './agent-message-queue.service';
 import { AgentPlanService } from './agent-plan.service';
 import { AgentBackgroundJobService } from './background/agent-background-job.service';
@@ -38,6 +39,7 @@ export class AgentTaskCancellationService {
 		private readonly updates: AgentExecutionUpdateBroadcaster,
 		private readonly messages: AgentMessageQueueService,
 		private readonly attachments: AgentChatAttachmentService,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 	) {}
 
 	async request(
@@ -52,13 +54,18 @@ export class AgentTaskCancellationService {
 			async (signal) => {
 				signal.throwIfAborted();
 
-				const { thread, stop, attachmentIds } = await this.prepareStopRequest(
+				const { thread, stop, attachmentIds, isNewStop } = await this.prepareStopRequest(
 					threadId,
 					planId,
 					signal,
 					surface,
 					onQueued,
 				);
+
+				const planSnapshot =
+					isNewStop && thread.ownerId
+						? await this.goalBasedTelemetry.capturePlanStopSnapshot(threadId)
+						: undefined;
 
 				await this.attachments.deleteByIds(attachmentIds);
 
@@ -74,6 +81,17 @@ export class AgentTaskCancellationService {
 
 				this.updates.notifyBackgroundJobsUpdated(thread.agentId, threadId);
 				this.messages.onAvailable?.(threadId);
+
+				if (isNewStop && thread.ownerId) {
+					void this.goalBasedTelemetry.trackUserStoppedRun({
+						agentId: thread.agentId,
+						threadId,
+						userId: thread.ownerId,
+						surface: surface === 'n8n-chat' ? 'n8n_chat' : 'preview',
+						stopKind: 'stop_all_tasks',
+						planSnapshot,
+					});
+				}
 
 				return (await this.state(threadId))!;
 			},
@@ -181,7 +199,7 @@ export class AgentTaskCancellationService {
 				onQueued?.(report.id);
 			}
 
-			return { thread, stop, attachmentIds };
+			return { thread, stop, attachmentIds, isNewStop: stop !== previous };
 		});
 	}
 

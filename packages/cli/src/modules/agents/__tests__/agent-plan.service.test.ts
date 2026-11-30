@@ -1,4 +1,5 @@
 import { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
+import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
 import { AgentExecutionThreadRepository } from '../repositories/agent-execution-thread.repository';
 import { TransactionRunner, type OperationContext, type Transaction } from '@n8n/db';
 import { randomUUID } from 'node:crypto';
@@ -15,11 +16,14 @@ import {
 const repository = mock<AgentPlanRepository>();
 const ctx: OperationContext = { trx: mock<Transaction>() };
 const tx = mock<TransactionRunner>();
+const threads = mock<AgentExecutionThreadRepository>();
+const goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
 const service = new AgentPlanService(
 	repository,
 	tx,
-	mock<AgentExecutionThreadRepository>(),
+	threads,
 	mock<AgentExecutionUpdateBroadcaster>(),
+	goalBasedTelemetry,
 );
 const data: AgentPlanDocument = {
 	title: 'Plan',
@@ -224,5 +228,35 @@ describe('AgentPlanService', () => {
 		expect(result.data).toEqual(data);
 		expect(result.readiness).toEqual({ ready: [], blocked: [] });
 		expect(repository.closePlan).toHaveBeenCalledWith(write, ctx);
+	});
+
+	it('tracks plan creation telemetry with isFirstPlan for the first and subsequent plans', async () => {
+		const input = { id: record.id, threadId: record.threadId, formatVersion: 2, data };
+		threads.lockById.mockResolvedValue({
+			id: record.threadId,
+			agentId: 'agent-1',
+			ownerId: 'user-1',
+		} as never);
+		repository.findLatestPlan.mockResolvedValueOnce(null).mockResolvedValueOnce(record as never);
+
+		await service.createActivePlan(input, ctx);
+		await service.createActivePlan(input, ctx);
+
+		expect(goalBasedTelemetry.trackPlanCreated).toHaveBeenNthCalledWith(1, {
+			agentId: 'agent-1',
+			threadId: record.threadId,
+			planId: record.id,
+			userId: 'user-1',
+			isFirstPlan: true,
+			taskCount: 1,
+		});
+		expect(goalBasedTelemetry.trackPlanCreated).toHaveBeenNthCalledWith(2, {
+			agentId: 'agent-1',
+			threadId: record.threadId,
+			planId: record.id,
+			userId: 'user-1',
+			isFirstPlan: false,
+			taskCount: 1,
+		});
 	});
 });

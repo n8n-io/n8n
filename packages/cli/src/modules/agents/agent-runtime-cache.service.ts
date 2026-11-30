@@ -10,6 +10,10 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import { TtlMap } from '@/utils/ttl-map';
 
 import {
+	AgentGoalBasedFlagService,
+	type AgentGoalBasedFlags,
+} from './agent-goal-based-flag.service';
+import {
 	hashAgentSandboxPrincipal,
 	type AgentSandboxPrincipalHash,
 } from './agent-sandbox-principal';
@@ -123,9 +127,13 @@ export class AgentRuntimeCacheService {
 		private readonly credentialsService: CredentialsService,
 		private readonly agentSandboxRuntimeService: AgentSandboxRuntimeService,
 		private readonly agentSkillRefs: AgentSkillRefsService,
+		private readonly goalBasedFlags: AgentGoalBasedFlagService,
 	) {}
 
-	private computeRuntimeCacheKey(params: GetRuntimeParams): string {
+	private computeRuntimeCacheKey(
+		params: GetRuntimeParams,
+		goalBasedFlags: AgentGoalBasedFlags,
+	): string {
 		const sandboxEnabled = this.agentSandboxRuntimeService.isEnabled();
 		const parts = [params.agentId, params.usePublishedVersion ? 'published' : 'draft'];
 		// ponytail: a whole second runtime per agent just to carry one extra
@@ -134,6 +142,8 @@ export class AgentRuntimeCacheService {
 		if (params.previewChat) parts.push('preview');
 		if (params.integrationType) parts.push(params.integrationType);
 		if (params.allowBackgroundTasks === false) parts.push('no-background-tasks');
+		if (goalBasedFlags.planToolsEnabled) parts.push('plans');
+		if (goalBasedFlags.backgroundTasksEnabled) parts.push('bg-tasks');
 		if (params.attributionUserId) parts.push(`attribution:${params.attributionUserId}`);
 		// Per-user runtimes have node/workflow tools filtered by that user's
 		// access — keying by user id keeps them from colliding with each other
@@ -239,7 +249,8 @@ export class AgentRuntimeCacheService {
 				'Agent workspace scope is missing and the runtime cannot be reconstructed',
 			);
 		}
-		const cacheKey = this.computeRuntimeCacheKey(params);
+		const goalBasedFlags = await this.goalBasedFlags.resolveFlags();
+		const cacheKey = this.computeRuntimeCacheKey(params, goalBasedFlags);
 
 		const cached = this.runtimes.get(cacheKey);
 		if (cached) {

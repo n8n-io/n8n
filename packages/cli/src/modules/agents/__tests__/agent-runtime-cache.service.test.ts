@@ -12,6 +12,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { Publisher } from '@n8n/backend-services';
 
 import { AgentChangePublisher } from '../agent-change-publisher.service';
+import type { AgentGoalBasedFlagService } from '../agent-goal-based-flag.service';
 import type { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
@@ -59,6 +60,11 @@ function makeService({
 	const sandboxRuntimeService = mock<AgentSandboxRuntimeService>({
 		isEnabled: () => sandboxEnabled,
 	});
+	const goalBasedFlags = mock<AgentGoalBasedFlagService>();
+	goalBasedFlags.resolveFlags.mockResolvedValue({
+		planToolsEnabled: false,
+		backgroundTasksEnabled: false,
+	});
 	const globalConfig = { multiMainSetup: { enabled: multiMain } } as GlobalConfig;
 
 	publisher.publishCommand.mockResolvedValue();
@@ -71,9 +77,10 @@ function makeService({
 		credentialsService,
 		sandboxRuntimeService,
 		createAgentSkillRefsService(),
+		goalBasedFlags,
 	);
 
-	return { service, agentRepository, publisher, reconstructionService };
+	return { service, agentRepository, publisher, reconstructionService, goalBasedFlags };
 }
 
 describe('AgentRuntimeCacheService', () => {
@@ -362,7 +369,9 @@ describe('AgentRuntimeCacheService', () => {
 			const first = service.getRuntime({ agentId, projectId, user });
 			const second = service.getRuntime({ agentId, projectId, user });
 
-			expect(reconstructionService.userStillHasToolAccess).toHaveBeenCalledOnce();
+			await vi.waitFor(() => {
+				expect(reconstructionService.userStillHasToolAccess).toHaveBeenCalledOnce();
+			});
 			resolveAccessCheck(true);
 			const [firstRuntime, secondRuntime] = await Promise.all([first, second]);
 
@@ -750,5 +759,34 @@ describe('AgentRuntimeCacheService', () => {
 		service.handleAgentConfigChanged({ agentId });
 
 		expect(publisher.publishCommand).not.toHaveBeenCalled();
+	});
+
+	it('separates cached runtimes when goal-based flags change', async () => {
+		const { service, agentRepository, reconstructionService, goalBasedFlags } = makeService();
+		const controlRuntime = makeRuntime();
+		const variantRuntime = makeRuntime();
+
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity
+			.mockResolvedValueOnce(controlRuntime)
+			.mockResolvedValueOnce(variantRuntime);
+
+		goalBasedFlags.resolveFlags.mockResolvedValueOnce({
+			planToolsEnabled: false,
+			backgroundTasksEnabled: false,
+		});
+		const first = await service.getRuntime({ agentId, projectId });
+		service.releaseRuntimeLease(first.agent);
+
+		goalBasedFlags.resolveFlags.mockResolvedValueOnce({
+			planToolsEnabled: true,
+			backgroundTasksEnabled: true,
+		});
+		const second = await service.getRuntime({ agentId, projectId });
+		service.releaseRuntimeLease(second.agent);
+
+		expect(first.agent).toBe(controlRuntime.agent);
+		expect(second.agent).toBe(variantRuntime.agent);
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
 	});
 });
