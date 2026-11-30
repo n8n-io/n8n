@@ -259,6 +259,7 @@ export class WorkflowPublicationApplier {
 		// No trigger changed: advance the published version and finish. Unchanged
 		// triggers keep running and re-read the new version on their next fire.
 		if (toAdd.size === 0 && toRemove.size === 0) {
+			// Leased triggers are outside the diff, so a changed leased set still needs a count refresh.
 			if (leasedSetChanged) {
 				await this.workflowTriggerActivator.updateTriggerCount(workflow, newVersion);
 			}
@@ -487,6 +488,7 @@ export class WorkflowPublicationApplier {
 	): Promise<TriggerTeardownFailure[]> {
 		if (!old) return [];
 
+		// Leased triggers have no in-memory registration to tear down.
 		const leasedIds = new Set(
 			this.workflowTriggerActivator
 				.getEnabledTriggerNodes(old.runnable)
