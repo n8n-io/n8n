@@ -44,6 +44,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private checkingHeldLeases = false;
 
+	private queuedCheckSessionId: string | undefined;
+
 	private stopped = false;
 
 	private pollTimer: NodeJS.Timeout | undefined;
@@ -60,10 +62,16 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	onSessionRenewed(sessionId: string): void {
-		if (this.checkingHeldLeases) return;
+		if (this.checkingHeldLeases) {
+			this.queuedCheckSessionId = sessionId;
+			return;
+		}
 		this.checkingHeldLeases = true;
 		void this.checkHeldLeases(sessionId).finally(() => {
 			this.checkingHeldLeases = false;
+			const queued = this.queuedCheckSessionId;
+			this.queuedCheckSessionId = undefined;
+			if (queued !== undefined && !this.stopped) this.onSessionRenewed(queued);
 		});
 	}
 
