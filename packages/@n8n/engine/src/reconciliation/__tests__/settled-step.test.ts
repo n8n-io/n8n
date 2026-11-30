@@ -4,6 +4,7 @@ import type { StepStore } from '../../execution';
 import type { OrchestrationMessage, WorkQueuePublisher } from '../../queue';
 import { SettledStepDetector } from '../settled-step-detector';
 import { SettledStepRepair } from '../settled-step-repair';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 const at = new Date('2026-01-01T00:10:00.000Z');
 const staleAfter = new Date('2026-01-01T00:00:00.000Z');
@@ -17,7 +18,7 @@ function makeStepStore() {
 }
 
 function makeOrchestrationQueue(): WorkQueuePublisher<OrchestrationMessage> {
-	return { publish: vi.fn() };
+	return fakeWorkQueuePublisher();
 }
 
 describe('SettledStepDetector', () => {

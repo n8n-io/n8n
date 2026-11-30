@@ -16,6 +16,12 @@ import {
 	ModelConfig,
 	type Workspace,
 } from '@n8n/agents';
+import {
+	GUARDED_CALL_TIMEOUT_MS,
+	isMcpGuardActive,
+	withMcpGuard,
+} from '../mcp-guard/mcp-guard-fetch';
+import type { HydrationModel } from '../mcp-guard/hydration-llm';
 import { wrapToolForApproval } from '@n8n/agents/tool';
 import { isRecord } from '@n8n/utils/is-record';
 import { actionNeedsApproval } from './integrations/integration-tool-definitions';
@@ -102,6 +108,7 @@ import { N8nMemory } from './integrations/n8n-memory';
 import {
 	buildFromJson,
 	buildProviderToolsForModel,
+	resolveModelConfig,
 	type MemoryFactory,
 	type ToolResolver,
 } from './json-config/from-json-config';
@@ -291,6 +298,8 @@ interface ToolRunIdentity {
 	backgroundTasksEnabled: boolean;
 	runType: AgentRunTelemetryType;
 	skillIdsByWorkflowId?: ReadonlyMap<string, string[]>;
+	/** The model of the agent, for the guard of its node tools. Set for a guarded test chat only. */
+	guardModel?: HydrationModel;
 }
 
 /**
@@ -1058,7 +1067,17 @@ export class AgentRuntimeReconstructionService {
 			supportsHitl,
 			runtimeProfile,
 			skillIdsByWorkflowId,
+			instrumentation,
+			credentialProvider,
 		} = options;
+		// Test chat only, when enabled: the network calls of node tools go through the guard.
+		// An evaluation run sets its own handler for node tools (and MCP), so the guard stays off for it.
+		const guardActive = isMcpGuardActive(
+			runType,
+			instrumentation?.mcpFetch !== undefined ||
+				instrumentation?.configureToolAdditionalData !== undefined,
+			previewChat,
+		);
 		const canResume = supportsHitl ?? runtimeProfile === 'top-level';
 		return {
 			projectId,
@@ -1086,6 +1105,13 @@ export class AgentRuntimeReconstructionService {
 			backgroundTasksEnabled: backgroundTasksEnabled && canResume,
 			runType,
 			skillIdsByWorkflowId,
+			guardModel: guardActive
+				? {
+						// The hydration uses the model of the agent under test.
+						resolve: async () => await resolveModelConfig(options.config, credentialProvider),
+						fetch: createAiProxyFetch(this.outboundHttp),
+					}
+				: undefined,
 		};
 	}
 
@@ -1143,6 +1169,11 @@ export class AgentRuntimeReconstructionService {
 	) {
 		const { credentialProvider, projectId, memoryOwnerAgentId, instrumentation, runtimeProfile } =
 			options;
+		const guardActive = isMcpGuardActive(
+			options.runType,
+			instrumentation?.mcpFetch !== undefined,
+			options.previewChat,
+		);
 		return async (server: AgentJsonMcpServerConfig) =>
 			await buildMcpClientForServer(server, {
 				wrapApproval: (tool) => wrapApproval(tool, server.approvalRoute),
@@ -1151,7 +1182,16 @@ export class AgentRuntimeReconstructionService {
 				nonInterrupting: runtimeProfile === 'inline',
 				oauthService: this.oauthService,
 				projectId,
-				proxyFetch: aiMcpFetch,
+				// A guarded call can wait for a hydration. Give every call of the chat more time than the MCP SDK default.
+				...(guardActive && { callTimeoutMs: GUARDED_CALL_TIMEOUT_MS }),
+				// Test chat only, when enabled: Linear and Notion MCP go through the read-only guard.
+				proxyFetch: guardActive
+					? withMcpGuard(aiMcpFetch, memoryOwnerAgentId, {
+							// The hydration agent uses the model of the agent under test.
+							resolve: async () => await resolveModelConfig(options.config, credentialProvider),
+							fetch: createAiProxyFetch(this.outboundHttp),
+						})
+					: aiMcpFetch,
 				// A test run or an eval answers MCP itself: no stored credential is read and no
 				// token is refreshed.
 				simulatedFetch: instrumentation?.mcpFetch?.(server.name),
@@ -1277,6 +1317,7 @@ export class AgentRuntimeReconstructionService {
 					projectId: runIdentity.projectId,
 					agentId: runIdentity.agentId,
 					instrumentToolAdditionalData,
+					guardModel: runIdentity.guardModel,
 				});
 			}
 			return null;

@@ -9,6 +9,7 @@ import type { OrchestrationMessage, WorkQueuePublisher } from '../../queue';
 import { ExecutionStartHandler } from '../execution-start-handler';
 import type { ExecutionRecord, ExecutionStore } from '../execution-store';
 import type { StepStore } from '../step-store';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 /** A publisher fake; tests that care assert on `publish`. */
 function makeLifecycleEventPublisher(): LifecycleEventPublisher {
@@ -51,7 +52,7 @@ function makeExecutionStore(overrides: Partial<ExecutionStore> = {}): ExecutionS
 }
 
 function makeOrchestrationQueue(): WorkQueuePublisher<OrchestrationMessage> {
-	return { publish: vi.fn() };
+	return fakeWorkQueuePublisher();
 }
 
 /** Only `createSteps` is exercised here; the rest belong to other handlers. */

@@ -4,11 +4,12 @@ import type { EngineLogger } from '../../logging';
 import type { StepMessage, WorkQueuePublisher } from '../../queue';
 import type { DueStep, StepStore } from '../step-store';
 import { WaitSweeper } from '../wait-sweeper';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 const SWEEP_MS = 1_000;
 
 function makeStepQueue(): WorkQueuePublisher<StepMessage> {
-	return { publish: vi.fn() };
+	return fakeWorkQueuePublisher();
 }
 
 function makeLogger(): EngineLogger {

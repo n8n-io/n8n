@@ -24,18 +24,22 @@ import {
 	type EngineRole,
 	type EngineRuntimeOptions,
 } from '../create-engine-runtime';
+import {
+	fakeWorkQueueConsumer,
+	fakeWorkQueuePublisher,
+} from '../../queue/__tests__/fake-work-queue';
 
-const fakePublisher = <T>() => ({ publish: vi.fn(async (_message: T) => {}) });
-const fakeConsumer = () => ({
-	start: vi.fn(),
-	stop: vi.fn(async () => {}),
-	size: vi.fn(async () => 0),
-});
 /** The queues that the runtime asks for, by name, and the factory that it asks. */
 const fakeQueues = () => {
 	const queues = {
-		orchestration: { publisher: fakePublisher<OrchestrationMessage>(), consumer: fakeConsumer() },
-		step: { publisher: fakePublisher<StepMessage>(), consumer: fakeConsumer() },
+		orchestration: {
+			publisher: fakeWorkQueuePublisher<OrchestrationMessage>(),
+			consumer: fakeWorkQueueConsumer<OrchestrationMessage>(),
+		},
+		step: {
+			publisher: fakeWorkQueuePublisher<StepMessage>(),
+			consumer: fakeWorkQueueConsumer<StepMessage>(),
+		},
 	};
 	const workQueueFactory = {
 		createPublisher: vi.fn((name: string) => queues[name as keyof typeof queues].publisher),
