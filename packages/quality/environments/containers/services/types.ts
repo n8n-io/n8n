@@ -91,9 +91,11 @@ export interface StackConfig {
 	/**
 	 * Opt-in PostgreSQL TLS configuration. Off by default.
 	 * Pass `true` to generate an ephemeral private CA and require TLS on TCP connections,
-	 * or pass an options object to supply a CA fixture or custom SANs.
-	 * Incompatible with `postgres: false`. When `requireTls` is true (default), incompatible with
-	 * `postgresExporter` and with `engine: 'in-process'` unless `env.N8N_ENGINE_DATABASE_URL` is provided.
+	 * or pass an options object to supply a CA fixture, custom SANs, or `requireTls: false`
+	 * (allows plaintext TCP alongside TLS).
+	 * Incompatible with `postgres: false`. When `requireTls` is `true` (default), it also installs
+	 * a `pg_hba.conf` requiring `hostssl` and is incompatible with `postgresExporter` and with
+	 * `engine: 'in-process'` unless you provide `env.N8N_ENGINE_DATABASE_URL`.
 	 */
 	postgresTls?: boolean | PostgresTlsOptions;
 	/**
