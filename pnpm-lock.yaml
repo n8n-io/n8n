@@ -3627,6 +3627,10 @@ importers:
         version: 3.25.76
 
   packages/@n8n/leases:
+    dependencies:
+      '@n8n/errors':
+        specifier: workspace:*
+        version: link:../errors
     devDependencies:
       '@n8n/oxlint-config':
         specifier: workspace:*
