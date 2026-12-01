@@ -289,6 +289,7 @@ export class ExecutionLimitsService {
 		loginId: string | undefined,
 		ctx: OperationContext,
 	): Promise<() => Promise<void>> {
+		await this.policyRepository.lockProject(projectId, ctx);
 		// Most projects have no policy, so their delete does not take the settings lock.
 		const policies = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
 		if (policies.length === 0) return async () => {};

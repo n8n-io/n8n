@@ -698,6 +698,27 @@ describe('ExecutionLimitsService', () => {
 				await Container.get(SettingsRepository).findByKey('features.executionLimits'),
 			).toBeNull();
 		});
+
+		it('locks the deleted project before it reads the policies of the project', async () => {
+			const project = await createTeamProject();
+			const repository = Container.get(ExecutionLimitPolicyRepository);
+			const lock = vi.spyOn(repository, 'lockProject');
+			const read = vi.spyOn(repository, 'findProjectPolicies');
+
+			try {
+				await Container.get(TransactionRunner).run(
+					{},
+					async (ctx) =>
+						await service.recordPolicyOfDeletedProject(project.id, USER_ID, undefined, ctx),
+				);
+
+				expect(lock).toHaveBeenCalledWith(project.id, expect.anything());
+				expect(lock.mock.invocationCallOrder[0]).toBeLessThan(read.mock.invocationCallOrder[0]);
+			} finally {
+				lock.mockRestore();
+				read.mockRestore();
+			}
+		});
 	});
 
 	describe('group assignments', () => {
