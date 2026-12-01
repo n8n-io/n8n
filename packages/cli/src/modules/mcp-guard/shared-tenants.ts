@@ -33,17 +33,29 @@ export class SharedTenantAdmin extends GymAdmin {
 
 	override async createTenant(tenant: string): Promise<void> {
 		this.holders.set(tenant, (this.holders.get(tenant) ?? 0) + 1);
-		const pending = this.creating.get(tenant);
+		// A forget wipes every lease of the tenant. The epoch tells whether ours is still there.
+		let leaseEpoch = this.tenantEpoch(tenant);
+		let pending = this.creating.get(tenant);
 		// Only the caller that starts the creation may drop the shared `creating` entry. A caller that
 		// waits for another one must not, because the tenant is live for the other vendors.
 		let owner = false;
 		try {
-			if (pending) {
+			while (pending) {
 				await pending;
 				// The gym can lose the tenant after it was made. Then make it again.
 				if (await this.tenantExists(tenant)) return;
-				this.forgetTenant(tenant);
-				this.holders.set(tenant, 1);
+				const current = this.creating.get(tenant);
+				if (current === pending) {
+					this.forgetTenant(tenant);
+					this.holders.set(tenant, 1);
+					break;
+				}
+				// Another caller made the tenant again while this one checked. Wait for that creation.
+				if (this.tenantEpoch(tenant) !== leaseEpoch) {
+					leaseEpoch = this.tenantEpoch(tenant);
+					this.holders.set(tenant, (this.holders.get(tenant) ?? 0) + 1);
+				}
+				pending = current;
 			}
 			owner = true;
 			const creation = super.createTenant(tenant);
