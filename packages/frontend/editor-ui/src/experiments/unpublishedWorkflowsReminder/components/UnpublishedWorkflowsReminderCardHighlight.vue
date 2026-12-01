@@ -52,19 +52,34 @@ const reminderWorkflow = useUnpublishedWorkflowsReminderCardWorkflow(
    so the frame sets its own color for each theme. */
 .highlight {
 	--reminder--frame-color: var(--color--pink-150);
+	--reminder--card-border-color: var(--reminder--frame-color);
 
 	margin-bottom: var(--spacing--2xs);
 	border-radius: var(--radius--xs);
 	background: var(--reminder--frame-color);
 }
 
+/* In the dark theme the brand tints the surface, and the frame has its own brand edge.
+   The card keeps the plain surface, with no visible border. */
+@mixin dark-frame {
+	--reminder--frame-color: color-mix(
+		in oklab,
+		var(--background--brand) 20%,
+		var(--background--surface)
+	);
+	--reminder--card-border-color: transparent;
+
+	border: var(--border-width) var(--border-style)
+		color-mix(in oklab, var(--background--brand) 40%, transparent);
+}
+
 [data-theme='dark'] .highlight {
-	--reminder--frame-color: var(--color--pink-900);
+	@include dark-frame;
 }
 
 @media (prefers-color-scheme: dark) {
 	body:not([data-theme]) .highlight {
-		--reminder--frame-color: var(--color--pink-900);
+		@include dark-frame;
 	}
 }
 
@@ -77,9 +92,9 @@ const reminderWorkflow = useUnpublishedWorkflowsReminderCardWorkflow(
 }
 
 /* The list gives each card an `!important` bottom margin. In the frame, the frame has it.
-   The pink card border is the 1px pink edge of the design, so the frame has no border. */
+   In the light theme the pink card border is the pink edge of the design. */
 .highlight :global(.card) {
 	margin-bottom: 0 !important;
-	border-color: var(--reminder--frame-color);
+	border-color: var(--reminder--card-border-color);
 }
 </style>
