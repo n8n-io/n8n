@@ -171,6 +171,24 @@ describe('NodeReferenceParserUtils', () => {
 				// $("n\\\'ew\\\"Name") -> n\'ew\"Name
 				expected: '$("n\\\\\\\'ew\\\\\\"Name")',
 			},
+			{
+				expression: '$node.Code1.data',
+				previousName: 'Code',
+				newName: 'Transform',
+				expected: '$node.Code1.data',
+			},
+			{
+				expression: '$node.Code_old.data',
+				previousName: 'Code',
+				newName: 'Transform',
+				expected: '$node.Code_old.data',
+			},
+			{
+				expression: '$node.Code.data',
+				previousName: 'Code',
+				newName: 'Transform',
+				expected: '$node.Transform.data',
+			},
 		])(
 			'should correctly transform expression "$expression" with previousName "$previousName" and newName "$newName"',
 			({ expression, previousName, newName, expected }) => {
