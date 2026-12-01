@@ -32,13 +32,15 @@ function toResult(expectation: string, verdict: JudgeVerdict | undefined): Build
 	if (!verdict) {
 		return { expectation, pass: false, reason: 'no verdict returned', incomplete: true };
 	}
-	// A not-applicable expectation has no verdict, so it stays out of the pass rate.
+	// The condition the expectation depends on did not occur. That is not a pass and
+	// not a fail, so it stays out of the pass rate and is counted on its own.
 	if (verdict.applicable === false) {
 		return {
 			expectation,
 			pass: false,
-			reason: `not applicable: ${verdict.reason}`,
+			reason: `not tested: ${verdict.reason}`,
 			incomplete: true,
+			notTested: true,
 		};
 	}
 	return { expectation, pass: verdict.pass, reason: verdict.reason };

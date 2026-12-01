@@ -34,6 +34,7 @@ import type {
 	AgentArtifact,
 	BuildExpectationResult,
 	MultiRunEvaluation,
+	TestCaseAggregation,
 	WorkflowTestCase,
 	WorkflowTestCaseResult,
 } from '../types';
@@ -98,6 +99,14 @@ function computeAggregateMetrics(evaluation: MultiRunEvaluation): AggregateMetri
 		passHatK,
 		passRatePerIter: computePassRatePerIter(evaluation),
 	};
+}
+
+/** Expectation trials across the run whose condition did not occur. */
+function countNotTested(testCases: TestCaseAggregation[]): number {
+	return testCases.reduce(
+		(sum, tc) => sum + tc.buildExpectations.reduce((n, ea) => n + ea.notTestedCount, 0),
+		0,
+	);
 }
 
 /** Pass rate of each iteration (over units = scenarios + evaluated expectations). */
@@ -462,6 +471,9 @@ export function writeEvalResults(
 			// Cases where nothing could be scored (all units incomplete / skipped) —
 			// reported apart from the pass rate, never as a silent pass.
 			notVerified: verification.notVerified,
+			// Expectation trials whose condition did not occur. Kept out of the pass
+			// rate, and reported here so an expectation that never triggers stays visible.
+			notTested: countNotTested(testCases),
 			...(checksSummary ? { workflowChecks: checksSummary } : {}),
 			...(buildSpendSummary ? { mcpBuild: buildSpendSummary } : {}),
 		},
@@ -507,6 +519,7 @@ export function writeEvalResults(
 				expectation: ea.expectation,
 				passCount: ea.passCount,
 				evaluatedCount: ea.evaluatedCount,
+				notTestedCount: ea.notTestedCount,
 				passAtK: terminalRate(ea.passAtK),
 				passHatK: terminalRate(ea.passHatK),
 			})),
