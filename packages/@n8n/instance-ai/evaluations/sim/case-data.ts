@@ -31,8 +31,11 @@ import {
 	writeScenarioChanges,
 } from './setup-writers';
 import type { SimAdminClient, SimArrival, SimService } from './sim-admin-client';
+import { transcriptPrefixFromSeed } from '../harness/conversation-seed';
 import type { EvalLogger } from '../harness/logger';
+import type { CaseSeed } from '../harness/schema';
 import type { ExecutionScenario } from '../types';
+import { agentTextOf } from '../utils/conversation-text';
 
 const worldsSchema = z.record(z.string(), z.record(z.string(), z.unknown()));
 
@@ -79,6 +82,8 @@ type StoredScenario = z.infer<typeof scenarioDataSchema>;
 
 export interface SimCaseInfo {
 	userRequest: string;
+	/** What the case gives before the live turns: the earlier conversation and the user's workflows. */
+	history?: string;
 	/** Every scenario of the case: the accounts are written to fit them all. */
 	scenarios?: ExecutionScenario[];
 }
@@ -92,6 +97,25 @@ export interface ScenarioData {
 	arrivals: SimArrival[];
 	faults: StoredScenario['faults'];
 	notes: string;
+}
+
+/** The earlier conversation and the workflows of an inline seed, as the text the data is written from. */
+export function seededHistory(seed: CaseSeed | undefined): string | undefined {
+	if (seed?.mode !== 'inline') return undefined;
+	const turns = transcriptPrefixFromSeed(seed.messages).flatMap((turn) => {
+		const said = agentTextOf(turn);
+		return [
+			...(turn.userMessage ? [`User: ${turn.userMessage}`] : []),
+			...(said ? [`Assistant: ${said}`] : []),
+		];
+	});
+	const workflows = seed.workflows.map(
+		(workflow) =>
+			`Workflow "${workflow.name}": ${JSON.stringify(
+				workflow.nodes.map(({ name, type, parameters }) => ({ name, type, parameters })),
+			)}`,
+	);
+	return [...turns, ...workflows].join('\n') || undefined;
 }
 
 export interface CaseDataContext {
@@ -151,6 +175,7 @@ async function writeCase(
 	const picked = await pickServices({
 		services: candidates,
 		userRequest: caseInfo.userRequest,
+		history: caseInfo.history,
 		scenarios,
 	});
 	const services = candidates.filter((s) => picked.includes(s.slug));
@@ -163,6 +188,7 @@ async function writeCase(
 				? await writeCaseWorlds({
 						services: trying,
 						userRequest: caseInfo.userRequest,
+						history: caseInfo.history,
 						scenarios,
 						previous,
 					})
@@ -270,10 +296,12 @@ async function inTurn<T>(file: string, work: () => Promise<T>): Promise<T> {
 	return await turn;
 }
 
+// Two cases can share a request and differ in what came before it.
 const caseFile = (context: CaseDataContext, caseInfo: SimCaseInfo) =>
-	path.join(context.dataDir, `${sha(caseInfo.userRequest)}.json`);
+	path.join(context.dataDir, `${sha([caseInfo.userRequest, caseInfo.history ?? ''])}.json`);
 
-const caseSource = (caseInfo: SimCaseInfo) => sha([CASE_INSTRUCTIONS, caseInfo.userRequest]);
+const caseSource = (caseInfo: SimCaseInfo) =>
+	sha([CASE_INSTRUCTIONS, caseInfo.userRequest, caseInfo.history ?? '']);
 
 /** The stored accounts of the case, written first when the store lacks them or holds another request's. */
 async function storedCase(

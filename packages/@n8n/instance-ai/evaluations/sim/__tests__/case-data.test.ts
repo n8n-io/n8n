@@ -13,7 +13,8 @@ import { mock } from 'vitest-mock-extended';
 
 import type { EvalLogger } from '../../harness/logger';
 import type { ExecutionScenario } from '../../types';
-import { scenarioDataFor } from '../case-data';
+import type { CaseSeed } from '../../harness/schema';
+import { scenarioDataFor, seededHistory } from '../case-data';
 import { pickServices, writeCaseWorlds, writeScenarioChanges } from '../setup-writers';
 import type { SimAdminClient, SimService } from '../sim-admin-client';
 
@@ -119,5 +120,66 @@ describe('scenarioDataFor', () => {
 
 		expect(data.services).toEqual(['google-sheets']);
 		expect(writeCaseWorlds).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('seededHistory', () => {
+	it('gives the earlier conversation and the workflows the user already has', () => {
+		const seed = {
+			mode: 'inline',
+			messages: [
+				{ role: 'user', content: [{ type: 'text', text: 'Log payments to sheet 1PaYmEnTs' }] },
+				{ role: 'assistant', content: [{ type: 'text', text: 'Done.' }] },
+			],
+			workflows: [
+				{
+					id: 'wf-1',
+					name: 'Billing events',
+					nodes: [
+						{ name: 'Alert', type: 'n8n-nodes-base.slack', parameters: { channel: '#billing' } },
+					],
+					connections: {},
+				},
+			],
+		} as unknown as CaseSeed;
+
+		const history = seededHistory(seed);
+
+		expect(history).toContain('User: Log payments to sheet 1PaYmEnTs');
+		expect(history).toContain('Assistant: Done.');
+		expect(history).toContain('Workflow "Billing events"');
+		expect(history).toContain('"channel":"#billing"');
+	});
+
+	it('gives nothing for a case without an inline seed', () => {
+		expect(seededHistory(undefined)).toBeUndefined();
+		expect(seededHistory({ mode: 'replay', threadId: 't-1' } as CaseSeed)).toBeUndefined();
+	});
+});
+
+describe('scenarioDataFor with a seeded history', () => {
+	it('writes the accounts from the history too, and keeps them apart from the same request without one', async () => {
+		const dataDir = await mkdtemp(path.join(tmpdir(), 'sim-case-data-'));
+		const admin = mock<SimAdminClient>();
+		admin.deleteTenant.mockResolvedValue();
+		admin.refsByService.mockResolvedValue({});
+		admin.seedWorld.mockResolvedValue({});
+		vi.mocked(pickServices).mockReset().mockResolvedValue(['slack']);
+		vi.mocked(writeCaseWorlds)
+			.mockReset()
+			.mockResolvedValue({ worlds: { slack: {} }, ids: [] });
+		vi.mocked(writeScenarioChanges)
+			.mockReset()
+			.mockResolvedValue({ worlds: {}, arrivals: [], faults: [], notes: '' });
+		const context = { admin, services: [service('slack')], dataDir };
+		const withHistory = { ...caseInfo, history: 'User: use sheet 1PaYmEnTs' };
+
+		await scenarioDataFor(context, withHistory, scenario('a'), logger);
+		await scenarioDataFor(context, caseInfo, scenario('a'), logger);
+
+		expect(vi.mocked(writeCaseWorlds).mock.calls[0][0].history).toBe('User: use sheet 1PaYmEnTs');
+		expect(writeCaseWorlds).toHaveBeenCalledTimes(2);
+		expect(await readdir(dataDir)).toHaveLength(2);
+		await rm(dataDir, { recursive: true, force: true });
 	});
 });

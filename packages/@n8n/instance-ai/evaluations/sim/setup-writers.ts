@@ -88,6 +88,15 @@ export interface FailedTry {
 	errors: string;
 }
 
+/** What the case gives before the live turns. It is part of the case, so the accounts must fit it. */
+const historySection = (history: string | undefined): string[] =>
+	history
+		? [
+				'## Before this conversation (the earlier conversation, and the workflows the user already has)',
+				cap(history, 24000),
+			]
+		: [];
+
 const failedTry = (previous: FailedTry | undefined): string[] =>
 	previous
 		? [
@@ -120,7 +129,7 @@ function parseWorlds(entries: Array<{ service: string; world: string }>) {
 }
 
 const PICK_INSTRUCTIONS = `You get one test case of an AI agent that builds n8n workflows for a user: the user's request and
-the test scenarios. You also get the list of SaaS services that a simulation can stand in for. Pick the services of the
+the test scenarios, and sometimes an earlier conversation and the workflows the user already has. You also get the list of SaaS services that a simulation can stand in for. Pick the services of the
 list that the user has an account on in this case: a service the request or a scenario names, or one a workflow must
 call to do what the request asks. Answer with slugs from the list only. A company's own API and any service that is not
 on the list are left out.`;
@@ -131,6 +140,7 @@ const pickSchema = z.object({ services: z.array(z.string()) });
 export async function pickServices(input: {
 	services: SimService[];
 	userRequest: string;
+	history?: string;
 	scenarios: ExecutionScenario[];
 }): Promise<string[]> {
 	const prompt = [
@@ -141,6 +151,7 @@ export async function pickServices(input: {
 				return `- ${s.slug} (hosts: ${s.hosts.join(', ')}${types.length > 0 ? `; n8n credentials: ${types.join(', ')}` : ''})`;
 			})
 			.join('\n'),
+		...historySection(input.history),
 		"## The user's request",
 		input.userRequest,
 		...input.scenarios.map(scenarioText),
@@ -164,9 +175,11 @@ const caseWorldsSchema = z.object({
 
 /** How the case's accounts are written; stored data written under other instructions is written again. */
 export const CASE_INSTRUCTIONS = `You prepare simulated SaaS services for the test of an AI agent that builds n8n workflows for a user.
-You write the user's accounts ONCE, from the user's request and the test scenarios alone. No workflow exists yet. A
-workflow that later uses a resource the request and the scenarios never mention must find it missing, as it would for
-a real user.
+You write the user's accounts ONCE, from the case alone: the user's request, the test scenarios and, when the case has
+them, the earlier conversation and the workflows the user already has. The workflow that the agent builds or changes
+in this case is not shown to you. A workflow that later uses a resource the case never mentions must find it missing,
+as it would for a real user. The accounts hold every resource that the earlier conversation or the user's own
+workflows name, with the names and ids they use.
 
 Write one world document per listed service, following its kinds, schemas and example: the user's accounts as they are
 when the user makes the request. Create every container the request or a scenario names or implies (a channel, a
@@ -190,6 +203,7 @@ export interface CaseWorlds {
 export async function writeCaseWorlds(input: {
 	services: SimService[];
 	userRequest: string;
+	history?: string;
 	scenarios: ExecutionScenario[];
 	previous?: FailedTry;
 }): Promise<CaseWorlds> {
@@ -197,6 +211,7 @@ export async function writeCaseWorlds(input: {
 		`## Services to prepare: ${input.services.map((s) => s.slug).join(', ')}`,
 		...input.services.map(serviceMaterial),
 		...identities(input.services),
+		...historySection(input.history),
 		"## The user's request",
 		input.userRequest,
 		...input.scenarios.map(scenarioText),
