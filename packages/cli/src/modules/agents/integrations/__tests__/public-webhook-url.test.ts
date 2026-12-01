@@ -28,6 +28,14 @@ describe('isPublicWebhookBaseUrl', () => {
 		'https://[::1]/',
 		'https://[fd00::1]/',
 		'https://[fe80::1]/',
+		'https://[fe81::1]/',
+		'https://[::ffff:192.168.1.1]/',
+		'https://[::ffff:127.0.0.1]/',
+		'https://192.0.0.1/',
+		'https://198.18.0.1/',
+		'https://0x7f000001/',
+		'https://localhost./',
+		'https://n8n.internal./',
 		'not a url',
 	])('rejects %s', (url) => {
 		expect(isPublicWebhookBaseUrl(url)).toBe(false);

@@ -1,29 +1,17 @@
-import { isIP } from 'node:net';
+import { SSRF_DEFAULT_BLOCKED_IP_RANGES } from '@n8n/config';
+import { BlockList, isIP } from 'node:net';
 
 const LOCAL_HOST_SUFFIXES = ['.localhost', '.local', '.internal'];
 
-function isPrivateIpv4(address: string): boolean {
-	const [a, b] = address.split('.').map(Number);
-	return (
-		a === 0 ||
-		a === 10 ||
-		a === 127 ||
-		(a === 169 && b === 254) ||
-		(a === 172 && b >= 16 && b <= 31) ||
-		(a === 192 && b === 168) ||
-		(a === 100 && b >= 64 && b <= 127)
-	);
-}
-
-function isPrivateIpv6(address: string): boolean {
-	const lower = address.toLowerCase();
-	return (
-		lower === '::' ||
-		lower === '::1' ||
-		lower.startsWith('fc') ||
-		lower.startsWith('fd') ||
-		lower.startsWith('fe80:')
-	);
+/**
+ * Private, loopback, link-local and reserved ranges. n8n's default SSRF
+ * blocklist already lists the addresses that the internet cannot reach, so it
+ * is reused here, not the configurable N8N_SSRF_BLOCKED_IP_RANGES.
+ */
+const nonPublicIps = new BlockList();
+for (const range of SSRF_DEFAULT_BLOCKED_IP_RANGES) {
+	const [network, prefix] = range.split('/');
+	nonPublicIps.addSubnet(network, Number(prefix), isIP(network) === 6 ? 'ipv6' : 'ipv4');
 }
 
 /**
@@ -41,19 +29,19 @@ export function isPublicWebhookBaseUrl(baseUrl: string): boolean {
 	}
 	if (url.protocol !== 'https:') return false;
 
-	const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+	// `URL` keeps the brackets of an IPv6 host and a trailing root dot (`localhost.`).
+	const host = url.hostname
+		.toLowerCase()
+		.replace(/^\[|\]$/g, '')
+		.replace(/\.+$/, '');
 	if (host === 'localhost' || LOCAL_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) {
 		return false;
 	}
-	switch (isIP(host)) {
-		case 4:
-			return !isPrivateIpv4(host);
-		case 6:
-			return !isPrivateIpv6(host);
-		default:
-			// A name without a dot, such as a Docker service name, resolves only locally.
-			return host.includes('.');
-	}
+	const family = isIP(host);
+	// BlockList also matches IPv4-mapped IPv6 addresses against the IPv4 ranges.
+	if (family !== 0) return !nonPublicIps.check(host, family === 6 ? 'ipv6' : 'ipv4');
+	// A name without a dot, such as a Docker service name, resolves only locally.
+	return host.includes('.');
 }
 
 /** What the Agent Builder tells the user when a channel cannot get events at this URL. */

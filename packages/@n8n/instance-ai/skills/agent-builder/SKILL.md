@@ -218,7 +218,9 @@ not call it twice for the same check.
 
 Run `agent_builder_call_agent` through `call_tool` to verify the Agent's behavior, not its channel
 integrations. After you configure a channel, tell the user to publish the
-Agent and message it from the connected platform to verify the channel.
+Agent and message it from the connected platform to verify the channel. For a
+channel with `webhookUrlWarning`, do not suggest this: the channel gets no
+messages until the webhook URL is public and the channel is set up again.
 
 Standard tool approvals pause `agent_builder_call_agent` until the user
 approves or rejects them in this chat. If it returns `approval_required` for an
