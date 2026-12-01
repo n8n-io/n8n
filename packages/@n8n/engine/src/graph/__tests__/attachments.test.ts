@@ -258,6 +258,24 @@ describe('validateExecutableGraph with attachments', () => {
 
 		expect(() => validateExecutableGraph(graph)).not.toThrow();
 	});
+
+	it('checks each attached node once, even when many paths lead through it', () => {
+		// 40 layers of two attached nodes, each attached to both nodes of the next
+		// layer: 2^40 paths. The check ends only if it does not retrace them.
+		const layers = 40;
+		const nodes: GraphNode[] = [];
+		const attachments: GraphAttachment[] = [];
+		for (let layer = 0; layer < layers; layer++) {
+			nodes.push(tool(`a${layer}`), tool(`b${layer}`));
+			const targets = layer === layers - 1 ? ['agent'] : [`a${layer + 1}`, `b${layer + 1}`];
+			for (const from of [`a${layer}`, `b${layer}`]) {
+				for (const to of targets) attachments.push({ from, to, kind: 'ai_tool', inputIndex: 0 });
+			}
+		}
+		const graph = withAttachments([...agentGraph().attachments!, ...attachments], nodes);
+
+		expect(() => validateExecutableGraph(graph)).not.toThrow();
+	});
 });
 
 describe('workflowGraphSchema with attachments', () => {
