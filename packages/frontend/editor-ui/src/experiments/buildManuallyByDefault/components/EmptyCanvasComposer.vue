@@ -26,6 +26,8 @@ const props = defineProps<{
 const ASSISTANT_BUTTON_SELECTOR = '[data-test-id="instance-ai-canvas-action-button"]';
 // The input grows with the prompt up to this many lines, then scrolls.
 const MAX_INPUT_LINES = 8;
+// While the user writes, the input shows at least this many lines.
+const MIN_ACTIVE_LINES = 3;
 
 const i18n = useI18n();
 const router = useRouter();
@@ -44,19 +46,19 @@ const flightDotRef = useTemplateRef<HTMLDivElement>('flightDot');
 const prompt = ref('');
 const isSending = ref(false);
 const hasText = computed(() => prompt.value.trim().length > 0);
-/** True when the prompt takes more than one line. The composer is a pill until then. */
+const isFocused = ref(false);
+/** True when the input shows more than one line. The composer is a pill until then. */
 const isMultiline = ref(false);
 
 /**
- * Sizes the input to its content, from one line to MAX_INPUT_LINES lines.
- * Returns true when the prompt switched between one line and more.
+ * Sizes the input: one line while it is empty and has no focus, otherwise
+ * MIN_ACTIVE_LINES to MAX_INPUT_LINES lines.
+ * Returns true when the input switched between one line and more.
  */
 function resizeInput(): boolean {
 	const input = inputRef.value;
 	if (!input) return false;
-	// An empty input measures its placeholder, which can wrap on a narrow composer.
-	// The empty composer is always the one-line pill.
-	if (input.value === '') {
+	if (input.value === '' && !isFocused.value) {
 		const wasMultiline = isMultiline.value;
 		isMultiline.value = false;
 		input.style.height = '';
@@ -64,6 +66,12 @@ function resizeInput(): boolean {
 	}
 	const lineHeight = parseFloat(getComputedStyle(input).lineHeight);
 	if (!lineHeight) return false;
+	// An empty input measures its placeholder, which can wrap on a narrow composer.
+	if (input.value === '') {
+		const style = getComputedStyle(input);
+		const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) || 0;
+		return setInputLines(input, MIN_ACTIVE_LINES, lineHeight, padding);
+	}
 
 	// Measure the content at its natural height without animating, then animate from
 	// the height shown now. Restoring the current computed height, not the inline target,
@@ -75,17 +83,24 @@ function resizeInput(): boolean {
 	input.style.height = '0';
 	const style = getComputedStyle(input);
 	const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) || 0;
-	const lines = Math.max(1, Math.round((input.scrollHeight - padding) / lineHeight));
+	const lines = Math.round((input.scrollHeight - padding) / lineHeight);
 	input.style.height = previousHeight;
 	void input.offsetHeight;
 	input.style.transition = transition;
 
+	return setInputLines(input, Math.max(lines, MIN_ACTIVE_LINES), lineHeight, padding);
+}
+
+function setInputLines(
+	input: HTMLTextAreaElement,
+	lines: number,
+	lineHeight: number,
+	padding: number,
+): boolean {
 	const wasMultiline = isMultiline.value;
-	isMultiline.value = lines > 1;
-	input.style.height = isMultiline.value
-		? `${Math.min(lines, MAX_INPUT_LINES) * lineHeight + padding}px`
-		: '';
-	return isMultiline.value !== wasMultiline;
+	isMultiline.value = true;
+	input.style.height = `${Math.min(lines, MAX_INPUT_LINES) * lineHeight + padding}px`;
+	return !wasMultiline;
 }
 
 async function fitInput() {
@@ -100,6 +115,9 @@ async function fitInput() {
 }
 
 watch(prompt, fitInput);
+// The input opens to MIN_ACTIVE_LINES on focus. It goes back to one line on blur
+// only when it is empty.
+watch(isFocused, fitInput);
 
 // The composer leaves the DOM when the canvas gets a node and comes back with a new
 // input, while the prompt stays. Size the new input to it.
@@ -270,6 +288,8 @@ async function onConnectOptionClick(client: EmptyCanvasConnectOption) {
 						data-test-id="empty-canvas-composer-input"
 						data-attr="empty-canvas-composer-input"
 						@keydown="onKeyDown"
+						@focus="isFocused = true"
+						@blur="isFocused = false"
 					/>
 					<N8nSendStopButton
 						:class="$style.send"
@@ -357,13 +377,9 @@ $form-padding-block: var(--spacing--2xs);
 $form-padding-right: var(--spacing--2xs);
 $form-gap: var(--spacing--4xs);
 $send-button-size: var(--height--md);
-// Extra space between the send button and the right border in the multiline layout,
-// so a classic scrollbar (about 11px) does not run under the button.
-$scrollbar-clearance: var(--spacing--4xs);
-// Space the input keeps free for the send button in the multiline layout.
-$send-reserve: calc(
-	#{$form-gap} + #{$send-button-size} + #{$form-padding-right} + #{$scrollbar-clearance}
-);
+// Space the input keeps free for the send button in the multiline layout. The form's
+// right padding is wider than the thin scrollbar, so the button stays clear of it.
+$send-reserve: calc(#{$form-gap} + #{$send-button-size} + #{$form-padding-right});
 
 .root {
 	position: absolute;
@@ -475,7 +491,6 @@ $send-reserve: calc(
 	// and the scrollbar sits on the right border. The padding keeps the text clear of
 	// the send button, which sits on top of the input.
 	.formMultiline & {
-		// The send button's clearance margin also takes space, so the input runs past it too.
 		margin-right: calc(#{$send-reserve} * -1);
 		padding-right: $send-reserve;
 		overflow-y: auto;
@@ -483,13 +498,10 @@ $send-reserve: calc(
 	}
 }
 
-// Keeps the send button above the input, which runs under it.
+// Keeps the send button above the input, which runs under it. The button keeps the
+// same place in both layouts.
 .send {
 	position: relative;
-
-	.formMultiline & {
-		margin-right: $scrollbar-clearance;
-	}
 }
 
 .connectRow {

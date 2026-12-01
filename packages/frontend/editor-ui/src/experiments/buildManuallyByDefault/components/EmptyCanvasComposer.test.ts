@@ -264,22 +264,44 @@ describe('EmptyCanvasComposer', () => {
 
 		afterEach(() => vi.restoreAllMocks());
 
-		it('keeps one line for a short prompt', async () => {
+		const lines = (count: number) =>
+			Array.from({ length: count }, (_, i) => `Line ${i + 1}`).join('{Shift>}{Enter}{/Shift}');
+
+		it('shows one line while the composer is empty and has no focus', () => {
+			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
+
+			expect(getByTestId('empty-canvas-composer-input').style.height).toBe('');
+		});
+
+		it('opens to three lines on focus', async () => {
+			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
+			const input = getByTestId('empty-canvas-composer-input');
+
+			await userEvent.click(input);
+
+			await waitFor(() => expect(input.style.height).toBe(`${3 * LINE_HEIGHT}px`));
+		});
+
+		it('keeps three lines for a short prompt, also after the input loses focus', async () => {
 			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
 			const input = getByTestId('empty-canvas-composer-input');
 
 			await userEvent.type(input, 'Hi');
+			await waitFor(() => expect(input.style.height).toBe(`${3 * LINE_HEIGHT}px`));
 
-			await waitFor(() => expect(input.style.height).toBe(''));
+			await userEvent.click(document.body);
+
+			await waitFor(() => expect(input).not.toHaveFocus());
+			expect(input.style.height).toBe(`${3 * LINE_HEIGHT}px`);
 		});
 
 		it('grows with the prompt', async () => {
 			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
 			const input = getByTestId('empty-canvas-composer-input');
 
-			await userEvent.type(input, 'One{Shift>}{Enter}{/Shift}Two{Shift>}{Enter}{/Shift}Three');
+			await userEvent.type(input, lines(5));
 
-			await waitFor(() => expect(input.style.height).toBe(`${3 * LINE_HEIGHT}px`));
+			await waitFor(() => expect(input.style.height).toBe(`${5 * LINE_HEIGHT}px`));
 		});
 
 		it('stops growing at eight lines', async () => {
@@ -292,38 +314,35 @@ describe('EmptyCanvasComposer', () => {
 		});
 
 		it('measures again when the form gets narrower', async () => {
-			let lines = 2;
+			let contentLines = 4;
 			vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(
-				() => lines * LINE_HEIGHT,
+				() => contentLines * LINE_HEIGHT,
 			);
 			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
 			const input = getByTestId('empty-canvas-composer-input');
 			resizeObserverCallback?.([{ contentRect: { width: 400 } }]);
 			await userEvent.type(input, 'A long prompt');
-			await waitFor(() => expect(input.style.height).toBe(`${2 * LINE_HEIGHT}px`));
+			await waitFor(() => expect(input.style.height).toBe(`${4 * LINE_HEIGHT}px`));
 
-			lines = 3;
+			contentLines = 5;
 			resizeObserverCallback?.([{ contentRect: { width: 300 } }]);
 
-			await waitFor(() => expect(input.style.height).toBe(`${3 * LINE_HEIGHT}px`));
+			await waitFor(() => expect(input.style.height).toBe(`${5 * LINE_HEIGHT}px`));
 		});
 
 		it('sizes the input to the kept prompt when the composer comes back', async () => {
 			const { getByTestId, rerender } = render({ props: { isCanvasEmpty: true } });
-			await userEvent.type(
-				getByTestId('empty-canvas-composer-input'),
-				'One{Shift>}{Enter}{/Shift}Two',
-			);
+			await userEvent.type(getByTestId('empty-canvas-composer-input'), lines(4));
 
 			await rerender({ isCanvasEmpty: false });
 			await rerender({ isCanvasEmpty: true });
 
 			const input = getByTestId('empty-canvas-composer-input');
-			expect(input).toHaveValue('One\nTwo');
-			await waitFor(() => expect(input.style.height).toBe(`${2 * LINE_HEIGHT}px`));
+			expect(input).toHaveValue('Line 1\nLine 2\nLine 3\nLine 4');
+			await waitFor(() => expect(input.style.height).toBe(`${4 * LINE_HEIGHT}px`));
 		});
 
-		it('keeps the empty composer on one line when the placeholder wraps', async () => {
+		it('opens the empty composer to three lines when the placeholder wraps', async () => {
 			// The placeholder takes two lines on a narrow composer.
 			vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
 				this: HTMLTextAreaElement,
@@ -337,16 +356,19 @@ describe('EmptyCanvasComposer', () => {
 			await userEvent.clear(input);
 			resizeObserverCallback?.([{ contentRect: { width: 280 } }]);
 
-			await waitFor(() => expect(input.style.height).toBe(''));
+			await waitFor(() => expect(input.style.height).toBe(`${3 * LINE_HEIGHT}px`));
 		});
 
-		it('goes back to one line when the prompt is cleared', async () => {
+		it('goes back to one line when the cleared input loses focus', async () => {
 			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
 			const input = getByTestId('empty-canvas-composer-input');
-			await userEvent.type(input, 'One{Shift>}{Enter}{/Shift}Two');
-			await waitFor(() => expect(input.style.height).toBe(`${2 * LINE_HEIGHT}px`));
+			await userEvent.type(input, lines(5));
+			await waitFor(() => expect(input.style.height).toBe(`${5 * LINE_HEIGHT}px`));
 
 			await userEvent.clear(input);
+			await waitFor(() => expect(input.style.height).toBe(`${3 * LINE_HEIGHT}px`));
+
+			await userEvent.click(document.body);
 
 			await waitFor(() => expect(input.style.height).toBe(''));
 		});
