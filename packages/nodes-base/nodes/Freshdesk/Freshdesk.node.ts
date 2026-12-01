@@ -11,12 +11,10 @@ import { NodeConnectionTypes, NodeOperationError, requestPath } from 'n8n-workfl
 
 import { contactFields, contactOperations } from './ContactDescription';
 import type { ICreateContactBody } from './ContactInterface';
-import {
-	capitalize,
+import {capitalize,
 	freshdeskApiRequest,
 	freshdeskApiRequestAllItems,
-	// validateJSON,
-} from './GenericFunctions';
+	// validateJSON,, freshdeskOrderByToApiValue } from './GenericFunctions';
 
 const Status = {
 	Open: 2,
@@ -1310,7 +1308,7 @@ export class Freshdesk implements INodeType {
 							qs.updated_since = options.updatedSince as string;
 						}
 						if (options.orderBy) {
-							qs.order_by = options.orderBy as string;
+							qs.order_by = freshdeskOrderByToApiValue(options.orderBy as string);
 						}
 						if (options.order) {
 							qs.order_type = options.order as string;

@@ -93,3 +93,13 @@ export function capitalize(s: string): string {
 	if (typeof s !== 'string') return '';
 	return s.charAt(0).toUpperCase() + s.slice(1);
 }
+
+/** Convert the node's camelCase Order By values to Freshdesk's snake_case API values. */
+export function freshdeskOrderByToApiValue(value: string): string {
+	const orderByValues: Record<string, string> = {
+		createdAt: 'created_at',
+		dueBy: 'due_by',
+		updatedAt: 'updated_at',
+	};
+	return orderByValues[value] ?? value;
+}

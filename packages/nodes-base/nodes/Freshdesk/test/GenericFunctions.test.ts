@@ -2,7 +2,7 @@ import { mockDeep } from 'vitest-mock-extended';
 import type { IExecuteFunctions } from 'n8n-workflow';
 import { requestPath } from 'n8n-workflow';
 
-import { freshdeskApiRequest } from '../GenericFunctions';
+import { freshdeskApiRequest, freshdeskOrderByToApiValue } from '../GenericFunctions';
 
 describe('freshdeskApiRequest', () => {
 	it('should encode path values in the request URL', async () => {
@@ -20,5 +20,19 @@ describe('freshdeskApiRequest', () => {
 				}),
 			}),
 		);
+	});
+});
+
+describe('freshdeskOrderByToApiValue', () => {
+	it.each([
+		['createdAt', 'created_at'],
+		['dueBy', 'due_by'],
+		['updatedAt', 'updated_at'],
+	])('maps %s to %s', (value, expected) => {
+		expect(freshdeskOrderByToApiValue(value)).toBe(expected);
+	});
+
+	it('leaves unknown values unchanged', () => {
+		expect(freshdeskOrderByToApiValue('status')).toBe('status');
 	});
 });
