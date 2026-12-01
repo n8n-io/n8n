@@ -447,17 +447,27 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 		return sources;
 	}
 
-	/** Include the latest timeline only while its execution is running. */
+	/**
+	 * Include the latest timeline only while its execution is running.
+	 * Set `includeTimeline` to false to load the status only.
+	 */
 	async findLatestStatusesByThreadIds(
 		threadIds: string[],
+		{ includeTimeline = true }: { includeTimeline?: boolean } = {},
 	): Promise<Map<string, Pick<AgentExecution, 'status' | 'timeline'>>> {
 		if (threadIds.length === 0) return new Map();
 
 		const tableName = this.metadata.tablePath;
-		const rows = await this.createQueryBuilder('e')
-			.select(['e."threadId" AS "threadId"', 'e."status" AS "status"'])
-			.addSelect('CASE WHEN e."status" = :running THEN e."timeline" ELSE NULL END', 'timeline')
-			.setParameter('running', 'running')
+		const query = this.createQueryBuilder('e').select([
+			'e."threadId" AS "threadId"',
+			'e."status" AS "status"',
+		]);
+		if (includeTimeline) {
+			query
+				.addSelect('CASE WHEN e."status" = :running THEN e."timeline" ELSE NULL END', 'timeline')
+				.setParameter('running', 'running');
+		}
+		const rows = await query
 			.where('e."threadId" IN (:...threadIds)', { threadIds })
 			.andWhere(
 				`e.id = (SELECT e2.id FROM ${tableName} e2 ` +
@@ -467,7 +477,7 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 			.getRawMany<{
 				threadId: string;
 				status: AgentExecutionStatus;
-				timeline: AgentExecution['timeline'] | string;
+				timeline?: AgentExecution['timeline'] | string;
 			}>();
 
 		return new Map(
@@ -476,7 +486,7 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 				const timeline: AgentExecution['timeline'] =
 					typeof row.timeline === 'string'
 						? jsonParse<AgentExecution['timeline']>(row.timeline)
-						: row.timeline;
+						: (row.timeline ?? null);
 				return [row.threadId, { status: row.status, timeline }];
 			}),
 		);

@@ -1494,6 +1494,7 @@ export class AgentBackgroundJobService {
 
 		const statuses = await this.executionRepository.findLatestStatusesByThreadIds(
 			orphans.map(({ childThreadId }) => childThreadId),
+			{ includeTimeline: false },
 		);
 		let settledAny = false;
 		for (const { job, childThreadId } of orphans) {

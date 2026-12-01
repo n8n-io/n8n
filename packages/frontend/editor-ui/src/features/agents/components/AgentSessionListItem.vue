@@ -20,6 +20,7 @@ import { useRelativeTimestamp } from '../utils/relative-time';
 import { useThreadTitle } from '../utils/thread-title';
 import { resolveToolNameForDisplay } from '../utils/toolDisplayName';
 import type { SessionTreeRow } from '../utils/session-tree';
+import { formatDuration } from '../session-timeline.utils';
 
 type OriginPresentation = { icon: IconName; label: string };
 const props = defineProps<{
@@ -40,7 +41,8 @@ function formatDateTooltip(thread: AgentExecutionThread): string {
 	const { date, time } = convertToDisplayDate(thread.updatedAt);
 	const dateLabel = `${date} ${time.slice(0, 5)}`;
 	if (!thread.status || thread.status === 'running') return dateLabel;
-	return `${dateLabel} • ${formatDuration(thread.totalDuration)}`;
+	const duration = formatDuration(thread.totalDuration);
+	return duration ? `${dateLabel} • ${duration}` : dateLabel;
 }
 
 function getTotalTokens(thread: AgentExecutionThread): number {
@@ -80,6 +82,11 @@ function getStatusIconColor(status: AgentSessionStatus): IconColor {
 		default:
 			return 'text-base';
 	}
+}
+
+function failureMessage(thread: AgentExecutionThread): string {
+	if (thread.status !== 'error') return '';
+	return thread.failureSummary?.latest.message ?? '';
 }
 
 function statusLabel(status: AgentSessionStatus): string {
@@ -144,15 +151,21 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 		case 'public_api':
 			return { icon: 'plug', label: i18n.baseText('agentSessions.origin.publicApi') };
 		case 'slack':
+			return { icon: source, label: i18n.baseText('agentSessions.origin.slack') };
 		case 'telegram':
+			return { icon: source, label: i18n.baseText('agentSessions.origin.telegram') };
 		case 'linear':
+			return { icon: source, label: i18n.baseText('agentSessions.origin.linear') };
 		case 'discord':
+			return { icon: source, label: i18n.baseText('agentSessions.origin.discord') };
 		case 'teams':
-			return { icon: source, label: source.charAt(0).toUpperCase() + source.slice(1) };
+			return { icon: source, label: i18n.baseText('agentSessions.origin.teams') };
 		case 'whatsapp':
-			return { icon: source, label: 'WhatsApp' };
+			return { icon: source, label: i18n.baseText('agentSessions.origin.whatsapp') };
 		case 'chat':
 		case 'n8n_chat':
+			return { icon: 'message-circle', label: i18n.baseText('agentSessions.origin.n8nChat') };
+		case 'preview':
 		case undefined:
 			return { icon: 'flask-conical', label: i18n.baseText('agentSessions.origin.preview') };
 		default:
@@ -161,12 +174,6 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 				label: rawSource ? rawSource.charAt(0).toUpperCase() + rawSource.slice(1) : '',
 			};
 	}
-}
-
-function formatDuration(ms: number): string {
-	if (ms < 1000) return `${ms}ms`;
-	const seconds = ms / 1000;
-	return Number.isInteger(seconds) ? `${seconds}s` : `${seconds.toFixed(1)}s`;
 }
 </script>
 
@@ -225,14 +232,20 @@ function formatDuration(ms: number): string {
 						size="medium"
 						data-testid="agent-session-status-indicator"
 					/>
-					<N8nIcon
+					<N8nTooltip
 						v-else-if="row.thread.status"
-						:icon="getStatusIcon(row.thread.status)"
-						:color="getStatusIconColor(row.thread.status)"
-						:aria-label="statusLabel(row.thread.status)"
-						size="medium"
-						data-testid="agent-session-status-indicator"
-					/>
+						:content="failureMessage(row.thread)"
+						:disabled="!failureMessage(row.thread)"
+						placement="top"
+					>
+						<N8nIcon
+							:icon="getStatusIcon(row.thread.status)"
+							:color="getStatusIconColor(row.thread.status)"
+							:aria-label="statusLabel(row.thread.status)"
+							size="medium"
+							data-testid="agent-session-status-indicator"
+						/>
+					</N8nTooltip>
 				</div>
 				<RouterLink
 					:class="$style.sessionLink"
@@ -260,16 +273,22 @@ function formatDuration(ms: number): string {
 							</N8nText>
 						</Transition>
 					</div>
-					<N8nText
+					<N8nTooltip
 						v-else
-						:class="$style.sessionTitle"
-						step="sm"
-						color="text-dark"
-						bold
-						data-test-id="agent-session-title"
+						:content="failureMessage(row.thread)"
+						:disabled="!failureMessage(row.thread)"
+						placement="top"
 					>
-						{{ threadTitleOf(row.thread) }}
-					</N8nText>
+						<N8nText
+							:class="$style.sessionTitle"
+							step="sm"
+							color="text-dark"
+							bold
+							data-test-id="agent-session-title"
+						>
+							{{ threadTitleOf(row.thread) }}
+						</N8nText>
+					</N8nTooltip>
 				</RouterLink>
 			</div>
 			<div v-if="row.thread.status !== 'running'" :class="$style.listEnd">

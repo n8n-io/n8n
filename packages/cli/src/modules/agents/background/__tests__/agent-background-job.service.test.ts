@@ -887,9 +887,10 @@ describe('settle', () => {
 		// with the handle gone, listing consults the child execution status.
 		jobRepository.findByParentThread.mockResolvedValue([makeJob()]);
 		await service.listForThread('thread-1');
-		expect(executionRepository.findLatestStatusesByThreadIds).toHaveBeenCalledWith([
-			'child-thread-1',
-		]);
+		expect(executionRepository.findLatestStatusesByThreadIds).toHaveBeenCalledWith(
+			['child-thread-1'],
+			{ includeTimeline: false },
+		);
 	});
 
 	it('keeps the active abort handle when a stale settlement loses', async () => {

@@ -2,7 +2,7 @@
 import type * as AgentThreadsApiModule from '../composables/useAgentThreadsApi';
 import { createTestingPinia } from '@pinia/testing';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 // Hoisted mock state so vi.mock factories (which run before any imports)
@@ -314,7 +314,7 @@ async function mountView({
 	storeState.nextCursor = null;
 	storeState.filters = filters;
 
-	return mount(AgentSessionsListView, {
+	const wrapper = mount(AgentSessionsListView, {
 		props: {
 			embedded: true,
 			projectId: 'project-1',
@@ -323,6 +323,17 @@ async function mountView({
 		},
 		global: { plugins: [createTestingPinia({ createSpy: vi.fn })], provide },
 	});
+	mountedWrappers.add(wrapper);
+	return wrapper;
+}
+
+const mountedWrappers = new Set<VueWrapper>();
+
+function unmountAll() {
+	for (const wrapper of mountedWrappers) {
+		if (!wrapper.vm.$.isUnmounted) wrapper.unmount();
+	}
+	mountedWrappers.clear();
 }
 
 describe('AgentSessionsListView', () => {
@@ -340,6 +351,7 @@ describe('AgentSessionsListView', () => {
 	});
 
 	afterEach(() => {
+		unmountAll();
 		documentAddEventListenerSpy.mockRestore();
 		documentRemoveEventListenerSpy.mockRestore();
 	});
@@ -960,16 +972,17 @@ describe('AgentSessionsListView', () => {
 	});
 
 	it.each([
-		[{ source: 'slack' }, 'Slack', 'slack'],
-		[{ source: 'telegram' }, 'Telegram', 'telegram'],
-		[{ source: 'linear' }, 'Linear', 'linear'],
-		[{ source: 'discord' }, 'Discord', 'discord'],
-		[{ source: 'whatsapp' }, 'WhatsApp', 'whatsapp'],
+		[{ source: 'slack' }, 'agentSessions.origin.slack', 'slack'],
+		[{ source: 'telegram' }, 'agentSessions.origin.telegram', 'telegram'],
+		[{ source: 'linear' }, 'agentSessions.origin.linear', 'linear'],
+		[{ source: 'discord' }, 'agentSessions.origin.discord', 'discord'],
+		[{ source: 'whatsapp' }, 'agentSessions.origin.whatsapp', 'whatsapp'],
 		[{ source: 'instance-ai' }, 'n8n Assistant', 'n8n-assistant'],
 		[{ source: 'mcp' }, 'MCP', 'flask-conical'],
 		[{ source: null }, 'Preview', 'flask-conical'],
-		[{ source: 'chat' }, 'Preview', 'flask-conical'],
-		[{ source: 'n8n_chat' }, 'Preview', 'flask-conical'],
+		[{ source: 'preview' }, 'Preview', 'flask-conical'],
+		[{ source: 'chat' }, 'n8n Chat', 'message-circle'],
+		[{ source: 'n8n_chat' }, 'n8n Chat', 'message-circle'],
 		[{ source: 'n8n_chat_production' }, 'n8n Chat', 'message-square'],
 		[{ source: 'workflow' }, 'Workflow', 'workflow'],
 		[{ source: 'webhook' }, 'API', 'plug'],
@@ -978,9 +991,9 @@ describe('AgentSessionsListView', () => {
 		[{ parentThreadId: 'parent-1', source: 'slack' }, 'Sub-agent', 'bot'],
 		[{ source: 'task' }, 'Schedule', 'clock'],
 		[{ taskId: 'task-1', source: 'slack' }, 'Schedule', 'clock'],
-		[{ source: 'teams' }, 'Teams', 'teams'],
+		[{ source: 'teams' }, 'agentSessions.origin.teams', 'teams'],
 		[{ source: 'future-channel' }, 'Future-channel', 'plug'],
-		[{ source: ' Slack ' }, 'Slack', 'slack'],
+		[{ source: ' Slack ' }, 'agentSessions.origin.slack', 'slack'],
 	] as const)(
 		'renders origin chip for %j as %s with the %s icon',
 		async (overrides, expectedLabel, expectedIcon) => {
