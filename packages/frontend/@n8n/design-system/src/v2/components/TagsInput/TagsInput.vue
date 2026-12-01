@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { reactiveOmit, reactivePick } from '@vueuse/core';
-import { computed, useAttrs, useCssModule, useTemplateRef } from 'vue';
+import { computed, useAttrs, useCssModule, useTemplateRef, type AriaAttributes } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 import { useI18n } from '@n8n/design-system/composables/useI18n';
@@ -25,14 +25,26 @@ import type {
 
 defineOptions({ inheritAttrs: false });
 
+function toAriaBoolean(value: unknown): AriaAttributes['aria-required'] {
+	if (value === '') return true;
+	return typeof value === 'boolean' || value === 'true' || value === 'false' ? value : undefined;
+}
+
 const attrs = useAttrs();
-const inputAttrs = reactivePick(
-	attrs,
-	'aria-invalid',
-	'aria-labelledby',
-	'aria-describedby',
-	'aria-required',
-);
+const inputAttrs = computed<
+	Pick<AriaAttributes, 'aria-invalid' | 'aria-labelledby' | 'aria-describedby' | 'aria-required'>
+>(() => {
+	const invalid = attrs['aria-invalid'];
+	const labelledBy = attrs['aria-labelledby'];
+	const describedBy = attrs['aria-describedby'];
+	return {
+		'aria-invalid':
+			invalid === 'grammar' || invalid === 'spelling' ? invalid : toAriaBoolean(invalid),
+		'aria-labelledby': typeof labelledBy === 'string' ? labelledBy : undefined,
+		'aria-describedby': typeof describedBy === 'string' ? describedBy : undefined,
+		'aria-required': toAriaBoolean(attrs['aria-required']),
+	};
+});
 const rootAttrs = reactiveOmit(attrs, [
 	'aria-invalid',
 	'aria-labelledby',
