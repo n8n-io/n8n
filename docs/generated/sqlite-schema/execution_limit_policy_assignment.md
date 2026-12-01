@@ -54,6 +54,7 @@ erDiagram
   varchar id PK
   INTEGER maxExecutions
   varchar_128_ name
+  varchar_16_ periodUnit
   datetime_3_ updatedAt
 }
 "project" {

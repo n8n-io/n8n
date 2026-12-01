@@ -88,9 +88,9 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.execution_ledger_parked](public.execution_ledger_parked.md) | 20 |  | BASE TABLE |
 | [public.execution_limit_audit](public.execution_limit_audit.md) | 9 |  | BASE TABLE |
 | [public.execution_limit_instance_usage](public.execution_limit_instance_usage.md) | 5 |  | BASE TABLE |
-| [public.execution_limit_policy](public.execution_limit_policy.md) | 5 |  | BASE TABLE |
+| [public.execution_limit_policy](public.execution_limit_policy.md) | 6 |  | BASE TABLE |
 | [public.execution_limit_policy_assignment](public.execution_limit_policy_assignment.md) | 3 |  | BASE TABLE |
-| [public.execution_limit_policy_group_assignment](public.execution_limit_policy_group_assignment.md) | 3 |  | BASE TABLE |
+| [public.execution_limit_policy_scope_assignment](public.execution_limit_policy_scope_assignment.md) | 3 |  | BASE TABLE |
 | [public.execution_limit_usage](public.execution_limit_usage.md) | 6 |  | BASE TABLE |
 | [public.execution_metadata](public.execution_metadata.md) | 4 |  | BASE TABLE |
 | [public.folder](public.folder.md) | 7 |  | BASE TABLE |
@@ -368,7 +368,7 @@ erDiagram
 "public.execution_entity" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.execution_limit_policy_assignment" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.execution_limit_policy_assignment" }o--|| "public.execution_limit_policy" : "FOREIGN KEY (#quot;policyId#quot;) REFERENCES execution_limit_policy(id) ON DELETE CASCADE"
-"public.execution_limit_policy_group_assignment" }o--|| "public.execution_limit_policy" : "FOREIGN KEY (#quot;policyId#quot;) REFERENCES execution_limit_policy(id) ON DELETE CASCADE"
+"public.execution_limit_policy_scope_assignment" }o--|| "public.execution_limit_policy" : "FOREIGN KEY (#quot;policyId#quot;) REFERENCES execution_limit_policy(id) ON DELETE CASCADE"
 "public.execution_metadata" }o--|| "public.execution_entity" : "FOREIGN KEY (#quot;executionId#quot;) REFERENCES execution_entity(id) ON DELETE CASCADE"
 "public.folder" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.folder" }o--o| "public.folder" : "FOREIGN KEY (#quot;parentFolderId#quot;) REFERENCES folder(id) ON DELETE CASCADE"
@@ -1412,6 +1412,7 @@ erDiagram
   uuid id
   integer maxExecutions
   varchar_128_ name
+  varchar_16_ periodUnit
   timestamp_3__with_time_zone updatedAt
 }
 "public.execution_limit_policy_assignment" {
@@ -1419,10 +1420,10 @@ erDiagram
   uuid policyId FK
   varchar_36_ projectId FK
 }
-"public.execution_limit_policy_group_assignment" {
+"public.execution_limit_policy_scope_assignment" {
   timestamp_3__with_time_zone createdAt
-  varchar_32_ group
   uuid policyId FK
+  varchar_32_ scope
 }
 "public.execution_limit_usage" {
   integer blockedCount

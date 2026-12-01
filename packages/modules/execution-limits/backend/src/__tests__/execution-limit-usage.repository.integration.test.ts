@@ -267,12 +267,13 @@ describe('ExecutionLimitUsageRepository reads', () => {
 			);
 			await cache.refresh();
 
-			for (const [scope, executions] of [
-				[{ type: 'project', projectId }, 2],
-				[{ type: 'instance' }, 3],
+			// The policy of the project counts per month, and the instance per week.
+			for (const [scope, executions, period] of [
+				[{ type: 'project', projectId }, 2, 'month'],
+				[{ type: 'instance' }, 3, 'week'],
 			] as const) {
 				const cached = service.getCachedUsage(scope);
-				const stored = await service.getUsage({ scope, period: 'week' });
+				const stored = await service.getUsage({ scope, period });
 
 				expect(cached).toEqual(stored);
 				expect(cached?.executions).toBe(executions);

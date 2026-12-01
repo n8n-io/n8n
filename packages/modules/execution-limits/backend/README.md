@@ -35,22 +35,30 @@ succeeds or the period ends, so it can be older.
 
 ## Limit policies
 
-A project gets its limit from the policies in `execution_limit_policy` that are assigned to
-it in `execution_limit_policy_assignment`. Each project counts its own executions. If a
-project has several policies, the lowest maximum applies. The period and the instance limit
-are in the `features.executionLimits` settings row.
+A policy is stored in `execution_limit_policy` and has a period and a maximum. A named policy
+is assigned to projects in `execution_limit_policy_assignment`, and to a scope such as
+`newProjects` in `execution_limit_policy_scope_assignment`. A policy with no name holds the
+own limits of the one project that it is assigned to.
+
+A project gets its limit from its policy, and counts its own executions over the period of
+that policy. If a project has several policies, the lowest maximum applies. The instance
+limit and its period are in the `features.executionLimits` settings row.
 
 Write policies and assignments through `ExecutionLimitsService` only. Each write locks the
 settings row. A write that changes a value adds rows to `execution_limit_audit` and reloads
 the limits in memory.
 
-- A project and a group have one policy. An assignment replaces the policy that is there.
+- A project and a scope have one policy. An assignment replaces the policy that is there.
+- Own limits and a named policy replace each other. When a project loses its own limits,
+  the service deletes that policy, so no policy with no name stays without its project.
 - Only a team project can get a policy. A personal project is rejected.
-- The maximum of a policy cannot be above the instance limit. A lower instance limit is
-  accepted later, and the policy stays as it is.
-- A new team project gets the policy of the `newProjects` group. A change of that group
+- A `null` maximum is no limit. A maximum cannot be above the instance limit. A lower
+  instance limit is accepted later, and the policy stays as it is.
+- A new team project gets the policy of the `newProjects` scope. A change of that scope
   does not change existing projects.
 - A deleted policy removes its assignments. The audit table gets one row for the policy.
+- A write that changes the policy of a project locks the project row before the settings
+  row. A project delete takes them in the same order, so the two cannot deadlock.
 
 ## Limit check
 

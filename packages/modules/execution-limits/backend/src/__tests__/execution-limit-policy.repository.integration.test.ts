@@ -6,9 +6,9 @@ import { randomUUID } from 'node:crypto';
 
 import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitPolicyAssignment } from '../execution-limit-policy-assignment.entity';
-import { ExecutionLimitPolicyGroupAssignment } from '../execution-limit-policy-group-assignment.entity';
+import { ExecutionLimitPolicyScopeAssignment } from '../execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicyRepository } from '../execution-limit-policy.repository';
-import { assignPolicyToGroup, assignPolicyToProject, insertPolicy } from './policy-rows';
+import { assignPolicyToProject, assignPolicyToScope, insertPolicy } from './policy-rows';
 
 describe('ExecutionLimitPolicyRepository', () => {
 	let repository: ExecutionLimitPolicyRepository;
@@ -19,9 +19,9 @@ describe('ExecutionLimitPolicyRepository', () => {
 			({ projectId }) => projectId,
 		);
 
-	const groupsOf = async (policyId: string) =>
-		(await dataSource.getRepository(ExecutionLimitPolicyGroupAssignment).findBy({ policyId })).map(
-			({ group }) => group,
+	const scopesOf = async (policyId: string) =>
+		(await dataSource.getRepository(ExecutionLimitPolicyScopeAssignment).findBy({ policyId })).map(
+			({ scope }) => scope,
 		);
 
 	beforeAll(async () => {
@@ -47,9 +47,13 @@ describe('ExecutionLimitPolicyRepository', () => {
 			expect(await repository.findProjectPolicies({})).toEqual([]);
 		});
 
-		it('returns one row for each assignment with the id, name and maximum of the policy', async () => {
+		it('returns one row for each assignment with the id, name, period and maximum of the policy', async () => {
 			const [first, second] = [await createTeamProject(), await createTeamProject()];
-			const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 40 });
+			const policyId = await insertPolicy({
+				name: 'Free tier',
+				periodUnit: 'week',
+				maxExecutions: 40,
+			});
 			await assignPolicyToProject(policyId, first.id);
 			await assignPolicyToProject(policyId, second.id);
 
@@ -58,8 +62,20 @@ describe('ExecutionLimitPolicyRepository', () => {
 			expect(rows).toHaveLength(2);
 			expect(rows).toEqual(
 				expect.arrayContaining([
-					{ projectId: first.id, policyId, name: 'Free tier', maxExecutions: 40 },
-					{ projectId: second.id, policyId, name: 'Free tier', maxExecutions: 40 },
+					{
+						projectId: first.id,
+						policyId,
+						name: 'Free tier',
+						periodUnit: 'week',
+						maxExecutions: 40,
+					},
+					{
+						projectId: second.id,
+						policyId,
+						name: 'Free tier',
+						periodUnit: 'week',
+						maxExecutions: 40,
+					},
 				]),
 			);
 		});
@@ -73,14 +89,26 @@ describe('ExecutionLimitPolicyRepository', () => {
 			expect(typeof row.maxExecutions).toBe('number');
 		});
 
-		it('puts the policies of one project together, with the lowest maximum first', async () => {
+		it('returns null for a policy with no maximum, and null for the name of own limits', async () => {
+			const project = await createTeamProject();
+			await assignPolicyToProject(
+				await insertPolicy({ name: null, maxExecutions: null }),
+				project.id,
+			);
+
+			const [row] = await repository.findProjectPolicies({});
+
+			expect(row).toMatchObject({ name: null, maxExecutions: null });
+		});
+
+		it('puts the policies of one project together, ordered by policy id', async () => {
 			const [first, second] = [await createTeamProject(), await createTeamProject()];
-			const [high, low, mid] = [
+			const policyIds = [
 				await insertPolicy({ maxExecutions: 300 }),
 				await insertPolicy({ maxExecutions: 20 }),
-				await insertPolicy({ maxExecutions: 90 }),
+				await insertPolicy({ maxExecutions: null }),
 			];
-			for (const policyId of [high, low, mid]) {
+			for (const policyId of policyIds) {
 				await assignPolicyToProject(policyId, first.id);
 				await assignPolicyToProject(policyId, second.id);
 			}
@@ -92,19 +120,8 @@ describe('ExecutionLimitPolicyRepository', () => {
 			for (const projectId of [first.id, second.id]) {
 				expect(
 					rows.filter((row) => row.projectId === projectId).map(({ policyId }) => policyId),
-				).toEqual([low, mid, high]);
+				).toEqual([...policyIds].sort());
 			}
-		});
-
-		it('orders policies with the same maximum by id', async () => {
-			const project = await createTeamProject();
-			const [a, b] = [await insertPolicy(), await insertPolicy()];
-			await assignPolicyToProject(a, project.id);
-			await assignPolicyToProject(b, project.id);
-
-			const rows = await repository.findProjectPolicies({});
-
-			expect(rows.map(({ policyId }) => policyId)).toEqual([a, b].sort());
 		});
 
 		it('returns only the rows of the given projects', async () => {
@@ -142,9 +159,9 @@ describe('ExecutionLimitPolicyRepository', () => {
 			expect(rows).toHaveLength(1);
 		});
 
-		it('leaves out a policy with no assignment and a policy with a group assignment only', async () => {
+		it('leaves out a policy with no assignment and a policy with a scope assignment only', async () => {
 			await insertPolicy();
-			await assignPolicyToGroup(await insertPolicy(), 'newProjects');
+			await assignPolicyToScope(await insertPolicy(), 'newProjects');
 
 			expect(await repository.findProjectPolicies({})).toEqual([]);
 		});
@@ -154,9 +171,12 @@ describe('ExecutionLimitPolicyRepository', () => {
 		it('inserts a policy and finds it by id and by name', async () => {
 			const id = randomUUID();
 
-			await repository.insertPolicy({ id, name: 'Free tier', maxExecutions: 25 }, {});
+			await repository.insertPolicy(
+				{ id, name: 'Free tier', periodUnit: 'day', maxExecutions: 25 },
+				{},
+			);
 
-			const expected = { id, name: 'Free tier', maxExecutions: 25 };
+			const expected = { id, name: 'Free tier', periodUnit: 'day', maxExecutions: 25 };
 			expect(await repository.findPolicy(id, {})).toEqual(expected);
 			expect(await repository.findPolicyByName('Free tier', {})).toEqual(expected);
 		});
@@ -166,28 +186,44 @@ describe('ExecutionLimitPolicyRepository', () => {
 			expect(await repository.findPolicyByName('Unknown', {})).toBeNull();
 		});
 
-		it('updates the name and the maximum of a policy', async () => {
+		it('updates the name, the period and the maximum of a policy', async () => {
 			const id = await insertPolicy({ name: 'Old', maxExecutions: 10 });
+			const next = { name: 'New', periodUnit: 'week' as const, maxExecutions: null };
 
-			await repository.updatePolicy(id, { name: 'New', maxExecutions: 20 }, {});
+			await repository.updatePolicy(id, next, {});
 
-			expect(await repository.findPolicy(id, {})).toEqual({ id, name: 'New', maxExecutions: 20 });
+			expect(await repository.findPolicy(id, {})).toEqual({ id, ...next });
 		});
 
-		it('deletes a policy with its project and group assignments', async () => {
+		it('deletes a policy with its project and scope assignments', async () => {
 			const project = await createTeamProject();
 			const id = await insertPolicy();
 			const other = await insertPolicy();
 			await assignPolicyToProject(id, project.id);
-			await assignPolicyToGroup(id, 'newProjects');
-			await assignPolicyToGroup(other, 'personalProjects');
+			await assignPolicyToScope(id, 'newProjects');
+			await assignPolicyToScope(other, 'personalProjects');
 
-			await repository.deletePolicy(id, {});
+			await repository.deletePolicies([id], {});
 
 			expect(await repository.findPolicy(id, {})).toBeNull();
 			expect(await projectsOf(id)).toEqual([]);
-			expect(await groupsOf(id)).toEqual([]);
-			expect(await groupsOf(other)).toEqual(['personalProjects']);
+			expect(await scopesOf(id)).toEqual([]);
+			expect(await scopesOf(other)).toEqual(['personalProjects']);
+		});
+
+		it('deletes several policies, and nothing for an empty list', async () => {
+			const [first, second, kept] = [
+				await insertPolicy(),
+				await insertPolicy(),
+				await insertPolicy(),
+			];
+
+			await repository.deletePolicies([], {});
+			await repository.deletePolicies([first, second], {});
+
+			expect(await repository.findPolicy(first, {})).toBeNull();
+			expect(await repository.findPolicy(second, {})).toBeNull();
+			expect(await repository.findPolicy(kept, {})).not.toBeNull();
 		});
 	});
 
@@ -269,57 +305,66 @@ describe('ExecutionLimitPolicyRepository', () => {
 		});
 	});
 
-	describe('group assignments', () => {
-		it('finds no policy for a group with none', async () => {
-			expect(await repository.findGroupPolicyId('newProjects', {})).toBeNull();
+	describe('scope assignments', () => {
+		it('finds no policy for a scope with none', async () => {
+			expect(await repository.findScopePolicyId('newProjects', {})).toBeNull();
 		});
 
-		it('finds the policy of the group and not the policy of the other group', async () => {
+		it('finds the policy of the scope and not the policy of the other scope', async () => {
 			const [newProjects, personal] = [await insertPolicy(), await insertPolicy()];
-			await assignPolicyToGroup(newProjects, 'newProjects');
-			await assignPolicyToGroup(personal, 'personalProjects');
+			await assignPolicyToScope(newProjects, 'newProjects');
+			await assignPolicyToScope(personal, 'personalProjects');
 
-			expect(await repository.findGroupPolicyId('newProjects', {})).toBe(newProjects);
-			expect(await repository.findGroupPolicyId('personalProjects', {})).toBe(personal);
+			expect(await repository.findScopePolicyId('newProjects', {})).toBe(newProjects);
+			expect(await repository.findScopePolicyId('personalProjects', {})).toBe(personal);
 		});
 
-		it('finds the policy with the lowest maximum when the group has several', async () => {
+		it('finds the policy with the lowest maximum when the scope has several', async () => {
+			const none = await insertPolicy({ maxExecutions: null });
 			const high = await insertPolicy({ maxExecutions: 500 });
 			const low = await insertPolicy({ maxExecutions: 5 });
-			await assignPolicyToGroup(high, 'newProjects');
-			await assignPolicyToGroup(low, 'newProjects');
+			for (const policyId of [none, high, low]) await assignPolicyToScope(policyId, 'newProjects');
 
-			expect(await repository.findGroupPolicyId('newProjects', {})).toBe(low);
+			expect(await repository.findScopePolicyId('newProjects', {})).toBe(low);
 		});
 
-		it('gives the group this policy only', async () => {
+		it('finds a policy with a maximum before a policy with no maximum', async () => {
+			const none = await insertPolicy({ maxExecutions: null });
+			const limited = await insertPolicy({ maxExecutions: 500 });
+			await assignPolicyToScope(none, 'newProjects');
+			await assignPolicyToScope(limited, 'newProjects');
+
+			expect(await repository.findScopePolicyId('newProjects', {})).toBe(limited);
+		});
+
+		it('gives the scope this policy only', async () => {
 			const [old, next] = [await insertPolicy(), await insertPolicy()];
-			await assignPolicyToGroup(old, 'newProjects');
+			await assignPolicyToScope(old, 'newProjects');
 
-			await repository.replaceGroupPolicy(next, 'newProjects', {});
+			await repository.replaceScopePolicy(next, 'newProjects', {});
 
-			expect(await groupsOf(old)).toEqual([]);
-			expect(await groupsOf(next)).toEqual(['newProjects']);
+			expect(await scopesOf(old)).toEqual([]);
+			expect(await scopesOf(next)).toEqual(['newProjects']);
 		});
 
-		it('leaves the other group as it is when it replaces a group policy', async () => {
+		it('leaves the other scope as it is when it replaces a scope policy', async () => {
 			const [personal, next] = [await insertPolicy(), await insertPolicy()];
-			await assignPolicyToGroup(personal, 'personalProjects');
+			await assignPolicyToScope(personal, 'personalProjects');
 
-			await repository.replaceGroupPolicy(next, 'newProjects', {});
+			await repository.replaceScopePolicy(next, 'newProjects', {});
 
-			expect(await groupsOf(personal)).toEqual(['personalProjects']);
+			expect(await scopesOf(personal)).toEqual(['personalProjects']);
 		});
 
-		it('removes the policy of one group only', async () => {
+		it('removes the policy of one scope only', async () => {
 			const [newProjects, personal] = [await insertPolicy(), await insertPolicy()];
-			await assignPolicyToGroup(newProjects, 'newProjects');
-			await assignPolicyToGroup(personal, 'personalProjects');
+			await assignPolicyToScope(newProjects, 'newProjects');
+			await assignPolicyToScope(personal, 'personalProjects');
 
-			await repository.deleteGroupPolicy('newProjects', {});
+			await repository.deleteScopePolicy('newProjects', {});
 
-			expect(await repository.findGroupPolicyId('newProjects', {})).toBeNull();
-			expect(await repository.findGroupPolicyId('personalProjects', {})).toBe(personal);
+			expect(await repository.findScopePolicyId('newProjects', {})).toBeNull();
+			expect(await repository.findScopePolicyId('personalProjects', {})).toBe(personal);
 		});
 	});
 });

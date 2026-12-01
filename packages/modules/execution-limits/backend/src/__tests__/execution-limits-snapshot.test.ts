@@ -20,13 +20,20 @@ const LIMITED = {
 	periodUnit: 'week',
 	instanceMaxExecutions: 1000,
 	projectMaxExecutions: 50,
+	projectPeriodUnit: 'day',
 	projectPolicy: POLICY,
 };
-const UNLIMITED = { ...LIMITED, projectMaxExecutions: null, projectPolicy: null };
-const row = (projectId: string, policyId: string, maxExecutions: number) => ({
+const UNLIMITED = {
+	...LIMITED,
+	projectMaxExecutions: null,
+	projectPeriodUnit: null,
+	projectPolicy: null,
+};
+const row = (projectId: string, policyId: string, maxExecutions: number | null) => ({
 	projectId,
 	policyId,
 	name: `name-${policyId}`,
+	periodUnit: 'day' as const,
 	maxExecutions,
 });
 const PROJECT_POLICIES = [{ ...row('limited', 'policy-1', 50), name: 'Free tier' }];
@@ -119,6 +126,7 @@ describe('ExecutionLimitsSnapshot', () => {
 			periodUnit: 'month',
 			instanceMaxExecutions: null,
 			projectMaxExecutions: null,
+			projectPeriodUnit: null,
 			projectPolicy: null,
 		});
 	});
@@ -216,13 +224,12 @@ describe('ExecutionLimitsSnapshot', () => {
 			expect(snapshot.readLimitedScopes()).toBeNull();
 		});
 
-		it('reflects the period unit and which scopes have a limit', async () => {
+		it('gives the period of the instance limit and of each limited project', async () => {
 			await snapshot.reload();
 
 			expect(snapshot.readLimitedScopes()).toEqual({
-				periodUnit: 'week',
-				hasInstanceLimit: true,
-				limitedProjectIds: new Set(['limited']),
+				instancePeriodUnit: 'week',
+				projectPeriodUnits: new Map([['limited', 'day']]),
 			});
 
 			settingsStore.read.mockResolvedValue(DEFAULT_EXECUTION_LIMIT_SETTINGS);
@@ -230,10 +237,38 @@ describe('ExecutionLimitsSnapshot', () => {
 			await snapshot.reload();
 
 			expect(snapshot.readLimitedScopes()).toEqual({
-				periodUnit: 'month',
-				hasInstanceLimit: false,
-				limitedProjectIds: new Set(),
+				instancePeriodUnit: null,
+				projectPeriodUnits: new Map(),
 			});
+		});
+
+		it('leaves out a project whose policy has no maximum, and still reads its policy', async () => {
+			policyRepository.findProjectPolicies.mockResolvedValue([row('open', 'policy-2', null)]);
+
+			await snapshot.reload();
+
+			expect(snapshot.readLimitedScopes()?.projectPeriodUnits).toEqual(new Map());
+			expect(snapshot.read('open')).toMatchObject({
+				projectMaxExecutions: null,
+				projectPeriodUnit: 'day',
+				projectPolicy: { id: 'policy-2', name: 'name-policy-2' },
+			});
+		});
+
+		it('gives each project the period of its own policy', async () => {
+			policyRepository.findProjectPolicies.mockResolvedValue([
+				{ ...row('daily', 'p1', 5), periodUnit: 'day' },
+				{ ...row('monthly', 'p2', 5), periodUnit: 'month' },
+			]);
+
+			await snapshot.reload();
+
+			expect(snapshot.readLimitedScopes()?.projectPeriodUnits).toEqual(
+				new Map([
+					['daily', 'day'],
+					['monthly', 'month'],
+				]),
+			);
 		});
 
 		it('gives a new object at each successful load only', async () => {

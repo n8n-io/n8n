@@ -1,23 +1,28 @@
 import type { ExecutionLimitPeriodUnit, ExecutionLimitSettings } from '@n8n/api-types';
 
-import type { ExecutionLimitPolicyGroup } from './execution-limit-policy-group-assignment.entity';
+import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
 
-/** What an admin sets on a policy. */
-export type PolicyValues = {
-	name: string;
-	maxExecutions: number;
+/** The limits of a policy. A `null` maximum means no execution limit. */
+export type PolicyLimits = {
+	periodUnit: ExecutionLimitPeriodUnit;
+	maxExecutions: number | null;
 };
 
-export type Policy = PolicyValues & { id: string };
+/** What an admin sets on a named policy. */
+export type PolicyValues = PolicyLimits & { name: string };
+
+/** A stored policy. A `null` name holds the own limits of the one project it is assigned to. */
+export type Policy = PolicyLimits & { id: string; name: string | null };
 
 /** One policy of one project, as stored. A project can have several rows. */
-export type ProjectPolicy = PolicyValues & {
+export type ProjectPolicy = PolicyLimits & {
 	projectId: string;
 	policyId: string;
+	name: string | null;
 };
 
-/** The group that a write can assign a policy to. */
-export type AssignablePolicyGroup = Extract<ExecutionLimitPolicyGroup, 'newProjects'>;
+/** The scope that a write can assign a policy to. */
+export type AssignablePolicyScope = Extract<ExecutionLimitPolicyScope, 'newProjects'>;
 
 /**
  * The limits that apply to an execution of one project. A `null` maximum means that
@@ -25,16 +30,19 @@ export type AssignablePolicyGroup = Extract<ExecutionLimitPolicyGroup, 'newProje
  * above the instance limit is returned as it is.
  */
 export type ApplicableLimits = {
+	/** The period of the instance limit. */
 	periodUnit: ExecutionLimitPeriodUnit;
 	instanceMaxExecutions: number | null;
 	projectMaxExecutions: number | null;
-	/** The policy that sets `projectMaxExecutions`. */
+	/** The period of the project limit, or `null` when the project has no policy. */
+	projectPeriodUnit: ExecutionLimitPeriodUnit | null;
+	/** The policy that sets the project limit. A policy with no name is the project's own limits. */
 	projectPolicy: Pick<Policy, 'id' | 'name'> | null;
 };
 
 /**
- * `policy` is the name or the maximum of a policy. `projectPolicy` and `newProjectsPolicy`
- * are the policy of a project or of the group, as a policy id.
+ * `policy` is the values of a policy. `projectPolicy` and `newProjectsPolicy` are the policy
+ * of a project or of the `newProjects` scope, as a policy id.
  */
 export type ExecutionLimitField =
 	| keyof Pick<ExecutionLimitSettings, 'periodUnit' | 'instanceMaxExecutions'>
@@ -43,7 +51,7 @@ export type ExecutionLimitField =
 	| 'newProjectsPolicy';
 
 /** A period unit or a policy id as a string, a maximum, or the values of a policy. */
-export type ExecutionLimitChangeValue = string | number | PolicyValues;
+export type ExecutionLimitChangeValue = string | number | Omit<Policy, 'id'>;
 
 export type ExecutionLimitChange = {
 	projectId: string | null;

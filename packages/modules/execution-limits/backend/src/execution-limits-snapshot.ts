@@ -15,11 +15,12 @@ export const REFRESH_INTERVAL_MS = 60 * Time.seconds.toMilliseconds;
 
 const LOGGED_PROJECT_IDS = 20;
 
-/** Which scopes have a limit, so a reader of usage loads only those. */
+/** Which scopes have a limit, and over which period, so a reader of usage loads only those. */
 export type LimitedScopes = {
-	periodUnit: ExecutionLimitPeriodUnit;
-	hasInstanceLimit: boolean;
-	limitedProjectIds: ReadonlySet<string>;
+	/** `null` when the instance has no limit. */
+	instancePeriodUnit: ExecutionLimitPeriodUnit | null;
+	/** The period of each project whose policy has a maximum. */
+	projectPeriodUnits: ReadonlyMap<string, ExecutionLimitPeriodUnit>;
 };
 
 /**
@@ -76,6 +77,7 @@ export class ExecutionLimitsSnapshot {
 			periodUnit: this.loaded.settings.periodUnit,
 			instanceMaxExecutions: this.loaded.settings.instanceMaxExecutions,
 			projectMaxExecutions: policy?.maxExecutions ?? null,
+			projectPeriodUnit: policy?.periodUnit ?? null,
 			projectPolicy: policy ? { id: policy.policyId, name: policy.name } : null,
 		};
 	}
@@ -125,9 +127,12 @@ export class ExecutionLimitsSnapshot {
 			settings,
 			projectPolicies: byProject,
 			limitedScopes: {
-				periodUnit: settings.periodUnit,
-				hasInstanceLimit: settings.instanceMaxExecutions !== null,
-				limitedProjectIds: new Set(byProject.keys()),
+				instancePeriodUnit: settings.instanceMaxExecutions === null ? null : settings.periodUnit,
+				projectPeriodUnits: new Map(
+					[...byProject.values()]
+						.filter(({ maxExecutions }) => maxExecutions !== null)
+						.map(({ projectId, periodUnit }) => [projectId, periodUnit]),
+				),
 			},
 		};
 	});

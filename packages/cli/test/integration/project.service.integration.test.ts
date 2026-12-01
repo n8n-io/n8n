@@ -100,12 +100,12 @@ describe('ProjectService', () => {
 			changes.length = 0;
 		});
 
-		it('gives a new team project the policy of the newProjects group', async () => {
+		it('gives a new team project the policy of the newProjects scope', async () => {
 			const policy = await executionLimitsService.createPolicy(
-				{ name: 'New projects', maxExecutions: 50 },
+				{ name: 'New projects', periodUnit: 'month', maxExecutions: 50 },
 				owner.id,
 			);
-			await executionLimitsService.assignPolicyToGroup(policy.id, 'newProjects', owner.id);
+			await executionLimitsService.assignPolicyToScope(policy.id, 'newProjects', owner.id);
 			changes.length = 0;
 
 			const project = await projectService.createTeamProject(owner, { name: 'Team' });
@@ -125,11 +125,28 @@ describe('ProjectService', () => {
 			expect(changes).toHaveLength(1);
 		});
 
-		it('gives a new team project no policy when the group has none', async () => {
+		it('gives a new team project no policy when the scope has none', async () => {
 			const project = await projectService.createTeamProject(owner, { name: 'Team' });
 
 			expect(await assignmentsOf(project.id)).toEqual([]);
 			expect(changes).toEqual([]);
+		});
+
+		it('deletes the own limits of a project when the project is deleted', async () => {
+			const project = await createTeamProject('Own limits', owner);
+			const own = await executionLimitsService.setOwnProjectLimits(
+				project.id,
+				{ periodUnit: 'week', maxExecutions: 10 },
+				owner.id,
+			);
+
+			await projectService.deleteProject(owner, project.id);
+
+			expect(
+				await Container.get(DataSource)
+					.getRepository('ExecutionLimitPolicy')
+					.findOneBy({ id: own.id }),
+			).toBeNull();
 		});
 
 		describe('deleteProject', () => {
@@ -139,7 +156,7 @@ describe('ProjectService', () => {
 			beforeEach(async () => {
 				project = await createTeamProject('Limited', owner);
 				({ id: policyId } = await executionLimitsService.createPolicy(
-					{ name: 'Limited', maxExecutions: 10 },
+					{ name: 'Limited', periodUnit: 'month', maxExecutions: 10 },
 					owner.id,
 				));
 				await executionLimitsService.assignPolicyToProjects(policyId, [project.id], owner.id);

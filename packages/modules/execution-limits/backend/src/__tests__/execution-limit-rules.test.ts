@@ -3,6 +3,7 @@ import {
 	diffNewProjectsPolicy,
 	diffPolicy,
 	diffProjectPolicies,
+	isLowerLimit,
 	resolveProjectPolicies,
 } from '../execution-limit-rules';
 import type { ProjectPolicy } from '../execution-limits.types';
@@ -34,7 +35,7 @@ describe('diffLimitSettings', () => {
 });
 
 describe('diffPolicy', () => {
-	const free = { name: 'Free', maxExecutions: 10 };
+	const free = { name: 'Free', periodUnit: 'month' as const, maxExecutions: 10 as number | null };
 
 	it('returns the new values for a policy that is created', () => {
 		expect(diffPolicy('p1', null, free)).toEqual([
@@ -49,15 +50,17 @@ describe('diffPolicy', () => {
 	});
 
 	it.each([
-		['a new name', { name: 'Paid', maxExecutions: 10 }],
-		['a new maximum', { name: 'Free', maxExecutions: 20 }],
+		['a new name', { ...free, name: 'Paid' }],
+		['a new period', { ...free, periodUnit: 'week' as const }],
+		['a new maximum', { ...free, maxExecutions: 20 }],
+		['no maximum', { ...free, maxExecutions: null }],
 	])('returns one change for %s', (_, after) => {
 		expect(diffPolicy('p1', free, after)).toEqual([
 			{ projectId: null, policyId: 'p1', field: 'policy', oldValue: free, newValue: after },
 		]);
 	});
 
-	it('returns nothing when the name and the maximum stay the same', () => {
+	it('returns nothing when the name, the period and the maximum stay the same', () => {
 		expect(diffPolicy('p1', free, { ...free })).toEqual([]);
 	});
 
@@ -66,12 +69,18 @@ describe('diffPolicy', () => {
 
 		expect(diffPolicy('p1', null, withId)[0].newValue).toEqual(free);
 	});
+
+	it('records the own limits of a project with no name', () => {
+		const own = { ...free, name: null };
+
+		expect(diffPolicy('p1', null, own)[0].newValue).toEqual(own);
+	});
 });
 
 describe('diffProjectPolicies', () => {
 	const policyOf = (projectId: string, policyId: string): [string, ProjectPolicy] => [
 		projectId,
-		{ projectId, policyId, name: policyId, maxExecutions: 1 },
+		{ projectId, policyId, name: policyId, periodUnit: 'month', maxExecutions: 1 },
 	];
 
 	it('returns one change for each project that gets a policy, with the old policy id', () => {
@@ -137,10 +146,15 @@ describe('diffNewProjectsPolicy', () => {
 });
 
 describe('resolveProjectPolicies', () => {
-	const row = (projectId: string, policyId: string, maxExecutions: number): ProjectPolicy => ({
+	const row = (
+		projectId: string,
+		policyId: string,
+		maxExecutions: number | null,
+	): ProjectPolicy => ({
 		projectId,
 		policyId,
 		name: policyId,
+		periodUnit: 'month',
 		maxExecutions,
 	});
 
@@ -170,5 +184,33 @@ describe('resolveProjectPolicies', () => {
 		const rows = [row('a', 'p2', 5), row('a', 'p1', 5)];
 
 		expect(resolveProjectPolicies(rows).byProject.get('a')).toEqual(rows[1]);
+	});
+
+	it('prefers any maximum to a policy with no maximum', () => {
+		const rows = [row('a', 'p1', null), row('a', 'p2', 500)];
+
+		expect(resolveProjectPolicies(rows).byProject.get('a')).toEqual(rows[1]);
+	});
+});
+
+describe('isLowerLimit', () => {
+	it.each([
+		['a smaller maximum', 5, 10, true],
+		['a larger maximum', 10, 5, false],
+		['a maximum against no maximum', 5, null, true],
+		['no maximum against a maximum', null, 5, false],
+	] as const)('returns %s', (_, a, b, expected) => {
+		expect(
+			isLowerLimit({ policyId: 'a', maxExecutions: a }, { policyId: 'b', maxExecutions: b }),
+		).toBe(expected);
+	});
+
+	it('uses the lowest policy id when both maximums are equal or empty', () => {
+		expect(
+			isLowerLimit({ policyId: 'a', maxExecutions: null }, { policyId: 'b', maxExecutions: null }),
+		).toBe(true);
+		expect(
+			isLowerLimit({ policyId: 'b', maxExecutions: 5 }, { policyId: 'a', maxExecutions: 5 }),
+		).toBe(false);
 	});
 });

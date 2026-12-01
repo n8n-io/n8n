@@ -5188,8 +5188,8 @@ describe('LogStreamingEventRelay', () => {
 					...payload,
 					projectId: null,
 					field: 'policy',
-					oldValue: { name: 'Free', maxExecutions: 10 },
-					newValue: { name: 'Free', maxExecutions: 20 },
+					oldValue: { name: 'Free', periodUnit: 'month', maxExecutions: 10 },
+					newValue: { name: 'Free', periodUnit: 'month', maxExecutions: 20 },
 				} as const;
 
 				eventService.emit('execution-limit-updated', policyChange);
