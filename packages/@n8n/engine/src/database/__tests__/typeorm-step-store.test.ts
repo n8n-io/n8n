@@ -178,4 +178,106 @@ describe('TypeOrmStepStore row mapping', () => {
 			},
 		});
 	});
+
+	it.each([
+		{
+			method: 'loadGraphStepSummariesByKeys',
+			read: async (store: TypeOrmStepStore) =>
+				await store.loadGraphStepSummariesByKeys('exec-1', [{ nodeId: 'tool', iteration: 0 }]),
+		},
+		{
+			method: 'loadLatestGraphStepSummaries',
+			read: async (store: TypeOrmStepStore) =>
+				await store.loadLatestGraphStepSummaries('exec-1', ['tool']),
+		},
+	])('reads the summaries that $method returns from the graph steps only', async ({ read }) => {
+		const summary = {
+			id: 'step-1',
+			nodeId: 'tool',
+			iteration: 0,
+			status: 'completed',
+			filledOutputSlots: [true],
+		};
+		const query = {
+			distinctOn: vi.fn().mockReturnThis(),
+			select: vi.fn().mockReturnThis(),
+			addSelect: vi.fn().mockReturnThis(),
+			where: vi.fn().mockReturnThis(),
+			andWhere: vi.fn().mockReturnThis(),
+			orderBy: vi.fn().mockReturnThis(),
+			addOrderBy: vi.fn().mockReturnThis(),
+			getRawMany: vi.fn().mockResolvedValue([summary]),
+		};
+		const repo = { createQueryBuilder: vi.fn().mockReturnValue(query) };
+		const store = new TypeOrmStepStore(repo as unknown as Repository<WorkflowStepExecution>);
+
+		expect(Object.values(await read(store))).toEqual([summary]);
+		expect(query.andWhere).toHaveBeenCalledWith("step.kind = 'graph'");
+	});
+
+	it('counts the settled steps among the graph steps only', async () => {
+		const repo = { count: vi.fn().mockResolvedValue(4) };
+		const store = new TypeOrmStepStore(repo as unknown as Repository<WorkflowStepExecution>);
+
+		expect(await store.countSettledGraphSteps('exec-1')).toBe(4);
+		expect(repo.count).toHaveBeenCalledWith({
+			where: {
+				executionId: 'exec-1',
+				kind: 'graph',
+				status: In(['completed', 'failed', 'skipped', 'cancelled']),
+			},
+		});
+	});
+
+	it('reads back the kind columns when it claims a spawned step', async () => {
+		const query = {
+			update: vi.fn().mockReturnThis(),
+			set: vi.fn().mockReturnThis(),
+			where: vi.fn().mockReturnThis(),
+			andWhere: vi.fn().mockReturnThis(),
+			returning: vi.fn().mockReturnThis(),
+			execute: vi.fn().mockResolvedValue({
+				raw: [
+					{
+						id: 'step-1',
+						execution_id: 'exec-1',
+						node_id: 'tool',
+						iteration: 0,
+						kind: 'spawned',
+						declaring_step_id: 'agent-step',
+						round: 2,
+						position: 3,
+						wait_declaration: null,
+						resume_cause: null,
+						attempt: 1,
+					},
+				],
+			}),
+		};
+		const manager = {
+			query: vi.fn().mockResolvedValue([{ id: 'exec-1' }]),
+			createQueryBuilder: vi.fn().mockReturnValue(query),
+		};
+		const repo = {
+			manager: {
+				transaction: vi.fn(
+					async (work: (m: typeof manager) => Promise<unknown>) => await work(manager),
+				),
+			},
+		};
+		const store = new TypeOrmStepStore(repo as unknown as Repository<WorkflowStepExecution>);
+
+		expect(await store.claimStep('step-1')).toMatchObject({
+			id: 'step-1',
+			executionId: 'exec-1',
+			status: 'running',
+			kind: 'spawned',
+			declaringStepId: 'agent-step',
+			round: 2,
+			position: 3,
+		});
+		expect(query.returning).toHaveBeenCalledWith(
+			expect.arrayContaining(['kind', 'declaringStepId', 'round', 'position']),
+		);
+	});
 });
