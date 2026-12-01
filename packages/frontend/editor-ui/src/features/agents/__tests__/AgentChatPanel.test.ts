@@ -35,9 +35,7 @@ import type { AgentsChatInteractionExtension } from '@/features/ai/shared/agents
 import { INTERACTION_EXTENSION_TOOL_NAME } from '@/features/ai/shared/agentsChat/constants';
 import {
 	TEST_EXTENSION_KEY,
-	testInteractionExtension,
 	testInteractionExtensions,
-	type TestCardInput,
 } from '@/features/ai/shared/agentsChat/__tests__/fixtures/testInteractionExtension';
 
 // A live panel from an earlier test retries its queued message when the shared mocks change.
@@ -838,136 +836,15 @@ describe('AgentChatPanel', () => {
 			};
 		}
 
-		describe('composerResumeData', () => {
-			const composer = (wrapper: ReturnType<typeof mountPanel>) =>
-				wrapper.findComponent({ name: 'ChatInputBase' });
-
-			function withComposerResumeData(
-				composerResumeData: (input: TestCardInput, text: string) => unknown,
-			): readonly AgentsChatInteractionExtension[] {
-				return [{ ...testInteractionExtension, composerResumeData }];
-			}
-
-			it('answers the open extension card with the resume data of its extension', async () => {
-				messagesMock.value = [openExtensionMessage()];
-				resumeMock.mockResolvedValueOnce('sent');
-				const composerResumeData = vi.fn((_input: TestCardInput, text: string) => ({
-					approved: false,
-					feedback: text,
-				}));
-				const wrapper = mountPanel({
-					interactionExtensions: withComposerResumeData(composerResumeData),
-				});
-				const input = composer(wrapper);
-
-				input.vm.$emit('update:modelValue', 'use Teams instead');
-				input.vm.$emit('submit');
-				await flushPromises();
-
-				expect(composerResumeData).toHaveBeenCalledWith(
-					{ question: 'Continue?', tool: 'ask_host' },
-					'use Teams instead',
-				);
-				expect(resumeMock).toHaveBeenCalledWith(
-					{
-						runId: 'run-ext',
-						toolCallId: 'tc-ext',
-						resumeData: { approved: false, feedback: 'use Teams instead' },
-					},
-					expect.any(Function),
-				);
-				expect(cancelAndSteerMock).not.toHaveBeenCalled();
-				expect(sendMessageMock).not.toHaveBeenCalled();
-
-				resumeMock.mock.lastCall?.[1]?.();
-				await nextTick();
-				expect(input.props('modelValue')).toBe('');
-				wrapper.unmount();
-			});
-
-			it('keeps cancel-and-steer when composerResumeData returns undefined', async () => {
-				messagesMock.value = [openExtensionMessage()];
-				const composerResumeData = vi.fn(() => undefined);
-				const wrapper = mountPanel({
-					interactionExtensions: withComposerResumeData(composerResumeData),
-				});
-
-				(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('go another direction');
-				await flushPromises();
-
-				expect(composerResumeData).toHaveBeenCalledOnce();
-				expect(resumeMock).not.toHaveBeenCalled();
-				expect(cancelAndSteerMock).toHaveBeenCalledWith(
-					'go another direction',
-					expect.any(Function),
-				);
-				wrapper.unmount();
-			});
-
-			it('keeps cancel-and-steer for a built-in question card', async () => {
-				messagesMock.value = [openInteractiveMessage()];
-				const composerResumeData = vi.fn(() => ({ approved: false }));
-				const wrapper = mountPanel({
-					interactionExtensions: withComposerResumeData(composerResumeData),
-				});
-
-				(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('go another direction');
-				await flushPromises();
-
-				expect(composerResumeData).not.toHaveBeenCalled();
-				expect(resumeMock).not.toHaveBeenCalled();
-				expect(cancelAndSteerMock).toHaveBeenCalledWith(
-					'go another direction',
-					expect.any(Function),
-				);
-				wrapper.unmount();
-			});
-
-			it('does not answer a waiting card', async () => {
-				messagesMock.value = [openWaitMessage()];
-				sendMessageMock.mockResolvedValueOnce('sent');
-				const composerResumeData = vi.fn(() => ({ approved: false }));
-				const wrapper = mountPanel({
-					interactionExtensions: withComposerResumeData(composerResumeData),
-				});
-
-				(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('still there?');
-				await flushPromises();
-
-				expect(composerResumeData).not.toHaveBeenCalled();
-				expect(resumeMock).not.toHaveBeenCalled();
-				expect(sendMessageMock).toHaveBeenCalledOnce();
-				wrapper.unmount();
-			});
-
-			it('keeps a busy card answer as a draft and does not retry it', async () => {
-				messagesMock.value = [openExtensionMessage()];
-				isCancellingMock.value = true;
-				resumeMock.mockResolvedValueOnce('busy');
-				const composerResumeData = vi.fn(() => ({ approved: false }));
-				const wrapper = mountPanel({
-					interactionExtensions: withComposerResumeData(composerResumeData),
-				});
-
-				(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('use Teams');
-				await flushPromises();
-
-				isCancellingMock.value = false;
-				await flushPromises();
-
-				expect(resumeMock).toHaveBeenCalledOnce();
-				expect(composer(wrapper).props('modelValue')).toBe('use Teams');
-				wrapper.unmount();
-			});
-		});
-
-		describe('replacesComposer', () => {
-			const dockingExtensions = [{ ...testInteractionExtension, replacesComposer: () => true }];
+		describe('open card in place of the composer', () => {
 			const dockedToolCallId = (wrapper: ReturnType<typeof mountPanel>) =>
 				wrapper.findComponent({ name: 'AgentChatMessageList' }).props('dockedToolCallId');
 
 			it('shows the open card in place of the composer, then restores the draft', async () => {
-				const wrapper = mountPanel({ interactionExtensions: dockingExtensions }, document.body);
+				const wrapper = mountPanel(
+					{ interactionExtensions: testInteractionExtensions },
+					document.body,
+				);
 				try {
 					wrapper.findComponent({ name: 'ChatInputBase' }).vm.$emit('update:modelValue', 'Draft');
 					messagesMock.value = [openExtensionMessage()];
@@ -1000,14 +877,11 @@ describe('AgentChatPanel', () => {
 				}
 			});
 
-			it.each([
-				['an extension that does not opt in', testInteractionExtensions, {}],
-				['a card without a run to resume', dockingExtensions, { runId: undefined }],
-			])('keeps the composer for %s', async (_, interactionExtensions, override) => {
+			it('keeps the composer for a card without a run to resume', async () => {
 				const message = openExtensionMessage();
-				message.interactive = { ...message.interactive!, ...override };
+				message.interactive = { ...message.interactive!, runId: undefined };
 				messagesMock.value = [message];
-				const wrapper = mountPanel({ interactionExtensions });
+				const wrapper = mountPanel({ interactionExtensions: testInteractionExtensions });
 				await flushPromises();
 
 				expect(wrapper.find('[data-testid="agent-chat-approvals"]').exists()).toBe(false);
@@ -3844,15 +3718,15 @@ describe('AgentChatPanel', () => {
 		},
 	);
 
-	it('enables chat input and shows answer-question placeholder while an interactive question is unresolved', () => {
+	it('shows an open question card in place of the composer', async () => {
 		messagesMock.value = [openInteractiveMessage()];
 
 		const wrapper = mountPanel();
-		const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
+		await flushPromises();
 
-		// Input should be ENABLED so the user can cancel and steer
-		expect(chatInput.props('disabled')).toBe(false);
-		expect(chatInput.props('placeholder')).toBe('agents.chat.answerQuestionPlaceholder');
+		expect(wrapper.get('[data-testid="agent-chat-approvals"]').text()).toContain('Pick Slack');
+		expect(wrapper.findComponent({ name: 'ChatInputBase' }).exists()).toBe(false);
+		wrapper.unmount();
 	});
 
 	it('calls cancelAndSteer (not sendMessage) when the user submits while an interactive question is open', async () => {
@@ -3963,15 +3837,18 @@ describe('AgentChatPanel', () => {
 			wrapper.vm as unknown as { sendMessageFromOutside: (message: string) => void }
 		).sendMessageFromOutside('keep this direction');
 		await flushPromises();
-		expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe(
-			'keep this direction',
-		);
 		expect(wrapper.emitted('initial-consumed')).toBeUndefined();
 		isStreamingMock.value = true;
 		await nextTick();
 		isStreamingMock.value = false;
 		await flushPromises();
 		expect(cancelAndSteerMock).toHaveBeenCalledOnce();
+		// The card hides the composer. The draft is there when the card closes.
+		messagesMock.value[0].interactive!.resolvedAt = 1;
+		await flushPromises();
+		expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe(
+			'keep this direction',
+		);
 		wrapper.unmount();
 	});
 
@@ -4112,18 +3989,20 @@ describe('AgentChatPanel', () => {
 		}
 	});
 
-	it('focuses the composer for an open question on request', async () => {
+	it('focuses the open question card on request', async () => {
 		const wrapper = mountPanel({}, document.body);
 		try {
 			messagesMock.value = [openInteractiveMessage()];
 			await flushPromises();
-			focusInputMock.mockClear();
+			if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 			const vm = wrapper.vm as unknown as FocusVm;
 
 			vm.focusOpenInteraction();
 
 			expect(vm.isAwaitingUserApproval).toBe(false);
-			expect(focusInputMock).toHaveBeenCalled();
+			expect(document.activeElement).toBe(
+				wrapper.get('[data-testid="agent-chat-approvals"] button').element,
+			);
 		} finally {
 			wrapper.unmount();
 		}
@@ -4433,37 +4312,6 @@ describe('AgentChatPanel', () => {
 		wrapper.unmount();
 	});
 
-	it('enables chat input while an interactive card is unresolved (cancel-and-steer mode)', () => {
-		messagesMock.value = [openInteractiveMessage()];
-
-		const wrapper = mountPanel();
-		const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
-
-		// Input should be enabled — the user can cancel and steer
-		expect(chatInput.props('disabled')).toBe(false);
-	});
-
-	it('switches between Stop and Send as a question reply changes', async () => {
-		messagesMock.value = [openInteractiveMessage()];
-
-		const wrapper = mountPanel();
-		const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
-
-		expect(chatInput.props('isStreaming')).toBe(false);
-		expect(chatInput.props('showStopButton')).toBe(true);
-		chatInput.vm.$emit('update:modelValue', 'My answer');
-		await nextTick();
-		expect(chatInput.props('showStopButton')).toBe(false);
-		expect(chatInput.props('canSubmit')).toBe(true);
-		chatInput.vm.$emit('update:modelValue', '  ');
-		await nextTick();
-		expect(chatInput.props('showStopButton')).toBe(true);
-		expect(chatInput.props('canSubmit')).toBe(false);
-		chatInput.vm.$emit('stop');
-		await flushPromises();
-		expect(stopGeneratingMock).toHaveBeenCalledTimes(1);
-	});
-
 	/**
 	 * A workflow tool parked on a Wait node. It renders a card, but nobody is
 	 * being asked anything — the workflow resumes it — so the input must be
@@ -4635,8 +4483,8 @@ describe('AgentChatPanel', () => {
 	});
 
 	// An abandoned wait card earlier in the thread must not hide a real question
-	// on the current turn: that question is answerable and typing steers it.
-	it('keeps a tail question answerable behind an abandoned waiting card', async () => {
+	// on the current turn: that question takes the place of the composer.
+	it('shows a tail question behind an abandoned waiting card', async () => {
 		messagesMock.value = [
 			{ ...openWaitMessage(), id: 'assistant-old' },
 			{
@@ -4657,10 +4505,10 @@ describe('AgentChatPanel', () => {
 		];
 
 		const wrapper = mountPanel();
-		const chatInput = wrapper.findComponent({ name: 'ChatInputBase' });
+		await flushPromises();
 
-		expect(chatInput.props('disabled')).toBe(false);
-		expect(chatInput.props('placeholder')).toBe('agents.chat.answerQuestionPlaceholder');
+		expect(wrapper.get('[data-testid="agent-chat-approvals"]').text()).toContain('Pick Slack');
+		expect(wrapper.findComponent({ name: 'ChatInputBase' }).exists()).toBe(false);
 
 		(
 			wrapper.vm as unknown as { sendMessageFromOutside: (message: string) => void }
@@ -5059,23 +4907,11 @@ describe('AgentChatPanel', () => {
 				);
 			});
 
-			it('keeps the answer-question placeholder over the host placeholder', () => {
-				messagesMock.value = [openInteractiveMessage()];
-
-				expect(composer(mountPanel({ placeholder: 'Ask anything' })).props('placeholder')).toBe(
-					'agents.chat.answerQuestionPlaceholder',
-				);
-			});
-
-			it('forwards the preview ref while keeping question and queue placeholders first', async () => {
+			it('forwards the preview ref while keeping the queue placeholder first', async () => {
 				const preview = ref<string>();
 				const wrapper = mountPanel({ placeholderPreview: preview });
 				const input = composer(wrapper);
 				expect(input.props('placeholderPreview')).toBe(preview);
-				messagesMock.value = [openInteractiveMessage()];
-				await nextTick();
-				expect(input.props('placeholderPreview')).toBeUndefined();
-				messagesMock.value = [];
 				queuedMessagesMock.value = [
 					{
 						id: '1',
@@ -5152,14 +4988,11 @@ describe('AgentChatPanel', () => {
 		});
 
 		describe('draft-cleared', () => {
-			it('emits when typed text that cancels an open question leaves the composer', async () => {
+			it('emits when a host message that cancels an open question leaves the composer', async () => {
 				messagesMock.value = [openInteractiveMessage()];
 				const wrapper = mountPanel();
-				const input = composer(wrapper);
 
-				input.vm.$emit('update:modelValue', 'go another direction');
-				await nextTick();
-				input.vm.$emit('submit');
+				hostVm(wrapper).sendMessageFromOutside('go another direction');
 				await flushPromises();
 				expect(wrapper.emitted('draft-cleared')).toBeUndefined();
 

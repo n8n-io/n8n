@@ -645,10 +645,9 @@ composer and its draft after the approvals are resolved. Show one approval
 at a time, as the Assistant does. Advance to the next pending approval after
 each response. Use the existing child task order for background approvals.
 Focus each approval as it appears. Return focus to the composer after the last
-decision. Keep tool steps, built-in question cards, and display cards in the
-conversation. A host extension card replaces the composer in the same way when
-its `replacesComposer(input)` method returns true, as the Assistant questions
-card does.
+decision. Replace the composer with an open question card in the same way.
+This applies to built-in cards and host extension cards. Keep tool steps,
+waiting cards, and display cards in the conversation.
 If a surface keeps a resolved card, show the decision without active actions.
 
 Attach the plan card directly above the approval card. Keep both in one stack

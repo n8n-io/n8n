@@ -86,6 +86,4 @@ export const assistantConfirmationExtension: AgentsChatInteractionExtension<Assi
 		parse: parseAssistantToolCall,
 		component: defineAsyncComponent(async () => await import('./AssistantConfirmationCard.vue')),
 		getProps: (input) => ({ input }),
-		// The same rule as the questions variant of the card.
-		replacesComposer: (input) => input.inputType === 'questions' && !!input.questions?.length,
 	};
