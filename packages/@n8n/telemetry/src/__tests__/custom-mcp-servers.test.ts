@@ -102,11 +102,11 @@ describe('custom MCP server events', () => {
 		).toBeNull();
 	});
 
-	it('accepts a copied prompt from the Connect modal, and refuses an unknown method or surface', () => {
+	it('accepts a click from the Connect modal, and refuses an unknown method or surface', () => {
 		const click = {
 			server_id: 'server-1',
-			client: 'any',
-			method: 'copy_prompt',
+			client: 'cursor',
+			method: 'deep_link',
 			surface: 'connect_modal',
 		};
 		const event = events.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;

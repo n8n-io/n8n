@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { useClipboard } from '@n8n/composables/useClipboard';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
 	N8nCodeBlock,
@@ -54,8 +52,6 @@ const props = defineProps<{
 
 const i18n = useI18n();
 const telemetry = useTelemetry();
-const toast = useToast();
-const { copy } = useClipboard();
 
 const catalog = computed(() =>
 	getMcpClientCatalog(props.server.serverUrl, { serverName: props.server.slug }).map((group) => ({
@@ -154,12 +150,6 @@ const configDescription = computed(() =>
 	}),
 );
 
-const prompt = computed(() =>
-	i18n.baseText('mcpServers.share.prompt.text', {
-		interpolate: { slug: props.server.slug, url: props.server.serverUrl },
-	}),
-);
-
 function track(client: McpClientId | 'any', method: ClientClickProps['method']) {
 	telemetry.track(CLIENT_CLICKED, {
 		server_id: props.server.id,
@@ -167,12 +157,6 @@ function track(client: McpClientId | 'any', method: ClientClickProps['method']) 
 		method,
 		surface: props.surface,
 	});
-}
-
-async function copyPrompt() {
-	await copy(prompt.value);
-	toast.showMessage({ type: 'success', title: i18n.baseText('mcpServers.share.prompt.copied') });
-	track('any', 'copy_prompt');
 }
 </script>
 
@@ -348,29 +332,6 @@ async function copyPrompt() {
 				</N8nText>
 			</div>
 		</template>
-
-		<N8nSettingsRow
-			layout="vertical"
-			:title="i18n.baseText('mcpServers.share.prompt.title')"
-			:description="i18n.baseText('mcpServers.share.prompt.description')"
-			data-test-id="mcp-client-setup-prompt"
-		>
-			<template #action>
-				<div :class="$style.field">
-					<N8nCodeBlock :code="prompt" language="plaintext" :copyable="false" />
-					<N8nButton
-						variant="outline"
-						size="medium"
-						icon="copy"
-						:class="$style.copyPrompt"
-						:label="i18n.baseText('mcpServers.share.prompt.copy')"
-						data-test-id="mcp-client-setup-copy-prompt"
-						data-attr="mcp-client-setup-copy-prompt"
-						@click="copyPrompt"
-					/>
-				</div>
-			</template>
-		</N8nSettingsRow>
 	</N8nSettingsRowGroup>
 </template>
 
@@ -397,9 +358,5 @@ async function copyPrompt() {
 	gap: var(--spacing--4xs);
 	padding-inline: var(--spacing--sm);
 	padding-bottom: var(--spacing--sm);
-}
-
-.copyPrompt {
-	margin-top: var(--spacing--2xs);
 }
 </style>

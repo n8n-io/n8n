@@ -8,12 +8,6 @@ import McpServerClientSetup from './McpServerClientSetup.vue';
 const track = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 
-const copy = vi.hoisted(() => vi.fn());
-vi.mock('@n8n/composables/useClipboard', () => ({ useClipboard: () => ({ copy }) }));
-
-const toast = vi.hoisted(() => ({ showMessage: vi.fn() }));
-vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
-
 const CLIENT_CLICKED =
 	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;
 const SERVER_URL = 'https://acme.n8n.cloud/mcp-servers/sales-tools';
@@ -48,8 +42,6 @@ function expectTracked(client: string, method: string) {
 
 beforeEach(() => {
 	track.mockReset();
-	copy.mockReset();
-	toast.showMessage.mockReset();
 });
 
 describe('McpServerClientSetup', () => {
@@ -190,20 +182,5 @@ describe('McpServerClientSetup', () => {
 			within(screen.getByTestId('mcp-client-setup-steps')).getByTestId('copy-input-button'),
 		);
 		expectTracked('chatgpt', 'copy_url');
-	});
-
-	it('copies the prompt with the server name and URL', async () => {
-		render();
-
-		expect(screen.getByTestId('mcp-client-setup-prompt')).toHaveTextContent(
-			'Connect to the "sales-tools" MCP server on n8n:',
-		);
-		await userEvent.click(screen.getByTestId('mcp-client-setup-copy-prompt'));
-
-		expect(copy).toHaveBeenCalledWith(
-			`Connect to the "sales-tools" MCP server on n8n:\n${SERVER_URL}`,
-		);
-		expect(toast.showMessage).toHaveBeenCalledWith({ type: 'success', title: 'Prompt copied' });
-		expectTracked('any', 'copy_prompt');
 	});
 });

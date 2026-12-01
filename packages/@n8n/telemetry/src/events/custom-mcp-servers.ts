@@ -162,19 +162,12 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			client: z
 				.string()
 				.describe(
-					'Client id from the share page, e.g. "claude-ai" or "cursor". "any" is the URL at the top of the page or the prompt, which no client owns. "other" (old events only) the steps for any other client',
+					'Client id from the share page, e.g. "claude-ai" or "cursor". "any" is the URL at the top of the page. "other" (old events only) the steps for any other client',
 				),
 			method: z
-				.enum([
-					'deep_link',
-					'copy_command',
-					'copy_sign_in_command',
-					'copy_url',
-					'copy_config',
-					'copy_prompt',
-				])
+				.enum(['deep_link', 'copy_command', 'copy_sign_in_command', 'copy_url', 'copy_config'])
 				.describe(
-					'What the person did: open a link, or copy an install command, a sign-in command, the URL, a config, or the prompt',
+					'What the person did: open a link, or copy an install command, a sign-in command, the URL, or a config',
 				),
 			surface: z
 				.enum(['share_page', 'connect_modal'])
