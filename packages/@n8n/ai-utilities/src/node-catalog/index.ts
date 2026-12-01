@@ -25,14 +25,13 @@ export {
 	isValidPathComponent,
 	isValidVersionSegment,
 	listOperationOnlyValues,
-	readDefaultOperation,
-	defaultOperationNote,
+	resolveOperationOnlyFile,
 	validatePathWithinBase,
 	parseNodeId,
 	toSnakeCase,
 	versionDirToNumber,
 } from './get';
-export type { NodeRequest, CodeBuilderGetToolOptions } from './get';
+export type { NodeRequest, CodeBuilderGetToolOptions, OperationOnlyResolution } from './get';
 
 export { getSuggestedNodes, categoryList } from './suggested';
 

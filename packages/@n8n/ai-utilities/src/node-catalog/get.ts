@@ -180,7 +180,7 @@ const DEFAULT_OPERATION_HEADER_PATTERN = /^ \* Default operation: (\S+)$/m;
  * The default `operation` of a node without resources, from the header of the
  * generated `index.ts` in the version directory. Undefined when it has none.
  */
-export function readDefaultOperation(versionDir: string): string | undefined {
+function readDefaultOperation(versionDir: string): string | undefined {
 	try {
 		const content = readFileSync(join(versionDir, 'index.ts'), 'utf-8');
 		return DEFAULT_OPERATION_HEADER_PATTERN.exec(content)?.[1];
@@ -190,7 +190,7 @@ export function readDefaultOperation(versionDir: string): string | undefined {
 }
 
 /** The note on a default operation definition that names the other operations. */
-export function defaultOperationNote(defaultOperation: string, operations: string[]): string {
+function defaultOperationNote(defaultOperation: string, operations: string[]): string {
 	const others = operations.filter((operation) => operation !== defaultOperation);
 	return `// This is the \`${defaultOperation}\` operation. Other operations: ${others.join(', ')}. Pass \`operation\` to get one of them.`;
 }
@@ -459,18 +459,26 @@ function resolveModePath(
 	);
 }
 
+/** The resolved operation file of a node without resources, or an error. */
+export interface OperationOnlyResolution {
+	filePath?: string;
+	/** A line to put before the file content when the default operation was picked. */
+	note?: string;
+	error?: string;
+}
+
 /**
  * Resolve the operation file of a node without resources (`v<N>/operation_<name>.ts`).
- * A node with one operation needs no operation value.
+ * Without an operation, this picks the default operation from the version index and
+ * adds a note that names the others. A node with one operation needs no operation value.
  */
-function resolveOperationOnlyPath(
+export function resolveOperationOnlyFile(
 	nodeDir: string,
 	targetVersion: string,
 	nodeId: string,
-	available: AvailableDiscriminators,
+	operations: string[],
 	operation?: string,
-): PathResolutionResult {
-	const operations = available.operations ?? [];
+): OperationOnlyResolution {
 	if (!operation && operations.length > 1) {
 		const defaultResult = resolveDefaultOperationPath(nodeDir, targetVersion, nodeId, operations);
 		if (defaultResult) return defaultResult;
@@ -479,8 +487,6 @@ function resolveOperationOnlyPath(
 	if (!value) {
 		return {
 			error: `Error: Node '${nodeId}' requires operation discriminator. Available operations: ${operations.join(', ')}.`,
-			requiresDiscriminators: true,
-			availableDiscriminators: available,
 		};
 	}
 	return resolveFlatDiscriminatorFile(
@@ -502,7 +508,7 @@ function resolveDefaultOperationPath(
 	targetVersion: string,
 	nodeId: string,
 	operations: string[],
-): PathResolutionResult | undefined {
+): OperationOnlyResolution | undefined {
 	const defaultOperation = readDefaultOperation(join(nodeDir, targetVersion));
 	if (!defaultOperation || !operations.includes(defaultOperation)) return undefined;
 	const result = resolveFlatDiscriminatorFile(
@@ -644,11 +650,11 @@ function getNodeFilePath(
 
 		// Handle operation pattern of nodes without resources
 		if (available.operations && available.operations.length > 0) {
-			return resolveOperationOnlyPath(
+			return resolveOperationOnlyFile(
 				nodeDir,
 				targetVersion,
 				nodeId,
-				available,
+				available.operations,
 				discriminators?.operation,
 			);
 		}
