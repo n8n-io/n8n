@@ -391,6 +391,44 @@ describe('omitHiddenFilterRightValues', () => {
 		},
 	);
 
+	it('preserves rightValue for a two-value operation even when a stale singleValue: true flag is set', () => {
+		const conditions: FilterValue = {
+			options: {
+				caseSensitive: true,
+				leftValue: '',
+				typeValidation: 'strict',
+				version: 3,
+			},
+			conditions: [
+				{
+					id: 'cond-1',
+					leftValue: 'hello',
+					rightValue: 'hello',
+					operator: {
+						type: 'string',
+						operation: 'notEquals',
+						singleValue: true,
+					},
+				},
+			],
+			combinator: 'and',
+		};
+		const node = createNode({ conditions });
+		const nodeType = createNodeType([
+			{
+				displayName: 'Conditions',
+				name: 'conditions',
+				type: 'filter',
+				default: {},
+			},
+		]);
+
+		const result = omitHiddenFilterRightValues(conditions, 'conditions', node, nodeType);
+
+		expect(result).toBe(conditions);
+		expect(conditions.conditions[0].rightValue).toBe('hello');
+	});
+
 	it('selects the matching filter property via displayOptions when two properties share a name', () => {
 		const filter = createFilterValue("={{ $('Deleted').item.json.x }}", true);
 		const topLevelProperties: INodeProperties[] = [

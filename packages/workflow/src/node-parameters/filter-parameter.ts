@@ -30,9 +30,7 @@ export function isSingleValueFilterOperator(operator: unknown): boolean {
 	}
 
 	return (
-		operator.singleValue === true ||
-		(typeof operator.operation === 'string' &&
-			SINGLE_VALUE_FILTER_OPERATIONS.has(operator.operation))
+		typeof operator.operation === 'string' && SINGLE_VALUE_FILTER_OPERATIONS.has(operator.operation)
 	);
 }
 
@@ -120,6 +118,7 @@ function parseFilterConditionValues(
 			condition.leftValue.startsWith('='));
 	const rightValid =
 		parsedRightValue.valid ||
+		!!operator.singleValue ||
 		isSingleValueFilterOperator(operator) ||
 		(metadata.unresolvedExpressions &&
 			typeof condition.rightValue === 'string' &&

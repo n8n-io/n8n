@@ -306,6 +306,28 @@ describe('FilterConditions > utils', () => {
 			expect(result).toEqual({ status: 'resolve_error' });
 		});
 
+		test('should preserve and resolve rightValue for a two-value operator with a stale singleValue: true flag', async () => {
+			const { workflowDocumentId } = setupWorkflowContext();
+			const condition: FilterConditionValue = {
+				id: '1',
+				leftValue: '={{ $json.value }}',
+				rightValue: 'hello',
+				operator: { type: 'string', operation: 'notEquals', singleValue: true },
+			};
+
+			const result = await resolveCondition({
+				condition,
+				options: defaultOptions,
+				workflowDocumentId,
+			});
+
+			expect(result).toMatchObject({
+				status: 'success',
+				result: false,
+				resolved: expect.objectContaining({ leftValue: 'hello', rightValue: 'hello' }),
+			});
+		});
+
 		test('should still return resolve_error for single-value operator with unresolvable leftValue', async () => {
 			const { workflowDocumentId } = setupWorkflowContext();
 			const condition: FilterConditionValue = {

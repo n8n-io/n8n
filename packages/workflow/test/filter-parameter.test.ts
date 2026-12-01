@@ -1741,25 +1741,35 @@ describe('FilterParameter', () => {
 					},
 				);
 
-				it('returns true when singleValue flag is true', () => {
-					expect(
-						isSingleValueFilterOperator({
-							type: 'string',
-							operation: 'custom',
-							singleValue: true,
-						}),
-					).toBe(true);
-				});
-
 				it.each([
 					{ type: 'string', operation: 'equals' },
 					{ type: 'string', operation: 'equals', singleValue: false },
+					{ type: 'string', operation: 'equals', singleValue: true },
+					{ type: 'string', operation: 'notEquals', singleValue: true },
 					{ type: 'number', operation: 'gt' },
+					{ type: 'number', operation: 'gt', singleValue: true },
+					{ type: 'string', operation: 'custom', singleValue: true },
 					null,
 					undefined,
 					'exists',
 				])('returns false for %j', (operator) => {
 					expect(isSingleValueFilterOperator(operator)).toBe(false);
+				});
+
+				it('still evaluates rightValue for a two-value operation carrying a stale singleValue: true flag', () => {
+					const result = executeFilter(
+						filterFactory({
+							conditions: [
+								{
+									id: '1',
+									leftValue: 'hello',
+									rightValue: 'hello',
+									operator: { operation: 'notEquals', type: 'string', singleValue: true },
+								},
+							],
+						}),
+					);
+					expect(result).toBe(false);
 				});
 			});
 		});
