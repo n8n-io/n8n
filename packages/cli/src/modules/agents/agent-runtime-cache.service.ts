@@ -365,7 +365,9 @@ export class AgentRuntimeCacheService {
 			budget,
 			toolGuardrails,
 			guardrailModel,
+			guardrailModelId,
 			guardrailWorkflowContext,
+			guardrailApproval,
 		} = await reconstruction;
 
 		return {
@@ -376,7 +378,9 @@ export class AgentRuntimeCacheService {
 			...(budget !== undefined ? { budget } : {}),
 			...(toolGuardrails !== undefined ? { toolGuardrails } : {}),
 			...(guardrailModel !== undefined ? { guardrailModel } : {}),
+			...(guardrailModelId !== undefined ? { guardrailModelId } : {}),
 			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
+			...(guardrailApproval !== undefined ? { guardrailApproval } : {}),
 			projectId,
 			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource),
 			...(userToolAccessSnapshot !== undefined ? { userToolAccessSnapshot } : {}),

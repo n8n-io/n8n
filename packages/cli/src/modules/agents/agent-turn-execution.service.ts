@@ -9,7 +9,7 @@ import type {
 	ThreadTitleUpdate,
 	StreamChunk,
 } from '@n8n/agents';
-import type { AgentBackgroundJobSignal } from '@n8n/api-types';
+import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
@@ -107,6 +107,8 @@ interface ExecuteTurnConfig {
 	formatError?: (error: unknown) => Promise<FormattedTurnError | undefined>;
 	/** Called once with the recorder of the turn, so that a host can record its own events. */
 	onRecorderCreated?: (recorder: ExecutionRecorder) => void;
+	/** Reads the test-run route of a settled tool call so the timeline persists it. */
+	getToolSimulation?: (toolCallId: string) => ToolCallSimulation | undefined;
 }
 
 interface TurnExecutionState {
@@ -282,6 +284,7 @@ export class AgentTurnExecutionService {
 			const started = await withChatScope(
 				config.context.threadId,
 				async () => await config.agentInstance.stream(turn.input, turn.options),
+				config.context.agentId,
 			);
 			state.runId = started.runId;
 			return started.stream;
@@ -300,6 +303,7 @@ export class AgentTurnExecutionService {
 						await options.onResumeClaimed?.();
 					},
 				}),
+			config.context.agentId,
 		);
 		state.runId = resumed.runId;
 		return resumed.stream;
@@ -345,6 +349,9 @@ export class AgentTurnExecutionService {
 			if (chunk.type === 'error') {
 				const formatted = await config.formatError?.(chunk.error);
 				recorder.record({ ...chunk, error: formatted?.message ?? chunk.error });
+			} else if (chunk.type === 'tool-result') {
+				const simulation = config.getToolSimulation?.(chunk.toolCallId);
+				recorder.record(simulation ? { ...chunk, simulation } : chunk);
 			} else {
 				recorder.record(chunk);
 			}
