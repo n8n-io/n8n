@@ -753,8 +753,6 @@ export const downgradeUnchangedNodeBlockers: typeof WorkflowNodeDiffMod.downgrad
 	lazyFunction(() => loadWorkflowNodeDiff().downgradeUnchangedNodeBlockers);
 export const computeChangedNodeNames: typeof WorkflowNodeDiffMod.computeChangedNodeNames =
 	lazyFunction(() => loadWorkflowNodeDiff().computeChangedNodeNames);
-export const restoreAutoAttachedCredentials: typeof WorkflowNodeDiffMod.restoreAutoAttachedCredentials =
-	lazyFunction(() => loadWorkflowNodeDiff().restoreAutoAttachedCredentials);
 export const computeChatModelValidationIssues: typeof ChatModelValidationMod.computeChatModelValidationIssues =
 	lazyFunction(() => loadChatModelValidation().computeChatModelValidationIssues);
 export const computeChatModelValidationWarnings: typeof ChatModelValidationMod.computeChatModelValidationWarnings =
