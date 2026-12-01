@@ -26,6 +26,7 @@ import {
 	parseFixedInputValue,
 	toInputSettings,
 } from '../utils/tool-input-settings';
+import McpServerAgentToolContent from './McpServerAgentToolContent.vue';
 import McpServerToolGenerateButton from './McpServerToolGenerateButton.vue';
 import McpServerToolModalShell from './McpServerToolModalShell.vue';
 import McpServerWorkflowToolContent from './McpServerWorkflowToolContent.vue';
@@ -78,8 +79,8 @@ const props = withDefaults(
 		generatingInputs?: string[];
 		/** Latest non-persisted "Generate" draft of each input description, applied only on Save. */
 		draftedInputDescriptions?: Record<string, { value: string; revision: number }>;
-		/** The URL of the source workflow, which opens in a new tab. */
-		workflowHref: string | null;
+		/** The URL of the source workflow or agent, which opens in a new tab. */
+		sourceHref: string | null;
 	}>(),
 	{
 		detail: null,
@@ -110,7 +111,7 @@ const i18n = useI18n();
 /** Kept across close so the dialog header and body do not clear during the fade-out animation. */
 const displayedTool = ref<McpServerToolResponse | null>(props.tool);
 const displayedDetail = shallowRef<McpServerToolDetailResponse | null>(props.detail);
-const displayedWorkflowHref = ref<string | null>(props.workflowHref);
+const displayedSourceHref = ref<string | null>(props.sourceHref);
 const toolName = ref('');
 const description = ref('');
 /** The edited settings of each trigger input, by input name. */
@@ -132,7 +133,7 @@ watch(
 	(tool, previous) => {
 		if (!tool) return;
 		displayedTool.value = tool;
-		displayedWorkflowHref.value = props.workflowHref;
+		displayedSourceHref.value = props.sourceHref;
 		const openedOrSwitched = !previous || tool.id !== previous.id;
 		if (openedOrSwitched) {
 			toolName.value = tool.toolName;
@@ -202,9 +203,9 @@ watch(
 );
 
 watch(
-	() => props.workflowHref,
+	() => props.sourceHref,
 	(href) => {
-		if (props.tool) displayedWorkflowHref.value = href;
+		if (props.tool) displayedSourceHref.value = href;
 	},
 );
 
@@ -481,7 +482,7 @@ async function handleSave() {
 			:generating-description="isGeneratingDescription"
 			:generating-inputs="generatingInputs"
 			:busy="busy"
-			:workflow-href="displayedWorkflowHref"
+			:workflow-href="displayedSourceHref"
 			@generate-description="emit('generate', 'description')"
 			@generate-input="emit('generateInput', $event)"
 			@change-input-mode="onChangeInputMode"
@@ -489,6 +490,21 @@ async function handleSave() {
 			@update-fixed-raw="onUpdateFixedRaw"
 			@update-fixed-boolean="onUpdateFixedBoolean"
 			@retry-detail="emit('retryDetail')"
+		/>
+
+		<McpServerAgentToolContent
+			v-else-if="displayedTool && displayedTool.kind === 'agent'"
+			v-model:description="description"
+			:tool="displayedTool"
+			:detail="displayedDetail"
+			:detail-loading="detailLoading"
+			:can-update="canUpdate"
+			:show-generate="showGenerate"
+			:drafting="drafting"
+			:generating-description="isGeneratingDescription"
+			:busy="busy"
+			:agent-href="displayedSourceHref"
+			@generate-description="emit('generate', 'description')"
 		/>
 
 		<template v-if="canUpdate" #footerLeft>
