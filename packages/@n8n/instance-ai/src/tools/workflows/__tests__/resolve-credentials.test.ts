@@ -899,6 +899,42 @@ describe('resolveCredentials', () => {
 				expect(result.mockedCredentialsByNode).toEqual({ Notion: ['notionOAuth2Api'] });
 				expect(result.managedAuthSwitches).toEqual({ Notion: { authentication: 'apiKey' } });
 			});
+
+			it('keeps the auth when the saved node is no longer on managed OAuth', async () => {
+				const json = makeWorkflow({ nodes: [makeNotionNode()] });
+				const ctx = createMockContext(makeWorkflow({ nodes: [makeNotionNode(false)] }));
+				(ctx.credentialService.list as Mock).mockResolvedValue([]);
+				mockNotionDescription(ctx);
+				setManagedOAuthTypes(ctx, ['notionOAuth2Api']);
+
+				await resolveCredentials(
+					json,
+					'wf-1',
+					ctx,
+					undefined,
+					[],
+					{},
+					{},
+					{
+						Notion: { authentication: 'apiKey' },
+					},
+				);
+
+				expect(json.nodes[0].parameters).toEqual({ authentication: 'apiKey' });
+			});
+
+			it('keeps the auth when the saved workflow does not load', async () => {
+				const json = makeWorkflow({ nodes: [makeNotionNode()] });
+				const ctx = createMockContext();
+				(ctx.workflowService.getAsWorkflowJSON as Mock).mockRejectedValue(new Error('not found'));
+				(ctx.credentialService.list as Mock).mockResolvedValue([]);
+				mockNotionDescription(ctx);
+				setManagedOAuthTypes(ctx, ['notionOAuth2Api']);
+
+				await resolveCredentials(json, 'wf-1', ctx);
+
+				expect(json.nodes[0].parameters).toEqual({ authentication: 'apiKey' });
+			});
 		});
 	});
 

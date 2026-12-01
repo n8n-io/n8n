@@ -335,12 +335,15 @@ export async function resolveCredentials(
 		if (activation) node.parameters = { ...node.parameters, ...activation };
 	};
 
-	const savedNodeNames = new Set<string>();
+	// Saved parameters by node name. Undefined when the saved workflow could not
+	// load: then every node counts as saved, so no auth choice is overwritten.
+	let savedParamsByNode: Map<string, Record<string, unknown>> | undefined = new Map();
 	const managedAuthSwitches: ManagedAuthSwitches = {};
 
 	// Switch the node's auth to a sibling credential type only when nobody chose
 	// it: a new node, or a saved node whose source still sets the auth an earlier
-	// build switched away from. False keeps the source's auth.
+	// build switched away from, while the saved node is still on the switched
+	// auth. False keeps the source's auth.
 	const switchAuthToSibling = async (node: NodeJSON, siblingType: string): Promise<boolean> => {
 		const activation = await getManagedAuthActivation(node, siblingType);
 		if (!activation) return true;
@@ -348,11 +351,14 @@ export async function resolveCredentials(
 		for (const key of Object.keys(activation)) {
 			if (node.parameters?.[key] !== undefined) sourceAuth[key] = node.parameters[key];
 		}
-		if (node.name && savedNodeNames.has(node.name)) {
-			const prior = priorManagedAuthSwitches?.[node.name];
+		const saved = node.name ? savedParamsByNode?.get(node.name) : undefined;
+		if (!savedParamsByNode || saved) {
+			const prior = node.name ? priorManagedAuthSwitches?.[node.name] : undefined;
 			const unchanged =
 				prior !== undefined &&
-				Object.keys(activation).every((key) => sourceAuth[key] === prior[key]);
+				Object.entries(activation).every(
+					([key, value]) => sourceAuth[key] === prior[key] && (!saved || saved[key] === value),
+				);
 			if (!unchanged) return false;
 		}
 		if (node.name) managedAuthSwitches[node.name] = sourceAuth;
@@ -384,13 +390,16 @@ export async function resolveCredentials(
 		try {
 			const existing = await ctx.workflowService.getAsWorkflowJSON(workflowId);
 			for (const existingNode of existing.nodes ?? []) {
-				if (existingNode.name) savedNodeNames.add(existingNode.name);
+				if (existingNode.name) {
+					savedParamsByNode.set(existingNode.name, existingNode.parameters ?? {});
+				}
 				if (existingNode.credentials && existingNode.name) {
 					existingCredsByNode.set(existingNode.name, existingNode.credentials);
 				}
 			}
 		} catch {
 			// Can't fetch existing — will try other strategies
+			savedParamsByNode = undefined;
 		}
 	}
 

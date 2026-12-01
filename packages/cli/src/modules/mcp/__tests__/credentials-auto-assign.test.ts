@@ -490,14 +490,20 @@ describe('autoPopulateNodeCredentials', () => {
 			]);
 		});
 
-		test('switches auth when the controlling param is absent (relying on the type default)', async () => {
+		test.each([
+			['an unrelated param is set', { authentication: ['apiKey'] }],
+			[
+				'a set param already matches the activation',
+				{ authentication: ['apiKey'], operation: ['Split PDF'] },
+			],
+		])('switches auth when the controlling param is absent and %s', async (_, apiKeyShow) => {
 			// Mirrors a real inserted node: `authentication` is NOT stored (defaults are
-			// not persisted), and an unrelated `operation` param IS present.
+			// not persisted), and an `operation` param IS present.
 			const desc = {
 				...makeNodeTypeDescription({ name: 'n8n-nodes-base.service' }),
 				credentials: [
 					{ name: 'serviceOAuth2Api', displayOptions: { show: { authentication: ['oAuth2'] } } },
-					{ name: 'serviceApiKey', displayOptions: { show: { authentication: ['apiKey'] } } },
+					{ name: 'serviceApiKey', displayOptions: { show: apiKeyShow } },
 				],
 				properties: [
 					{

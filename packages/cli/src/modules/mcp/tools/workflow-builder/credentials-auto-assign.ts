@@ -364,8 +364,8 @@ export async function autoPopulateNodeCredentials(
 								nodeParametersWithDefaults,
 							).eligible,
 					);
-					const setsAuth = Object.keys(activation?.parameters ?? {}).some(
-						(key) => node.parameters[key] !== undefined,
+					const setsAuth = Object.entries(activation?.parameters ?? {}).some(
+						([key, value]) => node.parameters[key] !== undefined && node.parameters[key] !== value,
 					);
 					if (activation && !setsAuth) {
 						assignAiGatewayCredential(
