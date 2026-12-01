@@ -48,6 +48,7 @@ import { WorkflowExecutionService } from '@/workflows/workflow-execution.service
 
 import { createdExecutionWithStatus, createWaitingExecution } from '../shared/db/executions';
 import { createOwnerWithApiKey } from '../shared/db/users';
+import { admissionFor } from '@test/admission';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { loadNodesFromDist } from '../shared/utils/node-types-data';
@@ -553,11 +554,14 @@ describe('a run that already has an execution row', () => {
 
 	test('does not evaluate a job on a worker', async () => {
 		const workflow = await createOwnedWorkflow('Worker');
-		const executionId = await Container.get(ActiveExecutions).add({
-			workflowData: workflow,
-			executionMode: 'trigger',
-			executionData: createRunExecutionData({}),
-		});
+		const executionId = await Container.get(ActiveExecutions).addNewRun(
+			{
+				workflowData: workflow,
+				executionMode: 'trigger',
+				executionData: createRunExecutionData({}),
+			},
+			await admissionFor(workflow.id),
+		);
 		deniedWorkflowIds.add(workflow.id);
 
 		// A literal, because an auto-mock returns a function for every unset job property.

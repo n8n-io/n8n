@@ -65,7 +65,7 @@ describe('execution ledger ended rows', () => {
 		mode: WorkflowExecuteMode = 'trigger',
 		ofWorkflow: WorkflowEntity = workflow,
 	) =>
-		await Container.get(ExecutionPersistence).create({
+		await Container.get(ExecutionPersistence).createRecordWithoutRun({
 			workflowId: ofWorkflow.id,
 			data: createEmptyRunExecutionData(),
 			workflowData: ofWorkflow,

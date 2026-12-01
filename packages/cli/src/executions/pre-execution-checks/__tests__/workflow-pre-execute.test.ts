@@ -1,5 +1,5 @@
 import type { Project } from '@n8n/db';
-import type { PolicyViolation } from '@n8n/decorators';
+import type { PolicyCleared, PolicyViolation } from '@n8n/decorators';
 import type { IConnections, IWorkflowBase, Workflow } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
@@ -92,7 +92,7 @@ describe('WorkflowPreExecute', () => {
 	it('passes pin data on the Workflow given to the hook and returns that instance', async () => {
 		const pinData = { NodeA: [{ json: { a: 1 } }] };
 
-		const workflow = await preExecute.run(workflowData, 'manual', undefined, pinData);
+		const { workflow } = await preExecute.run(workflowData, 'manual', undefined, pinData);
 
 		expect(workflow?.pinData).toEqual(pinData);
 		expect(externalHooks.run).toHaveBeenCalledWith('workflow.preExecute', [
@@ -206,6 +206,18 @@ describe('WorkflowPreExecute', () => {
 			await expect(preExecute.run(workflowData, 'webhook')).rejects.toBe(error);
 
 			expect(externalHooks.run).not.toHaveBeenCalled();
+		});
+
+		it('returns the admission token with and without a hook', async () => {
+			const token = mock<PolicyCleared<'executionAdmission'>>();
+			policyEnforcementService.enforceExecutionAdmission.mockResolvedValue(token);
+
+			await expect(preExecute.run(workflowData, 'webhook')).resolves.toMatchObject({
+				admission: token,
+			});
+
+			externalHooks.hasHook.mockReturnValue(false);
+			await expect(preExecute.run(workflowData, 'webhook')).resolves.toEqual({ admission: token });
 		});
 
 		it('passes the project id to the admission context', async () => {

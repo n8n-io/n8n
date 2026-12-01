@@ -1,7 +1,9 @@
 import { createWorkflow, testDb } from '@n8n/backend-test-utils';
 import type { CreateExecutionPayload, WorkflowEntity } from '@n8n/db';
 import { ExecutionRepository } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
 import {
 	createEmptyRunExecutionData,
 	createRunExecutionData,
@@ -10,6 +12,8 @@ import {
 
 import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
+import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { admissionFor } from '@test/admission';
 
 describe('ExecutionPersistence', () => {
 	let executionPersistence: ExecutionPersistence;
@@ -31,7 +35,7 @@ describe('ExecutionPersistence', () => {
 
 	it('keeps only the first response to an indefinite wait', async () => {
 		const workflow = await createWorkflow();
-		const executionId = await executionPersistence.create({
+		const executionId = await executionPersistence.createRecordWithoutRun({
 			workflowData: workflow,
 			workflowId: workflow.id,
 			mode: 'manual',
@@ -64,6 +68,58 @@ describe('ExecutionPersistence', () => {
 		);
 	});
 
+	describe('createForAdmittedRun', () => {
+		const payloadFor = (workflow: WorkflowEntity): CreateExecutionPayload => ({
+			data: createEmptyRunExecutionData(),
+			workflowData: workflow,
+			mode: 'trigger',
+			finished: false,
+			status: 'new',
+			workflowId: workflow.id,
+		});
+
+		it('creates the row with the admission token of its workflow', async () => {
+			const workflow = await createWorkflow();
+
+			const executionId = await executionPersistence.createForAdmittedRun(payloadFor(workflow), {
+				policyCleared: await admissionFor(workflow.id),
+			});
+
+			expect(await executionRepository.findOneBy({ id: executionId })).not.toBeNull();
+		});
+
+		it.each([
+			['no token', async () => undefined],
+			[
+				'a forged token',
+				async (workflowId: string) =>
+					({
+						point: 'executionAdmission',
+						subject: { type: 'workflow', id: workflowId },
+					}) as unknown as PolicyCleared<'executionAdmission'>,
+			],
+			[
+				'a token for another point',
+				async (workflowId: string) =>
+					await new PolicyEnforcementService().enforceWorkflowStart(
+						{ workflow: { id: workflowId, name: 'test', nodes: [] }, projectId: null },
+						{ kind: 'system', reason: 'execution' },
+					),
+			],
+			['a token for another workflow', async () => await admissionFor('another-workflow')],
+		] as const)('rejects %s and writes no row', async (_case, tokenFor) => {
+			const workflow = await createWorkflow();
+
+			await expect(
+				executionPersistence.createForAdmittedRun(payloadFor(workflow), {
+					policyCleared: await tokenFor(workflow.id),
+				}),
+			).rejects.toThrow(UnexpectedError);
+
+			expect(await executionRepository.findBy({ workflowId: workflow.id })).toEqual([]);
+		});
+	});
+
 	describe('create with deduplicationKey', () => {
 		const buildPayload = (
 			workflow: WorkflowEntity,
@@ -82,9 +138,9 @@ describe('ExecutionPersistence', () => {
 		it('creates multiple executions when deduplicationKey is null', async () => {
 			const workflow = await createWorkflow();
 
-			const id1 = await executionPersistence.create(buildPayload(workflow));
-			const id2 = await executionPersistence.create(buildPayload(workflow));
-			const id3 = await executionPersistence.create(buildPayload(workflow));
+			const id1 = await executionPersistence.createRecordWithoutRun(buildPayload(workflow));
+			const id2 = await executionPersistence.createRecordWithoutRun(buildPayload(workflow));
+			const id3 = await executionPersistence.createRecordWithoutRun(buildPayload(workflow));
 
 			expect(new Set([id1, id2, id3]).size).toBe(3);
 		});
@@ -92,8 +148,12 @@ describe('ExecutionPersistence', () => {
 		it('creates executions with distinct deduplicationKeys', async () => {
 			const workflow = await createWorkflow();
 
-			const id1 = await executionPersistence.create(buildPayload(workflow, 'wf:node:t1'));
-			const id2 = await executionPersistence.create(buildPayload(workflow, 'wf:node:t2'));
+			const id1 = await executionPersistence.createRecordWithoutRun(
+				buildPayload(workflow, 'wf:node:t1'),
+			);
+			const id2 = await executionPersistence.createRecordWithoutRun(
+				buildPayload(workflow, 'wf:node:t2'),
+			);
 
 			expect(id1).not.toBe(id2);
 		});
@@ -103,12 +163,14 @@ describe('ExecutionPersistence', () => {
 			const key = 'wf:node:t1';
 
 			// A dispatched execution (status past `new`) is a real effect, not a tombstone.
-			await executionPersistence.create(buildPayload(workflow, key, 'running'));
+			await executionPersistence.createRecordWithoutRun(buildPayload(workflow, key, 'running'));
 
-			await expect(executionPersistence.create(buildPayload(workflow, key))).rejects.toBeInstanceOf(
-				DuplicateExecutionError,
-			);
-			await expect(executionPersistence.create(buildPayload(workflow, key))).rejects.toMatchObject({
+			await expect(
+				executionPersistence.createRecordWithoutRun(buildPayload(workflow, key)),
+			).rejects.toBeInstanceOf(DuplicateExecutionError);
+			await expect(
+				executionPersistence.createRecordWithoutRun(buildPayload(workflow, key)),
+			).rejects.toMatchObject({
 				deduplicationKey: key,
 			});
 		});
@@ -118,10 +180,14 @@ describe('ExecutionPersistence', () => {
 			const key = 'wf:node:t1';
 
 			// A prior attempt inserted the execution `new`, then died before dispatch.
-			const tombstoneId = await executionPersistence.create(buildPayload(workflow, key));
+			const tombstoneId = await executionPersistence.createRecordWithoutRun(
+				buildPayload(workflow, key),
+			);
 
 			// The redelivery takes over the key instead of colliding, yielding a fresh row.
-			const reclaimedId = await executionPersistence.create(buildPayload(workflow, key));
+			const reclaimedId = await executionPersistence.createRecordWithoutRun(
+				buildPayload(workflow, key),
+			);
 
 			expect(reclaimedId).not.toBe(tombstoneId);
 			expect(await executionRepository.findOneBy({ id: tombstoneId })).toBeNull();
@@ -133,7 +199,7 @@ describe('ExecutionPersistence', () => {
 		/** A finished manual run that n8n did not save, soft-deleted when it finished. */
 		const createUnsavedManualExecution = async () => {
 			const workflow = await createWorkflow();
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				data: createRunExecutionData({ resultData: { lastNodeExecuted: 'Get Message' } }),
 				workflowData: workflow,
 				mode: 'manual',
@@ -162,7 +228,7 @@ describe('ExecutionPersistence', () => {
 
 		it('does not restore an execution deleted between the read and the write of an update', async () => {
 			const workflow = await createWorkflow();
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				data: createEmptyRunExecutionData(),
 				workflowData: workflow,
 				mode: 'manual',

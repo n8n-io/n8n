@@ -13,6 +13,7 @@ import {
 	toWorkflowSnapshot,
 } from '@n8n/backend-services';
 import { DatabaseConfig, ExecutionsConfig } from '@n8n/config';
+import { assertClearedFor } from '@n8n/decorators';
 import { Time } from '@n8n/constants';
 import type {
 	CreateExecutionPayload,
@@ -126,6 +127,36 @@ export class ExecutionPersistence {
 	) {}
 
 	/**
+	 * Creates the execution row of a run that starts.
+	 * `ctx.policyCleared` must hold the `executionAdmission` token for this workflow.
+	 *
+	 * @throws UnexpectedError when the token is missing or is for another workflow.
+	 */
+	async createForAdmittedRun(
+		payload: CreateExecutionPayload,
+		ctx: OperationContext,
+		options: CreateExecutionOptions = {},
+	): Promise<string> {
+		assertClearedFor(ctx.policyCleared, 'executionAdmission', {
+			type: 'workflow',
+			id: payload.workflowData.id,
+		});
+		return await this.insertExecution(payload, ctx, options);
+	}
+
+	/**
+	 * Creates a row that records an outcome but starts no run, for example a run
+	 * refused before it started. Such a row needs no admission.
+	 */
+	async createRecordWithoutRun(
+		payload: CreateExecutionPayload,
+		ctx: OperationContext = {},
+		options: CreateExecutionOptions = {},
+	): Promise<string> {
+		return await this.insertExecution(payload, ctx, options);
+	}
+
+	/**
 	 * Create an execution entity and persist its data to the configured storage.
 	 * - In `db` mode, we write both entity and data to the DB in a transaction.
 	 * - In blob modes (`fs`, `s3`, `az`), we write the entity to the DB and its data to the blob store.
@@ -133,10 +164,10 @@ export class ExecutionPersistence {
 	 * With a `ctx` carrying a transaction, this row commits together with everything
 	 * else in it; with none, it gets a transaction of its own.
 	 */
-	async create(
+	private async insertExecution(
 		payload: CreateExecutionPayload,
-		ctx: OperationContext = {},
-		options: CreateExecutionOptions = {},
+		ctx: OperationContext,
+		options: CreateExecutionOptions,
 	): Promise<string> {
 		const { data: rawData, workflowData, ...rest } = payload;
 		const { id } = workflowData;
@@ -232,7 +263,7 @@ export class ExecutionPersistence {
 	 * collides on insert and the caller mistakes it for an already-run handoff,
 	 * dropping the occurrence. Deleting the row lets the redelivery take over the key;
 	 * in `db` mode that cascades its data, while blob-stored data (fs/s3/az) lives out
-	 * of band and is returned here so `create` can delete it after the replacement
+	 * of band and is returned here so `insertExecution` can delete it after the replacement
 	 * commits. Any other status reflects a real dispatch, so it is left in place and the
 	 * insert still surfaces the duplicate.
 	 *
@@ -244,7 +275,7 @@ export class ExecutionPersistence {
 	 * "enqueued, not yet picked up" apart needs an enqueued marker the execution row
 	 * does not carry.
 	 *
-	 * @returns the deleted tombstone's storage location, so `create` can clear its
+	 * @returns the deleted tombstone's storage location, so `insertExecution` can clear its
 	 * out-of-band data after committing, or `null` when there was nothing to reclaim.
 	 */
 	private async reclaimTombstone(

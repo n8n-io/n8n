@@ -106,8 +106,8 @@ describe('durable scheduler effect boundary', () => {
 		execute: async (task: ClaimedTask, report: DispatchReporter) => {
 			const deduplicationKey = scheduleTriggerDeduplicationKey(task);
 			try {
-				// The insert transaction: claims the key (execution-persistence.create).
-				await executionPersistence.create({
+				// The insert transaction: claims the key (the execution row insert).
+				await executionPersistence.createRecordWithoutRun({
 					workflowId: workflow.id,
 					data: createEmptyRunExecutionData(),
 					workflowData: workflow,
@@ -201,7 +201,7 @@ describe('durable scheduler effect boundary', () => {
 		});
 
 		// The stuck row from a crashed earlier attempt: inserted `new`, never dispatched.
-		await executionPersistence.create({
+		await executionPersistence.createRecordWithoutRun({
 			workflowId: workflow.id,
 			data: createEmptyRunExecutionData(),
 			workflowData: workflow,
