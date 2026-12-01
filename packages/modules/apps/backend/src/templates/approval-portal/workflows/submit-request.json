@@ -1,0 +1,49 @@
+{
+	"name": "Approval portal: Submit request",
+	"settings": { "executionOrder": "v1" },
+	"nodes": [
+		{
+			"id": "b1f4a3c0-6d1e-4c53-9a53-2f0d7d9a1001",
+			"name": "When Executed by Another Workflow",
+			"type": "n8n-nodes-base.executeWorkflowTrigger",
+			"typeVersion": 1.1,
+			"position": [0, 0],
+			"parameters": {
+				"workflowInputs": {
+					"values": [
+						{ "name": "title", "type": "string" },
+						{ "name": "details", "type": "string" },
+						{ "name": "requester", "type": "string" }
+					]
+				}
+			}
+		},
+		{
+			"id": "b1f4a3c0-6d1e-4c53-9a53-2f0d7d9a1002",
+			"name": "Insert request",
+			"type": "n8n-nodes-base.dataTable",
+			"typeVersion": 1.1,
+			"position": [260, 0],
+			"parameters": {
+				"resource": "row",
+				"operation": "insert",
+				"dataTableId": { "__rl": true, "value": "{{table:requests}}", "mode": "id" },
+				"columns": {
+					"mappingMode": "defineBelow",
+					"value": {
+						"title": "={{ $json.title }}",
+						"details": "={{ $json.details }}",
+						"requester": "={{ $json.requester }}",
+						"status": "pending"
+					},
+					"schema": []
+				}
+			}
+		}
+	],
+	"connections": {
+		"When Executed by Another Workflow": {
+			"main": [[{ "node": "Insert request", "type": "main", "index": 0 }]]
+		}
+	}
+}

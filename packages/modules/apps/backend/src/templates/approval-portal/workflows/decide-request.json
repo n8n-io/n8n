@@ -1,0 +1,52 @@
+{
+	"name": "Approval portal: Decide request",
+	"settings": { "executionOrder": "v1" },
+	"nodes": [
+		{
+			"id": "b1f4a3c0-6d1e-4c53-9a53-2f0d7d9a2001",
+			"name": "When Executed by Another Workflow",
+			"type": "n8n-nodes-base.executeWorkflowTrigger",
+			"typeVersion": 1.1,
+			"position": [0, 0],
+			"parameters": {
+				"workflowInputs": {
+					"values": [
+						{ "name": "requestId", "type": "number" },
+						{ "name": "decision", "type": "string" }
+					]
+				}
+			}
+		},
+		{
+			"id": "b1f4a3c0-6d1e-4c53-9a53-2f0d7d9a2002",
+			"name": "Record decision",
+			"type": "n8n-nodes-base.dataTable",
+			"typeVersion": 1.1,
+			"position": [260, 0],
+			"parameters": {
+				"resource": "row",
+				"operation": "update",
+				"dataTableId": { "__rl": true, "value": "{{table:requests}}", "mode": "id" },
+				"matchType": "allConditions",
+				"filters": {
+					"conditions": [
+						{ "keyName": "id", "condition": "eq", "keyValue": "={{ $json.requestId }}" }
+					]
+				},
+				"columns": {
+					"mappingMode": "defineBelow",
+					"value": {
+						"status": "={{ $json.decision === 'approved' ? 'approved' : 'rejected' }}",
+						"decidedAt": "={{ $now.toISO() }}"
+					},
+					"schema": []
+				}
+			}
+		}
+	],
+	"connections": {
+		"When Executed by Another Workflow": {
+			"main": [[{ "node": "Record decision", "type": "main", "index": 0 }]]
+		}
+	}
+}
