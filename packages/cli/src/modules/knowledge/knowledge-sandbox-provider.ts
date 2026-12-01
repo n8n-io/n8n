@@ -51,10 +51,8 @@ export interface KnowledgeSandboxProvider {
 	destroy(scope: KnowledgeConsumerScope): Promise<void>;
 
 	/**
-	 * After a change in this module, such as a collection delete: each agent drops its
-	 * cached runtime, on this main before the call resolves and on the other mains
-	 * through a broadcast that is not awaited, and loses its sandbox when it has no
-	 * file left to mirror, in the background. Best effort; never throws.
+	 * After a change to their knowledge commits, such as a collection delete: the agents
+	 * pick it up. Best effort; never throws.
 	 */
 	refreshAgents(agentIds: string[]): Promise<void>;
 }
