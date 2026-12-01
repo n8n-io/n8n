@@ -145,7 +145,7 @@ test.describe(
 			const workflowName = `Unpublish Test ${uniqueIdForUnpublish}`;
 
 			// Create and publish a workflow
-			await n8n.workflowComposer.createWorkflow(workflowName);
+			await n8n.workflowComposer.createWorkflowFromSidebar(workflowName);
 
 			// Add a webhook trigger to make workflow publishable
 			await n8n.canvas.clickCanvasPlusButton();
@@ -225,7 +225,7 @@ test.describe(
 		test('should share a workflow', async ({ n8n }) => {
 			const uniqueIdForShare = nanoid(8);
 			const workflowName = `Share Test ${uniqueIdForShare}`;
-			await n8n.workflowComposer.createWorkflow(workflowName);
+			await n8n.workflowComposer.createWorkflowFromSidebar(workflowName);
 			await n8n.goHome();
 
 			await n8n.workflows.shareWorkflow(workflowName);

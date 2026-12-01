@@ -28,6 +28,7 @@ import type {
 	AgentRunTelemetryType,
 	IAgentConfigurationTelemetryProperties,
 } from './agent-telemetry.types';
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import { AgentUsageTelemetryService } from './agent-usage-telemetry.service';
 import type { StoredAttachmentRef } from './types/agent-chat-attachment';
 import {
@@ -143,6 +144,7 @@ export interface StartExecutionParams extends Omit<RecordMessageParams, 'record'
 export interface AgentExecutionReservation {
 	execution: AgentExecution;
 	needsTitleSync: boolean;
+	threadCreated?: boolean;
 	inputMessageIds: string[];
 }
 
@@ -233,6 +235,7 @@ export class AgentExecutionService {
 		private readonly attentionFlags: AgentAttentionFlagRepository,
 		private readonly integrationMessageContext: IntegrationMessageContextService,
 		private readonly metrics: AgentExecutionMetrics,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 	) {}
 
 	async startExecutionRecording(
@@ -331,6 +334,7 @@ export class AgentExecutionService {
 		return {
 			execution: inserted,
 			needsTitleSync: prepared.created || !prepared.thread.title,
+			threadCreated: prepared.created,
 			inputMessageIds,
 		};
 	}
@@ -416,7 +420,7 @@ export class AgentExecutionService {
 
 	/** Activate only after the reservation transaction commits. */
 	activateExecution(
-		{ execution, needsTitleSync }: AgentExecutionReservation,
+		{ execution, needsTitleSync, threadCreated }: AgentExecutionReservation,
 		params: StartExecutionParams,
 	): void {
 		this.executionControllers.set(execution.id, new AbortController());
@@ -429,6 +433,20 @@ export class AgentExecutionService {
 			threadId: params.threadId,
 			executionId: execution.id,
 		});
+		if (
+			threadCreated &&
+			!params.threadMetadata?.parentThreadId &&
+			!this.systemAgents.has(params.agentId) &&
+			params.telemetry
+		) {
+			void this.goalBasedTelemetry.trackSessionStarted({
+				agentId: params.agentId,
+				threadId: params.threadId,
+				userId: params.telemetry.userId ?? params.access.ownerId ?? undefined,
+				runType: params.telemetry.runType,
+				source: params.source,
+			});
+		}
 	}
 
 	getAbortSignal(executionId: string): AbortSignal {

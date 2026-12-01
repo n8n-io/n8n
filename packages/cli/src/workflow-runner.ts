@@ -73,6 +73,7 @@ import type { PoolConfigService } from '@/scaling/pool-config.service.ee';
 import type { ScalingService } from '@/scaling/scaling.service';
 import type { Job, JobData } from '@/scaling/scaling.types';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
+import { getExecutionOrigin } from '@/telemetry/execution-origin';
 import { StreamingWebhookResponseHeartbeat } from '@/webhooks/streaming-webhook-response-heartbeat';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
@@ -112,13 +113,8 @@ function flushResponse(res: { flush?: () => void }) {
  * process. Test runs and evals ask this too (`instrumentedRunGap`): their hooks only apply in
  * this process, so keep this the one place the queue decision is made.
  */
-export function runsOnQueueWorker(
-	executionsConfig: Pick<ExecutionsConfig, 'mode'>,
-	executionMode: WorkflowExecuteMode,
-): boolean {
-	if (executionsConfig.mode !== 'queue') return false;
-	// @TODO: Reduce to `true` once offloading manual executions is stable
-	return process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true' || executionMode !== 'manual';
+export function runsOnQueueWorker(executionsConfig: Pick<ExecutionsConfig, 'mode'>): boolean {
+	return executionsConfig.mode === 'queue';
 }
 
 @Service()
@@ -507,6 +503,10 @@ export class WorkflowRunner {
 			return await this.engineV2Dispatcher.resume(existingExecution, data);
 		}
 
+		// Records how the run started while its execution is created, for the run's telemetry.
+		// Always set, so a reused `data` object cannot keep the caller of an earlier run.
+		data.telemetryMetadata = { ...data.telemetryMetadata, origin: getExecutionOrigin(data) };
+
 		const establishContextError = await this.establishContextForPersistence(data);
 
 		if (!establishContextError) {
@@ -566,12 +566,10 @@ export class WorkflowRunner {
 		// queue/local decision because a worker cannot write to it.
 		const heartbeat = this.setupV1StreamingHeartbeat(data);
 
-		const shouldEnqueue = runsOnQueueWorker(this.executionsConfig, data.executionMode);
-
 		const shouldReloadStaticData = Boolean(existingExecution && loadStaticData);
 
 		try {
-			if (shouldEnqueue) {
+			if (runsOnQueueWorker(this.executionsConfig)) {
 				await this.enqueueExecution(
 					executionId,
 					workflowId,
@@ -1048,6 +1046,7 @@ export class WorkflowRunner {
 						status: jobResult.status,
 						waitTill: jobResult.waitTill,
 						data: createRunExecutionData({
+							startData: { triggerNodeType: jobResult.triggerNodeType },
 							resultData: {
 								runData: {},
 								lastNodeExecuted: jobResult.lastNodeExecuted,

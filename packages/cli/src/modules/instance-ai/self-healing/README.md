@@ -21,7 +21,7 @@ or open result. Different workflows can have investigations at the same time, su
 existing Assistant concurrency limits. The database claim prevents duplicate investigations.
 The agent runs in the background after admission.
 
-Set `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED=true` on each process before startup.
+`N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED` defaults to `true`. Set it to `false` on each process before startup to turn off investigations and review routes.
 The Assistant runtime loads only on main processes.
 If a notification is lost or an Assistant concurrency limit refuses the run, no retry is queued.
 A later eligible production failure can start a new investigation. Free capacity alone does not start one.
@@ -31,7 +31,7 @@ There is no catch-up queue or recovery of agent output that failed to save.
 ## Run an investigation
 
 Call `SelfHealingInvestigationService.start(input)` from backend code.
-Set `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED=true` before startup.
+Keep `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED` enabled (`true` by default) before startup.
 Supply `projectId`, `workflowId`, and the original failed `executionId`.
 The producer selects the project configuration and checks the enabling user’s current access.
 A selected-workflow configuration takes precedence over all-workflow coverage, even when paused.
@@ -441,8 +441,8 @@ Each service calls `Telemetry.track()` at the place where the change occurs.
 
 ## Availability
 
-Set `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED=true` before startup to enable investigations
-and load review routes. The flag defaults to `false`. Restart n8n after changing it.
+`N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED` enables investigations and loads review routes.
+The flag defaults to `true`. Set it to `false` before startup to turn them off. Restart n8n after changing it.
 The `instance-ai` module must be loaded. Entities and migrations do not depend on this rollout flag.
 Saved review services do not require Assistant model availability. Recovery of existing
 investigations remains available when the flag is off.

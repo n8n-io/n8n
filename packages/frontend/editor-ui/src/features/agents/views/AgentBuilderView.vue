@@ -996,6 +996,7 @@ const {
 	isDeletingSession,
 	setSessionInUrl,
 	clearContinueSessionParam,
+	waitForSessionInUrl,
 	onSessionPick: selectSession,
 	onNewChat,
 	markSessionCreated,
@@ -2230,6 +2231,7 @@ async function refreshValidationBeforePublish(): Promise<boolean> {
 	const unpublishedWorkflows = unpublishedWorkflowTools(
 		configValidation.value.issues,
 		localConfig.value?.tools ?? [],
+		localConfig.value?.hitlConfigurations ?? [],
 	);
 
 	if (unpublishedWorkflows.length > 0) {
@@ -2308,6 +2310,7 @@ const caps = useAgentCapabilitiesActions({
 	beforeAgentMutation: flushAutosaveIgnoringResult,
 	refreshAgentAfterMutation: onConfigUpdated,
 	validationIssues: computed(() => configValidation.value?.issues ?? []),
+	canEditAgent: effectiveCanEditAgent,
 	scheduleConfigUpdate: onConfigFieldUpdate,
 	scheduleSkillSave: ({ skillId, skill, availableTo }) => {
 		// Acquire the write lock before persisting any change.
@@ -3485,9 +3488,11 @@ function onRemoveVectorStore(vectorStore: AgentJsonVectorStoreConfig) {
 	});
 }
 
-function onContinueLoaded({ sessionId, count }: AgentContinueLoadedEvent) {
+async function onContinueLoaded({ sessionId, count }: AgentContinueLoadedEvent) {
+	if (count !== 0) return;
+	// A new session loads no history, so this can run before its id is in the URL.
+	await waitForSessionInUrl();
 	if (
-		count === 0 &&
 		currentSessionIsEphemeral.value &&
 		sessionId === effectiveSessionId.value &&
 		sessionId === continueSessionId.value
@@ -3784,6 +3789,7 @@ useKeybindings({
 					:increase-budget="effectiveCanEditAgent ? onPreviewIncreaseBudget : undefined"
 					@continue-loaded="onContinueLoaded"
 					@session-created="markSessionCreated"
+					@new-session="startNewPreviewSession"
 					@open-build="returnToBuilderFromPreview"
 					@send-to-assistant="onSendPreviewToAssistant"
 				/>

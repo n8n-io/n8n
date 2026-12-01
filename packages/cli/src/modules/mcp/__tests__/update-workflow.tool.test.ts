@@ -193,7 +193,6 @@ describe('update-workflow MCP tool', () => {
 			getByNames: getByNamesMock,
 		});
 		globalConfig = mockInstance(GlobalConfig, {
-			tags: { disabled: false },
 			executions: { maxTimeout: 3600, timeout: -1 },
 			nodes: { errorTriggerType: ERROR_TRIGGER_NODE_TYPE },
 			workflows: { useWorkflowPublicationService: false },
@@ -251,6 +250,15 @@ describe('update-workflow MCP tool', () => {
 			postSaveMetrics,
 			ctx,
 		);
+
+	// Validates through the schema the MCP SDK serves to clients, not just the
+	// handler: unknown keys are stripped there, so a handler-only call cannot
+	// see what a client actually sent.
+	const validateInput = (input: unknown, tool = createTool()) =>
+		shapeToStandardSchema(tool.config.inputSchema!)['~standard'].validate(input) as {
+			value?: { operations: unknown[] };
+			issues?: Array<{ message: string; path?: readonly unknown[] }>;
+		};
 
 	const callHandler = async (
 		input: {
@@ -1370,15 +1378,6 @@ describe('update-workflow MCP tool', () => {
 	});
 
 	describe('connection operations', () => {
-		// Validates through the schema the MCP SDK serves to clients, not just the
-		// handler: unknown keys are stripped there, so a handler-only call cannot
-		// see what a client actually sent.
-		const validateInput = (input: unknown, tool = createTool()) =>
-			shapeToStandardSchema(tool.config.inputSchema!)['~standard'].validate(input) as {
-				value?: { operations: unknown[] };
-				issues?: Array<{ message: string; path?: readonly unknown[] }>;
-			};
-
 		const workflowWithErrorOutput = () =>
 			Object.assign(new WorkflowEntity(), {
 				id: 'wf-1',
@@ -1601,6 +1600,87 @@ describe('update-workflow MCP tool', () => {
 			expect(b.alwaysOutputData).toBe(true);
 			expect(b.executeOnce).toBe(true);
 			expect(b.parameters).toEqual({ url: 'https://old', method: 'GET' });
+		});
+
+		test('applies setNodeNotes and keeps node id, parameters and connections', async () => {
+			const result = await callHandler({
+				workflowId: 'wf-1',
+				operations: [
+					{ type: 'setNodeNotes', nodeName: 'B', notes: 'Calls the API', notesInFlow: true },
+				],
+			});
+
+			const response = parseResult(result);
+			expect(result.isError).toBeUndefined();
+			expect(response.appliedOperations).toBe(1);
+
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			const b = saved.nodes.find((n) => n.name === 'B')!;
+			expect(b.id).toBe('b');
+			expect(b.notes).toBe('Calls the API');
+			expect(b.notesInFlow).toBe(true);
+			expect(b.parameters).toEqual({ url: 'https://old', method: 'GET' });
+			expect(saved.connections).toEqual({
+				A: { main: [[{ node: 'B', type: 'main', index: 0 }]] },
+			});
+		});
+
+		test('rejects setNodeNotes without notes or notesInFlow and does not save', async () => {
+			const result = await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'setNodeNotes', nodeName: 'B' }],
+			});
+
+			const response = parseResult(result);
+			expect(result.isError).toBe(true);
+			expect(response.error).toContain('at least one of notes or notesInFlow');
+			expect(updateMock).not.toHaveBeenCalled();
+		});
+
+		test.each([
+			[
+				'addNode',
+				{
+					type: 'addNode',
+					node: { name: 'C', type: 'n8n-nodes-base.set', typeVersion: 1 },
+					notes: 'misplaced',
+					notesInFlow: true,
+				},
+			],
+			[
+				'updateNodeParameters',
+				{ type: 'updateNodeParameters', nodeName: 'B', parameters: { url: 'x' }, notes: 'n' },
+			],
+		])('rejects notes passed on %s instead of dropping them', async (_, operation) => {
+			const result = await callHandler({ workflowId: 'wf-1', operations: [operation] });
+
+			const response = parseResult(result);
+			expect(result.isError).toBe(true);
+			expect(response.error).toContain('operation 0');
+			expect(response.error).toContain('notes');
+			expect(updateMock).not.toHaveBeenCalled();
+		});
+
+		test('the served schema keeps the note fields of setNodeNotes and addNode', () => {
+			const setNodeNotes = { type: 'setNodeNotes', nodeName: 'B', notes: 'n', notesInFlow: true };
+			const addNode = {
+				type: 'addNode',
+				node: {
+					name: 'C',
+					type: 'n8n-nodes-base.set',
+					typeVersion: 1,
+					notes: 'n',
+					notesInFlow: true,
+				},
+			};
+
+			const { value, issues } = validateInput({
+				workflowId: 'wf-1',
+				operations: [setNodeNotes, addNode],
+			});
+
+			expect(issues).toBeUndefined();
+			expect(value?.operations).toEqual([setNodeNotes, addNode]);
 		});
 
 		test('returns success when post-save side effect fails but DB write committed', async () => {
@@ -1863,6 +1943,7 @@ describe('update-workflow MCP tool', () => {
 			['renameNode', { type: 'renameNode', oldName: 'B', newName: 'B renamed' }],
 			['setNodePosition', { type: 'setNodePosition', nodeName: 'B', position: [300, 100] }],
 			['setNodeDisabled', { type: 'setNodeDisabled', nodeName: 'B', disabled: true }],
+			['setNodeNotes', { type: 'setNodeNotes', nodeName: 'B', notes: 'note' }],
 		])(
 			'does not recover %s when persisted graph does not match expected graph',
 			async (_operationType, operation) => {
@@ -2272,7 +2353,6 @@ describe('update-workflow MCP tool', () => {
 			test('honors a custom error trigger type (NODES_ERROR_TRIGGER_TYPE)', async () => {
 				const customType = 'n8n-nodes-base.customErrorTrigger';
 				globalConfig = mockInstance(GlobalConfig, {
-					tags: { disabled: false },
 					executions: { maxTimeout: 3600, timeout: -1 },
 					nodes: { errorTriggerType: customType },
 				});
@@ -2338,7 +2418,6 @@ describe('update-workflow MCP tool', () => {
 
 			test('with publication service enabled, validates the service-published version', async () => {
 				globalConfig = mockInstance(GlobalConfig, {
-					tags: { disabled: false },
 					executions: { maxTimeout: 3600, timeout: -1 },
 					nodes: { errorTriggerType: ERROR_TRIGGER_NODE_TYPE },
 					workflows: { useWorkflowPublicationService: true },
@@ -2378,7 +2457,6 @@ describe('update-workflow MCP tool', () => {
 
 			test('with publication service enabled, ignores a stale activeVersion when the service reports none', async () => {
 				globalConfig = mockInstance(GlobalConfig, {
-					tags: { disabled: false },
 					executions: { maxTimeout: 3600, timeout: -1 },
 					nodes: { errorTriggerType: ERROR_TRIGGER_NODE_TYPE },
 					workflows: { useWorkflowPublicationService: true },
@@ -3579,6 +3657,24 @@ describe('update-workflow MCP tool', () => {
 				expect(targets).toEqual(['AI Agent']);
 			});
 
+			test('does not auto-wire anything for a notes-only update', async () => {
+				seedParserMissingItsModel();
+				const result = await callHandler({
+					workflowId: 'wf-1',
+					operations: [{ type: 'setNodeNotes', nodeName: 'Parser', notes: 'Parses output' }],
+				});
+
+				expect(result.isError).toBeUndefined();
+
+				const response = parseResult(result);
+				const warnings = (response.validationWarnings ?? []) as Array<{ code: string }>;
+				expect(warnings.some((w) => w.code === 'REQUIRED_SUBNODE_CONNECTED')).toBe(false);
+
+				const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+				const targets = saved.connections.Model.ai_languageModel?.[0]?.map((c) => c.node);
+				expect(targets).toEqual(['AI Agent']);
+			});
+
 			test('does not auto-wire anything for a settings-only update', async () => {
 				seedParserMissingItsModel();
 				const result = await callHandler({
@@ -4395,20 +4491,6 @@ describe('update-workflow MCP tool', () => {
 					['workflow:update'],
 					expect.objectContaining({ includeTags: false }),
 				);
-			});
-
-			test('rejects tag operations when tags are disabled instance-wide', async () => {
-				globalConfig = mockInstance(GlobalConfig, { tags: { disabled: true } });
-
-				const result = await callHandler({
-					workflowId: 'wf-1',
-					operations: [{ type: 'addTags', names: ['anything'] }],
-				});
-
-				expect(result.isError).toBe(true);
-				expect(findOrCreateByNamesMock).not.toHaveBeenCalled();
-				expect(workflowService.update).not.toHaveBeenCalled();
-				expect(findWorkflowMock).not.toHaveBeenCalled();
 			});
 
 			test('without tag:create scope, attaches only existing tags', async () => {

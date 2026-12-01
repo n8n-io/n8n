@@ -188,6 +188,7 @@ function preferenceResultsHint(details: unknown): string | undefined {
 				: '';
 		return [`  - ${item.status}: ${item.id} (${item.scope}${project})`];
 	});
+	if (results.length === 0) return undefined;
 	const counts =
 		'counts' in details &&
 		typeof details.counts === 'object' &&
