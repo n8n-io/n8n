@@ -130,13 +130,13 @@ export class AgentToolAdapter extends AgentToolPort {
 	}
 
 	async inspect(projectId: string, agentId: string, user: User): Promise<AgentToolInspection> {
-		const hidden = { sourceName: null, instructions: null };
+		const hidden = { sourceName: null };
 		if (!this.moduleRegistry.isActive('agents')) return hidden;
 		if (!(await userHasScopes(user, ['agent:read'], false, { projectId }))) return hidden;
 		const { agents } = await agentServices();
 		const agent = await agents.findById(agentId, projectId);
 		if (!agent || agent.isArchived) return hidden;
-		return { sourceName: agent.name, instructions: publishedConfig(agent)?.instructions ?? null };
+		return { sourceName: agent.name };
 	}
 
 	async run(

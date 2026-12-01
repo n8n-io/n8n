@@ -14,9 +14,11 @@ const props = withDefaults(
 		canGenerate?: boolean;
 		/** Show a warning instead of the hint when the description is empty. */
 		warnWhenEmpty?: boolean;
+		label?: string;
 		testIdPrefix: string;
 	}>(),
 	{
+		label: undefined,
 		disabled: false,
 		generating: false,
 		canGenerate: false,
@@ -39,7 +41,7 @@ const showMissingWarning = computed(
 <template>
 	<div :class="$style.field">
 		<N8nInputLabel
-			:label="i18n.baseText('mcpServers.tools.row.description')"
+			:label="label ?? i18n.baseText('mcpServers.tools.row.description')"
 			:bold="false"
 			size="small"
 		>

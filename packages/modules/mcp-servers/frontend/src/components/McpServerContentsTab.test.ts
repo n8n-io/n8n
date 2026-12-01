@@ -162,6 +162,9 @@ const ToolsConnectionModalStub = defineComponent({
 						@click="!item.disabled && $emit('open-detail', item)"
 					>
 						<span>{{ item.title }}</span>
+						<span v-if="item.kind === 'agent' && item.description" data-test-id="tools-connection-row-description">
+							{{ item.description }}
+						</span>
 						<span v-if="item.kind === 'workflow' && item.warning" data-test-id="tools-connection-row-warning">
 							{{ item.warning }}
 						</span>
@@ -2488,7 +2491,7 @@ describe('McpServerContentsTab', () => {
 				within(rowFor('Copywriter')).getByTestId('tools-connection-row-connect'),
 			).toHaveTextContent('Set up');
 			const draftRow = rowFor('Draft agent');
-			expect(within(draftRow).getByTestId('mcp-agent-picker-reason')).toHaveTextContent(
+			expect(within(draftRow).getByTestId('tools-connection-row-description')).toHaveTextContent(
 				'Not published',
 			);
 			expect(within(draftRow).getByTestId('tools-connection-row-connect')).toBeInTheDocument();
@@ -2496,10 +2499,6 @@ describe('McpServerContentsTab', () => {
 			expect(within(approverRow).getByTestId('tools-connection-row-disabled')).toHaveAttribute(
 				'aria-label',
 				'Uses a tool that requires approval',
-			);
-			expect(within(approverRow).getByTestId('mcp-agent-picker-open')).toHaveAttribute(
-				'href',
-				'/projects/project-1/agents/agent-4',
 			);
 			expect(
 				within(rowFor('Writer')).getByTestId('tools-connection-row-connected'),
@@ -2580,27 +2579,30 @@ describe('McpServerContentsTab', () => {
 			openSpy.mockRestore();
 		});
 
-		it('shows the source agent and its instructions in the tool modal, without tabs', async () => {
+		it('shows the agent link in the header and "When to use this agent", without tabs', async () => {
 			api.getMcpServer.mockResolvedValue(server([agentTool]));
-			api.getToolDetail.mockResolvedValue({
-				...agentTool,
-				sourceName: 'Writer',
-				inputs: [],
-				outputs: null,
-				agentInstructions: 'Write short posts.',
-			});
 			const { findByTestId } = await render({ path: '/?tool=write_post' });
+			await findByTestId('mcp-server-row-agents');
 
-			expect(await screen.findByTestId('mcp-tool-dialog-instructions-text')).toHaveTextContent(
-				'Write short posts.',
-			);
-			expect(screen.getByTestId('mcp-tool-dialog-source')).toHaveTextContent('From agent Writer');
-			expect(screen.getByTestId('mcp-tool-dialog-source-link')).toHaveAttribute(
+			expect(await screen.findByTestId('mcp-tool-dialog-open-agent')).toHaveAttribute(
 				'href',
 				'/projects/project-1/agents/agent-1',
 			);
+			expect(screen.getByTestId('mcp-tool-dialog-body')).toHaveTextContent(
+				'When to use this agent',
+			);
 			expect(screen.queryByTestId('mcp-tool-dialog-tabs')).not.toBeInTheDocument();
-			await findByTestId('mcp-server-row-agents');
+		});
+
+		it('opens the tool of an added agent from the add list', async () => {
+			const { findAllByTestId } = await openAgentPicker([agentTool]);
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const addedRow = rows.find((row) => row.textContent?.includes('Writer'))!;
+			await userEvent.click(within(addedRow).getByTestId('tools-connection-row-main'));
+
+			expect(await screen.findByTestId('mcp-tool-dialog-open-agent')).toBeInTheDocument();
+			expect(screen.queryByTestId('tools-connection-modal')).not.toBeInTheDocument();
 		});
 
 		it('hides Generate on an agent tool without the agent permissions', async () => {
@@ -2614,24 +2616,6 @@ describe('McpServerContentsTab', () => {
 			expect(screen.queryByTestId('mcp-tool-dialog-generate-name')).not.toBeInTheDocument();
 		});
 
-		it('shows a retry when the agent tool detail does not load', async () => {
-			api.getMcpServer.mockResolvedValue(server([agentTool]));
-			api.getToolDetail.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
-				...agentTool,
-				sourceName: 'Writer',
-				inputs: [],
-				outputs: null,
-				agentInstructions: 'Write short posts.',
-			});
-			await render({ path: '/?tool=write_post' });
-
-			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-detail-retry'));
-
-			expect(await screen.findByTestId('mcp-tool-dialog-instructions-text')).toHaveTextContent(
-				'Write short posts.',
-			);
-		});
-
 		it('shows the agent copy of a broken reason on the chip and in the modal', async () => {
 			const broken = { ...agentTool, brokenReason: 'not_published' as const };
 			api.getMcpServer.mockResolvedValue(server([broken]));
@@ -2640,7 +2624,6 @@ describe('McpServerContentsTab', () => {
 				sourceName: 'Writer',
 				inputs: [],
 				outputs: null,
-				agentInstructions: null,
 			});
 			const { findByTestId } = await render();
 
@@ -2648,9 +2631,6 @@ describe('McpServerContentsTab', () => {
 
 			expect(await screen.findByTestId('mcp-tool-dialog-broken-callout')).toHaveTextContent(
 				'The agent is not published. Calls return an error until you publish it.',
-			);
-			expect(await screen.findByTestId('mcp-tool-dialog-instructions-missing')).toHaveTextContent(
-				'Publish the agent to show its instructions here.',
 			);
 		});
 	});

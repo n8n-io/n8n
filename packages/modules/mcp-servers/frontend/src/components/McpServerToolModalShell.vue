@@ -80,6 +80,11 @@ function onEscapeKeyDown(event: KeyboardEvent) {
 	if (props.busy) event.preventDefault();
 }
 
+function focusDialogInsteadOfTitle(event: Event) {
+	event.preventDefault();
+	if (event.target instanceof HTMLElement) event.target.focus();
+}
+
 function onInteractOutside(event: Event) {
 	if (props.busy) event.preventDefault();
 }
@@ -93,6 +98,7 @@ function onInteractOutside(event: Event) {
 		:show-close-button="!props.busy"
 		:container-class="$style.dialog"
 		data-test-id="mcp-tool-dialog"
+		@open-auto-focus="focusDialogInsteadOfTitle"
 		@escape-key-down="onEscapeKeyDown"
 		@interact-outside="onInteractOutside"
 		@update:open="onOpenChange"

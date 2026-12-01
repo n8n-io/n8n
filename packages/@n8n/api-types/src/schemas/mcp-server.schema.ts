@@ -412,7 +412,6 @@ export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 	sourceName: z.string().nullable(),
 	inputs: z.array(mcpServerToolInputFieldSchema),
 	outputs: z.array(mcpServerToolFieldSchema).nullable(),
-	agentInstructions: z.string().nullable().optional(),
 });
 export type McpServerToolDetailResponse = z.infer<typeof mcpServerToolDetailSchema>;
 

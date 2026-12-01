@@ -15,10 +15,9 @@ import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
 	N8nCallout,
-	N8nIcon,
+	N8nIconButton,
 	N8nInput,
 	N8nInputLabel,
-	N8nLink,
 	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
@@ -55,6 +54,7 @@ const open = defineModel<boolean>('open', { required: true });
 
 const emit = defineEmits<{
 	added: [tool: McpServerToolResponse];
+	edit: [agentId: string];
 }>();
 
 const i18n = useI18n();
@@ -106,7 +106,7 @@ const pickerItems = computed<SlotAgentConnectionItem[]>(() =>
 			category: 'agents',
 			agentId: candidate.agentId,
 			title: candidate.name,
-			description: candidate.description ?? undefined,
+			description: reasonText(candidate.reason),
 			status: candidate.reason === 'already_added' ? 'connected' : 'none',
 			disabled: candidate.reason === 'needs_approval',
 			disabledReason:
@@ -126,6 +126,10 @@ const createAction = computed<SlotToolsConnectionCreateAction | undefined>(() =>
 		: undefined,
 );
 
+const selectedAgentHref = computed(() =>
+	selectedCandidate.value ? props.agentHref(selectedCandidate.value.agentId) : null,
+);
+
 const step = computed<'select' | 'configure'>(() =>
 	selectedCandidate.value ? 'configure' : 'select',
 );
@@ -142,12 +146,11 @@ function candidateForItem(item: SlotToolConnectionItem): McpServerAgentToolCandi
 	return candidateById.value.get(item.agentId);
 }
 
-function rowReasonText(item: SlotToolConnectionItem): string | null {
-	const reason = candidateForItem(item)?.reason;
+function reasonText(reason: McpServerAgentToolCandidate['reason']): string | undefined {
 	if (reason === 'not_published' || reason === 'needs_approval') {
 		return i18n.baseText(`mcpServers.picker.reason.${reason}`);
 	}
-	return null;
+	return undefined;
 }
 
 function connectLabel(): string {
@@ -218,7 +221,9 @@ async function openSetup(candidate: McpServerAgentToolCandidate) {
 
 function onSelect(item: SlotToolConnectionItem) {
 	const candidate = candidateForItem(item);
-	if (!candidate || candidate.reason === 'already_added' || candidate.reason === 'needs_approval') {
+	if (!candidate || candidate.reason === 'needs_approval') return;
+	if (candidate.reason === 'already_added') {
+		emit('edit', candidate.agentId);
 		return;
 	}
 	telemetry.track(
@@ -323,53 +328,22 @@ async function onAdd() {
 		@create="onCreateAgent"
 		@back="resetSetup"
 	>
-		<template #row-footer="{ item }">
-			<div v-if="item.kind === 'agent' && rowReasonText(item)" :class="$style.reasonFooter">
-				<N8nText
-					size="small"
-					color="text-light"
-					:class="$style.reason"
-					data-test-id="mcp-agent-picker-reason"
-				>
-					<N8nIcon icon="circle-alert" size="xsmall" />
-					{{ rowReasonText(item) }}
-				</N8nText>
-				<N8nLink
-					v-if="agentHref(item.agentId)"
-					:to="agentHref(item.agentId)!"
-					new-window
-					size="small"
-					data-test-id="mcp-agent-picker-open"
-					@click.stop
-				>
-					{{ i18n.baseText('mcpServers.tools.modal.openAgent') }}
-					<N8nIcon icon="external-link" size="xsmall" />
-				</N8nLink>
-			</div>
+		<template v-if="selectedAgentHref" #headerActions>
+			<N8nIconButton
+				icon="external-link"
+				variant="ghost"
+				size="small"
+				:href="selectedAgentHref"
+				target="_blank"
+				rel="noopener noreferrer"
+				:title="i18n.baseText('agents.builder.subAgents.open')"
+				:aria-label="i18n.baseText('agents.builder.subAgents.open')"
+				data-test-id="mcp-agent-add-open-agent"
+			/>
 		</template>
 
 		<template #configure>
 			<div v-if="selectedCandidate" :class="$style.setupBody" data-test-id="mcp-agent-add-step">
-				<div :class="$style.sourceLine">
-					<N8nText size="small" color="text-light">
-						{{
-							i18n.baseText('mcpServers.tools.modal.fromAgent', {
-								interpolate: { name: selectedCandidate.name },
-							})
-						}}
-					</N8nText>
-					<N8nLink
-						v-if="agentHref(selectedCandidate.agentId)"
-						:to="agentHref(selectedCandidate.agentId)!"
-						new-window
-						size="small"
-						data-test-id="mcp-agent-add-open-agent"
-					>
-						{{ i18n.baseText('mcpServers.tools.modal.openAgent') }}
-						<N8nIcon icon="external-link" size="xsmall" />
-					</N8nLink>
-				</div>
-
 				<N8nCallout
 					v-if="selectedCandidate.reason === 'not_published'"
 					theme="warning"
@@ -444,6 +418,7 @@ async function onAdd() {
 
 					<McpServerToolDescriptionField
 						:model-value="description"
+						:label="i18n.baseText('agents.builder.subAgents.useWhen.label')"
 						:disabled="adding"
 						:generating="generating.has('description')"
 						:can-generate="canGenerate"
@@ -470,33 +445,10 @@ async function onAdd() {
 </template>
 
 <style lang="scss" module>
-.reasonFooter {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: var(--spacing--xs);
-	padding-inline-start: calc(var(--spacing--xl) + var(--spacing--xs));
-	padding-block-end: var(--spacing--4xs);
-}
-
-.reason {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--spacing--4xs);
-}
-
 .setupBody {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--md);
-}
-
-.sourceLine {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--xs);
-	flex-wrap: wrap;
 }
 
 .drafting {

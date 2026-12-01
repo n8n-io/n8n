@@ -267,7 +267,6 @@ export class McpServerToolsService {
 					sourceName: inspection.sourceName,
 					inputs: [],
 					outputs: null,
-					agentInstructions: inspection.instructions,
 				};
 			}
 		}

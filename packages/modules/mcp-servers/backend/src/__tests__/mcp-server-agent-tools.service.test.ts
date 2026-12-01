@@ -230,11 +230,11 @@ describe('McpServerToolsService with an agent tool', () => {
 		expect(tool.brokenReason).toBe(broken);
 	});
 
-	it('gives the agent name and the instructions in the tool detail', async () => {
+	it('gives the agent name in the tool detail', async () => {
 		const { service, tools, agents } = setup();
 		tools.findInServer.mockResolvedValue(toolRow());
 		agents.describe.mockResolvedValue({ callable: true, name: 'Copywriter', description: null });
-		agents.inspect.mockResolvedValue({ sourceName: 'Copywriter', instructions: 'Write well.' });
+		agents.inspect.mockResolvedValue({ sourceName: 'Copywriter' });
 		const user = mock<User>();
 
 		const detail = await service.getToolDetail(user, PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -246,7 +246,6 @@ describe('McpServerToolsService with an agent tool', () => {
 			sourceName: 'Copywriter',
 			inputs: [],
 			outputs: null,
-			agentInstructions: 'Write well.',
 		});
 	});
 

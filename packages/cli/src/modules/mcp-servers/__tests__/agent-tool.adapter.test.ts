@@ -41,7 +41,7 @@ function agent(overrides: Partial<ProjectAgent> = {}): ProjectAgent {
 		isArchived: false,
 		activeVersionId: 'v1',
 		activeVersion: mock({
-			schema: mock({ description: 'Writes posts.', instructions: 'Write well.' }),
+			schema: mock({ description: 'Writes posts.' }),
 		}),
 		schema: mock({ description: 'Draft text.' }),
 		integrations: [],
@@ -208,14 +208,13 @@ describe('AgentToolAdapter', () => {
 	});
 
 	describe('inspect', () => {
-		it('gives the name and the published instructions to a user who can read agents', async () => {
+		it('gives the name to a user who can read agents', async () => {
 			const { adapter, agents } = setup();
 			agents.findById.mockResolvedValue(agent());
 			vi.mocked(userHasScopes).mockResolvedValue(true);
 
 			await expect(adapter.inspect(PROJECT_ID, 'agent-1', mock<User>())).resolves.toEqual({
 				sourceName: 'Copywriter',
-				instructions: 'Write well.',
 			});
 			expect(agents.findById).toHaveBeenCalledWith('agent-1', PROJECT_ID);
 			expect(userHasScopes).toHaveBeenCalledWith(expect.anything(), ['agent:read'], false, {
@@ -229,7 +228,6 @@ describe('AgentToolAdapter', () => {
 
 			await expect(adapter.inspect(PROJECT_ID, 'agent-1', mock<User>())).resolves.toEqual({
 				sourceName: null,
-				instructions: null,
 			});
 			expect(agents.findById).not.toHaveBeenCalled();
 		});

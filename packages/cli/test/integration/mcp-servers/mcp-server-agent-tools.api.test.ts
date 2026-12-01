@@ -302,7 +302,7 @@ describe('agent tool of a server', () => {
 		return { serverId, agent, toolId: response.body.data.id as string };
 	}
 
-	it('gives the agent name and the published instructions in the tool detail', async () => {
+	it('gives the agent name in the tool detail', async () => {
 		const { serverId, toolId } = await addAgentTool();
 
 		const response = await testServer
@@ -315,7 +315,6 @@ describe('agent tool of a server', () => {
 			sourceName: 'Copywriter',
 			inputs: [],
 			outputs: null,
-			agentInstructions: 'You write posts for the marketing team.',
 		});
 	});
 

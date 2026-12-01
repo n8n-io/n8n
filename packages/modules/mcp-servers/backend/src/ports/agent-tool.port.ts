@@ -20,7 +20,6 @@ export type AgentToolDescription =
 
 export interface AgentToolInspection {
 	sourceName: string | null;
-	instructions: string | null;
 }
 
 export interface AgentToolCaller {

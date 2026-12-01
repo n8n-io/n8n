@@ -14,7 +14,14 @@ import {
 	type McpServerToolResponse,
 	type UpdateMcpServerToolDto,
 } from '@n8n/api-types';
-import { N8nButton, N8nIcon, N8nTabs, type IconName, type TabOptions } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nIcon,
+	N8nIconButton,
+	N8nTabs,
+	type IconName,
+	type TabOptions,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 
@@ -360,6 +367,13 @@ const saveDisabled = computed(
 		props.generatingInputs.length > 0,
 );
 const isWorkflowTool = computed(() => displayedTool.value?.kind === 'workflow');
+const openAgentHref = computed(() =>
+	displayedTool.value?.kind === 'agent' &&
+	displayedTool.value.brokenReason !== 'deleted' &&
+	displayedTool.value.brokenReason !== 'moved'
+		? displayedSourceHref.value
+		: null,
+);
 /** An AI input without a description makes AI clients guess its value, so "Advanced" shows a dot. */
 const inputMissesDescription = computed(
 	() =>
@@ -453,6 +467,21 @@ async function handleSave() {
 			<N8nIcon :icon="kindIcon" :size="18" />
 		</template>
 
+		<template v-if="openAgentHref" #headerActions>
+			<N8nIconButton
+				icon="external-link"
+				variant="ghost"
+				size="small"
+				:href="openAgentHref"
+				target="_blank"
+				rel="noopener noreferrer"
+				:title="i18n.baseText('agents.builder.subAgents.open')"
+				:aria-label="i18n.baseText('agents.builder.subAgents.open')"
+				data-test-id="mcp-tool-dialog-open-agent"
+				data-attr="mcp-tool-dialog-open-agent"
+			/>
+		</template>
+
 		<template v-if="showGenerate" #titleFooterAction>
 			<McpServerToolGenerateButton
 				:disabled="isGeneratingName || busy"
@@ -502,17 +531,12 @@ async function handleSave() {
 			v-else-if="displayedTool && displayedTool.kind === 'agent'"
 			v-model:description="description"
 			:tool="displayedTool"
-			:detail="displayedDetail"
-			:detail-loading="detailLoading"
-			:detail-error="detailError"
 			:can-update="canUpdate"
 			:show-generate="showGenerate"
 			:drafting="drafting"
 			:generating-description="isGeneratingDescription"
 			:busy="busy"
-			:agent-href="displayedSourceHref"
 			@generate-description="emit('generate', 'description')"
-			@retry-detail="emit('retryDetail')"
 		/>
 
 		<template v-if="canUpdate" #footerLeft>

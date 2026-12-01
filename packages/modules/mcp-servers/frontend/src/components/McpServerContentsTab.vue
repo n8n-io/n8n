@@ -406,6 +406,13 @@ function onVisibilityChange() {
 	}
 }
 
+function onEditAgentTool(agentId: string) {
+	const existing = agentTools.value.find(({ targetId }) => targetId === agentId);
+	if (!existing) return;
+	agentPickerOpen.value = false;
+	selectedToolId.value = existing.id;
+}
+
 function onToolAdded(added: McpServerToolResponse) {
 	if (server.value) server.value.tools = [...server.value.tools, added];
 }
@@ -690,6 +697,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:agent-href="agentHref"
 				:agents-list-href="agentsListHref"
 				@added="onToolAdded"
+				@edit="onEditAgentTool"
 			/>
 		</template>
 	</div>
