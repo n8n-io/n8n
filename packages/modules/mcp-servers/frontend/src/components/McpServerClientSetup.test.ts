@@ -1,0 +1,181 @@
+import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import userEvent from '@testing-library/user-event';
+import { screen, within } from '@testing-library/vue';
+
+import McpServerClientSetup from './McpServerClientSetup.vue';
+
+const track = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
+
+const copy = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/composables/useClipboard', () => ({ useClipboard: () => ({ copy }) }));
+
+const toast = vi.hoisted(() => ({ showMessage: vi.fn() }));
+vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
+
+const CLIENT_CLICKED =
+	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;
+const SERVER_URL = 'https://acme.n8n.cloud/mcp-servers/sales-tools';
+const server = {
+	id: '0190a8d6-4a2e-7000-8000-000000000001',
+	name: 'Sales tools',
+	slug: 'sales-tools',
+	serverUrl: SERVER_URL,
+};
+
+const renderComponent = createComponentRenderer(McpServerClientSetup);
+
+function render(serverUrl = SERVER_URL) {
+	return renderComponent({
+		props: { server: { ...server, serverUrl }, surface: 'connect_modal' },
+	});
+}
+
+async function selectClient(name: string) {
+	await userEvent.click(screen.getByTestId('mcp-client-setup-picker-trigger'));
+	await userEvent.click(await screen.findByText(name));
+}
+
+function expectTracked(client: string, method: string) {
+	expect(track).toHaveBeenCalledWith(CLIENT_CLICKED, {
+		server_id: server.id,
+		client,
+		method,
+		surface: 'connect_modal',
+	});
+}
+
+beforeEach(() => {
+	track.mockReset();
+	copy.mockReset();
+	toast.showMessage.mockReset();
+});
+
+describe('McpServerClientSetup', () => {
+	it('starts with Claude.ai: the link with the name and URL filled in, the steps, and the plan note', async () => {
+		render();
+
+		expect(screen.getByTestId('mcp-client-setup-picker-trigger')).toHaveTextContent('Claude.ai');
+		const link = screen.getByTestId('mcp-client-setup-one-click');
+		const url = new URL(link.getAttribute('href')!);
+		expect(url.origin + url.pathname).toBe('https://claude.ai/customize/connectors');
+		expect(url.searchParams.get('connectorName')).toBe('Sales tools');
+		expect(url.searchParams.get('connectorUrl')).toBe(SERVER_URL);
+		expect(link).toHaveAttribute('target', '_blank');
+		expect(screen.getByTestId('mcp-client-setup-steps')).toHaveTextContent('Add custom connector');
+		expect(screen.getByDisplayValue(SERVER_URL)).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				'On Claude Team and Enterprise plans, an owner adds the server for the organization.',
+			),
+		).toBeInTheDocument();
+	});
+
+	it('hides the Claude link when the server URL is not https', () => {
+		render('http://localhost:5678/mcp-servers/sales-tools');
+
+		expect(screen.queryByTestId('mcp-client-setup-one-click')).not.toBeInTheDocument();
+		expect(screen.getByTestId('mcp-client-setup-steps')).toHaveTextContent('Add custom connector');
+	});
+
+	it('groups the clients by CLI, Web and IDE, without the clients that nobody verified', async () => {
+		render();
+
+		await userEvent.click(screen.getByTestId('mcp-client-setup-picker-trigger'));
+
+		const menu = await screen.findByRole('menu');
+		for (const label of ['CLI', 'Web', 'IDE', 'Claude Code', 'ChatGPT', 'Cursor', 'Devin']) {
+			expect(within(menu).getByText(label)).toBeInTheDocument();
+		}
+		expect(within(menu).queryByText('Mistral Vibe')).not.toBeInTheDocument();
+	});
+
+	it('gives Codex the install command, the config, and the sign-in command', async () => {
+		render();
+		await selectClient('Codex');
+
+		expect(
+			within(screen.getByTestId('mcp-client-setup-install')).getByDisplayValue(
+				`codex mcp add sales-tools --url "${SERVER_URL}"`,
+			),
+		).toBeInTheDocument();
+		expect(screen.getByTestId('mcp-client-setup-config')).toHaveTextContent(
+			'[mcp_servers.sales-tools]',
+		);
+		expect(
+			within(screen.getByTestId('mcp-client-setup-sign-in')).getByDisplayValue(
+				'codex mcp login sales-tools',
+			),
+		).toBeInTheDocument();
+	});
+
+	it.each([
+		['Claude Code', '/mcp'],
+		['Gemini CLI', '/mcp auth sales-tools'],
+	])('gives %s the sign-in command %s', async (name, command) => {
+		render();
+		await selectClient(name);
+
+		expect(
+			within(screen.getByTestId('mcp-client-setup-sign-in')).getByDisplayValue(command),
+		).toBeInTheDocument();
+	});
+
+	it('records each copy of a CLI client with its method', async () => {
+		const user = userEvent.setup();
+		render();
+		await selectClient('Codex');
+
+		const copyIn = (testId: string) =>
+			within(screen.getByTestId(testId)).getByTestId('copy-input-button');
+		await user.click(copyIn('mcp-client-setup-install'));
+		await user.click(copyIn('mcp-client-setup-sign-in'));
+
+		expectTracked('codex', 'copy_command');
+		expectTracked('codex', 'copy_sign_in_command');
+	});
+
+	it('gives Cursor its install link with the slug as the name, and records the click', async () => {
+		render();
+		await selectClient('Cursor');
+
+		const link = screen.getByTestId('mcp-client-setup-one-click');
+		expect(link.getAttribute('href')).toMatch(
+			/^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=sales-tools&/,
+		);
+		link.addEventListener('click', (event) => event.preventDefault());
+		await userEvent.click(link);
+
+		expectTracked('cursor', 'deep_link');
+		expect(screen.getByTestId('mcp-client-setup-config')).toHaveTextContent('sales-tools');
+	});
+
+	it('gives ChatGPT its steps and the server URL, without a link', async () => {
+		const user = userEvent.setup();
+		render();
+		await selectClient('ChatGPT');
+
+		expect(screen.queryByTestId('mcp-client-setup-one-click')).not.toBeInTheDocument();
+		expect(screen.getByTestId('mcp-client-setup-steps')).toHaveTextContent('Add custom MCP server');
+		await user.click(
+			within(screen.getByTestId('mcp-client-setup-steps')).getByTestId('copy-input-button'),
+		);
+		expectTracked('chatgpt', 'copy_url');
+	});
+
+	it('copies the prompt with the server name and URL', async () => {
+		render();
+
+		expect(screen.getByTestId('mcp-client-setup-prompt')).toHaveTextContent(
+			'Connect to the "Sales tools" MCP server on n8n:',
+		);
+		await userEvent.click(screen.getByTestId('mcp-client-setup-copy-prompt'));
+
+		expect(copy).toHaveBeenCalledWith(
+			`Connect to the "Sales tools" MCP server on n8n:\n${SERVER_URL}`,
+		);
+		expect(toast.showMessage).toHaveBeenCalledWith({ type: 'success', title: 'Prompt copied' });
+		expectTracked('any', 'copy_prompt');
+	});
+});

@@ -156,18 +156,30 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 	USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE: {
 		name: 'User clicked client on MCP server share page',
 		description:
-			'A person used a client button on the share page of a custom MCP server. With "Custom MCP server tool called", it shows the path from the click to the first call. The editor sends it, and the editor starts telemetry only after a sign-in, so it misses the clicks of people who are not signed in.',
+			'A person used a client button on the share page of a custom MCP server, or in the Connect modal of the server page. With "Custom MCP server tool called", it shows the path from the click to the first call. The editor sends it, and the editor starts telemetry only after a sign-in, so it misses the clicks of people who are not signed in.',
 		properties: z.object({
 			server_id: serverId,
 			client: z
 				.string()
 				.describe(
-					'Client id from the share page, e.g. "claude-ai" or "cursor". "any" is the URL at the top of the page, "other" the steps for any other client',
+					'Client id from the share page, e.g. "claude-ai" or "cursor". "any" is the URL at the top of the page or the prompt, which no client owns. "other" (old events only) the steps for any other client',
 				),
 			method: z
-				.enum(['deep_link', 'copy_command', 'copy_sign_in_command', 'copy_url', 'copy_config'])
+				.enum([
+					'deep_link',
+					'copy_command',
+					'copy_sign_in_command',
+					'copy_url',
+					'copy_config',
+					'copy_prompt',
+				])
 				.describe(
-					'What the person did: open a link, or copy an install command, a sign-in command, the URL, or a config',
+					'What the person did: open a link, or copy an install command, a sign-in command, the URL, a config, or the prompt',
+				),
+			surface: z
+				.enum(['share_page', 'connect_modal'])
+				.describe(
+					'Where the click was: the share page, or the Connect modal on the server page. Absent on old events, which all came from the share page',
 				),
 		}),
 	},

@@ -461,6 +461,7 @@ describe('McpServerView', () => {
 			expect(screen.getByTestId('mcp-server-url')).toHaveTextContent('/mcp-servers/sales-tools');
 			expect(screen.getByTestId('mcp-server-copy-url')).toHaveTextContent('Copy URL');
 			expect(screen.getByTestId('mcp-server-share-button')).toHaveTextContent('Share');
+			expect(screen.getByTestId('mcp-server-connect-button')).toHaveTextContent('Connect');
 			expect(screen.getByTestId('mcp-server-header')).not.toHaveTextContent('Pipeline numbers');
 			expect(screen.getByTestId('mcp-server-header')).not.toHaveTextContent('Marketing');
 		});
@@ -484,6 +485,30 @@ describe('McpServerView', () => {
 				title: 'Share link copied',
 				message: 'Only members of the Marketing project can connect.',
 			});
+		});
+
+		it('opens the Connect modal with the access note and the client setup', async () => {
+			await renderPage();
+
+			await userEvent.click(screen.getByTestId('mcp-server-connect-button'));
+
+			const modal = await screen.findByTestId('mcp-server-connect-modal');
+			expect(modal).toHaveTextContent('Connect Sales tools');
+			expect(within(modal).getByTestId('mcp-server-connect-who')).toHaveTextContent(
+				'Only members of the Marketing project can connect.',
+			);
+			expect(within(modal).getByTestId('mcp-client-setup')).toBeInTheDocument();
+		});
+
+		it('turns off "Connect" until the server has a working tool', async () => {
+			api.getMcpServer.mockResolvedValue({ ...server, tools: [] });
+			await renderPage();
+
+			const connect = screen.getByTestId('mcp-server-connect-button');
+			expect(connect).toHaveAttribute('aria-disabled', 'true');
+			expect(connect).toHaveAccessibleDescription('Add a tool first');
+			await userEvent.click(connect);
+			expect(screen.queryByTestId('mcp-server-connect-modal')).not.toBeInTheDocument();
 		});
 
 		it('turns off "Share" and "Copy share link" until the server has a working tool', async () => {

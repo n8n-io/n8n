@@ -3,7 +3,7 @@ import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import userEvent from '@testing-library/user-event';
-import { screen, waitFor, within } from '@testing-library/vue';
+import { screen, waitFor } from '@testing-library/vue';
 import { useRoute } from 'vue-router';
 
 import McpServerShareView from './McpServerShareView.vue';
@@ -80,20 +80,20 @@ describe('McpServerShareView', () => {
 			api.getMcpServerPublicShare.mockResolvedValue(publicShare);
 		});
 
-		it('shows the name, the URL, who can connect, and the client buttons, but no tools', async () => {
+		it('shows the name, the URL, who can connect, and the client setup, but no tools', async () => {
 			await renderPage();
 
 			expect(api.getMcpServerPublicShare).toHaveBeenCalledWith(expect.anything(), 'sales-tools');
 			expect(api.getMcpServerShare).not.toHaveBeenCalled();
 			expect(screen.getByTestId('mcp-share-name')).toHaveTextContent('Sales tools');
-			expect(screen.getAllByDisplayValue(SERVER_URL)).toHaveLength(3);
+			expect(screen.getAllByDisplayValue(SERVER_URL)).toHaveLength(2);
 			expect(screen.getByTestId('mcp-share-who')).toHaveTextContent(
 				'Only members of the Marketing project can connect.',
 			);
 			expect(screen.getByTestId('mcp-share-who').querySelector('strong')).toHaveTextContent(
 				'Marketing',
 			);
-			expect(screen.getByTestId('mcp-share-add-claude-ai')).toBeInTheDocument();
+			expect(screen.getByTestId('mcp-client-setup')).toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-share-tools')).not.toBeInTheDocument();
 			expect(screen.queryByText('Pipeline numbers for the sales team.')).not.toBeInTheDocument();
 		});
@@ -202,100 +202,32 @@ describe('McpServerShareView', () => {
 		expect(api.getMcpServerShare).not.toHaveBeenCalled();
 	});
 
-	describe('client buttons', () => {
+	describe('client setup', () => {
 		beforeEach(() => {
 			api.getMcpServerPublicShare.mockResolvedValue(publicShare);
 		});
 
-		it('opens the Claude dialog with the name and the URL filled in, in a new tab', async () => {
+		it('shows the client setup with the server, and a sentence for other clients', async () => {
 			await renderPage();
 
-			const link = screen.getByTestId('mcp-share-add-claude-ai');
-			const url = new URL(link.getAttribute('href')!);
-			expect(url.searchParams.get('modal')).toBe('add-custom-connector');
-			expect(url.searchParams.get('connectorName')).toBe('Sales tools');
-			expect(url.searchParams.get('connectorUrl')).toBe(SERVER_URL);
-			expect(link).toHaveAttribute('target', '_blank');
+			expect(screen.getByTestId('mcp-client-setup')).toBeInTheDocument();
+			expect(screen.getByTestId('mcp-client-setup-one-click').getAttribute('href')).toContain(
+				encodeURIComponent(SERVER_URL),
+			);
+			expect(
+				screen.getByText('For another AI client, add a custom MCP server with this URL.'),
+			).toBeInTheDocument();
 		});
 
-		it('gives Cursor and VS Code their install links with the slug as the name', async () => {
-			await renderPage();
-
-			expect(screen.getByTestId('mcp-share-add-cursor').getAttribute('href')).toMatch(
-				/^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=sales-tools&/,
-			);
-			expect(screen.getByTestId('mcp-share-add-vscode').getAttribute('href')).toMatch(
-				/^vscode:mcp\/install\?/,
-			);
-		});
-
-		it('records a click on a one-click button', async () => {
-			await renderPage();
-			const link = screen.getByTestId('mcp-share-add-cursor');
-			// jsdom cannot open a `cursor://` link.
-			link.addEventListener('click', (event) => event.preventDefault());
-
-			await userEvent.click(link);
-
-			expect(track).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
-				{ server_id: publicShare.id, client: 'cursor', method: 'deep_link' },
-			);
-		});
-
-		// `null`: the server URL at the top of the page, the first copy field.
-		it.each([
-			[null, 0, 'any', 'copy_url'],
-			['mcp-share-command-claude-code', 0, 'claude-code', 'copy_command'],
-			['mcp-share-command-codex', 0, 'codex', 'copy_command'],
-			['mcp-share-command-codex', 1, 'codex', 'copy_sign_in_command'],
-			['mcp-share-command-gemini-cli', 0, 'gemini-cli', 'copy_command'],
-			['mcp-share-steps-chatgpt', 0, 'chatgpt', 'copy_url'],
-			['mcp-share-steps-other', 0, 'other', 'copy_url'],
-		])('records a copy in %s (field %i) as %s with %s', async (testId, index, client, method) => {
+		it('records a copy of the URL at the top of the page', async () => {
 			const user = userEvent.setup();
 			await renderPage();
-			const scope = testId ? within(screen.getByTestId(testId)) : screen;
 
-			await user.click(scope.getAllByTestId('copy-input-button')[index]);
+			await user.click(screen.getAllByTestId('copy-input-button')[0]);
 
 			expect(track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
-				{ server_id: publicShare.id, client, method },
-			);
-		});
-
-		it('shows a command to copy for Claude Code, Codex, and Gemini CLI', async () => {
-			await renderPage();
-
-			expect(
-				screen.getByDisplayValue(`claude mcp add --transport http sales-tools ${SERVER_URL}`),
-			).toBeInTheDocument();
-			expect(
-				screen.getByDisplayValue(`codex mcp add sales-tools --url "${SERVER_URL}"`),
-			).toBeInTheDocument();
-			expect(
-				screen.getByDisplayValue(`gemini mcp add --transport http sales-tools ${SERVER_URL}`),
-			).toBeInTheDocument();
-		});
-
-		it('gives ChatGPT and the other clients the server URL to copy', async () => {
-			await renderPage();
-
-			for (const id of ['chatgpt', 'other']) {
-				expect(
-					within(screen.getByTestId(`mcp-share-steps-${id}`)).getByDisplayValue(SERVER_URL),
-				).toBeInTheDocument();
-			}
-		});
-
-		it('gives the steps for ChatGPT', async () => {
-			await renderPage();
-
-			await waitFor(() =>
-				expect(screen.getByTestId('mcp-share-steps-chatgpt')).toHaveTextContent(
-					'Add custom MCP server',
-				),
+				{ server_id: publicShare.id, client: 'any', method: 'copy_url', surface: 'share_page' },
 			);
 		});
 	});
