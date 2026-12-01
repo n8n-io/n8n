@@ -65,9 +65,10 @@ function resizeInput(): boolean {
 	const lineHeight = parseFloat(getComputedStyle(input).lineHeight);
 	if (!lineHeight) return false;
 
-	// Measure the content at its natural height without animating, then animate
-	// from the previous height to the new one.
-	const previousHeight = input.style.height;
+	// Measure the content at its natural height without animating, then animate from
+	// the height shown now. Restoring the current rendered height, not the inline target,
+	// keeps a running animation going when this runs again during it.
+	const previousHeight = `${input.getBoundingClientRect().height}px`;
 	const transition = input.style.transition;
 	input.style.transition = 'none';
 	input.style.height = '0';
