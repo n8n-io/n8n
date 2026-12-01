@@ -77,7 +77,7 @@ const isEdit = computed(() => props.tool !== null);
 const busy = computed(() => saving.value || props.removing === true);
 const title = computed(() => {
 	if (initialNode.value) return nodeName.value;
-	return props.tool?.toolName ?? i18n.baseText('agents.builder.tools.add');
+	return props.tool?.toolName ?? i18n.baseText('mcpServers.tools.addTool');
 });
 const brokenText = computed(() => (props.tool ? brokenReasonText(props.tool) : null));
 const titleNodeType = computed(() => {
@@ -95,6 +95,11 @@ const titleNodeType = computed(() => {
 			) ?? null
 	);
 });
+const showSettings = computed(
+	() =>
+		initialNode.value !== null &&
+		(props.tool?.brokenReason !== 'node_unavailable' || titleNodeType.value !== null),
+);
 const items = computed<SlotNodeConnectionItem[]>(() =>
 	nodeTypes.value.map((nodeType) => ({
 		id: `nodeType:${nodeType.name}`,
@@ -276,7 +281,7 @@ async function onSave() {
 		:busy="busy"
 		:show-back="!isEdit && Boolean(initialNode)"
 		:show-footer="Boolean(initialNode) || isEdit"
-		:editable-title="Boolean(initialNode) && canUpdate && !restricted"
+		:editable-title="showSettings && canUpdate && !restricted"
 		:trap-focus="!nestedDialogOpen"
 		:stable-height="false"
 		:connect-label="() => i18n.baseText('tools.connection.action.setup')"
@@ -298,18 +303,25 @@ async function onSave() {
 		</template>
 
 		<template #configure>
-			<div v-if="initialNode" :class="$style.content" data-test-id="mcp-node-tool-content">
+			<div
+				v-if="showSettings || brokenText"
+				:class="$style.content"
+				data-test-id="mcp-node-tool-content"
+			>
+				<N8nCallout v-if="brokenText" theme="warning" data-test-id="mcp-node-tool-broken">
+					{{ brokenText }}
+				</N8nCallout>
 				<N8nText
-					v-if="submitCount > 0 && !canSave"
+					v-if="showSettings && submitCount > 0 && !canSave"
 					size="small"
 					color="danger"
 					data-test-id="mcp-node-tool-validation-error"
 				>
-					{{ i18n.baseText('agents.toolConfig.validation.fixFields') }}
+					{{ i18n.baseText('mcpServers.tools.node.fixFields') }}
 				</N8nText>
 				<component
 					:is="NodeToolSettings"
-					v-if="NodeToolSettings"
+					v-if="showSettings && NodeToolSettings"
 					ref="settings"
 					:initial-node="initialNode"
 					:existing-tool-names="existingNodeNames"
@@ -324,13 +336,6 @@ async function onSave() {
 					@update:restricted="restricted = $event"
 				/>
 			</div>
-			<N8nCallout
-				v-else-if="isEdit && brokenText"
-				theme="warning"
-				data-test-id="mcp-node-tool-broken"
-			>
-				{{ brokenText }}
-			</N8nCallout>
 		</template>
 
 		<template v-if="isEdit && canUpdate" #footerLeft>
@@ -341,10 +346,10 @@ async function onSave() {
 				@click="emit('remove')"
 			>
 				<template #icon><N8nIcon icon="trash-2" :size="16" /></template>
-				{{ i18n.baseText('agents.builder.tools.remove') }}
+				{{ i18n.baseText('mcpServers.tools.row.remove') }}
 			</N8nButton>
 		</template>
-		<template v-if="initialNode && canUpdate" #footerActions>
+		<template v-if="showSettings && canUpdate" #footerActions>
 			<N8nButton
 				variant="solid"
 				:disabled="nestedDialogOpen || restricted || busy"

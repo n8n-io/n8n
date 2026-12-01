@@ -312,4 +312,43 @@ describe('McpNodeToolModal', () => {
 		expect(emitted().remove).toEqual([[]]);
 		expect(typeDescriptions.toolNodeTypes).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		['credential_unavailable', 'n8n-nodes-base.slackTool', 'The credential of the node'],
+		['node_unavailable', 'n8n-nodes-base.slackTool', 'The node cannot run as a tool.'],
+	])(
+		'shows the %s reason above the node panel of a readable node',
+		async (brokenReason, nodeType, text) => {
+			const broken = { ...SAVED_TOOL, brokenReason } as McpServerToolResponse;
+			const { findByTestId, getByTestId } = render({
+				tool: broken,
+				node: { name: 'Post message', nodeType, nodeTypeVersion: 2.3, nodeParameters: {} },
+			});
+
+			expect(await findByTestId('mcp-node-tool-broken')).toHaveTextContent(text);
+			expect(getByTestId('panel')).toBeInTheDocument();
+			expect(getByTestId('mcp-node-tool-save')).toBeInTheDocument();
+		},
+	);
+
+	it('shows only the reason and Remove when the node type of a broken tool is not installed', async () => {
+		const broken = { ...SAVED_TOOL, brokenReason: 'node_unavailable' } as McpServerToolResponse;
+		const { findByTestId, getByTestId, queryByTestId } = render({
+			tool: broken,
+			node: {
+				name: 'Acme',
+				nodeType: 'n8n-nodes-acme.acmeTool',
+				nodeTypeVersion: 1,
+				nodeParameters: {},
+			},
+		});
+
+		expect(await findByTestId('mcp-node-tool-broken')).toHaveTextContent(
+			'The node cannot run as a tool.',
+		);
+		expect(queryByTestId('panel')).not.toBeInTheDocument();
+		expect(queryByTestId('mcp-node-tool-save')).not.toBeInTheDocument();
+		expect(getByTestId('title')).toHaveAttribute('data-editable', 'false');
+		expect(getByTestId('mcp-node-tool-remove')).toBeInTheDocument();
+	});
 });
