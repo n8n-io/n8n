@@ -300,6 +300,7 @@ export class Telemetry implements TelemetryTracker {
 	private flushInternalApiInvocations() {
 		const entry = this.internalApiInvocationsBuffer;
 		if (entry.total_calls === 0) {
+			this.internalApiInvocationsBuffer = newInternalApiInvocationsBuffer();
 			return;
 		}
 
