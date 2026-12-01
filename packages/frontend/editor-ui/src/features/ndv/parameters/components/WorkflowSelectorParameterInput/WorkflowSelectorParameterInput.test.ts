@@ -153,6 +153,37 @@ describe('WorkflowSelectorParameterInput', () => {
 		expect(await view.findByText('Workflow option')).toBeVisible();
 	});
 
+	it('opens its workflow list when the user clicks the chevron icon', async () => {
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+			{
+				...createTestWorkflow({ id: 'wf-choice', name: 'Workflow option' }),
+				description: undefined,
+			},
+		]);
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				path: '',
+				parameter: {
+					displayName: 'Workflow',
+					name: 'workflowId',
+					type: 'workflowSelector',
+					default: '',
+				},
+			},
+		});
+		await flushPromises();
+
+		const chevron = view
+			.getByTestId('rlc-input-container')
+			.querySelector<SVGElement>('[data-icon="chevron-down"]');
+		expect(chevron).not.toBeNull();
+
+		await userEvent.click(chevron!);
+
+		expect(await view.findByText('Workflow option')).toBeVisible();
+	});
+
 	it('should update cached workflow when page is visible', async () => {
 		const props: Props = {
 			modelValue: {
