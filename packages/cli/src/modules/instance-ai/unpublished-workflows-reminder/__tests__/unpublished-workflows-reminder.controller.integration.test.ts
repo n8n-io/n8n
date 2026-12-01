@@ -253,6 +253,7 @@ describe('GET /projects/:projectId/unpublished-workflows-reminder/workflows', ()
 				workflow.status,
 			]),
 		).toEqual([[fixedLater.id, 'ready']]);
+		expect(response.body.data.lastShownDay).toBe(DAY);
 	});
 
 	it('returns 404 for a user without a variant of the experiment flag', async () => {

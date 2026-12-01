@@ -1,5 +1,8 @@
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
-import type { UnpublishedWorkflowsReminderCandidate } from '@n8n/api-types';
+import {
+	wasUnpublishedWorkflowsReminderShownRecently,
+	type UnpublishedWorkflowsReminderCandidate,
+} from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createPinia, setActivePinia } from 'pinia';
 import { nextTick, reactive } from 'vue';
@@ -42,11 +45,14 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 // Reactive like the real users store, so computed state follows a dismissed callout.
 const dismissed = reactive(new Set<string>());
 const mockUpdateUserSettings = vi.fn();
-let currentUser: { id: string; createdAt?: string; settings: object } | null = null;
+// Reactive like the real users store, so the store follows a replaced user or settings.
+const users = reactive<{ current: { id: string; createdAt?: string; settings: object } | null }>({
+	current: null,
+});
 vi.mock('@n8n/stores/users.store', () => ({
 	useUsersStore: () => ({
 		get currentUser() {
-			return currentUser;
+			return users.current;
 		},
 		isCalloutDismissed: (callout: string) => dismissed.has(callout),
 		setCalloutDismissed: (callout: string) => dismissed.add(callout),
@@ -121,19 +127,18 @@ function setUp({
 	candidates?: UnpublishedWorkflowsReminderCandidate[];
 	/** `null` for a browser without stored activity. */
 	lastActiveMinutesAgo?: number | null;
-	/** The day of the last modal, as the user settings load it from the server. */
+	/** The day of the last modal, as the server stores it. */
 	lastShownDay?: string;
 }) {
 	flags[UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name] = variant;
-	currentUser = {
-		id: 'user-1',
-		createdAt,
-		settings: lastShownDay ? { unpublishedWorkflowsReminder: { lastShownDay, workflows: [] } } : {},
-	};
-	vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mockResolvedValue({
-		workflows: candidates,
-		userActivated: false,
-	});
+	users.current = { id: 'user-1', createdAt, settings: {} };
+	// Like the server: a recent modal answers with its day and no workflows.
+	const today = new Date().toLocaleDateString('en-CA');
+	vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mockResolvedValue(
+		lastShownDay && wasUnpublishedWorkflowsReminderShownRecently(lastShownDay, today)
+			? { workflows: [], userActivated: false, lastShownDay }
+			: { workflows: candidates, userActivated: false },
+	);
 	if (lastActiveMinutesAgo !== null) {
 		localStorage.setItem(
 			UNPUBLISHED_WORKFLOWS_REMINDER_LAST_ACTIVE_STORAGE_KEY,
@@ -301,7 +306,7 @@ describe('unpublishedWorkflowsReminder store', () => {
 			);
 		expect(await setUp({ variant: 'variant' }).evaluate('workflows_list')).toBe(true);
 
-		// A later session on the same day, and 2 days after the modal: no request.
+		// A later session on the same day, and 2 days after the modal: the server says no.
 		setActivePinia(createPinia());
 		expect(await setUp({ variant: 'variant', lastShownDay: daysAgo(0) }).evaluate('canvas')).toBe(
 			false,
@@ -310,7 +315,6 @@ describe('unpublishedWorkflowsReminder store', () => {
 		expect(await setUp({ variant: 'variant', lastShownDay: daysAgo(2) }).evaluate('canvas')).toBe(
 			false,
 		);
-		expect(fetchUnpublishedWorkflowsReminderCandidates).toHaveBeenCalledTimes(1);
 
 		// A later session 3 days after the modal.
 		setActivePinia(createPinia());
@@ -347,10 +351,7 @@ describe('unpublishedWorkflowsReminder store', () => {
 
 		expect(await store.evaluate('workflows_list')).toBe(false);
 		expect(openModal).not.toHaveBeenCalled();
-		// The loaded settings now hold the day, as the next app load gets it from the server.
-		expect(currentUser?.settings).toMatchObject({
-			unpublishedWorkflowsReminder: { lastShownDay: daysAgo(1) },
-		});
+		expect(mockTrack).not.toHaveBeenCalled();
 	});
 
 	it('stops the control arm after its exposure, because it never opens the modal', async () => {
@@ -403,7 +404,7 @@ describe('unpublishedWorkflowsReminder store', () => {
 		};
 		// Like the real users store: the server copy replaces the loaded settings.
 		mockUpdateUserSettings.mockImplementation(async () => {
-			if (currentUser) currentUser.settings = { dismissedCallouts: {} };
+			if (users.current) users.current.settings = { dismissedCallouts: {} };
 		});
 		const store = setUp({ variant: 'variant' });
 
@@ -469,42 +470,49 @@ describe('unpublishedWorkflowsReminder store', () => {
 		expect(useUnpublishedWorkflowsReminderStore().getShownWorkflow('ok')).toBeUndefined();
 	});
 
-	it('refreshes the card statuses from the server, and keeps a list that the modal stored meanwhile', async () => {
+	it('loads the card list from the server when the seen marker is set', async () => {
 		const store = setUp({ variant: 'variant' });
-		// Reactive like the real users store, so the cards follow the new settings.
-		currentUser = reactive({
-			id: 'user-1',
-			settings: {
-				unpublishedWorkflowsReminder: {
-					lastShownDay: '2026-11-28',
-					workflows: [candidate('bad', 'failed'), candidate('ok', 'ready')],
-				},
-			},
-		});
+		dismissed.add(UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_CALLOUT);
 		vi.mocked(fetchUnpublishedWorkflowsReminderStatuses).mockResolvedValueOnce({
 			workflows: [candidate('bad', 'ready')],
+			lastShownDay: '2026-11-28',
 		});
 
 		await store.refreshCardStatuses();
 
 		expect(store.getShownWorkflow('bad')?.status).toBe('ready');
 		expect(store.getShownWorkflow('ok')).toBeUndefined();
+	});
 
-		// The modal stores a new list while the request runs.
-		vi.mocked(fetchUnpublishedWorkflowsReminderStatuses).mockImplementationOnce(async () => {
-			if (currentUser) {
-				currentUser.settings = {
-					unpublishedWorkflowsReminder: {
-						lastShownDay: '2026-11-30',
-						workflows: [candidate('new', 'manualOnly')],
-					},
-				};
-			}
-			return { workflows: [], userActivated: false };
-		});
+	it('does not load the card list for a user who never saw the modal', async () => {
+		const store = setUp({ variant: 'variant' });
+
 		await store.refreshCardStatuses();
 
-		expect(store.getShownWorkflow('new')?.status).toBe('manualOnly');
+		expect(fetchUnpublishedWorkflowsReminderStatuses).not.toHaveBeenCalled();
+	});
+
+	it('keeps the list of a modal that opens while the card list loads', async () => {
+		const store = setUp({ variant: 'variant' });
+		dismissed.add(UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_CALLOUT);
+		vi.mocked(fetchUnpublishedWorkflowsReminderStatuses).mockImplementationOnce(async () => {
+			await store.evaluate('workflows_list');
+			return { workflows: [], lastShownDay: '2026-11-28' };
+		});
+
+		await store.refreshCardStatuses();
+
+		expect(store.getShownWorkflow('ok')?.status).toBe('ready');
+	});
+
+	it('keeps the card list when the users list replaces the loaded settings', async () => {
+		const store = setUp({ variant: 'variant' });
+		await store.evaluate('workflows_list');
+
+		// The users list sends only the known settings, and the editor merges it over the user.
+		if (users.current) users.current.settings = { dismissedCallouts: {} };
+
+		expect(store.getShownWorkflow('ok')?.status).toBe('ready');
 	});
 
 	it('tracks a click with the variant, status, position and destination', async () => {

@@ -13,7 +13,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { isRecord } from '@n8n/utils/is-record';
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import { UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
@@ -155,16 +155,21 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 					usersStore.isCalloutDismissed(UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_CALLOUT)),
 		);
 
-		// The user settings hold the last modal, so the workflow cards work in every browser.
+		/**
+		 * The last modal. The server stores it on the user and is the only source: the modal sets it,
+		 * and each visit of the workflows list loads it again with the current statuses.
+		 */
+		const shownRecord = ref<ShownRecord | undefined>();
+		watch(currentUserId, () => {
+			shownRecord.value = undefined;
+		});
+
 		const shownWorkflows = computed<UnpublishedWorkflowsReminderShownWorkflow[]>(() =>
-			toShownWorkflows(usersStore.currentUser?.settings?.unpublishedWorkflowsReminder),
+			toShownWorkflows(shownRecord.value),
 		);
 
-		/** Puts the last modal into the loaded user settings, as the server stores it. */
 		function saveShownLocally(record: ShownRecord) {
-			const user = usersStore.currentUser;
-			if (!user) return;
-			user.settings = { ...user.settings, unpublishedWorkflowsReminder: record };
+			shownRecord.value = record;
 		}
 
 		/** Keeps the shown workflows and stores the day that another browser opened the modal. */
@@ -203,7 +208,7 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 		function wasShownRecently(now = Date.now()): boolean {
 			if (isTestMode.value) return false;
 			return wasUnpublishedWorkflowsReminderShownRecently(
-				usersStore.currentUser?.settings?.unpublishedWorkflowsReminder?.lastShownDay,
+				shownRecord.value?.lastShownDay,
 				localDay(now),
 			);
 		}
@@ -416,12 +421,11 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 				})),
 			};
 			saveShownLocally(record);
-			// The save of the seen marker replaces the loaded settings with the server copy, so the
-			// record is written again after it. Test mode does not send the record to the server,
-			// and its far-future day never blocks the next check, so the modal can open again.
+			// The server merges both settings writes into one user row, so they run one after the
+			// other. Test mode does not send the record to the server, and its far-future day never
+			// blocks the next check, so the modal can open again.
 			void seenSaved
 				.then(async () => {
-					saveShownLocally(record);
 					if (isTestMode.value) return;
 					await markUnpublishedWorkflowsReminderShown(rootStore.restApiContext, projectId, {
 						day: record.lastShownDay,
@@ -440,13 +444,13 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 		 * a new test or a publish after the modal. Test mode keeps its list only in this page.
 		 */
 		async function refreshCardStatuses() {
-			const record = usersStore.currentUser?.settings?.unpublishedWorkflowsReminder;
+			const record = shownRecord.value;
+			// Without a local copy, the seen marker tells that the server can have a list.
 			if (
 				!treatmentVariant.value ||
 				!isTrialActive.value ||
 				isTestMode.value ||
-				!record ||
-				shownWorkflows.value.length === 0
+				(!record && !hasSeen.value)
 			)
 				return;
 			if (!projectsStore.personalProject) {
@@ -455,13 +459,14 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 			const projectId = projectsStore.personalProject?.id;
 			if (!projectId) return;
 			try {
-				const { workflows } = await fetchUnpublishedWorkflowsReminderStatuses(
+				const { workflows, lastShownDay } = await fetchUnpublishedWorkflowsReminderStatuses(
 					rootStore.restApiContext,
 					projectId,
 				);
 				// The modal can store a new list during the request. Then the new list stays.
-				if (usersStore.currentUser?.settings?.unpublishedWorkflowsReminder !== record) return;
-				saveShownLocally({ lastShownDay: record.lastShownDay, workflows });
+				if (shownRecord.value !== record) return;
+				const day = lastShownDay ?? record?.lastShownDay;
+				if (day) saveShownLocally({ lastShownDay: day, workflows });
 			} catch {
 				// The cards keep the statuses from the modal.
 			}

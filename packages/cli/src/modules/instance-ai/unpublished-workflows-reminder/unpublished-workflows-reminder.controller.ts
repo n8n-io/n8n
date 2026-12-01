@@ -56,6 +56,7 @@ export class UnpublishedWorkflowsReminderController {
 				req.user,
 				req.params.projectId,
 			),
+			lastShownDay: req.user.settings?.unpublishedWorkflowsReminder?.lastShownDay,
 		};
 	}
 

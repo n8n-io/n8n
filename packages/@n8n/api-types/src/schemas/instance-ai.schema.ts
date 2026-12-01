@@ -2031,6 +2031,8 @@ export interface UnpublishedWorkflowsReminderCandidatesResponse {
 /** The workflows that the last modal showed, with their current status, in the order of the modal. */
 export interface UnpublishedWorkflowsReminderShownResponse {
 	workflows: UnpublishedWorkflowsReminderCandidate[];
+	/** The day that the modal last opened. Not set when it never opened. */
+	lastShownDay?: string;
 }
 
 /**
