@@ -60,7 +60,7 @@ export const Default = {
 							<N8nInput v-model="timeout" type="number" v-bind="controlProps" />
 						</FormField>
 						<FormFieldGroup label="Retry on" v-slot="{ controlProps }">
-							<N8nRadioGroup v-model="retryOn" v-bind="controlProps">
+							<N8nRadioGroup v-model="retryOn" v-bind="controlProps" orientation="horizontal">
 								<N8nRadioGroupItem value="error" label="Error" />
 								<N8nRadioGroupItem value="timeout" label="Timeout" />
 							</N8nRadioGroup>

@@ -6,6 +6,7 @@ import FormField from './FormField.vue';
 import N8nInput from '../../../components/N8nInput';
 import N8nLink from '../../../components/N8nLink';
 import N8nSwitch from '../../../components/N8nSwitch';
+import N8nText from '../../../components/N8nText';
 
 const meta = {
 	title: 'Core/Form/FormField',
@@ -69,7 +70,7 @@ export const ErrorWithLink = {
 			<FormField label="API key" required error="API key is not valid.">
 				<template #error>
 					API key is not valid.
-					<N8nLink href="https://docs.n8n.io" new-window theme="danger">Find your API key</N8nLink>
+					<N8nLink href="https://docs.n8n.io" new-window theme="danger" size="xs">Find your API key</N8nLink>
 				</template>
 				<template #default="{ controlProps }">
 					<N8nInput v-model="apiKey" type="password" v-bind="controlProps" />
@@ -81,14 +82,14 @@ export const ErrorWithLink = {
 
 export const LabelSlots = {
 	render: () => ({
-		components: { FormField, N8nInput },
+		components: { FormField, N8nInput, N8nText },
 		setup() {
 			const description = ref('Sends a summary each morning');
 			return { description };
 		},
 		template: `
 			<FormField label="Description" hint="Shown in the workflow list">
-				<template #label-trailing>{{ description.length }}/100</template>
+				<template #label-trailing><N8nText step="sm" color="text-light">{{ description.length }}/100</N8nText></template>
 				<template #default="{ controlProps }">
 					<N8nInput v-model="description" :maxlength="100" v-bind="controlProps" />
 				</template>

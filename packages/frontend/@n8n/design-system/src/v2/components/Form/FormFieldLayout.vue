@@ -73,11 +73,11 @@ const hasMessage = computed(() => hasError.value || hasHint.value);
 			<slot />
 		</div>
 		<div :class="[$style.message, !hasMessage && $style.messageEmpty]">
-			<N8nText v-if="hasHint" :id="hintId" tag="div" step="sm" color="text-light">
+			<N8nText v-if="hasHint" :id="hintId" step="xs" color="text-light">
 				<slot name="hint">{{ hint }}</slot>
 			</N8nText>
 			<div aria-live="polite">
-				<N8nText v-if="hasError" :id="errorId" tag="div" step="sm" color="danger">
+				<N8nText v-if="hasError" :id="errorId" step="xs" color="danger">
 					<slot name="error">{{ error }}</slot>
 				</N8nText>
 			</div>
@@ -150,6 +150,7 @@ const hasMessage = computed(() => hasError.value || hasHint.value);
 
 .message {
 	grid-area: message;
+	font-size: var(--font-size--xs);
 }
 
 .messageEmpty {
