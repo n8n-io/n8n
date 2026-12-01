@@ -1,5 +1,4 @@
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { AgentsConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentExecutionLiveness } from '../agent-execution-liveness';
@@ -10,14 +9,11 @@ import type { AgentWakeService } from '../background/agent-wake.service';
 import type { AgentExecution } from '../entities/agent-execution.entity';
 import type { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 
-function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
+function setup() {
 	const repository = mock<AgentExecutionRepository>();
 	const executionService = mock<AgentExecutionService>();
 	const backgroundJobService = mock<AgentBackgroundJobService>();
 	const agentWakeService = mock<AgentWakeService>();
-	const agentsConfig = mock<AgentsConfig>({
-		backgroundTasksEnabled: options.backgroundTasksEnabled ?? false,
-	});
 	const logger = mockLogger();
 	const liveness = mock<AgentExecutionLiveness>();
 	liveness.abandonedBefore.mockReturnValue(new Date('2026-01-01T00:00:00.000Z'));
@@ -27,7 +23,6 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 		executionService,
 		backgroundJobService,
 		agentWakeService,
-		agentsConfig,
 		liveness,
 	);
 	return {
@@ -88,18 +83,11 @@ describe('AgentInterruptedExecutionSweeper', () => {
 		expect(executionService.finalizeInterruptedExecution).not.toHaveBeenCalled();
 	});
 
-	it('runs full reconciliation when the feature is on, and still reconciles workflow jobs when it is off', async () => {
-		const disabled = setup();
-		disabled.repository.findRunning.mockResolvedValue([]);
-		await disabled.sweeper.sweep();
-		expect(disabled.backgroundJobService.reconcile).not.toHaveBeenCalled();
-		expect(disabled.backgroundJobService.reconcileWorkflowJobs).toHaveBeenCalled();
-
-		const enabled = setup({ backgroundTasksEnabled: true });
-		enabled.repository.findRunning.mockResolvedValue([]);
-		await enabled.sweeper.sweep();
-		expect(enabled.backgroundJobService.reconcile).toHaveBeenCalled();
-		expect(enabled.backgroundJobService.reconcileWorkflowJobs).not.toHaveBeenCalled();
+	it('always runs full reconciliation so sub-agent and workflow jobs never strand', async () => {
+		const { sweeper, repository, backgroundJobService } = setup();
+		repository.findRunning.mockResolvedValue([]);
+		await sweeper.sweep();
+		expect(backgroundJobService.reconcile).toHaveBeenCalled();
 	});
 
 	it('checks for pending job results after reconciliation', async () => {
@@ -140,14 +128,12 @@ describe('AgentInterruptedExecutionSweeper', () => {
 
 		await sweeper.sweep(run.signal);
 
-		expect(backgroundJobService.reconcileWorkflowJobs).not.toHaveBeenCalled();
+		expect(backgroundJobService.reconcile).not.toHaveBeenCalled();
 		expect(agentWakeService.drainUnconsumed).not.toHaveBeenCalled();
 	});
 
 	it('skips the wake drain and logs the stop once reconciliation aborts the run', async () => {
-		const { sweeper, repository, backgroundJobService, agentWakeService, logger } = setup({
-			backgroundTasksEnabled: true,
-		});
+		const { sweeper, repository, backgroundJobService, agentWakeService, logger } = setup();
 		const run = new AbortController();
 		repository.findRunning.mockResolvedValue([]);
 		backgroundJobService.reconcile.mockImplementation(async () => {
@@ -163,7 +149,7 @@ describe('AgentInterruptedExecutionSweeper', () => {
 	});
 
 	it('hands the signal to reconciliation', async () => {
-		const { sweeper, repository, backgroundJobService } = setup({ backgroundTasksEnabled: true });
+		const { sweeper, repository, backgroundJobService } = setup();
 		const { signal } = new AbortController();
 		repository.findRunning.mockResolvedValue([]);
 

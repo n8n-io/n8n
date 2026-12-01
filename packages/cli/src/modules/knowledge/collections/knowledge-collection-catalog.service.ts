@@ -15,8 +15,10 @@ import { customAlphabet } from 'nanoid';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { KnowledgeCollection } from '../entities';
+import { KnowledgeFileCleanupService } from '../files/knowledge-file-cleanup.service';
 import type { KnowledgeWriteRunner } from '../files/knowledge-file.service';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
+import { KnowledgeChangeListenerProxy } from '../knowledge-change-listener-proxy';
 import {
 	KnowledgeCollectionRepository,
 	type KnowledgeCollectionSummary,
@@ -48,6 +50,8 @@ export class KnowledgeCollectionCatalogService {
 		private readonly availabilityService: KnowledgeAvailabilityService,
 		private readonly projectRepository: ProjectRepository,
 		private readonly projectScopeService: ProjectScopeService,
+		private readonly fileCleanupService: KnowledgeFileCleanupService,
+		private readonly changeListenerProxy: KnowledgeChangeListenerProxy,
 	) {}
 
 	async create(
@@ -168,14 +172,19 @@ export class KnowledgeCollectionCatalogService {
 	}
 
 	/**
+	 * Deletes the collection, its file rows and the stored content of its files.
 	 * A missing collection, or one of another project, also answers success and
 	 * nothing is deleted, as the delete of a missing knowledge file does.
 	 */
 	async delete(user: User, projectId: string, collectionId: string): Promise<{ success: true }> {
 		await this.assertCanAccessProject(user, projectId, 'agent:update');
 
-		// The stored file bytes stay for now (see the cascade note in the module AGENTS.md).
-		await this.collectionRepository.deleteSharedInProject(collectionId, projectId, {});
+		const { agentIds, filesStoredOutsideDatabase } =
+			await this.collectionRepository.deleteSharedInProject(collectionId, projectId, {});
+
+		// After the delete, so a runtime rebuilt in between does not keep the collection.
+		await this.changeListenerProxy.onCollectionDeleted(agentIds);
+		await this.fileCleanupService.deleteStoredFiles(filesStoredOutsideDatabase, { collectionId });
 
 		return { success: true };
 	}

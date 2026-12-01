@@ -103,8 +103,14 @@ export type AgentSkillModalScopeOption = {
 /** What a failed `onConfirm` returns. The modal stays open and shows `nameError` on the name. */
 export type AgentSkillConfirmFailure = { saved: false; nameError?: string };
 
+/** What a create can return to name the new skill. The modal closes. */
+export type AgentSkillConfirmSuccess = { saved: true; skillId: string };
+
 /** `undefined` closes the modal. A callback without a `return` gives it. */
-export type AgentSkillConfirmResult = AgentSkillConfirmFailure | undefined;
+export type AgentSkillConfirmResult =
+	| AgentSkillConfirmFailure
+	| AgentSkillConfirmSuccess
+	| undefined;
 
 export type AgentSkillModalData = {
 	/** Set when opened from an agent. Absent when opened from Settings > Context > Skills. */
@@ -335,6 +341,7 @@ async function refreshDefaultName() {
 }
 
 function onAddManually() {
+	recommendedSkillId.value = undefined;
 	createMethod.value = 'manual';
 	step.value = 'manual';
 	void refreshDefaultName();
@@ -1310,6 +1317,7 @@ async function restoreVersion(version: number) {
 }
 
 function onSkillUploaded(importedSkill: AgentSkill) {
+	recommendedSkillId.value = undefined;
 	createMethod.value = 'upload';
 	skill.value = normalizeSkill(importedSkill);
 	serverNameError.value = '';
@@ -1450,18 +1458,21 @@ async function onSave() {
 	});
 	if (saved) {
 		if (recommendedSkillId.value) {
-			trackRecommendedSkillAdded(recommendedSkillId.value, undefined, 'agent_skill_modal');
+			trackRecommendedSkillAdded(recommendedSkillId.value, saved.skillId, 'agent_skill_modal');
 		}
 		if (props.inline) showSavedSkill(payload);
 		else closeModal();
 	}
 }
 
-/** Hands the skill to the caller. A refused save keeps the modal open with the user's edits. */
+/**
+ * Hands the skill to the caller. A refused save keeps the modal open with the user's edits.
+ * A save gives the created skill ID when the caller returns it.
+ */
 async function submit(
 	payload: AgentSkill,
 	extras: Omit<Parameters<AgentSkillModalData['onConfirm']>[0], 'id' | 'skill'>,
-): Promise<boolean> {
+): Promise<{ skillId?: string } | false> {
 	isSaving.value = true;
 	let result: AgentSkillConfirmResult;
 	try {
@@ -1479,7 +1490,7 @@ async function submit(
 		}
 		return false;
 	}
-	return true;
+	return result?.saved ? { skillId: result.skillId } : {};
 }
 
 const nameField = useTemplateRef<HTMLElement>('nameField');

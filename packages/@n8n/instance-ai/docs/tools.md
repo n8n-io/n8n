@@ -928,7 +928,10 @@ Permanently delete a credential. **Irreversible** — HITL confirmation required
 
 ### `search_credential_types`
 
-Search available credential types by name or description.
+Search available credential types by type name, display name, or API host.
+The tool matches each word of the query and returns the types that match the
+most words. A host or URL word (`api.x.ai`) finds the types that the
+`PREFER_PREDEFINED_CREDENTIAL` build check maps to that host.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
