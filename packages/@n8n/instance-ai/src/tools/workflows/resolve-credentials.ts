@@ -14,6 +14,7 @@ import {
 } from '@n8n/api-types';
 import type { NodeJSON, WorkflowJSON } from '@n8n/workflow-sdk';
 
+import { createUnreachableChatModelCheck } from './chat-model-credential-reach';
 import {
 	AI_GATEWAY_CREDENTIAL,
 	GENERIC_AUTH_CREDENTIAL_TYPES,
@@ -317,10 +318,11 @@ export async function resolveCredentials(
 
 	// Build a map of existing credentials by node name (for updates)
 	const existingCredsByNode = new Map<string, Record<string, unknown>>();
+	let savedWorkflow: WorkflowJSON | undefined;
 	if (workflowId) {
 		try {
-			const existing = await ctx.workflowService.getAsWorkflowJSON(workflowId);
-			for (const existingNode of existing.nodes ?? []) {
+			savedWorkflow = await ctx.workflowService.getAsWorkflowJSON(workflowId);
+			for (const existingNode of savedWorkflow.nodes ?? []) {
 				if (existingNode.credentials && existingNode.name) {
 					existingCredsByNode.set(existingNode.name, existingNode.credentials);
 				}
@@ -329,6 +331,26 @@ export async function resolveCredentials(
 			// Can't fetch existing — will try other strategies
 		}
 	}
+
+	// Automatic attachments only: a credential the builder or the user chose stays.
+	const findUnreachableModel = createUnreachableChatModelCheck(ctx, savedWorkflow);
+	// Gateway credits serve one model list for every credential type, so a model
+	// they cannot reach also rules out a sibling type.
+	const getGatewayModelRejection = async (node: NodeJSON, credType: string) => {
+		if (!(await isGatewayCredentialType(credType))) return undefined;
+		const modelId = await findUnreachableModel(node, credType, {
+			id: AI_GATEWAY_MANAGED_TAG,
+			name: N8N_CONNECT_DISPLAY_NAME,
+		});
+		return modelId && `Gateway credits do not serve the model "${modelId}"`;
+	};
+	/** The node rejection of Gateway credits, else the model rejection, and whether the model caused it. */
+	const getImplicitGatewayRejection = async (node: NodeJSON, credType: string) => {
+		const nodeRejection = await getGatewayRejection(node, credType);
+		if (nodeRejection) return { rejection: nodeRejection, byModel: false };
+		const modelRejection = await getGatewayModelRejection(node, credType);
+		return { rejection: modelRejection, byModel: modelRejection !== undefined };
+	};
 
 	// Stored-credential bindings per type, in node order, across the in-flight JSON
 	// and the saved workflow, so per-slot sibling reuse below is a map lookup
@@ -431,8 +453,9 @@ export async function resolveCredentials(
 			// node (in the in-flight JSON or the saved workflow). The workflow has
 			// already settled on that credential for the service, so a new node of
 			// the same service must not re-prompt setup for it.
-			const reuseSiblingNodeCredential = () => {
+			const reuseSiblingNodeCredential = async () => {
 				if (wantsNewCredential || !sibling) return false;
+				if (await findUnreachableModel(node, key, sibling)) return false;
 				creds[key] = { id: sibling.id, name: sibling.name };
 				recordResolvedCredential(sibling.id, sibling.name);
 				cleanupMockPinData(json, node.name);
@@ -495,12 +518,12 @@ export async function resolveCredentials(
 					return;
 				}
 				if (!hasStoredCredential(key)) {
-					const rejection = await getGatewayRejection(node, key);
+					const { rejection, byModel } = await getImplicitGatewayRejection(node, key);
 					if (!rejection && (await isGatewayCredentialType(key))) {
 						await attachGatewayCredential();
 						return;
 					}
-					const siblingType = await resolveSupportedSiblingType(node, key);
+					const siblingType = byModel ? undefined : await resolveSupportedSiblingType(node, key);
 					if (siblingType) {
 						delete creds[key];
 						await attachGatewayCredential(siblingType);
@@ -570,7 +593,7 @@ export async function resolveCredentials(
 				if (await restoreExistingCredential()) {
 					continue;
 				}
-				if (reuseSiblingNodeCredential()) {
+				if (await reuseSiblingNodeCredential()) {
 					continue;
 				}
 				await mockOrAttachGateway();
@@ -581,7 +604,7 @@ export async function resolveCredentials(
 				continue;
 			}
 
-			if (reuseSiblingNodeCredential()) {
+			if (await reuseSiblingNodeCredential()) {
 				continue;
 			}
 
@@ -594,7 +617,8 @@ export async function resolveCredentials(
 				!wantsNewCredential &&
 				!namesAnotherAccount &&
 				credentialsForType &&
-				shouldAutoResolveCredential(key, credentialsForType.length)
+				shouldAutoResolveCredential(key, credentialsForType.length) &&
+				!(await findUnreachableModel(node, key, credentialsForType[0]))
 			) {
 				const [credential] = credentialsForType;
 				creds[key] = { id: credential.id, name: credential.name };
@@ -639,9 +663,9 @@ export async function resolveCredentials(
 			if (hasStoredCredential(credType)) continue;
 
 			let managedType = credType;
-			const rejection = await getGatewayRejection(node, credType);
+			const { rejection, byModel } = await getImplicitGatewayRejection(node, credType);
 			if (rejection || !(await isGatewayCredentialType(credType))) {
-				const siblingType = await resolveSupportedSiblingType(node, credType);
+				const siblingType = byModel ? undefined : await resolveSupportedSiblingType(node, credType);
 				if (!siblingType) {
 					if (rejection) gatewayRejectionsByNode[node.name] ??= rejection;
 					// No n8n-credits option — still prefer a managed-OAuth sibling so
