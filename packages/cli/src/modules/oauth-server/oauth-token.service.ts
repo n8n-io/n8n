@@ -127,6 +127,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 						expiresAt: Date.now() + this.REFRESH_TOKEN_EXPIRY_MS,
 						scope: scopes,
 						resource,
+						familyId: randomUUID(),
 					},
 					ctx,
 				);
@@ -215,6 +216,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 					expiresAt: now + this.REFRESH_TOKEN_EXPIRY_MS,
 					scope: scopes,
 					resource: grantedResource,
+					familyId: refreshTokenRecord.familyId,
 				},
 				ctx,
 			);

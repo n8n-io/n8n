@@ -139,7 +139,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [oauth_authorization_codes](oauth_authorization_codes.md) | 13 |  | table |
 | [oauth_client_credential](oauth_client_credential.md) | 12 |  | table |
 | [oauth_clients](oauth_clients.md) | 11 |  | table |
-| [oauth_refresh_tokens](oauth_refresh_tokens.md) | 8 |  | table |
+| [oauth_refresh_tokens](oauth_refresh_tokens.md) | 10 |  | table |
 | [oauth_user_consents](oauth_user_consents.md) | 5 |  | table |
 | [poller_state](poller_state.md) | 7 |  | table |
 | [processed_data](processed_data.md) | 5 |  | table |
@@ -1923,8 +1923,10 @@ erDiagram
 }
 "oauth_refresh_tokens" {
   varchar clientId FK
+  bigint consumedAt
   datetime_3_ createdAt
   bigint expiresAt
+  varchar familyId
   varchar resource
   TEXT scope
   varchar_255_ token PK
