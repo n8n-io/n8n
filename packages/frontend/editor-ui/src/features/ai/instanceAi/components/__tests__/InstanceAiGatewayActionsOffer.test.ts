@@ -16,6 +16,7 @@ const readWebPage: GatewayActionChip = {
 	slug: 'n8n-connect-read-web-page',
 	nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
 	title: 'Read web page',
+	description: 'Read one web page as clean markdown',
 	tags: ['url'],
 };
 
@@ -66,6 +67,16 @@ describe('InstanceAiGatewayActionsOffer', () => {
 		expect(getByTestId('instance-ai-gateway-actions-offer')).toHaveTextContent(
 			'Send your message to add the tools you chose.',
 		);
+	});
+
+	it('shows the action description on hover', async () => {
+		const { getAllByTestId, findByText } = renderComponent({
+			props: { chips: [searchTheWeb, readWebPage] },
+		});
+
+		await userEvent.hover(getAllByTestId('instance-ai-gateway-action-chip')[1]);
+
+		expect(await findByText('Read one web page as clean markdown')).toBeInTheDocument();
 	});
 
 	// The offer goes away with the next message, so it needs no dismiss button.

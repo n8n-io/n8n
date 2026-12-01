@@ -59,6 +59,7 @@ function setup(options: { isStreaming?: boolean; attachedSlugs?: string[] } = {}
 	const attachedSlugs = ref(options.attachedSlugs ?? []);
 	const artifactTurns = ref<ArtifactTurn[]>(buildReply);
 	const requestText = ref('Send me the news every morning');
+	const hiddenSlugs = ref<string[]>([]);
 	scope = effectScope();
 	const offer = scope.run(() =>
 		useGatewayActionsOffer({
@@ -66,10 +67,11 @@ function setup(options: { isStreaming?: boolean; attachedSlugs?: string[] } = {}
 			requestText,
 			isStreaming,
 			attachedSlugs,
+			hiddenSlugs,
 		}),
 	);
 	if (!offer) throw new Error('The composable did not run');
-	return { offer, isStreaming, attachedSlugs, artifactTurns, requestText };
+	return { offer, isStreaming, attachedSlugs, artifactTurns, requestText, hiddenSlugs };
 }
 
 describe('useGatewayActionsOffer', () => {
@@ -166,6 +168,15 @@ describe('useGatewayActionsOffer', () => {
 		getWorkflow.mockRejectedValue(new Error('gone'));
 		const { offer } = setup();
 		await flushPromises();
+
+		expect(offer.value).toBeNull();
+	});
+
+	it('leaves out the actions picked in the @ menu', async () => {
+		const { offer, hiddenSlugs } = setup();
+		await flushPromises();
+
+		hiddenSlugs.value = [searchTheWeb.slug];
 
 		expect(offer.value).toBeNull();
 	});

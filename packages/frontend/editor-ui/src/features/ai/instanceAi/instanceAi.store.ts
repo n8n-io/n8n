@@ -354,6 +354,13 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		composerGatewayActionSlugs.value = slugs;
 	}
 
+	// Actions picked in the @ menu for the current draft. The offer leaves them out,
+	// also after their pill is removed, since they were not taken from its row.
+	const menuGatewayActionSlugs = ref<string[]>([]);
+	function setMenuGatewayActionSlugs(slugs: string[]): void {
+		menuGatewayActionSlugs.value = slugs;
+	}
+
 	const composerElementAppId = ref<string | null>(null);
 	function setComposerElementAppId(appId: string | null): void {
 		composerElementAppId.value = appId;
@@ -438,6 +445,8 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		stageGatewayAction,
 		composerGatewayActionSlugs,
 		setComposerGatewayActionSlugs,
+		menuGatewayActionSlugs,
+		setMenuGatewayActionSlugs,
 		setComposerElementAppId,
 		hasComposerElementFor,
 		consumePendingAttachments,

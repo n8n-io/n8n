@@ -5,7 +5,7 @@
  * It reads as the end of the reply, and the next message takes it away, so it
  * needs no dismiss button.
  */
-import { N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -31,22 +31,29 @@ const nodeTypesStore = useNodeTypesStore();
 			}}
 		</N8nText>
 		<div v-if="chips.length > 0" :class="$style.options">
-			<!-- Raw button: the shared suggestion pill with a node icon, which N8nButton cannot render. -->
-			<button
+			<N8nTooltip
 				v-for="chip in chips"
 				:key="chip.slug"
-				type="button"
-				:class="$style.chip"
-				data-test-id="instance-ai-gateway-action-chip"
-				@click="$emit('add', chip)"
+				as-child
+				placement="top"
+				:content="chip.description"
+				:disabled="!chip.description"
 			>
-				<!-- Decorative: the title names the chip, so the icon stays out of its name. -->
-				<span aria-hidden="true" :class="$style.icon">
-					<NodeIcon :node-type="nodeTypesStore.getNodeType(chip.nodeTypeName)" :size="12" />
-				</span>
-				<span>{{ chip.title }}</span>
-				<N8nIcon icon="plus" :size="12" :class="$style.plus" />
-			</button>
+				<!-- Raw button: the shared suggestion pill with a node icon, which N8nButton cannot render. -->
+				<button
+					type="button"
+					:class="$style.chip"
+					data-test-id="instance-ai-gateway-action-chip"
+					@click="$emit('add', chip)"
+				>
+					<!-- Decorative: the title names the chip, so the icon stays out of its name. -->
+					<span aria-hidden="true" :class="$style.icon">
+						<NodeIcon :node-type="nodeTypesStore.getNodeType(chip.nodeTypeName)" :size="12" />
+					</span>
+					<span>{{ chip.title }}</span>
+					<N8nIcon icon="plus" :size="12" :class="$style.plus" />
+				</button>
+			</N8nTooltip>
 		</div>
 	</div>
 </template>

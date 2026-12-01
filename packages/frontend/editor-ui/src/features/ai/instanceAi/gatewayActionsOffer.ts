@@ -1,10 +1,12 @@
-import type { McpRegistryServerResponse } from '@n8n/api-types';
+import type { InstanceAiGatewayActionAttachment, McpRegistryServerResponse } from '@n8n/api-types';
 
 /** A Gateway credits action that the offer shows as a chip. */
 export interface GatewayActionChip {
 	slug: string;
 	nodeTypeName: string;
 	title: string;
+	/** What the action does, shown on hover. */
+	description?: string;
 	iconUrl?: string;
 	/** Phrases that tell the action fits a workflow, with words joined by `-`. */
 	tags: readonly string[];
@@ -43,6 +45,8 @@ export interface GatewayActionsOfferInput {
 	/** `undefined` until the workflow is loaded. */
 	workflowNodes: readonly GatewayActionsOfferNode[] | undefined;
 	attachedSlugs: readonly string[];
+	/** Actions the user picked in the @ menu for this draft. Removing their pill must not offer them. */
+	hiddenSlugs: readonly string[];
 }
 
 /** More chips would turn a suggestion into a catalog. */
@@ -58,9 +62,22 @@ export function toGatewayActionChips(
 			slug: server.slug,
 			nodeTypeName: server.nodeTypeName,
 			title: server.title,
+			description: server.description,
 			iconUrl: server.icons[0]?.src,
 			tags: server.tags ?? [],
 		}));
+}
+
+/** The attachment that a chosen action adds to the message. */
+export function toGatewayActionAttachment(
+	action: GatewayActionChip,
+): InstanceAiGatewayActionAttachment {
+	return {
+		type: 'gateway-action',
+		slug: action.slug,
+		nodeTypeName: action.nodeTypeName,
+		title: action.title,
+	};
 }
 
 /** Lowercase words with one space around each, so a phrase matches whole words only. */
@@ -128,7 +145,10 @@ export function getGatewayActionsOffer(
 	if (!input.workflowNodes) return null;
 
 	const inWorkflow = new Set(input.workflowNodes.map((node) => node.type));
-	const missing = input.actions.filter((action) => !inWorkflow.has(action.nodeTypeName));
+	const hidden = new Set(input.hiddenSlugs);
+	const missing = input.actions.filter(
+		(action) => !inWorkflow.has(action.nodeTypeName) && !hidden.has(action.slug),
+	);
 	const text = input.replyBuiltWorkflow
 		? buildText(input.requestText, input.workflowNodes)
 		: input.requestText;

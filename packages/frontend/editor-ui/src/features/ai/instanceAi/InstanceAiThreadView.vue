@@ -60,7 +60,7 @@ import { useSetupPanelWorkflow } from '@/features/ai/instanceAi/composables/useS
 import InstanceAiTestAgentPanel from './components/InstanceAiTestAgentPanel.vue';
 import InstanceAiGatewayActionsOffer from './components/InstanceAiGatewayActionsOffer.vue';
 import { useGatewayActionsOffer } from './composables/useGatewayActionsOffer';
-import type { GatewayActionChip } from './gatewayActionsOffer';
+import { toGatewayActionAttachment, type GatewayActionChip } from './gatewayActionsOffer';
 import InstanceAiTestAgentPreviewPanel from './components/InstanceAiTestAgentPreviewPanel.vue';
 import InstanceAiPreviewTabBar from './components/InstanceAiPreviewTabBar.vue';
 import InstanceAiViewHeader from './components/InstanceAiViewHeader.vue';
@@ -175,15 +175,11 @@ const gatewayActionsOffer = useGatewayActionsOffer({
 	requestText: () => thread.messages.findLast((message) => message.role === 'user')?.content ?? '',
 	isStreaming: () => isAgentWorking.value,
 	attachedSlugs: () => store.composerGatewayActionSlugs,
+	hiddenSlugs: () => store.menuGatewayActionSlugs,
 });
 
 function addGatewayAction(chip: GatewayActionChip) {
-	store.stageGatewayAction({
-		type: 'gateway-action',
-		slug: chip.slug,
-		nodeTypeName: chip.nodeTypeName,
-		title: chip.title,
-	});
+	store.stageGatewayAction(toGatewayActionAttachment(chip));
 	conversationRef.value?.focus();
 }
 

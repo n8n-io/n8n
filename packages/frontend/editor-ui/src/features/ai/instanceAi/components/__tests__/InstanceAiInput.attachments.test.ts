@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, waitFor, within } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import { defineComponent, h, nextTick } from 'vue';
+import { computed, defineComponent, h, nextTick, ref, toValue, type MaybeRefOrGetter } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import InstanceAiInput from '../InstanceAiInput.vue';
 import AttachmentPreview from '../AttachmentPreview.vue';
@@ -15,8 +15,21 @@ import type { AssistantMentionSelection } from '@/features/ai/assistant-at-menti
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import type { InstanceAiElementAttachment } from '@n8n/api-types';
+import type { GatewayActionChip } from '../../gatewayActionsOffer';
 
 const telemetryTrack = vi.hoisted(() => vi.fn());
+
+// What the @ menu offers. The composable has its own tests; these check the wiring.
+const mentionGatewayActions = ref<GatewayActionChip[]>([]);
+let mentionGatewayActionsOptions:
+	| { menuOpen: MaybeRefOrGetter<boolean>; attachedSlugs: MaybeRefOrGetter<readonly string[]> }
+	| undefined;
+vi.mock('@/features/ai/instanceAi/composables/useMentionGatewayActions', () => ({
+	useMentionGatewayActions: (options: typeof mentionGatewayActionsOptions) => {
+		mentionGatewayActionsOptions = options;
+		return computed(() => mentionGatewayActions.value);
+	},
+}));
 
 // The plus menu asks for a router; keep the rest of vue-router real.
 vi.mock('vue-router', async (importOriginal) => ({
@@ -373,8 +386,9 @@ const MentionPickerStub = defineComponent({
 		modelValue: { type: Boolean, default: false },
 		query: { type: String, default: '' },
 		excludedKeys: { type: Array, default: () => [] },
+		gatewayActions: { type: Array<GatewayActionChip>, default: () => [] },
 	},
-	emits: ['select', 'update:modelValue', 'empty-search'],
+	emits: ['select', 'update:modelValue', 'empty-search', 'select-gateway-action'],
 	setup(props, { emit, expose }) {
 		expose({
 			getOpenMetrics: () => stubOpenMetrics,
@@ -388,8 +402,17 @@ const MentionPickerStub = defineComponent({
 					'data-test-id': 'mention-picker-stub',
 					'data-query': props.query,
 					'data-excluded-keys': props.excludedKeys.join(','),
+					'data-gateway-actions': props.gatewayActions.map(({ slug }) => slug).join(','),
 				},
 				[
+					h(
+						'button',
+						{
+							'data-test-id': 'mention-picker-select-gateway-action',
+							onClick: () => emit('select-gateway-action', props.gatewayActions[0]),
+						},
+						'Select Gateway credits action',
+					),
 					h(
 						'button',
 						{
@@ -864,5 +887,64 @@ describe('Gateway credits action attachments', () => {
 		);
 
 		expect(emitted()['remove-resource']).toHaveLength(1);
+	});
+});
+
+describe('InstanceAiInput — Gateway credits actions in the mention menu', () => {
+	const searchTheWeb: GatewayActionChip = {
+		slug: 'n8n-connect-search-the-web',
+		nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
+		title: 'Search the web',
+		tags: ['news'],
+	};
+
+	beforeEach(() => {
+		setActivePinia(createTestingPinia({ stubActions: false }));
+		mentionGatewayActions.value = [searchTheWeb];
+	});
+
+	afterEach(() => {
+		mentionGatewayActions.value = [];
+	});
+
+	it('gives the mention menu the actions to offer', () => {
+		const { getByTestId } = renderMentionsInput();
+
+		expect(getByTestId('mention-picker-stub')).toHaveAttribute(
+			'data-gateway-actions',
+			searchTheWeb.slug,
+		);
+	});
+
+	// The same chip as an offer chip makes, so the message carries the same attachment.
+	it('adds a picked action as its chip and removes the typed query', async () => {
+		const { getByRole, getByTestId, findByTestId } = renderMentionsInput();
+		await userEvent.type(getByRole('textbox'), '@sea');
+
+		await userEvent.click(getByTestId('mention-picker-select-gateway-action'));
+
+		expect(await findByTestId('attachment-preview-gateway-action')).toHaveTextContent(
+			'Search the web',
+		);
+		expect(getByRole('textbox')).toHaveValue('');
+		await waitFor(() =>
+			expect(toValue(mentionGatewayActionsOptions?.attachedSlugs)).toEqual([searchTheWeb.slug]),
+		);
+	});
+
+	// Not taken from the offer row, so removing its pill must not put it there.
+	it('keeps a picked action out of the offer until the draft is sent, even after its pill is removed', async () => {
+		const { getByRole, getByTestId, findByTestId } = renderMentionsInput();
+		const store = useInstanceAiStore();
+		await userEvent.type(getByRole('textbox'), '@sea');
+		await userEvent.click(getByTestId('mention-picker-select-gateway-action'));
+		const chip = await findByTestId('attachment-preview-gateway-action');
+
+		await userEvent.click(within(chip).getByTestId('nodes-chip-remove'));
+		expect(store.menuGatewayActionSlugs).toEqual([searchTheWeb.slug]);
+
+		await userEvent.type(getByRole('textbox'), 'hello');
+		await userEvent.click(getByTestId('instance-ai-send-button'));
+		await waitFor(() => expect(store.menuGatewayActionSlugs).toEqual([]));
 	});
 });

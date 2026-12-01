@@ -4,6 +4,7 @@ import type { McpRegistryServerResponse } from '@n8n/api-types';
 import {
 	getGatewayActionsOffer,
 	matchGatewayActions,
+	toGatewayActionAttachment,
 	toGatewayActionChips,
 	type GatewayActionChip,
 	type GatewayActionsOfferInput,
@@ -13,6 +14,7 @@ const searchTheWeb: GatewayActionChip = {
 	slug: 'n8n-connect-search-the-web',
 	nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
 	title: 'Search the web',
+	description: 'Search the web',
 	iconUrl: 'https://example.com/search.svg',
 	tags: ['web-search', 'news', 'competitors'],
 };
@@ -45,6 +47,7 @@ function input(overrides: Partial<GatewayActionsOfferInput> = {}): GatewayAction
 			{ type: 'n8n-nodes-base.slack', name: 'Send digest' },
 		],
 		attachedSlugs: [],
+		hiddenSlugs: [],
 		replyBuiltWorkflow: true,
 		...overrides,
 	};
@@ -91,6 +94,23 @@ describe('toGatewayActionChips', () => {
 
 	it('gives an action without tags an empty list, so it never matches', () => {
 		expect(toGatewayActionChips([server({ tags: undefined })])[0].tags).toEqual([]);
+	});
+
+	it('keeps the description, for the hover text', () => {
+		expect(
+			toGatewayActionChips([server({ description: 'Search the web for facts' })])[0].description,
+		).toBe('Search the web for facts');
+	});
+});
+
+describe('toGatewayActionAttachment', () => {
+	it('keeps what the message needs and drops the offer fields', () => {
+		expect(toGatewayActionAttachment(readWebPage)).toEqual({
+			type: 'gateway-action',
+			slug: readWebPage.slug,
+			nodeTypeName: readWebPage.nodeTypeName,
+			title: 'Read web page',
+		});
 	});
 });
 
@@ -256,6 +276,22 @@ describe('getGatewayActionsOffer', () => {
 		);
 
 		expect(offer).toEqual({ workflowId: 'wf-1', chips: [] });
+	});
+
+	// An action picked in the @ menu was not taken from the row, so removing its
+	// pill must not put it there.
+	it('leaves out a hidden action, also when no pill holds it', () => {
+		const offer = getGatewayActionsOffer(input({ hiddenSlugs: [searchTheWeb.slug] }));
+
+		expect(offer?.chips).toEqual([readWebPage]);
+	});
+
+	it('offers nothing when every fitting action is hidden', () => {
+		const offer = getGatewayActionsOffer(
+			input({ hiddenSlugs: [searchTheWeb.slug, readWebPage.slug] }),
+		);
+
+		expect(offer).toBeNull();
 	});
 
 	// Attaching a chip must not pull a fourth action into the row.

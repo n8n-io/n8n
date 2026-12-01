@@ -3,16 +3,14 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { getWorkflow } from '@/app/api/workflows';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
-import { fetchMcpRegistryCatalog } from '@/features/shared/toolsConnection/mcpRegistry.api';
 import type { ArtifactTurn } from '../artifactTurns';
 import { getExecutionResultsByWorkflow, getLatestBuildResult } from '../canvasPreview.utils';
 import {
 	getGatewayActionsOffer,
 	matchGatewayActions,
-	toGatewayActionChips,
-	type GatewayActionChip,
 	type GatewayActionsOfferNode,
 } from '../gatewayActionsOffer';
+import { useGatewayActionChips } from './useGatewayActionChips';
 
 export interface UseGatewayActionsOfferOptions {
 	artifactTurns: MaybeRefOrGetter<readonly ArtifactTurn[]>;
@@ -21,6 +19,8 @@ export interface UseGatewayActionsOfferOptions {
 	isStreaming: MaybeRefOrGetter<boolean>;
 	/** Slugs of the actions the user moved into the prompt input. */
 	attachedSlugs: MaybeRefOrGetter<readonly string[]>;
+	/** Slugs of the actions the user picked in the @ menu for this draft. */
+	hiddenSlugs: MaybeRefOrGetter<readonly string[]>;
 }
 
 /**
@@ -35,9 +35,8 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 	const settingsStore = useSettingsStore();
 	const aiGatewayStore = useAiGatewayStore();
 
-	const actions = ref<GatewayActionChip[]>([]);
+	const { actions, load: loadActions } = useGatewayActionChips();
 	const workflowNodes = ref<GatewayActionsOfferNode[] | undefined>();
-	let actionsLoad: Promise<void> | null = null;
 
 	// Only the reply to the latest user message counts, so a new message takes the offer away.
 	const replyTurns = computed(() => {
@@ -63,17 +62,6 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 			latestRun.value?.status === 'success' &&
 			settingsStore.isAiGatewayEnabled,
 	);
-
-	async function loadActions(): Promise<void> {
-		actionsLoad ??= fetchMcpRegistryCatalog(rootStore.restApiContext)
-			.then((servers) => {
-				actions.value = toGatewayActionChips(servers);
-			})
-			.catch(() => {
-				actionsLoad = null;
-			});
-		await actionsLoad;
-	}
 
 	async function loadWorkflowNodes(workflowId: string): Promise<void> {
 		try {
@@ -117,6 +105,7 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 			requestText: toValue(options.requestText),
 			workflowNodes: workflowNodes.value,
 			attachedSlugs: toValue(options.attachedSlugs),
+			hiddenSlugs: toValue(options.hiddenSlugs),
 		}),
 	);
 }

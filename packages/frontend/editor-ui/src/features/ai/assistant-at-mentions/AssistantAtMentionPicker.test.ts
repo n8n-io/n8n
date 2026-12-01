@@ -16,6 +16,7 @@ import type {
 	AssistantMentionPickerOpenMetrics,
 	AssistantMentionSelection,
 } from './assistantAtMentions.types';
+import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
 
 const getWorkflow = vi.hoisted(() => vi.fn());
 
@@ -503,6 +504,78 @@ describe('AssistantAtMentionPicker', () => {
 			await rerender({ modelValue: false });
 
 			expect(emitted()['empty-search']).toEqual([['zzz']]);
+		});
+	});
+
+	describe('Gateway credits', () => {
+		const searchTheWeb: GatewayActionChip = {
+			slug: 'n8n-connect-search-the-web',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
+			title: 'Search the web',
+			tags: ['news'],
+		};
+		const readWebPage: GatewayActionChip = {
+			slug: 'n8n-connect-read-web-page',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+			title: 'Read web page',
+			description: 'Read one web page as clean markdown',
+			tags: ['web-page', 'url'],
+		};
+
+		function renderWithActions(query: string, gatewayActions = [searchTheWeb, readWebPage]) {
+			return renderComponent({
+				props: {
+					modelValue: true,
+					query,
+					artifacts: [{ id: 'w1', name: 'Orders' }],
+					gatewayActions,
+				},
+			});
+		}
+
+		it('lists the actions in a Gateway credits actions section at the top, with the wallet icon', async () => {
+			const { findByText, getAllByRole } = renderWithActions('');
+
+			const section = (await findByText('Gateway credits actions')).closest('[role="menuitem"]');
+			await findByText('Orders');
+
+			expect(getAllByRole('menuitem')[0]).toBe(section);
+			expect(section?.querySelector('[data-icon="wallet"]')).not.toBeNull();
+		});
+
+		it('asks to add the action that the user picks in the section', async () => {
+			const { findByText, emitted } = renderWithActions('');
+
+			await userEvent.click(await findByText('Gateway credits actions'));
+			await userEvent.click(await findByText('Read web page'));
+
+			expect(emitted()['select-gateway-action']).toEqual([[readWebPage]]);
+			expect(emitted().select).toBeUndefined();
+		});
+
+		it('finds an action by its title or a tag when the user searches', async () => {
+			const { findByText, queryByText, emitted } = renderWithActions('url');
+
+			await userEvent.click(await findByText('Read web page'));
+
+			expect(queryByText('Search the web')).toBeNull();
+			expect(emitted()['select-gateway-action']).toEqual([[readWebPage]]);
+		});
+
+		it('shows no section without actions', async () => {
+			const { findByText, queryByText } = renderWithActions('', []);
+
+			await findByText('Orders');
+
+			expect(queryByText('Gateway credits actions')).toBeNull();
+		});
+
+		it('shows the action description on hover', async () => {
+			const { findByText } = renderWithActions('url');
+
+			await userEvent.hover(await findByText('Read web page'));
+
+			expect(await findByText('Read one web page as clean markdown')).toBeInTheDocument();
 		});
 	});
 });

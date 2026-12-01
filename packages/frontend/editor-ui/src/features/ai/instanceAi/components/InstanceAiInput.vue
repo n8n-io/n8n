@@ -19,6 +19,11 @@ import { useToast } from '@n8n/composables/useToast';
 import AssistantAtMentionPicker from '@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue';
 import { useAssistantAtMentions } from '@/features/ai/assistant-at-mentions/composables/useAssistantAtMentions';
 import { useAssistantMentionAttachments } from '@/features/ai/assistant-at-mentions/composables/useAssistantMentionAttachments';
+import { useMentionGatewayActions } from '@/features/ai/instanceAi/composables/useMentionGatewayActions';
+import {
+	toGatewayActionAttachment,
+	type GatewayActionChip,
+} from '@/features/ai/instanceAi/gatewayActionsOffer';
 import { useAssistantMentionAvailability } from '@/features/ai/assistant-at-mentions/composables/useAssistantMentionAvailability';
 import { useAssistantAtMentionsTelemetry } from '@/features/ai/assistant-at-mentions/assistantAtMentions.telemetry';
 import type {
@@ -400,6 +405,26 @@ const mentionAttachments = useAssistantMentionAttachments({
 	onCleared: () => mentions.close(false, 'unavailable'),
 });
 
+const gatewayActionSlugs = computed(() =>
+	attachedResources.value.flatMap((a) => (a.type === 'gateway-action' ? [a.slug] : [])),
+);
+const mentionGatewayActions = useMentionGatewayActions({
+	menuOpen: mentionMenuOpen,
+	attachedSlugs: gatewayActionSlugs,
+});
+
+/** An action from the @ menu becomes the same chip as an offer chip, through the same staging. */
+async function handleGatewayActionMention(action: GatewayActionChip): Promise<void> {
+	instanceAiStore.stageGatewayAction(toGatewayActionAttachment(action));
+	if (!instanceAiStore.menuGatewayActionSlugs.includes(action.slug)) {
+		instanceAiStore.setMenuGatewayActionSlugs([
+			...instanceAiStore.menuGatewayActionSlugs,
+			action.slug,
+		]);
+	}
+	await mentions.clearActiveRange();
+}
+
 /**
  * A pick only stages the mention as a draft attachment. The mentioned workflow
  * gets its tab with the message it rides on, once that message is sent, so
@@ -538,6 +563,7 @@ function resetDraftComposer() {
 	inputText.value = '';
 	attachedFiles.value = [];
 	attachedResources.value = [];
+	instanceAiStore.setMenuGatewayActionSlugs([]);
 }
 
 /** The single submission gate — `canSubmit` is this predicate over the draft. */
@@ -738,13 +764,14 @@ watch(
 onBeforeUnmount(() => instanceAiStore.setComposerElementAppId(null));
 
 // The offer row leaves out the actions that are already in the composer.
-watch(
-	() => attachedResources.value.flatMap((a) => (a.type === 'gateway-action' ? [a.slug] : [])),
-	(slugs) => instanceAiStore.setComposerGatewayActionSlugs(slugs),
-	{ immediate: true },
-);
+watch(gatewayActionSlugs, (slugs) => instanceAiStore.setComposerGatewayActionSlugs(slugs), {
+	immediate: true,
+});
 
-onBeforeUnmount(() => instanceAiStore.setComposerGatewayActionSlugs([]));
+onBeforeUnmount(() => {
+	instanceAiStore.setComposerGatewayActionSlugs([]);
+	instanceAiStore.setMenuGatewayActionSlugs([]);
+});
 
 function handleStop() {
 	mentions.close();
@@ -1020,7 +1047,9 @@ const resizable = computed(() => {
 					:reference="composerRef"
 					:disabled="!canUseMentions"
 					@update:model-value="mentions.handleMenuOpenChange"
+					:gateway-actions="mentionGatewayActions"
 					@select="handleMentionSelection"
+					@select-gateway-action="handleGatewayActionMention"
 					@empty-search="handleMentionEmptySearch"
 				/>
 			</template>

@@ -10237,6 +10237,7 @@
 	"instanceAi.nodeContext.truncated.title": "Some nodes were left out",
 	"instanceAi.nodeContext.truncated.message": "The selection was too large, so only some of the nodes were added to chat.",
 	"instanceAi.mentions.buttonLabel": "Mention a workflow, node, or group",
+	"instanceAi.mentions.gatewayActions": "Gateway credits actions",
 	"instanceAi.mentions.buttonLabelWithAgents": "Mention a workflow, node, group, or agent",
 	"instanceAi.mentions.artifactsSection": "Artifacts",
 	"instanceAi.mentions.workflowsSection": "Workflows",
