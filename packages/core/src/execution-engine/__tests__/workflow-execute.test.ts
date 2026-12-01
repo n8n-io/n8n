@@ -114,6 +114,214 @@ describe('WorkflowExecute', () => {
 			expect(runNodeSpy).toHaveBeenCalledTimes(1);
 		});
 
+		describe('when deciding whether a try failed', () => {
+			const setup = (nodeOverrides: Partial<INode> = {}) => {
+				const retryNode: INode = {
+					...createNodeData({ name: 'retryNode' }),
+					retryOnFail: true,
+					maxTries: 3,
+					waitBetweenTries: 1,
+					...nodeOverrides,
+				};
+				const workflow = new Workflow({
+					id: 'test',
+					nodes: [retryNode],
+					connections: {},
+					active: false,
+					nodeTypes,
+				});
+				const waitPromise = createDeferredPromise<IRun>();
+				const additionalData = Helpers.WorkflowExecuteAdditionalData(waitPromise);
+				const workflowExecute = new WorkflowExecute(additionalData, 'manual');
+
+				const run = async () => {
+					await workflowExecute.run({ workflow, startNode: retryNode });
+					return await waitPromise.promise;
+				};
+
+				return { workflowExecute, retryNode, run };
+			};
+
+			const outputOf = (result: IRun) =>
+				result.data.resultData.runData.retryNode[0].data?.main[0]?.map((item) => item.json);
+
+			it.each([
+				{ error: 'upstream returned 403' },
+				{ error: '' },
+				{ error: 0 },
+				{ error: true },
+				{ error: { code: 0, message: '' } },
+			])(
+				'should not retry a node that stops on error when its output has the field %j',
+				async (field) => {
+					const { workflowExecute, run } = setup();
+					const json = { url: 'https://example.com/a', ...field };
+					const runNodeSpy = vi
+						.spyOn(workflowExecute, 'runNode')
+						.mockResolvedValue({ data: [[{ json }]] });
+
+					const result = await run();
+
+					expect(runNodeSpy).toHaveBeenCalledTimes(1);
+					expect(result.finished).toBe(true);
+					expect(result.data.resultData.error).toBeUndefined();
+					expect(outputOf(result)).toEqual([json]);
+				},
+			);
+
+			it('should not retry a node that stops on error when its output is shaped like an error item', async () => {
+				const { workflowExecute, run } = setup({ onError: 'stopWorkflow' });
+				const runNodeSpy = vi.spyOn(workflowExecute, 'runNode').mockResolvedValue({
+					data: [[{ json: { error: 'upstream returned 403' } }]],
+				});
+
+				const result = await run();
+
+				expect(runNodeSpy).toHaveBeenCalledTimes(1);
+				expect(outputOf(result)).toEqual([{ error: 'upstream returned 403' }]);
+			});
+
+			it.each([
+				{ onError: 'continueRegularOutput' as const },
+				{ onError: 'continueErrorOutput' as const },
+				{ continueOnFail: true },
+			])(
+				'should not retry a node with %j when its output is data that has an error field',
+				async (nodeOverrides) => {
+					const { workflowExecute, run } = setup(nodeOverrides);
+					const json = {
+						url: 'https://example.com/a',
+						content: '',
+						error: 'upstream returned 403',
+					};
+					const runNodeSpy = vi
+						.spyOn(workflowExecute, 'runNode')
+						.mockResolvedValue({ data: [[{ json }]] });
+
+					const result = await run();
+
+					expect(runNodeSpy).toHaveBeenCalledTimes(1);
+					expect(outputOf(result)).toEqual([json]);
+				},
+			);
+
+			it.each([
+				{ onError: 'continueRegularOutput' as const },
+				{ onError: 'continueErrorOutput' as const },
+				{ continueOnFail: true },
+			])('should retry a node with %j that returns an error item', async (nodeOverrides) => {
+				const { workflowExecute, run } = setup(nodeOverrides);
+				const runNodeSpy = vi.spyOn(workflowExecute, 'runNode').mockResolvedValue({
+					data: [[{ json: { error: 'boom' }, pairedItem: { item: 0 } }]],
+				});
+
+				await run();
+
+				expect(runNodeSpy).toHaveBeenCalledTimes(3);
+			});
+
+			it.each([
+				{ error: { message: 'boom' }, details: { statusCode: 500 } },
+				{ error: 'boom', message: 'Request failed' },
+			])(
+				'should retry a node that continues on error and returns the error item %j',
+				async (json) => {
+					const { workflowExecute, run } = setup({ onError: 'continueRegularOutput' });
+					const runNodeSpy = vi
+						.spyOn(workflowExecute, 'runNode')
+						.mockResolvedValue({ data: [[{ json }]] });
+
+					await run();
+
+					expect(runNodeSpy).toHaveBeenCalledTimes(3);
+				},
+			);
+
+			it('should retry a node that continues on error and sets the error on the item', async () => {
+				const { workflowExecute, retryNode, run } = setup({ onError: 'continueRegularOutput' });
+				const runNodeSpy = vi.spyOn(workflowExecute, 'runNode').mockResolvedValue({
+					data: [
+						[
+							{
+								json: { id: 1 },
+								error: new NodeOperationError(retryNode, 'boom'),
+								pairedItem: { item: 0 },
+							},
+						],
+					],
+				});
+
+				await run();
+
+				expect(runNodeSpy).toHaveBeenCalledTimes(3);
+			});
+
+			it('should return the first successful try of a node that continues on error', async () => {
+				const { workflowExecute, run } = setup({ onError: 'continueRegularOutput' });
+				const json = { url: 'https://example.com/a', error: 'upstream returned 403' };
+				const runNodeSpy = vi
+					.spyOn(workflowExecute, 'runNode')
+					.mockResolvedValueOnce({ data: [[{ json: { error: 'boom' } }]] })
+					.mockResolvedValue({ data: [[{ json }]] });
+
+				const result = await run();
+
+				expect(runNodeSpy).toHaveBeenCalledTimes(2);
+				expect(outputOf(result)).toEqual([json]);
+			});
+
+			it('should keep the last error item when every try of a node that continues on error fails', async () => {
+				const { workflowExecute, run } = setup({ onError: 'continueRegularOutput' });
+				const runNodeSpy = vi
+					.spyOn(workflowExecute, 'runNode')
+					.mockResolvedValueOnce({ data: [[{ json: { error: 'first' } }]] })
+					.mockResolvedValueOnce({ data: [[{ json: { error: 'second' } }]] })
+					.mockResolvedValue({ data: [[{ json: { error: 'last' } }]] });
+
+				const result = await run();
+
+				expect(runNodeSpy).toHaveBeenCalledTimes(3);
+				expect(outputOf(result)).toEqual([{ error: 'last' }]);
+			});
+
+			it('should retry a node that stops on error when it throws', async () => {
+				const { workflowExecute, run } = setup();
+				const runNodeSpy = vi
+					.spyOn(workflowExecute, 'runNode')
+					.mockRejectedValue(new Error('connect ECONNREFUSED'));
+
+				const result = await run();
+
+				expect(runNodeSpy).toHaveBeenCalledTimes(3);
+				expect(result.data.resultData.error?.message).toBe('connect ECONNREFUSED');
+			});
+
+			it('should not inspect the output of a node without retry on fail', async () => {
+				const { workflowExecute, run } = setup({
+					retryOnFail: false,
+					onError: 'continueRegularOutput',
+				});
+				const runNodeSpy = vi.spyOn(workflowExecute, 'runNode').mockResolvedValue({
+					data: [[{ json: { error: 'boom' } }]],
+				});
+
+				await run();
+
+				expect(runNodeSpy).toHaveBeenCalledTimes(1);
+			});
+
+			it('should not retry a node that continues on error when its first item has no json', async () => {
+				const { workflowExecute, run } = setup({ onError: 'continueRegularOutput' });
+				const runNodeSpy = vi
+					.spyOn(workflowExecute, 'runNode')
+					.mockResolvedValue({ data: [[{ json: undefined } as unknown as INodeExecutionData]] });
+
+				await run();
+
+				expect(runNodeSpy).toHaveBeenCalledTimes(1);
+			});
+		});
+
 		describe('after the execution is cancelled', () => {
 			const setup = (nodeOverrides: Partial<INode> = {}) => {
 				const retryNode: INode = {
