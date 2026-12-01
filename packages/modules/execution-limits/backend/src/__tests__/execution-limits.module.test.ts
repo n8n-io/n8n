@@ -10,6 +10,9 @@ import { mock } from 'vitest-mock-extended';
 
 import { ExecutionLimitAudit } from '../execution-limit-audit.entity';
 import { ExecutionLimitInstanceUsage } from '../execution-limit-instance-usage.entity';
+import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
+import { ExecutionLimitPolicyAssignment } from '../execution-limit-policy-assignment.entity';
+import { ExecutionLimitPolicyScopeAssignment } from '../execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitUsage } from '../execution-limit-usage.entity';
 import { ExecutionLimitUsagePruningTask } from '../execution-limit-usage-pruning.task';
 import { ExecutionUsageCache } from '../execution-usage-cache';
@@ -132,11 +135,14 @@ describe('ExecutionLimitsModule', () => {
 		expect(service.applyDefaultLimitToNewProject).not.toHaveBeenCalled();
 	});
 
-	it('owns the project limit entity, the two usage entities and the audit entity', async () => {
+	it('owns the project limit entity, the policy entities, the two usage entities and the audit entity', async () => {
 		const module = new ExecutionLimitsModule();
 
 		expect(await module.entities()).toEqual([
 			ProjectExecutionLimit,
+			ExecutionLimitPolicy,
+			ExecutionLimitPolicyAssignment,
+			ExecutionLimitPolicyScopeAssignment,
 			ExecutionLimitUsage,
 			ExecutionLimitInstanceUsage,
 			ExecutionLimitAudit,

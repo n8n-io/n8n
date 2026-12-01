@@ -1,5 +1,5 @@
 # Runs the external-URL Playwright smoke suite (tests/smoke/) against published
-# nightly and release images for master and 3.x and reports results to Currents
+# nightly and release images and reports results to Currents
 # project n8n-nightly-compatibility (tlfUav).
 #
 # Images are pinned by digest from GHCR before profile jobs start. Nothing is
@@ -12,22 +12,12 @@ on:
   workflow_run: # zizmor: ignore[dangerous-triggers] nothing from the triggering run is checked out or reaches a shell
     workflows:
       - 'Docker: Build and Push'
-      - 'Build: v3 Nightly Docker Images'
     types: [completed]
   workflow_dispatch:
-    inputs:
-      channel:
-        description: 'Release channel to test'
-        required: false
-        type: choice
-        options:
-          - master
-          - 3.x
-        default: master
   workflow_call:
     inputs:
       channel:
-        description: 'Release channel or track label (for example master, 3.x, or release track)'
+        description: 'Release channel or track label (for example master or beta)'
         required: false
         type: string
         default: master
@@ -66,15 +56,9 @@ concurrency:
         github.repository == 'n8n-io/n8n'
         && github.event.workflow_run.conclusion == 'success'
         && github.event.workflow_run.head_branch == 'master'
-        && (
-          (github.event.workflow_run.name == 'Docker: Build and Push'
-            && github.event.workflow_run.event == 'schedule'
-            && 'master')
-          || (github.event.workflow_run.name == 'Build: v3 Nightly Docker Images'
-            && (github.event.workflow_run.event == 'schedule'
-              || github.event.workflow_run.event == 'workflow_dispatch')
-            && '3.x')
-        )
+        && github.event.workflow_run.name == 'Docker: Build and Push'
+        && github.event.workflow_run.event == 'schedule'
+        && 'master'
         || format('skip-{0}', github.run_id)
       )
       || (inputs.channel || 'master')
@@ -98,11 +82,8 @@ jobs:
          inputs.runners_distroless_image == '') ||
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_branch == 'master' &&
-        ((github.event.workflow_run.name == 'Docker: Build and Push' &&
-          github.event.workflow_run.event == 'schedule') ||
-         (github.event.workflow_run.name == 'Build: v3 Nightly Docker Images' &&
-          (github.event.workflow_run.event == 'schedule' ||
-           github.event.workflow_run.event == 'workflow_dispatch')))))
+         github.event.workflow_run.name == 'Docker: Build and Push' &&
+         github.event.workflow_run.event == 'schedule'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -125,39 +106,14 @@ jobs:
       - name: Determine channel and image references
         id: context
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          WORKFLOW_REF: ${{ github.workflow_ref }}
           INPUT_CHANNEL: ${{ inputs.channel }}
           INPUT_N8N_IMAGE: ${{ inputs.n8n_image }}
           INPUT_N8N_PC_IMAGE: ${{ inputs.n8n_pc_image }}
           INPUT_RUNNERS_IMAGE: ${{ inputs.runners_image }}
           INPUT_RUNNERS_DISTROLESS_IMAGE: ${{ inputs.runners_distroless_image }}
-          TRIGGER_WORKFLOW: ${{ github.event.workflow_run.name }}
         run: |
           set -euo pipefail
-          IS_DIRECT_WORKFLOW_RUN=false
-          if [ "$EVENT_NAME" = "workflow_run" ] && \
-             [[ "$WORKFLOW_REF" == *"/.github/workflows/test-release-smoke.yml@"* ]] && \
-             [ -z "$INPUT_CHANNEL" ] && \
-             [ -z "$INPUT_N8N_IMAGE" ] && \
-             [ -z "$INPUT_N8N_PC_IMAGE" ] && \
-             [ -z "$INPUT_RUNNERS_IMAGE" ] && \
-             [ -z "$INPUT_RUNNERS_DISTROLESS_IMAGE" ]; then
-            IS_DIRECT_WORKFLOW_RUN=true
-          fi
-
-          if [ "$IS_DIRECT_WORKFLOW_RUN" = "true" ]; then
-            case "$TRIGGER_WORKFLOW" in
-              'Build: v3 Nightly Docker Images') CHANNEL="3.x" ;;
-              'Docker: Build and Push') CHANNEL="master" ;;
-              *)
-                echo "::error::Unexpected workflow_run trigger workflow '${TRIGGER_WORKFLOW}'"
-                exit 1
-                ;;
-            esac
-          else
-            CHANNEL="${INPUT_CHANNEL:-master}"
-          fi
+          CHANNEL="${INPUT_CHANNEL:-master}"
 
           if [[ "$CHANNEL" == *$'\n'* || "$CHANNEL" == *$'\r'* || ! "$CHANNEL" =~ ^[A-Za-z0-9._/-]+$ ]]; then
             echo "::error::Invalid channel '${CHANNEL}'"
@@ -186,10 +142,9 @@ jobs:
           validate_image_ref "runners_distroless_image" "$INPUT_RUNNERS_DISTROLESS_IMAGE"
 
           DEFAULT_TAG=""
-          case "$CHANNEL" in
-            master) DEFAULT_TAG="nightly" ;;
-            3.x)    DEFAULT_TAG="v3-nightly" ;;
-          esac
+          if [ "$CHANNEL" = "master" ]; then
+            DEFAULT_TAG="nightly"
+          fi
 
           # Reject half-specified profile pairs regardless of channel so an explicit
           # image is never silently paired with a channel default.
@@ -338,7 +293,7 @@ jobs:
       # get-n8n.sh default (true) to test the real one-line installer defaults: Chromium
       # and Playwright's APIRequestContext both treat localhost as a secure context.
       # Leave SMOKE_EXTERNAL_URL unset so spec 03 uses the deterministic local echo
-      # webhook (N8N_SSRF_PROTECTION_ENABLED defaults to false on master and 3.x).
+      # webhook.
       N8N_BASE_URL: 'http://localhost:5678'
       CURRENTS_PROJECT_ID: 'tlfUav'
       CURRENTS_CI_BUILD_ID: ${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -379,21 +334,6 @@ jobs:
         with:
           login-ghcr: true
 
-      # Fetch 3.x's own get-n8n.sh and get-n8n-compose.yml while keeping the
-      # smoke suite itself on the workflow's checked-out test ref.
-      - name: Checkout 3.x Compose profile
-        if: needs.resolve.outputs.channel == '3.x'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: '3.x'
-          path: .smoke-compose-source
-          sparse-checkout: |
-            docker/get-n8n.sh
-            docker/get-n8n-compose.yml
-          sparse-checkout-cone-mode: false
-          fetch-depth: 1
-          persist-credentials: false
-
       - name: Prepare Compose profile
         env:
           COMPOSE_DIR: ${{ runner.temp }}/release-smoke-compose
@@ -405,20 +345,15 @@ jobs:
           fi
 
           COMPOSE_SOURCE_DIR="$GITHUB_WORKSPACE/docker"
-          if [ "$SMOKE_CHANNEL" = "3.x" ]; then
-            COMPOSE_SOURCE_DIR="$GITHUB_WORKSPACE/.smoke-compose-source/docker"
-          fi
 
           rm -rf "$COMPOSE_DIR"
 
-          # Generate compose.yml, searxng-settings.yml, and .env from the channel's
+          # Generate compose.yml, searxng-settings.yml, and .env from the
           # one-line installer so sandbox pins and secrets stay in lockstep with get-n8n.sh.
           N8N_DIR="$COMPOSE_DIR" \
             N8N_COMPOSE_URL="$COMPOSE_SOURCE_DIR/get-n8n-compose.yml" \
             DO_NOT_TRACK=1 \
             sh "$COMPOSE_SOURCE_DIR/get-n8n.sh" --no-start --version 0.0.0
-
-          rm -rf .smoke-compose-source
 
           cat > "$COMPOSE_DIR/compose.override.yml" <<'EOF'
           services:
@@ -438,7 +373,7 @@ jobs:
               ]) {
                 const actual = cfg.services?.[svc]?.image;
                 if (actual !== expected) {
-                  console.error(`::error::Compose service "${svc}" image is "${actual ?? ""}", expected "${expected}"`);
+                  console.error("::error::Compose service %j image is %j, expected %j", svc, actual ?? "", expected);
                   process.exit(1);
                 }
               }
@@ -638,7 +573,7 @@ jobs:
             fi
             docker compose "${compose_files[@]}" down -v --remove-orphans || true
           fi
-          rm -rf "$COMPOSE_DIR" "$RUNNER_TEMP/compose-diagnostics" "$RUNNER_TEMP/playwright-artifacts" .smoke-compose-source
+          rm -rf "$COMPOSE_DIR" "$RUNNER_TEMP/compose-diagnostics" "$RUNNER_TEMP/playwright-artifacts"
           rm -f "$SMOKE_STATE_FILE"
 
       - name: Cancel Currents run if workflow is cancelled
