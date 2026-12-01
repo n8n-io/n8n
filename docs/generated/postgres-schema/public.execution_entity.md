@@ -95,7 +95,7 @@ erDiagram
 "public.agent_background_job" {
   integer callerExecutionId FK
   varchar_36_ childExecutionId
-  varchar_128_ childThreadId
+  varchar_1024_ childThreadId
   timestamp_3__with_time_zone createdAt
   text error
   json files
@@ -104,9 +104,9 @@ erDiagram
   timestamp_3__with_time_zone notifiedAt
   varchar_36_ parentAgentId FK
   varchar_64_ parentPrincipalHash
-  varchar_255_ parentResourceId
+  varchar_1024_ parentResourceId
   varchar_128_ parentRunId
-  varchar_128_ parentThreadId
+  varchar_1024_ parentThreadId
   uuid pauseRequestId
   uuid planId FK
   uuid planTaskId
