@@ -75,7 +75,8 @@ function isLiteralText(text: string, manager: MarkdownManager): boolean {
 	return (
 		blocks?.length === 1 &&
 		blocks[0].type === 'paragraph' &&
-		content?.every((node) => node.type === 'text' && !node.marks?.length) &&
+		Array.isArray(content) &&
+		content.every((node) => node.type === 'text' && !node.marks?.length) &&
 		content.map((node) => node.text).join('') === text
 	);
 }
