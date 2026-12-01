@@ -114,20 +114,23 @@ describe('schedule test fields', () => {
 			AgentPreviewChatMessageDto.safeParse({
 				message: 'Summarize',
 				newSession: true,
-				taskId: 'task-1',
+				testTaskId: 'task-1',
 			}).success,
 		).toBe(true);
 		expect(
-			AgentPreviewChatMessageDto.safeParse({ message: 'Summarize', taskId: 'task-1' }).success,
+			AgentPreviewChatMessageDto.safeParse({ message: 'Summarize', testTaskId: 'task-1' }).success,
 		).toBe(false);
 		expect(
-			AgentPreviewChatMessageDto.safeParse({ message: 'Summarize', newSession: true, taskId: '' })
-				.success,
+			AgentPreviewChatMessageDto.safeParse({
+				message: 'Summarize',
+				newSession: true,
+				testTaskId: '',
+			}).success,
 		).toBe(false);
 	});
 
 	it('accepts only the schedule objective with a task id', () => {
-		const test = { newSession: true, taskId: 'task-1' };
+		const test = { newSession: true, testTaskId: 'task-1' };
 		expect(AgentPreviewChatMessageDto.safeParse({ ...test, message: '  ' }).success).toBe(false);
 		expect(
 			AgentPreviewChatMessageDto.safeParse({ ...test, message: '', attachments: [attachment] })
@@ -143,7 +146,7 @@ describe('schedule test fields', () => {
 	});
 
 	it('accepts a valid task timezone only with a task id', () => {
-		const test = { message: 'Summarize', newSession: true, taskId: 'task-1' };
+		const test = { message: 'Summarize', newSession: true, testTaskId: 'task-1' };
 		const parsed = AgentPreviewChatMessageDto.safeParse({ ...test, taskTimezone: 'Europe/Berlin' });
 		expect(parsed.success && parsed.data.taskTimezone).toBe('Europe/Berlin');
 		expect(AgentPreviewChatMessageDto.safeParse({ ...test, taskTimezone: null }).success).toBe(
@@ -162,10 +165,10 @@ describe('schedule test fields', () => {
 		const parsed = AgentChatMessageDto.parse({
 			message: 'Summarize',
 			newSession: true,
-			taskId: 'task-1',
+			testTaskId: 'task-1',
 			taskTimezone: 'Europe/Berlin',
 		});
-		expect(parsed).not.toHaveProperty('taskId');
+		expect(parsed).not.toHaveProperty('testTaskId');
 		expect(parsed).not.toHaveProperty('taskTimezone');
 	});
 });

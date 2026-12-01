@@ -1874,7 +1874,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			if (newSession) body.newSession = true;
 			// The server accepts a task test only as the first message of a new session.
 			if (newSession && scheduleTest) {
-				body.taskId = scheduleTest.taskId;
+				body.testTaskId = scheduleTest.taskId;
 				if (scheduleTest.timezone !== undefined) body.taskTimezone = scheduleTest.timezone;
 				// Lock the session only once the server takes the test. The pending
 				// prompt is consumed at the same time, so it cannot move to a new session.

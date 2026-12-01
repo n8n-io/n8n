@@ -1408,7 +1408,7 @@ describe('AgentChatController task test turns', () => {
 		await sendUntilQueued(controller, messageQueue, {
 			message: 'Summarize',
 			newSession: true,
-			taskId: 'task-1',
+			testTaskId: 'task-1',
 			taskTimezone: 'Asia/Tokyo',
 		});
 
@@ -1454,7 +1454,7 @@ describe('AgentChatController task test turns', () => {
 			{ params: { projectId: 'project-1' }, user: { id: 'user-1' } } as never,
 			makeSseResponse(writes),
 			'agent-1',
-			{ message: 'Summarize', newSession: true, taskId: 'task-9' } as never,
+			{ message: 'Summarize', newSession: true, testTaskId: 'task-9' } as never,
 		);
 
 		expect(messageQueue.enqueue).not.toHaveBeenCalled();
