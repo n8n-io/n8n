@@ -77,7 +77,7 @@ const color = ref('#FF6D5A');
 
 ```vue
 <template>
-  <N8nColorPicker2 default-value="#FF6D5A" show-alpha :swatches="['#FF6D5A', '#4098FF']" />
+  <N8nColorPicker2 default-value="#FF6D5AFF" show-alpha :swatches="['#FF6D5AFF', '#4098FFFF']" />
 </template>
 ```
 
