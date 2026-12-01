@@ -10,7 +10,6 @@ import {
 	prepareWorkflowForSave,
 	readWorkspaceFile,
 	resolveCredentials,
-	restoreAutoAttachedCredentials,
 	stripStaleCredentialsFromWorkflow,
 	type CredentialResolutionResult,
 	type InstanceAiContext,
@@ -131,38 +130,18 @@ export async function compileCandidateWorkflow({
 			},
 		};
 
-		// The unchanged-node check reads the credentials that the candidate wrote.
-		const authoredWorkflow = structuredClone(compiled.workflow);
 		const credentialResolution = await resolveCredentials(
 			compiled.workflow,
 			baseline.workflowId,
 			preparationContext,
 			await buildCredentialMap(context.credentialService),
 		);
-		// Save preparation changes parameters, so keep the state right after resolution.
-		const resolvedWorkflow = structuredClone(compiled.workflow);
 		await prepareWorkflowForSave(compiled.workflow, baseline.workflowId, preparationContext);
 		const modelWarnings: ValidationWarning[] = [];
 		for (const node of compiled.workflow.nodes) {
 			modelWarnings.push(...(await computeChatModelValidationWarnings(context, node)));
 		}
-		const downgradedModelWarnings = downgradeUnchangedNodeBlockers(
-			modelWarnings,
-			compiled.workflow,
-			original,
-			authoredWorkflow,
-		);
-		for (const nodeName of restoreAutoAttachedCredentials({
-			workflow: compiled.workflow,
-			authoredWorkflow,
-			resolvedWorkflow,
-			savedWorkflow: original,
-			findings: modelWarnings,
-			downgraded: downgradedModelWarnings,
-		})) {
-			delete credentialResolution.resolvedCredentialsByNode[nodeName];
-		}
-		warnings.push(...downgradedModelWarnings);
+		warnings.push(...downgradeUnchangedNodeBlockers(modelWarnings, compiled.workflow, original));
 		const { blocking: modelErrors } = partitionWarnings(warnings);
 		if (modelErrors.length > 0) {
 			return {
