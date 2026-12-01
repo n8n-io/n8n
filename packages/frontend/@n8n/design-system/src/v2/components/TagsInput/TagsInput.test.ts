@@ -1,3 +1,5 @@
+import { expectFormFieldControl } from '../../../__tests__/formField';
+
 import userEvent from '@testing-library/user-event';
 import { render, waitFor } from '@testing-library/vue';
 import { h } from 'vue';
@@ -6,6 +8,28 @@ import { TagsInputItemDelete, TagsInputItemText, TagsInputInput } from './reka-u
 import TagsInput from './TagsInput.vue';
 
 describe('v2/components/TagsInput', () => {
+	it('should connect the field attributes and label to the input', async () => {
+		await expectFormFieldControl(TagsInput);
+	});
+
+	it('should update and remove field attributes on the input', async () => {
+		const { container, rerender } = render(TagsInput, {
+			attrs: { 'aria-invalid': true, 'aria-describedby': 'hint', 'aria-required': true },
+		});
+		const input = container.querySelector('input');
+		expect(input).toHaveAttribute('aria-invalid', 'true');
+		expect(input).toHaveAttribute('aria-describedby', 'hint');
+		expect(input).toHaveAttribute('aria-required', 'true');
+		await rerender({
+			'aria-invalid': false,
+			'aria-describedby': undefined,
+			'aria-required': undefined,
+		});
+		expect(input).toHaveAttribute('aria-invalid', 'false');
+		expect(input).not.toHaveAttribute('aria-describedby');
+		expect(input).not.toHaveAttribute('aria-required');
+	});
+
 	describe('rendering', () => {
 		it('should render tags from modelValue', () => {
 			const wrapper = render(TagsInput, {

@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import { render } from '@testing-library/vue';
 import { h, type Component } from 'vue';
 
@@ -14,10 +15,10 @@ const TRAILING = 'Trailing content';
  * Renders a control inside `N8nFormField` and checks that the label, id, and aria attributes
  * reach the focusable element. Pass a component or a native element tag.
  */
-export function expectFormFieldControl(
+export async function expectFormFieldControl(
 	control: Component | string,
 	props: Record<string, unknown> = {},
-): void {
+): Promise<void> {
 	const { getByLabelText, getByText } = render(FormField, {
 		props: { label: LABEL, hint: HINT, error: ERROR, required: true },
 		slots: {
@@ -35,6 +36,8 @@ export function expectFormFieldControl(
 
 	const label = getByText(LABEL).closest('label');
 	expect(label?.control).toBe(element);
+	await userEvent.setup().click(getByText(LABEL));
+	expect(element).toHaveFocus();
 }
 
 /**

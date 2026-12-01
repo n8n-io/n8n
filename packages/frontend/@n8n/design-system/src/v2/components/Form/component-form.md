@@ -34,10 +34,10 @@ Rule: the field owns the space around the control. The control owns the space in
 
 ### Which field to use
 
-| Control | Component | Label |
-|---|---|---|
-| Input, Select, Combobox, TagsInput, Slider, Color picker, single Checkbox, Switch | `N8nFormField` | `<label for>`. A click on the label focuses the control. |
-| Radio group, checkbox group | `N8nFormFieldGroup` | Text that `aria-labelledby` points to. It names the group. Each option has its own label. |
+| Control                                                                           | Component           | Label                                                                                     |
+| --------------------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------- |
+| Input, Select, Combobox, TagsInput, Slider, Color picker, single Checkbox, Switch | `N8nFormField`      | `<label for>`. A click on the label focuses the control.                                  |
+| Radio group, checkbox group                                                       | `N8nFormFieldGroup` | Text that `aria-labelledby` points to. It names the group. Each option has its own label. |
 
 `N8nFormField` and `N8nFormFieldGroup` share one internal part for the label row, hint, error, and spacing. Do not copy this markup into each component.
 
@@ -144,6 +144,8 @@ interface FormFieldSlotProps {
 	controlProps: {
 		/** Id for the control. The label `for` attribute points to it. */
 		id: string;
+		/** Id of the label. It names the control, including controls with a default aria-label. */
+		'aria-labelledby': string;
 		/** `true` when `error` is set, otherwise not set. */
 		'aria-invalid'?: true;
 		/** Id of the error text when invalid, otherwise id of the hint. Not set when there is no hint and no error. */
@@ -242,7 +244,7 @@ There is no shared composable. Each control connects `controlProps` in the way t
 
 **Rules**
 
-- **Focusable element:** a control used in `N8nFormField` puts `id`, `aria-invalid`, `aria-describedby`, and `aria-required` on its focusable element. When the root is the focusable element, Vue attribute fallthrough does this with no code. When the focusable element is an inner element (for example the inner input of `N8nSelect`), the control moves the attributes to that element.
+- **Focusable element:** a control used in `N8nFormField` puts `id`, `aria-labelledby`, `aria-invalid`, `aria-describedby`, and `aria-required` on its focusable element. When the root is the focusable element, Vue attribute fallthrough does this with no code. When the focusable element is an inner element (for example the inner input of `N8nSelect`), the control moves the attributes to that element.
 - **Id precedence:** the `id` prop (from `controlProps` or from the caller), then the control's current id logic (for example `useId()`). The current id logic is the fallback when no id comes from `N8nFormField`.
 - **Group root:** a group control used in `N8nFormFieldGroup` puts `aria-invalid` and `aria-required` on its root, for example the `role="radiogroup"` element.
 - **Error style:** each control styles `[aria-invalid="true"]` on its focusable element or group root.
@@ -256,29 +258,32 @@ Put one helper in `src/__tests__/`, next to `render.ts`. Each control test calls
 function expectFormFieldControl(control: Component, props?: Record<string, unknown>): Promise<void>;
 
 /** Renders a group control inside `N8nFormFieldGroup` and checks the group name and the aria attributes on the group root. */
-function expectFormFieldGroupControl(control: Component, props?: Record<string, unknown>): Promise<void>;
+function expectFormFieldGroupControl(
+	control: Component,
+	props?: Record<string, unknown>,
+): Promise<void>;
 ```
 
 - `expectFormFieldControl` renders the control with a `label`, `hint`, `error`, and `required`. It checks that `getByLabelText(label)` returns the focusable element, and that this element has `aria-invalid`, `aria-describedby` (pointing to the error text), and `aria-required`. It also checks that a click on the label focuses the element.
-- `expectFormFieldGroupControl` checks that `getByRole('group', { name: label })` returns the group, that the name does not include slot content, and that the group root has `aria-invalid` and `aria-required`.
+- `expectFormFieldGroupControl` checks that `getByRole('group', { name: label })` returns the field wrapper. The wrapper name excludes slot content. Its `aria-describedby` points to the error or hint text. The helper also checks that the inner control root (for example, `role="radiogroup"`) has `aria-invalid` and `aria-required`.
 
 ## Controls to update
 
 Each control must follow the [Control rules](#control-rules), add an error style for `[aria-invalid="true"]`, and call the shared test helper in its tests. Controls used in `N8nFormField` must accept an `id` prop.
 
-| Control | Used in | Current id | Change |
-|---|---|---|---|
-| `N8nInput` | `N8nFormField` | `id` from `$attrs`, moved to the inner input | Add `id` prop. Keep the `$attrs` id as fallback. |
-| `N8nSelect` | `N8nFormField` | No id. Copies `aria-invalid` and `aria-describedby` from `$attrs` to the inner `input[role=combobox]` | Add `id` prop. Put `id` and `aria-required` on the inner input, the same as `aria-invalid` and `aria-describedby` today. |
-| `N8nInputNumber` | `N8nFormField` | No id | Add `id` prop. |
-| v2 `Checkbox` | `N8nFormField` | `props.id ?? useId()` | Check that the aria attributes reach the focusable element. `useId()` stays as fallback. |
-| v2 `Select` | `N8nFormField` | `id` prop on the trigger | Put the aria attributes on the trigger. |
-| v2 `Combobox` | `N8nFormField` | `props.id ?? useId()` on the input | Put the aria attributes on the input. `useId()` stays as fallback. |
-| v2 `TagsInput` | `N8nFormField` | `id` prop on the input | Put the aria attributes on the input. It already emits an `invalid` event for rejected tags. Rename the event to `reject`, so that it is not confused with the field invalid state. Update its consumers. |
-| `N8nSwitch` | `N8nFormField` | `props.id ?? useId()` | Check that the aria attributes reach the focusable element. `useId()` stays as fallback. |
-| `N8nSlider` | `N8nFormField` | No id | Add `id` prop. |
-| `N8nColorPicker` | `N8nFormField` | No id | Add `id` prop. |
-| `N8nRadioGroup` | `N8nFormFieldGroup` | Not needed | Already passes `$attrs` to the `RadioGroupRoot`. Add the error style. |
+| Control          | Used in             | Current id                                                                                            | Change                                                                                                                                                                                                    |
+| ---------------- | ------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `N8nInput`       | `N8nFormField`      | `id` from `$attrs`, moved to the inner input                                                          | Add `id` prop. Keep the `$attrs` id as fallback.                                                                                                                                                          |
+| `N8nSelect`      | `N8nFormField`      | No id. Copies `aria-invalid` and `aria-describedby` from `$attrs` to the inner `input[role=combobox]` | Add `id` prop. Put `id` and `aria-required` on the inner input, the same as `aria-invalid` and `aria-describedby` today.                                                                                  |
+| `N8nInputNumber` | `N8nFormField`      | No id                                                                                                 | Add `id` prop.                                                                                                                                                                                            |
+| v2 `Checkbox`    | `N8nFormField`      | `props.id ?? useId()`                                                                                 | Check that the aria attributes reach the focusable element. `useId()` stays as fallback.                                                                                                                  |
+| v2 `Select`      | `N8nFormField`      | `id` prop on the trigger                                                                              | Put the aria attributes on the trigger.                                                                                                                                                                   |
+| v2 `Combobox`    | `N8nFormField`      | `props.id ?? useId()` on the input                                                                    | Put the aria attributes on the input. `useId()` stays as fallback.                                                                                                                                        |
+| v2 `TagsInput`   | `N8nFormField`      | `id` prop on the input                                                                                | Put the aria attributes on the input. It already emits an `invalid` event for rejected tags. Rename the event to `reject`, so that it is not confused with the field invalid state. Update its consumers. |
+| `N8nSwitch`      | `N8nFormField`      | `props.id ?? useId()`                                                                                 | Check that the aria attributes reach the focusable element. `useId()` stays as fallback.                                                                                                                  |
+| `N8nSlider`      | `N8nFormField`      | No id                                                                                                 | Add `id` prop.                                                                                                                                                                                            |
+| `N8nColorPicker` | `N8nFormField`      | No id                                                                                                 | Add `id` prop.                                                                                                                                                                                            |
+| `N8nRadioGroup`  | `N8nFormFieldGroup` | Not needed                                                                                            | Already passes `$attrs` to the `RadioGroupRoot`. Add the error style.                                                                                                                                     |
 
 Error styles for Slider, Color picker, Radio, Checkbox, and Switch are an open question. Bind the aria attributes to these controls now, and add the error style when design defines it.
 
@@ -386,11 +391,11 @@ Migration of other consumers happens later, in separate changes.
 
 `N8nFormInputs` uses two columns above the `md` breakpoint by default. `columnView` makes it one column. When a consumer moves to `N8nFormSection`, map the props like this:
 
-| `N8nFormInputs` today | `N8nFormSection` |
-|---|---|
-| `columnView` is `true` | `layout="stacked"` |
-| `columnView` is `false` (default) | `layout="column"` |
-| `verticalSpacing` | Remove. `N8nForm` and `N8nFormSection` own the spacing. |
+| `N8nFormInputs` today             | `N8nFormSection`                                        |
+| --------------------------------- | ------------------------------------------------------- |
+| `columnView` is `true`            | `layout="stacked"`                                      |
+| `columnView` is `false` (default) | `layout="column"`                                       |
+| `verticalSpacing`                 | Remove. `N8nForm` and `N8nFormSection` own the spacing. |
 
 Check each consumer that sets `columnView` or `verticalSpacing` (for example `SettingsLdapView.vue`, `InviteUsersModal.vue`, `PersonalizationModal.vue`, `SsoSigninCard.vue`, `FromAiParametersModal.vue`), and each consumer that uses the default two-column layout.
 

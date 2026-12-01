@@ -17,8 +17,35 @@ function renderField(props: Record<string, unknown>, slots: Record<string, unkno
 }
 
 describe('v2/components/FormField', () => {
-	it('should connect the label, hint, error, and required state to a native input', () => {
-		expectFormFieldControl('input', { type: 'text' });
+	it.each([false, true])('should update a conditional hint slot from %s', async (showHint) => {
+		const { getByRole, queryByText, rerender } = render(
+			{
+				components: { FormField },
+				props: { showHint: Boolean },
+				template: `
+				<FormField label="Name">
+					<template v-if="showHint" #hint>Dynamic hint</template>
+					<template #default="{ controlProps }"><input v-bind="controlProps" /></template>
+				</FormField>
+			`,
+			},
+			{ props: { showHint } },
+		);
+		const control = getByRole('textbox');
+		for (const visible of [showHint, !showHint, showHint]) {
+			await rerender({ showHint: visible });
+			if (visible) {
+				expect(queryByText('Dynamic hint')).toBeInTheDocument();
+				expect(control).toHaveAccessibleDescription('Dynamic hint');
+			} else {
+				expect(queryByText('Dynamic hint')).not.toBeInTheDocument();
+				expect(control).not.toHaveAttribute('aria-describedby');
+			}
+		}
+	});
+
+	it('should connect the label, hint, error, and required state to a native input', async () => {
+		await expectFormFieldControl('input', { type: 'text' });
 	});
 
 	it('should name a switch with the field label', () => {
@@ -31,8 +58,11 @@ describe('v2/components/FormField', () => {
 		expect(getByRole('switch')).toHaveAccessibleName('Block execution');
 	});
 
-	it('should connect to a native select', () => {
-		expectFormFieldControl({ render: () => h('select', [h('option', { value: 'a' }, 'A')]) }, {});
+	it('should connect to a native select', async () => {
+		await expectFormFieldControl(
+			{ render: () => h('select', [h('option', { value: 'a' }, 'A')]) },
+			{},
+		);
 	});
 
 	it('should connect the label to the control so a click focuses it', () => {
@@ -108,6 +138,21 @@ describe('v2/components/FormField', () => {
 		expect(getByText('Icon')).toBeInTheDocument();
 		expect(getByText('42')).toBeInTheDocument();
 		expect(getByRole('textbox')).toHaveAccessibleName('Name');
+	});
+
+	it('should hide only the label and required mark while keeping label slots visible', () => {
+		const { getByText, getByRole } = renderField(
+			{ labelVisibility: 'visually-hidden', required: true },
+			{
+				'label-leading': () => h('span', 'Icon'),
+				'label-trailing': () => h('button', 'Reset'),
+			},
+		);
+		const hiddenLabel = getByText('Name').closest('[style]');
+		expect(hiddenLabel).toHaveStyle({ position: 'absolute', overflow: 'hidden' });
+		expect(hiddenLabel).toContainElement(getByText('*'));
+		expect(hiddenLabel).not.toContainElement(getByText('Icon'));
+		expect(hiddenLabel).not.toContainElement(getByRole('button', { name: 'Reset' }));
 	});
 
 	it('should give each field a unique control id', () => {

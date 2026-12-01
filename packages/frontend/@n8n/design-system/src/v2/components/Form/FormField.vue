@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue';
+import { useId } from 'vue';
 
 import type { FormFieldControlProps, FormFieldProps, FormFieldSlots } from './Form.types';
 import FormFieldLayout from './FormFieldLayout.vue';
@@ -20,7 +20,7 @@ const labelId = useId();
 const hintId = useId();
 const errorId = useId();
 
-const controlProps = computed<FormFieldControlProps>(() => {
+function getControlProps(): FormFieldControlProps {
 	const hasHint = !!props.hint || !!slots.hint;
 	const describedBy = props.error ? errorId : hasHint ? hintId : undefined;
 	return {
@@ -30,7 +30,7 @@ const controlProps = computed<FormFieldControlProps>(() => {
 		...(describedBy ? { 'aria-describedby': describedBy } : {}),
 		...(props.required ? { 'aria-required': true } : {}),
 	};
-});
+}
 </script>
 
 <template>
@@ -53,6 +53,6 @@ const controlProps = computed<FormFieldControlProps>(() => {
 		/></template>
 		<template v-if="slots.hint" #hint><slot name="hint" /></template>
 		<template v-if="slots.error" #error><slot name="error" /></template>
-		<slot :control-props="controlProps" />
+		<slot :control-props="getControlProps()" />
 	</FormFieldLayout>
 </template>

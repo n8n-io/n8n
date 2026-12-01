@@ -41,8 +41,8 @@ const props = withDefaults(defineProps<FormFieldLayoutProps>(), {
 const slots = defineSlots<FormFieldLayoutSlots>();
 
 const hasError = computed(() => !!props.error);
-const hasHint = computed(() => !hasError.value && (!!props.hint || !!slots.hint));
-const hasMessage = computed(() => hasError.value || hasHint.value);
+const hasHint = () => !hasError.value && (!!props.hint || !!slots.hint);
+const hasMessage = () => hasError.value || hasHint();
 </script>
 
 <template>
@@ -50,30 +50,40 @@ const hasMessage = computed(() => hasError.value || hasHint.value);
 		:class="[
 			$style.field,
 			orientation === 'horizontal' ? $style.horizontal : $style.vertical,
-			!hasMessage && $style.noMessage,
+			!hasMessage() && $style.noMessage,
 		]"
 		:data-invalid="hasError ? '' : undefined"
 	>
-		<component
-			:is="labelVisibility === 'visually-hidden' ? N8nVisuallyHidden : 'div'"
-			:class="labelVisibility === 'visible' ? $style.labelRow : undefined"
+		<div
+			:class="[
+				$style.labelRow,
+				labelVisibility === 'visually-hidden' &&
+					!slots['label-leading'] &&
+					!slots['label-trailing'] &&
+					$style.labelRowHidden,
+			]"
 		>
 			<span v-if="$slots['label-leading']" :class="$style.labelLeading">
 				<slot name="label-leading" />
 			</span>
-			<component :is="labelTag" :id="labelId" :for="labelFor" :class="$style.label">
-				<N8nText bold step="sm">{{ label }}</N8nText>
+			<component
+				:is="labelVisibility === 'visually-hidden' ? N8nVisuallyHidden : 'span'"
+				:class="labelVisibility === 'visible' ? $style.labelContent : undefined"
+			>
+				<component :is="labelTag" :id="labelId" :for="labelFor" :class="$style.label">
+					<N8nText bold step="sm">{{ label }}</N8nText>
+				</component>
+				<N8nText v-if="required" aria-hidden="true" step="sm" color="danger">*</N8nText>
 			</component>
-			<N8nText v-if="required" aria-hidden="true" step="sm" color="danger">*</N8nText>
 			<span v-if="$slots['label-trailing']" :class="$style.labelTrailing">
 				<slot name="label-trailing" />
 			</span>
-		</component>
+		</div>
 		<div :class="$style.control">
 			<slot />
 		</div>
-		<div :class="[$style.message, !hasMessage && $style.messageEmpty]">
-			<N8nText v-if="hasHint" :id="hintId" step="xs" color="text-light">
+		<div :class="[$style.message, !hasMessage() && $style.messageEmpty]">
+			<N8nText v-if="hasHint()" :id="hintId" step="xs" color="text-light">
 				<slot name="hint">{{ hint }}</slot>
 			</N8nText>
 			<div aria-live="polite">
@@ -124,6 +134,16 @@ const hasMessage = computed(() => hasError.value || hasHint.value);
 	align-items: center;
 	gap: var(--spacing--4xs);
 	min-width: 0;
+}
+
+.labelRowHidden {
+	position: absolute;
+}
+
+.labelContent {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
 }
 
 .label {

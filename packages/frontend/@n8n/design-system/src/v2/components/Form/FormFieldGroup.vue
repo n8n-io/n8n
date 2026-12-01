@@ -22,10 +22,10 @@ const labelId = useId();
 const hintId = useId();
 const errorId = useId();
 
-const describedBy = computed(() => {
+function getDescribedBy() {
 	if (props.error) return errorId;
 	return props.hint || slots.hint ? hintId : undefined;
-});
+}
 
 const controlProps = computed<FormFieldGroupControlProps>(() => ({
 	...(props.error ? { 'aria-invalid': true } : {}),
@@ -37,7 +37,7 @@ const controlProps = computed<FormFieldGroupControlProps>(() => ({
 	<FormFieldLayout
 		role="group"
 		:aria-labelledby="labelId"
-		:aria-describedby="describedBy"
+		:aria-describedby="getDescribedBy()"
 		label-tag="span"
 		:label="label"
 		:label-id="labelId"

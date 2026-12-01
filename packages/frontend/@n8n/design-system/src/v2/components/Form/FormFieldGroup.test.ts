@@ -25,6 +25,33 @@ function renderGroup(props: Record<string, unknown>, slots: Record<string, unkno
 }
 
 describe('v2/components/FormFieldGroup', () => {
+	it.each([false, true])('should update a conditional hint slot from %s', async (showHint) => {
+		const { getByRole, queryByText, rerender } = render(
+			{
+				components: { FormFieldGroup },
+				props: { showHint: Boolean },
+				template: `
+				<FormFieldGroup label="Name">
+					<template v-if="showHint" #hint>Dynamic hint</template>
+					<template #default="{ controlProps }"><div role="radiogroup" v-bind="controlProps" /></template>
+				</FormFieldGroup>
+			`,
+			},
+			{ props: { showHint } },
+		);
+		const control = getByRole('group');
+		for (const visible of [showHint, !showHint, showHint]) {
+			await rerender({ showHint: visible });
+			if (visible) {
+				expect(queryByText('Dynamic hint')).toBeInTheDocument();
+				expect(control).toHaveAccessibleDescription('Dynamic hint');
+			} else {
+				expect(queryByText('Dynamic hint')).not.toBeInTheDocument();
+				expect(control).not.toHaveAttribute('aria-describedby');
+			}
+		}
+	});
+
 	it('should name the group and set aria attributes on a native radio group', () => {
 		expectFormFieldGroupControl(NativeRadioGroup);
 	});

@@ -28,12 +28,14 @@ const descriptionId = useId();
 	>
 		<component
 			:is="headerVisibility === 'visually-hidden' ? N8nVisuallyHidden : 'div'"
-			:class="headerVisibility === 'visible' ? $style.header : undefined"
+			:as-child="headerVisibility === 'visually-hidden' ? true : undefined"
 		>
-			<N8nText :id="titleId" tag="h3" bold step="md" :class="$style.title">{{ title }}</N8nText>
-			<N8nText v-if="description" :id="descriptionId" tag="p" step="sm" color="text-light">
-				{{ description }}
-			</N8nText>
+			<div :class="$style.header">
+				<N8nText :id="titleId" tag="h3" bold step="md" :class="$style.title">{{ title }}</N8nText>
+				<N8nText v-if="description" :id="descriptionId" tag="p" step="sm" color="text-light">
+					{{ description }}
+				</N8nText>
+			</div>
 		</component>
 		<div :class="[$style.content, layout === 'column' ? $style.column : $style.stacked]">
 			<slot />

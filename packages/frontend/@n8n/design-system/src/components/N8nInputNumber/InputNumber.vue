@@ -23,7 +23,20 @@ defineOptions({ name: 'N8nInputNumber', inheritAttrs: false });
 
 const attrs = useAttrs();
 const rootClass = computed(() => attrs.class);
-const rootAttrs = computed(() => reactiveOmit(attrs, ['class']));
+const inputAttrs = reactivePick(
+	attrs,
+	'aria-invalid',
+	'aria-labelledby',
+	'aria-describedby',
+	'aria-required',
+);
+const rootAttrs = reactiveOmit(attrs, [
+	'class',
+	'aria-invalid',
+	'aria-labelledby',
+	'aria-describedby',
+	'aria-required',
+]);
 
 const $style = useCssModule();
 const { t } = useI18n();
@@ -197,6 +210,7 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 
 		<NumberFieldInput
 			ref="inputRef"
+			v-bind="inputAttrs"
 			:class="$style.input"
 			:placeholder="placeholder"
 			@focus="onFocus"
@@ -266,7 +280,6 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 
 	@include focus.focus-within-ring;
 
-	&[aria-invalid='true'],
 	&:has(> [aria-invalid='true']) {
 		@include input-mixin.invalid-variables;
 	}

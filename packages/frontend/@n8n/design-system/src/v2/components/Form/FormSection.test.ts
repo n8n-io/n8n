@@ -32,6 +32,8 @@ describe('v2/components/FormSection', () => {
 		});
 		const section = getByRole('group', { name: 'General' });
 		expect(section).toHaveAccessibleDescription('Basic details');
+		expect(section.querySelector('span h3, span p')).toBeNull();
+		expect(section.querySelector('h3')).toHaveTextContent('General');
 	});
 
 	it('should render the fields', () => {

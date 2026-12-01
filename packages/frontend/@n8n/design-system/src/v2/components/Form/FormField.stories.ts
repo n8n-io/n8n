@@ -70,7 +70,7 @@ export const ErrorWithLink = {
 			<FormField label="API key" required error="API key is not valid.">
 				<template #error>
 					API key is not valid.
-					<N8nLink href="https://docs.n8n.io" new-window theme="danger" size="xs">Find your API key</N8nLink>
+					<N8nLink href="https://docs.n8n.io" new-window theme="danger" size="xsmall">Find your API key</N8nLink>
 				</template>
 				<template #default="{ controlProps }">
 					<N8nInput v-model="apiKey" type="password" v-bind="controlProps" />

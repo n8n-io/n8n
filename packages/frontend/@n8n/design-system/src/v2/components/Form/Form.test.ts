@@ -22,6 +22,8 @@ describe('v2/components/Form', () => {
 
 		const general = getByRole('group', { name: 'General' });
 		const advanced = getByRole('group', { name: 'Advanced' });
+		expect(general).toHaveAttribute('data-form-section');
+		expect(advanced).toHaveAttribute('data-form-section');
 		expect(general).toContainElement(getByRole('textbox', { name: 'Name' }));
 		expect(advanced).toContainElement(getByRole('textbox', { name: 'Timeout' }));
 	});

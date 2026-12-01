@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { reactivePick } from '@vueuse/core';
-import { computed, useCssModule, useTemplateRef } from 'vue';
+import { reactiveOmit, reactivePick } from '@vueuse/core';
+import { computed, useAttrs, useCssModule, useTemplateRef } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 import { useI18n } from '@n8n/design-system/composables/useI18n';
@@ -24,6 +24,21 @@ import type {
 } from './TagsInput.types';
 
 defineOptions({ inheritAttrs: false });
+
+const attrs = useAttrs();
+const inputAttrs = reactivePick(
+	attrs,
+	'aria-invalid',
+	'aria-labelledby',
+	'aria-describedby',
+	'aria-required',
+);
+const rootAttrs = reactiveOmit(attrs, [
+	'aria-invalid',
+	'aria-labelledby',
+	'aria-describedby',
+	'aria-required',
+]);
 
 const $style = useCssModule();
 const { t } = useI18n();
@@ -164,7 +179,7 @@ function getInputClass(isEmpty: boolean): string {
 <template>
 	<div ref="root" :class="[props.embedded ? $style.embedded : $style.root, sizes[props.size]]">
 		<TagsInputRoot
-			v-bind="{ ...$attrs, ...rootProps }"
+			v-bind="{ ...rootAttrs, ...rootProps }"
 			:display-value="getDisplayValue"
 			:class="[$style.tags, props.embedded && $style.tagsEmbedded]"
 			@invalid="onInvalid"
@@ -202,6 +217,7 @@ function getInputClass(isEmpty: boolean): string {
 				</TagsInputItem>
 
 				<slot
+					v-bind="inputAttrs"
 					:id="props.id"
 					name="input"
 					:placeholder="tags.length ? '' : props.placeholder"
@@ -210,6 +226,7 @@ function getInputClass(isEmpty: boolean): string {
 					:class="getInputClass(tags.length === 0)"
 				>
 					<TagsInputInput
+						v-bind="inputAttrs"
 						:id="props.id"
 						:class="getInputClass(tags.length === 0)"
 						:placeholder="tags.length ? '' : props.placeholder"
