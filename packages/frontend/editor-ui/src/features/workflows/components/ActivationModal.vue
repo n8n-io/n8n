@@ -117,8 +117,14 @@ const handleCheckboxChange = (checkboxValue: string | number | boolean) => {
 </script>
 
 <template>
-	<N8nDialog :open="modalOpen" size="medium" :header="modalTitle" @update:open="onDialogOpenUpdate">
-		<N8nDialogBody data-test-id="activation-modal">
+	<N8nDialog
+		:open="modalOpen"
+		size="medium"
+		:header="modalTitle"
+		data-test-id="activation-modal"
+		@update:open="onDialogOpenUpdate"
+	>
+		<N8nDialogBody>
 			<N8nText>{{ triggerContent }}</N8nText>
 
 			<div :class="$style.spaced">
