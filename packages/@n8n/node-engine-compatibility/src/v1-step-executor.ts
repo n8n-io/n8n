@@ -95,16 +95,19 @@ function toStepResult(
 }
 
 /**
- * A node with Always Output Data that returned nothing on its first output gets
- * one empty item there, so the nodes after it still run. As in v1, the item
- * links to every input item, and only the first output counts.
+ * A node with Always Output Data that returned no items on any output gets one
+ * empty item on its first output, so the nodes after it still run. The item links
+ * to every input item. This is the v1 rule of n8n 3.x: a node with several outputs,
+ * such as If, gets no empty item while one of its outputs has items.
  */
 function ensureAlwaysOutputData(
 	config: V1NodeStepConfig,
 	nodeResult: INodeExecutionData[][],
 	inputs: StepSlots,
 ): INodeExecutionData[][] {
-	if (!config.alwaysOutputData || nodeResult[0]?.[0]) return nodeResult;
+	// A node may leave an output slot null; the type says otherwise.
+	const hasItems = nodeResult.some((items) => Array.isArray(items) && items.length > 0);
+	if (!config.alwaysOutputData || hasItems) return nodeResult;
 
 	const pairedItem = fromStepInputs(inputs).flatMap((items, input) =>
 		items.map((_, item) => ({ item, input })),

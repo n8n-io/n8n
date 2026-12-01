@@ -432,6 +432,33 @@ describe('V1StepExecutor', () => {
 			expect(result.outputs).toEqual([[{ json: { message: '' } }]]);
 		});
 
+		const graphWithTwoOutputs = (type: string) =>
+			converter.convert(
+				v1Workflow(
+					[
+						{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+						{ id: 'n', name: 'Subject', type, alwaysOutputData: true },
+					],
+					manualTriggerTo('Subject'),
+				),
+			);
+
+		it('leaves an empty first output alone when another output has items', async () => {
+			const graph = graphWithTwoOutputs('test.secondOutputOnly');
+			const result = await testStepExecutor(graph).execute(
+				stepRequest(graph, 'n', items({ a: 1 })),
+			);
+			expect(result.outputs).toEqual([null, [{ json: { a: 1 }, pairedItem: { item: 0 } }]]);
+		});
+
+		it('emits one empty item on the first output when every output is empty', async () => {
+			const graph = graphWithTwoOutputs('test.twoEmptyOutputs');
+			const result = await testStepExecutor(graph).execute(
+				stepRequest(graph, 'n', items({ a: 1 })),
+			);
+			expect(result.outputs).toEqual([[{ json: {}, pairedItem: [{ item: 0, input: 0 }] }], null]);
+		});
+
 		it('leaves the empty output alone when the setting is off', async () => {
 			const graph = graphReturningNothing();
 			const result = await testStepExecutor(graph).execute(

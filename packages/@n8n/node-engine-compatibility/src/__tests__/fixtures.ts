@@ -168,6 +168,42 @@ class TwoOutputs implements INodeType {
 	}
 }
 
+class SecondOutputOnly implements INodeType {
+	description = {
+		displayName: 'Second Output Only',
+		name: 'secondOutputOnly',
+		group: ['transform'],
+		version: 1,
+		description: 'Emits its input items on the second of two output slots',
+		defaults: { name: 'Second Output Only' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([[], this.getInputData()]);
+	}
+}
+
+class TwoEmptyOutputs implements INodeType {
+	description = {
+		displayName: 'Two Empty Outputs',
+		name: 'twoEmptyOutputs',
+		group: ['transform'],
+		version: 1,
+		description: 'Emits no items on either of two output slots',
+		defaults: { name: 'Two Empty Outputs' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([[], []]);
+	}
+}
+
 const pushCloseFunction = (context: IExecuteFunctions, close: CloseFunction) => {
 	(context as unknown as ExecuteContext).closeFunctions.push(close);
 };
@@ -503,6 +539,8 @@ const registry = new Map<string, INodeType>([
 	['test.noExecute', new NoExecute()],
 	['test.newStyleEcho', new NewStyleEcho() as unknown as INodeType],
 	['test.twoOutputs', new TwoOutputs()],
+	['test.secondOutputOnly', new SecondOutputOnly()],
+	['test.twoEmptyOutputs', new TwoEmptyOutputs()],
 	['test.returnsNothing', new ReturnsNothing()],
 	['test.succeedsWithFailingCleanup', new SucceedsWithFailingCleanup()],
 	['test.failsWithFailingCleanup', new FailsWithFailingCleanup()],
