@@ -2,7 +2,8 @@ import { BaseRepository, BinaryDataFile, TransactionRunner, type OperationContex
 import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
 
-import { KnowledgeFile } from '../entities';
+import { KnowledgeCollection, KnowledgeFile } from '../entities';
+import type { KnowledgeFileStorageReference } from '../files/knowledge-file-store';
 
 /** Stays far below the bind parameter limits of SQLite and PostgreSQL. */
 const DELETE_BATCH_SIZE = 500;
@@ -80,6 +81,24 @@ export class KnowledgeCollectionFileRepository {
 		await this.table
 			.managerFor(ctx)
 			.delete(KnowledgeFile, { id: fileId, knowledgeCollectionId: collectionId });
+	}
+
+	/**
+	 * Returns one entry for each file in the collections that the project owns.
+	 * Each entry tells where the file content is (`db`, `fs`, `s3` or `az`) and its key there.
+	 */
+	async findStorageReferencesByProjectId(
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<KnowledgeFileStorageReference[]> {
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(KnowledgeFile, 'file')
+			.innerJoin(KnowledgeCollection, 'collection', 'collection.id = file.knowledgeCollectionId')
+			.select('file.storedAt', 'storedAt')
+			.addSelect('file.storageKey', 'storageKey')
+			.where('collection.projectId = :projectId', { projectId })
+			.getRawMany<KnowledgeFileStorageReference>();
 	}
 
 	/** Deletes the file content that the database stores, in the `binary_data` table. */
