@@ -696,6 +696,18 @@ describe('createOpenAiConfigModel', () => {
 		});
 	});
 
+	it('lets the provider options of a call replace config fields', async () => {
+		responders.push(json(completion({ content: 'Hello' })));
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), n: 1, user: 'user-1' },
+			allowAll,
+		);
+
+		await generateText({ model, prompt: 'Hi', providerOptions: { custom: { user: 'user-2' } } });
+
+		expect(requests[0].body).toMatchObject({ n: 1, user: 'user-2' });
+	});
+
 	it('sends user and verbosity to the Responses endpoint next to the response format', async () => {
 		responders.push(json(responsesReplyWithText('{"answer":"Hello"}')));
 		const model = await createOpenAiConfigModel(
