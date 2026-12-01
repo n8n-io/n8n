@@ -6,8 +6,8 @@ export const NoUnsealedExecutionEntityWriteRule = createUnsealedEntityWriteRule(
 	repositoryName: 'ExecutionRepository',
 	// A sibling like `executionDataRepository` stays out because the match is anchored.
 	repositoryReceiver: /^executionRepo(?:sitory)?$/i,
-	repositoryFile:
-		/[\\/](?:executions[\\/]execution-persistence|repositories[\\/]execution\.repository)\.ts$/,
+	// The sealed writer is ExecutionPersistence, not the repository.
+	repositoryFile: /[\\/]executions[\\/]execution-persistence\.ts$/,
 	description: 'Create execution rows through the admission-sealed persistence methods.',
 	message:
 		'Create ExecutionEntity rows through ExecutionPersistence.createForAdmittedRun or createRecordWithoutRun.',

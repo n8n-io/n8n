@@ -50,8 +50,9 @@ a refused run must not reach the `workflow.preExecute` hook, which runs before t
 
 ## Consequences
 
-- A new start path does not compile until it gets a token from the point and passes it to the row
-  write. A forged or mismatched token fails at run time.
+- The sealed row write takes the token as a required argument, so a start path that skips the
+  point does not compile. A forged token, a token for another workflow, or a workflow snapshot that
+  names another workflow fails at run time.
 - A lint rule reports a direct insert into the execution table outside the sealed writer.
 - The token-free methods are open by name only. A start path that calls one of them by mistake
   escapes the seal. Code review must catch it.

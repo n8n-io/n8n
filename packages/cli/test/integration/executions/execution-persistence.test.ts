@@ -112,8 +112,23 @@ describe('ExecutionPersistence', () => {
 
 			await expect(
 				executionPersistence.createForAdmittedRun(payloadFor(workflow), {
-					policyCleared: await tokenFor(workflow.id),
+					// The type rejects these tokens. The cast reaches the check at run time.
+					policyCleared: (await tokenFor(workflow.id)) as PolicyCleared<'executionAdmission'>,
 				}),
+			).rejects.toThrow(UnexpectedError);
+
+			expect(await executionRepository.findBy({ workflowId: workflow.id })).toEqual([]);
+		});
+
+		it('rejects a snapshot of another workflow than the row', async () => {
+			const workflow = await createWorkflow();
+			const other = await createWorkflow();
+
+			await expect(
+				executionPersistence.createForAdmittedRun(
+					{ ...payloadFor(workflow), workflowData: other },
+					{ policyCleared: await admissionFor(workflow.id) },
+				),
 			).rejects.toThrow(UnexpectedError);
 
 			expect(await executionRepository.findBy({ workflowId: workflow.id })).toEqual([]);

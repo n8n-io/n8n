@@ -25,16 +25,17 @@ ruleTester.run('no-unsealed-execution-entity-write', NoUnsealedExecutionEntityWr
 			filename: '/packages/cli/src/executions/execution-persistence.ts',
 		},
 		{
-			code: 'executionRepository.save(execution);',
-			filename: '/packages/@n8n/db/src/repositories/execution.repository.ts',
-		},
-		{
 			code: "manager.query('INSERT INTO execution_entity (id) VALUES (?)');",
 			filename: '/packages/@n8n/db/src/migrations/common/1700000000000-Foo.ts',
 		},
 	],
 	invalid: [
 		{ code: 'executionRepository.save(execution);', errors },
+		{
+			code: 'this.insert(ExecutionEntity, execution);',
+			filename: '/packages/@n8n/db/src/repositories/execution.repository.ts',
+			errors,
+		},
 		{ code: 'this.executionRepository.insert(execution);', errors },
 		{ code: 'Container.get(ExecutionRepository).save(execution);', errors },
 		{ code: 'manager.getRepository(ExecutionEntity).insert(execution);', errors },

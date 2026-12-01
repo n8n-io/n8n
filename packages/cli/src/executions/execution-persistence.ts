@@ -13,7 +13,7 @@ import {
 	toWorkflowSnapshot,
 } from '@n8n/backend-services';
 import { DatabaseConfig, ExecutionsConfig } from '@n8n/config';
-import { assertClearedFor } from '@n8n/decorators';
+import { assertClearedFor, type PolicyCleared } from '@n8n/decorators';
 import { Time } from '@n8n/constants';
 import type {
 	CreateExecutionPayload,
@@ -65,6 +65,11 @@ export type CreateExecutionOptions = {
 	projectId?: string;
 	/** For rows that copy a run from elsewhere: that run is not a run of this instance. */
 	skipLedger?: true;
+};
+
+/** A context that carries the admission token of the run. */
+export type AdmittedRunContext = OperationContext & {
+	policyCleared: PolicyCleared<'executionAdmission'>;
 };
 
 type InFlightExecutionOutcome = Pick<IExecutionResponse, 'status' | 'finished' | 'stoppedAt'>;
@@ -130,16 +135,20 @@ export class ExecutionPersistence {
 	 * Creates the execution row of a run that starts.
 	 * `ctx.policyCleared` must hold the `executionAdmission` token for this workflow.
 	 *
-	 * @throws UnexpectedError when the token is missing or is for another workflow.
+	 * @throws UnexpectedError when the token is missing or is for another workflow than the row.
 	 */
 	async createForAdmittedRun(
 		payload: CreateExecutionPayload,
-		ctx: OperationContext,
+		ctx: AdmittedRunContext,
 		options: CreateExecutionOptions = {},
 	): Promise<string> {
+		// The token covers the row's workflow, so the snapshot must not name another one.
+		if (payload.workflowData.id !== payload.workflowId) {
+			throw new UnexpectedError('The workflow snapshot does not match the workflow of the run');
+		}
 		assertClearedFor(ctx.policyCleared, 'executionAdmission', {
 			type: 'workflow',
-			id: payload.workflowData.id,
+			id: payload.workflowId,
 		});
 		return await this.insertExecution(payload, ctx, options);
 	}
