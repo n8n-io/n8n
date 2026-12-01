@@ -23,7 +23,14 @@ export {
 
 // K3s + Helm chart stack - for Kubernetes deployment validation
 export { createHelmStack } from './helm-stack';
-export type { HelmStack, HelmStackConfig } from './helm-stack';
+export type {
+	HelmMainPodEndpoint,
+	HelmProfileName,
+	HelmS3Config,
+	HelmStack,
+	HelmStackConfig,
+	HelmStackInfo,
+} from './helm-stack';
 
 // Service-only stack (no n8n containers) - for integration tests
 export {

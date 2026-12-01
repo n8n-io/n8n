@@ -75,7 +75,7 @@ import InstanceAiBrowserPreview from './components/InstanceAiBrowserPreview.vue'
 import InstanceAiCloudBrowserUserActionPanel from './components/InstanceAiCloudBrowserUserActionPanel.vue';
 import InstanceAiWorkflowDraftPreview from './components/InstanceAiWorkflowDraftPreview.vue';
 import InstanceAiCanvasRunOverlay from './components/InstanceAiCanvasRunOverlay.vue';
-import { isPendingItemFloating } from './confirmationKinds';
+import { isPendingItemFloating, isSetupConfirmation } from './confirmationKinds';
 import {
 	draftWorkflowPreviewTelemetryRunsOf,
 	useDraftCanvasRenderTelemetry,
@@ -291,12 +291,14 @@ const draftPreview = useDraftWorkflowPreview({
 	// A builder can still work in the background after the orchestrator run ended.
 	isRunning: () => thread.isStreaming || collectActiveBuilderAgents(thread.messages).length > 0,
 	isAwaitingUser,
-	// The card in the chat input slot comes first, as the pill focuses it. A card that waits for
-	// user input asks for an answer. Any other card asks for an approval.
-	isAwaitingApproval: () => {
+	// The card in the chat input slot comes first, as the pill focuses it. A setup card asks for
+	// the setup, a card that waits for user input asks for an answer, and any other card asks
+	// for an approval.
+	awaitedInput: () => {
 		const pending = thread.pendingConfirmations;
-		const shown = pending.find(isPendingItemFloating) ?? pending[0];
-		return !ANSWER_INPUT_TYPES.has(shown?.toolCall.confirmation.inputType ?? 'approval');
+		const shown = (pending.find(isPendingItemFloating) ?? pending[0])?.toolCall.confirmation;
+		if (shown && isSetupConfirmation(shown)) return 'setup';
+		return ANSWER_INPUT_TYPES.has(shown?.inputType ?? 'approval') ? 'answer' : 'approval';
 	},
 });
 // EOF Experiment cleanup

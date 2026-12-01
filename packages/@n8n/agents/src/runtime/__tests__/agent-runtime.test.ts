@@ -518,6 +518,59 @@ describe('AgentRuntime — reasoning from another OpenAI org', () => {
 		},
 	);
 
+	it('strips rejected reasoning without changing a stored pending tool call', async () => {
+		const memory = new InMemoryMemory();
+		await memory.saveThread({ id: persistence.threadId, resourceId: persistence.resourceId });
+		await memory.saveMessages({
+			...persistence,
+			messages: [
+				{
+					id: 'waiting',
+					role: 'assistant',
+					createdAt: new Date('2026-01-01'),
+					content: [
+						{
+							type: 'reasoning',
+							text: '',
+							providerOptions: {
+								openai: { itemId: 'rs_pending', reasoningEncryptedContent: 'enc_pending' },
+							},
+						},
+						{
+							type: 'tool-call',
+							toolCallId: 'pending',
+							toolName: 'check_ledger',
+							input: {},
+							state: 'pending',
+						},
+					],
+				},
+			],
+		});
+
+		const save = vi.spyOn(memory, 'saveMessages');
+		reject();
+		answer('enc_retry');
+		expect(await run(memory, 'generate', 'Continue')).toBeUndefined();
+
+		const stored = (
+			await memory.getMessages(persistence.threadId, { resourceId: persistence.resourceId })
+		).find(({ id }) => id === 'waiting');
+		expect(stored).toEqual(
+			expect.objectContaining({
+				content: expect.arrayContaining([
+					expect.objectContaining({ toolCallId: 'pending', state: 'pending' }),
+				]),
+			}),
+		);
+		expect(JSON.stringify(stored)).not.toContain('enc_pending');
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({
+				messages: expect.arrayContaining([expect.objectContaining({ id: 'waiting' })]),
+			}),
+		);
+	});
+
 	it.each(['generate', 'stream'] as const)(
 		'%s reports the error when the retry fails too',
 		async (mode) => {
@@ -8044,6 +8097,67 @@ describe('AgentRuntime.resume() — checkpoint lifecycle', () => {
 		);
 		expect(third.pendingSuspend).toBeUndefined();
 		expect(third.finishReason).toBe('stop');
+	});
+
+	it('continues a resumed tool with its result and the conversation that happened while it waited', async () => {
+		const memory = new InMemoryMemory();
+		const persistence = { threadId: 'thread-1', resourceId: 'user-1' };
+		const handler = vi.fn(async (_input: unknown, ctx: InterruptibleToolContext) =>
+			typeof ctx.resumeData === 'object' &&
+			ctx.resumeData !== null &&
+			'approved' in ctx.resumeData &&
+			ctx.resumeData.approved === true
+				? { count: 82 }
+				: await ctx.suspend({ reason: 'needs approval' }),
+		);
+		const followUp = vi.fn(async () => ({ saved: true }));
+		const config = {
+			name: 'test',
+			model: 'openai/gpt-4o-mini',
+			instructions: 'You are a test assistant.',
+			memory,
+			tools: [makeSuspendingTool('suspend_tool', handler), makeMockTool('save_count', followUp)],
+		};
+		const runtime = new AgentRuntime({ ...config, checkpointStorage: 'memory' });
+		generateText.mockResolvedValueOnce(
+			makeGenerateWithToolCalls([{ toolCallId: 'tc-1', toolName: 'suspend_tool', args: {} }]),
+		);
+		const first = await runtime.generate('Check the ledger', { persistence });
+		const { runId, toolCallId } = first.pendingSuspend![0];
+		const reSuspended = await runtime.resume(
+			'generate',
+			{ approved: false },
+			{
+				runId,
+				toolCallId,
+				continuationInstruction: 'Continue the original request.',
+			},
+		);
+		expect(reSuspended.pendingSuspend).toHaveLength(1);
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess('I will save the total.'));
+		await new AgentRuntime(config).generate('Save the count once it is ready.', { persistence });
+
+		streamText
+			.mockReturnValueOnce(
+				makeStreamWithToolCalls([{ toolCallId: 'tc-2', toolName: 'save_count', args: {} }]),
+			)
+			.mockReturnValueOnce(makeStreamSuccess('I saved the count of 82 rows.'));
+		const resumed = await runtime.resume('stream', { approved: true }, { runId, toolCallId });
+		const chunks = await collectChunks(resumed.stream);
+
+		expect(handler).toHaveBeenCalledTimes(3);
+		expect(followUp).toHaveBeenCalledOnce();
+		expect(streamText).toHaveBeenCalledTimes(2);
+		const modelInput = JSON.stringify(streamText.mock.calls[0][0].messages);
+		expect(modelInput).toContain('Check the ledger');
+		expect(modelInput).toContain('"count":82');
+		expect(modelInput).toContain('Save the count once it is ready.');
+		expect(modelInput).toContain('I will save the total.');
+		expect(modelInput).toContain('Continue the original request.');
+		expect(chunks).toContainEqual(
+			expect.objectContaining({ type: 'text-delta', delta: 'I saved the count of 82 rows.' }),
+		);
 	});
 
 	it('deletes the checkpoint after a resumed stream run completes', async () => {
