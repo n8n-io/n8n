@@ -56,6 +56,12 @@ vi.mock('@/features/resolvers/composables/useNodePrivateCredential', () => ({
 
 import { useNodePrivateCredential } from '@/features/resolvers/composables/useNodePrivateCredential';
 
+vi.mock('@/features/workflows/canvas/composables/useNodeUsesGatewayCredits', () => ({
+	useNodeUsesGatewayCredits: vi.fn(),
+}));
+
+import { useNodeUsesGatewayCredits } from '@/features/workflows/canvas/composables/useNodeUsesGatewayCredits';
+
 const stubs = {
 	NodeIcon: {
 		template:
@@ -94,6 +100,7 @@ beforeEach(() => {
 		hasPrivateCredential: computed(() => false),
 		tooltipText: computed(() => ''),
 	});
+	vi.mocked(useNodeUsesGatewayCredits).mockReturnValue(computed(() => false));
 });
 
 describe('CanvasNodeDefault', () => {
@@ -141,6 +148,26 @@ describe('CanvasNodeDefault', () => {
 				'data-badge-tooltip',
 				'This node uses private credentials that are resolved at runtime.',
 			);
+		});
+	});
+
+	describe('Gateway credits', () => {
+		it('labels a node that runs on Gateway credits', () => {
+			vi.mocked(useNodeUsesGatewayCredits).mockReturnValue(computed(() => true));
+
+			const { getByTestId } = renderComponent({
+				global: { stubs, provide: { ...createCanvasNodeProvide() } },
+			});
+
+			expect(getByTestId('canvas-node-gateway-credits')).toHaveTextContent('Gateway credits');
+		});
+
+		it('shows no label on other nodes', () => {
+			const { queryByTestId } = renderComponent({
+				global: { stubs, provide: { ...createCanvasNodeProvide() } },
+			});
+
+			expect(queryByTestId('canvas-node-gateway-credits')).not.toBeInTheDocument();
 		});
 	});
 
