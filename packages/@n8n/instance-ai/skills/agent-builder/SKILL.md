@@ -174,6 +174,11 @@ source: a channel absent from its result is unsupported for Agents.
   `setupSteps` does not describe.
 - A channel without `setupSteps` has a card that explains itself. Tell the
   user to follow the card, and do not invent steps.
+- A channel with `webhookUrlWarning` gets no messages on this instance, because
+  the platform cannot reach its webhook URL. Before you show its card, tell the
+  user this in plain words, with the fix from the warning. Then let the user
+  choose to set it up now or later. Do not hide the warning to finish the
+  setup.
 
 When the user asks for a channel that is not supported (for example Instagram
 or Facebook Messenger):
@@ -730,6 +735,9 @@ include the credential in the trailing `agent_builder_finish_setup` call.
    must publish first and stop. Do not retry.
 4. After a successful publish, confirm that the Agent is live. Do not send the
    user to the editor Publish button.
+5. If the result has `webhookUrlWarnings`, the Agent is published, but those
+   channels get no messages. Say this in the same reply, with the fix from the
+   warning. Do not tell the user to message the Agent in those channels.
 
 ## Agent UI labels
 

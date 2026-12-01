@@ -462,6 +462,12 @@ export abstract class AgentChatIntegration {
 	readonly singleConnectionPerAgent: boolean = false;
 
 	/**
+	 * True when the platform sends its events to this instance's webhook URL,
+	 * so the channel gets no messages unless that URL is public HTTPS.
+	 */
+	readonly needsPublicWebhookUrl: boolean = false;
+
+	/**
 	 * True when this integration needs a platform Chat SDK instance (adapter +
 	 * credential) to execute actions and context queries. Internal channels
 	 * (e.g. the in-app n8n chat) set this to false — the executors then skip

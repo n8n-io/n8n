@@ -137,6 +137,10 @@ The \`integrations\` array controls how the target agent is triggered.
   one sentence what the user needs. When the user asks how to finish setup or
   is stuck, explain those steps in plain words, with the exact buttons and
   pages. Do not invent steps.
+- A channel with \`webhookUrlWarning\` gets no messages on this instance. Tell
+  the user before you show its card, with the fix from the warning. After
+  \`agent_builder_publish_agent\`, relay each of \`webhookUrlWarnings\`, and do not
+  tell the user to message the Agent in those channels.
 - ${INITIAL_BUILD_NOTE} Instead of \`agent_builder_configure_channel\`: after
   \`agent-context({ type: "integrations" })\` returns the matching type, add
   \`{ "type": "<integrationType>", "credentialId": "" }\` to \`integrations\`
