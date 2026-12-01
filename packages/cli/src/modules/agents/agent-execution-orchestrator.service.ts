@@ -358,7 +358,7 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
  * live in `AgentWorkflowExecutionService`.
  */
 interface ResumeCheckpoint {
-	backgroundApproval: boolean;
+	continuationInstruction?: string;
 	memoryScope: NonNullable<SerializableAgentState['persistence']>;
 	sandboxPrincipalHash: AgentSandboxPrincipalHash | undefined;
 	scope: ResumeScope;
@@ -520,9 +520,9 @@ export class AgentExecutionOrchestratorService {
 	}
 
 	private async loadResumeCheckpoint(config: ResumeChatConfig): Promise<ResumeCheckpoint> {
-		const { memoryScope, backgroundApproval } = await this.loadResumeMemory(config);
+		const { memoryScope, continuationInstruction } = await this.loadResumeMemory(config);
 		const { scope, sandboxPrincipalHash } = await this.resolveResumeScope(config, memoryScope);
-		return { memoryScope, sandboxPrincipalHash, scope, backgroundApproval };
+		return { memoryScope, sandboxPrincipalHash, scope, continuationInstruction };
 	}
 
 	private async loadResumeMemory({ agentId, runId, expectedMemory, toolCallId }: ResumeChatConfig) {
@@ -550,10 +550,19 @@ export class AgentExecutionOrchestratorService {
 		) {
 			throw new UserError(`Checkpoint ${runId} does not belong to this chat`);
 		}
+		const { checkpoint } = checkpointStatus;
+		if (getBackgroundApproval(checkpoint)?.call.toolCallId === toolCallId) {
+			return {
+				memoryScope,
+				continuationInstruction:
+					'The tool call that was waiting for external approval has returned. Use its result and the intervening conversation to continue the original request and tell the user what happened. Do not repeat this call.',
+			};
+		}
+		const continuation = checkpoint.messageList?.toolContinuation;
 		return {
 			memoryScope,
-			backgroundApproval:
-				getBackgroundApproval(checkpointStatus.checkpoint)?.call.toolCallId === toolCallId,
+			continuationInstruction:
+				continuation?.toolCallId === toolCallId ? continuation.instruction : undefined,
 		};
 	}
 
@@ -1758,13 +1767,12 @@ export class AgentExecutionOrchestratorService {
 			context: { projectId: config.projectId, agentId: config.agentId, threadId },
 			chatSurface: config.chatSurface,
 			automaticPreviewContinuation: config.automaticPreviewContinuation,
-			acceptsSteering: checkpoint.backgroundApproval ? false : undefined,
 			onAdmitted: async () => await config.simulationSession?.markTestChat(),
 			onExecutionStarted: config.onExecutionStarted,
 			onExecutionRecorded: config.onExecutionRecorded,
-			onSettled: async (suspended) => {
+			onSettled: async () => {
 				// A wake after a test turn would run unsimulated.
-				if (!suspended && !config.simulationSession) {
+				if (!config.simulationSession) {
 					await this.requestPendingBackgroundWake(threadId);
 				}
 			},
@@ -1802,17 +1810,6 @@ export class AgentExecutionOrchestratorService {
 		const taskThread = isTaskRunMemoryResourceId(memoryScope.resourceId)
 			? await this.agentExecutionService.findThreadById(memoryScope.threadId)
 			: undefined;
-		const backgroundContinuation = checkpoint.backgroundApproval
-			? {
-					continuationInstruction:
-						'The tool call that was waiting for external approval has returned. Use its result and the intervening conversation to continue the original request and tell the user what happened. Do not repeat this call.',
-					pendingBackgroundToolCallIds:
-						await this.agentExecutionService.findBackgroundApprovalToolCalls(
-							config.agentId,
-							memoryScope.threadId,
-						),
-				}
-			: {};
 		return {
 			type: 'resume',
 			resumeData: config.resumeData,
@@ -1826,7 +1823,9 @@ export class AgentExecutionOrchestratorService {
 							executionSource,
 							tracing,
 						),
-						...backgroundContinuation,
+						...(checkpoint.continuationInstruction && {
+							continuationInstruction: checkpoint.continuationInstruction,
+						}),
 					},
 					budgetInput,
 				),

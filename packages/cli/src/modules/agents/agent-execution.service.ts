@@ -390,8 +390,9 @@ export class AgentExecutionService {
 				throw new AgentTurnAlreadyRunningError();
 			}
 			const predecessorId = checkpointExecutionId(checkpoint.checkpoint);
+			const backgroundApproval = getBackgroundApproval(checkpoint.checkpoint);
 			if (
-				getBackgroundApproval(checkpoint.checkpoint) &&
+				backgroundApproval &&
 				(running.length ||
 					active ||
 					(await this.checkpointStorage.findSuspendedForThread(agentId, threadId, ctx, {
@@ -411,7 +412,10 @@ export class AgentExecutionService {
 				checkpoint.checkpoint.persistence?.hostMetadata?.[EXECUTION_METADATA_KEY];
 			return {
 				queueItem: active,
-				predecessorId: typeof inputExecutionId === 'string' ? inputExecutionId : undefined,
+				predecessorId:
+					!backgroundApproval && typeof inputExecutionId === 'string'
+						? inputExecutionId
+						: undefined,
 			};
 		}
 		if (

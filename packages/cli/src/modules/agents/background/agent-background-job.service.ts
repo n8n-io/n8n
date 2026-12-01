@@ -973,6 +973,22 @@ export class AgentBackgroundJobService {
 				return 'not-found';
 			const original = readReviewRequester(status.checkpoint.persistence);
 			if (original?.id !== requester.id || original.source !== requester.source) return 'not-found';
+
+			const result = await this.cancelJob(job);
+			if (
+				result === 'cancelled' &&
+				(await this.checkpointStorage.cancelSuspended(
+					job.parentRunId,
+					status.checkpoint,
+					job.parentAgentId,
+					{
+						allowConcurrentTurn: true,
+					},
+				))
+			) {
+				await this.jobRepository.consumeApprovalJob(job.childExecutionId);
+			}
+			return result;
 		}
 		return await this.cancelJob(job);
 	}
@@ -1188,7 +1204,7 @@ export class AgentBackgroundJobService {
 			...(await this.jobRepository.findRunningJobs('approval')),
 		];
 		await this.settleFinishedWorkflowJobs(jobs, signal);
-		await this.reconcileSettledApprovals(signal);
+		await this.reconcileSettledApprovals({ signal });
 		for (const job of jobs) {
 			if (signal?.aborted) return;
 			if (!job.pauseRequestId) continue;
@@ -1234,8 +1250,14 @@ export class AgentBackgroundJobService {
 		}
 	}
 
-	private async reconcileSettledApprovals(signal?: AbortSignal): Promise<void> {
-		for (const job of await this.jobRepository.findUnconsumedSettledApprovals()) {
+	async reconcileSettledApprovals({
+		signal,
+		threadId,
+	}: { signal?: AbortSignal; threadId?: string } = {}): Promise<void> {
+		const jobs = await this.jobRepository.findUnconsumedSettledApprovals(
+			threadId ? { threadId } : undefined,
+		);
+		for (const job of jobs) {
 			if (signal?.aborted) return;
 			if (!job.childExecutionId || !job.parentRunId) continue;
 			try {

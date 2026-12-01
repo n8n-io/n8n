@@ -8050,7 +8050,12 @@ describe('AgentRuntime.resume() — checkpoint lifecycle', () => {
 		const memory = new InMemoryMemory();
 		const persistence = { threadId: 'thread-1', resourceId: 'user-1' };
 		const handler = vi.fn(async (_input: unknown, ctx: InterruptibleToolContext) =>
-			ctx.resumeData ? { count: 82 } : await ctx.suspend({ reason: 'needs approval' }),
+			typeof ctx.resumeData === 'object' &&
+			ctx.resumeData !== null &&
+			'approved' in ctx.resumeData &&
+			ctx.resumeData.approved === true
+				? { count: 82 }
+				: await ctx.suspend({ reason: 'needs approval' }),
 		);
 		const followUp = vi.fn(async () => ({ saved: true }));
 		const config = {
@@ -8066,6 +8071,16 @@ describe('AgentRuntime.resume() — checkpoint lifecycle', () => {
 		);
 		const first = await runtime.generate('Check the ledger', { persistence });
 		const { runId, toolCallId } = first.pendingSuspend![0];
+		const reSuspended = await runtime.resume(
+			'generate',
+			{ approved: false },
+			{
+				runId,
+				toolCallId,
+				continuationInstruction: 'Continue the original request.',
+			},
+		);
+		expect(reSuspended.pendingSuspend).toHaveLength(1);
 
 		generateText.mockResolvedValueOnce(makeGenerateSuccess('I will save the total.'));
 		await new AgentRuntime(config).generate('Save the count once it is ready.', { persistence });
@@ -8075,14 +8090,10 @@ describe('AgentRuntime.resume() — checkpoint lifecycle', () => {
 				makeStreamWithToolCalls([{ toolCallId: 'tc-2', toolName: 'save_count', args: {} }]),
 			)
 			.mockReturnValueOnce(makeStreamSuccess('I saved the count of 82 rows.'));
-		const resumed = await runtime.resume(
-			'stream',
-			{ approved: true },
-			{ runId, toolCallId, continuationInstruction: 'Continue the original request.' },
-		);
+		const resumed = await runtime.resume('stream', { approved: true }, { runId, toolCallId });
 		const chunks = await collectChunks(resumed.stream);
 
-		expect(handler).toHaveBeenCalledTimes(2);
+		expect(handler).toHaveBeenCalledTimes(3);
 		expect(followUp).toHaveBeenCalledOnce();
 		expect(streamText).toHaveBeenCalledTimes(2);
 		const modelInput = JSON.stringify(streamText.mock.calls[0][0].messages);

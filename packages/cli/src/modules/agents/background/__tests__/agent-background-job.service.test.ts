@@ -699,6 +699,7 @@ describe('background task notifications', () => {
 			const { service, jobRepository, checkpointStorage } = setup();
 			const job = makeWorkflowJob({ kind: 'approval', parentRunId: 'run-1' });
 			jobRepository.findByParentThread.mockResolvedValue([job]);
+			checkpointStorage.cancelSuspended.mockResolvedValue(true);
 			const requester = { source: 'slack', id: 'requester' };
 			const pending = {
 				toolCallId: 'call',
@@ -756,6 +757,18 @@ describe('background task notifications', () => {
 			);
 			expect(executions.stop).toHaveBeenCalledTimes(expected === 'cancelled' ? 1 : 0);
 			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+			if (expected === 'cancelled') {
+				expect(checkpointStorage.cancelSuspended).toHaveBeenCalledWith(
+					'run-1',
+					expect.objectContaining({ status: 'suspended' }),
+					job.parentAgentId,
+					{ allowConcurrentTurn: true },
+				);
+				expect(jobRepository.consumeApprovalJob).toHaveBeenCalledWith('exec-1');
+			} else {
+				expect(checkpointStorage.cancelSuspended).not.toHaveBeenCalled();
+				expect(jobRepository.consumeApprovalJob).not.toHaveBeenCalled();
+			}
 		},
 	);
 

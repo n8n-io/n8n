@@ -129,7 +129,7 @@ export class AgentMessageList {
 
 	private lastCreatedAt: number = 0;
 
-	private resumedToolCallHost?: AgentDbMessage;
+	private toolContinuation?: SerializedMessageList['toolContinuation'];
 
 	/**
 	 * Observation-cursor keyset boundary. When set, messages at or before it are
@@ -202,7 +202,7 @@ export class AgentMessageList {
 				m.createdAt instanceof Date ? m.createdAt.getTime() : new Date(m.createdAt).getTime();
 			if (Number.isFinite(t) && t > max) max = t;
 		}
-		this.lastCreatedAt = max;
+		this.lastCreatedAt = Math.max(this.lastCreatedAt, max);
 	}
 
 	/** Rendered observation-log memory for this run. Set by buildMessageList / resume. */
@@ -244,19 +244,30 @@ export class AgentMessageList {
 		this.sortAllByCreatedAt();
 	}
 
-	/** Refresh history without replacing the input and results of the active turn. */
+	/** Replace stored history while keeping this turn's input and results. */
 	refreshHistory(messages: AgentDbMessage[]): void {
 		const activeIds = new Set(this.turnDelta().map(({ id }) => id));
-		const history = messages.filter(({ id }) => !activeIds.has(id));
-		const refreshedIds = new Set(history.map(({ id }) => id));
 		this.all = this.all.filter(
-			(message) => !(refreshedIds.has(message.id) && this.historySet.delete(message)),
+			(message) => !this.historySet.has(message) || activeIds.has(message.id),
 		);
-		this.addHistory(history);
+		this.historySet.clear();
+		this.addHistory(messages.filter(({ id }) => !activeIds.has(id)));
 	}
 
-	keepResumedToolVisible(toolCallId: string): void {
-		this.resumedToolCallHost = this.findToolCallHost(toolCallId);
+	setToolContinuation(toolCallId: string, instruction: string): void {
+		this.toolContinuation = { toolCallId, instruction };
+	}
+
+	hasToolContinuation(toolCallId: string): boolean {
+		return this.toolContinuation?.toolCallId === toolCallId;
+	}
+
+	completeToolContinuation(toolCallId: string): void {
+		if (this.toolContinuation?.toolCallId === toolCallId) this.toolContinuation.ready = true;
+	}
+
+	clearToolContinuation(): void {
+		this.toolContinuation = undefined;
 	}
 
 	addInput(messages: AgentMessage[] | AgentDbMessage[]): void {
@@ -396,6 +407,12 @@ export class AgentMessageList {
 		const logInMessage =
 			this.observationLogPlacement === 'message' && this.observationLogMemory?.trim();
 		if (logInMessage) prependNotes(messages, logInMessage);
+		if (this.toolContinuation?.ready) {
+			messages.push({
+				role: 'user',
+				content: `<system-reminder>${this.toolContinuation.instruction}</system-reminder>`,
+			});
+		}
 		return {
 			system: buildSystemMessages(
 				baseInstructions,
@@ -437,8 +454,11 @@ export class AgentMessageList {
 	llmVisibleMessages(): AgentDbMessage[] {
 		const boundary = this.observationMaskBoundary;
 		if (!boundary) return this.all;
+		const resumedToolCallHost = this.toolContinuation?.ready
+			? this.findToolCallHost(this.toolContinuation.toolCallId)
+			: undefined;
 		return this.all.filter((m) => {
-			if (m === this.resumedToolCallHost) return true;
+			if (m === resumedToolCallHost) return true;
 			if (this.inputSet.has(m) && 'role' in m && m.role === 'user') return true;
 			// createdAt can be an ISO string after a checkpoint JSON round-trip. An
 			// unparseable date cannot be compared — keep the message visible rather
@@ -504,6 +524,7 @@ export class AgentMessageList {
 			historyIds: toIds(this.historySet),
 			inputIds: toIds(this.inputSet),
 			responseIds: toIds(this.responseSet),
+			...(this.toolContinuation && { toolContinuation: { ...this.toolContinuation } }),
 			...(this.earlierLoadedSkillIds.size > 0 && {
 				earlierLoadedSkillIds: [...this.earlierLoadedSkillIds],
 			}),
@@ -525,6 +546,7 @@ export class AgentMessageList {
 			if (inputIdSet.has(msg.id)) list.inputSet.add(msg);
 			if (responseIdSet.has(msg.id)) list.responseSet.add(msg);
 		}
+		list.toolContinuation = data.toolContinuation && { ...data.toolContinuation };
 		list.addEarlierLoadedSkills(data.earlierLoadedSkillIds ?? []);
 		list.sortAllByCreatedAt();
 		return list;

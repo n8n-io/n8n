@@ -248,6 +248,7 @@ export class N8NCheckpointStorage {
 		key: string,
 		state: SerializableAgentState,
 		agentId: string,
+		{ allowConcurrentTurn = false }: { allowConcurrentTurn?: boolean } = {},
 	): Promise<boolean> {
 		if (state.status !== 'suspended') return false;
 		const executionId = checkpointExecutionId(state);
@@ -261,7 +262,11 @@ export class N8NCheckpointStorage {
 			const threadId = state.persistence?.threadId;
 			if (!threadId || !(await this.threadRepository.lockById(threadId, ctx))) return false;
 			const running = await this.executionRepository.findRunningByThread(threadId, ctx);
-			if (running.some(({ id }) => id !== executionId)) return false;
+			if (
+				running.some(({ id }) => id !== executionId) &&
+				!(allowConcurrentTurn && getBackgroundApproval(state))
+			)
+				return false;
 			return await this.agentCheckpointRepository.cancelSuspended(
 				key,
 				agentId,

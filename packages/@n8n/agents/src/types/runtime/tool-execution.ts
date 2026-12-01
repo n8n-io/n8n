@@ -15,12 +15,12 @@ import type {
 	ToolApprovalContext,
 	ToolCallInterceptor,
 } from '../index';
-import type { AgentPersistenceOptions, ResumeOptions, ToolResultEntry } from '../sdk/agent';
+import type { AgentPersistenceOptions, ToolResultEntry } from '../sdk/agent';
 import type { AgentMessage } from '../sdk/message';
 import type { JSONValue } from '../utils/json';
 
 /** Pending tool calls from a suspended run, passed into the loop to execute before the first LLM call. */
-export interface PendingResume extends Pick<ResumeOptions, 'continuationInstruction'> {
+export interface PendingResume {
 	pendingToolCalls: Record<string, PendingToolCall>;
 	/** The tool call being resumed with new data. */
 	resumeToolCallId: string;

@@ -43,6 +43,7 @@ export function getNodeGatingModule(nodeType: string): NodeGatingModule | undefi
 }
 
 export const AGENT_APPROVAL_MODULE = 'approval';
+export const LEGACY_AGENT_APPROVAL_MODULE = 'human-review';
 
 /** @deprecated Use `AGENT_APPROVAL_MODULE`. */
 export const HUMAN_REVIEW_MODULE = AGENT_APPROVAL_MODULE;

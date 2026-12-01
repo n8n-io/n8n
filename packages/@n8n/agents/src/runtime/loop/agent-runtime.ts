@@ -1,6 +1,7 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { TelemetryOptions, ToolCallRepairFunction, ToolSet } from 'ai';
 import { createAbortError } from '../../sdk/abort';
+import { isCancellation } from '../../sdk/cancellation';
 
 import {
 	buildCheckpointOptions,
@@ -464,11 +465,15 @@ export class AgentRuntime {
 			const pendingResume: PendingResume = {
 				pendingToolCalls: state.pendingToolCalls,
 				resumeToolCallId: options.toolCallId,
-				continuationInstruction,
 				resumeData,
 			};
 
 			await this.prepareResumeMemory(list, state.persistence);
+			if (isCancellation(resumeData)) {
+				list.clearToolContinuation();
+			} else if (continuationInstruction) {
+				list.setToolContinuation(options.toolCallId, continuationInstruction);
+			}
 
 			const ctx: LoopContext = {
 				list,
@@ -1083,28 +1088,19 @@ export class AgentRuntime {
 		// Save the resumed results before the next model call, so a reader of memory during
 		// the rest of the turn sees them settled, such as the user's answers in a question card.
 		await this.memory.persistTurnDelta(ctx.list, ctx.options);
-		if (pendingResume.continuationInstruction) {
+		if (ctx.list.hasToolContinuation(pendingResume.resumeToolCallId)) {
 			const { list, options } = ctx;
 			if (options?.persistence) {
 				const history = await this.memory.loadHistoryMessages(
 					options.persistence,
 					this.telemetry.resolve(options),
 				);
+				this.assertNotAborted(ctx.abortScope);
 				list.refreshHistory(
 					settleOrphanedToolMessages(history, new Set(options.pendingBackgroundToolCallIds)),
 				);
 			}
-			list.keepResumedToolVisible(pendingResume.resumeToolCallId);
-			list.addInput([
-				{
-					type: 'custom',
-					data: {
-						type: 'n8n:runtime-context-cue',
-						cueIds: [`resumed-tool:${pendingResume.resumeToolCallId}`],
-						content: pendingResume.continuationInstruction,
-					},
-				},
-			]);
+			list.completeToolContinuation(pendingResume.resumeToolCallId);
 		}
 		// Resumed tool results form a new observation boundary before the next model call.
 		await this.memory.maybeObserveMidRun(ctx.list, ctx.options);
@@ -1139,6 +1135,7 @@ export class AgentRuntime {
 			return { suspended: false };
 		}
 		this.assertNotAborted(ctx.abortScope);
+		ctx.list.clearToolContinuation();
 		// Before the response joins the list, so the measurement matches the request.
 		await this.memory.recordModelCallUsage(ctx.list, turn.usage);
 		for (const message of ctx.list.inputDelta()) ctx.acceptedInputIds.add(message.id);

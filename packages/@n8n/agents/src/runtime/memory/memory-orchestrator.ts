@@ -634,7 +634,18 @@ export class MemoryOrchestrator {
 	): Promise<void> {
 		const changed = stripEncryptedReasoning(list.messages());
 		const turn = new Set(list.turnDelta());
-		const history = changed.filter((message) => !turn.has(message));
+		const pending = new Set(options?.pendingBackgroundToolCallIds);
+		// The model sees a temporary result for live background calls. Keep their stored rows pending.
+		const history = changed.filter(
+			(message) =>
+				!turn.has(message) &&
+				!(
+					'content' in message &&
+					message.content.some(
+						(block) => block.type === 'tool-call' && pending.has(block.toolCallId),
+					)
+				),
+		);
 		const memory = this.config.memory;
 		const persistence = options?.persistence;
 		if (!memory || !persistence || history.length === 0) return;

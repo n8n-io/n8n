@@ -5566,7 +5566,7 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 	});
 
-	it('records resumed chat executions as suspended when they suspend again', async () => {
+	it('records a repeat suspension and requests a wake for settled background approvals', async () => {
 		const { service, checkpointStorage, runtimeCacheService, executionService, wakeService } =
 			makeService();
 		const runtime = makeRuntime([
@@ -5599,7 +5599,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			'execution-1',
 			expect.objectContaining({ threadId: 'thread-1', userMessage: null, hitlStatus: 'suspended' }),
 		);
-		expect(wakeService.onParentTurnFinished).not.toHaveBeenCalled();
+		expect(wakeService.onParentTurnFinished).toHaveBeenCalledExactlyOnceWith('thread-1');
 		expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledExactlyOnceWith(runtime.agent);
 	});
 });
