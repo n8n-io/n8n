@@ -2663,7 +2663,7 @@
 	"mcpServers.share.auth.description.command": "Run this command, then sign in to n8n and click Allow",
 	"mcpServers.share.auth.description.claudeCode": "Run this command in Claude Code and select the server. Then sign in to n8n and click Allow.",
 	"mcpServers.share.auth.description.inClient": "Run this command in {client}, then sign in to n8n and click Allow",
-	"mcpServers.share.oneClick.claude": "Opens Claude with the name and the URL filled in. Works on Free, Pro, and Max plans.",
+	"mcpServers.share.oneClick.claude": "Opens Claude with the name and the URL filled in. Works on personal plans.",
 	"mcpServers.share.oneClick.ide": "Opens {client} with the server filled in",
 	"mcpServers.share.claude.steps": "In Claude, go to Customize, then Connectors. Click Add custom connector and paste this URL.",
 	"mcpServers.share.serverUrl.ide": "Paste this URL where {client} asks for a server URL",
