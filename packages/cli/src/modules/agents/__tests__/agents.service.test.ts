@@ -230,6 +230,7 @@ function makeService() {
 		folderService,
 		licenseState,
 		agentServiceAccount,
+		mock(),
 	);
 
 	return {
