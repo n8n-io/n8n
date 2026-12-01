@@ -656,15 +656,28 @@ describe('AgentMessageList — observation masking', () => {
 	}
 
 	const path = `tool-results/runs/${'a'.repeat(43)}/${'r'.repeat(43)}.result.json`;
-	const envelope = { _offloaded: true, path };
+	const historyPath = `tool-results/runs/${'h'.repeat(43)}/${'r'.repeat(43)}.result.json`;
+	const secondPath = `tool-results/runs/${'b'.repeat(43)}/${'r'.repeat(43)}.result.json`;
+	const visiblePath = `tool-results/runs/${'c'.repeat(43)}/${'r'.repeat(43)}.result.json`;
+	const envelope = {
+		_offloaded: true,
+		path,
+		originalCharCount: 250_000,
+		estimatedTokenCount: 60_000,
+	};
+	const historyEnvelope = { _offloaded: true, path: historyPath };
 	const toolCall = {
 		type: 'tool-call',
 		toolCallId: 'search-call',
 		toolName: 'search',
 		input: {},
 	} as const;
-	const offloadedContent: Array<[string, MessageContent]> = [
-		['result', { ...toolCall, state: 'resolved', output: envelope }],
+	const offloadedContent: Array<[string, MessageContent, MessageContent]> = [
+		[
+			'result',
+			{ ...toolCall, state: 'resolved', output: envelope },
+			{ ...toolCall, state: 'resolved', output: historyEnvelope },
+		],
 		[
 			'content result',
 			{
@@ -672,33 +685,179 @@ describe('AgentMessageList — observation masking', () => {
 				state: 'resolved',
 				output: { type: 'content', value: [{ type: 'text', text: JSON.stringify(envelope) }] },
 			},
+			{
+				...toolCall,
+				state: 'resolved',
+				output: {
+					type: 'content',
+					value: [{ type: 'text', text: JSON.stringify(historyEnvelope) }],
+				},
+			},
 		],
-		['error', { ...toolCall, state: 'rejected', error: JSON.stringify(envelope) }],
-		['message', { type: 'text', text: JSON.stringify(envelope) }],
+		[
+			'error',
+			{ ...toolCall, state: 'rejected', error: JSON.stringify(envelope) },
+			{ ...toolCall, state: 'rejected', error: JSON.stringify(historyEnvelope) },
+		],
+		[
+			'message',
+			{ type: 'text', text: JSON.stringify(envelope) },
+			{ type: 'text', text: JSON.stringify(historyEnvelope) },
+		],
 	];
 
 	it.each(offloadedContent)(
-		'keeps a current-run offloaded %s visible after masking',
-		(_, block) => {
+		'surfaces a masked current-run offloaded %s path without keeping the observed message',
+		(_, block, historyBlock) => {
 			const list = new AgentMessageList();
-			list.addHistory([{ id: 'history', createdAt: at(1), role: 'assistant', content: [block] }]);
+			list.addHistory([
+				{ id: 'history', createdAt: at(1), role: 'assistant', content: [historyBlock] },
+			]);
 			list.addResponse([{ id: 'live', role: 'assistant', content: [block] }]);
 			const [live] = list.responseDelta();
 			const cursor = { lastObservedAt: live.createdAt, lastObservedMessageId: live.id };
 			list.maskObservedMessages(cursor);
 
-			expect(list.llmVisibleMessages().map((message) => message.id)).toEqual(['live']);
+			expect(list.llmVisibleMessages()).toEqual([]);
 			const { messages } = list.forLlm('base');
-			expect(JSON.stringify(messages)).toContain(path);
-			expect(messages.map((message) => message.role)).toEqual(
-				block.type === 'tool-call' ? ['user', 'assistant', 'tool'] : ['user', 'assistant'],
-			);
+			const serialized = JSON.stringify(messages);
+			expect(serialized).toContain(path);
+			expect(serialized).toContain('workspace_read_tool_result');
+			expect(serialized).not.toContain(historyPath);
+			expect(messages.map((message) => message.role)).toEqual(['user']);
 
 			const restored = AgentMessageList.deserialize(list.serialize());
 			restored.maskObservedMessages(cursor);
-			expect(JSON.stringify(restored.forLlm('base').messages)).toContain(path);
+			const restoredSerialized = JSON.stringify(restored.forLlm('base').messages);
+			expect(restoredSerialized).toContain(path);
+			expect(restoredSerialized).not.toContain(historyPath);
 		},
 	);
+
+	it('masks sibling tool results and prose from the same step while surfacing only masked offloaded paths', () => {
+		const list = new AgentMessageList();
+		list.observationLogMemory = '<observations>Observed search step.</observations>';
+		list.addInput([
+			{ id: 'u1', createdAt: at(1), role: 'user', content: [{ type: 'text', text: 'Audit all' }] },
+		]);
+		list.addResponse([
+			{
+				type: 'custom',
+				id: 'custom-1',
+				createdAt: at(2),
+				data: {
+					type: 'n8n:runtime-context-cue',
+					cueIds: ['cue-1'],
+					content: 'HIDDEN_CUSTOM_DATA',
+				},
+			},
+			{
+				id: 'step-1',
+				createdAt: at(3),
+				role: 'assistant',
+				content: [
+					{ type: 'reasoning', text: 'HIDDEN_REASONING' },
+					{ type: 'text', text: 'HIDDEN_PROSE' },
+					{ ...toolCall, state: 'resolved', output: envelope },
+					{
+						type: 'tool-call',
+						toolCallId: 'sibling-ok',
+						toolName: 'read_notes',
+						input: { secret: 'HIDDEN_SIBLING_INPUT' },
+						state: 'resolved',
+						output: { content: 'HIDDEN_SIBLING_OUTPUT' },
+					},
+					{
+						type: 'tool-call',
+						toolCallId: 'sibling-err',
+						toolName: 'failing_tool',
+						input: {},
+						state: 'rejected',
+						error: 'HIDDEN_SIBLING_ERROR with "_offloaded" marker',
+					},
+					{
+						type: 'tool-call',
+						toolCallId: 'sibling-pending',
+						toolName: 'pending_tool',
+						input: {},
+						state: 'pending',
+					},
+					{
+						type: 'tool-call',
+						toolCallId: 'content-offloaded',
+						toolName: 'fetch_media',
+						input: {},
+						state: 'resolved',
+						output: {
+							type: 'content',
+							value: [
+								{ type: 'media', data: 'HIDDEN_IMAGE_DATA', mediaType: 'image/png' },
+								{
+									type: 'text',
+									text: JSON.stringify({ _offloaded: false, note: 'HIDDEN_JSON_TEXT' }),
+								},
+								{ type: 'text', text: JSON.stringify({ _offloaded: true, path: secondPath }) },
+							],
+						},
+					},
+				],
+			},
+			{
+				id: 'dup-1',
+				createdAt: at(4),
+				role: 'assistant',
+				origin: { kind: 'tool', toolName: 'search' },
+				content: [{ type: 'text', text: JSON.stringify(envelope) }],
+			},
+			{
+				id: 'step-2',
+				createdAt: at(5),
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'visible-call',
+						toolName: 'search',
+						input: {},
+						state: 'resolved',
+						output: { _offloaded: true, path: visiblePath },
+					},
+				],
+			},
+		]);
+
+		const dup = list.messages().find((m) => m.id === 'dup-1')!;
+		list.maskObservedMessages({ lastObservedAt: dup.createdAt, lastObservedMessageId: dup.id });
+
+		expect(list.llmVisibleMessages().map((m) => m.id)).toEqual(['u1', 'step-2']);
+		const { messages } = list.forLlm('base');
+		expect(messages[0].role).toBe('user');
+		const firstParts = messages[0].content as Array<{ type: string; text: string }>;
+		expect(firstParts).toHaveLength(3);
+		expect(firstParts[0].text).toBe('<observations>Observed search step.</observations>');
+		expect(firstParts[1].text).toContain(path);
+		expect(firstParts[1].text).toContain('250000 chars, ~60000 tokens');
+		expect(firstParts[1].text).toContain(secondPath);
+		expect(firstParts[1].text.split(path)).toHaveLength(2);
+		expect(firstParts[1].text).not.toContain(visiblePath);
+		expect(firstParts[2].text).toBe('Audit all');
+
+		const serialized = JSON.stringify(messages);
+		expect(serialized).toContain(visiblePath);
+		for (const hidden of [
+			'HIDDEN_CUSTOM_DATA',
+			'HIDDEN_REASONING',
+			'HIDDEN_PROSE',
+			'HIDDEN_SIBLING_INPUT',
+			'HIDDEN_SIBLING_OUTPUT',
+			'HIDDEN_SIBLING_ERROR',
+			'HIDDEN_IMAGE_DATA',
+			'HIDDEN_JSON_TEXT',
+		]) {
+			expect(serialized).not.toContain(hidden);
+		}
+		expect(JSON.stringify(list.messages())).toContain('HIDDEN_SIBLING_OUTPUT');
+	});
 
 	it.each([RUN_SCOPED_OFFLOADED_TOOL_RESULT, { _offloaded: true, path: 'not-a-result' }])(
 		'masks a result without a readable result reference: %j',

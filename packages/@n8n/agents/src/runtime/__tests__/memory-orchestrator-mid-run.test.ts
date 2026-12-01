@@ -796,6 +796,62 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 			expect(JSON.stringify(nextRun.forLlm('base'))).not.toContain(path);
 		},
 	);
+
+	it('masks sibling non-offloaded tool results from the same step while surfacing the offloaded path', async () => {
+		const filesystem = new InMemoryFilesystem();
+		const output = { content: 'Search result text. '.repeat(15_000) };
+		const guarded = await guardToolResultForModel(output, (text) => Math.ceil(text.length / 4), {
+			filesystem,
+			runId: 'run-1',
+			toolCallId: 'search-call',
+		});
+		expect(guarded).toMatchObject({ offloaded: true, truncated: false });
+		const { path } = guarded.historyOutput as { path: string };
+
+		const store = new InMemoryMemory();
+		const observe = vi.fn(async () => await Promise.resolve('* IMPORTANT Search and notes done.'));
+		const { orchestrator } = buildOrchestrator(store, {
+			observerThresholdTokens: 10,
+			observe,
+		});
+		const list = new AgentMessageList();
+		await orchestrator.loadInto(list, runOptions());
+		list.addInput([userMsg('Audit the inventory and notes.')]);
+		list.addResponse([
+			{
+				id: 'parallel-step',
+				role: 'assistant',
+				content: [
+					{ type: 'text', text: 'SIBLING_STEP_PROSE' },
+					{
+						type: 'tool-call',
+						toolCallId: 'search-call',
+						toolName: 'search',
+						input: {},
+						state: 'resolved',
+						output: guarded.historyOutput,
+					},
+					{
+						type: 'tool-call',
+						toolCallId: 'notes-call',
+						toolName: 'read_notes',
+						input: { file: 'notes.txt' },
+						state: 'resolved',
+						output: { content: 'SIBLING_NOTES_PAYLOAD' },
+					},
+				],
+			},
+		]);
+
+		await orchestrator.maybeObserveMidRun(list, runOptions());
+
+		expect(observe).toHaveBeenCalledTimes(1);
+		expect(list.llmVisibleMessages().map((m) => m.id)).not.toContain('parallel-step');
+		const context = JSON.stringify(list.forLlm('base'));
+		expect(context).toContain(path);
+		expect(context).not.toContain('SIBLING_STEP_PROSE');
+		expect(context).not.toContain('SIBLING_NOTES_PAYLOAD');
+	});
 });
 
 describe('MemoryOrchestrator.saveToMemory observer gating', () => {

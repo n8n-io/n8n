@@ -14,7 +14,10 @@ import type { JSONValue } from '../../types/utils/json';
 import { stringifyError } from '../loop/runtime-helpers';
 import { compareKeyset } from '../memory/memory-store';
 import { stripOrphanedToolMessages } from '../memory/strip-orphaned-tool-messages';
-import { hasOffloadedToolResult } from '../memory/tool-result-memory';
+import {
+	extractOffloadedToolResultReferences,
+	formatOffloadedToolResultsReminder,
+} from '../memory/tool-result-memory';
 
 export type { SerializedMessageList };
 
@@ -415,6 +418,8 @@ export class AgentMessageList {
 		if (this.observationMaskBoundary && messages[0]?.role !== 'user') {
 			messages.unshift({ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER });
 		}
+		const offloadedReminder = this.maskedOffloadedToolResultsReminder();
+		if (offloadedReminder) prependNotes(messages, offloadedReminder);
 		const logInMessage =
 			this.observationLogPlacement === 'message' && this.observationLogMemory?.trim();
 		if (logInMessage) prependNotes(messages, logInMessage);
@@ -454,26 +459,44 @@ export class AgentMessageList {
 		};
 	}
 
+	private isVisibleUnderMask(
+		m: AgentDbMessage,
+		boundary: { createdAt: Date; id: string },
+	): boolean {
+		if (this.inputSet.has(m) && 'role' in m && m.role === 'user') return true;
+		// createdAt can be an ISO string after a checkpoint JSON round-trip. An
+		// unparseable date cannot be compared — keep the message visible rather
+		// than silently dropping it from the window.
+		const createdAt = getCreatedAt(m);
+		if (!createdAt) return true;
+		return compareKeyset({ createdAt, id: m.id }, boundary) > 0;
+	}
+
+	/**
+	 * Surface readable current-run offloaded result paths whose messages were
+	 * masked, without keeping sibling content from those observed steps.
+	 */
+	private maskedOffloadedToolResultsReminder(): string | undefined {
+		const boundary = this.observationMaskBoundary;
+		if (!boundary) return undefined;
+		const maskedResponses = this.all.filter(
+			(m) => this.responseSet.has(m) && !this.isVisibleUnderMask(m, boundary),
+		);
+		return formatOffloadedToolResultsReminder(
+			extractOffloadedToolResultReferences(maskedResponses),
+		);
+	}
+
 	/**
 	 * Messages visible to the LLM: everything after the observation mask
 	 * boundary. Every user input of the current turn stays visible after a
 	 * mid-turn swap, so the model sees the notes, then the request (and any
 	 * follow-ups added during the run), then its own steps.
-	 * Current-run offloaded results stay visible while their files can be read.
 	 */
 	llmVisibleMessages(): AgentDbMessage[] {
 		const boundary = this.observationMaskBoundary;
 		if (!boundary) return this.all;
-		return this.all.filter((m) => {
-			if (this.inputSet.has(m) && 'role' in m && m.role === 'user') return true;
-			if (this.responseSet.has(m) && hasOffloadedToolResult(m)) return true;
-			// createdAt can be an ISO string after a checkpoint JSON round-trip. An
-			// unparseable date cannot be compared — keep the message visible rather
-			// than silently dropping it from the window.
-			const createdAt = getCreatedAt(m);
-			if (!createdAt) return true;
-			return compareKeyset({ createdAt, id: m.id }, boundary) > 0;
-		});
+		return this.all.filter((m) => this.isVisibleUnderMask(m, boundary));
 	}
 
 	/**
