@@ -1,0 +1,44 @@
+<script setup lang="ts">
+import { useI18n } from '@n8n/i18n';
+import { computed, onMounted } from 'vue';
+
+import { useProjectTypeAccess } from './useProjectTypeAccess';
+import TypeAccessTable, { type TypeAccessTableRow } from '../policy-access/TypeAccessTable.vue';
+import { useTypeDecorations } from '../policy-access/useTypeDecorations';
+import type { RestrictedTypeKind } from '../type-availability-policies.constants';
+
+const props = defineProps<{ kind: RestrictedTypeKind }>();
+
+const i18n = useI18n();
+const { types, loading, changeAccess } = useProjectTypeAccess(props.kind);
+const { ready, decorationOf, load: loadDecorations } = useTypeDecorations(props.kind);
+
+// Empty until the summaries load, so that the rows do not show type names first.
+const rows = computed<TypeAccessTableRow[]>(() =>
+	ready.value ? types.value.map((type) => ({ ...type, ...decorationOf(type.name) })) : [],
+);
+
+onMounted(loadDecorations);
+</script>
+
+<template>
+	<!-- Bulk changes, usage and the type dialog are not part of the project page yet. -->
+	<TypeAccessTable
+		:rows="rows"
+		:loading="loading || !ready"
+		:selectable="false"
+		:openable="false"
+		:show-usage="false"
+		show-set-by
+		:search-placeholder="
+			i18n.baseText(`typeAvailabilityPolicies.instancePolicy.table.search.${kind}`)
+		"
+		:no-match-text="i18n.baseText(`typeAvailabilityPolicies.instancePolicy.table.noMatch.${kind}`)"
+		:data-test-id="`project-${kind}-types-tab`"
+		@change="changeAccess"
+	>
+		<template #toolbar-start>
+			<slot name="toolbar-start" />
+		</template>
+	</TypeAccessTable>
+</template>

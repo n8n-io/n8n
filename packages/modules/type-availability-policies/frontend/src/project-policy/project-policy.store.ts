@@ -1,0 +1,84 @@
+import type { ProjectTypeAccess, SetProjectTypeAccessDto, TypeAccessChange } from '@n8n/api-types';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { defineStore } from 'pinia';
+import { computed, ref } from 'vue';
+
+import { toTypeAccessSnapshot, usePolicyAccessState } from '../policy-access/policyAccessState';
+import {
+	fetchProjectAccess,
+	fetchProjectPolicy,
+	setProjectTypeAccess,
+	type InstancePolicy,
+} from '../type-availability-policies.api';
+import {
+	POLICY_KINDS,
+	PROJECT_POLICY_STORE_ID,
+	type RestrictedTypeKind,
+} from '../type-availability-policies.constants';
+
+/** A project policy never delegates a type: no scope is narrower than a project. */
+function toProjectChanges(
+	changes: readonly TypeAccessChange[],
+): SetProjectTypeAccessDto['changes'] {
+	return changes.map(({ type, access }) => {
+		if (access === 'delegate') throw new Error('A project policy cannot delegate a type');
+		return { type, access };
+	});
+}
+
+/** The policy and the access of the types of one team project, for the page that shows it. */
+export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => {
+	const rootStore = useRootStore();
+	const projectId = ref<string | null>(null);
+
+	function currentProjectId(): string {
+		if (projectId.value === null) throw new Error('No project policy is open');
+		return projectId.value;
+	}
+
+	// The project source: the calls of one project. The state itself does not know the scope.
+	const state = usePolicyAccessState<InstancePolicy<RestrictedTypeKind>, ProjectTypeAccess>({
+		readPolicy: async (kind) =>
+			await fetchProjectPolicy(rootStore.restApiContext, currentProjectId(), kind),
+		readAccess: async (kind) => {
+			const { projectVersion, types } = await fetchProjectAccess(
+				rootStore.restApiContext,
+				kind,
+				currentProjectId(),
+			);
+			// The write checks the version of the project policy, so that is the version of the access.
+			return toTypeAccessSnapshot(projectVersion, types);
+		},
+		writeAccess: async (kind, changes, version) =>
+			await setProjectTypeAccess(rootStore.restApiContext, kind, currentProjectId(), {
+				changes: toProjectChanges(changes),
+				version,
+			}),
+	});
+
+	/** Shows the policy of this project. Another project drops what the page held of the last one. */
+	function open(id: string): void {
+		if (projectId.value === id) return;
+		projectId.value = id;
+		state.reset();
+	}
+
+	// With no rule in either kind, the project follows the instance. It stays off until both kinds are
+	// read, and a save returns its rules, so it goes with the first restriction.
+	const followsInstance = computed(() =>
+		POLICY_KINDS.every((kind) => state.policies[kind]?.rules.length === 0),
+	);
+
+	return {
+		policies: state.policies,
+		loadStates: state.loadStates,
+		notEditable: state.notEditable,
+		typeAccess: state.typeAccess,
+		accessLoading: state.accessLoading,
+		load: state.load,
+		loadAccess: state.loadAccess,
+		setAccess: state.setAccess,
+		open,
+		followsInstance,
+	};
+});
