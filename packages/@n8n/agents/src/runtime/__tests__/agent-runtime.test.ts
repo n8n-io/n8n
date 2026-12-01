@@ -4278,7 +4278,7 @@ describe('AgentRuntime — host context', () => {
 
 	it('gives each of two overlapping runs on one runtime its own host context', async () => {
 		const received: Array<{ toolCallId?: string; hostContext: unknown }> = [];
-		const bothStarted = createDeferredPromise<void>();
+		const bothStarted = createDeferredPromise();
 		let started = 0;
 		const tool = new ToolBuilder('lookup')
 			.description('Lookup')
