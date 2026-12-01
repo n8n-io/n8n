@@ -43,6 +43,7 @@ import type {
 	NodeParametersCarryOver,
 	ResourceMapperValue,
 	INodeTypeDescription,
+	NodePropertyTypes,
 	INodeOutputConfiguration,
 	INodeInputConfiguration,
 	GenericValue,
@@ -518,20 +519,103 @@ export function displayParameterPath(
 	);
 }
 
+const DISPLAY_METADATA_KEYS = new Set(['@version', '@tool', '@feature']);
+
+const DECLARED_VALUE_TYPES: Partial<Record<NodePropertyTypes, string>> = {
+	boolean: 'boolean',
+	number: 'number',
+	string: 'string',
+};
+
+function hasExpectedDisplayValueType(
+	value: unknown,
+	expectedTypes: Set<string>,
+	allowArray: boolean,
+	allowResourceLocator: boolean,
+): boolean {
+	if (value === undefined) return true;
+	if (Array.isArray(value)) {
+		return (
+			allowArray &&
+			value.every((item) => hasExpectedDisplayValueType(item, expectedTypes, false, false))
+		);
+	}
+	if (isResourceLocatorValue(value) && value.__rl) {
+		return (
+			allowResourceLocator && hasExpectedDisplayValueType(value.value, expectedTypes, false, false)
+		);
+	}
+	return value !== null && expectedTypes.has(typeof value);
+}
+
+/**
+ * Returns true when a value tested by the display options has a type that the
+ * strict match in `displayParameter` cannot compare reliably.
+ */
+function hasUnexpectedDisplayValueType(
+	parameters: INodeParameters,
+	parameter: INodeProperties | INodeCredentialDescription,
+	nodeTypeDescription: INodeTypeDescription,
+): boolean {
+	const { show, hide } = parameter.displayOptions ?? {};
+
+	for (const rules of [show, hide]) {
+		for (const [propertyName, conditions] of Object.entries(rules ?? {})) {
+			if (DISPLAY_METADATA_KEYS.has(propertyName) || !conditions) continue;
+
+			const conditionTypes = new Set<string>(conditions.map((condition) => typeof condition));
+			if (conditionTypes.has('object')) return true;
+
+			const propertyPath = propertyName.startsWith('/') ? propertyName.slice(1) : propertyName;
+			const declared = (nodeTypeDescription.properties ?? []).filter(
+				(property) => property.name === propertyPath,
+			);
+			const declaredTypes = declared.map((property) => DECLARED_VALUE_TYPES[property.type]);
+			const expectedTypes =
+				declared.length > 0 && declaredTypes.every((type) => type !== undefined)
+					? new Set([...conditionTypes].filter((type) => declaredTypes.includes(type)))
+					: conditionTypes;
+			const allowArray = declared.some((property) => property.type === 'multiOptions');
+			const allowResourceLocator = declared.some((property) => property.type === 'resourceLocator');
+
+			const value = get(parameters, propertyPath);
+
+			if (!hasExpectedDisplayValueType(value, expectedTypes, allowArray, allowResourceLocator)) {
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+function isCredentialSlotActive(
+	parameters: INodeParameters,
+	parameter: INodeProperties | INodeCredentialDescription,
+	node: INode,
+	nodeTypeDescription: INodeTypeDescription,
+): boolean {
+	return (
+		displayParameter(parameters, parameter, node, nodeTypeDescription) ||
+		hasUnexpectedDisplayValueType(parameters, parameter, nodeTypeDescription)
+	);
+}
+
 /**
  * Returns the credential types a node actively uses given its current configuration,
  * or `null` when the active set cannot be determined statically. A credential type is
  * active when:
- * - its description in the node type is currently displayed (its `displayOptions` match), or
+ * - its description in the node type is currently displayed (its `displayOptions` match),
+ * - a value its `displayOptions` test does not have the type of the condition values, or
  * - it is referenced by the `nodeCredentialType` / `genericAuthType` parameters — nodes like
  *   HTTP Request select credential types dynamically through these parameters instead of
  *   declaring them in the node type description.
  *
  * Returns `null` when the node type description is unavailable, a credential-type
- * parameter is an expression (it only resolves at runtime), or evaluating the
- * configuration throws. Callers must fall back conservatively for their use case:
- * treat all referenced credentials as active when validating, and clean nothing
- * when removing stale entries.
+ * parameter is an expression or non-string value, or evaluating the configuration
+ * throws. Callers must fall back conservatively for their use case: treat all
+ * referenced credentials as active when validating, and clean nothing when removing
+ * stale entries.
  */
 export function getActiveCredentialTypes(
 	node: INode,
@@ -566,7 +650,7 @@ export function getActiveCredentialTypes(
 		const activeTypes = new Set<string>();
 
 		for (const credentialDescription of nodeTypeDescription.credentials ?? []) {
-			if (displayParameter(parameters, credentialDescription, node, nodeTypeDescription)) {
+			if (isCredentialSlotActive(parameters, credentialDescription, node, nodeTypeDescription)) {
 				activeTypes.add(credentialDescription.name);
 			}
 		}
@@ -574,7 +658,7 @@ export function getActiveCredentialTypes(
 		const { nodeCredentialType, genericAuthType } = parameters;
 		for (const paramName of ['nodeCredentialType', 'genericAuthType'] as const) {
 			const paramValue = paramName === 'nodeCredentialType' ? nodeCredentialType : genericAuthType;
-			if (typeof paramValue !== 'string' || !paramValue) {
+			if (paramValue === undefined || paramValue === null || paramValue === '') {
 				continue;
 			}
 
@@ -589,15 +673,15 @@ export function getActiveCredentialTypes(
 			);
 			if (
 				paramDescription &&
-				!displayParameter(parameters, paramDescription, node, nodeTypeDescription)
+				!isCredentialSlotActive(parameters, paramDescription, node, nodeTypeDescription)
 			) {
 				continue;
 			}
 
 			// Checked after the hidden check: a hidden parameter holds no active value,
-			// expression or not, so a leftover expression must not make the whole node
-			// indeterminable and block cleanup.
-			if (isExpression(paramValue)) {
+			// expression or not, so a leftover expression or non-string value must not
+			// make the whole node indeterminable and block cleanup.
+			if (typeof paramValue !== 'string' || isExpression(paramValue)) {
 				return null;
 			}
 
@@ -1303,10 +1387,9 @@ export function getNodeInputs(
 		 * Swallowing suits rendering; a caller judging validity wants the error.
 		 *
 		 * Only a thrown error counts. An expression that evaluates but yields a
-		 * non-list is left alone: that is almost always an unconfigured node
-		 * (the LangChain Code node maps over an empty `Inputs` collection), and
-		 * the engine reads the same case as "no inputs" and runs. Failing here
-		 * would block publishing a workflow the runtime is happy with.
+		 * non-list is left alone. This result usually means that the node is not
+		 * configured. The engine reads the same case as "no inputs" and runs.
+		 * Failing here would block a workflow that the runtime can run.
 		 */
 		throwOnExpressionError?: boolean;
 	} = {},
@@ -2437,7 +2520,6 @@ export function makeDescription(
  */
 const TRIGGER_NODE_TYPES = new Set([
 	'n8n-nodes-base.webhook',
-	'n8n-nodes-base.cron', // Legacy schedule trigger
 	'n8n-nodes-base.emailReadImap', // Email polling trigger
 	'n8n-nodes-base.telegramBot', // Can act as webhook trigger
 	'n8n-nodes-base.start', // Legacy trigger

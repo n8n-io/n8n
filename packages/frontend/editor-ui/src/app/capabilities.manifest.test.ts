@@ -33,11 +33,13 @@ const {
 	offerToExposeAllWorkflows,
 	createSelfHealingChatHandoff,
 	createAppAssistantHandoff,
+	createMcpServerAssistantHandoff,
 } = vi.hoisted(() => ({
 	openDocumentStores: new Map<string, { mergeSettings: ReturnType<typeof vi.fn> }>(),
 	offerToExposeAllWorkflows: vi.fn(),
 	createSelfHealingChatHandoff: vi.fn(),
 	createAppAssistantHandoff: vi.fn(),
+	createMcpServerAssistantHandoff: vi.fn(),
 }));
 
 vi.mock('@/features/ai/instanceAi/composables/useSelfHealingChatHandoff', () => ({
@@ -46,6 +48,9 @@ vi.mock('@/features/ai/instanceAi/composables/useSelfHealingChatHandoff', () => 
 vi.mock('@/features/ai/instanceAi/composables/useAppAssistantHandoff', () => ({
 	useAppAssistantHandoff: createAppAssistantHandoff,
 }));
+vi.mock('@/features/ai/instanceAi/composables/useMcpServerAssistantHandoff', () => ({
+	useMcpServerAssistantHandoff: createMcpServerAssistantHandoff,
+}));
 
 vi.mock(
 	'@/experiments/exposeAllWorkflowsToMcp/composables/useExposeAllWorkflowsToMcpOffer',
@@ -53,6 +58,12 @@ vi.mock(
 		useExposeAllWorkflowsToMcpOffer: () => ({ offerToExposeAllWorkflows }),
 	}),
 );
+
+const { getNewWorkflowData } = vi.hoisted(() => ({ getNewWorkflowData: vi.fn() }));
+vi.mock('@/app/api/workflows', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/app/api/workflows')>()),
+	getNewWorkflowData,
+}));
 
 vi.mock('@/app/stores/workflowDocument.store', () => ({
 	useExistingWorkflowDocumentStore: vi.fn((id: string) => openDocumentStores.get(id)),
@@ -93,6 +104,10 @@ describe('registerShellCapabilities', () => {
 			createAppAssistantHandoff,
 		);
 		expect(createAppAssistantHandoff).not.toHaveBeenCalled();
+		expect(capabilityRegistry.use(capabilities.createMcpServerAssistantHandoff)).toBe(
+			createMcpServerAssistantHandoff,
+		);
+		expect(createMcpServerAssistantHandoff).not.toHaveBeenCalled();
 	});
 
 	it('forwards openModal to the UI store', () => {
@@ -471,6 +486,42 @@ describe('registerShellCapabilities', () => {
 			await expect(retry).rejects.toThrow('offline');
 			expect(nodeTypesStore.loadNodeTypesIfNotLoaded).toHaveBeenCalledTimes(1);
 			expect(credentialsStore.fetchCredentialTypes).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('createSampleSubworkflow', () => {
+		it('creates a workflow from the sample sub-workflow with the name that the server picks', async () => {
+			registerShellCapabilities();
+			const { useWorkflowsStore } = await import('@/app/stores/workflows.store');
+			const { SAMPLE_SUBWORKFLOW_TRIGGER_ID, SAMPLE_SUBWORKFLOW_WORKFLOW } = await import(
+				'@/app/constants/samples'
+			);
+			getNewWorkflowData.mockResolvedValue({ name: 'My workflow 4' });
+			const workflowsStore = mockedStore(useWorkflowsStore);
+			workflowsStore.createNewWorkflow.mockResolvedValue({
+				id: 'wf-new',
+				name: 'My workflow 4',
+			} as Awaited<ReturnType<typeof workflowsStore.createNewWorkflow>>);
+
+			const created = await capabilityRegistry.use(capabilities.createSampleSubworkflow)({
+				projectId: 'project-1',
+			});
+
+			expect(getNewWorkflowData).toHaveBeenCalledWith(
+				expect.anything(),
+				'My workflow',
+				'project-1',
+			);
+			expect(workflowsStore.createNewWorkflow).toHaveBeenCalledWith({
+				...SAMPLE_SUBWORKFLOW_WORKFLOW,
+				name: 'My workflow 4',
+				projectId: 'project-1',
+			});
+			expect(created).toEqual({
+				id: 'wf-new',
+				name: 'My workflow 4',
+				triggerNodeId: SAMPLE_SUBWORKFLOW_TRIGGER_ID,
+			});
 		});
 	});
 });
