@@ -95,6 +95,42 @@ describe('KnowledgeRetrievalService', () => {
 		expect(collectionSourceService.hasSearchableCollection).not.toHaveBeenCalled();
 	});
 
+	describe('destroySandboxWithoutFiles', () => {
+		it('destroys the sandbox of a scope with no file to mirror', async () => {
+			await service.destroySandboxWithoutFiles(scope);
+
+			expect(sandboxProviderProxy.destroy).toHaveBeenCalledExactlyOnceWith(scope);
+		});
+
+		it('destroys the sandbox of a scope whose only collection is empty, although it keeps the tools', async () => {
+			collectionSourceService.hasSearchableCollection.mockResolvedValue(true);
+
+			await expect(service.hasFiles(scope)).resolves.toBe(true);
+			await service.destroySandboxWithoutFiles(scope);
+
+			expect(collectionSourceService.hasSearchableCollectionFile).toHaveBeenCalledWith(scope);
+			expect(sandboxProviderProxy.destroy).toHaveBeenCalledExactlyOnceWith(scope);
+		});
+
+		it('keeps the sandbox of a scope with files of its own, without a collection check', async () => {
+			fileRepository.hasFilesForAgent.mockResolvedValue(true);
+
+			await service.destroySandboxWithoutFiles(scope);
+
+			expect(sandboxProviderProxy.destroy).not.toHaveBeenCalled();
+			expect(collectionSourceService.hasSearchableCollectionFile).not.toHaveBeenCalled();
+		});
+
+		it('keeps the sandbox of a scope with a file in a collection it can search', async () => {
+			collectionSourceService.hasSearchableCollectionFile.mockResolvedValue(true);
+
+			await service.destroySandboxWithoutFiles(scope);
+
+			expect(sandboxProviderProxy.destroy).not.toHaveBeenCalled();
+			expect(collectionSourceService.hasSearchableCollectionFile).toHaveBeenCalledWith(scope);
+		});
+	});
+
 	it('finds, searches and reads through the mirror with the scope unchanged', async () => {
 		const found = mock<FindKnowledgeFilesResult>();
 		const searched = mock<SearchKnowledgeTextResult>();

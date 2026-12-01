@@ -17,6 +17,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import type { KnowledgeCollection } from '../entities';
 import type { KnowledgeWriteRunner } from '../files/knowledge-file.service';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
+import { KnowledgeSandboxProviderProxy } from '../knowledge-sandbox-provider-proxy';
 import {
 	KnowledgeCollectionRepository,
 	type KnowledgeCollectionSummary,
@@ -48,6 +49,7 @@ export class KnowledgeCollectionCatalogService {
 		private readonly availabilityService: KnowledgeAvailabilityService,
 		private readonly projectRepository: ProjectRepository,
 		private readonly projectScopeService: ProjectScopeService,
+		private readonly sandboxProviderProxy: KnowledgeSandboxProviderProxy,
 	) {}
 
 	async create(
@@ -175,7 +177,14 @@ export class KnowledgeCollectionCatalogService {
 		await this.assertCanAccessProject(user, projectId, 'agent:update');
 
 		// The stored file bytes stay for now (see the cascade note in the module AGENTS.md).
-		await this.collectionRepository.deleteSharedInProject(collectionId, projectId, {});
+		const agentIds = await this.collectionRepository.deleteSharedInProject(
+			collectionId,
+			projectId,
+			{},
+		);
+
+		// After the delete, so a runtime rebuilt in between does not keep the collection.
+		await this.sandboxProviderProxy.refreshAgents(agentIds);
 
 		return { success: true };
 	}

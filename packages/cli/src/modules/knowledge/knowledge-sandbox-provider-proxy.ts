@@ -14,8 +14,9 @@ import type {
  * the container creates before that registration still get a working instance.
  *
  * The module cannot mirror or search files without a sandbox, so a call before the
- * registration is a wiring mistake and throws instead of degrading. `destroy` is the
- * exception: teardown never throws, and without a provider there is no sandbox to delete.
+ * registration is a wiring mistake and throws instead of degrading. `destroy` and
+ * `refreshAgents` are the exceptions: teardown never throws, and without a provider
+ * there is no sandbox to delete and no consumer to refresh.
  */
 @Service()
 export class KnowledgeSandboxProviderProxy implements KnowledgeSandboxProvider {
@@ -54,6 +55,14 @@ export class KnowledgeSandboxProviderProxy implements KnowledgeSandboxProvider {
 		// Cleanup paths (agent and project deletion) call this and must never fail.
 		if (!this.provider) return;
 		await this.provider.destroy(scope);
+	}
+
+	async refreshAgents(agentIds: string[]): Promise<void> {
+		if (!this.provider || agentIds.length === 0) {
+			return;
+		}
+
+		await this.provider.refreshAgents(agentIds);
 	}
 
 	private registeredProvider(): KnowledgeSandboxProvider {
