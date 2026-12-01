@@ -96,6 +96,7 @@ export type JobFinishedProps = {
 	startedAt: Date;
 	stoppedAt: Date;
 	failedBeforeStart?: FailedBeforeStartMarker;
+	triggerNodeType?: string | null;
 	nodeTimeSavedMinutes?: number;
 };
 
@@ -134,6 +135,8 @@ export type McpResponseMessage = {
 	mcpType: 'service' | 'trigger';
 	sessionId: string;
 	messageId: string;
+	/** Name of the tool that produced `response`, for MCP Trigger tool calls. */
+	toolName?: string;
 	response: unknown;
 	workerId: string;
 };

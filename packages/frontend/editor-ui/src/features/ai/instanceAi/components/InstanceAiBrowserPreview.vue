@@ -401,6 +401,7 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 						:title="
 							frame.isCurrent ? i18n.baseText('instanceAi.cloudBrowser.frameTitle') : undefined
 						"
+						class="ph-no-capture"
 						:class="[
 							$style.frame,
 							{

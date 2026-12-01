@@ -80,6 +80,8 @@ const draftWorkflowPreviewProps = {
 	),
 	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
 	'$feature/137_instance_ai_draft_workflow_preview': draftWorkflowPreviewVariant,
+	// Optional so the events of the current runtime stay as they are.
+	runtime: assistantRuntime.optional(),
 };
 const taxonomyInspirationVariant = z.enum(['control', 'variant']);
 const assistantMentionKind = z.enum(['workflow', 'node', 'group', 'agent']);

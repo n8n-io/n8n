@@ -21,9 +21,9 @@ export namespace BinaryData {
 
 	/**
 	 * Binary data mode in binary data ID in stored execution data. Both legacy
-	 * and upgraded modes may be present, except default in-memory mode.
+	 * and upgraded modes may be present.
 	 */
-	export type StoredMode = Exclude<ConfigMode | UpgradedMode, 'default'>;
+	export type StoredMode = ConfigMode | UpgradedMode;
 
 	export type Metadata = BlobMetadata;
 
@@ -34,6 +34,10 @@ export namespace BinaryData {
 	export type FileLocation =
 		| { type: 'execution'; workflowId: string; executionId: string }
 		| { type: 'custom'; pathSegments: string[]; sourceType?: string; sourceId?: string };
+
+	export type DuplicateOptions = {
+		shouldDuplicate?: (binaryDataId: string) => Promise<boolean>;
+	};
 
 	export interface Manager {
 		init(): Promise<void>;
@@ -67,5 +71,7 @@ export namespace BinaryData {
 
 	export type SigningPayload = {
 		id: string;
+		/** Set when the reader must check that this workflow owns the file. Absent when signing already authorized the read. */
+		workflowId?: string;
 	};
 }

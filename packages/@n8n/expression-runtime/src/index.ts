@@ -15,6 +15,7 @@ export type {
 	EvaluatorConfig,
 	WorkflowData,
 	EvaluateOptions,
+	ExpressionEvaluationOutcome,
 	ExecuteOptions,
 	RuntimeBridge,
 	BridgeConfig,
@@ -46,6 +47,10 @@ export type {
 	ExpressionErrorOrigin,
 	ExpressionErrorType,
 } from './evaluator/error-classification';
+
+// Removed expression globals (shared with n8n-workflow's legacy engine)
+export { REMOVED_EXPRESSION_GLOBALS, removedGlobalMessage } from './runtime/removed-globals';
+export type { RemovedExpressionGlobal } from './runtime/removed-globals';
 
 // Extension runtime exports
 export { extend, extendOptional, EXTENSION_OBJECTS } from './extensions/extend';

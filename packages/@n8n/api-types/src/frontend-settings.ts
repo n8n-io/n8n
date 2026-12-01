@@ -1,5 +1,6 @@
 import type { LogLevel, WorkflowSettings } from 'n8n-workflow';
 
+import type { AgentSandboxEgressPolicy } from './agents/agent-json-config.schema';
 import type {
 	ChatHubLLMProvider,
 	ChatHubSemanticSearchSettings,
@@ -120,7 +121,7 @@ export interface FrontendSettings {
 	authCookie: {
 		secure: boolean;
 	};
-	binaryDataMode: 'default' | 'filesystem' | 's3' | 'azure' | 'database';
+	binaryDataMode: 'filesystem' | 's3' | 'azure' | 'database';
 	releaseChannel: 'stable' | 'beta' | 'nightly' | 'dev' | 'rc';
 	n8nMetadata?: {
 		userId?: string;
@@ -179,7 +180,6 @@ export interface FrontendSettings {
 			enabled: boolean;
 		};
 	};
-	workflowTagsDisabled: boolean;
 	workflowsAutosaveDisabled: boolean;
 	workflowsGroupsWithTriggersEnabled: boolean;
 	workflowsGroupsWithManyBoundariesEnabled: boolean;
@@ -203,13 +203,6 @@ export interface FrontendSettings {
 		setup: boolean;
 		cloudUbbEnabled: boolean;
 	};
-	/**
-	 * @deprecated Gates the AI Transform node's code generation. No longer gates
-	 * the Code node's "Ask AI" tab, which is hidden. Removed in v3.
-	 */
-	askAi: {
-		enabled: boolean;
-	};
 	aiBuilder: {
 		enabled: boolean;
 		setup: boolean;
@@ -225,6 +218,8 @@ export interface FrontendSettings {
 	hideUsagePage: boolean;
 	license: {
 		planName?: string;
+		/** License plan group, such as `trial` or `free`. */
+		planGroup?: string;
 		consumerId: string;
 		environment: 'development' | 'production' | 'staging';
 	};
@@ -450,8 +445,6 @@ export type FrontendModuleSettings = {
 		forProjects: boolean;
 		/** Whether role-based access control for external secrets is enabled. */
 		roleBasedAccess: boolean;
-		/** Whether system roles (admin, editor) have external secrets scopes. */
-		systemRolesEnabled: boolean;
 	};
 
 	/**
@@ -479,6 +472,10 @@ export type FrontendModuleSettings = {
 		 * `N8N_AGENTS_AI_SANDBOX_ENABLED` opt-in.
 		 */
 		knowledgeBaseEnabled: boolean;
+		/** Whether Agent sandboxes are enabled on this instance. */
+		sandboxEnabled?: boolean;
+		/** Instance-level outbound internet policy for Agent sandboxes (`N8N_AGENTS_AI_SANDBOX_EGRESS_POLICY`). */
+		sandboxEgressPolicy?: AgentSandboxEgressPolicy;
 		/** Whether the AI Assistant proxy is available to the agents module. */
 		proxyEnabled: boolean;
 	};
