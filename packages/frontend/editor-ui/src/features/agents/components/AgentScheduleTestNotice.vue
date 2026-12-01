@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AgentConfigValidationIssue } from '@n8n/api-types';
-import { N8nButton, N8nIcon } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 import AgentValidationTooltip from './AgentValidationTooltip.vue';
@@ -20,10 +20,10 @@ const locale = useI18n();
 
 <template>
 	<div :class="$style.notice" role="status" data-testid="agent-schedule-test-notice">
-		<p :class="$style.text">
+		<N8nText size="small" color="text-light" :class="$style.text">
 			<N8nIcon icon="calendar" size="small" aria-hidden="true" />
 			{{ locale.baseText('agents.chat.scheduleTest.notice') }}
-		</p>
+		</N8nText>
 		<div :class="$style.actions">
 			<N8nButton
 				variant="ghost"
@@ -75,9 +75,6 @@ const locale = useI18n();
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--3xs);
-	margin: 0;
-	color: var(--text-color--subtle);
-	font-size: var(--font-size--sm);
 }
 
 .actions {

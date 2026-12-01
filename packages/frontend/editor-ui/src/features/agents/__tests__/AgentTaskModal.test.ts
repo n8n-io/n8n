@@ -584,6 +584,22 @@ describe('AgentTaskModal', () => {
 		expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ objective: 'Obj' }));
 	});
 
+	it('disables Preview while the schedule is being deleted', async () => {
+		const pending = Promise.withResolvers<{ success: boolean }>();
+		deleteAgentTaskSpy.mockReturnValueOnce(pending.promise);
+		const onPreview = vi.fn();
+		const { getByTestId } = renderModal({ task: makeTask(), isRunnable: true, onPreview });
+
+		await fireEvent.click(getByTestId('agent-task-delete'));
+		const button = getByTestId('agent-task-preview');
+		await waitFor(() => expect(button).toBeDisabled());
+		await fireEvent.click(button);
+
+		expect(onPreview).not.toHaveBeenCalled();
+		expect(uiStore.closeModal).not.toHaveBeenCalled();
+		pending.resolve({ success: true });
+	});
+
 	it('tests the saved objective, not an unsaved edit', async () => {
 		const onPreview = vi.fn();
 		const { getByTestId } = renderModal({

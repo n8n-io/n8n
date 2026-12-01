@@ -47,12 +47,14 @@ function closeModal() {
 	uiStore.closeModal(props.modalName);
 }
 
-/** A schedule that is not saved yet has no task to test. */
-const previewDisabledReason = computed(() =>
-	props.data.task
-		? props.data.getPreviewDisabledReason?.()
-		: i18n.baseText('agents.builder.tasks.test.saveFirst'),
-);
+/** A schedule that is not saved yet has no task to test, and one that is changing is not a stable target. */
+const previewDisabledReason = computed(() => {
+	if (!props.data.task) return i18n.baseText('agents.builder.tasks.test.saveFirst');
+	if (formRef.value?.saving || formRef.value?.deleting) {
+		return i18n.baseText('agents.builder.tasks.test.busy');
+	}
+	return props.data.getPreviewDisabledReason?.();
+});
 
 /** Tests the saved schedule. Unsaved edits in the form are not part of the test. */
 function onPreview() {

@@ -111,6 +111,9 @@ defineExpose({ openAddSchedule });
 					:enabled="task.enabled"
 					:testable="!testDisabled"
 					:test-disabled-reason="testDisabled ? testTooltip : undefined"
+					:test-disabled-issues="
+						testDisabled && !props.previewDisabledReason ? props.validationIssues : []
+					"
 					@update:enabled="toggleTask(task, $event)"
 					@remove="removeTask(task)"
 					@test="testTask(task)"

@@ -3692,6 +3692,16 @@ describe('AgentChatPanel', () => {
 			wrapper.unmount();
 		});
 
+		it('keeps Stop with leftover draft text, because the locked composer cannot clear it', async () => {
+			sessionTestTaskIdMock.value = 'task-1';
+			isStreamingMock.value = true;
+			const wrapper = mountPanel({ inputDraft: 'Left over' });
+			await nextTick();
+
+			expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('showStopButton')).toBe(true);
+			wrapper.unmount();
+		});
+
 		it('keeps inline approvals', async () => {
 			sessionTestTaskIdMock.value = 'task-1';
 			messagesMock.value = [

@@ -1210,7 +1210,8 @@ const hasInFlightToolCalls = computed(() =>
 );
 const showStop = computed(
 	() =>
-		!hasDraft.value &&
+		// A locked session takes no typed input, so leftover draft text cannot hide Stop.
+		(!hasDraft.value || isInputLocked.value) &&
 		!isLoadingHistory.value &&
 		(isStreaming.value ||
 			isCancelling.value ||

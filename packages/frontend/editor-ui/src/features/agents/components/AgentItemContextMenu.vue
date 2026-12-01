@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { N8nContextMenu, N8nIcon, N8nTooltip, type ContextMenuNode } from '@n8n/design-system';
+import type { AgentConfigValidationIssue } from '@n8n/api-types';
+import { N8nContextMenu, N8nIcon, type ContextMenuNode } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { Slot } from 'reka-ui';
 import { computed, ref } from 'vue';
+
+import AgentValidationTooltip from './AgentValidationTooltip.vue';
 
 defineOptions({ inheritAttrs: false });
 
@@ -15,6 +18,8 @@ const props = withDefaults(
 		testable?: boolean;
 		/** Why `Test now` is disabled. Shown in a tooltip on the item. */
 		testDisabledReason?: string;
+		/** The problems that keep the agent from running. Listed in the tooltip of the disabled item. */
+		testDisabledIssues?: AgentConfigValidationIssue[];
 	}>(),
 	{ enabled: undefined, testable: undefined },
 );
@@ -89,10 +94,12 @@ function preventEditWhileOpen(event: MouseEvent) {
 			</Slot>
 		</template>
 		<template #item-trailing="{ item, ui }">
-			<N8nTooltip
+			<AgentValidationTooltip
 				v-if="item.id === 'test' && item.disabled && testDisabledReason"
-				:content="testDisabledReason"
-				placement="right"
+				:disabled="false"
+				:fallback="testDisabledReason"
+				action="preview"
+				:issues="testDisabledIssues"
 			>
 				<N8nIcon
 					icon="info"
@@ -100,7 +107,7 @@ function preventEditWhileOpen(event: MouseEvent) {
 					color="text-light"
 					data-test-id="agent-context-menu-test-disabled-reason"
 				/>
-			</N8nTooltip>
+			</AgentValidationTooltip>
 		</template>
 	</N8nContextMenu>
 </template>

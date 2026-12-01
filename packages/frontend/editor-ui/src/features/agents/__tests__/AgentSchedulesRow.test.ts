@@ -180,6 +180,39 @@ describe('AgentSchedulesRow', () => {
 			expect(openModalWithDataSpy).not.toHaveBeenCalled();
 		});
 
+		it('lists the validation issues in the tooltip of a disabled Test now, like the Test button', async () => {
+			getAgentTasksSpy.mockResolvedValue([makeTask()]);
+			const wrapper = mountRow([taskRef()], {
+				isRunnable: false,
+				validationIssues: [
+					{
+						code: 'missing_required',
+						path: 'agent.model',
+						message: 'Missing model',
+						capability: { kind: 'llm' },
+					},
+				] as never,
+			});
+			await flushPromises();
+			const user = userEvent.setup();
+
+			await wrapper.get('[data-testid="agent-capabilities-task-row"]').trigger('contextmenu');
+			const testNow = await screen.findByRole('menuitem', {
+				name: 'agents.builder.contextMenu.testNow',
+			});
+			await user.hover(within(testNow).getByTestId('agent-context-menu-test-disabled-reason'));
+
+			await waitFor(() =>
+				expect(
+					screen.getAllByTestId('tooltip-content').map((tip) => tip.textContent ?? ''),
+				).toEqual(
+					expect.arrayContaining([
+						expect.stringContaining('agents.builder.validation.issue.missingRequired'),
+					]),
+				),
+			);
+		});
+
 		it.each([
 			['the agent cannot run', { isRunnable: false }, 'agents.builder.preview.disabledTooltip'],
 			[
@@ -207,8 +240,8 @@ describe('AgentSchedulesRow', () => {
 			await user.hover(within(testNow).getByTestId('agent-context-menu-test-disabled-reason'));
 			await waitFor(() =>
 				expect(
-					screen.getAllByTestId('tooltip-content').map((tip) => tip.textContent?.trim()),
-				).toContain(tooltip),
+					screen.getAllByTestId('tooltip-content').map((tip) => tip.textContent ?? ''),
+				).toEqual(expect.arrayContaining([expect.stringContaining(tooltip)])),
 			);
 			await user.click(testNow);
 
