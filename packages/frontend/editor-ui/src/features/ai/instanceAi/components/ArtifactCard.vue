@@ -7,6 +7,7 @@ import type { AgentPersonalisation } from '@n8n/api-types';
 import { N8nBadge, N8nCard, N8nIcon, N8nText, type IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, inject, ref, watch } from 'vue';
+import { I18nT } from 'vue-i18n';
 import { useArtifactLinks } from '../artifactLinks';
 
 const i18n = useI18n();
@@ -104,14 +105,10 @@ function handleClick(e: MouseEvent) {
 			</N8nBadge>
 		</template>
 		<N8nText color="text-light" :class="$style.metadata">
-			<template v-if="props.completedAt">
-				{{ i18n.baseText('instanceAi.artifactCard.updated') }}
-				<TimeAgo :date="props.completedAt" />
-				│
-				{{
-					i18n.baseText('instanceAi.artifactCard.createdAt', { interpolate: { date: createdDate } })
-				}}
-			</template>
+			<I18nT v-if="props.completedAt" keypath="instanceAi.artifactCard.metadata" scope="global">
+				<template #time><TimeAgo :date="props.completedAt" /></template>
+				<template #date>{{ createdDate }}</template>
+			</I18nT>
 			<template v-else>{{ i18n.baseText('instanceAi.artifactCard.updatedJustNow') }}</template>
 		</N8nText>
 	</N8nCard>
