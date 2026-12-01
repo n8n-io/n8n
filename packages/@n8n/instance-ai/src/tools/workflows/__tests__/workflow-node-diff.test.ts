@@ -720,6 +720,43 @@ describe('downgradeUnchangedNodeBlockers', () => {
 			expect(severityFor(built, authored)).toBe('informational');
 		});
 
+		describe('when the chat model feeds agents', () => {
+			const agent = (id: string, name: string) =>
+				makeNode({ id, name, type: '@n8n/n8n-nodes-langchain.agent', parameters: {} });
+			const existingAgent = agent('agent-1', 'Support Agent');
+			const newAgent = agent('agent-2', 'Triage Agent');
+			const chatModelFeeds = (...agentNames: string[]): WorkflowJSON['connections'] => ({
+				'OpenAI Chat Model': {
+					ai_languageModel: [
+						agentNames.map((node) => ({ node, type: 'ai_languageModel', index: 0 })),
+					],
+				},
+			});
+			const savedWithAgent = makeWorkflow(
+				[chatModel({ model: 'gpt-4o-mini' }), existingAgent],
+				chatModelFeeds('Support Agent'),
+			);
+			const severityAgainst = (built: WorkflowJSON) =>
+				downgradeUnchangedNodeBlockers([chatModelWarning], built, savedWithAgent)[0].severity;
+
+			it('keeps the finding blocking when the edit connects the chat model to a new agent', () => {
+				const built = makeWorkflow(
+					[chatModel({ model: 'gpt-4o-mini' }), existingAgent, newAgent],
+					chatModelFeeds('Support Agent', 'Triage Agent'),
+				);
+				expect(severityAgainst(built)).toBe('error');
+			});
+
+			it('downgrades the finding when the edit adds a step after the agent', () => {
+				const compose = makeComposeNode();
+				const built = makeWorkflow([chatModel({ model: 'gpt-4o-mini' }), existingAgent, compose], {
+					...chatModelFeeds('Support Agent'),
+					'Support Agent': { main: [[{ node: 'Compose', type: 'main', index: 0 }]] },
+				});
+				expect(severityAgainst(built)).toBe('informational');
+			});
+		});
+
 		it('keeps the finding blocking without a parameter path', () => {
 			const built = makeWorkflow([chatModel({ model: 'gpt-4o-mini' })]);
 			const [result] = downgradeUnchangedNodeBlockers(

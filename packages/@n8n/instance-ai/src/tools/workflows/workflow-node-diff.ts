@@ -331,7 +331,8 @@ export function downgradeUnchangedNodeBlockers(
 					saved,
 					authoredByName.get(warning.nodeName),
 				) ||
-				wiredIntoFlow(node, saved, builtSignatures, savedSignatures)
+				// A new consumer, such as another agent, would also run the model.
+				!connectionsUnchanged(node, saved, builtSignatures, savedSignatures)
 			)
 				return warning;
 		} else if (warning.code === 'PREFER_PREDEFINED_CREDENTIAL') {
