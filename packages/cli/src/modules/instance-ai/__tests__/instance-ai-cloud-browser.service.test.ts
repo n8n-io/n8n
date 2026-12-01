@@ -258,17 +258,57 @@ describe('InstanceAiCloudBrowserService', () => {
 		});
 	});
 
+	describe('getLoginToSave', () => {
+		it("passes on the server's answer to its owner, with ISO dates", async () => {
+			const server = await service.createServer('user-1', 'thread-1', 'task-1', domainGate);
+			const getLoginToSave = vi.spyOn(server, 'getLoginToSave').mockResolvedValue({
+				domain: 'example.com',
+				replacesSavedLoginFrom: new Date('2026-11-12T10:00:00.000Z'),
+			});
+
+			expect(await service.getLoginToSave('user-1', 'thread-1', 'task-1')).toEqual({
+				domain: 'example.com',
+				replacesSavedLoginFrom: '2026-11-12T10:00:00.000Z',
+			});
+			expect(getLoginToSave).toHaveBeenCalledTimes(1);
+		});
+
+		it('returns only the site when the save replaces no saved login', async () => {
+			const server = await service.createServer('user-1', 'thread-1', 'task-1', domainGate);
+			vi.spyOn(server, 'getLoginToSave').mockResolvedValue({ domain: 'example.com' });
+
+			expect(await service.getLoginToSave('user-1', 'thread-1', 'task-1')).toEqual({
+				domain: 'example.com',
+			});
+		});
+
+		it.each([
+			['another user', 'user-2', 'thread-1'],
+			['another thread', 'user-1', 'thread-2'],
+		])('returns no site for %s', async (_, userId, threadId) => {
+			const server = await service.createServer('user-1', 'thread-1', 'task-1', domainGate);
+			const getLoginToSave = vi.spyOn(server, 'getLoginToSave');
+
+			expect(await service.getLoginToSave(userId, threadId, 'task-1')).toEqual({});
+			expect(getLoginToSave).not.toHaveBeenCalled();
+		});
+
+		it('returns no site for a task with no server', async () => {
+			expect(await service.getLoginToSave('user-1', 'thread-1', 'task-1')).toEqual({});
+		});
+	});
+
 	describe('returnControlToAgent', () => {
 		it('passes the note to the server of its owner', async () => {
 			const server = await service.createServer('user-1', 'thread-1', 'task-1', domainGate);
 			const returnControlToAgent = vi
 				.spyOn(server, 'returnControlToAgent')
-				.mockReturnValue(undefined);
+				.mockResolvedValue({ returned: true, loginWillBeSaved: false });
 
 			expect(
-				service.returnControlToAgent('user-1', 'thread-1', 'task-1', 'Signed in'),
-			).toBeUndefined();
-			expect(returnControlToAgent).toHaveBeenCalledWith('Signed in');
+				await service.returnControlToAgent('user-1', 'thread-1', 'task-1', { note: 'Signed in' }),
+			).toEqual({ returned: true, loginWillBeSaved: false });
+			expect(returnControlToAgent).toHaveBeenCalledWith('Signed in', undefined);
 		});
 
 		it.each([
@@ -278,16 +318,18 @@ describe('InstanceAiCloudBrowserService', () => {
 			const server = await service.createServer('user-1', 'thread-1', 'task-1', domainGate);
 			const returnControlToAgent = vi.spyOn(server, 'returnControlToAgent');
 
-			expect(service.returnControlToAgent(userId, threadId, 'task-1')).toBe(
-				'This browser task is not running.',
-			);
+			expect(await service.returnControlToAgent(userId, threadId, 'task-1')).toEqual({
+				returned: false,
+				error: 'This browser task is not running.',
+			});
 			expect(returnControlToAgent).not.toHaveBeenCalled();
 		});
 
-		it('says the task is not running for a task with no server', () => {
-			expect(service.returnControlToAgent('user-1', 'thread-1', 'task-1')).toBe(
-				'This browser task is not running.',
-			);
+		it('says the task is not running for a task with no server', async () => {
+			expect(await service.returnControlToAgent('user-1', 'thread-1', 'task-1')).toEqual({
+				returned: false,
+				error: 'This browser task is not running.',
+			});
 		});
 	});
 
@@ -359,14 +401,20 @@ describe('InstanceAiCloudBrowserService', () => {
 	});
 
 	it('creates and releases sessions through the gateway for the task', async () => {
-		const session = { id: 'sess-1', connectUrl: 'wss://connect' };
-		aiGatewayBrowserUseService.createSession.mockResolvedValue(session);
+		aiGatewayBrowserUseService.createSession.mockResolvedValue({
+			id: 'sess-1',
+			connectUrl: 'wss://connect',
+			region: 'us-west-2',
+		});
 		const server = await service.createServer('user-1', 'thread-1', 'task-1', domainGate);
 		const { sessionProvider, scope } = server['options'];
 
-		await expect(sessionProvider.createSession(scope, { proxyCountry: 'DE' })).resolves.toEqual(
-			session,
-		);
+		await expect(sessionProvider.createSession(scope, { proxyCountry: 'DE' })).resolves.toEqual({
+			id: 'sess-1',
+			connectUrl: 'wss://connect',
+			regionId: 'us-west-2',
+			regionCountry: 'US',
+		});
 		await sessionProvider.releaseSession(scope, 'sess-1');
 
 		const attribution = { instanceAiThreadId: 'thread-1', instanceAiTaskId: 'task-1' };
@@ -395,10 +443,11 @@ describe('InstanceAiCloudBrowserService', () => {
 			id: 'sess-1',
 			connectUrl: 'wss://connect',
 			regionCountry: 'DE',
+			regionId: 'eu-central-1',
 		});
 	});
 
-	it.each([undefined, 'mars-north-1', 'constructor'])(
+	it.each(['mars-north-1', 'constructor'])(
 		'gives a session no country for the region %s',
 		async (region) => {
 			aiGatewayBrowserUseService.createSession.mockResolvedValue({
@@ -412,6 +461,7 @@ describe('InstanceAiCloudBrowserService', () => {
 			await expect(sessionProvider.createSession(scope)).resolves.toStrictEqual({
 				id: 'sess-1',
 				connectUrl: 'wss://connect',
+				regionId: region,
 			});
 		},
 	);
@@ -477,6 +527,194 @@ describe('InstanceAiCloudBrowserService', () => {
 			await expect(sessionProvider.getSessionLiveViewUrl(scope, 'sess-1')).resolves.toBe(
 				'https://live.example.com/1',
 			);
+		});
+	});
+
+	const savedContext = {
+		id: 'ctx-1',
+		domain: 'example.com',
+		region: 'eu-central-1',
+		proxyCountry: 'DE',
+		proxyCity: 'BERLIN',
+		savedAt: new Date('2026-11-01T10:00:00.000Z'),
+		lastUsedAt: new Date('2026-11-02T09:30:00.000Z'),
+	};
+
+	const savedLoginProfile = {
+		id: 'ctx-1',
+		domain: 'example.com',
+		savedAt: savedContext.savedAt,
+		lastUsedAt: savedContext.lastUsedAt,
+		savedLocation: { regionId: 'eu-central-1', proxyCountry: 'DE', proxyCity: 'BERLIN' },
+	};
+
+	describe('saved logins', () => {
+		it("lists the user's saved logins with ISO dates", async () => {
+			aiGatewayBrowserUseService.listSavedContexts.mockResolvedValue([savedContext]);
+
+			expect(await service.listSavedLogins('user-1')).toEqual([
+				{
+					id: 'ctx-1',
+					domain: 'example.com',
+					savedAt: '2026-11-01T10:00:00.000Z',
+					lastUsedAt: '2026-11-02T09:30:00.000Z',
+				},
+			]);
+			expect(aiGatewayBrowserUseService.listSavedContexts).toHaveBeenCalledWith({
+				userId: 'user-1',
+			});
+		});
+
+		it("deletes one of the user's saved logins", async () => {
+			await service.deleteSavedLogin('user-1', 'ctx-1');
+
+			expect(aiGatewayBrowserUseService.deleteContext).toHaveBeenCalledWith({
+				userId: 'user-1',
+				contextId: 'ctx-1',
+			});
+		});
+
+		it.each([
+			[
+				'the gateway cannot create browser sessions',
+				() => {
+					aiGatewayBrowserUseService.isGatewayBrowserUseEnabled.mockReturnValue(false);
+				},
+			],
+			[
+				'the rollout flag is off',
+				() => {
+					postHogClient.getFeatureFlagForInstance.mockResolvedValue(false);
+				},
+			],
+		])('refuses to list or delete saved logins when %s', async (_, makeUnavailable) => {
+			makeUnavailable();
+
+			await expect(service.listSavedLogins('user-1')).rejects.toThrow(
+				'The cloud browser is not available on this instance',
+			);
+			await expect(service.deleteSavedLogin('user-1', 'ctx-1')).rejects.toThrow(
+				'The cloud browser is not available on this instance',
+			);
+			expect(aiGatewayBrowserUseService.listSavedContexts).not.toHaveBeenCalled();
+			expect(aiGatewayBrowserUseService.deleteContext).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('login profiles through the gateway', () => {
+		const attribution = { instanceAiThreadId: 'thread-1', instanceAiTaskId: 'task-1' };
+
+		async function getSessionProvider() {
+			const server = await service.createServer('user-1', 'thread-1', 'task-1', domainGate);
+			return server['options'];
+		}
+
+		it('opens a session with the region, the proxy city and the login profile', async () => {
+			aiGatewayBrowserUseService.createSession.mockResolvedValue({
+				id: 'sess-1',
+				connectUrl: 'wss://connect',
+				region: 'eu-central-1',
+			});
+			const { sessionProvider, scope } = await getSessionProvider();
+
+			await sessionProvider.createSession(scope, {
+				regionId: 'eu-central-1',
+				proxyCountry: 'DE',
+				proxyCity: 'BERLIN',
+				loginProfileId: 'ctx-1',
+			});
+
+			expect(aiGatewayBrowserUseService.createSession).toHaveBeenCalledWith({
+				userId: 'user-1',
+				attribution,
+				region: 'eu-central-1',
+				proxyCountry: 'DE',
+				proxyCity: 'BERLIN',
+				contextId: 'ctx-1',
+			});
+		});
+
+		it('creates a login profile as a context for the task', async () => {
+			aiGatewayBrowserUseService.createContext.mockResolvedValue({ id: 'ctx-1' });
+			const { sessionProvider, scope } = await getSessionProvider();
+
+			await expect(sessionProvider.createLoginProfile(scope)).resolves.toBe('ctx-1');
+			expect(aiGatewayBrowserUseService.createContext).toHaveBeenCalledWith({
+				userId: 'user-1',
+				attribution,
+			});
+		});
+
+		it('saves a login profile as a context, where its session runs', async () => {
+			aiGatewayBrowserUseService.saveContext.mockResolvedValue(savedContext);
+			const { sessionProvider, scope } = await getSessionProvider();
+
+			await expect(
+				sessionProvider.saveLoginProfile(scope, {
+					id: 'ctx-1',
+					domain: 'example.com',
+					location: { regionId: 'eu-central-1', proxyCountry: 'DE', proxyCity: 'BERLIN' },
+				}),
+			).resolves.toEqual(savedLoginProfile);
+			expect(aiGatewayBrowserUseService.saveContext).toHaveBeenCalledWith({
+				userId: 'user-1',
+				attribution,
+				contextId: 'ctx-1',
+				domain: 'example.com',
+				region: 'eu-central-1',
+				proxyCountry: 'DE',
+				proxyCity: 'BERLIN',
+			});
+		});
+
+		it('gives a saved login profile without a proxy only its region', async () => {
+			const { proxyCountry, proxyCity, ...withoutProxy } = savedContext;
+			aiGatewayBrowserUseService.saveContext.mockResolvedValue(withoutProxy);
+			const { sessionProvider, scope } = await getSessionProvider();
+
+			const loginProfile = await sessionProvider.saveLoginProfile(scope, {
+				id: 'ctx-1',
+				domain: 'example.com',
+				location: { regionId: 'eu-central-1' },
+			});
+
+			expect(loginProfile.savedLocation).toStrictEqual({ regionId: 'eu-central-1' });
+		});
+
+		it('deletes a login profile as a context', async () => {
+			const { sessionProvider, scope } = await getSessionProvider();
+
+			await sessionProvider.deleteLoginProfile(scope, 'ctx-1');
+
+			expect(aiGatewayBrowserUseService.deleteContext).toHaveBeenCalledWith({
+				userId: 'user-1',
+				contextId: 'ctx-1',
+			});
+		});
+
+		it("lists the user's saved login profiles", async () => {
+			aiGatewayBrowserUseService.listSavedContexts.mockResolvedValue([savedContext]);
+			const { sessionProvider, scope } = await getSessionProvider();
+
+			await expect(sessionProvider.listSavedLoginProfiles(scope)).resolves.toEqual([
+				savedLoginProfile,
+			]);
+			expect(aiGatewayBrowserUseService.listSavedContexts).toHaveBeenCalledWith({
+				userId: 'user-1',
+			});
+		});
+
+		it("lists the user's saved login profiles for a domain", async () => {
+			aiGatewayBrowserUseService.listSavedContexts.mockResolvedValue([savedContext]);
+			const { sessionProvider, scope } = await getSessionProvider();
+
+			await expect(sessionProvider.listSavedLoginProfiles(scope, 'example.com')).resolves.toEqual([
+				savedLoginProfile,
+			]);
+			expect(aiGatewayBrowserUseService.listSavedContexts).toHaveBeenCalledWith({
+				userId: 'user-1',
+				domain: 'example.com',
+			});
 		});
 	});
 });
