@@ -110,20 +110,4 @@ export class KnowledgeCollectionFileRepository {
 			await manager.delete(BinaryDataFile, { fileId: In(batch) });
 		}
 	}
-
-	/** Deletes the file rows of the collections that the project owns. The collections stay. */
-	async deleteByProjectId(projectId: string, ctx: OperationContext): Promise<void> {
-		const manager = this.table.managerFor(ctx);
-		const collections = await manager.find(KnowledgeCollection, {
-			select: { id: true },
-			where: { projectId },
-		});
-
-		const collectionIds = collections.map((collection) => collection.id);
-
-		for (let start = 0; start < collectionIds.length; start += DELETE_BATCH_SIZE) {
-			const batch = collectionIds.slice(start, start + DELETE_BATCH_SIZE);
-			await manager.delete(KnowledgeFile, { knowledgeCollectionId: In(batch) });
-		}
-	}
 }

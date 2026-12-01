@@ -1142,8 +1142,11 @@ describe('UserService', () => {
 		const personalProject = Object.assign(new Project(), { id: 'personal-1', type: 'personal' });
 		const transfereeProject = Object.assign(new Project(), { id: 'team-1', type: 'team' });
 		const ownershipTransferService = mock<OwnershipTransferService>();
+		const afterUserDeleted = vi.fn<() => Promise<void>>();
 
 		beforeEach(() => {
+			afterUserDeleted.mockResolvedValue(undefined);
+			ownershipTransferService.finalizeUserDeletion.mockResolvedValue(afterUserDeleted);
 			userRepository.findByIdWithRole.mockResolvedValue(userToDelete);
 			projectRepository.getPersonalProjectForUserOrFail.mockResolvedValue(personalProject);
 			projectService.findProject.mockResolvedValue(transfereeProject);
@@ -1207,6 +1210,15 @@ describe('UserService', () => {
 			expect(userRepository.deleteAccount).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalled();
 			expect(externalHooks.run).not.toHaveBeenCalled();
+		});
+
+		it('runs the module work that waits for the commit after the account delete', async () => {
+			await userService.deleteUser(actor, userToDelete.id);
+
+			expect(afterUserDeleted).toHaveBeenCalledOnce();
+			expect(userRepository.deleteAccount.mock.invocationCallOrder[0]).toBeLessThan(
+				afterUserDeleted.mock.invocationCallOrder[0],
+			);
 		});
 
 		it.each([
