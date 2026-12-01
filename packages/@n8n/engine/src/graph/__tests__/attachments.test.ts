@@ -467,6 +467,18 @@ describe('findActionTargetPath', () => {
 		expect(findActionTargetPath(graph, 'agent', 'search')).toBeNull();
 	});
 
+	it('skips a hop into a node that is not in the graph', () => {
+		const graph = withAttachments([
+			{ from: 'search', to: 'ghost', kind: 'ai_tool', inputIndex: 0 },
+			{ from: 'search', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
+		]);
+
+		expect(findActionTargetPath(graph, 'agent', 'search')).toEqual({
+			kind: 'ai_tool',
+			attachedToNodeId: 'agent',
+		});
+	});
+
 	it('rejects a tool that attaches to another node', () => {
 		// The calculator attaches to the agent, so the approval node cannot target it.
 		expect(findActionTargetPath(agentGraph(), 'approval', 'calc')).toBeNull();
