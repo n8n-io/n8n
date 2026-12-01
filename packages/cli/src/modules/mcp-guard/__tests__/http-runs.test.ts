@@ -13,6 +13,8 @@ vi.mock('../network', () => ({
 	sendToNetwork: vi.fn(async () => new Response('{}')),
 }));
 
+const tenantLike = (name: string) => expect.stringMatching(new RegExp(`^${name}-[0-9a-f]{8}$`));
+
 const model: HydrationModel = { resolve: async () => ({}) as never };
 
 function setup(tenantExists = true, gymUrl = 'http://127.0.0.1:8083') {
@@ -41,10 +43,13 @@ describe('HttpRunRegistry', () => {
 
 		await registry.getOrCreate('Agent1-Chat1', model);
 
-		expect(admin.createTenant).toHaveBeenCalledWith('guard-agent1-chat1');
-		expect(admin.seed).toHaveBeenCalledWith('guard-agent1-chat1', GMAIL_PROFILE.placeholderSeed);
+		expect(admin.createTenant).toHaveBeenCalledWith(tenantLike('guard-agent1-chat1'));
+		expect(admin.seed).toHaveBeenCalledWith(
+			tenantLike('guard-agent1-chat1'),
+			GMAIL_PROFILE.placeholderSeed,
+		);
 		expect(admin.issueMcpCredential).toHaveBeenCalledWith(
-			'guard-agent1-chat1',
+			tenantLike('guard-agent1-chat1'),
 			'gmail',
 			'google_oauth',
 			'oauthTokenData.access_token',
@@ -63,7 +68,7 @@ describe('HttpRunRegistry', () => {
 		await registry.getOrCreate('agent-x', model);
 
 		expect(admin.issueMcpCredential).toHaveBeenCalledWith(
-			'guard-agent-x',
+			tenantLike('guard-agent-x'),
 			'google-gmail',
 			'google_oauth',
 			'oauthTokenData.access_token',
@@ -131,6 +136,47 @@ describe('HttpRunRegistry', () => {
 		expect(admin.forgetTenant).not.toHaveBeenCalled();
 	});
 
+	it('does not forget a tenant that another vendor made again while this run asked the gym', async () => {
+		const { registry, admin, epoch } = setup();
+		await registry.getOrCreate('agent-a', model);
+		admin.tenantExists.mockImplementationOnce(async () => {
+			epoch.value = 1;
+			return false;
+		});
+
+		const rebuilt = await registry.getOrCreate('agent-a', model);
+
+		expect(admin.forgetTenant).not.toHaveBeenCalled();
+		expect(rebuilt.epoch).toBe(1);
+	});
+
+	it('rebuilds a run when another vendor made the tenant again while this run asked the gym', async () => {
+		const { registry, admin, epoch } = setup();
+		const first = await registry.getOrCreate('agent-a', model);
+		admin.tenantExists.mockImplementationOnce(async () => {
+			epoch.value = 1;
+			return true;
+		});
+
+		const rebuilt = await registry.getOrCreate('agent-a', model);
+
+		expect(rebuilt).not.toBe(first);
+		expect(rebuilt.epoch).toBe(1);
+		expect(admin.forgetTenant).not.toHaveBeenCalled();
+	});
+
+	it('does not delete the tenant after a failed setup when the lease is gone', async () => {
+		const { registry, admin, epoch } = setup();
+		admin.seed.mockImplementationOnce(async () => {
+			epoch.value = 1;
+			throw new Error('seed failed');
+		});
+
+		await expect(registry.getOrCreate('agent-a', model)).rejects.toThrow('seed failed');
+
+		expect(admin.deleteTenant).not.toHaveBeenCalled();
+	});
+
 	it('does not release a lease for a run of an older epoch', async () => {
 		const { registry, admin, epoch } = setup(true);
 		await registry.getOrCreate('agent-a', model);
@@ -146,7 +192,17 @@ describe('HttpRunRegistry', () => {
 
 		await registry.getOrCreate('Agent X/1:chat', model);
 
-		expect(admin.createTenant).toHaveBeenCalledWith('guard-agent-x-1-chat');
+		expect(admin.createTenant).toHaveBeenCalledWith(tenantLike('guard-agent-x-1-chat'));
+	});
+
+	it('keeps two run ids apart that clean to the same name', async () => {
+		const { registry } = setup();
+
+		const a = await registry.getOrCreate('a-b-c', model);
+		const upper = await registry.getOrCreate('A-B-C', model);
+		const other = await registry.getOrCreate('a_b_c', model);
+
+		expect(new Set([a.tenant, upper.tenant, other.tenant]).size).toBe(3);
 	});
 
 	it('keeps the run when the gym cannot delete the tenant, so a later delete tries again', async () => {
@@ -163,7 +219,7 @@ describe('HttpRunRegistry', () => {
 		await registry.getOrCreate('agent-a', model);
 
 		expect(await registry.delete('agent-a')).toBe(true);
-		expect(admin.deleteTenant).toHaveBeenCalledWith('guard-agent-a');
+		expect(admin.deleteTenant).toHaveBeenCalledWith(tenantLike('guard-agent-a'));
 		expect(await registry.delete('agent-a')).toBe(false);
 	});
 
@@ -197,7 +253,7 @@ describe('HttpRunRegistry', () => {
 			vi.setSystemTime(Date.now() + 7 * 60 * 60 * 1000);
 			await registry.getOrCreate('agent-new', model);
 
-			expect(admin.deleteTenant).toHaveBeenCalledWith('guard-agent-old');
+			expect(admin.deleteTenant).toHaveBeenCalledWith(tenantLike('guard-agent-old'));
 		} finally {
 			vi.useRealTimers();
 		}
@@ -215,8 +271,8 @@ describe('HttpRunRegistry', () => {
 		const a = await registry.getOrCreate('agent-a-chat-1', model);
 		const b = await other.getOrCreate('agent-a-chat-1', model);
 
-		expect(a.tenant).toBe('guard-agent-a-chat-1');
-		expect(b.tenant).toBe('guard-agent-a-chat-1');
+		expect(a.tenant).toEqual(tenantLike('guard-agent-a-chat-1'));
+		expect(b.tenant).toBe(a.tenant);
 		expect(admin.seed).toHaveBeenCalledTimes(2);
 		expect(admin.issueMcpCredential).toHaveBeenCalledTimes(2);
 	});

@@ -10,11 +10,20 @@ export const REDACTED_SECRET = 'guard-redacted';
  */
 export type PathSecretPattern = RegExp;
 
-/** Matches from the start, also for a pattern with the flag `g` or `y`, which keeps `lastIndex` between calls. */
+/**
+ * Matches from the start, also for a pattern with the flag `g` or `y`, which keeps `lastIndex` between calls.
+ * A match that does not start at the first character is no match: the cut of the path would be wrong.
+ */
 function execFresh(pattern: PathSecretPattern | undefined, path: string): RegExpExecArray | null {
 	if (!pattern) return null;
 	pattern.lastIndex = 0;
-	return pattern.exec(path);
+	const match = pattern.exec(path);
+	return match?.index === 0 ? match : null;
+}
+
+/** True when the path has a secret or its placeholder, in the place that the pattern names. */
+export function holdsPathSecret(url: URL, pattern: PathSecretPattern | undefined): boolean {
+	return execFresh(pattern, url.pathname) !== null;
 }
 
 /** Replaces the secret of a path with `REDACTED_SECRET`. Returns the secret, so the caller can keep it. */

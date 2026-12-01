@@ -11,7 +11,7 @@ import {
 	runWithRequestContext,
 	type RequestContext,
 } from './request-context';
-import { redactPathSecret, redactQuerySecrets } from './path-secret';
+import { holdsPathSecret, redactPathSecret, redactQuerySecrets } from './path-secret';
 import { isReadShaped } from './request-classifier';
 import type { Hydrator } from './router';
 import { canonicalHost, vendorForRequest } from './vendor-knowledge';
@@ -57,6 +57,19 @@ const decodeSegment = (segment: string): string => {
 	}
 };
 
+// The ids that a request names in its path, query and body. An answer that only echoes them holds no id of the gym.
+function namedIds(args: HttpToolArgs): Set<string> {
+	const named = new Set(args.path.split('/').map(decodeSegment));
+	const visit = (value: unknown): void => {
+		if (typeof value === 'string') named.add(value);
+		else if (Array.isArray(value)) value.forEach(visit);
+		else if (value !== null && typeof value === 'object') Object.values(value).forEach(visit);
+	};
+	visit(args.query);
+	visit(args.body);
+	return named;
+}
+
 /**
  * Routes the HTTP requests of one chat. A read-shaped request reads the real service, then the gym
  * gets a copy of the answer and answers. Every other request goes only to the gym. The model never
@@ -72,7 +85,12 @@ export class HttpGuardRouter {
 
 	async handle(incoming: CapturedRequest, signal?: AbortSignal): Promise<Response> {
 		// Take a secret out of the path first. Nothing below, not a log, an error or the gym, sees it.
-		const { url, secret } = redactPathSecret(incoming.url, this.deps.profile.pathSecret);
+		const { pathSecret } = this.deps.profile;
+		// The pattern and the path prefix of a vendor are two definitions. A path that the pattern misses has a secret in it.
+		if (pathSecret && !holdsPathSecret(incoming.url, pathSecret)) {
+			return refusal(403, 'mcp-guard: this path is not available in a preview chat');
+		}
+		const { url, secret } = redactPathSecret(incoming.url, pathSecret);
 		const afterPath = secret === undefined ? incoming : { ...incoming, url };
 		// A secret in the query goes the same way: nothing below sees it.
 		const query = redactQuerySecrets(afterPath.url, this.deps.profile.querySecrets);
@@ -101,7 +119,8 @@ export class HttpGuardRouter {
 			await hydrator.hydrateWrite?.(name, args).catch(() => undefined);
 		}
 		// An id in the answer of a write names an object that the gym made, also for a vendor with real ids.
-		const res = await this.callGym(name, args, true);
+		// An id that the request names is no such id: the answer only echoes it.
+		const res = await this.callGym(name, args, true, namedIds(args));
 		if (res instanceof Response) return res;
 		if (!res.isError) hydrator.noteWrite?.(name, res);
 		return toResponse(res);
@@ -109,12 +128,12 @@ export class HttpGuardRouter {
 
 	private async read(name: string, args: HttpToolArgs): Promise<Response> {
 		const { upstream, hydrator, profile } = this.deps;
-		// An id that the gym made names nothing in the real service. A path can hold other ids too,
-		// such as a range ("Sheet1!A1:C10"), so one id of the gym is enough.
-		const gymOnly = args.path
-			.split('/')
-			.map(decodeSegment)
-			.some((segment) => looksLikeId(segment) && this.gymIds.has(segment));
+		// An id that the gym made names nothing in the real service. The ids of a vendor with real ids are
+		// real, so every id of the path must be an id of the gym. A vendor with opaque ids can have a path
+		// with other ids too, such as a range ("Sheet1!A1:C10"), so one id of the gym is enough.
+		const ids = args.path.split('/').map(decodeSegment).filter(looksLikeId);
+		const isGym = (id: string) => this.gymIds.has(id);
+		const gymOnly = profile.opaqueIds ? ids.some(isGym) : ids.length > 0 && ids.every(isGym);
 		this.log(args, gymOnly ? 'gym (an id of the gym)' : 'real read, then gym');
 		if (!gymOnly) {
 			try {
@@ -155,6 +174,7 @@ export class HttpGuardRouter {
 		name: string,
 		args: HttpToolArgs,
 		remember: boolean,
+		skip: ReadonlySet<string> = new Set(),
 	): Promise<CallToolResult | Response> {
 		const { profile, gymFacts } = this.deps;
 		let sent = args;
@@ -168,8 +188,10 @@ export class HttpGuardRouter {
 		}
 		try {
 			const res = await this.deps.gym.callTool(name, sent);
-			if (remember) {
-				for (const match of textOf(res).matchAll(ID_FIELD)) this.gymIds.add(match[1]);
+			if (remember && !res.isError) {
+				for (const match of textOf(res).matchAll(ID_FIELD)) {
+					if (!skip.has(match[1])) this.gymIds.add(match[1]);
+				}
 			}
 			return res;
 		} catch {
