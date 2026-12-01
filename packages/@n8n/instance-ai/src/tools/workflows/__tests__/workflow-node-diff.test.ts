@@ -1,6 +1,10 @@
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
 
-import { computeChangedNodeNames, downgradeUnchangedNodeBlockers } from '../workflow-node-diff';
+import {
+	computeChangedNodeNames,
+	downgradeUnchangedNodeBlockers,
+	restoreAutoAttachedCredentials,
+} from '../workflow-node-diff';
 import type { ValidationWarning } from '../workflow-validation-warnings';
 
 type NodeJSON = WorkflowJSON['nodes'][number];
@@ -765,6 +769,61 @@ describe('downgradeUnchangedNodeBlockers', () => {
 				saved,
 			);
 			expect(result.severity).toBe('error');
+		});
+	});
+});
+
+describe('restoreAutoAttachedCredentials', () => {
+	const savedCredentials = { openAiApi: { id: 'cred-1', name: 'My OpenAI' } };
+	const gatewayCredentials = {
+		openAiApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
+	};
+	const chatModel = (credentials: NodeJSON['credentials']) =>
+		makeNode({
+			id: 'cm-1',
+			name: 'OpenAI Chat Model',
+			type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+			parameters: { model: 'gpt-4o-mini', options: { temperature: 0.7 } },
+			credentials,
+		});
+	const finding = (parameterPath: string): ValidationWarning => ({
+		code: 'chat_model_validation',
+		message: 'OpenAI Chat Model: finding',
+		nodeName: 'OpenAI Chat Model',
+		parameterPath,
+		severity: 'error',
+	});
+	const restore = (parameterPath: string) => {
+		const workflow = makeWorkflow([chatModel(gatewayCredentials)]);
+		const authoredWorkflow = makeWorkflow([chatModel(savedCredentials)]);
+		const savedWorkflow = makeWorkflow([chatModel(savedCredentials)]);
+		const findings = [finding(parameterPath)];
+		const restored = restoreAutoAttachedCredentials({
+			workflow,
+			authoredWorkflow,
+			savedWorkflow,
+			findings,
+			downgraded: downgradeUnchangedNodeBlockers(
+				findings,
+				workflow,
+				savedWorkflow,
+				authoredWorkflow,
+			),
+		});
+		return { restored, credentials: workflow.nodes[0].credentials };
+	};
+
+	it('gives back the saved credentials when the credential cannot reach the model', () => {
+		expect(restore('model')).toEqual({
+			restored: ['OpenAI Chat Model'],
+			credentials: savedCredentials,
+		});
+	});
+
+	it('keeps the attached credentials when the finding is about a parameter the model rejects', () => {
+		expect(restore('options.temperature')).toEqual({
+			restored: [],
+			credentials: gatewayCredentials,
 		});
 	});
 });

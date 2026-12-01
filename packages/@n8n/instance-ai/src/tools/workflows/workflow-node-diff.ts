@@ -354,11 +354,20 @@ export function downgradeUnchangedNodeBlockers(
 	});
 }
 
+/** A chat-model finding on the model id. Only the live credential lookup reports these as errors. */
+function isModelReachFinding(finding: ValidationWarning): boolean {
+	return (
+		finding.code === 'chat_model_validation' &&
+		CHAT_MODEL_ID_PARAMETER_KEYS.some((key) => key === finding.parameterPath)
+	);
+}
+
 /**
- * Names of the nodes that a downgrade made informational. `findings` and
- * `downgraded` are the input and the output of `downgradeUnchangedNodeBlockers`.
+ * Names of the nodes where a downgrade made a model-reach finding
+ * informational. `findings` and `downgraded` are the input and the output of
+ * `downgradeUnchangedNodeBlockers`.
  */
-function downgradedNodeNames(
+function downgradedModelReachNodeNames(
 	findings: ValidationWarning[],
 	downgraded: ValidationWarning[],
 ): Set<string> {
@@ -366,16 +375,18 @@ function downgradedNodeNames(
 	findings.forEach((finding, index) => {
 		const result = downgraded[index];
 		if (finding.severity === 'informational' || result?.severity !== 'informational') return;
+		if (!isModelReachFinding(finding)) return;
 		if (result.nodeName) names.add(result.nodeName);
 	});
 	return names;
 }
 
 /**
- * Give back the builder's credentials to nodes whose finding a downgrade made
- * informational, when credential resolution changed their credentials on its
- * own. The finding is about those new credentials, so the save must not keep
- * them. The node then stays as the user saved it. Parameters that resolution
+ * Give back the builder's credentials to nodes whose model-reach finding a
+ * downgrade made informational, when credential resolution changed their
+ * credentials on its own. The finding is about those new credentials, so the
+ * save must not keep them. Other findings, such as a rejected temperature, do
+ * not depend on the credential, so the attached credentials stay. The node then stays as the user saved it. Parameters that resolution
  * changed with the credentials go back too. Other parameter changes stay, for
  * example setup values that save preparation restored.
  * `resolvedWorkflow` is the workflow right after credential resolution. It is
@@ -394,7 +405,7 @@ export function restoreAutoAttachedCredentials(input: {
 	const findCounterpart = counterpartFinder(input.savedWorkflow);
 	const authoredByName = nodesByName(input.authoredWorkflow);
 	const resolvedByName = nodesByName(input.resolvedWorkflow ?? input.workflow);
-	const downgradedNames = downgradedNodeNames(input.findings, input.downgraded);
+	const downgradedNames = downgradedModelReachNodeNames(input.findings, input.downgraded);
 	const restored: string[] = [];
 	for (const node of input.workflow.nodes) {
 		if (!node.name || !downgradedNames.has(node.name)) continue;
