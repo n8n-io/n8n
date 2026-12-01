@@ -25,7 +25,10 @@ import {
 	type ScopedMemoryTaskHandle,
 	type ScopedMemoryTaskResult,
 } from './scoped-memory-task-runner';
-import { settleOrphanedToolMessagesWithChanges } from './strip-orphaned-tool-messages';
+import {
+	settleOrphanedToolMessages,
+	settleOrphanedToolMessagesWithChanges,
+} from './strip-orphaned-tool-messages';
 import { messageToText } from './message-text';
 import {
 	DEFAULT_MEMORY_POLICY,
@@ -320,7 +323,10 @@ export class MemoryOrchestrator {
 			if (memMessages.length > 0) {
 				// Settle (not strip) so an abandoned suspension stays visible as an
 				// explicit "never completed" record instead of vanishing (INS-1223).
-				const { settled, changed } = settleOrphanedToolMessagesWithChanges(memMessages);
+				const { settled, changed } = settleOrphanedToolMessagesWithChanges(
+					memMessages,
+					new Set(options.pendingBackgroundToolCallIds),
+				);
 				list.addHistory(settled);
 				if (options.persistence.persistSettledSuspensions && changed.length > 0) {
 					await this.persistSettledHistory(changed, options.persistence, telemetry);
@@ -332,6 +338,26 @@ export class MemoryOrchestrator {
 		}
 
 		await this.setListObservationLogMemory(list, options?.persistence);
+	}
+
+	async refreshHistoryForContinuation(
+		list: AgentMessageList,
+		options: (RunOptions & ExecutionOptions) | undefined,
+		signal: AbortSignal,
+	): Promise<void> {
+		if (!this.config.memory || !options?.persistence) return;
+		const { messages, notes, earlierLoadedSkillIds } = await this.loadHistoryForRun(
+			{ ...options, persistence: options.persistence },
+			this.runtimeTelemetry.resolve(options),
+		);
+		signal.throwIfAborted();
+		list.refreshHistory(
+			settleOrphanedToolMessages(messages, new Set(options.pendingBackgroundToolCallIds)),
+		);
+		if (earlierLoadedSkillIds) list.addEarlierLoadedSkills(earlierLoadedSkillIds);
+		list.maskObservedMessages(this.resume?.current?.resumeFrom ?? undefined);
+		this.requestSize.invalidate();
+		await this.setListObservationLogMemory(list, options.persistence, { notes });
 	}
 
 	/**
@@ -629,14 +655,20 @@ export class MemoryOrchestrator {
 		list: AgentMessageList,
 		options: (RunOptions & ExecutionOptions) | undefined,
 	): Promise<void> {
-		const changed = stripEncryptedReasoning(list.messages());
-		const turn = new Set(list.turnDelta());
-		const history = changed.filter((message) => !turn.has(message));
+		const changedIds = new Set(stripEncryptedReasoning(list.messages()).map(({ id }) => id));
 		const memory = this.config.memory;
 		const persistence = options?.persistence;
-		if (!memory || !persistence || history.length === 0) return;
+		if (!memory || !persistence || changedIds.size === 0) return;
 		try {
-			// No host metadata: these messages belong to earlier runs.
+			// Strip reasoning from stored messages so temporary tool results stay in memory only.
+			const stored = await memory.getMessages(persistence.threadId, {
+				resourceId: persistence.resourceId,
+			});
+			const history = stripEncryptedReasoning(
+				stored.filter(({ id }) => changedIds.has(id)).map((message) => ({ ...message })),
+			);
+			if (history.length === 0) return;
+			// Keep the execution links already on the stored messages.
 			await this.saveMessagesWithSpan(
 				memory,
 				persistence.threadId,

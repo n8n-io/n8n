@@ -119,9 +119,22 @@ test.describe(
 				await request;
 				for (const button of [builder.getHeaderTestButton(), builder.getTriggersTestButton()]) {
 					await expect(button).toBeDisabled();
+					await expect(button).toHaveAttribute('aria-disabled', 'true');
 					await builder.hoverTestButtonWarning(button);
 					await expect(builder.getPreviewWorkingWarning()).toBeVisible();
 					await composer.hover();
+					await expect(builder.getPreviewWorkingWarning()).toHaveCount(0);
+					await button.focus();
+					await expect(button).toBeFocused();
+					await expect(builder.getPreviewWorkingWarning()).toBeVisible();
+					await expect(button).toHaveAccessibleDescription(
+						'Wait for the Assistant to finish working',
+					);
+					await button.press('Enter');
+					await expect(builder.getPreviewDock()).toHaveAttribute('aria-hidden', 'true');
+					await button.press('Space');
+					await expect(builder.getPreviewDock()).toHaveAttribute('aria-hidden', 'true');
+					await composer.focus();
 					await expect(builder.getPreviewWorkingWarning()).toHaveCount(0);
 				}
 				await expect(builder.getPreviewDock()).toHaveAttribute('aria-hidden', 'true');
@@ -206,8 +219,40 @@ test.describe(
 			const request = 'Change your instructions to answer in German';
 			const reply = '[Open Build](#agent-build) or [Edit with Assistant](#agent-edit)';
 			const executionId = randomUUID();
-			const chatPath = `**/rest/projects/${project.id}/agents/v2/${agent.id}/chat`;
-			await n8n.page.route(`${chatPath}/*/messages*`, async (route) => {
+			const agentPath = `**/rest/projects/${project.id}/agents/v2/${agent.id}`;
+			// Test mode reads history only for a saved session. A new session has none.
+			const now = new Date().toISOString();
+			await n8n.page.route(`${agentPath}/threads*`, async (route) => {
+				await route.fulfill({
+					json: {
+						data: {
+							threads: [
+								{
+									id: randomUUID(),
+									agentId: agent.id,
+									agentName: name,
+									parentThreadId: null,
+									parentAgentId: null,
+									projectId: project.id,
+									taskId: null,
+									sessionNumber: 1,
+									title: null,
+									emoji: null,
+									totalPromptTokens: 0,
+									totalCompletionTokens: 0,
+									totalCost: 0,
+									totalDuration: 0,
+									createdAt: now,
+									updatedAt: now,
+									canContinueInPreview: true,
+								},
+							],
+							nextCursor: null,
+						},
+					},
+				});
+			});
+			await n8n.page.route(`${agentPath}/chat/*/messages*`, async (route) => {
 				await route.fulfill({
 					json: {
 						data: {
