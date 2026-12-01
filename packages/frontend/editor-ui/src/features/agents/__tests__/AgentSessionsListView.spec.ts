@@ -105,6 +105,12 @@ vi.mock('@n8n/i18n', () => ({
 					'agentSessions.origin.n8nChat': 'n8n Chat',
 					'agentSessions.origin.webhook': 'API',
 					'agentSessions.origin.publicApi': 'Public API',
+					'agentSessions.origin.slack': 'Slack',
+					'agentSessions.origin.telegram': 'Telegram',
+					'agentSessions.origin.linear': 'Linear',
+					'agentSessions.origin.discord': 'Discord',
+					'agentSessions.origin.whatsapp': 'WhatsApp',
+					'agentSessions.origin.teams': 'Microsoft Teams',
 					'agentSessions.empty': 'No agent sessions',
 					'agentSessions.emptyDescription':
 						'Sessions will appear here after you preview your agent.',
@@ -972,11 +978,11 @@ describe('AgentSessionsListView', () => {
 	});
 
 	it.each([
-		[{ source: 'slack' }, 'agentSessions.origin.slack', 'slack'],
-		[{ source: 'telegram' }, 'agentSessions.origin.telegram', 'telegram'],
-		[{ source: 'linear' }, 'agentSessions.origin.linear', 'linear'],
-		[{ source: 'discord' }, 'agentSessions.origin.discord', 'discord'],
-		[{ source: 'whatsapp' }, 'agentSessions.origin.whatsapp', 'whatsapp'],
+		[{ source: 'slack' }, 'Slack', 'slack'],
+		[{ source: 'telegram' }, 'Telegram', 'telegram'],
+		[{ source: 'linear' }, 'Linear', 'linear'],
+		[{ source: 'discord' }, 'Discord', 'discord'],
+		[{ source: 'whatsapp' }, 'WhatsApp', 'whatsapp'],
 		[{ source: 'instance-ai' }, 'n8n Assistant', 'n8n-assistant'],
 		[{ source: 'mcp' }, 'MCP', 'flask-conical'],
 		[{ source: null }, 'Preview', 'flask-conical'],
@@ -991,9 +997,9 @@ describe('AgentSessionsListView', () => {
 		[{ parentThreadId: 'parent-1', source: 'slack' }, 'Sub-agent', 'bot'],
 		[{ source: 'task' }, 'Schedule', 'clock'],
 		[{ taskId: 'task-1', source: 'slack' }, 'Schedule', 'clock'],
-		[{ source: 'teams' }, 'agentSessions.origin.teams', 'teams'],
+		[{ source: 'teams' }, 'Microsoft Teams', 'teams'],
 		[{ source: 'future-channel' }, 'Future-channel', 'plug'],
-		[{ source: ' Slack ' }, 'agentSessions.origin.slack', 'slack'],
+		[{ source: ' Slack ' }, 'Slack', 'slack'],
 	] as const)(
 		'renders origin chip for %j as %s with the %s icon',
 		async (overrides, expectedLabel, expectedIcon) => {
