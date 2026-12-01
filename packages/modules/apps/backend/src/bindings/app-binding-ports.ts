@@ -11,6 +11,8 @@ import type {
 	AppRuntimeRowInput,
 	AppWorkflowBinding,
 	AppWorkflowRunResult,
+	CreateDataTableDto,
+	CreateWorkflowDto,
 	DataTableFilter,
 	ListDataTableContentQueryDto,
 } from '@n8n/api-types';
@@ -131,6 +133,41 @@ export interface AppAgentTurn {
 	events: AsyncIterable<AgentSseEvent>;
 }
 
+/** The fields of a workflow that a template can set. */
+export type AppTemplateWorkflow = Pick<
+	CreateWorkflowDto,
+	'name' | 'nodes' | 'connections' | 'settings'
+>;
+
+/** The fields of a data table that a template can set. */
+export type AppTemplateDataTable = Pick<CreateDataTableDto, 'name' | 'columns'>;
+
+/**
+ * Creates the resources of an app template. Every method acts as `user` and
+ * checks that the user can create the resource in the project.
+ */
+export abstract class AppTemplateResourcePort {
+	/** Throws a `UserError` subclass when `user` cannot create the listed resource kinds in the project. */
+	abstract assertCanCreate(
+		user: User,
+		projectId: string,
+		kinds: { workflows: boolean; dataTables: boolean },
+	): Promise<void>;
+
+	abstract createDataTable(
+		user: User,
+		projectId: string,
+		table: AppTemplateDataTable,
+	): Promise<{ id: string }>;
+
+	/** The new workflow is unpublished. */
+	abstract createWorkflow(
+		user: User,
+		projectId: string,
+		workflow: AppTemplateWorkflow,
+	): Promise<{ id: string }>;
+}
+
 /**
  * The CLI registers this resolver when it loads the module. The module calls it
  * in `init()`, because the adapters need the database connection, which does not
@@ -141,6 +178,7 @@ export abstract class AppBindingAdapters {
 		dataTables: AppDataTablePort;
 		workflows: AppWorkflowPort;
 		agents: AppAgentPort;
+		templateResources: AppTemplateResourcePort;
 	};
 }
 

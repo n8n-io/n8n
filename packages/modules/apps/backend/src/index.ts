@@ -14,8 +14,11 @@ export {
 	AppAgentPort,
 	AppBindingAdapters,
 	AppDataTablePort,
+	AppTemplateResourcePort,
 	AppWorkflowPort,
 	type AppAgentTurn,
+	type AppTemplateDataTable,
+	type AppTemplateWorkflow,
 	type AppCallContext,
 	type AppRow,
 } from './bindings/app-binding-ports';

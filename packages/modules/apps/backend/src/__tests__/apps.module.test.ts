@@ -19,6 +19,7 @@ import {
 	AppAgentPort,
 	AppBindingAdapters,
 	AppDataTablePort,
+	AppTemplateResourcePort,
 	AppWorkflowPort,
 } from '../bindings/app-binding-ports';
 import { AppBlobStore } from '../storage/app-blob-store';
@@ -64,7 +65,8 @@ describe('AppsModule', () => {
 		const dataTables = mock<AppDataTablePort>();
 		const workflows = mock<AppWorkflowPort>();
 		const agents = mock<AppAgentPort>();
-		const resolve = vi.fn(() => ({ dataTables, workflows, agents }));
+		const templateResources = mock<AppTemplateResourcePort>();
+		const resolve = vi.fn(() => ({ dataTables, workflows, agents, templateResources }));
 		Container.set(AppBindingAdapters, { resolve });
 		const module = new AppsModule();
 		expect((await module.entities()).map((entity) => entity.name)).toEqual([
@@ -77,6 +79,7 @@ describe('AppsModule', () => {
 		expect(Container.get(AppDataTablePort)).toBe(dataTables);
 		expect(Container.get(AppWorkflowPort)).toBe(workflows);
 		expect(Container.get(AppAgentPort)).toBe(agents);
+		expect(Container.get(AppTemplateResourcePort)).toBe(templateResources);
 		expect(blobs.init).toHaveBeenCalledOnce();
 		expect(Container.get(AppSourceVersionStore)).toBe(sourceVersions);
 		expect(Container.get(AppBuildResultStore)).toBe(buildResults);
@@ -103,6 +106,7 @@ describe('AppsModule', () => {
 				dataTables: mock<AppDataTablePort>(),
 				workflows: mock<AppWorkflowPort>(),
 				agents: mock<AppAgentPort>(),
+				templateResources: mock<AppTemplateResourcePort>(),
 			}),
 		});
 		const grants = mock<AppGrantRevocation>();
