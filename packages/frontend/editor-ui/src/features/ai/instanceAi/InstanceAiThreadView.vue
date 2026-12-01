@@ -1000,6 +1000,7 @@ function handleNewThreadClick() {
 							<InstanceAiGatewayActionsOffer
 								v-if="gatewayActionsOffer"
 								:chips="gatewayActionsOffer.chips"
+								:target-type="gatewayActionsOffer.targetType"
 								@add="addGatewayAction"
 							/>
 						</Transition>

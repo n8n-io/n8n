@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { McpRegistryServerResponse } from '@n8n/api-types';
 
 import {
+	agentChangeOf,
+	agentToOfferNodes,
 	getGatewayActionsOffer,
 	matchGatewayActions,
 	toGatewayActionAttachment,
@@ -35,20 +37,20 @@ const readEntireWebsite: GatewayActionChip = {
 function input(overrides: Partial<GatewayActionsOfferInput> = {}): GatewayActionsOfferInput {
 	return {
 		isRunSettled: true,
-		latestBuildWorkflowId: 'wf-1',
+		latestBuildId: 'wf-1',
 		lastRunSucceeded: true,
 		isAiGatewayEnabled: true,
 		balance: 5,
 		actions: [searchTheWeb, readWebPage],
 		requestText:
 			'Every morning, send me the news about our competitors and the article behind each url',
-		workflowNodes: [
+		builtNodes: [
 			{ type: 'n8n-nodes-base.scheduleTrigger', name: 'Every morning' },
 			{ type: 'n8n-nodes-base.slack', name: 'Send digest' },
 		],
 		attachedSlugs: [],
 		hiddenSlugs: [],
-		replyBuiltWorkflow: true,
+		replyBuilt: true,
 		...overrides,
 	};
 }
@@ -114,6 +116,54 @@ describe('toGatewayActionAttachment', () => {
 	});
 });
 
+describe('agentChangeOf', () => {
+	const toolCall = (result: unknown, toolName = 'agent_builder_patch_config') => ({
+		toolCallId: 'tc-1',
+		toolName,
+		args: {},
+		result,
+		isLoading: false,
+	});
+
+	it('reads the Agent that a builder call changed', () => {
+		expect(
+			agentChangeOf(toolCall({ configMutated: true, agentId: 'agent-1', projectId: 'p-1' })),
+		).toEqual({ agentId: 'agent-1', projectId: 'p-1' });
+	});
+
+	it.each([
+		['a call that changed nothing', { agentId: 'agent-1', projectId: 'p-1' }],
+		['a result without a project', { configMutated: true, agentId: 'agent-1' }],
+		['a call that has no result yet', undefined],
+	])('ignores %s', (_case, result) => {
+		expect(agentChangeOf(toolCall(result))).toBeUndefined();
+	});
+});
+
+describe('agentToOfferNodes', () => {
+	it('gives the config as text, and each MCP server as a node of its type', () => {
+		const nodes = agentToOfferNodes({
+			name: 'Research assistant',
+			config: {
+				instructions: 'Find news about each competitor',
+				mcpServers: [
+					{ name: 'Read web page', metadata: { nodeTypeName: readWebPage.nodeTypeName } },
+					{ name: 'Own server' },
+				],
+			},
+		});
+
+		expect(nodes.map(({ type }) => type)).toContain(readWebPage.nodeTypeName);
+		expect(matchGatewayActions([searchTheWeb], JSON.stringify(nodes))).toEqual([searchTheWeb]);
+	});
+
+	it('works for an Agent without config', () => {
+		expect(agentToOfferNodes({ name: 'New agent' })).toEqual([
+			{ type: 'agent', name: 'New agent', parameters: undefined },
+		]);
+	});
+});
+
 describe('matchGatewayActions', () => {
 	const actions = [searchTheWeb, readWebPage, readEntireWebsite];
 
@@ -148,7 +198,7 @@ describe('matchGatewayActions', () => {
 describe('getGatewayActionsOffer', () => {
 	it('offers the actions that fit the build, after its test run worked', () => {
 		expect(getGatewayActionsOffer(input())).toEqual({
-			workflowId: 'wf-1',
+			targetId: 'wf-1',
 			chips: [searchTheWeb, readWebPage],
 		});
 	});
@@ -158,7 +208,7 @@ describe('getGatewayActionsOffer', () => {
 		const offer = getGatewayActionsOffer(
 			input({
 				requestText: 'When someone fills in my contact form, add them to a sheet',
-				workflowNodes: [{ type: 'n8n-nodes-base.formTrigger', name: 'Contact form' }],
+				builtNodes: [{ type: 'n8n-nodes-base.formTrigger', name: 'Contact form' }],
 			}),
 		);
 
@@ -169,7 +219,7 @@ describe('getGatewayActionsOffer', () => {
 		const offer = getGatewayActionsOffer(
 			input({
 				requestText: 'Summarize what people send in my form',
-				workflowNodes: [
+				builtNodes: [
 					{
 						type: 'n8n-nodes-base.formTrigger',
 						name: 'Form',
@@ -187,9 +237,9 @@ describe('getGatewayActionsOffer', () => {
 		it('ignores the text of the built nodes', () => {
 			const offer = getGatewayActionsOffer(
 				input({
-					replyBuiltWorkflow: false,
+					replyBuilt: false,
 					requestText: 'How do I post the result to Teams instead?',
-					workflowNodes: [
+					builtNodes: [
 						{
 							type: 'n8n-nodes-base.set',
 							name: 'Shape article',
@@ -205,7 +255,7 @@ describe('getGatewayActionsOffer', () => {
 		it('offers the actions that the question names', () => {
 			const offer = getGatewayActionsOffer(
 				input({
-					replyBuiltWorkflow: false,
+					replyBuilt: false,
 					actions: [searchTheWeb, readWebPage, readEntireWebsite],
 					requestText: 'What is the best way to also read their entire website?',
 				}),
@@ -229,12 +279,12 @@ describe('getGatewayActionsOffer', () => {
 
 	it.each<[string, Partial<GatewayActionsOfferInput>]>([
 		['while the run is still going', { isRunSettled: false }],
-		['without a build in the thread', { latestBuildWorkflowId: null }],
+		['without a build in the thread', { latestBuildId: null }],
 		['when the test run did not work', { lastRunSucceeded: false }],
 		['when Gateway credits are off', { isAiGatewayEnabled: false }],
 		['when the balance is empty', { balance: 0 }],
 		['before the balance is known', { balance: undefined }],
-		['before the workflow nodes are known', { workflowNodes: undefined }],
+		['before the workflow nodes are known', { builtNodes: undefined }],
 		['when there are no actions', { actions: [] }],
 	])('offers nothing %s', (_case, overrides) => {
 		expect(getGatewayActionsOffer(input(overrides))).toBeNull();
@@ -243,7 +293,7 @@ describe('getGatewayActionsOffer', () => {
 	it('leaves out an action that the workflow already has', () => {
 		const offer = getGatewayActionsOffer(
 			input({
-				workflowNodes: [{ type: searchTheWeb.nodeTypeName, name: 'Search the web' }],
+				builtNodes: [{ type: searchTheWeb.nodeTypeName, name: 'Search the web' }],
 			}),
 		);
 
@@ -253,7 +303,7 @@ describe('getGatewayActionsOffer', () => {
 	it('offers nothing when the workflow has every action', () => {
 		const offer = getGatewayActionsOffer(
 			input({
-				workflowNodes: [
+				builtNodes: [
 					{ type: searchTheWeb.nodeTypeName, name: 'Search the web' },
 					{ type: readWebPage.nodeTypeName, name: 'Read web page' },
 				],
@@ -275,7 +325,7 @@ describe('getGatewayActionsOffer', () => {
 			input({ attachedSlugs: [searchTheWeb.slug, readWebPage.slug] }),
 		);
 
-		expect(offer).toEqual({ workflowId: 'wf-1', chips: [] });
+		expect(offer).toEqual({ targetId: 'wf-1', chips: [] });
 	});
 
 	// An action picked in the @ menu was not taken from the row, so removing its

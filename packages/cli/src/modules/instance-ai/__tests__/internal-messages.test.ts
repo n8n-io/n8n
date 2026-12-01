@@ -1208,6 +1208,14 @@ describe('buildThreadArtifactsBlock', () => {
 			expect(prose).toContain('same test input');
 		});
 
+		// The offer also follows an Agent build, where the actions become MCP servers.
+		it('says how to add the actions to an Agent too', () => {
+			const prose = proseOf(buildThreadArtifactsBlock(undefined, [searchTheWeb]));
+
+			expect(prose).toContain('workflow or Agent');
+			expect(prose).toContain('MCP server on Gateway credits');
+		});
+
 		// The editor hand-off text does not fit: the user did not open the thread from
 		// the editor, and the request is to change and run the workflow.
 		it('does not present the chosen actions as an editor hand-off', () => {

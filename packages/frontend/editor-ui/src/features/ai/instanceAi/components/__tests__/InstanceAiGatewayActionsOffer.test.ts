@@ -60,6 +60,16 @@ describe('InstanceAiGatewayActionsOffer', () => {
 		expect(emitted().add).toEqual([[readWebPage]]);
 	});
 
+	it('asks about the Agent when the actions are for an Agent', () => {
+		const { getByTestId } = renderComponent({
+			props: { chips: [searchTheWeb], targetType: 'agent' },
+		});
+
+		expect(getByTestId('instance-ai-gateway-actions-offer')).toHaveTextContent(
+			'Want to give this agent more tools?',
+		);
+	});
+
 	it('tells the user to send once every action is in the input', () => {
 		const { getByTestId, queryAllByTestId } = renderComponent({ props: { chips: [] } });
 

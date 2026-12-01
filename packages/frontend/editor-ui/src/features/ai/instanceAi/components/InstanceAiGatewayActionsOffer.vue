@@ -11,7 +11,14 @@ import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import type { GatewayActionChip } from '../gatewayActionsOffer';
 
-defineProps<{ chips: GatewayActionChip[] }>();
+withDefaults(
+	defineProps<{
+		chips: GatewayActionChip[];
+		/** What the actions would be added to, named in the offer line. */
+		targetType?: 'workflow' | 'agent';
+	}>(),
+	{ targetType: 'workflow' },
+);
 
 defineEmits<{
 	add: [chip: GatewayActionChip];
@@ -26,7 +33,11 @@ const nodeTypesStore = useNodeTypesStore();
 		<N8nText tag="p">
 			{{
 				chips.length > 0
-					? i18n.baseText('instanceAi.gatewayActions.prompt')
+					? i18n.baseText(
+							targetType === 'agent'
+								? 'instanceAi.gatewayActions.promptAgent'
+								: 'instanceAi.gatewayActions.prompt',
+						)
 					: i18n.baseText('instanceAi.gatewayActions.allChosen')
 			}}
 		</N8nText>

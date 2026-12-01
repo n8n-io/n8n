@@ -1,4 +1,6 @@
 import type { InstanceAiGatewayActionAttachment, McpRegistryServerResponse } from '@n8n/api-types';
+import { isRecord } from '@n8n/utils/is-record';
+import type { ArtifactToolCall } from './artifactTurns';
 
 /** A Gateway credits action that the offer shows as a chip. */
 export interface GatewayActionChip {
@@ -13,7 +15,8 @@ export interface GatewayActionChip {
 }
 
 export interface GatewayActionsOffer {
-	workflowId: string;
+	/** The workflow or Agent that the offered actions would be added to. */
+	targetId: string;
 	/** Empty while the user has attached every offered action, so the offer row stays. */
 	chips: GatewayActionChip[];
 }
@@ -27,14 +30,13 @@ export interface GatewayActionsOfferNode {
 
 export interface GatewayActionsOfferInput {
 	isRunSettled: boolean;
-	/** The workflow that the reply built or, under an answer, the latest one in the thread. */
-	latestBuildWorkflowId: string | null;
+	/** The workflow or Agent that the reply built or, under an answer, the latest one in the thread. */
+	latestBuildId: string | null;
 	/**
-	 * Whether the reply to the latest user message built the workflow. Under a
-	 * reply that only answers, the built nodes would match every time, so only the
-	 * question counts.
+	 * Whether the reply to the latest user message built it. Under a reply that
+	 * only answers, the built text would match every time, so only the question counts.
 	 */
-	replyBuiltWorkflow: boolean;
+	replyBuilt: boolean;
 	lastRunSucceeded: boolean;
 	isAiGatewayEnabled: boolean;
 	/** `undefined` until the wallet is loaded. */
@@ -42,11 +44,46 @@ export interface GatewayActionsOfferInput {
 	actions: readonly GatewayActionChip[];
 	/** The latest user message: the build request or the question. */
 	requestText: string;
-	/** `undefined` until the workflow is loaded. */
-	workflowNodes: readonly GatewayActionsOfferNode[] | undefined;
+	/** The workflow nodes, or an Agent as nodes (`agentToOfferNodes`). `undefined` until loaded. */
+	builtNodes: readonly GatewayActionsOfferNode[] | undefined;
 	attachedSlugs: readonly string[];
 	/** Actions the user picked in the @ menu for this draft. Removing their pill must not offer them. */
 	hiddenSlugs: readonly string[];
+}
+
+/** The parts of an Agent that the offer reads. */
+export interface GatewayActionsOfferAgent {
+	name: string;
+	config?: {
+		mcpServers?: ReadonlyArray<{ name: string; metadata?: { nodeTypeName?: string } | null }>;
+	} | null;
+}
+
+/** The Agent that an Agent builder call created or changed, read from its result. */
+export function agentChangeOf(
+	toolCall: ArtifactToolCall,
+): { agentId: string; projectId: string } | undefined {
+	const { result } = toolCall;
+	if (!isRecord(result) || result.configMutated !== true) return undefined;
+	const { agentId, projectId } = result;
+	if (typeof agentId !== 'string' || typeof projectId !== 'string') return undefined;
+	return { agentId, projectId };
+}
+
+/**
+ * An Agent in the shape the offer reads for a workflow: its config as the text
+ * to match, and each MCP server as a node of its type, so an action that the
+ * Agent already has is left out.
+ */
+export function agentToOfferNodes(agent: GatewayActionsOfferAgent): GatewayActionsOfferNode[] {
+	return [
+		{ type: 'agent', name: agent.name, parameters: agent.config ?? undefined },
+		...(agent.config?.mcpServers ?? []).flatMap((server) =>
+			server.metadata?.nodeTypeName
+				? [{ type: server.metadata.nodeTypeName, name: server.name }]
+				: [],
+		),
+	];
 }
 
 /** More chips would turn a suggestion into a catalog. */
@@ -139,22 +176,22 @@ function buildText(requestText: string, nodes: readonly GatewayActionsOfferNode[
 export function getGatewayActionsOffer(
 	input: GatewayActionsOfferInput,
 ): GatewayActionsOffer | null {
-	const workflowId = input.latestBuildWorkflowId;
-	if (!input.isRunSettled || !workflowId || !input.lastRunSucceeded) return null;
+	const targetId = input.latestBuildId;
+	if (!input.isRunSettled || !targetId || !input.lastRunSucceeded) return null;
 	if (!input.isAiGatewayEnabled || input.balance === undefined || input.balance <= 0) return null;
-	if (!input.workflowNodes) return null;
+	if (!input.builtNodes) return null;
 
-	const inWorkflow = new Set(input.workflowNodes.map((node) => node.type));
+	const inWorkflow = new Set(input.builtNodes.map((node) => node.type));
 	const hidden = new Set(input.hiddenSlugs);
 	const missing = input.actions.filter(
 		(action) => !inWorkflow.has(action.nodeTypeName) && !hidden.has(action.slug),
 	);
-	const text = input.replyBuiltWorkflow
-		? buildText(input.requestText, input.workflowNodes)
+	const text = input.replyBuilt
+		? buildText(input.requestText, input.builtNodes)
 		: input.requestText;
 	const offered = matchGatewayActions(missing, text).slice(0, MAX_OFFERED_ACTIONS);
 	if (offered.length === 0) return null;
 
 	const attached = new Set(input.attachedSlugs);
-	return { workflowId, chips: offered.filter((action) => !attached.has(action.slug)) };
+	return { targetId, chips: offered.filter((action) => !attached.has(action.slug)) };
 }

@@ -7,7 +7,11 @@
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import { camelCase } from 'change-case';
 
-import { isAiGatewayMcpServer, type McpRegistryServer } from './mcp-registry.types';
+import {
+	isAiGatewayAction,
+	isAiGatewayMcpServer,
+	type McpRegistryServer,
+} from './mcp-registry.types';
 import {
 	getConfiguredEndpointUrl,
 	resolveMcpRegistryConnection,
@@ -51,7 +55,8 @@ function toSearchResult(server: McpRegistryServer): McpRegistrySearchResult | nu
 	const isAiGatewayOnly = isAiGatewayMcpServer(server);
 	return {
 		slug: server.slug,
-		name: camelCase(server.slug),
+		// The display name of the Agent's entry. An action is named after its task, as its node is.
+		name: isAiGatewayAction(server) ? server.title : camelCase(server.slug),
 		title: server.title,
 		description: server.tagline,
 		url: getConfiguredEndpointUrl(connection),

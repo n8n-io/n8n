@@ -2,10 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { effectScope, ref, type EffectScope } from 'vue';
 import type { McpRegistryServerResponse } from '@n8n/api-types';
-import type { ArtifactTurn } from '../../artifactTurns';
+import type { ArtifactToolCall, ArtifactTurn } from '../../artifactTurns';
 
 const fetchMcpRegistryCatalog = vi.fn();
 const getWorkflow = vi.fn();
+const getAgent = vi.fn();
 const fetchWallet = vi.fn();
 const latestBuild = ref<{ workflowId: string; toolCallId: string } | undefined>();
 const latestRuns = ref(new Map<string, { executionId: string; status: 'success' | 'error' }>());
@@ -21,14 +22,17 @@ vi.mock('@/app/api/workflows', () => ({
 vi.mock('@/app/stores/aiGateway.store', () => ({ useAiGatewayStore: () => aiGateway }));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
 vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
-// The helpers find the build and its run only in the turns that hold the build reply.
-const hasBuildReply = (turns: Array<{ id: string }>) =>
-	turns.some(({ id }) => id === 'build-reply');
+vi.mock('@/features/agents/composables/useAgentApi', () => ({
+	getAgent: (...args: unknown[]) => getAgent(...args),
+}));
+// The helpers find the workflow build, and its run, only in the `build` tool call.
+const hasBuildCall = (turns: ArtifactTurn[]) =>
+	turns.some(({ toolCalls }) => toolCalls.some(({ toolCallId }) => toolCallId === 'build'));
 vi.mock('../../canvasPreview.utils', () => ({
-	getLatestBuildResult: (turns: Array<{ id: string }>) =>
-		hasBuildReply(turns) ? latestBuild.value : undefined,
-	getExecutionResultsByWorkflow: (turns: Array<{ id: string }>) =>
-		hasBuildReply(turns) ? latestRuns.value : new Map(),
+	getBuildResult: (toolCall: ArtifactToolCall) =>
+		toolCall.toolCallId === 'build' ? latestBuild.value : undefined,
+	getExecutionResultsByWorkflow: (turns: ArtifactTurn[]) =>
+		hasBuildCall(turns) ? latestRuns.value : new Map(),
 }));
 
 import { useGatewayActionsOffer } from '../useGatewayActionsOffer';
@@ -43,11 +47,30 @@ const searchTheWeb = {
 	tags: ['news'],
 } as unknown as McpRegistryServerResponse;
 
-function turn(role: ArtifactTurn['role'], id = `${role}-turn`): ArtifactTurn {
-	return { id, role, isLive: false, toolCalls: [] };
+function turn(
+	role: ArtifactTurn['role'],
+	id = `${role}-turn`,
+	toolCalls: ArtifactToolCall[] = [],
+): ArtifactTurn {
+	return { id, role, isLive: false, toolCalls };
 }
 
-const buildReply = [turn('user'), turn('assistant', 'build-reply')];
+const buildCall: ArtifactToolCall = {
+	toolCallId: 'build',
+	toolName: 'workflow_builder_build_workflow',
+	args: {},
+	isLoading: false,
+};
+const agentChange: ArtifactToolCall = {
+	toolCallId: 'agent-change',
+	toolName: 'agent_builder_patch_config',
+	args: {},
+	result: { configMutated: true, agentId: 'agent-1', projectId: 'p-1' },
+	isLoading: false,
+};
+
+const buildReply = [turn('user'), turn('assistant', 'build-reply', [buildCall])];
+const agentReply = [turn('user'), turn('assistant', 'agent-reply', [agentChange])];
 // A later question, and a reply that only answers it.
 const answerReply = [...buildReply, turn('user', 'question'), turn('assistant', 'answer')];
 
@@ -95,7 +118,8 @@ describe('useGatewayActionsOffer', () => {
 		await flushPromises();
 
 		expect(offer.value).toEqual({
-			workflowId: 'wf-1',
+			targetId: 'wf-1',
+			targetType: 'workflow',
 			chips: [
 				{
 					slug: searchTheWeb.slug,
@@ -161,7 +185,7 @@ describe('useGatewayActionsOffer', () => {
 
 		attachedSlugs.value = [searchTheWeb.slug];
 
-		expect(offer.value).toEqual({ workflowId: 'wf-1', chips: [] });
+		expect(offer.value).toEqual({ targetId: 'wf-1', targetType: 'workflow', chips: [] });
 	});
 
 	it('shows no offer when loading the workflow fails', async () => {
@@ -212,6 +236,80 @@ describe('useGatewayActionsOffer', () => {
 			expect(offer.value).toBeNull();
 			expect(fetchWallet).not.toHaveBeenCalled();
 			expect(getWorkflow).not.toHaveBeenCalled();
+		});
+	});
+
+	// On par with a workflow: the actions would become MCP servers of the Agent.
+	describe('after an Agent build', () => {
+		const agent = (config: Record<string, unknown>) => ({ name: 'Research assistant', config });
+
+		beforeEach(() => {
+			getAgent.mockResolvedValue(agent({ instructions: 'Summarize the news for me' }));
+		});
+
+		it('offers the actions that fit the Agent config', async () => {
+			const { offer, artifactTurns, requestText } = setup();
+			await flushPromises();
+			getWorkflow.mockClear();
+			artifactTurns.value = agentReply;
+			requestText.value = 'Build a chat agent';
+			await flushPromises();
+
+			expect(offer.value).toMatchObject({
+				targetId: 'agent-1',
+				targetType: 'agent',
+				chips: [{ slug: searchTheWeb.slug }],
+			});
+			expect(getAgent).toHaveBeenCalledWith({}, 'p-1', 'agent-1');
+			expect(getWorkflow).not.toHaveBeenCalled();
+		});
+
+		it('leaves out an action that the Agent already has as an MCP server', async () => {
+			getAgent.mockResolvedValue(
+				agent({
+					instructions: 'Summarize the news for me',
+					mcpServers: [
+						{ name: 'Search the web', metadata: { nodeTypeName: searchTheWeb.nodeTypeName } },
+					],
+				}),
+			);
+			const { offer, artifactTurns } = setup();
+			artifactTurns.value = agentReply;
+			await flushPromises();
+
+			expect(offer.value).toBeNull();
+		});
+
+		it('offers nothing when a test call of the Agent in the reply failed', async () => {
+			const failedCall: ArtifactToolCall = {
+				toolCallId: 'call',
+				toolName: 'agent_builder_call_agent',
+				args: {},
+				error: 'The model refused',
+				isLoading: false,
+			};
+			const { offer, artifactTurns } = setup();
+			artifactTurns.value = [
+				turn('user'),
+				turn('assistant', 'agent-reply', [agentChange, failedCall]),
+			];
+			await flushPromises();
+
+			expect(offer.value).toBeNull();
+		});
+
+		it('under an answer, uses the Agent when the thread built it after the workflow', async () => {
+			const { offer, artifactTurns, requestText } = setup();
+			artifactTurns.value = [
+				...buildReply,
+				...agentReply,
+				turn('user', 'question'),
+				turn('assistant', 'answer'),
+			];
+			requestText.value = 'Can it also read the news?';
+			await flushPromises();
+
+			expect(offer.value?.targetId).toBe('agent-1');
 		});
 	});
 

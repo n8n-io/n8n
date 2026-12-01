@@ -1,11 +1,15 @@
 import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
+import { AGENT_BUILDER_TOOL_NAMES } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { getWorkflow } from '@/app/api/workflows';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import { getAgent } from '@/features/agents/composables/useAgentApi';
 import type { ArtifactTurn } from '../artifactTurns';
-import { getExecutionResultsByWorkflow, getLatestBuildResult } from '../canvasPreview.utils';
+import { getBuildResult, getExecutionResultsByWorkflow } from '../canvasPreview.utils';
 import {
+	agentChangeOf,
+	agentToOfferNodes,
 	getGatewayActionsOffer,
 	matchGatewayActions,
 	type GatewayActionsOfferNode,
@@ -23,12 +27,43 @@ export interface UseGatewayActionsOfferOptions {
 	hiddenSlugs: MaybeRefOrGetter<readonly string[]>;
 }
 
+/** What the offered actions would be added to. `key` changes with each build. */
+type OfferTarget =
+	| { type: 'workflow'; id: string; key: string }
+	| { type: 'agent'; id: string; projectId: string; key: string };
+
+/** The workflow or Agent that the turns built or changed last. */
+function latestTargetIn(turns: readonly ArtifactTurn[]): OfferTarget | null {
+	for (let i = turns.length - 1; i >= 0; i--) {
+		const { toolCalls } = turns[i];
+		for (let j = toolCalls.length - 1; j >= 0; j--) {
+			const agent = agentChangeOf(toolCalls[j]);
+			if (agent) {
+				const key = toolCalls[j].toolCallId;
+				return { type: 'agent', id: agent.agentId, projectId: agent.projectId, key };
+			}
+			const build = getBuildResult(toolCalls[j]);
+			if (build) return { type: 'workflow', id: build.workflowId, key: build.toolCallId };
+		}
+	}
+	return null;
+}
+
+function hasFailedAgentCall(turns: readonly ArtifactTurn[]): boolean {
+	return turns.some(({ toolCalls }) =>
+		toolCalls.some(
+			(toolCall) =>
+				toolCall.toolName === AGENT_BUILDER_TOOL_NAMES.CALL_AGENT && toolCall.error !== undefined,
+		),
+	);
+}
+
 /**
  * The offer of Gateway credits actions under the latest reply: one that built a
- * workflow, or one that answers a question that names a fitting task.
- * Loads the action list, the wallet and the workflow only when an offer could
- * show, and treats a failed load as "no offer": the offer is an extra, never an
- * error the user has to deal with.
+ * workflow or an Agent, or one that answers a question that names a fitting task.
+ * Loads the action list, the wallet and the workflow or Agent only when an offer
+ * could show, and treats a failed load as "no offer": the offer is an extra,
+ * never an error the user has to deal with.
  */
 export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 	const rootStore = useRootStore();
@@ -36,76 +71,89 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 	const aiGatewayStore = useAiGatewayStore();
 
 	const { actions, load: loadActions } = useGatewayActionChips();
-	const workflowNodes = ref<GatewayActionsOfferNode[] | undefined>();
+	const builtNodes = ref<GatewayActionsOfferNode[] | undefined>();
 
 	// Only the reply to the latest user message counts, so a new message takes the offer away.
 	const replyTurns = computed(() => {
 		const turns = toValue(options.artifactTurns);
 		return turns.slice(turns.findLastIndex((turn) => turn.role === 'user') + 1);
 	});
-	const replyBuild = computed(() => getLatestBuildResult(replyTurns.value) ?? null);
-	// Under a reply that only answers, the offer is for the latest workflow of the thread.
-	const latestBuild = computed(() => {
-		if (replyBuild.value) return replyBuild.value;
+	const replyTarget = computed(() => latestTargetIn(replyTurns.value));
+	// Under a reply that only answers, the offer is for what the thread built last.
+	const target = computed(() => {
+		if (replyTarget.value) return replyTarget.value;
 		if (replyTurns.value.length === 0) return null;
-		return getLatestBuildResult(toValue(options.artifactTurns)) ?? null;
+		return latestTargetIn(toValue(options.artifactTurns));
 	});
 	const latestRun = computed(() => {
-		const workflowId = latestBuild.value?.workflowId;
-		if (!workflowId) return undefined;
-		const turns = replyBuild.value ? replyTurns.value : toValue(options.artifactTurns);
-		return getExecutionResultsByWorkflow(turns).get(workflowId);
+		if (target.value?.type !== 'workflow') return undefined;
+		const turns = replyTarget.value ? replyTurns.value : toValue(options.artifactTurns);
+		return getExecutionResultsByWorkflow(turns).get(target.value.id);
+	});
+	// A workflow needs a test run that worked. An Agent build has no run of its own,
+	// so it counts unless a test call of the Agent in the reply failed.
+	const targetWorks = computed(() => {
+		if (!target.value) return false;
+		if (target.value.type === 'workflow') return latestRun.value?.status === 'success';
+		return !hasFailedAgentCall(replyTurns.value);
 	});
 	const isCandidate = computed(
-		() =>
-			!toValue(options.isStreaming) &&
-			latestRun.value?.status === 'success' &&
-			settingsStore.isAiGatewayEnabled,
+		() => !toValue(options.isStreaming) && targetWorks.value && settingsStore.isAiGatewayEnabled,
 	);
 
-	async function loadWorkflowNodes(workflowId: string): Promise<void> {
+	async function loadBuiltNodes(current: OfferTarget): Promise<void> {
 		try {
-			const workflow = await getWorkflow(rootStore.restApiContext, workflowId);
+			const nodes =
+				current.type === 'workflow'
+					? (await getWorkflow(rootStore.restApiContext, current.id)).nodes
+					: agentToOfferNodes(
+							await getAgent(rootStore.restApiContext, current.projectId, current.id),
+						);
 			// A newer build may have finished while this one loaded.
-			if (latestBuild.value?.workflowId !== workflowId) return;
-			workflowNodes.value = workflow.nodes;
+			if (target.value?.key !== current.key) return;
+			builtNodes.value = nodes;
 		} catch {
-			workflowNodes.value = undefined;
+			builtNodes.value = undefined;
 		}
 	}
 
-	// A new run can change the nodes, for example after the Assistant adds the actions.
+	// A new build or run can change the nodes, for example after the Assistant adds the actions.
 	watch(
 		[
 			isCandidate,
-			() => latestBuild.value?.workflowId,
+			() => target.value?.key,
 			() => latestRun.value?.executionId,
 			() => toValue(options.requestText),
 		],
-		async ([candidate, workflowId, , requestText]) => {
-			if (!candidate || !workflowId) return;
+		async ([candidate, , , requestText]) => {
+			const current = target.value;
+			if (!candidate || !current) return;
 			await loadActions();
 			// An answer offers only for a question that names a task, so most answers load nothing more.
-			if (!replyBuild.value && matchGatewayActions(actions.value, requestText).length === 0) return;
-			workflowNodes.value = undefined;
-			await Promise.all([aiGatewayStore.fetchWallet(), loadWorkflowNodes(workflowId)]);
+			if (!replyTarget.value && matchGatewayActions(actions.value, requestText).length === 0) {
+				return;
+			}
+			builtNodes.value = undefined;
+			await Promise.all([aiGatewayStore.fetchWallet(), loadBuiltNodes(current)]);
 		},
 		{ immediate: true },
 	);
 
-	return computed(() =>
-		getGatewayActionsOffer({
+	return computed(() => {
+		const offer = getGatewayActionsOffer({
 			isRunSettled: !toValue(options.isStreaming),
-			latestBuildWorkflowId: latestBuild.value?.workflowId ?? null,
-			replyBuiltWorkflow: replyBuild.value !== null,
-			lastRunSucceeded: latestRun.value?.status === 'success',
+			latestBuildId: target.value?.id ?? null,
+			replyBuilt: replyTarget.value !== null,
+			lastRunSucceeded: targetWorks.value,
 			isAiGatewayEnabled: settingsStore.isAiGatewayEnabled,
 			balance: aiGatewayStore.balance,
 			actions: actions.value,
 			requestText: toValue(options.requestText),
-			workflowNodes: workflowNodes.value,
+			builtNodes: builtNodes.value,
 			attachedSlugs: toValue(options.attachedSlugs),
 			hiddenSlugs: toValue(options.hiddenSlugs),
-		}),
-	);
+		});
+		// The offer line names what the actions are for.
+		return offer && target.value ? { ...offer, targetType: target.value.type } : null;
+	});
 }
