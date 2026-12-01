@@ -4,6 +4,8 @@ import type { MigrationInterface, QueryRunner } from '@n8n/typeorm';
 const STEPS = 'workflow_step_execution';
 const ROUNDS = 'workflow_step_round';
 
+const ROUND_EXECUTION_FK = 'fk_workflow_step_round_execution';
+const ROUND_STEP_FK = 'fk_workflow_step_round_step';
 const KIND_CHECK = 'chk_workflow_step_execution_kind';
 const DECLARING_STEP_FK = 'fk_workflow_step_execution_declaring_step';
 const EXECUTION_ID_INDEX = 'idx_workflow_step_execution_execution_id';
@@ -67,8 +69,57 @@ async function replaceFailedIndex(queryRunner: QueryRunner, where: string): Prom
  */
 export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationInterface {
 	async up(queryRunner: QueryRunner): Promise<void> {
-		// The first statement takes the lock on the table, so the index
-		// replacements below cannot deadlock with a concurrent claim or insert.
+		// The locks are taken in the order of the cascade from a deleted execution:
+		// `workflow_execution` first, then the step table. Otherwise the migration
+		// can deadlock with the retention delete. The foreign key of the round table
+		// to the execution table takes the first lock.
+		//
+		// The first statement on the step table takes its strongest lock. A weaker
+		// lock taken first would have to be upgraded, and the upgrade can deadlock
+		// with a concurrent claim or insert. So the foreign key of the round table
+		// to the step table comes last.
+		await queryRunner.createTable(
+			new Table({
+				name: ROUNDS,
+				columns: [
+					{ name: 'step_id', type: 'uuid', isPrimary: true },
+					{
+						name: 'round',
+						type: 'int',
+						isPrimary: true,
+						comment: 'The round of the step that this row records.',
+					},
+					{ name: 'execution_id', type: 'uuid' },
+					{
+						name: 'actions',
+						type: 'jsonb',
+						comment: 'The actions that the step declared in this round, in declared order.',
+					},
+					{
+						name: 'payload',
+						type: 'jsonb',
+						comment: 'What the node needs in later rounds. The engine does not read it.',
+					},
+					{
+						name: 'created_at',
+						type: 'timestamptz',
+						precision: 3,
+						default: 'CURRENT_TIMESTAMP(3)',
+					},
+				],
+				indices: [{ name: 'idx_workflow_step_round_execution_id', columnNames: ['execution_id'] }],
+				foreignKeys: [
+					{
+						name: ROUND_EXECUTION_FK,
+						columnNames: ['execution_id'],
+						referencedTableName: 'workflow_execution',
+						referencedColumnNames: ['id'],
+						onDelete: 'CASCADE',
+					},
+				],
+			}),
+		);
+
 		await queryRunner.addColumns(STEPS, [
 			new TableColumn({
 				name: 'kind',
@@ -136,60 +187,27 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 			new TableIndex({ name: EXECUTION_ID_INDEX, columnNames: ['execution_id'] }),
 		]);
 
-		await queryRunner.createTable(
-			new Table({
-				name: ROUNDS,
-				columns: [
-					{ name: 'step_id', type: 'uuid', isPrimary: true },
-					{
-						name: 'round',
-						type: 'int',
-						isPrimary: true,
-						comment: 'The round of the step that this row records.',
-					},
-					{ name: 'execution_id', type: 'uuid' },
-					{
-						name: 'actions',
-						type: 'jsonb',
-						comment: 'The actions that the step declared in this round, in declared order.',
-					},
-					{
-						name: 'payload',
-						type: 'jsonb',
-						comment: 'What the node needs in later rounds. The engine does not read it.',
-					},
-					{
-						name: 'created_at',
-						type: 'timestamptz',
-						precision: 3,
-						default: 'CURRENT_TIMESTAMP(3)',
-					},
-				],
-				indices: [{ name: 'idx_workflow_step_round_execution_id', columnNames: ['execution_id'] }],
-				foreignKeys: [
-					{
-						name: 'fk_workflow_step_round_execution',
-						columnNames: ['execution_id'],
-						referencedTableName: 'workflow_execution',
-						referencedColumnNames: ['id'],
-						onDelete: 'CASCADE',
-					},
-					{
-						name: 'fk_workflow_step_round_step',
-						columnNames: ['step_id'],
-						referencedTableName: STEPS,
-						referencedColumnNames: ['id'],
-						onDelete: 'CASCADE',
-					},
-				],
+		await queryRunner.createForeignKey(
+			ROUNDS,
+			new TableForeignKey({
+				name: ROUND_STEP_FK,
+				columnNames: ['step_id'],
+				referencedTableName: STEPS,
+				referencedColumnNames: ['id'],
+				onDelete: 'CASCADE',
 			}),
 		);
 	}
 
 	async down(queryRunner: QueryRunner): Promise<void> {
-		// As in `up`, the first statement takes the lock on the step table.
-		await queryRunner.dropIndex(STEPS, DECLARED_KEY_INDEX);
+		// As in `up`, `workflow_execution` is locked first, in the mode that the
+		// drop of the round table needs on it. Any statement on the round table
+		// would lock that table first, and the cascade from a deleted execution
+		// locks it after the execution table. Dropping the round table then takes
+		// the strongest lock on the step table.
+		await queryRunner.query('LOCK TABLE workflow_execution IN ACCESS EXCLUSIVE MODE');
 		await queryRunner.dropTable(ROUNDS);
+		await queryRunner.dropIndex(STEPS, DECLARED_KEY_INDEX);
 
 		// The old schema has no place for spawned and recorded steps, and the
 		// node and iteration key cannot cover all rows while they exist.

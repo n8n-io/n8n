@@ -1,4 +1,4 @@
-import type { DataSource } from '@n8n/typeorm';
+import type { DataSource, QueryRunner } from '@n8n/typeorm';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import postgresVersions from 'n8n-containers/postgres-versions.json';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -127,6 +127,47 @@ describe('step kinds and workflow_step_round (integration)', () => {
 	}): Promise<void> {
 		const repo = dataSource.getRepository(WorkflowStepRound);
 		await repo.save(repo.create({ ...record, actions: [], payload: {} }));
+	}
+
+	/** Runs the migration of the step kinds in a transaction, as `runMigrations` does. */
+	async function migrate(queryRunner: QueryRunner, direction: 'up' | 'down'): Promise<void> {
+		const migration = new AddStepKindsAndWorkflowStepRound1796083200000();
+		await queryRunner.startTransaction();
+		try {
+			await migration[direction](queryRunner);
+			await queryRunner.commitTransaction();
+		} catch (error) {
+			await queryRunner.rollbackTransaction();
+			throw error;
+		}
+	}
+
+	/**
+	 * The other tests need the schema of the newest migration. A new query runner,
+	 * because a query runner caches the tables it changed, also in a transaction
+	 * that rolled back.
+	 */
+	async function restoreNewestSchema(): Promise<void> {
+		const queryRunner = dataSource.createQueryRunner();
+		await queryRunner.connect();
+		try {
+			if (!(await queryRunner.hasTable('workflow_step_round'))) await migrate(queryRunner, 'up');
+		} finally {
+			await queryRunner.release();
+		}
+	}
+
+	async function waitUntilBlockedOnLock(pid: number): Promise<void> {
+		for (let attempt = 0; attempt < 500; attempt++) {
+			const [{ blocked }] = await dataSource.query<Array<{ blocked: number }>>(
+				`SELECT count(*)::int AS blocked FROM pg_stat_activity
+				 WHERE pid = $1 AND wait_event_type = 'Lock'`,
+				[pid],
+			);
+			if (blocked > 0) return;
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		throw new Error(`The backend ${pid} did not block on a lock`);
 	}
 
 	async function indexDefinition(name: string): Promise<string | undefined> {
@@ -678,11 +719,10 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				"SELECT 1 FROM information_schema.tables WHERE table_name = 'workflow_step_round'",
 			);
 
-		const migration = new AddStepKindsAndWorkflowStepRound1796083200000();
 		const queryRunner = dataSource.createQueryRunner();
 		await queryRunner.connect();
 		try {
-			await migration.down(queryRunner);
+			await migrate(queryRunner, 'down');
 
 			expect(await stepColumns()).toEqual([]);
 			expect(await roundTable()).toEqual([]);
@@ -700,9 +740,8 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			);
 			expect(rows.map(({ id }) => id)).toEqual([graph.id, failed.id]);
 		} finally {
-			// The other tests need the schema of the newest migration.
-			await migration.up(queryRunner);
 			await queryRunner.release();
+			await restoreNewestSchema();
 		}
 
 		expect(await stepColumns()).toEqual(['declaring_step_id', 'kind', 'position', 'round']);
@@ -726,4 +765,56 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			{ id: failed.id, kind: 'graph' },
 		]);
 	});
+
+	/**
+	 * The delete of an execution, as the retention sweeper does it, locks
+	 * `workflow_execution` first and then, in its cascade, the step table and
+	 * the round table. A migration that locks them in the other order deadlocks
+	 * with it, and Postgres aborts one of the two.
+	 */
+	it.each(['up', 'down'] as const)(
+		'the migration of the step kinds runs %s while an execution is deleted',
+		async (direction) => {
+			const executionId = await createExecution();
+			const step = await seedGraphStep({ executionId, nodeId: 'agent', status: 'waiting' });
+			await saveRound({ stepId: step.id, executionId, round: 0 });
+
+			const migrationRunner = dataSource.createQueryRunner();
+			const deletion = dataSource.createQueryRunner();
+			await migrationRunner.connect();
+			await deletion.connect();
+			let migrating: Promise<void> | undefined;
+			try {
+				if (direction === 'up') await migrate(migrationRunner, 'down');
+				const [{ pid }] = (await migrationRunner.query('SELECT pg_backend_pid() AS pid')) as Array<{
+					pid: number;
+				}>;
+
+				// The delete holds its lock on the execution table, and its cascade
+				// has not reached the other tables yet.
+				await deletion.startTransaction();
+				await deletion.query('LOCK TABLE workflow_execution IN ROW EXCLUSIVE MODE');
+
+				migrating = migrate(migrationRunner, direction);
+				// The test awaits it below. A deadlock can end it before that.
+				migrating.catch(() => {});
+				await waitUntilBlockedOnLock(pid);
+
+				await deletion.query('DELETE FROM workflow_execution WHERE id = $1', [executionId]);
+				await deletion.commitTransaction();
+				await migrating;
+			} finally {
+				// An open transaction keeps its locks, and the migration would never settle.
+				if (deletion.isTransactionActive) await deletion.rollbackTransaction();
+				await deletion.release();
+				await Promise.allSettled([migrating]);
+				await migrationRunner.release();
+				await restoreNewestSchema();
+			}
+
+			expect(
+				await dataSource.getRepository(WorkflowStepExecution).count({ where: { executionId } }),
+			).toBe(0);
+		},
+	);
 });

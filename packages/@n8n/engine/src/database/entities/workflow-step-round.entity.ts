@@ -23,9 +23,12 @@ export class WorkflowStepRound {
 	@Column('jsonb')
 	actions!: JsonValue[];
 
-	/** What the node needs in later rounds. The engine does not read it. */
+	/**
+	 * What the node needs in later rounds. The engine does not read it. The
+	 * column is NOT NULL, and TypeORM writes a `null` as SQL `NULL`.
+	 */
 	@Column('jsonb')
-	payload!: JsonValue;
+	payload!: Exclude<JsonValue, null>;
 
 	@CreateDateColumn({ name: 'created_at', type: 'timestamptz', precision: 3 })
 	createdAt!: Date;
