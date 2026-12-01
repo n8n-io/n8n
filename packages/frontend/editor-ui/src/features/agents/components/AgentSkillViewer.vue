@@ -661,7 +661,7 @@ function onDiagramRenderEnd(outcome: SkillMermaidResult['outcome']) {
 	font-family: var(--font-family--monospace);
 	font-size: calc(var(--n8n-markdown--font-size--base) * 0.875);
 	line-height: var(--line-height--xl);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	background: var(--background--subtle);
 	border: var(--border);
 	border-radius: var(--n8n-markdown--radius);

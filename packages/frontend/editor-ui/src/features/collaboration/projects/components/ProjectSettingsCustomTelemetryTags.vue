@@ -166,7 +166,7 @@ defineExpose({ resetTouched });
 
 .tagErrorMessage {
 	font-size: var(--font-size--3xs);
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 	line-height: var(--line-height--sm);
 	margin-top: var(--spacing--4xs);
 }

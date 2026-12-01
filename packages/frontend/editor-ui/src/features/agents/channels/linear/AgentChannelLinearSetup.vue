@@ -394,7 +394,7 @@ defineExpose({ credentialId, currentSettings, validationError });
 }
 
 .errorText {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .link {

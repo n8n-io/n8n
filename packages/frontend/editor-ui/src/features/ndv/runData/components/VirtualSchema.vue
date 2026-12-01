@@ -661,13 +661,13 @@ const onDragEnd = (el: HTMLElement) => {
 .icon {
 	display: inline-flex;
 	margin-left: var(--spacing--xl);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	margin-bottom: var(--ndv--spacing);
 }
 
 .notice {
 	padding-bottom: var(--spacing--xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 	line-height: var(--line-height--lg);
 	/* stylelint-disable-next-line @n8n/css-var-naming */

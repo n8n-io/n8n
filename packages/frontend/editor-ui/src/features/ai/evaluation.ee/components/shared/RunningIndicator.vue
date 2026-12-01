@@ -32,8 +32,8 @@ const i18n = useI18n();
 	gap: var(--spacing--4xs);
 	padding: var(--spacing--5xs) var(--spacing--3xs);
 	border-radius: var(--radius--xl);
-	color: var(--color--secondary);
-	background-color: var(--color--secondary--tint-1);
+	color: var(--color--secondary--accent);
+	background-color: var(--color--secondary--accent--subtle);
 	white-space: nowrap;
 }
 </style>

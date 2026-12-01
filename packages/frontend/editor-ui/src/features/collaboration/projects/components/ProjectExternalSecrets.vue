@@ -448,7 +448,7 @@ defineExpose({
 }
 
 .groupHeaderRow {
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 
 	&:hover {
 		background-color: var(--color--background--light-2);
@@ -488,7 +488,7 @@ defineExpose({
 		left: var(--spacing--lg);
 		right: var(--spacing--lg);
 		height: 1px;
-		background-color: var(--color--foreground);
+		background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	}
 }
 
@@ -505,7 +505,7 @@ defineExpose({
 	position: absolute;
 	left: 0;
 	transition: transform 0.2s;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	flex-shrink: 0;
 
 	&:hover {

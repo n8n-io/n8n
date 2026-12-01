@@ -40,7 +40,7 @@ const onVoteClick = (vote: AnnotationVote) => {
 	flex-direction: row;
 
 	.icon {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 
 		&:not(.up):not(.down):hover {
 			color: var(--color--primary);
@@ -48,11 +48,11 @@ const onVoteClick = (vote: AnnotationVote) => {
 	}
 
 	.up {
-		color: var(--color--success);
+		color: var(--color--success--accent);
 	}
 
 	.down {
-		color: var(--color--danger);
+		color: var(--color--danger--accent);
 	}
 }
 </style>

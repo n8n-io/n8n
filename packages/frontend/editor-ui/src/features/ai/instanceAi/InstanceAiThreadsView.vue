@@ -297,7 +297,7 @@ async function handleAgentThreadAction(
 	&:hover,
 	&:focus-within,
 	&:has([aria-expanded='true']) {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 
 		.actions {
 			opacity: 1;
@@ -311,13 +311,13 @@ async function handleAgentThreadAction(
 	gap: var(--spacing--2xs);
 	flex: 1;
 	min-width: 0;
-	color: var(--color--text) !important;
+	color: var(--text-color--subtle) !important;
 	text-decoration: none !important;
 }
 
 .icon {
 	flex-shrink: 0;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .title {
@@ -342,7 +342,7 @@ async function handleAgentThreadAction(
 	font-family: var(--font-family);
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--xl);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	background: var(--color--background--light-2);
 	border: var(--border);
 	border-color: var(--color--primary);

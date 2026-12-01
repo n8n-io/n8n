@@ -94,7 +94,7 @@ const onTabSelected = (tab: FocusSidebarTabs) => {
 		left: 0;
 		right: 0;
 		height: var(--border-width);
-		background-color: var(--color--foreground);
+		background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 		z-index: 1;
 	}
 }
@@ -111,12 +111,12 @@ const onTabSelected = (tab: FocusSidebarTabs) => {
 	background: none;
 	border: none;
 	cursor: pointer;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	border-radius: var(--radius);
 	z-index: 2;
 
 	&:hover {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 }
 </style>

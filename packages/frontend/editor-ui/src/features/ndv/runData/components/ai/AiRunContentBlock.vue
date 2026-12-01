@@ -200,7 +200,7 @@ watch(
 
 .blockTitle {
 	font-size: var(--font-size--sm);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	margin: 0;
 	padding-bottom: var(--spacing--4xs);
 }
@@ -209,7 +209,7 @@ watch(
 	border: none;
 	background: none;
 	padding: 0;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	margin-top: calc(-1 * var(--spacing--3xs));
 }
 

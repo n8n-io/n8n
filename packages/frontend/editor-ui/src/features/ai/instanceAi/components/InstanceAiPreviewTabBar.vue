@@ -472,7 +472,7 @@ async function handleCopyLink(tab: PreviewTab) {
 	width: var(--spacing--3xs);
 	height: var(--spacing--3xs);
 	border-radius: 50%;
-	background: var(--color--warning);
+	background: var(--color--warning--accent);
 	animation: waiting-pulse 1.4s ease-in-out infinite;
 }
 
@@ -664,7 +664,7 @@ async function handleCopyLink(tab: PreviewTab) {
 	height: var(--spacing--2xs);
 	margin-inline: var(--spacing--5xs);
 	border-radius: var(--radius--full);
-	background: var(--color--danger);
+	background: var(--color--danger--accent);
 }
 
 .hoverCard {
@@ -780,7 +780,7 @@ async function handleCopyLink(tab: PreviewTab) {
 	user-select: none;
 	font-size: var(--font-size--2xs);
 	line-height: 1;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	outline: none;
 
 	&[data-highlighted] {

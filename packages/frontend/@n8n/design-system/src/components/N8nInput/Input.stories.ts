@@ -289,31 +289,31 @@ export const Sizes = {
 		<div style="display: flex; gap: var(--spacing--md); align-items: flex-start;">
 			<div style="display: grid; gap: var(--spacing--3xs);">
 				<Input v-bind="args" v-model="value" size="xlarge" />
-				<span style="font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+				<span style="font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 					xlarge (40px)
 				</span>
 			</div>
 			<div style="display: grid; gap: var(--spacing--3xs);">
 				<Input v-bind="args" v-model="value" size="large" />
-				<span style="font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+				<span style="font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 					large (36px)
 				</span>
 			</div>
 			<div style="display: grid; gap: var(--spacing--3xs);">
 				<Input v-bind="args" v-model="value" size="medium" />
-				<span style="font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+				<span style="font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 					medium (32px)
 				</span>
 			</div>
 			<div style="display: grid; gap: var(--spacing--3xs);">
 				<Input v-bind="args" v-model="value" size="small" />
-				<span style="font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+				<span style="font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 					small (28px)
 				</span>
 			</div>
 			<div style="display: grid; gap: var(--spacing--3xs);">
 				<Input v-bind="args" v-model="value" size="mini" />
-				<span style="font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+				<span style="font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 					mini (24px)
 				</span>
 			</div>

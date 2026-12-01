@@ -415,11 +415,11 @@ watch(isCredentialModalOpen, async (isOpen, wasOpen) => {
 
 .clearIcon {
 	cursor: pointer;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	transition: color 0.2s ease;
 
 	&:hover {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 }
 

@@ -293,7 +293,7 @@ function formatDate(isoDate: string) {
 }
 
 .siteIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .actions {

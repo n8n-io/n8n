@@ -37,15 +37,15 @@ const {
 }
 
 .success {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .error {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .warning {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .count {

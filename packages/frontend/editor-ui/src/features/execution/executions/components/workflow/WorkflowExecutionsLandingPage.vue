@@ -74,7 +74,7 @@ function onSetupFirstStep(): void {
 }
 
 .messageContainer {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 
 	div {
 		display: flex;

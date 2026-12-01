@@ -476,8 +476,8 @@ defineExpose({
 		}
 		input,
 		input:focus {
-			--input--border-color: var(--color--danger);
-			border-color: var(--color--danger);
+			--input--border-color: var(--color--danger--accent);
+			border-color: var(--color--danger--accent);
 		}
 	}
 }

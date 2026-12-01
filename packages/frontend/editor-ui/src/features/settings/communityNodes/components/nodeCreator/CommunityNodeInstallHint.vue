@@ -27,7 +27,7 @@ defineProps<Props>();
 	margin: var(--spacing--sm);
 	margin-top: 0;
 	padding: var(--spacing--xs);
-	border: var(--border-width) solid var(--color--foreground);
+	border: var(--border-width) solid var(--border-color);
 	border-radius: 0.25em;
 	pointer-events: none;
 	cursor: default;

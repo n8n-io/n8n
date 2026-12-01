@@ -210,7 +210,7 @@ watch(
 
 .ioSearchOpened {
 	--input--border-color: var(--border-color);
-	--input--border-color--focus: var(--color--secondary);
+	--input--border-color--focus: var(--color--secondary--accent);
 	--input--color--background: var(--color--foreground--tint-2);
 
 	.ioSearchIcon {

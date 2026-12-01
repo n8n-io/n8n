@@ -315,7 +315,7 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 	align-items: center;
 	flex-shrink: 0;
 	padding-left: var(--input--padding);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	opacity: 0.7;
 }
 

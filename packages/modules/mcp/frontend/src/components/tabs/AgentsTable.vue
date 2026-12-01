@@ -299,7 +299,7 @@ const projectLink = (agent: McpAgent) =>
 }
 
 .table-link {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .truncate {

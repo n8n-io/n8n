@@ -52,7 +52,7 @@ const Template: StoryFn = (args) => ({
 		N8nScrollArea,
 	},
 	template: `
-		<div style="width: 300px; height: 200px; border: 1px solid var(--color--foreground); border-radius: 4px;">
+		<div style="width: 300px; height: 200px; border: 1px solid var(--border-color); border-radius: 4px;">
 			<N8nScrollArea v-bind="args">
 				<div style="padding: 16px;">
 					<h3 style="margin: 0 0 12px 0; font-size: 16px; font-weight: var(--font-weight--medium);">Scrollable Content</h3>
@@ -126,7 +126,7 @@ const HorizontalScrollTemplate: StoryFn = (args) => ({
 		N8nScrollArea,
 	},
 	template: `
-		<div style="width: 300px; height: 100px; border: 1px solid var(--color--foreground); border-radius: 4px;">
+		<div style="width: 300px; height: 100px; border: 1px solid var(--border-color); border-radius: 4px;">
 			<N8nScrollArea v-bind="args">
 				<div style="padding: 16px; white-space: nowrap; width: 600px;">
 					<span style="font-weight: var(--font-weight--medium);">Lorem ipsum dolor sit amet consectetur adipiscing elit. Quisque faucibus ex sapien vitae pellentesque sem placerat. In id cursus mi pretium tellus duis convallis. Tempus leo eu aenean sed diam urna tempor. Pulvinar vivamus fringilla lacus nec metus bibendum egestas. Iaculis massa nisl malesuada lacinia integer nunc posuere. Ut hendrerit semper vel class aptent taciti sociosqu. Ad litora torquent per conubia nostra inceptos himenaeos.

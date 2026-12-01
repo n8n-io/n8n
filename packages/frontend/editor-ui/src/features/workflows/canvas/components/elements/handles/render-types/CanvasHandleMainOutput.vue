@@ -129,7 +129,7 @@ function onClickAdd() {
 
 .required .label::after {
 	content: '*';
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .outputLabel {
@@ -151,7 +151,7 @@ function onClickAdd() {
 	transform: translate(-50%, -50%) scale(var(--canvas-zoom-compensation-factor, 1))
 		translate(0, -100%);
 	font-size: var(--font-size--xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 </style>
 

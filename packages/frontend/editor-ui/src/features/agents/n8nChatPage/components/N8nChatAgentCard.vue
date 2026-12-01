@@ -83,7 +83,7 @@ function onClick(): void {
 	align-items: flex-start;
 	gap: var(--spacing--xs);
 	padding: var(--spacing--sm);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border: var(--border);
 	border-radius: var(--radius--lg);
 	text-decoration: none;

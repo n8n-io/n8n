@@ -151,7 +151,7 @@ function subtitleOf(task: CloudBrowserTask): string {
 	margin-top: var(--spacing--xs);
 	border: var(--border);
 	border-radius: var(--radius--xl);
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	box-shadow: var(--shadow--xs);
 	overflow: hidden;
 }
@@ -201,11 +201,11 @@ function subtitleOf(task: CloudBrowserTask): string {
 }
 
 .doneIcon {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .failedIcon {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .text {
@@ -218,7 +218,7 @@ function subtitleOf(task: CloudBrowserTask): string {
 .name {
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--lg);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -227,7 +227,7 @@ function subtitleOf(task: CloudBrowserTask): string {
 .subtitle {
 	font-size: var(--font-size--2xs);
 	line-height: var(--line-height--md);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 /* The live view laid out at 4x its box and scaled down, so the page renders at desktop size. */
@@ -238,7 +238,7 @@ function subtitleOf(task: CloudBrowserTask): string {
 	overflow: hidden;
 	border: var(--border);
 	border-radius: var(--radius);
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 }
 
 .thumbnailFrame {
@@ -274,7 +274,7 @@ function subtitleOf(task: CloudBrowserTask): string {
 	padding: var(--spacing--3xs) var(--spacing--xs);
 	border-radius: var(--radius);
 	background: var(--color--primary);
-	color: var(--color--background--light-3);
+	color: var(--background--surface);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--bold);
 }

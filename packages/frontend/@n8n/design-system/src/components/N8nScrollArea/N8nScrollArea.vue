@@ -332,7 +332,7 @@ $fade-size: var(--scroll-area--fade-size, var(--spacing--sm));
 
 .thumb {
 	flex: 1;
-	background: var(--color--foreground);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	border-radius: 4px;
 	position: relative;
 	pointer-events: auto;
@@ -360,7 +360,7 @@ $fade-size: var(--scroll-area--fade-size, var(--spacing--sm));
 		background: var(--color--foreground--tint-1);
 
 		&:hover {
-			background: var(--color--foreground);
+			background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 		}
 	}
 }

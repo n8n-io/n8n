@@ -396,7 +396,7 @@ tr.dangerBg {
 	text-overflow: ellipsis;
 	line-height: 1.2;
 	max-width: 100%;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--lg);
 	max-width: 450px;

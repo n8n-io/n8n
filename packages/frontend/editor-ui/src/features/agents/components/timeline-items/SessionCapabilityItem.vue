@@ -242,7 +242,7 @@ const { isOpen } = useTimelineItemExpansion({
 }
 
 .failed {
-	--n8n-ai-activity-step--color: var(--color--text--danger);
+	--n8n-ai-activity-step--color: var(--color--danger--accent);
 }
 
 .interrupted {

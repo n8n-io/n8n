@@ -278,7 +278,7 @@ function onDialogOpenUpdate(open: boolean) {
 		margin: 0;
 		white-space: pre-wrap;
 		word-wrap: break-word;
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		font-family: var(--font-family);
 		font-size: var(--font-size--md);
 	}
@@ -287,7 +287,7 @@ function onDialogOpenUpdate(open: boolean) {
 		padding: var(--spacing--sm) var(--spacing--md);
 		border: var(--border);
 		border-radius: var(--radius);
-		background-color: var(--color--background--light-3);
+		background-color: var(--background--surface);
 	}
 
 	.loading-message,
@@ -296,7 +296,7 @@ function onDialogOpenUpdate(open: boolean) {
 		align-items: center;
 		justify-content: center;
 		height: 100%;
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 }
 </style>

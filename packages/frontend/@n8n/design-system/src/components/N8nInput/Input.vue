@@ -445,7 +445,7 @@ defineExpose({ focus, blur, select });
 	display: flex;
 	align-items: center;
 	flex-shrink: 0;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	opacity: 0.7;
 
 	svg {
@@ -462,14 +462,14 @@ defineExpose({ focus, blur, select });
 	padding: 0;
 	border: none;
 	background: transparent;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 	border-radius: var(--radius--sm);
 	transition: color 0.2s;
 }
 
 .clearButton:hover {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .clearButton:focus {

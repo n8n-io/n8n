@@ -95,7 +95,7 @@ body {
 	line-height: 1;
 	font-size: var(--font-size--md);
 	font-weight: var(--font-weight--regular);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	background-color: var(--color--background--light-2);
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
@@ -175,7 +175,7 @@ h3,
 h4,
 h5,
 h6 {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-weight: inherit;
 
 	&:first-child {
@@ -207,14 +207,14 @@ p {
 }
 
 ins {
-	background-color: var(--color--success);
-	color: var(--color--text--shade-1);
+	background-color: var(--color--success--accent);
+	color: var(--text-color);
 	text-decoration: none;
 }
 
 mark {
 	background-color: var(--text-highlight--color--background);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-style: italic;
 	font-weight: var(--font-weight--medium);
 }

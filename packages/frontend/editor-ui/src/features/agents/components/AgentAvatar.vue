@@ -114,9 +114,9 @@ const accessibleLabel = computed(() =>
 }
 
 .good {
-	--fill-color: var(--color--success--tint-4);
-	--ring-color: var(--color--success--tint-2);
-	--icon-color: var(--color--success);
+	--fill-color: var(--color--success--accent--faint);
+	--ring-color: var(--color--success--accent--subtler);
+	--icon-color: var(--color--success--accent);
 }
 
 .warn {
@@ -128,9 +128,9 @@ const accessibleLabel = computed(() =>
 }
 
 .bad {
-	--fill-color: var(--color--danger--tint-4);
-	--ring-color: var(--color--danger--tint-2);
-	--icon-color: var(--color--danger);
+	--fill-color: var(--color--danger--accent--faint);
+	--ring-color: var(--color--danger--accent--subtler);
+	--icon-color: var(--color--danger--accent);
 }
 
 .none {
@@ -150,7 +150,7 @@ const accessibleLabel = computed(() =>
 	right: calc(var(--avatar-size) * -0.18);
 	font-size: calc(var(--avatar-size) * 0.4);
 	line-height: 1;
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 [data-waiting] .icon {

@@ -477,10 +477,10 @@ onMounted(() => {
 	cursor: pointer;
 	border: var(--border);
 	background: var(--color--background);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 
 	&:hover {
-		background: var(--color--background--shade-1);
+		background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	}
 }
 
@@ -498,14 +498,14 @@ onMounted(() => {
 	cursor: pointer;
 	border: none;
 	background: none;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	border-bottom: 2px solid transparent;
 	transition:
 		color 0.15s,
 		border-color 0.15s;
 
 	&:hover {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 }
 
@@ -521,7 +521,7 @@ onMounted(() => {
 	gap: var(--spacing--3xs);
 	padding: var(--spacing--4xs) var(--spacing--sm);
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	border-bottom: var(--border);
 }
 
@@ -529,15 +529,15 @@ onMounted(() => {
 	width: 6px;
 	height: 6px;
 	border-radius: 50%;
-	background: var(--color--text--tint-1);
+	background: var(--text-color--subtler);
 
 	&[data-state='connected'] {
-		background: var(--color--success);
+		background: var(--color--success--accent);
 	}
 
 	&[data-state='connecting'],
 	&[data-state='reconnecting'] {
-		background: var(--color--warning);
+		background: var(--color--warning--accent);
 	}
 }
 
@@ -553,7 +553,7 @@ onMounted(() => {
 .timingTitle {
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	text-transform: uppercase;
 	letter-spacing: 0.05em;
 	margin-bottom: var(--spacing--4xs);
@@ -568,12 +568,12 @@ onMounted(() => {
 
 .timingName {
 	font-family: monospace;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .timingDuration {
 	font-family: monospace;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .eventList {
@@ -588,7 +588,7 @@ onMounted(() => {
 	border-bottom: 1px solid var(--color--foreground--tint-2);
 
 	&:hover {
-		background: var(--color--background--shade-1);
+		background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	}
 }
 
@@ -600,7 +600,7 @@ onMounted(() => {
 
 .eventTime {
 	font-family: monospace;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .eventType {
@@ -611,18 +611,18 @@ onMounted(() => {
 }
 
 .error {
-	background: color-mix(in srgb, var(--color--danger) 15%, transparent);
-	color: var(--color--danger);
+	background: color-mix(in srgb, var(--color--danger--accent) 15%, transparent);
+	color: var(--color--danger--accent);
 }
 
 .finish {
-	background: var(--color--foreground);
-	color: var(--color--text);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+	color: var(--text-color--subtle);
 }
 
 .start {
-	background: color-mix(in srgb, var(--color--success) 15%, transparent);
-	color: var(--color--success);
+	background: color-mix(in srgb, var(--color--success--accent) 15%, transparent);
+	color: var(--color--success--accent);
 }
 
 .tool {
@@ -631,18 +631,18 @@ onMounted(() => {
 }
 
 .text {
-	background: var(--color--foreground);
-	color: var(--color--text);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+	color: var(--text-color--subtle);
 }
 
 .confirm {
-	background: color-mix(in srgb, var(--color--warning) 15%, transparent);
-	color: var(--color--warning);
+	background: color-mix(in srgb, var(--color--warning--accent) 15%, transparent);
+	color: var(--color--warning--accent);
 }
 
 .default {
-	background: var(--color--foreground);
-	color: var(--color--text);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+	color: var(--text-color--subtle);
 }
 
 .eventPayload {
@@ -657,7 +657,7 @@ onMounted(() => {
 	word-break: break-word;
 	max-height: 200px;
 	overflow-y: auto;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 /* Thread Inspector styles */
@@ -672,7 +672,7 @@ onMounted(() => {
 .sectionLabel {
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	text-transform: uppercase;
 	letter-spacing: 0.05em;
 }
@@ -682,14 +682,14 @@ onMounted(() => {
 	align-items: center;
 	justify-content: center;
 	padding: var(--spacing--lg);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .emptyState {
 	padding: var(--spacing--lg) var(--spacing--sm);
 	text-align: center;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .threadList {
@@ -704,7 +704,7 @@ onMounted(() => {
 	border-bottom: 1px solid var(--color--foreground--tint-2);
 
 	&:hover {
-		background: var(--color--background--shade-1);
+		background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	}
 }
 
@@ -733,7 +733,7 @@ onMounted(() => {
 
 .runLabel {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -741,7 +741,7 @@ onMounted(() => {
 
 .threadTitle {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -752,13 +752,13 @@ onMounted(() => {
 	padding: 0 var(--spacing--4xs);
 	border-radius: var(--radius--sm);
 	font-size: var(--font-size--3xs);
-	background: color-mix(in srgb, var(--color--success) 15%, transparent);
-	color: var(--color--success);
+	background: color-mix(in srgb, var(--color--success--accent) 15%, transparent);
+	color: var(--color--success--accent);
 }
 
 .threadTime {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .threadDetailHeader {
@@ -785,7 +785,7 @@ onMounted(() => {
 	border-bottom: 1px solid var(--color--foreground--tint-2);
 
 	&:hover {
-		background: var(--color--background--shade-1);
+		background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	}
 }
 
@@ -798,7 +798,7 @@ onMounted(() => {
 
 .messagePreview {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;

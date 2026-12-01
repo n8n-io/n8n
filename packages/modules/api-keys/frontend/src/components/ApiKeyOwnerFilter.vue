@@ -313,14 +313,14 @@ watch(open, (isOpen, wasOpen) => {
 }
 
 .triggerIcon {
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--md);
 }
 
 .triggerText {
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--regular);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -333,7 +333,7 @@ watch(open, (isOpen, wasOpen) => {
 
 .chevron {
 	flex-shrink: 0;
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--sm);
 }
 
@@ -356,7 +356,7 @@ watch(open, (isOpen, wasOpen) => {
 }
 
 .searchIcon {
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--sm);
 }
 
@@ -370,7 +370,7 @@ watch(open, (isOpen, wasOpen) => {
 	background: transparent;
 	font-family: inherit;
 	font-size: var(--font-size--sm);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .optionList {
@@ -428,7 +428,7 @@ watch(open, (isOpen, wasOpen) => {
 	justify-content: center;
 	width: 20px;
 	height: 20px;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--lg);
 	flex-shrink: 0;
 }
@@ -451,7 +451,7 @@ watch(open, (isOpen, wasOpen) => {
 }
 
 .you {
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 }
 
 .personEmail {
@@ -469,7 +469,7 @@ watch(open, (isOpen, wasOpen) => {
 
 .count {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 }
 
 .divider {
@@ -482,7 +482,7 @@ watch(open, (isOpen, wasOpen) => {
 	padding: var(--spacing--sm) var(--spacing--2xs);
 	text-align: center;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 }
 
 .footer {
@@ -496,7 +496,7 @@ watch(open, (isOpen, wasOpen) => {
 
 .summary {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .clear {
@@ -509,7 +509,7 @@ watch(open, (isOpen, wasOpen) => {
 	font-family: inherit;
 
 	&:disabled {
-		color: var(--color--text--tint-2);
+		color: var(--text-color--subtler);
 		cursor: default;
 	}
 }

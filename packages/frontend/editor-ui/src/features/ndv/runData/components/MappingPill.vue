@@ -23,9 +23,9 @@ withDefaults(defineProps<Props>(), {
 	padding: 0 var(--spacing--3xs);
 	border: 1px solid var(--color--foreground--tint-1);
 	border-radius: 4px;
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	white-space: nowrap;
 	align-items: center;
 
@@ -39,8 +39,8 @@ withDefaults(defineProps<Props>(), {
 .droppablePill {
 	&,
 	span span {
-		color: var(--color--success);
-		border-color: var(--color--success--tint-1);
+		color: var(--color--success--accent);
+		border-color: var(--color--success--accent--subtle);
 		background-color: white;
 	}
 }

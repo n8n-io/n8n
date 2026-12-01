@@ -497,7 +497,7 @@ function hasPreview(finding: SkillScanFinding): boolean {
 .skippedFile {
 	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .file {
@@ -512,7 +512,7 @@ function hasPreview(finding: SkillScanFinding): boolean {
 
 	:global(.blob-num) {
 		display: table-cell;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 
 	tr:has(.warning) {
@@ -581,7 +581,7 @@ function hasPreview(finding: SkillScanFinding): boolean {
 	flex-shrink: 0;
 	min-width: var(--spacing--xl);
 	text-align: right;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	user-select: none;
 }
 
@@ -599,7 +599,7 @@ function hasPreview(finding: SkillScanFinding): boolean {
 }
 
 .info {
-	background-color: var(--color--background--light-1);
+	background-color: var(--background--subtle);
 	color: inherit;
 }
 </style>

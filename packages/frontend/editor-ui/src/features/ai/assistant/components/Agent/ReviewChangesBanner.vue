@@ -74,7 +74,7 @@ const i18n = useI18n();
 
 <style lang="scss" module>
 .container {
-	border: var(--border-width) var(--border-style) var(--color--foreground);
+	border: var(--border-width) var(--border-style) var(--border-color);
 	border-bottom: none;
 	border-radius: var(--radius) var(--radius) 0 0;
 	margin: 0 var(--spacing--2xs);
@@ -89,7 +89,7 @@ const i18n = useI18n();
 	cursor: pointer;
 
 	&:hover {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 	}
 }
 
@@ -101,7 +101,7 @@ const i18n = useI18n();
 
 .chevron {
 	transition: transform 0.2s ease;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	flex-shrink: 0;
 }
 
@@ -111,7 +111,7 @@ const i18n = useI18n();
 
 .label {
 	font-size: var(--font-size--xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-weight: var(--font-weight--regular);
 }
 
@@ -141,7 +141,7 @@ const i18n = useI18n();
 	cursor: pointer;
 
 	&:hover {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 	}
 }
 
@@ -151,7 +151,7 @@ const i18n = useI18n();
 
 .nodeName {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;

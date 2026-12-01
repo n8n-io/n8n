@@ -398,13 +398,13 @@ function onActivate(event: MouseEvent) {
 
 	&.deprecated {
 		--canvas-node--border-width: 2px;
-		--canvas-node--border-color: var(--color--danger);
+		--canvas-node--border-color: var(--color--danger--accent);
 	}
 
 	&.disabled {
 		--canvas-node--border-color: var(
 			--color-canvas-node-disabled-border-color,
-			var(--color--foreground)
+			var(--border-color)
 		);
 	}
 
@@ -475,7 +475,7 @@ function onActivate(event: MouseEvent) {
 .subtitle {
 	width: 100%;
 	text-align: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--xs);
 	white-space: nowrap;
 	overflow: hidden;

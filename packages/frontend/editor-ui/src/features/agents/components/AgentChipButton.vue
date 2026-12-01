@@ -166,7 +166,7 @@ const emit = defineEmits<{
 }
 
 .invalid {
-	border-color: var(--canvas-node--border-color--error, var(--color--danger));
+	border-color: var(--canvas-node--border-color--error, var(--color--danger--accent));
 }
 
 .deactivated {
@@ -180,7 +180,7 @@ const emit = defineEmits<{
 }
 
 .lockIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 // Matches the dimming of a restricted row in the tool pickers.
@@ -193,7 +193,7 @@ const emit = defineEmits<{
 }
 
 .warning {
-	border-color: var(--color--warning);
+	border-color: var(--color--warning--accent);
 }
 
 .alertIcon {
@@ -202,11 +202,11 @@ const emit = defineEmits<{
 }
 
 .warningIcon {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .errorIcon {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .nonClickable {

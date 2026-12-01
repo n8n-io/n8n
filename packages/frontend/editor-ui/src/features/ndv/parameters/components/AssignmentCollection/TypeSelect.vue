@@ -94,7 +94,7 @@ const onSelect = (type: string): void => {
 	border-top-right-radius: var(--input-triple--radius--top-right, var(--input--radius, 0));
 	border-bottom-right-radius: var(--input-triple--radius--bottom-right, var(--input--radius, 0));
 	background-color: var(--input--color--background);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--xs);
 	font-family: var(--font-family);
 	cursor: pointer;

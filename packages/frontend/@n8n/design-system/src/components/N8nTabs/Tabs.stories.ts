@@ -35,7 +35,7 @@ export default {
 				component: 'A tab navigation component for switching between content panels.',
 			},
 		},
-		backgrounds: { default: '--color--background--light-3' },
+		backgrounds: { default: '--background--surface' },
 	},
 };
 

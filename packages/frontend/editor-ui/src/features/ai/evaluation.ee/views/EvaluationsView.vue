@@ -382,7 +382,7 @@ watch(runningTestRun, (run) => {
 .popoverTitle {
 	font-size: 13px;
 	font-weight: var(--font-weight--semibold, 600);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .valuePill {
@@ -408,14 +408,14 @@ watch(runningTestRun, (run) => {
 	justify-content: space-between;
 	align-items: center;
 	font-size: 10px;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .popoverHelper {
 	margin: 0;
 	font-size: 11px;
 	line-height: 1.4;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .wrapper {

@@ -239,7 +239,7 @@ const toolNodeUi = computed<INodeUi | null>(() => {
 	background-color: var(--color--foreground--tint-2);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	text-transform: uppercase;
 	letter-spacing: 0.04em;
 	flex-shrink: 0;

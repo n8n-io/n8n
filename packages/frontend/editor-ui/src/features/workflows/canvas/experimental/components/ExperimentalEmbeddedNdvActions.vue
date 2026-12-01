@@ -31,10 +31,10 @@ const emit = defineEmits<{ openNdv: []; toggleExpand: [] }>();
 .actions {
 	display: flex;
 	align-items: center;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 
 	& > button {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 </style>

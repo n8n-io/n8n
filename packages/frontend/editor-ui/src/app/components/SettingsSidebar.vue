@@ -82,7 +82,7 @@ onMounted(() => {
 .container {
 	min-width: $sidebar-expanded-width;
 	height: 100%;
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border-right: var(--border);
 	position: relative;
 	/* Grid rows are definite once sized, so the scroll area can fill the rest and scroll. */
@@ -119,8 +119,8 @@ onMounted(() => {
 	}
 
 	&:hover {
-		background-color: var(--color--background--light-1);
-		color: var(--color--text--shade-1);
+		background-color: var(--background--subtle);
+		color: var(--text-color);
 	}
 }
 

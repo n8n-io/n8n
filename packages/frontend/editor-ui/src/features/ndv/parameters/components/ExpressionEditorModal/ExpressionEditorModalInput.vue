@@ -107,7 +107,7 @@ defineExpose({ editor, focus });
 				--input--color--background--disabled,
 				var(--color--background--light-2)
 			);
-			color: var(--input--color--disabled, var(--color--text));
+			color: var(--input--color--disabled, var(--text-color--subtle));
 			cursor: not-allowed;
 		}
 	}

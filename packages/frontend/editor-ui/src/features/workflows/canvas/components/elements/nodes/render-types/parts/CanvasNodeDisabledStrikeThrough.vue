@@ -33,10 +33,10 @@ const classes = computed(() => {
 }
 
 .success {
-	border-color: var(--color--success--tint-1);
+	border-color: var(--color--success--accent--subtle);
 }
 
 .warning {
-	border-color: var(--color--warning--tint-1);
+	border-color: var(--color--warning--accent--subtle);
 }
 </style>

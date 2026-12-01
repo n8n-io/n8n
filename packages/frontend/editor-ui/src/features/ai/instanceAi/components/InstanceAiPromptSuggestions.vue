@@ -324,7 +324,7 @@ function handleQuickExampleLeave() {
 	overflow: hidden;
 	border-radius: var(--radius--2xl);
 	border: 1px solid var(--color--foreground--tint-1);
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	box-shadow:
 		0 18px 44px rgb(0 0 0 / 0.08),
 		0 2px 8px rgb(0 0 0 / 0.04);
@@ -345,7 +345,7 @@ function handleQuickExampleLeave() {
 	gap: var(--spacing--3xs);
 	font-size: var(--font-size--xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .quickExamplesClose {
@@ -358,7 +358,7 @@ function handleQuickExampleLeave() {
 	border: 0;
 	border-radius: var(--radius--md);
 	background: transparent;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 	transition:
 		background-color 0.15s ease,
@@ -367,7 +367,7 @@ function handleQuickExampleLeave() {
 	&:hover,
 	&:focus-visible {
 		background: var(--color--foreground--tint-2);
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 }
 
@@ -382,7 +382,7 @@ function handleQuickExampleLeave() {
 	border: 0;
 	border-top: 1px solid var(--color--foreground--tint-2);
 	background: transparent;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	text-align: left;
 	font-size: var(--font-size--sm);
 	font-family: var(--font-family);
@@ -401,8 +401,8 @@ function handleQuickExampleLeave() {
 	&:hover,
 	&:focus-visible,
 	&.quickExampleButtonActive {
-		background: color-mix(in srgb, var(--color--primary) 10%, var(--color--background--light-3));
-		color: color-mix(in srgb, var(--color--primary) 18%, var(--color--text));
+		background: color-mix(in srgb, var(--color--primary) 10%, var(--background--surface));
+		color: color-mix(in srgb, var(--color--primary) 18%, var(--text-color--subtle));
 		padding-left: calc(var(--spacing--md) + var(--spacing--4xs));
 	}
 }

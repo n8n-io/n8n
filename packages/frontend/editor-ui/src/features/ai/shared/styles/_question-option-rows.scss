@@ -17,7 +17,7 @@
 	}
 
 	&:disabled {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		cursor: not-allowed;
 	}
 }
@@ -45,14 +45,14 @@
 	height: var(--spacing--lg);
 	border-radius: var(--radius);
 	background-color: var(--color--foreground--tint-1);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--medium);
 	flex-shrink: 0;
 }
 
 @mixin option-label {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--regular);
 	line-height: var(--line-height--xl);

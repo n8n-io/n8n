@@ -265,7 +265,7 @@ onMounted(() => {
 <style module lang="scss">
 @use './timeline' as *;
 
-$hoverBackground: var(--color--background--light-1);
+$hoverBackground: var(--background--subtle);
 
 .item {
 	display: flex;

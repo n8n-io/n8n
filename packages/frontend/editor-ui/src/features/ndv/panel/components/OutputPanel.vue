@@ -520,7 +520,7 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 
 .title {
 	text-transform: uppercase;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	letter-spacing: 2px;
 	font-weight: var(--font-weight--medium);
 	font-size: var(--font-size--xs);

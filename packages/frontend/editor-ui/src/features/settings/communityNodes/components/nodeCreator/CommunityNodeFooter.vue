@@ -76,7 +76,12 @@ onMounted(async () => {
 						{{ i18n.baseText('communityNodeFooter.manage') }}
 					</N8nText>
 				</N8nLink>
-				<N8nText size="small" style="color: var(--color--foreground)" bold>|</N8nText>
+				<N8nText
+					size="small"
+					style="color: light-dark(var(--color--neutral-200), var(--color--neutral-800))"
+					bold
+					>|</N8nText
+				>
 			</template>
 			<N8nLink theme="text" @click="openIssuesPage">
 				<N8nText size="small" color="primary" bold>
@@ -97,7 +102,7 @@ onMounted(async () => {
 }
 .separator {
 	height: var(--border-width);
-	background: var(--color--foreground);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	margin-right: var(--spacing--sm);
 	margin-left: var(--spacing--sm);
 }

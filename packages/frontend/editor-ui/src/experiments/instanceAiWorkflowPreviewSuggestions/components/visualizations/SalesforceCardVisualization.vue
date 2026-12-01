@@ -91,7 +91,7 @@ onUnmounted(clearTimers);
 .card {
 	width: 280px;
 	padding: var(--spacing--sm) var(--spacing--md);
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	border-radius: var(--radius--lg);
 	border: 1px solid
 		light-dark(
@@ -170,7 +170,7 @@ onUnmounted(clearTimers);
 
 .subtitle {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	line-height: 1.4;
 }
 </style>

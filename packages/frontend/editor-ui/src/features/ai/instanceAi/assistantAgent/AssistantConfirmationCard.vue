@@ -559,7 +559,7 @@ function onApprovalSelect(key: string) {
 <style lang="scss" module>
 .card {
 	border: 0;
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	box-shadow: var(--shadow--sm), var(--shadow--outline);
 }
 

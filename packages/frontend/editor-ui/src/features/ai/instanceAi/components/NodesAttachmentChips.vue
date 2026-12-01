@@ -431,7 +431,7 @@ const collapsedLabel = computed(() => bundleLabel(totalNodeCount.value));
 	gap: var(--spacing--4xs);
 	padding: var(--spacing--4xs) 0;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 
 	&:focus-visible {
 		outline: var(--spacing--5xs) solid var(--color--primary);
@@ -465,7 +465,7 @@ const collapsedLabel = computed(() => bundleLabel(totalNodeCount.value));
 	background: none;
 	padding: 0;
 	cursor: pointer;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .panelRemoveX,
@@ -499,7 +499,7 @@ const collapsedLabel = computed(() => bundleLabel(totalNodeCount.value));
 	padding: 0;
 	cursor: pointer;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	text-decoration: underline;
 }
 </style>

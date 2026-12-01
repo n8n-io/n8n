@@ -125,12 +125,12 @@ function itemComparator(a: Item, b: Item) {
 	min-width: max-content;
 	border-radius: var(--radius);
 	font-size: small;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 
 	cursor: pointer;
 
 	:hover {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 }
 
@@ -140,7 +140,7 @@ function itemComparator(a: Item, b: Item) {
 }
 
 .slotRemoveIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	height: 10px;
 	width: 10px;
 	margin-top: 3px;

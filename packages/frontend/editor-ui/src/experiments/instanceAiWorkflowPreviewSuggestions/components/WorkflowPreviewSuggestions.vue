@@ -190,7 +190,7 @@ onUnmounted(clearPreview);
 	flex: 0 0 auto;
 	white-space: nowrap;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	text-decoration: none;
 
 	&:hover {

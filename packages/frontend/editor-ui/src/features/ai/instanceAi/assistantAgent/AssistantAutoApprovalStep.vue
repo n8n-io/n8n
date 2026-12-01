@@ -31,6 +31,6 @@ const approval = computed(() => parseAssistantAutoApproval(props.event));
 .reason {
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--xl);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

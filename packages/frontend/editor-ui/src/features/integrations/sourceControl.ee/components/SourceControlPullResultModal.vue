@@ -188,7 +188,7 @@ function onDialogOpenUpdate(open: boolean) {
 .scrollContent {
 	max-height: 100%;
 	overflow-y: auto;
-	scrollbar-color: var(--color--foreground) transparent;
+	scrollbar-color: light-dark(var(--color--neutral-200), var(--color--neutral-800)) transparent;
 }
 
 .listItem {
@@ -264,7 +264,7 @@ function onDialogOpenUpdate(open: boolean) {
 }
 
 .tab {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	background-color: transparent;
 	border: 1px solid transparent;
 	padding: var(--spacing--2xs);
@@ -281,6 +281,6 @@ function onDialogOpenUpdate(open: boolean) {
 
 .tabActive {
 	background-color: var(--color--background);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 </style>

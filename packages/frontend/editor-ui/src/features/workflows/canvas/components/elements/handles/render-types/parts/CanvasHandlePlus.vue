@@ -190,7 +190,7 @@ function onClick(event: MouseEvent) {
 
 	&.success {
 		.line {
-			stroke: var(--color--success);
+			stroke: var(--color--success--accent);
 		}
 	}
 

@@ -17,7 +17,7 @@ describe('n8nTheme', () => {
 		expect(params).toMatchObject({
 			columnBorder: true,
 			rowBorder: true,
-			headerColumnResizeHandleColor: 'var(--color--foreground)',
+			headerColumnResizeHandleColor: 'var(--border-color)',
 			checkboxCheckedBackgroundColor: 'var(--color--primary)',
 		});
 	});

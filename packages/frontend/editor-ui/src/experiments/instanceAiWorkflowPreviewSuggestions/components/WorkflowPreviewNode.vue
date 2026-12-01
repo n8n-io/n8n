@@ -84,7 +84,7 @@ const iconLightInvert = computed(() => activeIcon.value.lightInvert === true);
 	width: 96px;
 	height: 96px;
 	border-radius: var(--radius--lg);
-	background: var(--node--color--background, var(--color--background--light-3));
+	background: var(--node--color--background, var(--background--surface));
 	border: 1.5px solid
 		var(
 			--node--border-color,
@@ -135,7 +135,7 @@ const iconLightInvert = computed(() => activeIcon.value.lightInvert === true);
 
 .success .iconWrapper {
 	border-width: 2px;
-	border-color: var(--color--success);
+	border-color: var(--color--success--accent);
 }
 
 .iconImage {

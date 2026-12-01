@@ -260,11 +260,11 @@ const groupedExecutionErrors = computed(() => {
 }
 
 .waiting {
-	color: var(--color--secondary);
+	color: var(--color--secondary--accent);
 }
 
 .pinnedData {
-	color: var(--color--secondary);
+	color: var(--color--secondary--accent);
 }
 
 .running {
@@ -292,16 +292,16 @@ const groupedExecutionErrors = computed(() => {
 }
 
 .deprecated {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .issues {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 	cursor: default;
 }
 
 .warning {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .disabled {

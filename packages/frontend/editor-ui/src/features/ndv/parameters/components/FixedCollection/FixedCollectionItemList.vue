@@ -121,7 +121,7 @@ const getIsOptionalValueAdded = (index: number) => (valueName: string) =>
 }
 
 .dragging {
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	opacity: 0.7;
 }
 </style>

@@ -499,6 +499,6 @@ const onAddResourceClicked = async () => {
 .inactiveBadge {
 	display: inline-flex;
 	align-items: center;
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 </style>

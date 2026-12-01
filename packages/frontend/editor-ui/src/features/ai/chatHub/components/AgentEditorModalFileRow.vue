@@ -125,7 +125,7 @@ const warningTooltip = computed<string | undefined>(() => {
 
 .createdAt {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	line-height: var(--line-height--lg);
 }
 
@@ -137,11 +137,11 @@ const warningTooltip = computed<string | undefined>(() => {
 }
 
 .iconWarning {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .iconIndexing {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	flex-shrink: 0;
 	@include motion.spin;
 }

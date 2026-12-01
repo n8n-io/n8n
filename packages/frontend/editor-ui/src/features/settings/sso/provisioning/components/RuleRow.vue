@@ -142,7 +142,7 @@ const selectedProjectNames = computed(() => {
 	align-items: center;
 	height: 48px;
 	background: var(--color--foreground--tint-2);
-	border-bottom: var(--border-width) var(--border-style) var(--color--foreground);
+	border-bottom: var(--border-width) var(--border-style) var(--border-color);
 
 	&:last-child {
 		border-bottom: none;
@@ -166,7 +166,7 @@ const selectedProjectNames = computed(() => {
 .cellPriority {
 	width: 24px;
 	font-size: var(--font-size--sm);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	flex-shrink: 0;
 }
 
@@ -207,7 +207,7 @@ const selectedProjectNames = computed(() => {
 	cursor: pointer;
 
 	&:hover {
-		color: var(--color--text) !important;
+		color: var(--text-color--subtle) !important;
 	}
 }
 
@@ -216,7 +216,7 @@ const selectedProjectNames = computed(() => {
 	opacity: 0.5;
 
 	&:hover {
-		color: var(--color--text--tint-2) !important;
+		color: var(--text-color--subtler) !important;
 	}
 }
 
@@ -227,7 +227,7 @@ const selectedProjectNames = computed(() => {
 
 .label {
 	font-size: var(--font-size--sm);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	white-space: nowrap;
 }
 </style>

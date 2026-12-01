@@ -146,10 +146,10 @@ defineExpose({
 }
 
 .dark {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 
 	&:focus {
-		background-color: var(--color--background--light-3);
+		background-color: var(--background--surface);
 	}
 }
 </style>

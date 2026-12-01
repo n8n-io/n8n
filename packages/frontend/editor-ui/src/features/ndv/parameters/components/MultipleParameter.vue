@@ -197,7 +197,7 @@ const valueChanged = (parameterData: IUpdateInformation) => {
 .duplicate-parameter {
 	:deep(.button) {
 		--button--color--background: var(--color--background);
-		--button--border-color: var(--color--foreground);
+		--button--border-color: var(--border-color);
 	}
 
 	:deep(.duplicate-parameter-item) {

@@ -181,7 +181,7 @@ function onCancelFeedback() {
 }
 
 .success {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 	margin: 0;
 }
@@ -202,8 +202,8 @@ function onCancelFeedback() {
 
 	.ratingButton {
 		--button--color--background--hover: var(--color--foreground--tint-1);
-		--button--color--text--hover: var(--color--text);
-		--button--color--text: var(--color--text);
+		--button--color--text--hover: var(--text-color--subtle);
+		--button--color--text: var(--text-color--subtle);
 	}
 
 	.feedbackContainer {

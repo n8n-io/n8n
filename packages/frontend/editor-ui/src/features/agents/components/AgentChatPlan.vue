@@ -520,11 +520,11 @@ const summary = computed(() => {
 		color: var(--color--primary);
 	}
 	&[data-status='done'] {
-		color: var(--color--success);
+		color: var(--color--success--accent);
 		@include motion.fade-in;
 	}
 	&[data-status='failed'] {
-		color: var(--color--danger);
+		color: var(--color--danger--accent);
 	}
 }
 </style>

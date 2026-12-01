@@ -166,7 +166,7 @@ const classes = computed(() => {
 }
 
 .danger {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .align-left {

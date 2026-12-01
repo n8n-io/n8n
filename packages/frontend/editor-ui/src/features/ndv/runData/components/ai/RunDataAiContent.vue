@@ -165,7 +165,7 @@ const outputError = computed(() => props.inputData.runData?.error as NodeError |
 	align-items: center;
 	font-size: var(--font-size--sm);
 	gap: var(--spacing--3xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 .meta {
 	list-style: none;
@@ -175,7 +175,7 @@ const outputError = computed(() => props.inputData.runData?.error as NodeError |
 	font-size: var(--font-size--xs);
 
 	& > li:not(:last-child) {
-		border-right: 1px solid var(--color--text);
+		border-right: 1px solid var(--text-color--subtle);
 		padding-right: var(--spacing--3xs);
 	}
 

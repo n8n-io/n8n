@@ -80,7 +80,7 @@ defineExpose({ focus, inputRef });
 .search-prefix {
 	display: flex;
 	align-items: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	flex-shrink: 0;
 }
 
@@ -103,7 +103,7 @@ defineExpose({ focus, inputRef });
 	height: var(--height--sm);
 
 	&::placeholder {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 </style>

@@ -2066,7 +2066,7 @@ function onRemove() {
 
 /* Keep normal menu icons neutral. Mark the modal's Delete label and icon in red. */
 .menuItem :global(svg) {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .deleteItem:not([data-disabled]) {
@@ -2123,7 +2123,7 @@ function onRemove() {
 	padding: var(--spacing--xs) var(--spacing--lg);
 	border-bottom: var(--border);
 	background-color: var(--color--background--light-2);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .compareBar,
@@ -2149,7 +2149,7 @@ function onRemove() {
 }
 
 .sourceLink {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	text-decoration: underline;
 	overflow-wrap: anywhere;
 }

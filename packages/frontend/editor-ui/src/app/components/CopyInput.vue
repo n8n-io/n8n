@@ -79,7 +79,7 @@ function copy() {
 .copyText {
 	span {
 		font-family: Monaco, Consolas;
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		overflow-wrap: break-word;
 	}
 

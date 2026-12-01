@@ -93,7 +93,7 @@ function handleSelectMenu(action: MenuAction) {
 	align-items: center;
 	gap: var(--spacing--sm);
 	padding: var(--spacing--sm);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border: var(--border);
 	border-radius: var(--radius--lg);
 	text-decoration: none;

@@ -320,8 +320,8 @@ watch(
 }
 
 .restricted {
-	--agent-card--border-color: var(--color--foreground);
-	--agent-card--header-dot-color: var(--color--foreground);
+	--agent-card--border-color: var(--border-color);
+	--agent-card--header-dot-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 
 	.surface {
 		opacity: 0.6;
@@ -492,11 +492,11 @@ watch(
 }
 
 .success::after {
-	border-color: var(--color-canvas-node-success-border-color, var(--color--success));
+	border-color: var(--color-canvas-node-success-border-color, var(--color--success--accent));
 }
 
 .error::after {
-	border-color: var(--canvas-node--border-color--error, var(--color--danger));
+	border-color: var(--canvas-node--border-color--error, var(--color--danger--accent));
 }
 
 // success/error can apply at the same time (e.g. a succeeded node waiting

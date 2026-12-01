@@ -389,7 +389,7 @@ const onNodeChangeSelect = (change: { node: INodeUi; status: NodeDiffStatus }) =
 	position: fixed;
 	inset: 0;
 	z-index: var(--workflow-diff-fullscreen--z);
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 }
 
 .tabs {

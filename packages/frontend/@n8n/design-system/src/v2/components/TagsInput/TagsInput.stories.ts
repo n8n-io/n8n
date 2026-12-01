@@ -159,7 +159,7 @@ export const Embedded = {
 		},
 		template: `
 		<div style="${storyContainerStyle}; display: flex; flex-direction: column; gap: var(--spacing--md);">
-			<p style="margin: 0; font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+			<p style="margin: 0; font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 				Layout-only mode for composition inside another field (e.g. Combobox).
 				The host owns border, background, and focus styles.
 			</p>
@@ -175,7 +175,7 @@ export const Embedded = {
 					border-radius: var(--radius--2xs);
 					background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 					box-shadow: inset 0 0 0 1px var(--border-color);
-					color: var(--color--text--shade-1);
+					color: var(--text-color);
 				"
 			>
 				<TagsInput
@@ -427,15 +427,15 @@ export const CustomTags = {
 		setup() {
 			const value = ref<ColoredTag[]>(
 				(args.modelValue as ColoredTag[] | undefined) ?? [
-					{ label: 'production', color: 'var(--color--success)' },
-					{ label: 'billing', color: 'var(--color--warning)' },
-					{ label: 'critical', color: 'var(--color--danger)' },
+					{ label: 'production', color: 'var(--color--success--accent)' },
+					{ label: 'billing', color: 'var(--color--warning--accent)' },
+					{ label: 'critical', color: 'var(--color--danger--accent)' },
 				],
 			);
 			const displayValue = (tag: ColoredTag) => tag.label;
 			const convertValue = (input: string): ColoredTag => ({
 				label: input,
-				color: 'var(--color--text--tint-1)',
+				color: 'var(--text-color--subtler)',
 			});
 			return { args, value, displayValue, convertValue };
 		},
@@ -622,7 +622,7 @@ export const DelimiterPaste = {
 		},
 		template: `
 		<div style="${storyContainerStyle}">
-			<p style="margin: 0 0 var(--spacing--xs); color: var(--color--text--tint-1); font-size: var(--font-size--xs);">
+			<p style="margin: 0 0 var(--spacing--xs); color: var(--text-color--subtler); font-size: var(--font-size--xs);">
 				Type commas or paste <code>alpha,beta,gamma</code>
 			</p>
 			<TagsInput

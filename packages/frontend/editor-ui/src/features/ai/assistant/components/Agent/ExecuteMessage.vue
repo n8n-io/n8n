@@ -447,18 +447,18 @@ watch(hasValidationIssues, (hasIssues, hadIssues) => {
 
 .description {
 	margin: 0;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	line-height: var(--line-height--md);
 }
 
 .noIssuesMessage {
 	margin: 0;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .issuesBox {
 	padding: var(--spacing--2xs) var(--spacing--xs);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border: var(--border);
 	border-radius: var(--radius--lg);
 }
@@ -485,14 +485,14 @@ watch(hasValidationIssues, (hasIssues, hadIssues) => {
 
 .unpinIndividuallyText {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--4xs);
 }
 
 .infoIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: help;
 }
 
@@ -507,7 +507,7 @@ watch(hasValidationIssues, (hasIssues, hadIssues) => {
 	font-size: var(--font-size--md);
 	font-weight: var(--font-weight--medium);
 	line-height: 1.45;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	margin-bottom: var(--spacing--2xs);
 }
 
@@ -516,7 +516,7 @@ watch(hasValidationIssues, (hasIssues, hadIssues) => {
 	align-items: center;
 	padding: var(--spacing--4xs) 0;
 	cursor: pointer;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 
 	&:hover {
 		color: var(--color--primary);
@@ -528,14 +528,14 @@ watch(hasValidationIssues, (hasIssues, hadIssues) => {
 	opacity: 0.5;
 
 	&:hover {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 }
 
 .followUpIcon {
 	margin-right: var(--spacing--2xs);
 	flex-shrink: 0;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .followUpText {

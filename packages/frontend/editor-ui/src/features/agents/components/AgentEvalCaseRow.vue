@@ -86,6 +86,6 @@ const editLabel = computed(() =>
 
 .checkIcon {
 	flex-shrink: 0;
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 </style>

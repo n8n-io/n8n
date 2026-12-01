@@ -70,7 +70,7 @@ const publishedByDetails = usePublishedByDetails(toRef(props, 'publishInfo'));
 }
 
 .tooltipSecondaryText {
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	display: block;
 	// This padding is to align the secondary text with the title text (to cover for the status dot space)
 	padding-left: calc(var(--spacing--3xs) + var(--spacing--2xs));

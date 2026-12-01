@@ -332,7 +332,7 @@ onUnmounted(() => {
 	.sort-icon-active {
 		font-size: var(--font-size--2xs);
 		line-height: 1;
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		font-weight: var(--font-weight--medium);
 	}
 }

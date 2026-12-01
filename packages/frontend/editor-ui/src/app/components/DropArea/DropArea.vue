@@ -32,7 +32,7 @@ const onDrop = (value: string) => {
 	justify-content: center;
 	font-size: var(--font-size--sm);
 	transition: border-color 0.1s ease-in;
-	box-shadow: inset 0 0 0 1.5px var(--color--background--light-3);
+	box-shadow: inset 0 0 0 1.5px var(--background--surface);
 
 	&:not(.active):hover {
 		border-color: var(--ndv--droppable-parameter--color);
@@ -48,7 +48,7 @@ const onDrop = (value: string) => {
 }
 
 .active {
-	border-color: var(--color--success);
+	border-color: var(--color--success--accent);
 	border-width: 1px;
 	background: var(--ndv--droppable-parameter--color--background--active);
 	outline: none;

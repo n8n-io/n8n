@@ -78,7 +78,7 @@ const onSelect = (id: string) => {
 	height: 8px;
 	flex-shrink: 0;
 	border-radius: 50%;
-	background-color: var(--color--success);
+	background-color: var(--color--success--accent);
 	animation: mcp-status-pulse 2s ease-in-out infinite;
 }
 

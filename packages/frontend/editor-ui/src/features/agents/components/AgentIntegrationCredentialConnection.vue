@@ -189,11 +189,11 @@ const connectDisabled = computed(() => !props.modelValue || props.loading || pro
 }
 
 .connectedDescription {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .errorText {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .link {

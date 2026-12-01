@@ -53,6 +53,6 @@ onMounted(async () => {
 }
 
 .border {
-	border: var(--border-width) solid var(--color--foreground);
+	border: var(--border-width) solid var(--border-color);
 }
 </style>

@@ -19,7 +19,7 @@ const props = withDefaults(defineProps<AvatarProps>(), {
 	size: 'medium',
 	colors: () => [
 		'--color--primary',
-		'--color--secondary',
+		'--color--secondary--accent',
 		'--avatar--color--accent-1',
 		'--avatar--color--accent-2',
 		'--color--primary--tint-1',

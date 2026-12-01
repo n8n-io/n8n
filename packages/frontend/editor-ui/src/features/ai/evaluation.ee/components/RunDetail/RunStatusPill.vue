@@ -70,7 +70,7 @@ const labelKey = computed(() => {
 }
 
 .running {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .done {
@@ -84,6 +84,6 @@ const labelKey = computed(() => {
 }
 
 .cancelled {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

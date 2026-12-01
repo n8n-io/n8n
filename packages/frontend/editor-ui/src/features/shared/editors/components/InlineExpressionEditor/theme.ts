@@ -7,7 +7,7 @@ const commonThemeProps = (isReadOnly = false) => ({
 	},
 	'.cm-content': {
 		fontFamily: 'var(--font-family--monospace)',
-		color: 'var(--input--color--text, var(--color--text--shade-1))',
+		color: 'var(--input--color--text, var(--text-color))',
 		caretColor: isReadOnly ? 'transparent' : 'var(--code--caret--color)',
 	},
 	'.cm-line': {

@@ -535,7 +535,7 @@ function isEdgeSuccess(connection: PreviewWorkflowConnection): boolean {
 }
 
 .edgeSuccess {
-	stroke: var(--color--success);
+	stroke: var(--color--success--accent);
 }
 
 .nodesLayer {

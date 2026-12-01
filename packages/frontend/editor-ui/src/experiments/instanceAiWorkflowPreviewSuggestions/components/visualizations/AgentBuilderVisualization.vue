@@ -552,7 +552,7 @@ onUnmounted(clearTimers);
 }
 
 .indicatorPublishedText {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .chatSlot {

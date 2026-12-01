@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
 	padding: var(--spacing--lg);
 	justify-content: space-between;
 	min-width: 200px;
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 }
 
 .clickable {

@@ -214,7 +214,7 @@ const onBreadcrumbItemClick = async (item: PathItem) => {
 
 .folder-icon {
 	flex-shrink: 0;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	align-content: center;
 	text-align: center;
 }

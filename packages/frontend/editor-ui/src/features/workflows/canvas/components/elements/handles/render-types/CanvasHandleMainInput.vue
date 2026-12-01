@@ -58,6 +58,6 @@ const handleClasses = 'target';
 
 .required .label::after {
 	content: '*';
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 </style>

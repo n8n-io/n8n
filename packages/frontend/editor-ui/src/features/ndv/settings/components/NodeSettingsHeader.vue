@@ -75,7 +75,7 @@ const emit = defineEmits<{
 
 <style lang="scss" module>
 .header {
-	--n8n-tabs--arrow-buttons--color: var(--color--background--light-3);
+	--n8n-tabs--arrow-buttons--color: var(--background--surface);
 
 	display: flex;
 	align-items: center;

@@ -74,7 +74,7 @@ const valueTooltip = computed(() =>
 	flex-direction: column;
 	gap: var(--spacing--xs);
 	padding: var(--spacing--md) var(--spacing--lg);
-	border-right: var(--border-width) var(--border-style) var(--color--foreground);
+	border-right: var(--border-width) var(--border-style) var(--border-color);
 	/* Sized by its content, never below the old fixed track. `MetricSummaryStrip`
 	   scrolls, so a wide value widens the card instead of overflowing it. */
 	flex: 1 0 auto;
@@ -94,7 +94,7 @@ const valueTooltip = computed(() =>
 }
 
 .title {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -116,7 +116,7 @@ const valueTooltip = computed(() =>
 }
 
 .tone-default {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .tone-positive {

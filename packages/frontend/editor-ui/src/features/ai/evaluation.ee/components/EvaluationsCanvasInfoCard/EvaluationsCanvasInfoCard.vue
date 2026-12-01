@@ -286,12 +286,12 @@ function openWizard() {
 	background: transparent;
 	border: none;
 	border-radius: var(--radius--xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 
 	&:hover,
 	&:focus-visible {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		background-color: var(--background--subtle);
 	}
 

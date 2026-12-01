@@ -225,7 +225,7 @@ const diffs = computed(() => {
 }
 
 .infoText {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--xs);
 	margin-left: var(--spacing--4xs);
 }

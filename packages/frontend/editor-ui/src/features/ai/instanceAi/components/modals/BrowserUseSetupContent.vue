@@ -183,6 +183,6 @@ useEventListener(window, 'focus', reprobeExtension);
 }
 
 .statusDotConnected {
-	background: var(--color--success);
+	background: var(--color--success--accent);
 }
 </style>

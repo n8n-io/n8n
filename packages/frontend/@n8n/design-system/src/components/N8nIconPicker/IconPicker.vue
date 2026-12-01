@@ -877,7 +877,7 @@ function handlePickerKeyup(event: KeyboardEvent) {
 	.shuffleIcon {
 		width: var(--spacing--sm);
 		height: var(--spacing--sm);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		stroke-width: 1.5;
 	}
 
@@ -887,7 +887,7 @@ function handlePickerKeyup(event: KeyboardEvent) {
 		align-items: center;
 		justify-content: center;
 		padding: var(--spacing--xl);
-		color: var(--color--text--tint-2);
+		color: var(--text-color--subtler);
 		font-size: var(--font-size--sm);
 	}
 }

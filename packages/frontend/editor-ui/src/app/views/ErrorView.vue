@@ -53,7 +53,7 @@ function onButtonClick() {
 	min-height: 96px;
 	min-width: 108px;
 	margin-bottom: var(--spacing--2xl);
-	color: var(--color--foreground);
+	color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 }
 
 .message {

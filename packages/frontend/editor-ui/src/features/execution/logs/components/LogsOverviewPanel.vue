@@ -180,7 +180,7 @@ function handleSwitchView(value: 'overview' | 'details') {
 }
 
 .clearButton {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	gap: var(--spacing--5xs);
 }
 

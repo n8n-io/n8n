@@ -232,7 +232,7 @@ defineExpose({ currentSettings, validationError, isDirty });
 }
 
 .error {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .tagInput {
@@ -288,8 +288,8 @@ defineExpose({ currentSettings, validationError, isDirty });
 }
 
 .badgeInvalid {
-	border-color: var(--color--danger);
-	color: var(--color--danger);
+	border-color: var(--color--danger--accent);
+	color: var(--color--danger--accent);
 }
 
 .badgeRemove {

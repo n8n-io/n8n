@@ -495,8 +495,8 @@ onBeforeUnmount(() => {
 	}
 
 	:global(.router-link-active:hover) {
-		background-color: var(--color--background--light-1);
-		color: var(--color--text--shade-1);
+		background-color: var(--background--subtle);
+		color: var(--text-color);
 	}
 }
 
@@ -510,11 +510,11 @@ onBeforeUnmount(() => {
 	color: inherit;
 
 	&:hover {
-		background-color: var(--color--background--light-1);
-		color: var(--color--text--shade-1);
+		background-color: var(--background--subtle);
+		color: var(--text-color);
 
 		.chevron {
-			color: var(--color--text--shade-1);
+			color: var(--text-color);
 		}
 	}
 }
@@ -532,7 +532,7 @@ onBeforeUnmount(() => {
 	color: inherit;
 
 	&:focus-visible {
-		outline: 1px solid var(--color--secondary);
+		outline: 1px solid var(--color--secondary--accent);
 		outline-offset: -1px;
 	}
 }
@@ -586,11 +586,11 @@ onBeforeUnmount(() => {
 	color: inherit;
 
 	&:hover {
-		background-color: var(--color--background--light-1);
-		color: var(--color--text--shade-1);
+		background-color: var(--background--subtle);
+		color: var(--text-color);
 
 		.chevron {
-			color: var(--color--text--shade-1);
+			color: var(--text-color);
 		}
 	}
 
@@ -600,7 +600,7 @@ onBeforeUnmount(() => {
 }
 
 .chevron {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	transition: transform 0.15s ease;
 	flex-shrink: 0;
 }
@@ -629,7 +629,7 @@ onBeforeUnmount(() => {
 .plusBtn {
 	margin: 0;
 	padding: 0;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	display: none;
 }
 
@@ -666,8 +666,8 @@ onBeforeUnmount(() => {
 	}
 
 	&:not(.collapsed):hover a[role='menuitem'] {
-		background-color: var(--color--background--light-1);
-		color: var(--color--text--shade-1);
+		background-color: var(--background--subtle);
+		color: var(--text-color);
 		padding-right: var(--spacing--lg);
 	}
 }
@@ -683,7 +683,7 @@ onBeforeUnmount(() => {
 	padding: var(--spacing--5xs);
 	background: none;
 	border: none;
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 	opacity: 0;
 	pointer-events: none;
@@ -691,7 +691,7 @@ onBeforeUnmount(() => {
 
 	&:hover,
 	&:focus-visible {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 }
 </style>

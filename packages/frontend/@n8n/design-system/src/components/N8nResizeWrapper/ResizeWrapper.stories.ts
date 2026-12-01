@@ -35,7 +35,7 @@ const Template: StoryFn = (args) => ({
 			justifyContent: 'center',
 			background: 'var(--background--surface)',
 			border: 'var(--border)',
-			color: 'var(--color--text--tint-1)',
+			color: 'var(--text-color--subtler)',
 			fontFamily: 'var(--font-family)',
 			fontSize: 'var(--font-size--sm)',
 		}));

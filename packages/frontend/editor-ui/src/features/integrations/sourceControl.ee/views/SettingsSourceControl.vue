@@ -617,7 +617,7 @@ watch(connectionType, () => {
 		display: inline-block;
 		padding: var(--spacing--2xs) 0 0;
 		font-size: var(--font-size--2xs);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 

@@ -35,7 +35,7 @@ defineProps<{ sourceLabel?: string; targetLabel?: string }>();
 	flex: 1;
 	min-height: 0;
 	position: relative;
-	border-top: 1px solid var(--color--foreground);
+	border-top: 1px solid var(--border-color);
 	background: var(--canvas--color--background);
 }
 

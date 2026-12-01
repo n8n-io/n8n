@@ -217,7 +217,7 @@ const NAV_ROW_WIDTHS = [44, 58, 36];
 	width: 5px;
 	height: 5px;
 	border-radius: var(--radius--full);
-	background-color: var(--color--danger);
+	background-color: var(--color--danger--accent);
 }
 
 .avatarDot {

@@ -222,8 +222,8 @@ const onConfirm = async () => {
 
 /* The input declares its own border variable, so set it on the input element itself. */
 .fieldInvalid :global(.n8n-input) {
-	--input--border-color: var(--color--danger);
-	--input--border-color--hover: var(--color--danger);
-	--input--border-color--focus: var(--color--danger);
+	--input--border-color: var(--color--danger--accent);
+	--input--border-color--hover: var(--color--danger--accent);
+	--input--border-color--focus: var(--color--danger--accent);
 }
 </style>

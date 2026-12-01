@@ -653,7 +653,7 @@ onBeforeUnmount(() => {
 				.icon.icon,
 				.item-check.item-check,
 				.sub-indicator.sub-indicator {
-					color: var(--color--text--tint-1) !important;
+					color: var(--text-color--subtler) !important;
 				}
 			}
 		}
@@ -673,7 +673,7 @@ onBeforeUnmount(() => {
 .sub-indicator {
 	margin-left: auto;
 	flex-shrink: 0;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .selectable-label {

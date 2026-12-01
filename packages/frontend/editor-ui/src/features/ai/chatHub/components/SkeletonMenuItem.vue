@@ -23,7 +23,7 @@
 	--animation--skeleton-pulse--opacity-start: 0.6;
 	--animation--skeleton-pulse--opacity-end: 0.3;
 
-	background: var(--color--foreground);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	@include motion.skeleton-pulse;
 }
 

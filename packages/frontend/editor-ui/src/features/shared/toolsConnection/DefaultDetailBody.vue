@@ -34,7 +34,7 @@ const hasContent = computed(() => Boolean(props.item.longDescription));
 
 .description {
 	margin: 0;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 	line-height: var(--line-height--md);
 }

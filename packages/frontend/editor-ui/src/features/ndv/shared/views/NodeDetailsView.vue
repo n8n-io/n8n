@@ -946,7 +946,7 @@ onBeforeUnmount(() => {
 	background: var(--border-color);
 	border: var(--border);
 	border-radius: var(--radius--lg);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	min-width: 0;
 }
 

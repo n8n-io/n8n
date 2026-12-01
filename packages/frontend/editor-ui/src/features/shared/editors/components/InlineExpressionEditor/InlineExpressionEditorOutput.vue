@@ -120,7 +120,7 @@ defineExpose({
 		padding: var(--spacing--3xs);
 		padding-top: 0;
 		padding-left: var(--spacing--2xs);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 
 		&:first-child {
 			padding-top: var(--spacing--2xs);
@@ -136,7 +136,7 @@ defineExpose({
 		justify-content: space-between;
 		align-items: center;
 		gap: var(--spacing--2xs);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-weight: var(--font-weight--medium);
 		padding: 0 var(--spacing--2xs);
 		padding-top: var(--spacing--2xs);

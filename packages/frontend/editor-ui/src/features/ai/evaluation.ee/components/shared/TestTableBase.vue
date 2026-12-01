@@ -201,7 +201,7 @@ defineSlots<{
 
 .expandedCell {
 	white-space: normal;
-	background: var(--color--background--light-1);
+	background: var(--background--subtle);
 	border-bottom: 1px solid var(--border-color--light) !important;
 	vertical-align: top !important;
 
@@ -231,7 +231,7 @@ defineSlots<{
 	text-overflow: ellipsis;
 	font-size: 12px;
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .customHeaderCellSort {
@@ -256,7 +256,7 @@ defineSlots<{
 	}
 
 	:global(.el-scrollbar__thumb) {
-		background-color: var(--color--foreground);
+		background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	}
 
 	:global(.el-scrollbar__bar) {

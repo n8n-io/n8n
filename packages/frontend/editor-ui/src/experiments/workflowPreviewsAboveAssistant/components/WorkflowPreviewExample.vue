@@ -605,7 +605,7 @@ onUnmounted(() => {
 }
 
 .edgeSuccess {
-	stroke: var(--color--success);
+	stroke: var(--color--success--accent);
 }
 
 .nodeReveal {
@@ -646,7 +646,7 @@ onUnmounted(() => {
 	font-size: var(--font-size--md);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--sm);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .nodeLabelText {

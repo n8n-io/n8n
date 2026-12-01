@@ -223,7 +223,7 @@ const handleIgnoreClick = (actionId: string) => {
 
 		&:has(a:hover) {
 			.actionHeader {
-				color: var(--color--text--shade-1);
+				color: var(--text-color);
 			}
 		}
 	}

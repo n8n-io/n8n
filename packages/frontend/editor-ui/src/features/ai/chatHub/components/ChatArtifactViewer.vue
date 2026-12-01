@@ -105,7 +105,7 @@ const markdownContent = computed(() => ({
 	display: flex;
 	flex-direction: column;
 	background-color: var(--color--background--light-2);
-	border-left: var(--border-width) var(--border-style) var(--color--foreground);
+	border-left: var(--border-width) var(--border-style) var(--border-color);
 	min-width: 0;
 }
 
@@ -136,7 +136,7 @@ const markdownContent = computed(() => ({
 
 .title {
 	flex-shrink: 1;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -160,7 +160,7 @@ const markdownContent = computed(() => ({
 	overflow-x: hidden;
 	// ChatMarkdownChunk uses `inherit` — set the values previously hardcoded
 	// in the chunk so the artifact viewer preserves existing appearance.
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-size: var(--font-size--md);
 	line-height: var(--line-height--xl);
 }

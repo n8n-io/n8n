@@ -41,6 +41,6 @@ const navigateTo = () => {
 .text {
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--lg);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 </style>

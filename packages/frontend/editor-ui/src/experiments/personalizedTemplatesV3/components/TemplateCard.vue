@@ -122,7 +122,7 @@ const handleUseTemplate = async () => {
 }
 
 .remainingNodes {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	border-color: var(--color--background--light-2);
 }
 
@@ -133,7 +133,7 @@ const handleUseTemplate = async () => {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	line-height: var(--line-height--md);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .suggestion {

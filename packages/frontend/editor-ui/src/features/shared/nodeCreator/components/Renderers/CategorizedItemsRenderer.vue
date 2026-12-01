@@ -185,7 +185,7 @@ registerKeyHook(`CategoryLeft_${props.category}`, {
 	padding-bottom: 0;
 }
 .separator {
-	border-bottom: 1px solid var(--color--foreground);
+	border-bottom: 1px solid var(--border-color);
 }
 .preview {
 	opacity: 0.7;

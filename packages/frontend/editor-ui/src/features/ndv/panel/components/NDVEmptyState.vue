@@ -42,14 +42,14 @@ defineSlots<{
 	gap: var(--spacing--sm);
 
 	line-height: 2;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .title {
 	font-size: var(--font-size--md);
 	font-weight: var(--font-weight--medium);
 	line-height: 145%;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	margin: 0;
 }
 

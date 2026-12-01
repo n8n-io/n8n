@@ -132,7 +132,7 @@ function formatStatus(success: boolean): string {
 .root {
 	border: 1px solid var(--color--foreground--tint-2);
 	border-radius: var(--radius);
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	overflow: hidden;
 }
 
@@ -152,7 +152,7 @@ function formatStatus(success: boolean): string {
 	&::before {
 		content: '▸';
 		flex-shrink: 0;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		transition: transform var(--duration--fast) ease;
 	}
 }
@@ -165,7 +165,7 @@ function formatStatus(success: boolean): string {
 	flex-shrink: 0;
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .preview {
@@ -174,7 +174,7 @@ function formatStatus(success: boolean): string {
 	font-family: monospace;
 	font-size: var(--font-size--3xs);
 	line-height: var(--line-height--lg);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -212,7 +212,7 @@ function formatStatus(success: boolean): string {
 
 .metaLabel {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-family: monospace;
 }
 
@@ -224,13 +224,13 @@ function formatStatus(success: boolean): string {
 }
 
 .statusSuccess {
-	background: color-mix(in srgb, var(--color--success) 15%, transparent);
-	color: var(--color--success);
+	background: color-mix(in srgb, var(--color--success--accent) 15%, transparent);
+	color: var(--color--success--accent);
 }
 
 .statusFailed {
-	background: color-mix(in srgb, var(--color--danger) 15%, transparent);
-	color: var(--color--danger);
+	background: color-mix(in srgb, var(--color--danger--accent) 15%, transparent);
+	color: var(--color--danger--accent);
 }
 
 .code {
@@ -238,13 +238,13 @@ function formatStatus(success: boolean): string {
 	padding: var(--spacing--3xs) var(--spacing--2xs);
 	border: 1px solid var(--color--foreground--tint-2);
 	border-radius: var(--radius);
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	font-family: monospace;
 	font-size: var(--font-size--3xs);
 	line-height: var(--line-height--xl);
 	white-space: pre-wrap;
 	word-break: break-word;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	max-height: 420px;
 	overflow-y: auto;
 }

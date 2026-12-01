@@ -56,7 +56,7 @@ function onFeedback(feedback: 'positive' | 'negative') {
 		cursor: pointer;
 		width: var(--spacing--lg);
 		height: var(--spacing--lg);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		display: flex;
 		justify-content: center;
 		align-items: center;

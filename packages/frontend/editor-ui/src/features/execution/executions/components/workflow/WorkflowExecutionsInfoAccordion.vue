@@ -229,7 +229,7 @@ async function onSaveWorkflowClick(): Promise<void> {
 		padding-inline: var(--spacing--sm);
 		width: 100%;
 		user-select: none;
-		color: var(--color--text) !important;
+		color: var(--text-color--subtle) !important;
 	}
 
 	// Accordion description

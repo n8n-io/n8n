@@ -220,7 +220,7 @@ const handleDragEnd = () => {
 }
 
 .grip {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: move;
 
 	&.hidden {
@@ -235,7 +235,7 @@ const handleDragEnd = () => {
 .column {
 	display: flex;
 	gap: 12px;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	padding: 6px 0;
 	align-items: center;
 
@@ -269,7 +269,7 @@ const handleDragEnd = () => {
 	left: 0;
 	right: 0;
 	height: 3px;
-	background-color: var(--color--secondary);
+	background-color: var(--color--secondary--accent);
 	border-radius: 2px;
 	z-index: 10;
 }
@@ -281,10 +281,10 @@ const handleDragEnd = () => {
 }
 
 .hidden {
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 
 	label {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 

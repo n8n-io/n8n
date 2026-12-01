@@ -33,7 +33,7 @@ const renderWithContent: Story['render'] = (args) => ({
 				position: relative;
 				width: 100%;
 				padding: var(--spacing--lg);
-				border: 1px solid var(--color--foreground);
+				border: 1px solid var(--border-color);
 				border-radius: var(--radius--lg);
 				background: var(--background--surface);
 			"

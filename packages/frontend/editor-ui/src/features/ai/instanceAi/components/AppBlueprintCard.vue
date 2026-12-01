@@ -120,7 +120,7 @@ function cancel() {
 						:source="{
 							type: 'icon',
 							name: bindingIcons[binding.kind],
-							color: 'var(--color--text)',
+							color: 'var(--text-color--subtle)',
 						}"
 					/>
 					<div :class="$style.bindingLabels">

@@ -478,7 +478,7 @@ onBeforeUnmount(() => {
 	left: 0;
 	width: 100%;
 	height: var(--spacing--4xs);
-	background-color: var(--color--danger);
+	background-color: var(--color--danger--accent);
 	content: '';
 	/* Only needs to clear the block inside this cell. */
 	z-index: 1;
@@ -513,7 +513,7 @@ onBeforeUnmount(() => {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .popoverInner {

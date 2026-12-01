@@ -112,7 +112,7 @@ const i18n = useI18n();
 	display: flex;
 	flex-direction: column;
 	background-color: var(--color--background--light-2);
-	border-left: var(--border-width) var(--border-style) var(--color--foreground);
+	border-left: var(--border-width) var(--border-style) var(--border-color);
 	min-width: 0;
 }
 

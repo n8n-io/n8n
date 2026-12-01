@@ -62,7 +62,7 @@ function handleClick() {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--4xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	max-width: 70%;
 }
 </style>

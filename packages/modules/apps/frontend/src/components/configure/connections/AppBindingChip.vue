@@ -185,7 +185,7 @@ watch(permissions, (value) => {
 }
 
 .warning {
-	border-color: var(--color--warning);
+	border-color: var(--color--warning--accent);
 }
 
 .icon {
@@ -193,7 +193,7 @@ watch(permissions, (value) => {
 }
 
 .warningIcon {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .content {

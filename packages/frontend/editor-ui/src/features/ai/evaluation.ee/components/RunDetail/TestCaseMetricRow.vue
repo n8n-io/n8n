@@ -96,19 +96,19 @@ const tooltipContent = computed(() =>
 }
 
 .name {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
 .subtitle {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .value {
 	font-variant-numeric: tabular-nums;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-weight: var(--font-weight--medium);
 }
 

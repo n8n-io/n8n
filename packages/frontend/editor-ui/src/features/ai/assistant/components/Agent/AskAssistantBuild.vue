@@ -945,7 +945,7 @@ defineExpose({
 }
 
 .newWorkflowText {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 }
 </style>

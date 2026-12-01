@@ -720,7 +720,7 @@ const onSelect = (action: string, source: CreateSource) => {
 .favoriteBtn {
 	flex-shrink: 0;
 	cursor: pointer;
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	opacity: 0.8;
 
 	&.favoriteBtnActive {

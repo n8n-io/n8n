@@ -587,7 +587,7 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 }
 
 .bannerTitle {
-	color: var(--color--warning--shade-1);
+	color: var(--color--warning--accent--strong);
 }
 
 .stage {
@@ -611,7 +611,7 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 	border: var(--border);
 	border-radius: var(--radius--lg);
 	overflow: hidden;
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	box-shadow: var(--shadow--xs);
 }
 
@@ -624,7 +624,7 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 	justify-content: center;
 	gap: var(--spacing--2xs);
 	background: var(--color--background--light-2);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--sm);
 }
 
@@ -633,7 +633,7 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 	width: 100%;
 	height: 100%;
 	border: 0;
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 }
 
 .backgroundFrame {
@@ -667,12 +667,12 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 	max-width: calc(var(--spacing--5xl) * 2);
 	padding: var(--spacing--lg);
 	border-radius: var(--radius--lg);
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	box-shadow: var(--shadow--md);
 }
 
 .noteDescription {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .noteActions {

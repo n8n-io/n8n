@@ -28,21 +28,21 @@ const i18n = useI18n();
 
 .icon {
 	font-size: 32px;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	margin-bottom: var(--spacing--xs);
 }
 
 .title {
 	font-size: var(--font-size--md);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	margin: 0 0 var(--spacing--sm) 0;
 	line-height: var(--line-height--lg);
 }
 
 .body {
 	font-size: var(--font-size--sm);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	line-height: var(--line-height--xl);
 	margin: 0 0 var(--spacing--xs) 0;
 	max-width: 289px;

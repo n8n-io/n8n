@@ -74,7 +74,7 @@ const tooltip = computed(() => {
 .text {
 	font-size: var(--font-size--xs);
 	line-height: var(--line-height--md);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .icon {

@@ -78,9 +78,9 @@ watchEffect(() => {
 
 <style lang="scss" module>
 .metricsChartContainer {
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	border-radius: var(--radius--lg);
-	border: 1px solid var(--color--foreground);
+	border: 1px solid var(--border-color);
 
 	.chartHeader {
 		padding: var(--spacing--xs) var(--spacing--sm) 0;

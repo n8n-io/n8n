@@ -101,8 +101,8 @@ function onUpdate(value: boolean | 'indeterminate') {
 		background-color: var(--color--primary);
 
 		&[data-disabled] {
-			background: var(--color--foreground);
-			color: var(--color--text--tint-1);
+			background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+			color: var(--text-color--subtler);
 		}
 	}
 
@@ -125,7 +125,7 @@ function onUpdate(value: boolean | 'indeterminate') {
 	padding-top: 1px;
 	font-size: var(--checkbox--label--font-size, var(--font-size--sm));
 	line-height: 1;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	cursor: inherit;
 
 	&[data-disabled] {

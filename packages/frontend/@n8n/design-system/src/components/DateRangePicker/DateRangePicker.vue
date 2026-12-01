@@ -132,7 +132,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 
 <style lang="css" module>
 .DateFieldWrapper {
-	border-top: 1px solid var(--color--foreground);
+	border-top: 1px solid var(--border-color);
 	padding: 12px;
 }
 
@@ -141,7 +141,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 }
 
 .DateFieldError {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--xl);
 	margin-top: 5px;
@@ -188,7 +188,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 .CalendarHeadCell {
 	font-size: 0.75rem;
 	line-height: 1rem;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-weight: 400;
 }
 
@@ -218,7 +218,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 	font-style: normal;
 	font-weight: 400;
 	line-height: normal;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	border-radius: 4px;
 }
 
@@ -234,7 +234,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 
 .CalendarCellTrigger[data-disabled] {
 	cursor: not-allowed;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .CalendarCellTrigger:focus {

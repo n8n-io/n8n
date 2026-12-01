@@ -82,7 +82,7 @@ const containerCssVars = computed(() => ({
 	font-weight: var(--font-weight--medium);
 	font-size: var(--font-size--md);
 	line-height: var(--line-height--xl);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	margin-top: var(--spacing--2xs);
 }
 </style>

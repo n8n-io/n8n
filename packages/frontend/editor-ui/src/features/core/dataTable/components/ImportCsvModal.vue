@@ -333,7 +333,7 @@ onBeforeUnmount(() => {
 	:global(.el-upload-dragger) {
 		width: 100%;
 		padding: var(--spacing--2xl) var(--spacing--lg);
-		border: 1px solid var(--color--foreground);
+		border: 1px solid var(--border-color);
 		background-color: var(--color--background);
 		border-radius: var(--radius--lg);
 		transition: all 0.2s ease;
@@ -359,7 +359,7 @@ onBeforeUnmount(() => {
 .uploadingMessage {
 	padding: var(--spacing--lg);
 	text-align: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .columnResults {

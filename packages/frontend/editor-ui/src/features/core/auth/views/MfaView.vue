@@ -296,7 +296,7 @@ body {
 }
 
 .formError input {
-	border-color: var(--color--danger);
+	border-color: var(--color--danger--accent);
 }
 
 .recoveryCodeLink {

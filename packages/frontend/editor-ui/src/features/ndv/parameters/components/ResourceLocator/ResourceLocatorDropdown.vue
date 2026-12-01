@@ -500,7 +500,7 @@ watch(
 	height: 50px;
 	padding-left: var(--spacing--xs);
 	font-size: var(--font-size--xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	display: flex;
 	align-items: center;
 }
@@ -509,7 +509,7 @@ watch(
 	display: flex;
 	align-items: center;
 	font-size: var(--font-size--3xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	margin-left: var(--spacing--2xs);
 
 	&:hover {
@@ -540,7 +540,7 @@ watch(
 }
 
 .searchIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .addResourceText {
@@ -548,13 +548,13 @@ watch(
 }
 
 .addResourceIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 
 	margin-left: var(--spacing--2xs);
 }
 
 .tipText {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-weight: var(--font-weight--medium);
 	white-space: nowrap;
 	align-self: flex-start;
@@ -565,7 +565,7 @@ watch(
 	align-items: center;
 	padding: var(--spacing--xs);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	gap: var(--spacing--4xs);
 	line-height: var(--line-height--md);
 	word-break: break-word;

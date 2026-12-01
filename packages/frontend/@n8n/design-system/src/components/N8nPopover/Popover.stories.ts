@@ -190,7 +190,7 @@ const AlignmentVariantsTemplate: StoryFn = (args) => ({
 	template: `
 		<div style="display: flex; flex-direction: column; gap: 16px; align-items: flex-start">
 			<div v-for="side in sides" :key="side" style="display: flex; align-items: center; gap: 12px;">
-				<div style="width: 56px; text-transform: capitalize; font-size: 12px; color: var(--color--text--tint-1);">
+				<div style="width: 56px; text-transform: capitalize; font-size: 12px; color: var(--text-color--subtler);">
 					{{ side }}
 				</div>
 				<div style="display: flex; gap: 8px;">

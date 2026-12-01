@@ -88,12 +88,12 @@ const files = computed(() => props.signal.tasks.flatMap((job) => job.files ?? []
 	color: var(--color--foreground--shade-2);
 
 	&[data-status='completed'] {
-		color: var(--color--success);
+		color: var(--color--success--accent);
 		@include motion.fade-in;
 	}
 
 	&[data-status='failed'] {
-		color: var(--color--danger);
+		color: var(--color--danger--accent);
 	}
 }
 </style>

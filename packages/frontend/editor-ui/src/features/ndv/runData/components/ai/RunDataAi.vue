@@ -84,7 +84,7 @@ watch(
 	align-items: center;
 	justify-content: center;
 	width: 100%;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .empty {

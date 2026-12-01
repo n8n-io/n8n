@@ -164,7 +164,7 @@ const fileIcon = computed(() => {
 
 .filename {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-weight: var(--font-weight--medium);
 	overflow: hidden;
 	max-width: 300px;

@@ -151,7 +151,7 @@ const onCredentialModalOpened = () => {
 .description {
 	margin-bottom: var(--spacing--lg);
 	font-size: var(--font-size--sm);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .credentials {

@@ -89,7 +89,7 @@ const onSecondaryButtonClick = (event: Event) => emit('secondaryClick', event);
 }
 
 .container {
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	padding: var(--spacing--lg);
 	border: var(--border);
 	border-radius: var(--radius--lg);

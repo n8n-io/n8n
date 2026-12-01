@@ -743,7 +743,7 @@ watch(documentVisibility, (visibility) => {
 }
 
 .isDraggingFile {
-	border-color: var(--color--secondary);
+	border-color: var(--color--secondary--accent);
 }
 
 .dropOverlay {

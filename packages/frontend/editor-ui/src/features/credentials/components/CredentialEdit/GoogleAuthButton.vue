@@ -79,7 +79,7 @@ import { N8nButton } from '@n8n/design-system';
 
 	&:focus-visible {
 		outline: var(--focus--border-width, 1px) solid
-			var(--focus--border-color, var(--color--secondary));
+			var(--focus--border-color, var(--color--secondary--accent));
 		outline-offset: 2px;
 	}
 

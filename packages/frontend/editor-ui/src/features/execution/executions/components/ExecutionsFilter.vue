@@ -526,7 +526,7 @@ onBeforeMount(() => {
 		display: inline-block;
 		font-size: var(--font-size--2xs);
 		margin: var(--spacing--sm) 0 var(--spacing--3xs);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 }
 
@@ -559,7 +559,7 @@ onBeforeMount(() => {
 
 .dates {
 	display: flex;
-	border: 1px solid var(--color--foreground);
+	border: 1px solid var(--border-color);
 	border-radius: var(--radius);
 	white-space: nowrap;
 	align-items: center;
@@ -576,7 +576,7 @@ onBeforeMount(() => {
 }
 
 .tooltipIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .filterButton {

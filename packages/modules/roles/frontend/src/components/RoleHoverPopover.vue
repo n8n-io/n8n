@@ -156,7 +156,7 @@ const onButtonClick = () => {
 .role-hover-popover {
 	max-width: 280px !important;
 	background: var(--color--background--light-2) !important;
-	color: var(--color--text) !important;
+	color: var(--text-color--subtle) !important;
 	border: var(--border) !important;
 	border-radius: var(--radius--sm) !important;
 	box-shadow: var(--shadow) !important;

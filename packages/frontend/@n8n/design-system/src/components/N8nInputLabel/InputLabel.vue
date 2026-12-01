@@ -146,7 +146,7 @@ const onLabelClick = (event: MouseEvent) => {
 			opacity: 1;
 
 			&:hover {
-				color: var(--color--text);
+				color: var(--text-color--subtle);
 			}
 		}
 	}
@@ -202,7 +202,7 @@ const onLabelClick = (event: MouseEvent) => {
 .infoIcon {
 	display: flex;
 	align-items: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	margin-left: var(--spacing--4xs);
 	z-index: 1;
 }
@@ -283,9 +283,9 @@ const onLabelClick = (event: MouseEvent) => {
 	}
 
 	code {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-size: var(--font-size--3xs);
-		background: var(--color--background--shade-1);
+		background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 		padding: var(--spacing--5xs);
 		border-radius: var(--radius);
 	}

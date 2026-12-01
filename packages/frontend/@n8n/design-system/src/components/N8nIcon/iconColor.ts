@@ -3,14 +3,14 @@ import type { IconColor } from '../../types/icon';
 // @TODO Tech debt - property value should be updated to match token names (text-shade-2 instead of text-dark for example)
 const colorMap: Record<IconColor, string> = {
 	primary: '--color--primary',
-	secondary: '--color--secondary',
-	'text-dark': '--color--text--shade-1',
-	'text-base': '--color--text',
-	'text-light': '--color--text--tint-1',
-	'text-xlight': '--color--text--tint-2',
-	danger: '--color--danger',
-	success: '--color--success',
-	warning: '--color--warning',
+	secondary: '--color--secondary--accent',
+	'text-dark': '--text-color',
+	'text-base': '--text-color--subtle',
+	'text-light': '--text-color--subtler',
+	'text-xlight': '--text-color--subtler',
+	danger: '--color--danger--accent',
+	success: '--color--success--accent',
+	warning: '--color--warning--accent',
 	'foreground-dark': '--color--foreground--shade-1',
 	'foreground-xdark': '--color--foreground--shade-2',
 };

@@ -137,7 +137,7 @@ function errorDescription(row: {
 }
 
 .grayText {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .alertText {
@@ -159,10 +159,10 @@ function errorDescription(row: {
 }
 
 .warningText {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .errorText {
-	color: var(--color--text--danger);
+	color: var(--color--danger--accent);
 }
 </style>

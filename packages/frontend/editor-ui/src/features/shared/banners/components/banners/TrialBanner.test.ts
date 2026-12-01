@@ -248,7 +248,7 @@ describe('TrialBanner', () => {
 			const { container } = renderComponent();
 			const button = container.querySelector('button');
 			expect(button?.style.getPropertyValue('--button--color--background')).toBe(
-				'var(--color--success)',
+				'var(--color--success--accent)',
 			);
 		});
 
@@ -270,9 +270,9 @@ describe('TrialBanner', () => {
 		});
 
 		it.each([
-			['success', 'var(--color--success)'],
-			['warning', 'var(--color--warning)'],
-			['danger', 'var(--color--danger)'],
+			['success', 'var(--color--success--accent)'],
+			['warning', 'var(--color--warning--accent)'],
+			['danger', 'var(--color--danger--accent)'],
 			['primary', 'var(--color--primary)'],
 		])('should map legacy style "%s" to correct color override', (style, expectedColor) => {
 			cloudPlanStore.state.data = {

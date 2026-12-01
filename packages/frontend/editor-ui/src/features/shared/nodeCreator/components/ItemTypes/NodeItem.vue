@@ -349,7 +349,7 @@ function onCommunityNodeTooltipClick(event: MouseEvent) {
 	opacity: 0.66;
 	border: 2px solid var(--color--foreground--shade-2);
 	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	display: flex;
 	justify-content: center;
 	align-items: center;
@@ -362,7 +362,7 @@ function onCommunityNodeTooltipClick(event: MouseEvent) {
 
 .icon {
 	display: inline-flex;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	width: 12px;
 
 	&.official {

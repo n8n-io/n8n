@@ -333,7 +333,7 @@ function onAddToChat() {
 	pointer-events: auto;
 
 	:global(.button) {
-		--button--color--text: var(--color--text--tint-1);
+		--button--color--text: var(--text-color--subtler);
 	}
 }
 

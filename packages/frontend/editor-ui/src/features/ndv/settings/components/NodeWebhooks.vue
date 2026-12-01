@@ -249,7 +249,7 @@ watch(
 .webhooks {
 	padding-bottom: var(--spacing--xs);
 	margin: var(--spacing--xs) 0;
-	border-bottom: 1px solid var(--color--text--tint-2);
+	border-bottom: 1px solid var(--text-color--subtler);
 
 	.headline {
 		color: $color-primary;
@@ -320,7 +320,7 @@ watch(
 	white-space: normal;
 	overflow: visible;
 	text-overflow: initial;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	text-align: left;
 	direction: ltr;
 	word-break: break-all;

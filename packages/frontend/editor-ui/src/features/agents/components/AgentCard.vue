@@ -354,13 +354,13 @@ async function toggleMCPAccess(enabled: boolean) {
 }
 
 .cardHeadingArchived {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .cardArchived {
 	background-color: var(--color--background--light-2);
 	border-color: var(--color--foreground--tint-1);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .readonlyBadge {
@@ -373,7 +373,7 @@ async function toggleMCPAccess(enabled: boolean) {
 	align-items: center;
 	padding: 0 0 var(--spacing--sm) var(--spacing--sm);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	gap: var(--spacing--2xs);
 	flex-wrap: wrap;
 }

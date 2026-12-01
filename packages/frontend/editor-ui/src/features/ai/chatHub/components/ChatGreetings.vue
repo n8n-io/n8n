@@ -95,7 +95,7 @@ const isAgentModel = computed(
 }
 .agentName {
 	margin-top: var(--spacing--2xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-size: 24px;
 	font-weight: var(--font-weight--medium);
 	line-height: 32px;
@@ -107,7 +107,7 @@ const isAgentModel = computed(
 	-webkit-line-clamp: 8;
 	-webkit-box-orient: vertical;
 	overflow: hidden;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--sm);
 }
 

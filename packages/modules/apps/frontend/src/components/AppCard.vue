@@ -83,7 +83,7 @@ const appRoute = computed(() => ({
 	gap: var(--spacing--2xs);
 	padding: 0 0 var(--spacing--sm) var(--spacing--sm);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .actions {

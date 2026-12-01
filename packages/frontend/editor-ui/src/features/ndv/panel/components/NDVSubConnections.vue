@@ -451,7 +451,7 @@ defineExpose({
 	text-wrap: nowrap;
 
 	&.hasIssues {
-		color: var(--color--danger);
+		color: var(--color--danger--accent);
 	}
 }
 .connectedNodesWrapper {
@@ -469,8 +469,8 @@ defineExpose({
 	&.hasIssues {
 		animation: horizontal-shake 500ms;
 		button {
-			--button--color--text: var(--color--danger);
-			--button--border-color: var(--color--danger);
+			--button--color--text: var(--color--danger--accent);
+			--button--border-color: var(--color--danger--accent);
 		}
 	}
 
@@ -539,7 +539,7 @@ defineExpose({
 	&.hasIssues {
 		.connectedNode {
 			border-width: calc(var(--border-width) * 2);
-			border-color: var(--color--danger);
+			border-color: var(--color--danger--accent);
 		}
 	}
 

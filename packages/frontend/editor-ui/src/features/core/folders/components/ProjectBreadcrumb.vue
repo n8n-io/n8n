@@ -121,17 +121,17 @@ const onProjectMouseUp = () => {
 	border: var(--border-width) var(--border-style) transparent;
 
 	&.dragging:hover {
-		border: var(--border-width) var(--border-style) var(--color--secondary);
+		border: var(--border-width) var(--border-style) var(--color--secondary--accent);
 		border-radius: var(--radius);
 		background-color: var(--callout--color--background--secondary);
 		* {
 			cursor: grabbing;
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 		}
 	}
 
 	&:hover :global(.n8n-text) {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 }
 

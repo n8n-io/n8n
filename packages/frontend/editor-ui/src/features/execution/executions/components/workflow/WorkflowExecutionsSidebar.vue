@@ -260,7 +260,7 @@ const goToUpgrade = () => {
 <style module lang="scss">
 .container {
 	flex: 310px 0 0;
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border-right: var(--border);
 	padding: var(--spacing--lg) 0 var(--spacing--lg) var(--spacing--lg);
 	z-index: 1;
@@ -289,7 +289,7 @@ const goToUpgrade = () => {
 	flex: 1;
 	overflow: auto;
 	margin-bottom: var(--spacing--md);
-	background-color: var(--color--background--light-3) !important;
+	background-color: var(--background--surface) !important;
 
 	// Scrolling fader
 	&::before {

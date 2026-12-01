@@ -213,7 +213,7 @@ function statusTooltip(item: InboxItem) {
 	border: var(--border);
 	border-radius: var(--radius);
 	padding: var(--spacing--4xs) var(--spacing--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	> span {
 		max-width: 100%;
 	}

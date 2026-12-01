@@ -904,7 +904,7 @@ export const SearchableRootWithSubmenus: Story = {
 		},
 		template: `
 		<div>
-			<p style="margin-bottom: 16px; color: var(--color--text--tint-1);">
+			<p style="margin-bottom: 16px; color: var(--text-color--subtler);">
 				The main menu is searchable, and the non-searchable "Fruits" submenu has enough
 				items to scroll. Use this to verify hover and keyboard focus do not cause scroll jumps.
 			</p>
@@ -1178,7 +1178,7 @@ export const LazyLoadingSubmenu: Story = {
 		},
 		template: `
 		<div>
-			<p style="margin-bottom: 16px; color: var(--color--text--tint-1);">
+			<p style="margin-bottom: 16px; color: var(--text-color--subtler);">
 				Open the dropdown and hover over "Recent Files" or "Shared With Me" to see lazy loading in action.
 				Each submenu fetches its content independently when hovered.
 			</p>
@@ -1208,7 +1208,7 @@ export const TruncatedLabelsWithTooltip: Story = {
 		},
 		template: `
 		<div>
-			<p style="margin-bottom: 16px; color: var(--color--text--tint-1);">
+			<p style="margin-bottom: 16px; color: var(--text-color--subtler);">
 				Hover over items with long labels to see the full text in a tooltip.
 				Short labels (under 20 characters) won't show a tooltip.
 			</p>
@@ -1266,7 +1266,7 @@ export const CustomEmptyState: Story = {
 		<div>
 			<DropdownMenu placement="bottom-start" :items="args.items">
 				<template #empty>
-					<div style="padding: 24px; text-align: center; color: var(--color--text--tint-1);">
+					<div style="padding: 24px; text-align: center; color: var(--text-color--subtler);">
 						<div style="font-size: 12px; margin-bottom: 8px;">🔍</div>
 						<div>Nothing here yet</div>
 					</div>

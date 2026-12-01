@@ -231,7 +231,7 @@ const projectLocation = computed(() => {
 
 	:global(.n8n-text),
 	a {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		font-size: var(--font-size--xs);
 		font-weight: var(--font-weight--medium);
 	}
@@ -253,7 +253,7 @@ const projectLocation = computed(() => {
 .count-badge {
 	font-size: var(--font-size--2xs);
 	padding: var(--spacing--4xs) var(--spacing--3xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	border-left: var(--border);
 	line-height: var(--line-height--md);
 }

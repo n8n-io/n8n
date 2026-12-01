@@ -84,7 +84,7 @@ const isOpen = computed({
 
 .collapsiblePanel {
 	position: relative;
-	border: var(--border-width) var(--border-style) var(--color--foreground);
+	border: var(--border-width) var(--border-style) var(--border-color);
 	border-radius: var(--radius);
 	background-color: var(--ndv--background--color);
 	scroll-margin-bottom: var(--spacing--xl);
@@ -103,7 +103,7 @@ const isOpen = computed({
 
 	.chevron {
 		flex-shrink: 0;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		width: 14px;
 		height: 14px;
 		transform: rotate(-90deg);
@@ -143,7 +143,7 @@ const isOpen = computed({
 
 .title {
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 	line-height: 1;
 	transition: color var(--animation--duration) var(--animation--easing);
@@ -159,7 +159,7 @@ const isOpen = computed({
 	transition: opacity var(--animation--duration) var(--animation--easing);
 
 	button {
-		--button--color--text: var(--color--text--tint-1);
+		--button--color--text: var(--text-color--subtler);
 	}
 }
 
@@ -168,13 +168,13 @@ const isOpen = computed({
 	opacity: 1;
 
 	:global(.button) {
-		--button--color--text: var(--color--text--tint-1);
+		--button--color--text: var(--text-color--subtler);
 	}
 }
 
 .dangerAction {
 	&:hover {
-		--button--color--text--hover: var(--color--danger);
+		--button--color--text--hover: var(--color--danger--accent);
 	}
 }
 
@@ -188,19 +188,19 @@ const isOpen = computed({
 .header:hover {
 	.actions {
 		button {
-			--button--color--text: var(--color--text--shade-1);
+			--button--color--text: var(--text-color);
 		}
 	}
 
 	.trigger {
 		.title,
 		.chevron {
-			color: var(--color--text--shade-1);
+			color: var(--text-color);
 		}
 	}
 
 	.actionsAlwaysVisible :global(.button) {
-		--button--color--text: var(--color--text--shade-1);
+		--button--color--text: var(--text-color);
 	}
 }
 

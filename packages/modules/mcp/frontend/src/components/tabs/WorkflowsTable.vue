@@ -359,12 +359,12 @@ const onConnectClick = () => {
 	// Shrink to the text so the tooltip is anchored near it, not centered on the column
 	display: inline-block;
 	max-width: 100%;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	padding: var(--spacing--2xs) 0;
 	cursor: pointer;
 
 	&:hover span {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 }
 
@@ -385,7 +385,7 @@ const onConnectClick = () => {
 }
 
 .table-link {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .truncate {

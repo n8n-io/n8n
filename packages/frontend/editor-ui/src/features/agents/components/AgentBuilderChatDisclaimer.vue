@@ -14,7 +14,7 @@ const i18n = useI18n();
 .disclaimer {
 	margin: 0;
 	text-align: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--2xs);
 	line-height: var(--line-height--md);
 }

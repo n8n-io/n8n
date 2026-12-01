@@ -196,7 +196,7 @@ onBeforeUnmount(() => {
 .option {
 	display: inline-block;
 	padding: var(--spacing--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 
 	svg {
 		width: var(--font-size--sm) !important;

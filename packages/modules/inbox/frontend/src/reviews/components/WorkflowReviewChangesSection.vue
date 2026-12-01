@@ -207,7 +207,7 @@ const targetLabel = computed(() =>
 }
 
 .statusDotSuperseded {
-	background-color: var(--color--text--tint-1);
+	background-color: var(--text-color--subtler);
 }
 
 .diff {

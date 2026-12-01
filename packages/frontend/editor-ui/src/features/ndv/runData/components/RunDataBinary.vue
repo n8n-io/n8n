@@ -216,7 +216,7 @@ function openWorkflowSettings() {
 	font-size: 1.2em;
 	padding-bottom: var(--spacing--2xs);
 	margin-bottom: var(--spacing--2xs);
-	border-bottom: 1px solid var(--color--text--tint-1);
+	border-bottom: 1px solid var(--text-color--subtler);
 }
 
 .binaryButtonContainer {

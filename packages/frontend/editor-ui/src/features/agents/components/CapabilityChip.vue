@@ -64,11 +64,11 @@ const statusIcon = computed<IconName | undefined>(() => {
 }
 
 .pass {
-	border-color: var(--color--success);
+	border-color: var(--color--success--accent);
 }
 
 .fail {
-	border-color: var(--color--danger);
+	border-color: var(--color--danger--accent);
 }
 
 .icon {
@@ -89,10 +89,10 @@ const statusIcon = computed<IconName | undefined>(() => {
 }
 
 .passIcon {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .failIcon {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 </style>

@@ -16,13 +16,13 @@ const commonThemeProps = (isReadOnly = false) => ({
 		overflow: 'hidden',
 	},
 	'&.cm-focused': {
-		borderColor: 'var(--color--secondary)',
+		borderColor: 'var(--color--secondary--accent)',
 		outline: '0 !important',
 	},
 	'.cm-content': {
 		fontFamily: 'var(--font-family--monospace)',
 		padding: 'var(--spacing--xs)',
-		color: 'var(--input--color--text, var(--color--text--shade-1))',
+		color: 'var(--input--color--text, var(--text-color))',
 		caretColor: isReadOnly ? 'transparent' : 'var(--code--caret--color)',
 	},
 	'.cm-line': {

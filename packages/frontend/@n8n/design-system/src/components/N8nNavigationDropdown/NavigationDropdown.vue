@@ -261,7 +261,7 @@ defineExpose({
 
 	:global(.el-menu--horizontal .el-menu .el-menu-item),
 	:global(.el-menu--horizontal .el-menu .el-sub-menu__title) {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		background-color: var(--menu--color--background);
 	}
 
@@ -275,14 +275,14 @@ defineExpose({
 	}
 
 	:global(.el-menu--popup) {
-		border: 1px solid var(--color--foreground);
+		border: 1px solid var(--border-color);
 		border-radius: var(--radius);
 	}
 
 	:global(.el-menu--horizontal .el-menu .el-menu-item.is-disabled) {
 		opacity: 1;
 		cursor: default;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 
 	:global(.el-sub-menu__icon-arrow svg) {
@@ -304,7 +304,7 @@ defineExpose({
 
 .submenu__icon {
 	margin-right: var(--spacing--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .menuItemTitle {
@@ -330,7 +330,7 @@ defineExpose({
 }
 
 .infoIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	outline: none;
 	margin-left: var(--spacing--2xs);
 }

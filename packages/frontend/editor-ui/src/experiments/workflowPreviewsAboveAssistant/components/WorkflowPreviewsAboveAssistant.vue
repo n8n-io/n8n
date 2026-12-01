@@ -249,7 +249,7 @@ function handleUnitFocusOut(event: FocusEvent) {
 
 .title {
 	margin: 0;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--lg);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--sm);

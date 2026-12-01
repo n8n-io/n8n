@@ -163,15 +163,15 @@ const cyclingVerbKey = useCyclingVerb(isRunning);
 }
 
 .meta {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .dot {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .pendingIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .runningVerb {
@@ -185,12 +185,12 @@ const cyclingVerbKey = useCyclingVerb(isRunning);
 	padding: 0;
 	border: none;
 	background: none;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 	transition: color var(--animation--duration) var(--animation--easing);
 
 	&:hover {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 }
 </style>

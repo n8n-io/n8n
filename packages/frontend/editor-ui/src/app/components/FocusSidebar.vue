@@ -217,8 +217,8 @@ onBeforeUnmount(() => {
 	display: flex;
 	flex-direction: row;
 	flex-wrap: nowrap;
-	border-left: 1px solid var(--color--foreground);
-	background: var(--color--background--light-3);
+	border-left: 1px solid var(--border-color);
+	background: var(--background--surface);
 	overflow: hidden;
 	height: 100%;
 	flex-grow: 0;

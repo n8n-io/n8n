@@ -30,12 +30,12 @@ const locale = useI18n();
 	align-items: center;
 	justify-content: center;
 	padding: var(--spacing--lg);
-	border: var(--border-width) dashed var(--color--foreground);
+	border: var(--border-width) dashed var(--border-color);
 	border-radius: var(--radius);
 }
 
 .text {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-style: italic;
 }
 </style>

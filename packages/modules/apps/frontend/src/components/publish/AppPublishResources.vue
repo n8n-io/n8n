@@ -69,10 +69,10 @@ const headers: Array<TableHeader<AppPublishPreviewResource>> = [
 }
 
 .link {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .warning {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 </style>

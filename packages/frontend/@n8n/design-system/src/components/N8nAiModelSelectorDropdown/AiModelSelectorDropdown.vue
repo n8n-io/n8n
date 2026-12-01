@@ -371,7 +371,7 @@ defineExpose({
 }
 
 .connectedIcon {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .emoji {

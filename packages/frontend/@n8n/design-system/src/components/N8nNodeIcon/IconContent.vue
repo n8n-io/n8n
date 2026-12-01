@@ -127,6 +127,6 @@ const supportedIconName = computed((): IconName | NodeIconName | undefined => {
 	// Drive the nested icon's color (its wrapper reads `--node--icon--color`) so an
 	// icon badge stays readable against the badge background in both themes.
 	// File/image badges are unaffected.
-	--node--icon--color: var(--color--text--shade-1);
+	--node--icon--color: var(--text-color);
 }
 </style>

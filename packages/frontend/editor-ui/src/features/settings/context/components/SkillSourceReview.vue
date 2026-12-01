@@ -458,7 +458,7 @@ function warningLabel(key: string): string {
 }
 
 .active {
-	background-color: var(--color--background--light-1);
+	background-color: var(--background--subtle);
 }
 
 .warning {

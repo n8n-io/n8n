@@ -210,7 +210,7 @@ async function onClickTemplatesLink() {
 	font-weight: var(--font-weight--medium);
 	font-size: var(--font-size--md);
 	line-height: var(--line-height--xl);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	margin-top: var(--spacing--2xs);
 	text-align: center;
 	display: flex;
@@ -227,7 +227,7 @@ async function onClickTemplatesLink() {
 
 .orText {
 	font-size: var(--font-size--md);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-weight: var(--font-weight--regular);
 	padding: 0 var(--spacing--xs);
 }

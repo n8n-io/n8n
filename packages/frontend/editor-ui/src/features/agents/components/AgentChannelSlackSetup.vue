@@ -395,7 +395,7 @@ defineExpose({ credentialId, currentSettings, validationError: null, loading: se
 }
 
 .setupError {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .tokenInputContainer {
@@ -435,7 +435,7 @@ defineExpose({ credentialId, currentSettings, validationError: null, loading: se
 
 .manualDescription,
 .manifestHint {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .manifestSection {
@@ -476,6 +476,6 @@ defineExpose({ credentialId, currentSettings, validationError: null, loading: se
 	scrollbar-color: var(--border-color) transparent;
 	white-space: pre;
 	font-family: monospace;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 </style>

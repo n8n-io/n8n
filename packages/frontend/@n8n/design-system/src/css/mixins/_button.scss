@@ -29,9 +29,9 @@
 		&:hover,
 		&:focus,
 		&:active {
-			color: var(--color--text--tint-1);
+			color: var(--text-color--subtler);
 			background-color: var(--color--foreground--tint-2);
-			border-color: var(--color--foreground);
+			border-color: var(--border-color);
 		}
 	}
 }
@@ -67,9 +67,9 @@
 		&:hover,
 		&:focus,
 		&:active {
-			color: var(--color--text--tint-1);
-			background-color: var(--color--foreground);
-			border-color: var(--color--foreground);
+			color: var(--text-color--subtler);
+			background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+			border-color: var(--border-color);
 		}
 	}
 

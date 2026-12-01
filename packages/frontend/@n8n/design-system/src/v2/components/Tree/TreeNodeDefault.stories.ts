@@ -178,7 +178,7 @@ export const Variants: Story = {
 					:key="variant.name"
 					style="display: flex; flex-direction: column; gap: var(--spacing--4xs);"
 				>
-					<span style="font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+					<span style="font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 						{{ variant.name }}
 					</span>
 					<ul
@@ -196,7 +196,7 @@ export const Variants: Story = {
 				</div>
 
 				<div style="display: flex; flex-direction: column; gap: var(--spacing--4xs);">
-					<span style="font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+					<span style="font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 						Checkbox icon (interactive)
 					</span>
 					<ul
@@ -228,7 +228,7 @@ export const Variants: Story = {
 				</div>
 
 				<div style="display: flex; flex-direction: column; gap: var(--spacing--4xs);">
-					<span style="font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+					<span style="font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 						Checkbox icon (disabled)
 					</span>
 					<ul

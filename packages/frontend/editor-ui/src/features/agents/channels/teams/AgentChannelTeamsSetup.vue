@@ -1061,7 +1061,7 @@ defineExpose({
 }
 
 .error {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .verified {

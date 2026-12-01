@@ -280,16 +280,16 @@ defineExpose({ inputRef });
 	margin-top: var(--spacing--2xs);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--regular);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .errors {
 	composes: infoText;
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .errorInput {
-	--input--border-color: var(--color--danger);
+	--input--border-color: var(--color--danger--accent);
 }
 
 .multiSelectSmallTags {

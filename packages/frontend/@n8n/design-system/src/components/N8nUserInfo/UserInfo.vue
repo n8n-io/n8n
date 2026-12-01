@@ -82,7 +82,7 @@ const fullName = computed(() =>
 	flex-shrink: 0;
 	align-items: center;
 	justify-content: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .infoContainer {

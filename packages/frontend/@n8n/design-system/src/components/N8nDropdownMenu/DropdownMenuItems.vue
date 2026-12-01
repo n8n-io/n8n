@@ -117,7 +117,7 @@ const $style = useCssModule();
 
 .empty-state {
 	padding: var(--spacing--2xs) var(--spacing--xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--sm);
 	text-align: center;
 }

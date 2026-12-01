@@ -415,7 +415,7 @@ defineExpose({
 	justify-content: center;
 	background-color: color-mix(in srgb, var(--color--background--light-2) 95%, transparent);
 	border: var(--border);
-	border-color: var(--color--secondary);
+	border-color: var(--color--secondary--accent);
 	border-radius: var(--radius--lg);
 	pointer-events: none;
 }
@@ -425,6 +425,6 @@ defineExpose({
 }
 
 .recording {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 </style>

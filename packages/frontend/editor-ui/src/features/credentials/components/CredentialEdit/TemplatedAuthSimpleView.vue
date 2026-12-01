@@ -455,11 +455,11 @@ const typeOptions = [
 }
 
 .empty {
-	border: var(--border-width) dashed var(--color--foreground);
+	border: var(--border-width) dashed var(--border-color);
 	border-radius: var(--radius);
 	padding: var(--spacing--sm);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	text-align: center;
 }
 
@@ -508,7 +508,7 @@ const typeOptions = [
 	border: var(--border-width) solid var(--color--foreground--tint-1);
 	border-radius: var(--radius);
 	padding: var(--spacing--xs) var(--spacing--sm);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 }
 
 .defTop {
@@ -523,7 +523,7 @@ const typeOptions = [
 	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--3xs);
 	background-color: var(--color--background);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	border-radius: var(--radius--sm);
 	padding: var(--spacing--5xs) var(--spacing--3xs);
 }

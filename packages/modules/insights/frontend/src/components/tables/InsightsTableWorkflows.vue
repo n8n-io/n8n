@@ -245,10 +245,10 @@ watch(sortBy, (newValue) => {
 }
 
 .link {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-decoration: underline;
 	&:hover {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 }
 

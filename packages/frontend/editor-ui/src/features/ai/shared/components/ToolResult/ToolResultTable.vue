@@ -71,7 +71,7 @@ function formatCell(value: unknown): string {
 	text-align: left;
 	padding: var(--spacing--4xs) var(--spacing--2xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	text-transform: uppercase;
 	letter-spacing: 0.05em;
 	border-bottom: var(--border);
@@ -83,13 +83,13 @@ function formatCell(value: unknown): string {
 
 .tr {
 	&:nth-child(even) {
-		background: var(--color--background--shade-1);
+		background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	}
 }
 
 .td {
 	padding: var(--spacing--4xs) var(--spacing--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	max-width: 200px;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -99,7 +99,7 @@ function formatCell(value: unknown): string {
 .more {
 	padding: var(--spacing--4xs) var(--spacing--2xs);
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-style: italic;
 	text-align: center;
 	border-top: var(--border);

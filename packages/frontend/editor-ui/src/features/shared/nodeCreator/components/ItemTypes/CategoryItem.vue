@@ -74,6 +74,6 @@ const categoryName = computed(() => {
 
 .name {
 	flex-grow: 1;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 </style>

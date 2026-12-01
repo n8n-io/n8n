@@ -8,10 +8,10 @@ export function useMetricsChart() {
 	// values stay assignable to chart.js color fields (matches the previous v10 behavior).
 	const colors = {
 		primary: useCssVar('--color--primary', document.body).value ?? '',
-		textBase: useCssVar('--color--text', document.body).value ?? '',
-		backgroundXLight: useCssVar('--color--background--light-3', document.body).value ?? '',
+		textBase: useCssVar('--text-color--subtle', document.body).value ?? '',
+		backgroundXLight: useCssVar('--background--surface', document.body).value ?? '',
 		foregroundLight: useCssVar('--color--foreground--tint-1', document.body).value ?? '',
-		foregroundBase: useCssVar('--color--foreground', document.body).value ?? '',
+		foregroundBase: useCssVar('--border-color', document.body).value ?? '',
 		foregroundDark: useCssVar('--color--foreground--shade-1', document.body).value ?? '',
 	};
 

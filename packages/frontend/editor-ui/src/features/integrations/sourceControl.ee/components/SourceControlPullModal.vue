@@ -902,7 +902,7 @@ onMounted(() => {
 
 .scroller {
 	max-height: 100%;
-	scrollbar-color: var(--color--foreground) transparent;
+	scrollbar-color: light-dark(var(--color--neutral-200), var(--color--neutral-800)) transparent;
 	outline: var(--border);
 }
 
@@ -1033,7 +1033,7 @@ onMounted(() => {
 }
 
 .tab {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	background-color: transparent;
 	border: 1px solid transparent;
 	padding: var(--spacing--2xs);
@@ -1050,7 +1050,7 @@ onMounted(() => {
 
 .tabActive {
 	background-color: var(--color--background);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .autoPublishSection {

@@ -309,7 +309,7 @@ function getIssues(index: number): string[] {
 	opacity: 0.5;
 }
 .dragging {
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	opacity: 0.7;
 }
 .dragging > .combinator {

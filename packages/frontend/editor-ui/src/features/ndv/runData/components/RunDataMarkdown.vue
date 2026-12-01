@@ -31,8 +31,8 @@ export default defineComponent({
 	padding: var(--spacing--sm) var(--spacing--md);
 	border: var(--border);
 	border-radius: var(--radius);
-	background-color: var(--color--background--light-3);
-	color: var(--color--text);
+	background-color: var(--background--surface);
+	color: var(--text-color--subtle);
 	font-family: var(--font-family);
 	line-height: var(--line-height--xl);
 
@@ -70,7 +70,7 @@ export default defineComponent({
 	}
 	h6 {
 		font-size: var(--font-size--xs);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 
 	p {
@@ -83,7 +83,7 @@ export default defineComponent({
 
 		&:hover {
 			text-decoration: underline;
-			color: var(--color--primary--shade-1);
+			color: var(--color--primary);
 		}
 	}
 
@@ -98,9 +98,9 @@ export default defineComponent({
 	blockquote {
 		padding: var(--spacing--xs) var(--spacing--sm);
 		margin: var(--spacing--sm) 0;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		border-left: 0.25em solid var(--border-color);
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 		border-radius: var(--radius--sm);
 	}
 
@@ -111,7 +111,7 @@ export default defineComponent({
 	}
 
 	code {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 		padding: 0.2em 0.4em;
 		border-radius: var(--radius--sm);
 		color: var(--code--color--foreground);
@@ -153,7 +153,7 @@ export default defineComponent({
 		th {
 			background-color: var(--table--header--color--background);
 			font-weight: var(--font-weight--medium);
-			color: var(--color--text--shade-1);
+			color: var(--text-color);
 		}
 
 		tr:nth-child(even) {

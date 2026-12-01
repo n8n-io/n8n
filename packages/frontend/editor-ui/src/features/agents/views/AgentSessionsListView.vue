@@ -737,7 +737,7 @@ async function onFiltersChange(value: AgentSessionFilters) {
 	}
 
 	&[data-status='awaiting'] .titleCell {
-		border-left-color: var(--color--secondary);
+		border-left-color: var(--color--secondary--accent);
 	}
 
 	&:hover {
@@ -814,7 +814,7 @@ async function onFiltersChange(value: AgentSessionFilters) {
 		}
 
 		&[data-status='awaiting'] {
-			border-left-color: var(--color--secondary);
+			border-left-color: var(--color--secondary--accent);
 		}
 
 		td {

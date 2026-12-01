@@ -45,9 +45,9 @@ $input-sizes: (
 @mixin theme-variables($border-color: var(--border-color)) {
 	--input--color--background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	--input--color--background--disabled: var(--background--disabled);
-	--input--color--text: var(--color--text--shade-1);
-	--input--placeholder--color: var(--color--text--tint-1);
-	--input--color--disabled: var(--color--text--tint-1);
+	--input--color--text: var(--text-color);
+	--input--placeholder--color: var(--text-color--subtler);
+	--input--color--disabled: var(--text-color--subtler);
 	--input--placeholder--color--disabled: var(--input--color--disabled);
 	--input--shadow: 0 0 0 0 transparent;
 	--input--shadow--hover: 0 0 0 0 transparent;

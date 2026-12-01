@@ -85,13 +85,13 @@ function handleRemove(event: MouseEvent) {
 	}
 
 	&.unconfirmed {
-		background-color: var(--color--background--light-3);
-		border: 1px dashed light-dark(var(--color--foreground--shade-2), var(--color--foreground));
-		color: light-dark(var(--color--foreground--shade-2), var(--color--text--tint-1));
+		background-color: var(--background--surface);
+		border: 1px dashed light-dark(var(--color--foreground--shade-2), var(--border-color));
+		color: light-dark(var(--color--foreground--shade-2), var(--text-color--subtler));
 		font-style: italic;
 
 		&:hover {
-			background-color: var(--color--background--light-1);
+			background-color: var(--background--subtle);
 		}
 	}
 }
@@ -145,7 +145,7 @@ function handleRemove(event: MouseEvent) {
 }
 
 .prefixIcon {
-	color: light-dark(var(--color--foreground--shade-2), var(--color--text--tint-1));
+	color: light-dark(var(--color--foreground--shade-2), var(--text-color--subtler));
 }
 
 .label {

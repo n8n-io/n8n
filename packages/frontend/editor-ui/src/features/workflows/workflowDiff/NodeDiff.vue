@@ -50,11 +50,11 @@ const props = withDefaults(
 
 		&:global([theme='dark']) {
 			/* stylelint-disable-next-line @n8n/css-var-naming */
-			--fgColor-default: var(--color--text--shade-1);
+			--fgColor-default: var(--text-color);
 			/* stylelint-disable-next-line @n8n/css-var-naming */
 			--bgColor-default: var(--color--background--light-2);
 			/* stylelint-disable-next-line @n8n/css-var-naming */
-			--color-fg-subtle: var(--color--text--tint-1); // Muted text
+			--color-fg-subtle: var(--text-color--subtler); // Muted text
 
 			// deletions
 			--diff--blob--deletion-num--color--background: var(--diff--color--deleted--light);
@@ -66,7 +66,10 @@ const props = withDefaults(
 			--diff--blob--addition-num--color--background: var(--diff--color--new--light);
 			--diff--color--success--emphasis: var(--diff--color--new);
 
-			--diff--blob--hunk-num--color--background: var(--color--background--shade-1);
+			--diff--blob--hunk-num--color--background: light-dark(
+				var(--color--neutral-200),
+				var(--color--neutral-600)
+			);
 			:global(.blob-code-hunk) {
 				background-color: var(--diff--blob--hunk-num--color--background);
 			}

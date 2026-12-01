@@ -64,7 +64,7 @@ const handleCopy = async () => {
 
 	code {
 		display: block;
-		color: var(--color--text) !important;
+		color: var(--text-color--subtle) !important;
 		font-size: var(--font-size--2xs);
 		padding: var(--spacing--2xs) !important;
 		tab-size: 1;

@@ -96,7 +96,7 @@ function isLastRow(index: number, total: number): boolean {
 }
 
 .item {
-	background-color: var(--color--foreground);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	border-radius: var(--radius);
 }
 

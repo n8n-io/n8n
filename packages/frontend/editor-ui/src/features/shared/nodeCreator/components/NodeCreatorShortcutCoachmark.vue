@@ -88,7 +88,7 @@ const i18n = useI18n();
 		background-color: var(--color--primary);
 
 		&:hover {
-			background-color: var(--color--primary--shade-1);
+			background-color: var(--color--primary);
 		}
 	}
 }

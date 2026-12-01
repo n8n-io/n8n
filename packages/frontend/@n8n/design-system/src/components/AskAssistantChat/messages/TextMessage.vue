@@ -313,7 +313,7 @@ async function onCopyButtonClick(content: string, e: MouseEvent) {
 
 .focusedNodesFallback {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	font-style: italic;
 }
 </style>

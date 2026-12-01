@@ -190,7 +190,7 @@ watch(isOpen, (open, _oldValue, onCleanup) => {
 	background: transparent;
 	cursor: pointer;
 	max-width: 200px;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 
 	&:hover {
 		background: var(--color--foreground--tint-1);
@@ -263,7 +263,7 @@ watch(isOpen, (open, _oldValue, onCleanup) => {
 	padding: var(--spacing--2xs);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	line-height: 1;
 }
 
@@ -278,7 +278,7 @@ watch(isOpen, (open, _oldValue, onCleanup) => {
 	user-select: none;
 	font-size: var(--font-size--2xs);
 	line-height: 1;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	outline: none;
 
 	&[data-highlighted] {

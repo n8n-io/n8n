@@ -302,6 +302,6 @@ watchEffect(async () => {
 	justify-content: center;
 	gap: var(--spacing--xs);
 	padding: var(--spacing--lg);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

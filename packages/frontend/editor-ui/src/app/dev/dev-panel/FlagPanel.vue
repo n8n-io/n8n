@@ -405,7 +405,7 @@ watch(filter, () => {
 }
 
 .flag-row--overridden .flag-name {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .flag-ph {
@@ -434,7 +434,7 @@ watch(filter, () => {
 }
 
 .flag-dot--on {
-	background: var(--color--success);
+	background: var(--color--success--accent);
 }
 
 .flag-dot--off {
@@ -442,7 +442,7 @@ watch(filter, () => {
 }
 
 .flag-dot--variant {
-	background: var(--color--secondary);
+	background: var(--color--secondary--accent);
 }
 
 .flag-override-add,
@@ -473,14 +473,14 @@ watch(filter, () => {
 
 .flag-override-chip {
 	border: none;
-	background: color-mix(in srgb, var(--color--warning) 25%, transparent);
-	color: var(--color--warning);
+	background: color-mix(in srgb, var(--color--warning--accent) 25%, transparent);
+	color: var(--color--warning--accent);
 	font-weight: var(--font-weight--medium);
 }
 
 .flag-override-chip--variant {
-	background: color-mix(in srgb, var(--color--secondary) 25%, transparent);
-	color: var(--color--secondary);
+	background: color-mix(in srgb, var(--color--secondary--accent) 25%, transparent);
+	color: var(--color--secondary--accent);
 }
 
 .flag-panel-footer {
@@ -544,7 +544,7 @@ watch(filter, () => {
 }
 
 .flag-dropdown-item--remove {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 	border-top: var(--border-width) var(--border-style)
 		color-mix(in srgb, var(--color--neutral-50) 12%, transparent);
 }

@@ -263,12 +263,12 @@ watch(isActive, (active, wasActive) => {
 	flex-direction: column;
 	gap: var(--spacing--sm);
 	padding: 0;
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border: var(--border);
 	border-radius: var(--radius);
 
 	&.completed {
-		border-color: var(--color--success);
+		border-color: var(--color--success--accent);
 	}
 }
 

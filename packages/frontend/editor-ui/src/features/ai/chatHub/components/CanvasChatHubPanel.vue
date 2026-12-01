@@ -434,7 +434,7 @@ defineExpose({
 
 	&.floating {
 		border-left: none;
-		background-color: var(--color--background--light-3);
+		background-color: var(--background--surface);
 	}
 }
 
@@ -444,7 +444,7 @@ defineExpose({
 	align-items: center;
 	justify-content: space-between;
 	padding: 0 var(--spacing--sm);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border-bottom: var(--border);
 	flex-shrink: 0;
 }
@@ -473,10 +473,10 @@ defineExpose({
 .previewBadge {
 	flex-shrink: 0;
 	display: inline-block;
-	color: var(--color--secondary);
+	color: var(--color--secondary--accent);
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
-	background-color: var(--color--secondary--tint-2);
+	background-color: var(--color--secondary--accent--subtler);
 	padding: var(--spacing--5xs) var(--spacing--4xs);
 	border-radius: 16px;
 }
@@ -550,7 +550,7 @@ defineExpose({
 }
 
 .isDraggingFile {
-	border-color: var(--color--secondary);
+	border-color: var(--color--secondary--accent);
 }
 
 .dropOverlay {
@@ -574,7 +574,7 @@ defineExpose({
 
 	.promptContainer {
 		padding-block: var(--spacing--sm);
-		background: linear-gradient(transparent 0%, var(--color--background--light-3) 30%);
+		background: linear-gradient(transparent 0%, var(--background--surface) 30%);
 	}
 
 	.prompt {
@@ -582,7 +582,7 @@ defineExpose({
 	}
 
 	.dropOverlay {
-		background-color: color-mix(in srgb, var(--color--background--light-3) 95%, transparent);
+		background-color: color-mix(in srgb, var(--background--surface) 95%, transparent);
 	}
 }
 </style>

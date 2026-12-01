@@ -131,7 +131,7 @@ defineExpose({
 	&[aria-readonly='true'] {
 		background-color: var(--input--color--background--disabled, var(--color--background--light-2));
 		border-color: var(--input--border-color--disabled, var(--border-color));
-		color: var(--input--color--disabled, var(--color--text));
+		color: var(--input--color--disabled, var(--text-color--subtle));
 		cursor: not-allowed;
 
 		border-top-left-radius: 0;

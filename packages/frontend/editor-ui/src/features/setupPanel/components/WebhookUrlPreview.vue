@@ -120,7 +120,7 @@ function copyUrl(url: string) {
 
 .url-text {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	word-break: break-all;
 	line-height: var(--line-height--xl);
 	flex: 1;

@@ -100,6 +100,6 @@ onUnmounted(() => {
 	align-items: center;
 	justify-content: center;
 	height: 100%;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

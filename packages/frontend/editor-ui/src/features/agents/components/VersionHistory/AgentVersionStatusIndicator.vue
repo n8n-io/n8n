@@ -32,6 +32,6 @@ withDefaults(
 
 .indicator-default {
 	border: var(--border);
-	border-color: var(--color--text--tint-2);
+	border-color: var(--text-color--subtler);
 }
 </style>

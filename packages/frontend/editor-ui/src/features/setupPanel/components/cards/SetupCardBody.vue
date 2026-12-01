@@ -273,7 +273,7 @@ const onValueChanged = (parameterData: IUpdateInformation) => {
 
 .nodesHint {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: default;
 }
 </style>

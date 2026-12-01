@@ -24,7 +24,7 @@ const settingsStore = useSettingsStore();
 	inset: 0;
 	pointer-events: none;
 	z-index: var(--e2e-test-mode-marker--z);
-	outline: 3px solid var(--color--danger);
+	outline: 3px solid var(--color--danger--accent);
 	outline-offset: -3px;
 }
 
@@ -37,7 +37,7 @@ const settingsStore = useSettingsStore();
 	transform: translateX(-50%);
 	padding: var(--spacing--4xs);
 	border-radius: 0 0 var(--radius--3xs) var(--radius--3xs);
-	background-color: var(--color--danger);
+	background-color: var(--color--danger--accent);
 	color: var(--color--text--tint-3);
 	font-size: var(--font-size--2xs);
 	line-height: 1;

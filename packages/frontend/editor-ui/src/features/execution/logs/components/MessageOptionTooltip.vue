@@ -31,7 +31,7 @@ defineProps({
 }
 
 .icon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: help;
 
 	&:hover {

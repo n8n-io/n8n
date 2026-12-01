@@ -262,7 +262,7 @@ const menuAnchor = useTemplateRef<HTMLElement>('menuAnchor');
 	background-color: var(--color--primary);
 
 	&:hover {
-		background-color: var(--color--primary--shade-1);
+		background-color: var(--color--primary);
 	}
 }
 
@@ -284,7 +284,7 @@ const menuAnchor = useTemplateRef<HTMLElement>('menuAnchor');
 	width: var(--spacing--2xs);
 	height: var(--spacing--2xs);
 	border-radius: 50%;
-	background: var(--color--danger);
+	background: var(--color--danger--accent);
 	box-shadow: 0 0 0 var(--spacing--5xs) var(--background--surface);
 	transform: translate(50%, -50%);
 	pointer-events: none;
@@ -323,14 +323,14 @@ const menuAnchor = useTemplateRef<HTMLElement>('menuAnchor');
 }
 
 .connected {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .disconnected {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .disconnectedDot {
-	background: var(--color--danger);
+	background: var(--color--danger--accent);
 }
 </style>

@@ -386,10 +386,10 @@ function onBackButton() {
 	flex-shrink: 0;
 }
 .nodesListPanel {
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	height: 100%;
 	background-color: $node-creator-background-color;
-	--node--icon--badge--color--background: var(--color--background--light-3);
+	--node--icon--badge--color--background: var(--background--surface);
 	width: var(--node-creator--width);
 	display: flex;
 	flex-direction: column;
@@ -405,11 +405,11 @@ function onBackButton() {
 }
 .footer {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	margin: 0 var(--spacing--xs) 0;
 	padding: var(--spacing--4xs) 0;
 	line-height: var(--line-height--md);
-	border-top: 1px solid var(--color--foreground);
+	border-top: 1px solid var(--border-color);
 	z-index: 1;
 	margin-top: -1px;
 }
@@ -445,7 +445,7 @@ function onBackButton() {
 	font-size: var(--font-size--sm);
 	line-height: 19px;
 
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-weight: var(--font-weight--regular);
 }
 .offsetSubtitle {

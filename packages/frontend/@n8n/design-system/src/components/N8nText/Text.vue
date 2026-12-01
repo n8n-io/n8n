@@ -153,7 +153,7 @@ const classes = computed(() => {
 }
 
 .secondary {
-	color: var(--color--secondary);
+	color: var(--color--secondary--accent);
 }
 
 .text-dark {
@@ -173,15 +173,15 @@ const classes = computed(() => {
 }
 
 .danger {
-	color: var(--color--text--danger);
+	color: var(--color--danger--accent);
 }
 
 .success {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .warning {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .foreground-dark {

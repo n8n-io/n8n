@@ -253,17 +253,17 @@ function dotClass(version: number, index: number) {
 	flex-shrink: 0;
 	border: var(--border);
 	border-radius: 50%;
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 }
 
 .draftDot {
-	border-color: var(--color--warning);
-	background-color: var(--color--warning);
+	border-color: var(--color--warning--accent);
+	background-color: var(--color--warning--accent);
 }
 
 .latestDot {
-	border-color: var(--color--success);
-	background-color: var(--color--success);
+	border-color: var(--color--success--accent);
+	background-color: var(--color--success--accent);
 }
 
 .publishedDot {
@@ -274,7 +274,7 @@ function dotClass(version: number, index: number) {
 /* The draft and the published agent run the same version: an amber dot with a teal ring. */
 .draftDot.publishedDot {
 	border-color: var(--color--teal);
-	background-color: var(--color--warning);
+	background-color: var(--color--warning--accent);
 }
 
 .versionLine {

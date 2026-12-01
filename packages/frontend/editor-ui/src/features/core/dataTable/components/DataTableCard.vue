@@ -164,7 +164,7 @@ const dataTableHasDependents = computed(() => hasDependencies(props.dataTable.id
 
 .card-icon {
 	flex-shrink: 0;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	align-content: center;
 	text-align: center;
 }
@@ -202,7 +202,7 @@ const dataTableHasDependents = computed(() => hasDependencies(props.dataTable.id
 }
 
 .card-badge {
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 }
 
 @include breakpoints.breakpoint('sm-and-down') {

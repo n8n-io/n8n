@@ -147,7 +147,7 @@ const { draggableDataTransfer, dragging } = toRefs(state);
 	opacity: 0.66;
 	border: 2px solid var(--color--foreground--shade-2);
 	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	display: flex;
 	justify-content: center;
 	align-items: center;

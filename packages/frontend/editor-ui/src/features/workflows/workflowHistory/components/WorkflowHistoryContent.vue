@@ -235,9 +235,9 @@ $descriptionBoxMaxWidth: 330px;
 	gap: var(--spacing--3xs);
 	margin-top: var(--spacing--3xs);
 	padding: var(--spacing--xs);
-	border: var(--border-width) var(--border-style) var(--color--foreground);
+	border: var(--border-width) var(--border-style) var(--border-color);
 	border-radius: var(--radius);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 }
 
 .titleRow {

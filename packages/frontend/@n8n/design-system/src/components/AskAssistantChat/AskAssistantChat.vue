@@ -455,7 +455,7 @@ function getMessageStyles(message: ChatUI.AssistantMessage, messageCount: number
 
 function getMessageColor(message: ChatUI.AssistantMessage): string | undefined {
 	if (isTaskAbortedMessage(message)) {
-		return 'var(--color--text)';
+		return 'var(--text-color--subtle)';
 	}
 	return undefined;
 }
@@ -719,7 +719,7 @@ defineExpose({
 .header {
 	height: 65px; // same as header height in editor
 	padding: 0 var(--spacing--sm) 0 var(--spacing--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border: var(--border);
 	border-top: 0;
 	display: flex;
@@ -813,14 +813,14 @@ defineExpose({
 }
 
 .greeting {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-size: var(--font-size--md);
 	margin-bottom: var(--spacing--sm);
 }
 
 .info {
 	font-size: var(--font-size--sm);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 
 	button {
 		display: inline-flex;
@@ -837,7 +837,7 @@ defineExpose({
 
 .quickRepliesTitle {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .feedbackWrapper {

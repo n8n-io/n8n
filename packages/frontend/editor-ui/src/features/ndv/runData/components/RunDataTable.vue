@@ -791,7 +791,7 @@ watch(
 	text-align: left;
 	width: calc(100%);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 
 	th {
 		background-color: var(--color--background);
@@ -800,7 +800,7 @@ watch(
 		border-left: var(--border);
 		position: sticky;
 		top: 0;
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		z-index: 1;
 
 		.lightHeader & {
@@ -910,7 +910,7 @@ th.isCollapsingColumn + th {
 .draggableHeader {
 	&:hover {
 		cursor: grab;
-		background-color: var(--color--foreground);
+		background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 
 		.dragButton {
 			opacity: 1;
@@ -942,7 +942,7 @@ th.isCollapsingColumn + th {
 }
 
 .dataKey {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	line-height: 1.7;
 	font-weight: var(--font-weight--medium);
 	border-radius: var(--radius);
@@ -964,7 +964,7 @@ th.isCollapsingColumn + th {
 }
 
 .empty {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 	font-style: italic;
 }
 
@@ -977,7 +977,7 @@ th.isCollapsingColumn + th {
 }
 
 .hoveringKey {
-	background-color: var(--color--foreground);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 }
 
 .draggingKey {
@@ -1001,12 +1001,12 @@ th.isCollapsingColumn + th {
 .hoveringRow {
 	td:first-child:after,
 	td:nth-last-child(2):after {
-		background-color: var(--color--secondary);
+		background-color: var(--color--secondary--accent);
 	}
 }
 
 .warningTooltip {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .executionLinkCell {

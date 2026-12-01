@@ -657,7 +657,7 @@ function onRenameNode(value: string) {
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
-		border-bottom: 1px solid var(--color--foreground);
+		border-bottom: 1px solid var(--border-color);
 		padding: var(--spacing--2xs);
 
 		.tabHeaderText {

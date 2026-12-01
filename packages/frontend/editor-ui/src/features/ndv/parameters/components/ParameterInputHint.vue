@@ -69,7 +69,7 @@ const simplyText = computed(() => {
 	font-family: monospace;
 }
 .highlight {
-	color: var(--color--secondary);
+	color: var(--color--secondary--accent);
 }
 .redacted {
 	font-style: italic;

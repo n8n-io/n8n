@@ -527,7 +527,7 @@ const sortedInstanceResults = computed(() => {
 	padding: var(--spacing--sm) var(--spacing--lg);
 	border: var(--border);
 	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	text-align: center;
 }
 

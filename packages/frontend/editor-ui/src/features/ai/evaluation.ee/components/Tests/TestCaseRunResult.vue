@@ -320,13 +320,13 @@ const failureReason = computed(() => {
 }
 
 .badgePass {
-	background-color: var(--color--success--tint-2, #e9f7ef);
-	color: var(--color--success--shade-1, #1a8d4a);
+	background-color: var(--color--success--accent--subtler, #e9f7ef);
+	color: var(--color--success--accent--strong, #1a8d4a);
 }
 
 .badgeFail {
-	background-color: var(--color--danger--tint-2, #fdecea);
-	color: var(--color--danger--shade-1, #b3261e);
+	background-color: var(--color--danger--accent--subtler, #fdecea);
+	color: var(--color--danger--accent--strong, #b3261e);
 }
 
 .output {

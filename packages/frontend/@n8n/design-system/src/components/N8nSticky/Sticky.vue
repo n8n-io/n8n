@@ -164,7 +164,7 @@ const onInputScroll = (event: WheelEvent) => {
 	--sticky--border-color: var(--sticky--border-color--custom-light);
 	.wrapper,
 	.footer {
-		--color--text--shade-1: var(--sticky--color--text--custom);
+		--text-color: var(--sticky--color--text--custom);
 	}
 }
 

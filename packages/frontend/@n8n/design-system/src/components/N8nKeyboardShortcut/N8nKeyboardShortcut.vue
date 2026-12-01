@@ -57,7 +57,7 @@ const keys = computed(() => {
 }
 
 .key {
-	color: var(--n8n--kbd-text, var(--color--text));
+	color: var(--n8n--kbd-text, var(--text-color--subtle));
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--bold);
 	font-family: var(--font-family--monospace);

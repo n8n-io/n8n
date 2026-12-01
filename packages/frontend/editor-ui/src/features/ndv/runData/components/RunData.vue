@@ -2641,7 +2641,7 @@ defineExpose({ enterEditMode });
 
 .executingMessage {
 	.compact & {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 
@@ -2692,7 +2692,7 @@ defineExpose({ enterEditMode });
 
 .redactedText {
 	font-size: var(--font-size--sm);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	line-height: var(--line-height--xl);
 
 	p {
@@ -2704,13 +2704,13 @@ defineExpose({ enterEditMode });
 	width: 100%;
 	border-collapse: collapse;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 
 	th,
 	td {
 		padding: var(--spacing--3xs) var(--spacing--xs);
 		text-align: left;
-		border-bottom: 1px solid var(--color--foreground);
+		border-bottom: 1px solid var(--border-color);
 	}
 
 	th {
@@ -2721,7 +2721,7 @@ defineExpose({ enterEditMode });
 .redactedJson {
 	font-family: var(--font-family--monospace, 'Courier New', monospace);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	line-height: var(--line-height--xl);
 	margin: 0;
 	white-space: pre;
@@ -2739,18 +2739,18 @@ defineExpose({ enterEditMode });
 	align-items: center;
 	gap: var(--spacing--xs);
 	padding: var(--spacing--3xs) var(--spacing--xs);
-	border-bottom: 1px solid var(--color--foreground);
+	border-bottom: 1px solid var(--border-color);
 }
 
 .redactedSchemaKey {
 	font-size: var(--font-size--sm);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-weight: var(--font-weight--medium);
 }
 
 .redactedSchemaType {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 }
 
 .redactedOverlay {

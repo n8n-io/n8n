@@ -305,7 +305,7 @@ const onCreateNewCredential = async () => {
 	// Neutralise el-select's primary-coloured selected state; the checkmark marks
 	// selection instead.
 	:global(.el-select-dropdown__item.selected) {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-weight: var(--font-weight--regular);
 	}
 
@@ -352,7 +352,7 @@ const onCreateNewCredential = async () => {
 	display: flex;
 	align-items: center;
 	flex-shrink: 0;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .optionName {
@@ -361,7 +361,7 @@ const onCreateNewCredential = async () => {
 	white-space: nowrap;
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .optionType {
@@ -379,7 +379,7 @@ const onCreateNewCredential = async () => {
 .checkIcon {
 	flex-shrink: 0;
 	margin-left: auto;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 // Non-interactive balance pill rendered over the collapsed select.
@@ -428,7 +428,7 @@ const onCreateNewCredential = async () => {
 	font-weight: var(--font-weight--medium);
 	font-size: var(--font-size--2xs);
 	background-color: transparent;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	border: 0;
 	border-radius: var(--radius);
 

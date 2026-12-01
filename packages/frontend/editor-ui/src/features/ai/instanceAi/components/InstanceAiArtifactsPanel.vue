@@ -424,7 +424,7 @@ async function dismissContext(key: string) {
 .group {
 	border: var(--border);
 	border-radius: var(--radius--xl);
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	box-shadow: var(--shadow--xs);
 	overflow: hidden;
 }
@@ -494,7 +494,7 @@ async function dismissContext(key: string) {
 .contextName {
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--lg);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -503,7 +503,7 @@ async function dismissContext(key: string) {
 .contextSubtitle {
 	font-size: var(--font-size--2xs);
 	line-height: var(--line-height--sm);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -520,7 +520,7 @@ async function dismissContext(key: string) {
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--2xs);
 	border-radius: var(--radius);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-decoration: none;
 	transition: background-color var(--animation--duration--snappy) var(--animation--easing);
 
@@ -534,7 +534,7 @@ async function dismissContext(key: string) {
 		}
 
 		&:visited {
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 		}
 	}
 }
@@ -555,13 +555,13 @@ async function dismissContext(key: string) {
 }
 
 .artifactIcon {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .artifactName {
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--lg);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -601,7 +601,7 @@ async function dismissContext(key: string) {
 
 .archivedBadge {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	background: var(--color--foreground--tint-1);
 	padding: var(--spacing--5xs) var(--spacing--3xs);
 	border-radius: var(--radius--sm);
@@ -616,7 +616,7 @@ async function dismissContext(key: string) {
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--sm) 0;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 /* Task list */
@@ -641,7 +641,7 @@ async function dismissContext(key: string) {
 }
 
 .failedTask {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .cancelledTask {
@@ -649,7 +649,7 @@ async function dismissContext(key: string) {
 }
 
 .taskDescription {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	flex: 1;
 	min-width: 0;
 	overflow: hidden;
@@ -658,7 +658,7 @@ async function dismissContext(key: string) {
 }
 
 .todoIcon {
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 }
 
 .inProgressIcon {
@@ -667,16 +667,16 @@ async function dismissContext(key: string) {
 
 .doneIcon {
 	color: white;
-	background: var(--color--success);
+	background: var(--color--success--accent);
 	border-radius: 50%;
 	padding: 1px;
 }
 
 .failedIcon {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .cancelledIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

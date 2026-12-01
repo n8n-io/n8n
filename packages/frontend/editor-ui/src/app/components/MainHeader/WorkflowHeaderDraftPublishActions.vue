@@ -1195,7 +1195,7 @@ onBeforeUnmount(() => {
 }
 
 .indicatorPublishedText {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .indicatorChanges {
@@ -1207,7 +1207,7 @@ onBeforeUnmount(() => {
 }
 
 .indicatorPartial {
-	background-color: var(--color--warning);
+	background-color: var(--color--warning--accent);
 }
 
 .flex {

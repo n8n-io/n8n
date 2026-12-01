@@ -432,6 +432,6 @@ watch(
 }
 
 .roleSelectRemoveOption {
-	border-top: 1px solid var(--color--foreground);
+	border-top: 1px solid var(--border-color);
 }
 </style>

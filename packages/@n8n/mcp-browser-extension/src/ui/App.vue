@@ -195,7 +195,7 @@ const showConnectPrompt = computed(() => hasRelayUrl.value && isRelayAllowed.val
 	width: var(--height--4xs);
 	height: var(--height--4xs);
 	border-radius: 50%;
-	background: var(--color--success);
+	background: var(--color--success--accent);
 	flex-shrink: 0;
 }
 

@@ -213,7 +213,7 @@ const LeadingTemplate: StoryFn = (args, { argTypes }) => ({
 								border: var(--border);
 								border-radius: var(--radius--lg);
 								background: var(--color--foreground--tint-2);
-								color: var(--color--text--tint-1);
+								color: var(--text-color--subtler);
 							"
 						>
 							<N8nIcon icon="file" size="large" />
@@ -281,9 +281,9 @@ const TrailingTemplate: StoryFn = (args, { argTypes }) => ({
 								padding: var(--spacing--4xs) var(--spacing--2xs);
 								border-radius: 56px;
 								border: var(--border);
-								background: var(--color--background--light-3);
+								background: var(--background--surface);
 								font-size: var(--font-size--2xs);
-								color: var(--color--text--shade-1);
+								color: var(--text-color);
 							"
 						>
 							{{ suggestion.summary }}
@@ -1031,9 +1031,9 @@ const SuggestionsTemplate: StoryFn = (args) => ({
 							padding: var(--spacing--4xs) var(--spacing--2xs);
 							border-radius: 56px;
 							border: var(--border);
-							background: var(--color--background--light-3);
+							background: var(--background--surface);
 							font-size: var(--font-size--2xs);
-							color: var(--color--text--shade-1);
+							color: var(--text-color);
 						"
 					>
 						{{ suggestion.summary }}

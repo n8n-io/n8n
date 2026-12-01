@@ -62,7 +62,7 @@
 			line-height: 60px;
 			margin: 0;
 			border-bottom: 2px solid transparent;
-			color: var(--color--text--tint-1);
+			color: var(--text-color--subtler);
 
 			a,
 			a:hover {
@@ -81,14 +81,14 @@
 			&:hover {
 				outline: none;
 				.el-sub-menu__title {
-					color: var(--color--text--shade-1);
+					color: var(--text-color);
 				}
 			}
 
 			&.is-active {
 				.el-sub-menu__title {
 					border-bottom: 2px solid var(--color--primary);
-					color: var(--color--text--shade-1);
+					color: var(--text-color);
 				}
 			}
 
@@ -96,7 +96,7 @@
 				height: 60px;
 				line-height: 60px;
 				border-bottom: 2px solid transparent;
-				color: var(--color--text--tint-1);
+				color: var(--text-color--subtler);
 
 				&:hover {
 					background-color: var(--color--foreground--tint-2);
@@ -117,21 +117,21 @@
 				height: 36px;
 				line-height: 36px;
 				padding: 0 10px;
-				color: var(--color--text--tint-1);
+				color: var(--text-color--subtler);
 			}
 			& .el-menu-item.is-active,
 			& .el-sub-menu.is-active > .el-sub-menu__title {
-				color: var(--color--text--shade-1);
+				color: var(--text-color);
 			}
 		}
 		& .el-menu-item:not(.is-disabled):hover,
 		& .el-menu-item:not(.is-disabled):focus {
 			outline: none;
-			color: var(--color--text--shade-1);
+			color: var(--text-color);
 		}
 		& > .el-menu-item.is-active {
 			border-bottom: 2px solid var(--color--primary);
-			color: var(--color--text--shade-1);
+			color: var(--text-color);
 		}
 	}
 	@include mixins.m(collapse) {
@@ -301,7 +301,7 @@
 		padding: 7px 0 7px 20px;
 		line-height: normal;
 		font-size: 12px;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 

@@ -319,7 +319,7 @@ onClickOutside(
 
 			&:hover {
 				background-color: transparent !important;
-				color: var(--color--primary--shade-1);
+				color: var(--color--primary);
 			}
 		}
 	}
@@ -422,7 +422,7 @@ onClickOutside(
 			position: absolute;
 			bottom: 0;
 			min-width: $--dropdown-width;
-			border-top: 1px solid var(--color--foreground);
+			border-top: 1px solid var(--border-color);
 		}
 	}
 
@@ -440,7 +440,7 @@ onClickOutside(
 	.create-blocked-note {
 		display: block;
 		margin-top: var(--spacing--5xs);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		font-size: var(--font-size--2xs);
 	}
 }

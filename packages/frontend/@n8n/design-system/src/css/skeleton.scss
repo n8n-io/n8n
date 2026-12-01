@@ -67,15 +67,15 @@
 		linear,
 		left top,
 		right top,
-		color-stop(25%, var(--color--background--light-1)),
+		color-stop(25%, var(--background--subtle)),
 		color-stop(37%, var(--color--background--light-2)),
-		color-stop(63%, var(--color--background--light-1))
+		color-stop(63%, var(--background--subtle))
 	);
 	background: linear-gradient(
 		90deg,
-		var(--color--background--light-1) 25%,
+		var(--background--subtle) 25%,
 		var(--color--background--light-2) 37%,
-		var(--color--background--light-1) 63%
+		var(--background--subtle) 63%
 	);
 	background-size: 400% 100%;
 	-webkit-animation: el-skeleton-loading 1.4s ease infinite;

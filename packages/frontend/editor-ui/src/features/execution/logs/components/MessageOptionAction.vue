@@ -32,7 +32,7 @@ const onClick = () => {
 }
 
 .icon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 
 	&:hover {

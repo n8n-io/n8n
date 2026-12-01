@@ -637,14 +637,14 @@ function onOptionMouseEnter(idx: number) {
 	padding: var(--spacing--xs) var(--spacing--xs) 0;
 	font-size: var(--font-size--2xs);
 	line-height: var(--line-height--xl);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .card {
 	padding: 0;
 	border: 0;
 	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	box-shadow: var(--shadow--sm), var(--shadow--outline);
 }
 
@@ -711,7 +711,7 @@ function onOptionMouseEnter(idx: number) {
 }
 
 .optionDescription {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--regular);
 	line-height: var(--line-height--lg);
@@ -747,7 +747,7 @@ function onOptionMouseEnter(idx: number) {
 			font-size: var(--font-size--sm);
 
 			&::placeholder {
-				color: var(--color--text);
+				color: var(--text-color--subtle);
 			}
 		}
 	}
@@ -781,7 +781,7 @@ function onOptionMouseEnter(idx: number) {
 }
 
 .pencilIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	flex-shrink: 0;
 }
 
@@ -792,7 +792,7 @@ function onOptionMouseEnter(idx: number) {
 }
 
 .paginationText {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	user-select: none;
 }
 

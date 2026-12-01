@@ -7,7 +7,7 @@
 <style lang="scss" module>
 .resultSection {
 	font-size: var(--font-size--sm);
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	background: var(--color--foreground--tint-2);
 	border-radius: var(--radius--xs);
 	margin-top: var(--spacing--2xs);

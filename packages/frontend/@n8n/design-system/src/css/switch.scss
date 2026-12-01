@@ -27,7 +27,7 @@
 		font-weight: var(--font-weight--medium);
 		cursor: pointer;
 		vertical-align: middle;
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 
 		@include mixins.when(active) {
 			color: var(--color--primary);
