@@ -34,11 +34,34 @@ describe('latestSessionActivity', () => {
 		).toEqual({ type: 'tool-call', toolName: 'send_mail', displayName: 'Send report' });
 	});
 
-	it('uses the start time for an unfinished tool', () => {
+	it.each(['text', 'reasoning'] as const)(
+		'prefers an unfinished tool over %s recorded after the tool starts',
+		(type) => {
+			const precedingBlock: TimelineEvent = {
+				type,
+				content: 'Private content',
+				timestamp: 20,
+				endTime: 41,
+			};
+			const runningTool: TimelineEvent = { ...tool, startTime: 40, endTime: 0 };
+			for (const timeline of [
+				[precedingBlock, runningTool],
+				[runningTool, precedingBlock],
+			]) {
+				expect(latestSessionActivity(timeline)).toEqual({
+					type: 'tool-call',
+					toolName: 'send_mail',
+					displayName: 'Send report',
+				});
+			}
+		},
+	);
+
+	it('selects the last unfinished tool when tools run together', () => {
 		expect(
 			latestSessionActivity([
-				{ ...tool, startTime: 40, endTime: 0 },
-				{ type: 'text', content: 'Private response', timestamp: 20, endTime: 35 },
+				{ ...tool, name: 'first_tool', startTime: 40, endTime: 0 },
+				{ ...tool, startTime: 41, endTime: 0 },
 			]),
 		).toEqual({ type: 'tool-call', toolName: 'send_mail', displayName: 'Send report' });
 	});

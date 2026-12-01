@@ -2,7 +2,7 @@ import type { AgentSessionLatestActivity } from '@n8n/api-types';
 
 import type { TimelineEvent } from '../execution-recorder';
 
-/** Select by event time because tool calls can finish out of timeline order. */
+/** Prefer running tools, then event time because tools can finish out of timeline order. */
 export function latestSessionActivity(
 	timeline: TimelineEvent[] | null,
 ): AgentSessionLatestActivity | null {
@@ -11,10 +11,12 @@ export function latestSessionActivity(
 
 	for (const event of timeline ?? []) {
 		if (event.type !== 'tool-call' && event.type !== 'reasoning' && event.type !== 'text') continue;
-		const time =
+		let time =
 			event.type === 'tool-call'
 				? Math.max(event.startTime, event.endTime)
 				: (event.endTime ?? event.timestamp);
+		// The recorder can close the preceding text block after the tool starts.
+		if (event.type === 'tool-call' && event.endTime === 0) time = Infinity;
 		if (time < latestTime) continue;
 		latestTime = time;
 		if (event.type === 'tool-call') {

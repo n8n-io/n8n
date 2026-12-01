@@ -332,6 +332,7 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 <style module lang="scss">
 @use '@n8n/design-system/css/mixins/_focus.scss' as focus;
 @use '@n8n/design-system/css/mixins/motion' as motion;
+@use '@n8n/design-system/css/mixins/utils' as utils;
 
 .listRow {
 	/** Gap between the rail, status icon and title. The rail geometry depends on it. */
@@ -403,9 +404,7 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 	position: relative;
 	z-index: 2;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	@include utils.utils-ellipsis;
 }
 
 .listEnd {
@@ -435,7 +434,7 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 .railCell,
 .railStub {
 	fill: none;
-	stroke: light-dark(var(--color--neutral-200), var(--color--neutral-700));
+	stroke: var(--border-color);
 	stroke-width: 1px;
 	overflow: visible;
 
@@ -461,6 +460,7 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 
 .listIconContainer {
 	position: relative;
+	z-index: 2;
 	flex-shrink: 0;
 	display: grid;
 	place-items: center;
