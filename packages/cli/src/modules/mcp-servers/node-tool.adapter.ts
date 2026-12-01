@@ -36,6 +36,7 @@ import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { stripToolSuffix } from '@/utils';
+import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
 const NO_INPUT: WorkflowToolInputSchema = {
 	type: 'object',
@@ -150,6 +151,7 @@ export class NodeToolAdapter extends NodeToolPort {
 		private readonly credentialsRepository: CredentialsRepository,
 		private readonly policyEnforcement: PolicyEnforcementService,
 		private readonly aiGateway: AiGatewayService,
+		private readonly deprecatedNodes: DeprecatedNodesValidationService,
 	) {
 		super();
 	}
@@ -340,6 +342,11 @@ export class NodeToolAdapter extends NodeToolPort {
 			return refused;
 		}
 		if (!isUsableAsAgentTool(type.description) || type.description.group.includes('trigger')) {
+			return refused;
+		}
+		try {
+			this.deprecatedNodes.validateAgentTool(this.toNode(node, name, parameters));
+		} catch {
 			return refused;
 		}
 		return { ok: true, parameters, name, type };

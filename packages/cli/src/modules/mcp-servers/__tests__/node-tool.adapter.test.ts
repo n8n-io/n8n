@@ -15,6 +15,7 @@ import { NodeTypes } from '@/node-types';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
+import type { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
 import { NodeToolAdapter } from '../node-tool.adapter';
 
@@ -69,6 +70,7 @@ function setup(type: INodeType | null = nodeType(), typeName = 'n8n-nodes-base.s
 	const policy = mock<PolicyEnforcementService>();
 	policy.evaluateWorkflowStart.mockResolvedValue({ violations: [] });
 	const aiGateway = mock<AiGatewayService>();
+	const deprecatedNodes = mock<DeprecatedNodesValidationService>();
 	vi.mocked(validateNodeToolConfigs).mockResolvedValue(null);
 	const adapter = new NodeToolAdapter(
 		mock<Logger>(),
@@ -77,8 +79,17 @@ function setup(type: INodeType | null = nodeType(), typeName = 'n8n-nodes-base.s
 		credentialsRepository,
 		policy,
 		aiGateway,
+		deprecatedNodes,
 	);
-	return { adapter, executor, credentialsFinder, credentialsRepository, policy, aiGateway };
+	return {
+		adapter,
+		executor,
+		credentialsFinder,
+		credentialsRepository,
+		policy,
+		aiGateway,
+		deprecatedNodes,
+	};
 }
 
 function success(json: IDataObject): NodeExecutionResult {
@@ -202,6 +213,17 @@ describe('NodeToolAdapter.unavailableReason', () => {
 				slackNode({ nodeType: 'n8n-nodes-base.executeCommandTool' }),
 			),
 		).resolves.toBe('node_unavailable');
+	});
+
+	it('is node_unavailable for a deprecated node that the instance blocks', async () => {
+		const { adapter, deprecatedNodes } = setup();
+		deprecatedNodes.validateAgentTool.mockImplementation(() => {
+			throw new UserError('The node is deprecated.');
+		});
+
+		await expect(adapter.unavailableReason(PROJECT_ID, slackNode())).resolves.toBe(
+			'node_unavailable',
+		);
 	});
 
 	it('is credential_unavailable when the project lost the credential, or it has another type', async () => {
