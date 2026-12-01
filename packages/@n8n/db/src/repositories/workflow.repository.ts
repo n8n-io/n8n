@@ -15,7 +15,7 @@ import type {
 	EntityManager,
 } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
-import { PROJECT_ROOT, type IWorkflowSettings } from 'n8n-workflow';
+import { PROJECT_ROOT, type IWorkflowSettings, type WorkflowEngineType } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
 
 import type { ActivityProjectScope } from './activity-event.repository';
@@ -54,6 +54,16 @@ import {
 } from '../utils/workflow-collections';
 
 export type WorkflowIdsQuery = { query: string; parameters: Record<string, unknown> };
+
+export type WorkflowCountByEngine = Record<'total' | 'active', Record<WorkflowEngineType, number>>;
+
+type EngineCountRow = { engine: WorkflowEngineType; count: number | string };
+
+function toEngineCounts(rows: EngineCountRow[]): Record<WorkflowEngineType, number> {
+	const counts: Record<WorkflowEngineType, number> = { v1: 0, v2: 0 };
+	for (const { engine, count } of rows) counts[engine] = Number(count);
+	return counts;
+}
 
 // oxlint-disable-next-line typescript/no-deprecated - Waiting for debt to be payed
 type WorkflowListQueryOptions = ListQuery.Options & {
@@ -363,6 +373,31 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		return await this.count({
 			where: { activeVersionId: Not(IsNull()) },
 		});
+	}
+
+	/**
+	 * `total` counts every workflow by the engine in its settings. `active` counts
+	 * active workflows by the engine stored on the active version, which is the
+	 * engine that production runs use. A missing engine counts as `v1`.
+	 */
+	async getCountByEngine(): Promise<WorkflowCountByEngine> {
+		const engineOf = (field: string) =>
+			`CASE WHEN ${this.settingsTextValue(field, 'engineType')} = 'v2' THEN 'v2' ELSE 'v1' END`;
+
+		const total = await this.createQueryBuilder('workflow')
+			.select(engineOf('workflow.settings'), 'engine')
+			.addSelect('COUNT(*)', 'count')
+			.groupBy(engineOf('workflow.settings'))
+			.getRawMany<EngineCountRow>();
+
+		const active = await this.createQueryBuilder('workflow')
+			.innerJoin('workflow.activeVersion', 'activeVersion')
+			.select(engineOf('activeVersion.settings'), 'engine')
+			.addSelect('COUNT(*)', 'count')
+			.groupBy(engineOf('activeVersion.settings'))
+			.getRawMany<EngineCountRow>();
+
+		return { total: toEngineCounts(total), active: toEngineCounts(active) };
 	}
 
 	async getWorkflowInfo({

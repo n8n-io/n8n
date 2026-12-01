@@ -119,6 +119,7 @@ export { SharedCredentialsRepository } from './shared-credentials.repository';
 export {
 	WorkflowRepository,
 	agentToolReferenceWhere,
+	type WorkflowCountByEngine,
 	type WorkflowIdsQuery,
 } from './workflow.repository';
 export { WorkflowPublicationOutboxRepository } from './workflow-publication-outbox.repository';
