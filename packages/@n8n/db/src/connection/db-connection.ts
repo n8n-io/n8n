@@ -255,6 +255,7 @@ export class DbConnection {
 	async close() {
 		await this.monitor?.stop();
 		this.monitor = undefined;
+		this.connectionOptions.close();
 
 		if (this.dataSource.isInitialized) {
 			await this.dataSource.destroy();

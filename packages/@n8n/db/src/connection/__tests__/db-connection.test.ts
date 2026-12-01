@@ -551,6 +551,12 @@ describe('DbConnection', () => {
 			expect(monitor.stop).toHaveBeenCalled();
 		});
 
+		it('should stop watching the Postgres TLS files', async () => {
+			await dbConnection.close();
+
+			expect(connectionOptions.close).toHaveBeenCalled();
+		});
+
 		it('should destroy the data source if initialized', async () => {
 			// @ts-expect-error readonly property
 			dataSource.isInitialized = true;
