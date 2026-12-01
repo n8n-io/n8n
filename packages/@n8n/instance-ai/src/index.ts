@@ -292,7 +292,11 @@ export {
 	OutsideThreadProjectError,
 	formatRedactedError,
 } from './errors';
-export { deriveCredentialHosts } from './tools/workflows/credential-url-resolver';
+export {
+	buildCredentialHostIndex,
+	deriveCredentialHosts,
+	resolveCredentialByUrl,
+} from './tools/workflows/credential-url-resolver';
 export {
 	createSampleFile,
 	resolveSampleFileMarkers,
