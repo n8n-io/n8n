@@ -177,13 +177,16 @@ export class AppOidcLoginService {
 		await this.cache.set(RESULT_PREFIX + hash(state), JSON.stringify(result), RESULT_TTL_MS);
 
 		if (flow.display === 'popup') {
-			res
-				.type('html')
-				.send(
-					result.error
-						? messagePage('Sign-in failed', result.error)
-						: messagePage('Signed in', 'You can close this window.', true),
-				);
+			const nonce: unknown = res.locals.cspNonce;
+			const cspNonce = typeof nonce === 'string' ? nonce : undefined;
+			res.type('html').send(
+				result.error
+					? messagePage('Sign-in failed', result.error)
+					: messagePage('Signed in', 'You can close this window.', {
+							closeWindow: true,
+							cspNonce,
+						}),
+			);
 			return;
 		}
 		const sessionUrl = new URL(

@@ -36,19 +36,25 @@ box-shadow:0 1px 2px -1px rgba(0,0,0,.1);transition:background .15s}
 #status{margin-top:1rem;font-size:.8125rem}#status:empty{display:none}
 #status.error{color:var(--danger)}`;
 
-function page(title: string, body: string, script = ''): string {
+function page(title: string, body: string, script = '', cspNonce?: string): string {
+	const nonce = cspNonce ? ` nonce="${escapeXmlAttribute(cspNonce)}"` : '';
 	return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeXmlText(title)}</title><style>${STYLE}</style></head>
-<body><main>${body}</main>${script ? `<script>${script}</script>` : ''}</body></html>`;
+<body><main>${body}</main>${script ? `<script${nonce}>${script}</script>` : ''}</body></html>`;
 }
 
 /** A message page without actions, such as an error or a finished sign-in. */
-export function messagePage(title: string, message: string, closeWindow = false): string {
+export function messagePage(
+	title: string,
+	message: string,
+	options: { closeWindow?: boolean; cspNonce?: string } = {},
+): string {
 	return page(
 		title,
 		`<h1>${escapeXmlText(title)}</h1><p>${escapeXmlText(message)}</p>`,
-		closeWindow ? 'window.close();' : '',
+		options.closeWindow ? 'window.close();' : '',
+		options.cspNonce,
 	);
 }
 

@@ -96,7 +96,7 @@ async function start(
 
 /** Runs the provider callback on the n8n host. */
 async function providerCallback(service: AppOidcLoginService, state = 'state') {
-	const res = mock<Response>();
+	const res = mock<Response>({ locals: { cspNonce: 'nonce-1' } });
 	res.type.mockReturnValue(res);
 	await service.handleProviderCallback(
 		mock<Request>({
@@ -202,7 +202,9 @@ describe('AppOidcLoginService', () => {
 
 		await expect(pickUp(service, app, flow, cookies, 'preview')).resolves.toBeUndefined();
 		const res = await providerCallback(service);
-		expect(res.send).toHaveBeenCalledWith(expect.stringContaining('window.close()'));
+		expect(res.send).toHaveBeenCalledWith(
+			expect.stringContaining('<script nonce="nonce-1">window.close();</script>'),
+		);
 
 		const result = await pickUp(service, app, flow, cookies, 'preview');
 		expect(service.verifySession(app, 'preview', result!.session)).toMatchObject({
