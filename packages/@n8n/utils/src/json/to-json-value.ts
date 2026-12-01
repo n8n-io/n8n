@@ -45,16 +45,18 @@ export function toJsonValue(value: unknown, seen = new WeakSet<object>()): JSONV
 		};
 	}
 
-	if (Array.isArray(value)) {
-		return value.map((entry) => toJsonValue(entry, seen));
-	}
-
 	if (typeof value === 'object') {
 		if (seen.has(value)) {
 			return '[Circular]';
 		}
 
 		seen.add(value);
+		if (Array.isArray(value)) {
+			const result = value.map((entry) => toJsonValue(entry, seen));
+			seen.delete(value);
+			return result;
+		}
+
 		const result: JSONObject = {};
 		for (const [key, entryValue] of Object.entries(value)) {
 			Object.defineProperty(result, key, {
