@@ -258,7 +258,7 @@ describe('buildProperties', () => {
 
 		expect(fields).toEqual([
 			{ name: 'flag', type: 'boolean', default: true, value: '={{ String($value) }}' },
-			{ name: 'status', type: 'options', default: '', values: ['new', 'done'] },
+			{ name: 'status', type: 'options', default: '', values: ['done', 'new'] },
 			{
 				name: 'role',
 				type: 'options',
@@ -320,6 +320,86 @@ describe('buildProperties', () => {
 			action: 'Retrieve a workflow version',
 		});
 		expect(versionId.displayName).toBe('Workflow Version ID');
+	});
+
+	it('should name each enum option from its value in title case, with ID in upper case and : / _ - as word breaks', () => {
+		const values = [
+			'createdAt:desc',
+			'global:chatUser',
+			'id',
+			'select_account',
+			'reference-only',
+			'http/protobuf',
+		];
+		const properties = build(
+			row('getWorkflows', {
+				parameters: [
+					parameter('value', { required: true, schema: { type: 'string', enum: values } }),
+				],
+			}),
+		);
+
+		expect(
+			Object.fromEntries(
+				choicesOf(named(properties, 'value')).map(({ value, name }) => [value, name]),
+			),
+		).toEqual({
+			'createdAt:desc': 'Created At Desc',
+			'global:chatUser': 'Global Chat User',
+			id: 'ID',
+			select_account: 'Select Account',
+			'reference-only': 'Reference Only',
+			'http/protobuf': 'Http Protobuf',
+		});
+	});
+
+	it('should sort the enum options by name and keep the spec values, the spec default, and an empty default without one', () => {
+		const sortBy = {
+			type: 'string',
+			enum: ['name:asc', 'name:desc', 'createdAt:asc', 'createdAt:desc', 'size:asc', 'size:desc'],
+		};
+		const properties = build(
+			row('listDataTables', {
+				parameters: [
+					parameter('sortBy', { required: true, schema: { ...sortBy, default: 'name:desc' } }),
+					parameter('orderBy', { required: true, schema: sortBy }),
+				],
+			}),
+		);
+
+		const sorted = [
+			{ name: 'Created At Asc', value: 'createdAt:asc' },
+			{ name: 'Created At Desc', value: 'createdAt:desc' },
+			{ name: 'Name Asc', value: 'name:asc' },
+			{ name: 'Name Desc', value: 'name:desc' },
+			{ name: 'Size Asc', value: 'size:asc' },
+			{ name: 'Size Desc', value: 'size:desc' },
+		];
+		expect(named(properties, 'sortBy')).toMatchObject({ default: 'name:desc', options: sorted });
+		expect(named(properties, 'orderBy')).toMatchObject({ default: '', options: sorted });
+	});
+
+	it('should keep the options of a field override in the given names and order', () => {
+		const options = [
+			{ name: 'HTTP/Protobuf', value: 'http/protobuf' },
+			{ name: 'gRPC', value: 'grpc' },
+		];
+		const properties = build(
+			row(
+				'updateOtelSettings',
+				{
+					parameters: [
+						parameter('protocol', {
+							required: true,
+							schema: { type: 'string', enum: ['grpc', 'http/protobuf'] },
+						}),
+					],
+				},
+				{ protocol: { options } },
+			),
+		);
+
+		expect(named(properties, 'protocol')?.options).toEqual(options);
 	});
 
 	it('should build no properties when the node has no operations', () => {
