@@ -2,7 +2,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useAgentEvalsStore } from '../agentEvals.store';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
@@ -115,7 +115,7 @@ vi.mock('../components/AgentCapabilitiesSection.vue', () => ({
 }));
 
 vi.mock('../components/AgentTriggersSection.vue', () => ({
-	default: { name: 'AgentTriggersSection', template: '<div />' },
+	default: { name: 'AgentTriggersSection', props: ['validationIssues'], template: '<div />' },
 }));
 
 vi.mock('../components/AgentIdentityHeader.vue', () => ({
@@ -129,6 +129,12 @@ vi.mock('../components/AgentInfoPanel.vue', () => ({
 			'<div><div v-if="showModel !== false" data-testid="agent-model-panel" /><div v-if="showInstructions !== false" data-testid="agent-instructions-panel" /></div>',
 		props: ['showModel', 'showInstructions'],
 	},
+}));
+
+const variantC = vi.hoisted(() => ({ value: false }));
+vi.mock('../composables/useAgentsN8nChatVariantC', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../composables/useAgentsN8nChatVariantC')>()),
+	useAgentsN8nChatVariantC: () => ({ isVariantC: variantC }),
 }));
 
 vi.mock('../components/AgentFilesPanel.vue', () => ({
@@ -305,6 +311,45 @@ describe('AgentBuilderEditorColumn', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		triggerRedesignEnabled.value = false;
+	});
+
+	describe('validation issues given to the Triggers section (n8n Chat variant C)', () => {
+		const emptyConfig: AgentJsonConfig = { name: 'Agent', model: '', instructions: '' };
+		const triggersIssues = (wrapper: Awaited<ReturnType<typeof mountColumn>>) =>
+			wrapper.findComponent({ name: 'AgentTriggersSection' }).props('validationIssues');
+
+		afterEach(() => {
+			variantC.value = false;
+		});
+
+		it('names the required fields a new agent lacks, when there is no server result', async () => {
+			variantC.value = true;
+			const wrapper = await mountColumn({ localConfig: emptyConfig });
+
+			expect(triggersIssues(wrapper)).toEqual([
+				{ code: 'missing_required', path: 'instructions', capability: { kind: 'agent' } },
+				{ code: 'missing_required', path: 'model', capability: { kind: 'agent' } },
+			]);
+		});
+
+		it('passes the server issues through when there are some', async () => {
+			variantC.value = true;
+			const wrapper = await mountColumn({ localConfig: emptyConfig });
+			const serverIssues = [
+				{ code: 'invalid_value', path: 'model', capability: { kind: 'agent' } },
+			] as const;
+			await wrapper.setProps({ configValidationIssues: [...serverIssues] });
+
+			expect(triggersIssues(wrapper)).toEqual(serverIssues);
+		});
+
+		it('adds nothing for a complete config, or outside variant C', async () => {
+			variantC.value = true;
+			expect(triggersIssues(await mountColumn())).toEqual([]);
+
+			variantC.value = false;
+			expect(triggersIssues(await mountColumn({ localConfig: emptyConfig }))).toEqual([]);
+		});
 	});
 
 	it('places setup tasks beside Test Agent and forwards task actions', async () => {

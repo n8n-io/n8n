@@ -153,6 +153,48 @@ describe('AgentChatChip', () => {
 		expect(queryByTestId('agent-chat-chip-talk')).not.toBeInTheDocument();
 	});
 
+	it('does not render the disabled "Talk to agent" for a user who cannot open the chat page', async () => {
+		canExecute.value = false;
+		const { container, getByText, queryByTestId } = renderComponent({
+			props: { connected: true, chatLive: false, validationIssues: [instructionsIssue] },
+		});
+
+		await hoverChip(container);
+		await waitFor(() => expect(getByText('Chat added')).toBeInTheDocument());
+		expect(queryByTestId('agent-chat-chip-talk')).not.toBeInTheDocument();
+	});
+
+	it('moves focus from the chip into the popover on Tab, and keeps it open there', async () => {
+		const { container, getByTestId } = renderComponent({
+			props: { connected: true, chatLive: false },
+		});
+		const chip = container.querySelector<HTMLElement>('[data-test-id="agent-chat-chip"]')!;
+
+		chip.focus();
+		await waitFor(() => expect(getByTestId('agent-chat-chip-publish')).toBeInTheDocument());
+		await userEvent.keyboard('{Tab}');
+
+		expect(document.activeElement).toBe(getByTestId('agent-chat-chip-publish'));
+		// Focus left the chip for the popover: it must stay open.
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(getByTestId('agent-chat-chip-popover')).toBeInTheDocument();
+	});
+
+	it('closes on Escape from inside the popover and returns focus to the chip', async () => {
+		const { container, getByTestId, queryByTestId } = renderComponent({
+			props: { connected: true, chatLive: false },
+		});
+		const chip = container.querySelector<HTMLElement>('[data-test-id="agent-chat-chip"]')!;
+
+		chip.focus();
+		await waitFor(() => expect(getByTestId('agent-chat-chip-publish')).toBeInTheDocument());
+		await userEvent.keyboard('{Tab}');
+		await userEvent.keyboard('{Escape}');
+
+		await waitFor(() => expect(queryByTestId('agent-chat-chip-popover')).not.toBeInTheDocument());
+		expect(document.activeElement).toBe(chip);
+	});
+
 	it('opens on keyboard focus and closes on Escape', async () => {
 		const { container, getByTestId, queryByTestId } = renderComponent({
 			props: { connected: true, chatLive: true },

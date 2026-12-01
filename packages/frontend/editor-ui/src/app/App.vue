@@ -5,6 +5,7 @@ import AppModals from '@/app/components/app/AppModals.vue';
 import AppCommandBar from '@/app/components/app/AppCommandBar.vue';
 import AppLayout from '@/app/components/app/AppLayout.vue';
 import { useStandaloneAgentChat } from '@/features/agents/composables/useStandaloneAgentChat';
+import { useBannersStore } from '@/features/shared/banners/banners.store';
 import AppChatPanel from '@/app/components/app/AppChatPanel.vue';
 import E2ETestModeMarker from '@/app/components/app/E2ETestModeMarker.vue';
 
@@ -44,6 +45,16 @@ import type {
 const route = useRoute();
 const router = useRouter();
 const { isStandaloneAgentChat } = useStandaloneAgentChat();
+// The banners are not rendered on the standalone page, so the height they last reported
+// (which offsets toasts and floating UI) must not linger. They report again once back.
+const bannersStore = useBannersStore();
+watch(
+	isStandaloneAgentChat,
+	(standalone) => {
+		if (standalone) bannersStore.updateBannersHeight(0);
+	},
+	{ immediate: true },
+);
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 

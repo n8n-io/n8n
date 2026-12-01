@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 import dateformat from 'dateformat';
 import {
 	N8nActionToggle,
@@ -68,7 +68,7 @@ const talkToAgentLabel = computed(() =>
 			: 'agents.list.actions.talkToAgent',
 	),
 );
-const talkToAgentHintId = `agent-card-talk-hint-${props.agent.id}`;
+const talkToAgentHintId = useId();
 const { archive, unarchive } = useAgentArchive();
 const { canCreate, canUpdate, canDelete, canPublish, canUnpublish, canExecute } =
 	useAgentPermissions(() => props.projectId);

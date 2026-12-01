@@ -89,8 +89,18 @@ function keepOpen() {
 	if (!props.disabled) open.value = true;
 }
 
+// The popover is teleported, so it is a separate tree from the chip: keep a ref to it.
+const triggerRef = ref<HTMLElement>();
+const contentRef = ref<HTMLElement>();
+
+function isInside(element: HTMLElement | undefined, node: EventTarget | null) {
+	return node instanceof Node && !!element?.contains(node);
+}
+
 function scheduleClose() {
 	clearTimeout(closeTimer);
+	// A pointer leaving does not close it while keyboard focus is in the popover.
+	if (isInside(contentRef.value, document.activeElement)) return;
 	closeTimer = setTimeout(() => (open.value = false), HOVER_CLOSE_DELAY_MS);
 }
 
@@ -99,11 +109,29 @@ function closeNow() {
 	open.value = false;
 }
 
-// Tabbing within the chip keeps it open; tabbing away closes it.
+// Focus moving between the chip and the popover keeps it open; moving elsewhere closes it.
 function onFocusOut(event: FocusEvent) {
 	const next = event.relatedTarget;
-	if (next instanceof Node && (event.currentTarget as Node).contains(next)) return;
+	if (isInside(triggerRef.value, next) || isInside(contentRef.value, next)) return;
 	scheduleClose();
+}
+
+const FOCUSABLE = 'a[href], button:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+// The popover is teleported out of the tab order, so Tab from the chip moves into it.
+function onTriggerTab(event: KeyboardEvent) {
+	if (!open.value || event.shiftKey) return;
+	const first = contentRef.value?.querySelector<HTMLElement>(FOCUSABLE);
+	if (!first) return;
+	event.preventDefault();
+	first.focus();
+}
+
+// Escape from inside the popover closes it and returns focus to the chip.
+function onContentEscape() {
+	// Focus first: focusing the chip opens the popover again, which closing then undoes.
+	triggerRef.value?.querySelector<HTMLElement>('button, a[href]')?.focus();
+	closeNow();
 }
 
 // Escape and outside clicks arrive here (Reka UI). Opening stays with hover and focus.
@@ -130,12 +158,14 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 		>
 			<template #trigger>
 				<span
+					ref="triggerRef"
 					:class="[$style.trigger, { [$style.fill]: $slots.trigger }]"
 					@mouseenter="keepOpen"
 					@mouseleave="scheduleClose"
 					@focusin="keepOpen"
 					@focusout="onFocusOut"
 					@keydown.esc="closeNow"
+					@keydown.tab="onTriggerTab"
 				>
 					<!-- The trigger redesign list swaps the chip for its own row. -->
 					<slot name="trigger" :state="state">
@@ -163,11 +193,14 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 			</template>
 			<template #content>
 				<div
+					ref="contentRef"
 					:class="$style.hint"
 					data-test-id="agent-chat-chip-popover"
 					@mouseenter="keepOpen"
 					@mouseleave="scheduleClose"
-					@keydown.esc="closeNow"
+					@focusin="keepOpen"
+					@focusout="onFocusOut"
+					@keydown.esc.stop="onContentEscape"
 				>
 					<div :class="$style.title">
 						<N8nIcon icon="message-circle" size="small" />
@@ -200,6 +233,7 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 						<!-- Not live yet: validation blocks publishing, so there is nothing to open. -->
 						<template v-if="isPublishBlocked">
 							<AgentValidationTooltip
+								v-if="canTalk"
 								:disabled="false"
 								:fallback="i18n.baseText('agents.publish.button.invalidConfigTooltip')"
 								action="publish"
@@ -217,7 +251,7 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 									data-test-id="agent-chat-chip-talk"
 								/>
 							</AgentValidationTooltip>
-							<span :id="hintId" :class="$style.srOnly">
+							<span v-if="canTalk" :id="hintId" :class="$style.srOnly">
 								{{ i18n.baseText('agents.publish.button.invalidConfigTooltip') }}
 							</span>
 						</template>
