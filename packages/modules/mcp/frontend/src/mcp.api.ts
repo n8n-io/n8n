@@ -5,6 +5,7 @@ import type {
 	DeleteOAuthClientResponseDto,
 	McpClientConnectedPeriod,
 	McpClientTypeFilter,
+	McpGatewayCreditsAccess,
 } from '@n8n/api-types';
 import type { McpAgent, McpWorkflow } from './mcp.types';
 import type { IRestApiContext } from '@n8n/rest-api-client';
@@ -14,6 +15,9 @@ export type McpSettingsResponse = {
 	mcpAccessEnabled: boolean;
 	autoExposeNewWorkflows: boolean;
 	preferencesEnabled: boolean;
+	gatewayCreditsAccess: McpGatewayCreditsAccess;
+	gatewayCreditsDailyLimitUsd: number;
+	gatewayCreditsAllowedRedirectUris: string[];
 };
 
 export type ToggleWorkflowsMcpAccessTarget =

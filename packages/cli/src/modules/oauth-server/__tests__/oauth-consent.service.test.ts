@@ -276,8 +276,9 @@ describe('OAuthConsentService', () => {
 					// the deep mock would otherwise auto-create one returning undefined.
 					getGrantableScopes: async () => [...INSTANCE_SCOPES],
 					requestOnlyScopes: [],
-					narrowScopesForRedirectUri: (scopes: string[]) => scopes,
+					narrowScopesForClient: (scopes: string[]) => scopes,
 					getScopeTools: async () => scopeTools,
+					getScopeDetails: async () => ({}),
 				});
 				protectedResourceRegistry.getDefaultResource.mockReturnValue(resource);
 				protectedResourceRegistry.getByResourceUrl.mockResolvedValue(resource);
@@ -999,8 +1000,8 @@ describe('OAuthConsentService', () => {
 				isFirstParty: true,
 				scopes: ['workflow:read', 'aiGateway:token'],
 				requestOnlyScopes: ['aiGateway:token'],
-				// The redirect URI does not qualify for the only scope the client asked for.
-				narrowScopesForRedirectUri: (scopes: string[]) =>
+				// The client's redirect URIs do not qualify for the only scope it asked for.
+				narrowScopesForClient: (scopes: string[]) =>
 					scopes.filter((scope) => scope !== 'aiGateway:token'),
 				authorize: async () => true,
 			} as unknown as ProtectedResource);
@@ -1253,16 +1254,27 @@ describe('OAuthConsentService', () => {
 			).rejects.toThrow(`Scopes cannot be granted: ${REQUEST_ONLY}`);
 		});
 
-		it('applies the resource rule for the redirect URI that receives the code', async () => {
+		it('applies the resource rule to every registered redirect URI of the client', async () => {
 			protectedResourceRegistry.getDefaultResource.mockReturnValue({
 				...resource,
-				narrowScopesForRedirectUri: (scopes: string[], redirectUri: string) =>
-					redirectUri.startsWith('http://127.0.0.1')
+				narrowScopesForClient: (scopes: string[], redirectUris: readonly string[]) =>
+					redirectUris.every((uri) => uri.startsWith('http://127.0.0.1'))
 						? scopes
 						: scopes.filter((scope) => scope !== REQUEST_ONLY),
 			} as unknown as ProtectedResource);
+			// This request returns to the user's computer, but the client also registered a
+			// remote URI, so the token endpoint would refuse the grant. Consent must not offer it.
+			oauthClientRepository.findById.mockResolvedValue(
+				mock<OAuthClient>({
+					id: 'client-123',
+					name: 'Test Client',
+					isFirstParty: false,
+					redirectUris: ['http://127.0.0.1:4000/cb', 'https://client.example.org/cb'],
+				}),
+			);
 			oauthSessionService.verifySession.mockReturnValue({
 				...sessionPayload,
+				redirectUri: 'http://127.0.0.1:4000/cb',
 				requestedScopes: ['workflow:read', REQUEST_ONLY],
 			});
 
@@ -1286,6 +1298,28 @@ describe('OAuthConsentService', () => {
 			const result = await service.getConsentDetails('t', mock<User>({ id: 'user-1' }));
 
 			expect(result).toMatchObject({ ok: true, scopes: ['workflow:read', REQUEST_ONLY] });
+		});
+
+		it('shows the details of the offered scopes only', async () => {
+			protectedResourceRegistry.getDefaultResource.mockReturnValue({
+				...resource,
+				getScopeDetails: async () => ({ [REQUEST_ONLY]: { dailySpendLimitUsd: 5 } }),
+			} as unknown as ProtectedResource);
+			oauthSessionService.verifySession.mockReturnValue({
+				...sessionPayload,
+				requestedScopes: ['workflow:read', REQUEST_ONLY],
+			});
+
+			const offered = await service.getConsentDetails('t', mock<User>({ id: 'user-1' }));
+			expect(offered).toMatchObject({
+				ok: true,
+				scopeDetails: { [REQUEST_ONLY]: { dailySpendLimitUsd: 5 } },
+			});
+
+			oauthSessionService.verifySession.mockReturnValue(sessionPayload);
+			const notOffered = await service.getConsentDetails('t', mock<User>({ id: 'user-1' }));
+			expect(notOffered).toMatchObject({ ok: true });
+			expect(notOffered).not.toHaveProperty('scopeDetails.aiGateway:token');
 		});
 	});
 });

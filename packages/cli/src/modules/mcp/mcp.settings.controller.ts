@@ -60,6 +60,20 @@ export class McpSettingsController {
 			await this.mcpSettingsService.setPreferencesEnabled(dto.preferencesEnabled);
 		}
 
+		if (dto.gatewayCreditsAccess !== undefined) {
+			await this.mcpSettingsService.setGatewayCreditsAccess(dto.gatewayCreditsAccess);
+		}
+
+		if (dto.gatewayCreditsDailyLimitUsd !== undefined) {
+			await this.mcpSettingsService.setGatewayCreditsDailyLimitUsd(dto.gatewayCreditsDailyLimitUsd);
+		}
+
+		if (dto.gatewayCreditsAllowedRedirectUris !== undefined) {
+			await this.mcpSettingsService.setGatewayCreditsAllowedRedirectUris(
+				dto.gatewayCreditsAllowedRedirectUris,
+			);
+		}
+
 		await this.refreshMcpModuleSettings();
 		try {
 			await this.publisher.publishCommand({ command: 'reload-mcp-settings' });
@@ -71,13 +85,30 @@ export class McpSettingsController {
 
 		// Always return every value (read back from the source of truth) so the
 		// client can sync local state without a follow-up module-settings fetch.
-		const [mcpAccessEnabled, autoExposeNewWorkflows, preferencesEnabled] = await Promise.all([
+		const [
+			mcpAccessEnabled,
+			autoExposeNewWorkflows,
+			preferencesEnabled,
+			gatewayCreditsAccess,
+			gatewayCreditsDailyLimitUsd,
+			gatewayCreditsAllowedRedirectUris,
+		] = await Promise.all([
 			this.mcpSettingsService.getEnabled(),
 			this.mcpSettingsService.getAutoExposeNewWorkflows(),
 			this.mcpSettingsService.getPreferencesEnabled(),
+			this.mcpSettingsService.getGatewayCreditsAccess(),
+			this.mcpSettingsService.getGatewayCreditsDailyLimitUsd(),
+			this.mcpSettingsService.getGatewayCreditsAllowedRedirectUris(),
 		]);
 
-		return { mcpAccessEnabled, autoExposeNewWorkflows, preferencesEnabled };
+		return {
+			mcpAccessEnabled,
+			autoExposeNewWorkflows,
+			preferencesEnabled,
+			gatewayCreditsAccess,
+			gatewayCreditsDailyLimitUsd,
+			gatewayCreditsAllowedRedirectUris,
+		};
 	}
 
 	@GlobalScope('mcpApiKey:create')

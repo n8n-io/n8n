@@ -1,5 +1,5 @@
 import { Logger } from '@n8n/backend-common';
-import { TelemetryProxy } from '@n8n/backend-services';
+import { EventService, TelemetryProxy } from '@n8n/backend-services';
 import { AuthenticatedRequest } from '@n8n/db';
 import { createIpRateLimit, Get, Head, Post, RootLevelController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -24,6 +24,7 @@ import {
 	MCP_EMPTY_PREFERENCES_NOTE_FLAG,
 } from './mcp.constants';
 import { McpService, type McpFeatureFlags } from './mcp.service';
+import { McpSettingsService } from './mcp.settings.service';
 import { isJSONRPCRequest } from './mcp.typeguards';
 import type {
 	McpAuthContext,
@@ -49,7 +50,8 @@ export class McpController {
 		private readonly mcpProtectedResource: McpProtectedResource,
 		private readonly aiGatewayService: AiGatewayService,
 		private readonly oauthClientRepository: OAuthClientRepository,
-		private readonly config: McpConfig,
+		private readonly mcpSettingsService: McpSettingsService,
+		private readonly eventService: EventService,
 	) {}
 
 	// Add CORS headers helper
@@ -245,6 +247,17 @@ export class McpController {
 			return;
 		}
 
+		// Checked on every call, so an admin who changes the setting stops existing grants. Checked
+		// before the scope: a user who may not use Gateway credits is never offered the scope, and
+		// must learn why.
+		if (!(await this.mcpSettingsService.canUseGatewayCredits(req.user))) {
+			res.status(403).json({
+				message:
+					'Your n8n admin does not allow you to use Gateway credits in apps outside n8n. Ask an owner or admin to allow it in Settings, Instance-level MCP.',
+			});
+			return;
+		}
+
 		if (!canIssueGatewayToken(mcpScopes)) {
 			res.header('WWW-Authenticate', 'Bearer error="insufficient_scope", scope="aiGateway:token"');
 			res
@@ -253,27 +266,38 @@ export class McpController {
 			return;
 		}
 
-		// Checked on every call, not only at consent, so removing an origin stops existing grants.
+		// Checked on every call, not only at consent, so removing a URI stops existing grants.
 		const client = mcpCaller?.clientId
 			? await this.oauthClientRepository.findById(mcpCaller.clientId, {})
 			: null;
 		if (
 			!client ||
-			!canClientHoldGatewayToken(client.redirectUris, this.config.gatewayCreditsAllowedOrigins)
+			!canClientHoldGatewayToken(
+				client.redirectUris,
+				await this.mcpProtectedResource.gatewayCreditsRedirectAllowlist(),
+			)
 		) {
 			res.status(403).json({ message: 'This app is not allowed to use Gateway credits' });
 			return;
 		}
 
 		try {
-			const access = await this.aiGatewayService.issueExternalClientToken(req.user.id);
-			// An audit trail: who took a token out of n8n, and through which client.
+			const dailySpendLimitUsd = await this.mcpSettingsService.getGatewayCreditsDailyLimitUsd();
+			const access = await this.aiGatewayService.issueExternalClientToken(req.user.id, {
+				dailySpendLimitUsd,
+			});
 			this.logger.info('Issued a Gateway credits token to an external client', {
 				userId: req.user.id,
 				authType: mcpCaller?.authType,
-				clientId: mcpCaller?.clientId,
+				clientId: client.id,
 			});
-			res.json({ available: true, ...access });
+			this.eventService.emit('mcp-gateway-token-issued', {
+				userId: req.user.id,
+				clientId: client.id,
+				clientName: client.name,
+				dailySpendLimitUsd,
+			});
+			res.json({ available: true, dailySpendLimitUsd, ...access });
 		} catch (error) {
 			this.errorReporter.error(error);
 			res.status(502).json({ message: 'Could not get a token from Gateway credits' });

@@ -20,8 +20,8 @@ const baseUrlSchema = z
 		return `${url.origin}${url.pathname}`.replace(/\/$/, '');
 	});
 
-/** Parses a comma-separated list of HTTPS URLs into their origins. */
-const httpsOriginListSchema = z
+/** Parses a comma-separated list of HTTPS URLs into their normalized form. */
+const httpsUrlListSchema = z
 	.string()
 	.transform((raw) =>
 		[...new Set(raw.split(',').map((entry) => entry.trim()))].filter((entry) => entry.length > 0),
@@ -40,7 +40,7 @@ const httpsOriginListSchema = z
 					},
 					{ message: 'Must be a valid https URL' },
 				)
-				.transform((value) => new URL(value).origin),
+				.transform((value) => new URL(value).href),
 		),
 	);
 
@@ -83,10 +83,11 @@ export class McpConfig {
 	communityNodeDiscoveryEnabled: boolean = true;
 
 	/**
-	 * Comma-separated list of HTTPS origins of apps outside n8n that can use your users' Gateway
-	 * credits after the user approves, for example `https://nod.example.com`. Apps that run on the
-	 * user's own computer can always ask. When unset, only those apps can use Gateway credits.
+	 * Comma-separated list of the exact HTTPS OAuth redirect URIs of apps outside n8n that can use
+	 * your users' Gateway credits after the user approves, for example
+	 * `https://nod.example.com/oauth/callback`. Apps that run on the user's own computer can always
+	 * ask. When unset, only those apps can use Gateway credits.
 	 */
-	@Env('N8N_MCP_GATEWAY_CREDITS_ALLOWED_ORIGINS', httpsOriginListSchema)
-	gatewayCreditsAllowedOrigins: string[] = [];
+	@Env('N8N_MCP_GATEWAY_CREDITS_ALLOWED_REDIRECT_URIS', httpsUrlListSchema)
+	gatewayCreditsAllowedRedirectUris: string[] = [];
 }

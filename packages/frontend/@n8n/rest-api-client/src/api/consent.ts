@@ -1,4 +1,4 @@
-import type { ConsentUiHints } from '@n8n/api-types';
+import type { ConsentScopeDetails, ConsentUiHints } from '@n8n/api-types';
 
 import type { IRestApiContext } from '../types';
 import { makeRestApiRequest } from '../utils';
@@ -17,6 +17,8 @@ export interface ConsentDetailsPicker {
 	previousScopes?: string[];
 	/** Tool names each scope unlocks, shown per scope group in the picker. */
 	scopeTools?: Record<string, string[]>;
+	/** Details shown next to some scopes, such as the daily spend limit of `aiGateway:token`. */
+	scopeDetails?: Record<string, ConsentScopeDetails>;
 	/** Presentation hints from the resource (icon, consent noun) for first-party clients. */
 	uiHints?: ConsentUiHints;
 	/** True only for first-party clients (e.g. form triggers) that skip the trust gate. */

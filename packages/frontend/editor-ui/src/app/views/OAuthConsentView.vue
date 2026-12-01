@@ -129,6 +129,20 @@ const hasScopes = computed(() => availableScopes.value.length > 0);
 const trustRequired = computed(
 	() => !!clientDetails.value?.redirectUri && !clientDetails.value?.isFirstParty,
 );
+// Apps outside n8n spend Gateway credits with this scope, so the screen warns while it is ticked.
+const GATEWAY_CREDITS_SCOPE = 'aiGateway:token';
+const gatewayCreditsWarning = computed(() => {
+	if (!selectedScopes.value.includes(GATEWAY_CREDITS_SCOPE)) return null;
+	const clientName = clientDetails.value?.clientName ?? '';
+	const limit = clientDetails.value?.scopeDetails?.[GATEWAY_CREDITS_SCOPE]?.dailySpendLimitUsd;
+	return limit === undefined
+		? i18n.baseText('oauth.consentView.gatewayCredits.warning.noLimit', {
+				interpolate: { clientName },
+			})
+		: i18n.baseText('oauth.consentView.gatewayCredits.warning', {
+				interpolate: { clientName, limit: String(limit) },
+			});
+});
 const noScopesSelected = computed(() => hasScopes.value && selectedScopes.value.length === 0);
 const allowDisabled = computed(
 	() =>
@@ -450,6 +464,13 @@ watch(
 						<li>{{ i18n.baseText('oauth.consentView.action.createDataTables') }}</li>
 						<li>{{ i18n.baseText('oauth.consentView.action.searchProjectsAndFolders') }}</li>
 					</ul>
+					<N8nCallout
+						v-if="hasScopes && gatewayCreditsWarning"
+						theme="warning"
+						data-test-id="consent-gateway-credits-warning"
+					>
+						{{ gatewayCreditsWarning }}
+					</N8nCallout>
 				</div>
 			</div>
 			<footer

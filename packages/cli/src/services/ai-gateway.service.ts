@@ -791,11 +791,13 @@ export class AiGatewayService {
 	 */
 	async issueExternalClientToken(
 		userId: string,
+		{ dailySpendLimitUsd }: { dailySpendLimitUsd: number },
 	): Promise<{ gatewayUrl: string; token: string; expiresAt: string }> {
 		this.assertEnabled();
 		const gatewayUrl = this.requireBaseUrl();
 		const { token, expiresIn } = await this.requestGatewayToken(userId, {
 			tokenUse: 'external-client',
+			dailySpendLimitUsd,
 		});
 		// A gateway that ignores `tokenUse` returns the execution token. Never hand that out.
 		// The claim is read without verification: the gateway signs it, n8n only refuses on it.
@@ -864,10 +866,15 @@ export class AiGatewayService {
 	/**
 	 * Asks the gateway for a token for this user. `tokenUse: 'external-client'` asks
 	 * for a token for a client outside n8n instead of one for workflow executions.
+	 * The gateway limits what such a token can spend each day to `dailySpendLimitUsd`.
 	 */
 	private async requestGatewayToken(
 		userId: string,
-		{ timeoutMs, tokenUse }: { timeoutMs?: number; tokenUse?: 'external-client' },
+		{
+			timeoutMs,
+			tokenUse,
+			dailySpendLimitUsd,
+		}: { timeoutMs?: number; tokenUse?: 'external-client'; dailySpendLimitUsd?: number },
 	): Promise<{ token: string; expiresIn: number }> {
 		const baseUrl = this.requireBaseUrl();
 		// A service account has no email or name, so the gateway gets neither.
@@ -889,6 +896,7 @@ export class AiGatewayService {
 					}),
 					instanceUrl: this.urlService.getInstanceBaseUrl(),
 					...(tokenUse && { tokenUse }),
+					...(dailySpendLimitUsd !== undefined && { dailySpendLimitUsd }),
 				},
 				timeoutMs,
 			},

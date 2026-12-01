@@ -255,6 +255,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'promotion-environment-updated': (event) => this.promotionEnvironmentUpdated(event),
 			'promotion-environment-deleted': (event) => this.promotionEnvironmentDeleted(event),
 			'mcp-oauth-completed': (event) => this.mcpOauthCompleted(event),
+			'mcp-gateway-token-issued': (event) => this.mcpGatewayTokenIssued(event),
 			'mcp-tool-called': (event) => this.mcpToolCalled(event),
 			'mcp-access-updated': (event) => this.mcpAccessUpdated(event),
 			'instance-report-delivered': () => this.instanceReportDelivered(),
@@ -2285,6 +2286,18 @@ export class LogStreamingEventRelay extends EventRelay {
 		void this.eventBus.sendMcpEvent({
 			eventName: 'n8n.audit.mcp.oauth.completed',
 			payload: { userId, clientId, clientName },
+		});
+	}
+
+	private mcpGatewayTokenIssued({
+		userId,
+		clientId,
+		clientName,
+		dailySpendLimitUsd,
+	}: RelayEventMap['mcp-gateway-token-issued']) {
+		void this.eventBus.sendMcpEvent({
+			eventName: 'n8n.audit.mcp.gateway.token.issued',
+			payload: { userId, clientId, clientName, dailySpendLimitUsd },
 		});
 	}
 

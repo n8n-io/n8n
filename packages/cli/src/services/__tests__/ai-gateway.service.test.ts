@@ -1253,7 +1253,9 @@ describe('AiGatewayService', () => {
 
 		it('throws BadRequestError when Gateway credits are not enabled', async () => {
 			const service = makeService({ aiGatewayEnabled: false });
-			await expect(service.issueExternalClientToken(USER_ID)).rejects.toThrow(BadRequestError);
+			await expect(
+				service.issueExternalClientToken(USER_ID, { dailySpendLimitUsd: 5 }),
+			).rejects.toThrow(BadRequestError);
 			expect(requestMock).not.toHaveBeenCalled();
 		});
 
@@ -1262,7 +1264,7 @@ describe('AiGatewayService', () => {
 			requestMock.mockResolvedValueOnce(ok({ token: externalToken, expiresIn: 900 }));
 			const service = makeService();
 
-			const result = await service.issueExternalClientToken(USER_ID);
+			const result = await service.issueExternalClientToken(USER_ID, { dailySpendLimitUsd: 5 });
 
 			expect(result).toEqual({
 				gatewayUrl: BASE_URL,
@@ -1277,6 +1279,7 @@ describe('AiGatewayService', () => {
 						licenseCert: LICENSE_CERT,
 						instanceUrl: INSTANCE_BASE_URL,
 						tokenUse: 'external-client',
+						dailySpendLimitUsd: 5,
 					},
 				}),
 			);
@@ -1291,7 +1294,7 @@ describe('AiGatewayService', () => {
 			const service = makeService();
 
 			await service.getWallet(USER_ID);
-			const { token } = await service.issueExternalClientToken(USER_ID);
+			const { token } = await service.issueExternalClientToken(USER_ID, { dailySpendLimitUsd: 5 });
 			await service.getWallet(USER_ID);
 
 			expect(token).toBe(externalToken);
@@ -1306,14 +1309,18 @@ describe('AiGatewayService', () => {
 			requestMock.mockResolvedValueOnce(ok({ token: executionToken, expiresIn: 3600 }));
 			const service = makeService();
 
-			await expect(service.issueExternalClientToken(USER_ID)).rejects.toThrow(UnexpectedError);
+			await expect(
+				service.issueExternalClientToken(USER_ID, { dailySpendLimitUsd: 5 }),
+			).rejects.toThrow(UnexpectedError);
 		});
 
 		it('refuses a token that is not a JWT', async () => {
 			requestMock.mockResolvedValueOnce(ok({ token: 'opaque-token', expiresIn: 900 }));
 			const service = makeService();
 
-			await expect(service.issueExternalClientToken(USER_ID)).rejects.toThrow(UnexpectedError);
+			await expect(
+				service.issueExternalClientToken(USER_ID, { dailySpendLimitUsd: 5 }),
+			).rejects.toThrow(UnexpectedError);
 		});
 	});
 

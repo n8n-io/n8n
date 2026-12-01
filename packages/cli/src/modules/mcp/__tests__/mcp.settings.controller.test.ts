@@ -316,13 +316,67 @@ describe('McpSettingsController', () => {
 			});
 		});
 
+		test('saves the Gateway credits settings and returns them', async () => {
+			const req = createReq(
+				{ gatewayCreditsAccess: 'everyone', gatewayCreditsDailyLimitUsd: 12.5 },
+				{ user: createPerson() },
+			);
+			const dto = UpdateMcpSettingsDto.parse({
+				gatewayCreditsAccess: 'everyone',
+				gatewayCreditsDailyLimitUsd: 12.5,
+			});
+			mcpSettingsService.getEnabled.mockResolvedValue(true);
+			mcpSettingsService.getGatewayCreditsAccess.mockResolvedValue('everyone');
+			mcpSettingsService.getGatewayCreditsDailyLimitUsd.mockResolvedValue(12.5);
+			moduleRegistry.refreshModuleSettings.mockResolvedValue(null);
+
+			const result = await controller.updateSettings(req, createRes(), dto);
+
+			expect(mcpSettingsService.setGatewayCreditsAccess).toHaveBeenCalledWith('everyone');
+			expect(mcpSettingsService.setGatewayCreditsDailyLimitUsd).toHaveBeenCalledWith(12.5);
+			expect(mcpSettingsService.setEnabled).not.toHaveBeenCalled();
+			expect(result).toMatchObject({
+				gatewayCreditsAccess: 'everyone',
+				gatewayCreditsDailyLimitUsd: 12.5,
+			});
+		});
+
+		test.each([
+			{ gatewayCreditsAccess: 'members' },
+			{ gatewayCreditsDailyLimitUsd: 0 },
+			{ gatewayCreditsDailyLimitUsd: 1.234 },
+			{ gatewayCreditsAllowedRedirectUris: ['http://nod.acme.example/cb'] },
+			{ gatewayCreditsAllowedRedirectUris: ['not a url'] },
+		])('rejects the Gateway credits value %o', (body) => {
+			expect(UpdateMcpSettingsDto.safeParse(body).success).toBe(false);
+		});
+
+		test('accepts a daily limit above $50, and saves the redirect URIs normalized and unique', async () => {
+			const dto = UpdateMcpSettingsDto.parse({
+				gatewayCreditsDailyLimitUsd: 500,
+				gatewayCreditsAllowedRedirectUris: [
+					' https://NOD.acme.example/cb ',
+					'https://nod.acme.example/cb',
+				],
+			});
+			mcpSettingsService.getEnabled.mockResolvedValue(true);
+			moduleRegistry.refreshModuleSettings.mockResolvedValue(null);
+
+			await controller.updateSettings(createReq({}, { user: createPerson() }), createRes(), dto);
+
+			expect(mcpSettingsService.setGatewayCreditsDailyLimitUsd).toHaveBeenCalledWith(500);
+			expect(mcpSettingsService.setGatewayCreditsAllowedRedirectUris).toHaveBeenCalledWith([
+				'https://nod.acme.example/cb',
+			]);
+		});
+
 		test('rejects an empty body', () => {
 			const result = UpdateMcpSettingsDto.safeParse({});
 
 			expect(result.success).toBe(false);
 			if (!result.success) {
 				expect(result.error.errors[0].message).toBe(
-					'Provide at least one of mcpAccessEnabled, autoExposeNewWorkflows or preferencesEnabled',
+					'Provide at least one of mcpAccessEnabled, autoExposeNewWorkflows, preferencesEnabled, gatewayCreditsAccess, gatewayCreditsDailyLimitUsd or gatewayCreditsAllowedRedirectUris',
 				);
 			}
 			expect(mcpSettingsService.setEnabled).not.toHaveBeenCalled();

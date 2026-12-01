@@ -813,7 +813,7 @@ describe('OAuthServerService', () => {
 					getAudiences: () => [TEST_RESOURCE_URL],
 					scopes: gatewayCreditsEnabled ? ['workflow:read', 'aiGateway:token'] : ['workflow:read'],
 					requestOnlyScopes: ['aiGateway:token'],
-					narrowScopesForRedirectUri: (scopes) =>
+					narrowScopesForClient: (scopes) =>
 						redirectQualifies ? scopes : scopes.filter((scope) => scope !== 'aiGateway:token'),
 					isDefault: true,
 					getAllowedRedirectUris,

@@ -10,7 +10,7 @@ describe('McpConfig', () => {
 	afterEach(() => {
 		delete process.env.N8N_MCP_SERVER_RATE_LIMIT;
 		delete process.env.N8N_MCP_BASE_URL;
-		delete process.env.N8N_MCP_GATEWAY_CREDITS_ALLOWED_ORIGINS;
+		delete process.env.N8N_MCP_GATEWAY_CREDITS_ALLOWED_REDIRECT_URIS;
 	});
 
 	it('applies the documented default limit', () => {
@@ -73,19 +73,18 @@ describe('McpConfig', () => {
 		);
 	});
 
-	describe('gatewayCreditsAllowedOrigins', () => {
+	describe('gatewayCreditsAllowedRedirectUris', () => {
 		it('defaults to an empty list', () => {
-			expect(Container.get(McpConfig).gatewayCreditsAllowedOrigins).toEqual([]);
+			expect(Container.get(McpConfig).gatewayCreditsAllowedRedirectUris).toEqual([]);
 		});
 
-		it('reads a comma-separated list and keeps only each origin', () => {
-			process.env.N8N_MCP_GATEWAY_CREDITS_ALLOWED_ORIGINS =
-				'https://nod.example.com/app, https://nod2.example.com:8443,https://nod.example.com';
+		it('reads a comma-separated list and keeps each full URI', () => {
+			process.env.N8N_MCP_GATEWAY_CREDITS_ALLOWED_REDIRECT_URIS =
+				'https://nod.example.com/oauth/callback, https://nod2.example.com:8443/cb,https://nod.example.com/oauth/callback';
 
-			expect(Container.get(McpConfig).gatewayCreditsAllowedOrigins).toEqual([
-				'https://nod.example.com',
-				'https://nod2.example.com:8443',
-				'https://nod.example.com',
+			expect(Container.get(McpConfig).gatewayCreditsAllowedRedirectUris).toEqual([
+				'https://nod.example.com/oauth/callback',
+				'https://nod2.example.com:8443/cb',
 			]);
 		});
 
@@ -94,9 +93,9 @@ describe('McpConfig', () => {
 			'not-a-url',
 			'https://ok.example.com,http://bad.example.com',
 		])('falls back to an empty list when given a value that is not HTTPS (%s)', (value) => {
-			process.env.N8N_MCP_GATEWAY_CREDITS_ALLOWED_ORIGINS = value;
+			process.env.N8N_MCP_GATEWAY_CREDITS_ALLOWED_REDIRECT_URIS = value;
 
-			expect(Container.get(McpConfig).gatewayCreditsAllowedOrigins).toEqual([]);
+			expect(Container.get(McpConfig).gatewayCreditsAllowedRedirectUris).toEqual([]);
 		});
 	});
 });

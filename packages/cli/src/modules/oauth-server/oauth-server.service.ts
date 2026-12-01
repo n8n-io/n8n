@@ -419,11 +419,14 @@ export class OAuthServerService implements OAuthServerProvider {
 		});
 	}
 
-	/** The resource's scopes, narrowed to what it allows for the redirect URI that receives the code. */
-	private scopesOfferedFor(resource: ProtectedResource | undefined, redirectUri: string): string[] {
+	/** The resource's scopes, narrowed to what it allows for the client's registered redirect URIs. */
+	private async scopesOfferedFor(
+		resource: ProtectedResource | undefined,
+		redirectUris: readonly string[],
+	): Promise<string[]> {
 		const scopes = resource?.scopes ?? [];
-		return resource?.narrowScopesForRedirectUri
-			? resource.narrowScopesForRedirectUri(scopes, redirectUri)
+		return resource?.narrowScopesForClient
+			? await resource.narrowScopesForClient(scopes, redirectUris)
 			: scopes;
 	}
 
@@ -478,7 +481,7 @@ export class OAuthServerService implements OAuthServerProvider {
 
 			// Unknown requested scopes (e.g. `openid`) are dropped rather than
 			// rejected — the user picks the effective scopes on the consent screen.
-			const offeredScopes = this.scopesOfferedFor(targetResource, params.redirectUri);
+			const offeredScopes = await this.scopesOfferedFor(targetResource, client.redirect_uris);
 			const requestedScopes = params.scopes?.filter((scope) => offeredScopes.includes(scope));
 
 			// A client that asks only for a scope it must request by name, and that this

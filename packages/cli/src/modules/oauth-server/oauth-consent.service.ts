@@ -1,4 +1,4 @@
-import type { ConsentRefusalDetails, ConsentUiHints } from '@n8n/api-types';
+import type { ConsentRefusalDetails, ConsentScopeDetails, ConsentUiHints } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { User, OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -38,6 +38,7 @@ type ConsentDetailsResult =
 			previousScopes?: string[];
 			/** Tool names each scope unlocks, shown per scope group in the picker. */
 			scopeTools?: Record<string, string[]>;
+			scopeDetails?: Record<string, ConsentScopeDetails>;
 			/** Presentational hints for the consent screen, sourced from the target resource. */
 			uiHints?: ConsentUiHints;
 			/** Whether the requesting client is a trusted first-party client. */
@@ -108,7 +109,7 @@ export class OAuthConsentService {
 				if (!(await resource.authorize(user))) return await this.forbidden(resource, user);
 
 				const scopes = this.grantableScopes(
-					await this.supportedScopesFor(resource, user, sessionPayload.redirectUri),
+					await this.supportedScopesFor(resource, user, sessionPayload.clientId),
 					sessionPayload.requestedScopes,
 					resource.requestOnlyScopes,
 				);
@@ -123,6 +124,7 @@ export class OAuthConsentService {
 					scopes,
 					previousScopes: await this.previousScopes(user.id, client.id, scopes),
 					scopeTools: await resource.getScopeTools?.(),
+					scopeDetails: await this.scopeDetailsFor(resource, user, scopes),
 					uiHints: resource.uiHints,
 					isFirstParty: client.isFirstParty,
 				};
@@ -135,7 +137,7 @@ export class OAuthConsentService {
 			}
 
 			const scopes = this.grantableScopes(
-				await this.supportedScopesFor(defaultResource, user, sessionPayload.redirectUri),
+				await this.supportedScopesFor(defaultResource, user, sessionPayload.clientId),
 				sessionPayload.requestedScopes,
 				defaultResource?.requestOnlyScopes,
 			);
@@ -149,6 +151,7 @@ export class OAuthConsentService {
 				scopes,
 				previousScopes: await this.previousScopes(user.id, client.id, scopes),
 				scopeTools: await defaultResource?.getScopeTools?.(),
+				scopeDetails: await this.scopeDetailsFor(defaultResource, user, scopes),
 				uiHints: defaultResource?.uiHints,
 				isFirstParty: client.isFirstParty,
 			};
@@ -179,21 +182,33 @@ export class OAuthConsentService {
 
 	/**
 	 * Scopes the resource supports, narrowed to what this user may grant and to
-	 * what the resource allows for the redirect URI that receives the code. A
+	 * what the resource allows for the client's registered redirect URIs. A
 	 * resource without these rules falls back to its full advertised set.
 	 */
 	private async supportedScopesFor(
 		resource: ProtectedResource | undefined,
 		user: User,
-		redirectUri: string,
+		clientId: string,
 	): Promise<string[]> {
 		if (!resource) return [];
 		const scopes = resource.getGrantableScopes
 			? await resource.getGrantableScopes(user)
 			: resource.scopes;
-		return resource.narrowScopesForRedirectUri
-			? resource.narrowScopesForRedirectUri(scopes, redirectUri)
-			: scopes;
+		if (!resource.narrowScopesForClient) return scopes;
+		const client = await this.oauthClientRepository.findById(clientId, {});
+		return await resource.narrowScopesForClient(scopes, client?.redirectUris ?? []);
+	}
+
+	/** The scope details of the resource, limited to the scopes offered on this screen. */
+	private async scopeDetailsFor(
+		resource: ProtectedResource | undefined,
+		user: User,
+		scopes: string[],
+	): Promise<Record<string, ConsentScopeDetails> | undefined> {
+		const details = await resource?.getScopeDetails?.(user);
+		if (!details) return undefined;
+		const offered = Object.entries(details).filter(([scope]) => scopes.includes(scope));
+		return offered.length > 0 ? Object.fromEntries(offered) : undefined;
 	}
 
 	/**
@@ -373,11 +388,7 @@ export class OAuthConsentService {
 
 		// Narrowed per user, not just for display: this is the check that stops a
 		// hand-crafted approve request granting a scope the caller's role cannot use.
-		const supportedScopes = await this.supportedScopesFor(
-			resource,
-			user,
-			sessionPayload.redirectUri,
-		);
+		const supportedScopes = await this.supportedScopesFor(resource, user, sessionPayload.clientId);
 		if (supportedScopes.length === 0) {
 			return [];
 		}
@@ -418,7 +429,7 @@ export class OAuthConsentService {
 		if (resource.skipConsent && this.isOwnClient(resource, sessionPayload)) {
 			if (!(await resource.authorize(user))) return null;
 			const scopes = this.grantableScopes(
-				await this.supportedScopesFor(resource, user, sessionPayload.redirectUri),
+				await this.supportedScopesFor(resource, user, sessionPayload.clientId),
 				sessionPayload.requestedScopes,
 				resource.requestOnlyScopes,
 			);
@@ -436,7 +447,7 @@ export class OAuthConsentService {
 		}
 
 		const grantable = this.grantableScopes(
-			await this.supportedScopesFor(resource, user, sessionPayload.redirectUri),
+			await this.supportedScopesFor(resource, user, sessionPayload.clientId),
 			sessionPayload.requestedScopes,
 			resource.requestOnlyScopes,
 		);

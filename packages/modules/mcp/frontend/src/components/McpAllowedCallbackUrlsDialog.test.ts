@@ -56,7 +56,7 @@ describe('McpAllowedCallbackUrlsDialog', () => {
 		await userEvent.click(body().getByTestId('mcp-callback-urls-mode-trusted'));
 		await userEvent.type(body().getByTestId('mcp-callback-url-input'), 'not-a-url');
 
-		expect(body().getByTestId('mcp-callback-urls-error')).toBeVisible();
+		expect(body().getByTestId('mcp-callback-url-error')).toBeVisible();
 		expect(saveButton()).toBeDisabled();
 	});
 
@@ -69,7 +69,7 @@ describe('McpAllowedCallbackUrlsDialog', () => {
 			'http://client.example.com/callback',
 		);
 
-		expect(body().getByTestId('mcp-callback-urls-error')).toBeVisible();
+		expect(body().getByTestId('mcp-callback-url-error')).toBeVisible();
 		expect(saveButton()).toBeDisabled();
 	});
 
@@ -79,7 +79,7 @@ describe('McpAllowedCallbackUrlsDialog', () => {
 		await userEvent.click(body().getByTestId('mcp-callback-urls-mode-trusted'));
 		await userEvent.type(body().getByTestId('mcp-callback-url-input'), 'http://localhost/callback');
 
-		expect(body().queryByTestId('mcp-callback-urls-error')).not.toBeInTheDocument();
+		expect(body().queryByTestId('mcp-callback-url-error')).not.toBeInTheDocument();
 		expect(saveButton()).toBeEnabled();
 	});
 

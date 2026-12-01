@@ -70,7 +70,10 @@ describe('McpProtectedResource', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mcpConfig.baseUrl = '';
-		mcpConfig.gatewayCreditsAllowedOrigins = [];
+		mcpConfig.gatewayCreditsAllowedRedirectUris = [];
+		mcpSettingsService.canUseGatewayCredits.mockResolvedValue(true);
+		mcpSettingsService.getGatewayCreditsDailyLimitUsd.mockResolvedValue(5);
+		mcpSettingsService.getGatewayCreditsAllowedRedirectUris.mockResolvedValue([]);
 		moduleRegistry.isActive.mockReturnValue(true);
 		mockModuleSettings({});
 		licenseState.isFoldersLicensed.mockReturnValue(true);
@@ -97,25 +100,63 @@ describe('McpProtectedResource', () => {
 			expect((await resource.getScopeTools())['aiGateway:token']).toEqual([]);
 		});
 
-		it('is kept for a redirect URI on the user computer or an allowlisted origin', () => {
-			mcpConfig.gatewayCreditsAllowedOrigins = ['https://nod.example.com'];
+		it('is kept for a client whose redirect URIs are on the user computer or allowlisted', async () => {
+			mcpConfig.gatewayCreditsAllowedRedirectUris = ['https://nod.example.com/cb'];
 
-			for (const uri of ['http://127.0.0.1:4000/cb', 'https://nod.example.com/cb']) {
-				expect(
-					resource.narrowScopesForRedirectUri(['workflow:read', 'aiGateway:token'], uri),
-				).toEqual(['workflow:read', 'aiGateway:token']);
-			}
+			await expect(
+				resource.narrowScopesForClient(
+					['workflow:read', 'aiGateway:token'],
+					['http://127.0.0.1:4000/cb', 'https://nod.example.com/cb'],
+				),
+			).resolves.toEqual(['workflow:read', 'aiGateway:token']);
 		});
 
-		it('is removed for any other redirect URI, leaving the other scopes', () => {
-			mcpConfig.gatewayCreditsAllowedOrigins = [];
+		it('is kept for a client whose redirect URI an admin allowlisted in the settings', async () => {
+			mcpSettingsService.getGatewayCreditsAllowedRedirectUris.mockResolvedValue([
+				'https://nod.acme.example/api/apps/callback',
+			]);
 
-			expect(
-				resource.narrowScopesForRedirectUri(
+			await expect(
+				resource.narrowScopesForClient(
 					['workflow:read', 'aiGateway:token'],
-					'https://client.example.org/cb',
+					['https://nod.acme.example/api/apps/callback'],
 				),
-			).toEqual(['workflow:read']);
+			).resolves.toEqual(['workflow:read', 'aiGateway:token']);
+		});
+
+		it.each([
+			['another URI', ['https://client.example.org/cb']],
+			['another path on an allowlisted origin', ['https://nod.example.com/other']],
+			[
+				'one URI that is not allowed among allowed ones',
+				['http://127.0.0.1:4000/cb', 'https://client.example.org/cb'],
+			],
+			['no URI', []],
+		])('is removed for a client with %s, leaving the other scopes', async (_, uris) => {
+			mcpConfig.gatewayCreditsAllowedRedirectUris = ['https://nod.example.com/cb'];
+
+			await expect(
+				resource.narrowScopesForClient(['workflow:read', 'aiGateway:token'], uris),
+			).resolves.toEqual(['workflow:read']);
+		});
+
+		it('is not grantable by a user that the Gateway credits setting does not allow', async () => {
+			const user = mock<User>();
+			expect(await resource.getGrantableScopes(user)).toContain('aiGateway:token');
+
+			mcpSettingsService.canUseGatewayCredits.mockResolvedValue(false);
+
+			const scopes = await resource.getGrantableScopes(user);
+			expect(scopes).not.toContain('aiGateway:token');
+			expect(scopes).toContain('workflow:read');
+		});
+
+		it('shows the daily limit on the consent screen', async () => {
+			mcpSettingsService.getGatewayCreditsDailyLimitUsd.mockResolvedValue(12.5);
+
+			expect(await resource.getScopeDetails()).toEqual({
+				'aiGateway:token': { dailySpendLimitUsd: 12.5 },
+			});
 		});
 
 		it('is withheld while Gateway credits are disabled', async () => {

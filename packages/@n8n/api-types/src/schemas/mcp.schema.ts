@@ -40,6 +40,23 @@ export type McpScope = (typeof MCP_INSTANCE_SCOPES)[number];
  */
 export const MCP_REQUEST_ONLY_SCOPES = ['aiGateway:token'] as const satisfies readonly McpScope[];
 
+/**
+ * Who can let an app outside n8n use Gateway credits through an MCP OAuth connection.
+ * `admins` means users whose role has the `mcp:gatewayCredits` scope: the owner, admins
+ * and custom roles that include it.
+ */
+export const MCP_GATEWAY_CREDITS_ACCESS = ['off', 'admins', 'everyone'] as const;
+
+export type McpGatewayCreditsAccess = (typeof MCP_GATEWAY_CREDITS_ACCESS)[number];
+
+export const MCP_GATEWAY_CREDITS_DEFAULT_ACCESS: McpGatewayCreditsAccess = 'admins';
+
+/** Daily Gateway credits spend, in USD, of each user's apps outside n8n. */
+export const MCP_GATEWAY_CREDITS_DEFAULT_DAILY_LIMIT_USD = 5;
+
+/** The most redirect URIs an admin can allowlist for apps outside n8n on other servers. */
+export const MCP_GATEWAY_CREDITS_MAX_ALLOWED_REDIRECT_URIS = 20;
+
 export type McpClientType = 'cli' | 'ide' | 'editor' | 'assistant';
 
 /** Known client brands, used by the FE to pick the logo shown next to a client. */

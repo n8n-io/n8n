@@ -5,12 +5,13 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
 /**
  * Whether an authorization code sent to this redirect URI stays on the user's own computer
- * (an app such as the Nod desktop app) or reaches an origin the operator allowlisted. A client
- * registration can claim any name, so the redirect URI is the only part n8n can rely on.
+ * (an app such as the Nod desktop app, on any port) or reaches a URI the operator allowlisted.
+ * Allowlisted URIs must match exactly. A client registration can claim any name, so the
+ * redirect URI is the only part n8n can rely on.
  */
 export function isGatewayTokenRedirectUri(
 	redirectUri: string,
-	allowedOrigins: readonly string[],
+	allowedRedirectUris: readonly string[],
 ): boolean {
 	let url: URL;
 	try {
@@ -19,16 +20,20 @@ export function isGatewayTokenRedirectUri(
 		return false;
 	}
 	if (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname)) return true;
-	return url.protocol === 'https:' && allowedOrigins.includes(url.origin);
+	return url.protocol === 'https:' && allowedRedirectUris.includes(url.href);
 }
 
-/** Every registered redirect URI must qualify, so no code for this client can go elsewhere. */
+/**
+ * Every registered redirect URI must qualify, so no code for this client can go elsewhere.
+ * The consent screen and the token endpoint both use this check, so a user is never asked
+ * to grant a scope that the endpoint then refuses.
+ */
 export function canClientHoldGatewayToken(
 	redirectUris: readonly string[],
-	allowedOrigins: readonly string[],
+	allowedRedirectUris: readonly string[],
 ): boolean {
 	return (
 		redirectUris.length > 0 &&
-		redirectUris.every((uri) => isGatewayTokenRedirectUri(uri, allowedOrigins))
+		redirectUris.every((uri) => isGatewayTokenRedirectUri(uri, allowedRedirectUris))
 	);
 }

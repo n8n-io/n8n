@@ -28,6 +28,8 @@ export interface EventPayloadMcp extends AbstractEventPayload {
 	clientId?: string;
 	clientName?: string;
 	enabled?: boolean;
+	/** The daily Gateway credits limit of a token issued to an app outside n8n, in USD. */
+	dailySpendLimitUsd?: number;
 }
 
 export interface EventMessageMcpOptions extends AbstractEventMessageOptions {

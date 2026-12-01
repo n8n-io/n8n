@@ -7,7 +7,11 @@ import {
 	capabilityRegistry,
 	type McpPreferencesEntryPoint,
 } from '@n8n/frontend-module-sdk';
-import type { OAuthClientResponseDto } from '@n8n/api-types';
+import {
+	MCP_GATEWAY_CREDITS_ACCESS,
+	type McpGatewayCreditsAccess,
+	type OAuthClientResponseDto,
+} from '@n8n/api-types';
 import {
 	N8nButton,
 	N8nDialog,
@@ -15,7 +19,9 @@ import {
 	N8nDialogClose,
 	N8nDialogDescription,
 	N8nDialogFooter,
+	N8nInputNumber,
 	N8nNotice,
+	N8nSelect2,
 	N8nSettingsLayout,
 	N8nSettingsEnableRow,
 	N8nSettingsPageHeader,
@@ -24,14 +30,18 @@ import {
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 	N8nSwitch,
+	N8nText,
 } from '@n8n/design-system';
 
+import { useDebounce } from '@n8n/composables/useDebounce';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
+import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useToast } from '@n8n/composables/useToast';
 import MCPEmptyState from './components/MCPEmptyState.vue';
 import McpAllowedCallbackUrlsDialog from './components/McpAllowedCallbackUrlsDialog.vue';
 import McpConnectClientDialog from './components/McpConnectClientDialog.vue';
+import McpGatewayCreditsRedirectUrisDialog from './components/McpGatewayCreditsRedirectUrisDialog.vue';
 import McpConnectedClientRow from './components/McpConnectedClientRow.vue';
 import McpPreferencesBanner from './components/McpPreferencesBanner.vue';
 import McpStatusControl from './components/McpStatusControl.vue';
@@ -172,6 +182,110 @@ const onToggleAutoExpose = async (value: boolean) => {
 		toast.showError(error, i18n.baseText('settings.mcp.autoExpose.error.title'));
 	} finally {
 		autoExposeSaving.value = false;
+	}
+};
+
+// The settings response tells whether Gateway credits are on for this instance.
+const showGatewayCreditsSection = computed(
+	() => canManageMcpInstance.value && mcpStore.gatewayCreditsAvailable,
+);
+const gatewayCreditsSaving = ref(false);
+const gatewayCreditsDisabled = computed(() => mcpStore.mcpManagedByEnv);
+
+const GATEWAY_CREDITS_ACCESS_LABEL_KEYS = {
+	off: 'settings.mcp.gatewayCredits.access.option.off',
+	admins: 'settings.mcp.gatewayCredits.access.option.admins',
+	everyone: 'settings.mcp.gatewayCredits.access.option.everyone',
+} as const satisfies Record<McpGatewayCreditsAccess, string>;
+
+const gatewayCreditsAccessItems = computed(() =>
+	MCP_GATEWAY_CREDITS_ACCESS.map((value) => ({
+		value,
+		label: i18n.baseText(GATEWAY_CREDITS_ACCESS_LABEL_KEYS[value]),
+	})),
+);
+
+const isGatewayCreditsAccess = (value: unknown): value is McpGatewayCreditsAccess =>
+	MCP_GATEWAY_CREDITS_ACCESS.some((access) => access === value);
+
+const onGatewayCreditsAccessUpdate = async (value: string | number | undefined) => {
+	if (!isGatewayCreditsAccess(value) || value === mcpStore.gatewayCreditsAccess) return;
+	gatewayCreditsSaving.value = true;
+	try {
+		await mcpStore.setGatewayCreditsAccess(value);
+	} catch (error) {
+		toast.showError(error, i18n.baseText('settings.mcp.gatewayCredits.error.title'));
+	} finally {
+		gatewayCreditsSaving.value = false;
+	}
+};
+
+// The input shows this value while a save waits, so a step click does not jump back.
+const gatewayCreditsDailyLimitDraft = ref(mcpStore.gatewayCreditsDailyLimitUsd);
+watch(
+	() => mcpStore.gatewayCreditsDailyLimitUsd,
+	(limit) => {
+		gatewayCreditsDailyLimitDraft.value = limit;
+	},
+);
+
+const saveGatewayCreditsDailyLimit = async (limitUsd: number) => {
+	if (limitUsd === mcpStore.gatewayCreditsDailyLimitUsd) return;
+	try {
+		await mcpStore.setGatewayCreditsDailyLimitUsd(limitUsd);
+	} catch (error) {
+		gatewayCreditsDailyLimitDraft.value = mcpStore.gatewayCreditsDailyLimitUsd;
+		toast.showError(error, i18n.baseText('settings.mcp.gatewayCredits.error.title'));
+	}
+};
+
+// Each step click changes the value, so wait for the last change before the save.
+const { debounce } = useDebounce();
+const saveGatewayCreditsDailyLimitDebounced = debounce(saveGatewayCreditsDailyLimit, {
+	debounceTime: DEBOUNCE_TIME.API.RESOURCE_SEARCH,
+	trailing: true,
+});
+
+const onGatewayCreditsDailyLimitUpdate = (value: number) => {
+	// The field is empty when the value is not a number. Keep the saved limit then.
+	if (!Number.isFinite(value)) return;
+	// The server accepts whole cents only.
+	const limitUsd = Math.round(value * 100) / 100;
+	gatewayCreditsDailyLimitDraft.value = limitUsd;
+	void saveGatewayCreditsDailyLimitDebounced(limitUsd);
+};
+
+const showGatewayCreditsRedirectUrisDialog = ref(false);
+const savingGatewayCreditsRedirectUris = ref(false);
+
+const gatewayCreditsRedirectUrisValue = computed(() => {
+	const count = mcpStore.gatewayCreditsAllowedRedirectUris.length;
+	return count === 0
+		? i18n.baseText('settings.mcp.gatewayCredits.redirectUris.value.none')
+		: i18n.baseText('settings.mcp.gatewayCredits.redirectUris.value.count', {
+				adjustToNumber: count,
+				interpolate: { count: String(count) },
+			});
+});
+
+const openGatewayCreditsRedirectUrisDialog = () => {
+	if (gatewayCreditsDisabled.value) return;
+	showGatewayCreditsRedirectUrisDialog.value = true;
+};
+
+const onSaveGatewayCreditsRedirectUris = async (uris: string[]) => {
+	savingGatewayCreditsRedirectUris.value = true;
+	try {
+		await mcpStore.setGatewayCreditsAllowedRedirectUris(uris);
+		showGatewayCreditsRedirectUrisDialog.value = false;
+		toast.showMessage({
+			type: 'success',
+			title: i18n.baseText('settings.mcp.gatewayCredits.redirectUris.success'),
+		});
+	} catch (error) {
+		toast.showError(error, i18n.baseText('settings.mcp.gatewayCredits.error.title'));
+	} finally {
+		savingGatewayCreditsRedirectUris.value = false;
 	}
 };
 
@@ -373,6 +487,8 @@ onMounted(async () => {
 // The preview is per-user data; don't let it outlive the page (a soft-redirect
 // logout keeps the store), so the next visit starts from the loading state.
 onBeforeUnmount(() => {
+	// Send a limit change that still waits, so it is not lost when the user leaves.
+	void saveGatewayCreditsDailyLimitDebounced.flush();
 	mcpStore.clearOAuthClientsPreview();
 });
 </script>
@@ -553,6 +669,74 @@ onBeforeUnmount(() => {
 				</N8nSettingsRowGroup>
 			</N8nSettingsSection>
 
+			<N8nSettingsSection
+				v-if="showGatewayCreditsSection"
+				:title="i18n.baseText('settings.mcp.gatewayCredits.title')"
+				:description="i18n.baseText('settings.mcp.gatewayCredits.description')"
+				data-test-id="mcp-gateway-credits-section"
+			>
+				<N8nSettingsRowGroup>
+					<N8nSettingsRow
+						:title="i18n.baseText('settings.mcp.gatewayCredits.access.title')"
+						:description="i18n.baseText('settings.mcp.gatewayCredits.access.description')"
+					>
+						<template #action>
+							<N8nSelect2
+								:model-value="mcpStore.gatewayCreditsAccess"
+								:items="gatewayCreditsAccessItems"
+								size="medium"
+								:disabled="gatewayCreditsDisabled || gatewayCreditsSaving"
+								:aria-label="i18n.baseText('settings.mcp.gatewayCredits.access.title')"
+								data-test-id="mcp-gateway-credits-access-select"
+								data-attr="mcp-gateway-credits-access-select"
+								@update:model-value="onGatewayCreditsAccessUpdate"
+							/>
+						</template>
+					</N8nSettingsRow>
+					<N8nSettingsRow
+						:title="i18n.baseText('settings.mcp.gatewayCredits.dailyLimit.title')"
+						:description="i18n.baseText('settings.mcp.gatewayCredits.dailyLimit.description')"
+					>
+						<template #action>
+							<N8nInputNumber
+								:model-value="gatewayCreditsDailyLimitDraft"
+								:min="1"
+								:step="1"
+								size="medium"
+								:disabled="gatewayCreditsDisabled"
+								data-test-id="mcp-gateway-credits-daily-limit-input"
+								data-attr="mcp-gateway-credits-daily-limit-input"
+								@update:model-value="onGatewayCreditsDailyLimitUpdate"
+							/>
+						</template>
+					</N8nSettingsRow>
+					<N8nSettingsRow
+						:title="i18n.baseText('settings.mcp.gatewayCredits.redirectUris.title')"
+						:description="i18n.baseText('settings.mcp.gatewayCredits.redirectUris.description')"
+						:max-description-lines="3"
+						:clickable="!gatewayCreditsDisabled"
+						data-test-id="mcp-gateway-credits-redirect-uris-row"
+						data-attr="mcp-gateway-credits-redirect-uris-row"
+						@click="openGatewayCreditsRedirectUrisDialog"
+					>
+						<template #action>
+							<N8nSettingsRowConfigure
+								v-if="!gatewayCreditsDisabled"
+								:value="gatewayCreditsRedirectUrisValue"
+							/>
+							<N8nText
+								v-else
+								size="small"
+								color="text-base"
+								data-test-id="mcp-gateway-credits-redirect-uris-value"
+							>
+								{{ gatewayCreditsRedirectUrisValue }}
+							</N8nText>
+						</template>
+					</N8nSettingsRow>
+				</N8nSettingsRowGroup>
+			</N8nSettingsSection>
+
 			<N8nSettingsSection :title="i18n.baseText('settings.mcp.connectedClients.title')">
 				<N8nSettingsRowGroup v-if="previewClients.length > 0" data-test-id="mcp-clients-preview">
 					<McpConnectedClientRow
@@ -636,6 +820,13 @@ onBeforeUnmount(() => {
 			:uris="mcpStore.allowedRedirectUris"
 			:saving="savingCallbackUrls"
 			@save="onSaveCallbackUrls"
+		/>
+
+		<McpGatewayCreditsRedirectUrisDialog
+			v-model:open="showGatewayCreditsRedirectUrisDialog"
+			:uris="mcpStore.gatewayCreditsAllowedRedirectUris"
+			:saving="savingGatewayCreditsRedirectUris"
+			@save="onSaveGatewayCreditsRedirectUris"
 		/>
 	</N8nSettingsLayout>
 </template>

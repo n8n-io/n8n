@@ -9,6 +9,7 @@ import type {
 import type { QuickConnectOption } from './quick-connect';
 import type { InboxSettings } from './inbox';
 import type { InsightsDateRange } from './schemas/insights.schema';
+import type { McpGatewayCreditsAccess } from './schemas/mcp.schema';
 import type { WorkflowReviewsPolicy } from './workflow-reviews-policy';
 
 export interface IVersionNotificationSettings {
@@ -363,6 +364,14 @@ export type FrontendModuleSettings = {
 		/** Whether newly created workflows are auto-exposed to MCP. */
 		autoExposeNewWorkflows: boolean;
 		preferencesEnabled: boolean;
+		/** Whether Gateway credits are enabled on this instance. */
+		gatewayCreditsAvailable?: boolean;
+		/** Who can let an app outside n8n use Gateway credits through MCP. */
+		gatewayCreditsAccess?: McpGatewayCreditsAccess;
+		/** Daily Gateway credits spend, in USD, of each user's apps outside n8n. */
+		gatewayCreditsDailyLimitUsd?: number;
+		/** Exact HTTPS redirect URIs of apps outside n8n that run on other servers. */
+		gatewayCreditsAllowedRedirectUris?: string[];
 	};
 
 	skills?: {

@@ -1,5 +1,5 @@
 import { Logger } from '@n8n/backend-common';
-import { TelemetryProxy } from '@n8n/backend-services';
+import { EventService, TelemetryProxy } from '@n8n/backend-services';
 import { ApiKeyRepository, type AuthenticatedRequest, type OperationContext } from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
@@ -107,8 +107,15 @@ describe('McpController', () => {
 		recordDiscoveryConnection: vi.fn().mockResolvedValue(undefined),
 		// EOF Experiment cleanup
 	} as unknown as McpService;
-	const mcpSettingsService = { getEnabled: vi.fn() } as unknown as McpSettingsService;
+	const mcpSettingsService = {
+		getEnabled: vi.fn(),
+		canUseGatewayCredits: vi.fn(),
+		getGatewayCreditsDailyLimitUsd: vi.fn(),
+	} as unknown as McpSettingsService;
+	const eventService = mock<EventService>();
 	const mcpProtectedResource = {
+		gatewayCreditsRedirectAllowlist: async () =>
+			Container.get(McpConfig).gatewayCreditsAllowedRedirectUris,
 		getProtectedResourceMetadataUrl: vi
 			.fn()
 			.mockReturnValue(
@@ -135,6 +142,7 @@ describe('McpController', () => {
 		Container.set(McpProtectedResource, mcpProtectedResource);
 		Container.set(AiGatewayService, aiGatewayService);
 		Container.set(OAuthClientRepository, oauthClientRepository);
+		Container.set(EventService, eventService);
 		// Real repositories can't be auto-constructed by DI without a DataSource.
 		Container.set(ApiKeyRepository, mock<ApiKeyRepository>());
 
@@ -574,7 +582,7 @@ describe('McpController', () => {
 
 		const oauthCaller = { authType: 'oauth', clientId: 'client-1' } as const;
 		const clientWith = (redirectUris: string[]) =>
-			mock<OAuthClient>({ id: 'client-1', redirectUris });
+			mock<OAuthClient>({ id: 'client-1', name: 'Nod', redirectUris });
 
 		beforeEach(() => {
 			aiGatewayService.isEnabled.mockReturnValue(true);
@@ -583,7 +591,9 @@ describe('McpController', () => {
 			oauthClientRepository.findById.mockResolvedValue(
 				clientWith(['http://127.0.0.1:51234/api/apps/callback']),
 			);
-			Container.get(McpConfig).gatewayCreditsAllowedOrigins = [];
+			Container.get(McpConfig).gatewayCreditsAllowedRedirectUris = [];
+			vi.mocked(mcpSettingsService.canUseGatewayCredits).mockResolvedValue(true);
+			vi.mocked(mcpSettingsService.getGatewayCreditsDailyLimitUsd).mockResolvedValue(7.5);
 		});
 
 		test('requires authentication on the route', () => {
@@ -607,14 +617,43 @@ describe('McpController', () => {
 				res,
 			);
 
-			expect(aiGatewayService.issueExternalClientToken).toHaveBeenCalledWith('user-1');
-			expect(res.json).toHaveBeenCalledWith({ available: true, ...access });
+			expect(aiGatewayService.issueExternalClientToken).toHaveBeenCalledWith('user-1', {
+				dailySpendLimitUsd: 7.5,
+			});
+			expect(res.json).toHaveBeenCalledWith({
+				available: true,
+				dailySpendLimitUsd: 7.5,
+				...access,
+			});
 			expect(res.header).toHaveBeenCalledWith('Cache-Control', 'no-store');
 			expect(res.header).not.toHaveBeenCalledWith('Access-Control-Allow-Origin', '*');
 			expect(logger.info).toHaveBeenCalledWith(
 				'Issued a Gateway credits token to an external client',
 				{ userId: 'user-1', authType: 'oauth', clientId: 'client-1' },
 			);
+			expect(eventService.emit).toHaveBeenCalledWith('mcp-gateway-token-issued', {
+				userId: 'user-1',
+				clientId: 'client-1',
+				clientName: 'Nod',
+				dailySpendLimitUsd: 7.5,
+			});
+		});
+
+		test('refuses a user that the Gateway credits setting does not allow', async () => {
+			vi.mocked(mcpSettingsService.canUseGatewayCredits).mockResolvedValue(false);
+			const res = createTokenRes();
+
+			await controller.issueGatewayToken(
+				createReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
+				res,
+			);
+
+			expect(res.status).toHaveBeenCalledWith(403);
+			expect(res.json).toHaveBeenCalledWith({
+				message: expect.stringContaining('Ask an owner or admin'),
+			});
+			expect(aiGatewayService.issueExternalClientToken).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 
 		test('refuses an OAuth client without aiGateway:token', async () => {
@@ -660,8 +699,10 @@ describe('McpController', () => {
 			expect(aiGatewayService.issueExternalClientToken).not.toHaveBeenCalled();
 		});
 
-		test('issues a token to a client on an allowlisted origin', async () => {
-			Container.get(McpConfig).gatewayCreditsAllowedOrigins = ['https://nod.example.com'];
+		test('issues a token to a client with an allowlisted redirect URI', async () => {
+			Container.get(McpConfig).gatewayCreditsAllowedRedirectUris = [
+				'https://nod.example.com/api/apps/callback',
+			];
 			oauthClientRepository.findById.mockResolvedValue(
 				clientWith(['https://nod.example.com/api/apps/callback']),
 			);
@@ -672,7 +713,25 @@ describe('McpController', () => {
 				res,
 			);
 
-			expect(res.json).toHaveBeenCalledWith({ available: true, ...access });
+			expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ available: true }));
+		});
+
+		test('refuses a client with another path on an allowlisted origin', async () => {
+			Container.get(McpConfig).gatewayCreditsAllowedRedirectUris = [
+				'https://nod.example.com/api/apps/callback',
+			];
+			oauthClientRepository.findById.mockResolvedValue(
+				clientWith(['https://nod.example.com/other/callback']),
+			);
+			const res = createTokenRes();
+
+			await controller.issueGatewayToken(
+				createReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
+				res,
+			);
+
+			expect(res.status).toHaveBeenCalledWith(403);
+			expect(aiGatewayService.issueExternalClientToken).not.toHaveBeenCalled();
 		});
 
 		test('refuses a token whose OAuth client is not registered on this instance', async () => {

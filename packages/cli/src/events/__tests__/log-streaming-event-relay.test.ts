@@ -4377,6 +4377,22 @@ describe('LogStreamingEventRelay', () => {
 			});
 		});
 
+		it('should log on `mcp-gateway-token-issued` event', () => {
+			const event: RelayEventMap['mcp-gateway-token-issued'] = {
+				userId: 'user-mcp-1',
+				clientId: 'client-abc',
+				clientName: 'Nod',
+				dailySpendLimitUsd: 5,
+			};
+
+			eventService.emit('mcp-gateway-token-issued', event);
+
+			expect(eventBus.sendMcpEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.mcp.gateway.token.issued',
+				payload: event,
+			});
+		});
+
 		it('should log on `mcp-tool-called` event with redacted user and target workflow', () => {
 			const event: RelayEventMap['mcp-tool-called'] = {
 				user: {

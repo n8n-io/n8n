@@ -1,6 +1,7 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, waitAllPromises } from '@/__tests__/utils';
 import { useConsentStore } from '@/app/stores/consent.store';
+import type { ConsentDetailsPicker } from '@n8n/rest-api-client/api/consent';
 import type { IUser } from '@n8n/rest-api-client/api/users';
 import { useUsersStore } from '@n8n/stores/users.store';
 import OAuthConsentView from '@/app/views/OAuthConsentView.vue';
@@ -742,6 +743,68 @@ describe('OAuthConsentView', () => {
 			const executionsPopover = getByTestId('scope-group-tools-popover-executions');
 			expect(executionsPopover).toHaveTextContent('1 of 1 tools enabled');
 			expect(within(executionsPopover).getAllByText('enabled')).toHaveLength(1);
+		});
+
+		describe('Gateway credits warning', () => {
+			const gatewayDetails = {
+				...scopedDetails,
+				scopes: ['workflow:read', 'aiGateway:token'],
+				scopeDetails: { 'aiGateway:token': { dailySpendLimitUsd: 5 } },
+			};
+
+			const useDetails = (details: ConsentDetailsPicker) => {
+				consentStore.consentDetails = details;
+				consentStore.fetchConsentDetails.mockImplementation(async () => {
+					consentStore.consentDetails = details;
+					return details;
+				});
+			};
+
+			it('should warn with the daily limit when the Gateway credits scope is selected', async () => {
+				useDetails(gatewayDetails);
+
+				const { getByTestId } = renderComponent();
+				await waitAllPromises();
+
+				expect(getByTestId('consent-gateway-credits-warning')).toHaveTextContent(
+					"Test MCP Client can use this instance's Gateway credits, up to $5 each day for your account. n8n cannot check who made this app. Allow only apps that you trust.",
+				);
+			});
+
+			it('should warn without a limit when the details do not include one', async () => {
+				useDetails({ ...gatewayDetails, scopeDetails: undefined });
+
+				const { getByTestId } = renderComponent();
+				await waitAllPromises();
+
+				const warning = getByTestId('consent-gateway-credits-warning');
+				expect(warning).toHaveTextContent(
+					"Test MCP Client can use this instance's Gateway credits for your account.",
+				);
+				expect(warning).not.toHaveTextContent('each day');
+			});
+
+			it('should not warn when the Gateway credits scope is not requested', async () => {
+				const { queryByTestId } = renderComponent();
+				await waitAllPromises();
+
+				expect(queryByTestId('consent-gateway-credits-warning')).toBeNull();
+			});
+
+			it('should hide the warning when the Gateway credits scope is unticked', async () => {
+				useDetails(gatewayDetails);
+
+				const { getByTestId, queryByTestId } = renderComponent();
+				await waitAllPromises();
+				expect(getByTestId('consent-gateway-credits-warning')).toBeVisible();
+
+				// Custom mode starts with an empty selection
+				await userEvent.click(getByTestId('scopes-mode-custom'));
+				expect(queryByTestId('consent-gateway-credits-warning')).toBeNull();
+
+				await userEvent.click(getByTestId('scope-group-gatewayCredits'));
+				expect(getByTestId('consent-gateway-credits-warning')).toBeVisible();
+			});
 		});
 
 		it('should disable Allow when no scopes are selected', async () => {
