@@ -20,6 +20,7 @@ interface OsaField {
 	header?: string;
 	binaryInput?: boolean;
 	sensitive?: boolean;
+	description?: string;
 }
 
 export interface OsaOperation {
@@ -58,7 +59,11 @@ export const additionalActions: Record<string, readonly OsaOperation[]> = {
 			'POST',
 			requestPath`/cache`,
 			url,
-			field('cache_duration', 'Cache Duration (Minutes)', true, 'number'),
+			{
+				...field('cache_duration', 'Cache Duration (Minutes)', true, 'number'),
+				description:
+					'Number of minutes to keep the response. The API accepts minutes, so the value is sent unchanged.',
+			},
 			field('http_method', 'Target HTTP Method (get or post)'),
 			field('headers', 'Target Headers', false, 'json'),
 			field('force', 'Force Refresh', false, 'boolean'),
@@ -203,13 +208,14 @@ export const additionalResources: INodePropertyOptions[] = [
 ];
 
 function uiField(f: OsaField): INodeProperties {
-	const { label, name, required, sensitive, binaryInput } = f;
+	const { label, name, required, sensitive, binaryInput, description } = f;
 	const type = f.type ?? 'string';
 	return {
 		name,
 		displayName: label,
 		type,
 		required,
+		description,
 		default: binaryInput ? 'data' : type === 'boolean' ? false : type === 'number' ? 1 : '',
 		...(sensitive ? { typeOptions: { password: true } } : {}),
 	};

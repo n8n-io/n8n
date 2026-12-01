@@ -115,6 +115,13 @@ describe('One Simple API additional actions', () => {
 		},
 	);
 
+	it('sends cache duration in minutes, without converting it to seconds', async () => {
+		const url = 'https://example.com/';
+		const ctx = context('cache', 'cacheResponse', [{ url, cache_duration: 15 }]);
+		await node.execute.call(ctx);
+		expect(ctx.helpers.httpRequest.mock.calls[0][0].body).toEqual({ url, cache_duration: 15 });
+	});
+
 	it('keeps item parameters and item links separate', async () => {
 		const ctx = context('imageTransformation', 'transformImage', [
 			{ image: 'first', options: { optimize: false, quality: 55 } },
