@@ -1,3 +1,4 @@
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type {
 	IExecuteFunctions,
 	INodeExecutionData,
@@ -86,7 +87,10 @@ export async function router(this: IExecuteFunctions): Promise<INodeExecutionDat
 				if (error instanceof NodeApiError || error instanceof NodeOperationError) {
 					operationResult = this.getInputData().map((json) => ({ json, error }));
 				} else {
-					operationResult = this.getInputData().map((json) => ({ json }));
+					operationResult = this.getInputData().map((json) => ({
+						json,
+						error: new NodeOperationError(this.getNode(), ensureError(error)),
+					}));
 				}
 			} else {
 				throw error;
@@ -105,11 +109,15 @@ export async function router(this: IExecuteFunctions): Promise<INodeExecutionDat
 				operationResult = operationResult.concat(executionData);
 			} catch (error) {
 				if (this.continueOnFail()) {
-					const inputData = this.getInputData(i)[0].json;
 					if (error instanceof NodeApiError || error instanceof NodeOperationError) {
+						const inputData = this.getInputData(i)[0].json;
 						operationResult.push({ json: inputData, error });
 					} else {
-						operationResult.push({ json: inputData });
+						operationResult.push({
+							json: items[i].json,
+							pairedItem: { item: i },
+							error: new NodeOperationError(this.getNode(), ensureError(error)),
+						});
 					}
 				} else {
 					throw error;
