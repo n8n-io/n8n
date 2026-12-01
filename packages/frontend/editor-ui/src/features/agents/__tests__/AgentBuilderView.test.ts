@@ -3602,6 +3602,36 @@ describe('AgentBuilderView — preview routing', () => {
 		expect(preview.props('effectiveSessionId')).toBe(newSessionId);
 	});
 
+	it('removes a new session from the URL when its empty history loads before the URL update', async () => {
+		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		const wrapper = await renderView();
+		const preview = wrapper.findComponent({ name: 'AgentTestDock' });
+		routerReplace.mockClear();
+		const routeUpdate = Promise.withResolvers<void>();
+		routerReplace.mockImplementationOnce(async ({ query }: { query: Record<string, string> }) => {
+			await routeUpdate.promise;
+			Object.assign(routeQuery, query);
+		});
+
+		preview.vm.$emit('new-session');
+		await nextTick();
+		const newSessionId = preview.props('effectiveSessionId') as string;
+		(
+			wrapper.vm as unknown as {
+				onContinueLoaded: (event: { sessionId: string; count: number }) => void;
+			}
+		).onContinueLoaded({ sessionId: newSessionId, count: 0 });
+		await flushPromises();
+		expect(routerReplace).toHaveBeenCalledTimes(1);
+
+		routeUpdate.resolve();
+		await flushPromises();
+
+		expect(routerReplace).toHaveBeenCalledTimes(2);
+		expect(routerReplace.mock.lastCall?.[0]?.query).not.toHaveProperty('continueSessionId');
+		expect(preview.props('effectiveSessionId')).toBe(newSessionId);
+	});
+
 	it('ignores session validation after Preview closes', async () => {
 		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
 		routeQuery.continueSessionId = 'stale-route-thread';

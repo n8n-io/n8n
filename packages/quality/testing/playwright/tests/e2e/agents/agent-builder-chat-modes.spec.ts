@@ -219,8 +219,40 @@ test.describe(
 			const request = 'Change your instructions to answer in German';
 			const reply = '[Open Build](#agent-build) or [Edit with Assistant](#agent-edit)';
 			const executionId = randomUUID();
-			const chatPath = `**/rest/projects/${project.id}/agents/v2/${agent.id}/chat`;
-			await n8n.page.route(`${chatPath}/*/messages*`, async (route) => {
+			const agentPath = `**/rest/projects/${project.id}/agents/v2/${agent.id}`;
+			// Test mode reads history only for a saved session. A new session has none.
+			const now = new Date().toISOString();
+			await n8n.page.route(`${agentPath}/threads*`, async (route) => {
+				await route.fulfill({
+					json: {
+						data: {
+							threads: [
+								{
+									id: randomUUID(),
+									agentId: agent.id,
+									agentName: name,
+									parentThreadId: null,
+									parentAgentId: null,
+									projectId: project.id,
+									taskId: null,
+									sessionNumber: 1,
+									title: null,
+									emoji: null,
+									totalPromptTokens: 0,
+									totalCompletionTokens: 0,
+									totalCost: 0,
+									totalDuration: 0,
+									createdAt: now,
+									updatedAt: now,
+									canContinueInPreview: true,
+								},
+							],
+							nextCursor: null,
+						},
+					},
+				});
+			});
+			await n8n.page.route(`${agentPath}/chat/*/messages*`, async (route) => {
 				await route.fulfill({
 					json: {
 						data: {

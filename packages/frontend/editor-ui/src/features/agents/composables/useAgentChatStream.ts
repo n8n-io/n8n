@@ -243,6 +243,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		acknowledgedSessionId = sessionId;
 		params.onSessionCreated?.(sessionId);
 	}
+	/** The server creates a client-minted session with its first message. Before that, any read gets a 404. */
+	function isUncreatedNewSession(): boolean {
+		const sessionId = params.continueSessionId?.value;
+		return params.newSession?.value === true && !!sessionId && sessionId !== acknowledgedSessionId;
+	}
 	/**
 	 * Set when the backend rejects the stream because the agent itself is
 	 * misconfigured (missing instructions / model / credential). Cleared when the
@@ -469,6 +474,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	async function loadHistory(): Promise<void> {
 		if (historyLoaded.value) return;
+		if (isUncreatedNewSession()) {
+			historyLoaded.value = true;
+			params.onHistoryLoaded?.(0);
+			return;
+		}
 		isLoadingHistory.value = true;
 		isRecovering.value = true;
 		const queue = refreshQueue();
@@ -684,6 +694,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	function refresh() {
 		retryCount = 0;
 		clearTimeout(retryTimer);
+		// Push updates still refresh: they prove that the session exists.
+		if (isUncreatedNewSession()) {
+			isRecovering.value = false;
+			return;
+		}
 		refreshHistoryFromPush();
 	}
 	watch(
