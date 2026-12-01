@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { I18nT } from 'vue-i18n';
+import isEmpty from 'lodash/isEmpty';
 import {
 	NodeHelpers,
 	type INodeProperties,
@@ -29,14 +30,27 @@ const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
 
 // The stored issues are empty for a disabled node, but its fields are still highlighted.
-const hasIssues = computed(
-	() =>
-		NodeHelpers.getNodeParametersIssues(
-			props.nodeType.properties,
-			{ ...props.node, disabled: false },
-			props.nodeType,
-		) !== null,
+const issues = computed(() =>
+	NodeHelpers.getNodeParametersIssues(
+		props.nodeType.properties,
+		{ ...props.node, disabled: false },
+		props.nodeType,
+	),
 );
+const hasIssues = computed(() => issues.value !== null);
+
+// An issue inside a collection is listed under the top-level parameter that the user sees.
+const needsAttentionLabels = computed(() => {
+	const labels = Object.keys(issues.value?.parameters ?? {}).map((path) => {
+		const name = path.split(/[.[]/)[0];
+		const candidates = props.nodeType.properties.filter((property) => property.name === name);
+		const shown = candidates.find((property) =>
+			NodeHelpers.displayParameter(props.node.parameters, property, props.node, props.nodeType),
+		);
+		return (shown ?? candidates[0])?.displayName ?? name;
+	});
+	return [...new Set(labels)];
+});
 
 // The entry stays on the node, so the line clears when the node uses the type again.
 const unusedCredentials = computed(() => {
@@ -75,16 +89,25 @@ function format(
 	return formatVersionChangeValue(value, path, properties, passwordNames);
 }
 
+// An empty value gives the user nothing to set again, so the banner leaves it out.
+const isBlank = (value: NodeParameterValueType) =>
+	value === '' ||
+	value === null ||
+	value === undefined ||
+	(typeof value === 'object' && isEmpty(value));
+
 const setAsideRows = computed(() => {
 	const passwordNames = collectPasswordNames(oldProperties.value);
 
-	return props.change.setAside.map(({ name, path, displayName, value }) => ({
-		name,
-		// Two nested values can share a label, so a nested row shows its full name.
-		label: path.length === 1 ? displayName : name,
-		// Without the old description, the password parameters are unknown.
-		value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
-	}));
+	return props.change.setAside
+		.filter(({ value }) => !isBlank(value))
+		.map(({ name, path, displayName, value }) => ({
+			name,
+			// Two nested values can share a label, so a nested row shows its full name.
+			label: path.length === 1 ? displayName : name,
+			// Without the old description, the password parameters are unknown.
+			value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
+		}));
 });
 
 const changedDefaultRows = computed(() => {
@@ -119,6 +142,27 @@ const changedDefaultRows = computed(() => {
 				<div>
 					{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
 				</div>
+
+				<details
+					v-if="needsAttentionLabels.length > 0"
+					:class="$style.bucket"
+					data-test-id="node-version-change-needs-attention"
+				>
+					<summary :class="$style.summary">
+						{{
+							i18n.baseText('nodeSettings.versionChange.needsAttention.summary', {
+								adjustToNumber: needsAttentionLabels.length,
+								interpolate: { count: needsAttentionLabels.length },
+							})
+						}}
+						<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
+					</summary>
+					<ul :class="$style.rows" role="list">
+						<li v-for="label in needsAttentionLabels" :key="label" :class="$style.row">
+							<span>{{ label }}</span>
+						</li>
+					</ul>
+				</details>
 
 				<details
 					v-if="setAsideRows.length > 0"
