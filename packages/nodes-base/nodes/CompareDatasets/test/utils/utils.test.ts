@@ -124,6 +124,33 @@ describe('findMatches with dot notation skip fields', () => {
 			'meta.stats.at': { inputA: 'x', inputB: null },
 			meta: { inputA: {}, inputB: { stats: { at: 2 } } },
 		});
+
+		const reversed = compare(
+			{ id: 1, meta: { stats: { at: 2 } } },
+			{ id: 1, 'meta.stats.at': 'x', meta: { stats: { at: 1 } } },
+			{ skipFields: 'meta.stats.at' },
+		);
+
+		expect(reversed.different).toEqual({
+			meta: { inputA: { stats: {} }, inputB: { stats: { at: 1 } } },
+		});
+		expect(reversed.skipped).toEqual({
+			'meta.stats.at': { inputA: null, inputB: 'x' },
+			meta: { inputA: { stats: { at: 2 } }, inputB: {} },
+		});
+	});
+
+	it('should only report values that the comparison removed', () => {
+		const result = compare(
+			{ id: 1, meta: { list: [1, 2], x: 1 } },
+			{ id: 1, meta: { list: [1, 3], x: 2 } },
+			{ skipFields: 'meta.list.length' },
+		);
+
+		expect(result.different).toEqual({
+			meta: { inputA: { list: [1, 2], x: 1 }, inputB: { list: [1, 3], x: 2 } },
+		});
+		expect(result.skipped).toEqual({ meta: { inputA: { list: {} }, inputB: { list: {} } } });
 	});
 
 	it('should skip the nested path when the field repeats after the top level key', () => {
@@ -185,6 +212,103 @@ describe('findMatches with dot notation skip fields', () => {
 		expect(result.skipped).toEqual({
 			items: { inputA: { 0: { price: 1 } }, inputB: { 0: { price: 2 } } },
 		});
+	});
+
+	it('should report a bracket path under a parent field', () => {
+		const result = compare(
+			{ id: 1, meta: { status: 'paid', note: 'a' } },
+			{ id: 1, meta: { status: 'unpaid', note: 'b' } },
+			{ skipFields: 'meta["status"]' },
+		);
+
+		expect(result.different).toEqual({ meta: { inputA: { note: 'a' }, inputB: { note: 'b' } } });
+		expect(result.skipped).toEqual({
+			meta: { inputA: { status: 'paid' }, inputB: { status: 'unpaid' } },
+		});
+	});
+
+	it('should skip a top level field selected with bracket notation', () => {
+		const result = compare(
+			{ id: 1, status: 'paid', x: 1 },
+			{ id: 1, status: 'unpaid', x: 2 },
+			{ skipFields: '["status"]' },
+		);
+
+		expect(result.different).toEqual({ x: { inputA: 1, inputB: 2 } });
+		expect(result.skipped).toEqual({ status: { inputA: 'paid', inputB: 'unpaid' } });
+	});
+
+	it('should not throw for a bracket path on a field that is not an object', () => {
+		const result = compare(
+			{ id: 1, code: 'old' },
+			{ id: 1, code: 'new' },
+			{ skipFields: 'code[0], ["code"].x' },
+		);
+
+		expect(result.different).toEqual({ code: { inputA: 'old', inputB: 'new' } });
+	});
+
+	it('should not change the input items', () => {
+		const inputA = { id: 1, items: [1, 2], meta: { tags: ['x', 'y'] } };
+		const inputB = { id: 1, items: [1, 3], meta: { tags: ['x', 'z'] } };
+
+		findMatches([{ json: inputA }], [{ json: inputB }], [{ field1: 'id', field2: 'id' }], {
+			nodeVersion: 2.3,
+			resolve: 'preferInput1',
+			skipFields: 'items[0], meta["tags"][0]',
+		});
+
+		expect(inputA).toEqual({ id: 1, items: [1, 2], meta: { tags: ['x', 'y'] } });
+		expect(inputB).toEqual({ id: 1, items: [1, 3], meta: { tags: ['x', 'z'] } });
+		expect(0 in inputA.items).toBe(true);
+	});
+
+	it('should not change built in prototypes', () => {
+		const builtInKeys = () =>
+			[Object.prototype.valueOf, Object.prototype.toString].map((fn) =>
+				Object.getOwnPropertyNames(fn),
+			);
+		const before = builtInKeys();
+
+		const result = compare(
+			{ id: 1, items: { a: 1 }, meta: { toString: { call: 'changed' } } },
+			{ id: 1, items: { a: 2 } },
+			{ skipFields: 'items.valueOf, items.valueOf.x, meta.toString.call' },
+		);
+
+		expect(builtInKeys()).toEqual(before);
+		expect(result.different).toEqual({
+			items: { inputA: { a: 1 }, inputB: { a: 2 } },
+			meta: { inputA: { toString: {} }, inputB: null },
+		});
+	});
+
+	it('should keep a field named __proto__ as data in the report', () => {
+		const result = compare(
+			JSON.parse('{"id":1,"__proto__":{"x":1}}') as IDataObject,
+			JSON.parse('{"id":1,"__proto__":{"x":2}}') as IDataObject,
+			{},
+		);
+		const different = result.different as IDataObject;
+
+		expect(Object.getPrototypeOf(different)).toBe(Object.prototype);
+		expect(Object.getOwnPropertyDescriptor(different, '__proto__')?.value).toEqual({
+			inputA: { x: 1 },
+			inputB: { x: 2 },
+		});
+	});
+
+	it('should treat a missing field with a built in name as missing', () => {
+		const [, same] = findMatches(
+			[{ json: { id: 1, constructor: '' } }],
+			[{ json: { id: 1 } }],
+			[{ field1: 'id', field2: 'id' }],
+			{ nodeVersion: 2.3, resolve: 'includeBoth', fuzzyCompare: true },
+		);
+		expect(same).toHaveLength(1);
+
+		const result = compare({ id: 1, valueOf: 'x' }, { id: 1 }, { fuzzyCompare: true });
+		expect(result.different).toEqual({ valueOf: { inputA: 'x', inputB: null } });
 	});
 
 	it('should not report inherited properties as skipped values', () => {
