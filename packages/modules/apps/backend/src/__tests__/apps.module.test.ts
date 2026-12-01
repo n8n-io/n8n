@@ -117,11 +117,11 @@ describe('AppsModule', () => {
 
 		const [hookProvider]: [Partial<ProjectMutationHooks>] = hooks.registerProvider.mock.calls[0];
 		await hookProvider.beforeProjectDeleted?.({ projectId: 'project-1', userId: 'user-1' }, ctx);
-		expect(grants.revokeProject).toHaveBeenCalledExactlyOnceWith('project-1', ctx);
+		expect(grants.revokeProjects).toHaveBeenCalledExactlyOnceWith(['project-1'], ctx);
 
 		const [handler]: [ProjectOwnershipTransferHandler<unknown>] = transfers.register.mock.calls[0];
 		await handler.finalizeUserDeletion?.('user-1', 'personal-project-1', ctx);
-		expect(grants.revokeProject).toHaveBeenLastCalledWith('personal-project-1', ctx);
+		expect(grants.revokeProjects).toHaveBeenLastCalledWith(['personal-project-1'], ctx);
 	});
 
 	it('rejects missing hosting configuration before initializing storage', async () => {

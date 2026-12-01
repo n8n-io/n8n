@@ -86,10 +86,19 @@ export class AppAuthService {
 		return app;
 	}
 
+	forgetNamespaces(namespaces: readonly string[]): void {
+		if (namespaces.length === 0) return;
+		const dropped = new Set(namespaces);
+		for (const [key, { app }] of this.admitted.entries()) {
+			if (dropped.has(app.namespace)) this.admitted.delete(key);
+		}
+	}
+
 	/** Resolves the app of the request host and checks the visitor's session. */
 	async admit(req: Request, kind: AppHostKind = 'published'): Promise<AppAdmission> {
 		const token = readCookie(req, appCookieName(this.hosts.baseUrl, 'session')) ?? '';
-		const cacheKey = this.cacheKey(kind, this.namespace(req, kind), token);
+		const namespace = this.namespace(req, kind);
+		const cacheKey = this.cacheKey(kind, namespace, token);
 		const cached = token ? this.admitted.get(cacheKey) : undefined;
 		if (cached) return { ok: true, ...cached, token };
 
@@ -101,16 +110,15 @@ export class AppAuthService {
 			{ method: req.method, url: this.hosts.callbackUrl(app, kind), ip: req.ip ?? '' },
 			token,
 		);
-		if (result.ok) {
-			const admitted = { app, security: result.context };
-			this.admitted.set(cacheKey, admitted, { ttl: this.admissionTtl(token) });
-			return { ok: true, ...admitted, token };
+		if (!result.ok) {
+			const reason =
+				result.reason === 'insufficient_scope' ? 'insufficient_scope' : 'unauthenticated';
+			return { ok: false, app, reason };
 		}
-		return {
-			ok: false,
-			app,
-			reason: result.reason === 'insufficient_scope' ? 'insufficient_scope' : 'unauthenticated',
-		};
+
+		const admitted = { app, security: result.context };
+		this.admitted.set(cacheKey, admitted, { ttl: this.admissionTtl(token) });
+		return { ok: true, ...admitted, token };
 	}
 
 	/** Seals the user ID too, so the run resolves credentials after the session token expires. */

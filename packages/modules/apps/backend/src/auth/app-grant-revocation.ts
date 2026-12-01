@@ -6,6 +6,7 @@ import { Container, Service } from '@n8n/di';
 import type { App } from '../app.entity';
 import { AppRepository } from '../app.repository';
 import { AppHostService } from '../serving/app-host.service';
+import { AppAuthService } from './app-auth.service';
 
 type AppHost = Pick<App, 'id' | 'namespace'>;
 
@@ -15,6 +16,7 @@ export class AppGrantRevocation {
 		private readonly apps: AppRepository,
 		private readonly hosts: AppHostService,
 		private readonly flow: OAuth2FlowProxy,
+		private readonly sessions: AppAuthService,
 	) {}
 
 	async revokeApps(apps: AppHost[], ctx: OperationContext): Promise<void> {
@@ -22,11 +24,12 @@ export class AppGrantRevocation {
 			apps.flatMap((app) => this.hosts.callbackUrls(app)),
 			ctx,
 		);
+		this.sessions.forgetNamespaces(apps.map((app) => app.namespace));
 	}
 
-	/** Runs before the project delete cascades to its apps. */
-	async revokeProject(projectId: string, ctx: OperationContext): Promise<void> {
-		await this.revokeApps(await this.apps.findHostsInProject(projectId, ctx), ctx);
+	async revokeProjects(projectIds: readonly string[], ctx: OperationContext): Promise<void> {
+		const hosts = await this.apps.findHostsInProjects(projectIds, ctx);
+		await this.revokeApps(hosts, ctx);
 	}
 }
 
@@ -35,7 +38,7 @@ export function registerAppGrantRevocation() {
 	const grants = Container.get(AppGrantRevocation);
 	Container.get(ProjectMutationHooksProxy).registerProvider({
 		beforeProjectDeleted: async ({ projectId }, ctx) => {
-			await grants.revokeProject(projectId, ctx);
+			await grants.revokeProjects([projectId], ctx);
 			return undefined;
 		},
 	});
@@ -45,7 +48,7 @@ export function registerAppGrantRevocation() {
 		transferAll: async () => {},
 		deleteAll: async () => {},
 		finalizeUserDeletion: async (_userId, personalProjectId, ctx) => {
-			await grants.revokeProject(personalProjectId, ctx);
+			await grants.revokeProjects([personalProjectId], ctx);
 		},
 	});
 }

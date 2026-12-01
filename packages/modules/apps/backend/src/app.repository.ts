@@ -81,13 +81,14 @@ export class AppRepository extends BaseRepository<App> {
 		return result.affected === 1;
 	}
 
-	async findHostsInProject(
-		projectId: string,
+	async findHostsInProjects(
+		projectIds: readonly string[],
 		ctx: OperationContext,
 	): Promise<Array<Pick<App, 'id' | 'namespace'>>> {
+		if (projectIds.length === 0) return [];
 		return await this.managerFor(ctx).find(App, {
 			select: { id: true, namespace: true },
-			where: { projectId },
+			where: { projectId: In([...projectIds]) },
 		});
 	}
 
