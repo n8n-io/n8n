@@ -256,7 +256,7 @@ describe('CollectionParameterNew.vue', () => {
 			);
 		});
 
-		it('tags the label of a new option after the user adds it', async () => {
+		it('tags the label of a new option that is already added', async () => {
 			const { findAllByTestId, getByText } = renderComponent({
 				props: {
 					...baseProps,

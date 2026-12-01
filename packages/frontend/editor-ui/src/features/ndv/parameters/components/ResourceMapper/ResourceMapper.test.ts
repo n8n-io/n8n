@@ -7,6 +7,7 @@ import {
 import type { MockedStore } from '@/__tests__/utils';
 import { mockedStore, waitAllPromises } from '@/__tests__/utils';
 import ResourceMapper from './ResourceMapper.vue';
+import merge from 'lodash/merge';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import type { MockInstance } from 'vitest';
@@ -87,6 +88,26 @@ describe('ResourceMapper.vue', () => {
 		});
 		await waitAllPromises();
 		expect(other.queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
+	});
+
+	it('shows the new tag on the values label when auto-map is off', async () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				...DEFAULT_SETUP.props,
+				parameter: merge({}, DEFAULT_SETUP.props?.parameter, {
+					typeOptions: { resourceMapper: { supportAutoMap: false } },
+				}),
+			},
+			global: {
+				provide: {
+					[NodeVersionNewParameterKey as symbol]: (path: string) => path === 'parameters.columns',
+				},
+			},
+		});
+		await waitAllPromises();
+		expect(getByTestId('mapping-fields-container')).toContainElement(
+			getByTestId('parameter-new-tag'),
+		);
 	});
 
 	it('renders an input for url fields', async () => {
