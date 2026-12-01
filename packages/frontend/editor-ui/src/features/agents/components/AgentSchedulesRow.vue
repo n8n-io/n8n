@@ -5,11 +5,10 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed } from 'vue';
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
-import type { AgentTaskTestRequest } from '../types';
+import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
 import { describeSchedule, getNextScheduleOccurrence } from '../utils/scheduleBuilder';
 import AgentChipButton from './AgentChipButton.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
-import AgentValidationTooltip from './AgentValidationTooltip.vue';
 
 const props = withDefaults(
 	defineProps<{
@@ -41,6 +40,7 @@ const emit = defineEmits<{
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'tasks-changed': [];
 	'preview-task': [request: AgentTaskTestRequest];
+	'update:test-targets': [targets: AgentScheduleTestTargets];
 }>();
 
 const i18n = useI18n();
@@ -62,6 +62,7 @@ const { taskRows, taskErrorMessage, removingTaskId, toggleTask, removeTask, open
 		onToggle: (payload) => emit('toggle-task', payload),
 		onChanged: () => emit('tasks-changed'),
 		onPreview: (request) => emit('preview-task', request),
+		onTestTargetsChange: (targets) => emit('update:test-targets', targets),
 	});
 
 // Same readiness rules as the Test button beside the agent title.
@@ -133,33 +134,6 @@ defineExpose({ openAddSchedule });
 						</AgentChipButton>
 					</N8nTooltip>
 				</AgentItemContextMenu>
-
-				<AgentValidationTooltip
-					:disabled="false"
-					:fallback="testTooltip"
-					action="preview"
-					:issues="testDisabled && !props.previewDisabledReason ? props.validationIssues : []"
-				>
-					<N8nButton
-						variant="ghost"
-						size="medium"
-						icon-only
-						:disabled="props.disabled || testDisabled || removingTaskId !== null"
-						focusable-when-disabled
-						:aria-label="
-							i18n.baseText('agents.builder.tasks.test.ariaLabel', {
-								interpolate: { name: task.name },
-							})
-						"
-						data-testid="agent-capabilities-test-task"
-						data-attr="agent-capabilities-test-task"
-						@click="testTask(task)"
-					>
-						<template #icon>
-							<N8nIcon icon="flask-conical" :size="16" color="text-light" />
-						</template>
-					</N8nButton>
-				</AgentValidationTooltip>
 
 				<N8nTooltip
 					v-if="!props.hideAdd && taskIndex === taskRows.length - 1"

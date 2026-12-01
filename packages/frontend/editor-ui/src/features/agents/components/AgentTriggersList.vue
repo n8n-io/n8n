@@ -10,7 +10,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
 import { describeSchedule, summarizeSchedule } from '../utils/scheduleBuilder';
 import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
-import type { AgentTaskTestRequest } from '../types';
+import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
 
 const props = withDefaults(
 	defineProps<{
@@ -47,6 +47,7 @@ const emit = defineEmits<{
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'tasks-changed': [];
 	'preview-task': [request: AgentTaskTestRequest];
+	'update:test-targets': [targets: AgentScheduleTestTargets];
 	'open-task': [task: AgentTaskRow];
 }>();
 
@@ -68,6 +69,7 @@ const { taskRows, taskErrorMessage, removingTaskId, toggleTask, reloadTasks } = 
 	onToggle: (payload) => emit('toggle-task', payload),
 	onChanged: () => emit('tasks-changed'),
 	onPreview: (request) => emit('preview-task', request),
+	onTestTargetsChange: (targets) => emit('update:test-targets', targets),
 });
 
 /**

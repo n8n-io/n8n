@@ -15,7 +15,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { deleteAgentTask, getAgentTasks } from './useAgentApi';
 import { AGENT_TASK_MODAL_KEY } from '../constants';
 import { resolveAgentValidationIssueMessageKey } from '../utils/agentValidationIssueMessages';
-import type { AgentTaskTestRequest } from '../types';
+import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
 
 export type AgentTaskRow = AgentTaskDto & {
 	enabled: boolean;
@@ -40,6 +40,8 @@ export interface UseAgentTasksOptions {
 	onToggle: (payload: { id: string; enabled: boolean }) => void;
 	onChanged: () => void;
 	onPreview: (request: AgentTaskTestRequest) => void;
+	/** Reports the saved schedules the Test agent button can offer. */
+	onTestTargetsChange?: (targets: AgentScheduleTestTargets) => void;
 }
 
 /**
@@ -170,6 +172,17 @@ export function useAgentTasks(options: UseAgentTasksOptions) {
 	}
 
 	onMounted(reloadTasks);
+
+	watch(
+		[taskBodies, removingTaskId],
+		() => {
+			options.onTestTargetsChange?.({
+				schedules: taskBodies.value.map(({ id, name, objective }) => ({ id, name, objective })),
+				removing: removingTaskId.value !== null,
+			});
+		},
+		{ immediate: true },
+	);
 
 	watch(
 		[

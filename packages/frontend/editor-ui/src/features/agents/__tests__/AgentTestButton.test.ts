@@ -2,6 +2,7 @@
 import type { AgentConfigValidationIssue } from '@n8n/api-types';
 import { mount } from '@vue/test-utils';
 import { describe, it, expect, vi } from 'vitest';
+import type { DefineComponent } from 'vue';
 
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({ baseText: (key: string) => key }),
@@ -150,5 +151,101 @@ describe('AgentTestButton', () => {
 		expect(tooltip.props('disabled')).toBe(false);
 		expect(tooltip.props('issues')).toEqual([]);
 		expect(tooltip.props('fallback')).toBe('agents.builder.preview.close.ariaLabel');
+	});
+
+	describe('schedules', () => {
+		const schedules = [
+			{ id: 'task-1', name: 'Daily summary', objective: 'Do X' },
+			{ id: 'task-2', name: 'Weekly report', objective: 'Do Y' },
+		];
+
+		function menuItems(menu: { props: () => Record<string, unknown> }) {
+			return menu.props().items as Array<Record<string, unknown>>;
+		}
+
+		async function renderWithSchedules(
+			props: { isRunnable?: boolean; schedulesDisabled?: boolean; disabledReason?: string } = {},
+		) {
+			const { default: AgentTestButton } = await import('../components/AgentTestButton.vue');
+			const { N8nActionDropdown } = await import('@n8n/design-system');
+			const wrapper = mount(AgentTestButton, {
+				props: { testId: 'preview-agent-button', isRunnable: true, schedules, ...props },
+				global: { stubs: STUBS },
+			});
+			// The dropdown is generic, which the typed finder rejects.
+			const menu = wrapper.findComponent(N8nActionDropdown as unknown as DefineComponent);
+			return { wrapper, menu };
+		}
+
+		it('stays a plain button without schedules', async () => {
+			const wrapper = await renderComponent({ isRunnable: true });
+
+			expect(wrapper.find('[data-testid="agent-test-schedules-trigger"]').exists()).toBe(false);
+		});
+
+		it('lists the agent first, then one test entry per schedule after a divider', async () => {
+			const { wrapper, menu } = await renderWithSchedules();
+
+			expect(wrapper.find('[data-testid="agent-test-schedules-trigger"]').exists()).toBe(true);
+			expect(menuItems(menu)).toEqual([
+				expect.objectContaining({ id: 'agent', label: 'agents.builder.preview.button' }),
+				expect.objectContaining({ id: 'schedule:task-1', divided: true, disabled: false }),
+				expect.objectContaining({ id: 'schedule:task-2', divided: false, disabled: false }),
+			]);
+		});
+
+		it('keeps the main button opening the preview', async () => {
+			const { wrapper } = await renderWithSchedules();
+
+			await wrapper.find('[data-testid="preview-agent-button"]').trigger('click');
+
+			expect(wrapper.emitted('open-preview')).toHaveLength(1);
+			expect(wrapper.emitted('test-schedule')).toBeUndefined();
+		});
+
+		it('opens the preview from the agent entry', async () => {
+			const { wrapper, menu } = await renderWithSchedules();
+
+			menu.vm.$emit('select', 'agent');
+
+			expect(wrapper.emitted('open-preview')).toHaveLength(1);
+		});
+
+		it('tests the chosen schedule', async () => {
+			const { wrapper, menu } = await renderWithSchedules();
+
+			menu.vm.$emit('select', 'schedule:task-2');
+
+			expect(wrapper.emitted('test-schedule')).toEqual([
+				[{ objective: 'Do Y', taskId: 'task-2', source: 'schedule' }],
+			]);
+		});
+
+		it('blocks schedule tests while one is being removed', async () => {
+			const { wrapper, menu } = await renderWithSchedules({ schedulesDisabled: true });
+
+			expect(menuItems(menu)[1]).toMatchObject({ disabled: true });
+			menu.vm.$emit('select', 'schedule:task-1');
+
+			expect(wrapper.emitted('test-schedule')).toBeUndefined();
+		});
+
+		it('blocks every entry and explains why when the agent cannot be tested', async () => {
+			const { wrapper, menu } = await renderWithSchedules({
+				isRunnable: true,
+				disabledReason: 'Assistant is working',
+			});
+
+			expect(menuItems(menu)).toEqual([
+				expect.objectContaining({ id: 'agent', disabled: true, tooltip: 'Assistant is working' }),
+				expect.objectContaining({ disabled: true, tooltip: 'Assistant is working' }),
+				expect.objectContaining({ disabled: true, tooltip: 'Assistant is working' }),
+			]);
+			menu.vm.$emit('select', 'schedule:task-1');
+			menu.vm.$emit('select', 'agent');
+
+			expect(wrapper.emitted('test-schedule')).toBeUndefined();
+			expect(wrapper.emitted('open-preview')).toBeUndefined();
+		});
 	});
 });

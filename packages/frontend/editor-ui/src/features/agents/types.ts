@@ -80,6 +80,19 @@ export interface AgentTaskTestRequest {
 	source: 'schedule' | 'schedule_modal' | 'schedule_rerun';
 }
 
+/** A saved schedule that the Test agent button offers in its menu. */
+export interface AgentScheduleTestItem {
+	id: string;
+	name: string;
+	objective: string;
+}
+
+/** The schedules the Test agent button can test, and whether one is being removed. */
+export interface AgentScheduleTestTargets {
+	schedules: AgentScheduleTestItem[];
+	removing: boolean;
+}
+
 /**
  * Agent resource type definition.
  * This extends the ModuleResources interface to add Agent as a resource type.

@@ -85,9 +85,6 @@ describe('AgentSchedulesRow', () => {
 		expect(add.closest('[inert]')).toBeNull();
 		expect(add).not.toBeDisabled();
 		expect(add).toHaveAttribute('aria-disabled', 'true');
-		// The schedule's test button comes first and stays reachable too.
-		await user.tab();
-		expect(wrapper.get('[data-testid="agent-capabilities-test-task"]').element).toHaveFocus();
 		await user.tab();
 		expect(add).toHaveFocus();
 		await waitFor(() =>
@@ -135,18 +132,28 @@ describe('AgentSchedulesRow', () => {
 	describe('testing a schedule', () => {
 		const testRequest = { objective: 'Do X', taskId: 'task-1', source: 'schedule' };
 
-		it('tests a deactivated schedule from its test button', async () => {
+		it('has no test button of its own beside a schedule', async () => {
 			getAgentTasksSpy.mockResolvedValue([makeTask()]);
-			const wrapper = mountRow([taskRef('task-1', false)], { isRunnable: true });
+			const wrapper = mountRow([taskRef()], { isRunnable: true });
 			await flushPromises();
 
-			await wrapper.get('[data-testid="agent-capabilities-test-task"]').trigger('click');
-
-			expect(wrapper.emitted('preview-task')).toEqual([[testRequest]]);
-			expect(openModalWithDataSpy).not.toHaveBeenCalled();
+			expect(wrapper.find('[data-testid="agent-capabilities-test-task"]').exists()).toBe(false);
 		});
 
-		it('does not test a schedule while it is being removed', async () => {
+		it('reports the saved schedules for the Test agent button', async () => {
+			getAgentTasksSpy.mockResolvedValue([makeTask()]);
+			const wrapper = mountRow([taskRef()], { isRunnable: true });
+			await flushPromises();
+
+			expect(wrapper.emitted('update:test-targets')?.at(-1)).toEqual([
+				{
+					schedules: [{ id: 'task-1', name: 'Daily summary', objective: 'Do X' }],
+					removing: false,
+				},
+			]);
+		});
+
+		it('reports a schedule being removed, so it can not be tested meanwhile', async () => {
 			getAgentTasksSpy.mockResolvedValue([makeTask()]);
 			const pending = Promise.withResolvers<void>();
 			deleteAgentTaskSpy.mockReturnValueOnce(pending.promise);
@@ -157,13 +164,12 @@ describe('AgentSchedulesRow', () => {
 			await userEvent.click(
 				await screen.findByRole('menuitem', { name: 'agents.builder.contextMenu.remove' }),
 			);
-			const test = wrapper.get('[data-testid="agent-capabilities-test-task"]');
-			expect(test.attributes('aria-disabled')).toBe('true');
-			await test.trigger('click');
-
-			expect(wrapper.emitted('preview-task')).toBeUndefined();
+			expect(wrapper.emitted('update:test-targets')?.at(-1)?.[0]).toMatchObject({ removing: true });
 			pending.resolve();
 			await flushPromises();
+			expect(wrapper.emitted('update:test-targets')?.at(-1)?.[0]).toMatchObject({
+				removing: false,
+			});
 		});
 
 		it('tests a schedule from Test now in its menu', async () => {
@@ -225,12 +231,6 @@ describe('AgentSchedulesRow', () => {
 			const wrapper = mountRow([taskRef()], props);
 			await flushPromises();
 			const user = userEvent.setup();
-
-			const test = wrapper.get('[data-testid="agent-capabilities-test-task"]');
-			expect(test.attributes('aria-disabled')).toBe('true');
-			await user.hover(test.element);
-			await waitFor(() => expect(screen.getByTestId('tooltip-content')).toHaveTextContent(tooltip));
-			await user.click(test.element);
 
 			await wrapper.get('[data-testid="agent-capabilities-task-row"]').trigger('contextmenu');
 			const testNow = await screen.findByRole('menuitem', {

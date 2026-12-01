@@ -35,7 +35,7 @@ import { useAgentTriggerRedesignFlag } from '../composables/useAgentTriggerRedes
 import { resolveAgentValidationIssueMessageKey } from '../utils/agentValidationIssueMessages';
 import type { AgentTaskRow } from '../composables/useAgentTasks';
 import AgentChannelModal, { type ChannelView } from './AgentChannelModal.vue';
-import type { AgentTaskTestRequest } from '../types';
+import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
 import AgentChipButton from './AgentChipButton.vue';
 import { metaTitleKey, presentWhatsAppMetaState } from '../channels/whatsapp/metaStatus';
 import { useWhatsAppMetaStatus } from '../channels/whatsapp/useWhatsAppMetaStatus';
@@ -88,6 +88,7 @@ const emit = defineEmits<{
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'tasks-changed': [];
 	'preview-task': [request: AgentTaskTestRequest];
+	'update:test-targets': [targets: AgentScheduleTestTargets];
 	'agent-changed': [];
 }>();
 
@@ -486,6 +487,7 @@ function handleChannelDisconnected(channelType: string) {
 			@toggle-task="emit('toggle-task', $event)"
 			@tasks-changed="emit('tasks-changed')"
 			@preview-task="emit('preview-task', $event)"
+			@update:test-targets="emit('update:test-targets', $event)"
 		/>
 
 		<AgentChipRow
@@ -550,6 +552,7 @@ function handleChannelDisconnected(channelType: string) {
 			@toggle-task="emit('toggle-task', $event)"
 			@tasks-changed="emit('tasks-changed')"
 			@preview-task="emit('preview-task', $event)"
+			@update:test-targets="emit('update:test-targets', $event)"
 		/>
 
 		<AgentChannelModal

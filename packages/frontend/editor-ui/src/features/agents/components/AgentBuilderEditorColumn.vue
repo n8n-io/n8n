@@ -14,6 +14,7 @@ import type {
 	AgentJsonVectorStoreConfig,
 	AgentResource,
 	AgentSkill,
+	AgentScheduleTestTargets,
 	AgentTaskTestRequest,
 } from '../types';
 import type { ToolOpenTarget, ToolPickerMode } from './AgentCapabilitiesSection.types';
@@ -188,6 +189,9 @@ const showPrimaryColorTestButton = computed(
 );
 const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
 
+// The saved schedules the Test agent button lists in its menu. The triggers section loads them.
+const scheduleTestTargets = ref<AgentScheduleTestTargets>({ schedules: [], removing: false });
+
 const agentInfoPanel = ref<InstanceType<typeof AgentInfoPanel>>();
 const agentTriggersSection = ref<InstanceType<typeof AgentTriggersSection>>();
 
@@ -264,8 +268,11 @@ defineExpose({ onSetupTaskAction });
 							:is-preview-open="props.isPreviewOpen"
 							:validation-issues="props.configValidationIssues ?? []"
 							:variant="showPrimaryColorTestButton ? 'solid' : 'outline'"
+							:schedules="scheduleTestTargets.schedules"
+							:schedules-disabled="childrenDisabled || scheduleTestTargets.removing"
 							test-id="agent-header-preview-btn"
 							@open-preview="emit('open-preview', 'primary')"
+							@test-schedule="emit('preview-task', $event)"
 							@close-preview="emit('close-preview')"
 						/>
 					</div>
@@ -326,8 +333,11 @@ defineExpose({ onSetupTaskAction });
 								:is-runnable="props.agent?.isRunnable === true"
 								:is-preview-open="isTriggerRedesignEnabled && props.isPreviewOpen"
 								:validation-issues="props.configValidationIssues ?? []"
+								:schedules="scheduleTestTargets.schedules"
+								:schedules-disabled="childrenDisabled || scheduleTestTargets.removing"
 								test-id="agent-triggers-preview-chat-button"
 								@open-preview="emit('open-preview', 'icon')"
+								@test-schedule="emit('preview-task', $event)"
 								@close-preview="emit('close-preview')"
 							/>
 						</template>
@@ -357,6 +367,7 @@ defineExpose({ onSetupTaskAction });
 							@toggle-task="emit('toggle-task', $event)"
 							@tasks-changed="emit('tasks-changed')"
 							@preview-task="emit('preview-task', $event)"
+							@update:test-targets="scheduleTestTargets = $event"
 						/>
 					</AgentPanel>
 
