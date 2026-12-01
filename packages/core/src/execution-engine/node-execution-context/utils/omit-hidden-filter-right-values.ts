@@ -1,5 +1,6 @@
 import { isRecord } from '@n8n/utils/is-record';
 import {
+	isSingleValueFilterOperator,
 	NodeHelpers,
 	type INode,
 	type INodeParameters,
@@ -13,25 +14,31 @@ import {
 
 type PropertySchema = INodeProperties | INodePropertyCollection | INodePropertyOptions;
 
-function containsFilterProperty(property: PropertySchema): boolean {
+function getContainerChildren(property: PropertySchema): PropertySchema[] | undefined {
 	if ('type' in property) {
-		if (property.type === 'filter') {
-			return true;
-		}
 		if (
 			(property.type === 'collection' || property.type === 'fixedCollection') &&
 			Array.isArray(property.options)
 		) {
-			return property.options.some(containsFilterProperty);
+			return property.options;
 		}
-		return false;
+		return undefined;
 	}
 
 	if ('values' in property && Array.isArray(property.values)) {
-		return property.values.some(containsFilterProperty);
+		return property.values;
 	}
 
-	return false;
+	return undefined;
+}
+
+function containsFilterProperty(property: PropertySchema): boolean {
+	if ('type' in property && property.type === 'filter') {
+		return true;
+	}
+
+	const children = getContainerChildren(property);
+	return children ? children.some(containsFilterProperty) : false;
 }
 
 function stripFilterConditionRightValue(condition: unknown): unknown {
@@ -39,8 +46,7 @@ function stripFilterConditionRightValue(condition: unknown): unknown {
 		return condition;
 	}
 
-	const { operator } = condition;
-	if (!isRecord(operator) || operator.singleValue !== true) {
+	if (!isSingleValueFilterOperator(condition.operator)) {
 		return condition;
 	}
 
@@ -136,7 +142,7 @@ function stripContainerValue(
 			node,
 			nodeTypeDescription,
 		);
-		if (!childProperty || !containsFilterProperty(childProperty)) {
+		if (!childProperty) {
 			continue;
 		}
 
@@ -161,24 +167,16 @@ function stripValueByProperty(
 	node: INode,
 	nodeTypeDescription: INodeTypeDescription,
 ): unknown {
-	if ('type' in property) {
-		if (property.type === 'filter') {
-			return stripSingleValueFilter(value);
-		}
-		if (
-			(property.type === 'collection' || property.type === 'fixedCollection') &&
-			Array.isArray(property.options)
-		) {
-			return stripContainerValue(value, property.options, node, nodeTypeDescription);
-		}
+	if ('type' in property && property.type === 'filter') {
+		return stripSingleValueFilter(value);
+	}
+
+	const children = getContainerChildren(property);
+	if (!children) {
 		return value;
 	}
 
-	if ('values' in property && Array.isArray(property.values)) {
-		return stripContainerValue(value, property.values, node, nodeTypeDescription);
-	}
-
-	return value;
+	return stripContainerValue(value, children, node, nodeTypeDescription);
 }
 
 /**

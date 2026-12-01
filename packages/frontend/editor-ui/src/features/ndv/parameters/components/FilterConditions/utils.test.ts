@@ -235,6 +235,59 @@ describe('FilterConditions > utils', () => {
 			expect(condition.rightValue).toBe("={{ $('Unexecuted').first().json.x }}");
 		});
 
+		// NODE-5984: NDV should also ignore hidden rightValue when singleValue flag is absent on a single-value operation
+		test.each([
+			{
+				type: 'string' as const,
+				operation: 'exists',
+				leftValue: '={{ $json.value }}',
+				expected: true,
+			},
+			{
+				type: 'string' as const,
+				operation: 'notExists',
+				leftValue: '={{ $json.value }}',
+				expected: false,
+			},
+			{
+				type: 'string' as const,
+				operation: 'empty',
+				leftValue: '={{ $json.value }}',
+				expected: false,
+			},
+			{
+				type: 'string' as const,
+				operation: 'notEmpty',
+				leftValue: '={{ $json.value }}',
+				expected: true,
+			},
+			{ type: 'boolean' as const, operation: 'true', leftValue: true, expected: true },
+			{ type: 'boolean' as const, operation: 'false', leftValue: true, expected: false },
+		])(
+			'should ignore hidden rightValue for $type:$operation when singleValue flag is absent (NODE-5984)',
+			async ({ type, operation, leftValue, expected }) => {
+				const { workflowDocumentId } = setupWorkflowContext();
+				const condition: FilterConditionValue = {
+					id: '277c454f-6cdb-4699-857b-3e676998c8a2',
+					leftValue,
+					rightValue: "={{ $('x').item.json.x }}",
+					operator: { type, operation },
+				};
+
+				const result = await resolveCondition({
+					condition,
+					options: defaultOptions,
+					workflowDocumentId,
+				});
+
+				expect(result).toMatchObject({
+					status: 'success',
+					result: expected,
+				});
+				expect(condition.rightValue).toBe("={{ $('x').item.json.x }}");
+			},
+		);
+
 		test('should still return resolve_error for two-value operator with unresolvable rightValue', async () => {
 			const { workflowDocumentId } = setupWorkflowContext();
 			const condition: FilterConditionValue = {

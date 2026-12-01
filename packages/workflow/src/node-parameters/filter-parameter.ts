@@ -1,3 +1,4 @@
+import { isRecord } from '@n8n/utils/is-record';
 import type { Result } from '@n8n/utils/result';
 import type { DateTime } from 'luxon';
 
@@ -13,6 +14,27 @@ import type {
 import * as LoggerProxy from '../logger-proxy';
 import { parseRegexLiteral, safeRegex } from '../safe-regex';
 import { validateFieldType } from '../type-validation';
+
+const SINGLE_VALUE_FILTER_OPERATIONS = new Set([
+	'exists',
+	'notExists',
+	'empty',
+	'notEmpty',
+	'true',
+	'false',
+]);
+
+export function isSingleValueFilterOperator(operator: unknown): boolean {
+	if (!isRecord(operator)) {
+		return false;
+	}
+
+	return (
+		operator.singleValue === true ||
+		(typeof operator.operation === 'string' &&
+			SINGLE_VALUE_FILTER_OPERATIONS.has(operator.operation))
+	);
+}
 
 type FilterConditionMetadata = {
 	index: number;
@@ -98,7 +120,7 @@ function parseFilterConditionValues(
 			condition.leftValue.startsWith('='));
 	const rightValid =
 		parsedRightValue.valid ||
-		!!operator.singleValue ||
+		isSingleValueFilterOperator(operator) ||
 		(metadata.unresolvedExpressions &&
 			typeof condition.rightValue === 'string' &&
 			condition.rightValue.startsWith('='));

@@ -4,6 +4,7 @@ import { isExpression } from '@/app/utils/expressions';
 import {
 	FilterError,
 	executeFilterConditionAsync,
+	isSingleValueFilterOperator,
 	validateFieldType,
 	type FilterConditionValue,
 	type FilterOperatorType,
@@ -91,7 +92,7 @@ export const resolveCondition = async ({
 	workflowDocumentId: WorkflowDocumentId;
 }): Promise<ConditionResult> => {
 	try {
-		const isSingleValue = Boolean(condition.operator.singleValue);
+		const isSingleValue = isSingleValueFilterOperator(condition.operator);
 		// Single-value operators hide rightValue in the UI, so omit it before resolution.
 		const conditionToResolve = isSingleValue
 			? {

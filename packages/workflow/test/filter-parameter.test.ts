@@ -6,6 +6,7 @@ import {
 	arrayContainsValue,
 	executeFilter,
 	executeFilterConditionAsync,
+	isSingleValueFilterOperator,
 } from '../src/node-parameters/filter-parameter';
 
 type DeepPartial<T> = {
@@ -1729,6 +1730,36 @@ describe('FilterParameter', () => {
 					expect(arrayContainsValue(['a', 2, 'c'], 'A', true)).toBe(true);
 					expect(arrayContainsValue(['a', 2, 'c'], 2, false)).toBe(true);
 					expect(arrayContainsValue(['a', 2, 'c'], '2', false)).toBe(false);
+				});
+			});
+
+			describe('isSingleValueFilterOperator', () => {
+				it.each(['exists', 'notExists', 'empty', 'notEmpty', 'true', 'false'])(
+					'returns true for %s without singleValue flag',
+					(operation) => {
+						expect(isSingleValueFilterOperator({ type: 'string', operation })).toBe(true);
+					},
+				);
+
+				it('returns true when singleValue flag is true', () => {
+					expect(
+						isSingleValueFilterOperator({
+							type: 'string',
+							operation: 'custom',
+							singleValue: true,
+						}),
+					).toBe(true);
+				});
+
+				it.each([
+					{ type: 'string', operation: 'equals' },
+					{ type: 'string', operation: 'equals', singleValue: false },
+					{ type: 'number', operation: 'gt' },
+					null,
+					undefined,
+					'exists',
+				])('returns false for %j', (operator) => {
+					expect(isSingleValueFilterOperator(operator)).toBe(false);
 				});
 			});
 		});
