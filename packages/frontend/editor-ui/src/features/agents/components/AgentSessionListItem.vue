@@ -145,7 +145,7 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 		case 'workflow':
 			return { icon: 'workflow', label: i18n.baseText('agentSessions.origin.workflow') };
 		case 'n8n_chat_production':
-			return { icon: 'message-square', label: i18n.baseText('agentSessions.origin.n8nChat') };
+			return { icon: 'message-circle', label: i18n.baseText('agentSessions.origin.n8nChat') };
 		case 'webhook':
 			return { icon: 'plug', label: i18n.baseText('agentSessions.origin.webhook') };
 		case 'public_api':
@@ -162,9 +162,9 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 			return { icon: source, label: i18n.baseText('agentSessions.origin.teams') };
 		case 'whatsapp':
 			return { icon: source, label: i18n.baseText('agentSessions.origin.whatsapp') };
+		// The backend uses 'chat' and 'n8n_chat' for Test sessions. Published n8n Chat uses 'n8n_chat_production'.
 		case 'chat':
 		case 'n8n_chat':
-			return { icon: 'message-circle', label: i18n.baseText('agentSessions.origin.n8nChat') };
 		case 'preview':
 		case undefined:
 			return { icon: 'flask-conical', label: i18n.baseText('agentSessions.origin.preview') };
