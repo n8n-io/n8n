@@ -31,7 +31,7 @@ const quoted = (values: string[]) => values.map((value) => `'${value}'`).join(',
  * the policy of a project or a project group. SQLite cannot change a check, so this
  * rebuilds the table one time. Postgres has its own file.
  */
-export class ExpandExecutionLimitAuditForPolicies1795781487123 implements ReversibleMigration {
+export class ExpandExecutionLimitAuditForPolicies1796115296127 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await this.rebuild(context, true);
 	}
