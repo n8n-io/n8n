@@ -18,6 +18,7 @@ import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
 import { assignPolicyToProject, assignPolicyToScope, insertPolicy } from './policy-rows';
 
 const USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11';
+const UNKNOWN_POLICY_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e12';
 
 describe('ExecutionLimitsService', () => {
 	let service: ExecutionLimitsService;
@@ -64,10 +65,11 @@ describe('ExecutionLimitsService', () => {
 		await testDb.terminate();
 	});
 
+	const policyRows = async () =>
+		await Container.get(DataSource).getRepository(ExecutionLimitPolicy).find();
+	const repository = () => Container.get(ExecutionLimitPolicyRepository);
 	const policyIdsOf = async (projectId: string) =>
-		(await Container.get(ExecutionLimitPolicyRepository).findProjectPolicies({}, [projectId])).map(
-			({ policyId }) => policyId,
-		);
+		(await repository().findProjectPolicies({}, [projectId])).map(({ policyId }) => policyId);
 
 	describe('settings', () => {
 		it('reads the default settings when none were saved', async () => {
@@ -259,10 +261,7 @@ describe('ExecutionLimitsService', () => {
 	});
 
 	describe('policies', () => {
-		const policyRows = async () =>
-			await Container.get(DataSource).getRepository(ExecutionLimitPolicy).find();
 		const reload = async () => await Container.get(ExecutionLimitsSnapshot).reload();
-		const repository = () => Container.get(ExecutionLimitPolicyRepository);
 
 		describe('createPolicy', () => {
 			it('stores the policy with a trimmed name and records one row and one event', async () => {
@@ -467,7 +466,7 @@ describe('ExecutionLimitsService', () => {
 
 			it('rejects a policy that does not exist', async () => {
 				await expect(
-					service.updatePolicy('0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e12', { name: 'New' }, USER_ID),
+					service.updatePolicy(UNKNOWN_POLICY_ID, { name: 'New' }, USER_ID),
 				).rejects.toThrow(NotFoundError);
 			});
 		});
@@ -558,9 +557,9 @@ describe('ExecutionLimitsService', () => {
 				await expect(service.duplicatePolicy(source, 'Source', USER_ID)).rejects.toThrow(
 					ConflictError,
 				);
-				await expect(
-					service.duplicatePolicy('0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e12', 'Copy', USER_ID),
-				).rejects.toThrow(NotFoundError);
+				await expect(service.duplicatePolicy(UNKNOWN_POLICY_ID, 'Copy', USER_ID)).rejects.toThrow(
+					NotFoundError,
+				);
 				await expect(service.duplicatePolicy(source, '  ', USER_ID)).rejects.toThrow(
 					BadRequestError,
 				);
@@ -606,9 +605,9 @@ describe('ExecutionLimitsService', () => {
 			});
 
 			it('rejects a policy that does not exist', async () => {
-				await expect(
-					service.deletePolicy('0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e12', USER_ID),
-				).rejects.toThrow(NotFoundError);
+				await expect(service.deletePolicy(UNKNOWN_POLICY_ID, USER_ID)).rejects.toThrow(
+					NotFoundError,
+				);
 			});
 		});
 	});
@@ -726,11 +725,7 @@ describe('ExecutionLimitsService', () => {
 			const project = await createTeamProject();
 
 			await expect(
-				service.assignPolicyToProjects(
-					'0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e12',
-					[project.id],
-					USER_ID,
-				),
+				service.assignPolicyToProjects(UNKNOWN_POLICY_ID, [project.id], USER_ID),
 			).rejects.toThrow(NotFoundError);
 		});
 
@@ -902,9 +897,6 @@ describe('ExecutionLimitsService', () => {
 
 	describe('own limits of a project', () => {
 		const limits = { periodUnit: 'week' as const, maxExecutions: 20 };
-		const repository = () => Container.get(ExecutionLimitPolicyRepository);
-		const policyRows = async () =>
-			await Container.get(DataSource).getRepository(ExecutionLimitPolicy).find();
 		const ownPolicy = (policyId: string, values: object | null, old: object | null = null) => ({
 			projectId: null,
 			policyId,
@@ -1049,9 +1041,7 @@ describe('ExecutionLimitsService', () => {
 			newValue,
 			updatedBy: USER_ID,
 		});
-		const repository = () => Container.get(ExecutionLimitPolicyRepository);
-		const scopePolicy = async () =>
-			await Container.get(ExecutionLimitPolicyRepository).findScopePolicyId('newProjects', {});
+		const scopePolicy = async () => await repository().findScopePolicyId('newProjects', {});
 
 		it('assigns a policy, replaces it with another and removes it, one row for each step', async () => {
 			const [first, second] = [await insertPolicy(), await insertPolicy()];
@@ -1088,7 +1078,7 @@ describe('ExecutionLimitsService', () => {
 
 		it('rejects a policy that does not exist', async () => {
 			await expect(
-				service.assignPolicyToScope('0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e12', 'newProjects', USER_ID),
+				service.assignPolicyToScope(UNKNOWN_POLICY_ID, 'newProjects', USER_ID),
 			).rejects.toThrow(NotFoundError);
 		});
 

@@ -3,10 +3,25 @@ import {
 	diffNewProjectsPolicy,
 	diffPolicy,
 	diffProjectPolicies,
+	isAboveInstanceLimit,
 	isLowerLimit,
 	resolveProjectPolicies,
 } from '../execution-limit-rules';
 import type { ProjectPolicy } from '../execution-limits.types';
+
+describe('isAboveInstanceLimit', () => {
+	it.each([
+		[101, 100, true],
+		[100, 100, false],
+		[null, 100, false],
+		[101, null, false],
+	])(
+		'with maximum %s and instance limit %s returns %s',
+		(maxExecutions, instanceLimit, expected) => {
+			expect(isAboveInstanceLimit(maxExecutions, instanceLimit)).toBe(expected);
+		},
+	);
+});
 
 describe('diffLimitSettings', () => {
 	const before = {

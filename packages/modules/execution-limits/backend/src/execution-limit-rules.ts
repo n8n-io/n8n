@@ -1,8 +1,18 @@
 import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/api-types';
 
-import type { ExecutionLimitChange, Policy, ProjectPolicy } from './execution-limits.types';
+import type { ExecutionLimitChange, PolicyContent, ProjectPolicy } from './execution-limits.types';
 
-type AuditedPolicy = Omit<Policy, 'id'>;
+/** A maximum equal to the instance limit is allowed. No maximum is never above it. */
+export function isAboveInstanceLimit(
+	maxExecutions: number | null,
+	instanceMaxExecutions: number | null,
+): boolean {
+	return (
+		instanceMaxExecutions !== null &&
+		maxExecutions !== null &&
+		maxExecutions > instanceMaxExecutions
+	);
+}
 
 export function diffLimitSettings(
 	before: ExecutionLimitSettings,
@@ -23,8 +33,8 @@ export function diffLimitSettings(
 /** One change for the policy, or none when its name, period and maximum stay the same. */
 export function diffPolicy(
 	policyId: string,
-	before: AuditedPolicy | null,
-	after: AuditedPolicy | null,
+	before: PolicyContent | null,
+	after: PolicyContent | null,
 ): ExecutionLimitChange[] {
 	if (
 		before?.name === after?.name &&
@@ -34,7 +44,7 @@ export function diffPolicy(
 		return [];
 	}
 
-	const values = (policy: AuditedPolicy | null): AuditedPolicy | null =>
+	const values = (policy: PolicyContent | null): PolicyContent | null =>
 		policy
 			? { name: policy.name, periodUnit: policy.periodUnit, maxExecutions: policy.maxExecutions }
 			: null;
