@@ -36,6 +36,7 @@ import { TagService } from '@/services/tag.service';
 import {
 	UrlService,
 	WorkflowPublishedDataService,
+	WorkflowVersionedSettingsService,
 	NodeTypesProxy,
 	TelemetryProxy,
 } from '@n8n/backend-services';
@@ -227,6 +228,9 @@ describe('update-workflow MCP tool', () => {
 			workflowFinderService,
 			workflowPublishedDataService,
 			subworkflowPolicyChecker,
+			mockInstance(WorkflowVersionedSettingsService, {
+				forPublishedRun: vi.fn((settings) => settings),
+			}),
 		);
 
 	const createTool = (ctx?: OperationContext) =>
