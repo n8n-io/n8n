@@ -147,7 +147,7 @@ function isSparseArraySentinel(
 
 function isKeyedArraySentinel(
 	value: unknown,
-): value is { __isKeyedArray: true; __items: unknown[]; __props: Record<string, unknown> } {
+): value is { __isKeyedArray: true; __items: unknown; __props: Record<string, unknown> } {
 	return (
 		typeof value === 'object' &&
 		value !== null &&
@@ -406,9 +406,7 @@ function hasPlainGuestCycle(
 			if (hasPlainGuestCycle(node.__value[key], byId, open, done)) return true;
 		}
 	} else if (isKeyedArraySentinel(node)) {
-		for (let i = 0; i < node.__items.length; i++) {
-			if (i in node.__items && hasPlainGuestCycle(node.__items[i], byId, open, done)) return true;
-		}
+		if (hasPlainGuestCycle(node.__items, byId, open, done)) return true;
 		for (const key of Object.keys(node.__props)) {
 			if (hasPlainGuestCycle(node.__props[key], byId, open, done)) return true;
 		}
@@ -508,9 +506,29 @@ const MARKER_KEY_IN_JSON = new RegExp(
 	[...TRANSFER_MARKER_KEYS].map((key) => safeStringify(key)).join('|'),
 );
 
+/** JSON turns a hole into null, so a sparse array goes across as its length and its entries. */
+function toSparseArraySentinelForGuest(items: unknown[]): unknown {
+	return hasHole(items)
+		? {
+				__isSparseArray: true,
+				__length: items.length,
+				__entries: items.flatMap((item, index) => [[index, item]]),
+			}
+		: items;
+}
+
+function hasHole(items: unknown[]): boolean {
+	for (let i = 0; i < items.length; i++) {
+		if (!(i in items)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /** JSON drops the named keys of an array, so an array with named keys goes across in a sentinel. */
 function wrapArrayForGuest(value: unknown[], state: GuestWrapState): unknown {
-	const items = value.map((item) => wrapValueForGuest(item, state));
+	const items = toSparseArraySentinelForGuest(value.map((item) => wrapValueForGuest(item, state)));
 	const keys = Object.keys(value);
 	// Own keys list array indices first, so an array without named keys ends on an index.
 	if (keys.length === 0 || isArrayIndexKey(keys[keys.length - 1])) {
