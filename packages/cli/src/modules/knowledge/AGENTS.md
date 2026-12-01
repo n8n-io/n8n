@@ -15,7 +15,7 @@ The module owns knowledge for Agents: uploaded files and their retrieval, and ex
 
 ## Boundary
 
-Four contracts at the module root define the file knowledge boundary. The module implements them; consumers call them. Change them by agreement of everyone working on the module, not in a review comment.
+Four contracts at the module root define the file knowledge boundary. `KnowledgeConsumerScope` names the consumer. The module implements `KnowledgeRetriever`; consumers call it. A consumer implements `KnowledgeSandboxProvider` and `KnowledgeChangeListener` and registers them on the proxies; the module calls them. Change them by agreement of everyone working on the module, not in a review comment.
 
 - `knowledge-consumer-scope.ts`: identifies the consumer a call is made for and bounds the knowledge it can reach. `KnowledgeConsumerScope` is `{ kind: 'agent', projectId, agentId }`. Keep `projectId`: the sandbox id is derived from the instance id, the project id, the agent id, and the fixed `egress:none` policy, and it must stay byte-identical.
 - `knowledge-retriever.ts`: what the module offers to consumers. `hasFiles`, `findFiles`, `searchText` and `readFile` take a scope and the request types in `retrieval/retrieval-schemas.ts`, and return its result types unchanged, because tool outputs must stay identical. `hasFiles` is true for a scope with files of its own or with a collection it can search. `searchText` and `readFile` also take an optional observer that reports how long the call waited for the sandbox and the mirror.
