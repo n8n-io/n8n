@@ -8,7 +8,7 @@
 | consumedAt | bigint |  | true |  |  | Unix timestamp in milliseconds when the token was rotated; NULL while the token is unused |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | expiresAt | bigint |  | false |  |  | Unix timestamp in milliseconds |
-| familyId | uuid |  | false |  |  | Shared by every refresh token rotated from one sign-in; a rotated token keeps the familyId of the token it replaced |
+| familyId | uuid | gen_random_uuid() | false |  |  | Shared by every refresh token rotated from one sign-in; a rotated token keeps the familyId of the token it replaced |
 | resource | varchar |  | false |  |  | RFC 8707 resource indicator the grant was approved for (e.g. https://n8n.example.com/mcp-server/http); the audience of every access token minted from this refresh token. |
 | scope | json | '["tool:listWorkflows","tool:getWorkflowDetails"]'::json | false |  |  | OAuth scopes granted for this refresh token |
 | token | varchar(255) |  | false |  |  |  |

@@ -21,32 +21,35 @@ const sqliteRandomUuid = [
  * Adds `consumedAt` for the time a token was rotated, which lets a later change
  * keep a rotated token as a consumed row instead of deleting it.
  *
- * Each existing row starts its own family, so the migration backfills `familyId`
- * with a random UUID for each row before the column becomes NOT NULL.
+ * `familyId` is NOT NULL with a database default that makes a new UUID for each
+ * row. The default does two things: it gives each existing row its own family,
+ * and it lets an instance of the previous release, which does not know the
+ * column, still insert a refresh token during a rolling upgrade. A later
+ * migration can drop the default once every writer sets the column.
  *
  * `oauth_refresh_tokens` has no incoming foreign keys, so recreating it on
- * SQLite cascades nothing.
+ * SQLite cascades nothing. One `addColumns` call makes both columns, so SQLite
+ * rebuilds the table once.
  */
 export class TrackOAuthRefreshTokenRotation1796131390111 implements ReversibleMigration {
-	async up(context: MigrationContext) {
-		const {
-			schemaBuilder: { addColumns, addNotNull, column, createIndex },
-		} = context;
+	async up({ isPostgres, schemaBuilder: { addColumns, column, createIndex } }: MigrationContext) {
+		// The database evaluates the expression once for each row.
+		const randomUuid = isPostgres ? 'gen_random_uuid()' : `(${sqliteRandomUuid})`;
 
 		await addColumns(
 			TABLE_NAME,
 			[
-				column('familyId').uuid.comment(
-					'Shared by every refresh token rotated from one sign-in; a rotated token keeps the familyId of the token it replaced',
-				),
+				column('familyId')
+					.uuid.notNull.default(randomUuid)
+					.comment(
+						'Shared by every refresh token rotated from one sign-in; a rotated token keeps the familyId of the token it replaced',
+					),
 				column('consumedAt').bigint.comment(
 					'Unix timestamp in milliseconds when the token was rotated; NULL while the token is unused',
 				),
 			],
 			{ recreatesOnSqlite: true },
 		);
-		await this.backfillFamilyIds(context);
-		await addNotNull(TABLE_NAME, 'familyId', { recreatesOnSqlite: true });
 		await createIndex(TABLE_NAME, ['familyId']);
 	}
 
@@ -59,15 +62,6 @@ export class TrackOAuthRefreshTokenRotation1796131390111 implements ReversibleMi
 		await this.deleteConsumedTokens(context);
 		await dropIndex(TABLE_NAME, ['familyId']);
 		await dropColumns(TABLE_NAME, ['familyId', 'consumedAt'], { recreatesOnSqlite: true });
-	}
-
-	private async backfillFamilyIds({ escape, isPostgres, runQuery }: MigrationContext) {
-		const familyId = escape.columnName('familyId');
-		// The database evaluates each expression once for each row.
-		const randomUuid = isPostgres ? 'gen_random_uuid()' : sqliteRandomUuid;
-		await runQuery(
-			`UPDATE ${escape.tableName(TABLE_NAME)} SET ${familyId} = ${randomUuid} WHERE ${familyId} IS NULL`,
-		);
 	}
 
 	private async deleteConsumedTokens({ escape, runQuery }: MigrationContext) {

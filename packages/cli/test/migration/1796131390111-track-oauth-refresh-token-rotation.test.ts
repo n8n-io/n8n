@@ -169,6 +169,18 @@ describe('TrackOAuthRefreshTokenRotation Migration', () => {
 			await context.queryRunner.release();
 		});
 
+		it('accepts an insert that omits familyId, as an instance of the previous release makes', async () => {
+			await runSingleMigration(MIGRATION_NAME);
+
+			const context = createTestMigrationContext(dataSource);
+			await insertRefreshToken(context, 'token-from-previous-release');
+
+			const rows = await getTokens(context);
+			expect(rows).toHaveLength(1);
+			expect(rows[0].familyId).toEqual(expect.stringMatching(UUID_V4));
+			await context.queryRunner.release();
+		});
+
 		it('starts a separate family for each existing token, and leaves it unused', async () => {
 			const context = createTestMigrationContext(dataSource);
 			await insertRefreshToken(context, 'token-a');
@@ -190,7 +202,7 @@ describe('TrackOAuthRefreshTokenRotation Migration', () => {
 	});
 
 	describe('down', () => {
-		it('removes consumed tokens and drops both columns and the index', async () => {
+		it('removes consumed tokens and drops both columns and the index, and up runs again after it', async () => {
 			await runSingleMigration(MIGRATION_NAME);
 			const context = createTestMigrationContext(dataSource);
 			const familyId = randomUUID();
@@ -207,6 +219,18 @@ describe('TrackOAuthRefreshTokenRotation Migration', () => {
 			expect(await getColumnMeta(postContext, 'consumedAt')).toBeUndefined();
 			expect(await hasFamilyIndex(postContext)).toBe(false);
 			await postContext.queryRunner.release();
+
+			await runSingleMigration(MIGRATION_NAME);
+
+			// The row that `down` kept gets a family again, so the round trip works.
+			const replayContext = createTestMigrationContext(dataSource);
+			const replayed = await getTokens(replayContext);
+			expect(replayed.map((row) => row.token)).toEqual(['token-current']);
+			expect(replayed[0].familyId).toEqual(expect.stringMatching(UUID_V4));
+			expect(replayed[0].consumedAt).toBeNull();
+			expect(await getColumnMeta(replayContext, 'familyId')).toEqual({ nullable: false });
+			expect(await hasFamilyIndex(replayContext)).toBe(true);
+			await replayContext.queryRunner.release();
 		});
 	});
 });
