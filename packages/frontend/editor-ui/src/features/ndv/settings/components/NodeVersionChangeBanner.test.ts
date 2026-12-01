@@ -82,6 +82,51 @@ const typeV2 = describeVersion(2, [
 		typeOptions: { password: true },
 		default: '',
 	},
+	{
+		displayName: 'Headers',
+		name: 'headers',
+		type: 'fixedCollection',
+		typeOptions: { multipleValues: true },
+		default: {},
+		options: [
+			{
+				displayName: 'Header',
+				name: 'header',
+				values: [
+					{
+						displayName: 'Header Name',
+						name: 'headerName',
+						type: 'string',
+						default: '',
+						required: true,
+					},
+				],
+			},
+		],
+	},
+	{
+		displayName: 'Query Parameters',
+		name: 'queryParameters',
+		type: 'fixedCollection',
+		typeOptions: { multipleValues: true },
+		default: {},
+		options: [
+			{
+				displayName: 'Parameter',
+				name: 'parameter',
+				values: [
+					{
+						// Shares its name with the field in Headers
+						displayName: 'Parameter Name',
+						name: 'headerName',
+						type: 'string',
+						default: '',
+						required: true,
+					},
+				],
+			},
+		],
+	},
 ]);
 typeV2.credentials = [
 	{ name: 'httpBasicAuth', displayOptions: { show: { authentication: ['basicAuth'] } } },
@@ -217,9 +262,16 @@ describe('NodeVersionChangeBanner', () => {
 		const { getByTestId } = renderBanner({ setAside, changedDefaults });
 
 		const banner = getByTestId('node-version-change-banner');
-		expect(banner).toHaveTextContent(GREEN_HEADLINE);
+		expect(banner).toHaveTextContent('Updated to version 2.');
+		expect(banner).not.toHaveTextContent(GREEN_HEADLINE);
 		expect(banner).toHaveTextContent(CLOSING_LINE);
 		expect(banner.querySelectorAll('details')).toHaveLength(2);
+	});
+
+	it('keeps the green headline when only a default changed', () => {
+		const { getByTestId } = renderBanner({ changedDefaults });
+
+		expect(getByTestId('node-version-change-banner')).toHaveTextContent(GREEN_HEADLINE);
 	});
 
 	it('asks for the highlighted parameters while a required parameter is empty', () => {
@@ -236,6 +288,32 @@ describe('NodeVersionChangeBanner', () => {
 		const bucket = getByTestId('node-version-change-needs-attention');
 		expect(bucket.querySelector('summary')).toHaveTextContent('1 field needs attention');
 		expect(rowTexts(bucket)).toEqual([['Token']]);
+	});
+
+	it('lists a required field inside a collection under its top-level parameter', () => {
+		const { getByTestId } = renderBanner(
+			{},
+			{ parameters: { token: 'set', headers: { header: [{ headerName: '' }] } } },
+		);
+
+		const bucket = getByTestId('node-version-change-needs-attention');
+		expect(rowTexts(bucket)).toEqual([['Headers']]);
+	});
+
+	it('names the collection that fails when two collections share a field name', () => {
+		const { getByTestId } = renderBanner(
+			{},
+			{
+				parameters: {
+					token: 'set',
+					headers: { header: [{ headerName: 'X-Id' }] },
+					queryParameters: { parameter: [{ headerName: '' }] },
+				},
+			},
+		);
+
+		const bucket = getByTestId('node-version-change-needs-attention');
+		expect(rowTexts(bucket)).toEqual([['Query Parameters']]);
 	});
 
 	it('shows no fields that need attention when all parameters are set', () => {

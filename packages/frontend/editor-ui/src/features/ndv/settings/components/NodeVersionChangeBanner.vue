@@ -39,18 +39,22 @@ const issues = computed(() =>
 );
 const hasIssues = computed(() => issues.value !== null);
 
-// An issue inside a collection is listed under the top-level parameter that the user sees.
-const needsAttentionLabels = computed(() => {
-	const labels = Object.keys(issues.value?.parameters ?? {}).map((path) => {
-		const name = path.split(/[.[]/)[0];
-		const candidates = props.nodeType.properties.filter((property) => property.name === name);
-		const shown = candidates.find((property) =>
-			NodeHelpers.displayParameter(props.node.parameters, property, props.node, props.nodeType),
-		);
-		return (shown ?? candidates[0])?.displayName ?? name;
-	});
-	return [...new Set(labels)];
-});
+// An issue key holds only the bare name of a nested field, so it can't tell two collections that
+// share a field name apart. Check each top-level parameter on its own to name the one that fails.
+const needsAttentionLabels = computed(() => [
+	...new Set(
+		props.nodeType.properties
+			.filter(
+				(property) =>
+					NodeHelpers.getNodeParametersIssues(
+						[property],
+						{ ...props.node, disabled: false },
+						props.nodeType,
+					)?.parameters,
+			)
+			.map(({ displayName }) => displayName),
+	),
+]);
 
 // The entry stays on the node, so the line clears when the node uses the type again.
 const unusedCredentials = computed(() => {
@@ -123,6 +127,14 @@ const changedDefaultRows = computed(() => {
 		oldValue: format(oldDefault, [name], oldProperties.value, passwordNames),
 		newValue: format(newDefault, [name], props.nodeType.properties, passwordNames),
 	}));
+});
+
+// "All parameters are set" would contradict the values that did not carry over.
+const headlineKey = computed(() => {
+	if (hasIssues.value) return 'nodeSettings.versionChange.setHighlighted';
+	return setAsideRows.value.length > 0
+		? 'nodeSettings.versionChange.updated'
+		: 'nodeSettings.versionChange.allSet';
 });
 </script>
 
