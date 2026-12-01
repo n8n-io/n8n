@@ -125,6 +125,7 @@ function setup(metadata: Record<string, unknown> = {}) {
 	vi.mocked(readBaseVersion).mockResolvedValue(undefined);
 	vi.mocked(checkOutDraft).mockResolvedValue(null);
 	vi.mocked(packAppFolder).mockResolvedValue(ARCHIVE);
+	appService.listIdentityProviders.mockResolvedValue([]);
 	return {
 		tool: (action: AppToolAction) => createAppTool(context, action),
 		appService,
@@ -150,8 +151,95 @@ describe('app tools', () => {
 			severity: 'info',
 			inputType: 'app-blueprint',
 			appBlueprint: BLUEPRINT,
+			appIdentityProviders: [],
 		});
 		expect(appService.createApp).not.toHaveBeenCalled();
+	});
+
+	describe('sign-in', () => {
+		const GOOGLE = {
+			id: '0190a5d2-6f4b-7c3e-8a1d-2b3c4d5e6f80',
+			name: 'Google',
+			type: 'oidc' as const,
+		};
+		const OKTA = {
+			id: '0190a5d2-6f4b-7c3e-8a1d-2b3c4d5e6f81',
+			name: 'Okta',
+			type: 'oidc' as const,
+		};
+		const googleAuth = {
+			provider: 'identityProvider' as const,
+			identityProviderId: GOOGLE.id,
+			allowedEmailDomains: [],
+			previewWithN8n: true,
+		};
+
+		async function proposedBlueprint(signIn: unknown, providers = [GOOGLE, OKTA]) {
+			const { tool, appService } = setup();
+			appService.listIdentityProviders.mockResolvedValue(providers);
+			const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+			await executeTool(tool('create'), { blueprint: { ...BLUEPRINT, signIn } }, { suspend });
+			return suspend.mock.calls[0][0] as {
+				appBlueprint: AppBlueprint;
+				appIdentityProviders: unknown;
+			};
+		}
+
+		it('preselects the provider that the agent names and offers all providers', async () => {
+			const payload = await proposedBlueprint({
+				provider: 'identityProvider',
+				providerName: 'google',
+				allowedEmailDomains: ['acme.com'],
+			});
+
+			expect(payload.appBlueprint.auth).toEqual({
+				...googleAuth,
+				allowedEmailDomains: ['acme.com'],
+			});
+			expect(payload.appIdentityProviders).toEqual([GOOGLE, OKTA]);
+		});
+
+		it('preselects the only provider when the agent names none', async () => {
+			const payload = await proposedBlueprint({ provider: 'identityProvider' }, [GOOGLE]);
+
+			expect(payload.appBlueprint.auth).toEqual(googleAuth);
+		});
+
+		it.each([
+			{ case: 'n8n sign-in', signIn: { provider: 'n8n' } },
+			{ case: 'no unique match', signIn: { provider: 'identityProvider', providerName: 'GitHub' } },
+		])('keeps n8n sign-in for $case', async ({ signIn }) => {
+			const payload = await proposedBlueprint(signIn);
+
+			expect(payload.appBlueprint).not.toHaveProperty('auth');
+		});
+
+		it('keeps n8n sign-in when the providers cannot be read', async () => {
+			const { tool, appService } = setup();
+			appService.listIdentityProviders.mockRejectedValue(new Error('Forbidden'));
+			const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+
+			await executeTool(
+				tool('create'),
+				{ blueprint: { ...BLUEPRINT, signIn: { provider: 'identityProvider' } } },
+				{ suspend },
+			);
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({ appBlueprint: BLUEPRINT, appIdentityProviders: [] }),
+			);
+		});
+
+		it('creates the app with the approved sign-in', async () => {
+			const { tool, appService } = setup();
+			appService.createApp.mockResolvedValue(app(SERVER_ID));
+
+			await approveCreate(tool, { ...BLUEPRINT, auth: googleAuth });
+
+			expect(appService.createApp).toHaveBeenCalledWith(
+				expect.objectContaining({ auth: googleAuth }),
+			);
+		});
 	});
 
 	it('does not let the model prefill additional instructions', () => {

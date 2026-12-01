@@ -12,7 +12,13 @@ import { z } from 'zod';
 import type { AiPreferenceDto, AiPreferenceScope } from './ai-preference.schema';
 import { aiPreferenceScopeSchema } from './ai-preference.schema';
 import { assistantArtifactTypeSchema } from './assistant-thread-tabs.schema';
-import { appNameSchema, appNamespaceSchema, appPreviewElementSchema } from './app.schema';
+import {
+	appAuthInputSchema,
+	appNameSchema,
+	appNamespaceSchema,
+	appPreviewElementSchema,
+} from './app.schema';
+import { appIdentityProviderSummarySchema } from './app-identity-provider.schema';
 import { MAX_APP_BINDINGS } from './app-binding.schema';
 import { folderNameSchema } from './folder.schema';
 import type { McpRegistryServerIconResponse } from './mcp-registry.schema';
@@ -933,9 +939,28 @@ export const appBlueprintSchema = z.object({
 	description: z.string().trim().min(1).max(500),
 	theme: z.enum(['light', 'dark', 'both']),
 	bindings: z.array(appBlueprintBindingSchema).max(MAX_APP_BINDINGS).optional(),
+	/** How visitors sign in. Without it, they sign in with n8n. */
+	auth: appAuthInputSchema.optional(),
 	additionalInstructions: z.string().trim().min(1).max(2000).optional(),
 });
 export type AppBlueprint = z.infer<typeof appBlueprintSchema>;
+
+/**
+ * The sign-in that the agent proposes. The agent does not know provider IDs, so it
+ * names the provider. The tool picks the matching provider for the blueprint card.
+ */
+export const appBlueprintSignInSchema = z.discriminatedUnion('provider', [
+	z.object({ provider: z.literal('n8n') }),
+	z.object({
+		provider: z.literal('identityProvider'),
+		providerName: z.string().trim().max(64).optional(),
+		allowedEmailDomains: z
+			.array(z.string().trim().toLowerCase().min(1).max(253))
+			.max(50)
+			.optional(),
+	}),
+]);
+export type AppBlueprintSignIn = z.infer<typeof appBlueprintSignInSchema>;
 
 export const appBlueprintResumeSchema = z.object({
 	approved: z.boolean(),
@@ -1082,6 +1107,10 @@ export const confirmationRequestPayloadSchema = z.object({
 	appBlueprint: appBlueprintSchema
 		.optional()
 		.describe('Proposed app for the editable blueprint card (inputType=app-blueprint)'),
+	appIdentityProviders: z
+		.array(appIdentityProviderSummarySchema)
+		.optional()
+		.describe('Sign-in providers that the blueprint card offers (inputType=app-blueprint)'),
 });
 export type InstanceAiConfirmationRequestPayload = z.infer<typeof confirmationRequestPayloadSchema>;
 

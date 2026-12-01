@@ -5,10 +5,14 @@ import {
 	appBindingSchema,
 	appBlueprintResumeSchema,
 	appBlueprintSchema,
+	appBlueprintSignInSchema,
 	appDataTableBindingSchema,
+	appIdentityProviderSummarySchema,
 	type AppBinding,
 	type AppBuildResponse,
 	type AppBlueprint,
+	type AppBlueprintSignIn,
+	type AppIdentityProviderSummary,
 	appWorkflowBindingSchema,
 	APP_TOOL_NAME_BY_ACTION,
 	type AppToolAction,
@@ -37,7 +41,17 @@ const APP_URL_NOTE =
 const appIdSchema = z.string().uuid().describe('ID of the app');
 
 const labelSchema = z.string().max(255).describe('Short summary of the change set');
-const appBlueprintProposalSchema = appBlueprintSchema.omit({ additionalInstructions: true });
+const appBlueprintProposalSchema = appBlueprintSchema
+	.omit({ additionalInstructions: true, auth: true })
+	.extend({
+		signIn: appBlueprintSignInSchema
+			.optional()
+			.describe(
+				'How visitors sign in. Omit for n8n accounts. Use `identityProvider` when the user wants ' +
+					'visitors to sign in with an external provider such as Google, Microsoft or Okta. ' +
+					'Set `providerName` to the provider the user names. The user picks the final provider on the blueprint.',
+			),
+	});
 
 const ACTION_SCHEMAS = {
 	create: z.object({
@@ -169,6 +183,28 @@ async function open(
 	return result;
 }
 
+/**
+ * Picks the provider that the agent named. Without a name or a match, picks the
+ * only provider. Otherwise the blueprint keeps n8n sign-in.
+ */
+export function resolveSignIn(
+	signIn: AppBlueprintSignIn | undefined,
+	providers: AppIdentityProviderSummary[],
+): AppBlueprint['auth'] {
+	if (signIn?.provider !== 'identityProvider') return undefined;
+	const name = signIn.providerName?.toLowerCase();
+	const provider =
+		(name && providers.find((p) => p.name.toLowerCase().includes(name))) ||
+		(providers.length === 1 ? providers[0] : undefined);
+	if (!provider) return undefined;
+	return {
+		provider: 'identityProvider',
+		identityProviderId: provider.id,
+		allowedEmailDomains: signIn.allowedEmailDomains ?? [],
+		previewWithN8n: true,
+	};
+}
+
 async function createApp(
 	context: InstanceAiContext,
 	apps: InstanceAiAppService,
@@ -183,6 +219,7 @@ async function createApp(
 			name: blueprint.name,
 			namespace: blueprint.namespace,
 			id: pendingId,
+			auth: blueprint.auth,
 		}));
 	await reportChangedApp(context, app.id, async () => app);
 	return existing ? { app, alreadyCreated: true } : { app };
@@ -326,6 +363,7 @@ function createCreateAppTool(context: InstanceAiContext) {
 				severity: z.literal('info'),
 				inputType: z.literal('app-blueprint'),
 				appBlueprint: appBlueprintSchema,
+				appIdentityProviders: z.array(appIdentityProviderSummarySchema),
 			}),
 		)
 		.resume(appBlueprintResumeSchema)
@@ -334,12 +372,17 @@ function createCreateAppTool(context: InstanceAiContext) {
 				await withApps(context, async (apps) => {
 					const resumeData = ctx.resumeData;
 					if (!resumeData) {
+						const { signIn, ...proposal } = input.blueprint;
+						// Without access to the providers, the blueprint keeps n8n sign-in.
+						const providers = await apps.listIdentityProviders().catch(() => []);
+						const auth = resolveSignIn(signIn, providers);
 						return await ctx.suspend({
 							requestId: nanoid(),
 							message: `Review the blueprint for ${input.blueprint.name}`,
 							severity: 'info',
 							inputType: 'app-blueprint',
-							appBlueprint: input.blueprint,
+							appBlueprint: { ...proposal, ...(auth && { auth }) },
+							appIdentityProviders: providers,
 						});
 					}
 					if (!resumeData.approved) {

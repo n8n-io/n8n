@@ -4,6 +4,7 @@ export { AppVersion } from './versions/app-version.entity';
 export { AppArtifact, type AppArtifactRef } from './storage/app-artifact.entity';
 export { AppRepository } from './app.repository';
 export { AppsService } from './apps.service';
+export { AppIdentityProvidersService } from './identity-providers/app-identity-providers.service';
 export { AppGrantRevocation, registerAppGrantRevocation } from './auth/app-grant-revocation';
 export { AppVersionService } from './versions/app-version.service';
 export { AppBuildService } from './build/app-build.service';

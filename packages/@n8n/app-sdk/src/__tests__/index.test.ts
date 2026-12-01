@@ -33,6 +33,15 @@ afterEach(() => {
 });
 
 describe('createClient', () => {
+	it('signs out by loading the sign-out page of the app', () => {
+		const assign = vi.fn();
+		vi.stubGlobal('window', { location: { assign } });
+
+		createClient().signOut();
+
+		expect(assign).toHaveBeenCalledWith('/_n8n/auth/logout');
+	});
+
 	it('calls the same-origin app API with the app request header', async () => {
 		const body = {
 			user: {

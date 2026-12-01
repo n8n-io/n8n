@@ -374,6 +374,7 @@ function onApprovalSelect(key: string) {
 		<AppBlueprintCard
 			v-else-if="variant === 'app-blueprint' && input.appBlueprint"
 			:blueprint="input.appBlueprint"
+			:identity-providers="input.appIdentityProviders"
 			:read-only="isInactive"
 			data-test-id="assistant-agent-app-blueprint"
 			@submit="

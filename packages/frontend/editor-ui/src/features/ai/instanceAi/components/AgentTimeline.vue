@@ -316,6 +316,7 @@ function resolveAppBlueprint(tc: InstanceAiToolCallState): AppBlueprint | undefi
 						:request-id="block.toolCall.confirmation.requestId"
 						:input-thread-id="block.toolCall.confirmation.inputThreadId"
 						:blueprint="resolveAppBlueprint(block.toolCall)!"
+						:identity-providers="block.toolCall.confirmation.appIdentityProviders"
 						:failed="hasAppCreateError(block.toolCall)"
 						:read-only="isCardReadOnly(block.toolCall)"
 						:expired="block.toolCall.confirmation.expired"

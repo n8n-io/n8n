@@ -169,7 +169,7 @@ describe('AppPreview', () => {
 			await fireEvent.click(signOut);
 			expect(frame).toHaveAttribute(
 				'src',
-				'https://sales--preview.apps.example.com/_n8n/auth/app-1/logout',
+				'https://sales--preview.apps.example.com/_n8n/auth/logout',
 			);
 		},
 	);

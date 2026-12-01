@@ -53,7 +53,11 @@ Add components under `src/`. Keep files small and focused.
      workflows, data tables, and agents the app is likely to need. Do not delay
      the blueprint to design every resource or find every resource id. Mark a
      resource as `existing` and include its id only when you already know it.
-     Otherwise, mark it as `new`. Do not create or change a resource before the
+     Otherwise, mark it as `new`. If the user wants visitors to sign in with an
+     external provider, such as Google or Okta, set `signIn` to
+     `identityProvider` with the provider name and any email domains the user
+     gives. Otherwise, omit `signIn`. The user picks the final provider on the
+     blueprint. Do not create or change a resource before the
      user approves the blueprint. Approval creates the app. Build from the
      blueprint returned by the tool, not from your proposal.
      Then call `open_app` with the returned `app.id` before you edit files. After
@@ -173,6 +177,9 @@ const reply = await n8n.agents.support.chat(message).text();
 
 // Visitor: the signed-in n8n user, or an external visitor (`user.kind`).
 const { user } = await n8n.me();
+
+// Sign out: ends the app session and reloads the app.
+n8n.signOut();
 ```
 
 Every call throws `N8nAppError` with `status`, `code` and `message` on failure.
@@ -181,6 +188,11 @@ Show the user a short error message, and a loading state while a call runs.
 An app owner can choose an external sign-in provider, such as Google, that an
 instance admin set up. Then `user.kind` is `external`: the visitor is not an n8n user. Use
 `user.name` for display. External visitors cannot connect their own accounts.
+
+Always add a "Sign out" button to the app header. Show it only when
+`user.kind` is `external`, because n8n users sign out in n8n. The button calls
+`n8n.signOut()`. Add the button also when the blueprint uses n8n sign-in: the
+owner can change the provider later.
 
 A workflow can use the visitor's own accounts. When the visitor has not
 connected one, `run` throws code `credentials_required`, and

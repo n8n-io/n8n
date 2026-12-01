@@ -19,6 +19,7 @@ export type * from './types.js';
 
 /** The app API lives on the app origin, so requests never leave it. */
 export const DEFAULT_BASE_URL = '/_n8n/api/v1';
+const SIGN_OUT_PATH = '/_n8n/auth/logout';
 const REQUEST_HEADER = 'x-n8n-app-request';
 const POLL_INTERVALS_MS = [500, 1000, 2000, 5000];
 
@@ -95,6 +96,11 @@ export interface WorkflowClient<K extends WorkflowKey> {
 
 export interface N8nAppClient {
 	me(opts?: { signal?: AbortSignal }): Promise<MeResponse>;
+	/**
+	 * Ends the visitor's session in this app and reloads it, so the visitor signs in again.
+	 * The visitor stays signed in at the identity provider.
+	 */
+	signOut(): void;
 	bindings(opts?: { signal?: AbortSignal }): Promise<RuntimeBinding[]>;
 	workflows: { [K in WorkflowKey]: WorkflowClient<K> };
 	tables: { [K in TableKey]: TableClient<K> };
@@ -421,6 +427,7 @@ export function createClient(opts: { baseUrl?: string } = {}): N8nAppClient {
 	return {
 		me: async (meOpts) =>
 			expect(isMe)(await call('/me', { method: 'GET', signal: meOpts?.signal })),
+		signOut: () => window.location.assign(SIGN_OUT_PATH),
 		bindings: async (bindingOpts) =>
 			expect(isBindingList)(
 				await call('/bindings', { method: 'GET', signal: bindingOpts?.signal }),

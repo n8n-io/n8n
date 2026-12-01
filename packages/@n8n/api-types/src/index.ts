@@ -474,6 +474,7 @@ export {
 	confirmationRequestPayloadSchema,
 	confirmationInputTypeSchema,
 	appBlueprintSchema,
+	appBlueprintSignInSchema,
 	appBlueprintResumeSchema,
 	instanceAiTargetApprovalSchema,
 	channelConfigSchema,
@@ -654,6 +655,7 @@ export type {
 	InstanceAiRunLimitReason,
 	InstanceAiRunLimitMeta,
 	AppBlueprint,
+	AppBlueprintSignIn,
 	AppBlueprintResume,
 } from './schemas/instance-ai.schema';
 

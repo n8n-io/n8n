@@ -1,10 +1,18 @@
 <script setup lang="ts">
-import { appNameSchema, type AppBlueprint, type InstanceAiConfirmRequest } from '@n8n/api-types';
+import {
+	appAuthInputSchema,
+	appNameSchema,
+	type AppBlueprint,
+	type AppIdentityProviderSummary,
+	type InstanceAiConfirmRequest,
+} from '@n8n/api-types';
 import {
 	N8nBadge,
 	N8nButton,
 	N8nIcon,
 	N8nInput,
+	N8nOption,
+	N8nSelect,
 	N8nTag,
 	N8nText,
 	type IconName,
@@ -18,6 +26,8 @@ type AppBlueprintBinding = NonNullable<AppBlueprint['bindings']>[number];
 
 const props = defineProps<{
 	blueprint: AppBlueprint;
+	/** The sign-in providers that the user can pick. Without providers, the app uses n8n sign-in. */
+	identityProviders?: AppIdentityProviderSummary[];
 	readOnly?: boolean;
 	/** n8n tried to create the app after approval and failed. */
 	failed?: boolean;
@@ -28,6 +38,26 @@ const emit = defineEmits<{ submit: [body: InstanceAiConfirmRequest] }>();
 const i18n = useI18n();
 const name = ref(props.blueprint.name);
 const additionalInstructions = ref(props.blueprint.additionalInstructions ?? '');
+
+const N8N = 'n8n';
+const auth = props.blueprint.auth;
+const signInProvider = ref(auth?.provider === 'identityProvider' ? auth.identityProviderId : N8N);
+const allowedEmailDomains = ref(
+	auth?.provider === 'identityProvider' ? auth.allowedEmailDomains.join(', ') : '',
+);
+const editedAuth = computed(() =>
+	signInProvider.value === N8N
+		? undefined
+		: appAuthInputSchema.safeParse({
+				provider: 'identityProvider',
+				identityProviderId: signInProvider.value,
+				allowedEmailDomains: allowedEmailDomains.value
+					.split(',')
+					.map((domain) => domain.trim())
+					.filter(Boolean),
+				previewWithN8n: true,
+			}),
+);
 
 const bindingIcons: Record<AppBlueprintBinding['kind'], IconName> = {
 	workflow: 'workflow',
@@ -42,6 +72,7 @@ const editedBlueprint = computed<AppBlueprint>(() => ({
 	description: props.blueprint.description,
 	theme: props.blueprint.theme,
 	...(props.blueprint.bindings ? { bindings: props.blueprint.bindings } : {}),
+	...(editedAuth.value?.success ? { auth: editedAuth.value.data } : {}),
 	...(additionalInstructions.value.trim()
 		? { additionalInstructions: additionalInstructions.value.trim() }
 		: {}),
@@ -49,7 +80,8 @@ const editedBlueprint = computed<AppBlueprint>(() => ({
 const isValid = computed(
 	() =>
 		appNameSchema.safeParse(editedBlueprint.value.name).success &&
-		editedBlueprint.value.description.length > 0,
+		editedBlueprint.value.description.length > 0 &&
+		editedAuth.value?.success !== false,
 );
 
 function startBuilding() {
@@ -104,6 +136,43 @@ function cancel() {
 					data-test-id="instance-ai-app-blueprint-name"
 				/>
 			</label>
+
+			<div v-if="identityProviders?.length" :class="$style.signIn">
+				<label :class="$style.field">
+					<N8nText size="medium" color="text-dark">{{
+						i18n.baseText('instanceAi.appBlueprint.signIn.provider')
+					}}</N8nText>
+					<N8nSelect
+						v-model="signInProvider"
+						size="medium"
+						:disabled="readOnly"
+						data-test-id="instance-ai-app-blueprint-sign-in"
+					>
+						<N8nOption :value="N8N" :label="i18n.baseText('instanceAi.appBlueprint.signIn.n8n')" />
+						<N8nOption
+							v-for="provider in identityProviders"
+							:key="provider.id"
+							:value="provider.id"
+							:label="provider.name"
+						/>
+					</N8nSelect>
+				</label>
+				<label v-if="signInProvider !== N8N" :class="$style.field">
+					<N8nText size="medium" color="text-dark">{{
+						i18n.baseText('instanceAi.appBlueprint.signIn.domains')
+					}}</N8nText>
+					<N8nInput
+						v-model="allowedEmailDomains"
+						size="medium"
+						placeholder="example.com, example.org"
+						:disabled="readOnly"
+						data-test-id="instance-ai-app-blueprint-sign-in-domains"
+					/>
+					<N8nText size="small" color="text-light">{{
+						i18n.baseText('instanceAi.appBlueprint.signIn.domainsHint')
+					}}</N8nText>
+				</label>
+			</div>
 
 			<div v-if="blueprint.bindings?.length" :class="$style.bindings">
 				<N8nText size="medium" color="text-dark" bold>
@@ -233,6 +302,11 @@ function cancel() {
 	gap: var(--spacing--2xs);
 	min-width: 0;
 	margin-top: var(--spacing--xs);
+}
+
+.signIn {
+	display: flex;
+	flex-direction: column;
 }
 
 .bindings {

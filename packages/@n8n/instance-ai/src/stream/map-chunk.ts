@@ -16,6 +16,7 @@ import {
 	credentialDestinationSchema,
 	testListenerCardSchema,
 	appBlueprintSchema,
+	appIdentityProviderSummarySchema,
 	confirmationInputTypeSchema,
 	type InstanceAiEvent,
 	type InstanceAiConfirmationInputType,
@@ -244,7 +245,10 @@ function parseSchemaArray<T>(value: unknown, schema: z.ZodType<T>): T[] | undefi
 	return parsed.length > 0 ? parsed : undefined;
 }
 
-function parseSchemaRecord<T>(value: unknown, schema: z.ZodType<T>): T | undefined {
+function parseSchemaRecord<S extends z.ZodTypeAny>(
+	value: unknown,
+	schema: S,
+): z.output<S> | undefined {
 	if (!isRecord(value)) return undefined;
 	const parsed = schema.safeParse(value);
 	return parsed.success ? parsed.data : undefined;
@@ -356,6 +360,10 @@ function mapSuspendedChunk(
 	);
 	const testListener = parseSchemaRecord(suspendPayload.testListener, testListenerCardSchema);
 	const appBlueprint = parseSchemaRecord(suspendPayload.appBlueprint, appBlueprintSchema);
+	const appIdentityProviders = parseSchemaArray(
+		suspendPayload.appIdentityProviders,
+		appIdentityProviderSummarySchema,
+	);
 	// A test run of the target Agent pauses for the target's own tool approvals.
 	const isTargetTestRun =
 		resolveBuilderToolName(call.toolName) === AGENT_BUILDER_TOOL_NAMES.CALL_AGENT;
@@ -406,6 +414,7 @@ function mapSuspendedChunk(
 			...(mcpConnectRequest ? { mcpConnectRequest } : {}),
 			...(testListener ? { testListener } : {}),
 			...(appBlueprint ? { appBlueprint } : {}),
+			...(appIdentityProviders ? { appIdentityProviders } : {}),
 		},
 	};
 }

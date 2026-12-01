@@ -61,6 +61,8 @@ import type {
 	WorkflowReviewBlockedDetails,
 	InstanceAiAgentFeedbackCategory,
 	InstanceAiAgentFeedbackSeverity,
+	AppAuthInput,
+	AppIdentityProviderSummary,
 } from '@n8n/api-types';
 import type { NodeJSON, OutputSchemaLookup, WorkflowJSON } from '@n8n/workflow-sdk';
 import type {
@@ -1374,7 +1376,10 @@ export interface InstanceAiAppService {
 		name: string;
 		namespace: string;
 		id?: string;
+		auth?: AppAuthInput;
 	}): Promise<InstanceAiApp>;
+	/** The sign-in providers that an app of the project can use. */
+	listIdentityProviders(): Promise<AppIdentityProviderSummary[]>;
 	listApps(query: { name?: string }): Promise<{ data: InstanceAiApp[]; count: number }>;
 	getApp(appId: string): Promise<InstanceAiApp>;
 	findApp(appId: string): Promise<InstanceAiApp | undefined>;

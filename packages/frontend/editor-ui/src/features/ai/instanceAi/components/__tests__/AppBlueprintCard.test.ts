@@ -1,5 +1,6 @@
 import type { AppBlueprint } from '@n8n/api-types';
 import { createComponentRenderer } from '@/__tests__/render';
+import { fireEvent } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 
 import AppBlueprintCard from '../AppBlueprintCard.vue';
@@ -27,6 +28,27 @@ const blueprint: AppBlueprint = {
 };
 
 const renderComponent = createComponentRenderer(AppBlueprintCard);
+
+const GOOGLE = {
+	id: '0190a5d2-6f4b-7c3e-8a1d-2b3c4d5e6f80',
+	name: 'Google',
+	type: 'oidc' as const,
+};
+const OKTA = { id: '0190a5d2-6f4b-7c3e-8a1d-2b3c4d5e6f81', name: 'Okta', type: 'oidc' as const };
+const googleAuth = {
+	provider: 'identityProvider' as const,
+	identityProviderId: GOOGLE.id,
+	allowedEmailDomains: ['acme.com'],
+	previewWithN8n: true,
+};
+
+async function selectOption(select: HTMLElement, label: string) {
+	const listboxId = select.querySelector('input')?.getAttribute('aria-controls');
+	const option = Array.from(
+		document.getElementById(listboxId!)?.querySelectorAll('[role="option"]') ?? [],
+	).find((element) => element.textContent === label);
+	await fireEvent.click(option!);
+}
 
 describe('AppBlueprintCard', () => {
 	it('starts building with the edited title', async () => {
@@ -165,5 +187,66 @@ describe('AppBlueprintCard', () => {
 		expect(getByTestId('instance-ai-app-blueprint-instructions')).toBeDisabled();
 		expect(getByTestId('instance-ai-app-blueprint-instructions')).toHaveValue('Use compact cards.');
 		expect(queryByTestId('instance-ai-app-blueprint-start')).not.toBeInTheDocument();
+	});
+
+	describe('sign-in', () => {
+		it('hides the sign-in when the instance has no providers', () => {
+			const { queryByTestId } = renderComponent({ props: { blueprint } });
+
+			expect(queryByTestId('instance-ai-app-blueprint-sign-in')).not.toBeInTheDocument();
+		});
+
+		it('keeps the proposed provider and domains', async () => {
+			const { emitted, getByTestId } = renderComponent({
+				props: { blueprint: { ...blueprint, auth: googleAuth }, identityProviders: [GOOGLE, OKTA] },
+			});
+
+			expect(getByTestId('instance-ai-app-blueprint-sign-in-domains')).toHaveValue('acme.com');
+			await userEvent.click(getByTestId('instance-ai-app-blueprint-start'));
+
+			expect(emitted().submit?.[0]).toEqual([
+				{ kind: 'appBlueprint', approved: true, blueprint: { ...blueprint, auth: googleAuth } },
+			]);
+		});
+
+		it('starts building with the provider and domains that the user picks', async () => {
+			const { emitted, getByTestId } = renderComponent({
+				props: { blueprint, identityProviders: [GOOGLE, OKTA] },
+			});
+
+			await selectOption(getByTestId('instance-ai-app-blueprint-sign-in'), 'Okta');
+			await userEvent.type(
+				getByTestId('instance-ai-app-blueprint-sign-in-domains'),
+				'Acme.com, example.org',
+			);
+			await userEvent.click(getByTestId('instance-ai-app-blueprint-start'));
+
+			expect(emitted().submit?.[0]).toEqual([
+				{
+					kind: 'appBlueprint',
+					approved: true,
+					blueprint: {
+						...blueprint,
+						auth: {
+							...googleAuth,
+							identityProviderId: OKTA.id,
+							allowedEmailDomains: ['acme.com', 'example.org'],
+						},
+					},
+				},
+			]);
+		});
+
+		it('switches back to n8n sign-in', async () => {
+			const { emitted, getByTestId, queryByTestId } = renderComponent({
+				props: { blueprint: { ...blueprint, auth: googleAuth }, identityProviders: [GOOGLE] },
+			});
+
+			await selectOption(getByTestId('instance-ai-app-blueprint-sign-in'), 'n8n account');
+			expect(queryByTestId('instance-ai-app-blueprint-sign-in-domains')).not.toBeInTheDocument();
+			await userEvent.click(getByTestId('instance-ai-app-blueprint-start'));
+
+			expect(emitted().submit?.[0]).toEqual([{ kind: 'appBlueprint', approved: true, blueprint }]);
+		});
 	});
 });

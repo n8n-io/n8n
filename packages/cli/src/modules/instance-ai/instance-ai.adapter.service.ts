@@ -3,6 +3,7 @@ import { braveSearch, searxngSearch, type WebSearchResponse } from '@n8n/ai-util
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	CreateAppDto,
+	UpdateAppDto,
 	ListAppsQueryDto,
 	SetAppBindingsDto,
 	CONFIG_EVALUATIONS_FLAG,
@@ -3851,10 +3852,16 @@ export class InstanceAiAdapterService {
 		const services = async (scope: Scope) => {
 			if (scope === 'app:create' || scope === 'app:update') this.assertInstanceNotReadOnly('apps');
 			await assertProjectScope([scope], projectId);
-			const { AppsService, AppSourceArchiveService, AppBindingsService, renderBindingTypes } =
-				await import('@n8n/backend-module-apps');
+			const {
+				AppsService,
+				AppSourceArchiveService,
+				AppBindingsService,
+				AppIdentityProvidersService,
+				renderBindingTypes,
+			} = await import('@n8n/backend-module-apps');
 			return {
 				apps: Container.get(AppsService),
+				identityProviders: () => Container.get(AppIdentityProvidersService),
 				sources: Container.get(AppSourceArchiveService),
 				bindings: () => Container.get(AppBindingsService),
 				renderBindingTypes,
@@ -3867,8 +3874,9 @@ export class InstanceAiAdapterService {
 		): InstanceAiApp => ({ ...app, url: apps.appUrl(app.namespace) });
 
 		return {
-			createApp: async ({ name, namespace, id }) => {
+			createApp: async ({ name, namespace, id, auth }) => {
 				const { apps } = await services('app:create');
+				if (auth) await services('app:update');
 				// The user doesn't see the namespace on the plan card, so a taken
 				// namespace moves on to the next numbered one instead of failing.
 				for (const candidate of appNamespaceCandidates(namespace, apps.maxNamespaceLength())) {
@@ -3878,13 +3886,21 @@ export class InstanceAiAdapterService {
 							CreateAppDto.parse({ name, namespace: candidate }),
 							{ id, actor },
 						);
-						return withUrl(apps, app);
+						if (auth?.provider !== 'identityProvider') return withUrl(apps, app);
+						return withUrl(
+							apps,
+							await apps.updateApp(projectId, app.id, UpdateAppDto.parse({ auth })),
+						);
 					} catch (error) {
 						// The namespace is the only unique field that the Assistant picks.
 						if (!(error instanceof ConflictError)) throw error;
 					}
 				}
 				throw new AppNamespaceTakenError(namespace);
+			},
+			listIdentityProviders: async () => {
+				const { identityProviders } = await services('app:update');
+				return await identityProviders().listSummaries();
 			},
 			listApps: async ({ name }) => {
 				const { apps } = await services('app:list');

@@ -186,7 +186,7 @@ async function openInNewTab() {
 
 function signOut() {
 	if (!previewOrigin.value) return;
-	frameSrc.value = `${previewOrigin.value}/_n8n/auth/${props.app.id}/logout`;
+	frameSrc.value = `${previewOrigin.value}/_n8n/auth/logout`;
 }
 
 function postInspectCommand(type: 'inspect:enable' | 'inspect:disable' | 'inspect:clear') {

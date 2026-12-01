@@ -31,7 +31,7 @@ export class AppAuthController {
 		await this.auth.showSignIn(req, res, String(req.params.appId));
 	}
 
-	@Get('/_n8n/auth/:appId/logout', routeOptions)
+	@Get('/_n8n/auth/logout', routeOptions)
 	signOut(req: Request, res: Response) {
 		this.auth.signOut(req, res);
 	}
