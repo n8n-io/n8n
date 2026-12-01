@@ -43,7 +43,7 @@ import { UserService } from '@/services/user.service';
 import { EnterpriseWorkflowService } from '@/workflows/workflow.service.ee';
 import { createFolder } from '@test-integration/db/folders';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
-import { hasColumn, hasTable } from '@test-integration/db/schema';
+import { hasColumn, hasTable, runMigration } from '@test-integration/db/schema';
 import {
 	createAdmin,
 	createChatUser,
@@ -1152,41 +1152,6 @@ function findMigration(name: string) {
 	);
 	if (!migration) throw new Error(`${name} is not registered.`);
 	return migration;
-}
-
-async function runMigration(migration: MigrationInterface, direction: 'up' | 'down') {
-	const runner = Container.get(DataSource).createQueryRunner();
-	let beforeMigrationCalled = false;
-	let transactionStarted = false;
-	try {
-		if (direction === 'up' || migration.withFKsDisabled === true) {
-			await runner.beforeMigration();
-			beforeMigrationCalled = true;
-		}
-		await runner.startTransaction();
-		transactionStarted = true;
-		await migration[direction](runner);
-		await runner.commitTransaction();
-		transactionStarted = false;
-		if (beforeMigrationCalled) {
-			await runner.afterMigration();
-			beforeMigrationCalled = false;
-		}
-	} catch (error) {
-		if (transactionStarted && runner.isTransactionActive) {
-			try {
-				await runner.rollbackTransaction();
-			} catch {}
-		}
-		if (beforeMigrationCalled) {
-			try {
-				await runner.afterMigration();
-			} catch {}
-		}
-		throw error;
-	} finally {
-		await runner.release();
-	}
 }
 
 it('reverts and reapplies the configuration schema', async () => {

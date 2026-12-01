@@ -26,7 +26,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ConflictError } from '@n8n/errors';
-import { DataSource, type MigrationInterface } from '@n8n/typeorm';
+import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { calculateWorkflowChecksum } from 'n8n-workflow';
 
@@ -42,7 +42,7 @@ import {
 	WorkflowMutationHooksProxy,
 	WorkflowPublishGuardProxy,
 } from '@n8n/backend-services';
-import { hasColumn } from '@test-integration/db/schema';
+import { hasColumn, runMigration } from '@test-integration/db/schema';
 import { createAdmin, createUser } from '@test-integration/db/users';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
@@ -835,40 +835,6 @@ it('reverts and reapplies the review schema before suggestions are created', asy
 		({ constructor }) => constructor.name === 'AddWorkflowSuggestionReviewState1791374893870',
 	);
 	if (!migration) throw new Error('The workflow suggestion review migration is not registered.');
-	const runMigration = async (target: MigrationInterface, direction: 'up' | 'down') => {
-		const migrationRunner = db.createQueryRunner();
-		let beforeMigrationCalled = false;
-		let transactionStarted = false;
-		try {
-			if (direction === 'up' || target.withFKsDisabled === true) {
-				await migrationRunner.beforeMigration();
-				beforeMigrationCalled = true;
-			}
-			await migrationRunner.startTransaction();
-			transactionStarted = true;
-			await target[direction](migrationRunner);
-			await migrationRunner.commitTransaction();
-			transactionStarted = false;
-			if (beforeMigrationCalled) {
-				await migrationRunner.afterMigration();
-				beforeMigrationCalled = false;
-			}
-		} catch (error) {
-			if (transactionStarted && migrationRunner.isTransactionActive) {
-				try {
-					await migrationRunner.rollbackTransaction();
-				} catch {}
-			}
-			if (beforeMigrationCalled) {
-				try {
-					await migrationRunner.afterMigration();
-				} catch {}
-			}
-			throw error;
-		} finally {
-			await migrationRunner.release();
-		}
-	};
 	const table = suggestions.metadata.tablePath;
 	const columns = [
 		'resultKind',
