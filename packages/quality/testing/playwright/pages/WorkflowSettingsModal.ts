@@ -104,9 +104,17 @@ export class WorkflowSettingsModal extends BasePage {
 			.locator('input');
 	}
 
-	/** The input of a select field shows the label of the selected option. */
+	/** The input of an N8nSelect shows the label of the selected option. */
 	getSelectInput(field: Locator): Locator {
 		return field.locator('input');
+	}
+
+	/**
+	 * The label of a closed N8nSelect2. The test id is the trigger, and the
+	 * trigger has no input.
+	 */
+	getSelectLabel(field: Locator): Locator {
+		return field;
 	}
 
 	/** Opens a select field and selects the option with the given label. */
