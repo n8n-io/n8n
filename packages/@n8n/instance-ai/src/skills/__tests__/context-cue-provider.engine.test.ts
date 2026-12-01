@@ -72,8 +72,11 @@ describe('createInstanceAiContextCueProvider — workflow engine', () => {
 		(newWorkflowEngine) => {
 			const sets = getInstanceAiContextCueSets({ engineV2Available: true, newWorkflowEngine });
 
+			const cue = errorWorkflowCue(sets);
+
 			expect(sets[2]).toBe(POST_BUILD_FLOW_CUES);
-			expect(errorWorkflowCue(sets)?.phase).toBeUndefined();
+			expect(cue).toBeDefined();
+			expect(cue?.phase).toBeUndefined();
 		},
 	);
 
