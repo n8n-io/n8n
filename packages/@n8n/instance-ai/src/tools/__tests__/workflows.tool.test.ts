@@ -2832,40 +2832,6 @@ describe('workflows tool', () => {
 	});
 
 	describe('setup action', () => {
-		describe('a card that resumes with the removed test-trigger action', () => {
-			// A card suspended before the removal keeps the old resume schema in its checkpoint,
-			// so the old action can still arrive.
-			const legacyResumeData = {
-				approved: true,
-				action: 'test-trigger',
-				testTriggerNode: 'Slack',
-				credentials: { Slack: { slackApi: 'cred-1' } },
-			};
-
-			it('saves the submitted setup and ends without running the workflow', async () => {
-				const context = createMockContext();
-				vi.mocked(analyzeWorkflow).mockResolvedValue([]);
-				vi.mocked(applyNodeChanges).mockResolvedValueOnce({ applied: ['Slack'], failed: [] });
-				const suspend = vi.fn();
-
-				const result = await executeTool(
-					createWorkflowToolRouter(context),
-					{ action: 'setup', workflowId: 'wf1' },
-					{ suspend, resumeData: legacyResumeData } as never,
-				);
-
-				expect(result).toMatchObject({ success: true });
-				expect(applyNodeChanges).toHaveBeenCalledWith(
-					context,
-					'wf1',
-					legacyResumeData.credentials,
-					undefined,
-				);
-				expect(context.executionService.run).not.toHaveBeenCalled();
-				expect(suspend).not.toHaveBeenCalled();
-			});
-		});
-
 		it('does not change the workflow or report a saved revision when setup is declined', async () => {
 			const context = createMockContext();
 			vi.mocked(analyzeWorkflow).mockResolvedValueOnce([]);

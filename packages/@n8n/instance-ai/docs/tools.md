@@ -514,7 +514,7 @@ the host adds a private `workflow-test-request` block that identifies the target
 If required setup remains open, the agent reports those items and ends the turn
 without a run. Otherwise, it runs the saved workflow through `workflow_builder_executions(action="run")`, inspects
 the output, and reports the test result in chat. Execution approval policy still
-applies. The new panel does not use the wizard's trigger-test resume loop.
+applies.
 
 ### `publish_workflow`
 
