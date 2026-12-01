@@ -163,7 +163,7 @@ const configDescription = computed(() => {
 
 const prompt = computed(() =>
 	i18n.baseText('mcpServers.share.prompt.text', {
-		interpolate: { name: props.server.name, url: props.server.serverUrl },
+		interpolate: { slug: props.server.slug, url: props.server.serverUrl },
 	}),
 );
 

@@ -67,7 +67,7 @@ describe('McpServerClientSetup', () => {
 		expect(screen.getByDisplayValue(SERVER_URL)).toBeInTheDocument();
 		expect(
 			screen.getByText(
-				'On Claude Team and Enterprise plans, an owner adds the server for the organization.',
+				'On Claude Team and Enterprise plans, ask an owner to add the server for the organization. Then connect to it with your own account.',
 			),
 		).toBeInTheDocument();
 	});
@@ -194,12 +194,12 @@ describe('McpServerClientSetup', () => {
 		render();
 
 		expect(screen.getByTestId('mcp-client-setup-prompt')).toHaveTextContent(
-			'Connect to the "Sales tools" MCP server on n8n:',
+			'Connect to the "sales-tools" MCP server on n8n:',
 		);
 		await userEvent.click(screen.getByTestId('mcp-client-setup-copy-prompt'));
 
 		expect(copy).toHaveBeenCalledWith(
-			`Connect to the "Sales tools" MCP server on n8n:\n${SERVER_URL}`,
+			`Connect to the "sales-tools" MCP server on n8n:\n${SERVER_URL}`,
 		);
 		expect(toast.showMessage).toHaveBeenCalledWith({ type: 'success', title: 'Prompt copied' });
 		expectTracked('any', 'copy_prompt');
