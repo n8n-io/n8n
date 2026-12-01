@@ -284,17 +284,30 @@ describe('AgentsCredentialProvider', () => {
 
 	it('serves a run with its own ctx and keeps the scope of the original provider', async () => {
 		const credentialsService = mock<CredentialsService>();
-		credentialsService.findAllCredentialIdsForProject.mockResolvedValue([
-			credential({ id: 'project-cred', name: 'Project Slack' }),
+		const user = { id: 'user-1' } as User;
+		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
+			{
+				...listItem({ id: 'allowed' }),
+				description: null,
+				createdAt: '2024-01-01T00:00:00.000Z',
+				updatedAt: '2024-01-01T00:00:00.000Z',
+				scopes: [],
+				isManaged: false,
+				isGlobal: false,
+				isResolvable: false,
+				currentUserHasAccess: true,
+				homeProject: null,
+				sharedWithProjects: [],
+				sharedRoute: 'project',
+			},
 		]);
-		credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
 		const buildCtx = {};
-		const runCtx = { requester: { id: 'user-1', type: 'person' as const, role: {} as never } };
+		const runCtx = { requester: { id: 'user-2', type: 'person' as const, role: {} as never } };
 
 		const provider = new AgentsCredentialProvider(
 			credentialsService,
 			'project-1',
-			undefined,
+			user,
 			'agent-1',
 			buildCtx,
 		);
@@ -302,9 +315,15 @@ describe('AgentsCredentialProvider', () => {
 
 		expect(provider.ctx).toBe(buildCtx);
 		expect(bound.ctx).toBe(runCtx);
+		// The bound provider keeps the user and the project of the original one.
 		await expect(bound.list()).resolves.toEqual([
-			{ id: 'project-cred', name: 'Project Slack', type: 'slackApi' },
+			{ id: 'allowed', name: 'Slack', type: 'slackApi' },
 		]);
-		expect(credentialsService.findAllCredentialIdsForProject).toHaveBeenCalledWith('project-1');
+		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
+			projectId: 'project-1',
+			excludePersonalRoute: true,
+			excludeResolvable: true,
+		});
+		expect(credentialsService.findAllCredentialIdsForProject).not.toHaveBeenCalled();
 	});
 });
