@@ -6,36 +6,47 @@ export interface GatewayActionChip {
 	nodeTypeName: string;
 	title: string;
 	iconUrl?: string;
+	/** Phrases that tell the action fits a workflow, with words joined by `-`. */
+	tags: readonly string[];
 }
 
 export interface GatewayActionsOffer {
 	workflowId: string;
-	/** Empty while the user has attached every action, so the offer row stays. */
+	/** Empty while the user has attached every offered action, so the offer row stays. */
 	chips: GatewayActionChip[];
+}
+
+/** The parts of a workflow node that the offer reads. */
+export interface GatewayActionsOfferNode {
+	type: string;
+	name: string;
+	parameters?: unknown;
 }
 
 export interface GatewayActionsOfferInput {
 	isRunSettled: boolean;
+	/** The workflow that the reply built or, under an answer, the latest one in the thread. */
 	latestBuildWorkflowId: string | null;
+	/**
+	 * Whether the reply to the latest user message built the workflow. Under a
+	 * reply that only answers, the built nodes would match every time, so only the
+	 * question counts.
+	 */
+	replyBuiltWorkflow: boolean;
 	lastRunSucceeded: boolean;
 	isAiGatewayEnabled: boolean;
 	/** `undefined` until the wallet is loaded. */
 	balance: number | undefined;
 	actions: readonly GatewayActionChip[];
+	/** The latest user message: the build request or the question. */
+	requestText: string;
 	/** `undefined` until the workflow is loaded. */
-	workflowNodeTypes: readonly string[] | undefined;
+	workflowNodes: readonly GatewayActionsOfferNode[] | undefined;
 	attachedSlugs: readonly string[];
-	dismissedKeys: readonly string[];
 }
 
-/**
- * Dismissal key for the offer, stored with the other keys in
- * `dismissedContextKeys`. Scoped per workflow, so dismissing it for one workflow
- * does not hide it for another built later in the same thread.
- */
-export function gatewayActionsOfferKey(workflowId: string): string {
-	return `gateway-actions:${workflowId}`;
-}
+/** More chips would turn a suggestion into a catalog. */
+const MAX_OFFERED_ACTIONS = 3;
 
 /** The active actions in the MCP registry list, as offer chips. */
 export function toGatewayActionChips(
@@ -48,13 +59,65 @@ export function toGatewayActionChips(
 			nodeTypeName: server.nodeTypeName,
 			title: server.title,
 			iconUrl: server.icons[0]?.src,
+			tags: server.tags ?? [],
 		}));
 }
 
+/** Lowercase words with one space around each, so a phrase matches whole words only. */
+function toWords(text: string): string {
+	const words = text
+		.toLowerCase()
+		.replace(/[^\p{L}\p{N}]+/gu, ' ')
+		.trim();
+	return ` ${words} `;
+}
+
 /**
- * The offer after a build, or `null`. It shows only once the requested
- * automation works and the run is over, so it never delays or replaces the
- * answer, and only while Gateway credits can pay for the actions.
+ * The actions that have a tag in the text, most matched tags first, catalog
+ * order on a tie. Plain word matching on purpose: it costs no model call, and
+ * the gateway owns the tags, so a new action needs no change here.
+ */
+export function matchGatewayActions(
+	actions: readonly GatewayActionChip[],
+	text: string,
+): GatewayActionChip[] {
+	const words = toWords(text);
+	const scored = actions.map((action) => ({
+		action,
+		score: action.tags.filter((tag) => {
+			const phrase = tag.split('-').join(' ');
+			return words.includes(` ${phrase} `) || words.includes(` ${phrase}s `);
+		}).length,
+	}));
+	return scored
+		.filter(({ score }) => score > 0)
+		.sort((a, b) => b.score - a.score)
+		.map(({ action }) => action);
+}
+
+function collectStrings(value: unknown, into: string[]): void {
+	if (typeof value === 'string') into.push(value);
+	else if (Array.isArray(value)) for (const item of value) collectStrings(item, into);
+	else if (typeof value === 'object' && value !== null) {
+		for (const item of Object.values(value)) collectStrings(item, into);
+	}
+}
+
+/** The request and the text of the built nodes: names, prompts, form fields, expressions. */
+function buildText(requestText: string, nodes: readonly GatewayActionsOfferNode[]): string {
+	const strings = [requestText];
+	for (const node of nodes) {
+		strings.push(node.name);
+		collectStrings(node.parameters, strings);
+	}
+	return strings.join('\n');
+}
+
+/**
+ * The offer under the latest reply, or `null`. It needs a workflow whose test
+ * run worked and a reply that is over, so it never delays or replaces the
+ * answer. It offers only actions that fit, and only while Gateway credits can
+ * pay for them.
  */
 export function getGatewayActionsOffer(
 	input: GatewayActionsOfferInput,
@@ -62,13 +125,16 @@ export function getGatewayActionsOffer(
 	const workflowId = input.latestBuildWorkflowId;
 	if (!input.isRunSettled || !workflowId || !input.lastRunSucceeded) return null;
 	if (!input.isAiGatewayEnabled || input.balance === undefined || input.balance <= 0) return null;
-	if (!input.workflowNodeTypes) return null;
-	if (input.dismissedKeys.includes(gatewayActionsOfferKey(workflowId))) return null;
+	if (!input.workflowNodes) return null;
 
-	const inWorkflow = new Set(input.workflowNodeTypes);
+	const inWorkflow = new Set(input.workflowNodes.map((node) => node.type));
 	const missing = input.actions.filter((action) => !inWorkflow.has(action.nodeTypeName));
-	if (missing.length === 0) return null;
+	const text = input.replyBuiltWorkflow
+		? buildText(input.requestText, input.workflowNodes)
+		: input.requestText;
+	const offered = matchGatewayActions(missing, text).slice(0, MAX_OFFERED_ACTIONS);
+	if (offered.length === 0) return null;
 
 	const attached = new Set(input.attachedSlugs);
-	return { workflowId, chips: missing.filter((action) => !attached.has(action.slug)) };
+	return { workflowId, chips: offered.filter((action) => !attached.has(action.slug)) };
 }

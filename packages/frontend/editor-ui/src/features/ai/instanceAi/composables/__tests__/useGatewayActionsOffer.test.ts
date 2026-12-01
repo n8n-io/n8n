@@ -2,12 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { effectScope, ref, type EffectScope } from 'vue';
 import type { McpRegistryServerResponse } from '@n8n/api-types';
+import type { ArtifactTurn } from '../../artifactTurns';
 
 const fetchMcpRegistryCatalog = vi.fn();
 const getWorkflow = vi.fn();
 const fetchWallet = vi.fn();
-const getThreadMetadata = vi.fn();
-const updateThreadMetadata = vi.fn();
 const latestBuild = ref<{ workflowId: string; toolCallId: string } | undefined>();
 const latestRuns = ref(new Map<string, { executionId: string; status: 'success' | 'error' }>());
 const aiGateway = { balance: 5 as number | undefined, fetchWallet };
@@ -22,12 +21,14 @@ vi.mock('@/app/api/workflows', () => ({
 vi.mock('@/app/stores/aiGateway.store', () => ({ useAiGatewayStore: () => aiGateway }));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
 vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
-vi.mock('../../instanceAi.store', () => ({
-	useInstanceAiStore: () => ({ getThreadMetadata, updateThreadMetadata }),
-}));
+// The helpers find the build and its run only in the turns that hold the build reply.
+const hasBuildReply = (turns: Array<{ id: string }>) =>
+	turns.some(({ id }) => id === 'build-reply');
 vi.mock('../../canvasPreview.utils', () => ({
-	getLatestBuildResult: () => latestBuild.value,
-	getExecutionResultsByWorkflow: () => latestRuns.value,
+	getLatestBuildResult: (turns: Array<{ id: string }>) =>
+		hasBuildReply(turns) ? latestBuild.value : undefined,
+	getExecutionResultsByWorkflow: (turns: Array<{ id: string }>) =>
+		hasBuildReply(turns) ? latestRuns.value : new Map(),
 }));
 
 import { useGatewayActionsOffer } from '../useGatewayActionsOffer';
@@ -39,7 +40,16 @@ const searchTheWeb = {
 	icons: [{ src: 'https://example.com/search.svg' }],
 	status: 'active',
 	aiGatewayKind: 'action',
+	tags: ['news'],
 } as unknown as McpRegistryServerResponse;
+
+function turn(role: ArtifactTurn['role'], id = `${role}-turn`): ArtifactTurn {
+	return { id, role, isLive: false, toolCalls: [] };
+}
+
+const buildReply = [turn('user'), turn('assistant', 'build-reply')];
+// A later question, and a reply that only answers it.
+const answerReply = [...buildReply, turn('user', 'question'), turn('assistant', 'answer')];
 
 // Each test stops its scope, so a watcher of an earlier test cannot call the mocks.
 let scope: EffectScope | undefined;
@@ -47,17 +57,19 @@ let scope: EffectScope | undefined;
 function setup(options: { isStreaming?: boolean; attachedSlugs?: string[] } = {}) {
 	const isStreaming = ref(options.isStreaming ?? false);
 	const attachedSlugs = ref(options.attachedSlugs ?? []);
+	const artifactTurns = ref<ArtifactTurn[]>(buildReply);
+	const requestText = ref('Send me the news every morning');
 	scope = effectScope();
-	const result = scope.run(() =>
+	const offer = scope.run(() =>
 		useGatewayActionsOffer({
-			threadId: 'thread-1',
-			artifactTurns: [],
+			artifactTurns,
+			requestText,
 			isStreaming,
 			attachedSlugs,
 		}),
 	);
-	if (!result) throw new Error('The composable did not run');
-	return { ...result, isStreaming, attachedSlugs };
+	if (!offer) throw new Error('The composable did not run');
+	return { offer, isStreaming, attachedSlugs, artifactTurns, requestText };
 }
 
 describe('useGatewayActionsOffer', () => {
@@ -73,8 +85,7 @@ describe('useGatewayActionsOffer', () => {
 		aiGateway.balance = 5;
 		settings.isAiGatewayEnabled = true;
 		fetchMcpRegistryCatalog.mockResolvedValue([searchTheWeb]);
-		getWorkflow.mockResolvedValue({ nodes: [{ type: 'n8n-nodes-base.slack' }] });
-		getThreadMetadata.mockReturnValue({});
+		getWorkflow.mockResolvedValue({ nodes: [{ type: 'n8n-nodes-base.slack', name: 'Slack' }] });
 	});
 
 	it('offers the actions after a build whose test run worked', async () => {
@@ -89,6 +100,7 @@ describe('useGatewayActionsOffer', () => {
 					nodeTypeName: searchTheWeb.nodeTypeName,
 					title: 'Search the web',
 					iconUrl: 'https://example.com/search.svg',
+					tags: ['news'],
 				},
 			],
 		});
@@ -130,7 +142,9 @@ describe('useGatewayActionsOffer', () => {
 	it('reads the workflow again after a new run', async () => {
 		const { offer } = setup();
 		await flushPromises();
-		getWorkflow.mockResolvedValue({ nodes: [{ type: searchTheWeb.nodeTypeName }] });
+		getWorkflow.mockResolvedValue({
+			nodes: [{ type: searchTheWeb.nodeTypeName, name: 'Search the web' }],
+		});
 
 		latestRuns.value = new Map([['wf-1', { executionId: 'ex-2', status: 'success' }]]);
 		await flushPromises();
@@ -156,15 +170,49 @@ describe('useGatewayActionsOffer', () => {
 		expect(offer.value).toBeNull();
 	});
 
-	it('stores the dismissal for this workflow in the thread', async () => {
-		getThreadMetadata.mockReturnValue({ dismissedContextKeys: ['test-agent:agent-1'] });
-		const { dismiss } = setup();
+	it('offers nothing when no action fits the request', async () => {
+		const { offer, requestText } = setup();
+		requestText.value = 'Add each form entry to a sheet';
 		await flushPromises();
 
-		await dismiss();
+		expect(offer.value).toBeNull();
+	});
 
-		expect(updateThreadMetadata).toHaveBeenCalledWith('thread-1', {
-			dismissedContextKeys: ['test-agent:agent-1', 'gateway-actions:wf-1'],
+	describe('under a reply that only answers a question', () => {
+		it('offers the actions that the question names', async () => {
+			const { offer, artifactTurns, requestText } = setup();
+			artifactTurns.value = answerReply;
+			requestText.value = 'What is the best way to get the news too?';
+			await flushPromises();
+
+			expect(offer.value?.chips.map(({ slug }) => slug)).toEqual([searchTheWeb.slug]);
 		});
+
+		// Most answers name no task: they must not cost a wallet or workflow request.
+		it('loads nothing more when the question names no task', async () => {
+			const { offer, artifactTurns, requestText } = setup();
+			await flushPromises();
+			vi.clearAllMocks();
+
+			artifactTurns.value = answerReply;
+			requestText.value = 'Thanks, can you rename it?';
+			await flushPromises();
+
+			expect(offer.value).toBeNull();
+			expect(fetchWallet).not.toHaveBeenCalled();
+			expect(getWorkflow).not.toHaveBeenCalled();
+		});
+	});
+
+	// The offer belongs to the build reply, so any later message takes it away.
+	it('takes the offer away once the user sends another message', async () => {
+		const { offer, artifactTurns } = setup();
+		await flushPromises();
+		expect(offer.value).not.toBeNull();
+
+		artifactTurns.value = [...buildReply, turn('user')];
+		await flushPromises();
+
+		expect(offer.value).toBeNull();
 	});
 });

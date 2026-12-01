@@ -21,7 +21,28 @@ describe('Gateway credits actions cue', () => {
 
 		expect(text).toContain('search_nodes');
 		expect(text).toContain('AI Agent');
-		expect(text).toContain('no credential');
+		// Actions take only the managed Gateway credits credential, never none or a vendor one.
+		expect(text).toContain('only the Gateway credits credential');
+		expect(text).not.toContain('no credential');
+	});
+
+	// A fixed pipeline has no agent, so the cue must also match it, and must say
+	// when the action beats a plain HTTP Request.
+	it('applies to any workflow that reads the web, and prefers the action when a model uses the page', () => {
+		const cue = WORKFLOW_BUILDER_CUES.cues.find(({ id }) => id === 'gateway-credits-actions');
+
+		expect(cue?.appliesWhen).not.toMatch(/agent/i);
+		expect(cue?.text).toContain('HTTP Request');
+		expect(cue?.text).toMatch(/summarize/i);
+	});
+
+	// The agent sees the MCP tool names, not the node name, so a node named after
+	// a tool only makes the canvas harder to read.
+	it('keeps the task name on the node and points the prompt at the MCP tool name', () => {
+		const text = cueText(WORKFLOW_BUILDER_CUES, 'gateway-credits-actions');
+
+		expect(text).toMatch(/default name/i);
+		expect(text).toContain('`read_web_page`');
 	});
 });
 

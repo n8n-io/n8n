@@ -7,24 +7,25 @@ import { fetchMcpRegistryCatalog } from '@/features/shared/toolsConnection/mcpRe
 import type { ArtifactTurn } from '../artifactTurns';
 import { getExecutionResultsByWorkflow, getLatestBuildResult } from '../canvasPreview.utils';
 import {
-	gatewayActionsOfferKey,
 	getGatewayActionsOffer,
+	matchGatewayActions,
 	toGatewayActionChips,
 	type GatewayActionChip,
+	type GatewayActionsOfferNode,
 } from '../gatewayActionsOffer';
-import { getDismissedContextKeys } from '../instanceAi.handoffContext';
-import { useInstanceAiStore } from '../instanceAi.store';
 
 export interface UseGatewayActionsOfferOptions {
-	threadId: MaybeRefOrGetter<string>;
 	artifactTurns: MaybeRefOrGetter<readonly ArtifactTurn[]>;
+	/** The latest user message, which the offer matches against the action tags. */
+	requestText: MaybeRefOrGetter<string>;
 	isStreaming: MaybeRefOrGetter<boolean>;
 	/** Slugs of the actions the user moved into the prompt input. */
 	attachedSlugs: MaybeRefOrGetter<readonly string[]>;
 }
 
 /**
- * The offer of Gateway credits actions after a build whose test run worked.
+ * The offer of Gateway credits actions under the latest reply: one that built a
+ * workflow, or one that answers a question that names a fitting task.
  * Loads the action list, the wallet and the workflow only when an offer could
  * show, and treats a failed load as "no offer": the offer is an extra, never an
  * error the user has to deal with.
@@ -33,18 +34,28 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 	const rootStore = useRootStore();
 	const settingsStore = useSettingsStore();
 	const aiGatewayStore = useAiGatewayStore();
-	const store = useInstanceAiStore();
 
 	const actions = ref<GatewayActionChip[]>([]);
-	const workflowNodeTypes = ref<string[] | undefined>();
+	const workflowNodes = ref<GatewayActionsOfferNode[] | undefined>();
 	let actionsLoad: Promise<void> | null = null;
 
-	const latestBuild = computed(() => getLatestBuildResult(toValue(options.artifactTurns)) ?? null);
+	// Only the reply to the latest user message counts, so a new message takes the offer away.
+	const replyTurns = computed(() => {
+		const turns = toValue(options.artifactTurns);
+		return turns.slice(turns.findLastIndex((turn) => turn.role === 'user') + 1);
+	});
+	const replyBuild = computed(() => getLatestBuildResult(replyTurns.value) ?? null);
+	// Under a reply that only answers, the offer is for the latest workflow of the thread.
+	const latestBuild = computed(() => {
+		if (replyBuild.value) return replyBuild.value;
+		if (replyTurns.value.length === 0) return null;
+		return getLatestBuildResult(toValue(options.artifactTurns)) ?? null;
+	});
 	const latestRun = computed(() => {
 		const workflowId = latestBuild.value?.workflowId;
-		return workflowId
-			? getExecutionResultsByWorkflow(toValue(options.artifactTurns)).get(workflowId)
-			: undefined;
+		if (!workflowId) return undefined;
+		const turns = replyBuild.value ? replyTurns.value : toValue(options.artifactTurns);
+		return getExecutionResultsByWorkflow(turns).get(workflowId);
 	});
 	const isCandidate = computed(
 		() =>
@@ -64,54 +75,48 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 		await actionsLoad;
 	}
 
-	async function loadWorkflowNodeTypes(workflowId: string): Promise<void> {
+	async function loadWorkflowNodes(workflowId: string): Promise<void> {
 		try {
 			const workflow = await getWorkflow(rootStore.restApiContext, workflowId);
 			// A newer build may have finished while this one loaded.
 			if (latestBuild.value?.workflowId !== workflowId) return;
-			workflowNodeTypes.value = workflow.nodes.map((node) => node.type);
+			workflowNodes.value = workflow.nodes;
 		} catch {
-			workflowNodeTypes.value = undefined;
+			workflowNodes.value = undefined;
 		}
 	}
 
 	// A new run can change the nodes, for example after the Assistant adds the actions.
 	watch(
-		[isCandidate, () => latestBuild.value?.workflowId, () => latestRun.value?.executionId],
-		async ([candidate, workflowId]) => {
+		[
+			isCandidate,
+			() => latestBuild.value?.workflowId,
+			() => latestRun.value?.executionId,
+			() => toValue(options.requestText),
+		],
+		async ([candidate, workflowId, , requestText]) => {
 			if (!candidate || !workflowId) return;
-			workflowNodeTypes.value = undefined;
-			await Promise.all([
-				loadActions(),
-				aiGatewayStore.fetchWallet(),
-				loadWorkflowNodeTypes(workflowId),
-			]);
+			await loadActions();
+			// An answer offers only for a question that names a task, so most answers load nothing more.
+			if (!replyBuild.value && matchGatewayActions(actions.value, requestText).length === 0) return;
+			workflowNodes.value = undefined;
+			await Promise.all([aiGatewayStore.fetchWallet(), loadWorkflowNodes(workflowId)]);
 		},
 		{ immediate: true },
 	);
 
-	const offer = computed(() =>
+	return computed(() =>
 		getGatewayActionsOffer({
 			isRunSettled: !toValue(options.isStreaming),
 			latestBuildWorkflowId: latestBuild.value?.workflowId ?? null,
+			replyBuiltWorkflow: replyBuild.value !== null,
 			lastRunSucceeded: latestRun.value?.status === 'success',
 			isAiGatewayEnabled: settingsStore.isAiGatewayEnabled,
 			balance: aiGatewayStore.balance,
 			actions: actions.value,
-			workflowNodeTypes: workflowNodeTypes.value,
+			requestText: toValue(options.requestText),
+			workflowNodes: workflowNodes.value,
 			attachedSlugs: toValue(options.attachedSlugs),
-			dismissedKeys: getDismissedContextKeys(store.getThreadMetadata(toValue(options.threadId))),
 		}),
 	);
-
-	async function dismiss(): Promise<void> {
-		const workflowId = offer.value?.workflowId;
-		if (!workflowId) return;
-		const threadId = toValue(options.threadId);
-		const dismissedKeys = new Set(getDismissedContextKeys(store.getThreadMetadata(threadId)));
-		dismissedKeys.add(gatewayActionsOfferKey(workflowId));
-		await store.updateThreadMetadata(threadId, { dismissedContextKeys: [...dismissedKeys] });
-	}
-
-	return { offer, dismiss };
 }

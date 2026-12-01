@@ -249,9 +249,9 @@ export const WORKFLOW_BUILDER_CUES: ContextCueSet = {
 		},
 		{
 			id: 'gateway-credits-actions',
-			text: 'Gateway credits actions are MCP tool nodes named after a task (for example `Search the web`, `Read web page`, `Read entire website`). They run on Gateway credits with no credential. `gatewayCreditsOnly` does not list them: find one with `search_nodes` by the task name and add it as a tool of an AI Agent node.',
+			text: 'Gateway credits actions are MCP tool nodes named after a task (for example `Search the web`, `Read web page`, `Read entire website`). They take only the Gateway credits credential, which n8n assigns automatically, and they read pages that a plain HTTP Request often cannot. `gatewayCreditsOnly` does not list them: find one with `search_nodes` by the task name and add it as a tool of an AI Agent node. When a model works on the result (summarize, extract, classify), prefer an action over HTTP Request plus HTML parsing: make that model step an AI Agent node with the action as its tool. Keep the default name of the action node. The agent sees the MCP tool names, such as `read_web_page`, not the node name, so use those names in its prompt.',
 			appliesWhen:
-				'An agent in the workflow must search the web, read a web page or read a whole website, and the user names no service.',
+				'The workflow must search the web, read a web page or read a whole website, and the user names no service.',
 		},
 		{
 			id: 'no-re-ask',

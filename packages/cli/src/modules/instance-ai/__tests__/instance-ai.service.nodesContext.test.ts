@@ -1,6 +1,7 @@
 import type {
 	InstanceAiAgentAttachment,
 	InstanceAiElementAttachment,
+	InstanceAiGatewayActionAttachment,
 	InstanceAiNodesAttachment,
 	InstanceAiResourceAttachment,
 	InstanceAiWorkflowAttachment,
@@ -72,6 +73,22 @@ describe('InstanceAiService — resolveContextAttachments gating', () => {
 		const result = service.resolveContextAttachments([elementAttachment], enabled);
 
 		expect(result).toEqual([elementAttachment]);
+	});
+
+	// The chosen actions must reach the context block: the model reads them there,
+	// and the reload rebuilds the message pills from it.
+	it.each([true, false])('keeps a gateway-action attachment when node context is %s', (enabled) => {
+		const service = createService();
+		const gatewayActionAttachment: InstanceAiGatewayActionAttachment = {
+			type: 'gateway-action',
+			slug: 'n8n-connect-read-web-page',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+			title: 'Read web page',
+		};
+
+		const result = service.resolveContextAttachments([gatewayActionAttachment], enabled);
+
+		expect(result).toEqual([gatewayActionAttachment]);
 	});
 
 	it('keeps a workflow attachment alongside an enabled nodes attachment', () => {

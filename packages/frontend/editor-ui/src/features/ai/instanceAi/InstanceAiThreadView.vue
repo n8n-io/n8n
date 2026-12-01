@@ -169,10 +169,10 @@ const forceAgentWorthTesting = computed(
 // than inheriting it, so the composable's own `useThread()` inject would fail.
 const isAgentWorking = useIsAgentWorking(thread);
 
-// --- Gateway credits actions offer (after a build whose test run worked) ---
-const { offer: gatewayActionsOffer, dismiss: dismissGatewayActionsOffer } = useGatewayActionsOffer({
-	threadId: () => props.threadId,
+// --- Gateway credits actions offer (under a build reply, for actions that fit) ---
+const gatewayActionsOffer = useGatewayActionsOffer({
 	artifactTurns: () => thread.artifactTurns,
+	requestText: () => thread.messages.findLast((message) => message.role === 'user')?.content ?? '',
 	isStreaming: () => isAgentWorking.value,
 	attachedSlugs: () => store.composerGatewayActionSlugs,
 });
@@ -1010,7 +1010,6 @@ function handleNewThreadClick() {
 								v-if="gatewayActionsOffer"
 								:chips="gatewayActionsOffer.chips"
 								@add="addGatewayAction"
-								@dismiss="dismissGatewayActionsOffer"
 							/>
 						</Transition>
 						<Transition name="confirmation-slide">

@@ -7,6 +7,7 @@ import {
 	type InstanceAiAgentAttachment,
 	type InstanceAiFileAttachment,
 	type InstanceAiElementAttachment,
+	type InstanceAiGatewayActionAttachment,
 	type InstanceAiNodesAttachment,
 	type InstanceAiResourceAttachment,
 	type InstanceAiWorkflowAttachment,
@@ -2508,7 +2509,8 @@ export class InstanceAiService {
 	/**
 	 * Splits a message's attachments into the resource references that feed the
 	 * context block. The canvas node-context and Assistant mentions flags both
-	 * accept `nodes` attachments. Workflow and agent references always pass.
+	 * accept `nodes` attachments. Workflow, agent, element and gateway-action
+	 * references always pass.
 	 */
 	private resolveContextAttachments(
 		attachments: InstanceAiAttachment[] | undefined,
@@ -2532,11 +2534,17 @@ export class InstanceAiService {
 			(attachment): attachment is InstanceAiElementAttachment => attachment.type === 'element',
 		);
 
+		const gatewayActionAttachments = attachmentsOrEmpty.filter(
+			(attachment): attachment is InstanceAiGatewayActionAttachment =>
+				attachment.type === 'gateway-action',
+		);
+
 		return [
 			...workflowAttachments,
 			...agentAttachments,
 			...(nodeContextEnabled ? nodeAttachments : []),
 			...elementAttachments,
+			...gatewayActionAttachments,
 		];
 	}
 

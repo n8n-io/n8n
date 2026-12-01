@@ -10,11 +10,13 @@ const searchTheWeb: GatewayActionChip = {
 	slug: 'n8n-connect-search-the-web',
 	nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
 	title: 'Search the web',
+	tags: ['news'],
 };
 const readWebPage: GatewayActionChip = {
 	slug: 'n8n-connect-read-web-page',
 	nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
 	title: 'Read web page',
+	tags: ['url'],
 };
 
 const renderComponent = createComponentRenderer(InstanceAiGatewayActionsOffer);
@@ -24,13 +26,13 @@ describe('InstanceAiGatewayActionsOffer', () => {
 		setActivePinia(createTestingPinia());
 	});
 
-	it('says that Gateway credits cover the tools, and shows one chip for each action', () => {
+	it('asks to add tools that Gateway credits cover, and shows one chip for each action', () => {
 		const { getByTestId, getAllByTestId } = renderComponent({
 			props: { chips: [searchTheWeb, readWebPage] },
 		});
 
 		expect(getByTestId('instance-ai-gateway-actions-offer')).toHaveTextContent(
-			'Gateway credits cover these tools',
+			"Want to give this workflow more tools? Gateway credits cover them, so you don't need accounts or API keys.",
 		);
 		expect(
 			getAllByTestId('instance-ai-gateway-action-chip').map((chip) => chip.textContent),
@@ -66,11 +68,10 @@ describe('InstanceAiGatewayActionsOffer', () => {
 		);
 	});
 
-	it('can be dismissed', async () => {
-		const { getByTestId, emitted } = renderComponent({ props: { chips: [searchTheWeb] } });
+	// The offer goes away with the next message, so it needs no dismiss button.
+	it('has no dismiss button', () => {
+		const { queryByRole } = renderComponent({ props: { chips: [searchTheWeb] } });
 
-		await userEvent.click(getByTestId('instance-ai-gateway-actions-dismiss'));
-
-		expect(emitted().dismiss).toHaveLength(1);
+		expect(queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
 	});
 });
