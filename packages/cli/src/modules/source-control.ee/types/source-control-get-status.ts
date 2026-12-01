@@ -42,11 +42,17 @@ export interface SourceControlGetStatusVerboseResult {
 	sourceControlledFiles: SourceControlledFile[];
 }
 
-function booleanFromString(value: string | boolean): boolean {
+function booleanFromString(value: string | boolean | undefined): boolean | undefined {
 	if (typeof value === 'boolean') {
 		return value;
 	}
-	return value === 'true';
+	if (value === 'true') {
+		return true;
+	}
+	if (value === 'false') {
+		return false;
+	}
+	return undefined;
 }
 
 export class SourceControlGetStatus {
@@ -65,13 +71,13 @@ export class SourceControlGetStatus {
 	publicApi?: PublicApiCaller;
 
 	constructor(values: {
-		direction: 'push' | 'pull';
-		preferLocalVersion: string | boolean;
-		verbose: string | boolean;
+		direction?: 'push' | 'pull';
+		preferLocalVersion?: string | boolean;
+		verbose?: string | boolean;
 	}) {
 		this.direction = values.direction || 'push';
-		this.preferLocalVersion = booleanFromString(values.preferLocalVersion) || true;
-		this.verbose = booleanFromString(values.verbose) || false;
+		this.preferLocalVersion = booleanFromString(values.preferLocalVersion) ?? true;
+		this.verbose = booleanFromString(values.verbose) ?? false;
 		// Never read from `values`, an untrusted query parameter must not be propagated through.
 		this.publicApi = false;
 	}

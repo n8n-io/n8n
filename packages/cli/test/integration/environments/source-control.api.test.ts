@@ -10,6 +10,7 @@ import { SourceControlImportService } from '@/modules/source-control.ee/source-c
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
 import { SourceControlStatusService } from '@/modules/source-control.ee/source-control-status.service.ee';
 import { SourceControlService } from '@/modules/source-control.ee/source-control.service.ee';
+import type { StatusExportableCredential } from '@/modules/source-control.ee/types/exportable-credential';
 import type { ExportableFolder } from '@/modules/source-control.ee/types/exportable-folders';
 import type { SourceControlWorkflowVersionId } from '@/modules/source-control.ee/types/source-control-workflow-version-id';
 import { Telemetry } from '@/telemetry';
@@ -376,6 +377,22 @@ describe('Source Control API', () => {
 			filename: '/mock/workflows/wf-renamed-moved.json',
 			parentFolderId: remoteFolder.id,
 		};
+		const localCredential = mock<StatusExportableCredential>({
+			id: 'cred-renamed',
+			name: 'Local Credential Name',
+			type: 'httpBasicAuth',
+			data: {},
+			ownedBy: undefined,
+			filename: '/mock/credentials/cred-renamed.json',
+		});
+		const remoteCredential = mock<StatusExportableCredential>({
+			id: 'cred-renamed',
+			name: 'Remote Credential Name',
+			type: 'httpBasicAuth',
+			data: {},
+			ownedBy: undefined,
+			filename: '/mock/credentials/cred-renamed.json',
+		});
 
 		let gitService: SourceControlGitService;
 		let previousGit: SimpleGit | null;
@@ -397,8 +414,10 @@ describe('Source Control API', () => {
 			vi.spyOn(importService, 'getLocalFoldersAndMappingsFromDb').mockResolvedValue({
 				folders: [localFolder],
 			});
-			vi.spyOn(importService, 'getRemoteCredentialsFromFiles').mockResolvedValue([]);
-			vi.spyOn(importService, 'getLocalCredentialsFromDb').mockResolvedValue([]);
+			vi.spyOn(importService, 'getRemoteCredentialsFromFiles').mockResolvedValue([
+				remoteCredential,
+			]);
+			vi.spyOn(importService, 'getLocalCredentialsFromDb').mockResolvedValue([localCredential]);
 			vi.spyOn(importService, 'getRemoteVariablesFromFile').mockResolvedValue([]);
 			vi.spyOn(importService, 'getLocalGlobalVariablesFromDb').mockResolvedValue([]);
 			vi.spyOn(importService, 'getRemoteDataTablesFromFiles').mockResolvedValue([]);
@@ -421,7 +440,7 @@ describe('Source Control API', () => {
 		});
 
 		test.each(['/source-control/get-status', '/source-control/status'])(
-			'should select incoming remote workflow metadata on %s when preferLocalVersion=false',
+			'should select incoming remote workflow and credential metadata on %s when preferLocalVersion=false',
 			async (endpoint) => {
 				const res = await authOwnerAgent
 					.get(endpoint)
@@ -432,6 +451,9 @@ describe('Source Control API', () => {
 				const workflow = files.find(
 					(file) => file.type === 'workflow' && file.id === localWorkflow.id,
 				);
+				const credential = files.find(
+					(file) => file.type === 'credential' && file.id === localCredential.id,
+				);
 
 				expect(workflow).toMatchObject({
 					id: localWorkflow.id,
@@ -441,13 +463,21 @@ describe('Source Control API', () => {
 					parentFolderId: remoteFolder.id,
 					folderPath: [remoteFolder.name],
 				});
+				expect(credential).toMatchObject({
+					id: localCredential.id,
+					name: remoteCredential.name,
+					status: 'modified',
+					location: 'remote',
+				});
 			},
 		);
 
 		test.each([
 			['explicit preferLocalVersion=true', { direction: 'push', preferLocalVersion: 'true' }],
 			['omitted preferLocalVersion', { direction: 'pull' }],
-		])('should select local workflow metadata when %s', async (_label, query) => {
+			['empty preferLocalVersion', { direction: 'pull', preferLocalVersion: '' }],
+			['unrecognized preferLocalVersion', { direction: 'pull', preferLocalVersion: 'invalid' }],
+		])('should select local workflow and credential metadata when %s', async (_label, query) => {
 			const res = await authOwnerAgent
 				.get('/source-control/get-status')
 				.query({ ...query, verbose: 'false' })
@@ -457,6 +487,9 @@ describe('Source Control API', () => {
 			const workflow = files.find(
 				(file) => file.type === 'workflow' && file.id === localWorkflow.id,
 			);
+			const credential = files.find(
+				(file) => file.type === 'credential' && file.id === localCredential.id,
+			);
 
 			expect(workflow).toMatchObject({
 				id: localWorkflow.id,
@@ -464,6 +497,11 @@ describe('Source Control API', () => {
 				status: 'modified',
 				parentFolderId: localFolder.id,
 				folderPath: [localFolder.name],
+			});
+			expect(credential).toMatchObject({
+				id: localCredential.id,
+				name: localCredential.name,
+				status: 'modified',
 			});
 		});
 	});

@@ -1,7 +1,5 @@
 import { SourceControlGetStatus } from '../types/source-control-get-status';
 
-type SourceControlGetStatusInput = ConstructorParameters<typeof SourceControlGetStatus>[0];
-
 describe('SourceControlGetStatus', () => {
 	// LIGO-1463: preferLocalVersion=false must not be forced to true
 	it('should honor string "false" for preferLocalVersion', () => {
@@ -53,13 +51,42 @@ describe('SourceControlGetStatus', () => {
 			direction: 'pull',
 			preferLocalVersion,
 			verbose: 'false',
-		} as unknown as SourceControlGetStatusInput);
+		});
 
 		expect(status.preferLocalVersion).toBe(true);
 	});
 
+	it.each([
+		['string "true"', 'true'],
+		['boolean true', true],
+	])('should honor %s for verbose', (_label, verbose) => {
+		const status = new SourceControlGetStatus({
+			direction: 'pull',
+			preferLocalVersion: 'false',
+			verbose,
+		});
+
+		expect(status.verbose).toBe(true);
+	});
+
+	it.each([
+		['string "false"', 'false'],
+		['boolean false', false],
+		['omitted', undefined],
+		['empty string', ''],
+		['unrecognized string', 'invalid'],
+	])('should resolve verbose to false when %s', (_label, verbose) => {
+		const status = new SourceControlGetStatus({
+			direction: 'pull',
+			preferLocalVersion: 'false',
+			verbose,
+		});
+
+		expect(status.verbose).toBe(false);
+	});
+
 	it('should apply defaults for direction, verbose, and publicApi', () => {
-		const status = new SourceControlGetStatus({} as unknown as SourceControlGetStatusInput);
+		const status = new SourceControlGetStatus({});
 
 		expect(status.direction).toBe('push');
 		expect(status.preferLocalVersion).toBe(true);
