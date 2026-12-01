@@ -1040,12 +1040,14 @@ describe('SkillSourceConnectDialog', () => {
 			expect(skillsStore.fetchSourceCredentials).not.toHaveBeenCalled();
 			await userEvent.click(view.getByRole('button', { name: 'Review skill' }));
 			await view.findByTestId('skill-source-review');
+			expect(view.getByRole('heading', { name: 'Review skill' })).toBeVisible();
 			expect(skillsStore.discoverSource).toHaveBeenCalledWith({
 				url: preset.url,
 				scope: 'project',
 				projectId: 'team-1',
 			});
 			await userEvent.click(view.getByTestId('skill-source-back'));
+			expect(view.getByRole('heading', { name: 'Add skill from GitHub' })).toBeVisible();
 			expect(view.getByRole('heading', { name: preset.name })).toBeVisible();
 			expect(view.getByTestId('skill-source-scope-select')).toHaveTextContent('Marketing');
 		});

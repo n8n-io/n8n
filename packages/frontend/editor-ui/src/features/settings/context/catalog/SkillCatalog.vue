@@ -26,15 +26,12 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 
-const props = withDefaults(
-	defineProps<{
-		loading?: boolean;
-		projectId: string | null;
-		sources?: SkillSourceListItem[];
-		telemetryContext?: SkillTelemetryContext;
-	}>(),
-	{ sources: () => [] },
-);
+const props = defineProps<{
+	loading?: boolean;
+	projectId: string | null;
+	sources?: SkillSourceListItem[];
+	telemetryContext?: SkillTelemetryContext;
+}>();
 const emit = defineEmits<{ select: [entry: SkillCatalogEntry]; openInstalled: [id: string] }>();
 const SkillCatalogDetail = defineAsyncComponent(
 	async () => await import('./SkillCatalogDetail.vue'),
@@ -44,21 +41,37 @@ const router = useRouter();
 const skillTelemetry = useSkillTelemetry(route.query.skillsFrom);
 let openedFrom: 'browse' | 'search' | 'direct' = 'direct';
 const catalog = useTemplateRef<HTMLElement>('catalog');
+const scrollContainer = () =>
+	catalog.value?.closest<HTMLElement>('[data-settings-scroll-container]');
+const catalogSkillId = computed(() => route.query.catalogSkill);
+let listScrollTop = 0;
 watch(
-	() => route.query.catalogSkill,
+	catalogSkillId,
+	(id, previousId) => {
+		if (id && !previousId) listScrollTop = scrollContainer()?.scrollTop ?? 0;
+	},
+	// Capture the list position before the settings header changes the page height.
+	{ flush: 'sync' },
+);
+watch(
+	catalogSkillId,
 	async (id, previousId) => {
 		if (!id && !previousId) return;
 		await nextTick();
-		catalog.value?.focus();
+		const scroller = scrollContainer();
+		if (scroller) scroller.scrollTop = id ? 0 : listScrollTop;
+		const link =
+			!id && typeof previousId === 'string'
+				? document.getElementById(`catalog-details-${previousId}`)
+				: null;
+		(link ?? catalog.value)?.focus();
 	},
 	{ immediate: true },
 );
-const selected = computed(() =>
-	SKILL_CATALOG.find((entry) => entry.id === route.query.catalogSkill),
-);
+const selected = computed(() => SKILL_CATALOG.find((entry) => entry.id === catalogSkillId.value));
 const { scopeDisplay } = useSkillScopeDisplay();
 const installations = computed(() =>
-	props.sources.flatMap((source) =>
+	props.sources?.flatMap((source) =>
 		(source.catalogSkills ?? []).map((skill) => ({
 			...skill,
 			projectId: source.projectId,
@@ -67,7 +80,7 @@ const installations = computed(() =>
 	),
 );
 function installed(entry: SkillCatalogEntry) {
-	return installations.value.filter((skill) => skill.catalogSkillId === entry.id);
+	return installations.value?.filter((skill) => skill.catalogSkillId === entry.id);
 }
 function catalogRoute(entry?: SkillCatalogEntry) {
 	return { query: { view: 'discover', catalogSkill: entry?.id } };
@@ -81,7 +94,7 @@ const search = ref('');
 const category = ref('all');
 
 watch(
-	() => route.query.catalogSkill,
+	catalogSkillId,
 	(id) => {
 		const context = props.telemetryContext ?? skillTelemetry.context;
 		if (!id) {
@@ -254,6 +267,7 @@ function installs(entry: SkillCatalogEntry) {
 								{{ installs(entry) }}
 							</N8nText>
 							<N8nButton
+								:id="`catalog-details-${entry.id}`"
 								:class="$style.detailsButton"
 								variant="outline"
 								size="small"

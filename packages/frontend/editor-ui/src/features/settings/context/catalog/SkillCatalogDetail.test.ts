@@ -109,9 +109,17 @@ it('shows installations and links only to skills the user can read', async () =>
 		},
 	});
 	expect(view.getByText('Added to Support')).toBeVisible();
-	expect(view.queryByRole('button', { name: 'View skill in Support' })).not.toBeInTheDocument();
-	await userEvent.click(view.getByRole('button', { name: 'View skill in Global' }));
+	expect(view.queryByRole('button', { name: 'Add skill' })).not.toBeInTheDocument();
+	const viewSkill = view.getByRole('button', { name: 'View Skill' });
+	expect(viewSkill).toHaveAccessibleDescription('Added to Global');
+	await userEvent.click(viewSkill);
 	expect(view.emitted('openInstalled')).toEqual([['saved-1']]);
+	await view.rerender({ installed: [{ id: 'saved-1', label: 'Global', projectId: null }] });
+	expect(viewSkill).toHaveAccessibleDescription('Installed');
+	const status = view.getByText('Installed');
+	expect(status.querySelector('[data-icon="box"]')).toBeNull();
+	await view.rerender({ entry: { ...entry, isOfficial: false } });
+	expect(status.querySelector('[data-icon="box"]')).not.toBeNull();
 });
 
 it.each([

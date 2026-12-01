@@ -200,6 +200,7 @@ const catalogEnabled = computed(
 );
 const connectOpen = ref(false);
 const catalogPreset = ref<SkillSourcePreset>();
+const catalogSourcesReady = ref(false);
 const connectTelemetry = ref<SkillTelemetryContext>();
 const activeView = computed(() =>
 	catalogEnabled.value &&
@@ -1119,11 +1120,14 @@ async function onSourceCredentialReplaced() {
 
 async function loadSources() {
 	if (!skillSyncEnabled.value) return;
+	const includeCatalogSkills = activeView.value === 'discover';
+	catalogSourcesReady.value = false;
 	try {
 		const sources = await skillsStore.fetchSources(
-			activeView.value === 'discover' ? { includeCatalogSkills: true } : undefined,
+			includeCatalogSkills ? { includeCatalogSkills: true } : undefined,
 		);
 		if (!sources) return;
+		catalogSourcesReady.value = includeCatalogSkills;
 		// Forget folds of sources that are gone, so the list stays within what the API accepts.
 		const known = new Set(sources.map(({ id }) => id));
 		const kept = collapsedSourceIds.value.filter((id) => known.has(id));
@@ -1288,7 +1292,7 @@ onMounted(async () => {
 <template>
 	<N8nSettingsLayout
 		:class="$style.layout"
-		full-width
+		:full-width="!catalogDetailOpen"
 		:show-back="!catalogDetailOpen"
 		:back-label="i18n.baseText('settings.context.skills.back')"
 		data-test-id="settings-skills-view"
@@ -1610,7 +1614,7 @@ onMounted(async () => {
 			v-if="catalogEnabled && activeView === 'discover'"
 			:loading="uploadBusy"
 			:project-id="catalogTargets[0]"
-			:sources="skillsStore.sources"
+			:sources="catalogSourcesReady ? skillsStore.sources : undefined"
 			:telemetry-context="skillTelemetry.context"
 			@select="onCatalogSelect"
 			@open-installed="openEditModal({ id: $event })"

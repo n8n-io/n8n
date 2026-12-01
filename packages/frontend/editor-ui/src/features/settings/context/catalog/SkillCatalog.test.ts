@@ -85,6 +85,9 @@ describe('SkillCatalog', () => {
 		await userEvent.click(view.getByRole('button', { name: 'Back to Discover' }));
 		await waitFor(() => expect(view.queryByTestId('skill-catalog-detail')).not.toBeInTheDocument());
 		expect(view.getByTestId('skill-catalog-search')).toHaveValue('workflow lifecycle');
+		expect(
+			view.getByRole('link', { name: 'View details for n8n-workflow-lifecycle-official' }),
+		).toHaveFocus();
 		expect(view.queryByRole('dialog')).not.toBeInTheDocument();
 		expect(track.mock.calls.map(([event]) => event)).toEqual([
 			TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILL_CATALOG,

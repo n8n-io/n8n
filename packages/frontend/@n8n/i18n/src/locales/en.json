@@ -12612,7 +12612,7 @@
 	"settings.context.skills.catalog.installed": "Your skills",
 	"settings.context.skills.catalog.add": "Add skill",
 	"settings.context.skills.catalog.addedTo": "Added to {scope}",
-	"settings.context.skills.catalog.viewInstalled": "View skill in {scope}",
+	"settings.context.skills.catalog.viewInstalled": "View Skill",
 	"settings.context.skills.catalog.back": "Back to Discover",
 	"settings.context.skills.catalog.discoverSkills": "Discover skills",
 	"settings.context.skills.catalog.loadingFile": "Loading {file}…",

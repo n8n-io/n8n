@@ -127,6 +127,14 @@ const credentialsStore = useCredentialsStore();
 const credentialOAuth = useCredentialOAuth();
 
 const step = ref<'repository' | 'review'>('repository');
+const dialogTitle = computed(() => {
+	if (!props.preset) return i18n.baseText('settings.context.skills.connect.title');
+	return i18n.baseText(
+		step.value === 'review'
+			? 'settings.context.skills.connect.catalog.review'
+			: 'settings.context.skills.connect.catalog.title',
+	);
+});
 const showCredential = ref(false);
 const credentialOptionsId = useId();
 const scope = ref('');
@@ -770,13 +778,7 @@ function onInteractOutside(event: Event) {
 		@interact-outside="onInteractOutside"
 	>
 		<N8nDialogHeader :class="$style.header">
-			<N8nDialogTitle>{{
-				i18n.baseText(
-					preset
-						? 'settings.context.skills.connect.catalog.title'
-						: 'settings.context.skills.connect.title',
-				)
-			}}</N8nDialogTitle>
+			<N8nDialogTitle>{{ dialogTitle }}</N8nDialogTitle>
 			<template v-if="step === 'review'">
 				<N8nText
 					size="small"

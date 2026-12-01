@@ -12,17 +12,19 @@ import {
 	N8nExternalLink,
 	N8nHeading,
 	N8nMarkdown,
+	N8nScrollArea,
 	N8nText,
 	N8nTree2,
 } from '@n8n/design-system';
 
+import InstalledLabel from '@/app/components/InstalledLabel.vue';
 import { canReadSkillScope } from '@/features/settings/context/context.utils';
 import { getCatalogSkillFile } from '@/features/settings/context/skills.api';
 import { fileTree, getCatalogDescription } from './catalogSkillFiles';
 
 const props = defineProps<{
 	entry: SkillCatalogEntry;
-	installed: Array<{ id: string; label: string; projectId: string | null }>;
+	installed?: Array<{ id: string; label: string; projectId: string | null }>;
 	projectId: string | null;
 	disabled?: boolean;
 }>();
@@ -98,45 +100,47 @@ const requirements = computed<BaseTextKey[]>(() => {
 <template>
 	<section :class="$style.detail" data-test-id="skill-catalog-detail">
 		<header :class="$style.header">
-			<div :class="$style.identity">
-				<N8nHeading tag="h1" size="xlarge" bold>{{ entry.name }}</N8nHeading>
-				<N8nMarkdown
-					:class="$style.description"
-					:content="description ?? i18n.baseText(entry.descriptionKey)"
-					:plugins="[formatDescription]"
-				/>
-				<N8nText size="small" color="text-light">
-					{{
-						i18n.baseText('settings.context.skills.catalog.publisherLicense', {
-							interpolate: { publisher: entry.publisher, license: entry.license },
-						})
-					}}
-				</N8nText>
-			</div>
+			<N8nHeading tag="h1" size="xlarge" bold :class="$style.title">{{ entry.name }}</N8nHeading>
 			<div :class="$style.actions">
-				<template v-for="item in installed" :key="item.id">
+				<div v-for="item in installed" :key="item.id" :class="$style.installation">
 					<N8nButton
 						v-if="canReadSkillScope(item.projectId)"
-						variant="ghost"
-						size="small"
+						variant="outline"
+						:label="i18n.baseText('settings.context.skills.catalog.viewInstalled')"
+						:aria-describedby="`catalog-installation-${item.id}`"
 						@click="emit('openInstalled', item.id)"
-					>
-						{{
-							i18n.baseText('settings.context.skills.catalog.viewInstalled', {
-								interpolate: { scope: item.label },
-							})
-						}}
-					</N8nButton>
-					<N8nText v-else size="small" color="text-light">{{
-						i18n.baseText('settings.context.skills.catalog.addedTo', {
-							interpolate: { scope: item.label },
-						})
-					}}</N8nText>
-				</template>
-				<N8nButton :disabled="disabled" data-test-id="skill-catalog-add" @click="emit('add')">
+					/>
+					<InstalledLabel :id="`catalog-installation-${item.id}`" :official="entry.isOfficial">
+						<template v-if="installed?.length !== 1 || !canReadSkillScope(item.projectId)">
+							{{
+								i18n.baseText('settings.context.skills.catalog.addedTo', {
+									interpolate: { scope: item.label },
+								})
+							}}
+						</template>
+					</InstalledLabel>
+				</div>
+				<N8nButton
+					v-if="installed?.length === 0"
+					:disabled="disabled"
+					data-test-id="skill-catalog-add"
+					@click="emit('add')"
+				>
 					{{ i18n.baseText('settings.context.skills.catalog.add') }}
 				</N8nButton>
 			</div>
+			<N8nMarkdown
+				:class="$style.description"
+				:content="description ?? i18n.baseText(entry.descriptionKey)"
+				:plugins="[formatDescription]"
+			/>
+			<N8nText size="small" color="text-light">
+				{{
+					i18n.baseText('settings.context.skills.catalog.publisherLicense', {
+						interpolate: { publisher: entry.publisher, license: entry.license },
+					})
+				}}
+			</N8nText>
 		</header>
 		<section :class="$style.requirements">
 			<N8nHeading tag="h2" size="small" bold>{{
@@ -172,31 +176,46 @@ const requirements = computed<BaseTextKey[]>(() => {
 					@update:model-value="selectFile"
 				/>
 				<div :class="$style.reader">
-					<N8nText
-						v-if="selectedPath === 'SKILL.md' && (readingFile || fileError)"
-						tag="blockquote"
-						:class="$style.excerpt"
-						>{{ i18n.baseText(entry.excerptKey) }}</N8nText
-					>
 					<N8nText tag="h3" size="small" bold :class="$style.path">{{ selectedPath }}</N8nText>
-					<N8nText v-if="readingFile" role="status" size="small">{{
-						i18n.baseText('settings.context.skills.catalog.loadingFile', {
-							interpolate: { file: selectedPath },
-						})
-					}}</N8nText>
-					<template v-else-if="fileError">
-						<N8nText role="status" size="small">{{
-							i18n.baseText('settings.context.skills.catalog.fileError', {
-								interpolate: { file: selectedPath },
-							})
-						}}</N8nText>
-						<N8nButton variant="outline" :class="$style.retry" @click="readFile(selectedPath)">{{
-							i18n.baseText('settings.context.skills.catalog.retryFile', {
-								interpolate: { file: selectedPath },
-							})
-						}}</N8nButton>
-					</template>
-					<N8nCodeBlock v-else :code="fileText" language="plaintext" :aria-label="selectedPath" />
+					<N8nScrollArea :key="selectedPath" type="auto">
+						<div :class="$style.fileContent">
+							<N8nText
+								v-if="selectedPath === 'SKILL.md' && (readingFile || fileError)"
+								tag="blockquote"
+								:class="$style.excerpt"
+								>{{ i18n.baseText(entry.excerptKey) }}</N8nText
+							>
+							<N8nText v-if="readingFile" role="status" size="small">{{
+								i18n.baseText('settings.context.skills.catalog.loadingFile', {
+									interpolate: { file: selectedPath },
+								})
+							}}</N8nText>
+							<template v-else-if="fileError">
+								<N8nText role="status" size="small">{{
+									i18n.baseText('settings.context.skills.catalog.fileError', {
+										interpolate: { file: selectedPath },
+									})
+								}}</N8nText>
+								<N8nButton
+									variant="outline"
+									:class="$style.retry"
+									@click="readFile(selectedPath)"
+									>{{
+										i18n.baseText('settings.context.skills.catalog.retryFile', {
+											interpolate: { file: selectedPath },
+										})
+									}}</N8nButton
+								>
+							</template>
+							<N8nCodeBlock
+								v-else
+								:code="fileText"
+								:collapsed="false"
+								language="plaintext"
+								:aria-label="selectedPath"
+							/>
+						</div>
+					</N8nScrollArea>
 				</div>
 			</div>
 		</section>
@@ -213,27 +232,33 @@ const requirements = computed<BaseTextKey[]>(() => {
 .header {
 	width: 100%;
 	display: flex;
-	justify-content: space-between;
-	align-items: start;
 	flex-wrap: wrap;
-	gap: var(--spacing--md);
-}
-.identity {
-	display: flex;
-	flex: 1;
-	flex-direction: column;
-	gap: var(--spacing--2xs);
-	min-width: 0;
+	align-items: baseline;
+	gap: var(--spacing--2xs) var(--spacing--xs);
 	overflow-wrap: anywhere;
 }
+.title {
+	flex: 1 1 8ch;
+}
 .description {
+	flex-basis: 100%;
+	min-width: 0;
 	--n8n-markdown--font-size--base: var(--font-size--sm);
 }
 .actions {
 	display: flex;
-	align-items: center;
+	justify-content: flex-end;
 	flex-wrap: wrap;
+	margin-inline-start: auto;
+	min-width: min-content;
+	max-width: 50%;
 	gap: var(--spacing--2xs);
+}
+.installation {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--spacing--4xs);
 }
 .requirements {
 	display: flex;
@@ -272,18 +297,16 @@ const requirements = computed<BaseTextKey[]>(() => {
 	border-block-end: var(--border);
 }
 .reader {
+	display: grid;
+	grid-template-rows: auto minmax(0, 1fr);
+	min-width: 0;
+	height: min(60dvh, calc(var(--height--5xl) * 5));
+}
+.fileContent {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);
-	min-width: 0;
-	/* Reserve the reading area while a file loads. Long files scroll inside it. */
-	height: min(22rem, 65vh);
-	overflow-y: auto;
 	padding: var(--spacing--sm);
-
-	> * {
-		flex-shrink: 0;
-	}
 
 	pre code {
 		white-space: pre-wrap;
@@ -291,6 +314,8 @@ const requirements = computed<BaseTextKey[]>(() => {
 	}
 }
 .path {
+	padding: var(--spacing--2xs) var(--spacing--sm);
+	border-block-end: var(--border);
 	font-family: var(--font-family--monospace);
 	overflow-wrap: anywhere;
 }

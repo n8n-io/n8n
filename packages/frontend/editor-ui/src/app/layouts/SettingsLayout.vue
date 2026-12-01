@@ -35,7 +35,7 @@ onMounted(() => {
 			<SettingsSidebar @return="onReturn" />
 		</template>
 
-		<div :class="$style.contentContainer">
+		<div :class="$style.contentContainer" data-settings-scroll-container>
 			<div :class="$style.content">
 				<RouterView />
 			</div>

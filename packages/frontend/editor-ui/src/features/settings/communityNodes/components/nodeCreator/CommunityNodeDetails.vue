@@ -3,7 +3,7 @@ import { useInstallNode } from '@/features/settings/communityNodes/composables/u
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { getNodeIconSource } from '@/app/utils/nodeIcon';
-import { N8nButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nTooltip } from '@n8n/design-system';
 import { i18n } from '@n8n/i18n';
 import OfficialIcon from 'virtual:icons/mdi/verified';
 import { computed } from 'vue';
@@ -14,6 +14,7 @@ import {
 	removePreviewToken,
 } from '@/features/shared/nodeCreator/nodeCreator.utils';
 import NodeIcon from '@/app/components/NodeIcon.vue';
+import InstalledLabel from '@/app/components/InstalledLabel.vue';
 import { useQuickConnect } from '@/features/credentials/quickConnect/composables/useQuickConnect';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 
@@ -131,12 +132,11 @@ const onInstall = async () => {
 				</N8nTooltip>
 			</div>
 			<div>
-				<div v-if="communityNodeDetails.installed" :class="$style.installed">
-					<N8nIcon v-if="!communityNodeDetails.official" :class="$style.installedIcon" icon="box" />
-					<N8nText color="text-light" size="small" bold>
-						{{ i18n.baseText('communityNodeDetails.installed') }}
-					</N8nText>
-				</div>
+				<InstalledLabel
+					v-if="communityNodeDetails.installed"
+					:class="$style.installed"
+					:official="communityNodeDetails.official"
+				/>
 
 				<N8nButton
 					v-if="isAdminOrOwner && !communityNodeDetails.installed"
@@ -178,12 +178,6 @@ const onInstall = async () => {
 	margin-right: var(--spacing--sm);
 }
 
-.installedIcon {
-	margin-right: var(--spacing--3xs);
-	color: var(--color--text);
-	font-size: var(--font-size--2xs);
-}
-
 .officialIcon {
 	display: inline-flex;
 	flex-shrink: 0;
@@ -193,8 +187,6 @@ const onInstall = async () => {
 }
 
 .installed {
-	display: flex;
-	align-items: center;
 	margin-right: var(--spacing--xs);
 }
 </style>

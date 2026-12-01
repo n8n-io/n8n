@@ -9,6 +9,7 @@ import {
 	type SkillDetail,
 	type SkillListItem,
 	type SkillSourceCheckResponse,
+	type SkillSourceListItem,
 	type SkillUserDto,
 } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -1801,6 +1802,8 @@ describe('SettingsSkillsView', () => {
 			await waitFor(() => expect(uiStore.openModalWithData).toHaveBeenCalled());
 			expect(skillsStore.fetchSources).not.toHaveBeenCalledWith({ includeCatalogSkills: true });
 			trackMock.mockClear();
+			const sources = Promise.withResolvers<SkillSourceListItem[]>();
+			skillsStore.fetchSources.mockReturnValueOnce(sources.promise);
 			await userEvent.click(view.getByRole('tab', { name: 'Discover' }));
 			await view.findByTestId('skill-catalog');
 			expect(routeQuery.create).toBeUndefined();
@@ -1822,8 +1825,9 @@ describe('SettingsSkillsView', () => {
 					([event]) => event === TELEMETRY_EVENT.CONTEXT.USER_STARTED_ADDING_SKILL,
 				),
 			).toHaveLength(0);
-			await waitFor(() => expect(view.getByRole('button', { name: 'Add skill' })).toBeEnabled());
-			await userEvent.click(view.getByRole('button', { name: 'Add skill' }));
+			expect(view.queryByRole('button', { name: 'Add skill' })).not.toBeInTheDocument();
+			sources.resolve([]);
+			await userEvent.click(await view.findByRole('button', { name: 'Add skill' }));
 			const started = trackMock.mock.calls.filter(
 				([event]) => event === TELEMETRY_EVENT.CONTEXT.USER_STARTED_ADDING_SKILL,
 			);
