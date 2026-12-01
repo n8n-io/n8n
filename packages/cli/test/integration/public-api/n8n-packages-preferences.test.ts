@@ -1,6 +1,6 @@
 import { ModuleRegistry } from '@n8n/backend-common';
 import { AiPreferenceService, InstanceWriteAccessService } from '@n8n/backend-services';
-import { createTeamProject } from '@n8n/backend-test-utils';
+import { createTeamProject, getPersonalProject } from '@n8n/backend-test-utils';
 import { AiPreferenceRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ConflictError } from '@n8n/errors';
@@ -30,6 +30,7 @@ async function archive(
 	content = 'Use clear names',
 	additional: { id: string; content: string }[] = [],
 	projectId?: string,
+	scope: 'instance' | 'user' | 'project' = 'instance',
 ) {
 	const items = [{ id, content }, ...additional];
 	const prefix = projectId ? `projects/${projectId}/` : '';
@@ -59,26 +60,30 @@ async function archive(
 	for (const { id, content } of items) {
 		writer.writeFile(
 			`${prefix}preferences/${id}/preference.json`,
-			JSON.stringify({ id, scope: projectId ? 'project' : 'instance', content }),
+			JSON.stringify({ id, scope: projectId ? 'project' : scope, content }),
 		);
 	}
 	return await streamToBuffer(writer.finalize());
 }
 
-it('exports shared Preferences with the export scope and reports the actual count', async () => {
-	const actor = await createOwnerWithApiKey({ scopes: ['aiPreference:export'] });
-	const row = await Container.get(AiPreferenceService).create(
-		actor,
-		{ scope: 'instance', content: 'Export' },
-		'ui',
-	);
-	const response = await server
-		.publicApiAgentFor(actor)
-		.post('/n8n-packages/export')
-		.send({ preferenceIds: [row.id] });
-	expect(response.statusCode).toBe(200);
-	expect(JSON.parse(response.headers['x-n8n-export-counts'])).toMatchObject({ preferences: 1 });
-});
+it.each(['instance', 'user'] as const)(
+	'exports %s Preferences with the export scope',
+	async (scope) => {
+		const createActor = scope === 'user' ? createMemberWithApiKey : createOwnerWithApiKey;
+		const actor = await createActor({ scopes: ['aiPreference:export'] });
+		const row = await Container.get(AiPreferenceService).create(
+			actor,
+			{ scope, content: 'Export' },
+			'ui',
+		);
+		const response = await server
+			.publicApiAgentFor(actor)
+			.post('/n8n-packages/export')
+			.send({ preferenceIds: [row.id] });
+		expect(response.statusCode).toBe(200);
+		expect(JSON.parse(response.headers['x-n8n-export-counts'])).toMatchObject({ preferences: 1 });
+	},
+);
 
 it('requires the export scope even when the key can read and list Preferences', async () => {
 	const actor = await createOwnerWithApiKey({ scopes: ['aiPreference:read', 'aiPreference:list'] });
@@ -89,47 +94,92 @@ it('requires the export scope even when the key can read and list Preferences', 
 	expect(response.statusCode).toBe(403);
 });
 
-it('imports and explicitly replaces Preferences through multipart fields', async () => {
+it.each(['instance', 'user'] as const)(
+	'imports and explicitly replaces %s Preferences through multipart fields',
+	async (scope) => {
+		const id = randomUUID();
+		const createActor = scope === 'user' ? createMemberWithApiKey : createOwnerWithApiKey;
+		const actor = await createActor({
+			scopes: ['aiPreference:import', 'aiPreference:create', 'aiPreference:update'],
+		});
+		const agent = server.publicApiAgentFor(actor);
+		const initialArchive = await archive(id, 'Use clear names', [], undefined, scope);
+		const changedArchive = await archive(id, 'Changed', [], undefined, scope);
+		const create = await agent
+			.post('/n8n-packages/import')
+			.field('conflictPolicy', 'fail')
+			.attach('package', initialArchive, 'preferences.n8np');
+		expect(create.statusCode, JSON.stringify(create.body)).toBe(200);
+		expect(create.body.preferences).toEqual([{ id, scope, status: 'created' }]);
+		expect(create.body.counts.preferences).toEqual({
+			created: 1,
+			updated: 0,
+			removed: 0,
+			skipped: 0,
+		});
+		const conflict = await agent
+			.post('/n8n-packages/import')
+			.field('conflictPolicy', 'new-version')
+			.attach('package', changedArchive, 'preferences.n8np');
+		expect(conflict.statusCode).toBe(409);
+		expect(conflict.body.issues).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ type: 'preference-conflict', kind: 'conflict' }),
+			]),
+		);
+		const replace = await agent
+			.post('/n8n-packages/import')
+			.field('conflictPolicy', 'fail')
+			.field('preferenceConflictPolicy', 'replace')
+			.attach('package', changedArchive, 'preferences.n8np');
+		expect(replace.statusCode).toBe(200);
+		expect(replace.body.counts.preferences.updated).toBe(1);
+		expect(await repository().findOneByOrFail({ id })).toMatchObject({
+			content: 'Changed',
+			source: 'import',
+			createdById: actor.id,
+			userId: scope === 'user' ? actor.id : null,
+		});
+	},
+);
+
+it('requires a create grant for personal imports', async () => {
+	const actor = await createMemberWithApiKey({ scopes: ['aiPreference:import'] });
+	const buffer = await archive(randomUUID(), 'Personal', [], undefined, 'user');
+	const response = await server
+		.publicApiAgentFor(actor)
+		.post('/n8n-packages/import')
+		.field('conflictPolicy', 'fail')
+		.attach('package', buffer, 'preferences.n8np');
+	expect(response.statusCode).toBe(403);
+	expect(await repository().count()).toBe(0);
+});
+
+it('imports and exports Preferences in the caller’s personal project', async () => {
+	const actor = await createMemberWithApiKey({
+		scopes: ['aiPreference:export', 'aiPreference:import', 'aiPreference:create'],
+	});
+	const project = await getPersonalProject(actor);
 	const id = randomUUID();
-	const actor = await createOwnerWithApiKey({
-		scopes: ['aiPreference:import', 'aiPreference:create', 'aiPreference:update'],
-	});
+	const buffer = await archive(id, 'Personal project rule', [], undefined, 'project');
 	const agent = server.publicApiAgentFor(actor);
-	const initialArchive = await archive(id);
-	const changedArchive = await archive(id, 'Changed');
-	const create = await agent
+	Container.get(InstanceWriteAccessService).setReadOnly(true);
+	const imported = await agent
 		.post('/n8n-packages/import')
 		.field('conflictPolicy', 'fail')
-		.attach('package', initialArchive, 'preferences.n8np');
-	expect(create.statusCode, JSON.stringify(create.body)).toBe(200);
-	expect(create.body.counts.preferences).toEqual({
-		created: 1,
-		updated: 0,
-		removed: 0,
-		skipped: 0,
-	});
-	const conflict = await agent
-		.post('/n8n-packages/import')
-		.field('conflictPolicy', 'new-version')
-		.attach('package', changedArchive, 'preferences.n8np');
-	expect(conflict.statusCode).toBe(409);
-	expect(conflict.body.issues).toEqual(
-		expect.arrayContaining([
-			expect.objectContaining({ type: 'preference-conflict', kind: 'conflict' }),
-		]),
-	);
-	const replace = await agent
-		.post('/n8n-packages/import')
-		.field('conflictPolicy', 'fail')
-		.field('preferenceConflictPolicy', 'replace')
-		.attach('package', changedArchive, 'preferences.n8np');
-	expect(replace.statusCode).toBe(200);
-	expect(replace.body.counts.preferences.updated).toBe(1);
+		.field('projectId', project.id)
+		.attach('package', buffer, 'preferences.n8np');
+	expect(imported.statusCode, JSON.stringify(imported.body)).toBe(200);
+	expect(imported.body.preferences).toEqual([
+		{ id, scope: 'project', projectId: project.id, status: 'created' },
+	]);
 	expect(await repository().findOneByOrFail({ id })).toMatchObject({
-		content: 'Changed',
-		source: 'import',
-		createdById: actor.id,
+		projectId: project.id,
+		userId: null,
 	});
+	const exported = await agent.post('/n8n-packages/export').send({ preferenceIds: [id] });
+	expect(exported.statusCode).toBe(200);
+	expect(JSON.parse(exported.headers['x-n8n-export-counts'])).toMatchObject({ preferences: 1 });
 });
 
 it('rejects missing import or action scopes and insufficient user permissions before writes', async () => {
@@ -262,7 +312,9 @@ it.each([409, 500])('returns completed Preference results after HTTP %i', async 
 			.field('conflictPolicy', 'fail')
 			.attach('package', buffer, 'preferences.n8np');
 		expect(result.statusCode, JSON.stringify(result.body)).toBe(status);
-		expect(result.body.preferences).toEqual([{ id: firstId, scope: 'instance', status: 'create' }]);
+		expect(result.body.preferences).toEqual([
+			{ id: firstId, scope: 'instance', status: 'created' },
+		]);
 		expect(result.body.counts.preferences).toEqual({
 			created: 1,
 			updated: 0,

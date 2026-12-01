@@ -21,12 +21,13 @@ export default class PackageImport extends BaseCommand {
 		...BaseCommand.baseFlags,
 		preferenceConflictPolicy: Flags.option({
 			description:
-				'How to handle changed shared Preferences. Use replace to replace their content explicitly',
+				'How to handle changed Preferences. Use replace to replace their content explicitly',
 			options: ['fail', 'skip', 'replace'] as const,
 			aliases: ['preference-conflict-policy'],
 		})(),
 		deletedPreferenceIds: Flags.string({
-			description: 'Destination shared Preference UUIDs to remove',
+			description:
+				'Destination Preference UUIDs to remove. Personal Preferences must belong to you',
 			multiple: true,
 			delimiter: ',',
 			aliases: ['deleted-preference-ids'],
