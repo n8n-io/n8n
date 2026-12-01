@@ -648,7 +648,7 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--spacing--2xs);
-	margin-left: auto;
+	margin-inline-start: auto;
 }
 
 .viewOptions {

@@ -437,6 +437,9 @@ describe('WorkflowExecutionsPreview.vue', () => {
 
 		const ellipsisButton = getByTestId('execution-preview-ellipsis-button');
 		expect(ellipsisButton).toBeInTheDocument();
+		expect(getByTestId('annotation-tags-container')).toBeInTheDocument();
+		expect(getByTestId('execution-preview-vote-buttons')).toBeInTheDocument();
+		expect(getByTestId('execution-preview-view-options')).toBeInTheDocument();
 
 		// Should show badge with custom data count
 		const badge = ellipsisButton.querySelector('.badge');
