@@ -12,7 +12,7 @@ import { ExecutionLimitAudit } from '../execution-limit-audit.entity';
 import { ExecutionLimitInstanceUsage } from '../execution-limit-instance-usage.entity';
 import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitPolicyAssignment } from '../execution-limit-policy-assignment.entity';
-import { ExecutionLimitPolicyGroupAssignment } from '../execution-limit-policy-group-assignment.entity';
+import { ExecutionLimitPolicyScopeAssignment } from '../execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitUsage } from '../execution-limit-usage.entity';
 import { ExecutionLimitUsagePruningTask } from '../execution-limit-usage-pruning.task';
 import { ExecutionUsageCache } from '../execution-usage-cache';
@@ -142,7 +142,7 @@ describe('ExecutionLimitsModule', () => {
 			ProjectExecutionLimit,
 			ExecutionLimitPolicy,
 			ExecutionLimitPolicyAssignment,
-			ExecutionLimitPolicyGroupAssignment,
+			ExecutionLimitPolicyScopeAssignment,
 			ExecutionLimitUsage,
 			ExecutionLimitInstanceUsage,
 			ExecutionLimitAudit,

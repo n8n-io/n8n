@@ -9,14 +9,14 @@ import {
 	type ExecutionLimitPolicyGroup,
 } from '../execution-limit-policy-group-assignment.entity';
 
-/** Inserts a policy and returns its id. */
-export async function insertPolicy(
-	overrides: Partial<Pick<ExecutionLimitPolicy, 'name' | 'maxExecutions'>> = {},
-): Promise<string> {
+type PolicyFields = Pick<ExecutionLimitPolicy, 'name' | 'periodUnit' | 'maxExecutions'>;
+
+/** Inserts a policy and returns its id. A `null` name makes the own policy of a project. */
+export async function insertPolicy(overrides: Partial<PolicyFields> = {}): Promise<string> {
 	const id = randomUUID();
 	await Container.get(DataSource)
 		.getRepository(ExecutionLimitPolicy)
-		.insert({ id, name: `policy-${id}`, maxExecutions: 100, ...overrides });
+		.insert({ id, name: `policy-${id}`, periodUnit: 'month', maxExecutions: 100, ...overrides });
 	return id;
 }
 
