@@ -84,7 +84,6 @@ jobs:
         include:
           - profile: standalone
             example: standalone
-            from_image: ''
             test_project: e2e
             test_spec: tests/e2e/nodes/code-node-api.spec.ts
             helm_spec: ''
@@ -93,7 +92,6 @@ jobs:
             requires_license: false
           - profile: minimal
             example: ''
-            from_image: ''
             test_project: e2e
             test_spec: tests/e2e/nodes/code-node-api.spec.ts
             helm_spec: tests/helm/queue.spec.ts
@@ -102,7 +100,6 @@ jobs:
             requires_license: false
           - profile: multi-main
             example: ''
-            from_image: ''
             test_project: helm
             test_spec: tests/helm/multi-main.spec.ts
             helm_spec: ''
@@ -111,7 +108,6 @@ jobs:
             requires_license: true
           - profile: webhook-processor
             example: ''
-            from_image: ''
             test_project: helm
             test_spec: tests/helm/webhook-processor.spec.ts
             helm_spec: ''
@@ -120,7 +116,6 @@ jobs:
             requires_license: false
           - profile: s3
             example: ''
-            from_image: ''
             test_project: helm
             test_spec: tests/helm/s3-binary-storage.spec.ts
             helm_spec: ''
@@ -129,7 +124,6 @@ jobs:
             requires_license: true
           - profile: upgrade
             example: ''
-            from_image: ghcr.io/n8n-io/n8n:stable
             test_project: helm
             test_spec: tests/helm/upgrade-persistence.spec.ts
             helm_spec: ''
@@ -164,7 +158,6 @@ jobs:
           TESTCONTAINERS_RYUK_DISABLED: 'true'
           HELM_PROFILE: ${{ matrix.profile }}
           HELM_EXAMPLE: ${{ matrix.example }}
-          HELM_FROM_IMAGE: ${{ matrix.from_image }}
           TEST_PROJECT: ${{ matrix.test_project }}
           N8N_LICENSE_ACTIVATION_KEY: ${{ matrix.requires_license && secrets.N8N_LICENSE_ACTIVATION_KEY || '' }}
           N8N_LICENSE_CERT: ${{ matrix.requires_license && secrets.N8N_LICENSE_CERT || '' }}
@@ -178,11 +171,9 @@ jobs:
             --kubeconfig-file /tmp/n8n-helm-kubeconfig.txt
             --info-file /tmp/n8n-helm-info.json
           )
-          if [ -n "${HELM_FROM_IMAGE}" ]; then
-            STACK_ARGS+=(
-              --image "${HELM_FROM_IMAGE}"
-              --upgrade-target-image "${DOCKER_IMAGE}"
-            )
+          if [ "${HELM_PROFILE}" = "upgrade" ]; then
+            # Omit --image so the upgrade profile uses the pinned baseline in helm-helpers.ts.
+            STACK_ARGS+=(--upgrade-target-image "${DOCKER_IMAGE}")
           else
             STACK_ARGS+=(--image "${DOCKER_IMAGE}")
           fi

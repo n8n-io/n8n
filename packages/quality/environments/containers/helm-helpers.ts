@@ -15,7 +15,8 @@ export const DEFAULT_CHART_REPO = 'https://github.com/n8n-io/n8n-hosting.git';
 export const DEFAULT_CHART_REF = 'v2.0.0-rc.2';
 export const DEFAULT_EXAMPLE = 'standalone';
 export const DEFAULT_HELM_RELEASE_NAME = 'n8n';
-export const DEFAULT_UPGRADE_FROM_IMAGE = 'ghcr.io/n8n-io/n8n:stable';
+// Pinned to a specific released tag (not mutable `stable`) so the upgrade baseline stays reproducible; bump deliberately.
+export const DEFAULT_UPGRADE_FROM_IMAGE = 'ghcr.io/n8n-io/n8n:3.4.1';
 export const DEFAULT_STARTUP_TIMEOUT_MS = 300_000;
 export const EXTENDED_STARTUP_TIMEOUT_MS = 420_000;
 
@@ -684,6 +685,16 @@ export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
 	return flags;
 }
 
+/**
+ * Compute a Helm `--timeout` duration (in whole seconds) shorter than `remainingMs` so Helm
+ * finishes cleanly and reports its own wait diagnostics before the outer process deadline kills it.
+ */
+export function resolveHelmWaitTimeout(remainingMs: number, marginMs = 30_000): string {
+	const effectiveMarginMs = remainingMs > marginMs ? marginMs : Math.floor(remainingMs / 2);
+	const seconds = Math.max(1, Math.floor((remainingMs - effectiveMarginMs) / 1_000));
+	return `${seconds}s`;
+}
+
 /** Build `helm upgrade` CLI arguments to update the n8n and task-runner images while preserving release values. */
 export function buildHelmUpgradeArgs(options: BuildHelmUpgradeArgsOptions): string[] {
 	const releaseName = nonEmptyString(options.releaseName) ?? DEFAULT_HELM_RELEASE_NAME;
@@ -815,6 +826,41 @@ export function buildMainPodServiceManifest(options: { index: number; nodePort: 
 		'      port: 5678',
 		'      targetPort: 5678',
 		`      nodePort: ${nodePort}`,
+		'',
+	].join('\n');
+}
+
+/**
+ * Build a dedicated NodePort Service manifest for an n8n chart component so K3s NodePorts
+ * route traffic without mutating Helm-managed Services (which conflicts with Helm v4 server-side apply).
+ */
+export function buildComponentNodePortServiceManifest(options: {
+	name: string;
+	component: 'main' | 'webhook-processor';
+	nodePort: number;
+	releaseName?: string;
+}): string {
+	const name = nonEmptyString(options.name);
+	if (!name) {
+		throw new Error('NodePort Service name cannot be empty');
+	}
+	const releaseName = nonEmptyString(options.releaseName) ?? DEFAULT_HELM_RELEASE_NAME;
+	return [
+		'apiVersion: v1',
+		'kind: Service',
+		'metadata:',
+		`  name: ${name}`,
+		'spec:',
+		'  type: NodePort',
+		'  selector:',
+		'    app.kubernetes.io/name: n8n',
+		`    app.kubernetes.io/instance: ${JSON.stringify(releaseName)}`,
+		`    app.kubernetes.io/component: ${options.component}`,
+		'  ports:',
+		'    - name: http',
+		'      port: 5678',
+		'      targetPort: 5678',
+		`      nodePort: ${options.nodePort}`,
 		'',
 	].join('\n');
 }

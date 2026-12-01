@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import {
+	buildComponentNodePortServiceManifest,
 	buildHelmSetFlags,
 	buildHelmUpgradeArgs,
 	buildLocalStackManifest,
@@ -32,6 +33,7 @@ import {
 	parseImageName,
 	resolveChartFiles,
 	resolveHelmStackOptions,
+	resolveHelmWaitTimeout,
 	resolveLicenseEnv,
 	S3_SECRET_NAME,
 	WEBHOOK_NODE_PORT,
@@ -219,6 +221,8 @@ describe('helm-helpers', () => {
 		});
 
 		test('resolves upgrade profile on standalone example with previous release and candidate target image', () => {
+			expect(DEFAULT_UPGRADE_FROM_IMAGE).toMatch(/^ghcr\.io\/n8n-io\/n8n:\d+\.\d+\.\d+$/);
+
 			const defaults = resolveHelmStackOptions({ profile: 'upgrade' }, {});
 			expect(defaults.example).toBe('standalone');
 			expect(defaults.stackLabel).toBe('upgrade');
@@ -248,8 +252,8 @@ describe('helm-helpers', () => {
 				resolveHelmStackOptions(
 					{
 						profile: 'upgrade',
-						n8nImage: 'ghcr.io/n8n-io/n8n:stable',
-						upgradeTargetImage: 'ghcr.io/n8n-io/n8n:stable',
+						n8nImage: 'ghcr.io/n8n-io/n8n:3.4.1',
+						upgradeTargetImage: 'ghcr.io/n8n-io/n8n:3.4.1',
 					},
 					{},
 				),
@@ -793,6 +797,15 @@ describe('helm-helpers', () => {
 		});
 	});
 
+	describe('resolveHelmWaitTimeout', () => {
+		test('leaves a margin below the outer deadline so Helm reports its own timeout error', () => {
+			expect(resolveHelmWaitTimeout(299_000)).toBe('269s');
+			expect(resolveHelmWaitTimeout(120_000, 20_000)).toBe('100s');
+			expect(resolveHelmWaitTimeout(20_000)).toBe('10s');
+			expect(resolveHelmWaitTimeout(500)).toBe('1s');
+		});
+	});
+
 	describe('buildHelmUpgradeArgs', () => {
 		test('builds helm upgrade args preserving release values and updating n8n and runners images', () => {
 			expect(
@@ -880,6 +893,39 @@ describe('helm-helpers', () => {
 			expect(manifest).toContain('name: n8n-main-pod-1');
 			expect(manifest).toContain('n8n.helm/main-index: "1"');
 			expect(manifest).toContain(`nodePort: ${MAIN_POD_NODE_PORT_BASE + 1}`);
+		});
+
+		test('builds dedicated component NodePort Service manifests without mutating Helm Services', () => {
+			const mainManifest = buildComponentNodePortServiceManifest({
+				name: 'n8n-main-nodeport',
+				component: 'main',
+				nodePort: N8N_NODE_PORT,
+			});
+			expect(mainManifest).toContain('name: n8n-main-nodeport');
+			expect(mainManifest).toContain('type: NodePort');
+			expect(mainManifest).toContain('app.kubernetes.io/name: n8n');
+			expect(mainManifest).toContain(`app.kubernetes.io/instance: "${DEFAULT_HELM_RELEASE_NAME}"`);
+			expect(mainManifest).toContain('app.kubernetes.io/component: main');
+			expect(mainManifest).toContain(`nodePort: ${N8N_NODE_PORT}`);
+
+			const webhookManifest = buildComponentNodePortServiceManifest({
+				name: 'n8n-webhook-processor-nodeport',
+				component: 'webhook-processor',
+				nodePort: WEBHOOK_NODE_PORT,
+				releaseName: 'custom-release',
+			});
+			expect(webhookManifest).toContain('name: n8n-webhook-processor-nodeport');
+			expect(webhookManifest).toContain('app.kubernetes.io/instance: "custom-release"');
+			expect(webhookManifest).toContain('app.kubernetes.io/component: webhook-processor');
+			expect(webhookManifest).toContain(`nodePort: ${WEBHOOK_NODE_PORT}`);
+
+			expect(() =>
+				buildComponentNodePortServiceManifest({
+					name: '   ',
+					component: 'main',
+					nodePort: N8N_NODE_PORT,
+				}),
+			).toThrow(/NodePort Service name cannot be empty/);
 		});
 	});
 

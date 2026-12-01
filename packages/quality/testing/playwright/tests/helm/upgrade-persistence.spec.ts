@@ -24,6 +24,8 @@ test(
 		annotation: [{ type: 'owner', description: 'Developer Platform' }],
 	},
 	async () => {
+		// Self-managed local runs combine extended K3s startup (420s) + Helm upgrade (300s) + assertions.
+		test.setTimeout(900_000);
 		await withHelmProfile('upgrade', async ({ info, probe, version: versionBefore }) => {
 			const initialImage = info.n8nImage ?? DEFAULT_UPGRADE_FROM_IMAGE;
 			const targetImage = info.upgradeTargetImage ?? TEST_CONTAINER_IMAGES.n8n;

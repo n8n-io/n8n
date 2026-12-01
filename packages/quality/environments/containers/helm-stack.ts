@@ -19,6 +19,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 import {
+	buildComponentNodePortServiceManifest,
 	buildHelmSetFlags,
 	buildHelmUpgradeArgs,
 	buildLocalStackManifest,
@@ -40,6 +41,7 @@ import {
 	N8N_NODE_PORT,
 	resolveChartFiles,
 	resolveHelmStackOptions,
+	resolveHelmWaitTimeout,
 	S3_SECRET_NAME,
 	WEBHOOK_NODE_PORT,
 	type HelmMainPodEndpoint,
@@ -73,10 +75,8 @@ export interface UpgradeHelmReleaseOptions {
 	helmChartRepo?: string;
 	/** Git ref for the Helm chart (default: the pinned tag) */
 	helmChartRef?: string;
-	/** Optional webhook processor NodePort URL to re-patch and verify if exposed */
+	/** Optional webhook processor NodePort URL to verify readiness against after upgrade */
 	webhookUrl?: string;
-	/** Re-patch `n8n-webhook-processor` to NodePort after upgrade */
-	exposeWebhookProcessor?: boolean;
 	/** Total upgrade timeout in ms (default: 300_000) */
 	timeoutMs?: number;
 	/** Optional abort signal */
@@ -179,33 +179,22 @@ async function kubectlApplyManifest(
 	});
 }
 
-async function patchServiceToNodePort(
+async function exposeComponentNodePort(
 	serviceName: string,
+	component: 'main' | 'webhook-processor',
 	nodePort: number,
 	env: NodeJS.ProcessEnv,
 	deadline: StartupDeadline,
+	releaseName = DEFAULT_HELM_RELEASE_NAME,
 ): Promise<void> {
-	log(`Patching ${serviceName} service to NodePort ${nodePort}...`);
-	await execFileOnHost(
-		'kubectl',
-		[
-			'patch',
-			'svc',
-			serviceName,
-			'--type',
-			'merge',
-			'-p',
-			JSON.stringify({
-				spec: {
-					type: 'NodePort',
-					ports: [{ port: 5678, targetPort: 5678, nodePort }],
-				},
-			}),
-		],
-		env,
-		`Patch ${serviceName} service to NodePort`,
-		deadline,
-	);
+	log(`Exposing ${component} pods via NodePort Service ${serviceName} (${nodePort})...`);
+	const manifest = buildComponentNodePortServiceManifest({
+		name: serviceName,
+		component,
+		nodePort,
+		releaseName,
+	});
+	await kubectlApplyManifest(manifest, env, `Expose ${serviceName} NodePort service`, deadline);
 }
 
 async function dumpClusterDiagnostics(
@@ -930,7 +919,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			'helm',
 			[
 				'install',
-				'n8n',
+				DEFAULT_HELM_RELEASE_NAME,
 				join(chartDir, 'charts', 'n8n'),
 				...valuesArgs,
 				...setFlags,
@@ -952,12 +941,20 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			/* ignore */
 		}
 
-		// Step 8: Patch n8n services to NodePort so traffic goes through K3s's exposed ports
-		await patchServiceToNodePort('n8n-main', N8N_NODE_PORT, clusterEnv, startupDeadline);
+		// Step 8: Expose n8n components via dedicated NodePort Services so traffic goes through K3s's
+		// exposed ports without mutating Helm-managed Services (which conflicts with Helm v4 server-side apply).
+		await exposeComponentNodePort(
+			'n8n-main-nodeport',
+			'main',
+			N8N_NODE_PORT,
+			clusterEnv,
+			startupDeadline,
+		);
 
 		if (exposeWebhookProcessor && webhookUrl) {
-			await patchServiceToNodePort(
-				'n8n-webhook-processor',
+			await exposeComponentNodePort(
+				'n8n-webhook-processor-nodeport',
+				'webhook-processor',
 				WEBHOOK_NODE_PORT,
 				clusterEnv,
 				startupDeadline,
@@ -1077,7 +1074,7 @@ export async function upgradeHelmRelease(options: UpgradeHelmReleaseOptions): Pr
 			releaseName,
 			chartPath: join(chartDir, 'charts', 'n8n'),
 			targetImage: options.targetImage,
-			timeout: '5m',
+			timeout: resolveHelmWaitTimeout(deadline.remainingMs),
 		});
 
 		const helmOutput = await execFileOnHost(
@@ -1088,16 +1085,6 @@ export async function upgradeHelmRelease(options: UpgradeHelmReleaseOptions): Pr
 			deadline,
 		);
 		log(`Helm upgrade complete:\n${helmOutput.trim()}`);
-
-		await patchServiceToNodePort('n8n-main', N8N_NODE_PORT, clusterEnv, deadline);
-		if (options.exposeWebhookProcessor && options.webhookUrl) {
-			await patchServiceToNodePort(
-				'n8n-webhook-processor',
-				WEBHOOK_NODE_PORT,
-				clusterEnv,
-				deadline,
-			);
-		}
 
 		await execFileOnHost(
 			'kubectl',
@@ -1115,7 +1102,7 @@ export async function upgradeHelmRelease(options: UpgradeHelmReleaseOptions): Pr
 		);
 		log(`Upgraded n8n main is ready at ${options.baseUrl}`);
 
-		if (options.exposeWebhookProcessor && options.webhookUrl) {
+		if (options.webhookUrl) {
 			log(`Polling ${options.webhookUrl}/healthz/readiness after upgrade...`);
 			await pollHealthEndpoint(
 				options.webhookUrl,
