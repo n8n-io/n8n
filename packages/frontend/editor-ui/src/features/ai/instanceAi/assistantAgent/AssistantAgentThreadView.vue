@@ -589,7 +589,7 @@ const draftPreview = useDraftWorkflowPreview({
 	dismissWorkflowDrafts: workflowDrafts.dismiss,
 	isRunning: isAgentRunning,
 	isAwaitingUser,
-	isAwaitingApproval: () => panel.value?.isAwaitingUserApproval ?? false,
+	awaitedInput: () => (panel.value?.isAwaitingUserApproval ? 'approval' : 'answer'),
 });
 // The tool steps of the chat name what a node lookup or a workflow source write works on.
 const { getSpecificToolLabel } = useToolLabel();
