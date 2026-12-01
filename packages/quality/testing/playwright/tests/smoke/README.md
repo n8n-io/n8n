@@ -13,7 +13,8 @@ Fast Chromium Playwright smoke suite that targets any already-running n8n instan
 | `05-scheduled-workflow.spec.ts` | Publish a short-interval (2s) Schedule Trigger workflow in editor UI; verify automatic scheduled execution completes and appears in Executions history; unpublish cleanly |
 | `06-error-handling-and-recovery.spec.ts` | Trigger an intentional failure (`Stop and Error`) and verify failed execution in history; disable failing step and re-run to recover; run a `continueErrorOutput` recovery branch to success |
 | `07-assistant.spec.ts` | Verify n8n Assistant panel and response when `SMOKE_ASSISTANT_ENABLED=true` and AI credentials are configured; fail if `SMOKE_ASSISTANT_ENABLED=true` with no Assistant enabled; skip cleanly with a `skip-reason` annotation when `SMOKE_ASSISTANT_ENABLED` is unset or AI credentials are absent |
-| `restart-persistence.spec.ts` | `@smoke:pre-restart` seeds a workflow, credential, and execution; `@smoke:post-restart` verifies all three survive a restart and that the restarted instance executes workflows cleanly |
+| `08-restart-persistence-pre.spec.ts` | `@smoke:pre-restart` seeds a workflow, credential, and execution before restart |
+| `09-restart-persistence-post.spec.ts` | `@smoke:post-restart` verifies the seeded workflow, credential, and execution survive restart and that the restarted instance executes workflows cleanly |
 
 ## Run locally against a published n8n container
 
@@ -81,5 +82,9 @@ docker rm -f n8n-smoke && docker volume rm n8n-smoke-data
 | `SMOKE_ASSISTANT_ENABLED` | `false` | Set to `true` to run n8n Assistant verification (fails if Assistant is disabled on the target; skips cleanly with an explicit annotation when unset or when AI credentials are absent) |
 | `SMOKE_PHASE` | _(unset)_ | Phase selector (`pre-restart` or `post-restart`; any other non-empty value fails fast). When unset, `test:smoke` runs phase 1 (journeys 1–7 plus `@smoke:pre-restart`) and excludes `@smoke:post-restart`. `SMOKE_PHASE=post-restart` is the only supported switch to run `@smoke:post-restart` |
 | `SMOKE_STATE_FILE` | `<tmpdir>/n8n-smoke-restart-state-<hash>.json` | Optional path where `@smoke:pre-restart` saves seeded IDs for `@smoke:post-restart` |
-| `SMOKE_CHANNEL` | `local` (annotation default) | Release channel annotation (`master` or `3.x` in CI). When both `SMOKE_CHANNEL` and `SMOKE_PROFILE` are set, the Playwright project and Currents group name becomes `smoke · <channel> · <profile>`; otherwise the project name is `smoke` |
+| `SMOKE_CHANNEL` | `local` (annotation default) | Release channel annotation (`master` for nightly runs). When both `SMOKE_CHANNEL` and `SMOKE_PROFILE` are set, the Playwright project and Currents group name becomes `smoke · <channel> · <profile>`; otherwise the project name is `smoke` |
 | `SMOKE_PROFILE` | `external` (annotation default) | Deployment profile annotation (`compose` or `cloud-runtime` in CI). Combined with `SMOKE_CHANNEL` when both are set |
+
+## CI workflow
+
+`.github/workflows/test-release-smoke.yml` ("Test: Release smoke") runs after a successful nightly `Docker: Build and Push` run on `master`. It also supports manual runs (`workflow_dispatch`) and calls from other workflows (`workflow_call`). It resolves and pins the GHCR image digests, boots `docker/get-n8n-compose.yml` with the candidate `n8n` and `runners` images, runs phase 1 (`01`–`08`), restarts the `n8n` service, runs phase 2 (`09-restart-persistence-post.spec.ts` with `SMOKE_PHASE=post-restart`), tears down the stack in `always()`, uploads Playwright artifacts and Compose logs on failure, and reports to the `n8n-nightly-compatibility` Currents project (`tlfUav`) under group `smoke · <channel> · compose`.

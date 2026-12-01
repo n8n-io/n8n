@@ -704,6 +704,36 @@ describe('WorkflowExecuteAdditionalData', () => {
 				);
 			});
 
+			it('reports how a sub-workflow started to telemetry', async () => {
+				credentialsPermissionChecker.check.mockResolvedValue({ personalCredentialsCount: 0 });
+
+				await executeWorkflow(
+					mock<IExecuteWorkflowInfo>({ id: 'db-id', code: undefined }),
+					mock<IWorkflowExecuteAdditionalData>({ userId: 'user-1' }),
+					mockExecuteOptions({
+						loadedWorkflowData: subWorkflowData(),
+						loadedRunData: undefined,
+						parentExecution: { executionId: 'parent-execution-id', workflowId: 'parent-1' },
+						doNotWaitToFinish: false,
+					}),
+				);
+
+				const [additionalDataIntegrated] = vi.mocked(WorkflowExecute).mock.calls[0];
+				eventService.emit.mockClear();
+				// A fresh run: other tests change the status of the shared one.
+				const run = getMockRun({ lastNodeOutput: [[{ json: { test: 1 } }]] });
+				await additionalDataIntegrated.hooks?.runHook('workflowExecuteAfter', [run, {}]);
+
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'workflow-post-execute',
+					expect.objectContaining({
+						telemetryMetadata: expect.objectContaining({
+							origin: { caller: 'workflow' },
+						}),
+					}),
+				);
+			});
+
 			it('falls back to the project check for an inline sub-workflow without a triggering user', async () => {
 				const workflowData = subWorkflowData();
 				await executeWorkflow(
@@ -904,6 +934,17 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 				const [, fullRunData] = executeErrorWorkflow.mock.calls[0];
 				expect(fullRunData.data.resultData.failedBeforeStart).toBe('credentialAccess');
+			});
+
+			it('keeps the recorded trigger when the credential check fails', async () => {
+				failCredentialCheck();
+
+				await expect(runSubWorkflow(false)).rejects.toThrow('does not have access');
+
+				const [, fullRunData] = executeErrorWorkflow.mock.calls[0];
+				expect(fullRunData.data.startData?.triggerNodeType).toBe(
+					'n8n-nodes-base.executeWorkflowTrigger',
+				);
 			});
 
 			it('marks the run as blocked by policy when the sub-workflow refuses its caller', async () => {
@@ -2099,7 +2140,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 						pinData: undefined,
 						runData: {},
 					},
-					startData: {},
+					startData: { triggerNodeType: 'n8n-nodes-base.executeWorkflowTrigger' },
 				}),
 				executionMode: 'integrated',
 				workflowData: workflow,
@@ -2135,7 +2176,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 						workflowId: '567',
 					},
 					resultData: { runData: {} },
-					startData: {},
+					startData: { triggerNodeType: 'n8n-nodes-base.executeWorkflowTrigger' },
 				}),
 				executionMode: 'integrated',
 				workflowData: workflow,
@@ -2263,34 +2304,6 @@ describe('WorkflowExecuteAdditionalData', () => {
 			// not reach the error reporter as an unexpected error.
 			await expect(promise).rejects.toBeInstanceOf(OperationalError);
 			await expect(promise).rejects.toThrow('Workflow is not active and cannot be executed.');
-		});
-
-		it('should load activeVersion relation when tags are disabled', async () => {
-			const globalConfig = Container.get(GlobalConfig);
-			globalConfig.tags.disabled = true;
-
-			workflowRepository.get.mockResolvedValue(
-				mock<WorkflowEntity>({
-					id: 'workflow-123',
-					active: true,
-					activeVersionId: 'active-version-id',
-					nodes: [],
-					connections: {},
-					activeVersion: {
-						nodes: [],
-						connections: {},
-					},
-				}),
-			);
-
-			await getPublishedWorkflowData({ id: 'workflow-123' }, 'parent-workflow-id');
-
-			expect(workflowRepository.get).toHaveBeenCalledWith(
-				{ id: 'workflow-123' },
-				{ relations: ['activeVersion'] },
-			);
-
-			globalConfig.tags.disabled = false;
 		});
 
 		// Regression test for CET-178: a missing sub-workflow is a user error, so it

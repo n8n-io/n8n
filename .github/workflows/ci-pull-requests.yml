@@ -224,7 +224,7 @@ jobs:
             # data plane, and the executions code merges v1 and v2 rows. A path
             # this list misses skips `e2e-engine`, and `required-checks` counts
             # a skipped job as a pass, so the gap would be silent.
-            # Use force-engine-e2e when changing the engine job in this workflow.
+            # Use force-engine-e2e when changing Playwright tests or the engine job in this workflow.
             engine-e2e:
               packages/@n8n/engine/**
               packages/@n8n/node-engine-compatibility/**
@@ -238,7 +238,6 @@ jobs:
               packages/cli/src/workflows/triggers/**
               packages/cli/src/workflow-runner.ts
               packages/quality/environments/containers/**
-              packages/quality/testing/playwright/**
             instance-ai-workflow-eval:
               packages/@n8n/instance-ai/src/**
               packages/@n8n/instance-ai/evaluations/**
@@ -744,7 +743,7 @@ jobs:
     if: >-
       always() &&
       needs.required-checks.result == 'failure' &&
-      (github.head_ref == 'bundle/2.x' || github.head_ref == 'bundle/1.x')
+      (github.head_ref == 'bundle/3.x' || github.head_ref == 'bundle/2.x' || github.head_ref == 'bundle/1.x')
     runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
