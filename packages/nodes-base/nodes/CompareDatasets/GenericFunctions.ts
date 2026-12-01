@@ -90,7 +90,7 @@ function setOwnPath(target: object, path: string[], value: unknown) {
 	let parent = target;
 
 	for (const [index, key] of path.entries()) {
-		if (key === '__proto__' || (Array.isArray(parent) && key === 'length')) return;
+		if (Array.isArray(parent) && key === 'length') return;
 
 		if (index === path.length - 1) {
 			defineOwnValue(parent, key, value);

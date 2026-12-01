@@ -298,6 +298,23 @@ describe('findMatches with dot notation skip fields', () => {
 		});
 	});
 
+	it('should report a removed nested field named __proto__', () => {
+		const result = compare(
+			JSON.parse('{"id":1,"__proto__":{"r":1},"meta":{"__proto__":{"x":1},"y":1}}') as IDataObject,
+			JSON.parse('{"id":1,"__proto__":{"r":1},"meta":{"__proto__":{"x":2},"y":2}}') as IDataObject,
+			{ skipFields: 'meta.__proto__' },
+		);
+		const skippedMeta = (result.skipped as IDataObject).meta as IDataObject;
+		const skippedA = skippedMeta.inputA as IDataObject;
+
+		expect(result.different).toEqual({ meta: { inputA: { y: 1 }, inputB: { y: 2 } } });
+		expect(Object.getPrototypeOf(skippedA)).toBe(Object.prototype);
+		expect(Object.getOwnPropertyDescriptor(skippedA, '__proto__')?.value).toEqual({ x: 1 });
+		expect(
+			Object.getOwnPropertyDescriptor(skippedMeta.inputB as IDataObject, '__proto__')?.value,
+		).toEqual({ x: 2 });
+	});
+
 	it('should treat a missing field with a built in name as missing', () => {
 		const [, same] = findMatches(
 			[{ json: { id: 1, constructor: '' } }],
