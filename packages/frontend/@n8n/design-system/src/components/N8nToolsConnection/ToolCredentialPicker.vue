@@ -23,6 +23,8 @@ const props = withDefaults(
 		connectVariant?: 'solid' | 'brand' | 'outline';
 		teleported?: boolean;
 		showConnectedIcon?: boolean;
+		/** Let a parent restore focus after the menu closes. */
+		suppressCloseAutoFocus?: boolean;
 		adapter?: ToolConnectionCredentialAdapter | null;
 	}>(),
 	{
@@ -253,7 +255,7 @@ function editCredential(credentialId: string) {
 		placement="bottom-end"
 		width="260px"
 		searchable
-		suppress-close-auto-focus
+		:suppress-close-auto-focus="suppressCloseAutoFocus"
 		@search="searchQuery = $event"
 		@select="pickCredential"
 	>

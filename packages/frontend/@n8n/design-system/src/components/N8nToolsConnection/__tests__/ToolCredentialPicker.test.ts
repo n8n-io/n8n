@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent } from '@testing-library/vue';
+import { fireEvent, waitFor } from '@testing-library/vue';
 import { createComponentRenderer } from '../../../__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
@@ -191,6 +191,18 @@ describe('ToolCredentialPicker', () => {
 		await fireEvent.click(getByTestId('tool-credential-picker-trigger-connect'));
 
 		expect(emitted()['credential-dropdown-open']?.[0]).toEqual([baseNodeItem]);
+	});
+
+	it('returns focus to the trigger when used outside a list row', async () => {
+		const { getByTestId, findByPlaceholderText } = render({ ...baseMcpItem, status: 'connected' }, [
+			{ authType: 'mcpOAuth2Api' },
+		]);
+		const trigger = getByTestId('tool-credential-picker-trigger-connected');
+		await fireEvent.click(trigger);
+		const search = await findByPlaceholderText('Search credentials...');
+		await fireEvent.keyDown(search, { key: 'Escape' });
+
+		await waitFor(() => expect(document.activeElement).toBe(trigger));
 	});
 
 	it('emits new-credential-connect when creating from the dropdown', async () => {

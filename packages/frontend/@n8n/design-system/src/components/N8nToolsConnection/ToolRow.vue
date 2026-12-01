@@ -417,6 +417,7 @@ function handleConnect() {
 				v-else-if="shouldShowCredentialPicker"
 				:item="item"
 				:credentials="item.credentials ?? []"
+				suppress-close-auto-focus
 				connect-variant="brand"
 				@select-credential="
 					(toolItem, authType, credentialId) =>
