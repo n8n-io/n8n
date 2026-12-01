@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, ref, watch, onMounted, nextTick } from 'vue';
+import { computed, ref, watch, onMounted } from 'vue';
 import { MAX_WORKFLOW_NAME_LENGTH } from '@/app/constants';
 import { useToast } from '@n8n/composables/useToast';
 import WorkflowTagsDropdown from '@/features/shared/tags/components/WorkflowTagsDropdown.vue';
@@ -51,16 +51,9 @@ const isSaving = ref(false);
 const prevTagIds = ref(currentTagIds.value);
 const dropdownBus = createEventBus();
 const modalOpen = computed(() => uiStore.modalsById[props.modalName]?.open === true);
-const nameInputRef = ref<HTMLElement>();
 
 const focusOnSelect = () => {
 	dropdownBus.emit('focus');
-};
-
-const focusOnNameInput = () => {
-	if (nameInputRef.value?.focus) {
-		nameInputRef.value.focus();
-	}
 };
 
 const onTagsBlur = () => {
@@ -166,8 +159,6 @@ watch(
 
 onMounted(async () => {
 	name.value = await workflowsStore.getDuplicateCurrentWorkflowName(props.data.name);
-	await nextTick();
-	focusOnNameInput();
 });
 </script>
 
@@ -181,7 +172,6 @@ onMounted(async () => {
 		<N8nDialogBody>
 			<div :class="$style.content" :data-test-id="`${modalName}-modal`" @keydown.enter="save">
 				<N8nInput
-					ref="nameInputRef"
 					v-model="name"
 					:placeholder="i18n.baseText('duplicateWorkflowDialog.enterWorkflowName')"
 					:maxlength="MAX_WORKFLOW_NAME_LENGTH"
