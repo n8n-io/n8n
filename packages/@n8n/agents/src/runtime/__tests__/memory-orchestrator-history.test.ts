@@ -161,7 +161,14 @@ describe('MemoryOrchestrator.loadHistoryMessages with observational memory', () 
 		expect(resumed.llmVisibleMessages().map((m) => m.id)).toEqual(['m2', 'm3']);
 
 		const continuation = new AgentMessageList();
-		continuation.addResponse([{ ...m1, role: 'assistant' }]);
+		continuation.addResponse([
+			{
+				id: m1.id,
+				createdAt: m1.createdAt,
+				role: 'assistant',
+				content: [{ type: 'text', text: 'First response' }],
+			},
+		]);
 		const orchestrator = buildOrchestrator(store);
 		const options = { persistence: { threadId: THREAD_ID, resourceId: RESOURCE_ID } };
 		const signal = new AbortController().signal;
