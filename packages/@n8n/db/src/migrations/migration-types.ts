@@ -69,7 +69,7 @@ export interface IrreversibleMigration extends BaseMigration {
 
 // eslint-disable-next-line @typescript-eslint/no-restricted-types
 export interface Migration extends Function {
-	prototype: BaseMigration &
+	prototype: (ReversibleMigration | IrreversibleMigration) &
 		(
 			| { transaction?: true; withFKsDisabled?: true }
 			| { transaction?: boolean; withFKsDisabled?: never }
