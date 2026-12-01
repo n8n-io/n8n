@@ -748,9 +748,9 @@ async function handleSearchTypes(context: InstanceAiContext, input: SearchTypesI
 
 	return {
 		results: enrichedResults,
-		...(typesWithExisting.length > 0
+		...(typesWithExisting.length === 1
 			? {
-					guidance: `Existing credentials already exist for: ${typesWithExisting.join(', ')}. Unless the user explicitly asked for a new credential or named another auth type, prefer an existing type and omit requireUserSelection so setup can reuse it.`,
+					guidance: `Existing credentials already exist for ${typesWithExisting[0]}. Unless the user explicitly asked for a new credential or named another auth type, prefer ${typesWithExisting[0]} and omit requireUserSelection so setup can reuse it.`,
 				}
 			: {}),
 	};

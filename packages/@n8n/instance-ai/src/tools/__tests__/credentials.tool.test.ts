@@ -767,7 +767,70 @@ describe('credential tools', () => {
 					{ type: 'slackOAuth2Api', displayName: 'Slack OAuth2 API' },
 				],
 				guidance:
-					'Existing credentials already exist for: slackApi. Unless the user explicitly asked for a new credential or named another auth type, prefer an existing type and omit requireUserSelection so setup can reuse it.',
+					'Existing credentials already exist for slackApi. Unless the user explicitly asked for a new credential or named another auth type, prefer slackApi and omit requireUserSelection so setup can reuse it.',
+			});
+		});
+
+		it('should group multiple existing credentials of the same type and emit reuse guidance', async () => {
+			const searchResults = [
+				{ type: 'slackApi', displayName: 'Slack API' },
+				{ type: 'slackOAuth2Api', displayName: 'Slack OAuth2 API' },
+			];
+			const context = createMockContext();
+			(context.credentialService.searchCredentialTypes as Mock).mockResolvedValue(searchResults);
+			(context.credentialService.list as Mock).mockResolvedValue([
+				{ id: 'c1', name: 'Team Slack', type: 'slackApi' },
+				{ id: 'c2', name: 'Ops Slack', type: 'slackApi' },
+			]);
+
+			const tool = createSearchCredentialTypesTool(context);
+			const result = await executeTool(tool, { query: 'slack' }, noSuspendCtx());
+
+			expect(result).toEqual({
+				results: [
+					{
+						type: 'slackApi',
+						displayName: 'Slack API',
+						existingCredentials: [
+							{ id: 'c1', name: 'Team Slack' },
+							{ id: 'c2', name: 'Ops Slack' },
+						],
+					},
+					{ type: 'slackOAuth2Api', displayName: 'Slack OAuth2 API' },
+				],
+				guidance:
+					'Existing credentials already exist for slackApi. Unless the user explicitly asked for a new credential or named another auth type, prefer slackApi and omit requireUserSelection so setup can reuse it.',
+			});
+		});
+
+		it('should omit reuse guidance when multiple matching auth types already have existing credentials', async () => {
+			const searchResults = [
+				{ type: 'slackApi', displayName: 'Slack API' },
+				{ type: 'slackOAuth2Api', displayName: 'Slack OAuth2 API' },
+			];
+			const context = createMockContext();
+			(context.credentialService.searchCredentialTypes as Mock).mockResolvedValue(searchResults);
+			(context.credentialService.list as Mock).mockResolvedValue([
+				{ id: 'c1', name: 'Team Slack', type: 'slackApi' },
+				{ id: 'c2', name: 'Slack OAuth', type: 'slackOAuth2Api' },
+			]);
+
+			const tool = createSearchCredentialTypesTool(context);
+			const result = await executeTool(tool, { query: 'slack' }, noSuspendCtx());
+
+			expect(result).toEqual({
+				results: [
+					{
+						type: 'slackApi',
+						displayName: 'Slack API',
+						existingCredentials: [{ id: 'c1', name: 'Team Slack' }],
+					},
+					{
+						type: 'slackOAuth2Api',
+						displayName: 'Slack OAuth2 API',
+						existingCredentials: [{ id: 'c2', name: 'Slack OAuth' }],
+					},
+				],
 			});
 		});
 
