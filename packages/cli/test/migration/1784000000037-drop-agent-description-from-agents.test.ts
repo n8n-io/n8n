@@ -198,10 +198,6 @@ describe('DropAgentDescriptionFromAgents Migration', () => {
 	it.skipIf(!isSqlite)(
 		'does not crash-loop on SQLite when interrupted right after the schema commit (CAP-733)',
 		async () => {
-			// Regression test for CAP-733:
-			// On SQLite, withFKsDisabled commits the table rebuild before TypeORM records
-			// the migration. Interrupting execution right after that commit leaves the
-			// column dropped without a record, so the next boot fails.
 			const dbConnection = Container.get(DbConnection);
 			const allMigrations = dataSource.options.migrations as Migration[];
 			const targetMigration = allMigrations.find((migration) => migration.name === MIGRATION_NAME);

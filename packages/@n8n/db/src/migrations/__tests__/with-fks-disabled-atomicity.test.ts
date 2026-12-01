@@ -317,6 +317,24 @@ describe('SQLite withFKsDisabled migration atomicity (CAP-733)', () => {
 		expect(await getForeignKeysEnabled(dataSource)).toBe(1);
 	});
 
+	it('re-enables foreign keys when a standard migration fails', async () => {
+		class FailingMigration1700000000003 implements IrreversibleMigration {
+			async up() {
+				throw new Error('Simulated failure');
+			}
+		}
+		wrapMigration(FailingMigration1700000000003);
+
+		const dbPath = join(tempDir, `standard-failed-${++dbCounter}.sqlite`);
+		dataSource = await openSqliteDataSource(dbPath, [FailingMigration1700000000003]);
+
+		await expect(dataSource.runMigrations({ transaction: 'each' })).rejects.toThrow(
+			'Simulated failure',
+		);
+
+		expect(await getForeignKeysEnabled(dataSource)).toBe(1);
+	});
+
 	it('preserves CASCADE FK child rows and atomically deletes the migration record on rollback', async () => {
 		const dbPath = join(tempDir, `revert-${++dbCounter}.sqlite`);
 		const migration = createReversibleDropDescriptionMigration();
@@ -343,7 +361,6 @@ describe('SQLite withFKsDisabled migration atomicity (CAP-733)', () => {
 			'SELECT "id" FROM "child_items"',
 		);
 		expect(childRows).toEqual([{ id: 'child-1' }]);
-		expect(await getForeignKeysEnabled(dataSource)).toBe(1);
 
 		await expect(dataSource.runMigrations({ transaction: 'each' })).resolves.not.toThrow();
 		expect(await getParentColumns(dataSource)).not.toContain('description');
