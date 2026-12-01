@@ -2,6 +2,8 @@ import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import type {
+	BrowserScriptHealer,
+	BrowserScriptRunOptions,
 	BrowserScriptRunResult,
 	BrowserScriptStep,
 	BrowserScriptStepResult,
@@ -13,6 +15,11 @@ import { InstanceAiBrowserSessionService } from './instance-ai-browser-session.s
 
 const EXPECT_TIMEOUT_MS = 10_000;
 
+/** How long a step waits for its target to appear before it counts as not found. */
+const TARGET_WAIT_MS = 5_000;
+
+type ElementTarget = { selector: string } | { ref: string };
+
 interface ToolCall {
 	name: string;
 	args: Record<string, unknown>;
@@ -23,8 +30,9 @@ export function toRoleSelector(target: BrowserScriptTarget): string {
 	return `role=${target.role}[name=${JSON.stringify(target.name)}s]`;
 }
 
-export function toToolCall(step: BrowserScriptStep): ToolCall {
-	const element = step.target ? { selector: toRoleSelector(step.target) } : undefined;
+/** `element` replaces the step's target, for example with a ref that healing found. */
+export function toToolCall(step: BrowserScriptStep, element?: ElementTarget): ToolCall {
+	element ??= step.target ? { selector: toRoleSelector(step.target) } : undefined;
 	const needsTarget = step.action === 'click' || step.action === 'type' || step.action === 'select';
 	if (needsTarget && !element) {
 		throw new UserError(`A "${step.action}" step needs a target`);
@@ -50,7 +58,11 @@ export function toToolCall(step: BrowserScriptStep): ToolCall {
 export class BrowserScriptRunnerService {
 	constructor(private readonly browserSessionService: InstanceAiBrowserSessionService) {}
 
-	async run(userId: string, steps: BrowserScriptStep[]): Promise<BrowserScriptRunResult> {
+	async run(
+		userId: string,
+		steps: BrowserScriptStep[],
+		options: BrowserScriptRunOptions = {},
+	): Promise<BrowserScriptRunResult> {
 		const server = this.browserSessionService.findMcpServer(userId);
 		if (!server) {
 			throw new UserError(
@@ -65,28 +77,80 @@ export class BrowserScriptRunnerService {
 		}));
 
 		for (const [index, step] of steps.entries()) {
-			const error = await this.runStep(server, step);
-			if (error) {
-				results[index] = { ...results[index], status: 'failed', error };
+			const outcome = await this.runStep(server, step, options.heal);
+			if (outcome.error) {
+				results[index] = { ...results[index], status: 'failed', error: outcome.error };
 				return { status: 'failed', steps: results, url: await this.currentUrl(server) };
 			}
-			results[index] = { ...results[index], status: 'succeeded' };
+			results[index] = outcome.healedTarget
+				? { ...results[index], status: 'healed', healedTarget: outcome.healedTarget }
+				: { ...results[index], status: 'succeeded' };
 		}
 
 		return { status: 'succeeded', steps: results, url: await this.currentUrl(server) };
 	}
 
-	/** Returns the reason the step failed, or `undefined` when it succeeded. */
 	private async runStep(
 		server: BrowserLocalMcpServer,
 		step: BrowserScriptStep,
-	): Promise<string | undefined> {
-		const call = toToolCall(step);
-		const result = await server.callScriptTool(call.name, call.args);
-		if (result.isError) {
-			return errorText(result.structuredContent, result.content);
+		heal: BrowserScriptHealer | undefined,
+	): Promise<StepOutcome> {
+		let element: ElementTarget | undefined;
+		let healedTarget: BrowserScriptTarget | undefined;
+
+		if (step.target && !(await this.isTargetPresent(server, step.target))) {
+			const healed = heal ? await this.healTarget(server, step, heal) : undefined;
+			if (!healed) {
+				return { error: `Could not find ${step.target.role} "${step.target.name}" on the page` };
+			}
+			element = { ref: healed.ref };
+			healedTarget = healed.target;
 		}
 
+		const call = toToolCall(step, element);
+		const result = await server.callScriptTool(call.name, call.args);
+		if (result.isError) {
+			return { error: errorText(result.structuredContent, result.content) };
+		}
+
+		const expectError = await this.checkExpectation(server, step);
+		return expectError ? { error: expectError } : { healedTarget };
+	}
+
+	private async isTargetPresent(
+		server: BrowserLocalMcpServer,
+		target: BrowserScriptTarget,
+	): Promise<boolean> {
+		const waited = await server.callScriptTool('browser_wait', {
+			selector: toRoleSelector(target),
+			timeoutMs: TARGET_WAIT_MS,
+		});
+		return !waited.isError;
+	}
+
+	/** Asks the healer for the element that matches the step's intent on the current page. */
+	private async healTarget(
+		server: BrowserLocalMcpServer,
+		step: BrowserScriptStep,
+		heal: BrowserScriptHealer,
+	): Promise<{ ref: string; target: BrowserScriptTarget } | undefined> {
+		const result = await server.callScriptTool('browser_snapshot', { interactive: true });
+		const snapshot = result.structuredContent?.snapshot;
+		if (result.isError || typeof snapshot !== 'string') return undefined;
+
+		const ref = await heal({ step, snapshot });
+		if (!ref) return undefined;
+
+		// Only a ref that is on the page counts, because the model can invent one. A target
+		// with no name can't be saved as a step: it would match any unnamed element of that role.
+		const target = targetForRef(snapshot, ref);
+		return target?.name ? { ref, target } : undefined;
+	}
+
+	private async checkExpectation(
+		server: BrowserLocalMcpServer,
+		step: BrowserScriptStep,
+	): Promise<string | undefined> {
 		if (step.expect?.textVisible) {
 			const waited = await server.callScriptTool('browser_wait', {
 				text: step.expect.textVisible,
@@ -113,6 +177,34 @@ export class BrowserScriptRunnerService {
 		if (!Array.isArray(pages)) return undefined;
 		const active: unknown = pages.find((page: unknown) => isRecord(page) && page.active === true);
 		return isRecord(active) && typeof active.url === 'string' ? active.url : undefined;
+	}
+}
+
+interface StepOutcome {
+	error?: string;
+	healedTarget?: BrowserScriptTarget;
+}
+
+/**
+ * Reads the role and accessible name of a ref from a snapshot line, such as
+ * `- button "Submit" [ref=e12]`. Returns `undefined` when the ref is not in the snapshot.
+ */
+export function targetForRef(snapshot: string, ref: string): BrowserScriptTarget | undefined {
+	for (const line of snapshot.split('\n')) {
+		if (!line.includes(`[ref=${ref}]`)) continue;
+		const match = /^\s*-\s+([a-z][\w-]*)(?:\s+"((?:[^"\\]|\\.)*)")?/.exec(line);
+		if (!match) return undefined;
+		return { role: match[1], name: match[2] === undefined ? '' : unquote(match[2]) };
+	}
+	return undefined;
+}
+
+function unquote(quoted: string): string {
+	try {
+		const parsed: unknown = JSON.parse(`"${quoted}"`);
+		return typeof parsed === 'string' ? parsed : quoted;
+	} catch {
+		return quoted;
 	}
 }
 

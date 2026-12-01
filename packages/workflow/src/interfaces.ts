@@ -28,7 +28,11 @@ import type {
 	IDataTableProjectAggregateService,
 	IDataTableProjectService,
 } from './data-table.types';
-import type { BrowserScriptRunResult, BrowserScriptStep } from './browser-script';
+import type {
+	BrowserScriptRunOptions,
+	BrowserScriptRunResult,
+	BrowserScriptStep,
+} from './browser-script';
 import type { TriggerTime } from './cron';
 import type { ExecutionCancelledError } from './errors';
 import type { ExpressionError } from './errors/expression.error';
@@ -1287,7 +1291,10 @@ export interface FunctionsBase {
 	getExecutionContext: () => IExecutionContext | undefined;
 	listAgents?(): Promise<Array<{ id: string; name: string }>>;
 	/** Replays browser steps in the browser that the executing user connected through the n8n extension. */
-	runBrowserScript?(steps: BrowserScriptStep[]): Promise<BrowserScriptRunResult>;
+	runBrowserScript?(
+		steps: BrowserScriptStep[],
+		options?: BrowserScriptRunOptions,
+	): Promise<BrowserScriptRunResult>;
 
 	/** @deprecated */
 	prepareOutputData(outputData: INodeExecutionData[]): Promise<INodeExecutionData[][]>;
@@ -4185,6 +4192,7 @@ export interface IWorkflowExecuteAdditionalData {
 	runBrowserScript?: (
 		userId: string,
 		steps: BrowserScriptStep[],
+		options?: BrowserScriptRunOptions,
 	) => Promise<BrowserScriptRunResult>;
 	getRunExecutionData: (executionId: string) => Promise<IRunExecutionData | undefined>;
 	executionId?: string;

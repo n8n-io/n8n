@@ -29,13 +29,32 @@ export interface BrowserScriptStep {
 	expect?: BrowserScriptExpectation;
 }
 
-export type BrowserScriptStepStatus = 'succeeded' | 'failed' | 'notRun';
+/** `healed` means the target was not found, and a model found the element again from the intent. */
+export type BrowserScriptStepStatus = 'succeeded' | 'healed' | 'failed' | 'notRun';
 
 export interface BrowserScriptStepResult {
 	index: number;
 	intent: string;
 	status: BrowserScriptStepStatus;
 	error?: string;
+	/** For a healed step: the element that matched the intent. Apply it to the step to stop healing it. */
+	healedTarget?: BrowserScriptTarget;
+}
+
+export interface BrowserScriptHealRequest {
+	step: BrowserScriptStep;
+	/** An accessibility snapshot of the page, with `[ref=...]` on each element. */
+	snapshot: string;
+}
+
+/** Returns the ref of the element that matches the step's intent, or `undefined` when none does. */
+export type BrowserScriptHealer = (
+	request: BrowserScriptHealRequest,
+) => Promise<string | undefined>;
+
+export interface BrowserScriptRunOptions {
+	/** Without a healer, a step whose target is not found fails. */
+	heal?: BrowserScriptHealer;
 }
 
 export interface BrowserScriptRunResult {

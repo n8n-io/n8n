@@ -3,6 +3,7 @@ import { Memoized } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import get from 'lodash/get';
 import type {
+	BrowserScriptRunOptions,
 	BrowserScriptRunResult,
 	BrowserScriptStep,
 	FunctionsBase,
@@ -270,7 +271,10 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 		return await this.additionalData.listAgents(this.additionalData.userId);
 	}
 
-	async runBrowserScript(steps: BrowserScriptStep[]): Promise<BrowserScriptRunResult> {
+	async runBrowserScript(
+		steps: BrowserScriptStep[],
+		options?: BrowserScriptRunOptions,
+	): Promise<BrowserScriptRunResult> {
 		const { runBrowserScript, userId } = this.additionalData;
 		if (!runBrowserScript) {
 			throw new UserError('Browser scripts are not available on this instance');
@@ -280,7 +284,7 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 			throw new UserError('Browser scripts only run in executions that a user starts');
 		}
 
-		return await runBrowserScript(userId, steps);
+		return await runBrowserScript(userId, steps, options);
 	}
 
 	getInstanceId() {

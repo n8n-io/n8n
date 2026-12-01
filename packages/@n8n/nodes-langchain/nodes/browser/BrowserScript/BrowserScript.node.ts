@@ -1,6 +1,7 @@
 import type {
 	BrowserScriptAction,
 	BrowserScriptStep,
+	BrowserScriptTarget,
 	IDataObject,
 	IExecuteFunctions,
 	INodeExecutionData,
@@ -8,7 +9,10 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
+import { isChatInstance } from '@n8n/ai-utilities';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+
+import { createHealer } from './healer';
 
 const TARGET_ACTIONS: BrowserScriptAction[] = ['click', 'type', 'select'];
 const VALUE_ACTIONS: BrowserScriptAction[] = ['navigate', 'type', 'select', 'press'];
@@ -56,6 +60,10 @@ export function toBrowserScriptStep(parameters: StepParameters): BrowserScriptSt
 	return step;
 }
 
+function describeTarget(target: BrowserScriptTarget | undefined): string {
+	return target ? `${target.role} "${target.name}"` : 'unknown';
+}
+
 export class BrowserScript implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Browser Script',
@@ -64,11 +72,20 @@ export class BrowserScript implements INodeType {
 		iconColor: 'blue',
 		group: ['transform'],
 		version: 1,
-		description: 'Repeat recorded steps in your browser, without a model',
+		description:
+			'Repeat recorded steps in your browser. A model fixes a step when the page changes.',
 		defaults: {
 			name: 'Browser Script',
 		},
-		inputs: [NodeConnectionTypes.Main],
+		inputs: [
+			NodeConnectionTypes.Main,
+			{
+				displayName: 'Model',
+				maxConnections: 1,
+				type: NodeConnectionTypes.AiLanguageModel,
+				required: false,
+			},
+		],
 		outputs: [NodeConnectionTypes.Main],
 		properties: [
 			connectBrowserCallout,
@@ -158,6 +175,16 @@ export class BrowserScript implements INodeType {
 			throw new NodeOperationError(this.getNode(), 'Browser scripts are not available');
 		}
 
+		// Without a model, a step whose element is not on the page fails.
+		const model: unknown = await this.getInputConnectionData(
+			NodeConnectionTypes.AiLanguageModel,
+			0,
+		);
+		if (model !== undefined && !isChatInstance(model)) {
+			throw new NodeOperationError(this.getNode(), 'Connect a chat model to heal steps');
+		}
+		const heal = model ? createHealer(model) : undefined;
+
 		const items = this.getInputData();
 		const returnData: INodeExecutionData[] = [];
 
@@ -165,7 +192,7 @@ export class BrowserScript implements INodeType {
 			const parameters = this.getNodeParameter('steps.step', itemIndex, []) as StepParameters[];
 			const steps = parameters.map(toBrowserScriptStep);
 
-			const result = await this.runBrowserScript(steps);
+			const result = await this.runBrowserScript(steps, { heal });
 			if (result.status === 'failed' && !this.continueOnFail()) {
 				const failed = result.steps.find((step) => step.status === 'failed');
 				throw new NodeOperationError(
@@ -175,10 +202,24 @@ export class BrowserScript implements INodeType {
 				);
 			}
 
+			const healed = result.steps.filter((step) => step.status === 'healed');
+			for (const step of healed) {
+				const before = steps[step.index].target;
+				this.addExecutionHints({
+					message: `Step ${step.index + 1} healed: ${describeTarget(before)} → ${describeTarget(step.healedTarget)}. Update the step to stop healing it on every run.`,
+					type: 'warning',
+					location: 'outputPane',
+				});
+			}
+
 			const json: IDataObject = {
 				status: result.status,
+				healedSteps: healed.length,
 				url: result.url,
-				steps: result.steps.map((step) => ({ ...step })),
+				steps: result.steps.map((step) => ({
+					...step,
+					healedTarget: step.healedTarget ? { ...step.healedTarget } : undefined,
+				})),
 			};
 			returnData.push({ json, pairedItem: { item: itemIndex } });
 		}

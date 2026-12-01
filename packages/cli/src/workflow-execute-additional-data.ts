@@ -26,6 +26,7 @@ import {
 	WorkflowExecute,
 } from 'n8n-core';
 import type {
+	BrowserScriptRunOptions,
 	BrowserScriptRunResult,
 	BrowserScriptStep,
 	AiEvent,
@@ -632,11 +633,12 @@ export async function executeAgent(
 async function runBrowserScript(
 	userId: string,
 	steps: BrowserScriptStep[],
+	options?: BrowserScriptRunOptions,
 ): Promise<BrowserScriptRunResult> {
 	const { BrowserScriptRunnerService } = await import(
 		'@/modules/instance-ai/browser/browser-script-runner.service.js'
 	);
-	return await Container.get(BrowserScriptRunnerService).run(userId, steps);
+	return await Container.get(BrowserScriptRunnerService).run(userId, steps, options);
 }
 
 async function listAgents(userId: string): Promise<Array<{ id: string; name: string }>> {
