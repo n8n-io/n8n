@@ -40,7 +40,8 @@ stores outputs and derives inputs.
 3. **A recorded step stores outputs only.** For a chat model, that is the LLM response with its
    token usage. The input, such as the prompt, is not stored.
 4. **Every query that counts, plans or continues steps filters on an explicit kind.** So these
-   queries never see a recorded step. This extends decision 6 of the storage record.
+   queries never see a recorded step. This extends decision 6 of
+   ADR-20261123-store-rounds-in-their-own-table-and-spawned-steps-with-the-graph-steps.
 
 ## Alternatives Considered
 
@@ -76,6 +77,6 @@ stores outputs and derives inputs.
 
 RFC: -
 
-Documentation: https://github.com/n8n-io/n8n/pull/43694
+Documentation: -
 
 Related ADRs: ADR-20261123-attach-sub-nodes-to-the-graph-outside-its-edges, ADR-20261123-store-rounds-in-their-own-table-and-spawned-steps-with-the-graph-steps, ADR-20261123-steps-declare-actions-that-the-engine-runs-as-steps, ADR-20261020-run-a-sub-workflow-as-its-own-execution

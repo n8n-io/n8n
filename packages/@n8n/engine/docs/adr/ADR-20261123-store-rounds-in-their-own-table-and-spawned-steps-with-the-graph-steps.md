@@ -103,6 +103,6 @@ derives inputs.
 
 RFC: -
 
-Documentation: https://github.com/n8n-io/n8n/pull/43694
+Documentation: -
 
 Related ADRs: ADR-20261123-steps-declare-actions-that-the-engine-runs-as-steps, ADR-20261123-attach-sub-nodes-to-the-graph-outside-its-edges, ADR-20261123-record-sub-node-runs-as-settled-steps
