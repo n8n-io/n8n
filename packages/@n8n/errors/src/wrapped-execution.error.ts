@@ -1,4 +1,4 @@
-import { UserError } from '@n8n/errors';
+import { UserError } from './user.error';
 
 export type WrappableError = Record<string, unknown>;
 
@@ -6,7 +6,14 @@ export type WrappableError = Record<string, unknown>;
  * Properties that control error identity and reporting. The payload comes
  * from JSON, so these must not overwrite the values this class sets.
  */
-const PROTECTED_PROPERTIES = new Set(['name', 'message', 'level', 'shouldReport', 'stack']);
+const PROTECTED_PROPERTIES = new Set([
+	'name',
+	'message',
+	'level',
+	'shouldReport',
+	'stack',
+	'__proto__',
+]);
 
 /**
  * Errors received from the task runner are not instances of Error.
