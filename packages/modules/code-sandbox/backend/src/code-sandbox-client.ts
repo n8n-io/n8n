@@ -23,6 +23,10 @@ export class CodeSandboxClient {
 		return await this.client.createCodeSandbox(options);
 	}
 
+	async deleteSandbox(sandboxId: string): Promise<void> {
+		await this.client.deleteSandbox(sandboxId);
+	}
+
 	async runTask(
 		sandboxId: string,
 		taskId: string,

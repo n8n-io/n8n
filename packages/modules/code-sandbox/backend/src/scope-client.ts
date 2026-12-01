@@ -46,6 +46,20 @@ export class ScopeClient {
 		options: SandboxOptions,
 		task: CodeTask,
 	): Promise<CodeTaskOutcome> {
+		try {
+			return await this.runInScope(scopeKey, options, task);
+		} finally {
+			if (scopeKey.singleUse) {
+				await this.releaseScope(scopeKey, options);
+			}
+		}
+	}
+
+	private async runInScope(
+		scopeKey: ScopeKey,
+		options: SandboxOptions,
+		task: CodeTask,
+	): Promise<CodeTaskOutcome> {
 		const deadline = Date.now() + FULL_WAIT_DEADLINE_MS;
 		const firstShard = this.lastShards.get(scopeKey.value) ?? 0;
 		let retryDelayMs = FULL_RETRY_DELAY_MS;
@@ -68,6 +82,24 @@ export class ScopeClient {
 
 			await sleep(retryDelayMs, undefined, { signal: task.signal });
 			retryDelayMs = Math.min(retryDelayMs * 2, FULL_RETRY_MAX_DELAY_MS);
+		}
+	}
+
+	/** Deletes the sandboxes of the scope. A failed delete is ignored, because the sandbox service expires idle sandboxes. */
+	private async releaseScope(scopeKey: ScopeKey, options: SandboxOptions) {
+		const names = Array.from({ length: MAX_SANDBOXES_PER_SCOPE }, (_, shard) =>
+			this.sandboxName(scopeKey, options, shard),
+		);
+		await Promise.allSettled(names.map(async (name) => await this.deleteSandbox(name)));
+		this.lastShards.delete(scopeKey.value);
+	}
+
+	private async deleteSandbox(name: string) {
+		const sandboxId = this.sandboxIds.get(name);
+
+		if (sandboxId !== undefined) {
+			this.sandboxIds.delete(name);
+			await this.client.deleteSandbox(sandboxId);
 		}
 	}
 
