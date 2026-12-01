@@ -526,28 +526,33 @@ const MARKER_KEY_IN_JSON = new RegExp(
 );
 
 /** JSON turns a hole into null, so a sparse array goes across as its length and its entries. */
-function toSparseArraySentinelForGuest(items: unknown[]): unknown {
-	return hasHole(items)
-		? {
-				__isSparseArray: true,
-				__length: items.length,
-				__entries: items.flatMap((item, index) => [[index, item]]),
-			}
-		: items;
-}
-
-function hasHole(items: unknown[]): boolean {
+function toSparseArraySentinelForGuest(items: unknown[]): object {
+	const entries: Array<[number, unknown]> = [];
 	for (let i = 0; i < items.length; i++) {
-		if (!(i in items)) {
-			return true;
+		if (i in items) {
+			entries.push([i, items[i]]);
 		}
 	}
-	return false;
+	return { __isSparseArray: true, __length: items.length, __entries: entries };
+}
+
+/** Wrap each item of a host array. An array with a hole comes back as a sparse array sentinel. */
+function wrapItemsForGuest(value: unknown[], state: GuestWrapState): unknown {
+	const items = new Array<unknown>(value.length);
+	let sparse = false;
+	for (let i = 0; i < value.length; i++) {
+		if (i in value) {
+			items[i] = wrapValueForGuest(value[i], state);
+		} else {
+			sparse = true;
+		}
+	}
+	return sparse ? toSparseArraySentinelForGuest(items) : items;
 }
 
 /** JSON drops the named keys of an array, so an array with named keys goes across in a sentinel. */
 function wrapArrayForGuest(value: unknown[], state: GuestWrapState): unknown {
-	const items = toSparseArraySentinelForGuest(value.map((item) => wrapValueForGuest(item, state)));
+	const items = wrapItemsForGuest(value, state);
 	const keys = Object.keys(value);
 	// Own keys list array indices first, so an array without named keys ends on an index.
 	if (keys.length === 0 || isArrayIndexKey(keys[keys.length - 1])) {
