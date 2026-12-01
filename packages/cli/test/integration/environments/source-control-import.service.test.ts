@@ -2526,7 +2526,51 @@ describe('SourceControlImportService', () => {
 					).resolves.toBe(2);
 				});
 
-				it('should keep the published engine intact when ownership sync throws with auto-publish "published"', async () => {
+				it('should keep versionId unchanged and surface the error when draft history insert fails after deferred unpublish failure', async () => {
+					const importingUser = await getGlobalOwner();
+					const workflow = await createPublishedWorkflow(importingUser, 'v2');
+					const failingWorkflowService = mock<WorkflowService>();
+					failingWorkflowService.deactivateWorkflow.mockRejectedValue(
+						new Error('Deactivation blocked'),
+					);
+					const failingService = createService(mock(), failingWorkflowService);
+
+					vi.spyOn(workflowHistoryRepository, 'insert').mockRejectedValueOnce(
+						new Error('history insert failed'),
+					);
+
+					const result = await pull(
+						workflow,
+						{ engineType: 'v1' },
+						importingUser.id,
+						'published',
+						failingService,
+					);
+
+					expect(result).toEqual([
+						expect.objectContaining({
+							id: workflow.id,
+							publishingError:
+								'Failed to unpublish workflow before publish; failed to save draft history: history insert failed',
+						}),
+					]);
+
+					const stored = await workflowRepository.findOneByOrFail({ id: workflow.id });
+					expect(stored.activeVersionId).toBe(workflow.versionId);
+					expect(stored.versionId).toBe(workflow.versionId);
+
+					await expect(
+						workflowHistoryRepository.countBy({ workflowId: workflow.id }),
+					).resolves.toBe(1);
+
+					const published = await workflowHistoryRepository.findOneByOrFail({
+						workflowId: workflow.id,
+						versionId: workflow.versionId,
+					});
+					expect(published.settings).toEqual({ engineType: 'v2' });
+				});
+
+				it('should keep the published engine intact and save a draft when ownership sync throws with auto-publish "published"', async () => {
 					const importingUser = await getGlobalOwner();
 					const workflow = await createPublishedWorkflow(importingUser, 'v2');
 
@@ -2540,12 +2584,79 @@ describe('SourceControlImportService', () => {
 
 					const stored = await workflowRepository.findOneByOrFail({ id: workflow.id });
 					expect(stored.activeVersionId).toBe(workflow.versionId);
+					expect(stored.versionId).not.toBe(workflow.versionId);
+					expect(stored.settings).toEqual({ engineType: 'v1' });
 
 					const published = await workflowHistoryRepository.findOneByOrFail({
 						workflowId: workflow.id,
 						versionId: workflow.versionId,
 					});
 					expect(published.settings).toEqual({ engineType: 'v2' });
+
+					const draft = await workflowHistoryRepository.findOneByOrFail({
+						workflowId: workflow.id,
+						versionId: stored.versionId,
+					});
+					expect(draft.settings).toEqual({ engineType: 'v1' });
+				});
+
+				it('should restore the published version and save a draft when deferred history update fails after unpublish', async () => {
+					const importingUser = await getGlobalOwner();
+					const workflow = await createPublishedWorkflow(importingUser, 'v2');
+					const statefulWorkflowService = mock<WorkflowService>();
+					statefulWorkflowService.deactivateWorkflow.mockImplementation(async (_user, id) => {
+						await workflowRepository.update(id, { active: false, activeVersionId: null });
+						return await workflowRepository.findOneByOrFail({ id });
+					});
+					statefulWorkflowService.activateWorkflowFromSourceControlPull.mockImplementation(
+						async (_user, id, versionId) => {
+							await workflowHistoryRepository.findOneByOrFail({ workflowId: id, versionId });
+							await workflowRepository.update(id, { active: true, activeVersionId: versionId });
+							return await workflowRepository.findOneByOrFail({ id });
+						},
+					);
+					const statefulService = createService(mock(), statefulWorkflowService);
+
+					vi.spyOn(workflowHistoryRepository, 'update').mockRejectedValueOnce(
+						new Error('history update failed'),
+					);
+
+					const result = await pull(
+						workflow,
+						{ engineType: 'v1' },
+						importingUser.id,
+						'published',
+						statefulService,
+					);
+
+					expect(result).toEqual([
+						expect.objectContaining({
+							id: workflow.id,
+							publishingError: 'history update failed',
+						}),
+					]);
+					expect(statefulWorkflowService.deactivateWorkflow).toHaveBeenCalledTimes(1);
+					expect(
+						statefulWorkflowService.activateWorkflowFromSourceControlPull,
+					).toHaveBeenCalledWith(expect.anything(), workflow.id, workflow.versionId);
+
+					const stored = await workflowRepository.findOneByOrFail({ id: workflow.id });
+					expect(stored.active).toBe(true);
+					expect(stored.activeVersionId).toBe(workflow.versionId);
+					expect(stored.versionId).not.toBe(workflow.versionId);
+					expect(stored.settings).toEqual({ engineType: 'v1' });
+
+					const published = await workflowHistoryRepository.findOneByOrFail({
+						workflowId: workflow.id,
+						versionId: workflow.versionId,
+					});
+					expect(published.settings).toEqual({ engineType: 'v2' });
+
+					const draft = await workflowHistoryRepository.findOneByOrFail({
+						workflowId: workflow.id,
+						versionId: stored.versionId,
+					});
+					expect(draft.settings).toEqual({ engineType: 'v1' });
 				});
 
 				it('should not create a version when the file has no engine and the published engine is v1', async () => {

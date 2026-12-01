@@ -2206,6 +2206,11 @@ describe('SourceControlImportService', () => {
 						settings: { engineType: 'v1' },
 					}),
 					'workflow1',
+					false,
+					undefined,
+					undefined,
+					undefined,
+					{ propagateErrors: true },
 				);
 				const savedDraftVersionId = workflowHistoryService.saveVersion.mock.calls[0][1].versionId;
 				expect(workflowRepository.update).toHaveBeenCalledWith('workflow1', {
@@ -2214,7 +2219,115 @@ describe('SourceControlImportService', () => {
 				expect(workflowService.activateWorkflowFromSourceControlPull).not.toHaveBeenCalled();
 			});
 
-			it('should not overwrite live workflow_history when ownership sync throws on the same versionId', async () => {
+			it('should not advance versionId and should surface error when deferred draft history save fails', async () => {
+				const mockWorkflowFile = '/mock/workflow1.json';
+				const mockWorkflowData = {
+					id: 'workflow1',
+					name: 'Published Workflow',
+					nodes: [],
+					connections: {},
+					versionId: 'v1',
+					settings: { engineType: 'v1' },
+					parentFolderId: null,
+				};
+				const existingWorkflow = Object.assign(new WorkflowEntity(), {
+					id: 'workflow1',
+					active: true,
+					activeVersionId: 'v1',
+					versionId: 'v1',
+				});
+				const liveHistoryVersion = Object.assign(new WorkflowHistory(), {
+					workflowId: 'workflow1',
+					versionId: 'v1',
+					nodes: [],
+					connections: {},
+					nodeGroups: [],
+					settings: { engineType: 'v2' },
+				});
+
+				workflowRepository.findByIds.mockResolvedValue([existingWorkflow]);
+				fsReadFile.mockResolvedValue(JSON.stringify(mockWorkflowData));
+				workflowHistoryService.findVersion
+					.mockResolvedValueOnce(liveHistoryVersion)
+					.mockResolvedValueOnce(null);
+				workflowService.deactivateWorkflow.mockRejectedValueOnce(new Error('Deactivation failed'));
+				workflowHistoryService.saveVersion.mockRejectedValueOnce(
+					new Error('history insert failed'),
+				);
+
+				const result = await service.importWorkflowFromWorkFolder(
+					[mock<SourceControlledFile>({ file: mockWorkflowFile, id: 'workflow1' })],
+					mockUserId,
+					'published',
+				);
+
+				expect(result).toEqual([
+					{
+						id: 'workflow1',
+						name: mockWorkflowFile,
+						publishingError:
+							'Failed to unpublish workflow before publish; failed to save draft history: history insert failed',
+					},
+				]);
+				expect(mockLogger.error).toHaveBeenCalledWith(
+					'Failed to save draft workflow history for workflow workflow1',
+					{ error: expect.objectContaining({ message: 'history insert failed' }) },
+				);
+				expect(workflowRepository.update).not.toHaveBeenCalled();
+				expect(workflowHistoryService.updateVersion).not.toHaveBeenCalled();
+				expect(workflowService.activateWorkflowFromSourceControlPull).not.toHaveBeenCalled();
+			});
+
+			it('should not mint a draft when deferred unpublish fails and pulled content matches live history', async () => {
+				const mockWorkflowFile = '/mock/workflow1.json';
+				const mockWorkflowData = {
+					id: 'workflow1',
+					name: 'Published Workflow',
+					nodes: [],
+					connections: {},
+					versionId: 'v1',
+					settings: { engineType: 'v2' },
+					parentFolderId: null,
+				};
+				const existingWorkflow = Object.assign(new WorkflowEntity(), {
+					id: 'workflow1',
+					active: true,
+					activeVersionId: 'v1',
+					versionId: 'v1',
+				});
+				const liveHistoryVersion = Object.assign(new WorkflowHistory(), {
+					workflowId: 'workflow1',
+					versionId: 'v1',
+					nodes: [],
+					connections: {},
+					nodeGroups: [],
+					settings: { engineType: 'v2' },
+				});
+
+				workflowRepository.findByIds.mockResolvedValue([existingWorkflow]);
+				fsReadFile.mockResolvedValue(JSON.stringify(mockWorkflowData));
+				workflowHistoryService.findVersion.mockResolvedValueOnce(liveHistoryVersion);
+				workflowService.deactivateWorkflow.mockRejectedValueOnce(new Error('Deactivation failed'));
+
+				const result = await service.importWorkflowFromWorkFolder(
+					[mock<SourceControlledFile>({ file: mockWorkflowFile, id: 'workflow1' })],
+					mockUserId,
+					'published',
+				);
+
+				expect(result).toEqual([
+					{
+						id: 'workflow1',
+						name: mockWorkflowFile,
+						publishingError: 'Failed to unpublish workflow before publish',
+					},
+				]);
+				expect(workflowHistoryService.saveVersion).not.toHaveBeenCalled();
+				expect(workflowHistoryService.updateVersion).not.toHaveBeenCalled();
+				expect(workflowRepository.update).not.toHaveBeenCalled();
+			});
+
+			it('should save pulled history directly when deferred unpublish fails and live history row is missing', async () => {
 				const mockWorkflowFile = '/mock/workflow1.json';
 				const mockWorkflowData = {
 					id: 'workflow1',
@@ -2234,6 +2347,69 @@ describe('SourceControlImportService', () => {
 
 				workflowRepository.findByIds.mockResolvedValue([existingWorkflow]);
 				fsReadFile.mockResolvedValue(JSON.stringify(mockWorkflowData));
+				workflowHistoryService.findVersion.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+				workflowService.deactivateWorkflow.mockRejectedValueOnce(new Error('Deactivation failed'));
+
+				const result = await service.importWorkflowFromWorkFolder(
+					[mock<SourceControlledFile>({ file: mockWorkflowFile, id: 'workflow1' })],
+					mockUserId,
+					'published',
+				);
+
+				expect(result).toEqual([
+					{
+						id: 'workflow1',
+						name: mockWorkflowFile,
+						publishingError: 'Failed to unpublish workflow before publish',
+					},
+				]);
+				expect(workflowHistoryService.saveVersion).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						versionId: 'v1',
+						settings: { engineType: 'v1' },
+					}),
+					'workflow1',
+					false,
+					undefined,
+					undefined,
+					undefined,
+					{ propagateErrors: true },
+				);
+				expect(workflowRepository.update).not.toHaveBeenCalled();
+			});
+
+			it('should save a draft and leave live workflow_history intact when ownership sync throws on the same versionId', async () => {
+				const mockWorkflowFile = '/mock/workflow1.json';
+				const mockWorkflowData = {
+					id: 'workflow1',
+					name: 'Published Workflow',
+					nodes: [],
+					connections: {},
+					versionId: 'v1',
+					settings: { engineType: 'v1' },
+					parentFolderId: null,
+				};
+				const existingWorkflow = Object.assign(new WorkflowEntity(), {
+					id: 'workflow1',
+					active: true,
+					activeVersionId: 'v1',
+					versionId: 'v1',
+				});
+				const liveHistoryVersion = Object.assign(new WorkflowHistory(), {
+					workflowId: 'workflow1',
+					versionId: 'v1',
+					nodes: [],
+					connections: {},
+					nodeGroups: [],
+					settings: { engineType: 'v2' },
+				});
+
+				workflowRepository.findByIds.mockResolvedValue([existingWorkflow]);
+				fsReadFile.mockResolvedValue(JSON.stringify(mockWorkflowData));
+				workflowHistoryService.findVersion
+					.mockResolvedValueOnce(liveHistoryVersion)
+					.mockResolvedValueOnce(null);
 				sharedWorkflowRepository.syncImportedWorkflowOwner.mockRejectedValueOnce(
 					new Error('ownership sync failed'),
 				);
@@ -2247,7 +2423,23 @@ describe('SourceControlImportService', () => {
 				).rejects.toThrow('ownership sync failed');
 
 				expect(workflowHistoryService.updateVersion).not.toHaveBeenCalled();
-				expect(workflowHistoryService.saveVersion).not.toHaveBeenCalled();
+				expect(workflowHistoryService.saveVersion).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						versionId: expect.not.stringMatching(/^v1$/),
+						settings: { engineType: 'v1' },
+					}),
+					'workflow1',
+					false,
+					undefined,
+					undefined,
+					undefined,
+					{ propagateErrors: true },
+				);
+				const savedDraftVersionId = workflowHistoryService.saveVersion.mock.calls[0][1].versionId;
+				expect(workflowRepository.update).toHaveBeenCalledWith('workflow1', {
+					versionId: savedDraftVersionId,
+				});
 				expect(workflowService.deactivateWorkflow).not.toHaveBeenCalled();
 			});
 
@@ -2302,7 +2494,7 @@ describe('SourceControlImportService', () => {
 				);
 			});
 
-			it('should skip publishing and report error if deferred history save throws after unpublish', async () => {
+			it('should restore the live version and save a draft if deferred history save throws after unpublish', async () => {
 				const mockWorkflowFile = '/mock/workflow1.json';
 				const mockWorkflowData = {
 					id: 'workflow1',
@@ -2319,10 +2511,21 @@ describe('SourceControlImportService', () => {
 					activeVersionId: 'v1',
 					versionId: 'v1',
 				});
+				const liveHistoryVersion = Object.assign(new WorkflowHistory(), {
+					workflowId: 'workflow1',
+					versionId: 'v1',
+					nodes: [],
+					connections: {},
+					nodeGroups: [],
+					settings: { engineType: 'v2' },
+				});
 
 				workflowRepository.findByIds.mockResolvedValue([existingWorkflow]);
 				fsReadFile.mockResolvedValue(JSON.stringify(mockWorkflowData));
-				workflowHistoryService.findVersion.mockRejectedValueOnce(new Error('history db down'));
+				workflowHistoryService.findVersion
+					.mockRejectedValueOnce(new Error('history db down'))
+					.mockResolvedValueOnce(liveHistoryVersion)
+					.mockResolvedValueOnce(null);
 
 				const result = await service.importWorkflowFromWorkFolder(
 					[mock<SourceControlledFile>({ file: mockWorkflowFile, id: 'workflow1' })],
@@ -2334,7 +2537,28 @@ describe('SourceControlImportService', () => {
 					'Failed to save or update workflow history for workflow workflow1',
 					{ error: expect.objectContaining({ message: 'history db down' }) },
 				);
-				expect(workflowService.activateWorkflowFromSourceControlPull).not.toHaveBeenCalled();
+				expect(workflowService.activateWorkflowFromSourceControlPull).toHaveBeenCalledWith(
+					mockPerson,
+					'workflow1',
+					'v1',
+				);
+				expect(workflowHistoryService.saveVersion).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						versionId: expect.not.stringMatching(/^v1$/),
+						settings: { engineType: 'v1' },
+					}),
+					'workflow1',
+					false,
+					undefined,
+					undefined,
+					undefined,
+					{ propagateErrors: true },
+				);
+				const savedDraftVersionId = workflowHistoryService.saveVersion.mock.calls[0][1].versionId;
+				expect(workflowRepository.update).toHaveBeenCalledWith('workflow1', {
+					versionId: savedDraftVersionId,
+				});
 				expect(result).toEqual([
 					{
 						id: 'workflow1',
@@ -2342,6 +2566,81 @@ describe('SourceControlImportService', () => {
 						publishingError: 'history db down',
 					},
 				]);
+			});
+
+			it('should persist deferred drafts for remaining workflows when Phase 2 throws mid-batch', async () => {
+				const remoteFirst = {
+					id: 'wf-1',
+					name: 'First',
+					nodes: [],
+					connections: {},
+					versionId: 'v2-first',
+					parentFolderId: null,
+				};
+				const remoteSecond = {
+					id: 'wf-2',
+					name: 'Second',
+					nodes: [],
+					connections: {},
+					versionId: 'v1-second',
+					settings: { engineType: 'v1' },
+					parentFolderId: null,
+				};
+				const existingFirst = Object.assign(new WorkflowEntity(), {
+					id: 'wf-1',
+					active: true,
+					activeVersionId: 'v1-first',
+					versionId: 'v1-first',
+				});
+				const existingSecond = Object.assign(new WorkflowEntity(), {
+					id: 'wf-2',
+					active: true,
+					activeVersionId: 'v1-second',
+					versionId: 'v1-second',
+				});
+				const liveSecondHistory = Object.assign(new WorkflowHistory(), {
+					workflowId: 'wf-2',
+					versionId: 'v1-second',
+					nodes: [],
+					connections: {},
+					nodeGroups: [],
+					settings: { engineType: 'v2' },
+				});
+
+				workflowRepository.findByIds.mockResolvedValue([existingFirst, existingSecond]);
+				fsReadFile
+					.mockResolvedValueOnce(JSON.stringify(remoteFirst))
+					.mockResolvedValueOnce(JSON.stringify(remoteSecond));
+				workflowHistoryService.findVersion
+					.mockResolvedValueOnce(null) // wf-1 Phase 1 history save
+					.mockResolvedValueOnce(liveSecondHistory) // wf-2 saveDeferredDraftHistory published lookup
+					.mockResolvedValueOnce(null); // wf-2 saveDeferredDraftHistory draft lookup
+				// Call 1: wf-1 Phase 1 history save; Call 2: wf-1 unpublishWorkflow fails; Call 3: wf-2 draft save.
+				userRepository.findOne
+					.mockResolvedValueOnce(mockPerson)
+					.mockRejectedValueOnce(new Error('user lookup failed'))
+					.mockResolvedValueOnce(mockPerson);
+
+				await expect(
+					service.importWorkflowFromWorkFolder(
+						[
+							mock<SourceControlledFile>({ file: '/mock/wf-1.json', id: 'wf-1' }),
+							mock<SourceControlledFile>({ file: '/mock/wf-2.json', id: 'wf-2' }),
+						],
+						mockUserId,
+						'published',
+					),
+				).rejects.toThrow('user lookup failed');
+
+				const secondSaveCall = workflowHistoryService.saveVersion.mock.calls.find(
+					(call) => call[2] === 'wf-2',
+				);
+				expect(secondSaveCall).toBeDefined();
+				const savedDraftVersionId = secondSaveCall![1].versionId;
+				expect(savedDraftVersionId).not.toBe('v1-second');
+				expect(workflowRepository.update).toHaveBeenCalledWith('wf-2', {
+					versionId: savedDraftVersionId,
+				});
 			});
 		});
 
