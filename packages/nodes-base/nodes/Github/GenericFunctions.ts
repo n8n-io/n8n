@@ -98,11 +98,15 @@ export async function githubApiRequest(
 				);
 			}
 
-			if (response.statusCode === 200 && typeof response.headers.etag === 'string') {
+			if (
+				response.statusCode === 200 &&
+				typeof response.headers?.etag === 'string' &&
+				response.headers.etag.length > 0
+			) {
 				pullRequestCache.set(key, {
 					etag: response.headers.etag,
-					headers: deepCopy(response.headers),
-					body: deepCopy(response.body),
+					headers: response.headers,
+					body: response.body,
 				});
 			} else {
 				pullRequestCache.delete(key);

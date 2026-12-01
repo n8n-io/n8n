@@ -19,7 +19,11 @@ import { mock, mockDeep } from 'vitest-mock-extended';
 
 import { GithubAppApi } from '../../../credentials/GithubAppApi.credentials';
 import { Github } from '../Github.node';
-import { pullRequestCache } from '../pull-request-cache';
+import {
+	PULL_REQUEST_CACHE_MAX_ENTRY_BYTES,
+	PULL_REQUEST_CACHE_MAX_TOTAL_BYTES,
+	pullRequestCache,
+} from '../pull-request-cache';
 
 const server = 'https://api.github.com';
 const endpoint = '/repos/test-owner/test-repo/pulls';
@@ -430,5 +434,84 @@ describe('GitHub conditional pull request reads', () => {
 			.reply(200, 'raw changes');
 
 		expect((await execute({ operation }))[0][0].json).toEqual({ [format]: 'raw changes' });
+	});
+
+	it('skips caching oversized responses without evicting smaller cached entries', async () => {
+		const oversizedPullRequest = {
+			...pullRequest,
+			number: 43,
+			body: 'x'.repeat(PULL_REQUEST_CACHE_MAX_ENTRY_BYTES + 1024),
+		};
+		nock(server).get(`${endpoint}/42`).reply(200, pullRequest, { ETag: etag });
+		await execute({ pullRequestNumber: 42 });
+
+		nock(server)
+			.get(`${endpoint}/43`)
+			.reply(200, oversizedPullRequest, { ETag: 'W/"oversized-v1"' });
+		expect((await execute({ pullRequestNumber: 43 }))[0][0].json).toEqual(oversizedPullRequest);
+
+		nock(server, { badheaders: ['if-none-match'] })
+			.get(`${endpoint}/43`)
+			.reply(200, oversizedPullRequest, { ETag: 'W/"oversized-v1"' });
+		expect((await execute({ pullRequestNumber: 43 }))[0][0].json).toEqual(oversizedPullRequest);
+
+		nock(server).matchHeader('if-none-match', etag).get(`${endpoint}/42`).reply(304);
+		expect((await execute({ pullRequestNumber: 42 }))[0][0].json).toEqual(pullRequest);
+	});
+
+	it('bounds total cached bytes across large paginated pull request lists', async () => {
+		const pagePayload = 'p'.repeat(3 * 1024 * 1024);
+		const pageCount = Math.ceil(PULL_REQUEST_CACHE_MAX_TOTAL_BYTES / pagePayload.length) + 2;
+		const params = { resource: 'repository', operation: 'getPullRequests', returnAll: true };
+
+		for (let page = 1; page <= pageCount; page++) {
+			const headers: Record<string, string> = { ETag: `"page-${page}"` };
+			if (page < pageCount) {
+				headers.Link = `<${server}${endpoint}?page=${page + 1}>; rel="next"`;
+			}
+			nock(server)
+				.get(endpoint)
+				.query({ per_page: 100, page })
+				.reply(200, [{ ...pullRequest, number: page, body: pagePayload }], headers);
+		}
+
+		const firstOutput = await execute(params);
+		expect(firstOutput[0]).toHaveLength(pageCount);
+		expect(pullRequestCache.totalBytes).toBeLessThanOrEqual(PULL_REQUEST_CACHE_MAX_TOTAL_BYTES);
+		expect(pullRequestCache.size).toBeLessThan(pageCount);
+
+		nock(server)
+			.matchHeader('if-none-match', `"page-${pageCount}"`)
+			.get(endpoint)
+			.query({ per_page: 100, page: pageCount })
+			.reply(304);
+		expect(
+			(
+				await execute({
+					resource: 'repository',
+					operation: 'getPullRequests',
+					returnAll: false,
+					limit: 100,
+					getRepositoryPullRequestsFilters: { per_page: 100, page: pageCount },
+				})
+			)[0][0].json.number,
+		).toBe(pageCount);
+
+		nock(server, { badheaders: ['if-none-match'] })
+			.get(endpoint)
+			.query({ per_page: 100, page: 1 })
+			.reply(200, [{ ...pullRequest, number: 1, body: pagePayload }], { ETag: '"page-1"' });
+		expect(
+			(
+				await execute({
+					resource: 'repository',
+					operation: 'getPullRequests',
+					returnAll: false,
+					limit: 100,
+					getRepositoryPullRequestsFilters: { per_page: 100, page: 1 },
+				})
+			)[0][0].json.number,
+		).toBe(1);
+		expect(pullRequestCache.totalBytes).toBeLessThanOrEqual(PULL_REQUEST_CACHE_MAX_TOTAL_BYTES);
 	});
 });
