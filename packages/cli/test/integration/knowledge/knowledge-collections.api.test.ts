@@ -17,7 +17,7 @@ import {
 	KnowledgeVectorStore,
 	SharedKnowledgeCollection,
 } from '@/modules/knowledge/entities';
-import { KnowledgeSandboxProviderProxy } from '@/modules/knowledge/knowledge-sandbox-provider-proxy';
+import { KnowledgeChangeListenerProxy } from '@/modules/knowledge/knowledge-change-listener-proxy';
 import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
 
 import { createAgent } from '../shared/db/agents';
@@ -500,15 +500,15 @@ describe('knowledge collection routes', () => {
 	});
 
 	describe('DELETE /projects/:projectId/knowledge/collections/:collectionId', () => {
-		let refreshAgents: MockInstance<KnowledgeSandboxProviderProxy['refreshAgents']>;
+		let refreshAgents: MockInstance<KnowledgeChangeListenerProxy['refreshAgents']>;
 		let destroyKnowledgeSandbox: MockInstance<
 			AgentSandboxRuntimeService['destroyKnowledgeSandbox']
 		>;
 
 		beforeEach(() => {
-			// The test server starts the agents module, so its provider refreshes the agents for real,
+			// The test server starts the agents module, so its listener refreshes the agents for real,
 			// up to the remote sandbox delete.
-			refreshAgents = vi.spyOn(Container.get(KnowledgeSandboxProviderProxy), 'refreshAgents');
+			refreshAgents = vi.spyOn(Container.get(KnowledgeChangeListenerProxy), 'refreshAgents');
 			destroyKnowledgeSandbox = vi
 				.spyOn(Container.get(AgentSandboxRuntimeService), 'destroyKnowledgeSandbox')
 				.mockResolvedValue();

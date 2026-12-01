@@ -25,11 +25,10 @@ export class AgentsModule implements ModuleInterface {
 		const { registerServiceAccountUsage } = await import('./register-service-account-usage.js');
 		registerServiceAccountUsage();
 
-		// The knowledge module starts before this module. Hand it the sandbox its file mirror runs in.
-		const { registerKnowledgeSandboxProvider } = await import(
-			'./register-knowledge-sandbox-provider.js'
-		);
-		registerKnowledgeSandboxProvider();
+		// The knowledge module starts before this module. Hand it the sandbox its file mirror
+		// runs in, and the listener for changes to the knowledge of an agent.
+		const { registerKnowledgeAdapters } = await import('./register-knowledge-adapters.js');
+		registerKnowledgeAdapters();
 
 		// Imported for its `@OnLifecycleEvent` registration, which happens at
 		// class-decoration time — nothing else references this service.

@@ -49,10 +49,4 @@ export interface KnowledgeSandboxProvider {
 
 	/** Deletes the sandbox on the provider. Best effort; never throws. */
 	destroy(scope: KnowledgeConsumerScope): Promise<void>;
-
-	/**
-	 * After a change to their knowledge commits, such as a collection delete: the agents
-	 * pick it up. Best effort; never throws.
-	 */
-	refreshAgents(agentIds: string[]): Promise<void>;
 }

@@ -68,18 +68,6 @@ describe('KnowledgeSandboxProviderProxy', () => {
 			expect(provider.destroy).toHaveBeenCalledWith(scope);
 		});
 
-		it('delegates refreshAgents with the agent ids', async () => {
-			await proxy.refreshAgents(['agent-1', 'agent-2']);
-
-			expect(provider.refreshAgents).toHaveBeenCalledWith(['agent-1', 'agent-2']);
-		});
-
-		it('skips refreshAgents when there is no agent to refresh', async () => {
-			await proxy.refreshAgents([]);
-
-			expect(provider.refreshAgents).not.toHaveBeenCalled();
-		});
-
 		it('hands every call to the last registered provider', async () => {
 			const replacement = mock<KnowledgeSandboxProvider>();
 			proxy.register(replacement);
@@ -113,10 +101,6 @@ describe('KnowledgeSandboxProviderProxy', () => {
 
 		it('resolves destroy, because teardown never throws and there is no sandbox to delete', async () => {
 			await expect(proxy.destroy(scope)).resolves.toBeUndefined();
-		});
-
-		it('resolves refreshAgents, because a collection delete has committed and there is no consumer to refresh', async () => {
-			await expect(proxy.refreshAgents(['agent-1'])).resolves.toBeUndefined();
 		});
 	});
 });
