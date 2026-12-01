@@ -133,6 +133,18 @@ function isSetSentinel(value: unknown): value is { __isSet: true; __values: unkn
 	);
 }
 
+function isSparseArraySentinel(
+	value: unknown,
+): value is { __isSparseArray: true; __length: number; __entries: Array<[number, unknown]> } {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		(value as Record<string, unknown>).__isSparseArray === true &&
+		typeof (value as Record<string, unknown>).__length === 'number' &&
+		Array.isArray((value as Record<string, unknown>).__entries)
+	);
+}
+
 function isKeyedArraySentinel(
 	value: unknown,
 ): value is { __isKeyedArray: true; __items: unknown[]; __props: Record<string, unknown> } {
@@ -191,7 +203,9 @@ function unescapeTransferValue(
 ): unknown {
 	const inner: unknown = value.__value;
 	if (typeof inner !== 'object' || inner === null) return inner;
-	if (isEscapedObject(inner) || Array.isArray(inner)) return unwrapValue(inner, refs, defId);
+	if (isEscapedObject(inner) || isSparseArraySentinel(inner) || Array.isArray(inner)) {
+		return unwrapValue(inner, refs, defId);
+	}
 	const unescaped = registerRef(refs, defId, {});
 	for (const [key, entry] of Object.entries(inner)) {
 		defineOwnValue(unescaped, key, unwrapValue(entry, refs));
@@ -277,6 +291,13 @@ function unwrapValue(value: unknown, refs: Map<number, unknown>, defId?: number)
 		}
 		return set;
 	}
+	if (isSparseArraySentinel(value)) {
+		const result = registerRef(refs, defId, new Array<unknown>(value.__length));
+		for (const [index, item] of value.__entries) {
+			result[index] = unwrapValue(item, refs);
+		}
+		return result;
+	}
 	if (Array.isArray(value)) {
 		const result = registerRef(refs, defId, new Array<unknown>(value.length));
 		for (let i = 0; i < value.length; i++) {
@@ -300,6 +321,7 @@ const TRANSFER_MARKER_KEYS = new Set([
 	'__isErrorValue',
 	'__isMap',
 	'__isSet',
+	'__isSparseArray',
 	'__isEscaped',
 	'__isError',
 	'__isKeyedArray',

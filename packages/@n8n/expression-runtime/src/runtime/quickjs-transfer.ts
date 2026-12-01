@@ -270,14 +270,17 @@ class ResultEncoder {
 		return result;
 	}
 
-	private wrapArray(value: unknown[], userData: boolean, track: boolean): unknown[] {
+	private wrapArray(value: unknown[], userData: boolean, track: boolean): unknown {
 		const result = new NativeArray<unknown>(value.length);
+		let sparse = false;
 		for (let i = 0; i < value.length; i++) {
 			if (i in value) {
 				result[i] = this.wrap(value[i], userData, track);
+			} else {
+				sparse = true;
 			}
 		}
-		return result;
+		return sparse ? encodeSparseArray(result) : result;
 	}
 
 	private wrapErrorMarker(marker: object): object {
@@ -328,10 +331,22 @@ function isQuickJsMarkerKey(key: string): boolean {
 		key === '__isErrorValue' ||
 		key === '__isMap' ||
 		key === '__isSet' ||
+		key === '__isSparseArray' ||
 		key === '__isEscaped' ||
 		key === '__isRef' ||
 		key === '__isRefDef'
 	);
+}
+
+/** JSON turns a hole into null, so a sparse array goes across as its length and its entries. */
+function encodeSparseArray(items: unknown[]): object {
+	const entries: Array<[number, unknown]> = [];
+	for (let i = 0; i < items.length; i++) {
+		if (i in items) {
+			entries[entries.length] = [i, items[i]];
+		}
+	}
+	return { __isSparseArray: true, __length: items.length, __entries: entries };
 }
 
 function encodeBoxedPrimitive(value: object): object | undefined {
