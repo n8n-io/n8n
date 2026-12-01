@@ -1115,10 +1115,22 @@
 
 							// A refused or unverifiable run explains itself in a JSON `message`. Show it
 							// before the useResponseData branch below paints the raw body over the page.
+							// A body with form directives comes from Respond to Webhook, so that branch handles it.
 							if (response.status === 403 || response.status === 429 || response.status === 503) {
 								const errorBody = await response.clone().json().catch(() => null);
-								if (errorBody && typeof errorBody.message === 'string' && errorBody.message) {
+								const hasFormDirective =
+									errorBody &&
+									(errorBody.redirectURL || errorBody.formSubmittedText || errorBody.formWaitingUrl);
+								if (
+									errorBody &&
+									!hasFormDirective &&
+									typeof errorBody.message === 'string' &&
+									errorBody.message
+								) {
 									showFormError('Problem submitting response', errorBody.message);
+									// Stop the form-waiting poll, or its reload replaces the message.
+									clearTimeout(timeoutId);
+									interval = 0;
 									return;
 								}
 							}

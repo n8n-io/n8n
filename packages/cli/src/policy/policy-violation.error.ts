@@ -2,6 +2,7 @@ import { Time } from '@n8n/constants';
 import type { PolicyViolation } from '@n8n/decorators';
 import { hasPolicyRefusalMarker } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
+import type { Response } from 'express';
 
 /** `enforce*` only throws when something objected, so an empty list is a bug, not a case. */
 export type NonEmptyViolations = [PolicyViolation, ...PolicyViolation[]];
@@ -84,6 +85,14 @@ export class PolicyViolationError extends UserError {
 
 		return Math.ceil(Math.max(0, this.resetsAt.getTime() - now) / Time.seconds.toMilliseconds);
 	}
+}
+
+/** Tells an HTTP caller when to retry a refusal that resets. Does nothing for other errors. */
+export function setRetryAfterHeader(res: Response, error: Error): void {
+	if (!(error instanceof PolicyViolationError) || res.headersSent) return;
+
+	const retryAfter = error.retryAfterSeconds();
+	if (retryAfter !== undefined) res.setHeader('Retry-After', String(retryAfter));
 }
 
 /**

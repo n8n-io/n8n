@@ -8,7 +8,7 @@ import { UnexpectedError, UserError } from '@n8n/errors';
 import { z } from 'zod';
 
 import { ActiveExecutions } from '@/active-executions';
-import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
+import { isPolicyCheckFailure } from '@/modules/policy-infrastructure/policy-check-failed.error';
 import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import { findCliWorkflowStart, isWorkflowIdValid } from '@/utils';
@@ -40,6 +40,15 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 	async init() {
 		await super.init();
+
+		// Before the modules start, so none of them opens a queue-mode connection that the run never uses.
+		if (this.globalConfig.executions.mode === 'queue') {
+			this.logger.warn(
+				'CLI command `execute` does not support queue mode. Falling back to regular mode.',
+			);
+			this.globalConfig.executions.mode = 'regular';
+		}
+
 		await this.initLicense();
 		await this.initPolicyEnforcement();
 		await this.initExecutionLimits();
@@ -103,13 +112,6 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		const workflowRunner = Container.get(WorkflowRunner);
 
-		if (this.globalConfig.executions.mode === 'queue') {
-			this.logger.warn(
-				'CLI command `execute` does not support queue mode. Falling back to regular mode.',
-			);
-			this.globalConfig.executions.mode = 'regular';
-		}
-
 		const executionId = await workflowRunner.run(runData);
 
 		Container.get(EventService).emit('workflow-executed', {
@@ -130,12 +132,16 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 		}
 
 		if (data.data.resultData.error) {
-			this.logger.info('Execution was NOT successful. See log message for details.');
-			this.logger.info('Execution error:');
-			this.logger.info('====================================');
-			this.logger.info(JSON.stringify(data, null, 2));
-
 			const { error } = data.data.resultData;
+
+			// For a refusal, `catch` and `finally` print the message, which is enough.
+			if (!isPolicyRefusal(error) && !isPolicyCheckFailure(error)) {
+				this.logger.info('Execution was NOT successful. See log message for details.');
+				this.logger.info('Execution error:');
+				this.logger.info('====================================');
+				this.logger.info(JSON.stringify(data, null, 2));
+			}
+
 			// eslint-disable-next-line @typescript-eslint/only-throw-error
 			throw {
 				...error,
@@ -153,7 +159,7 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 	async catch(error: Error) {
 		// A refusal is not a crash, so the message is enough. `finally` logs it and exits with code 1.
-		if (isPolicyRefusal(error) || error instanceof PolicyCheckFailedError) return;
+		if (isPolicyRefusal(error) || isPolicyCheckFailure(error)) return;
 
 		this.logger.error('Error executing workflow. See log messages for details.');
 		this.logger.error('\nExecution error:');

@@ -6,7 +6,7 @@ import type { Response } from 'express';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
 
-import { PolicyViolationError } from '@/policy/policy-violation.error';
+import { setRetryAfterHeader } from '@/policy/policy-violation.error';
 
 const MAX_LOGGED_MESSAGE_LENGTH = 1000;
 const MAX_LOGGED_STACK_LENGTH = 4000;
@@ -61,10 +61,7 @@ export function sendPublicApiErrorResponse(res: Response, error: Error): void {
 		}
 	}
 
-	if (error instanceof PolicyViolationError) {
-		const retryAfter = error.retryAfterSeconds();
-		if (retryAfter !== undefined) res.setHeader('Retry-After', String(retryAfter));
-	}
+	setRetryAfterHeader(res, error);
 
 	const { status, body } = serializePublicApiError(descriptor);
 	res.status(status).json(body);

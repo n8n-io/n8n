@@ -42,7 +42,6 @@ import type {
 	IDestinationNode,
 	IUser,
 	ExecutionStorageLocation,
-	StructuredChunk,
 } from 'n8n-workflow';
 import {
 	CHAT_TRIGGER_NODE_TYPE,
@@ -88,7 +87,7 @@ import {
 import type { EngineV2ResumeRequest } from '@/interfaces';
 import { parseBody } from '@/middlewares';
 import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
-import { PolicyViolationError } from '@/policy/policy-violation.error';
+import { PolicyViolationError, setRetryAfterHeader } from '@/policy/policy-violation.error';
 import * as ResponseHelper from '@/response-helper';
 import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import { EngineV2PayloadFiles } from '@/services/engine-v2-payload-files.service';
@@ -98,6 +97,7 @@ import type { WebhookResponseWait } from '@/modules/engine-v2/webhook-response/w
 import { WorkflowStatisticsService } from '@/services/workflow-statistics.service';
 import { WaitTracker } from '@/wait-tracker';
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
+import { createErrorChunk, writeStreamChunk } from '@/webhooks/streaming-webhook-response-chunk';
 import type { ResponseStream } from '@/webhooks/streaming-webhook-response-heartbeat';
 import { WebhookExecutionContext } from '@/webhooks/webhook-execution-context';
 import { createMultiFormDataParser } from '@/webhooks/webhook-form-data';
@@ -288,19 +288,12 @@ export function handleHostedChatResponse(
 }
 
 /**
- * Maps a policy refusal to the response a webhook caller gets: 403, 429 with
- * `Retry-After`, or 503. Only the message is kept, because `meta` holds internal
- * identifiers that an unauthenticated caller must not see.
+ * Maps a policy refusal to the response a webhook caller gets: 403, 429, or 503.
+ * Only the message is kept, because `meta` holds internal identifiers that an
+ * unauthenticated caller must not see.
  */
-export function mapWebhookPolicyError(
-	error: Error,
-	res: express.Response,
-): ResponseError | undefined {
+export function mapWebhookPolicyError(error: Error): ResponseError | undefined {
 	if (error instanceof PolicyViolationError) {
-		const retryAfter = error.retryAfterSeconds();
-		if (!res.headersSent && retryAfter !== undefined) {
-			res.setHeader('Retry-After', String(retryAfter));
-		}
 		return error.httpStatusCode === 429
 			? new TooManyRequestsError(error.message)
 			: new ForbiddenError(error.message);
@@ -315,20 +308,7 @@ export function mapWebhookPolicyError(
 
 /** Writes one NDJSON error chunk to an open stream and ends it, like `StreamingResponseWriter`. */
 function writeStreamingErrorAndEnd(res: ResponseStream, content: string, node: INode): void {
-	const chunk: StructuredChunk = {
-		type: 'error',
-		content,
-		metadata: {
-			nodeId: node.id,
-			nodeName: node.name,
-			runIndex: 0,
-			itemIndex: 0,
-			timestamp: Date.now(),
-		},
-	};
-	res.write(`${JSON.stringify(chunk)}\n`);
-	// The compression middleware buffers writes until it is flushed.
-	res.flush?.();
+	writeStreamChunk(res, createErrorChunk(content, node.id, node.name));
 	res.end();
 }
 
@@ -1742,13 +1722,20 @@ export async function executeWebhook(
 		pendingEngineV2Response?.release();
 
 		const error = ensureError(e);
-		const policyResponseError = mapWebhookPolicyError(error, res);
+		const policyResponseError = mapWebhookPolicyError(error);
+		// A refusal is the policy working. A failed check is a fault that someone must fix.
+		if (error instanceof PolicyCheckFailedError) {
+			Container.get(ErrorReporter).error(error, { executionId });
+		}
 		const streamOpen = responseMode === 'streaming' && res.headersSent && !res.writableEnded;
 		if (policyResponseError && streamOpen) {
 			// The trigger already sent the stream headers, so the refusal goes in the stream.
 			writeStreamingErrorAndEnd(res, policyResponseError.message, workflowStartNode);
+			// Throw like other errors after a response, so a test webhook still cleans up.
+			if (responder.hasResponded) throw policyResponseError;
 			return;
 		}
+		if (policyResponseError) setRetryAfterHeader(res, error);
 
 		// The trigger already sent the stream headers, so no error response can
 		// follow. End the stream, or the caller waits for chunks that never come.

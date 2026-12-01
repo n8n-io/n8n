@@ -146,6 +146,7 @@ test('should start a task runner and the policy modules', async () => {
 const violation = new PolicyViolationError([
 	{ kind: 'execution-limit', checkId: 'execution-limit', message: 'The limit is reached' },
 ]);
+const checkFailure = new PolicyCheckFailedError('executionAdmission', ['correlation-1']);
 
 test.each([
 	['a policy violation', violation],
@@ -154,7 +155,11 @@ test.each([
 		'a policy violation rethrown by the run',
 		{ ...violation, message: violation.message, stack: violation.stack } as Error,
 	],
-	['a failed policy check', new PolicyCheckFailedError('executionAdmission', ['correlation-1'])],
+	['a failed policy check', checkFailure],
+	[
+		'a failed policy check rethrown by the run',
+		{ ...checkFailure, message: checkFailure.message, stack: checkFailure.stack } as Error,
+	],
 ])('logs only the message of %s once, without the stack', async (_label, error) => {
 	logger.error.mockClear();
 	const command = new Execute();

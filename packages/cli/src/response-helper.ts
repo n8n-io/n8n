@@ -15,7 +15,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import picocolors from 'picocolors';
 
-import { isPolicyRefusal, PolicyViolationError } from './policy/policy-violation.error';
+import { isPolicyRefusal, setRetryAfterHeader } from './policy/policy-violation.error';
 import { applySandboxCSP } from './webhooks/webhook-response-headers';
 
 /**
@@ -158,10 +158,7 @@ export function sendErrorResponse(res: Response, error: Error) {
 		response.stacktrace = error.stack;
 	}
 
-	if (error instanceof PolicyViolationError) {
-		const retryAfter = error.retryAfterSeconds();
-		if (retryAfter !== undefined) res.setHeader('Retry-After', String(retryAfter));
-	}
+	setRetryAfterHeader(res, error);
 
 	// res.json() does not override a Content-Type set earlier; force JSON here.
 	res.setHeader('Content-Type', 'application/json');

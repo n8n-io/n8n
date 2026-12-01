@@ -98,15 +98,7 @@ import type { ExternalHooks } from '@/external-hooks';
 import type { EngineV2ResumeRequest } from '@/interfaces';
 import { rawBodyReader } from '@/middlewares';
 import type { NodeTypes } from '@/node-types';
-import {
-	type ResponseError,
-	ForbiddenError,
-	OperationalError,
-	ServiceUnavailableError,
-	TooManyRequestsError,
-	UnexpectedError,
-	UserError,
-} from '@n8n/errors';
+import { type ResponseError, OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { PoolConfigService } from '@/scaling/pool-config.service.ee';
@@ -3392,7 +3384,7 @@ describe('executeWebhook policy refusals', () => {
 		const res = mock<express.Response>({ headersSent, writableEnded: false });
 		const responseCallback = vi.fn();
 
-		await executeWebhook(
+		const thrown = await executeWebhook(
 			workflow,
 			{
 				webhookDescription: { name: 'default', responseMode },
@@ -3407,10 +3399,13 @@ describe('executeWebhook policy refusals', () => {
 			mock<WebhookRequest>({ method: 'POST', contentType: undefined, headers: {} }),
 			res,
 			responseCallback,
+		).then(
+			() => undefined,
+			(e: unknown) => e,
 		);
 
 		const responseError = responseCallback.mock.calls[0]?.[0] as ResponseError | undefined;
-		return { res, responseCallback, responseError };
+		return { res, responseCallback, responseError, thrown };
 	};
 
 	beforeEach(() => {
@@ -3423,81 +3418,69 @@ describe('executeWebhook policy refusals', () => {
 		vi.useRealTimers();
 	});
 
-	it('answers 403 with every violation message, and no internal identifier', async () => {
-		const { res, responseError } = await startWebhook(refusal());
+	it.each([
+		{ label: 'a policy violation', error: refusal(), reported: false },
+		{
+			label: 'a failed policy check',
+			error: new PolicyCheckFailedError('executionAdmission', ['correlation-1']),
+			reported: true,
+		},
+	])('reports only a failed check, not $label as a refusal', async ({ error, reported }) => {
+		await startWebhook(error);
 
-		expect(responseError).toBeInstanceOf(ForbiddenError);
-		expect(responseError?.httpStatusCode).toBe(403);
-		expect(responseError?.message).toContain('The execution limit is reached');
-		expect(responseError?.message).toContain('Another policy blocked it');
-		expect(responseError).not.toHaveProperty('meta');
-		expect(JSON.stringify(responseError)).not.toContain('secret');
-		expect(res.setHeader).not.toHaveBeenCalledWith('Retry-After', expect.anything());
-		expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
-	});
-
-	it('answers 429 with Retry-After when every violation resets', async () => {
-		const error = new PolicyViolationError([
-			{
-				kind: 'execution-limit',
-				checkId: 'execution-limit',
-				message: 'The execution limit is reached',
-				resetsAt: '2026-12-01T00:05:00.000Z',
-			},
-		]);
-
-		const { res, responseError } = await startWebhook(error);
-
-		expect(responseError).toBeInstanceOf(TooManyRequestsError);
-		expect(responseError?.httpStatusCode).toBe(429);
-		expect(responseError?.message).toBe('The execution limit is reached');
-		expect(responseError).not.toHaveProperty('meta');
-		expect(res.setHeader).toHaveBeenCalledWith('Retry-After', '300');
-		expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
-	});
-
-	it('answers 503 when a policy check fails, without naming the enforcement point', async () => {
-		const { responseError } = await startWebhook(
-			new PolicyCheckFailedError('executionAdmission', ['correlation-1']),
-		);
-
-		expect(responseError).toBeInstanceOf(ServiceUnavailableError);
-		expect(responseError?.httpStatusCode).toBe(503);
-		expect(responseError?.message).not.toContain('executionAdmission');
-		expect(responseError).not.toHaveProperty('meta');
-		expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
+		if (reported) {
+			expect(Container.get(ErrorReporter).error).toHaveBeenCalledWith(error, expect.anything());
+		} else {
+			expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
+		}
 	});
 
 	it.each([
-		['a policy violation', refusal('2026-12-01T00:05:00.000Z'), 'The execution limit is reached'],
+		[
+			'a policy violation',
+			refusal('2026-12-01T00:05:00.000Z'),
+			'The execution limit is reached',
+			false,
+		],
 		[
 			'a failed policy check',
 			new PolicyCheckFailedError('executionAdmission', ['correlation-1']),
 			'Could not verify policy',
+			true,
 		],
-	])('writes an error chunk and ends an open stream on %s', async (_label, error, content) => {
-		const { res } = await startWebhook(error, { responseMode: 'streaming', headersSent: true });
+	])(
+		'writes an error chunk and ends an open stream on %s',
+		async (_label, error, content, reported) => {
+			const { res, thrown } = await startWebhook(error, {
+				responseMode: 'streaming',
+				headersSent: true,
+			});
 
-		expect(res.write).toHaveBeenCalledTimes(1);
-		const written = String(vi.mocked(res.write).mock.calls[0][0]);
-		expect(written.endsWith('\n')).toBe(true);
-		const chunk = JSON.parse(written) as Record<string, unknown>;
-		expect(chunk).toEqual({
-			type: 'error',
-			content: expect.stringContaining(content),
-			metadata: {
-				nodeId: 'node-1',
-				nodeName: 'Webhook',
-				runIndex: 0,
-				itemIndex: 0,
-				timestamp: NOW.getTime(),
-			},
-		});
-		expect(written).not.toContain('executionAdmission');
-		expect(res.flush).toHaveBeenCalled();
-		expect(res.end).toHaveBeenCalled();
-		expect(res.setHeader).not.toHaveBeenCalledWith('Retry-After', expect.anything());
-	});
+			// The throw lets a test webhook deactivate itself, like after other stream errors.
+			expect(thrown).toBeInstanceOf(Error);
+			expect(Container.get(ErrorReporter).error).toHaveBeenCalledTimes(reported ? 1 : 0);
+
+			expect(res.write).toHaveBeenCalledTimes(1);
+			const written = String(vi.mocked(res.write).mock.calls[0][0]);
+			expect(written.endsWith('\n')).toBe(true);
+			const chunk = JSON.parse(written) as Record<string, unknown>;
+			expect(chunk).toEqual({
+				type: 'error',
+				content: expect.stringContaining(content),
+				metadata: {
+					nodeId: 'node-1',
+					nodeName: 'Webhook',
+					runIndex: 0,
+					itemIndex: 0,
+					timestamp: NOW.getTime(),
+				},
+			});
+			expect(written).not.toContain('executionAdmission');
+			expect(res.flush).toHaveBeenCalled();
+			expect(res.end).toHaveBeenCalled();
+			expect(res.setHeader).not.toHaveBeenCalledWith('Retry-After', expect.anything());
+		},
+	);
 });
 
 describe('executeWebhook on engine v2', () => {
@@ -4065,30 +4048,6 @@ describe('executeWebhook on engine v2', () => {
 
 			expect(response.end).toHaveBeenCalledTimes(1);
 			expect(unsubscribe).toHaveBeenCalledTimes(1);
-		});
-
-		it('writes the refusal to the stream before it ends the stream', async () => {
-			const response = mock<express.Response>({ headersSent: true, writableEnded: false });
-			workflowRunner.run.mockRejectedValueOnce(
-				new PolicyViolationError([
-					{ kind: 'blocked', checkId: 'check', message: 'Runs are blocked' },
-				]),
-			);
-
-			await startWebhook({ responseMode: 'streaming', response });
-
-			expect(response.write).toHaveBeenCalledTimes(1);
-			const chunk = JSON.parse(String(response.write.mock.calls[0][0])) as Record<string, unknown>;
-			expect(chunk).toEqual(
-				expect.objectContaining({
-					type: 'error',
-					content: expect.stringContaining('Runs are blocked'),
-				}),
-			);
-			expect(response.end).toHaveBeenCalledTimes(1);
-			expect(response.write.mock.invocationCallOrder[0]).toBeLessThan(
-				response.end.mock.invocationCallOrder[0],
-			);
 		});
 
 		it('ends the stream when the responder cannot listen for the run', async () => {

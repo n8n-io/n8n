@@ -16,9 +16,24 @@ export class PolicyCheckFailedError extends OperationalError {
 
 	readonly meta: { correlationIds: string[] };
 
+	/** Own and enumerable, so it outlives a spread into a plain object, where `instanceof` fails. */
+	readonly isPolicyCheckFailure = true;
+
 	constructor(point: EnforcementPoint, correlationIds: string[]) {
 		super(`Could not verify policy for ${point}, so the action was blocked`);
 
 		this.meta = { correlationIds };
 	}
+}
+
+/** Whether an error is a failed policy check, also one flattened into a plain object. */
+export function isPolicyCheckFailure(error: unknown): boolean {
+	return (
+		error instanceof PolicyCheckFailedError ||
+		(typeof error === 'object' &&
+			error !== null &&
+			Object.hasOwn(error, 'isPolicyCheckFailure') &&
+			'isPolicyCheckFailure' in error &&
+			error.isPolicyCheckFailure === true)
+	);
 }
