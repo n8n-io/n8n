@@ -185,6 +185,22 @@ describe('ResourceLocator', () => {
 		expect(await view.findByText('Choice')).toBeVisible();
 	});
 
+	it('opens the list when the user clicks the chevron icon', async () => {
+		nodeTypesStore.getResourceLocatorResults.mockResolvedValue({
+			results: [{ name: 'Choice', value: 'choice' }],
+		});
+		const view = renderComponent();
+
+		const chevron = view
+			.getByTestId('rlc-input-container')
+			.querySelector<SVGElement>('[data-icon="chevron-down"]');
+		expect(chevron).not.toBeNull();
+
+		await userEvent.click(chevron!);
+
+		expect(await view.findByText('Choice')).toBeVisible();
+	});
+
 	it('renders add resource button', async () => {
 		nodeTypesStore.getResourceLocatorResults.mockResolvedValue({
 			results: [],

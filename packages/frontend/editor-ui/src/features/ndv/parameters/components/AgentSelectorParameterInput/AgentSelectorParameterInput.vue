@@ -203,6 +203,13 @@ function onListItemSelected(value: NodeParameterValue) {
 	hideDropdown();
 }
 
+// Listen on the container: N8nInput forwards click listeners to the inner
+// <input> only, so a click on the chevron or the padding would not open the list.
+function onInputContainerClick(): void {
+	if (props.isReadOnly) return;
+	showDropdown();
+}
+
 function onInputFocus(): void {
 	setWidth();
 	emit('focus');
@@ -388,6 +395,7 @@ defineExpose({ showDropdown });
 									[$style.activeDrop]: activeDrop,
 								}"
 								@keydown.stop="onKeyDown"
+								@click="onInputContainerClick"
 							>
 								<ExpressionParameterInput
 									v-if="isValueExpression || forceShowExpression"
@@ -411,7 +419,6 @@ defineExpose({ showDropdown });
 									type="text"
 									data-test-id="rlc-input"
 									@update:model-value="onInputChange"
-									@click="showDropdown"
 									@focus="onInputFocus"
 									@blur="onInputBlur"
 								>

@@ -184,6 +184,37 @@ describe('WorkflowSelectorParameterInput', () => {
 		expect(await view.findByText('Workflow option')).toBeVisible();
 	});
 
+	it('does not open its workflow list when read-only and the user clicks the chevron icon', async () => {
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+			{
+				...createTestWorkflow({ id: 'wf-choice', name: 'Workflow option' }),
+				description: undefined,
+			},
+		]);
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				path: '',
+				isReadOnly: true,
+				parameter: {
+					displayName: 'Workflow',
+					name: 'workflowId',
+					type: 'workflowSelector',
+					default: '',
+				},
+			},
+		});
+		await flushPromises();
+
+		const chevron = view
+			.getByTestId('rlc-input-container')
+			.querySelector<SVGElement>('[data-icon="chevron-down"]');
+		await userEvent.click(chevron!);
+		await flushPromises();
+
+		expect(view.queryByText('Workflow option')).toBeNull();
+	});
+
 	it('should update cached workflow when page is visible', async () => {
 		const props: Props = {
 			modelValue: {
