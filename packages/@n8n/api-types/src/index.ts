@@ -525,6 +525,7 @@ export {
 	instanceContextSurfaceSchema,
 	instanceContextReachSchema,
 	instanceContextAbsenceReasonSchema,
+	assistantUsageTierSchema,
 	instanceContextInjectionSchema,
 	domainAccessActionSchema,
 	domainAccessMetaSchema,
@@ -568,6 +569,11 @@ export {
 	InstanceAiEventsQuery,
 	InstanceAiCorrectTaskRequest,
 	InstanceAiCloudBrowserReturnControlRequest,
+	type InstanceAiCloudBrowserReturnControlResponse,
+	type InstanceAiSavedLogin,
+	type InstanceAiSavedLoginsMode,
+	type InstanceAiSavedLoginsResponse,
+	type InstanceAiCloudBrowserLoginToSaveResponse,
 	InstanceAiEnsureThreadRequest,
 	InstanceAiPersistPendingAgentRequest,
 	instanceAiAgentAttachmentSchema,
@@ -620,6 +626,7 @@ export {
 	INSTANCE_AI_PREFILL_TYPE_FALLBACK,
 	instanceAiPromptConfigurationSchema,
 	INSTANCE_AI_RUN_LIMIT_REASONS,
+	instanceAiSavedLoginsModeSchema,
 	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
 	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
 } from './schemas/instance-ai.schema';
@@ -724,6 +731,7 @@ export type {
 	InstanceContextReach,
 	InstanceContextLegs,
 	InstanceContextAbsenceReason,
+	AssistantUsageTier,
 	InstanceContextInjection,
 	InstanceAiMessage,
 	InstanceAiThreadSummary,
@@ -917,9 +925,6 @@ export {
 } from './schemas/evaluations.schema';
 
 export {
-	MCP_APPS_FLAG,
-	MCP_APPS_VARIANT_CONTROL,
-	MCP_APPS_VARIANT_ENABLED,
 	MCP_AGENT_SCOPES,
 	MCP_SKILL_SCOPES,
 	MCP_PREFERENCE_SCOPES,
@@ -1178,6 +1183,11 @@ export {
 	type AgentChatMode,
 	toolTestKindSchema,
 	toolTestCapabilitySchema,
+	AGENT_TEST_RUN_MAX_HELD_ACTIONS,
+	agentTestRunCommitRequestSchema,
+	agentTestRunCommitActionStatusSchema,
+	agentTestRunCommitActionResultSchema,
+	agentTestRunCommitResponseSchema,
 } from './schemas/agent-safe-testing.schema';
 export type {
 	ToolCallRoute,
@@ -1187,5 +1197,10 @@ export type {
 	ToolTestability,
 	ToolTestKind,
 	ToolTestCapability,
+	AgentTestRunResetResponse,
 	AgentTestRunToolsResponse,
+	AgentTestRunCommitRequest,
+	AgentTestRunCommitActionStatus,
+	AgentTestRunCommitActionResult,
+	AgentTestRunCommitResponse,
 } from './schemas/agent-safe-testing.schema';

@@ -1,4 +1,3 @@
-import { ExecutionsConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type {
@@ -20,21 +19,12 @@ import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 
-/**
- * Runs the checks that can refuse a run before its execution row is created: the
- * `executionAdmission` policy, then the `workflow.preExecute` hook. A throw means the run
- * never started — no row, no Insights/license count.
- *
- * When `N8N_PRE_EXECUTE_ERROR_CREATES_EXECUTION` is true, only the policy runs here; the
- * lifecycle hook then runs after persist (legacy).
- */
 @Service()
 export class WorkflowPreExecute {
 	constructor(
 		private readonly externalHooks: ExternalHooks,
 		private readonly workflowContext: WorkflowHookContextService,
 		private readonly nodeTypes: NodeTypes,
-		private readonly executionsConfig: ExecutionsConfig,
 		private readonly policyEnforcementService: PolicyEnforcementService,
 		private readonly ownershipService: OwnershipService,
 	) {}
@@ -54,10 +44,6 @@ export class WorkflowPreExecute {
 			source,
 			projectId,
 		});
-
-		if (this.executionsConfig.preExecuteErrorCreatesExecution) {
-			return;
-		}
 
 		if (!this.externalHooks.hasHook('workflow.preExecute')) {
 			return;

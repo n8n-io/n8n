@@ -203,14 +203,9 @@ async function fetchWorkflowData(
 	if (workflowInfo.id !== undefined) {
 		const workflowId = normalizeWorkflowId(workflowInfo.id, parentWorkflowId);
 
-		const baseRelations = ['activeVersion'];
-		const relations = Container.get(GlobalConfig).tags.disabled
-			? [...baseRelations]
-			: [...baseRelations, 'tags'];
-
 		const workflowFromDb = await Container.get(WorkflowRepository).get(
 			{ id: workflowId },
-			{ relations },
+			{ relations: ['activeVersion', 'tags'] },
 		);
 
 		if (workflowFromDb === undefined || workflowFromDb === null) {
@@ -795,7 +790,6 @@ async function startExecution(
 			undefined,
 			undefined,
 			telemetryMetadata,
-			options.parentWorkflowId,
 		);
 
 		// The original mode of the whole run tree: a sub-workflow's own

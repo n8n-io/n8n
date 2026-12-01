@@ -12,13 +12,14 @@ import { usePostHog } from '@/app/stores/posthog.store';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import WorkflowSettingsVue from '@/features/workflows/components/WorkflowSettings/WorkflowSettings.vue';
 import {
-	createWorkflowSettingsStubs,
 	getOptionLabels,
 	getSavedSettings,
+	isWorkflowSettingsModalOpen,
 	saveSettings,
 	selectOption,
 	setupWorkflowSettingsTest,
 	TEST_WORKFLOW_ID,
+	workflowSettingsStubs,
 	type WorkflowSettingsTestContext,
 } from './utils';
 
@@ -37,9 +38,8 @@ vi.mock('vue-router', async () => ({
 	RouterLink: { template: '<a><slot /></a>' },
 }));
 
-const onModalClose = vi.fn();
 const renderComponent = createComponentRenderer(WorkflowSettingsVue, {
-	global: { stubs: createWorkflowSettingsStubs(onModalClose) },
+	global: { stubs: workflowSettingsStubs },
 });
 
 describe('WorkflowSettings rows', () => {
@@ -399,7 +399,7 @@ describe('WorkflowSettings rows', () => {
 
 			await userEvent.click(rendered.getByText('Add more time saved nodes'));
 
-			expect(onModalClose).toHaveBeenCalledTimes(1);
+			expect(isWorkflowSettingsModalOpen(context.uiStore)).toBe(false);
 			expect(nodeCreatorStore.openNodeCreatorForRegularNodes).toHaveBeenCalledWith(
 				TEST_WORKFLOW_ID,
 				expect.any(String),

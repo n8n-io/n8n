@@ -1,4 +1,3 @@
-import type { ExecutionsConfig } from '@n8n/config';
 import type { Project } from '@n8n/db';
 import type { PolicyViolation } from '@n8n/decorators';
 import type { IConnections, IWorkflowBase, Workflow } from 'n8n-workflow';
@@ -19,14 +18,12 @@ describe('WorkflowPreExecute', () => {
 	const externalHooks = mock<ExternalHooks>();
 	const workflowContext = mock<WorkflowHookContextService>();
 	const nodeTypes = mock<NodeTypes>();
-	const executionsConfig = mock<ExecutionsConfig>({ preExecuteErrorCreatesExecution: false });
 	const policyEnforcementService = mock<PolicyEnforcementService>();
 	const ownershipService = mock<OwnershipService>();
 	const preExecute = new WorkflowPreExecute(
 		externalHooks,
 		workflowContext,
 		nodeTypes,
-		executionsConfig,
 		policyEnforcementService,
 		ownershipService,
 	);
@@ -44,7 +41,6 @@ describe('WorkflowPreExecute', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		executionsConfig.preExecuteErrorCreatesExecution = false;
 		externalHooks.hasHook.mockReturnValue(true);
 		externalHooks.run.mockResolvedValue(undefined);
 		policyEnforcementService.hasChecksFor.mockReturnValue(false);
@@ -198,15 +194,6 @@ describe('WorkflowPreExecute', () => {
 		expect(data.pinData).toBeUndefined();
 	});
 
-	it('skips the hook when N8N_PRE_EXECUTE_ERROR_CREATES_EXECUTION is true', async () => {
-		executionsConfig.preExecuteErrorCreatesExecution = true;
-
-		await preExecute.run(workflowData, 'webhook');
-
-		expect(externalHooks.hasHook).not.toHaveBeenCalled();
-		expect(externalHooks.run).not.toHaveBeenCalled();
-	});
-
 	describe('execution admission', () => {
 		const refusal = () =>
 			new PolicyViolationError([{ message: 'Execution blocked' } as PolicyViolation]);
@@ -222,15 +209,6 @@ describe('WorkflowPreExecute', () => {
 				policyEnforcementService.enforceExecutionAdmission.mock.invocationCallOrder;
 			const [hookOrder] = externalHooks.run.mock.invocationCallOrder;
 			expect(enforceOrder).toBeLessThan(hookOrder);
-		});
-
-		it('enforces admission when the hook is deferred until after persist', async () => {
-			executionsConfig.preExecuteErrorCreatesExecution = true;
-
-			await preExecute.run(workflowData, 'webhook');
-
-			expect(policyEnforcementService.enforceExecutionAdmission).toHaveBeenCalledTimes(1);
-			expect(externalHooks.run).not.toHaveBeenCalled();
 		});
 
 		it('enforces admission when no hook is registered', async () => {
