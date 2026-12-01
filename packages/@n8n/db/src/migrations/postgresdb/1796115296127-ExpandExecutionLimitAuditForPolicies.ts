@@ -57,8 +57,10 @@ export class ExpandExecutionLimitAuditForPolicies1796115296127 implements Revers
 			[...PROJECT_FIELDS_BEFORE, 'projectPolicy'],
 			COMMENTS_AFTER,
 		);
+		const policyCheck = escape.columnName(`CHK_${tablePrefix}${TABLE}_policy_field`);
+		// No row has a policy field yet, so `NOT VALID` skips a scan that cannot fail.
 		await runQuery(
-			`ALTER TABLE ${table} ADD CONSTRAINT "CHK_${tablePrefix}${TABLE}_policy_field" CHECK (${escape.columnName('field')} NOT IN (${quoted(POLICY_FIELDS)}) OR ${policyId} IS NOT NULL)`,
+			`ALTER TABLE ${table} ADD CONSTRAINT ${policyCheck} CHECK (${escape.columnName('field')} NOT IN (${quoted(POLICY_FIELDS)}) OR ${policyId} IS NOT NULL) NOT VALID`,
 		);
 	}
 
@@ -70,9 +72,8 @@ export class ExpandExecutionLimitAuditForPolicies1796115296127 implements Revers
 		await runQuery(
 			`DELETE FROM ${table} WHERE ${escape.columnName('field')} IN (${quoted(POLICY_FIELDS)})`,
 		);
-		await runQuery(
-			`ALTER TABLE ${table} DROP CONSTRAINT "CHK_${tablePrefix}${TABLE}_policy_field"`,
-		);
+		const policyCheck = escape.columnName(`CHK_${tablePrefix}${TABLE}_policy_field`);
+		await runQuery(`ALTER TABLE ${table} DROP CONSTRAINT ${policyCheck}`);
 		await this.replaceChecks(context, FIELDS_BEFORE, PROJECT_FIELDS_BEFORE, COMMENTS_BEFORE);
 		await runQuery(`ALTER TABLE ${table} DROP COLUMN ${escape.columnName('policyId')}`);
 	}
@@ -86,19 +87,20 @@ export class ExpandExecutionLimitAuditForPolicies1796115296127 implements Revers
 		const table = escape.tableName(TABLE);
 		const field = escape.columnName('field');
 		const projectId = escape.columnName('projectId');
-		const fieldCheck = `"CHK_${tablePrefix}${TABLE}_field"`;
-		const projectCheck = `"CHK_${tablePrefix}${TABLE}_project_field"`;
+		const fieldCheck = escape.columnName(`CHK_${tablePrefix}${TABLE}_field`);
+		const projectCheck = escape.columnName(`CHK_${tablePrefix}${TABLE}_project_field`);
 		const inProjectFields = `${field} IN (${quoted(projectFields)})`;
 
+		// Each caller leaves only rows that the new checks accept, so `NOT VALID` skips the scan.
 		await runQuery(`ALTER TABLE ${table} DROP CONSTRAINT ${fieldCheck}`);
 		await runQuery(
-			`ALTER TABLE ${table} ADD CONSTRAINT ${fieldCheck} CHECK (${field} IN (${quoted(fields)}))`,
+			`ALTER TABLE ${table} ADD CONSTRAINT ${fieldCheck} CHECK (${field} IN (${quoted(fields)})) NOT VALID`,
 		);
 
 		// A row has a project when, and only when, its field is a field of a project.
 		await runQuery(`ALTER TABLE ${table} DROP CONSTRAINT ${projectCheck}`);
 		await runQuery(
-			`ALTER TABLE ${table} ADD CONSTRAINT ${projectCheck} CHECK ((${inProjectFields} AND ${projectId} IS NOT NULL) OR (NOT ${inProjectFields} AND ${projectId} IS NULL))`,
+			`ALTER TABLE ${table} ADD CONSTRAINT ${projectCheck} CHECK ((${inProjectFields} AND ${projectId} IS NOT NULL) OR (NOT ${inProjectFields} AND ${projectId} IS NULL)) NOT VALID`,
 		);
 
 		for (const [column, comment] of Object.entries(comments)) {

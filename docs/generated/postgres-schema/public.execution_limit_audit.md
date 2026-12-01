@@ -18,9 +18,9 @@
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| CHK_execution_limit_audit_field | CHECK | CHECK (((field)::text = ANY ((ARRAY['periodUnit'::character varying, 'instanceMaxExecutions'::character varying, 'defaultProjectMaxExecutions'::character varying, 'projectMaxExecutions'::character varying, 'policy'::character varying, 'projectPolicy'::character varying, 'newProjectsPolicy'::character varying, 'personalProjectsPolicy'::character varying])::text[]))) |
-| CHK_execution_limit_audit_policy_field | CHECK | CHECK ((((field)::text <> ALL ((ARRAY['policy'::character varying, 'projectPolicy'::character varying, 'newProjectsPolicy'::character varying, 'personalProjectsPolicy'::character varying])::text[])) OR ("policyId" IS NOT NULL))) |
-| CHK_execution_limit_audit_project_field | CHECK | CHECK (((((field)::text = ANY ((ARRAY['projectMaxExecutions'::character varying, 'projectPolicy'::character varying])::text[])) AND ("projectId" IS NOT NULL)) OR ((NOT ((field)::text = ANY ((ARRAY['projectMaxExecutions'::character varying, 'projectPolicy'::character varying])::text[]))) AND ("projectId" IS NULL)))) |
+| CHK_execution_limit_audit_field | CHECK | CHECK (((field)::text = ANY ((ARRAY['periodUnit'::character varying, 'instanceMaxExecutions'::character varying, 'defaultProjectMaxExecutions'::character varying, 'projectMaxExecutions'::character varying, 'policy'::character varying, 'projectPolicy'::character varying, 'newProjectsPolicy'::character varying, 'personalProjectsPolicy'::character varying])::text[]))) NOT VALID |
+| CHK_execution_limit_audit_policy_field | CHECK | CHECK ((((field)::text <> ALL ((ARRAY['policy'::character varying, 'projectPolicy'::character varying, 'newProjectsPolicy'::character varying, 'personalProjectsPolicy'::character varying])::text[])) OR ("policyId" IS NOT NULL))) NOT VALID |
+| CHK_execution_limit_audit_project_field | CHECK | CHECK (((((field)::text = ANY ((ARRAY['projectMaxExecutions'::character varying, 'projectPolicy'::character varying])::text[])) AND ("projectId" IS NOT NULL)) OR ((NOT ((field)::text = ANY ((ARRAY['projectMaxExecutions'::character varying, 'projectPolicy'::character varying])::text[]))) AND ("projectId" IS NULL)))) NOT VALID |
 | PK_eaff1c6bc11b40a5e2310811cc6 | PRIMARY KEY | PRIMARY KEY (id) |
 | execution_limit_audit_createdAt_not_null | n | NOT NULL "createdAt" |
 | execution_limit_audit_field_not_null | n | NOT NULL field |
