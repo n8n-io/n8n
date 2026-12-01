@@ -2671,7 +2671,7 @@
 	"mcpServers.connect.description": "Test the server in your own AI client before you share it. Colleagues see the same steps on the share page.",
 	"mcpServers.share.chatgpt.steps": "In ChatGPT on the web, open Plugins and click +. Click Add custom MCP server, enter the server URL, and choose OAuth.",
 	"mcpServers.share.chatgpt.plans": "On ChatGPT Business plans, only admins and owners can add plugins.",
-	"mcpServers.share.mistral.steps": "In Mistral Vibe, open Connectors and click Add Connector. Open the Custom MCP Connector tab, enter a name without spaces, and paste this URL.",
+	"mcpServers.share.mistral.steps": "In Mistral Vibe, open Connectors and click Add Connector. Open the Custom MCP Connector tab, enter a unique name without spaces or special characters, and paste this URL.",
 	"mcpServers.share.mistral.plans": "Only an administrator can add a custom connector. On Free, Pro, and Student plans, the account owner is the administrator.",
 	"mcpServers.create.button": "Create MCP server",
 	"mcpServers.create.title": "Create MCP server",

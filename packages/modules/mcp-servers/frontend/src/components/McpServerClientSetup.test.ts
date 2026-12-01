@@ -87,6 +87,7 @@ describe('McpServerClientSetup', () => {
 			'Antigravity',
 			'Cursor',
 			'Devin',
+			'VS Code',
 		]) {
 			expect(within(menu).getByText(label)).toBeInTheDocument();
 		}
