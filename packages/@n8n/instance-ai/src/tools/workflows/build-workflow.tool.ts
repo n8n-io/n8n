@@ -1285,6 +1285,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				credentialMap,
 				[...preferNewCredentialTypes, ...setupSelections.unavailableCredentialTypes],
 				setupSelections.resolvedCredentialsByNode,
+				compiled.newCredentialNames,
 			);
 			for (const [nodeName, selections] of Object.entries(
 				setupSelections.resolvedCredentialsByNode,

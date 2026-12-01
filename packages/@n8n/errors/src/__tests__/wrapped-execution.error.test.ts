@@ -1,4 +1,4 @@
-import { WrappedExecutionError } from '../errors/WrappedExecutionError';
+import { WrappedExecutionError } from '../wrapped-execution.error';
 
 describe('WrappedExecutionError', () => {
 	it('copies custom properties from a JSON-serialized runner error', () => {
@@ -24,6 +24,17 @@ describe('WrappedExecutionError', () => {
 		expect(error.level).toBe('info');
 		expect(error.shouldReport).toBe(false);
 		expect(error.stack).not.toBe('runner stack');
+	});
+
+	it('keeps its type when the payload has a `__proto__` property', () => {
+		const payload: Record<string, unknown> = JSON.parse(
+			'{"message":"boom","__proto__":{"lineNumber":3}}',
+		);
+
+		const error = new WrappedExecutionError(payload);
+
+		expect(error).toBeInstanceOf(WrappedExecutionError);
+		expect(error.lineNumber).toBeUndefined();
 	});
 
 	it('falls back to a generic message when the payload has none', () => {
