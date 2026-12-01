@@ -1,0 +1,27 @@
+packages/frontend/editor-ui/src/features/ndv/agents/components/AgentNdvInlineControls.vue
+  s_c54dd464f18bdf::t_9f94fb8915ca64 97
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentCapabilitiesSection.test.ts
+  s_c54dd464f18bdf::t_9f7ca84022da02 227-245
+packages/frontend/editor-ui/src/features/agents/components/AgentCapabilitiesSection.vue
+  s_c54dd464f18bdf::t_b31466b46dba57 54,60,87-88,100,104-111,672-673,675-680,823,825-826,828-833,910,919,925-926,928-933,969-974,976
+packages/frontend/editor-ui/src/features/agents/components/AgentSkillsSection.vue
+  s_c54dd464f18bdf::t_b31466b46dba57 14-15,26,33,78-87,114
+packages/frontend/editor-ui/src/features/ndv/agents/components/__tests__/AgentNdvInlineControls.test.ts
+  s_c54dd464f18bdf::t_9f94fb8915ca64 33,151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fcdffa50c646cc1f14487808437a50aa78e570f2",
+  "prompts": {},
+  "sessions": {
+    "s_c54dd464f18bdf": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22cb1-ff1f-718c-a084-f02aad1f6e5e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
