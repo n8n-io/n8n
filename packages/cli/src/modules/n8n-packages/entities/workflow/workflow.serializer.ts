@@ -56,11 +56,12 @@ const serializePayload = definePackageSerializationPayload<
 
 /** The same decisions from the metadata file's side. */
 type WorkflowMetadataKeyHandling = Record<
-	Exclude<keyof WorkflowPackageKeyHandling, 'versionId' | 'activeVersionId'>,
+	Exclude<keyof WorkflowPackageKeyHandling, 'versionId' | 'activeVersionId' | 'ownerUserId'>,
 	'exclude'
 > & {
 	versionId: 'copy';
 	activeVersionId: 'transform';
+	ownerUserId: 'transform';
 };
 
 const serializeMetadataPayload = definePackageSerializationPayload<
@@ -112,9 +113,16 @@ export class WorkflowSerializer {
 		return copy;
 	}
 
-	serializeForExport(workflow: WorkflowEntity, options: { includeTags: boolean }) {
+	serializeForExport(
+		workflow: WorkflowEntity,
+		options: { includeTags: boolean },
+		ownerEmail?: string | null,
+	) {
 		try {
-			return [this.serialize(workflow, options), this.serializeMetadata(workflow)] as const;
+			return [
+				this.serialize(workflow, options),
+				this.serializeMetadata(workflow, ownerEmail),
+			] as const;
 		} catch (error) {
 			if (!(error instanceof ZodError)) throw error;
 
@@ -129,11 +137,15 @@ export class WorkflowSerializer {
 		}
 	}
 
-	serializeMetadata(workflow: WorkflowEntity): SerializedWorkflowMetadata {
+	serializeMetadata(
+		workflow: WorkflowEntity,
+		ownerEmail?: string | null,
+	): SerializedWorkflowMetadata {
 		return serializedWorkflowMetadataSchema.parse(
 			serializeMetadataPayload({
 				versionId: workflow.versionId,
 				publishedVersionId: workflow.activeVersionId,
+				...(ownerEmail !== undefined ? { ownerEmail } : {}),
 			}),
 		);
 	}

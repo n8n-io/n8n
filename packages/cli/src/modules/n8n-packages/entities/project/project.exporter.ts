@@ -26,6 +26,7 @@ export interface ProjectExportRequest {
 	versionPolicy: ExportVersionPolicy;
 	includeArchived: boolean;
 	includeAgentFolders?: boolean;
+	includeUserReferences?: boolean;
 	/**
 	 * Export only these workflows from the projects, with the folders on the
 	 * path to them. Omit to export whole projects. An empty array writes the
@@ -163,6 +164,7 @@ export class ProjectExporter {
 			versionPolicy: request.versionPolicy,
 			includeArchived: request.includeArchived,
 			includeAgentFolders: request.includeAgentFolders,
+			includeUserReferences: request.includeUserReferences,
 			basePrefix: target,
 			selectedWorkflowIds,
 			selectedFolderIds: request.folderIds ? new Set(request.folderIds) : undefined,
@@ -193,6 +195,7 @@ export class ProjectExporter {
 			writer: request.writer,
 			includeTags: request.includeTags,
 			versionPolicy: request.versionPolicy,
+			includeUserReferences: request.includeUserReferences,
 			basePrefix: target,
 		});
 	}

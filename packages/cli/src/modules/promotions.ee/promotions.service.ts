@@ -521,6 +521,7 @@ export class PromotionsService {
 					includeVariableValues: true,
 					includeTags: true,
 					includeArchived: true,
+					includeUserReferences: true,
 					// A sub-workflow nobody selected stays a reference. Failing here would
 					// block a promote whose sub-workflow the branch already holds.
 					dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
