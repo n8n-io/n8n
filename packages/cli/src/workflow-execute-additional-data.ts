@@ -26,6 +26,8 @@ import {
 	WorkflowExecute,
 } from 'n8n-core';
 import type {
+	BrowserScriptRunResult,
+	BrowserScriptStep,
 	AiEvent,
 	ExecuteAgentData,
 	ExecuteAgentInvocationContext,
@@ -627,6 +629,16 @@ export async function executeAgent(
 		: result;
 }
 
+async function runBrowserScript(
+	userId: string,
+	steps: BrowserScriptStep[],
+): Promise<BrowserScriptRunResult> {
+	const { BrowserScriptRunnerService } = await import(
+		'@/modules/instance-ai/browser/browser-script-runner.service.js'
+	);
+	return await Container.get(BrowserScriptRunnerService).run(userId, steps);
+}
+
 async function listAgents(userId: string): Promise<Array<{ id: string; name: string }>> {
 	assertAgentsModuleActive();
 
@@ -857,6 +869,7 @@ async function startExecution(
 		additionalDataIntegrated.executeWorkflow = additionalData.executeWorkflow;
 		additionalDataIntegrated.executeAgent = additionalData.executeAgent;
 		additionalDataIntegrated.listAgents = additionalData.listAgents;
+		additionalDataIntegrated.runBrowserScript = additionalData.runBrowserScript;
 		// Propagate the root execution mode so nested subworkflows retain the original
 		// mode (e.g. 'manual') even though their own WorkflowExecute runs as 'integrated'
 		additionalDataIntegrated.rootExecutionMode =
@@ -1130,6 +1143,7 @@ export async function getBase({
 		executeWorkflow,
 		executeAgent,
 		listAgents,
+		runBrowserScript,
 		restApiUrl: urlBaseWebhook + globalConfig.endpoints.rest,
 		instanceBaseUrl: `${instanceBaseUrl}/`,
 		formWaitingBaseUrl: urlBaseWebhook + globalConfig.endpoints.formWaiting,

@@ -73,6 +73,20 @@ export class BrowserLocalMcpServer implements LocalMcpServer {
 		);
 	}
 
+	/**
+	 * Runs a tool for a browser script without the chat's domain gate. The gate holds
+	 * approvals for an Assistant conversation. A script's sites were reviewed when
+	 * the user saved it in a workflow.
+	 */
+	async callScriptTool(name: string, args: Record<string, unknown>): Promise<McpToolCallResult> {
+		const tool = this.toolsByName.get(name);
+		if (!tool) {
+			return browserErrorResult(`Unknown browser tool: ${name}`);
+		}
+
+		return await executeBrowserTool(tool, args, this.toolContext);
+	}
+
 	private async gateAccess(
 		tool: ToolDefinition,
 		args: unknown,

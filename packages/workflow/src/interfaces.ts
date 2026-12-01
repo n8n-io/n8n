@@ -28,6 +28,7 @@ import type {
 	IDataTableProjectAggregateService,
 	IDataTableProjectService,
 } from './data-table.types';
+import type { BrowserScriptRunResult, BrowserScriptStep } from './browser-script';
 import type { TriggerTime } from './cron';
 import type { ExecutionCancelledError } from './errors';
 import type { ExpressionError } from './errors/expression.error';
@@ -1285,6 +1286,8 @@ export interface FunctionsBase {
 	isNodeFeatureEnabled(featureName: string): boolean;
 	getExecutionContext: () => IExecutionContext | undefined;
 	listAgents?(): Promise<Array<{ id: string; name: string }>>;
+	/** Replays browser steps in the browser that the executing user connected through the n8n extension. */
+	runBrowserScript?(steps: BrowserScriptStep[]): Promise<BrowserScriptRunResult>;
 
 	/** @deprecated */
 	prepareOutputData(outputData: INodeExecutionData[]): Promise<INodeExecutionData[][]>;
@@ -2114,7 +2117,12 @@ export interface CalloutActionOpenSampleWorkflowTemplate extends CalloutActionBa
 	templateId: string;
 }
 
-export type CalloutAction = CalloutActionOpenSampleWorkflowTemplate;
+/** Connects the user's browser to n8n through the n8n Browser Use extension. */
+export interface CalloutActionConnectBrowser extends CalloutActionBase {
+	type: 'connectBrowser';
+}
+
+export type CalloutAction = CalloutActionOpenSampleWorkflowTemplate | CalloutActionConnectBrowser;
 
 export interface INodePropertyTypeOptions {
 	containerClass?: string; // Supported by: notice
@@ -4174,6 +4182,10 @@ export interface IWorkflowExecuteAdditionalData {
 		invocationContext?: ExecuteAgentInvocationContext,
 	) => Promise<ExecuteAgentData>;
 	listAgents?: (userId: string) => Promise<Array<{ id: string; name: string }>>;
+	runBrowserScript?: (
+		userId: string,
+		steps: BrowserScriptStep[],
+	) => Promise<BrowserScriptRunResult>;
 	getRunExecutionData: (executionId: string) => Promise<IRunExecutionData | undefined>;
 	executionId?: string;
 	restartExecutionId?: string;

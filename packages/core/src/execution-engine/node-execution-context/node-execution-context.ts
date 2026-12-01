@@ -3,6 +3,8 @@ import { Memoized } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import get from 'lodash/get';
 import type {
+	BrowserScriptRunResult,
+	BrowserScriptStep,
 	FunctionsBase,
 	ICredentialDataDecryptedObject,
 	ICredentialsExpressionResolveValues,
@@ -266,6 +268,19 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 		}
 
 		return await this.additionalData.listAgents(this.additionalData.userId);
+	}
+
+	async runBrowserScript(steps: BrowserScriptStep[]): Promise<BrowserScriptRunResult> {
+		const { runBrowserScript, userId } = this.additionalData;
+		if (!runBrowserScript) {
+			throw new UserError('Browser scripts are not available on this instance');
+		}
+		// The script runs in the browser the user connected, so it needs to know who runs it.
+		if (!userId) {
+			throw new UserError('Browser scripts only run in executions that a user starts');
+		}
+
+		return await runBrowserScript(userId, steps);
 	}
 
 	getInstanceId() {

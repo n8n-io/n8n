@@ -41,6 +41,7 @@ import ParameterInputFull from './ParameterInputFull.vue';
 import ResourceMapper from './ResourceMapper/ResourceMapper.vue';
 
 import { useCalloutHelpers } from '@/app/composables/useCalloutHelpers';
+import BrowserConnectionCallout from '@/features/ai/instanceAi/components/BrowserConnectionCallout.vue';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
@@ -822,6 +823,14 @@ watch(
 				:class="['parameter-item', item.parameter.typeOptions?.containerClass ?? '']"
 				:content="i18n.nodeText(activeNode?.type).inputLabelDisplayName(item.parameter, path)"
 				@action="onNoticeAction"
+			/>
+
+			<BrowserConnectionCallout
+				v-else-if="
+					item.parameter.type === 'callout' &&
+					item.parameter.typeOptions?.calloutAction?.type === 'connectBrowser'
+				"
+				class="parameter-item"
 			/>
 
 			<template v-else-if="item.parameter.type === 'callout'">
