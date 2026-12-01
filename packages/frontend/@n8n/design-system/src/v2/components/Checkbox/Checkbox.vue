@@ -101,7 +101,7 @@ function onUpdate(value: boolean | 'indeterminate') {
 		background-color: var(--color--primary);
 
 		&[data-disabled] {
-			background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+			background: var(--background--disabled);
 			color: var(--text-color--subtler);
 		}
 	}

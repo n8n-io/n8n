@@ -103,7 +103,7 @@
 		}
 
 		&.disabled {
-			color: var(--text-color--subtler);
+			color: var(--text-color--disabled);
 			cursor: not-allowed;
 		}
 	}

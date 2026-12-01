@@ -336,7 +336,7 @@ watch(
 
 .separator {
 	height: var(--border-width);
-	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+	background: var(--border-color);
 	margin-bottom: var(--spacing--lg);
 }
 

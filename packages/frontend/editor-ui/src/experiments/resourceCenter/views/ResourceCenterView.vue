@@ -303,7 +303,7 @@ onMounted(() => {
 	--resource-center--color--background--page: white;
 	--resource-center--color--text: var(--text-color);
 	--resource-center--color--text--muted: var(--text-color--subtler);
-	--resource-center--color--text--subtle: var(--text-color--subtler);
+	--resource-center--color--text--subtle: var(--text-color--disabled);
 	--resource-center--color--background--search: white;
 	--resource-center--border-color--search: color-mix(
 		in srgb,

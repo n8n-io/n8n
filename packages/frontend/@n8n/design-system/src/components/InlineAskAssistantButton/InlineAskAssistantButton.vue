@@ -114,7 +114,7 @@ const onClick = () => {
 
 .asked {
 	cursor: not-allowed;
-	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+	background: var(--background--disabled);
 	color: var(--text-color--subtler);
 }
 

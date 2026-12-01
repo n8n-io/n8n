@@ -34,11 +34,13 @@
 	--color--warning--accent--subtler: var(--color-warning-tint-2, var(--color--gold-50));
 
 	--color--danger--accent--strong: var(--color-danger-shade-1, var(--color--red-700));
-	--color--danger--accent: var(--color-danger, var(--color--red-600));
+	--color--danger--accent: var(--color-danger, var(--color-text-danger, var(--color--red-600)));
 	--color--danger--accent--subtle: var(--color-danger-light, var(--color--red-400));
 	--color--danger--accent--subtler: var(--color-danger-light-2, var(--color--red-300));
 	--color--danger--accent--subtlest: var(--color-danger-tint-1, var(--color--red-100));
 	--color--danger--accent--faint: var(--color-danger-tint-2, var(--color--red-50));
+
+	--border-color--subtle: var(--border-color-light, var(--color--black-alpha-50));
 
 	--border-width: var(--border-width-base, 1px);
 	--border-style: var(--border-style-base, solid);
@@ -67,7 +69,6 @@
 	--border-color: var(--border-color-base, var(--color--black-alpha-100));
 	/* stylelint-enable @n8n/css-var-naming */
 
-	--border-color--subtle: var(--color--black-alpha-50);
 	--border-color--strong: var(--color--black-alpha-200);
 	--border-color--stronger: var(--color--black-alpha-300);
 	--border: var(--border-width) var(--border-style) var(--border-color);

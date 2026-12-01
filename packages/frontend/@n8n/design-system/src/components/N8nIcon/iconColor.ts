@@ -7,7 +7,7 @@ const colorMap: Record<IconColor, string> = {
 	'text-dark': '--text-color',
 	'text-base': '--text-color--subtle',
 	'text-light': '--text-color--subtler',
-	'text-xlight': '--text-color--subtler',
+	'text-xlight': '--text-color--disabled',
 	danger: '--color--danger--accent',
 	success: '--color--success--accent',
 	warning: '--color--warning--accent',

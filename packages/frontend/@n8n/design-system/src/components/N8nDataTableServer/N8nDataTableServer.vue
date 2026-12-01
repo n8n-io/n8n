@@ -969,7 +969,7 @@ const table = useVueTable({
 		right: 0;
 		bottom: 0;
 		width: 1px;
-		background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+		background-color: var(--border-color);
 		pointer-events: none;
 	}
 
