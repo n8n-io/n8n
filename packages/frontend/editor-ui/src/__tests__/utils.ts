@@ -73,7 +73,18 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 		dropdownTriggerParent.getAttribute('role') === 'combobox'
 			? dropdownTriggerParent
 			: within(dropdownTriggerParent).getByRole('combobox');
-	await userEvent.click(combobox);
+
+	// Element Plus menus are portaled onto the body. A dialog sets pointer-events: none
+	// there, and user-event will not open the menu. Restore the body style after the click
+	// so the dialog keeps its modal lock. The menu keeps its own pointer-events so the
+	// returned items stay clickable.
+	const previousPointerEvents = document.body.style.pointerEvents;
+	document.body.style.pointerEvents = 'auto';
+	try {
+		await userEvent.click(combobox);
+	} finally {
+		document.body.style.pointerEvents = previousPointerEvents;
+	}
 
 	const selectContentId = combobox.getAttribute('aria-controls');
 	if (selectContentId?.includes('reka-select')) {
@@ -93,6 +104,7 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	const selectDropdownId = selectTrigger.getAttribute('aria-describedby');
 	const selectDropdown = document.getElementById(selectDropdownId as string) as HTMLElement;
 	await waitFor(() => expect(selectDropdown).toBeInTheDocument());
+	selectDropdown.style.pointerEvents = 'auto';
 
 	return selectDropdown.querySelectorAll('.el-select-dropdown__item');
 };

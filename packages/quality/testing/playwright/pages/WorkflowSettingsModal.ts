@@ -30,8 +30,9 @@ export class WorkflowSettingsModal extends BasePage {
 	}
 
 	getErrorWorkflowList(): Locator {
-		// The select teleports the list outside the modal content.
-		return this.page.getByRole('listbox').filter({ visible: true });
+		// The select teleports the list outside the dialog. The dialog marks that
+		// list hidden from assistive tech, while it stays on screen.
+		return this.page.getByRole('listbox', { includeHidden: true }).filter({ visible: true });
 	}
 
 	getErrorWorkflowWarning(workflowName: string): Locator {
@@ -178,7 +179,7 @@ export class WorkflowSettingsModal extends BasePage {
 		// modal's content slot, while the save button renders in the modal's
 		// footer slot — a sibling of the content, so a container-scoped lookup
 		// never matches.
-		return this.page.getByTestId('workflow-settings-save-button').getByRole('button');
+		return this.page.getByTestId('workflow-settings-save-button');
 	}
 
 	async open(): Promise<void> {

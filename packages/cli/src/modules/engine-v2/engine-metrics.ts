@@ -1,10 +1,10 @@
 import type { DbPoolStats } from '@n8n/db';
 import type {
 	EngineStores,
-	EngineWorkQueues,
 	ExecutionStore,
 	IStepExecutor,
-	WorkQueue,
+	WorkQueueFactory,
+	WorkQueuePublisher,
 } from '@n8n/engine';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Counter, Gauge, Histogram, type CollectFunction, type Registry } from 'prom-client';
@@ -32,7 +32,7 @@ const FINISHED_STATUSES = ['completed', 'failed', 'cancelled'] as const;
  */
 const QUEUE_SIZE_TIMEOUT_MS = 1000;
 
-async function readQueueSize(queue: WorkQueue<unknown>): Promise<number | undefined> {
+async function readQueueSize(queue: WorkQueuePublisher<unknown>): Promise<number | undefined> {
 	let timer: NodeJS.Timeout | undefined;
 	const timeout = new Promise<undefined>((resolve) => {
 		timer = setTimeout(() => resolve(undefined), QUEUE_SIZE_TIMEOUT_MS);
@@ -48,8 +48,15 @@ async function readQueueSize(queue: WorkQueue<unknown>): Promise<number | undefi
 
 const engineSeconds = (handlerMs: number, shimMs: number) => Math.max(0, handlerMs - shimMs) / 1000;
 
+function messageType(message: unknown): string {
+	if (typeof message === 'object' && message !== null && 'type' in message) {
+		if (typeof message.type === 'string') return message.type;
+	}
+	return 'unknown';
+}
+
 /**
- * The data plane series of one runtime. `registerPool`, `wrapQueues` and
+ * The data plane series of one runtime. `registerPool`, `wrapWorkQueueFactory` and
  * `wrapStores` register series, so call each one time only.
  */
 export type EngineMetrics = ReturnType<typeof createEngineMetrics>;
@@ -103,10 +110,11 @@ export function createEngineMetrics({
 		},
 
 		/**
-		 * Returns queues that behave the same and report the queue depth, the
-		 * messages in flight and the engine time of each message.
+		 * Returns a factory whose queues behave the same and report the queue
+		 * depth, the messages in flight and the engine time of each message.
 		 */
-		wrapQueues(queues: EngineWorkQueues): EngineWorkQueues {
+		wrapWorkQueueFactory(factory: WorkQueueFactory): WorkQueueFactory {
+			const publishers = new Map<string, WorkQueuePublisher<unknown>>();
 			new Gauge({
 				name: name('queue_depth'),
 				help: 'Messages on an engine work queue that no data plane has taken yet. Every data plane reads the same queue, so aggregate with max.',
@@ -114,8 +122,8 @@ export function createEngineMetrics({
 				registers: [registry],
 				async collect() {
 					await Promise.all(
-						(['orchestration', 'step'] as const).map(async (queue) => {
-							const depth = await readQueueSize(queues[queue]);
+						[...publishers].map(async ([queue, publisher]) => {
+							const depth = await readQueueSize(publisher);
 							// No value rather than a stale one.
 							if (depth === undefined) this.remove({ queue });
 							else this.set({ queue }, depth);
@@ -137,36 +145,35 @@ export function createEngineMetrics({
 				registers: [registry],
 			});
 
-			const wrap = <TMessage extends { type: string }>(
-				queue: keyof EngineWorkQueues,
-				inner: WorkQueue<TMessage>,
-			): WorkQueue<TMessage> => {
-				inFlight.set({ queue }, 0);
-				return {
-					publish: async (message) => await inner.publish(message),
-					stop: async () => await inner.stop(),
-					size: async () => await inner.size(),
-					start: (handler) =>
-						inner.start(async (message) => {
-							const shim = { ms: 0 };
-							const started = now();
-							inFlight.inc({ queue });
-							try {
-								await shimTime.run(shim, async () => await handler(message));
-							} finally {
-								inFlight.dec({ queue });
-								engineTime.observe(
-									{ queue, type: message.type },
-									engineSeconds(now() - started, shim.ms),
-								);
-							}
-						}),
-				};
-			};
-
 			return {
-				orchestration: wrap('orchestration', queues.orchestration),
-				step: wrap('step', queues.step),
+				createPublisher: (queue) => {
+					const publisher = factory.createPublisher(queue);
+					publishers.set(queue, publisher);
+					inFlight.set({ queue }, 0);
+					return publisher;
+				},
+				createConsumer: (queue, options) => {
+					const consumer = factory.createConsumer(queue, options);
+					inFlight.set({ queue }, 0);
+					return {
+						stop: async () => await consumer.stop(),
+						start: (handler) =>
+							consumer.start(async (message) => {
+								const shim = { ms: 0 };
+								const started = now();
+								inFlight.inc({ queue });
+								try {
+									await shimTime.run(shim, async () => await handler(message));
+								} finally {
+									inFlight.dec({ queue });
+									engineTime.observe(
+										{ queue, type: messageType(message) },
+										engineSeconds(now() - started, shim.ms),
+									);
+								}
+							}),
+					};
+				},
 			};
 		},
 
