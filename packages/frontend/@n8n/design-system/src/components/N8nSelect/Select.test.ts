@@ -1,11 +1,12 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, render, waitFor, within } from '@testing-library/vue';
-import { preprocessCSS, resolveConfig } from 'vite';
 import { defineComponent, nextTick, ref } from 'vue';
 
 import N8nSelect from './Select.vue';
+import {
+	getWebkitScrollbarDisplay,
+	mountDesignSystemThemeStyle,
+} from '../../__tests__/themeStyles';
 import { removeDynamicAttributes } from '../../utils';
 import { insideDialogBodyKey } from '../N8nDialog/dialogContext';
 import N8nOption from '../N8nOption/Option.vue';
@@ -339,23 +340,10 @@ describe('components', () => {
 			// Regression tests for DS-745: N8nSelect renders its option list in ElScrollbar.
 			// ElScrollbar draws a custom overlay scrollbar and adds `el-scrollbar__wrap--hidden-default`.
 			// The theme stylesheet must hide the native scrollbar on that wrapper.
-			const packageRoot = process.cwd();
-			const themeFile = resolve(packageRoot, 'src/css/index.scss');
 			let themeStyle: HTMLStyleElement | null = null;
 
 			beforeAll(async () => {
-				const config = await resolveConfig(
-					{
-						configFile: false,
-						root: packageRoot,
-						logLevel: 'silent',
-					},
-					'serve',
-				);
-				const { code } = await preprocessCSS(readFileSync(themeFile, 'utf8'), themeFile, config);
-				themeStyle = document.createElement('style');
-				themeStyle.textContent = code;
-				document.head.append(themeStyle);
+				themeStyle = await mountDesignSystemThemeStyle();
 			}, 60_000);
 
 			afterAll(() => {
@@ -402,43 +390,6 @@ describe('components', () => {
 				expect(verticalBar).not.toBeNull();
 
 				return { wrap: wrap!, verticalBar: verticalBar! };
-			}
-
-			/**
-			 * Read the last `display` declaration for `element::-webkit-scrollbar`.
-			 * jsdom does not implement `getComputedStyle(element, pseudoElement)`.
-			 */
-			function getWebkitScrollbarDisplay(element: HTMLElement, sheet: CSSStyleSheet): string {
-				let display = '';
-
-				const visitRules = (rules: CSSRuleList) => {
-					for (const rule of rules) {
-						if (rule instanceof CSSStyleRule) {
-							const ruleDisplay = rule.style.getPropertyValue('display').trim();
-							if (!ruleDisplay) continue;
-
-							for (const rawSelector of rule.selectorText.split(',')) {
-								const selector = rawSelector.trim();
-								if (!selector.endsWith('::-webkit-scrollbar')) continue;
-								const baseSelector = selector.slice(0, -'::-webkit-scrollbar'.length).trim();
-								if (!baseSelector) continue;
-
-								try {
-									if (element.matches(baseSelector)) {
-										display = ruleDisplay;
-									}
-								} catch {
-									// Ignore selectors unsupported by jsdom's selector engine.
-								}
-							}
-						} else if ('cssRules' in rule) {
-							visitRules((rule as CSSGroupingRule).cssRules);
-						}
-					}
-				};
-
-				visitRules(sheet.cssRules);
-				return display;
 			}
 
 			it('styles the dropdown scroll area with the Element Plus custom scrollbar', async () => {
