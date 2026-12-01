@@ -16,9 +16,20 @@ export class PolicyCheckFailedError extends OperationalError {
 
 	readonly meta: { correlationIds: string[] };
 
+	readonly isPolicyCheckFailure = true;
+
 	constructor(point: EnforcementPoint, correlationIds: string[]) {
 		super(`Could not verify policy for ${point}, so the action was blocked`);
 
 		this.meta = { correlationIds };
 	}
+}
+
+export function isPolicyCheckFailure(error: unknown): boolean {
+	return (
+		typeof error === 'object' &&
+		error !== null &&
+		'isPolicyCheckFailure' in error &&
+		error.isPolicyCheckFailure === true
+	);
 }

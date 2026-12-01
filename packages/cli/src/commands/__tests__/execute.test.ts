@@ -29,6 +29,8 @@ import { ExternalHooks } from '@/external-hooks';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { CommunityPackagesService } from '@/modules/community-packages/community-packages.service';
+import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import { ShutdownService } from '@/shutdown/shutdown.service';
 import { TaskRunnerModule } from '@/task-runners/task-runner-module';
@@ -137,7 +139,35 @@ test('should start a task runner and the policy modules', async () => {
 		'policy-infrastructure',
 		'type-availability-policies',
 	]);
+	expect(initModules).toHaveBeenCalledWith(expect.anything(), ['execution-limits']);
 	expect(initModules).toHaveBeenCalledWith(expect.anything(), ['execution-ledger']);
+});
+
+const violation = new PolicyViolationError([
+	{ kind: 'execution-limit', checkId: 'execution-limit', message: 'The limit is reached' },
+]);
+const checkFailure = new PolicyCheckFailedError('executionAdmission', ['correlation-1']);
+
+test.each([
+	['a policy violation', violation],
+	[
+		'a policy violation rethrown by the run',
+		{ ...violation, message: violation.message, stack: violation.stack } as Error,
+	],
+	['a failed policy check', checkFailure],
+	[
+		'a failed policy check rethrown by the run',
+		{ ...checkFailure, message: checkFailure.message, stack: checkFailure.stack } as Error,
+	],
+])('logs only the message of %s once, without the stack', async (_label, error) => {
+	logger.error.mockClear();
+	const command = new Execute();
+
+	await command.catch(error);
+	await command.finally(error);
+
+	expect(logger.error).toHaveBeenCalledExactlyOnceWith(error.message);
+	expect(logger.error).not.toHaveBeenCalledWith(error.stack);
 });
 
 describe('code execution backend', () => {
