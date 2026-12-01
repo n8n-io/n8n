@@ -496,7 +496,7 @@ export class OAuthServerService implements OAuthServerProvider {
 					OAuthHelpers.buildErrorRedirectUrl(
 						params.redirectUri,
 						'invalid_scope',
-						'The requested scopes are not available on this instance',
+						'The requested scopes cannot be granted for this authorization request',
 						params.state ?? null,
 						this.urlService.getInstanceBaseUrl(),
 					),
