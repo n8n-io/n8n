@@ -18,7 +18,7 @@ import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/kno
 import type { KnowledgeCollection } from '../../entities';
 import type { KnowledgeFileCleanupService } from '../../files/knowledge-file-cleanup.service';
 import type { KnowledgeWriteRunner } from '../../files/knowledge-file.service';
-import type { KnowledgeSandboxProviderProxy } from '../../knowledge-sandbox-provider-proxy';
+import type { KnowledgeChangeListenerProxy } from '../../knowledge-change-listener-proxy';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
 import type {
 	KnowledgeCollectionRepository,
@@ -78,7 +78,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	projectScopeService.getProjectIds.mockResolvedValue(['project-1', 'personal-1']);
 
 	const fileCleanupService = mock<KnowledgeFileCleanupService>();
-	const sandboxProviderProxy = mock<KnowledgeSandboxProviderProxy>();
+	const changeListenerProxy = mock<KnowledgeChangeListenerProxy>();
 
 	const fileRepository = mock<KnowledgeCollectionFileRepository>();
 	fileRepository.findStorageReferencesByCollectionId.mockResolvedValue([]);
@@ -93,7 +93,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 			projectRepository,
 			projectScopeService,
 			fileCleanupService,
-			sandboxProviderProxy,
+			changeListenerProxy,
 			fileRepository,
 			transactions,
 		),
@@ -101,7 +101,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 		projectRepository,
 		projectScopeService,
 		fileCleanupService,
-		sandboxProviderProxy,
+		changeListenerProxy,
 		fileRepository,
 	};
 }
@@ -618,18 +618,18 @@ describe('KnowledgeCollectionCatalogService', () => {
 			);
 		});
 
-		it('refreshes the agents that used the collection, after the delete', async () => {
-			const { service, collectionRepository, sandboxProviderProxy } = makeService();
+		it('tells the listener which agents used the collection, after the delete', async () => {
+			const { service, collectionRepository, changeListenerProxy } = makeService();
 			collectionRepository.findAgentIds.mockResolvedValue(['agent-1', 'agent-2']);
 
 			await service.delete(user, projectId, 'collection-1');
 
-			expect(sandboxProviderProxy.refreshAgents).toHaveBeenCalledExactlyOnceWith([
+			expect(changeListenerProxy.onCollectionDeleted).toHaveBeenCalledExactlyOnceWith([
 				'agent-1',
 				'agent-2',
 			]);
 			expect(collectionRepository.deleteSharedInProject.mock.invocationCallOrder[0]).toBeLessThan(
-				sandboxProviderProxy.refreshAgents.mock.invocationCallOrder[0],
+				changeListenerProxy.onCollectionDeleted.mock.invocationCallOrder[0],
 			);
 		});
 
@@ -646,23 +646,23 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 		it('returns forbidden for a user who cannot update agents in the project', async () => {
 			grantScopes('agent:read');
-			const { service, collectionRepository, fileCleanupService, sandboxProviderProxy } =
+			const { service, collectionRepository, fileCleanupService, changeListenerProxy } =
 				makeService();
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(ForbiddenError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
-			expect(sandboxProviderProxy.refreshAgents).not.toHaveBeenCalled();
+			expect(changeListenerProxy.onCollectionDeleted).not.toHaveBeenCalled();
 			expect(fileCleanupService.deleteStoredFiles).not.toHaveBeenCalled();
 		});
 
 		it('returns not found when collections are off', async () => {
-			const { service, collectionRepository, sandboxProviderProxy } = makeService({
+			const { service, collectionRepository, changeListenerProxy } = makeService({
 				collectionsFlag: false,
 			});
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(NotFoundError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
-			expect(sandboxProviderProxy.refreshAgents).not.toHaveBeenCalled();
+			expect(changeListenerProxy.onCollectionDeleted).not.toHaveBeenCalled();
 		});
 	});
 

@@ -19,7 +19,7 @@ import { KnowledgeFileCleanupService } from '../files/knowledge-file-cleanup.ser
 import type { KnowledgeWriteRunner } from '../files/knowledge-file.service';
 import { separateDatabaseContent } from '../files/knowledge-file-store';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
-import { KnowledgeSandboxProviderProxy } from '../knowledge-sandbox-provider-proxy';
+import { KnowledgeChangeListenerProxy } from '../knowledge-change-listener-proxy';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
 import {
 	KnowledgeCollectionRepository,
@@ -53,7 +53,7 @@ export class KnowledgeCollectionCatalogService {
 		private readonly projectRepository: ProjectRepository,
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly fileCleanupService: KnowledgeFileCleanupService,
-		private readonly sandboxProviderProxy: KnowledgeSandboxProviderProxy,
+		private readonly changeListenerProxy: KnowledgeChangeListenerProxy,
 		private readonly fileRepository: KnowledgeCollectionFileRepository,
 		private readonly transactions: TransactionRunner,
 	) {}
@@ -210,7 +210,7 @@ export class KnowledgeCollectionCatalogService {
 		);
 
 		// After the delete, so a runtime rebuilt in between does not keep the collection.
-		await this.sandboxProviderProxy.refreshAgents(agentIds);
+		await this.changeListenerProxy.onCollectionDeleted(agentIds);
 		await this.fileCleanupService.deleteStoredFiles(filesStoredOutsideDatabase, { collectionId });
 
 		return { success: true };
