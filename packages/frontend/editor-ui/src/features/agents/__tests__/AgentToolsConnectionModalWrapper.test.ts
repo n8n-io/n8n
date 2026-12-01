@@ -10,7 +10,7 @@ import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-avai
 import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
-import { getWorkflow } from '@/app/api/workflows';
+import { getNewWorkflowData, getWorkflow } from '@/app/api/workflows';
 import { VIEWS } from '@/app/constants';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
@@ -54,6 +54,7 @@ vi.mock('vue-router', async (importOriginal) => ({
 
 vi.mock('@/app/api/workflows', () => ({
 	getWorkflow: vi.fn(),
+	getNewWorkflowData: vi.fn(),
 }));
 
 const { discoverMcpConnectionMock, fetchMcpRegistryCatalogMock } = vi.hoisted(() => ({
@@ -338,6 +339,9 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		aiGatewayStore.isNodeTypeVersionSupported = vi.fn().mockReturnValue(true);
 		aiGatewayStore.isCredentialTypeSupported = vi.fn().mockReturnValue(false);
 		nodeTypesStore.getNodeVersions = vi.fn().mockReturnValue([1]);
+		// The node types are in the store by default. The node types tests below empty it.
+		nodeTypesStore.hasNodeTypes = true;
+		nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockResolvedValue(undefined);
 		const credentialsStore = mockedStore(useCredentialsStore);
 		credentialsStore.fetchCredentialTypes = vi.fn().mockResolvedValue(undefined);
 		credentialsStore.fetchAllCredentials = vi.fn().mockResolvedValue([]);
@@ -362,6 +366,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		};
 		workflowsListStore.searchWorkflows = vi.fn().mockResolvedValue([]);
 		workflowsStore.createNewWorkflow.mockReset();
+		vi.mocked(getNewWorkflowData).mockResolvedValue({ name: 'My workflow' });
 		mockedStore(useUsersStore).isAdminOrOwner = true;
 
 		uiStore.modalStateById = {
@@ -496,6 +501,33 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			projectId: PROJECT_ID,
 		});
 		expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalledTimes(1);
+		expect(modalAttrs.loading).toBe(false);
+	});
+
+	it('shows the loading screen until the node types are loaded', async () => {
+		nodeTypesStore.hasNodeTypes = false;
+		const { promise, resolve } = Promise.withResolvers<void>();
+		nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockReturnValue(promise);
+		render();
+		await flushPromises();
+
+		expect(nodeTypesStore.loadNodeTypesIfNotLoaded).toHaveBeenCalled();
+		expect(modalAttrs.loading).toBe(true);
+
+		resolve();
+		await flushPromises();
+
+		expect(modalAttrs.loading).toBe(false);
+	});
+
+	it('stops loading when the node types fail to load', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		nodeTypesStore.hasNodeTypes = false;
+		nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockRejectedValue(new Error('node types'));
+		render();
+
+		await flushPromises();
+
 		expect(modalAttrs.loading).toBe(false);
 	});
 
@@ -954,6 +986,8 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		it('creates a compatible workflow and attaches it after configuration is saved', async () => {
 			const existingTool = toolRef(WIKIPEDIA.name);
 			const onConfirm = vi.fn();
+			// The server picks the next free default name.
+			vi.mocked(getNewWorkflowData).mockResolvedValueOnce({ name: 'My workflow 1' });
 			workflowsStore.createNewWorkflow.mockResolvedValueOnce({
 				...WORKFLOW,
 				id: 'new-workflow-id',
