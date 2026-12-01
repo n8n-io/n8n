@@ -600,6 +600,7 @@ export async function pollHealthEndpoint(
 	baseUrl: string,
 	timeoutMs: number,
 	signal?: AbortSignal,
+	pollIntervalMs = HEALTH_POLL_INTERVAL_MS,
 ): Promise<void> {
 	const url = `${baseUrl}/healthz/readiness`;
 	const deadline = Date.now() + timeoutMs;
@@ -617,7 +618,7 @@ export async function pollHealthEndpoint(
 		} catch {
 			if (signal?.aborted) signal.throwIfAborted();
 		}
-		const waitMs = Math.min(HEALTH_POLL_INTERVAL_MS, Math.max(0, deadline - Date.now()));
+		const waitMs = Math.min(pollIntervalMs, Math.max(0, deadline - Date.now()));
 		if (waitMs > 0) {
 			await wait(waitMs, { signal });
 		}

@@ -139,6 +139,22 @@ export interface HelmMainPodEndpoint {
 	url: string;
 }
 
+export interface HelmPodStatus {
+	name: string;
+	uid: string;
+	phase: string;
+	ready: boolean;
+	terminating: boolean;
+	containers: Record<string, string>;
+}
+
+export interface HelmPodReplacementState {
+	oldPodPresent: boolean;
+	oldPodTerminating: boolean;
+	replacementPod?: HelmPodStatus;
+	readyReplacementPod?: HelmPodStatus;
+}
+
 export interface HelmS3Config {
 	endpoint: string;
 	bucket: string;
@@ -551,6 +567,69 @@ export function resolveChartFiles(
 	return {
 		valuesFiles: [...exampleFiles, ...extraValuesFiles],
 		preHookPath: existsSync(preHookCandidate) ? preHookCandidate : undefined,
+	};
+}
+
+/** Parse pods from `kubectl get pods -o json` with readiness, termination state, and container images. */
+export function parsePodStatuses(podsJson: string): HelmPodStatus[] {
+	const parsed: unknown = JSON.parse(podsJson);
+	if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
+		return [];
+	}
+
+	const pods: HelmPodStatus[] = [];
+	for (const item of parsed.items) {
+		if (!isRecord(item) || !isRecord(item.metadata) || !isRecord(item.status)) continue;
+		const name = typeof item.metadata.name === 'string' ? item.metadata.name : '';
+		const uid = typeof item.metadata.uid === 'string' ? item.metadata.uid : '';
+		if (!name || !uid) continue;
+
+		const terminating = Boolean(item.metadata.deletionTimestamp);
+		const phase = typeof item.status.phase === 'string' ? item.status.phase : '';
+		const conditions = Array.isArray(item.status.conditions) ? item.status.conditions : [];
+		const hasReadyCondition = conditions.some(
+			(condition) =>
+				isRecord(condition) && condition.type === 'Ready' && condition.status === 'True',
+		);
+		const ready = !terminating && phase === 'Running' && hasReadyCondition;
+
+		const containers: Record<string, string> = {};
+		const specContainers =
+			isRecord(item.spec) && Array.isArray(item.spec.containers) ? item.spec.containers : [];
+		for (const container of specContainers) {
+			if (
+				isRecord(container) &&
+				typeof container.name === 'string' &&
+				typeof container.image === 'string'
+			) {
+				containers[container.name] = container.image;
+			}
+		}
+
+		pods.push({ name, uid, phase, ready, terminating, containers });
+	}
+
+	return pods.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Evaluate pod replacement progress against the deleted pod UID and all pre-delete pod UIDs. */
+export function evaluatePodReplacement(
+	pods: readonly HelmPodStatus[],
+	deletedPodUid: string,
+	initialPodUids: ReadonlySet<string>,
+): HelmPodReplacementState {
+	const oldPod = pods.find((pod) => pod.uid === deletedPodUid);
+	const replacementPods = pods.filter(
+		(pod) => !pod.terminating && pod.uid !== deletedPodUid && !initialPodUids.has(pod.uid),
+	);
+	const readyReplacementPod = replacementPods.find((pod) => pod.ready);
+	const replacementPod = readyReplacementPod ?? replacementPods[0];
+
+	return {
+		oldPodPresent: oldPod !== undefined,
+		oldPodTerminating: oldPod?.terminating ?? false,
+		replacementPod,
+		readyReplacementPod,
 	};
 }
 

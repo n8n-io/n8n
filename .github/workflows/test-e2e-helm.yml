@@ -94,7 +94,7 @@ jobs:
             example: ''
             test_project: e2e
             test_spec: tests/e2e/nodes/code-node-api.spec.ts
-            helm_spec: tests/helm/queue.spec.ts
+            helm_spec: 'tests/helm/queue.spec.ts tests/helm/worker-replacement.spec.ts'
             reset_e2e_db: 'true'
             retries: '2'
             requires_license: false
@@ -110,7 +110,7 @@ jobs:
             example: ''
             test_project: helm
             test_spec: tests/helm/webhook-processor.spec.ts
-            helm_spec: ''
+            helm_spec: tests/helm/webhook-processor-replacement.spec.ts
             reset_e2e_db: 'false'
             retries: '0'
             requires_license: false
@@ -220,7 +220,7 @@ jobs:
             --retries="${TEST_RETRIES}" \
             --reporter=list,html
 
-      - name: Run Helm queue worker test
+      - name: Run additional Helm profile tests
         if: matrix.helm_spec != ''
         working-directory: packages/quality/testing/playwright
         env:
@@ -230,9 +230,10 @@ jobs:
           PLAYWRIGHT_HTML_OPEN: 'never'
         run: |
           set -euo pipefail
+          read -r -a HELM_SPECS <<< "${HELM_SPEC}"
           pnpm exec playwright test \
             --project=helm \
-            "${HELM_SPEC}" \
+            "${HELM_SPECS[@]}" \
             --workers=1 \
             --retries=0 \
             --reporter=list,html
