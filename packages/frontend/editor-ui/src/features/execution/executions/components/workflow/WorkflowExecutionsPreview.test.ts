@@ -11,6 +11,7 @@ import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useWorkflowHistoryStore } from '@/features/workflows/workflowHistory/workflowHistory.store';
 import type { IWorkflowDb } from '@/Interface';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
@@ -209,17 +210,26 @@ describe('WorkflowExecutionsPreview.vue', () => {
 			state: 'archived',
 			isArchived: true,
 			branchReadOnly: false,
+			collaborationReadOnly: false,
 			reason: 'This workflow is archived. Unarchive it to make changes.',
 		},
 		{
 			state: 'on a protected instance',
 			isArchived: false,
 			branchReadOnly: true,
+			collaborationReadOnly: false,
 			reason: 'Workflows are read-only in protected instances.',
+		},
+		{
+			state: 'open for editing elsewhere',
+			isArchived: false,
+			branchReadOnly: false,
+			collaborationReadOnly: true,
+			reason: 'Someone is editing this workflow. Try again when they finish.',
 		},
 	])(
 		'disables the debug button when the workflow is $state',
-		async ({ isArchived, branchReadOnly, reason }) => {
+		async ({ isArchived, branchReadOnly, collaborationReadOnly, reason }) => {
 			const settingsStore = mockedStore(useSettingsStore);
 			settingsStore.settings.enterprise = {
 				...settingsStore.settings.enterprise,
@@ -230,12 +240,14 @@ describe('WorkflowExecutionsPreview.vue', () => {
 				isArchived,
 			} as IWorkflowDb);
 			mockedStore(useSourceControlStore).preferences.branchReadOnly = branchReadOnly;
+			mockedStore(useCollaborationStore).shouldBeReadOnly = collaborationReadOnly;
 			await router.push('/');
 
 			const { getByTestId } = renderComponent({ props: { execution: executionData } });
 			await userEvent.click(getByTestId('execution-debug-button'));
 
 			expect(router.currentRoute.value.path).toBe('/');
+			expect(getByTestId('execution-debug-button')).toHaveAttribute('aria-disabled', 'true');
 			expect(getByTestId('execution-debug-button').closest('a')).toBeNull();
 			const tooltip = getByTestId('execution-debug-button').closest('[data-tooltip-content]');
 			expect(tooltip).toHaveAttribute('data-tooltip-content', reason);

@@ -17,6 +17,7 @@ import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import type { AnnotationVote, ExecutionSummary } from 'n8n-workflow';
 import { computed, ref, watch } from 'vue';
@@ -56,6 +57,7 @@ const message = useMessage();
 const executionDebugging = useExecutionDebugging();
 const workflowsListStore = useWorkflowsListStore();
 const sourceControlStore = useSourceControlStore();
+const collaborationStore = useCollaborationStore();
 const settingsStore = useSettingsStore();
 const retryDropdownRef = ref<DropdownMenuExposed | null>(null);
 const workflowId = useInjectWorkflowId();
@@ -117,6 +119,9 @@ const debugDisabledReason = computed(() => {
 		}
 		if (sourceControlStore.preferences.branchReadOnly) {
 			return locale.baseText('readOnlyEnv.showMessage.workflows.message');
+		}
+		if (collaborationStore.shouldBeReadOnly) {
+			return locale.baseText('executionsList.debug.button.collaborationReadOnly.tooltip');
 		}
 	}
 	if (pinBlockedByRedaction.value) {

@@ -2290,6 +2290,7 @@
 	"executionsList.debug.button.copyToEditor": "Copy to editor",
 	"executionsList.debug.button.debugInEditor": "Debug in editor",
 	"executionsList.debug.button.archived.tooltip": "This workflow is archived. Unarchive it to make changes.",
+	"executionsList.debug.button.collaborationReadOnly.tooltip": "Someone is editing this workflow. Try again when they finish.",
 	"executionsList.debug.button.redacted.tooltip": "This execution data is redacted and cannot be revealed, so it cannot be pinned in the editor.",
 	"executionsList.debug.paywall.title": "Upgrade to access Debug In Editor",
 	"executionsList.debug.paywall.content": "Debug in Editor allows you to debug a previous execution with the actual data pinned, right in your editor.",

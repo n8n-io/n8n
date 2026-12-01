@@ -4,9 +4,11 @@ import { useExecutionsStore } from '@/features/execution/executions/executions.s
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import type { IWorkflowDb } from '@/Interface';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
+import { mockedStore } from '@/__tests__/utils';
 import { getResourcePermissions } from '@n8n/permissions';
 import { setActivePinia } from 'pinia';
 import type { ExecutionSummary } from 'n8n-workflow';
@@ -251,6 +253,15 @@ describe('useExecutionCommands', () => {
 
 		it('should not include debug command when the execution belongs to another workflow', () => {
 			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'success', 'workflow-2');
+
+			const { commands } = useExecutionCommands();
+
+			expect(commands.value.find((cmd) => cmd.id === 'debug-execution')).toBeUndefined();
+		});
+
+		it('should not include debug command when the workflow is open for editing elsewhere', () => {
+			mockedStore(useCollaborationStore).shouldBeReadOnly = true;
+			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'success');
 
 			const { commands } = useExecutionCommands();
 

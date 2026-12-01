@@ -5,6 +5,7 @@ import { N8nIcon } from '@n8n/design-system';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
@@ -32,6 +33,7 @@ export function useExecutionCommands(): CommandGroup {
 	const executionsStore = useExecutionsStore();
 	const workflowsListStore = useWorkflowsListStore();
 	const sourceControlStore = useSourceControlStore();
+	const collaborationStore = useCollaborationStore();
 	const settingsStore = useSettingsStore();
 	const toast = useToast();
 	const message = useMessage();
@@ -60,7 +62,8 @@ export function useExecutionCommands(): CommandGroup {
 			activeExecution.value?.workflowId === workflowId.value &&
 			workflowPermissions.value.update &&
 			!workflowsListStore.getWorkflowById(workflowId.value)?.isArchived &&
-			!sourceControlStore.preferences.branchReadOnly,
+			!sourceControlStore.preferences.branchReadOnly &&
+			!collaborationStore.shouldBeReadOnly,
 	);
 
 	const isAnnotationEnabled = computed(
