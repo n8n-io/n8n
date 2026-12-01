@@ -102,6 +102,8 @@ const props = defineProps<{
 	stoppedLabel?: string;
 	/** The chat runs in test mode. */
 	testRun?: boolean;
+	/** The open card that the panel shows in place of the composer. */
+	dockedToolCallId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -185,11 +187,13 @@ function externalWaitPlatform(tc: ToolCall): string | undefined {
 }
 
 /**
- * Tool approvals replace the composer. Answered chat cards collapse into
- * their tool-step summary. Display-only cards remain in the conversation.
+ * Tool approvals and docked cards replace the composer. Answered chat cards
+ * collapse into their tool-step summary. Display-only cards remain in the
+ * conversation.
  */
 function shouldRenderInteractive(payload: InteractivePayload): boolean {
 	if (payload.toolName === APPROVAL_TOOL_NAME) return false;
+	if (payload.toolCallId === props.dockedToolCallId) return false;
 	if (!payload.resolvedAt) return !!payload.runId;
 	return payload.toolName === N8N_CHAT_ACTION_TOOL_NAME && !isAwaitingCard(payload.input.card);
 }

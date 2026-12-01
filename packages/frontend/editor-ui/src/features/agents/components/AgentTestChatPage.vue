@@ -87,7 +87,8 @@ function onFirstUserMessage(text: string | undefined) {
 	if (text !== undefined) emit('message-sent');
 }
 
-function onSelectTestScenario(prompt: string) {
+/** Sends an empty state's prompt without touching the user's composer draft. */
+function sendHostPrompt(prompt: string) {
 	void chatPanel.value?.sendHostMessage(prompt);
 }
 
@@ -156,13 +157,13 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				@new-test-run="emit('new-session')"
 			>
 				<template v-if="$slots['empty-state'] || canShowTestScenarios" #empty-state>
-					<slot v-if="$slots['empty-state']" name="empty-state" />
+					<slot v-if="$slots['empty-state']" name="empty-state" :send-prompt="sendHostPrompt" />
 					<AgentTestScenariosEmptyState
 						v-else
 						:project-id="projectId"
 						:agent-id="agentId"
 						:before-generate="beforeGenerate"
-						@select="onSelectTestScenario"
+						@select="sendHostPrompt"
 					/>
 				</template>
 				<template v-if="$slots['after-reply']" #after-reply="replyProps">

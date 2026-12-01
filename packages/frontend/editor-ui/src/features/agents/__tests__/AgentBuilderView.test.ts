@@ -3604,6 +3604,36 @@ describe('AgentBuilderView — preview routing', () => {
 		expect(preview.props('effectiveSessionId')).toBe(newSessionId);
 	});
 
+	it('removes a new session from the URL when its empty history loads before the URL update', async () => {
+		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		const wrapper = await renderView();
+		const preview = wrapper.findComponent({ name: 'AgentTestDock' });
+		routerReplace.mockClear();
+		const routeUpdate = Promise.withResolvers<void>();
+		routerReplace.mockImplementationOnce(async ({ query }: { query: Record<string, string> }) => {
+			await routeUpdate.promise;
+			Object.assign(routeQuery, query);
+		});
+
+		preview.vm.$emit('new-session');
+		await nextTick();
+		const newSessionId = preview.props('effectiveSessionId') as string;
+		(
+			wrapper.vm as unknown as {
+				onContinueLoaded: (event: { sessionId: string; count: number }) => void;
+			}
+		).onContinueLoaded({ sessionId: newSessionId, count: 0 });
+		await flushPromises();
+		expect(routerReplace).toHaveBeenCalledTimes(1);
+
+		routeUpdate.resolve();
+		await flushPromises();
+
+		expect(routerReplace).toHaveBeenCalledTimes(2);
+		expect(routerReplace.mock.lastCall?.[0]?.query).not.toHaveProperty('continueSessionId');
+		expect(preview.props('effectiveSessionId')).toBe(newSessionId);
+	});
+
 	it('ignores session validation after Preview closes', async () => {
 		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
 		routeQuery.continueSessionId = 'stale-route-thread';
@@ -8244,9 +8274,18 @@ describe('AgentBuilderView — safe testing', () => {
 	});
 
 	it('runs in test mode with the safe testing empty state and starter chips when the flag is on', async () => {
+		const sendPrompt = vi.fn();
 		const wrapper = await renderView({
 			seedStores: () => {
 				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: true } };
+			},
+			stubs: {
+				AgentTestDock: {
+					...commonStubs.AgentTestDock,
+					template:
+						'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" :send-prompt="sendPrompt" /></aside>',
+					setup: () => ({ sendPrompt }),
+				},
 			},
 		});
 
@@ -8266,12 +8305,15 @@ describe('AgentBuilderView — safe testing', () => {
 		expect(firstChip).toBeDefined();
 		await firstChip.trigger('click');
 		await nextTick();
-		expect(dock.props('initialPrompt')).toBe(firstChip.text());
+		// Starters go through the host send, so the composer draft stays as it is.
+		expect(sendPrompt).toHaveBeenCalledExactlyOnceWith(firstChip.text());
+		expect(dock.props('initialPrompt')).toBeUndefined();
 		wrapper.unmount();
 	});
 
-	it('sends a starter prompt from the standalone preview page', async () => {
+	it('sends a starter prompt from the standalone preview page without the composer', async () => {
 		routeState.name = AGENT_PREVIEW_VIEW;
+		const sendHostMessage = vi.fn().mockResolvedValue('accepted');
 		const sendMessageFromOutside = vi.fn();
 		const wrapper = await renderView({
 			seedStores: () => {
@@ -8281,8 +8323,7 @@ describe('AgentBuilderView — safe testing', () => {
 				AgentChatPanel: {
 					name: 'AgentChatPanel',
 					template: '<div><slot name="empty-state" /></div>',
-					emits: ['initial-consumed'],
-					methods: { sendMessageFromOutside },
+					methods: { sendHostMessage, sendMessageFromOutside },
 				},
 			},
 		});
@@ -8293,14 +8334,14 @@ describe('AgentBuilderView — safe testing', () => {
 		await firstChip.trigger('click');
 		await flushPromises();
 
-		expect(page.props('initialPrompt')).toBe(firstChip.text());
-		expect(sendMessageFromOutside).toHaveBeenCalledExactlyOnceWith(firstChip.text());
-
-		// The panel accepts the message, so the same starter can be sent again.
-		wrapper.findComponent({ name: 'AgentChatPanel' }).vm.$emit('initial-consumed');
-		await nextTick();
-
+		// A host send leaves the user's composer draft alone.
+		expect(sendHostMessage).toHaveBeenCalledExactlyOnceWith(firstChip.text());
+		expect(sendMessageFromOutside).not.toHaveBeenCalled();
 		expect(page.props('initialPrompt')).toBeUndefined();
+
+		await firstChip.trigger('click');
+		await flushPromises();
+		expect(sendHostMessage).toHaveBeenCalledTimes(2);
 		wrapper.unmount();
 	});
 });

@@ -28,17 +28,17 @@ requestBody:
               - fail
               - skip
               - replace
-            description: 'For shared Preferences with changed content: fail blocks import, skip keeps the destination, and replace explicitly replaces its content. Identical content is always skipped. Defaults to fail. Source and creator stay unchanged on replacement.'
+            description: 'For Preferences with changed content: fail blocks import, skip keeps the destination, and replace explicitly replaces its content. Identical content is always skipped. Defaults to fail. Source and creator stay unchanged on replacement. Personal Preferences belong to the importing user.'
           deletedPreferenceIds:
             type: string
-            description: JSON array of destination shared Preference UUIDs to remove. Other Preferences remain unchanged. Requires a Preferences collection. Project IDs must belong to the destination project or package projects.
+            description: JSON array of destination Preference UUIDs to remove. Personal Preferences must belong to the caller. Other Preferences remain unchanged. Requires a Preferences collection. Project IDs must belong to the destination project or package projects.
           package:
             type: string
             description: Gzip-compressed tar package (`.n8np`).
             format: binary
           selectedPreferenceIds:
             type: string
-            description: JSON array of shared Preference UUIDs to import. Omit to import no Preferences. Project Preferences must belong to selectedProjectId. Instance Preferences can be selected explicitly.
+            description: JSON array of Preference UUIDs to import. Omit to import no Preferences. Project Preferences must belong to selectedProjectId. Instance and personal Preferences can be selected explicitly.
           selectedProjectId:
             type: string
             minLength: 1
@@ -122,10 +122,10 @@ responses:
                       status:
                         type: string
                         enum:
-                          - create
-                          - update
-                          - delete
-                          - skip
+                          - created
+                          - updated
+                          - deleted
+                          - skipped
                     required:
                       - id
                       - scope
@@ -140,13 +140,14 @@ responses:
                         type: string
                         enum:
                           - instance
+                          - user
                       status:
                         type: string
                         enum:
-                          - create
-                          - update
-                          - delete
-                          - skip
+                          - created
+                          - updated
+                          - deleted
+                          - skipped
                     required:
                       - id
                       - scope
@@ -209,10 +210,10 @@ responses:
                       status:
                         type: string
                         enum:
-                          - create
-                          - update
-                          - delete
-                          - skip
+                          - created
+                          - updated
+                          - deleted
+                          - skipped
                     required:
                       - id
                       - scope
@@ -227,13 +228,14 @@ responses:
                         type: string
                         enum:
                           - instance
+                          - user
                       status:
                         type: string
                         enum:
-                          - create
-                          - update
-                          - delete
-                          - skip
+                          - created
+                          - updated
+                          - deleted
+                          - skipped
                     required:
                       - id
                       - scope
@@ -294,10 +296,10 @@ responses:
                       status:
                         type: string
                         enum:
-                          - create
-                          - update
-                          - delete
-                          - skip
+                          - created
+                          - updated
+                          - deleted
+                          - skipped
                     required:
                       - id
                       - scope
@@ -312,13 +314,14 @@ responses:
                         type: string
                         enum:
                           - instance
+                          - user
                       status:
                         type: string
                         enum:
-                          - create
-                          - update
-                          - delete
-                          - skip
+                          - created
+                          - updated
+                          - deleted
+                          - skipped
                     required:
                       - id
                       - scope

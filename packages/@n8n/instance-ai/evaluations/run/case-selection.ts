@@ -8,6 +8,7 @@
 import type { CliArgs } from '../cli/args';
 import { unsupportedMcpBuildSetupFields } from '../cli/mcp-builder';
 import type { WorkflowTestCaseWithFile } from '../data/workflows';
+import { isDirectAgentRun, pendingAgentRunFields } from '../harness/agent-run-schema';
 import { resolveEvalPromptVersion } from '../harness/prompt-version';
 import type { EvalLogger } from '../harness/logger';
 import {
@@ -22,6 +23,7 @@ export function selectCases(
 	logger: EvalLogger,
 ): { testCasesWithFiles: WorkflowTestCaseWithFile[]; prebuiltManifest?: PrebuiltManifest } {
 	let testCasesWithFiles = loaded;
+	warnPendingAgentRunFields(loaded, logger);
 	const prebuiltManifest = args.prebuiltWorkflows
 		? loadPrebuiltManifest(args.prebuiltWorkflows)
 		: undefined;
@@ -53,16 +55,21 @@ export function selectCases(
 
 		// Skip selected cases the manifest has no build for, rather than silently
 		// orchestrator-building them (which would mix builders in one result set).
-		const { covered, skipped } = partitionByPrebuiltCoverage(testCasesWithFiles, prebuiltManifest);
+		// Direct Agent cases build nothing, so the manifest does not gate them.
+		const direct = testCasesWithFiles.filter(({ testCase }) => isDirectAgentRun(testCase));
+		const built = testCasesWithFiles.filter(({ testCase }) => !isDirectAgentRun(testCase));
+		const { covered, skipped } = partitionByPrebuiltCoverage(built, prebuiltManifest);
 		if (skipped.length > 0) {
 			logger.warn(
 				`Prebuilt: skipping ${String(skipped.length)} selected case(s) with no workflow in the manifest: ${skipped.map((tc) => tc.fileSlug).join(', ')}`,
 			);
 		}
-		if (covered.length === 0) {
+		if (covered.length === 0 && direct.length === 0) {
 			throw new Error('Prebuilt manifest covers none of the selected test cases — nothing to run.');
 		}
-		testCasesWithFiles = covered;
+		testCasesWithFiles = testCasesWithFiles.filter(
+			(entry) => direct.includes(entry) || covered.includes(entry),
+		);
 	}
 
 	// `claude -p` builds get only the flattened conversation — build-side setup
@@ -115,4 +122,16 @@ export function selectCases(
 		for (const { testCase } of testCasesWithFiles) resolveEvalPromptVersion(testCase);
 	}
 	return { testCasesWithFiles, prebuiltManifest };
+}
+
+/** The contract is pinned ahead of multi-turn and memory runs, so these fields
+ *  load but do nothing yet. Warn per case rather than reject, so cases can be authored now. */
+function warnPendingAgentRunFields(cases: WorkflowTestCaseWithFile[], logger: EvalLogger): void {
+	for (const { testCase, fileSlug } of cases) {
+		const pending = pendingAgentRunFields(testCase);
+		if (pending.length === 0) continue;
+		logger.warn(
+			`${fileSlug}: ${pending.join(', ')} ignored — multi-turn runs (userTurns, sessions) and memory (keepMemory, configOverrides) are not implemented yet. The case runs single-turn with memory stripped.`,
+		);
+	}
 }
