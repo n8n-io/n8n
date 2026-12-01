@@ -8,8 +8,12 @@ import {
 	type LifecycleEvent,
 } from '../../lifecycle-events';
 import { noopExecutionResponseSender, type ExecutionResponseSender } from '../../response-channel';
-import type { OrchestrationMessage, WorkQueue } from '../../queue';
-import type { ExecutionRecord, ExecutionStore } from '../execution-store';
+import type { OrchestrationMessage, WorkQueuePublisher } from '../../queue';
+import {
+	ExecutionNotFoundError,
+	type ExecutionRecord,
+	type ExecutionStore,
+} from '../execution-store';
 import {
 	stepKeyId,
 	type StepSlots,
@@ -20,6 +24,7 @@ import { InvalidParentLinkError, type StartExecutionService } from '../start-exe
 import { attachStepErrorDetails } from '../step-error-details';
 import { resolveInputReads, StepReadyHandler } from '../step-ready-handler';
 import type { StepRecord, StepStore, StepSummary } from '../step-store';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 /** Key for a `loadStepsByKeys` result at iteration 0, as the handler requests them. */
 const at = (nodeId: string) => stepKeyId({ nodeId, iteration: 0 });
@@ -36,6 +41,7 @@ function stepRow(nodeId: string, status: StepStatus, outputs: StepSlots | null =
 		outputSources: null,
 		waitDeclaration: null,
 		resumeCause: null,
+		attempt: 1,
 	};
 }
 
@@ -69,7 +75,7 @@ function makeSubExecutionStarter(): SubExecutionStarter {
 function makeHandler(
 	executionStore: ExecutionStore,
 	stepStore: StepStore,
-	queue: WorkQueue<OrchestrationMessage>,
+	queue: WorkQueuePublisher<OrchestrationMessage>,
 	dependencies: ExternalDependencies,
 	lifecycleEventPublisher: LifecycleEventPublisher = makeLifecycleEventPublisher(),
 	responseSender: ExecutionResponseSender = noopExecutionResponseSender,
@@ -119,6 +125,7 @@ function makeExecutionStore(
 		refreshLiveStatus: vi.fn(),
 		loadLiveSubExecutionIds: vi.fn().mockResolvedValue([]),
 		findPrunableExecutions: vi.fn(),
+		findRetentionCountCutoff: vi.fn(),
 		deleteEndedExecutions: vi.fn(),
 	};
 }
@@ -134,6 +141,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		outputSources: null,
 		waitDeclaration: null,
 		resumeCause: null,
+		attempt: 1,
 		...step,
 	};
 	return {
@@ -163,13 +171,17 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		renewQueuedStep: vi.fn(),
 		findStaleRunningSteps: vi.fn().mockResolvedValue([]),
 		failStaleRunningStep: vi.fn(),
+		requeueStaleRunningStep: vi.fn(),
+		findStaleSettledSteps: vi.fn().mockResolvedValue([]),
+		renewSettledStep: vi.fn(),
+		acknowledgeSettledStep: vi.fn(),
 		failWaitingStep: vi.fn().mockResolvedValue(true),
 		...overrides,
 	} satisfies StepStore;
 }
 
-function makeQueue(): WorkQueue<OrchestrationMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn() };
+function makeQueue(): WorkQueuePublisher<OrchestrationMessage> {
+	return fakeWorkQueuePublisher();
 }
 
 function makeExecutor(result: unknown = { outputs: [[{ json: { ok: true } }]] }): IStepExecutor {
@@ -207,6 +219,9 @@ describe('StepReadyHandler', () => {
 		expect(executor.execute).toHaveBeenCalledWith({
 			node: { id: 'a', name: 'A', type: 'v1-node', config: { some: 'config' } },
 			inputs: [{ body: { hello: 'world' } }],
+			inputSources: [
+				[{ nodeId: 'trigger', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 }],
+			],
 			context: {
 				executionId: 'exec-1',
 				stepId: 'step-a',
@@ -219,7 +234,12 @@ describe('StepReadyHandler', () => {
 			// The step can answer the caller while it runs.
 			respond: { send: expect.any(Function), chunk: expect.any(Function) },
 		});
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', [[{ json: { ok: true } }]], null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			[[{ json: { ok: true } }]],
+			null,
+		);
 		expect(stepStore.failStep).not.toHaveBeenCalled();
 		expect(queue.publish).toHaveBeenCalledWith({
 			type: 'step:settled',
@@ -349,9 +369,227 @@ describe('StepReadyHandler', () => {
 			{ nodeId: 'b', iteration: 0 },
 		]);
 		expect(executor.execute).toHaveBeenCalledWith(
-			expect.objectContaining({ inputs: [[{ json: { from: 'a' } }], [{ json: { from: 'b' } }]] }),
+			expect.objectContaining({
+				inputs: [[{ json: { from: 'a' } }], [{ json: { from: 'b' } }]],
+				inputSources: [
+					[{ nodeId: 'a', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 }],
+					[{ nodeId: 'b', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 }],
+				],
+			}),
 		);
 	});
+
+	/** trigger fans out to a and b, which both feed m's input slot 0. */
+	const converging: WorkflowGraph = {
+		nodes: [...graph.nodes, { id: 'm', name: 'M', type: 'v1-node' }],
+		edges: [
+			{ from: 'trigger', to: 'a', outputIndex: 0, inputIndex: 0 },
+			{ from: 'trigger', to: 'b', outputIndex: 0, inputIndex: 0 },
+			{ from: 'a', to: 'm', outputIndex: 0, inputIndex: 0 },
+			{ from: 'b', to: 'm', outputIndex: 0, inputIndex: 0 },
+		],
+	};
+
+	it('joins two live edges into one slot, and reports both sources', async () => {
+		const stepStore = makeStepStore(
+			{ id: 'step-m', nodeId: 'm' },
+			{
+				loadStepsByKeys: vi.fn().mockResolvedValue({
+					[at('a')]: stepRow('a', 'completed', [[{ json: { from: 'a' } }]]),
+					[at('b')]: stepRow('b', 'completed', [
+						[{ json: { from: 'b1' } }, { json: { from: 'b2' } }],
+					]),
+				}),
+			},
+		);
+		const executor = makeExecutor();
+		const handler = makeHandler(makeExecutionStore({ graph: converging }), stepStore, makeQueue(), {
+			v1StepExecutor: executor,
+		});
+
+		await handler.handle({ ...event, stepId: 'step-m' });
+
+		expect(executor.execute).toHaveBeenCalledWith(
+			expect.objectContaining({
+				inputs: [[{ json: { from: 'a' } }, { json: { from: 'b1' } }, { json: { from: 'b2' } }]],
+				inputSources: [
+					[
+						{ nodeId: 'a', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 },
+						{ nodeId: 'b', outputIndex: 0, iteration: 0, offset: 0, itemCount: 2 },
+					],
+				],
+			}),
+		);
+	});
+
+	it('joins in the order of the source nodes, not of the edges', async () => {
+		// b -> m is listed before a -> m, but a comes before b in the node list
+		const [toA, toB, aToM, bToM] = converging.edges;
+		const edgesOutOfOrder: WorkflowGraph = { ...converging, edges: [toA, toB, bToM, aToM] };
+		const stepStore = makeStepStore(
+			{ id: 'step-m', nodeId: 'm' },
+			{
+				loadStepsByKeys: vi.fn().mockResolvedValue({
+					[at('a')]: stepRow('a', 'completed', [[{ json: { from: 'a' } }]]),
+					[at('b')]: stepRow('b', 'completed', [[{ json: { from: 'b' } }]]),
+				}),
+			},
+		);
+		const executor = makeExecutor();
+		const handler = makeHandler(
+			makeExecutionStore({ graph: edgesOutOfOrder }),
+			stepStore,
+			makeQueue(),
+			{ v1StepExecutor: executor },
+		);
+
+		await handler.handle({ ...event, stepId: 'step-m' });
+
+		expect(executor.execute).toHaveBeenCalledWith(
+			expect.objectContaining({
+				inputs: [[{ json: { from: 'a' } }, { json: { from: 'b' } }]],
+				inputSources: [
+					[
+						{ nodeId: 'a', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 },
+						{ nodeId: 'b', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 },
+					],
+				],
+			}),
+		);
+	});
+
+	it('joins two outputs of one node into one slot by output index', async () => {
+		// a's output 1 is listed before its output 0
+		const twoOutputs: WorkflowGraph = {
+			nodes: converging.nodes,
+			edges: [
+				{ from: 'trigger', to: 'a', outputIndex: 0, inputIndex: 0 },
+				{ from: 'a', to: 'm', outputIndex: 1, inputIndex: 0 },
+				{ from: 'a', to: 'm', outputIndex: 0, inputIndex: 0 },
+			],
+		};
+		const stepStore = makeStepStore(
+			{ id: 'step-m', nodeId: 'm' },
+			{
+				loadStepsByKeys: vi.fn().mockResolvedValue({
+					[at('a')]: stepRow('a', 'completed', [
+						[{ json: { from: 'a0' } }],
+						[{ json: { from: 'a1' } }],
+					]),
+				}),
+			},
+		);
+		const executor = makeExecutor();
+		const handler = makeHandler(makeExecutionStore({ graph: twoOutputs }), stepStore, makeQueue(), {
+			v1StepExecutor: executor,
+		});
+
+		await handler.handle({ ...event, stepId: 'step-m' });
+
+		expect(executor.execute).toHaveBeenCalledWith(
+			expect.objectContaining({
+				inputs: [[{ json: { from: 'a0' } }, { json: { from: 'a1' } }]],
+				inputSources: [
+					[
+						{ nodeId: 'a', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 },
+						{ nodeId: 'a', outputIndex: 1, iteration: 0, offset: 0, itemCount: 1 },
+					],
+				],
+			}),
+		);
+	});
+
+	it('feeds a slot from its only live edge when the first edge is dead', async () => {
+		const stepStore = makeStepStore(
+			{ id: 'step-m', nodeId: 'm' },
+			{
+				loadStepsByKeys: vi.fn().mockResolvedValue({
+					[at('a')]: stepRow('a', 'skipped'),
+					[at('b')]: stepRow('b', 'completed', [[{ json: { from: 'b' } }]]),
+				}),
+			},
+		);
+		const executor = makeExecutor();
+		const handler = makeHandler(makeExecutionStore({ graph: converging }), stepStore, makeQueue(), {
+			v1StepExecutor: executor,
+		});
+
+		await handler.handle({ ...event, stepId: 'step-m' });
+
+		expect(executor.execute).toHaveBeenCalledWith(
+			expect.objectContaining({
+				inputs: [[{ json: { from: 'b' } }]],
+				inputSources: [[{ nodeId: 'b', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 }]],
+			}),
+		);
+	});
+
+	it('reports no source for a slot every edge left dead', async () => {
+		// a and b were skipped; the trigger also feeds m's slot 1, live
+		const withSecondSlot: WorkflowGraph = {
+			...converging,
+			edges: [...converging.edges, { from: 'trigger', to: 'm', outputIndex: 0, inputIndex: 1 }],
+		};
+		const stepStore = makeStepStore(
+			{ id: 'step-m', nodeId: 'm' },
+			{
+				loadStepsByKeys: vi.fn().mockResolvedValue({
+					[at('trigger')]: stepRow('trigger', 'completed', [[{ json: { from: 't' } }]]),
+					[at('a')]: stepRow('a', 'skipped'),
+					[at('b')]: stepRow('b', 'skipped'),
+				}),
+			},
+		);
+		const executor = makeExecutor();
+		const handler = makeHandler(
+			makeExecutionStore({ graph: withSecondSlot }),
+			stepStore,
+			makeQueue(),
+			{ v1StepExecutor: executor },
+		);
+
+		await handler.handle({ ...event, stepId: 'step-m' });
+
+		expect(executor.execute).toHaveBeenCalledWith(
+			expect.objectContaining({
+				inputs: [null, [{ json: { from: 't' } }]],
+				inputSources: [
+					[],
+					[{ nodeId: 'trigger', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 }],
+				],
+			}),
+		);
+	});
+
+	it.each([
+		{ order: 'the first', a: { scalar: true }, b: [{ json: { from: 'b' } }] },
+		{ order: 'the second', a: [{ json: { from: 'a' } }], b: { scalar: true } },
+	])(
+		'throws, running nothing, when $order of two live values into one slot is not a list',
+		async ({ a, b }) => {
+			const stepStore = makeStepStore(
+				{ id: 'step-m', nodeId: 'm' },
+				{
+					loadStepsByKeys: vi.fn().mockResolvedValue({
+						[at('a')]: stepRow('a', 'completed', [a]),
+						[at('b')]: stepRow('b', 'completed', [b]),
+					}),
+				},
+			);
+			const executor = makeExecutor();
+			const handler = makeHandler(
+				makeExecutionStore({ graph: converging }),
+				stepStore,
+				makeQueue(),
+				{
+					v1StepExecutor: executor,
+				},
+			);
+
+			await expect(handler.handle({ ...event, stepId: 'step-m' })).rejects.toThrow(/not all lists/);
+			expect(executor.execute).not.toHaveBeenCalled();
+		},
+	);
 
 	it('leaves an input slot no edge feeds null', async () => {
 		const gapped: WorkflowGraph = {
@@ -436,6 +674,7 @@ describe('StepReadyHandler', () => {
 		expect(stepStore.failStep).not.toHaveBeenCalled();
 		expect(stepStore.completeStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			[[{ json: { taken: true } }], null],
 			null,
 		);
@@ -458,7 +697,7 @@ describe('StepReadyHandler', () => {
 		await handler.handle(event);
 
 		expect(stepStore.failStep).not.toHaveBeenCalled();
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', [], null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', 1, [], null);
 	});
 
 	it('completes a terminal step that leaves its output slot unfilled', async () => {
@@ -479,7 +718,7 @@ describe('StepReadyHandler', () => {
 		await handler.handle({ ...event, stepId: 'step-b' });
 
 		expect(stepStore.failStep).not.toHaveBeenCalled();
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-b', [null], null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith('step-b', 1, [null], null);
 	});
 
 	it('routes from the output slot the edge names', async () => {
@@ -593,6 +832,60 @@ describe('StepReadyHandler', () => {
 		expect(queue.publish).not.toHaveBeenCalled();
 	});
 
+	it('does nothing and does not reject when the execution has no row after the claim', async () => {
+		const stepStore = makeStepStore();
+		const queue = makeQueue();
+		const executor = makeExecutor();
+		const executionStore = makeExecutionStore();
+		vi.mocked(executionStore.loadExecution).mockRejectedValue(new ExecutionNotFoundError('exec-1'));
+		const lifecycleEventPublisher = makeLifecycleEventPublisher();
+		const handler = makeHandler(
+			executionStore,
+			stepStore,
+			queue,
+			{ v1StepExecutor: executor },
+			lifecycleEventPublisher,
+		);
+
+		await expect(handler.handle(event)).resolves.toBeUndefined();
+
+		expect(executor.execute).not.toHaveBeenCalled();
+		expect(stepStore.cancelStep).not.toHaveBeenCalled();
+		expect(stepStore.completeStep).not.toHaveBeenCalled();
+		expect(queue.publish).not.toHaveBeenCalled();
+		expect(lifecycleEventPublisher.publish).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ reason: 'the missing execution is another one', step: {}, missingExecutionId: 'exec-2' },
+		{
+			reason: 'the execution has no row and the claimed step belongs to another execution',
+			step: { executionId: 'exec-other' },
+			missingExecutionId: 'exec-1',
+		},
+	])('rejects when $reason', async ({ step, missingExecutionId }) => {
+		const executionStore = makeExecutionStore();
+		vi.mocked(executionStore.loadExecution).mockRejectedValue(
+			new ExecutionNotFoundError(missingExecutionId),
+		);
+		const handler = makeHandler(executionStore, makeStepStore(step), makeQueue(), {
+			v1StepExecutor: makeExecutor(),
+		});
+
+		await expect(handler.handle(event)).rejects.toBeInstanceOf(ExecutionNotFoundError);
+	});
+
+	it('rejects when the execution load fails for another reason', async () => {
+		const executionStore = makeExecutionStore();
+		const loadError = new Error('connection lost');
+		vi.mocked(executionStore.loadExecution).mockRejectedValue(loadError);
+		const handler = makeHandler(executionStore, makeStepStore(), makeQueue(), {
+			v1StepExecutor: makeExecutor(),
+		});
+
+		await expect(handler.handle(event)).rejects.toBe(loadError);
+	});
+
 	it('settles a claimed step as cancelled when its execution has ended, announcing nothing', async () => {
 		// the claim already happened, so the row would otherwise sit `running`
 		const stepStore = makeStepStore();
@@ -610,7 +903,7 @@ describe('StepReadyHandler', () => {
 		await handler.handle(event);
 
 		expect(stepStore.claimStep).toHaveBeenCalledWith('step-a');
-		expect(stepStore.cancelStep).toHaveBeenCalledExactlyOnceWith('step-a');
+		expect(stepStore.cancelStep).toHaveBeenCalledExactlyOnceWith('step-a', 1);
 		expect(executor.execute).not.toHaveBeenCalled();
 		expect(stepStore.completeStep).not.toHaveBeenCalled();
 		expect(stepStore.failStep).not.toHaveBeenCalled();
@@ -629,7 +922,12 @@ describe('StepReadyHandler', () => {
 		await handler.handle(event);
 
 		expect(executor.execute).toHaveBeenCalledOnce();
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', [[{ json: { ok: true } }]], null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			[[{ json: { ok: true } }]],
+			null,
+		);
 		expect(queue.publish).toHaveBeenCalledExactlyOnceWith({
 			type: 'step:settled',
 			executionId: 'exec-1',
@@ -669,6 +967,23 @@ describe('StepReadyHandler', () => {
 
 		expect(stepStore.completeStep).toHaveBeenCalled();
 		expect(queue.publish).not.toHaveBeenCalled();
+	});
+
+	it('writes the outcome with the attempt of its claim', async () => {
+		// The reconciliation sweeper queued the step again one time before this claim.
+		const stepStore = makeStepStore({ attempt: 2 });
+		const handler = makeHandler(makeExecutionStore(), stepStore, makeQueue(), {
+			v1StepExecutor: makeExecutor(),
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			2,
+			[[{ json: { ok: true } }]],
+			null,
+		);
 	});
 
 	it('claims the step but throws, recording nothing, when the event names an execution the step is not part of', async () => {
@@ -719,7 +1034,7 @@ describe('StepReadyHandler', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.failStep).toHaveBeenCalledWith('step-a', {
+		expect(stepStore.failStep).toHaveBeenCalledWith('step-a', 1, {
 			name: 'TypeError',
 			message: 'node blew up',
 			// the stack is what makes a failed step debuggable
@@ -748,7 +1063,7 @@ describe('StepReadyHandler', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.failStep).toHaveBeenCalledWith('step-a', {
+		expect(stepStore.failStep).toHaveBeenCalledWith('step-a', 1, {
 			name: 'RangeError',
 			message: 'too many items',
 			stack: expect.stringContaining('RangeError: too many items') as string,
@@ -768,7 +1083,7 @@ describe('StepReadyHandler', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.failStep).toHaveBeenCalledWith('step-a', {
+		expect(stepStore.failStep).toHaveBeenCalledWith('step-a', 1, {
 			name: 'Error',
 			message: 'just a string',
 		});
@@ -833,21 +1148,6 @@ describe('StepReadyHandler', () => {
 	 */
 	it.each([
 		{
-			reason: 'two edges feed the same input slot',
-			stepId: 'step-b',
-			steps: () => makeStepStore({ id: 'step-b', nodeId: 'b' }),
-			execution: () =>
-				makeExecutionStore({
-					graph: {
-						nodes: graph.nodes,
-						// both a and the trigger feed b's slot 0
-						edges: [...graph.edges, { from: 'trigger', to: 'b', outputIndex: 0, inputIndex: 0 }],
-					},
-				}),
-			deps: (executor: IStepExecutor): ExternalDependencies => ({ v1StepExecutor: executor }),
-			expected: { name: 'UnexpectedError', message: 'input slot' },
-		},
-		{
 			reason: 'its node has no predecessor in the graph',
 			stepId: 'step-orphan',
 			steps: () => makeStepStore({ id: 'step-orphan', nodeId: 'orphan' }),
@@ -900,7 +1200,7 @@ describe('StepReadyHandler waits', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.suspendStep).toHaveBeenCalledWith('step-a', timeWait);
+		expect(stepStore.suspendStep).toHaveBeenCalledWith('step-a', 1, timeWait);
 		// `waiting` is not settled: the step has no outcome yet, so nothing may
 		// plan behind it and nothing may count it towards the execution's end.
 		expect(stepStore.completeStep).not.toHaveBeenCalled();
@@ -963,7 +1263,7 @@ describe('StepReadyHandler waits', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.suspendStep).toHaveBeenCalledWith('step-a', openWait);
+		expect(stepStore.suspendStep).toHaveBeenCalledWith('step-a', 1, openWait);
 	});
 
 	it('fails the step when the declaration names a deadline it cannot parse', async () => {
@@ -987,6 +1287,7 @@ describe('StepReadyHandler waits', () => {
 		expect(stepStore.suspendStep).not.toHaveBeenCalled();
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			expect.objectContaining({
 				message: expect.stringContaining('deadline that is not a date') as string,
 			}),
@@ -1010,6 +1311,7 @@ describe('StepReadyHandler waits', () => {
 		expect(stepStore.suspendStep).not.toHaveBeenCalled();
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			expect.objectContaining({
 				message: expect.stringContaining('no outputs to emit at it') as string,
 			}),
@@ -1034,6 +1336,7 @@ describe('StepReadyHandler waits', () => {
 			expect(stepStore.suspendStep).not.toHaveBeenCalled();
 			expect(stepStore.failStep).toHaveBeenCalledWith(
 				'step-a',
+				1,
 				expect.objectContaining({
 					message: expect.stringContaining('declares a wait that can never resume') as string,
 				}),
@@ -1071,7 +1374,12 @@ describe('StepReadyHandler resumes', () => {
 		// so there is nothing to feed it either
 		expect(executor.execute).not.toHaveBeenCalled();
 		expect(stepStore.loadStepsByKeys).not.toHaveBeenCalled();
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', timeWait.outputsAtDeadline, null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			timeWait.outputsAtDeadline,
+			null,
+		);
 		expect(stepStore.suspendStep).not.toHaveBeenCalled();
 		expect(queue.publish).toHaveBeenCalledWith({
 			type: 'step:settled',
@@ -1094,7 +1402,12 @@ describe('StepReadyHandler resumes', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', timeWait.outputsAtDeadline, null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			timeWait.outputsAtDeadline,
+			null,
+		);
 		expect(queue.publish).toHaveBeenCalledWith({
 			type: 'step:settled',
 			executionId: 'exec-1',
@@ -1118,7 +1431,7 @@ describe('StepReadyHandler resumes', () => {
 		await handler.handle(event);
 
 		expect(stepStore.loadStepsByKeys).not.toHaveBeenCalled();
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', requestOutputs, null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', 1, requestOutputs, null);
 		expect(stepStore.suspendStep).not.toHaveBeenCalled();
 		expect(queue.publish).toHaveBeenCalledWith({
 			type: 'step:settled',
@@ -1144,6 +1457,7 @@ describe('StepReadyHandler resumes', () => {
 		expect(stepStore.completeStep).not.toHaveBeenCalled();
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			expect.objectContaining({
 				message: expect.stringContaining('captured no outputs') as string,
 			}),
@@ -1218,7 +1532,7 @@ describe('StepReadyHandler sub-executions', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.suspendStep).toHaveBeenCalledWith('step-a', subExecutionWait);
+		expect(stepStore.suspendStep).toHaveBeenCalledWith('step-a', 1, subExecutionWait);
 		expect(subExecutionStarter.start).toHaveBeenCalledWith({
 			executionId: 'exec-sub',
 			workflowId: 'wf-sub',
@@ -1346,6 +1660,7 @@ describe('StepReadyHandler sub-executions', () => {
 
 		expect(stepStore.completeStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			[[{ json: { id: 'exec-sub' } }]],
 			null,
 		);
@@ -1394,7 +1709,12 @@ describe('StepReadyHandler sub-executions', () => {
 
 		expect(subExecutionStarter.start).toHaveBeenCalledTimes(1);
 		expect(stepStore.failStep).not.toHaveBeenCalled();
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', [[{ json: { ok: true } }]], null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			[[{ json: { ok: true } }]],
+			null,
+		);
 	});
 
 	it('fails the step instead of completing it when a detached sub-execution cannot start', async () => {
@@ -1421,6 +1741,7 @@ describe('StepReadyHandler sub-executions', () => {
 		expect(stepStore.completeStep).not.toHaveBeenCalled();
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
 		);
 		expect(publisher.publish).toHaveBeenCalledWith(
@@ -1454,6 +1775,7 @@ describe('StepReadyHandler sub-executions', () => {
 		);
 		expect(stepStore.completeStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			[[{ json: { shaped: true } }]],
 			null,
 		);
@@ -1524,14 +1846,11 @@ describe('StepReadyHandler lifecycle events', () => {
 			}),
 			stop: vi.fn(),
 		};
-		const queue: WorkQueue<OrchestrationMessage> = {
-			publish: vi.fn(async (message: OrchestrationMessage) => {
-				order.push(`queue:${message.type}`);
-				await Promise.resolve();
-			}),
-			start: vi.fn(),
-			stop: vi.fn(),
-		};
+		const queue = fakeWorkQueuePublisher<OrchestrationMessage>();
+		queue.publish.mockImplementation(async (message) => {
+			order.push(`queue:${message.type}`);
+			await Promise.resolve();
+		});
 		const handler = makeHandler(
 			makeExecutionStore(),
 			makeStepStore(),
@@ -1736,6 +2055,7 @@ describe('StepReadyHandler over loop iterations', () => {
 			outputSources: null,
 			waitDeclaration: null,
 			resumeCause: null,
+			attempt: 1,
 		};
 	}
 
@@ -1803,7 +2123,10 @@ describe('StepReadyHandler over loop iterations', () => {
 			{ nodeId: 'B', iteration: 4 },
 		]);
 		expect(executor.execute).toHaveBeenCalledWith(
-			expect.objectContaining({ inputs: [[{ json: { done: true } }]] }),
+			expect.objectContaining({
+				inputs: [[{ json: { done: true } }]],
+				inputSources: [[expect.objectContaining({ nodeId: 'B', iteration: 4 })]],
+			}),
 		);
 	});
 

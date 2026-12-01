@@ -18,6 +18,7 @@ import { AssistantAgentProvider } from '../assistant-agent/assistant-agent.provi
 import { AssistantThreadCreditsService } from '../assistant-agent/assistant-thread-credits.service';
 import { AssistantTurnTracer } from '../assistant-agent/assistant-turn-trace';
 import { EvalAssistantTurnOverrides } from '../eval/eval-assistant-turn-overrides';
+import { LlmMockSimulationBackend } from '../eval/llm-mock-simulation-backend';
 import { InterruptedRunSweeper } from '../event-bus/interrupted-run-sweeper';
 import { InstanceAiCreditService } from '../instance-ai-credit.service';
 import { InstanceAiEventRelay } from '../instance-ai-event-relay.service';
@@ -73,6 +74,8 @@ vi.mock('../self-healing/self-healing-result.service', () => ({
 	SelfHealingResultService: vi.fn(),
 }));
 vi.mock('../instance-ai.service', () => ({ InstanceAiService: vi.fn() }));
+// The real backend imports the eval mocks, which are slow to load.
+vi.mock('../eval/llm-mock-simulation-backend', () => ({ LlmMockSimulationBackend: vi.fn() }));
 vi.mock('../assistant-agent/assistant-agent.provider', () => ({ AssistantAgentProvider: vi.fn() }));
 vi.mock('../assistant-agent/assistant-thread-credits.service', () => ({
 	AssistantThreadCreditsService: vi.fn(),
@@ -129,12 +132,13 @@ describe('InstanceAiModule.init', () => {
 		const sources = mockInstance(InboxSourceRegistry);
 		const mutationHooks = mockInstance(WorkflowMutationHooksProxy);
 		const configurations = mockInstance(SelfHealingConfigurationService);
-		mockInstance(SelfHealingResultService);
+		const results = mockInstance(SelfHealingResultService);
 		mockInstance(InstanceCredentialBroker);
 		mockInstance(SandboxSettingsService);
 		const settings = mockInstance(InstanceAiSettingsService);
 		mockInstance(InstanceAiSetupTelemetryService);
 		mockInstance(InstanceAiEventRelay);
+		mockInstance(LlmMockSimulationBackend);
 		const runtime = mockInstance(InstanceAiService);
 		const tracer = mockInstance(AssistantTurnTracer);
 		const credits = mockInstance(InstanceAiCreditService);
@@ -150,6 +154,7 @@ describe('InstanceAiModule.init', () => {
 			config,
 			mutationHooks,
 			configurations,
+			results,
 			sources,
 			sweeper,
 			investigations,
@@ -190,7 +195,7 @@ describe('InstanceAiModule.init', () => {
 	});
 
 	it('loads suggestion listeners only when workflow suggestions are enabled', async () => {
-		const { config, sources, investigations, mutationHooks, configurations } = setup();
+		const { config, sources, investigations, mutationHooks, configurations, results } = setup();
 
 		await new InstanceAiModule().init();
 		await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledOnce());
@@ -216,6 +221,9 @@ describe('InstanceAiModule.init', () => {
 		expect(sources.register).toHaveBeenCalledWith(
 			expect.objectContaining({ type: 'self_healing_result' }),
 		);
+		results.isInboxAvailable.mockResolvedValue(false);
+		await expect(sources.register.mock.calls[0][0].isEnabled()).resolves.toBe(false);
+		expect(results.isInboxAvailable).toHaveBeenCalledOnce();
 	});
 
 	it.each(['worker', 'webhook'] as const)(
@@ -460,6 +468,26 @@ describe('InstanceAiModule.init', () => {
 			}),
 		);
 		expect(investigations.reconcile).not.toHaveBeenCalled();
+	});
+
+	it('registers the LLM mock simulation backend only when the agents module starts', async () => {
+		setup();
+		const { SimulationBackendRegistry } = await import(
+			'@/modules/agents/simulation/simulation-backend-registry.js'
+		);
+		const registry = mockInstance(SimulationBackendRegistry);
+		const backend = mockInstance(LlmMockSimulationBackend);
+		const modules = mockInstance(ModuleRegistry);
+		let eligibleModules = ['instance-ai', 'agents'];
+		Object.defineProperty(modules, 'eligibleModules', { get: () => eligibleModules });
+
+		await new InstanceAiModule().init();
+		expect(registry.register).toHaveBeenCalledWith(backend);
+
+		eligibleModules = ['instance-ai'];
+		registry.register.mockClear();
+		await new InstanceAiModule().init();
+		expect(registry.register).not.toHaveBeenCalled();
 	});
 
 	afterEach(() => {

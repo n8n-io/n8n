@@ -103,6 +103,9 @@ export abstract class BaseCommand<F = never> {
 	/** Whether to init the expression engine. Only commands that evaluate workflow expressions need it. */
 	protected needsExpressionEngine = false;
 
+	/** Whether to load the node and credential types. */
+	protected needsNodeTypes = true;
+
 	/**
 	 * Whether to seed missing `instance.id` / `signing.hmac` deployment-key rows.
 	 * Only server processes hold the encryption key these are derived from.
@@ -126,7 +129,7 @@ export abstract class BaseCommand<F = never> {
 
 		this.nodeTypes = Container.get(NodeTypes);
 
-		await Container.get(LoadNodesAndCredentials).init();
+		if (this.needsNodeTypes) await Container.get(LoadNodesAndCredentials).init();
 		Container.get(NodeTypesProxy).registerProvider(this.nodeTypes);
 
 		const useRedisForLocking =
@@ -410,6 +413,12 @@ export abstract class BaseCommand<F = never> {
 			if (!isLicensed) {
 				this.logger.error(
 					'S3 binary data storage requires a valid license. Either set `N8N_DEFAULT_BINARY_DATA_MODE` to something else, or upgrade to a license that supports this feature.',
+				);
+				process.exit(1);
+			}
+			if (Container.get(ObjectStoreConfig).bucket.name === '') {
+				this.logger.error(
+					'S3 binary data storage requires `N8N_EXTERNAL_STORAGE_S3_BUCKET_NAME` to be set.',
 				);
 				process.exit(1);
 			}

@@ -216,6 +216,7 @@ export class AgentBackgroundJobService {
 		settlement: AgentBackgroundJobSettlement,
 		runData?: IRunData,
 		connections?: import('n8n-workflow').IConnections,
+		binaryDataAccess?: string[],
 	): Promise<boolean> {
 		const job = await this.jobRepository.findRunningWorkflowJobByExecutionId(executionId);
 		if (!job) return false;
@@ -245,7 +246,7 @@ export class AgentBackgroundJobService {
 		}
 		let storedFiles: JobOutputFiles['files'] = null;
 		if (settlement.status === 'completed' && runData && settlement.files === undefined) {
-			const output = await this.storeOutputFiles(job, runData);
+			const output = await this.storeOutputFiles(job, runData, binaryDataAccess);
 			storedFiles = output.files;
 			settlement = { ...settlement, ...output };
 		}
@@ -265,9 +266,15 @@ export class AgentBackgroundJobService {
 	async storeOutputFiles(
 		job: Pick<
 			AgentBackgroundJob,
-			'id' | 'parentAgentId' | 'parentThreadId' | 'parentResourceId' | 'pauseRequestId'
+			| 'id'
+			| 'parentAgentId'
+			| 'parentThreadId'
+			| 'parentResourceId'
+			| 'pauseRequestId'
+			| 'workflowId'
 		>,
 		runData: IRunData,
+		binaryDataAccess?: string[],
 	): Promise<JobOutputFiles> {
 		const items = Object.values(collectResultItems(runData, Boolean(job.pauseRequestId))).flat();
 		if (!items.some((item) => item.binary) || !job.parentResourceId) return NO_OUTPUT_FILES;
@@ -279,6 +286,8 @@ export class AgentBackgroundJobService {
 				projectId,
 				threadId: job.parentThreadId,
 				resourceId: job.parentResourceId,
+				workflowId: job.workflowId ?? undefined,
+				...(binaryDataAccess?.length ? { binaryDataAccess } : {}),
 			});
 			return {
 				files: files.length > 0 ? files : null,
@@ -785,11 +794,9 @@ export class AgentBackgroundJobService {
 		jobIds: string[],
 		includePauseReports = false,
 	): Promise<number> {
-		if (this.agentsConfig.backgroundTasksEnabled) {
-			const { AgentWakeService } = await import('./agent-wake.service.js');
-			// A tool can read these results during a wake. Wait for chat delivery before marking them.
-			if (Container.get(AgentWakeService).isWakeActive(parentThreadId)) return 0;
-		}
+		const { AgentWakeService } = await import('./agent-wake.service.js');
+		// A tool can read these results during a wake. Wait for chat delivery before marking them.
+		if (Container.get(AgentWakeService).isWakeActive(parentThreadId)) return 0;
 		return await this.consumeMail(parentThreadId, jobIds, includePauseReports);
 	}
 
@@ -1069,8 +1076,6 @@ export class AgentBackgroundJobService {
 	}
 
 	private async requestWakeSafely(parentThreadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled && !this.agentsConfig.planToolsEnabled) return;
-
 		try {
 			const { AgentWakeService } = await import('./agent-wake.service.js');
 			await Container.get(AgentWakeService).requestWake(parentThreadId);
@@ -1404,7 +1409,9 @@ export class AgentBackgroundJobService {
 
 			return {
 				result: serializeWorkflowJobResult(collectResultData(runData, allOutputs)),
-				...(status === 'completed' ? await this.storeOutputFiles(job, runData) : NO_OUTPUT_FILES),
+				...(status === 'completed'
+					? await this.storeOutputFiles(job, runData, execution.data?.binaryDataAccess)
+					: NO_OUTPUT_FILES),
 			};
 		} catch (error) {
 			this.logger.warn('Failed to read a finished execution’s data for its job result', {

@@ -3,7 +3,7 @@ import {
 	InvalidTargetError,
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { Logger, type LicenseState, type ModuleRegistry } from '@n8n/backend-common';
-import { type EventService, type UrlService, type PostHogClient } from '@n8n/backend-services';
+import { type EventService, type UrlService } from '@n8n/backend-services';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
@@ -1981,6 +1981,28 @@ describe('OAuthServerService', () => {
 		});
 	});
 
+	describe('revokeVirtualClients', () => {
+		it('passes the client IDs and the context to the repository', async () => {
+			const ctx = mock<OperationContext>();
+			const clientIds = ['https://sales.apps.example.com/_n8n/auth/app-1/callback'];
+			oauthClientRepository.removeVirtualClients.mockResolvedValue(1);
+
+			await service.revokeVirtualClients(clientIds, ctx);
+
+			expect(oauthClientRepository.removeVirtualClients).toHaveBeenCalledExactlyOnceWith(
+				clientIds,
+				ctx,
+			);
+		});
+
+		it('propagates a repository failure', async () => {
+			const error = new Error('Database unavailable');
+			oauthClientRepository.removeVirtualClients.mockRejectedValue(error);
+
+			await expect(service.revokeVirtualClients(['client'], {})).rejects.toBe(error);
+		});
+	});
+
 	describe('revokeToken', () => {
 		it('should revoke access token when type hint is access_token', async () => {
 			const client = {
@@ -2171,7 +2193,6 @@ describe('OAuthServerService', () => {
 				mock<GlobalConfig>(),
 				mock<ModuleRegistry>(),
 				mock<LicenseState>(),
-				mock<PostHogClient>(),
 			);
 			expect(mcpResource.getResourceUrl()).toBe('https://n8n-mcp.example.com/mcp-server/http');
 
