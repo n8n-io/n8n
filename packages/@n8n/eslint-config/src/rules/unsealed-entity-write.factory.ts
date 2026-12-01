@@ -18,10 +18,10 @@ export type SealedEntityWriteConfig = {
 	repositoryName: string;
 	/** The repository under any injected name. Anchor it so siblings stay out. */
 	repositoryReceiver: RegExp;
-	/** The one file allowed to write the table directly. */
+	/** The files allowed to write the table directly. */
 	repositoryFile: RegExp;
-	/** The one payload key the policy check reads, e.g. `nodes`. */
-	policedKey: string;
+	/** The one payload key the policy check reads, e.g. `nodes`. Absent: only inserts are sealed. */
+	policedKey?: string;
 	/** `meta.docs.description`. */
 	description: string;
 	/** The report message. */
@@ -79,8 +79,9 @@ export const createUnsealedEntityWriteRule = (config: SealedEntityWriteConfig) =
 		message,
 	} = config;
 
+	const rawWriteVerb = policedKey === undefined ? 'INSERT\\s+INTO' : 'UPDATE|INSERT\\s+INTO';
 	const rawWrite = new RegExp(
-		`\\b(?:UPDATE|INSERT\\s+INTO)\\s+(?:(?:"?\\w+"?)\\s*\\.\\s*)?["'\`]?\\w*${tableName}["'\`]?(?=\\s|\\(|$)`,
+		`\\b(?:${rawWriteVerb})\\s+(?:(?:"?\\w+"?)\\s*\\.\\s*)?["'\`]?\\w*${tableName}["'\`]?(?=\\s|\\(|$)`,
 		'i',
 	);
 
@@ -108,6 +109,7 @@ export const createUnsealedEntityWriteRule = (config: SealedEntityWriteConfig) =
 	};
 
 	const hasPolicedKey = (node: SyntaxNode) =>
+		policedKey !== undefined &&
 		node.type === 'ObjectExpression' &&
 		(node.properties ?? []).some((property) => {
 			if (property.type === 'SpreadElement' || !property.key) return false;
