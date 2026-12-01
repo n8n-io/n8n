@@ -349,9 +349,15 @@ jobs:
           MERGE_BASE: ${{ steps.ci-filter.outputs.diff-base }}
         run: |
           JANITOR=packages/quality/testing/janitor/dist/cli.js
-          # Without a built janitor (a workflow-only PR skips the build), report no
-          # signal: every package then treats a lockfile change as a full run.
-          LOCKFILE_IMPACT=$(node "$JANITOR" lockfile-impact "--base=$MERGE_BASE" || echo ALL)
+          # A lockfile change trips the ci filter, so the build step has built the
+          # janitor binary. Any other change leaves the impact NONE. Without this
+          # guard, a workflow-only PR skips the build, the janitor invocation
+          # fails, and the ALL fallback runs every package in full.
+          if printf '%s\n' "$CHANGED_FILES" | grep -qx 'pnpm-lock.yaml'; then
+            LOCKFILE_IMPACT=$(node "$JANITOR" lockfile-impact "--base=$MERGE_BASE" || echo ALL)
+          else
+            LOCKFILE_IMPACT=NONE
+          fi
           echo "Lockfile impact: $LOCKFILE_IMPACT"
           echo "lockfile-impact=$LOCKFILE_IMPACT" >> "$GITHUB_OUTPUT"
           PACKAGES=$(LOCKFILE_IMPACTED_PACKAGES="$LOCKFILE_IMPACT" node "$JANITOR" affected-packages | tr '\n' ' ' | sed 's/ *$//')

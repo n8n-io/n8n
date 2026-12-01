@@ -100,6 +100,8 @@ jobs:
       # suite for changed packages without the script. Sink packages (@n8n/db,
       # workflow, core, @n8n/vitest-config) force full runs in themselves and
       # their dependents; master CI runs the full suites after each merge.
+      # The warm-cache leg passes no scoped task: its '.github/cache-warm'
+      # signal skips every package, and only full runs store cache entries.
       #
       # --concurrency=2 bounds how many suites turbo runs at once. Combined with
       # the in-CI per-suite cap (each vitest suite uses half the cores, see
@@ -111,7 +113,7 @@ jobs:
       # the next step, when its own files change or the changed-file list is
       # unknown (empty).
       - name: Test Unit (backend, except cli, nodes-base and rig)
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:unit --scoped-task=test:changed --continue --concurrency=2 --filter='!./packages/frontend/**' --filter='!./packages/modules/*/frontend' --filter='!n8n' --filter='!n8n-nodes-base' --filter='!@n8n/rig' --summarize
+        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:unit ${{ !inputs.warmPrCache && '--scoped-task=test:changed' || '' }} --continue --concurrency=2 --filter='!./packages/frontend/**' --filter='!./packages/modules/*/frontend' --filter='!n8n' --filter='!n8n-nodes-base' --filter='!@n8n/rig' --summarize
 
       - name: Test Unit (rig)
         if: ${{ !cancelled() && (inputs.changedFiles == '' || contains(inputs.changedFiles, 'scripts/experimental/rig/')) }}
