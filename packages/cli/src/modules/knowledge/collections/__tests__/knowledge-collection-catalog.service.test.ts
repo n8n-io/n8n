@@ -11,7 +11,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/knowledge-availability.service';
 import type { KnowledgeCollection } from '../../entities';
 import type { KnowledgeWriteRunner } from '../../files/knowledge-file.service';
-import type { KnowledgeSandboxProviderProxy } from '../../knowledge-sandbox-provider-proxy';
+import type { KnowledgeChangeListenerProxy } from '../../knowledge-change-listener-proxy';
 import type {
 	KnowledgeCollectionRepository,
 	KnowledgeCollectionSummary,
@@ -67,7 +67,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	const projectScopeService = mock<ProjectScopeService>();
 	projectScopeService.getProjectIds.mockResolvedValue(['project-1', 'personal-1']);
 
-	const sandboxProviderProxy = mock<KnowledgeSandboxProviderProxy>();
+	const changeListenerProxy = mock<KnowledgeChangeListenerProxy>();
 
 	return {
 		service: new KnowledgeCollectionCatalogService(
@@ -75,12 +75,12 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 			makeKnowledgeAvailabilityService({ collectionsFlag }),
 			projectRepository,
 			projectScopeService,
-			sandboxProviderProxy,
+			changeListenerProxy,
 		),
 		collectionRepository,
 		projectRepository,
 		projectScopeService,
-		sandboxProviderProxy,
+		changeListenerProxy,
 	};
 }
 
@@ -581,20 +581,20 @@ describe('KnowledgeCollectionCatalogService', () => {
 			);
 		});
 
-		it('refreshes the agents that used the collection, after the delete', async () => {
-			const { service, collectionRepository, sandboxProviderProxy } = makeService();
+		it('tells the listener which agents used the collection, after the delete', async () => {
+			const { service, collectionRepository, changeListenerProxy } = makeService();
 			const calls: string[] = [];
 			collectionRepository.deleteSharedInProject.mockImplementation(async () => {
 				calls.push('delete');
 				return ['agent-1', 'agent-2'];
 			});
-			sandboxProviderProxy.refreshAgents.mockImplementation(async () => {
+			changeListenerProxy.onCollectionDeleted.mockImplementation(async () => {
 				calls.push('refresh');
 			});
 
 			await service.delete(user, projectId, 'collection-1');
 
-			expect(sandboxProviderProxy.refreshAgents).toHaveBeenCalledExactlyOnceWith([
+			expect(changeListenerProxy.onCollectionDeleted).toHaveBeenCalledExactlyOnceWith([
 				'agent-1',
 				'agent-2',
 			]);
@@ -602,32 +602,32 @@ describe('KnowledgeCollectionCatalogService', () => {
 		});
 
 		it('does not look the collection up, so a missing one also answers success', async () => {
-			const { service, collectionRepository, sandboxProviderProxy } = makeService();
+			const { service, collectionRepository, changeListenerProxy } = makeService();
 
 			await expect(service.delete(user, projectId, 'missing')).resolves.toEqual({
 				success: true,
 			});
 			expect(collectionRepository.findByIdAndProjectId).not.toHaveBeenCalled();
-			expect(sandboxProviderProxy.refreshAgents).toHaveBeenCalledExactlyOnceWith([]);
+			expect(changeListenerProxy.onCollectionDeleted).toHaveBeenCalledExactlyOnceWith([]);
 		});
 
 		it('returns forbidden for a user who cannot update agents in the project', async () => {
 			grantScopes('agent:read');
-			const { service, collectionRepository, sandboxProviderProxy } = makeService();
+			const { service, collectionRepository, changeListenerProxy } = makeService();
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(ForbiddenError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
-			expect(sandboxProviderProxy.refreshAgents).not.toHaveBeenCalled();
+			expect(changeListenerProxy.onCollectionDeleted).not.toHaveBeenCalled();
 		});
 
 		it('returns not found when collections are off', async () => {
-			const { service, collectionRepository, sandboxProviderProxy } = makeService({
+			const { service, collectionRepository, changeListenerProxy } = makeService({
 				collectionsFlag: false,
 			});
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(NotFoundError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
-			expect(sandboxProviderProxy.refreshAgents).not.toHaveBeenCalled();
+			expect(changeListenerProxy.onCollectionDeleted).not.toHaveBeenCalled();
 		});
 	});
 

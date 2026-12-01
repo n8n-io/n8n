@@ -17,7 +17,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import type { KnowledgeCollection } from '../entities';
 import type { KnowledgeWriteRunner } from '../files/knowledge-file.service';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
-import { KnowledgeSandboxProviderProxy } from '../knowledge-sandbox-provider-proxy';
+import { KnowledgeChangeListenerProxy } from '../knowledge-change-listener-proxy';
 import {
 	KnowledgeCollectionRepository,
 	type KnowledgeCollectionSummary,
@@ -49,7 +49,7 @@ export class KnowledgeCollectionCatalogService {
 		private readonly availabilityService: KnowledgeAvailabilityService,
 		private readonly projectRepository: ProjectRepository,
 		private readonly projectScopeService: ProjectScopeService,
-		private readonly sandboxProviderProxy: KnowledgeSandboxProviderProxy,
+		private readonly changeListenerProxy: KnowledgeChangeListenerProxy,
 	) {}
 
 	async create(
@@ -184,7 +184,7 @@ export class KnowledgeCollectionCatalogService {
 		);
 
 		// After the delete, so a runtime rebuilt in between does not keep the collection.
-		await this.sandboxProviderProxy.refreshAgents(agentIds);
+		await this.changeListenerProxy.onCollectionDeleted(agentIds);
 
 		return { success: true };
 	}
