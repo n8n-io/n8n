@@ -91,4 +91,73 @@ describe('TypeOrmStepStore row mapping', () => {
 			'step step-1 is a recorded step without a declaring step, round and position',
 		);
 	});
+
+	it.each([
+		{
+			method: 'loadAllGraphSteps',
+			read: async (store: TypeOrmStepStore) => await store.loadAllGraphSteps('exec-1'),
+		},
+		{
+			method: 'loadGraphStepsByNodeIds',
+			read: async (store: TypeOrmStepStore) =>
+				await store.loadGraphStepsByNodeIds('exec-1', ['tool']),
+		},
+		{
+			method: 'loadFailedGraphSteps',
+			read: async (store: TypeOrmStepStore) => await store.loadFailedGraphSteps('exec-1'),
+		},
+	])('maps each row that $method reads to only the fields of a step record', async ({ read }) => {
+		const repo = { find: vi.fn().mockResolvedValue([row()]) };
+		const store = new TypeOrmStepStore(repo as unknown as Repository<WorkflowStepExecution>);
+
+		expect(await read(store)).toEqual([
+			{ ...recordFields, kind: 'graph', declaringStepId: null, round: null, position: null },
+		]);
+	});
+
+	it('reads the waiting steps of every kind and maps a spawned row with its kind columns', async () => {
+		const repo = {
+			find: vi
+				.fn()
+				.mockResolvedValue([
+					row({ kind: 'spawned', declaringStepId: 'agent-step', round: 2, position: 3 }),
+				]),
+		};
+		const store = new TypeOrmStepStore(repo as unknown as Repository<WorkflowStepExecution>);
+
+		const steps = await store.loadWaitingSteps('exec-1');
+
+		expect(repo.find).toHaveBeenCalledWith({ where: { executionId: 'exec-1', status: 'waiting' } });
+		expect(steps).toEqual([
+			{
+				...recordFields,
+				kind: 'spawned',
+				declaringStepId: 'agent-step',
+				round: 2,
+				position: 3,
+			},
+		]);
+	});
+
+	it('keys the graph steps that loadGraphStepsByKeys reads by step key, as step records', async () => {
+		const query = {
+			where: vi.fn().mockReturnThis(),
+			andWhere: vi.fn().mockReturnThis(),
+			getMany: vi.fn().mockResolvedValue([row()]),
+		};
+		const repo = { createQueryBuilder: vi.fn().mockReturnValue(query) };
+		const store = new TypeOrmStepStore(repo as unknown as Repository<WorkflowStepExecution>);
+
+		const steps = await store.loadGraphStepsByKeys('exec-1', [{ nodeId: 'tool', iteration: 0 }]);
+
+		expect(steps).toEqual({
+			'tool@0': {
+				...recordFields,
+				kind: 'graph',
+				declaringStepId: null,
+				round: null,
+				position: null,
+			},
+		});
+	});
 });
