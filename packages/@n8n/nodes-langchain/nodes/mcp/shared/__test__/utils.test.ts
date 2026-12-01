@@ -22,6 +22,7 @@ import {
 	getAuthHeaders,
 	isMcpContentArray,
 	mapToNodeOperationError,
+	httpStatusFromError,
 	tryRefreshAiGatewayToken,
 	tryRefreshOAuth2Token,
 } from '../utils';
@@ -1429,6 +1430,14 @@ describe('utils', () => {
 		);
 	});
 
+	describe('httpStatusFromError', () => {
+		it('extracts HTTP statuses but ignores JSON-RPC and timeout codes', () => {
+			expect(httpStatusFromError({ code: 503 })).toBe('HTTP 503: ');
+			expect(httpStatusFromError({ code: -32602 })).toBe('');
+			expect(httpStatusFromError({ code: 'ECONNABORTED' })).toBe('');
+		});
+	});
+
 	describe('mapToNodeOperationError', () => {
 		it('should map cancelled connection errors to an execution cancellation message', () => {
 			const node = mockDeep<INode>();
@@ -1437,6 +1446,15 @@ describe('utils', () => {
 			const result = mapToNodeOperationError(node, { type: 'cancelled', error });
 
 			expect(result.message).toBe('Execution was cancelled');
+		});
+
+		it('includes the HTTP status in the description', () => {
+			const node = mockDeep<INode>();
+			const error = Object.assign(new Error('Error POSTing to endpoint:'), { code: 503 });
+
+			const result = mapToNodeOperationError(node, { type: 'connection', error });
+
+			expect(result.description).toBe('HTTP 503: Error POSTing to endpoint:');
 		});
 	});
 });

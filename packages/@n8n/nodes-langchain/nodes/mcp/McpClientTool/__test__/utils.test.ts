@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { convertJsonSchemaToZod } from '@utils/schemaParsing';
 
 import type { McpTool } from '../../shared/types';
-import { buildMcpToolName, isZodObjectSchema, mcpToolToDynamicTool } from '../utils';
+import { getErrorDescriptionFromToolCall, buildMcpToolName, isZodObjectSchema, mcpToolToDynamicTool } from '../utils';
 
 vi.mock('@utils/schemaParsing', () => ({
 	convertJsonSchemaToZod: vi.fn(),
@@ -140,5 +140,14 @@ describe('mcpToolToDynamicTool - attribution', () => {
 			isFromToolkit: true,
 			isMcpTool: true,
 		});
+	});
+});
+
+
+describe('getErrorDescriptionFromToolCall', () => {
+	it('includes the HTTP status from transport errors', () => {
+		expect(
+			getErrorDescriptionFromToolCall({ message: 'Error POSTing to endpoint:', code: 429 }),
+		).toBe('HTTP 429: Error POSTing to endpoint:');
 	});
 });

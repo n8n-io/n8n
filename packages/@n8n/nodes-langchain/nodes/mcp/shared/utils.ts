@@ -87,6 +87,17 @@ function errorHasCode(error: unknown, code: number): boolean {
 	);
 }
 
+/**
+ * Prefix an error message with an HTTP status when the error carries one.
+ * JSON-RPC codes and timeout codes are outside the HTTP range and ignored.
+ */
+export function httpStatusFromError(error: unknown): string {
+	if (!error || typeof error !== 'object' || !('code' in error)) return '';
+	const code = Number((error as { code: unknown }).code);
+	if (!Number.isInteger(code) || code < 100 || code > 599) return '';
+	return `HTTP ${code}: `;
+}
+
 function isUnauthorizedError(error: unknown): boolean {
 	return errorHasCode(error, 401);
 }
@@ -128,13 +139,13 @@ export function mapToNodeOperationError(
 		case 'auth':
 			return new NodeOperationError(node, error.error, {
 				message: 'Could not connect to your MCP server. Authentication failed.',
-				description: error.error.message,
+				description: `${httpStatusFromError(error.error)}${error.error.message}`,
 			});
 		case 'connection':
 		default:
 			return new NodeOperationError(node, error.error, {
 				message: 'Could not connect to your MCP server',
-				description: error.error.message,
+				description: `${httpStatusFromError(error.error)}${error.error.message}`,
 			});
 	}
 }
