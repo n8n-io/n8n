@@ -713,13 +713,40 @@ async function kubectl(
 	return stdout;
 }
 
-/** Match an execution log message for an exact execution ID so numeric IDs like `1` do not match `10`. */
+/** Match an execution log message for an exact execution ID (and optional Bull job ID). */
 export function executionLogPattern(
 	prefix: 'Enqueued execution' | 'Worker started execution' | 'Worker finished execution',
 	executionId: string,
+	jobId?: string,
 ): RegExp {
 	const escapedId = executionId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-	return new RegExp(`${prefix} ${escapedId}\\b`);
+	if (jobId === undefined) {
+		return new RegExp(`${prefix} ${escapedId}\\b`);
+	}
+	const escapedJobId = jobId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	return new RegExp(`${prefix} ${escapedId} \\(job ${escapedJobId}\\)`);
+}
+
+/** Read the monotonic Bull job counter (`bull:jobs:id`) from the cluster's Redis fixture. */
+export async function readRedisBullJobCounter(kubeConfigPath: string): Promise<number> {
+	const raw = (
+		await kubectl(kubeConfigPath, [
+			'exec',
+			'deployment/redis',
+			'--',
+			'redis-cli',
+			'--raw',
+			'GET',
+			'bull:jobs:id',
+		])
+	).trim();
+	if (raw === '') {
+		return 0;
+	}
+	if (!/^\d+$/.test(raw)) {
+		throw new Error(`Unexpected Redis bull:jobs:id value: "${raw}"`);
+	}
+	return Number.parseInt(raw, 10);
 }
 
 function matchesLogNeedle(logs: string, needle: string | RegExp): boolean {
@@ -979,6 +1006,8 @@ async function attachFailureDiagnostics(kubeConfigPath: string): Promise<void> {
 	}
 }
 
+const PLAIN_EXAMPLE_PROFILES = new Set<HelmProfileName>(['standalone', 'minimal']);
+
 /**
  * Run a Helm profile spec against an attached Helm stack (`N8N_HELM_STACK_INFO`)
  * or boot and tear down a self-managed K3s + Helm stack for `profile`.
@@ -988,7 +1017,12 @@ export async function withHelmProfile(
 	run: (ctx: HelmProfileContext) => Promise<void>,
 ): Promise<void> {
 	const attached = readAttachedStackInfo();
-	if (attached && attached.profile !== profile) {
+	const matchesPlainExample =
+		attached !== undefined &&
+		attached.profile === undefined &&
+		PLAIN_EXAMPLE_PROFILES.has(profile) &&
+		attached.example === profile;
+	if (attached && attached.profile !== profile && !matchesPlainExample) {
 		const actual = attached.profile
 			? `profile "${attached.profile}"`
 			: `example "${attached.example}" (no profile)`;
