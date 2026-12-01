@@ -113,11 +113,7 @@ onBeforeUnmount(() => {
 		@action="onUnpublish"
 		@update:open="onDialogOpenUpdate"
 	>
-		<div
-			v-if="affectedCount > 0"
-			:class="$style.content"
-			:data-test-id="`${modalName}-modal`"
-		>
+		<div v-if="affectedCount > 0" :class="$style.content" :data-test-id="`${modalName}-modal`">
 			<N8nIcon :class="$style.icon" icon="triangle-alert" color="warning" size="xlarge" />
 			<div :class="$style.body">
 				<N8nText size="medium">
