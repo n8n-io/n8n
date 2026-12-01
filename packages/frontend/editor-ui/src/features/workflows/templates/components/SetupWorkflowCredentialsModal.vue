@@ -72,13 +72,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-	<N8nDialog
-		:open="modalOpen"
-		size="2xlarge"
-		:container-class="$style.dialog"
-		:header="modalTitle"
-		@update:open="onDialogOpenUpdate"
-	>
+	<N8nDialog :open="modalOpen" size="xlarge" :header="modalTitle" @update:open="onDialogOpenUpdate">
 		<N8nDialogBody :data-test-id="`${modalName}-modal`">
 			<div :class="$style.notice" data-test-id="info-callout">
 				<AppsRequiringCredsNotice :app-credentials="appCredentials" :source="props.data?.source" />
@@ -116,11 +110,6 @@ onUnmounted(() => {
 </template>
 
 <style lang="scss" module>
-// No width token matches the previous 700px modal. 2xlarge is 780px.
-.dialog.dialog {
-	max-width: min(700px, calc(100dvw - var(--spacing--lg)));
-}
-
 .notice {
 	margin-bottom: var(--spacing--2xl);
 }
