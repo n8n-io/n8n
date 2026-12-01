@@ -59,3 +59,18 @@ $input-sizes: (
 	--input--border--shadow--hover: 0 0 0 1px var(--input--border-color--hover);
 	--input--border--shadow--focus: 0 0 0 1px var(--input--border-color--focus);
 }
+
+/**
+ * Danger border and focus ring for a control with aria-invalid="true".
+ * Redeclares the border shadows so that they use the danger colors on this element.
+ */
+@mixin invalid-variables {
+	--focus--outline-color: var(--focus--outline-color--danger);
+	--focus--border-color: var(--focus--border-color--danger);
+	--input--border-color: var(--focus--border-color--danger);
+	--input--border-color--hover: var(--focus--border-color--danger);
+	--input--border-color--focus: var(--focus--border-color--danger);
+	--input--border--shadow: 0 0 0 1px var(--input--border-color);
+	--input--border--shadow--hover: 0 0 0 1px var(--input--border-color--hover);
+	--input--border--shadow--focus: 0 0 0 1px var(--input--border-color--focus);
+}

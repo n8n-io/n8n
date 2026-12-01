@@ -257,6 +257,10 @@ function getInputClass(isEmpty: boolean): string {
 
 	@include focus.focus-within-ring;
 
+	&:has(input[aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
+	}
+
 	&:not(:has([data-disabled])):hover:not(:focus-within) {
 		cursor: text;
 		box-shadow:

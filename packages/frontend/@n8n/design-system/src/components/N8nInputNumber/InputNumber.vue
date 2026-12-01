@@ -266,6 +266,11 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 
 	@include focus.focus-within-ring;
 
+	&[aria-invalid='true'],
+	&:has(> [aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
+	}
+
 	&:hover:not(.isDisabled):not(:focus-within) {
 		box-shadow:
 			var(--input--shadow--hover),

@@ -232,6 +232,12 @@ defineExpose<N8nSelectExposed>({
 	display: inline-flex;
 	width: 100%;
 	--input--color--background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+
+	:global(.el-select .el-input .el-input__inner[aria-invalid='true']) {
+		--focus--outline-color: var(--focus--outline-color--danger);
+		--focus--border-color: var(--focus--border-color--danger);
+		border-color: var(--focus--border-color--danger);
+	}
 }
 
 .withPrepend {

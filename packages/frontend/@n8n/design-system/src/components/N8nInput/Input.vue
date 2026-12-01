@@ -331,6 +331,10 @@ defineExpose({ focus, blur, select });
 
 	@include focus.focus-within-ring;
 
+	&:has(> [aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
+	}
+
 	&:hover:not(.disabled):not(:focus-within) {
 		box-shadow:
 			var(--input--shadow--hover),
