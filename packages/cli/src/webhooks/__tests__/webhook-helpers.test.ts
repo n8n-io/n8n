@@ -3429,10 +3429,7 @@ describe('executeWebhook policy refusals', () => {
 	])(
 		'writes an error chunk and ends an open stream on %s',
 		async (_label, error, content, reported) => {
-			const { res, thrown } = await startWebhook(error, {
-				responseMode: 'streaming',
-				headersSent: true,
-			});
+			const { res, thrown } = await startStreamingWebhook(error);
 
 			expect(thrown).toBeInstanceOf(Error);
 			expect(Container.get(ErrorReporter).error).toHaveBeenCalledTimes(reported ? 1 : 0);
