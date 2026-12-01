@@ -33,8 +33,8 @@ function dataTableTab(id: string): ArtifactTab {
 
 const UPDATED_AT = '2026-09-24T10:00:00.000Z';
 
-function workflowRow(id: string, activeVersionId: string | null = null) {
-	return { id, name: `Workflow ${id}`, updatedAt: UPDATED_AT, activeVersionId };
+function workflowRow(id: string, activeVersionId: string | null = null, isArchived = false) {
+	return { id, name: `Workflow ${id}`, updatedAt: UPDATED_AT, activeVersionId, isArchived };
 }
 
 function dataTableRow(id: string, columnCount: number) {
@@ -79,28 +79,40 @@ describe('useArtifactTabSummaries', () => {
 		expect(mocks.searchWorkflows).toHaveBeenCalledTimes(1);
 		expect(mocks.searchWorkflows).toHaveBeenCalledWith({
 			ids: ['wf-1', 'wf-2'],
-			select: ['id', 'name', 'updatedAt', 'activeVersionId'],
+			select: ['id', 'name', 'updatedAt', 'activeVersionId', 'isArchived'],
 			options: { includeScopes: false },
 		});
 	});
 
-	it('stores the edited time and publish status of each workflow', async () => {
+	it('stores the edited time, publish status, and archive state of each workflow', async () => {
 		mocks.searchWorkflows.mockResolvedValue([
-			workflowRow('wf-1', 'version-1'),
-			workflowRow('wf-2', null),
+			workflowRow('wf-1', 'version-1', false),
+			workflowRow('wf-2', null, false),
+			workflowRow('wf-3', null, true),
 		]);
-		const { getSummary } = setup([workflowTab('wf-1'), workflowTab('wf-2')]);
+		const { getSummary } = setup([workflowTab('wf-1'), workflowTab('wf-2'), workflowTab('wf-3')]);
 		await flushPromises();
 
 		expect(getSummary(workflowTab('wf-1'))).toEqual({
 			updatedAt: UPDATED_AT,
 			type: 'workflow',
+			name: 'Workflow wf-1',
 			published: true,
+			isArchived: false,
 		});
 		expect(getSummary(workflowTab('wf-2'))).toEqual({
 			updatedAt: UPDATED_AT,
 			type: 'workflow',
+			name: 'Workflow wf-2',
 			published: false,
+			isArchived: false,
+		});
+		expect(getSummary(workflowTab('wf-3'))).toEqual({
+			updatedAt: UPDATED_AT,
+			type: 'workflow',
+			name: 'Workflow wf-3',
+			published: false,
+			isArchived: true,
 		});
 	});
 
@@ -217,10 +229,34 @@ describe('useArtifactTabSummaries', () => {
 		// The count includes the system id column, like the data table cards.
 		expect(getSummary(dataTableTab('dt-1'))).toEqual({
 			type: 'data-table',
+			name: 'Table dt-1',
 			updatedAt: UPDATED_AT,
 			columnCount: 4,
 		});
 		expect(getSummary(dataTableTab('dt-2'))).toBeNull();
+	});
+
+	it('uses the loaded name only to correct a stale name from the page load', async () => {
+		mocks.searchWorkflows.mockResolvedValue([{ ...workflowRow('wf-1'), name: 'Current name' }]);
+		const { displayName } = setup([{ ...workflowTab('wf-1'), name: 'Stale name' }]);
+		await flushPromises();
+
+		expect(displayName({ ...workflowTab('wf-1'), name: 'Stale name' })).toBe('Current name');
+	});
+
+	it('shows a rename from this session even when the refresh returns the old name', async () => {
+		mocks.searchWorkflows.mockResolvedValue([{ ...workflowRow('wf-1'), name: 'Name 2' }]);
+		const { tabs, displayName } = setup([{ ...workflowTab('wf-1'), name: 'Name 2' }]);
+		await flushPromises();
+		mocks.searchWorkflows.mockClear();
+
+		// The refresh runs before the rename is saved, so the server still has the old name.
+		tabs.value = [{ ...workflowTab('wf-1'), name: 'Name 3' }];
+		await nextTick();
+		await flushPromises();
+
+		expect(mocks.searchWorkflows).toHaveBeenCalledWith(expect.objectContaining({ ids: ['wf-1'] }));
+		expect(displayName({ ...workflowTab('wf-1'), name: 'Name 3' })).toBe('Name 3');
 	});
 
 	it('does not load details for agent tabs', async () => {

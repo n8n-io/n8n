@@ -6,17 +6,13 @@ import {
 } from '@/app/constants';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
-import { useUIStore } from '@/app/stores/ui.store';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useFocusedNodesStore } from '@/features/ai/assistant/focusedNodes.store';
-import { usePostHog } from '@/app/stores/posthog.store';
 import { useI18n } from '@n8n/i18n';
-import { CANVAS_NODE_CONTEXT_FLAG } from '@n8n/api-types';
 import { getResourcePermissions } from '@n8n/permissions';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
 import { getEmptyGroupAnchor, NodeHelpers, WEBHOOK_NODE_TYPE } from 'n8n-workflow';
-import { computed, type ComputedRef } from 'vue';
+import { computed, type ComputedRef, type Ref } from 'vue';
 import { isPresent } from '@/app/utils/typesUtils';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { usePinnedData } from '@/app/composables/usePinnedData';
@@ -28,6 +24,7 @@ import { injectContextMenuGroupView } from './contextMenuGroupView';
 export type ContextMenuAction =
 	| 'open'
 	| 'copy'
+	| 'paste'
 	| 'toggle_activation'
 	| 'duplicate'
 	| 'execute'
@@ -86,16 +83,14 @@ export function useContextMenuItems(
 	targetNodeIds: ComputedRef<string[]>,
 	targetGroupId?: ComputedRef<string | undefined>,
 	targetReadOnly?: ComputedRef<boolean>,
+	clipboardHasPasteData?: Ref<boolean | undefined>,
 ): ComputedRef<Item[]> {
-	const uiStore = useUIStore();
 	const nodeTypesStore = useNodeTypesStore();
-	const settingsStore = useSettingsStore();
 	const workflowDocumentStore = injectWorkflowDocumentStore();
 	const sourceControlStore = useSourceControlStore();
 	const collaborationStore = useCollaborationStore();
 	const focusedNodesStore = useFocusedNodesStore();
-	const posthog = usePostHog();
-	const { resolveGroupableNodeIds } = useSelectionValidation();
+	const { resolveGroupableNodeIds, isSubworkflowConversionDisabled } = useSelectionValidation();
 	const groupView = injectContextMenuGroupView();
 	const i18n = useI18n();
 
@@ -108,11 +103,13 @@ export function useContextMenuItems(
 		() => getResourcePermissions(workflowDocumentStore?.value?.scopes).workflow,
 	);
 
+	// The canvas carries its own read-only state on the target. The route-based
+	// `uiStore.isReadOnlyView` is not used: an editor embedded outside the
+	// workflow routes (e.g. the Instance AI artifact) is editable on its route.
 	const isReadOnly = computed(
 		() =>
 			(targetReadOnly?.value ?? false) ||
 			sourceControlStore.preferences.branchReadOnly ||
-			uiStore.isReadOnlyView ||
 			!workflowPermissions.value.update ||
 			(workflowDocumentStore?.value?.isArchived ?? false) ||
 			collaborationStore.shouldBeReadOnly,
@@ -159,7 +156,7 @@ export function useContextMenuItems(
 		if (isRestricted(node)) return false;
 
 		const nodeType = nodeTypesStore.getNodeType(node.type, node.typeVersion);
-		if (!nodeType) return false;
+		if (!nodeType || nodeTypesStore.isNodeDeprecated(node)) return false;
 		if (NOT_DUPLICATABLE_NODE_TYPES.includes(nodeType.name)) return false;
 
 		return canAddNodeOfType(nodeType);
@@ -289,9 +286,7 @@ export function useContextMenuItems(
 
 		const onlyStickies = nodes.every((node) => node.type === STICKY_NODE_TYPE);
 		const canExtract =
-			!settingsStore.isSubworkflowConversionDisabled &&
-			nodes.some(isExecutable) &&
-			!nodes.every(isAiSubNode);
+			!isSubworkflowConversionDisabled() && nodes.some(isExecutable) && !nodes.every(isAiSubNode);
 
 		const i18nOptions = isGroupTarget
 			? {
@@ -333,7 +328,7 @@ export function useContextMenuItems(
 						divided: true,
 						label: i18n.baseText('contextMenu.extract', i18nOptions),
 						shortcut: { altKey: true, keys: ['X'] },
-						disabled: isReadOnly.value,
+						disabled: isReadOnly.value || nodes.some(nodeTypesStore.isNodeDeprecated),
 					},
 				];
 
@@ -365,10 +360,7 @@ export function useContextMenuItems(
 		].filter(Boolean) as Item[];
 
 		const addToChatAction: Item | null =
-			!onlyStickies &&
-			nodes.length >= 1 &&
-			posthog.isFeatureEnabled(CANVAS_NODE_CONTEXT_FLAG) &&
-			instanceAi.value
+			!onlyStickies && nodes.length >= 1 && instanceAi.value
 				? {
 						id: 'add_nodes_to_chat',
 						icon: 'sparkles',
@@ -469,11 +461,22 @@ export function useContextMenuItems(
 					label: i18n.baseText('contextMenu.addNode'),
 					disabled: isReadOnly.value,
 				},
+				...(nodeTypesStore.isNodeTypeUnavailable(STICKY_NODE_TYPE)
+					? []
+					: [
+							{
+								id: 'add_sticky' as const,
+								shortcut: { shiftKey: true, keys: ['s'] },
+								label: i18n.baseText('contextMenu.addSticky'),
+								disabled: isReadOnly.value,
+							},
+						]),
 				{
-					id: 'add_sticky',
-					shortcut: { shiftKey: true, keys: ['s'] },
-					label: i18n.baseText('contextMenu.addSticky'),
-					disabled: isReadOnly.value,
+					id: 'paste',
+					label: i18n.baseText('contextMenu.paste'),
+					shortcut: { metaKey: true, keys: ['V'] },
+					// Unknown clipboard content keeps paste enabled; the click explains a failure
+					disabled: isReadOnly.value || clipboardHasPasteData?.value === false,
 				},
 				...layoutActions,
 				...groupViewActions,
@@ -489,7 +492,10 @@ export function useContextMenuItems(
 						? i18n.baseText('contextMenu.activate', i18nOptions)
 						: i18n.baseText('contextMenu.deactivate', i18nOptions),
 					shortcut: { keys: ['D'] },
-					disabled: isReadOnly.value,
+					disabled:
+						isReadOnly.value ||
+						nodes.some(nodeTypesStore.isNodeDeprecated) ||
+						nodes.some(isRestricted),
 				},
 				!onlyStickies && {
 					id: 'toggle_pin',
@@ -581,7 +587,11 @@ export function useContextMenuItems(
 							{
 								id: 'execute',
 								label: i18n.baseText('contextMenu.test'),
-								disabled: isReadOnly.value || isRestricted(nodes[0]) || !isExecutable(nodes[0]),
+								disabled:
+									isReadOnly.value ||
+									isRestricted(nodes[0]) ||
+									!isExecutable(nodes[0]) ||
+									nodeTypesStore.isNodeDeprecated(nodes[0]),
 							},
 							...copyWebhookActions,
 							{
@@ -589,7 +599,7 @@ export function useContextMenuItems(
 								id: 'rename',
 								label: i18n.baseText('contextMenu.rename'),
 								shortcut: { keys: ['Space'] },
-								disabled: isReadOnly.value,
+								disabled: isReadOnly.value || nodeTypesStore.isNodeDeprecated(nodes[0]),
 							},
 							{
 								id: 'replace',

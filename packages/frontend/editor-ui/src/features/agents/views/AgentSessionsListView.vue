@@ -1,19 +1,28 @@
 <script lang="ts" setup>
-import { useMessage } from '@/app/composables/useMessage';
+import { AGENT_SESSION_ASSISTANT_KEY } from '../components/agentBuilderInjectionKeys';
+import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
 import { useToast } from '@n8n/composables/useToast';
+import { AGENT_PREVIEW_HANDOFF_MAX_SESSIONS } from '@n8n/api-types';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
 import { AGENT_SESSION_DETAIL_VIEW } from '@/features/agents/constants';
 import { useThreadTitle } from '@/features/agents/utils/thread-title';
+import { useAgentSessionStop } from '@/features/agents/composables/useAgentSessionStop';
+import { useAgentAttentionFlags } from '@/features/agents/composables/useAgentAttentionFlags';
+import {
+	useAgentTelemetry,
+	type AgentSessionFilterName,
+} from '@/features/agents/composables/useAgentTelemetry';
 import type {
 	AgentExecutionThread,
 	AgentSessionFilters,
 	AgentSessionStatus,
 } from '@/features/agents/composables/useAgentThreadsApi';
 import AgentSessionsFilter from '@/features/agents/components/AgentSessionsFilter.vue';
+import AgentSessionFlagCard from '../components/AgentSessionFlagCard.vue';
 import { useI18n } from '@n8n/i18n';
-import { computed, onBeforeUnmount, onMounted } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import {
@@ -24,11 +33,18 @@ import {
 	N8nTableBase,
 	N8nText,
 } from '@n8n/design-system';
-import type { ActionDropdownItem, IconName } from '@n8n/design-system';
+import type { ActionDropdownItem, DropdownMenuItemProps, IconName } from '@n8n/design-system';
 import { ElSkeletonItem } from 'element-plus';
 
 type TraceTarget = { agentId: string; threadId: string };
 type OriginPresentation = { icon: IconName; label: string };
+
+const sessionFilterFields: Array<[keyof AgentSessionFilters, AgentSessionFilterName]> = [
+	['status', 'status'],
+	['origin', 'origin'],
+	['startDate', 'start_date'],
+	['endDate', 'end_date'],
+];
 
 const props = withDefaults(
 	defineProps<{
@@ -50,17 +66,122 @@ const threadTitleOf = useThreadTitle();
 const route = useRoute();
 const router = useRouter();
 const toast = useToast();
-const message = useMessage();
+const { openAgentConfirmationModal } = useAgentConfirmationModal();
 const sessionsStore = useAgentSessionsStore();
+const agentTelemetry = useAgentTelemetry();
+const sessionAssistant = inject(AGENT_SESSION_ASSISTANT_KEY, undefined);
 let disposed = false;
 let managesStoreLifecycle = false;
 
 const projectId = computed(() => props.projectId ?? (route.params.projectId as string));
 const agentId = computed(() => props.agentId ?? (route.params.agentId as string));
+const { canStop, stoppingSessionIds, stop: stopSession } = useAgentSessionStop(projectId, agentId);
+const {
+	flags: attentionFlags,
+	flaggedSessionIds,
+	count: flaggedSessionCount,
+	dismiss: dismissFlags,
+} = useAgentAttentionFlags(projectId, agentId);
 const hasActiveFilters = computed(() => {
-	const { status, origin, startDate, endDate } = sessionsStore.filters;
-	return status !== 'all' || origin !== 'all' || Boolean(startDate) || Boolean(endDate);
+	const { status, origin, startDate, endDate, sessionIds } = sessionsStore.filters;
+	return (
+		status !== 'all' ||
+		origin !== 'all' ||
+		Boolean(startDate) ||
+		Boolean(endDate) ||
+		sessionIds !== undefined
+	);
 });
+
+/** AgentBuilderView provides the Assistant. It is available when Instance AI is ready. */
+const hasAssistantEnabled = computed(() => sessionAssistant?.isAvailable.value ?? false);
+const sentFlagIds = ref(new Set<string>());
+const unsentFlags = computed(() =>
+	attentionFlags.value.filter(({ id }) => !sentFlagIds.value.has(id)),
+);
+const hasSentToAssistant = computed(() => unsentFlags.value.length === 0);
+
+watch([projectId, agentId], () => {
+	sentFlagIds.value = new Set();
+});
+
+const FLAG_CARD_ACTION = {
+	viewSessions: 'viewSessions',
+	dismiss: 'dismiss',
+} as const;
+
+const flagCardActions = computed<Array<DropdownMenuItemProps<string>>>(() => [
+	{
+		id: FLAG_CARD_ACTION.viewSessions,
+		label: i18n.baseText('agentSessions.flagCard.viewSessions'),
+		icon: { type: 'icon', value: 'eye' },
+		iconSize: 'medium',
+	},
+	{
+		id: FLAG_CARD_ACTION.dismiss,
+		label: i18n.baseText('agentSessions.flagCard.dismiss'),
+		icon: { type: 'icon', value: 'circle-x' },
+		iconSize: 'medium',
+	},
+]);
+
+async function onFlagCardAction(actionId: string) {
+	if (actionId === FLAG_CARD_ACTION.viewSessions) {
+		await onFiltersChange({
+			...sessionsStore.filters,
+			sessionIds: [...flaggedSessionIds.value],
+		});
+		return;
+	}
+
+	if (actionId !== FLAG_CARD_ACTION.dismiss) return;
+	try {
+		await dismissFlags([...attentionFlags.value]);
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agentSessions.flagCard.showError.dismiss'));
+	}
+}
+
+/**
+ * Hand unsent flagged sessions to the Assistant. The first session fills the
+ * context chip. The Assistant reads each session in `threadIds` with `agent-context`,
+ * finds the shared root cause, and fixes the agent.
+ * One hand-off carries at most AGENT_PREVIEW_HANDOFF_MAX_SESSIONS sessions.
+ * Keep the flags until the user dismisses them.
+ */
+async function sendFlaggedSessionsToAssistant() {
+	if (!sessionAssistant || !hasAssistantEnabled.value || hasSentToAssistant.value) return;
+
+	const sentFlags = unsentFlags.value.slice(0, AGENT_PREVIEW_HANDOFF_MAX_SESSIONS);
+	const sentIds = sentFlagIds.value;
+	const threadIds = [...new Set(sentFlags.map(({ sessionId }) => sessionId))];
+	const [firstThreadId] = threadIds;
+	if (!firstThreadId) return;
+
+	const firstThread = sessionsStore.threads.find(({ id }) => id === firstThreadId);
+	try {
+		const handed = await sessionAssistant.handoff({
+			projectId: projectId.value,
+			agentId: agentId.value,
+			threadId: firstThreadId,
+			threadIds,
+			agentName: firstThread?.agentName,
+			initialDraft: {
+				text: i18n.baseText('agentSessions.flagCard.fixPrompt', {
+					adjustToNumber: threadIds.length,
+					interpolate: { count: String(threadIds.length) },
+				}),
+				prefillType: 'handoff_agent_change_request',
+			},
+		});
+		if (!handed) return;
+		for (const { id } of sentFlags) {
+			sentIds.add(id);
+		}
+	} catch (error) {
+		toast.showError(error, i18n.baseText('instanceAi.handoff.openFailed.title'));
+	}
+}
 
 function onVisibilityChange() {
 	// Refresh as soon as the user returns to the tab — auto-refresh is
@@ -108,9 +229,12 @@ function formatDuration(ms: number): string {
 	return Number.isInteger(seconds) ? `${seconds}s` : `${seconds.toFixed(1)}s`;
 }
 
-function statusColor(status: AgentSessionStatus): 'success' | 'danger' | 'warning' | 'text-base' {
+function statusColor(
+	status: AgentSessionStatus,
+): 'success' | 'danger' | 'warning' | 'secondary' | 'text-base' {
 	if (status === 'succeeded') return 'success';
 	if (status === 'error') return 'danger';
+	if (status === 'awaiting') return 'secondary';
 	if (status === 'running') return 'text-base';
 	return 'warning';
 }
@@ -127,6 +251,8 @@ function statusLabel(status: AgentSessionStatus): string {
 			return i18n.baseText('agentSessions.status.cancelled');
 		case 'interrupted':
 			return i18n.baseText('agentSessions.status.interrupted');
+		case 'awaiting':
+			return i18n.baseText('agentSessions.status.awaiting');
 	}
 }
 
@@ -151,12 +277,22 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 			return { icon: 'flask-conical', label: i18n.baseText('agentSessions.origin.mcp') };
 		case 'workflow':
 			return { icon: 'workflow', label: i18n.baseText('agentSessions.origin.workflow') };
+		case 'n8n_chat_production':
+			return { icon: 'message-square', label: i18n.baseText('agentSessions.origin.n8nChat') };
+		case 'webhook':
+			return { icon: 'plug', label: i18n.baseText('agentSessions.origin.webhook') };
+		case 'public_api':
+			return { icon: 'plug', label: i18n.baseText('agentSessions.origin.publicApi') };
 		case 'slack':
 		case 'telegram':
 		case 'linear':
 		case 'discord':
 		case 'teams':
 			return { icon: source, label: source.charAt(0).toUpperCase() + source.slice(1) };
+		case 'whatsapp':
+			// The generic capitalize-first-letter above would produce "Whatsapp",
+			// misspelling the brand name — WhatsApp has an internal capital.
+			return { icon: source, label: 'WhatsApp' };
 		case 'chat':
 		case 'n8n_chat':
 		case undefined:
@@ -171,6 +307,15 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 
 function rowActions(thread: AgentExecutionThread): Array<ActionDropdownItem<string>> {
 	const actions: Array<ActionDropdownItem<string>> = [];
+	if (thread.status === 'running' && canStop.value) {
+		actions.push({
+			id: 'stop',
+			label: i18n.baseText('agentSessions.stop'),
+			icon: 'square',
+			variant: 'destructive',
+			disabled: stoppingSessionIds.value.has(thread.id),
+		});
+	}
 
 	if (thread.parentThreadId && thread.parentAgentId) {
 		actions.push({
@@ -203,6 +348,16 @@ function onViewTrace(target: TraceTarget) {
 }
 
 async function onAction(actionId: string, thread: AgentExecutionThread) {
+	if (actionId === 'stop') {
+		if (thread.status !== 'running') return;
+		const targetProjectId = projectId.value;
+		const targetAgentId = agentId.value;
+		if (await stopSession(thread.id)) {
+			await sessionsStore.refreshThreads(targetProjectId, targetAgentId);
+		}
+		return;
+	}
+
 	if (actionId === 'goToParentRun') {
 		if (!thread.parentAgentId || !thread.parentThreadId) return;
 		onViewTrace({
@@ -214,15 +369,13 @@ async function onAction(actionId: string, thread: AgentExecutionThread) {
 
 	if (actionId !== 'delete') return;
 
-	const confirmed = await message.confirm(
-		i18n.baseText('agentSessions.deleteConfirm.message'),
-		i18n.baseText('agentSessions.deleteConfirm.headline'),
-		{
-			type: 'warning',
-			confirmButtonText: i18n.baseText('agentSessions.deleteConfirm.confirmButtonText'),
-			cancelButtonText: '',
-		},
-	);
+	const confirmed = await openAgentConfirmationModal({
+		title: i18n.baseText('agentSessions.deleteConfirm.headline'),
+		description: i18n.baseText('agentSessions.deleteConfirm.message'),
+		isDestructive: true,
+		confirmButtonText: i18n.baseText('agentSessions.deleteConfirm.confirmButtonText'),
+		cancelButtonText: i18n.baseText('generic.cancel'),
+	});
 
 	if (confirmed !== MODAL_CONFIRM) return;
 
@@ -251,6 +404,14 @@ function onAutoRefreshChange(enabled: boolean) {
 }
 
 async function onFiltersChange(value: AgentSessionFilters) {
+	const filterNames = sessionFilterFields
+		.filter(
+			([field]) => JSON.stringify(sessionsStore.filters[field]) !== JSON.stringify(value[field]),
+		)
+		.map(([, name]) => name);
+	if (filterNames.length > 0) {
+		agentTelemetry.trackAppliedSessionFilter({ agentId: agentId.value, filterNames });
+	}
 	try {
 		await sessionsStore.setFilters(projectId.value, agentId.value, value);
 	} catch (error) {
@@ -270,6 +431,14 @@ async function onFiltersChange(value: AgentSessionFilters) {
 			/>
 			<AgentSessionsFilter :model-value="sessionsStore.filters" @filter-changed="onFiltersChange" />
 		</div>
+		<AgentSessionFlagCard
+			:count="flaggedSessionCount"
+			:actions="flagCardActions"
+			:has-assistant-enabled="hasAssistantEnabled"
+			:has-sent-to-assistant="hasSentToAssistant"
+			@fix-error="sendFlaggedSessionsToAssistant"
+			@action="onFlagCardAction"
+		/>
 		<div :class="$style.tableContainer">
 			<N8nTableBase :class="$style.sessionsTable">
 				<tbody>
@@ -567,6 +736,10 @@ async function onFiltersChange(value: AgentSessionFilters) {
 		border-left-color: var(--border-color--warning);
 	}
 
+	&[data-status='awaiting'] .titleCell {
+		border-left-color: var(--color--secondary);
+	}
+
 	&:hover {
 		background-color: var(--execution-card--color--background--hover);
 	}
@@ -640,6 +813,10 @@ async function onFiltersChange(value: AgentSessionFilters) {
 			border-left-color: var(--border-color--warning);
 		}
 
+		&[data-status='awaiting'] {
+			border-left-color: var(--color--secondary);
+		}
+
 		td {
 			display: block;
 			width: auto;
@@ -681,6 +858,13 @@ async function onFiltersChange(value: AgentSessionFilters) {
 			display: block;
 			width: 100%;
 		}
+	}
+
+	// A block td treats `height` as fixed, not as a minimum like a table cell does.
+	// Let the two-line empty state grow instead of being clipped.
+	.wrapper .sessionsTable .lastRow td {
+		height: auto;
+		min-height: var(--height--2xl);
 	}
 
 	.wrapper .sessionsTable .skeletonRow td:not(:first-child) {

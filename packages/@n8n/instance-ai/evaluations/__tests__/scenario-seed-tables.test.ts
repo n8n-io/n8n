@@ -1,15 +1,18 @@
+import type { InstanceAiEvalExecutionResult } from '@n8n/api-types';
 import { vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import type { N8nClient } from '../clients/n8n-client';
 import { SEED_NAME_RE } from '../harness/conversation-seed';
 import type { EvalLogger } from '../harness/logger';
+import { executeScenario } from '../harness/scenario-execution';
 import {
 	buildSeededTablesNote,
 	dedupeScenarioSeedTables,
 	evictLeftoverSeedTables,
 	reseedScenarioTables,
 	scenariosRequireSerialSeeding,
+	workflowDataTableKeys,
 	uniquifySeedTableNames,
 } from '../harness/seed-tables';
 import type { ExecutionScenario } from '../types';
@@ -365,5 +368,83 @@ describe('evictLeftoverSeedTables', () => {
 		await expect(
 			evictLeftoverSeedTables(broken, [jobApplications], new Set(['left-1']), silentLogger),
 		).resolves.toBeUndefined();
+	});
+});
+
+describe('executeScenario with seeded tables', () => {
+	it('asks the server to read the reseeded tables live', async () => {
+		// A budget stop ends the scenario before verification, so only the execute call runs.
+		const executeWithLlmMock = vi.fn<N8nClient['executeWithLlmMock']>().mockResolvedValue({
+			executionId: 'exec-1',
+			success: false,
+			nodeResults: {},
+			errors: ['Execution exceeded its 895s eval budget and was stopped'],
+		} as unknown as InstanceAiEvalExecutionResult);
+		const client = {
+			seedDataTableRows: vi.fn().mockResolvedValue(undefined),
+			executeWithLlmMock,
+		} as unknown as N8nClient;
+
+		await expect(
+			executeScenario(
+				client,
+				'wf-1',
+				scenario({ seedDataTables: [jobApplications] }),
+				[],
+				silentLogger,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				{ threadId: 'thread-1', tableIdsByName: { 'Job Applications': 'dt-real-1' } },
+			),
+		).rejects.toThrow();
+
+		expect(executeWithLlmMock.mock.calls[0][4]).toEqual(['dt-real-1']);
+	});
+});
+
+describe('workflowDataTableKeys', () => {
+	const node = (dataTableId: unknown, type = 'n8n-nodes-base.dataTable', disabled = false) => ({
+		type,
+		disabled,
+		parameters: { dataTableId },
+	});
+
+	it('keys each bound table once, by id or by lower-cased name', () => {
+		expect(
+			workflowDataTableKeys({
+				nodes: [
+					node({ __rl: true, mode: 'id', value: 'dt-2' }),
+					node({ __rl: true, mode: 'name', value: 'Sent Posts' }),
+					node('dt-2', 'n8n-nodes-base.dataTableTool'),
+					node({ __rl: true, mode: 'list', value: 'dt-1' }),
+				],
+			}),
+		).toEqual(['id:dt-1', 'id:dt-2', 'name:sent posts']);
+	});
+
+	it('keys an id-mode node by its cached table name, so both modes share one key', () => {
+		expect(
+			workflowDataTableKeys({
+				nodes: [
+					node({ __rl: true, mode: 'id', value: 'dt-7', cachedResultName: 'Sent Posts' }),
+					node({ __rl: true, mode: 'name', value: 'sent posts' }),
+				],
+			}),
+		).toEqual(['name:sent posts']);
+	});
+
+	it('skips disabled nodes, other node types and unbound locators', () => {
+		expect(
+			workflowDataTableKeys({
+				nodes: [
+					node('dt-1', 'n8n-nodes-base.dataTable', true),
+					node('dt-2', 'n8n-nodes-base.removeDuplicates'),
+					node({ __rl: true, mode: 'id', value: '' }),
+				],
+			}),
+		).toEqual([]);
+		expect(workflowDataTableKeys(undefined)).toEqual([]);
 	});
 });

@@ -29,9 +29,6 @@ const emit = defineEmits<N8nDateRangePickerRootEmits>();
 const telemetry = useTelemetry();
 
 const upgradeModal = ref(false);
-function showUpgradeModal() {
-	upgradeModal.value = true;
-}
 
 const actionType = ref<'preset' | 'custom'>('custom');
 
@@ -129,6 +126,15 @@ function syncData(isOpen: boolean) {
 	telemetry.track('User updated insights time range', trackData);
 }
 const open = ref(false);
+
+function showUpgradeModal() {
+	// The picker popover stacks above dialogs. Close it before the upgrade dialog opens.
+	// A close applies the local range. Restore the parent range first so this close does not apply a custom selection.
+	syncWithParentValue();
+	open.value = false;
+	upgradeModal.value = true;
+}
+
 watch(open, (opened) => {
 	if (opened) {
 		actionType.value = 'custom';
@@ -164,7 +170,7 @@ function isActiveRange(presetValue: number) {
 	<!-- eslint-disable vue/no-multiple-template-root -->
 	<N8nDateRangePicker v-model="range" v-model:open="open" :max-value :min-value>
 		<template #trigger>
-			<N8nButton variant="subtle" icon="calendar">{{ formattedRange }}</N8nButton>
+			<N8nButton variant="outline" icon="calendar">{{ formattedRange }}</N8nButton>
 		</template>
 		<template #presets>
 			<N8nButton

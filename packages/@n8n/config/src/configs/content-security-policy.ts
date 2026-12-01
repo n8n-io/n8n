@@ -2,7 +2,7 @@ import { NONCE_PLACEHOLDER } from '@n8n/constants';
 import { z } from 'zod';
 
 /**
- * The [Level 3](https://web.dev/articles/strict-csp) policy n8n reports on by default.
+ * The [Level 3](https://web.dev/articles/strict-csp) policy n8n enforces by default.
  *
  * {@link NONCE_PLACEHOLDER} takes the response's nonce when n8n serves the header.
  */
@@ -77,7 +77,7 @@ const invalid = (message: string): ParseResult => ({ ok: false, message });
 /**
  * Characters `res.setHeader` refuses with `ERR_INVALID_CHAR` - anything outside tab,
  * printable ASCII and the latin1 high range. A policy carrying one would throw while
- * serving every HTML response, so it is rejected here instead: exactly the values Node
+ * serving a response, so it is rejected here instead: exactly the values Node
  * refuses, so a policy that works today keeps working.
  */
 const HEADER_UNSAFE_CHARACTER = /[^\t\x20-\x7e\x80-\xff]/;

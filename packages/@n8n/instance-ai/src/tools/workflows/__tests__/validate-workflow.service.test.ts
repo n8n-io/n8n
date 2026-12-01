@@ -223,7 +223,7 @@ describe('validateWorkflowConfig', () => {
 				}),
 			);
 			const node = makeNode({
-				type: 'n8n-nodes-base.openAi',
+				type: '@n8n/n8n-nodes-langchain.openAi',
 				credentials: {
 					openAiApi: {
 						id: null,
@@ -247,7 +247,7 @@ describe('validateWorkflowConfig', () => {
 				}),
 			);
 			const node = makeNode({
-				type: 'n8n-nodes-base.openAi',
+				type: '@n8n/n8n-nodes-langchain.openAi',
 				credentials: {
 					openAiApi: { id: AI_GATEWAY_MANAGED_TAG, name: 'Gateway credits' } as unknown as {
 						id: string;
@@ -659,6 +659,27 @@ describe('validateWorkflowConfig', () => {
 			expect(result.issues['HTTP Request'].execution).toBe(true);
 			expect(result.summary).toContain(
 				'HTTP Request: execution: A previous execution of this node failed: connect ECONNREFUSED',
+			);
+		});
+
+		it('flags a node whose most recent execution failed with an error n8n redacted', async () => {
+			const context = createMockContext();
+			(context.workflowService.getAsWorkflowJSON as Mock).mockResolvedValue(
+				makeWorkflow([makeNode({ name: 'HTTP Request' })]),
+			);
+			(context.nodeService.getDescription as Mock).mockResolvedValue(
+				makeDescription({ credentials: [] }),
+			);
+			stubLatestRunData(context, {
+				'HTTP Request': [{ redactedError: { type: 'NodeApiError', httpCode: '404' } }],
+			});
+
+			const result = await validateWorkflowConfig(context, { workflowId: 'w1' });
+
+			expect(result.valid).toBe(false);
+			expect(result.issues['HTTP Request'].execution).toBe(true);
+			expect(result.summary).toContain(
+				'HTTP Request: execution: A previous execution of this node failed: NodeApiError error (404) (details hidden by n8n)',
 			);
 		});
 
@@ -1086,7 +1107,7 @@ describe('validateWorkflowConfig', () => {
 	});
 
 	describe('chat model validation', () => {
-		it('flags deprecated catalog models before execution', async () => {
+		it('does not mark a model that the catalog marks deprecated as invalid', async () => {
 			getCachedCatalogMock.mockResolvedValueOnce({
 				google: {
 					id: 'google',
@@ -1120,8 +1141,8 @@ describe('validateWorkflowConfig', () => {
 
 			const result = await validateWorkflowConfig(context, { workflow: makeWorkflow([node]) });
 
-			expect(result.valid).toBe(false);
-			expect(result.summary.some((line) => line.includes('deprecated'))).toBe(true);
+			expect(result.valid).toBe(true);
+			expect(result.summary.some((line) => line.includes('deprecated'))).toBe(false);
 		});
 
 		it('honors ignoreIssues: ["chatModel"] to suppress chat model validation issues', async () => {
@@ -1135,6 +1156,7 @@ describe('validateWorkflowConfig', () => {
 							id: 'gemini-3-flash-preview',
 							name: 'Gemini 3 Flash Preview',
 							releaseDate: '2025-12-01',
+							temperature: false,
 							toolCall: true,
 						},
 					},
@@ -1152,7 +1174,8 @@ describe('validateWorkflowConfig', () => {
 				name: 'Gemini Model',
 				type: '@n8n/n8n-nodes-langchain.lmChatGoogleGemini',
 				parameters: {
-					model: { __rl: true, mode: 'id', value: 'models/gemini-2.5-flash' },
+					model: { __rl: true, mode: 'id', value: 'gemini-3-flash-preview' },
+					options: { temperature: 0.5 },
 				},
 			});
 

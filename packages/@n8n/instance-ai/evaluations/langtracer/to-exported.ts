@@ -43,6 +43,7 @@ export interface LangTracerCreateCaseBody {
 	 *  promote/scrub over there, so pushing one would fabricate provenance. */
 	seed?: PushableSeed;
 	credentialFixture?: string;
+	requiresMemoryCompaction?: boolean;
 }
 
 type InlineSeed = Extract<CaseSeed, { mode: 'inline' }>;
@@ -70,14 +71,15 @@ export interface ToLangTracerOptions {
  *  already holds, and such a case is barred from suites anyway. Returns a
  *  human-readable reason, else null. */
 export function unsupportedPushReason(testCase: EvalTestCaseInput): string | null {
+	const agentRuntimeFields = agentRuntimeFieldsIn(testCase);
+	if (agentRuntimeFields.length > 0) {
+		return `uses ${agentRuntimeFields.join(', ')}, which the LangTracer case-write contract does not carry yet. Pushing would strip them and land a broken assistant case. Keep the case on disk until lang-tracer supports them.`;
+	}
 	if (testCase.credentials?.some((credential) => credential.description !== undefined)) {
 		return 'seeds credential descriptions, which the current LangTracer case-write schema does not store. Keep the case on disk until that contract supports descriptions.';
 	}
 	if (testCase.promptVersion !== undefined) {
 		return 'pins promptVersion, which the current case-write contract does not carry. Keep the case on disk.';
-	}
-	if (testCase.buildMode !== undefined) {
-		return 'pins buildMode, which the current LangTracer write/export contract does not carry. Keep the case on disk until that contract supports the mode.';
 	}
 	if (testCase.allowUserExecution) {
 		return 'enables user execution, which the current LangTracer write/export contract does not carry.';
@@ -126,6 +128,22 @@ export function unsupportedPushReason(testCase: EvalTestCaseInput): string | nul
 	}
 }
 
+/** Every agent runtime contract field the case uses, by name. */
+function agentRuntimeFieldsIn(testCase: EvalTestCaseInput): string[] {
+	const scenarios = testCase.executionScenarios ?? [];
+	const sessions = scenarios.flatMap((scenario) => scenario.sessions ?? []);
+	const seedTables = testCase.seed?.mode === 'inline' ? testCase.seed.dataTables : [];
+	const used: Array<[string, boolean]> = [
+		['agentRun', testCase.agentRun !== undefined],
+		['userTurns', scenarios.some((scenario) => scenario.userTurns !== undefined)],
+		['sessions', sessions.length > 0],
+		['expectations', scenarios.some((scenario) => scenario.expectations !== undefined)],
+		['session expectations', sessions.some((session) => session.expectations !== undefined)],
+		['seed.dataTables[].rows', seedTables.some((table) => table.rows !== undefined)],
+	];
+	return used.filter(([, isUsed]) => isUsed).map(([field]) => field);
+}
+
 /** Map a schema-parsed disk case to a create-case body. `conversation.text` is already
  *  collapsed to a string by the loader schema, so no further normalization is needed. */
 export function diskCaseToLangTracerCreate(
@@ -160,6 +178,9 @@ export function diskCaseToLangTracerCreate(
 	// Replay never reaches here — `unsupportedPushReason` skips those cases upstream.
 	if (testCase.seed?.mode === 'inline') body.seed = pushableSeed(testCase.seed);
 	if (testCase.credentialFixture !== undefined) body.credentialFixture = testCase.credentialFixture;
+	if (testCase.requiresMemoryCompaction !== undefined) {
+		body.requiresMemoryCompaction = testCase.requiresMemoryCompaction;
+	}
 
 	return body;
 }

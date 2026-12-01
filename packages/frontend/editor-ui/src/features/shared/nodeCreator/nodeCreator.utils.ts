@@ -20,7 +20,6 @@ import {
 	AI_CATEGORY_ROOT_NODES,
 	AI_CATEGORY_VECTOR_STORES,
 	AI_SUBCATEGORY,
-	AI_TRANSFORM_NODE_TYPE,
 	BETA_NODES,
 	CORE_NODES_CATEGORY,
 	DEFAULT_SUBCATEGORY,
@@ -43,13 +42,14 @@ import type { NodeViewItemSection } from './views/viewsData';
 
 import { stripToolSuffix, useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { toPolicyNodeType } from '@/app/utils/credentialOnlyNodes';
-import { getNodeTypeRestriction } from '@n8n/frontend-module-type-availability-policies';
+import {
+	getNodeTypeRestriction,
+	type TypeRestriction,
+} from '@n8n/frontend-module-type-availability-policies';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { NodeIconSource } from '@/app/utils/nodeIcon';
 import { getN8nAgentsNodeName } from '@/experiments/inlineAgents/useInlineAgentsExperiment';
 import { SampleTemplates } from '@/features/workflows/templates/utils/workflowSamples';
-import type { NodeTypeAvailability } from '@n8n/api-types';
 import type { IconName } from '@n8n/design-system';
 import type { INodeOutputConfiguration, NodeConnectionType } from 'n8n-workflow';
 import { NodeConnectionTypes, SEND_AND_WAIT_OPERATION } from 'n8n-workflow';
@@ -251,11 +251,6 @@ export function searchNodes(
 	items: INodeCreateElement[],
 	additionalFactors = {},
 ) {
-	const askAiEnabled = useSettingsStore().isAskAiEnabled;
-	if (!askAiEnabled) {
-		items = items.filter((item) => item.key !== AI_TRANSFORM_NODE_TYPE);
-	}
-
 	const trimmedFilter = removeTrailingTrigger(searchFilter).toLowerCase();
 
 	// We have a snapshot of this call in sublimeSearch.test.ts to assert practical order for some cases
@@ -296,13 +291,26 @@ export function searchNodes(
 export function flattenCreateElements(items: INodeCreateElement[]): INodeCreateElement[] {
 	return items.map((item) => (item.type === 'section' ? item.children : item)).flat();
 }
-/** Restriction lookups for node creator items, with credential-only nodes following HTTP Request. */
-export function getNodeItemRestriction(nodeTypeName: string): NodeTypeAvailability | null {
-	return getNodeTypeRestriction(toPolicyNodeType(nodeTypeName));
+/**
+ * Restriction lookups for node creator items. The policy module composes the answer for a
+ * credential-only node from HTTP Request and the credential type it wraps.
+ */
+export function getNodeItemRestriction(nodeTypeName: string): TypeRestriction | undefined {
+	return getNodeTypeRestriction(nodeTypeName) ?? undefined;
 }
 
 export function isNodeItemRestricted(nodeTypeName: string): boolean {
-	return getNodeItemRestriction(nodeTypeName) !== null;
+	return getNodeItemRestriction(nodeTypeName) !== undefined;
+}
+
+/**
+ * A trigger row drops "Trigger" from its name only when it is the app's one row. A restricted
+ * trigger, or one kept apart from its restricted app node, needs the full name to tell them apart.
+ */
+export function keepsFullTriggerName(nodeTypeName: string): boolean {
+	return (
+		isNodeItemRestricted(nodeTypeName) || isNodeItemRestricted(nodeTypeName.replace('Trigger', ''))
+	);
 }
 
 type IsRestricted = (nodeTypeName: string) => boolean;

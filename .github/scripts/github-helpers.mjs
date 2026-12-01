@@ -13,7 +13,7 @@ const require = createRequire(import.meta.url);
 /** @returns { typeof import('semver') } */
 const loadSemver = () => require('semver');
 
-export const CURRENT_MAJOR_VERSION = 2;
+export const CURRENT_MAJOR_VERSION = 3;
 export const RELEASE_CANDIDATE_BRANCH_PREFIX = 'release-candidate/';
 
 export const RELEASE_TRACKS = /** @type { const } */ ([
@@ -21,7 +21,15 @@ export const RELEASE_TRACKS = /** @type { const } */ ([
 	'stable',
 	'beta',
 	'v1',
+	'v2',
 ]);
+
+const MAINTENANCE_BRANCHES = /** @type { const } */ ({ v1: '1.x', v2: '2.x' });
+
+/** @param {ReleaseTrack} track */
+function maintenanceBranchForTrack(track) {
+	return track === 'v1' || track === 'v2' ? MAINTENANCE_BRANCHES[track] : null;
+}
 
 /**
  * @typedef { InstanceType<typeof import("@actions/github/lib/utils").GitHub> } GitHubInstance
@@ -110,9 +118,8 @@ export function resolveReleaseTagForTrack(track) {
 }
 
 /**
- * Resolve a release track tag (stable/beta/etc.) to the corresponding
- * release-candidate/<major>.<minor>.x branch, based on the n8n@<x.y.z> tag
- * pointing at the same commit.
+ * Resolve a track to its maintenance branch or use the release tag to resolve
+ * its release-candidate branch.
  *
  * Queries tags via `git ls-remote` so it works with shallow checkouts where
  * the tags aren't present locally.
@@ -122,31 +129,28 @@ export function resolveReleaseTagForTrack(track) {
  * @param { ReleaseTrack } track
  * */
 export function resolveRcBranchForTrack(track) {
-	if (track === 'v1') {
-		return '1.x';
-	}
+	const maintenanceBranch = maintenanceBranchForTrack(track);
+	if (maintenanceBranch) return maintenanceBranch;
 
 	const tagToSha = listRemoteTagsWithCommits();
 	const trackSha = tagToSha.get(track);
 	if (!trackSha) return null;
 
-	const tagsAtCommit = [...tagToSha]
-		.filter(([, sha]) => sha === trackSha)
-		.map(([tag]) => tag);
+	const tagsAtCommit = [...tagToSha].filter(([, sha]) => sha === trackSha).map(([tag]) => tag);
 
 	const releaseTag = pickHighestReleaseTag(tagsAtCommit);
 	if (!releaseTag) return null;
 
-	const parsed = loadSemver().parse(stripReleasePrefixes(releaseTag));
-	if (!parsed) return null;
-
-	return `release-candidate/${parsed.major}.${parsed.minor}.x`;
+	return tagVersionInfoToReleaseCandidateBranchName({
+		tag: releaseTag,
+		version: stripReleasePrefixes(releaseTag),
+	});
 }
 
 /**
  * Takes a TagVersionInfo object and returns a rc-branch name.
  *
- * e.g. release-candidate/2.8.x or 1.x
+ * e.g. release-candidate/3.5.x or 2.x
  *
  * @param {import('./github-helpers.mjs').TagVersionInfo} tagVersionInfo
  *
@@ -387,7 +391,9 @@ export function initGithub() {
 	}
 
 	if (!actionsGithub) {
-		throw new Error('No Octokit client: call setOctokit() or install the .github/scripts dependencies');
+		throw new Error(
+			'No Octokit client: call setOctokit() or install the .github/scripts dependencies',
+		);
 	}
 	const token = ensureEnvVar('GITHUB_TOKEN');
 	const octokit = actionsGithub.getOctokit(token);
@@ -415,26 +421,6 @@ export async function getPullRequestById(pullRequestId) {
 }
 
 /**
- * Open PRs whose head is `headOwner:headBranch`, newest first.
- *
- * @param { string } headOwner Owner of the head repository (a fork owner or this org).
- * @param { string } headBranch
- * @returns { Promise<any[]> }
- */
-export async function listOpenPullRequestsByHead(headOwner, headBranch) {
-	const { octokit, owner, repo } = initGithub();
-
-	const pullRequests = await octokit.rest.pulls.list({
-		owner,
-		repo,
-		state: 'open',
-		head: `${headOwner}:${headBranch}`,
-	});
-
-	return pullRequests.data;
-}
-
-/**
  * Returns the set of files changed in a PR, including previous filenames for renames.
  *
  * @param { number } pullRequestNumber
@@ -454,90 +440,6 @@ export async function getChangedFiles(pullRequestNumber) {
 		...files.map((file) => file.filename),
 		...files.map((file) => file.previous_filename).filter((filename) => filename !== undefined),
 	]);
-}
-
-/**
- * Returns all files changed in a PR with full metadata including line counts.
- *
- * @param { number } pullRequestNumber
- * @returns { Promise<Array<{ filename: string, additions: number, deletions: number, previous_filename?: string }>> }
- * */
-export async function getPrFiles(pullRequestNumber) {
-	const { octokit, owner, repo } = initGithub();
-
-	return await octokit.paginate(octokit.rest.pulls.listFiles, {
-		owner,
-		repo,
-		pull_number: pullRequestNumber,
-		per_page: 100,
-	});
-}
-
-/**
- * Returns all reviews submitted on a PR, in submission order.
- *
- * @param { number } pullRequestNumber
- * @returns { Promise<Array<{ user: { login: string } | null, state: string, submitted_at?: string }>> }
- * */
-export async function getPrReviews(pullRequestNumber) {
-	const { octokit, owner, repo } = initGithub();
-
-	return await octokit.paginate(octokit.rest.pulls.listReviews, {
-		owner,
-		repo,
-		pull_number: pullRequestNumber,
-		per_page: 100,
-	});
-}
-
-/**
- * Test whether a user is an active member of an org team.
- *
- * Team slugs are the part after the org, e.g. `catalysts` for
- * `@n8n-io/catalysts`. Requires a token with org members read access
- * (the plain GITHUB_TOKEN cannot read team membership). Returns false
- * for pending invitations and for teams that do not exist.
- *
- * @param { string } teamSlug
- * @param { string } username
- * @returns { Promise<boolean> }
- * */
-export async function isTeamMember(teamSlug, username) {
-	const { octokit, owner } = initGithub();
-
-	try {
-		const { data } = await octokit.rest.teams.getMembershipForUserInOrg({
-			org: owner,
-			team_slug: teamSlug,
-			username,
-		});
-		return data.state === 'active';
-	} catch (ex) {
-		if (ex?.status === 404) return false;
-		throw ex;
-	}
-}
-
-/**
- * Create (or overwrite) a commit status on the given SHA. A ruleset can list
- * the status context as a required check to gate merges on it.
- *
- * @param { string } sha
- * @param {{ state: 'success' | 'failure' | 'pending' | 'error', context: string, description: string, targetUrl?: string }} status
- */
-export async function setCommitStatus(sha, { state, context, description, targetUrl }) {
-	const { octokit, owner, repo } = initGithub();
-
-	await octokit.rest.repos.createCommitStatus({
-		owner,
-		repo,
-		sha,
-		state,
-		context,
-		// The API rejects descriptions longer than 140 characters.
-		description: description.length > 140 ? `${description.slice(0, 139)}…` : description,
-		target_url: targetUrl,
-	});
 }
 
 /**

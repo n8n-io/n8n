@@ -12,9 +12,8 @@ import type { EvaluationConfig, TestRun, User } from '@n8n/db';
 import { EvaluationCollectionRepository, EvaluationConfigRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
-import { ForbiddenError } from '@/errors/response-errors/forbidden.error';
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
+import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import { userHasScopes } from '@/permissions.ee/check-access';
 import { Telemetry } from '@/telemetry';
 
 import { runMetricScales } from '../metric-scales';
@@ -109,7 +108,18 @@ export class EvalInsightsService {
 			throw new ForbiddenError('AI Assistant license required for eval-collection insights');
 		}
 
-		const detail = await this.collectionRepo.getDetailByIdAndWorkflowId(collectionId, workflowId);
+		// The insights are built from case inputs and outputs, which come from run
+		// data. A custom project role can hold `workflow:read` without `execution:read`.
+		// Check before the cache lookup so a cached envelope is not served either.
+		if (!(await userHasScopes(user, ['execution:read'], false, { workflowId }))) {
+			throw new NotFoundError('Collection not found');
+		}
+
+		const detail = await this.collectionRepo.getDetailByIdAndWorkflowId(
+			collectionId,
+			workflowId,
+			{},
+		);
 		if (!detail) {
 			throw new NotFoundError('Collection not found');
 		}
@@ -130,6 +140,7 @@ export class EvalInsightsService {
 		const config = await this.evalConfigRepo.findByIdAndWorkflowId(
 			detail.collection.evaluationConfigId,
 			workflowId,
+			{},
 		);
 		// Default scales from the current config (name-based heuristic when gone).
 		// Each run overrides these with its own frozen snapshot below, so a later
@@ -188,7 +199,7 @@ export class EvalInsightsService {
 		// Cache only successful envelopes; a fallback stays uncached so the next
 		// view re-attempts the LLM (see the cache short-circuit above).
 		if (response.status === 'ok') {
-			await this.collectionRepo.updateInsightsCache(collectionId, response);
+			await this.collectionRepo.updateInsightsCache(collectionId, response, {});
 		}
 
 		this.telemetry.track('Eval collection insights generated', {

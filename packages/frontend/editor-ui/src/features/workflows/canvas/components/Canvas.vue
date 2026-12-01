@@ -10,8 +10,10 @@ import { type KeyMap, useKeybindings } from '@/app/composables/useKeybindings';
 import type { PinDataSource } from '@/app/composables/usePinnedData';
 import {
 	CANVAS_GROUP_HEADER_TOGGLE_SUPPRESS_DURATION,
+	CANVAS_PAN_INTO_VIEW_DURATION,
 	CanvasKey,
 	MODAL_CONFIRM,
+	STICKY_NODE_TYPE,
 } from '@/app/constants';
 import { useMessage } from '@/app/composables/useMessage';
 import { findGroupIdsWithTrigger } from '../nodeGroups.utils';
@@ -151,10 +153,12 @@ const emit = defineEmits<{
 	'delete:node': [id: string];
 	'replace:node': [id: string];
 	'create:node': [source: NodeCreatorOpenSource];
-	'create:sticky': [];
+	'create:sticky': [position?: XYPosition];
+	'cursor:position': [position: XYPosition];
 	'delete:nodes': [ids: string[], deleteWholeGroupIds?: string[]];
 	'update:nodes:enabled': [ids: string[]];
 	'copy:nodes': [ids: string[]];
+	'paste:clipboard': [];
 	'duplicate:nodes': [ids: string[]];
 	'update:nodes:pin': [ids: string[], source: PinDataSource];
 	'cut:nodes': [ids: string[], deleteWholeGroupIds?: string[]];
@@ -228,7 +232,7 @@ const props = withDefaults(
 	},
 );
 
-const { isMobileDevice, controlKeyCode } = useDeviceSupport();
+const { isMobileDevice, isTouchDevice, controlKeyCode } = useDeviceSupport();
 const usersStore = useUsersStore();
 const settingsStore = useSettingsStore();
 const nodeTypesStore = useNodeTypesStore();
@@ -326,10 +330,19 @@ const classes = computed(() => ({
  * Panning and Selection key bindings
  */
 
+const isTouchPanningDevice = isMobileDevice || isTouchDevice;
+
 // @see https://developer.mozilla.org/en-US/docs/Web/API/UI_Events/Keyboard_event_key_values#whitespace_keys
-const panningKeyCode = ref<string[] | true>(isMobileDevice ? true : [' ', controlKeyCode]);
-const panningMouseButton = ref<number[] | true>(isMobileDevice ? true : [1]);
-const selectionKeyCode = ref<string | true | null>(isMobileDevice ? 'Shift' : true);
+const desktopPanningKeyCode = [' ', controlKeyCode];
+// On touch devices, pan-on-drag and pan-on-scroll are always active.
+// Keep panActivationKeyCode null and zoomActivationKeyCode on controlKeyCode
+// so wheel scroll pans and trackpad pinch zooms.
+const panningKeyCode = ref<string[] | null>(isTouchPanningDevice ? null : desktopPanningKeyCode);
+const zoomActivationKeyCode = ref<string[]>(
+	isTouchPanningDevice ? [controlKeyCode] : desktopPanningKeyCode,
+);
+const panningMouseButton = ref<number[] | true>(isTouchPanningDevice ? true : [1]);
+const selectionKeyCode = ref<string | true | null>(isTouchPanningDevice ? 'Shift' : true);
 const isInPanningMode = ref(false);
 
 function switchToPanningMode() {
@@ -339,16 +352,22 @@ function switchToPanningMode() {
 }
 
 function switchToSelectionMode() {
+	if (isTouchPanningDevice) return;
+
 	selectionKeyCode.value = true;
 	panningMouseButton.value = [1];
 	isInPanningMode.value = false;
 }
 
-onKeyDown(panningKeyCode.value, switchToPanningMode, {
-	dedupe: true,
-});
+// Keep panning active on touch devices; desktop key listeners must not
+// replace panOnDrag with a mouse-button array that rejects TouchEvent.
+if (!isTouchPanningDevice) {
+	onKeyDown(desktopPanningKeyCode, switchToPanningMode, {
+		dedupe: true,
+	});
 
-onKeyUp(panningKeyCode.value, switchToSelectionMode);
+	onKeyUp(desktopPanningKeyCode, switchToSelectionMode);
+}
 
 /**
  * Rename node key bindings
@@ -464,7 +483,7 @@ const {
 	readOnly: () => props.readOnly || props.suppressInteraction,
 });
 
-const { isSelectionExtractable } = useSelectionValidation();
+const { isSelectionExtractable, isSubworkflowConversionDisabled } = useSelectionValidation();
 const { allowTriggerInGroup } = useNodeGroupRules();
 
 // Groups that start the workflow themselves
@@ -483,7 +502,7 @@ const groupIdsWithTrigger = computed(() => {
 // Groups that can be extracted to sub-workflows
 const extractableGroupIds = computed(() => {
 	const ids = new Set<string>();
-	if (settingsStore.isSubworkflowConversionDisabled) return ids;
+	if (isSubworkflowConversionDisabled()) return ids;
 	for (const group of workflowDocumentStore.value.allGroups) {
 		if (isEmptyGroup(group.id)) continue;
 		if (isSelectionExtractable(group.nodeIds).valid) {
@@ -595,7 +614,10 @@ const keyMap = computed(() => {
 				props.eventBus.emit('deprecated:tab-shortcut');
 			},
 		},
-		shift_s: () => emit('create:sticky'),
+		shift_s: {
+			disabled: () => nodeTypesStore.isNodeTypeUnavailable(STICKY_NODE_TYPE),
+			run: () => emit('create:sticky'),
+		},
 		shift_f: () => emit('toggle:focus-panel'),
 		ctrl_alt_n: {
 			disabled: () => settingsStore.isCanvasOnly,
@@ -610,7 +632,7 @@ const keyMap = computed(() => {
 		},
 		shift_alt_t: async () => await onTidyUp({ source: 'keyboard-shortcut' }),
 		alt_x: {
-			disabled: () => settingsStore.isSubworkflowConversionDisabled || soleSelectedEmptyGroup.value,
+			disabled: () => isSubworkflowConversionDisabled() || soleSelectedEmptyGroup.value,
 			run: emitWithSelectedNodes((ids) => emit('extract-workflow', ids)),
 		},
 		c: () => emit('start-chat'),
@@ -1263,7 +1285,12 @@ function onSelectNode() {
 	emit('update:node:selected', lastSelectedNode.value?.id);
 }
 
+// A pan request for nodes that Vue Flow does not have yet, for example a node that was just added
+const pendingPanIntoView = ref<CanvasEventBusEvents['nodes:select']>();
+
 function onSelectNodes({ ids, panIntoView }: CanvasEventBusEvents['nodes:select']) {
+	pendingPanIntoView.value = undefined;
+
 	// A collapsed group hides its members, so selecting one would leave a lingering
 	// selection box. Map members of collapsed groups to the group node instead.
 	const resolvedIds = [
@@ -1284,14 +1311,25 @@ function onSelectNodes({ ids, panIntoView }: CanvasEventBusEvents['nodes:select'
 		const nodes = resolvedIds.map(findNode).filter(isPresent);
 
 		if (nodes.length === 0) {
+			// Select and pan when the nodes mount
+			pendingPanIntoView.value = { ids: resolvedIds, panIntoView };
 			return;
 		}
 
 		const newViewport = updateViewportToContainNodes(viewport.value, dimensions.value, nodes, 100);
 
-		void setViewport(newViewport, { duration: 200, interpolate: 'linear' });
+		// E2E tests click nodes right after they are added, so the pan must not animate there
+		const duration = settingsStore.isE2ETestMode ? 0 : CANVAS_PAN_INTO_VIEW_DURATION;
+		void setViewport(newViewport, { duration, interpolate: 'linear' });
 	}
 }
+
+watch(graphNodes, () => {
+	const request = pendingPanIntoView.value;
+	if (request?.ids.some((id) => findNode(id))) {
+		onSelectNodes(request);
+	}
+});
 
 function onToggleNodeEnabled(id: string) {
 	emit('update:node:enabled', id);
@@ -1608,6 +1646,9 @@ function onViewportChange() {
 	emit('viewport:change', viewport.value, dimensions.value);
 }
 
+// The viewport boundaries change when the pane resizes, also when the transform stays the same
+watch(dimensions, onViewportChange);
+
 // #AI-716: Due to a bug in vue-flow reactivity, the node data is not updated when the node is added
 // resulting in outdated data. We use this computed property as a workaround to get the latest node data.
 const nodeDataById = computed(() =>
@@ -1650,6 +1691,22 @@ function onOpenContextMenu(
 		nodeIds: selectedNodeIdsWithGroupMembers.value,
 		readOnly: isContextMenuReadOnly.value,
 		...target,
+	});
+}
+
+let paneContextMenuPosition: XYPosition | undefined;
+
+function onPaneContextMenu(event: MouseEvent) {
+	paneContextMenuPosition = getProjectedPosition(event);
+	emit('cursor:position', paneContextMenuPosition);
+	clearSelectedNodes();
+	nodesSelectionActive.value = false;
+	lastSelectedNode.value = undefined;
+	emit('update:node:selected', undefined);
+	contextMenu.open(event, {
+		source: 'canvas',
+		nodeIds: [],
+		readOnly: isContextMenuReadOnly.value,
 	});
 }
 
@@ -1707,9 +1764,11 @@ async function onContextMenuAction(action: ContextMenuAction, nodeIds: string[],
 		case 'add_node':
 			return emit('create:node', 'context_menu');
 		case 'add_sticky':
-			return emit('create:sticky');
+			return emit('create:sticky', paneContextMenuPosition);
 		case 'copy':
 			return emit('copy:nodes', nodeIds);
+		case 'paste':
+			return emit('paste:clipboard');
 		case 'delete': {
 			const deleteWholeGroupIds = new Set(getDeleteWholeGroupIds());
 			if (groupId) deleteWholeGroupIds.add(groupId);
@@ -2055,7 +2114,7 @@ defineExpose({
 		:min-zoom="0"
 		:max-zoom="experimentalNdvStore.isZoomedViewEnabled ? experimentalNdvStore.maxCanvasZoom : 4"
 		:selection-key-code="selectionKeyCode"
-		:zoom-activation-key-code="panningKeyCode"
+		:zoom-activation-key-code="zoomActivationKeyCode"
 		:pan-activation-key-code="panningKeyCode"
 		:disable-keyboard-a11y="true"
 		:delete-key-code="null"
@@ -2064,7 +2123,7 @@ defineExpose({
 		@connect="onConnect"
 		@connect-end="onConnectEnd"
 		@pane-click="onClickPane"
-		@pane-context-menu="onOpenContextMenu"
+		@pane-context-menu="onPaneContextMenu"
 		@move="onPaneMove"
 		@move-end="onPaneMoveEnd"
 		@node-drag-start="onNodeDragStart"

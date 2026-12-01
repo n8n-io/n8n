@@ -118,7 +118,8 @@ const node = computed(() => {
 
 const { hasNodeRun, workflowExecution, workflowRunData, nodeRunData } = useExecutionData({ node });
 
-const { canReveal, isDynamicCredentials, revealData } = useExecutionRedaction();
+const { canReveal, reason, revealData, credentialToShare, openCredentialSharing } =
+	useExecutionRedaction();
 
 const isTriggerNode = computed(() => {
 	return !!node.value && nodeTypesStore.isTriggerNode(node.value.type);
@@ -306,6 +307,9 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 		:data-output-type="outputMode"
 		:callout-message="allToolsWereUnusedNotice"
 		:display-mode="displayMode"
+		:disable-edit="isReadOnly"
+		:disable-pin="isReadOnly"
+		:disable-unpin="isReadOnly"
 		:disable-ai-content="true"
 		:collapsing-table-column-name="collapsingColumnName"
 		data-test-id="ndv-output-panel"
@@ -393,7 +397,7 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 							<NodeExecuteButton
 								hide-icon
 								transparent
-								variant="subtle"
+								variant="outline"
 								:node-name="activeNode?.name ?? ''"
 								:label="noOutputActionLabel"
 								telemetry-source="inputs"
@@ -406,7 +410,7 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 						<NodeExecuteButton
 							hide-icon
 							transparent
-							variant="subtle"
+							variant="outline"
 							:node-name="activeNode?.name ?? ''"
 							:label="noOutputActionLabel"
 							telemetry-source="inputs"
@@ -423,7 +427,7 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 					<NodeExecuteButton
 						icon-only
 						hide-label
-						variant="subtle"
+						variant="outline"
 						size="medium"
 						:node-name="activeNode?.name ?? ''"
 						:aria-label="noOutputActionLabel"
@@ -463,8 +467,10 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 		<template #data-redacted>
 			<RedactedDataState
 				:title="i18n.baseText('ndv.output.redacted.title')"
-				:is-dynamic-credentials="isDynamicCredentials"
+				:reason="reason"
 				:can-reveal="canReveal"
+				:credential-to-share="credentialToShare"
+				@share-credential="openCredentialSharing"
 				@open-settings="openWorkflowSettings"
 				@reveal="revealData"
 			/>
@@ -473,8 +479,10 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 		<template #redacted-error>
 			<RedactedDataState
 				:title="i18n.baseText('ndv.output.redacted.title')"
-				:is-dynamic-credentials="isDynamicCredentials"
+				:reason="reason"
 				:can-reveal="canReveal"
+				:credential-to-share="credentialToShare"
+				@share-credential="openCredentialSharing"
 				@open-settings="openWorkflowSettings"
 				@reveal="revealData"
 			/>
@@ -514,7 +522,7 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 	text-transform: uppercase;
 	color: var(--color--text--tint-1);
 	letter-spacing: 2px;
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 	font-size: var(--font-size--xs);
 }
 

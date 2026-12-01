@@ -22,14 +22,20 @@ import { useKeyboardNavigation } from '@/features/shared/nodeCreator/composables
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import { createComponentRenderer } from '@/__tests__/render';
 import { waitAllPromises } from '@n8n/frontend-test-utils';
-import { mockRestrictedNodeTypes } from '@/__tests__/mocks';
+import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
+import { mockEngineV2Compatibility } from '@n8n/frontend-module-engine-v2/__tests__/mocks';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import type { IWorkflowSettings } from 'n8n-workflow';
 import { mockSimplifiedNodeType } from '../../__tests__/utils';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import NodesMode from './NodesMode.vue';
 
 const mockIsFeatureEnabled = vi.hoisted(() => vi.fn(() => true));
 
 const mockDocumentStoreState = {
 	allNodes: [],
+	connectionsBySourceNode: {},
+	settings: {} as IWorkflowSettings,
 	workflowTriggerNodes: [],
 	aiNodes: [],
 	getExpressionHandler: () => null,
@@ -108,6 +114,7 @@ describe('NodesMode', () => {
 		mockIsFeatureEnabled.mockReturnValue(true);
 		pinia = createPinia();
 		setActivePinia(pinia);
+		vi.spyOn(useNodeTypesStore(), 'isNodeTypeUnavailable').mockReturnValue(false);
 	});
 
 	afterEach(() => {
@@ -245,6 +252,26 @@ describe('NodesMode', () => {
 			expect(emitted('nodeTypeSelected')).toEqual([[[{ type: 'n8n-nodes-base.webhook' }]]]);
 		});
 
+		it('drops a node type that is not loaded from the empty-search suggestions', async () => {
+			vi.mocked(useNodeTypesStore().isNodeTypeUnavailable).mockImplementation(
+				(type) => type === HTTP_REQUEST_NODE_TYPE,
+			);
+			useViewStacks().pushViewStack({
+				title: 'What triggers this workflow?',
+				mode: 'nodes',
+				rootView: TRIGGER_NODE_CREATOR_VIEW,
+				search: 'missing node',
+				items: [],
+			});
+
+			render({ pinia });
+			await nextTick();
+
+			expect(screen.getByText('No results for "missing node"')).toBeInTheDocument();
+			expect(screen.queryByText('HTTP Request')).not.toBeInTheDocument();
+			expect(screen.getByText('Webhook')).toBeInTheDocument();
+		});
+
 		it('still adds an available node on Enter', async () => {
 			pushSearchStackWith([setNodeElement()]);
 
@@ -254,6 +281,53 @@ describe('NodesMode', () => {
 			await pressEnterOnFirstItem();
 
 			expect(emitted('nodeTypeSelected')).toEqual([[[{ type: 'n8n-nodes-base.set' }]]]);
+		});
+
+		describe('engine v2 compatibility', () => {
+			beforeEach(() => {
+				mockEngineV2Compatibility({ unsupportedNodeTypes: ['n8n-nodes-base.set'] });
+				useSettingsStore().settings.activeModules = ['engine-v2'];
+				mockDocumentStoreState.settings = { engineType: 'v2' };
+			});
+
+			afterEach(() => {
+				mockDocumentStoreState.settings = {};
+			});
+
+			it('does not add an incompatible node on click', async () => {
+				pushSearchStackWith([setNodeElement()]);
+
+				const { emitted } = render({ pinia });
+				await nextTick();
+
+				await userEvent.click(screen.getByText('Edit Fields'));
+
+				expect(emitted('nodeTypeSelected')).toBeUndefined();
+				expect(useViewStacks().activeViewStack.mode).toBe('nodes');
+			});
+
+			it('does not add an incompatible node on Enter', async () => {
+				pushSearchStackWith([setNodeElement()]);
+
+				const { emitted } = render({ pinia });
+				await nextTick();
+
+				await pressEnterOnFirstItem();
+
+				expect(emitted('nodeTypeSelected')).toBeUndefined();
+			});
+
+			it('adds the node when the workflow runs on engine v1', async () => {
+				mockDocumentStoreState.settings = { engineType: 'v1' };
+				pushSearchStackWith([setNodeElement()]);
+
+				const { emitted } = render({ pinia });
+				await nextTick();
+
+				await userEvent.click(screen.getByText('Edit Fields'));
+
+				expect(emitted('nodeTypeSelected')).toEqual([[[{ type: 'n8n-nodes-base.set' }]]]);
+			});
 		});
 	});
 

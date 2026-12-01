@@ -41,7 +41,6 @@ afterAll(() => {
 describe('JS TaskRunner execution on internal mode', () => {
 	const runnerConfig = Container.get(TaskRunnersConfig);
 	runnerConfig.mode = 'internal';
-	runnerConfig.port = 45678;
 
 	const taskRunnerModule = Container.get(TaskRunnerModule);
 	const taskRequester = Container.get(LocalTaskRequester);
@@ -195,6 +194,7 @@ describe('JS TaskRunner execution on internal mode', () => {
 
 	describe('Basic code execution', () => {
 		beforeAll(async () => {
+			runnerConfig.port = 0;
 			await taskRunnerModule.start();
 		});
 
@@ -213,12 +213,8 @@ describe('JS TaskRunner execution on internal mode', () => {
 			});
 		});
 
-		// CAT-3208 / GH #24307: secure-mode task runners disable code generation
-		// (--disallow-code-generation-from-strings) and freeze Object.prototype, so
-		// expressions can't be evaluated inside the Code node. $evaluateExpression
-		// must surface a clear, actionable error instead of crashing with
-		// "Cannot assign to read only property '__lookupGetter__'" or silently
-		// returning null.
+		// $evaluateExpression was removed from the Code node in v3. A call must
+		// fail with a clear error instead of resolving to undefined.
 		it('should throw a clear error for $evaluateExpression in the Code node', async () => {
 			// Act
 			const result = await runTaskWithCode("return { val: $evaluateExpression('{{ 1 + 1 }}') }");
@@ -228,7 +224,7 @@ describe('JS TaskRunner execution on internal mode', () => {
 				ok: false,
 				error: expect.objectContaining({
 					message: expect.stringContaining(
-						'in the Code node while task runners run in secure mode',
+						'The function "$evaluateExpression" is not available in this context',
 					),
 				}),
 			});
@@ -269,6 +265,7 @@ describe('JS TaskRunner execution on internal mode', () => {
 
 	describe('Internal and external libs', () => {
 		beforeAll(async () => {
+			runnerConfig.port = 0;
 			process.env.NODE_FUNCTION_ALLOW_BUILTIN = 'crypto';
 			process.env.NODE_FUNCTION_ALLOW_EXTERNAL = 'moment';
 			const { TaskBroker } = await import('@/task-runners/task-broker/task-broker.service.js');

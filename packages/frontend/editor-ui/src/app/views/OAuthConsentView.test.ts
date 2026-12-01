@@ -1,6 +1,8 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, waitAllPromises } from '@/__tests__/utils';
 import { useConsentStore } from '@/app/stores/consent.store';
+import type { IUser } from '@n8n/rest-api-client/api/users';
+import { useUsersStore } from '@n8n/stores/users.store';
 import OAuthConsentView from '@/app/views/OAuthConsentView.vue';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
@@ -8,6 +10,19 @@ import { within } from '@testing-library/vue';
 import { nextTick } from 'vue';
 
 vi.mock('@n8n/rest-api-client/api/consent');
+
+const mockShowError = vi.fn();
+vi.mock('@n8n/composables/useToast', () => ({
+	useToast: () => ({ showError: mockShowError, showMessage: vi.fn() }),
+}));
+
+/** The /authorize redirect puts the pending request's flow id in the page URL. */
+const FLOW_ID = 'ktest00-0123456789abcdef01234567';
+
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRoute: () => ({ query: { flow: FLOW_ID } }),
+}));
 
 const renderComponent = createComponentRenderer(OAuthConsentView);
 
@@ -17,6 +32,7 @@ describe('OAuthConsentView', () => {
 	let consentStore: ReturnType<typeof mockedStore<typeof useConsentStore>>;
 
 	beforeEach(() => {
+		mockShowError.mockReset();
 		createTestingPinia({ stubActions: false });
 		consentStore = mockedStore(useConsentStore);
 
@@ -49,6 +65,15 @@ describe('OAuthConsentView', () => {
 		locationHrefSpy?.mockRestore();
 	});
 
+	// The URL is the only place the flow id comes from, so the screen has to read
+	// and show the request the /authorize redirect named.
+	it('should load the flow named in the URL', async () => {
+		renderComponent();
+		await waitAllPromises();
+
+		expect(consentStore.fetchConsentDetails).toHaveBeenCalledWith(FLOW_ID);
+	});
+
 	it('should show the workflow name and hide the permission list when a resource is named', async () => {
 		consentStore.consentDetails = {
 			clientName: 'Test MCP Client',
@@ -63,6 +88,24 @@ describe('OAuthConsentView', () => {
 
 		expect(getByText('Test MCP Client requests access to workflow My Workflow')).toBeVisible();
 		expect(queryByText('Get a list of your workflows')).toBeNull();
+	});
+
+	it('should show a neutral heading and the scope picker when a named resource advertises scopes', async () => {
+		consentStore.consentDetails = {
+			clientName: 'Test MCP Client',
+			clientId: 'test-client-id',
+			resourceName: 'n8n public API',
+			scopes: ['workflow:list', 'workflow:create'],
+		};
+		consentStore.fetchConsentDetails.mockResolvedValue(consentStore.consentDetails);
+
+		const { getByText, getByTestId, queryByText } = renderComponent();
+		await waitAllPromises();
+
+		expect(getByText('Test MCP Client requests access to n8n public API')).toBeVisible();
+		expect(getByText(/Choose what Test MCP Client is allowed to do/)).toBeVisible();
+		expect(getByTestId('consent-scopes')).toBeVisible();
+		expect(queryByText(/access this workflow on your behalf/)).toBeNull();
 	});
 
 	it('should show the generic heading and permission list when no resource is named', async () => {
@@ -191,7 +234,7 @@ describe('OAuthConsentView', () => {
 		await userEvent.click(denyButton);
 		await waitAllPromises();
 
-		expect(consentStore.approveConsent).toHaveBeenCalledWith(false);
+		expect(consentStore.approveConsent).toHaveBeenCalledWith(FLOW_ID, false);
 		expect(window.location.href).toBe(window.BASE_PATH ?? '/');
 	});
 
@@ -211,7 +254,7 @@ describe('OAuthConsentView', () => {
 		await userEvent.click(allowButton);
 		await waitAllPromises();
 
-		expect(consentStore.approveConsent).toHaveBeenCalledWith(true, undefined);
+		expect(consentStore.approveConsent).toHaveBeenCalledWith(FLOW_ID, true, undefined);
 		expect(window.location.href).toBe(redirectUrl);
 	});
 
@@ -220,9 +263,11 @@ describe('OAuthConsentView', () => {
 		await waitAllPromises();
 
 		const allowButton = getByTestId('consent-allow-button');
-		expect(allowButton).toBeDisabled();
+		expect(allowButton).toHaveAttribute('aria-disabled', 'true');
+		expect(allowButton).not.toBeDisabled();
 
 		await userEvent.click(getByLabelText('I recognize and trust this URL'));
+		expect(allowButton).not.toHaveAttribute('aria-disabled');
 
 		expect(allowButton).not.toBeDisabled();
 	});
@@ -244,6 +289,60 @@ describe('OAuthConsentView', () => {
 		expect(getByTestId('consent-redirect-warning')).not.toContainElement(
 			getByTestId('consent-redirect-confirm'),
 		);
+	});
+
+	describe('client icon', () => {
+		it('should render the generic MCP icon for a client whose name matches a known brand', async () => {
+			const details = { clientName: 'Claude Code', clientId: 'c1', scopes: [] };
+			consentStore.consentDetails = details;
+			consentStore.fetchConsentDetails.mockImplementation(async () => {
+				consentStore.consentDetails = details;
+				return details;
+			});
+
+			const { getByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(getByTestId('consent-client-icon')).toHaveAttribute('data-icon', 'mcp');
+		});
+
+		it('should render the icon supplied by the resource for a third-party client', async () => {
+			const details = {
+				clientName: 'Test MCP Client',
+				clientId: 'c1',
+				scopes: [],
+				uiHints: { icon: 'square-pen' },
+			};
+			consentStore.consentDetails = details;
+			consentStore.fetchConsentDetails.mockImplementation(async () => {
+				consentStore.consentDetails = details;
+				return details;
+			});
+
+			const { getByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(getByTestId('consent-client-icon')).toHaveAttribute('data-icon', 'square-pen');
+		});
+
+		it('should fall back to the generic MCP icon when the resource hint is blank', async () => {
+			const details = {
+				clientName: 'Test MCP Client',
+				clientId: 'c1',
+				scopes: [],
+				uiHints: { icon: '' },
+			};
+			consentStore.consentDetails = details;
+			consentStore.fetchConsentDetails.mockImplementation(async () => {
+				consentStore.consentDetails = details;
+				return details;
+			});
+
+			const { getByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(getByTestId('consent-client-icon')).toHaveAttribute('data-icon', 'mcp');
+		});
 	});
 
 	describe('first-party consent', () => {
@@ -291,6 +390,159 @@ describe('OAuthConsentView', () => {
 					'Running this form executes its workflow using your account and any connected credentials. Only continue if you trust the creator of this form.',
 				),
 			).toBeVisible();
+		});
+
+		it('should show app sign-in copy and an app icon without workflow permissions', async () => {
+			consentStore.consentDetails = {
+				clientName: 'Sales dashboard',
+				clientId: 'app-client',
+				redirectUri: 'https://sales.apps.example.com/_n8n/auth/app-id/callback',
+				resourceName: 'Sales dashboard',
+				scopes: [],
+				isFirstParty: true,
+				uiHints: { icon: 'grid-2x2', consentType: 'app' },
+			};
+			consentStore.fetchConsentDetails.mockResolvedValue(consentStore.consentDetails);
+
+			const { getByRole, getByText, getByTestId, queryByText, queryByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(getByRole('heading', { name: 'Sign in to "Sales dashboard"' })).toBeVisible();
+			expect(getByText('Use your n8n account to access this app')).toBeVisible();
+			expect(getByRole('button', { name: 'Continue to app' })).toBeEnabled();
+			expect(getByTestId('consent-client-icon')).toHaveAttribute('data-icon', 'grid-2x2');
+			expect(queryByText(/executes its workflow/)).toBeNull();
+			expect(queryByText('Get a list of your workflows')).toBeNull();
+			expect(queryByTestId('consent-redirect-confirm')).toBeNull();
+		});
+	});
+
+	describe('custom MCP server', () => {
+		const serverDetails = {
+			clientName: 'Claude Code',
+			clientId: 'claude-code',
+			redirectUri: 'http://localhost:3000/callback',
+			resourceName: 'Sales tools',
+			scopes: [],
+			uiHints: { icon: 'mcp', consentType: 'mcp-server' },
+		};
+
+		beforeEach(() => {
+			mockedStore(useUsersStore).currentUser = {
+				id: 'u1',
+				firstName: 'Maya',
+				lastName: 'Lopez',
+				fullName: 'Maya Lopez',
+				email: 'maya@example.com',
+			} as IUser;
+			consentStore.consentDetails = serverDetails;
+			consentStore.fetchConsentDetails.mockResolvedValue(serverDetails);
+		});
+
+		it('uses the wording for a server and names the account that signed in', async () => {
+			const { getByRole, getByText, queryByText } = renderComponent();
+			await waitAllPromises();
+
+			expect(
+				getByRole('heading', { name: 'Claude Code wants to connect to Sales tools' }),
+			).toBeVisible();
+			expect(
+				getByText('Claude Code can see the tools of this MCP server and use them on your behalf.'),
+			).toBeVisible();
+			expect(getByText('Signed in as Maya Lopez (maya@example.com)')).toBeVisible();
+			expect(queryByText(/requests access to workflow/)).toBeNull();
+			expect(getByRole('button', { name: 'Cancel' })).toBeVisible();
+			expect(getByRole('button', { name: 'Allow' })).toBeVisible();
+		});
+
+		it('names the account by its email when the person has no name', async () => {
+			mockedStore(useUsersStore).currentUser = {
+				id: 'u1',
+				email: 'maya@example.com',
+			} as IUser;
+
+			const { getByText } = renderComponent();
+			await waitAllPromises();
+
+			expect(getByText('Signed in as maya@example.com')).toBeVisible();
+		});
+
+		it.each([
+			[
+				'not_member',
+				'You cannot connect to Sales tools',
+				'Only members of the Sales project can connect to this MCP server. Ask an admin of the project to add you, then connect again.',
+			],
+			[
+				'no_connect_scope',
+				'You cannot connect to Sales tools',
+				'Your role in the Sales project cannot connect to this MCP server. Ask an admin of the project for a role that can connect.',
+			],
+			[
+				'blocked',
+				'Your access to Sales tools is blocked',
+				'A builder of the Sales project blocked your access to this MCP server. Ask an admin of the project to restore it.',
+			],
+		])('shows the refusal screen for the reason %s', async (reason, heading, description) => {
+			consentStore.error = 'You do not have sufficient permissions to authorize this request';
+			consentStore.errorCode = 'forbidden';
+			consentStore.refusal = {
+				reason,
+				projectName: 'Sales',
+				resourceName: 'Sales tools',
+				uiHints: { icon: 'mcp', consentType: 'mcp-server' },
+			};
+
+			const { getByRole, getByText, getByTestId, queryByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(getByRole('heading', { name: heading })).toBeVisible();
+			expect(getByText(description)).toBeVisible();
+			expect(getByText('Signed in as Maya Lopez (maya@example.com)')).toBeVisible();
+			expect(getByTestId('consent-close-button')).toHaveTextContent('Go to n8n');
+			expect(queryByTestId('consent-error-notice')).toBeNull();
+			expect(queryByTestId('consent-allow-button')).toBeNull();
+		});
+
+		it('shows no project name for a server in a personal project', async () => {
+			consentStore.error = 'You do not have sufficient permissions to authorize this request';
+			consentStore.errorCode = 'forbidden';
+			consentStore.refusal = {
+				reason: 'not_member',
+				resourceName: 'Sales tools',
+				uiHints: { icon: 'mcp', consentType: 'mcp-server' },
+			};
+
+			const { getByText } = renderComponent();
+			await waitAllPromises();
+
+			expect(
+				getByText(
+					'This MCP server is in a personal project. Only the owner of the project can connect to it.',
+				),
+			).toBeVisible();
+		});
+
+		it('shows no toast and no spinner on the refusal screen', async () => {
+			const refusal = {
+				reason: 'not_member',
+				projectName: 'Sales',
+				resourceName: 'Sales tools',
+				uiHints: { icon: 'mcp', consentType: 'mcp-server' },
+			};
+			consentStore.fetchConsentDetails.mockImplementation(async () => {
+				consentStore.error = 'You do not have sufficient permissions to authorize this request';
+				consentStore.errorCode = 'forbidden';
+				consentStore.refusal = refusal;
+				throw new Error('You do not have sufficient permissions to authorize this request');
+			});
+
+			const { getByTestId, queryByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(getByTestId('consent-refusal')).toBeVisible();
+			expect(mockShowError).not.toHaveBeenCalled();
+			expect(queryByTestId('consent-connector-spinner')).toBeNull();
 		});
 	});
 
@@ -352,7 +604,7 @@ describe('OAuthConsentView', () => {
 			await userEvent.click(getByTestId('consent-allow-button'));
 			await waitAllPromises();
 
-			expect(consentStore.approveConsent).toHaveBeenCalledWith(true, [
+			expect(consentStore.approveConsent).toHaveBeenCalledWith(FLOW_ID, true, [
 				'workflow:read',
 				'workflow:write',
 				'execution:read',
@@ -502,7 +754,7 @@ describe('OAuthConsentView', () => {
 			// Custom mode starts with an empty selection
 			await userEvent.click(getByTestId('scopes-mode-custom'));
 
-			expect(getByTestId('consent-allow-button')).toBeDisabled();
+			expect(getByTestId('consent-allow-button')).toHaveAttribute('aria-disabled', 'true');
 		});
 	});
 });
