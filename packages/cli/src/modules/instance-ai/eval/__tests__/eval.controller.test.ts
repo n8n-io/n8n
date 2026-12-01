@@ -2,6 +2,7 @@ import { InstanceAiEvalSimAdminRequest } from '@n8n/api-types';
 import type {
 	InstanceAiEvalAgentExecutionResult,
 	InstanceAiEvalCredentialAllowlistRequest,
+	InstanceAiEvalThreadSimRequest,
 	InstanceAiEvalCredentialTestTargetRequest,
 	InstanceAiEvalExecutionResult,
 	InstanceAiEvalLlmUsage,
@@ -106,6 +107,7 @@ describe('InstanceAiEvalController', () => {
 		'executeWithLlmMock',
 		'executeAgentWithLlmMock',
 		'setThreadCredentialAllowlist',
+		'setThreadSim',
 		'setThreadCredentialTestTarget',
 		'getEvalThreadMemory',
 		'restoreEvalThread',
@@ -202,6 +204,34 @@ describe('InstanceAiEvalController', () => {
 					res,
 					payload as InstanceAiEvalCredentialAllowlistRequest,
 				),
+			).rejects.toThrow(NotFoundError);
+		});
+	});
+
+	describe('setThreadSim', () => {
+		const payload = { threadId: THREAD_ID, simTenant: 'ev-1', services: ['slack'] };
+
+		it('should bind an owned thread to its simulated services', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('owned');
+
+			const result = await controller.setThreadSim(
+				req,
+				res,
+				payload as InstanceAiEvalThreadSimRequest,
+			);
+
+			expect(result).toEqual({ ok: true });
+			expect(evalCredentialAllowlists.getSim(THREAD_ID)).toEqual({
+				tenant: 'ev-1',
+				services: ['slack'],
+			});
+		});
+
+		it('should reject a thread that does not exist', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('not_found');
+
+			await expect(
+				controller.setThreadSim(req, res, payload as InstanceAiEvalThreadSimRequest),
 			).rejects.toThrow(NotFoundError);
 		});
 	});

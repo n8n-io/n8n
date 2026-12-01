@@ -39,9 +39,13 @@ function targetOf(sent: GuardedRequest): URL {
 export interface SimTenant {
 	/**
 	 * Runs `fn` with each request it sends to a simulated service answered by this tenant, in
-	 * this process. A request to any other host throws: it never reaches the network.
+	 * this process. `services` limits that to the listed services. A request to any other host
+	 * throws with `block`, and goes to the network with `passthrough`.
 	 */
-	run<T>(options: { unmatched: 'block' }, fn: () => Promise<T>): T | Promise<T>;
+	run<T>(
+		options: { services?: string[]; unmatched: 'block' | 'passthrough' },
+		fn: () => Promise<T>,
+	): T | Promise<T>;
 }
 
 /**

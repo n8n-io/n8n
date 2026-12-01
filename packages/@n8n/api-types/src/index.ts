@@ -558,6 +558,7 @@ export {
 	InstanceAiEvalSimPollRequest,
 	InstanceAiEvalAgentExecutionRequest,
 	InstanceAiEvalCredentialAllowlistRequest,
+	InstanceAiEvalThreadSimRequest,
 	InstanceAiEvalCredentialTestTargetRequest,
 	InstanceAiAssistantEvalCreateThreadRequest,
 	InstanceAiAssistantEvalThreadOverridesRequest,

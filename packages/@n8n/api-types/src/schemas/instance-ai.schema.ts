@@ -3696,6 +3696,18 @@ export class InstanceAiEvalAgentExecutionRequest extends Z.class({
 	awaitMemory: z.boolean().optional(),
 }) {}
 
+/**
+ * Sends the node requests of a build thread to simulated services: the lookups of a node's
+ * options, the credential tests and the workflow runs that the Assistant starts.
+ */
+export class InstanceAiEvalThreadSimRequest extends Z.class({
+	threadId: z.string().uuid(),
+	/** The AI Gym tenant that holds the accounts of the thread's user. */
+	simTenant: z.string().min(1).max(64),
+	/** The simulated services the user has an account on. A request to any other host goes out as usual. */
+	services: z.array(z.string().min(1).max(64)).min(1).max(50),
+}) {}
+
 export class InstanceAiEvalCredentialAllowlistRequest extends Z.class({
 	threadId: z.string().uuid(),
 	/**

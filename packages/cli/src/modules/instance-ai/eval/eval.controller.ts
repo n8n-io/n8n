@@ -2,6 +2,7 @@ import {
 	InstanceAiEvalExecutionRequest,
 	InstanceAiEvalAgentExecutionRequest,
 	InstanceAiEvalCredentialAllowlistRequest,
+	InstanceAiEvalThreadSimRequest,
 	InstanceAiEvalCredentialTestTargetRequest,
 	InstanceAiEvalExportExecutionRequest,
 	InstanceAiEvalRestoreExecutionRequest,
@@ -133,6 +134,26 @@ export class InstanceAiEvalController {
 			payload.credentialIds,
 			payload.bypassCredentialTest,
 		);
+		return { ok: true };
+	}
+
+	/**
+	 * Send the node requests of the thread to simulated services. The thread must exist,
+	 * because its state clears the setting.
+	 */
+	@Post('/eval/thread-sim')
+	@GlobalScope('instanceAi:manage')
+	async setThreadSim(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Body payload: InstanceAiEvalThreadSimRequest,
+	) {
+		this.requireInstanceAiEnabled();
+		await this.assertThreadAccess(req.user.id, payload.threadId);
+		this.evalCredentialAllowlists.setSim(payload.threadId, {
+			tenant: payload.simTenant,
+			services: payload.services,
+		});
 		return { ok: true };
 	}
 
