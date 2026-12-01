@@ -41,6 +41,7 @@ import type { Skill, SkillSource } from '../database/entities/skill.entity';
 import { SkillSourceRepository } from '../database/repositories/skill-source.repository';
 import {
 	SkillRepository,
+	type SkillGroupSize,
 	type SkillListSort,
 	type SkillMatchFilter,
 	type SkillVisibility,
@@ -107,6 +108,23 @@ const LIST_SORTS: Record<SkillSortOption, SkillListSort> = {
 	'updatedAt:asc': { by: 'updatedAt', order: 'ASC' },
 	'updatedAt:desc': { by: 'updatedAt', order: 'DESC' },
 };
+
+/**
+ * Orders source groups for an update sort: by the newest skill when descending, by the
+ * oldest when ascending. A source without matching skills goes after the others. A name
+ * sort leaves the groups in repository order.
+ */
+function compareByUpdate(
+	a: SkillGroupSize | undefined,
+	b: SkillGroupSize | undefined,
+	sort: SkillListSort | undefined,
+): number {
+	if (sort?.by === 'name') return 0;
+	if (!a || !b) return Number(!a) - Number(!b);
+	return sort?.order === 'ASC'
+		? a.firstUpdatedAt - b.firstUpdatedAt
+		: b.lastUpdatedAt - a.lastUpdatedAt;
+}
 
 function toMcpSkillContent(row: ResolvedSkillRow): McpSkillContent {
 	return {
@@ -279,16 +297,16 @@ export class SkillService {
 					.map((source) => source.id)
 			: undefined;
 		const groupedMatch = { ...match, searchSourceIds };
-		const counts = new Map(
+		const sizes = new Map(
 			(await this.skillRepository.findSourceGroupSizes(visibility, groupedMatch)).map((group) => [
 				group.sourceId,
-				group.count,
+				group,
 			]),
 		);
 		const groups: SkillSourceGroup[] = sources
 			.filter(
 				(source) =>
-					counts.has(source.id) ||
+					sizes.has(source.id) ||
 					(includeEmptySources && (!search || searchSourceIds?.includes(source.id))),
 			)
 			.map((source) => {
@@ -301,12 +319,13 @@ export class SkillService {
 			})
 			.sort(
 				(a, b) =>
+					compareByUpdate(sizes.get(a.id), sizes.get(b.id), match.sort) ||
 					a.repository.localeCompare(b.repository) ||
 					a.path.localeCompare(b.path) ||
 					a.id.localeCompare(b.id),
 			)
-			.map(({ id }) => ({ sourceId: id, count: counts.get(id) ?? 0 }));
-		const localCount = counts.get(null);
+			.map(({ id }) => ({ sourceId: id, count: sizes.get(id)?.count ?? 0 }));
+		const localCount = sizes.get(null)?.count;
 		if (localCount) groups.push({ sourceId: null, count: localCount });
 		const page = skillGroupPage(groups, pageIndex, take, focusSourceId);
 		const openGroups = page.groups.filter(
