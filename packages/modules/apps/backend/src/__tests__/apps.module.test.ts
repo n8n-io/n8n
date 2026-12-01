@@ -89,7 +89,7 @@ describe('AppsModule', () => {
 			'AppBuildReconciliationTask',
 		]);
 		expect(logger.warn).toHaveBeenCalledWith('The apps module is experimental.');
-		expect(await module.settings()).toEqual({ enabled: true });
+		expect(await module.settings()).toEqual({ enabled: true, templatesEnabled: false });
 	});
 
 	it('revokes app grants when a project or a user is deleted', async () => {

@@ -52,3 +52,10 @@ it.each(['0', '-1', '1.5', 'not a number', '2147483648'])(
 		);
 	},
 );
+
+it('keeps templates off until the environment turns them on', () => {
+	expect(Container.get(AppsConfig).templatesEnabled).toBe(false);
+	Container.reset();
+	vi.stubEnv('N8N_APPS_TEMPLATES_ENABLED', 'true');
+	expect(Container.get(AppsConfig).templatesEnabled).toBe(true);
+});

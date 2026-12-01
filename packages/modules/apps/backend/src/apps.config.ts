@@ -69,4 +69,8 @@ export class AppsConfig {
 	/** Maximum archive entries in one source snapshot or built bundle. Counts both files and directories. */
 	@Env('N8N_APPS_MAX_ARTIFACT_ENTRIES', positiveInteger)
 	maxArtifactEntries: number = 20_000;
+
+	/** Whether users can start an app from a template. When this is off, n8n hides the template option and rejects requests for templates. */
+	@Env('N8N_APPS_TEMPLATES_ENABLED')
+	templatesEnabled: boolean = false;
 }

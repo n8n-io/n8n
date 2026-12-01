@@ -27,6 +27,7 @@ export class AppsModule implements ModuleInterface {
 		await import('./publication/app-publication.controller.js');
 		await import('./preview/app-preview.controller.js');
 		await import('./bindings/app-bindings.controller.js');
+		await import('./templates/app-templates.controller.js');
 		const { AppBlobStore } = await import('./storage/app-blob-store.js');
 		await Container.get(AppBlobStore).init();
 		const { AppSourceVersionStore, AppBuildResultStore } = await import(
@@ -69,6 +70,7 @@ export class AppsModule implements ModuleInterface {
 	}
 
 	async settings() {
-		return { enabled: true };
+		const { AppsConfig } = await import('./apps.config.js');
+		return { enabled: true, templatesEnabled: Container.get(AppsConfig).templatesEnabled };
 	}
 }
