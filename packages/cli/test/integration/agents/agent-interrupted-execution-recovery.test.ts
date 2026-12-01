@@ -45,6 +45,7 @@ describe('Agent executions that a restart interrupted', () => {
 		await Container.get(SystemAgentRegistrationService).register({
 			agentId: SYSTEM_AGENT_ID,
 			name: 'Recovery System Agent',
+			authorizeUser: async () => true,
 			authorize: async () => true,
 			prepareTurn: async () => {
 				throw new Error('The tests do not start turns');
