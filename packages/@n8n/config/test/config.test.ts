@@ -764,6 +764,7 @@ describe('GlobalConfig', () => {
 			personalSpaceSharingEnabled: true,
 			workflowReviewsEnabled: false,
 			workflowReviewsAlwaysRequired: false,
+			dataRedactionEnforcementScope: 'off',
 			samlMetadata: '',
 			samlMetadataUrl: '',
 			samlLoginEnabled: false,

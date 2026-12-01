@@ -1,4 +1,4 @@
-import type { Logger } from '@n8n/backend-common';
+import type { LicenseState, Logger } from '@n8n/backend-common';
 import type { InstanceSettingsLoaderConfig } from '@n8n/config';
 import {
 	PERSONAL_SPACE_PUBLISHING_SETTING,
@@ -7,9 +7,11 @@ import {
 import { mock } from 'vitest-mock-extended';
 
 import type { MfaService } from '@/mfa/mfa.service';
+import type { InstanceRedactionEnforcementService } from '@/modules/redaction/instance-redaction-enforcement.service';
 import type { SecuritySettingsService } from '@/services/security-settings.service';
 import type { WorkflowReviewPolicyService } from '@/services/workflow-review-policy.service';
 
+import { InstanceBootstrappingError } from '../instance-bootstrapping.error';
 import { SecurityPolicyInstanceSettingsLoader } from '../loaders/security-policy.instance-settings-loader';
 
 describe('SecurityPolicyInstanceSettingsLoader', () => {
@@ -17,6 +19,8 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 	const mfaService = mock<MfaService>();
 	const securitySettingsService = mock<SecuritySettingsService>();
 	const workflowReviewPolicyService = mock<WorkflowReviewPolicyService>();
+	const instanceRedactionEnforcementService = mock<InstanceRedactionEnforcementService>();
+	const licenseState = mock<LicenseState>();
 
 	const createLoader = (configOverrides: Partial<InstanceSettingsLoaderConfig> = {}) => {
 		const config = {
@@ -26,6 +30,7 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 			personalSpaceSharingEnabled: true,
 			workflowReviewsEnabled: false,
 			workflowReviewsAlwaysRequired: false,
+			dataRedactionEnforcementScope: 'off',
 			...configOverrides,
 		} as InstanceSettingsLoaderConfig;
 
@@ -34,6 +39,8 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 			securitySettingsService,
 			mfaService,
 			workflowReviewPolicyService,
+			instanceRedactionEnforcementService,
+			licenseState,
 			logger,
 		);
 	};
@@ -44,6 +51,60 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 		workflowReviewPolicyService.update.mockResolvedValue({
 			before: { enabled: false },
 			after: { enabled: false },
+		});
+		licenseState.isDataRedactionLicensed.mockReturnValue(true);
+	});
+
+	describe('data redaction enforcement scope', () => {
+		it.each(['off', 'production', 'all'] as const)(
+			'should set the redaction floor to "%s" from the environment',
+			async (scope) => {
+				await createLoader({
+					securityPolicyManagedByEnv: true,
+					dataRedactionEnforcementScope: scope,
+				}).run();
+
+				expect(instanceRedactionEnforcementService.set).toHaveBeenCalledWith(scope);
+			},
+		);
+
+		it('should turn enforcement off when the variable is not set', async () => {
+			await createLoader({ securityPolicyManagedByEnv: true }).run();
+
+			expect(instanceRedactionEnforcementService.set).toHaveBeenCalledWith('off');
+		});
+
+		it('should reject an invalid value before it applies any setting', async () => {
+			const loader = createLoader({
+				securityPolicyManagedByEnv: true,
+				dataRedactionEnforcementScope: 'none',
+			});
+
+			const run = loader.run();
+			await expect(run).rejects.toThrow(InstanceBootstrappingError);
+			await expect(run).rejects.toThrow(
+				'N8N_DATA_REDACTION_ENFORCEMENT_SCOPE must be one of: off, production, all',
+			);
+			expect(instanceRedactionEnforcementService.set).not.toHaveBeenCalled();
+			expect(mfaService.enforceMFA).not.toHaveBeenCalled();
+		});
+
+		it('should not change the redaction floor when the security policy is not managed by env', async () => {
+			await createLoader({ dataRedactionEnforcementScope: 'all' }).run();
+
+			expect(instanceRedactionEnforcementService.set).not.toHaveBeenCalled();
+		});
+
+		it('should warn but still set the floor when data redaction is not licensed', async () => {
+			licenseState.isDataRedactionLicensed.mockReturnValue(false);
+
+			await createLoader({
+				securityPolicyManagedByEnv: true,
+				dataRedactionEnforcementScope: 'all',
+			}).run();
+
+			expect(instanceRedactionEnforcementService.set).toHaveBeenCalledWith('all');
+			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('license'));
 		});
 	});
 

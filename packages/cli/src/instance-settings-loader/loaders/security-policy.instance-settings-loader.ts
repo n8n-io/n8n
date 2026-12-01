@@ -1,4 +1,5 @@
-import { Logger } from '@n8n/backend-common';
+import { redactionFloorSchema, type RedactionFloor } from '@n8n/api-types';
+import { LicenseState, Logger } from '@n8n/backend-common';
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import {
@@ -7,8 +8,13 @@ import {
 } from '@n8n/permissions';
 
 import { MfaService } from '@/mfa/mfa.service';
+import { InstanceRedactionEnforcementService } from '@/modules/redaction/instance-redaction-enforcement.service';
 import { SecuritySettingsService } from '@/services/security-settings.service';
 import { WorkflowReviewPolicyService } from '@/services/workflow-review-policy.service';
+
+import { InstanceBootstrappingError } from '../instance-bootstrapping.error';
+
+const REDACTION_SCOPE_ENV = 'N8N_DATA_REDACTION_ENFORCEMENT_SCOPE';
 
 @Service()
 export class SecurityPolicyInstanceSettingsLoader {
@@ -17,6 +23,8 @@ export class SecurityPolicyInstanceSettingsLoader {
 		private readonly securitySettingsService: SecuritySettingsService,
 		private readonly mfaService: MfaService,
 		private readonly workflowReviewPolicyService: WorkflowReviewPolicyService,
+		private readonly instanceRedactionEnforcementService: InstanceRedactionEnforcementService,
+		private readonly licenseState: LicenseState,
 		private logger: Logger,
 	) {
 		this.logger = this.logger.scoped('instance-settings-loader');
@@ -30,12 +38,16 @@ export class SecurityPolicyInstanceSettingsLoader {
 			personalSpaceSharingEnabled,
 			workflowReviewsEnabled,
 			workflowReviewsAlwaysRequired,
+			dataRedactionEnforcementScope,
 		} = this.instanceSettingsLoaderConfig;
 
 		if (!securityPolicyManagedByEnv) {
 			this.logger.debug('Security policy is not managed by environment variables, skipping');
 			return 'skipped';
 		}
+
+		// Validate before any write, so a bad value does not leave a half-applied policy.
+		const redactionFloor = this.parseRedactionFloor(dataRedactionEnforcementScope);
 
 		this.logger.info(
 			'N8N_SECURITY_POLICY_MANAGED_BY_ENV is enabled — applying security policy env vars',
@@ -69,6 +81,28 @@ export class SecurityPolicyInstanceSettingsLoader {
 			);
 		}
 
+		await this.applyRedactionFloor(redactionFloor);
+
 		return 'created';
+	}
+
+	private parseRedactionFloor(value: string): RedactionFloor {
+		const parsed = redactionFloorSchema.safeParse(value);
+		if (!parsed.success) {
+			throw new InstanceBootstrappingError(
+				`${REDACTION_SCOPE_ENV} must be one of: ${redactionFloorSchema.options.join(', ')}. Received: "${value}"`,
+			);
+		}
+		return parsed.data;
+	}
+
+	private async applyRedactionFloor(next: RedactionFloor): Promise<void> {
+		await this.instanceRedactionEnforcementService.set(next);
+
+		if (next !== 'off' && !this.licenseState.isDataRedactionLicensed()) {
+			this.logger.warn(
+				`${REDACTION_SCOPE_ENV} is "${next}", but n8n does not redact execution data until the instance has a data redaction license`,
+			);
+		}
 	}
 }
