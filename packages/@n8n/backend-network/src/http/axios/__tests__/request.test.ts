@@ -688,18 +688,32 @@ describe('SSRF protection', () => {
 	});
 
 	describe('httpRequest with an unresolvable target', () => {
-		test.each(['http:///', 'http://', 'https://'])(
-			'should reject baseURL %s before sending the request',
-			async (baseURL) => {
-				const ssrfBridge = createSsrfBridge();
-				const scope = nock('http://127.0.0.1:9777').get('/check').reply(200, 'secret');
+		test('should reject a target that cannot be resolved before sending the request', async () => {
+			const ssrfBridge = createSsrfBridge();
 
-				await expect(
-					httpRequest({ url: '/127.0.0.1:9777/check', baseURL, method: 'GET' }, ssrfBridge),
-				).rejects.toThrow('The request target is not a valid URL');
-				expect(scope.isDone()).toBe(false);
-			},
-		);
+			await expect(
+				httpRequest({ url: '/check', baseURL: 'http://[', method: 'GET' }, ssrfBridge),
+			).rejects.toThrow('The request target is not a valid URL');
+		});
+
+		test.each([
+			['http:///', 'http'],
+			['http://', 'http'],
+			['https://', 'https'],
+		])('should validate the target that baseURL %s resolves to', async (baseURL, scheme) => {
+			const ssrfBridge = createSsrfBridge({
+				validateUrl: vi.fn().mockResolvedValue({ ok: false, error: new Error('Blocked') }),
+			});
+			const scope = nock('http://127.0.0.1:9777').get('/check').reply(200, 'secret');
+
+			await expect(
+				httpRequest({ url: '/127.0.0.1:9777/check', baseURL, method: 'GET' }, ssrfBridge),
+			).rejects.toThrow('Blocked');
+			expect(ssrfBridge.validateUrl).toHaveBeenCalledWith(
+				new URL(`${scheme}://127.0.0.1:9777/check`),
+			);
+			expect(scope.isDone()).toBe(false);
+		});
 	});
 
 	describe('convertN8nRequestToAxios with ssrfBridge', () => {

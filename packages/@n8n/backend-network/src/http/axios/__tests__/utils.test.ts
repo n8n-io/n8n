@@ -590,7 +590,14 @@ describe('buildTargetUrl', () => {
 	});
 
 	it('should return undefined for invalid URL combination', () => {
-		expect(buildTargetUrl('not valid', 'also not valid')).toBeUndefined();
+		expect(buildTargetUrl('/path', 'http://[')).toBeUndefined();
+	});
+
+	it.each([
+		['/127.0.0.1:9777/x', 'http:///'],
+		['\\\\example.com/x', 'http://127.0.0.1:9777'],
+	])('should resolve url %j with baseURL %j to the host axios sends to', (url, baseURL) => {
+		expect(new URL(buildTargetUrl(url, baseURL) ?? '').host).toBe('127.0.0.1:9777');
 	});
 
 	it('should prefer absolute url over baseURL', () => {

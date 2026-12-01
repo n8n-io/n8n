@@ -344,19 +344,31 @@ describe('OutboundHttp.requests requestLegacy', () => {
 			expect(scope.isDone()).toBe(true);
 		});
 
-		it.each(['http:///', 'http://', 'https://'])(
-			'rejects baseURL %s before sending the request',
-			async (baseURL) => {
-				const scope = nock('http://127.0.0.1:9777').get('/check').reply(200, 'secret');
-				const { bridge } = makeBridge();
-				const client = makeFacade(bridge).requests();
+		it('rejects a target that cannot be resolved before sending the request', async () => {
+			const { bridge } = makeBridge();
+			const client = makeFacade(bridge).requests();
 
-				await expect(
-					client.requestLegacy({ url: '/127.0.0.1:9777/check', baseURL }),
-				).rejects.toThrow('The request target is not a valid URL');
-				expect(scope.isDone()).toBe(false);
-			},
-		);
+			await expect(client.requestLegacy({ url: '/check', baseURL: 'http://[' })).rejects.toThrow(
+				'The request target is not a valid URL',
+			);
+		});
+
+		it.each([
+			['http:///', 'http'],
+			['http://', 'http'],
+			['https://', 'https'],
+		])('validates the target that baseURL %s resolves to', async (baseURL, scheme) => {
+			const scope = nock('http://127.0.0.1:9777').get('/check').reply(200, 'secret');
+			const { bridge, validateUrl } = makeBridge();
+			validateUrl.mockResolvedValue({ ok: false, error: new Error('Blocked') });
+			const client = makeFacade(bridge).requests();
+
+			await expect(client.requestLegacy({ url: '/127.0.0.1:9777/check', baseURL })).rejects.toThrow(
+				'Blocked',
+			);
+			expect(validateUrl).toHaveBeenCalledWith(new URL(`${scheme}://127.0.0.1:9777/check`));
+			expect(scope.isDone()).toBe(false);
+		});
 
 		it('validates a baseURL-only target', async () => {
 			const scope = nock(baseUrl).get('/only').reply(200, 'ok');
