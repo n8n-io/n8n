@@ -1,0 +1,41 @@
+name: Storybook security candidate
+on:
+  push:
+    branches:
+      - audit/ci-security-remediation
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: ''
+          install-command: ''
+      - name: Upgrade Storybook catalog
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('pnpm-workspace.yaml')
+          s = p.read_text()
+          assert s.count('^10.5.10') == 8
+          p.write_text(s.replace('^10.5.10', '^10.6.2'))
+          PY
+          pnpm install --lockfile-only --no-frozen-lockfile
+          git diff -- pnpm-workspace.yaml pnpm-lock.yaml > storybook-remediation.patch
+      - name: Verify frozen installation
+        run: pnpm install --frozen-lockfile
+      - name: Audit candidate
+        run: pnpm audit --audit-level high
+      - name: Upload generated candidate
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: storybook-remediation-candidate
+          path: storybook-remediation.patch
+          if-no-files-found: error
