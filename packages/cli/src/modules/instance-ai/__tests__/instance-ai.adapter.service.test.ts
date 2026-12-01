@@ -9256,7 +9256,14 @@ describe('createContext — builder delegate wiring', () => {
 			agentsEnabled: true,
 			expected: false,
 		},
-	])('$name', async ({ moduleActive, agentsEnabled, expected }) => {
+		{
+			name: 'omits Agent builds when the user lacks the per-project builder scopes',
+			moduleActive: true,
+			agentsEnabled: true,
+			agentBuilderEnabled: false,
+			expected: false,
+		},
+	])('$name', async ({ moduleActive, agentsEnabled, agentBuilderEnabled, expected }) => {
 		const { createOrchestrationTools } = await import(
 			'../../../../../@n8n/instance-ai/dist/tools/index.js'
 		);
@@ -9272,6 +9279,7 @@ describe('createContext — builder delegate wiring', () => {
 			threadId: 'thread-1',
 			projectId: 'proj-1',
 			agentId: 'agent-42',
+			...(agentBuilderEnabled === false ? { agentBuilderEnabled: false } : {}),
 		});
 		const orchestrationContext = mock<OrchestrationContext>();
 		orchestrationContext.domainContext = context;

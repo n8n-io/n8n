@@ -103,6 +103,7 @@ function createSetupFactory() {
 		approvalReviewerFactory: {
 			create: vi.fn(() => ({ judge: vi.fn(), onReviewed: vi.fn() })),
 		},
+		agentsBuilder: { canUseBuilder: vi.fn(async () => true) },
 		areMcpConnectionsAvailable: () => false,
 	};
 	return { factory: createFactory(fields), fields };
@@ -228,6 +229,18 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				params.user,
 				expect.objectContaining({ onHelperUsage: claimer }),
 			);
+		});
+
+		it('gates the builder delegate on the user agent scopes in the thread project', async () => {
+			const { factory, fields } = createSetupFactory();
+			fields.agentsBuilder.canUseBuilder.mockResolvedValue(false);
+
+			await factory.create(params, createRuntime());
+
+			expect(fields.agentsBuilder.canUseBuilder).toHaveBeenCalledWith(user, 'project-1');
+			const [, options] = fields.adapterService.createContext.mock
+				.calls[0] as unknown as Parameters<InstanceAiAdapterService['createContext']>;
+			expect(options?.agentBuilderEnabled).toBe(false);
 		});
 
 		it('gives the trace of the turn to the error reports of the setup', async () => {
@@ -671,6 +684,7 @@ describe('AssistantTurnEnvironmentFactory', () => {
 					editorBaseUrl: '',
 				}),
 				mock<UrlService>({ getInstanceBaseUrl: vi.fn(() => 'https://acme.example.com') }),
+				mock(),
 				mock(),
 				mock(),
 				mock(),

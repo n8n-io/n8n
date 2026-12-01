@@ -41,6 +41,7 @@ import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 import { AiUsageService } from '@/services/ai-usage.service';
 import { AiService } from '@/services/ai.service';
 import { ProxyTokenManager } from '@/services/proxy-token-manager';
+import { AgentsBuilderService } from '@/modules/agents/builder/agents-builder.service';
 import { InstanceAiApprovalModeService } from '../approval-review/approval-mode.service';
 import { InstanceAiApprovalReviewerFactory } from '../approval-review/approval-reviewer.factory';
 import { resolveBrowserUseState } from '../browser/browser-use-availability';
@@ -164,6 +165,7 @@ export class AssistantTurnEnvironmentFactory {
 		private readonly skillsService: InstanceAiSkillsService,
 		private readonly approvalModeService: InstanceAiApprovalModeService,
 		private readonly approvalReviewerFactory: InstanceAiApprovalReviewerFactory,
+		private readonly agentsBuilder: AgentsBuilderService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.instanceAiConfig = globalConfig.instanceAi;
@@ -327,11 +329,16 @@ export class AssistantTurnEnvironmentFactory {
 		// starts a build, so a thread that left gets the tool no more.
 		const onboardingThread =
 			thread?.metadata?.source === 'onboarding' && !thread.metadata.onboardingLeft;
+		// Builder mode needs agent create-or-update scopes in the thread's project. Without
+		// them the orchestrator gets no builder tools, so it says it cannot build instead of
+		// failing per tool call and building the agent somewhere else.
+		const agentBuilderEnabled = await this.agentsBuilder.canUseBuilder(user, boundProjectId);
 		const context = this.adapterService.createContext(user, {
 			searchProxyConfig,
 			pushRef,
 			threadId,
 			projectId: boundProjectId,
+			agentBuilderEnabled,
 			// Read per call: the overrides can change while the run is in progress.
 			getCredentialIdAllowlist: () => this.turnOverrides.getCredentialIdAllowlist(threadId),
 			shouldBypassCredentialTest: (credentialId: string) =>

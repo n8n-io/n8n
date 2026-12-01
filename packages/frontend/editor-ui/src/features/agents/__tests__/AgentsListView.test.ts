@@ -176,9 +176,10 @@ vi.mock('@/app/composables/useDocumentTitle', () => ({
 vi.mock(
 	'@/experiments/agentsListEmptyStateTemplates/useAgentsListEmptyStateTemplatesExperiment',
 	() => ({
+		// Mirrors the real composable: no variant and no feature without create permission.
 		useAgentsListEmptyStateTemplatesExperiment: () => ({
-			isFeatureEnabled: computed(() => templatesEnabled.value),
-			variant: computed(() => experimentVariant.value),
+			isFeatureEnabled: computed(() => templatesEnabled.value && agentCreateAllowed.value),
+			variant: computed(() => (agentCreateAllowed.value ? experimentVariant.value : undefined)),
 			trackExposure: trackTemplatesExposure,
 		}),
 	}),
