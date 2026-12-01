@@ -270,7 +270,7 @@ it.each([
 			await expect(importSkills(buffer, { projectId: undefined })).rejects.toMatchObject({
 				meta: {
 					skills: [expect.objectContaining({ localId: id, status: 'created' })],
-					preferences: [expect.objectContaining({ id: preference.id, status: 'create' })],
+					preferences: [expect.objectContaining({ id: preference.id, status: 'created' })],
 					counts: { skills: { created: 1 }, preferences: { created: 1 } },
 				},
 			});
@@ -281,7 +281,7 @@ it.each([
 		expect(result.counts.preferences?.created).toBe(1);
 		expect(result.skills).toEqual([expect.objectContaining({ localId: id, status: 'created' })]);
 		expect(result.preferences).toEqual([
-			expect.objectContaining({ id: preference.id, status: 'create' }),
+			expect.objectContaining({ id: preference.id, status: 'created' }),
 		]);
 	},
 );
