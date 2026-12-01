@@ -1650,7 +1650,7 @@ describe('useCanvasOperations', () => {
 				id === sourceNode.id ? sourceNode : undefined,
 			);
 			vi.mocked(workflowDocumentStoreInstance.getNodeByName).mockImplementation((name) =>
-				name === sourceNode.name ? sourceNode : undefined,
+				name === sourceNode.name ? sourceNode : null,
 			);
 			uiStore.lastInteractedWithNodeId = sourceNode.id;
 			vi.mocked(uiStore.resetLastInteractedWith).mockImplementation(() => {
@@ -1709,9 +1709,7 @@ describe('useCanvasOperations', () => {
 				vi.mocked(workflowDocumentStoreInstance.getNodeById).mockImplementation((id) =>
 					addedNodes.find((node) => node.id === id),
 				);
-				vi.mocked(
-					workflowDocumentStoreInstance.checkIfNodeHasChatOrManualChatParent,
-				).mockReturnValue(false);
+				vi.mocked(workflowDocumentStoreInstance.checkIfNodeHasChatParent).mockReturnValue(false);
 			});
 
 			afterEach(() => {
@@ -1734,9 +1732,7 @@ describe('useCanvasOperations', () => {
 			});
 
 			it('should keep the chat prompt default when a chat trigger is connected', async () => {
-				vi.mocked(
-					workflowDocumentStoreInstance.checkIfNodeHasChatOrManualChatParent,
-				).mockReturnValue(true);
+				vi.mocked(workflowDocumentStoreInstance.checkIfNodeHasChatParent).mockReturnValue(true);
 
 				const { addedNodes } = await useCanvasOperations().addNodesAndConnections(
 					[{ type: AGENT_NODE_TYPE }],
@@ -1770,7 +1766,7 @@ describe('useCanvasOperations', () => {
 
 			it.each([
 				['node positioning', 'getParentNodesByDepth'],
-				['prompt initialization', 'checkIfNodeHasChatOrManualChatParent'],
+				['prompt initialization', 'checkIfNodeHasChatParent'],
 			] as const)(
 				'should finish setup for each added node when %s fails',
 				async (_stage, action) => {
@@ -1816,11 +1812,11 @@ describe('useCanvasOperations', () => {
 				'should leave undo recording to the caller when prompt initialization fails with %j',
 				async (options) => {
 					const error = new Error('Prompt initialization failed');
-					vi.mocked(
-						workflowDocumentStoreInstance.checkIfNodeHasChatOrManualChatParent,
-					).mockImplementationOnce(() => {
-						throw error;
-					});
+					vi.mocked(workflowDocumentStoreInstance.checkIfNodeHasChatParent).mockImplementationOnce(
+						() => {
+							throw error;
+						},
+					);
 
 					await expect(
 						useCanvasOperations().addNodesAndConnections([{ type: AGENT_NODE_TYPE }], [], options),

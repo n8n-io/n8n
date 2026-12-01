@@ -4130,7 +4130,7 @@ export function useCanvasOperations() {
 					node.type !== AGENT_NODE_TYPE ||
 					nodes[index].parameters?.promptType !== undefined ||
 					node.parameters.promptType !== 'auto' ||
-					workflowDocumentStore.value.checkIfNodeHasChatOrManualChatParent(node.name)
+					workflowDocumentStore.value.checkIfNodeHasChatParent(node.name)
 				) {
 					continue;
 				}
