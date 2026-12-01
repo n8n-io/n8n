@@ -301,6 +301,7 @@ function track(client: McpClientId, method: ClientClickProps['method']) {
 			>
 				<template #action>
 					<McpServerCopyField
+						:key="activeClient.id"
 						:class="$style.field"
 						:value="server.serverUrl"
 						:label="i18n.baseText('mcpServers.share.serverUrl')"

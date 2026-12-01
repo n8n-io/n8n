@@ -35,7 +35,7 @@ async function onCopy() {
 					variant="outline"
 					icon-only
 					:icon="copied ? 'check' : 'copy'"
-					:aria-label="i18n.baseText('generic.copy')"
+					:aria-label="copied ? i18n.baseText('generic.copied') : i18n.baseText('generic.copy')"
 					data-test-id="mcp-server-copy-field-button"
 					@click="onCopy"
 				/>
