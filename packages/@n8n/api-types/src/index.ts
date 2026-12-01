@@ -570,6 +570,7 @@ export {
 	InstanceAiCloudBrowserReturnControlRequest,
 	type InstanceAiCloudBrowserReturnControlResponse,
 	type InstanceAiSavedLogin,
+	type InstanceAiSavedLoginsMode,
 	type InstanceAiSavedLoginsResponse,
 	type InstanceAiCloudBrowserLoginToSaveResponse,
 	InstanceAiEnsureThreadRequest,
@@ -624,6 +625,7 @@ export {
 	INSTANCE_AI_PREFILL_TYPE_FALLBACK,
 	instanceAiPromptConfigurationSchema,
 	INSTANCE_AI_RUN_LIMIT_REASONS,
+	instanceAiSavedLoginsModeSchema,
 	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
 	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
 } from './schemas/instance-ai.schema';

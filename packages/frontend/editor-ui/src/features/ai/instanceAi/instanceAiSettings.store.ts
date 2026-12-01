@@ -181,6 +181,9 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		}
 	}
 
+	/** The error of the last failed save, so a field can show why next to its input. */
+	const lastSaveError = ref<unknown>();
+
 	/**
 	 * Persists the staged admin draft. Returns whether the save succeeded; on
 	 * failure the draft is discarded so a later unrelated save can't flush it.
@@ -194,6 +197,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 			} as InstanceAiAdminSettingsUpdateRequest);
 			settings.value = result;
 			clearDraft();
+			lastSaveError.value = undefined;
 			if (showToast) {
 				toast.showMessage({
 					title: i18n.baseText('settings.n8nAgent.toast.saved'),
@@ -204,6 +208,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 			return true;
 		} catch (error) {
 			clearDraft();
+			lastSaveError.value = error;
 			toast.showError(error, i18n.baseText('settings.n8nAgent.toast.errorTitle'));
 			return false;
 		} finally {
@@ -508,6 +513,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		draft,
 		isLoading,
 		isSaving,
+		lastSaveError,
 		isModelCatalogLoading,
 		fetch,
 		save,
