@@ -124,14 +124,17 @@ export function buildFollowUpPrompt(ctx: PromptContext): string {
 // Section formatters
 // ---------------------------------------------------------------------------
 
-/** The run's services are real accounts: a value that names something in them must exist there. */
+/**
+ * The run's services are real accounts: a value that names something in them must exist there.
+ * The list is reference only. The script still decides what the user wants.
+ */
 function formatAccountsSection(ctx: PromptContext): string[] {
 	if (!ctx.accountNotes) return [];
 	return [
 		[
-			"## The user's accounts",
-			'These are the accounts the user has on the services of this workflow, with what they hold. The services are real in this run: a channel, spreadsheet, tab, database or other resource that is not listed here does not exist, and an invented one makes the workflow fail.',
-			'When a question or a setup field asks for one of these resources, and the script does not give it, answer with the one of this list that the user would mean: its id where the list gives one, else its exact name. This overrides "invented but plausible" for resources of these accounts. When nothing in the list fits, leave the field unset or say that you do not have one.',
+			"## The user's accounts (reference only)",
+			'What the accounts of the user hold on the services that are simulated in this run. Use this list for one thing only: when the assistant asks you for a resource (a channel, a spreadsheet, a tab, a database, a team), or a setup field needs one, and the script does not give it, answer with the entry the user would mean. Give its id where the list has one, else its exact name. Do not invent a resource of these services: an invented one does not exist, and the workflow fails. This overrides "invented but plausible" for these resources only. When no entry fits, leave the field unset or say that you do not have one.',
+			'The script still decides what the user wants. Never bring up this list, or anything from it, on your own. Never add a request, a rule or a correction because of it, and never move a step to another service or resource because of it. A service that is not in the list is not a reason to say that the user lacks it.',
 			ctx.accountNotes,
 		].join('\n'),
 	];

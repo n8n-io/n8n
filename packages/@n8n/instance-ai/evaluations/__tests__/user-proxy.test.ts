@@ -1119,8 +1119,9 @@ describe('UserProxyLlm.respondToConfirmation', () => {
 		expect(createCredential.mock.calls[0][2]).toEqual({ accessToken: 'xoxb-sim' });
 		// The real test passes against the simulated service, and a bypass would turn its lookups off.
 		expect(setThreadCredentialAllowlist.mock.calls.at(-1)?.[2]).toEqual([]);
-		// The user answers from what its accounts hold.
+		// The user answers from what its accounts hold, and the script still decides what it wants.
 		expect(agent.prompts[0]).toContain('- channel "uploads" (id C01UPLOADS)');
+		expect(agent.prompts[0]).toContain('Never bring up this list');
 	});
 
 	it('setup_workflow: leaves the credential test alone when the direction says nothing about validity', async () => {
