@@ -10,7 +10,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import { getCatalogModelId } from '@n8n/agents';
+import { createAbortError, getCatalogModelId, isAbortError, throwIfAborted } from '@n8n/agents';
 import type { AnthropicThinkingEffort, FetchFn, ModelConfig } from '@n8n/agents';
 import { extractJsonCandidate } from '@n8n/ai-utilities/llm-output';
 import type { z } from 'zod';
@@ -40,6 +40,8 @@ export interface GenerateValidatedJsonOptions<T> {
 	modelFetch?: FetchFn;
 	/** Receives the call's token usage so the host can bill it. */
 	onHelperUsage?: HelperUsageHook;
+	/** Cancels the helper model call when the parent run stops. */
+	abortSignal?: AbortSignal;
 }
 
 /** Tracing must never block a model call: when it fails, the call runs without spans. */
@@ -75,10 +77,12 @@ export async function generateValidatedJson<T>(
 	agentName: string,
 	options: GenerateValidatedJsonOptions<T>,
 ): Promise<ValidatedJsonResult<T>> {
+	throwIfAborted(options.abortSignal);
 	if (options.model === undefined) {
 		return { ok: false, reason: 'generation_failed', message: 'No model is available' };
 	}
 	const telemetry = await helperTelemetry(agentName);
+	throwIfAborted(options.abortSignal);
 	let text: string;
 	try {
 		const llm = createEvalAgent(agentName, {
@@ -88,13 +92,19 @@ export async function generateValidatedJson<T>(
 			instructions: options.instructions,
 			modelFetch: options.modelFetch,
 		});
-		const result = await llm.generate([
+		const messages = [
 			{ role: 'user' as const, content: [{ type: 'text' as const, text: options.userText }] },
-		]);
+		];
+		const result = options.abortSignal
+			? await llm.generate(messages, { abortSignal: options.abortSignal })
+			: await llm.generate(messages);
+		throwIfAborted(options.abortSignal);
 		// Not awaited: billing must not delay the helper result.
 		if (result.usage) void reportUsage(agentName, options, result.usage);
 		text = extractText(result);
 	} catch (error) {
+		if (isAbortError(error)) throw error;
+		if (options.abortSignal?.aborted) throw createAbortError(options.abortSignal.reason);
 		const message = error instanceof Error ? error.message : String(error);
 		return { ok: false, reason: 'generation_failed', message };
 	}
