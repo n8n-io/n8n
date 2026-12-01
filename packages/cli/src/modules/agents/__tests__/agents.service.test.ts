@@ -4,6 +4,7 @@ import type { AgentDefinitionService } from '@/modules/agents/agent-definition.s
 import {
 	DEFAULT_AGENT_PERSONALISATION,
 	N8N_CHAT_INTEGRATION_TYPE,
+	type AgentSkillVersionInfo,
 	type ListAgentsQueryDto,
 } from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -1443,7 +1444,10 @@ describe('AgentsService', () => {
 	});
 
 	describe('findListableByUserPaginated', () => {
-		it.each([{}, { 'skill-1': 'skill-version-1' }])(
+		it.each<Record<string, AgentSkillVersionInfo>>([
+			{},
+			{ 'skill-1': { draft: 2, published: 1, latest: 2, pinned: false } },
+		])(
 			'loads project metadata with skill versions %j for projects where the user holds agent:list',
 			async (skillVersions) => {
 				const {
