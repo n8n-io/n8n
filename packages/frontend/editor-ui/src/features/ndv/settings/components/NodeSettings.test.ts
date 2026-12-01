@@ -1148,7 +1148,6 @@ describe('NodeSettings', () => {
 				it('puts the node and its connections back and takes the history entry', async () => {
 					const rendered = await renderAndUpdate(withRemovedConnection());
 					const { workflowDocumentStore, getByTestId, queryByTestId } = rendered;
-					const command = lastCommand();
 					const edited = { ...v2Parameters, url: 'https://edited.example' };
 					const credentials = { httpBasicAuth: { id: '2', name: 'Other' } };
 					workflowDocumentStore.setNodeParameters({ name: httpNode.name, value: edited });
@@ -1166,10 +1165,11 @@ describe('NodeSettings', () => {
 						bothOutputs(),
 					);
 					expect(useHistoryStore().undoStack).toEqual([]);
-					expect(useHistoryStore().redoStack).toEqual([]);
+					expect(useHistoryStore().redoStack).toHaveLength(1);
 					expect(queryByTestId('node-version-change-banner')).not.toBeInTheDocument();
 
-					await command.getReverseCommand(Date.now()).revert();
+					// Redo brings back the update with the edits made after it.
+					await (useHistoryStore().popUndoableToRedo() as ChangeNodeVersionCommand).revert();
 
 					expect(node()?.typeVersion).toBe(2);
 					expect(node()?.parameters).toEqual(edited);

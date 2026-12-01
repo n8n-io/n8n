@@ -799,7 +799,7 @@ const applyNodeVersion = (targetVersion: number) => {
 	openPanel.value = 'params';
 };
 
-const undoNodeVersion = () => {
+const undoNodeVersion = async () => {
 	const command = undoableVersionChange.value;
 	// `readOnly` covers a click that races the prop.
 	if (!command || props.readOnly) return;
@@ -807,8 +807,10 @@ const undoNodeVersion = () => {
 	historyStore.popUndoableToUndo();
 	// Clear the banner before the revert, so it never renders with the old version.
 	ndvStore.value.clearNodeVersionChange(command.nodeId);
-	// `revert()` emits before it returns, so the node is written in this call.
-	void command.revert();
+	// `revert()` emits before it resolves, so the node is written in this call.
+	await command.revert();
+	// Redo brings the update back, as it does after Ctrl+Z.
+	historyStore.pushUndoableToRedo(command.getReverseCommand(Date.now()));
 
 	// The node object keeps its identity, so the node watcher does not run.
 	setNodeValues();
