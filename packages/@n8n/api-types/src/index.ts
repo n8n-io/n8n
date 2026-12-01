@@ -172,6 +172,7 @@ export {
 	agentIdParamSchema,
 	agentVersionIdParamSchema,
 	aiPreferenceIdParamSchema,
+	skillIdParamSchema,
 	columnIdParamSchema,
 	communityPackageNameParamSchema,
 	credentialIdParamSchema,

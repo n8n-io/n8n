@@ -1250,6 +1250,44 @@ describe('SettingsSkillsView', () => {
 			).toHaveTextContent('Added');
 			expect(within(reopened).getAllByTestId('recommended-skill-added')).toHaveLength(1);
 		});
+
+		it('drops the "Added" badge when the user deletes the skill they added from a card', async () => {
+			assignVariant('variant');
+			let serverSkills = [skill()];
+			skillsStore.fetchSkills.mockImplementation(async () => {
+				skillsStore.skills = serverSkills;
+				skillsStore.count = serverSkills.length;
+				return { count: serverSkills.length, data: serverSkills };
+			});
+			skillsStore.createSkill.mockImplementation(async () => {
+				serverSkills = [skill({ id: 's-new', name: 'research' }), ...serverSkills];
+				return detail({ id: 's-new' });
+			});
+			skillsStore.deleteSkill.mockImplementation(async (id: string) => {
+				serverSkills = serverSkills.filter((item) => item.id !== id);
+			});
+			const view = renderView();
+			await waitFor(() => expect(view.getAllByTestId('skill-name')).toHaveLength(1));
+
+			await pickCreateItem(view, 'skills-create-recommended');
+			await pickCard(await screen.findByTestId('recommended-skills-dialog'), 'research');
+			const data = lastModalData();
+			await data.onConfirm({ skill: data.skill!, scope: 'project:personal-1' });
+			await waitFor(() => expect(view.getAllByTestId('skill-name')).toHaveLength(2));
+
+			await userEvent.click(view.getAllByTestId('skill-actions')[0].querySelector('button')!);
+			await waitFor(() =>
+				expect(document.querySelector('[data-test-id="action-delete"]')).toBeInTheDocument(),
+			);
+			await userEvent.click(document.querySelector('[data-test-id="action-delete"]')!);
+			await waitFor(() => expect(skillsStore.deleteSkill).toHaveBeenCalledWith('s-new'));
+			await waitFor(() => expect(view.getAllByTestId('skill-name')).toHaveLength(1));
+
+			await pickCreateItem(view, 'skills-create-recommended');
+			const reopened = await screen.findByTestId('recommended-skills-dialog');
+			expect(within(reopened).getByTestId('recommended-skill-research')).toBeInTheDocument();
+			expect(within(reopened).queryByTestId('recommended-skill-added')).not.toBeInTheDocument();
+		});
 	});
 
 	describe('edit', () => {

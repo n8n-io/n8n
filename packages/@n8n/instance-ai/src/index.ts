@@ -292,7 +292,11 @@ export {
 	OutsideThreadProjectError,
 	formatRedactedError,
 } from './errors';
-export { deriveCredentialHosts } from './tools/workflows/credential-url-resolver';
+export {
+	buildCredentialHostIndex,
+	deriveCredentialHosts,
+	resolveCredentialByUrl,
+} from './tools/workflows/credential-url-resolver';
 export {
 	createSampleFile,
 	resolveSampleFileMarkers,
@@ -753,8 +757,12 @@ export const downgradeUnchangedNodeBlockers: typeof WorkflowNodeDiffMod.downgrad
 	lazyFunction(() => loadWorkflowNodeDiff().downgradeUnchangedNodeBlockers);
 export const computeChangedNodeNames: typeof WorkflowNodeDiffMod.computeChangedNodeNames =
 	lazyFunction(() => loadWorkflowNodeDiff().computeChangedNodeNames);
+export const restoreAutoAttachedCredentials: typeof WorkflowNodeDiffMod.restoreAutoAttachedCredentials =
+	lazyFunction(() => loadWorkflowNodeDiff().restoreAutoAttachedCredentials);
 export const computeChatModelValidationIssues: typeof ChatModelValidationMod.computeChatModelValidationIssues =
 	lazyFunction(() => loadChatModelValidation().computeChatModelValidationIssues);
+export const computeChatModelValidationWarnings: typeof ChatModelValidationMod.computeChatModelValidationWarnings =
+	lazyFunction(() => loadChatModelValidation().computeChatModelValidationWarnings);
 export const partitionWarnings: typeof WorkflowValidationWarningsMod.partitionWarnings =
 	lazyFunction(() => loadWorkflowValidationWarnings().partitionWarnings);
 export const planVerificationSimulation: typeof VerificationSimulationMod.planVerificationSimulation =
