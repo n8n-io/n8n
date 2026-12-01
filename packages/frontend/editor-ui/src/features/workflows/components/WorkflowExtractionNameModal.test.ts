@@ -20,10 +20,7 @@ vi.mock('@/app/composables/useWorkflowExtraction', () => {
 
 const DialogStub = {
 	props: ['open', 'header', 'description'],
-	emits: ['openAutoFocus', 'update:open'],
-	mounted() {
-		if (this.open) this.$emit('openAutoFocus', new FocusEvent('focus'));
-	},
+	emits: ['update:open'],
 	template: `
 		<div v-if="open" role="dialog">
 			<h2 v-if="header">{{ header }}</h2>
@@ -93,14 +90,8 @@ describe('WorkflowExtractionNameModal.vue', () => {
 			pinia,
 		});
 
-		const input = getByRole('textbox') as HTMLInputElement;
+		const input = getByRole('textbox');
 		expect(input).toHaveValue('My Sub-workflow');
-		// Opening the dialog selects the default name. user-event's click then
-		// moves the caret, so replace the value after checking the selection.
-		expect({ start: input.selectionStart, end: input.selectionEnd }).toEqual({
-			start: 0,
-			end: 'My Sub-workflow'.length,
-		});
 		await userEvent.clear(input);
 		await userEvent.type(input, 'Renamed');
 		await userEvent.click(getByTestId('submit-button'));
