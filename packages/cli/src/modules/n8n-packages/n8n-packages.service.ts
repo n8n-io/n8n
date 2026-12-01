@@ -75,7 +75,7 @@ import {
 	type ResolvedImportPackageRequest,
 	type ResolvedImportRequest,
 } from './n8n-packages.types';
-import { FORMAT_VERSION, PREFERENCES_FORMAT_VERSION } from './spec/constants';
+import { EXTENDED_FORMAT_VERSION, FORMAT_VERSION } from './spec/constants';
 import {
 	packageManifestSchema,
 	type ManifestEntry,
@@ -409,7 +409,7 @@ export class N8nPackagesService {
 		);
 		const agentEntries = agentExportResult?.agentEntries ?? [];
 		const written = {
-			packageFormatVersion: preferencesIncluded ? PREFERENCES_FORMAT_VERSION : FORMAT_VERSION,
+			packageFormatVersion: preferencesIncluded ? EXTENDED_FORMAT_VERSION : FORMAT_VERSION,
 			...(preferencesIncluded ? { preferences: preferenceEntries } : {}),
 			sourceN8nVersion: getN8nVersion(),
 			sourceId: this.instanceSettings.instanceId,

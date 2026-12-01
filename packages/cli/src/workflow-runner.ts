@@ -73,6 +73,7 @@ import type { PoolConfigService } from '@/scaling/pool-config.service.ee';
 import type { ScalingService } from '@/scaling/scaling.service';
 import type { Job, JobData } from '@/scaling/scaling.types';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
+import { getExecutionOrigin } from '@/telemetry/execution-origin';
 import { StreamingWebhookResponseHeartbeat } from '@/webhooks/streaming-webhook-response-heartbeat';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
@@ -502,6 +503,10 @@ export class WorkflowRunner {
 			return await this.engineV2Dispatcher.resume(existingExecution, data);
 		}
 
+		// Records how the run started while its execution is created, for the run's telemetry.
+		// Always set, so a reused `data` object cannot keep the caller of an earlier run.
+		data.telemetryMetadata = { ...data.telemetryMetadata, origin: getExecutionOrigin(data) };
+
 		const establishContextError = await this.establishContextForPersistence(data);
 
 		if (!establishContextError) {
@@ -654,6 +659,8 @@ export class WorkflowRunner {
 			data.executionMode,
 			data.source,
 			this.resolvePinData(data),
+			// On an error workflow run, this is the project of the workflow that failed, not the owner.
+			data.executionMode === 'error' ? undefined : data.projectId,
 		);
 	}
 
@@ -1039,6 +1046,7 @@ export class WorkflowRunner {
 						status: jobResult.status,
 						waitTill: jobResult.waitTill,
 						data: createRunExecutionData({
+							startData: { triggerNodeType: jobResult.triggerNodeType },
 							resultData: {
 								runData: {},
 								lastNodeExecuted: jobResult.lastNodeExecuted,
