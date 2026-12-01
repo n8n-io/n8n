@@ -57,13 +57,8 @@ export type WorkflowIdsQuery = { query: string; parameters: Record<string, unkno
 
 export type WorkflowCountByEngine = Record<'total' | 'active', Record<WorkflowEngineType, number>>;
 
-type EngineCountRow = { engine: WorkflowEngineType; count: number | string };
-
-function toEngineCounts(rows: EngineCountRow[]): Record<WorkflowEngineType, number> {
-	const counts: Record<WorkflowEngineType, number> = { v1: 0, v2: 0 };
-	for (const { engine, count } of rows) counts[engine] = Number(count);
-	return counts;
-}
+/** Aggregates come back as strings on Postgres, where `COUNT` and `SUM` are bigint. */
+type WorkflowCountRow = Record<'total' | 'totalV2' | 'active' | 'activeV2', number | string>;
 
 // oxlint-disable-next-line typescript/no-deprecated - Waiting for debt to be payed
 type WorkflowListQueryOptions = ListQuery.Options & {
@@ -381,23 +376,28 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	 * engine that production runs use. A missing engine counts as `v1`.
 	 */
 	async getCountByEngine(): Promise<WorkflowCountByEngine> {
-		const engineOf = (field: string) =>
-			`CASE WHEN ${this.settingsTextValue(field, 'engineType')} = 'v2' THEN 'v2' ELSE 'v1' END`;
+		// One pass over the workflow table. `SUM` is NULL on an empty table, hence the COALESCE.
+		const v2Count = (field: string) =>
+			`COALESCE(SUM(CASE WHEN ${this.settingsTextValue(field, 'engineType')} = 'v2' THEN 1 ELSE 0 END), 0)`;
 
-		const total = await this.createQueryBuilder('workflow')
-			.select(engineOf('workflow.settings'), 'engine')
-			.addSelect('COUNT(*)', 'count')
-			.groupBy(engineOf('workflow.settings'))
-			.getRawMany<EngineCountRow>();
+		const row = await this.createQueryBuilder('workflow')
+			.leftJoin('workflow.activeVersion', 'activeVersion')
+			.select('COUNT(*)', 'total')
+			.addSelect(v2Count('workflow.settings'), 'totalV2')
+			.addSelect('COUNT(activeVersion.versionId)', 'active')
+			.addSelect(v2Count('activeVersion.settings'), 'activeV2')
+			.getRawOne<WorkflowCountRow>();
+		if (!row) throw new UnexpectedError('Workflow count query returned no row');
 
-		const active = await this.createQueryBuilder('workflow')
-			.innerJoin('workflow.activeVersion', 'activeVersion')
-			.select(engineOf('activeVersion.settings'), 'engine')
-			.addSelect('COUNT(*)', 'count')
-			.groupBy(engineOf('activeVersion.settings'))
-			.getRawMany<EngineCountRow>();
+		const total = Number(row.total);
+		const totalV2 = Number(row.totalV2);
+		const active = Number(row.active);
+		const activeV2 = Number(row.activeV2);
 
-		return { total: toEngineCounts(total), active: toEngineCounts(active) };
+		return {
+			total: { v1: total - totalV2, v2: totalV2 },
+			active: { v1: active - activeV2, v2: activeV2 },
+		};
 	}
 
 	async getWorkflowInfo({
