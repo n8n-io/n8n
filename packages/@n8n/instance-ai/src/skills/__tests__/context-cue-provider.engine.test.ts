@@ -68,25 +68,26 @@ describe('createInstanceAiContextCueProvider — workflow engine', () => {
 	});
 
 	it.each(['v1', 'v2'] as const)(
-		'offers an error workflow only after a v1 build with the module and %s as the default',
+		'offers an error workflow after every build with the module and %s as the default',
 		(newWorkflowEngine) => {
 			const sets = getInstanceAiContextCueSets({ engineV2Available: true, newWorkflowEngine });
-			const cue = errorWorkflowCue(sets);
 
-			expect(cue?.phase).toBe('v1-build');
-			expect(cue?.text).toBe(errorWorkflowCue([POST_BUILD_FLOW_CUES])?.text);
+			expect(sets[2]).toBe(POST_BUILD_FLOW_CUES);
+			expect(errorWorkflowCue(sets)?.phase).toBeUndefined();
 		},
 	);
 
-	it('keeps the error workflow offer for every build when engine v2 supports error workflows', async () => {
+	it('offers an error workflow only after a v1 build while engine v2 blocks error workflows', async () => {
 		vi.resetModules();
 		vi.doMock('@n8n/workflow-sdk/prompts/sdk-reference', async (importOriginal) => ({
 			...(await importOriginal<typeof import('@n8n/workflow-sdk/prompts/sdk-reference')>()),
-			getBlockedEngineV2Limits: () => new Set(['community-nodes']),
+			getBlockedEngineV2Limits: () => new Set(['community-nodes', 'error-workflows']),
 		}));
 		const fresh = await import('../context-cues/post-build-flow.cues.js');
+		const cue = errorWorkflowCue([fresh.getPostBuildFlowCues(engineSetup)]);
 
-		expect(fresh.getPostBuildFlowCues(engineSetup)).toBe(fresh.POST_BUILD_FLOW_CUES);
+		expect(cue?.phase).toBe('v1-build');
+		expect(cue?.text).toBe(errorWorkflowCue([fresh.POST_BUILD_FLOW_CUES])?.text);
 		vi.doUnmock('@n8n/workflow-sdk/prompts/sdk-reference');
 	});
 
