@@ -15,7 +15,7 @@ export interface AgentToolListItem {
 }
 
 export type AgentToolDescription =
-	| { callable: true; name: string; description: string | null }
+	| { callable: true; published?: false; name: string; description: string | null }
 	| { callable: false; reason: AgentToolRefusal };
 
 export interface AgentToolInspection {
@@ -48,7 +48,11 @@ export abstract class AgentToolPort {
 
 	abstract list(projectId: string): Promise<AgentToolListItem[]>;
 
-	abstract describe(projectId: string, agentId: string): Promise<AgentToolDescription>;
+	abstract describe(
+		projectId: string,
+		agentId: string,
+		options?: { allowDraft?: boolean },
+	): Promise<AgentToolDescription>;
 
 	abstract inspect(projectId: string, agentId: string, user: User): Promise<AgentToolInspection>;
 

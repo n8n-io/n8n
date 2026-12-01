@@ -497,7 +497,7 @@ export class McpServerToolsService {
 		if (targetIdsOf(existing, 'agent').has(agentId)) {
 			throw new McpServerAgentToolTakenError(agentId);
 		}
-		const described = await this.agents.describe(projectId, agentId);
+		const described = await this.agents.describe(projectId, agentId, { allowDraft: true });
 		if (!described.callable) {
 			throw new BadRequestError(agentRefusalMessage(agentId, described.reason));
 		}
@@ -517,7 +517,7 @@ export class McpServerToolsService {
 			serverId: server.id,
 			toolKind: saved.kind,
 		});
-		return toToolResponse(saved, null);
+		return toToolResponse(saved, described.published === false ? 'not_published' : null);
 	}
 
 	/**
@@ -756,7 +756,7 @@ export class McpServerToolsService {
 			track('not_available');
 			return { status: 'not_available' };
 		}
-		const described = await this.agents.describe(projectId, input.agentId);
+		const described = await this.agents.describe(projectId, input.agentId, { allowDraft: true });
 		if (!described.callable) {
 			throw new BadRequestError(agentRefusalMessage(input.agentId, described.reason));
 		}

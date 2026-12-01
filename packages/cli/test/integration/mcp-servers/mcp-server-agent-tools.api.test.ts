@@ -205,16 +205,22 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/agent-tools', () => {
 		);
 	});
 
-	it('refuses an agent that is not published, and saves nothing', async () => {
+	it('adds an agent that is not published as a broken tool', async () => {
 		const serverId = await createServer();
 		const draft = await createAgent({ name: 'Draft', projectId: project.id, integrations: [] });
 
-		await testServer
+		const response = await testServer
 			.authAgentFor(editor)
 			.post(`${base(serverId)}/agent-tools`)
 			.send({ agentId: draft.id })
-			.expect(400);
-		expect(await findMcpServerTools(serverId)).toEqual([]);
+			.expect(200);
+
+		expect(response.body.data).toMatchObject({
+			kind: 'agent',
+			targetId: draft.id,
+			brokenReason: 'not_published',
+		});
+		expect(await findMcpServerTools(serverId)).toHaveLength(1);
 	});
 
 	it('refuses an agent of another project', async () => {

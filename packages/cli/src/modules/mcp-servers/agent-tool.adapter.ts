@@ -67,14 +67,16 @@ function publishedConfig(agent: Pick<Agent, 'activeVersionId' | 'activeVersion'>
 }
 
 function unavailableReason(
-	agent: Pick<Agent, 'activeVersionId' | 'activeVersion' | 'integrations'>,
+	agent: Pick<Agent, 'activeVersionId' | 'activeVersion' | 'schema' | 'integrations'>,
 	runRequiresApproval: (config: Pick<Agent, 'schema' | 'integrations'>) => boolean,
 ) {
 	const published = publishedConfig(agent);
-	if (!published) return 'not_published';
-	return runRequiresApproval({ schema: published, integrations: agent.integrations })
-		? 'needs_approval'
-		: null;
+	if (
+		runRequiresApproval({ schema: published ?? agent.schema, integrations: agent.integrations })
+	) {
+		return 'needs_approval';
+	}
+	return published ? null : 'not_published';
 }
 
 @Service()
@@ -104,18 +106,26 @@ export class AgentToolAdapter extends AgentToolPort {
 			}));
 	}
 
-	async describe(projectId: string, agentId: string): Promise<AgentToolDescription> {
+	async describe(
+		projectId: string,
+		agentId: string,
+		options?: { allowDraft?: boolean },
+	): Promise<AgentToolDescription> {
 		if (!this.agentsEnabled()) return { callable: false, reason: 'agents_disabled' };
 		const { agents, runRequiresApproval } = await agentServices();
 		const agent = await agents.findById(agentId);
 		if (!agent || agent.isArchived) return { callable: false, reason: 'not_found' };
 		if (agent.projectId !== projectId) return { callable: false, reason: 'moved' };
 		const reason = unavailableReason(agent, runRequiresApproval);
-		if (reason) return { callable: false, reason };
+		if (reason === 'needs_approval' || (reason && !options?.allowDraft)) {
+			return { callable: false, reason };
+		}
+		const published = publishedConfig(agent);
 		return {
 			callable: true,
+			...(published ? {} : { published: false as const }),
 			name: agent.name,
-			description: publishedConfig(agent)?.description || null,
+			description: (published ?? agent.schema)?.description || null,
 		};
 	}
 
