@@ -1,4 +1,8 @@
 {
 	"$schema": "../../../../node_modules/@biomejs/biome/configuration_schema.json",
-	"extends": ["../../../../biome.jsonc"]
+	"extends": ["../../../../biome.jsonc"],
+	"files": {
+		// `src/locales/en.json` is hand-written and grows past Biome's 1 MiB default.
+		"maxSize": 2097152
+	}
 }
