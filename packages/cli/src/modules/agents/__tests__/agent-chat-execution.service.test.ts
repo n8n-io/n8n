@@ -286,8 +286,8 @@ it('relays Stop to the owning main and leaves other and later executions running
 	const other = new AbortController();
 	mainA.service.register(context, controller);
 	mainA.service.register({ ...context, threadId: 'thread-2', executionId: 'execution-2' }, other);
-	// The owning main stops the run. The caller cannot confirm the stop.
-	expect(await mainB.service.requestCancel(context)).toBe(false);
+	// The owning main stops the run, so the request reports a cancel in flight.
+	expect(await mainB.service.requestCancel(context)).toBe(true);
 	expect(mainB.backgroundJobs.cancelForParent).toHaveBeenCalledWith(
 		'agent-1',
 		'thread-1',
@@ -339,6 +339,20 @@ describe('Stop of a running execution that no process in reach owns', () => {
 			staleBefore,
 		);
 	});
+
+	it('reports no cancel when it neither relays Stop nor stops a live execution', async () => {
+		const { service, executionService, liveness, publisher } = makeService(false);
+		liveness.isSingleProcess.mockReturnValue(false);
+		const staleBefore = new Date('2026-01-01T00:00:00.000Z');
+		liveness.abandonedBefore.mockReturnValue(staleBefore);
+
+		expect(await service.requestCancel(context)).toBe(false);
+		expect(publisher.publishCommand).not.toHaveBeenCalled();
+		expect(executionService.finalizeCancelledExecution).toHaveBeenCalledExactlyOnceWith(
+			running,
+			staleBefore,
+		);
+	});
 });
 
 it('keeps pubsub wire compatibility with a main still on the old productionN8nChat payload', async () => {
@@ -351,7 +365,7 @@ it('keeps pubsub wire compatibility with a main still on the old productionN8nCh
 	mainA.repository.findOneBy.mockResolvedValue(producedExecution);
 	mainB.repository.findOneBy.mockResolvedValue(producedExecution);
 
-	expect(await mainB.service.requestCancel(production)).toBe(false);
+	expect(await mainB.service.requestCancel(production)).toBe(true);
 	const { surface: _surface, ...wireContext } = production;
 	expect(mainB.publisher.publishCommand).toHaveBeenCalledExactlyOnceWith({
 		command: 'cancel-agent-chat-execution',
@@ -381,7 +395,7 @@ it.each(['foreground', 'all'] as const)(
 		mainA.repository.findOneBy.mockResolvedValue(systemExecution);
 		mainB.repository.findOneBy.mockResolvedValue(systemExecution);
 
-		expect(await mainB.service.requestCancel({ ...system, scope })).toBe(false);
+		expect(await mainB.service.requestCancel({ ...system, scope })).toBe(true);
 		const { surface: _surface, ...wireContext } = system;
 		expect(mainB.publisher.publishCommand).toHaveBeenCalledExactlyOnceWith({
 			command:
@@ -469,8 +483,8 @@ describe.each(['foreground', 'all'] as const)('%s Stop during startup', (scope) 
 				created.resolve();
 			}
 			await startup;
-			// A relayed Stop of a fresh run cannot confirm the stop.
-			await expect(stopping).resolves.toBe(arrival === 'local');
+			// Stop reports a cancel both when it stops the run locally and when it relays it.
+			await expect(stopping).resolves.toBe(true);
 
 			if (scope === 'foreground') {
 				expect(controller.signal.reason).toMatchObject({ name: 'AbortError' });

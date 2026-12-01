@@ -138,11 +138,13 @@ export class AgentChatExecutionService {
 				const running = execution.status === 'running';
 				// Relay full cancellation even after the response ends.
 				// Another main can still be saving a new background job.
-				if (this.instanceSettings.isMultiMain && (running || context.scope !== 'foreground'))
-					await this.relayCancel(context);
+				const relayed =
+					this.instanceSettings.isMultiMain && (running || context.scope !== 'foreground');
+				if (relayed) await this.relayCancel(context);
 
 				if (!running) return await this.cancelRecordedSuspension(context);
-				return await this.cancelUnownedExecution(execution);
+				// A relayed Stop is a cancel in flight. The owner's push reports when it ends.
+				return (await this.cancelUnownedExecution(execution)) || relayed;
 			} finally {
 				if (context.scope !== 'foreground')
 					await this.backgroundJobService.cancelForParent(
@@ -167,7 +169,7 @@ export class AgentChatExecutionService {
 	 * Stop a running execution that no chat run in this process owns. In a single
 	 * process, no other process can own it, so it stops at once. Otherwise it
 	 * stops only after it missed its heartbeats. Until then, the relayed command
-	 * stops it on its own process, and the request does not report a stop.
+	 * stops it on its own process.
 	 */
 	private async cancelUnownedExecution(execution: RunningAgentExecution): Promise<boolean> {
 		// A run in this process that is not a chat run keeps the previous behavior.
