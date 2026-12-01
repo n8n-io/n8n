@@ -9,11 +9,23 @@ import { z } from 'zod';
 import { createOpenAiConfigModel } from '../openai-config-model';
 
 // Retries wait without delay, and the tests read the delays they asked for.
-const delay = vi.hoisted(() => vi.fn(async (_ms?: number | null) => {}));
-vi.mock('@ai-sdk/provider-utils', async (importOriginal) => ({
-	...(await importOriginal<object>()),
-	delay,
-}));
+const delay = vi.hoisted(() => vi.fn((_ms: number) => {}));
+vi.mock('@ai-sdk/provider-utils', async (importOriginal) => {
+	const original = await importOriginal<typeof import('@ai-sdk/provider-utils')>();
+	return {
+		...original,
+		retryWithExponentialBackoff: (
+			options: Parameters<typeof original.retryWithExponentialBackoff>[0],
+		) =>
+			original.retryWithExponentialBackoff({
+				...options,
+				getDelayInMs: (args) => {
+					delay(options.getDelayInMs?.(args) ?? args.exponentialBackoffDelay);
+					return 0;
+				},
+			}),
+	};
+});
 
 type RecordedRequest = {
 	method?: string;
@@ -454,8 +466,8 @@ describe('createOpenAiConfigModel', () => {
 		expect(onFailedAttempt).toHaveBeenCalledTimes(3);
 	});
 
-	it('doubles the retry delay up to one minute', async () => {
-		const maxRetries = 8;
+	it('doubles the retry delay of the AI SDK up to one minute', async () => {
+		const maxRetries = 7;
 		responders.push(...Array.from({ length: maxRetries + 1 }, () => serverError));
 		const model = await createOpenAiConfigModel({ ...integratorConfig(), maxRetries }, allowAll);
 
@@ -464,7 +476,7 @@ describe('createOpenAiConfigModel', () => {
 		);
 
 		expect(delay.mock.calls.map(([ms]) => ms)).toEqual([
-			1000, 2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000,
+			2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000,
 		]);
 	});
 

@@ -1,4 +1,4 @@
-import { delay } from '@ai-sdk/provider-utils';
+import { retryWithExponentialBackoff } from '@ai-sdk/provider-utils';
 import type { OpenAiModel, ProviderTool } from '@n8n/ai-utilities';
 import type { EgressFilter } from '@n8n/ai-utilities/http-proxy-agent';
 import { isRecord } from '@n8n/utils/is-record';
@@ -117,7 +117,6 @@ function withVerbosity(text: unknown, verbosity: OpenAiModel['verbosity']): unkn
 /** A tool that does not set `strict` gets `supportsStrictToolCalling` of the config. */
 function strictToolsByDefault(strict: boolean): LanguageModelMiddleware {
 	return {
-		specificationVersion: 'v4',
 		transformParams: async ({ params }) => ({
 			...params,
 			tools: params.tools?.map((tool) =>
@@ -145,7 +144,6 @@ function withCamelCaseKeys(value: unknown): unknown {
  */
 function withProviderTools(providerTools: readonly ProviderTool[]): LanguageModelMiddleware {
 	return {
-		specificationVersion: 'v4',
 		transformParams: async ({ params }) => {
 			const tools = params.tools ?? [];
 			const names = new Set(tools.map((tool) => tool.name));
@@ -162,54 +160,59 @@ function withProviderTools(providerTools: readonly ProviderTool[]): LanguageMode
 	};
 }
 
-/** The delay before the first retry. It doubles with each attempt, up to the maximum. */
-const FIRST_RETRY_DELAY_MS = 1000;
-
 /** Keeps the delay far below the largest timer delay of Node, which is about 24 days. */
 const MAX_RETRY_DELAY_MS = 60_000;
 
-/** The retries of the AI SDK when the config sets none. */
-const DEFAULT_MAX_RETRIES = 2;
+/** Marks an error as not retryable, so the caller of the model does not retry again on top. */
+function notRetryable(error: unknown): unknown {
+	const { APICallError } = loadAi();
+	if (!APICallError.isInstance(error) || !error.isRetryable) return error;
+	return new APICallError({
+		message: error.message,
+		url: error.url,
+		requestBodyValues: error.requestBodyValues,
+		statusCode: error.statusCode,
+		responseHeaders: error.responseHeaders,
+		responseBody: error.responseBody,
+		data: error.data,
+		cause: error,
+		isRetryable: false,
+	});
+}
 
 /**
- * Retries a call as often as `maxRetries` of the config allows, and gives
- * each failure to `onFailedAttempt` first, which can stop the retries by
- * throwing. The last error is marked as not retryable, so the caller of the
- * model does not retry again on top.
+ * Retries a call with the backoff of the AI SDK, as often as `maxRetries` of
+ * the config allows (2 by default). Gives each failure to `onFailedAttempt`
+ * first, which can stop the retries by throwing.
  */
 function withRetries(
-	maxRetries: number,
+	maxRetries: OpenAiModel['maxRetries'],
 	onFailedAttempt: OpenAiModel['onFailedAttempt'],
 ): LanguageModelMiddleware {
 	const retry = async <T>(call: () => PromiseLike<T>, abortSignal?: AbortSignal): Promise<T> => {
 		const { APICallError } = loadAi();
-		for (let attempt = 0; ; attempt++) {
+		const attempt = async () => {
 			try {
 				return await call();
 			} catch (error) {
 				onFailedAttempt?.(error);
-				if (!APICallError.isInstance(error) || !error.isRetryable) throw error;
-				if (attempt >= maxRetries) {
-					throw new APICallError({
-						message: error.message,
-						url: error.url,
-						requestBodyValues: error.requestBodyValues,
-						statusCode: error.statusCode,
-						responseHeaders: error.responseHeaders,
-						responseBody: error.responseBody,
-						data: error.data,
-						cause: error,
-						isRetryable: false,
-					});
-				}
-				await delay(Math.min(FIRST_RETRY_DELAY_MS * 2 ** attempt, MAX_RETRY_DELAY_MS), {
-					abortSignal,
-				});
+				throw error;
 			}
+		};
+		try {
+			return await retryWithExponentialBackoff({
+				maxRetries,
+				abortSignal,
+				shouldRetry: (error) => APICallError.isInstance(error) && error.isRetryable,
+				getDelayInMs: ({ exponentialBackoffDelay }) =>
+					Math.min(exponentialBackoffDelay, MAX_RETRY_DELAY_MS),
+				createRetryError: ({ errors }) => errors.at(-1),
+			})(attempt);
+		} catch (error) {
+			throw notRetryable(error);
 		}
 	};
 	return {
-		specificationVersion: 'v4',
 		wrapGenerate: async ({ doGenerate, params }) => await retry(doGenerate, params.abortSignal),
 		wrapStream: async ({ doStream, params }) => await retry(doStream, params.abortSignal),
 	};
@@ -311,7 +314,7 @@ export async function createOpenAiConfigModel(
 		// Without either setting, the retries of the AI SDK apply as they are.
 		...(config.maxRetries === undefined && config.onFailedAttempt === undefined
 			? []
-			: [withRetries(config.maxRetries ?? DEFAULT_MAX_RETRIES, config.onFailedAttempt)]),
+			: [withRetries(config.maxRetries, config.onFailedAttempt)]),
 	];
 	const [providerId, ...modelId] = id?.split('/') ?? [];
 	return wrapLanguageModel({
