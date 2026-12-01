@@ -278,6 +278,7 @@ async function onSave() {
 		:show-footer="Boolean(initialNode) || isEdit"
 		:editable-title="Boolean(initialNode) && canUpdate && !restricted"
 		:trap-focus="!nestedDialogOpen"
+		:stable-height="false"
 		:connect-label="() => i18n.baseText('tools.connection.action.setup')"
 		data-test-id="mcp-node-tool-modal"
 		@select="onSelect"

@@ -6,6 +6,7 @@ import type {
 	McpServerToolResponse,
 } from '@n8n/api-types';
 import { AGENT_BUILDER_VIEW, PROJECT_AGENTS } from '@n8n/frontend-constants/agents';
+import type { TypeDescriptions } from '@n8n/frontend-module-sdk';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	capabilities,
@@ -2255,6 +2256,7 @@ describe('McpServerContentsTab', () => {
 	});
 
 	describe('node tools', () => {
+		type INodeTypeDescription = ReturnType<TypeDescriptions['nodeTypes']>[number];
 		const nodeTool = tool({
 			id: '0190a8d6-4a2e-7000-8000-0000000000b1',
 			kind: 'node',
@@ -2268,6 +2270,32 @@ describe('McpServerContentsTab', () => {
 			nodeTypeVersion: 2.3,
 			nodeParameters: {},
 		};
+
+		it('shows the icon of the node type on the chip of a node tool', async () => {
+			componentRegistry.register(
+				'node-type-icon',
+				defineComponent({
+					props: ['nodeType'],
+					template: '<span data-test-id="node-type-icon-stub">{{ nodeType.name }}</span>',
+				}),
+			);
+			capabilityRegistry.provide(capabilities.typeDescriptions, {
+				load: vi.fn(async () => {}),
+				nodeTypes: () => [{ name: 'n8n-nodes-base.slackTool' } as INodeTypeDescription],
+				toolNodeTypes: async () => [],
+				credentialTypeDisplayName: () => undefined,
+			});
+			api.getMcpServer.mockResolvedValue(
+				server([{ ...nodeTool, nodeType: 'n8n-nodes-base.slackTool' }]),
+			);
+			const { findByTestId } = await render();
+
+			const row = await findByTestId('mcp-server-row-tools');
+
+			expect(within(row).getByTestId('node-type-icon-stub')).toHaveTextContent(
+				'n8n-nodes-base.slackTool',
+			);
+		});
 
 		it.each([
 			['a click on its chip', '/'],

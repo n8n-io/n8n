@@ -31,6 +31,7 @@ const props = withDefaults(
 		connectedLabel?: (item: SlotToolConnectionItem) => string;
 		editableTitle?: boolean;
 		trapFocus?: boolean;
+		stableHeight?: boolean;
 	}>(),
 	{
 		searchPlaceholder: undefined,
@@ -48,6 +49,7 @@ const props = withDefaults(
 		connectedLabel: undefined,
 		editableTitle: false,
 		trapFocus: true,
+		stableHeight: true,
 	},
 );
 
@@ -114,7 +116,7 @@ function onActivate(item: SlotToolConnectionItem) {
 		:editable-title="editableTitle"
 		:trap-focus="trapFocus"
 		:disable-outside-pointer-events="trapFocus"
-		stable-height
+		:stable-height="stableHeight"
 		data-test-id="mcp-add-modal"
 		@update:open="open = $event"
 		@update:title="emit('update:title', $event)"

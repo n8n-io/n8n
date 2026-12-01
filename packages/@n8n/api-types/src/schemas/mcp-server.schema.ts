@@ -340,6 +340,7 @@ export const mcpServerToolSchema = z.object({
 	position: z.number().int(),
 	brokenReason: mcpServerToolBrokenReasonSchema.nullable(),
 	nodeName: z.string().optional(),
+	nodeType: z.string().optional(),
 	createdAt: z.string().datetime(),
 	updatedAt: z.string().datetime(),
 });
