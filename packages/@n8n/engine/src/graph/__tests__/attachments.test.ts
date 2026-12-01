@@ -121,6 +121,17 @@ describe('validateExecutableGraph with attachments', () => {
 		expect(() => validateExecutableGraph(graph)).toThrow(reason);
 	});
 
+	it('accepts an attachment with the highest supported input index', () => {
+		const graph = agentGraph({
+			attachments: [
+				...agentGraph().attachments!.filter((a) => a.from !== 'calc'),
+				{ from: 'calc', to: 'agent', kind: 'ai_tool', inputIndex: 100 },
+			],
+		});
+
+		expect(() => validateExecutableGraph(graph)).not.toThrow();
+	});
+
 	it('rejects a duplicate attachment', () => {
 		const graph = withAttachments([
 			...agentGraph().attachments!,
@@ -167,6 +178,25 @@ describe('validateExecutableGraph with attachments', () => {
 		);
 
 		expect(() => validateExecutableGraph(graph)).toThrow(GraphValidationError);
+		expect(() => validateExecutableGraph(graph)).toThrow(
+			'Attached nodes "X", "Y" form a cycle of attachments',
+		);
+	});
+
+	it('names only the nodes of the cycle, not the nodes that lead into it', () => {
+		// W leads into the cycle X -> Y -> X, and X also has a branch through A that ends.
+		const graph = withAttachments(
+			[
+				...agentGraph().attachments!,
+				{ from: 'w', to: 'x', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'x', to: 'a', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'a', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'x', to: 'y', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'y', to: 'x', kind: 'ai_tool', inputIndex: 0 },
+			],
+			[tool('w', 'W'), tool('x', 'X'), tool('a', 'A'), tool('y', 'Y')],
+		);
+
 		expect(() => validateExecutableGraph(graph)).toThrow(
 			'Attached nodes "X", "Y" form a cycle of attachments',
 		);
@@ -398,6 +428,43 @@ describe('findActionTargetPath', () => {
 		{ name: 'a node that is not in the graph', target: 'ghost' },
 	])('rejects $name as a target', ({ target }) => {
 		expect(findActionTargetPath(agentGraph(), 'agent', target)).toBeNull();
+	});
+
+	it('rejects the declaring node as its own target, even when it attaches to itself', () => {
+		const graph = withAttachments([
+			...agentGraph().attachments!,
+			{ from: 'approval', to: 'approval', kind: 'ai_tool', inputIndex: 1 },
+		]);
+
+		expect(findActionTargetPath(graph, 'approval', 'approval')).toBeNull();
+	});
+
+	it('rejects a node that is not attached as a target, even when it has an attachment', () => {
+		const graph = withAttachments([
+			...agentGraph().attachments!,
+			{ from: 'respond', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
+		]);
+
+		expect(findActionTargetPath(graph, 'agent', 'respond')).toBeNull();
+	});
+
+	it('ends on a graph whose attachments loop without reaching the declaring node', () => {
+		// Gate 2 and Gate 3 form a loop one hop past Gate 1, where the search starts.
+		const graph = withAttachments(
+			[
+				{ from: 'search', to: 'gate-1', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'gate-1', to: 'gate-2', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'gate-2', to: 'gate-3', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'gate-3', to: 'gate-2', kind: 'ai_tool', inputIndex: 0 },
+			],
+			[
+				{ id: 'gate-1', name: 'Gate 1', type: 'attached', actionTargetKinds: ['ai_tool'] },
+				{ id: 'gate-2', name: 'Gate 2', type: 'attached', actionTargetKinds: ['ai_tool'] },
+				{ id: 'gate-3', name: 'Gate 3', type: 'attached', actionTargetKinds: ['ai_tool'] },
+			],
+		);
+
+		expect(findActionTargetPath(graph, 'agent', 'search')).toBeNull();
 	});
 
 	it('rejects a tool that attaches to another node', () => {
