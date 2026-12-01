@@ -268,9 +268,14 @@ async function runToolCall(opts: {
 			}
 		}
 		const schema: JSONSchema7 = tool.inputSchema;
+		// Only filter against top-level properties when the schema actually
+		// declares them. Map-style schemas (additionalProperties), oneOf/anyOf
+		// and plain `type: object` have no top-level properties, so picking an
+		// empty key list would drop every argument and send `{}`.
+		const propertyKeys = Object.keys(schema.properties ?? {});
 		const sanitizedToolArguments: IDataObject =
-			schema.additionalProperties !== true
-				? pick(toolArguments, Object.keys(schema.properties ?? {}))
+			propertyKeys.length > 0 && schema.additionalProperties !== true
+				? pick(toolArguments, propertyKeys)
 				: toolArguments;
 
 		const result = await client.callTool(

@@ -391,6 +391,44 @@ describe('runtime', () => {
 			);
 		});
 
+		it('passes arguments through for object schemas without top-level properties', async () => {
+			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
+			vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({
+				tools: [
+					{
+						name: 'set_labels',
+						description: '',
+						inputSchema: {
+							type: 'object' as const,
+							additionalProperties: { type: 'string' },
+						},
+					},
+				],
+			});
+			const callTool = vi
+				.spyOn(Client.prototype, 'callTool')
+				.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] });
+			vi.spyOn(Client.prototype, 'close').mockResolvedValue();
+
+			const ctx = createExecuteCtx([
+				{
+					json: {
+						tool: buildMcpToolName('MCP', 'set_labels'),
+						color: 'red',
+						size: 'large',
+					},
+				},
+			]);
+
+			await executeMcpTool(ctx, () => baseConfig);
+
+			expect(callTool).toHaveBeenCalledWith(
+				{ name: 'set_labels', arguments: { color: 'red', size: 'large' } },
+				expect.anything(),
+				expect.anything(),
+			);
+		});
+
 		it('passes additional arguments through when additionalProperties is true', async () => {
 			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
 			vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({
