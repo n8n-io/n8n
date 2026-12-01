@@ -497,7 +497,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 
 	it.each([
 		['not_published', 'is not published'],
-		['needs_approval', 'needs an approval'],
+		['needs_approval', 'requires approval'],
 		['not_found', 'no longer exists'],
 		['moved', 'moved to another project'],
 		['agents_disabled', 'Agents are turned off'],

@@ -78,6 +78,13 @@ describe('MCP server DTOs', () => {
 			DraftMcpServerAgentToolDto.safeParse({ agentId: 'agent-1', field: 'toolName' }).success,
 		).toBe(true);
 		expect(
+			DraftMcpServerAgentToolDto.safeParse({
+				agentId: 'agent-1',
+				field: 'description',
+				current: { toolName: 'write_post', description: 'Writes a post.' },
+			}).success,
+		).toBe(true);
+		expect(
 			DraftMcpServerAgentToolDto.safeParse({ agentId: 'agent-1', field: 'inputDescription' })
 				.success,
 		).toBe(false);

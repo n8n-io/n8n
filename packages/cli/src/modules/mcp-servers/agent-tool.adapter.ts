@@ -190,6 +190,8 @@ export class AgentToolAdapter extends AgentToolPort {
 				else if (chunk.type === 'tool-call') text = '';
 				else if (chunk.type === 'text-delta') text += chunk.delta;
 				else if (chunk.type === 'tool-call-suspended') suspended = true;
+				else if (chunk.type === 'finish' && chunk.finishReason === 'error')
+					failure ??= new Error('The agent run finished with an error.');
 				else if (chunk.type === 'finish') stoppedMessage = STOPPED_MESSAGES[chunk.finishReason];
 			}
 		} catch (error) {

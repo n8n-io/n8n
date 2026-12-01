@@ -301,6 +301,23 @@ describe('AgentToolAdapter', () => {
 			});
 		});
 
+		it('returns a general error for a run that finished with an error and sent no error chunk', async () => {
+			const { adapter, agents, orchestrator } = setup();
+			agents.findById.mockResolvedValue(agent());
+			orchestrator.executeForChatPublished.mockReturnValue(
+				chunks(
+					{ type: 'text-delta', id: '1', delta: 'Partial' },
+					{ type: 'finish', finishReason: 'error' },
+				),
+			);
+
+			await expect(adapter.run(PROJECT_ID, 'agent-1', 'Hi', CALLER, OPTIONS)).resolves.toEqual({
+				status: 'error',
+				message: null,
+				finished: expect.any(Promise),
+			});
+		});
+
 		it.each([
 			['guardrail', 'limit that its builder set'],
 			['max-iterations', 'step limit'],
