@@ -1,0 +1,354 @@
+<script setup lang="ts">
+import type { McpServerNodeTool, McpServerToolResponse } from '@n8n/api-types';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useToast } from '@n8n/composables/useToast';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
+import {
+	capabilities,
+	capabilityRegistry,
+	componentRegistry,
+	type SlotNodeConnectionItem,
+	type SlotNodeToolSettingsInstance,
+	type SlotNodeToolSettingsProps,
+	type SlotNodeTypeIconProps,
+	type SlotToolConnectionItem,
+} from '@n8n/frontend-module-sdk';
+import { useI18n } from '@n8n/i18n';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { computed, ref, watch } from 'vue';
+
+import { addNodeTool, updateNodeTool } from '../mcp-servers.api';
+import McpServerAddModal from './McpServerAddModal.vue';
+
+type INode = SlotNodeToolSettingsProps['initialNode'];
+type NodeParameters = INode['parameters'];
+type NodeCredentials = NonNullable<INode['credentials']>;
+type ToolCredential = NonNullable<McpServerNodeTool['credentials']>[string];
+type NodeTypeDescription = NonNullable<SlotNodeTypeIconProps['nodeType']>;
+
+const HTTP_REQUEST_NODE_TYPES = ['n8n-nodes-base.httpRequest', 'n8n-nodes-base.httpRequestTool'];
+const MCP_CLIENT_NODE_TYPES = ['@n8n/n8n-nodes-langchain.mcpClientTool', 'mcpClientTool'];
+const MCP_REGISTRY_NODE_PREFIX = '@n8n/mcp-registry.';
+const FROM_AI_CALL = /\$fromAI\s*\(/;
+
+const props = defineProps<{
+	projectId: string;
+	serverId: string;
+	tool: McpServerToolResponse | null;
+	node: McpServerNodeTool | null;
+	existingNodeNames: string[];
+	canUpdate: boolean;
+	removing?: boolean;
+}>();
+
+const open = defineModel<boolean>('open', { required: true });
+
+const emit = defineEmits<{
+	saved: [tool: McpServerToolResponse];
+	remove: [];
+}>();
+
+const i18n = useI18n();
+const toast = useToast();
+const telemetry = useTelemetry();
+const rootStore = useRootStore();
+const typeDescriptions = () => capabilityRegistry.use(capabilities.typeDescriptions);
+
+const NodeToolSettings = computed(() => componentRegistry.get('node-tool-settings'));
+const NodeTypeIcon = computed(() => componentRegistry.get('node-type-icon'));
+const settings = ref<SlotNodeToolSettingsInstance | null>(null);
+
+const nodeTypes = ref<NodeTypeDescription[]>([]);
+const loading = ref(false);
+const initialNode = ref<INode | null>(null);
+const draftNode = ref<INode | null>(null);
+const nodeName = ref('');
+const valid = ref(false);
+const restricted = ref(false);
+const nestedDialogOpen = ref(false);
+const submitCount = ref(0);
+const saving = ref(false);
+
+const isEdit = computed(() => props.tool !== null);
+const title = computed(() =>
+	initialNode.value ? nodeName.value : i18n.baseText('agents.builder.tools.add'),
+);
+const titleNodeType = computed(() => {
+	const node = initialNode.value;
+	if (!node) return null;
+	return (
+		typeDescriptions()
+			.nodeTypes()
+			.find(
+				({ name, version }) =>
+					name === node.type &&
+					(Array.isArray(version)
+						? version.includes(node.typeVersion)
+						: version === node.typeVersion),
+			) ?? null
+	);
+});
+const items = computed<SlotNodeConnectionItem[]>(() =>
+	nodeTypes.value.map((nodeType) => ({
+		id: `nodeType:${nodeType.name}`,
+		kind: 'node',
+		nodeTypeName: nodeType.name,
+		title: nodeType.displayName.replace(/ Tool$/, ''),
+		description: nodeType.description,
+		status: 'none',
+		category: 'app-action',
+	})),
+);
+const isHttpRequest = computed(() =>
+	HTTP_REQUEST_NODE_TYPES.includes(initialNode.value?.type ?? ''),
+);
+const fromAiDisabledParameters = computed(() => (isHttpRequest.value ? ['url'] : []));
+const hasUrlIssue = computed(() => {
+	const url = draftNode.value?.parameters.url;
+	return isHttpRequest.value && typeof url === 'string' && FROM_AI_CALL.test(url);
+});
+const parameterIssues = computed(() => {
+	const issues: Record<string, string[]> = {};
+	if (submitCount.value > 0 && hasUrlIssue.value) {
+		issues.url = [i18n.baseText('agents.builder.validation.issue.httpRequestUrlFromAi')];
+	}
+	return issues;
+});
+const canSave = computed(() => valid.value && !hasUrlIssue.value);
+
+function isListedToolNode({ name }: NodeTypeDescription) {
+	return !MCP_CLIENT_NODE_TYPES.includes(name) && !name.startsWith(MCP_REGISTRY_NODE_PREFIX);
+}
+
+function latestVersion(version: number | number[]) {
+	return Array.isArray(version) ? Math.max(...version) : version;
+}
+
+function resetConfigure() {
+	initialNode.value = null;
+	draftNode.value = null;
+	nodeName.value = '';
+	valid.value = false;
+	restricted.value = false;
+	nestedDialogOpen.value = false;
+	submitCount.value = 0;
+}
+
+function isNodeParameters(value: Record<string, unknown>): value is NodeParameters {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function toNode(node: McpServerNodeTool): INode {
+	return {
+		id: props.tool?.id ?? node.name,
+		name: node.name,
+		type: node.nodeType,
+		typeVersion: node.nodeTypeVersion,
+		position: [0, 0],
+		parameters: isNodeParameters(node.nodeParameters) ? node.nodeParameters : {},
+		credentials: node.credentials,
+	};
+}
+
+function toToolCredentials(credentials: NodeCredentials | undefined) {
+	const entries = Object.entries(credentials ?? {}).flatMap(
+		([type, credential]): Array<[string, ToolCredential]> => {
+			if (credential.__aiGatewayManaged) {
+				return [[type, { id: null, name: credential.name, __aiGatewayManaged: true }]];
+			}
+			return credential.id ? [[type, { id: credential.id, name: credential.name }]] : [];
+		},
+	);
+	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+async function loadNodeTypes() {
+	loading.value = true;
+	try {
+		const types = typeDescriptions();
+		await types.load();
+		nodeTypes.value = (await types.toolNodeTypes()).filter(isListedToolNode);
+	} catch (error) {
+		open.value = false;
+		toast.showError(error, i18n.baseText('mcpServers.picker.nodesLoadError'));
+	} finally {
+		loading.value = false;
+	}
+}
+
+watch(
+	open,
+	(isOpen) => {
+		resetConfigure();
+		if (!isOpen) return;
+		if (props.node) {
+			initialNode.value = toNode(props.node);
+			nodeName.value = props.node.name;
+			return;
+		}
+		void loadNodeTypes();
+	},
+	{ immediate: true },
+);
+
+function onSelect(item: SlotToolConnectionItem) {
+	if (item.kind !== 'node') return;
+	const nodeType = nodeTypes.value.find(({ name }) => name === item.nodeTypeName);
+	if (!nodeType) return;
+	telemetry.track(
+		TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_STARTED_ADDING_TOOL_TO_CUSTOM_MCP_SERVER,
+		{ server_id: props.serverId, tool_kind: 'node', method: 'setup' },
+	);
+	initialNode.value = {
+		id: nodeType.name,
+		name: item.title,
+		type: nodeType.name,
+		typeVersion: latestVersion(nodeType.version),
+		position: [0, 0],
+		parameters: {},
+	};
+	nodeName.value = item.title;
+}
+
+function onTitle(name: string) {
+	nodeName.value = name;
+	settings.value?.handleChangeName(name);
+}
+
+async function onSave() {
+	submitCount.value++;
+	const node = settings.value?.getNode();
+	if (!canSave.value || !node || saving.value) return;
+	const body = {
+		node: {
+			name: node.name,
+			nodeType: node.type,
+			nodeTypeVersion: node.typeVersion,
+			nodeParameters: node.parameters,
+			credentials: toToolCredentials(node.credentials),
+		},
+	};
+	saving.value = true;
+	try {
+		const saved = props.tool
+			? await updateNodeTool(
+					rootStore.restApiContext,
+					props.projectId,
+					props.serverId,
+					props.tool.id,
+					body,
+				)
+			: await addNodeTool(rootStore.restApiContext, props.projectId, props.serverId, body);
+		emit('saved', saved);
+		open.value = false;
+	} catch (error) {
+		toast.showError(
+			error,
+			i18n.baseText(isEdit.value ? 'mcpServers.tools.saveError' : 'mcpServers.tools.addError'),
+		);
+	} finally {
+		saving.value = false;
+	}
+}
+</script>
+
+<template>
+	<McpServerAddModal
+		v-model:open="open"
+		:step="initialNode ? 'configure' : 'select'"
+		:title="title"
+		:items="items"
+		:categories="['app-action']"
+		:loading="loading"
+		:busy="saving"
+		:show-back="!isEdit && Boolean(initialNode)"
+		:show-footer="Boolean(initialNode)"
+		:editable-title="Boolean(initialNode) && canUpdate && !restricted"
+		:trap-focus="!nestedDialogOpen"
+		:connect-label="() => i18n.baseText('tools.connection.action.setup')"
+		data-test-id="mcp-node-tool-modal"
+		@select="onSelect"
+		@back="resetConfigure"
+		@update:title="onTitle"
+	>
+		<template v-if="initialNode" #titlePrefix>
+			<span :class="$style.icon" aria-hidden="true">
+				<component
+					:is="NodeTypeIcon"
+					v-if="NodeTypeIcon && titleNodeType"
+					:node-type="titleNodeType"
+					:size="24"
+					circle
+				/>
+			</span>
+		</template>
+
+		<template #configure>
+			<div v-if="initialNode" :class="$style.content" data-test-id="mcp-node-tool-content">
+				<N8nText
+					v-if="submitCount > 0 && !canSave"
+					size="small"
+					color="danger"
+					data-test-id="mcp-node-tool-validation-error"
+				>
+					{{ i18n.baseText('agents.toolConfig.validation.fixFields') }}
+				</N8nText>
+				<component
+					:is="NodeToolSettings"
+					v-if="NodeToolSettings"
+					ref="settings"
+					:initial-node="initialNode"
+					:existing-tool-names="existingNodeNames"
+					:project-id="projectId"
+					:from-ai-disabled-parameters="fromAiDisabledParameters"
+					:parameter-issues="parameterIssues"
+					:read-only="!canUpdate"
+					@update:valid="valid = $event"
+					@update:node-name="nodeName = $event"
+					@update:node="draftNode = $event"
+					@update:nested-dialog-open="nestedDialogOpen = $event"
+					@update:restricted="restricted = $event"
+				/>
+			</div>
+		</template>
+
+		<template v-if="initialNode && isEdit && canUpdate" #footerLeft>
+			<N8nButton
+				variant="ghost"
+				:disabled="removing"
+				data-test-id="mcp-node-tool-remove"
+				@click="emit('remove')"
+			>
+				<template #icon><N8nIcon icon="trash-2" :size="16" /></template>
+				{{ i18n.baseText('agents.builder.tools.remove') }}
+			</N8nButton>
+		</template>
+		<template v-if="initialNode && canUpdate" #footerActions>
+			<N8nButton
+				variant="solid"
+				:disabled="nestedDialogOpen || restricted || saving"
+				data-test-id="mcp-node-tool-save"
+				@click="onSave"
+			>
+				{{ i18n.baseText('generic.save') }}
+			</N8nButton>
+		</template>
+	</McpServerAddModal>
+</template>
+
+<style lang="scss" module>
+.icon {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	color: var(--color--primary);
+}
+
+.content {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--md);
+}
+</style>

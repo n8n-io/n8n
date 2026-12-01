@@ -139,6 +139,7 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/node-tools', () => {
 			kind: 'node',
 			targetId: null,
 			toolName: 'greet_a_person_2',
+			nodeName: 'Greet a person',
 			description: 'Greets one person by name.',
 			position: 1,
 			brokenReason: null,

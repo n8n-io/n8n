@@ -2,16 +2,7 @@ import type { SlotNodeToolSettingsInstance } from '@n8n/frontend-module-sdk';
 import { createTestingPinia } from '@pinia/testing';
 import { fireEvent } from '@testing-library/vue';
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
-import {
-	computed,
-	defineComponent,
-	h,
-	inject,
-	nextTick,
-	onBeforeUnmount,
-	ref,
-	type Ref,
-} from 'vue';
+import { defineComponent, h, inject, nextTick, onBeforeUnmount, ref, type Ref } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { ParameterInputModalContextKey } from '@/app/constants/injectionKeys';
@@ -22,11 +13,28 @@ import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.co
 import NodeToolSettingsSlot from '@/features/shared/toolConfig/NodeToolSettingsSlot.vue';
 
 const mockRoute = vi.hoisted(() => ({ params: {} as Record<string, string> }));
+const restricted = vi.hoisted(() => ({ value: false }));
 
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('vue-router')>()),
 	useRoute: () => mockRoute,
 }));
+
+vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal) => {
+	const { computed, defineComponent: define } = await import('vue');
+	return {
+		...(await importOriginal<typeof import('@n8n/frontend-module-type-availability-policies')>()),
+		useTypeAvailability: vi.fn(),
+		useNodeTypeRestriction: () => ({
+			isRestricted: computed(() => restricted.value),
+			restriction: computed(() => undefined),
+		}),
+		RestrictedTypeCallout: define({
+			props: ['typeName'],
+			template: '<div data-test-id="restricted-callout">{{ typeName }}</div>',
+		}),
+	};
+});
 
 const node: INode = {
 	id: 'node-1',
@@ -53,7 +61,6 @@ const AgentToolConfigNodeContentStub = defineComponent({
 		'parameterIssues',
 		'fromAiDisabledParameters',
 		'readOnly',
-		'activeTab',
 	],
 	emits: ['update:valid', 'update:node-name', 'update:node'],
 	setup(props, { expose }) {
@@ -65,10 +72,6 @@ const AgentToolConfigNodeContentStub = defineComponent({
 			getNode: () => node,
 			getNodeTypeDescription: () => nodeTypeDescription,
 			handleChangeName,
-			tabOptions: computed(() => [
-				{ value: 'params', label: 'Parameters', icon: 'cog' },
-				{ value: 'settings', label: 'Settings' },
-			]),
 		});
 		return { node };
 	},
@@ -88,6 +91,7 @@ describe('NodeToolSettingsSlot', () => {
 		receivedModalContext = undefined;
 		handleChangeName.mockClear();
 		mockRoute.params = {};
+		restricted.value = false;
 		createTestingPinia({ stubActions: false });
 	});
 
@@ -100,7 +104,6 @@ describe('NodeToolSettingsSlot', () => {
 				hiddenParameters: ['toolDescription'],
 				fromAiDisabledParameters: ['channel'],
 				readOnly: true,
-				activeTab: 'settings',
 			},
 		});
 
@@ -111,8 +114,16 @@ describe('NodeToolSettingsSlot', () => {
 			hiddenParameters: ['toolDescription'],
 			fromAiDisabledParameters: ['channel'],
 			readOnly: true,
-			activeTab: 'settings',
 		});
+	});
+
+	it('shows the restricted callout, locks the panel, and reports the restriction', () => {
+		restricted.value = true;
+		const { getByTestId, emitted } = renderComponent({ props: { initialNode: node } });
+
+		expect(getByTestId('restricted-callout')).toBeInTheDocument();
+		expect(receivedProps.readOnly).toBe(true);
+		expect(emitted()['update:restricted']).toEqual([[true]]);
 	});
 
 	it('forwards node, name and validity events', async () => {
@@ -127,7 +138,7 @@ describe('NodeToolSettingsSlot', () => {
 		expect(emitted()['update:node']).toEqual([[node]]);
 	});
 
-	it('exposes the node, its type, the tabs and the rename on a template ref', () => {
+	it('exposes the node, its type and the rename on a template ref', () => {
 		const slotRef = ref<SlotNodeToolSettingsInstance | null>(null);
 		const Host = defineComponent({
 			setup: () => () => h(NodeToolSettingsSlot, { ref: slotRef, initialNode: node }),
@@ -136,10 +147,6 @@ describe('NodeToolSettingsSlot', () => {
 
 		expect(slotRef.value?.getNode()).toBe(node);
 		expect(slotRef.value?.getNodeTypeDescription()).toBe(nodeTypeDescription);
-		expect(slotRef.value?.getTabOptions()).toEqual([
-			{ value: 'params', label: 'Parameters' },
-			{ value: 'settings', label: 'Settings' },
-		]);
 		slotRef.value?.handleChangeName('post_to_slack');
 		expect(handleChangeName).toHaveBeenCalledWith('post_to_slack');
 	});

@@ -201,6 +201,12 @@ const typeDescriptions = {
 		await typeDescriptionsLoad;
 	},
 	nodeTypes: () => useNodeTypesStore().allNodeTypes,
+	toolNodeTypes: async () => {
+		const { useAgentToolCatalog } = await import(
+			'@/features/agents/composables/useAgentToolCatalog'
+		);
+		return useAgentToolCatalog().availableToolTypes.value;
+	},
 	credentialTypeDisplayName: (name: string) =>
 		useCredentialsStore().getCredentialTypeByName(name)?.displayName,
 };

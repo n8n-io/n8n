@@ -3,11 +3,17 @@ import type {
 	SlotNodeToolSettingsInstance,
 	SlotNodeToolSettingsProps,
 } from '@n8n/frontend-module-sdk';
+import {
+	RestrictedTypeCallout,
+	useNodeTypeRestriction,
+	useTypeAvailability,
+} from '@n8n/frontend-module-type-availability-policies';
 import type { INode } from 'n8n-workflow';
 import { computed, inject, onBeforeUnmount, onUnmounted, provide, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 
 import { ParameterInputModalContextKey } from '@/app/constants/injectionKeys';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import AgentToolConfigNodeContent from '@/features/agents/components/AgentToolConfigNodeContent.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -20,13 +26,22 @@ const emit = defineEmits<{
 	'update:node-name': [name: string];
 	'update:node': [node: INode];
 	'update:nested-dialog-open': [open: boolean];
+	'update:restricted': [restricted: boolean];
 }>();
 
 const uiStore = useUIStore();
 const projectsStore = useProjectsStore();
+const nodeTypesStore = useNodeTypesStore();
 const route = useRoute();
 let projectBeforeUnmount = projectsStore.currentProject;
 const contentRef = ref<InstanceType<typeof AgentToolConfigNodeContent> | null>(null);
+
+useTypeAvailability(() => props.projectId);
+const { isRestricted, restriction } = useNodeTypeRestriction(() => props.initialNode.type);
+const restrictedTypeName = computed(
+	() => nodeTypesStore.getNodeType(props.initialNode.type)?.displayName ?? props.initialNode.type,
+);
+watch(isRestricted, (restricted) => emit('update:restricted', restricted), { immediate: true });
 
 const inheritedModalContext = inject(ParameterInputModalContextKey, undefined);
 const ownParameterDialogs = ref(new Set<string>());
@@ -56,32 +71,41 @@ onUnmounted(() => {
 defineExpose<SlotNodeToolSettingsInstance>({
 	getNode: () => contentRef.value?.getNode() ?? null,
 	getNodeTypeDescription: () => contentRef.value?.getNodeTypeDescription() ?? null,
-	getTabOptions: () =>
-		(contentRef.value?.tabOptions ?? []).map(({ value, label }) => ({ value, label })),
 	handleChangeName: (name) => contentRef.value?.handleChangeName(name),
 });
 </script>
 
 <template>
-	<AgentToolConfigNodeContent
-		ref="contentRef"
-		:initial-node="props.initialNode"
-		:existing-tool-names="props.existingToolNames"
-		:project-id="props.projectId"
-		:hidden-parameters="props.hiddenParameters"
-		:parameter-issues="props.parameterIssues"
-		:from-ai-disabled-parameters="props.fromAiDisabledParameters"
-		:read-only="props.readOnly"
-		:active-tab="props.activeTab"
-		:class="$style.panel"
-		@update:valid="emit('update:valid', $event)"
-		@update:node-name="emit('update:node-name', $event)"
-		@update:node="emit('update:node', $event)"
-	/>
+	<div :class="$style.panel">
+		<RestrictedTypeCallout
+			v-if="isRestricted"
+			surface="tool"
+			:type-name="restrictedTypeName"
+			:restriction="restriction"
+		/>
+		<AgentToolConfigNodeContent
+			ref="contentRef"
+			:initial-node="props.initialNode"
+			:existing-tool-names="props.existingToolNames"
+			:project-id="props.projectId"
+			:hidden-parameters="props.hiddenParameters"
+			:parameter-issues="props.parameterIssues"
+			:from-ai-disabled-parameters="props.fromAiDisabledParameters"
+			:read-only="props.readOnly || isRestricted"
+			@update:valid="emit('update:valid', $event)"
+			@update:node-name="emit('update:node-name', $event)"
+			@update:node="emit('update:node', $event)"
+		/>
+	</div>
 </template>
 
 <style lang="scss" module>
 .panel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--md);
+	overflow-x: clip;
+
 	:global(.ndv-connection-hint-notice) {
 		display: none;
 	}

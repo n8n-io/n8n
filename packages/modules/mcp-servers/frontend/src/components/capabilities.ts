@@ -1,8 +1,12 @@
 export const CAPABILITY_ROW_ORDER = ['tools', 'workflows', 'agents'] as const;
 export type CapabilityRowKind = (typeof CAPABILITY_ROW_ORDER)[number];
 
-/** Node tools and the Skills panel stay hidden until their P1 tickets land. */
-export const VISIBLE_CAPABILITY_ROWS: readonly CapabilityRowKind[] = ['workflows', 'agents'];
+/** The Skills panel stays hidden until its P1 ticket lands. */
+export const VISIBLE_CAPABILITY_ROWS: readonly CapabilityRowKind[] = [
+	'tools',
+	'workflows',
+	'agents',
+];
 
 /** Puts rows with items first and keeps the base order within each group. */
 export function orderCapabilityRows(

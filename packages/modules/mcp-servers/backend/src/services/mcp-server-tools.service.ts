@@ -138,6 +138,7 @@ function toToolResponse(
 	tool: McpServerTool,
 	brokenReason: McpServerToolBrokenReason | null,
 ): McpServerToolResponse {
+	const nodeName = tool.kind === 'node' ? readNodeTool(tool.toolData)?.name : undefined;
 	return {
 		id: tool.id,
 		serverId: tool.serverId,
@@ -148,6 +149,7 @@ function toToolResponse(
 		draftSource: tool.draftSource,
 		position: tool.position,
 		brokenReason,
+		...(nodeName !== undefined && { nodeName }),
 		createdAt: tool.createdAt.toISOString(),
 		updatedAt: tool.updatedAt.toISOString(),
 	};

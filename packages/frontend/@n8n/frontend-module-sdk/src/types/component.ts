@@ -106,18 +106,12 @@ export type SlotPromotionChangesProps = {
 export type SlotNodeTypeIconProps = {
 	nodeType: INodeTypeDescription | null;
 	size?: number;
+	circle?: boolean;
 };
 
 export type SlotCredentialTypeIconProps = {
 	credentialTypeName: string;
 	size?: number;
-};
-
-export type SlotNodeToolSettingsTab = 'params' | 'settings';
-
-export type SlotNodeToolSettingsTabOption = {
-	value: SlotNodeToolSettingsTab;
-	label: string;
 };
 
 export type SlotNodeToolSettingsProps = {
@@ -128,13 +122,11 @@ export type SlotNodeToolSettingsProps = {
 	parameterIssues?: Record<string, string[]>;
 	fromAiDisabledParameters?: string[];
 	readOnly?: boolean;
-	activeTab?: SlotNodeToolSettingsTab;
 };
 
 export type SlotNodeToolSettingsInstance = {
 	getNode: () => INode | null;
 	getNodeTypeDescription: () => INodeTypeDescription | null;
-	getTabOptions: () => SlotNodeToolSettingsTabOption[];
 	handleChangeName: (name: string) => void;
 };
 
