@@ -15,6 +15,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
 import { AgentChatController } from '../agent-chat.controller';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import { mockLogger } from '@n8n/backend-test-utils';
@@ -112,6 +113,8 @@ function makeController() {
 
 	const taskCancellation = mock<AgentTaskCancellationService>();
 	const plans = mock<AgentPlanService>();
+	const goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
+	goalBasedTelemetry.isEnabled.mockReturnValue(true);
 	const agentTestScenariosService = mock<AgentTestScenariosService>();
 	const controller = new AgentChatController(
 		taskCancellation,
@@ -126,9 +129,9 @@ function makeController() {
 		backgroundJobService,
 		chatExecutionService,
 		messageQueue,
-		agentsConfig,
 		new AgentChatRelayService(messageQueue, previewStreams, agentChatAttachmentService),
 		plans,
+		goalBasedTelemetry,
 		agentTestScenariosService,
 	);
 
@@ -138,6 +141,7 @@ function makeController() {
 		taskCancellation,
 		controller,
 		agentsConfig,
+		goalBasedTelemetry,
 		messageQueue,
 		previewStreams,
 		chatExecutionService,
@@ -330,7 +334,7 @@ describe('AgentChatController background tasks', () => {
 	};
 
 	it('stops only an owned Preview conversation', async () => {
-		const { controller, agentsConfig, agentsService, agentExecutionService, backgroundJobService } =
+		const { controller, agentsService, agentExecutionService, backgroundJobService } =
 			makeController();
 		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
 		agentExecutionService.findThreadById.mockResolvedValue(thread);
@@ -347,10 +351,6 @@ describe('AgentChatController background tasks', () => {
 		agentExecutionService.canUseDraftThread.mockResolvedValueOnce(false);
 		await expect(controller.stopBackgroundJobs(request as never)).rejects.toThrow(NotFoundError);
 		expect(backgroundJobService.requestPause).not.toHaveBeenCalled();
-		agentsConfig.backgroundTasksEnabled = false;
-		await expect(controller.stopBackgroundJobs(request as never)).rejects.toThrow(BadRequestError);
-		expect(backgroundJobService.requestPause).not.toHaveBeenCalled();
-		agentsConfig.backgroundTasksEnabled = true;
 		await expect(controller.stopBackgroundJobs(request as never)).resolves.toEqual({
 			pendingTaskIds: [],
 			tasks: [
@@ -1969,14 +1969,9 @@ describe('AgentChatController production n8n Chat', () => {
 			);
 		});
 
-		it('rejects stopping when the agent is unpublished, the flag is off or the thread is not owned', async () => {
-			const {
-				controller,
-				agentsConfig,
-				agentsService,
-				agentExecutionService,
-				backgroundJobService,
-			} = makeController();
+		it('rejects stopping when the agent is unpublished or the thread is not owned', async () => {
+			const { controller, agentsService, agentExecutionService, backgroundJobService } =
+				makeController();
 
 			agentsService.isN8nChatPublished.mockResolvedValueOnce(false);
 			await expect(controller.stopProductionBackgroundJobs(req as never)).rejects.toThrow(
@@ -1988,12 +1983,6 @@ describe('AgentChatController production n8n Chat', () => {
 			await expect(controller.stopProductionBackgroundJobs(req as never)).rejects.toThrow(
 				NotFoundError,
 			);
-
-			agentsConfig.backgroundTasksEnabled = false;
-			await expect(controller.stopProductionBackgroundJobs(req as never)).rejects.toThrow(
-				BadRequestError,
-			);
-			agentsConfig.backgroundTasksEnabled = true;
 
 			expect(backgroundJobService.requestPause).not.toHaveBeenCalled();
 		});
@@ -2430,5 +2419,58 @@ describe('AgentChatController task cancellation', () => {
 		);
 		expect(taskCancellation.request).not.toHaveBeenCalled();
 		expect(taskCancellation.state).not.toHaveBeenCalled();
+	});
+
+	it('tracks foreground and background-task stop telemetry on stop requests', async () => {
+		const {
+			controller,
+			chatExecutionService,
+			backgroundJobService,
+			agentsService,
+			checkpointStorage,
+			agentExecutionOrchestratorService,
+			goalBasedTelemetry,
+		} = makeController();
+		chatExecutionService.requestCancel.mockResolvedValueOnce(true);
+		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+		backgroundJobService.listCurrentGroupForThread.mockResolvedValue([]);
+
+		const req = {
+			params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+			user: { id: 'user-1' },
+		};
+
+		await controller.cancelChatExecution(
+			req as never,
+			makeSseResponse([]),
+			'agent-1',
+			'thread-1',
+			'exec-1',
+		);
+
+		expect(goalBasedTelemetry.trackUserStoppedRun).toHaveBeenCalledWith({
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			userId: 'user-1',
+			surface: 'preview',
+			stopKind: 'foreground',
+		});
+
+		goalBasedTelemetry.trackUserStoppedRun.mockClear();
+
+		await controller.stopBackgroundJobs(req as never);
+
+		expect(goalBasedTelemetry.trackUserStoppedRun).toHaveBeenCalledWith({
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			userId: 'user-1',
+			surface: 'preview',
+			stopKind: 'stop_background_tasks',
+		});
+
+		goalBasedTelemetry.isEnabled.mockReturnValue(false);
+		agentExecutionOrchestratorService.cancelChatRun.mockResolvedValueOnce(true);
+		await controller.cancelChatRun(req as never, makeSseResponse([]), 'agent-1', 'run-1');
+		expect(checkpointStorage.getStatus).not.toHaveBeenCalled();
 	});
 });
