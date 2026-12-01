@@ -52,7 +52,9 @@ stop the build to ask for them.
 Rules for the read:
 
 - Run only read queries. Never change data to learn a schema.
-- Read all the tables that the workflow needs in one query.
+- Read all the tables that the workflow needs in one query when the data source
+  allows it. When a schema read covers only one dataset or database, run one
+  read for each.
 - Read names and types, not rows. Do not use `SELECT *` to learn columns: it
   puts the user's row values in the conversation, and BigQuery can bill a full
   table scan for it.
