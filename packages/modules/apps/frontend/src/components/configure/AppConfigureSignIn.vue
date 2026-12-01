@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import {
 	appAuthInputSchema,
-	type AppAuthProvider,
+	type AppIdentityProviderSummary,
 	type AppResponse,
 	type UpdateAppDto,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
-	N8nCopyInput,
 	N8nHeading,
+	N8nIcon,
 	N8nInput,
 	N8nOption,
 	N8nSelect,
@@ -20,14 +20,18 @@ import {
 	useMessage,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 
-import { updateApp } from '../../apps.api';
+import { listProjectAppIdentityProviders, updateApp } from '../../apps.api';
+import { APP_IDENTITY_PROVIDERS_SETTINGS_VIEW } from '../../apps.constants';
 import { getAppPermissions } from '../../apps.permissions';
 
-const PROVIDERS: AppAuthProvider[] = ['n8n', 'oidc'];
+/** The select value for n8n sign-in. Every other value is a provider ID. */
+const N8N = 'n8n';
 
 const props = defineProps<{ app: AppResponse }>();
 
@@ -38,15 +42,12 @@ const toast = useToast();
 const message = useMessage();
 const rootStore = useRootStore();
 const usersStore = useUsersStore();
+const router = useRouter();
 
 function formFrom(app: AppResponse) {
-	const auth = app.auth.provider === 'oidc' ? app.auth : undefined;
+	const auth = app.auth.provider === 'identityProvider' ? app.auth : undefined;
 	return {
-		provider: app.auth.provider,
-		issuer: auth?.issuer ?? '',
-		clientId: auth?.clientId ?? '',
-		clientSecret: '',
-		displayName: auth?.displayName ?? '',
+		provider: auth?.identityProvider.id ?? N8N,
 		allowedEmailDomains: auth?.allowedEmailDomains.join(', ') ?? '',
 		previewWithN8n: auth?.previewWithN8n ?? true,
 	};
@@ -54,21 +55,25 @@ function formFrom(app: AppResponse) {
 
 const form = ref(formFrom(props.app));
 const saving = ref(false);
+const loadedProviders = ref<AppIdentityProviderSummary[]>([]);
 
 const canUpdate = computed(() => getAppPermissions(props.app.projectId).canUpdate);
-const hasClientSecret = computed(
-	() => props.app.auth.provider === 'oidc' && props.app.auth.hasClientSecret,
-);
+const canManageProviders = useRBACStore().hasScope('appIdentityProvider:create');
+
+/** The current provider stays selectable even when the list did not load. */
+const providers = computed(() => {
+	const current = props.app.auth.provider === 'identityProvider' && props.app.auth.identityProvider;
+	return current && !loadedProviders.value.some(({ id }) => id === current.id)
+		? [current, ...loadedProviders.value]
+		: loadedProviders.value;
+});
 
 const payload = computed((): NonNullable<UpdateAppDto['auth']> => {
 	const value = form.value;
-	if (value.provider === 'n8n') return { provider: 'n8n' };
+	if (value.provider === N8N) return { provider: 'n8n' };
 	return {
-		provider: 'oidc',
-		issuer: value.issuer.trim(),
-		clientId: value.clientId.trim(),
-		...(value.clientSecret && { clientSecret: value.clientSecret }),
-		...(value.displayName.trim() && { displayName: value.displayName.trim() }),
+		provider: 'identityProvider',
+		identityProviderId: value.provider,
 		allowedEmailDomains: value.allowedEmailDomains
 			.split(',')
 			.map((domain) => domain.trim())
@@ -84,12 +89,23 @@ const valid = computed(() => parsed.value.success);
 /** With "Use n8n sign-in for previews", an editor outside the allowed domains can't preview. */
 const editorEmailRefused = computed(() => {
 	const auth = parsed.value.data;
-	if (auth?.provider !== 'oidc' || !auth.previewWithN8n) return false;
+	if (auth?.provider !== 'identityProvider' || !auth.previewWithN8n) return false;
 	const domains = auth.allowedEmailDomains;
 	const domain = usersStore.currentUser?.email?.toLowerCase().split('@')[1];
 	return domains.length > 0 && (!domain || !domains.includes(domain));
 });
 const changed = computed(() => JSON.stringify(form.value) !== JSON.stringify(formFrom(props.app)));
+
+async function loadProviders() {
+	try {
+		loadedProviders.value = await listProjectAppIdentityProviders(
+			rootStore.restApiContext,
+			props.app.projectId,
+		);
+	} catch (error) {
+		toast.showError(error, i18n.baseText('apps.configure.signIn.loadError'));
+	}
+}
 
 async function confirmChange() {
 	if (!props.app.publishedUrl) return true;
@@ -126,6 +142,10 @@ watch(
 	() => props.app.auth,
 	() => (form.value = formFrom(props.app)),
 );
+
+onMounted(async () => {
+	if (canUpdate.value) await loadProviders();
+});
 </script>
 
 <template>
@@ -138,7 +158,11 @@ watch(
 				{{ i18n.baseText('apps.configure.signIn.description') }}
 			</N8nText>
 		</div>
-		<N8nSettingsRow :title="i18n.baseText('apps.configure.signIn.provider')" layout="vertical">
+		<N8nSettingsRow
+			:title="i18n.baseText('apps.configure.signIn.provider')"
+			layout="vertical"
+			:show-divider="form.provider !== N8N"
+		>
 			<template #action>
 				<N8nSelect
 					v-model="form.provider"
@@ -146,86 +170,45 @@ watch(
 					data-test-id="app-sign-in-provider"
 				>
 					<N8nOption
-						v-for="provider in PROVIDERS"
-						:key="provider"
-						:value="provider"
-						:label="i18n.baseText(`apps.configure.signIn.provider.${provider}`)"
-						:data-test-id="`app-sign-in-provider-${provider}`"
+						:value="N8N"
+						:label="i18n.baseText('apps.configure.signIn.provider.n8n')"
+						data-test-id="app-sign-in-provider-n8n"
 					/>
+					<N8nOption
+						v-for="provider in providers"
+						:key="provider.id"
+						:value="provider.id"
+						:label="provider.name"
+						:data-test-id="`app-sign-in-provider-${provider.id}`"
+					/>
+					<template #footer>
+						<button
+							v-if="canManageProviders"
+							type="button"
+							:class="[$style.selectFooter, $style.addProvider]"
+							data-test-id="app-sign-in-manage-providers"
+							@click.stop="router.push({ name: APP_IDENTITY_PROVIDERS_SETTINGS_VIEW })"
+						>
+							<N8nIcon icon="plus" size="small" />
+							<N8nText tag="span" size="small">
+								{{ i18n.baseText('apps.configure.signIn.addProvider') }}
+							</N8nText>
+						</button>
+						<N8nText
+							v-else
+							tag="p"
+							size="small"
+							color="text-light"
+							:class="$style.selectFooter"
+							data-test-id="app-sign-in-ask-admin"
+						>
+							{{ i18n.baseText('apps.configure.signIn.askAdmin') }}
+						</N8nText>
+					</template>
 				</N8nSelect>
 			</template>
 		</N8nSettingsRow>
-		<template v-if="form.provider === 'oidc'">
-			<N8nSettingsRow
-				:title="i18n.baseText('apps.configure.signIn.redirectUrl')"
-				:description="i18n.baseText('apps.configure.signIn.redirectUrlDescription')"
-				layout="vertical"
-			>
-				<template #action>
-					<N8nCopyInput
-						v-if="app.signInRedirectUrl"
-						:value="app.signInRedirectUrl"
-						:label="i18n.baseText('apps.configure.signIn.redirectUrl')"
-						size="medium"
-						data-test-id="app-sign-in-redirect-url"
-					/>
-				</template>
-			</N8nSettingsRow>
-			<N8nSettingsRow
-				:title="i18n.baseText('apps.configure.signIn.issuer')"
-				:description="i18n.baseText('apps.configure.signIn.issuerDescription')"
-				layout="vertical"
-			>
-				<template #action>
-					<N8nInput
-						v-model="form.issuer"
-						placeholder="https://accounts.google.com"
-						:disabled="!canUpdate || saving"
-						data-test-id="app-sign-in-issuer"
-					/>
-				</template>
-			</N8nSettingsRow>
-			<N8nSettingsRow :title="i18n.baseText('apps.configure.signIn.clientId')" layout="vertical">
-				<template #action>
-					<N8nInput
-						v-model="form.clientId"
-						:disabled="!canUpdate || saving"
-						data-test-id="app-sign-in-client-id"
-					/>
-				</template>
-			</N8nSettingsRow>
-			<N8nSettingsRow
-				:title="i18n.baseText('apps.configure.signIn.clientSecret')"
-				layout="vertical"
-			>
-				<template #action>
-					<N8nInput
-						v-model="form.clientSecret"
-						type="password"
-						autocomplete="off"
-						:placeholder="
-							hasClientSecret ? i18n.baseText('apps.configure.signIn.clientSecretSaved') : ''
-						"
-						:disabled="!canUpdate || saving"
-						data-test-id="app-sign-in-client-secret"
-					/>
-				</template>
-			</N8nSettingsRow>
-			<N8nSettingsRow
-				:title="i18n.baseText('apps.configure.signIn.displayName')"
-				:description="i18n.baseText('apps.configure.signIn.displayNameDescription')"
-				layout="vertical"
-			>
-				<template #action>
-					<N8nInput
-						v-model="form.displayName"
-						placeholder="Google"
-						:maxlength="64"
-						:disabled="!canUpdate || saving"
-						data-test-id="app-sign-in-display-name"
-					/>
-				</template>
-			</N8nSettingsRow>
+		<template v-if="form.provider !== N8N">
 			<N8nSettingsRow
 				:title="i18n.baseText('apps.configure.signIn.domains')"
 				:description="i18n.baseText('apps.configure.signIn.domainsDescription')"
@@ -243,6 +226,7 @@ watch(
 			<N8nSettingsRow
 				:title="i18n.baseText('apps.configure.signIn.previewWithN8n')"
 				:description="i18n.baseText('apps.configure.signIn.previewWithN8nDescription')"
+				:show-divider="false"
 			>
 				<template #action>
 					<N8nSwitch
@@ -283,6 +267,28 @@ watch(
 	flex-direction: column;
 	gap: var(--spacing--4xs);
 	padding: var(--spacing--sm) var(--spacing--sm) 0;
+}
+
+/* Aligned with the options above it. */
+.selectFooter {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	width: 100%;
+	min-height: var(--height--xl);
+	margin: 0;
+	padding: 0 var(--spacing--xs);
+}
+
+.addProvider {
+	border: none;
+	background: transparent;
+	cursor: pointer;
+	color: var(--color--primary);
+
+	&:hover {
+		background-color: var(--color--background--light-1);
+	}
 }
 
 .warning {

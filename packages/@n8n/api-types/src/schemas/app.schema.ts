@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { appIdentityProviderSummarySchema } from './app-identity-provider.schema';
+
 export const appNameSchema = z.string().trim().min(1).max(128);
 
 export const appNamespaceSchema = z
@@ -17,34 +19,27 @@ export const appVersionNameSchema = z.string().trim().min(1).max(128);
 
 export const appVersionDescriptionSchema = z.string().trim().max(2000);
 
-export const appAuthProviderSchema = z.enum(['n8n', 'oidc']);
+export const appAuthProviderSchema = z.enum(['n8n', 'identityProvider']);
 export type AppAuthProvider = z.infer<typeof appAuthProviderSchema>;
 
-const appOidcFields = {
-	provider: z.literal('oidc'),
-	issuer: z
-		.string()
-		.trim()
-		.url()
-		.refine((url) => url.startsWith('https://'), { message: 'must be an https URL' }),
-	clientId: z.string().trim().min(1).max(512),
-	displayName: z.string().trim().min(1).max(64).optional(),
+/** The access policy of an app that signs visitors in with an identity provider. */
+const appIdentityProviderPolicy = {
+	provider: z.literal('identityProvider'),
 	allowedEmailDomains: z.array(z.string().trim().toLowerCase().min(1).max(253)).max(50).default([]),
 	/** Previews sign the editor in with n8n and show them to the app as an external visitor. */
 	previewWithN8n: z.boolean().default(true),
 };
 
-/** How visitors sign in to a published app. Omit `clientSecret` to keep the stored secret. */
+/** How visitors sign in to a published app. */
 export const appAuthInputSchema = z.discriminatedUnion('provider', [
 	z.object({ provider: z.literal('n8n') }),
-	z.object({ ...appOidcFields, clientSecret: z.string().min(1).max(2048).optional() }),
+	z.object({ ...appIdentityProviderPolicy, identityProviderId: z.string().uuid() }),
 ]);
 export type AppAuthInput = z.input<typeof appAuthInputSchema>;
 
-/** The response never contains the client secret. */
 export const appAuthSchema = z.discriminatedUnion('provider', [
 	z.object({ provider: z.literal('n8n') }),
-	z.object({ ...appOidcFields, hasClientSecret: z.boolean() }),
+	z.object({ ...appIdentityProviderPolicy, identityProvider: appIdentityProviderSummarySchema }),
 ]);
 export type AppAuth = z.infer<typeof appAuthSchema>;
 
@@ -60,8 +55,6 @@ export const appSchema = z.object({
 	draftVersionId: z.string().uuid().nullable(),
 	publishedVersionId: z.string().uuid().nullable(),
 	publishedUrl: z.string().url().nullable(),
-	/** The redirect URL to register with an OIDC provider. It is the same for every app. */
-	signInRedirectUrl: z.string().url().nullable(),
 	createdAt: z.string().datetime(),
 	updatedAt: z.string().datetime(),
 });

@@ -5,6 +5,11 @@ import {
 	type AppBindingsResponse,
 	type AppPublishPreviewResponse,
 	type AppBuildResponse,
+	type AppIdentityProviderListResponse,
+	type AppIdentityProviderResponse,
+	type AppIdentityProviderSummary,
+	type CreateAppIdentityProviderDto,
+	type UpdateAppIdentityProviderDto,
 	type AppListResponse,
 	type AppPreviewResponse,
 	type AppResponse,
@@ -53,6 +58,42 @@ export async function updateApp(
 		`/projects/${projectId}/apps/${appId}`,
 		changes,
 	);
+}
+
+export async function listAppIdentityProviders(
+	context: IRestApiContext,
+): Promise<AppIdentityProviderListResponse> {
+	return await makeRestApiRequest(context, 'GET', '/apps/identity-providers');
+}
+
+export async function createAppIdentityProvider(
+	context: IRestApiContext,
+	provider: CreateAppIdentityProviderDto,
+): Promise<AppIdentityProviderResponse> {
+	return await makeRestApiRequest(context, 'POST', '/apps/identity-providers', provider);
+}
+
+export async function updateAppIdentityProvider(
+	context: IRestApiContext,
+	id: string,
+	changes: UpdateAppIdentityProviderDto,
+): Promise<AppIdentityProviderResponse> {
+	return await makeRestApiRequest(context, 'PATCH', `/apps/identity-providers/${id}`, changes);
+}
+
+export async function deleteAppIdentityProvider(
+	context: IRestApiContext,
+	id: string,
+): Promise<void> {
+	await makeRestApiRequest(context, 'DELETE', `/apps/identity-providers/${id}`);
+}
+
+/** The providers that an app editor of the project can choose. */
+export async function listProjectAppIdentityProviders(
+	context: IRestApiContext,
+	projectId: string,
+): Promise<AppIdentityProviderSummary[]> {
+	return await makeRestApiRequest(context, 'GET', `/projects/${projectId}/app-identity-providers`);
 }
 
 export async function deleteApp(

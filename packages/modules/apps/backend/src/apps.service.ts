@@ -12,22 +12,35 @@ import { EventService, ProjectScopeService } from '@n8n/backend-services';
 import { DbLock, DbLockService, TransactionRunner, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
-import { Cipher } from 'n8n-core';
 
 import type { AppActor } from './app-events';
 import { AppGrantRevocation } from './auth/app-grant-revocation';
 import { appStorageLockSubKey } from './storage/app-storage-lock';
 import { AppVersionRepository } from './versions/app-version.repository';
 import { AppWorkspaceService } from './build/app-workspace.service';
-import type { App, StoredAppOidcAuth } from './app.entity';
+import type { App } from './app.entity';
 import { AppRepository } from './app.repository';
 import { AppAuthService } from './auth/app-auth.service';
+import { AppIdentityProviderRepository } from './identity-providers/app-identity-provider.repository';
 import { AppHostService } from './serving/app-host.service';
 
-function toAuthResponse(auth: StoredAppOidcAuth | null): AppAuth {
-	if (!auth) return { provider: 'n8n' };
-	const { clientSecretEncrypted, ...rest } = auth;
-	return { ...rest, hasClientSecret: !!clientSecretEncrypted };
+function toAuthResponse({ identityProvider: provider, auth }: App): AppAuth {
+	if (!provider) return { provider: 'n8n' };
+	return {
+		provider: 'identityProvider',
+		identityProvider: { id: provider.id, name: provider.name, type: provider.type },
+		allowedEmailDomains: auth?.allowedEmailDomains ?? [],
+		previewWithN8n: auth?.previewWithN8n ?? true,
+	};
+}
+
+/** The columns that store how visitors sign in. */
+function toAuthColumns(
+	input: NonNullable<UpdateAppDto['auth']>,
+): Pick<App, 'identityProviderId' | 'auth'> {
+	if (input.provider === 'n8n') return { identityProviderId: null, auth: null };
+	const { identityProviderId, allowedEmailDomains, previewWithN8n } = input;
+	return { identityProviderId, auth: { allowedEmailDomains, previewWithN8n } };
 }
 
 function toResponse(app: App, hosts: AppHostService): AppResponse {
@@ -36,11 +49,10 @@ function toResponse(app: App, hosts: AppHostService): AppResponse {
 		projectId: app.projectId,
 		name: app.name,
 		namespace: app.namespace,
-		auth: toAuthResponse(app.auth),
+		auth: toAuthResponse(app),
 		draftVersionId: app.draftVersionId,
 		publishedVersionId: app.publishedVersionId,
 		publishedUrl: app.publishedVersionId ? hosts.origin(app.namespace) : null,
-		signInRedirectUrl: hosts.oidcCallbackUrl(),
 		createdAt: app.createdAt.toISOString(),
 		updatedAt: app.updatedAt.toISOString(),
 	};
@@ -57,7 +69,7 @@ export class AppsService {
 		private readonly logger: Logger,
 		private readonly hosts: AppHostService,
 		private readonly events: EventService,
-		private readonly cipher: Cipher,
+		private readonly identityProviders: AppIdentityProviderRepository,
 		private readonly auth: AppAuthService,
 		private readonly grants: AppGrantRevocation,
 		private readonly txRunner: TransactionRunner,
@@ -120,18 +132,20 @@ export class AppsService {
 		if (dto.namespace !== undefined) this.assertValidNamespace(dto.namespace);
 		const { auth, ...fields } = dto;
 		const app = await this.txRunner.run({}, async (ctx) => {
+			if (
+				auth?.provider === 'identityProvider' &&
+				!(await this.identityProviders.findById(auth.identityProviderId, ctx))
+			) {
+				throw new BadRequestError('Sign-in provider not found. Choose another provider.');
+			}
 			const before =
-				dto.namespace !== undefined || auth !== undefined
+				dto.namespace !== undefined
 					? await this.appRepository.findInProject(projectId, appId, ctx)
 					: null;
-			if (auth !== undefined && !before) return null;
 			const updated = await this.appRepository.updateApp(
 				projectId,
 				appId,
-				{
-					...fields,
-					...(auth !== undefined && { auth: await this.storeAuth(auth, before?.auth ?? null) }),
-				},
+				{ ...fields, ...(auth && toAuthColumns(auth)) },
 				ctx,
 			);
 			// The callback URLs change with the namespace. Revoke the clients of the old URLs.
@@ -178,19 +192,6 @@ export class AppsService {
 		} catch (error) {
 			this.logger.warn('Could not delete app sandbox.', { appId, error });
 		}
-	}
-
-	/** Encrypts a new client secret. An omitted secret keeps the stored one. */
-	private async storeAuth(
-		input: NonNullable<UpdateAppDto['auth']>,
-		current: StoredAppOidcAuth | null,
-	): Promise<StoredAppOidcAuth | null> {
-		if (input.provider === 'n8n') return null;
-		const { clientSecret, ...config } = input;
-		const clientSecretEncrypted = clientSecret
-			? await this.cipher.encryptV2(clientSecret)
-			: current?.clientSecretEncrypted;
-		return { ...config, ...(clientSecretEncrypted && { clientSecretEncrypted }) };
 	}
 
 	private assertValidNamespace(namespace: string) {

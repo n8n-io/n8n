@@ -16,3 +16,5 @@ export const APPS_SORT_MAP = {
 	nameAsc: 'name:asc',
 	nameDesc: 'name:desc',
 } as const satisfies Record<string, AppsSortBy>;
+
+export const APP_IDENTITY_PROVIDERS_SETTINGS_VIEW = 'AppIdentityProvidersSettingsView';

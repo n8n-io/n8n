@@ -34,6 +34,7 @@ export class AppsModule implements ModuleInterface {
 		Container.set(AppBuildResultStore, Container.get(SnapshotAppBuildResultStore));
 		await import('./auth/app-auth.controller.js');
 		await import('./auth/app-oidc-callback.controller.js');
+		await import('./identity-providers/app-identity-providers.controller.js');
 		await import('./runtime/app-runtime.controller.js');
 		// Register file serving after the app auth and API routes because it handles every remaining path.
 		await import('./serving/app-serving.controller.js');
@@ -61,7 +62,10 @@ export class AppsModule implements ModuleInterface {
 		const { App } = await import('./app.entity.js');
 		const { AppVersion } = await import('./versions/app-version.entity.js');
 		const { AppArtifact } = await import('./storage/app-artifact.entity.js');
-		return [App, AppVersion, AppArtifact];
+		const { AppIdentityProvider } = await import(
+			'./identity-providers/app-identity-provider.entity.js'
+		);
+		return [App, AppVersion, AppArtifact, AppIdentityProvider];
 	}
 
 	async settings() {

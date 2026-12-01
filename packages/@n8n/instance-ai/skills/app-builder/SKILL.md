@@ -178,8 +178,8 @@ const { user } = await n8n.me();
 Every call throws `N8nAppError` with `status`, `code` and `message` on failure.
 Show the user a short error message, and a loading state while a call runs.
 
-An app owner can choose an external OIDC provider, such as Google, for
-sign-in. Then `user.kind` is `external`: the visitor is not an n8n user. Use
+An app owner can choose an external sign-in provider, such as Google, that an
+instance admin set up. Then `user.kind` is `external`: the visitor is not an n8n user. Use
 `user.name` for display. External visitors cannot connect their own accounts.
 
 A workflow can use the visitor's own accounts. When the visitor has not

@@ -1,12 +1,21 @@
 import { defineFrontendModule } from '@n8n/frontend-module-sdk';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { useI18n } from '@n8n/i18n';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 import type { NavigationGuard } from 'vue-router';
 
 import { getAppPermissions } from './apps.permissions';
-import { APP_DETAIL_VIEW, APPS_LIST_VIEW, PROJECT_APPS } from './apps.constants';
+import {
+	APP_DETAIL_VIEW,
+	APP_IDENTITY_PROVIDERS_SETTINGS_VIEW,
+	APPS_LIST_VIEW,
+	PROJECT_APPS,
+} from './apps.constants';
 
 const AppsListView = async () => await import('./views/AppsListView.vue');
 const AppDetailView = async () => await import('./views/AppDetailView.vue');
+const AppIdentityProvidersSettingsView = async () =>
+	await import('./views/AppIdentityProvidersSettingsView.vue');
 
 function guardProjectRoute(permission: 'canList' | 'canRead'): NavigationGuard {
 	return (to) =>
@@ -52,6 +61,33 @@ export const AppsModule = defineFrontendModule({
 			component: AppDetailView,
 			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
 			beforeEnter: guardAppDetailRoute,
+		},
+		{
+			name: APP_IDENTITY_PROVIDERS_SETTINGS_VIEW,
+			path: 'app-sign-in',
+			component: AppIdentityProvidersSettingsView,
+			meta: {
+				layout: 'settings',
+				middleware: ['authenticated', 'rbac', 'custom'],
+				middlewareOptions: { rbac: { scope: 'appIdentityProvider:list' } },
+				telemetry: { pageCategory: 'settings' },
+			},
+		},
+	],
+	settingsPages: [
+		{
+			id: 'settings-app-sign-in',
+			section: 'security',
+			icon: 'key-round',
+			get label() {
+				return useI18n().baseText('apps.identityProviders.title');
+			},
+			position: 'top',
+			route: { to: { name: APP_IDENTITY_PROVIDERS_SETTINGS_VIEW } },
+			preview: true,
+			get available() {
+				return useRBACStore().hasScope('appIdentityProvider:list');
+			},
 		},
 	],
 	projectTabs: {

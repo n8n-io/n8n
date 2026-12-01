@@ -13,6 +13,7 @@ import { AppOidcLoginService } from '../app-oidc-login.service';
 import { AppProtectedResource } from '../app-protected-resource';
 import type { App } from '../../app.entity';
 import { AppRepository } from '../../app.repository';
+import type { AppIdentityProvider } from '../../identity-providers/app-identity-provider.entity';
 import { AppHostService, type AppHostKind } from '../../serving/app-host.service';
 
 const issuer = 'https://n8n.example.net';
@@ -27,6 +28,8 @@ function setup({ host = 'published' }: { host?: AppHostKind } = {}) {
 		id: appId,
 		namespace: 'sales',
 		publishedVersionId: 'version',
+		identityProvider: null,
+		auth: null,
 	});
 	const apps = mock<AppRepository>();
 	apps.findByNamespace.mockResolvedValue(app);
@@ -151,14 +154,13 @@ describe('AppAuthService', () => {
 		const oidcSetup = (host: AppHostKind = 'published', previewWithN8n = true) => {
 			const context = setup({ host });
 			context.app.name = 'Sales <Tracker>';
-			context.app.auth = {
-				provider: 'oidc',
-				issuer: 'https://accounts.example.com',
-				clientId: 'client',
-				displayName: 'Google',
-				allowedEmailDomains: ['example.com'],
-				previewWithN8n,
-			};
+			context.app.identityProvider = mock<AppIdentityProvider>({
+				id: '22222222-2222-4222-8222-222222222222',
+				name: 'Google',
+				type: 'oidc',
+				config: { issuer: 'https://accounts.example.com', clientId: 'client' },
+			});
+			context.app.auth = { allowedEmailDomains: ['example.com'], previewWithN8n };
 			context.req.params = { appId };
 			return context;
 		};

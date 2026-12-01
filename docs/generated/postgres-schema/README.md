@@ -57,8 +57,9 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.ai_builder_temporary_workflow](public.ai_builder_temporary_workflow.md) | 4 |  | BASE TABLE |
 | [public.ai_preference](public.ai_preference.md) | 8 |  | BASE TABLE |
 | [public.annotation_tag_entity](public.annotation_tag_entity.md) | 4 |  | BASE TABLE |
-| [public.app](public.app.md) | 9 |  | BASE TABLE |
+| [public.app](public.app.md) | 10 |  | BASE TABLE |
 | [public.app_artifact](public.app_artifact.md) | 8 |  | BASE TABLE |
+| [public.app_identity_provider](public.app_identity_provider.md) | 6 |  | BASE TABLE |
 | [public.app_version](public.app_version.md) | 13 |  | BASE TABLE |
 | [public.auth_identity](public.auth_identity.md) | 5 |  | BASE TABLE |
 | [public.auth_provider_sync_history](public.auth_provider_sync_history.md) | 11 |  | BASE TABLE |
@@ -324,6 +325,7 @@ erDiagram
 "public.app" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.app" }o--o| "public.app_version" : "FOREIGN KEY (#quot;draftVersionId#quot;) REFERENCES app_version(id) ON DELETE SET NULL"
 "public.app" }o--o| "public.app_version" : "FOREIGN KEY (#quot;publishedVersionId#quot;) REFERENCES app_version(id) ON DELETE SET NULL"
+"public.app" }o--o| "public.app_identity_provider" : "FOREIGN KEY (#quot;identityProviderId#quot;) REFERENCES app_identity_provider(id) ON DELETE RESTRICT"
 "public.app_version" }o--|| "public.app" : "FOREIGN KEY (#quot;appId#quot;) REFERENCES app(id) ON DELETE CASCADE"
 "public.app_version" }o--o| "public.app_artifact" : "FOREIGN KEY (#quot;bundleArtifactId#quot;) REFERENCES app_artifact(id) ON DELETE SET NULL"
 "public.app_version" }o--|| "public.app_artifact" : "FOREIGN KEY (#quot;sourceArtifactId#quot;) REFERENCES app_artifact(id) ON DELETE RESTRICT"
@@ -1073,6 +1075,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   uuid draftVersionId FK
   uuid id
+  uuid identityProviderId FK
   varchar_128_ name
   varchar_128_ namespace
   varchar_36_ projectId FK
@@ -1088,6 +1091,14 @@ erDiagram
   varchar_2_ storedAt
   timestamp_3__with_time_zone updatedAt
   varchar_16_ uploadStatus
+}
+"public.app_identity_provider" {
+  json config
+  timestamp_3__with_time_zone createdAt
+  uuid id
+  varchar_64_ name
+  varchar_32_ type
+  timestamp_3__with_time_zone updatedAt
 }
 "public.app_version" {
   uuid appId FK

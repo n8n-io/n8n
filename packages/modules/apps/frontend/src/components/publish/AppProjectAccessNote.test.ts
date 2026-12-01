@@ -13,26 +13,20 @@ describe('AppProjectAccessNote', () => {
 		);
 	});
 
-	it.each([
-		{ displayName: 'Google', expected: 'Google' },
-		{ displayName: undefined, expected: 'accounts.google.com' },
-	])('names the external provider $expected', ({ displayName, expected }) => {
+	it('names the identity provider', () => {
 		const { getByTestId } = renderComponent({
 			props: {
 				auth: {
-					provider: 'oidc',
-					issuer: 'https://accounts.google.com',
-					clientId: 'client',
-					displayName,
+					provider: 'identityProvider',
+					identityProvider: { id: 'provider-1', name: 'Google', type: 'oidc' },
 					allowedEmailDomains: [],
 					previewWithN8n: true,
-					hasClientSecret: true,
 				},
 			},
 		});
 
 		expect(getByTestId('app-project-access-note')).toHaveTextContent(
-			`Anyone who signs in with ${expected} can open this app.`,
+			'Anyone who signs in with Google can open this app.',
 		);
 	});
 });

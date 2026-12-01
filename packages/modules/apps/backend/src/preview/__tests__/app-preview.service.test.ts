@@ -11,6 +11,7 @@ import { AppRepository } from '../../app.repository';
 import { AppsConfig } from '../../apps.config';
 import { AppAuthService, type AppRequest } from '../../auth/app-auth.service';
 import { userVisitor } from '../../auth/app-visitor';
+import type { AppIdentityProvider } from '../../identity-providers/app-identity-provider.entity';
 import { AppHostService } from '../../serving/app-host.service';
 import type { AppVersion } from '../../versions/app-version.entity';
 import { AppVersionRepository } from '../../versions/app-version.repository';
@@ -27,7 +28,13 @@ const versionClaims = (overrides: Record<string, string> = {}) =>
 const security = mock<SecurityContext>({ subject: { id: 'user-1' } });
 
 function setup(baseUrl = 'https://apps.example.com') {
-	const app = mock<App>({ id: appId, namespace: 'sales', projectId: 'project-1' });
+	const app = mock<App>({
+		id: appId,
+		namespace: 'sales',
+		projectId: 'project-1',
+		identityProvider: null,
+		auth: null,
+	});
 	const apps = mock<AppRepository>();
 	apps.findInProject.mockResolvedValue(app);
 	apps.findByNamespace.mockResolvedValue(app);
@@ -414,9 +421,6 @@ describe('AppPreviewService', () => {
 
 	describe('with an OIDC provider', () => {
 		const oidcAuth = (previewWithN8n = true) => ({
-			provider: 'oidc' as const,
-			issuer: 'https://accounts.example.com',
-			clientId: 'client',
 			allowedEmailDomains: ['example.com'],
 			previewWithN8n,
 		});
@@ -424,6 +428,12 @@ describe('AppPreviewService', () => {
 
 		function oidcSetup(previewWithN8n = true) {
 			const ctx = setup();
+			ctx.app.identityProvider = mock<AppIdentityProvider>({
+				id: '22222222-2222-4222-8222-222222222222',
+				name: 'Google',
+				type: 'oidc',
+				config: { issuer: 'https://accounts.example.com', clientId: 'client' },
+			});
 			ctx.app.auth = oidcAuth(previewWithN8n);
 			ctx.auth.admit.mockResolvedValue({
 				ok: true,

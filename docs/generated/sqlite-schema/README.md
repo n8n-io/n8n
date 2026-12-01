@@ -56,8 +56,9 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [ai_builder_temporary_workflow](ai_builder_temporary_workflow.md) | 4 |  | table |
 | [ai_preference](ai_preference.md) | 8 |  | table |
 | [annotation_tag_entity](annotation_tag_entity.md) | 4 |  | table |
-| [app](app.md) | 9 |  | table |
+| [app](app.md) | 10 |  | table |
 | [app_artifact](app_artifact.md) | 8 |  | table |
+| [app_identity_provider](app_identity_provider.md) | 6 |  | table |
 | [app_version](app_version.md) | 13 |  | table |
 | [auth_identity](auth_identity.md) | 5 |  | table |
 | [auth_provider_sync_history](auth_provider_sync_history.md) | 11 |  | table |
@@ -305,6 +306,7 @@ erDiagram
 "app" }o--o| "app_version" : "FOREIGN KEY (publishedVersionId) REFERENCES app_version (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "app" }o--o| "app_version" : "FOREIGN KEY (draftVersionId) REFERENCES app_version (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "app" }o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"app" }o--o| "app_identity_provider" : "FOREIGN KEY (identityProviderId) REFERENCES app_identity_provider (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 "app_version" }o--o| "app_artifact" : "FOREIGN KEY (bundleArtifactId) REFERENCES app_artifact (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "app_version" }o--|| "app_artifact" : "FOREIGN KEY (sourceArtifactId) REFERENCES app_artifact (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 "app_version" }o--|| "app" : "FOREIGN KEY (appId) REFERENCES app (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -1054,6 +1056,7 @@ erDiagram
   datetime_3_ createdAt
   varchar draftVersionId FK
   varchar id PK
+  varchar identityProviderId FK
   varchar_128_ name
   varchar_128_ namespace
   varchar_36_ projectId FK
@@ -1069,6 +1072,14 @@ erDiagram
   varchar_2_ storedAt
   datetime_3_ updatedAt
   varchar_16_ uploadStatus
+}
+"app_identity_provider" {
+  TEXT config
+  datetime_3_ createdAt
+  varchar id PK
+  varchar_64_ name
+  varchar_32_ type
+  datetime_3_ updatedAt
 }
 "app_version" {
   varchar appId FK

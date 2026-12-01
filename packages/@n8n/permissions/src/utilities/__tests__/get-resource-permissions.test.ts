@@ -7,6 +7,7 @@ describe('permissions', () => {
 	it('getResourcePermissions for empty scopes', () => {
 		expect(getResourcePermissions()).toEqual({
 			app: {},
+			appIdentityProvider: {},
 			agent: {},
 			aiAssistant: {},
 			aiPreference: {},
@@ -108,6 +109,7 @@ describe('permissions', () => {
 
 		const permissionRecord: PermissionsRecord = {
 			app: { read: true, list: true },
+			appIdentityProvider: {},
 			agent: {},
 			aiAssistant: {},
 			aiPreference: {},

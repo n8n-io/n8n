@@ -190,6 +190,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   uuid draftVersionId FK
   uuid id
+  uuid identityProviderId FK
   varchar_128_ name
   varchar_128_ namespace
   varchar_36_ projectId FK

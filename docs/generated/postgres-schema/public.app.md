@@ -4,10 +4,11 @@
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| auth | json |  | true |  |  | Sign-in provider of the app: NULL for n8n, or an OIDC config with an encrypted client secret |
+| auth | json |  | true |  |  | Access policy of an app with an identity provider: allowed email domains and preview sign-in |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | draftVersionId | uuid |  | true |  | [public.app_version](public.app_version.md) | Current working app version |
 | id | uuid |  | false | [public.app_version](public.app_version.md) |  |  |
+| identityProviderId | uuid |  | true |  | [public.app_identity_provider](public.app_identity_provider.md) | Identity provider that visitors sign in with; NULL for n8n |
 | name | varchar(128) |  | false |  |  |  |
 | namespace | varchar(128) |  | false |  |  | Unique URL path segment for the app |
 | projectId | varchar(36) |  | false |  | [public.project](public.project.md) |  |
@@ -23,6 +24,7 @@
 | app_createdAt_not_null | n | NOT NULL "createdAt" |
 | app_draftVersionId_foreign | FOREIGN KEY | FOREIGN KEY ("draftVersionId") REFERENCES app_version(id) ON DELETE SET NULL |
 | app_id_not_null | n | NOT NULL id |
+| app_identityProviderId_fkey | FOREIGN KEY | FOREIGN KEY ("identityProviderId") REFERENCES app_identity_provider(id) ON DELETE RESTRICT |
 | app_name_not_null | n | NOT NULL name |
 | app_namespace_not_null | n | NOT NULL namespace |
 | app_projectId_not_null | n | NOT NULL "projectId" |
@@ -34,6 +36,7 @@
 | Name | Definition |
 | ---- | ---------- |
 | IDX_a73a1fa47c9e5097660f1161b3 | CREATE UNIQUE INDEX "IDX_a73a1fa47c9e5097660f1161b3" ON public.app USING btree (namespace) |
+| IDX_app_identityProviderId | CREATE INDEX "IDX_app_identityProviderId" ON public.app USING btree ("identityProviderId") |
 | IDX_ca0a32194dd73ba54acb0adabf | CREATE INDEX "IDX_ca0a32194dd73ba54acb0adabf" ON public.app USING btree ("draftVersionId") |
 | IDX_e1c99aaf677c86879562203218 | CREATE INDEX "IDX_e1c99aaf677c86879562203218" ON public.app USING btree ("publishedVersionId") |
 | IDX_f84dd7eb539e46e0c233fa09b2 | CREATE INDEX "IDX_f84dd7eb539e46e0c233fa09b2" ON public.app USING btree ("projectId") |
@@ -46,6 +49,7 @@ erDiagram
 
 "public.app" }o--o| "public.app_version" : "FOREIGN KEY (#quot;draftVersionId#quot;) REFERENCES app_version(id) ON DELETE SET NULL"
 "public.app_version" }o--|| "public.app" : "FOREIGN KEY (#quot;appId#quot;) REFERENCES app(id) ON DELETE CASCADE"
+"public.app" }o--o| "public.app_identity_provider" : "FOREIGN KEY (#quot;identityProviderId#quot;) REFERENCES app_identity_provider(id) ON DELETE RESTRICT"
 "public.app" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.app" }o--o| "public.app_version" : "FOREIGN KEY (#quot;publishedVersionId#quot;) REFERENCES app_version(id) ON DELETE SET NULL"
 
@@ -54,6 +58,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   uuid draftVersionId FK
   uuid id
+  uuid identityProviderId FK
   varchar_128_ name
   varchar_128_ namespace
   varchar_36_ projectId FK
@@ -73,6 +78,14 @@ erDiagram
   boolean isScaffold
   varchar_255_ label
   integer sourceArtifactId FK
+  timestamp_3__with_time_zone updatedAt
+}
+"public.app_identity_provider" {
+  json config
+  timestamp_3__with_time_zone createdAt
+  uuid id
+  varchar_64_ name
+  varchar_32_ type
   timestamp_3__with_time_zone updatedAt
 }
 "public.project" {

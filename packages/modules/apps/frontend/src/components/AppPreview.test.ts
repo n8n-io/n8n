@@ -29,7 +29,6 @@ const app = (draftVersionId: string | null = 'v2'): AppResponse => ({
 	draftVersionId,
 	publishedVersionId: null,
 	publishedUrl: null,
-	signInRedirectUrl: null,
 	createdAt: '2026-10-01T10:00:00.000Z',
 	updatedAt: '2026-10-02T10:00:00.000Z',
 });
@@ -155,12 +154,10 @@ describe('AppPreview', () => {
 			const oidcApp: AppResponse = {
 				...app(),
 				auth: {
-					provider: 'oidc',
-					issuer: 'https://accounts.google.com',
-					clientId: 'client',
+					provider: 'identityProvider',
+					identityProvider: { id: 'provider-1', name: 'Google', type: 'oidc' },
 					allowedEmailDomains: [],
 					previewWithN8n,
-					hasClientSecret: true,
 				},
 			};
 			const { findByTestId, queryByTestId } = renderComponent({ props: { app: oidcApp } });

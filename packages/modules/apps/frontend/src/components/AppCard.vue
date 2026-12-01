@@ -37,7 +37,7 @@ const appRoute = computed(() => ({
 			<div :class="$style.description">
 				<span>{{ app.namespace }}</span>
 				<span>|</span>
-				<template v-if="app.auth.provider === 'oidc'">
+				<template v-if="app.auth.provider === 'identityProvider'">
 					<span>{{ i18n.baseText('apps.card.externalSignIn') }}</span>
 					<span>|</span>
 				</template>

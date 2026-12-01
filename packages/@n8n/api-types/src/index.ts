@@ -16,6 +16,7 @@ export * from './mcp-triggers';
 export * from './knowledge/index';
 export * from './builder-tool-names';
 export * from './schemas/app.schema';
+export * from './schemas/app-identity-provider.schema';
 export * from './schemas/app-binding.schema';
 export * from './schemas/mcp-server.schema';
 export * from './schemas/mcp-tool-permissions.schema';

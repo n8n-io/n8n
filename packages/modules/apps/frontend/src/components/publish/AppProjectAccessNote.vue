@@ -9,11 +9,9 @@ const props = defineProps<{ auth: AppAuth }>();
 const i18n = useI18n();
 
 /** With an external provider, the provider decides who can open the app. */
-const externalProvider = computed(() => {
-	const auth = props.auth;
-	if (auth.provider !== 'oidc') return undefined;
-	return auth.displayName ?? new URL(auth.issuer).host;
-});
+const externalProvider = computed(() =>
+	props.auth.provider === 'identityProvider' ? props.auth.identityProvider.name : undefined,
+);
 </script>
 
 <template>

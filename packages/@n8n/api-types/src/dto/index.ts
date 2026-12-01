@@ -6,6 +6,10 @@ export { ListAppsQueryDto } from './app/list-apps-query.dto';
 export { PublishAppDto } from './app/publish-app.dto';
 export { RestoreAppVersionDto } from './app/restore-app-version.dto';
 export { SetAppBindingsDto } from './app/set-app-bindings.dto';
+export {
+	CreateAppIdentityProviderDto,
+	UpdateAppIdentityProviderDto,
+} from './app/app-identity-provider.dto';
 
 export { CreateMcpServerDto } from './mcp-server/create-mcp-server.dto';
 export { UpdateMcpServerDto } from './mcp-server/update-mcp-server.dto';

@@ -106,6 +106,9 @@ export class AppRepository extends BaseRepository<App> {
 				...dto,
 				id: dto.id ?? uuidv7(),
 				projectId,
+				identityProviderId: null,
+				identityProvider: null,
+				auth: null,
 				draftVersionId: null,
 				publishedVersionId: null,
 			});
@@ -149,7 +152,7 @@ export class AppRepository extends BaseRepository<App> {
 	async updateApp(
 		projectId: string,
 		appId: string,
-		dto: Partial<Pick<App, 'name' | 'namespace' | 'auth'>>,
+		dto: Partial<Pick<App, 'name' | 'namespace' | 'identityProviderId' | 'auth'>>,
 		ctx: OperationContext = {},
 	) {
 		const where = { id: appId, projectId };

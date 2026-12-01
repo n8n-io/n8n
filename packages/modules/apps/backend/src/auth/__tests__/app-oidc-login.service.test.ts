@@ -7,7 +7,12 @@ import * as client from 'openid-client';
 import { mock } from 'vitest-mock-extended';
 
 import { AppOidcLoginService, type OidcApp } from '../app-oidc-login.service';
+import type { AppAccessPolicy } from '../../app.entity';
 import type { AppRepository } from '../../app.repository';
+import type {
+	AppIdentityProvider,
+	AppOidcConfig,
+} from '../../identity-providers/app-identity-provider.entity';
 import type { AppHostService } from '../../serving/app-host.service';
 
 vi.mock('openid-client', () => ({
@@ -25,20 +30,30 @@ const appId = '11111111-1111-4111-8111-111111111111';
 const appCallbackUrl = `https://sales.apps.example.com/_n8n/auth/${appId}/callback`;
 const oidcCallbackUrl = 'http://localhost:5678/rest/apps/oidc/callback';
 
-function oidcApp(overrides: Partial<OidcApp['auth']> = {}): OidcApp {
+const providerId = '22222222-2222-4222-8222-222222222222';
+
+function oidcApp(
+	policy: Partial<AppAccessPolicy> = {},
+	provider: Partial<Omit<AppIdentityProvider, 'config'>> & { config?: Partial<AppOidcConfig> } = {},
+): OidcApp {
 	return {
 		id: appId,
 		namespace: 'sales',
 		publishedVersionId: 'version',
-		auth: {
-			provider: 'oidc',
-			issuer: 'https://idp.example.com',
-			clientId: 'client',
-			clientSecretEncrypted: 'enc',
-			allowedEmailDomains: [],
-			previewWithN8n: true,
-			...overrides,
+		identityProviderId: providerId,
+		identityProvider: {
+			id: providerId,
+			name: 'Acme ID',
+			type: 'oidc',
+			...provider,
+			config: {
+				issuer: 'https://idp.example.com',
+				clientId: 'client',
+				clientSecretEncrypted: 'enc',
+				...provider.config,
+			},
 		},
+		auth: { allowedEmailDomains: [], previewWithN8n: true, ...policy },
 	} as OidcApp;
 }
 
@@ -193,7 +208,11 @@ describe('AppOidcLoginService', () => {
 			service.verifySession({ ...app, id: 'other' }, 'published', result!.session),
 		).toBeUndefined();
 		expect(
-			service.verifySession(oidcApp({ clientId: 'other-client' }), 'published', result!.session),
+			service.verifySession(
+				oidcApp({}, { config: { clientId: 'other-client' } }),
+				'published',
+				result!.session,
+			),
 		).toBeUndefined();
 	});
 
@@ -237,7 +256,7 @@ describe('AppOidcLoginService', () => {
 	it('refuses the callback when the provider config changed after sign-in started', async () => {
 		const { service, app, apps } = setup();
 		await start(service, app);
-		apps.findById.mockResolvedValue(oidcApp({ clientId: 'new-client' }));
+		apps.findById.mockResolvedValue(oidcApp({}, { config: { clientId: 'new-client' } }));
 
 		await expect(providerCallback(service)).rejects.toThrow('expired or is invalid');
 		expect(client.authorizationCodeGrant).not.toHaveBeenCalled();
@@ -272,6 +291,31 @@ describe('AppOidcLoginService', () => {
 		await expect(pickUp(service, app, flow, cookies)).resolves.toBeUndefined();
 	});
 
+	it('refuses a session after the app switched to another provider', async () => {
+		const { service, app } = setup();
+		const { flow, cookies } = await start(service, app);
+		await providerCallback(service);
+		const result = await pickUp(service, app, flow, cookies);
+
+		const otherProviderId = '33333333-3333-4333-8333-333333333333';
+		expect(
+			service.verifySession(oidcApp({}, { id: otherProviderId }), 'published', result!.session),
+		).toBeUndefined();
+	});
+
+	it('shares the provider metadata between apps and reads it again after an edit', async () => {
+		const { service, app } = setup();
+		const otherApp = { ...oidcApp(), id: 'other-app' };
+
+		await service.start(app, 'published', 'redirect', '/', mock<Response>());
+		await service.start(otherApp, 'published', 'redirect', '/', mock<Response>());
+		expect(client.discovery).toHaveBeenCalledTimes(1);
+
+		const edited = oidcApp({}, { config: { clientSecretEncrypted: 'enc:new' } });
+		await service.start(edited, 'published', 'redirect', '/', mock<Response>());
+		expect(client.discovery).toHaveBeenCalledTimes(2);
+	});
+
 	it('asks the provider for its account picker when the visitor retries', async () => {
 		const { service, app } = setup();
 
@@ -288,19 +332,19 @@ describe('AppOidcLoginService', () => {
 			case: 'a missing email',
 			domains: [],
 			values: { email_verified: true },
-			message: 'Your idp.example.com account did not share an email address.',
+			message: 'Your Acme ID account did not share an email address.',
 		},
 		{
 			case: 'an unverified email without a domain list',
 			domains: [],
 			values: { email: 'ada@example.com', email_verified: false },
-			message: 'The email address of your idp.example.com account is not verified.',
+			message: 'The email address of your Acme ID account is not verified.',
 		},
 		{
 			case: 'an unverified email of an allowed domain',
 			domains: ['example.com'],
 			values: { email: 'ada@example.com', email_verified: false },
-			message: 'The email address of your idp.example.com account is not verified.',
+			message: 'The email address of your Acme ID account is not verified.',
 		},
 		{
 			case: 'another domain',

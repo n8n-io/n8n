@@ -80,6 +80,7 @@ erDiagram
   datetime_3_ createdAt
   varchar draftVersionId FK
   varchar id PK
+  varchar identityProviderId FK
   varchar_128_ name
   varchar_128_ namespace
   varchar_36_ projectId FK

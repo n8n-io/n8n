@@ -13,7 +13,6 @@ export const testApp = (overrides: Partial<AppResponse> = {}): AppResponse => ({
 	draftVersionId: 'v2',
 	publishedVersionId: null,
 	publishedUrl: null,
-	signInRedirectUrl: 'https://expenses.apps.example.com/_n8n/auth/app-1/callback',
 	createdAt: '2026-10-01T10:00:00.000Z',
 	updatedAt: '2026-10-02T10:00:00.000Z',
 	...overrides,

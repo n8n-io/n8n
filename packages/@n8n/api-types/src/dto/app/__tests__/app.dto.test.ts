@@ -4,6 +4,11 @@ import { UpdateAppDto } from '../update-app.dto';
 import { PublishAppDto } from '../publish-app.dto';
 import { RestoreAppVersionDto } from '../restore-app-version.dto';
 import { SetAppBindingsDto } from '../set-app-bindings.dto';
+import {
+	CreateAppIdentityProviderDto,
+	UpdateAppIdentityProviderDto,
+} from '../app-identity-provider.dto';
+import { appIdentityProviderSchema } from '../../../schemas/app-identity-provider.schema';
 import { appSchema, appVersionSchema } from '../../../schemas/app.schema';
 
 describe('app DTOs', () => {
@@ -77,7 +82,6 @@ describe('app DTOs', () => {
 			draftVersionId: uuid,
 			publishedVersionId: null,
 			publishedUrl: null,
-			signInRedirectUrl: null,
 			createdAt: '2026-10-13T00:00:00.000Z',
 			updatedAt: '2026-10-13T00:00:00.000Z',
 		};
@@ -138,38 +142,69 @@ describe('app DTOs', () => {
 	});
 
 	describe('sign-in setting', () => {
-		const oidc = {
-			provider: 'oidc',
-			issuer: 'https://accounts.google.com',
-			clientId: 'client',
-		};
+		const identityProviderId = '0190a8d6-4a2e-7000-8000-0000000000d1';
 
-		it('accepts an OIDC provider and lower-cases email domains', () => {
+		it('accepts an identity provider and lower-cases email domains', () => {
 			const dto = UpdateAppDto.parse({
-				auth: { ...oidc, clientSecret: 'secret', allowedEmailDomains: [' Example.COM '] },
+				auth: {
+					provider: 'identityProvider',
+					identityProviderId,
+					allowedEmailDomains: [' Example.COM '],
+				},
 			});
 			expect(dto.auth).toEqual({
-				...oidc,
-				clientSecret: 'secret',
+				provider: 'identityProvider',
+				identityProviderId,
 				allowedEmailDomains: ['example.com'],
 				previewWithN8n: true,
 			});
 		});
 
+		it('rejects connection settings on the app', () => {
+			expect(
+				UpdateAppDto.safeParse({
+					auth: { provider: 'oidc', issuer: 'https://idp.example.com', clientId: 'client' },
+				}).success,
+			).toBe(false);
+		});
+	});
+
+	describe('identity provider', () => {
+		const provider = {
+			name: 'Google',
+			type: 'oidc',
+			issuer: 'https://accounts.google.com',
+			clientId: 'client',
+		};
+
+		it('accepts an OIDC provider with an optional client secret', () => {
+			expect(CreateAppIdentityProviderDto.safeParse(provider).success).toBe(true);
+			expect(
+				CreateAppIdentityProviderDto.safeParse({ ...provider, clientSecret: 'secret' }).success,
+			).toBe(true);
+		});
+
 		it('requires an https issuer', () => {
 			expect(
-				UpdateAppDto.safeParse({ auth: { ...oidc, issuer: 'http://idp.example.com' } }).success,
+				CreateAppIdentityProviderDto.safeParse({ ...provider, issuer: 'http://idp.example.com' })
+					.success,
+			).toBe(false);
+			expect(
+				UpdateAppIdentityProviderDto.safeParse({ issuer: 'http://idp.example.com' }).success,
 			).toBe(false);
 		});
 
-		it('never carries the client secret in the app response', () => {
-			const auth = appSchema.shape.auth.parse({
-				...oidc,
+		it('never carries the client secret in the response', () => {
+			const response = appIdentityProviderSchema.parse({
+				...provider,
+				id: '0190a8d6-4a2e-7000-8000-0000000000d2',
 				clientSecret: 'secret',
-				allowedEmailDomains: [],
 				hasClientSecret: true,
+				usedByAppCount: 0,
+				createdAt: '2026-10-13T00:00:00.000Z',
+				updatedAt: '2026-10-13T00:00:00.000Z',
 			});
-			expect(auth).not.toHaveProperty('clientSecret');
+			expect(response).not.toHaveProperty('clientSecret');
 		});
 	});
 });

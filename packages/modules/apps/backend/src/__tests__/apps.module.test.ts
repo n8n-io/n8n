@@ -71,6 +71,7 @@ describe('AppsModule', () => {
 			'App',
 			'AppVersion',
 			'AppArtifact',
+			'AppIdentityProvider',
 		]);
 		expect(resolve).not.toHaveBeenCalled();
 		await module.init();

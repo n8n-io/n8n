@@ -50,7 +50,6 @@ const app: AppResponse = {
 	draftVersionId: null,
 	publishedVersionId: null,
 	publishedUrl: null,
-	signInRedirectUrl: null,
 	createdAt: '2026-10-01T10:00:00.000Z',
 	updatedAt: '2026-10-02T10:00:00.000Z',
 };

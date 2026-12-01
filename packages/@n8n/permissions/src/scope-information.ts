@@ -30,6 +30,26 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 		displayName: 'List apps',
 		description: 'List apps in a project.',
 	},
+	'appIdentityProvider:create': {
+		displayName: 'Create app sign-in provider',
+		description: 'Add identity providers that apps can use for sign-in.',
+	},
+	'appIdentityProvider:read': {
+		displayName: 'View app sign-in provider',
+		description: 'View the settings of app sign-in providers.',
+	},
+	'appIdentityProvider:update': {
+		displayName: 'Edit app sign-in provider',
+		description: 'Edit the settings of app sign-in providers.',
+	},
+	'appIdentityProvider:delete': {
+		displayName: 'Delete app sign-in provider',
+		description: 'Delete app sign-in providers that no app uses.',
+	},
+	'appIdentityProvider:list': {
+		displayName: 'List app sign-in providers',
+		description: 'List the app sign-in providers of the instance.',
+	},
 	'mcpServer:create': {
 		displayName: 'Create MCP server',
 		description: 'Create custom MCP servers in a project.',

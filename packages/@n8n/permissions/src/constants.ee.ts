@@ -21,6 +21,8 @@ export const RESOURCES = {
 	projectSkill: [...DEFAULT_OPERATIONS] as const,
 	annotationTag: [...DEFAULT_OPERATIONS] as const,
 	app: [...DEFAULT_OPERATIONS] as const,
+	// Instance-wide sign-in providers that apps reuse. Admins manage them.
+	appIdentityProvider: [...DEFAULT_OPERATIONS] as const,
 	auditLogs: ['manage'] as const,
 	banner: ['dismiss'] as const,
 	community: ['register'] as const,

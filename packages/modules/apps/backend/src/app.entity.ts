@@ -1,13 +1,10 @@
 import { JsonColumn, WithTimestamps } from '@n8n/db';
-import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryColumn } from '@n8n/typeorm';
 
-/** The OIDC sign-in setting as stored. The client secret is encrypted. */
-export type StoredAppOidcAuth = {
-	provider: 'oidc';
-	issuer: string;
-	clientId: string;
-	clientSecretEncrypted?: string;
-	displayName?: string;
+import { AppIdentityProvider } from './identity-providers/app-identity-provider.entity';
+
+/** The access policy of an app that signs visitors in with an identity provider. */
+export type AppAccessPolicy = {
 	allowedEmailDomains: string[];
 	/** Previews sign the editor in with n8n instead of the provider. */
 	previewWithN8n: boolean;
@@ -26,8 +23,18 @@ export class App extends WithTimestamps {
 	namespace: string;
 
 	/** NULL means visitors sign in with n8n. */
+	@Index()
+	@Column({ type: 'uuid', nullable: true })
+	identityProviderId: string | null;
+
+	/** Loaded with every app, because sign-in needs it on each request. */
+	@ManyToOne(() => AppIdentityProvider, { eager: true, onDelete: 'RESTRICT' })
+	@JoinColumn({ name: 'identityProviderId' })
+	identityProvider: AppIdentityProvider | null;
+
+	/** Set when the app uses an identity provider. */
 	@JsonColumn({ nullable: true })
-	auth: StoredAppOidcAuth | null;
+	auth: AppAccessPolicy | null;
 
 	@Index()
 	@Column({ type: 'varchar', length: 36 })

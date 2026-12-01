@@ -110,7 +110,10 @@ const previewOrigin = computed(() =>
 );
 /** Previews that sign in with the app's provider can switch the visitor account. */
 const canSignOut = computed(
-	() => props.app.auth.provider === 'oidc' && !props.app.auth.previewWithN8n && !!preview.value,
+	() =>
+		props.app.auth.provider === 'identityProvider' &&
+		!props.app.auth.previewWithN8n &&
+		!!preview.value,
 );
 const loading = computed(() => props.versions.loading.value || granting.value);
 const failed = computed(() => props.versions.failed.value || grantFailed.value);

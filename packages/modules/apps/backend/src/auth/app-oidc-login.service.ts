@@ -11,11 +11,14 @@ import { z } from 'zod';
 import { appCookieName, hostCookieOptions, readCookie } from './app-cookies';
 import { messagePage } from './app-sign-in-page';
 import { checkVisitorEmail, externalVisitorId, type AppVisitor } from './app-visitor';
-import type { App, StoredAppOidcAuth } from '../app.entity';
+import type { App, AppAccessPolicy } from '../app.entity';
 import { AppRepository } from '../app.repository';
+import type { AppIdentityProvider } from '../identity-providers/app-identity-provider.entity';
+import { discoverOidc } from '../identity-providers/oidc-discovery';
 import { AppHostService, type AppHostKind } from '../serving/app-host.service';
 
-export type OidcApp = App & { auth: StoredAppOidcAuth };
+/** An app that signs visitors in with an OIDC identity provider. */
+export type OidcApp = App & { identityProvider: AppIdentityProvider; auth: AppAccessPolicy };
 
 const nullableText = z.string().nullable();
 
@@ -79,7 +82,7 @@ export const restartSignInMessage =
 const signInFailedMessage = 'App sign-in failed. Open the app again to retry.';
 
 export function isOidcApp(app: App): app is OidcApp {
-	return app.auth?.provider === 'oidc';
+	return app.identityProvider?.type === 'oidc' && !!app.auth;
 }
 
 /** Whether visitors on this host sign in with the app's provider instead of n8n. */
@@ -88,11 +91,11 @@ export function usesProvider(app: App, host: AppHostKind): app is OidcApp {
 }
 
 export function providerName(app: OidcApp): string {
-	return app.auth.displayName ?? new URL(app.auth.issuer).host;
+	return app.identityProvider.name;
 }
 
 /**
- * Signs visitors in to an app with the app's own OpenID Connect provider. The visitor is not an
+ * Signs visitors in to an app with the app's OpenID Connect identity provider. The visitor is not an
  * n8n user: the app session is a JWT that n8n signs, bound to the app, the host, and the provider.
  *
  * All apps share one redirect URL on the n8n host. The flow is stored under the OAuth `state`,
@@ -297,7 +300,7 @@ export class AppOidcLoginService {
 		if (refusal) throw new ForbiddenError(refusal);
 		const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
 		return {
-			id: externalVisitorId(app.auth.issuer, claims.sub),
+			id: externalVisitorId(app.identityProvider.config.issuer, claims.sub),
 			email,
 			name: text(claims.name),
 			firstName: text(claims.given_name),
@@ -314,27 +317,25 @@ export class AppOidcLoginService {
 		);
 	}
 
+	/** Apps that share a provider share its metadata. A changed connection reads it again. */
 	private async configuration(app: OidcApp): Promise<Configuration> {
-		const { issuer, clientId, clientSecretEncrypted } = app.auth;
-		const key = `${this.source(app)}:${clientSecretEncrypted ?? ''}`;
+		const { config } = app.identityProvider;
+		const key = `${this.source(app)}:${config.clientSecretEncrypted ?? ''}`;
 		const cached = this.configs.get(key);
 		if (cached) return cached;
-		const client = await import('openid-client');
-		const secret = clientSecretEncrypted
-			? await this.cipher.decryptV2(clientSecretEncrypted)
+		const secret = config.clientSecretEncrypted
+			? await this.cipher.decryptV2(config.clientSecretEncrypted)
 			: undefined;
-		let config: Configuration;
+		let configuration: Configuration;
 		try {
-			config = secret
-				? await client.discovery(new URL(issuer), clientId, secret)
-				: await client.discovery(new URL(issuer), clientId, undefined, client.None());
+			configuration = await discoverOidc(config.issuer, config.clientId, secret);
 		} catch {
 			throw new BadRequestError(
 				'The sign-in provider of this app is not reachable. Contact the app owner.',
 			);
 		}
-		this.configs.set(key, config);
-		return config;
+		this.configs.set(key, configuration);
+		return configuration;
 	}
 
 	/** Starts a new sign-in on the app host. The visitor already saw the sign-in page. */
@@ -357,9 +358,10 @@ export class AppOidcLoginService {
 		);
 	}
 
-	/** Identifies the provider config, so flows and sessions end when it changes. */
+	/** Identifies the provider and its connection, so flows and sessions end when either changes. */
 	private source(app: OidcApp): string {
-		return hash(`${app.auth.issuer}|${app.auth.clientId}`).slice(0, 16);
+		const { id, config } = app.identityProvider;
+		return hash(`${id}|${config.issuer}|${config.clientId}`).slice(0, 16);
 	}
 
 	private flowCookieName(stateHash: string): string {

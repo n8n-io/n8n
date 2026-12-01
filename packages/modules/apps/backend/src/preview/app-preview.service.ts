@@ -216,7 +216,7 @@ export class AppPreviewService {
 		let visitor = admitted.visitor;
 		if (isOidcApp(app)) {
 			// "Use n8n sign-in for previews": the app sees the editor as an external visitor.
-			visitor = simulatedExternalVisitor(app.auth.issuer, security.subject);
+			visitor = simulatedExternalVisitor(app.identityProvider.config.issuer, security.subject);
 			// n8n user emails are trusted, so only the domain list can refuse the editor.
 			const refusal = checkVisitorEmail(visitor.email, true, {
 				provider: 'n8n',
