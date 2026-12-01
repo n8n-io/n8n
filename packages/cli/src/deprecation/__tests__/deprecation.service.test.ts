@@ -278,8 +278,8 @@ describe('DeprecationService', () => {
 		});
 	});
 
-	describe('running outside a container', () => {
-		const message = 'Running n8n outside a container is deprecated';
+	describe('running outside a container (npm deprecation)', () => {
+		const message = 'n8n is no longer published to npm since v3';
 
 		test('should warn when not running in a container', () => {
 			const service = new DeprecationService(
