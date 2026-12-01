@@ -4,6 +4,7 @@ import AppBanners from '@/app/components/app/AppBanners.vue';
 import AppModals from '@/app/components/app/AppModals.vue';
 import AppCommandBar from '@/app/components/app/AppCommandBar.vue';
 import AppLayout from '@/app/components/app/AppLayout.vue';
+import { useStandaloneAgentChat } from '@/features/agents/composables/useStandaloneAgentChat';
 import AppChatPanel from '@/app/components/app/AppChatPanel.vue';
 import E2ETestModeMarker from '@/app/components/app/E2ETestModeMarker.vue';
 
@@ -42,6 +43,7 @@ import type {
 
 const route = useRoute();
 const router = useRouter();
+const { isStandaloneAgentChat } = useStandaloneAgentChat();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 
@@ -140,14 +142,15 @@ useExposeCssVar('--ask-assistant--floating-button--margin-bottom', askAiFloating
 <template>
 	<LoadingView v-if="loading" />
 	<BaseLayout v-else id="n8n-app" :class="$style.app">
-		<template #banners>
+		<!-- The standalone agent chat page (n8n Chat variant C) is outside the n8n interface. -->
+		<template v-if="!isStandaloneAgentChat" #banners>
 			<AppBanners />
 		</template>
 		<AppLayout @mounted="setLayoutRef">
 			<RouterView />
 		</AppLayout>
 		<AppModals />
-		<AppCommandBar />
+		<AppCommandBar v-if="!isStandaloneAgentChat" />
 		<template #overlays>
 			<div :id="CODEMIRROR_TOOLTIP_CONTAINER_ELEMENT_ID" />
 			<E2ETestModeMarker />

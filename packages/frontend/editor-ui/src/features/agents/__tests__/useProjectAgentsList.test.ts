@@ -244,6 +244,47 @@ describe('useProjectAgentsList', () => {
 		expect(list.value?.[0]).toMatchObject({ publishedIncludesN8nChat: true });
 	});
 
+	it('does not mark an agent whose draft has n8n Chat but whose published version does not', async () => {
+		listAgents.mockResolvedValueOnce([{ id: 'a1', name: 'Agent One' }]);
+		const { list, ensureLoaded } = useProjectAgentsList(ref('p1'));
+
+		await ensureLoaded();
+		upsertProjectAgentsListCache('p1', {
+			id: 'a1',
+			name: 'Agent One',
+			projectId: 'p1',
+			project: null,
+			availableInMCP: false,
+			isArchived: false,
+			versionId: 'v3',
+			activeVersionId: 'v2',
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: '2026-01-02T00:00:00.000Z',
+			// The draft adds n8n Chat; the published version (v2) has only Slack.
+			config: {
+				name: 'Agent One',
+				model: '',
+				instructions: '',
+				integrations: [{ type: 'n8n_chat', credentialId: '' }],
+			},
+			configHash: 'hash-1',
+			tools: {},
+			activeVersion: {
+				versionId: 'v2',
+				integrations: [{ type: 'slack', credentialId: 'cred-1' }],
+			},
+			isRunnable: true,
+			hasPublishHistory: true,
+			hasVersionHistory: false,
+			skills: {},
+			skillHashes: {},
+			outdatedSkillIds: [],
+			skillVersions: {},
+		});
+
+		expect(list.value?.[0]).toMatchObject({ publishedIncludesN8nChat: false });
+	});
+
 	it('reactively removes cached agents after delete', async () => {
 		listAgents.mockResolvedValueOnce([
 			{ id: 'a1', name: 'Agent One' },

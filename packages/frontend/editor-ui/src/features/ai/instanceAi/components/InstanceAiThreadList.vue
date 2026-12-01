@@ -15,6 +15,7 @@ import { useToast } from '@n8n/composables/useToast';
 import ChatHistoryDropdown, {
 	type ChatHistoryItemData,
 } from '@/features/ai/shared/components/ChatHistoryDropdown.vue';
+import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
 import { useAgentsInChat } from '@/features/agents/composables/useAgentsN8nChatVariantC';
 import RecentChatIcon from '@/features/agents/n8nChatPage/components/RecentChatIcon.vue';
 import { useAgentN8nChatThreadsStore } from '@/features/agents/n8nChatPage/n8nChatThreads.store';
@@ -67,6 +68,7 @@ const router = useRouter();
 const route = useRoute();
 const toast = useToast();
 const isAgentsN8nChatFlag = useAgentsInChat();
+const isChatFlagOn = useAgentsN8nChatFlag();
 // An embedding host that scopes or disables navigation has no route for an agent
 // thread to land on — show only the Assistant threads it asked for, same as before
 // n8n Chat threads existed.
@@ -75,6 +77,8 @@ const agentThreadsStore = useAgentN8nChatThreadsStore();
 const assistantAgentThreadsStore = useAssistantAgentThreadsStore();
 const instanceAiSettingsStore = useInstanceAiSettingsStore();
 const showChatIcons = computed(() => isAgentsN8nChatFlag.value && !isScoped.value);
+// Variant C keeps the row icons (the Assistant glyph) but no agent threads.
+const showLeadingIcons = computed(() => isChatFlagOn.value && !isScoped.value);
 // Falls back to the route param when omitted (the page's own use).
 const activeThreadId = computed(
 	() =>
@@ -470,7 +474,7 @@ function handleThreadAction(action: string, itemId: string) {
 			<slot name="trigger" />
 		</template>
 
-		<template v-if="showChatIcons" #item-leading="{ item, ui }">
+		<template v-if="showLeadingIcons" #item-leading="{ item, ui }">
 			<RecentChatIcon :class="ui.class" :item="itemsById.get(item.id)" />
 		</template>
 

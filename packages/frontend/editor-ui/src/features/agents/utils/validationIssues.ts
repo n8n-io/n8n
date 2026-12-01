@@ -71,3 +71,20 @@ export function unpublishedWorkflowTools(
 		})
 		.filter((workflow) => workflow.name !== '');
 }
+
+/**
+ * The required fields (instructions, model) an agent config lacks, as the server's
+ * validation reports them. For callers that must explain a blocked Publish while the
+ * server result is missing (a new agent, or edits not yet saved).
+ */
+export function missingRequiredFieldIssues(
+	config: Pick<AgentJsonConfig, 'instructions' | 'model'>,
+): AgentConfigValidationIssue[] {
+	return (['instructions', 'model'] as const)
+		.filter((path) => !config[path]?.trim())
+		.map((path) => ({
+			code: 'missing_required' as const,
+			path,
+			capability: { kind: 'agent' as const },
+		}));
+}

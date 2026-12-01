@@ -37,7 +37,8 @@ const statuses: Array<{ id: AgentSessionFilters['status']; name: string }> = [
 	{ id: 'awaiting', name: i18n.baseText('agentSessions.status.awaiting') },
 ];
 
-const origins: Array<{ id: AgentSessionFilters['origin']; name: string }> = [
+// Computed, so the Chat label follows the experiment flag once PostHog resolves.
+const origins = computed<Array<{ id: AgentSessionFilters['origin']; name: string }>>(() => [
 	{ id: 'all', name: i18n.baseText('agentSessions.filters.anyOrigin') },
 	{ id: 'preview', name: i18n.baseText('agentSessions.origin.preview') },
 	{ id: 'instance-ai', name: i18n.baseText('agentSessions.origin.instanceAi') },
@@ -54,10 +55,12 @@ const origins: Array<{ id: AgentSessionFilters['origin']; name: string }> = [
 	{ id: 'teams', name: i18n.baseText('agentSessions.origin.teams') },
 	{ id: 'webhook', name: i18n.baseText('agentSessions.origin.webhook') },
 	{ id: 'public_api', name: i18n.baseText('agentSessions.origin.publicApi') },
-];
+]);
 
 const statusItems: SelectItem[] = statuses.map(({ id, name }) => ({ value: id, label: name }));
-const originItems: SelectItem[] = origins.map(({ id, name }) => ({ value: id, label: name }));
+const originItems = computed<SelectItem[]>(() =>
+	origins.value.map(({ id, name }) => ({ value: id, label: name })),
+);
 
 function onStatusChange(value: SelectValue | undefined) {
 	const status = statuses.find((item) => item.id === value)?.id;
@@ -65,7 +68,7 @@ function onStatusChange(value: SelectValue | undefined) {
 }
 
 function onOriginChange(value: SelectValue | undefined) {
-	const origin = origins.find((item) => item.id === value)?.id;
+	const origin = origins.value.find((item) => item.id === value)?.id;
 	if (origin) updateFilter({ origin });
 }
 

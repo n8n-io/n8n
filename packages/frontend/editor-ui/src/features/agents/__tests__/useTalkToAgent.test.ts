@@ -1,6 +1,7 @@
 import { AGENTS_N8N_CHAT_FLAG } from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createPinia, setActivePinia } from 'pinia';
+import { ref } from 'vue';
 
 import { usePostHog } from '@/app/stores/posthog.store';
 import { AGENT_N8N_CHAT_VIEW } from '../constants';
@@ -15,11 +16,17 @@ vi.mock('vue-router', async () => ({
 	useRouter: () => ({ resolve }),
 }));
 
+const instanceAiAvailable = ref(true);
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
+	useInstanceAiAvailable: () => instanceAiAvailable,
+}));
+
 describe('useTalkToAgent', () => {
 	beforeEach(() => {
 		setActivePinia(createPinia());
 		useSettingsStore().settings.activeModules = ['agents'];
 		resolve.mockClear();
+		instanceAiAvailable.value = true;
 	});
 
 	it('is only enabled in variant C', () => {
@@ -30,16 +37,20 @@ describe('useTalkToAgent', () => {
 		expect(useTalkToAgent().isTalkToAgentEnabled.value).toBe(false);
 	});
 
-	it('opens the standalone agent chat route in a new tab', () => {
-		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+	it('is off in variant C while the n8n Assistant is unavailable, as the page would redirect home', () => {
+		usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-c' } };
+		instanceAiAvailable.value = false;
 
-		useTalkToAgent().openAgentChat('agent-1');
+		expect(useTalkToAgent().isTalkToAgentEnabled.value).toBe(false);
+	});
+
+	it('resolves the standalone agent chat route for a native link', () => {
+		const href = useTalkToAgent().agentChatHref('agent-1');
 
 		expect(resolve).toHaveBeenCalledWith({
 			name: AGENT_N8N_CHAT_VIEW,
 			params: { agentId: 'agent-1' },
 		});
-		expect(open).toHaveBeenCalledWith('/assistant/agents/agent-1', '_blank', 'noopener,noreferrer');
-		open.mockRestore();
+		expect(href).toBe('/assistant/agents/agent-1');
 	});
 });

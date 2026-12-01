@@ -5,13 +5,27 @@ import type { AgentConfigValidationIssue } from '@n8n/api-types';
 
 import AgentChatChip from '../components/AgentChatChip.vue';
 
-const openAgentChat = vi.fn();
+const talkEnabled = { value: true };
 vi.mock('../composables/useTalkToAgent', () => ({
-	useTalkToAgent: () => ({ openAgentChat }),
+	useTalkToAgent: () => ({
+		isTalkToAgentEnabled: talkEnabled,
+		agentChatHref: (agentId: string) => `/assistant/agents/${agentId}`,
+	}),
+}));
+
+const canExecute = { value: true };
+vi.mock('../composables/useAgentPermissions', () => ({
+	useAgentPermissions: () => ({ canExecute }),
 }));
 
 const renderComponent = createComponentRenderer(AgentChatChip, {
-	props: { agentId: 'agent-1', label: 'Chat', connected: false, chatLive: false },
+	props: {
+		agentId: 'agent-1',
+		projectId: 'project-1',
+		label: 'Chat',
+		connected: false,
+		chatLive: false,
+	},
 });
 
 async function hoverChip(container: Element) {
@@ -26,7 +40,21 @@ const instructionsIssue: AgentConfigValidationIssue = {
 } as AgentConfigValidationIssue;
 
 describe('AgentChatChip', () => {
-	beforeEach(() => openAgentChat.mockClear());
+	beforeEach(() => {
+		talkEnabled.value = true;
+		canExecute.value = true;
+	});
+
+	it('does not offer the chat link without the execute permission', async () => {
+		canExecute.value = false;
+		const { container, getByText, queryByTestId } = renderComponent({
+			props: { connected: true, chatLive: true },
+		});
+
+		await hoverChip(container);
+		await waitFor(() => expect(getByText('Chat is live')).toBeInTheDocument());
+		expect(queryByTestId('agent-chat-chip-talk')).not.toBeInTheDocument();
+	});
 
 	it('suggests Chat when it is not added, and adds it from the popover', async () => {
 		const { container, getByText, getByTestId, emitted } = renderComponent();
@@ -62,11 +90,16 @@ describe('AgentChatChip', () => {
 			});
 
 			await hoverChip(container);
-			await waitFor(() => expect(getByTestId('agent-chat-chip-talk')).toBeDisabled());
+			await waitFor(() =>
+				expect(getByTestId('agent-chat-chip-talk').getAttribute('aria-disabled')).toBe('true'),
+			);
 			expect(queryByTestId('agent-chat-chip-publish')).not.toBeInTheDocument();
 
-			await userEvent.click(getByTestId('agent-chat-chip-talk'));
-			expect(openAgentChat).not.toHaveBeenCalled();
+			// Focusable (announced as disabled, not natively disabled), with the reason linked.
+			const talk = getByTestId('agent-chat-chip-talk');
+			expect(talk.getAttribute('aria-disabled')).toBe('true');
+			expect(talk.getAttribute('href')).toBeNull();
+			expect(document.getElementById(talk.getAttribute('aria-describedby')!)).toBeInTheDocument();
 		});
 	});
 
@@ -78,9 +111,59 @@ describe('AgentChatChip', () => {
 
 		await hoverChip(container);
 		await waitFor(() => expect(getByText('Chat is live')).toBeInTheDocument());
-		await userEvent.click(getByTestId('agent-chat-chip-talk'));
 
-		expect(openAgentChat).toHaveBeenCalledWith('agent-1');
+		// A native link: Cmd/middle click and "Copy link address" work.
+		const talk = getByTestId('agent-chat-chip-talk');
+		expect(talk.tagName).toBe('A');
+		expect(talk.getAttribute('href')).toBe('/assistant/agents/agent-1');
+		expect(talk.getAttribute('target')).toBe('_blank');
+	});
+
+	it('disables "Publish agent", with the reason, while the builder cannot publish', async () => {
+		const { container, getByTestId, emitted } = renderComponent({
+			props: { connected: true, chatLive: false, publishReady: false },
+		});
+
+		await hoverChip(container);
+		await waitFor(() => expect(getByTestId('agent-chat-chip-publish')).toBeInTheDocument());
+		const publish = getByTestId('agent-chat-chip-publish');
+		expect(publish.getAttribute('aria-disabled')).toBe('true');
+		expect(document.getElementById(publish.getAttribute('aria-describedby')!)).toHaveTextContent(
+			"Publishing isn't available right now",
+		);
+
+		await userEvent.click(publish);
+		expect(emitted().publish).toBeUndefined();
+	});
+
+	it('marks the live status with an accessible label, not colour alone', () => {
+		const { getByTestId } = renderComponent({ props: { connected: true, chatLive: true } });
+
+		expect(getByTestId('agent-chat-chip-live').getAttribute('aria-label')).toBe('Live');
+	});
+
+	it('does not offer the chat link while the n8n Assistant is unavailable', async () => {
+		talkEnabled.value = false;
+		const { container, getByText, queryByTestId } = renderComponent({
+			props: { connected: true, chatLive: true },
+		});
+
+		await hoverChip(container);
+		await waitFor(() => expect(getByText('Chat is live')).toBeInTheDocument());
+		expect(queryByTestId('agent-chat-chip-talk')).not.toBeInTheDocument();
+	});
+
+	it('opens on keyboard focus and closes on Escape', async () => {
+		const { container, getByTestId, queryByTestId } = renderComponent({
+			props: { connected: true, chatLive: true },
+		});
+		const chip = container.querySelector<HTMLElement>('[data-test-id="agent-chat-chip"]')!;
+
+		chip.focus();
+		await waitFor(() => expect(getByTestId('agent-chat-chip-popover')).toBeInTheDocument());
+
+		await userEvent.keyboard('{Escape}');
+		await waitFor(() => expect(queryByTestId('agent-chat-chip-popover')).not.toBeInTheDocument());
 	});
 
 	it('opens the settings when the chip is clicked', async () => {

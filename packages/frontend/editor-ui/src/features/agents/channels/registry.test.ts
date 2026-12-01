@@ -6,6 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const { isVariantC } = vi.hoisted(() => ({ isVariantC: { value: false } }));
 vi.mock('../composables/useAgentsN8nChatVariantC', () => ({
 	useAgentsN8nChatVariantC: () => ({ isVariantC }),
+	n8nChatConnectLabelKey: () =>
+		isVariantC.value ? 'generic.connect' : 'agents.channels.n8nChat.makeAvailable',
+	n8nChatListDescriptionKey: () =>
+		isVariantC.value
+			? 'agents.channels.n8nChat.listDescriptionVariantC'
+			: 'agents.channels.n8nChat.listDescription',
 }));
 
 import { getAgentChannelPlatform, isRegisteredAgentChannelPlatform } from './registry';

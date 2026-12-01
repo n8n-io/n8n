@@ -44,6 +44,8 @@ const n8nChatRouteGuard = async () => {
 
 // The agents library lives on the New chat page; variant C takes agents out of Chat.
 const n8nChatLibraryRouteGuard = async () => {
+	// Availability first: no waiting for flags, and no double redirect, when it would go home.
+	if (!useInstanceAiAvailable().value) return { name: VIEWS.HOMEPAGE };
 	if (await isAgentsN8nChatVariantCOnceEvaluated()) return { name: INSTANCE_AI_VIEW };
 	return await n8nChatRouteGuard();
 };

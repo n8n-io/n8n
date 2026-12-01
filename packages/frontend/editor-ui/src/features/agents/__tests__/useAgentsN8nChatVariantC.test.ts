@@ -5,6 +5,11 @@ import { createPinia, setActivePinia } from 'pinia';
 import { usePostHog } from '@/app/stores/posthog.store';
 import {
 	isAgentsN8nChatVariantCOnceEvaluated,
+	n8nChatChannelLabelKey,
+	n8nChatConnectLabelKey,
+	n8nChatListDescriptionKey,
+	n8nChatOriginLabelKey,
+	n8nChatRemoveLabelKey,
 	useAgentsInChat,
 	useAgentsN8nChatVariantC,
 } from '../composables/useAgentsN8nChatVariantC';
@@ -56,5 +61,42 @@ describe('useAgentsInChat', () => {
 	])('for %s, agents in chat=%s', (value, expected) => {
 		setVariant(value);
 		expect(useAgentsInChat().value).toBe(expected);
+	});
+});
+
+describe('n8n Chat key helpers', () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		useSettingsStore().settings.activeModules = ['agents'];
+	});
+
+	it.each([
+		[
+			'variant-c',
+			'agents.channels.n8nChat.labelVariantC',
+			'generic.connect',
+			'agents.chatChip.remove',
+		],
+		[
+			'variant-a',
+			'agents.channels.n8nChat.label',
+			'agents.channels.n8nChat.makeAvailable',
+			'agents.channels.n8nChat.makeUnavailable',
+		],
+	])('for %s picks the matching wording', (value, label, connect, remove) => {
+		setVariant(value);
+		expect(n8nChatChannelLabelKey()).toBe(label);
+		expect(n8nChatConnectLabelKey()).toBe(connect);
+		expect(n8nChatRemoveLabelKey()).toBe(remove);
+	});
+
+	it('follows the flag once it resolves', () => {
+		setVariant(undefined);
+		const before = n8nChatOriginLabelKey();
+		setVariant('variant-c');
+
+		expect(before).toBe('agentSessions.origin.n8nChat');
+		expect(n8nChatOriginLabelKey()).toBe('agentSessions.origin.n8nChatVariantC');
+		expect(n8nChatListDescriptionKey()).toBe('agents.channels.n8nChat.listDescriptionVariantC');
 	});
 });

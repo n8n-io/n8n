@@ -16,7 +16,7 @@ import { useToast } from '@n8n/composables/useToast';
 import PageViewLayout from '@/app/components/layouts/PageViewLayout.vue';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { formatTimeAgo } from '@/app/utils/formatters/dateFormatter';
-import { useAgentsInChat } from '@/features/agents/composables/useAgentsN8nChatVariantC';
+import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
 import RecentChatIcon from '@/features/agents/n8nChatPage/components/RecentChatIcon.vue';
 import { useAgentN8nChatThreadsStore } from '@/features/agents/n8nChatPage/n8nChatThreads.store';
 import { useMergedChatHistory } from '@/features/agents/n8nChatPage/useMergedChatHistory';
@@ -38,7 +38,9 @@ const assistantAgentThreadsStore = useAssistantAgentThreadsStore();
 const i18n = useI18n();
 const router = useRouter();
 const toast = useToast();
-const isAgentsN8nChatFlag = useAgentsInChat();
+// Icons follow the flag (variant C keeps the Assistant glyph); agent rows are left out by
+// `useMergedChatHistory`.
+const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
 
 useDocumentTitle().set(i18n.baseText('instanceAi.sidebar.chatHistory'));
 

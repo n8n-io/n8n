@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
+import { missingRequiredFieldIssues } from '../utils/validationIssues';
 import { N8nCard, N8nIcon, N8nTabs, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { AgentConfigValidationIssue, AgentFileDto } from '@n8n/api-types';
@@ -77,6 +79,8 @@ const props = defineProps<{
 	agentUnsaved?: boolean;
 	ensureAgentPersisted?: () => Promise<void>;
 	configValidationIssues?: AgentConfigValidationIssue[];
+	/** Whether the header's Publish button can run now; the Chat chip's "Publish agent" follows it. */
+	publishReady?: boolean;
 	previewDisabledReason?: string;
 	/** n8n Chat's saved description, forwarded to the channel modal. */
 	savedDescription?: string;
@@ -85,6 +89,16 @@ const props = defineProps<{
 }>();
 
 const childrenDisabled = computed(() => !props.canEditAgent);
+
+// n8n Chat variant C: the validation result is dropped on every unsaved edit and for a new
+// agent, so the Chat chip would have no reason for its blocked "Publish agent". Until the
+// server answers again, name the required fields the working copy lacks, as the server does.
+const { isVariantC } = useAgentsN8nChatVariantC();
+const triggersValidationIssues = computed<AgentConfigValidationIssue[]>(() => {
+	const issues = props.configValidationIssues ?? [];
+	if (!isVariantC.value || issues.length > 0 || !props.localConfig) return issues;
+	return missingRequiredFieldIssues(props.localConfig);
+});
 provideAgentPersonalisation(
 	() => props.localConfig?.personalisation ?? props.agent?.config?.personalisation,
 );
@@ -340,8 +354,9 @@ defineExpose({ onSetupTaskAction });
 							:project-id="projectId"
 							:is-published="Boolean(agent?.activeVersionId)"
 							:active-version-id="agent?.activeVersionId ?? null"
+							:publish-ready="props.publishReady"
 							:is-runnable="props.agent?.isRunnable === true"
-							:validation-issues="configValidationIssues ?? []"
+							:validation-issues="triggersValidationIssues"
 							:simple-channel-setup="artifactMode"
 							:agent-unsaved="agentUnsaved"
 							:ensure-agent-persisted="ensureAgentPersisted"

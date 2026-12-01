@@ -421,7 +421,7 @@ onBeforeUnmount(() => {
 						scroll-label-on-overflow
 						@click="onChatItemClick(item)"
 					>
-						<template v-if="isAgentsInChat" #icon>
+						<template v-if="isAgentsN8nChatFlag" #icon>
 							<RecentChatIcon :item="item" />
 						</template>
 					</N8nMenuItem>

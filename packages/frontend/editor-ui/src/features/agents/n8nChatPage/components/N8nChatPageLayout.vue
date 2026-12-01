@@ -66,9 +66,11 @@ function goBack(): void {
 
 // The standalone page sits on a dotted canvas, like the workflow canvas.
 .dotted {
+	// Same tokens and dot alpha as the other previews of the workflow canvas.
+	background-color: var(--canvas--color--background);
 	background-image: radial-gradient(
 		circle,
-		var(--color--foreground) var(--border-width),
+		oklch(from var(--canvas--dot--color) l c h / 0.5) var(--border-width),
 		transparent var(--border-width)
 	);
 	background-size: var(--spacing--sm) var(--spacing--sm);

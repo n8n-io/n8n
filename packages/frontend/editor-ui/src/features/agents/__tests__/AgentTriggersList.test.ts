@@ -12,6 +12,17 @@ vi.mock('../composables/useAgentsN8nChatVariantC', async () => {
 	return { useAgentsN8nChatVariantC: () => ({ isVariantC: ref(false) }) };
 });
 
+vi.mock('../composables/useAgentPermissions', () => ({
+	useAgentPermissions: () => ({ canExecute: { value: true } }),
+}));
+
+vi.mock('../composables/useTalkToAgent', () => ({
+	useTalkToAgent: () => ({
+		isTalkToAgentEnabled: { value: false },
+		agentChatHref: (agentId: string) => `/assistant/agents/${agentId}`,
+	}),
+}));
+
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: {} }),
 }));

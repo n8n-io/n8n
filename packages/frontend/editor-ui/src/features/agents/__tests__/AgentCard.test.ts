@@ -89,6 +89,7 @@ const agentPermissionsMock = {
 	canDelete: ref(true),
 	canPublish: ref(true),
 	canUnpublish: ref(true),
+	canExecute: ref(true),
 };
 
 vi.mock('../composables/useAgentPermissions', () => ({
@@ -97,7 +98,7 @@ vi.mock('../composables/useAgentPermissions', () => ({
 
 const talkToAgentMock = {
 	isTalkToAgentEnabled: ref(false),
-	openAgentChat: vi.fn(),
+	agentChatHref: (agentId: string) => `/assistant/agents/${agentId}`,
 };
 
 vi.mock('../composables/useTalkToAgent', () => ({
@@ -413,7 +414,6 @@ describe('AgentCard', () => {
 	describe('talk to your agent (n8n Chat variant C)', () => {
 		beforeEach(() => {
 			talkToAgentMock.isTalkToAgentEnabled.value = false;
-			talkToAgentMock.openAgentChat.mockReset();
 		});
 
 		it('is hidden outside variant C', async () => {
@@ -421,21 +421,21 @@ describe('AgentCard', () => {
 			expect(wrapper.find('[data-test-id="agent-card-talk-to-agent"]').exists()).toBe(false);
 		});
 
-		it('opens the agent chat page for a published agent in variant C', async () => {
+		it('links to the agent chat page in a new tab for a published agent in variant C', async () => {
 			talkToAgentMock.isTalkToAgentEnabled.value = true;
 			const wrapper = await renderComponent(
 				createAgent({ activeVersionId: 'v1', publishedIncludesN8nChat: true }),
 			);
 
-			const button = wrapper.find('[data-test-id="agent-card-talk-to-agent"]');
-			expect(button.attributes('disabled')).toBeUndefined();
-			await button.trigger('click');
-
-			expect(talkToAgentMock.openAgentChat).toHaveBeenCalledWith('agent-1');
+			const link = wrapper.find('[data-test-id="agent-card-talk-to-agent"]');
+			expect(link.element.tagName).toBe('A');
+			expect(link.attributes('href')).toBe('/assistant/agents/agent-1');
+			expect(link.attributes('target')).toBe('_blank');
+			expect(link.attributes('aria-disabled')).toBeUndefined();
 		});
 
 		it.each([false, undefined])(
-			'disables the button when the published version has no Chat (%s)',
+			'is a focusable disabled button, not a link, when the published version has no Chat (%s)',
 			async (publishedIncludesN8nChat) => {
 				talkToAgentMock.isTalkToAgentEnabled.value = true;
 				const wrapper = await renderComponent(
@@ -443,12 +443,28 @@ describe('AgentCard', () => {
 				);
 
 				const button = wrapper.find('[data-test-id="agent-card-talk-to-agent"]');
-				expect(button.attributes('disabled')).toBeDefined();
+				expect(button.element.tagName).toBe('BUTTON');
+				expect(button.attributes('href')).toBeUndefined();
+				// Focusable (no native disabled), but announced as disabled.
+				expect(button.attributes('disabled')).toBeUndefined();
+				expect(button.attributes('aria-disabled')).toBe('true');
 
-				await button.trigger('click');
-				expect(talkToAgentMock.openAgentChat).not.toHaveBeenCalled();
+				// The reason is linked with aria-describedby, for screen readers.
+				const hint = wrapper.find(`#${button.attributes('aria-describedby')}`);
+				expect(hint.text()).toBe('agents.list.actions.talkToAgent.unavailable');
 			},
 		);
+
+		it('is hidden without the execute permission, which the chat page needs', async () => {
+			talkToAgentMock.isTalkToAgentEnabled.value = true;
+			agentPermissionsMock.canExecute.value = false;
+			const wrapper = await renderComponent(
+				createAgent({ activeVersionId: 'v1', publishedIncludesN8nChat: true }),
+			);
+			agentPermissionsMock.canExecute.value = true;
+
+			expect(wrapper.find('[data-test-id="agent-card-talk-to-agent"]').exists()).toBe(false);
+		});
 
 		it('is hidden for an unpublished or archived agent', async () => {
 			talkToAgentMock.isTalkToAgentEnabled.value = true;

@@ -22,6 +22,8 @@ const props = withDefaults(
 		isRunnable?: boolean;
 		/** n8n Chat variant C: the published version includes Chat. */
 		chatLive?: boolean;
+		/** n8n Chat variant C: the builder's Publish button can run now. */
+		publishReady?: boolean;
 		/** n8n Chat variant C: "Add Chat" is in flight. */
 		addingChat?: boolean;
 		reloadKey?: number;
@@ -37,6 +39,7 @@ const props = withDefaults(
 		isPublished: false,
 		isRunnable: false,
 		chatLive: false,
+		publishReady: true,
 		validationIssues: () => [],
 		ensureAgentPersisted: undefined,
 	},
@@ -137,7 +140,9 @@ defineExpose({ reloadTasks });
 					:agent-id="props.agentId"
 					:label="channel.label"
 					:connected="channel.connected"
+					:project-id="props.projectId"
 					:chat-live="props.chatLive"
+					:publish-ready="props.publishReady"
 					:disabled="props.disabled || props.removingChannel"
 					:validation-issues="props.validationIssues"
 					:busy="props.addingChat"
@@ -169,11 +174,13 @@ defineExpose({ reloadTasks });
 								<N8nText :class="$style.title" size="medium" bold color="text-dark">
 									{{ channelTitle(channel) }}
 								</N8nText>
-								<N8nText v-if="state === 'suggested'" size="small" color="text-light">
+								<N8nText v-if="state === 'suggested'" step="2xs" color="text-light">
 									{{ i18n.baseText('agents.chatChip.suggested.tag') }}
 								</N8nText>
 								<span
 									v-else-if="state === 'live'"
+									role="img"
+									:aria-label="i18n.baseText('agents.chatChip.live.label')"
 									:class="$style.liveDot"
 									data-testid="agent-triggers-chat-live"
 								/>

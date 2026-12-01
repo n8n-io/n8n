@@ -35,6 +35,33 @@ export function n8nChatOriginLabelKey() {
 		: ('agentSessions.origin.n8nChat' as const);
 }
 
+/*
+ * Key helpers: variant C renames "n8n Chat" to "Chat", "Make available" to "Connect" and
+ * "Make unavailable" to "Remove". Call them where the text is built (inside a computed or
+ * a render), so they follow the flag once it resolves.
+ */
+const isVariantCNow = () => useAgentsN8nChatVariantC().isVariantC.value;
+
+export const n8nChatChannelLabelKey = () =>
+	isVariantCNow()
+		? ('agents.channels.n8nChat.labelVariantC' as const)
+		: ('agents.channels.n8nChat.label' as const);
+
+export const n8nChatListDescriptionKey = () =>
+	isVariantCNow()
+		? ('agents.channels.n8nChat.listDescriptionVariantC' as const)
+		: ('agents.channels.n8nChat.listDescription' as const);
+
+export const n8nChatConnectLabelKey = () =>
+	isVariantCNow()
+		? ('generic.connect' as const)
+		: ('agents.channels.n8nChat.makeAvailable' as const);
+
+export const n8nChatRemoveLabelKey = () =>
+	isVariantCNow()
+		? ('agents.chatChip.remove' as const)
+		: ('agents.channels.n8nChat.makeUnavailable' as const);
+
 /**
  * Whether agents appear in the Chat surfaces (recent chats, chat history, agent icons):
  * on for variant A, off for control and for variant C.

@@ -59,6 +59,8 @@ const props = withDefaults(
 		isPublished?: boolean;
 		/** The published version's id; a new publish re-reads whether it includes Chat. */
 		activeVersionId?: string | null;
+		/** Whether the builder's Publish button can run now (see the Chat chip). */
+		publishReady?: boolean;
 		isRunnable?: boolean;
 		validationIssues?: AgentConfigValidationIssue[];
 		previewDisabledReason?: string;
@@ -78,6 +80,7 @@ const props = withDefaults(
 		disabled: false,
 		isPublished: false,
 		activeVersionId: null,
+		publishReady: true,
 		isRunnable: false,
 		validationIssues: () => [],
 		simpleChannelSetup: false,
@@ -319,13 +322,14 @@ const channelRows = computed<AgentTriggerChannelItem[]>(() =>
 	}),
 );
 
-async function loadChannelDetails() {
+async function loadChannelDetails(options: { force?: boolean } = {}) {
 	const integrations = await ensureLoaded(props.projectId).catch(() => catalog.value ?? []);
 	// Connection status is per agent, so there is nothing to ask for until one
 	// exists. The catalog and credential list below are project-scoped and still
 	// load, so the channel picker works on an unsaved agent.
 	if (!props.agentUnsaved) {
-		await fetchStatus(withN8nChat(integrations).map(({ type }) => type));
+		const types = withN8nChat(integrations).map(({ type }) => type);
+		await (options.force ? fetchStatus(types, { force: true }) : fetchStatus(types));
 	}
 	openTeamsAfterFileAccessConsent(integrations);
 
@@ -362,15 +366,14 @@ const chatLive = computed(
 	() => props.isPublished && integrationStatus.n8nChatPublishedEnabled.value,
 );
 
-watch(
-	[
-		toRef(props, 'projectId'),
-		toRef(props, 'agentId'),
-		toRef(props, 'agentUnsaved'),
-		toRef(props, 'activeVersionId'),
-	],
-	loadChannelDetails,
-);
+watch([toRef(props, 'projectId'), toRef(props, 'agentId'), toRef(props, 'agentUnsaved')], () => {
+	void loadChannelDetails();
+});
+
+// A publish may land while an earlier status read is still running, so this read is forced.
+watch(toRef(props, 'activeVersionId'), () => {
+	void loadChannelDetails({ force: true });
+});
 
 // After IAI builds an agent we shold refetch credentials and channels
 function onExternalAgentUpdated(event?: { agentId?: string; source?: string }) {
@@ -489,6 +492,7 @@ function handleChannelDisconnected(channelType: string) {
 			:task-refs="props.taskRefs"
 			:is-published="props.isPublished"
 			:chat-live="chatLive"
+			:publish-ready="props.publishReady"
 			:is-runnable="props.isRunnable"
 			:reload-key="props.reloadKey"
 			:agent-unsaved="props.agentUnsaved"
@@ -526,7 +530,9 @@ function handleChannelDisconnected(channelType: string) {
 					:agent-id="props.agentId"
 					:label="channel.label"
 					:connected="channel.connected"
+					:project-id="props.projectId"
 					:chat-live="chatLive"
+					:publish-ready="props.publishReady"
 					:disabled="props.disabled || removingChannel"
 					:validation-issues="props.validationIssues"
 					:busy="addingChat"
@@ -544,20 +550,8 @@ function handleChannelDisconnected(channelType: string) {
 						!props.disabled &&
 						newChatHintDismissed
 					"
-					:title="
-						i18n.baseText(
-							isVariantC
-								? 'agents.n8nChatHint.channelAdded.titleVariantC'
-								: 'agents.n8nChatHint.channelAdded.title',
-						)
-					"
-					:body="
-						i18n.baseText(
-							isVariantC
-								? 'agents.n8nChatHint.channelAdded.bodyVariantC'
-								: 'agents.n8nChatHint.channelAdded.body',
-						)
-					"
+					:title="i18n.baseText('agents.n8nChatHint.channelAdded.title')"
+					:body="i18n.baseText('agents.n8nChatHint.channelAdded.body')"
 					:agent-id="props.agentId"
 				>
 					<AgentChipButton
