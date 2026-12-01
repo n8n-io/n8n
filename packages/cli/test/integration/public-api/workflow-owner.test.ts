@@ -5,6 +5,7 @@ import {
 	mockInstance,
 	testDb,
 } from '@n8n/backend-test-utils';
+import { GlobalConfig } from '@n8n/config';
 import type { Person, Project } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -40,7 +41,10 @@ const storedOwnerUserId = async (workflowId: string) => {
 
 const workflowPayload = { name: 'testing', nodes: [], connections: {}, settings: {} };
 
+const globalConfig = Container.get(GlobalConfig);
+
 beforeAll(async () => {
+	globalConfig.workflows.ownersEnabled = true;
 	admin = await createMemberWithApiKey();
 	editor = await createMemberWithApiKey();
 	otherEditor = await createMember();
@@ -201,6 +205,47 @@ describe('PUT /workflows/:workflowId/owner', () => {
 			.send({ ownerUserId: editor.id });
 
 		expect(response.statusCode).toBe(403);
+		expect(await storedOwnerUserId(workflow.id)).toBeNull();
+	});
+});
+
+describe('when owners are off', () => {
+	beforeEach(() => {
+		globalConfig.workflows.ownersEnabled = false;
+	});
+
+	afterEach(() => {
+		globalConfig.workflows.ownersEnabled = true;
+	});
+
+	test('should return no owner in the list and in the single read', async () => {
+		const workflow = await createOwnedWorkflow(editor.id);
+
+		const list = await adminAgent.get('/workflows');
+		const single = await adminAgent.get(`/workflows/${workflow.id}`);
+
+		expect(list.body.data[0]).not.toHaveProperty('ownerUserId');
+		expect(single.body).not.toHaveProperty('ownerUserId');
+	});
+
+	test('should ignore the owner filter', async () => {
+		await createOwnedWorkflow(editor.id);
+		await createOwnedWorkflow(admin.id);
+
+		const response = await adminAgent.get('/workflows').query({ ownerUserId: editor.id });
+
+		expect(response.body.data).toHaveLength(2);
+	});
+
+	test('should answer 404 to an owner change and keep the owner', async () => {
+		const workflow = await createOwnedWorkflow(null);
+
+		const response = await adminAgent
+			.put(`/workflows/${workflow.id}/owner`)
+			.send({ ownerUserId: editor.id });
+
+		expect(response.statusCode).toBe(404);
+		expect(response.body).toEqual({ message: 'not found' });
 		expect(await storedOwnerUserId(workflow.id)).toBeNull();
 	});
 });

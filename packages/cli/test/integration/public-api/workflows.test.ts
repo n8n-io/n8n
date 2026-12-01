@@ -2982,7 +2982,6 @@ describe('POST /workflows', () => {
 			'name',
 			'nodeGroups',
 			'nodes',
-			'ownerUserId',
 			'parentFolder',
 			'pinData',
 			'settings',

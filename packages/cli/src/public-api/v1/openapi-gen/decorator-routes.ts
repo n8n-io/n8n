@@ -355,7 +355,7 @@ export interface GeneratedDecoratorOperation {
 export function getDecoratorGeneratedOperations(
 	resolveSchema: SchemaResolver = inlineResolver,
 ): GeneratedDecoratorOperation[] {
-	const publicApiRoutes = resolvePublicApiRoutes();
+	const publicApiRoutes = resolvePublicApiRoutes().filter((route) => !route.hiddenFromSpec);
 
 	return publicApiRoutes.map((route) => {
 		const pathKey = toOpenApiPathTemplate(route.path);

@@ -4,6 +4,7 @@ import {
 	UpdateApiKeyRequestDto,
 } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
+import { GlobalConfig } from '@n8n/config';
 import { AuthenticatedRequest } from '@n8n/db';
 import {
 	Body,
@@ -36,6 +37,7 @@ export class ApiKeysController {
 	constructor(
 		private readonly eventService: EventService,
 		private readonly publicApiKeyService: PublicApiKeyService,
+		private readonly globalConfig: GlobalConfig,
 	) {}
 
 	@GlobalScope('apiKey:create')
@@ -130,6 +132,7 @@ export class ApiKeysController {
 	@Get('/scopes', { middlewares: [isApiKeyAuthEnabledMiddleware] })
 	async getApiKeyScopes(req: AuthenticatedRequest, _res: Response) {
 		const scopes = getApiKeyScopesForRole(req.user);
-		return scopes;
+		if (this.globalConfig.workflows.ownersEnabled) return scopes;
+		return scopes.filter((scope) => scope !== 'workflow:manageOwner');
 	}
 }

@@ -99,7 +99,7 @@ export const workflowPublicSchema = z.object({
 	versionCounter: z.number(),
 	sourceWorkflowId: z.string().nullable(),
 	triggerCount: z.number(),
-	ownerUserId: z.string().nullable().openapi(ownerUserIdOpenApi),
+	ownerUserId: z.string().nullable().optional().openapi(ownerUserIdOpenApi),
 	nodes: nodesPublicSchema,
 	connections: connectionsPublicSchema,
 	nodeGroups: nodeGroupsPublicSchema,

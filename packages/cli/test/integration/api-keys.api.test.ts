@@ -26,6 +26,8 @@ import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
 
 const testServer = utils.setupTestServer({ endpointGroups: ['apiKeys'] });
+// The controller keeps this instance. `beforeEach` registers a mock in its place.
+const controllerConfig = Container.get(GlobalConfig);
 let publicApiKeyService: PublicApiKeyService;
 
 beforeAll(() => {
@@ -394,15 +396,25 @@ describe('Owner shell', () => {
 		expect(retrieveAllApiKeysResponse.body.data.items).toHaveLength(0);
 	});
 
-	test('GET /api-keys/scopes should return scopes for the role', async () => {
-		const apiKeyScopesResponse = await testServer.authAgentFor(ownerShell).get('/api-keys/scopes');
+	test.each([true, false])(
+		'GET /api-keys/scopes should return scopes for the role when owners enabled is %s',
+		async (ownersEnabled) => {
+			controllerConfig.workflows.ownersEnabled = ownersEnabled;
 
-		const scopes = apiKeyScopesResponse.body.data as ApiKeyScope[];
+			const apiKeyScopesResponse = await testServer
+				.authAgentFor(ownerShell)
+				.get('/api-keys/scopes');
+			controllerConfig.workflows.ownersEnabled = false;
 
-		const scopesForRole = getApiKeyScopesForRole(ownerShell);
+			const scopes = apiKeyScopesResponse.body.data as ApiKeyScope[];
+			const scopesForRole = getApiKeyScopesForRole(ownerShell).filter(
+				(scope) => ownersEnabled || scope !== 'workflow:manageOwner',
+			);
 
-		expect(scopes.sort()).toEqual(scopesForRole.sort());
-	});
+			expect(scopes.sort()).toEqual(scopesForRole.sort());
+			expect(scopes.includes('workflow:manageOwner')).toBe(ownersEnabled);
+		},
+	);
 });
 
 describe('Member', () => {
@@ -650,7 +662,9 @@ describe('Member', () => {
 
 		const scopes = apiKeyScopesResponse.body.data as ApiKeyScope[];
 
-		const scopesForRole = getApiKeyScopesForRole(member);
+		const scopesForRole = getApiKeyScopesForRole(member).filter(
+			(scope) => scope !== 'workflow:manageOwner',
+		);
 
 		expect(scopes.sort()).toEqual(scopesForRole.sort());
 	});

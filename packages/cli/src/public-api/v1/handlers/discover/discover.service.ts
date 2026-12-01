@@ -39,18 +39,20 @@ export interface DiscoverOptions {
 let cachedEndpoints: EndpointInfo[] | undefined;
 
 function buildEndpoints(): EndpointInfo[] {
-	return resolvePublicApiRoutes().map((route) => ({
-		method: route.method.toUpperCase(),
-		path: `/api/v1${toOpenApiPathTemplate(route.path)}`,
-		operationId: route.handlerName,
-		tag: route.tags?.[0] ?? 'Other',
-		scope: route.apiKeyScope ?? null,
-		// A non-JSON body shows no request schema (`discoverable: false` on its handler), so a
-		// client doesn't assume one.
-		requestSchema: route.requestBodyHandler?.discoverable
-			? buildRequestBodyJsonSchema(route)
-			: undefined,
-	}));
+	return resolvePublicApiRoutes()
+		.filter((route) => !route.hiddenFromSpec)
+		.map((route) => ({
+			method: route.method.toUpperCase(),
+			path: `/api/v1${toOpenApiPathTemplate(route.path)}`,
+			operationId: route.handlerName,
+			tag: route.tags?.[0] ?? 'Other',
+			scope: route.apiKeyScope ?? null,
+			// A non-JSON body shows no request schema (`discoverable: false` on its handler), so a
+			// client doesn't assume one.
+			requestSchema: route.requestBodyHandler?.discoverable
+				? buildRequestBodyJsonSchema(route)
+				: undefined,
+		}));
 }
 
 export async function buildDiscoverResponse(

@@ -36,7 +36,8 @@ function schemaInSpecFile(handlerName: string, mediaType: string): unknown {
 
 describe('buildRequestBodyJsonSchema', () => {
 	const discoverableRoutesWithBody = resolvePublicApiRoutes().filter(
-		(route) => route.requestBodyDto && route.requestBodyHandler?.discoverable,
+		(route) =>
+			route.requestBodyDto && route.requestBodyHandler?.discoverable && !route.hiddenFromSpec,
 	);
 
 	it.each(discoverableRoutesWithBody)('$handlerName matches its committed spec file', (route) => {

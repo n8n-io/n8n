@@ -38,6 +38,8 @@ import {
 	workflowVersionIdParamSchema,
 } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
+import { GlobalConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import type {
 	AuthenticatedRequest,
 	Folder,
@@ -64,8 +66,9 @@ import {
 	PublicApiController,
 	Put,
 	Query,
+	HiddenFromSpec,
 } from '@n8n/decorators';
-import type { Response } from 'express';
+import type { RequestHandler, Response } from 'express';
 import { PROJECT_ROOT } from 'n8n-workflow';
 
 import { FolderNotFoundError } from '@/errors/folder-not-found.error';
@@ -259,6 +262,11 @@ function toPublicUpdatedActiveVersion(activeVersion: WorkflowHistory) {
 		: toPublicActiveVersionWithoutHistory(activeVersion);
 }
 
+const answerNotFoundWhenOwnersOff: RequestHandler = (_req, res, next) => {
+	if (Container.get(GlobalConfig).workflows.ownersEnabled) return next();
+	res.status(404).json({ message: 'not found' });
+};
+
 @PublicApiController('/workflows')
 export class WorkflowsPublicController {
 	constructor(
@@ -273,7 +281,16 @@ export class WorkflowsPublicController {
 		private readonly workflowDependencyQueryService: WorkflowDependencyQueryService,
 		private readonly workflowExecutionService: WorkflowExecutionService,
 		private readonly resourceOwnerService: ResourceOwnerService,
+		private readonly globalConfig: GlobalConfig,
 	) {}
+
+	private get ownersEnabled(): boolean {
+		return this.globalConfig.workflows.ownersEnabled;
+	}
+
+	private toOwnerFields(workflow: WorkflowEntity) {
+		return this.ownersEnabled ? { ownerUserId: workflow.ownerUserId } : {};
+	}
 
 	@Get('/')
 	@ApiKeyScope('workflow:list')
@@ -331,7 +348,9 @@ export class WorkflowsPublicController {
 					isArchived: query.isArchived,
 					tagNames: query.tags ? parseTagNames(query.tags) : undefined,
 					projectId: query.projectId,
-					ownerUserId: query.ownerUserId === 'none' ? null : query.ownerUserId,
+					...(this.ownersEnabled && {
+						ownerUserId: query.ownerUserId === 'none' ? null : query.ownerUserId,
+					}),
 				},
 				offset,
 				limit,
@@ -360,7 +379,7 @@ export class WorkflowsPublicController {
 				isArchived: workflow.isArchived,
 				versionId: workflow.versionId,
 				triggerCount: workflow.triggerCount,
-				ownerUserId: workflow.ownerUserId,
+				...this.toOwnerFields(workflow),
 				nodes: workflow.nodes,
 				connections: workflow.connections,
 				nodeGroups: workflow.nodeGroups,
@@ -645,7 +664,8 @@ export class WorkflowsPublicController {
 		);
 	}
 
-	@Put('/:workflowId/owner')
+	@Put('/:workflowId/owner', { middlewares: [answerNotFoundWhenOwnersOff] })
+	@HiddenFromSpec()
 	@ApiKeyScope('workflow:manageOwner')
 	@ProjectScope('workflow:read')
 	@ApiSummary('Set the owner of a workflow')
@@ -694,7 +714,7 @@ export class WorkflowsPublicController {
 			versionCounter: workflow.versionCounter,
 			sourceWorkflowId: workflow.sourceWorkflowId,
 			triggerCount: workflow.triggerCount,
-			ownerUserId: workflow.ownerUserId,
+			...this.toOwnerFields(workflow),
 			nodes: workflow.nodes,
 			connections: workflow.connections,
 			nodeGroups: workflow.nodeGroups,
