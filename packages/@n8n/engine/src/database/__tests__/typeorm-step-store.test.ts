@@ -1,4 +1,4 @@
-import type { Repository } from '@n8n/typeorm';
+import { In, type Repository } from '@n8n/typeorm';
 import { describe, expect, it, vi } from 'vitest';
 
 import { UnexpectedError } from '../../common';
@@ -96,23 +96,40 @@ describe('TypeOrmStepStore row mapping', () => {
 		{
 			method: 'loadAllGraphSteps',
 			read: async (store: TypeOrmStepStore) => await store.loadAllGraphSteps('exec-1'),
+			where: { executionId: 'exec-1', kind: 'graph' },
 		},
 		{
 			method: 'loadGraphStepsByNodeIds',
 			read: async (store: TypeOrmStepStore) =>
 				await store.loadGraphStepsByNodeIds('exec-1', ['tool']),
+			where: { executionId: 'exec-1', kind: 'graph', nodeId: In(['tool']) },
 		},
 		{
 			method: 'loadFailedGraphSteps',
 			read: async (store: TypeOrmStepStore) => await store.loadFailedGraphSteps('exec-1'),
+			where: { executionId: 'exec-1', kind: 'graph', status: 'failed' },
 		},
-	])('maps each row that $method reads to only the fields of a step record', async ({ read }) => {
-		const repo = { find: vi.fn().mockResolvedValue([row()]) };
+	])(
+		'maps each row that $method reads to only the fields of a step record',
+		async ({ read, where }) => {
+			const repo = { find: vi.fn().mockResolvedValue([row()]) };
+			const store = new TypeOrmStepStore(repo as unknown as Repository<WorkflowStepExecution>);
+
+			expect(await read(store)).toEqual([
+				{ ...recordFields, kind: 'graph', declaringStepId: null, round: null, position: null },
+			]);
+			expect(repo.find).toHaveBeenCalledWith(expect.objectContaining({ where }));
+		},
+	);
+
+	it('checks for failed steps among the graph steps only', async () => {
+		const repo = { exists: vi.fn().mockResolvedValue(true) };
 		const store = new TypeOrmStepStore(repo as unknown as Repository<WorkflowStepExecution>);
 
-		expect(await read(store)).toEqual([
-			{ ...recordFields, kind: 'graph', declaringStepId: null, round: null, position: null },
-		]);
+		expect(await store.hasFailedGraphSteps('exec-1')).toBe(true);
+		expect(repo.exists).toHaveBeenCalledWith({
+			where: { executionId: 'exec-1', kind: 'graph', status: 'failed' },
+		});
 	});
 
 	it('reads the waiting steps of every kind and maps a spawned row with its kind columns', async () => {
@@ -150,6 +167,7 @@ describe('TypeOrmStepStore row mapping', () => {
 
 		const steps = await store.loadGraphStepsByKeys('exec-1', [{ nodeId: 'tool', iteration: 0 }]);
 
+		expect(query.andWhere).toHaveBeenCalledWith("step.kind = 'graph'");
 		expect(steps).toEqual({
 			'tool@0': {
 				...recordFields,
