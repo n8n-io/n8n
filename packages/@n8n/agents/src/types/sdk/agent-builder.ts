@@ -50,7 +50,10 @@ export interface AgentBuilder {
 	memory(m: unknown): this;
 	fileStore(store: unknown): this;
 	memoryTaskObserver(observer: (event: ScopedMemoryTaskEvent) => void): this;
-	allMemoryTasksObserver(observer: (event: MemoryTaskEvent) => void): this;
+	memoryTaskObserver(
+		observer: (event: MemoryTaskEvent) => void,
+		options: { includeEpisodic: true },
+	): this;
 	checkpoint(storage: 'memory' | CheckpointStore): this;
 	inputGuardrail(g: BuiltGuardrail): this;
 	outputGuardrail(g: BuiltGuardrail): this;

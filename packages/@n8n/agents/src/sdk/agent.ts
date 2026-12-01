@@ -157,6 +157,22 @@ async function settlesWithin(work: Promise<boolean[]>, timeoutMs: number): Promi
 	}
 }
 
+type MemoryTaskObserver =
+	| ((event: ScopedMemoryTaskEvent) => void)
+	| ((event: MemoryTaskEvent) => void);
+
+/** The `memoryTaskObserver` overloads take an observer of every task event
+ *  exactly when `includeEpisodic` is set. */
+function observesEpisodic(
+	_observer: MemoryTaskObserver,
+	options: { includeEpisodic?: boolean } | undefined,
+): _observer is (event: MemoryTaskEvent) => void {
+	return options?.includeEpisodic === true;
+}
+
+/** Drains of a finished run's background tasks before the agent stops waiting for them. */
+const MAX_SETTLE_DRAINS = 10;
+
 /** `Agent.waitForBackgroundTasks` ran out of time, or tasks kept scheduling more. Lists the memory tasks still in flight. */
 export class BackgroundTasksTimeoutError extends Error {
 	constructor(
@@ -508,21 +524,25 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		return this;
 	}
 
-	/** Observe observational-memory background task lifecycle (observer/reflector). */
-	memoryTaskObserver(observer: (event: ScopedMemoryTaskEvent) => void): this {
-		this.onMemoryTaskEvent = (event) => {
-			if (isObservationalMemoryTaskEvent(event)) observer(event);
-		};
-		return this;
-	}
-
 	/**
-	 * Observe every background memory task: observer, reflector, and episodic
-	 * memory processing (`taskKind: 'episodic'`). Replaces a
-	 * `memoryTaskObserver`, as a second call of either does.
+	 * Observe the lifecycle of background memory tasks. By default only the
+	 * observational-memory tasks (observer, reflector). With `includeEpisodic`,
+	 * also episodic memory processing (`taskKind: 'episodic'`). A second call
+	 * replaces the observer.
 	 */
-	allMemoryTasksObserver(observer: (event: MemoryTaskEvent) => void): this {
-		this.onMemoryTaskEvent = observer;
+	memoryTaskObserver(observer: (event: ScopedMemoryTaskEvent) => void): this;
+	memoryTaskObserver(
+		observer: (event: MemoryTaskEvent) => void,
+		options: { includeEpisodic: true },
+	): this;
+	memoryTaskObserver(observer: MemoryTaskObserver, options?: { includeEpisodic?: boolean }): this {
+		if (observesEpisodic(observer, options)) {
+			this.onMemoryTaskEvent = observer;
+		} else {
+			this.onMemoryTaskEvent = (event) => {
+				if (isObservationalMemoryTaskEvent(event)) observer(event);
+			};
+		}
 		return this;
 	}
 
@@ -1155,11 +1175,14 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 	/** Forget a finished runtime once its background tasks have drained. A drain
 	 *  that gave up with tasks left is retried; each round awaits those tasks.
+	 *  Tasks that keep scheduling more past `MAX_SETTLE_DRAINS` are let go, so
+	 *  the runtime is not kept forever.
 	 *  Runs detached, so a failed drain must not become an unhandled rejection. */
 	private async settleRuntime(runtime: AgentRuntime): Promise<void> {
 		try {
-			while (!(await runtime.waitForBackgroundTasks())) {
-				// Still in flight: keep the runtime visible to `waitForBackgroundTasks`.
+			for (let drain = 0; drain < MAX_SETTLE_DRAINS; drain++) {
+				// Until it drains, the runtime stays visible to `waitForBackgroundTasks`.
+				if (await runtime.waitForBackgroundTasks()) return;
 			}
 		} catch {
 			// Nothing left to wait for once the drain itself failed.

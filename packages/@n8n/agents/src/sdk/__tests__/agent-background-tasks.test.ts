@@ -95,10 +95,13 @@ async function setUpEpisodicAgent(
 				.storage(store)
 				.episodicMemory({ embeddingProviderOptions: { apiKey: 'embedding-key' } }),
 		)
-		.allMemoryTasksObserver((event) => {
-			events.push(event);
-			if (event.type === 'started' && event.task.taskKind === 'episodic') markStarted();
-		});
+		.memoryTaskObserver(
+			(event) => {
+				events.push(event);
+				if (event.type === 'started' && event.task.taskKind === 'episodic') markStarted();
+			},
+			{ includeEpisodic: true },
+		);
 
 	const run = agent.generate('Hi', { persistence: PERSISTENCE, onSideCallUsage });
 	await started;
@@ -160,6 +163,26 @@ describe('Agent.waitForBackgroundTasks', () => {
 		drains.mockRestore();
 	});
 
+	it('stops retrying the drain of a finished run whose tasks keep scheduling more', async () => {
+		const drains = vi
+			.spyOn(AgentRuntime.prototype, 'waitForBackgroundTasks')
+			.mockImplementation(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				return false;
+			});
+		generateText.mockResolvedValue(makeGenerateSuccess('Hello there'));
+		const agent = new Agent('always-rescheduling').model('openai/gpt-4o-mini').instructions('test');
+		await agent.generate('Hi');
+
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		const attempts = drains.mock.calls.length;
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(drains.mock.calls.length).toBe(attempts);
+		await expect(agent.waitForBackgroundTasks({ timeoutMs: 50 })).resolves.toBeUndefined();
+		drains.mockRestore();
+	});
+
 	it('rejects on timeout with the memory tasks still in flight', async () => {
 		const { agent, run, release } = await setUpEpisodicAgent();
 
@@ -189,7 +212,7 @@ describe('Agent.waitForBackgroundTasks', () => {
 		expect(second.finishReason).toBe('stop');
 	});
 
-	it('reports episodic memory tasks to allMemoryTasksObserver', async () => {
+	it('reports episodic memory tasks to an observer that includes them', async () => {
 		const { agent, run, release, events } = await setUpEpisodicAgent();
 		release();
 		await agent.waitForBackgroundTasks({ timeoutMs: 5_000 });

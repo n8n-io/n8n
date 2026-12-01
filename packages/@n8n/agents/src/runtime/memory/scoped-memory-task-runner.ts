@@ -58,8 +58,8 @@ export interface MemoryTaskInfo extends Omit<ScopedMemoryTaskInfo, 'taskKind'> {
 	taskKind: MemoryTaskKind;
 }
 
-/** What `Agent.allMemoryTasksObserver` receives: observational and episodic task
- *  events. `Agent.memoryTaskObserver` gets only the observational ones. */
+/** What `Agent.memoryTaskObserver` receives with `includeEpisodic`: observational
+ *  and episodic task events. Without it, the observer gets only the observational ones. */
 export type MemoryTaskEvent<T = unknown> = MemoryTaskLifecycleEvent<MemoryTaskInfo, T>;
 
 export interface ScopedMemoryTaskRunnerOptions {

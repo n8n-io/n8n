@@ -821,10 +821,13 @@ export class EvalAgentExecutionService {
 
 	/** Record the memory tasks that end during the turn. */
 	private observeMemoryTasks(agent: RuntimeAgent, memoryTurn: MemoryTurn): void {
-		agent.allMemoryTasksObserver((event) => {
-			const ended = endedMemoryTask(event);
-			if (ended) memoryTurn.tasks.push(ended);
-		});
+		agent.memoryTaskObserver(
+			(event) => {
+				const ended = endedMemoryTask(event);
+				if (ended) memoryTurn.tasks.push(ended);
+			},
+			{ includeEpisodic: true },
+		);
 	}
 
 	/**

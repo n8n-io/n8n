@@ -119,8 +119,12 @@ describe('EvalAgentExecutionService with memory', () => {
 			approve,
 			close,
 			waitForBackgroundTasks,
-			allMemoryTasksObserver: (observer: (event: MemoryTaskEvent) => void) =>
-				observers.push(observer),
+			memoryTaskObserver: (
+				observer: (event: MemoryTaskEvent) => void,
+				options?: { includeEpisodic?: boolean },
+			) => {
+				if (options?.includeEpisodic) observers.push(observer);
+			},
 		}));
 		agentEvaluation.pendingMemoryCandidateCount.mockResolvedValue(0);
 		agentEvaluation.readStoredMemory.mockResolvedValue({ observations: [], episodicEntries: [] });
