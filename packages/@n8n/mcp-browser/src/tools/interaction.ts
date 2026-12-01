@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { BrowserConnection } from '../connection';
-import type { ResolvedConfig, ToolDefinition } from '../types';
+import type { Adapter, ElementTarget, ResolvedConfig, ToolDefinition } from '../types';
 import { formatCallToolResult } from '../utils';
 import {
 	createConnectedTool,
@@ -29,6 +29,23 @@ export function createInteractionTools(
 	];
 }
 
+/**
+ * Read before the action, because a click can leave the page. A recording keeps it, so the
+ * step can find an element that has no accessible name.
+ */
+async function readStableSelector(
+	adapter: Adapter,
+	pageId: string,
+	element: ElementTarget,
+): Promise<string | undefined> {
+	if (!('ref' in element) || !adapter.getStableSelector) return undefined;
+	try {
+		return await adapter.getStableSelector(pageId, element);
+	} catch {
+		return undefined;
+	}
+}
+
 // ---------------------------------------------------------------------------
 // browser_click
 // ---------------------------------------------------------------------------
@@ -53,6 +70,7 @@ const browserClickSchema = z
 const browserClickOutputSchema = withSnapshotEnvelope({
 	clicked: z.boolean(),
 	ref: z.string().optional(),
+	stableSelector: z.string().optional(),
 });
 
 function browserClick(connection: BrowserConnection): ToolDefinition {
@@ -62,6 +80,7 @@ function browserClick(connection: BrowserConnection): ToolDefinition {
 		'Click an element. Use ref from browser_snapshot (preferred) or a selector as fallback.',
 		browserClickSchema,
 		async (state, input, pageId) => {
+			const stableSelector = await readStableSelector(state.adapter, pageId, input.element);
 			await state.adapter.click(pageId, input.element, {
 				button: input.button,
 				clickCount: input.clickCount,
@@ -70,6 +89,7 @@ function browserClick(connection: BrowserConnection): ToolDefinition {
 			return formatCallToolResult({
 				clicked: true,
 				...('ref' in input.element ? { ref: input.element.ref } : {}),
+				...(stableSelector ? { stableSelector } : {}),
 			});
 		},
 		browserClickOutputSchema,
@@ -103,6 +123,7 @@ const browserTypeOutputSchema = withSnapshotEnvelope({
 	typed: z.boolean(),
 	ref: z.string().optional(),
 	text: z.string(),
+	stableSelector: z.string().optional(),
 });
 
 function browserType(connection: BrowserConnection): ToolDefinition {
@@ -112,6 +133,7 @@ function browserType(connection: BrowserConnection): ToolDefinition {
 		'Type text into an element. Use ref from browser_snapshot (preferred) or a selector as fallback.',
 		browserTypeSchema,
 		async (state, input, pageId) => {
+			const stableSelector = await readStableSelector(state.adapter, pageId, input.element);
 			await state.adapter.type(pageId, input.element, input.text, {
 				mode: input.mode,
 				clear: input.clear,
@@ -122,6 +144,7 @@ function browserType(connection: BrowserConnection): ToolDefinition {
 				typed: true,
 				...('ref' in input.element ? { ref: input.element.ref } : {}),
 				text: input.text,
+				...(stableSelector ? { stableSelector } : {}),
 			});
 		},
 		browserTypeOutputSchema,
@@ -144,6 +167,7 @@ const browserSelectSchema = z
 
 const browserSelectOutputSchema = withSnapshotEnvelope({
 	selected: z.array(z.string()),
+	stableSelector: z.string().optional(),
 });
 
 function browserSelect(connection: BrowserConnection): ToolDefinition {
@@ -153,8 +177,9 @@ function browserSelect(connection: BrowserConnection): ToolDefinition {
 		'Select option(s) in a <select> element. Use ref from browser_snapshot (preferred) or a selector as fallback. Always use this for native select elements instead of clicks',
 		browserSelectSchema,
 		async (state, input, pageId) => {
+			const stableSelector = await readStableSelector(state.adapter, pageId, input.element);
 			const selected = await state.adapter.select(pageId, input.element, input.values);
-			return formatCallToolResult({ selected });
+			return formatCallToolResult({ selected, ...(stableSelector ? { stableSelector } : {}) });
 		},
 		browserSelectOutputSchema,
 		{ waitForCompletion: true },

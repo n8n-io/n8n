@@ -24,7 +24,8 @@ interface StepOptions {
 }
 
 function describeTarget(target: BrowserScriptTarget | undefined): string {
-	return target ? `${target.role} "${target.name}"` : 'unknown';
+	if (!target) return 'unknown';
+	return target.name ? `${target.role} "${target.name}"` : target.role;
 }
 
 export class Browser implements INodeType {
@@ -38,7 +39,7 @@ export class Browser implements INodeType {
 		subtitle:
 			'={{$parameter["operation"] === "startSession" ? "Start session" : ($parameter["intent"] || $parameter["operation"])}}',
 		description:
-			'Do a task in your Chrome, one step per node: start a session, open a page, click, type, select, press keys or read text',
+			'Do a task in your Chrome, one step per node: start a session, open a page, click, type, select, press keys or read text and lists',
 		defaults: {
 			name: 'Browser',
 		},
@@ -122,7 +123,11 @@ export class Browser implements INodeType {
 				default: 'extract',
 				displayOptions: { show: { resource: ['data'] } },
 				options: [
-					{ name: 'Extract Text', value: 'extract', action: 'Read the text of an element' },
+					{
+						name: 'Extract',
+						value: 'extract',
+						action: 'Read text or a list from an element',
+					},
 				],
 			},
 			{
@@ -176,9 +181,19 @@ export class Browser implements INodeType {
 				name: 'targetName',
 				type: 'string',
 				default: '',
-				required: true,
 				placeholder: 'e.g. Save',
-				description: 'The accessible name of the element, usually its label or text',
+				description:
+					'The accessible name of the element, usually its label or text. Leave empty when only one element on the page has this role.',
+				displayOptions: { show: { operation: TARGET_ACTIONS } },
+			},
+			{
+				displayName: 'Selector',
+				name: 'targetSelector',
+				type: 'string',
+				default: '',
+				placeholder: 'e.g. #invoices',
+				description:
+					'A CSS selector for the element, tried when the role and name find nothing. Use a test ID or an ID that stays the same between visits.',
 				displayOptions: { show: { operation: TARGET_ACTIONS } },
 			},
 			{
@@ -207,12 +222,32 @@ export class Browser implements INodeType {
 				displayOptions: { show: { operation: ['press'] } },
 			},
 			{
+				displayName: 'Extract As',
+				name: 'extractAs',
+				type: 'options',
+				default: 'single',
+				options: [
+					{
+						name: 'Single Value',
+						value: 'single',
+						description: "The element's text, in one field of the input item",
+					},
+					{
+						name: 'List',
+						value: 'list',
+						description:
+							'One item for each row of a table or grid, with fields named from its column headers, or for each list item. Reads the current page only.',
+					},
+				],
+				displayOptions: { show: { operation: ['extract'] } },
+			},
+			{
 				displayName: 'Output Field',
 				name: 'outputField',
 				type: 'string',
 				default: 'text',
 				description: 'The field of the output item that gets the text',
-				displayOptions: { show: { operation: ['extract'] } },
+				displayOptions: { show: { operation: ['extract'], extractAs: ['single'] } },
 			},
 			{
 				displayName: 'Options',
@@ -266,18 +301,30 @@ export class Browser implements INodeType {
 			return [[{ json: { ...item.json, error: stepResult?.error }, pairedItem: { item: 0 } }]];
 		}
 
-		const json: IDataObject = { ...item.json };
-		if (step.action === 'extract') {
-			const field = this.getNodeParameter('outputField', 0, 'text') as string;
-			json[field || 'text'] = stepResult?.extracted ?? '';
-		}
-
 		if (stepResult?.status === 'healed' && stepResult.healedTarget) {
 			this.addExecutionHints({
 				message: `Healed: ${describeTarget(step.target)} → ${describeTarget(stepResult.healedTarget)}. Update the element to stop healing it on every run.`,
 				type: 'warning',
 				location: 'outputPane',
 			});
+		}
+
+		if (step.extractAs === 'list') {
+			const entries = stepResult?.extractedEntries ?? [];
+			if (entries.length === 0) {
+				this.addExecutionHints({
+					message: 'The element has no rows or list items, so no items were output.',
+					type: 'warning',
+					location: 'outputPane',
+				});
+			}
+			return [entries.map((entry) => ({ json: { ...entry }, pairedItem: { item: 0 } }))];
+		}
+
+		const json: IDataObject = { ...item.json };
+		if (step.action === 'extract') {
+			const field = this.getNodeParameter('outputField', 0, 'text') as string;
+			json[field || 'text'] = stepResult?.extracted ?? '';
 		}
 
 		return [[{ json, pairedItem: { item: 0 } }]];
@@ -324,15 +371,21 @@ function readStep(ctx: IExecuteFunctions): BrowserScriptStep {
 	};
 
 	if (TARGET_ACTIONS.includes(action)) {
+		const selector = ctx.getNodeParameter('targetSelector', 0, '') as string;
 		step.target = {
 			role: ctx.getNodeParameter('targetRole', 0) as string,
-			name: ctx.getNodeParameter('targetName', 0) as string,
+			name: ctx.getNodeParameter('targetName', 0, '') as string,
+			...(selector ? { selector } : {}),
 		};
 	}
 
 	const valueParameter = valueParameterFor(action);
 	if (valueParameter) {
 		step.value = ctx.getNodeParameter(valueParameter, 0, '') as string;
+	}
+
+	if (action === 'extract') {
+		step.extractAs = ctx.getNodeParameter('extractAs', 0, 'single') === 'list' ? 'list' : 'single';
 	}
 
 	const options = ctx.getNodeParameter('options', 0, {}) as StepOptions;

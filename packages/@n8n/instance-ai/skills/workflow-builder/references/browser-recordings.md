@@ -36,15 +36,39 @@ user's Chrome without a model. Build that workflow with the normal workflow-buil
      | type | `page` | `type` | `text` |
      | select | `page` | `select` | `option` |
      | press | `page` | `press` | `keys` |
+     | (a read, see Reading data) | `data` | `extract` | `extractAs` |
 
-   - Copy `target.role` to `targetRole` and `target.name` to `targetName`, **character
-     for character** from the recording. Never type them from memory or from the page.
-     A step finds its element by an exact match on both.
+   - Copy `target.role` to `targetRole`, `target.name` to `targetName` and
+     `target.selector` (when there is one) to `targetSelector`, **character for character**
+     from the recording. Never type them from memory or from the page. A step finds its
+     element by an exact match on role and name, then by the selector.
+   - An empty name is valid: it matches the only element on the page with that role.
    - Give each step an `intent`: what it is for, in a few words, such as "Save the time
      entry". Self-healing uses it when the page changes. Name the node after the intent.
 5. Group the browser nodes by meaning, such as "Fill in the time entry" and "Save and
    check", with a short description. Do not make one group for each node. A group can't
    hold the trigger.
+
+## Reading data
+
+When the task's goal is information, such as "tell me", "get", "find" or "notify me about",
+reading it is not recorded: you read it from a snapshot. Add the read as the last browser step:
+
+- A `data` / `extract` Browser node whose `targetRole` and `targetName` are copied exactly from
+  the line of your latest `browser_snapshot` that holds the answer, such as the
+  `table "Invoices"` that lists the results.
+  When the element has no name, leave `targetName` empty if it is the only element with
+  that role on the page. Otherwise, read a stable attribute with `browser_evaluate`
+  (a `data-testid`, or an `id` that does not look generated) and put a CSS selector for it
+  in `targetSelector`, such as `#invoices`.
+- Set `extractAs` to `list` for a table, grid, list or set of cards. The node outputs one
+  item for each row or entry, with fields named from the column headers. Use `single` for a
+  single value, such as a status or a total.
+- If the user did not say what to do with the data, ask them, for example: "Where should I
+  send these: Telegram, email or Slack?" Then add those nodes after the Extract step.
+- Extract reads only the current page. When the results span several pages, tell the user
+  that only the first page is read, and suggest a filter or a larger page size that fits
+  them on one page.
 
 ## Recording a task
 

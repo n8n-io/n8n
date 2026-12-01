@@ -25,6 +25,16 @@ function readString(record: Record<string, unknown>, key: string): string | unde
 	return typeof value === 'string' ? value : undefined;
 }
 
+/** How many elements of the role the page has. */
+function countRole(page: string, role: string): number {
+	const prefix = `- ${role}`;
+	return page.split('\n').filter((line) => {
+		const text = line.trimStart();
+		const next = text.charAt(prefix.length);
+		return text.startsWith(prefix) && (next === '' || next === ' ' || next === ':');
+	}).length;
+}
+
 function readRef(args: Record<string, unknown>): string | undefined {
 	const element = args.element;
 	if (typeof element !== 'object' || element === null || !('ref' in element)) return undefined;
@@ -47,7 +57,8 @@ export class BrowserStepRecorder {
 	observe(toolName: string, args: Record<string, unknown>, result: McpToolCallResult): void {
 		if (result.isError) return;
 
-		const step = this.toStep(toolName, args);
+		const selector = result.structuredContent?.stableSelector;
+		const step = this.toStep(toolName, args, typeof selector === 'string' ? selector : undefined);
 		if (step) this.add(step);
 
 		// After the action: a snapshot in the result describes the page that the next action sees.
@@ -63,6 +74,7 @@ export class BrowserStepRecorder {
 	private toStep(
 		toolName: string,
 		args: Record<string, unknown>,
+		selector: string | undefined,
 	): Omit<RecordedBrowserStep, 'index'> | undefined {
 		switch (toolName) {
 			case 'browser_navigate':
@@ -77,7 +89,7 @@ export class BrowserStepRecorder {
 			case 'browser_click':
 			case 'browser_type':
 			case 'browser_select':
-				return this.toTargetStep(toolName, args);
+				return this.toTargetStep(toolName, args, selector);
 			default:
 				return undefined;
 		}
@@ -86,11 +98,15 @@ export class BrowserStepRecorder {
 	private toTargetStep(
 		toolName: 'browser_click' | 'browser_type' | 'browser_select',
 		args: Record<string, unknown>,
+		selector: string | undefined,
 	): Omit<RecordedBrowserStep, 'index'> | undefined {
 		const ref = readRef(args);
-		const target = ref ? targetForRef(this.page, ref) : undefined;
-		// A step must find its element again by role and name. Without a name it can't.
-		if (!target?.name) return undefined;
+		const found = ref ? targetForRef(this.page, ref) : undefined;
+		if (!found) return undefined;
+		// A step must find its element again: by role and name, by a stable selector, or by
+		// a role that only one element on the page has.
+		if (!found.name && !selector && countRole(this.page, found.role) !== 1) return undefined;
+		const target = selector ? { ...found, selector } : found;
 
 		if (toolName === 'browser_click') return { action: 'click', target };
 
@@ -100,7 +116,10 @@ export class BrowserStepRecorder {
 			return { action: 'select', target, value: option };
 		}
 
-		if (SENSITIVE_FIELD.test(target.name)) {
+		if (
+			SENSITIVE_FIELD.test(target.name) ||
+			(selector !== undefined && SENSITIVE_FIELD.test(selector))
+		) {
 			return { action: 'type', target, value: '', valueRedacted: true };
 		}
 		return { action: 'type', target, value: readString(args, 'text') ?? '' };

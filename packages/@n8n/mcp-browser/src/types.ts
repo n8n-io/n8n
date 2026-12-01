@@ -155,6 +155,12 @@ export interface Adapter {
 	// Credential capture
 	getElementValue(pageId: string, target: ElementTarget): Promise<string>;
 	/**
+	 * A CSS selector that finds the element again on a later visit: a test id, an id that
+	 * does not look generated, or a form field name. `undefined` when the element has none,
+	 * or when the selector would match more than one element.
+	 */
+	getStableSelector?(pageId: string, target: ElementTarget): Promise<string | undefined>;
+	/**
 	 * Deletes the cookies and site storage of every site except `domain` and its subdomains. Closes
 	 * every page first, so call it only before the browser closes. Playwright adapter only.
 	 */

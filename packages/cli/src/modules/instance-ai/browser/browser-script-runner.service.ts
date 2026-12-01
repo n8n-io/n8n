@@ -10,7 +10,7 @@ import type {
 	BrowserScriptStepResult,
 	BrowserScriptTarget,
 } from 'n8n-workflow';
-import { snapshotToText, targetForRef } from 'n8n-workflow';
+import { snapshotToEntries, snapshotToText, targetForRef } from 'n8n-workflow';
 
 import type { BrowserLocalMcpServer } from './browser-local-mcp-server';
 import { InstanceAiBrowserSessionService } from './instance-ai-browser-session.service';
@@ -19,6 +19,9 @@ const EXPECT_TIMEOUT_MS = 10_000;
 
 /** How long a step waits for its target to appear before it counts as not found. */
 const TARGET_WAIT_MS = 5_000;
+
+/** The page has already had time to load while role and name were tried. */
+const SELECTOR_WAIT_MS = 1_000;
 
 /** A session's options are kept this long, so an execution that never ends can't keep them. */
 const SESSION_TTL_MS = 60 * 60 * 1000;
@@ -32,9 +35,19 @@ interface ToolCall {
 
 const TARGET_ACTIONS = new Set<BrowserScriptStep['action']>(['click', 'type', 'select', 'extract']);
 
-/** An exact match on role and accessible name, so a step never acts on a near match. */
+/**
+ * An exact match on role and accessible name, so a step never acts on a near match. With no
+ * name it matches by role alone; the action then fails if more than one element matches.
+ */
 export function toRoleSelector(target: BrowserScriptTarget): string {
-	return `role=${target.role}[name=${JSON.stringify(target.name)}s]`;
+	return target.name
+		? `role=${target.role}[name=${JSON.stringify(target.name)}s]`
+		: `role=${target.role}`;
+}
+
+function describeTarget(target: BrowserScriptTarget): string {
+	const name = target.name ? ` "${target.name}"` : '';
+	return target.selector ? `${target.role}${name} (${target.selector})` : `${target.role}${name}`;
 }
 
 /** `element` replaces the step's target, for example with a ref that healing found. */
@@ -124,6 +137,7 @@ export class BrowserScriptRunnerService {
 				status: outcome.healedTarget ? 'healed' : 'succeeded',
 				...(outcome.healedTarget ? { healedTarget: outcome.healedTarget } : {}),
 				...(outcome.extracted !== undefined ? { extracted: outcome.extracted } : {}),
+				...(outcome.extractedEntries ? { extractedEntries: outcome.extractedEntries } : {}),
 			};
 		}
 
@@ -167,13 +181,16 @@ export class BrowserScriptRunnerService {
 		let element: ElementTarget | undefined;
 		let healedTarget: BrowserScriptTarget | undefined;
 
-		if (step.target && !(await this.isTargetPresent(server, step.target))) {
-			const healed = heal ? await this.healTarget(server, step, heal) : undefined;
-			if (!healed) {
-				return { error: `Could not find ${step.target.role} "${step.target.name}" on the page` };
+		if (step.target) {
+			element = await this.findTarget(server, step.target);
+			if (!element) {
+				const healed = heal ? await this.healTarget(server, step, heal) : undefined;
+				if (!healed) {
+					return { error: `Could not find ${describeTarget(step.target)} on the page` };
+				}
+				element = { ref: healed.ref };
+				healedTarget = healed.target;
 			}
-			element = { ref: healed.ref };
-			healedTarget = healed.target;
 		}
 
 		const call = toToolCall(step, element);
@@ -183,13 +200,14 @@ export class BrowserScriptRunnerService {
 		}
 
 		const snapshot = result.structuredContent?.snapshot;
+		const read = step.action === 'extract' && typeof snapshot === 'string' ? snapshot : undefined;
 		const extracted =
-			step.action === 'extract' && typeof snapshot === 'string'
-				? snapshotToText(snapshot)
-				: undefined;
+			read !== undefined && step.extractAs !== 'list' ? snapshotToText(read) : undefined;
+		const extractedEntries =
+			read !== undefined && step.extractAs === 'list' ? snapshotToEntries(read) : undefined;
 
 		const expectError = await this.checkExpectation(server, step);
-		return expectError ? { error: expectError } : { healedTarget, extracted };
+		return expectError ? { error: expectError } : { healedTarget, extracted, extractedEntries };
 	}
 
 	/**
@@ -213,14 +231,25 @@ export class BrowserScriptRunnerService {
 		return Array.isArray(pages) && pages.some((page) => isRecord(page) && page.active === true);
 	}
 
-	private async isTargetPresent(
+	/** Role and name first, then the recorded selector. `undefined` when neither finds it. */
+	private async findTarget(
 		server: BrowserLocalMcpServer,
 		target: BrowserScriptTarget,
+	): Promise<ElementTarget | undefined> {
+		const byRole = toRoleSelector(target);
+		if (await this.waitFor(server, byRole, TARGET_WAIT_MS)) return { selector: byRole };
+		if (target.selector && (await this.waitFor(server, target.selector, SELECTOR_WAIT_MS))) {
+			return { selector: target.selector };
+		}
+		return undefined;
+	}
+
+	private async waitFor(
+		server: BrowserLocalMcpServer,
+		selector: string,
+		timeoutMs: number,
 	): Promise<boolean> {
-		const waited = await server.callScriptTool('browser_wait', {
-			selector: toRoleSelector(target),
-			timeoutMs: TARGET_WAIT_MS,
-		});
+		const waited = await server.callScriptTool('browser_wait', { selector, timeoutMs });
 		return !waited.isError;
 	}
 
@@ -280,6 +309,7 @@ interface StepOutcome {
 	error?: string;
 	healedTarget?: BrowserScriptTarget;
 	extracted?: string;
+	extractedEntries?: Array<Record<string, string>>;
 }
 
 function errorText(

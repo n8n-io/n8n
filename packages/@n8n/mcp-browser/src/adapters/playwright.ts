@@ -56,6 +56,34 @@ const log = createLogger('playwright');
  * waiting. Overridable because it pre-empts Playwright's own configurable
  * timeout, and a slow backend can legitimately need longer.
  */
+/**
+ * Runs in the page. Returns a selector for the element from an attribute that tends to stay
+ * the same between visits, or '' when there is none. Test ids come first: they exist for
+ * automation. Ids that look generated (digits, colons, framework prefixes) are skipped.
+ */
+function findStableSelector(element: Element): string {
+	const unique = (selector: string) => document.querySelectorAll(selector).length === 1;
+
+	for (const attribute of ['data-testid', 'data-test-id', 'data-test', 'data-qa', 'data-cy']) {
+		const value = element.getAttribute(attribute);
+		const selector = value ? `[${attribute}="${CSS.escape(value)}"]` : '';
+		if (selector && unique(selector)) return selector;
+	}
+
+	const id = element.id;
+	const looksGenerated = /\d{2,}|:|^(react|ember|mui|radix|headlessui|rc-|ng-|v-)/i.test(id);
+	if (id && !looksGenerated && unique(`#${CSS.escape(id)}`)) return `#${CSS.escape(id)}`;
+
+	const name = element.getAttribute('name');
+	const tag = element.tagName.toLowerCase();
+	if (name && ['input', 'select', 'textarea', 'button'].includes(tag)) {
+		const selector = `${tag}[name="${CSS.escape(name)}"]`;
+		if (unique(selector)) return selector;
+	}
+
+	return '';
+}
+
 /** Input types that take their value in one operation, in the format the input uses (date: YYYY-MM-DD). */
 const WHOLE_VALUE_INPUT_TYPES = new Set(['date', 'datetime-local', 'month', 'time', 'week']);
 
@@ -1348,6 +1376,17 @@ export class PlaywrightAdapter {
 			const isWrongElementKind = /not an?\b.*(input|textarea|select)/i.test(message);
 			if (!isWrongElementKind) throw error;
 			return await locator.innerText();
+		}
+	}
+
+	async getStableSelector(pageId: string, target: ElementTarget): Promise<string | undefined> {
+		await this.ensurePage(pageId);
+		const locator = await this.resolveLocator(pageId, target);
+		try {
+			const selector = await locator.evaluate(findStableSelector);
+			return selector || undefined;
+		} catch {
+			return undefined;
 		}
 	}
 
