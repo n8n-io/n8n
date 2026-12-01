@@ -108,9 +108,13 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 }));
 
 const trackCanvasRendered = vi.fn();
-vi.mock('@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry', () => ({
-	useDraftWorkflowPreviewTelemetry: () => ({ trackCanvasRendered }),
-}));
+vi.mock(
+	'@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry',
+	async (importOriginal) => ({
+		...(await importOriginal()),
+		useDraftWorkflowPreviewTelemetry: () => ({ trackCanvasRendered }),
+	}),
+);
 
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError: showErrorSpy, showMessage: showMessageSpy }),

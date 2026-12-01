@@ -349,6 +349,21 @@ describe('AppAuthService', () => {
 			expect(admission.admitBearer).toHaveBeenCalledTimes(2);
 		});
 
+		it('drops a cached admission as soon as the namespace is revoked', async () => {
+			const { service, req, admission } = setup();
+			req.cookies = sessionCookie;
+			await service.admit(req);
+			service.forgetNamespaces(['sales']);
+			admission.admitBearer.mockResolvedValue({
+				ok: false,
+				reason: 'revoked',
+				advertised: mock(),
+			});
+
+			expect((await service.admit(req)).ok).toBe(false);
+			expect(admission.admitBearer).toHaveBeenCalledTimes(2);
+		});
+
 		it('stops admitting a revoked token after the TTL', async () => {
 			const { service, req, admission } = setup();
 			req.cookies = sessionCookie;
