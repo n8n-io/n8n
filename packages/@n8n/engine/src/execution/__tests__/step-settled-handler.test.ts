@@ -6,7 +6,7 @@ import {
 	type LifecycleEventPublisher,
 } from '../../lifecycle-events';
 import type { EngineLogger } from '../../logging';
-import type { OrchestrationMessage, StepMessage, WorkQueue } from '../../queue';
+import type { OrchestrationMessage, StepMessage, WorkQueuePublisher } from '../../queue';
 import type { ExecutionResponseSender } from '../../response-channel';
 import type { CancelExecutionService } from '../cancel-execution.service';
 import {
@@ -23,6 +23,7 @@ import {
 	type StepStore,
 	type StepSummary,
 } from '../step-store';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 /**
  * trigger -> a -> {b (out 0), c (out 1)} -> m. So `a` fans out across two output
@@ -115,6 +116,7 @@ function makeStepStore(
 		outputSources: null,
 		waitDeclaration: null,
 		resumeCause: null,
+		attempt: 1,
 		...step,
 	};
 	const summariesByKey = Object.fromEntries(summaries.map((s) => [stepKeyId(s), s]));
@@ -135,6 +137,7 @@ function makeStepStore(
 		renewQueuedStep: vi.fn(),
 		findStaleRunningSteps: vi.fn().mockResolvedValue([]),
 		failStaleRunningStep: vi.fn(),
+		requeueStaleRunningStep: vi.fn(),
 		findStaleSettledSteps: vi.fn().mockResolvedValue([]),
 		renewSettledStep: vi.fn(),
 		acknowledgeSettledStep: vi.fn().mockResolvedValue(undefined),
@@ -165,12 +168,12 @@ function makeStepStore(
 	} satisfies StepStore;
 }
 
-function makeStepQueue(): WorkQueue<StepMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn(), size: vi.fn() };
+function makeStepQueue(): WorkQueuePublisher<StepMessage> {
+	return fakeWorkQueuePublisher();
 }
 
-function makeOrchestrationQueue(): WorkQueue<OrchestrationMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn(), size: vi.fn() };
+function makeOrchestrationQueue(): WorkQueuePublisher<OrchestrationMessage> {
+	return fakeWorkQueuePublisher();
 }
 
 /** A publisher fake; tests that care assert on `publish`. */
@@ -866,6 +869,7 @@ describe('StepSettledHandler sub-executions', () => {
 			outputSources: null,
 			waitDeclaration: null,
 			resumeCause: null,
+			attempt: 1,
 		};
 	}
 
