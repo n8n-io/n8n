@@ -1,0 +1,25 @@
+packages/frontend/editor-ui/src/features/agents/utils/fix-with-assistant.ts
+  s_6dc2606973bbbe::t_a167217fee8a1c 225
+packages/frontend/editor-ui/src/features/agents/utils/session-tree.ts
+  s_6dc2606973bbbe::t_8e8924ea7065f1 1-17
+packages/frontend/editor-ui/src/features/agents/views/AgentSessionsListView.vue
+  s_6dc2606973bbbe::t_f3e945803c3c4e 16
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionListItem.vue
+  s_6dc2606973bbbe::t_e184e3584ca9af 22,26,389-390
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "313bf6f42d6fe500ffc4e657e0b681ede0d279b6",
+  "prompts": {},
+  "sessions": {
+    "s_6dc2606973bbbe": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22cd2-06c7-7717-a860-d4ace54bd5be",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
