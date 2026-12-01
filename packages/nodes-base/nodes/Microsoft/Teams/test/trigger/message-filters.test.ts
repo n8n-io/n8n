@@ -174,7 +174,11 @@ describe('message filters', () => {
 		});
 
 		const html = (content: string) => ({ body: { contentType: 'html', content } });
-		// The body Teams sends for "Reply with quote".
+		// The body Graph returned on the QA tenant (2026-12-01) for "Reply with quote" in a chat:
+		// the quote is a `messageReference` attachment, the body only points at it.
+		const liveQuoteReply =
+			'<attachment id="1796128773284"></attachment>\n<p>ENT-723 quote reply: on it</p>';
+		// The classic shape, with the quote inside the body.
 		const quoteReply =
 			'<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="1700000000000">' +
 			'<strong itemprop="mri" itemid="8:orgid:a1">Ann Smith</strong>' +
@@ -206,6 +210,8 @@ describe('message filters', () => {
 				true,
 			],
 			['repeated spaces in the keyword', { subject: 'ann please' }, 'ann   please', true],
+			['the quote of a current-client reply', html(liveQuoteReply), 'incident', false],
+			['the new text of a current-client reply', html(liveQuoteReply), 'on it', true],
 			['the text of a quoted message', html(quoteReply), 'incident', false],
 			['the author of a quoted message', html(quoteReply), 'ann smith', false],
 			['the new text of a reply with quote', html(quoteReply), 'on it', true],
