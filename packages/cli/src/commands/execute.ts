@@ -39,7 +39,10 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 	override needsCodeExecution = true;
 
 	async init() {
-		// Before `super.init()`, so no queue-mode connection opens that the run never uses.
+		await super.init();
+
+		// After `super.init()`, so the run keeps the Redis lock of a queue-mode instance.
+		// Before the policy modules, so no queue-mode connection opens that the run never uses.
 		if (this.globalConfig.executions.mode === 'queue') {
 			this.logger.warn(
 				'CLI command `execute` does not support queue mode. Falling back to regular mode.',
@@ -47,7 +50,6 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 			this.globalConfig.executions.mode = 'regular';
 		}
 
-		await super.init();
 		await this.initLicense();
 		await this.initPolicyEnforcement();
 		await this.initExecutionLimits();

@@ -143,25 +143,33 @@ test('should start a task runner and the policy modules', async () => {
 	expect(initModules).toHaveBeenCalledWith(expect.anything(), ['execution-ledger']);
 });
 
-test('falls back from queue mode before the base init picks the lock provider', async () => {
+test('falls back from queue mode after the base init picks the lock provider', async () => {
 	const globalConfig = mock<GlobalConfig>({
 		executions: { mode: 'queue' },
 		generic: { gracefulShutdownTimeout: 30 },
 	});
 	Container.set(GlobalConfig, globalConfig);
 	let modeAtBaseInit: string | undefined;
+	let modeAtLicenseInit: string | undefined;
 	const baseInit = vi.spyOn(BaseCommand.prototype, 'init').mockImplementation(async () => {
 		modeAtBaseInit = globalConfig.executions.mode;
-		throw new Error('stop after base init');
 	});
+	const licenseInit = vi
+		.spyOn(BaseCommand.prototype, 'initLicense')
+		.mockImplementation(async () => {
+			modeAtLicenseInit = globalConfig.executions.mode;
+			throw new Error('stop after license init');
+		});
 
 	try {
-		await expect(new Execute().init()).rejects.toThrow('stop after base init');
+		await expect(new Execute().init()).rejects.toThrow('stop after license init');
 	} finally {
 		baseInit.mockRestore();
+		licenseInit.mockRestore();
 	}
 
-	expect(modeAtBaseInit).toBe('regular');
+	expect(modeAtBaseInit).toBe('queue');
+	expect(modeAtLicenseInit).toBe('regular');
 });
 
 const violation = new PolicyViolationError([
