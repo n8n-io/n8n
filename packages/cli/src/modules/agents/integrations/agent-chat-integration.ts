@@ -132,6 +132,12 @@ export interface AgentChatIntegrationBuilderGuidance {
 	capabilities: string[];
 	useIntegrationWhen: string[];
 	useNodeToolWhen: string[];
+	/**
+	 * What the user needs and does to connect this channel, in plain words, for
+	 * the Agent Builder to relay. Only the Agent Builder gets these: they
+	 * describe n8n's channel setup, not the MCP connect flow.
+	 */
+	setupSteps?: string[];
 }
 
 /** One send posts at most this many messages of files, so a runaway call cannot flood the conversation. */

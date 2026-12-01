@@ -166,6 +166,8 @@ export interface ChatIntegrationDescriptor {
 	capabilities?: string[];
 	useIntegrationWhen?: string[];
 	useNodeToolWhen?: string[];
+	/** Agent Builder only: what the user needs and does to connect this channel. */
+	setupSteps?: string[];
 	/** Actions a user can hold for approval, in the order they should be listed. */
 	approvableActions?: ChatIntegrationApprovableAction[];
 }

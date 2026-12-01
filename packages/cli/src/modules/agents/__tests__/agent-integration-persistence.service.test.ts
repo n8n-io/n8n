@@ -258,6 +258,28 @@ describe('AgentIntegrationPersistenceService', () => {
 			expect(integrations.map((i) => i.type)).toEqual(['slack']);
 		});
 
+		it('adds setup steps for the builder but not to the public catalog', async () => {
+			const { service, postHogClient, chatIntegrationRegistry } = setupGate();
+			postHogClient.getFeatureFlags.mockResolvedValue({});
+			chatIntegrationRegistry.listPublic.mockReturnValue([
+				{
+					...slack,
+					builderGuidance: {
+						capabilities: ['respond'],
+						useIntegrationWhen: [],
+						useNodeToolWhen: [],
+						setupSteps: ['Create a new Slack app.'],
+					},
+				},
+			] as never);
+
+			const [builderSlack] = await service.listBuilderChatIntegrations(user);
+			const [publicSlack] = service.listChatIntegrations();
+
+			expect(builderSlack.setupSteps).toEqual(['Create a new Slack app.']);
+			expect(publicSlack).not.toHaveProperty('setupSteps');
+		});
+
 		it('leaves the public catalog without n8n Chat', () => {
 			const { service } = setupGate();
 

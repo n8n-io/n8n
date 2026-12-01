@@ -177,6 +177,13 @@ export class TeamsIntegration extends AgentChatIntegration {
 			'Microsoft Teams is only a backend API step and the agent does not need to be connected as a Teams chat surface.',
 			'The Teams operation is performed by a non-Agent workflow, or the exact operation is not listed in the Agent integration capabilities.',
 		],
+		setupSteps: [
+			'Each Agent needs its own Microsoft app and Azure Bot, so setup always creates a new one. An app that another Agent uses, in any project, does not work here.',
+			'The user needs a Microsoft work account and access to an Azure subscription. An admin in the organization may need to approve n8n or the app once.',
+			'Recommended setup, when the card offers it: click Sign in with Microsoft, then Create app, then choose an Azure subscription and click Create Azure Bot. Choose where the Agent works: direct chats, team channels or group chats.',
+			'Then install the app. Install for me downloads a package: in Teams, open Apps, then Manage your apps, then Upload an app. Publish to organization adds it to the app catalog, and a Teams admin may need to approve it.',
+			'Manual setup: click Open Microsoft Entra and register a new application. Copy the Directory (tenant) ID and Application (client) ID, then add a client secret and copy its value. In the card, click New credential and enter these three values. Click Deploy to Azure, choose the subscription and resource group, choose where the Agent works, then download the app package and upload it in Teams.',
+		],
 	};
 
 	readonly supportedComponents: readonly RichCardComponentType[] = [

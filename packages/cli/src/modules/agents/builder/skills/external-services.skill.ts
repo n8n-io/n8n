@@ -126,6 +126,15 @@ The \`integrations\` array controls how the target agent is triggered.
   shows creates and persists the channel configuration without publishing the
   agent; do not follow up with \`agent_builder_patch_config\`/\`agent_builder_write_config\` to write the
   credential.
+- The setup card always creates a new channel credential for this agent and
+  cannot select an existing one. Each agent needs its own Slack app, Telegram
+  bot, Discord bot, Teams app, WhatsApp number, or Linear application. Never
+  tell the user to pick or reuse an existing credential, app, or bot for a
+  channel, even when one with a matching name exists.
+- Each returned channel can have \`setupSteps\`. When you show its card, say in
+  one sentence what the user needs. When the user asks how to finish setup or
+  is stuck, explain those steps in plain words, with the exact buttons and
+  pages. Do not invent steps.
 - ${INITIAL_BUILD_NOTE} Instead of \`agent_builder_configure_channel\`: after
   \`agent-context({ type: "integrations" })\` returns the matching type, add
   \`{ "type": "<integrationType>", "credentialId": "" }\` to \`integrations\`
