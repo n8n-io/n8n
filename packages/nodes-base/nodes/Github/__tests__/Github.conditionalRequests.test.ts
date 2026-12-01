@@ -329,6 +329,95 @@ describe('GitHub conditional pull request reads', () => {
 		expect(await execute(params)).toEqual(firstOutput);
 	});
 
+	it('follows a new pagination Link header returned on a 304 response', async () => {
+		const params = {
+			resource: 'repository',
+			operation: 'getPullRequests',
+			returnAll: true,
+			getRepositoryPullRequestsFilters: { direction: 'asc' },
+		};
+		const newPullRequest = { ...pullRequest, number: 101 };
+		nock(server)
+			.get(endpoint)
+			.query({ direction: 'asc', per_page: 100, page: 1 })
+			.reply(200, [pullRequest], { ETag: etag });
+		const firstOutput = await execute(params);
+		expect(firstOutput[0].map((item) => item.json)).toEqual([pullRequest]);
+
+		nock(server)
+			.get(endpoint)
+			.query({ direction: 'asc', per_page: 100, page: 1 })
+			.matchHeader('if-none-match', etag)
+			.reply(304, '', {
+				ETag: etag,
+				Link: `<${server}${endpoint}?direction=asc&per_page=100&page=2>; rel="next"`,
+			})
+			.get(endpoint)
+			.query({ direction: 'asc', per_page: 100, page: 2 })
+			.reply(200, [newPullRequest], {
+				ETag: '"page-2"',
+				Link: `<${server}${endpoint}?direction=asc&per_page=100&page=1>; rel="prev"`,
+			});
+
+		const nextOutput = await execute(params);
+		expect(nextOutput[0].map((item) => item.json)).toEqual([pullRequest, newPullRequest]);
+	});
+
+	it('stops paginating when a 304 response updates Link without a next page', async () => {
+		const params = {
+			resource: 'repository',
+			operation: 'getPullRequests',
+			returnAll: true,
+			getRepositoryPullRequestsFilters: { direction: 'asc' },
+		};
+		const secondPullRequest = { ...pullRequest, number: 43 };
+		const thirdPullRequest = { ...pullRequest, number: 44 };
+		nock(server)
+			.get(endpoint)
+			.query({ direction: 'asc', per_page: 100, page: 1 })
+			.reply(200, [pullRequest], {
+				ETag: etag,
+				Link: `<${server}${endpoint}?direction=asc&per_page=100&page=2>; rel="next"`,
+			})
+			.get(endpoint)
+			.query({ direction: 'asc', per_page: 100, page: 2 })
+			.reply(200, [secondPullRequest], {
+				ETag: '"page-2"',
+				Link: `<${server}${endpoint}?direction=asc&per_page=100&page=1>; rel="prev", <${server}${endpoint}?direction=asc&per_page=100&page=3>; rel="next"`,
+			})
+			.get(endpoint)
+			.query({ direction: 'asc', per_page: 100, page: 3 })
+			.reply(200, [thirdPullRequest], {
+				ETag: '"page-3"',
+				Link: `<${server}${endpoint}?direction=asc&per_page=100&page=2>; rel="prev"`,
+			});
+		const firstOutput = await execute(params);
+		expect(firstOutput[0].map((item) => item.json)).toEqual([
+			pullRequest,
+			secondPullRequest,
+			thirdPullRequest,
+		]);
+
+		nock(server)
+			.get(endpoint)
+			.query({ direction: 'asc', per_page: 100, page: 1 })
+			.matchHeader('if-none-match', etag)
+			.reply(304, '', {
+				ETag: etag,
+				Link: `<${server}${endpoint}?direction=asc&per_page=100&page=2>; rel="next"`,
+			})
+			.get(endpoint)
+			.query({ direction: 'asc', per_page: 100, page: 2 })
+			.matchHeader('if-none-match', '"page-2"')
+			.reply(304, '', {
+				ETag: '"page-2"',
+				Link: `<${server}${endpoint}?direction=asc&per_page=100&page=1>; rel="prev"`,
+			});
+
+		const nextOutput = await execute(params);
+		expect(nextOutput[0].map((item) => item.json)).toEqual([pullRequest, secondPullRequest]);
+	});
+
 	it('replaces the cached body and ETag when the pull request changes', async () => {
 		const updated = { ...pullRequest, title: 'Updated title' };
 		nock(server).get(`${endpoint}/42`).reply(200, pullRequest, { ETag: etag });

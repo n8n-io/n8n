@@ -91,11 +91,21 @@ export async function githubApiRequest(
 			);
 
 			if (response.statusCode === 304 && cached) {
-				return deepCopy(
-					option.resolveWithFullResponse
-						? { statusCode: 200, headers: cached.headers, body: cached.body }
-						: cached.body,
-				);
+				if (!option.resolveWithFullResponse) {
+					return deepCopy(cached.body);
+				}
+
+				// Prefer live 304 headers (e.g. updated Link pagination headers) and fall back to cached ones.
+				const liveHeaders = response.headers
+					? Object.fromEntries(
+							Object.entries(response.headers).filter(([, value]) => value !== undefined),
+						)
+					: {};
+				return deepCopy({
+					statusCode: 200,
+					headers: { ...cached.headers, ...liveHeaders },
+					body: cached.body,
+				});
 			}
 
 			if (

@@ -105,6 +105,62 @@ describe.each([
 		expect(nextResult).toEqual(body);
 	});
 
+	it('merges live 304 headers over cached headers when resolveWithFullResponse is true', async () => {
+		const initialContext = createExecutionContext();
+		initialContext.helpers.requestWithAuthentication.mockResolvedValueOnce({
+			statusCode: 200,
+			headers: {
+				etag,
+				'content-type': 'application/json',
+				date: 'Tue, 01 Dec 2026 00:00:00 GMT',
+				'x-ratelimit-remaining': '4998',
+			},
+			body,
+		});
+
+		await githubApiRequest.call(initialContext, 'GET', endpoint, {}, query, {
+			resolveWithFullResponse: true,
+		});
+
+		const revalidationContext = createExecutionContext();
+		revalidationContext.helpers.requestWithAuthentication.mockResolvedValueOnce({
+			statusCode: 304,
+			headers: {
+				etag,
+				link: '<https://api.github.com/repos/test-owner/test-repo/pulls?page=2>; rel="next"',
+				date: 'Tue, 01 Dec 2026 00:01:00 GMT',
+				'x-ratelimit-remaining': '4999',
+				'x-github-request-id': 'live-request-id',
+				'x-omitted-value': undefined,
+			},
+			body: '',
+		});
+
+		const nextResult = await githubApiRequest.call(
+			revalidationContext,
+			'GET',
+			endpoint,
+			{},
+			query,
+			{
+				resolveWithFullResponse: true,
+			},
+		);
+
+		expect(nextResult).toEqual({
+			statusCode: 200,
+			headers: {
+				etag,
+				'content-type': 'application/json',
+				date: 'Tue, 01 Dec 2026 00:01:00 GMT',
+				link: '<https://api.github.com/repos/test-owner/test-repo/pulls?page=2>; rel="next"',
+				'x-ratelimit-remaining': '4999',
+				'x-github-request-id': 'live-request-id',
+			},
+			body,
+		});
+	});
+
 	it('keeps reusable responses after many responses without ETags', async () => {
 		await githubApiRequest.call(createExecutionContext(), 'GET', endpoint, {}, query);
 
