@@ -118,7 +118,6 @@ export type SlotNodeToolSettingsProps = {
 	initialNode: INode;
 	existingToolNames?: string[];
 	projectId?: string;
-	hiddenParameters?: readonly string[];
 	parameterIssues?: Record<string, string[]>;
 	fromAiDisabledParameters?: string[];
 	readOnly?: boolean;
@@ -126,7 +125,6 @@ export type SlotNodeToolSettingsProps = {
 
 export type SlotNodeToolSettingsInstance = {
 	getNode: () => INode | null;
-	getNodeTypeDescription: () => INodeTypeDescription | null;
 	handleChangeName: (name: string) => void;
 };
 

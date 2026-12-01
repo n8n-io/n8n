@@ -4,8 +4,8 @@ import type { INodeTypeDescription } from 'n8n-workflow';
 import { mockedStore } from '@/__tests__/utils';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 
-import { resolveToolItemIcon } from '../toolItemIcon';
-import type { NodeConnectionItem } from '../types';
+import { resolveToolItemIcon } from '@/features/shared/toolsConnection/toolItemIcon';
+import type { NodeConnectionItem } from '@/features/shared/toolsConnection/types';
 
 const slackRow: NodeConnectionItem = {
 	id: 'nodeType:n8n-nodes-base.slackTool',

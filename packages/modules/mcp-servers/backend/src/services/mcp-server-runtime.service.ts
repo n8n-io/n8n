@@ -312,7 +312,7 @@ export class McpServerRuntimeService {
 		server: McpServer,
 		tool: McpServerTool,
 		input: unknown,
-	): Promise<CallOutcome> {
+	): Promise<CallOutcome | { invalidInput: string }> {
 		const node = readNodeTool(tool.toolData);
 		if (!node) {
 			return { status: 'error', result: errorResult(NODE_REFUSAL_MESSAGES.node_unavailable) };
@@ -329,6 +329,8 @@ export class McpServerRuntimeService {
 		switch (run.status) {
 			case 'refused':
 				return { status: 'error', result: errorResult(NODE_REFUSAL_MESSAGES[run.reason]) };
+			case 'invalid_input':
+				return { invalidInput: run.message };
 			case 'success':
 				return {
 					status: 'success',

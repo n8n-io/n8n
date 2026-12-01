@@ -421,6 +421,19 @@ export const mcpServerNodeToolSchema = NodeConfigSchema.extend({
 }).strict();
 export type McpServerNodeTool = z.infer<typeof mcpServerNodeToolSchema>;
 
+export const MCP_SERVER_HTTP_REQUEST_NODE_TYPES: readonly string[] = [
+	'n8n-nodes-base.httpRequest',
+	'n8n-nodes-base.httpRequestTool',
+];
+
+export function isMcpServerNodeToolUrlExpression(nodeType: string, url: unknown): boolean {
+	return (
+		MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(nodeType) &&
+		typeof url === 'string' &&
+		url.startsWith('=')
+	);
+}
+
 export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 	sourceName: z.string().nullable(),
 	inputs: z.array(mcpServerToolInputFieldSchema),

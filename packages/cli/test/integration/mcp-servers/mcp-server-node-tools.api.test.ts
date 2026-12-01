@@ -209,16 +209,39 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/node-tools', () => {
 	it('refuses a node type that cannot be a tool, and an unknown body field', async () => {
 		const serverId = await createServer();
 
-		await testServer
-			.authAgentFor(editor)
-			.post(`${base(serverId)}/node-tools`)
-			.send({ node: node({ nodeType: 'n8n-nodes-base.unknown' }) })
-			.expect(400);
+		for (const nodeType of [
+			'n8n-nodes-base.unknown',
+			'@n8n/n8n-nodes-langchain.toolWorkflow',
+			'@n8n/n8n-nodes-langchain.mcpClientTool',
+		]) {
+			await testServer
+				.authAgentFor(editor)
+				.post(`${base(serverId)}/node-tools`)
+				.send({ node: node({ nodeType }) })
+				.expect(400);
+		}
 		await testServer
 			.authAgentFor(editor)
 			.post(`${base(serverId)}/node-tools`)
 			.send({ node: { ...node(), position: [0, 0] } })
 			.expect(400);
+	});
+
+	it('refuses an HTTP Request URL with an expression', async () => {
+		const serverId = await createServer();
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/node-tools`)
+			.send({
+				node: node({
+					nodeType: 'n8n-nodes-base.httpRequestTool',
+					nodeParameters: { url: "={{ 'https://api.example.com/' + $json.path }}" },
+				}),
+			})
+			.expect(400);
+
+		expect(response.body.message).toBe('The URL of an HTTP Request tool must be a fixed value.');
 	});
 });
 
@@ -264,19 +287,27 @@ describe('PUT /projects/:projectId/mcp-servers/:serverId/node-tools/:toolId', ()
 		expect(detail.body.data.node).toEqual({ ...changed, name: 'Say hello' });
 	});
 
-	it('refuses viewers, and a text edit through the generic tool route', async () => {
+	it('refuses viewers and chat users, a text edit through the generic tool route, and answers 404 when the flag is off', async () => {
 		const serverId = await createServer();
 		const tool = await addNodeTool(serverId);
 
-		await testServer
-			.authAgentFor(viewer)
-			.put(`${base(serverId)}/node-tools/${tool.id}`)
-			.send({ node: node() })
-			.expect(403);
+		for (const user of [viewer, chatUser]) {
+			await testServer
+				.authAgentFor(user)
+				.put(`${base(serverId)}/node-tools/${tool.id}`)
+				.send({ node: node() })
+				.expect(403);
+		}
 		await testServer
 			.authAgentFor(editor)
 			.patch(`${base(serverId)}/tools/${tool.id}`)
 			.send({ toolName: 'other_name' })
 			.expect(400);
+		enableFlag(false);
+		await testServer
+			.authAgentFor(editor)
+			.put(`${base(serverId)}/node-tools/${tool.id}`)
+			.send({ node: node() })
+			.expect(404);
 	});
 });

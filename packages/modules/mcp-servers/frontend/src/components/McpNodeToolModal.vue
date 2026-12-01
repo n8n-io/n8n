@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import type { McpServerNodeTool, McpServerToolResponse } from '@n8n/api-types';
+import {
+	isAgentToolNodeType,
+	isMcpServerNodeToolUrlExpression,
+	MCP_SERVER_HTTP_REQUEST_NODE_TYPES,
+	type McpServerNodeTool,
+	type McpServerToolResponse,
+} from '@n8n/api-types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nIcon, N8nText } from '@n8n/design-system';
 import {
 	capabilities,
 	capabilityRegistry,
@@ -19,6 +25,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref, watch } from 'vue';
 
 import { addNodeTool, updateNodeTool } from '../mcp-servers.api';
+import { brokenReasonText } from '../utils/tool-broken-reason';
 import McpServerAddModal from './McpServerAddModal.vue';
 
 type INode = SlotNodeToolSettingsProps['initialNode'];
@@ -26,11 +33,6 @@ type NodeParameters = INode['parameters'];
 type NodeCredentials = NonNullable<INode['credentials']>;
 type ToolCredential = NonNullable<McpServerNodeTool['credentials']>[string];
 type NodeTypeDescription = NonNullable<SlotNodeTypeIconProps['nodeType']>;
-
-const HTTP_REQUEST_NODE_TYPES = ['n8n-nodes-base.httpRequest', 'n8n-nodes-base.httpRequestTool'];
-const MCP_CLIENT_NODE_TYPES = ['@n8n/n8n-nodes-langchain.mcpClientTool', 'mcpClientTool'];
-const MCP_REGISTRY_NODE_PREFIX = '@n8n/mcp-registry.';
-const FROM_AI_CALL = /\$fromAI\s*\(/;
 
 const props = defineProps<{
 	projectId: string;
@@ -69,11 +71,15 @@ const restricted = ref(false);
 const nestedDialogOpen = ref(false);
 const submitCount = ref(0);
 const saving = ref(false);
+let loadSession = 0;
 
 const isEdit = computed(() => props.tool !== null);
-const title = computed(() =>
-	initialNode.value ? nodeName.value : i18n.baseText('agents.builder.tools.add'),
-);
+const busy = computed(() => saving.value || props.removing === true);
+const title = computed(() => {
+	if (initialNode.value) return nodeName.value;
+	return props.tool?.toolName ?? i18n.baseText('agents.builder.tools.add');
+});
+const brokenText = computed(() => (props.tool ? brokenReasonText(props.tool) : null));
 const titleNodeType = computed(() => {
 	const node = initialNode.value;
 	if (!node) return null;
@@ -101,24 +107,23 @@ const items = computed<SlotNodeConnectionItem[]>(() =>
 	})),
 );
 const isHttpRequest = computed(() =>
-	HTTP_REQUEST_NODE_TYPES.includes(initialNode.value?.type ?? ''),
+	MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(initialNode.value?.type ?? ''),
 );
 const fromAiDisabledParameters = computed(() => (isHttpRequest.value ? ['url'] : []));
-const hasUrlIssue = computed(() => {
-	const url = draftNode.value?.parameters.url;
-	return isHttpRequest.value && typeof url === 'string' && FROM_AI_CALL.test(url);
-});
+const hasUrlIssue = computed(() =>
+	isMcpServerNodeToolUrlExpression(draftNode.value?.type ?? '', draftNode.value?.parameters.url),
+);
 const parameterIssues = computed(() => {
 	const issues: Record<string, string[]> = {};
 	if (submitCount.value > 0 && hasUrlIssue.value) {
-		issues.url = [i18n.baseText('agents.builder.validation.issue.httpRequestUrlFromAi')];
+		issues.url = [i18n.baseText('mcpServers.tools.node.urlExpression')];
 	}
 	return issues;
 });
 const canSave = computed(() => valid.value && !hasUrlIssue.value);
 
-function isListedToolNode({ name }: NodeTypeDescription) {
-	return !MCP_CLIENT_NODE_TYPES.includes(name) && !name.startsWith(MCP_REGISTRY_NODE_PREFIX);
+function isListedToolNode({ name }: NodeTypeDescription, installed: Set<string>) {
+	return installed.has(name) && isAgentToolNodeType(name);
 }
 
 function latestVersion(version: number | number[]) {
@@ -164,16 +169,22 @@ function toToolCredentials(credentials: NodeCredentials | undefined) {
 }
 
 async function loadNodeTypes() {
+	const session = ++loadSession;
 	loading.value = true;
 	try {
 		const types = typeDescriptions();
 		await types.load();
-		nodeTypes.value = (await types.toolNodeTypes()).filter(isListedToolNode);
+		const installed = new Set(types.nodeTypes().map(({ name }) => name));
+		const listed = (await types.toolNodeTypes()).filter((nodeType) =>
+			isListedToolNode(nodeType, installed),
+		);
+		if (session === loadSession) nodeTypes.value = listed;
 	} catch (error) {
+		if (session !== loadSession) return;
 		open.value = false;
 		toast.showError(error, i18n.baseText('mcpServers.picker.nodesLoadError'));
 	} finally {
-		loading.value = false;
+		if (session === loadSession) loading.value = false;
 	}
 }
 
@@ -181,13 +192,14 @@ watch(
 	open,
 	(isOpen) => {
 		resetConfigure();
+		loadSession++;
 		if (!isOpen) return;
 		if (props.node) {
 			initialNode.value = toNode(props.node);
 			nodeName.value = props.node.name;
 			return;
 		}
-		void loadNodeTypes();
+		if (!isEdit.value) void loadNodeTypes();
 	},
 	{ immediate: true },
 );
@@ -245,7 +257,7 @@ async function onSave() {
 	} catch (error) {
 		toast.showError(
 			error,
-			i18n.baseText(isEdit.value ? 'mcpServers.tools.saveError' : 'mcpServers.tools.addError'),
+			i18n.baseText(props.tool ? 'mcpServers.tools.saveError' : 'mcpServers.tools.addError'),
 		);
 	} finally {
 		saving.value = false;
@@ -256,14 +268,14 @@ async function onSave() {
 <template>
 	<McpServerAddModal
 		v-model:open="open"
-		:step="initialNode ? 'configure' : 'select'"
+		:step="initialNode || isEdit ? 'configure' : 'select'"
 		:title="title"
 		:items="items"
 		:categories="['app-action']"
 		:loading="loading"
-		:busy="saving"
+		:busy="busy"
 		:show-back="!isEdit && Boolean(initialNode)"
-		:show-footer="Boolean(initialNode)"
+		:show-footer="Boolean(initialNode) || isEdit"
 		:editable-title="Boolean(initialNode) && canUpdate && !restricted"
 		:trap-focus="!nestedDialogOpen"
 		:connect-label="() => i18n.baseText('tools.connection.action.setup')"
@@ -311,12 +323,19 @@ async function onSave() {
 					@update:restricted="restricted = $event"
 				/>
 			</div>
+			<N8nCallout
+				v-else-if="isEdit && brokenText"
+				theme="warning"
+				data-test-id="mcp-node-tool-broken"
+			>
+				{{ brokenText }}
+			</N8nCallout>
 		</template>
 
-		<template v-if="initialNode && isEdit && canUpdate" #footerLeft>
+		<template v-if="isEdit && canUpdate" #footerLeft>
 			<N8nButton
 				variant="ghost"
-				:disabled="removing"
+				:disabled="busy"
 				data-test-id="mcp-node-tool-remove"
 				@click="emit('remove')"
 			>
@@ -327,7 +346,7 @@ async function onSave() {
 		<template v-if="initialNode && canUpdate" #footerActions>
 			<N8nButton
 				variant="solid"
-				:disabled="nestedDialogOpen || restricted || saving"
+				:disabled="nestedDialogOpen || restricted || busy"
 				data-test-id="mcp-node-tool-save"
 				@click="onSave"
 			>

@@ -162,6 +162,7 @@ describe('NodeTypeAccessDialog', () => {
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load: vi.fn(async () => {}),
 			nodeTypes: () => NODE_TYPES,
+			toolNodeTypes: async () => [],
 			credentialTypeDisplayName: (name: string) => CREDENTIAL_NAMES[name],
 		});
 	});
@@ -360,6 +361,7 @@ describe('NodeTypeAccessDialog', () => {
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load: vi.fn(async () => await Promise.reject(new Error('offline'))),
 			nodeTypes: () => [],
+			toolNodeTypes: async () => [],
 			credentialTypeDisplayName: () => undefined,
 		});
 		const { queryByTestId } = await setup('n8n-nodes-base.notion');

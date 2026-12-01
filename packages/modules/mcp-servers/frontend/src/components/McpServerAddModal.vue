@@ -30,7 +30,6 @@ const props = withDefaults(
 		connectAriaLabel?: (item: SlotToolConnectionItem) => string;
 		connectedLabel?: (item: SlotToolConnectionItem) => string;
 		editableTitle?: boolean;
-		titleError?: string;
 		trapFocus?: boolean;
 	}>(),
 	{
@@ -48,7 +47,6 @@ const props = withDefaults(
 		connectAriaLabel: undefined,
 		connectedLabel: undefined,
 		editableTitle: false,
-		titleError: '',
 		trapFocus: true,
 	},
 );
@@ -114,7 +112,6 @@ function onActivate(item: SlotToolConnectionItem) {
 		:show-footer="showFooter"
 		:busy="busy"
 		:editable-title="editableTitle"
-		:title-error="titleError"
 		:trap-focus="trapFocus"
 		:disable-outside-pointer-events="trapFocus"
 		stable-height

@@ -17,7 +17,10 @@ type NodeToolStartedRun = { finished: Promise<void> } & (
 	| { status: 'running' }
 );
 
-export type NodeToolRunResult = { status: 'refused'; reason: NodeToolRefusal } | NodeToolStartedRun;
+export type NodeToolRunResult =
+	| { status: 'refused'; reason: NodeToolRefusal }
+	| { status: 'invalid_input'; message: string }
+	| NodeToolStartedRun;
 
 export abstract class NodeToolPort {
 	abstract check(user: User, projectId: string, node: McpServerNodeTool): Promise<NodeToolCheck>;

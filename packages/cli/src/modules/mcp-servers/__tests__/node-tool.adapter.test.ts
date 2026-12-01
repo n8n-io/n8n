@@ -6,6 +6,7 @@ import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
+import { z } from 'zod';
 
 import { validateNodeToolConfigs } from '@/modules/agents/utils/node-tool-validation';
 import { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';
@@ -96,20 +97,41 @@ describe('NodeToolAdapter.check', () => {
 		});
 	});
 
-	it('refuses an HTTP Request URL that the model defines', async () => {
+	it.each([
+		"={{ $fromAI('url', 'The URL', 'string') }}",
+		"={{ 'https://api.example.com/' + $json.path }}",
+	])('refuses an HTTP Request URL with an expression: %s', async (url) => {
 		const { adapter } = setup(
 			nodeType({ name: 'httpRequestTool' }),
 			'n8n-nodes-base.httpRequestTool',
 		);
 		const node = slackNode({
 			nodeType: 'n8n-nodes-base.httpRequestTool',
-			nodeParameters: { url: "={{ $fromAI('url', 'The URL', 'string') }}" },
+			nodeParameters: { url },
 			credentials: {},
 		});
 
 		await expect(adapter.check(USER, PROJECT_ID, node)).resolves.toEqual({
 			ok: false,
-			message: 'The URL of an HTTP Request tool cannot be defined by the model.',
+			message: 'The URL of an HTTP Request tool must be a fixed value.',
+		});
+	});
+
+	it('refuses a node type that the Agent Builder does not offer as a tool', async () => {
+		const { adapter } = setup(
+			nodeType({ name: 'toolWorkflow' }),
+			'@n8n/n8n-nodes-langchain.toolWorkflow',
+		);
+
+		await expect(
+			adapter.check(
+				USER,
+				PROJECT_ID,
+				slackNode({ nodeType: '@n8n/n8n-nodes-langchain.toolWorkflow', credentials: {} }),
+			),
+		).resolves.toEqual({
+			ok: false,
+			message: 'The node "@n8n/n8n-nodes-langchain.toolWorkflow" cannot be a tool.',
 		});
 	});
 
@@ -152,6 +174,12 @@ describe('NodeToolAdapter.check', () => {
 
 		await expect(adapter.check(USER, PROJECT_ID, node)).resolves.toMatchObject({ ok: true });
 		expect(credentialsFinder.findCredentialForUser).not.toHaveBeenCalled();
+		expect(checkAiGatewayEligibility).toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'n8n-nodes-base.slackTool' }),
+			'slackApi',
+			expect.anything(),
+			expect.any(Object),
+		);
 	});
 });
 
@@ -178,10 +206,17 @@ describe('NodeToolAdapter.unavailableReason', () => {
 		).resolves.toBe('node_unavailable');
 	});
 
-	it('is credential_unavailable when the project lost the credential', async () => {
+	it('is credential_unavailable when the project lost the credential, or it has another type', async () => {
 		const { adapter, credentialsRepository } = setup();
 		credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([]);
 
+		await expect(adapter.unavailableReason(PROJECT_ID, slackNode())).resolves.toBe(
+			'credential_unavailable',
+		);
+
+		credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([
+			{ id: 'cred-1', name: 'Google', type: 'googleApi' },
+		]);
 		await expect(adapter.unavailableReason(PROJECT_ID, slackNode())).resolves.toBe(
 			'credential_unavailable',
 		);
@@ -211,16 +246,53 @@ describe('NodeToolAdapter.inputSchema', () => {
 			additionalProperties: false,
 		});
 	});
+
+	it('takes the schema of a native tool node, or one text input when it has none', async () => {
+		const native = nodeType({ name: 'toolWikipedia', description: 'Search Wikipedia' });
+		native.supplyData = vi.fn();
+		const { adapter, executor } = setup(native, '@n8n/n8n-nodes-langchain.toolWikipedia');
+		const node = slackNode({
+			nodeType: '@n8n/n8n-nodes-langchain.toolWikipedia',
+			nodeParameters: {},
+			credentials: {},
+		});
+		executor.introspectSupplyDataToolSchema.mockResolvedValue(
+			z.object({ query: z.string().describe('The search') }),
+		);
+
+		await expect(adapter.inputSchema(PROJECT_ID, node)).resolves.toMatchObject({
+			properties: { query: { type: 'string', description: 'The search' } },
+			required: ['query'],
+		});
+
+		executor.introspectSupplyDataToolSchema.mockResolvedValue(null);
+		await expect(adapter.inputSchema(PROJECT_ID, node)).resolves.toEqual({
+			type: 'object',
+			properties: { input: { type: 'string', description: 'Search Wikipedia' } },
+			required: ['input'],
+			additionalProperties: false,
+		});
+	});
 });
 
 describe('NodeToolAdapter.run', () => {
 	const OPTIONS = { waitMs: 1_000 };
 
-	it('runs the node with the model input and returns its items', async () => {
+	const withMessage = () =>
+		slackNode({
+			nodeParameters: { text: "={{ $fromAI('message', 'The text to post', 'string') }}" },
+		});
+
+	it('runs the node with only the declared inputs, and returns its items', async () => {
 		const { adapter, executor } = setup();
 		executor.executeInline.mockResolvedValue(success({ ok: true }));
 
-		const run = await adapter.run(PROJECT_ID, slackNode(), { message: 'Hi' }, OPTIONS);
+		const run = await adapter.run(
+			PROJECT_ID,
+			withMessage(),
+			{ message: 'Hi', path: '../admin' },
+			OPTIONS,
+		);
 
 		expect(run).toMatchObject({ status: 'success', output: [{ ok: true }] });
 		expect(executor.executeInline).toHaveBeenCalledWith(
@@ -233,17 +305,48 @@ describe('NodeToolAdapter.run', () => {
 		);
 	});
 
-	it('returns the error of the node', async () => {
+	it('refuses an input that does not match the declared inputs, and runs nothing', async () => {
+		const { adapter, executor } = setup();
+
+		await expect(adapter.run(PROJECT_ID, withMessage(), {}, OPTIONS)).resolves.toMatchObject({
+			status: 'invalid_input',
+			message: expect.stringContaining('message'),
+		});
+		expect(executor.executeInline).not.toHaveBeenCalled();
+	});
+
+	it('gives a node without declared inputs no input', async () => {
+		const { adapter, executor } = setup();
+		executor.executeInline.mockResolvedValue(success({}));
+
+		await adapter.run(PROJECT_ID, slackNode(), { channel: 'C1' }, OPTIONS);
+
+		expect(executor.executeInline).toHaveBeenCalledWith(
+			expect.objectContaining({ inputData: [{ json: {} }] }),
+		);
+	});
+
+	it('hides the error of the node from the caller, and refuses a policy refusal', async () => {
 		const { adapter, executor } = setup();
 		executor.executeInline.mockResolvedValue({
 			status: 'error',
 			data: [],
-			error: 'channel_not_found',
+			error: 'connect ECONNREFUSED 10.0.0.5:8080',
 		});
 
-		await expect(adapter.run(PROJECT_ID, slackNode(), {}, OPTIONS)).resolves.toMatchObject({
+		const run = await adapter.run(PROJECT_ID, slackNode(), {}, OPTIONS);
+		expect(run).toMatchObject({ status: 'error' });
+		expect('message' in run && run.message).not.toContain('10.0.0.5');
+
+		executor.executeInline.mockResolvedValue({
 			status: 'error',
-			message: 'channel_not_found',
+			data: [],
+			error: 'Slack is not allowed',
+			violations: [mock()],
+		});
+		await expect(adapter.run(PROJECT_ID, slackNode(), {}, OPTIONS)).resolves.toEqual({
+			status: 'refused',
+			reason: 'node_unavailable',
 		});
 	});
 

@@ -543,10 +543,8 @@ export class McpServerToolsService {
 	): Promise<McpServerToolResponse> {
 		const server = await this.findServer(projectId, serverId);
 		const description = await this.checkNode(user, projectId, node);
-		const existing = await this.tools.listByServer(server.id);
-		const taken = new Set(existing.map((tool) => tool.toolName));
 		const saved = await this.tools.addNodeTool(server.id, {
-			toolName: uniqueToolName(toToolName(node.name), taken),
+			toolName: await this.nodeToolName(server.id, node.name),
 			description,
 			node,
 		});
@@ -568,14 +566,10 @@ export class McpServerToolsService {
 		const tool = await this.findTool(projectId, serverId, toolId);
 		if (tool.kind !== 'node') throw new BadRequestError('Only a node tool has a node.');
 		const description = await this.checkNode(user, projectId, node);
-		let toolName = tool.toolName;
-		if (readNodeTool(tool.toolData)?.name !== node.name) {
-			const others = await this.tools.listByServer(tool.serverId);
-			const taken = new Set(
-				others.filter((other) => other.id !== tool.id).map((other) => other.toolName),
-			);
-			toolName = uniqueToolName(toToolName(node.name), taken);
-		}
+		const toolName =
+			readNodeTool(tool.toolData)?.name === node.name
+				? tool.toolName
+				: await this.nodeToolName(tool.serverId, node.name, tool.id);
 		const updated = await this.tools.updateInServer(tool.serverId, tool.id, {
 			toolName,
 			description,
@@ -583,6 +577,18 @@ export class McpServerToolsService {
 		});
 		if (!updated) throw new McpServerToolNotFoundError();
 		return toToolResponse(updated, null);
+	}
+
+	private async nodeToolName(
+		serverId: string,
+		nodeName: string,
+		exceptToolId?: string,
+	): Promise<string> {
+		const others = await this.tools.listByServer(serverId);
+		const taken = new Set(
+			others.filter((other) => other.id !== exceptToolId).map((other) => other.toolName),
+		);
+		return uniqueToolName(toToolName(nodeName), taken);
 	}
 
 	private async checkNode(user: User, projectId: string, node: McpServerNodeTool): Promise<string> {

@@ -43,6 +43,7 @@ function nodeType(name: string, displayName: string, version: number | number[])
 const SLACK = nodeType('n8n-nodes-base.slackTool', 'Slack Tool', [2.2, 2.3]);
 const HTTP = nodeType('n8n-nodes-base.httpRequestTool', 'HTTP Request Tool', 4.2);
 const MCP_CLIENT = nodeType('@n8n/n8n-nodes-langchain.mcpClientTool', 'MCP Client Tool', 1);
+const NOT_INSTALLED = nodeType('n8n-nodes-acme.acmeTool', 'Acme Tool', 1);
 
 const AgentModalMultiStepStub = defineComponent({
 	props: {
@@ -108,7 +109,7 @@ const NodeTypeIconStub = defineComponent({
 const typeDescriptions: TypeDescriptions = {
 	load: vi.fn(async () => {}),
 	nodeTypes: () => [SLACK, HTTP],
-	toolNodeTypes: vi.fn(async () => [SLACK, HTTP, MCP_CLIENT]),
+	toolNodeTypes: vi.fn(async () => [SLACK, HTTP, MCP_CLIENT, NOT_INSTALLED]),
 	credentialTypeDisplayName: () => undefined,
 };
 
@@ -153,7 +154,7 @@ afterEach(() => {
 });
 
 describe('McpNodeToolModal', () => {
-	it('lists the tool nodes of the agent catalog, without the MCP Client node', async () => {
+	it('lists the installed tool nodes of the agent catalog, without the MCP Client node', async () => {
 		const { findAllByTestId, getByTestId } = render();
 
 		const rows = await findAllByTestId('row');
@@ -249,7 +250,7 @@ describe('McpNodeToolModal', () => {
 
 		await fireEvent.click(getByTestId('mcp-node-tool-save'));
 
-		expect(getByTestId('url-issue')).toHaveTextContent("The model can't set the URL.");
+		expect(getByTestId('url-issue')).toHaveTextContent('Enter a fixed URL.');
 		expect(api.addNodeTool).not.toHaveBeenCalled();
 	});
 
@@ -293,5 +294,22 @@ describe('McpNodeToolModal', () => {
 				},
 			),
 		);
+	});
+
+	it('shows the reason and Remove for a saved node tool whose node cannot be read', async () => {
+		const broken = { ...SAVED_TOOL, brokenReason: 'node_unavailable' } as McpServerToolResponse;
+		const { findByTestId, getByTestId, queryByTestId, emitted } = render({
+			tool: broken,
+			node: null,
+		});
+
+		expect(await findByTestId('mcp-node-tool-broken')).toHaveTextContent(
+			'The node cannot run as a tool.',
+		);
+		expect(getByTestId('title')).toHaveTextContent('post_message');
+		expect(queryByTestId('mcp-node-tool-save')).not.toBeInTheDocument();
+		await fireEvent.click(getByTestId('mcp-node-tool-remove'));
+		expect(emitted().remove).toEqual([[]]);
+		expect(typeDescriptions.toolNodeTypes).not.toHaveBeenCalled();
 	});
 });

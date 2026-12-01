@@ -177,6 +177,17 @@ describe('McpServerToolsService node tool reads and edits', () => {
 		});
 	});
 
+	it('reads a stored node with a field of a later version', async () => {
+		const { service } = setup([
+			toolRow({ toolData: { node: { ...slackNode(), laterField: true } } }),
+		]);
+
+		const detail = await service.getToolDetail(USER, PROJECT_ID, SERVER_ID, TOOL_ID);
+
+		expect(detail.node).toEqual(slackNode());
+		expect(detail.brokenReason).toBeNull();
+	});
+
 	it('marks a node tool with unreadable data as broken', async () => {
 		const { service, nodes } = setup([toolRow({ toolData: { node: { name: '' } } })]);
 

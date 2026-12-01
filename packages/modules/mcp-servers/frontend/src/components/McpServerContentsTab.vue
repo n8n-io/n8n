@@ -154,13 +154,15 @@ const selectedTool = computed(
 const selectedNodeTool = computed(() =>
 	selectedTool.value?.kind === 'node' ? selectedTool.value : null,
 );
-const selectedNode = computed(() =>
-	selectedNodeTool.value && selectedToolDetail.value?.id === selectedNodeTool.value.id
-		? (selectedToolDetail.value.node ?? null)
-		: null,
-);
+const openedNodeDetail = ref<McpServerToolDetailResponse | null>(null);
+watch(selectedToolDetail, (detail) => {
+	if (detail && detail.id === selectedNodeTool.value?.id) openedNodeDetail.value = detail;
+});
+watch(selectedNodeTool, (tool) => {
+	if (tool?.id !== openedNodeDetail.value?.id) openedNodeDetail.value = null;
+});
 const nodeEditOpen = computed({
-	get: () => selectedNode.value !== null,
+	get: () => openedNodeDetail.value !== null,
 	set: (isOpen) => {
 		if (!isOpen) selectedToolId.value = null;
 	},
@@ -451,11 +453,6 @@ function onToolAdded(added: McpServerToolResponse) {
 	if (server.value) server.value.tools = [...server.value.tools, added];
 }
 
-function onNodeToolSaved(saved: McpServerToolResponse) {
-	if (server.value?.tools.some(({ id }) => id === saved.id)) replaceTool(saved);
-	else onToolAdded(saved);
-}
-
 function onWorkflowCreated(candidate: McpServerToolCandidate) {
 	if (candidates.value.some((existing) => existing.workflowId === candidate.workflowId)) return;
 	candidates.value = [candidate, ...candidates.value];
@@ -743,7 +740,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:node="null"
 				:existing-node-names="otherNodeNames()"
 				:can-update="canUpdate"
-				@saved="onNodeToolSaved"
+				@saved="onToolAdded"
 			/>
 
 			<McpNodeToolModal
@@ -751,11 +748,11 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:project-id="projectId"
 				:server-id="serverId"
 				:tool="selectedNodeTool"
-				:node="selectedNode"
+				:node="openedNodeDetail?.node ?? null"
 				:existing-node-names="otherNodeNames(selectedNodeTool?.id)"
 				:can-update="canUpdate"
 				:removing="selectedNodeTool ? removingToolId === selectedNodeTool.id : false"
-				@saved="onNodeToolSaved"
+				@saved="replaceTool"
 				@remove="selectedNodeTool && onRemove(selectedNodeTool)"
 			/>
 

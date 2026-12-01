@@ -203,6 +203,28 @@ describe('Custom MCP server runtime with a node tool', () => {
 		await client.close();
 	});
 
+	it('refuses a call without a declared input, and gives the node only the declared inputs', async () => {
+		await addNodeTool(
+			'echo_input',
+			{ ...GREET, nodeParameters: { name: "={{ $fromAI('name') + ($json.extra ?? '') }}" } },
+			1,
+		);
+		const client = await connect(member);
+
+		await expect(client.callTool({ name: 'greet_a_person', arguments: {} })).rejects.toThrow(
+			/name/,
+		);
+		const result = await client.callTool({
+			name: 'echo_input',
+			arguments: { name: 'Ada', extra: ' and Mallory' },
+		});
+
+		expect(result).toEqual({
+			content: [{ type: 'text', text: JSON.stringify([{ greeting: 'Hello, Ada!' }]) }],
+		});
+		await client.close();
+	});
+
 	it('keeps a broken node tool in the list, and gives the reason on a call', async () => {
 		await addNodeTool('removed_node', { ...GREET, nodeType: 'n8n-nodes-base.removed' }, 1);
 		await addNodeTool(

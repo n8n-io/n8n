@@ -2703,6 +2703,7 @@
 	"mcpServers.tools.section.tools": "Tools",
 	"mcpServers.tools.addTool": "Add tool",
 	"mcpServers.tools.empty.tools": "No tools yet.",
+	"mcpServers.tools.node.urlExpression": "Enter a fixed URL. AI clients could change a URL that uses an expression.",
 	"mcpServers.tools.section.workflows": "Workflows",
 	"mcpServers.tools.addWorkflow": "Add workflow",
 	"mcpServers.tools.empty.workflows": "No workflows yet.",

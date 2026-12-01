@@ -1,4 +1,9 @@
-import type { McpServerNodeTool } from '@n8n/api-types';
+import {
+	formatAgentConfigZodError,
+	isAgentToolNodeType,
+	isMcpServerNodeToolUrlExpression,
+	type McpServerNodeTool,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import {
 	NodeToolPort,
@@ -30,6 +35,7 @@ import { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { AiGatewayService } from '@/services/ai-gateway.service';
+import { stripToolSuffix } from '@/utils';
 
 const NO_INPUT: WorkflowToolInputSchema = {
 	type: 'object',
@@ -39,9 +45,16 @@ const NO_INPUT: WorkflowToolInputSchema = {
 
 const ANY_INPUT: WorkflowToolInputSchema = { type: 'object', additionalProperties: true };
 
-const NODE_FAILURE_MESSAGE = 'The node of this tool failed.';
+const NODE_FAILURE_MESSAGE =
+	'The node of this tool failed. A builder of the server can check its configuration.';
 
 type NodeToolCredential = NonNullable<McpServerNodeTool['credentials']>[string];
+
+type CallInput = { ok: true; input: IDataObject } | { ok: false; message: string };
+
+type PreparedNode =
+	| { ok: true; parameters: INodeParameters; name: string; type: INodeType }
+	| { ok: false; message: string };
 
 export function nodeToolDescription(node: INode, nodeType: INodeType): string {
 	return NodeHelpers.getToolDescriptionForNode(node, nodeType);
@@ -59,10 +72,15 @@ function isGatewayManaged(credential: NodeToolCredential): boolean {
 	return '__aiGatewayManaged' in credential;
 }
 
-function storedCredentialIds(node: McpServerNodeTool): string[] {
-	return Object.values(node.credentials ?? {}).flatMap((credential) =>
-		credential.id && !isGatewayManaged(credential) ? [credential.id] : [],
+function storedCredentials(node: McpServerNodeTool): Array<[slot: string, id: string]> {
+	return Object.entries(node.credentials ?? {}).flatMap(
+		([slot, credential]): Array<[string, string]> =>
+			credential.id && !isGatewayManaged(credential) ? [[slot, credential.id]] : [],
 	);
+}
+
+function errorMessage(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
 }
 
 function toExecutorCredentials(
@@ -102,20 +120,25 @@ function stringInput(description: string): WorkflowToolInputSchema {
 }
 
 async function nodeExecution() {
-	const {
-		EphemeralNodeExecutor,
-		isAgentProviderNode,
-		isUsableAsAgentTool,
-		AGENT_TOOL_NODE_DENYLIST,
-	} = await import('@/node-execution/ephemeral-node-executor.js');
+	const { EphemeralNodeExecutor, isUsableAsAgentTool, AGENT_TOOL_NODE_DENYLIST } = await import(
+		'@/node-execution/ephemeral-node-executor.js'
+	);
 	const { resolveToolNodeType } = await import('@/node-execution/resolve-tool-node-type.js');
 	return {
 		executor: Container.get(EphemeralNodeExecutor),
-		isAgentProviderNode,
 		isUsableAsAgentTool,
 		denylist: AGENT_TOOL_NODE_DENYLIST,
 		resolveToolNodeType,
 	};
+}
+
+async function fromAiHelpers() {
+	const [{ createZodSchemaFromArgs, extractFromAIParameters }, { zodToJsonSchema }] =
+		await Promise.all([
+			import('@n8n/ai-utilities/fromai-helpers'),
+			import('@n8n/ai-utilities/json-schema'),
+		]);
+	return { createZodSchemaFromArgs, extractFromAIParameters, zodToJsonSchema };
 }
 
 @Service()
@@ -132,32 +155,21 @@ export class NodeToolAdapter extends NodeToolPort {
 	}
 
 	async check(user: User, projectId: string, node: McpServerNodeTool): Promise<NodeToolCheck> {
-		const parameters = parametersOf(node);
-		if (!parameters) return { ok: false, message: 'The node has invalid parameters.' };
+		const prepared = await this.prepare(node);
+		if (!prepared.ok) return prepared;
 		const toolRef = { type: 'node' as const, name: node.name, node };
-		const {
-			findHttpRequestToolUrlFromAiViolations,
-			validateNodeToolConfigs,
-			validateNodeToolExpressions,
-		} = await import('@/modules/agents/utils/node-tool-validation.js');
+		const { validateNodeToolConfigs, validateNodeToolExpressions } = await import(
+			'@/modules/agents/utils/node-tool-validation.js'
+		);
 		try {
 			validateNodeToolExpressions([toolRef]);
 		} catch (error) {
-			return { ok: false, message: error instanceof Error ? error.message : String(error) };
-		}
-		if (findHttpRequestToolUrlFromAiViolations([toolRef]).length > 0) {
-			return {
-				ok: false,
-				message: 'The URL of an HTTP Request tool cannot be defined by the model.',
-			};
+			return { ok: false, message: errorMessage(error) };
 		}
 		const configError = await validateNodeToolConfigs([toolRef]);
 		if (configError) return { ok: false, message: configError };
 
-		const resolved = await this.usableNodeType(node);
-		if (!resolved) return { ok: false, message: `The node "${node.nodeType}" cannot be a tool.` };
-
-		for (const id of storedCredentialIds(node)) {
+		for (const [, id] of storedCredentials(node)) {
 			if (!(await findUsableMcpCredential(this.credentialsFinder, id, user))) {
 				return { ok: false, message: `Credential "${id}" is missing or inaccessible.` };
 			}
@@ -166,7 +178,7 @@ export class NodeToolAdapter extends NodeToolPort {
 			return { ok: false, message: 'A credential of the node is not available in the project.' };
 		}
 
-		const inode = this.toNode(node, resolved.name, parameters);
+		const inode = this.toNode(node, prepared.name, prepared.parameters);
 		const decision = await this.policyEnforcement.evaluateWorkflowStart({
 			workflow: { id: null, name: node.name, nodes: [inode], artifactKind: 'agent' },
 			projectId,
@@ -175,50 +187,47 @@ export class NodeToolAdapter extends NodeToolPort {
 			return { ok: false, message: decision.violations[0].message };
 		}
 
-		const gatewayError = await this.gatewayError(inode, node);
+		const gatewayError = await this.gatewayError(inode, node, prepared.type);
 		if (gatewayError) return { ok: false, message: gatewayError };
 
-		return { ok: true, description: nodeToolDescription(inode, resolved.type) };
+		return { ok: true, description: nodeToolDescription(inode, prepared.type) };
 	}
 
 	async unavailableReason(
 		projectId: string,
 		node: McpServerNodeTool,
 	): Promise<NodeToolRefusal | null> {
-		if (!parametersOf(node) || !(await this.usableNodeType(node))) return 'node_unavailable';
+		if (!(await this.prepare(node)).ok) return 'node_unavailable';
 		return (await this.missingProjectCredential(projectId, node)) ? 'credential_unavailable' : null;
 	}
 
 	async inputSchema(projectId: string, node: McpServerNodeTool): Promise<WorkflowToolInputSchema> {
 		try {
-			const { createZodSchemaFromArgs, extractFromAIParameters } = await import(
-				'@n8n/ai-utilities/fromai-helpers'
-			);
-			const { zodToJsonSchema } = await import('@n8n/ai-utilities/json-schema');
-			const parameters = parametersOf(node);
-			if (!parameters) return ANY_INPUT;
-			const args = extractFromAIParameters(parameters);
+			const prepared = await this.prepare(node);
+			if (!prepared.ok) return ANY_INPUT;
+			const { createZodSchemaFromArgs, extractFromAIParameters, zodToJsonSchema } =
+				await fromAiHelpers();
+			const args = extractFromAIParameters(prepared.parameters);
 			if (args.length > 0) {
 				return toInputSchema(zodToJsonSchema(createZodSchemaFromArgs(args))) ?? ANY_INPUT;
 			}
-			const resolved = await this.usableNodeType(node);
-			if (!resolved || typeof resolved.type.supplyData !== 'function') return NO_INPUT;
+			if (typeof prepared.type.supplyData !== 'function') return NO_INPUT;
 			const { executor } = await nodeExecution();
 			const introspected = await executor.introspectSupplyDataToolSchema({
 				projectId,
-				nodeType: resolved.name,
+				nodeType: prepared.name,
 				nodeTypeVersion: node.nodeTypeVersion,
-				nodeParameters: parameters,
+				nodeParameters: prepared.parameters,
 				credentials: toExecutorCredentials(node) ?? null,
 			});
 			return (
 				toInputSchema(zodToJsonSchema(introspected)) ??
-				stringInput(resolved.type.description.description)
+				stringInput(prepared.type.description.description)
 			);
 		} catch (error) {
 			this.logger.warn('The input schema of a node tool failed', {
 				nodeType: node.nodeType,
-				error: error instanceof Error ? error.message : String(error),
+				error: errorMessage(error),
 			});
 			return ANY_INPUT;
 		}
@@ -230,46 +239,69 @@ export class NodeToolAdapter extends NodeToolPort {
 		input: Record<string, unknown>,
 		{ waitMs }: NodeToolRunOptions,
 	): Promise<NodeToolRunResult> {
-		const parameters = parametersOf(node);
-		const resolved = parameters && (await this.usableNodeType(node));
-		if (!parameters || !resolved) return { status: 'refused', reason: 'node_unavailable' };
+		const prepared = await this.prepare(node);
+		if (!prepared.ok) return { status: 'refused', reason: 'node_unavailable' };
+		const callInput = await this.callInput(prepared.parameters, prepared.type, input);
+		if (!callInput.ok) return { status: 'invalid_input', message: callInput.message };
+
 		const { executor } = await nodeExecution();
 		const execution = executor.executeInline({
-			nodeType: resolved.name,
+			nodeType: prepared.name,
 			nodeTypeVersion: node.nodeTypeVersion,
-			nodeParameters: parameters,
+			nodeParameters: prepared.parameters,
 			credentialDetails: toExecutorCredentials(node),
-			inputData: [{ json: isDataObject(input) ? input : {} }],
+			inputData: [{ json: callInput.input }],
 			projectId,
 		});
-		const finished = execution.then(
-			() => undefined,
-			() => undefined,
-		);
+		const finished = execution.then(() => undefined).catch(() => undefined);
 		const outcome = execution.then(
-			(result): NodeToolRunResult =>
-				result.status === 'success'
-					? { status: 'success', output: result.data.map((item) => item.json), finished }
-					: { status: 'error', message: result.error ?? NODE_FAILURE_MESSAGE, finished },
+			(result): NodeToolRunResult => {
+				if (result.status === 'success') {
+					return { status: 'success', output: result.data.map((item) => item.json), finished };
+				}
+				if (result.violations) return { status: 'refused', reason: 'node_unavailable' };
+				this.logger.warn('A node tool of a custom MCP server failed', {
+					nodeType: node.nodeType,
+					error: result.error,
+				});
+				return { status: 'error', message: NODE_FAILURE_MESSAGE, finished };
+			},
 			(error: unknown): NodeToolRunResult => {
 				if (error instanceof UserError) {
 					return { status: 'refused', reason: 'credential_unavailable' };
 				}
 				this.logger.error('A node tool of a custom MCP server failed', {
 					nodeType: node.nodeType,
-					error: error instanceof Error ? error.message : String(error),
+					error: errorMessage(error),
 				});
 				return { status: 'error', message: NODE_FAILURE_MESSAGE, finished };
 			},
 		);
 		const timer = new AbortController();
-		const waited = sleep(waitMs, undefined, { signal: timer.signal }).then(
-			(): NodeToolRunResult => ({ status: 'running', finished }),
-			(): NodeToolRunResult => ({ status: 'running', finished }),
-		);
+		const waited = sleep(waitMs, undefined, { signal: timer.signal })
+			.catch(() => undefined)
+			.then((): NodeToolRunResult => ({ status: 'running', finished }));
 		const result = await Promise.race([outcome, waited]);
 		timer.abort();
 		return result;
+	}
+
+	private async callInput(
+		parameters: INodeParameters,
+		nodeType: INodeType,
+		input: Record<string, unknown>,
+	): Promise<CallInput> {
+		const { createZodSchemaFromArgs, extractFromAIParameters } = await fromAiHelpers();
+		const args = extractFromAIParameters(parameters);
+		if (args.length > 0) {
+			const parsed = createZodSchemaFromArgs(args).safeParse(input);
+			if (!parsed.success) return { ok: false, message: formatAgentConfigZodError(parsed.error) };
+			return { ok: true, input: isDataObject(parsed.data) ? parsed.data : {} };
+		}
+		if (typeof nodeType.supplyData === 'function') {
+			return { ok: true, input: isDataObject(input) ? input : {} };
+		}
+		return { ok: true, input: {} };
 	}
 
 	private toNode(
@@ -288,44 +320,72 @@ export class NodeToolAdapter extends NodeToolPort {
 		};
 	}
 
-	private async usableNodeType(
-		node: McpServerNodeTool,
-	): Promise<{ name: string; type: INodeType } | null> {
-		const { isAgentProviderNode, isUsableAsAgentTool, denylist, resolveToolNodeType } =
-			await nodeExecution();
-		const name = resolveToolNodeType(node.nodeType, node.nodeTypeVersion);
-		let nodeType: INodeType;
-		try {
-			nodeType = this.nodeTypes.getByNameAndVersion(name, node.nodeTypeVersion);
-		} catch {
-			return null;
+	private async prepare(node: McpServerNodeTool): Promise<PreparedNode> {
+		const parameters = parametersOf(node);
+		if (!parameters) return { ok: false, message: 'The node has invalid parameters.' };
+		if (isMcpServerNodeToolUrlExpression(node.nodeType, parameters.url)) {
+			return { ok: false, message: 'The URL of an HTTP Request tool must be a fixed value.' };
 		}
-		const baseName = name.replace(/(Hitl)?Tool$/, '');
-		if (denylist.has(baseName)) return null;
-		if (!isUsableAsAgentTool(nodeType.description) && !isAgentProviderNode(name)) return null;
-		if (nodeType.description.group.includes('trigger')) return null;
-		return { name, type: nodeType };
+		const refused = {
+			ok: false,
+			message: `The node "${node.nodeType}" cannot be a tool.`,
+		} as const;
+		const { isUsableAsAgentTool, denylist, resolveToolNodeType } = await nodeExecution();
+		const name = resolveToolNodeType(node.nodeType, node.nodeTypeVersion);
+		if (!isAgentToolNodeType(name) || denylist.has(stripToolSuffix(name))) return refused;
+		let type: INodeType;
+		try {
+			type = this.nodeTypes.getByNameAndVersion(name, node.nodeTypeVersion);
+		} catch {
+			return refused;
+		}
+		if (!isUsableAsAgentTool(type.description) || type.description.group.includes('trigger')) {
+			return refused;
+		}
+		return { ok: true, parameters, name, type };
 	}
 
 	private async missingProjectCredential(
 		projectId: string,
 		node: McpServerNodeTool,
 	): Promise<boolean> {
-		const ids = storedCredentialIds(node);
-		if (ids.length === 0) return false;
-		const usable = await this.credentialsRepository.findCredentialsUsableInProject(projectId, ids);
-		return new Set(usable.map(({ id }) => id)).size < new Set(ids).size;
+		const credentials = storedCredentials(node);
+		if (credentials.length === 0) return false;
+		const usable = await this.credentialsRepository.findCredentialsUsableInProject(
+			projectId,
+			credentials.map(([, id]) => id),
+		);
+		const typeById = new Map(usable.map(({ id, type }) => [id, type]));
+		return credentials.some(([slot, id]) => typeById.get(id) !== slot);
 	}
 
-	private async gatewayError(inode: INode, node: McpServerNodeTool): Promise<string | null> {
+	private async gatewayError(
+		inode: INode,
+		node: McpServerNodeTool,
+		nodeType: INodeType,
+	): Promise<string | null> {
 		const managed = Object.entries(node.credentials ?? {}).filter(([, credential]) =>
 			isGatewayManaged(credential),
 		);
 		if (managed.length === 0) return null;
 		const availability = await this.aiGateway.isAvailable();
 		if (!availability.available) return 'Gateway credits are not available on this instance.';
+		const resolvedParameters =
+			NodeHelpers.getNodeParameters(
+				nodeType.description.properties,
+				inode.parameters,
+				true,
+				false,
+				inode,
+				nodeType.description,
+			) ?? inode.parameters;
 		for (const [credentialType] of managed) {
-			const eligibility = checkAiGatewayEligibility(inode, credentialType, availability.config);
+			const eligibility = checkAiGatewayEligibility(
+				inode,
+				credentialType,
+				availability.config,
+				resolvedParameters,
+			);
 			if (!eligibility.eligible) {
 				return `This node cannot use Gateway credits: ${eligibility.reason}.`;
 			}

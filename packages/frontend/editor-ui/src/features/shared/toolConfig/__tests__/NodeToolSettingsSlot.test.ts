@@ -1,7 +1,7 @@
 import type { SlotNodeToolSettingsInstance } from '@n8n/frontend-module-sdk';
 import { createTestingPinia } from '@pinia/testing';
 import { fireEvent } from '@testing-library/vue';
-import type { INode, INodeTypeDescription } from 'n8n-workflow';
+import type { INode } from 'n8n-workflow';
 import { defineComponent, h, inject, nextTick, onBeforeUnmount, ref, type Ref } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
@@ -45,8 +45,6 @@ const node: INode = {
 	parameters: {},
 };
 
-const nodeTypeDescription = { name: 'n8n-nodes-base.slackTool' } as INodeTypeDescription;
-
 let receivedProps: Record<string, unknown> = {};
 let receivedModalContext: { openDialogs: Ref<Set<string>>; appendTo: string } | undefined;
 const handleChangeName = vi.fn();
@@ -57,7 +55,6 @@ const AgentToolConfigNodeContentStub = defineComponent({
 		'initialNode',
 		'existingToolNames',
 		'projectId',
-		'hiddenParameters',
 		'parameterIssues',
 		'fromAiDisabledParameters',
 		'readOnly',
@@ -70,7 +67,6 @@ const AgentToolConfigNodeContentStub = defineComponent({
 		onBeforeUnmount(() => projectsStore.setCurrentProject(null));
 		expose({
 			getNode: () => node,
-			getNodeTypeDescription: () => nodeTypeDescription,
 			handleChangeName,
 		});
 		return { node };
@@ -101,7 +97,6 @@ describe('NodeToolSettingsSlot', () => {
 				initialNode: node,
 				existingToolNames: ['other_tool'],
 				projectId: 'project-1',
-				hiddenParameters: ['toolDescription'],
 				fromAiDisabledParameters: ['channel'],
 				readOnly: true,
 			},
@@ -111,7 +106,6 @@ describe('NodeToolSettingsSlot', () => {
 			initialNode: node,
 			existingToolNames: ['other_tool'],
 			projectId: 'project-1',
-			hiddenParameters: ['toolDescription'],
 			fromAiDisabledParameters: ['channel'],
 			readOnly: true,
 		});
@@ -138,7 +132,7 @@ describe('NodeToolSettingsSlot', () => {
 		expect(emitted()['update:node']).toEqual([[node]]);
 	});
 
-	it('exposes the node, its type and the rename on a template ref', () => {
+	it('exposes the node and the rename on a template ref', () => {
 		const slotRef = ref<SlotNodeToolSettingsInstance | null>(null);
 		const Host = defineComponent({
 			setup: () => () => h(NodeToolSettingsSlot, { ref: slotRef, initialNode: node }),
@@ -146,7 +140,6 @@ describe('NodeToolSettingsSlot', () => {
 		createComponentRenderer(Host, { global: { stubs } })();
 
 		expect(slotRef.value?.getNode()).toBe(node);
-		expect(slotRef.value?.getNodeTypeDescription()).toBe(nodeTypeDescription);
 		slotRef.value?.handleChangeName('post_to_slack');
 		expect(handleChangeName).toHaveBeenCalledWith('post_to_slack');
 	});

@@ -70,7 +70,6 @@ onUnmounted(() => {
 
 defineExpose<SlotNodeToolSettingsInstance>({
 	getNode: () => contentRef.value?.getNode() ?? null,
-	getNodeTypeDescription: () => contentRef.value?.getNodeTypeDescription() ?? null,
 	handleChangeName: (name) => contentRef.value?.handleChangeName(name),
 });
 </script>
@@ -88,7 +87,6 @@ defineExpose<SlotNodeToolSettingsInstance>({
 			:initial-node="props.initialNode"
 			:existing-tool-names="props.existingToolNames"
 			:project-id="props.projectId"
-			:hidden-parameters="props.hiddenParameters"
 			:parameter-issues="props.parameterIssues"
 			:from-ai-disabled-parameters="props.fromAiDisabledParameters"
 			:read-only="props.readOnly || isRestricted"
