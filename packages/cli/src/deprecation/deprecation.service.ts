@@ -256,7 +256,7 @@ export class DeprecationService {
 
 		if (!this.instanceSettings.isDocker) {
 			mustWarn.push(
-				' - Running n8n outside a container is deprecated. Future versions will require running n8n via the official Docker image. See https://docs.n8n.io/deploy/host-n8n\n',
+				' - The n8n npm package is deprecated since v3. This 2.x line only receives security fixes. Run n8n with the official Docker image instead. See https://docs.n8n.io/deploy/host-n8n\n',
 			);
 		}
 
