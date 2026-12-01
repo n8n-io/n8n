@@ -45,6 +45,21 @@ export interface CredentialEntry {
 export type CredentialMap = Map<string, CredentialEntry[]>;
 
 /**
+ * Names that the builder wrote in `newCredential('name')` calls without an id,
+ * keyed by node name and then credential type. The SDK serializes these calls
+ * to `undefined`, so the build step collects the names on a separate channel.
+ */
+export type RequestedCredentialNames = Record<string, Record<string, string>>;
+
+/** A stored credential that a node of the workflow already uses. */
+interface SiblingBinding {
+	id: string;
+	name: string;
+	/** The name that the builder wrote for the slot that this binding filled. */
+	requestedName?: string;
+}
+
+/**
  * Build a credential map from all available credentials.
  * Non-fatal — returns an empty map if listing fails.
  */
@@ -193,6 +208,10 @@ export async function isN8nCreditsWalletDepleted(
  * mocked and left for credential setup instead of being silently filled from a
  * sibling node, the saved workflow, the sole stored candidate, or n8n credits.
  *
+ * `requestedCredentialNames` holds the names of unresolved `newCredential()`
+ * slots. A slot that names a different account than the sibling credential of
+ * its type does not reuse that credential, so setup asks for it.
+ *
  * Nothing is ever written into json.pinData — the saved workflow stays clean.
  */
 export async function resolveCredentials(
@@ -202,6 +221,7 @@ export async function resolveCredentials(
 	availableCredentials?: CredentialMap,
 	preferNewCredentialTypes?: readonly string[],
 	setupSelections?: Record<string, ResolvedCredential[]>,
+	requestedCredentialNames?: RequestedCredentialNames,
 ): Promise<CredentialResolutionResult> {
 	const preferNewTypes = new Set(preferNewCredentialTypes ?? []);
 	const heldForNewCredentialTypes = new Set<string>();
@@ -310,22 +330,32 @@ export async function resolveCredentials(
 		}
 	}
 
-	// First stored-credential binding per type, across the in-flight JSON and the
-	// saved workflow, so per-slot sibling reuse below is a map lookup instead of a
-	// rescan of every node. Bindings created during resolution register themselves
-	// so they stay visible to later slots of the same type.
-	const siblingBindingsByType = new Map<string, { id: string; name: string }>();
-	const registerSiblingBinding = (credentialType: string, value: unknown) => {
+	// Stored-credential bindings per type, in node order, across the in-flight JSON
+	// and the saved workflow, so per-slot sibling reuse below is a map lookup
+	// instead of a rescan of every node. Bindings created during resolution
+	// register themselves so they stay visible to later slots of the same type.
+	const siblingBindingsByType = new Map<string, SiblingBinding[]>();
+	const registerSiblingBinding = (
+		credentialType: string,
+		value: unknown,
+		requestedName?: string,
+	) => {
 		// A generic-auth binding on a sibling node may belong to a different
 		// service than this node calls, so it never qualifies for reuse.
 		// (Templated Custom Auth instances do record their serviceHost, but
 		// matching it against the node's target URL is the setup card's job.)
 		if (GENERIC_AUTH_CREDENTIAL_TYPES.has(credentialType)) return;
-		if (siblingBindingsByType.has(credentialType)) return;
 		const id = getCredentialId(value);
 		if (!id) return;
 		if (!isKnownCredentialForType(value, credentialType, availableCredentials)) return;
-		siblingBindingsByType.set(credentialType, { id, name: getCredentialName(value) ?? id });
+		const bindings = siblingBindingsByType.get(credentialType) ?? [];
+		if (bindings.some((binding) => binding.id === id)) return;
+		bindings.push({
+			id,
+			name: getCredentialName(value) ?? id,
+			...(requestedName ? { requestedName } : {}),
+		});
+		siblingBindingsByType.set(credentialType, bindings);
 	};
 	for (const node of json.nodes ?? []) {
 		for (const [credentialType, value] of Object.entries(node.credentials ?? {})) {
@@ -352,6 +382,15 @@ export async function resolveCredentials(
 			// The user asked to create this credential, so no automatic attachment may
 			// answer the slot on their behalf — it goes to setup unresolved.
 			const wantsNewCredential = preferNewTypes.has(key);
+			const requestedName = getRequestedName(requestedCredentialNames, node.name, key);
+			const siblings = siblingBindingsByType.get(key) ?? [];
+			// A named slot reuses only a sibling of that name. When the builder named an
+			// account that no sibling uses, neither a sibling nor the sole stored
+			// credential may answer it.
+			const sibling = requestedName
+				? siblings.find((binding) => namesSameAccount(requestedName, binding))
+				: siblings[0];
+			const namesAnotherAccount = requestedName !== undefined && siblings.length > 0 && !sibling;
 
 			const recordResolvedCredential = (id: string, name: string) => {
 				if (!node.name) return;
@@ -363,13 +402,24 @@ export async function resolveCredentials(
 				if (wantsNewCredential) return false;
 				const restored = existingCreds?.[key];
 				if (!restored) return false;
+				// The builder renamed the slot to another account, so the saved one does not apply.
+				const restoredId = getCredentialId(restored);
+				if (
+					requestedName &&
+					restoredId &&
+					!namesSameAccount(requestedName, {
+						id: restoredId,
+						name: getCredentialName(restored) ?? '',
+					})
+				) {
+					return false;
+				}
 				// Saved Gateway credits stay unless the gateway now rejects the node,
 				// for example after the edit moved it to another action.
 				if (isAiGatewayManagedCredential(restored) && (await getGatewayRejection(node, key))) {
 					return false;
 				}
 				creds[key] = restored;
-				const restoredId = getCredentialId(restored);
 				if (restoredId) {
 					recordResolvedCredential(restoredId, getCredentialName(restored) ?? restoredId);
 				}
@@ -382,9 +432,7 @@ export async function resolveCredentials(
 			// already settled on that credential for the service, so a new node of
 			// the same service must not re-prompt setup for it.
 			const reuseSiblingNodeCredential = () => {
-				if (wantsNewCredential) return false;
-				const sibling = siblingBindingsByType.get(key);
-				if (!sibling) return false;
+				if (wantsNewCredential || !sibling) return false;
 				creds[key] = { id: sibling.id, name: sibling.name };
 				recordResolvedCredential(sibling.id, sibling.name);
 				cleanupMockPinData(json, node.name);
@@ -544,12 +592,13 @@ export async function resolveCredentials(
 			const credentialsForType = availableCredentials?.get(key);
 			if (
 				!wantsNewCredential &&
+				!namesAnotherAccount &&
 				credentialsForType &&
 				shouldAutoResolveCredential(key, credentialsForType.length)
 			) {
 				const [credential] = credentialsForType;
 				creds[key] = { id: credential.id, name: credential.name };
-				registerSiblingBinding(key, creds[key]);
+				registerSiblingBinding(key, creds[key], requestedName);
 				recordResolvedCredential(credential.id, credential.name);
 				cleanupMockPinData(json, node.name);
 				continue;
@@ -631,6 +680,25 @@ export async function resolveCredentials(
 		resolvedCredentialsByNode,
 		gatewayRejectionsByNode,
 	};
+}
+
+function getRequestedName(
+	names: RequestedCredentialNames | undefined,
+	nodeName: string | undefined,
+	credentialType: string,
+): string | undefined {
+	if (!names || !nodeName || !Object.hasOwn(names, nodeName)) return undefined;
+	const byType = names[nodeName];
+	const name = Object.hasOwn(byType, credentialType) ? byType[credentialType] : undefined;
+	return name?.trim() ? name : undefined;
+}
+
+function namesSameAccount(requestedName: string, binding: SiblingBinding): boolean {
+	const normalize = (name: string) => name.trim().toLowerCase();
+	const requested = normalize(requestedName);
+	return [binding.name, binding.requestedName].some(
+		(name) => name !== undefined && normalize(name) === requested,
+	);
 }
 
 function getCredentialId(value: unknown): string | undefined {
