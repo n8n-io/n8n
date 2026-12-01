@@ -2346,7 +2346,7 @@ onBeforeUnmount(() => {
 					!$slots['inline-offers']
 				"
 			>
-				<div :class="{ [$style.testRunEmpty]: isSafeTestingEnabled }">
+				<div :class="isSafeTestingEnabled ? $style.testRunEmpty : $style.emptyPassthrough">
 					<slot name="empty-state">
 						<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 					</slot>
@@ -2445,6 +2445,11 @@ onBeforeUnmount(() => {
 	min-height: 0;
 	// Centers the scroll button over the input, which a host panel can move.
 	--n8n-chat-scroll-area--x-offset--end: var(--agent-chat-reserved-end, 0);
+}
+
+/* Without safe testing the wrapper adds no box, so the default empty state keeps its full height. */
+.emptyPassthrough {
+	display: contents;
 }
 
 /* Sizes the empty test run from the scroll area, so its starters sit by the composer. */
