@@ -43,6 +43,7 @@ import { UserService } from '@/services/user.service';
 import { EnterpriseWorkflowService } from '@/workflows/workflow.service.ee';
 import { createFolder } from '@test-integration/db/folders';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
+import { hasColumn, hasTable } from '@test-integration/db/schema';
 import {
 	createAdmin,
 	createChatUser,
@@ -1189,7 +1190,7 @@ async function runMigration(migration: MigrationInterface, direction: 'up' | 'do
 }
 
 it('reverts and reapplies the configuration schema', async () => {
-	const db = Container.get(DataSource);
+	const table = repository.metadata.tablePath;
 	const migration = findMigration('CreateSelfHealingConfigurations1792742505678');
 	const projectMembers = findMigration(
 		'AddIncludeAllProjectMembersToSelfHealingConfiguration1793106080688',
@@ -1203,33 +1204,22 @@ it('reverts and reapplies the configuration schema', async () => {
 		await runMigration(target, 'down');
 		reverted.unshift(target);
 	};
-	const runner = db.createQueryRunner();
 	try {
-		try {
-			await revert(activityIndex);
-			await revert(subWorkflows);
-			expect(await runner.hasColumn(repository.metadata.tablePath, 'includeSubWorkflows')).toBe(
-				false,
-			);
-			await revert(projectMembers);
-			expect(
-				await runner.hasColumn(repository.metadata.tablePath, 'includeAllProjectMembers'),
-			).toBe(false);
-			await revert(migration);
-			expect(await runner.hasTable(repository.metadata.tablePath)).toBe(false);
-		} finally {
-			for (const target of reverted) {
-				await runMigration(target, 'up');
-			}
-		}
-		expect(await runner.hasTable(repository.metadata.tablePath)).toBe(true);
-		expect(await runner.hasColumn(repository.metadata.tablePath, 'includeAllProjectMembers')).toBe(
-			true,
-		);
-		expect(await runner.hasColumn(repository.metadata.tablePath, 'includeSubWorkflows')).toBe(true);
+		await revert(activityIndex);
+		await revert(subWorkflows);
+		expect(await hasColumn(table, 'includeSubWorkflows')).toBe(false);
+		await revert(projectMembers);
+		expect(await hasColumn(table, 'includeAllProjectMembers')).toBe(false);
+		await revert(migration);
+		expect(await hasTable(table)).toBe(false);
 	} finally {
-		await runner.release();
+		for (const target of reverted) {
+			await runMigration(target, 'up');
+		}
 	}
+	expect(await hasTable(table)).toBe(true);
+	expect(await hasColumn(table, 'includeAllProjectMembers')).toBe(true);
+	expect(await hasColumn(table, 'includeSubWorkflows')).toBe(true);
 	const { user, project, input } = await fixture();
 	expect(await configurations.save(user, project.id, input)).toMatchObject(input);
 });

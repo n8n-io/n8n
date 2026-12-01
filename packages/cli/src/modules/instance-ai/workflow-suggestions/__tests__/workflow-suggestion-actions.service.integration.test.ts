@@ -42,6 +42,7 @@ import {
 	WorkflowMutationHooksProxy,
 	WorkflowPublishGuardProxy,
 } from '@n8n/backend-services';
+import { hasColumn } from '@test-integration/db/schema';
 import { createAdmin, createUser } from '@test-integration/db/users';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
@@ -868,7 +869,7 @@ it('reverts and reapplies the review schema before suggestions are created', asy
 			await migrationRunner.release();
 		}
 	};
-	const runner = db.createQueryRunner();
+	const table = suggestions.metadata.tablePath;
 	const columns = [
 		'resultKind',
 		'appliedVersionId',
@@ -876,22 +877,18 @@ it('reverts and reapplies the review schema before suggestions are created', asy
 		'appliedAction',
 		'appliedActorId',
 	];
+	await runMigration(migration, 'down');
 	try {
-		await runMigration(migration, 'down');
-		try {
-			for (const column of columns) {
-				expect(await runner.hasColumn(suggestions.metadata.tablePath, column)).toBe(false);
-			}
-		} finally {
-			await runMigration(migration, 'up');
-		}
 		for (const column of columns) {
-			expect(await runner.hasColumn(suggestions.metadata.tablePath, column)).toBe(true);
+			expect(await hasColumn(table, column)).toBe(false);
 		}
-		expect(await runner.hasColumn(suggestions.metadata.tablePath, 'appliedVersion')).toBe(false);
 	} finally {
-		await runner.release();
+		await runMigration(migration, 'up');
 	}
+	for (const column of columns) {
+		expect(await hasColumn(table, column)).toBe(true);
+	}
+	expect(await hasColumn(table, 'appliedVersion')).toBe(false);
 
 	const { suggestion } = await fixture();
 	expect(await suggestions.findOneByOrFail({ id: suggestion.id })).toMatchObject({
