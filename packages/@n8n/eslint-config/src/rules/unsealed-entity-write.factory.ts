@@ -20,6 +20,11 @@ export type SealedEntityWriteConfig = {
 	repositoryReceiver: RegExp;
 	/** The files allowed to write the table directly. */
 	repositoryFile: RegExp;
+	/**
+	 * The file of the entity's own repository class, when it is not exempt. In that file,
+	 * `this` is the repository, so `this.save()` is a direct write.
+	 */
+	ownRepositoryFile?: RegExp;
 	/** The one payload key the policy check reads, e.g. `nodes`. Absent: only inserts are sealed. */
 	policedKey?: string;
 	/** `meta.docs.description`. */
@@ -74,6 +79,7 @@ export const createUnsealedEntityWriteRule = (config: SealedEntityWriteConfig) =
 		repositoryName,
 		repositoryReceiver,
 		repositoryFile,
+		ownRepositoryFile,
 		policedKey,
 		description,
 		message,
@@ -153,12 +159,23 @@ export const createUnsealedEntityWriteRule = (config: SealedEntityWriteConfig) =
 				return {};
 			}
 
+			const inOwnRepositoryFile = ownRepositoryFile?.test(context.filename) ?? false;
+
 			return {
 				CallExpression(node) {
 					const callee = unwrapChain(node.callee as never);
 					if (callee.type !== 'MemberExpression' || !callee.object) return;
 					const method = memberName(callee);
 					if (!method) return;
+
+					if (
+						inOwnRepositoryFile &&
+						WRITE_METHODS.has(method) &&
+						unwrapChain(callee.object).type === 'ThisExpression'
+					) {
+						context.report({ node, messageId: 'unsealedWrite' });
+						return;
+					}
 
 					if (WRITE_METHODS.has(method) && isRepository(callee.object)) {
 						context.report({ node, messageId: 'unsealedWrite' });

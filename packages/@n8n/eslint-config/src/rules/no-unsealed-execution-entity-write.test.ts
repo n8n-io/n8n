@@ -20,6 +20,12 @@ ruleTester.run('no-unsealed-execution-entity-write', NoUnsealedExecutionEntityWr
 		'executionDataRepository.save(executionData);',
 		'executionMetadataRepository.upsert(metadata, ["id"]);',
 		{ code: 'executionRepository.save(execution);', filename: '/src/example.test.ts' },
+		// `this` is the repository only in the repository file.
+		{ code: 'this.save(execution);', filename: '/packages/cli/src/some.service.ts' },
+		{
+			code: "this.update(id, { status: 'success' });",
+			filename: '/packages/@n8n/db/src/repositories/execution.repository.ts',
+		},
 		{
 			code: 'tx.insert(ExecutionEntity, execution);',
 			filename: '/packages/cli/src/executions/execution-persistence.ts',
@@ -36,6 +42,13 @@ ruleTester.run('no-unsealed-execution-entity-write', NoUnsealedExecutionEntityWr
 			filename: '/packages/@n8n/db/src/repositories/execution.repository.ts',
 			errors,
 		},
+		...['this.insert(execution);', 'this.save(execution);', "this.upsert(execution, ['id']);"].map(
+			(code) => ({
+				code,
+				filename: '/packages/@n8n/db/src/repositories/execution.repository.ts',
+				errors,
+			}),
+		),
 		{ code: 'this.executionRepository.insert(execution);', errors },
 		{ code: 'Container.get(ExecutionRepository).save(execution);', errors },
 		{ code: 'manager.getRepository(ExecutionEntity).insert(execution);', errors },
