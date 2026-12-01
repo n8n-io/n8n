@@ -17,7 +17,16 @@ jobs:
         uses: ./.github/actions/setup-nodejs
       - name: Memory diagnostics
         run: free -h
+      - name: Native editor regression
+        run: pnpm --filter n8n-editor-ui test src/app/utils/pairedItemUtils.test.ts src/features/ndv/parameters/utils/assignmentCollection.utils.test.ts --maxWorkers=1
+      - name: Native nodes regression
+        if: ${{ !cancelled() }}
+        run: pnpm --filter n8n-nodes-base test nodes/CompareDatasets/test nodes/Freshdesk/test nodes/DataTable/test --maxWorkers=1
+      - name: Native CLI regression
+        if: ${{ !cancelled() }}
+        run: pnpm --filter n8n test src/modules/source-control.ee/__tests__/source-control-get-status.test.ts src/modules/source-control.ee/__tests__/source-control-status.service.test.ts src/modules/source-control.ee/__tests__/source-control.controller.ee.test.ts --maxWorkers=1
       - name: Editor typecheck
+        if: ${{ !cancelled() }}
         run: pnpm --filter n8n-editor-ui typecheck
       - name: Nodes typecheck
         if: ${{ !cancelled() }}
@@ -25,6 +34,15 @@ jobs:
       - name: CLI typecheck
         if: ${{ !cancelled() }}
         run: pnpm --filter n8n typecheck
+      - name: Editor lint
+        if: ${{ !cancelled() }}
+        run: pnpm --filter n8n-editor-ui lint
+      - name: Nodes lint
+        if: ${{ !cancelled() }}
+        run: pnpm --filter n8n-nodes-base lint
+      - name: CLI lint
+        if: ${{ !cancelled() }}
+        run: pnpm --filter n8n lint
       - name: Critical and high dependency audit
         if: ${{ !cancelled() }}
         run: pnpm audit --audit-level high
