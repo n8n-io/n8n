@@ -6,6 +6,8 @@ import {
 	deleteApp,
 	getApp,
 	getAppBuild,
+	installAppTemplate,
+	listAppTemplates,
 	listApps,
 	listAppVersions,
 	listBindableResources,
@@ -212,6 +214,38 @@ describe('apps.api', () => {
 			'POST',
 			'/projects/project-1/apps/app-1/publish',
 			publication,
+		);
+	});
+
+	it('lists the templates of one project', async () => {
+		await listAppTemplates(context, 'project-1');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/projects/project-1/app-templates',
+		);
+	});
+
+	it('installs a template into one project', async () => {
+		await installAppTemplate(context, 'project-1', 'approval-portal', { name: 'Expenses' });
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/projects/project-1/app-templates/approval-portal/install',
+			{ name: 'Expenses' },
+		);
+	});
+
+	it('installs a template with no options', async () => {
+		await installAppTemplate(context, 'project-1', 'approval-portal');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/projects/project-1/app-templates/approval-portal/install',
+			{},
 		);
 	});
 });

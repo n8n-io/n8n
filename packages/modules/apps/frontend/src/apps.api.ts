@@ -8,7 +8,9 @@ import {
 	type AppListResponse,
 	type AppPreviewResponse,
 	type AppResponse,
+	type AppTemplateSummary,
 	type AppVersionResponse,
+	type InstallAppTemplateDto,
 	type PublishAppDto,
 	type RestoreAppVersionDto,
 	type UpdateAppDto,
@@ -241,5 +243,28 @@ export async function unpublishApp(
 		context,
 		'POST',
 		`/projects/${projectId}/apps/${appId}/unpublish`,
+	);
+}
+
+export type AppTemplateList = { data: AppTemplateSummary[]; count: number };
+
+export async function listAppTemplates(
+	context: IRestApiContext,
+	projectId: string,
+): Promise<AppTemplateList> {
+	return await makeRestApiRequest(context, 'GET', `/projects/${projectId}/app-templates`);
+}
+
+export async function installAppTemplate(
+	context: IRestApiContext,
+	projectId: string,
+	templateId: string,
+	options: InstallAppTemplateDto = {},
+): Promise<AppResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`/projects/${projectId}/app-templates/${templateId}/install`,
+		options,
 	);
 }

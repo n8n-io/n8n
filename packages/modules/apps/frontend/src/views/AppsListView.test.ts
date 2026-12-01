@@ -1,6 +1,7 @@
 import type { AppResponse } from '@n8n/api-types';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { capabilities, capabilityRegistry, componentRegistry } from '@n8n/frontend-module-sdk';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { computed, defineComponent } from 'vue';
@@ -64,6 +65,10 @@ const app = (id: string): AppResponse => ({
 const renderComponent = createComponentRenderer(AppsListView, {
 	global: {
 		stubs: {
+			AppTemplatesDialog: {
+				props: ['open', 'projectId'],
+				template: '<div v-if="open" data-test-id="templates-dialog">{{ projectId }}</div>',
+			},
 			AppCard: {
 				props: ['app'],
 				emits: ['deleted'],
@@ -359,5 +364,66 @@ describe('AppsListView', () => {
 
 		await waitFor(async () => expect(await findAllByTestId('app-card')).toHaveLength(1));
 		expect(listApps).toHaveBeenCalledTimes(2);
+	});
+
+	describe('templates', () => {
+		function enableTemplates(enabled: boolean | undefined) {
+			useSettingsStore().moduleSettings = { apps: { enabled: true, templatesEnabled: enabled } };
+		}
+
+		it('hides the template entry while the flag is off', async () => {
+			enableTemplates(false);
+			const { findAllByTestId, queryByTestId } = renderComponent();
+			await findAllByTestId('app-card');
+
+			expect(queryByTestId('apps-start-from-template')).not.toBeInTheDocument();
+		});
+
+		it('hides the template entry before the module settings load', async () => {
+			const { findAllByTestId, queryByTestId } = renderComponent();
+			await findAllByTestId('app-card');
+
+			expect(queryByTestId('apps-start-from-template')).not.toBeInTheDocument();
+		});
+
+		it('hides the template entry from a user who cannot create apps', async () => {
+			enableTemplates(true);
+			// A second `provide` is ignored, so replace both providers of `beforeEach`.
+			capabilityRegistry.clear();
+			capabilityRegistry.provide(capabilities.projectPermissions, {
+				scopesFor: () => ['app:list'],
+				defaultProjectId: () => 'personal-project',
+				isReadOnly: () => false,
+			});
+			capabilityRegistry.provide(capabilities.createAppAssistantHandoff, () => ({
+				available: computed(() => true),
+				openApp: vi.fn(),
+				createApp,
+			}));
+			const { findAllByTestId, queryByTestId } = renderComponent();
+			await findAllByTestId('app-card');
+
+			expect(queryByTestId('apps-start-from-template')).not.toBeInTheDocument();
+		});
+
+		it('opens the templates for the project of the page', async () => {
+			enableTemplates(true);
+			route.params = { projectId: 'project-1' };
+			const { findByTestId, queryByTestId } = renderComponent();
+			expect(queryByTestId('templates-dialog')).not.toBeInTheDocument();
+
+			await userEvent.click(await findByTestId('apps-start-from-template'));
+
+			expect(await findByTestId('templates-dialog')).toHaveTextContent('project-1');
+		});
+
+		it('opens the templates for the default project on the overview page', async () => {
+			enableTemplates(true);
+			const { findByTestId } = renderComponent();
+
+			await userEvent.click(await findByTestId('apps-start-from-template'));
+
+			expect(await findByTestId('templates-dialog')).toHaveTextContent('personal-project');
+		});
 	});
 });

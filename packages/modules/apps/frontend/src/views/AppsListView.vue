@@ -3,11 +3,12 @@ import type { AppResponse } from '@n8n/api-types';
 import { getDebounceTime, useDebounce } from '@n8n/composables/useDebounce';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nEmptyState } from '@n8n/design-system';
+import { N8nButton, N8nEmptyState } from '@n8n/design-system';
 import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { capabilities, capabilityRegistry, componentRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { computed, ref, useTemplateRef } from 'vue';
 import { useRoute } from 'vue-router';
 
@@ -15,11 +16,13 @@ import { listApps } from '../apps.api';
 import { getAppPermissions } from '../apps.permissions';
 import { APPS_PAGE_SIZE, APPS_SORT_MAP, type AppsSortBy } from '../apps.constants';
 import AppCard from '../components/AppCard.vue';
+import AppTemplatesDialog from '../components/templates/AppTemplatesDialog.vue';
 import { useCreateApp } from '../composables/useCreateApp';
 
 const i18n = useI18n();
 const route = useRoute();
 const rootStore = useRootStore();
+const settingsStore = useSettingsStore();
 const toast = useToast();
 const { debounce } = useDebounce();
 const latestFetch = useLatestFetch();
@@ -44,6 +47,13 @@ const canCreateApp = computed(() => {
 function onCreateApp() {
 	if (createProjectId.value) createApp(createProjectId.value);
 }
+
+// The backend flag arrives with the module settings, which are empty until the login.
+const templatesEnabled = computed(
+	() => settingsStore.moduleSettings.apps?.templatesEnabled === true,
+);
+const templatesOpen = ref(false);
+const showTemplates = computed(() => templatesEnabled.value && canCreateApp.value);
 
 const apps = ref<AppResponse[]>([]);
 const totalApps = ref(0);
@@ -176,6 +186,20 @@ async function onAppDeleted(appId: string) {
 	>
 		<template #header>
 			<component :is="ProjectHeader" v-if="ProjectHeader" main-button="app">
+				<div v-if="showTemplates" :class="$style.templates">
+					<N8nButton
+						variant="outline"
+						icon="layout-template"
+						:label="i18n.baseText('apps.templates.start')"
+						data-test-id="apps-start-from-template"
+						@click="templatesOpen = true"
+					/>
+					<AppTemplatesDialog
+						v-if="createProjectId"
+						v-model:open="templatesOpen"
+						:project-id="createProjectId"
+					/>
+				</div>
 				<component :is="InsightsSummary" v-if="InsightsSummary && !projectId" />
 			</component>
 		</template>
@@ -195,3 +219,11 @@ async function onAppDeleted(appId: string) {
 		</template>
 	</component>
 </template>
+
+<style lang="scss" module>
+.templates {
+	display: flex;
+	justify-content: flex-end;
+	margin-bottom: var(--spacing--xs);
+}
+</style>
