@@ -137,6 +137,8 @@ describe('createOneCredential — static template path (regression)', () => {
 		['anthropicApi', '[eval] Anthropic', ['apiKey', 'url']],
 		['groqApi', '[eval] Groq', ['apiKey']],
 		['wordpressApi', '[eval] WordPress', ['username', 'password', 'url']],
+		['googleBigQueryOAuth2Api', '[eval] Google BigQuery', ['oauthTokenData']],
+		['postgres', '[eval] Postgres', ['host', 'database', 'user', 'password', 'port', 'ssl']],
 	])('creates a %s credential with its required fields', async (type, defaultName, fields) => {
 		const createCredential = vi.fn(
 			async (_name: string, _type: string, _data: Record<string, unknown>) =>
