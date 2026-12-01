@@ -43,7 +43,11 @@ const nodeTypeDescription = computed(() => {
 });
 
 onMounted(() => {
-	if (props.tool.nodeType) void capabilityRegistry.tryUse(capabilities.typeDescriptions)?.load();
+	if (!props.tool.nodeType) return;
+	void capabilityRegistry
+		.tryUse(capabilities.typeDescriptions)
+		?.load()
+		.catch(() => undefined);
 });
 const hasWarning = computed(() => !props.drafting && props.warningReasons.length > 0);
 </script>

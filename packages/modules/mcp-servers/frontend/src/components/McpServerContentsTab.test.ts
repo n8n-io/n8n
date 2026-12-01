@@ -2297,6 +2297,29 @@ describe('McpServerContentsTab', () => {
 			);
 		});
 
+		it('shows the chip of a node tool when the node types fail to load', async () => {
+			let loads = 0;
+			const load = async () => {
+				loads += 1;
+				throw new Error('offline');
+			};
+			capabilityRegistry.provide(capabilities.typeDescriptions, {
+				load,
+				nodeTypes: () => [],
+				toolNodeTypes: async () => [],
+				credentialTypeDisplayName: () => undefined,
+			});
+			api.getMcpServer.mockResolvedValue(
+				server([{ ...nodeTool, nodeType: 'n8n-nodes-base.slackTool' }]),
+			);
+			const { findByTestId } = await render();
+
+			const row = await findByTestId('mcp-server-row-tools');
+			await waitFor(() => expect(loads).toBe(1));
+
+			expect(within(row).getByTestId('mcp-tool-chip')).toHaveTextContent('send_a_message');
+		});
+
 		it.each([
 			['a click on its chip', '/'],
 			['a deep link', '/?tool=send_a_message'],
