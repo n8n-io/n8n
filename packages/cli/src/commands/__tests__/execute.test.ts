@@ -143,6 +143,27 @@ test('should start a task runner and the policy modules', async () => {
 	expect(initModules).toHaveBeenCalledWith(expect.anything(), ['execution-ledger']);
 });
 
+test('falls back from queue mode before the base init picks the lock provider', async () => {
+	const globalConfig = mock<GlobalConfig>({
+		executions: { mode: 'queue' },
+		generic: { gracefulShutdownTimeout: 30 },
+	});
+	Container.set(GlobalConfig, globalConfig);
+	let modeAtBaseInit: string | undefined;
+	const baseInit = vi.spyOn(BaseCommand.prototype, 'init').mockImplementation(async () => {
+		modeAtBaseInit = globalConfig.executions.mode;
+		throw new Error('stop after base init');
+	});
+
+	try {
+		await expect(new Execute().init()).rejects.toThrow('stop after base init');
+	} finally {
+		baseInit.mockRestore();
+	}
+
+	expect(modeAtBaseInit).toBe('regular');
+});
+
 const violation = new PolicyViolationError([
 	{ kind: 'execution-limit', checkId: 'execution-limit', message: 'The limit is reached' },
 ]);

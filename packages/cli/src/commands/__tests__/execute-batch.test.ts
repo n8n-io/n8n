@@ -118,6 +118,7 @@ test('should start a task runner and the policy modules', async () => {
 		'policy-infrastructure',
 		'type-availability-policies',
 	]);
+	expect(initModules).toHaveBeenCalledWith(expect.anything(), ['execution-limits']);
 	expect(initModules).toHaveBeenCalledWith(expect.anything(), ['execution-ledger']);
 });
 

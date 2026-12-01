@@ -39,9 +39,7 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 	override needsCodeExecution = true;
 
 	async init() {
-		await super.init();
-
-		// Before the modules start, so none of them opens a queue-mode connection that the run never uses.
+		// Before `super.init()`, so no queue-mode connection opens that the run never uses.
 		if (this.globalConfig.executions.mode === 'queue') {
 			this.logger.warn(
 				'CLI command `execute` does not support queue mode. Falling back to regular mode.',
@@ -49,6 +47,7 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 			this.globalConfig.executions.mode = 'regular';
 		}
 
+		await super.init();
 		await this.initLicense();
 		await this.initPolicyEnforcement();
 		await this.initExecutionLimits();
