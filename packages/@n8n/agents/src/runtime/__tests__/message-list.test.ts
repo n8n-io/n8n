@@ -8,7 +8,11 @@ import type {
 	Message,
 	MessageContent,
 } from '../../types/sdk/message';
-import { RUN_SCOPED_OFFLOADED_TOOL_RESULT } from '../memory/tool-result-memory';
+import {
+	formatOffloadedToolResultsReminder,
+	MAX_OFFLOADED_TOOL_RESULT_REFERENCES,
+	RUN_SCOPED_OFFLOADED_TOOL_RESULT,
+} from '../memory/tool-result-memory';
 import {
 	AgentMessageList,
 	buildSystemMessages,
@@ -877,6 +881,86 @@ describe('AgentMessageList — observation masking', () => {
 			]);
 		},
 	);
+
+	it('caps masked offloaded result references to the most recent entries and reports omitted count', () => {
+		const total = MAX_OFFLOADED_TOOL_RESULT_REFERENCES + 3;
+		const paths = Array.from(
+			{ length: total },
+			(_, index) =>
+				`tool-results/runs/${'a'.repeat(43)}/${String(index).padStart(43, '0')}.result.json`,
+		);
+		const list = new AgentMessageList();
+		list.addResponse(
+			paths.map((resultPath, index) => ({
+				id: `step-${index}`,
+				createdAt: at(index + 1),
+				role: 'assistant' as const,
+				content: [
+					{
+						type: 'tool-call' as const,
+						toolCallId: `call-${index}`,
+						toolName: `tool_${index}`,
+						input: {},
+						state: 'resolved' as const,
+						output: { _offloaded: true, path: resultPath },
+					},
+				],
+			})),
+		);
+
+		const last = list.responseDelta().at(-1)!;
+		list.maskObservedMessages({ lastObservedAt: last.createdAt, lastObservedMessageId: last.id });
+
+		const { messages } = list.forLlm('base');
+		const firstParts = messages[0].content as Array<{ type: string; text: string }>;
+		const reminder = firstParts[0].text;
+		for (const omittedPath of paths.slice(0, 3)) {
+			expect(reminder).not.toContain(omittedPath);
+		}
+		const keptPaths = paths.slice(3);
+		for (const keptPath of keptPaths) {
+			expect(reminder).toContain(keptPath);
+		}
+		expect(reminder.indexOf(keptPaths[0])).toBeLessThan(reminder.indexOf(keptPaths.at(-1)!));
+		expect(reminder).toContain(
+			`Omitted 3 older offloaded tool results (showing the ${MAX_OFFLOADED_TOOL_RESULT_REFERENCES} most recent results).`,
+		);
+	});
+
+	it('formats offloaded result reminder bounds for exact cap, singular omission, single entry, and non-positive limits', () => {
+		const refs = Array.from({ length: MAX_OFFLOADED_TOOL_RESULT_REFERENCES + 1 }, (_, index) => ({
+			path: `tool-results/runs/${'a'.repeat(43)}/${String(index).padStart(43, '0')}.result.json`,
+			kind: 'result' as const,
+			toolName: `tool_${index}`,
+		}));
+
+		const exact = formatOffloadedToolResultsReminder(
+			refs.slice(0, MAX_OFFLOADED_TOOL_RESULT_REFERENCES),
+		);
+		expect(exact).toBeDefined();
+		expect(exact).not.toContain('Omitted ');
+
+		const oneOver = formatOffloadedToolResultsReminder(refs);
+		expect(oneOver).toBeDefined();
+		expect(oneOver).not.toContain(refs[0].path);
+		expect(oneOver).toContain(refs[1].path);
+		expect(oneOver).toContain(
+			`Omitted 1 older offloaded tool result (showing the ${MAX_OFFLOADED_TOOL_RESULT_REFERENCES} most recent results).`,
+		);
+
+		const single = formatOffloadedToolResultsReminder(refs.slice(0, 3), 1);
+		expect(single).toBeDefined();
+		expect(single).not.toContain(refs[0].path);
+		expect(single).not.toContain(refs[1].path);
+		expect(single).toContain(refs[2].path);
+		expect(single).toContain(
+			'Omitted 2 older offloaded tool results (showing the most recent result).',
+		);
+
+		expect(formatOffloadedToolResultsReminder(refs, 0)).toBeUndefined();
+		expect(formatOffloadedToolResultsReminder(refs, -1)).toBeUndefined();
+		expect(formatOffloadedToolResultsReminder(refs, Number.NaN)).toBeUndefined();
+	});
 
 	it('hides messages at or before the cursor from forLlm while deltas and serialize keep everything', () => {
 		const list = new AgentMessageList();

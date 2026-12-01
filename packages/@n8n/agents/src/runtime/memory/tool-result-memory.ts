@@ -124,6 +124,8 @@ export function extractOffloadedToolResultReferences(
 	return references;
 }
 
+export const MAX_OFFLOADED_TOOL_RESULT_REFERENCES = 20;
+
 function formatReferenceLine(reference: OffloadedToolResultReference): string {
 	const label = reference.toolName ? JSON.stringify(reference.toolName) : 'tool';
 	const kindSuffix = reference.kind === 'result' ? '' : ` (${reference.kind})`;
@@ -140,12 +142,21 @@ function formatReferenceLine(reference: OffloadedToolResultReference): string {
 
 export function formatOffloadedToolResultsReminder(
 	references: readonly OffloadedToolResultReference[],
+	maxReferences = MAX_OFFLOADED_TOOL_RESULT_REFERENCES,
 ): string | undefined {
-	if (references.length === 0) return undefined;
+	const limit = Math.floor(maxReferences);
+	if (references.length === 0 || !(limit > 0)) return undefined;
+	const omittedCount = Math.max(0, references.length - limit);
+	const recentReferences = omittedCount > 0 ? references.slice(-limit) : references;
+	const omissionLine =
+		omittedCount > 0
+			? `Omitted ${omittedCount} older offloaded tool ${omittedCount === 1 ? 'result' : 'results'} (showing the ${recentReferences.length === 1 ? 'most recent result' : `${recentReferences.length} most recent results`}).`
+			: undefined;
 	return [
 		'<system-reminder>',
 		'Earlier messages from this run were moved to memory, but these offloaded tool results are still readable in the workspace during this run. If you still need data from one, read it with workspace_read_tool_result (use its path with view "json" and pointer "", or view "describe") instead of repeating the tool call:',
-		...references.map(formatReferenceLine),
+		...recentReferences.map(formatReferenceLine),
+		...(omissionLine ? [omissionLine] : []),
 		'</system-reminder>',
 	].join('\n');
 }
