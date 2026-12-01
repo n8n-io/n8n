@@ -55,6 +55,12 @@ describe('findWorkflowTrigger', () => {
 		expect(findWorkflowTrigger([node('n8n-nodes-base.start', 'Start'), set])).toBeUndefined();
 	});
 
+	it('ignores the removed Manual Chat Trigger, which old workflows can still contain', () => {
+		expect(
+			findWorkflowTrigger([node('@n8n/n8n-nodes-langchain.manualChatTrigger', 'Chat'), set]),
+		).toBeUndefined();
+	});
+
 	it('ignores the Error Trigger, because an error workflow runs without a publish', () => {
 		expect(
 			findWorkflowTrigger([node('n8n-nodes-base.errorTrigger', 'On error'), set]),
@@ -153,7 +159,10 @@ describe('UnpublishedWorkflowsReminderService', () => {
 		const activated = mock<User>({ id: 'user-2', settings: { userActivated: true } });
 		const shownToday = mock<User>({
 			id: 'user-3',
-			settings: { unpublishedWorkflowsReminder: { lastShownDay: DAY, workflows: [] } },
+			settings: {
+				userActivated: true,
+				unpublishedWorkflowsReminder: { lastShownDay: DAY, workflows: [] },
+			},
 		});
 
 		expect(await service.findCandidates(activated, 'project-1', DAY)).toEqual({
@@ -163,7 +172,7 @@ describe('UnpublishedWorkflowsReminderService', () => {
 		expect(await service.findCandidates(shownToday, 'project-1', DAY)).toEqual({
 			workflows: [],
 			lastShownDay: DAY,
-			userActivated: false,
+			userActivated: true,
 		});
 	});
 

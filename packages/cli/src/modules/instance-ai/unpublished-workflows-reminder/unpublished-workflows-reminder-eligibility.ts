@@ -15,13 +15,15 @@ const MANUAL_TRIGGER_TYPES = new Set([MANUAL_TRIGGER_NODE_TYPE]);
 /**
  * Triggers that never start a workflow on their own, so publishing does not help them.
  * An error workflow runs without a publish. The legacy Start node (before n8n 1.0) runs only
- * on Execute and cannot be published, so its workflows are left out.
+ * on Execute and cannot be published, so its workflows are left out. The removed Manual Chat
+ * Trigger can still be in old workflows, and it cannot run anymore.
  */
 const IGNORED_TRIGGER_TYPES = new Set([
 	ERROR_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	EVALUATION_TRIGGER_NODE_TYPE,
 	'n8n-nodes-base.start',
+	'@n8n/n8n-nodes-langchain.manualChatTrigger',
 ]);
 
 export type WorkflowTrigger = {
