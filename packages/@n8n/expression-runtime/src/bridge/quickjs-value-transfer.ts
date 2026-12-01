@@ -133,16 +133,33 @@ function isSetSentinel(value: unknown): value is { __isSet: true; __values: unkn
 	);
 }
 
+const MAX_ARRAY_LENGTH = 2 ** 32 - 1;
+
+function isArrayLength(value: unknown): value is number {
+	return (
+		typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_ARRAY_LENGTH
+	);
+}
+
 function isSparseArraySentinel(
 	value: unknown,
-): value is { __isSparseArray: true; __length: number; __entries: Array<[number, unknown]> } {
+): value is { __isSparseArray: true; __length: number; __entries: unknown[] } {
 	return (
 		typeof value === 'object' &&
 		value !== null &&
 		(value as Record<string, unknown>).__isSparseArray === true &&
-		typeof (value as Record<string, unknown>).__length === 'number' &&
+		isArrayLength((value as Record<string, unknown>).__length) &&
 		Array.isArray((value as Record<string, unknown>).__entries)
 	);
+}
+
+/** True when `entry` is a pair that starts with an index of an array of `length` items. */
+function isSparseArrayEntry(entry: unknown, length: number): entry is [number, unknown] {
+	if (!Array.isArray(entry)) {
+		return false;
+	}
+	const index: unknown = entry[0];
+	return typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < length;
 }
 
 function isKeyedArraySentinel(
@@ -293,9 +310,11 @@ function unwrapValue(value: unknown, refs: Map<number, unknown>, defId?: number)
 	}
 	if (isSparseArraySentinel(value)) {
 		const result = registerRef(refs, defId, new Array<unknown>(value.__length));
-		for (const [index, item] of value.__entries) {
-			result[index] = unwrapValue(item, refs);
-		}
+		value.__entries
+			.filter((entry) => isSparseArrayEntry(entry, value.__length))
+			.forEach(([index, item]) => {
+				result[index] = unwrapValue(item, refs);
+			});
 		return result;
 	}
 	if (Array.isArray(value)) {
