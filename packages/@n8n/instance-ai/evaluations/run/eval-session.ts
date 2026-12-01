@@ -49,6 +49,8 @@ import type { EvalLogger } from '../harness/logger';
 import type { PrebuiltManifest } from '../harness/prebuilt-workflows';
 import { executeScenario } from '../harness/scenario-execution';
 import type { ScenarioSeedContext } from '../harness/seed-tables';
+import { simOptionsFromArgs } from '../sim/sim-runner';
+import { conversationUserTurnsAsText } from '../utils/conversation-text';
 import type {
 	BuildExpectationResult,
 	ExecutionScenario,
@@ -159,6 +161,8 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 		}
 	}
 
+	const simOptions = simOptionsFromArgs(args);
+
 	const laneStates: LaneState[] = lanes.map((lane, idx) => {
 		const laneNum = idx + 1;
 		const laneTag = lanes.length > 1 ? ` [lane ${String(laneNum)}/${String(lanes.length)}]` : '';
@@ -214,6 +218,8 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 					buildTrace?: BuildResult['buildTrace'];
 					timeoutMs: number;
 					seedContext?: ScenarioSeedContext;
+					fileSlug?: string;
+					liveTurn?: string;
 				}) =>
 					await executeScenario(
 						lane.client,
@@ -227,6 +233,22 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 						args.pinAiRoots,
 						execArgs.seedContext,
 						args.outputDir,
+						simOptions
+							? {
+									options: simOptions,
+									caseInfo: {
+										userRequest: [
+											execArgs.liveTurn,
+											conversationUserTurnsAsText(
+												testCaseByFileSlug.get(execArgs.fileSlug ?? '')?.conversation,
+											),
+										]
+											.filter(Boolean)
+											.join('\n---\n')
+											.slice(0, 6000),
+									},
+								}
+							: undefined,
 					),
 			),
 			tracedExecuteAgent: wrap(
