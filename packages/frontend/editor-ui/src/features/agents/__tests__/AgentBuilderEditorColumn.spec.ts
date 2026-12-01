@@ -670,6 +670,7 @@ describe('AgentBuilderEditorColumn', () => {
 				'agents.builder.triggers.title',
 				'agents.builder.skills.title',
 				'agents.builder.capabilities.title',
+				'agents.builder.guardrails.title',
 				'agents.builder.memory.title',
 			],
 		},
@@ -679,6 +680,7 @@ describe('AgentBuilderEditorColumn', () => {
 			expected: [
 				'agents.builder.triggers.title',
 				'agents.builder.capabilities.title',
+				'agents.builder.guardrails.title',
 				'agents.builder.memory.title',
 			],
 		},
@@ -688,6 +690,7 @@ describe('AgentBuilderEditorColumn', () => {
 			expected: [
 				'agents.builder.triggers.title',
 				'agents.builder.capabilities.title',
+				'agents.builder.guardrails.title',
 				'agents.builder.memory.title',
 			],
 		},

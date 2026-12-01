@@ -19,7 +19,7 @@ describe('AgentCapabilitiesSubSection', () => {
 		});
 
 		const add = getByRole('button', { name: 'Add tool' });
-		expect(add).toHaveTextContent('Add tool');
+		expect(add).toHaveTextContent(/^Add$/);
 		expect(getAllByRole('button')).toEqual([add]);
 		expect(
 			getByText('Tools').compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
