@@ -86,6 +86,7 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { AgentChatAttachmentService } from './agent-chat-attachment.service';
 import type { AgentCredentialProvider } from './agent-credential-provider.contracts';
 import { AgentKnowledgeUsageTracker } from './agent-knowledge-usage-tracker';
+import { AgentGoalBasedFlagGate, type AgentGoalBasedFlags } from './agent-goal-based-flag-gate';
 import { AgentSkillWorkflowTelemetry } from './agent-skill-workflow-telemetry.service';
 import type { AgentSandboxPrincipalHash } from './agent-sandbox-principal';
 import {
@@ -268,6 +269,7 @@ interface RuntimeReconstructionOptions extends ReconstructAgentRuntimeParams {
 	subAgentDelegation: SubAgentDelegationConfig;
 	allowBackgroundTasks?: boolean;
 	allowPlanTools?: boolean;
+	goalBasedFlags?: AgentGoalBasedFlags;
 	/** Tools the access filter already dropped; reported together with build-time stubs. */
 	unavailableTools?: UnavailableTool[];
 	/** Set by the in-app preview chat only — see `BuildFromJsonOptions.previewChat`. */
@@ -290,6 +292,7 @@ interface RuntimeDependencies
 	workflowToolExecutionMode: WorkflowToolExecutionMode;
 	parentAgentIdForDelegation: string;
 	backgroundTasksEnabled: boolean;
+	planToolsEnabled: boolean;
 }
 
 interface ToolRunIdentity {
@@ -505,6 +508,7 @@ export class AgentRuntimeReconstructionService {
 			previewChat,
 			allowBackgroundTasks = true,
 			allowPlanTools = true,
+			goalBasedFlags,
 			attributionUserId,
 			abortSignal,
 		}: {
@@ -515,6 +519,8 @@ export class AgentRuntimeReconstructionService {
 			/** Disable background jobs for task-triggered runtimes. */
 			allowBackgroundTasks?: boolean;
 			allowPlanTools?: boolean;
+			/** Pre-resolved goal-based flags from the runtime cache so the key and built tools match. */
+			goalBasedFlags?: AgentGoalBasedFlags;
 			attributionUserId?: string;
 			abortSignal?: AbortSignal;
 		} = {},
@@ -592,6 +598,7 @@ export class AgentRuntimeReconstructionService {
 			unavailableTools,
 			allowBackgroundTasks,
 			allowPlanTools,
+			...(goalBasedFlags !== undefined ? { goalBasedFlags } : {}),
 			previewChat,
 		});
 		return {
@@ -867,10 +874,24 @@ export class AgentRuntimeReconstructionService {
 		options: RuntimeReconstructionOptions,
 	): Promise<ReconstructedAgentRuntime> {
 		const unavailable = [...(options.unavailableTools ?? [])];
+		const needsGoalBasedFlags =
+			options.runtimeProfile === 'top-level' &&
+			(options.allowBackgroundTasks !== false || options.allowPlanTools !== false);
+		const goalBasedFlags = needsGoalBasedFlags
+			? (options.goalBasedFlags ??
+				(await raceWithAbort(
+					async () => await Container.get(AgentGoalBasedFlagGate).resolveFlags(),
+					options.abortSignal,
+				)))
+			: { planToolsEnabled: false, backgroundTasksEnabled: false };
 		const backgroundTasksEnabled =
 			options.runtimeProfile === 'top-level' &&
 			(options.allowBackgroundTasks ?? true) &&
-			Container.get(AgentsConfig).backgroundTasksEnabled;
+			goalBasedFlags.backgroundTasksEnabled;
+		const planToolsEnabled =
+			options.runtimeProfile === 'top-level' &&
+			options.allowPlanTools !== false &&
+			goalBasedFlags.planToolsEnabled;
 		const runtime = await this.buildCancellableRuntime(
 			options,
 			backgroundTasksEnabled,
@@ -894,6 +915,7 @@ export class AgentRuntimeReconstructionService {
 						parentAgentIdForDelegation:
 							options.parentAgentIdForDelegation ?? options.memoryOwnerAgentId,
 						backgroundTasksEnabled,
+						planToolsEnabled,
 					}),
 				options.abortSignal,
 			);
@@ -1751,8 +1773,7 @@ export class AgentRuntimeReconstructionService {
 			runBackgroundSubAgent = await this.attachBackgroundJobTools({
 				...delegationParams,
 				// Same condition as the plan tools: a run with plans can link background jobs to them.
-				planTasksEnabled:
-					params.allowPlanTools !== false && Container.get(AgentsConfig).planToolsEnabled,
+				planTasksEnabled: params.planToolsEnabled,
 				...(parentWorkspaceHandle !== undefined ? { parentWorkspaceHandle } : {}),
 				...(rootSessionCapUsd !== undefined ? { rootSessionCapUsd } : {}),
 			});
@@ -1769,7 +1790,7 @@ export class AgentRuntimeReconstructionService {
 			runBackgroundSubAgent,
 		});
 		throwIfAborted(params.abortSignal);
-		if (params.allowPlanTools !== false && Container.get(AgentsConfig).planToolsEnabled) {
+		if (params.planToolsEnabled) {
 			const { AgentPlanService } = await import('./agent-plan.service.js');
 			const { createAgentPlanTools } = await import('./plans/agent-plan-tools.js');
 			throwIfAborted(params.abortSignal);

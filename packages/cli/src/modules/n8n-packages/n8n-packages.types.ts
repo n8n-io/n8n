@@ -908,9 +908,9 @@ export interface ImportTagSummary {
 
 export interface ImportedPreferenceSummary {
 	id: string;
-	scope: 'instance' | 'project';
+	scope: 'instance' | 'project' | 'user';
 	projectId?: string;
-	status: 'create' | 'update' | 'delete' | 'skip';
+	status: 'created' | 'updated' | 'deleted' | 'skipped';
 }
 
 export interface ImportResult {

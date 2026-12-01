@@ -143,7 +143,7 @@ export class N8nPackageParser {
 				entry.target.startsWith('preferences/') && entry.target.split('/').length === 2;
 			if (
 				(!project && !topLevel) ||
-				(preference.scope === 'instance' && !topLevel) ||
+				(preference.scope !== 'project' && !topLevel) ||
 				(preference.scope === 'project' && manifest.projects?.length && !project)
 			) {
 				throw new BadRequestError('Preference scope does not match the package layout.');
