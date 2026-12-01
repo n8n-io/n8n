@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import TimeAgo from '@/app/components/TimeAgo.vue';
 import AgentPersonalisationIcon from '@/features/agents/components/AgentPersonalisationIcon.vue';
 import { getAgent } from '@/features/agents/composables/useAgentApi';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -16,7 +17,8 @@ const props = defineProps<{
 	name: string;
 	resourceId: string;
 	projectId?: string;
-	metadata?: string;
+	/** When the tool call that produced the artifact finished. Omit while it runs. */
+	completedAt?: string;
 	archived?: boolean;
 }>();
 
@@ -38,6 +40,11 @@ const iconMap: Record<string, IconName> = {
 
 const icon = computed(() => iconMap[props.type] ?? 'file');
 const rootStore = useRootStore();
+const createdDate = computed(() =>
+	props.completedAt
+		? new Date(props.completedAt).toLocaleDateString(i18n.locale, { day: 'numeric', month: 'long' })
+		: '',
+);
 const personalisation = ref<AgentPersonalisation>();
 
 watch(
@@ -96,8 +103,16 @@ function handleClick(e: MouseEvent) {
 				{{ i18n.baseText('instanceAi.artifactsPanel.archived') }}
 			</N8nBadge>
 		</template>
-		<N8nText v-if="props.metadata" color="text-light" :class="$style.metadata">
-			{{ props.metadata }}
+		<N8nText color="text-light" :class="$style.metadata">
+			<template v-if="props.completedAt">
+				{{ i18n.baseText('instanceAi.artifactCard.updated') }}
+				<TimeAgo :date="props.completedAt" />
+				│
+				{{
+					i18n.baseText('instanceAi.artifactCard.createdAt', { interpolate: { date: createdDate } })
+				}}
+			</template>
+			<template v-else>{{ i18n.baseText('instanceAi.artifactCard.updatedJustNow') }}</template>
 		</N8nText>
 	</N8nCard>
 </template>
