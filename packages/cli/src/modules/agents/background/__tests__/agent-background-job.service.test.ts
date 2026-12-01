@@ -774,6 +774,11 @@ describe('background task notifications', () => {
 					{ allowConcurrentTurn: true },
 				);
 				expect(jobRepository.consumeApprovalJob).toHaveBeenCalledWith('exec-1');
+				if (!stopSession) {
+					expect(checkpointStorage.cancelSuspended.mock.invocationCallOrder[0]).toBeLessThan(
+						executions.stop.mock.invocationCallOrder[0],
+					);
+				}
 			} else {
 				expect(checkpointStorage.cancelSuspended).not.toHaveBeenCalled();
 				expect(jobRepository.consumeApprovalJob).not.toHaveBeenCalled();
@@ -1196,14 +1201,15 @@ describe('result consumption updates', () => {
 
 describe('cancel', () => {
 	it.each([false, true])('settles cancellable jobs (resource scoped: %s)', async (scoped) => {
-		const { service, jobRepository } = setup();
+		const { service, jobRepository, checkpointStorage } = setup();
+		checkpointStorage.getStatus.mockResolvedValue({ status: 'not-found' });
 		const executionService = mock<ExecutionService>();
 		Container.set(ExecutionService, executionService);
 		const jobs = [
 			makeJob({ id: 'running', parentResourceId: 'integration:thread-1' }),
 			makeJob({ id: 'suspended', status: 'suspended' }),
 			makeWorkflowJob({ id: 'ordinary-workflow', childExecutionId: 'ordinary-execution' }),
-			makeWorkflowJob({ id: 'approval', kind: 'approval' }),
+			makeWorkflowJob({ id: 'approval', kind: 'approval', parentRunId: 'run-1' }),
 			makeJob({ id: 'other-agent', parentAgentId: 'other-agent' }),
 			makeJob({ id: 'paused', status: 'paused' }),
 		];
@@ -1216,6 +1222,7 @@ describe('cancel', () => {
 		else await service.cancelForSession('agent-1', 'thread-1');
 
 		expect(executionService.stop).toHaveBeenCalledExactlyOnceWith('exec-1', ['workflow-1']);
+		expect(jobRepository.consumeApprovalJob).toHaveBeenCalledExactlyOnceWith('exec-1');
 		expect(
 			jobRepository.settleIfActive.mock.calls.map(([id, settlement]) => [id, settlement.status]),
 		).toEqual(

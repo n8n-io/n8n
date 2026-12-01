@@ -968,18 +968,24 @@ export class AgentBackgroundJobService {
 			if (!job.parentRunId || !job.childExecutionId || !requester) return 'not-found';
 			const status = await this.checkpointStorage.getStatus(job.parentRunId, job.parentAgentId);
 			if (
-				status.status !== 'active' ||
+				status.status === 'not-found' ||
+				!status.checkpoint ||
 				getBackgroundApproval(status.checkpoint)?.executionId !== job.childExecutionId
 			)
 				return 'not-found';
 			const original = readReviewRequester(status.checkpoint.persistence);
 			if (original?.id !== requester.id || original.source !== requester.source) return 'not-found';
+			if (job.notifiedAt !== null) return 'already-settled';
 
-			const result = await this.cancelJob(job);
-			if (result === 'cancelled' && (await this.expireBackgroundApproval(job, status.checkpoint))) {
-				await this.consumeCancelledApproval(job, job.childExecutionId);
-			}
-			return result;
+			// Claim the suspension before stopping the workflow. Stopping can trigger its resume hook.
+			if (
+				status.status === 'active' &&
+				!(await this.expireBackgroundApproval(job, status.checkpoint))
+			)
+				return 'already-settled';
+			await this.cancelJob(job);
+			await this.consumeCancelledApproval(job, job.childExecutionId);
+			return 'cancelled';
 		}
 		return await this.cancelJob(job);
 	}
@@ -1070,14 +1076,18 @@ export class AgentBackgroundJobService {
 			)
 				continue;
 
-			const isActive = job.status === 'running' || job.status === 'suspended';
+			const { status } = job;
+			const activeStatus = status === 'running' || status === 'suspended' ? status : undefined;
 			if (job.kind === 'approval' && job.childExecutionId && job.notifiedAt === null) {
 				// An approval that settled just before Stop may still be waiting to resume.
 				const expired = await this.expireBackgroundApproval(job);
-				if (isActive) await this.cancel(parentThreadId, job.id, { status: job.status });
-				if (expired) await this.consumeCancelledApproval(job, job.childExecutionId);
-			} else if ((job.kind === 'subagent' || job.kind === 'approval') && isActive) {
-				await this.cancel(parentThreadId, job.id, { status: job.status });
+				const cancelled =
+					activeStatus && (await this.cancel(parentThreadId, job.id, { status: activeStatus }));
+				if (expired || cancelled === 'cancelled' || status === 'cancelled') {
+					await this.consumeCancelledApproval(job, job.childExecutionId);
+				}
+			} else if ((job.kind === 'subagent' || job.kind === 'approval') && activeStatus) {
+				await this.cancel(parentThreadId, job.id, { status: activeStatus });
 			}
 		}
 	}

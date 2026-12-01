@@ -2,23 +2,6 @@ import { isLlmMessage } from '../../sdk/message';
 import type { BuiltMemory } from '../../types/sdk/memory';
 import type { AgentMessage, ContentToolCall, MessageContent } from '../../types/sdk/message';
 
-const PENDING_BACKGROUND_ACTION = 'pending_background_action';
-
-export function hasSyntheticBackgroundOutcome(message: AgentMessage): boolean {
-	return (
-		isLlmMessage(message) &&
-		message.content.some(
-			(block) =>
-				block.type === 'tool-call' &&
-				block.state === 'resolved' &&
-				typeof block.output === 'object' &&
-				block.output !== null &&
-				'status' in block.output &&
-				block.output.status === PENDING_BACKGROUND_ACTION,
-		)
-	);
-}
-
 /**
  * Settle pending tool-call blocks in loaded thread history by rejecting them
  * with an explanation that the call never completed.
@@ -62,7 +45,7 @@ function settlePendingToolCalls<T extends AgentMessage>(
 				? {
 						state: 'resolved' as const,
 						output: {
-							status: PENDING_BACKGROUND_ACTION,
+							status: 'pending_background_action',
 							message:
 								'The background action is pending or its outcome has not been recorded. Do not repeat the call.',
 						},

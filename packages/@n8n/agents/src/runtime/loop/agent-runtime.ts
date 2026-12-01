@@ -65,7 +65,6 @@ import { removeToolResultRun } from '../../workspace';
 import { GuardrailRunner } from '../guardrails/guardrail-runner';
 import { createFilteredLogger } from '../logger';
 import { MemoryOrchestrator } from '../memory/memory-orchestrator';
-import { settleOrphanedToolMessages } from '../memory/strip-orphaned-tool-messages';
 import { sanitizeOffloadedToolResultsForMemory } from '../memory/tool-result-memory';
 import { generateThreadTitle } from '../memory/title-generation';
 import {
@@ -1088,19 +1087,9 @@ export class AgentRuntime {
 		// the rest of the turn sees them settled, such as the user's answers in a question card.
 		await this.memory.persistTurnDelta(ctx.list, ctx.options);
 		if (ctx.list.hasToolContinuation(pendingResume.resumeToolCallId)) {
-			const { list, options } = ctx;
-			if (options?.persistence) {
-				const history = await this.memory.loadHistoryMessages(
-					options.persistence,
-					this.telemetry.resolve(options),
-					{ includeCompacted: true },
-				);
-				this.assertNotAborted(ctx.abortScope);
-				list.refreshHistory(
-					settleOrphanedToolMessages(history, new Set(options.pendingBackgroundToolCallIds)),
-				);
-			}
-			list.completeToolContinuation(pendingResume.resumeToolCallId);
+			await this.memory.refreshHistoryForContinuation(ctx.list, ctx.options);
+			this.assertNotAborted(ctx.abortScope);
+			ctx.list.completeToolContinuation(pendingResume.resumeToolCallId);
 		}
 		// Resumed tool results form a new observation boundary before the next model call.
 		await this.memory.maybeObserveMidRun(ctx.list, ctx.options);

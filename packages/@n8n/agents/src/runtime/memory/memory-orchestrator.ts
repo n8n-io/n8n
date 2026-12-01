@@ -26,7 +26,7 @@ import {
 	type ScopedMemoryTaskResult,
 } from './scoped-memory-task-runner';
 import {
-	hasSyntheticBackgroundOutcome,
+	settleOrphanedToolMessages,
 	settleOrphanedToolMessagesWithChanges,
 } from './strip-orphaned-tool-messages';
 import { messageToText } from './message-text';
@@ -265,7 +265,6 @@ export class MemoryOrchestrator {
 	async loadHistoryMessages(
 		persistence: AgentPersistenceOptions,
 		telemetry?: BuiltTelemetry,
-		{ includeCompacted = false }: { includeCompacted?: boolean } = {},
 	): Promise<AgentDbMessage[]> {
 		const memory = this.config.memory;
 
@@ -282,7 +281,7 @@ export class MemoryOrchestrator {
 				const messages = await loadReplayedMessages(
 					memory,
 					{ threadId, resourceId },
-					{ observationalMemory: !includeCompacted && Boolean(this.config.observationalMemory) },
+					{ observationalMemory: Boolean(this.config.observationalMemory) },
 				);
 				return { result: messages, attributes: this.queryResultAttributes(messages) };
 			},
@@ -339,6 +338,23 @@ export class MemoryOrchestrator {
 		}
 
 		await this.setListObservationLogMemory(list, options?.persistence);
+	}
+
+	async refreshHistoryForContinuation(
+		list: AgentMessageList,
+		options: (RunOptions & ExecutionOptions) | undefined,
+	): Promise<void> {
+		if (!this.config.memory || !options?.persistence) return;
+		const { messages, notes, earlierLoadedSkillIds } = await this.loadHistoryForRun(
+			{ ...options, persistence: options.persistence },
+			this.runtimeTelemetry.resolve(options),
+		);
+		options.abortSignal?.throwIfAborted();
+		list.refreshHistory(
+			settleOrphanedToolMessages(messages, new Set(options.pendingBackgroundToolCallIds)),
+		);
+		if (earlierLoadedSkillIds) list.addEarlierLoadedSkills(earlierLoadedSkillIds);
+		await this.setListObservationLogMemory(list, options.persistence, { notes });
 	}
 
 	/**
@@ -638,14 +654,17 @@ export class MemoryOrchestrator {
 	): Promise<void> {
 		const changed = stripEncryptedReasoning(list.messages());
 		const turn = new Set(list.turnDelta());
-		// The model sees a temporary result for live background calls. Keep their stored rows pending.
-		const history = changed.filter(
-			(message) => !turn.has(message) && !hasSyntheticBackgroundOutcome(message),
-		);
+		const historyIds = new Set(changed.filter((message) => !turn.has(message)).map(({ id }) => id));
 		const memory = this.config.memory;
 		const persistence = options?.persistence;
-		if (!memory || !persistence || history.length === 0) return;
+		if (!memory || !persistence || historyIds.size === 0) return;
 		try {
+			// Strip reasoning from stored messages so temporary tool results stay in memory only.
+			const stored = await memory.getMessages(persistence.threadId, {
+				resourceId: persistence.resourceId,
+			});
+			const history = stripEncryptedReasoning(stored.filter(({ id }) => historyIds.has(id)));
+			if (history.length === 0) return;
 			// No host metadata: these messages belong to earlier runs.
 			await this.saveMessagesWithSpan(
 				memory,

@@ -518,6 +518,57 @@ describe('AgentRuntime — reasoning from another OpenAI org', () => {
 		},
 	);
 
+	it('strips rejected reasoning without changing a stored pending tool call', async () => {
+		const memory = new InMemoryMemory();
+		const load = memory.getMessages.bind(memory);
+		vi.spyOn(memory, 'getMessages').mockImplementation(async (...args) =>
+			structuredClone(await load(...args)),
+		);
+		await memory.saveThread({ id: persistence.threadId, resourceId: persistence.resourceId });
+		await memory.saveMessages({
+			...persistence,
+			messages: [
+				{
+					id: 'waiting',
+					role: 'assistant',
+					createdAt: new Date('2026-01-01'),
+					content: [
+						{
+							type: 'reasoning',
+							text: '',
+							providerOptions: {
+								openai: { itemId: 'rs_pending', reasoningEncryptedContent: 'enc_pending' },
+							},
+						},
+						{
+							type: 'tool-call',
+							toolCallId: 'pending',
+							toolName: 'check_ledger',
+							input: {},
+							state: 'pending',
+						},
+					],
+				},
+			],
+		});
+
+		reject();
+		answer('enc_retry');
+		expect(await run(memory, 'generate', 'Continue')).toBeUndefined();
+
+		const stored = (await load(persistence.threadId, { resourceId: persistence.resourceId })).find(
+			({ id }) => id === 'waiting',
+		);
+		expect(stored).toEqual(
+			expect.objectContaining({
+				content: expect.arrayContaining([
+					expect.objectContaining({ toolCallId: 'pending', state: 'pending' }),
+				]),
+			}),
+		);
+		expect(JSON.stringify(stored)).not.toContain('enc_pending');
+	});
+
 	it.each(['generate', 'stream'] as const)(
 		'%s reports the error when the retry fails too',
 		async (mode) => {
