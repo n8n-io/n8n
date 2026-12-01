@@ -302,7 +302,9 @@ export class AssistantTurnEnvironmentFactory {
 			credentialDescriptionsEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
+			workflowsInSkillsEnabled,
 			preferencesNoteVariant,
+			customMcpServersEnabled,
 		} = gates;
 		runtime.turnState.setSetupPanelEnabled(setupPanelEnabled);
 		// Resumed segments use the gates bound to the original turn.
@@ -347,6 +349,8 @@ export class AssistantTurnEnvironmentFactory {
 			credentialDescriptionsEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
+			customMcpServersEnabled,
+			workflowsInSkillsEnabled,
 			modelId,
 			utilityModelId,
 			onHelperUsage: this.creditService.helperUsageClaimer(user, threadId, runId),
@@ -643,6 +647,8 @@ export class AssistantTurnEnvironmentFactory {
 						permissionMode: context.permissions?.fetchUrl,
 						createCredentialPermissionMode: context.permissions?.createCredential,
 					},
+					// Read at each check, so an admin change applies to a running task too.
+					getSavedLoginPolicy: () => this.settingsService.getCloudBrowserSavedLoginPolicy(),
 					getCredentialFields: context.credentialService.getCredentialFields,
 				});
 		}

@@ -556,6 +556,22 @@ describe('ExecutionService', () => {
 			);
 		});
 
+		it('should pass the telemetry metadata to the run', async () => {
+			const { service, workflowRunner } = buildRetryService();
+			executionPersistence.findWithUnflattenedData.mockResolvedValue(
+				buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} }),
+			);
+
+			await service.retry({
+				...retryArgs(),
+				telemetryMetadata: { origin: { caller: 'public_api' } },
+			});
+
+			expect(workflowRunner.run).toHaveBeenCalledWith(
+				expect.objectContaining({ telemetryMetadata: { origin: { caller: 'public_api' } } }),
+			);
+		});
+
 		it('should not carry the root execution mode of the original run into the retry', async () => {
 			const { service, workflowRunner } = buildRetryService();
 			const execution = buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} });
@@ -565,6 +581,19 @@ describe('ExecutionService', () => {
 			await service.retry(retryArgs());
 
 			expect(workflowRunner.run.mock.calls[0][0].executionData?.rootExecutionMode).toBeUndefined();
+		});
+
+		it('keeps the recorded trigger of the original run', async () => {
+			const { service, workflowRunner } = buildRetryService();
+			const execution = buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} });
+			execution.data.startData = { triggerNodeType: 'n8n-nodes-base.webhook' };
+			executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+
+			await service.retry(retryArgs());
+
+			expect(workflowRunner.run.mock.calls[0][0].executionData?.startData?.triggerNodeType).toBe(
+				'n8n-nodes-base.webhook',
+			);
 		});
 
 		it('should not throw when retrying a crashed execution whose runData is undefined', async () => {
