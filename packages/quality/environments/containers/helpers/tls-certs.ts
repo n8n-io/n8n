@@ -166,11 +166,11 @@ export function createPrivateCa(options: PrivateCaOptions = {}): PrivateCaFixtur
 	try {
 		if (!ownsDir) mkdirSync(dir, { recursive: true });
 
+		createdFiles.add(caKeyFile);
+		createdFiles.add(caCertFile);
 		signCertificate('ca', commonName, caKeyFile, caCertFile, CA_EXTENSIONS, validityDays);
 		chmodSync(caKeyFile, 0o644);
 		chmodSync(caCertFile, 0o644);
-		createdFiles.add(caKeyFile);
-		createdFiles.add(caCertFile);
 
 		const caCertPem = readFileSync(caCertFile, 'utf8');
 		const caKeyPem = readFileSync(caKeyFile, 'utf8');
@@ -179,31 +179,44 @@ export function createPrivateCa(options: PrivateCaOptions = {}): PrivateCaFixtur
 			const subjectAltNames = normalizeSubjectAltNames(rawSubjectAltNames);
 			const keyFile = join(dir, `${name}.key`);
 			const certFile = join(dir, `${name}.crt`);
-			signCertificate(
-				name,
-				name,
-				keyFile,
-				certFile,
-				leafExtensions(subjectAltNames),
-				validityDays,
-				{ caFile: caCertFile, caKey: caKeyFile, serialFile },
-			);
-			chmodSync(keyFile, 0o644);
-			chmodSync(certFile, 0o644);
+			const serialExisted = createdFiles.has(serialFile);
 			createdFiles.add(keyFile);
 			createdFiles.add(certFile);
 			createdFiles.add(serialFile);
+			try {
+				signCertificate(
+					name,
+					name,
+					keyFile,
+					certFile,
+					leafExtensions(subjectAltNames),
+					validityDays,
+					{ caFile: caCertFile, caKey: caKeyFile, serialFile },
+				);
+				chmodSync(keyFile, 0o644);
+				chmodSync(certFile, 0o644);
 
-			const leaf: TlsLeafCert = {
-				name,
-				certFile,
-				keyFile,
-				certPem: readFileSync(certFile, 'utf8'),
-				keyPem: readFileSync(keyFile, 'utf8'),
-				subjectAltNames,
-			};
-			leaves[name] = leaf;
-			return leaf;
+				const leaf: TlsLeafCert = {
+					name,
+					certFile,
+					keyFile,
+					certPem: readFileSync(certFile, 'utf8'),
+					keyPem: readFileSync(keyFile, 'utf8'),
+					subjectAltNames,
+				};
+				leaves[name] = leaf;
+				return leaf;
+			} catch (error: unknown) {
+				rmSync(keyFile, { force: true });
+				rmSync(certFile, { force: true });
+				createdFiles.delete(keyFile);
+				createdFiles.delete(certFile);
+				if (!serialExisted) {
+					rmSync(serialFile, { force: true });
+					createdFiles.delete(serialFile);
+				}
+				throw error;
+			}
 		};
 
 		for (const [name, subjectAltNames] of Object.entries(options.leaves ?? {})) {
@@ -297,8 +310,8 @@ export function prepareCustomCaDir(
 		for (const certPem of normalizedCerts) {
 			const filePath = join(dir, `custom-ca-${certFingerprint(certPem)}.pem`);
 			writeFileSync(filePath, certPem, 'utf8');
-			chmodSync(filePath, 0o644);
 			certFiles.push(filePath);
+			chmodSync(filePath, 0o644);
 		}
 	} catch (error: unknown) {
 		if (ownsDir) {

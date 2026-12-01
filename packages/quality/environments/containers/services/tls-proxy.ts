@@ -63,6 +63,12 @@ export interface TlsProxyMeta {
 
 export type TlsProxyResult = ServiceResult<TlsProxyMeta>;
 
+function sameSubjectAltNames(a: readonly string[], b: readonly string[]): boolean {
+	const setA = new Set(a);
+	const setB = new Set(b);
+	return setA.size === setB.size && [...setA].every((value) => setB.has(value));
+}
+
 /** Resolve the opt-in `tlsProxy` stack option. Returns `undefined` when off. */
 export function resolveTlsProxyOptions(
 	option: boolean | TlsProxyOptions | undefined,
@@ -80,11 +86,23 @@ export function resolveTlsProxyOptions(
 
 	const hostname = option.hostname ?? DEFAULT_TLS_PROXY_HOSTNAME;
 	const existingLeaf = option.ca?.leaves[hostname];
-	const subjectAltNames =
-		existingLeaf?.subjectAltNames ??
-		(option.subjectAltNames
+	const requestedSans =
+		option.subjectAltNames !== undefined
 			? normalizeSubjectAltNames(option.subjectAltNames)
-			: [`DNS:${hostname}`, 'DNS:localhost', 'IP:127.0.0.1']);
+			: undefined;
+
+	if (
+		existingLeaf &&
+		requestedSans &&
+		!sameSubjectAltNames(existingLeaf.subjectAltNames, requestedSans)
+	) {
+		throw new Error(
+			`Provided CA already has a "${hostname}" leaf certificate with SANs [${existingLeaf.subjectAltNames.join(', ')}], which conflicts with requested SANs [${requestedSans.join(', ')}]`,
+		);
+	}
+
+	const subjectAltNames = existingLeaf?.subjectAltNames ??
+		requestedSans ?? [`DNS:${hostname}`, 'DNS:localhost', 'IP:127.0.0.1'];
 
 	return {
 		ca: option.ca,

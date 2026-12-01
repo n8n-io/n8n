@@ -59,6 +59,10 @@ describe('tls-certs', () => {
 		const ca = createPrivateCa({ dir: callerDir, leaves: { redis: ['redis'] } });
 		expect(ca.ownsDir).toBe(false);
 
+		expect(() => ca.issueLeaf('broken', ['IP:not-an-ip'])).toThrow();
+		expect(existsSync(join(callerDir, 'broken.key'))).toBe(false);
+		expect(existsSync(join(callerDir, 'broken.crt'))).toBe(false);
+
 		ca.cleanup();
 		expect(existsSync(callerDir)).toBe(true);
 		expect(existsSync(unrelated)).toBe(true);

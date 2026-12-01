@@ -85,6 +85,12 @@ describe('parseClusterSlots and isClusterTopologyComplete', () => {
 		).toBe(false);
 		expect(
 			isClusterTopologyComplete(
+				[SAMPLE_SLOT_RANGES[0], SAMPLE_SLOT_RANGES[1], { ...SAMPLE_SLOT_RANGES[2], end: 16382 }],
+				3,
+			),
+		).toBe(false);
+		expect(
+			isClusterTopologyComplete(
 				[
 					SAMPLE_SLOT_RANGES[0],
 					{ ...SAMPLE_SLOT_RANGES[1], master: SAMPLE_SLOT_RANGES[0].master },
@@ -104,6 +110,11 @@ describe('parseMovedError', () => {
 		expect(parseMovedError('MOVED 10051 172.20.0.3:6379')).toEqual({
 			slot: 10051,
 			host: '172.20.0.3',
+			port: 6379,
+		});
+		expect(parseMovedError('MOVED 0 redis-cluster-1:6379')).toEqual({
+			slot: 0,
+			host: 'redis-cluster-1',
 			port: 6379,
 		});
 		expect(parseMovedError('MOVED 16383 [::1]:6379')).toEqual({
