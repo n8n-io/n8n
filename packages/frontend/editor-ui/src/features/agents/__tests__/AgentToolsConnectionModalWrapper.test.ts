@@ -10,7 +10,7 @@ import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-avai
 import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
-import { getWorkflow } from '@/app/api/workflows';
+import { getNewWorkflowData, getWorkflow } from '@/app/api/workflows';
 import { VIEWS } from '@/app/constants';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
@@ -54,6 +54,7 @@ vi.mock('vue-router', async (importOriginal) => ({
 
 vi.mock('@/app/api/workflows', () => ({
 	getWorkflow: vi.fn(),
+	getNewWorkflowData: vi.fn(),
 }));
 
 const { discoverMcpConnectionMock, fetchMcpRegistryCatalogMock } = vi.hoisted(() => ({
@@ -365,6 +366,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		};
 		workflowsListStore.searchWorkflows = vi.fn().mockResolvedValue([]);
 		workflowsStore.createNewWorkflow.mockReset();
+		vi.mocked(getNewWorkflowData).mockResolvedValue({ name: 'My workflow' });
 		mockedStore(useUsersStore).isAdminOrOwner = true;
 
 		uiStore.modalStateById = {
@@ -984,6 +986,8 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		it('creates a compatible workflow and attaches it after configuration is saved', async () => {
 			const existingTool = toolRef(WIKIPEDIA.name);
 			const onConfirm = vi.fn();
+			// The server picks the next free default name.
+			vi.mocked(getNewWorkflowData).mockResolvedValueOnce({ name: 'My workflow 1' });
 			workflowsStore.createNewWorkflow.mockResolvedValueOnce({
 				...WORKFLOW,
 				id: 'new-workflow-id',

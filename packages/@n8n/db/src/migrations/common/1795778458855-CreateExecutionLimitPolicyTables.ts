@@ -15,7 +15,7 @@ export class CreateExecutionLimitPolicyTables1795778458855 implements Reversible
 		await this.createAssignmentTable(context);
 		await this.createGroupAssignmentTable(context);
 
-		// No route can write to this table, so it has no rows to convert.
+		// No released version writes this table, so it has no rows to convert.
 		await context.schemaBuilder.dropTable(PROJECT_LIMIT_TABLE);
 	}
 

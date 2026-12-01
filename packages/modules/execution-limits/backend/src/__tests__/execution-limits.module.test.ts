@@ -2,7 +2,7 @@ import { LicenseState } from '@n8n/backend-common';
 import { ProjectMutationHooksProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { FoldStepRegistry } from '@n8n/db';
-import { ModuleMetadata, PolicyCheckMetadata } from '@n8n/decorators';
+import { ControllerRegistryMetadata, ModuleMetadata, PolicyCheckMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { InstanceSettings } from 'n8n-core';
@@ -52,15 +52,28 @@ describe('ExecutionLimitsModule', () => {
 		expect(Container.get(ModuleMetadata).get('execution-limits')?.licenseFlag).toBeUndefined();
 	});
 
-	it('registers the fold step but does not load the limits when unlicensed', async () => {
+	// By class name for the check: importing it here would register it and make the test vacuous.
+	it('registers the fold step, controller and limit check and starts the caches when unlicensed', async () => {
+		const controllerMetadata = new ControllerRegistryMetadata();
+		Container.set(ControllerRegistryMetadata, controllerMetadata);
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
 		const snapshot = mockInstance(ExecutionLimitsSnapshot);
 
+		expect([...controllerMetadata.controllerClasses]).toEqual([]);
+
 		await new ExecutionLimitsModule().init();
 
+		const registeredControllers = [...controllerMetadata.controllerClasses];
 		expect(registry.getAll().map((step) => step.name)).toEqual(['execution_limit_usage']);
-		expect(snapshot.start).not.toHaveBeenCalled();
-		expect(usageCache.start).not.toHaveBeenCalled();
+		expect(registeredControllers).toHaveLength(1);
+		const { ExecutionLimitsController } = await import('../execution-limits.controller.js');
+		expect(registeredControllers).toEqual([ExecutionLimitsController]);
+		expect(
+			controllerMetadata.getControllerMetadata(ExecutionLimitsController as never).basePath,
+		).toBe('/execution-limits');
+		expect(registeredCheckNames()).toContain('ExecutionLimitPolicyCheck');
+		expect(snapshot.start).toHaveBeenCalledTimes(1);
+		expect(usageCache.start).toHaveBeenCalledTimes(1);
 	});
 
 	const registeredProvider = () => {
@@ -140,33 +153,21 @@ describe('ExecutionLimitsModule', () => {
 		expect(result).toBe(announce);
 	});
 
-	// By class name: importing the check here would register it and make the test vacuous.
-	it('registers the execution limit check when licensed', async () => {
-		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
-
-		await new ExecutionLimitsModule().init();
-
-		expect(registeredCheckNames()).toContain('ExecutionLimitPolicyCheck');
-	});
-
 	it.each([
 		['worker', 0],
 		['main', 1],
 		['webhook', 1],
-	] as const)(
-		'on a %s instance starts the usage cache %i times when licensed',
-		async (instanceType, calls) => {
-			licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
-			mockInstance(InstanceSettings, { instanceType });
+	] as const)('on a %s instance starts the usage cache %i times', async (instanceType, calls) => {
+		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
+		mockInstance(InstanceSettings, { instanceType });
 
-			await new ExecutionLimitsModule().init();
+		await new ExecutionLimitsModule().init();
 
-			expect(usageCache.start).toHaveBeenCalledTimes(calls);
-		},
-	);
+		expect(usageCache.start).toHaveBeenCalledTimes(calls);
+	});
 
 	it('loads the limits on init, before the process takes work', async () => {
-		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
+		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
 		const snapshot = mockInstance(ExecutionLimitsSnapshot);
 		let finishStart = () => {};
 		snapshot.start.mockReturnValue(new Promise<void>((resolve) => (finishStart = resolve)));
