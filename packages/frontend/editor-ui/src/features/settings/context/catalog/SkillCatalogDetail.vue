@@ -16,12 +16,13 @@ import {
 	N8nTree2,
 } from '@n8n/design-system';
 
+import { canReadSkillScope } from '@/features/settings/context/context.utils';
 import { getCatalogSkillFile } from '@/features/settings/context/skills.api';
 import { fileTree, getCatalogDescription } from './catalogSkillFiles';
 
 const props = defineProps<{
 	entry: SkillCatalogEntry;
-	installed: Array<{ id: string; label: string }>;
+	installed: Array<{ id: string; label: string; projectId: string | null }>;
 	projectId: string | null;
 	disabled?: boolean;
 }>();
@@ -36,6 +37,11 @@ function formatDescription(markdown: MarkdownIt) {
 }
 
 const selectedPath = ref('SKILL.md');
+const fileUrl = computed(() => {
+	const { repository, reviewedRevision, location } = props.entry;
+	const path = `${location}/${selectedPath.value}`.split('/').map(encodeURIComponent).join('/');
+	return `https://github.com/${repository}/blob/${reviewedRevision}/${path}`;
+});
 const description = ref<string>();
 const tree = computed(() => fileTree(['SKILL.md', ...props.entry.referenceFiles]));
 const files = new Map<string, Promise<string>>();
@@ -108,19 +114,25 @@ const requirements = computed<BaseTextKey[]>(() => {
 				</N8nText>
 			</div>
 			<div :class="$style.actions">
-				<N8nButton
-					v-for="item in installed"
-					:key="item.id"
-					variant="ghost"
-					size="small"
-					@click="emit('openInstalled', item.id)"
-				>
-					{{
-						i18n.baseText('settings.context.skills.catalog.viewInstalled', {
+				<template v-for="item in installed" :key="item.id">
+					<N8nButton
+						v-if="canReadSkillScope(item.projectId)"
+						variant="ghost"
+						size="small"
+						@click="emit('openInstalled', item.id)"
+					>
+						{{
+							i18n.baseText('settings.context.skills.catalog.viewInstalled', {
+								interpolate: { scope: item.label },
+							})
+						}}
+					</N8nButton>
+					<N8nText v-else size="small" color="text-light">{{
+						i18n.baseText('settings.context.skills.catalog.addedTo', {
 							interpolate: { scope: item.label },
 						})
-					}}
-				</N8nButton>
+					}}</N8nText>
+				</template>
 				<N8nButton :disabled="disabled" data-test-id="skill-catalog-add" @click="emit('add')">
 					{{ i18n.baseText('settings.context.skills.catalog.add') }}
 				</N8nButton>
@@ -145,7 +157,7 @@ const requirements = computed<BaseTextKey[]>(() => {
 					i18n.baseText('settings.context.skills.connect.review.files')
 				}}</N8nHeading>
 				<N8nText size="small" color="text-light">
-					<N8nExternalLink :href="entry.url" inline size="small">{{
+					<N8nExternalLink :href="fileUrl" inline size="small">{{
 						i18n.baseText('settings.context.skills.sources.openInGitHub')
 					}}</N8nExternalLink>
 				</N8nText>

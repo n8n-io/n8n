@@ -6,11 +6,14 @@ import { SKILL_CATALOG, type FrontendModuleSettings } from '@n8n/api-types';
 import * as restApi from '@n8n/rest-api-client';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mock } from 'vitest-mock-extended';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
 import SkillCatalogDetail from './SkillCatalogDetail.vue';
 const entry = {
 	...SKILL_CATALOG[0],
 	referenceFiles: ['references/guide.md', 'references/nested/notes.md'],
 };
+const reviewedFolder = `https://github.com/${entry.repository}/blob/${entry.reviewedRevision}/${entry.location}`;
 const source = [
 	'---',
 	'name: build',
@@ -34,7 +37,10 @@ it('shows the author description, file tree, and reviewed file with just the mai
 	expect(view.getByText('node()', { selector: 'header code' })).toBeVisible();
 	expect(view.getByText('test', { selector: 'header strong' })).toBeVisible();
 	expect(view.queryByRole('img', { name: 'example' })).not.toBeInTheDocument();
-	expect(view.getByRole('link', { name: 'Open in GitHub' })).toHaveAttribute('href', entry.url);
+	expect(view.getByRole('link', { name: 'Open in GitHub' })).toHaveAttribute(
+		'href',
+		`${reviewedFolder}/SKILL.md`,
+	);
 	expect(view.getByRole('treeitem', { name: 'guide.md' })).toBeVisible();
 	expect(view.queryByRole('treeitem', { name: /other-skill|example\.md/ })).not.toBeInTheDocument();
 	expect(restApi.makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
@@ -56,6 +62,10 @@ it('opens a reference while the main file loads and reuses its request when navi
 	await userEvent.click(view.getByRole('treeitem', { name: 'notes.md' }));
 	expect(await view.findByLabelText('references/nested/notes.md')).toHaveTextContent(
 		'# Nested notes',
+	);
+	expect(view.getByRole('link', { name: 'Open in GitHub' })).toHaveAttribute(
+		'href',
+		`${reviewedFolder}/references/nested/notes.md`,
 	);
 	expect(restApi.makeRestApiRequest).toHaveBeenLastCalledWith(
 		expect.anything(),
@@ -86,8 +96,20 @@ it('lists only the main file when the skill has no reference paths', async () =>
 	expect(view.getAllByRole('treeitem')).toHaveLength(1);
 });
 
-it('links to the installed skill', async () => {
-	const view = render({ props: { installed: [{ id: 'saved-1', label: 'Global' }] } });
+it('shows installations and links only to skills the user can read', async () => {
+	useProjectsStore().myProjects = [
+		mock<ProjectListItem>({ id: 'team', scopes: ['projectSkill:list'] }),
+	];
+	const view = render({
+		props: {
+			installed: [
+				{ id: 'saved-1', label: 'Global', projectId: null },
+				{ id: 'saved-2', label: 'Support', projectId: 'team' },
+			],
+		},
+	});
+	expect(view.getByText('Added to Support')).toBeVisible();
+	expect(view.queryByRole('button', { name: 'View skill in Support' })).not.toBeInTheDocument();
 	await userEvent.click(view.getByRole('button', { name: 'View skill in Global' }));
 	expect(view.emitted('openInstalled')).toEqual([['saved-1']]);
 });

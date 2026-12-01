@@ -12647,6 +12647,7 @@
 	"settings.context.skills.catalog.all": "All categories",
 	"settings.context.skills.catalog.category": "Category",
 	"settings.context.skills.catalog.details": "View details",
+	"settings.context.skills.catalog.detailsFor": "View details for {name}",
 	"settings.context.skills.catalog.requirements": "Requirements",
 	"settings.context.skills.catalog.requirements.n8n": "Needs access to n8n workflow tools through n8n Assistant or an n8n MCP connection. Adding a skill doesn't connect these tools.",
 	"settings.context.skills.catalog.requirements.assistant.enabled": "n8n Assistant is enabled on this instance",

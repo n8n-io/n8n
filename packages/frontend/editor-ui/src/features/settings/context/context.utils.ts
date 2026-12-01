@@ -124,6 +124,16 @@ export function canWriteInstanceSkillScope(): boolean {
 	return getResourcePermissions(currentUser?.globalScopes).skill?.create === true;
 }
 
+export function canReadSkillScope(projectId: string | null): boolean {
+	return (
+		projectId === null ||
+		useUsersStore().currentUser?.globalScopes?.includes('projectSkill:read') === true ||
+		skillScopeProjects().some(
+			(project) => project.id === projectId && project.scopes?.includes('projectSkill:read'),
+		)
+	);
+}
+
 /** Destinations where the user can both read and add skills. Global uses a null project ID. */
 export function getSkillCatalogTargets(): Array<string | null> {
 	const { personalProject } = useProjectsStore();

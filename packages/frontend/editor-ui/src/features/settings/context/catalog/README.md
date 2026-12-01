@@ -33,9 +33,7 @@ Popularity alone does not establish compatibility.
 | [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills)          | Copywriting, SEO audit, marketing psychology, content strategy, AI SEO, copy editing, programmatic SEO, and marketing ideas | MIT        |
 
 The n8n routing skill is not an independent capability. The catalog lists
-capability skills directly. The AI nodes and error-handling skills are deferred:
-they require JSON or TypeScript reference examples that the existing importer
-does not store. The catalog does not add file conversion support.
+capability skills directly.
 
 n8n skills require the corresponding workflow or agent tools. Content skills
 accept material supplied in the conversation. Applying code, browsing sites,
@@ -44,15 +42,14 @@ CLI, a coding repository, or a subagent runtime are outside this selection.
 
 ## Import review
 
-The skill model holds `SKILL.md` and Markdown reference files. Before adding an
-entry, review its complete source folder. Check its reference links, tool
-requirements, license notices, and parser limits. When you add or change a
+Before adding an entry, review its complete source folder. Check its reference
+links, tool requirements, license notices, and parser limits. When you add or change a
 reviewed commit, run `git ls-tree -r --name-only "<commit>:<skill-folder>"`
-in a checkout of the source repository. Record the importable Markdown files
-under `references/` in the entry's `referenceFiles`. The tree includes
-`SKILL.md` automatically.
+in a checkout of the source repository. Compare the result with the import review.
+Record every importable text file in `referenceFiles`, including license files
+and files outside `references/`. The tree includes `SKILL.md` automatically.
 Do not execute scripts from candidate repositories during this review.
 
-The existing review shows skipped files, including development fixtures. A
+The import review shows any files that exceed the import limits. A
 GitHub branch can change after catalog review, so the import checks the current
 content. Existing source permissions, duplicate rules, and update checks apply.

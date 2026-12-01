@@ -191,7 +191,7 @@ export const SKILL_CATALOG = defineCatalog([
 		category: 'design',
 		publisher: 'anthropics',
 		repository: 'anthropics/skills',
-		referenceFiles: [],
+		referenceFiles: ['LICENSE.txt'],
 		requirementsKey: 'settings.context.skills.catalog.requirements.design',
 		license: 'Apache-2.0',
 		installs: 1130034,
@@ -203,7 +203,7 @@ export const SKILL_CATALOG = defineCatalog([
 		category: 'writing',
 		publisher: 'juliusbrussee',
 		repository: 'juliusbrussee/caveman',
-		referenceFiles: [],
+		referenceFiles: ['README.md'],
 		requirementsKey: 'settings.context.skills.catalog.requirements.text',
 		license: 'Apache-2.0',
 		installs: 631596,
@@ -214,6 +214,7 @@ export const SKILL_CATALOG = defineCatalog([
 		id: 'coreyhaines31/marketingskills/copywriting',
 		slug: 'copywriting',
 		referenceFiles: [
+			'evals/evals.json',
 			'references/ai-tells.md',
 			'references/copy-frameworks.md',
 			'references/natural-transitions.md',
@@ -225,6 +226,7 @@ export const SKILL_CATALOG = defineCatalog([
 		id: 'coreyhaines31/marketingskills/seo-audit',
 		slug: 'seo-audit',
 		referenceFiles: [
+			'evals/evals.json',
 			'references/ai-writing-detection.md',
 			'references/international-seo.md',
 			'references/local-seo-pages-and-measurement.md',
@@ -240,14 +242,18 @@ export const SKILL_CATALOG = defineCatalog([
 		...MARKETING_SKILL_DEFAULTS,
 		id: 'coreyhaines31/marketingskills/marketing-psychology',
 		slug: 'marketing-psychology',
-		referenceFiles: [],
+		referenceFiles: ['evals/evals.json'],
 		installs: 179908,
 	},
 	{
 		...MARKETING_SKILL_DEFAULTS,
 		id: 'coreyhaines31/marketingskills/content-strategy',
 		slug: 'content-strategy',
-		referenceFiles: ['references/content-distribution.md', 'references/headless-cms.md'],
+		referenceFiles: [
+			'evals/evals.json',
+			'references/content-distribution.md',
+			'references/headless-cms.md',
+		],
 		installs: 179830,
 	},
 	{
@@ -255,6 +261,7 @@ export const SKILL_CATALOG = defineCatalog([
 		id: 'coreyhaines31/marketingskills/ai-seo',
 		slug: 'ai-seo',
 		referenceFiles: [
+			'evals/evals.json',
 			'references/agent-defaults.md',
 			'references/agent-readiness.md',
 			'references/ai-attribution.md',
@@ -279,6 +286,7 @@ export const SKILL_CATALOG = defineCatalog([
 		id: 'coreyhaines31/marketingskills/copy-editing',
 		slug: 'copy-editing',
 		referenceFiles: [
+			'evals/evals.json',
 			'references/checklist.md',
 			'references/content-refresh.md',
 			'references/plain-english-alternatives.md',
@@ -289,14 +297,22 @@ export const SKILL_CATALOG = defineCatalog([
 		...MARKETING_SKILL_DEFAULTS,
 		id: 'coreyhaines31/marketingskills/programmatic-seo',
 		slug: 'programmatic-seo',
-		referenceFiles: ['references/implementation-platforms.md', 'references/playbooks.md'],
+		referenceFiles: [
+			'evals/evals.json',
+			'references/implementation-platforms.md',
+			'references/playbooks.md',
+		],
 		installs: 163422,
 	},
 	{
 		...MARKETING_SKILL_DEFAULTS,
 		id: 'coreyhaines31/marketingskills/marketing-ideas',
 		slug: 'marketing-ideas',
-		referenceFiles: ['references/guerrilla-marketing.md', 'references/ideas-by-category.md'],
+		referenceFiles: [
+			'evals/evals.json',
+			'references/guerrilla-marketing.md',
+			'references/ideas-by-category.md',
+		],
 		installs: 159635,
 	},
 ]);

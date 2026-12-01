@@ -57,7 +57,13 @@ vi.mock('@n8n/composables/useToast', () => ({
 }));
 
 vi.mock('vue-router', () => ({
-	useRouter: () => ({ push }),
+	useRouter: () => ({
+		push,
+		replace: push,
+		resolve: ({ query }: { query: Record<string, string> }) => ({
+			href: '?' + new URLSearchParams(query).toString(),
+		}),
+	}),
 	useRoute: () => ({ params: {}, query: routeQuery }),
 	RouterLink: vi.fn(),
 }));
@@ -173,7 +179,9 @@ describe('SettingsSkillsView', () => {
 		push.mockImplementation(({ query }: { query?: Record<string, string> }) => {
 			if (!query) return;
 			for (const key of Object.keys(routeQuery)) delete routeQuery[key];
-			Object.assign(routeQuery, query);
+			for (const [key, value] of Object.entries(query)) {
+				if (value !== undefined) routeQuery[key] = value;
+			}
 		});
 		confirmMock.mockClear();
 		confirmMock.mockResolvedValue('confirm');
@@ -1800,7 +1808,6 @@ describe('SettingsSkillsView', () => {
 			await userEvent.click(view.getAllByTestId('skill-catalog-details')[0]);
 			expect(await view.findByTestId('skill-catalog-detail')).toBeVisible();
 			expect(routeQuery).toEqual({
-				skillsFrom: 'assistant_menu',
 				view: 'discover',
 				catalogSkill: expect.any(String),
 			});
@@ -1861,11 +1868,15 @@ describe('SettingsSkillsView', () => {
 			enableSkillSync();
 			skillsStore.count = 1;
 			routeQuery.view = 'discover';
+			routeQuery.skillsFrom = 'agent_picker_discover';
 			const view = renderWithDialogStub();
 			expect(await view.findByRole('tab', { name: 'Discover' })).toHaveAttribute(
 				'aria-selected',
 				'true',
 			);
+			expect(routeQuery).toEqual({ view: 'discover' });
+			expect(skillsStore.fetchAgents).not.toHaveBeenCalled();
+			expect(skillsStore.fetchCreators).not.toHaveBeenCalled();
 			routeQuery.view = 'installed';
 			await waitFor(() =>
 				expect(view.getByRole('tab', { name: 'Your skills' })).toHaveAttribute(
@@ -1880,6 +1891,8 @@ describe('SettingsSkillsView', () => {
 					'true',
 				),
 			);
+			expect(skillsStore.fetchAgents).toHaveBeenCalledTimes(1);
+			expect(skillsStore.fetchCreators).toHaveBeenCalledTimes(1);
 		});
 
 		it.each(['control', undefined])(

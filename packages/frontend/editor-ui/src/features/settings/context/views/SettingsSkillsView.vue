@@ -15,7 +15,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRoute, useRouter } from 'vue-router';
-import { useDebounceFn, useLocalStorage } from '@vueuse/core';
+import { useDebounceFn, useLocalStorage, whenever } from '@vueuse/core';
 import { saveAs } from 'file-saver';
 import { validate as validateUuid } from 'uuid';
 import {
@@ -217,7 +217,7 @@ const viewTabs = computed(() => [
 
 async function onViewChange(view: string) {
 	if (view === activeView.value) return;
-	await router.push({ query: { skillsFrom: route.query.skillsFrom, view } });
+	await router.push({ query: { view } });
 }
 
 function onCatalogSelect(entry: SkillCatalogEntry) {
@@ -516,10 +516,12 @@ async function resetFilters() {
 	await resetPage();
 }
 
-/** Options for the filters. Each one is optional, so a failed read leaves its list empty. */
-async function loadFilterOptions() {
-	await Promise.all([searchAgents(), loadCreators()]);
-}
+const initialLoadComplete = ref(false);
+whenever(
+	() => initialLoadComplete.value && activeView.value === 'installed',
+	async () => await Promise.all([searchAgents(), loadCreators()]),
+	{ once: true },
+);
 
 function openModal(data: AgentSkillModalData) {
 	// The skill modal is shared, so a late upload must not replace what opens now.
@@ -1241,9 +1243,12 @@ watch([skillSyncEnabled, activeView], async ([enabled, view], [wasEnabled]) => {
 
 onMounted(async () => {
 	documentTitle.set(i18n.baseText('settings.context.skills.title'));
-	// The filter options are not needed for the first page or the deep links below.
-	void loadFilterOptions();
+	if (route.query.skillsFrom) {
+		// Attribution belongs to this visit. A shared URL starts a new one.
+		void router.replace({ query: { ...route.query, skillsFrom: undefined }, hash: route.hash });
+	}
 	await Promise.all([load(), loadSources(), projectsStore.getMyProjects().catch(() => undefined)]);
+	initialLoadComplete.value = true;
 	// Once for the visit, not once for each page. A failed load reports nothing, so a zero
 	// here is an empty list and never a broken one.
 	if (!loadFailed.value && showRecommendedSkills.value) {

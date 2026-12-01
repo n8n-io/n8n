@@ -17,6 +17,9 @@ vi.mock('vue-router', () => ({
 	useRoute: () => ({ query }),
 	useRouter: () => ({
 		push: ({ query: next }: { query: typeof query }) => Object.assign(query, next),
+		resolve: ({ query }: { query: Record<string, string> }) => ({
+			href: '?' + new URLSearchParams(query).toString(),
+		}),
 	}),
 }));
 vi.mock('./SkillCatalogDetail.vue', () => ({
@@ -71,9 +74,9 @@ describe('SkillCatalog', () => {
 		const view = renderCatalog();
 		const entry = SKILL_CATALOG[0];
 		await userEvent.type(view.getByTestId('skill-catalog-search'), 'workflow');
-		await userEvent.click(
-			within(view.getByTestId(`skill-catalog-${entry.id}`)).getByRole('button'),
-		);
+		const link = view.getByRole('link', { name: 'View details for Build workflows' });
+		expect(link).toHaveAttribute('href', `?view=discover&catalogSkill=${entry.id}`);
+		await userEvent.click(link);
 		await view.findByTestId('skill-catalog-detail');
 		expect(query.catalogSkill).toBe(entry.id);
 		expect(view.getByTestId('skill-catalog')).toHaveFocus();
@@ -92,16 +95,15 @@ describe('SkillCatalog', () => {
 			opened_from: 'search',
 		});
 	});
-	it('focuses and attributes a direct detail link without reporting a list view', async () => {
+	it('attributes a shared detail link to a direct visit without reporting a list view', async () => {
 		query.catalogSkill = SKILL_CATALOG[0].id;
-		query.skillsFrom = 'agent_picker_discover';
 		const view = renderCatalog();
 		await view.findByTestId('skill-catalog-detail');
 		expect(view.getByTestId('skill-catalog')).toHaveFocus();
 		expect(track).toHaveBeenCalledExactlyOnceWith(
 			TELEMETRY_EVENT.CONTEXT.USER_VIEWED_CATALOG_SKILL,
 			expect.objectContaining({
-				navigation_source: 'agent_picker_discover',
+				navigation_source: 'direct_or_unknown',
 				opened_from: 'direct',
 				catalog_skill_id: SKILL_CATALOG[0].id,
 			}),

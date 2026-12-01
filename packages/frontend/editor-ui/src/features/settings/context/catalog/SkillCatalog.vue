@@ -60,6 +60,7 @@ const installations = computed(() =>
 	props.sources.flatMap((source) =>
 		(source.catalogSkills ?? []).map((skill) => ({
 			...skill,
+			projectId: source.projectId,
 			label: scopeDisplay({ ...source, scope: source.projectId ? 'project' : 'instance' }).label,
 		})),
 	),
@@ -67,11 +68,12 @@ const installations = computed(() =>
 function installed(entry: SkillCatalogEntry) {
 	return installations.value.filter((skill) => skill.catalogSkillId === entry.id);
 }
+function catalogRoute(entry?: SkillCatalogEntry) {
+	return { query: { view: 'discover', catalogSkill: entry?.id } };
+}
 function openDetails(entry?: SkillCatalogEntry) {
 	openedFrom = search.value.trim() ? 'search' : 'browse';
-	void router.push({
-		query: { skillsFrom: route.query.skillsFrom, view: 'discover', catalogSkill: entry?.id },
-	});
+	void router.push(catalogRoute(entry));
 }
 const i18n = useI18n();
 const search = ref('');
@@ -255,9 +257,15 @@ function installs(entry: SkillCatalogEntry) {
 								:class="$style.detailsButton"
 								variant="outline"
 								size="small"
+								:href="router.resolve(catalogRoute(entry)).href"
+								:aria-label="
+									i18n.baseText('settings.context.skills.catalog.detailsFor', {
+										interpolate: { name: i18n.baseText(entry.nameKey) },
+									})
+								"
 								data-test-id="skill-catalog-details"
 								:data-attr="`skill-catalog-details-${entry.id}`"
-								@click="openDetails(entry)"
+								@click.left.exact.prevent="openDetails(entry)"
 							>
 								{{ i18n.baseText('settings.context.skills.catalog.details') }}
 								<N8nIcon icon="arrow-right" size="medium" aria-hidden="true" />
