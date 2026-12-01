@@ -341,8 +341,6 @@ defineExpose<N8nSelectExposed>({
 	--input--color--background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 
 	.control[aria-invalid='true'] {
-		--focus--outline-color: var(--focus--outline-color--danger);
-		--focus--border-color: var(--focus--border-color--danger);
 		border-color: var(--focus--border-color--danger);
 	}
 }
