@@ -86,13 +86,15 @@ jobs:
             example: standalone
             test_project: e2e
             test_spec: tests/e2e/nodes/code-node-api.spec.ts
+            helm_spec: ''
             reset_e2e_db: 'true'
             retries: '2'
             requires_license: false
           - profile: minimal
-            example: minimal
+            example: ''
             test_project: e2e
             test_spec: tests/e2e/nodes/code-node-api.spec.ts
+            helm_spec: tests/helm/queue.spec.ts
             reset_e2e_db: 'true'
             retries: '2'
             requires_license: false
@@ -100,6 +102,7 @@ jobs:
             example: ''
             test_project: helm
             test_spec: tests/helm/multi-main.spec.ts
+            helm_spec: ''
             reset_e2e_db: 'false'
             retries: '0'
             requires_license: true
@@ -107,6 +110,7 @@ jobs:
             example: ''
             test_project: helm
             test_spec: tests/helm/webhook-processor.spec.ts
+            helm_spec: ''
             reset_e2e_db: 'false'
             retries: '0'
             requires_license: false
@@ -114,6 +118,7 @@ jobs:
             example: ''
             test_project: helm
             test_spec: tests/helm/s3-binary-storage.spec.ts
+            helm_spec: ''
             reset_e2e_db: 'false'
             retries: '0'
             requires_license: true
@@ -200,6 +205,23 @@ jobs:
             "${TEST_SPEC}" \
             --workers=1 \
             --retries="${TEST_RETRIES}" \
+            --reporter=list,html
+
+      - name: Run Helm queue worker test
+        if: matrix.helm_spec != ''
+        working-directory: packages/quality/testing/playwright
+        env:
+          HELM_SPEC: ${{ matrix.helm_spec }}
+          RESET_E2E_DB: 'false'
+          PLAYWRIGHT_SKIP_WEBSERVER: 'true'
+          PLAYWRIGHT_HTML_OPEN: 'never'
+        run: |
+          set -euo pipefail
+          pnpm exec playwright test \
+            --project=helm \
+            "${HELM_SPEC}" \
+            --workers=1 \
+            --retries=0 \
             --reporter=list,html
 
       - name: Debug K8s State
