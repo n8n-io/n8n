@@ -1,6 +1,6 @@
 import type { AgentPersonalisation, WorkflowReviewVersionSnapshot } from '@n8n/api-types';
 import type { DatatableColumn, DialogSize } from '@n8n/design-system';
-import type { INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
+import type { INode, INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
 
 /**
  * UI a module renders but does not own.
@@ -51,7 +51,8 @@ export type ModuleComponentSlot =
 	| 'node-type-icon'
 	| 'credential-type-icon'
 	| 'agent-modal-multi-step'
-	| 'tools-connection-modal';
+	| 'tools-connection-modal'
+	| 'node-tool-settings';
 
 /**
  * The `v-model` value of the `project-filter` slot. `null` means "all projects".
@@ -110,6 +111,31 @@ export type SlotNodeTypeIconProps = {
 export type SlotCredentialTypeIconProps = {
 	credentialTypeName: string;
 	size?: number;
+};
+
+export type SlotNodeToolSettingsTab = 'params' | 'settings';
+
+export type SlotNodeToolSettingsTabOption = {
+	value: SlotNodeToolSettingsTab;
+	label: string;
+};
+
+export type SlotNodeToolSettingsProps = {
+	initialNode: INode;
+	existingToolNames?: string[];
+	projectId?: string;
+	hiddenParameters?: readonly string[];
+	parameterIssues?: Record<string, string[]>;
+	fromAiDisabledParameters?: string[];
+	readOnly?: boolean;
+	activeTab?: SlotNodeToolSettingsTab;
+};
+
+export type SlotNodeToolSettingsInstance = {
+	getNode: () => INode | null;
+	getNodeTypeDescription: () => INodeTypeDescription | null;
+	getTabOptions: () => SlotNodeToolSettingsTabOption[];
+	handleChangeName: (name: string) => void;
 };
 
 /**

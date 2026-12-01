@@ -88,4 +88,11 @@ export const registerComponentSlots = () => {
 			async () => await import('@/features/shared/toolsConnection/ToolsConnectionModal.vue'),
 		),
 	);
+
+	componentRegistry.register(
+		'node-tool-settings',
+		defineAsyncComponent(
+			async () => await import('@/features/shared/toolConfig/NodeToolSettingsSlot.vue'),
+		),
+	);
 };
