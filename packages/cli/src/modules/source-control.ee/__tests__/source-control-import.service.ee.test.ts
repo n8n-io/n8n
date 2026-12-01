@@ -1,5 +1,7 @@
 import type { SourceControlledFile } from '@n8n/api-types';
-import type { Logger } from '@n8n/backend-common';
+import type { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { AppGrantRevocation } from '@n8n/backend-module-apps';
+import { Container } from '@n8n/di';
 import type { PolicyCleared, PolicyViolation } from '@n8n/decorators';
 import {
 	type Variables,
@@ -36,6 +38,9 @@ import fsp from 'node:fs/promises';
 import { mockServiceAccount } from '@test/mock-objects';
 
 vi.mock('node:fs/promises');
+vi.mock('@n8n/backend-module-apps', () => ({
+	AppGrantRevocation: class AppGrantRevocation {},
+}));
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -100,6 +105,7 @@ describe('SourceControlImportService', () => {
 	const dataTableDDLService = mock<DataTableDDLService>();
 	const redactionEnforcementService = mock<RedactionEnforcementService>();
 	const deprecatedNodesValidationService = mock<DeprecatedNodesValidationService>();
+	const moduleRegistry = mock<ModuleRegistry>();
 	const policyEnforcementService = mock<PolicyEnforcementService>();
 	policyEnforcementService.hasChecksFor.mockReturnValue(true);
 	policyEnforcementService.enforceContentImport.mockResolvedValue(mock());
@@ -158,6 +164,7 @@ describe('SourceControlImportService', () => {
 		workflowFinderService,
 		deprecatedNodesValidationService,
 		mock(),
+		moduleRegistry,
 	);
 
 	const globMock = fastGlob.default as unknown as Mock<(...args: string[]) => Promise<string[]>>;
@@ -165,6 +172,7 @@ describe('SourceControlImportService', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		moduleRegistry.isActive.mockReturnValue(false);
 		sharedWorkflowRepository.syncImportedWorkflowOwner.mockResolvedValue(false);
 		workflowPublishGuard.assertCanPublish.mockResolvedValue(undefined);
 		// Default: nothing is published, so pull deletions never wait on an unpublish.
@@ -4568,6 +4576,24 @@ describe('SourceControlImportService', () => {
 
 		describe('deleteTeamProjectsNotInWorkfolder', () => {
 			const user = Object.assign(new User(), { id: 'user-1' });
+
+			it('revokes app grants before the project rows go away', async () => {
+				const candidates = [
+					mock<SourceControlledFile>({ id: 'project-1' }),
+					mock<SourceControlledFile>({ id: 'project-2' }),
+				];
+				sharedWorkflowRepository.find.mockResolvedValue([]);
+				moduleRegistry.isActive.mockReturnValue(true);
+				const revokeProjects = vi.fn();
+				Container.set(AppGrantRevocation, { revokeProjects } as unknown as AppGrantRevocation);
+
+				await service.deleteTeamProjectsNotInWorkfolder(user, candidates, []);
+
+				expect(revokeProjects).toHaveBeenCalledExactlyOnceWith(['project-1', 'project-2'], {});
+				expect(revokeProjects.mock.invocationCallOrder[0]).toBeLessThan(
+					projectRepository.delete.mock.invocationCallOrder[0],
+				);
+			});
 
 			it('should delete candidate files', async () => {
 				const candidates = [
