@@ -1053,6 +1053,7 @@ export class AgentExecutionOrchestratorService {
 				const conversation = config.contextConversation;
 				const episodicScope = config.episodicScope;
 				return this.streamChatResponse({
+					ctx: config.ctx,
 					admittedExecution: config.admittedExecution,
 					abortSignal: config.abortSignal,
 					onAdmitted:
@@ -1159,6 +1160,7 @@ export class AgentExecutionOrchestratorService {
 			async (runtime) => {
 				const messageContext = this.createN8nChatMessageContext(memory, user.id);
 				return this.streamChatResponse({
+					ctx: config.ctx,
 					admittedExecution: config.admittedExecution,
 					access: setup.access,
 					messageContext,
@@ -1258,6 +1260,7 @@ export class AgentExecutionOrchestratorService {
 				),
 			async (runtime) => {
 				return this.streamChatResponse({
+					ctx: config.ctx,
 					admittedExecution: config.admittedExecution,
 					access: setup.access,
 					agentInstance: runtime.agent,
@@ -1323,6 +1326,7 @@ export class AgentExecutionOrchestratorService {
 				),
 			(runtime) =>
 				this.streamChatResponse({
+					ctx: config.ctx,
 					agentInstance: runtime.agent,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
@@ -1389,6 +1393,7 @@ export class AgentExecutionOrchestratorService {
 				),
 			(runtime) =>
 				this.streamChatResponse({
+					ctx: config.ctx,
 					agentInstance: runtime.agent,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
@@ -2233,6 +2238,7 @@ export class AgentExecutionOrchestratorService {
 		const messageContext = this.createN8nChatMessageContext(memory, user.id);
 
 		return this.streamChatResponse({
+			ctx: config.ctx,
 			pauseReport: config.pauseReport,
 			hideUserMessageFromTranscript: config.hideUserMessageFromTranscript,
 			admittedExecution: config.admittedExecution,
@@ -2525,6 +2531,7 @@ export class AgentExecutionOrchestratorService {
 		const { agentId, message, memory, identity, abortSignal } = config;
 
 		return this.streamChatResponse({
+			ctx: config.ctx,
 			access,
 			messageContext,
 			...(episodicScope ? { episodicScope } : {}),
