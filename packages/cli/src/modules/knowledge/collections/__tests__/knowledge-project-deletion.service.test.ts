@@ -1,4 +1,4 @@
-import type { OperationContext, Transaction, TransactionRunner } from '@n8n/db';
+import type { OperationContext, Transaction } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import type { KnowledgeFileCleanupService } from '../../files/knowledge-file-cleanup.service';
@@ -8,8 +8,8 @@ import type { KnowledgeProjectDeletionRepository } from '../../repositories/know
 import { KnowledgeProjectDeletionService } from '../knowledge-project-deletion.service';
 
 describe('KnowledgeProjectDeletionService', () => {
-	// The integration tests check the result of each delete. This test checks the order of the steps.
-	it('deletes the files of a user in a safe order and keeps the marker for the account transaction', async () => {
+	// The integration tests check the result of each delete. This test checks when each step runs.
+	it('deletes the database content of a user in the account transaction, and the rest after the commit', async () => {
 		const projectId = 'project-1';
 		const files: KnowledgeFileStorageReference[] = [
 			{ storedAt: 'db', storageKey: 'uuid-1' },
@@ -18,31 +18,24 @@ describe('KnowledgeProjectDeletionService', () => {
 		const deletionRepository = mock<KnowledgeProjectDeletionRepository>();
 		const fileRepository = mock<KnowledgeCollectionFileRepository>();
 		const fileCleanupService = mock<KnowledgeFileCleanupService>();
-		const transactions = mock<TransactionRunner>();
 		const ctx: OperationContext = { trx: mock<Transaction>() };
-		transactions.run.mockImplementation(async (_ctx, run) => await run(ctx));
 		fileRepository.findStorageReferencesByProjectId.mockResolvedValue(files);
 		const service = new KnowledgeProjectDeletionService(
 			deletionRepository,
 			fileRepository,
 			fileCleanupService,
-			transactions,
 		);
 
-		await service.deleteFilesBeforeUserDeletion(projectId);
+		const afterCommit = await service.deleteFilesInUserDeletion(projectId, ctx);
 
 		expect(fileRepository.deleteDatabaseContent).toHaveBeenCalledWith(['uuid-1'], ctx);
-		expect(fileRepository.deleteByProjectId).toHaveBeenCalledWith(projectId, ctx);
-		expect(fileCleanupService.deleteStoredFiles).toHaveBeenCalledWith([files[1]], { projectId });
-		expect(deletionRepository.completeDeletion).not.toHaveBeenCalled();
+		expect(fileCleanupService.deleteStoredFiles).not.toHaveBeenCalled();
+		expect(deletionRepository.lockProject.mock.invocationCallOrder[0]).toBeLessThan(
+			fileRepository.findStorageReferencesByProjectId.mock.invocationCallOrder[0],
+		);
 
-		const callOrder = (fn: { mock: { invocationCallOrder: number[] } }) =>
-			fn.mock.invocationCallOrder[0];
-		expect(callOrder(deletionRepository.beginDeletion)).toBeLessThan(
-			callOrder(fileRepository.findStorageReferencesByProjectId),
-		);
-		expect(callOrder(fileRepository.deleteByProjectId)).toBeLessThan(
-			callOrder(fileCleanupService.deleteStoredFiles),
-		);
+		await afterCommit();
+
+		expect(fileCleanupService.deleteStoredFiles).toHaveBeenCalledWith([files[1]], { projectId });
 	});
 });

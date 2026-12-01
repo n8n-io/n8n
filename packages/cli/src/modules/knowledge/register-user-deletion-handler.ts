@@ -1,5 +1,4 @@
 import { OwnershipTransferHandlerRegistry } from '@n8n/backend-services';
-import { ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { KnowledgeProjectDeletionService } from './collections/knowledge-project-deletion.service';
@@ -12,22 +11,15 @@ import { KnowledgeProjectDeletionService } from './collections/knowledge-project
 export function registerUserDeletionHandler() {
 	Container.get(OwnershipTransferHandlerRegistry).register({
 		resource: 'knowledge-collection-files',
-		// Moves the rows to the transferee project. Empty: the files do not move, `deleteAllForUser` deletes them.
+		// Moves the rows to the transferee project. Empty: the files do not move, `finalizeUserDeletion` deletes them.
 		transferAll: async () => {},
-		// Deletes the rows of a project with no transferee. Empty: `deleteAllForUser` does it, except on an LDAP reset.
+		// Deletes the rows of a project with no transferee. Empty: `finalizeUserDeletion` does it, except on an LDAP reset.
 		deleteAll: async () => {},
-		deleteAllForUser: async (userId) => {
-			const personalProject =
-				await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(userId);
-			await Container.get(KnowledgeProjectDeletionService).deleteFilesBeforeUserDeletion(
-				personalProject.id,
-			);
-		},
-		finalizeUserDeletion: async (_userId, personalProjectId, ctx) => {
-			await Container.get(KnowledgeProjectDeletionService).completeUserDeletion(
+		// Runs in the account transaction, so a failed delete keeps the files.
+		finalizeUserDeletion: async (_userId, personalProjectId, ctx) =>
+			await Container.get(KnowledgeProjectDeletionService).deleteFilesInUserDeletion(
 				personalProjectId,
 				ctx,
-			);
-		},
+			),
 	});
 }

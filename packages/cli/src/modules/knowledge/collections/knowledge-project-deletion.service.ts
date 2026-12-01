@@ -1,4 +1,4 @@
-import { TransactionRunner, type OperationContext } from '@n8n/db';
+import type { OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { KnowledgeFileCleanupService } from '../files/knowledge-file-cleanup.service';
@@ -20,7 +20,6 @@ export class KnowledgeProjectDeletionService {
 		private readonly projectDeletionRepository: KnowledgeProjectDeletionRepository,
 		private readonly fileRepository: KnowledgeCollectionFileRepository,
 		private readonly fileCleanupService: KnowledgeFileCleanupService,
-		private readonly transactions: TransactionRunner,
 	) {}
 
 	/** From now on, uploads to the collections of the project are refused. */
@@ -56,31 +55,24 @@ export class KnowledgeProjectDeletionService {
 	}
 
 	/**
-	 * Deletes the collection files of the personal project of a user, before the
-	 * transaction that deletes the account: no hook runs after that commit. The
-	 * collections stay, with no files, and the marker refuses uploads to them
-	 * until that transaction deletes them with the project.
+	 * Runs in the transaction that deletes the account and its personal project. Deletes the
+	 * file content that the database stores. The cascade deletes the file rows with the
+	 * project. The returned callback deletes the rest of the content after the commit.
 	 */
-	async deleteFilesBeforeUserDeletion(personalProjectId: string): Promise<void> {
-		await this.projectDeletionRepository.beginDeletion(personalProjectId);
+	async deleteFilesInUserDeletion(
+		personalProjectId: string,
+		ctx: OperationContext,
+	): Promise<() => Promise<void>> {
+		// An upload that starts now waits, and then finds no project.
+		await this.projectDeletionRepository.lockProject(personalProjectId, ctx);
 
-		const filesStoredOutsideDatabase = await this.transactions.run({}, async (ctx) => {
-			const files = await this.fileRepository.findStorageReferencesByProjectId(
-				personalProjectId,
-				ctx,
-			);
-			const { databaseKeys, filesStoredOutsideDatabase } = separateDatabaseContent(files);
-			await this.fileRepository.deleteDatabaseContent(databaseKeys, ctx);
-			await this.fileRepository.deleteByProjectId(personalProjectId, ctx);
+		const files = await this.fileRepository.findStorageReferencesByProjectId(
+			personalProjectId,
+			ctx,
+		);
+		const { databaseKeys, filesStoredOutsideDatabase } = separateDatabaseContent(files);
+		await this.fileRepository.deleteDatabaseContent(databaseKeys, ctx);
 
-			return filesStoredOutsideDatabase;
-		});
-
-		await this.deleteStoredFiles(personalProjectId, filesStoredOutsideDatabase);
-	}
-
-	/** Runs in the transaction that deletes the account and its personal project. */
-	async completeUserDeletion(personalProjectId: string, ctx: OperationContext): Promise<void> {
-		await this.projectDeletionRepository.completeDeletion(personalProjectId, ctx);
+		return async () => await this.deleteStoredFiles(personalProjectId, filesStoredOutsideDatabase);
 	}
 }

@@ -96,6 +96,19 @@ export class KnowledgeProjectDeletionRepository {
 		});
 	}
 
+	/**
+	 * Locks the project until the transaction ends, so an upload to its collections waits.
+	 * If the transaction deletes the project, the upload then finds no project and is refused.
+	 */
+	async lockProject(projectId: string, ctx: OperationContext): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		await manager.findOne(Project, {
+			select: { id: true },
+			where: { id: projectId },
+			lock: this.lockFor(manager, 'pessimistic_write'),
+		});
+	}
+
 	async completeDeletion(projectId: string, ctx: OperationContext): Promise<void> {
 		await this.table
 			.managerFor(ctx)

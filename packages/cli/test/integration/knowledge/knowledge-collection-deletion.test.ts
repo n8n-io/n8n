@@ -4,7 +4,13 @@ import {
 	linkUserToProject,
 	testModules,
 } from '@n8n/backend-test-utils';
-import { BinaryDataRepository, SettingsRepository, type Project, type User } from '@n8n/db';
+import {
+	BinaryDataRepository,
+	SettingsRepository,
+	UserRepository,
+	type Project,
+	type User,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
@@ -158,5 +164,21 @@ describe('stored content of collection files when a project or a user is deleted
 				expect(await hasDeletionMarker(personalProject.id)).toBe(false);
 			},
 		);
+
+		it('keeps the files and accepts uploads when the account delete fails', async () => {
+			const personalProject = await getPersonalProject(editor);
+			const notes = await createCollection(personalProject.id, 'Notes');
+			const file = await uploadStoredFile(personalProject.id, notes.id, 'notes.txt');
+			vi.spyOn(Container.get(UserRepository), 'deleteAccount').mockRejectedValueOnce(
+				new Error('Database is down'),
+			);
+
+			await expect(Container.get(UserService).deleteUser(owner, editor.id)).rejects.toThrow(
+				'Database is down',
+			);
+
+			expect(await readStoredContent(file)).not.toBeNull();
+			expect((await uploadFile(personalProject.id, notes.id, 'later.txt')).status).toBe(200);
+		});
 	});
 });
