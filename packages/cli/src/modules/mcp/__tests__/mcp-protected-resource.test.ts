@@ -75,12 +75,7 @@ describe('McpProtectedResource', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-<<<<<<< HEAD
 		report.target = null;
-		postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
-		postHogClient.getFeatureFlags.mockResolvedValue({});
-=======
->>>>>>> 170aacd52cdd7a09b18c8ec2920556c7b01e11e8
 		mcpConfig.baseUrl = '';
 		moduleRegistry.isActive.mockReturnValue(true);
 		mockModuleSettings({});

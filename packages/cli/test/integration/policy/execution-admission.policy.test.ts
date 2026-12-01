@@ -11,7 +11,6 @@ import {
 	getWorkflowSharing,
 	testDb,
 } from '@n8n/backend-test-utils';
-import { ExecutionsConfig } from '@n8n/config';
 import {
 	ExecutionRepository,
 	PollerStateRepository,
@@ -141,7 +140,6 @@ beforeEach(async () => {
 	deniedWorkflowIds.clear();
 	seenContexts.length = 0;
 	checkThrows = false;
-	Container.get(ExecutionsConfig).preExecuteErrorCreatesExecution = false;
 
 	await testDb.truncate(['ExecutionEntity', 'WorkflowEntity', 'SharedWorkflow']);
 	await claimAllLedgerRows();
@@ -572,17 +570,6 @@ describe('a run that already has an execution row', () => {
 		await waitForStatus({ id: executionId }, ['success', 'error']);
 
 		expect(seenContexts).toEqual([]);
-	});
-});
-
-describe('when a pre-execute hook error creates an execution', () => {
-	test('still refuses the run before its row', async () => {
-		Container.get(ExecutionsConfig).preExecuteErrorCreatesExecution = true;
-		const workflow = await createDeniedWorkflow('Legacy hook order');
-
-		await expect(startRun(workflow, 'trigger')).rejects.toEqual(refusal(workflow.id));
-
-		await expectNoRun(workflow.id);
 	});
 });
 
