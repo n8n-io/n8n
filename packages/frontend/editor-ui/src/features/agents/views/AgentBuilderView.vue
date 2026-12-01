@@ -1125,15 +1125,6 @@ const panelChatMode = computed<'test' | undefined>(() =>
 	isSafeTestingEnabled.value ? 'test' : undefined,
 );
 
-function sendStarterPrompt(prompt: string) {
-	const target = { projectId: projectId.value, agentId: agentId.value };
-	taskPreviewPrompt.value = undefined;
-	void nextTick(() => {
-		if (isStaleAgentTarget(target.projectId, target.agentId)) return;
-		taskPreviewPrompt.value = prompt;
-	});
-}
-
 const previewDock = useTemplateRef<InstanceType<typeof AgentTestDock>>('previewDock');
 const executionsCount = computed(() => sessionsStore.threads.length);
 const { count: sessionErrorCount } = useAgentAttentionFlags(projectId, agentId);
@@ -3797,11 +3788,11 @@ useKeybindings({
 					@send-to-assistant="onSendPreviewToAssistant"
 					@initial-consumed="taskPreviewPrompt = undefined"
 				>
-					<template v-if="isSafeTestingEnabled" #empty-state>
+					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
 						<AgentTestRunEmptyState
 							:agent-config="localConfig"
 							:agent-name="localConfig?.name || agentName"
-							@select-prompt="sendStarterPrompt"
+							@select-prompt="sendPrompt"
 						/>
 					</template>
 				</AgentTestChatPage>
@@ -3967,11 +3958,11 @@ useKeybindings({
 							@open-build="!isArtifactMode && setChatMode('build')"
 							@initial-consumed="taskPreviewPrompt = undefined"
 						>
-							<template v-if="isSafeTestingEnabled" #empty-state>
+							<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
 								<AgentTestRunEmptyState
 									:agent-config="localConfig"
 									:agent-name="localConfig?.name || agentName"
-									@select-prompt="sendStarterPrompt"
+									@select-prompt="sendPrompt"
 								/>
 							</template>
 							<template v-if="inlineTestChat" #composer-footer>
