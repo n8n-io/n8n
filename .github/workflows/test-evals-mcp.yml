@@ -55,7 +55,7 @@ on:
         description: 'Anthropic model id for the claude MCP build step (injected as ANTHROPIC_MODEL)'
         required: false
         type: string
-        default: 'claude-opus-4-8'
+        default: 'claude-opus-5-5'
       experiment-name:
         description: 'LangSmith experiment name (mcp-baseline refreshes the baseline)'
         required: false
@@ -120,7 +120,7 @@ on:
       build-model:
         description: 'Anthropic model id for the claude MCP build step (injected as ANTHROPIC_MODEL)'
         required: false
-        default: 'claude-opus-4-8'
+        default: 'claude-opus-5-5'
       experiment-name:
         description: 'LangSmith experiment name (set to mcp-baseline to refresh the baseline)'
         required: false
