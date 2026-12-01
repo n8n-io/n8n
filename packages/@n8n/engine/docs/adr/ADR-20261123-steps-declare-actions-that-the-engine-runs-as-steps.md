@@ -111,11 +111,12 @@ We decided:
 11. **A step that has declared actions cannot declare a wait or a sub-execution.** Such a step
     fails. A spawned step can still wait or call a sub-workflow.
 12. **The declaring node, not the engine, enforces an approval.** An approval is a spawned step of
-    the approval node, which waits for a human. Example: the LLM asks for the gated tool A and the
-    tool B. The node declares the round `approval(A), B`. After the human approves, the node
-    declares the round `A`. It does this with code and without an LLM call, and A runs with the
-    arguments from before the approval. The next LLM call gets `output(A)` and `output(B)`. So the
-    node must get `output(B)` together with `output(A)`, and it must not see the approval again.
+    the declaring step. It runs the approval node, which waits for a human. Example: the LLM asks
+    for the gated tool A and the tool B. The node declares the round `approval(A), B`. After the
+    human approves, the node declares the round `A`. It does this with code and without an LLM call,
+    and A runs with the arguments from before the approval. The next LLM call gets `output(A)` and
+    `output(B)`. So the node must get `output(B)` together with `output(A)`, and it must not see the
+    approval again.
 
 ```mermaid
 sequenceDiagram
