@@ -30,20 +30,29 @@ jobs:
   close-stale-draft-prs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      pull-requests: write
-      issues: write # comments and labels use the issues API
     env:
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
       FILTER: 'draft:true -label:community'
       JQ: '.[] | select(.isCrossRepository | not) | .number' # skip fork PRs
     steps:
+      # The app token (not GITHUB_TOKEN) lets a close start the PR-closed
+      # workflows, for example the Codespace preview cleanup.
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.N8N_ASSISTANT_APP_ID }}
+          private-key: ${{ secrets.N8N_ASSISTANT_PRIVATE_KEY }}
+          permission-pull-requests: write
+          permission-issues: write # comments and labels use the issues API
+
       # Close first: marking a PR updates it, so a PR marked in this run is not
       # closed in the same run. Activity after the mark also updates the PR,
       # which delays the close.
       - name: Close drafts marked stale 7+ days ago
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           for pr in $(gh pr list --limit 1000 --json number,isCrossRepository --jq "$JQ" \
             --search "$FILTER label:stale:draft updated:<$(date -u -d '7 days ago' +%F)"); do
@@ -53,6 +62,8 @@ jobs:
           done
 
       - name: Mark drafts inactive for 14+ days
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           [ "$DRY_RUN" = true ] || gh label create stale:draft --color D4C5F9 \
             --description 'Internal draft PR with no recent activity' --force
