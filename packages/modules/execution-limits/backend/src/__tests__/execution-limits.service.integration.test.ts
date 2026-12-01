@@ -11,6 +11,7 @@ import { ExecutionLimitAudit } from '../execution-limit-audit.entity';
 import { ExecutionLimitAuditRepository } from '../execution-limit-audit.repository';
 import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitPolicyRepository } from '../execution-limit-policy.repository';
+import { ExecutionLimitSettingsStore } from '../execution-limit-settings.store';
 import type { ExecutionLimitsEventMap } from '../execution-limits.events';
 import { ExecutionLimitsService } from '../execution-limits.service';
 import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
@@ -717,6 +718,36 @@ describe('ExecutionLimitsService', () => {
 			} finally {
 				lock.mockRestore();
 				read.mockRestore();
+			}
+		});
+
+		it.each([
+			['an assignment', 'assignPolicyToProjects'],
+			['the policy of a new project', 'assignNewProjectsPolicyTo'],
+		] as const)('locks the project before the settings row for %s', async (_, write) => {
+			const project = await createTeamProject();
+			const policyId = await insertPolicy();
+			await assignPolicyToGroup(policyId, 'newProjects');
+			const projectLock = vi.spyOn(
+				Container.get(ExecutionLimitPolicyRepository),
+				'lockProjectsForAssignment',
+			);
+			const settingsLock = vi.spyOn(Container.get(ExecutionLimitSettingsStore), 'lockAndRead');
+
+			try {
+				if (write === 'assignPolicyToProjects') {
+					await service.assignPolicyToProjects(policyId, [project.id], USER_ID);
+				} else {
+					await service.assignNewProjectsPolicyTo(project.id);
+				}
+
+				expect(projectLock).toHaveBeenCalledWith([project.id], expect.anything());
+				expect(projectLock.mock.invocationCallOrder[0]).toBeLessThan(
+					settingsLock.mock.invocationCallOrder[0],
+				);
+			} finally {
+				projectLock.mockRestore();
+				settingsLock.mockRestore();
 			}
 		});
 	});

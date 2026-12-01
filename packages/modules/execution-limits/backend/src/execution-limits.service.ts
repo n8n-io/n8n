@@ -209,13 +209,18 @@ export class ExecutionLimitsService {
 		}
 
 		try {
-			await this.commit(updatedBy, loginId, async (ctx) => {
-				await this.getPolicyOrFail(policyId, ctx);
-				const before = await this.findPolicyOfProjects(projectIds, ctx);
-				await this.policyRepository.replacePoliciesOfProjects(policyId, projectIds, ctx);
+			await this.commit(
+				updatedBy,
+				loginId,
+				async (ctx) => {
+					await this.getPolicyOrFail(policyId, ctx);
+					const before = await this.findPolicyOfProjects(projectIds, ctx);
+					await this.policyRepository.replacePoliciesOfProjects(policyId, projectIds, ctx);
 
-				return { result: undefined, changes: diffProjectPolicies(projectIds, before, policyId) };
-			});
+					return { result: undefined, changes: diffProjectPolicies(projectIds, before, policyId) };
+				},
+				projectIds,
+			);
 		} catch (error) {
 			// A project that was deleted after the check above.
 			if (isForeignKeyConstraintError(error)) {
@@ -268,15 +273,20 @@ export class ExecutionLimitsService {
 		// Most instances have no group policy, so they do not take the lock.
 		if ((await this.policyRepository.findGroupPolicyId('newProjects', {})) === null) return;
 
-		await this.commit(null, undefined, async (ctx) => {
-			const policyId = await this.policyRepository.findGroupPolicyId('newProjects', ctx);
-			const before = await this.findPolicyOfProjects([projectId], ctx);
-			if (policyId === null || before.has(projectId)) return { result: undefined, changes: [] };
+		await this.commit(
+			null,
+			undefined,
+			async (ctx) => {
+				const policyId = await this.policyRepository.findGroupPolicyId('newProjects', ctx);
+				const before = await this.findPolicyOfProjects([projectId], ctx);
+				if (policyId === null || before.has(projectId)) return { result: undefined, changes: [] };
 
-			await this.policyRepository.replacePoliciesOfProjects(policyId, [projectId], ctx);
+				await this.policyRepository.replacePoliciesOfProjects(policyId, [projectId], ctx);
 
-			return { result: undefined, changes: diffProjectPolicies([projectId], before, policyId) };
-		});
+				return { result: undefined, changes: diffProjectPolicies([projectId], before, policyId) };
+			},
+			[projectId],
+		);
 	}
 
 	/**
@@ -347,15 +357,17 @@ export class ExecutionLimitsService {
 		}
 	}
 
+	/** `assignedProjectIds` are the projects that the write gives a policy. */
 	private async commit<T>(
 		updatedBy: string | null,
 		loginId: string | undefined,
 		write: LimitWrite<T>,
+		assignedProjectIds: string[] = [],
 	): Promise<T> {
-		const { result, recorded } = await this.transactionRunner.run(
-			{},
-			async (ctx) => await this.recordIn(ctx, updatedBy, loginId, write),
-		);
+		const { result, recorded } = await this.transactionRunner.run({}, async (ctx) => {
+			await this.policyRepository.lockProjectsForAssignment(assignedProjectIds, ctx);
+			return await this.recordIn(ctx, updatedBy, loginId, write);
+		});
 		await this.announce(recorded);
 
 		return result;

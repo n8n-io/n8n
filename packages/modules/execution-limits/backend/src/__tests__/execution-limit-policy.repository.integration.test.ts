@@ -255,13 +255,17 @@ describe('ExecutionLimitPolicyRepository', () => {
 			expect(await projectsOf(policyId)).toEqual([project.id]);
 		});
 
-		it('locks an existing project and ignores a missing one, in a transaction', async () => {
+		it('runs the project locks without an error, for an existing and a missing project', async () => {
 			const project = await createTeamProject();
 
-			await Container.get(TransactionRunner).run({}, async (ctx) => {
-				await repository.lockProject(project.id, ctx);
-				await repository.lockProject(randomUUID(), ctx);
-			});
+			await expect(
+				Container.get(TransactionRunner).run({}, async (ctx) => {
+					await repository.lockProject(project.id, ctx);
+					await repository.lockProject(randomUUID(), ctx);
+					await repository.lockProjectsForAssignment([project.id, randomUUID()], ctx);
+					await repository.lockProjectsForAssignment([], ctx);
+				}),
+			).resolves.toBeUndefined();
 		});
 	});
 

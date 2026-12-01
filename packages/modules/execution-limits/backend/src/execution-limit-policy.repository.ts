@@ -51,6 +51,23 @@ export class ExecutionLimitPolicyRepository {
 		});
 	}
 
+	/**
+	 * Locks the projects that a write gives a policy. Take it before the settings lock: a
+	 * project delete takes the project lock first too, so the two writes cannot deadlock.
+	 */
+	async lockProjectsForAssignment(projectIds: string[], ctx: OperationContext): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		if (manager.connection.options.type !== 'postgres') return;
+
+		for (const batch of chunkIds(projectIds)) {
+			await manager.find(Project, {
+				select: { id: true },
+				where: { id: In(batch) },
+				lock: { mode: 'for_key_share' },
+			});
+		}
+	}
+
 	/** Each policy of each project, or of the given projects. One row for each assignment. */
 	async findProjectPolicies(
 		ctx: OperationContext,
