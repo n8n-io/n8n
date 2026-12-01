@@ -77,10 +77,11 @@ user already named the credential in their message — use it directly.
 
 **Ask which auth type to use when a service supports more than one** only for a
 standalone credential request: `setup_credentials` outside any workflow. That
-picker is locked to a single `credentialType`. Check existing credentials first
-(from `search_credential_types` or `list_credentials`): if exactly one
-candidate type already has existing credentials and the user did not ask for a
-new credential or name an auth type ("api key", "oauth"), skip the question and
+picker is locked to a single `credentialType`. Skip the question and open setup
+directly when the user named an auth type ("api key", "oauth"). Otherwise, check
+existing credentials first (from `search_credential_types` or
+`list_credentials`): if exactly one candidate type already has existing
+credentials and the user did not ask for a new credential, skip the question and
 open setup for that type so the user can reuse it. Otherwise, when
 `search_credential_types` returns more than one auth option (e.g. `notionApi`
 and `notionOAuth2Api`), use `ask_user` with a single-select, OAuth2 first and
