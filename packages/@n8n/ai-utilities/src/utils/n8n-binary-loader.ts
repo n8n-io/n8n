@@ -19,6 +19,8 @@ import { file as tmpFile, type DirectoryResult } from 'tmp-promise';
 import { getMetadataFiltersValues } from './helpers';
 import { N8nPdfLoader } from './loaders/n8n-pdf-loader';
 
+type Loader = N8nPdfLoader | CSVLoader | EPubLoader | DocxLoader | TextLoader | JSONLoader;
+
 const SUPPORTED_MIME_TYPES = {
 	auto: ['*/*'],
 	pdfLoader: ['application/pdf'],
@@ -105,7 +107,7 @@ export class N8nBinaryLoader {
 		mimeType: string,
 		filePathOrBlob: string | Blob,
 		itemIndex: number,
-	): Promise<N8nPdfLoader | CSVLoader | EPubLoader | DocxLoader | TextLoader | JSONLoader> {
+	): Promise<{ loader: Loader; cleanupTmpFile?: DirectoryResult['cleanup'] }> {
 		switch (mimeType) {
 			case 'application/pdf':
 				const splitPages = this.context.getNodeParameter(
@@ -113,7 +115,7 @@ export class N8nBinaryLoader {
 					itemIndex,
 					false,
 				) as boolean;
-				return new N8nPdfLoader(filePathOrBlob, { splitPages });
+				return { loader: new N8nPdfLoader(filePathOrBlob, { splitPages }) };
 			case 'text/csv':
 				const column = this.context.getNodeParameter(
 					`${this.optionsPrefix}column`,
@@ -125,23 +127,27 @@ export class N8nBinaryLoader {
 					itemIndex,
 					',',
 				) as string;
-				return new CSVLoader(filePathOrBlob, { column: column ?? undefined, separator });
+				return {
+					loader: new CSVLoader(filePathOrBlob, { column: column ?? undefined, separator }),
+				};
 			case 'application/epub+zip':
 				// EPubLoader currently does not accept Blobs https://github.com/langchain-ai/langchainjs/issues/1623
-				let filePath: string;
 				if (filePathOrBlob instanceof Blob) {
 					const tmpFileData = await tmpFile({ prefix: 'epub-loader-' });
-					const bufferData = await filePathOrBlob.arrayBuffer();
-					await pipeline([new Uint8Array(bufferData)], createWriteStream(tmpFileData.path));
-					return new EPubLoader(tmpFileData.path);
-				} else {
-					filePath = filePathOrBlob;
+					try {
+						const bufferData = await filePathOrBlob.arrayBuffer();
+						await pipeline([new Uint8Array(bufferData)], createWriteStream(tmpFileData.path));
+					} catch (error) {
+						await tmpFileData.cleanup();
+						throw error;
+					}
+					return { loader: new EPubLoader(tmpFileData.path), cleanupTmpFile: tmpFileData.cleanup };
 				}
-				return new EPubLoader(filePath);
+				return { loader: new EPubLoader(filePathOrBlob) };
 			case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
-				return new DocxLoader(filePathOrBlob);
+				return { loader: new DocxLoader(filePathOrBlob) };
 			case 'text/plain':
-				return new TextLoader(filePathOrBlob);
+				return { loader: new TextLoader(filePathOrBlob) };
 			case 'application/json':
 				const pointers = this.context.getNodeParameter(
 					`${this.optionsPrefix}pointers`,
@@ -149,15 +155,13 @@ export class N8nBinaryLoader {
 					'',
 				) as string;
 				const pointersArray = pointers.split(',').map((pointer) => pointer.trim());
-				return new JSONLoader(filePathOrBlob, pointersArray);
+				return { loader: new JSONLoader(filePathOrBlob, pointersArray) };
 			default:
-				return new TextLoader(filePathOrBlob);
+				return { loader: new TextLoader(filePathOrBlob) };
 		}
 	}
 
-	private async loadDocuments(
-		loader: N8nPdfLoader | CSVLoader | EPubLoader | DocxLoader | TextLoader | JSONLoader,
-	): Promise<Document[]> {
+	private async loadDocuments(loader: Loader): Promise<Document[]> {
 		return this.textSplitter
 			? await this.textSplitter.splitDocuments(await loader.load())
 			: await loader.load();
@@ -217,11 +221,12 @@ export class N8nBinaryLoader {
 		await this.validateMimeType(mimeType, selectedLoader);
 
 		const filePathOrBlob = await this.getFilePathOrBlob(binaryData, mimeType);
-		const cleanupTmpFile: DirectoryResult['cleanup'] | undefined = undefined;
-		const loader = await this.getLoader(mimeType, filePathOrBlob, itemIndex);
-		const loadedDoc = await this.loadDocuments(loader);
-
-		docs.push(...loadedDoc);
+		const { loader, cleanupTmpFile } = await this.getLoader(mimeType, filePathOrBlob, itemIndex);
+		try {
+			docs.push(...(await this.loadDocuments(loader)));
+		} finally {
+			await this.cleanupTmpFileIfNeeded(cleanupTmpFile);
+		}
 
 		if (metadata) {
 			docs.forEach((document) => {
@@ -231,8 +236,6 @@ export class N8nBinaryLoader {
 				};
 			});
 		}
-
-		await this.cleanupTmpFileIfNeeded(cleanupTmpFile);
 
 		return docs;
 	}
