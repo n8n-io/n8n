@@ -75,6 +75,13 @@ const typeV2 = describeVersion(2, [
 			{ name: 'Basic Auth', value: 'basicAuth' },
 		],
 	},
+	{
+		displayName: 'API Key',
+		name: 'apiKey',
+		type: 'string',
+		typeOptions: { password: true },
+		default: '',
+	},
 ]);
 typeV2.credentials = [
 	{ name: 'httpBasicAuth', displayOptions: { show: { authentication: ['basicAuth'] } } },
@@ -264,7 +271,7 @@ describe('NodeVersionChangeBanner', () => {
 	it('masks the old and new default of a password parameter', () => {
 		const { getByTestId, queryByText } = renderBanner({
 			changedDefaults: [
-				{ name: 'password', displayName: 'Password', oldDefault: 'old-key', newDefault: 'new-key' },
+				{ name: 'apiKey', displayName: 'API Key', oldDefault: 'old-key', newDefault: 'new-key' },
 			],
 		});
 
