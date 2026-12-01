@@ -2,7 +2,7 @@ import { DEFAULT_EXECUTION_LIMIT_SETTINGS } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
-import { ProjectRepository, SettingsRepository, TransactionRunner } from '@n8n/db';
+import { ProjectRepository, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
@@ -13,7 +13,6 @@ import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitPolicyRepository } from '../execution-limit-policy.repository';
 import type { ExecutionLimitsEventMap } from '../execution-limits.events';
 import { ExecutionLimitsService } from '../execution-limits.service';
-import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
 import { assignPolicyToGroup, assignPolicyToProject, insertPolicy } from './policy-rows';
 
 const USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11';
@@ -36,6 +35,7 @@ describe('ExecutionLimitsService', () => {
 		isLicensedSpy = vi
 			.spyOn(Container.get(LicenseState), 'isExecutionLimitsLicensed')
 			.mockReturnValue(true);
+		// The delete of a project also deletes its limit.
 		await testDb.truncate(['Project', 'Settings', 'ExecutionLimitAudit']);
 		await Container.get(DataSource).getRepository(ExecutionLimitPolicy).delete({});
 		events.length = 0;
@@ -57,6 +57,13 @@ describe('ExecutionLimitsService', () => {
 			},
 			order: { id: 'ASC' },
 		});
+	}
+
+	async function removeLimitInTransaction(projectId: string) {
+		return await Container.get(TransactionRunner).run(
+			{},
+			async (ctx) => await service.removeLimitOfDeletedProject(projectId, USER_ID, undefined, ctx),
+		);
 	}
 
 	afterAll(async () => {
@@ -84,11 +91,12 @@ describe('ExecutionLimitsService', () => {
 		it('keeps the settings that a change does not name', async () => {
 			await service.updateSettings({ periodUnit: 'week', instanceMaxExecutions: 1000 }, USER_ID);
 
-			await service.updateSettings({ instanceMaxExecutions: 500 }, USER_ID);
+			await service.updateSettings({ defaultProjectMaxExecutions: 50 }, USER_ID);
 
 			expect(await service.getSettings()).toEqual({
 				periodUnit: 'week',
-				instanceMaxExecutions: 500,
+				instanceMaxExecutions: 1000,
+				defaultProjectMaxExecutions: 50,
 			});
 		});
 
@@ -112,43 +120,42 @@ describe('ExecutionLimitsService', () => {
 			expect(await readAuditRows()).toHaveLength(1);
 		});
 
-		const saveRowOfOlderVersion = async () =>
-			await Container.get(SettingsRepository).upsertByKey(
-				'features.executionLimits',
-				JSON.stringify({
-					periodUnit: 'week',
-					instanceMaxExecutions: 1000,
-					defaultProjectMaxExecutions: 50,
-				}),
-				false,
-				{},
+		it('rejects a default limit for new projects above the instance limit', async () => {
+			await service.updateSettings(
+				{
+					instanceMaxExecutions: 100,
+					defaultProjectMaxExecutions: 100,
+				},
+				USER_ID,
 			);
 
-		it('reads a row that an older version saved with a default project limit', async () => {
-			await saveRowOfOlderVersion();
+			await expect(
+				service.updateSettings({ defaultProjectMaxExecutions: 101 }, USER_ID),
+			).rejects.toThrow(BadRequestError);
+			await expect(service.updateSettings({ instanceMaxExecutions: 99 }, USER_ID)).rejects.toThrow(
+				BadRequestError,
+			);
 
-			const settings = await service.getSettings();
-
-			expect(settings).toEqual({ periodUnit: 'week', instanceMaxExecutions: 1000 });
-			expect(settings).not.toHaveProperty('defaultProjectMaxExecutions');
+			expect(await service.getSettings()).toMatchObject({
+				instanceMaxExecutions: 100,
+				defaultProjectMaxExecutions: 100,
+			});
 		});
 
-		it('saves a change on top of a row that has a default project limit, without that key', async () => {
-			await saveRowOfOlderVersion();
+		it('accepts an instance limit below a project limit and keeps the project limit', async () => {
+			const project = await createTeamProject();
+			await service.setProjectLimits([{ projectId: project.id, maxExecutions: 500 }], USER_ID);
 
-			const saved = await service.updateSettings({ instanceMaxExecutions: 500 }, USER_ID);
+			await service.updateSettings({ instanceMaxExecutions: 100 }, USER_ID);
 
-			expect(saved).toEqual({ periodUnit: 'week', instanceMaxExecutions: 500 });
-			const row = await Container.get(SettingsRepository).findByKey('features.executionLimits');
-			expect(JSON.parse(row?.value ?? '{}')).toEqual({
-				periodUnit: 'week',
-				instanceMaxExecutions: 500,
-			});
+			expect(await service.getProjectLimits()).toEqual([
+				{ projectId: project.id, maxExecutions: 500 },
+			]);
 		});
 	});
 
 	describe('getApplicableLimits', () => {
-		it('returns the saved instance limit from memory after each write', async () => {
+		it('returns the saved limits of a project from memory after each write', async () => {
 			const project = await createTeamProject();
 
 			await service.updateSettings({ periodUnit: 'day', instanceMaxExecutions: 1000 }, USER_ID);
@@ -156,47 +163,144 @@ describe('ExecutionLimitsService', () => {
 				periodUnit: 'day',
 				instanceMaxExecutions: 1000,
 				projectMaxExecutions: null,
-				projectPolicy: null,
 			});
 
-			await service.updateSettings({ instanceMaxExecutions: null }, USER_ID);
-			expect(service.getApplicableLimits(project.id)?.instanceMaxExecutions).toBeNull();
+			await service.setProjectLimits([{ projectId: project.id, maxExecutions: 50 }], USER_ID);
+			expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBe(50);
+
+			await service.removeProjectLimits([project.id], USER_ID);
+			expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBeNull();
+		});
+	});
+
+	describe('project limits', () => {
+		it('sets the limit of many projects and reads them back', async () => {
+			const [first, second] = [await createTeamProject(), await createTeamProject()];
+			const limits = [
+				{ projectId: first.id, maxExecutions: 10 },
+				{ projectId: second.id, maxExecutions: 20 },
+			];
+
+			await service.setProjectLimits(limits, USER_ID);
+
+			expect(await service.getProjectLimits()).toEqual(expect.arrayContaining(limits));
+			expect(await service.getProjectLimits([second.id])).toEqual([limits[1]]);
 		});
 
-		it('returns the limit of the policy of a project after a snapshot reload', async () => {
-			const [limited, free] = [await createTeamProject(), await createTeamProject()];
-			await assignPolicyToProject(await insertPolicy({ maxExecutions: 25 }), limited.id);
-
-			await Container.get(ExecutionLimitsSnapshot).reload();
-
-			expect(service.getApplicableLimits(limited.id)?.projectMaxExecutions).toBe(25);
-			expect(service.getApplicableLimits(free.id)?.projectMaxExecutions).toBeNull();
-		});
-		it('applies the lowest policy of a project with two rows, and names that policy', async () => {
+		it('replaces the limit of a project that has one', async () => {
 			const project = await createTeamProject();
-			const high = await insertPolicy({ name: 'High', maxExecutions: 500 });
-			const low = await insertPolicy({ name: 'Low', maxExecutions: 20 });
-			await assignPolicyToProject(high, project.id);
-			await assignPolicyToProject(low, project.id);
+			await service.setProjectLimits([{ projectId: project.id, maxExecutions: 10 }], USER_ID);
 
-			await Container.get(ExecutionLimitsSnapshot).reload();
+			await service.setProjectLimits([{ projectId: project.id, maxExecutions: 20 }], USER_ID);
 
-			expect(service.getApplicableLimits(project.id)).toMatchObject({
-				projectMaxExecutions: 20,
-				projectPolicy: { id: low, name: 'Low' },
-			});
+			expect(await service.getProjectLimits()).toEqual([
+				{ projectId: project.id, maxExecutions: 20 },
+			]);
 		});
 
-		it('accepts an instance limit below the policy of a project and keeps the policy', async () => {
+		it('rejects a batch with an unknown project and sets no limit', async () => {
 			const project = await createTeamProject();
-			await assignPolicyToProject(await insertPolicy({ maxExecutions: 500 }), project.id);
 
+			await expect(
+				service.setProjectLimits(
+					[
+						{ projectId: project.id, maxExecutions: 10 },
+						{ projectId: 'unknown-project', maxExecutions: 10 },
+					],
+					USER_ID,
+				),
+			).rejects.toThrow('These projects do not exist: unknown-project');
+
+			expect(await service.getProjectLimits()).toEqual([]);
+		});
+
+		it('rejects a batch that names a project two times', async () => {
+			const project = await createTeamProject();
+
+			await expect(
+				service.setProjectLimits(
+					[
+						{ projectId: project.id, maxExecutions: 10 },
+						{ projectId: project.id, maxExecutions: 20 },
+					],
+					USER_ID,
+				),
+			).rejects.toThrow(BadRequestError);
+		});
+
+		it.each([0, 1.5, 2_147_483_648])('rejects the out of range limit %d', async (maxExecutions) => {
+			const project = await createTeamProject();
+
+			await expect(
+				service.setProjectLimits([{ projectId: project.id, maxExecutions }], USER_ID),
+			).rejects.toThrow(BadRequestError);
+		});
+
+		it('rejects a limit above the instance limit and sets no limit', async () => {
+			const [first, second] = [await createTeamProject(), await createTeamProject()];
 			await service.updateSettings({ instanceMaxExecutions: 100 }, USER_ID);
 
-			expect(service.getApplicableLimits(project.id)).toMatchObject({
-				instanceMaxExecutions: 100,
-				projectMaxExecutions: 500,
-			});
+			await expect(
+				service.setProjectLimits(
+					[
+						{ projectId: first.id, maxExecutions: 100 },
+						{ projectId: second.id, maxExecutions: 101 },
+					],
+					USER_ID,
+				),
+			).rejects.toThrow(BadRequestError);
+
+			expect(await service.getProjectLimits()).toEqual([]);
+			expect(events).toHaveLength(1);
+			expect(await readAuditRows()).toHaveLength(1);
+		});
+
+		it('removes the limit of the given projects only', async () => {
+			const [first, second] = [await createTeamProject(), await createTeamProject()];
+			await service.setProjectLimits(
+				[
+					{ projectId: first.id, maxExecutions: 10 },
+					{ projectId: second.id, maxExecutions: 20 },
+				],
+				USER_ID,
+			);
+
+			await service.removeProjectLimits([first.id, 'project-with-no-limit'], USER_ID);
+
+			expect(await service.getProjectLimits()).toEqual([
+				{ projectId: second.id, maxExecutions: 20 },
+			]);
+		});
+
+		it('removes the limit of a project when the project is deleted', async () => {
+			const project = await createTeamProject();
+			await service.setProjectLimits([{ projectId: project.id, maxExecutions: 10 }], USER_ID);
+
+			await Container.get(ProjectRepository).delete({ id: project.id });
+
+			expect(await service.getProjectLimits()).toEqual([]);
+		});
+	});
+
+	describe('default limit for new projects', () => {
+		it('copies the default limit to the project and keeps it when the default changes', async () => {
+			const project = await createTeamProject();
+			await service.updateSettings({ defaultProjectMaxExecutions: 50 }, USER_ID);
+
+			await service.applyDefaultLimitToNewProject(project.id);
+			await service.updateSettings({ defaultProjectMaxExecutions: null }, USER_ID);
+
+			expect(await service.getProjectLimits([project.id])).toEqual([
+				{ projectId: project.id, maxExecutions: 50 },
+			]);
+		});
+
+		it('sets no limit when there is no default limit', async () => {
+			const project = await createTeamProject();
+
+			await service.applyDefaultLimitToNewProject(project.id);
+
+			expect(await service.getProjectLimits()).toEqual([]);
 		});
 	});
 
@@ -222,12 +326,42 @@ describe('ExecutionLimitsService', () => {
 			expect(await readAuditRows()).toEqual(events);
 		});
 
+		it('records one row and emits one event for each project limit that is set, changed or removed', async () => {
+			const [first, second] = [await createTeamProject(), await createTeamProject()];
+			const project = { field: 'projectMaxExecutions', policyId: null, updatedBy: USER_ID };
+
+			await service.setProjectLimits(
+				[
+					{ projectId: first.id, maxExecutions: 10 },
+					{ projectId: second.id, maxExecutions: 20 },
+				],
+				USER_ID,
+			);
+			await service.setProjectLimits([{ projectId: first.id, maxExecutions: 30 }], USER_ID);
+			await service.removeProjectLimits([second.id], USER_ID);
+			await (await removeLimitInTransaction(first.id))();
+
+			expect(events).toEqual([
+				{ ...project, projectId: first.id, oldValue: null, newValue: 10 },
+				{ ...project, projectId: second.id, oldValue: null, newValue: 20 },
+				{ ...project, projectId: first.id, oldValue: 10, newValue: 30 },
+				{ ...project, projectId: second.id, oldValue: 20, newValue: null },
+				{ ...project, projectId: first.id, oldValue: 30, newValue: null },
+			]);
+			expect(await readAuditRows()).toEqual(events);
+		});
+
 		it('records and emits nothing for a write that changes no value', async () => {
+			const project = await createTeamProject();
 			await service.updateSettings({ instanceMaxExecutions: 1000 }, USER_ID);
+			await service.setProjectLimits([{ projectId: project.id, maxExecutions: 10 }], USER_ID);
 			events.length = 0;
 			const rowsBefore = await readAuditRows();
 
 			await service.updateSettings({ instanceMaxExecutions: 1000 }, USER_ID);
+			await service.setProjectLimits([{ projectId: project.id, maxExecutions: 10 }], USER_ID);
+			await service.removeProjectLimits(['project-with-no-limit'], USER_ID);
+			await (await removeLimitInTransaction('project-with-no-limit'))();
 
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual(rowsBefore);
@@ -259,7 +393,6 @@ describe('ExecutionLimitsService', () => {
 	describe('policies', () => {
 		const policyRows = async () =>
 			await Container.get(DataSource).getRepository(ExecutionLimitPolicy).find();
-		const reload = async () => await Container.get(ExecutionLimitsSnapshot).reload();
 		const repository = () => Container.get(ExecutionLimitPolicyRepository);
 
 		describe('createPolicy', () => {
@@ -343,17 +476,17 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		describe('updatePolicy', () => {
-			it('gives a new maximum to every project of the policy after one snapshot reload', async () => {
+			it('gives a new maximum to every project of the policy', async () => {
 				const [first, second] = [await createTeamProject(), await createTeamProject()];
 				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
 				await assignPolicyToProject(policyId, first.id);
 				await assignPolicyToProject(policyId, second.id);
-				await reload();
 
 				await service.updatePolicy(policyId, { maxExecutions: 30 }, USER_ID);
 
-				expect(service.getApplicableLimits(first.id)?.projectMaxExecutions).toBe(30);
-				expect(service.getApplicableLimits(second.id)?.projectMaxExecutions).toBe(30);
+				expect(
+					(await repository().findProjectPolicies({})).map(({ maxExecutions }) => maxExecutions),
+				).toEqual([30, 30]);
 				const expected = {
 					projectId: null,
 					policyId,
@@ -479,19 +612,17 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		describe('deletePolicy', () => {
-			it('records one policy row, removes the assignments and lifts the limit', async () => {
+			it('records one policy row and removes the assignments', async () => {
 				const project = await createTeamProject();
 				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
 				await assignPolicyToProject(policyId, project.id);
 				await assignPolicyToGroup(policyId, 'newProjects');
-				await reload();
 
 				await service.deletePolicy(policyId, USER_ID);
 
 				expect(await policyRows()).toEqual([]);
 				expect(await repository().findProjectPolicies({})).toEqual([]);
 				expect(await repository().findGroupPolicyId('newProjects', {})).toBeNull();
-				expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBeNull();
 				const expected = {
 					projectId: null,
 					policyId,
@@ -562,8 +693,8 @@ describe('ExecutionLimitsService', () => {
 				projectChange(first.id, policyId, null, policyId),
 				projectChange(second.id, policyId, null, policyId),
 			]);
-			expect(service.getApplicableLimits(first.id)?.projectMaxExecutions).toBe(15);
-			expect(service.getApplicableLimits(second.id)?.projectMaxExecutions).toBe(15);
+			expect(await policyIdsOf(first.id)).toEqual([policyId]);
+			expect(await policyIdsOf(second.id)).toEqual([policyId]);
 		});
 
 		it('names the lowest policy as the old policy of a project with two rows, and leaves one row', async () => {
@@ -662,42 +793,6 @@ describe('ExecutionLimitsService', () => {
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual([]);
 		});
-
-		it('records the policy that a deleted project loses, in the transaction of the delete', async () => {
-			const project = await createTeamProject();
-			const policyId = await insertPolicy();
-			await assignPolicyToProject(policyId, project.id);
-
-			const announce = await Container.get(TransactionRunner).run(
-				{},
-				async (ctx) =>
-					await service.recordPolicyOfDeletedProject(project.id, USER_ID, undefined, ctx),
-			);
-			expect(events).toEqual([]);
-			await announce();
-
-			expect(await policyIdsOf(project.id)).toEqual([]);
-			expect(events).toEqual([projectChange(project.id, policyId, policyId, null)]);
-			expect(await readAuditRows()).toEqual(events);
-		});
-
-		it('records nothing and takes no settings lock for a deleted project with no policy', async () => {
-			const project = await createTeamProject();
-
-			const announce = await Container.get(TransactionRunner).run(
-				{},
-				async (ctx) =>
-					await service.recordPolicyOfDeletedProject(project.id, USER_ID, undefined, ctx),
-			);
-			await announce();
-
-			expect(events).toEqual([]);
-			expect(await readAuditRows()).toEqual([]);
-			// The lock creates the settings row, so no row means no lock.
-			expect(
-				await Container.get(SettingsRepository).findByKey('features.executionLimits'),
-			).toBeNull();
-		});
 	});
 
 	describe('group assignments', () => {
@@ -761,61 +856,6 @@ describe('ExecutionLimitsService', () => {
 			await service.unassignPolicyFromGroup('newProjects', USER_ID);
 
 			expect(await repository().findProjectPolicies({}, [project.id])).toHaveLength(1);
-		});
-	});
-
-	describe('policy of a new project', () => {
-		it('assigns nothing and records nothing when no group policy is set', async () => {
-			const project = await createTeamProject();
-
-			await service.assignNewProjectsPolicyTo(project.id);
-
-			expect(await policyIdsOf(project.id)).toEqual([]);
-			expect(events).toEqual([]);
-			expect(await readAuditRows()).toEqual([]);
-		});
-
-		it('assigns the group policy and records one row with no user', async () => {
-			const project = await createTeamProject();
-			const policyId = await insertPolicy({ maxExecutions: 12 });
-			await assignPolicyToGroup(policyId, 'newProjects');
-
-			await service.assignNewProjectsPolicyTo(project.id);
-
-			expect(await policyIdsOf(project.id)).toEqual([policyId]);
-			const expected = {
-				projectId: project.id,
-				policyId,
-				field: 'projectPolicy',
-				oldValue: null,
-				newValue: policyId,
-				updatedBy: null,
-			};
-			expect(events).toEqual([expected]);
-			expect(await readAuditRows()).toEqual([expected]);
-			expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBe(12);
-		});
-
-		it('keeps the policy that the project has already and records nothing', async () => {
-			const project = await createTeamProject();
-			const [own, group] = [await insertPolicy(), await insertPolicy()];
-			await assignPolicyToProject(own, project.id);
-			await assignPolicyToGroup(group, 'newProjects');
-
-			await service.assignNewProjectsPolicyTo(project.id);
-
-			expect(await policyIdsOf(project.id)).toEqual([own]);
-			expect(events).toEqual([]);
-			expect(await readAuditRows()).toEqual([]);
-		});
-
-		it('does not assign the policy of the personal projects group', async () => {
-			const project = await createTeamProject();
-			await assignPolicyToGroup(await insertPolicy(), 'personalProjects');
-
-			await service.assignNewProjectsPolicyTo(project.id);
-
-			expect(await policyIdsOf(project.id)).toEqual([]);
 		});
 	});
 });

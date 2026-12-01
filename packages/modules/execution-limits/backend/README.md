@@ -35,10 +35,9 @@ succeeds or the period ends, so it can be older.
 
 ## Limit policies
 
-A project gets its limit from the policies in `execution_limit_policy` that are assigned to
-it in `execution_limit_policy_assignment`. Each project counts its own executions. If a
-project has several policies, the lowest maximum applies. The period and the instance limit
-are in the `features.executionLimits` settings row.
+A policy is stored in `execution_limit_policy` and assigned to projects in
+`execution_limit_policy_assignment`. The limit of a project still comes from
+`project_execution_limit`: the limit check does not read the policies.
 
 Write policies and assignments through `ExecutionLimitsService` only. Each write locks the
 settings row. A write that changes a value adds rows to `execution_limit_audit` and reloads
@@ -48,8 +47,6 @@ the limits in memory.
 - Only a team project can get a policy. A personal project is rejected.
 - The maximum of a policy cannot be above the instance limit. A lower instance limit is
   accepted later, and the policy stays as it is.
-- A new team project gets the policy of the `newProjects` group. A change of that group
-  does not change existing projects.
 - A deleted policy removes its assignments. The audit table gets one row for the policy.
 
 ## Limit check

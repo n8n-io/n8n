@@ -61,7 +61,6 @@ describe('ProjectService', () => {
 			'Settings',
 			'ExecutionLimitAudit',
 		]);
-		await Container.get(DataSource).getRepository('ExecutionLimitPolicy').delete({});
 	});
 
 	afterAll(async () => {
@@ -69,121 +68,79 @@ describe('ProjectService', () => {
 		await testDb.terminate();
 	});
 
-	describe('execution limit policies', () => {
-		const changes: unknown[] = [];
+	describe('createTeamProject', () => {
+		it('gives the new project the default execution limit', async () => {
+			const executionLimitsService = Container.get(ExecutionLimitsService);
+			await executionLimitsService.updateSettings({ defaultProjectMaxExecutions: 50 }, null);
+
+			const project = await projectService.createTeamProject(await createOwner(), {
+				name: 'Team',
+			});
+
+			expect(await executionLimitsService.getProjectLimits([project.id])).toEqual([
+				{ projectId: project.id, maxExecutions: 50 },
+			]);
+		});
+	});
+
+	describe('deleteProject', () => {
+		const removals: unknown[] = [];
 		let executionLimitsService: ExecutionLimitsService;
 		let owner: User;
+		let project: Project;
 
-		const assignmentsOf = async (projectId: string) =>
-			(
-				await Container.get(DataSource)
-					.getRepository('ExecutionLimitPolicyAssignment')
-					.findBy({ projectId })
-			).map((row) => (row as { policyId: string }).policyId);
-
-		const readPolicyRows = async () =>
-			await Container.get(DataSource)
+		async function readRemovalRows() {
+			return await Container.get(DataSource)
 				.getRepository('ExecutionLimitAudit')
 				.find({
-					select: ['projectId', 'policyId', 'field', 'oldValue', 'newValue', 'updatedBy'],
-					where: { field: 'projectPolicy' },
-					order: { id: 'ASC' },
+					select: ['projectId', 'field', 'oldValue', 'newValue', 'updatedBy'],
+					where: { field: 'projectMaxExecutions', newValue: IsNull() },
 				});
+		}
 
 		beforeAll(() => {
 			executionLimitsService = Container.get(ExecutionLimitsService);
-			Container.get(EventService).on('execution-limit-updated', (event) => changes.push(event));
+			Container.get(EventService).on('execution-limit-updated', (event) => removals.push(event));
 		});
 
 		beforeEach(async () => {
 			owner = await createOwner();
-			changes.length = 0;
-		});
-
-		it('gives a new team project the policy of the newProjects group', async () => {
-			const policy = await executionLimitsService.createPolicy(
-				{ name: 'New projects', maxExecutions: 50 },
+			project = await createTeamProject('Limited', owner);
+			await executionLimitsService.setProjectLimits(
+				[{ projectId: project.id, maxExecutions: 10 }],
 				owner.id,
 			);
-			await executionLimitsService.assignPolicyToGroup(policy.id, 'newProjects', owner.id);
-			changes.length = 0;
+			removals.length = 0;
+		});
 
-			const project = await projectService.createTeamProject(owner, { name: 'Team' });
+		it('records the removal of the execution limit of the project', async () => {
+			await projectService.deleteProject(owner, project.id);
 
-			expect(await assignmentsOf(project.id)).toEqual([policy.id]);
-			expect(executionLimitsService.getApplicableLimits(project.id)?.projectMaxExecutions).toBe(50);
-			expect(await readPolicyRows()).toEqual([
-				{
-					projectId: project.id,
-					policyId: policy.id,
-					field: 'projectPolicy',
-					oldValue: null,
-					newValue: policy.id,
-					updatedBy: null,
-				},
+			const removal = {
+				projectId: project.id,
+				field: 'projectMaxExecutions',
+				oldValue: 10,
+				newValue: null,
+				updatedBy: owner.id,
+			};
+			expect(removals).toEqual([{ ...removal, policyId: null }]);
+			expect(await readRemovalRows()).toEqual([removal]);
+		});
+
+		it('keeps the execution limit and records nothing when the project delete fails', async () => {
+			vi.spyOn(Container.get(ProjectRepository), 'removeProjectForDeletion').mockRejectedValueOnce(
+				new Error('The project delete failed'),
+			);
+
+			await expect(projectService.deleteProject(owner, project.id)).rejects.toThrow(
+				'The project delete failed',
+			);
+
+			expect(await executionLimitsService.getProjectLimits([project.id])).toEqual([
+				{ projectId: project.id, maxExecutions: 10 },
 			]);
-			expect(changes).toHaveLength(1);
-		});
-
-		it('gives a new team project no policy when the group has none', async () => {
-			const project = await projectService.createTeamProject(owner, { name: 'Team' });
-
-			expect(await assignmentsOf(project.id)).toEqual([]);
-			expect(changes).toEqual([]);
-		});
-
-		describe('deleteProject', () => {
-			let project: Project;
-			let policyId: string;
-
-			beforeEach(async () => {
-				project = await createTeamProject('Limited', owner);
-				({ id: policyId } = await executionLimitsService.createPolicy(
-					{ name: 'Limited', maxExecutions: 10 },
-					owner.id,
-				));
-				await executionLimitsService.assignPolicyToProjects(policyId, [project.id], owner.id);
-				changes.length = 0;
-			});
-
-			it('records the removal of the policy of the project', async () => {
-				await projectService.deleteProject(owner, project.id);
-
-				const removal = {
-					projectId: project.id,
-					policyId,
-					field: 'projectPolicy',
-					oldValue: policyId,
-					newValue: null,
-					updatedBy: owner.id,
-				};
-				expect(changes).toEqual([expect.objectContaining(removal)]);
-				expect(
-					await Container.get(DataSource)
-						.getRepository('ExecutionLimitAudit')
-						.find({
-							select: ['projectId', 'policyId', 'field', 'oldValue', 'newValue', 'updatedBy'],
-							where: { field: 'projectPolicy', newValue: IsNull() },
-						}),
-				).toEqual([removal]);
-				expect(await assignmentsOf(project.id)).toEqual([]);
-			});
-
-			it('keeps the policy and records nothing when the project delete fails', async () => {
-				vi.spyOn(
-					Container.get(ProjectRepository),
-					'removeProjectForDeletion',
-				).mockRejectedValueOnce(new Error('The project delete failed'));
-				const rowsBefore = await readPolicyRows();
-
-				await expect(projectService.deleteProject(owner, project.id)).rejects.toThrow(
-					'The project delete failed',
-				);
-
-				expect(await assignmentsOf(project.id)).toEqual([policyId]);
-				expect(changes).toEqual([]);
-				expect(await readPolicyRows()).toEqual(rowsBefore);
-			});
+			expect(removals).toEqual([]);
+			expect(await readRemovalRows()).toEqual([]);
 		});
 	});
 

@@ -2,6 +2,12 @@ import type { ExecutionLimitPeriodUnit, ExecutionLimitSettings } from '@n8n/api-
 
 import type { ExecutionLimitPolicyGroup } from './execution-limit-policy-group-assignment.entity';
 
+/** The execution limit of one project, as stored. */
+export type ProjectLimit = {
+	projectId: string;
+	maxExecutions: number;
+};
+
 /** What an admin sets on a policy. */
 export type PolicyValues = {
 	name: string;
@@ -28,8 +34,6 @@ export type ApplicableLimits = {
 	periodUnit: ExecutionLimitPeriodUnit;
 	instanceMaxExecutions: number | null;
 	projectMaxExecutions: number | null;
-	/** The policy that sets `projectMaxExecutions`. */
-	projectPolicy: Pick<Policy, 'id' | 'name'> | null;
 };
 
 /**
@@ -37,7 +41,11 @@ export type ApplicableLimits = {
  * are the policy of a project or of the group, as a policy id.
  */
 export type ExecutionLimitField =
-	| keyof Pick<ExecutionLimitSettings, 'periodUnit' | 'instanceMaxExecutions'>
+	| keyof Pick<
+			ExecutionLimitSettings,
+			'periodUnit' | 'instanceMaxExecutions' | 'defaultProjectMaxExecutions'
+	  >
+	| keyof Pick<ApplicableLimits, 'projectMaxExecutions'>
 	| 'policy'
 	| 'projectPolicy'
 	| 'newProjectsPolicy';
