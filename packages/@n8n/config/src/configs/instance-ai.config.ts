@@ -34,7 +34,9 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_MODEL')
 	model: string = 'anthropic/claude-opus-5-5';
 
-	/** Base URL for an OpenAI-compatible endpoint (e.g. "http://localhost:1234/v1" for LM Studio). */
+	/**
+	 * Base URL for an OpenAI-compatible endpoint, for example `http://localhost:1234/v1` for LM Studio. An `openai/` model on a custom endpoint gets no default reasoning effort from n8n, so the model's default applies; explicitly configured effort is still sent.
+	 */
 	@Env('N8N_INSTANCE_AI_MODEL_URL')
 	modelUrl: string = '';
 

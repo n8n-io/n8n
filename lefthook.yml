@@ -30,7 +30,10 @@ pre-commit:
         - merge
         - rebase
     prettier_check:
-      glob: 'packages/**/*.{vue,yml,md,css,scss}'
+      glob:
+        - 'packages/**/*.{vue,yml,md,css,scss}'
+        # Biome ignores this file. See `.prettierignore`.
+        - 'packages/frontend/@n8n/i18n/src/locales/en.json'
       run: pnpm prettier --write --ignore-unknown --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
       skip:
