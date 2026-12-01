@@ -228,6 +228,17 @@ export const mcpServerToolCandidateReasonSchema = z.enum([
 ]);
 export type McpServerToolCandidateReason = z.infer<typeof mcpServerToolCandidateReasonSchema>;
 
+export const mcpServerAgentUnavailableReasonSchema = z.enum(['not_published', 'needs_approval']);
+export type McpServerAgentUnavailableReason = z.infer<typeof mcpServerAgentUnavailableReasonSchema>;
+
+export const mcpServerAgentToolCandidateReasonSchema = z.enum([
+	...mcpServerAgentUnavailableReasonSchema.options,
+	'already_added',
+]);
+export type McpServerAgentToolCandidateReason = z.infer<
+	typeof mcpServerAgentToolCandidateReasonSchema
+>;
+
 /**
  * Why a tool is broken. A broken tool stays in the list, and a call returns the reason.
  * `moved`: the workflow still exists, but another project owns it now.
@@ -235,6 +246,7 @@ export type McpServerToolCandidateReason = z.infer<typeof mcpServerToolCandidate
  */
 export const mcpServerToolBrokenReasonSchema = z.enum([
 	...mcpServerWorkflowUnavailableReasonSchema.options,
+	'needs_approval',
 	'deleted',
 	'moved',
 	'invalid_fixed_value',
@@ -402,6 +414,7 @@ export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 	sourceName: z.string().nullable(),
 	inputs: z.array(mcpServerToolInputFieldSchema),
 	outputs: z.array(mcpServerToolFieldSchema).nullable(),
+	agentInstructions: z.string().nullable().optional(),
 });
 export type McpServerToolDetailResponse = z.infer<typeof mcpServerToolDetailSchema>;
 
@@ -450,6 +463,14 @@ export const mcpServerToolCandidateSchema = z.object({
 	reason: mcpServerToolCandidateReasonSchema.nullable(),
 });
 export type McpServerToolCandidate = z.infer<typeof mcpServerToolCandidateSchema>;
+
+export const mcpServerAgentToolCandidateSchema = z.object({
+	agentId: z.string(),
+	name: z.string(),
+	description: z.string().nullable(),
+	reason: mcpServerAgentToolCandidateReasonSchema.nullable(),
+});
+export type McpServerAgentToolCandidate = z.infer<typeof mcpServerAgentToolCandidateSchema>;
 
 /** A person in the Connections tab. A service account never connects, so every row is a person. */
 export const mcpServerPersonSchema = z.object({

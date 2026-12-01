@@ -22,6 +22,18 @@ export {
 	type WorkflowToolRunResult,
 	type WorkflowToolStartedRun,
 } from './ports/workflow-tool.port';
+export {
+	AgentToolPort,
+	type AgentToolCaller,
+	type AgentToolCheck,
+	type AgentToolDescription,
+	type AgentToolInspection,
+	type AgentToolListItem,
+	type AgentToolRefusal,
+	type AgentToolRunOptions,
+	type AgentToolRunResult,
+	type AgentToolStartedRun,
+} from './ports/agent-tool.port';
 export { TextDraftPort, type TextDraftResult } from './ports/text-draft.port';
 export { OAuthClientNamePort } from './ports/oauth-client-name.port';
 export { RefreshTokenPort } from './ports/refresh-token.port';

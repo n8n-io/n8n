@@ -16,6 +16,7 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import {
+	AgentToolPort,
 	McpServersConfig,
 	OAuthClientNamePort,
 	WorkflowToolPort,
@@ -414,6 +415,157 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 		await expect(client.callTool({ name: 'no_such_tool', arguments: {} })).rejects.toThrow(
 			/Unknown tool: no_such_tool/,
 		);
+		await client.close();
+	});
+});
+
+describe('Custom MCP server runtime with an agent tool', () => {
+	const AGENT_ID = 'agent-copywriter';
+
+	beforeEach(async () => {
+		await createMcpServerTool({
+			id: uuidv7(),
+			serverId,
+			kind: 'agent',
+			targetId: AGENT_ID,
+			toolName: 'write_copy',
+			description: 'Writes on-brand copy.',
+			draftSource: 'defaults',
+			toolData: null,
+			position: 2,
+		});
+	});
+
+	it('lists the agent tool with one required message input', async () => {
+		const client = await connect(await tokenFor(viewer, resourceUrl(serverSlug)));
+
+		const { tools } = await client.listTools();
+
+		expect(tools).toContainEqual(
+			expect.objectContaining({
+				name: 'write_copy',
+				description: 'Writes on-brand copy.',
+				inputSchema: {
+					type: 'object',
+					properties: { message: { type: 'string', description: 'The message to the agent.' } },
+					required: ['message'],
+				},
+			}),
+		);
+		await client.close();
+	});
+
+	it('sends the message to the agent and returns its answer', async () => {
+		const run = vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			text: 'Here is your post.',
+			finished: Promise.resolve(),
+		});
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const client = await connect(await tokenFor(viewer, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({
+			name: 'write_copy',
+			arguments: { message: 'Write a launch post.' },
+		});
+
+		expect(result).toEqual({ content: [{ type: 'text', text: 'Here is your post.' }] });
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			AGENT_ID,
+			'Write a launch post.',
+			{ serverId, userId: viewer.id },
+			expect.objectContaining({ waitMs: expect.any(Number), maxRunMs: 300_000 }),
+		);
+		expect(emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({ userId: viewer.id, toolKind: 'agent', status: 'success' }),
+		);
+		await client.close();
+	});
+
+	it('refuses a call without a message and does not run the agent', async () => {
+		const run = vi.spyOn(Container.get(AgentToolPort), 'run');
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+
+		await expect(client.callTool({ name: 'write_copy', arguments: {} })).rejects.toThrow(
+			/Send a "message"/,
+		);
+		expect(run).not.toHaveBeenCalled();
+		await client.close();
+	});
+
+	it.each([
+		['not_published', 'is not published'],
+		['needs_approval', 'needs an approval'],
+		['not_found', 'no longer exists'],
+		['moved', 'moved to another project'],
+		['agents_disabled', 'Agents are turned off'],
+	] as const)('returns the reason %s as an error result', async (reason, text) => {
+		vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({ status: 'refused', reason });
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({ name: 'write_copy', arguments: { message: 'Hi' } });
+
+		expect(result).toEqual({
+			isError: true,
+			content: [{ type: 'text', text: expect.stringContaining(text) }],
+		});
+		await client.close();
+	});
+
+	it('returns a general error result for a failed run without a safe message', async () => {
+		vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			status: 'error',
+			message: null,
+			finished: Promise.resolve(),
+		});
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({ name: 'write_copy', arguments: { message: 'Hi' } });
+
+		expect(result).toEqual({
+			isError: true,
+			content: [
+				{
+					type: 'text',
+					text: 'The agent of this tool failed. A builder of the server can see the details in the sessions of the agent.',
+				},
+			],
+		});
+		await client.close();
+	});
+
+	it('keeps the run cap slot of a long run until it finishes', async () => {
+		const config = Container.get(McpServersConfig);
+		const cap = config.maxConcurrentRuns;
+		config.maxConcurrentRuns = 1;
+		onTestFinished(() => {
+			config.maxConcurrentRuns = cap;
+		});
+		let finish = () => {};
+		const finished = new Promise<void>((resolve) => (finish = resolve));
+		vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			status: 'running',
+			finished,
+		});
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+
+		const first = await client.callTool({ name: 'write_copy', arguments: { message: 'Hi' } });
+		const second = await client.callTool({ name: 'write_copy', arguments: { message: 'Hi' } });
+		finish();
+		await finished;
+		const third = await client.callTool({ name: 'write_copy', arguments: { message: 'Hi' } });
+
+		expect(first.content).toEqual([
+			{ type: 'text', text: expect.stringContaining('still working') },
+		]);
+		expect(second.content).toEqual([
+			{ type: 'text', text: 'The server is busy. Try again in a moment.' },
+		]);
+		expect(third.content).toEqual([
+			{ type: 'text', text: expect.stringContaining('still working') },
+		]);
 		await client.close();
 	});
 });
