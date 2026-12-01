@@ -261,10 +261,28 @@ const mentionMenuItems = computed<MentionMenuItem[]>(() => {
 	});
 });
 
+/**
+ * The menu shows the load error itself only while it is empty. The Gateway
+ * credits section keeps it from being empty, so the error then needs rows.
+ */
+const sourcesErrorMenuItems = computed<MentionMenuItem[]>(() => {
+	if (props.query.trim() || gatewayMenuItems.value.length === 0) return [];
+	if (mentionMenuItems.value.length > 0 || sources.providerErrors.value.size === 0) return [];
+	return [
+		{
+			id: 'state:sources-error',
+			label: i18n.baseText('instanceAi.mentions.loadError'),
+			disabled: true,
+		},
+		{ id: RETRY_SOURCES_ITEM_ID, label: i18n.baseText('generic.retry'), keepOpen: true },
+	];
+});
+
 // Gateway credits come first, so the section sits at the top.
 const menuItems = computed<MentionMenuItem[]>(() => [
 	...gatewayMenuItems.value,
 	...mentionMenuItems.value,
+	...sourcesErrorMenuItems.value,
 ]);
 
 const isLoading = computed(

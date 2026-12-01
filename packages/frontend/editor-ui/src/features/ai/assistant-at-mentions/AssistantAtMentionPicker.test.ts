@@ -570,6 +570,29 @@ describe('AssistantAtMentionPicker', () => {
 			expect(queryByText('Gateway credits actions')).toBeNull();
 		});
 
+		// The load error shows only in an empty menu, and the section keeps it from being empty.
+		it('still shows the load error and Retry when the other rows fail to load', async () => {
+			setActivePinia(createTestingPinia());
+			const { useRecentWorkflowsStore } = await import('@/app/stores/recentWorkflows.store');
+			const recentWorkflowsStore = useRecentWorkflowsStore();
+			vi.mocked(recentWorkflowsStore.resolveRecentWorkflows).mockRejectedValue(
+				new Error('Request failed'),
+			);
+			const { findByText, getByRole } = renderComponent({
+				props: {
+					modelValue: true,
+					query: '',
+					projectId: 'project-1',
+					gatewayActions: [readWebPage],
+				},
+			});
+
+			expect(await findByText('Gateway credits actions')).toBeVisible();
+			expect(await findByText("Workflows couldn't load. Try again.")).toBeVisible();
+			await userEvent.click(getByRole('menuitem', { name: 'Retry' }));
+			expect(recentWorkflowsStore.resolveRecentWorkflows).toHaveBeenCalledTimes(2);
+		});
+
 		it('shows the action description on hover', async () => {
 			const { findByText } = renderWithActions('url');
 

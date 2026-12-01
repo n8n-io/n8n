@@ -46,6 +46,16 @@ describe('Gateway credits actions cue', () => {
 	});
 });
 
+describe('tool names cue', () => {
+	// Both cues apply when an action is an AI Agent tool, so they must agree on its name.
+	it('exempts MCP tool nodes, which keep their default name', () => {
+		const text = cueText(WORKFLOW_BUILDER_CUES, 'tool-names');
+
+		expect(text).toMatch(/MCP tool node/);
+		expect(text).toMatch(/default name/);
+	});
+});
+
 describe('getWorkflowBuilderCues', () => {
 	it.each([undefined, { engineV2Available: false, newWorkflowEngine: 'v1' as const }])(
 		'keeps the cues without the engine-v2 module (%p)',

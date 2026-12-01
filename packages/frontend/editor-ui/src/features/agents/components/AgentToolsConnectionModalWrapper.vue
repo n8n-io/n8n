@@ -1205,6 +1205,8 @@ const items = computed<ToolConnectionItem[]>(() => {
 		out.push(availableNodeItem(mcpClientNodeType));
 	}
 	for (const server of mcpCatalog.value) {
+		// Stored action rows stay while Gateway credits are off, but they cannot run.
+		if (server.aiGatewayKind === 'action' && !settingsStore.isAiGatewayEnabled) continue;
 		if (!configuredRegistryNodeTypes.has(server.nodeTypeName)) {
 			out.push(availableRegistryItem(server));
 		}

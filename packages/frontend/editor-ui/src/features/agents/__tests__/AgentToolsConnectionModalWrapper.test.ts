@@ -1436,6 +1436,16 @@ describe('AgentToolsConnectionModalWrapper', () => {
 				});
 			});
 
+			// The stored action rows stay while Gateway credits are off, so the modal hides them.
+			it('lists no action while Gateway credits are off', async () => {
+				settingsStore.isAiGatewayEnabled = false;
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render();
+				await flushPromises();
+
+				expect(getItems().some((item) => item.id === `registry:${readWebPage.slug}`)).toBe(false);
+			});
+
 			it('shows the Gateway credits tab for actions when no node is gateway-eligible', async () => {
 				aiGatewayStore.isNodeSupported = vi.fn().mockReturnValue(false);
 				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);

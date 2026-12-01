@@ -838,6 +838,17 @@ describe('Gateway credits action attachments', () => {
 		expect(queryAllByTestId('attachment-preview-gateway-action')).toHaveLength(1);
 	});
 
+	// A message carries at most 10 attachments, so a full draft takes no action.
+	it('does not add an action to a draft that is at the attachment limit', async () => {
+		renderComponent({ props: { reservedAttachmentCount: 10 } });
+		const store = useInstanceAiStore();
+
+		store.stageGatewayAction(searchTheWeb);
+		await waitFor(() => expect(store.pendingComposerAttachments).toHaveLength(0));
+
+		expect(store.composerGatewayActionSlugs).toEqual([]);
+	});
+
 	// The offer row leaves out the actions that are in the input.
 	it('reports the chosen actions, and clears one when its chip is removed', async () => {
 		const { findByTestId } = renderComponent();
@@ -930,6 +941,22 @@ describe('InstanceAiInput — Gateway credits actions in the mention menu', () =
 		await waitFor(() =>
 			expect(toValue(mentionGatewayActionsOptions?.attachedSlugs)).toEqual([searchTheWeb.slug]),
 		);
+	});
+
+	it('keeps a picked action out of the offer again when a refused send restores the draft', async () => {
+		const { getByRole, getByTestId, findByTestId, emitted } = renderMentionsInput();
+		const store = useInstanceAiStore();
+		await userEvent.type(getByRole('textbox'), '@sea');
+		await userEvent.click(getByTestId('mention-picker-select-gateway-action'));
+		await findByTestId('attachment-preview-gateway-action');
+
+		await userEvent.click(getByTestId('instance-ai-send-button'));
+		await waitFor(() => expect(emitted().submit?.[0]).toBeDefined());
+		expect(store.menuGatewayActionSlugs).toEqual([]);
+
+		const restoreDraft = (emitted().submit[0] as unknown[])[2] as () => boolean;
+		expect(restoreDraft()).toBe(true);
+		expect(store.menuGatewayActionSlugs).toEqual([searchTheWeb.slug]);
 	});
 
 	// Not taken from the offer row, so removing its pill must not put it there.

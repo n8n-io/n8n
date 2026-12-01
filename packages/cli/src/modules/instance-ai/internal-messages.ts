@@ -655,10 +655,11 @@ const GATEWAY_ACTIONS_HEADER =
 	'The user chose these Gateway credits actions to add to the workflow or Agent of this conversation (the one built or changed last):';
 
 const GATEWAY_ACTIONS_GUIDANCE =
-	'For a workflow: add each chosen action as a tool of an AI Agent node, and give the AI Agent a chat model on Gateway credits when it has none. Then run the workflow again with the same test input as the last run, and show the new result. For an Agent: add each chosen action as an MCP server on Gateway credits, then test the Agent with a message like the last test, and show the result.';
+	'For a workflow: add each chosen action as a tool of an AI Agent node, and give the AI Agent a chat model on Gateway credits when it has none. Then run the workflow again with the same test input as the last run, and show the new result. For an Agent: add each chosen action as an MCP server on Gateway credits, then test the Agent with a message like the last test, and show the result. When there is no earlier run or test, use a representative input. When the conversation has no workflow or Agent yet, ask the user what to add the actions to before you build anything.';
 
 function buildGatewayActionAttachmentLine(attachment: InstanceAiGatewayActionAttachment): string {
-	return `  - "${sanitisePromptText(attachment.title)}" (node type \`${sanitisePromptText(attachment.nodeTypeName)}\`)`;
+	// The client sends the attachment, so both values are quoted as JSON strings.
+	return `  - ${quotePageText(attachment.title)} (node type ${quotePageText(attachment.nodeTypeName)})`;
 }
 
 function attachmentToThreadArtifact(

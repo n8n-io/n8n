@@ -213,7 +213,7 @@ export const WORKFLOW_BUILDER_CUES: ContextCueSet = {
 		},
 		{
 			id: 'tool-names',
-			text: 'Set an explicit snake_case `config.name` on every `tool(...)` node (`get_email`), without a service prefix (`gmail_get_email` is wrong).',
+			text: "Set an explicit snake_case `config.name` on every `tool(...)` node (`get_email`), without a service prefix (`gmail_get_email` is wrong). Exception: an MCP tool node, such as a Gateway credits action, keeps its default name, because the agent sees the MCP server's tool names, not the node name.",
 			appliesWhen:
 				'Building an AI Agent node with tools attached, such as Gmail, Sheets or HTTP tools.',
 		},

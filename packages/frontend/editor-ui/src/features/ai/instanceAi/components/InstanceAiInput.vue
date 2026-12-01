@@ -12,6 +12,7 @@ import { convertFileToBinaryData } from '@/app/utils/fileUtils';
 import {
 	base64EncodedSize,
 	EXTENDED_PROMPT_MAX_LENGTH,
+	MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE,
 	type InstanceAiAttachment,
 	type InstanceAiResourceAttachment,
 } from '@n8n/api-types';
@@ -425,6 +426,20 @@ async function handleGatewayActionMention(action: GatewayActionChip): Promise<vo
 	await mentions.clearActiveRange();
 }
 
+function isAtAttachmentLimit(): boolean {
+	return (
+		attachedFiles.value.length + attachedResources.value.length + props.reservedAttachmentCount >=
+		MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE
+	);
+}
+
+function showAttachmentLimitError(): void {
+	toast.showError(
+		new Error(i18n.baseText('instanceAi.mentions.attachmentLimitMessage')),
+		i18n.baseText('instanceAi.mentions.attachmentLimitTitle'),
+	);
+}
+
 /**
  * A pick only stages the mention as a draft attachment. The mentioned workflow
  * gets its tab with the message it rides on, once that message is sent, so
@@ -438,10 +453,7 @@ async function handleMentionSelection(selection: AssistantMentionSelection): Pro
 			: props.mentionArtifacts.find((artifact) => artifact.id === item.workflowId);
 	const result = mentionAttachments.select(selection);
 	if (result.status === 'limit') {
-		toast.showError(
-			new Error(i18n.baseText('instanceAi.mentions.attachmentLimitMessage')),
-			i18n.baseText('instanceAi.mentions.attachmentLimitTitle'),
-		);
+		showAttachmentLimitError();
 		return;
 	}
 	// A duplicate pick stages nothing, but it is still the pick that ends this open.
@@ -635,12 +647,16 @@ function submitComposerMessage(
 	const mentionedWorkflowIds =
 		draftSnapshot?.mentionedWorkflowIds ?? mentionAttachments.snapshotMentionedWorkflowIds();
 	const restoreMentions = mentionAttachments.detachSubmission(draftSnapshot?.mentionRecordIds);
+	// The reset clears the @-picked actions. A refused send restores their chips, so
+	// it restores this list too, or removing a restored chip would offer it again.
+	const submittedMenuActionSlugs = [...instanceAiStore.menuGatewayActionSlugs];
 	emitSubmittedMessage(
 		message,
 		attachments,
 		() => {
 			const restored = restoreSubmittedDraft(message, submittedFiles, submittedResources, prefill);
 			restoreMentions();
+			if (restored) instanceAiStore.setMenuGatewayActionSlugs(submittedMenuActionSlugs);
 			return restored;
 		},
 		resolveAuthorship(message, prefill),
@@ -733,6 +749,11 @@ watch(
 					(a) => a.type === 'gateway-action' && a.slug === attachment.slug,
 				)
 			) {
+				continue;
+			}
+			// The @ menu and the offer both stage actions here, so the shared cap applies once.
+			if (attachment.type === 'gateway-action' && isAtAttachmentLimit()) {
+				showAttachmentLimitError();
 				continue;
 			}
 			if (attachment.type === 'nodes') {
