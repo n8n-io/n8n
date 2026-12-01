@@ -180,6 +180,35 @@ describe('WorkflowCreationService', () => {
 			expect(context.allowedCredentialIds).toEqual(new Set(['target-credential']));
 		});
 
+		it('checks the credentials of a team project import the same way a run does', async () => {
+			const user = mock<User>();
+			const project = { id: 'project-1', type: 'team' } as Project;
+			projectServiceMock.getProjectWithScope.mockResolvedValue(project);
+			folderServiceMock.getFoldersByIds.mockResolvedValue([]);
+			credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
+			mcpSettingsService.getAutoExposeNewWorkflows.mockResolvedValue(false);
+			enterpriseWorkflowServiceMock.collectCredentialReferences.mockReturnValue({
+				ids: new Set(['credential-1']),
+				hasUnresolved: false,
+				hasUninspectableSource: false,
+			});
+
+			await workflowCreationService.prepareBatchContext(
+				user,
+				project.id,
+				[],
+				[makeWorkflow()],
+				new Map(),
+			);
+
+			expect(credentialsFinderServiceMock.findCredentialIdsWithScopeForUser).toHaveBeenCalledWith(
+				['credential-1'],
+				user,
+				['credential:read'],
+				{ ignoreGlobalOverride: true },
+			);
+		});
+
 		it.each([new Error('cache down'), 'cache down'])(
 			'disables auto-exposure and logs the cause when the setting lookup rejects with %s',
 			async (error) => {
@@ -445,6 +474,44 @@ describe('WorkflowCreationService', () => {
 					['credential:read'],
 				);
 			});
+
+			it.each([
+				['team', [{ ignoreGlobalOverride: true }]],
+				['personal', []],
+			] as const)(
+				'should check the credentials of a new %s project workflow the same way a run does',
+				async (type, extraArgs) => {
+					enterpriseWorkflowServiceMock.collectCredentialReferences.mockReturnValue({
+						ids: new Set(['credential-1']),
+						hasUnresolved: false,
+						hasUninspectableSource: false,
+					});
+					credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValue(
+						new Set(),
+					);
+					licenseStateMock.isSharingLicensed.mockReturnValue(true);
+					enterpriseWorkflowServiceMock.validateCredentialPermissionsToUser.mockImplementation(
+						() => {
+							throw new Error('Stopping for test');
+						},
+					);
+					projectServiceMock.getProjectWithScope.mockResolvedValue({
+						id: 'project-1',
+						type,
+					} as never);
+					const user = mock<User>();
+
+					await expect(
+						workflowCreationService.createWorkflow(user, new WorkflowEntity(), {
+							projectId: 'project-1',
+						}),
+					).rejects.toThrow();
+
+					expect(
+						credentialsFinderServiceMock.findCredentialIdsWithScopeForUser,
+					).toHaveBeenCalledWith(['credential-1'], user, ['credential:read'], ...extraArgs);
+				},
+			);
 
 			it('should skip credential lookup when the workflow references none', async () => {
 				licenseStateMock.isSharingLicensed.mockReturnValue(true);

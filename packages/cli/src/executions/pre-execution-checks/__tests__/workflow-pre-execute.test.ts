@@ -1,3 +1,9 @@
+<<<<<<< HEAD
+=======
+import type { ExecutionsConfig } from '@n8n/config';
+import type { Project } from '@n8n/db';
+import type { PolicyViolation } from '@n8n/decorators';
+>>>>>>> 170aacd52cdd7a09b18c8ec2920556c7b01e11e8
 import type { IConnections, IWorkflowBase, Workflow } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
@@ -7,13 +13,30 @@ import { WorkflowPreExecute } from '../workflow-pre-execute';
 import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import type { ExternalHooks } from '@/external-hooks';
 import type { NodeTypes } from '@/node-types';
+import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
+import type { OwnershipService } from '@/services/ownership.service';
 import type { WorkflowHookContextService } from '@/workflow-hook-context.service';
 
 describe('WorkflowPreExecute', () => {
 	const externalHooks = mock<ExternalHooks>();
 	const workflowContext = mock<WorkflowHookContextService>();
 	const nodeTypes = mock<NodeTypes>();
+<<<<<<< HEAD
 	const preExecute = new WorkflowPreExecute(externalHooks, workflowContext, nodeTypes);
+=======
+	const executionsConfig = mock<ExecutionsConfig>({ preExecuteErrorCreatesExecution: false });
+	const policyEnforcementService = mock<PolicyEnforcementService>();
+	const ownershipService = mock<OwnershipService>();
+	const preExecute = new WorkflowPreExecute(
+		externalHooks,
+		workflowContext,
+		nodeTypes,
+		executionsConfig,
+		policyEnforcementService,
+		ownershipService,
+	);
+>>>>>>> 170aacd52cdd7a09b18c8ec2920556c7b01e11e8
 
 	const workflowData = mock<IWorkflowBase>({
 		id: 'wf-1',
@@ -30,6 +53,9 @@ describe('WorkflowPreExecute', () => {
 		vi.clearAllMocks();
 		externalHooks.hasHook.mockReturnValue(true);
 		externalHooks.run.mockResolvedValue(undefined);
+		policyEnforcementService.hasChecksFor.mockReturnValue(false);
+		policyEnforcementService.enforceExecutionAdmission.mockReset();
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(mock<Project>({ id: 'project-1' }));
 	});
 
 	it('runs workflow.preExecute before a row would be created', async () => {
@@ -156,4 +182,71 @@ describe('WorkflowPreExecute', () => {
 
 		expect(data.pinData).toBeUndefined();
 	});
+<<<<<<< HEAD
+=======
+
+	it('skips the hook when N8N_PRE_EXECUTE_ERROR_CREATES_EXECUTION is true', async () => {
+		executionsConfig.preExecuteErrorCreatesExecution = true;
+
+		await preExecute.run(workflowData, 'webhook');
+
+		expect(externalHooks.hasHook).not.toHaveBeenCalled();
+		expect(externalHooks.run).not.toHaveBeenCalled();
+	});
+
+	describe('execution admission', () => {
+		const refusal = () =>
+			new PolicyViolationError([{ message: 'Execution blocked' } as PolicyViolation]);
+
+		beforeEach(() => {
+			policyEnforcementService.hasChecksFor.mockReturnValue(true);
+		});
+
+		it('enforces admission before the hook runs', async () => {
+			await preExecute.run(workflowData, 'webhook', 'user');
+
+			const [enforceOrder] =
+				policyEnforcementService.enforceExecutionAdmission.mock.invocationCallOrder;
+			const [hookOrder] = externalHooks.run.mock.invocationCallOrder;
+			expect(enforceOrder).toBeLessThan(hookOrder);
+		});
+
+		it('enforces admission when the hook is deferred until after persist', async () => {
+			executionsConfig.preExecuteErrorCreatesExecution = true;
+
+			await preExecute.run(workflowData, 'webhook');
+
+			expect(policyEnforcementService.enforceExecutionAdmission).toHaveBeenCalledTimes(1);
+			expect(externalHooks.run).not.toHaveBeenCalled();
+		});
+
+		it('enforces admission when no hook is registered', async () => {
+			externalHooks.hasHook.mockReturnValue(false);
+
+			await preExecute.run(workflowData, 'webhook');
+
+			expect(policyEnforcementService.enforceExecutionAdmission).toHaveBeenCalledTimes(1);
+			expect(externalHooks.run).not.toHaveBeenCalled();
+		});
+
+		it('rejects with the policy violation itself and does not run the hook', async () => {
+			const error = refusal();
+			policyEnforcementService.enforceExecutionAdmission.mockRejectedValue(error);
+
+			await expect(preExecute.run(workflowData, 'webhook')).rejects.toBe(error);
+
+			expect(externalHooks.run).not.toHaveBeenCalled();
+		});
+
+		it('passes the project id to the admission context', async () => {
+			await preExecute.run(workflowData, 'webhook', undefined, undefined, 'project-1');
+
+			expect(policyEnforcementService.enforceExecutionAdmission).toHaveBeenCalledWith(
+				expect.objectContaining({ projectId: 'project-1', mode: 'webhook' }),
+				{ kind: 'system', reason: 'execution' },
+			);
+			expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
+		});
+	});
+>>>>>>> 170aacd52cdd7a09b18c8ec2920556c7b01e11e8
 });

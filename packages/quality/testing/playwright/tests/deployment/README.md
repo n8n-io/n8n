@@ -56,6 +56,16 @@ TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
 TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
 pnpm --filter n8n-playwright test:deployment tests/deployment/azure-execution-storage.spec.ts
 
+# ENV-14: standalone PostgreSQL with verified private-CA TLS
+TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
+TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
+pnpm --filter n8n-playwright test:deployment tests/deployment/postgres-tls.spec.ts
+
+# ENV-15: queue mode against Redis over TLS with ACL authentication
+TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
+TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
+pnpm --filter n8n-playwright test:deployment tests/deployment/redis-tls-acl.spec.ts
+
 # ENV-16: queue mode against a 3-node Redis Cluster
 TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
 TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
@@ -80,6 +90,8 @@ pnpm --filter n8n-playwright test:deployment tests/deployment/upgrade-2x-to-3x.s
 | `DEP-06` | `valkey.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`) with `TEST_IMAGE_REDIS=valkey/valkey:9.2.1-alpine`, `runWebhook()` + `runCodeNodes()`, `INFO server` reports engine `valkey` and major version `9`, Bull job counter advances |
 | `ENV-09` | `azure-binary-storage.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`, `services: ['azurite']`, `N8N_DEFAULT_BINARY_DATA_MODE=azure`), `roundTripBinary()` + `readExecution()`, uploaded and worker-written binary blobs verified in Azurite |
 | `ENV-13` | `azure-execution-storage.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Standalone SQLite (`services: ['azurite']`, `N8N_EXECUTION_DATA_STORAGE_MODE=azure`), `runWebhook()` + `readExecution()`, execution bundle blob verified in Azurite, SQLite records `storedAt="az"` with zero `execution_data` rows |
+| `ENV-14` | `postgres-tls.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Standalone PostgreSQL with private-CA TLS (`postgres: true`, `postgresTls: true`), `runWebhook()` + `readExecution()`, `DB_POSTGRESDB_SSL_*` verified, `pg_stat_ssl` confirms encrypted TCP connections from n8n, and startup fails with a certificate verification error when given an untrusted CA |
+| `ENV-15` | `redis-tls-acl.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`, `redisTls: true`, `redisAcl: true`), `runWebhook()` + `readExecution()`, Redis plaintext port disabled (`0`) with `default` ACL user off, `CLIENT LIST` confirms main and worker clients authenticate as the ACL user on TLS port `6380`, Bull job counter advances |
 | `ENV-16` | `redis-cluster.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`, `services: ['redisCluster']`), `runWebhook()`, all 3 cluster nodes healthy across 16384 slots, `MOVED` redirect and cluster slot routing on `{bull}:jobs:id`, main and worker process execution via Redis cluster client |
 | `PLT-04` (local only) | `upgrade-2x-to-3x.spec.ts` | 3.x standard image (for example `ghcr.io/n8n-io/n8n:v3-nightly`) | Internal (`N8N_RUNNERS_MODE=internal`) | Boots standalone SQLite on `TEST_IMAGE_N8N_UPGRADE_FROM` (2.x stable), seeds workflow, credential, execution, active webhook, and filesystem binary file in `~/.n8n/binaryData`, upgrades via `replaceN8N()`, verifies `binaryData/` renamed to `storage/`, and confirms all seeded state and webhook still work |
 
@@ -108,6 +120,8 @@ pnpm --filter n8n-playwright test:deployment tests/deployment/upgrade-2x-to-3x.s
 | `valkey.spec.ts` | `@cell:DEP-06` spec for queue mode against pinned Valkey |
 | `azure-binary-storage.spec.ts` | `@cell:ENV-09` spec for Azure Blob binary data storage against Azurite |
 | `azure-execution-storage.spec.ts` | `@cell:ENV-13` spec for Azure Blob execution data storage against Azurite |
+| `postgres-tls.spec.ts` | `@cell:ENV-14` spec for standalone PostgreSQL with verified private-CA TLS |
+| `redis-tls-acl.spec.ts` | `@cell:ENV-15` spec for queue mode against Redis over TLS with ACL authentication |
 | `redis-cluster.spec.ts` | `@cell:ENV-16` spec for queue mode against a 3-node Redis Cluster |
 | `upgrade-2x-to-3x.spec.ts` | `@cell:PLT-04` spec for standalone SQLite 2.x stable to 3.x nightly upgrade |
 

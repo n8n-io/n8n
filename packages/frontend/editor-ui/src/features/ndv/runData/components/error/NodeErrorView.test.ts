@@ -13,6 +13,8 @@ import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import { useUIStore } from '@/app/stores/ui.store';
+import { AI_GATEWAY_TOP_UP_MODAL_KEY } from '@/app/constants';
 
 const mockRouterResolve = vi.fn(() => ({
 	href: '',
@@ -367,6 +369,60 @@ describe('NodeErrorView.vue', () => {
 
 			expect(window.open).not.toHaveBeenCalled();
 			expect(mockNDVStore.setActiveNodeName).toHaveBeenCalledWith('ErrorCode', expect.any(String));
+		});
+	});
+
+	describe('gateway trial request cost limit', () => {
+		const gatewayLimitError = (): NodeError =>
+			({
+				...error,
+				message: 'Forbidden - perhaps check your credentials?',
+				description:
+					'Request is over your Gateway credits limit for trial plan. This execution was estimated to cost over the $0.50 limit.',
+				context: {},
+			}) as NodeError;
+
+		it('opens the request limit modal from the Upgrade button', async () => {
+			const uiStore = mockedStore(useUIStore);
+
+			const { getByTestId } = renderComponent({ props: { error: gatewayLimitError() } });
+
+			expect(getByTestId('node-error-message')).toHaveTextContent(
+				'Request is over your Gateway credits limit for trial plan',
+			);
+			expect(getByTestId('node-error-description')).toHaveTextContent(
+				'This execution was estimated to cost over the $0.50 limit. Upgrade to a paid plan, or use your own credential.',
+			);
+
+			await userEvent.click(getByTestId('node-error-view-ai-gateway-upgrade-button'));
+
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
+				data: { variant: 'requestLimit' },
+			});
+		});
+
+		it('names the failed sub-node and shows the limit text for sub-node errors', () => {
+			const subNodeError = {
+				...gatewayLimitError(),
+				name: 'NodeOperationError',
+				functionality: 'configuration-node',
+			} as NodeError;
+
+			const { getByTestId } = renderComponent({ props: { error: subNodeError } });
+
+			expect(getByTestId('node-error-message')).toHaveTextContent('Error in sub-node');
+			expect(getByTestId('node-error-description')).toHaveTextContent(
+				'This execution was estimated to cost over the $0.50 limit.',
+			);
+			expect(getByTestId('node-error-view-open-node-button')).toBeInTheDocument();
+			expect(getByTestId('node-error-view-ai-gateway-upgrade-button')).toBeInTheDocument();
+		});
+
+		it('hides the Upgrade button for other errors', () => {
+			const { queryByTestId } = renderComponent({ props: { error } });
+
+			expect(queryByTestId('node-error-view-ai-gateway-upgrade-button')).not.toBeInTheDocument();
 		});
 	});
 });

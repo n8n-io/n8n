@@ -14,12 +14,24 @@ import { getWorkflowActiveStatusFromWorkflowData } from '../execution.utils';
 import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import { ExternalHooks } from '@/external-hooks';
 import { NodeTypes } from '@/node-types';
+import { admitExecution } from '@/policy/admit-execution';
+import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { OwnershipService } from '@/services/ownership.service';
 import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 
 /**
+<<<<<<< HEAD
  * Runs `workflow.preExecute` before an execution row is created and writes
  * hook mutations back onto `workflowData`. A throw means the run never
  * started — no row, no Insights/license count.
+=======
+ * Runs the checks that can refuse a run before its execution row is created: the
+ * `executionAdmission` policy, then the `workflow.preExecute` hook. A throw means the run
+ * never started — no row, no Insights/license count.
+ *
+ * When `N8N_PRE_EXECUTE_ERROR_CREATES_EXECUTION` is true, only the policy runs here; the
+ * lifecycle hook then runs after persist (legacy).
+>>>>>>> 170aacd52cdd7a09b18c8ec2920556c7b01e11e8
  */
 @Service()
 export class WorkflowPreExecute {
@@ -27,6 +39,12 @@ export class WorkflowPreExecute {
 		private readonly externalHooks: ExternalHooks,
 		private readonly workflowContext: WorkflowHookContextService,
 		private readonly nodeTypes: NodeTypes,
+<<<<<<< HEAD
+=======
+		private readonly executionsConfig: ExecutionsConfig,
+		private readonly policyEnforcementService: PolicyEnforcementService,
+		private readonly ownershipService: OwnershipService,
+>>>>>>> 170aacd52cdd7a09b18c8ec2920556c7b01e11e8
 	) {}
 
 	async run(
@@ -34,7 +52,23 @@ export class WorkflowPreExecute {
 		mode: WorkflowExecuteMode,
 		source?: WorkflowExecutionSource,
 		pinData?: IPinData,
+		projectId?: string,
 	): Promise<Workflow | undefined> {
+<<<<<<< HEAD
+=======
+		// A refused run must not reach the hook, where n8n Cloud counts its quota.
+		await admitExecution(this.policyEnforcementService, this.ownershipService, {
+			workflow: workflowData,
+			mode,
+			source,
+			projectId,
+		});
+
+		if (this.executionsConfig.preExecuteErrorCreatesExecution) {
+			return;
+		}
+
+>>>>>>> 170aacd52cdd7a09b18c8ec2920556c7b01e11e8
 		if (!this.externalHooks.hasHook('workflow.preExecute')) {
 			return;
 		}

@@ -300,7 +300,7 @@ describe('automated release PR CI bypass', () => {
 		assert.equal(ci.jobs['pr-policy'].uses, './.github/workflows/ci-pr-policy-reusable.yml');
 		assertUsesPrPolicy(ci.jobs['install-and-build']);
 		assertUsesPrPolicy(ci.jobs['format-check']);
-		assert.equal(ci.jobs['required-checks'].if, 'always()');
+		assert.equal(ci.jobs['required-checks'].if, "always() && needs.pr-policy.result != 'skipped'");
 		assertNeedsPrPolicy(ci.jobs['required-checks']);
 		assert.equal(
 			stepNamed(ci, 'required-checks', 'Validate required checks').if,
@@ -331,6 +331,54 @@ describe('automated release PR CI bypass', () => {
 	it('skips standalone workflows for automated release PRs', () => {
 		assertSkipsReleasePr(workflowFile('docker-build-smoke.yml').jobs.gate.if);
 		assertSkipsReleasePr(workflowFile('ci-owners-validation.yml').jobs.validate.if);
+	});
+});
+
+describe('draft and upper-stack draft PR CI gating', () => {
+	const ci = workflowFile('ci-pull-requests.yml');
+
+	it('triggers on ready_for_review so undrafted PRs run full CI and E2E', () => {
+		const types = triggersOf(ci).pull_request?.types ?? [];
+		assert.deepEqual(types, ['opened', 'synchronize', 'reopened', 'ready_for_review']);
+	});
+
+	it('skips all CI jobs on upper-stack drafts unless run-ci is applied', () => {
+		const prPolicyIf = ci.jobs['pr-policy'].if;
+		assert.match(prPolicyIf, /github\.event_name == 'pull_request'/);
+		assert.match(prPolicyIf, /github\.event\.pull_request\.draft == true/);
+		assert.match(
+			prPolicyIf,
+			/!contains\(github\.event\.pull_request\.labels\.\*\.name, 'run-ci'\)/,
+		);
+		for (const base of ['master', '3.x', '1.x', '2.x']) {
+			assert.ok(prPolicyIf.includes(`base.ref != '${base}'`), `missing ${base} check`);
+		}
+		for (const prefix of ['release/', 'release-candidate/', 'bundle/']) {
+			assert.ok(
+				prPolicyIf.includes(`!startsWith(github.event.pull_request.base.ref, '${prefix}')`),
+				`missing ${prefix} check`,
+			);
+		}
+		assert.match(ci.jobs['install-and-build'].if, /needs\.pr-policy\.result == 'success'/);
+		assert.match(ci.jobs['format-check'].if, /needs\.pr-policy\.result == 'success'/);
+		assert.equal(ci.jobs['required-checks'].if, "always() && needs.pr-policy.result != 'skipped'");
+	});
+
+	it('skips E2E jobs on draft PRs unless overridden by force labels', () => {
+		assert.match(
+			ci.jobs['install-and-build'].outputs.run_e2e,
+			/!github\.event\.pull_request\.draft/,
+		);
+		assert.match(ci.jobs['install-and-build'].outputs.run_e2e, /'force-e2e'/);
+		assert.match(ci.jobs['prepare-docker'].if, /!github\.event\.pull_request\.draft/);
+		assert.match(ci.jobs['e2e-engine'].if, /!github\.event\.pull_request\.draft/);
+		assert.match(ci.jobs['e2e-engine'].if, /'force-engine-e2e'/);
+		assert.match(ci.jobs['e2e-performance'].if, /!github\.event\.pull_request\.draft/);
+		assert.match(ci.jobs['e2e-performance'].if, /'run-perf-tests'/);
+	});
+
+	it('grants issues: read to install-and-build for ready_for_review event lookups', () => {
+		assert.equal(ci.jobs['install-and-build'].permissions?.issues, 'read');
 	});
 });
 

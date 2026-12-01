@@ -1,6 +1,9 @@
 import type { StartedTestContainer, StartedNetwork } from 'testcontainers';
 
 import type { EngineMode } from './engine';
+import type { PostgresTlsOptions } from './postgres';
+import type { RedisAclOptions, RedisTlsOptions } from './redis';
+import type { TlsProxyOptions } from './tls-proxy';
 
 /** Hostname that containers use to reach the host machine (Docker Desktop built-in) */
 export const EXTERNAL_HOST = 'host.docker.internal';
@@ -86,6 +89,47 @@ export interface StackConfig {
 	/** Dedicated `n8n webhook` procs. Forces queue mode when > 0. */
 	webhooks?: number;
 	postgres?: boolean;
+	/**
+	 * Opt-in PostgreSQL TLS configuration. Off by default.
+	 * Pass `true` to generate an ephemeral private CA and require TLS on TCP connections,
+	 * or pass an options object to supply a CA fixture, custom SANs, or `requireTls: false`
+	 * (allows plaintext TCP alongside TLS).
+	 * Incompatible with `postgres: false`. When `requireTls` is `true` (default), it also installs
+	 * a `pg_hba.conf` requiring `hostssl` and is incompatible with `postgresExporter` and with
+	 * `engine: 'in-process'` unless you provide `env.N8N_ENGINE_DATABASE_URL`.
+	 */
+	postgresTls?: boolean | PostgresTlsOptions;
+	/**
+	 * Opt-in standalone Redis TLS configuration. Off by default.
+	 * Pass `true` to generate an ephemeral private CA and listen on TLS only (`--port 0`),
+	 * or pass an options object to supply a CA fixture, port, or custom SANs.
+	 * Incompatible with `redisCluster`, `keycloak` (both set `NODE_EXTRA_CA_CERTS`), and `external: true`.
+	 * On non-queue stacks without `engine: 'container'`, this configures only the Redis cache; enable queue mode to exercise Bull queue connections.
+	 */
+	redisTls?: boolean | RedisTlsOptions;
+	/**
+	 * Opt-in standalone Redis ACL authentication configuration. Off by default.
+	 * Pass `true` to disable the `default` user and create a named ACL user,
+	 * or pass `{ username, password }` for custom credentials.
+	 * Incompatible with `redisCluster`.
+	 * On non-queue stacks without `engine: 'container'`, this configures only the Redis cache; enable queue mode to exercise Bull queue connections.
+	 */
+	redisAcl?: boolean | RedisAclOptions;
+	/**
+	 * Opt-in private-CA HTTPS target or TLS-re-signing reverse proxy (Caddy). Off by default.
+	 * Pass `true` to start an HTTPS endpoint signed by an ephemeral private CA (removed on `stack.stop()`),
+	 * or pass an options object to reuse a CA fixture, configure an upstream to re-sign, or set
+	 * `mountCaCert: true` to mount the CA into `/opt/custom-certificates` on n8n containers.
+	 * Never sets `NODE_EXTRA_CA_CERTS` or `NODE_TLS_REJECT_UNAUTHORIZED`.
+	 */
+	tlsProxy?: boolean | TlsProxyOptions;
+	/**
+	 * Opt-in PEM-encoded CA certificates to mount into `/opt/custom-certificates` on n8n containers.
+	 * Off by default. Mounted from an ephemeral container-writable host directory so `c_rehash`
+	 * succeeds at startup, and removed automatically on `stack.stop()`.
+	 * Incompatible with `external: true`, `files` targeting `/opt/custom-certificates`, and tmpfs mounts that hide `/opt/custom-certificates`.
+	 */
+	customCaCerts?: readonly string[];
 	/**
 	 * Runs engine v2. `container` starts a data plane container next to the
 	 * main; `in-process` hosts it in the main. Needs Postgres (`postgres: true`
