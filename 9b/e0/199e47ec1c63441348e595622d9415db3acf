@@ -1,0 +1,26 @@
+packages/modules/code-sandbox/backend/src/__tests__/task-error.test.ts
+  s_caa23ab1ec8775::t_34ae3a8a4767d1 1,8
+  s_caa23ab1ec8775::t_78605c92d12b7b 22,25-28,32-46
+packages/modules/code-sandbox/backend/src/task-error.ts
+  s_caa23ab1ec8775::t_a501595145f4f0 27-33
+  s_caa23ab1ec8775::t_0f986b96f37664 1
+  s_caa23ab1ec8775::t_c2759a826a7d28 35-41,45,53
+  s_caa23ab1ec8775::t_8d56d4ad2501e9 26,34,42-44,46-52,54-61,70
+  s_caa23ab1ec8775::t_988ab360286b9e 62-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9be0199e47ec1c63441348e595622d9415db3acf",
+  "prompts": {},
+  "sessions": {
+    "s_caa23ab1ec8775": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "77b58ca2-c808-4fff-8b3e-1e37e7c0df36",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
