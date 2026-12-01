@@ -37,28 +37,22 @@ const issues = computed(() =>
 );
 const hasIssues = computed(() => issues.value !== null);
 
-function containsName(property: INodeProperties, name: string): boolean {
-	return (
-		property.name === name ||
-		(property.options ?? []).some((option) => {
-			if ('values' in option) return option.values.some((value) => containsName(value, name));
-			return 'type' in option && containsName(option, name);
-		})
-	);
-}
-
-// The issues use the bare name of a nested field, so look for the top-level parameter that holds it.
-const needsAttentionLabels = computed(() => {
-	const labels = Object.keys(issues.value?.parameters ?? {}).map((path) => {
-		const name = path.split(/[.[]/)[0];
-		const candidates = props.nodeType.properties.filter((property) => containsName(property, name));
-		const shown = candidates.find((property) =>
-			NodeHelpers.displayParameter(props.node.parameters, property, props.node, props.nodeType),
-		);
-		return (shown ?? candidates[0])?.displayName ?? name;
-	});
-	return [...new Set(labels)];
-});
+// An issue key holds only the bare name of a nested field, so it can't tell two collections that
+// share a field name apart. Check each top-level parameter on its own to name the one that fails.
+const needsAttentionLabels = computed(() => [
+	...new Set(
+		props.nodeType.properties
+			.filter(
+				(property) =>
+					NodeHelpers.getNodeParametersIssues(
+						[property],
+						{ ...props.node, disabled: false },
+						props.nodeType,
+					)?.parameters,
+			)
+			.map(({ displayName }) => displayName),
+	),
+]);
 
 const oldType = computed(() =>
 	nodeTypesStore.getNodeType(props.node.type, props.change.fromVersion),

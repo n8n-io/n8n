@@ -94,6 +94,29 @@ const typeV2 = describeVersion(2, [
 			},
 		],
 	},
+	{
+		displayName: 'Query Parameters',
+		name: 'queryParameters',
+		type: 'fixedCollection',
+		typeOptions: { multipleValues: true },
+		default: {},
+		options: [
+			{
+				displayName: 'Parameter',
+				name: 'parameter',
+				values: [
+					{
+						// Shares its name with the field in Headers
+						displayName: 'Parameter Name',
+						name: 'headerName',
+						type: 'string',
+						default: '',
+						required: true,
+					},
+				],
+			},
+		],
+	},
 ]);
 
 const setAside: NodeVersionChange['setAside'] = [
@@ -248,6 +271,22 @@ describe('NodeVersionChangeBanner', () => {
 
 		const bucket = getByTestId('node-version-change-needs-attention');
 		expect(rowTexts(bucket)).toEqual([['Headers']]);
+	});
+
+	it('names the collection that fails when two collections share a field name', () => {
+		const { getByTestId } = renderBanner(
+			{},
+			{
+				parameters: {
+					token: 'set',
+					headers: { header: [{ headerName: 'X-Id' }] },
+					queryParameters: { parameter: [{ headerName: '' }] },
+				},
+			},
+		);
+
+		const bucket = getByTestId('node-version-change-needs-attention');
+		expect(rowTexts(bucket)).toEqual([['Query Parameters']]);
 	});
 
 	it('shows no fields that need attention when all parameters are set', () => {
