@@ -2415,12 +2415,13 @@ describe('SourceControlImportService', () => {
 					settings: IWorkflowToImport['settings'],
 					userId: string,
 					autoPublish?: 'none' | 'published',
+					importService: SourceControlImportService = service,
 				) => {
 					const file = putWorkflowFile(
 						workflow.id,
 						makeWorkflowImport({ id: workflow.id, versionId: workflow.versionId, settings }),
 					);
-					await service.importWorkflowFromWorkFolder(
+					return await importService.importWorkflowFromWorkFolder(
 						[mock<SourceControlledFile>({ id: workflow.id, file })],
 						userId,
 						autoPublish,
@@ -2474,6 +2475,77 @@ describe('SourceControlImportService', () => {
 						versionId: workflow.versionId,
 						settings: { engineType: 'v1' },
 					});
+				});
+
+				it('should keep the published engine and save a draft when deferred unpublish fails with auto-publish "published"', async () => {
+					const importingUser = await getGlobalOwner();
+					const workflow = await createPublishedWorkflow(importingUser, 'v2');
+					const failingWorkflowService = mock<WorkflowService>();
+					failingWorkflowService.deactivateWorkflow.mockRejectedValue(
+						new Error('Deactivation blocked'),
+					);
+					const failingService = createService(mock(), failingWorkflowService);
+
+					const result = await pull(
+						workflow,
+						{ engineType: 'v1' },
+						importingUser.id,
+						'published',
+						failingService,
+					);
+
+					expect(result).toEqual([
+						expect.objectContaining({
+							id: workflow.id,
+							publishingError: 'Failed to unpublish workflow before publish',
+						}),
+					]);
+
+					const stored = await workflowRepository.findOneByOrFail({ id: workflow.id });
+					expect(stored.activeVersionId).toBe(workflow.versionId);
+					expect(stored.versionId).not.toBe(workflow.versionId);
+
+					const published = await workflowHistoryRepository.findOneByOrFail({
+						workflowId: workflow.id,
+						versionId: workflow.versionId,
+					});
+					expect(published.settings).toEqual({ engineType: 'v2' });
+
+					const draft = await workflowHistoryRepository.findOneByOrFail({
+						workflowId: workflow.id,
+						versionId: stored.versionId,
+					});
+					expect(draft.settings).toEqual({ engineType: 'v1' });
+
+					// Pulling the same file again when unpublish still fails reuses the existing draft.
+					await pull(workflow, { engineType: 'v1' }, importingUser.id, 'published', failingService);
+					const storedAfterRetry = await workflowRepository.findOneByOrFail({ id: workflow.id });
+					expect(storedAfterRetry.versionId).toBe(stored.versionId);
+					await expect(
+						workflowHistoryRepository.countBy({ workflowId: workflow.id }),
+					).resolves.toBe(2);
+				});
+
+				it('should keep the published engine intact when ownership sync throws with auto-publish "published"', async () => {
+					const importingUser = await getGlobalOwner();
+					const workflow = await createPublishedWorkflow(importingUser, 'v2');
+
+					vi.spyOn(sharedWorkflowRepository, 'syncImportedWorkflowOwner').mockRejectedValueOnce(
+						new Error('owner sync failed'),
+					);
+
+					await expect(
+						pull(workflow, { engineType: 'v1' }, importingUser.id, 'published'),
+					).rejects.toThrow('owner sync failed');
+
+					const stored = await workflowRepository.findOneByOrFail({ id: workflow.id });
+					expect(stored.activeVersionId).toBe(workflow.versionId);
+
+					const published = await workflowHistoryRepository.findOneByOrFail({
+						workflowId: workflow.id,
+						versionId: workflow.versionId,
+					});
+					expect(published.settings).toEqual({ engineType: 'v2' });
 				});
 
 				it('should not create a version when the file has no engine and the published engine is v1', async () => {
