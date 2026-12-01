@@ -176,6 +176,18 @@ function isClosingUsageFrame(parsed: Record<string, unknown>): boolean {
 }
 
 /**
+ * Azure reports its content filter in a leading chunk. It states no `object` and carries no
+ * choices, so it is recognised by the report itself, which a refusal does not carry.
+ */
+function isContentFilterPrologue(parsed: Record<string, unknown>): boolean {
+	return (
+		Array.isArray(parsed.choices) &&
+		parsed.choices.length === 0 &&
+		Array.isArray(parsed.prompt_filter_results)
+	);
+}
+
+/**
  * What this node reads as an answer, and nothing else.
  *
  * The set of refusals a gateway can send is open: every vendor and every proxy in front of
@@ -184,11 +196,12 @@ function isClosingUsageFrame(parsed: Record<string, unknown>): boolean {
  * is matched here, and everything else is filtered.
  *
  * `error` being truthy is the client's own test for a refusal, which the Responses format
- * needs: it carries `error: null` on every normal lifecycle frame.
+ * needs: it carries `error: null` on every normal lifecycle frame. `detail` is the same
+ * test in the FastAPI and LiteLLM spelling, and no answer below carries one.
  */
 function isAnswer(parsed: unknown): boolean {
 	if (Array.isArray(parsed)) return true;
-	if (!isRecord(parsed) || parsed.error) return false;
+	if (!isRecord(parsed) || parsed.error || parsed.detail) return false;
 	// `response.failed` is an answer-shaped frame whose error sits one level down
 	if (isRecord(parsed.response) && parsed.response.error) return false;
 
@@ -196,6 +209,7 @@ function isAnswer(parsed: unknown): boolean {
 		// No choices is what the client reports as an empty answer, so it is not one
 		(Array.isArray(parsed.choices) && parsed.choices.length > 0) ||
 		isClosingUsageFrame(parsed) ||
+		isContentFilterPrologue(parsed) ||
 		modelIdsIn(parsed) !== undefined ||
 		parsed.object === 'response' ||
 		Array.isArray(parsed.output) ||
@@ -213,9 +227,15 @@ function frameData(frame: string): string | undefined {
 	return data.length > 0 ? data : undefined;
 }
 
+/** The frame that closes an SSE stream. It is protocol, and it is not JSON. */
+const STREAM_DONE = '[DONE]';
+
 /** Reads one frame, or a whole body from a gateway that framed nothing. */
 function isAnswerText(text: string): boolean {
-	return isAnswer(parseJson(frameData(text) ?? text.trim()));
+	const data = frameData(text);
+	if (data === STREAM_DONE) return true;
+
+	return isAnswer(parseJson(data ?? text.trim()));
 }
 
 function endOfLastFrame(text: string): number {

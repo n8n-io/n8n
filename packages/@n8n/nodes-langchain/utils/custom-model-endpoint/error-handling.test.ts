@@ -738,6 +738,52 @@ describe('every shape a gateway can answer with', () => {
 		expect(await through(body, 200, contentType)).toBe(body);
 	});
 
+	// A stream carries frames that are protocol rather than answer or refusal. Each is
+	// measured against a credential short enough to land inside a number or a field name,
+	// which is where the byte filter does its visible damage.
+	describe('the frames of a stream that carry no answer', () => {
+		const USAGE =
+			'data: {"id":"c1","object":"chat.completion.chunk","created":1764000000,"model":"gpt-4o","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}\n\n';
+		const AZURE_PROLOGUE =
+			'data: {"choices":[],"created":0,"id":"","model":"","object":"","prompt_filter_results":[{"prompt_index":0,"content_filter_results":{"hate":{"filtered":false,"severity":"safe"}}}]}\n\n';
+		const TERMINATOR = 'data: [DONE]\n\n';
+
+		it.each([
+			['the closing usage frame', USAGE, '1'],
+			['the closing usage frame, against a credential that is an ordinary word', USAGE, 'on'],
+			['the Azure content filter prologue', AZURE_PROLOGUE, 'safe'],
+			['the stream terminator', TERMINATOR, 'ON'],
+		])('hands back %s byte for byte', async (_name, frame, secret) => {
+			// Without this the row proves nothing: the filter has to have somewhere to land
+			expect(frame).toContain(secret);
+
+			expect(await throughWith(frame, [secret])).toBe(frame);
+		});
+
+		// None of the above may be reached by naming the shape. Every mark has to be there.
+		it.each([
+			[
+				'a chunk that states no usage',
+				`{"object":"chat.completion.chunk","choices":[],"detail":"bad key ${KEY}"}`,
+			],
+			[
+				'a chunk whose usage carries no total',
+				`{"object":"chat.completion.chunk","choices":[],"usage":{},"detail":"bad key ${KEY}"}`,
+			],
+			['a prologue with no filter report', `{"object":"","choices":[],"detail":"bad key ${KEY}"}`],
+			[
+				'a prologue shape carrying a detail',
+				`{"choices":[],"prompt_filter_results":[],"detail":"bad key ${KEY}"}`,
+			],
+			[
+				'a filter report with no choices at all',
+				`{"prompt_filter_results":[],"message":"bad key ${KEY}"}`,
+			],
+		])('still loses the credential from %s', async (_name, body) => {
+			expect(await throughWith(`data: ${body}\n\n`, [KEY])).not.toContain(KEY);
+		});
+	});
+
 	/** What the client shows, which is the decoded message rather than the bytes. */
 	const decodedMessage = (body: string) => {
 		const payload = body.startsWith('data:') ? body.slice('data:'.length).trim() : body;
