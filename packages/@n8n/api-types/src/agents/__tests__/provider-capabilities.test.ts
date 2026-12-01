@@ -1,4 +1,9 @@
-import { acceptedMimeTypesFromCapabilities, resolvePromptCaching } from '../provider-capabilities';
+import {
+	acceptedMimeTypesFromCapabilities,
+	getProviderAttachmentCapabilities,
+	isAttachmentMediaTypeSupported,
+	resolvePromptCaching,
+} from '../provider-capabilities';
 
 describe('acceptedMimeTypesFromCapabilities', () => {
 	it('joins every accepted media-type family', () => {
@@ -51,5 +56,21 @@ describe('resolvePromptCaching', () => {
 		expect(resolvePromptCaching({ enabled: true, anthropic: {} }, 'ttl')).toEqual({
 			enabled: true,
 		});
+	});
+});
+describe('isAttachmentMediaTypeSupported', () => {
+	it('lets Mistral models read images, but not PDFs or audio', () => {
+		expect(isAttachmentMediaTypeSupported('mistral', 'image/jpeg')).toBe(true);
+		expect(isAttachmentMediaTypeSupported('mistral', 'image/png')).toBe(true);
+		expect(isAttachmentMediaTypeSupported('mistral', 'image/webp')).toBe(true);
+		expect(isAttachmentMediaTypeSupported('mistral', 'image/heic')).toBe(false);
+		expect(isAttachmentMediaTypeSupported('mistral', 'application/pdf')).toBe(false);
+		expect(isAttachmentMediaTypeSupported('mistral', 'audio/mpeg')).toBe(false);
+	});
+
+	it('advertises image types for Mistral in the accepted MIME list', () => {
+		expect(acceptedMimeTypesFromCapabilities(getProviderAttachmentCapabilities('mistral'))).toBe(
+			'image/png,image/jpeg,image/gif,image/webp',
+		);
 	});
 });
