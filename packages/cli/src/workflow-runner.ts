@@ -76,6 +76,7 @@ import type { ScalingService } from '@/scaling/scaling.service';
 import type { Job, JobData } from '@/scaling/scaling.types';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { getExecutionOrigin } from '@/telemetry/execution-origin';
+import { writeStreamChunk } from '@/webhooks/streaming-webhook-response-chunk';
 import { StreamingWebhookResponseHeartbeat } from '@/webhooks/streaming-webhook-response-heartbeat';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
@@ -98,17 +99,6 @@ const MAX_STALLED_COUNT_RECHECK_ATTEMPTS = Math.floor(
  * the scheduler timeline.
  */
 const MAX_STALLED_COUNT_RECHECK_JITTER_RATIO = 0.2;
-
-/**
- * Flush the response through the compression middleware.
- * The `flush` method is added at runtime by the Express `compression` middleware
- * and is not part of the standard Response type.
- */
-function flushResponse(res: { flush?: () => void }) {
-	if (typeof res.flush === 'function') {
-		res.flush();
-	}
-}
 
 /**
  * Whether `WorkflowRunner.run` hands a v1 run to a queue worker instead of running it in this
@@ -844,8 +834,7 @@ export class WorkflowRunner {
 
 			if (data.streamingEnabled) {
 				lifecycleHooks.addHandler('sendChunk', (chunk) => {
-					data.httpResponse?.write(JSON.stringify(chunk) + '\n');
-					if (data.httpResponse) flushResponse(data.httpResponse);
+					if (data.httpResponse) writeStreamChunk(data.httpResponse, chunk);
 				});
 			}
 

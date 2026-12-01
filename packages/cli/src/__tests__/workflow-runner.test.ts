@@ -65,6 +65,7 @@ import { Telemetry } from '@/telemetry';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
 import { InProcessRunLeases } from '@/scaling/in-process-run-leases';
+import { createErrorChunk } from '@/webhooks/streaming-webhook-response-chunk';
 import type { Job, JobFinishedProps } from '@/scaling/scaling.types';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
@@ -2831,6 +2832,12 @@ describe('streaming functionality', () => {
 		expect(mockSetInterval).toHaveBeenCalledWith(expect.any(Function), 30_000);
 		// sendChunk handler is still registered on lifecycle hooks
 		expect(mockHooks.addHandler).toHaveBeenCalledWith('sendChunk', expect.any(Function));
+
+		const sendChunk = mockHooks.addHandler.mock.calls.find(([name]) => name === 'sendChunk')?.[1];
+		const chunk = createErrorChunk('The run failed', 'node-1', 'Webhook');
+		await sendChunk?.call(mockHooks, chunk);
+		expect(mockResponse.write).toHaveBeenCalledWith(`${JSON.stringify(chunk)}\n`);
+		expect(mockResponse.flush).toHaveBeenCalled();
 
 		const closeHandler = mockResponse.once.mock.calls.find(([event]) => event === 'close')?.[1];
 		closeHandler?.();
