@@ -298,6 +298,7 @@ describe('EmptyCanvasComposer', () => {
 			);
 			const { getByTestId } = render({ props: { isCanvasEmpty: true } });
 			const input = getByTestId('empty-canvas-composer-input');
+			resizeObserverCallback?.([{ contentRect: { width: 400 } }]);
 			await userEvent.type(input, 'A long prompt');
 			await waitFor(() => expect(input.style.height).toBe(`${2 * LINE_HEIGHT}px`));
 
@@ -305,6 +306,21 @@ describe('EmptyCanvasComposer', () => {
 			resizeObserverCallback?.([{ contentRect: { width: 300 } }]);
 
 			await waitFor(() => expect(input.style.height).toBe(`${3 * LINE_HEIGHT}px`));
+		});
+
+		it('sizes the input to the kept prompt when the composer comes back', async () => {
+			const { getByTestId, rerender } = render({ props: { isCanvasEmpty: true } });
+			await userEvent.type(
+				getByTestId('empty-canvas-composer-input'),
+				'One{Shift>}{Enter}{/Shift}Two',
+			);
+
+			await rerender({ isCanvasEmpty: false });
+			await rerender({ isCanvasEmpty: true });
+
+			const input = getByTestId('empty-canvas-composer-input');
+			expect(input).toHaveValue('One\nTwo');
+			await waitFor(() => expect(input.style.height).toBe(`${2 * LINE_HEIGHT}px`));
 		});
 
 		it('keeps the empty composer on one line when the placeholder wraps', async () => {

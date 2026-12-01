@@ -66,9 +66,10 @@ function resizeInput(): boolean {
 	if (!lineHeight) return false;
 
 	// Measure the content at its natural height without animating, then animate from
-	// the height shown now. Restoring the current rendered height, not the inline target,
-	// keeps a running animation going when this runs again during it.
-	const previousHeight = `${input.getBoundingClientRect().height}px`;
+	// the height shown now. Restoring the current computed height, not the inline target,
+	// keeps a running animation going when this runs again during it. The computed
+	// height ignores the scale of the bar's enter and leave transition.
+	const previousHeight = getComputedStyle(input).height;
 	const transition = input.style.transition;
 	input.style.transition = 'none';
 	input.style.height = '0';
@@ -99,6 +100,12 @@ async function fitInput() {
 }
 
 watch(prompt, fitInput);
+
+// The composer leaves the DOM when the canvas gets a node and comes back with a new
+// input, while the prompt stays. Size the new input to it.
+watch(inputRef, (input) => {
+	if (input) void fitInput();
+});
 
 // A narrower canvas narrows the form, so the prompt wraps again.
 let formWidth = 0;
