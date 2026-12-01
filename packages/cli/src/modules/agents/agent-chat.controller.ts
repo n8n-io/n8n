@@ -15,7 +15,6 @@ import {
 	AgentChatResumeDto,
 	N8N_CHAT_INTEGRATION_TYPE,
 } from '@n8n/api-types';
-import { AgentsConfig } from '@n8n/config';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
 	Body,
@@ -33,6 +32,7 @@ import { redactDeep } from '@n8n/utils/redaction/redact-text';
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
 
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import { AgentPlanService } from './agent-plan.service';
 import { presentPlan } from './plans/agent-plan-tools';
 import { AgentTaskCancellationService } from './agent-task-cancellation.service';
@@ -87,9 +87,13 @@ export class AgentChatController {
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly chatExecutionService: AgentChatExecutionService,
 		private readonly messageQueue: AgentMessageQueueService,
-		private readonly agentsConfig: AgentsConfig,
 		private readonly chatRelay: AgentChatRelayService,
 		private readonly plans: AgentPlanService,
+<<<<<<< HEAD
+=======
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
+		private readonly agentTestScenariosService: AgentTestScenariosService,
+>>>>>>> 1ac53dcd (feat(core): Add PostHog rollout flag and telemetry for goal-based agent runs (no-changelog) (#45752))
 	) {}
 
 	private async requireProductionChat(agentId: string, projectId: string): Promise<void> {
@@ -372,6 +376,13 @@ export class AgentChatController {
 			surface: 'preview',
 			...(payload.scope ? { scope: payload.scope } : {}),
 		});
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId: req.user.id,
+			surface: 'preview',
+			stopKind: 'foreground',
+		});
 		return { cancelRequested };
 	}
 
@@ -388,12 +399,23 @@ export class AgentChatController {
 		const agent = await this.agentsService.findById(agentId, projectId);
 		if (!agent) throw new NotFoundError(`Agent "${agentId}" not found`);
 
+		const threadId = await this.resolveSuspendedRunThreadId(runId, agentId);
+
 		const cancelled = await this.agentExecutionOrchestratorService.cancelChatRun({
 			agentId,
 			runId,
 			resourceId: draftChatMemoryResourceId(req.user.id),
 			...(payload.scope === 'foreground' ? { cancelBackgroundJobs: false } : {}),
 		});
+		if (cancelled && threadId) {
+			void this.goalBasedTelemetry.trackUserStoppedRun({
+				agentId,
+				threadId,
+				userId: req.user.id,
+				surface: 'preview',
+				stopKind: 'foreground',
+			});
+		}
 		return { cancelled };
 	}
 
@@ -409,17 +431,23 @@ export class AgentChatController {
 	) {
 		await this.requireProductionChat(agentId, req.params.projectId);
 		await this.requireProductionThread(threadId, req.params.projectId, agentId, req.user.id);
-		return {
-			cancelRequested: await this.chatExecutionService.requestCancel({
-				projectId: req.params.projectId,
-				agentId,
-				threadId,
-				executionId,
-				userId: req.user.id,
-				surface: 'n8n-chat',
-				...(payload.scope ? { scope: payload.scope } : {}),
-			}),
-		};
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId: req.user.id,
+			surface: 'n8n_chat',
+			stopKind: 'foreground',
+		});
+		const cancelRequested = await this.chatExecutionService.requestCancel({
+			projectId: req.params.projectId,
+			agentId,
+			threadId,
+			executionId,
+			userId: req.user.id,
+			surface: 'n8n-chat',
+			...(payload.scope ? { scope: payload.scope } : {}),
+		});
+		return { cancelRequested };
 	}
 
 	@Delete('/:agentId/n8n-chat/runs/:runId')
@@ -432,14 +460,40 @@ export class AgentChatController {
 		@Query payload: AgentChatCancelDto = {},
 	) {
 		await this.requireProductionChat(agentId, req.params.projectId);
-		return {
-			cancelled: await this.agentExecutionOrchestratorService.cancelChatRun({
+		const threadId = await this.resolveSuspendedRunThreadId(runId, agentId);
+
+		const cancelled = await this.agentExecutionOrchestratorService.cancelChatRun({
+			agentId,
+			runId,
+			resourceId: productionChatMemoryResourceId(req.user.id),
+			...(payload.scope === 'foreground' ? { cancelBackgroundJobs: false } : {}),
+		});
+		if (cancelled && threadId) {
+			void this.goalBasedTelemetry.trackUserStoppedRun({
 				agentId,
-				runId,
-				resourceId: productionChatMemoryResourceId(req.user.id),
-				...(payload.scope === 'foreground' ? { cancelBackgroundJobs: false } : {}),
-			}),
-		};
+				threadId,
+				userId: req.user.id,
+				surface: 'n8n_chat',
+				stopKind: 'foreground',
+			});
+		}
+		return { cancelled };
+	}
+
+	private async resolveSuspendedRunThreadId(
+		runId: string,
+		agentId: string,
+	): Promise<string | undefined> {
+		if (!this.goalBasedTelemetry.isEnabled()) return undefined;
+
+		try {
+			const status = await this.checkpointStorage.getStatus(runId, agentId);
+			return status && status.status !== 'not-found'
+				? status.checkpoint?.persistence?.threadId
+				: undefined;
+		} catch {
+			return undefined;
+		}
 	}
 
 	// The n8n Chat audience (`project:chatUser`) holds `agent:execute`, not
@@ -642,10 +696,15 @@ export class AgentChatController {
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
 	): Promise<AgentBackgroundJobsResponse> {
 		const { projectId, agentId, threadId } = req.params;
-		if (!this.agentsConfig.backgroundTasksEnabled)
-			throw new BadRequestError('Background tasks are not enabled');
 		await this.requireProductionChat(agentId, projectId);
 		await this.requireProductionThread(threadId, projectId, agentId, req.user.id);
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId: req.user.id,
+			surface: 'n8n_chat',
+			stopKind: 'stop_background_tasks',
+		});
 		await this.backgroundJobService.requestPause(
 			agentId,
 			threadId,
@@ -876,7 +935,6 @@ export class AgentChatController {
 
 	private async requireTaskThread(
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
-		requireTaskFeatures = true,
 	) {
 		const { projectId, agentId, threadId } = req.params;
 
@@ -891,13 +949,6 @@ export class AgentChatController {
 			))
 		)
 			throw new NotFoundError('Session not found');
-
-		if (
-			requireTaskFeatures &&
-			!this.agentsConfig.backgroundTasksEnabled &&
-			!this.agentsConfig.planToolsEnabled
-		)
-			throw new BadRequestError('Background tasks are not enabled');
 	}
 
 	@Post('/:agentId/chat/:threadId/task-cancellation')
@@ -937,9 +988,6 @@ export class AgentChatController {
 
 		await this.requireProductionChat(agentId, projectId);
 		await this.requireProductionThread(threadId, projectId, agentId, req.user.id);
-
-		if (!this.agentsConfig.backgroundTasksEnabled && !this.agentsConfig.planToolsEnabled)
-			throw new BadRequestError('Background tasks are not enabled');
 	}
 
 	@Post('/:agentId/n8n-chat/:threadId/task-cancellation')
@@ -1009,8 +1057,7 @@ export class AgentChatController {
 	async getPlan(
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
 	) {
-		// Reading a plan stays available when the flags are off, so the UI can still show earlier plans.
-		await this.requireTaskThread(req, false);
+		await this.requireTaskThread(req);
 
 		return presentPlan(await this.plans.findLatestPlan(req.params.threadId, {}));
 	}
@@ -1034,8 +1081,13 @@ export class AgentChatController {
 		const agent = await this.agentsService.findById(agentId, projectId);
 		if (!agent) throw new NotFoundError(`Agent "${agentId}" not found`);
 		await this.requirePreviewThread(threadId, projectId, agentId, req.user.id);
-		if (!this.agentsConfig.backgroundTasksEnabled)
-			throw new BadRequestError('Background tasks are not enabled');
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId: req.user.id,
+			surface: 'preview',
+			stopKind: 'stop_background_tasks',
+		});
 		await this.backgroundJobService.requestPause(
 			agentId,
 			threadId,
