@@ -68,10 +68,15 @@ vi.mock('@/app/stores/ui.store', () => ({
 	}),
 }));
 
+let personalProject: { id: string } | null = { id: 'personal-project' };
 vi.mock('@/features/collaboration/projects/projects.store', () => ({
 	useProjectsStore: () => ({
-		personalProject: { id: 'personal-project' },
-		getPersonalProject: vi.fn(),
+		get personalProject() {
+			return personalProject;
+		},
+		getPersonalProject: vi.fn(async () => {
+			throw new Error('offline');
+		}),
 	}),
 }));
 
@@ -145,6 +150,7 @@ describe('unpublishedWorkflowsReminder store', () => {
 		vi.clearAllMocks();
 		localStorage.clear();
 		dismissed.clear();
+		personalProject = { id: 'personal-project' };
 		anyModalOpen = false;
 		cloudPlan.userIsTrialing = true;
 		cloudPlan.trialExpired = false;
@@ -351,6 +357,26 @@ describe('unpublishedWorkflowsReminder store', () => {
 
 		anyModalOpen = false;
 		expect(await store.evaluate('canvas')).toBe(true);
+	});
+
+	it('tries again on the next page change when the personal project does not load', async () => {
+		const store = setUp({ variant: 'variant' });
+		personalProject = null;
+		expect(await store.evaluate('workflows_list')).toBe(false);
+		expect(fetchUnpublishedWorkflowsReminderCandidates).not.toHaveBeenCalled();
+
+		personalProject = { id: 'personal-project' };
+		expect(await store.evaluate('canvas')).toBe(true);
+	});
+
+	it('starts one check when the user changes the page during the fetch', async () => {
+		const store = setUp({ variant: 'variant' });
+
+		const results = await Promise.all([store.evaluate('workflows_list'), store.evaluate('canvas')]);
+
+		expect(results).toEqual([true, false]);
+		expect(fetchUnpublishedWorkflowsReminderCandidates).toHaveBeenCalledTimes(1);
+		expect(await store.evaluate('canvas')).toBe(false);
 	});
 
 	it('keeps the shown workflows in test mode after the seen marker replaces the settings', async () => {

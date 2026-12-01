@@ -100,7 +100,13 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 		/** `<userId>:<timestamp>` of the last activity, shared by all tabs of this browser. */
 		const lastActiveStorage = useStorage(UNPUBLISHED_WORKFLOWS_REMINDER_LAST_ACTIVE_STORAGE_KEY);
 
-		let evaluated = false;
+		/** A check runs now. A page change during the fetch does not start another. */
+		let checkRunning = false;
+		/**
+		 * The check of this app load has a result. Until then, each page change tries again.
+		 * It only saves requests, mainly in the control arm, which stores no shown day.
+		 */
+		let checkDone = false;
 		/** The later session that waits for an evaluation. */
 		const sessionReturn = ref<UnpublishedWorkflowsReminderReturn | null>(null);
 
@@ -254,7 +260,7 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 					},
 				});
 			} catch {
-				// The `evaluated` flag still stops the reminder for this app load.
+				// The `checkDone` flag still stops the reminder for this app load.
 			}
 		}
 
@@ -301,24 +307,35 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 			isActive: () => boolean = () => true,
 		): Promise<boolean> {
 			const userId = currentUserId.value;
-			if (evaluated || !canEvaluate.value || !userId || uiStore.isAnyModalOpen) return false;
+			if (checkRunning || checkDone || !canEvaluate.value || !userId || uiStore.isAnyModalOpen) {
+				return false;
+			}
 			if (wasShownRecently()) return false;
 			if (wasCheckedRecently(userId)) {
 				// This return is used up. The next return after the wait checks again.
 				sessionReturn.value = null;
 				return false;
 			}
-			evaluated = true;
+			checkRunning = true;
+			try {
+				return await runCheck(surface, isActive, userId);
+			} finally {
+				checkRunning = false;
+			}
+		}
 
+		/** Returns early without `checkDone` when the result is not final, so the next page change tries again. */
+		async function runCheck(
+			surface: UnpublishedWorkflowsReminderSurface,
+			isActive: () => boolean,
+			userId: string,
+		): Promise<boolean> {
 			if (!projectsStore.personalProject) {
 				await projectsStore.getPersonalProject().catch(() => undefined);
 			}
 			const projectId = projectsStore.personalProject?.id;
-			if (!projectId) {
-				// A failed project load is not a check. A later landing tries again.
-				evaluated = false;
-				return false;
-			}
+			// A failed project load is not a check.
+			if (!projectId) return false;
 
 			const day = isTestMode.value ? TEST_MODE_DAY : localDay(Date.now());
 			let candidates: UnpublishedWorkflowsReminderCandidate[];
@@ -331,17 +348,20 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 				// Another browser of the user opened the modal recently.
 				if (response.lastShownDay && !isTestMode.value) {
 					saveLastShownDayLocally(response.lastShownDay);
+					checkDone = true;
 					return false;
 				}
 				candidates = response.workflows;
 			} catch {
 				// A failed check backs off like an empty one, so it does not repeat on every app load.
 				emptyCheckStorage.value = `${userId}:${Date.now()}`;
+				checkDone = true;
 				return false;
 			}
 			// Without an eligible workflow the user is not exposed. An app load after the recheck delay checks again.
 			if (candidates.length === 0) {
 				emptyCheckStorage.value = `${userId}:${Date.now()}`;
+				checkDone = true;
 				return false;
 			}
 
@@ -353,16 +373,13 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 				hasRecentSave(candidates, Date.now(), idleMs.value)
 			) {
 				sessionReturn.value = null;
-				evaluated = false;
 				return false;
 			}
 
 			// Another modal can open, or the user can leave the surface, during the fetch.
-			// Then a later landing tries again.
-			if (uiStore.isAnyModalOpen || !isActive()) {
-				evaluated = false;
-				return false;
-			}
+			if (uiStore.isAnyModalOpen || !isActive()) return false;
+
+			checkDone = true;
 
 			const rows = selectUnpublishedWorkflowsReminderWorkflows(candidates).map(
 				(workflow, index) => ({

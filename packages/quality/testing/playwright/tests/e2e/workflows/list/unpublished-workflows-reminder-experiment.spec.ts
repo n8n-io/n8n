@@ -169,7 +169,9 @@ test.describe(
 
 			await expect(n8n.page).toHaveURL(new RegExp(`/workflow/${ready.id}`));
 			await expect(n8n.canvas.getPublishButton()).toBeVisible({ timeout: 15_000 });
-			await expect(n8n.page.getByText('Problem saving workflow')).toHaveCount(0);
+			await expect(
+				n8n.notifications.getNotificationByTitleOrContent('Problem saving workflow'),
+			).toHaveCount(0);
 		});
 
 		test('modal opens on the first key press after 30 idle minutes in an open tab', async ({

@@ -17,9 +17,9 @@ export class UnpublishedWorkflowsReminderModal extends BasePage {
 
 	/** Exact match, so that a name that contains another name does not match two rows. */
 	getRow(workflowName: string): Locator {
-		return this.getRows().filter({
-			has: this.page.getByText(workflowName, { exact: true }),
-		});
+		return this.container
+			.getByText(workflowName, { exact: true })
+			.locator('xpath=ancestor::*[@data-test-id="unpublished-workflows-reminder-row"][1]');
 	}
 
 	/** The button of a row: Publish, Finish, Automate or Fix. */
