@@ -32,9 +32,29 @@ export const cloudBrowserTaskInputSchema = z.object({
 		.trim()
 		.min(1)
 		.describe(
-			'What to do in the browser, with every detail the browser agent needs: the site, the data ' +
-				'to find or enter, and what to report back. The browser agent cannot see this conversation. ' +
+			'The outcome the user wants, in one or two sentences: the site, and what to find or do. ' +
+				'Do not say how to do it: the browser agent sees the page and chooses the steps. ' +
 				'If the user wants results as seen from a specific country, name the country.',
+		),
+	userRequest: z
+		.string()
+		.trim()
+		.min(1)
+		.optional()
+		.describe(
+			"The user's request for this task, in their own words. Copy it from the conversation and do " +
+				'not reword it. When the request is spread over several messages, copy the parts that apply. ' +
+				'Leave out passwords, codes and other secrets.',
+		),
+	context: z
+		.string()
+		.trim()
+		.min(1)
+		.optional()
+		.describe(
+			'Facts from the conversation that the request depends on and that the browser agent cannot ' +
+				'know, for example which account, item or earlier result the user means. Leave it out when ' +
+				'the request is clear without it. Leave out passwords, codes and other secrets.',
 		),
 	startUrl: z
 		.string()
@@ -81,7 +101,8 @@ export function createStartCloudBrowserTaskTool(start: StartCloudBrowserTask) {
 		.description(
 			'Do a task on a website in a virtual browser. The task runs in the background with its own ' +
 				'browser, so you can keep talking to the user. Do not wait for it: you get the result ' +
-				'when it ends. Write a complete goal, because the browser agent cannot see this conversation.',
+				"when it ends. The browser agent cannot see this conversation, so give it the user's " +
+				'request and the context it needs. Describe the outcome, not the steps.',
 		)
 		.input(cloudBrowserTaskInputSchema)
 		.handler(async (input: CloudBrowserTaskInput) => await start(input))

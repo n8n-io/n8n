@@ -15,7 +15,7 @@ import type {
 	PollLeaseFence,
 } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Response } from 'express';
@@ -24,6 +24,8 @@ import {
 	ErrorReporter,
 	ExecutionContextService,
 	anyReachableRootHasRunData,
+	collectAllowedBinaryDataIds,
+	filterBinaryDataIds,
 } from 'n8n-core';
 import type {
 	IExecuteData,
@@ -35,12 +37,19 @@ import type {
 	IWorkflowExecuteAdditionalData,
 	WorkflowExecuteMode,
 	IWorkflowExecutionDataProcess,
+	IWorkflowExecutionTelemetryMetadata,
 	IWorkflowBase,
 	PollCursor,
 } from 'n8n-workflow';
-import { SubworkflowOperationError, Workflow, createRunExecutionData } from 'n8n-workflow';
+import {
+	BINARY_MODE_COMBINED,
+	SubworkflowOperationError,
+	Workflow,
+	createRunExecutionData,
+} from 'n8n-workflow';
 
 import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resuming.error';
+import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import { ConflictError, ForbiddenError, OperationalError, UnexpectedError } from '@n8n/errors';
 import { ExecutionCrashService } from '@/executions/execution-crash.service';
@@ -98,6 +107,14 @@ export class WorkflowExecutionService {
 		deduplicationKey?: string,
 		callerAwaitsOutcome: IWorkflowExecutionDataProcess['callerAwaitsOutcome'] = 'none',
 	) {
+		const binaryDataAccess =
+			workflowData.settings?.engineType === 'v2'
+				? []
+				: await collectAllowedBinaryDataIds(
+						data.flat(),
+						additionalData.binaryDataAccess,
+						workflowData,
+					);
 		const nodeExecutionStack: IExecuteData[] = [
 			{
 				node,
@@ -109,6 +126,7 @@ export class WorkflowExecutionService {
 		];
 
 		const executionData = createRunExecutionData({
+			binaryDataAccess,
 			executionData: {
 				nodeExecutionStack,
 			},
@@ -121,6 +139,7 @@ export class WorkflowExecutionService {
 
 		// Start the workflow
 		const runData: IWorkflowExecutionDataProcess = {
+			...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
 			userId: additionalData.userId,
 			executionMode: mode,
 			executionData,
@@ -150,6 +169,14 @@ export class WorkflowExecutionService {
 		callerAwaitsOutcome: IWorkflowExecutionDataProcess['callerAwaitsOutcome'] = 'none',
 		pollIsBounded = false,
 	): Promise<string | undefined> {
+		const binaryDataAccess =
+			workflowData.settings?.engineType === 'v2'
+				? []
+				: await collectAllowedBinaryDataIds(
+						data.flat(),
+						additionalData.binaryDataAccess,
+						workflowData,
+					);
 		const nodeExecutionStack: IExecuteData[] = [
 			{
 				node,
@@ -161,6 +188,7 @@ export class WorkflowExecutionService {
 		];
 
 		const executionData = createRunExecutionData({
+			binaryDataAccess,
 			executionData: {
 				nodeExecutionStack,
 			},
@@ -172,6 +200,7 @@ export class WorkflowExecutionService {
 		);
 
 		const runData: IWorkflowExecutionDataProcess = {
+			...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
 			userId: additionalData.userId,
 			executionMode: mode,
 			executionData,
@@ -390,6 +419,7 @@ export class WorkflowExecutionService {
 		pushRef,
 		n8nAuthCookie,
 		waitForWebhook = true,
+		telemetryMetadata,
 	}: {
 		workflowData: IWorkflowBase;
 		payload: WorkflowRequest.ManualRunPayload;
@@ -397,6 +427,7 @@ export class WorkflowExecutionService {
 		pushRef?: string;
 		n8nAuthCookie?: string;
 		waitForWebhook?: boolean;
+		telemetryMetadata?: IWorkflowExecutionTelemetryMetadata;
 	}): Promise<ManualRunResponse> {
 		this.assertManualExecutionAllowed();
 
@@ -532,6 +563,25 @@ export class WorkflowExecutionService {
 		}
 
 		if (data) {
+			const usesEngineV2 = workflowData.settings?.engineType === 'v2';
+			if (!usesEngineV2) {
+				const binaryItems = [
+					...Object.values(data.pinData ?? {}).flatMap((items) => items ?? []),
+					...Object.values(data.runData ?? {})
+						.flatMap((runs) => runs ?? [])
+						.flatMap((run) => run.data?.main ?? [])
+						.flatMap((items) => items ?? []),
+					...(data.triggerToStartFrom?.data?.data?.main ?? []).flatMap((items) => items ?? []),
+				];
+				const accessService = Container.get(BinaryDataAccessService);
+				const binaryDataAccess = await filterBinaryDataIds(
+					binaryItems,
+					workflowData.settings?.binaryMode === BINARY_MODE_COMBINED,
+					async (binaryDataId) => await accessService.hasReadAccess(user, binaryDataId),
+				);
+				if (binaryDataAccess.length > 0) data.binaryDataAccess = binaryDataAccess;
+			}
+
 			const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
 				this.ownershipService,
 				workflowData.id,
@@ -539,13 +589,13 @@ export class WorkflowExecutionService {
 			data.projectId = projectId;
 			data.projectName = projectName;
 
+			if (telemetryMetadata) {
+				data.telemetryMetadata = telemetryMetadata;
+			}
+
 			data.encryptedRunnerIdentity = n8nAuthCookie
 				? await this.executionContextService.buildManualExecutionCredentials(n8nAuthCookie)
 				: undefined;
-
-			const offloadingManualExecutionsInQueueMode =
-				this.globalConfig.executions.mode === 'queue' &&
-				process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true';
 
 			/**
 			 * Historically, manual executions in scaling mode ran in the main process,
@@ -554,8 +604,9 @@ export class WorkflowExecutionService {
 			 * Currently, manual executions in scaling mode are offloaded to workers,
 			 * so we persist all details to give workers full access to them.
 			 */
-			if (data.executionMode === 'manual' && offloadingManualExecutionsInQueueMode) {
+			if (data.executionMode === 'manual' && this.globalConfig.executions.mode === 'queue') {
 				data.executionData = createRunExecutionData({
+					binaryDataAccess: data.binaryDataAccess,
 					startData: {
 						startNodes: data.startNodes,
 						destinationNode: data.destinationNode,

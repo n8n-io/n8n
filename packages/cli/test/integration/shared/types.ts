@@ -66,7 +66,9 @@ type EndpointGroup =
 	| 'encryption-keys'
 	| 'workflow-reviews'
 	| 'test-webhooks'
-	| 'type-availability-policies';
+	| 'type-availability-policies'
+	| 'execution-limits'
+	| 'mcp-servers';
 
 type ModuleName =
 	| 'inbox'
@@ -90,7 +92,10 @@ type ModuleName =
 	| 'workflow-reviews'
 	| 'type-availability-policies'
 	| 'inbound-auth-core'
-	| 'scim';
+	| 'mcp-servers'
+	| 'scim'
+	| 'execution-ledger'
+	| 'execution-limits';
 
 export interface SetupProps {
 	endpointGroups?: EndpointGroup[];

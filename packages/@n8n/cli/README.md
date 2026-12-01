@@ -62,6 +62,7 @@ n8n-cli --url=https://my-n8n.app.n8n.cloud --api-key=n8n_api_xxxxx workflow list
 | `config` | `set-url`, `set-api-key`, `show` |
 | `promotion-provider` | `list`, `get`, `create`, `update`, `delete`, `list-repositories`, `list-branches` |
 | `promotion-environment` | `list`, `get`, `create`, `update`, `delete`, `connect`, `disconnect`, `list-changes`, `list-apply-changes`, `promote`, `promote-selection`, `apply`, `apply-continue`, `apply-selection`, `apply-selection-continue`, `list-projects`, `list-missing-projects`, `create-missing-projects`, `add-project`, `remove-project` |
+| `promotion-review` | `list`, `get` |
 | `source-control` | `pull` |
 | `package` | `export`, `import` _(beta)_, `import-selection` _(beta)_ |
 | `skill` | `install` |
@@ -138,3 +139,16 @@ pnpm typecheck
 ## License
 
 See [LICENSE.md](LICENSE.md) for details.
+
+Project Preferences, including those in personal projects, instance Preferences,
+and your own personal Preferences can travel in packages.
+See [Preferences](docs/commands/package.md#preferences) for scope,
+permission, protection, and format requirements.
+
+| Package flag | Purpose |
+| --- | --- |
+| `export --preference-id=<uuid>` | Export a selected shared or personal Preference. Personal Preferences must belong to you. Repeat for more IDs. |
+| `export --project-id=<id> --include-preferences=true` | Include Preferences from a team or personal project. |
+| `import --preference-conflict-policy=replace` | Explicitly replace changed content for matching IDs. |
+| `import-selection --selected-preference-ids=<uuid>` | Import only selected Preferences. |
+| `import --deleted-preference-ids=<uuid>` | Remove explicit destination rows. Also works with `import-selection`. |
