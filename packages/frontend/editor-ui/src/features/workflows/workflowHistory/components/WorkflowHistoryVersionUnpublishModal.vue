@@ -73,16 +73,15 @@ const onCancel = (): void => {
 	props.data.eventBus.emit('cancel');
 };
 
-async function closeDialog() {
+function closeDialog() {
 	// The in-flight unpublish still finishes and shows its result. Closing here would hide that.
 	if (uiStore.modalsById[props.modalName]?.open !== true || unpublishing.value) return;
-	const shouldClose = await onCancel();
-	if (shouldClose === false) return;
+	onCancel();
 	uiStore.closeModal(props.modalName);
 }
 
 function onDialogOpenUpdate(open: boolean) {
-	if (!open) void closeDialog();
+	if (!open) closeDialog();
 }
 
 const onUnpublish = () => {

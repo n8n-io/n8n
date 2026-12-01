@@ -73,15 +73,14 @@ const onCancel = (): void => {
 	props.data.eventBus.emit('cancel');
 };
 
-async function closeDialog() {
+function closeDialog() {
 	if (uiStore.modalsById[props.modalName]?.open !== true) return;
-	const shouldClose = await onCancel();
-	if (shouldClose === false) return;
+	onCancel();
 	uiStore.closeModal(props.modalName);
 }
 
 function onDialogOpenUpdate(open: boolean) {
-	if (!open) void closeDialog();
+	if (!open) closeDialog();
 }
 
 const handleSubmit = () => {
