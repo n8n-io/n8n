@@ -44,8 +44,8 @@ export const LINEAR_PROFILE: GuardServiceProfile = {
 	defaultGymMcpUrl: 'http://127.0.0.1:8080/mcp',
 	readTools: LINEAR_READ_TOOLS,
 	writeTools: LINEAR_WRITE_TOOLS,
-	credentialKind: 'mcp_oauth',
-	credentialField: 'access_token',
+	credentialKind: 'user_oauth',
+	credentialField: 'oauthTokenData.access_token',
 	placeholderSeed: {
 		world_version: 1,
 		native: {
@@ -80,9 +80,9 @@ export const NOTION_PROFILE: GuardServiceProfile = {
 	defaultGymMcpUrl: 'http://127.0.0.1:8081/mcp',
 	readTools: NOTION_READ_TOOLS,
 	writeTools: NOTION_WRITE_TOOLS,
-	// The raw MCP bearer. Only an OAuth bearer may create pages without a parent.
-	credentialKind: 'mcp_oauth',
-	credentialField: 'access_token',
+	// The Notion API key of the gym credential.
+	credentialKind: 'notionApi',
+	credentialField: 'apiKey',
 	placeholderSeed: { world_version: 1, persona: { name: 'Guard', email: 'guard@unknown.invalid' } },
 	lookups: notionLookups,
 	keepParents: true,
@@ -93,10 +93,8 @@ export const NOTION_PROFILE: GuardServiceProfile = {
 export const GUARD_PROFILES: readonly GuardServiceProfile[] = [LINEAR_PROFILE, NOTION_PROFILE];
 
 /**
- * MCP_GUARD_HYDRATION turns the guard on and picks the hydrator: `plan` or `agent`. Without it, or with
+ * MCP_GUARD_HYDRATION=plan turns the guard on. Without it, or with
  * another value, the guard is off and nothing changes.
  */
-export const guardMode = (): 'plan' | 'agent' | undefined => {
-	const mode = process.env.MCP_GUARD_HYDRATION;
-	return mode === 'plan' || mode === 'agent' ? mode : undefined;
-};
+export const guardMode = (): 'plan' | undefined =>
+	process.env.MCP_GUARD_HYDRATION === 'plan' ? 'plan' : undefined;

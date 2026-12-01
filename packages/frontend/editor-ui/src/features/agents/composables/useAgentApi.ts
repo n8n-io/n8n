@@ -1,6 +1,10 @@
 import type { AgentTaskCancellationState } from '@n8n/api-types';
 import type {
+	AgentHitlChannelDescriptor,
+	AgentHitlOptionsPage,
+	AgentHitlOptionsQuery,
 	AgentPlanSnapshotDto,
+	AgentKnowledgeCollectionDto,
 	AgentApproval,
 	AgentBudgetSpend,
 	AgentBackgroundJobsResponse,
@@ -9,6 +13,8 @@ import type {
 	AgentChatListResponse,
 	AgentChatMessagesResponse,
 	AgentSessionFilesResponse,
+	GenerateAgentTestScenariosDto,
+	GenerateAgentTestScenariosResponse,
 	SystemAgentThreadSummary,
 	SystemAgentThreadsResponse,
 	AgentChatQueueResponse,
@@ -35,8 +41,11 @@ import type {
 	AgentSkillAvailability,
 	AgentsSettingsDto,
 	AgentSkillMutationResponse,
+	AgentSkillWorkflowAccessResponse,
 	AgentTaskConfig,
 	AgentTaskDto,
+	AgentTestRunResetResponse,
+	AgentTestRunToolsResponse,
 	AgentIntegrationSettings,
 	AgentCatalogModel,
 	AgentProviderModelsResponse,
@@ -605,6 +614,45 @@ export const runAgentTask = async (
 	);
 };
 
+/** The collections that the agent's project can use, each marked as added to this agent or not. */
+export const listAgentKnowledgeCollections = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentKnowledgeCollectionDto[]> => {
+	return await makeRestApiRequest<AgentKnowledgeCollectionDto[]>(
+		context,
+		'GET',
+		`/projects/${projectId}/agents/v2/${agentId}/knowledge-collections`,
+	);
+};
+
+export const addAgentKnowledgeCollection = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	collectionId: string,
+): Promise<{ success: true }> => {
+	return await makeRestApiRequest<{ success: true }>(
+		context,
+		'PUT',
+		`/projects/${projectId}/agents/v2/${agentId}/knowledge-collections/${collectionId}`,
+	);
+};
+
+export const removeAgentKnowledgeCollection = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	collectionId: string,
+): Promise<{ success: true }> => {
+	return await makeRestApiRequest<{ success: true }>(
+		context,
+		'DELETE',
+		`/projects/${projectId}/agents/v2/${agentId}/knowledge-collections/${collectionId}`,
+	);
+};
+
 export type ModelInfo = AgentCatalogModel;
 
 export interface ProviderInfo {
@@ -854,6 +902,19 @@ export const createAgentSkill = async (
 		'POST',
 		`/projects/${projectId}/agents/v2/${agentId}/skills`,
 		{ ...skill, ...(availableTo ? { availableTo } : {}), ...(method ? { method } : {}) },
+	);
+};
+
+export const getAgentSkillWorkflowAccess = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	skillId: string,
+): Promise<AgentSkillWorkflowAccessResponse> => {
+	return await makeRestApiRequest<AgentSkillWorkflowAccessResponse>(
+		context,
+		'GET',
+		`/projects/${projectId}/agents/v2/${agentId}/skill-workflow-access/${skillId}`,
 	);
 };
 
@@ -1186,6 +1247,46 @@ export const clearTestChatMessages = async (
 	);
 };
 
+export const getAgentTestRunTools = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentTestRunToolsResponse> => {
+	return await makeRestApiRequest<AgentTestRunToolsResponse>(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/tools`,
+	);
+};
+
+export const resetAgentTestRun = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	sessionId: string,
+): Promise<AgentTestRunResetResponse> => {
+	return await makeRestApiRequest<AgentTestRunResetResponse>(
+		context,
+		'POST',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/reset`,
+		{ sessionId },
+	);
+};
+
+export const generateAgentTestScenarios = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	payload: Partial<GenerateAgentTestScenariosDto> = {},
+): Promise<GenerateAgentTestScenariosResponse> => {
+	return await makeRestApiRequest<GenerateAgentTestScenariosResponse>(
+		context,
+		'POST',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/chat/test-scenarios`,
+		payload,
+	);
+};
+
 export const cancelAgentChatRun = async (
 	context: IRestApiContext,
 	projectId: string,
@@ -1265,6 +1366,31 @@ export const getAgentWriteLock = async (
 		`/projects/${projectId}/agents/v2/${agentId}/collaboration/write-lock`,
 	);
 };
+
+export async function getAgentHitlChannels(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentHitlChannelDescriptor[]> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/hitl/channels`,
+	);
+}
+export async function getAgentHitlChannelOptions(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	query: AgentHitlOptionsQuery,
+): Promise<AgentHitlOptionsPage> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/hitl/channel-options`,
+		query,
+	);
+}
 
 export const getAgentTaskCancellation = async (
 	context: IRestApiContext,

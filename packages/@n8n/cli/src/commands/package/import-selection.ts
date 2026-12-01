@@ -18,6 +18,26 @@ export default class PackageImportSelection extends BaseCommand {
 
 	static override flags = {
 		...BaseCommand.baseFlags,
+		selectedPreferenceIds: Flags.string({
+			description: 'Preference UUIDs to import',
+			multiple: true,
+			delimiter: ',',
+			aliases: ['selected-preference-ids'],
+		}),
+		preferenceConflictPolicy: Flags.option({
+			description:
+				'How to handle changed Preferences. Use replace to replace their content explicitly',
+			options: ['fail', 'skip', 'replace'] as const,
+			aliases: ['preference-conflict-policy'],
+		})(),
+		deletedPreferenceIds: Flags.string({
+			description:
+				'Destination Preference UUIDs to remove. Personal Preferences must belong to you',
+			multiple: true,
+			delimiter: ',',
+			aliases: ['deleted-preference-ids'],
+		}),
+
 		file: Flags.string({ description: 'Path to the .n8np project package file', required: true }),
 		selectedProjectId: Flags.string({
 			description: 'Source project ID the selection is scoped to',
@@ -75,8 +95,11 @@ export default class PackageImportSelection extends BaseCommand {
 					{
 						selectedProjectId: flags.selectedProjectId,
 						selectedWorkflowIds: flags.selectedWorkflowIds ?? [],
+						selectedPreferenceIds: flags.selectedPreferenceIds,
 						deletedWorkflowIds: flags.deletedWorkflowIds,
 						conflictPolicy: flags.conflictPolicy,
+						preferenceConflictPolicy: flags.preferenceConflictPolicy,
+						deletedPreferenceIds: flags.deletedPreferenceIds,
 						idPolicy: flags.idPolicy,
 						overwriteDeletionPolicy: flags.overwriteDeletionPolicy,
 					},

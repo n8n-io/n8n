@@ -58,14 +58,18 @@ function parseBody(
 	contentType: string | undefined,
 ): { body?: unknown; contentType?: string } {
 	if (!body || body.length === 0) return {};
-	try {
-		return { body: JSON.parse(body.toString('utf8')) as unknown };
-	} catch {
-		// A body that is no JSON (an upload) keeps its type and its bytes. Text of one byte per character holds them.
-		return contentType && isSafeContentType(contentType)
-			? { body: body.toString('latin1'), contentType }
-			: { body: body.toString('utf8') };
+	// A body with another type (a file, plain text) is no JSON, also when it would parse as JSON.
+	if (!contentType || /json/i.test(contentType)) {
+		try {
+			return { body: JSON.parse(body.toString('utf8')) as unknown };
+		} catch {
+			// Not JSON: handled as an upload below.
+		}
 	}
+	// A body that is no JSON (an upload) keeps its type and its bytes. Text of one byte per character holds them.
+	return contentType && isSafeContentType(contentType)
+		? { body: body.toString('latin1'), contentType }
+		: { body: body.toString('utf8') };
 }
 
 export function toToolCall(

@@ -401,15 +401,136 @@ describe('HttpGuardRouter with real ids', () => {
 	});
 });
 
+describe('HttpGuardRouter ids that a write only echoes', () => {
+	const REAL = '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms';
+	const withRealIds = { ...GMAIL_PROFILE, opaqueIds: true };
+
+	it('does not take an id that the path of the write names as an id of the gym', async () => {
+		const { router, upstream, gym } = setup({ profile: withRealIds });
+		gym.callTool.mockResolvedValue(result({ id: REAL, threadId: 'sameThread0123456' }));
+		await router.handle(request('POST', `${LIST}/${REAL}/modify`, { addLabelIds: ['x'] }));
+		upstream.callTool.mockClear();
+
+		await router.handle(request('GET', `${LIST}/${REAL}`));
+
+		expect(upstream.callTool).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not take an id that the body of the write names as an id of the gym', async () => {
+		const { router, upstream, gym } = setup({ profile: withRealIds });
+		gym.callTool.mockResolvedValue(result({ id: 'newDraft0123456789', threadId: REAL }));
+		await router.handle(request('POST', `${LIST}/send`, { threadId: REAL, raw: 'abc' }));
+		upstream.callTool.mockClear();
+
+		await router.handle(request('GET', `/gmail/v1/users/me/threads/${REAL}`));
+
+		expect(upstream.callTool).toHaveBeenCalledTimes(1);
+	});
+
+	it('still takes the id that the write made', async () => {
+		const { router, upstream, gym } = setup({ profile: withRealIds });
+		gym.callTool.mockResolvedValue(result({ id: 'newDraft0123456789', threadId: REAL }));
+		await router.handle(request('POST', `${LIST}/send`, { threadId: REAL, raw: 'abc' }));
+		upstream.callTool.mockClear();
+
+		await router.handle(request('GET', `${LIST}/newDraft0123456789`));
+
+		expect(upstream.callTool).not.toHaveBeenCalled();
+	});
+
+	it('does not take an id of an error answer as an id of the gym', async () => {
+		const gymIds = new Set<string>();
+		const { router, gym } = setup({ gymIds });
+		gym.callTool.mockResolvedValue(result({ id: 'failedObject0123456' }, 400));
+
+		await router.handle(request('POST', `${LIST}/send`, { raw: 'abc' }));
+
+		expect(gymIds.size).toBe(0);
+	});
+});
+
+describe('HttpGuardRouter paths of a vendor with real ids that has an id of the gym', () => {
+	it('reads the real service for a path with an id that the gym does not know', async () => {
+		const { router, upstream, gym } = setup();
+		gym.callTool.mockResolvedValue(result({ id: 'seededMessage12345' }));
+		await router.handle(request('GET', `${LIST}/seededMessage12345`));
+		upstream.callTool.mockClear();
+
+		await router.handle(request('GET', `${LIST}/seededMessage12345/attachments/attachmentId67890`));
+
+		expect(upstream.callTool).toHaveBeenCalledTimes(1);
+	});
+
+	it('answers from the gym when every id of the path is an id of the gym', async () => {
+		const { router, upstream, gym } = setup();
+		gym.callTool.mockResolvedValue(result({ id: 'seededMessage12345' }));
+		await router.handle(request('GET', `${LIST}/seededMessage12345`));
+		upstream.callTool.mockClear();
+
+		await router.handle(request('GET', `${LIST}/seededMessage12345`));
+
+		expect(upstream.callTool).not.toHaveBeenCalled();
+	});
+});
+
+describe('HttpGuardRouter paths with a secret', () => {
+	const SECRET = 'S3cretT0ken12345';
+	const profile = { ...GMAIL_PROFILE, pathSecret: /^(\/gmail\/v1\/users\/)([^/]+)/ };
+
+	it('keeps the secret out of the gym, the hydration and the tool name, and gives it to the real read', async () => {
+		const { router, upstream, gym, hydrator } = setup({ profile });
+		let secretOfRealRead: string | undefined;
+		upstream.callTool.mockImplementation(async () => {
+			secretOfRealRead = currentRequestContext().pathSecret;
+			return result({ messages: [] });
+		});
+
+		const res = await router.handle(request('GET', `/gmail/v1/users/${SECRET}/messages`));
+
+		expect(res.status).toBe(200);
+		expect(secretOfRealRead).toBe(SECRET);
+		const seen = JSON.stringify([
+			upstream.callTool.mock.calls,
+			gym.callTool.mock.calls,
+			hydrator.hydrate.mock.calls,
+		]);
+		expect(seen).not.toContain(SECRET);
+		expect(seen).toContain('guard-redacted');
+	});
+
+	it('keeps the secret out of the gym for a write', async () => {
+		const { router, gym, hydrator } = setup({ profile });
+
+		await router.handle(request('POST', `/gmail/v1/users/${SECRET}/messages/send`, { raw: 'abc' }));
+
+		expect(
+			JSON.stringify([gym.callTool.mock.calls, hydrator.hydrateWrite.mock.calls]),
+		).not.toContain(SECRET);
+	});
+
+	it('refuses a path that the pattern does not match, and calls nothing', async () => {
+		const { router, upstream, gym } = setup({ profile });
+
+		const res = await router.handle(request('GET', '/gmail/v1/labels/Label_1'));
+
+		expect(res.status).toBe(403);
+		expect(upstream.callTool).not.toHaveBeenCalled();
+		expect(gym.callTool).not.toHaveBeenCalled();
+	});
+});
+
 describe('HttpGuardRouter ids with encoded characters', () => {
 	it('answers a read of an id of the gym from the gym only, also when the path encodes the id', async () => {
 		const { router, upstream, gym } = setup();
-		const gymId = 'AAMkAGym+Id/with+chars0123456789012345678901234567890';
+		const gymId = 'AAMkAGym+Id=with+chars0123456789012345678901234567890';
 		gym.callTool.mockResolvedValueOnce(result({ id: gymId, parentFolderId: 'folderid0123456789' }));
 		await router.handle(request('POST', '/gmail/v1/users/me/drafts', {}));
 
-		await router.handle(request('GET', `/gmail/v1/users/me/messages/${encodeURIComponent(gymId)}`));
+		const res = await router.handle(
+			request('GET', `/gmail/v1/users/me/messages/${encodeURIComponent(gymId)}`),
+		);
 
+		expect(res.status).toBe(200);
 		expect(upstream.callTool).not.toHaveBeenCalled();
 	});
 

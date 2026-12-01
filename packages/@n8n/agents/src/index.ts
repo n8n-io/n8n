@@ -9,8 +9,11 @@ export type {
 	GuardrailDecision,
 	GuardrailModelCallContext,
 	GuardrailModelCallSource,
+	GuardrailModelCallDecision,
+	GuardrailNotice,
 	GuardrailStop,
 	GuardrailToolCallContext,
+	GuardrailToolCallOutcome,
 	GuardrailsOptions,
 	ModelGuardrail,
 	PiiDetectionType,
@@ -99,6 +102,7 @@ export type {
 	AgentExecutionCounter,
 	SideCallTask,
 	SideCallUsageReport,
+	ThreadTitleUpdate,
 	PersistedExecutionOptions,
 	AnthropicPromptCachingConfig,
 	OpenAIPromptCachingConfig,
@@ -186,7 +190,11 @@ export {
 } from './sdk/vector-store-filter';
 export type { VectorFilterInput } from './sdk/vector-store-filter';
 export { Guardrail } from './sdk/guardrail';
-export { budgetMonthKey, createBudgetGuardrail } from './runtime/guardrails/budget-guardrail';
+export {
+	budgetMonthKey,
+	chargeModelSpend,
+	createBudgetGuardrail,
+} from './runtime/guardrails/budget-guardrail';
 export type {
 	BudgetGuardrailOptions,
 	SpendEntry,

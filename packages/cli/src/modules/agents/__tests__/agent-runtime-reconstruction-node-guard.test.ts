@@ -50,7 +50,7 @@ describe('AgentRuntimeReconstructionService node guard wiring', () => {
 		beforeEach(() => vi.stubEnv('MCP_GUARD_HYDRATION', 'plan'));
 
 		it('should give node tools the model of the agent', async () => {
-			const guardModel = await guardModelOf({ runType: 'test' });
+			const guardModel = await guardModelOf({ runType: 'test', previewChat: true });
 
 			expect(guardModel).toEqual({ resolve: expect.any(Function), fetch: expect.any(Function) });
 		});
@@ -58,13 +58,19 @@ describe('AgentRuntimeReconstructionService node guard wiring', () => {
 
 	describe('when the guard is off', () => {
 		it('should not guard node tools when MCP_GUARD_HYDRATION is not set', async () => {
+			expect(await guardModelOf({ runType: 'test', previewChat: true })).toBeUndefined();
+		});
+
+		it('should not guard node tools of a test run outside the preview chat', async () => {
+			vi.stubEnv('MCP_GUARD_HYDRATION', 'plan');
+
 			expect(await guardModelOf({ runType: 'test' })).toBeUndefined();
 		});
 
 		it('should not guard node tools of a production run', async () => {
 			vi.stubEnv('MCP_GUARD_HYDRATION', 'plan');
 
-			expect(await guardModelOf({ runType: 'production' })).toBeUndefined();
+			expect(await guardModelOf({ runType: 'production', previewChat: true })).toBeUndefined();
 		});
 
 		it('should not guard node tools of an evaluation run that sets its own tool data', async () => {
@@ -73,6 +79,7 @@ describe('AgentRuntimeReconstructionService node guard wiring', () => {
 			expect(
 				await guardModelOf({
 					runType: 'test',
+					previewChat: true,
 					instrumentation: { configureToolAdditionalData: vi.fn() },
 				}),
 			).toBeUndefined();
@@ -82,7 +89,11 @@ describe('AgentRuntimeReconstructionService node guard wiring', () => {
 			vi.stubEnv('MCP_GUARD_HYDRATION', 'plan');
 
 			expect(
-				await guardModelOf({ runType: 'test', instrumentation: { mcpFetch: vi.fn() } }),
+				await guardModelOf({
+					runType: 'test',
+					previewChat: true,
+					instrumentation: { mcpFetch: vi.fn() },
+				}),
 			).toBeUndefined();
 		});
 	});

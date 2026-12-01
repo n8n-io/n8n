@@ -1,6 +1,6 @@
 import type { StoryFn } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 
 import type { TabOptions } from '../../types/tabs';
 import N8nButton from '../N8nButton';
@@ -90,6 +90,101 @@ Default.args = {
 	orientation: 'horizontal',
 	justified: false,
 	showBorder: false,
+};
+
+const playgroundItemCounts = [2, 3, 4, 5] as const;
+type PlaygroundItemCount = (typeof playgroundItemCounts)[number];
+
+type PlaygroundArgs = {
+	itemCount: PlaygroundItemCount;
+	size: 'small' | 'medium' | 'large';
+	variant: 'underline' | 'filled';
+	orientation: 'horizontal' | 'vertical';
+	justified: boolean;
+	showBorder: boolean;
+	options?: Array<TabOptions<string>>;
+	modelValue?: string;
+	defaultValue?: string;
+};
+
+const playgroundOptionsByCount: Record<PlaygroundItemCount, Array<TabOptions<string>>> = {
+	2: [
+		{ label: 'Item 1', value: '1' },
+		{ label: 'Item 2', value: '2' },
+	],
+	3: [
+		{ label: 'Item 1', value: '1' },
+		{ label: 'Item 2', value: '2' },
+		{ label: 'Item 3', value: '3' },
+	],
+	4: [
+		{ label: 'Item 1', value: '1' },
+		{ label: 'Item 2', value: '2' },
+		{ label: 'Item 3', value: '3' },
+		{ label: 'Item 4', value: '4' },
+	],
+	5: [
+		{ label: 'Item 1', value: '1' },
+		{ label: 'Item 2', value: '2' },
+		{ label: 'Item 3', value: '3' },
+		{ label: 'Item 4', value: '4' },
+		{ label: 'Item 5', value: '5' },
+	],
+};
+
+/** itemCount is a Figma-style variant: each value swaps in a hard-coded options list. */
+export const Playground: StoryFn<PlaygroundArgs> = (args) => ({
+	components: { N8nTabs },
+	setup() {
+		const value = ref('1');
+
+		watch(
+			() => args.itemCount,
+			(itemCount) => {
+				const next = playgroundOptionsByCount[itemCount];
+				if (!next.some((option) => option.value === value.value)) {
+					value.value = next[0]?.value ?? '1';
+				}
+			},
+		);
+
+		return {
+			args,
+			value,
+			playgroundOptionsByCount,
+			onUpdateModelValue: action('update:modelValue'),
+		};
+	},
+	template: `
+		<N8nTabs
+			v-model="value"
+			:options="playgroundOptionsByCount[args.itemCount]"
+			:size="args.size"
+			:variant="args.variant"
+			:orientation="args.orientation"
+			:justified="args.justified"
+			:show-border="args.showBorder"
+			@update:model-value="onUpdateModelValue"
+		/>
+	`,
+});
+Playground.args = {
+	itemCount: 3,
+	size: 'medium',
+	variant: 'underline',
+	orientation: 'horizontal',
+	justified: false,
+	showBorder: false,
+};
+Playground.argTypes = {
+	itemCount: {
+		control: 'radio',
+		options: [...playgroundItemCounts],
+		description: 'Number of tabs. Map to the Figma "number of items" property.',
+	},
+	options: { table: { disable: true } },
+	modelValue: { table: { disable: true } },
+	defaultValue: { table: { disable: true } },
 };
 
 const sharedArgs = {

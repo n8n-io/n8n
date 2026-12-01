@@ -142,6 +142,45 @@ describe('a body that is no JSON', () => {
 		expect(args.contentType).toBe('multipart/related; boundary=x');
 	});
 
+	it.each([
+		['application/octet-stream', '123'],
+		['text/plain', '{"a":1}'],
+		['application/octet-stream', '{"name":"file.json"}'],
+	])('keeps a %s body of %s that would parse as JSON as an upload', (type, text) => {
+		const { args } = toToolCall(
+			{
+				method: 'POST',
+				url: new URL('https://www.googleapis.com/upload/drive/v3/files'),
+				headers: { 'content-type': type },
+				body: Buffer.from(text),
+			},
+			false,
+		);
+
+		const rebuilt = fromToolArgs('https://www.googleapis.com', args, {});
+
+		expect(args.contentType).toBe(type);
+		expect(rebuilt.headers['content-type']).toBe(type);
+		expect(rebuilt.body?.toString()).toBe(text);
+	});
+
+	it('parses a JSON body that has a JSON content type with a charset, or none', () => {
+		const typed = toToolCall(
+			req(
+				'POST',
+				'https://x.test/p',
+				{ a: 1 },
+				{ 'content-type': 'application/json; charset=utf-8' },
+			),
+			false,
+		);
+		const untyped = toToolCall(req('POST', 'https://x.test/p', { a: 1 }), false);
+
+		expect(typed.args.body).toEqual({ a: 1 });
+		expect(untyped.args.body).toEqual({ a: 1 });
+		expect(typed.args.contentType).toBeUndefined();
+	});
+
 	it('sets no content type for a JSON body', () => {
 		const { args } = toToolCall(
 			req('POST', 'https://x.test/p', { a: 1 }, { 'content-type': 'application/json' }),
