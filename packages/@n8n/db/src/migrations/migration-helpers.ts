@@ -70,33 +70,22 @@ const runDisablingForeignKeys = async (
 	const { dbType, queryRunner } = context;
 	if (dbType !== 'sqlite')
 		throw new UnexpectedError('Disabling transactions only available in sqlite');
-	if (queryRunner.isTransactionActive) {
-		// TypeORM already called beforeMigration (PRAGMA foreign_keys = OFF) and opened
-		// the transaction that will also commit the migrations table write atomically.
-		const rows = (await queryRunner.query('PRAGMA foreign_keys')) as
-			| Array<{ foreign_keys: number }>
-			| undefined;
-		if (rows?.[0]?.foreign_keys === 1) {
-			throw new UnexpectedError(
-				`Migration "${context.migrationName}" requires foreign keys to be disabled before starting a transaction`,
-			);
-		}
-		await fn.call(migration, context);
-		return;
+	if (!queryRunner.isTransactionActive) {
+		throw new UnexpectedError(
+			`Migration "${context.migrationName}" uses \`withFKsDisabled\` and must run inside a transaction. Remove \`transaction = false\` from the migration.`,
+		);
 	}
-	await queryRunner.query('PRAGMA foreign_keys=OFF');
-	await queryRunner.startTransaction();
-	try {
-		await fn.call(migration, context);
-		await queryRunner.commitTransaction();
-	} catch (e) {
-		try {
-			await queryRunner.rollbackTransaction();
-		} catch {}
-		throw e;
-	} finally {
-		await queryRunner.query('PRAGMA foreign_keys=ON');
+	// TypeORM already called beforeMigration (PRAGMA foreign_keys = OFF) and opened
+	// the transaction that will also commit the migrations table write atomically.
+	const rows = (await queryRunner.query('PRAGMA foreign_keys')) as
+		| Array<{ foreign_keys: number }>
+		| undefined;
+	if (rows?.[0]?.foreign_keys === 1) {
+		throw new UnexpectedError(
+			`Migration "${context.migrationName}" requires foreign keys to be disabled before starting a transaction`,
+		);
 	}
+	await fn.call(migration, context);
 };
 
 function parseJson<T>(data: string | T): T {

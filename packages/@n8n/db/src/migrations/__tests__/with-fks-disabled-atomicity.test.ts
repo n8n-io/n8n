@@ -1,3 +1,4 @@
+import { UnexpectedError } from '@n8n/errors';
 import { DataSource, type EntitySubscriberInterface } from '@n8n/typeorm';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -394,6 +395,50 @@ describe('SQLite withFKsDisabled migration atomicity (CAP-733)', () => {
 			'SELECT "id" FROM "child_items"',
 		);
 		expect(childRows).toEqual([{ id: 'child-1' }]);
+	});
+
+	it('refuses to run a withFKsDisabled migration that also sets transaction = false', async () => {
+		class DropWithTransactionDisabled1700000000004 implements IrreversibleMigration {
+			withFKsDisabled = true as const;
+			transaction = false as const;
+
+			async up({ schemaBuilder: { dropColumns } }: MigrationContext) {
+				await dropColumns('parent_items', ['description'], { recreatesOnSqlite: true });
+			}
+		}
+		wrapMigration(DropWithTransactionDisabled1700000000004);
+
+		const dbPath = join(tempDir, `tx-disabled-guard-${++dbCounter}.sqlite`);
+		dataSource = await openSqliteDataSource(dbPath, [DropWithTransactionDisabled1700000000004]);
+		await seedTables(dataSource);
+
+		const migrationRun = dataSource.runMigrations({ transaction: 'each' });
+		await expect(migrationRun).rejects.toThrow(UnexpectedError);
+		await expect(migrationRun).rejects.toThrow('Remove `transaction = false` from the migration.');
+
+		expect(await getParentColumns(dataSource)).toContain('description');
+		expect(
+			await countMigrationRecords(dataSource, 'DropWithTransactionDisabled1700000000004'),
+		).toBe(0);
+		expect(await getForeignKeysEnabled(dataSource)).toBe(1);
+	});
+
+	it('refuses to revert a withFKsDisabled migration without an active transaction and re-enables foreign keys', async () => {
+		const dbPath = join(tempDir, `revert-no-tx-guard-${++dbCounter}.sqlite`);
+		const migration = createReversibleDropDescriptionMigration();
+		dataSource = await openSqliteDataSource(dbPath, [migration]);
+		await seedTables(dataSource);
+
+		await dataSource.runMigrations({ transaction: 'each' });
+		expect(await getParentColumns(dataSource)).not.toContain('description');
+
+		const revertRun = dataSource.undoLastMigration({ transaction: 'none' });
+		await expect(revertRun).rejects.toThrow(UnexpectedError);
+		await expect(revertRun).rejects.toThrow('Remove `transaction = false` from the migration.');
+
+		expect(await getParentColumns(dataSource)).not.toContain('description');
+		expect(await countMigrationRecords(dataSource, MIGRATION_NAME)).toBe(1);
+		expect(await getForeignKeysEnabled(dataSource)).toBe(1);
 	});
 
 	it('keeps foreign keys enabled on revert for a standard migration so ON DELETE CASCADE fires', async () => {

@@ -794,7 +794,7 @@ Count source vs temp before swapping; throw on mismatch. Silent row loss during 
 
 ### Atomic SQL within the migration's transaction
 
-Some migrations override with `transaction = false as const` for big DDL on engines that disallow it inside a transaction. Do not set `transaction = false` on a `withFKsDisabled` migration. That sends it down the standalone path in `runDisablingForeignKeys`, which commits the schema change separately from the `migrations` row. Otherwise, leave transactions alone — TypeORM wraps each migration in one by default.
+Some migrations override with `transaction = false as const` for big DDL on engines that disallow it inside a transaction. Otherwise, leave transactions alone — TypeORM wraps each migration in one by default.
 
 ---
 
