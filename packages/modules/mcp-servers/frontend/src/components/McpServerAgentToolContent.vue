@@ -44,6 +44,7 @@ const brokenText = computed(() => brokenReasonText(props.tool));
 			v-else-if="canUpdate"
 			v-model="description"
 			:label="i18n.baseText('agents.builder.subAgents.useWhen.label')"
+			hide-hint
 			:disabled="busy"
 			:generating="generatingDescription"
 			:can-generate="showGenerate"

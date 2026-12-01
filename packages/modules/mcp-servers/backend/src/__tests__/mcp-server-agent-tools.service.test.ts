@@ -66,9 +66,27 @@ describe('McpServerToolsService agent candidates', () => {
 			toolRow({ kind: 'workflow', targetId: 'agent-3' }),
 		]);
 		agents.list.mockResolvedValue([
-			{ agentId: 'agent-3', name: 'Copywriter', description: null, reason: null },
-			{ agentId: 'agent-2', name: 'Analyst', description: 'Reads numbers.', reason: null },
-			{ agentId: 'agent-1', name: 'Bot', description: null, reason: 'not_published' },
+			{
+				agentId: 'agent-3',
+				name: 'Copywriter',
+				description: null,
+				personalisation: null,
+				reason: null,
+			},
+			{
+				agentId: 'agent-2',
+				name: 'Analyst',
+				description: 'Reads numbers.',
+				personalisation: null,
+				reason: null,
+			},
+			{
+				agentId: 'agent-1',
+				name: 'Bot',
+				description: null,
+				personalisation: null,
+				reason: 'not_published',
+			},
 		]);
 
 		const candidates = await service.listAgentCandidates(USER, PROJECT_ID, SERVER_ID);
@@ -78,10 +96,23 @@ describe('McpServerToolsService agent candidates', () => {
 				agentId: 'agent-2',
 				name: 'Analyst',
 				description: 'Reads numbers.',
+				personalisation: null,
 				reason: 'already_added',
 			},
-			{ agentId: 'agent-1', name: 'Bot', description: null, reason: 'not_published' },
-			{ agentId: 'agent-3', name: 'Copywriter', description: null, reason: null },
+			{
+				agentId: 'agent-1',
+				name: 'Bot',
+				description: null,
+				personalisation: null,
+				reason: 'not_published',
+			},
+			{
+				agentId: 'agent-3',
+				name: 'Copywriter',
+				description: null,
+				personalisation: null,
+				reason: null,
+			},
 		]);
 	});
 });

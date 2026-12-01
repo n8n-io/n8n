@@ -2800,6 +2800,8 @@
 	"mcpServers.picker.noMatches": "No matches",
 	"mcpServers.picker.noDescription": "No description",
 	"mcpServers.picker.openWorkflow": "Open workflow",
+	"mcpServers.picker.openAgent": "Open agent",
+	"mcpServers.picker.openAgentAriaLabel": "Open the agent {name} in a new tab",
 	"mcpServers.picker.agentsEmpty": "No agents available",
 	"mcpServers.picker.agentsLoadError": "Could not load the agents",
 	"mcpServers.picker.setupAriaLabel": "Set up {name}",

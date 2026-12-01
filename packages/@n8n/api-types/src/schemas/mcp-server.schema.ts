@@ -3,6 +3,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { jsonSizeExceeds } from '@n8n/utils/json/json-size-exceeds';
 import { z } from 'zod';
 
+import { AgentPersonalisationConfigSchema } from '../agents/agent-json-config.schema';
 import { jsonValueSchema } from './json-value.schema';
 import { projectTypeSchema } from './project.schema';
 
@@ -465,6 +466,7 @@ export const mcpServerAgentToolCandidateSchema = z.object({
 	agentId: z.string(),
 	name: z.string(),
 	description: z.string().nullable(),
+	personalisation: AgentPersonalisationConfigSchema.nullable(),
 	reason: mcpServerAgentToolCandidateReasonSchema.nullable(),
 });
 export type McpServerAgentToolCandidate = z.infer<typeof mcpServerAgentToolCandidateSchema>;

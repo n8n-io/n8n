@@ -1,4 +1,4 @@
-import type { McpServerAgentUnavailableReason } from '@n8n/api-types';
+import type { McpServerAgentToolCandidate, McpServerAgentUnavailableReason } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 
 export type AgentToolRefusal =
@@ -11,6 +11,7 @@ export interface AgentToolListItem {
 	agentId: string;
 	name: string;
 	description: string | null;
+	personalisation: McpServerAgentToolCandidate['personalisation'];
 	reason: McpServerAgentUnavailableReason | null;
 }
 

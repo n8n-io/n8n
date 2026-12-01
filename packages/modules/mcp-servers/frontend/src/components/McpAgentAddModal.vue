@@ -107,12 +107,10 @@ const pickerItems = computed<SlotAgentConnectionItem[]>(() =>
 			agentId: candidate.agentId,
 			title: candidate.name,
 			description: reasonText(candidate.reason),
+			iconSource: candidate.personalisation
+				? { type: 'avatar', personalisation: candidate.personalisation }
+				: undefined,
 			status: candidate.reason === 'already_added' ? 'connected' : 'none',
-			disabled: candidate.reason === 'needs_approval',
-			disabledReason:
-				candidate.reason === 'needs_approval'
-					? i18n.baseText('mcpServers.picker.reason.needs_approval')
-					: undefined,
 		})),
 );
 
@@ -153,14 +151,19 @@ function reasonText(reason: McpServerAgentToolCandidate['reason']): string | und
 	return undefined;
 }
 
-function connectLabel(): string {
-	return i18n.baseText('tools.connection.action.setup');
+function connectLabel(item: SlotToolConnectionItem): string {
+	return candidateForItem(item)?.reason === 'needs_approval'
+		? i18n.baseText('mcpServers.picker.openAgent')
+		: i18n.baseText('tools.connection.action.setup');
 }
 
 function connectAriaLabel(item: SlotToolConnectionItem): string {
-	return i18n.baseText('mcpServers.picker.setupAriaLabel', {
-		interpolate: { name: item.title },
-	});
+	return i18n.baseText(
+		candidateForItem(item)?.reason === 'needs_approval'
+			? 'mcpServers.picker.openAgentAriaLabel'
+			: 'mcpServers.picker.setupAriaLabel',
+		{ interpolate: { name: item.title } },
+	);
 }
 
 function connectedLabel(): string {
@@ -221,7 +224,12 @@ async function openSetup(candidate: McpServerAgentToolCandidate) {
 
 function onSelect(item: SlotToolConnectionItem) {
 	const candidate = candidateForItem(item);
-	if (!candidate || candidate.reason === 'needs_approval') return;
+	if (!candidate) return;
+	if (candidate.reason === 'needs_approval') {
+		const href = props.agentHref(candidate.agentId);
+		if (href) window.open(href, '_blank', 'noopener,noreferrer');
+		return;
+	}
 	if (candidate.reason === 'already_added') {
 		emit('edit', candidate.agentId);
 		return;
@@ -419,6 +427,7 @@ async function onAdd() {
 					<McpServerToolDescriptionField
 						:model-value="description"
 						:label="i18n.baseText('agents.builder.subAgents.useWhen.label')"
+						hide-hint
 						:disabled="adding"
 						:generating="generating.has('description')"
 						:can-generate="canGenerate"

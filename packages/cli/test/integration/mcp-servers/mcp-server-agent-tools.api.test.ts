@@ -131,15 +131,23 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/agent-candidates', () =
 				agentId: approval.id,
 				name: 'Approver',
 				description: expect.any(String),
+				personalisation: null,
 				reason: 'needs_approval',
 			},
 			{
 				agentId: published.id,
 				name: 'Copywriter',
 				description: 'Writes on-brand posts.',
+				personalisation: null,
 				reason: null,
 			},
-			{ agentId: draft.id, name: 'Draft agent', description: null, reason: 'not_published' },
+			{
+				agentId: draft.id,
+				name: 'Draft agent',
+				description: null,
+				personalisation: null,
+				reason: 'not_published',
+			},
 		]);
 	});
 

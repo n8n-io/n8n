@@ -102,6 +102,7 @@ export class AgentToolAdapter extends AgentToolPort {
 				agentId: agent.id,
 				name: agent.name,
 				description: (publishedConfig(agent) ?? agent.schema)?.description || null,
+				personalisation: agent.schema?.personalisation ?? null,
 				reason: unavailableReason(agent, runRequiresApproval),
 			}));
 	}

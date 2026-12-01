@@ -2446,10 +2446,34 @@ describe('McpServerContentsTab', () => {
 			description: 'Writes a post.',
 		});
 		const agentCandidates: McpServerAgentToolCandidate[] = [
-			{ agentId: 'agent-2', name: 'Copywriter', description: 'Writes posts.', reason: null },
-			{ agentId: 'agent-3', name: 'Draft agent', description: null, reason: 'not_published' },
-			{ agentId: 'agent-4', name: 'Approver', description: null, reason: 'needs_approval' },
-			{ agentId: 'agent-1', name: 'Writer', description: null, reason: 'already_added' },
+			{
+				agentId: 'agent-2',
+				name: 'Copywriter',
+				description: 'Writes posts.',
+				personalisation: null,
+				reason: null,
+			},
+			{
+				agentId: 'agent-3',
+				name: 'Draft agent',
+				description: null,
+				personalisation: null,
+				reason: 'not_published',
+			},
+			{
+				agentId: 'agent-4',
+				name: 'Approver',
+				description: null,
+				personalisation: null,
+				reason: 'needs_approval',
+			},
+			{
+				agentId: 'agent-1',
+				name: 'Writer',
+				description: null,
+				personalisation: null,
+				reason: 'already_added',
+			},
 		];
 
 		async function openAgentPicker(serverTools: McpServerToolResponse[] = []) {
@@ -2496,10 +2520,17 @@ describe('McpServerContentsTab', () => {
 			);
 			expect(within(draftRow).getByTestId('tools-connection-row-connect')).toBeInTheDocument();
 			const approverRow = rowFor('Approver');
-			expect(within(approverRow).getByTestId('tools-connection-row-disabled')).toHaveAttribute(
-				'aria-label',
+			expect(within(approverRow).getByTestId('tools-connection-row-description')).toHaveTextContent(
 				'Uses a tool that requires approval',
 			);
+			const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+			await userEvent.click(within(approverRow).getByTestId('tools-connection-row-connect'));
+			expect(openSpy).toHaveBeenCalledWith(
+				'/projects/project-1/agents/agent-4',
+				'_blank',
+				'noopener,noreferrer',
+			);
+			openSpy.mockRestore();
 			expect(
 				within(rowFor('Writer')).getByTestId('tools-connection-row-connected'),
 			).toHaveTextContent('Already added');
@@ -2565,7 +2596,13 @@ describe('McpServerContentsTab', () => {
 
 			api.listAgentToolCandidates.mockResolvedValue([
 				...agentCandidates,
-				{ agentId: 'agent-5', name: 'New agent', description: null, reason: 'not_published' },
+				{
+					agentId: 'agent-5',
+					name: 'New agent',
+					description: null,
+					personalisation: null,
+					reason: 'not_published',
+				},
 			]);
 			await fireEvent(document, new Event('visibilitychange'));
 
@@ -2590,6 +2627,9 @@ describe('McpServerContentsTab', () => {
 			);
 			expect(screen.getByTestId('mcp-tool-dialog-body')).toHaveTextContent(
 				'When to use this agent',
+			);
+			expect(screen.getByTestId('mcp-tool-dialog-body')).not.toHaveTextContent(
+				'AI clients read this to decide when to call the tool.',
 			);
 			expect(screen.queryByTestId('mcp-tool-dialog-tabs')).not.toBeInTheDocument();
 		});

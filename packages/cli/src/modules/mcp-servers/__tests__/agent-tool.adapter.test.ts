@@ -33,6 +33,11 @@ const PROJECT_ID = 'project-1';
 const CALLER = { serverId: 'server-1', userId: 'user-1' };
 const OPTIONS = { waitMs: 1_000, maxRunMs: 60_000 };
 
+const PERSONALISATION = {
+	icon: 'bot',
+	gradient: { from: '#000000', to: '#ffffff', angle: 90, fromStop: 0, toStop: 100 },
+};
+
 function agent(overrides: Partial<ProjectAgent> = {}): ProjectAgent {
 	return mock<ProjectAgent>({
 		id: 'agent-1',
@@ -43,7 +48,10 @@ function agent(overrides: Partial<ProjectAgent> = {}): ProjectAgent {
 		activeVersion: mock({
 			schema: mock({ description: 'Writes posts.' }),
 		}),
-		schema: mock({ description: 'Draft text.' }),
+		schema: {
+			description: 'Draft text.',
+			personalisation: PERSONALISATION,
+		} as ProjectAgent['schema'],
 		integrations: [],
 		...overrides,
 	});
@@ -111,14 +119,27 @@ describe('AgentToolAdapter', () => {
 			);
 
 			await expect(adapter.list(PROJECT_ID)).resolves.toEqual([
-				{ agentId: 'agent-1', name: 'Copywriter', description: 'Writes posts.', reason: null },
+				{
+					agentId: 'agent-1',
+					name: 'Copywriter',
+					description: 'Writes posts.',
+					personalisation: PERSONALISATION,
+					reason: null,
+				},
 				{
 					agentId: 'agent-2',
 					name: 'Approver',
 					description: 'Writes posts.',
+					personalisation: PERSONALISATION,
 					reason: 'needs_approval',
 				},
-				{ agentId: 'agent-3', name: 'Draft', description: 'Draft text.', reason: 'not_published' },
+				{
+					agentId: 'agent-3',
+					name: 'Draft',
+					description: 'Draft text.',
+					personalisation: PERSONALISATION,
+					reason: 'not_published',
+				},
 			]);
 		});
 
