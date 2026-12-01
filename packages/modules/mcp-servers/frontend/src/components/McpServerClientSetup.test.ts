@@ -85,10 +85,12 @@ describe('McpServerClientSetup', () => {
 		await userEvent.click(screen.getByTestId('mcp-client-setup-picker-trigger'));
 
 		const menu = await screen.findByRole('menu');
-		for (const label of ['CLI', 'Web', 'IDE', 'Claude Code', 'ChatGPT', 'Cursor', 'Devin']) {
+		for (const label of ['CLI', 'Web', 'IDE', 'Claude Code', 'ChatGPT', 'Cursor']) {
 			expect(within(menu).getByText(label)).toBeInTheDocument();
 		}
-		expect(within(menu).queryByText('Mistral Vibe')).not.toBeInTheDocument();
+		for (const label of ['Mistral Vibe', 'Antigravity', 'Devin']) {
+			expect(within(menu).queryByText(label)).not.toBeInTheDocument();
+		}
 	});
 
 	it('gives Codex the install command, the config, and the sign-in command', async () => {

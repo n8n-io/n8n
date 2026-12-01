@@ -2657,8 +2657,6 @@
 	"mcpServers.share.configure.manualTitle": "Or configure manually",
 	"mcpServers.share.configure.title": "Configure",
 	"mcpServers.share.configure.description": "Add this to the MCP config file of {client}",
-	"mcpServers.share.configure.antigravity": "Add this entry to ~/.gemini/config/mcp_config.json. The Antigravity IDE, desktop app, and CLI (agy) share this file.",
-	"mcpServers.share.configure.devin": "Add this entry to ~/.config/devin/mcp_config.json. The Devin desktop app and CLI share this file.",
 	"mcpServers.share.auth.title": "Sign in",
 	"mcpServers.share.auth.description.command": "Run this command, then sign in to n8n and click Allow",
 	"mcpServers.share.auth.description.claudeCode": "Run this command in Claude Code and select the server. Then sign in to n8n and click Allow.",

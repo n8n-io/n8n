@@ -24,11 +24,9 @@ import { useI18n } from '@n8n/i18n';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 import { computed, ref, type Component } from 'vue';
 
-import AntigravityIcon from '../assets/client-icons/antigravity.svg?component';
 import ClaudeIcon from '../assets/client-icons/claude.svg?component';
 import CodexIcon from '../assets/client-icons/codex.svg?component';
 import CursorIcon from '../assets/client-icons/cursor.svg?component';
-import DevinIcon from '../assets/client-icons/devin.svg?component';
 import GeminiIcon from '../assets/client-icons/gemini.svg?component';
 import OpenAiIcon from '../assets/client-icons/openai.svg?component';
 import VsCodeIcon from '../assets/client-icons/vscode.svg?component';
@@ -37,7 +35,7 @@ const CLIENT_CLICKED =
 	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;
 type ClientClickProps = InferTelemetryProps<typeof CLIENT_CLICKED>;
 
-const UNVERIFIED_CLIENTS: McpClientId[] = ['mistral-vibe'];
+const UNVERIFIED_CLIENTS: McpClientId[] = ['mistral-vibe', 'antigravity', 'devin'];
 
 const ICONS: Partial<Record<McpClientId, Component>> = {
 	'claude-code': ClaudeIcon,
@@ -45,9 +43,7 @@ const ICONS: Partial<Record<McpClientId, Component>> = {
 	'gemini-cli': GeminiIcon,
 	'claude-ai': ClaudeIcon,
 	chatgpt: OpenAiIcon,
-	antigravity: AntigravityIcon,
 	cursor: CursorIcon,
-	devin: DevinIcon,
 	vscode: VsCodeIcon,
 };
 
@@ -152,14 +148,11 @@ const authDescription = computed(() => {
 	});
 });
 
-const configDescription = computed(() => {
-	const client = activeClient.value;
-	if (client?.id === 'antigravity') return i18n.baseText('mcpServers.share.configure.antigravity');
-	if (client?.id === 'devin') return i18n.baseText('mcpServers.share.configure.devin');
-	return i18n.baseText('mcpServers.share.configure.description', {
-		interpolate: { client: client?.name ?? '' },
-	});
-});
+const configDescription = computed(() =>
+	i18n.baseText('mcpServers.share.configure.description', {
+		interpolate: { client: activeClient.value?.name ?? '' },
+	}),
+);
 
 const prompt = computed(() =>
 	i18n.baseText('mcpServers.share.prompt.text', {
