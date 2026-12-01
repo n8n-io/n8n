@@ -10,7 +10,7 @@ exports[`knowledge retrieval tools contract > exposes the same tools, in the sam
       "additionalProperties": false,
       "properties": {
         "caseSensitive": {
-          "description": "Match the case of the filename. Default false.",
+          "description": "Match the case of the filename. Default false; set true only when the case is part of the evidence.",
           "type": "boolean",
         },
         "limit": {
@@ -56,7 +56,7 @@ exports[`knowledge retrieval tools contract > exposes the same tools, in the sam
           "type": "integer",
         },
         "-i": {
-          "description": "Case-insensitive search. Default true.",
+          "description": "Case-insensitive search. Default true; set false only when the case matters.",
           "type": "boolean",
         },
         "head_limit": {
@@ -444,7 +444,7 @@ exports[`knowledge retrieval tools contract > with knowledge collections on > ex
       "additionalProperties": false,
       "properties": {
         "caseSensitive": {
-          "description": "Match the case of the filename. Default false.",
+          "description": "Match the case of the filename. Default false; set true only when the case is part of the evidence.",
           "type": "boolean",
         },
         "limit": {
@@ -490,7 +490,7 @@ exports[`knowledge retrieval tools contract > with knowledge collections on > ex
           "type": "integer",
         },
         "-i": {
-          "description": "Case-insensitive search. Default true.",
+          "description": "Case-insensitive search. Default true; set false only when the case matters.",
           "type": "boolean",
         },
         "head_limit": {

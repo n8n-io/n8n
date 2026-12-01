@@ -66,7 +66,10 @@ export const searchKnowledgeTextInputSchema = z
 		'-C': searchContextFlagSchema
 			.optional()
 			.describe('Context lines around each match, as ripgrep -C.'),
-		'-i': z.boolean().optional().describe('Case-insensitive search. Default true.'),
+		'-i': z
+			.boolean()
+			.optional()
+			.describe('Case-insensitive search. Default true; set false only when the case matters.'),
 	})
 	.strict();
 
@@ -93,7 +96,9 @@ export const findKnowledgeFilesInputSchema = z
 		caseSensitive: z
 			.boolean()
 			.optional()
-			.describe('Match the case of the filename. Default false.'),
+			.describe(
+				'Match the case of the filename. Default false; set true only when the case is part of the evidence.',
+			),
 	})
 	.strict()
 	.superRefine((input, ctx) => {

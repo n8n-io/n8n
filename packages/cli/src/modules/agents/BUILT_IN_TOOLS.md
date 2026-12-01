@@ -47,11 +47,13 @@ in model context when the tools are attached. The existing feature flags and
 runtime rules still control whether the tools are attached.
 
 `import_files` and the knowledge tools are eager only when the runtime
-attaches them, so a user tool with one of these names stays deferred. The
-runtime sets the eager list once more after it attaches them, because the
-builder replaces the list on each call. Nothing else tells the model that an
-agent has knowledge, so the knowledge tools must not hide behind a tool
-search.
+attaches them. Their names enter the eager list with them, so on an agent
+that does not get them, a user tool with one of these names stays deferred.
+A user tool never shares a name with an attached built-in tool: the SDK
+refuses two static tools with one name when the agent builds. The runtime
+sets the eager list once more after it attaches them, because the builder
+replaces the list on each call. Nothing else tells the model that an agent
+has knowledge, so the knowledge tools must not hide behind a tool search.
 
 Other eligible local tools are deferred. This includes built-in, custom,
 workflow, node, integration, memory, and MCP tools. Provider-native tools stay
