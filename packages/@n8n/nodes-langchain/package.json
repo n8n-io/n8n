@@ -97,7 +97,7 @@
       "dist/nodes/agents/Agent/Agent.node.js",
       "dist/nodes/agents/Agent/AgentTool.node.js",
       "dist/nodes/chains/ChainSummarization/ChainSummarization.node.js",
-      "dist/nodes/browser/BrowserScript/BrowserScript.node.js",
+      "dist/nodes/browser/Browser/Browser.node.js",
       "dist/nodes/chains/ChainLLM/ChainLlm.node.js",
       "dist/nodes/chains/ChainRetrievalQA/ChainRetrievalQa.node.js",
       "dist/nodes/chains/SentimentAnalysis/SentimentAnalysis.node.js",

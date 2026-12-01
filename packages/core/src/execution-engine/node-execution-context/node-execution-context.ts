@@ -30,6 +30,7 @@ import type {
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
 import {
+	BROWSER_NODE_TYPES,
 	CHAT_TRIGGER_NODE_TYPE,
 	deepCopy,
 	ExpressionError,
@@ -275,16 +276,35 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 		steps: BrowserScriptStep[],
 		options?: BrowserScriptRunOptions,
 	): Promise<BrowserScriptRunResult> {
-		const { runBrowserScript, userId } = this.additionalData;
+		const { runBrowserScript, executionId } = this.additionalData;
 		if (!runBrowserScript) {
-			throw new UserError('Browser scripts are not available on this instance');
+			throw new UserError('Browser steps are not available on this instance');
 		}
-		// The script runs in the browser the user connected, so it needs to know who runs it.
-		if (!userId) {
-			throw new UserError('Browser scripts only run in executions that a user starts');
-		}
+		return await runBrowserScript(this.browserUserId(), executionId, steps, options);
+	}
 
-		return await runBrowserScript(userId, steps, options);
+	async startBrowserSession(options?: BrowserScriptRunOptions): Promise<void> {
+		const { startBrowserSession, executionId } = this.additionalData;
+		if (!startBrowserSession) {
+			throw new UserError('Browser steps are not available on this instance');
+		}
+		await startBrowserSession(this.browserUserId(), executionId, options);
+	}
+
+	/**
+	 * The user whose browser the steps drive. Only the browser nodes may drive it, so another
+	 * node (for example a community node) can't act in the user's browser.
+	 */
+	private browserUserId(): string {
+		if (!BROWSER_NODE_TYPES.includes(this.node.type)) {
+			throw new UserError('Only the browser nodes can use the browser');
+		}
+		// The steps run in the browser the user connected, so they need to know who runs them.
+		const { userId } = this.additionalData;
+		if (!userId) {
+			throw new UserError('Browser steps only run in executions that a user starts');
+		}
+		return userId;
 	}
 
 	getInstanceId() {

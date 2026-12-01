@@ -1295,6 +1295,11 @@ export interface FunctionsBase {
 		steps: BrowserScriptStep[],
 		options?: BrowserScriptRunOptions,
 	): Promise<BrowserScriptRunResult>;
+	/**
+	 * Starts a browser script in the user's connected browser. The options apply to the browser
+	 * steps that run later in the same execution, for example the healer.
+	 */
+	startBrowserSession?(options?: BrowserScriptRunOptions): Promise<void>;
 
 	/** @deprecated */
 	prepareOutputData(outputData: INodeExecutionData[]): Promise<INodeExecutionData[][]>;
@@ -4191,9 +4196,15 @@ export interface IWorkflowExecuteAdditionalData {
 	listAgents?: (userId: string) => Promise<Array<{ id: string; name: string }>>;
 	runBrowserScript?: (
 		userId: string,
+		executionId: string | undefined,
 		steps: BrowserScriptStep[],
 		options?: BrowserScriptRunOptions,
 	) => Promise<BrowserScriptRunResult>;
+	startBrowserSession?: (
+		userId: string,
+		executionId: string | undefined,
+		options?: BrowserScriptRunOptions,
+	) => Promise<void>;
 	getRunExecutionData: (executionId: string) => Promise<IRunExecutionData | undefined>;
 	executionId?: string;
 	restartExecutionId?: string;

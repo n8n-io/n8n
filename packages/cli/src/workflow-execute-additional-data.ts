@@ -632,13 +632,25 @@ export async function executeAgent(
 
 async function runBrowserScript(
 	userId: string,
+	executionId: string | undefined,
 	steps: BrowserScriptStep[],
 	options?: BrowserScriptRunOptions,
 ): Promise<BrowserScriptRunResult> {
 	const { BrowserScriptRunnerService } = await import(
 		'@/modules/instance-ai/browser/browser-script-runner.service.js'
 	);
-	return await Container.get(BrowserScriptRunnerService).run(userId, steps, options);
+	return await Container.get(BrowserScriptRunnerService).run(userId, executionId, steps, options);
+}
+
+async function startBrowserSession(
+	userId: string,
+	executionId: string | undefined,
+	options?: BrowserScriptRunOptions,
+): Promise<void> {
+	const { BrowserScriptRunnerService } = await import(
+		'@/modules/instance-ai/browser/browser-script-runner.service.js'
+	);
+	Container.get(BrowserScriptRunnerService).startSession(userId, executionId, options);
 }
 
 async function listAgents(userId: string): Promise<Array<{ id: string; name: string }>> {
@@ -872,6 +884,7 @@ async function startExecution(
 		additionalDataIntegrated.executeAgent = additionalData.executeAgent;
 		additionalDataIntegrated.listAgents = additionalData.listAgents;
 		additionalDataIntegrated.runBrowserScript = additionalData.runBrowserScript;
+		additionalDataIntegrated.startBrowserSession = additionalData.startBrowserSession;
 		// Propagate the root execution mode so nested subworkflows retain the original
 		// mode (e.g. 'manual') even though their own WorkflowExecute runs as 'integrated'
 		additionalDataIntegrated.rootExecutionMode =
@@ -1146,6 +1159,7 @@ export async function getBase({
 		executeAgent,
 		listAgents,
 		runBrowserScript,
+		startBrowserSession,
 		restApiUrl: urlBaseWebhook + globalConfig.endpoints.rest,
 		instanceBaseUrl: `${instanceBaseUrl}/`,
 		formWaitingBaseUrl: urlBaseWebhook + globalConfig.endpoints.formWaiting,

@@ -1,10 +1,15 @@
 /**
- * A browser script is a list of recorded browser steps that replays without a model.
+ * A browser script is a chain of browser step nodes that replays without a model.
  * Each step keeps the intent it was recorded with, so a failed step can be
  * found again on a changed page.
  */
 
-export type BrowserScriptAction = 'navigate' | 'click' | 'type' | 'select' | 'press';
+/** The nodes that may drive the user's browser. No other node can, for example a community node. */
+export const BROWSER_NODE_TYPE = '@n8n/n8n-nodes-langchain.browser';
+export const BROWSER_NODE_TYPES = [BROWSER_NODE_TYPE];
+
+/** `extract` reads the text of the target element. */
+export type BrowserScriptAction = 'navigate' | 'click' | 'type' | 'select' | 'press' | 'extract';
 
 /** An element, found by its ARIA role and accessible name. */
 export interface BrowserScriptTarget {
@@ -22,7 +27,7 @@ export interface BrowserScriptStep {
 	/** What the step is for, in plain words. Used to find the element again when the target changes. */
 	intent: string;
 	action: BrowserScriptAction;
-	/** Required for `click`, `type` and `select`. */
+	/** Required for `click`, `type`, `select` and `extract`. */
 	target?: BrowserScriptTarget;
 	/** The URL for `navigate`, the text for `type`, the option for `select`, the keys for `press`. */
 	value?: string;
@@ -39,6 +44,8 @@ export interface BrowserScriptStepResult {
 	error?: string;
 	/** For a healed step: the element that matched the intent. Apply it to the step to stop healing it. */
 	healedTarget?: BrowserScriptTarget;
+	/** For an `extract` step: the text of the element. */
+	extracted?: string;
 }
 
 export interface BrowserScriptHealRequest {
@@ -62,4 +69,63 @@ export interface BrowserScriptRunResult {
 	steps: BrowserScriptStepResult[];
 	/** The page URL after the last step that ran. */
 	url?: string;
+}
+
+/**
+ * Reads the role and accessible name of a ref from a snapshot line, such as
+ * `- button "Submit" [ref=e12]`. Returns `undefined` when the ref is not in the snapshot.
+ */
+export function targetForRef(snapshot: string, ref: string): BrowserScriptTarget | undefined {
+	for (const line of snapshot.split('\n')) {
+		if (!line.includes(`[ref=${ref}]`)) continue;
+		const match = /^\s*-\s+([a-z][\w-]*)(?:\s+"((?:[^"\\]|\\.)*)")?/.exec(line);
+		if (!match) return undefined;
+		return { role: match[1], name: match[2] === undefined ? '' : unquote(match[2]) };
+	}
+	return undefined;
+}
+
+/**
+ * Turns an accessibility snapshot of an element into plain text: the text of its parts, one
+ * for each line. Containers' names and links' URLs are left out.
+ */
+export function snapshotToText(snapshot: string): string {
+	const lines = snapshot.split('\n');
+	const texts: string[] = [];
+	for (const [index, line] of lines.entries()) {
+		const match =
+			/^\s*-\s+(?:([a-z][\w-]*|\/url)\b)?(?:\s+"((?:[^"\\]|\\.)*)")?[^:]*(?::\s*(.*))?$/.exec(line);
+		if (!match || match[1] === '/url') continue;
+		// A container's name repeats its children's text (a row's name is its cells), so keep the children.
+		const name = match[2] === undefined || hasChildText(lines, index) ? '' : unquote(match[2]);
+		const text = match[3] ? unquoteValue(match[3]) : '';
+		for (const part of [name, text]) {
+			if (part && texts.at(-1) !== part) texts.push(part);
+		}
+	}
+	return texts.join('\n');
+}
+
+/** Whether the line has a child line other than a link's URL. */
+function hasChildText(lines: string[], index: number): boolean {
+	const indent = lines[index].search(/\S/);
+	for (const next of lines.slice(index + 1)) {
+		if (next.search(/\S/) <= indent) return false;
+		if (!/^\s*-\s+\/url:/.test(next)) return true;
+	}
+	return false;
+}
+
+function unquoteValue(value: string): string {
+	const trimmed = value.trim();
+	return trimmed.startsWith('"') && trimmed.endsWith('"') ? unquote(trimmed.slice(1, -1)) : trimmed;
+}
+
+function unquote(quoted: string): string {
+	try {
+		const parsed: unknown = JSON.parse(`"${quoted}"`);
+		return typeof parsed === 'string' ? parsed : quoted;
+	} catch {
+		return quoted;
+	}
 }

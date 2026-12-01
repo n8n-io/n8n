@@ -3100,6 +3100,8 @@
 	"nodeCreator.subcategoryNames.vectorStores": "Vector Stores",
 	"nodeCreator.subcategoryNames.miscellaneous": "Miscellaneous",
 	"nodeCreator.subcategoryNames.humanInTheLoop": "Human review",
+	"nodeCreator.browser.title": "Browser",
+	"nodeCreator.browser.description": "Do a task in your Chrome, one step at a time: open pages, click, type, read text",
 	"nodeCreator.subcategoryNames.modelContextProtocol": "MCP servers",
 	"nodeCreator.sectionNames.includedInN8n": "Included in n8n",
 	"nodeCreator.sectionNames.popular": "Popular",

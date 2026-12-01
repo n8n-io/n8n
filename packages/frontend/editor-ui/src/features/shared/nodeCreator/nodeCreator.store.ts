@@ -38,7 +38,7 @@ import {
 import type { Connection } from '@vue-flow/core';
 import get from 'lodash/get';
 import type { IDataObject, NodeConnectionType } from 'n8n-workflow';
-import { NodeConnectionTypes, isCommunityPackageName } from 'n8n-workflow';
+import { BROWSER_NODE_TYPE, NodeConnectionTypes, isCommunityPackageName } from 'n8n-workflow';
 import { computed, nextTick, ref } from 'vue';
 import { useGetNodeCreatorFilter } from './composables/useGetNodeCreatorFilter';
 import { useViewStacks, type ViewStack } from './composables/useViewStacks';
@@ -213,6 +213,19 @@ export const useNodeCreatorStore = defineStore(STORES.NODE_CREATOR, () => {
 		uiStore.lastInteractedWithNodeId = sourceNode.id;
 
 		const isOutput = mode === CanvasConnectionMode.Output;
+
+		// A browser step is usually followed by another one, so open on the Browser actions.
+		// The back button leads to all the nodes.
+		if (
+			sourceNode.type === BROWSER_NODE_TYPE &&
+			type === NodeConnectionTypes.Main &&
+			isOutput &&
+			!nodeCreatorView
+		) {
+			openNodeCreatorForActions(workflowId, BROWSER_NODE_TYPE, eventSource);
+			return;
+		}
+
 		const isScopedConnection = type !== NodeConnectionTypes.Main && !nodeCreatorView;
 		const view = isScopedConnection ? AI_UNCATEGORIZED_CATEGORY : nodeCreatorView;
 		setNodeCreatorState({

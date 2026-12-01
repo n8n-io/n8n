@@ -78,7 +78,12 @@ import type { BaseTextKey } from '@n8n/i18n';
 import { useI18n } from '@n8n/i18n';
 import camelCase from 'lodash/camelCase';
 import type { INodeTypeDescription, NodeConnectionType, Themed } from 'n8n-workflow';
-import { EVALUATION_TRIGGER_NODE_TYPE, isHitlToolType, NodeConnectionTypes } from 'n8n-workflow';
+import {
+	BROWSER_NODE_TYPE,
+	EVALUATION_TRIGGER_NODE_TYPE,
+	isHitlToolType,
+	NodeConnectionTypes,
+} from 'n8n-workflow';
 import { getAiTemplatesCallout, getSendAndWaitNodes } from '../nodeCreator.utils';
 
 export interface NodeViewItemSection {
@@ -645,6 +650,20 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 							items: getSendAndWaitNodes(nodes),
 						},
 					],
+				},
+			},
+			// Opens the Browser node's actions, one for each kind of step
+			{
+				key: BROWSER_NODE_TYPE,
+				type: 'node',
+				category: [CORE_NODES_CATEGORY],
+				properties: {
+					group: [],
+					name: BROWSER_NODE_TYPE,
+					displayName: i18n.baseText('nodeCreator.browser.title'),
+					title: i18n.baseText('nodeCreator.browser.title'),
+					description: i18n.baseText('nodeCreator.browser.description'),
+					icon: 'fa:globe',
 				},
 			},
 		],

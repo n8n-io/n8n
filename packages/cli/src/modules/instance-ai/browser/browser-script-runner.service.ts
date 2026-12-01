@@ -1,3 +1,4 @@
+import type { McpToolCallResult } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
@@ -9,6 +10,7 @@ import type {
 	BrowserScriptStepResult,
 	BrowserScriptTarget,
 } from 'n8n-workflow';
+import { snapshotToText, targetForRef } from 'n8n-workflow';
 
 import type { BrowserLocalMcpServer } from './browser-local-mcp-server';
 import { InstanceAiBrowserSessionService } from './instance-ai-browser-session.service';
@@ -18,12 +20,17 @@ const EXPECT_TIMEOUT_MS = 10_000;
 /** How long a step waits for its target to appear before it counts as not found. */
 const TARGET_WAIT_MS = 5_000;
 
+/** A session's options are kept this long, so an execution that never ends can't keep them. */
+const SESSION_TTL_MS = 60 * 60 * 1000;
+
 type ElementTarget = { selector: string } | { ref: string };
 
 interface ToolCall {
 	name: string;
 	args: Record<string, unknown>;
 }
+
+const TARGET_ACTIONS = new Set<BrowserScriptStep['action']>(['click', 'type', 'select', 'extract']);
 
 /** An exact match on role and accessible name, so a step never acts on a near match. */
 export function toRoleSelector(target: BrowserScriptTarget): string {
@@ -33,8 +40,7 @@ export function toRoleSelector(target: BrowserScriptTarget): string {
 /** `element` replaces the step's target, for example with a ref that healing found. */
 export function toToolCall(step: BrowserScriptStep, element?: ElementTarget): ToolCall {
 	element ??= step.target ? { selector: toRoleSelector(step.target) } : undefined;
-	const needsTarget = step.action === 'click' || step.action === 'type' || step.action === 'select';
-	if (needsTarget && !element) {
+	if (TARGET_ACTIONS.has(step.action) && !element) {
 		throw new UserError(`A "${step.action}" step needs a target`);
 	}
 
@@ -50,25 +56,56 @@ export function toToolCall(step: BrowserScriptStep, element?: ElementTarget): To
 			return { name: 'browser_select', args: { element, values: [step.value ?? ''] } };
 		case 'press':
 			return { name: 'browser_press', args: { keys: step.value ?? '' } };
+		case 'extract':
+			return { name: 'browser_snapshot', args: { scope: element, interactive: false } };
 	}
 }
 
-/** Replays browser script steps in the browser that a user connected through the extension. */
+interface Session {
+	options: BrowserScriptRunOptions;
+	expiresAt: number;
+}
+
+/** Replays browser steps in the browser that a user connected through the extension. */
 @Service()
 export class BrowserScriptRunnerService {
+	/** Each Start Session step's options, by execution. Steps later in the execution use them. */
+	private readonly sessions = new Map<string, Session>();
+
+	/**
+	 * Each user's latest session. Running one step on its own (Execute step) reuses the earlier
+	 * nodes' output instead of running Start Session again, so that execution has no session.
+	 */
+	private readonly latestSessionByUser = new Map<string, Session>();
+
 	constructor(private readonly browserSessionService: InstanceAiBrowserSessionService) {}
+
+	/** Checks the browser is connected and keeps the options for the execution's later steps. */
+	startSession(
+		userId: string,
+		executionId: string | undefined,
+		options: BrowserScriptRunOptions = {},
+	): void {
+		this.requireServer(userId);
+		this.dropExpiredSessions();
+		const session = { options, expiresAt: Date.now() + SESSION_TTL_MS };
+		if (executionId) this.sessions.set(executionId, session);
+		this.latestSessionByUser.set(userId, session);
+	}
 
 	async run(
 		userId: string,
+		executionId: string | undefined,
 		steps: BrowserScriptStep[],
 		options: BrowserScriptRunOptions = {},
 	): Promise<BrowserScriptRunResult> {
-		const server = this.browserSessionService.findMcpServer(userId);
-		if (!server) {
-			throw new UserError(
-				'Connect your browser to n8n before you run this workflow. Use the n8n Browser Use extension.',
-			);
+		const server = this.requireServer(userId);
+		const session = this.sessionFor(userId, executionId);
+		// Steps belong to a session, which holds their settings such as self-healing.
+		if (!session) {
+			throw new UserError('Add a Browser node with the Start Session operation before this step');
 		}
+		const heal = options.heal ?? session.heal;
 
 		const results: BrowserScriptStepResult[] = steps.map((step, index) => ({
 			index,
@@ -77,17 +114,49 @@ export class BrowserScriptRunnerService {
 		}));
 
 		for (const [index, step] of steps.entries()) {
-			const outcome = await this.runStep(server, step, options.heal);
+			const outcome = await this.runStep(server, step, heal);
 			if (outcome.error) {
 				results[index] = { ...results[index], status: 'failed', error: outcome.error };
 				return { status: 'failed', steps: results, url: await this.currentUrl(server) };
 			}
-			results[index] = outcome.healedTarget
-				? { ...results[index], status: 'healed', healedTarget: outcome.healedTarget }
-				: { ...results[index], status: 'succeeded' };
+			results[index] = {
+				...results[index],
+				status: outcome.healedTarget ? 'healed' : 'succeeded',
+				...(outcome.healedTarget ? { healedTarget: outcome.healedTarget } : {}),
+				...(outcome.extracted !== undefined ? { extracted: outcome.extracted } : {}),
+			};
 		}
 
 		return { status: 'succeeded', steps: results, url: await this.currentUrl(server) };
+	}
+
+	private sessionFor(
+		userId: string,
+		executionId: string | undefined,
+	): BrowserScriptRunOptions | undefined {
+		const session =
+			(executionId ? this.sessions.get(executionId) : undefined) ??
+			this.latestSessionByUser.get(userId);
+		return session && session.expiresAt > Date.now() ? session.options : undefined;
+	}
+
+	private dropExpiredSessions(): void {
+		const now = Date.now();
+		for (const sessions of [this.sessions, this.latestSessionByUser]) {
+			for (const [key, session] of sessions) {
+				if (session.expiresAt <= now) sessions.delete(key);
+			}
+		}
+	}
+
+	private requireServer(userId: string): BrowserLocalMcpServer {
+		const server = this.browserSessionService.findMcpServer(userId);
+		if (!server) {
+			throw new UserError(
+				'Connect your browser to n8n before you run this workflow. Use the n8n Browser Use extension.',
+			);
+		}
+		return server;
 	}
 
 	private async runStep(
@@ -108,13 +177,40 @@ export class BrowserScriptRunnerService {
 		}
 
 		const call = toToolCall(step, element);
-		const result = await server.callScriptTool(call.name, call.args);
+		const result = await this.callBrowserTool(server, call.name, call.args);
 		if (result.isError) {
 			return { error: errorText(result.structuredContent, result.content) };
 		}
 
+		const snapshot = result.structuredContent?.snapshot;
+		const extracted =
+			step.action === 'extract' && typeof snapshot === 'string'
+				? snapshotToText(snapshot)
+				: undefined;
+
 		const expectError = await this.checkExpectation(server, step);
-		return expectError ? { error: expectError } : { healedTarget };
+		return expectError ? { error: expectError } : { healedTarget, extracted };
+	}
+
+	/**
+	 * After a fresh connection no tab is active, and `browser_navigate` needs one. So a
+	 * navigation without an active tab opens a new tab at the URL instead.
+	 */
+	private async callBrowserTool(
+		server: BrowserLocalMcpServer,
+		name: string,
+		args: Record<string, unknown>,
+	): Promise<McpToolCallResult> {
+		if (name === 'browser_navigate' && !(await this.hasActivePage(server))) {
+			return await server.callScriptTool('browser_tab_open', { url: args.url });
+		}
+		return await server.callScriptTool(name, args);
+	}
+
+	private async hasActivePage(server: BrowserLocalMcpServer): Promise<boolean> {
+		const result = await server.callScriptTool('browser_tab_list', {});
+		const pages = result.structuredContent?.pages;
+		return Array.isArray(pages) && pages.some((page) => isRecord(page) && page.active === true);
 	}
 
 	private async isTargetPresent(
@@ -183,29 +279,7 @@ export class BrowserScriptRunnerService {
 interface StepOutcome {
 	error?: string;
 	healedTarget?: BrowserScriptTarget;
-}
-
-/**
- * Reads the role and accessible name of a ref from a snapshot line, such as
- * `- button "Submit" [ref=e12]`. Returns `undefined` when the ref is not in the snapshot.
- */
-export function targetForRef(snapshot: string, ref: string): BrowserScriptTarget | undefined {
-	for (const line of snapshot.split('\n')) {
-		if (!line.includes(`[ref=${ref}]`)) continue;
-		const match = /^\s*-\s+([a-z][\w-]*)(?:\s+"((?:[^"\\]|\\.)*)")?/.exec(line);
-		if (!match) return undefined;
-		return { role: match[1], name: match[2] === undefined ? '' : unquote(match[2]) };
-	}
-	return undefined;
-}
-
-function unquote(quoted: string): string {
-	try {
-		const parsed: unknown = JSON.parse(`"${quoted}"`);
-		return typeof parsed === 'string' ? parsed : quoted;
-	} catch {
-		return quoted;
-	}
+	extracted?: string;
 }
 
 function errorText(
@@ -213,6 +287,5 @@ function errorText(
 	content: Array<{ type: string; text?: string }>,
 ): string {
 	if (typeof structured?.error === 'string') return structured.error;
-	const text = content.find((part) => part.type === 'text')?.text;
-	return text ?? 'The browser step failed';
+	return content.find((part) => part.type === 'text')?.text ?? 'The browser step failed';
 }

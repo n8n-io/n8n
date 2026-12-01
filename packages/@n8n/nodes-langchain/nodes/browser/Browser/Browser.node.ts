@@ -1,0 +1,363 @@
+import { isChatInstance } from '@n8n/ai-utilities';
+import type {
+	BrowserScriptAction,
+	BrowserScriptHealer,
+	BrowserScriptStep,
+	BrowserScriptTarget,
+	IDataObject,
+	IExecuteFunctions,
+	INodeExecutionData,
+	INodeType,
+	INodeTypeDescription,
+} from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+
+import { connectBrowserCallout } from '../shared/descriptions';
+import { createHealer } from '../shared/healer';
+import { firstItemOnly } from '../shared/run-once';
+
+const TARGET_ACTIONS: BrowserScriptAction[] = ['click', 'type', 'select', 'extract'];
+
+interface StepOptions {
+	expectText?: string;
+	expectUrl?: string;
+}
+
+function describeTarget(target: BrowserScriptTarget | undefined): string {
+	return target ? `${target.role} "${target.name}"` : 'unknown';
+}
+
+export class Browser implements INodeType {
+	description: INodeTypeDescription = {
+		displayName: 'Browser',
+		name: 'browser',
+		icon: 'fa:globe',
+		iconColor: 'blue',
+		group: ['transform'],
+		version: 1,
+		subtitle:
+			'={{$parameter["operation"] === "startSession" ? "Start session" : ($parameter["intent"] || $parameter["operation"])}}',
+		description:
+			'Do a task in your Chrome, one step per node: start a session, open a page, click, type, select, press keys or read text',
+		defaults: {
+			name: 'Browser',
+		},
+		// Only Start Session takes the self-healing model. It applies to the steps after it.
+		inputs: `={{
+			(() => {
+				if ($parameter.operation === 'startSession') {
+					return [
+						{ type: '${NodeConnectionTypes.Main}' },
+						{ type: '${NodeConnectionTypes.AiLanguageModel}', displayName: 'Self-Healing Model', maxConnections: 1, required: false },
+					];
+				}
+				return ['${NodeConnectionTypes.Main}'];
+			})()
+		}}`,
+		outputs: [NodeConnectionTypes.Main],
+		properties: [
+			connectBrowserCallout,
+			{
+				displayName: 'Resource',
+				name: 'resource',
+				type: 'options',
+				noDataExpression: true,
+				default: 'page',
+				// In the order a task uses them. The actions panel shows the groups in this order.
+				options: [
+					{
+						name: 'Session',
+						value: 'session',
+						description: 'Start the steps, and set self-healing',
+					},
+					{ name: 'Navigation', value: 'navigation', description: 'Open pages' },
+					{ name: 'Page', value: 'page', description: 'Act on elements of the page' },
+					{ name: 'Data', value: 'data', description: 'Read from the page' },
+				],
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				default: 'startSession',
+				displayOptions: { show: { resource: ['session'] } },
+				options: [
+					{
+						name: 'Start Session',
+						value: 'startSession',
+						action: 'Start a browser session',
+						description: 'Start the steps that follow. Connect a model here for self-healing.',
+					},
+				],
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				default: 'navigate',
+				displayOptions: { show: { resource: ['navigation'] } },
+				options: [{ name: 'Navigate', value: 'navigate', action: 'Open a page' }],
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				default: 'click',
+				displayOptions: { show: { resource: ['page'] } },
+				options: [
+					{ name: 'Click', value: 'click', action: 'Click an element' },
+					{ name: 'Press Keys', value: 'press', action: 'Press keys' },
+					{ name: 'Select Option', value: 'select', action: 'Select an option' },
+					{ name: 'Type', value: 'type', action: 'Type into a field' },
+				],
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				default: 'extract',
+				displayOptions: { show: { resource: ['data'] } },
+				options: [
+					{ name: 'Extract Text', value: 'extract', action: 'Read the text of an element' },
+				],
+			},
+			{
+				displayName:
+					'Add Browser nodes after this one. Each node is one step. Connect a chat model to Self-Healing Model to let a step find its element again when a page changes.',
+				name: 'startSessionNotice',
+				type: 'notice',
+				default: '',
+				displayOptions: { show: { operation: ['startSession'] } },
+			},
+			{
+				displayName: 'Start URL',
+				name: 'startUrl',
+				type: 'string',
+				default: '',
+				placeholder: 'e.g. https://example.com/login',
+				description: 'The page to open first. Leave empty to start on the current page.',
+				displayOptions: { show: { operation: ['startSession'] } },
+			},
+			{
+				displayName: 'Intent',
+				name: 'intent',
+				type: 'string',
+				default: '',
+				placeholder: 'e.g. Save the time entry',
+				description:
+					'What the step is for. When the page changes, self-healing uses it to find the element again.',
+				displayOptions: { hide: { operation: ['startSession'] } },
+			},
+			{
+				displayName: 'URL',
+				name: 'url',
+				type: 'string',
+				default: '',
+				required: true,
+				placeholder: 'e.g. https://example.com',
+				displayOptions: { show: { operation: ['navigate'] } },
+			},
+			{
+				displayName: 'Element Role',
+				name: 'targetRole',
+				type: 'string',
+				default: '',
+				required: true,
+				placeholder: 'e.g. button',
+				description: 'The ARIA role of the element, such as button, link, textbox or combobox',
+				displayOptions: { show: { operation: TARGET_ACTIONS } },
+			},
+			{
+				displayName: 'Element Name',
+				name: 'targetName',
+				type: 'string',
+				default: '',
+				required: true,
+				placeholder: 'e.g. Save',
+				description: 'The accessible name of the element, usually its label or text',
+				displayOptions: { show: { operation: TARGET_ACTIONS } },
+			},
+			{
+				displayName: 'Text',
+				name: 'text',
+				type: 'string',
+				default: '',
+				description: 'The text to type. It replaces what the field holds.',
+				displayOptions: { show: { operation: ['type'] } },
+			},
+			{
+				displayName: 'Option',
+				name: 'option',
+				type: 'string',
+				default: '',
+				description: 'The label or value of the option to select',
+				displayOptions: { show: { operation: ['select'] } },
+			},
+			{
+				displayName: 'Keys',
+				name: 'keys',
+				type: 'string',
+				default: '',
+				placeholder: 'e.g. Enter',
+				description: 'A key or a key combination, such as Enter or Control+A',
+				displayOptions: { show: { operation: ['press'] } },
+			},
+			{
+				displayName: 'Output Field',
+				name: 'outputField',
+				type: 'string',
+				default: 'text',
+				description: 'The field of the output item that gets the text',
+				displayOptions: { show: { operation: ['extract'] } },
+			},
+			{
+				displayName: 'Options',
+				name: 'options',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				displayOptions: { hide: { operation: ['startSession'] } },
+				options: [
+					{
+						displayName: 'Expect Text',
+						name: 'expectText',
+						type: 'string',
+						default: '',
+						description: 'Text that the page must show after the step',
+					},
+					{
+						displayName: 'Expect URL To Include',
+						name: 'expectUrl',
+						type: 'string',
+						default: '',
+						description: 'Text that the page URL must include after the step',
+					},
+				],
+			},
+		],
+	};
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		if (!this.runBrowserScript) {
+			throw new NodeOperationError(this.getNode(), 'Browser steps are not available');
+		}
+
+		const item = firstItemOnly(this);
+		const operation = this.getNodeParameter('operation', 0) as BrowserScriptAction | 'startSession';
+		if (operation === 'startSession') {
+			await startSession(this);
+			return [[{ json: item.json, pairedItem: { item: 0 } }]];
+		}
+
+		const step = readStep(this);
+
+		const result = await this.runBrowserScript([step]);
+		const stepResult = result.steps[0];
+		if (result.status === 'failed') {
+			if (!this.continueOnFail()) {
+				throw new NodeOperationError(this.getNode(), `Step failed: ${step.intent || step.action}`, {
+					description: stepResult?.error,
+				});
+			}
+			return [[{ json: { ...item.json, error: stepResult?.error }, pairedItem: { item: 0 } }]];
+		}
+
+		const json: IDataObject = { ...item.json };
+		if (step.action === 'extract') {
+			const field = this.getNodeParameter('outputField', 0, 'text') as string;
+			json[field || 'text'] = stepResult?.extracted ?? '';
+		}
+
+		if (stepResult?.status === 'healed' && stepResult.healedTarget) {
+			this.addExecutionHints({
+				message: `Healed: ${describeTarget(step.target)} → ${describeTarget(stepResult.healedTarget)}. Update the element to stop healing it on every run.`,
+				type: 'warning',
+				location: 'outputPane',
+			});
+		}
+
+		return [[{ json, pairedItem: { item: 0 } }]];
+	}
+}
+
+/** Registers the session for the steps later in this execution, then opens the start URL. */
+async function startSession(ctx: IExecuteFunctions): Promise<void> {
+	if (!ctx.startBrowserSession || !ctx.runBrowserScript) {
+		throw new NodeOperationError(ctx.getNode(), 'Browser steps are not available');
+	}
+
+	const connected: unknown = await ctx.getInputConnectionData(
+		NodeConnectionTypes.AiLanguageModel,
+		0,
+	);
+	let heal: BrowserScriptHealer | undefined;
+	if (connected !== undefined) {
+		if (!isChatInstance(connected)) {
+			throw new NodeOperationError(ctx.getNode(), 'Connect a chat model to Self-Healing Model');
+		}
+		heal = createHealer(connected);
+	}
+	await ctx.startBrowserSession({ heal });
+
+	const startUrl = ctx.getNodeParameter('startUrl', 0, '') as string;
+	if (!startUrl) return;
+	const result = await ctx.runBrowserScript([
+		{ intent: 'Open the start page', action: 'navigate', value: startUrl },
+	]);
+	if (result.status === 'failed') {
+		throw new NodeOperationError(ctx.getNode(), `Could not open ${startUrl}`, {
+			description: result.steps[0]?.error,
+		});
+	}
+}
+
+/** Builds the step from the node's parameters. Expressions resolve against the first item. */
+function readStep(ctx: IExecuteFunctions): BrowserScriptStep {
+	const action = ctx.getNodeParameter('operation', 0) as BrowserScriptAction;
+	const step: BrowserScriptStep = {
+		intent: ctx.getNodeParameter('intent', 0, '') as string,
+		action,
+	};
+
+	if (TARGET_ACTIONS.includes(action)) {
+		step.target = {
+			role: ctx.getNodeParameter('targetRole', 0) as string,
+			name: ctx.getNodeParameter('targetName', 0) as string,
+		};
+	}
+
+	const valueParameter = valueParameterFor(action);
+	if (valueParameter) {
+		step.value = ctx.getNodeParameter(valueParameter, 0, '') as string;
+	}
+
+	const options = ctx.getNodeParameter('options', 0, {}) as StepOptions;
+	if (options.expectText || options.expectUrl) {
+		step.expect = {
+			...(options.expectText ? { textVisible: options.expectText } : {}),
+			...(options.expectUrl ? { urlIncludes: options.expectUrl } : {}),
+		};
+	}
+
+	return step;
+}
+
+/** The parameter that holds the step's value, for the operations that have one. */
+function valueParameterFor(action: BrowserScriptAction): string | undefined {
+	switch (action) {
+		case 'navigate':
+			return 'url';
+		case 'type':
+			return 'text';
+		case 'select':
+			return 'option';
+		case 'press':
+			return 'keys';
+		default:
+			return undefined;
+	}
+}
