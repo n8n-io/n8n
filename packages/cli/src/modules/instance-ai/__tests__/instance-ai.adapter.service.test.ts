@@ -11,6 +11,9 @@ vi.mock('@n8n/instance-ai', async () => {
 		FolderResolutionError,
 		formatRedactedError,
 	} = await import('@n8n/instance-ai/errors');
+	// The real host resolver, so credential type search agrees with the build check.
+	const { buildCredentialHostIndex, deriveCredentialHosts, resolveCredentialByUrl } =
+		await vi.importActual<typeof import('@n8n/instance-ai')>('@n8n/instance-ai');
 	return {
 		AppNamespaceTakenError,
 		WorkflowSaveConflictError,
@@ -30,7 +33,9 @@ vi.mock('@n8n/instance-ai', async () => {
 			const safeContent = content.replace(/<\/untrusted_data/gi, '&lt;/untrusted_data');
 			return `<untrusted_data source="${esc(source)}"${safeLabel}>\n${safeContent}\n</untrusted_data>`;
 		},
-		deriveCredentialHosts: vi.fn().mockReturnValue([]),
+		buildCredentialHostIndex,
+		deriveCredentialHosts,
+		resolveCredentialByUrl,
 	};
 });
 
@@ -9228,7 +9233,14 @@ describe('createContext — builder delegate wiring', () => {
 			agentsEnabled: true,
 			expected: false,
 		},
-	])('$name', async ({ moduleActive, agentsEnabled, expected }) => {
+		{
+			name: 'omits Agent builds when the user lacks the per-project builder scopes',
+			moduleActive: true,
+			agentsEnabled: true,
+			agentBuilderEnabled: false,
+			expected: false,
+		},
+	])('$name', async ({ moduleActive, agentsEnabled, agentBuilderEnabled, expected }) => {
 		const { createOrchestrationTools } = await import(
 			'../../../../../@n8n/instance-ai/dist/tools/index.js'
 		);
@@ -9244,6 +9256,7 @@ describe('createContext — builder delegate wiring', () => {
 			threadId: 'thread-1',
 			projectId: 'proj-1',
 			agentId: 'agent-42',
+			...(agentBuilderEnabled === false ? { agentBuilderEnabled: false } : {}),
 		});
 		const orchestrationContext = mock<OrchestrationContext>();
 		orchestrationContext.domainContext = context;
@@ -9910,6 +9923,44 @@ describe('createCredentialAdapter', () => {
 			);
 
 			expect(results).toEqual([{ type: 'slackApi', displayName: 'slackApi' }]);
+		});
+
+		describe('with several types', () => {
+			// xAiApi takes its host from the default of the property its test URL names.
+			const types: Record<string, Record<string, unknown>> = {
+				xAiApi: {
+					displayName: 'xAi',
+					authenticate: { type: 'generic', properties: {} },
+					properties: [{ name: 'url', default: 'https://api.x.ai/v1' }],
+					test: { request: { baseURL: '={{ $credentials.url }}', url: '/models' } },
+				},
+				slackApi: { displayName: 'Slack API' },
+			};
+			const search = async (query: string) => {
+				const { credentialService } = createNodeAdapterServiceForTests([], {
+					loadNodesAndCredentials: {
+						getCredential: (name: string) => ({ type: { name, ...types[name] } }),
+						knownCredentials: { xAiApi: {}, slackApi: {} },
+					},
+				});
+				const results = await credentialService.searchCredentialTypes!(query);
+				return results.map((result) => result.type);
+			};
+
+			// "xai grok" names the xAI service, but no type contains the whole phrase.
+			it('finds a type when one word of a multi-word query matches', async () => {
+				expect(await search('xai grok')).toEqual(['xAiApi']);
+			});
+
+			it('returns only the types that match the most words', async () => {
+				// "api" alone matches both types. "xai" decides.
+				expect(await search('xai api')).toEqual(['xAiApi']);
+			});
+
+			it('finds a type by the API host or URL that the build check maps to it', async () => {
+				expect(await search('api.x.ai')).toEqual(['xAiApi']);
+				expect(await search('https://api.x.ai/v1/chat/completions')).toEqual(['xAiApi']);
+			});
 		});
 	});
 
