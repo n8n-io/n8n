@@ -1,3 +1,4 @@
+import { InstanceAiEvalSimAdminRequest } from '@n8n/api-types';
 import type {
 	InstanceAiEvalAgentExecutionResult,
 	InstanceAiEvalCredentialAllowlistRequest,
@@ -19,6 +20,7 @@ import { mock } from 'vitest-mock-extended';
 import type { EvalAgentExecutionService } from '../agent-execution.service';
 import type { EvalExecutionService } from '../execution.service';
 import type { FailedExecutionPortabilityService } from '../failed-execution-portability.service';
+import type { EvalSimGym } from '../sim-gym';
 import { EvalThreadCredentialAllowlistService } from '../thread-credential-allowlist.service';
 import { EvalThreadRestoreService } from '../thread-restore.service';
 import type { InstanceAiMemoryService } from '../../instance-ai-memory.service';
@@ -78,6 +80,7 @@ describe('InstanceAiEvalController', () => {
 	const evalCredentialAllowlists = new EvalThreadCredentialAllowlistService();
 	const evalThreadRestore = mock<EvalThreadRestoreService>();
 	const failedExecutionPortability = mock<FailedExecutionPortabilityService>();
+	const simGym = mock<EvalSimGym>();
 
 	const controller = new InstanceAiEvalController(
 		instanceAiService,
@@ -88,6 +91,7 @@ describe('InstanceAiEvalController', () => {
 		evalCredentialAllowlists,
 		evalThreadRestore,
 		failedExecutionPortability,
+		simGym,
 	);
 
 	const req = mock<AuthenticatedRequest>({ user: { id: USER_ID } });
@@ -125,6 +129,30 @@ describe('InstanceAiEvalController', () => {
 
 			expect(result).toEqual({ ...runResult, llmUsage: [MOCK_RESPONDER_USAGE] });
 			expect(evalExecutionService.executeWithLlmMock).toHaveBeenCalledWith('wf-1', req.user, {});
+		});
+	});
+
+	describe('simAdmin', () => {
+		it("should pass the request to the AI Gym's admin API", async () => {
+			const payload = new InstanceAiEvalSimAdminRequest({
+				method: 'GET',
+				path: '/_gym/v1/resources',
+			});
+			simGym.admin.mockResolvedValue({ status: 200, body: { resources: [] } });
+
+			await expect(controller.simAdmin(mock(), mock(), payload)).resolves.toEqual({
+				status: 200,
+				body: { resources: [] },
+			});
+			expect(simGym.admin).toHaveBeenCalledWith(payload);
+		});
+
+		it('should accept admin API paths only', () => {
+			const parse = (path: string) =>
+				InstanceAiEvalSimAdminRequest.safeParse({ method: 'GET', path }).success;
+
+			expect(parse('/_sim/v1/tenants/ev-1/state/slack')).toBe(true);
+			expect(parse('/api/chat.postMessage')).toBe(false);
 		});
 	});
 

@@ -401,6 +401,18 @@ describe('WorkflowExecuteAdditionalData', () => {
 			).rejects.toThrow('Stop after persistence check');
 		});
 
+		it('keeps the request guard of a run on its sub-workflows', async () => {
+			const nodeRequestGuard = vi.fn();
+			await executeWorkflow(
+				mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
+				mock<IWorkflowExecuteAdditionalData>({ nodeRequestGuard }),
+				mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: false }),
+			);
+
+			const subExecutionData = vi.mocked(WorkflowExecute).mock.calls.at(-1)?.[0];
+			expect(subExecutionData?.nodeRequestGuard).toBe(nodeRequestGuard);
+		});
+
 		it.each<{ parentRootMode: WorkflowExecuteMode | undefined; parentMode: WorkflowExecuteMode }>([
 			{ parentRootMode: undefined, parentMode: 'manual' },
 			{ parentRootMode: 'manual', parentMode: 'integrated' },

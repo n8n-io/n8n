@@ -3063,6 +3063,8 @@ export interface InstanceAiEvalNodeResult {
 	configIssues?: Record<string, string[]>;
 	/** Epoch ms when the node started executing — used to sort the execution trace chronologically */
 	startTime?: number;
+	/** Start (epoch ms) and duration (ms) of each run, oldest first, up to the last 100. */
+	runTimes?: Array<{ startTime: number; executionTime: number }>;
 }
 
 export interface InstanceAiEvalMockHints {
@@ -3212,6 +3214,107 @@ export class InstanceAiEvalExecutionRequest extends Z.class({
 	 *  their rows, and fills every other table the workflow uses itself. */
 	seededDataTableIds: z.array(z.string().min(1)).max(20).optional(),
 }) {}
+
+/**
+ * One request to the admin API of the AI Gym that runs in the eval instance. The eval
+ * harness creates, seeds and reads the tenant of a simulated-services run with it.
+ */
+export class InstanceAiEvalSimAdminRequest extends Z.class({
+	method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+	path: z
+		.string()
+		.max(1024)
+		.regex(/^\/_(sim|gym)\/v1\//),
+	body: z.unknown().optional(),
+}) {}
+
+export interface InstanceAiEvalSimAdminResult {
+	status: number;
+	body: unknown;
+}
+
+const simRunFields = {
+	/** The trigger node the scenario starts from. */
+	startNodeName: z.string().min(1).max(256),
+	/** Node name → the node's complete parameters for the run (setup fields bound to simulated
+	 *  resources included). They replace the stored parameters; they are not merged. */
+	nodeParameters: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+	/** The credentials the run's tenant issued; the instance stores them only while the run lasts. */
+	credentials: z
+		.array(
+			z.object({
+				nodeName: z.string().min(1).max(256),
+				type: z.string().min(1).max(256),
+				data: z.record(z.string(), z.unknown()),
+			}),
+		)
+		.max(100)
+		.optional(),
+	/**
+	 * Host patterns of the simulated services that answer in this run (`api.slack.com`,
+	 * `*.myshopify.com`). The LLM mock answers a request to any other host, as in mock mode.
+	 */
+	simHosts: z.array(z.string().min(1).max(256)).max(10_000),
+	/** The AI Gym tenant that holds this run's data. */
+	simTenant: z.string().min(1).max(64),
+	/**
+	 * Requests the scenario makes fail. The next `count` requests to one of `hosts` get
+	 * `status` and never reach the simulated service. With `contains`, only a request that holds
+	 * that text fails (the one email to a given recipient).
+	 */
+	faults: z
+		.array(
+			z.object({
+				hosts: z.array(z.string().min(1).max(256)).min(1).max(100),
+				status: z.number().int().min(400).max(599),
+				count: z.number().int().min(1).max(1000),
+				contains: z.string().min(1).max(500).optional(),
+			}),
+		)
+		.max(50)
+		.optional(),
+};
+
+/**
+ * Run a built workflow against simulated services: the AI Gym in the eval instance answers
+ * the run's requests to the services it simulates, and the LLM mock answers the others. The
+ * workflow runs as stored, with the node parameters and credentials given here in
+ * place of the stored ones, for this run only.
+ */
+export class InstanceAiEvalSimExecutionRequest extends Z.class({
+	...simRunFields,
+	/**
+	 * The start node's output items. A file is declared as metadata, as in mock mode:
+	 * `binary: { <key>: { mimeType, fileName, text? } }`, and the server writes its bytes.
+	 */
+	triggerItems: z.array(z.record(z.string(), z.unknown())).max(200),
+	/**
+	 * The polling start node's static data from its first poll (`poll-with-sim`). The node
+	 * polls again with it, as an active workflow does, and the run starts from what it
+	 * returns instead of `triggerItems`.
+	 */
+	pollState: z.record(z.string(), z.unknown()).optional(),
+	/** The scenario's data setup, for the Data Table rows. */
+	scenarioHints: z.string().max(10_000).optional(),
+	/** The simulated services' starting data, so the Data Table rows agree with it. */
+	dataContext: z.string().max(20_000).optional(),
+	/** Data tables the caller reseeded with this scenario's rows; the server fills the others. */
+	seededDataTableIds: z.array(z.string().min(1)).max(20).optional(),
+	timeoutMs: z.number().int().min(30_000).max(3_600_000).optional(),
+}) {}
+
+/**
+ * The first poll of a polling start node against simulated services, as when its workflow
+ * is published: the node records where it starts reading. The caller then adds the records
+ * that arrive, and runs the workflow with the returned state (`pollState`).
+ */
+export class InstanceAiEvalSimPollRequest extends Z.class(simRunFields) {}
+
+export interface InstanceAiEvalSimPollResult {
+	/** The workflow's static data after the poll; empty when the poll failed. */
+	pollState: Record<string, unknown>;
+	error?: string;
+}
 
 // ---------------------------------------------------------------------------
 // Eval agent execution — run a built first-class Agent for one scenario turn.
