@@ -5294,7 +5294,6 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 		const registry = new RunStateRegistry<User>((user) => user.id);
 		Object.assign(service.runState, {
 			setSetupPanelEnabled: registry.setSetupPanelEnabled.bind(registry),
-			isSetupPanelEnabled: registry.isSetupPanelEnabled.bind(registry),
 			hasSuspendedRun: vi.fn(() => false),
 		});
 		Object.assign(service, {
@@ -5312,7 +5311,7 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 		service.taskProjector = { syncFromWorkflowLoop: vi.fn(async () => {}) };
 		const flagSeenByFollowUp: boolean[] = [];
 		service.maybeStartWorkflowSetupFollowUp = vi.fn(async (_user: User, threadId: string) => {
-			flagSeenByFollowUp.push(service.runState.isSetupPanelEnabled(threadId));
+			flagSeenByFollowUp.push(registry.isSetupPanelEnabled(threadId));
 		});
 
 		await service.executeRun(fakeUser, 'thread-a', 'run-1', 'Hello', new AbortController());
