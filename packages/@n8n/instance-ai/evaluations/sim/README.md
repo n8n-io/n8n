@@ -86,7 +86,8 @@ change. Every build and every scenario run uses its own tenant.
    simulated user still connects no credential on its own.
 4. **Setup cards.** The simulated user gets its account notes: the named
    things of its accounts with their ids. It answers a question or fills a
-   setup field from them, and invents no resource.
+   setup field from them, and invents no resource. The notes are reference
+   only: the script still decides what the user wants.
 5. **Ids.** The build's tenant gives each record its own id. Before a
    scenario runs, the CLI replaces each such id in the workflow by the id the
    same record has in the scenario's tenant.
@@ -166,8 +167,10 @@ change. Every build and every scenario run uses its own tenant.
 ## The stored data of a case
 
 The CLI writes the data of a case once and keeps it in `--sim-data`, one file
-per case. Three LLM steps write it, from the user's request and the scenarios
-only. None of them sees a workflow.
+per case. Three LLM steps write it, from the case only: the user's request, the
+scenarios and, for a seeded case, the earlier conversation and the workflows
+the user already has. None of them sees the workflow that the Assistant builds
+or changes.
 
 1. **Services.** The simulated services the user has an account on.
 2. **Accounts.** One world document per service: the accounts when the user
@@ -182,7 +185,8 @@ The CLI checks each answer on a scratch tenant and gives any error back to the
 writer. An entity that the service did not store is an error too.
 
 Every build of the case, every iteration and every model gets the same data.
-The file holds a digest of the request and of each scenario's text. When a
+The file holds a digest of the request, of the seeded history and of each
+scenario's text. When a
 text or the writer's instructions change, the CLI writes that part again.
 Delete a file to write it again.
 
