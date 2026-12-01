@@ -87,6 +87,7 @@ function onDialogOpenUpdate(open: boolean) {
 	<N8nDialog
 		:open="modalOpen"
 		size="large"
+		stacked
 		:header="`Conflicting ${webhookTypeUi.title} Path`"
 		@update:open="onDialogOpenUpdate"
 	>
