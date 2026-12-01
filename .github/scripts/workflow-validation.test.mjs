@@ -663,26 +663,7 @@ describe('test-e2e-reusable.yml', () => {
 });
 
 describe('unpublished package handling', () => {
-	const scheduledCheck = workflowFile('ci-detect-new-packages.yml');
 	const releasePublish = workflowFile('release-publish.yml');
-
-	it('checks unpublished packages every two hours on Mondays and Tuesdays', () => {
-		const check = stepNamed(scheduledCheck, 'detect-new-packages', 'Check unpublished packages');
-		const notify = stepNamed(
-			scheduledCheck,
-			'detect-new-packages',
-			'Notify Developer Platform alerts channel',
-		);
-
-		assert.deepEqual(triggersOf(scheduledCheck).schedule, [{ cron: '15 */2 * * 1' }]);
-		assert.match(check.run, /detect-new-packages\.mjs --report-only --strict/);
-		assert.equal(notify.if, "steps.detect.outputs.packages != '[]'");
-		assert.match(notify.run, /--channel '#alerts-developer-platforms'/);
-		assert.ok(notify.run.includes(String.raw`\(.name)`));
-		assert.ok(notify.run.includes(String.raw`\(.path)`));
-		assert.match(notify.run, /\/actions\/workflows\/release-publish-new-package\.yml\|/);
-		assert.match(notify.run, /\/actions\/runs\/.*\|View the check>/);
-	});
 
 	it('uses a setup-only dist-tag for the initial publish', () => {
 		const setup = workflowFile('release-publish-new-package.yml');
@@ -699,9 +680,5 @@ describe('unpublished package handling', () => {
 		assert.equal(releasePublish.jobs['setup-trusted-publishing'], undefined);
 		assert.deepEqual(publish.needs, ['determine-version-info']);
 		assert.equal(publish.if, 'github.event.pull_request.merged == true');
-		assert.equal(
-			publish.steps.some((step) => step.run?.includes('detect-new-packages.mjs')),
-			false,
-		);
 	});
 });

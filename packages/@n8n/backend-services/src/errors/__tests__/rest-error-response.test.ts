@@ -11,7 +11,7 @@ describe('rest-error-response', () => {
 		const preference = {
 			id: '09c33210-d8be-43a8-859f-1fec0501c035',
 			scope: 'instance',
-			status: 'create',
+			status: 'created',
 		};
 		const counts = { preferences: { created: 1, updated: 0, removed: 0, skipped: 0 } };
 		const descriptor = classifyRestError(

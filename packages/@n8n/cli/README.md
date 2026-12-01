@@ -140,14 +140,15 @@ pnpm typecheck
 
 See [LICENSE.md](LICENSE.md) for details.
 
-Shared Preferences can travel in packages. Personal Preferences stay local.
-See [Shared Preferences](docs/commands/package.md#shared-preferences) for scope,
+Project Preferences, including those in personal projects, instance Preferences,
+and your own personal Preferences can travel in packages.
+See [Preferences](docs/commands/package.md#preferences) for scope,
 permission, protection, and format requirements.
 
 | Package flag | Purpose |
 | --- | --- |
-| `export --preference-id=<uuid>` | Export a selected shared Preference. Repeat for more IDs. |
-| `export --project-id=<id> --include-preferences=true` | Include shared project Preferences. |
+| `export --preference-id=<uuid>` | Export a selected shared or personal Preference. Personal Preferences must belong to you. Repeat for more IDs. |
+| `export --project-id=<id> --include-preferences=true` | Include Preferences from a team or personal project. |
 | `import --preference-conflict-policy=replace` | Explicitly replace changed content for matching IDs. |
 | `import-selection --selected-preference-ids=<uuid>` | Import only selected Preferences. |
 | `import --deleted-preference-ids=<uuid>` | Remove explicit destination rows. Also works with `import-selection`. |

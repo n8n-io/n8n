@@ -5,7 +5,9 @@ import { defineComponent, h, reactive } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
 
 import { createComponentRenderer } from '@/__tests__/render';
+import { VIEWS } from '@/app/constants';
 import { CLOUD_BROWSER_LOGIN_TO_SAVE_TIMEOUT } from '@/app/constants/durations';
+import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 
 import type { CloudBrowserLiveView } from '../../composables/useCloudBrowserLiveViews';
 import {
@@ -33,6 +35,29 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError, showMessage }),
 }));
 vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
+const { instanceAiSettings, dismissedCallouts, dismissCallout } = vi.hoisted(() => ({
+	instanceAiSettings: { cloudBrowserSavedLoginsEnabled: true, canManage: false },
+	dismissedCallouts: new Set<string>(),
+	dismissCallout: vi.fn(),
+}));
+vi.mock('@n8n/stores/settings.store', () => ({
+	useSettingsStore: () => ({
+		moduleSettings: {
+			'instance-ai': {
+				cloudBrowserSavedLoginsEnabled: instanceAiSettings.cloudBrowserSavedLoginsEnabled,
+			},
+		},
+	}),
+}));
+vi.mock('@/features/ai/instanceAi/instanceAiSettings.store', () => ({
+	useInstanceAiSettingsStore: () => ({ canManage: instanceAiSettings.canManage }),
+}));
+vi.mock('@/app/composables/useCalloutHelpers', () => ({
+	useCalloutHelpers: () => ({
+		isCalloutDismissed: (callout: string) => dismissedCallouts.has(callout),
+		dismissCallout,
+	}),
+}));
 
 const renderComponent = createComponentRenderer(InstanceAiBrowserPreview);
 
@@ -95,6 +120,10 @@ describe('InstanceAiBrowserPreview', () => {
 			.mockResolvedValue({ domain: 'shop.example.com' });
 		showError.mockReset();
 		showMessage.mockReset();
+		instanceAiSettings.cloudBrowserSavedLoginsEnabled = true;
+		instanceAiSettings.canManage = false;
+		dismissedCallouts.clear();
+		dismissCallout.mockReset();
 	});
 
 	describe('placeholder', () => {
@@ -515,6 +544,48 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(getByTestId('instance-ai-browser-preview-overlay')).toBeInTheDocument();
 		});
 	});
+	describe('saved login', () => {
+		const savedAt = '2026-10-01T08:00:00.000Z';
+
+		it('says which saved login the session uses and links to the saved logins', () => {
+			const { getByTestId } = render({
+				...live,
+				loginProfile: { domain: 'shop.example.com', savedAt },
+			});
+
+			const notice = getByTestId('instance-ai-browser-preview-saved-login');
+			expect(notice).toHaveTextContent(
+				`This session uses your saved login from ${convertToDisplayDate(savedAt).date}.`,
+			);
+			const link = notice.querySelector('a');
+			expect(link).toHaveTextContent('Manage saved logins');
+			expect(JSON.parse(link?.getAttribute('data-to') ?? '')).toEqual({
+				name: VIEWS.PERSONAL_SETTINGS,
+				query: { savedLogins: 'open' },
+			});
+		});
+
+		it('says "today" for a login saved today', () => {
+			const { getByTestId } = render({
+				...live,
+				loginProfile: { domain: 'shop.example.com', savedAt: new Date().toISOString() },
+			});
+
+			expect(getByTestId('instance-ai-browser-preview-saved-login')).toHaveTextContent(
+				'This session uses your saved login from today.',
+			);
+		});
+
+		it.each([
+			['the session has no login profile', live],
+			['the login profile is not saved', liveWithLogin],
+		])('does not mention a saved login when %s', (_, view) => {
+			const { queryByTestId } = render(view);
+
+			expect(queryByTestId('instance-ai-browser-preview-saved-login')).not.toBeInTheDocument();
+		});
+	});
+
 	describe('save login', () => {
 		async function takeOverAndFinish(
 			view: CloudBrowserLiveView,
@@ -527,6 +598,66 @@ describe('InstanceAiBrowserPreview', () => {
 			await flushPromises();
 			return rendered;
 		}
+
+		describe('when saved logins are off', () => {
+			const callout = 'instance-ai-browser-preview-saved-logins-off';
+
+			beforeEach(() => {
+				instanceAiSettings.cloudBrowserSavedLoginsEnabled = false;
+				vi.mocked(fetchCloudBrowserLoginToSave).mockResolvedValue({});
+			});
+
+			it('gives control back and tells an admin where to turn them on', async () => {
+				instanceAiSettings.canManage = true;
+
+				const { getByTestId } = await takeOverAndFinish(live, loginRequest);
+
+				expect(postCloudBrowserReturnControl).toHaveBeenCalledTimes(1);
+				expect(getByTestId(callout)).toHaveTextContent(
+					"n8n Assistant can save your logins, so you don't have to sign in next time.",
+				);
+				expect(getByTestId(`${callout}-settings`)).toHaveTextContent('Turn on saved logins');
+			});
+
+			it('tells a member to ask an admin', async () => {
+				const { getByTestId, queryByTestId } = await takeOverAndFinish(live, loginRequest);
+
+				expect(getByTestId(callout)).toHaveTextContent(
+					'Ask an instance owner or admin to turn it on.',
+				);
+				expect(queryByTestId(`${callout}-settings`)).not.toBeInTheDocument();
+			});
+
+			it('dismisses it for good', async () => {
+				const { getByTestId } = await takeOverAndFinish(live, loginRequest);
+
+				await fireEvent.click(getByTestId(`${callout}-dismiss`));
+
+				expect(dismissCallout).toHaveBeenCalledWith('instance-ai-saved-logins-off');
+			});
+
+			it('does not show it once the user dismissed it', async () => {
+				dismissedCallouts.add('instance-ai-saved-logins-off');
+
+				const { queryByTestId } = await takeOverAndFinish(live, loginRequest);
+
+				expect(queryByTestId(callout)).not.toBeInTheDocument();
+			});
+
+			it('does not show it when the agent did not ask the user to sign in', async () => {
+				const { queryByTestId } = await takeOverAndFinish(live, { reason: 'Solve the puzzle' });
+
+				expect(queryByTestId(callout)).not.toBeInTheDocument();
+			});
+
+			it('does not show it when saved logins are on', async () => {
+				instanceAiSettings.cloudBrowserSavedLoginsEnabled = true;
+
+				const { queryByTestId } = await takeOverAndFinish(live, loginRequest);
+
+				expect(queryByTestId(callout)).not.toBeInTheDocument();
+			});
+		});
 
 		it('asks to save the login after a sign-in the agent asked for', async () => {
 			const { getByTestId } = await takeOverAndFinish(liveWithLogin, loginRequest);
@@ -550,6 +681,27 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(getByTestId('instance-ai-browser-preview-save-login-dialog')).toHaveTextContent(
 				'n8n Assistant can reuse your login for example.com.',
 			);
+		});
+
+		it('says which saved login the save replaces', async () => {
+			vi.mocked(fetchCloudBrowserLoginToSave).mockResolvedValue({
+				domain: 'example.com',
+				replacesSavedLoginFrom: '2025-11-12T10:00:00.000Z',
+			});
+
+			const { getByTestId } = await takeOverAndFinish(liveWithLogin, loginRequest);
+
+			expect(getByTestId('instance-ai-browser-preview-save-login-replaces')).toHaveTextContent(
+				'This replaces your saved login for example.com from Nov 12, 2025.',
+			);
+		});
+
+		it('says nothing about a replace when the user has no saved login for the site', async () => {
+			const { queryByTestId } = await takeOverAndFinish(liveWithLogin, loginRequest);
+
+			expect(
+				queryByTestId('instance-ai-browser-preview-save-login-replaces'),
+			).not.toBeInTheDocument();
 		});
 
 		it('returns control without asking when the server says the user cannot save a login', async () => {

@@ -121,6 +121,7 @@ function setup() {
 		messageGroupId: 'group-1',
 		modelId: 'anthropic/claude-sonnet-4-5',
 		domainGate: mock<BrowserDomainGate>(),
+		getSavedLoginPolicy: () => ({ mode: 'all', sites: [] }),
 		getCredentialFields: vi.fn(async (type: string) =>
 			type === 'httpBasicAuth' ? basicAuthFields : [],
 		),
@@ -303,6 +304,7 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 				THREAD_ID,
 				taskId,
 				run.domainGate,
+				run.getSavedLoginPolicy,
 			);
 			expect(runCloudBrowserAgent).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -1189,7 +1191,7 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 			mcpServer.getLoginSaveResults.mockReturnValue([
 				{ domain: 'example.com', status: 'saved' },
 				{ domain: 'example.org', status: 'notSaved' },
-				{ domain: 'shop.example.net', status: 'notSaved' },
+				{ domain: 'shop.example.net', status: 'removed' },
 			]);
 			await service.startTask(task, run);
 			await runSpawnedTask();
@@ -1199,7 +1201,8 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 			const message = startFollowUpRun.mock.calls[0][2];
 			const afterSummary = message.split(wrapUntrustedData('$20 a month', 'cloud-browser'))[1];
 			expect(afterSummary).toContain(
-				'Logins saved: example.com.\nLogins not saved: example.org, shop.example.net.\n</task>',
+				'Logins saved: example.com.\nLogins not saved: example.org.\n' +
+					'Saved logins removed: shop.example.net.\n</task>',
 			);
 		});
 

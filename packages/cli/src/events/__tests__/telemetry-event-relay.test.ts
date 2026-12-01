@@ -1,4 +1,4 @@
-import type { LicenseState } from '@n8n/backend-common';
+import type { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { EventService, type PostHogClient } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { EMPTY_CANVAS_GROUPS_FLAG } from '@n8n/api-types';
@@ -15,6 +15,7 @@ import {
 	type User,
 	type WorkflowEntity,
 	type WorkflowHistory,
+	type WorkflowHistoryRepository,
 	type WorkflowRepository,
 	GLOBAL_OWNER_ROLE,
 	In,
@@ -179,8 +180,8 @@ describe('TelemetryEventRelay', () => {
 		instanceSettingsLoader: getDefaultInstanceSettingsLoaderConfig(),
 	});
 	const binaryDataConfig = mock<BinaryDataConfig>({
-		mode: 'default',
-		availableModes: ['default', 'filesystem', 's3'],
+		mode: 'filesystem',
+		availableModes: ['filesystem', 's3'],
 	});
 	const instanceSettings = mockInstance(InstanceSettings, { isDocker: false, n8nFolder: '/test' });
 	const workflowRepository = mock<WorkflowRepository>();
@@ -194,6 +195,8 @@ describe('TelemetryEventRelay', () => {
 	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 	const postHogClient = mock<PostHogClient>();
 	const ownershipService = mock<OwnershipService>();
+	const moduleRegistry = mock<ModuleRegistry>();
+	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
 	const eventService = new EventService();
 
 	let telemetryEventRelay: TelemetryEventRelay;
@@ -217,6 +220,8 @@ describe('TelemetryEventRelay', () => {
 			loadNodesAndCredentials,
 			postHogClient,
 			ownershipService,
+			moduleRegistry,
+			workflowHistoryRepository,
 		);
 
 		await telemetryEventRelay.init();
@@ -256,6 +261,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			);
 			const setupListenersSpy = vi.spyOn(telemetryEventRelay, 'setupListeners');
 
@@ -287,6 +294,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			);
 			await telemetryEventRelay.init();
 			const user = {
@@ -345,6 +354,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			);
 			const setupListenersSpy = vi.spyOn(telemetryEventRelay, 'setupListeners');
 
@@ -1965,20 +1976,6 @@ describe('TelemetryEventRelay', () => {
 				project_ids: ['project1', 'project2', 'project3'],
 			});
 		});
-
-		it('should track on `external-secrets-system-roles-toggled` event', () => {
-			const event: RelayEventMap['external-secrets-system-roles-toggled'] = {
-				userId: 'user123',
-				enabled: true,
-			};
-
-			eventService.emit('external-secrets-system-roles-toggled', event);
-
-			expect(telemetry.track).toHaveBeenCalledWith('User toggled external secrets system roles', {
-				user_id: 'user123',
-				enabled: true,
-			});
-		});
 	});
 
 	describe('custom role events', () => {
@@ -3035,6 +3032,109 @@ describe('TelemetryEventRelay', () => {
 					empty_group_count: 0,
 				},
 			);
+		});
+
+		describe('engine of the published version', () => {
+			const httpRequestNode: INode = {
+				id: 'node-1',
+				name: 'HTTP Request',
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 4,
+				position: [0, 0],
+				parameters: {},
+			};
+
+			const publishEvent = (
+				engineType: 'v1' | 'v2',
+				previousActiveVersionId?: string,
+				nodes: INode[] = [],
+			): RelayEventMap['workflow-activated'] => ({
+				user: { id: 'user123', role: { slug: GLOBAL_OWNER_ROLE.slug } } as User,
+				workflowId: 'workflow123',
+				workflow: mock<IWorkflowDb>({
+					id: 'workflow123',
+					nodes,
+					connections: {},
+					settings: {},
+					activeVersion: mock<WorkflowHistory>({
+						versionId: 'version-new',
+						nodes,
+						nodeGroups: [],
+						connections: {},
+						settings: { engineType },
+					}),
+				}),
+				previousActiveVersionId,
+				publicApi: false,
+			});
+
+			beforeEach(() => {
+				moduleRegistry.isActive.mockImplementation((name) => name === 'engine-v2');
+			});
+
+			afterEach(() => {
+				moduleRegistry.isActive.mockReset();
+			});
+
+			it('reports only the engine on a first publish', async () => {
+				eventService.emit('workflow-activated', publishEvent('v2'));
+				await flushPromises();
+
+				const properties = telemetry.track.mock.calls[0][1];
+				expect(properties).toMatchObject({ engine_type: 'v2' });
+				expect(properties).not.toHaveProperty('previous_engine_type');
+				expect(properties).not.toHaveProperty('engine_v2_incompatibilities');
+				expect(workflowHistoryRepository.findVersionSettings).not.toHaveBeenCalled();
+			});
+
+			it('reports the previous engine on a change from v1 to v2', async () => {
+				workflowHistoryRepository.findVersionSettings.mockResolvedValue({ engineType: 'v1' });
+
+				eventService.emit('workflow-activated', publishEvent('v2', 'version-old'));
+				await flushPromises();
+
+				expect(workflowHistoryRepository.findVersionSettings).toHaveBeenCalledWith('version-old');
+				const properties = telemetry.track.mock.calls[0][1];
+				expect(properties).toMatchObject({ engine_type: 'v2', previous_engine_type: 'v1' });
+				expect(properties).not.toHaveProperty('engine_v2_incompatibilities');
+			});
+
+			it('reports the engine v2 findings without node details on a change from v2 to v1', async () => {
+				workflowHistoryRepository.findVersionSettings.mockResolvedValue({ engineType: 'v2' });
+				const unsupportedNode: INode = {
+					...httpRequestNode,
+					id: 'node-2',
+					name: 'Chat Trigger',
+					type: '@n8n/n8n-nodes-langchain.chatTrigger',
+					typeVersion: 1,
+				};
+
+				eventService.emit(
+					'workflow-activated',
+					publishEvent('v1', 'version-old', [unsupportedNode]),
+				);
+				await flushPromises();
+
+				const properties = telemetry.track.mock.calls[0][1];
+				expect(properties).toMatchObject({ engine_type: 'v1', previous_engine_type: 'v2' });
+				const findings = properties?.engine_v2_incompatibilities as Array<Record<string, unknown>>;
+				expect(findings.length).toBeGreaterThan(0);
+				for (const finding of findings) {
+					expect(Object.keys(finding).sort()).toEqual(['code', 'kind', 'severity']);
+				}
+			});
+
+			it('reports no engine when the engine v2 module is not active', async () => {
+				moduleRegistry.isActive.mockReturnValue(false);
+
+				eventService.emit('workflow-activated', publishEvent('v1', 'version-old'));
+				await flushPromises();
+
+				const properties = telemetry.track.mock.calls[0][1];
+				expect(properties).not.toHaveProperty('engine_type');
+				expect(properties).not.toHaveProperty('previous_engine_type');
+				expect(workflowHistoryRepository.findVersionSettings).not.toHaveBeenCalled();
+			});
 		});
 
 		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
@@ -4131,6 +4231,8 @@ describe('TelemetryEventRelay', () => {
 					loadNodesAndCredentials,
 					postHogClient,
 					ownershipService,
+					moduleRegistry,
+					workflowHistoryRepository,
 				).init();
 			});
 
@@ -4652,7 +4754,7 @@ describe('TelemetryEventRelay', () => {
 						metrics_category_workflow_info: false,
 						metrics_enabled: true,
 					},
-					n8n_binary_data_mode: 'default',
+					n8n_binary_data_mode: 'filesystem',
 					n8n_deployment_type: 'default',
 					n8n_deployment_artifact: 'helm-chart/1.14.0',
 					public_api_disabled: false,
@@ -5827,7 +5929,7 @@ describe('TelemetryEventRelay', () => {
 								id: '1',
 								typeVersion: 1,
 								name: 'OpenAI',
-								type: 'n8n-nodes-base.openAi',
+								type: '@n8n/n8n-nodes-langchain.openAi',
 								parameters: {},
 								position: [100, 200],
 							},
@@ -6938,6 +7040,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			).init();
 		});
 
@@ -7090,6 +7194,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			).init();
 		});
 

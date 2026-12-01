@@ -140,10 +140,10 @@ properties:
             status:
               type: string
               enum:
-                - create
-                - update
-                - delete
-                - skip
+                - created
+                - updated
+                - deleted
+                - skipped
           required:
             - id
             - scope
@@ -158,13 +158,14 @@ properties:
               type: string
               enum:
                 - instance
+                - user
             status:
               type: string
               enum:
-                - create
-                - update
-                - delete
-                - skip
+                - created
+                - updated
+                - deleted
+                - skipped
           required:
             - id
             - scope

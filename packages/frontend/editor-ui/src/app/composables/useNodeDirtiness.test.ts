@@ -1166,6 +1166,92 @@ describe(useNodeDirtiness, () => {
 				inLoop: CanvasNodeDirtiness.PARAMETERS_UPDATED,
 			});
 		});
+
+		it('should recompute loop dirtiness after closing a loop in place from a node with no prior outgoing connections', () => {
+			setupExecutedWorkflow(
+				[
+					createTestNode({ name: 'trigger', type: MANUAL_TRIGGER_NODE_TYPE }),
+					createTestNode({ name: 'loop', type: SPLIT_IN_BATCHES_NODE_TYPE, typeVersion: 3 }),
+					createTestNode({ name: 'inLoop', type: SET_NODE_TYPE }),
+					createTestNode({ name: 'sideBranch', type: SET_NODE_TYPE }),
+					createTestNode({ name: 'afterLoop', type: SET_NODE_TYPE }),
+				],
+				{
+					trigger: {
+						[NodeConnectionTypes.Main]: [
+							[{ node: 'loop', type: NodeConnectionTypes.Main, index: 0 }],
+						],
+					},
+					loop: {
+						[NodeConnectionTypes.Main]: [
+							[{ node: 'afterLoop', type: NodeConnectionTypes.Main, index: 0 }],
+							[
+								{ node: 'inLoop', type: NodeConnectionTypes.Main, index: 0 },
+								{ node: 'sideBranch', type: NodeConnectionTypes.Main, index: 0 },
+							],
+						],
+					},
+				},
+			);
+
+			const { dirtinessByName } = useNodeDirtiness(TEST_DOCUMENT_ID);
+
+			// Trigger dirtiness computation while the workflow is still acyclic so the
+			// loop entry map is evaluated and cached.
+			canvasOperations.setNodeParameters(workflowDocumentStore.nodesByName.afterLoop.id, {
+				foo: 1,
+			});
+			expect(dirtinessByName.value).toEqual({
+				afterLoop: CanvasNodeDirtiness.PARAMETERS_UPDATED,
+			});
+
+			// Close the loop in place from `inLoop`, which had no outgoing connections key yet.
+			workflowDocumentStore.addConnection({
+				connection: [
+					{ node: 'inLoop', type: NodeConnectionTypes.Main, index: 0 },
+					{ node: 'loop', type: NodeConnectionTypes.Main, index: 0 },
+				],
+			});
+			expect(workflowDocumentStore.connectionsBySourceNode.inLoop).toBeDefined();
+
+			// Simulate a completed workflow run without replacing the document connections ref.
+			const secondRunAt = new Date(+WORKFLOW_UPDATED_AT + 1000);
+			const runData: IRunData = {};
+			for (const node of workflowDocumentStore.allNodes) {
+				runData[node.name] = [
+					{
+						startTime: +secondRunAt,
+						executionTime: 0,
+						executionIndex: 0,
+						executionStatus: 'success',
+						source: [],
+						data: {
+							[NodeConnectionTypes.Main]: [[{ json: { value: 1 } }]],
+						},
+					},
+				];
+			}
+			useWorkflowExecutionStateStore(TEST_DOCUMENT_ID).setWorkflowExecutionData({
+				id: workflowsStore.workflowId,
+				finished: true,
+				mode: 'manual',
+				status: 'success',
+				workflowData: workflowDocumentStore.getSnapshot(),
+				startedAt: secondRunAt,
+				createdAt: secondRunAt,
+				data: createRunExecutionData({ resultData: { runData } }),
+			});
+
+			vi.setSystemTime(new Date(+secondRunAt + 1000));
+			canvasOperations.setNodeParameters(workflowDocumentStore.nodesByName.sideBranch.id, {
+				foo: 2,
+			});
+
+			expect(dirtinessByName.value).toEqual({
+				loop: CanvasNodeDirtiness.UPSTREAM_DIRTY,
+				sideBranch: CanvasNodeDirtiness.PARAMETERS_UPDATED,
+			});
+		});
 	});
 
 	function setupExecutedWorkflow(

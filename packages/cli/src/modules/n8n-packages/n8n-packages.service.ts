@@ -1,6 +1,5 @@
 import { getN8nVersion, ModuleRegistry } from '@n8n/backend-common';
 import { EventService, loginIdOf } from '@n8n/backend-services';
-import { GlobalConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 
@@ -76,7 +75,7 @@ import {
 	type ResolvedImportPackageRequest,
 	type ResolvedImportRequest,
 } from './n8n-packages.types';
-import { FORMAT_VERSION, PREFERENCES_FORMAT_VERSION } from './spec/constants';
+import { EXTENDED_FORMAT_VERSION, FORMAT_VERSION } from './spec/constants';
 import {
 	packageManifestSchema,
 	type ManifestEntry,
@@ -148,7 +147,6 @@ export class N8nPackagesService {
 		private readonly dataTableExporter: DataTableExporter,
 		private readonly variableExporter: VariableExporter,
 		private readonly tagExporter: TagExporter,
-		private readonly globalConfig: GlobalConfig,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly packageParser: N8nPackageParser,
 		private readonly packageImportConfig: PackageImportConfig,
@@ -222,7 +220,7 @@ export class N8nPackagesService {
 		const dependencyPolicy = request.dependencyPolicy ?? ExportDependencyPolicy.Fail;
 		const isReferenceOnly = dependencyPolicy === ExportDependencyPolicy.ReferenceOnly;
 
-		const includeTags = (request.includeTags ?? true) && !this.globalConfig.tags.disabled;
+		const includeTags = request.includeTags ?? true;
 		const versionPolicy = request.versionPolicy ?? ExportVersionPolicy.Latest;
 		const credentialExportPolicy =
 			request.credentialExportPolicy ?? CredentialExportPolicy.ExpressionValuesOnly;
@@ -411,7 +409,7 @@ export class N8nPackagesService {
 		);
 		const agentEntries = agentExportResult?.agentEntries ?? [];
 		const written = {
-			packageFormatVersion: preferencesIncluded ? PREFERENCES_FORMAT_VERSION : FORMAT_VERSION,
+			packageFormatVersion: preferencesIncluded ? EXTENDED_FORMAT_VERSION : FORMAT_VERSION,
 			...(preferencesIncluded ? { preferences: preferenceEntries } : {}),
 			sourceN8nVersion: getN8nVersion(),
 			sourceId: this.instanceSettings.instanceId,

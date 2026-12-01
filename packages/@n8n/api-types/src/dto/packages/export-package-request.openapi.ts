@@ -3,11 +3,11 @@ import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 export const exportPackageRequestFieldDocs = {
 	preferenceIds: {
 		description:
-			'Shared Preference IDs to export. Personal Preferences cannot be exported. Requires aiPreference:export.',
+			'Preference IDs to export. Personal Preferences must belong to the caller. Project Preferences can belong to team or personal projects and require project access. Requires aiPreference:export.',
 	},
 	includePreferences: {
 		description:
-			'Include the shared Preferences of selected projects. Defaults to false. Instance Preferences require explicit preferenceIds. Requires package format 3 support on the destination.',
+			'Include the Preferences of selected team or personal projects. Requires projectIds. Defaults to false. Instance and user-scoped Preferences require explicit preferenceIds. Requires package format 2 support on the destination.',
 	},
 	agentIds: {
 		description: 'IDs of the agents to include. Requires the agents module.',
