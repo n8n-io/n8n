@@ -17,7 +17,12 @@ import type {
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AiConfig } from '@n8n/config';
-import { AgentExecutionStatisticsRepository, UserRepository, type User } from '@n8n/db';
+import {
+	AgentExecutionStatisticsRepository,
+	UserRepository,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { OperationalError, UserError } from '@n8n/errors';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
@@ -132,6 +137,8 @@ export interface AgentMemoryScope {
 interface AgentExecutionInput {
 	agentId: string;
 	projectId: string;
+	/** The `ctx` that the entry point created for this run. It carries the requester. */
+	ctx?: OperationContext;
 	/** User message recorded in the execution transcript. */
 	message: string;
 	/** Memory scope for this execution. Task runs use a separate resource ID. */
@@ -219,6 +226,8 @@ export interface ExecuteForPublicApiPublishedConfig
 }
 
 export interface ResumeForChatConfig extends ChatExecutionCallbacks {
+	/** The `ctx` of the caller who resumes. A resume never reuses the `ctx` of the suspended run. */
+	ctx?: OperationContext;
 	messageContext?: IntegrationMessageContext | null;
 	/** Platform conversation metadata scope. Execution memory can belong to a task. */
 	contextConversation?: SessionBinding;
@@ -1010,6 +1019,7 @@ export class AgentExecutionOrchestratorService {
 					{
 						agentId,
 						projectId,
+						ctx: config.ctx,
 						integrationType,
 						usePublishedVersion: true,
 						sandboxPrincipalHash,
@@ -1128,6 +1138,7 @@ export class AgentExecutionOrchestratorService {
 					{
 						agentId,
 						projectId,
+						ctx: config.ctx,
 						integrationType: setup.runtime.integrationType,
 						usePublishedVersion: setup.runtime.usePublishedVersion,
 						sandboxPrincipalHash: setup.sandboxPrincipalHash,
@@ -1223,6 +1234,7 @@ export class AgentExecutionOrchestratorService {
 					{
 						agentId,
 						projectId,
+						ctx: config.ctx,
 						integrationType: setup.runtime.integrationType,
 						usePublishedVersion: setup.runtime.usePublishedVersion,
 						sandboxPrincipalHash: setup.sandboxPrincipalHash,
@@ -1293,6 +1305,7 @@ export class AgentExecutionOrchestratorService {
 					{
 						agentId,
 						projectId,
+						ctx: config.ctx,
 						integrationType: 'task',
 						usePublishedVersion: true,
 						sandboxPrincipalHash,
@@ -1359,6 +1372,7 @@ export class AgentExecutionOrchestratorService {
 					{
 						agentId,
 						projectId,
+						ctx: config.ctx,
 						user,
 						integrationType: 'task',
 						sandboxPrincipalHash,
@@ -1569,6 +1583,7 @@ export class AgentExecutionOrchestratorService {
 		}
 
 		yield* this.turnExecutionService.execute({
+			ctx: config.ctx,
 			admittedExecution: config.admittedExecution,
 			onAdmitted: config.onAdmitted,
 			onRuntimeStarted: config.onRuntimeStarted,
@@ -1729,6 +1744,7 @@ export class AgentExecutionOrchestratorService {
 			{
 				agentId,
 				projectId,
+				ctx: config.ctx,
 				usePublishedVersion,
 				integrationType,
 				allowBackgroundTasks,
@@ -1761,6 +1777,7 @@ export class AgentExecutionOrchestratorService {
 	) {
 		const threadId = checkpoint.memoryScope.threadId;
 		return this.turnExecutionService.execute({
+			ctx: config.ctx,
 			agentInstance: runtime.agent,
 			toolRegistry: runtime.toolRegistry,
 			mcpServerAttributions: runtime.mcpServerAttributions,
@@ -2175,6 +2192,7 @@ export class AgentExecutionOrchestratorService {
 			{
 				agentId,
 				projectId,
+				ctx: config.ctx,
 				integrationType: setup.runtime.integrationType,
 				user: setup.runtime.user,
 				sandboxPrincipalHash: setup.sandboxPrincipalHash,
@@ -2437,6 +2455,7 @@ export class AgentExecutionOrchestratorService {
 			{
 				agentId,
 				projectId,
+				ctx: config.ctx,
 				integrationType,
 				usePublishedVersion: identity.type !== 'draft',
 				...(setup?.runtime.previewChat ? { previewChat: setup.runtime.previewChat } : {}),

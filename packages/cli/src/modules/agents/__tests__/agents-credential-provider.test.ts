@@ -281,4 +281,30 @@ describe('AgentsCredentialProvider', () => {
 		);
 		expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 	});
+
+	it('serves a run with its own ctx and keeps the scope of the original provider', async () => {
+		const credentialsService = mock<CredentialsService>();
+		credentialsService.findAllCredentialIdsForProject.mockResolvedValue([
+			credential({ id: 'project-cred', name: 'Project Slack' }),
+		]);
+		credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+		const buildCtx = {};
+		const runCtx = { requester: { id: 'user-1', type: 'person' as const, role: {} as never } };
+
+		const provider = new AgentsCredentialProvider(
+			credentialsService,
+			'project-1',
+			undefined,
+			'agent-1',
+			buildCtx,
+		);
+		const bound = provider.withContext(runCtx);
+
+		expect(provider.ctx).toBe(buildCtx);
+		expect(bound.ctx).toBe(runCtx);
+		await expect(bound.list()).resolves.toEqual([
+			{ id: 'project-cred', name: 'Project Slack', type: 'slackApi' },
+		]);
+		expect(credentialsService.findAllCredentialIdsForProject).toHaveBeenCalledWith('project-1');
+	});
 });
