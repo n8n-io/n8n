@@ -88,7 +88,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.execution_ledger_parked](public.execution_ledger_parked.md) | 20 |  | BASE TABLE |
 | [public.execution_limit_audit](public.execution_limit_audit.md) | 8 |  | BASE TABLE |
 | [public.execution_limit_instance_usage](public.execution_limit_instance_usage.md) | 5 |  | BASE TABLE |
-| [public.execution_limit_policy](public.execution_limit_policy.md) | 7 |  | BASE TABLE |
+| [public.execution_limit_policy](public.execution_limit_policy.md) | 6 |  | BASE TABLE |
 | [public.execution_limit_policy_assignment](public.execution_limit_policy_assignment.md) | 3 |  | BASE TABLE |
 | [public.execution_limit_policy_scope_assignment](public.execution_limit_policy_scope_assignment.md) | 3 |  | BASE TABLE |
 | [public.execution_limit_usage](public.execution_limit_usage.md) | 6 |  | BASE TABLE |
@@ -367,7 +367,6 @@ erDiagram
 "public.execution_annotations" }o--|| "public.execution_entity" : "FOREIGN KEY (#quot;executionId#quot;) REFERENCES execution_entity(id) ON DELETE CASCADE"
 "public.execution_data" |o--|| "public.execution_entity" : "FOREIGN KEY (#quot;executionId#quot;) REFERENCES execution_entity(id) ON DELETE CASCADE"
 "public.execution_entity" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
-"public.execution_limit_policy" }o--o| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.execution_limit_policy_assignment" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.execution_limit_policy_assignment" }o--|| "public.execution_limit_policy" : "FOREIGN KEY (#quot;policyId#quot;) REFERENCES execution_limit_policy(id) ON DELETE CASCADE"
 "public.execution_limit_policy_scope_assignment" }o--|| "public.execution_limit_policy" : "FOREIGN KEY (#quot;policyId#quot;) REFERENCES execution_limit_policy(id) ON DELETE CASCADE"
@@ -1415,7 +1414,6 @@ erDiagram
   integer maxExecutions
   varchar_128_ name
   varchar_16_ periodUnit
-  varchar_36_ projectId FK
   timestamp_3__with_time_zone updatedAt
 }
 "public.execution_limit_policy_assignment" {

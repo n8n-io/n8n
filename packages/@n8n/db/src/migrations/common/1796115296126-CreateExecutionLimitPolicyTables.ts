@@ -6,7 +6,7 @@ const SCOPE_ASSIGNMENT_TABLE = 'execution_limit_policy_scope_assignment';
 
 /**
  * Execution limit policies. A named policy applies to the projects and the scopes that it is
- * assigned to. A policy with no name holds the own limits of one project.
+ * assigned to. A policy with no name holds the own limits of the one project it is assigned to.
  */
 export class CreateExecutionLimitPolicyTables1796115296126 implements ReversibleMigration {
 	async up(context: MigrationContext) {
@@ -28,18 +28,12 @@ export class CreateExecutionLimitPolicyTables1796115296126 implements Reversible
 		escape,
 		tablePrefix,
 	}: MigrationContext) {
-		const name = escape.columnName('name');
-		const projectId = escape.columnName('projectId');
-
 		await createTable(POLICY_TABLE)
 			.withColumns(
 				column('id').uuid.primary.comment('UUIDv7, made by the application'),
 				column('name')
 					.varchar(128)
 					.comment('NULL for the policy that holds the own limits of one project'),
-				column('projectId')
-					.varchar(36)
-					.comment('The project that owns this policy. NULL for a named policy'),
 				column('periodUnit')
 					.varchar(16)
 					.notNull.withEnumCheck(['day', 'week', 'month'])
@@ -49,19 +43,9 @@ export class CreateExecutionLimitPolicyTables1796115296126 implements Reversible
 				),
 			)
 			.withTimestamps.withIndexOn('name', true)
-			.withIndexOn('projectId', true)
-			.withForeignKey('projectId', {
-				tableName: 'project',
-				columnName: 'id',
-				onDelete: 'CASCADE',
-			})
 			.withCheck(
 				`CHK_${tablePrefix}${POLICY_TABLE}_max_executions_positive`,
 				`${escape.columnName('maxExecutions')} > 0`,
-			)
-			.withCheck(
-				`CHK_${tablePrefix}${POLICY_TABLE}_name_or_project`,
-				`(${name} IS NULL AND ${projectId} IS NOT NULL) OR (${name} IS NOT NULL AND ${projectId} IS NULL)`,
 			);
 	}
 

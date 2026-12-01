@@ -5,18 +5,14 @@ import { randomUUID } from 'node:crypto';
 import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitPolicyAssignment } from '../execution-limit-policy-assignment.entity';
 
-type PolicyFields = Pick<
-	ExecutionLimitPolicy,
-	'name' | 'projectId' | 'periodUnit' | 'maxExecutions'
->;
+type PolicyFields = Pick<ExecutionLimitPolicy, 'name' | 'periodUnit' | 'maxExecutions'>;
 
-/** Inserts a named policy, or the own policy of a project with `projectId`, and returns its id. */
+/** Inserts a policy and returns its id. A `null` name makes the own policy of a project. */
 export async function insertPolicy(overrides: Partial<PolicyFields> = {}): Promise<string> {
 	const id = randomUUID();
-	const name = overrides.projectId ? null : `policy-${id}`;
 	await Container.get(DataSource)
 		.getRepository(ExecutionLimitPolicy)
-		.insert({ id, name, periodUnit: 'month', maxExecutions: 100, ...overrides });
+		.insert({ id, name: `policy-${id}`, periodUnit: 'month', maxExecutions: 100, ...overrides });
 	return id;
 }
 

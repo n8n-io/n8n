@@ -53,7 +53,6 @@ erDiagram
   INTEGER maxExecutions
   varchar_128_ name
   varchar_16_ periodUnit
-  varchar_36_ projectId FK
   datetime_3_ updatedAt
 }
 ```

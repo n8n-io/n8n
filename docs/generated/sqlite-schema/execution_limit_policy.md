@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "execution_limit_policy" ("id" varchar PRIMARY KEY NOT NULL, "name" varchar(128), "projectId" varchar(36), "periodUnit" varchar(16) NOT NULL, "maxExecutions" integer, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_execution_limit_policy_max_executions_positive" CHECK ("maxExecutions" > 0), CONSTRAINT "CHK_execution_limit_policy_name_or_project" CHECK (("name" IS NULL AND "projectId" IS NOT NULL) OR ("name" IS NOT NULL AND "projectId" IS NULL)), CONSTRAINT "CHK_execution_limit_policy_periodUnit" CHECK ("periodUnit" IN ('day', 'week', 'month')), CONSTRAINT "FK_e4b5d80aca5c13f18286dcb6ddc" FOREIGN KEY ("projectId") REFERENCES "project" ("id") ON DELETE CASCADE)
+CREATE TABLE "execution_limit_policy" ("id" varchar PRIMARY KEY NOT NULL, "name" varchar(128), "periodUnit" varchar(16) NOT NULL, "maxExecutions" integer, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_execution_limit_policy_max_executions_positive" CHECK ("maxExecutions" > 0), CONSTRAINT "CHK_execution_limit_policy_periodUnit" CHECK ("periodUnit" IN ('day', 'week', 'month')))
 ```
 
 </details>
@@ -20,7 +20,6 @@ CREATE TABLE "execution_limit_policy" ("id" varchar PRIMARY KEY NOT NULL, "name"
 | maxExecutions | INTEGER |  | true |  |  |  |
 | name | varchar(128) |  | true |  |  |  |
 | periodUnit | varchar(16) |  | false |  |  |  |
-| projectId | varchar(36) |  | true |  | [project](project.md) |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 
 ## Constraints
@@ -28,9 +27,7 @@ CREATE TABLE "execution_limit_policy" ("id" varchar PRIMARY KEY NOT NULL, "name"
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
 | - | CHECK | CHECK ("maxExecutions" > 0) |
-| - | CHECK | CHECK (("name" IS NULL AND "projectId" IS NOT NULL) OR ("name" IS NOT NULL AND "projectId" IS NULL)) |
 | - | CHECK | CHECK ("periodUnit" IN ('day', 'week', 'month')) |
-| - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
 | id | PRIMARY KEY | PRIMARY KEY (id) |
 | sqlite_autoindex_execution_limit_policy_1 | PRIMARY KEY | PRIMARY KEY (id) |
 
@@ -39,7 +36,6 @@ CREATE TABLE "execution_limit_policy" ("id" varchar PRIMARY KEY NOT NULL, "name"
 | Name | Definition |
 | ---- | ---------- |
 | IDX_0371d0006540d54e0bf3b66041 | CREATE UNIQUE INDEX "IDX_0371d0006540d54e0bf3b66041" ON "execution_limit_policy" ("name")  |
-| IDX_e4b5d80aca5c13f18286dcb6dd | CREATE UNIQUE INDEX "IDX_e4b5d80aca5c13f18286dcb6dd" ON "execution_limit_policy" ("projectId")  |
 | sqlite_autoindex_execution_limit_policy_1 | PRIMARY KEY (id) |
 
 ## Relations
@@ -49,7 +45,6 @@ erDiagram
 
 "execution_limit_policy_assignment" |o--|| "execution_limit_policy" : "FOREIGN KEY (policyId) REFERENCES execution_limit_policy (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "execution_limit_policy_scope_assignment" |o--|| "execution_limit_policy" : "FOREIGN KEY (policyId) REFERENCES execution_limit_policy (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"execution_limit_policy" }o--o| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "execution_limit_policy" {
   datetime_3_ createdAt
@@ -57,7 +52,6 @@ erDiagram
   INTEGER maxExecutions
   varchar_128_ name
   varchar_16_ periodUnit
-  varchar_36_ projectId FK
   datetime_3_ updatedAt
 }
 "execution_limit_policy_assignment" {
@@ -69,17 +63,6 @@ erDiagram
   datetime_3_ createdAt
   varchar policyId PK
   varchar_32_ scope PK
-}
-"project" {
-  datetime_3_ createdAt
-  varchar creatorId FK
-  TEXT customTelemetryTags
-  varchar_512_ description
-  TEXT icon
-  varchar_36_ id PK
-  varchar_255_ name
-  varchar_36_ type
-  datetime_3_ updatedAt
 }
 ```
 

@@ -50,7 +50,6 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 		context: TestMigrationContext,
 		{
 			name = `policy-${randomUUID()}` as string | null,
-			projectId = null as string | null,
 			periodUnit = 'month' as string | null,
 			maxExecutions = 100 as number | null,
 		} = {},
@@ -58,9 +57,9 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 		const id = uuidv7();
 		const now = new Date();
 		await context.runQuery(
-			`INSERT INTO ${context.escape.tableName(POLICY_TABLE)} ("id", "name", "projectId", "periodUnit", "maxExecutions", "createdAt", "updatedAt")
-			 VALUES (:id, :name, :projectId, :periodUnit, :maxExecutions, :createdAt, :updatedAt)`,
-			{ id, name, projectId, periodUnit, maxExecutions, createdAt: now, updatedAt: now },
+			`INSERT INTO ${context.escape.tableName(POLICY_TABLE)} ("id", "name", "periodUnit", "maxExecutions", "createdAt", "updatedAt")
+			 VALUES (:id, :name, :periodUnit, :maxExecutions, :createdAt, :updatedAt)`,
+			{ id, name, periodUnit, maxExecutions, createdAt: now, updatedAt: now },
 		);
 		return id;
 	}
@@ -141,75 +140,23 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 			await context.queryRunner.release();
 		});
 
-		it('accepts a policy with no max executions value', async () => {
+		it('accepts several policies with no name', async () => {
 			const context = createTestMigrationContext(dataSource);
-			const policyId = await insertPolicy(context, { maxExecutions: null });
-
-			expect(await countPolicies(context, policyId)).toBe(1);
-			await context.queryRunner.release();
-		});
-	});
-
-	describe('own policy of a project', () => {
-		it('accepts a policy with no name and one owner project per row', async () => {
-			const context = createTestMigrationContext(dataSource);
-			const [first, second] = [await insertProject(context), await insertProject(context)];
 
 			const ids = [
-				await insertPolicy(context, { name: null, projectId: first }),
-				await insertPolicy(context, { name: null, projectId: second }),
+				await insertPolicy(context, { name: null }),
+				await insertPolicy(context, { name: null }),
 			];
 
 			for (const id of ids) expect(await countPolicies(context, id)).toBe(1);
 			await context.queryRunner.release();
 		});
 
-		it('rejects a second own policy for the same project', async () => {
+		it('accepts a policy with no max executions value', async () => {
 			const context = createTestMigrationContext(dataSource);
-			const projectId = await insertProject(context);
-			await insertPolicy(context, { name: null, projectId });
+			const policyId = await insertPolicy(context, { maxExecutions: null });
 
-			await expect(insertPolicy(context, { name: null, projectId })).rejects.toThrow();
-			await context.queryRunner.release();
-		});
-
-		it('rejects a policy with neither a name nor an owner project', async () => {
-			const context = createTestMigrationContext(dataSource);
-
-			await expect(insertPolicy(context, { name: null })).rejects.toThrow();
-			await context.queryRunner.release();
-		});
-
-		it('rejects a policy with both a name and an owner project', async () => {
-			const context = createTestMigrationContext(dataSource);
-			const projectId = await insertProject(context);
-
-			await expect(insertPolicy(context, { projectId })).rejects.toThrow();
-			await context.queryRunner.release();
-		});
-
-		it('rejects an owner project that does not exist', async () => {
-			const context = createTestMigrationContext(dataSource);
-
-			await expect(
-				insertPolicy(context, { name: null, projectId: randomUUID() }),
-			).rejects.toThrow();
-			await context.queryRunner.release();
-		});
-
-		it('deletes the own policy and its assignment when the project is deleted', async () => {
-			const context = createTestMigrationContext(dataSource);
-			const projectId = await insertProject(context);
-			const policyId = await insertPolicy(context, { name: null, projectId });
-			await insertAssignment(context, policyId, projectId);
-
-			await context.runQuery(
-				`DELETE FROM ${context.escape.tableName('project')} WHERE "id" = :id`,
-				{ id: projectId },
-			);
-
-			expect(await countPolicies(context, policyId)).toBe(0);
-			expect(await count(context, ASSIGNMENT_TABLE, policyId)).toBe(0);
+			expect(await countPolicies(context, policyId)).toBe(1);
 			await context.queryRunner.release();
 		});
 	});
@@ -349,15 +296,14 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 			expect.arrayContaining([
 				['id', idType, false],
 				['name', textType, true],
-				['projectId', textType, true],
 				['periodUnit', textType, false],
 				['maxExecutions', 'integer', true],
 			]),
 		);
 		expect(policy?.columns.map(({ name }) => name).sort()).toEqual(
-			['createdAt', 'id', 'maxExecutions', 'name', 'periodUnit', 'projectId', 'updatedAt'].sort(),
+			['createdAt', 'id', 'maxExecutions', 'name', 'periodUnit', 'updatedAt'].sort(),
 		);
-		expect(policy?.foreignKeys).toEqual([cascadeTo('projectId', 'project')]);
+		expect(policy?.foreignKeys).toHaveLength(0);
 
 		const assignment = await getTable(ASSIGNMENT_TABLE);
 		expect(assignment?.columns.map(({ name }) => name).sort()).toEqual(

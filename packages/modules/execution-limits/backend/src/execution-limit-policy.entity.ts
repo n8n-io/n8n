@@ -4,7 +4,7 @@ import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
 /**
  * Execution limits that apply to each project of the policy on its own. A policy with no
- * name holds the own limits of `projectId`. The migration declares the foreign key.
+ * name holds the own limits of the one project it is assigned to.
  */
 @Entity('execution_limit_policy')
 export class ExecutionLimitPolicy extends WithTimestamps {
@@ -14,10 +14,6 @@ export class ExecutionLimitPolicy extends WithTimestamps {
 	@Index({ unique: true })
 	@Column({ type: 'varchar', length: 128, nullable: true })
 	name: string | null;
-
-	@Index({ unique: true })
-	@Column({ type: 'varchar', length: 36, nullable: true })
-	projectId: string | null;
 
 	@Column({ type: 'varchar', length: 16 })
 	periodUnit: ExecutionLimitPeriodUnit;

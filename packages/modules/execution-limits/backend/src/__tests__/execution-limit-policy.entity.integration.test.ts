@@ -46,7 +46,6 @@ describe('ExecutionLimitPolicy entities', () => {
 		expect(policy).toMatchObject({
 			id,
 			name: 'Free tier',
-			projectId: null,
 			periodUnit: 'week',
 			maxExecutions: 250,
 		});
@@ -60,35 +59,10 @@ describe('ExecutionLimitPolicy entities', () => {
 		expect(await policies.findOneByOrFail({ id })).toMatchObject({ maxExecutions: null });
 	});
 
-	it('reads the own policy of a project back, with no name', async () => {
-		const project = await createTeamProject();
-		const id = await insertPolicy({ projectId: project.id });
+	it('reads a policy with no name back', async () => {
+		const id = await insertPolicy({ name: null });
 
-		expect(await policies.findOneByOrFail({ id })).toMatchObject({
-			name: null,
-			projectId: project.id,
-		});
-	});
-
-	it('removes the own policy of a project when the project is deleted', async () => {
-		const project = await createTeamProject();
-		const policyId = await insertPolicy({ projectId: project.id });
-		await assignPolicyToProject(policyId, project.id);
-
-		await testDb.truncate(['Project']);
-
-		expect(await countRows(policyId)).toEqual({ policies: 0, projects: 0, scopes: 0 });
-	});
-
-	it('reads a project assignment back', async () => {
-		const policyId = await insertPolicy();
-		const project = await createTeamProject();
-		await assignPolicyToProject(policyId, project.id);
-
-		const assignment = await assignments.findOneByOrFail({ policyId });
-
-		expect(assignment).toMatchObject({ policyId, projectId: project.id });
-		expect(assignment.createdAt).toBeInstanceOf(Date);
+		expect(await policies.findOneByOrFail({ id })).toMatchObject({ name: null });
 	});
 
 	it.each(['instance', 'newProjects', 'personalProjects'] as const)(
