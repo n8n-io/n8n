@@ -1,0 +1,183 @@
+# Sim mode (`--mocking sim`)
+
+Sim mode runs each execution scenario against simulated services where a
+simulation exists, and against the LLM mock for everything else. The AI Gym
+(`@n8n/ai-gym`) fakes vendor APIs behind their real hostnames and keeps state.
+It runs inside the eval instance, in the n8n process. The scenario runs on the
+build instance, in the environment the workflow was built in.
+
+Each request of the run has one of two answers:
+
+- **The AI Gym**, for a host of a service it has data for in this run. It
+  answers from the scenario's starting data.
+- **The LLM mock**, for any other host: a company's own API, a vendor that is
+  not simulated, a service whose data did not seed, an AI model. It answers
+  as in LLM mode.
+
+No request reaches a real service. A scenario with no request for the AI Gym
+runs in LLM mode.
+
+The build does not change. Only the execution and the verification change.
+
+```mermaid
+flowchart LR
+    H[Eval CLI] -->|sim-admin: seed worlds, issue credentials, faults| N[Eval instance]
+    H -->|execute-with-sim: bound parameters, credentials, trigger items| N
+    N -->|run's vendor requests, through the run's request guard| G[AI Gym, in the n8n process]
+    H -->|sim-admin: events, final state| N
+    H -->|evidence| J[Verifier]
+```
+
+## Run it
+
+```bash
+pnpm eval:instance-ai \
+  --mocking sim \
+  --sim-world-cache .data/sim-worlds \
+  --filter <case>
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--mocking` | `llm` | `llm` uses the LLM mock. `sim` uses the AI Gym |
+| `--sim-world-cache` | `<output-dir>/sim-worlds` | Directory that keeps the written worlds |
+| `--sim-examples` | — | Folder of `<service>.json` files (`{ example, events }`) for services whose example world the AI Gym does not serve yet |
+
+## The deployment contract
+
+Each eval instance (lane) needs the **`@n8n/ai-gym` package** where n8n
+resolves its packages (`node_modules/@n8n/ai-gym` of the `n8n` package). n8n
+does not depend on the package yet, so the deployment installs it. Without it,
+sim runs fail with a framework error. The instance loads the package on the
+first sim call. There is no gym server, no URL, no token and no certificate.
+
+The CLI reaches the gym's admin API through the instance:
+`POST /rest/instance-ai/eval/sim-admin` with `{ method, path, body }`. Each
+instance runs its own gym, so the CLI seeds a run's tenant on the instance
+that runs the scenario.
+
+Only an eval run's own requests go to the AI Gym, so builds, the builder's
+model calls and other runs on the same instance do not change. Every scenario
+run uses its own tenant.
+
+## What one scenario does
+
+1. **Coverage.** The CLI reads the build instance's node descriptions and the
+   AI Gym's manifests. For each node, it finds the service and the n8n
+   credential type. There is no list of services in the harness. A node gets
+   the LLM mock when no service has its host, when the AI Gym issues no
+   credential that fits it, or when it calls an AI model. A service that one
+   node cannot sign in to is left to the LLM mock for every node, because
+   requests are routed by host.
+2. **World.** An LLM writes each service's starting data from the user's
+   request and the scenario only. It does not see the workflow. It creates
+   the containers the case names or implies (the sheet a workflow logs to),
+   and it models access for the identity n8n signs in as (a bot or a member).
+   Records that come in during the scenario (an email that arrives, a row
+   someone adds) are not starting data: the writer writes them as
+   **arrivals**, the AI Gym's simulated-user events (`deliver_message`).
+   The CLI checks the worlds and the arrivals on a scratch tenant, and gives
+   any error back to the writer. An entity that the service did not store is
+   an error too.
+   Faults (`force_429`, `force_status`, `revoke_tokens`) come from the
+   scenario.
+3. **Names and binding.** When the build names containers (a tab, a
+   channel), the same LLM revises the world once for that build: a name that
+   the case leaves open takes the workflow's name. The CLI finds the setup
+   fields (empty resource locators, placeholders, ids the case never gives),
+   and an LLM points each one at a seeded resource. An expression is never
+   bound. A setup field left unbound is flagged as a harness issue.
+4. **Seed and credentials.** The run gets one fresh tenant. Each service is
+   seeded from its own world, and the AI Gym issues the credentials.
+5. **Trigger.** A polling trigger that the AI Gym serves (Gmail Trigger,
+   Google Sheets Trigger) polls as a published workflow does. The instance
+   polls it once (`POST /rest/instance-ai/eval/poll-with-sim/:id`), and the
+   node records where it starts reading. Then the CLI sends the arrivals and
+   the scenario's faults. The run polls again from that point, and the
+   records that arrived start the run. For any other trigger, the CLI sends
+   the arrivals first, and an LLM writes the trigger's output items, with
+   seeded ids where a field names a resource.
+6. **Run.** The CLI calls `POST /rest/instance-ai/eval/execute-with-sim/:id`
+   with the changed node parameters, the issued credentials, the trigger
+   items (or the first poll's state), the AI Gym's host patterns and the
+   run's tenant. The instance:
+   - stores the issued credentials in the workflow's project for the run
+     only, so ids, OAuth2 refresh and permission checks work as in
+     production;
+   - prepares Data Tables, static data and Remove Duplicates history as in
+     mock mode, and zeroes time-based waits;
+   - sets the LLM mock on the run, as in LLM mode. Core asks it before
+     credential auth. It answers a request unless the request goes to a
+     service the AI Gym answers in this run; a node with no issued
+     credential gets a mock credential, as in LLM mode;
+   - sets a request guard on the run. Core asks the guard just before it
+     sends a node request, after credential auth and signing. The guard
+     sends the request with n8n's own HTTP client, so the query, the body
+     and the answer are handled as for the real service. The run's tenant
+     answers it in the n8n process, before a connection opens. The guard
+     refuses any other host, so nothing reaches the network;
+   - answers the model turns of AI chains and agents with the eval model,
+     as in LLM mode.
+7. **Evidence.** Node results come from the instance. Requests to the AI
+   Gym come from its event log, matched to node runs by time. Requests
+   the LLM mock answered come with the node results. The trace names the
+   layer that answered each request, and the verifier is told that either
+   layer can be wrong. It also gets the starting data and the final state of
+   each simulated service.
+8. **Cleanup.** The instance deletes the run's credentials. The CLI deletes
+   the tenant, unless you pass `--keep-workflows`.
+
+## How the results read
+
+| Result | Meaning |
+|--------|---------|
+| Pass or `builder_issue` | As in LLM mode |
+| `mock_issue` | The simulation or its starting data is wrong. A call that the AI Gym does not implement is a simulation gap |
+| `framework_issue` | The harness failed (seeding, binding, the run) |
+| `verification_gap` | The verifier could not decide from the artifact. The result is not a builder, simulation or harness failure |
+| `TRIGGER FOUND NOTHING` | A polling trigger found no record, so the run stopped at the trigger. The verifier compares the trigger's filters with the starting data |
+| Not covered | The run needed a host that the AI Gym does not serve. The scenario is incomplete and is not scored |
+
+## The stored starting data
+
+The CLI writes the starting data of a scenario once and keeps it in
+`--sim-world-cache`. The file name is the scenario name and a hash of the
+writer's instructions, the request and the scenario. It does not depend on the
+build: every build of the scenario, every iteration and every model replays
+the same data, the same faults and the same ids.
+
+The file lists the services it holds data for. A build that uses another
+simulated service gets the LLM mock for that service.
+
+A build that names containers also gets an `.adopted` file, keyed by its
+resource fields. A change to the writer's instructions writes new files.
+Delete a file to write it again.
+
+## Limits
+
+- Routing is by host. Two services on one host (Google Drive and Google
+  Calendar) both go to the AI Gym when one of them has data in the run.
+- A service that has no example world gets one try at seeding. When its data
+  does not seed, the LLM mock answers it. A service with an example world
+  gets three tries, and a failure stops the scenario.
+- The LLM mock does not see the AI Gym's data, except the starting data
+  it gets as context. An answer of one layer can contradict the other.
+- A scenario runs in LLM mode when it has a node that sends no HTTP request
+  the run can route: a send-and-wait node, a database node, an MCP node,
+  Message an Agent, or an AI chain whose model sub-node the eval cannot stand
+  in for. The same holds for a polling trigger whose service has no data.
+- A Wait node that resumes on a webhook or a form waits for an event the run
+  does not send.
+- The eval model answers model calls with a plausible reply, not with the
+  real model's reply. A chain or agent whose model sub-node is not an OpenAI
+  one calls its provider directly, which this run does not intercept.
+- A refresh of an OAuth2 token is not guarded: it goes to the real token
+  endpoint and fails.
+- A redirect from a simulated service is answered to the node as it is, and
+  is not followed.
+- A polling trigger needs an event that brings its records (Gmail
+  `deliver_message`). The AI Gym has no such event for Google Sheets
+  yet, so the second poll of a Sheets trigger finds nothing.
+- A container name that the case leaves open takes the workflow's name. So a
+  wrong name for an open container (a tab, a channel) is not a failure.
+- Standalone n8n Agents (the agents suite) still run on the LLM mock.

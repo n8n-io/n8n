@@ -14,6 +14,11 @@ import {
 	type InstanceAiRichMessagesResponse,
 	type InstanceAiEvalAgentExecutionResult,
 	type InstanceAiEvalExecutionResult,
+	type InstanceAiEvalSimAdminRequest,
+	type InstanceAiEvalSimAdminResult,
+	type InstanceAiEvalSimExecutionRequest,
+	type InstanceAiEvalSimPollRequest,
+	type InstanceAiEvalSimPollResult,
 	type InstanceAiRunDebugResponse,
 	type InstanceAiEvalThreadMemoryResponse,
 	type InstanceAiThreadDebugRunsResponse,
@@ -706,6 +711,14 @@ export class N8nClient {
 			data: ExecutionDetail;
 		};
 		return result.data;
+	}
+
+	/**
+	 * Every node type's description (credentials, parameters, groups), as the editor loads it.
+	 * GET /types/nodes.json
+	 */
+	async getNodeTypes(): Promise<unknown> {
+		return await this.fetch('/types/nodes.json', { timeoutMs: 120_000 });
 	}
 
 	async stopExecution(executionId: string): Promise<void> {
@@ -1463,6 +1476,48 @@ export class N8nClient {
 			timeoutMs: serverBudgetMs + CLIENT_ABORT_MARGIN_MS,
 		})) as { data: InstanceAiEvalExecutionResult };
 		recordEvalUsage(result.data.llmUsage);
+		return result.data;
+	}
+
+	/**
+	 * Run a built workflow against simulated services: the eval instance runs it with the
+	 * given node parameters and issued credentials, and its AI Gym answers the requests to
+	 * simulated services. POST /rest/instance-ai/eval/execute-with-sim/:workflowId
+	 */
+	async executeWithSim(
+		workflowId: string,
+		request: Omit<InstanceAiEvalSimExecutionRequest, 'timeoutMs'>,
+		timeoutMs: number = 120_000,
+	): Promise<InstanceAiEvalExecutionResult> {
+		// Forwarded so the server stops the run rather than leaving it burning CPU.
+		const serverBudgetMs = serverBudgetFor(timeoutMs);
+		const result = (await this.fetch(`/rest/instance-ai/eval/execute-with-sim/${workflowId}`, {
+			method: 'POST',
+			body: { ...request, timeoutMs: serverBudgetMs },
+			timeoutMs: serverBudgetMs + CLIENT_ABORT_MARGIN_MS,
+		})) as { data: InstanceAiEvalExecutionResult };
+		recordEvalUsage(result.data.llmUsage);
+		return result.data;
+	}
+
+	/** One request to the admin API of the AI Gym that runs in the eval instance. */
+	async simAdmin(request: InstanceAiEvalSimAdminRequest): Promise<InstanceAiEvalSimAdminResult> {
+		const result = (await this.fetch('/rest/instance-ai/eval/sim-admin', {
+			method: 'POST',
+			body: request,
+		})) as { data: InstanceAiEvalSimAdminResult };
+		return result.data;
+	}
+
+	/** The first poll of a polling start node against simulated services; returns its state. */
+	async pollWithSim(
+		workflowId: string,
+		request: InstanceAiEvalSimPollRequest,
+	): Promise<InstanceAiEvalSimPollResult> {
+		const result = (await this.fetch(`/rest/instance-ai/eval/poll-with-sim/${workflowId}`, {
+			method: 'POST',
+			body: request,
+		})) as { data: InstanceAiEvalSimPollResult };
 		return result.data;
 	}
 
