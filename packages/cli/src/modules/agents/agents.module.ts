@@ -25,8 +25,8 @@ export class AgentsModule implements ModuleInterface {
 		const { registerServiceAccountUsage } = await import('./register-service-account-usage.js');
 		registerServiceAccountUsage();
 
-		// The knowledge module starts before this module. Hand it the sandbox its file mirror
-		// runs in, and the listener for changes to the knowledge of an agent.
+		// The knowledge module starts before this module. Register what it needs from this one:
+		// the sandbox for its files, and the listener it calls after a collection delete.
 		const { registerKnowledgeAdapters } = await import('./register-knowledge-adapters.js');
 		registerKnowledgeAdapters();
 

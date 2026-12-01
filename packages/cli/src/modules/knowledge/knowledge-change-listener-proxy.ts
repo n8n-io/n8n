@@ -6,7 +6,7 @@ import type { KnowledgeChangeListener } from './knowledge-change-listener';
  * Holds the `KnowledgeChangeListener` a consumer registers on init (the agents module)
  * and stands in for it inside the module, as `KnowledgeSandboxProviderProxy` does for
  * the sandbox. A change has committed by the time it is called, so without a listener
- * it refreshes nothing instead of throwing: there is no consumer to refresh.
+ * it does nothing instead of throwing: there is no consumer to tell.
  */
 @Service()
 export class KnowledgeChangeListenerProxy implements KnowledgeChangeListener {
@@ -21,11 +21,11 @@ export class KnowledgeChangeListenerProxy implements KnowledgeChangeListener {
 		return this.listener !== null;
 	}
 
-	async refreshAgents(agentIds: string[]): Promise<void> {
+	async onCollectionDeleted(agentIds: string[]): Promise<void> {
 		if (!this.listener || agentIds.length === 0) {
 			return;
 		}
 
-		await this.listener.refreshAgents(agentIds);
+		await this.listener.onCollectionDeleted(agentIds);
 	}
 }

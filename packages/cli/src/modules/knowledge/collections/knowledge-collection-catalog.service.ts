@@ -184,7 +184,7 @@ export class KnowledgeCollectionCatalogService {
 		);
 
 		// After the delete, so a runtime rebuilt in between does not keep the collection.
-		await this.changeListenerProxy.refreshAgents(agentIds);
+		await this.changeListenerProxy.onCollectionDeleted(agentIds);
 
 		return { success: true };
 	}

@@ -581,20 +581,20 @@ describe('KnowledgeCollectionCatalogService', () => {
 			);
 		});
 
-		it('refreshes the agents that used the collection, after the delete', async () => {
+		it('tells the listener which agents used the collection, after the delete', async () => {
 			const { service, collectionRepository, changeListenerProxy } = makeService();
 			const calls: string[] = [];
 			collectionRepository.deleteSharedInProject.mockImplementation(async () => {
 				calls.push('delete');
 				return ['agent-1', 'agent-2'];
 			});
-			changeListenerProxy.refreshAgents.mockImplementation(async () => {
+			changeListenerProxy.onCollectionDeleted.mockImplementation(async () => {
 				calls.push('refresh');
 			});
 
 			await service.delete(user, projectId, 'collection-1');
 
-			expect(changeListenerProxy.refreshAgents).toHaveBeenCalledExactlyOnceWith([
+			expect(changeListenerProxy.onCollectionDeleted).toHaveBeenCalledExactlyOnceWith([
 				'agent-1',
 				'agent-2',
 			]);
@@ -608,7 +608,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 				success: true,
 			});
 			expect(collectionRepository.findByIdAndProjectId).not.toHaveBeenCalled();
-			expect(changeListenerProxy.refreshAgents).toHaveBeenCalledExactlyOnceWith([]);
+			expect(changeListenerProxy.onCollectionDeleted).toHaveBeenCalledExactlyOnceWith([]);
 		});
 
 		it('returns forbidden for a user who cannot update agents in the project', async () => {
@@ -617,7 +617,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(ForbiddenError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
-			expect(changeListenerProxy.refreshAgents).not.toHaveBeenCalled();
+			expect(changeListenerProxy.onCollectionDeleted).not.toHaveBeenCalled();
 		});
 
 		it('returns not found when collections are off', async () => {
@@ -627,7 +627,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(NotFoundError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
-			expect(changeListenerProxy.refreshAgents).not.toHaveBeenCalled();
+			expect(changeListenerProxy.onCollectionDeleted).not.toHaveBeenCalled();
 		});
 	});
 

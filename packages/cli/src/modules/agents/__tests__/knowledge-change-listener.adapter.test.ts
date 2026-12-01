@@ -37,7 +37,7 @@ function makeListener() {
 }
 
 describe('AgentKnowledgeChangeListener', () => {
-	describe('refreshAgents', () => {
+	describe('onCollectionDeleted', () => {
 		it('clears the runtimes of every agent, then checks the sandbox of each agent that still exists, one after another', async () => {
 			const { listener, agentRepository, runtimeCacheService, knowledgeRetrievalService } =
 				makeListener();
@@ -54,7 +54,7 @@ describe('AgentKnowledgeChangeListener', () => {
 				},
 			);
 
-			await listener.refreshAgents(['agent-1', 'agent-2', 'agent-gone']);
+			await listener.onCollectionDeleted(['agent-1', 'agent-2', 'agent-gone']);
 
 			expect(agentRepository.findProjectIdsByIds).toHaveBeenCalledWith([
 				'agent-1',
@@ -97,7 +97,7 @@ describe('AgentKnowledgeChangeListener', () => {
 				}),
 			);
 
-			await expect(listener.refreshAgents(['agent-1'])).resolves.toBeUndefined();
+			await expect(listener.onCollectionDeleted(['agent-1'])).resolves.toBeUndefined();
 
 			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledExactlyOnceWith('agent-1');
 			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).not.toHaveBeenCalled();
@@ -123,7 +123,7 @@ describe('AgentKnowledgeChangeListener', () => {
 				},
 			);
 
-			await expect(listener.refreshAgents(['agent-1', 'agent-2'])).resolves.toBeUndefined();
+			await expect(listener.onCollectionDeleted(['agent-1', 'agent-2'])).resolves.toBeUndefined();
 
 			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledTimes(2);
 			await vi.waitFor(() =>
@@ -144,7 +144,7 @@ describe('AgentKnowledgeChangeListener', () => {
 				makeListener();
 			agentRepository.findProjectIdsByIds.mockRejectedValue(new Error('connection lost'));
 
-			await expect(listener.refreshAgents(['agent-1'])).resolves.toBeUndefined();
+			await expect(listener.onCollectionDeleted(['agent-1'])).resolves.toBeUndefined();
 
 			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledExactlyOnceWith('agent-1');
 			await vi.waitFor(() =>

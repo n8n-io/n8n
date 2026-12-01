@@ -25,32 +25,32 @@ describe('KnowledgeChangeListenerProxy', () => {
 			proxy.register(listener);
 		});
 
-		it('delegates refreshAgents with the agent ids', async () => {
-			await proxy.refreshAgents(['agent-1', 'agent-2']);
+		it('delegates onCollectionDeleted with the agent ids', async () => {
+			await proxy.onCollectionDeleted(['agent-1', 'agent-2']);
 
-			expect(listener.refreshAgents).toHaveBeenCalledWith(['agent-1', 'agent-2']);
+			expect(listener.onCollectionDeleted).toHaveBeenCalledWith(['agent-1', 'agent-2']);
 		});
 
-		it('skips refreshAgents when there is no agent to refresh', async () => {
-			await proxy.refreshAgents([]);
+		it('skips onCollectionDeleted when the collection was on no agent', async () => {
+			await proxy.onCollectionDeleted([]);
 
-			expect(listener.refreshAgents).not.toHaveBeenCalled();
+			expect(listener.onCollectionDeleted).not.toHaveBeenCalled();
 		});
 
 		it('hands every call to the last registered listener', async () => {
 			const replacement = mock<KnowledgeChangeListener>();
 			proxy.register(replacement);
 
-			await proxy.refreshAgents(['agent-1']);
+			await proxy.onCollectionDeleted(['agent-1']);
 
-			expect(replacement.refreshAgents).toHaveBeenCalledWith(['agent-1']);
-			expect(listener.refreshAgents).not.toHaveBeenCalled();
+			expect(replacement.onCollectionDeleted).toHaveBeenCalledWith(['agent-1']);
+			expect(listener.onCollectionDeleted).not.toHaveBeenCalled();
 		});
 	});
 
 	describe('without a registered listener', () => {
-		it('resolves refreshAgents, because the change has committed and there is no consumer to refresh', async () => {
-			await expect(proxy.refreshAgents(['agent-1'])).resolves.toBeUndefined();
+		it('resolves onCollectionDeleted, because the delete has committed and there is no consumer to tell', async () => {
+			await expect(proxy.onCollectionDeleted(['agent-1'])).resolves.toBeUndefined();
 		});
 	});
 });

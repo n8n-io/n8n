@@ -500,7 +500,7 @@ describe('knowledge collection routes', () => {
 	});
 
 	describe('DELETE /projects/:projectId/knowledge/collections/:collectionId', () => {
-		let refreshAgents: MockInstance<KnowledgeChangeListenerProxy['refreshAgents']>;
+		let onCollectionDeleted: MockInstance<KnowledgeChangeListenerProxy['onCollectionDeleted']>;
 		let destroyKnowledgeSandbox: MockInstance<
 			AgentSandboxRuntimeService['destroyKnowledgeSandbox']
 		>;
@@ -508,7 +508,10 @@ describe('knowledge collection routes', () => {
 		beforeEach(() => {
 			// The test server starts the agents module, so its listener refreshes the agents for real,
 			// up to the remote sandbox delete.
-			refreshAgents = vi.spyOn(Container.get(KnowledgeChangeListenerProxy), 'refreshAgents');
+			onCollectionDeleted = vi.spyOn(
+				Container.get(KnowledgeChangeListenerProxy),
+				'onCollectionDeleted',
+			);
 			destroyKnowledgeSandbox = vi
 				.spyOn(Container.get(AgentSandboxRuntimeService), 'destroyKnowledgeSandbox')
 				.mockResolvedValue();
@@ -573,7 +576,7 @@ describe('knowledge collection routes', () => {
 				0,
 			);
 			// The agents that used the collection are read before the cascade removes their links.
-			expect(refreshAgents).toHaveBeenCalledExactlyOnceWith([agent.id]);
+			expect(onCollectionDeleted).toHaveBeenCalledExactlyOnceWith([agent.id]);
 			// The agent has no file left to mirror, so its knowledge sandbox goes too, after the response.
 			await vi.waitFor(() =>
 				expect(destroyKnowledgeSandbox).toHaveBeenCalledExactlyOnceWith(project.id, agent.id),
@@ -596,9 +599,9 @@ describe('knowledge collection routes', () => {
 					.existsBy({ id: elsewhere.id }),
 			).toBe(true);
 			// Nothing was deleted, so the agent of the other collection is not refreshed.
-			expect(refreshAgents).toHaveBeenCalledTimes(2);
-			expect(refreshAgents).toHaveBeenNthCalledWith(1, []);
-			expect(refreshAgents).toHaveBeenNthCalledWith(2, []);
+			expect(onCollectionDeleted).toHaveBeenCalledTimes(2);
+			expect(onCollectionDeleted).toHaveBeenNthCalledWith(1, []);
+			expect(onCollectionDeleted).toHaveBeenNthCalledWith(2, []);
 			expect(destroyKnowledgeSandbox).not.toHaveBeenCalled();
 		});
 

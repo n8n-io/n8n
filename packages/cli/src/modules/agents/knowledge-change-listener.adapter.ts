@@ -26,14 +26,14 @@ export class AgentKnowledgeChangeListener implements KnowledgeChangeListener {
 	}
 
 	/**
-	 * Runs after a collection delete commits. Clears the cached runtime of each agent
-	 * first: on this main before the call resolves, on the other mains through the
-	 * `agent-config-changed` broadcast, which is not awaited. Then drops the sandbox of
-	 * each agent left without a file to mirror. That part runs in the background: a
-	 * collection can be on many agents, and each sandbox delete costs remote calls.
-	 * The delete has committed, so a failure is only logged.
+	 * Clears the cached runtime of each agent first: on this main before the call
+	 * resolves, on the other mains through the `agent-config-changed` broadcast, which
+	 * is not awaited. Then drops the sandbox of each agent left without a file to
+	 * mirror. That part runs in the background: a collection can be on many agents, and
+	 * each sandbox delete costs remote calls. The delete has committed, so a failure is
+	 * only logged.
 	 */
-	async refreshAgents(agentIds: string[]): Promise<void> {
+	async onCollectionDeleted(agentIds: string[]): Promise<void> {
 		for (const agentId of agentIds) {
 			this.runtimeCacheService.clearRuntimes(agentId);
 		}

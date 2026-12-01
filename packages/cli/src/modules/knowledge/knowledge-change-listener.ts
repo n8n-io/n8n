@@ -4,9 +4,6 @@
  * runtime, which keep ownership of what a change means for an agent.
  */
 export interface KnowledgeChangeListener {
-	/**
-	 * After a change to their knowledge commits, such as a collection delete: the agents
-	 * pick it up. Best effort; never throws.
-	 */
-	refreshAgents(agentIds: string[]): Promise<void>;
+	/** Runs after a collection delete commits, with the agents that used it. Best effort; never throws. */
+	onCollectionDeleted(agentIds: string[]): Promise<void>;
 }
