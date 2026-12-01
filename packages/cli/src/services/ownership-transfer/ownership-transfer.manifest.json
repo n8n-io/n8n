@@ -60,6 +60,11 @@
 			"reason": "Governance config attached to the project, not user data; dropped via FK cascade. Transferring it could not work anyway: a destination project may already have its own cap, which the primary key rejects."
 		},
 		{
+			"name": "ExecutionLimitPolicy",
+			"path": "packages/modules/execution-limits/backend/src/execution-limit-policy.entity.ts",
+			"reason": "Only the own limits of a project point to the project. They are governance config, not user data, and the FK cascade drops them with the project."
+		},
+		{
 			"name": "ExecutionLimitPolicyAssignment",
 			"path": "packages/modules/execution-limits/backend/src/execution-limit-policy-assignment.entity.ts",
 			"reason": "Governance config attached to the project, not user data; dropped via FK cascade. An admin assigns a policy to the destination project."

@@ -44,6 +44,8 @@ erDiagram
   uuid id
   integer maxExecutions
   varchar_128_ name
+  varchar_16_ periodUnit
+  varchar_36_ projectId FK
   timestamp_3__with_time_zone updatedAt
 }
 "public.project" {

@@ -14,7 +14,7 @@ import { v7 as uuidv7 } from 'uuid';
 const MIGRATION_NAME = 'CreateExecutionLimitPolicyTables1796115296126';
 const POLICY_TABLE = 'execution_limit_policy';
 const ASSIGNMENT_TABLE = 'execution_limit_policy_assignment';
-const GROUP_ASSIGNMENT_TABLE = 'execution_limit_policy_group_assignment';
+const SCOPE_ASSIGNMENT_TABLE = 'execution_limit_policy_scope_assignment';
 const OLD_TABLE = 'project_execution_limit';
 
 describe('CreateExecutionLimitPolicyTables migration', () => {
@@ -48,16 +48,29 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 
 	async function insertPolicy(
 		context: TestMigrationContext,
-		{ name = `policy-${randomUUID()}`, maxExecutions = 100 as number | null } = {},
+		{
+			name = `policy-${randomUUID()}` as string | null,
+			projectId = null as string | null,
+			periodUnit = 'month' as string | null,
+			maxExecutions = 100 as number | null,
+		} = {},
 	) {
 		const id = uuidv7();
 		const now = new Date();
 		await context.runQuery(
-			`INSERT INTO ${context.escape.tableName(POLICY_TABLE)} ("id", "name", "maxExecutions", "createdAt", "updatedAt")
-			 VALUES (:id, :name, :maxExecutions, :createdAt, :updatedAt)`,
-			{ id, name, maxExecutions, createdAt: now, updatedAt: now },
+			`INSERT INTO ${context.escape.tableName(POLICY_TABLE)} ("id", "name", "projectId", "periodUnit", "maxExecutions", "createdAt", "updatedAt")
+			 VALUES (:id, :name, :projectId, :periodUnit, :maxExecutions, :createdAt, :updatedAt)`,
+			{ id, name, projectId, periodUnit, maxExecutions, createdAt: now, updatedAt: now },
 		);
 		return id;
+	}
+
+	async function countPolicies(context: TestMigrationContext, policyId: string) {
+		const rows = await context.runQuery<Array<{ c: number }>>(
+			`SELECT COUNT(*) as c FROM ${context.escape.tableName(POLICY_TABLE)} WHERE "id" = :policyId`,
+			{ policyId },
+		);
+		return Number(rows[0].c);
 	}
 
 	async function insertAssignment(
@@ -72,15 +85,15 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 		);
 	}
 
-	async function insertGroupAssignment(
+	async function insertScopeAssignment(
 		context: TestMigrationContext,
 		policyId: string,
-		group: string,
+		scope: string,
 	) {
 		await context.runQuery(
-			`INSERT INTO ${context.escape.tableName(GROUP_ASSIGNMENT_TABLE)} ("policyId", ${context.escape.columnName('group')}, "createdAt")
-			 VALUES (:policyId, :group, :createdAt)`,
-			{ policyId, group, createdAt: new Date() },
+			`INSERT INTO ${context.escape.tableName(SCOPE_ASSIGNMENT_TABLE)} ("policyId", "scope", "createdAt")
+			 VALUES (:policyId, :scope, :createdAt)`,
+			{ policyId, scope, createdAt: new Date() },
 		);
 	}
 
@@ -109,13 +122,94 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 			await context.queryRunner.release();
 		});
 
+		it.each(['day', 'week', 'month'])('accepts the %s period unit', async (periodUnit) => {
+			const context = createTestMigrationContext(dataSource);
+			const policyId = await insertPolicy(context, { periodUnit });
+
+			expect(await countPolicies(context, policyId)).toBe(1);
+			await context.queryRunner.release();
+		});
+
 		it.each([
-			['a missing max executions value', null],
-			['a zero max executions value', 0],
-		])('rejects %s', async (_, maxExecutions) => {
+			['a missing period unit', { periodUnit: null }],
+			['an unknown period unit', { periodUnit: 'year' }],
+			['a zero max executions value', { maxExecutions: 0 }],
+		])('rejects %s', async (_, values) => {
 			const context = createTestMigrationContext(dataSource);
 
-			await expect(insertPolicy(context, { maxExecutions })).rejects.toThrow();
+			await expect(insertPolicy(context, values)).rejects.toThrow();
+			await context.queryRunner.release();
+		});
+
+		it('accepts a policy with no max executions value', async () => {
+			const context = createTestMigrationContext(dataSource);
+			const policyId = await insertPolicy(context, { maxExecutions: null });
+
+			expect(await countPolicies(context, policyId)).toBe(1);
+			await context.queryRunner.release();
+		});
+	});
+
+	describe('own policy of a project', () => {
+		it('accepts a policy with no name and one owner project per row', async () => {
+			const context = createTestMigrationContext(dataSource);
+			const [first, second] = [await insertProject(context), await insertProject(context)];
+
+			const ids = [
+				await insertPolicy(context, { name: null, projectId: first }),
+				await insertPolicy(context, { name: null, projectId: second }),
+			];
+
+			for (const id of ids) expect(await countPolicies(context, id)).toBe(1);
+			await context.queryRunner.release();
+		});
+
+		it('rejects a second own policy for the same project', async () => {
+			const context = createTestMigrationContext(dataSource);
+			const projectId = await insertProject(context);
+			await insertPolicy(context, { name: null, projectId });
+
+			await expect(insertPolicy(context, { name: null, projectId })).rejects.toThrow();
+			await context.queryRunner.release();
+		});
+
+		it('rejects a policy with neither a name nor an owner project', async () => {
+			const context = createTestMigrationContext(dataSource);
+
+			await expect(insertPolicy(context, { name: null })).rejects.toThrow();
+			await context.queryRunner.release();
+		});
+
+		it('rejects a policy with both a name and an owner project', async () => {
+			const context = createTestMigrationContext(dataSource);
+			const projectId = await insertProject(context);
+
+			await expect(insertPolicy(context, { projectId })).rejects.toThrow();
+			await context.queryRunner.release();
+		});
+
+		it('rejects an owner project that does not exist', async () => {
+			const context = createTestMigrationContext(dataSource);
+
+			await expect(
+				insertPolicy(context, { name: null, projectId: randomUUID() }),
+			).rejects.toThrow();
+			await context.queryRunner.release();
+		});
+
+		it('deletes the own policy and its assignment when the project is deleted', async () => {
+			const context = createTestMigrationContext(dataSource);
+			const projectId = await insertProject(context);
+			const policyId = await insertPolicy(context, { name: null, projectId });
+			await insertAssignment(context, policyId, projectId);
+
+			await context.runQuery(
+				`DELETE FROM ${context.escape.tableName('project')} WHERE "id" = :id`,
+				{ id: projectId },
+			);
+
+			expect(await countPolicies(context, policyId)).toBe(0);
+			expect(await count(context, ASSIGNMENT_TABLE, policyId)).toBe(0);
 			await context.queryRunner.release();
 		});
 	});
@@ -176,42 +270,45 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 		});
 	});
 
-	describe('group assignment', () => {
-		it.each(['newProjects', 'personalProjects'])('accepts the %s group', async (group) => {
+	describe('scope assignment', () => {
+		it.each(['instance', 'newProjects', 'personalProjects'])(
+			'accepts the %s scope',
+			async (scope) => {
+				const context = createTestMigrationContext(dataSource);
+				const policyId = await insertPolicy(context);
+
+				await insertScopeAssignment(context, policyId, scope);
+
+				expect(await count(context, SCOPE_ASSIGNMENT_TABLE, policyId)).toBe(1);
+				await context.queryRunner.release();
+			},
+		);
+
+		it('rejects an unknown scope', async () => {
 			const context = createTestMigrationContext(dataSource);
 			const policyId = await insertPolicy(context);
 
-			await insertGroupAssignment(context, policyId, group);
-
-			expect(await count(context, GROUP_ASSIGNMENT_TABLE, policyId)).toBe(1);
+			await expect(insertScopeAssignment(context, policyId, 'teamProjects')).rejects.toThrow();
 			await context.queryRunner.release();
 		});
 
-		it('rejects an unknown group', async () => {
-			const context = createTestMigrationContext(dataSource);
-			const policyId = await insertPolicy(context);
-
-			await expect(insertGroupAssignment(context, policyId, 'teamProjects')).rejects.toThrow();
-			await context.queryRunner.release();
-		});
-
-		it('allows two policies on one group', async () => {
+		it('allows two policies on one scope', async () => {
 			const context = createTestMigrationContext(dataSource);
 			const first = await insertPolicy(context);
 			const second = await insertPolicy(context);
 
-			await insertGroupAssignment(context, first, 'newProjects');
-			await insertGroupAssignment(context, second, 'newProjects');
+			await insertScopeAssignment(context, first, 'newProjects');
+			await insertScopeAssignment(context, second, 'newProjects');
 
-			expect(await count(context, GROUP_ASSIGNMENT_TABLE, first)).toBe(1);
-			expect(await count(context, GROUP_ASSIGNMENT_TABLE, second)).toBe(1);
+			expect(await count(context, SCOPE_ASSIGNMENT_TABLE, first)).toBe(1);
+			expect(await count(context, SCOPE_ASSIGNMENT_TABLE, second)).toBe(1);
 			await context.queryRunner.release();
 		});
 
 		it('rejects an assignment of a policy that does not exist', async () => {
 			const context = createTestMigrationContext(dataSource);
 
-			await expect(insertGroupAssignment(context, uuidv7(), 'newProjects')).rejects.toThrow();
+			await expect(insertScopeAssignment(context, uuidv7(), 'newProjects')).rejects.toThrow();
 			await context.queryRunner.release();
 		});
 	});
@@ -221,7 +318,7 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 		const projectId = await insertProject(context);
 		const policyId = await insertPolicy(context);
 		await insertAssignment(context, policyId, projectId);
-		await insertGroupAssignment(context, policyId, 'personalProjects');
+		await insertScopeAssignment(context, policyId, 'personalProjects');
 
 		await context.runQuery(
 			`DELETE FROM ${context.escape.tableName(POLICY_TABLE)} WHERE "id" = :id`,
@@ -229,7 +326,7 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 		);
 
 		expect(await count(context, ASSIGNMENT_TABLE, policyId)).toBe(0);
-		expect(await count(context, GROUP_ASSIGNMENT_TABLE, policyId)).toBe(0);
+		expect(await count(context, SCOPE_ASSIGNMENT_TABLE, policyId)).toBe(0);
 		await context.queryRunner.release();
 	});
 
@@ -245,18 +342,22 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 				onDelete: 'CASCADE',
 			});
 		const idType = context.isPostgres ? 'uuid' : 'varchar';
+		const textType = context.isPostgres ? 'character varying' : 'varchar';
 
 		const policy = await getTable(POLICY_TABLE);
-		expect(policy?.columns.map(({ name, type }) => [name, type])).toEqual(
+		expect(policy?.columns.map(({ name, type, isNullable }) => [name, type, isNullable])).toEqual(
 			expect.arrayContaining([
-				['id', idType],
-				['maxExecutions', 'integer'],
+				['id', idType, false],
+				['name', textType, true],
+				['projectId', textType, true],
+				['periodUnit', textType, false],
+				['maxExecutions', 'integer', true],
 			]),
 		);
 		expect(policy?.columns.map(({ name }) => name).sort()).toEqual(
-			['createdAt', 'id', 'maxExecutions', 'name', 'updatedAt'].sort(),
+			['createdAt', 'id', 'maxExecutions', 'name', 'periodUnit', 'projectId', 'updatedAt'].sort(),
 		);
-		expect(policy?.foreignKeys).toHaveLength(0);
+		expect(policy?.foreignKeys).toEqual([cascadeTo('projectId', 'project')]);
 
 		const assignment = await getTable(ASSIGNMENT_TABLE);
 		expect(assignment?.columns.map(({ name }) => name).sort()).toEqual(
@@ -270,11 +371,11 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 			]),
 		);
 
-		const groupAssignment = await getTable(GROUP_ASSIGNMENT_TABLE);
-		expect(groupAssignment?.columns.map(({ name }) => name).sort()).toEqual(
-			['createdAt', 'group', 'policyId'].sort(),
+		const scopeAssignment = await getTable(SCOPE_ASSIGNMENT_TABLE);
+		expect(scopeAssignment?.columns.map(({ name }) => name).sort()).toEqual(
+			['createdAt', 'policyId', 'scope'].sort(),
 		);
-		expect(groupAssignment?.foreignKeys).toEqual([cascadeTo('policyId', POLICY_TABLE)]);
+		expect(scopeAssignment?.foreignKeys).toEqual([cascadeTo('policyId', POLICY_TABLE)]);
 		await context.queryRunner.release();
 	});
 
@@ -290,14 +391,14 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 
 		const context = createTestMigrationContext(dataSource);
 		const prefixed = (table: string) => `${context.tablePrefix}${table}`;
-		for (const table of [POLICY_TABLE, ASSIGNMENT_TABLE, GROUP_ASSIGNMENT_TABLE]) {
+		for (const table of [POLICY_TABLE, ASSIGNMENT_TABLE, SCOPE_ASSIGNMENT_TABLE]) {
 			expect(await context.queryRunner.hasTable(prefixed(table))).toBe(false);
 		}
 		await context.queryRunner.release();
 
 		await runSingleMigration(MIGRATION_NAME);
 		const afterContext = createTestMigrationContext(dataSource);
-		for (const table of [POLICY_TABLE, ASSIGNMENT_TABLE, GROUP_ASSIGNMENT_TABLE]) {
+		for (const table of [POLICY_TABLE, ASSIGNMENT_TABLE, SCOPE_ASSIGNMENT_TABLE]) {
 			expect(await afterContext.queryRunner.hasTable(prefixed(table))).toBe(true);
 		}
 		expect(await afterContext.queryRunner.hasTable(prefixed(OLD_TABLE))).toBe(true);

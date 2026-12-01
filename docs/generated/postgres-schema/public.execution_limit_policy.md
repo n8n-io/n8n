@@ -5,9 +5,11 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| id | uuid |  | false | [public.execution_limit_policy_assignment](public.execution_limit_policy_assignment.md) [public.execution_limit_policy_group_assignment](public.execution_limit_policy_group_assignment.md) |  | UUIDv7, made by the application |
-| maxExecutions | integer |  | false |  |  | Maximum number of executions for each project of the policy in one period. The instance setting features.executionLimits sets the period |
-| name | varchar(128) |  | false |  |  |  |
+| id | uuid |  | false | [public.execution_limit_policy_assignment](public.execution_limit_policy_assignment.md) [public.execution_limit_policy_scope_assignment](public.execution_limit_policy_scope_assignment.md) |  | UUIDv7, made by the application |
+| maxExecutions | integer |  | true |  |  | Maximum number of executions for each project of the policy in one period. NULL for no limit |
+| name | varchar(128) |  | true |  |  | NULL for the policy that holds the own limits of one project |
+| periodUnit | varchar(16) |  | false |  |  | The period over which the policy counts executions |
+| projectId | varchar(36) |  | true |  | [public.project](public.project.md) | The project that owns this policy. NULL for a named policy |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 
 ## Constraints
@@ -15,11 +17,13 @@
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
 | CHK_execution_limit_policy_max_executions_positive | CHECK | CHECK (("maxExecutions" > 0)) |
+| CHK_execution_limit_policy_name_or_project | CHECK | CHECK ((((name IS NULL) AND ("projectId" IS NOT NULL)) OR ((name IS NOT NULL) AND ("projectId" IS NULL)))) |
+| CHK_execution_limit_policy_periodUnit | CHECK | CHECK ((("periodUnit")::text = ANY ((ARRAY['day'::character varying, 'week'::character varying, 'month'::character varying])::text[]))) |
+| FK_e4b5d80aca5c13f18286dcb6ddc | FOREIGN KEY | FOREIGN KEY ("projectId") REFERENCES project(id) ON DELETE CASCADE |
 | PK_3e36a097ff1f4f081cd95e56032 | PRIMARY KEY | PRIMARY KEY (id) |
 | execution_limit_policy_createdAt_not_null | n | NOT NULL "createdAt" |
 | execution_limit_policy_id_not_null | n | NOT NULL id |
-| execution_limit_policy_maxExecutions_not_null | n | NOT NULL "maxExecutions" |
-| execution_limit_policy_name_not_null | n | NOT NULL name |
+| execution_limit_policy_periodUnit_not_null | n | NOT NULL "periodUnit" |
 | execution_limit_policy_updatedAt_not_null | n | NOT NULL "updatedAt" |
 
 ## Indexes
@@ -27,6 +31,7 @@
 | Name | Definition |
 | ---- | ---------- |
 | IDX_0371d0006540d54e0bf3b66041 | CREATE UNIQUE INDEX "IDX_0371d0006540d54e0bf3b66041" ON public.execution_limit_policy USING btree (name) |
+| IDX_e4b5d80aca5c13f18286dcb6dd | CREATE UNIQUE INDEX "IDX_e4b5d80aca5c13f18286dcb6dd" ON public.execution_limit_policy USING btree ("projectId") |
 | PK_3e36a097ff1f4f081cd95e56032 | CREATE UNIQUE INDEX "PK_3e36a097ff1f4f081cd95e56032" ON public.execution_limit_policy USING btree (id) |
 
 ## Relations
@@ -35,13 +40,16 @@
 erDiagram
 
 "public.execution_limit_policy_assignment" }o--|| "public.execution_limit_policy" : "FOREIGN KEY (#quot;policyId#quot;) REFERENCES execution_limit_policy(id) ON DELETE CASCADE"
-"public.execution_limit_policy_group_assignment" }o--|| "public.execution_limit_policy" : "FOREIGN KEY (#quot;policyId#quot;) REFERENCES execution_limit_policy(id) ON DELETE CASCADE"
+"public.execution_limit_policy_scope_assignment" }o--|| "public.execution_limit_policy" : "FOREIGN KEY (#quot;policyId#quot;) REFERENCES execution_limit_policy(id) ON DELETE CASCADE"
+"public.execution_limit_policy" }o--o| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 
 "public.execution_limit_policy" {
   timestamp_3__with_time_zone createdAt
   uuid id
   integer maxExecutions
   varchar_128_ name
+  varchar_16_ periodUnit
+  varchar_36_ projectId FK
   timestamp_3__with_time_zone updatedAt
 }
 "public.execution_limit_policy_assignment" {
@@ -49,10 +57,21 @@ erDiagram
   uuid policyId FK
   varchar_36_ projectId FK
 }
-"public.execution_limit_policy_group_assignment" {
+"public.execution_limit_policy_scope_assignment" {
   timestamp_3__with_time_zone createdAt
-  varchar_32_ group
   uuid policyId FK
+  varchar_32_ scope
+}
+"public.project" {
+  timestamp_3__with_time_zone createdAt
+  uuid creatorId FK
+  json customTelemetryTags
+  varchar_512_ description
+  json icon
+  varchar_36_ id
+  varchar_255_ name
+  varchar_36_ type
+  timestamp_3__with_time_zone updatedAt
 }
 ```
 

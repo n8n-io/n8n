@@ -2,23 +2,23 @@ import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
 const POLICY_TABLE = 'execution_limit_policy';
 const ASSIGNMENT_TABLE = 'execution_limit_policy_assignment';
-const GROUP_ASSIGNMENT_TABLE = 'execution_limit_policy_group_assignment';
+const SCOPE_ASSIGNMENT_TABLE = 'execution_limit_policy_scope_assignment';
 
 /**
- * Named execution limit policies. A policy applies to the projects and the project groups
- * that it is assigned to.
+ * Execution limit policies. A named policy applies to the projects and the scopes that it is
+ * assigned to. A policy with no name holds the own limits of one project.
  */
 export class CreateExecutionLimitPolicyTables1796115296126 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await this.createPolicyTable(context);
 		await this.createAssignmentTable(context);
-		await this.createGroupAssignmentTable(context);
+		await this.createScopeAssignmentTable(context);
 	}
 
 	async down(context: MigrationContext) {
 		const { dropTable } = context.schemaBuilder;
 
-		await dropTable(GROUP_ASSIGNMENT_TABLE);
+		await dropTable(SCOPE_ASSIGNMENT_TABLE);
 		await dropTable(ASSIGNMENT_TABLE);
 		await dropTable(POLICY_TABLE);
 	}
@@ -28,18 +28,40 @@ export class CreateExecutionLimitPolicyTables1796115296126 implements Reversible
 		escape,
 		tablePrefix,
 	}: MigrationContext) {
+		const name = escape.columnName('name');
+		const projectId = escape.columnName('projectId');
+
 		await createTable(POLICY_TABLE)
 			.withColumns(
 				column('id').uuid.primary.comment('UUIDv7, made by the application'),
-				column('name').varchar(128).notNull,
-				column('maxExecutions').int.notNull.comment(
-					'Maximum number of executions for each project of the policy in one period. The instance setting features.executionLimits sets the period',
+				column('name')
+					.varchar(128)
+					.comment('NULL for the policy that holds the own limits of one project'),
+				column('projectId')
+					.varchar(36)
+					.comment('The project that owns this policy. NULL for a named policy'),
+				column('periodUnit')
+					.varchar(16)
+					.notNull.withEnumCheck(['day', 'week', 'month'])
+					.comment('The period over which the policy counts executions'),
+				column('maxExecutions').int.comment(
+					'Maximum number of executions for each project of the policy in one period. NULL for no limit',
 				),
 			)
 			.withTimestamps.withIndexOn('name', true)
+			.withIndexOn('projectId', true)
+			.withForeignKey('projectId', {
+				tableName: 'project',
+				columnName: 'id',
+				onDelete: 'CASCADE',
+			})
 			.withCheck(
 				`CHK_${tablePrefix}${POLICY_TABLE}_max_executions_positive`,
 				`${escape.columnName('maxExecutions')} > 0`,
+			)
+			.withCheck(
+				`CHK_${tablePrefix}${POLICY_TABLE}_name_or_project`,
+				`(${name} IS NULL AND ${projectId} IS NOT NULL) OR (${name} IS NOT NULL AND ${projectId} IS NULL)`,
 			);
 	}
 
@@ -61,17 +83,17 @@ export class CreateExecutionLimitPolicyTables1796115296126 implements Reversible
 			});
 	}
 
-	private async createGroupAssignmentTable({
+	private async createScopeAssignmentTable({
 		schemaBuilder: { createTable, column },
 	}: MigrationContext) {
-		await createTable(GROUP_ASSIGNMENT_TABLE)
+		await createTable(SCOPE_ASSIGNMENT_TABLE)
 			.withColumns(
 				column('policyId').uuid.primary,
-				column('group')
+				column('scope')
 					.varchar(32)
-					.primary.withEnumCheck(['newProjects', 'personalProjects'])
+					.primary.withEnumCheck(['instance', 'newProjects', 'personalProjects'])
 					.comment(
-						'Projects that get the policy. newProjects is each new team project. personalProjects is each personal project',
+						'Where the policy applies. instance counts all executions together. newProjects is each new team project. personalProjects is each personal project',
 					),
 			)
 			.withCreatedAt.withForeignKey('policyId', {
