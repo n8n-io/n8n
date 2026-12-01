@@ -1,6 +1,6 @@
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
-export class AddLastUsedAtToOAuthUserConsents1794585552646 implements ReversibleMigration {
+export class AddLastUsedAtToOAuthUserConsents1796130235562 implements ReversibleMigration {
 	async up({ schemaBuilder: { addColumns, column } }: MigrationContext) {
 		await addColumns(
 			'oauth_user_consents',
