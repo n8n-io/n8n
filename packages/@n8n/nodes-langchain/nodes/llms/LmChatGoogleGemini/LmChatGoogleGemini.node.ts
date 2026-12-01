@@ -59,7 +59,7 @@ export class N8nChatGoogleGenerativeAI extends ChatGoogleGenerativeAI {
 		const model = this.model;
 		return (
 			super._isMultimodalModel ||
-			/^gemini-(flash|pro)-latest/.test(model) ||
+			/^gemini-(flash|flash-lite|pro)-latest/.test(model) ||
 			/^gemini-[4-9]/.test(model) ||
 			/^gemma-[4-9]/.test(model)
 		);
