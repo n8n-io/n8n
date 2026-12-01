@@ -2603,6 +2603,35 @@ describe('McpServerContentsTab', () => {
 			await findByTestId('mcp-server-row-agents');
 		});
 
+		it('hides Generate on an agent tool without the agent permissions', async () => {
+			permissions.canAddAgents = false;
+			api.getMcpServer.mockResolvedValue(server([agentTool]));
+			const { findByTestId } = await render({ path: '/?tool=write_post' });
+			await findByTestId('mcp-server-row-agents');
+
+			expect(await screen.findByTestId('mcp-tool-dialog-description-input')).toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-tool-dialog-generate-description')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-tool-dialog-generate-name')).not.toBeInTheDocument();
+		});
+
+		it('shows a retry when the agent tool detail does not load', async () => {
+			api.getMcpServer.mockResolvedValue(server([agentTool]));
+			api.getToolDetail.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+				...agentTool,
+				sourceName: 'Writer',
+				inputs: [],
+				outputs: null,
+				agentInstructions: 'Write short posts.',
+			});
+			await render({ path: '/?tool=write_post' });
+
+			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-detail-retry'));
+
+			expect(await screen.findByTestId('mcp-tool-dialog-instructions-text')).toHaveTextContent(
+				'Write short posts.',
+			);
+		});
+
 		it('shows the agent copy of a broken reason on the chip and in the modal', async () => {
 			const broken = { ...agentTool, brokenReason: 'not_published' as const };
 			api.getMcpServer.mockResolvedValue(server([broken]));

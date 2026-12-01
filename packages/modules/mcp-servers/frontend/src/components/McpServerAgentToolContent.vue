@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import type { McpServerToolDetailResponse, McpServerToolResponse } from '@n8n/api-types';
-import { N8nCallout, N8nIcon, N8nLink, N8nLoading, N8nSpinner, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCallout,
+	N8nIcon,
+	N8nLink,
+	N8nLoading,
+	N8nSpinner,
+	N8nText,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -11,6 +19,7 @@ const props = defineProps<{
 	tool: McpServerToolResponse;
 	detail: McpServerToolDetailResponse | null;
 	detailLoading: boolean;
+	detailError: boolean;
 	canUpdate: boolean;
 	showGenerate: boolean;
 	drafting: boolean;
@@ -23,6 +32,7 @@ const description = defineModel<string>('description', { required: true });
 
 const emit = defineEmits<{
 	'generate-description': [];
+	'retry-detail': [];
 }>();
 
 const i18n = useI18n();
@@ -41,7 +51,9 @@ const sourceText = computed(() =>
 			})
 		: i18n.baseText('mcpServers.tools.row.fromAgent'),
 );
-const showInstructions = computed(() => props.detailLoading || Boolean(props.detail?.sourceName));
+const showInstructions = computed(
+	() => props.detailLoading || props.detailError || Boolean(props.detail?.sourceName),
+);
 const instructions = computed(() => props.detail?.agentInstructions?.trim() ?? '');
 const missingInstructionsText = computed(() =>
 	props.tool.brokenReason === 'not_published'
@@ -120,6 +132,22 @@ const missingInstructionsText = computed(() =>
 				{{ i18n.baseText('mcpServers.tools.modal.instructions.hint') }}
 			</N8nText>
 			<N8nLoading v-if="detailLoading" :rows="3" />
+			<div
+				v-else-if="detailError"
+				:class="$style.errorRow"
+				data-test-id="mcp-tool-dialog-detail-error"
+			>
+				<N8nText size="small" color="danger" role="alert">
+					{{ i18n.baseText('mcpServers.tools.modal.detailLoadError') }}
+				</N8nText>
+				<N8nButton
+					variant="ghost"
+					size="xsmall"
+					:label="i18n.baseText('mcpServers.tools.modal.retry')"
+					data-test-id="mcp-tool-dialog-detail-retry"
+					@click="emit('retry-detail')"
+				/>
+			</div>
 			<N8nText
 				v-else-if="instructions"
 				tag="div"
@@ -188,6 +216,12 @@ const missingInstructionsText = computed(() =>
 	align-items: center;
 	gap: var(--spacing--4xs);
 	flex-shrink: 0;
+}
+
+.errorRow {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
 }
 
 .preWrap {

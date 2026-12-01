@@ -498,6 +498,7 @@ async function handleSave() {
 			:tool="displayedTool"
 			:detail="displayedDetail"
 			:detail-loading="detailLoading"
+			:detail-error="detailError"
 			:can-update="canUpdate"
 			:show-generate="showGenerate"
 			:drafting="drafting"
@@ -505,6 +506,7 @@ async function handleSave() {
 			:busy="busy"
 			:agent-href="displayedSourceHref"
 			@generate-description="emit('generate', 'description')"
+			@retry-detail="emit('retryDetail')"
 		/>
 
 		<template v-if="canUpdate" #footerLeft>

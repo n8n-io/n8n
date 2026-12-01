@@ -647,7 +647,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:detail-loading="selectedToolDetailLoading"
 				:detail-error="selectedToolDetailError"
 				:can-update="canUpdate"
-				:can-generate="canGenerate"
+				:can-generate="canGenerate && (selectedTool?.kind !== 'agent' || canAddAgents)"
 				:saving="selectedTool ? savingToolId === selectedTool.id : false"
 				:removing="selectedTool ? removingToolId === selectedTool.id : false"
 				:generating="[...generatingFields]"
