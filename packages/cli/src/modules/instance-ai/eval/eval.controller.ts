@@ -7,6 +7,8 @@ import {
 	InstanceAiEvalRestoreExecutionRequest,
 	InstanceAiEvalRestoreThreadRequest,
 	InstanceAiEvalSeedDataTableRowsRequest,
+	InstanceAiEvalSimAdminRequest,
+	InstanceAiEvalSimPollRequest,
 } from '@n8n/api-types';
 import type { InstanceAiEvalThreadMemoryResponse } from '@n8n/api-types';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -18,6 +20,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { EvalAgentExecutionService } from './agent-execution.service';
 import { EvalExecutionService } from './execution.service';
 import { FailedExecutionPortabilityService } from './failed-execution-portability.service';
+import { EvalSimGym } from './sim-gym';
 import { EvalThreadCredentialAllowlistService } from './thread-credential-allowlist.service';
 import { EvalThreadRestoreService } from './thread-restore.service';
 import { InstanceAiMemoryService } from '../instance-ai-memory.service';
@@ -40,6 +43,7 @@ export class InstanceAiEvalController {
 		private readonly evalCredentialAllowlists: EvalThreadCredentialAllowlistService,
 		private readonly evalThreadRestore: EvalThreadRestoreService,
 		private readonly failedExecutionPortability: FailedExecutionPortabilityService,
+		private readonly simGym: EvalSimGym,
 	) {}
 
 	// Controller middleware does not cross controllers, so this repeats the
@@ -68,6 +72,28 @@ export class InstanceAiEvalController {
 			async () => await this.evalExecutionService.executeWithLlmMock(workflowId, req.user, payload),
 		);
 		return { ...result, llmUsage: usage };
+	}
+
+	@Post('/eval/poll-with-sim/:workflowId')
+	@GlobalScope('instanceAi:manage')
+	async pollWithSim(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('workflowId') workflowId: string,
+		@Body payload: InstanceAiEvalSimPollRequest,
+	) {
+		return await this.evalExecutionService.pollWithSim(workflowId, req.user, payload);
+	}
+
+	/** The eval harness creates, seeds and reads the tenant of a simulated-services run here. */
+	@Post('/eval/sim-admin')
+	@GlobalScope('instanceAi:manage')
+	async simAdmin(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Body payload: InstanceAiEvalSimAdminRequest,
+	) {
+		return await this.simGym.admin(payload);
 	}
 
 	// Runs for minutes; same client timeout handling as the workflow variant.
