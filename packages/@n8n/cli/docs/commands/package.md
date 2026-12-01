@@ -289,7 +289,7 @@ n8n-cli package import-selection --file=project.n8np --selected-project-id=<id> 
 
 Requires the API key to hold:
 
-- `workflow:import` — always
+- `workflow:import` — when the package contains workflows
 - `workflow:activate` — when the fixed `match-source` publication publishes a selected workflow
 - `workflow:deactivate` — when the fixed `match-source` publication unpublishes a selected workflow
 - `workflow:delete` — when `--deleted-workflow-ids` contains IDs or an imported workflow changes between archived and unarchived
@@ -302,3 +302,87 @@ have permission to create data tables when the import creates missing tables.
 
 When the import is blocked, the command exits non-zero and lists the blocking
 issues.
+
+## Preferences
+
+Packages can transfer project, instance, and your own personal AI Preferences.
+Personal Preferences apply to you in all projects. Project Preferences can belong
+to team or personal projects. Feature settings and project roles stay local.
+
+Export selected rows with `--preference-id=<uuid>`. Repeat the flag for more
+rows. For a project package, add `--include-preferences=true` to include its
+Preferences. Instance and user-scoped Preferences require explicit IDs.
+Project packages keep project IDs. A loose project Preference uses the destination named by
+`--project-id`, which can be a team or personal project. Project permissions apply.
+
+Personal Preferences belong to the importing user. Packages do not carry user IDs.
+An existing UUID must belong to that user and the same scope. Otherwise, the import
+is blocked. Personal Preferences are excluded from Promotions.
+
+The first two commands use a personal or instance Preference.
+
+```sh
+n8n-cli package export --preference-id=<uuid> --output=preferences.n8np
+n8n-cli package import --file=preferences.n8np
+n8n-cli package export --project-id=<id> --include-preferences=true --output=project.n8np
+n8n-cli package import --file=preferences.n8np --project-id=<destination-id>
+n8n-cli package import --file=preferences.n8np --project-id=<destination-id> --preference-conflict-policy=replace
+n8n-cli package import-selection --file=project.n8np --selected-project-id=<id> --selected-preference-ids=<uuid>
+```
+
+| CLI option | API field | Behavior |
+| --- | --- | --- |
+| `--preference-id` | `preferenceIds` | Shared or personal UUIDs to export. Personal rows must belong to you. |
+| `--include-preferences` | `includePreferences` | Include Preferences from `projectIds`. Defaults to false. |
+| `--preference-conflict-policy` | `preferenceConflictPolicy` | `fail` (default), `skip`, or `replace`. Applies to changed content with the same ID. |
+| `--selected-preference-ids` | `selectedPreferenceIds` | Select rows for `import-selection`. Omit to import no Preferences. |
+| `--deleted-preference-ids` | `deletedPreferenceIds` | Explicit destination UUIDs to remove. Requires a Preferences collection. |
+
+API export fields use JSON arrays. Import and selection fields carry UUID arrays
+as JSON text in the multipart request. Selection imports can select personal and
+instance Preferences and project Preferences from the selected project. Full
+imports include every Preference in the package.
+
+Identical content is a no-op. Changed content needs `replace`; the workflow
+`conflictPolicy` does not grant replacement. Import never combines instruction
+text. New rows keep the package UUID and use the destination actor with source
+`import`. Updates keep the original source and creator.
+
+Removal affects only the named IDs. It cannot remove another user's personal
+Preferences or rows in other destination projects. A missing collection never
+requests removal.
+A disabled Preferences feature blocks a transfer that selects Preferences and
+leaves saved rows unchanged. Protected environments reject ordinary shared
+Preference writes, including package imports. User-scoped and personal-project
+Preference imports remain available.
+This package path grants no Promotions bypass.
+
+Import checks permissions, ID ownership, duplicate text, content length, and the
+50-row limit for each scope. Selected removals count toward the final batch.
+Updates and removals check the saved row in the write query. Destination changes
+after a preview require a new plan. New UUIDs use inserts and cannot overwrite an
+existing row. Writes to different rows can still pass the count or duplicate checks
+at the same time. A rejected Preference plan reports
+`preference-conflict` issues before package writes. Each issue has a `kind`:
+`conflict`, `forbidden`, `invalid`, or `unavailable`. Only `conflict` issues use
+HTTP 409. Other Preference issue kinds use HTTP 422. Successful results include
+`preferences` with `created`, `updated`, `deleted`, and `skipped` statuses.
+`counts.preferences` contains created, updated, removed, and skipped counts.
+Preferences are validated before package writes. They are saved individually
+after other content writes and before publication. A later failure keeps earlier
+changes, including new projects. Errors after Preference writes include completed
+Preference outcomes and counts. The CLI prints these results. Reload before retrying.
+
+Export needs the `aiPreference:export` API key scope. Import needs
+`aiPreference:import`, plus the scope for each planned write:
+`aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`. A no-op
+needs only `aiPreference:import`. The user must still have access to each
+Preference. Project permissions and permissions for other package entities still
+apply.
+
+Packages with a Preferences collection use package format `2`. They require an
+n8n destination that supports this format and has Preferences enabled. Older
+readers reject the package. Packages without the collection keep format `1`. The source n8n
+version does not override the format check. A format `2` manifest with an
+unknown field fails before any writes. Other format numbers also fail. Do not
+change the format number to bypass a rejection.

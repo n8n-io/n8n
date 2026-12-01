@@ -7,7 +7,7 @@ import {
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
-import { assistantSurfaceSchema } from '../schemas';
+import { assistantRuntimeSchema, assistantSurfaceSchema } from '../schemas';
 
 /** The scope decides who edits a preference and who receives it. */
 const scopeType = z
@@ -276,6 +276,8 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 				.number()
 				.optional()
 				.describe('Input tokens of the turn, so the cost with and without the block is comparable'),
+			// Optional so the events of the current runtime stay as they are.
+			runtime: assistantRuntimeSchema.optional(),
 		}),
 	},
 

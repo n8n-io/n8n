@@ -73,6 +73,7 @@ import {
 } from '../instanceAi.handoffContext';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { resolveAuthorship } from '../prefills';
+import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
 
 const props = withDefaults(
 	defineProps<{
@@ -243,6 +244,12 @@ const thread = useAssistantArtifactThread({
 	},
 });
 provideArtifactThread(thread);
+useBuiltWorkflowViewedTelemetry({
+	threadId: props.threadId,
+	artifactTurns: () => thread.artifactTurns,
+	isHydratingThread: () => thread.isHydratingThread,
+	runtime: 'agents',
+});
 useAgentMutationRefresh(thread);
 const buildingArtifactIds = useBuildingArtifactIds(thread);
 watch(

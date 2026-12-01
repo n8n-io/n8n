@@ -28,7 +28,6 @@ import {
 	getMcpServerTargetFromThreadMetadata,
 	getThreadDisplayTitle,
 } from './instanceAi.threadRuntime';
-import { useInstanceAiSettingsStore } from './instanceAiSettings.store';
 import { isArtifactTab, isSavedArtifactTab, useCanvasPreview } from './useCanvasPreview';
 import { provideOpenResource } from './openResourceContext';
 import { useAssistantAwayTelemetry } from './composables/useAssistantAwayTelemetry';
@@ -57,6 +56,7 @@ import InstanceAiDebugPanel from './components/InstanceAiDebugPanel.vue';
 import InstanceAiArtifactsPanel from './components/InstanceAiArtifactsPanel.vue';
 import InstanceAiFixWithAiPanel from './components/InstanceAiFixWithAiPanel.vue';
 import InstanceAiSetupPanel from './components/setupPanel/InstanceAiSetupPanel.vue';
+import { useSetupPanelWorkflow } from '@/features/ai/instanceAi/composables/useSetupPanelWorkflow';
 import InstanceAiTestAgentPanel from './components/InstanceAiTestAgentPanel.vue';
 import InstanceAiTestAgentPreviewPanel from './components/InstanceAiTestAgentPreviewPanel.vue';
 import InstanceAiPreviewTabBar from './components/InstanceAiPreviewTabBar.vue';
@@ -76,9 +76,12 @@ import InstanceAiCloudBrowserUserActionPanel from './components/InstanceAiCloudB
 import InstanceAiWorkflowDraftPreview from './components/InstanceAiWorkflowDraftPreview.vue';
 import InstanceAiCanvasRunOverlay from './components/InstanceAiCanvasRunOverlay.vue';
 import { isPendingItemFloating } from './confirmationKinds';
-import { useDraftWorkflowPreviewTelemetry } from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry';
+import {
+	draftWorkflowPreviewTelemetryRunsOf,
+	useDraftCanvasRenderTelemetry,
+	useDraftWorkflowPreviewTelemetry,
+} from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry';
 import { collectActiveBuilderAgents } from './builderAgents';
-import { isStagingDraft } from './instanceAi.workflowStaging';
 import { useDraftWorkflowPreview } from './composables/useDraftWorkflowPreview';
 import InstanceAiSkillPreview from './components/InstanceAiSkillPreview.vue';
 import InstanceAiAppPreview from './components/InstanceAiAppPreview.vue';
@@ -95,7 +98,6 @@ import { useTestAgentPreviewFlag } from '@/features/agents/composables/useTestAg
 const props = defineProps<{ threadId: string }>();
 
 const store = useInstanceAiStore();
-const settingsStore = useInstanceAiSettingsStore();
 const appSettingsStore = useSettingsStore();
 const thread = provideThread(props.threadId);
 useAssistantAwayTelemetry({
@@ -341,18 +343,10 @@ watch(
 const canvasRunState = draftPreview.useCanvasRunState(preview);
 
 // Experiment cleanup (137_instance_ai_draft_workflow_preview)
-const draftPreviewTelemetry = useDraftWorkflowPreviewTelemetry(thread);
-watch(
-	() => {
-		const draft = preview.activeWorkflowDraft.value;
-		if (!preview.isPreviewVisible.value || !draft) return undefined;
-		return isStagingDraft(draft) ? 'staging' : 'draft';
-	},
-	(kind) => {
-		if (kind) draftPreviewTelemetry.trackCanvasRendered(kind);
-	},
-	{ immediate: true },
+const draftPreviewTelemetry = useDraftWorkflowPreviewTelemetry(
+	draftWorkflowPreviewTelemetryRunsOf(thread),
 );
+useDraftCanvasRenderTelemetry(preview, draftPreviewTelemetry.trackCanvasRendered);
 // EOF Experiment cleanup
 
 // The saved canvas loaded under its draft, so the draft has nothing left to cover.
@@ -380,30 +374,14 @@ watch(
 	{ immediate: true },
 );
 // --- Setup panel (checklist docked above the composer) ---
-// Early setup announcements can arrive before the first workflow artifact.
-const setupPanelWorkflowId = computed(() => {
-	if (!settingsStore.isInstanceAiSetupPanelEnabled) return undefined;
-	const active = preview.activeWorkflowId.value;
-	if (preview.activeTabId.value) return active ?? undefined;
-	let latest: string | undefined;
-	for (const entry of thread.producedArtifacts.values()) {
-		if (entry.type === 'workflow') latest = entry.id;
-	}
-	return latest ?? thread.latestSetupWorkflowId;
-});
-const setupPanelProjectId = computed(() =>
-	setupPanelWorkflowId.value
-		? thread.producedArtifacts.get(setupPanelWorkflowId.value)?.projectId
-		: undefined,
-);
-const setupOverlapHeight = ref(0);
 const setupPanelRef = useTemplateRef<InstanceType<typeof InstanceAiSetupPanel>>('setupPanel');
-onUnmounted(
-	thread.registerSetupChatTelemetryContext(() => {
-		const context = setupPanelRef.value?.getChatTelemetryContext();
-		return context?.workflow_id === setupPanelWorkflowId.value ? context : undefined;
-	}),
-);
+const {
+	workflowId: setupPanelWorkflowId,
+	projectId: setupPanelProjectId,
+	readChatTelemetryContext: readSetupChatTelemetryContext,
+} = useSetupPanelWorkflow(thread, preview, setupPanelRef);
+const setupOverlapHeight = ref(0);
+onUnmounted(thread.registerSetupChatTelemetryContext(readSetupChatTelemetryContext));
 
 const agentReturnContext = useAgentReturnContextStore().consumePendingArtifactReturn();
 const agentReturnWorkflowId = agentReturnContext?.workflowId;
