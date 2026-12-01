@@ -58,7 +58,8 @@ const start: ErrorWorkflowStart = {
 	workflow: { id: 'wf-error' },
 	triggerOutputs: [[{ json: { execution: { id: 'failed-exec' } } }]],
 	callerContext: { hostMode: 'error', projectId: 'project-of-failed' },
-	resolveErrorWorkflowOnFailure: false,
+	// Not the default, so a starter that ignores the host value fails the start test.
+	resolveErrorWorkflowOnFailure: true,
 };
 
 function setup({
@@ -200,7 +201,7 @@ describe('ErrorWorkflowStarter', () => {
 			mode: 'production',
 			callerContext: { hostMode: 'error', projectId: 'project-of-failed' },
 			errorSource: { executionId: 'failed-exec', workflowId: 'wf-failed' },
-			resolveErrorWorkflowOnFailure: false,
+			resolveErrorWorkflowOnFailure: true,
 		});
 		// The start clears the marker in its own transaction.
 		expect(executionStore.clearErrorWorkflowDue).not.toHaveBeenCalled();

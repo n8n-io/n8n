@@ -1042,11 +1042,13 @@ describe('StepSettledHandler sub-executions', () => {
 				loadFailedSteps: vi.fn().mockResolvedValue([{ ...row('b', 'failed', null), error }]),
 			},
 		);
-		const { handler, subExecutionCanceller } = makeHandler(stepStore, {
+		const { handler, subExecutionCanceller, errorWorkflowStarter } = makeHandler(stepStore, {
 			executionStore: makeExecutionStore({ parent }),
 		});
 
 		await handler.handle({ ...event, stepId: 'step-m' });
+
+		expect(errorWorkflowStarter.startAfterFailure).toHaveBeenCalledExactlyOnceWith('exec-1');
 
 		expect(stepStore.resumeStep).toHaveBeenCalledExactlyOnceWith('step-call', {
 			kind: 'subExecution',

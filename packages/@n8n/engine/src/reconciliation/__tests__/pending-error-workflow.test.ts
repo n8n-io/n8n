@@ -49,6 +49,10 @@ describe('PendingErrorWorkflowRepair', () => {
 
 		expect(executionStore.deferErrorWorkflow).toHaveBeenCalledWith('failed-exec', dueAt);
 		expect(starter.start).toHaveBeenCalledWith('failed-exec');
+		// The claim comes first, so two sweepers cannot both start.
+		expect(vi.mocked(executionStore.deferErrorWorkflow).mock.invocationCallOrder[0]).toBeLessThan(
+			vi.mocked(starter.start).mock.invocationCallOrder[0],
+		);
 	});
 
 	it('does nothing when another sweeper claimed the execution first', async () => {
