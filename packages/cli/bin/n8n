@@ -42,6 +42,10 @@ require('reflect-metadata');
 if (process.env.E2E_TESTS !== 'true') {
 	// Loading dotenv early ensures that `process.env` is up-to-date everywhere in code
 	require('dotenv').config({ quiet: true });
+
+	// Run in production mode unless NODE_ENV says otherwise.
+	// Local dev scripts set NODE_ENV=development explicitly.
+	process.env.NODE_ENV ??= 'production';
 }
 
 // Load config early to ensure `N8N_CONFIG_FILES` values are populated into `GlobalConfig`
