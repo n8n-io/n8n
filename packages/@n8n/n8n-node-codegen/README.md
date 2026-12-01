@@ -58,7 +58,7 @@ The generator makes these parts of the node:
 | `summary` | Operation name in title case, and the action as it is. A deprecated operation gets ` (deprecated)` |
 | Parameter name | Field name. The display name is the parameter name in title case, for example `workflowVersionId` gives `Workflow Version ID` |
 | Parameter description | Field description, as it is in the spec |
-| Enum value | Dropdown option. The value stays as it is in the spec. The name is the value in title case, with `:`, `/`, `_`, and `-` as word breaks, for example `createdAt:desc` gives `Created At Desc` |
+| Enum value | Dropdown option. The value stays as it is in the spec. The name is the value in title case. A lowercase letter or digit before an uppercase letter, `:`, `/`, `_`, and `-` are word breaks, for example `createdAt:desc` gives `Created At Desc` |
 | Required parameter | Required field |
 | Optional parameter | Field in the `Options` collection. The node sends it only when the user adds it |
 | Path parameter | Part of the URL, through `toPathSegment`. A number path parameter, for example `executionId`, becomes a string field with an empty default |
