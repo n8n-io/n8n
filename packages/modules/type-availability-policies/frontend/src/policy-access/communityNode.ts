@@ -1,6 +1,6 @@
 import type { CommunityCatalogNode } from '@n8n/api-types';
 
-import type { TypeIcon } from './instancePolicyTable.types';
+import type { TypeIcon } from './typeAccessTable.types';
 import { nodeTypeIcon } from './nodeTypeIcon';
 import type { AppliedTheme } from '../composables/useAppliedTheme';
 
