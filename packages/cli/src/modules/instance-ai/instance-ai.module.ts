@@ -79,7 +79,7 @@ export class InstanceAiModule implements ModuleInterface {
 			const results = Container.get(SelfHealingResultService);
 			Container.get(InboxSourceRegistry).register({
 				type: 'self_healing_result',
-				isEnabled: async () => Container.get(InstanceAiConfig).workflowSuggestionsEnabled,
+				isEnabled: async () => await results.isInboxAvailable(),
 				list: async (user, query) => await results.listForInbox(user, query),
 				count: async (user) => await results.countForInbox(user),
 			});
@@ -99,6 +99,8 @@ export class InstanceAiModule implements ModuleInterface {
 			await this.registerAssistantAgent();
 		}
 
+		await this.registerSimulationBackend();
+
 		// Instantiating the relay registers its `user-deleted` listener, which
 		// cleans up Instance AI data owned by the deleted user.
 		const { InstanceAiEventRelay } = await import('./instance-ai-event-relay.service.js');
@@ -113,6 +115,17 @@ export class InstanceAiModule implements ModuleInterface {
 		if (process.env.E2E_TESTS === 'true' && process.env.NODE_ENV !== 'production') {
 			await import('./instance-ai-test.controller.js');
 		}
+	}
+
+	/** Serve agent test runs with the LLM mock. */
+	private async registerSimulationBackend(): Promise<void> {
+		const { ModuleRegistry } = await import('@n8n/backend-common');
+		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) return;
+		const { SimulationBackendRegistry } = await import(
+			'@/modules/agents/simulation/simulation-backend-registry.js'
+		);
+		const { LlmMockSimulationBackend } = await import('./eval/llm-mock-simulation-backend.js');
+		Container.get(SimulationBackendRegistry).register(Container.get(LlmMockSimulationBackend));
 	}
 
 	/** Run the n8n Assistant as a system agent on the Agents runtime, next to its own runtime. */
@@ -209,6 +222,8 @@ export class InstanceAiModule implements ModuleInterface {
 			enabled,
 			mcpConnectionsAvailable,
 			browserUseEnabled,
+			cloudBrowserEnabled: settingsService.isCloudBrowserEnabled(),
+			cloudBrowserSavedLoginsEnabled: settingsService.isCloudBrowserSavedLoginsEnabled(),
 			proxyEnabled: service.isProxyEnabled(),
 			cloudManaged: globalConfig.deployment.type === 'cloud',
 			setupCompleted,

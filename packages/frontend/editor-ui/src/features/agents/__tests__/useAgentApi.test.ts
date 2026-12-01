@@ -8,10 +8,13 @@ import {
 	createAgent,
 	deleteN8nChatThread,
 	deleteSystemAgentThread,
+	generateAgentTestScenarios,
 	getAgentBackgroundJobs,
 	getAgentBudgetSpend,
 	getAgentChatQueue,
 	getAgentTaskCancellation,
+	getAgentHitlChannels,
+	getAgentHitlChannelOptions,
 	getIntegrationAccount,
 	getN8nChatAgent,
 	getN8nChatThread,
@@ -34,6 +37,8 @@ import {
 	createAgentSkill,
 	getSkillDetail,
 	updateAgentSkill,
+	getAgentTestRunTools,
+	resetAgentTestRun,
 } from '../composables/useAgentApi';
 import type { SkillListItem } from '@n8n/api-types';
 import type { AgentResource, AgentJsonConfig } from '../types';
@@ -49,6 +54,40 @@ const restApiContext = { baseUrl: '/rest', pushRef: 'push-ref' };
 describe('useAgentApi', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	describe('test run', () => {
+		it('reads the test run tools of an agent', async () => {
+			const response = {
+				tools: [{ toolName: 'gmail_send', kind: 'node', testability: 'simulated' }],
+			};
+			vi.mocked(makeRestApiRequest).mockResolvedValue(response);
+
+			await expect(getAgentTestRunTools(restApiContext, 'project/1', 'agent/1')).resolves.toEqual(
+				response,
+			);
+
+			expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+				restApiContext,
+				'GET',
+				'/projects/project%2F1/agents/v2/agent%2F1/test-run/tools',
+			);
+		});
+
+		it('resets the test run of one chat session', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue({ reset: true });
+
+			await expect(
+				resetAgentTestRun(restApiContext, 'project/1', 'agent/1', 'session-1'),
+			).resolves.toEqual({ reset: true });
+
+			expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+				restApiContext,
+				'POST',
+				'/projects/project%2F1/agents/v2/agent%2F1/test-run/reset',
+				{ sessionId: 'session-1' },
+			);
+		});
 	});
 
 	describe('getIntegrationAccount', () => {
@@ -443,6 +482,24 @@ describe('useAgentApi', () => {
 		});
 	});
 
+	describe('generateAgentTestScenarios', () => {
+		it('posts to the test-scenarios endpoint with encoded identifiers and optional previousScenarios', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ scenarios: ['Scenario 1'] });
+
+			const result = await generateAgentTestScenarios(restApiContext, 'project/1', 'agent/1', {
+				previousScenarios: ['Old scenario'],
+			});
+
+			expect(result).toEqual({ scenarios: ['Scenario 1'] });
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'POST',
+				'/projects/project%2F1/agents/v2/agent%2F1/chat/test-scenarios',
+				{ previousScenarios: ['Old scenario'] },
+			);
+		});
+	});
+
 	it('encodes the Stop route identifiers', async () => {
 		vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ cancelRequested: true });
 
@@ -746,6 +803,37 @@ describe('useAgentApi', () => {
 				{ type: 'slack', credentialId: '', settings: { channel: 'C1' } },
 				{ type: 'n8n_chat', credentialId: '' },
 			]);
+		});
+	});
+
+	describe('Human review channels', () => {
+		it('lists the review channels of an agent', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue([]);
+			await getAgentHitlChannels(restApiContext, 'project 1', 'agent/1');
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'GET',
+				'/projects/project%201/agents/v2/agent%2F1/hitl/channels',
+			);
+		});
+
+		it('sends the destination search as query options', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue({ options: [] });
+			const query = {
+				channel: 'discord' as const,
+				credentialId: 'bot',
+				field: 'recipient' as const,
+				query: 'approvals',
+				cursor: 'next',
+				guildId: '123',
+			};
+			await getAgentHitlChannelOptions(restApiContext, 'project-1', 'agent-1', query);
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'GET',
+				'/projects/project-1/agents/v2/agent-1/hitl/channel-options',
+				query,
+			);
 		});
 	});
 });

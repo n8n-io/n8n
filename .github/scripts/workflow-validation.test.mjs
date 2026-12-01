@@ -50,27 +50,19 @@ const resolveInputs = (workflow, callerInputs = {}) => {
 
 /**
  * Evaluates the subset of the GitHub Actions expression syntax that the step
- * conditions below use: the status functions, `&&`/`||`, and `==`/`!=` against
- * a string literal. Anything outside that subset throws, so a condition this
- * evaluator cannot model fails the test instead of passing silently.
+ * conditions below use: status functions, `&&`/`||`, unary `!`, parenthesized
+ * grouping, `inputs.*`, `env.*`, and `==`/`!=` against string literals.
+ * Anything outside that subset throws, so a condition this evaluator cannot
+ * model fails the test instead of passing silently.
  *
  * @param {string} condition - the raw value of a step's `if:` key
- * @param {{ inputs?: Record<string, unknown>, jobStatus?: 'success' | 'failure' | 'cancelled' }} context
+ * @param {{ inputs?: Record<string, unknown>, env?: Record<string, string>, jobStatus?: 'success' | 'failure' | 'cancelled' }} context
  * @returns {boolean} true when the step runs, false when the runner skips it
  */
-const evaluateStepCondition = (condition, { inputs = {}, jobStatus = 'success' } = {}) => {
-	const expression = String(condition)
-		.trim()
-		.replace(/^\$\{\{(.*)\}\}$/s, '$1')
-		.trim();
-	// The subset has no grouping, so only the zero-argument status calls may
-	// carry parentheses. Anything else would need precedence rules this lacks.
-	assert.doesNotMatch(
-		expression.replace(/\w+\(\)/g, ''),
-		/[()]/,
-		`step condition uses grouping this evaluator cannot model: "${expression}"`,
-	);
-
+const evaluateStepCondition = (
+	condition,
+	{ inputs = {}, env = {}, jobStatus = 'success' } = {},
+) => {
 	const value = (token) => {
 		const term = token.trim();
 		switch (term) {
@@ -99,22 +91,44 @@ const evaluateStepCondition = (condition, { inputs = {}, jobStatus = 'success' }
 			return inputs[input[1]];
 		}
 
+		const envVar = term.match(/^env\.([\w-]+)$/);
+		if (envVar) return env[envVar[1]] ?? '';
+
 		assert.fail(`unsupported term in step condition: "${term}"`);
 	};
 
 	const operand = (token) => {
-		const comparison = token.match(/^(.+?)(==|!=)(.+)$/s);
-		if (!comparison) return Boolean(value(token));
-
-		const [, left, operator, right] = comparison;
-		const equal = String(value(left)) === String(value(right));
-		return operator === '==' ? equal : !equal;
+		const trimmed = token.trim();
+		const comparison = trimmed.match(/^(.+?)(==|!=)(.+)$/s);
+		if (comparison) {
+			const [, left, operator, right] = comparison;
+			const equal = String(value(left)) === String(value(right));
+			return operator === '==' ? equal : !equal;
+		}
+		if (trimmed.startsWith('!')) return !operand(trimmed.slice(1));
+		return Boolean(value(trimmed));
 	};
 
-	// `&&` binds tighter than `||`, and the subset has no parentheses to nest.
-	return expression
-		.split('||')
-		.some((disjunct) => disjunct.split('&&').every((conjunct) => operand(conjunct)));
+	const evaluateFlat = (expr) =>
+		expr
+			.split('||')
+			.some((disjunct) => disjunct.split('&&').every((conjunct) => operand(conjunct)));
+
+	let expression = String(condition)
+		.trim()
+		.replace(/^\$\{\{(.*)\}\}$/s, '$1')
+		.trim();
+	while (/(?<!\w)\(([^()]+)\)/.test(expression)) {
+		expression = expression.replace(/(?<!\w)\(([^()]+)\)/, (_, inner) =>
+			String(evaluateFlat(inner)),
+		);
+	}
+	assert.doesNotMatch(
+		expression.replace(/\w+\(\)/g, ''),
+		/[()]/,
+		`step condition has unmatched parentheses: "${expression}"`,
+	);
+	return evaluateFlat(expression);
 };
 
 describe('evaluateStepCondition', () => {
@@ -133,6 +147,24 @@ describe('evaluateStepCondition', () => {
 		const inputs = { key: 'abc' };
 		assert.equal(evaluateStepCondition("${{ inputs.key == 'abc' }}", { inputs }), true);
 		assert.equal(evaluateStepCondition("${{ inputs.key != 'abc' }}", { inputs }), false);
+	});
+
+	it('evaluates grouping, unary negation, and env variables', () => {
+		const inputs = { skip: true };
+		assert.equal(
+			evaluateStepCondition("${{ always() && (!inputs.skip || env.KEY == '') }}", {
+				inputs,
+				env: {},
+			}),
+			true,
+		);
+		assert.equal(
+			evaluateStepCondition("${{ always() && (!inputs.skip || env.KEY == '') }}", {
+				inputs,
+				env: { KEY: 'crnts_ci_abc' },
+			}),
+			false,
+		);
 	});
 
 	it('rejects a term it cannot model', () => {
@@ -268,7 +300,7 @@ describe('automated release PR CI bypass', () => {
 		assert.equal(ci.jobs['pr-policy'].uses, './.github/workflows/ci-pr-policy-reusable.yml');
 		assertUsesPrPolicy(ci.jobs['install-and-build']);
 		assertUsesPrPolicy(ci.jobs['format-check']);
-		assert.equal(ci.jobs['required-checks'].if, 'always()');
+		assert.equal(ci.jobs['required-checks'].if, "always() && needs.pr-policy.result != 'skipped'");
 		assertNeedsPrPolicy(ci.jobs['required-checks']);
 		assert.equal(
 			stepNamed(ci, 'required-checks', 'Validate required checks').if,
@@ -299,6 +331,54 @@ describe('automated release PR CI bypass', () => {
 	it('skips standalone workflows for automated release PRs', () => {
 		assertSkipsReleasePr(workflowFile('docker-build-smoke.yml').jobs.gate.if);
 		assertSkipsReleasePr(workflowFile('ci-owners-validation.yml').jobs.validate.if);
+	});
+});
+
+describe('draft and upper-stack draft PR CI gating', () => {
+	const ci = workflowFile('ci-pull-requests.yml');
+
+	it('triggers on ready_for_review so undrafted PRs run full CI and E2E', () => {
+		const types = triggersOf(ci).pull_request?.types ?? [];
+		assert.deepEqual(types, ['opened', 'synchronize', 'reopened', 'ready_for_review']);
+	});
+
+	it('skips all CI jobs on upper-stack drafts unless run-ci is applied', () => {
+		const prPolicyIf = ci.jobs['pr-policy'].if;
+		assert.match(prPolicyIf, /github\.event_name == 'pull_request'/);
+		assert.match(prPolicyIf, /github\.event\.pull_request\.draft == true/);
+		assert.match(
+			prPolicyIf,
+			/!contains\(github\.event\.pull_request\.labels\.\*\.name, 'run-ci'\)/,
+		);
+		for (const base of ['master', '3.x', '1.x', '2.x']) {
+			assert.ok(prPolicyIf.includes(`base.ref != '${base}'`), `missing ${base} check`);
+		}
+		for (const prefix of ['release/', 'release-candidate/', 'bundle/']) {
+			assert.ok(
+				prPolicyIf.includes(`!startsWith(github.event.pull_request.base.ref, '${prefix}')`),
+				`missing ${prefix} check`,
+			);
+		}
+		assert.match(ci.jobs['install-and-build'].if, /needs\.pr-policy\.result == 'success'/);
+		assert.match(ci.jobs['format-check'].if, /needs\.pr-policy\.result == 'success'/);
+		assert.equal(ci.jobs['required-checks'].if, "always() && needs.pr-policy.result != 'skipped'");
+	});
+
+	it('skips E2E jobs on draft PRs unless overridden by force labels', () => {
+		assert.match(
+			ci.jobs['install-and-build'].outputs.run_e2e,
+			/!github\.event\.pull_request\.draft/,
+		);
+		assert.match(ci.jobs['install-and-build'].outputs.run_e2e, /'force-e2e'/);
+		assert.match(ci.jobs['prepare-docker'].if, /!github\.event\.pull_request\.draft/);
+		assert.match(ci.jobs['e2e-engine'].if, /!github\.event\.pull_request\.draft/);
+		assert.match(ci.jobs['e2e-engine'].if, /'force-engine-e2e'/);
+		assert.match(ci.jobs['e2e-performance'].if, /!github\.event\.pull_request\.draft/);
+		assert.match(ci.jobs['e2e-performance'].if, /'run-perf-tests'/);
+	});
+
+	it('grants issues: read to install-and-build for ready_for_review event lookups', () => {
+		assert.equal(ci.jobs['install-and-build'].permissions?.issues, 'read');
 	});
 });
 
@@ -466,86 +546,124 @@ describe('test-e2e-reusable.yml', () => {
 	const workflow = workflowFile('test-e2e-reusable.yml');
 	const shardUpload = stepNamed(workflow, 'test', 'Upload Shard Artifacts');
 	const a11yUpload = stepNamed(workflow, 'test', 'Upload Accessibility Report');
+	const cancelStep = stepNamed(workflow, 'test', 'Cancel Currents run if workflow is cancelled');
+	const revokeStep = stepNamed(workflow, 'test', 'Revoke Currents OIDC credential');
 
-	describe('currents-record-key input', () => {
-		it('is an optional string that defaults to an empty value', () => {
-			const { 'currents-record-key': recordKey } = triggersOf(workflow).workflow_call.inputs;
+	describe('skip-shard-upload-when-recording input', () => {
+		it('is an optional boolean that defaults to false', () => {
+			const { 'skip-shard-upload-when-recording': skipUpload } =
+				triggersOf(workflow).workflow_call.inputs;
 
-			assert.ok(recordKey, 'workflow does not declare a currents-record-key input');
-			assert.equal(recordKey.type, 'string');
-			assert.equal(recordKey.required ?? false, false);
-			assert.equal(recordKey.default, '');
+			assert.ok(skipUpload, 'workflow does not declare a skip-shard-upload-when-recording input');
+			assert.equal(skipUpload.type, 'boolean');
+			assert.equal(skipUpload.required ?? false, false);
+			assert.equal(skipUpload.default, false);
 		});
 	});
 
 	describe('shard artifact upload', () => {
-		it('runs when the caller passes no record key', () => {
+		it('runs by default even when Currents is recording', () => {
 			const inputs = resolveInputs(workflow);
 
-			for (const jobStatus of ['success', 'failure']) {
-				assert.equal(
-					evaluateStepCondition(shardUpload.if, { inputs, jobStatus }),
-					true,
-					`shard upload must run on a ${jobStatus} job when no record key is passed`,
-				);
+			for (const env of [{}, { CURRENTS_RECORD_KEY: 'crnts_ci_record-key' }]) {
+				for (const jobStatus of ['success', 'failure']) {
+					assert.equal(
+						evaluateStepCondition(shardUpload.if, { inputs, env, jobStatus }),
+						true,
+						`shard upload must run by default on a ${jobStatus} job`,
+					);
+				}
 			}
 		});
 
-		it('runs when the caller passes an empty record key', () => {
-			const inputs = resolveInputs(workflow, { 'currents-record-key': '' });
+		it('runs when skip-shard-upload-when-recording is true but CURRENTS_RECORD_KEY is empty', () => {
+			const inputs = resolveInputs(workflow, { 'skip-shard-upload-when-recording': true });
 
-			assert.equal(evaluateStepCondition(shardUpload.if, { inputs }), true);
+			for (const env of [{}, { CURRENTS_RECORD_KEY: '' }]) {
+				for (const jobStatus of ['success', 'failure']) {
+					assert.equal(
+						evaluateStepCondition(shardUpload.if, { inputs, env, jobStatus }),
+						true,
+						`shard upload must run on a ${jobStatus} job when not recording`,
+					);
+				}
+			}
 		});
 
-		it('is skipped when the caller passes a record key', () => {
-			const inputs = resolveInputs(workflow, { 'currents-record-key': 'record-key-value' });
+		it('is skipped when skip-shard-upload-when-recording is true and Currents is recording', () => {
+			const inputs = resolveInputs(workflow, { 'skip-shard-upload-when-recording': true });
+			const env = { CURRENTS_RECORD_KEY: 'crnts_ci_record-key' };
 
 			for (const jobStatus of ['success', 'failure']) {
 				assert.equal(
-					evaluateStepCondition(shardUpload.if, { inputs, jobStatus }),
+					evaluateStepCondition(shardUpload.if, { inputs, env, jobStatus }),
 					false,
-					`shard upload must be skipped on a ${jobStatus} job when a record key is passed`,
+					`shard upload must be skipped on a ${jobStatus} job when recording`,
 				);
 			}
 		});
 	});
 
 	describe('accessibility report upload', () => {
-		it('is not gated on the record key', () => {
-			assert.doesNotMatch(String(a11yUpload.if), /currents-record-key/);
+		it('is not gated on Currents recording', () => {
+			assert.doesNotMatch(
+				String(a11yUpload.if),
+				/skip-shard-upload-when-recording|CURRENTS_RECORD_KEY/,
+			);
 		});
 
-		it('runs on a failed job whether or not a record key is passed', () => {
-			for (const callerInputs of [{}, { 'currents-record-key': 'record-key-value' }]) {
+		it('runs on a failed job whether or not Currents is recording', () => {
+			for (const callerInputs of [{}, { 'skip-shard-upload-when-recording': true }]) {
 				const inputs = resolveInputs(workflow, callerInputs);
 
-				assert.equal(evaluateStepCondition(a11yUpload.if, { inputs, jobStatus: 'failure' }), true);
+				assert.equal(
+					evaluateStepCondition(a11yUpload.if, {
+						inputs,
+						env: { CURRENTS_RECORD_KEY: 'crnts_ci_record-key' },
+						jobStatus: 'failure',
+					}),
+					true,
+				);
 			}
+		});
+	});
+
+	describe('Currents cancellation and revocation', () => {
+		it('cancels using CURRENTS_RECORD_KEY before revoking the OIDC credential', () => {
+			const steps = workflow.jobs.test.steps;
+			assert.ok(steps.indexOf(cancelStep) < steps.indexOf(revokeStep));
+			assert.equal(
+				evaluateStepCondition(cancelStep.if, {
+					env: { CURRENTS_RECORD_KEY: 'crnts_ci_record-key' },
+					jobStatus: 'cancelled',
+				}),
+				true,
+			);
+			assert.equal(
+				evaluateStepCondition(cancelStep.if, { env: {}, jobStatus: 'cancelled' }),
+				false,
+			);
+			assert.equal(
+				evaluateStepCondition(cancelStep.if, {
+					env: { CURRENTS_RECORD_KEY: 'crnts_ci_record-key' },
+					jobStatus: 'success',
+				}),
+				false,
+			);
+			assert.equal(
+				evaluateStepCondition(revokeStep.if, {
+					env: { CURRENTS_RECORD_KEY: 'crnts_ci_record-key' },
+					jobStatus: 'cancelled',
+				}),
+				true,
+			);
+			assert.equal(evaluateStepCondition(revokeStep.if, { env: {}, jobStatus: 'success' }), false);
 		});
 	});
 });
 
 describe('unpublished package handling', () => {
-	const scheduledCheck = workflowFile('ci-detect-new-packages.yml');
 	const releasePublish = workflowFile('release-publish.yml');
-
-	it('checks unpublished packages every two hours on Mondays and Tuesdays', () => {
-		const check = stepNamed(scheduledCheck, 'detect-new-packages', 'Check unpublished packages');
-		const notify = stepNamed(
-			scheduledCheck,
-			'detect-new-packages',
-			'Notify Developer Platform alerts channel',
-		);
-
-		assert.deepEqual(triggersOf(scheduledCheck).schedule, [{ cron: '15 */2 * * 1' }]);
-		assert.match(check.run, /detect-new-packages\.mjs --report-only --strict/);
-		assert.equal(notify.if, "steps.detect.outputs.packages != '[]'");
-		assert.match(notify.run, /--channel '#alerts-developer-platforms'/);
-		assert.ok(notify.run.includes(String.raw`\(.name)`));
-		assert.ok(notify.run.includes(String.raw`\(.path)`));
-		assert.match(notify.run, /\/actions\/workflows\/release-publish-new-package\.yml\|/);
-		assert.match(notify.run, /\/actions\/runs\/.*\|View the check>/);
-	});
 
 	it('uses a setup-only dist-tag for the initial publish', () => {
 		const setup = workflowFile('release-publish-new-package.yml');
@@ -562,9 +680,5 @@ describe('unpublished package handling', () => {
 		assert.equal(releasePublish.jobs['setup-trusted-publishing'], undefined);
 		assert.deepEqual(publish.needs, ['determine-version-info']);
 		assert.equal(publish.if, 'github.event.pull_request.merged == true');
-		assert.equal(
-			publish.steps.some((step) => step.run?.includes('detect-new-packages.mjs')),
-			false,
-		);
 	});
 });

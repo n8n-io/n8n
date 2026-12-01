@@ -140,6 +140,24 @@ describe('SharedTenantAdmin', () => {
 		expect(create).toHaveBeenCalledTimes(1);
 	});
 
+	it('makes the tenant again once when two vendors find it lost together, and keeps both leases', async () => {
+		const { admin, create, remove } = setup();
+		await admin.createTenant('guard-a');
+		vi.spyOn(GymAdmin.prototype, 'tenantExists')
+			.mockResolvedValueOnce(false)
+			.mockResolvedValueOnce(false)
+			.mockResolvedValue(true);
+
+		await Promise.all([admin.createTenant('guard-a'), admin.createTenant('guard-a')]);
+
+		expect(create).toHaveBeenCalledTimes(2);
+		expect(admin.tenantEpoch('guard-a')).toBe(1);
+		await admin.deleteTenant('guard-a');
+		expect(remove).not.toHaveBeenCalled();
+		await admin.deleteTenant('guard-a');
+		expect(remove).toHaveBeenCalledTimes(1);
+	});
+
 	it('changes the epoch of a tenant each time the guard forgets it', async () => {
 		const { admin } = setup();
 		await admin.createTenant('guard-a');

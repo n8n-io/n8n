@@ -137,7 +137,7 @@ function inferStackType(config: StackConfig): 'single' | 'queue' | 'multi-main' 
 function inferPostgres(config: StackConfig): boolean {
 	const isQueueMode = (config.mains ?? 1) > 1 || (config.workers ?? 0) > 0;
 	const hasKeycloak = config.services?.includes('keycloak') ?? false;
-	return (config.postgres ?? false) || isQueueMode || hasKeycloak;
+	return (config.postgres ?? false) || Boolean(config.postgresTls) || isQueueMode || hasKeycloak;
 }
 
 function safeValue(value: string | undefined): string | null {
@@ -197,7 +197,8 @@ function resolveProfile(config: StackConfig): string {
 	if (configured && /^[a-z0-9_.:-]{1,64}$/i.test(configured)) return configured;
 	if ((config.mains ?? 1) > 1) return 'multi-main';
 	if ((config.workers ?? 0) > 0 || (config.webhooks ?? 0) > 0) return 'queue';
-	if (config.postgres || config.services?.includes('keycloak')) return 'postgres';
+	if (config.postgres || config.postgresTls || config.services?.includes('keycloak'))
+		return 'postgres';
 	return 'sqlite';
 }
 

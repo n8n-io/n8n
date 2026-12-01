@@ -1,4 +1,4 @@
-import { fillPathSecret, REDACTED_SECRET, redactPathSecret } from '../path-secret';
+import { fillPathSecret, holdsPathSecret, REDACTED_SECRET, redactPathSecret } from '../path-secret';
 import type { CapturedRequest } from '../network';
 
 const PATTERN = /^(\/(?:file\/)?bot)([^/]+)/;
@@ -78,4 +78,30 @@ describe('a pattern with the flag g or y', () => {
 			expect(filledAgain.url.pathname).toBe(`/bot${TOKEN}/send`);
 		},
 	);
+});
+
+describe('a pattern that does not start at the first character', () => {
+	const UNANCHORED = /(\/bot)([^/]+)/;
+
+	it('does not redact, because the cut of the path would be wrong', () => {
+		const path = url(`/x/bot${TOKEN}/send`);
+
+		expect(redactPathSecret(path, UNANCHORED)).toEqual({ url: path });
+		expect(holdsPathSecret(path, UNANCHORED)).toBe(false);
+	});
+
+	it('does not fill a placeholder', () => {
+		const req = request(`/x/bot${REDACTED_SECRET}/send`);
+
+		expect(fillPathSecret(req, UNANCHORED, TOKEN)).toBe(req);
+	});
+});
+
+describe('holdsPathSecret', () => {
+	it('is true for a secret and for its placeholder, and false for another path', () => {
+		expect(holdsPathSecret(url(`/bot${TOKEN}/getMe`), PATTERN)).toBe(true);
+		expect(holdsPathSecret(url(`/bot${REDACTED_SECRET}/getMe`), PATTERN)).toBe(true);
+		expect(holdsPathSecret(url('/v1/things'), PATTERN)).toBe(false);
+		expect(holdsPathSecret(url('/bot1/getMe'), undefined)).toBe(false);
+	});
 });
