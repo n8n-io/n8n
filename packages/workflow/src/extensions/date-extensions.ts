@@ -448,7 +448,7 @@ toDateTime.doc = {
 	examples: [
 		{
 			example: "jsDate = new Date('2024-03-30T18:49')\njsDate.toDateTime().plus(5, 'days')",
-			evaluated: '[DateTime: 2024-05-05T18:49:00.000Z]',
+			evaluated: '[DateTime: 2024-04-04T18:49:00.000Z]',
 		},
 	],
 	returnType: 'DateTime',
@@ -463,11 +463,11 @@ minus.doc = {
 	examples: [
 		{
 			example: "dt = '2024-03-30T18:49'.toDateTime()\ndt.minus(7, 'days')",
-			evaluated: '[DateTime: 2024-04-23T18:49:00.000Z]',
+			evaluated: '[DateTime: 2024-03-23T18:49:00.000Z]',
 		},
 		{
 			example: "dt = '2024-03-30T18:49'.toDateTime()\ndt.minus(4, 'years')",
-			evaluated: '[DateTime: 2020-04-30T18:49:00.000Z]',
+			evaluated: '[DateTime: 2020-03-30T18:49:00.000Z]',
 		},
 	],
 	section: 'edit',
@@ -476,7 +476,7 @@ minus.doc = {
 		{
 			name: 'n',
 			description:
-				'The number of units to subtract. Or use a Luxon <a target="_blank" href=”https://moment.github.io/luxon/api-docs/index.html#duration”>Duration</a> object to subtract multiple units at once.',
+				'The number of units to subtract. Or use a Luxon <a target="_blank" href="https://moment.github.io/luxon/api-docs/index.html#duration">Duration</a> object to subtract multiple units at once.',
 			type: 'number | object',
 		},
 		{
@@ -498,7 +498,7 @@ plus.doc = {
 	examples: [
 		{
 			example: "dt = '2024-03-30T18:49'.toDateTime()\ndt.plus(7, 'days')",
-			evaluated: '[DateTime: 2024-04-07T18:49:00.000Z]',
+			evaluated: '[DateTime: 2024-04-06T18:49:00.000Z]',
 		},
 		{
 			example: "dt = '2024-03-30T18:49'.toDateTime()\ndt.plus(4, 'years')",
@@ -511,7 +511,7 @@ plus.doc = {
 		{
 			name: 'n',
 			description:
-				'The number of units to add. Or use a Luxon <a target="_blank" href=”https://moment.github.io/luxon/api-docs/index.html#duration”>Duration</a> object to add multiple units at once.',
+				'The number of units to add. Or use a Luxon <a target="_blank" href="https://moment.github.io/luxon/api-docs/index.html#duration">Duration</a> object to add multiple units at once.',
 			type: 'number | object',
 		},
 		{

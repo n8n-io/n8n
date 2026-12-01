@@ -6,6 +6,7 @@ import N8nText from '../N8nText';
 
 defineProps<{
 	loading: boolean;
+	iconless?: boolean;
 	/** Use the caller's label for each asset type. */
 	label?: string;
 	/** Show the caller's action description when supplied. */
@@ -30,8 +31,8 @@ const i18n = useI18n();
 		:data-test-id="testId ?? 'tools-connection-create-workflow'"
 		@click="emit('create')"
 	>
-		<span :class="$style.icon" aria-hidden="true">
-			<N8nIcon icon="plus" :size="20" />
+		<span :class="!iconless && $style.icon" aria-hidden="true">
+			<N8nIcon :icon="loading ? 'loader-circle' : 'plus'" :size="20" :spin="loading" />
 		</span>
 		<span :class="$style.title">
 			<N8nText tag="span" bold>

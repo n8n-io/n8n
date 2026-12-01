@@ -3,6 +3,7 @@ import { isRecord } from '@n8n/utils/is-record';
 
 import type { AgentExecution } from '../entities/agent-execution.entity';
 import type { TimelineEvent } from '../execution-recorder';
+import { isFatalSessionOutcomeError } from './fatal-session-outcome';
 
 type ExecutionTranscript = Pick<
 	AgentExecution,
@@ -15,6 +16,7 @@ type ExecutionTranscript = Pick<
 	| 'error'
 	| 'createdAt'
 	| 'inputMessages'
+	| 'stopReport'
 >;
 
 type ToolCallTimelineEvent = Extract<TimelineEvent, { type: 'tool-call' }>;
@@ -59,6 +61,7 @@ function mergeTerminalToolCallPart(
 		startTime: previous.startTime ?? terminal.startTime,
 		endTime: terminal.endTime ?? previous.endTime,
 		canceled: terminal.canceled ?? previous.canceled,
+		simulation: terminal.simulation ?? previous.simulation,
 	};
 }
 
@@ -89,9 +92,11 @@ function timelineToolCallToPart(event: ToolCallTimelineEvent): AgentPersistedMes
 		toolName: event.name,
 		toolCallId: event.toolCallId,
 		input: event.input,
+		...(event.canceled ? { canceled: true } : {}),
 		...(event.startTime > 0 ? { startTime: event.startTime } : {}),
 		...(event.endTime > 0 ? { endTime: event.endTime } : {}),
 		...(event.childTrace ? { childTrace: event.childTrace } : {}),
+		...(event.simulation ? { simulation: event.simulation } : {}),
 	};
 
 	if (state === undefined) return base;
@@ -131,6 +136,13 @@ function assistantContentFromExecution(
 			});
 		} else if (event.type === 'tool-call') {
 			content.push(timelineToolCallToPart(event));
+		} else if (event.type === 'host-event') {
+			content.push({
+				type: 'host-event',
+				name: event.name,
+				...(event.key !== undefined ? { key: event.key } : {}),
+				payload: event.payload,
+			});
 		} else if (event.type === 'suspension') {
 			const suspendedToolCall = [...content]
 				.reverse()
@@ -148,6 +160,49 @@ function assistantContentFromExecution(
 }
 
 export function executionToMessagesDto(execution: ExecutionTranscript): AgentPersistedMessageDto[] {
+	if (!execution.timeline?.some((event) => event.type === 'input')) {
+		return executionSegmentToMessagesDto(execution);
+	}
+	const messages: AgentPersistedMessageDto[] = [];
+	const steeredIds = new Set(
+		execution.timeline.filter((event) => event.type === 'input').map((event) => event.messageId),
+	);
+	let segment: ExecutionTranscript = {
+		...execution,
+		inputMessages: execution.inputMessages?.filter(({ id }) => !steeredIds.has(id)),
+		timeline: [],
+	};
+	let suffix = '';
+	const appendSegment = (value: ExecutionTranscript) => {
+		for (const message of executionSegmentToMessagesDto(value)) {
+			if (message.role === 'assistant') message.id += suffix;
+			messages.push(message);
+		}
+	};
+	for (const event of execution.timeline) {
+		if (event.type !== 'input') {
+			segment.timeline?.push(event);
+			continue;
+		}
+		appendSegment({ ...segment, status: 'success', error: null });
+		const input = execution.inputMessages?.find(({ id }) => id === event.messageId);
+		if (input) messages.push({ ...input, executionId: execution.id });
+		suffix = `:${event.messageId}`;
+		segment = {
+			...execution,
+			userMessage: null,
+			attachments: null,
+			author: null,
+			inputMessages: [],
+			timeline: [],
+			createdAt: new Date(event.timestamp),
+		};
+	}
+	appendSegment(segment);
+	return messages;
+}
+
+function executionSegmentToMessagesDto(execution: ExecutionTranscript): AgentPersistedMessageDto[] {
 	const messages: AgentPersistedMessageDto[] = [];
 
 	// Canonical inputs keep their message IDs. Trace messages and legacy inputs
@@ -190,14 +245,24 @@ export function executionToMessagesDto(execution: ExecutionTranscript): AgentPer
 	// It stays a separate field, not a text part, so the client does not show it
 	// as model output.
 	const executionError =
-		(execution.status === 'error' || execution.status === 'interrupted') && execution.error
+		(execution.status === 'error' || execution.status === 'interrupted') &&
+		execution.error &&
+		!isFatalSessionOutcomeError(execution.error, execution.timeline)
 			? execution.error
 			: undefined;
-	if (backgroundJobSignal || assistantContent.length > 0 || executionError !== undefined) {
+
+	if (
+		execution.stopReport ||
+		backgroundJobSignal ||
+		assistantContent.length > 0 ||
+		executionError !== undefined ||
+		execution.status === 'cancelled'
+	) {
 		messages.push({
 			id: `${execution.id}:assistant`,
 			role: 'assistant',
 			content: assistantContent,
+			...(execution.stopReport ? { stopReport: true } : {}),
 			...(backgroundJobSignal ? { backgroundTaskSignal: backgroundJobSignal } : {}),
 			executionId: execution.id,
 			...(execution.status ? { executionStatus: execution.status } : {}),
@@ -250,8 +315,10 @@ export function executionsToMessagesDto(
 
 	return messages.filter(
 		(message) =>
+			message.stopReport ||
 			message.backgroundTaskSignal ||
 			message.content.length > 0 ||
-			message.executionError !== undefined,
+			message.executionError !== undefined ||
+			message.executionStatus === 'cancelled',
 	);
 }

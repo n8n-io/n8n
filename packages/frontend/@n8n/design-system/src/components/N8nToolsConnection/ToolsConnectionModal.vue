@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId, useTemplateRef, watch } from 'vue';
-import { VisuallyHidden } from 'reka-ui';
+import N8nVisuallyHidden from '../N8nVisuallyHidden';
 import { N8nDialog, N8nDialogHeader, type DialogSize } from '../N8nDialog';
 import N8nIcon from '../N8nIcon';
 import N8nInput from '../N8nInput';
 import N8nRecycleScroller from '../N8nRecycleScroller';
-import N8nTabs from '../N8nTabs';
+import { N8nTabs } from '../N8nTabs';
 import N8nText from '../N8nText';
 import N8nIconButton from '../N8nIconButton';
 
@@ -13,6 +13,7 @@ import type { TabOptions } from '../N8nTabs';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { useDebounceFn } from '@vueuse/core';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
+import { partitionLast } from '@n8n/utils/sort/partition-last';
 import { isInteractiveElementInFocus } from '../../utils';
 
 import CreateWorkflowRow from './CreateWorkflowRow.vue';
@@ -29,7 +30,7 @@ import {
 } from './types';
 
 type PickerCreateAction = {
-	category: ToolCategoryKey;
+	category?: ToolCategoryKey;
 	label: string;
 	description?: string;
 	testId?: string;
@@ -39,8 +40,16 @@ const props = withDefaults(
 	defineProps<{
 		open?: boolean;
 		items: ToolConnectionItem[];
-		/** Tabs to render, in order. Declared categories show even while empty. */
+		/** Tabs to render, in order. Declared categories show even while empty, unless `hideEmptyCategories`. */
 		categories: ToolCategoryKey[];
+		/** Hide empty categories other than All. Hide the strip if only All remains. */
+		hideEmptyCategories?: boolean;
+		/** Align the create action with rows that have no leading icon. */
+		iconlessRows?: boolean;
+		categoryLabels?: Partial<Record<ToolCategoryKey, string>>;
+		loading?: boolean;
+		groupSearchResults?: boolean;
+		showSuggestionFooter?: boolean;
 		title?: string;
 		searchPlaceholder?: string;
 		detailItem?: ToolConnectionItem | null;
@@ -90,7 +99,7 @@ const emit = defineEmits<{
 	'new-credential-connect': [item: ToolConnectionItem];
 	'open-detail': [item: ToolConnectionItem];
 	connect: [item: ToolConnectionItem];
-	create: [];
+	create: [category: ToolCategoryKey];
 }>();
 
 const i18n = useI18n();
@@ -102,7 +111,7 @@ const containerProps = computed(() =>
 		: {
 				open: props.open,
 				size: props.size,
-				...fixedProps,
+				showCloseButton: props.loading,
 				'aria-label': isDefaultView.value ? modalTitle.value : props.detailItem?.title,
 			},
 );
@@ -176,7 +185,14 @@ onMounted(() => {
 });
 
 const normalizedSearchQuery = computed(() => effectiveSearchQuery.value.trim());
+watch(
+	() => props.loading,
+	(loading) => {
+		if (!loading && props.open) focusSearchInput();
+	},
+);
 const hasActiveSearch = computed(() => normalizedSearchQuery.value.length > 0);
+const isGroupedSearch = computed(() => props.groupSearchResults && hasActiveSearch.value);
 
 function matchesQuery(item: ToolConnectionItem): boolean {
 	if (!normalizedSearchQuery.value) return true;
@@ -203,15 +219,40 @@ function allSortRank(item: ToolConnectionItem): number {
 	return 2;
 }
 
+const gatewayNodeTypeNames = computed(
+	() =>
+		new Set(
+			props.items.flatMap((item) =>
+				item.kind === 'node' && categoryOf(item) === 'n8n-connect' ? [item.nodeTypeName] : [],
+			),
+		),
+);
+
+function isGatewayDuplicate(item: ToolConnectionItem): boolean {
+	return (
+		item.kind === 'node' &&
+		categoryOf(item) !== 'n8n-connect' &&
+		!hasToolConnection(item.status) &&
+		gatewayNodeTypeNames.value.has(item.nodeTypeName)
+	);
+}
+
 function itemsForCategory(category: ToolCategoryKey): ToolConnectionItem[] {
 	// Stable sort keeps each bucket in its original order (Array.sort is stable).
-	if (category === 'all') return [...props.items].sort((a, b) => allSortRank(a) - allSortRank(b));
+	if (category === 'all') {
+		return props.items
+			.filter((item) => !isGatewayDuplicate(item) && categoryOf(item) !== 'recommended')
+			.sort((a, b) => allSortRank(a) - allSortRank(b));
+	}
 	if (category === 'connected') return props.items.filter((item) => hasToolConnection(item.status));
-	return props.items.filter(
+	const categoryItems = props.items.filter(
 		(item) =>
 			categoryOf(item) === category &&
 			(hasConnectedTab.value ? !hasToolConnection(item.status) : true),
 	);
+	return category === 'mcp'
+		? partitionLast(categoryItems, (item) => !item.freeCredits)
+		: categoryItems;
 }
 
 const countByCategory = computed<Record<string, number>>(() => {
@@ -237,24 +278,42 @@ function tabCount(category: ToolCategoryKey): string {
 
 type CreateWorkflowListRow = { key: 'create-workflow' };
 type NavigableRow = FlattenedRow | CreateWorkflowListRow;
-type ListRow = NavigableRow | { key: 'suggestion' };
+type ListRow = NavigableRow | { key: 'suggestion' } | { key: string; category: ToolCategoryKey };
 
 const toolRows = computed<FlattenedRow[]>(() =>
-	itemsForCategory(activeCategory.value)
-		.filter(matchesQuery)
-		.map((item) => ({ key: `item:${item.id}`, item })),
+	partitionLast(
+		itemsForCategory(activeCategory.value).filter(matchesQuery),
+		(item) => item.kind === 'node' && item.restriction !== undefined,
+	).map((item) => ({ key: `item:${item.id}`, item })),
 );
 
-const showCreateAction = computed(() => props.createAction?.category === activeCategory.value);
+const showCreateAction = computed(
+	() =>
+		props.createAction !== undefined &&
+		(props.createAction.category === undefined ||
+			props.createAction.category === activeCategory.value),
+);
+
+const groupedSearchRows = computed<ListRow[]>(() =>
+	visibleCategories.value.flatMap((category): ListRow[] => {
+		if (category === 'all') return [];
+		const matches = itemsForCategory(category).filter(matchesQuery);
+		if (!matches.length) return [];
+		return [
+			{ key: `category:${category}`, category },
+			...matches.map((item) => ({ key: `${category}:item:${item.id}`, item })),
+		];
+	}),
+);
 
 const flattenedRows = computed<ListRow[]>(() => {
-	const rows: ListRow[] = [...toolRows.value];
+	const rows: ListRow[] = [...(isGroupedSearch.value ? groupedSearchRows.value : toolRows.value)];
 
 	if (showCreateAction.value) {
 		rows.unshift({ key: 'create-workflow' });
 	}
 
-	if (isMcpCategory.value) {
+	if (!isGroupedSearch.value && (isMcpCategory.value || props.showSuggestionFooter)) {
 		rows.push({ key: 'suggestion' });
 	}
 
@@ -262,7 +321,7 @@ const flattenedRows = computed<ListRow[]>(() => {
 });
 
 function isNavigableRow(row: ListRow): row is NavigableRow {
-	return row.key !== 'suggestion';
+	return 'item' in row || row.key === 'create-workflow';
 }
 
 const navigableRows = computed<NavigableRow[]>(() => flattenedRows.value.filter(isNavigableRow));
@@ -275,13 +334,18 @@ const HIDE_WHEN_EMPTY: ToolCategoryKey[] = ['community'];
  * while typing and the counts alone show where the matches are.
  */
 const visibleCategories = computed(() =>
-	props.categories.filter(
-		(category) => !HIDE_WHEN_EMPTY.includes(category) || itemsForCategory(category).length > 0,
-	),
+	props.categories.filter((category) => {
+		const hideWhenEmpty = props.hideEmptyCategories
+			? category !== 'all'
+			: HIDE_WHEN_EMPTY.includes(category);
+		return !hideWhenEmpty || itemsForCategory(category).length > 0;
+	}),
 );
 
-const tabsVisible = computed(
-	() => props.categories.length > 1 && visibleCategories.value.length > 0,
+const tabsVisible = computed(() =>
+	props.hideEmptyCategories
+		? visibleCategories.value.length > 1
+		: props.categories.length > 1 && visibleCategories.value.length > 0,
 );
 
 async function selectCategory(category: ToolCategoryKey) {
@@ -306,11 +370,14 @@ const CATEGORY_I18N: Record<ToolCategoryKey, BaseTextKey> = {
 	community: 'tools.connection.categories.community',
 	workflows: 'tools.connection.categories.workflows',
 	agents: 'tools.connection.categories.agents',
+	project: 'tools.connection.categories.project',
+	global: 'tools.connection.categories.global',
+	recommended: 'tools.connection.categories.recommended',
 	data: 'tools.connection.categories.data',
 };
 
 function categoryLabel(category: ToolCategoryKey): string {
-	return i18n.baseText(CATEGORY_I18N[category]);
+	return props.categoryLabels?.[category] ?? i18n.baseText(CATEGORY_I18N[category]);
 }
 
 /**
@@ -327,11 +394,15 @@ const tabOptions = computed<Array<TabOptions<ToolCategoryKey>>>(() =>
 // The active tab can still disappear — a consumer changing its declared set, or
 // a hide-when-empty category losing its last item. Fall back to a tab that
 // exists rather than leaving no tab selected.
-watch(visibleCategories, (categories) => {
-	if (categories.length > 0 && !categories.includes(activeCategory.value)) {
-		activeCategory.value = categories[0];
-	}
-});
+watch(
+	visibleCategories,
+	(categories) => {
+		if (categories.length > 0 && !categories.includes(activeCategory.value)) {
+			activeCategory.value = categories[0];
+		}
+	},
+	{ immediate: true },
+);
 
 watch(effectiveSearchQuery, function resetActiveSearchResult() {
 	listIndex.value = 0;
@@ -339,14 +410,9 @@ watch(effectiveSearchQuery, function resetActiveSearchResult() {
 
 const isDefaultView = computed(() => !props.detailItem);
 
-const fixedProps = {
-	/** We want a custom position for close button as it breaks horizontal alignment */
-	showCloseButton: false,
-	/** Use aria-label for screen readers to announce what modal is for. We dont need a visual one. */
-	header: undefined,
-};
-
-const isListEmpty = computed(() => toolRows.value.length === 0);
+const isListEmpty = computed(
+	() => (isGroupedSearch.value ? groupedSearchRows.value : toolRows.value).length === 0,
+);
 const resolvedEmptyMessage = computed(() => {
 	if (hasActiveSearch.value) {
 		if (props.noResultsMessage) return props.noResultsMessage;
@@ -358,6 +424,14 @@ const resolvedEmptyMessage = computed(() => {
 });
 
 function openDetail(item: ToolConnectionItem) {
+	if (
+		item.disabled ||
+		item.status === 'connecting' ||
+		item.kind === 'collection' ||
+		(item.kind === 'node' && item.restriction && !hasToolConnection(item.status))
+	) {
+		return;
+	}
 	emit('open-detail', item);
 	emit('update:detailItem', item);
 }
@@ -410,11 +484,10 @@ function handleNavigateListIndex(delta: number) {
 }
 
 function activateActiveListRow() {
-	if (!activeListRow.value) return;
+	if (!activeListRow.value || props.createActionLoading) return;
 
 	if (!('item' in activeListRow.value)) {
-		if (props.createActionLoading) return;
-		emit('create');
+		emit('create', activeCategory.value);
 		return;
 	}
 
@@ -429,7 +502,7 @@ function onNavigationKeyPress(event: KeyboardEvent) {
 
 	switch (event.key) {
 		case 'Backspace':
-			if (isDefaultView.value || isInteractiveElementInFocus()) break;
+			if (isDefaultView.value || props.hideBackButton || isInteractiveElementInFocus()) break;
 			event.preventDefault();
 			closeDetail();
 			focusSearchInput();
@@ -480,12 +553,22 @@ function onPointerMoveListRow(event: PointerEvent, row: NavigableRow) {
 		:is="containerComponent"
 		v-bind="containerProps"
 		data-test-id="tools-connection-modal"
-		:class="[$style.modal, props.embedded && $style.embedded]"
+		:class="props.embedded && $style.embedded"
 		@keydown="onNavigationKeyPress"
 		@pointermove="trackPointerPosition"
 		@update:open="handleOpenChange"
 	>
-		<div :class="$style.body">
+		<div
+			v-if="loading"
+			:class="[$style.body, $style.loading]"
+			role="status"
+			:aria-label="i18n.baseText('generic.loading')"
+			data-test-id="tools-connection-loading"
+		>
+			<N8nIcon icon="loader-circle" size="xlarge" spin />
+			<N8nText color="text-light">{{ i18n.baseText('generic.loading') }}</N8nText>
+		</div>
+		<div v-else :class="$style.body">
 			<ToolSettingsView
 				v-if="detailItem && detailMode === 'settings'"
 				:key="detailItem.id"
@@ -526,7 +609,7 @@ function onPointerMoveListRow(event: PointerEvent, row: NavigableRow) {
 			<template v-else>
 				<div :class="$style.top">
 					<N8nDialogHeader v-if="!embedded" :class="$style.header">
-						<N8nText as="h2" step="lg" bold>
+						<N8nText tag="h2" step="lg" bold>
 							{{ modalTitle }}
 						</N8nText>
 						<N8nIconButton
@@ -549,23 +632,24 @@ function onPointerMoveListRow(event: PointerEvent, row: NavigableRow) {
 							<N8nIcon icon="search" />
 						</template>
 					</N8nInput>
-					<VisuallyHidden :id="keyboardInstructionsId" feature="fully-hidden">
+					<N8nVisuallyHidden :id="keyboardInstructionsId" feature="fully-hidden">
 						{{ i18n.baseText('tools.connection.search.keyboardInstructions') }}
-					</VisuallyHidden>
-					<VisuallyHidden
+					</N8nVisuallyHidden>
+					<N8nVisuallyHidden
 						feature="fully-hidden"
 						role="status"
 						aria-live="polite"
 						aria-atomic="true"
 					>
 						{{ activeToolAnnouncement }}
-					</VisuallyHidden>
+					</N8nVisuallyHidden>
 				</div>
 				<N8nTabs
-					v-if="tabsVisible"
+					v-if="tabsVisible && !isGroupedSearch"
 					:model-value="activeCategory"
 					:options="tabOptions"
-					variant="modern"
+					size="small"
+					show-border
 					justified
 					:class="$style.tabs"
 					data-test-id="tools-connection-tabs"
@@ -582,12 +666,13 @@ function onPointerMoveListRow(event: PointerEvent, row: NavigableRow) {
 							:test-id="createAction.testId ?? 'tools-connection-create'"
 							:class="{ [$style.selectedToolRow]: isListRowSelected({ key: 'create-workflow' }) }"
 							@pointermove="onPointerMoveListRow($event, { key: 'create-workflow' })"
-							@create="emit('create')"
+							:iconless="iconlessRows"
+							@create="emit('create', activeCategory)"
 						/>
 						<div :class="$style.empty" data-test-id="tools-connection-empty">
 							<N8nText color="text-light">{{ resolvedEmptyMessage }}</N8nText>
 						</div>
-						<div v-if="isMcpCategory" :class="$style.suggestionRow">
+						<div v-if="isMcpCategory || showSuggestionFooter" :class="$style.suggestionRow">
 							<slot name="suggestion-footer" />
 						</div>
 					</template>
@@ -601,7 +686,7 @@ function onPointerMoveListRow(event: PointerEvent, row: NavigableRow) {
 					>
 						<template #default="{ item: row }">
 							<CreateWorkflowRow
-								v-if="row.key === 'create-workflow' && createAction"
+								v-if="!('category' in row) && row.key === 'create-workflow' && createAction"
 								:data-active="isListRowSelected(row)"
 								:loading="createActionLoading"
 								:label="createAction.label"
@@ -609,11 +694,23 @@ function onPointerMoveListRow(event: PointerEvent, row: NavigableRow) {
 								:test-id="createAction.testId ?? 'tools-connection-create'"
 								:class="{ [$style.selectedToolRow]: isListRowSelected(row) }"
 								@pointermove="onPointerMoveListRow($event, row)"
-								@create="emit('create')"
+								:iconless="iconlessRows"
+								@create="emit('create', activeCategory)"
 							/>
+							<div
+								v-else-if="'category' in row"
+								:class="$style.categoryHeader"
+								:data-test-id="`tools-connection-search-category-${row.category}`"
+							>
+								<N8nText tag="h3" size="small" bold color="text-light">{{
+									categoryLabel(row.category)
+								}}</N8nText>
+							</div>
 							<ToolRow
 								v-else-if="'item' in row"
 								:item="row.item"
+								:iconless="iconlessRows"
+								@disconnect="emit('disconnect', $event)"
 								:show-connect-action="props.showConnectActions"
 								:connect-label="props.connectLabel?.(row.item)"
 								:connect-aria-label="props.connectAriaLabel?.(row.item)"
@@ -631,7 +728,11 @@ function onPointerMoveListRow(event: PointerEvent, row: NavigableRow) {
 								@credential-dropdown-close="focusSearchInput"
 								@first-credential-connect="emit('first-credential-connect', $event)"
 								@new-credential-connect="emit('new-credential-connect', $event)"
-							/>
+							>
+								<template v-if="$slots['row-footer']" #footer
+									><slot name="row-footer" :item="row.item"
+								/></template>
+							</ToolRow>
 							<div v-else :class="$style.suggestionRow">
 								<slot name="suggestion-footer" />
 							</div>
@@ -645,10 +746,6 @@ function onPointerMoveListRow(event: PointerEvent, row: NavigableRow) {
 
 <style lang="scss" module>
 @use '../../css/mixins/mixins';
-
-.modal {
-	--n8n-dialog-content--padding: 0;
-}
 
 .body {
 	display: flex;
@@ -668,7 +765,22 @@ function onPointerMoveListRow(event: PointerEvent, row: NavigableRow) {
 	padding-block-end: var(--spacing--lg);
 }
 
+.loading {
+	align-items: center;
+	justify-content: center;
+	gap: var(--spacing--xs);
+}
+
+.categoryHeader {
+	display: flex;
+	align-items: center;
+	height: 100%;
+	padding-inline: var(--spacing--2xs);
+	border-bottom: 1px solid var(--border-color--subtle);
+}
+
 .header {
+	padding: 0;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -694,17 +806,13 @@ function onPointerMoveListRow(event: PointerEvent, row: NavigableRow) {
 		padding: 0;
 		padding-bottom: var(--spacing--lg);
 	}
+
+	.scroller {
+		padding-block-end: var(--spacing--md);
+	}
 }
 
-.searchInput {
-	flex: 1;
-}
-
-// N8nTabs owns the tab styling, and the justified strip gives every tab an equal
-// slot, so it cannot overflow at this tab count; this only supplies the divider
-// and stops the strip shrinking.
 .tabs {
-	border-bottom: 1px solid var(--border-color);
 	flex-shrink: 0;
 	overflow: hidden;
 }

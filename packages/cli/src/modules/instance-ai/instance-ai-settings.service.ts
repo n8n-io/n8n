@@ -1,3 +1,5 @@
+import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
+import { EventService, CredentialsFinderService } from '@n8n/backend-services';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
@@ -12,17 +14,17 @@ import type {
 	InstanceAiAdminSettingsResponse,
 	InstanceAiAdminSettingsUpdateRequest,
 	InstanceAiConnectionUpdate,
-	InstanceAiUserPreferencesResponse,
-	InstanceAiUserPreferencesUpdateRequest,
 	InstanceAiProviderConnection,
 	InstanceAiPermissions,
+	McpToolPermissions,
 	InstanceAiSandboxProvider,
+	InstanceAiSavedLoginsMode,
 	InstanceAiSetupState,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import type { InstanceAiConfig, DeploymentConfig } from '@n8n/config';
-import { DbLock, DbLockService, SettingsRepository, UserRepository } from '@n8n/db';
+import { DbLock, DbLockService, SettingsRepository } from '@n8n/db';
 import type { CredentialsEntity, ICredentialsDb, OperationContext, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
@@ -33,27 +35,38 @@ import {
 import { hasGlobalScope } from '@n8n/permissions';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { ICredentialDataDecryptedObject, IUserSettings } from 'n8n-workflow';
-import { jsonParse, UnexpectedError } from 'n8n-workflow';
+import { jsonParse } from 'n8n-workflow';
 
-import { CredentialsFinderService } from '@/credentials/credentials-finder.service';
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/utils/credential-model-provider';
 import {
 	InstanceCredentialBroker,
 	type InstanceCredentialUse,
 	type ResolvedInstanceCredential,
 } from '@/credentials/instance-credential-broker';
-import { ConflictError, ForbiddenError, UnprocessableRequestError } from '@n8n/errors';
-import { EventService } from '@/events/event.service';
+import {
+	ConflictError,
+	ForbiddenError,
+	UnprocessableRequestError,
+	UnexpectedError,
+} from '@n8n/errors';
+import { License } from '@/license';
 import { AiService } from '@/services/ai.service';
 import {
 	INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY,
 	INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY,
 	SandboxSettingsService,
 } from '@/services/sandbox-settings.service';
-import { UserService } from '@/services/user.service';
 
 export { INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY, INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY };
 
+import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
+import {
+	type SavedLoginPolicy,
+	toSavedLoginSite,
+} from './browser/cloud-browser-saved-login-policy';
+import { withModelName } from './model-config-name';
+import { InstanceAiThreadRepository } from './repositories/instance-ai-thread.repository';
 import {
 	N8N_SANDBOX_SERVICE_URL_REQUIRED_MESSAGE,
 	normalizeSandboxProvider,
@@ -82,18 +95,7 @@ export interface InstanceAiSandboxStatus {
 	unavailableReason: string | null;
 }
 
-/** Credential types we support and their model provider mapping. */
-export const CREDENTIAL_TO_MODEL_PROVIDER: Record<string, string> = {
-	openAiApi: 'openai',
-	anthropicApi: 'anthropic',
-	googlePalmApi: 'google',
-	groqApi: 'groq',
-	deepSeekApi: 'deepseek',
-	mistralCloudApi: 'mistral',
-	xAiApi: 'xai',
-	openRouterApi: 'openrouter',
-	cohereApi: 'cohere',
-} satisfies Record<(typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number], string>;
+export { CREDENTIAL_TO_MODEL_PROVIDER };
 
 /** Fields that contain the base URL per credential type. */
 const URL_FIELD_MAP: Record<string, string> = {
@@ -243,8 +245,10 @@ interface PersistedAdminSettings {
 	modelName?: string | null;
 	searchDisabled?: boolean;
 	n8nSandboxServiceUrl?: string | null;
-	localGatewayDisabled?: boolean;
 	browserUseEnabled?: boolean;
+	cloudBrowserEnabled?: boolean;
+	cloudBrowserSavedLoginsMode?: InstanceAiSavedLoginsMode;
+	cloudBrowserSavedLoginSites?: string[];
 }
 
 interface PreparedConnection {
@@ -283,8 +287,8 @@ export class InstanceAiSettingsService {
 
 	private sandboxProviderOverride?: InstanceAiSandboxProvider;
 
-	/** Whether n8n Agent is enabled for this instance. */
-	private enabled = true;
+	/** The saved on/off choice. Unset means the env var or the license plan decides. */
+	private enabled?: boolean;
 
 	/** Whether users may connect the n8n Assistant to MCP servers from the registry. */
 	private mcpAccessEnabled = true;
@@ -296,6 +300,12 @@ export class InstanceAiSettingsService {
 
 	private searchDisabled = false;
 
+	/** Off until an admin turns saved logins on. */
+	private cloudBrowserSavedLoginsMode: InstanceAiSavedLoginsMode = 'off';
+
+	/** Registrable domains, for example "github.com". */
+	private cloudBrowserSavedLoginSites: string[] = [];
+
 	private adminN8nSandboxServiceUrl: string | null = null;
 
 	private readonly environmentN8nSandboxServiceUrl: string;
@@ -304,14 +314,15 @@ export class InstanceAiSettingsService {
 		globalConfig: GlobalConfig,
 		private readonly dbLockService: DbLockService,
 		private readonly settingsRepository: SettingsRepository,
-		private readonly userRepository: UserRepository,
-		private readonly userService: UserService,
 		private readonly aiService: AiService,
 		private readonly credentialsService: CredentialsService,
 		private readonly credentialsFinderService: CredentialsFinderService,
 		private readonly instanceCredentialBroker: InstanceCredentialBroker,
 		private readonly sandboxSettingsService: SandboxSettingsService,
 		private readonly eventService: EventService,
+		private readonly license: License,
+		private readonly threadRepository: InstanceAiThreadRepository,
+		private readonly cloudBrowserService: InstanceAiCloudBrowserService,
 	) {
 		this.config = globalConfig.instanceAi;
 		this.deploymentConfig = globalConfig.deployment;
@@ -354,6 +365,29 @@ export class InstanceAiSettingsService {
 		if (sandboxStatus.unavailableReason) {
 			logger.warn(`Sandbox unavailable: ${sandboxStatus.unavailableReason}`);
 		}
+		await this.keepEnabledIfInUse();
+	}
+
+	/**
+	 * Runs at startup. Enterprise defaults to off, but an instance that already uses the
+	 * Assistant stays on.
+	 * Threads are deleted with their user, so save the choice instead of re-checking them.
+	 */
+	private async keepEnabledIfInUse(): Promise<void> {
+		if (this.enabled !== undefined || this.config.enabled !== undefined) return;
+		if (!this.license.isEnterprisePlan() || !(await this.threadRepository.exists())) return;
+		await this.withPersistedAdminSettings(async (ctx, persisted) => {
+			if (persisted.enabled === undefined) {
+				persisted.enabled = true;
+				await this.settingsRepository.upsertByKey(
+					ADMIN_SETTINGS_KEY,
+					JSON.stringify(persisted),
+					true,
+					ctx,
+				);
+			}
+			this.enabled = persisted.enabled;
+		});
 	}
 
 	// ── Admin settings ────────────────────────────────────────────────────
@@ -428,7 +462,7 @@ export class InstanceAiSettingsService {
 				: c.sandboxProvider,
 		);
 		return {
-			enabled: this.enabled,
+			enabled: this.isInstanceAiEnabled(),
 			permissions: { ...this.permissions },
 			mcpAccessEnabled: this.mcpAccessEnabled,
 			sandboxEnabled: c.sandboxEnabled,
@@ -478,8 +512,10 @@ export class InstanceAiSettingsService {
 					url: Boolean(c.searxngUrl.trim()),
 				},
 			},
-			localGatewayDisabled: this.isLocalGatewayDisabled(),
 			browserUseEnabled: this.isBrowserUseEnabled(),
+			cloudBrowserEnabled: this.isCloudBrowserEnabled(),
+			cloudBrowserSavedLoginsMode: this.cloudBrowserSavedLoginsMode,
+			cloudBrowserSavedLoginSites: [...this.cloudBrowserSavedLoginSites],
 		};
 	}
 
@@ -528,6 +564,15 @@ export class InstanceAiSettingsService {
 				this.rejectManagedFields(update, ['sandboxConnection'], this.deploymentLabel());
 			}
 		}
+		if (update.cloudBrowserEnabled === true && !(await this.cloudBrowserService.isAvailable())) {
+			throw new UnprocessableRequestError('The cloud browser is not available on this instance');
+		}
+		if (update.cloudBrowserSavedLoginSites) {
+			update.cloudBrowserSavedLoginSites = await toSavedLoginSites(
+				update.cloudBrowserSavedLoginSites,
+			);
+		}
+
 		const {
 			modelCredentialId: initialModelCredentialId,
 			daytonaCredentialId: initialDaytonaCredentialId,
@@ -702,6 +747,7 @@ export class InstanceAiSettingsService {
 				const previous = this.snapshotAdminSettings();
 				const next = this.mergeAdminSettings(current, settingsUpdate);
 				if (clearsSandboxConnection) delete next.sandboxProvider;
+				if (clearsSavedLoginSites(current, settingsUpdate)) next.cloudBrowserSavedLoginSites = [];
 
 				const nextModelCredentialId =
 					modelCredentialId === undefined ? currentModelCredentialId : modelCredentialId;
@@ -1030,53 +1076,6 @@ export class InstanceAiSettingsService {
 		this.emitSettingsUpdated(previous, this.snapshotAdminSettings());
 	}
 
-	// ── User preferences ──────────────────────────────────────────────────
-
-	async getUserPreferences(user: User): Promise<InstanceAiUserPreferencesResponse> {
-		const prefs = this.readUserPreferences(user);
-		const credentialId = prefs.credentialId ?? null;
-
-		let credentialType: string | null = null;
-		let credentialName: string | null = null;
-
-		if (credentialId) {
-			const cred = await this.credentialsFinderService.findCredentialForUser(credentialId, user, [
-				'credential:read',
-			]);
-			if (cred) {
-				credentialType = cred.type;
-				credentialName = cred.name;
-			}
-		}
-
-		return {
-			credentialId,
-			credentialType,
-			credentialName,
-			modelName: prefs.modelName || this.extractModelName(this.config.model),
-			localGatewayDisabled: prefs.localGatewayDisabled ?? false,
-		};
-	}
-
-	async updateUserPreferences(
-		user: User,
-		update: InstanceAiUserPreferencesUpdateRequest,
-	): Promise<InstanceAiUserPreferencesResponse> {
-		this.rejectManagedFields(
-			update,
-			InstanceAiSettingsService.MANAGED_PREFERENCE_FIELDS,
-			this.deploymentLabel(),
-		);
-		const prefs: UserInstanceAiPreferences = { ...this.readUserPreferences(user) };
-		if (update.credentialId !== undefined) prefs.credentialId = update.credentialId;
-		if (update.modelName !== undefined) prefs.modelName = update.modelName;
-		if (update.localGatewayDisabled !== undefined)
-			prefs.localGatewayDisabled = update.localGatewayDisabled;
-		await this.userService.updateSettings(user.id, { instanceAi: prefs });
-		user.settings = { ...(user.settings ?? {}), instanceAi: prefs };
-		return await this.getUserPreferences(user);
-	}
-
 	// ── Shared accessors ──────────────────────────────────────────────────
 
 	/** Restores redacted fields from the assigned credential without sending them to the client. */
@@ -1247,42 +1246,47 @@ export class InstanceAiSettingsService {
 		return { ...this.permissions };
 	}
 
+	getMcpToolPermissions(): McpToolPermissions {
+		return {
+			categories: {
+				read: this.permissions.mcpRead,
+				write: this.permissions.mcpWrite,
+			},
+		};
+	}
+
 	/** Whether users may connect the n8n Assistant to MCP servers from the registry. */
 	isMcpAccessEnabled(): boolean {
 		return this.mcpAccessEnabled;
 	}
 
-	/** Whether the local gateway is disabled for a given user (admin override OR user preference). */
-	async isLocalGatewayDisabledForUser(userId: string): Promise<boolean> {
-		if (!this.enabled) return true;
-		if (this.config.localGatewayDisabled) return true;
-		const user = await this.userRepository.findOneBy({ id: userId });
-		if (!user) return true;
-		return this.readUserPreferences(user).localGatewayDisabled ?? false;
-	}
-
-	/** Whether the n8n Agent is enabled by the admin. */
+	/** Whether the n8n Agent is enabled for this instance. */
 	isAgentEnabled(): boolean {
-		return this.enabled;
-	}
-
-	/** Whether the local gateway is disabled globally by the admin. */
-	isLocalGatewayDisabled(): boolean {
-		return this.config.localGatewayDisabled;
+		return this.isInstanceAiEnabled();
 	}
 
 	isBrowserUseEnabled(): boolean {
 		return this.config.browserUseEnabled;
 	}
 
-	/** Whether this instance is in the activation-capped trial cohort. */
-	isActivationCapped(): boolean {
-		return this.config.activationCapped;
+	/** Whether the cloud browser is turned on by the admin. */
+	isCloudBrowserEnabled(): boolean {
+		return this.config.cloudBrowserEnabled;
 	}
 
-	/** How many assistant messages must precede the activation lock. `0` means activation alone. */
-	getActivationLockMessageThreshold(): number {
-		return this.config.activationLockMessageThreshold;
+	/** Whether the admin lets users save cloud browser logins on at least one site. */
+	isCloudBrowserSavedLoginsEnabled(): boolean {
+		const mode = this.cloudBrowserSavedLoginsMode;
+		// "Listed sites only" with no sites allows no site.
+		return mode !== 'off' && !(mode === 'only' && this.cloudBrowserSavedLoginSites.length === 0);
+	}
+
+	/** The admin's current rules for saved cloud browser logins. */
+	getCloudBrowserSavedLoginPolicy(): SavedLoginPolicy {
+		return {
+			mode: this.cloudBrowserSavedLoginsMode,
+			sites: [...this.cloudBrowserSavedLoginSites],
+		};
 	}
 
 	/** Whether workflow building can use the required sandbox workspace. */
@@ -1303,7 +1307,8 @@ export class InstanceAiSettingsService {
 
 	/** Whether Instance AI chat and main UI are enabled (settings always available when module loads). */
 	isInstanceAiEnabled(): boolean {
-		return this.enabled;
+		// Resolved on every read because the license plan can change at runtime.
+		return this.enabled ?? this.config.enabled ?? !this.license.isEnterprisePlan();
 	}
 
 	/** Public, detail-free setup state used to gate member-facing entry points. */
@@ -1346,6 +1351,16 @@ export class InstanceAiSettingsService {
 
 	getConfiguredModelId(): string {
 		return this.config.model.trim();
+	}
+
+	/** Model name for background and helper tasks; empty when unset. */
+	getConfiguredUtilityModelName(): string {
+		return this.config.utilityModel.trim();
+	}
+
+	/** Model name for the judge of Auto approval mode; empty when unset. */
+	getConfiguredApprovalJudgeModelName(): string {
+		return this.config.approvalJudgeModel.trim();
 	}
 
 	/** Resolve just the model name (e.g. 'claude-sonnet-4-20250514') for proxy routing. */
@@ -1394,18 +1409,7 @@ export class InstanceAiSettingsService {
 	async resolveModelConfigForVerification(user: User, modelName?: string): Promise<ModelConfig> {
 		const config = await this.resolveModelConfig(user);
 		if (!modelName) return config;
-		if (typeof config === 'string') {
-			const provider = config.includes('/') ? config.slice(0, config.indexOf('/')) : 'custom';
-			return `${provider}/${modelName}`;
-		}
-		if ('id' in config && typeof config.id === 'string' && 'url' in config) {
-			const provider = config.id.includes('/')
-				? config.id.slice(0, config.id.indexOf('/'))
-				: 'custom';
-			const id: `${string}/${string}` = `${provider}/${modelName}`;
-			return { ...config, id };
-		}
-		return config;
+		return withModelName(config, modelName) ?? config;
 	}
 
 	buildModelConfigForConnection(
@@ -1469,8 +1473,8 @@ export class InstanceAiSettingsService {
 		data: Record<string, unknown>,
 		modelName: string,
 	): ModelConfig | null {
-		const provider = CREDENTIAL_TO_MODEL_PROVIDER[credentialType];
-		if (!provider) {
+		const credentialProvider = CREDENTIAL_TO_MODEL_PROVIDER[credentialType];
+		if (!credentialProvider) {
 			return null;
 		}
 
@@ -1478,10 +1482,23 @@ export class InstanceAiSettingsService {
 		const urlField = URL_FIELD_MAP[credentialType];
 		const rawUrl = urlField ? data[urlField] : undefined;
 		const baseUrl = typeof rawUrl === 'string' ? rawUrl : '';
+		// The UI saves its self-hosted option as an OpenAI credential with a custom URL.
+		// These servers speak /chat/completions, so build them like an env `custom/` model.
+		const provider =
+			credentialType === 'openAiApi' && baseUrl && isOpenAiCustomEndpoint(baseUrl)
+				? 'custom'
+				: credentialProvider;
 		const id: `${string}/${string}` = `${provider}/${modelName}`;
 		if (!baseUrl && !apiKey) return null;
 		const headers = modelCredentialHeaders(credentialType, data);
-		return { id, url: baseUrl, ...(apiKey ? { apiKey } : {}), ...(headers ? { headers } : {}) };
+		return {
+			kind: 'endpoint',
+			id,
+			url: baseUrl,
+			...(apiKey ? { apiKey } : {}),
+			...(headers ? { headers } : {}),
+			...this.customModelOptionsFor(id),
+		};
 	}
 
 	// ── Private helpers ───────────────────────────────────────────────────
@@ -1505,12 +1522,6 @@ export class InstanceAiSettingsService {
 		'modelConnection',
 		'sandboxConnection',
 		'searchConnection',
-	];
-
-	/** User preference fields sourced from environment variables only. */
-	private static readonly MANAGED_PREFERENCE_FIELDS: readonly string[] = [
-		'credentialId',
-		'modelName',
 	];
 
 	private rejectEnvironmentManagedFields(update: InstanceAiAdminSettingsUpdateRequest): void {
@@ -1662,6 +1673,7 @@ export class InstanceAiSettingsService {
 
 		if (modelUrl) {
 			return {
+				kind: 'endpoint',
 				id,
 				url: modelUrl,
 				...(modelApiKey ? { apiKey: modelApiKey } : {}),
@@ -1671,6 +1683,7 @@ export class InstanceAiSettingsService {
 
 		if (modelApiKey) {
 			return {
+				kind: 'endpoint',
 				id,
 				url: '',
 				apiKey: modelApiKey,
@@ -1706,6 +1719,7 @@ export class InstanceAiSettingsService {
 		const googleCredentials = this.config.vertexServiceAccountJson?.trim() || undefined;
 
 		return {
+			kind: 'vertex-anthropic',
 			id,
 			project: this.resolveVertexProjectId(),
 			location: this.resolveVertexLocation(),
@@ -1755,10 +1769,14 @@ export class InstanceAiSettingsService {
 			this.config.n8nSandboxServiceUrl =
 				this.environmentN8nSandboxServiceUrl || persisted.n8nSandboxServiceUrl || '';
 		}
-		if (persisted.localGatewayDisabled !== undefined)
-			c.localGatewayDisabled = persisted.localGatewayDisabled;
 		if (persisted.browserUseEnabled !== undefined)
 			c.browserUseEnabled = persisted.browserUseEnabled;
+		if (persisted.cloudBrowserEnabled !== undefined)
+			c.cloudBrowserEnabled = persisted.cloudBrowserEnabled;
+		if (persisted.cloudBrowserSavedLoginsMode !== undefined)
+			this.cloudBrowserSavedLoginsMode = persisted.cloudBrowserSavedLoginsMode;
+		if (persisted.cloudBrowserSavedLoginSites !== undefined)
+			this.cloudBrowserSavedLoginSites = persisted.cloudBrowserSavedLoginSites;
 	}
 
 	private readUserPreferences(user: User): UserInstanceAiPreferences {
@@ -1779,8 +1797,10 @@ export class InstanceAiSettingsService {
 			modelName: this.adminModelName,
 			searchDisabled: this.searchDisabled,
 			n8nSandboxServiceUrl: this.adminN8nSandboxServiceUrl,
-			localGatewayDisabled: c.localGatewayDisabled,
 			browserUseEnabled: c.browserUseEnabled,
+			cloudBrowserEnabled: c.cloudBrowserEnabled,
+			cloudBrowserSavedLoginsMode: this.cloudBrowserSavedLoginsMode,
+			cloudBrowserSavedLoginSites: [...this.cloudBrowserSavedLoginSites],
 		};
 	}
 
@@ -1851,7 +1871,9 @@ export class InstanceAiSettingsService {
 			this.eventService.emit('instance-ai-settings-updated', {
 				mcpSettingsChanged:
 					current.mcpServers !== previous.mcpServers ||
-					current.mcpAccessEnabled !== previous.mcpAccessEnabled,
+					current.mcpAccessEnabled !== previous.mcpAccessEnabled ||
+					current.permissions?.mcpRead !== previous.permissions?.mcpRead ||
+					current.permissions?.mcpWrite !== previous.permissions?.mcpWrite,
 				credentialSelections,
 			});
 		} catch (error) {
@@ -1862,4 +1884,43 @@ export class InstanceAiSettingsService {
 				});
 		}
 	}
+}
+
+/**
+ * Whether the update changes the saved login mode without sending sites. The list belongs to its
+ * mode, so an allow list never becomes a block list, and a list does not come back after saved
+ * logins were off. Compared with the stored settings, so a main with old settings applies it too.
+ */
+function clearsSavedLoginSites(
+	current: PersistedAdminSettings,
+	update: Pick<
+		PersistedAdminSettings,
+		'cloudBrowserSavedLoginsMode' | 'cloudBrowserSavedLoginSites'
+	>,
+): boolean {
+	const newMode = update.cloudBrowserSavedLoginsMode;
+	if (newMode === undefined || newMode === current.cloudBrowserSavedLoginsMode) return false;
+	return update.cloudBrowserSavedLoginSites === undefined;
+}
+
+/**
+ * The registrable domains of the sites an admin entered, without duplicates. Rejects an entry
+ * without one, so the admin sees the mistake instead of a site that never matches.
+ */
+async function toSavedLoginSites(sites: string[]): Promise<string[]> {
+	const domains = new Set<string>();
+	const invalidSites: string[] = [];
+	for (const site of sites) {
+		const domain = await toSavedLoginSite(site);
+		if (domain) domains.add(domain);
+		else invalidSites.push(site);
+	}
+	// All of them at once, so the admin can fix every site before the next save. The settings
+	// page builds its own message from `invalidSites`.
+	if (invalidSites.length > 0) {
+		throw new UnprocessableRequestError('Some saved login sites are not valid', undefined, {
+			invalidSites,
+		});
+	}
+	return [...domains];
 }

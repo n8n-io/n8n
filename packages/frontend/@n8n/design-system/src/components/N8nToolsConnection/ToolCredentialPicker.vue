@@ -7,9 +7,11 @@ import N8nIconButton from '../N8nIconButton';
 import N8nSpinner from '../N8nSpinner';
 import N8nTooltip from '../N8nTooltip';
 import { useI18n } from '@n8n/i18n';
+import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import {
 	hasToolConnection,
 	TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY,
+	type ToolConnectionCredentialAdapter,
 	type ToolConnectionItem,
 	type ToolCredentialRef,
 } from './types';
@@ -18,10 +20,15 @@ const props = withDefaults(
 	defineProps<{
 		item: ToolConnectionItem;
 		credentials: ToolCredentialRef[];
-		connectVariant?: 'solid' | 'subtle';
+		connectVariant?: 'solid' | 'brand' | 'outline';
+		teleported?: boolean;
+		showConnectedIcon?: boolean;
+		adapter?: ToolConnectionCredentialAdapter | null;
 	}>(),
 	{
 		connectVariant: 'solid',
+		teleported: true,
+		showConnectedIcon: true,
 	},
 );
 
@@ -35,19 +42,41 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 
-const adapter = inject(TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY, null);
+const injectedAdapter = inject(TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY, null);
+const adapter = computed(() => props.adapter ?? injectedAdapter);
 
 const isOpen = ref(false);
 const searchQuery = ref('');
 
+function open() {
+	if (props.item.status !== 'connecting') isOpen.value = true;
+}
+defineExpose({ open });
+
+const aiGatewayRef = computed(() => props.credentials.find((credential) => credential.aiGateway));
+const ownRefs = computed(() => props.credentials.filter((credential) => !credential.aiGateway));
+const isAiGatewayOnly = computed(
+	() => aiGatewayRef.value !== undefined && ownRefs.value.length === 0,
+);
+const isAiGatewaySelected = computed(
+	() => aiGatewayRef.value?.credentialId === AI_GATEWAY_MANAGED_TAG,
+);
+const aiGatewayLabel = computed(() => i18n.baseText('aiGateway.credentialMode.n8nConnect.title'));
+
+function pickAiGateway() {
+	if (aiGatewayRef.value)
+		emit('select-credential', props.item, aiGatewayRef.value.authType, AI_GATEWAY_MANAGED_TAG);
+}
+
 const selectedCredentialIds = computed(() =>
-	props.credentials.map((c) => c.credentialId).filter((id): id is string => Boolean(id)),
+	ownRefs.value.map((c) => c.credentialId).filter((id): id is string => Boolean(id)),
 );
 
 const availableCredentials = computed(() => {
-	if (!adapter) return [];
-	return props.credentials.flatMap((cred) =>
-		adapter.getCredentialsByType(cred.authType).map((c) => ({
+	const credentialAdapter = adapter.value;
+	if (!credentialAdapter) return [];
+	return ownRefs.value.flatMap((cred) =>
+		credentialAdapter.getCredentialsByType(cred.authType).map((c) => ({
 			id: c.id,
 			name: c.name,
 			authType: cred.authType,
@@ -57,6 +86,11 @@ const availableCredentials = computed(() => {
 });
 
 const statusLabel = computed(() => {
+	if (isAiGatewaySelected.value) return aiGatewayLabel.value;
+	const selected = availableCredentials.value.find((credential) =>
+		selectedCredentialIds.value.includes(credential.id),
+	);
+	if (selected) return selected.name;
 	if (props.item.status === 'connected') {
 		return i18n.baseText('tools.connection.action.connected');
 	}
@@ -75,19 +109,30 @@ type CredentialMenuData = {
 const credentialMenuItems = computed<Array<DropdownMenuItemProps<string, CredentialMenuData>>>(
 	() => {
 		const query = searchQuery.value.trim().toLowerCase();
-		return availableCredentials.value
-			.filter((credential) => !query || credential.name.toLowerCase().includes(query))
-			.map((credential) => ({
-				id: `${credential.authType}:${credential.id}`,
-				label: credential.name,
-				testId: 'tool-credential-picker-row',
-				checked: selectedCredentialIds.value.includes(credential.id),
-				data: {
-					authType: credential.authType,
-					credentialId: credential.id,
-					...(credential.authDisplayName ? { authDisplayName: credential.authDisplayName } : {}),
-				},
-			}));
+		const items: Array<DropdownMenuItemProps<string, CredentialMenuData>> =
+			availableCredentials.value
+				.filter((credential) => !query || credential.name.toLowerCase().includes(query))
+				.map((credential) => ({
+					id: `${credential.authType}:${credential.id}`,
+					label: credential.name,
+					testId: 'tool-credential-picker-row',
+					checked: selectedCredentialIds.value.includes(credential.id),
+					data: {
+						authType: credential.authType,
+						credentialId: credential.id,
+						...(credential.authDisplayName ? { authDisplayName: credential.authDisplayName } : {}),
+					},
+				}));
+		if (aiGatewayRef.value && aiGatewayLabel.value.toLowerCase().includes(query)) {
+			items.unshift({
+				id: AI_GATEWAY_MANAGED_TAG,
+				label: aiGatewayLabel.value,
+				checked: isAiGatewaySelected.value,
+				icon: { type: 'icon', value: 'wallet' },
+				testId: 'tool-credential-picker-ai-gateway-row',
+			});
+		}
+		return items;
 	},
 );
 
@@ -95,18 +140,20 @@ watch(isOpen, (open) => {
 	if (open) {
 		emit('credential-dropdown-open', props.item);
 	} else {
+		searchQuery.value = '';
 		emit('credential-dropdown-close', props.item);
 	}
 });
 
 function pickCredential(itemId: string) {
+	if (itemId === AI_GATEWAY_MANAGED_TAG) return pickAiGateway();
 	const credential = credentialMenuItems.value.find((item) => item.id === itemId)?.data;
 	if (!credential) return;
 	emit('select-credential', props.item, credential.authType, credential.credentialId);
 }
 
 const creatableCredentials = computed(() =>
-	props.credentials.filter(
+	ownRefs.value.filter(
 		(credential, index, credentials) =>
 			credentials.findIndex(({ authType }) => authType === credential.authType) === index,
 	),
@@ -124,12 +171,12 @@ function createCredential(authType: string, source: 'direct' | 'dropdown') {
 			? creatableCredentials.value.map((credential) => credential.authType)
 			: undefined;
 
-	adapter?.openNewCredential(authType, props.item, credentialTypes);
+	adapter.value?.openNewCredential(authType, props.item, credentialTypes);
 	isOpen.value = false;
 }
 
 function editCredential(credentialId: string) {
-	adapter?.openExistingCredential(credentialId);
+	adapter.value?.openExistingCredential(credentialId);
 	isOpen.value = false;
 }
 </script>
@@ -143,15 +190,33 @@ function editCredential(credentialId: string) {
 		<N8nSpinner size="small" />
 		{{ i18n.baseText('tools.connection.action.connecting') }}
 	</span>
+	<span
+		v-else-if="isAiGatewayOnly && item.status === 'connected'"
+		:class="$style.statusMarker"
+		data-test-id="tool-credential-picker-ai-gateway-connected"
+	>
+		<N8nIcon v-if="showConnectedIcon" icon="check" :size="12" :class="$style.statusIconConnected" />
+		{{ aiGatewayLabel }}
+	</span>
+	<N8nButton
+		v-else-if="isAiGatewayOnly && !hasToolConnection(item.status)"
+		:variant="connectVariant"
+		size="small"
+		data-test-id="tool-credential-picker-ai-gateway"
+		@click="pickAiGateway"
+	>
+		{{ i18n.baseText('tools.connection.action.connect') }}
+	</N8nButton>
 	<N8nDropdownMenu
 		v-else-if="
 			hasToolConnection(item.status) ||
+			aiGatewayRef !== undefined ||
 			availableCredentials.length > 0 ||
 			creatableCredentials.length > 1
 		"
 		v-model="isOpen"
 		:items="credentialMenuItems"
-		:teleported="true"
+		:teleported="teleported"
 		:search-placeholder="i18n.baseText('tools.connection.credentialPicker.search')"
 		:empty-text="i18n.baseText('tools.connection.credentialPicker.noResults')"
 		content-test-id="tool-credential-picker"
@@ -169,7 +234,7 @@ function editCredential(credentialId: string) {
 				data-test-id="tool-credential-picker-trigger-disconnected"
 			>
 				<N8nIcon icon="circle-x" :size="14" :class="$style.statusIconDisconnected" />
-				<span>{{ statusLabel }}</span>
+				<span :class="$style.statusLabel" :title="statusLabel">{{ statusLabel }}</span>
 				<N8nIcon icon="chevron-down" :size="12" />
 			</N8nButton>
 			<N8nButton
@@ -178,8 +243,13 @@ function editCredential(credentialId: string) {
 				size="small"
 				:data-test-id="`tool-credential-picker-trigger-${item.status}`"
 			>
-				<N8nIcon icon="check" :size="14" :class="$style.statusIconConnected" />
-				<span>{{ statusLabel }}</span>
+				<N8nIcon
+					v-if="showConnectedIcon"
+					icon="check"
+					:size="12"
+					:class="$style.statusIconConnected"
+				/>
+				<span :class="$style.statusLabel" :title="statusLabel">{{ statusLabel }}</span>
 			</N8nButton>
 			<N8nButton
 				v-else
@@ -255,6 +325,13 @@ function editCredential(credentialId: string) {
 	white-space: nowrap;
 }
 
+.statusLabel {
+	max-width: 180px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .itemIcon {
 	opacity: 0;
 	pointer-events: none;
@@ -262,7 +339,8 @@ function editCredential(credentialId: string) {
 }
 
 :global([role='menuitem']:hover) .itemIcon,
-:global([role='menuitem'][aria-selected='true']) .itemIcon {
+:global([role='menuitem'][data-virtual-highlighted]) .itemIcon,
+:global([role='menuitem']:focus-within) .itemIcon {
 	opacity: 1;
 	pointer-events: auto;
 }

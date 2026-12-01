@@ -6,6 +6,10 @@ import type { InlineConfig } from 'vitest/node';
 
 import { changedFileCoverage } from './changed-file-coverage.js';
 import { coverageExcludes } from './coverage-excludes.js';
+import { profilingConfig, profilingReporters } from './profiling.js';
+import { retryConfig } from './retry.js';
+
+export { profilingReporters } from './profiling.js';
 
 /**
  * Pin dual-build (ESM+CJS) deps to their CJS entry so a single class identity is shared
@@ -52,17 +56,21 @@ export const forkPoolOptions = (): InlineConfig => {
  * Use this when you need to spread the config into workspace projects.
  */
 export const createBaseInlineConfig = (options: InlineConfig = {}): InlineConfig => ({
+	...profilingConfig(),
 	silent: true,
 	globals: true,
 	// Restore `vi.spyOn` spies to their original implementation before each test, so
 	// spies set up once don't leak across tests. Packages may override via `options`.
 	restoreMocks: true,
 	environment: 'node',
+	// Tests near the 5 s vitest default fail on a busy CI runner, and master runs do
+	// not retry. Keep in sync with `frontend.ts`.
+	testTimeout: 10_000,
 	// Inline so vitest maps the `vitest` import inside it to the running instance.
 	// Externalized, pnpm can link it to a second vitest copy, which breaks snapshot state.
 	server: { deps: { inline: ['vitest-mock-extended'] } },
 	...forkPoolOptions(),
-	reporters: process.env.CI === 'true' ? ['default', 'junit'] : ['default'],
+	...retryConfig(),
 	outputFile: { junit: './junit.xml' },
 	...(process.env.COVERAGE_ENABLED === 'true'
 		? {
@@ -78,6 +86,9 @@ export const createBaseInlineConfig = (options: InlineConfig = {}): InlineConfig
 			}
 		: {}),
 	...options,
+	reporters: profilingReporters(
+		options.reporters ?? (process.env.CI === 'true' ? ['default', 'junit'] : ['default']),
+	),
 });
 
 export const createVitestConfig = (

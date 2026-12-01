@@ -6,11 +6,13 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { CLIENT_CAPABILITIES_META_KEY } from '@modelcontextprotocol/server';
 import type { InputRequiredResult } from '@modelcontextprotocol/server';
 
-import { AiPreferenceScopeFullError } from '@/errors/response-errors/ai-preference-scope-full.error';
+import {
+	AiPreferenceScopeFullError,
+	AiPreferenceService,
+	UrlService,
+	TelemetryProxy,
+} from '@n8n/backend-services';
 import { BadRequestError, ConflictError, ForbiddenError } from '@n8n/errors';
-import { AiPreferenceService } from '@/services/ai-preference.service';
-import { UrlService } from '@n8n/backend-services';
-import { Telemetry } from '@/telemetry';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import type { ToolHandlerResult } from '../mcp.types';
@@ -45,6 +47,7 @@ const dto = (overrides: Partial<AiPreferenceDto> = {}): AiPreferenceDto => ({
 	projectId: null,
 	project: null,
 	source: 'mcp',
+	createdBy: null,
 	scopes: ['aiPreference:read', 'aiPreference:update', 'aiPreference:delete'],
 	createdAt: new Date(Date.now() - 30_000).toISOString(),
 	updatedAt: new Date().toISOString(),
@@ -60,7 +63,7 @@ const createMocks = ({ as = user }: { as?: User } = {}) => {
 		update: vi.fn(),
 		undoWrite: vi.fn(),
 	});
-	const telemetry = mockInstance(Telemetry, { track: vi.fn() });
+	const telemetry = mockInstance(TelemetryProxy, { track: vi.fn() });
 	const urlService = mockInstance(UrlService, {
 		getInstanceBaseUrl: vi.fn().mockReturnValue('https://n8n.example.com'),
 	});
@@ -180,15 +183,27 @@ describe('save_user_preference MCP tool', () => {
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CONTEXT.ASSISTANT_SAVED_PREFERENCE,
-				{ surface: 'mcp', scope_type: 'user', text_length: TEXT.length, replaced_existing: false },
+				{
+					user_id: 'user-1',
+					surface: 'mcp',
+					scope_type: 'user',
+					text_length: TEXT.length,
+					replaced_existing: false,
+				},
 			);
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CONTEXT.PREFERENCE_CONFIRMATION_SHOWN,
-				{ surface: 'mcp', scope_type: 'user', text_length: TEXT.length },
+				{ user_id: 'user-1', surface: 'mcp', scope_type: 'user', text_length: TEXT.length },
 			);
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CONTEXT.PREFERENCE_CONFIRMATION_RESOLVED,
-				{ surface: 'mcp', outcome: 'accepted', scope_type: 'user', text_length: TEXT.length },
+				{
+					user_id: 'user-1',
+					surface: 'mcp',
+					outcome: 'accepted',
+					scope_type: 'user',
+					text_length: TEXT.length,
+				},
 			);
 		});
 
@@ -272,7 +287,13 @@ describe('save_user_preference MCP tool', () => {
 				expect(text(result)).toContain('Nothing was saved');
 				expect(telemetry.track).toHaveBeenCalledWith(
 					TELEMETRY_EVENT.CONTEXT.PREFERENCE_WRITE_REJECTED,
-					{ surface: 'mcp', reason, scope_type: 'user', text_length: TEXT.length },
+					{
+						user_id: 'user-1',
+						surface: 'mcp',
+						reason,
+						scope_type: 'user',
+						text_length: TEXT.length,
+					},
 				);
 			},
 		);
@@ -316,7 +337,7 @@ describe('save_user_preference MCP tool', () => {
 			expect(message).toContain('"Save, update and undo AI preferences" permission');
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CONTEXT.PREFERENCE_CONFIRMATION_SHOWN,
-				{ surface: 'mcp', scope_type: 'user', text_length: TEXT.length },
+				{ user_id: 'user-1', surface: 'mcp', scope_type: 'user', text_length: TEXT.length },
 			);
 		});
 
@@ -364,6 +385,7 @@ describe('save_user_preference MCP tool', () => {
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CONTEXT.PREFERENCE_SCOPE_ACCEPTED,
 				{
+					user_id: 'user-1',
 					surface: 'mcp',
 					offered_scope: 'user',
 					accepted_scope: 'instance',
@@ -372,7 +394,13 @@ describe('save_user_preference MCP tool', () => {
 			);
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CONTEXT.USER_UPDATED_PREFERENCE,
-				{ scope_type: 'instance', text_length: TEXT.length, scope_changed: true, surface: 'mcp' },
+				{
+					user_id: 'user-1',
+					scope_type: 'instance',
+					text_length: TEXT.length,
+					scope_changed: true,
+					surface: 'mcp',
+				},
 			);
 		});
 
@@ -436,6 +464,7 @@ describe('save_user_preference MCP tool', () => {
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CONTEXT.PREFERENCE_CONFIRMATION_RESOLVED,
 				{
+					user_id: 'user-1',
 					surface: 'mcp',
 					outcome: 'accepted_after_edit',
 					scope_type: 'user',
@@ -460,6 +489,7 @@ describe('save_user_preference MCP tool', () => {
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CONTEXT.USER_DELETED_PREFERENCES,
 				{
+					user_id: 'user-1',
 					count: 1,
 					source: 'rejected',
 					scope_types: ['user'],
@@ -470,7 +500,13 @@ describe('save_user_preference MCP tool', () => {
 			// The removal closes the funnel the write opened with `accepted`.
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CONTEXT.PREFERENCE_CONFIRMATION_RESOLVED,
-				{ surface: 'mcp', outcome: 'rejected', scope_type: 'user', text_length: TEXT.length },
+				{
+					user_id: 'user-1',
+					surface: 'mcp',
+					outcome: 'rejected',
+					scope_type: 'user',
+					text_length: TEXT.length,
+				},
 			);
 		});
 
@@ -535,8 +571,72 @@ describe('save_user_preference MCP tool', () => {
 			});
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CONTEXT.PREFERENCE_WRITE_REJECTED,
-				{ surface: 'mcp', reason: 'too_long', scope_type: 'user', text_length: tooLong.length },
+				{
+					user_id: 'user-1',
+					surface: 'mcp',
+					reason: 'too_long',
+					scope_type: 'user',
+					text_length: tooLong.length,
+				},
 			);
+		});
+
+		test.each(['user', 'instance'] as const)(
+			'reports an unknown saved state when a concurrent change refuses the %s review edit',
+			async (scope) => {
+				const { aiPreferenceService, telemetry, tool } = createMocks({ as: admin });
+				const message = 'The Preference changed. Reload it and try again.';
+				const write =
+					scope === 'user' ? aiPreferenceService.updateContent : aiPreferenceService.update;
+				write.mockRejectedValue(new ConflictError(message, undefined, { reason: 'stale' }));
+
+				const result = await tool.handler(
+					{ content: TEXT },
+					ctx({
+						elicitation: true,
+						review: { action: 'accept', content: { text: 'Other.', scope } },
+					}),
+				);
+
+				expect(isInputRequired(result)).toBe(false);
+				if (isInputRequired(result)) return;
+				expect(result.isError).toBe(true);
+				expect(structured(result)).toEqual({ saved: null, error: message, reason: 'failed' });
+				expect(tool.config.outputSchema!.saved.safeParse(null).success).toBe(true);
+				expect(text(result)).toContain('Read get_user_preferences');
+				expect(text(result)).not.toContain(TEXT);
+				expect(text(result)).not.toContain('for the user only');
+				expect(aiPreferenceService.create).not.toHaveBeenCalled();
+				expect(telemetry.track).toHaveBeenCalledTimes(1);
+				expect(telemetry.track).toHaveBeenCalledWith(
+					USER_CALLED_MCP_TOOL_EVENT,
+					expect.objectContaining({
+						results: { success: false, error: message, data: { reason: 'failed' } },
+					}),
+				);
+			},
+		);
+
+		test('reports an unknown saved state when a concurrent change refuses removal', async () => {
+			const { aiPreferenceService, telemetry, tool } = createMocks();
+			const message = 'The Preference changed. Reload it and try again.';
+			aiPreferenceService.undoWrite.mockRejectedValue(
+				new ConflictError(message, undefined, { reason: 'stale' }),
+			);
+
+			const result = await tool.handler(
+				{ content: TEXT },
+				ctx({ elicitation: true, review: { action: 'decline' } }),
+			);
+
+			expect(isInputRequired(result)).toBe(false);
+			if (isInputRequired(result)) return;
+			expect(result.isError).toBe(true);
+			expect(structured(result)).toEqual({ saved: null, error: message, reason: 'failed' });
+			expect(text(result)).toContain('Read get_user_preferences');
+			expect(text(result)).not.toContain('The preference is still saved');
+			expect(aiPreferenceService.create).not.toHaveBeenCalled();
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
 		});
 
 		test('reports a refused edit and states that the original text stands', async () => {

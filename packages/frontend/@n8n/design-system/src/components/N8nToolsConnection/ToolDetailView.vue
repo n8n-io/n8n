@@ -6,9 +6,8 @@ import N8nNodeIcon from '../N8nNodeIcon';
 import N8nText from '../N8nText';
 import { useI18n } from '@n8n/i18n';
 import DefaultDetailBody from './DefaultDetailBody.vue';
-import McpDetailBody from './McpDetailBody.vue';
 import ToolCredentialPicker from './ToolCredentialPicker.vue';
-import { resolveToolItemIcon } from './toolItemIcon';
+import { resolveToolItemNodeIcon } from './toolItemIcon';
 import type { ToolConnectionItem } from './types';
 
 const props = defineProps<{
@@ -44,7 +43,7 @@ const placeholderIcon = computed(() => {
 	}
 });
 
-const resolvedIcon = computed(() => resolveToolItemIcon(props.item));
+const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 </script>
 
 <template>
@@ -100,8 +99,7 @@ const resolvedIcon = computed(() => resolveToolItemIcon(props.item));
 
 		<div :class="$style.bodyWrapper">
 			<slot name="body" :item="item">
-				<McpDetailBody v-if="item.kind === 'mcp-server'" :item="item" />
-				<DefaultDetailBody v-else :item="item" />
+				<DefaultDetailBody :item="item" />
 			</slot>
 		</div>
 	</div>

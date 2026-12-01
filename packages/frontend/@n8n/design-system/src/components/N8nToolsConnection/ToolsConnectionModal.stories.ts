@@ -155,7 +155,7 @@ function renderWithTrigger(
 							tag="a"
 							href="https://example.com/suggest-tool"
 							target="_blank"
-							variant="subtle"
+							variant="brand"
 						>
 							Suggest a tool
 						</N8nButton>

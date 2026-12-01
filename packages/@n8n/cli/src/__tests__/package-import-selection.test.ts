@@ -15,8 +15,9 @@ interface ImportSelectionFlags {
 	selectedProjectId: string;
 	selectedWorkflowIds?: string[];
 	deletedWorkflowIds?: string[];
-	workflowConflictPolicy?: string;
-	workflowIdPolicy?: string;
+	conflictPolicy?: string;
+	idPolicy?: string;
+	overwriteDeletionPolicy?: string;
 }
 
 interface ImportSelectionInternals {
@@ -52,8 +53,9 @@ describe('package import-selection command', () => {
 			selectedProjectId: 'sp-1',
 			selectedWorkflowIds: ['w-1', 'w-2'],
 			deletedWorkflowIds: ['w-3'],
-			workflowConflictPolicy: 'skip',
-			workflowIdPolicy: 'new',
+			conflictPolicy: 'skip',
+			idPolicy: 'source',
+			overwriteDeletionPolicy: 'hard-delete',
 		});
 
 		await command.run();
@@ -64,11 +66,15 @@ describe('package import-selection command', () => {
 			filename: 'export.n8np',
 		});
 		expect(importPackageSelection.mock.calls[0][1]).toStrictEqual({
+			preferenceConflictPolicy: undefined,
+			deletedPreferenceIds: undefined,
+			selectedPreferenceIds: undefined,
 			selectedProjectId: 'sp-1',
 			selectedWorkflowIds: ['w-1', 'w-2'],
 			deletedWorkflowIds: ['w-3'],
-			workflowConflictPolicy: 'skip',
-			workflowIdPolicy: 'new',
+			conflictPolicy: 'skip',
+			idPolicy: 'source',
+			overwriteDeletionPolicy: 'hard-delete',
 		});
 	});
 
@@ -76,30 +82,39 @@ describe('package import-selection command', () => {
 		const { command, importPackageSelection } = stubCommand({
 			file: '/tmp/export.n8np',
 			selectedProjectId: 'sp-1',
-			workflowConflictPolicy: 'new-version',
+			conflictPolicy: 'new-version',
 		});
 
 		await command.run();
 
 		expect(importPackageSelection.mock.calls[0][1]).toStrictEqual({
+			preferenceConflictPolicy: undefined,
+			deletedPreferenceIds: undefined,
+			selectedPreferenceIds: undefined,
 			selectedProjectId: 'sp-1',
 			selectedWorkflowIds: [],
 			deletedWorkflowIds: undefined,
-			workflowConflictPolicy: 'new-version',
-			workflowIdPolicy: undefined,
+			conflictPolicy: 'new-version',
+			idPolicy: undefined,
+			overwriteDeletionPolicy: undefined,
 		});
 	});
 
 	it('defines the enum flags with kebab aliases and the full server option lists', () => {
-		const conflictPolicy = PackageImportSelection.flags.workflowConflictPolicy;
-		expect(conflictPolicy.aliases).toEqual(['workflow-conflict-policy']);
+		const conflictPolicy = PackageImportSelection.flags.conflictPolicy;
+		expect(conflictPolicy.aliases).toEqual(['conflict-policy']);
 		expect(conflictPolicy.options).toEqual(['new-version', 'fail', 'skip']);
 		expect(conflictPolicy.default).toBe('new-version');
 
-		const idPolicy = PackageImportSelection.flags.workflowIdPolicy;
-		expect(idPolicy.aliases).toEqual(['workflow-id-policy']);
-		expect(idPolicy.options).toEqual(['new', 'source']);
+		const idPolicy = PackageImportSelection.flags.idPolicy;
+		expect(idPolicy.aliases).toEqual(['id-policy']);
+		expect(idPolicy.options).toEqual(['source']);
 		expect(idPolicy.default).toBeUndefined();
+
+		const deletionPolicy = PackageImportSelection.flags.overwriteDeletionPolicy;
+		expect(deletionPolicy.aliases).toEqual(['overwrite-deletion-policy']);
+		expect(deletionPolicy.options).toEqual(['archive', 'hard-delete']);
+		expect(deletionPolicy.default).toBeUndefined();
 	});
 
 	// Use the real parser to verify flag defaults, aliases, and array parsing.
@@ -120,6 +135,26 @@ describe('package import-selection command', () => {
 			await command.run();
 			return importPackageSelection;
 		}
+
+		it('parses Preference selection and explicit removals', async () => {
+			const selected = 'b86d323f-c829-4cd9-877e-c34a80cb6dfa';
+			const removed = '7dfb1649-a8b9-49bf-bbed-5a3c933584b2';
+			const importPackageSelection = await runWithArgv([
+				'--file=/tmp/export.n8np',
+				'--selected-project-id=team',
+				`--selected-preference-ids=${selected}`,
+				`--deleted-preference-ids=${removed}`,
+				'--preference-conflict-policy=replace',
+			]);
+			expect(importPackageSelection).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					selectedPreferenceIds: [selected],
+					deletedPreferenceIds: [removed],
+					preferenceConflictPolicy: 'replace',
+				}),
+			);
+		});
 
 		it('splits comma-separated id lists into arrays', async () => {
 			const importPackageSelection = await runWithArgv([
@@ -144,11 +179,17 @@ describe('package import-selection command', () => {
 				'--selected-project-id=sp-1',
 				'--selected-workflow-ids=w-1',
 				'--selected-workflow-ids=w-2',
+				'--conflict-policy=skip',
+				'--id-policy=source',
 			]);
 
 			expect(importPackageSelection).toHaveBeenCalledWith(
 				expect.anything(),
-				expect.objectContaining({ selectedWorkflowIds: ['w-1', 'w-2'] }),
+				expect.objectContaining({
+					selectedWorkflowIds: ['w-1', 'w-2'],
+					conflictPolicy: 'skip',
+					idPolicy: 'source',
+				}),
 			);
 		});
 
@@ -163,9 +204,27 @@ describe('package import-selection command', () => {
 				expect.objectContaining({
 					selectedProjectId: 'sp-1',
 					selectedWorkflowIds: [],
-					workflowConflictPolicy: 'new-version',
+					conflictPolicy: 'new-version',
 				}),
 			);
+		});
+
+		it.each([
+			'workflow-conflict-policy',
+			'workflowConflictPolicy',
+			'workflow-id-policy',
+			'workflowIdPolicy',
+			'agent-id-policy',
+			'agentIdPolicy',
+			'workflow-publishing-policy',
+			'workflowPublishingPolicy',
+			'agent-publishing-policy',
+			'agentPublishingPolicy',
+			'publishing-policy',
+		])('rejects the unsupported --%s flag', async (flag) => {
+			await expect(
+				runWithArgv(['--file=/tmp/export.n8np', '--selected-project-id=sp-1', `--${flag}=source`]),
+			).rejects.toThrow(/Nonexistent flag/i);
 		});
 
 		it('requires the --file flag', async () => {

@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import { CREDENTIAL_DESCRIPTIONS_FLAG } from '@n8n/api-types';
-import { usePostHog } from '@/app/stores/posthog.store';
 import { useCredentialOAuth } from '../useCredentialOAuth';
 import { OAUTH_FLOW_TIMEOUT } from '../oauthCallback';
 import { useCredentialsStore } from '../../credentials.store';
@@ -272,6 +270,29 @@ describe('useCredentialOAuth', () => {
 			credentialsStore.state.credentialTypes.slackOAuth2Api = {
 				...slackOAuth2Api,
 				__overwrittenProperties: ['someOtherProp'],
+			};
+
+			const { canOAuthCredentialQuickConnect } = useCredentialOAuth();
+			expect(canOAuthCredentialQuickConnect('slackOAuth2Api')).toBe(false);
+		});
+
+		// Jira's shape: the instance supplies the OAuth app, but the Site URL stays
+		// the user's to fill, so only the one-click path is lost.
+		it('should return false when a required property beyond the client pair is not overwritten', () => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.state.credentialTypes.slackOAuth2Api = {
+				...slackOAuth2Api,
+				properties: [
+					...slackOAuth2Api.properties,
+					{
+						displayName: 'Site URL',
+						name: 'domain',
+						type: 'string',
+						default: '',
+						required: true,
+					},
+				],
+				__overwrittenProperties: ['clientId', 'clientSecret'],
 			};
 
 			const { canOAuthCredentialQuickConnect } = useCredentialOAuth();
@@ -854,7 +875,7 @@ describe('useCredentialOAuth', () => {
 			mockShowMessage.mockClear();
 			mockPopup = { closed: false, close: vi.fn(), focus: vi.fn(), location: { href: '' } };
 			MockBroadcastChannel.silent = false;
-			mockedStore(useCredentialsStore).deleteCredential.mockResolvedValue();
+			mockedStore(useCredentialsStore).deleteCredential.mockResolvedValue(true);
 			vi.stubGlobal('BroadcastChannel', MockBroadcastChannel);
 			vi.stubGlobal('open', vi.fn().mockReturnValue(mockPopup));
 		});
@@ -954,9 +975,8 @@ describe('useCredentialOAuth', () => {
 			);
 		});
 
-		it('includes the description when the flag is enabled', async () => {
+		it('includes the description', async () => {
 			const credentialsStore = setupSuccessfulOAuthFlow();
-			usePostHog().overrides = { [CREDENTIAL_DESCRIPTIONS_FLAG]: { value: true } };
 
 			await useCredentialOAuth().createAndAuthorize('slackOAuth2Api', undefined, {
 				description: 'Use for production alerts',
@@ -967,21 +987,6 @@ describe('useCredentialOAuth', () => {
 				undefined,
 				undefined,
 				{ skipStoreUpdate: true, pendingAuthorization: true },
-			);
-		});
-
-		it.each([false, undefined])('omits the description when the flag is %s', async (flag) => {
-			const credentialsStore = setupSuccessfulOAuthFlow();
-			usePostHog().overrides =
-				flag === undefined ? {} : { [CREDENTIAL_DESCRIPTIONS_FLAG]: { value: flag } };
-
-			await useCredentialOAuth().createAndAuthorize('slackOAuth2Api', undefined, {
-				description: 'Use for production alerts',
-			});
-
-			expect(credentialsStore.createNewCredential).toHaveBeenCalledOnce();
-			expect(credentialsStore.createNewCredential.mock.calls[0][0]).not.toHaveProperty(
-				'description',
 			);
 		});
 

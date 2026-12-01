@@ -6,6 +6,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { mockedStore } from '@/__tests__/utils';
 import type { IUser } from '@n8n/rest-api-client/api/users';
 import { ResponseError } from '@n8n/rest-api-client';
+import { SKILLS_SORT_OPTIONS } from '@n8n/api-types';
 
 import type { Preference } from './context.types';
 import {
@@ -16,6 +17,9 @@ import {
 	preferenceUserName,
 	preferenceWriteRejectionReason,
 	toPreferencePermissions,
+	toPreferenceSortOption,
+	toSortOption,
+	keepSortOnClear,
 } from './context.utils';
 
 function preference(overrides: Partial<Preference> = {}): Preference {
@@ -27,6 +31,7 @@ function preference(overrides: Partial<Preference> = {}): Preference {
 		projectId: null,
 		project: null,
 		source: 'ui',
+		createdBy: null,
 		scopes: [],
 		createdAt: '2026-09-08T00:00:00.000Z',
 		updatedAt: '2026-09-08T00:00:00.000Z',
@@ -143,6 +148,48 @@ describe('context.utils', () => {
 		});
 	});
 
+	describe('toPreferenceSortOption', () => {
+		it('turns the table sort into the API sort', () => {
+			expect(toPreferenceSortOption([{ id: 'updatedAt', desc: false }])).toBe('updatedAt:asc');
+		});
+
+		it('falls back to the last updated rows first when the table has no sort', () => {
+			expect(toPreferenceSortOption([])).toBe('updatedAt:desc');
+		});
+	});
+
+	describe('toSortOption', () => {
+		it.each([
+			[{ id: 'name', desc: false }, 'name:asc'],
+			[{ id: 'name', desc: true }, 'name:desc'],
+			[{ id: 'updatedAt', desc: false }, 'updatedAt:asc'],
+		])('maps %o to %s for the skills list', (sort, option) => {
+			expect(toSortOption([sort], SKILLS_SORT_OPTIONS)).toBe(option);
+		});
+
+		it('drops a column that the endpoint cannot sort', () => {
+			expect(toSortOption([{ id: 'scope', desc: false }], SKILLS_SORT_OPTIONS)).toBeUndefined();
+		});
+	});
+
+	describe('keepSortOnClear', () => {
+		const byName = [{ id: 'name', desc: false }];
+
+		it('keeps a new sort on another column', () => {
+			const byUpdate = [{ id: 'updatedAt', desc: false }];
+
+			expect(keepSortOnClear(byName, byUpdate)).toEqual(byUpdate);
+		});
+
+		it('turns the order around instead of clearing it', () => {
+			expect(keepSortOnClear(byName, [])).toEqual([{ id: 'name', desc: true }]);
+		});
+
+		it('stays unsorted when nothing was sorted', () => {
+			expect(keepSortOnClear([], [])).toEqual([]);
+		});
+	});
+
 	describe('toPreferencePermissions', () => {
 		it('grants nothing when the row carries no write scopes', () => {
 			expect(toPreferencePermissions(preference({ scopes: ['aiPreference:read'] }))).toEqual({
@@ -202,6 +249,17 @@ describe('context.utils', () => {
 	});
 
 	describe('preferenceWriteRejectionReason', () => {
+		it('reports a stale write as a failure instead of a duplicate', () => {
+			expect(
+				preferenceWriteRejectionReason(
+					new ResponseError('The Preference changed. Reload it and try again.', {
+						httpStatusCode: 409,
+						meta: { reason: 'stale' },
+					}),
+				),
+			).toBe('failed');
+		});
+
 		it.each([
 			[409, 'dup', 'duplicate'],
 			[400, 'A user cannot hold more than 50 preferences', 'scope_full'],

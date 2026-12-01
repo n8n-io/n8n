@@ -1,14 +1,14 @@
 import type { Logger } from '@n8n/backend-common';
-import { UserError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 
-import type { InstanceAiMessage } from '../entities/instance-ai-message.entity';
-import type { InstanceAiThread } from '../entities/instance-ai-thread.entity';
 import {
 	InstanceAiConversationHistoryService,
 	type ScopedConversationHistory,
 } from '../instance-ai-conversation-history.service';
 import type {
+	ConversationHistoryRow,
+	ConversationThread,
 	ConversationThreadSearchRow,
 	InstanceAiConversationHistoryRepository,
 } from '../repositories/instance-ai-conversation-history.repository';
@@ -63,6 +63,9 @@ function threadHit(
 		id: PAST_THREAD_ID,
 		title: 'Weekly digest',
 		updatedAt: UPDATED_AT,
+		source: 'instance-ai',
+		userId: USER_ID,
+		projectId: PROJECT_ID,
 		...overrides,
 	};
 }
@@ -71,22 +74,20 @@ function messageRow(overrides: {
 	id?: string;
 	role: string;
 	content: string;
-	threadId?: string;
 	createdAt?: Date;
-}): InstanceAiMessage {
-	return mock<InstanceAiMessage>({
+}): ConversationHistoryRow {
+	return {
 		id: overrides.id ?? 'message-1',
-		threadId: overrides.threadId ?? PAST_THREAD_ID,
 		role: overrides.role,
 		content: overrides.content,
 		createdAt: overrides.createdAt ?? CREATED_AT,
-	});
+	};
 }
 
 /** The repository applies the projector to each row, so the mock must too. */
 function givenWindow(
 	repository: MockProxy<InstanceAiConversationHistoryRepository>,
-	window: { rows: InstanceAiMessage[]; hasMoreBefore: boolean; hasMoreAfter: boolean },
+	window: { rows: ConversationHistoryRow[]; hasMoreBefore: boolean; hasMoreAfter: boolean },
 ) {
 	repository.getConversationWindow.mockImplementation(async ({ project }) => ({
 		...window,
@@ -102,8 +103,8 @@ function givenSearchHit(
 	repos: { repository: MockProxy<InstanceAiConversationHistoryRepository> },
 	options: {
 		row?: ConversationThreadSearchRow;
-		candidates?: InstanceAiMessage[];
-		firstUserMessage?: InstanceAiMessage | null;
+		candidates?: ConversationHistoryRow[];
+		firstUserMessage?: ConversationHistoryRow | null;
 	} = {},
 ) {
 	const row = options.row ?? threadHit();
@@ -367,6 +368,25 @@ describe('InstanceAiConversationHistoryService', () => {
 			expect(hits[0].matchedIn).toEqual(['user-answers']);
 		});
 
+		it('renders ask-user answers stored under the former tool name', async () => {
+			const repos = setup();
+			givenSearchHit(repos, {
+				candidates: [
+					messageRow({
+						role: 'assistant',
+						content: askUserContent(
+							[{ question: 'Which timezone?', selectedOptions: ['Europe/Berlin'] }],
+							{ toolName: 'ask-user' },
+						),
+					}),
+				],
+			});
+
+			const { hits } = await repos.history.search({ query: 'timezone', limit: 10 });
+
+			expect(hits[0].excerpts[0].text).toBe('Q: Which timezone? → A: Europe/Berlin');
+		});
+
 		it('ignores ask-user calls that were never resolved', async () => {
 			const repos = setup();
 			givenSearchHit(repos, {
@@ -508,28 +528,54 @@ describe('InstanceAiConversationHistoryService', () => {
 			expect(result.hits.map((hit) => hit.threadId)).toEqual(['thread-1', 'thread-2']);
 			expect(repository.findSearchMatchRows).toHaveBeenCalledTimes(1);
 			expect(repository.findSearchMatchRows).toHaveBeenCalledWith(
-				['thread-1', 'thread-2'],
+				[expect.objectContaining({ id: 'thread-1' }), expect.objectContaining({ id: 'thread-2' })],
 				'slack',
 				expect.any(Number),
 			);
-			expect(repository.findFirstUserMessages).toHaveBeenCalledWith(['thread-1', 'thread-2']);
+			expect(repository.findFirstUserMessages).toHaveBeenCalledWith([
+				expect.objectContaining({ id: 'thread-1' }),
+				expect.objectContaining({ id: 'thread-2' }),
+			]);
+		});
+
+		// Message reads go to the table of the runtime that stored the thread.
+		it('reads the messages of each hit from the source of its thread', async () => {
+			const { history, repository } = setup();
+			const legacy = threadHit({ id: 'thread-legacy', title: 'Slack legacy' });
+			const agent = threadHit({
+				id: 'thread-agent',
+				title: 'Slack agent',
+				source: 'assistant-agent',
+			});
+			repository.searchProjectThreadsForUser.mockResolvedValue([agent, legacy]);
+
+			const result = await history.search({ query: 'slack', limit: 2 });
+
+			expect(result.hits.map((hit) => hit.threadId)).toEqual(['thread-agent', 'thread-legacy']);
+			expect(repository.findSearchMatchRows).toHaveBeenCalledWith(
+				[agent, legacy],
+				'slack',
+				expect.any(Number),
+			);
+			expect(repository.findFirstUserMessages).toHaveBeenCalledWith([agent, legacy]);
 		});
 	});
 
 	describe('getMessages', () => {
 		function givenThread(
 			repository: MockProxy<InstanceAiConversationHistoryRepository>,
-			overrides: Partial<Pick<InstanceAiThread, 'id' | 'resourceId' | 'projectId' | 'title'>> = {},
-		) {
-			repository.findOwnedThread.mockResolvedValue(
-				mock<InstanceAiThread>({
-					id: PAST_THREAD_ID,
-					resourceId: USER_ID,
-					projectId: PROJECT_ID,
-					title: 'Weekly digest',
-					...overrides,
-				}),
-			);
+			overrides: Partial<ConversationThread> = {},
+		): ConversationThread {
+			const thread: ConversationThread = {
+				id: PAST_THREAD_ID,
+				title: 'Weekly digest',
+				source: 'instance-ai',
+				userId: USER_ID,
+				projectId: PROJECT_ID,
+				...overrides,
+			};
+			repository.findOwnedThread.mockResolvedValue(thread);
+			return thread;
 		}
 
 		async function expectNotFound(history: ScopedConversationHistory) {
@@ -559,12 +605,12 @@ describe('InstanceAiConversationHistoryService', () => {
 
 		it('reads the last five messages for a bare request', async () => {
 			const { history, repository } = setup();
-			givenThread(repository);
+			const thread = givenThread(repository);
 
 			await history.getMessages({ threadId: PAST_THREAD_ID });
 
 			expect(repository.getConversationWindow).toHaveBeenCalledWith({
-				threadId: PAST_THREAD_ID,
+				thread,
 				anchor: undefined,
 				before: 5,
 				after: 0,
@@ -574,21 +620,39 @@ describe('InstanceAiConversationHistoryService', () => {
 
 		it('reads five messages either side of an anchor', async () => {
 			const { history, repository } = setup();
-			givenThread(repository);
-			// Compare against the mock row's own createdAt: the deep-mock proxies the
-			// Date override, so a fresh Date would not be strictly equal to it.
+			const thread = givenThread(repository);
 			const anchorRow = messageRow({ id: 'anchor-1', role: 'user', content: userContent('here') });
 			repository.findMessageInThread.mockResolvedValue(anchorRow);
 
 			await history.getMessages({ threadId: PAST_THREAD_ID, aroundMessageId: 'anchor-1' });
 
+			expect(repository.findMessageInThread).toHaveBeenCalledWith(thread, 'anchor-1');
 			expect(repository.getConversationWindow).toHaveBeenCalledWith({
-				threadId: PAST_THREAD_ID,
+				thread,
 				anchor: { id: 'anchor-1', createdAt: anchorRow.createdAt },
 				before: 5,
 				after: 5,
 				project: expect.any(Function),
 			});
+		});
+
+		it('reads an Assistant agent thread from its own source', async () => {
+			const { history, repository } = setup();
+			const thread = givenThread(repository, { source: 'assistant-agent', title: '' });
+			repository.findMessageInThread.mockResolvedValue(
+				messageRow({ id: 'anchor-1', role: 'user', content: userContent('here') }),
+			);
+
+			const result = await history.getMessages({
+				threadId: PAST_THREAD_ID,
+				aroundMessageId: 'anchor-1',
+			});
+
+			expect(repository.findMessageInThread).toHaveBeenCalledWith(thread, 'anchor-1');
+			expect(repository.getConversationWindow).toHaveBeenCalledWith(
+				expect.objectContaining({ thread }),
+			);
+			expect(result).toMatchObject({ threadId: PAST_THREAD_ID, title: '' });
 		});
 
 		it('keeps a one-sided request one-sided', async () => {

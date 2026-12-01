@@ -1,16 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, useTemplateRef } from 'vue';
 import N8nIcon from '../N8nIcon';
 import N8nIconButton from '../N8nIconButton';
 import N8nNodeIcon from '../N8nNodeIcon';
-import N8nTabs from '../N8nTabs';
 import N8nText from '../N8nText';
-import type { TabOptions } from '../N8nTabs';
 import { useI18n } from '@n8n/i18n';
-import DefaultDetailBody from './DefaultDetailBody.vue';
-import McpDetailBody from './McpDetailBody.vue';
 import ToolCredentialPicker from './ToolCredentialPicker.vue';
-import { resolveToolItemIcon } from './toolItemIcon';
+import { resolveToolItemNodeIcon } from './toolItemIcon';
 import type { ToolConnectionItem, ToolConnectionSettings } from './types';
 
 const props = defineProps<{
@@ -30,21 +26,9 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const credentialPickerRef = useTemplateRef('credentialPickerRef');
 
-const resolvedIcon = computed(() => resolveToolItemIcon(props.item));
-
-type InternalTab = 'settings' | 'details';
-const activeTab = ref<InternalTab>('settings');
-const tabOptions = computed<Array<TabOptions<InternalTab>>>(() => [
-	{
-		value: 'settings',
-		label: i18n.baseText('tools.connection.tabs.settings'),
-	},
-	{
-		value: 'details',
-		label: i18n.baseText('tools.connection.tabs.details'),
-	},
-]);
+const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 
 function onSave(settings?: ToolConnectionSettings) {
 	emit('save', props.item, settings);
@@ -55,11 +39,14 @@ function onDisconnect() {
 function onClose() {
 	emit('close');
 }
+function onReconnect() {
+	credentialPickerRef.value?.open();
+}
 </script>
 
 <template>
 	<div :class="$style.container" data-test-id="tools-connection-settings">
-		<header :class="$style.header">
+		<header :class="$style.header" data-slot="dialog-header">
 			<div :class="$style.headerLeft">
 				<N8nIconButton
 					v-if="!hideBackButton"
@@ -87,6 +74,7 @@ function onClose() {
 			<div :class="$style.headerActions">
 				<ToolCredentialPicker
 					v-if="item.credentials?.length"
+					ref="credentialPickerRef"
 					:item="item"
 					:credentials="item.credentials"
 					@select-credential="
@@ -108,29 +96,15 @@ function onClose() {
 			</div>
 		</header>
 
-		<N8nTabs
-			v-model="activeTab"
-			:options="tabOptions"
-			size="small"
-			variant="modern"
-			justified
-			:class="$style.tabs"
-			data-test-id="tools-connection-settings-tabs"
-		/>
-
 		<div :class="$style.bodyWrapper">
 			<slot
-				v-if="activeTab === 'settings'"
 				name="body"
 				:item="item"
 				:on-save="onSave"
 				:on-disconnect="onDisconnect"
 				:on-close="onClose"
+				:on-reconnect="onReconnect"
 			/>
-			<template v-else>
-				<McpDetailBody v-if="item.kind === 'mcp-server'" :item="item" />
-				<DefaultDetailBody v-else :item="item" />
-			</template>
 		</div>
 	</div>
 </template>
@@ -139,11 +113,10 @@ function onClose() {
 .container {
 	display: flex;
 	flex-direction: column;
-	min-height: 100%;
-}
-
-.backButton {
-	margin-inline-start: calc(var(--spacing--2xs) * -1);
+	gap: var(--spacing--xl);
+	flex: 1 1 auto;
+	height: 100%;
+	min-height: 0;
 }
 
 .header {
@@ -151,14 +124,8 @@ function onClose() {
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--spacing--sm);
-	padding: var(--spacing--md);
-	padding-block-start: calc(var(--spacing--md) - var(--spacing--4xs));
-	padding-block-end: var(--spacing--lg);
-
-	button:last-child {
-		flex-shrink: 0;
-		margin-inline-end: calc(var(--spacing--2xs) * -1);
-	}
+	padding: var(--n8n-dialog-region--padding, var(--spacing--md));
+	padding-block-end: 0;
 }
 
 .headerLeft {
@@ -167,6 +134,10 @@ function onClose() {
 	gap: var(--spacing--2xs);
 	min-width: 0;
 	flex: 1 1 auto;
+}
+
+.backButton {
+	margin-inline-start: calc(var(--spacing--2xs) * -1);
 }
 
 .headerActions {
@@ -199,22 +170,11 @@ function onClose() {
 	text-overflow: ellipsis;
 }
 
-.tabs {
-	border-bottom: 1px solid var(--border-color);
-	flex-shrink: 0;
-}
-
 .bodyWrapper {
 	flex: 1 1 auto;
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
-	overflow-y: auto;
-	padding: var(--spacing--md);
-
-	& footer {
-		margin-inline: calc(var(--spacing--md) * -1);
-		padding-inline: var(--spacing--md);
-	}
+	overflow: hidden;
 }
 </style>

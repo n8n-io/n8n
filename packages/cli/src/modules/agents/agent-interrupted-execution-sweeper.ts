@@ -1,5 +1,5 @@
 import { Logger } from '@n8n/backend-common';
-import { AgentsConfig } from '@n8n/config';
+import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 
 import { AgentExecutionService } from './agent-execution.service';
@@ -9,7 +9,7 @@ import { AgentExecutionRepository } from './repositories/agent-execution.reposit
 
 @Service()
 export class AgentInterruptedExecutionSweeper {
-	static readonly LIVENESS_GRACE_MS = 2 * 60 * 1000;
+	static readonly LIVENESS_GRACE_SECONDS = 2 * Time.minutes.toSeconds;
 
 	constructor(
 		private readonly logger: Logger,
@@ -17,12 +17,11 @@ export class AgentInterruptedExecutionSweeper {
 		private readonly executionService: AgentExecutionService,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly agentWakeService: AgentWakeService,
-		private readonly agentsConfig: AgentsConfig,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
 
-	async sweep(): Promise<void> {
+	async sweep(signal?: AbortSignal): Promise<void> {
 		let running;
 		try {
 			running = await this.executionRepository.findRunning();
@@ -31,18 +30,18 @@ export class AgentInterruptedExecutionSweeper {
 			return;
 		}
 
+		const graceMs =
+			AgentInterruptedExecutionSweeper.LIVENESS_GRACE_SECONDS * Time.seconds.toMilliseconds;
 		for (const execution of running) {
+			if (this.stopped(signal, 'finalize')) return;
 			try {
-				if (
-					execution.updatedAt.getTime() >
-					Date.now() - AgentInterruptedExecutionSweeper.LIVENESS_GRACE_MS
-				) {
+				if (execution.updatedAt.getTime() > Date.now() - graceMs) {
 					continue;
 				}
 				if (
 					await this.executionService.finalizeInterruptedExecution(
 						execution,
-						new Date(Date.now() - AgentInterruptedExecutionSweeper.LIVENESS_GRACE_MS),
+						new Date(Date.now() - graceMs),
 					)
 				) {
 					this.logger.info('Marked abandoned agent execution as interrupted', {
@@ -60,24 +59,30 @@ export class AgentInterruptedExecutionSweeper {
 		}
 
 		// Background job rows ride along on the same cadence: after abandoned
-		// child executions were marked interrupted above, reconciliation can
-		// settle the job rows that pointed at them (plus timed-out ones).
-		// Workflow-job reconciliation runs even with the feature flag off, so
-		// rows created while it was on cannot strand as `running`.
+		// child executions were marked interrupted above, reconciliation settles
+		// the job rows that pointed at them (plus timed-out and workflow ones),
+		// even if the rollout flag turned off while jobs were running.
+		if (this.stopped(signal, 'reconcile')) return;
 		try {
-			if (this.agentsConfig.backgroundTasksEnabled) {
-				await this.backgroundJobService.reconcile();
-			} else {
-				await this.backgroundJobService.reconcileWorkflowJobs();
-			}
+			await this.backgroundJobService.reconcile(signal);
 		} catch (error) {
 			this.logger.error('Failed to reconcile background job rows', { error });
 		}
 
+		if (this.stopped(signal, 'drain')) return;
 		try {
 			await this.agentWakeService.drainUnconsumed();
 		} catch (error) {
 			this.logger.error('Failed to schedule delivery of pending background job results', { error });
 		}
+	}
+
+	private stopped(
+		signal: AbortSignal | undefined,
+		before: 'finalize' | 'reconcile' | 'drain',
+	): boolean {
+		if (!signal?.aborted) return false;
+		this.logger.debug('Stopped the interrupted execution sweep early', { before });
+		return true;
 	}
 }

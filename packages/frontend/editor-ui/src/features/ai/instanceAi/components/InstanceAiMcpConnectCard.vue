@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import {
 	N8nButton,
+	N8nCard,
 	N8nIcon,
 	N8nText,
 	N8nToolConnectionCredentialPicker as ToolCredentialPicker,
@@ -14,10 +15,10 @@ import { computed, provide, ref, watch } from 'vue';
 import { useUIStore } from '@/app/stores/ui.store';
 import { INSTANCE_AI_TOOLS_CONNECTION_MODAL_KEY } from '../constants';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { iconForMcpRegistryServer } from '@/features/shared/toolsConnection/mcpRegistryIcon';
 import { useInstanceAiMcpStore } from '../instanceAiMcp.store';
 import { useInstanceAiMcpTelemetry } from '../instanceAiMcp.telemetry';
 import { useMcpServerConnect } from '../composables/useMcpServerConnect';
-import { iconForTool } from '../toolIcons';
 import ConfirmationFooter from './ConfirmationFooter.vue';
 import ConnectionRow, { type ConnectionRowIcon } from './ConnectionRow.vue';
 
@@ -55,7 +56,10 @@ void (async () => {
 })();
 void (async () => {
 	try {
-		await credentialsStore.fetchAllCredentials();
+		await Promise.all([
+			credentialsStore.fetchAllCredentials(),
+			credentialsStore.fetchCredentialTypes(false),
+		]);
 	} catch (error) {
 		console.warn('Failed to preload credentials for the tools card', error);
 	}
@@ -82,7 +86,7 @@ const rows = computed<CardRow[]>(() =>
 		return {
 			serverSlug: server.serverSlug,
 			subtitle: entry?.tagline ?? server.tagline ?? '',
-			icon: iconForTool(entry?.icons ?? [], uiStore.appliedTheme),
+			icon: iconForMcpRegistryServer(entry?.icons ?? [], uiStore.appliedTheme),
 			item: {
 				id: connection?.id ?? server.serverSlug,
 				kind: 'mcp-server',
@@ -182,7 +186,7 @@ function openSettings(row: CardRow) {
 </script>
 
 <template>
-	<div
+	<N8nCard
 		:class="[$style.card, isActionable && $style.awaitingInput]"
 		data-test-id="instance-ai-mcp-connect-card"
 	>
@@ -255,13 +259,13 @@ function openSettings(row: CardRow) {
 				}}
 			</N8nButton>
 		</ConfirmationFooter>
-	</div>
+	</N8nCard>
 </template>
 
 <style lang="scss" module>
 .card {
-	display: flex;
-	flex-direction: column;
+	padding: 0;
+	box-shadow: none;
 	max-width: 90%;
 	border: var(--border);
 	border-radius: var(--radius--lg);

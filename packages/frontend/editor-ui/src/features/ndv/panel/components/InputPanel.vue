@@ -2,12 +2,7 @@
 import { useI18n } from '@n8n/i18n';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import {
-	CRON_NODE_TYPE,
-	INTERVAL_NODE_TYPE,
-	MANUAL_TRIGGER_NODE_TYPE,
-	WORKFLOW_SETTINGS_MODAL_KEY,
-} from '@/app/constants';
+import { MANUAL_TRIGGER_NODE_TYPE, WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
@@ -108,7 +103,8 @@ const workflowExecutionStateStore = injectWorkflowExecutionStateStore();
 const workflowExecution = computed(() => workflowExecutionStateStore.value.activeExecution);
 const router = useRouter();
 const { runWorkflow } = useRunWorkflow({ router });
-const { canReveal, isDynamicCredentials, revealData } = useExecutionRedaction();
+const { canReveal, reason, revealData, credentialToShare, openCredentialSharing } =
+	useExecutionRedaction();
 const uiStore = useUIStore();
 
 const workflowObject = computed(() =>
@@ -143,8 +139,7 @@ const inputMode = ref<MappingMode>(
 const isMappingMode = computed(() => isActiveNodeConfig.value && inputMode.value === 'mapping');
 
 const showDraggableHint = computed(() => {
-	const toIgnore = [MANUAL_TRIGGER_NODE_TYPE, CRON_NODE_TYPE, INTERVAL_NODE_TYPE];
-	if (!currentNode.value || toIgnore.includes(currentNode.value.type)) {
+	if (!currentNode.value || currentNode.value.type === MANUAL_TRIGGER_NODE_TYPE) {
 		return false;
 	}
 
@@ -512,7 +507,7 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 								<NodeExecuteButton
 									hide-icon
 									transparent
-									variant="subtle"
+									variant="outline"
 									:node-name="nodeNameToExecute"
 									:label="i18n.baseText('ndv.input.noOutputData.action')"
 									:tooltip="i18n.baseText('ndv.input.noOutputData.tooltip')"
@@ -529,7 +524,7 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 							<NodeExecuteButton
 								icon-only
 								hide-label
-								variant="subtle"
+								variant="outline"
 								size="medium"
 								:node-name="nodeNameToExecute"
 								:aria-label="i18n.baseText('ndv.input.noOutputData.action')"
@@ -608,8 +603,10 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 		<template #data-redacted>
 			<RedactedDataState
 				:title="i18n.baseText('ndv.input.redacted.title')"
-				:is-dynamic-credentials="isDynamicCredentials"
+				:reason="reason"
 				:can-reveal="canReveal"
+				:credential-to-share="credentialToShare"
+				@share-credential="openCredentialSharing"
 				@open-settings="openWorkflowSettings"
 				@reveal="revealData"
 			/>
@@ -618,8 +615,10 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 		<template #redacted-error>
 			<RedactedDataState
 				:title="i18n.baseText('ndv.input.redacted.title')"
-				:is-dynamic-credentials="isDynamicCredentials"
+				:reason="reason"
 				:can-reveal="canReveal"
+				:credential-to-share="credentialToShare"
+				@share-credential="openCredentialSharing"
 				@open-settings="openWorkflowSettings"
 				@reveal="revealData"
 			/>

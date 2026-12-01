@@ -1,14 +1,19 @@
+import { EventService } from '@n8n/backend-services';
 import { testDb } from '@n8n/backend-test-utils';
 import {
 	AuthIdentity,
 	AuthIdentityRepository,
 	GLOBAL_ADMIN_ROLE,
+	isPerson,
+	Person,
 	ProjectRepository,
+	type User,
 	UserRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
+import type { Repository } from '@n8n/typeorm';
 
-import { EventService } from '@/events/event.service';
 import {
 	IdentityResolutionService,
 	qualifiedProviderId,
@@ -19,8 +24,14 @@ import type { ExternalTokenClaims } from '@/modules/token-exchange/token-exchang
 
 import { createOwner, createUser } from '../shared/db/users';
 
+function asPerson(user: User): Person {
+	if (!isPerson(user)) throw new Error('Expected a person');
+	return user;
+}
+
 let service: IdentityResolutionService;
 let userRepository: UserRepository;
+let personTable: Repository<Person>;
 let authIdentityRepository: AuthIdentityRepository;
 let projectRepository: ProjectRepository;
 let trustedKeyService: TrustedKeyService;
@@ -31,6 +42,7 @@ beforeAll(async () => {
 
 	service = Container.get(IdentityResolutionService);
 	userRepository = Container.get(UserRepository);
+	personTable = Container.get(DataSource).getRepository(Person);
 	authIdentityRepository = Container.get(AuthIdentityRepository);
 	projectRepository = Container.get(ProjectRepository);
 	trustedKeyService = Container.get(TrustedKeyService);
@@ -77,7 +89,7 @@ describe('IdentityResolutionService (integration)', () => {
 				AuthIdentity.create(user, providerIdFor('ext-known'), 'token-exchange'),
 			);
 
-			const result = await service.resolve(
+			const { user: result } = await service.resolve(
 				{
 					...baseClaims,
 					sub: 'ext-known',
@@ -88,7 +100,7 @@ describe('IdentityResolutionService (integration)', () => {
 			);
 
 			expect(result.id).toBe(user.id);
-			expect(result.email).toBe('known@example.com');
+			expect(asPerson(result).email).toBe('known@example.com');
 			expect(result.role).toBeDefined();
 			expect(result.role.slug).toBe('global:member');
 			expect(result.role.scopes.length).toBeGreaterThan(0);
@@ -104,7 +116,7 @@ describe('IdentityResolutionService (integration)', () => {
 				AuthIdentity.create(user, providerIdFor('ext-unchanged'), 'token-exchange'),
 			);
 
-			const result = await service.resolve(
+			const { user: result } = await service.resolve(
 				{
 					...baseClaims,
 					sub: 'ext-unchanged',
@@ -118,7 +130,7 @@ describe('IdentityResolutionService (integration)', () => {
 
 			expect(result.id).toBe(user.id);
 
-			const dbUser = await userRepository.findOneBy({ id: user.id });
+			const dbUser = await personTable.findOneBy({ id: user.id });
 			expect(dbUser!.firstName).toBe('Same');
 			expect(dbUser!.lastName).toBe('Name');
 		});
@@ -134,13 +146,19 @@ describe('IdentityResolutionService (integration)', () => {
 			};
 
 			// First call: email fallback creates the identity link
-			const result = await service.resolve(claims, undefined, ctx());
+			const { user: result, outcome } = await service.resolve(claims, undefined, ctx());
 			expect(result.id).toBe(user.id);
+			expect(outcome).toBe('linked');
 
 			// Second call: should now resolve via Path 1 (known sub),
 			// proving the identity was correctly linked to the user
-			const secondResult = await service.resolve(claims, undefined, ctx());
+			const { user: secondResult, outcome: secondOutcome } = await service.resolve(
+				claims,
+				undefined,
+				ctx(),
+			);
 			expect(secondResult.id).toBe(user.id);
+			expect(secondOutcome).toBe('existing');
 			expect(secondResult.role).toBeDefined();
 			expect(secondResult.role.slug).toBe('global:member');
 		});
@@ -148,7 +166,7 @@ describe('IdentityResolutionService (integration)', () => {
 		it('should update role when linking identity via email fallback', async () => {
 			const user = await createUser({ email: 'fallback-role@example.com' });
 
-			const result = await service.resolve(
+			const { user: result } = await service.resolve(
 				{
 					...baseClaims,
 					sub: 'ext-fallback-role',
@@ -172,7 +190,7 @@ describe('IdentityResolutionService (integration)', () => {
 		it('should match existing user when email claim has different casing', async () => {
 			const user = await createUser({ email: 'casetest@example.com' });
 
-			const result = await service.resolve(
+			const { user: result } = await service.resolve(
 				{
 					...baseClaims,
 					sub: 'ext-case',
@@ -202,15 +220,15 @@ describe('IdentityResolutionService (integration)', () => {
 				family_name: 'Tee',
 			};
 
-			const result = await service.resolve(claims, undefined, ctx());
+			const { user: result } = await service.resolve(claims, undefined, ctx());
 
-			expect(result.email).toBe('jit@example.com');
-			expect(result.firstName).toBe('Jay');
-			expect(result.lastName).toBe('Tee');
+			expect(asPerson(result).email).toBe('jit@example.com');
+			expect(asPerson(result).firstName).toBe('Jay');
+			expect(asPerson(result).lastName).toBe('Tee');
 			expect(result.role.slug).toBe('global:member');
 			expect(result.role.scopes.length).toBeGreaterThan(0);
 
-			const dbUser = await userRepository.findOne({
+			const dbUser = await personTable.findOne({
 				where: { id: result.id },
 				select: ['id', 'password'],
 			});
@@ -232,6 +250,12 @@ describe('IdentityResolutionService (integration)', () => {
 				role: 'global:owner',
 				allowedRoles: undefined,
 				errorMsg: 'Cannot provision global:owner role via token exchange',
+			},
+			{
+				scenario: 'global:agent role',
+				role: 'global:agent',
+				allowedRoles: undefined,
+				errorMsg: 'Cannot provision global:agent role via token exchange',
 			},
 			{
 				scenario: 'role not in allowedRoles',
@@ -273,7 +297,7 @@ describe('IdentityResolutionService (integration)', () => {
 		});
 
 		it('should assign role from allowedRoles when provisioning new user', async () => {
-			const result = await service.resolve(
+			const { user: result } = await service.resolve(
 				{
 					...baseClaims,
 					sub: 'ext-jit-admin',
@@ -365,7 +389,7 @@ describe('IdentityResolutionService (integration)', () => {
 				AuthIdentity.create(user, providerIdFor('ext-unknown-role'), 'token-exchange'),
 			);
 
-			const result = await service.resolve(
+			const { user: result } = await service.resolve(
 				{
 					...baseClaims,
 					sub: 'ext-unknown-role',
@@ -386,7 +410,7 @@ describe('IdentityResolutionService (integration)', () => {
 				AuthIdentity.create(user, providerIdFor('ext-escalation'), 'token-exchange'),
 			);
 
-			const result = await service.resolve(
+			const { user: result } = await service.resolve(
 				{
 					...baseClaims,
 					sub: 'ext-escalation',
@@ -410,7 +434,7 @@ describe('IdentityResolutionService (integration)', () => {
 				AuthIdentity.create(admin, providerIdFor('ext-downgrade'), 'token-exchange'),
 			);
 
-			const result = await service.resolve(
+			const { user: result } = await service.resolve(
 				{
 					...baseClaims,
 					sub: 'ext-downgrade',
@@ -441,7 +465,7 @@ describe('IdentityResolutionService (integration)', () => {
 				AuthIdentity.create(user, providerIdFor('ext-sync'), 'token-exchange'),
 			);
 
-			const result = await service.resolve(
+			const { user: result } = await service.resolve(
 				{
 					...baseClaims,
 					sub: 'ext-sync',
@@ -454,11 +478,11 @@ describe('IdentityResolutionService (integration)', () => {
 				ctx(),
 			);
 
-			expect(result.firstName).toBe('New');
-			expect(result.lastName).toBe('Last');
+			expect(asPerson(result).firstName).toBe('New');
+			expect(asPerson(result).lastName).toBe('Last');
 			expect(result.role).toEqual(expect.objectContaining({ slug: 'global:admin' }));
 
-			const dbUser = await userRepository.findOne({
+			const dbUser = await personTable.findOne({
 				where: { id: user.id },
 				relations: ['role'],
 			});
@@ -475,7 +499,7 @@ describe('IdentityResolutionService (integration)', () => {
 			const issuerA = 'https://issuer-a.example.com';
 			const issuerB = 'https://issuer-b.example.com';
 
-			const userA = await service.resolve(
+			const { user: userA } = await service.resolve(
 				{
 					...baseClaims,
 					sub: sharedSub,
@@ -485,7 +509,7 @@ describe('IdentityResolutionService (integration)', () => {
 				undefined,
 				ctx(),
 			);
-			const userB = await service.resolve(
+			const { user: userB } = await service.resolve(
 				{
 					...baseClaims,
 					sub: sharedSub,
@@ -513,7 +537,7 @@ describe('IdentityResolutionService (integration)', () => {
 			const emitSpy = vi.spyOn(eventService, 'emit');
 
 			// No email claim — the rebind must work for email-less integrations.
-			const result = await service.resolve(
+			const { user: result } = await service.resolve(
 				{ ...baseClaims, sub: 'legacy-sub', email: undefined },
 				undefined,
 				ctx(),

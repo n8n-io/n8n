@@ -11,6 +11,8 @@ const scrollTopValue = vi.hoisted(() => ({ current: 0 }));
 
 /** Replace teleported dialog content with inline content. */
 vi.mock('../../N8nDialog', () => ({
+	N8nDialogBody: { template: '<div><slot /></div>' },
+	N8nDialogFooter: { template: '<footer><slot /></footer>' },
 	N8nDialog: {
 		name: 'N8nDialog',
 		props: ['open', 'size', 'header'],
@@ -55,7 +57,7 @@ vi.mock('../../N8nRecycleScroller', () => ({
 
 /** Use clickable tab buttons without the design-system wrapper. */
 vi.mock('../../N8nTabs', () => ({
-	default: {
+	N8nTabs: {
 		name: 'N8nTabs',
 		props: ['modelValue', 'options', 'size', 'variant'],
 		emits: ['update:modelValue'],
@@ -77,7 +79,11 @@ vi.mock('../../N8nTabs', () => ({
 import ToolsConnectionModal from '../ToolsConnectionModal.vue';
 import McpToolSettingsContent from '../McpToolSettingsContent.vue';
 import { connectedMcpFixture, makeLargeMcpList, realisticItems } from '../fixtures';
-import type { ToolCategoryKey, ToolConnectionItem } from '../types';
+import {
+	TOOL_RESTRICTION_RENDERER_KEY,
+	type ToolCategoryKey,
+	type ToolConnectionItem,
+} from '../types';
 
 const renderModal = createComponentRenderer(ToolsConnectionModal);
 
@@ -96,8 +102,11 @@ function renderWith(
 		categories: ToolCategoryKey[];
 		detailItem: ToolConnectionItem | null;
 		detailMode: 'detail' | 'settings';
+		showSuggestionFooter: boolean;
+		groupSearchResults: boolean;
+		hideEmptyCategories: boolean;
 		createAction: {
-			category: ToolCategoryKey;
+			category?: ToolCategoryKey;
 			label: string;
 			testId?: string;
 		};
@@ -110,6 +119,9 @@ function renderWith(
 			categories: props.categories ?? ALL_CATEGORIES,
 			detailItem: props.detailItem ?? null,
 			detailMode: props.detailMode,
+			showSuggestionFooter: props.showSuggestionFooter,
+			groupSearchResults: props.groupSearchResults,
+			hideEmptyCategories: props.hideEmptyCategories,
 			createAction: props.createAction,
 		},
 		slots: {
@@ -117,6 +129,11 @@ function renderWith(
 		},
 		global: {
 			plugins: [createTestingPinia()],
+			provide: {
+				[TOOL_RESTRICTION_RENDERER_KEY as symbol]: {
+					template: '<span data-test-id="node-restricted-icon" />',
+				},
+			},
 		},
 	});
 }
@@ -194,6 +211,160 @@ describe('ToolsConnectionModal', () => {
 		expect(queryByText('GitHub')).toBeTruthy();
 		expect(queryByText('OpenAI')).toBeTruthy();
 		expect(queryByText('Notion onboarding flow')).toBeTruthy();
+	});
+
+	it('supports a flat all-items list with a suggestion footer', () => {
+		const { getByTestId, queryByTestId, queryByText } = renderWith({
+			categories: ['all'],
+			showSuggestionFooter: true,
+		});
+
+		expect(queryByTestId('tab-all')).not.toBeInTheDocument();
+		expect(queryByText('Notion')).toBeTruthy();
+		expect(queryByText('GitHub')).toBeTruthy();
+		expect(queryByText('OpenAI')).toBeTruthy();
+		expect(getByTestId('suggest-tool-footer')).toBeTruthy();
+	});
+
+	it('lists restricted tools after every usable tool on the all tab and in their category', async () => {
+		const restrictedGateway: ToolConnectionItem = {
+			id: 'n8n-connect:gmail',
+			kind: 'node',
+			title: 'Gmail',
+			status: 'none',
+			category: 'n8n-connect',
+			freeCredits: true,
+			nodeTypeName: 'n8n-nodes-base.gmailTool',
+			restriction: { name: 'n8n-nodes-base.gmailTool', available: false, scope: 'instance' },
+		};
+		const restrictedGatewayDuplicate: ToolConnectionItem = {
+			...restrictedGateway,
+			id: 'nodeType:gmail',
+			category: 'app-action',
+			freeCredits: undefined,
+		};
+		const restrictedApp: ToolConnectionItem = {
+			id: 'nodeType:outlook',
+			kind: 'node',
+			title: 'Outlook',
+			status: 'none',
+			category: 'app-action',
+			nodeTypeName: 'n8n-nodes-base.microsoftOutlookTool',
+			restriction: {
+				name: 'n8n-nodes-base.microsoftOutlookTool',
+				available: false,
+				scope: 'project',
+			},
+		};
+		const usableApp: ToolConnectionItem = {
+			id: 'nodeType:sheets',
+			kind: 'node',
+			title: 'Google Sheets',
+			status: 'none',
+			category: 'app-action',
+			nodeTypeName: 'n8n-nodes-base.googleSheetsTool',
+		};
+		const { getAllByTestId, getByTestId, getByPlaceholderText, emitted } = renderWith({
+			// Restricted first, and one of them gateway-backed: the all-tab rank sort alone
+			// would keep it above the usable tool.
+			items: [restrictedGateway, restrictedGatewayDuplicate, restrictedApp, usableApp],
+			categories: ['all', 'app-action'],
+		});
+
+		// The restricted plain Gmail row is a gateway duplicate, so "All" shows Gmail once.
+		const titlesOnAll = getAllByTestId('tools-connection-row').map((row) => row.textContent);
+		expect(titlesOnAll).toHaveLength(3);
+		expect(titlesOnAll[0]).toContain('Google Sheets');
+		expect(titlesOnAll[1]).toContain('Gmail');
+		expect(titlesOnAll[2]).toContain('Outlook');
+		expect(getAllByTestId('node-restricted-icon')).toHaveLength(2);
+		const search = getByPlaceholderText('Search all tools...');
+		await fireEvent.keyDown(search, { key: 'ArrowDown' });
+		await fireEvent.keyDown(search, { key: 'Enter' });
+		expect(emitted()['open-detail']).toBeUndefined();
+
+		await fireEvent.click(getByTestId('tab-app-action'));
+		await waitFor(() => {
+			const titles = getAllByTestId('tools-connection-row').map((row) => row.textContent);
+			expect(titles).toHaveLength(3);
+			expect(titles[0]).toContain('Google Sheets');
+			expect(titles[1]).toContain('Gmail');
+			expect(titles[2]).toContain('Outlook');
+		});
+	});
+
+	it('lists a gateway-backed node once on the all tab and in both of its own tabs', async () => {
+		const gatewayRow: ToolConnectionItem = {
+			id: 'n8n-connect:browserbase',
+			kind: 'node',
+			title: 'Browserbase',
+			status: 'none',
+			category: 'n8n-connect',
+			freeCredits: true,
+			nodeTypeName: 'n8n-nodes-base.browserbaseTool',
+		};
+		const plainRow: ToolConnectionItem = {
+			id: 'nodeType:browserbase',
+			kind: 'node',
+			title: 'Browserbase',
+			status: 'none',
+			category: 'app-action',
+			nodeTypeName: 'n8n-nodes-base.browserbaseTool',
+		};
+		const connectedRow: ToolConnectionItem = {
+			...plainRow,
+			id: 'tool:browserbase-1',
+			status: 'connected',
+		};
+		const { getAllByTestId, getByTestId } = renderWith({
+			items: [gatewayRow, plainRow, connectedRow],
+			categories: ['all', 'n8n-connect', 'app-action'],
+		});
+
+		const hasFreeCreditsPill = () =>
+			getAllByTestId('tools-connection-row').map((row) =>
+				Boolean(row.textContent?.includes('Free credits')),
+			);
+
+		expect(getByTestId('tab-all').textContent).toContain('(2)');
+		expect(getByTestId('tab-n8n-connect').textContent).toContain('(1)');
+		expect(getByTestId('tab-app-action').textContent).toContain('(2)');
+		// The already-added instance stays, then the gateway row; the plain row is gone.
+		expect(hasFreeCreditsPill()).toEqual([false, true]);
+
+		await fireEvent.click(getByTestId('tab-app-action'));
+		await waitFor(() => expect(hasFreeCreditsPill()).toEqual([false, false]));
+	});
+
+	it('lists connectors on Gateway credits first on the Connectors tab, keeping their order', async () => {
+		const connector = (title: string, freeCredits = false): ToolConnectionItem => ({
+			id: `registry:${title}`,
+			kind: 'mcp-server',
+			title,
+			description: `${title} MCP`,
+			status: 'none',
+			availableTools: [],
+			freeCredits,
+		});
+		const { getAllByTestId } = renderWith({
+			items: [
+				connector('Notion'),
+				connector('Firecrawl', true),
+				connector('GitHub'),
+				connector('Brave', true),
+			],
+			categories: ['mcp'],
+		});
+
+		await waitFor(() => {
+			const titles = getAllByTestId('tools-connection-row').map((row) => row.textContent);
+			expect(titles.map((title) => title?.match(/Notion|Firecrawl|GitHub|Brave/)?.[0])).toEqual([
+				'Firecrawl',
+				'Brave',
+				'Notion',
+				'GitHub',
+			]);
+		});
 	});
 
 	it('labels and populates the n8n-connect tab and finds its items in search', async () => {
@@ -284,7 +455,20 @@ describe('ToolsConnectionModal', () => {
 		expect(getByTestId('tools-connection-empty')).toBeTruthy();
 
 		await fireEvent.click(getByTestId('tools-connection-create-workflow'));
-		expect(emitted().create).toEqual([[]]);
+		expect(emitted().create).toEqual([['workflows']]);
+	});
+
+	it('offers the create action on every tab when it has no category', async () => {
+		const { getByTestId } = renderWith({
+			categories: ['all', 'mcp', 'workflows'],
+			createAction: { label: 'Create', testId: 'tools-connection-create-any' },
+		});
+
+		expect(getByTestId('tools-connection-create-any')).toBeTruthy();
+		await fireEvent.click(getByTestId('tab-mcp'));
+		expect(getByTestId('tools-connection-create-any')).toBeTruthy();
+		await fireEvent.click(getByTestId('tab-workflows'));
+		expect(getByTestId('tools-connection-create-any')).toBeTruthy();
 	});
 
 	it('renders the detail view when a detailItem is set', () => {
@@ -293,15 +477,12 @@ describe('ToolsConnectionModal', () => {
 			status: 'none' as const,
 			settings: undefined,
 		};
-		const { queryByTestId, queryByText, queryAllByTestId } = renderWith({
+		const { queryByTestId, queryByText } = renderWith({
 			detailItem: unconnectedMcp,
 		});
 
 		expect(queryByTestId('tools-connection-detail')).toBeTruthy();
-		const chips = queryAllByTestId('tools-connection-detail-tool');
-		expect(chips.length).toBeGreaterThan(0);
-		expect(queryByText('search')).toBeTruthy();
-		expect(queryByText('create-pages')).toBeTruthy();
+		expect(queryByText(connectedMcpFixture.longDescription ?? '')).toBeTruthy();
 		expect(queryByTestId('tools-connection-search')).toBeNull();
 	});
 
@@ -317,7 +498,7 @@ describe('ToolsConnectionModal', () => {
 	it('renders the slotted settings body when a consumer supplies #settings-body', () => {
 		const { queryByTestId } = renderWithMcpSettingsSlot(connectedMcpFixture);
 		expect(queryByTestId('tools-connection-settings')).toBeTruthy();
-		expect(queryByTestId('tools-connection-settings-inclusion')).toBeTruthy();
+		expect(queryByTestId('tools-connection-permission-read')).toBeTruthy();
 		expect(queryByTestId('tools-connection-settings-save')).toBeTruthy();
 		expect(queryByTestId('tools-connection-settings-remove')).toBeTruthy();
 	});
@@ -364,6 +545,88 @@ describe('ToolsConnectionModal', () => {
 		expect(populated.queryByTestId('tab-community')).toBeTruthy();
 	});
 
+	describe('with hideEmptyCategories', () => {
+		const SKILL_CATEGORIES: ToolCategoryKey[] = ['all', 'project', 'global'];
+
+		function skill(id: string, category: ToolCategoryKey, attached = false): ToolConnectionItem {
+			return {
+				id: `skill:${id}`,
+				kind: 'skill',
+				skillId: id,
+				title: id,
+				category,
+				status: 'none',
+				attached,
+			};
+		}
+
+		it('hides empty tabs but keeps the all tab', () => {
+			const { getByTestId, queryByTestId } = renderWith({
+				items: [skill('tone', 'project'), skill('digest', 'project')],
+				categories: SKILL_CATEGORIES,
+				hideEmptyCategories: true,
+			});
+
+			expect(getByTestId('tab-all').textContent).toContain('(2)');
+			expect(getByTestId('tab-project').textContent).toContain('(2)');
+			expect(queryByTestId('tab-global')).toBeNull();
+		});
+
+		it('keeps recommended items out of the all tab', () => {
+			const { getByTestId } = renderWith({
+				items: [skill('tone', 'project'), skill('humanizer', 'recommended')],
+				categories: [...SKILL_CATEGORIES, 'recommended'],
+				hideEmptyCategories: true,
+			});
+
+			expect(getByTestId('tab-all').textContent).toContain('All (1)');
+			expect(getByTestId('tab-recommended').textContent).toContain('Recommended (1)');
+		});
+
+		it('hides the tab strip when only the all tab is left', () => {
+			const empty = renderWith({
+				items: [],
+				categories: SKILL_CATEGORIES,
+				hideEmptyCategories: true,
+			});
+			expect(empty.queryByTestId('tools-connection-tabs')).toBeNull();
+			empty.unmount();
+
+			const oneScope = renderWith({
+				items: [skill('tone', 'global')],
+				categories: SKILL_CATEGORIES,
+				hideEmptyCategories: true,
+			});
+			expect(oneScope.getByTestId('tab-global')).toBeTruthy();
+		});
+
+		it('keeps every tab while a search matches nothing in it', async () => {
+			const { getByTestId, getByPlaceholderText } = renderWith({
+				items: [skill('tone', 'project'), skill('digest', 'global')],
+				categories: SKILL_CATEGORIES,
+				hideEmptyCategories: true,
+			});
+
+			await fireEvent.update(getByPlaceholderText('Search all tools...'), 'tone');
+
+			await waitFor(() => {
+				expect(getByTestId('tab-global').textContent).toContain('(0)');
+			});
+		});
+	});
+
+	it('opens on the first visible tab when the first declared one starts hidden', () => {
+		const withoutCommunity = realisticItems.filter((item) => item.category !== 'community');
+		const { getByTestId, queryByTestId } = renderWith({
+			items: withoutCommunity,
+			categories: ['community', 'mcp', 'workflows'],
+		});
+
+		expect(queryByTestId('tab-community')).toBeNull();
+		expect(getByTestId('tab-mcp')).toHaveAttribute('aria-selected', 'true');
+		expect(queryByTestId('tools-connection-empty')).toBeNull();
+	});
+
 	it('states a count on every tab, zero included', () => {
 		const items = realisticItems.filter((item) => item.status !== 'connected');
 		const { getByTestId } = renderWith({ items, categories: ALL_CATEGORIES });
@@ -395,6 +658,31 @@ describe('ToolsConnectionModal', () => {
 		// Categories with no hits stay in the strip, reading zero.
 		expect(getByTestId('tab-workflows').textContent).toContain('(0)');
 		expect(getByTestId('tab-connected').textContent).toContain('(0)');
+	});
+
+	it('groups search matches from all categories under category headings', async () => {
+		const { getByPlaceholderText, getByTestId, queryByTestId, queryByText, emitted } = renderWith({
+			categories: ['all', 'mcp', 'app-action', 'workflows'],
+			groupSearchResults: true,
+		});
+
+		const search = getByPlaceholderText('Search all tools...');
+		await fireEvent.update(search, 'notion');
+
+		await waitFor(() => {
+			expect(getByTestId('tools-connection-search-category-mcp')).toHaveTextContent('Connectors');
+		});
+		expect(getByTestId('tools-connection-search-category-workflows')).toHaveTextContent(
+			'Workflows',
+		);
+		expect(queryByText('Notion')).toBeTruthy();
+		expect(queryByText('Notion onboarding flow')).toBeTruthy();
+		expect(queryByTestId('tools-connection-tabs')).not.toBeInTheDocument();
+		await fireEvent.keyDown(search, { key: 'ArrowDown' });
+		await fireEvent.keyDown(search, { key: 'Enter' });
+		expect(emitted()['open-detail']).toEqual([
+			[expect.objectContaining({ title: 'Notion onboarding flow' })],
+		]);
 	});
 
 	it('filters the list down to the clicked category', async () => {
@@ -707,13 +995,41 @@ describe('ToolsConnectionModal', () => {
 		});
 	});
 
-	it('feeds every flattened row through to the scroller', async () => {
+	it('feeds every flattened row through to the scroller', () => {
 		const items = makeLargeMcpList(300);
-		const { getAllByTestId } = renderWith({ items, categories: ['mcp'] });
+		const { getAllByTestId } = renderModal({
+			props: { open: true, items, categories: ['mcp'] },
+			// Check the full list without mounting hundreds of row component trees.
+			global: {
+				plugins: [createTestingPinia()],
+				stubs: {
+					ToolRow: {
+						props: ['item'],
+						template: '<div data-test-id="tools-connection-row">{{ item.title }}</div>',
+					},
+				},
+			},
+		});
 
+		expect(getAllByTestId('tools-connection-row').map((row) => row.textContent)).toEqual(
+			items.map((item) => item.title),
+		);
+	});
+
+	it('shows a loading screen instead of the list while loading', async () => {
+		const { getByTestId, getByPlaceholderText, queryByTestId, rerender } = renderModal({
+			props: { open: true, items: realisticItems, categories: ALL_CATEGORIES, loading: true },
+			global: { plugins: [createTestingPinia()] },
+		});
+
+		expect(getByTestId('tools-connection-loading')).toBeInTheDocument();
+		expect(queryByTestId('tools-connection-search')).toBeNull();
+
+		await rerender({ loading: false });
+
+		expect(queryByTestId('tools-connection-loading')).toBeNull();
 		await waitFor(() => {
-			const rendered = getAllByTestId('tools-connection-row');
-			expect(rendered.length).toBe(300);
+			expect(document.activeElement).toBe(getByPlaceholderText('Search all tools...'));
 		});
 	});
 });

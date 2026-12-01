@@ -48,9 +48,14 @@ describe('components', () => {
 				});
 
 				await nextTick();
+				const scrollTo = vi.spyOn(wrapper.get('.recycle-scroller-wrapper').element, 'scrollTo');
 				wrapper.vm.scrollToKey('10');
 
-				expect(wrapper.find('.recycle-scroller-wrapper').element.scrollTop).toBe(1000);
+				expect(scrollTo).toHaveBeenLastCalledWith({ top: 1000, behavior: 'auto' });
+				wrapper.vm.scrollToKey('20', 'smooth');
+				expect(scrollTo).toHaveBeenLastCalledWith({ top: 2000, behavior: 'smooth' });
+				wrapper.unmount();
+				scrollTo.mockRestore();
 			} finally {
 				if (originalOffsetHeight) {
 					Object.defineProperty(HTMLElement.prototype, 'offsetHeight', originalOffsetHeight);
@@ -91,10 +96,16 @@ describe('components', () => {
 					await nextTick();
 					const scrollWrapper = wrapper.find('.recycle-scroller-wrapper').element;
 					scrollWrapper.scrollTop = initialScrollTop;
+					const scrollTo = vi.spyOn(scrollWrapper, 'scrollTo');
 
 					wrapper.vm.scrollToKeyIfNeeded(key);
 
-					expect(scrollWrapper.scrollTop).toBe(expectedScrollTop);
+					if (expectedScrollTop === initialScrollTop) {
+						expect(scrollTo).not.toHaveBeenCalled();
+					} else {
+						expect(scrollTo).toHaveBeenCalledWith({ top: expectedScrollTop, behavior: 'auto' });
+					}
+					wrapper.unmount();
 				} finally {
 					if (originalOffsetHeight) {
 						Object.defineProperty(HTMLElement.prototype, 'offsetHeight', originalOffsetHeight);
@@ -127,10 +138,12 @@ describe('components', () => {
 				await nextTick();
 				const scrollWrapper = wrapper.find('.recycle-scroller-wrapper').element;
 				scrollWrapper.scrollTop = 100;
+				const scrollTo = vi.spyOn(scrollWrapper, 'scrollTo');
 
 				wrapper.vm.scrollToKeyIfNeeded('unknown');
 
-				expect(scrollWrapper.scrollTop).toBe(100);
+				expect(scrollTo).not.toHaveBeenCalled();
+				wrapper.unmount();
 			} finally {
 				if (originalClientHeight) {
 					Object.defineProperty(HTMLElement.prototype, 'clientHeight', originalClientHeight);

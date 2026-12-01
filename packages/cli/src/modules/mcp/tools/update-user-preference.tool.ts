@@ -5,9 +5,8 @@ import type { User } from '@n8n/db';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import z from 'zod';
 
-import type { AiPreferenceService } from '@/services/ai-preference.service';
-import type { UrlService } from '@n8n/backend-services';
-import type { Telemetry } from '@/telemetry';
+import type { AiPreferenceService, UrlService, TelemetryProxy } from '@n8n/backend-services';
+import { isExpectedAiPreferenceRefusal } from '@/services/ai-preference-write';
 
 import {
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
@@ -67,7 +66,7 @@ const outputSchema = {
 export const createUpdateUserPreferenceTool = (
 	user: User,
 	aiPreferenceService: AiPreferenceService,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 	urlService: UrlService,
 	logger: Logger,
 ): ToolDefinition<typeof inputSchema> => ({
@@ -96,6 +95,7 @@ export const createUpdateUserPreferenceTool = (
 
 		const refuse = (reason: PreferenceWriteReason, message: string, textLength?: number) => {
 			telemetry.track(TELEMETRY_EVENT.CONTEXT.PREFERENCE_WRITE_REJECTED, {
+				user_id: user.id,
 				surface: 'mcp',
 				reason: toRejectedReason(reason),
 				// The scope the call named, when it named one. The field is absent only for a
@@ -132,7 +132,7 @@ export const createUpdateUserPreferenceTool = (
 			before = await aiPreferenceService.getById(user, id);
 		} catch (error) {
 			const { reason, message } = classifyPreferenceWriteError(error);
-			if (reason === 'failed') {
+			if (!isExpectedAiPreferenceRefusal(error)) {
 				logger.error('Reading an AI preference over MCP failed', { error });
 			}
 			return refuse(reason, message, content?.length);
@@ -161,10 +161,11 @@ export const createUpdateUserPreferenceTool = (
 			const { reason, message } = classifyPreferenceWriteError(error);
 			// The mapped refusals carry their own text. Anything else is a fault whose message stays
 			// internal, so it goes to the log or it is lost.
-			if (reason === 'failed') {
+			if (!isExpectedAiPreferenceRefusal(error)) {
 				logger.error('Updating an AI preference over MCP failed', { error });
 			}
 			telemetry.track(TELEMETRY_EVENT.CONTEXT.PREFERENCE_WRITE_REJECTED, {
+				user_id: user.id,
 				surface: 'mcp',
 				reason: toRejectedReason(reason),
 				scope_type: requestedScope ?? beforeScope,
@@ -186,6 +187,7 @@ export const createUpdateUserPreferenceTool = (
 
 		const scope = preferenceScopeOf(preference);
 		telemetry.track(TELEMETRY_EVENT.CONTEXT.ASSISTANT_SAVED_PREFERENCE, {
+			user_id: user.id,
 			surface: 'mcp',
 			scope_type: scope,
 			text_length: preference.content.length,
@@ -195,6 +197,7 @@ export const createUpdateUserPreferenceTool = (
 		// as an edit from the review form. Without it an MCP edit is invisible to the ratio that
 		// says whether the assistant saves the right text.
 		telemetry.track(TELEMETRY_EVENT.CONTEXT.PREFERENCE_CONFIRMATION_RESOLVED, {
+			user_id: user.id,
 			surface: 'mcp',
 			outcome: 'accepted_after_edit',
 			scope_type: scope,
@@ -203,6 +206,7 @@ export const createUpdateUserPreferenceTool = (
 		// The same pair the chat card fires on a move, so one number covers every surface that
 		// can take a preference off the scope the tool wrote it with.
 		telemetry.track(TELEMETRY_EVENT.CONTEXT.USER_UPDATED_PREFERENCE, {
+			user_id: user.id,
 			scope_type: scope,
 			text_length: preference.content.length,
 			// The same answer the move event gives. A change of project is a move, and reading
@@ -213,6 +217,7 @@ export const createUpdateUserPreferenceTool = (
 		});
 		if (moved) {
 			telemetry.track(TELEMETRY_EVENT.CONTEXT.PREFERENCE_SCOPE_ACCEPTED, {
+				user_id: user.id,
 				surface: 'mcp',
 				offered_scope: beforeScope,
 				accepted_scope: scope,

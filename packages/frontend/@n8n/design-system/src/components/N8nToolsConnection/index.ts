@@ -3,6 +3,8 @@ export { default as N8nToolConnectionCredentialPicker } from './ToolCredentialPi
 export { default as N8nToolConnectionDefaultDetailBody } from './DefaultDetailBody.vue';
 export { default as N8nToolConnectionMcpDetailBody } from './McpDetailBody.vue';
 export { default as N8nToolConnectionMcpSettingsContent } from './McpToolSettingsContent.vue';
+export { default as N8nMcpConnectionStatusCallout } from './McpConnectionStatusCallout.vue';
+export { default as N8nMcpToolPermissionsEditor } from './McpToolPermissionsEditor.vue';
 export { default as N8nToolConnectionIcon } from './ToolIcon.vue';
 export { default as N8nToolConnectionRow } from './ToolRow.vue';
 export { default as N8nToolConnectionDetailView } from './ToolDetailView.vue';

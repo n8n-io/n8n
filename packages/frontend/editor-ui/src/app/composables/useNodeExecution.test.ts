@@ -2,18 +2,13 @@ import { ref } from 'vue';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import type router from 'vue-router';
-import {
-	AI_TRANSFORM_NODE_TYPE,
-	AI_TRANSFORM_CODE_GENERATED_FOR_PROMPT,
-	AI_TRANSFORM_JS_CODE,
-} from 'n8n-workflow';
 import type { INodeTypeDescription } from 'n8n-workflow';
 
 import { useNodeExecution } from '@/app/composables/useNodeExecution';
 import { useUIStore } from '@/app/stores/ui.store';
 import { needsAgentInput } from '@/app/utils/nodes/nodeTransforms';
-import { generateCodeForAiTransform } from '@/features/ndv/parameters/utils/buttonParameter.utils';
 import type { INodeUi } from '@/Interface';
+import type { IUsedCredential } from '@/features/credentials/credentials.types';
 import {
 	WEBHOOK_NODE_TYPE,
 	MANUAL_TRIGGER_NODE_TYPE,
@@ -76,6 +71,8 @@ const {
 		getStartNode: vi.fn(),
 		checkIfNodeHasChatParent: vi.fn(),
 		pinData: {} as Record<string, unknown>,
+		usedCredentials: {} as Record<string, IUsedCredential>,
+		allNodes: [] as INodeUi[],
 	},
 	mockNodeHelpers: {
 		getNodeInputData: vi.fn().mockReturnValue([]),
@@ -151,14 +148,20 @@ vi.mock('@/app/composables/useMessage', () => ({
 vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: vi.fn().mockReturnValue({
 		track: vi.fn(),
-		trackAiTransform: vi.fn(),
 	}),
 }));
 
+// Keeps the interpolated values in the returned string, so a test can assert
+// what a message was built from without depending on the copy.
+const baseTextMock = vi.hoisted(
+	() => (key: string, options?: { interpolate?: Record<string, string> }) =>
+		options?.interpolate ? `${key} ${Object.values(options.interpolate).join(' ')}` : key,
+);
+
 vi.mock('@n8n/i18n', () => ({
-	i18n: { baseText: vi.fn().mockImplementation((key: string) => key) },
+	i18n: { baseText: vi.fn().mockImplementation(baseTextMock) },
 	useI18n: vi.fn().mockReturnValue({
-		baseText: vi.fn().mockImplementation((key: string) => key),
+		baseText: vi.fn().mockImplementation(baseTextMock),
 	}),
 }));
 
@@ -177,10 +180,6 @@ vi.mock('@/app/composables/useExternalHooks', () => ({
 
 vi.mock('@/app/utils/nodes/nodeTransforms', () => ({
 	needsAgentInput: vi.fn().mockReturnValue(false),
-}));
-
-vi.mock('@/features/ndv/parameters/utils/buttonParameter.utils', () => ({
-	generateCodeForAiTransform: vi.fn(),
 }));
 
 function createTestNode(overrides: Partial<INodeUi> = {}): INodeUi {
@@ -219,6 +218,8 @@ describe('useNodeExecution', () => {
 		mockNodeHelpers.getNodeInputData.mockReset().mockReturnValue([]);
 		mockWorkflowDocumentStore.getNodeByName.mockReset();
 		mockWorkflowDocumentStore.pinData = {};
+		mockWorkflowDocumentStore.usedCredentials = {};
+		mockWorkflowDocumentStore.allNodes = [];
 
 		mockNodeTypesStore.getNodeType.mockReturnValue(null);
 		mockNodeTypesStore.isTriggerNode.mockReturnValue(false);
@@ -236,7 +237,6 @@ describe('useNodeExecution', () => {
 		mockMessage.confirm.mockReset();
 
 		vi.mocked(needsAgentInput).mockReturnValue(false);
-		vi.mocked(generateCodeForAiTransform).mockReset();
 	});
 
 	describe('isTriggerNode', () => {
@@ -468,6 +468,101 @@ describe('useNodeExecution', () => {
 
 			expect(disabledReason.value).toBe('');
 		});
+
+		describe('unusable credential', () => {
+			const foreignCredential: IUsedCredential = {
+				id: 'c1',
+				name: "Alice's Gmail",
+				credentialType: 'gmailOAuth2',
+				currentUserCanUse: false,
+				homeProject: {
+					id: 'p1',
+					name: 'Alice Chen <alice@acme.io>',
+					type: 'personal',
+					icon: null,
+					createdAt: '',
+					updatedAt: '',
+				},
+			};
+
+			const useCredential = (credential: IUsedCredential) => {
+				mockWorkflowDocumentStore.usedCredentials = { [credential.id]: credential };
+				mockWorkflowDocumentStore.allNodes = [
+					createTestNode({
+						name: 'Gmail',
+						credentials: { gmailOAuth2: { id: credential.id, name: credential.name } },
+					}),
+				];
+			};
+
+			it('should name the credential and its owner when the user cannot use it', () => {
+				useCredential(foreignCredential);
+				const node = ref(createTestNode());
+
+				const { disabledReason } = useNodeExecution(node);
+
+				expect(disabledReason.value).toContain('credentialSharing.blocked');
+				expect(disabledReason.value).toContain("Alice's Gmail");
+				expect(disabledReason.value).toContain('Alice Chen');
+			});
+
+			// The whole workflow stops, not only the node that holds the credential.
+			it('should block a node that does not hold the credential', () => {
+				useCredential(foreignCredential);
+				const node = ref(createTestNode({ name: 'Set' }));
+
+				const { disabledReason } = useNodeExecution(node);
+
+				expect(disabledReason.value).toContain('credentialSharing.blocked');
+			});
+
+			// No per-node fix makes the run possible, so the credential reason is the
+			// one worth showing.
+			it.each([
+				['a trigger node with issues', { issues: { parameters: { param1: ['error'] } } }],
+				['a disabled node', { disabled: true }],
+			])('should outrank %s', (_name, overrides) => {
+				mockNodeTypesStore.isTriggerNode.mockReturnValue(true);
+				useCredential(foreignCredential);
+				const node = ref(createTestNode(overrides));
+
+				const { disabledReason } = useNodeExecution(node);
+
+				expect(disabledReason.value).toContain('credentialSharing.blocked');
+			});
+
+			it('should outrank a workflow that is already running', () => {
+				mockWorkflowExecutionStateStore.isWorkflowRunning = true;
+				mockWorkflowsStore.executedNode = 'Other Node';
+				useCredential(foreignCredential);
+				const node = ref(createTestNode({ name: 'Test Node' }));
+
+				const { disabledReason } = useNodeExecution(node);
+
+				expect(disabledReason.value).toContain('credentialSharing.blocked');
+			});
+
+			// The button says "Stop listening" there, so it has to stay clickable.
+			it('should not outrank a node that is listening', () => {
+				mockNodeTypesStore.isTriggerNode.mockReturnValue(true);
+				mockWorkflowExecutionStateStore.executionWaitingForWebhook = true;
+				useCredential(foreignCredential);
+				const node = ref(createTestNode({ type: WEBHOOK_NODE_TYPE }));
+
+				const { disabledReason } = useNodeExecution(node);
+
+				expect(disabledReason.value).toBe('');
+			});
+
+			it('should return empty string when the user can use the credential', () => {
+				useCredential({ ...foreignCredential, currentUserCanUse: true });
+				const node = ref(createTestNode());
+
+				const { disabledReason } = useNodeExecution(node);
+
+				expect(disabledReason.value).toBe('');
+			});
+		});
 	});
 
 	describe('buttonLabel', () => {
@@ -573,89 +668,6 @@ describe('useNodeExecution', () => {
 			const { buttonIcon } = useNodeExecution(node);
 
 			expect(buttonIcon.value).toBeUndefined();
-		});
-
-		it('should return terminal when should generate code', () => {
-			const node = ref(
-				createTestNode({
-					type: AI_TRANSFORM_NODE_TYPE,
-					parameters: { instructions: 'do something' },
-				}),
-			);
-
-			const { buttonIcon } = useNodeExecution(node);
-
-			expect(buttonIcon.value).toBe('terminal');
-		});
-	});
-
-	describe('shouldGenerateCode', () => {
-		it('should return false for non-AI transform nodes', () => {
-			const node = ref(createTestNode());
-
-			const { shouldGenerateCode } = useNodeExecution(node);
-
-			expect(shouldGenerateCode.value).toBe(false);
-		});
-
-		it('should return false when AI transform has no instructions', () => {
-			const node = ref(
-				createTestNode({
-					type: AI_TRANSFORM_NODE_TYPE,
-					parameters: {},
-				}),
-			);
-
-			const { shouldGenerateCode } = useNodeExecution(node);
-
-			expect(shouldGenerateCode.value).toBe(false);
-		});
-
-		it('should return true when AI transform has instructions but no code', () => {
-			const node = ref(
-				createTestNode({
-					type: AI_TRANSFORM_NODE_TYPE,
-					parameters: { instructions: 'do something' },
-				}),
-			);
-
-			const { shouldGenerateCode } = useNodeExecution(node);
-
-			expect(shouldGenerateCode.value).toBe(true);
-		});
-
-		it('should return false when AI transform has matching prompt and code', () => {
-			const node = ref(
-				createTestNode({
-					type: AI_TRANSFORM_NODE_TYPE,
-					parameters: {
-						instructions: 'do something',
-						[AI_TRANSFORM_JS_CODE]: 'return items;',
-						[AI_TRANSFORM_CODE_GENERATED_FOR_PROMPT]: 'do something',
-					},
-				}),
-			);
-
-			const { shouldGenerateCode } = useNodeExecution(node);
-
-			expect(shouldGenerateCode.value).toBe(false);
-		});
-
-		it('should return true when AI transform instructions differ from generated prompt', () => {
-			const node = ref(
-				createTestNode({
-					type: AI_TRANSFORM_NODE_TYPE,
-					parameters: {
-						instructions: 'do something new',
-						[AI_TRANSFORM_JS_CODE]: 'return items;',
-						[AI_TRANSFORM_CODE_GENERATED_FOR_PROMPT]: 'do something old',
-					},
-				}),
-			);
-
-			const { shouldGenerateCode } = useNodeExecution(node);
-
-			expect(shouldGenerateCode.value).toBe(true);
 		});
 	});
 
@@ -778,73 +790,6 @@ describe('useNodeExecution', () => {
 			mockPinnedData.hasData.value = true;
 			mockMessage.confirm.mockResolvedValue('cancel');
 			const node = ref(createTestNode({ name: 'Set Node' }));
-
-			const { execute } = useNodeExecution(node);
-			const result = await execute();
-
-			expect(result).toBe('cancelled');
-		});
-
-		it('should generate code before executing AI transform node', async () => {
-			vi.mocked(generateCodeForAiTransform).mockResolvedValue({
-				name: `parameters.${AI_TRANSFORM_JS_CODE}`,
-				value: 'return items;',
-			});
-			mockWorkflowDocumentStore.updateNodeProperties.mockClear();
-			const node = ref(
-				createTestNode({
-					name: 'AI Transform',
-					type: AI_TRANSFORM_NODE_TYPE,
-					parameters: { instructions: 'do something' },
-				}),
-			);
-
-			const { execute } = useNodeExecution(node);
-			const result = await execute();
-
-			expect(generateCodeForAiTransform).toHaveBeenCalled();
-			expect(mockWorkflowDocumentStore.updateNodeProperties).toHaveBeenCalled();
-			expect(result).toBe('executed');
-		});
-
-		it('should call onCodeGenerated callback when code is generated', async () => {
-			vi.mocked(generateCodeForAiTransform).mockResolvedValue({
-				name: `parameters.${AI_TRANSFORM_JS_CODE}`,
-				value: 'return items;',
-			});
-			mockWorkflowDocumentStore.updateNodeProperties.mockClear();
-			const onCodeGenerated = vi.fn();
-			const node = ref(
-				createTestNode({
-					name: 'AI Transform',
-					type: AI_TRANSFORM_NODE_TYPE,
-					parameters: { instructions: 'do something' },
-				}),
-			);
-
-			const { execute } = useNodeExecution(node, { onCodeGenerated });
-			await execute();
-
-			expect(onCodeGenerated).toHaveBeenCalledTimes(2);
-			expect(onCodeGenerated).toHaveBeenCalledWith({
-				name: `parameters.${AI_TRANSFORM_JS_CODE}`,
-				value: 'return items;',
-			});
-			expect(onCodeGenerated).toHaveBeenCalledWith({
-				name: `parameters.${AI_TRANSFORM_CODE_GENERATED_FOR_PROMPT}`,
-				value: 'do something',
-			});
-		});
-
-		it('should return cancelled when code generation fails', async () => {
-			vi.mocked(generateCodeForAiTransform).mockResolvedValue(undefined as never);
-			const node = ref(
-				createTestNode({
-					name: 'AI Transform',
-					type: AI_TRANSFORM_NODE_TYPE,
-					parameters: { instructions: 'do something' },
-				}),
-			);
 
 			const { execute } = useNodeExecution(node);
 			const result = await execute();
