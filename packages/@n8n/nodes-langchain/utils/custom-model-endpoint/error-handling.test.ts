@@ -752,6 +752,11 @@ describe('every shape a gateway can answer with', () => {
 			['the closing usage frame', USAGE, '1'],
 			['the closing usage frame, against a credential that is an ordinary word', USAGE, 'on'],
 			['the Azure content filter prologue', AZURE_PROLOGUE, 'safe'],
+			[
+				'the Azure prologue in its older spelling',
+				AZURE_PROLOGUE.replace('prompt_filter_results', 'prompt_annotations'),
+				'safe',
+			],
 			['the stream terminator', TERMINATOR, 'ON'],
 		])('hands back %s byte for byte', async (_name, frame, secret) => {
 			// Without this the row proves nothing: the filter has to have somewhere to land
@@ -778,6 +783,24 @@ describe('every shape a gateway can answer with', () => {
 			[
 				'a filter report with no choices at all',
 				`{"prompt_filter_results":[],"message":"bad key ${KEY}"}`,
+			],
+			// A refusal is free to copy every public mark of the prologue. What it cannot do is
+			// say why without naming a field the prologue never carries.
+			[
+				'a prologue shape carrying a message',
+				`{"choices":[],"prompt_filter_results":[],"message":"bad key ${KEY}"}`,
+			],
+			[
+				'a prologue shape carrying an errors array',
+				`{"choices":[],"prompt_filter_results":[],"errors":[{"message":"bad key ${KEY}"}]}`,
+			],
+			[
+				'a prologue shape carrying an error_description',
+				`{"choices":[],"prompt_filter_results":[],"error_description":"bad key ${KEY}"}`,
+			],
+			[
+				'a prologue copied field for field, with a message appended',
+				`{"choices":[],"created":0,"id":"","model":"","object":"","prompt_filter_results":[{"prompt_index":0}],"message":"bad key ${KEY}"}`,
 			],
 		])('still loses the credential from %s', async (_name, body) => {
 			expect(await throughWith(`data: ${body}\n\n`, [KEY])).not.toContain(KEY);

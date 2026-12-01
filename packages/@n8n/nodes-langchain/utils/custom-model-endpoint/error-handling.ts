@@ -175,15 +175,30 @@ function isClosingUsageFrame(parsed: Record<string, unknown>): boolean {
 	);
 }
 
+/** Every field Azure puts in the chunk that reports its content filter, and no other. */
+const PROLOGUE_FIELDS = new Set([
+	'choices',
+	'created',
+	'id',
+	'model',
+	'object',
+	'prompt_annotations',
+	'prompt_filter_results',
+	'usage',
+]);
+
 /**
- * Azure reports its content filter in a leading chunk. It states no `object` and carries no
- * choices, so it is recognised by the report itself, which a refusal does not carry.
+ * Azure reports its content filter in a leading chunk. Every mark a refusal could also carry
+ * is free, so the test is what the chunk does NOT hold: a refusal says why somewhere, and
+ * any field it says it in is a field this chunk never has. `prompt_annotations` is the
+ * spelling Azure used before the rename, and its own samples still show it.
  */
 function isContentFilterPrologue(parsed: Record<string, unknown>): boolean {
 	return (
 		Array.isArray(parsed.choices) &&
 		parsed.choices.length === 0 &&
-		Array.isArray(parsed.prompt_filter_results)
+		(Array.isArray(parsed.prompt_filter_results) || Array.isArray(parsed.prompt_annotations)) &&
+		Object.keys(parsed).every((field) => PROLOGUE_FIELDS.has(field))
 	);
 }
 
@@ -337,7 +352,12 @@ function withoutSecretsInStream(
 	let seam = '';
 	const tailOf = (text: string) => text.slice(-(LONGEST_BOUNDARY - 1));
 
-	/** A whole frame can be read, so an answer passes through untouched. */
+	/**
+	 * A whole frame can be read, so an answer passes through untouched. Untouched means the
+	 * whole frame: the `event:` and `id:` lines beside the payload are not filtered either,
+	 * because a credential that is also an ordinary word would rewrite the framing. The
+	 * terminator joins this path on the same terms.
+	 */
 	const emit = (text: string, controller: TransformStreamDefaultController<Uint8Array>) => {
 		const safe = isAnswerText(text) ? text : withoutSecretsInFrame(text, secrets);
 		controller.enqueue(encoder.encode(safe));
