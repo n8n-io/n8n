@@ -62,19 +62,14 @@ const handleBeforeClose = (): void => {
 	}
 };
 
-async function closeDialog() {
+function closeDialog() {
 	if (uiStore.modalsById[WORKFLOW_DIFF_MODAL_KEY]?.open !== true) return;
-	const shouldClose = await handleBeforeClose();
-	if (shouldClose === false) return;
+	handleBeforeClose();
 	uiStore.closeModal(WORKFLOW_DIFF_MODAL_KEY);
 }
 
 function onDialogOpenUpdate(open: boolean) {
-	if (!open) void closeDialog();
-}
-
-function preventEscapeDismiss(event: KeyboardEvent) {
-	event.preventDefault();
+	if (!open) closeDialog();
 }
 
 const handleEscapeKey = (event: KeyboardEvent) => {
@@ -166,87 +161,75 @@ onUnmounted(() => {
 		:open="modalOpen"
 		size="cover"
 		:show-close-button="false"
+		:close-on-escape="false"
 		:aria-label="i18n.baseText('workflowDiff.compare')"
 		:container-class="$style.workflowDiffModal"
 		@update:open="onDialogOpenUpdate"
-		@escape-key-down="preventEscapeDismiss"
 	>
-		<N8nDialogBody>
-			<div :class="$style.diffBody" data-test-id="workflowDiff-modal">
-				<WorkflowDiffView
-					:source-workflow="sourceWorkflow"
-					:target-workflow="targetWorkflow"
-					:source-label="sourceLabel"
-					:target-label="targetLabel"
-					:show-back-button="true"
-					source="push_pull_modal"
-					@back="handleBeforeClose"
-				>
-					<template #sourceLabel>
-						<N8nText
-							v-if="sourceWorkFlow.state.value"
-							color="text-dark"
-							size="small"
-							:class="$style.sourceBadge"
-						>
-							<N8nIcon v-if="sourceWorkFlow.state.value.remote" icon="git-branch" />
-							{{ sourceLabel }}
-						</N8nText>
-					</template>
-					<template #sourceEmptyText>
-						<N8nText v-if="sourceWorkFlow.state.value?.remote" color="text-base">{{
-							isSourceWorkflowNew
-								? i18n.baseText('workflowDiff.newWorkflow.remote')
-								: i18n.baseText('workflowDiff.deletedWorkflow.remote')
-						}}</N8nText>
-						<N8nText v-else color="text-base">{{
-							isSourceWorkflowNew
-								? i18n.baseText('workflowDiff.newWorkflow.database')
-								: i18n.baseText('workflowDiff.deletedWorkflow.database')
-						}}</N8nText>
-					</template>
-					<template #targetLabel>
-						<N8nText
-							v-if="targetWorkFlow.state.value"
-							color="text-dark"
-							size="small"
-							:class="$style.sourceBadge"
-						>
-							<N8nIcon v-if="targetWorkFlow.state.value.remote" icon="git-branch" />
-							{{ targetLabel }}
-						</N8nText>
-					</template>
-					<template #targetEmptyText>
-						<N8nText v-if="targetWorkFlow.state.value?.remote" color="text-base">{{
-							i18n.baseText('workflowDiff.deletedWorkflow.remote')
-						}}</N8nText>
-						<N8nText v-else color="text-base">{{
-							i18n.baseText('workflowDiff.deletedWorkflow.database')
-						}}</N8nText>
-					</template>
-				</WorkflowDiffView>
-			</div>
+		<N8nDialogBody :class="$style.diffBody" data-test-id="workflowDiff-modal">
+			<WorkflowDiffView
+				:source-workflow="sourceWorkflow"
+				:target-workflow="targetWorkflow"
+				:source-label="sourceLabel"
+				:target-label="targetLabel"
+				:show-back-button="true"
+				source="push_pull_modal"
+				@back="handleBeforeClose"
+			>
+				<template #sourceLabel>
+					<N8nText
+						v-if="sourceWorkFlow.state.value"
+						color="text-dark"
+						size="small"
+						:class="$style.sourceBadge"
+					>
+						<N8nIcon v-if="sourceWorkFlow.state.value.remote" icon="git-branch" />
+						{{ sourceLabel }}
+					</N8nText>
+				</template>
+				<template #sourceEmptyText>
+					<N8nText v-if="sourceWorkFlow.state.value?.remote" color="text-base">{{
+						isSourceWorkflowNew
+							? i18n.baseText('workflowDiff.newWorkflow.remote')
+							: i18n.baseText('workflowDiff.deletedWorkflow.remote')
+					}}</N8nText>
+					<N8nText v-else color="text-base">{{
+						isSourceWorkflowNew
+							? i18n.baseText('workflowDiff.newWorkflow.database')
+							: i18n.baseText('workflowDiff.deletedWorkflow.database')
+					}}</N8nText>
+				</template>
+				<template #targetLabel>
+					<N8nText
+						v-if="targetWorkFlow.state.value"
+						color="text-dark"
+						size="small"
+						:class="$style.sourceBadge"
+					>
+						<N8nIcon v-if="targetWorkFlow.state.value.remote" icon="git-branch" />
+						{{ targetLabel }}
+					</N8nText>
+				</template>
+				<template #targetEmptyText>
+					<N8nText v-if="targetWorkFlow.state.value?.remote" color="text-base">{{
+						i18n.baseText('workflowDiff.deletedWorkflow.remote')
+					}}</N8nText>
+					<N8nText v-else color="text-base">{{
+						i18n.baseText('workflowDiff.deletedWorkflow.database')
+					}}</N8nText>
+				</template>
+			</WorkflowDiffView>
 		</N8nDialogBody>
 	</N8nDialog>
 </template>
 
 <style module lang="scss">
-.workflowDiffModal.workflowDiffModal {
-	display: flex;
-	flex-direction: column;
-	margin-bottom: 0;
-	padding: 0;
+.workflowDiffModal {
 	--n8n-dialog-content--padding: 0;
-	border-radius: 0;
 	overflow: hidden;
-	// `cover` insets the dialog by one spacing step. This comparison fills the page.
-	max-width: 100%;
-	max-height: 100%;
 }
 
 .diffBody {
-	flex: 1;
-	min-height: 0;
 	overflow: hidden;
 }
 
