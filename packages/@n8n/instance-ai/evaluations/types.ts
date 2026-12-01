@@ -15,7 +15,9 @@ import type {
 import type { z } from 'zod';
 
 import type { CheckOutcome } from './binaryChecks/types';
+import type { AgentModelResolution } from './credentials/model-resolver';
 import type { WorkflowResponse } from './clients/n8n-client';
+import type { AgentRun, AgentSession, AgentUserTurns } from './harness/agent-run-schema';
 import type { EvalAttribution } from './harness/attribution';
 import type { CaseSeed, ConversationTurnSchema, EvalTestCaseInput } from './harness/schema';
 
@@ -226,12 +228,24 @@ export interface ExecutionScenario {
 	 *  (TRUST-311). Seeded under their exact declared names so the built
 	 *  workflow's by-name data-table references resolve. */
 	seedDataTables?: InstanceAiEvalSeedDataTable[];
+	/** The simulated user's goal and turn cap. Agent runs only. */
+	userTurns?: AgentUserTurns;
+	/** One thread per session, same user. Agent runs only. */
+	sessions?: AgentSession[];
+	/** Separate graded statements about the Agent run. Required in direct mode. */
+	expectations?: string[];
 }
 
 export type ConversationTurn = z.infer<typeof ConversationTurnSchema>;
 
 /** Seeded credentials use the case schema. The push verifies that the suite retains each field. */
-export type TestCaseCredential = NonNullable<EvalTestCaseInput['credentials']>[number];
+export type TestCaseCredential = NonNullable<EvalTestCaseInput['credentials']>[number] & {
+	/** Set by the own-model resolver (credentials/model-resolver.ts), never authored:
+	 *  this credential backs a seeded Agent's model in a direct run, so it gets the
+	 *  real model key. Every other Anthropic or OpenRouter credential keeps a
+	 *  placeholder, so assistant-built baselines don't move. */
+	realModelKey?: true;
+};
 
 export interface WorkflowTestCase {
 	/** Optional human-readable note on what this case is testing (esp. for behaviour cases). */
@@ -250,8 +264,6 @@ export interface WorkflowTestCase {
 	executionScenarios?: ExecutionScenario[];
 	/** Max follow-up messages the proxy will send. Ignored in auto-approve mode. */
 	messageBudget?: number;
-	/** Optional case override. Unset cases use the suite mode or control. */
-	buildMode?: 'progressive' | 'default';
 	promptVersion?: string;
 	/** Enable the user-run action for credential-free execution cases. */
 	allowUserExecution?: boolean;
@@ -284,6 +296,8 @@ export interface WorkflowTestCase {
 	 *  LangSmith trace at run time and supplies the live turn itself, which is why
 	 *  `conversation` is optional for it. See `harness/schema.ts`. */
 	seed?: CaseSeed;
+	/** How the seeded Agent is run. Omitted: an assistant build. */
+	agentRun?: AgentRun;
 	/** Logical groupings this case belongs to (e.g. `['pr', 'full']`). Defaults to `['full']`. */
 	datasets: string[];
 }
@@ -300,6 +314,8 @@ export interface ExecutionScenarioResult {
 	agentEvalResult?: InstanceAiEvalAgentExecutionResult;
 	/** Agent the scenario executed, for agent-artifact cases. */
 	agentId?: string;
+	/** How the seeded Agent's models were routed (credentials/model-resolver.ts). */
+	modelResolution?: AgentModelResolution;
 	/** Workflow actually executed for this scenario, after multi-workflow routing. */
 	workflowId?: string;
 	score: number;
@@ -362,6 +378,9 @@ export interface BuildExpectationResult {
 	/** Who owns a failed expectation. Stamped where the verdicts are attached to
 	 *  a row (the only place that also knows whether the build died on infra). */
 	attribution?: EvalAttribution;
+	/** What the trial produced, in the words of the eval, for a reader to set against
+	 *  the expectation. Absent when the trial was not graded. */
+	observed?: string;
 }
 
 export interface WorkflowTestCaseResult {

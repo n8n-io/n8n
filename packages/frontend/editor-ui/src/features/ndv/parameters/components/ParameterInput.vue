@@ -71,7 +71,6 @@ import { hasExpressionMapping, isValueExpression } from '@/app/utils/nodeTypesUt
 import { useParameterInputContribution } from '@/features/ndv/parameters/composables/useParameterInputContribution';
 
 import {
-	AI_TRANSFORM_NODE_TYPE,
 	CORE_NODES_CATEGORY,
 	CUSTOM_API_CALL_KEY,
 	DEBOUNCE_TIME,
@@ -93,7 +92,6 @@ import { htmlEditorEventBus } from '@/app/event-bus';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { injectNDVStoreIfProvided } from '@/features/ndv/shared/ndv.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { EventBus } from '@n8n/utils/event-bus';
@@ -117,7 +115,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { getParameterDisplayableOptions } from '@/app/utils/nodes/nodeTransforms';
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
 
-import { ElColorPicker, ElDatePicker, ElSwitch } from 'element-plus';
+import { ElColorPicker, ElDatePicker } from 'element-plus';
 import {
 	N8nDialog,
 	N8nDialogBody,
@@ -203,7 +201,6 @@ const credentialsStore = useCredentialsStore();
 const ndvStore = injectNDVStoreIfProvided();
 const workflowsListStore = useWorkflowsListStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
-const settingsStore = useSettingsStore();
 const aiGateway = useAiGateway();
 const nodeTypesStore = useNodeTypesStore();
 const uiStore = useUIStore();
@@ -873,8 +870,6 @@ const showDragnDropTip = computed(
 		(ndvStore.value?.isInputParentOfActiveNode ?? false) &&
 		!props.isForCredential,
 );
-
-const shouldCaptureForPosthog = computed(() => node.value?.type === AI_TRANSFORM_NODE_TYPE);
 
 const isMapperAvailable = computed(
 	() =>
@@ -1792,7 +1787,6 @@ onUpdated(async () => {
 								:model-value="modelValueString"
 								:is-read-only="isReadOnly"
 								:rows="editorRows"
-								:posthog-capture="shouldCaptureForPosthog"
 								fill-parent
 								@update:model-value="valueChangedDebounced"
 							/>
@@ -1829,7 +1823,6 @@ onUpdated(async () => {
 					:language="editorLanguage"
 					:is-read-only="isReadOnly || editorIsReadOnly"
 					:rows="editorRows"
-					:ai-button-enabled="settingsStore.isCloudDeployment"
 					@update:model-value="valueChangedDebounced"
 				>
 					<template #suffix>
@@ -1922,7 +1915,6 @@ onUpdated(async () => {
 					:model-value="modelValueString"
 					:is-read-only="isReadOnly || editorIsReadOnly"
 					:rows="editorRows"
-					:posthog-capture="shouldCaptureForPosthog"
 					@update:model-value="valueChangedDebounced"
 				>
 					<template #suffix>
@@ -2230,13 +2222,13 @@ onUpdated(async () => {
 				@update:model-value="valueChanged"
 			/>
 
-			<ElSwitch
+			<N8nSwitch
 				v-else-if="parameter.type === 'boolean'"
 				ref="inputField"
 				:class="{ 'switch-input': true, 'ph-no-capture': shouldRedactValue }"
-				active-color="#13ce66"
-				:model-value="displayValue"
+				:model-value="Boolean(displayValue)"
 				:disabled="isReadOnly"
+				size="small"
 				@update:model-value="valueChanged"
 			/>
 			<div v-if="!isReadOnly && showDragnDropTip" :class="$style.tip">

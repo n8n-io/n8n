@@ -9,6 +9,7 @@ import {
 	createProjectSharingData,
 } from '@/features/collaboration/projects/__tests__/utils';
 import {
+	clickDropdownItem,
 	getDropdownItems,
 	getSelectedDropdownValue,
 	mockedStore,
@@ -280,7 +281,11 @@ describe('MoveToFolderModal', () => {
 		expect(screen.getByTestId('move-modal-description')).toBeInTheDocument();
 	});
 
-	it('should not see the project sharing select without sharing license', async () => {
+	it('should not see the project sharing select without team projects', async () => {
+		settingsStore.settings = {
+			enterprise: { sharing: true, projects: { team: { limit: 0 } } },
+		} as FrontendSettings;
+
 		const { getByTestId, queryByTestId } = renderComponent({
 			props: {
 				data: {
@@ -296,9 +301,7 @@ describe('MoveToFolderModal', () => {
 		expect(queryByTestId('project-sharing-select')).not.toBeInTheDocument();
 	});
 
-	it('should see the project sharing select with sharing license', async () => {
-		settingsStore.settings = enableSharing;
-
+	it('should see the project sharing select with team projects and without sharing license', async () => {
 		const { getByTestId } = renderComponent({
 			props: {
 				data: {
@@ -338,7 +341,7 @@ describe('MoveToFolderModal', () => {
 		let selectedValue = await getSelectedDropdownValue(projectSelectDropdownItems);
 		expect(selectedValue).toBe(personalProject.name);
 
-		await userEvent.click(projectSelectDropdownItems[0]);
+		await clickDropdownItem(projectSelectDropdownItems[0]);
 		expect(queryByTestId('project-sharing-list-item')).not.toBeInTheDocument();
 
 		selectedValue = await getSelectedDropdownValue(projectSelectDropdownItems);
@@ -374,7 +377,7 @@ describe('MoveToFolderModal', () => {
 		);
 		expect(teamProject).toBeDefined();
 
-		await userEvent.click(teamProject as Element);
+		await clickDropdownItem(teamProject as Element);
 		expect(queryByTestId('move-modal-share-credentials-checkbox')).not.toBeInTheDocument();
 	});
 
@@ -404,7 +407,7 @@ describe('MoveToFolderModal', () => {
 		);
 		expect(teamProject).toBeDefined();
 
-		await userEvent.click(teamProject as Element);
+		await clickDropdownItem(teamProject as Element);
 
 		await waitFor(() =>
 			expect(getByTestId('move-modal-share-credentials-checkbox')).toBeInTheDocument(),
@@ -412,6 +415,48 @@ describe('MoveToFolderModal', () => {
 
 		expect(getByTestId('move-modal-share-credentials-checkbox')).not.toBeChecked();
 		expect(getByTestId('move-modal-used-credentials-warning')).toBeInTheDocument();
+	});
+
+	it('should not offer to share credentials without sharing license', async () => {
+		credentialsStore.fetchAllCredentials = vi.fn().mockResolvedValue([shareableCredential]);
+		foldersStore.fetchFolderUsedCredentials = vi.fn().mockResolvedValue([shareableUsedCredential]);
+
+		const { getByTestId, getByText, queryByTestId } = renderComponent({
+			props: {
+				data: {
+					resource: TEST_FOLDER_RESOURCE,
+					resourceType: 'folder',
+					workflowListEventBus: mockEventBus,
+				},
+			},
+		});
+
+		await waitFor(() => expect(getByTestId('moveFolder-modal')).toBeInTheDocument());
+
+		const projectSelect = getByTestId('project-sharing-select');
+		await userEvent.click(projectSelect);
+		const projectSelectDropdownItems = await getDropdownItems(projectSelect);
+		const teamProject = [...projectSelectDropdownItems].find(
+			(item) => item.querySelector('p')?.textContent?.trim() === teamProjects[0].name,
+		);
+		await clickDropdownItem(teamProject as Element);
+
+		await waitFor(() => expect(getByText(/can't be shared/)).toBeInTheDocument());
+		expect(queryByTestId('move-modal-share-credentials-checkbox')).not.toBeInTheDocument();
+
+		const submitButton = getByTestId('confirm-move-folder-button');
+		await waitFor(() => expect(submitButton).toBeEnabled());
+		await userEvent.click(submitButton);
+
+		await waitFor(() =>
+			expect(foldersStore.moveFolderToProject).toHaveBeenCalledWith(
+				personalProject.id,
+				TEST_FOLDER_RESOURCE.id,
+				teamProjects[0].id,
+				undefined,
+				undefined,
+			),
+		);
 	});
 
 	it('should select a folder with the picker', async () => {
@@ -439,7 +484,7 @@ describe('MoveToFolderModal', () => {
 		const folderSelectDropdownItems = await getDropdownItems(folderSelect);
 		expect(folderSelectDropdownItems).toHaveLength(2); // root, test
 
-		await userEvent.click(folderSelectDropdownItems[1]);
+		await clickDropdownItem(folderSelectDropdownItems[1]);
 		expect(within(folderSelect).getByRole('combobox')).toHaveValue('test');
 	});
 
@@ -461,7 +506,7 @@ describe('MoveToFolderModal', () => {
 
 		const folderSelect = getByTestId('move-to-folder-dropdown');
 		const folderSelectDropdownItems = await getDropdownItems(folderSelect);
-		await userEvent.click(folderSelectDropdownItems[1]);
+		await clickDropdownItem(folderSelectDropdownItems[1]);
 
 		expect(within(folderSelect).getByRole('combobox')).toHaveValue('test');
 
@@ -470,7 +515,7 @@ describe('MoveToFolderModal', () => {
 		const teamProject = [...(await getDropdownItems(projectSelect))].find(
 			(item) => item.querySelector('p')?.textContent?.trim() === teamProjects[0].name,
 		);
-		await userEvent.click(teamProject as Element);
+		await clickDropdownItem(teamProject as Element);
 
 		// After switching projects, the project root should be selected
 		expect(within(folderSelect).getByRole('combobox')).toHaveValue('No folder (project root)');
@@ -497,7 +542,7 @@ describe('MoveToFolderModal', () => {
 
 		const folderSelect = getByTestId('move-to-folder-dropdown');
 		const folderSelectDropdownItems = await getDropdownItems(folderSelect);
-		await userEvent.click(folderSelectDropdownItems[1]);
+		await clickDropdownItem(folderSelectDropdownItems[1]);
 
 		expect(submitButton).toBeEnabled();
 		await userEvent.click(submitButton);
@@ -540,14 +585,14 @@ describe('MoveToFolderModal', () => {
 		const teamProject = [...projectSelectDropdownItems].find(
 			(item) => item.querySelector('p')?.textContent?.trim() === teamProjects[0].name,
 		);
-		await userEvent.click(teamProject as Element);
+		await clickDropdownItem(teamProject as Element);
 
 		const submitButton = getByTestId('confirm-move-folder-button');
 		await waitFor(() => expect(submitButton).toBeEnabled());
 
 		const folderSelect = getByTestId('move-to-folder-dropdown');
 		const folderSelectDropdownItems = await getDropdownItems(folderSelect);
-		await userEvent.click(folderSelectDropdownItems[1]);
+		await clickDropdownItem(folderSelectDropdownItems[1]);
 
 		expect(submitButton).toBeEnabled();
 		await userEvent.click(submitButton);
@@ -606,13 +651,13 @@ describe('MoveToFolderModal', () => {
 		);
 		expect(teamProject).toBeDefined();
 
-		await userEvent.click(teamProject as Element);
+		await clickDropdownItem(teamProject as Element);
 
 		const submitButton = getByTestId('confirm-move-folder-button');
 		const folderSelect = getByTestId('move-to-folder-dropdown');
 		const folderSelectDropdownItems = await getDropdownItems(folderSelect);
 
-		await userEvent.click(folderSelectDropdownItems[1]);
+		await clickDropdownItem(folderSelectDropdownItems[1]);
 		await userEvent.click(getByTestId('move-modal-share-credentials-checkbox'));
 		await userEvent.click(submitButton);
 
@@ -670,13 +715,13 @@ describe('MoveToFolderModal', () => {
 		);
 		expect(teamProject).toBeDefined();
 
-		await userEvent.click(teamProject as Element);
+		await clickDropdownItem(teamProject as Element);
 
 		const submitButton = getByTestId('confirm-move-folder-button');
 		const folderSelect = getByTestId('move-to-folder-dropdown');
 		const folderSelectDropdownItems = await getDropdownItems(folderSelect);
 
-		await userEvent.click(folderSelectDropdownItems[1]);
+		await clickDropdownItem(folderSelectDropdownItems[1]);
 		await userEvent.click(submitButton);
 
 		await waitFor(() => {
@@ -730,7 +775,7 @@ describe('MoveToFolderModal', () => {
 		);
 		expect(anotherUserPersonalProject).toBeDefined();
 
-		await userEvent.click(anotherUserPersonalProject as Element);
+		await clickDropdownItem(anotherUserPersonalProject as Element);
 
 		const submitButton = getByTestId('confirm-move-folder-button');
 		await waitFor(() => expect(submitButton).toBeEnabled());
@@ -810,7 +855,7 @@ describe('MoveToFolderModal', () => {
 			const teamProject = [...projectSelectDropdownItems].find(
 				(item) => item.querySelector('p')?.textContent?.trim() === teamProjects[0].name,
 			);
-			await userEvent.click(teamProject as Element);
+			await clickDropdownItem(teamProject as Element);
 		};
 
 		it('should warn when transferring a workflow that uses data tables, without blocking the move', async () => {
@@ -962,7 +1007,7 @@ describe('MoveToFolderModal', () => {
 
 		const folderSelect = getByTestId('move-to-folder-dropdown');
 		const folderSelectDropdownItems = await getDropdownItems(folderSelect);
-		await userEvent.click(folderSelectDropdownItems[1]);
+		await clickDropdownItem(folderSelectDropdownItems[1]);
 
 		expect(submitButton).toBeEnabled();
 		await userEvent.click(submitButton);
@@ -1011,14 +1056,14 @@ describe('MoveToFolderModal', () => {
 		);
 		expect(teamProject).toBeDefined();
 
-		await userEvent.click(teamProject as Element);
+		await clickDropdownItem(teamProject as Element);
 
 		const submitButton = getByTestId('confirm-move-folder-button');
 		await waitFor(() => expect(submitButton).toBeEnabled());
 
 		const folderSelect = getByTestId('move-to-folder-dropdown');
 		const folderSelectDropdownItems = await getDropdownItems(folderSelect);
-		await userEvent.click(folderSelectDropdownItems[1]);
+		await clickDropdownItem(folderSelectDropdownItems[1]);
 
 		expect(submitButton).toBeEnabled();
 		await userEvent.click(submitButton);
@@ -1080,7 +1125,7 @@ describe('MoveToFolderModal', () => {
 		);
 		expect(anotherUserPersonalProject).toBeDefined();
 
-		await userEvent.click(anotherUserPersonalProject as Element);
+		await clickDropdownItem(anotherUserPersonalProject as Element);
 
 		const submitButton = getByTestId('confirm-move-folder-button');
 		await waitFor(() => expect(submitButton).toBeEnabled());
@@ -1155,7 +1200,7 @@ describe('MoveToFolderModal', () => {
 			const teamProject = [...items].find(
 				(item) => item.querySelector('p')?.textContent?.trim() === teamProjects[0].name,
 			);
-			await userEvent.click(teamProject as Element);
+			await clickDropdownItem(teamProject as Element);
 		};
 
 		beforeEach(() => {
@@ -1289,7 +1334,7 @@ describe('MoveToFolderModal', () => {
 				const otherProject = [...items].find(
 					(item) => item.querySelector('p')?.textContent?.trim() === teamProjects[1].name,
 				);
-				await userEvent.click(otherProject as Element);
+				await clickDropdownItem(otherProject as Element);
 				finishMove(result);
 
 				await waitFor(() =>
@@ -1318,7 +1363,7 @@ describe('MoveToFolderModal', () => {
 				foldersStore.fetchFoldersAvailableForMove = vi.fn().mockResolvedValue([folder]);
 				await userEvent.click(folderSelect);
 				const items = await getDropdownItems(folderSelect);
-				await userEvent.click(items[items.length - 1]);
+				await clickDropdownItem(items[items.length - 1]);
 
 				const submitButton = getByTestId('confirm-move-folder-button');
 				await waitFor(() => expect(submitButton).toBeEnabled());

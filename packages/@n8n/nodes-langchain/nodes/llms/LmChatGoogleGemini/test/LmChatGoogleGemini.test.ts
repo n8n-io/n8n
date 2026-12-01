@@ -1,4 +1,5 @@
 import type { ChatGoogleGenerativeAI } from '@langchain/google-genai';
+import { HumanMessage } from '@langchain/core/messages';
 import { proxyFetch } from '@n8n/ai-utilities';
 import { createResultOk } from '@n8n/utils/result';
 import type {
@@ -9,7 +10,7 @@ import type {
 	NodeEgressFilter,
 	PostReceiveAction,
 } from 'n8n-workflow';
-import { OperationalError, UserError } from 'n8n-workflow';
+import { OperationalError, UserError } from '@n8n/errors';
 import { mockDeep } from 'vitest-mock-extended';
 
 import { LmChatGoogleGemini } from '../LmChatGoogleGemini.node';
@@ -167,6 +168,44 @@ describe('LmChatGoogleGemini', () => {
 		);
 	});
 
+	describe('when the connection fails', () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('should retry twice and show the network cause', async () => {
+			vi.useFakeTimers();
+			const ctx = mockDeep<ISupplyDataFunctions>();
+			ctx.getNode.mockReturnValue(nodeDef);
+			ctx.getCredentials.mockResolvedValue({ apiKey: 'test-key', host: 'https://gemini.test' });
+			ctx.getNodeParameter.mockImplementation((name: string) => {
+				if (name === 'modelName') return 'models/gemini-2.5-flash';
+				if (name === 'options') return {};
+				return null;
+			});
+			mockedProxyFetch.mockReset();
+			const fetchError = new TypeError('fetch failed', {
+				cause: Object.assign(new Error('Connect Timeout Error'), {
+					code: 'UND_ERR_CONNECT_TIMEOUT',
+				}),
+			});
+			mockedProxyFetch.mockRejectedValue(fetchError);
+
+			const { response } = await new LmChatGoogleGemini().supplyData.call(ctx, 0);
+			const result = (response as ChatGoogleGenerativeAI).invoke('hello').catch((e: unknown) => e);
+			await vi.runAllTimersAsync();
+			const error = await result;
+
+			expect(mockedProxyFetch).toHaveBeenCalledTimes(3);
+			expect(error).toHaveProperty(
+				'message',
+				expect.stringContaining('fetch failed (UND_ERR_CONNECT_TIMEOUT: Connect Timeout Error)'),
+			);
+			expect(error).toHaveProperty('cause', fetchError);
+			expect(error).toHaveProperty('cause.cause.code', 'UND_ERR_CONNECT_TIMEOUT');
+		});
+	});
+
 	describe('when Gemini returns no candidates', () => {
 		const invokeWithResponse = async (body: object) => {
 			const ctx = mockDeep<ISupplyDataFunctions>();
@@ -224,6 +263,89 @@ describe('LmChatGoogleGemini', () => {
 
 			expect(error).toBeInstanceOf(OperationalError);
 			expect(error).toHaveProperty('message', 'Gemini returned an empty response');
+		});
+	});
+
+	describe('multimodal model gate', () => {
+		const imageMessage = () =>
+			new HumanMessage({
+				content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } }],
+			});
+
+		const supplyModel = async (modelName: string) => {
+			const ctx = mockDeep<ISupplyDataFunctions>();
+			ctx.getNode.mockReturnValue(nodeDef);
+			ctx.getCredentials.mockResolvedValue({ apiKey: 'test-key', host: 'https://gemini.test' });
+			ctx.getNodeParameter.mockImplementation((name: string) => {
+				if (name === 'modelName') return modelName;
+				if (name === 'options') return {};
+				return null;
+			});
+			const { response } = await new LmChatGoogleGemini().supplyData.call(ctx, 0);
+			return response as ChatGoogleGenerativeAI;
+		};
+
+		it.each([
+			'models/gemini-flash-latest',
+			'models/gemini-pro-latest',
+			'models/gemini-4-argon',
+			'models/gemma-4-26b-a4b-it',
+		])(
+			'should pass an image through to %s instead of rejecting it client-side',
+			async (modelName) => {
+				mockedProxyFetch.mockResolvedValue(
+					new Response(
+						JSON.stringify({
+							candidates: [
+								{ content: { role: 'model', parts: [{ text: 'hi' }] }, finishReason: 'STOP' },
+							],
+						}),
+						{ status: 200 },
+					),
+				);
+
+				const model = await supplyModel(modelName);
+				const result = await model.invoke([imageMessage()]);
+
+				expect(result.content).toBe('hi');
+				expect(mockedProxyFetch).toHaveBeenCalledWith(
+					expect.objectContaining({
+						input: `https://gemini.test/v1beta/models/${modelName.replace('models/', '')}:generateContent`,
+						init: expect.objectContaining({ body: expect.stringContaining('inlineData') }),
+					}),
+				);
+			},
+		);
+
+		it('should reject an image on a text-only model with a UserError and no request', async () => {
+			mockedProxyFetch.mockClear();
+			const model = await supplyModel('models/gemma-3-1b-it');
+
+			const error = await model.invoke([imageMessage()]).catch((e: unknown) => e);
+
+			expect(error).toBeInstanceOf(UserError);
+			expect(error).toMatchObject({
+				message: 'This model does not support images',
+				description: 'Select a model that accepts this input type.',
+				shouldReport: false,
+			});
+			expect(mockedProxyFetch).not.toHaveBeenCalled();
+		});
+
+		it('should reject an image on a text-only model with a UserError when streaming', async () => {
+			mockedProxyFetch.mockClear();
+			const model = await supplyModel('models/gemma-3-1b-it');
+
+			const consume = async () => {
+				for await (const _ of await model.stream([imageMessage()])) {
+					// Drain the stream.
+				}
+			};
+			const error = await consume().catch((e: unknown) => e);
+
+			expect(error).toBeInstanceOf(UserError);
+			expect(error).toHaveProperty('message', 'This model does not support images');
+			expect(mockedProxyFetch).not.toHaveBeenCalled();
 		});
 	});
 });

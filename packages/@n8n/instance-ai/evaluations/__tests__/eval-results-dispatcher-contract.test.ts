@@ -52,7 +52,7 @@ const agentArtifact = {
 	agentId: 'agent-1',
 	config: {
 		name: 'Digest agent',
-		model: 'anthropic/claude-sonnet-4-5',
+		model: 'anthropic/claude-sonnet-5-5',
 		instructions: 'Use sk-abc123DEF456ghi789jkl012 to call the provider.',
 		credentials: { slack: { id: 'credential-1' } },
 		futureDisplayMode: { density: 'compact' },
@@ -137,6 +137,7 @@ interface DispatcherView {
 	experimentName?: string;
 	testCases: Array<{
 		testCaseFile?: string;
+		buildPath?: string;
 		status?: string;
 		buildSuccessCount: number;
 		workflowJson?: { id: string };
@@ -155,6 +156,7 @@ interface DispatcherView {
 			reason: string;
 			incomplete?: boolean;
 			attribution?: string;
+			observed?: string;
 		}> | null>;
 		buildCostUsdPerRun?: Array<number | null>;
 		buildTurnsPerRun?: Array<number | null>;
@@ -216,7 +218,7 @@ describe('eval-results.json — dispatcher contract', () => {
 			agentId: 'agent-1',
 			config: {
 				name: 'Digest agent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Use [REDACTED] to call the provider.',
 				credentials: '[REDACTED]',
 				futureDisplayMode: { density: 'compact' },
@@ -337,12 +339,47 @@ describe('eval-results.json — dispatcher contract', () => {
 		expect(tc.agentArtifactPerRun).toEqual([null, null]);
 	});
 
+	it('marks a direct Agent run with its own build path, so lang-tracer keeps it apart', () => {
+		const directCase: WorkflowTestCase = {
+			complexity: 'simple',
+			tags: [],
+			datasets: ['full'],
+			executionScenarios: [scenario],
+			agentRun: {},
+		};
+		const run = (): WorkflowTestCaseResult => ({
+			testCase: directCase,
+			workflowBuildSuccess: true,
+			agentId: 'agent-1',
+			executionScenarioResults: [{ scenario, success: true, score: 1, reasoning: 'ok' }],
+		});
+		const dir = mkdtempSync(join(tmpdir(), 'eval-results-contract-'));
+		const { jsonPath } = writeEvalResults(
+			aggregateResults([[run()]], 1),
+			1234,
+			dir,
+			'exp-direct-agent',
+			undefined,
+			undefined,
+			new Map([[directCase, 'support-agent']]),
+			undefined,
+			undefined,
+		);
+		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+
+		expect(report.testCases[0].buildPath).toBe('agent-direct');
+	});
+
+	it('leaves the build path off an assistant build, as before', () => {
+		expect(writeAndRead().testCases[0]).not.toHaveProperty('buildPath');
+	});
+
 	it('caps the final formatted artifact fields while preserving positional artifacts', () => {
 		const largeArtifact = (index: number) => ({
 			agentId: `agent-${index}`,
 			config: {
 				name: `Large agent ${index}`,
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: '界'.repeat(60_000),
 			},
 			skills: {},
@@ -357,7 +394,7 @@ describe('eval-results.json — dispatcher contract', () => {
 							agentId: 'agent-3',
 							config: {
 								name: 'Small agent',
-								model: 'anthropic/claude-sonnet-4-5',
+								model: 'anthropic/claude-sonnet-5-5',
 								instructions: 'Keep the digest concise.',
 							},
 							skills: {},
@@ -516,6 +553,7 @@ describe('eval-results.json — dispatcher contract (routing)', () => {
 					expectation,
 					pass: true,
 					reason: 'Route agent from build-agent call. Judge: It builds an Agent.',
+					observed: 'agent',
 				},
 			],
 			[
@@ -524,6 +562,7 @@ describe('eval-results.json — dispatcher contract (routing)', () => {
 					pass: false,
 					reason: 'Route workflow from build-workflow call.',
 					attribution: 'builder_issue',
+					observed: 'workflow',
 				},
 			],
 			[

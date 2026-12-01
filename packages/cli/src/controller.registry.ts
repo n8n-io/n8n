@@ -1,7 +1,8 @@
-import type { ZodClass } from '@n8n/api-types';
+import { type ZodClass } from '@n8n/api-types';
 import { inProduction } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
-import { type BooleanLicenseFeature } from '@n8n/constants';
+import { type BooleanLicenseFeature, N8N_CLIENT_HEADER } from '@n8n/constants';
 import { isAuthenticatedRequest } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import type {
@@ -16,12 +17,15 @@ import { NotFoundError, UnauthenticatedError, UnexpectedError } from '@n8n/error
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { Router } from 'express';
 import type { Request, Response, RequestHandler } from 'express';
+import escapeRegExp from 'lodash/escapeRegExp';
 import assert from 'node:assert';
 
 import { AuthService } from '@/auth/auth.service';
 import { RESPONSE_ERROR_MESSAGES } from '@/constants';
 import { License } from '@/license';
 import { userHasScopes } from '@/permissions.ee/check-access';
+import { resolveInternalApiClient } from '@/internal-api-client';
+import { toRouteName } from '@/public-api/public-api-controller.utils';
 import { reportError, send, sendErrorResponse } from '@/response-helper';
 
 import { AbstractServer } from './abstract-server';
@@ -39,6 +43,7 @@ export class ControllerRegistry {
 		private readonly metadata: ControllerRegistryMetadata,
 		private readonly lastActiveAtService: LastActiveAtService,
 		private readonly rateLimitService: RateLimitService,
+		private readonly eventService: EventService,
 	) {}
 
 	activate(app: Pick<Router, 'use'>, options: { surface?: 'main' | 'apps' } = {}) {
@@ -76,6 +81,13 @@ export class ControllerRegistry {
 				}
 				const middlewares = this.buildMiddlewares(routerConfig, controllerMiddlewares);
 				router.use(routerConfig.path, ...middlewares, routerConfig.router);
+
+				// A static router serves every path under its mount, so the bot
+				// filter must let bots through on all of them.
+				if (routerConfig.allowBots) {
+					const base = (prefix + routerConfig.path).replace(/\/+/g, '/').replace(/\/$/, '');
+					AbstractServer.botAllowedPaths.push(`${escapeRegExp(base)}(/.*)?`);
+				}
 			}
 		}
 
@@ -133,7 +145,13 @@ export class ControllerRegistry {
 			const bodyArgIdx = route.args.findIndex((arg) => arg?.type === 'body');
 			const bodyArgType = bodyArgIdx !== -1 ? (argTypes[bodyArgIdx] as ZodClass) : undefined;
 
-			const middlewares = this.buildMiddlewares(route, controllerMiddlewares, bodyArgType);
+			const routeName = toRouteName(route.method, prefix, route.path);
+			const middlewares = this.buildMiddlewares(
+				route,
+				controllerMiddlewares,
+				bodyArgType,
+				routeName,
+			);
 			const finalHandler = route.usesTemplates
 				? async (req: Request, res: Response) => {
 						try {
@@ -169,7 +187,7 @@ export class ControllerRegistry {
 	 * Builds middleware array based on route configuration.
 	 * Used for both static routers and inline router definitions.
 	 */
-	private buildMiddlewares(
+	buildMiddlewares(
 		route: {
 			skipAuth?: boolean;
 			allowSkipMFA?: boolean;
@@ -183,6 +201,7 @@ export class ControllerRegistry {
 		},
 		controllerMiddlewares: RequestHandler[],
 		bodyDtoClass?: ZodClass,
+		routeName?: string,
 	): RequestHandler[] {
 		const middlewares: RequestHandler[] = [];
 
@@ -215,6 +234,11 @@ export class ControllerRegistry {
 				}),
 				this.lastActiveAtService.middleware.bind(this.lastActiveAtService),
 			);
+
+			// Only regular routes have a route template to name the event with.
+			if (routeName) {
+				middlewares.push(this.createInternalApiInvocationMiddleware(routeName));
+			}
 		}
 
 		// LAYER 2b: User-based rate limiting with user source (AFTER auth)
@@ -247,6 +271,20 @@ export class ControllerRegistry {
 		}
 
 		return middlewares;
+	}
+
+	private createInternalApiInvocationMiddleware(routeName: string): RequestHandler {
+		return (req, _res, next) => {
+			// Routes with allowUnauthenticated pass the auth middleware without a user.
+			if (isAuthenticatedRequest(req)) {
+				this.eventService.emit('internal-api-invoked', {
+					route: routeName,
+					client: resolveInternalApiClient(req.headers[N8N_CLIENT_HEADER]),
+				});
+			}
+
+			next();
+		};
 	}
 
 	private createLicenseMiddleware(feature: BooleanLicenseFeature): RequestHandler {

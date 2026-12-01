@@ -233,6 +233,18 @@ const n8nChatHint = z
 	.enum(['channel_chip', 'new_chat_sidebar'])
 	.describe('Which n8n Chat hint popover the event is about');
 
+const goalBasedFlagProperties = {
+	goal_based_enabled: z
+		.boolean()
+		.describe(
+			'Whether goal-based runs (plan tools) were enabled for this instance when the event fired',
+		),
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/161_agents_goal_based_runs': z
+		.boolean()
+		.describe('PostHog feature flag state for 161_agents_goal_based_runs'),
+};
+
 const agentPublish = {
 	...agentActorIdentity,
 	...agentCapabilityProfile,
@@ -358,6 +370,43 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			status: agentStatus,
 		}),
 	},
+	AGENT_RAN_SKILL_WORKFLOW: {
+		name: 'Agent ran skill workflow',
+		description:
+			'An agent called the tool of a workflow that one of its skills mentions, and n8n started the workflow or failed to start it. Fires once for each call, when the tool returns. A workflow that the user attached to the agent as a tool sends no event, also when a skill mentions it. Fires only when the workflows in skills flag is on.',
+		properties: z.object({
+			agent_id: z.string(),
+			user_id: z
+				.string()
+				.optional()
+				.describe(
+					'Absent for runs without an n8n user, such as some chat integrations, and for agents that a workflow starts. PostHog drops events without a user, so count these runs in BigQuery',
+				),
+			workflow_id: z.string(),
+			skill_ids: z
+				.array(z.string())
+				.describe('The attached skills of the agent that mention the workflow'),
+			run_type: agentRunType,
+			status: z
+				.enum(['success', 'failure', 'pending'])
+				.describe(
+					'`success` is a finished execution. `failure` is an execution that failed or was canceled, or a workflow that n8n could not run. `pending` is an execution that waits, for example at a Wait node, or that runs in the background. The event does not report how a pending execution ends',
+				),
+			failure_reason: z
+				.enum([
+					'workflow_error',
+					'canceled',
+					'not_found',
+					'not_published',
+					'incompatible',
+					'unexpected',
+				])
+				.optional()
+				.describe(
+					'Only for `failure`. `workflow_error` is an execution that ended with an error. `canceled` is an execution or an agent run that was stopped. `not_found`, `not_published` and `incompatible` are workflows that n8n could not run. `unexpected` is any other error',
+				),
+		}),
+	},
 	AGENT_RUN_USED_KNOWLEDGE: {
 		name: 'Agent run used knowledge',
 		description:
@@ -445,6 +494,18 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.optional()
 				.describe(
 					'Error names of the failed search_text calls, each name once. Absent when no call finished.',
+				),
+			file_sandbox_wait_ms_first_25: z
+				.array(z.number())
+				.optional()
+				.describe(
+					'Time in ms that each search_text or read_file call waited for a running sandbox. The first 25 calls, in the order they started. A call that ended before the sandbox step is not in the list. Absent when no call reached the sandbox.',
+				),
+			file_mirror_wait_ms_first_25: z
+				.array(z.number())
+				.optional()
+				.describe(
+					'Time in ms that each call in file_sandbox_wait_ms_first_25 waited for the copy of the knowledge files in the sandbox, in the same order. 0 when the call did not wait for another sync of the copy and did not change the copy. Absent when no call reached the sandbox.',
 				),
 			vector_store_search_duration_ms_avg: z
 				.number()
@@ -1255,6 +1316,9 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.enum([
 					'incomplete',
 					'temporary_token',
+					'employee_system_user',
+					'missing_permissions',
+					'insufficient_access',
 					'mismatch',
 					'unreachable',
 					'not_found',
@@ -1263,7 +1327,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				])
 				.optional()
 				.describe(
-					'Only when status is failed. not_found: the user cannot use that credential; request_failed: the request to n8n failed, so Meta was never asked; save_failed: n8n could not save the new agent, so no check ran',
+					'Only when status is failed. employee_system_user: the token belongs to an Employee system user; missing_permissions: the token lacks a required WhatsApp permission; insufficient_access: the token cannot manage the Messaging account; not_found: the user cannot use that credential; request_failed: the request to n8n failed, so Meta was never asked; save_failed: n8n could not save the new agent, so no check ran',
 				),
 			push_ref: pushRef,
 		}),
@@ -1302,10 +1366,10 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_SELECTED_N8N_CHAT_AGENT: {
 		name: 'User selected n8n chat agent',
 		description:
-			'The user picked a published agent to chat with over n8n Chat, from a card, the agents library, or the chat-page agent picker dropdown.',
+			'The user picked a published agent to chat with over n8n Chat, from a card or the agents library.',
 		properties: z.object({
 			agent_id: z.string(),
-			source: z.enum(['card', 'library', 'dropdown']),
+			source: z.enum(['card', 'library']),
 			variant: n8nChatVariant,
 			push_ref: pushRef,
 		}),
@@ -1359,6 +1423,84 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: z.string().optional().describe('The agent on screen; absent for new_chat_sidebar'),
 			variant: n8nChatVariant,
 			push_ref: pushRef,
+		}),
+	},
+	AGENT_SESSION_STARTED: {
+		name: 'Agent session started',
+		description:
+			'A new agent session started. Fires once per session across all channels. Excludes sub-agent sessions and the built-in n8n Assistant.',
+		properties: z.object({
+			agent_id: z.string(),
+			thread_id: z.string(),
+			user_id: z
+				.string()
+				.optional()
+				.describe(
+					'Present for sessions started by an n8n user; absent for chat integrations, workflows, and scheduled tasks without a user',
+				),
+			run_type: agentRunType,
+			source: agentRunSource,
+			...goalBasedFlagProperties,
+		}),
+	},
+	AGENT_CREATED_PLAN: {
+		name: 'Agent created plan',
+		description:
+			'An agent created a plan through create_plan. Fires once per plan. Filter is_first_plan = true (or count distinct thread_id) to count sessions that used a plan.',
+		properties: z.object({
+			agent_id: z.string(),
+			thread_id: z.string(),
+			plan_id: z.string(),
+			user_id: z
+				.string()
+				.optional()
+				.describe(
+					'Session owner when the thread belongs to an n8n user; absent for project-scoped integration threads',
+				),
+			source: agentRunSource,
+			is_first_plan: z
+				.boolean()
+				.describe(
+					'True when this is the first plan created in this session. Filter is_first_plan = true to count each goal-based session once',
+				),
+			task_count: z
+				.number()
+				.int()
+				.nonnegative()
+				.describe('Number of leaf tasks in the created plan'),
+			...goalBasedFlagProperties,
+		}),
+	},
+	USER_STOPPED_AGENT_RUN: {
+		name: 'User stopped agent run',
+		description:
+			'A user stopped a running or paused agent session, turn, or task group. Covers Stop all tasks, background task stop, foreground Stop, and Stop session.',
+		properties: z.object({
+			agent_id: z.string(),
+			thread_id: z.string(),
+			user_id: z.string(),
+			surface: z
+				.enum(['preview', 'n8n_chat', 'sessions'])
+				.describe('UI surface where the user triggered the stop'),
+			source: agentRunSource,
+			stop_kind: z
+				.enum(['stop_all_tasks', 'stop_background_tasks', 'foreground', 'session'])
+				.describe('Which stop action the user invoked'),
+			has_plan: z
+				.boolean()
+				.describe(
+					'True when this session has ever had a plan, matching the session-level goal-based run definition',
+				),
+			has_active_plan: z
+				.boolean()
+				.describe(
+					'True when this session had an open, unfinished plan when the user triggered the stop',
+				),
+			plan_id: z
+				.string()
+				.optional()
+				.describe('ID of the latest plan in this session, when has_plan is true'),
+			...goalBasedFlagProperties,
 		}),
 	},
 });

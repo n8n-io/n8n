@@ -168,7 +168,7 @@ function seedDeclaringAgent(): CaseSeed {
 				id: 'AgentMcpRepairSeed01',
 				config: {
 					name: 'Notion research',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					instructions: 'Research company notes.',
 				},
 			},
@@ -192,6 +192,43 @@ describe('caseDisplayPrompt', () => {
 				seed: seedDeclaring('Batch loop'),
 			}),
 		).toBe('[attached workflow: Batch loop]');
+	});
+
+	describe('a direct Agent run, which has no conversation', () => {
+		const directRun = { agentRun: {} };
+
+		it('uses the case description', () => {
+			expect(
+				caseDisplayPrompt({
+					...directRun,
+					description: 'Quotes the trial price',
+					seed: seedDeclaringAgent(),
+				}),
+			).toBe('Quotes the trial price');
+		});
+
+		it('falls back to the name of the Agent under test', () => {
+			expect(caseDisplayPrompt({ ...directRun, seed: seedDeclaringAgent() })).toBe(
+				'[agent: Notion research]',
+			);
+		});
+
+		it('names the Agent agentRun.agent picks', () => {
+			const seed = seedDeclaringAgent();
+			if (seed.mode !== 'inline') throw new Error('inline seed expected');
+			const second = {
+				...seed.agents[0],
+				id: 'AgentBillingSeed0002',
+				config: { ...seed.agents[0].config, name: 'Billing' },
+			};
+
+			expect(
+				caseDisplayPrompt({
+					agentRun: { agent: 'AgentBillingSeed0002' },
+					seed: { ...seed, agents: [...seed.agents, second] },
+				}),
+			).toBe('[agent: Billing]');
+		});
 	});
 });
 

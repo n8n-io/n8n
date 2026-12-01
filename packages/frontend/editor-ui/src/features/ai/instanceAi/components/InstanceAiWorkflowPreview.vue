@@ -54,6 +54,7 @@ const emit = defineEmits<{
 	'workflow-failures': [report: WorkflowFailuresReport];
 	/** A later run of the workflow succeeded, so an earlier failure is stale. */
 	'workflow-succeeded': [workflowId: string];
+	'workflow-loaded': [workflowId: string];
 }>();
 
 const hostRef = useTemplateRef<InstanceType<typeof WorkflowCanvasHost>>('host');
@@ -126,6 +127,7 @@ const { restoreExecutionResult } = useInstanceAiWorkflowPreviewExecution({
 let pendingInitialNodeId = props.initialNodeId;
 
 function handleWorkflowLoaded(workflowId: string) {
+	emit('workflow-loaded', workflowId);
 	restoreExecutionResult();
 
 	const nodeId = pendingInitialNodeId;
@@ -173,7 +175,6 @@ const isAgentEditingThisWorkflow = computed(() =>
 const enabledFeatures = computed<EditorEnabledFeatures>(() => ({
 	aiAssistant: false,
 	aiBuilder: false,
-	askAi: false,
 	readOnly: isAgentWorking.value || isAgentEditingThisWorkflow.value,
 	executionSuccessToasts: false,
 	executionErrorToasts: false,

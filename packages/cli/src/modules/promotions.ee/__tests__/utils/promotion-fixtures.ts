@@ -1,5 +1,6 @@
 import {
 	promotionProviderTypeCapabilities,
+	type PromoteSelectionResultDto,
 	type PromotionGitHostConfig,
 	type PromotionProviderConfig,
 } from '@n8n/api-types';
@@ -12,6 +13,7 @@ import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service'
 
 import { PromotionProviderRepository } from '../../database/repositories/promotion-provider.repository';
 import { instancePromotionExportRequest } from '../../instance-package';
+import { PromotionCredentialSelectionService } from '../../promotion-credential-selection.service';
 
 /** Stores a token provider as the providers API does, without the checks against the host. */
 export async function insertTokenProvider({
@@ -45,12 +47,22 @@ export async function insertTokenProvider({
 /** Writes the package that an instance Promote exports, without the Git work of Promote. */
 export async function writeInstancePromotionPackage(user: User, targetDir: string) {
 	await rm(targetDir, { recursive: true, force: true });
+	const projectIds = await Container.get(ProjectRepository).findTeamProjectIds();
 	await Container.get(N8nPackagesService).exportPackageToDirectory(
 		instancePromotionExportRequest({
 			user,
-			projectIds: await Container.get(ProjectRepository).findTeamProjectIds(),
-			canExportVariableValues: true,
+			projectIds,
+			credentialIds: await Container.get(
+				PromotionCredentialSelectionService,
+			).findSelectableIdsInProjects(user, projectIds),
 		}),
 		{ targetDir },
 	);
+}
+
+/** Fails the test unless the selective promote pushed. Narrows the result to its pushed shape. */
+export function expectPushed(
+	result: PromoteSelectionResultDto,
+): asserts result is Extract<PromoteSelectionResultDto, { status: 'promoted' }> {
+	if (result.status !== 'promoted') throw new Error(`Expected a push, got "${result.status}"`);
 }
