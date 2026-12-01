@@ -49,8 +49,8 @@ export function resetLeveredClient() {
  * composable returns the fallback, which must be today's version.
  *
  * The Levered SDK calls `onExposure` when it fetches a variant. The composable
- * forwards that event to the central "User is part of experiment" telemetry
- * event. The data warehouse reads the exposure from there.
+ * forwards that event to the "User exposed to Levered variant" telemetry
+ * event. The data warehouse builds the exposure table from there.
  */
 export function useLevered() {
 	const settingsStore = useSettingsStore();
@@ -70,13 +70,13 @@ export function useLevered() {
 	);
 
 	function trackExposure(event: ExposureEvent) {
-		telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_IS_PART_OF_EXPERIMENT, {
-			name: event.optimizationName ?? event.optimizationId,
-			variant: JSON.stringify(event.variant),
-			source: 'levered',
+		telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_EXPOSED_TO_LEVERED_VARIANT, {
 			optimization_id: event.optimizationId,
+			optimization_name: event.optimizationName,
+			variant: JSON.stringify(event.variant),
 			is_holdout: event.isHoldout,
 			trained: event.trained,
+			exposed_at: event.timestamp,
 		});
 	}
 
@@ -107,7 +107,8 @@ export function useLevered() {
 
 			return {
 				// The caller's fallback defines the shape. Levered values override it per factor.
-				variant: { ...fallback, ...result.variant },
+				// The holdout is the control group, so it always gets the fallback.
+				variant: result.isHoldout ? fallback : { ...fallback, ...result.variant },
 				source: 'levered',
 				isHoldout: result.isHoldout,
 			};

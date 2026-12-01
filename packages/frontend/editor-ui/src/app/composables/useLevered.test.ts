@@ -94,7 +94,7 @@ describe('useLevered', () => {
 		});
 	});
 
-	it('passes the holdout flag to the caller', async () => {
+	it('returns the fallback variant for the holdout and flags it', async () => {
 		mockGetVariant.mockResolvedValue({
 			variant: { headline: 'Hello' },
 			optimizationId: 'opt-1',
@@ -104,7 +104,7 @@ describe('useLevered', () => {
 
 		const result = await useLevered().getVariant({ optimizationId: 'opt-1', fallback });
 
-		expect(result.isHoldout).toBe(true);
+		expect(result).toEqual({ variant: fallback, source: 'levered', isHoldout: true });
 	});
 
 	it('returns the fallback when the request fails', async () => {
@@ -136,7 +136,7 @@ describe('useLevered', () => {
 		expect(result.source).toBe('fallback');
 	});
 
-	it('tracks the exposure through the central experiment event', async () => {
+	it('tracks the exposure with the Levered exposure event', async () => {
 		mockGetVariant.mockResolvedValue({
 			variant: { headline: 'Hello' },
 			optimizationId: 'opt-1',
@@ -156,33 +156,16 @@ describe('useLevered', () => {
 			trained: true,
 		});
 
-		expect(mockTrack).toHaveBeenCalledWith(TELEMETRY_EVENT.PLATFORM.USER_IS_PART_OF_EXPERIMENT, {
-			name: 'First workflow',
-			variant: '{"headline":"Hello"}',
-			source: 'levered',
-			optimization_id: 'opt-1',
-			is_holdout: false,
-			trained: true,
-		});
-	});
-
-	it('uses the optimization ID as the name when the API sends no name', async () => {
-		mockGetVariant.mockResolvedValue(null);
-		await useLevered().getVariant({ optimizationId: 'opt-1', fallback });
-
-		clientConfigs[0].onExposure({
-			anonymousId: 'instance-1#user-1',
-			optimizationId: 'opt-1',
-			variant: {},
-			context: {},
-			timestamp: '2026-11-25T10:00:00.000Z',
-			isHoldout: false,
-			trained: false,
-		});
-
 		expect(mockTrack).toHaveBeenCalledWith(
-			TELEMETRY_EVENT.PLATFORM.USER_IS_PART_OF_EXPERIMENT,
-			expect.objectContaining({ name: 'opt-1' }),
+			TELEMETRY_EVENT.PLATFORM.USER_EXPOSED_TO_LEVERED_VARIANT,
+			{
+				optimization_id: 'opt-1',
+				optimization_name: 'First workflow',
+				variant: '{"headline":"Hello"}',
+				is_holdout: false,
+				trained: true,
+				exposed_at: '2026-11-25T10:00:00.000Z',
+			},
 		);
 	});
 
