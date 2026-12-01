@@ -1631,6 +1631,45 @@ describe('useCanvasOperations', () => {
 			expect(useUIStore().resetLastInteractedWith).toHaveBeenCalled();
 		});
 
+		it('should report the last interacted node type in add-node telemetry before resetting it', async () => {
+			const nodeTypesStore = useNodeTypesStore();
+			const uiStore = useUIStore();
+			const nodeCreatorStore = mockedStore(useNodeCreatorStore);
+			const sourceNode = createTestNode({
+				id: 'trigger-1',
+				name: 'Webhook',
+				type: WEBHOOK_NODE_TYPE,
+				position: [0, 0],
+			});
+
+			nodeTypesStore.nodeTypes = {
+				[WEBHOOK_NODE_TYPE]: { 1: mockNodeTypeDescription({ name: WEBHOOK_NODE_TYPE }) },
+				[SET_NODE_TYPE]: { 1: mockNodeTypeDescription({ name: SET_NODE_TYPE }) },
+			};
+			vi.mocked(workflowDocumentStoreInstance.getNodeById).mockImplementation((id) =>
+				id === sourceNode.id ? sourceNode : undefined,
+			);
+			vi.mocked(workflowDocumentStoreInstance.getNodeByName).mockImplementation((name) =>
+				name === sourceNode.name ? sourceNode : undefined,
+			);
+			uiStore.lastInteractedWithNodeId = sourceNode.id;
+			vi.mocked(uiStore.resetLastInteractedWith).mockImplementation(() => {
+				uiStore.lastInteractedWithNodeId = undefined;
+			});
+
+			await useCanvasOperations().addNodesAndConnections([{ type: SET_NODE_TYPE }], [], {});
+			await nextTick();
+
+			expect(uiStore.resetLastInteractedWith).toHaveBeenCalledTimes(1);
+			expect(uiStore.lastInteractedWithNodeId).toBeUndefined();
+			expect(nodeCreatorStore.onNodeAddedToCanvas).toHaveBeenCalledWith(
+				expect.objectContaining({
+					node_type: SET_NODE_TYPE,
+					input_node_type: WEBHOOK_NODE_TYPE,
+				}),
+			);
+		});
+
 		describe('Agent prompt defaults', () => {
 			beforeEach(() => {
 				useNodeTypesStore().nodeTypes = {

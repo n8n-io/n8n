@@ -1339,6 +1339,9 @@ export function useCanvasOperations() {
 			createConnectionToLastInteractedWithNode(nodeData, options);
 		}
 
+		// Read the input node type before batch initialization resets lastInteractedWith.
+		const inputNodeType = lastInteractedWithNode.value?.type;
+
 		void nextTick(async () => {
 			if (options.initializationDone) {
 				await options.initializationDone;
@@ -1373,7 +1376,7 @@ export function useCanvasOperations() {
 							: 'ndv';
 
 			if (options.telemetry) {
-				trackAddNode(nodeData, options, nextView);
+				trackAddNode(nodeData, options, nextView, inputNodeType);
 			}
 
 			if (!isStickyNode) {
@@ -1520,13 +1523,18 @@ export function useCanvasOperations() {
 		createConnection(primaryConnection, trackOptions);
 	}
 
-	function trackAddNode(nodeData: INodeUi, options: AddNodeOptions, nextView?: TelemetryNdvType) {
+	function trackAddNode(
+		nodeData: INodeUi,
+		options: AddNodeOptions,
+		nextView?: TelemetryNdvType,
+		inputNodeType?: string,
+	) {
 		switch (nodeData.type) {
 			case STICKY_NODE_TYPE:
 				trackAddStickyNoteNode();
 				break;
 			default:
-				trackAddDefaultNode(nodeData, options, nextView);
+				trackAddDefaultNode(nodeData, options, nextView, inputNodeType);
 		}
 	}
 
@@ -1540,6 +1548,7 @@ export function useCanvasOperations() {
 		nodeData: INodeUi,
 		options: AddNodeOptions,
 		nextView?: TelemetryNdvType,
+		inputNodeType?: string,
 	) {
 		// Extract action-related parameters from node parameters if available
 		const nodeParameters = nodeData.parameters;
@@ -1555,7 +1564,7 @@ export function useCanvasOperations() {
 			is_auto_add: options.isAutoAdd,
 			workflow_id: workflowDocumentStore.value.workflowId,
 			drag_and_drop: options.dragAndDrop,
-			input_node_type: lastInteractedWithNode.value?.type,
+			input_node_type: inputNodeType,
 			resource,
 			operation,
 			action: options.actionName,
