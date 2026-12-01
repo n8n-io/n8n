@@ -2,7 +2,6 @@ import type { FolderService } from '@/services/folder.service';
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import type { AgentIntegrationConfig, AgentJsonConfig } from '@n8n/api-types';
 import { createTeamProject, mockLogger, testDb, testModules } from '@n8n/backend-test-utils';
-import type { GlobalConfig } from '@n8n/config';
 import {
 	Person,
 	TransactionRunner,
@@ -224,7 +223,7 @@ describe('AgentRepository', () => {
 				mock<AgentSetupCompletionService>(),
 				mock(),
 				definitionService,
-				mock<GlobalConfig>({ tags: { disabled: false } }),
+				mock(),
 				mock<TagService>(),
 				mock<FolderService>(),
 				mock(),
@@ -295,7 +294,7 @@ describe('AgentRepository', () => {
 		it('rolls back a config save when task cleanup fails and can retry the complete write', async () => {
 			const schema: AgentJsonConfig = {
 				name: 'Agent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Help users',
 				tasks: [{ type: 'task', id: 'task-remove', enabled: false }],
 			};
@@ -856,7 +855,7 @@ describe('AgentRepository', () => {
 		it('writes channel state and revision without changing the definition', async () => {
 			const agent = await createAgent({
 				name: 'Original name',
-				schema: { name: 'Original name', model: 'anthropic/claude-sonnet-4-5', instructions: 'Hi' },
+				schema: { name: 'Original name', model: 'anthropic/claude-sonnet-5-5', instructions: 'Hi' },
 				versionId: 'version-1',
 			});
 

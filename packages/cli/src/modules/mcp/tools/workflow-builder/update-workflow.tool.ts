@@ -63,6 +63,8 @@ import {
 import {
 	buildUpdateVersionMetadata,
 	resolveVersionMetadata,
+	VERSION_DESCRIPTION_GUIDANCE,
+	VERSION_NAME_GUIDANCE,
 	versionDescriptionInputSchema,
 	versionNameInputSchema,
 } from './version-metadata';
@@ -101,6 +103,7 @@ const operationTypes = [
 	'setNodeCredential',
 	'setNodePosition',
 	'setNodeDisabled',
+	'setNodeNotes',
 	'setNodeSettings',
 	'setWorkflowMetadata',
 	'setWorkflowSettings',
@@ -126,6 +129,7 @@ const GRAPH_OPERATION_TYPES: ReadonlySet<PartialUpdateOperation['type']> = new S
 	'setNodeCredential',
 	'setNodePosition',
 	'setNodeDisabled',
+	'setNodeNotes',
 	'setNodeGroups',
 	'addNodeGroup',
 	'removeNodeGroup',
@@ -150,6 +154,7 @@ const nodeInputSchema = z.object({
 	credentials: credentialsInputSchema.optional(),
 	disabled: z.boolean().optional(),
 	notes: z.string().optional(),
+	notesInFlow: z.boolean().optional(),
 	id: z.string().optional(),
 });
 const nodeSettingsInputSchema = z.object({
@@ -213,6 +218,16 @@ const operationInputSchema = z
 		credentialName: z.string().optional().describe('For setNodeCredential.'),
 		position: positionInputSchema().optional().describe('For setNodePosition.'),
 		disabled: z.boolean().optional().describe('For setNodeDisabled.'),
+		notes: z
+			.string()
+			.optional()
+			.describe(
+				'For setNodeNotes; replaces the note on the node (Settings > Notes). Pass "" to clear it.',
+			),
+		notesInFlow: z
+			.boolean()
+			.optional()
+			.describe('For setNodeNotes; if true, show the note as a subtitle under the node.'),
 		settings: combinedSettingsInputSchema
 			.optional()
 			.describe('For setNodeSettings or setWorkflowSettings.'),
@@ -288,10 +303,10 @@ const inputSchema = {
 			`Ordered operations to apply atomically (max ${MAX_OPERATIONS_PER_CALL}). If any op fails, nothing is saved — except node-group operations (${NON_FATAL_OPERATION_TYPES_LIST}): an invalid one is skipped and reported in skippedOperations, while the rest of the batch still saves. An existing group that these ops leave invalid is removed and reported in removedGroups.`,
 		),
 	versionName: versionNameInputSchema.describe(
-		'Short summary of what this update changes, shown in the workflow\'s version history (e.g. "Added Slack notification after HTTP request"). Always provide it.',
+		`Short title of what this update changes, shown in the workflow's version history (e.g. "Added Slack failure alert"). ${VERSION_NAME_GUIDANCE}`,
 	),
 	versionDescription: versionDescriptionInputSchema.describe(
-		'Longer description of what changed and why, shown in the version history alongside the version name.',
+		`Detailed description of what this update changes, shown in the version history below the title. ${VERSION_DESCRIPTION_GUIDANCE}`,
 	),
 } satisfies z.ZodRawShape;
 // The MCP SDK publishes this schema with `additionalProperties: false` and
@@ -742,22 +757,10 @@ const GRAPH_NEUTRAL_OPERATIONS = new Set<PartialUpdateOperation['type']>([
 	'updateNodeGroup',
 	'setNodeGroups',
 	'setNodePosition',
+	'setNodeNotes',
 ]);
 
 const touchesGraph = (op: PartialUpdateOperation) => !GRAPH_NEUTRAL_OPERATIONS.has(op.type);
-
-/**
- * Rejects operations this instance cannot serve, before anything is loaded or
- * applied.
- */
-function assertOperationsSupported(
-	strictOperations: PartialUpdateOperation[],
-	{ tagsDisabled }: { tagsDisabled: boolean },
-): void {
-	if (tagsDisabled && strictOperations.some(isTagOperation)) {
-		throw new Error('Tag operations are not supported on this instance because tags are disabled.');
-	}
-}
 
 /**
  * Group rules depend on how the workflow looks after the whole batch, so they
@@ -1216,10 +1219,6 @@ export const createUpdateWorkflowTool = (
 				const hasNonTagOperations = strictOperations.some((op) => !isTagOperation(op));
 				const hasSettingsOperations = strictOperations.some(isSettingsOperation);
 				hasGraphOps = strictOperations.some((op) => GRAPH_OPERATION_TYPES.has(op.type));
-
-				assertOperationsSupported(strictOperations, {
-					tagsDisabled: globalConfig.tags.disabled,
-				});
 
 				existingWorkflow = await getMcpWorkflow(
 					workflowId,

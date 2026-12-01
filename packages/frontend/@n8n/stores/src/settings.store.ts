@@ -120,8 +120,6 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		() => settings.value.aiAssistant?.enabled && settings.value.aiAssistant?.setup,
 	);
 
-	const isAskAiEnabled = computed(() => settings.value.askAi?.enabled);
-
 	const isAiBuilderEnabled = computed(
 		() => settings.value.aiBuilder?.enabled && settings.value.aiBuilder?.setup,
 	);
@@ -231,10 +229,6 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 
 	const isCustomRolesFeatureEnabled = computed(
 		() => settings.value.enterprise?.customRoles ?? false,
-	);
-
-	const areTagsEnabled = computed(() =>
-		settings.value.workflowTagsDisabled !== undefined ? !settings.value.workflowTagsDisabled : true,
 	);
 
 	const isAutosaveEnabled = computed(() =>
@@ -508,6 +502,13 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		}
 	};
 
+	const updateModelTrainingSettings = async (allowModelTraining: boolean) => {
+		await aiUsageApi.updateModelTrainingSettings(useRootStore().restApiContext, {
+			allowModelTraining,
+		});
+		settings.value.ai.allowModelTraining = allowModelTraining;
+	};
+
 	return {
 		settings,
 		userManagement,
@@ -548,7 +549,6 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		isFoldersFeatureEnabled,
 		isAiAssistantEnabled,
 		isCustomRolesFeatureEnabled,
-		areTagsEnabled,
 		isAutosaveEnabled,
 		isHiringBannerEnabled,
 		isTemplatesEnabled,
@@ -569,7 +569,6 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		saveDataProgressExecution,
 		isCommunityPlan,
 		isEnterprisePlan,
-		isAskAiEnabled,
 		isAiBuilderEnabled,
 		isAiAssistantOrBuilderEnabled,
 		isAiCreditsEnabled,
@@ -592,6 +591,7 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		getModuleSettings,
 		moduleSettings,
 		updateAiDataSharingSettings,
+		updateModelTrainingSettings,
 		isMFAEnforcementLicensed,
 		isMFAEnforced,
 		activeModules,

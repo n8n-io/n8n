@@ -8,7 +8,11 @@ import {
 	AGENT_SKILL_DESCRIPTION_MAX_LENGTH,
 	AGENT_SKILL_INSTRUCTIONS_MAX_LENGTH,
 	AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH,
+	AGENT_SKILL_BINARY_CONTENT_MAX_LENGTH,
 	AGENT_SKILL_REFERENCE_MAX_COUNT,
+	formatSkillWorkflowMention,
+	MCP_SKILLS_EXTENSION_FLAG,
+	parseAgentSkillWorkflowMentions,
 	skillNameKey,
 	type AgentSkillAvailability,
 	type ProjectIcon,
@@ -18,6 +22,7 @@ import {
 	type SkillSyncedFrom,
 	type SkillUsedBy,
 	type SkillVersionDetail,
+	type SkillWorkflowMention,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
@@ -44,6 +49,8 @@ import { parseScope } from '@/features/settings/context/skills.utils';
 import { sourceLineOf } from '@/features/settings/context/skillSourceReview.utils';
 import { useMessage } from '@/app/composables/useMessage';
 import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
+import { usePostHog } from '@/app/stores/posthog.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
@@ -59,8 +66,13 @@ import type {
 	ToolCategoryKey,
 	ToolConnectionItem,
 } from '@/features/shared/toolsConnection/types';
-import { getSkillDetail, listAttachableSkills } from '../composables/useAgentApi';
+import {
+	getAgentSkillWorkflowAccess,
+	getSkillDetail,
+	listAttachableSkills,
+} from '@/features/agents/composables/useAgentApi';
 import { useSkillVersions } from '../composables/useSkillVersions';
+import { useSkillWorkflowMentionNames } from '@/features/agents/composables/useSkillWorkflowMentionNames';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import type { AgentSkill } from '../types';
 import {
@@ -236,6 +248,17 @@ function toFormSkill(source: AgentSkill | undefined): AgentSkill {
 
 const initialSkill = ref<AgentSkill>(toFormSkill(props.data.skill));
 const skill = ref<AgentSkill>(cloneDeep(initialSkill.value));
+const posthog = usePostHog();
+const { refreshWorkflowMentionNames } = useSkillWorkflowMentionNames();
+
+async function refreshMentionNames() {
+	const loaded = initialSkill.value;
+	const refreshed = await refreshWorkflowMentionNames(loaded);
+	if (refreshed === loaded || initialSkill.value !== loaded || !isEqual(skill.value, loaded))
+		return;
+	initialSkill.value = refreshed;
+	skill.value = cloneDeep(refreshed);
+}
 const submitted = ref(false);
 const formIsValid = ref(false);
 const selectedPath = ref(SKILL_FILE);
@@ -401,6 +424,9 @@ const pickerItemsWithRecommended = computed<SkillConnectionItem[]>(() =>
 const previewSkill = ref<SkillDetail | null>(null);
 const previewPath = ref(SKILL_FILE);
 const previewLoading = ref(false);
+const previewOutsideProjectWorkflowIds = ref<string[]>([]);
+const skillOutsideProjectWorkflowIds = ref<string[]>([]);
+let skillOutsideProjectRequest = 0;
 const previewIsAdded = computed(
 	() => !!previewSkill.value && attachedSkillIds.value.has(previewSkill.value.id),
 );
@@ -565,6 +591,16 @@ const selectedScopeSkill = computed(() => {
 		projectIcon: selectedScope.value?.projectIcon ?? saved?.projectIcon ?? null,
 	};
 });
+const mentionsAvailableToMcp = computed(() =>
+	showAvailableToMCP.value
+		? availableToMCP.value
+		: posthog.isFeatureEnabled(MCP_SKILLS_EXTENSION_FLAG) &&
+			skillAccess.value?.availableToMCP === true,
+);
+const mentionProjectId = computed(() => selectedScopeSkill.value.projectId ?? undefined);
+const mentionProjectName = computed(() =>
+	mentionProjectId.value ? (selectedScopeSkill.value.projectName ?? undefined) : undefined,
+);
 const showScopeBadge = computed(
 	() =>
 		isFormStep.value &&
@@ -576,6 +612,39 @@ const scopeEditable = computed(
 		scopeChoices.value.length > 1 &&
 		(showScope.value ? canChangeScope.value && !isSaving.value : showAvailabilitySelect.value),
 );
+
+const savedScopeValue = computed(() => {
+	if (!isEditing.value) return selectedScopeValue.value;
+	return showScope.value ? props.data.initialScope : savedTarget.value;
+});
+
+const scopeLockedByWorkflows = computed(
+	() =>
+		savedScopeValue.value !== undefined &&
+		savedScopeValue.value !== 'instance' &&
+		posthog.isVariantEnabled(
+			WORKFLOWS_IN_SKILLS_EXPERIMENT.name,
+			WORKFLOWS_IN_SKILLS_EXPERIMENT.variant,
+		) &&
+		parseAgentSkillWorkflowMentions(skill.value).length > 0,
+);
+
+const scopeBlockedReasons = computed(() => {
+	const reasons = new Map<string, string>();
+	if (!scopeLockedByWorkflows.value) return reasons;
+	for (const { value } of scopeChoices.value) {
+		if (value === savedScopeValue.value) continue;
+		reasons.set(
+			`scope:${value}`,
+			i18n.baseText(
+				value === 'instance'
+					? 'agents.builder.skills.workflowMentions.scope.instanceBlocked'
+					: 'agents.builder.skills.workflowMentions.scope.projectBlocked',
+			),
+		);
+	}
+	return reasons;
+});
 
 function onScopeChoice(value: string) {
 	if (!scopeEditable.value) return;
@@ -604,6 +673,7 @@ function scopeItems(testIdPrefix: string): Array<DropdownMenuItemProps<string>> 
 			label: choice.label,
 			icon: scopeItemIcon(choice),
 			checked: choice.value === selectedScopeValue.value,
+			disabled: scopeBlockedReasons.value.has(`scope:${choice.value}`),
 			testId: `${testIdPrefix}${choice.value}`,
 		}));
 }
@@ -641,6 +711,7 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 			icon: { type: 'icon', value: 'sparkles' },
 			checkbox: true,
 			checked: availableToAssistant.value,
+			keepOpen: true,
 			disabled: editorLocked.value,
 			class: $style.menuItem,
 			testId: 'agent-skill-menu-assistant',
@@ -653,6 +724,7 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 			icon: { type: 'icon', value: 'mcp' },
 			checkbox: true,
 			checked: availableToMCP.value,
+			keepOpen: true,
 			disabled: editorLocked.value,
 			class: $style.menuItem,
 			testId: 'agent-skill-menu-mcp',
@@ -854,20 +926,19 @@ const validationErrors = computed<Partial<Record<keyof AgentSkill, string>>>(() 
 			interpolate: { max: AGENT_SKILL_INSTRUCTIONS_MAX_LENGTH.toLocaleString() },
 		});
 	}
-	if (skill.value.references?.some((reference) => !reference.content.trim())) {
-		errors.references = i18n.baseText('agents.builder.skills.references.invalidSummary');
-	}
 
 	return errors;
 });
 
-/** Reference files that block a save: empty, or longer than the limit. */
+/** Files that block a save because their content is over the limit. */
 const invalidReferencePaths = computed(() =>
 	(skill.value.references ?? [])
 		.filter(
 			(reference) =>
-				!reference.content.trim() ||
-				reference.content.length > AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH,
+				reference.content.length >
+				(reference.isBinary
+					? AGENT_SKILL_BINARY_CONTENT_MAX_LENGTH
+					: AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH),
 		)
 		.map((reference) => reference.path),
 );
@@ -979,15 +1050,54 @@ async function onPickerItemPreview(item: ToolConnectionItem) {
 	if (item.kind !== 'skill' || item.disabled) return;
 	if (item.category === 'recommended') return await selectRecommendedSkill(item.skillId);
 	previewLoading.value = true;
+	previewOutsideProjectWorkflowIds.value = [];
 	try {
 		previewSkill.value = await getSkillDetail(rootStore.restApiContext, item.skillId);
 		previewPath.value = SKILL_FILE;
 		step.value = 'preview';
+		void loadPreviewOutsideProjectWorkflowIds(item.skillId);
 	} catch (error) {
 		showError(error, i18n.baseText('agents.builder.skills.picker.previewError'));
 	} finally {
 		previewLoading.value = false;
 	}
+}
+
+async function fetchOutsideProjectWorkflowIds(skillId: string): Promise<string[]> {
+	const { projectId, agentId } = props.data;
+	if (
+		!projectId ||
+		!agentId ||
+		!posthog.isVariantEnabled(
+			WORKFLOWS_IN_SKILLS_EXPERIMENT.name,
+			WORKFLOWS_IN_SKILLS_EXPERIMENT.variant,
+		)
+	) {
+		return [];
+	}
+	try {
+		const { outsideProjectWorkflowIds } = await getAgentSkillWorkflowAccess(
+			rootStore.restApiContext,
+			projectId,
+			agentId,
+			skillId,
+		);
+		return outsideProjectWorkflowIds;
+	} catch {
+		return [];
+	}
+}
+
+async function loadPreviewOutsideProjectWorkflowIds(skillId: string) {
+	const ids = await fetchOutsideProjectWorkflowIds(skillId);
+	if (previewSkill.value?.id === skillId) previewOutsideProjectWorkflowIds.value = ids;
+}
+
+async function loadSkillOutsideProjectWorkflowIds() {
+	if (!props.data.skillId) return;
+	const request = ++skillOutsideProjectRequest;
+	const ids = await fetchOutsideProjectWorkflowIds(props.data.skillId);
+	if (request === skillOutsideProjectRequest) skillOutsideProjectWorkflowIds.value = ids;
 }
 
 async function attachLibrarySkill(skillId: string) {
@@ -1021,6 +1131,16 @@ onMounted(() => {
 		if (showRecommendedSkills.value) trackRecommendedSkillsShown('agent_skill_modal');
 	}
 	if (props.data.skillId && props.data.skillRefsEnabled) void loadSkillAccess(props.data.skillId);
+	void loadSkillOutsideProjectWorkflowIds();
+	if (
+		isEditing.value &&
+		posthog.isVariantEnabled(
+			WORKFLOWS_IN_SKILLS_EXPERIMENT.name,
+			WORKFLOWS_IN_SKILLS_EXPERIMENT.variant,
+		)
+	) {
+		void refreshMentionNames();
+	}
 });
 
 const showAssistantToggle = computed(
@@ -1073,6 +1193,11 @@ watch(
 	{ immediate: true },
 );
 const displayedSkill = computed(() => viewedVersion.value?.skill ?? skill.value);
+const displayedOutsideProjectWorkflowIds = computed(() =>
+	viewedVersion.value && viewedVersion.value.version !== baseVersion.value
+		? []
+		: skillOutsideProjectWorkflowIds.value,
+);
 const viewingText = computed(() => {
 	const viewed = viewedVersion.value;
 	if (!viewed) return '';
@@ -1216,6 +1341,28 @@ function onSkillUpdate(updates: Partial<AgentSkill>) {
 	) {
 		selectedPath.value = SKILL_FILE;
 	}
+}
+
+function appendOnNewLine(text: string, mention: SkillWorkflowMention) {
+	const trimmed = text.trimEnd();
+	return `${trimmed}${trimmed ? '\n\n' : ''}${formatSkillWorkflowMention(mention)}`;
+}
+
+function onAddWorkflow(mention: SkillWorkflowMention) {
+	const references = skill.value.references ?? [];
+	const openReference = references.find(({ path }) => path === selectedPath.value);
+	if (openReference && !openReference.isBinary && /\.(md|markdown)$/i.test(openReference.path)) {
+		onSkillUpdate({
+			references: references.map((reference) =>
+				reference === openReference
+					? { ...reference, content: appendOnNewLine(reference.content, mention) }
+					: reference,
+			),
+		});
+		return;
+	}
+	onSkillUpdate({ instructions: appendOnNewLine(skill.value.instructions, mention) });
+	selectedPath.value = SKILL_FILE;
 }
 
 function normalizeSkill(skill: AgentSkill): AgentSkill {
@@ -1363,6 +1510,7 @@ function showSavedSkill(saved: AgentSkill) {
 	if (!(saved.references ?? []).some((file) => file.path === selectedPath.value)) {
 		selectedPath.value = SKILL_FILE;
 	}
+	void loadSkillOutsideProjectWorkflowIds();
 }
 
 // After a version change the builder sends the saved skill to the open editor. Show it in place,
@@ -1467,6 +1615,15 @@ function onRemove() {
 							item.label
 						}}</span>
 					</N8nTooltip>
+					<N8nTooltip
+						v-else-if="scopeBlockedReasons.has(item.id)"
+						:content="scopeBlockedReasons.get(item.id)"
+						placement="right"
+					>
+						<span :class="ui.class" :data-testid="`${item.testId}-blocked-reason`">{{
+							item.label
+						}}</span>
+					</N8nTooltip>
 					<span v-else :class="ui.class">{{ item.label }}</span>
 				</template>
 				<template #item-trailing="{ item }">
@@ -1560,6 +1717,8 @@ function onRemove() {
 			<AgentSkillFileNav
 				:skill="previewSkill.skill"
 				:selected-path="previewPath"
+				:outside-project-workflow-ids="previewOutsideProjectWorkflowIds"
+				:agent-context="!!props.data.agentId"
 				read-only
 				@select="previewPath = $event"
 			/>
@@ -1713,6 +1872,8 @@ function onRemove() {
 						:skill="comparedSkill"
 						:selected-path="selectedPath"
 						:change-counts="diffCounts"
+						:available-to-mcp="mentionsAvailableToMcp"
+						:agent-context="!!props.data.agentId"
 						read-only
 						@select="selectedPath = $event"
 					/>
@@ -1730,6 +1891,12 @@ function onRemove() {
 						:add-reference-disabled="!canAddReference"
 						:read-only="editorLocked || !!viewedVersion"
 						:invalid-paths="visibleInvalidReferencePaths"
+						:mention-project-id="mentionProjectId"
+						:mention-project-name="mentionProjectName"
+						:available-to-mcp="mentionsAvailableToMcp"
+						:agent-context="!!props.data.agentId"
+						:outside-project-workflow-ids="displayedOutsideProjectWorkflowIds"
+						@add-workflow="onAddWorkflow"
 						@add-reference="onAddReference"
 						@remove-reference="onRemoveReference"
 						@select="selectedPath = $event"
@@ -1740,9 +1907,11 @@ function onRemove() {
 						:skill="displayedSkill"
 						:selected-path="selectedPath"
 						:disabled="editorLocked"
-						:read-only="(cannotEdit && !isPinned) || !!viewedVersion"
+						:read-only="cannotEdit || skillAccessFailed || !!viewedVersion"
 						:errors="visibleErrors"
 						:show-validation-warnings="submitted || openedWithMissingContent"
+						:mention-project-id="mentionProjectId"
+						:mention-project-name="mentionProjectName"
 						@select:path="selectedPath = $event"
 						@update:skill="onSkillUpdate"
 						@update:valid="onValidUpdate"

@@ -8,6 +8,7 @@ import {
 	AiPreferenceScopeFullError,
 	type AiPreferenceService,
 	type TelemetryTracker,
+	type UrlService,
 } from '@n8n/backend-services';
 
 /**
@@ -32,7 +33,7 @@ export type AiPreferenceWriteResult =
 	| ({ ok: false } & AiPreferenceWriteRefusal);
 
 /** The surfaces that write on the user's behalf. The settings area is a person writing. */
-export type AssistantSurface = Exclude<AiPreferenceSource, 'ui'>;
+export type AssistantSurface = Extract<AiPreferenceSource, 'aia' | 'mcp'>;
 
 /** The service refuses with HTTP error classes; an assistant surface speaks in reasons.
  *  A 4xx message is written for a person and passes through; anything else stays internal. */
@@ -40,7 +41,12 @@ export function toAiPreferenceWriteRejection(error: unknown): AiPreferenceWriteR
 	if (error instanceof AiPreferenceScopeFullError) {
 		return { reason: 'scope_full', message: error.message, ...error.meta };
 	}
-	if (error instanceof ConflictError) return { reason: 'duplicate', message: error.message };
+	if (error instanceof ConflictError) {
+		return {
+			reason: error.meta?.reason === 'stale' ? 'failed' : 'duplicate',
+			message: error.message,
+		};
+	}
 	if (error instanceof ForbiddenError) return { reason: 'not_permitted', message: error.message };
 	if (isExpectedAiPreferenceRefusal(error)) return { reason: 'failed', message: error.message };
 	return { reason: 'failed', message: 'The preference could not be saved.' };
@@ -52,6 +58,10 @@ export function isExpectedAiPreferenceRefusal(error: unknown): error is Response
 }
 
 /** Whole seconds between the write and now, for the undo-rate reading. */
+export function preferencesSettingsUrl(urlService: UrlService): string {
+	return `${urlService.getInstanceBaseUrl()}/settings/context/preferences`;
+}
+
 export function secondsSinceSaved(preference: AiPreferenceDto, now = Date.now()): number {
 	return Math.max(0, Math.round((now - new Date(preference.createdAt).getTime()) / 1000));
 }

@@ -1,5 +1,7 @@
 import type { AppEventMap } from '@n8n/backend-module-apps';
 import type { DataTableEventMap } from '@n8n/backend-module-data-table';
+import type { ExecutionLimitsEventMap } from '@n8n/backend-module-execution-limits';
+import type { McpServerEventMap } from '@n8n/backend-module-mcp-servers';
 import type {
 	AuthenticationMethod,
 	BreakingChangeLightReportResult,
@@ -11,6 +13,7 @@ import type {
 	PromotionProviderAuthType,
 	PromotionProviderType,
 	PromotionReviewType,
+	PromotionSettings,
 	PublicApiRateLimitSettings,
 	RedactionFloor,
 	ScimDeprovisioningPolicy,
@@ -25,6 +28,7 @@ import type {
 	IWorkflowExecutionDataProcess,
 	IWorkflowSettings,
 	JsonValue,
+	RelatedAgentRun,
 	WorkflowExecuteMode,
 	WorkflowSettings,
 } from 'n8n-workflow';
@@ -57,6 +61,7 @@ import type {
 } from '@/modules/type-availability-policies/policy-rule.types';
 import type { TracingContext } from '@/modules/otel/tracing-context';
 import type { McpCallerAuth } from '@n8n/backend-services/auth';
+import type { PolicySystemReason } from '@/policy/policy-enforcement-backend';
 import type { UserLike } from '@/types/user-like.types';
 import type { PublicApiCaller, PublicApiClient } from '@/public-api/public-api-client';
 import type { PublicApiResult } from '@/public-api/types';
@@ -101,7 +106,7 @@ export type ProjectSummary = {
 	name: string;
 };
 
-type ModuleEventMap = DataTableEventMap & AppEventMap;
+type ModuleEventMap = DataTableEventMap & AppEventMap & ExecutionLimitsEventMap & McpServerEventMap;
 
 export type RelayEventMap = ModuleEventMap & {
 	// #region Lifecycle
@@ -258,6 +263,8 @@ export type RelayEventMap = ModuleEventMap & {
 		user: UserLike;
 		workflowId: string;
 		workflow: IWorkflowDb;
+		/** The version that was live before this publish. Absent on a first publish. */
+		previousActiveVersionId?: string;
 		publicApi: PublicApiCaller;
 		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
@@ -289,6 +296,8 @@ export type RelayEventMap = ModuleEventMap & {
 		mode: WorkflowExecuteMode;
 		projectId?: string;
 		projectName?: string;
+		/** The agent tool call that started this execution. Relays read ids from it and never send it whole. */
+		parentAgentRun?: RelatedAgentRun;
 	};
 
 	'workflow-post-execute': {
@@ -300,6 +309,8 @@ export type RelayEventMap = ModuleEventMap & {
 		projectName?: string;
 		source?: IWorkflowExecutionDataProcess['source'];
 		telemetryMetadata?: IWorkflowExecutionDataProcess['telemetryMetadata'];
+		/** The agent tool call that started this execution. Relays read ids from it and never send it whole. */
+		parentAgentRun?: RelatedAgentRun;
 	};
 
 	'workflow-sharing-updated': {
@@ -1040,11 +1051,6 @@ export type RelayEventMap = ModuleEventMap & {
 		projects: ProjectSummary[];
 	};
 
-	'external-secrets-system-roles-toggled': {
-		userId: string;
-		enabled: boolean;
-	};
-
 	// #endregion
 
 	// #region LDAP
@@ -1494,6 +1500,42 @@ export type RelayEventMap = ModuleEventMap & {
 		loginId?: string;
 	};
 
+	/** n8n created the service account of an agent. Sent after the transaction commits. */
+	'agent-service-account-created': {
+		/** The user who created the agent. `null` when n8n created the account. */
+		user: UserLike | null;
+		/** Why n8n created the account without a user. */
+		source?: PolicySystemReason | 'startup';
+		/** The run that created the agent, when `source` is `execution`. */
+		executionId?: string;
+		serviceAccountId: string;
+		agentId: string;
+		/** `null` for an instance agent. */
+		projectId: string | null;
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
+	/** n8n deleted the service account of an agent. Sent after the transaction commits. */
+	'agent-service-account-deleted': {
+		/**
+		 * The user who deleted the agent, its project or the user who owns it.
+		 * `null` when n8n deleted the account.
+		 */
+		user: UserLike | null;
+		/**
+		 * `scim`: the identity provider deleted the user who owns the agent.
+		 * `project-deletion`: the agent went with its project, or with the user who owns it.
+		 */
+		source?: 'scim' | 'project-deletion';
+		serviceAccountId: string;
+		agentId: string;
+		/** `null` for an instance agent. */
+		projectId: string | null;
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
 	// #region Instance Policies
 
 	'instance-policies-updated': {
@@ -1515,6 +1557,14 @@ export type RelayEventMap = ModuleEventMap & {
 				settingName: 'data_redaction_enforcement_floor';
 				value: RedactionFloor;
 		  }
+		| {
+				settingName:
+					| 'promotions_who_can_promote'
+					| 'promotions_who_can_approve'
+					| 'promotions_who_can_apply'
+					| 'promotions_require_approval';
+				value: PromotionSettings[keyof PromotionSettings];
+		  }
 	);
 
 	'redaction-enforcement-updated': {
@@ -1532,9 +1582,30 @@ export type RelayEventMap = ModuleEventMap & {
 		after: Partial<Omit<PublicApiRateLimitSettings, 'enabled'>>;
 	};
 
+	/** `before` and `after` hold only the promotion settings that changed. */
+	'promotion-settings-updated': {
+		user: UserLike;
+		before: Partial<PromotionSettings>;
+		after: Partial<PromotionSettings>;
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
 	// #endregion
 
 	// #region Workflow Reviews
+
+	'project-workflow-review-settings-updated': {
+		user: UserLike;
+		projectId: string;
+		requiredByProject: boolean;
+	};
+
+	'project-workflow-review-required-by-instance-updated': {
+		user: UserLike;
+		projectId: string;
+		requiredByInstance: boolean;
+	};
 
 	'workflow-review-requested': {
 		user: UserLike;
@@ -1567,8 +1638,8 @@ export type RelayEventMap = ModuleEventMap & {
 	/**
 	 * Closed without a decision, by the workflow lifecycle hooks or the reconciliation
 	 * sweep. An approval closes the request too but emits 'workflow-review-decided'
-	 * instead, never both: every close path filters `state = 'open'` and `decide()`
-	 * closes in-line.
+	 * instead, and a user close emits 'workflow-review-closed-by-user', never both: every
+	 * close path filters `state = 'open'` and `decide()` closes in-line.
 	 */
 	'workflow-review-closed': {
 		workflowReviewRequestId: string;
@@ -1584,6 +1655,15 @@ export type RelayEventMap = ModuleEventMap & {
 			actorKind: 'user' | 'system';
 			userId: string | null;
 		};
+	};
+
+	/** Closed by a user without an approval. The decision keeps its last value. */
+	'workflow-review-closed-by-user': {
+		user: UserLike;
+		workflowReviewRequestId: string;
+		workflowId: string;
+		/** Null when the pinned version was pruned before the close. */
+		workflowVersionId: string | null;
 	};
 
 	'workflow-review-comment-created': {
@@ -1936,6 +2016,20 @@ export type RelayEventMap = ModuleEventMap & {
 		loginId?: string;
 	};
 
+	'node-type-policy-scope-deleted': {
+		updatedBy: string;
+		kind: string;
+		projectId: string;
+		scopeId: string;
+		before: {
+			defaultAction: PolicyAction;
+			version: number;
+			attachments: readonly PolicyAttachment[];
+		};
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
 	'node-type-policy-document-deleted': {
 		updatedBy: string;
 		kind: string;
@@ -1961,6 +2055,8 @@ export type RelayEventMap = ModuleEventMap & {
 		rulesAfter: readonly PolicyRule[];
 		shadowWarningCount: number;
 		notLoadedWarningCount: number;
+		/** `add-project-policy` is the one-call create of an empty project policy. Absent means a composed save. */
+		origin?: 'add-project-policy';
 	};
 
 	'node-type-policy-attachments-updated': {

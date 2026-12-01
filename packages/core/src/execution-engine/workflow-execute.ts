@@ -50,6 +50,7 @@ import type {
 import {
 	LoggerProxy as Logger,
 	NodeHelpers,
+	WorkflowDataProxy,
 	NodeConnectionTypes,
 	ApplicationError,
 	isNodeClassInstance,
@@ -57,14 +58,17 @@ import {
 	TimeoutExecutionCancelledError,
 	ManualExecutionCancelledError,
 	createRunExecutionData,
+	deepCopy,
 	applyDynamicCredentialsUsage,
 	hasExecutionRunNodes,
+	isTriggerNodeType,
 	hasPolicyRefusalMarker,
 	isExecutionOutputRedacted,
 	redactErrorReport,
 } from 'n8n-workflow';
 import { BaseError, UnexpectedError, UserError, OperationalError } from '@n8n/errors';
 import PCancelable, { type OnCancelFunction } from 'p-cancelable';
+import { types } from 'util';
 
 import { ErrorReporter } from '@/errors/error-reporter';
 import { WorkflowHasIssuesError } from '@/errors/workflow-has-issues.error';
@@ -107,6 +111,11 @@ interface RunWorkflowOptions {
 	 * By default run() executes only destinationNode and its parents, others are not allowed to run
 	 */
 	additionalRunFilterNodes?: string[];
+}
+
+/** Returns the data as plain values. Makes a deep copy only when the data is a proxy. */
+function toPlainData(data: IDataObject): IDataObject {
+	return types.isProxy(data) ? deepCopy(data) : data;
 }
 
 function normalizeUnhandledAxiosError(error: unknown, node: INode): ExecutionBaseError {
@@ -221,6 +230,7 @@ export class WorkflowExecute {
 		];
 
 		this.runExecutionData = createRunExecutionData({
+			binaryDataAccess: this.runExecutionData.binaryDataAccess,
 			startData: {
 				destinationNode,
 				runNodeFilter,
@@ -345,7 +355,9 @@ export class WorkflowExecute {
 
 		this.status = 'running';
 		this.runExecutionData = createRunExecutionData({
+			binaryDataAccess: this.runExecutionData.binaryDataAccess,
 			startData: {
+				triggerNodeType: isTriggerNodeType(trigger.type) ? trigger.type : null,
 				destinationNode,
 				originalDestinationNode: originalDestination,
 				runNodeFilter: Array.from(filteredNodes.values()).map((node) => node.name),
@@ -2217,7 +2229,9 @@ export class WorkflowExecute {
 		nodeSuccessData: INodeExecutionData[][] | null | undefined,
 		executionData: IExecuteData,
 	): INodeExecutionData[][] | null | undefined {
-		if (nodeSuccessData?.[0]?.[0]) return nodeSuccessData;
+		const hasOutputData =
+			!!nodeSuccessData && nodeSuccessData.some((outputData) => !!outputData?.length);
+		if (hasOutputData) return nodeSuccessData;
 		if (executionData.node.alwaysOutputData !== true) return nodeSuccessData;
 
 		// Get pairedItem from all input items
@@ -3100,24 +3114,20 @@ export class WorkflowExecute {
 		const mainOutputTypes = outputTypes.filter((output) => output === NodeConnectionTypes.Main);
 
 		const errorItems: INodeExecutionData[] = [];
-		const closeFunctions: CloseFunction[] = [];
-		// Create a WorkflowDataProxy instance that we can get the data of the
-		// item which did error
-		const executeFunctions = new ExecuteContext(
+		// Resolves the input item an errored output item traces back to. This uses
+		// the host-side paired-item resolver, not the expression API.
+		const dataProxy = new WorkflowDataProxy(
 			workflow,
-			executionData.node,
-			this.additionalData,
-			this.mode,
 			this.runExecutionData,
 			runIndex,
+			0,
+			executionData.node.name,
 			[],
-			executionData.data,
+			{},
+			this.mode,
+			{},
 			executionData,
-			closeFunctions,
-			this.abortController.signal,
 		);
-
-		const dataProxy = executeFunctions.getWorkflowDataProxy(0);
 
 		// Loop over all outputs except the error output as it would not contain data by default
 		for (let outputIndex = 0; outputIndex < mainOutputTypes.length - 1; outputIndex++) {
@@ -3158,7 +3168,7 @@ export class WorkflowExecute {
 
 						let pairedInputItem: INodeExecutionData | null = null;
 						try {
-							pairedInputItem = dataProxy.$getPairedItem(
+							pairedInputItem = dataProxy.resolvePairedItem(
 								sourceData!.previousNode,
 								sourceData,
 								pairedItemData,
@@ -3176,7 +3186,9 @@ export class WorkflowExecute {
 							errorItems.push({
 								...item,
 								json: {
-									...pairedInputItem.json,
+									// The data proxy of a scripting node returns nested values as
+									// proxies. Run data must hold plain values.
+									...toPlainData(pairedInputItem.json),
 									...item.json,
 								},
 							});
