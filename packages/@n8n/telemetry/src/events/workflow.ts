@@ -254,6 +254,11 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 				.number()
 				.nullable()
 				.describe('Minutes since the last activity in this browser. Null for a new browser'),
+			user_activated: z
+				.boolean()
+				.describe(
+					'The user had a successful production run of a workflow before exposure (user setting `userActivated`). Lets the analysis keep only users who were not activated at exposure',
+				),
 		}),
 	},
 	USER_VIEWED_UNPUBLISHED_WORKFLOWS_REMINDER_MODAL: {

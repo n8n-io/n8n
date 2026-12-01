@@ -74,10 +74,11 @@ export class UnpublishedWorkflowsReminderService {
 	): Promise<UnpublishedWorkflowsReminderCandidatesResponse> {
 		await this.ensurePersonalProject(user, projectId);
 		const lastShownDay = user.settings?.unpublishedWorkflowsReminder?.lastShownDay;
+		const userActivated = user.settings?.userActivated === true;
 		if (wasUnpublishedWorkflowsReminderShownRecently(lastShownDay, day)) {
-			return { workflows: [], lastShownDay };
+			return { workflows: [], lastShownDay, userActivated };
 		}
-		return { workflows: await this.classifyWorkflows(projectId) };
+		return { workflows: await this.classifyWorkflows(projectId), userActivated };
 	}
 
 	/**

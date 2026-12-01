@@ -281,6 +281,7 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 			surface: UnpublishedWorkflowsReminderSurface,
 			eligibleCount: number,
 			statuses: Array<UnpublishedWorkflowsReminderCandidate['status']>,
+			userActivated: boolean,
 		) {
 			const variant = experimentVariant.value;
 			const trigger = isTestMode.value ? 'test_mode' : sessionReturn.value?.trigger;
@@ -293,6 +294,7 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 					statuses,
 					trigger,
 					idle_minutes: sessionReturn.value?.idleMinutes ?? null,
+					user_activated: userActivated,
 				}),
 			);
 		}
@@ -339,6 +341,7 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 
 			const day = isTestMode.value ? TEST_MODE_DAY : localDay(Date.now());
 			let candidates: UnpublishedWorkflowsReminderCandidate[];
+			let userActivated: boolean;
 			try {
 				const response = await fetchUnpublishedWorkflowsReminderCandidates(
 					rootStore.restApiContext,
@@ -352,6 +355,7 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 					return false;
 				}
 				candidates = response.workflows;
+				userActivated = response.userActivated;
 			} catch {
 				// A failed check backs off like an empty one, so it does not repeat on every app load.
 				emptyCheckStorage.value = `${userId}:${Date.now()}`;
@@ -394,6 +398,7 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 					surface,
 					candidates.length,
 					rows.map((workflow) => workflow.status),
+					userActivated,
 				);
 				seenSaved = markSeen(userId);
 			}

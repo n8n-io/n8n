@@ -2019,6 +2019,8 @@ export interface UnpublishedWorkflowsReminderCandidate {
 
 export interface UnpublishedWorkflowsReminderCandidatesResponse {
 	workflows: UnpublishedWorkflowsReminderCandidate[];
+	/** The user had a successful production run of a workflow before this check. */
+	userActivated: boolean;
 	/**
 	 * The day that the modal last opened, in any browser, when it opened too recently to open
 	 * again. Then `workflows` is empty.

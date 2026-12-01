@@ -148,6 +148,25 @@ describe('UnpublishedWorkflowsReminderService', () => {
 		repository.isPersonalProjectOf.mockResolvedValue(true);
 	});
 
+	it('returns the activation status of the user, also when the modal opened recently', async () => {
+		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([]);
+		const activated = mock<User>({ id: 'user-2', settings: { userActivated: true } });
+		const shownToday = mock<User>({
+			id: 'user-3',
+			settings: { unpublishedWorkflowsReminder: { lastShownDay: DAY, workflows: [] } },
+		});
+
+		expect(await service.findCandidates(activated, 'project-1', DAY)).toEqual({
+			workflows: [],
+			userActivated: true,
+		});
+		expect(await service.findCandidates(shownToday, 'project-1', DAY)).toEqual({
+			workflows: [],
+			lastShownDay: DAY,
+			userActivated: false,
+		});
+	});
+
 	it('leaves out a workflow that has only a trigger, or only disabled nodes besides it', async () => {
 		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([
 			workflow('trigger-only', [schedule, node('n8n-nodes-base.stickyNote', 'Note')]),

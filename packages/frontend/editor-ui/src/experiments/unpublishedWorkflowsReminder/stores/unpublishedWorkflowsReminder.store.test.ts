@@ -132,6 +132,7 @@ function setUp({
 	};
 	vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mockResolvedValue({
 		workflows: candidates,
+		userActivated: false,
 	});
 	if (lastActiveMinutesAgo !== null) {
 		localStorage.setItem(
@@ -202,6 +203,20 @@ describe('unpublishedWorkflowsReminder store', () => {
 		);
 	});
 
+	it('adds the activation status from the server to the exposure', async () => {
+		const store = setUp({ variant: 'variant' });
+		vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mockResolvedValueOnce({
+			workflows: [candidate('ok', 'ready')],
+			userActivated: true,
+		});
+
+		expect(await store.evaluate('workflows_list')).toBe(true);
+		expect(mockTrack).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.WORKFLOW.UNPUBLISHED_WORKFLOWS_REMINDER_EXPOSED,
+			expect.objectContaining({ user_activated: true }),
+		);
+	});
+
 	it('does not count a new browser while the user saves workflows in another browser', async () => {
 		const store = setUp({
 			variant: 'variant',
@@ -228,6 +243,7 @@ describe('unpublishedWorkflowsReminder store', () => {
 				statuses: ['ready', 'failed'],
 				trigger: 'idle_return',
 				idle_minutes: 45,
+				user_activated: false,
 				variant: 'control',
 				[`$feature/${UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name}`]: 'control',
 			},
@@ -325,6 +341,7 @@ describe('unpublishedWorkflowsReminder store', () => {
 		const store = setUp({ variant: 'variant' });
 		vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mockResolvedValueOnce({
 			workflows: [],
+			userActivated: false,
 			lastShownDay: daysAgo(1),
 		});
 
@@ -348,7 +365,7 @@ describe('unpublishedWorkflowsReminder store', () => {
 		const store = setUp({ variant: 'variant' });
 		vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mockImplementationOnce(async () => {
 			anyModalOpen = true;
-			return { workflows: [candidate('ok', 'ready')] };
+			return { workflows: [candidate('ok', 'ready')], userActivated: false };
 		});
 
 		expect(await store.evaluate('workflows_list')).toBe(false);
@@ -434,6 +451,7 @@ describe('unpublishedWorkflowsReminder store', () => {
 		const otherTab = setUp({ variant: 'variant' });
 		vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mockResolvedValueOnce({
 			workflows: [],
+			userActivated: false,
 			lastShownDay: daysAgo(0),
 		});
 		mockTrack.mockClear();
@@ -482,7 +500,7 @@ describe('unpublishedWorkflowsReminder store', () => {
 					},
 				};
 			}
-			return { workflows: [] };
+			return { workflows: [], userActivated: false };
 		});
 		await store.refreshCardStatuses();
 
