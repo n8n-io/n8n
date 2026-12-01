@@ -1217,6 +1217,20 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		expect(showErrorSpy).not.toHaveBeenCalled();
 	});
 
+	it('returns the created skill id to the modal', async () => {
+		vi.mocked(createAgentSkill).mockResolvedValue({
+			id: 'skill_new',
+			skill: sqlHelper,
+			skillHash: 'hash-new',
+			versionId: 'v2',
+		});
+		const { modalData } = setupHub();
+
+		const result = await modalData.onConfirm({ skill: sqlHelper, availableTo: 'project' });
+
+		expect(result).toEqual({ saved: true, skillId: 'skill_new' });
+	});
+
 	it('keeps the modal open and reports any other failed create', async () => {
 		const error = new Error('Network down');
 		vi.mocked(createAgentSkill).mockRejectedValue(error);
