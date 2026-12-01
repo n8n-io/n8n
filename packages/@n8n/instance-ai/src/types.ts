@@ -64,6 +64,8 @@ import type {
 	InstanceAiAgentFeedbackSeverity,
 } from '@n8n/api-types';
 import type { NodeJSON, OutputSchemaLookup, WorkflowJSON } from '@n8n/workflow-sdk';
+
+import type { BrowserStepRecorder } from './browser-recording/browser-step-recorder';
 import type {
 	GenericValue,
 	IDisplayOptions,
@@ -2076,6 +2078,11 @@ export interface InstanceAiContext {
 	 * `browser_create_credential` outcome. The host resolves the terminal
 	 * success/failure telemetry when the run finishes.
 	 */
+	/**
+	 * Records this thread's browser actions as replayable steps. Set by the host when the
+	 * user's browser is connected; the save-browser-steps tool reads it.
+	 */
+	browserRecorder?: BrowserStepRecorder;
 	browserCredentialSetup?: {
 		markPending: (credentialType: string, attemptId?: string) => void;
 		markCreated: (credentialType: string) => void;

@@ -56,6 +56,9 @@ const log = createLogger('playwright');
  * waiting. Overridable because it pre-empts Playwright's own configurable
  * timeout, and a slow backend can legitimately need longer.
  */
+/** Input types that take their value in one operation, in the format the input uses (date: YYYY-MM-DD). */
+const WHOLE_VALUE_INPUT_TYPES = new Set(['date', 'datetime-local', 'month', 'time', 'week']);
+
 const ACTIONABLE_GRACE_MS = Number(process.env.N8N_MCP_BROWSER_ACTIONABLE_GRACE_MS) || 5_000;
 /** Re-read cadence within the grace window. */
 const ACTIONABLE_POLL_MS = 250;
@@ -535,8 +538,9 @@ export class PlaywrightAdapter {
 		const locator = await this.resolveLocator(pageId, target);
 		await this.ensureActionable(locator, target, 'editable');
 
-		if (options?.mode === 'paste') {
+		if (options?.mode === 'paste' || (await this.takesWholeValue(locator))) {
 			// Code editors mangle key-by-key entry: auto-close and auto-indent fire per keystroke.
+			// Date and time inputs do too: their segments follow the browser's locale.
 			await locator.fill(text);
 		} else {
 			if (options?.clear) {
@@ -1344,6 +1348,22 @@ export class PlaywrightAdapter {
 			const isWrongElementKind = /not an?\b.*(input|textarea|select)/i.test(message);
 			if (!isWrongElementKind) throw error;
 			return await locator.innerText();
+		}
+	}
+
+	/**
+	 * Whether the element is an input that only takes its whole value at once. Typed key by
+	 * key, "2026-12-01" lands in a date input's locale-ordered segments as "61201-02-20".
+	 */
+	private async takesWholeValue(locator: Locator): Promise<boolean> {
+		try {
+			const inputType = await locator.evaluate((element) =>
+				element instanceof HTMLInputElement ? element.type : '',
+			);
+			return WHOLE_VALUE_INPUT_TYPES.has(inputType);
+		} catch {
+			// Unreadable: type key by key as asked.
+			return false;
 		}
 	}
 

@@ -217,6 +217,7 @@ describe('Instance AI skills', () => {
 			.sort();
 
 		expect(workflowBuilderReferences).toEqual([
+			'browser-recordings',
 			'compositional-workflows',
 			'config-eval-playbook',
 			'config-evals',

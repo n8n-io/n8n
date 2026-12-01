@@ -89,7 +89,7 @@ const browserTypeSchema = z
 			.enum(['type', 'paste'])
 			.optional()
 			.describe(
-				'"type" (default) sends one keystroke per character. "paste" inserts the whole value in one operation and replaces any existing content, so `clear` is redundant with it. Use "paste" for multi-line values, code or JSON editors, and whenever typed text comes back garbled, duplicated or wrongly indented.',
+				'"type" (default) sends one keystroke per character. "paste" inserts the whole value in one operation and replaces any existing content, so `clear` is redundant with it. Use "paste" for multi-line values, code or JSON editors, and whenever typed text comes back garbled, duplicated or wrongly indented. Date, time, month and week inputs always get the whole value, in the input\'s format: YYYY-MM-DD for a date, HH:MM for a time.',
 			),
 		clear: z.boolean().optional().describe('Clear existing text first'),
 		submit: z.boolean().optional().describe('Press Enter after typing'),

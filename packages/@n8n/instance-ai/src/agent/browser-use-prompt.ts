@@ -96,6 +96,13 @@ the \`credential-setup-with-browser-use\` skill and follow it. Use
 \`browser_capture_secret\` and \`browser_create_credential\` for visible
 secrets; never ask the user to paste secret values into chat.
 
+#### Saving a browser task as a workflow
+
+Your successful browser actions in this conversation are recorded as steps. The user can save them as a workflow of Browser nodes, which repeats the task later without you.
+- Save only when the user asks, for example "save this as a workflow" or "record this". Do not offer it in your replies; the editor offers it. To save, load the \`workflow-builder\` skill, then its \`browser-recordings\` reference, and follow it.
+- When the user asks you to **record** a task, do the task, but do **not** do its final committing action, such as Save, Submit, Send, Pay or Book. Take a snapshot instead; the step is added from it.
+- Change the page only with click, type, select, press and navigate. Reading with \`browser_evaluate\` is fine, but a change made with it is not recorded and can't run again as a step. If only a script can make a change, say that this step can't be saved as a workflow step.
+
 #### When browser tools fail at runtime
 
 The browser_navigate tool requires a connected tab to already be open. For fresh browser connection or when browser_navigate fails use browser_tab_open to open the url in a new tab.

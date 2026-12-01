@@ -45,6 +45,7 @@ import { InstanceAiApprovalModeService } from '../approval-review/approval-mode.
 import { InstanceAiApprovalReviewerFactory } from '../approval-review/approval-reviewer.factory';
 import { resolveBrowserUseState } from '../browser/browser-use-availability';
 import { InstanceAiBrowserSessionService } from '../browser/instance-ai-browser-session.service';
+import { BrowserRecordingService } from '../browser/browser-recording.service';
 import {
 	InstanceAiConversationHistoryService,
 	type ScopedConversationHistory,
@@ -164,6 +165,7 @@ export class AssistantTurnEnvironmentFactory {
 		private readonly skillsService: InstanceAiSkillsService,
 		private readonly approvalModeService: InstanceAiApprovalModeService,
 		private readonly approvalReviewerFactory: InstanceAiApprovalReviewerFactory,
+		private readonly browserRecordingService: BrowserRecordingService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.instanceAiConfig = globalConfig.instanceAi;
@@ -365,6 +367,7 @@ export class AssistantTurnEnvironmentFactory {
 			: undefined;
 		if (browserMcpServer) {
 			context.localMcpServer = browserMcpServer;
+			context.browserRecorder = this.browserRecordingService.forThread(threadId);
 		}
 
 		context.permissions = this.settingsService.getPermissions();

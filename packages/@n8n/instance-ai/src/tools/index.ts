@@ -81,6 +81,9 @@ const loadSaveUserPreferenceTool = lazyMod(
 const loadSendFeedbackTool = lazyMod(
 	() => require('./send-feedback.tool') as typeof import('./send-feedback.tool'),
 );
+const loadBrowserRecordingTool = lazyMod(
+	() => require('./browser-recording.tool') as typeof import('./browser-recording.tool'),
+);
 const loadSkillsTool = lazyMod(() => require('./skills.tool') as typeof import('./skills.tool'));
 const loadN8nDocsTool = lazyMod(
 	() => require('./n8n-docs.tool') as typeof import('./n8n-docs.tool'),
@@ -297,6 +300,15 @@ function getOrchestratorDomainToolFactories(
 		tools.push([
 			DOMAIN_TOOL_IDS.SEND_FEEDBACK,
 			() => loadSendFeedbackTool().createSendFeedbackTool(context),
+		]);
+	}
+
+	// Present when the user's browser is connected: the host records this thread's browser steps.
+	const { browserRecorder } = context;
+	if (browserRecorder) {
+		tools.push([
+			DOMAIN_TOOL_IDS.GET_BROWSER_RECORDING,
+			() => loadBrowserRecordingTool().createGetBrowserRecordingTool(browserRecorder),
 		]);
 	}
 

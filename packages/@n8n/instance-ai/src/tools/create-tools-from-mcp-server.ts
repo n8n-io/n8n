@@ -227,12 +227,19 @@ export function createToolsFromLocalMcpServer({
 	server,
 	logger,
 	onCredentialCreateResult,
+	onToolResult,
 }: {
 	server: LocalMcpServer;
 	logger: Logger;
 	onCredentialCreateResult?: (
 		credentialType: string,
 		outcome: BrowserCredentialCreateOutcome,
+	) => void;
+	/** Sees each finished browser call, for example to record the steps of a task. */
+	onToolResult?: (
+		toolName: string,
+		args: Record<string, unknown>,
+		result: McpToolCallResult,
 	) => void;
 }): InstanceAiToolRegistry {
 	const tools = createToolRegistry();
@@ -296,6 +303,8 @@ export function createToolsFromLocalMcpServer({
 			.handler(async (args: Record<string, unknown>, ctx) => {
 				const resumeData = ctx.resumeData;
 				const observeResult = (result: McpToolCallResult): McpToolCallResult => {
+					const { _confirmation: _decision, ...callArgs } = args;
+					onToolResult?.(toolName, callArgs, result);
 					if (toolName === 'browser_create_credential' && typeof args.type === 'string') {
 						onCredentialCreateResult?.(
 							args.type,

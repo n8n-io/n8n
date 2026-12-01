@@ -75,6 +75,7 @@ export const DOMAIN_TOOL_IDS = {
 	ACTIVITY: 'activity',
 	SAVE_USER_PREFERENCE: 'save_user_preference',
 	SEND_FEEDBACK: 'send_feedback',
+	GET_BROWSER_RECORDING: 'get_browser_recording',
 	SKILLS: 'skills',
 } as const;
 
@@ -204,6 +205,7 @@ const TOOL_GROUP_BY_NAME = new Map<string, string>([
 	]),
 	...APP_TOOL_NAMES.map((name): [string, string] => [name, 'apps']),
 	[DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS, 'custom_mcp_servers'],
+	[DOMAIN_TOOL_IDS.GET_BROWSER_RECORDING, 'workflows'],
 ]);
 
 /** One line on what each n8n tool group holds, shown next to its tool names. */

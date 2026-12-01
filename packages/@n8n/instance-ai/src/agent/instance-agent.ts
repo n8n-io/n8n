@@ -142,6 +142,9 @@ export async function createInstanceAgent(
 							else browserCredentialSetup.markCreateFailed(credentialType, outcome.errorCode);
 						}
 					: undefined,
+				onToolResult: context.browserRecorder
+					? (toolName, args, result) => context.browserRecorder?.observe(toolName, args, result)
+					: undefined,
 			})
 		: createToolRegistry();
 

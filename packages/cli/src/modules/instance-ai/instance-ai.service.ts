@@ -115,6 +115,7 @@ import {
 	type InstanceContextTurnSegment,
 } from './instance-context-turn-telemetry';
 import { InstanceAiBrowserSessionService } from './browser/instance-ai-browser-session.service';
+import { BrowserRecordingService } from './browser/browser-recording.service';
 import { InstanceAiCloudBrowserTaskService } from './browser/instance-ai-cloud-browser-task.service';
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
 import { dropRejectedAttachmentsFromHistory } from './drop-rejected-attachments';
@@ -502,6 +503,7 @@ export class InstanceAiService {
 		private readonly turnEnvironment: AssistantTurnEnvironmentFactory,
 		private readonly turnInput: AssistantTurnInputBuilder,
 		private readonly agentFactory: AssistantAgentFactory,
+		private readonly browserRecordingService: BrowserRecordingService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		runProbe.registerActiveRunCountProvider(() => this.runState.activeRunCount());
@@ -1723,6 +1725,7 @@ export class InstanceAiService {
 
 		this.failedInternalFollowUpStreaks.delete(threadId);
 		this.domainAccessTrackersByThread.delete(threadId);
+		this.browserRecordingService.clearThread(threadId);
 		this.evalCredentialAllowlists.clearThread(threadId);
 		this.threadPushRef.delete(threadId);
 		this.memoryTaskRegistry.clearThread(threadId);
@@ -1846,6 +1849,7 @@ export class InstanceAiService {
 		// teardown paths.
 
 		this.domainAccessTrackersByThread.clear();
+		this.browserRecordingService.clear();
 		this.tracing.clear();
 
 		// Flush in-flight drains + open coalesce buffers so the tail of every
