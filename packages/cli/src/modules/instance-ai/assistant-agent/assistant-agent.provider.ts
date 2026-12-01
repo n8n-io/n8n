@@ -44,6 +44,7 @@ import type {
 	SystemAgentTurnOutcome,
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
+import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import { TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
@@ -86,6 +87,7 @@ import {
 	writeSuspendedContextTurn,
 } from './assistant-context-turn-telemetry';
 import { AssistantEventSink } from './assistant-event-sink';
+import { AssistantRunDebugService } from './assistant-run-debug.service';
 import {
 	createSnapshotTemporaryWorkflowMarkers,
 	createThreadTemporaryWorkflowMarkers,
@@ -110,6 +112,9 @@ import {
 /** The model input of a message that has files but no text. */
 export const FILES_ONLY_MESSAGE =
 	'The user attached file(s) without a message. Inspect the first file and give a short summary. Use parse-file for a file that you cannot read directly.';
+
+/** The turns that the chat loads first. The setup panel reads its checklists from them. */
+const EARLIER_SETUP_ITEMS_TURN_LIMIT = 20;
 
 type FormattedTurnError = NonNullable<
 	Awaited<ReturnType<NonNullable<SystemAgentTurnHandle['formatError']>>>
@@ -180,6 +185,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly userRepository: UserRepository,
 		private readonly turnOverrides: AssistantTurnOverrides,
 		private readonly telemetry: TelemetryProxy,
+		private readonly runDebug: AssistantRunDebugService,
+		private readonly turnEvents: SystemAgentTurnEventsService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
@@ -335,14 +342,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				proxyRunConfig,
 				experimentGates,
 				...(trace ? { tracing: trace.context } : {}),
-				// Whether the turn can build or edit an agent. Auto approval is not part of the Agent
-				// Builder, so such a turn keeps every approval card. The subject is bound after this,
-				// so the first turn of an agent thread counts it here. An attached or mentioned agent
-				// does not bind the thread, but this turn can still edit it, so the turn stays manual.
-				// Later turns that do not attach it use the approval mode of the user.
-				attachesAgent:
-					request.subject?.type === 'agent' ||
-					request.attachments?.some((attachment) => attachment.type === 'agent'),
 			},
 			runtime,
 		);
@@ -445,6 +444,12 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			}
 			return await shown;
 		};
+		const runDebugHooks = this.runDebug.stepHooksForTurn({
+			runId,
+			threadId: thread.id,
+			message: turn.type === 'start' ? turn.message : undefined,
+			resumeReason: turn.type === 'resume' ? 'resume' : undefined,
+		});
 		return {
 			agent,
 			// The runtime adds the files to the model input as stored references, so the
@@ -460,6 +465,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				// Recover token usage from raw provider events, so a stopped run is still billed.
 				recoverUsageOnAbort: true,
 				...modelStreamStallOptions(this.aiConfig),
+				...runDebugHooks,
 				providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
 				// The input carries context blocks before the user's words, so title the words only.
 				...(turn.type === 'start' ? { titleText: turn.message } : {}),
@@ -636,16 +642,18 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		setupRoute: AssistantWorkflowSetupRoute,
 	): AssistantTurnRuntime {
 		const lease = turn.workspace;
+		const eventBus = new AssistantEventSink(
+			turn,
+			this.logger,
+			trace ? (event) => trace.observeEvent(event) : undefined,
+		);
+		let earlierSetupItems: Promise<unknown[]> | undefined;
 		return {
 			memory: turn.memory,
 			resourceId: turn.resourceId,
 			temporaryWorkflowMarkers: createThreadTemporaryWorkflowMarkers(turn.memory, turn.thread.id),
 			getProjectId: async () => turn.thread.projectId,
-			eventBus: new AssistantEventSink(
-				turn,
-				this.logger,
-				trace ? (event) => trace.observeEvent(event) : undefined,
-			),
+			eventBus,
 			// Keeps the trace open until the observer and reflector of the turn finish.
 			...(trace?.context.onMemoryTaskEvent
 				? { onMemoryTaskEvent: trace.context.onMemoryTaskEvent }
@@ -666,7 +674,29 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					});
 				}
 			},
-			readSetupItemsSnapshots: async () => [],
+			recordWorkflowCodeSnapshot: this.runDebug.workflowCodeRecorderForTurn({
+				runId: options.runId,
+				threadId: turn.thread.id,
+			}),
+			// A merge builds on the checklists of earlier turns, and an unchanged one is not sent again.
+			readSetupItemsSnapshots: async () => {
+				earlierSetupItems ??= this.turnEvents
+					.readRecentHostEvents(
+						ASSISTANT_AGENT_ID,
+						turn.user,
+						turn.thread.id,
+						'setup-items',
+						EARLIER_SETUP_ITEMS_TURN_LIMIT,
+					)
+					.catch((error: unknown) => {
+						this.logger.warn('Failed to read the setup checklists of earlier turns', {
+							threadId: turn.thread.id,
+							error: getErrorMessage(error),
+						});
+						return [];
+					});
+				return eventBus.setupItemsSnapshots(await earlierSetupItems);
+			},
 			// The setup panel announces the checklist without suspending the turn.
 			markWorkflowSetupHandled: async (workflowId) =>
 				await setupRoute.markWorkflowSetupHandled(workflowId),
@@ -690,7 +720,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			setPromptConfiguration: () => {},
 			setSetupPanelEnabled: () => {},
 			getBrowserUseAvailable: () => options.request.browserUseAvailable,
-			// The Assistant agent has no threshold override. Memory uses the configured policy.
 			getObserverThresholdTokens: () => undefined,
 		};
 	}
