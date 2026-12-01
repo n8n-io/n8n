@@ -59,7 +59,7 @@ export class KnowledgeSandboxProviderProxy implements KnowledgeSandboxProvider {
 
 	async refreshAgents(agentIds: string[]): Promise<void> {
 		if (!this.provider || agentIds.length === 0) {
-		  return;
+			return;
 		}
 
 		await this.provider.refreshAgents(agentIds);
