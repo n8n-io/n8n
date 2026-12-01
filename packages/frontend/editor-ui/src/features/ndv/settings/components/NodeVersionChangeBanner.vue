@@ -37,11 +37,21 @@ const issues = computed(() =>
 );
 const hasIssues = computed(() => issues.value !== null);
 
-// An issue inside a collection is listed under the top-level parameter that the user sees.
+function containsName(property: INodeProperties, name: string): boolean {
+	return (
+		property.name === name ||
+		(property.options ?? []).some((option) => {
+			if ('values' in option) return option.values.some((value) => containsName(value, name));
+			return 'type' in option && containsName(option, name);
+		})
+	);
+}
+
+// The issues use the bare name of a nested field, so look for the top-level parameter that holds it.
 const needsAttentionLabels = computed(() => {
 	const labels = Object.keys(issues.value?.parameters ?? {}).map((path) => {
 		const name = path.split(/[.[]/)[0];
-		const candidates = props.nodeType.properties.filter((property) => property.name === name);
+		const candidates = props.nodeType.properties.filter((property) => containsName(property, name));
 		const shown = candidates.find((property) =>
 			NodeHelpers.displayParameter(props.node.parameters, property, props.node, props.nodeType),
 		);
@@ -105,6 +115,14 @@ const changedDefaultRows = computed(() => {
 		newValue: format(newDefault, [name], props.nodeType.properties, passwordNames),
 	}));
 });
+
+// "All parameters are set" would contradict the values that did not carry over.
+const headlineKey = computed(() => {
+	if (hasIssues.value) return 'nodeSettings.versionChange.setHighlighted';
+	return setAsideRows.value.length > 0
+		? 'nodeSettings.versionChange.updated'
+		: 'nodeSettings.versionChange.allSet';
+});
 </script>
 
 <template>
@@ -121,14 +139,7 @@ const changedDefaultRows = computed(() => {
 			/>
 			<div :class="$style.body">
 				<div>
-					{{
-						i18n.baseText(
-							hasIssues
-								? 'nodeSettings.versionChange.setHighlighted'
-								: 'nodeSettings.versionChange.allSet',
-							{ interpolate: { version: String(node.typeVersion) } },
-						)
-					}}
+					{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
 				</div>
 
 				<details

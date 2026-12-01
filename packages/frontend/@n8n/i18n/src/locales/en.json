@@ -3311,6 +3311,7 @@
 	"nodeSettings.versionPicker.confirm.carryOver": "Your parameters carry over where the new version supports them. Missing values are highlighted after the update.",
 	"nodeSettings.versionPicker.confirm.undo": "You can undo the update until you publish. Edits made after the update are lost on undo.",
 	"nodeSettings.versionChange.setHighlighted": "Updated to version {version}. Set the highlighted parameters below.",
+	"nodeSettings.versionChange.updated": "Updated to version {version}.",
 	"nodeSettings.versionChange.allSet": "Updated to version {version}. All parameters are set.",
 	"nodeSettings.versionChange.needsAttention.summary": "{count} field needs attention | {count} fields need attention",
 	"nodeSettings.versionChange.setAside.summary": "{count} value didn't carry over | {count} values didn't carry over",
