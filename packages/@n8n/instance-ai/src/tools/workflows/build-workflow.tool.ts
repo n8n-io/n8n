@@ -11,6 +11,7 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 
 import { computeChatModelValidationIssues } from './chat-model-validation';
+import { detectCodeNodeSecrets } from './detect-code-node-secrets.service';
 import { planVerificationSimulation } from './plan-verification-simulation';
 import { prepareWorkflowForSave } from './prepare-workflow-for-save';
 import {
@@ -1188,12 +1189,24 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				downgradeUnchangedNodeBlockers(compiled.warnings, compiled.workflow, savedWorkflowSnapshot),
 			);
 			informational = partitionedWarnings.informational;
+			const blocking =
+				partitionedWarnings.blocking.length > 0
+					? partitionedWarnings.blocking
+					: await detectCodeNodeSecrets({
+							workflow: compiled.workflow,
+							savedWorkflow: savedWorkflowSnapshot,
+							model: context.modelId,
+							utilityModel: context.utilityModelId,
+							modelFetch: context.modelFetch,
+							onHelperUsage: context.onHelperUsage,
+							logger: context.logger,
+						});
 
-			if (partitionedWarnings.blocking.length > 0) {
+			if (blocking.length > 0) {
 				return await handleValidationFailure({
 					abortSignal: ctx.abortSignal,
 					context,
-					blocking: partitionedWarnings.blocking,
+					blocking,
 					informational,
 					reason: 'workflow_source_validation_failed',
 					guidance:

@@ -431,6 +431,12 @@ introduce a new hardcoded value. Changed auth, destination settings, or enabled
 state still block. Expression URLs stay blocking because their destination
 depends on execution data.
 
+Added or modified enabled Code nodes (`n8n-nodes-base.code`,
+`@n8n/n8n-nodes-langchain.toolCode`, and legacy Function nodes) are also audited
+by the utility model before saving. High-confidence hardcoded secrets block the
+save with `HARDCODED_CREDENTIALS`. Unchanged saved Code nodes are skipped, and
+helper model failures degrade without blocking the build.
+
 For `SWITCH_NO_OUTPUT_CONNECTIONS`, check whether the same enabled Switch already
 had no main outputs. Changes to its inputs or rules leave that finding
 informational, including connecting an existing parked Switch. New or re-enabled

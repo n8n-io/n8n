@@ -21,6 +21,7 @@ import {
 	createBuildWorkflowTool,
 } from '../build-workflow.tool';
 import { collectHostSdkValidatorWarnings } from '../host-sdk-validation';
+import { detectCodeNodeSecrets } from '../detect-code-node-secrets.service';
 import { prepareWorkflowSetup } from '../prepare-workflow-setup';
 import {
 	buildCredentialMap,
@@ -124,6 +125,9 @@ vi.mock('../workflow-json-utils', async () => {
 // LLM-backed services must never hit the network from unit tests.
 vi.mock('../classify-node-destructiveness.service', () => ({
 	classifyNodesForSimulation: vi.fn(async () => await Promise.resolve([])),
+}));
+vi.mock('../detect-code-node-secrets.service', () => ({
+	detectCodeNodeSecrets: vi.fn(async () => await Promise.resolve([])),
 }));
 vi.mock('../generate-simulation-fixtures.service', async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -269,6 +273,46 @@ describe('createBuildWorkflowTool', () => {
 			informational: warnings,
 		}));
 		vi.mocked(analyzeWorkflow).mockResolvedValue([]);
+		vi.mocked(detectCodeNodeSecrets).mockResolvedValue([]);
+	});
+
+	it('blocks saving when the Code secret audit flags a secret and skips it when validation already blocks', async () => {
+		vi.mocked(detectCodeNodeSecrets).mockResolvedValueOnce([
+			{
+				code: 'HARDCODED_CREDENTIALS',
+				nodeName: 'Verify',
+				parameterPath: 'jsCode',
+				severity: 'warning',
+				message: 'Hardcoded secret',
+			},
+		]);
+		const { context, filePath } = makeContext({
+			overrides: {
+				modelId: 'anthropic/claude-opus-4-6',
+				utilityModelId: 'anthropic/claude-haiku-4-5',
+			},
+		});
+		const blocked = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+			filePath,
+		});
+		expect(blocked.success).toBe(false);
+		expect(blocked.errors).toEqual(['[HARDCODED_CREDENTIALS] (Verify): Hardcoded secret']);
+		expect(context.workflowService.createFromWorkflowJSON).not.toHaveBeenCalled();
+		expect(detectCodeNodeSecrets).toHaveBeenCalledWith(
+			expect.objectContaining({ utilityModel: 'anthropic/claude-haiku-4-5' }),
+		);
+
+		vi.mocked(detectCodeNodeSecrets).mockClear();
+		vi.mocked(partitionWarnings).mockReturnValueOnce({
+			blocking: [{ code: 'INVALID_PARAMETER', nodeName: 'Webhook', message: 'bad param' }],
+			informational: [],
+		});
+		const deterministicBlocked = await executeTool<BuildToolOutput>(
+			createBuildWorkflowTool(context),
+			{ filePath },
+		);
+		expect(deterministicBlocked.success).toBe(false);
+		expect(detectCodeNodeSecrets).not.toHaveBeenCalled();
 	});
 
 	// The field that caused the misreport: `projectId` was advertised here as "Project
@@ -4188,6 +4232,7 @@ describe('auto-import recovery on compile failure', () => {
 		);
 		vi.mocked(partitionWarnings).mockImplementation(actual.partitionWarnings);
 		vi.mocked(analyzeWorkflow).mockResolvedValue([]);
+		vi.mocked(detectCodeNodeSecrets).mockResolvedValue([]);
 	});
 
 	it('injects missing SDK imports, persists the corrected source, and retries once', async () => {
