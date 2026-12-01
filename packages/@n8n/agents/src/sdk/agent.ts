@@ -1474,6 +1474,9 @@ export class Agent implements BuiltAgent, AgentBuilder {
 					...(request.parentExecutionCounter !== undefined
 						? { executionCounter: request.parentExecutionCounter }
 						: {}),
+					...(request.parentHostContext !== undefined
+						? { hostContext: request.parentHostContext }
+						: {}),
 				};
 				const resultStream = resume
 					? await childRuntime.resume('stream', resume.resumeData, {
