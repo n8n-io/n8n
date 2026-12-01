@@ -275,6 +275,7 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 					</div>
 					<N8nTooltip
 						v-else
+						as-child
 						:content="failureMessage(row.thread)"
 						:disabled="!failureMessage(row.thread)"
 						placement="top"
@@ -398,6 +399,9 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 }
 
 .sessionTitle {
+	/** Keep the tooltip trigger above the stretched row link. */
+	position: relative;
+	z-index: 2;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
