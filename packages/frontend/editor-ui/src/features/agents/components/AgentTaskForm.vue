@@ -338,21 +338,6 @@ function onTimezoneChange(value: unknown) {
 	scheduleTouched.value = true;
 }
 
-/**
- * Marks the objective as touched and returns it when it is valid. The host
- * uses it to preview the task before it saves.
- */
-function previewObjective(): string | undefined {
-	objectiveTouched.value = true;
-	if (objectiveError.value) return undefined;
-	return objective.value.trim();
-}
-
-/** The timezone the form would save. `null` follows the instance timezone. */
-function previewTimezone(): string | null {
-	return followsInstanceTimezone.value ? null : timezone.value;
-}
-
 /** Deletes the saved task. Returns true when the task was deleted. */
 async function remove(): Promise<boolean> {
 	const current = task.value;
@@ -422,8 +407,6 @@ async function save(): Promise<boolean> {
 defineExpose({
 	save,
 	remove,
-	previewObjective,
-	previewTimezone,
 	saving,
 	deleting,
 	visibleNameError,

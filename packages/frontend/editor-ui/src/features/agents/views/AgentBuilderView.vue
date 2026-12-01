@@ -1393,7 +1393,7 @@ async function onOpenPreview(
 
 /** Tests a schedule in a new Preview session, so the run does not mix with an open chat. */
 async function onPreviewTask(
-	{ objective, taskId, timezone, source }: AgentTaskTestRequest,
+	{ objective, taskId, source }: AgentTaskTestRequest,
 	choice = sessionChoice,
 ) {
 	const target = { projectId: projectId.value, agentId: agentId.value };
@@ -1410,7 +1410,7 @@ async function onPreviewTask(
 	if (isStaleAgentTarget(target.projectId, target.agentId)) return;
 	taskPreviewPrompt.value = {
 		text: objective,
-		scheduleTest: taskId ? { taskId, timezone } : undefined,
+		scheduleTest: { taskId },
 	};
 }
 

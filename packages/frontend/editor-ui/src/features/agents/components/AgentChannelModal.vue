@@ -689,15 +689,21 @@ async function removeTask() {
 	completeAndClose();
 }
 
+/** A schedule that is not saved yet has no task to test. */
+const schedulePreviewDisabledReason = computed(() =>
+	scheduleTask.value
+		? props.previewDisabledReason
+		: i18n.baseText('agents.builder.tasks.test.saveFirst'),
+);
+
+/** Tests the saved schedule. Unsaved edits in the form are not part of the test. */
 function previewTask() {
-	const objective = taskFormRef.value?.previewObjective();
-	if (!objective || props.previewDisabledReason) return;
+	const task = scheduleTask.value;
+	if (!task || schedulePreviewDisabledReason.value) return;
 	completeAndClose();
-	// The form's objective and timezone, so an unsaved edit can be tested.
 	emit('preview-task', {
-		objective,
-		taskId: scheduleTask.value?.id,
-		timezone: taskFormRef.value?.previewTimezone(),
+		objective: task.objective.trim(),
+		taskId: task.id,
 		source: 'schedule_modal',
 	});
 }
@@ -921,7 +927,7 @@ watch(
 		</template>
 		<template v-if="isScheduleSelected" #footerBeforeCancel>
 			<AgentTestButton
-				:disabled-reason="previewDisabledReason"
+				:disabled-reason="schedulePreviewDisabledReason"
 				:is-runnable="isRunnable"
 				:validation-issues="validationIssues"
 				variant="ghost"

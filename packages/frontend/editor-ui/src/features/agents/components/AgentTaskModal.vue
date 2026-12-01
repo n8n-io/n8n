@@ -47,16 +47,22 @@ function closeModal() {
 	uiStore.closeModal(props.modalName);
 }
 
+/** A schedule that is not saved yet has no task to test. */
+const previewDisabledReason = computed(() =>
+	props.data.task
+		? props.data.getPreviewDisabledReason?.()
+		: i18n.baseText('agents.builder.tasks.test.saveFirst'),
+);
+
+/** Tests the saved schedule. Unsaved edits in the form are not part of the test. */
 function onPreview() {
-	const objective = formRef.value?.previewObjective();
-	if (!objective || !props.data.onPreview || props.data.getPreviewDisabledReason?.()) return;
+	const task = props.data.task;
+	if (!task || !props.data.onPreview || previewDisabledReason.value) return;
 
 	closeModal();
-	// The form's objective and timezone, so an unsaved edit can be tested.
 	props.data.onPreview({
-		objective,
-		taskId: props.data.task?.id,
-		timezone: formRef.value?.previewTimezone(),
+		objective: task.objective.trim(),
+		taskId: task.id,
 		source: 'schedule_modal',
 	});
 }
@@ -111,7 +117,7 @@ async function onSave() {
 		</template>
 		<template #footerBeforeCancel>
 			<AgentTestButton
-				:disabled-reason="data.getPreviewDisabledReason?.()"
+				:disabled-reason="previewDisabledReason"
 				:is-runnable="data.isRunnable === true"
 				:validation-issues="data.validationIssues ?? []"
 				variant="ghost"

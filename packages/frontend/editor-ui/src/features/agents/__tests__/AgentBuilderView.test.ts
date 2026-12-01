@@ -3032,7 +3032,7 @@ describe('AgentBuilderView — preview routing', () => {
 				newSession: true,
 				initialPrompt: {
 					text: 'Test these instructions',
-					scheduleTest: { taskId: 'task-1', timezone: undefined },
+					scheduleTest: { taskId: 'task-1' },
 				},
 			}),
 		);
@@ -3079,7 +3079,7 @@ describe('AgentBuilderView — preview routing', () => {
 			expect(preview.props('effectiveSessionId')).not.toBe('thread-1');
 			expect(preview.props('initialPrompt')).toEqual({
 				text: 'Summarize the inbox',
-				scheduleTest: { taskId: 'task-1', timezone: undefined },
+				scheduleTest: { taskId: 'task-1' },
 			});
 			expect(trackMock).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.USER_OPENED_AGENT_PREVIEW,
@@ -3244,7 +3244,7 @@ describe('AgentBuilderView — preview routing', () => {
 			const preview = wrapper.findComponent({ name: 'AgentTestDock' });
 			expect(preview.props('initialPrompt')).toEqual({
 				text: 'Summarize the inbox',
-				scheduleTest: { taskId: 'task-1', timezone: undefined },
+				scheduleTest: { taskId: 'task-1' },
 			});
 
 			preview.vm.$emit('schedule-test-chat');
@@ -3291,7 +3291,7 @@ describe('AgentBuilderView — preview routing', () => {
 
 			expect(wrapper.findComponent({ name: 'AgentTestDock' }).props('initialPrompt')).toEqual({
 				text: 'Second',
-				scheduleTest: { taskId: 'task-2', timezone: undefined },
+				scheduleTest: { taskId: 'task-2' },
 			});
 		});
 	});
@@ -3333,35 +3333,19 @@ describe('AgentBuilderView — preview routing', () => {
 		);
 	});
 
-	it('tests an unsaved schedule as a normal chat, without its timezone', async () => {
-		const wrapper = await renderView();
-
-		wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).vm.$emit('preview-task', {
-			objective: 'Draft objective',
-			timezone: 'Asia/Tokyo',
-			source: 'schedule_modal',
-		});
-		await flushPromises();
-
-		// The server takes a task timezone only with a task ID.
-		expect(wrapper.findComponent({ name: 'AgentTestDock' }).props('initialPrompt')).toEqual({
-			text: 'Draft objective',
-			scheduleTest: undefined,
-		});
-	});
-
 	it('clears selected task instructions when the active agent changes', async () => {
 		const wrapper = await renderView();
 		const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
 
 		editor.vm.$emit('preview-task', {
 			objective: 'Test these instructions',
+			taskId: 'task-1',
 			source: 'schedule_modal',
 		});
 		await flushPromises();
 		expect(wrapper.findComponent({ name: 'AgentTestDock' }).props('initialPrompt')).toEqual({
 			text: 'Test these instructions',
-			scheduleTest: undefined,
+			scheduleTest: { taskId: 'task-1' },
 		});
 
 		routeParams.agentId = 'a2';

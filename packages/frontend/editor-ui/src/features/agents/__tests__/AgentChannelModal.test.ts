@@ -68,11 +68,8 @@ vi.mock('../components/AgentTaskForm.vue', async () => {
 		default: defineComponent({
 			name: 'AgentTaskForm',
 			props: { task: { type: Object, default: null } },
-			setup(props, { expose }) {
-				expose({
-					previewObjective: () => (props.task as { objective?: string } | null)?.objective,
-					previewTimezone: () => 'Asia/Tokyo',
-				});
+			setup(_props, { expose }) {
+				expose({});
 				return () => null;
 			},
 		}),
@@ -410,7 +407,22 @@ describe('AgentChannelModal', () => {
 		mocks.saveDescription.mockResolvedValue(undefined);
 	});
 
-	it('tests an edited schedule with its task id from the schedule view', async () => {
+	it('disables Test of a new schedule until it is saved', async () => {
+		const wrapper = mountModal('schedule_setup', false, {
+			showSchedule: true,
+			isRunnable: true,
+		});
+		await flushPromises();
+
+		const button = wrapper.getComponent({ name: 'AgentTestButton' });
+		expect(button.props('disabledReason')).toBe('agents.builder.tasks.test.saveFirst');
+		button.vm.$emit('open-preview');
+		await flushPromises();
+
+		expect(wrapper.emitted('preview-task')).toBeUndefined();
+	});
+
+	it('tests a saved schedule with its task id from the schedule view', async () => {
 		const wrapper = mountModal('schedule_edit', false, {
 			showSchedule: true,
 			isRunnable: true,
@@ -433,7 +445,6 @@ describe('AgentChannelModal', () => {
 				{
 					objective: 'Summarize the inbox',
 					taskId: 'task-1',
-					timezone: 'Asia/Tokyo',
 					source: 'schedule_modal',
 				},
 			],

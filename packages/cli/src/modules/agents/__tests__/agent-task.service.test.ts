@@ -1242,29 +1242,20 @@ describe('AgentTaskService', () => {
 				makeTask({ timezone: 'Europe/London' }),
 			);
 
-			const message = await service.buildTaskTestMessage(AGENT_ID, 'task-1', 'Unsaved objective');
+			const message = await service.buildTaskTestMessage(AGENT_ID, 'task-1', 'Summarize');
 
 			expect(taskRepository.findByIdAndAgentId).toHaveBeenCalledWith('task-1', AGENT_ID);
 			expect(message).toMatch(
-				/^Unsaved objective\n\nCurrent date and time: .+ \(timezone: UTC\)\nThis task is scheduled in Europe\/London\.$/,
+				/^Summarize\n\nCurrent date and time: .+ \(timezone: UTC\)\nThis task is scheduled in Europe\/London\.$/,
 			);
 		});
 
-		it('uses the given timezone over the saved one', async () => {
-			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(
-				makeTask({ timezone: 'Europe/London' }),
-			);
+		it('names no schedule timezone for a task that follows the instance timezone', async () => {
+			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(makeTask({ timezone: null }));
 
-			const edited = await service.buildTaskTestMessage(
-				AGENT_ID,
-				'task-1',
-				'Objective',
-				'Asia/Tokyo',
-			);
-			const instance = await service.buildTaskTestMessage(AGENT_ID, 'task-1', 'Objective', null);
+			const message = await service.buildTaskTestMessage(AGENT_ID, 'task-1', 'Summarize');
 
-			expect(edited).toMatch(/\nThis task is scheduled in Asia\/Tokyo\.$/);
-			expect(instance).not.toContain('This task is scheduled in');
+			expect(message).not.toContain('This task is scheduled in');
 		});
 
 		it('throws NotFoundError for a task that is not on the agent', async () => {

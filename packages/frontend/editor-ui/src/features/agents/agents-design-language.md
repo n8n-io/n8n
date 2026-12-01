@@ -315,11 +315,10 @@ Put an icon-only ghost `flask-conical` button after each schedule chip. Use
 `flask-conical` for every test action, so `play` only means `Activate`. The
 button's tooltip is `Test in Preview`. The button, `Test now` in the chip menu,
 and `Preview` in the schedule modal start a new Preview session. The first
-message is the objective, in the format of a scheduled run. The modal sends the
-objective in the form, so users can test an edit before they save it. A new
-schedule that is not saved yet has no task to test. Its `Preview` sends the
-objective as a normal chat message. The modal also sends the timezone in the
-form. Disable these actions when the Test button
+message is the objective, in the format of a scheduled run. A test always uses
+the saved schedule: `Preview` in the schedule modal ignores unsaved edits. A new
+schedule that is not saved yet has no task to test, so its `Preview` is disabled
+with the tooltip `Save the schedule to test it`. Disable these actions when the Test button
 beside the Agent title is disabled, and show the same tooltip. Deactivated
 schedules stay testable.
 

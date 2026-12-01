@@ -984,11 +984,6 @@ const agentPreviewChatMessageShape = {
 	 * would, and runs the turn without background tasks. Needs `newSession`.
 	 */
 	testTaskId: z.string().min(1).optional(),
-	/**
-	 * The unsaved timezone of the tested task. `null` is the instance timezone.
-	 * Omit it to use the saved timezone.
-	 */
-	taskTimezone: agentTaskSchema.shape.timezone,
 };
 
 /** Rules that every chat message DTO applies on top of its shape. */
@@ -1015,12 +1010,6 @@ const hasOnlyObjectiveForTestTaskId = {
 	options: { message: 'A task test sends only the schedule objective', path: ['message'] },
 };
 
-const hasTestTaskIdForTaskTimezone = {
-	check: (value: { testTaskId?: string; taskTimezone?: string | null }) =>
-		value.taskTimezone === undefined || !!value.testTaskId,
-	options: { message: 'A task timezone needs a test task ID', path: ['taskTimezone'] },
-};
-
 const agentChatMessageSchema = z
 	.object(agentChatMessageShape)
 	.refine(hasMessageContent.check, hasMessageContent.options)
@@ -1031,8 +1020,7 @@ const agentPreviewChatMessageSchema = z
 	.refine(hasMessageContent.check, hasMessageContent.options)
 	.refine(hasSessionForMessageId.check, hasSessionForMessageId.options)
 	.refine(hasNewSessionForTestTaskId.check, hasNewSessionForTestTaskId.options)
-	.refine(hasOnlyObjectiveForTestTaskId.check, hasOnlyObjectiveForTestTaskId.options)
-	.refine(hasTestTaskIdForTaskTimezone.check, hasTestTaskIdForTaskTimezone.options);
+	.refine(hasOnlyObjectiveForTestTaskId.check, hasOnlyObjectiveForTestTaskId.options);
 
 /**
  * A UUID in canonical lowercase form. Use it where an id becomes part of a

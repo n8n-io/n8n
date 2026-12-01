@@ -392,27 +392,21 @@ describe('AgentTaskModal', () => {
 		expect(onPreview).toHaveBeenCalledWith({
 			objective: 'Obj',
 			taskId: 'task-9',
-			// The saved task has no timezone, so it follows the instance timezone.
-			timezone: null,
 			source: 'schedule_modal',
 		});
 	});
 
-	it('tests the objective and timezone in the form of a new schedule without a task id', async () => {
-		setBrowserTimezone('Asia/Tokyo');
+	it('disables Preview of a new schedule until it is saved', async () => {
 		const onPreview = vi.fn();
 		const { getByTestId } = renderModal({ isRunnable: true, onPreview });
 
 		await fireEvent.update(getByTestId('agent-task-objective-input'), 'Draft objective');
-		await fireEvent.click(getByTestId('agent-task-preview'));
+		const button = getByTestId('agent-task-preview');
+		expect(button).toBeDisabled();
+		await fireEvent.click(button);
 
-		expect(onPreview).toHaveBeenCalledWith({
-			objective: 'Draft objective',
-			taskId: undefined,
-			// A new schedule starts in the browser timezone.
-			timezone: 'Asia/Tokyo',
-			source: 'schedule_modal',
-		});
+		expect(onPreview).not.toHaveBeenCalled();
+		expect(uiStore.closeModal).not.toHaveBeenCalled();
 	});
 
 	describe('schedule timezone', () => {
@@ -551,8 +545,6 @@ describe('AgentTaskModal', () => {
 		expect(onPreview).toHaveBeenCalledWith({
 			objective: 'Test these instructions',
 			taskId: 'task-9',
-			// The saved task has no timezone, so it follows the instance timezone.
-			timezone: null,
 			source: 'schedule_modal',
 		});
 		expect(uiStore.closeModal).toHaveBeenCalledWith(MODAL_NAME);
@@ -592,18 +584,20 @@ describe('AgentTaskModal', () => {
 		expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ objective: 'Obj' }));
 	});
 
-	it('does not open Preview when the objective is invalid', async () => {
+	it('tests the saved objective, not an unsaved edit', async () => {
 		const onPreview = vi.fn();
 		const { getByTestId } = renderModal({
-			task: makeTask({ objective: '' }),
+			task: makeTask({ objective: 'Saved objective' }),
 			isRunnable: true,
 			onPreview,
 		});
 
+		await fireEvent.update(getByTestId('agent-task-objective-input'), 'Edited objective');
 		await fireEvent.click(getByTestId('agent-task-preview'));
 
-		expect(onPreview).not.toHaveBeenCalled();
-		expect(uiStore.closeModal).not.toHaveBeenCalled();
+		expect(onPreview).toHaveBeenCalledWith(
+			expect.objectContaining({ objective: 'Saved objective', taskId: 'task-9' }),
+		);
 	});
 
 	it('removes an existing task immediately', async () => {

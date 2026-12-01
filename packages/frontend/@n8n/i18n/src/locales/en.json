@@ -11396,6 +11396,7 @@
 	"agents.builder.tasks.description": "Objectives the agent runs on a schedule once it's published.",
 	"agents.builder.tasks.add": "Add schedule",
 	"agents.builder.tasks.test.tooltip": "Test in Preview",
+	"agents.builder.tasks.test.saveFirst": "Save the schedule to test it",
 	"agents.builder.tasks.test.ariaLabel": "Test {name} in Preview",
 	"agents.builder.tasks.empty": "No schedules yet.",
 	"agents.builder.tasks.publishHint": "Enabled schedules start running once you publish the agent.",

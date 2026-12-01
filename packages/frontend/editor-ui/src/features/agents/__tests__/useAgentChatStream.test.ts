@@ -3963,35 +3963,6 @@ describe('useAgentChatStream — done executionId', () => {
 		expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).not.toHaveProperty('testTaskId');
 	});
 
-	it('sends the unsaved timezone of a schedule test, including the instance timezone', async () => {
-		getChatMessagesMock.mockRejectedValue({ httpStatusCode: 404 });
-		const fetchMock = vi.fn(
-			async (_input: RequestInfo | URL, _init?: RequestInit) =>
-				new Response(JSON.stringify({ message: 'Unavailable' }), { status: 503 }),
-		);
-		globalThis.fetch = fetchMock as typeof fetch;
-		const hook = buildHook('thread-new', { newSession: ref(true) });
-
-		await hook.loadHistory();
-		await hook.sendMessage('Summarize', undefined, undefined, undefined, {
-			taskId: 'task-1',
-			timezone: 'Asia/Tokyo',
-		});
-		await flushPromises();
-		await hook.sendMessage('Summarize', undefined, undefined, undefined, {
-			taskId: 'task-1',
-			timezone: null,
-		});
-		await flushPromises();
-		await hook.sendMessage('Summarize', undefined, undefined, undefined, { taskId: 'task-1' });
-		await flushPromises();
-
-		const bodies = fetchMock.mock.calls.map((call) => JSON.parse(String(call[1]?.body)));
-		expect(bodies[0]).toMatchObject({ testTaskId: 'task-1', taskTimezone: 'Asia/Tokyo' });
-		expect(bodies[1]).toMatchObject({ testTaskId: 'task-1', taskTimezone: null });
-		expect(bodies[2]).not.toHaveProperty('taskTimezone');
-	});
-
 	it('marks a schedule test session once the server accepts the test', async () => {
 		getChatMessagesMock.mockRejectedValue({ httpStatusCode: 404 });
 		const response = Promise.withResolvers<Response>();

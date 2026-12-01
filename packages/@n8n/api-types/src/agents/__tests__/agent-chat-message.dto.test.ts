@@ -145,31 +145,13 @@ describe('schedule test fields', () => {
 		).toBe(false);
 	});
 
-	it('accepts a valid task timezone only with a task id', () => {
-		const test = { message: 'Summarize', newSession: true, testTaskId: 'task-1' };
-		const parsed = AgentPreviewChatMessageDto.safeParse({ ...test, taskTimezone: 'Europe/Berlin' });
-		expect(parsed.success && parsed.data.taskTimezone).toBe('Europe/Berlin');
-		expect(AgentPreviewChatMessageDto.safeParse({ ...test, taskTimezone: null }).success).toBe(
-			true,
-		);
-		expect(
-			AgentPreviewChatMessageDto.safeParse({ ...test, taskTimezone: 'Not/AZone' }).success,
-		).toBe(false);
-		expect(
-			AgentPreviewChatMessageDto.safeParse({ message: 'Hi', taskTimezone: 'Europe/Berlin' })
-				.success,
-		).toBe(false);
-	});
-
-	it('drops the schedule test fields from an n8n Chat message', () => {
+	it('drops the schedule test field from an n8n Chat message', () => {
 		const parsed = AgentChatMessageDto.parse({
 			message: 'Summarize',
 			newSession: true,
 			testTaskId: 'task-1',
-			taskTimezone: 'Europe/Berlin',
 		});
 		expect(parsed).not.toHaveProperty('testTaskId');
-		expect(parsed).not.toHaveProperty('taskTimezone');
 	});
 });
 
