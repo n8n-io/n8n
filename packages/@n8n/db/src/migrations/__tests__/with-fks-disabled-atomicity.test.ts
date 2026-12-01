@@ -406,10 +406,14 @@ describe('SQLite withFKsDisabled migration atomicity (CAP-733)', () => {
 				await dropColumns('parent_items', ['description'], { recreatesOnSqlite: true });
 			}
 		}
+		// @ts-expect-error -- withFKsDisabled and transaction = false are mutually exclusive in Migration
 		wrapMigration(DropWithTransactionDisabled1700000000004);
 
 		const dbPath = join(tempDir, `tx-disabled-guard-${++dbCounter}.sqlite`);
-		dataSource = await openSqliteDataSource(dbPath, [DropWithTransactionDisabled1700000000004]);
+		dataSource = await openSqliteDataSource(dbPath, [
+			// @ts-expect-error -- testing the runtime guard when the type check is bypassed
+			DropWithTransactionDisabled1700000000004,
+		]);
 		await seedTables(dataSource);
 
 		const migrationRun = dataSource.runMigrations({ transaction: 'each' });

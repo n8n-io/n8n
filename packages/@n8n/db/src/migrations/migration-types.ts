@@ -69,7 +69,11 @@ export interface IrreversibleMigration extends BaseMigration {
 
 // eslint-disable-next-line @typescript-eslint/no-restricted-types
 export interface Migration extends Function {
-	prototype: ReversibleMigration | IrreversibleMigration;
+	prototype: BaseMigration &
+		(
+			| { transaction?: true; withFKsDisabled?: true }
+			| { transaction?: boolean; withFKsDisabled?: never }
+		);
 }
 
 export type InsertResult = Array<{ insertId: number }>;
