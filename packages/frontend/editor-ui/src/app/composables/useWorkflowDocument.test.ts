@@ -1,11 +1,11 @@
-import type { NodeParametersHost } from '@n8n/frontend-module-sdk';
+import type { WorkflowDocument } from '@n8n/frontend-module-sdk';
 import { createTestingPinia } from '@pinia/testing';
 import { mount } from '@vue/test-utils';
 import type { INode } from 'n8n-workflow';
 import { setActivePinia } from 'pinia';
 import { computed, defineComponent, h } from 'vue';
 
-import { useNodeParametersHost } from './useNodeParametersHost';
+import { useWorkflowDocument } from './useWorkflowDocument';
 
 import { useUIStore } from '@/app/stores/ui.store';
 import {
@@ -33,7 +33,7 @@ function destinationNode(overrides: Partial<INode> = {}): INode {
 }
 
 function mountHost(options?: { provide?: boolean }) {
-	let host: NodeParametersHost | undefined;
+	let host: WorkflowDocument | undefined;
 	let childDocumentId: string | undefined;
 	let childNdvStore: ReturnType<typeof useNDVStore> | undefined;
 
@@ -46,7 +46,7 @@ function mountHost(options?: { provide?: boolean }) {
 	});
 	const Host = defineComponent({
 		setup() {
-			host = useNodeParametersHost(options);
+			host = useWorkflowDocument(options);
 			// The child injects the NDV store, which needs a provided document.
 			return () => (options?.provide ? h(Child) : null);
 		},
@@ -57,7 +57,7 @@ function mountHost(options?: { provide?: boolean }) {
 	return { host, childDocumentId, childNdvStore };
 }
 
-describe('useNodeParametersHost', () => {
+describe('useWorkflowDocument', () => {
 	const documentId = createWorkflowDocumentId(WORKFLOW_ID);
 
 	beforeEach(() => {
@@ -75,7 +75,7 @@ describe('useNodeParametersHost', () => {
 	it('adds the node and makes it the active NDV node', () => {
 		const { host } = mountHost({ provide: true });
 
-		host.setNode(destinationNode());
+		host.setActiveNode(destinationNode());
 
 		expect(useWorkflowDocumentStore(documentId).getNodeByName('dest-1')?.parameters).toEqual({
 			url: 'https://example.com',
@@ -86,8 +86,8 @@ describe('useNodeParametersHost', () => {
 	it('replaces a node with the same name', () => {
 		const { host } = mountHost({ provide: true });
 
-		host.setNode(destinationNode());
-		host.setNode(destinationNode({ parameters: { url: 'https://example.org' } }));
+		host.setActiveNode(destinationNode());
+		host.setActiveNode(destinationNode({ parameters: { url: 'https://example.org' } }));
 
 		const document = useWorkflowDocumentStore(documentId);
 		expect(document.allNodes.filter((node) => node.name === 'dest-1')).toHaveLength(1);
@@ -96,7 +96,7 @@ describe('useNodeParametersHost', () => {
 
 	it('writes the parameters and position [0, 0] to the node', () => {
 		const { host } = mountHost({ provide: true });
-		host.setNode(destinationNode({ position: [100, 200] }));
+		host.setActiveNode(destinationNode({ position: [100, 200] }));
 
 		host.updateNodeParameters('dest-1', { url: 'https://example.net' });
 
@@ -107,7 +107,7 @@ describe('useNodeParametersHost', () => {
 
 	it('follows a credentials change on the node', () => {
 		const { host } = mountHost({ provide: true });
-		host.setNode(destinationNode());
+		host.setActiveNode(destinationNode());
 		const credentials = computed(() => host.nodeCredentials('dest-1'));
 		expect(credentials.value).toEqual({});
 
@@ -122,7 +122,7 @@ describe('useNodeParametersHost', () => {
 
 	it('removes the node, and does nothing for a node that does not exist', () => {
 		const { host } = mountHost({ provide: true });
-		host.setNode(destinationNode());
+		host.setActiveNode(destinationNode());
 		host.markStateClean();
 
 		host.removeNode('missing');
@@ -134,8 +134,8 @@ describe('useNodeParametersHost', () => {
 
 	it('removes all nodes from the injected document without `provide`', () => {
 		const writer = mountHost({ provide: true }).host;
-		writer.setNode(destinationNode());
-		writer.setNode(destinationNode({ id: 'dest-2', name: 'dest-2' }));
+		writer.setActiveNode(destinationNode());
+		writer.setActiveNode(destinationNode({ id: 'dest-2', name: 'dest-2' }));
 
 		mountHost().host.removeAllNodes();
 
@@ -144,7 +144,7 @@ describe('useNodeParametersHost', () => {
 
 	it('clears the active NDV node', () => {
 		const { host } = mountHost({ provide: true });
-		host.setNode(destinationNode());
+		host.setActiveNode(destinationNode());
 
 		host.clearActiveNode();
 
@@ -172,7 +172,7 @@ describe('useNodeParametersHost', () => {
 
 	it('marks the editor state as clean', () => {
 		const { host } = mountHost({ provide: true });
-		host.setNode(destinationNode());
+		host.setActiveNode(destinationNode());
 		expect(useUIStore().stateIsDirty).toBe(true);
 
 		host.markStateClean();

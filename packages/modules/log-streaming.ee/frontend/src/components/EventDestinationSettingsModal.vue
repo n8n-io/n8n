@@ -91,9 +91,9 @@ const telemetry = useTelemetry();
 const logStreamingStore = useLogStreamingStore();
 const rbacStore = useRBACStore();
 // The log-streaming settings modal can open outside the workflow editor, where
-// no workflow document is provided. The host re-provides the resolved document
+// no workflow document is provided. `provide: true` re-provides the resolved document
 // so the reused NDV parameter components resolve a valid scoped store.
-const nodeParametersHost = capabilityRegistry.use(capabilities.nodeParametersHost)({
+const workflowDocument = capabilityRegistry.use(capabilities.workflowDocument)({
 	provide: true,
 });
 const modalCloser = capabilityRegistry.use(capabilities.modalCloser);
@@ -197,7 +197,7 @@ const isFormValid = computed(() => {
 });
 
 const destinationCredentials = computed(() =>
-	nodeParametersHost.nodeCredentials(destination.id ?? ''),
+	workflowDocument.nodeCredentials(destination.id ?? ''),
 );
 
 watch(
@@ -235,7 +235,7 @@ function onLabelChange(value: string) {
 }
 
 function setupNode(options: MessageEventBusDestinationOptions) {
-	nodeParametersHost.setNode(destinationToFakeINodeUi(options));
+	workflowDocument.setActiveNode(destinationToFakeINodeUi(options));
 	nodeParameters.value = options as INodeParameters;
 	logStreamingStore.items[destination.id!].destination = options;
 }
@@ -300,7 +300,7 @@ function valueChanged(parameterData: SlotParameterValueChange) {
 	}
 
 	nodeParameters.value = deepCopy(nodeParametersCopy);
-	nodeParametersHost.updateNodeParameters(node.value.name, nodeParameters.value);
+	workflowDocument.updateNodeParameters(node.value.name, nodeParameters.value);
 	if (hasOnceBeenSaved.value) {
 		logStreamingStore.updateDestination(nodeParameters.value);
 	}
@@ -331,22 +331,22 @@ async function removeThis() {
 	} else {
 		callEventBus('remove', destination.id);
 		modalCloser.closeModal(LOG_STREAM_MODAL_KEY);
-		nodeParametersHost.markStateClean();
+		workflowDocument.markStateClean();
 	}
 }
 
 function onModalClose() {
 	modalClosed = true;
 	if (!hasOnceBeenSaved.value) {
-		nodeParametersHost.removeNode(node.value.name);
+		workflowDocument.removeNode(node.value.name);
 		// A pending first save decides whether the new destination stays in the list.
 		if (!isSaving.value && nodeParameters.value.id && typeof nodeParameters.value.id !== 'object') {
 			logStreamingStore.removeDestination(nodeParameters.value.id.toString());
 		}
 	}
-	nodeParametersHost.clearActiveNode();
+	workflowDocument.clearActiveNode();
 	callEventBus('closing', destination.id);
-	nodeParametersHost.markStateClean();
+	workflowDocument.markStateClean();
 }
 
 const modalOpen = computed(() => props.open === true);
@@ -379,7 +379,7 @@ async function saveDestination() {
 			unchanged.value =
 				isEqual(nodeParameters.value, submittedParameters) &&
 				isEqual(logStreamingStore.getSelectedEvents(destination.id), submittedEvents);
-			if (unchanged.value) nodeParametersHost.markStateClean();
+			if (unchanged.value) workflowDocument.markStateClean();
 		}
 
 		const destinationType = (

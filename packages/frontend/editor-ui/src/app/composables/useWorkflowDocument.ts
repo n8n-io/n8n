@@ -1,4 +1,4 @@
-import type { NodeParametersHost } from '@n8n/frontend-module-sdk';
+import type { WorkflowDocument } from '@n8n/frontend-module-sdk';
 import type { INode, INodeParameters } from 'n8n-workflow';
 
 import { useUIStore } from '@/app/stores/ui.store';
@@ -10,16 +10,16 @@ import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 
 /**
- * The shell side of the `nodeParametersHost` capability. A module form that renders the
- * `parameter-input-list` slot outside the workflow editor keeps its node here.
+ * The shell side of the `workflowDocument` capability. A module form that renders the
+ * `parameter-input-list` slot outside the workflow editor keeps its active node here.
  *
  * Call during component setup. With `provide: true`, the caller re-provides the resolved
  * document to its subtree, because the NDV parameter components inject it and the caller
  * can mount where no workflow document is provided.
  */
-export function useNodeParametersHost({
+export function useWorkflowDocument({
 	provide = false,
-}: { provide?: boolean } = {}): NodeParametersHost {
+}: { provide?: boolean } = {}): WorkflowDocument {
 	const workflowDocumentStore = provide
 		? provideWorkflowDocumentStore()
 		: injectWorkflowDocumentStore();
@@ -35,7 +35,7 @@ export function useNodeParametersHost({
 	}
 
 	return {
-		setNode(node: INode) {
+		setActiveNode(node: INode) {
 			removeNode(node.name);
 			ndvStore().setActiveNodeName(node.name, 'other');
 			workflowDocumentStore.value.addNode(node);

@@ -35,7 +35,7 @@ const ParameterInputList = defineComponent({
 
 const nodeCredentials = ref<INodeCredentials | undefined>();
 const host = {
-	setNode: vi.fn(),
+	setActiveNode: vi.fn(),
 	updateNodeParameters: vi.fn(),
 	removeNode: vi.fn(),
 	removeAllNodes: vi.fn(),
@@ -44,14 +44,14 @@ const host = {
 	prepare: vi.fn(),
 	markStateClean: vi.fn(),
 };
-const useNodeParametersHost = vi.fn(() => host);
+const useWorkflowDocument = vi.fn(() => host);
 const modalCloser = { closeModal: vi.fn() };
 
 describe('EventDestinationSettingsModal save', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		nodeCredentials.value = undefined;
-		capabilityRegistry.provide(capabilities.nodeParametersHost, useNodeParametersHost);
+		capabilityRegistry.provide(capabilities.workflowDocument, useWorkflowDocument);
 		capabilityRegistry.provide(capabilities.modalCloser, modalCloser);
 		componentRegistry.register('save-button', SaveButton);
 		componentRegistry.register('parameter-input-list', ParameterInputList);
@@ -261,16 +261,16 @@ describe('EventDestinationSettingsModal save', () => {
 		await flushPromises();
 		expect(store.removeDestination).not.toHaveBeenCalled();
 	});
-	it('asks the host to provide the workflow document and sets the destination node', async () => {
+	it('asks to provide the workflow document and sets the destination as the active node', async () => {
 		await setup({ editLabel: false });
 
-		expect(useNodeParametersHost).toHaveBeenCalledWith({ provide: true });
-		expect(host.setNode).toHaveBeenLastCalledWith(
+		expect(useWorkflowDocument).toHaveBeenCalledWith({ provide: true });
+		expect(host.setActiveNode).toHaveBeenLastCalledWith(
 			expect.objectContaining({ name: 'destinationId', id: 'destinationId' }),
 		);
 	});
 
-	it('writes a parameter change to the host node', async () => {
+	it('writes a parameter change to the active node', async () => {
 		const { wrapper } = await setup({ editLabel: false });
 
 		wrapper
@@ -284,7 +284,7 @@ describe('EventDestinationSettingsModal save', () => {
 		);
 	});
 
-	it('marks the form changed and saves the credentials that the host node gets', async () => {
+	it('marks the form changed and saves the credentials that the active node gets', async () => {
 		const { store, saveButton } = await setup({ editLabel: false });
 		expect(saveButton.props('disabled')).toBe(true);
 
@@ -326,15 +326,18 @@ describe('EventDestinationSettingsModal save', () => {
 	it.each([
 		{ state: 'an unsaved', isNew: true, removed: true },
 		{ state: 'a saved', isNew: false, removed: false },
-	])('cleans up the host when it closes $state destination', async ({ isNew, removed }) => {
-		const { wrapper } = await setup({ isNew });
+	])(
+		'cleans up the workflow document when it closes $state destination',
+		async ({ isNew, removed }) => {
+			const { wrapper } = await setup({ isNew });
 
-		wrapper.findComponent(N8nDialog).vm.$emit('update:open', false);
+			wrapper.findComponent(N8nDialog).vm.$emit('update:open', false);
 
-		expect(host.clearActiveNode).toHaveBeenCalledOnce();
-		expect(host.removeNode).toHaveBeenCalledTimes(removed ? 1 : 0);
-		if (removed) expect(host.removeNode).toHaveBeenCalledWith('destinationId');
-		expect(host.markStateClean).toHaveBeenCalled();
-		expect(modalCloser.closeModal).toHaveBeenCalledWith('settingsLogStream');
-	});
+			expect(host.clearActiveNode).toHaveBeenCalledOnce();
+			expect(host.removeNode).toHaveBeenCalledTimes(removed ? 1 : 0);
+			if (removed) expect(host.removeNode).toHaveBeenCalledWith('destinationId');
+			expect(host.markStateClean).toHaveBeenCalled();
+			expect(modalCloser.closeModal).toHaveBeenCalledWith('settingsLogStream');
+		},
+	);
 });

@@ -268,13 +268,16 @@ export type CreateSampleSubworkflow = (
 ) => Promise<CreatedSampleSubworkflow>;
 
 /**
- * The node that the `parameter-input-list` slot edits. The slot reads the node from the
- * workflow document and from the node details view (NDV) of the shell. A module that edits
- * values outside a workflow, such as a settings form, uses a temporary node in that document.
+ * A narrow view of the workflow document of the shell, and of the active node of its node
+ * details view (NDV). The `parameter-input-list` slot reads its node from both. A module that
+ * edits values outside a workflow, such as a settings form, uses a temporary node here.
+ *
+ * Add a method only when a module needs it. This view must not copy the whole
+ * `workflowDocument.store`.
  */
-export interface NodeParametersHost {
+export interface WorkflowDocument {
 	/** Removes a node with the same name, makes `node` the active NDV node, and adds `node`. */
-	setNode(node: INode): void;
+	setActiveNode(node: INode): void;
 	/** Writes `parameters` and the position [0, 0] to the node. */
 	updateNodeParameters(nodeName: string, parameters: INodeParameters): void;
 	/** Removes the node. Does nothing when the node does not exist. */
@@ -296,4 +299,4 @@ export interface NodeParametersHost {
  * document to its children, so a `parameter-input-list` slot in it finds the document. Without
  * it, the component uses the document that it injects.
  */
-export type UseNodeParametersHost = (options?: { provide?: boolean }) => NodeParametersHost;
+export type UseWorkflowDocument = (options?: { provide?: boolean }) => WorkflowDocument;

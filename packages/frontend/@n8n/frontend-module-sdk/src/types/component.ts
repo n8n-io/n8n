@@ -46,7 +46,7 @@ import type {
  * `ToolsConnectionModal.test.ts` keeps these names in sync.
  * `parameter-input-list` is the parameter form of the node details view. It takes
  * `SlotParameterInputListProps` and emits `valueChanged` with a `SlotParameterValueChange`. It
- * reads and writes the node that the `nodeParametersHost` capability sets, so a module that
+ * reads and writes the node that the `workflowDocument` capability sets, so a module that
  * renders it calls that capability with `{ provide: true }` in the same component.
  * `save-button` is the save button of the shell's editors, with its saving and saved states. It
  * takes `SlotSaveButtonProps` and emits `click`.

@@ -28,7 +28,7 @@ const environment = process.env.NODE_ENV;
 const settingsStore = useSettingsStore();
 const logStreamingStore = useLogStreamingStore();
 const rbacStore = useRBACStore();
-const nodeParametersHost = capabilityRegistry.use(capabilities.nodeParametersHost)();
+const workflowDocument = capabilityRegistry.use(capabilities.workflowDocument)();
 const modalOpeners = capabilityRegistry.use(capabilities.modalOpeners);
 const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
 const i18n = useI18n();
@@ -65,7 +65,7 @@ onMounted(async () => {
 	if (!isLicensed.value) return;
 
 	// Prepare credentialsStore so modals can pick up credentials
-	await nodeParametersHost.prepare();
+	await workflowDocument.prepare();
 
 	// fetch Destination data from the backend
 	await getDestinationDataFromBackend();
@@ -102,8 +102,8 @@ function forceUpdateInstance() {
 }
 
 function onBusClosing() {
-	nodeParametersHost.removeAllNodes();
-	nodeParametersHost.markStateClean();
+	workflowDocument.removeAllNodes();
+	workflowDocument.markStateClean();
 }
 
 async function getDestinationDataFromBackend(): Promise<void> {
@@ -149,7 +149,7 @@ async function addDestination() {
 async function onRemove(destinationId?: string) {
 	if (!destinationId) return;
 	await logStreamingStore.deleteDestination(destinationId);
-	nodeParametersHost.removeNode(destinationId);
+	workflowDocument.removeNode(destinationId);
 }
 
 async function onEdit(destinationId?: string) {
