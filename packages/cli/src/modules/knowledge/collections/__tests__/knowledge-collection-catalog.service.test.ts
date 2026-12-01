@@ -613,9 +613,14 @@ describe('KnowledgeCollectionCatalogService', () => {
 			expect(fileCleanupService.deleteStoredFiles).toHaveBeenCalledExactlyOnceWith([s3File], {
 				collectionId: 'collection-1',
 			});
-			expect(collectionRepository.deleteSharedInProject.mock.invocationCallOrder[0]).toBeLessThan(
-				fileCleanupService.deleteStoredFiles.mock.invocationCallOrder[0],
-			);
+			const callOrder = [
+				collectionRepository.lockSharedInProject,
+				fileRepository.findStorageReferencesByCollectionId,
+				fileRepository.deleteDatabaseContent,
+				collectionRepository.deleteSharedInProject,
+				fileCleanupService.deleteStoredFiles,
+			].map((step) => step.mock.invocationCallOrder[0]);
+			expect(callOrder).toEqual([...callOrder].sort((a, b) => a - b));
 		});
 
 		it('tells the listener which agents used the collection, after the delete', async () => {

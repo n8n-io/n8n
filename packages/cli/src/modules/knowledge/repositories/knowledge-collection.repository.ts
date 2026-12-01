@@ -256,9 +256,10 @@ export class KnowledgeCollectionRepository {
 	}
 
 	/**
-	 * Locks the shared collection of the project until the transaction ends, so an upload
-	 * or a new agent link to it waits. Returns false when the project has no shared
-	 * collection with this id. Call it inside a transaction.
+	 * Returns false when the project has no shared collection with this id. On PostgreSQL,
+	 * it also locks the collection until the transaction ends, so an upload or a new agent
+	 * link to it waits. SQLite runs one write transaction at a time, so it needs no lock.
+	 * Call it inside a transaction.
 	 */
 	async lockSharedInProject(
 		id: string,
@@ -266,7 +267,6 @@ export class KnowledgeCollectionRepository {
 		ctx: OperationContext,
 	): Promise<boolean> {
 		const manager = this.table.managerFor(ctx);
-		// SQLite runs one write transaction at a time, so it needs no lock.
 		const isPostgres = manager.connection.options.type === 'postgres';
 		const collection = await manager.findOne(KnowledgeCollection, {
 			select: { id: true },
