@@ -64,7 +64,6 @@ import { useMessage } from '@/app/composables/useMessage';
 import { DEBOUNCE_TIME, MODAL_CONFIRM, VIEWS } from '@/app/constants';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useAssistantSkillsExperiment } from '@/experiments/assistantSkills/useAssistantSkillsExperiment';
 import RecommendedSkillCards from '@/experiments/recommendedSkills/components/RecommendedSkillCards.vue';
 import RecommendedSkillsDialog from '@/experiments/recommendedSkills/components/RecommendedSkillsDialog.vue';
 import type { RecommendedSkillSelection } from '@/experiments/recommendedSkills/recommendedSkills';
@@ -142,11 +141,8 @@ const uiStore = useUIStore();
 const projectsStore = useProjectsStore();
 const skillsStore = useSkillsStore();
 const settingsStore = useSettingsStore();
-const { isEnabled: assistantSkillsExperimentEnabled } = useAssistantSkillsExperiment();
 const assistantSkillsEnabled = computed(
-	() =>
-		assistantSkillsExperimentEnabled.value &&
-		settingsStore.moduleSettings['instance-ai']?.enabled === true,
+	() => settingsStore.moduleSettings['instance-ai']?.enabled === true,
 );
 const posthogStore = usePostHog();
 const { deleteBlockedReason } = useSkillDeleteRule();
@@ -185,6 +181,7 @@ const {
 	hasVariant: hasRecommendedSkillsVariant,
 	trackExposure: trackRecommendedSkillsExposure,
 	trackSkillAdded: trackRecommendedSkillAdded,
+	forgetDeletedSkill: forgetDeletedRecommendedSkill,
 } = useRecommendedSkillsExperiment();
 const connectOpen = ref(false);
 const movingSource = ref<SkillSourceListItem | null>(null);
@@ -927,6 +924,7 @@ async function onDelete(skill: SkillListItem, onDeleted?: () => void) {
 		} else {
 			await skillsStore.deleteSkill(skill.id);
 		}
+		forgetDeletedRecommendedSkill(skill.id);
 		onDeleted?.();
 		showMessage({
 			title: i18n.baseText('settings.context.skills.delete.success'),

@@ -5,7 +5,11 @@ import {
 	type FrontendModuleSettings,
 	type WorkflowReviewsPolicy,
 } from '@n8n/api-types';
-import { EMBEDDED_SETTINGS_GLOBAL } from '@n8n/constants';
+import {
+	AGENT_APPROVAL_MODULE,
+	EMBEDDED_SETTINGS_GLOBAL,
+	LEGACY_AGENT_APPROVAL_MODULE,
+} from '@n8n/constants';
 import { i18n } from '@n8n/i18n';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import * as aiUsageApi from '@n8n/rest-api-client/api/ai-usage';
@@ -120,8 +124,6 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		() => settings.value.aiAssistant?.enabled && settings.value.aiAssistant?.setup,
 	);
 
-	const isAskAiEnabled = computed(() => settings.value.askAi?.enabled);
-
 	const isAiBuilderEnabled = computed(
 		() => settings.value.aiBuilder?.enabled && settings.value.aiBuilder?.setup,
 	);
@@ -156,7 +158,13 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 	 * Known tokens: see `AGENTS_MODULE_NAMES` in `agents.config.ts`.
 	 */
 	const isAgentModuleActive = (name: string): boolean => {
-		return isAgentsEnabled.value && moduleSettings.value.agents?.modules?.includes(name) === true;
+		const modules = moduleSettings.value.agents?.modules;
+		return (
+			isAgentsEnabled.value &&
+			(modules?.includes(name) === true ||
+				(name === AGENT_APPROVAL_MODULE &&
+					modules?.includes(LEGACY_AGENT_APPROVAL_MODULE) === true))
+		);
 	};
 
 	const isAiCreditsEnabled = computed(
@@ -231,10 +239,6 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 
 	const isCustomRolesFeatureEnabled = computed(
 		() => settings.value.enterprise?.customRoles ?? false,
-	);
-
-	const areTagsEnabled = computed(() =>
-		settings.value.workflowTagsDisabled !== undefined ? !settings.value.workflowTagsDisabled : true,
 	);
 
 	const isAutosaveEnabled = computed(() =>
@@ -555,7 +559,6 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		isFoldersFeatureEnabled,
 		isAiAssistantEnabled,
 		isCustomRolesFeatureEnabled,
-		areTagsEnabled,
 		isAutosaveEnabled,
 		isHiringBannerEnabled,
 		isTemplatesEnabled,
@@ -576,7 +579,6 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		saveDataProgressExecution,
 		isCommunityPlan,
 		isEnterprisePlan,
-		isAskAiEnabled,
 		isAiBuilderEnabled,
 		isAiAssistantOrBuilderEnabled,
 		isAiCreditsEnabled,

@@ -76,6 +76,48 @@ describe('N8nClient', () => {
 	});
 
 	describe('packages', () => {
+		describe('Preference package fields', () => {
+			it('sends export selection and collection inclusion', async () => {
+				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
+				await client.exportPackage({
+					projectIds: ['project'],
+					preferenceIds: ['id'],
+					includePreferences: true,
+				});
+				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+				expect(JSON.parse(init.body as string)).toMatchObject({
+					preferenceIds: ['id'],
+					includePreferences: true,
+				});
+			});
+			it.each(['full', 'selection'])(
+				'encodes explicit removal and replacement for %s import',
+				async (mode) => {
+					fetchMock.mockResolvedValue(jsonResponse(200, { workflows: [] }));
+					const file = { buffer: Buffer.from('package'), filename: 'preferences.n8np' };
+					if (mode === 'full')
+						await client.importPackage(file, {
+							conflictPolicy: 'fail',
+							preferenceConflictPolicy: 'replace',
+							deletedPreferenceIds: ['remove'],
+						});
+					else
+						await client.importPackageSelection(file, {
+							selectedProjectId: 'project',
+							selectedWorkflowIds: [],
+							selectedPreferenceIds: ['keep'],
+							preferenceConflictPolicy: 'replace',
+							deletedPreferenceIds: ['remove'],
+						});
+					const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+					const form = init.body as FormData;
+					expect(form.get('preferenceConflictPolicy')).toBe('replace');
+					expect(form.get('deletedPreferenceIds')).toBe('["remove"]');
+					if (mode === 'selection') expect(form.get('selectedPreferenceIds')).toBe('["keep"]');
+				},
+			);
+		});
+
 		describe('promotions', () => {
 			it('promotes and applies through the environment routes', async () => {
 				const promoted = {
@@ -238,6 +280,11 @@ describe('N8nClient', () => {
 					body: undefined,
 				},
 				{
+					send: async () => await client.getPromotionReview('rev-1'),
+					request: 'GET https://n8n.example.com/api/v1/promotions/reviews/rev-1',
+					body: undefined,
+				},
+				{
 					send: async () => await client.createPromotionEnvironment({ name: 'Production' }),
 					request: 'POST https://n8n.example.com/api/v1/promotions/environments',
 					body: { name: 'Production' },
@@ -269,15 +316,18 @@ describe('N8nClient', () => {
 						'DELETE https://n8n.example.com/api/v1/promotions/environments/env-1/projects/proj-1',
 					body: undefined,
 				},
-			])('calls the promotion environment routes: $request', async ({ send, request, body }) => {
-				fetchMock.mockResolvedValue(jsonResponse(200, {}));
+			])(
+				'calls the promotion environment and review routes: $request',
+				async ({ send, request, body }) => {
+					fetchMock.mockResolvedValue(jsonResponse(200, {}));
 
-				await send();
+					await send();
 
-				expect(requestLines(fetchMock)).toEqual([request]);
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(typeof init.body === 'string' ? JSON.parse(init.body) : init.body).toEqual(body);
-			});
+					expect(requestLines(fetchMock)).toEqual([request]);
+					const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+					expect(typeof init.body === 'string' ? JSON.parse(init.body) : init.body).toEqual(body);
+				},
+			);
 
 			it('connects and disconnects the checkout of an environment', async () => {
 				const checkout = {
@@ -348,6 +398,17 @@ describe('N8nClient', () => {
 
 				expect(requestLines(fetchMock)).toEqual([
 					'GET https://n8n.example.com/api/v1/promotions/environments?scope=instance&direction=promote&providerId=prov-1',
+				]);
+			});
+
+			it('asks for the closed promotion reviews', async () => {
+				fetchMock.mockResolvedValue(jsonResponse(200, { data: [], nextCursor: null }));
+
+				await client.listPromotionReviews('closed');
+
+				// Without the state, the API answers with the open reviews.
+				expect(requestLines(fetchMock)).toEqual([
+					'GET https://n8n.example.com/api/v1/promotions/reviews?state=closed',
 				]);
 			});
 

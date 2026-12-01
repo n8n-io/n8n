@@ -51,6 +51,19 @@ it.each([
 	},
 );
 
+it.each(['approval', 'human-review'])('enables approval with the %s module token', (token) => {
+	setActivePinia(createPinia());
+	const store = useSettingsStore();
+	store.settings.activeModules = ['agents'];
+	store.moduleSettings.agents = {
+		modules: [token],
+		knowledgeBaseEnabled: true,
+		proxyEnabled: false,
+	};
+
+	expect(store.isAgentModuleActive('approval')).toBe(true);
+});
+
 const mockRootStore = {
 	restApiContext: {},
 	setUrlBaseWebhook: vi.fn(),
