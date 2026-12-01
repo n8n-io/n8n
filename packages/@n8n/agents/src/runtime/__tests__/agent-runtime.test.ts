@@ -4234,6 +4234,64 @@ describe('AgentRuntime — session approvals', () => {
 	);
 });
 
+describe('AgentRuntime — host context', () => {
+	beforeEach(() => generateText.mockReset());
+
+	it('passes the host context of each run to the tool handler, also after a resume', async () => {
+		const received: unknown[] = [];
+		const tool = wrapToolForApproval(
+			{
+				name: 'lookup',
+				description: 'Lookup',
+				inputSchema: z.object({ id: z.string() }),
+				handler: async (input: unknown, ctx) => {
+					received.push(ctx.hostContext);
+					return input;
+				},
+			},
+			{ requireApproval: true },
+		);
+		const { runtime } = createRuntimeWithTools([tool], 1);
+		const firstContext = { run: 'first' };
+		const resumeContext = { run: 'resume' };
+
+		generateText.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', tool.name, { id: 'a' }));
+		const first = await runtime.generate('Lookup', { hostContext: firstContext });
+		const suspension = first.pendingSuspend![0];
+		expect(received).toEqual([]);
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess());
+		await runtime.resume(
+			'generate',
+			{ approved: true },
+			{ runId: suspension.runId, toolCallId: suspension.toolCallId, hostContext: resumeContext },
+		);
+
+		expect(received).toEqual([resumeContext]);
+		expect(received[0]).toBe(resumeContext);
+	});
+
+	it('leaves the host context undefined when the caller passes none', async () => {
+		const received: unknown[] = [];
+		const tool = new ToolBuilder('lookup')
+			.description('Lookup')
+			.input(z.object({ id: z.string() }))
+			.handler(async (input, ctx) => {
+				received.push(ctx.hostContext);
+				return input;
+			})
+			.build();
+		const { runtime } = createRuntimeWithTools([tool], 1);
+		generateText
+			.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', tool.name, { id: 'a' }))
+			.mockResolvedValueOnce(makeGenerateSuccess());
+
+		await runtime.generate('Lookup');
+
+		expect(received).toEqual([undefined]);
+	});
+});
+
 type ClaimingCheckpointStore = CheckpointStore & {
 	claimForResume: MockedFunction<ClaimForResume>;
 };
