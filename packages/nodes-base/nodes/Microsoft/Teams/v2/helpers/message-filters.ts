@@ -155,27 +155,36 @@ function createGraphReader(this: IWebhookFunctions, retry: boolean): GraphReader
 	let pausedUntil = 0;
 	const get = async (path: RequestPath, qs: IDataObject) =>
 		await microsoftApiRequest.call(this, 'GET', path, {}, qs);
+	/** Waits as Graph asked when the wait fits the budget, else pauses. Whether it waited. */
+	const waitAfter = async (error: unknown): Promise<boolean> => {
+		const hint = retryHint(error);
+		if (hint === undefined) return false;
+		if (hint.waitMs > budgetMs) {
+			if (hint.declared) pausedUntil = Date.now() + hint.waitMs;
+			return false;
+		}
+		budgetMs -= hint.waitMs;
+		logTrigger.call(this, 'debug', 'Graph read failed, waiting', {
+			status: httpStatus(error),
+			waitMs: hint.waitMs,
+		});
+		await sleep(hint.waitMs);
+		return true;
+	};
 	return {
 		paused: () => Date.now() < pausedUntil,
 		read: async (path, qs = {}) => {
 			try {
 				return await get(path, qs);
 			} catch (error) {
-				const hint = retryHint(error);
-				if (hint === undefined) throw error;
-				if (hint.waitMs > budgetMs) {
-					if (hint.declared) pausedUntil = Date.now() + hint.waitMs;
-					throw error;
+				if (!(await waitAfter(error)) || !retry) throw error;
+				try {
+					return await get(path, qs);
+				} catch (retryError) {
+					// The wait the retry got applies to the next reads of the request too.
+					await waitAfter(retryError);
+					throw retryError;
 				}
-				budgetMs -= hint.waitMs;
-				logTrigger.call(this, 'debug', 'Graph read failed, waiting', {
-					status: httpStatus(error),
-					waitMs: hint.waitMs,
-					retry,
-				});
-				await sleep(hint.waitMs);
-				if (!retry) throw error;
-				return await get(path, qs);
 			}
 		},
 	};

@@ -176,8 +176,20 @@ describe('message filters', () => {
 		const html = (content: string) => ({ body: { contentType: 'html', content } });
 		// The body Graph returned on the QA tenant (2026-12-01) for "Reply with quote" in a chat:
 		// the quote is a `messageReference` attachment, the body only points at it.
-		const liveQuoteReply =
-			'<attachment id="1796128773284"></attachment>\n<p>ENT-723 quote reply: on it</p>';
+		const liveQuoteReply = {
+			...html('<attachment id="1796128773284"></attachment>\n<p>ENT-723 quote reply: on it</p>'),
+			attachments: [
+				{
+					id: '1796128773284',
+					contentType: 'messageReference',
+					content: JSON.stringify({
+						messageId: '1796128773284',
+						messagePreview: 'ENT-723 quote source: incident 42 is open',
+						messageSender: { user: { id: 'u1', displayName: 'Team Nodes' } },
+					}),
+				},
+			],
+		};
 		// The classic shape, with the quote inside the body.
 		const quoteReply =
 			'<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="1700000000000">' +
@@ -210,8 +222,9 @@ describe('message filters', () => {
 				true,
 			],
 			['repeated spaces in the keyword', { subject: 'ann please' }, 'ann   please', true],
-			['the quote of a current-client reply', html(liveQuoteReply), 'incident', false],
-			['the new text of a current-client reply', html(liveQuoteReply), 'on it', true],
+			['the quote of a current-client reply', liveQuoteReply, 'incident', false],
+			['the quoted author of a current-client reply', liveQuoteReply, 'team nodes', false],
+			['the new text of a current-client reply', liveQuoteReply, 'on it', true],
 			['the text of a quoted message', html(quoteReply), 'incident', false],
 			['the author of a quoted message', html(quoteReply), 'ann smith', false],
 			['the new text of a reply with quote', html(quoteReply), 'on it', true],
@@ -728,6 +741,45 @@ describe('message filters', () => {
 				},
 			);
 
+			it('pauses the next reads when the retry gets a Retry-After that does not fit', async () => {
+				const m1 = [throttled(1000), throttled(60_000)];
+				request.mockImplementation(async (_ctx: unknown, _method: string, path: RequestPath) => {
+					const failure = String(path) === messagePath('1') ? m1.shift() : undefined;
+					if (failure) throw failure;
+					return plainMessage;
+				});
+				const ctx = ctxWith();
+				const items = [notification('1'), notification('2'), notification('3')];
+
+				const { passed } = await filterChangeNotifications.call(ctx, items, skipBot);
+
+				expect(readPaths()).toEqual([messagePath('1'), messagePath('1')]);
+				expect(passed).toEqual([]);
+				expect(ctx.logger.warn).toHaveBeenCalledWith(
+					'Microsoft Teams Trigger: Graph asked to wait, notifications skipped without a read',
+					expect.objectContaining({ count: 2 }),
+				);
+			});
+
+			it('waits again before the next read when the retry gets a short Retry-After', async () => {
+				const m1 = [throttled(1000), throttled(2000)];
+				request.mockImplementation(async (_ctx: unknown, _method: string, path: RequestPath) => {
+					const failure = String(path) === messagePath('1') ? m1.shift() : undefined;
+					if (failure) throw failure;
+					return plainMessage;
+				});
+
+				const { passed } = await filterChangeNotifications.call(
+					ctxWith(),
+					[notification('1'), notification('2')],
+					skipBot,
+				);
+
+				expect(readPaths()).toEqual([messagePath('1'), messagePath('1'), messagePath('2')]);
+				expect(passed).toEqual([notification('2')]);
+				expect(vi.mocked(sleep).mock.calls).toEqual([[1000], [2000]]);
+			});
+
 			it('keeps reading after a failure without a declared wait', async () => {
 				routeMessages({ [messagePath('1')]: unavailable('503'), [messagePath('2')]: plainMessage });
 
@@ -812,17 +864,18 @@ describe('message filters', () => {
 				});
 				const items = [notification('1'), notification('2'), notification('3')];
 
-				await filterChangeNotifications.call(ctxWith(), items, skipBot);
+				const ctx = ctxWith();
 
-				// 4 s + 4 s fit in the 10 s budget, the third wait does not.
-				expect(readPaths()).toEqual([
-					messagePath('1'),
-					messagePath('1'),
-					messagePath('2'),
-					messagePath('2'),
-					messagePath('3'),
-				]);
+				await filterChangeNotifications.call(ctx, items, skipBot);
+
+				// The read and the retry of message 1 each wait 4 s, which leaves 2 s of the 10 s
+				// budget. The 4 s that message 2 asks for does not fit, so message 3 is not read.
+				expect(readPaths()).toEqual([messagePath('1'), messagePath('1'), messagePath('2')]);
 				expect(sleep).toHaveBeenCalledTimes(2);
+				expect(ctx.logger.warn).toHaveBeenCalledWith(
+					'Microsoft Teams Trigger: Graph asked to wait, notifications skipped without a read',
+					expect.objectContaining({ count: 1 }),
+				);
 			});
 		});
 
