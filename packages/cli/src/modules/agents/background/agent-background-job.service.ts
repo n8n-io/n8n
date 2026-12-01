@@ -977,7 +977,7 @@ export class AgentBackgroundJobService {
 
 			const result = await this.cancelJob(job);
 			if (result === 'cancelled' && (await this.expireBackgroundApproval(job, status.checkpoint))) {
-				await this.jobRepository.consumeApprovalJob(job.childExecutionId);
+				await this.consumeCancelledApproval(job, job.childExecutionId);
 			}
 			return result;
 		}
@@ -1075,11 +1075,19 @@ export class AgentBackgroundJobService {
 				// An approval that settled just before Stop may still be waiting to resume.
 				const expired = await this.expireBackgroundApproval(job);
 				if (isActive) await this.cancel(parentThreadId, job.id, { status: job.status });
-				if (expired) await this.jobRepository.consumeApprovalJob(job.childExecutionId);
+				if (expired) await this.consumeCancelledApproval(job, job.childExecutionId);
 			} else if ((job.kind === 'subagent' || job.kind === 'approval') && isActive) {
 				await this.cancel(parentThreadId, job.id, { status: job.status });
 			}
 		}
+	}
+
+	private async consumeCancelledApproval(
+		job: AgentBackgroundJob,
+		executionId: string,
+	): Promise<void> {
+		await this.jobRepository.consumeApprovalJob(executionId);
+		this.updateBroadcaster.notifyBackgroundJobsUpdated(job.parentAgentId, job.parentThreadId);
 	}
 
 	private async expireBackgroundApproval(

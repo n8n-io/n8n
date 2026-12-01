@@ -469,11 +469,10 @@ export class AgentRuntime {
 			};
 
 			await this.prepareResumeMemory(list, state.persistence);
-			if (isCancellation(resumeData)) {
-				list.clearToolContinuation();
-			} else if (continuationInstruction) {
+			if (continuationInstruction) {
 				list.setToolContinuation(options.toolCallId, continuationInstruction);
 			}
+			if (isCancellation(resumeData)) list.clearToolContinuationInstruction();
 
 			const ctx: LoopContext = {
 				list,
@@ -1094,6 +1093,7 @@ export class AgentRuntime {
 				const history = await this.memory.loadHistoryMessages(
 					options.persistence,
 					this.telemetry.resolve(options),
+					{ includeCompacted: true },
 				);
 				this.assertNotAborted(ctx.abortScope);
 				list.refreshHistory(
@@ -1135,7 +1135,7 @@ export class AgentRuntime {
 			return { suspended: false };
 		}
 		this.assertNotAborted(ctx.abortScope);
-		ctx.list.clearToolContinuation();
+		ctx.list.clearToolContinuationInstruction();
 		// Before the response joins the list, so the measurement matches the request.
 		await this.memory.recordModelCallUsage(ctx.list, turn.usage);
 		for (const message of ctx.list.inputDelta()) ctx.acceptedInputIds.add(message.id);

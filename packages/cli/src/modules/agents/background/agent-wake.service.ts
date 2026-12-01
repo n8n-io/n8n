@@ -78,7 +78,7 @@ export class AgentWakeService {
 	}
 
 	async requestWake(threadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
+		if (!this.agentsConfig.backgroundTasksEnabled && !this.agentsConfig.humanReviewEnabled) return;
 
 		if (this.instanceSettings.isWorker) {
 			await this.publisher.publishCommand({
@@ -92,7 +92,7 @@ export class AgentWakeService {
 
 	@OnPubSubEvent('wake-agent-background-job', { instanceType: 'main' })
 	handleWakeRelay({ threadId }: { threadId: string }): void {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
+		if (!this.agentsConfig.backgroundTasksEnabled && !this.agentsConfig.humanReviewEnabled) return;
 
 		this.scheduleLocal(threadId);
 	}
@@ -181,7 +181,7 @@ export class AgentWakeService {
 	}
 
 	async attemptWake(threadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
+		if (!this.agentsConfig.backgroundTasksEnabled && !this.agentsConfig.humanReviewEnabled) return;
 
 		try {
 			await this.lockService.withLease(
@@ -203,6 +203,7 @@ export class AgentWakeService {
 
 		// A decision can settle before its originating turn releases the thread.
 		await this.backgroundJobService.reconcileSettledApprovals({ threadId, signal });
+		if (!this.agentsConfig.backgroundTasksEnabled) return;
 
 		// The report delivers the results of captured jobs. Late results wake as usual.
 		const owned = new Set(pendingStops.map((stop) => stop.pause.id));

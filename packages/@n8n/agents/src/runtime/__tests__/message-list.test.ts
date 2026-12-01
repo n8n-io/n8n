@@ -656,6 +656,10 @@ describe('AgentMessageList — observation masking', () => {
 		expect(prompt).toContain('Continue with the ledger result.');
 		expect(prompt).toContain('Newer conversation');
 		expect(JSON.stringify(restored.turnDelta())).not.toContain('Continue with the ledger result.');
+		restored.clearToolContinuationInstruction();
+		const followingPrompt = JSON.stringify(restored.forLlm('base').messages);
+		expect(followingPrompt).toContain('82');
+		expect(followingPrompt).not.toContain('Continue with the ledger result.');
 	});
 
 	it('reports loaded skills from masked messages and from earlier history it does not hold', () => {

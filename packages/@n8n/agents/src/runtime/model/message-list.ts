@@ -266,8 +266,8 @@ export class AgentMessageList {
 		if (this.toolContinuation?.toolCallId === toolCallId) this.toolContinuation.ready = true;
 	}
 
-	clearToolContinuation(): void {
-		this.toolContinuation = undefined;
+	clearToolContinuationInstruction(): void {
+		if (this.toolContinuation) delete this.toolContinuation.instruction;
 	}
 
 	addInput(messages: AgentMessage[] | AgentDbMessage[]): void {
@@ -407,7 +407,7 @@ export class AgentMessageList {
 		const logInMessage =
 			this.observationLogPlacement === 'message' && this.observationLogMemory?.trim();
 		if (logInMessage) prependNotes(messages, logInMessage);
-		if (this.toolContinuation?.ready) {
+		if (this.toolContinuation?.ready && this.toolContinuation.instruction) {
 			messages.push({
 				role: 'user',
 				content: `<system-reminder>${this.toolContinuation.instruction}</system-reminder>`,

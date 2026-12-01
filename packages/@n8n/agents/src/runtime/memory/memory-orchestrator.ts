@@ -25,7 +25,10 @@ import {
 	type ScopedMemoryTaskHandle,
 	type ScopedMemoryTaskResult,
 } from './scoped-memory-task-runner';
-import { settleOrphanedToolMessagesWithChanges } from './strip-orphaned-tool-messages';
+import {
+	hasSyntheticBackgroundOutcome,
+	settleOrphanedToolMessagesWithChanges,
+} from './strip-orphaned-tool-messages';
 import { messageToText } from './message-text';
 import {
 	DEFAULT_MEMORY_POLICY,
@@ -262,6 +265,7 @@ export class MemoryOrchestrator {
 	async loadHistoryMessages(
 		persistence: AgentPersistenceOptions,
 		telemetry?: BuiltTelemetry,
+		{ includeCompacted = false }: { includeCompacted?: boolean } = {},
 	): Promise<AgentDbMessage[]> {
 		const memory = this.config.memory;
 
@@ -278,7 +282,7 @@ export class MemoryOrchestrator {
 				const messages = await loadReplayedMessages(
 					memory,
 					{ threadId, resourceId },
-					{ observationalMemory: Boolean(this.config.observationalMemory) },
+					{ observationalMemory: !includeCompacted && Boolean(this.config.observationalMemory) },
 				);
 				return { result: messages, attributes: this.queryResultAttributes(messages) };
 			},
@@ -634,17 +638,9 @@ export class MemoryOrchestrator {
 	): Promise<void> {
 		const changed = stripEncryptedReasoning(list.messages());
 		const turn = new Set(list.turnDelta());
-		const pending = new Set(options?.pendingBackgroundToolCallIds);
 		// The model sees a temporary result for live background calls. Keep their stored rows pending.
 		const history = changed.filter(
-			(message) =>
-				!turn.has(message) &&
-				!(
-					'content' in message &&
-					message.content.some(
-						(block) => block.type === 'tool-call' && pending.has(block.toolCallId),
-					)
-				),
+			(message) => !turn.has(message) && !hasSyntheticBackgroundOutcome(message),
 		);
 		const memory = this.config.memory;
 		const persistence = options?.persistence;

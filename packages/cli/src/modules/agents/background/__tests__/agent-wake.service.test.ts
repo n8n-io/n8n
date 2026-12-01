@@ -70,7 +70,7 @@ function makeJob(overrides: Partial<AgentBackgroundJob> = {}): AgentBackgroundJo
 	} as AgentBackgroundJob;
 }
 
-function setup(options: { worker?: boolean; enabled?: boolean } = {}) {
+function setup(options: { worker?: boolean; enabled?: boolean; approvalsEnabled?: boolean } = {}) {
 	const jobRepository = mock<AgentBackgroundJobRepository>();
 	const backgroundJobService = mock<AgentBackgroundJobService>();
 	const planService = mock<AgentPlanService>();
@@ -89,6 +89,7 @@ function setup(options: { worker?: boolean; enabled?: boolean } = {}) {
 	const instanceSettings = mock<InstanceSettings>({ isWorker: options.worker ?? false });
 	const agentsConfig = mock<AgentsConfig>({
 		backgroundTasksEnabled: options.enabled ?? true,
+		humanReviewEnabled: options.approvalsEnabled ?? false,
 		planToolsEnabled: false,
 	});
 	const logger = mock<Logger>();
@@ -726,6 +727,19 @@ describe('AgentWakeService', () => {
 		await suspended.service.attemptWake('thread-1');
 		expect(suspended.orchestrator.executeForWake).not.toHaveBeenCalled();
 		expect(suspended.jobRepository.markMailConsumed).not.toHaveBeenCalled();
+	});
+
+	it('reconciles approvals when background tasks are disabled', async () => {
+		const { service, backgroundJobService, jobRepository } = setup({
+			enabled: false,
+			approvalsEnabled: true,
+		});
+		await service.attemptWake('thread-1');
+		expect(backgroundJobService.reconcileSettledApprovals).toHaveBeenCalledWith({
+			threadId: 'thread-1',
+			signal: expect.any(AbortSignal),
+		});
+		expect(jobRepository.findWakeableUnconsumed).not.toHaveBeenCalled();
 	});
 
 	it('delivers a finished job while an external approval waits in the background', async () => {
