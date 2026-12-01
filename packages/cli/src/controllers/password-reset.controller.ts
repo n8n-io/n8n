@@ -23,9 +23,11 @@ import { AuthService } from '@/auth/auth.service';
 import { RESPONSE_ERROR_MESSAGES } from '@/constants';
 import {
 	BadRequestError,
+	BaseError,
 	ForbiddenError,
 	InternalServerError,
 	NotFoundError,
+	OperationalError,
 	UnprocessableRequestError,
 } from '@n8n/errors';
 import { ExternalHooks } from '@/external-hooks';
@@ -145,12 +147,8 @@ export class PasswordResetController {
 					messageType: 'Reset password',
 					publicApi: false,
 				});
-				if (error instanceof Error) {
-					throw new InternalServerError(
-						`Please contact your administrator: ${error.message}`,
-						error,
-					);
-				}
+				// The mailer has already reported and logged the cause.
+				throw new OperationalError('Failed to send password reset email', { cause: error });
 			}
 
 			this.logger.info('Sent password reset email successfully', { userId: person.id, email });
@@ -162,7 +160,11 @@ export class PasswordResetController {
 
 			this.eventService.emit('user-password-reset-request-click', { user: person });
 		} catch (error) {
-			// Catch any unexpected errors to prevent information leakage
+			// Catch all errors to prevent information leakage, and report only the unexpected ones
+			if (error instanceof BaseError && !error.shouldReport) {
+				this.logger.debug('Password reset request failed', { error });
+				return;
+			}
 			this.errorReporter.error(
 				new Error('Unexpected error in forgot password endpoint', { cause: error }),
 			);
