@@ -61,23 +61,23 @@ describe('removeTags', () => {
 		['<:x>y</:x>', 'y'],
 		['<ns:tag>y</ns:tag>', 'y'],
 		['trailing <b', 'trailing '],
-		['<b>bold</b> < 100', 'bold < 100'],
 	])('should remove the tags from %s', (input, expected) => {
 		expect(removeTags(input)).toBe(expected);
 	});
 
 	it.each([
-		'price < 100 USD',
-		'a<2 and b>1',
-		'x <= y',
-		'I <3 you',
-		'a < b and c > d',
-		'<< 3',
-		'<>',
-		'<%= name %>',
-		'price <€50 today',
-	])('should keep the text %s', (input) => {
-		expect(removeTags(input)).toBe(input);
+		['price < 100 USD', 'price  100 USD'],
+		['a<2 and b>1', 'a2 and b>1'],
+		['x <= y', 'x = y'],
+		['I <3 you', 'I 3 you'],
+		['a < b and c > d', 'a  b and c > d'],
+		['<< 3', ' 3'],
+		['<>', '>'],
+		['<%= name %>', '%= name %>'],
+		['price <€50 today', 'price €50 today'],
+		['<b>bold</b> < 100', 'bold  100'],
+	])('should keep the text after a less-than sign in %s', (input, expected) => {
+		expect(removeTags(input)).toBe(expected);
 	});
 
 	it.each([
@@ -87,10 +87,15 @@ describe('removeTags', () => {
 		expect(removeTags(input)).toBe(expected);
 	});
 
+	it('should not form a tag when two outputs are joined', () => {
+		const joined = removeTags('+49 <') + removeTags('a href=https://example.com>Call');
+		expect(joined).toBe('+49 a href=https://example.com>Call');
+	});
+
 	it('should handle a long run of less-than signs in linear time', () => {
 		const input = '<'.repeat(100_000) + ' ';
 		const start = performance.now();
-		expect(removeTags(input)).toBe(input);
+		expect(removeTags(input)).toBe(' ');
 		expect(performance.now() - start).toBeLessThan(1000);
 	});
 });

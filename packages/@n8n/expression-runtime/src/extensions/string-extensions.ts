@@ -179,12 +179,12 @@ function removeMarkdown(value: string): string {
 	return output;
 }
 
-// A tag starts with `<` and a letter, `_`, `:`, `/`, `!` or `?`. A run of `<` before
-// a tag is removed too, so that removing a tag cannot join two parts into a new tag.
-const TAG_REGEX = /(?<!<)<+[\p{L}_:/!?][^>]*>?/gu;
+// A tag starts with `<` and a letter, `_`, `:`, `/`, `!` or `?`.
+const TAG_REGEX = /<[\p{L}_:/!?][^>]*>?/gu;
 
+// The output never contains `<`, so joined outputs cannot form a new tag.
 function removeTags(value: string): string {
-	return value.replace(TAG_REGEX, '');
+	return value.replace(TAG_REGEX, '').replace(/</g, '');
 }
 
 function toDate(value: string): Date {

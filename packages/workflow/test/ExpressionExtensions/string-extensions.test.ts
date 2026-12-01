@@ -91,21 +91,18 @@ describe('Data Transformation Functions', () => {
 			});
 
 			test.each([
-				'price < 100 USD',
-				'a<2 and b>1',
-				'x <= y',
-				'I <3 you',
-				'a < b and c > d',
-				'<< 3',
-				'<>',
-				'<%= name %>',
-				'price <€50 today',
-			])('should keep the text %s', (input) => {
-				expect(evaluate('={{ $json.value.removeTags() }}', [{ value: input }])).toEqual(input);
-			});
-
-			test('should keep a less-than sign that follows a tag', () => {
-				expect(evaluate('={{ "<b>bold</b> < 100".removeTags() }}')).toEqual('bold < 100');
+				['price < 100 USD', 'price  100 USD'],
+				['a<2 and b>1', 'a2 and b>1'],
+				['x <= y', 'x = y'],
+				['I <3 you', 'I 3 you'],
+				['a < b and c > d', 'a  b and c > d'],
+				['<< 3', ' 3'],
+				['<>', '>'],
+				['<%= name %>', '%= name %>'],
+				['price <€50 today', 'price €50 today'],
+				['<b>bold</b> < 100', 'bold  100'],
+			])('should keep the text after a less-than sign in %s', (input, expected) => {
+				expect(evaluate('={{ $json.value.removeTags() }}', [{ value: input }])).toEqual(expected);
 			});
 
 			test.each([
@@ -113,6 +110,14 @@ describe('Data Transformation Functions', () => {
 				['<<img>img src=x onerror=alert(1)>', 'img src=x onerror=alert(1)>'],
 			])('should not leave a tag in the output of %s', (input, expected) => {
 				expect(evaluate('={{ $json.value.removeTags() }}', [{ value: input }])).toEqual(expected);
+			});
+
+			test('should not form a tag when two outputs are joined', () => {
+				expect(
+					evaluate('={{ $json.code.removeTags() + $json.phone.removeTags() }}', [
+						{ code: '+49 <', phone: 'a href=https://example.com>Call' },
+					]),
+				).toEqual('+49 a href=https://example.com>Call');
 			});
 		});
 
