@@ -44,7 +44,7 @@ The field beside the swatch does not show that color. `ColorPicker.vue` stores t
 
 `N8nColorPicker2` commits the color as the user edits it.
 
-Both hex fields and the swatch show the committed value. A drag, a swatch click, or a valid hex edit updates that value immediately. The field beside the swatch has no OK button, so a hex typed there must commit on its own.
+Both hex fields and the swatch show the committed value. A drag, a swatch click, or a full hex string updates that value immediately. A full string is 6 digits, or 8 digits when `showAlpha` is true. Shorthand (`#RGB`, and `#RGBA` when `showAlpha` is true) commits on Enter or blur. `#FFF` is a valid color and also the start of `#FFFFFF`, so a keystroke must not rewrite the focused field. The field beside the swatch has no OK button, so a finished hex typed there commits on its own.
 
 Click outside and Escape close the popover and leave the committed value in place. They do not restore the color from when the popover opened.
 
@@ -100,7 +100,7 @@ Accept these inputs from either hex field or from `modelValue` / `defaultValue`.
 
 Reuse `hexToRgb` and `rgbToHex` from `@n8n/utils/color/oklch` for 6-digit RGB only. Implement shorthand, alpha, and HSV next to this component. Do not add HSV to the oklch module. Do not change `isValidHexColor` in `src/utils/colorUtils.ts`. That helper stays a 6-digit check.
 
-An empty committed value leaves both hex fields empty and the swatch with no fill. The checkerboard still shows, so an empty swatch and a transparent color stay distinct.
+An empty committed value leaves both hex fields empty and the swatch with no fill. When `showAlpha` is true, a checkerboard sits behind the fill. An empty swatch and a fully transparent color both show that checkerboard. The hex field shows which one it is: `''` or `#RRGGBB00`. When `showAlpha` is false, the swatch has no checkerboard.
 
 Opening the popover does not write a color. With no committed color, the area and the hue slider preview `#FF0000`. That preview is not committed until the user changes the area, a slider, a swatch, or a hex field.
 
@@ -137,10 +137,12 @@ One committed value feeds the swatch, both hex fields, the area, and the sliders
 | --- | --- |
 | Drag the area or a slider | Update the committed value on each move. Both hex fields show that hex. Emit `update:modelValue` on each move. Emit `change` once on pointerup. |
 | Click a swatch | Commit that color. Update both hex fields. Emit `update:modelValue` and `change`. |
-| Type a complete valid hex in either field | Commit it. Update the swatch, the other field, the area, and the sliders. Emit `update:modelValue`. |
+| Type 6 hex digits (8 when `showAlpha` is true) in either field | Commit it. Update the swatch, the other field, the area, and the sliders. Keep the focused field's text until blur, then show the canonical hex. Emit `update:modelValue`. |
+| Type shorthand (`#RGB`, or `#RGBA` when `showAlpha` is true) | Keep the draft in the focused field. Do not emit yet. |
 | Type an incomplete or invalid string | Keep the draft in the focused field only. Leave the committed value, the swatch, and the other field unchanged. Do not emit. |
-| Blur a field during an invalid draft | Discard the draft. Show the committed value again. Leave the popover open. |
-| Press Enter on a valid draft | Commit it, then emit `change`. |
+| Blur a shorthand draft, or an 8-digit draft when `showAlpha` is false | Commit the normalized value. Emit `update:modelValue` and `change`. Leave the popover open. |
+| Blur an invalid draft | Discard the draft. Show the committed value again. Leave the popover open. |
+| Press Enter on a shorthand draft or a full hex draft | Commit the normalized value, then emit `change`. |
 | Clear a hex field and blur | Commit `''`. Clear the swatch fill. Emit `update:modelValue` and `change`. |
 | Press Escape | Discard an invalid draft. Close the popover. Keep the committed value. Move focus to the swatch. |
 
@@ -165,14 +167,13 @@ A caller that persists on each emit debounces the event. Node color parameters a
 - `sideOffset?: number` — Popover offset in pixels. Default `4`.
 - `align?: 'start' | 'center' | 'end'` — Popover alignment. Default `'start'`.
 - `contentClass?: string` — Extra class on the popover content. This replaces Element Plus `popperClass`.
-- `teleported?: boolean` — Teleport the popover to `body`. Default `true`.
-- `portalTarget?: string | HTMLElement` — Portal target. For example the `document.body` of a pop-out window.
+- `teleported?: boolean` — Teleport the popover to `body`. Default `true`. `N8nPopover` has no portal target prop, so this picker has none. Set `teleported` to `false` to keep the panel in the parent DOM.
 
 **Events**
 
 - `update:modelValue(value: string)` — Committed color, including each drag move and `''` when cleared.
 - `update:open(value: boolean)`
-- `change(value: string)` — Fired when a gesture finishes: pointerup, swatch click, Enter on a valid hex draft, or blur that commits a new value.
+- `change(value: string)` — Fired when a gesture finishes: pointerup, swatch click, Enter on a hex draft, or blur that commits a shorthand or an 8-digit value.
 
 **Exposed**
 
@@ -289,11 +290,9 @@ Add these strings to `packages/frontend/@n8n/design-system/src/locale/lang/en.ts
 | `colorPicker.opacity` | Opacity | Opacity slider name |
 | `colorPicker.swatch` | Select {color} | One predefined swatch. `{color}` is the hex value. |
 
-When `showInput` is false and a color is set, the swatch name is `Choose color, #RRGGBB` (or `#RRGGBBAA`). When `showInput` is true, the hex field carries the value, and the swatch name stays `Choose color`.
+When `showInput` is false and a color is set, the swatch accessible name is `Choose color, #RRGGBB` (or `#RRGGBBAA`). When the value is empty, the name is `No color selected`. When `showInput` is true, the hex field carries the value, and the swatch name stays `Choose color`. The color is part of the accessible name. It is not a separate description.
 
 The opacity slider is named Opacity. The prop stays `showAlpha` so callers of the old `show-alpha` option can map it directly.
-
-Use a checkerboard behind the swatch fill when `showAlpha` is true. The swatch button exposes the current color as its accessible description only in the `showInput` false case above.
 
 `data-test-id` values:
 
@@ -313,7 +312,7 @@ Each test id is a single value. Repeat `color-picker-swatch` per swatch and dist
 - Use color, spacing, radius, and typography tokens. Public overrides use `--n8n-color-picker--<property>`.
 - The panel width defaults through `--n8n-color-picker--panel-width`. The Element Plus panel is 300px wide. Match that width with the variable.
 - The selected predefined swatch shows a selected outline.
-- The empty swatch has no fill.
+- The empty swatch has no fill. The checkerboard rule is in [Value](#value).
 
 ## Files
 
@@ -342,12 +341,14 @@ Cover:
 - Uncontrolled color, and a `defaultValue` change after mount (no reset).
 - Controlled and uncontrolled `open`.
 - Both hex fields show the committed value after a drag and after a swatch click.
-- A valid hex typed in either field updates the swatch and the other field.
+- Typing `#FFF` does not commit. Blur or Enter expands it to `#FFFFFF` and commits.
+- Typing `#FFFFFF` commits on the sixth digit and does not rewrite the focused field before then.
+- With `showAlpha`, typing commits on the eighth digit. `#FFFF` waits for blur or Enter.
 - An invalid draft reverts on blur and does not emit.
 - Clearing a field commits `''`.
-- `showAlpha` commits `#RRGGBBAA`. With `showAlpha` false, an 8-digit paste commits `#RRGGBB`.
+- With `showAlpha` false, an 8-digit paste commits `#RRGGBB` on blur.
 - `disabled` blocks open and typing.
-- `#RGB` expands. A value without `#` is accepted. `rgb()` is rejected.
+- A value without `#` is accepted. `rgb()` is rejected.
 
 ## Related components
 
