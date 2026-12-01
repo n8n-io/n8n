@@ -863,22 +863,34 @@ export class SourceControlImportService {
 		// Due to SQLite concurrency issues, we cannot save all workflows at once
 		// as project creation might cause constraint issues.
 		// We must iterate over the array and run the whole process workflow by workflow
-		for (const candidate of candidates) {
-			const imported = await this.importSingleWorkflowFromFile(
-				candidate,
-				userId,
-				autoPublish,
-				existingWorkflows,
-				existingFolderIds,
-				personalProject,
-			);
+		try {
+			for (const candidate of candidates) {
+				const imported = await this.importSingleWorkflowFromFile(
+					candidate,
+					userId,
+					autoPublish,
+					existingWorkflows,
+					existingFolderIds,
+					personalProject,
+				);
 
-			if (imported) {
-				importWorkflowsResult.push(imported.result);
-				if (imported.pendingPublish) {
-					pendingPublishes.push({ ...imported.pendingPublish, result: imported.result });
+				if (imported) {
+					importWorkflowsResult.push(imported.result);
+					if (imported.pendingPublish) {
+						pendingPublishes.push({ ...imported.pendingPublish, result: imported.result });
+					}
 				}
 			}
+		} catch (error) {
+			// Publish workflows saved before the failure so they do not stay unpublished.
+			try {
+				await this.publishImportedWorkflows(pendingPublishes, userId);
+			} catch (publishError) {
+				this.logger.error('Failed to publish earlier imported workflows after import error', {
+					error: ensureError(publishError),
+				});
+			}
+			throw error;
 		}
 
 		// Publish after all workflows are saved so sub-workflows publish before callers.

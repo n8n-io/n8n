@@ -3227,6 +3227,55 @@ describe('SourceControlImportService', () => {
 				expect(storedCycleA).toMatchObject({ active: false, activeVersionId: null });
 				expect(storedCycleB).toMatchObject({ active: false, activeVersionId: null });
 			});
+
+			it('should republish earlier workflows when a later candidate fails during pull', async () => {
+				const importingUser = await getGlobalOwner();
+				const workflowId = nanoid();
+				const initialVersionId = nanoid();
+
+				await createWorkflowWithHistory(
+					{
+						id: workflowId,
+						name: 'Published Workflow',
+						versionId: initialVersionId,
+						nodes: [makeWebhookNode(nanoid())],
+						connections: {},
+					},
+					importingUser,
+				);
+				await setActiveVersion(workflowId, initialVersionId);
+
+				const remoteWorkflow = makeWorkflowImport({
+					id: workflowId,
+					name: 'Published Workflow',
+					nodes: [makeWebhookNode(nanoid())],
+					connections: {},
+				});
+				const brokenWorkflowId = nanoid();
+				const brokenFile = `/mock/${brokenWorkflowId}.json`;
+				mockFileData.set(brokenFile, '{ invalid json');
+
+				const candidates = [
+					mock<SourceControlledFile>({
+						id: remoteWorkflow.id,
+						file: putWorkflowFile(remoteWorkflow.id, remoteWorkflow),
+					}),
+					mock<SourceControlledFile>({
+						id: brokenWorkflowId,
+						file: brokenFile,
+					}),
+				];
+
+				await expect(
+					pullService.importWorkflowFromWorkFolder(candidates, importingUser.id, 'all'),
+				).rejects.toThrow(`Failed to parse workflow file ${brokenFile}`);
+
+				const storedWorkflow = await workflowRepository.findOneByOrFail({ id: workflowId });
+				expect(storedWorkflow).toMatchObject({
+					active: true,
+					activeVersionId: remoteWorkflow.versionId,
+				});
+			});
 		});
 	});
 

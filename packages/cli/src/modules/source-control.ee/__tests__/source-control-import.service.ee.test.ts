@@ -1042,6 +1042,7 @@ describe('SourceControlImportService', () => {
 				folderRepository.find.mockResolvedValue([]);
 				workflowRepository.upsertImportedContent.mockResolvedValue('workflow1');
 				userRepository.findOne.mockResolvedValue(mockPerson);
+				workflowService.deactivateWorkflow.mockResolvedValue(mock());
 				workflowService.activateWorkflowFromSourceControlPull.mockResolvedValue(mock());
 			});
 
@@ -1834,6 +1835,105 @@ describe('SourceControlImportService', () => {
 						([, workflowId]) => workflowId,
 					),
 				).toEqual(['wf-child', 'wf-parent', 'wf-cycle-a', 'wf-cycle-b']);
+			});
+
+			it('should still publish earlier workflows in dependency order when a later candidate throws', async () => {
+				const existingParent = Object.assign(new WorkflowEntity(), {
+					id: 'wf-parent',
+					name: 'Parent',
+					versionId: 'v0',
+					active: true,
+					activeVersionId: 'v0',
+					isArchived: false,
+				});
+				const remoteParent = {
+					id: 'wf-parent',
+					name: 'Parent',
+					versionId: 'v-parent',
+					nodes: [
+						{
+							id: 'call-child',
+							name: 'Call Child',
+							type: 'n8n-nodes-base.executeWorkflow',
+							typeVersion: 1.2,
+							position: [0, 0],
+							parameters: {
+								source: 'database',
+								workflowId: { __rl: true, mode: 'id', value: 'wf-child' },
+							},
+						},
+					],
+					connections: {},
+					parentFolderId: null,
+				};
+				const remoteChild = {
+					id: 'wf-child',
+					name: 'Child',
+					versionId: 'v-child',
+					nodes: [],
+					connections: {},
+					parentFolderId: null,
+				};
+
+				workflowRepository.findByIds.mockResolvedValue([existingParent]);
+				fsReadFile
+					.mockResolvedValueOnce(JSON.stringify(remoteParent))
+					.mockResolvedValueOnce(JSON.stringify(remoteChild))
+					.mockResolvedValueOnce('{ invalid json');
+
+				const candidates = [
+					mock<SourceControlledFile>({ file: '/mock/parent.json', id: 'wf-parent' }),
+					mock<SourceControlledFile>({ file: '/mock/child.json', id: 'wf-child' }),
+					mock<SourceControlledFile>({ file: '/mock/broken.json', id: 'wf-broken' }),
+				];
+
+				await expect(
+					service.importWorkflowFromWorkFolder(candidates, mockUserId, 'all'),
+				).rejects.toThrow('Failed to parse workflow file /mock/broken.json');
+
+				expect(workflowService.deactivateWorkflow).toHaveBeenCalledWith(mockPerson, 'wf-parent');
+				expect(
+					workflowService.activateWorkflowFromSourceControlPull.mock.calls.map(
+						([, workflowId, versionId]) => [workflowId, versionId],
+					),
+				).toEqual([
+					['wf-child', 'v-child'],
+					['wf-parent', 'v-parent'],
+				]);
+			});
+
+			it('should preserve the original import error if publishing earlier workflows also throws', async () => {
+				const remoteFirst = {
+					id: 'wf-first',
+					name: 'First',
+					versionId: 'v-first',
+					nodes: [],
+					connections: {},
+					parentFolderId: null,
+				};
+
+				workflowRepository.findByIds.mockResolvedValue([]);
+				fsReadFile
+					.mockResolvedValueOnce(JSON.stringify(remoteFirst))
+					.mockResolvedValueOnce('{ invalid json');
+				// First lookup succeeds during workflow history save; lookup during recovery publish fails.
+				userRepository.findOne
+					.mockResolvedValueOnce(mockPerson)
+					.mockRejectedValueOnce(new Error('db connection lost'));
+
+				const candidates = [
+					mock<SourceControlledFile>({ file: '/mock/first.json', id: 'wf-first' }),
+					mock<SourceControlledFile>({ file: '/mock/broken.json', id: 'wf-broken' }),
+				];
+
+				await expect(
+					service.importWorkflowFromWorkFolder(candidates, mockUserId, 'all'),
+				).rejects.toThrow('Failed to parse workflow file /mock/broken.json');
+
+				expect(mockLogger.error).toHaveBeenCalledWith(
+					'Failed to publish earlier imported workflows after import error',
+					{ error: expect.objectContaining({ message: 'db connection lost' }) },
+				);
 			});
 		});
 
