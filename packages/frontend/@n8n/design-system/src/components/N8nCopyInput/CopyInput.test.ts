@@ -214,6 +214,23 @@ describe('N8nCopyInput', () => {
 			}
 		});
 
+		it('scrolls the value back to the start when the pointer leaves or the field loses focus', async () => {
+			const { getByRole } = renderComponent();
+			const input = getByRole('textbox');
+
+			input.scrollLeft = 120;
+			await fireEvent.mouseLeave(input);
+			expect(input.scrollLeft).toBe(0);
+
+			await fireEvent.focus(input);
+			input.scrollLeft = 120;
+			await fireEvent.mouseLeave(input);
+			expect(input.scrollLeft).toBe(120);
+
+			await fireEvent.blur(input);
+			expect(input.scrollLeft).toBe(0);
+		});
+
 		it('writes the full value on a native copy instead of the display value', async () => {
 			const { getByRole, getByTestId, emitted } = renderComponent({
 				displayValue: 'secret...oken',
