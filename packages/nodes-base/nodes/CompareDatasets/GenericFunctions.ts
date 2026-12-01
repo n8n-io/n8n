@@ -5,6 +5,7 @@ import intersection from 'lodash/intersection';
 import isEmpty from 'lodash/isEmpty';
 import omit from 'lodash/omit';
 import set from 'lodash/set';
+import toPath from 'lodash/toPath';
 import union from 'lodash/union';
 import unset from 'lodash/unset';
 import type { IDataObject, INodeExecutionData } from 'n8n-workflow';
@@ -30,6 +31,59 @@ const processNullishValueFunction = (version: number) => {
 	}
 	return <T>(value: T) => value || null;
 };
+
+function getNestedSkipPaths(item: IDataObject, skipFields: string[]) {
+	const removedKeys = new Set<string>();
+	const pathsByKey = new Map<string, string[][]>();
+
+	for (const field of skipFields) {
+		if (!field.includes('.')) continue;
+
+		const isLiteralKey = !removedKeys.has(field) && Object.hasOwn(item, field);
+		const [key, ...path] = isLiteralKey ? [field] : toPath(field);
+
+		if (!path.length) {
+			removedKeys.add(key);
+			continue;
+		}
+
+		const paths = pathsByKey.get(key) ?? [];
+		paths.push(path);
+		pathsByKey.set(key, paths);
+	}
+
+	return pathsByKey;
+}
+
+function getOwnValue(value: unknown, path: string[]) {
+	let current = value;
+
+	for (const segment of path) {
+		if (typeof current !== 'object' || current === null || !Object.hasOwn(current, segment)) {
+			return undefined;
+		}
+		current = get(current, [segment]);
+	}
+
+	return current;
+}
+
+function splitSkippedPaths<T>(value: T, paths: string[][]) {
+	const kept = cloneDeep(value);
+	const skipped: IDataObject = {};
+
+	for (const path of paths) {
+		set(skipped, path, undefined);
+		unset(kept, path);
+	}
+
+	for (const path of paths) {
+		const skippedValue = getOwnValue(value, path);
+		if (skippedValue !== undefined) set(skipped, path, cloneDeep(skippedValue));
+	}
+
+	return { kept, skipped };
+}
 
 function compareItems(
 	item1: INodeExecutionData,
@@ -68,6 +122,9 @@ function compareItems(
 	const different: IDataObject = {};
 	const skipped: IDataObject = {};
 
+	const nestedSkipPaths1 = getNestedSkipPaths(item1.json, skipFields);
+	const nestedSkipPaths2 = getNestedSkipPaths(item2.json, skipFields);
+
 	differentKeys.forEach((key, i) => {
 		const processNullishValue = processNullishValueFunction(options.nodeVersion as number);
 
@@ -79,8 +136,8 @@ function compareItems(
 				different[key] = processNullishValue(item2.json[key]);
 				break;
 			default:
-				let input1 = processNullishValue(item1.json[key]);
-				let input2 = processNullishValue(item2.json[key]);
+				const input1 = processNullishValue(item1.json[key]);
+				const input2 = processNullishValue(item2.json[key]);
 
 				let [firstInputName, secondInputName] = ['input1', 'input2'];
 				if ((options.nodeVersion as number) >= 2) {
@@ -92,16 +149,12 @@ function compareItems(
 					!options.disableDotNotation &&
 					!skipFields.some((field) => field === key)
 				) {
-					const skippedFieldsWithDotNotation = skipFields.filter(
-						(field) => field.startsWith(key) && field.includes('.'),
-					);
-
-					input1 = cloneDeep(input1);
-					input2 = cloneDeep(input2);
+					const paths1 = nestedSkipPaths1.get(key) ?? [];
+					const paths2 = nestedSkipPaths2.get(key) ?? [];
 
 					if (
-						skippedFieldsWithDotNotation.length &&
-						(typeof input1 !== 'object' || typeof input2 !== 'object')
+						(paths1.length && typeof input1 !== 'object') ||
+						(paths2.length && typeof input2 !== 'object')
 					) {
 						throw new UserError(
 							`The field \'${key}\' in item ${i} is not an object. It is not possible to use dot notation.`,
@@ -109,28 +162,17 @@ function compareItems(
 						);
 					}
 
-					if (skipped[key] === undefined && skippedFieldsWithDotNotation.length) {
-						skipped[key] = { [firstInputName]: {}, [secondInputName]: {} };
+					const side1 = splitSkippedPaths(input1, paths1);
+					const side2 = splitSkippedPaths(input2, paths2);
+
+					if (paths1.length || paths2.length) {
+						skipped[key] = {
+							[firstInputName]: side1.skipped,
+							[secondInputName]: side2.skipped,
+						};
 					}
 
-					for (const skippedField of skippedFieldsWithDotNotation) {
-						const nestedField = skippedField.replace(`${key}.`, '');
-						set(
-							(skipped[key] as IDataObject)[firstInputName] as IDataObject,
-							nestedField,
-							get(input1, nestedField),
-						);
-						set(
-							(skipped[key] as IDataObject)[secondInputName] as IDataObject,
-							nestedField,
-							get(input2, nestedField),
-						);
-
-						unset(input1, nestedField);
-						unset(input2, nestedField);
-					}
-
-					different[key] = { [firstInputName]: input1, [secondInputName]: input2 };
+					different[key] = { [firstInputName]: side1.kept, [secondInputName]: side2.kept };
 				} else {
 					if (skipFields.includes(key)) {
 						skipped[key] = { [firstInputName]: input1, [secondInputName]: input2 };
