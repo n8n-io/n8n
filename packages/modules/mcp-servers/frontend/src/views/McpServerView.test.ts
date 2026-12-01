@@ -406,6 +406,15 @@ describe('McpServerView', () => {
 			expect(screen.queryByTestId('mcp-server-connections')).not.toBeInTheDocument();
 		});
 
+		it('opens the Connect modal from the empty Access tab', async () => {
+			route.name = MCP_SERVER_CONNECTIONS_VIEW;
+			await renderPage();
+
+			await userEvent.click(await screen.findByTestId('mcp-server-connections-connect'));
+
+			expect(await screen.findByTestId('mcp-server-connect-modal')).toBeInTheDocument();
+		});
+
 		it('counts a row for each person and client, and for a blocked person with no client', async () => {
 			const person = { firstName: 'Tom', lastName: 'Becker', email: 'tom@acme.com' };
 			const usedAt = '2026-11-24T10:00:00.000Z';
@@ -498,6 +507,20 @@ describe('McpServerView', () => {
 				'Only members of the Marketing project can connect.',
 			);
 			expect(within(modal).getByTestId('mcp-client-setup')).toBeInTheDocument();
+		});
+
+		it('names no project in the Connect modal of a personal project', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server,
+				project: { ...server.project, name: 'Maya Lind', type: 'personal' },
+			});
+			await renderPage();
+
+			await userEvent.click(screen.getByTestId('mcp-server-connect-button'));
+
+			expect(await screen.findByTestId('mcp-server-connect-who')).toHaveTextContent(
+				'Only the owner of this personal project can connect.',
+			);
 		});
 
 		it('turns off "Connect" until the server has a working tool', async () => {
@@ -665,6 +688,24 @@ describe('McpServerView', () => {
 			await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 			expect(screen.queryByTestId('mcp-server-name')).not.toBeInTheDocument();
 			expect(api.deleteMcpServer).not.toHaveBeenCalled();
+		});
+
+		it('keeps the Connect modal closed when the route moves to another server', async () => {
+			await renderPage();
+			await userEvent.click(screen.getByTestId('mcp-server-connect-button'));
+			await screen.findByTestId('mcp-server-connect-modal');
+
+			api.getMcpServer.mockResolvedValue({
+				...server,
+				id: '0190a8d6-4a2e-7000-8000-000000000002',
+				name: 'Support tools',
+			});
+			liveRoute.current!.params.serverId = '0190a8d6-4a2e-7000-8000-000000000002';
+
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-server-name')).toHaveTextContent('Support tools'),
+			);
+			expect(screen.queryByTestId('mcp-server-connect-modal')).not.toBeInTheDocument();
 		});
 
 		it('shows "not found" for a server that does not exist', async () => {

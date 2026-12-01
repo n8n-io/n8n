@@ -2661,6 +2661,7 @@
 	"mcpServers.share.configure.devin": "Add this entry to ~/.config/devin/mcp_config.json. The Devin desktop app and CLI share this file.",
 	"mcpServers.share.auth.title": "Sign in",
 	"mcpServers.share.auth.description.command": "Run this command, then sign in to n8n and click Allow",
+	"mcpServers.share.auth.description.claudeCode": "Run this command in Claude Code and select the server. Then sign in to n8n and click Allow.",
 	"mcpServers.share.auth.description.inClient": "Run this command in {client}, then sign in to n8n and click Allow",
 	"mcpServers.share.oneClick.claude": "Opens Claude with the name and the URL filled in. Works on Free, Pro, and Max plans.",
 	"mcpServers.share.oneClick.ide": "Opens {client} with the server filled in",

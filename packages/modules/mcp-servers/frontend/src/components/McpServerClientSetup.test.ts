@@ -1,7 +1,7 @@
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import userEvent from '@testing-library/user-event';
-import { screen, within } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 
 import McpServerClientSetup from './McpServerClientSetup.vue';
 
@@ -149,6 +149,32 @@ describe('McpServerClientSetup', () => {
 
 		expectTracked('cursor', 'deep_link');
 		expect(screen.getByTestId('mcp-client-setup-config')).toHaveTextContent('sales-tools');
+	});
+
+	it.each([
+		['Codex', 'codex'],
+		['Cursor', 'cursor'],
+	])('records a copy of the %s config', async (name, client) => {
+		document.execCommand = vi.fn(() => true);
+		render();
+		await selectClient(name);
+
+		await userEvent.click(
+			within(screen.getByTestId('mcp-client-setup-config')).getByRole('button', {
+				name: 'Copy code',
+			}),
+		);
+
+		await waitFor(() => expectTracked(client, 'copy_config'));
+	});
+
+	it('tells Claude Code users to select the server before they sign in', async () => {
+		render();
+		await selectClient('Claude Code');
+
+		expect(screen.getByTestId('mcp-client-setup-sign-in')).toHaveTextContent(
+			'Run this command in Claude Code and select the server.',
+		);
 	});
 
 	it('gives ChatGPT its steps and the server URL, without a link', async () => {

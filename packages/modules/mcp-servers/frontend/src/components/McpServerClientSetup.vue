@@ -22,7 +22,7 @@ import {
 } from '@n8n/frontend-utils/mcpClients';
 import { useI18n } from '@n8n/i18n';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
-import { computed, markRaw, ref, type Component } from 'vue';
+import { computed, ref, type Component } from 'vue';
 
 import AntigravityIcon from '../assets/client-icons/antigravity.svg?component';
 import ClaudeIcon from '../assets/client-icons/claude.svg?component';
@@ -40,15 +40,15 @@ type ClientClickProps = InferTelemetryProps<typeof CLIENT_CLICKED>;
 const UNVERIFIED_CLIENTS: McpClientId[] = ['mistral-vibe'];
 
 const ICONS: Partial<Record<McpClientId, Component>> = {
-	'claude-code': markRaw(ClaudeIcon),
-	codex: markRaw(CodexIcon),
-	'gemini-cli': markRaw(GeminiIcon),
-	'claude-ai': markRaw(ClaudeIcon),
-	chatgpt: markRaw(OpenAiIcon),
-	antigravity: markRaw(AntigravityIcon),
-	cursor: markRaw(CursorIcon),
-	devin: markRaw(DevinIcon),
-	vscode: markRaw(VsCodeIcon),
+	'claude-code': ClaudeIcon,
+	codex: CodexIcon,
+	'gemini-cli': GeminiIcon,
+	'claude-ai': ClaudeIcon,
+	chatgpt: OpenAiIcon,
+	antigravity: AntigravityIcon,
+	cursor: CursorIcon,
+	devin: DevinIcon,
+	vscode: VsCodeIcon,
 };
 
 const props = defineProps<{
@@ -69,13 +69,10 @@ const catalog = computed(() =>
 );
 
 const activeClientId = ref<McpClientId>('claude-ai');
+const clients = computed(() => catalog.value.flatMap((group) => group.clients));
 const activeClient = computed(() =>
-	catalog.value
-		.flatMap((group) => group.clients)
-		.find((client) => client.id === activeClientId.value),
+	clients.value.find((client) => client.id === activeClientId.value),
 );
-
-type MenuItemData = { kind: 'header' } | { kind: 'client'; client: McpClientSetup };
 
 const categoryLabels = computed<Record<McpSetupCategory, string>>(() => ({
 	cli: i18n.baseText('mcpServers.share.category.cli'),
@@ -83,38 +80,43 @@ const categoryLabels = computed<Record<McpSetupCategory, string>>(() => ({
 	ide: i18n.baseText('mcpServers.share.category.ide'),
 }));
 
-const menuItems = computed<Array<DropdownMenuItemProps<string, MenuItemData>>>(() =>
+const menuItems = computed<Array<DropdownMenuItemProps<string, McpClientSetup>>>(() =>
 	catalog.value.flatMap((group, index) => [
 		{
 			id: `header:${group.id}`,
 			label: categoryLabels.value[group.id],
-			disabled: true,
+			header: true,
 			divided: index > 0,
-			data: { kind: 'header' },
 		},
-		...group.clients.map(
-			(client): DropdownMenuItemProps<string, MenuItemData> => ({
-				id: client.id,
-				label: client.name,
-				checked: client.id === activeClientId.value,
-				data: { kind: 'client', client },
-			}),
-		),
+		...group.clients.map((client) => ({
+			id: client.id,
+			label: client.name,
+			checked: client.id === activeClientId.value,
+			data: client,
+		})),
 	]),
 );
 
 function onSelectClient(id: string) {
-	const client = catalog.value.flatMap((group) => group.clients).find((item) => item.id === id);
+	const client = clients.value.find((item) => item.id === id);
 	if (client) activeClientId.value = client.id;
 }
 
 const oneClickLink = computed(() => {
 	const client = activeClient.value;
-	if (client?.id !== 'claude-ai') return client?.deepLink;
-	return props.server.serverUrl.startsWith('https://')
-		? claudeAddConnectorUrl(props.server.name, props.server.serverUrl)
-		: undefined;
+	if (client?.id === 'claude-ai') {
+		return props.server.serverUrl.startsWith('https://')
+			? claudeAddConnectorUrl(props.server.name, props.server.serverUrl)
+			: undefined;
+	}
+	return client?.deepLink;
 });
+
+const installTitle = computed(() =>
+	i18n.baseText('mcpServers.share.install.title', {
+		interpolate: { client: activeClient.value?.name ?? '' },
+	}),
+);
 
 const oneClickDescription = computed(() =>
 	activeClient.value?.id === 'claude-ai'
@@ -139,13 +141,16 @@ const signInCommand = computed(() => {
 	return client?.id === 'gemini-cli' ? `/mcp auth ${props.server.slug}` : '/mcp';
 });
 
-const authDescription = computed(() =>
-	activeClient.value?.authCommand
-		? i18n.baseText('mcpServers.share.auth.description.command')
-		: i18n.baseText('mcpServers.share.auth.description.inClient', {
-				interpolate: { client: activeClient.value?.name ?? '' },
-			}),
-);
+const authDescription = computed(() => {
+	const client = activeClient.value;
+	if (client?.authCommand) return i18n.baseText('mcpServers.share.auth.description.command');
+	if (client?.id === 'claude-code') {
+		return i18n.baseText('mcpServers.share.auth.description.claudeCode');
+	}
+	return i18n.baseText('mcpServers.share.auth.description.inClient', {
+		interpolate: { client: client?.name ?? '' },
+	});
+});
 
 const configDescription = computed(() => {
 	const client = activeClient.value;
@@ -195,28 +200,26 @@ async function copyPrompt() {
 						<N8nButton
 							variant="outline"
 							size="medium"
-							:aria-label="i18n.baseText('mcpServers.share.client.title')"
 							data-test-id="mcp-client-setup-picker-trigger"
 						>
 							<span :class="$style.pickerTrigger">
-								<component :is="ICONS[activeClientId]" :class="$style.brandIcon" />
+								<component
+									:is="ICONS[activeClientId]"
+									:class="$style.brandIcon"
+									aria-hidden="true"
+								/>
 								{{ activeClient?.name }}
 								<N8nIcon icon="chevron-down" size="small" />
 							</span>
 						</N8nButton>
 					</template>
 					<template #item-leading="{ item }">
-						<template v-if="item.data?.kind === 'client'">
-							<component :is="ICONS[item.data.client.id]" :class="$style.brandIcon" />
-						</template>
-					</template>
-					<template #item-label="{ item }">
-						<span v-if="item.data?.kind === 'header'" :class="$style.category">
-							{{ item.label }}
-						</span>
-						<N8nText v-else size="medium" color="text-dark" :class="$style.clientLabel">
-							{{ item.label }}
-						</N8nText>
+						<component
+							:is="ICONS[item.data.id]"
+							v-if="item.data"
+							:class="$style.brandIcon"
+							aria-hidden="true"
+						/>
 					</template>
 				</N8nDropdownMenu>
 			</template>
@@ -226,11 +229,7 @@ async function copyPrompt() {
 			<N8nSettingsRow
 				layout="vertical"
 				:show-divider="false"
-				:title="
-					i18n.baseText('mcpServers.share.install.title', {
-						interpolate: { client: activeClient.name },
-					})
-				"
+				:title="installTitle"
 				:description="
 					i18n.baseText('mcpServers.share.install.description', {
 						interpolate: { client: activeClient.name },
@@ -242,7 +241,7 @@ async function copyPrompt() {
 					<N8nCopyInput
 						:class="$style.field"
 						:value="activeClient.installCommand ?? ''"
-						:label="activeClient.name"
+						:label="installTitle"
 						size="medium"
 						@copy="track(activeClient.id, 'copy_command')"
 					/>
@@ -275,7 +274,7 @@ async function copyPrompt() {
 					<N8nCopyInput
 						:class="$style.field"
 						:value="signInCommand"
-						:label="activeClient.name"
+						:label="i18n.baseText('mcpServers.share.auth.title')"
 						size="medium"
 						@copy="track(activeClient.id, 'copy_sign_in_command')"
 					/>
@@ -296,12 +295,11 @@ async function copyPrompt() {
 						size="medium"
 						:href="oneClickLink"
 						:target="activeClient.id === 'claude-ai' ? '_blank' : undefined"
-						:rel="activeClient.id === 'claude-ai' ? 'noopener noreferrer' : undefined"
 						data-test-id="mcp-client-setup-one-click"
 						data-attr="mcp-client-setup-one-click"
 						@click="track(activeClient.id, 'deep_link')"
 					>
-						<component :is="ICONS[activeClient.id]" :class="$style.brandIcon" />
+						<component :is="ICONS[activeClient.id]" :class="$style.brandIcon" aria-hidden="true" />
 						{{
 							i18n.baseText('mcpServers.share.addTo', {
 								interpolate: { client: activeClient.name },
@@ -390,23 +388,10 @@ async function copyPrompt() {
 	gap: var(--spacing--2xs);
 }
 
-.clientLabel {
-	white-space: nowrap;
-}
-
 .brandIcon {
 	width: var(--spacing--sm);
 	height: var(--spacing--sm);
 	flex-shrink: 0;
-}
-
-.category {
-	display: block;
-	padding-block: var(--spacing--5xs);
-	font-size: var(--font-size--3xs);
-	font-weight: var(--font-weight--medium);
-	text-transform: uppercase;
-	color: var(--color--text--tint-1);
 }
 
 .field {
@@ -417,6 +402,7 @@ async function copyPrompt() {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
+	padding-inline: var(--spacing--sm);
 	padding-bottom: var(--spacing--sm);
 }
 

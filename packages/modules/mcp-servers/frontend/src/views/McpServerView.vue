@@ -179,6 +179,7 @@ async function load({ silent = false } = {}) {
 		shareableToolCount.value = null;
 		renameOpen.value = false;
 		deleteOpen.value = false;
+		connectOpen.value = false;
 	}
 	if (!silent) loading.value = true;
 	notFound.value = false;
