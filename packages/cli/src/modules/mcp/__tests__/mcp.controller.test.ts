@@ -3,6 +3,7 @@ import { EventService, TelemetryProxy } from '@n8n/backend-services';
 import { ApiKeyRepository, type AuthenticatedRequest, type OperationContext } from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
+import { SYSTEM_TRUSTED_SOURCE_ID } from '@n8n/inbound-auth';
 import { Container } from '@n8n/di';
 import type { Request } from 'express';
 import { ErrorReporter } from 'n8n-core';
@@ -582,6 +583,12 @@ describe('McpController', () => {
 		};
 
 		const oauthCaller = { authType: 'oauth', clientId: 'client-1' } as const;
+		// A grant from n8n's own authorization server.
+		const createGrantReq = (overrides: Parameters<typeof createReq>[0] = {}) =>
+			createReq({
+				ctx: { security: { subjectClaim: { sourceId: SYSTEM_TRUSTED_SOURCE_ID } } },
+				...overrides,
+			} as Parameters<typeof createReq>[0]);
 		const clientWith = (redirectUris: string[]) =>
 			mock<OAuthClient>({ id: 'client-1', name: 'Nod', redirectUris });
 
@@ -611,7 +618,7 @@ describe('McpController', () => {
 			const res = createTokenRes();
 
 			await controller.issueGatewayToken(
-				createReq({
+				createGrantReq({
 					mcpScopes: ['workflow:read', 'aiGateway:token'],
 					mcpCaller: { authType: 'oauth', clientId: 'client-1' },
 				}),
@@ -641,7 +648,7 @@ describe('McpController', () => {
 			const res = createTokenRes();
 
 			await controller.issueGatewayToken(
-				createReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
+				createGrantReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
 				res,
 			);
 
@@ -657,7 +664,7 @@ describe('McpController', () => {
 			const res = createTokenRes();
 
 			await controller.issueGatewayToken(
-				createReq({ mcpScopes: ['credential:read', 'workflow:execute'] }),
+				createGrantReq({ mcpScopes: ['credential:read', 'workflow:execute'] }),
 				res,
 			);
 
@@ -673,7 +680,7 @@ describe('McpController', () => {
 			const res = createTokenRes();
 
 			await controller.issueGatewayToken(
-				createReq({ mcpScopes: undefined, mcpCaller: { authType: 'api_key' } }),
+				createGrantReq({ mcpScopes: undefined, mcpCaller: { authType: 'api_key' } }),
 				res,
 			);
 
@@ -688,7 +695,7 @@ describe('McpController', () => {
 			const res = createTokenRes();
 
 			await controller.issueGatewayToken(
-				createReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
+				createGrantReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
 				res,
 			);
 
@@ -706,7 +713,7 @@ describe('McpController', () => {
 			const res = createTokenRes();
 
 			await controller.issueGatewayToken(
-				createReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
+				createGrantReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
 				res,
 			);
 
@@ -723,7 +730,7 @@ describe('McpController', () => {
 			const res = createTokenRes();
 
 			await controller.issueGatewayToken(
-				createReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
+				createGrantReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
 				res,
 			);
 
@@ -736,11 +743,28 @@ describe('McpController', () => {
 			const res = createTokenRes();
 
 			await controller.issueGatewayToken(
-				createReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
+				createGrantReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
 				res,
 			);
 
 			expect(res.status).toHaveBeenCalledWith(403);
+			expect(aiGatewayService.issueExternalClientToken).not.toHaveBeenCalled();
+		});
+
+		test('refuses a grant from another trusted issuer, even with a matching client ID', async () => {
+			const res = createTokenRes();
+
+			await controller.issueGatewayToken(
+				createGrantReq({
+					ctx: { security: { subjectClaim: { sourceId: 'external-idp' } } },
+					mcpScopes: ['aiGateway:token'],
+					mcpCaller: oauthCaller,
+				} as Parameters<typeof createReq>[0]),
+				res,
+			);
+
+			expect(res.status).toHaveBeenCalledWith(403);
+			expect(oauthClientRepository.findById).not.toHaveBeenCalled();
 			expect(aiGatewayService.issueExternalClientToken).not.toHaveBeenCalled();
 		});
 
@@ -749,7 +773,7 @@ describe('McpController', () => {
 			const res = createTokenRes();
 
 			await controller.issueGatewayToken(
-				createReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
+				createGrantReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
 				res,
 			);
 
@@ -761,7 +785,10 @@ describe('McpController', () => {
 			aiGatewayService.isEnabled.mockReturnValue(false);
 			const res = createTokenRes();
 
-			await controller.issueGatewayToken(createReq({ mcpScopes: [], mcpCaller: oauthCaller }), res);
+			await controller.issueGatewayToken(
+				createGrantReq({ mcpScopes: [], mcpCaller: oauthCaller }),
+				res,
+			);
 
 			expect(res.json).toHaveBeenCalledWith({ available: false });
 			expect(res.status).not.toHaveBeenCalled();
@@ -772,7 +799,7 @@ describe('McpController', () => {
 			const res = createTokenRes();
 
 			await controller.issueGatewayToken(
-				createReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
+				createGrantReq({ mcpScopes: ['aiGateway:token'], mcpCaller: oauthCaller }),
 				res,
 			);
 

@@ -3,6 +3,7 @@ import { EventService, TelemetryProxy } from '@n8n/backend-services';
 import { AuthenticatedRequest } from '@n8n/db';
 import { createIpRateLimit, Get, Head, Post, RootLevelController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { SYSTEM_TRUSTED_SOURCE_ID } from '@n8n/inbound-auth';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import type { Request, Response } from 'express';
 import { ErrorReporter } from 'n8n-core';
@@ -266,10 +267,14 @@ export class McpController {
 			return;
 		}
 
+		// Only a grant that n8n issued passed its consent screen and redirect URI checks. A token
+		// from another trusted issuer can carry a client ID that matches a local client.
+		const issuedByN8n = req.ctx?.security?.subjectClaim?.sourceId === SYSTEM_TRUSTED_SOURCE_ID;
 		// Checked on every call, not only at consent, so removing a URI stops existing grants.
-		const client = mcpCaller?.clientId
-			? await this.oauthClientRepository.findById(mcpCaller.clientId, {})
-			: null;
+		const client =
+			issuedByN8n && mcpCaller?.clientId
+				? await this.oauthClientRepository.findById(mcpCaller.clientId, {})
+				: null;
 		if (
 			!client ||
 			!canClientHoldGatewayToken(
