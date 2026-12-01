@@ -671,6 +671,21 @@ describe('SSRF protection', () => {
 		nock.cleanAll();
 	});
 
+	describe('httpRequest with an unresolvable target', () => {
+		test.each(['http:///', 'http://', 'https://'])(
+			'should reject baseURL %s before sending the request',
+			async (baseURL) => {
+				const ssrfBridge = createSsrfBridge();
+				const scope = nock('http://127.0.0.1:9777').get('/check').reply(200, 'secret');
+
+				await expect(
+					httpRequest({ url: '/127.0.0.1:9777/check', baseURL, method: 'GET' }, ssrfBridge),
+				).rejects.toThrow('The request target is not a valid URL');
+				expect(scope.isDone()).toBe(false);
+			},
+		);
+	});
+
 	describe('convertN8nRequestToAxios with ssrfBridge', () => {
 		test('should inject secureLookup into agent options when no proxy', () => {
 			const lookupFn = vi.fn();

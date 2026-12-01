@@ -333,6 +333,20 @@ describe('OutboundHttp.requests requestLegacy', () => {
 			expect(scope.isDone()).toBe(false);
 		});
 
+		it.each(['http:///', 'http://', 'https://'])(
+			'rejects baseURL %s before sending the request',
+			async (baseURL) => {
+				const scope = nock('http://127.0.0.1:9777').get('/check').reply(200, 'secret');
+				const { bridge } = makeBridge();
+				const client = makeFacade(bridge).requests();
+
+				await expect(
+					client.requestLegacy({ url: '/127.0.0.1:9777/check', baseURL }),
+				).rejects.toThrow('The request target is not a valid URL');
+				expect(scope.isDone()).toBe(false);
+			},
+		);
+
 		it('validates a baseURL-only target', async () => {
 			const scope = nock(baseUrl).get('/only').reply(200, 'ok');
 			const { bridge, validateUrl } = makeBridge();
