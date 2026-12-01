@@ -181,6 +181,7 @@ const {
 	hasVariant: hasRecommendedSkillsVariant,
 	trackExposure: trackRecommendedSkillsExposure,
 	trackSkillAdded: trackRecommendedSkillAdded,
+	forgetDeletedSkill: forgetDeletedRecommendedSkill,
 } = useRecommendedSkillsExperiment();
 const connectOpen = ref(false);
 const movingSource = ref<SkillSourceListItem | null>(null);
@@ -923,6 +924,7 @@ async function onDelete(skill: SkillListItem, onDeleted?: () => void) {
 		} else {
 			await skillsStore.deleteSkill(skill.id);
 		}
+		forgetDeletedRecommendedSkill(skill.id);
 		onDeleted?.();
 		showMessage({
 			title: i18n.baseText('settings.context.skills.delete.success'),
