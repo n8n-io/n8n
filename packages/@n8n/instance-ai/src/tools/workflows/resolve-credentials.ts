@@ -108,7 +108,15 @@ export interface CredentialResolutionResult {
 	 * slots stay open for the user's own credential.
 	 */
 	gatewayRejectionsByNode?: Record<string, string>;
+	/**
+	 * Map of node name → the auth parameters its source set before the build
+	 * switched it to managed OAuth or Gateway credits. Pass it back on the next build of the same
+	 * source, so a node whose auth the edit left alone is switched again.
+	 */
+	managedAuthSwitches?: ManagedAuthSwitches;
 }
+
+export type ManagedAuthSwitches = Record<string, Record<string, unknown>>;
 
 /**
  * Human-readable summary of automatically attached credentials, meant to be
@@ -212,6 +220,11 @@ export async function isN8nCreditsWalletDepleted(
  * slots. A slot that names a different account than the sibling credential of
  * its type does not reuse that credential, so setup asks for it.
  *
+ * `priorManagedAuthSwitches` is the `managedAuthSwitches` of the previous build
+ * of this source. A saved node moves to managed OAuth or Gateway credits only
+ * when its source still sets the auth recorded there; any other auth on a saved
+ * node is a choice and stays.
+ *
  * Nothing is ever written into json.pinData — the saved workflow stays clean.
  */
 export async function resolveCredentials(
@@ -222,6 +235,7 @@ export async function resolveCredentials(
 	preferNewCredentialTypes?: readonly string[],
 	setupSelections?: Record<string, ResolvedCredential[]>,
 	requestedCredentialNames?: RequestedCredentialNames,
+	priorManagedAuthSwitches?: ManagedAuthSwitches,
 ): Promise<CredentialResolutionResult> {
 	const preferNewTypes = new Set(preferNewCredentialTypes ?? []);
 	const heldForNewCredentialTypes = new Set<string>();
@@ -297,22 +311,71 @@ export async function resolveCredentials(
 			hasStoredCredential,
 		);
 
-	// Switch the node's parameters so the attached credential type is the active
-	// slot (e.g. set `authentication` to match). No-op when the slot is already
-	// active (never rewrite a valid value) or no switch can reach it (version-gated).
-	const applyManagedAuth = async (node: NodeJSON, credentialType: string): Promise<void> => {
+	// The parameters that make the credential type the active slot (e.g.
+	// `authentication`). Undefined when the slot is already active (never rewrite
+	// a valid value) or no switch can reach it (version-gated).
+	const getManagedAuthActivation = async (node: NodeJSON, credentialType: string) => {
 		let nodeDesc: Awaited<ReturnType<typeof ctx.nodeService.getDescription>> | undefined;
 		try {
 			nodeDesc = await ctx.nodeService.getDescription(node.type, node.typeVersion ?? 1);
 		} catch {
-			return;
+			return undefined;
 		}
 		const credential = nodeDesc?.credentials?.find((cred) => cred.name === credentialType);
-		if (!credential || getCredentialActivationState(node, credential) !== 'activatable') return;
-		const activation = getCredentialActivationParameters(credential.displayOptions);
-		if (Object.keys(activation).length > 0) {
-			node.parameters = { ...node.parameters, ...activation };
+		if (!credential || getCredentialActivationState(node, credential) !== 'activatable') {
+			return undefined;
 		}
+		const activation = getCredentialActivationParameters(credential.displayOptions);
+		return Object.keys(activation).length > 0 ? activation : undefined;
+	};
+
+	// Switch the node's parameters so the attached credential type is the active slot.
+	const applyManagedAuth = async (node: NodeJSON, credentialType: string): Promise<void> => {
+		const activation = await getManagedAuthActivation(node, credentialType);
+		if (activation) node.parameters = { ...node.parameters, ...activation };
+	};
+
+	const savedNodeNames = new Set<string>();
+	const managedAuthSwitches: ManagedAuthSwitches = {};
+
+	// Switch the node's auth to a sibling credential type only when nobody chose
+	// it: a new node, or a saved node whose source still sets the auth an earlier
+	// build switched away from. False keeps the source's auth.
+	const switchAuthToSibling = async (node: NodeJSON, siblingType: string): Promise<boolean> => {
+		const activation = await getManagedAuthActivation(node, siblingType);
+		if (!activation) return true;
+		const sourceAuth: Record<string, unknown> = {};
+		for (const key of Object.keys(activation)) {
+			if (node.parameters?.[key] !== undefined) sourceAuth[key] = node.parameters[key];
+		}
+		if (node.name && savedNodeNames.has(node.name)) {
+			const prior = priorManagedAuthSwitches?.[node.name];
+			const unchanged =
+				prior !== undefined &&
+				Object.keys(activation).every((key) => sourceAuth[key] === prior[key]);
+			if (!unchanged) return false;
+		}
+		if (node.name) managedAuthSwitches[node.name] = sourceAuth;
+		node.parameters = { ...node.parameters, ...activation };
+		return true;
+	};
+
+	// The Gateway credits sibling the node switched to, if any.
+	const switchToGatewaySibling = async (
+		node: NodeJSON,
+		unsupportedType: string,
+	): Promise<string | undefined> => {
+		const siblingType = await resolveSupportedSiblingType(node, unsupportedType);
+		return siblingType && (await switchAuthToSibling(node, siblingType)) ? siblingType : undefined;
+	};
+
+	// The managed-OAuth sibling the node switched to, if any. Returns the type to mock.
+	const switchToManagedOAuth = async (
+		node: NodeJSON,
+		currentType: string,
+	): Promise<string | undefined> => {
+		const siblingType = await resolveManagedOAuthSiblingType(node, currentType);
+		return siblingType && (await switchAuthToSibling(node, siblingType)) ? siblingType : undefined;
 	};
 
 	// Build a map of existing credentials by node name (for updates)
@@ -321,6 +384,7 @@ export async function resolveCredentials(
 		try {
 			const existing = await ctx.workflowService.getAsWorkflowJSON(workflowId);
 			for (const existingNode of existing.nodes ?? []) {
+				if (existingNode.name) savedNodeNames.add(existingNode.name);
 				if (existingNode.credentials && existingNode.name) {
 					existingCredsByNode.set(existingNode.name, existingNode.credentials);
 				}
@@ -500,7 +564,7 @@ export async function resolveCredentials(
 						await attachGatewayCredential();
 						return;
 					}
-					const siblingType = await resolveSupportedSiblingType(node, key);
+					const siblingType = await switchToGatewaySibling(node, key);
 					if (siblingType) {
 						delete creds[key];
 						await attachGatewayCredential(siblingType);
@@ -508,9 +572,8 @@ export async function resolveCredentials(
 					}
 					// Tells the agent why this slot stays open for the user's own credential.
 					if (rejection && node.name) gatewayRejectionsByNode[node.name] ??= rejection;
-					const managedOAuthSibling = await resolveManagedOAuthSiblingType(node, key);
+					const managedOAuthSibling = await switchToManagedOAuth(node, key);
 					if (managedOAuthSibling) {
-						await applyManagedAuth(node, managedOAuthSibling);
 						mockCredential(managedOAuthSibling);
 						return;
 					}
@@ -641,14 +704,13 @@ export async function resolveCredentials(
 			let managedType = credType;
 			const rejection = await getGatewayRejection(node, credType);
 			if (rejection || !(await isGatewayCredentialType(credType))) {
-				const siblingType = await resolveSupportedSiblingType(node, credType);
+				const siblingType = await switchToGatewaySibling(node, credType);
 				if (!siblingType) {
 					if (rejection) gatewayRejectionsByNode[node.name] ??= rejection;
 					// No n8n-credits option — still prefer a managed-OAuth sibling so
 					// setup offers one-click OAuth instead of an API-key form. Nothing
 					// is attached; the slot stays open for setup like today.
-					const managedOAuthSibling = await resolveManagedOAuthSiblingType(node, credType);
-					if (managedOAuthSibling) await applyManagedAuth(node, managedOAuthSibling);
+					await switchToManagedOAuth(node, credType);
 					continue;
 				}
 				managedType = siblingType;
@@ -679,6 +741,7 @@ export async function resolveCredentials(
 		heldForNewCredentialTypes: [...heldForNewCredentialTypes],
 		resolvedCredentialsByNode,
 		gatewayRejectionsByNode,
+		managedAuthSwitches,
 	};
 }
 

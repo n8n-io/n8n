@@ -560,6 +560,65 @@ describe('autoPopulateNodeCredentials', () => {
 			expect(node.parameters.authentication).toBe('apiKey');
 		});
 
+		test('keeps an unsupported auth that the code sets', async () => {
+			const desc = {
+				...makeNodeTypeDescription({ name: 'n8n-nodes-base.service' }),
+				credentials: [
+					{ name: 'serviceOAuth2Api', displayOptions: { show: { authentication: ['oAuth2'] } } },
+					{ name: 'serviceApiKey', displayOptions: { show: { authentication: ['apiKey'] } } },
+				],
+				properties: [
+					{
+						displayName: 'Authentication',
+						name: 'authentication',
+						type: 'options',
+						options: [
+							{ name: 'OAuth2', value: 'oAuth2' },
+							{ name: 'API Key', value: 'apiKey' },
+						],
+						default: 'oAuth2',
+					},
+				],
+			} as unknown as INodeTypeDescription;
+			const node = makeNode({
+				type: 'n8n-nodes-base.service',
+				parameters: { authentication: 'oAuth2' },
+			});
+			const { credentialsService, nodeTypes } = createMocks({
+				usableCredentials: [],
+				nodeTypeDescriptions: new Map([['n8n-nodes-base.service', desc]]),
+			});
+			const aiGatewayService = {
+				isAvailable: vi.fn().mockResolvedValue({
+					available: true,
+					config: {
+						nodes: ['n8n-nodes-base.service'],
+						credentialTypes: ['serviceApiKey'],
+						providerConfig: {
+							serviceApiKey: {
+								gatewayPath: '/v1/gateway/service',
+								urlField: 'url',
+								apiKeyField: 'apiKey',
+							},
+						},
+					},
+				}),
+			} as unknown as import('@/services/ai-gateway.service').AiGatewayService;
+
+			const result = await autoPopulateNodeCredentials(
+				makeWorkflow([node]),
+				user,
+				nodeTypes,
+				credentialsService,
+				projectId,
+				aiGatewayService,
+			);
+
+			expect(node.credentials?.serviceApiKey).toBeUndefined();
+			expect(node.parameters.authentication).toBe('oAuth2');
+			expect(result.assignments).toEqual([]);
+		});
+
 		test('does not rewrite a parameter that already activates the assigned credential type', async () => {
 			// The credential is shown for several auth values; the node already uses
 			// the second one, so assigning n8n credits must not flip it to the first.
