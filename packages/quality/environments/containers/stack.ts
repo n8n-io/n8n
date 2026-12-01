@@ -944,6 +944,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 				);
 				if (current) {
 					await current.stop();
+					resources.untrackContainer(current);
 					const allIndex = containers.indexOf(current);
 					if (allIndex !== -1) containers.splice(allIndex, 1);
 					const n8nIndex = n8nContainers.indexOf(current);
@@ -990,6 +991,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 						n8nContainer,
 						startupTimeoutMs,
 						abortOnContainerExit: options.abortOnContainerExit,
+						disableReuse: true,
 					});
 				} finally {
 					replacementDeadline.dispose();
