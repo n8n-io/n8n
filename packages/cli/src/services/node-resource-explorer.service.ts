@@ -33,6 +33,7 @@ import type {
 import { NodeHelpers } from 'n8n-workflow';
 
 import { CredentialsFinderService } from '@n8n/backend-services';
+import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/modules/agents/utils/credential-model-provider';
 import { normalizeProviderModelId } from '@/modules/agents/utils/provider-model-id';
 import { NodeTypes } from '@/node-types';
 import { DynamicNodeParametersService } from '@/services/dynamic-node-parameters.service';
@@ -487,7 +488,7 @@ export class NodeResourceExplorerService {
 			// (It also covers a credential that can reach no value of this kind at all,
 			// where reporting the parameter gives the caller nothing to act on.)
 			if (listing.options.length === 0) continue;
-			const provider = providerForCredentialType(params.credentialType);
+			const provider = CREDENTIAL_TO_MODEL_PROVIDER[params.credentialType] ?? params.credentialType;
 			const currentValue = normalizeProviderModelId(provider, candidate.currentValue);
 			if (listing.options.some((o) => normalizeProviderModelId(provider, o.value) === currentValue))
 				continue;
@@ -641,14 +642,6 @@ function staticIdentifier(value: string): string | undefined {
 	if (value === '') return undefined;
 	if (value.startsWith('=')) return undefined;
 	return value;
-}
-
-/** Credential types whose model list returns Google ids (`models/<id>`). */
-const GOOGLE_MODEL_CREDENTIAL_TYPES = new Set(['googlePalmApi']);
-
-/** The provider name that `normalizeProviderModelId` expects for a credential type. */
-function providerForCredentialType(credentialType: string): string {
-	return GOOGLE_MODEL_CREDENTIAL_TYPES.has(credentialType) ? 'google' : credentialType;
 }
 
 /**
