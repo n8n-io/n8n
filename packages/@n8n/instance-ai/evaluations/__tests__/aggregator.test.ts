@@ -142,6 +142,23 @@ describe('aggregateResults — case verification status', () => {
 		expect(evaluation.testCases[0].status).toBe('verified');
 	});
 
+	it('counts a build failure on an expectation-graded scenario as a failed trial', () => {
+		const gradedScenario: ExecutionScenario = { ...scenario, expectations: ['replies politely'] };
+		const gradedCase: WorkflowTestCase = {
+			...incompleteTestCase,
+			executionScenarios: [gradedScenario],
+		};
+		const allRuns = [
+			[{ testCase: gradedCase, workflowBuildSuccess: false, executionScenarioResults: [] }],
+		];
+
+		const evaluation = aggregateResults(allRuns, 1);
+
+		expect(evaluation.testCases[0].executionScenarios[0].evaluatedCount).toBe(1);
+		expect(evaluation.testCases[0].executionScenarios[0].passCount).toBe(0);
+		expect(evaluation.testCases[0].status).toBe('verified');
+	});
+
 	it('marks a case notVerified when its only expectations were skipped (prebuilt process gap)', () => {
 		// A process-only case run without a transcript (prebuilt/MCP) judges nothing:
 		// the expectation is absent from every run, so nothing could be verified.
