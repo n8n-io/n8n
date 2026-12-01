@@ -62,11 +62,20 @@ export interface CallableWorkflowInputSchema {
 export type CallableWorkflowDescription =
 	| {
 			callable: true;
+			/** `false` when `allowDraft` fell back to the draft of an unpublished workflow. */
+			published?: false;
 			name: string;
 			description: string | null;
 			inputSchema: CallableWorkflowInputSchema;
+			/** The node names of the workflow version that was read. */
+			nodeNames: string[];
 	  }
 	| { callable: false; reason: CallableWorkflowRefusal };
+
+export interface CallableWorkflowDescribeOptions {
+	/** Fall back to the saved draft when the workflow has no published version. */
+	allowDraft?: boolean;
+}
 
 export interface CallableWorkflowRunOptions {
 	/** How long the call waits for the run, in milliseconds. After that the run goes on, and the result has status `running`. */
@@ -135,21 +144,30 @@ export class CallableWorkflowRunner {
 	) {}
 
 	async check(projectId: string, workflowId: string): Promise<CallableWorkflowCheck> {
-		const checked = await this.load(projectId, workflowId);
+		const checked = await this.load(projectId, workflowId, { preview: true });
 		// The entity stays in the runner, so a caller cannot hand it to its module.
 		return 'reason' in checked ? { callable: false, reason: checked.reason } : { callable: true };
 	}
 
-	/** The name and the description are not versioned. The inputs come from the published version. */
-	async describe(projectId: string, workflowId: string): Promise<CallableWorkflowDescription> {
-		const checked = await this.load(projectId, workflowId);
+	/** The name and the description are not versioned. The inputs come from the published version, or the draft when `allowDraft` is set. */
+	async describe(
+		projectId: string,
+		workflowId: string,
+		options?: CallableWorkflowDescribeOptions,
+	): Promise<CallableWorkflowDescription> {
+		const checked = await this.load(projectId, workflowId, {
+			preview: true,
+			allowDraft: options?.allowDraft,
+		});
 		if ('reason' in checked) return { callable: false, reason: checked.reason };
-		const { workflow, trigger } = checked;
+		const { workflow, trigger, published } = checked;
 		return {
 			callable: true,
+			...(published ? {} : { published: false as const }),
 			name: workflow.name,
 			description: workflow.description ?? null,
 			inputSchema: toInputJsonSchema(trigger),
+			nodeNames: workflow.nodes.map((node) => node.name),
 		};
 	}
 
@@ -163,7 +181,7 @@ export class CallableWorkflowRunner {
 		input: unknown,
 		options: CallableWorkflowRunOptions,
 	): Promise<CallableWorkflowRunResult> {
-		const checked = await this.load(projectId, workflowId);
+		const checked = await this.load(projectId, workflowId, { preview: false });
 		if ('reason' in checked) return { status: 'refused', reason: checked.reason };
 		const { workflow, trigger } = checked;
 
@@ -245,14 +263,22 @@ export class CallableWorkflowRunner {
 		}
 	}
 
-	/** Loads the published version and runs every check that does not need the input. */
+	/**
+	 * Loads the published version and runs every check that does not need the input. A preview
+	 * (`check`, `describe`) does not log a policy denial, because nothing runs. When a workflow
+	 * is not published, a preview also checks the draft so a draft without the trigger reports
+	 * `no_supported_trigger` rather than `not_published`.
+	 */
 	private async load(
 		projectId: string,
 		workflowId: string,
+		{ preview, allowDraft = false }: { preview: boolean; allowDraft?: boolean },
 	): Promise<
-		{ workflow: WorkflowEntity; trigger: CallableTrigger } | { reason: CallableWorkflowRefusal }
+		| { workflow: WorkflowEntity; trigger: CallableTrigger; published: boolean }
+		| { reason: CallableWorkflowRefusal }
 	> {
 		let workflow: WorkflowEntity | null;
+		let published = true;
 		try {
 			workflow = await this.workflowLoader.loadWorkflow(
 				projectId,
@@ -267,21 +293,31 @@ export class CallableWorkflowRunner {
 				workflowId,
 				workflowName: '',
 			});
-			return { reason: draft && isOwnedBy(draft, projectId) ? 'not_published' : 'not_found' };
+			if (!draft || !isOwnedBy(draft, projectId)) return { reason: 'not_found' };
+			if (!preview) return { reason: 'not_published' };
+			workflow = draft;
+			published = false;
 		}
 		if (!workflow || !isOwnedBy(workflow, projectId)) return { reason: 'not_found' };
 
 		const incompatibility = getWorkflowToolIncompatibilityReason(workflow);
 		if (incompatibility) return { reason: incompatibility.reason };
 
-		try {
-			await this.subworkflowPolicyChecker.checkForProject(workflow, projectId);
-		} catch (error) {
-			if (error instanceof SubworkflowPolicyDenialError) return { reason: 'not_callable' };
-			throw error;
+		if (preview) {
+			if (!(await this.subworkflowPolicyChecker.isCallableByProject(workflow, projectId))) {
+				return { reason: 'not_callable' };
+			}
+			if (!published && !allowDraft) return { reason: 'not_published' };
+		} else {
+			try {
+				await this.subworkflowPolicyChecker.checkForProject(workflow, projectId);
+			} catch (error) {
+				if (error instanceof SubworkflowPolicyDenialError) return { reason: 'not_callable' };
+				throw error;
+			}
 		}
 
-		return { workflow, trigger: detectTriggerNode(workflow) };
+		return { workflow, trigger: detectTriggerNode(workflow), published };
 	}
 }
 
