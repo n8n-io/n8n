@@ -900,6 +900,45 @@ describe('AgentMessageList — observation masking', () => {
 		expect(formatOffloadedToolResultsReminder(refs, Number.NaN)).toBeUndefined();
 	});
 
+	it('does not duplicate a visible resumed tool call offloaded path in the masked reminder', () => {
+		const list = new AgentMessageList();
+		list.addResponse([
+			{
+				id: 'masked-step',
+				createdAt: at(1),
+				role: 'assistant',
+				content: [
+					{ ...toolCall, state: 'resolved', output: { _offloaded: true, path: secondPath } },
+				],
+			},
+			{
+				id: 'resumed-host',
+				createdAt: at(2),
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'resumed-call',
+						toolName: 'ledger',
+						input: {},
+						state: 'resolved',
+						output: envelope,
+					},
+				],
+			},
+		]);
+		list.setToolContinuation('resumed-call', 'Continue with the ledger result.');
+		list.completeToolContinuation('resumed-call');
+		list.maskObservedMessages({ lastObservedAt: at(2), lastObservedMessageId: 'resumed-host' });
+
+		expect(list.llmVisibleMessages().map((m) => m.id)).toEqual(['resumed-host']);
+		const { messages } = list.forLlm('base');
+		const firstParts = messages[0].content as Array<{ type: string; text: string }>;
+		expect(firstParts[0].text).toContain(secondPath);
+		expect(firstParts[0].text).not.toContain(path);
+		expect(JSON.stringify(messages).split(path)).toHaveLength(2);
+	});
+
 	it('hides messages at or before the cursor from forLlm while deltas and serialize keep everything', () => {
 		const list = new AgentMessageList();
 		list.addHistory([dbMsgWithId('m1', 'observed history', at(1))]);
