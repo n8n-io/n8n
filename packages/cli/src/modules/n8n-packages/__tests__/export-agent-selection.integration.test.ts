@@ -8,6 +8,7 @@ import {
 } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
 import { FolderFinderService } from '@n8n/backend-services';
+import { WorkflowsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -48,6 +49,7 @@ let repository: AgentRepository;
 let exporter: AgentSelectionExporter;
 
 beforeAll(async () => {
+	Container.get(WorkflowsConfig).ownersEnabled = true;
 	await testModules.loadModules(['n8n-packages', 'agents']);
 	await testDb.init();
 	repository = Container.get(AgentRepository);

@@ -38,7 +38,7 @@ import {
 	WorkflowPublishedVersionRepository,
 } from '@n8n/db';
 import { EventService } from '@n8n/backend-services';
-import type { NodesConfig } from '@n8n/config';
+import { WorkflowsConfig, type NodesConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import * as fastGlob from 'fast-glob';
 import { Cipher } from 'n8n-core';
@@ -118,6 +118,7 @@ describe('SourceControlImportService', () => {
 	const mockFileData = new Map<string, string>();
 
 	beforeAll(async () => {
+		Container.get(WorkflowsConfig).ownersEnabled = true;
 		await testModules.loadModules(['agents']);
 		await testDb.init();
 
@@ -2131,6 +2132,22 @@ describe('SourceControlImportService', () => {
 						expect.objectContaining({ newOwnerUserId: exportedOwner.id, reason: 'import' }),
 					],
 				]);
+			});
+
+			it('ignores the exported email when owners are off', async () => {
+				const config = Container.get(WorkflowsConfig);
+				const member = await createMember();
+				const project = await createTeamProject(undefined, member);
+
+				config.ownersEnabled = false;
+				const ownerUserId = await pullInto(
+					project,
+					makeWorkflowImport({ ownerEmail: member.email }),
+				).finally(() => {
+					config.ownersEnabled = true;
+				});
+
+				expect(ownerUserId).toBe((await getGlobalOwner()).id);
 			});
 
 			it('gives a new workflow to the importing user when the file has no owner email', async () => {

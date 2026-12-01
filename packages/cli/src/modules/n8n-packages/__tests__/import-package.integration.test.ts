@@ -122,6 +122,7 @@ const originalUseWorkflowPublicationService = workflowsConfig.useWorkflowPublica
 
 beforeAll(async () => {
 	workflowsConfig.useWorkflowPublicationService = false;
+	workflowsConfig.ownersEnabled = true;
 	await testModules.loadModules(['n8n-packages']);
 	await testDb.init();
 	// Register node types so the reactivation path's webhook-conflict check can
@@ -426,6 +427,28 @@ describe('Package import owner', () => {
 
 		expect(await storedOwner()).toBe(importer.id);
 		expect(result.workflows[0].ownerUnmatched).toBe(true);
+	});
+
+	it('ignores the owner email and reports no match when owners are off', async () => {
+		workflowsConfig.ownersEnabled = false;
+		const result = await importWithOwnerEmail('unknown@example.com').finally(() => {
+			workflowsConfig.ownersEnabled = true;
+		});
+
+		expect(await storedOwner()).toBe(importer.id);
+		expect(result.workflows[0]).not.toHaveProperty('ownerUnmatched');
+	});
+
+	it('keeps the owner of an existing workflow when owners are off', async () => {
+		await importWithOwnerEmail();
+		await Container.get(WorkflowRepository).update('OWNED', { ownerUserId: null });
+
+		workflowsConfig.ownersEnabled = false;
+		await importWithOwnerEmail(member.email).finally(() => {
+			workflowsConfig.ownersEnabled = true;
+		});
+
+		expect(await storedOwner()).toBeNull();
 	});
 
 	it('keeps a valid owner on update, and fills a missing owner with one audit event', async () => {

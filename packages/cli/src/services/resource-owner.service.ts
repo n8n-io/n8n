@@ -119,9 +119,14 @@ export class ResourceOwnerService {
 	async applyImportedOwner(
 		actor: User | undefined,
 		resource: { type: OwnedResourceType; id: string; isNew: boolean },
-		ownerEmail: string | null | undefined,
+		importedOwnerEmail: string | null | undefined,
 		ctx: OperationContext,
 	) {
+		// When owners are off, an imported email must not change who owns the resource.
+		const { ownersEnabled } = this.globalConfig.workflows;
+		if (!ownersEnabled && !resource.isNew) return { ownerUnmatched: false };
+
+		const ownerEmail = ownersEnabled ? importedOwnerEmail : null;
 		if (ownerEmail === undefined) return { ownerUnmatched: false };
 
 		const store = await this.storeFor(resource.type);

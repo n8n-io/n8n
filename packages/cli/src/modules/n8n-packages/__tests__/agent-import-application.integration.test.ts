@@ -26,6 +26,7 @@ import {
 	type WorkflowSaveContext,
 	type WorkflowPublishContext,
 } from '@n8n/decorators';
+import { WorkflowsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { ConflictError, ForbiddenError } from '@n8n/errors';
 import type { SecurityContext } from '@n8n/permissions';
@@ -137,6 +138,7 @@ let tasks: AgentTaskRepository;
 let orchestrator: ImportOrchestrator;
 
 beforeAll(async () => {
+	Container.get(WorkflowsConfig).ownersEnabled = true;
 	await testModules.loadModules(['skills', 'agents', 'n8n-packages']);
 	await testDb.init();
 	registerSkillUsage();

@@ -8,6 +8,7 @@ import {
 } from '@n8n/backend-test-utils';
 import type { User } from '@n8n/db';
 import { ProjectRepository, WorkflowRepository } from '@n8n/db';
+import { WorkflowsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 
@@ -25,6 +26,7 @@ let owner: User;
 let authOwnerAgent: SuperAgentTest;
 
 beforeAll(async () => {
+	Container.get(WorkflowsConfig).ownersEnabled = true;
 	owner = await createOwnerWithApiKey();
 	Container.get(InstanceSettings).markAsLeader();
 });

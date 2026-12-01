@@ -24,6 +24,7 @@ vi.mock('node:fs/promises');
 import { captor, mock } from 'vitest-mock-extended';
 
 import type { DataTableRepository } from '@n8n/backend-module-data-table';
+import type { GlobalConfig } from '@n8n/config';
 import type { ResourceOwnerService } from '@/services/resource-owner.service';
 
 import type { VariablesService } from '../../../environments.ee/variables/variables.service.ee';
@@ -44,6 +45,7 @@ describe('SourceControlExportService', () => {
 	const sourceControlScopedService = mock<SourceControlScopedService>();
 	const dataTableRepository = mock<DataTableRepository>();
 	const projectRelationRepository = mock<ProjectRelationRepository>();
+	const globalConfig = mock<GlobalConfig>({ workflows: { ownersEnabled: true } });
 
 	const globalAdminContext = new SourceControlContext(
 		Object.assign(new User(), { role: GLOBAL_ADMIN_ROLE }),
@@ -68,6 +70,7 @@ describe('SourceControlExportService', () => {
 		mock<ResourceOwnerService>({
 			findOwnerEmails: async () => new Map([['wf-1', 'owner@test.com']]),
 		}),
+		globalConfig,
 	);
 
 	const personalProject = mock<Project>({ type: 'personal', id: 'personal-1', name: 'Personal' });
@@ -816,6 +819,26 @@ describe('SourceControlExportService', () => {
 				},
 				ownerEmail: 'owner@test.com',
 			});
+		});
+
+		it('should leave out the owner email when owners are off', async () => {
+			workflowRepository.find.mockResolvedValue([
+				Object.assign(new WorkflowEntity(), { id: 'wf-1', nodes: [], parentFolder: null }),
+			]);
+			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
+				new Map([['wf-1', teamProject]]),
+			);
+			globalConfig.workflows.ownersEnabled = false;
+
+			await service
+				.exportWorkflowsToWorkFolder([mock<SourceControlledFile>({ id: 'wf-1' })])
+				.finally(() => {
+					globalConfig.workflows.ownersEnabled = true;
+				});
+
+			const dataCaptor = captor<string>();
+			expect(fsWriteFile).toHaveBeenCalledWith(expect.stringContaining('wf-1'), dataCaptor);
+			expect(JSON.parse(dataCaptor.value)).not.toHaveProperty('ownerEmail');
 		});
 
 		it('should export an explicit null description when the workflow has none', async () => {

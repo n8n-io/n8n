@@ -1,5 +1,6 @@
 import type { SourceControlledFile } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { GlobalConfig } from '@n8n/config';
 import type { Project, SharedCredentials, WorkflowEntity } from '@n8n/db';
 import {
 	FolderRepository,
@@ -85,6 +86,7 @@ export class SourceControlExportService {
 		private readonly dataTableRepository: DataTableRepository,
 		private readonly projectRelationRepository: ProjectRelationRepository,
 		private readonly resourceOwnerService: ResourceOwnerService,
+		private readonly globalConfig: GlobalConfig,
 	) {
 		this.gitFolder = path.join(instanceSettings.n8nFolder, SOURCE_CONTROL_GIT_FOLDER);
 		this.workflowExportFolder = path.join(this.gitFolder, SOURCE_CONTROL_WORKFLOW_EXPORT_FOLDER);
@@ -148,7 +150,10 @@ export class SourceControlExportService {
 		workflowsToBeExported: WorkflowEntity[],
 		owners: Record<string, RemoteResourceOwner>,
 	) {
-		const ownerEmails = await this.resourceOwnerService.findOwnerEmails(workflowsToBeExported);
+		// When owners are off the key stays out, so files match the ones written before owners existed.
+		const ownerEmails = this.globalConfig.workflows.ownersEnabled
+			? await this.resourceOwnerService.findOwnerEmails(workflowsToBeExported)
+			: undefined;
 		await Promise.all(
 			workflowsToBeExported.map(async (workflow) => {
 				const fileName = this.getWorkflowPath(workflow.id);
@@ -162,7 +167,7 @@ export class SourceControlExportService {
 					triggerCount: workflow.triggerCount,
 					versionId: workflow.versionId,
 					owner: owners[workflow.id],
-					ownerEmail: ownerEmails.get(workflow.id) ?? null,
+					...(ownerEmails && { ownerEmail: ownerEmails.get(workflow.id) ?? null }),
 					parentFolderId: workflow.parentFolder?.id ?? null,
 					isArchived: workflow.isArchived,
 					nodeGroups: workflow.nodeGroups ?? [],

@@ -36,6 +36,7 @@ describe('N8nPackagesService', () => {
 		mock(),
 		mock(),
 		mock(),
+		mock(),
 	);
 
 	const user = mock<User>({ id: 'user-1' });

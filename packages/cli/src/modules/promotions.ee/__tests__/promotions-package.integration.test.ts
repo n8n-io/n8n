@@ -39,6 +39,7 @@ import {
 	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
+import { WorkflowsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -150,7 +151,10 @@ import {
 	writeInstancePromotionPackage,
 } from './utils/promotion-fixtures';
 
-beforeAll(async () => await testModules.loadModules(['agents']));
+beforeAll(async () => {
+	Container.get(WorkflowsConfig).ownersEnabled = true;
+	await testModules.loadModules(['agents']);
+});
 const testServer = setupTestServer({
 	reuseServer: true,
 	endpointGroups: ['publicApi'],

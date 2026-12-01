@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { importBlockingIssueSchema } from './import-blocking-issue.schema';
 import { importedSkillSummarySchema, skillImportCountsSchema } from './skill-import.schema';
+import { hiddenFromSpec } from '../openapi-hidden';
 import { Z } from '../../zod-class';
 
 const importPackageSummarySchema = z.object({
@@ -84,11 +85,13 @@ const importedWorkflowSummarySchema = z.object({
 	ownerUnmatched: z
 		.literal(true)
 		.optional()
-		.openapi({
-			description:
-				'Present when the package names an owner by email and no person with that email can own ' +
-				'the workflow in the target project. The import then used the default owner.',
-		}),
+		.openapi(
+			hiddenFromSpec({
+				description:
+					'Present when the package names an owner by email and no person with that email can own ' +
+					'the workflow in the target project. The import then used the default owner.',
+			}),
+		),
 });
 
 const importedAgentChannelSchema = z.discriminatedUnion('status', [
@@ -142,11 +145,13 @@ const importedAgentSummarySchema = z.object({
 	ownerUnmatched: z
 		.literal(true)
 		.optional()
-		.openapi({
-			description:
-				'Present when the package names an owner by email and no person with that email can own ' +
-				'the Agent in the target project. The import then used the default owner.',
-		}),
+		.openapi(
+			hiddenFromSpec({
+				description:
+					'Present when the package names an owner by email and no person with that email can own ' +
+					'the Agent in the target project. The import then used the default owner.',
+			}),
+		),
 });
 
 const removedWorkflowSummarySchema = z.object({
