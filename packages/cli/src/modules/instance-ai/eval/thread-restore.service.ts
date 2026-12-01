@@ -1,9 +1,9 @@
 import {
 	AgentJsonConfigSchema,
+	agentModelSlots,
 	findSeedFolderIssues,
 	findUnbackedSeedWorkflowTools,
 	getAgentModelProviderCredentialTypes,
-	SUB_AGENT_TASK_DIFFICULTIES,
 	type AgentJsonConfig,
 	type InstanceAiEvalRestoreThreadRequest,
 	type InstanceAiEvalSeedAgent,
@@ -483,35 +483,44 @@ export class EvalThreadRestoreService {
 	/** Point each model at the thread project's one credential of its provider's
 	 *  type (among those the allowlist admits), as `resolveNodeCredentials` does
 	 *  for a node. Zero or several candidates keep the blank: the case declared no
-	 *  LLM credential, or any pick would be a guess. */
+	 *  LLM credential, or any pick would be a guess. Covers the main model, the
+	 *  sub-agent tiers, and the memory worker models that will run, by the walker
+	 *  the eval's own-model resolver uses (`agentModelSlots`). Episodic memory's
+	 *  embeddings always run on OpenAI, so its credential (even `managed`) binds
+	 *  to `openAiApi`. */
 	private async bindModelCredentials(
 		config: AgentJsonConfig,
 		projectId: string,
 		allowedCredentialIds?: Set<string>,
 	): Promise<AgentJsonConfig> {
-		const resolve = async (model: string) => {
-			const types = getAgentModelProviderCredentialTypes(getProviderPrefix(model));
-			if (types.length === 0) return undefined;
-			const candidates = (
-				await this.credentialsRepo.findByTypesInProject([...types], projectId)
-			).filter((c) => allowedCredentialIds?.has(c.id) ?? true);
-			return candidates.length === 1 ? candidates[0].id : undefined;
-		};
-
-		const bound = { ...config };
-		const credential = config.model ? await resolve(config.model) : undefined;
-		if (credential) bound.credential = credential;
-		const byDifficulty = config.subAgents?.modelsByDifficulty;
-		if (byDifficulty) {
-			const rebound = { ...byDifficulty };
-			for (const level of SUB_AGENT_TASK_DIFFICULTIES) {
-				const entry = rebound[level];
-				const id = entry && (await resolve(entry.model));
-				if (entry && id) rebound[level] = { ...entry, credential: id };
-			}
-			bound.subAgents = { ...config.subAgents, modelsByDifficulty: rebound };
+		const bindType = async (types: readonly string[]) =>
+			await this.soleAllowedCredential(types, projectId, allowedCredentialIds);
+		const bound = structuredClone(config);
+		for (const { target } of agentModelSlots(bound)) {
+			const id = await bindType(
+				getAgentModelProviderCredentialTypes(getProviderPrefix(target.model)),
+			);
+			if (id) target.credential = id;
 		}
+		const episodic = bound.memory?.episodicMemory;
+		const embeddingId = episodic?.enabled
+			? await bindType(getAgentModelProviderCredentialTypes('openai'))
+			: undefined;
+		if (episodic?.enabled && embeddingId) episodic.credential = embeddingId;
 		return bound;
+	}
+
+	/** The project's one credential of these types that the allowlist admits. */
+	private async soleAllowedCredential(
+		types: readonly string[],
+		projectId: string,
+		allowedCredentialIds?: Set<string>,
+	): Promise<string | undefined> {
+		if (types.length === 0) return undefined;
+		const candidates = (
+			await this.credentialsRepo.findByTypesInProject([...types], projectId)
+		).filter((c) => allowedCredentialIds?.has(c.id) ?? true);
+		return candidates.length === 1 ? candidates[0].id : undefined;
 	}
 
 	/** Rewrite the seed's authored data-table ids to the ones the restore just
