@@ -114,6 +114,7 @@ function makeService(isMultiMain = true) {
 		updates,
 		steering,
 		backgroundJobs,
+		liveness,
 	};
 }
 
@@ -311,6 +312,33 @@ it('relays Stop to the owning main and leaves other and later executions running
 	mainA.service.register({ ...context, executionId: 'execution-3' }, next);
 	await mainA.service.onCancelExecution(context);
 	expect(next.signal.aborted).toBe(false);
+});
+
+describe('Stop of a running execution that no process in reach owns', () => {
+	it('stops it at once in a single process', async () => {
+		const { service, executionService, liveness } = makeService(false);
+		liveness.abandonedBefore.mockReturnValue(new Date('2026-01-01T00:00:00.000Z'));
+		executionService.finalizeCancelledExecution.mockResolvedValue(true);
+
+		expect(await service.requestCancel(context)).toBe(true);
+		expect(executionService.finalizeCancelledExecution).toHaveBeenCalledExactlyOnceWith(
+			running,
+			undefined,
+		);
+	});
+
+	it('stops it only after it missed its heartbeats when other processes can own it', async () => {
+		const { service, executionService, liveness } = makeService(true);
+		const staleBefore = new Date('2026-01-01T00:00:00.000Z');
+		liveness.abandonedBefore.mockReturnValue(staleBefore);
+		executionService.finalizeCancelledExecution.mockResolvedValue(true);
+
+		expect(await service.requestCancel(context)).toBe(true);
+		expect(executionService.finalizeCancelledExecution).toHaveBeenCalledExactlyOnceWith(
+			running,
+			staleBefore,
+		);
+	});
 });
 
 it('keeps pubsub wire compatibility with a main still on the old productionN8nChat payload', async () => {

@@ -121,6 +121,9 @@ describe('AgentChatMessageList — failed run after a history reload', () => {
 		const wrapper = mountList(messages);
 
 		expect(textsIn(wrapper, ERROR_NOTICE)).toEqual([RESTART_ERROR]);
+		expect(textsIn(wrapper, '[data-testid="markdown-chunk"]')).toContain(
+			'Water mills were the first machines.',
+		);
 		wrapper.unmount();
 	});
 
@@ -218,6 +221,9 @@ describe('AgentChatMessageList — failed run in the live stream', () => {
 		const wrapper = mountList(messages);
 
 		expect(textsIn(wrapper, ERROR_NOTICE)).toEqual([PROVIDER_ERROR]);
+		expect(textsIn(wrapper, '[data-testid="markdown-chunk"]')).toContain(
+			'Water mills were the first machines.',
+		);
 		wrapper.unmount();
 	});
 });
