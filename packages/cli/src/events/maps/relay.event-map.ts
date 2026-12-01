@@ -263,6 +263,8 @@ export type RelayEventMap = ModuleEventMap & {
 		user: UserLike;
 		workflowId: string;
 		workflow: IWorkflowDb;
+		/** The version that was live before this publish. Absent on a first publish. */
+		previousActiveVersionId?: string;
 		publicApi: PublicApiCaller;
 		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
@@ -1047,11 +1049,6 @@ export type RelayEventMap = ModuleEventMap & {
 		providerKey: string;
 		vaultType: string;
 		projects: ProjectSummary[];
-	};
-
-	'external-secrets-system-roles-toggled': {
-		userId: string;
-		enabled: boolean;
 	};
 
 	// #endregion

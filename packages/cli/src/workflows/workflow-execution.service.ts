@@ -37,6 +37,7 @@ import type {
 	IWorkflowExecuteAdditionalData,
 	WorkflowExecuteMode,
 	IWorkflowExecutionDataProcess,
+	IWorkflowExecutionTelemetryMetadata,
 	IWorkflowBase,
 	PollCursor,
 } from 'n8n-workflow';
@@ -418,6 +419,7 @@ export class WorkflowExecutionService {
 		pushRef,
 		n8nAuthCookie,
 		waitForWebhook = true,
+		telemetryMetadata,
 	}: {
 		workflowData: IWorkflowBase;
 		payload: WorkflowRequest.ManualRunPayload;
@@ -425,6 +427,7 @@ export class WorkflowExecutionService {
 		pushRef?: string;
 		n8nAuthCookie?: string;
 		waitForWebhook?: boolean;
+		telemetryMetadata?: IWorkflowExecutionTelemetryMetadata;
 	}): Promise<ManualRunResponse> {
 		this.assertManualExecutionAllowed();
 
@@ -586,13 +589,13 @@ export class WorkflowExecutionService {
 			data.projectId = projectId;
 			data.projectName = projectName;
 
+			if (telemetryMetadata) {
+				data.telemetryMetadata = telemetryMetadata;
+			}
+
 			data.encryptedRunnerIdentity = n8nAuthCookie
 				? await this.executionContextService.buildManualExecutionCredentials(n8nAuthCookie)
 				: undefined;
-
-			const offloadingManualExecutionsInQueueMode =
-				this.globalConfig.executions.mode === 'queue' &&
-				process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true';
 
 			/**
 			 * Historically, manual executions in scaling mode ran in the main process,
@@ -601,7 +604,7 @@ export class WorkflowExecutionService {
 			 * Currently, manual executions in scaling mode are offloaded to workers,
 			 * so we persist all details to give workers full access to them.
 			 */
-			if (data.executionMode === 'manual' && offloadingManualExecutionsInQueueMode) {
+			if (data.executionMode === 'manual' && this.globalConfig.executions.mode === 'queue') {
 				data.executionData = createRunExecutionData({
 					binaryDataAccess: data.binaryDataAccess,
 					startData: {
