@@ -20,7 +20,7 @@ import { N8nSpinner } from '@n8n/design-system';
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 
 .spinner {

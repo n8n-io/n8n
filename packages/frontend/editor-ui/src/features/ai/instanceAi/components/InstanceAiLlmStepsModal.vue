@@ -399,14 +399,14 @@ function formatStepCount(count: number): string {
 
 	&:hover {
 		background: var(--background--surface);
-		border-color: var(--color--foreground--tint-2);
+		border-color: var(--border-color--subtle);
 	}
 }
 
 .runButtonSelected,
 .stepButtonSelected {
 	background: var(--background--surface);
-	border-color: var(--color--foreground--tint-2);
+	border-color: var(--border-color--subtle);
 	border-left: 2px solid var(--color--primary);
 
 	&:hover {
@@ -439,7 +439,7 @@ function formatStepCount(count: number): string {
 	min-width: var(--spacing--sm);
 	height: var(--spacing--sm);
 	border-radius: var(--radius--xl);
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
 	color: var(--text-color--subtle);
@@ -447,7 +447,11 @@ function formatStepCount(count: number): string {
 
 .runButtonSelected .runNumber,
 .stepButtonSelected .stepNumber {
-	background: color-mix(in srgb, var(--color--primary) 12%, var(--color--foreground--tint-2));
+	background: color-mix(
+		in srgb,
+		var(--color--primary) 12%,
+		light-dark(var(--color--neutral-white), var(--color--neutral-950))
+	);
 }
 
 .stepButtonCacheBreak:not(.stepButtonSelected) {

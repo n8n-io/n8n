@@ -100,7 +100,7 @@ const warningTooltip = computed<string | undefined>(() => {
 	gap: var(--spacing--sm);
 	padding: var(--spacing--xs) var(--spacing--sm);
 	border-bottom: var(--border);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 
 	&:last-child {
 		border-bottom: none;

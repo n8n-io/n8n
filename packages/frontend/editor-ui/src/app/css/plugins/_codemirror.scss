@@ -14,7 +14,7 @@
 
 #cm-tooltip-container .cm-tooltip-autocomplete {
 	background-color: var(--background--surface) !important;
-	box-shadow: var(--shadow--light);
+	box-shadow: var(--shadow--sm);
 	border: none;
 	border-radius: var(--radius);
 
@@ -82,7 +82,7 @@
 		}
 
 		li[aria-selected] {
-			background-color: var(--color--background);
+			background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 			color: var(--autocomplete--item--color--selected);
 		}
 
@@ -324,7 +324,7 @@
 #cm-tooltip-container .cm-tooltip.cm-completionInfo {
 	background-color: var(--background--surface);
 	border: var(--border);
-	box-shadow: var(--shadow--light);
+	box-shadow: var(--shadow--sm);
 	clip-path: inset(-12px -12px -12px 0); // Clip box-shadow on the left
 	border-left: none;
 	border-bottom-right-radius: var(--radius);
@@ -369,7 +369,7 @@
 #cm-tooltip-container .cm-tooltip-hover {
 	background-color: var(--autocomplete--infobox--color--background);
 	border: var(--border);
-	box-shadow: var(--shadow--light);
+	box-shadow: var(--shadow--sm);
 	border-radius: var(--radius);
 	line-height: var(--line-height--lg);
 	padding: 0;

@@ -456,7 +456,7 @@ const openCommunityRegisterModal = () => {
 	max-width: 260px;
 	margin: 0 var(--spacing--md);
 	border-radius: 10px;
-	background: var(--color--background);
+	background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 }
 
 .chartBar {

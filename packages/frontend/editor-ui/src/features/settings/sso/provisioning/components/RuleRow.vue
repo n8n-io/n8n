@@ -141,7 +141,7 @@ const selectedProjectNames = computed(() => {
 	display: flex;
 	align-items: center;
 	height: 48px;
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border-bottom: var(--border-width) var(--border-style) var(--border-color);
 
 	&:last-child {

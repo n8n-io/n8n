@@ -623,7 +623,7 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 	align-items: center;
 	justify-content: center;
 	gap: var(--spacing--2xs);
-	background: var(--color--background--light-2);
+	background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	color: var(--text-color--subtler);
 	font-size: var(--font-size--sm);
 }

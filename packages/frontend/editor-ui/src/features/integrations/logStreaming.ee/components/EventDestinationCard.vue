@@ -199,7 +199,7 @@ async function onAction(action: string) {
 	align-items: stretch;
 
 	&:hover {
-		box-shadow: var(--shadow--card-hover);
+		box-shadow: var(--shadow--sm);
 	}
 }
 

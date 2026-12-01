@@ -346,7 +346,7 @@ defineExpose({ focus, select });
 .activeDrop {
 	--input--border-color: var(--color--success--accent);
 	--input--border-right-color: var(--color--success--accent);
-	--input--color--background: var(--color--foreground--tint-2);
+	--input--color--background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	--input--border-style: solid;
 
 	:global(.cm-editor) {

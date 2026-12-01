@@ -32,7 +32,7 @@ const classes = computed(() => {
 const edgeStyle = computed(() => ({
 	...(connectionType.value === NodeConnectionTypes.Main ? {} : { strokeDasharray: '5,6' }),
 	strokeWidth: 2,
-	stroke: 'var(--color--foreground--shade-2)',
+	stroke: 'light-dark(var(--color--neutral-500), var(--color--neutral-400))',
 	strokeLinecap: 'round',
 	strokeLinejoin: 'round',
 }));

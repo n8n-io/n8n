@@ -385,7 +385,7 @@ function optionSelected(action: string) {
 	padding-bottom: var(--spacing--xs);
 }
 .ghost {
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	opacity: 0.5;
 }
 .dragging {

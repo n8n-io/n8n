@@ -606,7 +606,7 @@ onBeforeMount(() => {
 	}
 
 	.el-input__prefix {
-		color: var(--color--foreground--shade-1);
+		color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 	}
 
 	&:last-of-type {
@@ -629,7 +629,7 @@ onBeforeMount(() => {
 		margin-right: 3px;
 		border-left-width: 6px;
 		border-top-width: 0;
-		border-bottom-color: var(--border-color--light);
+		border-bottom-color: var(--border-color--subtle);
 		border-right-color: transparent;
 
 		&::after {
@@ -639,7 +639,7 @@ onBeforeMount(() => {
 			margin-left: -6px;
 			border-left-width: 6px;
 			border-top-width: 0;
-			border-bottom-color: var(--color--foreground--tint-2);
+			border-bottom-color: var(--border-color--subtle);
 			border-right-color: transparent;
 		}
 	}

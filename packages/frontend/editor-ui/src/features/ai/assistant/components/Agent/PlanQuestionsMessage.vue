@@ -681,7 +681,7 @@ function onOptionMouseEnter(idx: number) {
 	width: var(--spacing--lg);
 	height: var(--spacing--lg);
 	border-radius: var(--radius);
-	background-color: var(--color--foreground--tint-1);
+	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--medium);
@@ -773,7 +773,7 @@ function onOptionMouseEnter(idx: number) {
 	width: var(--spacing--lg);
 	height: var(--spacing--lg);
 	border-radius: var(--radius);
-	background-color: var(--color--foreground--tint-1);
+	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 }
 
 .pencilIcon {

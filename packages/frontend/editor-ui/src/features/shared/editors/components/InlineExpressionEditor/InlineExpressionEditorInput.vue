@@ -129,7 +129,10 @@ defineExpose({
 	padding-left: var(--spacing--2xs);
 
 	&[aria-readonly='true'] {
-		background-color: var(--input--color--background--disabled, var(--color--background--light-2));
+		background-color: var(
+			--input--color--background--disabled,
+			light-dark(var(--color--neutral-50), var(--color--neutral-950))
+		);
 		border-color: var(--input--border-color--disabled, var(--border-color));
 		color: var(--input--color--disabled, var(--text-color--subtle));
 		cursor: not-allowed;

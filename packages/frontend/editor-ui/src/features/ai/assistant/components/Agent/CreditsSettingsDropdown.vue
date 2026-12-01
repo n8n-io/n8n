@@ -184,7 +184,7 @@ function onGetMoreCredits() {
 	background: var(--background--surface);
 	border: var(--border);
 	border-radius: var(--radius--lg);
-	box-shadow: var(--shadow--light);
+	box-shadow: var(--shadow--sm);
 }
 
 .creditsSection {

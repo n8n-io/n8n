@@ -64,7 +64,7 @@ defineExpose({
 	font-weight: var(--font-weight--medium);
 
 	&:hover {
-		background-color: var(--color--foreground--tint-1);
+		background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	}
 
 	&:active,

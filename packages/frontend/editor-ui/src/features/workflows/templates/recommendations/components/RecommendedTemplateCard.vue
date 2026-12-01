@@ -222,7 +222,7 @@ onBeforeUnmount(() => {
 	cursor: pointer;
 
 	&:hover {
-		box-shadow: var(--shadow--card-hover);
+		box-shadow: var(--shadow--sm);
 
 		.title {
 			color: var(--color--primary);

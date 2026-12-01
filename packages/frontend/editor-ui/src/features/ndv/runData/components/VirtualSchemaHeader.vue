@@ -119,7 +119,7 @@ const emit = defineEmits<{
 	align-items: center;
 	justify-content: center;
 	padding: var(--spacing--3xs);
-	border: 1px solid var(--color--foreground--tint-1);
+	border: 1px solid var(--border-color--subtle);
 	border-radius: var(--radius);
 	background-color: var(--background--surface);
 	margin-right: var(--spacing--2xs);

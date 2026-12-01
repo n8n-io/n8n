@@ -78,7 +78,7 @@ function formatCell(value: unknown): string {
 	white-space: nowrap;
 	position: sticky;
 	top: 0;
-	background: var(--color--background);
+	background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 }
 
 .tr {

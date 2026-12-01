@@ -899,7 +899,7 @@ const table = useVueTable({
 
 	tbody > tr {
 		&:hover {
-			background-color: var(--color--background--light-2);
+			background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 		}
 
 		&:last-child > td {
@@ -920,7 +920,7 @@ const table = useVueTable({
 	/* A group row heads the rows below it: a quiet colour and no hover. */
 	tbody > tr.group-row,
 	tbody > tr.group-row:hover {
-		background-color: var(--color--background--light-2);
+		background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	}
 
 	td {

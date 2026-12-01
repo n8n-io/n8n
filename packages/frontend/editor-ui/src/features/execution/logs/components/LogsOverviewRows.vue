@@ -155,7 +155,7 @@ watch(
 
 			&::-webkit-scrollbar-thumb {
 				border-radius: var(--spacing--4xs);
-				background: var(--color--foreground--shade-1);
+				background: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 			}
 		}
 	}

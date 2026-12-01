@@ -172,14 +172,14 @@ function createInlineExtensions() {
 				borderStyle: 'var(--border-style)',
 				borderColor: 'var(--input--border-color, var(--border-color))',
 				borderRadius: 'var(--radius)',
-				backgroundColor: 'var(--color--foreground--tint-2)',
+				backgroundColor: 'light-dark(var(--color--neutral-white), var(--color--neutral-950))',
 				height: '30px',
 				width: '100%',
 				padding: '0 0 0 var(--spacing--2xs)',
 			},
 			'&.cm-focused': {
 				outline: '0 !important',
-				borderColor: 'var(--color--foreground--shade-1, var(--input--border-color))',
+				borderColor: 'var(--border-color)',
 			},
 			'.cm-content': {
 				fontFamily: 'var(--font-family--monospace)',
@@ -221,14 +221,14 @@ function createExpandedExtensions() {
 				borderStyle: 'var(--border-style)',
 				borderColor: 'var(--input--border-color, var(--border-color))',
 				borderRadius: 'var(--radius--lg)',
-				backgroundColor: 'var(--color--foreground--tint-2)',
+				backgroundColor: 'light-dark(var(--color--neutral-white), var(--color--neutral-950))',
 				minHeight: '120px',
 				width: '100%',
 				padding: 'var(--spacing--2xs) var(--spacing--xs)',
 			},
 			'&.cm-focused': {
 				outline: '0 !important',
-				borderColor: 'var(--color--foreground--shade-1, var(--input--border-color))',
+				borderColor: 'var(--border-color)',
 			},
 			'.cm-content': {
 				fontFamily: 'var(--font-family--monospace)',
@@ -432,11 +432,11 @@ watch(
 	color: var(--text-color--subtler);
 	cursor: pointer;
 	border-radius: 0 0 var(--radius) 0;
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 
 	&:hover {
 		color: var(--text-color--subtle) !important;
-		background-color: var(--color--foreground--tint-1) !important;
+		background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850)) !important;
 	}
 
 	svg {

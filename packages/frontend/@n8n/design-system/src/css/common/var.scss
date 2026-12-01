@@ -18,8 +18,8 @@ $color-transition-base: color 0.2s cubic-bezier(0.645, 0.045, 0.355, 1);
 
 /* Color
 -------------------------- */
-$color-white: var(--color--foreground--tint-2);
-$color-black: var(--color--foreground--shade-1);
+$color-white: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+$color-black: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 
 $color-primary-light-1: var(--color--primary);
 $color-primary-light-4: var(--color--primary--tint-1);
@@ -48,7 +48,7 @@ $color-info-lighter: var(--color--info--tint-2);
 
 // Background
 /// color|1|Background Color|4
-$background-color-base: var(--color--background);
+$background-color-base: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 
 /* Link
 -------------------------- */
@@ -69,11 +69,11 @@ $focus-outline-width: 3px;
 /* Box shadow
 -------------------------- */
 /// boxShadow|1|Shadow|1
-$box-shadow-base: var(--shadow);
+$box-shadow-base: var(--shadow--sm);
 // boxShadow|1|Shadow|1
-$box-shadow-dark: var(--shadow--dark);
+$box-shadow-dark: var(--shadow--md);
 /// boxShadow|1|Shadow|1
-$box-shadow-light: var(--shadow--light);
+$box-shadow-light: var(--shadow--sm);
 
 /* Fill
 -------------------------- */
@@ -109,7 +109,10 @@ $index-tooltip: 2200;
 
 /* Disable base
 -------------------------- */
-$disabled-fill-base: var(--input--color--background--disabled, var(--color--background--light-2));
+$disabled-fill-base: var(
+	--input--color--background--disabled,
+	light-dark(var(--color--neutral-50), var(--color--neutral-950))
+);
 $disabled-color-base: var(--input--color--disabled, var(--text-color--subtle));
 $disabled-border-base: var(--input--border-color--disabled, var(--border-color));
 
@@ -134,10 +137,10 @@ $checkbox-input-border: var(--border);
 
 /// color||Color|0
 $checkbox-disabled-border-color: var(--border-color);
-$checkbox-disabled-input-fill: var(--color--background);
+$checkbox-disabled-input-fill: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 $checkbox-disabled-icon-color: var(--text-color--subtler);
 
-$checkbox-disabled-checked-input-fill: var(--border-color--light);
+$checkbox-disabled-checked-input-fill: var(--border-color--subtle);
 $checkbox-disabled-checked-input-border-color: var(--border-color);
 $checkbox-disabled-checked-icon-color: var(--text-color--subtler);
 
@@ -175,7 +178,10 @@ $checkbox-bordered-mini-height: 28px;
 /// color||Color|0
 $checkbox-button-checked-background-color: var(--color--primary);
 /// color||Color|0
-$checkbox-button-checked-font-color: var(--color--text--tint-3);
+$checkbox-button-checked-font-color: light-dark(
+	var(--color--neutral-white),
+	var(--color--neutral-800)
+);
 /// color||Color|0
 $checkbox-button-checked-border-color: var(--color--primary);
 
@@ -197,7 +203,7 @@ $radio-input-border: var(--border);
 /// color||Color|0
 $radio-input-border-color: var(--border-color);
 /// color||Color|0
-$radio-icon-color: var(--color--text--tint-3);
+$radio-icon-color: light-dark(var(--color--neutral-white), var(--color--neutral-800));
 
 $radio-disabled-input-border-color: $disabled-border-base;
 $radio-disabled-input-fill: $disabled-fill-base;
@@ -241,7 +247,7 @@ $radio-button-checked-background-color: var(--color--primary);
 $radio-button-checked-font-color: var(--background--surface);
 /// color||Color|0
 $radio-button-checked-border-color: var(--color--primary);
-$radio-button-disabled-checked-fill: var(--border-color--light);
+$radio-button-disabled-checked-fill: var(--border-color--subtle);
 
 /* Select
 -------------------------- */
@@ -333,7 +339,7 @@ $messagebox-danger-color: var(--color--danger--accent);
 -------------------------- */
 $message-shadow: $box-shadow-base;
 $message-min-width: 380px;
-$message-background-color: var(--color--background);
+$message-background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 $message-padding: 16px 16px 16px 20px;
 /// color||Color|0
 $message-close-icon-color: var(--text-color--subtler);
@@ -359,7 +365,7 @@ $notification-padding: 14px 26px 14px 13px;
 $notification-radius: 8px;
 $notification-shadow: $box-shadow-light;
 /// color||Color|0
-$notification-border-color: var(--border-color--light);
+$notification-border-color: var(--border-color--subtle);
 $notification-icon-size: 24px;
 $notification-close-font-size: $message-close-size;
 $notification-group-margin-left: 13px;
@@ -429,7 +435,10 @@ $input-border-bottom-right-radius: var(
 $input-border-radius: var(--input--radius, var(--radius));
 $input-border-color-hover: $border-color-hover;
 /// color||Color|0
-$input-background-color: var(--input--color--background, var(--color--foreground--tint-2));
+$input-background-color: var(
+	--input--color--background,
+	light-dark(var(--color--neutral-white), var(--color--neutral-950))
+);
 $input-fill-disabled: $disabled-fill-base;
 $input-color-disabled: $font-color-disabled-base;
 /// color||Color|0
@@ -472,13 +481,12 @@ $cascader-menu-shadow: $box-shadow-light;
 $cascader-node-background-hover: $background-color-base;
 $cascader-node-color-disabled: var(--text-color--subtler);
 $cascader-color-empty: var(--text-color--subtler);
-$cascader-tag-background: var(--color--background);
+$cascader-tag-background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 
 /* Group
 -------------------------- */
 $group-option-flex: 0 0 (math.div(1, 5)) * 100%;
 $group-option-offset-bottom: 12px;
-$group-option-fill-hover: rgba($color-black, 0.06);
 $group-title-color: $color-black;
 $group-title-font-size: $font-size-base;
 $group-title-width: 66px;
@@ -490,8 +498,6 @@ $tab-border-line: 1px solid var(--border-color);
 $tab-header-color-active: var(--text-color--subtler);
 $tab-header-color-hover: var(--text-color);
 $tab-header-color: var(--text-color);
-$tab-header-fill-active: rgba($color-black, 0.06);
-$tab-header-fill-hover: rgba($color-black, 0.06);
 $tab-vertical-header-width: 90px;
 $tab-vertical-header-count-color: $color-white;
 $tab-vertical-header-count-fill: var(--text-color--subtler);
@@ -684,7 +690,7 @@ $dialog-close-top: var(--dialog--close--spacing--top, var(--spacing--lg));
 /* Table
 -------------------------- */
 /// color||Color|0
-$table-border-color: var(--border-color--light);
+$table-border-color: var(--border-color--subtle);
 $table-border: 1px solid $table-border-color;
 /// color||Color|0
 $table-font-color: var(--text-color);
@@ -712,7 +718,7 @@ $popover-background-color: $color-white;
 /// fontSize||Font|1
 $popover-font-size: $font-size-base;
 /// color||Color|0
-$popover-border-color: var(--border-color--light);
+$popover-border-color: var(--border-color--subtle);
 $popover-arrow-size: 6px;
 /// padding||Spacing|3
 $popover-padding: var(--spacing--sm);
@@ -725,13 +731,13 @@ $popover-title-font-color: var(--text-color);
 /* Tooltip
 -------------------------- */
 /// color|1|Color|0
-$tooltip-fill: var(--color--background--shade-2);
+$tooltip-fill: light-dark(var(--color--neutral-950), var(--color--neutral-150));
 /// color|1|Color|0
 $tooltip-color: $color-white;
 /// fontSize||Font|1
 $tooltip-font-size: 12px;
 /// color||Color|0
-$tooltip-border-color: var(--color--background--shade-2);
+$tooltip-border-color: var(--border-color--strong);
 $tooltip-arrow-size: 6px;
 /// padding||Spacing|3
 $tooltip-padding: 10px;
@@ -783,7 +789,7 @@ $badge-size: 18px;
 /* Card
 --------------------------*/
 /// color||Color|0
-$card-border-color: var(--border-color--light);
+$card-border-color: var(--border-color--subtle);
 $card-border-radius: 4px;
 /// padding||Spacing|3
 $card-padding: 20px;
@@ -794,12 +800,7 @@ $card-padding: 20px;
 $slider-main-background-color: var(--color--primary);
 /// color||Color|0
 $slider-runway-background-color: var(--border-color);
-$slider-button-hover-color: function.saturation(
-	--color--primary--h,
-	--color--primary--s,
-	--color--primary--l,
-	8%
-);
+$slider-button-hover-color: var(--color--red-400);
 $slider-stop-background-color: $color-white;
 $slider-disable-color: var(--text-color--subtler);
 $slider-margin: 16px 0;
@@ -857,14 +858,14 @@ $datepicker-icon-color: var(--text-color);
 $datepicker-border-color: $disabled-border-base;
 $datepicker-inner-border-color: var(--border-color);
 /// color||Color|0
-$datepicker-inrange-background-color: var(--border-color--light);
+$datepicker-inrange-background-color: var(--border-color--subtle);
 /// color||Color|0
-$datepicker-inrange-hover-background-color: var(--border-color--light);
+$datepicker-inrange-hover-background-color: var(--border-color--subtle);
 /// color||Color|0
 $datepicker-active-color: var(--color--primary);
 /// color||Color|0
 $datepicker-hover-font-color: var(--color--primary);
-$datepicker-cell-hover-color: var(--color--foreground--tint-2);
+$datepicker-cell-hover-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 
 /* Loading
 --------------------------*/
@@ -896,7 +897,7 @@ $carousel-indicator-out-color: $border-color-hover;
 /* Collapse
 --------------------------*/
 /// color||Color|0
-$collapse-border-color: var(--border-color--light);
+$collapse-border-color: var(--border-color--subtle);
 /// height||Other|4
 $collapse-header-height: 48px;
 /// color||Color|0
@@ -914,7 +915,7 @@ $collapse-content-font-color: var(--text-color);
 
 /* Transfer
 --------------------------*/
-$transfer-border-color: var(--border-color--light);
+$transfer-border-color: var(--border-color--subtle);
 $transfer-border-radius: var(--radius);
 /// height||Other|4
 $transfer-panel-width: 200px;
@@ -956,7 +957,7 @@ $backtop-background-color: $color-white;
 /// color||Color|0
 $backtop-font-color: var(--color--primary);
 /// color||Color|0
-$backtop-hover-background-color: var(--border-color--light);
+$backtop-hover-background-color: var(--border-color--subtle);
 
 /* Link
 --------------------------*/
@@ -985,7 +986,10 @@ $link-info-font-color: var(--color--info);
 /// border||Other|4
 $calendar-border: $table-border;
 /// color||Other|4
-$calendar-selected-background-color: var(--color--background);
+$calendar-selected-background-color: light-dark(
+	var(--color--neutral-125),
+	var(--color--neutral-700)
+);
 $calendar-cell-width: 85px;
 
 /* Form
@@ -996,9 +1000,9 @@ $form-label-font-size: $font-size-base;
 /* Avatar
 --------------------------*/
 /// color||Color|0
-$avatar-font-color: var(--color--text--tint-3);
+$avatar-font-color: light-dark(var(--color--neutral-white), var(--color--neutral-800));
 /// color||Color|0
-$avatar-background-color: var(--color--foreground--shade-1);
+$avatar-background-color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 /// fontSize||Font Size|1
 $avatar-text-font-size: 14px;
 /// fontSize||Font Size|1

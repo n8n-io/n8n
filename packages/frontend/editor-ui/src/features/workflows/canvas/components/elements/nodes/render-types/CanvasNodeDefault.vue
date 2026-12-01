@@ -278,7 +278,7 @@ function onActivate(event: MouseEvent) {
 	@include styles.canvas-node-border-defaults;
 	--trigger-node--radius: 36px;
 	--canvas-node--status-icons--margin: var(--spacing--3xs);
-	--node--icon--color: var(--color--foreground--shade-1);
+	--node--icon--color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 
 	position: relative;
 	height: var(--canvas-node--height);
@@ -417,8 +417,8 @@ function onActivate(event: MouseEvent) {
 	}
 
 	&.placeholder {
-		background: var(--color--foreground--tint-2);
-		border: 2px dashed var(--color--foreground--shade-2);
+		background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+		border: 2px dashed var(--border-color--stronger);
 		cursor: pointer;
 
 		&:hover {

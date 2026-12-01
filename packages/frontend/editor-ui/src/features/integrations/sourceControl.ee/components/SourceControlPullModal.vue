@@ -1044,12 +1044,12 @@ onMounted(() => {
 	flex-direction: column;
 	gap: 2px;
 	&:hover {
-		border-color: var(--color--background);
+		border-color: var(--border-color--subtle);
 	}
 }
 
 .tabActive {
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	color: var(--text-color);
 }
 
@@ -1087,7 +1087,7 @@ onMounted(() => {
 .policyGroupRow {
 	padding: var(--spacing--xs) var(--spacing--sm) var(--spacing--2xs);
 	border-bottom: var(--border);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 
 .policyCard {

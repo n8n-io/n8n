@@ -295,7 +295,7 @@ watch(runningTestRun, (run) => {
 	position: sticky;
 	top: 0;
 	left: 0;
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	z-index: 2;
 }
 

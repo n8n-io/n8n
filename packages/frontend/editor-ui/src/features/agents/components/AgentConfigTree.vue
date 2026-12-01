@@ -240,7 +240,7 @@ function onSectionClick(section: SectionDescriptor) {
 	line-height: var(--line-height--md);
 
 	&:hover {
-		background: var(--color--background--light-2);
+		background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	}
 }
 

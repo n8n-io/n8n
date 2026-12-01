@@ -12,7 +12,7 @@
 		left: 50%;
 		transform: translate(-50%, -50%);
 		border-radius: 4px;
-		color: var(--color--text--tint-3);
+		color: light-dark(var(--color--neutral-white), var(--color--neutral-800));
 		font-family: var(--font-family);
 		font-size: 10px;
 		font-weight: 700;

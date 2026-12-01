@@ -26,7 +26,7 @@ body {
 	padding: 0;
 	font-family: var(--font-family);
 	-webkit-font-smoothing: antialiased;
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	color: var(--text-color);
 }
 

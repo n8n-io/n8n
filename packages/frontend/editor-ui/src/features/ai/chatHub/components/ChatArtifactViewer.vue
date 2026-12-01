@@ -104,7 +104,7 @@ const markdownContent = computed(() => ({
 	width: 100%;
 	display: flex;
 	flex-direction: column;
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	border-left: var(--border-width) var(--border-style) var(--border-color);
 	min-width: 0;
 }
@@ -169,6 +169,6 @@ const markdownContent = computed(() => ({
 	width: 100%;
 	height: 100%;
 	border: none;
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 }
 </style>

@@ -100,8 +100,8 @@ function barWidth(tokens: number): string {
 .card {
 	border-radius: var(--radius);
 	background: var(--background--surface);
-	border: 1px solid var(--color--foreground--tint-2);
-	border-left: 2px solid var(--color--foreground--tint-1);
+	border: 1px solid var(--border-color--subtle);
+	border-left: 2px solid var(--border-color--subtle);
 	overflow: hidden;
 }
 
@@ -157,7 +157,7 @@ function barWidth(tokens: number): string {
 }
 
 .tools {
-	border: 1px solid var(--color--foreground--tint-2);
+	border: 1px solid var(--border-color--subtle);
 	border-radius: var(--radius);
 	overflow: hidden;
 }
@@ -207,7 +207,7 @@ function barWidth(tokens: number): string {
 	margin: 0;
 	padding: var(--spacing--5xs) 0;
 	list-style: none;
-	border-top: 1px solid var(--color--foreground--tint-2);
+	border-top: 1px solid var(--border-color--subtle);
 }
 
 .toolSummary:hover,
@@ -230,7 +230,7 @@ function barWidth(tokens: number): string {
 	min-width: var(--spacing--xl);
 	height: var(--spacing--5xs);
 	border-radius: var(--radius--xl);
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	overflow: hidden;
 }
 

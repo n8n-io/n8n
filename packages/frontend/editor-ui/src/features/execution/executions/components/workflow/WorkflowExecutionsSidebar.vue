@@ -316,7 +316,7 @@ const goToUpgrade = () => {
 
 	& > div {
 		width: 100%;
-		background-color: var(--color--background--light-2);
+		background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 		margin-top: 0 !important;
 	}
 }

@@ -101,7 +101,7 @@ function handleSelectMenu(action: MenuAction) {
 	transition: box-shadow 0.3s ease;
 
 	&:hover {
-		box-shadow: var(--shadow--card-hover);
+		box-shadow: var(--shadow--sm);
 	}
 }
 

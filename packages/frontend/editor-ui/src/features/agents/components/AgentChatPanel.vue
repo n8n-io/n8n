@@ -2529,7 +2529,7 @@ onBeforeUnmount(() => {
 	display: inline-flex;
 	flex-shrink: 0;
 	line-height: inherit;
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 
 	&[data-status='completed'] {
 		color: var(--color--success--accent);

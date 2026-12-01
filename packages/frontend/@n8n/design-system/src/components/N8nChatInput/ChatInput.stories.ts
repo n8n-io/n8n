@@ -212,7 +212,7 @@ const LeadingTemplate: StoryFn = (args, { argTypes }) => ({
 								overflow: hidden;
 								border: var(--border);
 								border-radius: var(--radius--lg);
-								background: var(--color--foreground--tint-2);
+								background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 								color: var(--text-color--subtler);
 							"
 						>
@@ -231,7 +231,7 @@ const LeadingTemplate: StoryFn = (args, { argTypes }) => ({
 									height: 20px;
 									padding: 0;
 									color: white;
-									background: color-mix(in srgb, var(--color--foreground--shade-2) 70%, transparent);
+									background: color-mix(in srgb, light-dark(var(--color--neutral-500), var(--color--neutral-400)) 70%, transparent);
 									border: none;
 									border-radius: 50%;
 									cursor: pointer;

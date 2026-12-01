@@ -86,7 +86,7 @@ async function onSettingsLink() {
 	padding: var(--spacing--sm);
 	border-radius: var(--radius--lg);
 	border: var(--border);
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	box-shadow:
 		rgba(0, 0, 0, 0.1) 0 10px 15px -3px,
 		rgba(0, 0, 0, 0.05) 0 4px 6px -2px;

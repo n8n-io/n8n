@@ -807,7 +807,7 @@ async function onInstanceAiHandoffClick() {
 		code {
 			font-size: var(--font-size--xs);
 			color: var(--text-color--subtle);
-			background: var(--color--background);
+			background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 			padding: var(--spacing--5xs);
 			border-radius: var(--radius);
 		}
@@ -840,7 +840,7 @@ async function onInstanceAiHandoffClick() {
 			padding: var(--spacing--sm);
 			width: 100%;
 			overflow: auto;
-			background: var(--color--background--light-2);
+			background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 
 			code {
 				font-size: var(--font-size--sm);

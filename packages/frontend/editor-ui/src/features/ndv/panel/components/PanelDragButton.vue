@@ -53,7 +53,7 @@ const onDragStart = () => {
 	align-items: baseline;
 	gap: var(--spacing--3xs);
 	padding: var(--spacing--4xs) var(--spacing--3xs) 0 var(--spacing--3xs);
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	border: var(--border);
 	border-bottom: none;
 	border-top-left-radius: var(--radius);

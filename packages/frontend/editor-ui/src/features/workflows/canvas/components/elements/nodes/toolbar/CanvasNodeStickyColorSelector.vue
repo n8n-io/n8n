@@ -152,7 +152,7 @@ onBeforeUnmount(() => {
 	height: 20px;
 	border-width: 1px;
 	border-style: solid;
-	border-color: var(--color--foreground--shade-2);
+	border-color: var(--border-color--stronger);
 	border-radius: 50%;
 	background: var(--sticky--color--background);
 

@@ -162,7 +162,7 @@ registerKeyHook(`CategoryLeft_${props.category}`, {
 .mouseOverTooltip {
 	opacity: 0;
 	margin-left: var(--spacing--3xs);
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	&:hover {
 		color: var(--color--primary);
 	}

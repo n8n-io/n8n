@@ -229,7 +229,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 .CalendarCellTrigger:hover:not([data-disabled]):not([data-selection-start='true']):not(
 		[data-selection-end='true']
 	) {
-	background-color: var(--color--foreground--tint-1);
+	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 }
 
 .CalendarCellTrigger[data-disabled] {
@@ -249,7 +249,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 
 .CalendarCellTrigger[data-highlighted],
 .CalendarCellTrigger[data-selected] {
-	background: var(--color--foreground--tint-1);
+	background: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	border-radius: 0;
 }
 
@@ -285,7 +285,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 .PopoverContent {
 	border-radius: 4px;
 	border: var(--border);
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	box-shadow: 0 6px 16px 0 rgba(68, 28, 23, 0.06);
 	animation-duration: 400ms;
 	animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
@@ -293,7 +293,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 	z-index: 9999;
 }
 .PopoverContent:focus {
-	box-shadow: var(--shadow);
+	box-shadow: var(--shadow--sm);
 }
 .PopoverContent[data-state='open'][data-side='top'] {
 	animation-name: slideDownAndFade;

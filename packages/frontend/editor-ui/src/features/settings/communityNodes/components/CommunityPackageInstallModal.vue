@@ -217,7 +217,7 @@ const onLearnMoreLinkClick = () => {
 	align-items: center;
 	border: var(--border-width) var(--border-style) var(--color--info--tint-1);
 	border-radius: var(--radius);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 
 	button {
 		& > span {

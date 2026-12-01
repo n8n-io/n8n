@@ -445,7 +445,7 @@ onBeforeMount(() => {
 	width: 28px;
 	height: 28px;
 	border-radius: 50%;
-	background: var(--color--background);
+	background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	color: var(--text-color--subtler);
 
 	.compact & {
@@ -498,7 +498,7 @@ onBeforeMount(() => {
 	.user & {
 		padding: var(--spacing--2xs) var(--spacing--sm);
 		border-radius: var(--radius--xl);
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		white-space-collapse: preserve-breaks;
 		width: fit-content;
 		max-width: 100%;

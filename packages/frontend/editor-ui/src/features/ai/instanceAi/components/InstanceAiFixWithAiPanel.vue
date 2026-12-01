@@ -142,7 +142,10 @@ const title = computed(() =>
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--lg);
 	color: var(--text-color--subtle);
-	background: light-dark(var(--color--background), var(--color--neutral-850));
+	background: light-dark(
+		light-dark(var(--color--neutral-125), var(--color--neutral-700)),
+		var(--color--neutral-850)
+	);
 	border: var(--border);
 	border-radius: var(--radius);
 	white-space: pre-wrap;

@@ -758,7 +758,7 @@ async function handleCopyLink(tab: PreviewTab) {
 
 .contextMenu {
 	min-width: 180px;
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border: var(--border);
 	border-radius: var(--radius--lg);
 	padding: var(--spacing--3xs);
@@ -784,7 +784,7 @@ async function handleCopyLink(tab: PreviewTab) {
 	outline: none;
 
 	&[data-highlighted] {
-		background-color: var(--color--foreground--tint-1);
+		background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	}
 }
 </style>

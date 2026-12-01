@@ -268,7 +268,7 @@ const groupedExecutionErrors = computed(() => {
 }
 
 .running {
-	color: hsl(var(--color--primary--h), var(--color--primary--s), var(--color--primary--l));
+	color: var(--color--red-400);
 
 	&.absoluteSpinner {
 		width: 100%;
@@ -277,7 +277,7 @@ const groupedExecutionErrors = computed(() => {
 		align-items: center;
 		justify-content: center;
 		font-size: 3.75em;
-		color: hsla(var(--color--primary--h), var(--color--primary--s), var(--color--primary--l), 0.7);
+		color: oklch(from var(--color--red-400) l c h / 0.7);
 		position: absolute;
 		left: 0;
 		top: 0;
@@ -305,6 +305,6 @@ const groupedExecutionErrors = computed(() => {
 }
 
 .disabled {
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 }
 </style>

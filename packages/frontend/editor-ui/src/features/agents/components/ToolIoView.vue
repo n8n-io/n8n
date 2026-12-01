@@ -236,7 +236,7 @@ const toolNodeUi = computed<INodeUi | null>(() => {
 .paneTitle {
 	padding: var(--spacing--3xs) var(--spacing--2xs);
 	border-bottom: var(--border);
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--medium);
 	color: var(--text-color--subtler);

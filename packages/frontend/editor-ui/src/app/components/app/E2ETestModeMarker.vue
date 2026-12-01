@@ -38,7 +38,7 @@ const settingsStore = useSettingsStore();
 	padding: var(--spacing--4xs);
 	border-radius: 0 0 var(--radius--3xs) var(--radius--3xs);
 	background-color: var(--color--danger--accent);
-	color: var(--color--text--tint-3);
+	color: light-dark(var(--color--neutral-white), var(--color--neutral-800));
 	font-size: var(--font-size--2xs);
 	line-height: 1;
 }

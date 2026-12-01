@@ -307,7 +307,7 @@ onMounted(() => {
 	--resource-center--color--background--search: white;
 	--resource-center--border-color--search: color-mix(
 		in srgb,
-		var(--color--foreground--shade-1) 18%,
+		light-dark(var(--color--neutral-250), var(--color--neutral-700)) 18%,
 		transparent
 	);
 	--resource-center--icon-color--search: var(--text-color--subtler);
@@ -320,12 +320,12 @@ onMounted(() => {
 		0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 1px 3px -1px rgba(0, 0, 0, 0.1);
 	--resource-center--color--background--card-tag: color-mix(
 		in srgb,
-		var(--color--foreground--tint-2) 9%,
-		var(--color--background)
+		light-dark(var(--color--neutral-white), var(--color--neutral-950)) 9%,
+		light-dark(var(--color--neutral-125), var(--color--neutral-700))
 	);
 	--resource-center--border-color--card-tag: color-mix(
 		in srgb,
-		var(--color--foreground--shade-1) 10%,
+		light-dark(var(--color--neutral-250), var(--color--neutral-700)) 10%,
 		transparent
 	);
 	--resource-center--color--text--card-tag: var(--text-color);

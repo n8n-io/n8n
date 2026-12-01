@@ -700,7 +700,7 @@ function onDialogOpenUpdate(open: boolean) {
 		justify-content: center;
 
 		&:hover {
-			background-color: var(--color--background);
+			background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		}
 	}
 

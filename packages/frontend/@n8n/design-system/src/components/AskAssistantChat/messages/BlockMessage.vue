@@ -48,7 +48,7 @@ const { renderMarkdown } = useMarkdown();
 <style lang="scss" module>
 .block {
 	font-size: var(--font-size--2xs);
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border: var(--border);
 	border-radius: var(--radius);
 	word-break: break-word;

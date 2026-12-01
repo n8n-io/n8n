@@ -158,7 +158,7 @@ const dataTableHasDependents = computed(() => hasDependencies(props.dataTable.id
 	cursor: pointer;
 
 	&:hover {
-		box-shadow: var(--shadow--card-hover);
+		box-shadow: var(--shadow--sm);
 	}
 }
 

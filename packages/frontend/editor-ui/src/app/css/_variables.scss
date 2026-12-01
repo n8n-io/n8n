@@ -11,7 +11,7 @@ $custom-font-light: var(--text-color--subtler);
 $custom-font-very-light: var(--text-color--subtler);
 
 $custom-expression-text: var(--color--secondary--accent);
-$custom-expression-background: var(--color--background--light-2);
+$custom-expression-background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 
 // Warning tooltip
 $warning-tooltip-color: var(--color--danger--accent);
@@ -22,13 +22,13 @@ $header-height: calc(var(--header--height) * 1px);
 // sidebar
 $sidebar-width: 42px;
 $sidebar-expanded-width: 200px;
-$sidebar-inactive-color: var(--color--foreground--shade-2);
+$sidebar-inactive-color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 $sidebar-active-color: var(--color--primary);
 
 // gifts notification
 $gift-notification-active-color: var(--color--primary);
 $gift-notification-inner-color: var(--color--primary);
-$gift-notification-outer-color: var(--color--text--tint-3);
+$gift-notification-outer-color: light-dark(var(--color--neutral-white), var(--color--neutral-800));
 
 // based on element.io breakpoints
 $breakpoint-2xs: 600px;
@@ -46,19 +46,31 @@ $tag-close-background-hover-color: var(--text-color);
 // Node creator
 $node-creator-width: 385px;
 $node-creator-text-color: var(--text-color);
-$node-creator-select-background-color: var(--color--background);
+$node-creator-select-background-color: light-dark(
+	var(--color--neutral-125),
+	var(--color--neutral-700)
+);
 $node-creator-background-color: var(--background--surface);
 $node-creator-search-background-color: var(--background--surface);
 $node-creator-border-color: var(--border-color);
 $node-creator-item-hover-border-color: var(--text-color--subtler);
 $node-creator-arrow-color: var(--text-color--subtler);
 $node-creator-no-results-background-color: var(--background--surface);
-$node-creator-close-button-color: var(--color--text--tint-3);
-$node-creator-search-clear-color: var(--color--text--tint-3);
+$node-creator-close-button-color: light-dark(
+	var(--color--neutral-white),
+	var(--color--neutral-800)
+);
+$node-creator-search-clear-color: light-dark(
+	var(--color--neutral-white),
+	var(--color--neutral-800)
+);
 $node-creator-search-clear-background-color: var(--text-color--subtler);
 $node-creator-search-clear-background-color-hover: var(--text-color--subtle);
 $node-creator-search-placeholder-color: var(--text-color--subtler);
-$node-creator-subcategory-panel-header-bacground-color: var(--color--background);
+$node-creator-subcategory-panel-header-bacground-color: light-dark(
+	var(--color--neutral-125),
+	var(--color--neutral-700)
+);
 $node-creator-description-color: var(--text-color--subtle);
 
 // trigger icon
@@ -71,7 +83,10 @@ $drawer-background-color: var(--background--surface);
 // updates-panel
 $updates-panel-info-url-color: var(--color--primary);
 $updates-panel-border: var(--border);
-$updates-panel-dark-background-color: var(--color--background--light-2);
+$updates-panel-dark-background-color: light-dark(
+	var(--color--neutral-50),
+	var(--color--neutral-950)
+);
 $updates-panel-description-text-color: var(--text-color--subtle);
 $updates-panel-text-color: var(--text-color);
 
@@ -80,7 +95,10 @@ $version-card-name-text-color: var(--text-color--subtle);
 $version-card-background-color: var(--background--surface);
 $version-card-border: var(--border);
 $version-card-description-text-color: var(--text-color--subtle);
-$version-card-release-date-text-color: var(--color--foreground--shade-2);
+$version-card-release-date-text-color: light-dark(
+	var(--color--neutral-500),
+	var(--color--neutral-400)
+);
 
 // supplemental node types
 $supplemental-node-types: ai_chain ai_document ai_embedding ai_languageModel ai_memory

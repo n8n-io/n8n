@@ -358,8 +358,8 @@ async function toggleMCPAccess(enabled: boolean) {
 }
 
 .cardArchived {
-	background-color: var(--color--background--light-2);
-	border-color: var(--color--foreground--tint-1);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
+	border-color: var(--border-color--subtle);
 	color: var(--text-color--subtle);
 }
 

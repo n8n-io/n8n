@@ -162,7 +162,7 @@ const ssoKey = (key: string) => i18n.baseText(`settings.sso.settings.${key}` as 
 }
 
 .callout {
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	border-color: var(--border-color);
 
 	:global(.n8n-callout-icon svg) {

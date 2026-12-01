@@ -388,7 +388,7 @@ function onRetryMenuItemSelect(action: string): void {
 .showGap {
 	margin-bottom: var(--spacing--2xs);
 	.executionLink {
-		border-bottom: 1px solid var(--color--foreground--shade-1);
+		border-bottom: 1px solid var(--border-color);
 	}
 }
 </style>

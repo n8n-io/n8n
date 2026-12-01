@@ -465,7 +465,7 @@ defineExpose({ credentialId, currentSettings, validationError: null, loading: se
 	margin: 0;
 	padding: var(--spacing--xs);
 	padding-right: calc(var(--spacing--2xl) + var(--spacing--lg));
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border-radius: var(--radius);
 	font-size: var(--font-size--2xs);
 	line-height: var(--line-height--xl);

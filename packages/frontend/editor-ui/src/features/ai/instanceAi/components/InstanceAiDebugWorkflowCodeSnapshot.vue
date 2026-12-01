@@ -130,7 +130,7 @@ function formatStatus(success: boolean): string {
 
 <style lang="scss" module>
 .root {
-	border: 1px solid var(--color--foreground--tint-2);
+	border: 1px solid var(--border-color--subtle);
 	border-radius: var(--radius);
 	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	overflow: hidden;
@@ -185,7 +185,7 @@ function formatStatus(success: boolean): string {
 	flex-direction: column;
 	gap: var(--spacing--3xs);
 	padding: var(--spacing--3xs) var(--spacing--2xs);
-	border-top: 1px solid var(--color--foreground--tint-2);
+	border-top: 1px solid var(--border-color--subtle);
 	background: var(--background--surface);
 }
 
@@ -236,7 +236,7 @@ function formatStatus(success: boolean): string {
 .code {
 	margin: 0;
 	padding: var(--spacing--3xs) var(--spacing--2xs);
-	border: 1px solid var(--color--foreground--tint-2);
+	border: 1px solid var(--border-color--subtle);
 	border-radius: var(--radius);
 	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	font-family: monospace;

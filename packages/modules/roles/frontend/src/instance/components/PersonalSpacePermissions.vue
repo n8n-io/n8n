@@ -153,7 +153,10 @@ function toggleLabel(group: PersonalSpaceGroup): string {
 	margin-top: var(--spacing--2xs);
 	/* The info callout is white by default. On the white card it needs the page
 	   background to read as a callout. */
-	--callout--color--background--info: var(--color--background);
+	--callout--color--background--info: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 }
 
 /* The link keeps the callout's text color; the underline marks it as a link.

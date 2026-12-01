@@ -602,7 +602,7 @@ async function dismissContext(key: string) {
 .archivedBadge {
 	font-size: var(--font-size--3xs);
 	color: var(--text-color--subtler);
-	background: var(--color--foreground--tint-1);
+	background: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	padding: var(--spacing--5xs) var(--spacing--3xs);
 	border-radius: var(--radius--sm);
 	flex-shrink: 0;

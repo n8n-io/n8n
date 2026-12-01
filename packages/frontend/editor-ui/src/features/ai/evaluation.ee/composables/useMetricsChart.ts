@@ -10,9 +10,7 @@ export function useMetricsChart() {
 		primary: useCssVar('--color--primary', document.body).value ?? '',
 		textBase: useCssVar('--text-color--subtle', document.body).value ?? '',
 		backgroundXLight: useCssVar('--background--surface', document.body).value ?? '',
-		foregroundLight: useCssVar('--color--foreground--tint-1', document.body).value ?? '',
 		foregroundBase: useCssVar('--border-color', document.body).value ?? '',
-		foregroundDark: useCssVar('--color--foreground--shade-1', document.body).value ?? '',
 	};
 
 	function generateChartData(

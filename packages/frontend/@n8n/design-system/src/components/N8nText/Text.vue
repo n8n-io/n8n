@@ -185,11 +185,11 @@ const classes = computed(() => {
 }
 
 .foreground-dark {
-	color: var(--color--foreground--shade-1);
+	color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 }
 
 .foreground-xdark {
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 }
 
 .align-left {

@@ -468,7 +468,7 @@ const typeOptions = [
 	justify-content: flex-end;
 	margin-top: var(--spacing--sm);
 	padding-top: var(--spacing--sm);
-	border-top: var(--border-width) solid var(--color--foreground--tint-1);
+	border-top: var(--border-width) solid var(--border-color--subtle);
 }
 
 .editHead {
@@ -505,7 +505,7 @@ const typeOptions = [
 }
 
 .defCard {
-	border: var(--border-width) solid var(--color--foreground--tint-1);
+	border: var(--border-width) solid var(--border-color--subtle);
 	border-radius: var(--radius);
 	padding: var(--spacing--xs) var(--spacing--sm);
 	background-color: var(--background--surface);
@@ -522,7 +522,7 @@ const typeOptions = [
 .chip {
 	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--3xs);
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	color: var(--text-color);
 	border-radius: var(--radius--sm);
 	padding: var(--spacing--5xs) var(--spacing--3xs);

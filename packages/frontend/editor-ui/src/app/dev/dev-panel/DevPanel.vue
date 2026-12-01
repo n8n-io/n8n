@@ -730,7 +730,7 @@ async function copyAllAnnotations() {
 	padding: 0;
 	border-radius: 50%;
 	background: var(--color--primary);
-	color: var(--color--background);
+	color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -739,7 +739,7 @@ async function copyAllAnnotations() {
 	font-family: inherit;
 	line-height: 1;
 	box-shadow: 0 2px 6px var(--color--black-alpha-400);
-	border: 2px solid var(--color--background);
+	border: 2px solid var(--border-color--subtle);
 	cursor: pointer;
 	user-select: none;
 	transition: transform 80ms ease;

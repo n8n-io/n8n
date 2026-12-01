@@ -2202,7 +2202,7 @@ onBeforeUnmount(() => {
 	padding: var(--spacing--sm);
 	border: var(--border-width) var(--border-style) var(--border-color);
 	border-radius: var(--radius);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 
 .time-saved-warning {
@@ -2329,12 +2329,12 @@ onBeforeUnmount(() => {
 	align-items: center;
 	font-weight: var(--font-weight--medium);
 	padding: var(--spacing--xs) var(--spacing--md);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	color: var(--text-color);
 
 	border: 0;
 	border-top: var(--border);
-	box-shadow: var(--shadow--light);
+	box-shadow: var(--shadow--sm);
 	clip-path: inset(-12px 0 0 0);
 
 	&:not([disabled]) {

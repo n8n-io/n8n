@@ -29,7 +29,7 @@
 
 		&.is-disabled {
 			cursor: not-allowed;
-			border-color: var(--border-color--light);
+			border-color: var(--border-color--subtle);
 		}
 
 		& + .el-radio.is-bordered {

@@ -68,7 +68,7 @@ const getSize = (size: AvatarSize): number => AVATAR_SIZES[size];
 .empty {
 	display: block;
 	border-radius: 50%;
-	background-color: var(--color--foreground--shade-1);
+	background-color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 	opacity: 0.3;
 }
 

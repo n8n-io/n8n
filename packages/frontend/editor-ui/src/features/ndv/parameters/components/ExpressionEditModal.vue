@@ -348,7 +348,7 @@ const onResizeThrottle = useThrottleFn(onResize, 10);
 
 .output {
 	[aria-readonly] {
-		background: var(--color--background--light-2);
+		background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	}
 }
 

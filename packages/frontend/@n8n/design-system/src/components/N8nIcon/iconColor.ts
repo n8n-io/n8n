@@ -11,8 +11,8 @@ const colorMap: Record<IconColor, string> = {
 	danger: '--color--danger--accent',
 	success: '--color--success--accent',
 	warning: '--color--warning--accent',
-	'foreground-dark': '--color--foreground--shade-1',
-	'foreground-xdark': '--color--foreground--shade-2',
+	'foreground-dark': '--icon-color--subtle',
+	'foreground-xdark': '--icon-color',
 };
 
 /**

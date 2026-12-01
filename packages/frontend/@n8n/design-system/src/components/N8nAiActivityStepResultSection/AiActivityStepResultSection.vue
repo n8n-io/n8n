@@ -8,7 +8,7 @@
 .resultSection {
 	font-size: var(--font-size--sm);
 	color: var(--text-color--subtler);
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border-radius: var(--radius--xs);
 	margin-top: var(--spacing--2xs);
 	border: var(--border);

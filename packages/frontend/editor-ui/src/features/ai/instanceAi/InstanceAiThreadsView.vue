@@ -343,7 +343,7 @@ async function handleAgentThreadAction(
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--xl);
 	color: var(--text-color--subtle);
-	background: var(--color--background--light-2);
+	background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	border: var(--border);
 	border-color: var(--color--primary);
 	border-radius: var(--radius);

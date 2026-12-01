@@ -736,7 +736,7 @@ defineExpose({
 }
 
 .body {
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	border: var(--border);
 	border-top: 0;
 	border-bottom: 0;
@@ -852,7 +852,7 @@ defineExpose({
 	&:has([data-feedback-expanded]) {
 		right: 0;
 		padding-top: 0;
-		background-color: var(--color--background--light-2);
+		background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	}
 }
 
@@ -862,7 +862,7 @@ defineExpose({
 	width: 100%;
 	border-left: var(--border);
 	border-right: var(--border);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 
 	> :first-child {
 		width: 90%;
@@ -871,7 +871,7 @@ defineExpose({
 
 .inputWrapper {
 	padding: var(--spacing--4xs) var(--spacing--2xs) var(--spacing--xs);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	width: 100%;
 	position: relative;
 	border-left: var(--border);

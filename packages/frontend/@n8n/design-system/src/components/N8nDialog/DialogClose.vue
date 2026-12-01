@@ -50,7 +50,7 @@ const { t } = useI18n();
 	cursor: pointer;
 
 	&:hover {
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	}
 
 	&:focus {

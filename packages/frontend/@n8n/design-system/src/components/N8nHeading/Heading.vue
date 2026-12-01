@@ -162,7 +162,7 @@ const classes = computed(() => {
 }
 
 .text-xlight {
-	color: var(--color--text--tint-3);
+	color: light-dark(var(--color--neutral-white), var(--color--neutral-800));
 }
 
 .danger {

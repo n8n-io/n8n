@@ -96,7 +96,7 @@ function handleConfirm() {
 	border-radius: var(--radius--lg);
 	background-color: var(--background--surface);
 	width: 288px;
-	box-shadow: var(--shadow);
+	box-shadow: var(--shadow--sm);
 }
 
 .content {

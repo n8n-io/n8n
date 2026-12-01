@@ -2323,7 +2323,7 @@ defineExpose({ enterEditMode });
 
 <style lang="scss" module>
 .infoIcon {
-	color: var(--color--foreground--shade-1);
+	color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 }
 
 .center {
@@ -2646,7 +2646,7 @@ defineExpose({ enterEditMode });
 }
 
 .resetCollapseButton {
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 }
 
 @container (max-width: 240px) {
@@ -2773,7 +2773,7 @@ defineExpose({ enterEditMode });
 		left: 0;
 		width: 100%;
 		height: 100%;
-		background: var(--color--foreground--tint-2);
+		background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 		opacity: 0.5;
 		z-index: -1;
 	}

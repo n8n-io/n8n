@@ -377,7 +377,7 @@ onClickOutside(
 
 	li {
 		height: $--item-height;
-		background-color: var(--color--foreground--tint-2);
+		background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 		padding: $--item-padding;
 		margin: 0;
 		line-height: $--item-line-height;

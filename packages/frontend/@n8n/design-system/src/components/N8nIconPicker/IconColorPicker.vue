@@ -165,7 +165,7 @@ defineExpose({ isOpen });
 	transition: border-color 0.15s ease;
 
 	&:hover {
-		border-color: var(--color--foreground--shade-1);
+		border-color: var(--border-color);
 	}
 
 	&.active {

@@ -70,7 +70,7 @@ function formatCharCount(count: number): string {
 .card {
 	border-radius: var(--radius);
 	background: var(--background--surface);
-	border: 1px solid var(--color--foreground--tint-2);
+	border: 1px solid var(--border-color--subtle);
 	overflow: hidden;
 }
 

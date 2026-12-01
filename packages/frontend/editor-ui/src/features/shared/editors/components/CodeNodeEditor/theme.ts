@@ -194,7 +194,7 @@ export const codeEditorTheme = ({ isReadOnly, minHeight, maxHeight, rows }: Them
 		},
 		'.cm-foldPlaceholder': {
 			color: 'var(--text-color--subtle)',
-			backgroundColor: 'var(--color--background)',
+			backgroundColor: 'light-dark(var(--color--neutral-125), var(--color--neutral-700))',
 			border: 'var(--border)',
 		},
 		'.cm-lintRange-error': {
@@ -222,7 +222,7 @@ export const codeEditorTheme = ({ isReadOnly, minHeight, maxHeight, rows }: Them
 			padding: 'var(--spacing--4xs) var(--spacing--2xs)',
 		},
 		'.cm-panels': {
-			background: 'var(--color--background--light-2)',
+			background: 'light-dark(var(--color--neutral-50), var(--color--neutral-950))',
 			color: 'var(--text-color--subtle)',
 		},
 		'.cm-panels-bottom': {
@@ -230,7 +230,7 @@ export const codeEditorTheme = ({ isReadOnly, minHeight, maxHeight, rows }: Them
 		},
 		'.cm-textfield': {
 			color: 'var(--text-color)',
-			background: 'var(--color--foreground--tint-2)',
+			background: 'light-dark(var(--color--neutral-white), var(--color--neutral-950))',
 			borderRadius: 'var(--radius)',
 			border: 'var(--border)',
 			fontSize: '90%',
@@ -258,7 +258,7 @@ export const codeEditorTheme = ({ isReadOnly, minHeight, maxHeight, rows }: Them
 			outline: 'none',
 			border: 'var(--border)',
 			color: 'var(--text-color)',
-			backgroundColor: 'var(--color--foreground--tint-2)',
+			backgroundColor: 'light-dark(var(--color--neutral-white), var(--color--neutral-950))',
 			backgroundImage: 'none',
 			borderRadius: 'var(--radius)',
 			fontSize: '90%',

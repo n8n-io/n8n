@@ -259,7 +259,7 @@ function onAction(action: string) {
 	cursor: pointer;
 
 	&:hover {
-		box-shadow: var(--shadow--card-hover);
+		box-shadow: var(--shadow--sm);
 	}
 }
 

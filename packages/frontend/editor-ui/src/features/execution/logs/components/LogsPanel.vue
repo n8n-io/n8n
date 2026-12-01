@@ -281,7 +281,7 @@ function handleChangeOutputTableColumnCollapsing(columnName: string | null) {
 	min-height: 0;
 	flex-basis: 0;
 	border-top: var(--border);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 
 	.poppedOut & {
 		border-top: none;

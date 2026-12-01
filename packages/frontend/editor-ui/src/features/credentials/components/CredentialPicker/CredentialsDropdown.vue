@@ -436,7 +436,7 @@ const onCreateNewCredential = async () => {
 		cursor: pointer;
 		&:hover {
 			background-color: light-dark(
-				var(--color--background--light-2),
+				light-dark(var(--color--neutral-50), var(--color--neutral-950)),
 				var(--menu--color--background--hover)
 			);
 		}

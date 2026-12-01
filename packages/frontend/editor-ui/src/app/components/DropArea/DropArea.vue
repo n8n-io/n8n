@@ -23,9 +23,9 @@ const onDrop = (value: string) => {
 
 <style lang="scss" module>
 .area {
-	border: dashed 1px var(--color--foreground--shade-1);
+	border: dashed 1px var(--border-color);
 	border-radius: var(--radius--lg);
-	background: var(--color--background--light-2);
+	background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	padding: var(--spacing--sm) var(--spacing--md);
 	display: flex;
 	align-items: baseline;

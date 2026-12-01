@@ -1526,12 +1526,12 @@ onMounted(async () => {
 	flex-direction: column;
 	gap: 2px;
 	&:hover {
-		border-color: var(--color--background);
+		border-color: var(--border-color--subtle);
 	}
 }
 
 .tabActive {
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	color: var(--text-color);
 }
 

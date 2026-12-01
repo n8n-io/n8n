@@ -1089,7 +1089,10 @@ watch(
 @use '@/app/css/variables' as *;
 
 .parameter-input-list-wrapper {
-	--input--color--background--disabled: var(--color--background);
+	--input--color--background--disabled: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 	.icon-button {
 		position: absolute;
 		opacity: 0;

@@ -408,7 +408,7 @@
 			}
 			.el-tabs__item.is-left.is-active {
 				border: 1px solid var(--border-color);
-				border-right-color: var(--color--foreground--tint-2);
+				border-right-color: var(--border-color--subtle);
 				border-left: none;
 				border-bottom: none;
 
@@ -480,7 +480,7 @@
 			}
 			.el-tabs__item.is-right.is-active {
 				border: 1px solid var(--border-color);
-				border-left-color: var(--color--foreground--tint-2);
+				border-left-color: var(--border-color--subtle);
 				border-right: none;
 				border-bottom: none;
 

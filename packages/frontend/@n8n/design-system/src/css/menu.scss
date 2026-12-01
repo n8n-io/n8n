@@ -71,7 +71,7 @@
 
 			&:not(.is-disabled):hover,
 			&:not(.is-disabled):focus {
-				background-color: var(--color--foreground--tint-2);
+				background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 			}
 		}
 		& > .el-sub-menu {
@@ -99,7 +99,7 @@
 				color: var(--text-color--subtler);
 
 				&:hover {
-					background-color: var(--color--foreground--tint-2);
+					background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 				}
 			}
 			& .el-sub-menu__icon-arrow {

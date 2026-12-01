@@ -44,7 +44,7 @@ const emit = defineEmits<{
 	height: var(--from-ai-button-size);
 	width: var(--from-ai-button-size);
 	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	cursor: pointer;
 	border: 0;
 

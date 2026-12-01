@@ -159,7 +159,7 @@ watch(
 <style lang="scss" module>
 .block {
 	padding: var(--spacing--sm) 0 var(--spacing--2xs) var(--spacing--2xs);
-	border: 1px solid var(--color--foreground--tint-1);
+	border: 1px solid var(--border-color--subtle);
 	margin-top: var(--spacing--sm);
 	border-radius: var(--radius);
 }

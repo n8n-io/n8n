@@ -6,8 +6,8 @@
 	left: 12px;
 	z-index: 1;
 	border-radius: 4px;
-	border: 1px solid var(--color--foreground--tint-1);
-	background: var(--color--foreground--tint-2);
+	border: 1px solid var(--border-color--subtle);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	display: flex;
 	height: 30px;
 	padding: 0 12px;
@@ -52,7 +52,7 @@
 		left: 50%;
 		transform: translate(-50%, -50%);
 		border-radius: 4px;
-		color: var(--color--text--tint-3);
+		color: light-dark(var(--color--neutral-white), var(--color--neutral-800));
 		font-family: var(--font-family);
 		font-size: 10px;
 		font-weight: 700;
@@ -114,8 +114,8 @@
 	pointer-events: none;
 	cursor: default;
 	--sticky--color--background: rgba(126, 129, 134, 0.2);
-	--canvas-node--icon-color: var(--color--foreground--shade-2);
-	--sticky--border-color: var(--color--foreground--shade-2);
+	--canvas-node--icon-color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
+	--sticky--border-color: var(--border-color--stronger);
 	&:deep(img) {
 		filter: contrast(0) grayscale(100%);
 	}

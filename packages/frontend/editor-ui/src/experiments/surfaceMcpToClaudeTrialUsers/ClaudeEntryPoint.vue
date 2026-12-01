@@ -180,11 +180,11 @@ const emit = defineEmits<{ click: [] }>();
 }
 .canvas .mark {
 	padding: var(--spacing--lg);
-	border: calc(var(--border-width) * 2) dashed var(--color--foreground--shade-2);
+	border: calc(var(--border-width) * 2) dashed var(--border-color--stronger);
 	border-radius: var(--radius--lg);
 	align-items: center;
 	justify-content: center;
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	--mcp-agent-logo-size: var(--spacing--2xl);
 	--mcp-agent-logo-icon-size: calc(var(--spacing--2xl) - var(--spacing--4xs));
 }

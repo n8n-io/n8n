@@ -59,8 +59,8 @@ const containerCssVars = computed(() => ({
 }
 
 .button {
-	background: var(--color--foreground--tint-2);
-	border: 2px dashed var(--color--foreground--shade-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+	border: 2px dashed var(--border-color--stronger);
 	border-radius: 8px;
 	padding: 0;
 
@@ -72,7 +72,7 @@ const containerCssVars = computed(() => ({
 		width: 26px !important;
 		height: 40px;
 		path {
-			fill: var(--color--foreground--shade-2);
+			fill: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 		}
 	}
 }

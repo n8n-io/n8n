@@ -44,7 +44,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const contentPlaceholder = `
-<div style="display: flex; flex: 1; align-items: center; justify-content: center; min-height: var(--spacing--4xl); padding: var(--spacing--md); border-radius: var(--radius); background-color: var(--color--background); color: var(--text-color--subtler);">
+<div style="display: flex; flex: 1; align-items: center; justify-content: center; min-height: var(--spacing--4xl); padding: var(--spacing--md); border-radius: var(--radius); background-color: var(--border-color--subtle); color: var(--text-color--subtler);">
 	Content goes here
 </div>
 `;
@@ -656,7 +656,7 @@ export const Sidebar: Story = {
 								:key="section"
 								type="button"
 								:style="index === 0
-									? 'padding: var(--spacing--2xs) var(--spacing--xs); border: 0; border-radius: var(--radius); background-color: var(--color--background); color: var(--text-color--subtle); font: inherit; font-size: var(--font-size--sm); line-height: var(--line-height--sm); text-align: start; cursor: pointer;'
+									? 'padding: var(--spacing--2xs) var(--spacing--xs); border: 0; border-radius: var(--radius); background-color: var(--border-color--subtle); color: var(--text-color--subtle); font: inherit; font-size: var(--font-size--sm); line-height: var(--line-height--sm); text-align: start; cursor: pointer;'
 									: 'padding: var(--spacing--2xs) var(--spacing--xs); border: 0; border-radius: var(--radius); background: transparent; color: var(--text-color--subtle); font: inherit; font-size: var(--font-size--sm); line-height: var(--line-height--sm); text-align: start; cursor: pointer;'"
 							>
 								{{ section }}

@@ -214,7 +214,10 @@ onUnmounted(() => {
 
 	&:hover,
 	&.highlighted {
-		background: light-dark(var(--color--foreground--tint-1), var(--color--foreground--tint-2));
+		background: light-dark(
+			light-dark(var(--color--neutral-150), var(--color--neutral-850)),
+			light-dark(var(--color--neutral-white), var(--color--neutral-950))
+		);
 	}
 
 	&.selected {

@@ -604,7 +604,7 @@ watch(connectionType, () => {
 
 	hr {
 		margin: 0 0 var(--spacing--xl);
-		border: 1px solid var(--color--foreground--tint-1);
+		border: 1px solid var(--border-color--subtle);
 	}
 
 	> label {

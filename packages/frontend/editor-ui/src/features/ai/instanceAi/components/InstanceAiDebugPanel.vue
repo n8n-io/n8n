@@ -440,7 +440,7 @@ onMounted(() => {
 	right: 0;
 	bottom: 0;
 	width: 420px;
-	background: var(--color--background);
+	background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	border-left: var(--border);
 	display: flex;
 	flex-direction: column;
@@ -476,7 +476,7 @@ onMounted(() => {
 	font-family: var(--font-family);
 	cursor: pointer;
 	border: var(--border);
-	background: var(--color--background);
+	background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	color: var(--text-color--subtler);
 
 	&:hover {
@@ -585,7 +585,7 @@ onMounted(() => {
 .eventRow {
 	padding: var(--spacing--4xs) var(--spacing--sm);
 	cursor: pointer;
-	border-bottom: 1px solid var(--color--foreground--tint-2);
+	border-bottom: 1px solid var(--border-color--subtle);
 
 	&:hover {
 		background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
@@ -648,7 +648,7 @@ onMounted(() => {
 .eventPayload {
 	margin: var(--spacing--4xs) 0 0;
 	padding: var(--spacing--4xs);
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border-radius: var(--radius);
 	font-family: monospace;
 	font-size: var(--font-size--3xs);
@@ -701,7 +701,7 @@ onMounted(() => {
 .threadRow {
 	padding: var(--spacing--4xs) var(--spacing--sm);
 	cursor: pointer;
-	border-bottom: 1px solid var(--color--foreground--tint-2);
+	border-bottom: 1px solid var(--border-color--subtle);
 
 	&:hover {
 		background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
@@ -709,10 +709,18 @@ onMounted(() => {
 }
 
 .threadRowSelected {
-	background: color-mix(in srgb, var(--color--primary) 12%, var(--color--background));
+	background: color-mix(
+		in srgb,
+		var(--color--primary) 12%,
+		light-dark(var(--color--neutral-125), var(--color--neutral-700))
+	);
 
 	&:hover {
-		background: color-mix(in srgb, var(--color--primary) 12%, var(--color--background));
+		background: color-mix(
+			in srgb,
+			var(--color--primary) 12%,
+			light-dark(var(--color--neutral-125), var(--color--neutral-700))
+		);
 	}
 }
 
@@ -782,7 +790,7 @@ onMounted(() => {
 .messageRow {
 	padding: var(--spacing--4xs) var(--spacing--sm);
 	cursor: pointer;
-	border-bottom: 1px solid var(--color--foreground--tint-2);
+	border-bottom: 1px solid var(--border-color--subtle);
 
 	&:hover {
 		background: light-dark(var(--color--neutral-200), var(--color--neutral-600));

@@ -166,7 +166,7 @@ watchDebounced(
 
 	code {
 		font-size: var(--font-size--3xs);
-		background: var(--color--background);
+		background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		padding: var(--spacing--5xs);
 		border-radius: var(--radius);
 	}
@@ -197,7 +197,7 @@ watchDebounced(
 	color: var(--text-color);
 
 	border: var(--border);
-	border-color: var(--color--foreground--tint-1);
+	border-color: var(--border-color--subtle);
 	background-color: var(--background--surface);
 	padding: var(--spacing--5xs) var(--spacing--3xs);
 	margin: 0 var(--spacing--4xs);

@@ -52,17 +52,23 @@ const props = withDefaults(
 			/* stylelint-disable-next-line @n8n/css-var-naming */
 			--fgColor-default: var(--text-color);
 			/* stylelint-disable-next-line @n8n/css-var-naming */
-			--bgColor-default: var(--color--background--light-2);
+			--bgColor-default: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 			/* stylelint-disable-next-line @n8n/css-var-naming */
 			--color-fg-subtle: var(--text-color--subtler); // Muted text
 
 			// deletions
 			--diff--blob--deletion-num--color--background: var(--diff--color--deleted--light);
-			--diff--blob--deletion-num--color--text: var(--color--text--tint-3);
+			--diff--blob--deletion-num--color--text: light-dark(
+				var(--color--neutral-white),
+				var(--color--neutral-800)
+			);
 			--diff--color--danger--emphasis: var(--diff--color--deleted);
 
 			// insertions
-			--diff--blob--addition-num--color--text: var(--color--text--tint-3);
+			--diff--blob--addition-num--color--text: light-dark(
+				var(--color--neutral-white),
+				var(--color--neutral-800)
+			);
 			--diff--blob--addition-num--color--background: var(--diff--color--new--light);
 			--diff--color--success--emphasis: var(--diff--color--new);
 

@@ -75,7 +75,7 @@ export const Variants: StoryFn = () => ({
 	template: `
 		<div style="display: flex; gap: 24px; align-items: flex-start;">
 			<n8n-action-toggle theme="default" :actions="actions" />
-			<div style="padding: 12px; background: var(--color--background--shade-2);">
+			<div style="padding: 12px; background: light-dark(var(--color--neutral-950), var(--color--neutral-150));">
 				<n8n-action-toggle theme="dark" :actions="actions" />
 			</div>
 		</div>

@@ -300,7 +300,7 @@ defineExpose({ scrollToOutput });
 .card {
 	border-radius: var(--radius);
 	background: var(--background--surface);
-	border: 1px solid var(--color--foreground--tint-2);
+	border: 1px solid var(--border-color--subtle);
 	overflow: hidden;
 }
 
@@ -343,11 +343,11 @@ defineExpose({ scrollToOutput });
 }
 
 .cardTool {
-	border-left: 2px solid var(--color--foreground--tint-1);
+	border-left: 2px solid var(--border-color--subtle);
 }
 
 .cardMuted {
-	border-left: 2px solid var(--color--foreground--tint-2);
+	border-left: 2px solid var(--border-color--subtle);
 }
 
 .cardHeader {

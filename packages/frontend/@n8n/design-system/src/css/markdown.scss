@@ -219,7 +219,7 @@
 
 	blockquote:not(:where(.not-prose, .not-prose *)) {
 		font-style: italic;
-		border-left: calc(var(--n8n-markdown--spacing) * 0.5) solid var(--color--foreground--shade-1);
+		border-left: calc(var(--n8n-markdown--spacing) * 0.5) solid var(--border-color);
 		padding-left: calc(var(--n8n-markdown--spacing) * 2);
 		margin: calc(var(--n8n-markdown--spacing) * 2) 0;
 		color: var(--text-color--subtler);
@@ -270,7 +270,7 @@
 		}
 
 		li:not(:where(.not-prose, .not-prose *))::marker {
-			color: var(--color--foreground--shade-1);
+			color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 		}
 	}
 
@@ -309,7 +309,7 @@
 		font-size: calc(var(--n8n-markdown--font-size--base, var(--font-size--md)) * 0.625);
 		line-height: 1;
 		color: var(--text-color--subtle);
-		background: var(--color--foreground--tint-1);
+		background: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 		border-radius: var(--n8n-markdown--radius);
 		padding: var(--spacing--4xs) var(--spacing--2xs);
 		margin-inline: var(--spacing--5xs);

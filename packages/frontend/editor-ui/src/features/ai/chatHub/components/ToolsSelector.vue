@@ -347,7 +347,7 @@ onMounted(async () => {
 
 .icon {
 	padding: var(--spacing--4xs);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	border-radius: 50%;
 	outline: 2px var(--background--surface) solid;
 }

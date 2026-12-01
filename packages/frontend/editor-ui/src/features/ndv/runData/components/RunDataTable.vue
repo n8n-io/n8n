@@ -794,7 +794,7 @@ watch(
 	color: var(--text-color--subtle);
 
 	th {
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		border-top: var(--border);
 		border-bottom: var(--border);
 		border-left: var(--border);
@@ -804,7 +804,7 @@ watch(
 		z-index: 1;
 
 		.lightHeader & {
-			background-color: var(--color--background--light-2);
+			background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 		}
 
 		&.tableRightMargin {
@@ -867,23 +867,23 @@ watch(
 }
 
 th.isCollapsingColumn {
-	border-top-color: var(--color--foreground--shade-2);
-	border-left-color: var(--color--foreground--shade-2);
-	border-right-color: var(--color--foreground--shade-2);
+	border-top-color: var(--border-color--stronger);
+	border-left-color: var(--border-color--stronger);
+	border-right-color: var(--border-color--stronger);
 }
 
 td.isCollapsingColumn {
-	border-left-color: var(--color--foreground--shade-2);
-	border-right-color: var(--color--foreground--shade-2);
+	border-left-color: var(--border-color--stronger);
+	border-right-color: var(--border-color--stronger);
 
 	tr:last-child & {
-		border-bottom-color: var(--color--foreground--shade-2);
+		border-bottom-color: var(--border-color--stronger);
 	}
 }
 
 td.isCollapsingColumn + td,
 th.isCollapsingColumn + th {
-	border-left-color: var(--color--foreground--shade-2);
+	border-left-color: var(--border-color--stronger);
 }
 
 .nodeClass {

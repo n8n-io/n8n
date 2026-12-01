@@ -413,7 +413,11 @@ defineExpose({
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background-color: color-mix(in srgb, var(--color--background--light-2) 95%, transparent);
+	background-color: color-mix(
+		in srgb,
+		light-dark(var(--color--neutral-50), var(--color--neutral-950)) 95%,
+		transparent
+	);
 	border: var(--border);
 	border-color: var(--color--secondary--accent);
 	border-radius: var(--radius--lg);

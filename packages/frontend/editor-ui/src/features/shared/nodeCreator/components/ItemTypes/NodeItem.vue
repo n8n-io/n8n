@@ -238,7 +238,7 @@ function onCommunityNodeTooltipClick(event: MouseEvent) {
 					:class="$style.nodeIcon"
 					:node-type="nodeType"
 					:size="nodeListIconSize"
-					color-default="var(--color--foreground--shade-2)"
+					color-default="light-dark(var(--color--neutral-500), var(--color--neutral-400))"
 				/>
 			</div>
 		</template>
@@ -295,7 +295,7 @@ function onCommunityNodeTooltipClick(event: MouseEvent) {
 					:node-type="nodeType"
 					:size="40"
 					:shrink="false"
-					color-default="var(--color--foreground--shade-2)"
+					color-default="light-dark(var(--color--neutral-500), var(--color--neutral-400))"
 					@click.capture.stop
 				/>
 			</div>
@@ -347,7 +347,7 @@ function onCommunityNodeTooltipClick(event: MouseEvent) {
 	position: fixed;
 	z-index: 1;
 	opacity: 0.66;
-	border: 2px solid var(--color--foreground--shade-2);
+	border: 2px solid var(--border-color--stronger);
 	border-radius: var(--radius--lg);
 	background-color: var(--background--surface);
 	display: flex;

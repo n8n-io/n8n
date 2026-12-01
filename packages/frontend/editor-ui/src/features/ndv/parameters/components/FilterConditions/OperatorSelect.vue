@@ -119,7 +119,7 @@ const onSelect = (operatorId: string): void => {
 	border-bottom-left-radius: var(--input--radius--bottom-left, var(--input--radius, 0));
 	border-top-right-radius: var(--input-triple--radius--top-right, var(--input--radius, 0));
 	border-bottom-right-radius: var(--input-triple--radius--bottom-right, var(--input--radius, 0));
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 	font-family: var(--font-family);

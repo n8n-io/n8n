@@ -85,7 +85,7 @@ const files = computed(() => props.signal.tasks.flatMap((job) => job.files ?? []
 
 .statusIcon {
 	flex-shrink: 0;
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 
 	&[data-status='completed'] {
 		color: var(--color--success--accent);

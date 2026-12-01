@@ -285,12 +285,12 @@ function onCtaClick() {
 }
 
 .progressBarSuccess::-moz-progress-bar {
-	background: var(--color--foreground--shade-2);
+	background: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	border-radius: 20px;
 }
 
 .progressBarSuccess::-webkit-progress-value {
-	background: var(--color--foreground--shade-2);
+	background: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	border-radius: 20px;
 }
 

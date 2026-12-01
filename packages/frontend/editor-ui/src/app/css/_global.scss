@@ -48,8 +48,8 @@
 			position: absolute;
 			top: 0;
 			right: -50px;
-			color: var(--color--foreground--tint-2);
-			background-color: var(--color--background--shade-2);
+			color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+			background-color: light-dark(var(--color--neutral-950), var(--color--neutral-150));
 			border-radius: 0 18px 18px 0;
 			z-index: 110;
 			font-size: 1.7em;
@@ -58,7 +58,7 @@
 			height: 50px;
 			width: 50px;
 			.el-dialog__close {
-				color: var(--color--foreground--tint-2);
+				color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 				font-weight: var(--font-weight--regular);
 			}
 			.el-dialog__close:hover {
@@ -117,7 +117,7 @@
 .el-table {
 	thead th {
 		color: var(--text-color--subtle);
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	}
 	tr {
 		color: var(--text-color);
@@ -162,14 +162,14 @@
 	font-size: var(--font-size--2xs);
 
 	&:not([aria-selected='true']) {
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		border-bottom: 1px solid var(--border-color) !important;
 	}
 }
 
 // Loading Indicator
 .el-loading-mask {
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	opacity: 0.8;
 }
 
@@ -225,7 +225,7 @@
 		border: 1px solid var(--border-color);
 		border-radius: var(--radius--lg);
 		background: var(--background--surface);
-		box-shadow: var(--shadow--dark);
+		box-shadow: var(--shadow--md);
 
 		.el-notification__group {
 			flex: auto;
@@ -272,7 +272,10 @@
 			margin-left: var(--spacing--4xs);
 
 			&:hover {
-				background-color: var(--color--background--light-2) !important;
+				background-color: light-dark(
+					var(--color--neutral-50),
+					var(--color--neutral-950)
+				) !important;
 			}
 		}
 	}

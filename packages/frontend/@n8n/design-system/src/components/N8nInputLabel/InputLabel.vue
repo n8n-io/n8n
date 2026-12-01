@@ -235,7 +235,7 @@ const onLabelClick = (event: MouseEvent) => {
 
 		background: linear-gradient(
 			270deg,
-			var(--color--foreground--tint-2) 72.19%,
+			light-dark(var(--color--neutral-white), var(--color--neutral-950)) 72.19%,
 			rgba(255, 255, 255, 0) 107.45%
 		);
 	}

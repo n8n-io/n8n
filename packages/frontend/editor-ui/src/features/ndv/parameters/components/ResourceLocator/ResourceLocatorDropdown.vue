@@ -426,12 +426,12 @@ watch(
 
 	& ::-webkit-scrollbar-thumb {
 		border-radius: 12px;
-		background: var(--color--foreground--shade-1);
+		background: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 		border: 3px solid white;
 	}
 
 	& ::-webkit-scrollbar-thumb:hover {
-		background: var(--color--foreground--shade-2);
+		background: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	}
 }
 
@@ -467,7 +467,7 @@ watch(
 	cursor: pointer;
 
 	&:hover {
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	}
 
 	&.disabled {
@@ -493,7 +493,7 @@ watch(
 }
 
 .hovering {
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 }
 
 .searchRequired {

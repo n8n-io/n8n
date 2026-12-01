@@ -186,7 +186,7 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 		&:hover,
 		&:focus-visible {
 			border-color: var(--color--primary);
-			background-color: var(--color--background--light-2);
+			background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 			transform: translateY(-2px);
 			box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
 			outline: none;
@@ -200,7 +200,7 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 		&:hover,
 		&:focus-visible {
 			border-color: var(--color--primary);
-			background-color: var(--color--background--light-2);
+			background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 			transform: translateY(-2px);
 			box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
 			outline: none;
@@ -214,7 +214,7 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 		&:hover,
 		&:focus-visible {
 			border-color: var(--color--primary);
-			background-color: var(--color--background--light-2);
+			background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 			transform: translateY(-2px);
 			box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
 			outline: none;
@@ -235,7 +235,7 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 	&.loading {
 		cursor: wait;
 		border-color: var(--color--primary);
-		background-color: var(--color--background--light-2);
+		background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	}
 
 	&.skeleton {

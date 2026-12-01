@@ -439,7 +439,7 @@ function warningLabel(key: string): string {
 	align-items: center;
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--3xs) var(--spacing--xs);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	border-bottom: var(--border);
 }
 

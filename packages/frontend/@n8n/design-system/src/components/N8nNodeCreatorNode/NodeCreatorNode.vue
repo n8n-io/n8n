@@ -195,6 +195,6 @@ const { t } = useI18n();
 
 <style lang="scss" scoped>
 .el-tooltip svg {
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 }
 </style>

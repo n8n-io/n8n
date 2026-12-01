@@ -254,7 +254,7 @@ function onRestoreConfirm() {
 	cursor: pointer;
 
 	&:hover {
-		background-color: var(--color--foreground--tint-2);
+		background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	}
 }
 

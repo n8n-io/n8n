@@ -1127,7 +1127,7 @@ function handleSelectAction(params: INodeParameters) {
 			}
 			&::-webkit-scrollbar-thumb {
 				border-radius: var(--spacing--2xs);
-				background: var(--color--foreground--shade-1);
+				background: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 				border: var(--spacing--5xs) solid var(--background--surface);
 			}
 		}

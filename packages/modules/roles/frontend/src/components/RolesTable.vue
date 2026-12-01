@@ -185,7 +185,7 @@ function resolveCountRoute(row: RoleRow): RouteLocationRaw {
 	justify-content: center;
 	width: 40px;
 	height: 40px;
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border: 1px solid var(--border-color);
 	border-radius: var(--radius);
 	box-shadow:

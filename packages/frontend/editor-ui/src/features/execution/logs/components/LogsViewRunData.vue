@@ -180,7 +180,7 @@ function handleChangeDisplayMode(value: IRunDataDisplayMode) {
 
 <style lang="scss" module>
 .component {
-	--run-data--color--background: var(--color--background--light-2);
+	--run-data--color--background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 
 .title {

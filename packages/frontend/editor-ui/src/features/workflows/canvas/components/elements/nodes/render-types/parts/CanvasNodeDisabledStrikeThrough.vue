@@ -24,7 +24,7 @@ const classes = computed(() => {
 
 <style lang="scss" module>
 .disabledStrikeThrough {
-	border: 1px solid var(--color--foreground--shade-1);
+	border: 1px solid var(--border-color);
 	position: absolute;
 	top: calc(var(--canvas-node--height) / 2 - 1px);
 	left: -4px;

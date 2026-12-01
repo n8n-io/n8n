@@ -528,7 +528,7 @@ function isEdgeSuccess(connection: PreviewWorkflowConnection): boolean {
 
 .edge {
 	fill: none;
-	stroke: var(--color--foreground--shade-1);
+	stroke: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 	stroke-width: 2;
 	stroke-linecap: round;
 	transition: stroke 0.3s ease;

@@ -1,5 +1,4 @@
 @use 'sass:math';
-@use './tokens.legacy.scss' as tokens-legacy;
 
 /**
  * Public compatibility overrides.
@@ -40,11 +39,18 @@
 	--color--danger--accent--subtler: var(--color-danger-light-2, var(--color--red-300));
 	--color--danger--accent--subtlest: var(--color-danger-tint-1, var(--color--red-100));
 	--color--danger--accent--faint: var(--color-danger-tint-2, var(--color--red-50));
+
+	--border-width: var(--border-width-base, 1px);
+	--border-style: var(--border-style-base, solid);
+
+	--radius: var(--border-radius-base, 0.5rem);
+	--radius--sm: var(--border-radius-small, 0.75rem);
+	--radius--lg: var(--border-radius-large, 1rem);
+	--radius--xl: var(--border-radius-xlarge, 1.125rem);
 }
 /* stylelint-enable @n8n/css-var-naming */
 
 @mixin theme {
-	@include tokens-legacy.theme-legacy;
 	@include theme-public-compat;
 	--background--brand: var(--color--pink-500);
 	--background--brand--hover: var(--color--pink-600);
@@ -64,7 +70,7 @@
 	--border-color--subtle: var(--color--black-alpha-50);
 	--border-color--strong: var(--color--black-alpha-200);
 	--border-color--stronger: var(--color--black-alpha-300);
-	--border: var(--border-width, 1px) var(--border-style, solid) var(--border-color);
+	--border: var(--border-width) var(--border-style) var(--border-color);
 
 	--icon-color: var(--color--neutral-500);
 	--icon-color--subtle: var(--color--neutral-200);
@@ -107,10 +113,13 @@
 	--focus--border-color: var(--color--neutral-black);
 
 	// LangChain
-	--lm-chat--messages--color--background: var(--color--background);
+	--lm-chat--messages--color--background: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 	--lm-chat--bot--color--background: var(--color--neutral-white);
 	--lm-chat--user--color--background: var(--color--green-600);
-	--lm-chat--user--color: var(--color--text--tint-3);
+	--lm-chat--user--color: light-dark(var(--color--neutral-white), var(--color--neutral-800));
 
 	// Canvas
 	--canvas--color--background: var(--color--neutral-125);
@@ -134,7 +143,10 @@
 	--sticky--border-color: var(--color--yellow-200);
 	--sticky--color--text: var(--color--neutral-850);
 	--sticky--code--color--text: var(--color--secondary--accent);
-	--sticky--code--color--background: var(--color--background);
+	--sticky--code--color--background: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 
 	--sticky--color--background--variant-1: var(--sticky--color--background);
 	--sticky--border-color--variant-1: var(--sticky--border-color);
@@ -238,12 +250,15 @@
 	--expression-editor--resolvable--color--foreground--pending: var(--text-color--subtle);
 	--expression-editor--resolvable--color--background--pending: var(--color--neutral-125);
 	--expression-editor--color--background: var(--color--neutral-white);
-	--expression-editor--modal--color--background: var(--color--background);
+	--expression-editor--modal--color--background: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 	--expression-editor--syntax-example--color: var(--color--neutral-125);
 	--autocomplete--item--color--selected: var(--color--secondary--accent);
-	--autocomplete--section-header--border-color: var(--color--foreground--tint-1);
+	--autocomplete--section-header--border-color: var(--border-color--subtle);
 	--autocomplete--infobox--color--background: var(--background--subtle);
-	--autocomplete--infobox--examples--border-color: var(--color--foreground--tint-1);
+	--autocomplete--infobox--examples--border-color: var(--border-color--subtle);
 
 	// Code
 	--code-tags--string--color: #032f62;
@@ -343,22 +358,37 @@
 	// Button highlight-fill
 	--button--color--text--highlight-fill: var(--text-color);
 	--button--border-color--highlight-fill: transparent;
-	--button--color--background--highlight-fill: var(--color--background);
+	--button--color--background--highlight-fill: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 	--button--color--text--highlight-fill--hover-active-focus: var(--color--primary);
 	--button--border-color--highlight-fill--hover-active-focus: transparent;
-	--button--color--background--highlight-fill--hover: var(--color--background);
-	--button--color--background--highlight-fill--active-focus: var(--color--background);
+	--button--color--background--highlight-fill--hover: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
+	--button--color--background--highlight-fill--active-focus: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 	--button--outline-color--highlight-fill--focus: var(--color--neutral-125);
 	--button--color--text--highlight-fill--disabled: var(--color--neutral-200);
 	--button--border-color--highlight-fill--disabled: transparent;
-	--button--color--background--highlight-fill--disabled: var(--color--background);
+	--button--color--background--highlight-fill--disabled: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 
 	// Button success, warning, danger
 	--button--color--text--success: var(--color--neutral-white);
 	--button--color--text--success--disabled: var(--color--white-alpha-800);
-	--button--color--text--warning: var(--color--text--tint-3);
+	--button--color--text--warning: light-dark(
+		var(--color--neutral-white),
+		var(--color--neutral-800)
+	);
 	--button--color--text--warning--disabled: var(--color--white-alpha-800);
-	--button--color--text--danger: var(--color--text--tint-3);
+	--button--color--text--danger: light-dark(var(--color--neutral-white), var(--color--neutral-800));
 	--button--border-color--danger: var(--color--danger--accent);
 	--button--outline-color--danger--focus: var(--color--danger--accent--subtlest);
 	--button--color--text--danger--disabled: var(--color--white-alpha-800);
@@ -375,9 +405,15 @@
 	--node-creator--button--color--background: var(--color--neutral-white);
 
 	// Table
-	--table--header--color--background: var(--color--background);
+	--table--header--color--background: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 	--table--row--color--background: var(--background--surface);
-	--table--row--color--background--even: var(--color--background--light-2);
+	--table--row--color--background--even: light-dark(
+		var(--color--neutral-50),
+		var(--color--neutral-950)
+	);
 	--table--row--color--background--hover: var(--color--primary--tint-3);
 	--table--row--color--background--highlight: var(--color--warning--accent--subtle);
 
@@ -391,11 +427,23 @@
 	--execution-card--border-color--waiting: var(--color--purple-300);
 	--execution-card--border-color--running: var(--color--gold-200);
 	--execution-card--border-color--unknown: var(--color--neutral-200);
-	--execution-card--color--background: var(--color--foreground--tint-2);
-	--execution-card--color--background--hover: var(--color--foreground--tint-1);
+	--execution-card--color--background: light-dark(
+		var(--color--neutral-white),
+		var(--color--neutral-950)
+	);
+	--execution-card--color--background--hover: light-dark(
+		var(--color--neutral-150),
+		var(--color--neutral-850)
+	);
 	--execution-card--color--text--waiting: var(--color--secondary--accent);
-	--execution-selector--color--background: var(--color--background--shade-2);
-	--execution-selector--color--text: var(--color--text--tint-3);
+	--execution-selector--color--background: light-dark(
+		var(--color--neutral-950),
+		var(--color--neutral-150)
+	);
+	--execution-selector--color--text: light-dark(
+		var(--color--neutral-white),
+		var(--color--neutral-800)
+	);
 	--execution-select-all--color--text: var(--color--danger--accent);
 
 	// NDV
@@ -406,7 +454,7 @@
 	--ndv--droppable-parameter--color--background--active: var(--color--green-alpha-100);
 	--ndv--back--color--text: var(--color--neutral-white);
 	--ndv--background--color: var(--background--surface);
-	--ndv--header--color: var(--color--background);
+	--ndv--header--color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	--ndv--header--height: calc(var(--height--xl) + var(--spacing--5xs));
 
 	// Notice
@@ -416,7 +464,10 @@
 
 	// Callout
 	--callout--border-color--info: var(--border-color);
-	--callout--color--background--info: var(--color--foreground--tint-2);
+	--callout--color--background--info: light-dark(
+		var(--color--neutral-white),
+		var(--color--neutral-950)
+	);
 	--callout--color--text--info: var(--text-color--subtle);
 	--callout--icon-color--info: var(--text-color--subtler);
 	--callout--border-color--success: var(--color--success--accent--subtler);
@@ -443,14 +494,17 @@
 	--block-ui--overlay--color: var(--color--neutral-950);
 
 	// Avatar
-	--avatar--color--text: var(--color--text--tint-3);
+	--avatar--color--text: light-dark(var(--color--neutral-white), var(--color--neutral-800));
 
 	// NPS Survey
 	--nps-survey--color--background: var(--color--neutral-850);
 	--nps-survey--color--text: var(--color--neutral-white);
 
 	// Action Dropdown
-	--action-dropdown--item--color--background--active: var(--color--background);
+	--action-dropdown--item--color--background--active: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 
 	// Checkbox
 	--checkbox--label--color--disabled: var(--text-color--subtler);
@@ -465,7 +519,10 @@
 	--feature-request--color--text: var(--color--neutral-white);
 
 	// Input Triple
-	--input-triple--color--background: var(--color--background--light-2);
+	--input-triple--color--background: light-dark(
+		var(--color--neutral-50),
+		var(--color--neutral-950)
+	);
 
 	// Node error
 	--node--error-output--color--text: var(--color--danger--accent);
@@ -489,7 +546,10 @@
 		var(--node-type--supplemental--label--color--s),
 		var(--node-type--supplemental--label--color--l)
 	);
-	--node-type--supplemental--icon--color: var(--color--foreground--shade-1);
+	--node-type--supplemental--icon--color: light-dark(
+		var(--color--neutral-250),
+		var(--color--neutral-700)
+	);
 	--node-type--supplemental--color: hsl(
 		var(--node-type--supplemental--color--h),
 		var(--node-type--supplemental--color--s),
@@ -500,7 +560,10 @@
 		var(--node-type--supplemental--color--s),
 		var(--node-type--color--background--l)
 	);
-	--node-type--supplemental--connector--color: var(--color--foreground--shade-1);
+	--node-type--supplemental--connector--color: light-dark(
+		var(--color--neutral-250),
+		var(--color--neutral-700)
+	);
 	--node-type--ai-chain--color--h: var(--node-type--supplemental--color--h);
 	--node-type--ai-chain--color--s: var(--node-type--supplemental--color--s);
 	--node-type--ai-chain--color--l: var(--node-type--supplemental--color--l);
@@ -690,7 +753,7 @@
 }
 
 @mixin theme-dark {
-	@include tokens-legacy.theme-dark-legacy;
+	--border: var(--border-width) var(--border-style) var(--border-color--subtle);
 
 	--background--brand: var(--color--pink-500);
 	--background--brand--hover: var(--color--pink-600);
@@ -909,7 +972,7 @@
 	--json--brackets--color: var(--color--neutral-700);
 	--json--brackets--color--hover: var(--color--blue-400);
 	--json--line--color: var(--color--neutral-250);
-	--json--highlight--color: var(--color--background);
+	--json--highlight--color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	--code--color--background: var(--color--neutral-950);
 	--code--color--background--readonly: var(--color--neutral-850);
 	--code--line-highlight--color: var(--color--neutral-300-alpha-100);
@@ -947,9 +1010,15 @@
 	// Button secondary
 	--button--color--text--secondary: var(--color--neutral-150);
 	--button--border-color--secondary: var(--border-color);
-	--button--color--background--secondary: var(--color--background--light-2);
+	--button--color--background--secondary: light-dark(
+		var(--color--neutral-50),
+		var(--color--neutral-950)
+	);
 	--button--color--text--secondary--hover-active-focus: var(--color--orange-250);
-	--button--color--background--secondary--hover: var(--color--background--light-2);
+	--button--color--background--secondary--hover: light-dark(
+		var(--color--neutral-50),
+		var(--color--neutral-950)
+	);
 	--button--color--background--secondary--active-focus: var(--color--orange-alpha-100);
 	--button--outline-color--secondary--focus: var(--color--orange-alpha-300);
 	--button--color--text--secondary--disabled: var(--color--white-alpha-500);
@@ -970,15 +1039,27 @@
 	// Button highlight-fill
 	--button--color--text--highlight-fill: var(--text-color);
 	--button--border-color--highlight-fill: transparent;
-	--button--color--background--highlight-fill: var(--color--background);
+	--button--color--background--highlight-fill: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 	--button--color--text--highlight-fill--hover-active-focus: var(--color--primary);
 	--button--border-color--highlight-fill--hover-active-focus: transparent;
-	--button--color--background--highlight-fill--hover: var(--color--background);
-	--button--color--background--highlight-fill--active-focus: var(--color--background);
+	--button--color--background--highlight-fill--hover: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
+	--button--color--background--highlight-fill--active-focus: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 	--button--outline-color--highlight-fill--focus: var(--color--neutral-700);
 	--button--color--text--highlight-fill--disabled: var(--color--neutral-600);
 	--button--border-color--highlight-fill--disabled: transparent;
-	--button--color--background--highlight-fill--disabled: var(--color--background);
+	--button--color--background--highlight-fill--disabled: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 
 	// Button success, warning, danger
 	--button--color--text--danger: var(--color--neutral-white);
@@ -1010,10 +1091,19 @@
 	--notification--color--background: var(--color--neutral-850);
 
 	// Execution
-	--execution-card--color--background: var(--color--foreground--tint-1);
+	--execution-card--color--background: light-dark(
+		var(--color--neutral-150),
+		var(--color--neutral-850)
+	);
 	--execution-card--color--background--hover: var(--color--neutral-800);
-	--execution-selector--color--background: var(--color--background--shade-2);
-	--execution-selector--color--text: var(--color--text--tint-3);
+	--execution-selector--color--background: light-dark(
+		var(--color--neutral-950),
+		var(--color--neutral-150)
+	);
+	--execution-selector--color--text: light-dark(
+		var(--color--neutral-white),
+		var(--color--neutral-800)
+	);
 	--execution-select-all--color--text: var(--text-color--subtle);
 	--execution-card--color--text--waiting: var(--color--purple-500);
 
@@ -1095,7 +1185,10 @@
 		var(--node-type--supplemental--label--color--s),
 		var(--node-type--supplemental--label--color--l)
 	);
-	--node-type--supplemental--icon--color: var(--color--foreground--shade-1);
+	--node-type--supplemental--icon--color: light-dark(
+		var(--color--neutral-250),
+		var(--color--neutral-700)
+	);
 	--node-type--supplemental--color: hsl(
 		var(--node-type--supplemental--color--h),
 		var(--node-type--supplemental--color--s),
@@ -1106,7 +1199,10 @@
 		var(--node-type--supplemental--color--s),
 		var(--node-type--color--background--l)
 	);
-	--node-type--supplemental--connector--color: var(--color--foreground--shade-1);
+	--node-type--supplemental--connector--color: light-dark(
+		var(--color--neutral-250),
+		var(--color--neutral-700)
+	);
 	--node-type--ai-chain--color--h: var(--node-type--supplemental--color--h);
 	--node-type--ai-chain--color--s: var(--node-type--supplemental--color--s);
 	--node-type--ai-chain--color--l: var(--node-type--supplemental--color--l);

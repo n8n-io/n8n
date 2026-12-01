@@ -406,7 +406,7 @@ function formatJson(value: unknown): string {
 .debugJson {
 	margin-top: var(--spacing--2xs);
 	padding: var(--spacing--xs);
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border-radius: var(--radius);
 	font-family: monospace;
 	font-size: var(--font-size--3xs);

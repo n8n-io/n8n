@@ -777,7 +777,7 @@ function onOptionMouseEnter(idx: number) {
 	width: var(--spacing--lg);
 	height: var(--spacing--lg);
 	border-radius: var(--radius);
-	background-color: var(--color--foreground--tint-1);
+	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 }
 
 .pencilIcon {

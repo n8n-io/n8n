@@ -108,7 +108,7 @@ function onDragEnd(event: { oldIndex?: number; newIndex?: number }) {
 	display: flex;
 	align-items: center;
 	height: 36px;
-	background: var(--color--background);
+	background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	border-bottom: var(--border-width) var(--border-style) var(--border-color);
 }
 
@@ -124,7 +124,7 @@ function onDragEnd(event: { oldIndex?: number; newIndex?: number }) {
 	display: flex;
 	align-items: center;
 	height: 48px;
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border-top: var(--border-width) var(--border-style) var(--border-color);
 }
 

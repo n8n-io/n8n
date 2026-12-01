@@ -473,7 +473,7 @@ const handleTooltipClose = () => {
 
 	&:hover,
 	&:focus {
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		color: var(--color--primary);
 	}
 }

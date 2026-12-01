@@ -59,7 +59,7 @@ function onMouseLeave() {
 <style lang="scss" module>
 .button {
 	border: var(--border);
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border-radius: var(--radius);
 	display: flex;
 	align-items: center;

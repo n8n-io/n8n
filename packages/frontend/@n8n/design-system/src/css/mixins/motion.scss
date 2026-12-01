@@ -395,12 +395,10 @@ $blur-motion-easing: cubic-bezier(0.32, 0.72, 0, 1);
 
 @keyframes pulseGlow {
 	0% {
-		box-shadow: 0 0 0 0
-			hsla(var(--color--primary--h), var(--color--primary--s), var(--color--primary--l), 0.4);
+		box-shadow: 0 0 0 0 oklch(from var(--color--red-400) l c h / 0.4);
 	}
 	58.33% {
-		box-shadow: 0 0 0 60px
-			hsla(var(--color--primary--h), var(--color--primary--s), var(--color--primary--l), 0);
+		box-shadow: 0 0 0 60px oklch(from var(--color--red-400) l c h / 0);
 	}
 	66.6% {
 		box-shadow: 0 0 0 66px transparent;
@@ -413,12 +411,10 @@ $blur-motion-easing: cubic-bezier(0.32, 0.72, 0, 1);
 @keyframes pulseGlowDelayed {
 	0%,
 	16.66% {
-		box-shadow: 0 0 0 0
-			hsla(var(--color--primary--h), var(--color--primary--s), var(--color--primary--l), 0.4);
+		box-shadow: 0 0 0 0 oklch(from var(--color--red-400) l c h / 0.4);
 	}
 	50% {
-		box-shadow: 0 0 0 60px
-			hsla(var(--color--primary--h), var(--color--primary--s), var(--color--primary--l), 0);
+		box-shadow: 0 0 0 60px oklch(from var(--color--red-400) l c h / 0);
 	}
 	83.3% {
 		box-shadow: 0 0 0 66px transparent;
@@ -729,7 +725,7 @@ $blur-motion-easing: cubic-bezier(0.32, 0.72, 0, 1);
 	50% {
 		background-color: var(
 			--animation--blink-background--color-end,
-			var(--color--foreground--shade-2)
+			light-dark(var(--color--neutral-500), var(--color--neutral-400))
 		);
 	}
 }

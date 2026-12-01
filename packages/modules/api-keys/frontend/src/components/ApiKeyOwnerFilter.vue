@@ -290,7 +290,10 @@ watch(open, (isOpen, wasOpen) => {
 	padding: 0 var(--spacing--xs);
 	// Share N8nInput's resting surface, border and radius so the trigger and the
 	// search box are visually identical at rest; coral only appears on open.
-	background-color: var(--input--color--background, var(--color--foreground--tint-2));
+	background-color: var(
+		--input--color--background,
+		light-dark(var(--color--neutral-white), var(--color--neutral-950))
+	);
 	border: var(--border-width) var(--border-style) var(--border-color);
 	border-radius: var(--input--radius, var(--radius));
 	cursor: pointer;
@@ -393,7 +396,7 @@ watch(open, (isOpen, wasOpen) => {
 	font-family: inherit;
 
 	&:hover {
-		background-color: var(--color--background--light-2);
+		background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	}
 }
 

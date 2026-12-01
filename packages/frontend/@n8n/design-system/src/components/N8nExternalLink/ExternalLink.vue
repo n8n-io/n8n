@@ -58,7 +58,7 @@ withDefaults(defineProps<ExternalLinkProps>(), {
 
 	&:hover:not(:disabled) {
 		color: var(--color--primary);
-		background: var(--color--foreground--tint-1);
+		background: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 
 		svg {
 			color: var(--color--primary);

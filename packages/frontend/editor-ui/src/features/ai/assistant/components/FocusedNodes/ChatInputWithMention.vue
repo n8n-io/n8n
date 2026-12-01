@@ -416,12 +416,15 @@ defineExpose({
 	height: 24px;
 	padding: 0 var(--spacing--2xs);
 	background-color: var(--background--surface);
-	border: 1px dashed light-dark(var(--color--foreground--shade-2), var(--border-color));
+	border: 1px dashed light-dark(var(--border-color--stronger), var(--border-color));
 	border-radius: var(--radius);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--regular);
 	font-style: italic;
-	color: light-dark(var(--color--foreground--shade-2), var(--text-color--subtler));
+	color: light-dark(
+		light-dark(var(--color--neutral-500), var(--color--neutral-400)),
+		var(--text-color--subtler)
+	);
 	cursor: pointer;
 	white-space: nowrap;
 
@@ -431,7 +434,10 @@ defineExpose({
 }
 
 .bundledUnconfirmedIcon {
-	color: light-dark(var(--color--foreground--shade-2), var(--text-color--subtler));
+	color: light-dark(
+		light-dark(var(--color--neutral-500), var(--color--neutral-400)),
+		var(--text-color--subtler)
+	);
 }
 
 .expandedNodeList {
@@ -450,7 +456,7 @@ defineExpose({
 	color: var(--text-color--subtle);
 
 	&:hover {
-		background-color: var(--color--foreground--tint-2);
+		background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	}
 }
 

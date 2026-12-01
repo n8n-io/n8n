@@ -2122,7 +2122,7 @@ function onRemove() {
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--xs) var(--spacing--lg);
 	border-bottom: var(--border);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	color: var(--text-color);
 }
 
@@ -2133,7 +2133,7 @@ function onRemove() {
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--2xs) var(--spacing--lg);
 	border-bottom: var(--border);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 
 .syncedBar {

@@ -464,7 +464,7 @@ function toggleScope(scope: S, checked: boolean) {
 }
 
 .modeCardActive {
-	background: var(--color--background--light-2);
+	background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	border-color: var(--color--primary);
 }
 
@@ -531,7 +531,7 @@ function toggleScope(scope: S, checked: boolean) {
 	padding: var(--spacing--5xs) var(--spacing--2xs);
 	border-radius: var(--radius--full);
 	border: var(--border);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	color: var(--text-color--subtler);
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);

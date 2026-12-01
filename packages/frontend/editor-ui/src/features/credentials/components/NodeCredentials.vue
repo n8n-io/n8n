@@ -2431,7 +2431,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 	border-radius: var(--radius);
 
 	&:not([disabled]):hover {
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	}
 }
 
@@ -2539,7 +2539,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 		cursor: pointer;
 		&:hover {
 			background-color: light-dark(
-				var(--color--background--light-2),
+				light-dark(var(--color--neutral-50), var(--color--neutral-950)),
 				var(--menu--color--background--hover)
 			);
 		}

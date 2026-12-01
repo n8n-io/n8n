@@ -424,7 +424,7 @@ defineExpose({
 	display: flex;
 	flex-direction: column;
 	height: 100%;
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	border-left: var(--border);
 	position: relative;
 
@@ -533,7 +533,10 @@ defineExpose({
 	left: 0;
 	width: 100%;
 	padding-block: var(--spacing--md);
-	background: linear-gradient(transparent 0%, var(--color--background--light-2) 30%);
+	background: linear-gradient(
+		transparent 0%,
+		light-dark(var(--color--neutral-50), var(--color--neutral-950)) 30%
+	);
 }
 
 .prompt {
@@ -563,7 +566,11 @@ defineExpose({
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background-color: color-mix(in srgb, var(--color--background--light-2) 95%, transparent);
+	background-color: color-mix(
+		in srgb,
+		light-dark(var(--color--neutral-50), var(--color--neutral-950)) 95%,
+		transparent
+	);
 	pointer-events: none;
 }
 

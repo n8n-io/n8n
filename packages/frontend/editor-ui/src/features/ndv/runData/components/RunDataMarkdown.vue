@@ -46,7 +46,7 @@ export default defineComponent({
 		margin-bottom: var(--spacing--sm);
 		font-weight: var(--font-weight--medium);
 		line-height: var(--line-height--lg);
-		border-bottom: var(--border-width) solid var(--border-color--light);
+		border-bottom: var(--border-width) solid var(--border-color--subtle);
 
 		&:first-child {
 			margin-top: 0;
@@ -118,11 +118,11 @@ export default defineComponent({
 	}
 
 	pre {
-		background-color: var(--color--background--light-2);
+		background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 		padding: var(--spacing--sm);
 		border-radius: var(--radius--lg);
 		overflow-x: auto;
-		border: var(--border-width) solid var(--border-color--light);
+		border: var(--border-width) solid var(--border-color--subtle);
 
 		code {
 			background: none;
@@ -145,7 +145,7 @@ export default defineComponent({
 
 		th,
 		td {
-			border: var(--border-width) solid var(--border-color--light);
+			border: var(--border-width) solid var(--border-color--subtle);
 			padding: var(--spacing--2xs) var(--spacing--xs);
 			text-align: left;
 		}
@@ -167,14 +167,14 @@ export default defineComponent({
 
 	hr {
 		border: 0;
-		border-top: var(--border-width) solid var(--border-color--light);
+		border-top: var(--border-width) solid var(--border-color--subtle);
 		margin: var(--spacing--lg) 0;
 	}
 
 	img {
 		max-width: 100%;
 		border-radius: var(--radius--sm);
-		box-shadow: var(--shadow--light);
+		box-shadow: var(--shadow--sm);
 	}
 
 	blockquote > :last-child {

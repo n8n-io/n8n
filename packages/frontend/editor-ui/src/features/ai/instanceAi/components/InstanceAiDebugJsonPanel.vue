@@ -33,7 +33,7 @@ const summaryLabel = computed(() => props.label ?? i18n.baseText('instanceAi.deb
 
 <style lang="scss" module>
 .root {
-	border: 1px solid var(--color--foreground--tint-2);
+	border: 1px solid var(--border-color--subtle);
 	border-radius: var(--radius);
 	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	overflow: hidden;
@@ -86,7 +86,7 @@ const summaryLabel = computed(() => props.label ?? i18n.baseText('instanceAi.deb
 .json {
 	margin: 0;
 	padding: var(--spacing--3xs) var(--spacing--2xs);
-	border-top: 1px solid var(--color--foreground--tint-2);
+	border-top: 1px solid var(--border-color--subtle);
 	background: var(--background--surface);
 	font-family: monospace;
 	font-size: var(--font-size--3xs);

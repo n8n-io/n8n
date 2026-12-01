@@ -84,7 +84,7 @@ const nodeName = (node: VersionNode): string => {
 	text-decoration: none;
 
 	&:hover {
-		box-shadow: var(--shadow);
+		box-shadow: var(--shadow--sm);
 	}
 }
 

@@ -143,7 +143,7 @@ onBeforeUnmount(() => {
 	padding: var(--spacing--4xs) var(--spacing--2xs);
 	border: var(--border);
 	border-radius: var(--radius);
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	font-size: var(--font-size--2xs);
 	color: var(--text-color);
 }

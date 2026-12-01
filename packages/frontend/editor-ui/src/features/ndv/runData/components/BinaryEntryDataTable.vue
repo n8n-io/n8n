@@ -114,7 +114,7 @@ const fileIcon = computed(() => {
 	border-style: solid;
 	border-radius: var(--radius);
 	border-width: 1px;
-	border-color: var(--color--foreground--shade-1);
+	border-color: var(--border-color);
 
 	&:hover {
 		.download {

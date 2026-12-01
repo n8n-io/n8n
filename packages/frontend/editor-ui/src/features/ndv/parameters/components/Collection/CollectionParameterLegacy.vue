@@ -275,19 +275,28 @@ function valueChanged(parameterData: IUpdateInformation) {
 		color: var(--text-color);
 		font-weight: var(--font-weight--regular);
 		--button--border-color: var(--border-color);
-		--button--color--background: var(--color--background);
+		--button--color--background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 
 		--button--color--text--hover: var(--button--color--text--secondary);
 		--button--border-color--hover: var(--border-color);
-		--button--color--background--hover: var(--color--background);
+		--button--color--background--hover: light-dark(
+			var(--color--neutral-125),
+			var(--color--neutral-700)
+		);
 
 		--button--color--text--active: var(--button--color--text--secondary);
 		--button--border-color--active: var(--border-color);
-		--button--color--background--active: var(--color--background);
+		--button--color--background--active: light-dark(
+			var(--color--neutral-125),
+			var(--color--neutral-700)
+		);
 
 		--button--color--text--focus: var(--button--color--text--secondary);
 		--button--border-color--focus: var(--border-color);
-		--button--color--background--focus: var(--color--background);
+		--button--color--background--focus: light-dark(
+			var(--color--neutral-125),
+			var(--color--neutral-700)
+		);
 
 		&:active,
 		&.active,
@@ -306,12 +315,12 @@ function valueChanged(parameterData: IUpdateInformation) {
 		:global(.el-input__icon) {
 			opacity: 1 !important;
 			cursor: not-allowed;
-			color: var(--color--foreground--shade-1);
+			color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 		}
 		:global(.el-input__inner),
 		:global(.el-input__inner::placeholder) {
 			opacity: 1;
-			color: var(--color--foreground--shade-1);
+			color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 		}
 	}
 	:global(.el-select .el-input:not(.is-disabled) .el-input__icon) {
@@ -327,7 +336,7 @@ function valueChanged(parameterData: IUpdateInformation) {
 			padding-left: 35px;
 			border-radius: var(--radius);
 			color: var(--text-color);
-			background-color: var(--color--background);
+			background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 			border-color: var(--border-color);
 			text-align: center;
 		}

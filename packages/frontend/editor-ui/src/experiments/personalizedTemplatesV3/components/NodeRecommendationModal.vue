@@ -131,7 +131,7 @@ watchEffect(async () => {
 
 .footerCard {
 	border: 1px solid var(--border-color);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	cursor: pointer;
 	transition: all 0.2s ease;
 
