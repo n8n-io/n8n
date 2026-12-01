@@ -6,7 +6,7 @@ import { SharedSecretIdentityVerifier } from './auth';
 import { createDataSource, runMigrations } from './database';
 import { noopExecutionFilesDeleter } from './dependencies';
 import { createConsoleLogger } from './logging';
-import { createInMemoryWorkQueues } from './queue';
+import { createInMemoryWorkQueueFactory } from './queue';
 import { noopExecutionResponseSender } from './response-channel';
 import { retentionPolicyFromHours } from './retention';
 import { createEngineRuntime } from './runtime';
@@ -16,7 +16,7 @@ const logger = createConsoleLogger();
 
 async function main(): Promise<void> {
 	const config = Container.get(EngineConfig);
-	const { pruneData, pruneDataMaxAge } = Container.get(ExecutionsConfig);
+	const { pruneData, pruneDataMaxAge, pruneDataMaxCount } = Container.get(ExecutionsConfig);
 
 	// Refused rather than degraded: an engine with nowhere to record an execution
 	// would report healthy while being unable to run one.
@@ -52,14 +52,16 @@ async function main(): Promise<void> {
 		responseSender: noopExecutionResponseSender,
 		// Runs no `v1-node` steps, so it writes no binary files.
 		externalDependencies: () => ({ deleteExecutionFiles: noopExecutionFilesDeleter }),
-		queues: createInMemoryWorkQueues({
-			concurrency: {
-				step: config.stepConcurrency,
-				orchestration: config.orchestrationConcurrency,
-			},
-			logger,
+		workQueueFactory: createInMemoryWorkQueueFactory(),
+		concurrency: {
+			step: config.stepConcurrency,
+			orchestration: config.orchestrationConcurrency,
+		},
+		retention: retentionPolicyFromHours({
+			enabled: pruneData,
+			maxAgeHours: pruneDataMaxAge,
+			maxCount: pruneDataMaxCount,
 		}),
-		retention: retentionPolicyFromHours({ enabled: pruneData, maxAgeHours: pruneDataMaxAge }),
 	});
 	runtime.start();
 

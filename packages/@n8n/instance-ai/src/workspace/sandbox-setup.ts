@@ -336,6 +336,23 @@ try {
     ? wf.generatePinData().toJSON({ tidyUp: true })
     : undefined;
   const declaredOutputFixtures = declaredOutputJson?.pinData;
+  // newCredential('name') without an id serializes to undefined. Report the names
+  // apart, so the host can tell when the source asks for a different account.
+  const newCredentialNames = Object.create(null);
+  try {
+    for (const node of json.nodes ?? []) {
+      const configured = wf.getNode?.(node.name)?.config?.credentials;
+      if (!configured || typeof configured !== 'object') continue;
+      for (const [type, value] of Object.entries(configured)) {
+        if (!value || typeof value !== 'object' || value.__newCredential !== true) continue;
+        if (value.id !== undefined || typeof value.name !== 'string') continue;
+        if (!Object.hasOwn(newCredentialNames, node.name)) newCredentialNames[node.name] = Object.create(null);
+        newCredentialNames[node.name][type] = value.name;
+      }
+    }
+  } catch {
+    // The names only refine credential reuse, so a failure must not fail the build.
+  }
   // The host runs the Python rules again with the real runner import policy.
   let lintWarnings = [];
   try {
@@ -358,7 +375,7 @@ try {
   // NewCredentialImpl which serializes to undefined in toJSON(). Without this,
   // JSON.stringify drops the credential keys entirely and the server can't resolve them.
   const replacer = (k, v) => v === undefined ? null : v;
-  console.log(JSON.stringify({ success: true, workflow: json, declaredOutputFixtures, warnings }, replacer));
+  console.log(JSON.stringify({ success: true, workflow: json, declaredOutputFixtures, newCredentialNames, warnings }, replacer));
 } catch (e) {
   console.log(JSON.stringify({ success: false, errors: [e instanceof Error ? e.message : String(e)] }));
   process.exit(1);

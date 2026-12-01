@@ -1,4 +1,5 @@
 import type { BuiltTool, Tool } from '@n8n/agents';
+import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { FolderService } from '@/services/folder.service';
 import type { AgentPublishHistoryRepository } from '../repositories/agent-publish-history.repository';
 import { SlackIntegration } from '../integrations/platforms/slack/slack-integration';
@@ -62,6 +63,7 @@ import type { AgentKnowledgeService } from '../agent-knowledge.service';
 import { AgentPublishService } from '../agent-publish.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
 import type { AgentRunTracingService } from '../agent-run-tracing.service';
+import type { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentTurnExecutionService } from '../agent-turn-execution.service';
 import type { AgentToolApprovalService } from '../agent-tool-approval.service';
@@ -169,6 +171,7 @@ function makeRuntimeReconstructionService(
 		mock<AgentKnowledgeUsageTracker>(),
 		makeKnowledgeAvailabilityService(),
 		mock<AgentSandboxFilesService>(),
+		mock<WorkflowsInSkillsFlagGate>(),
 	);
 }
 
@@ -268,6 +271,11 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 		});
 
 		const skillRefs = createAgentSkillRefsService();
+		const goalBasedFlags = mock<AgentGoalBasedFlagGate>();
+		goalBasedFlags.resolveFlags.mockResolvedValue({
+			planToolsEnabled: false,
+			backgroundTasksEnabled: false,
+		});
 		runtimeCacheService = new AgentRuntimeCacheService(
 			logger,
 			agentRepository,
@@ -276,6 +284,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			credentialsService,
 			agentSandboxRuntimeService,
 			skillRefs,
+			goalBasedFlags,
 		);
 		Container.set(AgentRuntimeCacheService, runtimeCacheService);
 		const modificationTelemetry = mock<AgentModificationTelemetryService>();
@@ -372,6 +381,8 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			skillRefs,
 			// No enforcement implementation is registered, so every evaluation comes back clear.
 			new AgentPolicyService(new PolicyEnforcementService()),
+			mock<WorkflowsInSkillsFlagGate>(),
+			mock<WorkflowFinderService>(),
 		);
 		agentPublishService = new AgentPublishService(
 			logger,
@@ -421,7 +432,6 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<N8nChatFlagService>(),
 			mock<AgentDefinitionService>(),
 			mock(),
-			mock<GlobalConfig>({ tags: { disabled: false } }),
 			mock<TagService>(),
 			mock<FolderService>(),
 			mock(),

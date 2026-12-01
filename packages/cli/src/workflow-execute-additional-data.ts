@@ -56,6 +56,7 @@ import {
 	ManualExecutionCancelledError,
 	Workflow,
 	createRunExecutionData,
+	isTriggerNodeType,
 	mergeRunsPerBranch,
 	collectSubWorkflowOutput,
 	getSubWorkflowOutputPolicy,
@@ -87,6 +88,7 @@ import {
 import type { UpdateExecutionPayload } from '@/interfaces';
 import { NodeTypes } from '@/node-types';
 import { Push } from '@/push';
+import { getExecutionOrigin } from '@/telemetry/execution-origin';
 import { findSubworkflowStart } from '@/utils';
 import { buildSubWorkflowError } from '@/utils/sub-workflow-error';
 import * as WorkflowHelpers from '@/workflow-helpers';
@@ -123,6 +125,9 @@ export function getRunData(
 
 	const runExecutionData = createRunExecutionData({
 		binaryDataAccess,
+		startData: {
+			triggerNodeType: isTriggerNodeType(startingNode.type) ? startingNode.type : null,
+		},
 		executionData: {
 			nodeExecutionStack,
 		},
@@ -138,6 +143,46 @@ export function getRunData(
 }
 
 /**
+ * Validates a workflow ID and converts finite numbers to strings before the database query.
+ * Node expressions can evaluate to empty strings, null, legacy integer IDs, or non-string values.
+ */
+function normalizeWorkflowId(workflowId: unknown, parentWorkflowId: string): string {
+	if (
+		workflowId === null ||
+		workflowId === undefined ||
+		(typeof workflowId === 'string' && workflowId.trim() === '')
+	) {
+		throw new UserError(
+			'Workflow ID is empty. Select a sub-workflow or check the workflow ID expression.',
+			{
+				extra: { workflowId, parentWorkflowId },
+			},
+		);
+	}
+
+	if (typeof workflowId === 'number' && Number.isFinite(workflowId)) {
+		return String(workflowId);
+	}
+
+	if (typeof workflowId !== 'string') {
+		throw new UserError(
+			'Workflow ID is invalid. Select a sub-workflow or check the workflow ID expression.',
+			{
+				extra: {
+					workflowId:
+						typeof workflowId === 'bigint' || typeof workflowId === 'symbol'
+							? String(workflowId)
+							: workflowId,
+					parentWorkflowId,
+				},
+			},
+		);
+	}
+
+	return workflowId;
+}
+
+/**
  * Fetches workflow from database or returns provided code.
  * Shared helper for getDraftWorkflowData and getPublishedWorkflowData.
  */
@@ -147,25 +192,25 @@ async function fetchWorkflowData(
 	parentWorkflowSettings?: IWorkflowSettings,
 ) {
 	if (workflowInfo.id === undefined && workflowInfo.code === undefined) {
-		throw new UnexpectedError(
+		throw new UserError(
 			'No information about the workflow to execute found. Please provide either the "id" or "code"!',
+			{
+				extra: { parentWorkflowId },
+			},
 		);
 	}
 
 	if (workflowInfo.id !== undefined) {
-		const baseRelations = ['activeVersion'];
-		const relations = Container.get(GlobalConfig).tags.disabled
-			? [...baseRelations]
-			: [...baseRelations, 'tags'];
+		const workflowId = normalizeWorkflowId(workflowInfo.id, parentWorkflowId);
 
 		const workflowFromDb = await Container.get(WorkflowRepository).get(
-			{ id: workflowInfo.id },
-			{ relations },
+			{ id: workflowId },
+			{ relations: ['activeVersion', 'tags'] },
 		);
 
 		if (workflowFromDb === undefined || workflowFromDb === null) {
-			throw new UnexpectedError('Workflow does not exist.', {
-				extra: { workflowId: workflowInfo.id },
+			throw new UserError(`Workflow "${workflowId}" does not exist.`, {
+				extra: { workflowId, parentWorkflowId },
 			});
 		}
 
@@ -225,12 +270,21 @@ export async function getPublishedWorkflowData(
 		workflowInfo.id !== undefined &&
 		Container.get(WorkflowsConfig).useWorkflowPublicationService
 	) {
+		const workflowId = normalizeWorkflowId(workflowInfo.id, parentWorkflowId);
+
 		const publishedData = await Container.get(
 			WorkflowPublishedDataService,
-		).getPublishedWorkflowData(workflowInfo.id);
+		).getPublishedWorkflowData(workflowId);
 		if (publishedData === null) {
+			const exists = await Container.get(WorkflowRepository).existsBy({ id: workflowId });
+			if (!exists) {
+				throw new UserError(`Workflow "${workflowId}" does not exist.`, {
+					extra: { workflowId, parentWorkflowId },
+				});
+			}
+
 			throw new OperationalError('Workflow is not active and cannot be executed.', {
-				extra: { workflowId: workflowInfo.id, parentWorkflowId },
+				extra: { workflowId, parentWorkflowId },
 			});
 		}
 		return {
@@ -271,7 +325,7 @@ export async function getPublishedWorkflowData(
 	}
 
 	throw new OperationalError('Workflow is not active and cannot be executed.', {
-		extra: { workflowId: workflowInfo.id, parentWorkflowId },
+		extra: { workflowId: workflowData?.id ?? String(workflowInfo.id), parentWorkflowId },
 	});
 }
 
@@ -371,21 +425,23 @@ export async function executeWorkflow(
 			additionalData.rootExecutionMode ?? options.executionMode;
 	}
 
-	try {
-		await Container.get(WorkflowPreExecute).run(
-			workflowData,
-			runData.executionMode,
-			runData.source,
-		);
-	} catch (error) {
-		throw PreExecuteBlockedError.unwrap(error);
-	}
-
 	const { OwnershipService } = await import('@/services/ownership.service.js');
 	const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
 		Container.get(OwnershipService),
 		workflowData.id,
 	);
+
+	try {
+		await Container.get(WorkflowPreExecute).run(
+			workflowData,
+			runData.executionMode,
+			runData.source,
+			undefined,
+			projectId,
+		);
+	} catch (error) {
+		throw PreExecuteBlockedError.unwrap(error);
+	}
 
 	const executionId = await activeExecutions.add({ ...runData, projectId });
 
@@ -722,7 +778,8 @@ async function startExecution(
 
 		// The hooks read this object when the run ends, so the credential check
 		// below can still fill it in.
-		const telemetryMetadata: IWorkflowExecutionTelemetryMetadata = {};
+		const origin = getExecutionOrigin(runData);
+		const telemetryMetadata: IWorkflowExecutionTelemetryMetadata = origin ? { origin } : {};
 		hooks = getLifecycleHooksForSubExecutions(
 			runData.executionMode,
 			executionId,
@@ -854,6 +911,9 @@ async function startExecution(
 			startTime,
 		);
 		if (blockedReason) fullRunData.data.resultData.failedBeforeStart = blockedReason;
+		// The failed run is a new object without the recorded start data.
+		(fullRunData.data.startData ??= {}).triggerNodeType =
+			runData.executionData?.startData?.triggerNodeType;
 
 		// When failing, we might not have finished the execution
 		// Therefore, database might not contain finished errors.

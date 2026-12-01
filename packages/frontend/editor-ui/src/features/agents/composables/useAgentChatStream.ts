@@ -19,6 +19,7 @@ import {
 	applyForwardedChildChunk,
 	APPROVAL_TOOL_NAME,
 	emptyChildTrace,
+	toolCallSimulationSchema,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { convertFileToBinaryData, resolveFileMimeType } from '@/app/utils/fileUtils';
@@ -241,6 +242,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		}
 		acknowledgedSessionId = sessionId;
 		params.onSessionCreated?.(sessionId);
+	}
+	/** The server creates a client-minted session with its first message. Before that, any read gets a 404. */
+	function isUncreatedNewSession(): boolean {
+		const sessionId = params.continueSessionId?.value;
+		return params.newSession?.value === true && !!sessionId && sessionId !== acknowledgedSessionId;
 	}
 	/**
 	 * Set when the backend rejects the stream because the agent itself is
@@ -468,6 +474,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	async function loadHistory(): Promise<void> {
 		if (historyLoaded.value) return;
+		if (isUncreatedNewSession()) {
+			historyLoaded.value = true;
+			params.onHistoryLoaded?.(0);
+			return;
+		}
 		isLoadingHistory.value = true;
 		isRecovering.value = true;
 		const queue = refreshQueue();
@@ -683,6 +694,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	function refresh() {
 		retryCount = 0;
 		clearTimeout(retryTimer);
+		// Push updates still refresh: they prove that the session exists.
+		if (isUncreatedNewSession()) {
+			isRecovering.value = false;
+			return;
+		}
 		refreshHistoryFromPush();
 	}
 	watch(
@@ -1399,6 +1415,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							? TOOL_CALL_STATE.CANCELLED
 							: TOOL_CALL_STATE.DONE;
 					found.tc.canceled = toolResultEvent.canceled === true;
+					if (event.simulation !== undefined) {
+						const parsedSimulation = toolCallSimulationSchema.safeParse(event.simulation);
+						if (parsedSimulation.success) {
+							found.tc.simulation = parsedSimulation.data;
+						}
+					}
 					found.tc.displaySummary = summariseToolCall(found.tc.tool, event.output, found.tc.input);
 					addReplyAttachments(found.msg, found.tc);
 					const currentInteractive = getMessageInteractive(found.msg, event.toolCallId);
