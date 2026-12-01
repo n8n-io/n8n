@@ -111,6 +111,31 @@ export class AppChangeService {
 		return { version, previousBindings };
 	}
 
+	/**
+	 * Saves the first version of an app with its own files and bindings, for example
+	 * from a template, and starts its build without waiting for it. The caller checks
+	 * the bindings.
+	 */
+	async startInitial(
+		projectId: string,
+		appId: string,
+		files: AppFiles,
+		bindings: AppBinding[],
+		actor?: AppActor,
+	): Promise<AppVersion> {
+		this.builds.assertNotStopping();
+		return await this.saveAndStartBuild(
+			projectId,
+			appId,
+			null,
+			files,
+			null,
+			bindings,
+			{ ...actor, changeSource: 'initial' },
+			false,
+		);
+	}
+
 	/** Saves a version and starts its build without waiting for the build. */
 	private async saveAndStartBuild(
 		projectId: string,

@@ -1,6 +1,7 @@
 export { GetNodeTypesByIdentifierRequestDto } from './node-types/get-node-types-by-identifier.dto';
 
 export { CreateAppDto } from './app/create-app.dto';
+export { InstallAppTemplateDto } from './app/install-app-template.dto';
 export { UpdateAppDto } from './app/update-app.dto';
 export { ListAppsQueryDto } from './app/list-apps-query.dto';
 export { PublishAppDto } from './app/publish-app.dto';

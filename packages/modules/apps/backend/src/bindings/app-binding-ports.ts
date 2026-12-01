@@ -154,11 +154,12 @@ export abstract class AppTemplateResourcePort {
 		kinds: { workflows: boolean; dataTables: boolean },
 	): Promise<void>;
 
+	/** A table name is unique in a project. The adapter adds a number to the name when it is taken. */
 	abstract createDataTable(
 		user: User,
 		projectId: string,
 		table: AppTemplateDataTable,
-	): Promise<{ id: string }>;
+	): Promise<{ id: string; name: string }>;
 
 	/** The new workflow is unpublished. */
 	abstract createWorkflow(
@@ -166,6 +167,12 @@ export abstract class AppTemplateResourcePort {
 		projectId: string,
 		workflow: AppTemplateWorkflow,
 	): Promise<{ id: string }>;
+
+	/** Removes a table that a failed install created. */
+	abstract deleteDataTable(user: User, projectId: string, dataTableId: string): Promise<void>;
+
+	/** Removes an unpublished workflow that a failed install created. */
+	abstract deleteWorkflow(user: User, workflowId: string): Promise<void>;
 }
 
 /**

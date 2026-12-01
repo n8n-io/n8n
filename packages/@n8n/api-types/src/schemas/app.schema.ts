@@ -33,6 +33,16 @@ export const appSchema = z.object({
 });
 export type AppResponse = z.infer<typeof appSchema>;
 
+export const appTemplateSummarySchema = z.object({
+	id: z.string(),
+	name: appNameSchema,
+	description: z.string(),
+	category: z.enum(['approvals', 'intake', 'support']),
+	/** What an install creates besides the app. */
+	includes: z.object({ dataTables: z.number().int(), workflows: z.number().int() }),
+});
+export type AppTemplateSummary = z.infer<typeof appTemplateSummarySchema>;
+
 export const appVersionSchema = z.object({
 	id: z.string().uuid(),
 	appId: appSchema.shape.id,

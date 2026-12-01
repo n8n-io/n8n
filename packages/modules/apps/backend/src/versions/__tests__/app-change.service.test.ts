@@ -218,6 +218,56 @@ describe('AppChangeService', () => {
 		});
 	});
 
+	describe('startInitial', () => {
+		const bindings: AppBinding[] = [{ key: 'submit', kind: 'workflow', workflowId: 'wf-1' }];
+
+		it('saves the first version with its own files and starts its build without waiting', async () => {
+			const { service, versions, builds } = setup();
+			const files = createAppScaffold();
+
+			const version = await service.startInitial('project', 'app', files, bindings, {
+				userId: 'user-1',
+			});
+
+			expect(version.id).toBe('new-version');
+			expect(versions.saveSource).toHaveBeenCalledWith(
+				'project',
+				'app',
+				null,
+				files,
+				null,
+				bindings,
+				{ isScaffold: false },
+			);
+			expect(builds.startBuild).toHaveBeenCalledWith('project', 'app', 'new-version', false, {
+				userId: 'user-1',
+				changeSource: 'initial',
+			});
+			expect(builds.build).not.toHaveBeenCalled();
+		});
+
+		it('keeps the saved version when the build cannot start', async () => {
+			const { service, builds } = setup();
+			builds.startBuild.mockRejectedValue(new ConflictError('The app build is already running.'));
+
+			const version = await service.startInitial('project', 'app', createAppScaffold(), bindings);
+
+			expect(version.id).toBe('new-version');
+		});
+
+		it('rejects the first version during shutdown', async () => {
+			const { service, versions, builds } = setup();
+			builds.assertNotStopping.mockImplementation(() => {
+				throw new ConflictError('The instance is stopping.');
+			});
+
+			await expect(
+				service.startInitial('project', 'app', createAppScaffold(), bindings),
+			).rejects.toThrow(ConflictError);
+			expect(versions.saveSource).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('saveBindings', () => {
 		const bindings: AppBinding[] = [{ key: 'submit', kind: 'workflow', workflowId: 'w1' }];
 
