@@ -743,7 +743,8 @@ Push to master
 | Hourly :00                | `sec-sync-public-to-private.yml`  | Mirror public → private  |
 | Daily 03:00               | `sec-sync-bundle-branches.yml`    | Merge the base into `bundle/*` |
 | Daily 00:00               | `docker-build-push.yml`           | Nightly Docker images    |
-| After nightly Docker builds | `test-deployment-cells.yml` (`workflow_run`) | Nightly deployment compatibility cells against published `master` and `3.x` images (Currents project `tlfUav`) |
+| After the nightly Docker build | `test-deployment-cells.yml` (`workflow_run`) | Deployment compatibility cells against the published `master` images (Currents project `tlfUav`) |
+| After the nightly Docker build | `test-release-smoke.yml` (`workflow_run`) | Docker Compose smoke tests against the published `master` images (Currents project `tlfUav`) |
 | Daily 00:00               | `test-db.yml`                     | Database compatibility   |
 | Daily 00:00               | `test-e2e-performance-reusable.yml`| Browser performance and idle memory baselines |
 | Daily 00:00               | `release-storybook.yml`       | Storybook deploy         |
@@ -755,7 +756,6 @@ Push to master
 | Daily 04:00               | `test-sbom-nightly.yml`           | Release and image SBOM license validation |
 | Daily 04:30               | `test-image-efficiency.yml`       | Image size and layer waste with Dive |
 | Daily 05:00               | `test-benchmark-destroy-nightly.yml`| Cleanup benchmark env  |
-| Daily 08:00               | `build-v3-nightly.yml`            | Nightly v3 Docker images |
 | Monday 00:00              | `util-update-node-popularity.yml` | Node usage stats         |
 | Monday 02:00              | `test-e2e-coverage-weekly.yml`    | Weekly E2E coverage      |
 | Monday 06:00              | `test-link-check-weekly.yml`      | Broken links in `packages/` |
@@ -765,20 +765,10 @@ Push to master
 
 ---
 
-## Legacy v3 nightly images
+## Nightly Docker image tests
 
-After cutover, use the regular `master` nightly for new v3 builds. Keep the legacy
-workflow until deployment cells verify the regular nightly and the Helm release
-owner confirms what will replace `v3-rc`.
-
-`build-v3-nightly.yml` publishes `n8nio/n8n:v3-nightly[-<date>]` images from `3.x`
-by calling `docker-build-push.yml` with `ref: 3.x` + `date_tag`. On Mondays it also
-retags that run's n8n + runners manifests as a release candidate (by digest on GHCR, so
-the RC is exactly what was built), giving a self-consistent set to trial. Any manual run
-can promote too via the `force_rc` dispatch input, several times a day: each publish
-claims the next free `v3-rc-<date>.N` as its immutable tag and moves the floating `v3-rc`
-and `v3-rc-<date>` onto it. The counter is derived by probing the registry, and the job
-is serialized on a `v3-rc-tagging` concurrency group so two runs can't claim one number.
+Use the regular `master` nightly for new v3 builds. The legacy `v3-nightly` and
+`v3-rc` image tags no longer receive updates.
 
 `test-deployment-cells.yml` ("Test: Deployment cells") runs after a successful scheduled
 `Docker: Build and Push` run on `master`. Manual runs also test the published `master`
@@ -940,7 +930,7 @@ Scripts in `.github/scripts/`:
 | `docker/base-image-publisher.mjs`| Verify the publisher of a base image digest (cosign for DHI and distroless, SLSA provenance for Docker Official Images) and read its publication time | `sec-base-image-refresh.yml`|
 | `docker/base-image-pin-pr.mjs`| Update the pins of the ready candidates in `docker/docker-bake.hcl` and write the PR body: one daily PR, one review PR without auto-merge for digests that add a package or skipped the 24-hour gate, and one Node PR without auto-merge that updates `NODE_VERSION` and all Node pins, so the Alpine and the Debian images stay aligned. A preview run shows the PRs in the job summary and opens none | `sec-base-image-refresh.yml`|
 | `docker/base-image-alerts.mjs`| Plan the Slack alerts of a refresh run: a failed publisher check, a publish time missing for 2 runs, a version update, a finding of any severity fixable for 7 days without a new digest, a manual run that skipped the 24-hour gate, a refresh PR with failed checks, a daily, review or Node PR open for 48 hours, a Node patch check that fails for 2 runs (nodejs.org or a registry), a Node pin on another version than `NODE_VERSION` for 48 hours, and a chain that stops for 48 hours after master published its images. An artifact keeps the state from run to run, and an alert repeats every 7 days | `sec-base-image-refresh.yml`|
-| `docker/base-image-report.mjs`| Scan each variant of the released images (the versions of the `stable` and `beta` Git tags, and the newest `n8n@3.*` tag) and of the nightly image of its line for fixable OS findings of any severity, and give each finding the status of its fix: `fix-merged`, `pr-open`, `in-24h-gate`, `publisher-check-failed`, `no-publish-time`, `version-update`, `no-upstream-fix`, or `needs-rebuild`. Uploads one public JSON for each image (14 days) | `sec-base-image-refresh.yml`|
+| `docker/base-image-report.mjs`| Scan each variant of the `stable` and `beta` release images and the `master` nightly image for fixable OS findings of any severity. Give each finding the status of its fix: `fix-merged`, `pr-open`, `in-24h-gate`, `publisher-check-failed`, `no-publish-time`, `version-update`, `no-upstream-fix`, or `needs-rebuild`. Upload one public JSON for each image (14 days). | `sec-base-image-refresh.yml`|
 | `docker/base-image-chain-pr.mjs`| After master publishes `n8nio/base`, `n8nio/node-pc` or `n8nio/node-patched` from the merge of a refresh PR or of the Node PR, pin the new images (the second PR of the chain in `docker/AGENTS.md`): one PR for the bases, one for the Node builder images. For the Node PR, one PR pins the images of both workflows when both published, so the Alpine and the Debian images move to the new Node together. A pin never moves back to an older master commit | `sec-base-image-refresh.yml` (on `workflow_run` of `build-base-image.yml` and `build-node-pc-image.yml`)|
 | `docker/base-image-rebuild.mjs`| Build `n8nio/base` again when a package that it installs on top of the DHI image has a fix. A finding of the pinned base that the pinned DHI image does not have comes from such a package. The package manager of the DHI image checks that its repository has a version with the fix, and only then the script dispatches `build-base-image.yml` for that base. No rebuild while a refresh PR or a chain PR builds the base anyway, or for the same findings within 7 days. A later run scans the rebuilt base, and pins it in the rebuild PR when it has fewer findings and is at least 24 hours old. Alerts when the rebuild fails or does not reduce the findings | `sec-base-image-refresh.yml`|
 | `attest-image-sbom.mjs` | Generate, validate, and optionally attest image SBOMs | `docker-build-push.yml`, `test-sbom-nightly.yml` |

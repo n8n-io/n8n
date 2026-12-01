@@ -8,7 +8,6 @@ import {
 	renderSummary,
 	resolveVersion,
 	statusOf,
-	versionsOf,
 } from './base-image-report.mjs';
 
 const finding = (id, severity = 'HIGH', pkg = 'zlib') => ({
@@ -204,59 +203,31 @@ describe('parseTags', () => {
 	});
 });
 
-describe('versionsOf', () => {
-	const tags = new Map([
-		['stable', 'c1'],
-		['n8n@2.49.5', 'c1'],
-		['n8n@2.50.0', 'c2'],
-		['n8n@3.3.0', 'c3'],
-		['n8n@3.10.0', 'c4'],
-		['n8n@3.4.0', 'c5'],
-		['n8n@3.5.0-rc.1', 'c6'],
-		['v3-rc', 'c6'],
-	]);
-
-	it('gives the version tag on the commit of a track tag', () => {
-		assert.deepEqual(versionsOf(LINES[0], tags), ['2.49.5']);
-	});
-
-	it('gives the release versions of a major, the newest first', () => {
-		const v3 = LINES.find((line) => line.line === 'v3');
-		assert.deepEqual(versionsOf(v3, tags), ['3.10.0', '3.4.0', '3.3.0']);
-	});
-
-	it('fails when the track tag does not exist', () => {
-		assert.throws(
-			() => versionsOf({ line: 'beta', track: 'beta' }, tags),
-			/beta tag does not exist/,
-		);
-	});
-});
-
 describe('resolveVersion', () => {
 	const tags = new Map([
 		['stable', 'c1'],
-		['n8n@2.49.5', 'c1'],
-		['n8n@3.3.0', 'c3'],
-		['n8n@3.4.0', 'c4'],
+		['beta', 'c2'],
+		['n8n@3.3.0', 'c1'],
+		['n8n@3.4.0', 'c1'],
+		['n8n@3.5.0', 'c2'],
+		['n8n@3.6.0', 'c3'],
 	]);
-	const stable = { line: 'stable', track: 'stable' };
-	const v3 = { line: 'v3', major: 3 };
+	const [stable, beta] = LINES;
 	const labels = (map) => (ref) => map[ref] ?? null;
 
-	it('returns the version when the image has the same version label', () => {
-		const label = labels({ 'n8nio/n8n:2.49.5': '2.49.5' });
-		assert.equal(resolveVersion(stable, tags, { label }), '2.49.5');
+	it('returns the newest version on each track commit', () => {
+		const label = labels({ 'n8nio/n8n:3.4.0': '3.4.0', 'n8nio/n8n:3.5.0': '3.5.0' });
+		assert.equal(resolveVersion(stable, tags, { label }), '3.4.0');
+		assert.equal(resolveVersion(beta, tags, { label }), '3.5.0');
 	});
 
 	it('fails when the image of a track version has another label', () => {
-		const label = labels({ 'n8nio/n8n:2.49.5': 'v3-nightly' });
+		const label = labels({ 'n8nio/n8n:3.4.0': 'nightly' });
 		assert.throws(() => resolveVersion(stable, tags, { label }), /matching version label/);
 	});
 
-	it('falls back to the version before a new tag without an image', () => {
-		const label = labels({ 'n8nio/n8n:3.3.0': '3.3.0' });
-		assert.equal(resolveVersion(v3, tags, { label }), '3.3.0');
+	it('fails when the track tag does not exist', () => {
+		assert.throws(() => resolveVersion(beta, new Map()), /beta tag does not exist/);
 	});
 });
 
