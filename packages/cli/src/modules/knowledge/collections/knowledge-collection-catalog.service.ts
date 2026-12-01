@@ -18,6 +18,7 @@ import type { KnowledgeCollection } from '../entities';
 import { KnowledgeFileCleanupService } from '../files/knowledge-file-cleanup.service';
 import type { KnowledgeWriteRunner } from '../files/knowledge-file.service';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
+import { KnowledgeSandboxProviderProxy } from '../knowledge-sandbox-provider-proxy';
 import {
 	KnowledgeCollectionRepository,
 	type KnowledgeCollectionSummary,
@@ -50,6 +51,7 @@ export class KnowledgeCollectionCatalogService {
 		private readonly projectRepository: ProjectRepository,
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly fileCleanupService: KnowledgeFileCleanupService,
+		private readonly sandboxProviderProxy: KnowledgeSandboxProviderProxy,
 	) {}
 
 	async create(
@@ -177,11 +179,11 @@ export class KnowledgeCollectionCatalogService {
 	async delete(user: User, projectId: string, collectionId: string): Promise<{ success: true }> {
 		await this.assertCanAccessProject(user, projectId, 'agent:update');
 
-		const filesStoredOutsideDatabase = await this.collectionRepository.deleteSharedInProject(
-			collectionId,
-			projectId,
-			{},
-		);
+		const { agentIds, filesStoredOutsideDatabase } =
+			await this.collectionRepository.deleteSharedInProject(collectionId, projectId, {});
+
+		// After the delete, so a runtime rebuilt in between does not keep the collection.
+		await this.sandboxProviderProxy.refreshAgents(agentIds);
 		await this.fileCleanupService.deleteStoredFiles(filesStoredOutsideDatabase, { collectionId });
 
 		return { success: true };

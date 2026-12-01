@@ -6,6 +6,9 @@ import type {
 	InstanceAiBrowserCreateLinkResponse,
 	InstanceAiBrowserStatusResponse,
 	InstanceAiCloudBrowserLiveViewResponse,
+	InstanceAiCloudBrowserLoginToSaveResponse,
+	InstanceAiCloudBrowserReturnControlResponse,
+	InstanceAiSavedLoginsResponse,
 	InstanceAiEnsureThreadResponse,
 	InstanceAiSendMessageResponse,
 	InstanceAiConfirmRequest,
@@ -143,6 +146,22 @@ export async function postCloudBrowserTakeOver(
 }
 
 /**
+ * GET /instance-ai/chat/:threadId/tasks/:taskId/cloud-browser-login-to-save
+ * The site of the login the user can save before they give the browser back, if any.
+ */
+export async function fetchCloudBrowserLoginToSave(
+	context: IRestApiContext,
+	threadId: string,
+	taskId: string,
+): Promise<InstanceAiCloudBrowserLoginToSaveResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/instance-ai/chat/${threadId}/tasks/${taskId}/cloud-browser-login-to-save`,
+	);
+}
+
+/**
  * POST /instance-ai/chat/:threadId/tasks/:taskId/cloud-browser-return-control
  * The user gives the browser back to the agent, with what they changed.
  */
@@ -150,13 +169,32 @@ export async function postCloudBrowserReturnControl(
 	context: IRestApiContext,
 	threadId: string,
 	taskId: string,
-	note?: string,
-): Promise<void> {
-	await makeRestApiRequest(
+	{ note, shouldSaveLogin }: { note?: string; shouldSaveLogin?: boolean } = {},
+): Promise<InstanceAiCloudBrowserReturnControlResponse> {
+	return await makeRestApiRequest(
 		context,
 		'POST',
 		`/instance-ai/chat/${threadId}/tasks/${taskId}/cloud-browser-return-control`,
-		note ? { note } : {},
+		{ ...(note && { note }), ...(shouldSaveLogin && { shouldSaveLogin }) },
+	);
+}
+
+/** GET /instance-ai/cloud-browser/saved-logins: the user's saved browser logins. */
+export async function fetchSavedLogins(
+	context: IRestApiContext,
+): Promise<InstanceAiSavedLoginsResponse> {
+	return await makeRestApiRequest(context, 'GET', '/instance-ai/cloud-browser/saved-logins');
+}
+
+/** DELETE /instance-ai/cloud-browser/saved-logins/:savedLoginId */
+export async function deleteSavedLogin(
+	context: IRestApiContext,
+	savedLoginId: string,
+): Promise<void> {
+	await makeRestApiRequest(
+		context,
+		'DELETE',
+		`/instance-ai/cloud-browser/saved-logins/${encodeURIComponent(savedLoginId)}`,
 	);
 }
 
@@ -261,6 +299,7 @@ export async function editPreferenceCard(
 		scope?: AiPreferenceScope;
 		projectId?: string | null;
 		userId?: string | null;
+		expectedUpdatedAt?: string;
 	},
 ): Promise<InstanceAiPreferenceCardEditResponse> {
 	return await makeRestApiRequest<InstanceAiPreferenceCardEditResponse>(

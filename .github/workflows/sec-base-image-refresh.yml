@@ -74,12 +74,29 @@ jobs:
         with:
           cosign-release: v3.1.4
 
+      # A newest digest in the 24-hour gate falls back to an earlier digest of the
+      # same tag. The candidates files of the last runs on master list these digests.
+      - name: Download the earlier candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=base-image-candidates&per_page=30" \
+            --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "master")][0:5][].id')
+          for id in $ids; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/earlier-$id.zip" &&
+              unzip -o -q "$RUNNER_TEMP/earlier-$id.zip" base-image-candidates.json -d "earlier-candidates/$id"; then
+              echo "Read the candidates of artifact $id."
+            else
+              echo "Found no candidates in artifact $id."
+            fi
+          done
+
       # A manual run skips the 24-hour gate. A digest that it lets through gets no auto-merge.
       - name: Find candidate digests
         env:
           EVENT: ${{ github.event_name }}
         run: |
-          args=(--out base-image-candidates.json)
+          args=(--out base-image-candidates.json --earlier earlier-candidates)
           if [ "$EVENT" = workflow_dispatch ]; then args+=(--skip-gate); fi
           node .github/scripts/docker/base-image-candidates.mjs "${args[@]}"
 

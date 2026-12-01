@@ -25,7 +25,7 @@ import type {
 	LifecycleEventSubscription,
 } from '../../lifecycle-events';
 import {
-	createInMemoryWorkQueues,
+	createInMemoryWorkQueueFactory,
 	InMemoryWorkQueue,
 	type OrchestrationMessage,
 } from '../../queue';
@@ -122,7 +122,16 @@ describe('step execution (integration)', () => {
 			identityVerifier: new SharedSecretIdentityVerifier(secret),
 			responseSender: noopExecutionResponseSender,
 			waitSweepIntervalMs,
-			queues: createInMemoryWorkQueues({ concurrency }),
+			workQueueFactory: createInMemoryWorkQueueFactory(),
+			concurrency,
+			// The spies below sit on the wrappers, so a handler that bypasses them never resolves the run.
+			instrumentation: {
+				wrapStores: (stores) => ({
+					executionStore: Object.create(stores.executionStore),
+					stepStore: Object.create(stores.stepStore),
+					executionViewStore: Object.create(stores.executionViewStore),
+				}),
+			},
 			// also how the test reaches the stores the runtime owns
 			externalDependencies: ({ executionStore, stepStore }) => {
 				const finishExecution = executionStore.finishExecution.bind(executionStore);

@@ -30,6 +30,14 @@ export interface KnowledgeCollectionSummary {
 	agentCount: number;
 }
 
+/** What a shared collection delete leaves to do after the commit. */
+export interface DeletedSharedCollection {
+	/** The agents that used the collection. Their cached runtimes must drop it. */
+	agentIds: string[];
+	/** The file content on disk, in S3 or in Azure. */
+	filesStoredOutsideDatabase: KnowledgeFileStorageReference[];
+}
+
 class KnowledgeCollectionTable extends BaseRepository<KnowledgeCollection> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(KnowledgeCollection, dataSource.manager, transactionRunner);
@@ -268,34 +276,39 @@ export class KnowledgeCollectionRepository {
 	 * Deletes a shared collection of the project, with the rows of its files and the
 	 * file content that the database stores.
 	 *
-	 * Returns where the rest of the content is stored, so that the caller deletes it
-	 * after the commit.
+	 * Returns the agents that used the collection, read before the cascade removes their
+	 * links, and where the rest of the file content is stored. The caller refreshes the
+	 * agents and deletes that content after the commit.
 	 *
-	 * A missing collection, or one of another project, deletes nothing and returns no references.
+	 * A missing collection, or one of another project, deletes nothing and returns empty lists.
 	 */
 	async deleteSharedInProject(
 		id: string,
 		projectId: string,
 		ctx: OperationContext,
-	): Promise<KnowledgeFileStorageReference[]> {
+	): Promise<DeletedSharedCollection> {
 		return await this.table.runInTransaction(ctx, async (manager, transactionCtx) => {
 			const collectionWhere: FindOptionsWhere<KnowledgeCollection> = {
 				id,
 				projectId,
 				kind: 'shared',
 			};
-			// The lock makes an upload to the collection wait, so no file row appears after the read.
+			// The lock makes an upload or a new agent link wait, so no row appears after the reads.
 			// SQLite runs one write transaction at a time, so it needs no lock.
 			const isPostgres = manager.connection.options.type === 'postgres';
 			const collection = await manager.findOne(KnowledgeCollection, {
+				select: { id: true },
 				where: collectionWhere,
 				lock: isPostgres ? { mode: 'pessimistic_write' } : undefined,
 			});
-
 			if (!collection) {
-				return [];
+				return { agentIds: [], filesStoredOutsideDatabase: [] };
 			}
 
+			const dependencies = await manager.find(AgentKnowledgeDependency, {
+				select: { agentId: true },
+				where: { knowledgeCollectionId: id },
+			});
 			const files = await manager.find(KnowledgeFile, {
 				select: { storedAt: true, storageKey: true },
 				where: { knowledgeCollectionId: id },
@@ -306,7 +319,10 @@ export class KnowledgeCollectionRepository {
 			// The database cascade deletes the file, vector store, share and agent link rows too.
 			await manager.delete(KnowledgeCollection, collectionWhere);
 
-			return filesStoredOutsideDatabase;
+			return {
+				agentIds: dependencies.map(({ agentId }) => agentId),
+				filesStoredOutsideDatabase,
+			};
 		});
 	}
 

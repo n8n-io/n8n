@@ -389,5 +389,55 @@ export function getProjects(): Project[] {
 		use: { containerConfig: {} },
 	});
 
+	// External-URL browser smoke suite (no n8n-containers, no e2e controller).
+	// Targets any already-running n8n instance via N8N_BASE_URL (default localhost:5678).
+	// Gated on PLAYWRIGHT_SKIP_WEBSERVER=true (set by `pnpm test:smoke`) so unscoped runs
+	// like `pnpm test:all` do not hit or mutate an unrelated local instance on localhost:5678.
+	// Excludes `@smoke:post-restart` by default so phase 1 does not report restart persistence
+	// as passing without a real restart; select phases exclusively via `SMOKE_PHASE`.
+	// When CI sets SMOKE_CHANNEL and SMOKE_PROFILE, the project name becomes the Currents group.
+	if (process.env.PLAYWRIGHT_SKIP_WEBSERVER === 'true') {
+		const smokeBaseUrl = (process.env.N8N_BASE_URL?.trim() || 'http://localhost:5678').replace(
+			/\/+$/,
+			'',
+		);
+		const smokeProjectName =
+			process.env.SMOKE_CHANNEL && process.env.SMOKE_PROFILE
+				? `smoke · ${process.env.SMOKE_CHANNEL} · ${process.env.SMOKE_PROFILE}`
+				: 'smoke';
+		const smokePhase = process.env.SMOKE_PHASE?.trim();
+		if (smokePhase && smokePhase !== 'pre-restart' && smokePhase !== 'post-restart') {
+			throw new Error(
+				`Invalid SMOKE_PHASE="${smokePhase}". Expected "pre-restart" or "post-restart".`,
+			);
+		}
+		const smokeGrep =
+			smokePhase === 'post-restart'
+				? /@smoke:post-restart/
+				: smokePhase === 'pre-restart'
+					? /@smoke:pre-restart/
+					: undefined;
+		const smokeGrepInvert = smokePhase ? undefined : /@smoke:post-restart/;
+		projects.push({
+			name: smokeProjectName,
+			testDir: './tests/smoke',
+			grep: smokeGrep,
+			grepInvert: smokeGrepInvert,
+			workers: 1,
+			fullyParallel: false,
+			timeout: 120_000,
+			retries: 0,
+			use: {
+				baseURL: smokeBaseUrl,
+				browserName: 'chromium',
+				ignoreHTTPSErrors: true,
+				navigationTimeout: 30_000,
+				trace: 'retain-on-failure',
+				video: 'retain-on-failure',
+				screenshot: 'only-on-failure',
+			},
+		});
+	}
+
 	return projects;
 }
