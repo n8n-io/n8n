@@ -101,10 +101,18 @@ const statusLabel = computed(() => {
 });
 
 type CredentialMenuData = {
-	authType: string;
-	credentialId: string;
+	action: 'select' | 'edit' | 'create';
+	authType?: string;
+	credentialId?: string;
 	authDisplayName?: string;
 };
+
+const creatableCredentials = computed(() =>
+	ownRefs.value.filter(
+		(credential, index, credentials) =>
+			credentials.findIndex(({ authType }) => authType === credential.authType) === index,
+	),
+);
 
 const credentialMenuItems = computed<Array<DropdownMenuItemProps<string, CredentialMenuData>>>(
 	() => {
@@ -113,11 +121,12 @@ const credentialMenuItems = computed<Array<DropdownMenuItemProps<string, Credent
 			availableCredentials.value
 				.filter((credential) => !query || credential.name.toLowerCase().includes(query))
 				.map((credential) => ({
-					id: `${credential.authType}:${credential.id}`,
+					id: `select:${credential.authType}:${credential.id}`,
 					label: credential.name,
 					testId: 'tool-credential-picker-row',
 					checked: selectedCredentialIds.value.includes(credential.id),
 					data: {
+						action: 'select',
 						authType: credential.authType,
 						credentialId: credential.id,
 						...(credential.authDisplayName ? { authDisplayName: credential.authDisplayName } : {}),
@@ -130,6 +139,28 @@ const credentialMenuItems = computed<Array<DropdownMenuItemProps<string, Credent
 				checked: isAiGatewaySelected.value,
 				icon: { type: 'icon', value: 'wallet' },
 				testId: 'tool-credential-picker-ai-gateway-row',
+			});
+		}
+		for (const item of [...items]) {
+			if (item.data?.action !== 'select') continue;
+			items.push({
+				id: `edit:${item.id}`,
+				label: i18n.baseText('tools.connection.credentialPicker.edit', {
+					interpolate: { name: item.label },
+				}),
+				icon: { type: 'icon', value: 'square-pen' },
+				testId: 'tool-credential-picker-edit-row',
+				data: { ...item.data, action: 'edit' },
+			});
+		}
+		if (creatableCredentials.value[0]) {
+			items.push({
+				id: `create:${creatableCredentials.value[0].authType}`,
+				label: i18n.baseText('tools.connection.credentialPicker.create'),
+				icon: { type: 'icon', value: 'plus' },
+				testId: 'tool-credential-picker-create',
+				divided: items.length > 0,
+				data: { action: 'create', authType: creatableCredentials.value[0].authType },
 			});
 		}
 		return items;
@@ -149,15 +180,14 @@ function pickCredential(itemId: string) {
 	if (itemId === AI_GATEWAY_MANAGED_TAG) return pickAiGateway();
 	const credential = credentialMenuItems.value.find((item) => item.id === itemId)?.data;
 	if (!credential) return;
-	emit('select-credential', props.item, credential.authType, credential.credentialId);
+	if (credential.action === 'create') {
+		createCredential(credential.authType ?? '', 'dropdown');
+	} else if (credential.action === 'edit' && credential.credentialId) {
+		editCredential(credential.credentialId);
+	} else if (credential.action === 'select' && credential.authType && credential.credentialId) {
+		emit('select-credential', props.item, credential.authType, credential.credentialId);
+	}
 }
-
-const creatableCredentials = computed(() =>
-	ownRefs.value.filter(
-		(credential, index, credentials) =>
-			credentials.findIndex(({ authType }) => authType === credential.authType) === index,
-	),
-);
 
 function createCredential(authType: string, source: 'direct' | 'dropdown') {
 	if (!authType) return;
@@ -223,6 +253,7 @@ function editCredential(credentialId: string) {
 		placement="bottom-end"
 		width="260px"
 		searchable
+		suppress-close-auto-focus
 		@search="searchQuery = $event"
 		@select="pickCredential"
 	>
@@ -265,7 +296,11 @@ function editCredential(credentialId: string) {
 			<span :class="[$style.rowLabel, ui.class]">
 				{{ item.label }}
 				<small
-					v-if="creatableCredentials.length > 1 && item.data?.authDisplayName"
+					v-if="
+						item.data?.action === 'select' &&
+						creatableCredentials.length > 1 &&
+						item.data.authDisplayName
+					"
 					:class="$style.authLabel"
 				>
 					{{ item.data.authDisplayName }}
@@ -273,7 +308,11 @@ function editCredential(credentialId: string) {
 			</span>
 		</template>
 		<template #item-trailing="{ item, ui }">
-			<N8nTooltip v-if="item.data" :content="i18n.baseText('generic.edit')" as-child>
+			<N8nTooltip
+				v-if="item.data?.action === 'select'"
+				:content="i18n.baseText('generic.edit')"
+				as-child
+			>
 				<N8nIconButton
 					:class="[ui.class, $style.itemIcon]"
 					:aria-label="i18n.baseText('generic.edit')"
@@ -282,21 +321,9 @@ function editCredential(credentialId: string) {
 					size="xsmall"
 					variant="ghost"
 					data-test-id="tool-credential-picker-edit"
-					@click.stop="editCredential(item.data.credentialId)"
+					@click.stop="item.data.credentialId && editCredential(item.data.credentialId)"
 				/>
 			</N8nTooltip>
-		</template>
-		<template #footer>
-			<N8nButton
-				v-if="creatableCredentials[0]"
-				:class="$style.createRow"
-				icon="plus"
-				variant="ghost"
-				data-test-id="tool-credential-picker-create"
-				@click="createCredential(creatableCredentials[0].authType, 'dropdown')"
-			>
-				{{ i18n.baseText('tools.connection.credentialPicker.create') }}
-			</N8nButton>
 		</template>
 	</N8nDropdownMenu>
 	<N8nButton
@@ -369,13 +396,5 @@ function editCredential(credentialId: string) {
 .authLabel {
 	color: var(--color--text--tint-1);
 	font-size: var(--font-size--3xs);
-}
-
-.createRow {
-	width: 100%;
-	justify-content: flex-start;
-	border-top: 1px solid var(--border-color);
-	border-radius: 0;
-	height: var(--height--xl);
 }
 </style>

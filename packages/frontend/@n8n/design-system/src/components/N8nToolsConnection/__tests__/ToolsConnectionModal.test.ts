@@ -80,6 +80,7 @@ import ToolsConnectionModal from '../ToolsConnectionModal.vue';
 import McpToolSettingsContent from '../McpToolSettingsContent.vue';
 import { connectedMcpFixture, makeLargeMcpList, realisticItems } from '../fixtures';
 import {
+	TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY,
 	TOOL_RESTRICTION_RENDERER_KEY,
 	type ToolCategoryKey,
 	type ToolConnectionItem,
@@ -819,6 +820,50 @@ describe('ToolsConnectionModal', () => {
 
 		expect(emitted()['open-detail']?.[0]).toEqual([items[1]]);
 		expect(emitted()['update:detailItem']?.[0]).toEqual([items[1]]);
+	});
+
+	it('keeps detail closed for disabled and connecting rows on Enter', async () => {
+		const items = [
+			{ ...connectedMcpFixture, id: 'disabled', status: 'none' as const, disabled: true },
+			{ ...connectedMcpFixture, id: 'connecting', status: 'connecting' as const },
+		];
+		const { emitted, getByPlaceholderText } = renderWith({ items, categories: ['mcp'] });
+		const input = getByPlaceholderText('Search all tools...');
+
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		await fireEvent.keyDown(input, { key: 'ArrowDown' });
+		await fireEvent.keyDown(input, { key: 'Enter' });
+
+		expect(emitted()['open-detail']).toBeUndefined();
+	});
+
+	it('restores list navigation after the credential dropdown closes', async () => {
+		const item = {
+			...connectedMcpFixture,
+			credentials: [{ authType: 'mcpOAuth2Api' }],
+		};
+		const { getByPlaceholderText, getAllByTestId } = renderModal({
+			props: { open: true, items: [item, { ...item, id: 'other' }], categories: ['mcp'] },
+			global: {
+				plugins: [createTestingPinia()],
+				provide: {
+					[TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY as symbol]: {
+						getCredentialsByType: () => [],
+						openNewCredential: vi.fn(),
+						openExistingCredential: vi.fn(),
+					},
+				},
+			},
+		});
+		await fireEvent.click(getAllByTestId('tool-credential-picker-trigger-connected')[0]);
+		const credentialSearch = getByPlaceholderText('Search credentials...');
+		await fireEvent.keyDown(credentialSearch, { key: 'Escape' });
+
+		await waitFor(() =>
+			expect(document.activeElement).toBe(getByPlaceholderText('Search all tools...')),
+		);
+		await fireEvent.keyDown(getByPlaceholderText('Search all tools...'), { key: 'ArrowDown' });
+		expect(getAllByTestId('tools-connection-row')[1]).toHaveAttribute('data-active', 'true');
 	});
 
 	it('returns from detail on Backspace and restores focus to search', async () => {

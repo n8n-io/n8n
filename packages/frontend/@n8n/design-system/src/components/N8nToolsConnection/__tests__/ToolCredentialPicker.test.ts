@@ -206,6 +206,48 @@ describe('ToolCredentialPicker', () => {
 		expect(emitted()['new-credential-connect']?.[0]).toEqual([baseNodeItem]);
 	});
 
+	it('opens the edit action with arrow keys and Enter', async () => {
+		const openExistingCredential = vi.fn();
+		const { getByTestId, findByPlaceholderText } = renderPicker({
+			props: {
+				item: { ...baseMcpItem, status: 'connected' },
+				credentials: [{ authType: 'mcpOAuth2Api', credentialId: 'cred-1' }],
+				adapter: {
+					...makeAdapter([{ id: 'cred-1', name: 'My Notion account', type: 'mcpOAuth2Api' }]),
+					openExistingCredential,
+				},
+			},
+			global: { plugins: [createTestingPinia()] },
+		});
+
+		await fireEvent.click(getByTestId('tool-credential-picker-trigger-connected'));
+		const search = await findByPlaceholderText('Search credentials...');
+		await fireEvent.keyDown(search, { key: 'ArrowDown' });
+		await fireEvent.keyDown(search, { key: 'ArrowDown' });
+		await fireEvent.keyDown(search, { key: 'Enter' });
+
+		expect(openExistingCredential).toHaveBeenCalledWith('cred-1');
+	});
+
+	it('opens the create action with arrow keys and Enter', async () => {
+		const openNewCredential = vi.fn();
+		const { getByTestId, findByPlaceholderText } = renderPicker({
+			props: {
+				item: { ...baseMcpItem, status: 'connected' },
+				credentials: [{ authType: 'mcpOAuth2Api' }],
+				adapter: { ...makeAdapter([]), openNewCredential },
+			},
+			global: { plugins: [createTestingPinia()] },
+		});
+
+		await fireEvent.click(getByTestId('tool-credential-picker-trigger-connected'));
+		const search = await findByPlaceholderText('Search credentials...');
+		await fireEvent.keyDown(search, { key: 'ArrowDown' });
+		await fireEvent.keyDown(search, { key: 'Enter' });
+
+		expect(openNewCredential).toHaveBeenCalledWith('mcpOAuth2Api', expect.anything(), undefined);
+	});
+
 	it('emits first-credential-connect when connecting without existing credentials', async () => {
 		const { getByTestId, emitted } = render(baseMcpItem, [{ authType: 'mcpOAuth2Api' }]);
 
