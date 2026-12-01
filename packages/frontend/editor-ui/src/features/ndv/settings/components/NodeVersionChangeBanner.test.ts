@@ -65,6 +65,13 @@ const typeV2 = describeVersion(2, [
 	},
 	{ displayName: 'Verbose', name: 'verbose', type: 'boolean', default: true },
 	{ displayName: 'Token', name: 'token', type: 'string', default: '', required: true },
+	{
+		displayName: 'API Key',
+		name: 'apiKey',
+		type: 'string',
+		typeOptions: { password: true },
+		default: '',
+	},
 ]);
 
 const setAside: NodeVersionChange['setAside'] = [
@@ -237,7 +244,7 @@ describe('NodeVersionChangeBanner', () => {
 	it('masks the old and new default of a password parameter', () => {
 		const { getByTestId, queryByText } = renderBanner({
 			changedDefaults: [
-				{ name: 'password', displayName: 'Password', oldDefault: 'old-key', newDefault: 'new-key' },
+				{ name: 'apiKey', displayName: 'API Key', oldDefault: 'old-key', newDefault: 'new-key' },
 			],
 		});
 
