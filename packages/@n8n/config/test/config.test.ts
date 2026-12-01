@@ -274,6 +274,7 @@ describe('GlobalConfig', () => {
 			groupsWithTriggersEnabled: false,
 			groupsWithManyBoundariesEnabled: false,
 			leasedTriggerNodeTypes: [],
+			ownersEnabled: false,
 		},
 		endpoints: {
 			metrics: {

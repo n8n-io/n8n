@@ -1,5 +1,6 @@
 import { ModuleRegistry } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
+import { GlobalConfig } from '@n8n/config';
 import type { OperationContext, User } from '@n8n/db';
 import { ProjectRelationRepository, UserRepository, WorkflowRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
@@ -40,6 +41,7 @@ export class ResourceOwnerService {
 		private readonly userRepository: UserRepository,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly eventService: EventService,
+		private readonly globalConfig: GlobalConfig,
 	) {}
 
 	async setOwner(
@@ -265,6 +267,8 @@ export class ResourceOwnerService {
 	}
 
 	private emitOwnerChanged({ type, id, actor, ...change }: OwnerChange) {
+		if (!this.globalConfig.workflows.ownersEnabled) return;
+
 		const event = { ...change, user: actor ?? null };
 		if (type === 'workflow') {
 			this.eventService.emit('workflow-owner-changed', { ...event, workflowId: id });

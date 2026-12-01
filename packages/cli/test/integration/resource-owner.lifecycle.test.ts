@@ -1,5 +1,6 @@
 import { LicenseState } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
+import { GlobalConfig } from '@n8n/config';
 import {
 	createTeamProject,
 	createWorkflow,
@@ -40,6 +41,7 @@ describe('Resource owner on lifecycle changes', () => {
 
 	beforeAll(async () => {
 		await testDb.init();
+		Container.get(GlobalConfig).workflows.ownersEnabled = true;
 
 		workflowRepository = Container.get(WorkflowRepository);
 		projectService = Container.get(ProjectService);

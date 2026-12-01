@@ -1,4 +1,5 @@
 import { EventService } from '@n8n/backend-services';
+import { GlobalConfig } from '@n8n/config';
 import {
 	createTeamProject,
 	createWorkflow,
@@ -55,6 +56,7 @@ describe('ResourceOwnerService', () => {
 	beforeAll(async () => {
 		await testModules.loadModules(['agents']);
 		await testDb.init();
+		Container.get(GlobalConfig).workflows.ownersEnabled = true;
 
 		service = Container.get(ResourceOwnerService);
 		workflowRepository = Container.get(WorkflowRepository);
@@ -93,6 +95,21 @@ describe('ResourceOwnerService', () => {
 
 			await service.setOwner(projectAdmin, { type: 'workflow', id: workflow.id }, null);
 			expect(await ownerOf(workflow)).toBeNull();
+		});
+
+		it('changes the owner but emits no event when owners are off', async () => {
+			const globalConfig = Container.get(GlobalConfig);
+			globalConfig.workflows.ownersEnabled = false;
+			const workflow = await createOwnedWorkflow(null);
+
+			try {
+				await service.setOwner(projectAdmin, { type: 'workflow', id: workflow.id }, editor.id);
+			} finally {
+				globalConfig.workflows.ownersEnabled = true;
+			}
+
+			expect(await ownerOf(workflow)).toBe(editor.id);
+			expect(emit).not.toHaveBeenCalledWith('workflow-owner-changed', expect.anything());
 		});
 
 		it('lets an instance owner who is not a project member set the owner', async () => {
