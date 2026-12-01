@@ -10552,7 +10552,6 @@
 	"agents.chat.sessionFiles.loading": "Loading session files...",
 	"agents.chat.sessionFiles.loadFailed": "Could not load the session files",
 	"agents.chat.attachments.unsupportedType": "{fileName} is not a supported file type",
-	"agents.chat.answerQuestionPlaceholder": "Answer the question above to continue",
 	"agents.chat.misconfigured.title": "This agent isn't ready to run yet",
 	"agents.chat.misconfigured.issuesPrefix": "Check:",
 	"agents.chat.misconfigured.missing.instructions": "Instructions",
