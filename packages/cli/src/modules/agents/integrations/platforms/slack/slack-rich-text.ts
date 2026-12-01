@@ -5,7 +5,19 @@ type Inline =
 	| { type: 'text'; text: string; style?: Style }
 	| { type: 'link'; url: string; text: string; style?: Style };
 type Section = { type: 'rich_text_section' | 'rich_text_preformatted'; elements: Inline[] };
-type Block = { type: 'rich_text'; elements: Section[] } | { type: 'markdown'; text: string };
+type List = {
+	type: 'rich_text_list';
+	style: 'bullet' | 'ordered';
+	indent: number;
+	offset?: number;
+	elements: Array<{ type: 'rich_text_section'; elements: Inline[] }>;
+};
+type Element = Section | List;
+type Block = { type: 'rich_text'; elements: Element[] } | { type: 'markdown'; text: string };
+type ListNode = Extract<Root['children'][number], { type: 'list' }>;
+
+// Nested lists become consecutive rich_text_list elements with a growing indent.
+const MAX_LIST_INDENT = 5;
 
 function renderInline(node: Nodes, style?: Style): Inline | undefined {
 	switch (node.type) {
@@ -57,6 +69,51 @@ function renderInlines(nodes: Nodes[], style?: Style): Inline[] | undefined {
 	return elements;
 }
 
+function plainText(elements: Inline[]): string {
+	return elements
+		.map((element) =>
+			element.type === 'link' && element.text !== element.url
+				? `${element.text} (${element.url})`
+				: element.text,
+		)
+		.join('');
+}
+
+// Each item needs a leading paragraph and may only add nested lists. Anything else
+// (task items, code or a second paragraph in an item) keeps the Markdown path.
+function renderList(node: ListNode, indent = 0): { elements: List[]; lines: string[] } | undefined {
+	if (indent > MAX_LIST_INDENT) return;
+	const style = node.ordered ? 'ordered' : 'bullet';
+	const start = node.ordered ? (node.start ?? 1) : 1;
+	const elements: List[] = [];
+	const lines: string[] = [];
+	let current: List | undefined;
+	for (const [index, item] of node.children.entries()) {
+		if (typeof item.checked === 'boolean') return;
+		const [first, ...rest] = item.children;
+		if (first?.type !== 'paragraph') return;
+		const inlines = renderInlines(first.children);
+		if (!inlines?.length) return;
+		if (!current) {
+			current = { type: 'rich_text_list', style, indent, elements: [] };
+			if (start + index > 1) current.offset = start + index - 1;
+			elements.push(current);
+		}
+		current.elements.push({ type: 'rich_text_section', elements: inlines });
+		const marker = style === 'ordered' ? `${start + index}.` : '•';
+		lines.push(`${'  '.repeat(indent)}${marker} ${plainText(inlines)}`);
+		for (const child of rest) {
+			if (child.type !== 'list') return;
+			const nested = renderList(child, indent + 1);
+			if (!nested) return;
+			elements.push(...nested.elements);
+			lines.push(...nested.lines);
+			current = undefined;
+		}
+	}
+	return { elements, lines };
+}
+
 function renderSection(node: Root['children'][number]): Section | undefined {
 	if (node.type === 'code' && node.value) {
 		return { type: 'rich_text_preformatted', elements: [{ type: 'text', text: node.value }] };
@@ -71,7 +128,8 @@ function renderSection(node: Root['children'][number]): Section | undefined {
 	return undefined;
 }
 
-// Use rich text for literal bullets, stars, and backticks. Keep other Markdown structures intact.
+// Use rich text for literal bullets, stars, and backticks, including in lists. Keep other
+// Markdown structures (quotes, tables, task lists) intact.
 export function renderSlackRichText(ast: Root, markdown: string) {
 	const blocks: Block[] = [];
 	const fallback: string[] = [];
@@ -79,19 +137,13 @@ export function renderSlackRichText(ast: Root, markdown: string) {
 	for (const node of ast.children) {
 		const previous = blocks.at(-1);
 		const section = renderSection(node);
-		if (section) {
+		const list = node.type === 'list' ? renderList(node) : undefined;
+		const elements: Element[] | undefined = section ? [section] : list?.elements;
+		if (elements) {
 			hasRichText = true;
-			if (previous?.type === 'rich_text') previous.elements.push(section);
-			else blocks.push({ type: 'rich_text', elements: [section] });
-			fallback.push(
-				section.elements
-					.map((element) =>
-						element.type === 'link' && element.text !== element.url
-							? `${element.text} (${element.url})`
-							: element.text,
-					)
-					.join(''),
-			);
+			if (previous?.type === 'rich_text') previous.elements.push(...elements);
+			else blocks.push({ type: 'rich_text', elements });
+			fallback.push(section ? plainText(section.elements) : (list?.lines ?? []).join('\n'));
 		} else {
 			const start = node.position?.start.offset;
 			const end = node.position?.end.offset;

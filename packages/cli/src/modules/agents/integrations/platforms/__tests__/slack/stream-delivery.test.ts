@@ -117,11 +117,26 @@ describe('Slack stream delivery', () => {
 				expect(body.text).toContain('&lt;!channel&gt; &amp; List&lt;String&gt;');
 				expect(body.text).toContain('docs (https://example.com/?a=1&amp;b=2)');
 				const blocks = typeof body.blocks === 'string' ? JSON.parse(body.blocks) : body.blocks;
+				expect(body.text).toContain('• Check the example\n• Review the result');
 				expect(blocks).toEqual([
-					{ type: 'markdown', text: list },
 					{
 						type: 'rich_text',
 						elements: [
+							{
+								type: 'rich_text_list',
+								style: 'bullet',
+								indent: 0,
+								elements: [
+									{
+										type: 'rich_text_section',
+										elements: [{ type: 'text', text: 'Check the example' }],
+									},
+									{
+										type: 'rich_text_section',
+										elements: [{ type: 'text', text: 'Review the result' }],
+									},
+								],
+							},
 							{
 								type: 'rich_text_section',
 								elements: [
