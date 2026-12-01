@@ -126,19 +126,19 @@ describe('useAiGatewayTopUp', () => {
 	});
 
 	describe('openUpgrade', () => {
-		it.each([true, false])(
-			'opens the plan limit dialog when isInstanceOwner is %s',
-			(isInstanceOwner) => {
-				const uiStore = mockedStore(useUIStore);
-				mockedStore(useUsersStore).isInstanceOwner = isInstanceOwner;
+		it.each([
+			['premiumModels', true],
+			['requestLimit', false],
+		] as const)('opens the %s dialog when isInstanceOwner is %s', (variant, isInstanceOwner) => {
+			const uiStore = mockedStore(useUIStore);
+			mockedStore(useUsersStore).isInstanceOwner = isInstanceOwner;
 
-				useAiGatewayTopUp().openUpgrade('premiumModels');
+			useAiGatewayTopUp().openUpgrade(variant);
 
-				expect(uiStore.openModalWithData).toHaveBeenCalledWith({
-					name: AI_GATEWAY_TOP_UP_MODAL_KEY,
-					data: { variant: 'premiumModels' },
-				});
-			},
-		);
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
+				data: { variant },
+			});
+		});
 	});
 });

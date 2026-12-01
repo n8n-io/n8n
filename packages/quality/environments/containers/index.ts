@@ -6,15 +6,31 @@
  */
 
 // Stack orchestration - primary public API
-export { createN8NStack } from './stack';
+export { assertCompatibleStackTlsOptions, createN8NStack } from './stack';
 export type { N8NConfig, N8NStack } from './stack';
 
 export { consumeStartupFailure } from './startup-diagnostics';
-export type { N8NStartupDiagnostics } from './services/n8n';
+export {
+	buildN8nUrl,
+	resolveN8nNativeHttps,
+	resolveN8nReadinessProbe,
+	type N8nInstanceRole,
+	type N8nProtocol,
+	type N8nReadinessProbeConfig,
+	type N8NStartupDiagnostics,
+	type ResolvedN8nNativeHttps,
+} from './services/n8n';
 
 // K3s + Helm chart stack - for Kubernetes deployment validation
 export { createHelmStack } from './helm-stack';
-export type { HelmStack, HelmStackConfig } from './helm-stack';
+export type {
+	HelmMainPodEndpoint,
+	HelmProfileName,
+	HelmS3Config,
+	HelmStack,
+	HelmStackConfig,
+	HelmStackInfo,
+} from './helm-stack';
 
 // Service-only stack (no n8n containers) - for integration tests
 export {
@@ -70,16 +86,44 @@ export {
 	type RedisMovedRedirect,
 } from './services/redis-cluster';
 export {
+	CUSTOM_CERTIFICATES_CONTAINER_DIR,
 	createPrivateCa,
 	createUntrustedCa,
+	extractPemCertificates,
 	formatSubjectAltName,
 	generateTlsCerts,
+	normalizeCustomCaCerts,
 	normalizeSubjectAltNames,
+	prepareCustomCaDir,
+	type CustomCaDirFixture,
+	type CustomCaDirOptions,
 	type PrivateCaFixture,
 	type PrivateCaOptions,
 	type TlsCertFiles,
 	type TlsLeafCert,
 } from './helpers/tls-certs';
+export {
+	DEFAULT_TLS_PROXY_HOSTNAME,
+	DEFAULT_TLS_PROXY_PORT,
+	DEFAULT_TLS_PROXY_SANS,
+	TLS_PROXY_CERT_PATH,
+	TLS_PROXY_KEY_PATH,
+	TLS_PROXY_READINESS_PATH,
+	TlsProxyHelper,
+	buildTlsProxyCaddyfile,
+	buildTlsProxyContainerName,
+	buildTlsProxyUrls,
+	resolveTlsProxyOptions,
+	selectDefaultSni,
+	startTlsProxy,
+	validateTlsProxyHostname,
+	validateTlsProxyUpstream,
+	type ResolvedTlsProxyOptions,
+	type TlsProxyMeta,
+	type TlsProxyOptions,
+	type TlsProxyResult,
+	type TlsProxyUrls,
+} from './services/tls-proxy';
 export {
 	DEFAULT_POSTGRES_TLS_SANS,
 	PostgresHelper,

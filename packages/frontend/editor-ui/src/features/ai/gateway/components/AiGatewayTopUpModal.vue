@@ -82,6 +82,7 @@ const FEATURED_SERVICES = [
 const UPGRADE_LINKS = {
 	ownerTrial: ['ai-gateway-top-up', 'upgrade-ai-gateway-top-up'],
 	premiumModels: ['ai-gateway-premium-models', 'upgrade-ai-gateway-premium-models'],
+	requestLimit: ['ai-gateway-request-limit', 'upgrade-ai-gateway-request-limit'],
 	memberTrial: undefined,
 	member: undefined,
 } as const satisfies Record<AiGatewayTopUpVariant, readonly [string, string] | undefined>;
@@ -127,6 +128,7 @@ const title = computed(() => {
 		memberTrial: 'aiGateway.topUp.modal.title.member',
 		member: 'aiGateway.topUp.modal.title.member',
 		premiumModels: 'aiGateway.upgrade.modal.title.premiumModels',
+		requestLimit: 'aiGateway.upgrade.modal.title.requestLimit',
 	} as const satisfies Record<AiGatewayTopUpVariant, BaseTextKey>;
 	return i18n.baseText(keys[props.variant]);
 });
@@ -137,6 +139,7 @@ const description = computed(() => {
 		memberTrial: 'aiGateway.topUp.modal.description.member.trial',
 		member: 'aiGateway.topUp.modal.description.member',
 		premiumModels: 'aiGateway.upgrade.modal.description.premiumModels',
+		requestLimit: 'aiGateway.upgrade.modal.description.requestLimit',
 	} as const satisfies Record<AiGatewayTopUpVariant, BaseTextKey>;
 	return i18n.baseText(keys[props.variant]);
 });

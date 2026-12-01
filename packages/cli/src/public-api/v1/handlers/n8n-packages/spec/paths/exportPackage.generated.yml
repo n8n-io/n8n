@@ -1,7 +1,7 @@
 operationId: exportPackage
 tags:
   - N8nPackage
-summary: 'Beta: Export agents, workflows, projects, or shared Preferences as an n8n package'
+summary: 'Beta: Export agents, workflows, projects, or Preferences as an n8n package'
 description: |-
   **Beta** — breaking changes may still occur without major version bump.
 
@@ -28,7 +28,7 @@ description: |-
   Agent definitions include referenced skills, custom tools, and schedules.
   Knowledge base files and runtime data are excluded.
 
-  Select shared Preferences with `preferenceIds`, or include project Preferences with `includePreferences=true`. Personal Preferences stay local. Preference export also needs `aiPreference:export`. Packages with Preferences use format 3 and require a destination that supports this format. Older readers reject them.
+  Select Preferences with `preferenceIds`, or include project Preferences with `includePreferences=true`. Personal Preferences require explicit IDs and must belong to the caller. Project Preferences can belong to team or personal projects. Preference export also needs `aiPreference:export`. Packages with Preferences use format 2 and require a destination that supports this format. Older readers reject them. Packages without Preferences keep format 1.
 
   Requires one of these API key scopes: `project:export`, `workflow:export`, `agent:export`, `aiPreference:export`.
 x-required-scope: project:export,workflow:export,agent:export,aiPreference:export
@@ -48,10 +48,10 @@ requestBody:
               format: uuid
             minItems: 1
             maxItems: 300
-            description: Shared Preference IDs to export. Personal Preferences cannot be exported. Requires aiPreference:export.
+            description: Preference IDs to export. Personal Preferences must belong to the caller. Project Preferences can belong to team or personal projects and require project access. Requires aiPreference:export.
           includePreferences:
             type: boolean
-            description: Include the shared Preferences of selected projects. Defaults to false. Instance Preferences require explicit preferenceIds. Requires package format 3 support on the destination.
+            description: Include the Preferences of selected team or personal projects. Requires projectIds. Defaults to false. Instance and user-scoped Preferences require explicit preferenceIds. Requires package format 2 support on the destination.
           agentIds:
             type: array
             items:

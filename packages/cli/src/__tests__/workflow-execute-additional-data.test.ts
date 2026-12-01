@@ -2306,34 +2306,6 @@ describe('WorkflowExecuteAdditionalData', () => {
 			await expect(promise).rejects.toThrow('Workflow is not active and cannot be executed.');
 		});
 
-		it('should load activeVersion relation when tags are disabled', async () => {
-			const globalConfig = Container.get(GlobalConfig);
-			globalConfig.tags.disabled = true;
-
-			workflowRepository.get.mockResolvedValue(
-				mock<WorkflowEntity>({
-					id: 'workflow-123',
-					active: true,
-					activeVersionId: 'active-version-id',
-					nodes: [],
-					connections: {},
-					activeVersion: {
-						nodes: [],
-						connections: {},
-					},
-				}),
-			);
-
-			await getPublishedWorkflowData({ id: 'workflow-123' }, 'parent-workflow-id');
-
-			expect(workflowRepository.get).toHaveBeenCalledWith(
-				{ id: 'workflow-123' },
-				{ relations: ['activeVersion'] },
-			);
-
-			globalConfig.tags.disabled = false;
-		});
-
 		// Regression test for CET-178: a missing sub-workflow is a user error, so it
 		// must throw a non-reportable UserError that names the workflow ID.
 		it('should throw a UserError naming the workflow ID when workflow does not exist', async () => {

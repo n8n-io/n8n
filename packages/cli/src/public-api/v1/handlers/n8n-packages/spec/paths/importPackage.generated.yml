@@ -17,7 +17,7 @@ description: |-
 
   Selected-Agent exports use this endpoint. Agent content is rejected by `/import-selection`, directory imports, and Promotions before writes.
 
-  Shared Preferences keep their UUIDs. Identical content is a no-op. Changed content requires `preferenceConflictPolicy=replace`; the default is `fail`. `deletedPreferenceIds` removes only explicit shared UUIDs. Personal Preferences, missing collections, and unselected rows stay local. Preferences must be available, and protected environments reject ordinary shared writes. Preference import requires `aiPreference:import`, plus `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete` for the planned writes. Skipped Preferences need no write grant. Results include `preferences` and `counts.preferences`. Conflicts appear as `preference-conflict` issues. Preferences are validated before package writes and applied after other content writes. Later failures retain earlier changes and return completed Preference results and counts.
+  Preferences keep their UUIDs. Identical content is a no-op. Changed content requires `preferenceConflictPolicy=replace`; the default is `fail`. `deletedPreferenceIds` removes only explicit UUIDs. Personal Preferences belong to the importing user. An ID owned by another user blocks the import. Standalone project Preferences use the requested team or personal project. Missing collections and unselected rows stay local. Preferences must be available, and protected environments reject ordinary shared writes. Preference import requires `aiPreference:import`, plus `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete` for the planned writes. Skipped Preferences need no write grant. Results include `preferences` and `counts.preferences`. Conflicts appear as `preference-conflict` issues. Preferences are validated before package writes and applied after other content writes. Later failures retain earlier changes and return completed Preference results and counts.
 
   Example multipart fields: `conflictPolicy=new-version`, `idPolicy=source`, `publishingPolicy=match-source`, and `bindings={"credentials":{"source-credential":"target-credential"}}`.
 
@@ -38,17 +38,17 @@ requestBody:
               - fail
               - skip
               - replace
-            description: 'For shared Preferences with changed content: fail blocks import, skip keeps the destination, and replace explicitly replaces its content. Identical content is always skipped. Defaults to fail. Source and creator stay unchanged on replacement.'
+            description: 'For Preferences with changed content: fail blocks import, skip keeps the destination, and replace explicitly replaces its content. Identical content is always skipped. Defaults to fail. Source and creator stay unchanged on replacement. Personal Preferences belong to the importing user.'
           deletedPreferenceIds:
             type: string
-            description: JSON array of destination shared Preference UUIDs to remove. Other Preferences remain unchanged. Requires a Preferences collection. Project IDs must belong to the destination project or package projects.
+            description: JSON array of destination Preference UUIDs to remove. Personal Preferences must belong to the caller. Other Preferences remain unchanged. Requires a Preferences collection. Project IDs must belong to the destination project or package projects.
           package:
             type: string
             description: Gzip-compressed tar package (`.n8np`).
             format: binary
           projectId:
             type: string
-            description: Target project id. Omit or send empty to import into the caller's personal project.
+            description: Target project id. Omit or send empty to import workflows and Agents into the caller's personal project. Standalone project Preferences require an explicit projectId, which can name a team or personal project.
           folderId:
             type: string
             description: Optional folder within the target project. Omit or send empty for project root.
@@ -248,10 +248,10 @@ responses:
                       status:
                         type: string
                         enum:
-                          - create
-                          - update
-                          - delete
-                          - skip
+                          - created
+                          - updated
+                          - deleted
+                          - skipped
                     required:
                       - id
                       - scope
@@ -266,13 +266,14 @@ responses:
                         type: string
                         enum:
                           - instance
+                          - user
                       status:
                         type: string
                         enum:
-                          - create
-                          - update
-                          - delete
-                          - skip
+                          - created
+                          - updated
+                          - deleted
+                          - skipped
                     required:
                       - id
                       - scope
@@ -335,10 +336,10 @@ responses:
                       status:
                         type: string
                         enum:
-                          - create
-                          - update
-                          - delete
-                          - skip
+                          - created
+                          - updated
+                          - deleted
+                          - skipped
                     required:
                       - id
                       - scope
@@ -353,13 +354,14 @@ responses:
                         type: string
                         enum:
                           - instance
+                          - user
                       status:
                         type: string
                         enum:
-                          - create
-                          - update
-                          - delete
-                          - skip
+                          - created
+                          - updated
+                          - deleted
+                          - skipped
                     required:
                       - id
                       - scope
@@ -420,10 +422,10 @@ responses:
                       status:
                         type: string
                         enum:
-                          - create
-                          - update
-                          - delete
-                          - skip
+                          - created
+                          - updated
+                          - deleted
+                          - skipped
                     required:
                       - id
                       - scope
@@ -438,13 +440,14 @@ responses:
                         type: string
                         enum:
                           - instance
+                          - user
                       status:
                         type: string
                         enum:
-                          - create
-                          - update
-                          - delete
-                          - skip
+                          - created
+                          - updated
+                          - deleted
+                          - skipped
                     required:
                       - id
                       - scope

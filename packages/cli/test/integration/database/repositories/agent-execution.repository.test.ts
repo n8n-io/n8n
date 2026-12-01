@@ -12,7 +12,7 @@ import {
 	type CredentialProvider,
 } from '@n8n/agents';
 import { createTeamProject, mockLogger, testDb, testModules } from '@n8n/backend-test-utils';
-import { AgentsConfig, AiConfig, GlobalConfig } from '@n8n/config';
+import { AgentsConfig, AiConfig } from '@n8n/config';
 import {
 	ServiceAccountRepository,
 	SettingsRepository,
@@ -39,6 +39,7 @@ import { createAgent, ensureInstanceAgent } from '@test-integration/db/agents';
 
 import type { AgentUsageTelemetryService } from '@/modules/agents/agent-usage-telemetry.service';
 import type { AgentExecutionMetrics } from '@/modules/agents/agent-execution-metrics';
+import type { AgentGoalBasedTelemetryService } from '@/modules/agents/agent-goal-based-telemetry.service';
 import type { Publisher } from '@n8n/backend-services';
 import type { ExternalHooks } from '@/external-hooks';
 import { AgentAttentionFlagRepository } from '@/modules/agents/repositories/agent-attention-flag.repository';
@@ -250,6 +251,7 @@ describe('AgentExecutionRepository', () => {
 				mockLogger(),
 			),
 			mock<AgentExecutionMetrics>(),
+			mock<AgentGoalBasedTelemetryService>(),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(
@@ -284,7 +286,6 @@ describe('AgentExecutionRepository', () => {
 				? new AgentRepository(
 						connection,
 						txRunner,
-						Container.get(GlobalConfig),
 						mock<FolderRepository>(),
 						Container.get(ServiceAccountRepository),
 					)
@@ -295,6 +296,7 @@ describe('AgentExecutionRepository', () => {
 			steering,
 			settingsService,
 			systemAgents,
+			mock<AgentGoalBasedTelemetryService>(),
 		);
 		const chatExecutionService = mock<AgentChatExecutionService>();
 		chatExecutionService.withTurnLock.mockImplementation(
@@ -1681,7 +1683,6 @@ describe('AgentExecutionRepository', () => {
 			executionService,
 			mock<AgentBackgroundJobService>(),
 			mock<AgentWakeService>(),
-			new AgentsConfig(),
 		);
 		await sweeper.sweep();
 		const recovered = await repository.findOneByOrFail({ id: executionId });

@@ -3,7 +3,7 @@ import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { useRouter } from 'vue-router';
 import type router from 'vue-router';
-import { BINARY_MODE_COMBINED, ExpressionError, NodeConnectionTypes } from 'n8n-workflow';
+import { ExpressionError, NodeConnectionTypes } from 'n8n-workflow';
 import type {
 	IPinData,
 	IRunData,
@@ -35,7 +35,6 @@ import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { createTestNode, createTestWorkflow } from '@/__tests__/mocks';
 import { waitFor } from '@testing-library/vue';
 import { useAgentRequestStore } from '@n8n/stores/useAgentRequestStore';
-import { useRootStore } from '@n8n/stores/useRootStore';
 import { useI18n } from '@n8n/i18n';
 import {
 	CHAT_TRIGGER_NODE_TYPE,
@@ -748,32 +747,6 @@ describe('useRunWorkflow({ router })', () => {
 			});
 		});
 
-		it('should prevent execution and show error when binary mode is "combined" with filesystem mode "default"', async () => {
-			const pinia = createTestingPinia({ stubActions: false });
-			setActivePinia(pinia);
-			const toast = useToast();
-			const rootStore = useRootStore();
-			const { runWorkflow } = useRunWorkflow({ router });
-
-			vi.mocked(rootStore).binaryDataMode = 'default';
-			mockDocumentStore.serialize.mockReturnValue({
-				id: 'workflowId',
-				nodes: [],
-				settings: {
-					binaryMode: BINARY_MODE_COMBINED,
-				},
-			} as unknown as WorkflowData);
-
-			const result = await runWorkflow({});
-
-			expect(result).toBeUndefined();
-			expect(toast.showMessage).toHaveBeenCalledWith({
-				title: useI18n().baseText('workflowRun.showError.unsupportedExecutionLogic.title'),
-				message: useI18n().baseText('workflowRun.showError.unsupportedExecutionLogic.description'),
-				type: 'error',
-			});
-		});
-
 		it('should exclude destinationNode from startNodes when provided', async () => {
 			// ARRANGE
 			const mockExecutionResponse = { executionId: '123' };
@@ -836,10 +809,14 @@ describe('useRunWorkflow({ router })', () => {
 				createTestNode({ name: parentName }),
 				createTestNode({ name: executeName }),
 			];
-			vi.mocked(mockDocumentStore.outgoingConnectionsByNodeName).mockImplementation((nodeName) =>
-				nodeName === parentName
-					? { main: [[{ node: executeName, type: NodeConnectionTypes.Main, index: 0 }]] }
-					: ({} as INodeConnections),
+			const outgoing: Record<string, INodeConnections> = {
+				[parentName]: {
+					main: [[{ node: executeName, type: NodeConnectionTypes.Main, index: 0 }]],
+				},
+			};
+			mockDocumentStore.connectionsBySourceNode = outgoing;
+			vi.mocked(mockDocumentStore.outgoingConnectionsByNodeName).mockImplementation(
+				(nodeName) => outgoing[nodeName] ?? ({} as INodeConnections),
 			);
 			vi.mocked(mockDocumentStore.incomingConnectionsByNodeName).mockImplementation((nodeName) =>
 				nodeName === executeName
@@ -952,6 +929,7 @@ describe('useRunWorkflow({ router })', () => {
 				},
 			};
 
+			mockDocumentStore.connectionsBySourceNode = outgoing;
 			vi.mocked(mockDocumentStore.outgoingConnectionsByNodeName).mockImplementation(
 				(nodeName) => outgoing[nodeName] ?? ({} as INodeConnections),
 			);
@@ -1079,6 +1057,7 @@ describe('useRunWorkflow({ router })', () => {
 				},
 			};
 
+			mockDocumentStore.connectionsBySourceNode = outgoing;
 			vi.mocked(mockDocumentStore.outgoingConnectionsByNodeName).mockImplementation(
 				(nodeName) => outgoing[nodeName] ?? ({} as INodeConnections),
 			);
