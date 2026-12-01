@@ -1567,7 +1567,7 @@ describe('SourceControlImportService', () => {
 					{
 						id: 'workflow1',
 						name: mockWorkflowFile,
-						publishingError: 'Failed to unpublish workflow before import',
+						publishingError: 'Failed to unpublish workflow before publish',
 					},
 				]);
 			});
@@ -1618,6 +1618,52 @@ describe('SourceControlImportService', () => {
 				expect(workflowService.activateWorkflowFromSourceControlPull).not.toHaveBeenCalled();
 
 				// Should return activation error
+				expect(result).toEqual([
+					{
+						id: 'workflow1',
+						name: mockWorkflowFile,
+						publishingError: 'Failed to unpublish workflow before publish',
+					},
+				]);
+			});
+
+			it('should report pre-import unpublish failure when pulling an archived workflow over a published one', async () => {
+				const mockWorkflowFile = '/mock/workflow1.json';
+				const mockWorkflowData = {
+					id: 'workflow1',
+					name: 'Archived Workflow',
+					nodes: [],
+					connections: {},
+					versionId: 'v2',
+					parentFolderId: null,
+					isArchived: true,
+				};
+				const existingWorkflow = Object.assign(new WorkflowEntity(), {
+					id: 'workflow1',
+					active: true,
+					activeVersionId: 'v1',
+					versionId: 'v1',
+				});
+
+				workflowRepository.findByIds.mockResolvedValue([existingWorkflow]);
+				fsReadFile.mockResolvedValue(JSON.stringify(mockWorkflowData));
+				workflowService.deactivateWorkflow.mockRejectedValueOnce(new Error('Deactivation failed'));
+
+				const candidates = [
+					mock<SourceControlledFile>({ file: mockWorkflowFile, id: 'workflow1' }),
+				];
+
+				const result = await service.importWorkflowFromWorkFolder(candidates, mockUserId, 'all');
+
+				expect(workflowRepository.upsertImportedContent).toHaveBeenCalledWith(
+					expect.objectContaining({
+						active: true,
+						activeVersionId: 'v1',
+						isArchived: true,
+					}),
+					expect.anything(),
+				);
+				expect(workflowService.activateWorkflowFromSourceControlPull).not.toHaveBeenCalled();
 				expect(result).toEqual([
 					{
 						id: 'workflow1',

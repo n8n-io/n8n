@@ -921,7 +921,7 @@ export class SourceControlImportService {
 			if (shouldUnpublishBeforePublish) {
 				const unpublished = await this.unpublishWorkflow(id, userId);
 				if (!unpublished) {
-					result.publishingError = 'Failed to unpublish workflow before import';
+					result.publishingError = 'Failed to unpublish workflow before publish';
 					continue;
 				}
 			}
