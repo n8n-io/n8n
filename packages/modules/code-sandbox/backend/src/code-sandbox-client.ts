@@ -9,6 +9,7 @@ import {
 } from '@n8n/sandbox-client';
 
 import { CodeTaskOutcomeUnknownError, readTaskOutcome, type CodeTaskOutcome } from './task-outcome';
+import { MAX_INLINE_RESULT_BYTES } from './task-result';
 
 @Service()
 export class CodeSandboxClient {
@@ -30,7 +31,11 @@ export class CodeSandboxClient {
 	): Promise<CodeTaskOutcome> {
 		let events: AsyncIterable<CodeTaskEvent>;
 		try {
-			events = await this.client.runCodeTask(sandboxId, { spec: { taskId }, taskInput, signal });
+			events = await this.client.runCodeTask(sandboxId, {
+				spec: { taskId, inlineResultMaxBytes: MAX_INLINE_RESULT_BYTES },
+				taskInput,
+				signal,
+			});
 		} catch (error) {
 			// With no response, the sandbox may have received and run the task
 			if (error instanceof SandboxServiceError && error.status === 0 && !signal?.aborted) {
