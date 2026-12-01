@@ -14,6 +14,8 @@ export const DEFAULT_CHART_REPO = 'https://github.com/n8n-io/n8n-hosting.git';
 // A tag, not a branch, so that a chart change cannot break this stack unseen.
 export const DEFAULT_CHART_REF = 'v2.0.0-rc.2';
 export const DEFAULT_EXAMPLE = 'standalone';
+export const DEFAULT_HELM_RELEASE_NAME = 'n8n';
+export const DEFAULT_UPGRADE_FROM_IMAGE = 'ghcr.io/n8n-io/n8n:stable';
 export const DEFAULT_STARTUP_TIMEOUT_MS = 300_000;
 export const EXTENDED_STARTUP_TIMEOUT_MS = 420_000;
 
@@ -38,7 +40,13 @@ export const S3_SECRET_NAME = 'n8n-s3-secret';
 const READY_SERVICE_STATES = new Set(['available', 'running']);
 const HELM_VALUES_DIR = resolve(__dirname, 'helm-values');
 
-export type HelmProfileName = 'standalone' | 'minimal' | 'multi-main' | 'webhook-processor' | 's3';
+export type HelmProfileName =
+	| 'standalone'
+	| 'minimal'
+	| 'multi-main'
+	| 'webhook-processor'
+	| 's3'
+	| 'upgrade';
 
 export interface HelmProfileDefinition {
 	readonly name: HelmProfileName;
@@ -50,6 +58,8 @@ export interface HelmProfileDefinition {
 	readonly exposeWebhookProcessor: boolean;
 	readonly requiresLicense: boolean;
 	readonly usesChartLicenseSecret: boolean;
+	readonly defaultInitialImage?: string;
+	readonly defaultUpgradeTargetImage?: boolean;
 }
 
 export const HELM_PROFILES: Readonly<Record<HelmProfileName, HelmProfileDefinition>> = {
@@ -108,6 +118,19 @@ export const HELM_PROFILES: Readonly<Record<HelmProfileName, HelmProfileDefiniti
 		requiresLicense: true,
 		usesChartLicenseSecret: true,
 	},
+	upgrade: {
+		name: 'upgrade',
+		example: 'standalone',
+		valuesFiles: [],
+		localstackS3: false,
+		exposeMainPods: false,
+		expectedMainReplicas: 1,
+		exposeWebhookProcessor: false,
+		requiresLicense: false,
+		usesChartLicenseSecret: false,
+		defaultInitialImage: DEFAULT_UPGRADE_FROM_IMAGE,
+		defaultUpgradeTargetImage: true,
+	},
 };
 
 export interface HelmMainPodEndpoint {
@@ -131,13 +154,19 @@ export interface HelmStackInfo {
 	mainPods: HelmMainPodEndpoint[];
 	webhookUrl?: string;
 	s3?: HelmS3Config;
+	n8nImage?: string;
+	upgradeTargetImage?: string;
+	helmChartRepo?: string;
+	helmChartRef?: string;
 }
 
 export interface HelmStackConfig {
 	/** Named opt-in Helm profile preset. Explicit options override profile defaults. */
 	profile?: HelmProfileName;
-	/** n8n Docker image to deploy (default: TEST_CONTAINER_IMAGES.n8n) */
+	/** n8n Docker image to deploy (default: TEST_CONTAINER_IMAGES.n8n, or DEFAULT_UPGRADE_FROM_IMAGE for `upgrade`) */
 	n8nImage?: string;
+	/** Candidate n8n Docker image to preload alongside its runners image for `helm upgrade` */
+	upgradeTargetImage?: string;
 	/** K3s image (default: rancher/k3s:v1.32.2-k3s1) */
 	k3sImage?: string;
 	/** Git ref for the n8n-hosting repo (default: the pinned tag) */
@@ -190,6 +219,7 @@ export interface ResolvedHelmStackOptions {
 	stackLabel: string;
 	example: string;
 	n8nImage: string;
+	upgradeTargetImage?: string;
 	k3sImage: string;
 	helmChartRef: string;
 	helmChartRepo: string;
@@ -205,6 +235,13 @@ export interface ResolvedHelmStackOptions {
 	usesChartLicenseSecret: boolean;
 	license: ResolvedLicenseEnv;
 	envOverrides?: Record<string, string>;
+}
+
+export interface BuildHelmUpgradeArgsOptions {
+	releaseName?: string;
+	chartPath: string;
+	targetImage: string;
+	timeout?: string;
 }
 
 export interface ResolvedChartFiles {
@@ -374,15 +411,44 @@ export function resolveHelmStackOptions(
 		...(config.valuesFiles ?? []).map((file) => resolve(file)),
 	];
 
+	const n8nImage =
+		nonEmptyString(config.n8nImage) ??
+		(profileDef?.defaultInitialImage
+			? (nonEmptyString(hostEnv.N8N_HELM_UPGRADE_FROM_IMAGE) ?? profileDef.defaultInitialImage)
+			: TEST_CONTAINER_IMAGES.n8n);
+
+	let upgradeTargetImage: string | undefined;
+	if (config.upgradeTargetImage !== undefined) {
+		upgradeTargetImage = nonEmptyString(config.upgradeTargetImage);
+		if (!upgradeTargetImage) {
+			throw new Error('upgradeTargetImage cannot be empty');
+		}
+	} else if (profileDef?.defaultUpgradeTargetImage) {
+		upgradeTargetImage = TEST_CONTAINER_IMAGES.n8n;
+	}
+
+	if (upgradeTargetImage !== undefined) {
+		const initialRef = parseImageName(n8nImage);
+		const targetRef = parseImageName(upgradeTargetImage);
+		if (initialRef.repository === targetRef.repository && initialRef.tag === targetRef.tag) {
+			throw new Error(
+				`upgradeTargetImage ("${upgradeTargetImage}") must differ from initial n8nImage ("${n8nImage}")`,
+			);
+		}
+	}
+
 	const startupTimeoutMs =
 		config.startupTimeoutMs ??
-		(localstackS3 || exposeMainPods ? EXTENDED_STARTUP_TIMEOUT_MS : DEFAULT_STARTUP_TIMEOUT_MS);
+		(localstackS3 || exposeMainPods || Boolean(upgradeTargetImage)
+			? EXTENDED_STARTUP_TIMEOUT_MS
+			: DEFAULT_STARTUP_TIMEOUT_MS);
 
 	return {
 		profile: profileDef?.name,
 		stackLabel: profileDef?.name ?? example,
 		example,
-		n8nImage: nonEmptyString(config.n8nImage) ?? TEST_CONTAINER_IMAGES.n8n,
+		n8nImage,
+		upgradeTargetImage,
 		k3sImage: nonEmptyString(config.k3sImage) ?? DEFAULT_K3S_IMAGE,
 		helmChartRef: nonEmptyString(config.helmChartRef) ?? DEFAULT_CHART_REF,
 		helmChartRepo: nonEmptyString(config.helmChartRepo) ?? DEFAULT_CHART_REPO,
@@ -618,6 +684,37 @@ export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
 	return flags;
 }
 
+/** Build `helm upgrade` CLI arguments to update the n8n and task-runner images while preserving release values. */
+export function buildHelmUpgradeArgs(options: BuildHelmUpgradeArgsOptions): string[] {
+	const releaseName = nonEmptyString(options.releaseName) ?? DEFAULT_HELM_RELEASE_NAME;
+	const chartPath = nonEmptyString(options.chartPath);
+	if (!chartPath) {
+		throw new Error('Helm upgrade chartPath cannot be empty');
+	}
+	const targetImage = nonEmptyString(options.targetImage);
+	if (!targetImage) {
+		throw new Error('Helm upgrade targetImage cannot be empty');
+	}
+	const timeout = nonEmptyString(options.timeout) ?? '5m';
+	const { repository, tag, runnersRepository } = deriveRunnersImage(targetImage);
+
+	return [
+		'upgrade',
+		releaseName,
+		chartPath,
+		'--reuse-values',
+		'--set-string',
+		`image.repository=${escapeHelmSetValue(repository)}`,
+		'--set-string',
+		`image.tag=${escapeHelmSetValue(tag)}`,
+		'--set-string',
+		`taskRunners.image.repository=${escapeHelmSetValue(runnersRepository)}`,
+		'--wait',
+		'--timeout',
+		timeout,
+	];
+}
+
 /** Check whether LocalStack S3 is ready from a `/_localstack/health` response body. */
 export function isLocalStackS3Healthy(body: string): boolean {
 	try {
@@ -740,6 +837,7 @@ export function parseHelmCliArgs(argv: string[]): ParsedHelmCliArgs {
 			'chart-license-secret': { type: 'boolean' },
 			'no-chart-license-secret': { type: 'boolean' },
 			image: { type: 'string' },
+			'upgrade-target-image': { type: 'string' },
 			'chart-ref': { type: 'string' },
 			'chart-repo': { type: 'string' },
 			'k3s-image': { type: 'string' },
@@ -797,6 +895,10 @@ export function parseHelmCliArgs(argv: string[]): ParsedHelmCliArgs {
 		throw new Error('Invalid --values argument: path cannot be empty');
 	}
 
+	if (values['upgrade-target-image'] !== undefined && !values['upgrade-target-image'].trim()) {
+		throw new Error('Invalid --upgrade-target-image argument: image cannot be empty');
+	}
+
 	const envOverrides: Record<string, string> = {};
 	for (const entry of values.env ?? []) {
 		const eqIndex = entry.indexOf('=');
@@ -820,6 +922,7 @@ export function parseHelmCliArgs(argv: string[]): ParsedHelmCliArgs {
 			exposeWebhookProcessor: values['expose-webhook-processor'] ? true : undefined,
 			usesChartLicenseSecret,
 			n8nImage: values.image,
+			upgradeTargetImage: values['upgrade-target-image']?.trim(),
 			helmChartRef: values['chart-ref'],
 			helmChartRepo: values['chart-repo'],
 			k3sImage: values['k3s-image'],

@@ -5,11 +5,14 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import {
 	buildHelmSetFlags,
+	buildHelmUpgradeArgs,
 	buildLocalStackManifest,
 	buildMainPodServiceManifest,
 	DEFAULT_CHART_REF,
+	DEFAULT_HELM_RELEASE_NAME,
 	DEFAULT_LICENSE_TENANT_ID,
 	DEFAULT_STARTUP_TIMEOUT_MS,
+	DEFAULT_UPGRADE_FROM_IMAGE,
 	deriveRunnersImage,
 	escapeHelmSetValue,
 	EXTENDED_STARTUP_TIMEOUT_MS,
@@ -35,6 +38,7 @@ import {
 } from '../helm-helpers';
 import { startContainerWithDeadline } from '../helm-stack';
 import { StartupDeadline } from '../startup-deadline';
+import { TEST_CONTAINER_IMAGES } from '../test-containers';
 
 describe('helm-helpers', () => {
 	const tempDirs: string[] = [];
@@ -52,7 +56,7 @@ describe('helm-helpers', () => {
 	});
 
 	describe('isHelmProfileName', () => {
-		test.each(['standalone', 'minimal', 'multi-main', 'webhook-processor', 's3'])(
+		test.each(['standalone', 'minimal', 'multi-main', 'webhook-processor', 's3', 'upgrade'])(
 			'accepts valid profile %s',
 			(name) => {
 				expect(isHelmProfileName(name)).toBe(true);
@@ -212,6 +216,53 @@ describe('helm-helpers', () => {
 				WEBHOOK_NODE_PORT,
 				LOCALSTACK_NODE_PORT,
 			]);
+		});
+
+		test('resolves upgrade profile on standalone example with previous release and candidate target image', () => {
+			const defaults = resolveHelmStackOptions({ profile: 'upgrade' }, {});
+			expect(defaults.example).toBe('standalone');
+			expect(defaults.stackLabel).toBe('upgrade');
+			expect(defaults.extraValuesFiles).toEqual([]);
+			expect(defaults.n8nImage).toBe(DEFAULT_UPGRADE_FROM_IMAGE);
+			expect(defaults.upgradeTargetImage).toBe(TEST_CONTAINER_IMAGES.n8n);
+			expect(defaults.startupTimeoutMs).toBe(EXTENDED_STARTUP_TIMEOUT_MS);
+			expect(defaults.requiresLicense).toBe(false);
+			expect(defaults.usesChartLicenseSecret).toBe(false);
+			expect(getExposedNodePorts(defaults)).toEqual([N8N_NODE_PORT]);
+
+			const fromEnv = resolveHelmStackOptions(
+				{ profile: 'upgrade', upgradeTargetImage: 'ghcr.io/n8n-io/n8n:ci-42' },
+				{ N8N_HELM_UPGRADE_FROM_IMAGE: 'ghcr.io/n8n-io/n8n:3.4.0' },
+			);
+			expect(fromEnv.n8nImage).toBe('ghcr.io/n8n-io/n8n:3.4.0');
+			expect(fromEnv.upgradeTargetImage).toBe('ghcr.io/n8n-io/n8n:ci-42');
+
+			const standaloneUnchanged = resolveHelmStackOptions({ profile: 'standalone' }, {});
+			expect(standaloneUnchanged.upgradeTargetImage).toBeUndefined();
+			expect(standaloneUnchanged.startupTimeoutMs).toBe(DEFAULT_STARTUP_TIMEOUT_MS);
+
+			expect(() =>
+				resolveHelmStackOptions({ profile: 'upgrade', upgradeTargetImage: '   ' }, {}),
+			).toThrow(/upgradeTargetImage cannot be empty/);
+			expect(() =>
+				resolveHelmStackOptions(
+					{
+						profile: 'upgrade',
+						n8nImage: 'ghcr.io/n8n-io/n8n:stable',
+						upgradeTargetImage: 'ghcr.io/n8n-io/n8n:stable',
+					},
+					{},
+				),
+			).toThrow(/upgradeTargetImage .* must differ from initial n8nImage/);
+			expect(() =>
+				resolveHelmStackOptions(
+					{
+						n8nImage: 'n8nio/n8n',
+						upgradeTargetImage: 'n8nio/n8n:latest',
+					},
+					{},
+				),
+			).toThrow(/upgradeTargetImage .* must differ from initial n8nImage/);
 		});
 
 		test('rejects unknown profile, conflicting example, invalid bucket name, and s3Bucket without localstackS3', () => {
@@ -742,6 +793,61 @@ describe('helm-helpers', () => {
 		});
 	});
 
+	describe('buildHelmUpgradeArgs', () => {
+		test('builds helm upgrade args preserving release values and updating n8n and runners images', () => {
+			expect(
+				buildHelmUpgradeArgs({
+					chartPath: '/tmp/chart/charts/n8n',
+					targetImage: 'ghcr.io/n8n-io/n8n:ci-12345',
+				}),
+			).toEqual([
+				'upgrade',
+				DEFAULT_HELM_RELEASE_NAME,
+				'/tmp/chart/charts/n8n',
+				'--reuse-values',
+				'--set-string',
+				'image.repository=ghcr.io/n8n-io/n8n',
+				'--set-string',
+				'image.tag=ci-12345',
+				'--set-string',
+				'taskRunners.image.repository=ghcr.io/n8n-io/runners',
+				'--wait',
+				'--timeout',
+				'5m',
+			]);
+
+			expect(
+				buildHelmUpgradeArgs({
+					releaseName: 'custom-n8n',
+					chartPath: '/tmp/chart/charts/n8n',
+					targetImage: 'localhost:5000/org/n8n:rc,1',
+					timeout: '3m',
+				}),
+			).toEqual([
+				'upgrade',
+				'custom-n8n',
+				'/tmp/chart/charts/n8n',
+				'--reuse-values',
+				'--set-string',
+				'image.repository=localhost:5000/org/n8n',
+				'--set-string',
+				'image.tag=rc\\,1',
+				'--set-string',
+				'taskRunners.image.repository=localhost:5000/org/runners',
+				'--wait',
+				'--timeout',
+				'3m',
+			]);
+
+			expect(() =>
+				buildHelmUpgradeArgs({ chartPath: '  ', targetImage: 'n8nio/n8n:local' }),
+			).toThrow(/chartPath cannot be empty/);
+			expect(() => buildHelmUpgradeArgs({ chartPath: '/tmp/chart', targetImage: '' })).toThrow(
+				/targetImage cannot be empty/,
+			);
+		});
+	});
+
 	describe('isLocalStackS3Healthy', () => {
 		test('accepts available and running s3 states', () => {
 			expect(isLocalStackS3Healthy(JSON.stringify({ services: { s3: 'available' } }))).toBe(true);
@@ -797,6 +903,8 @@ describe('helm-helpers', () => {
 				'--no-chart-license-secret',
 				'--image',
 				'n8nio/n8n:local',
+				'--upgrade-target-image',
+				'ghcr.io/n8n-io/n8n:ci-42',
 				'--env',
 				'FOO=bar=baz',
 				'--url-file',
@@ -821,6 +929,7 @@ describe('helm-helpers', () => {
 					exposeWebhookProcessor: true,
 					usesChartLicenseSecret: false,
 					n8nImage: 'n8nio/n8n:local',
+					upgradeTargetImage: 'ghcr.io/n8n-io/n8n:ci-42',
 					helmChartRef: undefined,
 					helmChartRepo: undefined,
 					k3sImage: undefined,
@@ -832,7 +941,7 @@ describe('helm-helpers', () => {
 			});
 		});
 
-		test('rejects invalid --env format, unknown --profile, invalid --main-replica-count, conflicting license flags, and empty --values', () => {
+		test('rejects invalid --env format, unknown --profile, invalid --main-replica-count, conflicting license flags, empty --values, and empty --upgrade-target-image', () => {
 			expect(() => parseHelmCliArgs(['--env', 'MISSING_EQUALS'])).toThrow(/Invalid --env format/);
 			expect(() => parseHelmCliArgs(['--env', '=no-key'])).toThrow(/Invalid --env format/);
 			expect(() => parseHelmCliArgs(['--profile', 'bogus'])).toThrow(/Unknown --profile "bogus"/);
@@ -855,6 +964,9 @@ describe('helm-helpers', () => {
 				parseHelmCliArgs(['--chart-license-secret', '--no-chart-license-secret']),
 			).toThrow(/Cannot combine --chart-license-secret with --no-chart-license-secret/);
 			expect(() => parseHelmCliArgs(['--values', ''])).toThrow(/Invalid --values argument/);
+			expect(() => parseHelmCliArgs(['--upgrade-target-image', '  '])).toThrow(
+				/Invalid --upgrade-target-image argument/,
+			);
 		});
 	});
 

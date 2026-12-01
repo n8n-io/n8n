@@ -32,7 +32,7 @@ ${colors.yellow}Usage:${colors.reset}
 
 ${colors.yellow}Options:${colors.reset}
   --profile <name>          Opt-in Helm profile preset: standalone, minimal, multi-main,
-                            webhook-processor, or s3.
+                            webhook-processor, s3, or upgrade.
   --example <name>          Chart example to install (default: standalone). The name is a file in
                             charts/n8n/examples, without .yaml. "minimal" is queue mode
                             (PostgreSQL + Redis + one worker).
@@ -48,6 +48,8 @@ ${colors.yellow}Options:${colors.reset}
   --no-chart-license-secret Pass host/override license env vars via env.shared secretKeyRef instead
   --image <image>           n8n Docker image (default: n8nio/n8n:local). The runner image is the
                             same name with "runners" as the last path segment.
+  --upgrade-target-image <image> Candidate n8n image to preload alongside its runner image for
+                            in-place helm upgrade testing.
   --chart-ref <ref>         Git branch/tag for n8n-hosting repo (default: the tag pinned in
                             helm-helpers.ts). Needs chart 2.0 or later.
   --chart-repo <url>        Git repo URL (default: https://github.com/n8n-io/n8n-hosting.git)
@@ -131,6 +133,9 @@ async function main() {
 				`LocalStack S3: ${colors.bright}${stack.s3.endpoint}${colors.reset} (bucket: ${stack.s3.bucket})`,
 			);
 		}
+		if (stack.upgradeTargetImage) {
+			log.info(`Upgrade target image: ${colors.bright}${stack.upgradeTargetImage}${colors.reset}`);
+		}
 		log.info(`Kubeconfig: ${colors.bright}${stack.kubeConfigPath}${colors.reset}`);
 
 		if (parsed.urlFile) {
@@ -153,6 +158,10 @@ async function main() {
 				mainPods: stack.mainPods,
 				webhookUrl: stack.webhookUrl,
 				s3: stack.s3,
+				n8nImage: stack.n8nImage,
+				upgradeTargetImage: stack.upgradeTargetImage,
+				helmChartRepo: stack.helmChartRepo,
+				helmChartRef: stack.helmChartRef,
 			};
 			writeFileSync(parsed.infoFile, JSON.stringify(info, null, 2));
 			log.info(`Stack info written to ${parsed.infoFile}`);
