@@ -13,7 +13,7 @@ import type {
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import { aiExtract, type AiExtractField } from '../shared/ai-extract';
-import { connectBrowserCallout } from '../shared/descriptions';
+import { connectBrowserCallout, recordBrowserStepsCallout } from '../shared/descriptions';
 import { createHealer } from '../shared/healer';
 import { firstItemOnly } from '../shared/run-once';
 
@@ -155,6 +155,7 @@ return ['${NodeConnectionTypes.Main}'];
 				default: '',
 				displayOptions: { show: { operation: ['startSession'] } },
 			},
+			recordBrowserStepsCallout,
 			{
 				displayName: 'Start URL',
 				name: 'startUrl',

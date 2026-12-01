@@ -12,6 +12,12 @@ export function createGetBrowserRecordingTool(recorder: BrowserStepRecorder) {
 		.input(z.object({}))
 		.handler(async () => {
 			const steps = recorder.list();
+			if (!recorder.isRecording && steps.length === 0) {
+				return {
+					steps,
+					note: 'Recording is off, so nothing was recorded. Call start_browser_recording first, then do the task.',
+				};
+			}
 			return {
 				steps,
 				...(steps.length === 0
@@ -20,6 +26,19 @@ export function createGetBrowserRecordingTool(recorder: BrowserStepRecorder) {
 						}
 					: {}),
 			};
+		})
+		.build();
+}
+
+export function createStartBrowserRecordingTool(recorder: BrowserStepRecorder) {
+	return new Tool(DOMAIN_TOOL_IDS.START_BROWSER_RECORDING)
+		.description(
+			'Start recording the browser steps of this task, so you can build them into a workflow. Call it before you do the task, and only when the user asked for a workflow or a repeatable task, or agreed to record it. Do not call it for an ordinary browser task. Steps you took before this call are not recorded.',
+		)
+		.input(z.object({}))
+		.handler(async () => {
+			recorder.start();
+			return { recording: true };
 		})
 		.build();
 }

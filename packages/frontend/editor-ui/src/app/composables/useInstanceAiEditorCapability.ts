@@ -58,6 +58,11 @@ export interface InstanceAiEditorCapability {
 	/** Open Instance AI about the editor's current workflow. */
 	openWorkflow?(source: InstanceAiEditorActionSource): Promise<void>;
 	/**
+	 * Open Instance AI on the editor's workflow with a draft that asks it to record a
+	 * browser task into the workflow. The user finishes the draft and sends it.
+	 */
+	recordBrowserSteps?(): Promise<void>;
+	/**
 	 * Open Instance AI for guidance setting up a credential. Resolves to whether
 	 * the originating credential modal should close (false = keep open for a
 	 * new-tab hand-off, true = close for an in-thread append).

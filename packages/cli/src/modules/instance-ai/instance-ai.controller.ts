@@ -1,4 +1,5 @@
 import {
+	type InstanceAiBrowserRecordingState,
 	InstanceAiConfirmRequestDto,
 	InstanceAiFeedbackRequestDto,
 	InstanceAiRenameThreadRequestDto,
@@ -49,6 +50,7 @@ import {
 } from '@n8n/instance-ai/parsers';
 import type { NextFunction, Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
+import { BrowserRecordingService } from './browser/browser-recording.service';
 import { InstanceAiBrowserSessionService } from './browser/instance-ai-browser-session.service';
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
 import { DurableEventLog } from './event-bus/durable-event-log';
@@ -98,6 +100,7 @@ export class InstanceAiController {
 		private readonly threadTabsService: InstanceAiThreadTabsService,
 		private readonly telemetry: TelemetryProxy,
 		private readonly cloudBrowserService: InstanceAiCloudBrowserService,
+		private readonly browserRecordingService: BrowserRecordingService,
 	) {
 		this.instanceAiConfig = globalConfig.instanceAi;
 	}
@@ -610,6 +613,33 @@ export class InstanceAiController {
 			thread_id: threadId,
 			runtime: 'instance-ai',
 		});
+		return { ok: true };
+	}
+
+	@Get('/chat/:threadId/browser-recording')
+	@GlobalScope('instanceAi:message')
+	async getBrowserRecording(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('threadId') threadId: string,
+	): Promise<InstanceAiBrowserRecordingState> {
+		this.requireInstanceAiEnabled();
+		await this.assertThreadAccess(req.user.id, threadId);
+		const recorder = this.browserRecordingService.forThread(threadId);
+		return { recording: recorder.isRecording, stepCount: recorder.stepCount };
+	}
+
+	/** Stops recording the browser steps of a thread and discards them. */
+	@Post('/chat/:threadId/browser-recording/stop')
+	@GlobalScope('instanceAi:message')
+	async stopBrowserRecording(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('threadId') threadId: string,
+	) {
+		this.requireInstanceAiEnabled();
+		await this.assertThreadAccess(req.user.id, threadId);
+		this.browserRecordingService.forThread(threadId).stop();
 		return { ok: true };
 	}
 

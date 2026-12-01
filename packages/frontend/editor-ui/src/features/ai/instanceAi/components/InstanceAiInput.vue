@@ -1,5 +1,14 @@
 <script lang="ts" setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch, type Component, type Ref } from 'vue';
+import {
+	computed,
+	nextTick,
+	onBeforeUnmount,
+	ref,
+	toRef,
+	watch,
+	type Component,
+	type Ref,
+} from 'vue';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { ITelemetryTrackProperties } from 'n8n-workflow';
 import ChatInputBase from '@/features/ai/shared/components/ChatInputBase.vue';
@@ -35,6 +44,7 @@ import { useInstanceAiPromptSuggestionsTelemetry } from '../instanceAiPromptSugg
 import { instanceAiResponseNow } from '../instanceAi.responseTiming';
 import type { ContextChip } from '../instanceAi.contextChip';
 import { useInstanceAiStore } from '../instanceAi.store';
+import { useBrowserRecordingState } from '../composables/useBrowserRecordingState';
 import {
 	resolveAuthorship,
 	type InstanceAiMessageAuthorship,
@@ -166,6 +176,10 @@ const mentionTelemetry = useAssistantAtMentionsTelemetry({
 	threadId: () => props.currentThreadId || undefined,
 });
 const instanceAiStore = useInstanceAiStore();
+const browserRecording = useBrowserRecordingState(
+	toRef(() => props.currentThreadId || undefined),
+	toRef(() => props.isStreaming),
+);
 const inputText = ref('');
 const attachedFiles = ref<File[]>([]);
 const removingFiles = ref(new Set<File>());
@@ -939,7 +953,30 @@ const resizable = computed(() => {
 			@files-rejected="handleFilesRejected"
 		>
 			<template #attachments>
-				<div v-if="props.contextChip || attachedResources.length > 0" :class="$style.attachments">
+				<div
+					v-if="
+						props.contextChip || attachedResources.length > 0 || browserRecording.isRecording.value
+					"
+					:class="$style.attachments"
+				>
+					<InstanceAiResourceChip
+						v-if="browserRecording.isRecording.value"
+						:label="
+							i18n.baseText('instanceAi.browserRecording.chip', {
+								interpolate: { count: String(browserRecording.stepCount.value) },
+							})
+						"
+						:breadcrumbs="[i18n.baseText('instanceAi.browserRecording.tooltip')]"
+						:remove-label="i18n.baseText('instanceAi.browserRecording.stop')"
+						test-id="instance-ai-browser-recording-chip"
+						remove-test-id="instance-ai-browser-recording-stop"
+						removable
+						@remove="browserRecording.stop()"
+					>
+						<template #icon>
+							<span :class="$style.recordingDot" aria-hidden="true" />
+						</template>
+					</InstanceAiResourceChip>
 					<InstanceAiResourceChip
 						v-if="props.contextChip"
 						:label="props.contextChip.label"
@@ -1045,6 +1082,14 @@ const resizable = computed(() => {
 
 .suggestions {
 	margin-top: var(--spacing--lg);
+}
+
+.recordingDot {
+	display: block;
+	width: var(--spacing--2xs);
+	height: var(--spacing--2xs);
+	border-radius: 50%;
+	background: var(--color--danger);
 }
 
 .attachments {

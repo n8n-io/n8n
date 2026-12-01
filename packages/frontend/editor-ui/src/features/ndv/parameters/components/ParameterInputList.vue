@@ -42,6 +42,7 @@ import ResourceMapper from './ResourceMapper/ResourceMapper.vue';
 
 import { useCalloutHelpers } from '@/app/composables/useCalloutHelpers';
 import BrowserConnectionCallout from '@/features/ai/instanceAi/components/BrowserConnectionCallout.vue';
+import BrowserRecordStepsCallout from '@/features/ai/instanceAi/components/BrowserRecordStepsCallout.vue';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
@@ -829,6 +830,14 @@ watch(
 				v-else-if="
 					item.parameter.type === 'callout' &&
 					item.parameter.typeOptions?.calloutAction?.type === 'connectBrowser'
+				"
+				class="parameter-item"
+			/>
+
+			<BrowserRecordStepsCallout
+				v-else-if="
+					item.parameter.type === 'callout' &&
+					item.parameter.typeOptions?.calloutAction?.type === 'recordBrowserSteps'
 				"
 				class="parameter-item"
 			/>

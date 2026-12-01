@@ -7,6 +7,7 @@ import type {
 	InstanceAiEditorActionSource,
 	InstanceAiEditorCapability,
 } from '@/app/composables/useInstanceAiEditorCapability';
+import { useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
@@ -24,6 +25,7 @@ import { useInstanceAiStore } from '../instanceAi.store';
 import {
 	buildInstanceAiCredentialHandoffContext,
 	buildInstanceAiCredentialQuestion,
+	stashPendingComposerDraft,
 	useInstanceAiHandoff,
 } from './useInstanceAiHandoff';
 
@@ -42,6 +44,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 	const route = useRoute();
 	const router = useRouter();
 	const telemetry = useTelemetry();
+	const i18n = useI18n();
 	const { startThread, openWorkflowThread } = useInstanceAiHandoff();
 
 	/**
@@ -96,6 +99,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 		workflowId: string,
 		projectId: string,
 		newTab = false,
+		draft?: string,
 	): Promise<void> {
 		const doc = documentStore.value;
 		const executionId = resolveEditorExecutionId();
@@ -130,6 +134,9 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 		}
 
 		const prepare = (threadId: string) => {
+			if (draft) {
+				stashPendingComposerDraft(threadId, { text: draft, prefillType: 'record_browser_steps' });
+			}
 			instanceAiStore.getOrCreateRuntime(threadId, projectId).setPendingHandoff({
 				workflowId,
 				workflow: doc.getSnapshot(),
@@ -191,6 +198,23 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 		await handOffWorkflow('', source, persisted.workflowId, persisted.projectId);
 	}
 
+	async function recordBrowserSteps(): Promise<void> {
+		const persisted = persistedWorkflow();
+		// An unsaved workflow has nothing to attach, so the Assistant opens on its home page.
+		if (!persisted) {
+			await openWorkflow('canvas_action_button');
+			return;
+		}
+		await handOffWorkflow(
+			'',
+			'canvas_action_button',
+			persisted.workflowId,
+			persisted.projectId,
+			false,
+			i18n.baseText('instanceAi.recordBrowserSteps.draft'),
+		);
+	}
+
 	async function openCredential(
 		credential: InstanceAiCredentialContext,
 		source: InstanceAiEditorActionSource,
@@ -227,5 +251,5 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 		return false;
 	}
 
-	return { openWorkflow, openCredential };
+	return { openWorkflow, openCredential, recordBrowserSteps };
 }

@@ -310,6 +310,10 @@ function getOrchestratorDomainToolFactories(
 			DOMAIN_TOOL_IDS.GET_BROWSER_RECORDING,
 			() => loadBrowserRecordingTool().createGetBrowserRecordingTool(browserRecorder),
 		]);
+		tools.push([
+			DOMAIN_TOOL_IDS.START_BROWSER_RECORDING,
+			() => loadBrowserRecordingTool().createStartBrowserRecordingTool(browserRecorder),
+		]);
 	}
 
 	if (context.skillService) {

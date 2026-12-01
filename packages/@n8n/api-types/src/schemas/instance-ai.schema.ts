@@ -1270,6 +1270,12 @@ export interface InstanceAiBrowserStatusResponse {
 	toolCategories: ToolCategory[];
 }
 
+/** Whether the Assistant is recording a thread's browser steps, and how many it has noted. */
+export interface InstanceAiBrowserRecordingState {
+	recording: boolean;
+	stepCount: number;
+}
+
 export const tasksUpdatePayloadSchema = z.object({
 	tasks: taskListSchema,
 });
@@ -2187,6 +2193,8 @@ export type InstanceAiThreadSourcePersisted =
  *   hand-offs stash the attachment and wait for the user's first prompt.
  * - `contextual_followup` — the follow-up the composer offers as a placeholder
  *   after a build, accepted with Tab; lands mid-thread
+ * - `record_browser_steps` — "Record steps with the Assistant" on a Browser node: a composer
+ *   draft that asks the Assistant to record a browser task into the workflow
  * - `preferences_suggestion` — the "Suggest preferences" message from the empty
  *   AI preferences page, put in the composer for the user to send
  */
@@ -2207,6 +2215,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'preferences_suggestion', // Experiment cleanup (127_preferences_empty_state)
 	'mcp_server_build_prompt',
 	'mcp_server_suggestion',
+	'record_browser_steps',
 ] as const;
 export type InstanceAiPrefillType = (typeof INSTANCE_AI_PREFILL_TYPES)[number];
 

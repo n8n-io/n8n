@@ -60,6 +60,7 @@ import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@
 import type { ProjectService } from '@/services/project.service.ee';
 import type { TelemetryProxy } from '@n8n/backend-services';
 
+import type { BrowserRecordingService } from '../browser/browser-recording.service';
 import type { InstanceAiBrowserSessionService } from '../browser/instance-ai-browser-session.service';
 import type { DurableEventLog } from '../event-bus/durable-event-log';
 import type { DurableLogMetrics } from '../event-bus/durable-log-metrics';
@@ -134,6 +135,7 @@ describe('InstanceAiController', () => {
 		threadTabsService,
 		telemetry,
 		cloudBrowserService,
+		mock<BrowserRecordingService>(),
 	);
 
 	const req = mock<AuthenticatedRequest>({ user: { id: USER_ID } });
@@ -2198,6 +2200,7 @@ describe('InstanceAiController — durable-log SSE replay', () => {
 		mock<InstanceAiThreadTabsService>(),
 		mock<TelemetryProxy>(),
 		mock<InstanceAiCloudBrowserService>(),
+		mock<BrowserRecordingService>(),
 	);
 
 	beforeEach(() => {

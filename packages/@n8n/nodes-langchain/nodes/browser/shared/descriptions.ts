@@ -13,3 +13,22 @@ export const connectBrowserCallout: INodeProperties = {
 	},
 	default: '',
 };
+
+/** Opens the Assistant to record a browser task into this workflow. For the Start Session step. */
+export const recordBrowserStepsCallout: INodeProperties = {
+	// A callout is a sentence, not a field label
+	// eslint-disable-next-line n8n-nodes-base/node-param-display-name-miscased
+	displayName:
+		'Ask the n8n Assistant to do a task in your browser and build the steps into this workflow.',
+	name: 'recordBrowserStepsCallout',
+	type: 'callout',
+	typeOptions: {
+		calloutAction: {
+			type: 'recordBrowserSteps',
+			label: 'Record steps with the Assistant',
+			icon: 'circle-dot',
+		},
+	},
+	default: '',
+	displayOptions: { show: { operation: ['startSession'] } },
+};

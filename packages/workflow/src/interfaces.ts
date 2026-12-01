@@ -2134,7 +2134,15 @@ export interface CalloutActionConnectBrowser extends CalloutActionBase {
 	type: 'connectBrowser';
 }
 
-export type CalloutAction = CalloutActionOpenSampleWorkflowTemplate | CalloutActionConnectBrowser;
+/** Opens the Assistant with a draft that asks it to record a browser task into this workflow. */
+export interface CalloutActionRecordBrowserSteps extends CalloutActionBase {
+	type: 'recordBrowserSteps';
+}
+
+export type CalloutAction =
+	| CalloutActionOpenSampleWorkflowTemplate
+	| CalloutActionConnectBrowser
+	| CalloutActionRecordBrowserSteps;
 
 export interface INodePropertyTypeOptions {
 	containerClass?: string; // Supported by: notice

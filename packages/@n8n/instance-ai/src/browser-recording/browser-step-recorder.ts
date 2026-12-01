@@ -51,20 +51,45 @@ export class BrowserStepRecorder {
 
 	private nextIndex = 1;
 
+	/** Off by default. Steps are only kept after the user asked for a repeatable workflow. */
+	private recording = false;
+
 	/** The latest page the model saw. Refs in the next action resolve against it. */
 	private page = '';
 
 	observe(toolName: string, args: Record<string, unknown>, result: McpToolCallResult): void {
 		if (result.isError) return;
 
-		const selector = result.structuredContent?.stableSelector;
-		const step = this.toStep(toolName, args, typeof selector === 'string' ? selector : undefined);
-		if (step) this.add(step);
+		if (this.recording) {
+			const selector = result.structuredContent?.stableSelector;
+			const step = this.toStep(toolName, args, typeof selector === 'string' ? selector : undefined);
+			if (step) this.add(step);
+		}
 
 		// After the action: a snapshot in the result describes the page that the next action sees.
 		const snapshot = result.structuredContent?.snapshot;
 		const isScoped = toolName === 'browser_snapshot' && args.scope !== undefined;
 		if (typeof snapshot === 'string' && !isScoped) this.page = snapshot;
+	}
+
+	get isRecording(): boolean {
+		return this.recording;
+	}
+
+	get stepCount(): number {
+		return this.steps.length;
+	}
+
+	/** Starts keeping steps. Steps from before this call are not kept. */
+	start(): void {
+		this.recording = true;
+	}
+
+	/** Stops recording and discards the steps. */
+	stop(): void {
+		this.recording = false;
+		this.steps = [];
+		this.nextIndex = 1;
 	}
 
 	list(): RecordedBrowserStep[] {

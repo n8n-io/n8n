@@ -1,7 +1,7 @@
 ---
 name: browser-recordings
 description: >-
-  Load when the user asks to save, record or repeat a task that you did in their
+  Load when you recorded a task in the user's browser, or the user asks to save, record or repeat a task that you did in their
   browser, to turn browser steps into a workflow, or to add recorded steps to a
   workflow. Load workflow-builder first.
 recommended_tool_groups:
@@ -10,7 +10,8 @@ recommended_tool_groups:
 
 # Browser Recordings
 
-Your successful actions in the user's browser in this conversation are recorded as steps.
+Your successful actions in the user's browser are recorded as steps after you call
+`start_browser_recording`.
 A workflow of **Browser** nodes (`@n8n/n8n-nodes-langchain.browser`) repeats them in the
 user's Chrome without a model. Build that workflow with the normal workflow-builder flow.
 

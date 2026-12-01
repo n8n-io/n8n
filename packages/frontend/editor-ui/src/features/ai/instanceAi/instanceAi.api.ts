@@ -5,6 +5,7 @@ import type {
 	InstanceAiAttachment,
 	InstanceAiBrowserCreateLinkResponse,
 	InstanceAiBrowserStatusResponse,
+	InstanceAiBrowserRecordingState,
 	InstanceAiCloudBrowserLiveViewResponse,
 	InstanceAiCloudBrowserLoginToSaveResponse,
 	InstanceAiCloudBrowserReturnControlResponse,
@@ -71,6 +72,26 @@ export async function ensureThread(
 		'/instance-ai/threads',
 		{ threadId, projectId, ...launch },
 	);
+}
+
+/** GET /instance-ai/chat/:threadId/browser-recording -> whether the thread's browser steps are recorded. */
+export async function getBrowserRecording(
+	context: IRestApiContext,
+	threadId: string,
+): Promise<InstanceAiBrowserRecordingState> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/instance-ai/chat/${threadId}/browser-recording`,
+	);
+}
+
+/** POST /instance-ai/chat/:threadId/browser-recording/stop -> stops recording and discards the steps. */
+export async function stopBrowserRecording(
+	context: IRestApiContext,
+	threadId: string,
+): Promise<void> {
+	await makeRestApiRequest(context, 'POST', `/instance-ai/chat/${threadId}/browser-recording/stop`);
 }
 
 /**
