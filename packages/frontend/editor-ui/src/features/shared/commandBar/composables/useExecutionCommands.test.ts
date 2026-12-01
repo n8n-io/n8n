@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useExecutionCommands } from './useExecutionCommands';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import type { IWorkflowDb } from '@/Interface';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
 import { getResourcePermissions } from '@n8n/permissions';
@@ -232,6 +235,35 @@ describe('useExecutionCommands', () => {
 
 			const debugCommand = commands.value.find((cmd) => cmd.id === 'debug-execution');
 			expect(debugCommand).toBeUndefined();
+		});
+
+		it('should not include debug command when the workflow is archived', () => {
+			vi.mocked(useWorkflowsListStore().getWorkflowById).mockReturnValue({
+				id: 'workflow-1',
+				isArchived: true,
+			} as IWorkflowDb);
+			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'success');
+
+			const { commands } = useExecutionCommands();
+
+			expect(commands.value.find((cmd) => cmd.id === 'debug-execution')).toBeUndefined();
+		});
+
+		it('should not include debug command when the execution belongs to another workflow', () => {
+			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'success', 'workflow-2');
+
+			const { commands } = useExecutionCommands();
+
+			expect(commands.value.find((cmd) => cmd.id === 'debug-execution')).toBeUndefined();
+		});
+
+		it('should not include debug command on a protected instance', () => {
+			useSourceControlStore().preferences.branchReadOnly = true;
+			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'success');
+
+			const { commands } = useExecutionCommands();
+
+			expect(commands.value.find((cmd) => cmd.id === 'debug-execution')).toBeUndefined();
 		});
 	});
 

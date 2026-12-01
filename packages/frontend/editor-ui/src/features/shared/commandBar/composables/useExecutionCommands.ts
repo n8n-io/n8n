@@ -4,6 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import { N8nIcon } from '@n8n/design-system';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
@@ -30,6 +31,7 @@ export function useExecutionCommands(): CommandGroup {
 	const route = useRoute();
 	const executionsStore = useExecutionsStore();
 	const workflowsListStore = useWorkflowsListStore();
+	const sourceControlStore = useSourceControlStore();
 	const settingsStore = useSettingsStore();
 	const toast = useToast();
 	const message = useMessage();
@@ -51,6 +53,14 @@ export function useExecutionCommands(): CommandGroup {
 		() =>
 			getResourcePermissions(workflowsListStore.getWorkflowById(workflowId.value)?.scopes)
 				.execution,
+	);
+
+	const canCopyToEditor = computed(
+		() =>
+			activeExecution.value?.workflowId === workflowId.value &&
+			workflowPermissions.value.update &&
+			!workflowsListStore.getWorkflowById(workflowId.value)?.isArchived &&
+			!sourceControlStore.preferences.branchReadOnly,
 	);
 
 	const isAnnotationEnabled = computed(
@@ -216,7 +226,7 @@ export function useExecutionCommands(): CommandGroup {
 
 		const commands: CommandBarItem[] = [];
 
-		if (workflowPermissions.value.update) {
+		if (canCopyToEditor.value) {
 			const isSuccess = activeExecution.value.status === 'success';
 			commands.push({
 				id: ITEM_ID.DEBUG_EXECUTION,
