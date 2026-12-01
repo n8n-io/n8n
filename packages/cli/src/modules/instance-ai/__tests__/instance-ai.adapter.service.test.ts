@@ -10278,7 +10278,6 @@ describe('createContext: appService', () => {
 		projectId: 'project-1',
 		name: 'Todos',
 		namespace: 'todos',
-		visibility: 'project',
 		draftVersionId: null,
 		publishedVersionId: null,
 		publishedUrl: null,
