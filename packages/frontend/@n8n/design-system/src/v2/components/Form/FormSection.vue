@@ -45,11 +45,15 @@ const descriptionId = useId();
 .section {
 	--form-section--gap: var(--n8n-form-section--gap, var(--spacing--md));
 	--form-section--field-gap: var(--n8n-form-section--field-gap, var(--spacing--md));
+	--form-section--padding-block: var(--n8n-form-section--padding-block, var(--spacing--md));
+	--form-section--padding-inline: var(--n8n-form-section--padding-inline, 0);
 
 	display: flex;
 	flex-direction: column;
 	gap: var(--form-section--gap);
 	container-type: inline-size;
+	padding-block: var(--form-section--padding-block);
+	padding-inline: var(--form-section--padding-inline);
 }
 
 .header {

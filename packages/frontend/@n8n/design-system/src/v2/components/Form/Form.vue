@@ -20,7 +20,6 @@ defineSlots<FormSlots>();
 	gap: var(--form--gap);
 
 	> [data-form-section] + [data-form-section] {
-		padding-top: var(--form--gap);
 		border-top: var(--border);
 	}
 }
