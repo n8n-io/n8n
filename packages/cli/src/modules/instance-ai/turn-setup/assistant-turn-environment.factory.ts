@@ -42,6 +42,7 @@ import { AiUsageService } from '@/services/ai-usage.service';
 import { AiService } from '@/services/ai.service';
 import { ProxyTokenManager } from '@/services/proxy-token-manager';
 import { AgentsBuilderService } from '@/modules/agents/builder/agents-builder.service';
+import { isAgentsAccessEnabled } from '../agents-access';
 import { InstanceAiApprovalModeService } from '../approval-review/approval-mode.service';
 import { InstanceAiApprovalReviewerFactory } from '../approval-review/approval-reviewer.factory';
 import { resolveBrowserUseState } from '../browser/browser-use-availability';
@@ -165,7 +166,6 @@ export class AssistantTurnEnvironmentFactory {
 		private readonly skillsService: InstanceAiSkillsService,
 		private readonly approvalModeService: InstanceAiApprovalModeService,
 		private readonly approvalReviewerFactory: InstanceAiApprovalReviewerFactory,
-		private readonly agentsBuilder: AgentsBuilderService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.instanceAiConfig = globalConfig.instanceAi;
@@ -237,6 +237,25 @@ export class AssistantTurnEnvironmentFactory {
 			Container.get(ModuleRegistry).isActive('mcp-registry') &&
 			this.settingsService.isMcpAccessEnabled()
 		);
+	}
+
+	/**
+	 * Whether this turn may build agents: the Agents feature must be enabled and
+	 * the user needs agent create-or-update scopes in the thread's project. The
+	 * builder service is resolved lazily behind the Agents gate, so a disabled
+	 * or missing Agents module never blocks constructing the factory, and a
+	 * failed check turns agent building off instead of failing the turn.
+	 */
+	private async resolveAgentBuilderEnabled(user: User, projectId: string): Promise<boolean> {
+		try {
+			if (!isAgentsAccessEnabled()) return false;
+			return await Container.get(AgentsBuilderService).canUseBuilder(user, projectId);
+		} catch (error) {
+			this.logger.warn('Failed to resolve the agent builder gate; agent building disabled', {
+				error: getErrorMessage(error),
+			});
+			return false;
+		}
 	}
 
 	async create(
@@ -332,7 +351,7 @@ export class AssistantTurnEnvironmentFactory {
 		// Builder mode needs agent create-or-update scopes in the thread's project. Without
 		// them the orchestrator gets no builder tools, so it says it cannot build instead of
 		// failing per tool call and building the agent somewhere else.
-		const agentBuilderEnabled = await this.agentsBuilder.canUseBuilder(user, boundProjectId);
+		const agentBuilderEnabled = await this.resolveAgentBuilderEnabled(user, boundProjectId);
 		const context = this.adapterService.createContext(user, {
 			searchProxyConfig,
 			pushRef,
