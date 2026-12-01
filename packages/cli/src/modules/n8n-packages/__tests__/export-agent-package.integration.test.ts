@@ -322,6 +322,19 @@ it('rejects a stale draft through the definition service', async () => {
 	);
 });
 
+it('keeps format 1 when exporting Skills as Agent dependencies', async () => {
+	const agent = sources[0].agent;
+	const writer = new CapturingWriter();
+	const { manifest } = await Container.get(N8nPackagesService).exportPackageToWriter(
+		{ user: owner, agentIds: [agent.id] },
+		writer,
+	);
+
+	expect(manifest.packageFormatVersion).toBe('1');
+	expect(manifest.skills).toEqual([expect.objectContaining({ id: `${agent.id}_skill` })]);
+	expect(writer.files.some(({ path }) => path.endsWith('/skill.json'))).toBe(true);
+});
+
 it('exports channels without credential IDs and requires no channel-only credential', async () => {
 	const model = await saveCredential(
 		{ name: 'Model', type: 'openAiApi', data: { apiKey: 'key' } },

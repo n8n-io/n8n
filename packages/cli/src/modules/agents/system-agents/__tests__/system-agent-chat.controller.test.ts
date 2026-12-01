@@ -854,6 +854,23 @@ describe('SystemAgentChatController', () => {
 		});
 	});
 
+	it('reports the host metadata of the suspended run that a stop cancelled', async () => {
+		const { controller, systemAgents, orchestrator } = setup();
+		const suspendedHostMetadata = { assistantTurn: { runId: 'run-a' } };
+		systemAgents.findThreadIdOfRun.mockResolvedValue('thread-1');
+		systemAgents.findSuspendedHostMetadata.mockResolvedValue(suspendedHostMetadata);
+		orchestrator.cancelChatRun.mockResolvedValue(true);
+
+		await controller.cancelChatRun(request({}), mock<Response>(), AGENT_ID, 'run-1');
+
+		expect(systemAgents.reportUserStoppedTurn).toHaveBeenCalledWith({
+			agentId: AGENT_ID,
+			threadId: 'thread-1',
+			userId: 'user-1',
+			suspendedHostMetadata,
+		});
+	});
+
 	it('does not report a suspended run that was not cancelled', async () => {
 		const { controller, systemAgents, orchestrator } = setup();
 		systemAgents.findThreadIdOfRun.mockResolvedValue('thread-1');

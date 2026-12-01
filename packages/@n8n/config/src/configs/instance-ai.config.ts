@@ -19,24 +19,24 @@ export class InstanceAiConfig {
 	enabled?: boolean;
 
 	/**
-	 * Enable workflow suggestions, self-healing investigations, and result review.
+	 * Whether workflow suggestions, self-healing investigations, and result review are enabled. Set to `false` to turn them off. Restart n8n after changing this variable.
 	 */
 	@Env('N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED')
-	workflowSuggestionsEnabled: boolean = false;
+	workflowSuggestionsEnabled: boolean = true;
 
 	/**
-	 * Whether n8n runs the n8n Assistant on the agents runtime as well. This is an
-	 * experimental preview for development and evaluation. Don't turn it on in
-	 * production.
+	 * Whether n8n runs the n8n Assistant on the agents runtime as well.
 	 */
 	@Env('N8N_INSTANCE_AI_ASSISTANT_AGENT_ENABLED')
-	assistantAgentEnabled: boolean = false;
+	assistantAgentEnabled: boolean = true;
 
 	/** LLM model in provider/model format, or a bare model name for a custom endpoint. */
 	@Env('N8N_INSTANCE_AI_MODEL')
 	model: string = 'anthropic/claude-opus-5-5';
 
-	/** Base URL for an OpenAI-compatible endpoint (e.g. "http://localhost:1234/v1" for LM Studio). */
+	/**
+	 * Base URL for an OpenAI-compatible endpoint, for example `http://localhost:1234/v1` for LM Studio. An `openai/` model on a custom endpoint gets no default reasoning effort from n8n, so the model's default applies; explicitly configured effort is still sent.
+	 */
 	@Env('N8N_INSTANCE_AI_MODEL_URL')
 	modelUrl: string = '';
 

@@ -94,18 +94,56 @@ export function provenIds(...sources: unknown[]): Set<string> {
 }
 
 /**
+ * The string values of the real data, for a vendor whose ids are no UUIDs. An opaque id counts as
+ * real only when it equals one of these values whole. A part of a longer id does not count.
+ */
+export function opaqueValues(...sources: unknown[]): Set<string> {
+	const found = new Set<string>();
+	const visit = (value: unknown): void => {
+		if (typeof value === 'string') found.add(value);
+		else if (Array.isArray(value)) value.forEach(visit);
+		else if (value !== null && typeof value === 'object') Object.values(value).forEach(visit);
+	};
+	sources.forEach(visit);
+	return found;
+}
+
+/** The path segments and the query values of a request, decoded. The ids that the request names. */
+export function addressValues(args: unknown): string[] {
+	if (args === null || typeof args !== 'object') return [];
+	const { path, query } = args as { path?: unknown; query?: unknown };
+	const segments = typeof path === 'string' ? path.split('/').map(decodeSegment) : [];
+	return [...segments, ...opaqueValues(query)];
+}
+
+function decodeSegment(segment: string): string {
+	try {
+		return decodeURIComponent(segment);
+	} catch {
+		return segment;
+	}
+}
+
+/**
  * Removes the id and data_source_id of a plan that are not a UUID of the real data. A model
  * invents an id when the real result has none, and the gym refuses a bad id. Without an id the
  * gym makes one. Ids of the real data stay, so the objects keep their real ids.
  */
-export function dropUnprovenIds(value: unknown, proven: ReadonlySet<string>): unknown {
-	if (Array.isArray(value)) return value.map((v) => dropUnprovenIds(v, proven));
+export function dropUnprovenIds(
+	value: unknown,
+	proven: ReadonlySet<string>,
+	// The values of the real data, for a vendor whose ids are no UUIDs. An `id` that equals one stays.
+	opaque?: ReadonlySet<string>,
+): unknown {
+	if (Array.isArray(value)) return value.map((v) => dropUnprovenIds(v, proven, opaque));
 	if (value === null || typeof value !== 'object') return value;
 	const out: Record<string, unknown> = {};
 	for (const [k, v] of Object.entries(value)) {
 		const isId = ID_KEYS.has(k) && typeof v === 'string';
-		if (isId && !(WHOLE_UUID.test(v) && proven.has(squash(v)))) continue;
-		out[k] = dropUnprovenIds(v, proven);
+		const realOpaque =
+			k === 'id' && typeof v === 'string' && v.length >= 5 && opaque?.has(v) === true;
+		if (isId && !realOpaque && !(WHOLE_UUID.test(v) && proven.has(squash(v)))) continue;
+		out[k] = dropUnprovenIds(v, proven, opaque);
 	}
 	return out;
 }

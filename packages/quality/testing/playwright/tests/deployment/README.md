@@ -56,18 +56,31 @@ TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
 TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
 pnpm --filter n8n-playwright test:deployment tests/deployment/azure-execution-storage.spec.ts
 
+# ENV-14: standalone PostgreSQL with verified private-CA TLS
+TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
+TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
+pnpm --filter n8n-playwright test:deployment tests/deployment/postgres-tls.spec.ts
+
+# ENV-15: queue mode against Redis over TLS with ACL authentication
+TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
+TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
+pnpm --filter n8n-playwright test:deployment tests/deployment/redis-tls-acl.spec.ts
+
 # ENV-16: queue mode against a 3-node Redis Cluster
 TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
 TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
 pnpm --filter n8n-playwright test:deployment tests/deployment/redis-cluster.spec.ts
 
-# PLT-04: standalone SQLite upgrade from 2.x stable to 3.x nightly (3.x channel only)
-TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:v3-nightly \
-TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:v3-nightly \
+# ENV-22: native HTTPS serving via N8N_PROTOCOL=https, N8N_SSL_KEY, and N8N_SSL_CERT
+TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
+TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
+pnpm --filter n8n-playwright test:deployment tests/deployment/native-https.spec.ts
+
+# PLT-04: local standalone SQLite upgrade from pinned 2.x stable to 3.x nightly
+TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
+TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
 pnpm --filter n8n-playwright test:deployment tests/deployment/upgrade-2x-to-3x.spec.ts
 ```
-
-To test the `3.x` channel, replace `nightly` with `v3-nightly` (`v3-nightly`, `v3-nightly-pc`, `v3-nightly-distroless`).
 
 ## Cells
 
@@ -82,8 +95,11 @@ To test the `3.x` channel, replace `nightly` with `v3-nightly` (`v3-nightly`, `v
 | `DEP-06` | `valkey.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`) with `TEST_IMAGE_REDIS=valkey/valkey:9.2.1-alpine`, `runWebhook()` + `runCodeNodes()`, `INFO server` reports engine `valkey` and major version `9`, Bull job counter advances |
 | `ENV-09` | `azure-binary-storage.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`, `services: ['azurite']`, `N8N_DEFAULT_BINARY_DATA_MODE=azure`), `roundTripBinary()` + `readExecution()`, uploaded and worker-written binary blobs verified in Azurite |
 | `ENV-13` | `azure-execution-storage.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Standalone SQLite (`services: ['azurite']`, `N8N_EXECUTION_DATA_STORAGE_MODE=azure`), `runWebhook()` + `readExecution()`, execution bundle blob verified in Azurite, SQLite records `storedAt="az"` with zero `execution_data` rows |
+| `ENV-14` | `postgres-tls.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Standalone PostgreSQL with private-CA TLS (`postgres: true`, `postgresTls: true`), `runWebhook()` + `readExecution()`, `DB_POSTGRESDB_SSL_*` verified, `pg_stat_ssl` confirms encrypted TCP connections from n8n, and startup fails with a certificate verification error when given an untrusted CA |
+| `ENV-15` | `redis-tls-acl.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`, `redisTls: true`, `redisAcl: true`), `runWebhook()` + `readExecution()`, Redis plaintext port disabled (`0`) with `default` ACL user off, `CLIENT LIST` confirms main and worker clients authenticate as the ACL user on TLS port `6380`, Bull job counter advances |
 | `ENV-16` | `redis-cluster.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`, `services: ['redisCluster']`), `runWebhook()`, all 3 cluster nodes healthy across 16384 slots, `MOVED` redirect and cluster slot routing on `{bull}:jobs:id`, main and worker process execution via Redis cluster client |
-| `PLT-04` (`3.x` channel) | `upgrade-2x-to-3x.spec.ts` | 3.x standard image (for example `ghcr.io/n8n-io/n8n:v3-nightly`) | Internal (`N8N_RUNNERS_MODE=internal`) | Boots standalone SQLite on `TEST_IMAGE_N8N_UPGRADE_FROM` (2.x stable), seeds workflow, credential, execution, active webhook, and filesystem binary file in `~/.n8n/binaryData`, upgrades via `replaceN8N()`, verifies `binaryData/` renamed to `storage/`, and confirms all seeded state and webhook still work |
+| `ENV-22` | `native-https.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Native HTTPS serving (`N8N_PROTOCOL=https`, `N8N_SSL_KEY`, `N8N_SSL_CERT` with private-CA leaf certificate), `runWebhook()` + `readExecution()` over HTTPS, verified TLS handshake confirms served certificate fingerprint, subject, issuer, SANs, and serial match the mounted fixture cert, plain HTTP fails on that port, and CA-verified HTTPS `/healthz` and webhook requests return 200 |
+| `PLT-04` (local only) | `upgrade-2x-to-3x.spec.ts` | 3.x standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Internal (`N8N_RUNNERS_MODE=internal`) | Boots standalone SQLite on `TEST_IMAGE_N8N_UPGRADE_FROM` (2.x stable), seeds workflow, credential, execution, active webhook, and filesystem binary file in `~/.n8n/binaryData`, upgrades via `replaceN8N()`, verifies `binaryData/` renamed to `storage/`, and confirms all seeded state and webhook still work |
 
 ## Parameters
 
@@ -91,9 +107,9 @@ To test the `3.x` channel, replace `nightly` with `v3-nightly` (`v3-nightly`, `v
 | --- | --- | --- |
 | `TEST_IMAGE_N8N` | `n8nio/n8n:local` | Published n8n image reference (tag or `@sha256:` digest) |
 | `TEST_IMAGE_TASK_RUNNER` | Derived from `TEST_IMAGE_N8N` | Published task-runner image reference (set explicitly for distroless or digest-pinned images) |
-| `TEST_IMAGE_N8N_UPGRADE_FROM` | `ghcr.io/n8n-io/n8n@sha256:17a3e5a8c5e2a7440cc757f5392d57b50eefdfd46eac4532a7dea9bf2735d9ae` (`2.49.7`) | Pinned 2.x source n8n image reference for `PLT-04` upgrade cell (CI resolves 2.x stable by digest) |
+| `TEST_IMAGE_N8N_UPGRADE_FROM` | `ghcr.io/n8n-io/n8n@sha256:17a3e5a8c5e2a7440cc757f5392d57b50eefdfd46eac4532a7dea9bf2735d9ae` (`2.49.7`) | Pinned 2.x source n8n image reference for the `PLT-04` upgrade cell |
 | `TEST_IMAGE_REDIS` | `redis:7.4.12-alpine` | Redis or Valkey image reference for queue-mode cells |
-| `DEPLOYMENT_CHANNEL` | `local` | Channel annotation (`master` or `3.x` in CI) |
+| `DEPLOYMENT_CHANNEL` | `local` | Channel annotation (`master` in CI) |
 | `DEPLOYMENT_ARCH` | Host arch (`amd64` on `x64`, `arm64` on `arm64`) | Expected container image architecture, annotation, and Currents group suffix |
 
 ## Layout
@@ -110,9 +126,12 @@ To test the `3.x` channel, replace `nightly` with `v3-nightly` (`v3-nightly`, `v
 | `valkey.spec.ts` | `@cell:DEP-06` spec for queue mode against pinned Valkey |
 | `azure-binary-storage.spec.ts` | `@cell:ENV-09` spec for Azure Blob binary data storage against Azurite |
 | `azure-execution-storage.spec.ts` | `@cell:ENV-13` spec for Azure Blob execution data storage against Azurite |
+| `postgres-tls.spec.ts` | `@cell:ENV-14` spec for standalone PostgreSQL with verified private-CA TLS |
+| `redis-tls-acl.spec.ts` | `@cell:ENV-15` spec for queue mode against Redis over TLS with ACL authentication |
 | `redis-cluster.spec.ts` | `@cell:ENV-16` spec for queue mode against a 3-node Redis Cluster |
+| `native-https.spec.ts` | `@cell:ENV-22` spec for native HTTPS serving (`N8N_PROTOCOL=https`, `N8N_SSL_KEY`, `N8N_SSL_CERT`) |
 | `upgrade-2x-to-3x.spec.ts` | `@cell:PLT-04` spec for standalone SQLite 2.x stable to 3.x nightly upgrade |
 
 ## CI
 
-`.github/workflows/test-deployment-cells.yml` ("Test: Deployment cells") runs nightly after `Docker: Build and Push` (`master`) and `Build: v3 Nightly Docker Images` (`3.x`), and supports manual `workflow_dispatch`. It resolves and pins the GHCR image digests, runs each matrix group with 0 retries, and reports to the `n8n-nightly-compatibility` Currents project (`tlfUav`).
+`.github/workflows/test-deployment-cells.yml` ("Test: Deployment cells") runs after a successful scheduled `Docker: Build and Push` run on `master`. A manual run also tests the published `master` nightly. The workflow pins the GHCR images by digest, runs each matrix group with 0 retries, and reports to the `n8n-nightly-compatibility` Currents project (`tlfUav`).

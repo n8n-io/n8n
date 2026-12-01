@@ -872,10 +872,7 @@ Cancel a running execution.
 
 ## Credential tools
 
-Both builders use these five tools. The instance PostHog flag
-`120_credential_descriptions` controls description fields and selection
-guidance. Only boolean `true` enables them. When the flag is false or missing,
-`list_credentials` omits `description`, including managed entries.
+Both builders use these five tools.
 
 > **Security note**: The agent never handles raw credential secrets. Credential
 > creation and secret configuration is done through the n8n frontend UI (via
@@ -913,7 +910,7 @@ Pass `credentialId` and `description`.
 The description is a required string. It is trimmed and limited to 512 characters. Pass a blank string to clear it.
 Returns `{ success: true }`.
 
-The tool is available when credential descriptions are enabled. The user must have
+The user must have
 `credential:update` permission, and the credential must belong to the conversation's project.
 Managed credentials allow description updates. Description updates remain available on protected instances.
 The operation keeps credential secrets, names, and types unchanged.
@@ -931,7 +928,10 @@ Permanently delete a credential. **Irreversible** — HITL confirmation required
 
 ### `search_credential_types`
 
-Search available credential types by name or description.
+Search available credential types by type name, display name, or API host.
+The tool matches each word of the query and returns the types that match the
+most words. A host or URL word (`api.x.ai`) finds the types that the
+`PREFER_PREDEFINED_CREDENTIAL` build check maps to that host.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
