@@ -20,6 +20,9 @@ export type PolicyValues = PolicyLimits & { name: string };
 /** A stored policy. A `null` name holds the own limits of the one project it is assigned to. */
 export type Policy = PolicyLimits & { id: string; name: string | null };
 
+/** The values of a stored policy, with no id. */
+export type PolicyContent = Omit<Policy, 'id'>;
+
 /** One policy of one project, as stored. A project can have several rows. */
 export type ProjectPolicy = PolicyLimits & {
 	projectId: string;
@@ -56,7 +59,7 @@ export type ExecutionLimitField =
 	| 'newProjectsPolicy';
 
 /** A period unit or a policy id as a string, a maximum, or the values of a policy. */
-export type ExecutionLimitChangeValue = string | number | Omit<Policy, 'id'>;
+export type ExecutionLimitChangeValue = string | number | PolicyContent;
 
 export type ExecutionLimitChange = {
 	projectId: string | null;

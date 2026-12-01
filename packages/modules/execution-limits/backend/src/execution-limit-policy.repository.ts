@@ -9,7 +9,7 @@ import {
 } from './execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
 import { isLowerLimit } from './execution-limit-rules';
-import type { Policy, ProjectPolicy } from './execution-limits.types';
+import type { Policy, PolicyContent, ProjectPolicy } from './execution-limits.types';
 
 class PolicyTable extends BaseRepository<ExecutionLimitPolicy> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -60,7 +60,7 @@ export class ExecutionLimitPolicyRepository {
 		await this.table.managerFor(ctx).insert(ExecutionLimitPolicy, { ...policy });
 	}
 
-	async updatePolicy(id: string, values: Omit<Policy, 'id'>, ctx: OperationContext): Promise<void> {
+	async updatePolicy(id: string, values: PolicyContent, ctx: OperationContext): Promise<void> {
 		await this.table.managerFor(ctx).update(ExecutionLimitPolicy, { id }, { ...values });
 	}
 

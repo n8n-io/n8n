@@ -25,6 +25,7 @@ import {
 	diffNewProjectsPolicy,
 	diffPolicy,
 	diffProjectPolicies,
+	isAboveInstanceLimit,
 	isDefaultProjectLimitAboveInstanceLimit,
 	resolveProjectPolicies,
 } from './execution-limit-rules';
@@ -64,10 +65,7 @@ function toValidLimits({ periodUnit, maxExecutions }: PolicyLimits): PolicyLimit
 	if (!executionLimitPeriodUnitSchema.safeParse(periodUnit).success) {
 		throw new BadRequestError('The period of the policy is not valid');
 	}
-	if (
-		maxExecutions !== null &&
-		!executionLimitMaxExecutionsSchema.safeParse(maxExecutions).success
-	) {
+	if (!executionLimitMaxExecutionsSchema.nullable().safeParse(maxExecutions).success) {
 		throw new BadRequestError('The maximum of the policy is out of range');
 	}
 
@@ -90,22 +88,15 @@ function rejectAboveInstanceLimit(
 	{ maxExecutions }: PolicyLimits,
 	{ instanceMaxExecutions }: ExecutionLimitSettings,
 ): void {
-	if (
-		instanceMaxExecutions !== null &&
-		maxExecutions !== null &&
-		maxExecutions > instanceMaxExecutions
-	) {
+	if (isAboveInstanceLimit(maxExecutions, instanceMaxExecutions)) {
 		throw new BadRequestError(
 			`The maximum of the policy is above the instance limit of ${instanceMaxExecutions}`,
 		);
 	}
 }
 
-/** The audit rows for the own policies in `before` that a write deletes. */
-function ownPolicyRemovals(before: ReadonlyMap<string, ProjectPolicy>): ExecutionLimitChange[] {
-	return [...before.values()]
-		.filter(({ name }) => name === null)
-		.flatMap((own) => diffPolicy(own.policyId, own, null));
+function ownPoliciesIn(before: ReadonlyMap<string, ProjectPolicy>): ProjectPolicy[] {
+	return [...before.values()].filter(({ name }) => name === null);
 }
 
 @Service()
@@ -361,15 +352,8 @@ export class ExecutionLimitsService {
 					await this.getNamedPolicyOrFail(policyId, ctx);
 					const before = await this.findPolicyOfProjects(projectIds, ctx);
 					await this.policyRepository.replacePoliciesOfProjects(policyId, projectIds, ctx);
-					await this.deleteOwnPolicies(before, ctx);
 
-					return {
-						result: undefined,
-						changes: [
-							...diffProjectPolicies(projectIds, before, policyId),
-							...ownPolicyRemovals(before),
-						],
-					};
+					return await this.finishProjectPolicyChange(projectIds, before, policyId, ctx);
 				}),
 		);
 	}
@@ -438,12 +422,7 @@ export class ExecutionLimitsService {
 			const before = await this.findPolicyOfProjects([projectId], ctx);
 			if (before.get(projectId)?.name !== null) return { result: undefined, changes: [] };
 
-			await this.deleteOwnPolicies(before, ctx);
-
-			return {
-				result: undefined,
-				changes: [...diffProjectPolicies([projectId], before, null), ...ownPolicyRemovals(before)],
-			};
+			return await this.finishProjectPolicyChange([projectId], before, null, ctx);
 		});
 	}
 
@@ -480,12 +459,8 @@ export class ExecutionLimitsService {
 		return async (ctx) => {
 			const before = await this.findPolicyOfProjects(projectIds, ctx);
 			await this.policyRepository.deletePoliciesOfProjects(projectIds, ctx);
-			await this.deleteOwnPolicies(before, ctx);
 
-			return {
-				result: undefined,
-				changes: [...diffProjectPolicies(projectIds, before, null), ...ownPolicyRemovals(before)],
-			};
+			return await this.finishProjectPolicyChange(projectIds, before, null, ctx);
 		};
 	}
 
@@ -496,14 +471,25 @@ export class ExecutionLimitsService {
 	}
 
 	// An own policy has one assignment, so it is deleted when its project loses it.
-	private async deleteOwnPolicies(
+	private async finishProjectPolicyChange(
+		projectIds: string[],
 		before: ReadonlyMap<string, ProjectPolicy>,
+		newPolicyId: string | null,
 		ctx: OperationContext,
-	): Promise<void> {
-		const ownPolicyIds = [...before.values()]
-			.filter(({ name }) => name === null)
-			.map(({ policyId }) => policyId);
-		await this.policyRepository.deletePolicies(ownPolicyIds, ctx);
+	): Promise<{ result: undefined; changes: ExecutionLimitChange[] }> {
+		const ownPolicies = ownPoliciesIn(before);
+		await this.policyRepository.deletePolicies(
+			ownPolicies.map(({ policyId }) => policyId),
+			ctx,
+		);
+
+		return {
+			result: undefined,
+			changes: [
+				...diffProjectPolicies(projectIds, before, newPolicyId),
+				...ownPolicies.flatMap((own) => diffPolicy(own.policyId, own, null)),
+			],
+		};
 	}
 
 	private async rejectUnlessTeamProjects(projectIds: string[]): Promise<void> {

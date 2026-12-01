@@ -6,6 +6,7 @@ import {
 	diffNewProjectsPolicy,
 	diffPolicy,
 	diffProjectPolicies,
+	isAboveInstanceLimit,
 	isDefaultProjectLimitAboveInstanceLimit,
 	isLowerLimit,
 	resolveProjectPolicies,
@@ -66,6 +67,20 @@ describe('isDefaultProjectLimitAboveInstanceLimit', () => {
 			};
 
 			expect(isDefaultProjectLimitAboveInstanceLimit(settings)).toBe(expected);
+		},
+	);
+});
+
+describe('isAboveInstanceLimit', () => {
+	it.each([
+		[101, 100, true],
+		[100, 100, false],
+		[null, 100, false],
+		[101, null, false],
+	])(
+		'with maximum %s and instance limit %s returns %s',
+		(maxExecutions, instanceLimit, expected) => {
+			expect(isAboveInstanceLimit(maxExecutions, instanceLimit)).toBe(expected);
 		},
 	);
 });
