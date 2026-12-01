@@ -1,4 +1,4 @@
-import { redactionFloorSchema, type RedactionFloor } from '@n8n/api-types';
+import type { RedactionFloor } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
@@ -15,6 +15,13 @@ import { WorkflowReviewPolicyService } from '@/services/workflow-review-policy.s
 import { InstanceBootstrappingError } from '../instance-bootstrapping.error';
 
 const REDACTION_SCOPE_ENV = 'N8N_DATA_REDACTION_ENFORCEMENT_SCOPE';
+
+// The env values follow the names in the docs, not the stored floor values.
+const REDACTION_SCOPE_TO_FLOOR: Record<string, RedactionFloor> = {
+	none: 'off',
+	production: 'production',
+	'manual-and-production': 'all',
+};
 
 @Service()
 export class SecurityPolicyInstanceSettingsLoader {
@@ -87,13 +94,12 @@ export class SecurityPolicyInstanceSettingsLoader {
 	}
 
 	private parseRedactionFloor(value: string): RedactionFloor {
-		const parsed = redactionFloorSchema.safeParse(value);
-		if (!parsed.success) {
+		if (!Object.hasOwn(REDACTION_SCOPE_TO_FLOOR, value)) {
 			throw new InstanceBootstrappingError(
-				`${REDACTION_SCOPE_ENV} must be one of: ${redactionFloorSchema.options.join(', ')}. Received: "${value}"`,
+				`${REDACTION_SCOPE_ENV} must be one of: ${Object.keys(REDACTION_SCOPE_TO_FLOOR).join(', ')}. Received: "${value}"`,
 			);
 		}
-		return parsed.data;
+		return REDACTION_SCOPE_TO_FLOOR[value];
 	}
 
 	private async applyRedactionFloor(next: RedactionFloor): Promise<void> {

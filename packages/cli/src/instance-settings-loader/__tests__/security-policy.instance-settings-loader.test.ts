@@ -30,7 +30,7 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 			personalSpaceSharingEnabled: true,
 			workflowReviewsEnabled: false,
 			workflowReviewsAlwaysRequired: false,
-			dataRedactionEnforcementScope: 'off',
+			dataRedactionEnforcementScope: 'none',
 			...configOverrides,
 		} as InstanceSettingsLoaderConfig;
 
@@ -56,15 +56,19 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 	});
 
 	describe('data redaction enforcement scope', () => {
-		it.each(['off', 'production', 'all'] as const)(
-			'should set the redaction floor to "%s" from the environment',
-			async (scope) => {
+		it.each([
+			{ scope: 'none', floor: 'off' },
+			{ scope: 'production', floor: 'production' },
+			{ scope: 'manual-and-production', floor: 'all' },
+		])(
+			'should set the redaction floor to "$floor" when the scope is "$scope"',
+			async ({ scope, floor }) => {
 				await createLoader({
 					securityPolicyManagedByEnv: true,
 					dataRedactionEnforcementScope: scope,
 				}).run();
 
-				expect(instanceRedactionEnforcementService.set).toHaveBeenCalledWith(scope);
+				expect(instanceRedactionEnforcementService.set).toHaveBeenCalledWith(floor);
 			},
 		);
 
@@ -77,20 +81,20 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 		it('should reject an invalid value before it applies any setting', async () => {
 			const loader = createLoader({
 				securityPolicyManagedByEnv: true,
-				dataRedactionEnforcementScope: 'none',
+				dataRedactionEnforcementScope: 'off',
 			});
 
 			const run = loader.run();
 			await expect(run).rejects.toThrow(InstanceBootstrappingError);
 			await expect(run).rejects.toThrow(
-				'N8N_DATA_REDACTION_ENFORCEMENT_SCOPE must be one of: off, production, all',
+				'N8N_DATA_REDACTION_ENFORCEMENT_SCOPE must be one of: none, production, manual-and-production',
 			);
 			expect(instanceRedactionEnforcementService.set).not.toHaveBeenCalled();
 			expect(mfaService.enforceMFA).not.toHaveBeenCalled();
 		});
 
 		it('should not change the redaction floor when the security policy is not managed by env', async () => {
-			await createLoader({ dataRedactionEnforcementScope: 'all' }).run();
+			await createLoader({ dataRedactionEnforcementScope: 'manual-and-production' }).run();
 
 			expect(instanceRedactionEnforcementService.set).not.toHaveBeenCalled();
 		});
@@ -100,7 +104,7 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 
 			await createLoader({
 				securityPolicyManagedByEnv: true,
-				dataRedactionEnforcementScope: 'all',
+				dataRedactionEnforcementScope: 'manual-and-production',
 			}).run();
 
 			expect(instanceRedactionEnforcementService.set).toHaveBeenCalledWith('all');
