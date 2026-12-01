@@ -65,6 +65,7 @@ const PASSTHROUGH_INPUT_SCHEMA: AppJsonSchema = { type: 'object', additionalProp
 const META_APP_ID = 'appId';
 const META_BINDING_KEY = 'appBindingKey';
 const META_VISITOR = 'appVisitor';
+const META_VISITOR_EMAIL = 'appVisitorEmail';
 
 const RUN_STATUSES: readonly string[] = [
 	'success',
@@ -77,10 +78,6 @@ const RUN_STATUSES: readonly string[] = [
 
 function isRunStatus(status: string): status is AppWorkflowRunStatus {
 	return RUN_STATUSES.includes(status);
-}
-
-function visitorTag(ctx: AppCallContext): string {
-	return `user:${ctx.userId}`;
 }
 
 function isDataObject(value: unknown): value is IDataObject {
@@ -311,7 +308,7 @@ export class AppWorkflowAdapter extends AppWorkflowPort {
 			execution.workflowId !== workflowId ||
 			metadata?.[META_APP_ID] !== ctx.appId ||
 			metadata?.[META_BINDING_KEY] !== ctx.bindingKey ||
-			metadata?.[META_VISITOR] !== visitorTag(ctx)
+			metadata?.[META_VISITOR] !== ctx.visitorKey
 		) {
 			throw notFound;
 		}
@@ -357,7 +354,8 @@ export class AppWorkflowAdapter extends AppWorkflowPort {
 					metadata: {
 						[META_APP_ID]: ctx.appId,
 						[META_BINDING_KEY]: ctx.bindingKey,
-						[META_VISITOR]: visitorTag(ctx),
+						[META_VISITOR]: ctx.visitorKey,
+						...(ctx.userEmail ? { [META_VISITOR_EMAIL]: ctx.userEmail } : {}),
 					},
 				},
 				executionData: {

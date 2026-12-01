@@ -30,6 +30,7 @@ const ctx: AppCallContext = {
 	projectId: 'project-1',
 	bindingKey: 'submit',
 	userId: 'user-1',
+	visitorKey: 'n8n:user-1',
 };
 
 const nodes = [
@@ -57,7 +58,7 @@ function execution(overrides: {
 				metadata: overrides.metadata ?? {
 					appId: 'app-1',
 					appBindingKey: 'submit',
-					appVisitor: 'user:user-1',
+					appVisitor: 'n8n:user-1',
 				},
 			},
 		},
@@ -132,9 +133,9 @@ const queryRunData = {
 describe('AppWorkflowAdapter', () => {
 	describe('getRun', () => {
 		it.each([
-			['another visitor', { appId: 'app-1', appBindingKey: 'submit', appVisitor: 'user:user-2' }],
-			['another binding', { appId: 'app-1', appBindingKey: 'other', appVisitor: 'user:user-1' }],
-			['another app', { appId: 'app-2', appBindingKey: 'submit', appVisitor: 'user:user-1' }],
+			['another visitor', { appId: 'app-1', appBindingKey: 'submit', appVisitor: 'n8n:user-2' }],
+			['another binding', { appId: 'app-1', appBindingKey: 'other', appVisitor: 'n8n:user-1' }],
+			['another app', { appId: 'app-2', appBindingKey: 'submit', appVisitor: 'n8n:user-1' }],
 		])('hides a run that %s started', async (_, metadata) => {
 			const { adapter, executions } = setup();
 			executions.findSingleExecution.mockResolvedValue(execution({ metadata }) as never);
@@ -425,8 +426,32 @@ describe('AppWorkflowAdapter', () => {
 			await adapter.run(ctx, 'workflow-1', {});
 
 			expect(runner.run.mock.calls[0][0].executionData?.resultData.metadata).toMatchObject({
-				appVisitor: 'user:user-1',
+				appVisitor: 'n8n:user-1',
 			});
+		});
+
+		it('writes the visitor email to the execution custom data', async () => {
+			const { adapter, loader, runner } = setup();
+			loader.loadWorkflow.mockResolvedValue(workflow());
+			runner.run.mockResolvedValue('12');
+
+			await adapter.run({ ...ctx, userEmail: 'ada@example.com' }, 'workflow-1', {});
+
+			expect(runner.run.mock.calls[0][0].executionData?.resultData.metadata).toMatchObject({
+				appVisitorEmail: 'ada@example.com',
+			});
+		});
+
+		it('leaves out the email key when the visitor has no email', async () => {
+			const { adapter, loader, runner } = setup();
+			loader.loadWorkflow.mockResolvedValue(workflow());
+			runner.run.mockResolvedValue('12');
+
+			await adapter.run(ctx, 'workflow-1', {});
+
+			expect(runner.run.mock.calls[0][0].executionData?.resultData.metadata).not.toHaveProperty(
+				'appVisitorEmail',
+			);
 		});
 	});
 

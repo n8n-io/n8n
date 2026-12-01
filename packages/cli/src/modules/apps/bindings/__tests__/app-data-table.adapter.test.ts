@@ -19,6 +19,7 @@ const ctx: AppCallContext = {
 	projectId: 'project-1',
 	bindingKey: 'tasks',
 	userId: 'user-1',
+	visitorKey: 'n8n:user-1',
 };
 const user = mock<User>();
 

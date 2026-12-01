@@ -16,8 +16,9 @@ import {
 	restartSignInMessage,
 	usesProvider,
 	type OidcApp,
+	type SignInPrompt,
 } from './app-oidc-login.service';
-import { signInPage } from './app-sign-in-page';
+import { messagePage, signInPage } from './app-sign-in-page';
 import { AppProtectedResource } from './app-protected-resource';
 import { userVisitor, type AppVisitor } from './app-visitor';
 import type { App } from '../app.entity';
@@ -229,6 +230,7 @@ export class AppAuthService {
 			'redirect',
 			this.readReturnPath(req),
 			res,
+			this.readPrompt(req),
 		);
 		res.redirect(authorizeUrl);
 	}
@@ -248,15 +250,35 @@ export class AppAuthService {
 			'popup',
 			this.readReturnPath(req),
 			res,
+			this.readPrompt(req),
 		);
 		res.json({ authorizeUrl, pollUrl: `/_n8n/auth/${app.id}/session/poll?flow=${flow}` });
 	}
 
-	/** Sets the session of an external visitor, after the provider redirected back. */
+	/**
+	 * Sets the session of an external visitor, after the provider redirected back. A failed
+	 * sign-in shows a page that lets the visitor start again.
+	 */
 	async completeExternal(req: Request, res: Response, appId: string): Promise<void> {
-		const returnPath = await this.pickUpExternal(req, res, appId);
-		if (returnPath === undefined) throw new AuthError(restartSignInMessage);
-		res.redirect(this.returnPath(returnPath));
+		let failure = restartSignInMessage;
+		try {
+			const returnPath = await this.pickUpExternal(req, res, appId);
+			if (returnPath !== undefined) {
+				res.redirect(this.returnPath(returnPath));
+				return;
+			}
+		} catch (error) {
+			if (!(error instanceof AuthError)) throw error;
+			failure = error.message;
+		}
+		res
+			.status(401)
+			.type('html')
+			.send(
+				messagePage('Sign-in failed', failure, {
+					action: { label: 'Try again', href: `/_n8n/auth/${appId}/login` },
+				}),
+			);
 	}
 
 	/** Answers the polling sign-in page: 204 while the pop-up runs, 200 once the session is set. */
@@ -409,6 +431,10 @@ export class AppAuthService {
 
 	private hostKind(req: Request): AppHostKind {
 		return this.hosts.previewNamespace(req) ? 'preview' : 'published';
+	}
+
+	private readPrompt(req: Request): SignInPrompt | undefined {
+		return req.query.prompt === 'select_account' ? 'select_account' : undefined;
 	}
 
 	private readReturnPath(req: Request): string {

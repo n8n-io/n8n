@@ -1,6 +1,6 @@
 import { CacheService, JwtService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
-import { AuthError, BadRequestError, ForbiddenError } from '@n8n/errors';
+import { AuthError, BadRequestError, ForbiddenError, ResponseError } from '@n8n/errors';
 import type { Request, Response } from 'express';
 import { LRUCache } from 'lru-cache';
 import { Cipher } from 'n8n-core';
@@ -10,12 +10,7 @@ import { z } from 'zod';
 
 import { appCookieName, hostCookieOptions, readCookie } from './app-cookies';
 import { messagePage } from './app-sign-in-page';
-import {
-	externalVisitorId,
-	isAllowedEmail,
-	refusedEmailMessage,
-	type AppVisitor,
-} from './app-visitor';
+import { checkVisitorEmail, externalVisitorId, type AppVisitor } from './app-visitor';
 import type { App, StoredAppOidcAuth } from '../app.entity';
 import { AppRepository } from '../app.repository';
 import { AppHostService, type AppHostKind } from '../serving/app-host.service';
@@ -69,6 +64,9 @@ type SessionClaims = z.infer<typeof sessionSchema>;
 
 export type AppSession = { session: string; maxAge: number; returnPath: string };
 
+/** Asks the provider to show its account picker, so the visitor can choose another account. */
+export type SignInPrompt = 'select_account';
+
 const FLOW_TTL_MS = 5 * 60 * 1000;
 const RESULT_TTL_MS = 5 * 60 * 1000;
 const SESSION_TTL_SECONDS = 60 * 60;
@@ -78,6 +76,7 @@ const RESULT_PREFIX = 'apps:oidc-result:';
 
 export const restartSignInMessage =
 	'App sign-in expired or is invalid. Open the app again to restart sign-in.';
+const signInFailedMessage = 'App sign-in failed. Open the app again to retry.';
 
 export function isOidcApp(app: App): app is OidcApp {
 	return app.auth?.provider === 'oidc';
@@ -123,6 +122,7 @@ export class AppOidcLoginService {
 		display: Display,
 		returnPath: string,
 		res: Response,
+		prompt?: SignInPrompt,
 	): Promise<{ authorizeUrl: string; flow: string }> {
 		const client = await import('openid-client');
 		const config = await this.configuration(app);
@@ -148,6 +148,7 @@ export class AppOidcLoginService {
 			nonce: flow.nonce,
 			code_challenge: await client.calculatePKCECodeChallenge(flow.verifier),
 			code_challenge_method: 'S256',
+			...(prompt ? { prompt } : {}),
 		});
 		return { authorizeUrl: authorizeUrl.toString(), flow: hash(state) };
 	}
@@ -168,24 +169,42 @@ export class AppOidcLoginService {
 			stateHash: hash(state),
 			browserSecretHash: flow.browserSecretHash,
 		};
+		let failure: ResponseError | undefined;
 		try {
 			result.visitor = await this.signIn(app, flow, state, req);
 		} catch (error) {
-			if (flow.display === 'redirect') throw error;
-			result.error = error instanceof Error ? error.message : 'App sign-in failed.';
+			// Only a response error has a message for the visitor.
+			failure = error instanceof ResponseError ? error : new BadRequestError(signInFailedMessage);
 		}
+
+		if (failure && flow.display === 'redirect') {
+			// `signIn` refuses an email with a `ForbiddenError`. Another account can open the app.
+			const refused = failure instanceof ForbiddenError;
+			res
+				.status(failure.httpStatusCode)
+				.type('html')
+				.send(
+					messagePage(refused ? "Can't open this app" : 'Sign-in failed', failure.message, {
+						action: {
+							label: refused ? 'Sign in with another account' : 'Try again',
+							href: this.retryUrl(app, flow, refused),
+						},
+					}),
+				);
+			return;
+		}
+
+		result.error = failure?.message;
 		await this.cache.set(RESULT_PREFIX + hash(state), JSON.stringify(result), RESULT_TTL_MS);
 
 		if (flow.display === 'popup') {
+			// The page that polls shows the result, so the pop-up closes itself.
 			const nonce: unknown = res.locals.cspNonce;
-			const cspNonce = typeof nonce === 'string' ? nonce : undefined;
 			res.type('html').send(
-				result.error
-					? messagePage('Sign-in failed', result.error)
-					: messagePage('Signed in', 'You can close this window.', {
-							closeWindow: true,
-							cspNonce,
-						}),
+				messagePage(failure ? 'Sign-in failed' : 'Signed in', 'You can close this window.', {
+					closeWindow: true,
+					cspNonce: typeof nonce === 'string' ? nonce : undefined,
+				}),
 			);
 			return;
 		}
@@ -265,15 +284,17 @@ export class AppOidcLoginService {
 			);
 			claims = tokens.claims();
 		} catch {
-			throw new BadRequestError('App sign-in failed. Open the app again to retry.');
+			throw new BadRequestError(signInFailedMessage);
 		}
-		if (!claims) throw new BadRequestError('App sign-in failed. Open the app again to retry.');
+		if (!claims) throw new BadRequestError(signInFailedMessage);
 
-		const email = typeof claims.email === 'string' ? claims.email.toLowerCase() : null;
-		const domains = app.auth.allowedEmailDomains;
-		if (!isAllowedEmail(domains, email, claims.email_verified === true)) {
-			throw new ForbiddenError(refusedEmailMessage(domains));
-		}
+		const email =
+			typeof claims.email === 'string' && claims.email ? claims.email.toLowerCase() : null;
+		const refusal = checkVisitorEmail(email, claims.email_verified === true, {
+			provider: providerName(app),
+			allowedDomains: app.auth.allowedEmailDomains,
+		});
+		if (refusal) throw new ForbiddenError(refusal);
 		const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
 		return {
 			id: externalVisitorId(app.auth.issuer, claims.sub),
@@ -314,6 +335,14 @@ export class AppOidcLoginService {
 		}
 		this.configs.set(key, config);
 		return config;
+	}
+
+	/** Starts a new sign-in on the app host. The visitor already saw the sign-in page. */
+	private retryUrl(app: OidcApp, flow: Flow, selectAccount: boolean): string {
+		const url = new URL(`/_n8n/auth/${app.id}/login/start`, this.hosts.callbackUrl(app, flow.host));
+		url.searchParams.set('returnTo', flow.returnPath);
+		if (selectAccount) url.searchParams.set('prompt', 'select_account');
+		return url.toString();
 	}
 
 	private binding(app: OidcApp, host: AppHostKind) {

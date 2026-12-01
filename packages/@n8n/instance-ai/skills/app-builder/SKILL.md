@@ -212,18 +212,27 @@ the values from `n8n.me()` only for display. For this case:
 1. Do not bind the data table to the app.
 2. Bind a workflow that reads and writes the table for the visitor.
 3. In that workflow, add a Code node directly after the trigger. The Code node
-   reads the visitor's user ID and adds it to each item:
+   reads the visitor's ID and email, and adds them to each item:
 
    ```js
    const visitor = $execution.customData.get('appVisitor');
-   return $input.all().map((item) => ({ json: { ...item.json, visitor } }));
+   const visitorEmail = $execution.customData.get('appVisitorEmail');
+   return $input.all().map((item) => ({ json: { ...item.json, visitor, visitorEmail } }));
    ```
 
 4. In the later nodes, read `visitor` from the output of the Code node. For
    example, filter and set a `userId` column of the data table with it.
 
-The value has the format `user:<id>`. For an external visitor, `<id>`
-starts with `oidc:`. Read `appVisitor` only in a Code node.
+`appVisitor` is the visitor ID. It is `n8n:<id>` for an n8n user and
+`oidc:<id>` for a visitor who signed in with the app's provider. `n8n.me()`
+returns the same value as `user.id`, so the app can show which rows belong to
+the visitor. Use `appVisitor` to own rows, because it stays the same when the
+visitor's email changes.
+
+`appVisitorEmail` is the visitor's verified email, in lowercase. Use it to send
+the visitor an email or to show who made a change.
+
+Read `appVisitor` and `appVisitorEmail` only in a Code node.
 
 ## Several apps
 

@@ -30,8 +30,12 @@ export interface AppCallContext {
 	namespace: string;
 	projectId: string;
 	bindingKey: string;
-	/** The signed-in visitor. */
+	/** The signed-in visitor: an n8n user ID, or the ID of an external visitor. */
 	userId: string;
+	/** The visitor ID that workflows see. See `visitorKey`. */
+	visitorKey: string;
+	/** The visitor's verified email. An n8n service account has none. */
+	userEmail?: string;
 	/**
 	 * The visitor's sealed identity, encrypted. A workflow run uses it to resolve
 	 * end-user credentials. Absent on preview hosts and for other binding kinds.

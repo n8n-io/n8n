@@ -1,6 +1,7 @@
 import { JwtService, UrlService } from '@n8n/backend-services';
 import { OAuth2FlowProxy } from '@n8n/backend-services/auth';
 import { ResourceAdmission, type ProtectedResource } from '@n8n/inbound-auth';
+import { AuthError } from '@n8n/errors';
 import type { SecurityContext } from '@n8n/permissions';
 import type { Response } from 'express';
 import type { ExecutionContextService } from 'n8n-core';
@@ -230,8 +231,29 @@ describe('AppAuthService', () => {
 				'redirect',
 				'/orders',
 				res,
+				undefined,
 			);
 			expect(res.redirect).toHaveBeenCalledWith('https://idp.example.com/a');
+		});
+
+		it.each([
+			{ prompt: 'select_account', expected: 'select_account' },
+			{ prompt: 'consent', expected: undefined },
+		])('passes only a known prompt to the provider ($prompt)', async ({ prompt, expected }) => {
+			const { service, req, res, oidc } = oidcSetup();
+			req.query = { returnTo: '/orders', prompt };
+			oidc.start.mockResolvedValue({ authorizeUrl: 'https://idp.example.com/a', flow: 'f' });
+
+			await service.startExternal(req, res, appId);
+
+			expect(oidc.start).toHaveBeenCalledWith(
+				expect.anything(),
+				'published',
+				'redirect',
+				'/orders',
+				res,
+				expected,
+			);
 		});
 
 		it('starts a pop-up sign-in only from the app origin', async () => {
@@ -243,7 +265,14 @@ describe('AppAuthService', () => {
 
 			Object.assign(req, { get: () => 'https://sales--preview.apps.example.com' });
 			await service.startExternalPopup(req, res, appId);
-			expect(oidc.start).toHaveBeenCalledWith(expect.anything(), 'preview', 'popup', '/', res);
+			expect(oidc.start).toHaveBeenCalledWith(
+				expect.anything(),
+				'preview',
+				'popup',
+				'/',
+				res,
+				undefined,
+			);
 			expect(res.json).toHaveBeenCalledWith({
 				authorizeUrl: 'https://idp.example.com/a',
 				pollUrl: `/_n8n/auth/${appId}/session/poll?flow=f`,
@@ -263,6 +292,29 @@ describe('AppAuthService', () => {
 			);
 			expect(res.redirect).toHaveBeenCalledWith('/orders');
 			expect(flow.complete).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{
+				case: 'fails',
+				pickUp: async () => {
+					throw new AuthError('Restart app sign-in in this browser.');
+				},
+				message: 'Restart app sign-in in this browser.',
+			},
+			{ case: 'has no result', pickUp: async () => undefined, message: 'expired or is invalid' },
+		])('shows a page with a retry link when the pick-up $case', async ({ pickUp, message }) => {
+			const { service, req, res, oidc } = oidcSetup();
+			oidc.pickUp.mockImplementation(pickUp);
+
+			await service.completeExternal(req, res, appId);
+
+			expect(res.status).toHaveBeenCalledWith(401);
+			const html = String(vi.mocked(res.send).mock.calls[0][0]);
+			expect(html).toContain(message);
+			expect(html).toContain(`href="/_n8n/auth/${appId}/login"`);
+			expect(res.cookie).not.toHaveBeenCalled();
+			expect(res.redirect).not.toHaveBeenCalled();
 		});
 
 		it('answers the poll with 204 until the pop-up finishes, then sets a frame cookie', async () => {

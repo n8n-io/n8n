@@ -41,7 +41,7 @@ import type { AppInteractionType } from '../app-events';
 import { AppsConfig } from '../apps.config';
 import type { App } from '../app.entity';
 import { AppAuthService } from '../auth/app-auth.service';
-import type { AppVisitor } from '../auth/app-visitor';
+import { visitorKey, type AppVisitor } from '../auth/app-visitor';
 import {
 	AppAgentPort,
 	AppDataTablePort,
@@ -167,8 +167,11 @@ export class AppRuntimeController {
 	@Get('/me', routeOptions)
 	async me(req: AppRuntimeRequest, res: Response) {
 		await this.answer(res, () => {
-			const { kind, id, email, firstName, lastName, name } = this.context(req).user;
-			const body: AppRuntimeMeResponse = { user: { kind, id, email, firstName, lastName, name } };
+			const { user } = this.context(req);
+			const { kind, email, firstName, lastName, name } = user;
+			const body: AppRuntimeMeResponse = {
+				user: { kind, id: visitorKey(user), email, firstName, lastName, name },
+			};
 			return body;
 		});
 	}
@@ -454,6 +457,8 @@ export class AppRuntimeController {
 				projectId: app.projectId,
 				bindingKey: key,
 				userId: user.id,
+				visitorKey: visitorKey(user),
+				userEmail: user.email ?? undefined,
 			},
 		};
 	}

@@ -31,7 +31,9 @@ export type AgentKey = Extract<keyof Agents, string>;
 export interface AppUser {
 	/** `external` is a visitor who signed in with the app's own OIDC provider. It is not an n8n user. */
 	kind: 'user' | 'external';
+	/** `n8n:<user ID>` or `oidc:<hash>`. Workflows get the same value as `appVisitor`. */
 	id: string;
+	/** Lowercase and verified. */
 	email: string | null;
 	firstName: string | null;
 	lastName: string | null;

@@ -44,15 +44,23 @@ function page(title: string, body: string, script = '', cspNonce?: string): stri
 <body><main>${body}</main>${script ? `<script${nonce}>${script}</script>` : ''}</body></html>`;
 }
 
-/** A message page without actions, such as an error or a finished sign-in. */
+/** A message page, such as an error or a finished sign-in, with an optional link button. */
 export function messagePage(
 	title: string,
 	message: string,
-	options: { closeWindow?: boolean; cspNonce?: string } = {},
+	options: {
+		closeWindow?: boolean;
+		cspNonce?: string;
+		action?: { label: string; href: string };
+	} = {},
 ): string {
+	const { action } = options;
+	const button = action
+		? `<a class="button" href="${escapeXmlAttribute(action.href)}">${escapeXmlText(action.label)}</a>`
+		: '';
 	return page(
 		title,
-		`<h1>${escapeXmlText(title)}</h1><p>${escapeXmlText(message)}</p>`,
+		`<h1>${escapeXmlText(title)}</h1><p>${escapeXmlText(message)}</p>${button}`,
 		options.closeWindow ? 'window.close();' : '',
 		options.cspNonce,
 	);
@@ -92,7 +100,14 @@ const POPUP_SCRIPT = `
 	var status = document.getElementById('status');
 	if (window.self === window.top) return;
 	function show(text, error) { status.textContent = text; status.className = error ? 'error' : ''; }
-	function fail(text) { show(text, true); button.hidden = false; }
+	function fail(text) {
+		show(text, true);
+		button.hidden = false;
+		// The next attempt lets the visitor pick another account at the provider.
+		var url = new URL(button.href);
+		url.searchParams.set('prompt', 'select_account');
+		button.href = url.toString();
+	}
 	button.addEventListener('click', async function (event) {
 		event.preventDefault();
 		show('');

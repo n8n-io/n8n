@@ -35,6 +35,7 @@ const userCtx: AppCallContext = {
 	projectId: 'project-1',
 	bindingKey: 'support',
 	userId: 'user-1',
+	visitorKey: 'n8n:user-1',
 };
 
 async function collect(events: AsyncIterable<AgentSseEvent>) {
@@ -443,7 +444,7 @@ describe('AppAgentAdapter', () => {
 	it('scopes memory to the app and the visitor', async () => {
 		const { adapter, orchestrator } = setup();
 		orchestrator.executeForChatPublished.mockImplementation(async function* () {});
-		const other: AppCallContext = { ...userCtx, userId: 'user-2' };
+		const other: AppCallContext = { ...userCtx, userId: 'user-2', visitorKey: 'n8n:user-2' };
 
 		await adapter.chat(
 			userCtx,

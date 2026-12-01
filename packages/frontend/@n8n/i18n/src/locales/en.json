@@ -499,7 +499,7 @@
 	"apps.configure.signIn.displayName": "Provider name",
 	"apps.configure.signIn.displayNameDescription": "Shown to people who manage the app. Optional.",
 	"apps.configure.signIn.domains": "Allowed email domains",
-	"apps.configure.signIn.domainsDescription": "Separate domains with commas. Leave empty to let anyone who signs in with the provider open the app.",
+	"apps.configure.signIn.domainsDescription": "Separate domains with commas. Leave empty to allow every domain. Visitors always need an email address that the provider verified.",
 	"apps.configure.signIn.previewWithN8n": "Use n8n sign-in for previews",
 	"apps.configure.signIn.previewWithN8nDescription": "Previews skip the provider sign-in. The app sees your n8n account as an external visitor, the same way it sees people who sign in with the provider in the published app.",
 	"apps.configure.signIn.previewRefused": "Your n8n email is not in the allowed email domains, so you can't open the preview. Add your domain, or turn off this option and sign in with an allowed account.",

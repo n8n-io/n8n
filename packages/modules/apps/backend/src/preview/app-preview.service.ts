@@ -17,12 +17,7 @@ import { appCookieName, hostCookieOptions, readCookie } from '../auth/app-cookie
 import { AppAuthService, type AppRequest } from '../auth/app-auth.service';
 import { isOidcApp, usesProvider } from '../auth/app-oidc-login.service';
 import { messagePage } from '../auth/app-sign-in-page';
-import {
-	isAllowedEmail,
-	refusedEmailMessage,
-	simulatedExternalVisitor,
-	type AppVisitor,
-} from '../auth/app-visitor';
+import { checkVisitorEmail, simulatedExternalVisitor, type AppVisitor } from '../auth/app-visitor';
 import { AppHostService } from '../serving/app-host.service';
 import { AppVersionRepository } from '../versions/app-version.repository';
 import { assertBuiltVersion } from '../versions/assert-built-version';
@@ -222,10 +217,12 @@ export class AppPreviewService {
 		if (isOidcApp(app)) {
 			// "Use n8n sign-in for previews": the app sees the editor as an external visitor.
 			visitor = simulatedExternalVisitor(app.auth.issuer, security.subject);
-			const domains = app.auth.allowedEmailDomains;
-			if (!isAllowedEmail(domains, visitor.email, true)) {
-				return { ok: false, status: 403, message: refusedEmailMessage(domains) };
-			}
+			// n8n user emails are trusted, so only the domain list can refuse the editor.
+			const refusal = checkVisitorEmail(visitor.email, true, {
+				provider: 'n8n',
+				allowedDomains: app.auth.allowedEmailDomains,
+			});
+			if (refusal) return { ok: false, status: 403, message: refusal };
 		}
 		return { ok: true, app, versionId: claims.versionId, visitor, token };
 	}

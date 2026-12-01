@@ -98,6 +98,7 @@ async function start(
 async function providerCallback(service: AppOidcLoginService, state = 'state') {
 	const res = mock<Response>({ locals: { cspNonce: 'nonce-1' } });
 	res.type.mockReturnValue(res);
+	res.status.mockReturnValue(res);
 	await service.handleProviderCallback(
 		mock<Request>({
 			originalUrl: `/rest/apps/oidc/callback?code=c&state=${state}`,
@@ -219,7 +220,8 @@ describe('AppOidcLoginService', () => {
 		const { flow, cookies } = await start(service, app, { host: 'preview', display: 'popup' });
 
 		const res = await providerCallback(service);
-		expect(res.send).toHaveBeenCalledWith(expect.stringContaining('other.com'));
+		// The polling page shows the reason, so the pop-up closes itself.
+		expect(res.send).toHaveBeenCalledWith(expect.stringContaining('window.close();'));
 		await expect(pickUp(service, app, flow, cookies, 'preview')).rejects.toThrow('other.com');
 	});
 
@@ -270,15 +272,95 @@ describe('AppOidcLoginService', () => {
 		await expect(pickUp(service, app, flow, cookies)).resolves.toBeUndefined();
 	});
 
-	it.each([
-		{ case: 'another domain', email: 'ada@other.com', verified: true },
-		{ case: 'an unverified email', email: 'ada@example.com', verified: false },
-	])('refuses $case when domains are allowed', async ({ email, verified }) => {
-		const { service, app } = setup(oidcApp({ allowedEmailDomains: ['example.com'] }));
-		await start(service, app);
-		claims({ email, email_verified: verified });
+	it('asks the provider for its account picker when the visitor retries', async () => {
+		const { service, app } = setup();
 
-		await expect(providerCallback(service)).rejects.toThrow("can't open this app");
+		await service.start(app, 'published', 'redirect', '/', mock<Response>(), 'select_account');
+
+		expect(client.buildAuthorizationUrl).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ prompt: 'select_account' }),
+		);
+	});
+
+	it.each([
+		{
+			case: 'a missing email',
+			domains: [],
+			values: { email_verified: true },
+			message: 'Your idp.example.com account did not share an email address.',
+		},
+		{
+			case: 'an unverified email without a domain list',
+			domains: [],
+			values: { email: 'ada@example.com', email_verified: false },
+			message: 'The email address of your idp.example.com account is not verified.',
+		},
+		{
+			case: 'an unverified email of an allowed domain',
+			domains: ['example.com'],
+			values: { email: 'ada@example.com', email_verified: false },
+			message: 'The email address of your idp.example.com account is not verified.',
+		},
+		{
+			case: 'another domain',
+			domains: ['example.com'],
+			values: { email: 'Ada@Other.com', email_verified: true },
+			message: 'You signed in as ada@other.com. Only accounts from example.com can open this app.',
+		},
+	])('refuses $case with a page that offers another account', async (refusal) => {
+		const { service, app } = setup(oidcApp({ allowedEmailDomains: refusal.domains }));
+		const { flow, cookies } = await start(service, app);
+		claims(refusal.values);
+
+		const res = await providerCallback(service);
+
+		expect(res.status).toHaveBeenCalledWith(403);
+		const html = vi.mocked(res.send).mock.calls[0][0] as string;
+		expect(html).toContain("Can't open this app");
+		expect(html).toContain(refusal.message);
+		expect(html).toContain('Sign in with another account');
+		expect(html).toContain(
+			`/_n8n/auth/${appId}/login/start?returnTo=%2Forders&amp;prompt=select_account`,
+		);
+		expect(res.redirect).not.toHaveBeenCalled();
+		// Nothing waits for the app host, so the refused sign-in cannot set a session.
+		await expect(pickUp(service, app, flow, cookies)).resolves.toBeUndefined();
+	});
+
+	it('shows a generic page with a retry link when the token exchange fails', async () => {
+		const { service, app } = setup();
+		await start(service, app);
+		vi.mocked(client.authorizationCodeGrant).mockRejectedValue(new Error('invalid_grant'));
+
+		const res = await providerCallback(service);
+
+		expect(res.status).toHaveBeenCalledWith(400);
+		const html = vi.mocked(res.send).mock.calls[0][0] as string;
+		expect(html).toContain('Sign-in failed');
+		expect(html).toContain('App sign-in failed. Open the app again to retry.');
+		expect(html).toContain(`/_n8n/auth/${appId}/login/start?returnTo=%2Forders"`);
+		expect(html).not.toContain('invalid_grant');
+	});
+
+	it('keeps the text of an unexpected error from the visitor', async () => {
+		const { service, app } = setup();
+		await start(service, app);
+		vi.mocked(client.authorizationCodeGrant).mockResolvedValue({
+			claims: () => ({
+				sub: 'sub-1',
+				get email(): string {
+					throw new TypeError('internal detail');
+				},
+			}),
+		} as unknown as Awaited<ReturnType<typeof client.authorizationCodeGrant>>);
+
+		const res = await providerCallback(service);
+
+		expect(res.status).toHaveBeenCalledWith(400);
+		const html = vi.mocked(res.send).mock.calls[0][0] as string;
+		expect(html).toContain('App sign-in failed. Open the app again to retry.');
+		expect(html).not.toContain('internal detail');
 	});
 
 	it('admits a verified email of an allowed domain', async () => {

@@ -464,7 +464,11 @@ describe('AppPreviewService', () => {
 
 			expect(next).not.toHaveBeenCalled();
 			expect(ctx.res.status).toHaveBeenCalledWith(403);
-			expect(ctx.res.send).toHaveBeenCalledWith(expect.stringContaining('other.com'));
+			expect(ctx.res.send).toHaveBeenCalledWith(
+				expect.stringContaining(
+					'You signed in as ada@example.com. Only accounts from other.com can open this app.',
+				),
+			);
 		});
 
 		it('grants the version without n8n sign-in when previews use the provider', async () => {

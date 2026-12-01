@@ -274,7 +274,12 @@ describe('AppRuntimeController', () => {
 				'published',
 			);
 			expect(workflows.run).toHaveBeenCalledWith(
-				expect.objectContaining({ userId: user.id, runnerIdentity: 'sealed-identity' }),
+				expect.objectContaining({
+					userId: user.id,
+					visitorKey: 'n8n:user-1',
+					userEmail: 'a@b.c',
+					runnerIdentity: 'sealed-identity',
+				}),
 				'workflow-1',
 				{},
 			);
@@ -295,7 +300,25 @@ describe('AppRuntimeController', () => {
 			expect(auth.sealVisitor).not.toHaveBeenCalled();
 			const [ctx] = workflows.run.mock.calls[0];
 			expect(ctx.userId).toBe(externalVisitor.id);
+			expect(ctx.visitorKey).toBe(externalVisitor.id);
+			expect(ctx.userEmail).toBe('x@example.com');
 			expect(ctx.runnerIdentity).toBeUndefined();
+		});
+
+		it('leaves out the email of a visitor without one', async () => {
+			const { controller, auth, workflows } = setup();
+			const visitor = { ...externalVisitor, email: null };
+			auth.admit.mockResolvedValue({ ok: true, app, visitor, token: 'x' });
+			workflows.run.mockResolvedValue({ executionId: '1', status: 'success', output: [] });
+			const req = request({ method: 'POST', runtime: false });
+			await controller.prepare(req, response(), vi.fn());
+
+			await controller.runWorkflow(
+				Object.assign(req, { params: { key: 'submit' }, body: {} }),
+				response(),
+			);
+
+			expect(workflows.run.mock.calls[0][0].userEmail).toBeUndefined();
 		});
 
 		it('serves the bindings of the published version', async () => {
@@ -482,7 +505,7 @@ describe('AppRuntimeController', () => {
 		});
 	});
 
-	it('returns the signed-in user', async () => {
+	it('returns the signed-in user with the visitor ID that workflows see', async () => {
 		const { controller } = setup();
 		const res = response();
 
@@ -491,7 +514,7 @@ describe('AppRuntimeController', () => {
 		expect(res.json).toHaveBeenCalledWith({
 			user: {
 				kind: 'user',
-				id: 'user-1',
+				id: 'n8n:user-1',
 				email: 'a@b.c',
 				firstName: 'Ada',
 				lastName: null,
