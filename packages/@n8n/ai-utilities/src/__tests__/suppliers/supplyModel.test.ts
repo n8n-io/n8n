@@ -275,8 +275,7 @@ describe('isOpenAiModel', () => {
 			throw new Error('not used');
 		}
 
-		// eslint-disable-next-line require-yield
-		async *stream(): AsyncGenerator<never> {
+		stream(): AsyncIterable<never> {
 			throw new Error('not used');
 		}
 	}
