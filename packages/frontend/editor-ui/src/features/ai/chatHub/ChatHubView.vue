@@ -44,7 +44,7 @@ import { useFileDrop } from '@/features/ai/shared/composables/useFileDrop';
 import {
 	type ChatHubConversationModelWithCachedDisplayName,
 	chatHubConversationModelWithCachedDisplayNameSchema,
-	type ChatHubMessage as ChatMessageType,
+	type ChatMessage as ChatMessageType,
 } from '@/features/ai/chatHub/chat.types';
 import { useI18n } from '@n8n/i18n';
 import { useCustomAgent } from '@/features/ai/chatHub/composables/useCustomAgent';
