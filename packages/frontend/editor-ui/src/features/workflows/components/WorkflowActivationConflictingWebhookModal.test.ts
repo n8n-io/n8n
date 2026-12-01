@@ -13,7 +13,6 @@ vi.mock('@/app/stores/ui.store', () => {
 	return {
 		useUIStore: vi.fn(() => ({
 			closeModal: vi.fn(),
-			modalsById: new Proxy({}, { get: () => ({ open: true }) }),
 		})),
 	};
 });
