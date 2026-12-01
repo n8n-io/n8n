@@ -6,26 +6,55 @@
  * user, they already have control; otherwise the agent's calls wait from now on. "I'm done" gives
  * control back. After a takeover the agent did not ask for, it first asks what the user changed.
  */
-import { FocusScope, N8nButton, N8nIcon, N8nInput, N8nText } from '@n8n/design-system';
+import type { InstanceAiCloudBrowserLoginToSaveResponse } from '@n8n/api-types';
+import {
+	FocusScope,
+	N8nButton,
+	N8nCallout,
+	N8nIcon,
+	N8nIconButton,
+	N8nInput,
+	N8nLink,
+	N8nText,
+} from '@n8n/design-system';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import { computed, inject, ref, watch } from 'vue';
+
+import { VIEWS } from '@/app/constants';
+import { CLOUD_BROWSER_LOGIN_TO_SAVE_TIMEOUT } from '@/app/constants/durations';
+import { useCalloutHelpers } from '@/app/composables/useCalloutHelpers';
+import {
+	fetchCloudBrowserLoginToSave,
+	postCloudBrowserReturnControl,
+	postCloudBrowserTakeOver,
+} from '@/features/ai/instanceAi/instanceAi.api';
 
 import {
 	CloudBrowserLiveViewRefreshKey,
 	CloudBrowserLiveViewsKey,
 	embeddedLiveViewUrl,
 } from '../composables/useCloudBrowserLiveViews';
-import { postCloudBrowserReturnControl, postCloudBrowserTakeOver } from '../instanceAi.api';
+import { INSTANCE_AI_SETTINGS_VIEW, SAVED_LOGINS_QUERY } from '@/features/ai/instanceAi/constants';
+import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
+import { formatSavedLoginDate } from '@/features/ai/instanceAi/cloudBrowserAgents';
 import { useThread } from '../instanceAi.store';
 
-const props = defineProps<{ taskId: string; userAction?: { reason: string } }>();
+const props = defineProps<{
+	taskId: string;
+	userAction?: { reason: string; isLoginRequest?: boolean };
+}>();
 
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
 const thread = useThread();
+const settingsStore = useSettingsStore();
+const instanceAiSettingsStore = useInstanceAiSettingsStore();
+const { isCalloutDismissed, dismissCallout } = useCalloutHelpers();
 const liveViews = inject(CloudBrowserLiveViewsKey, undefined);
 const refreshLiveView = inject(CloudBrowserLiveViewRefreshKey, undefined);
 
@@ -43,6 +72,37 @@ const frames = computed(() => {
 	const current = { windowId: view.windowId, liveViewUrl: view.liveViewUrl, isCurrent: true };
 	return view.background ? [{ ...view.background, isCurrent: false }, current] : [current];
 });
+
+/** Where the session keeps its sign-ins, and whether the user saved it. */
+const loginProfile = computed(() =>
+	liveView.value?.status === 'live' ? liveView.value.loginProfile : undefined,
+);
+
+/** The date the user saved the login this session uses, or nothing when it uses none. */
+const savedLoginDate = computed(() => {
+	const savedAt = loginProfile.value?.savedAt;
+	if (!savedAt) return undefined;
+	return formatSavedLoginDate(savedAt);
+});
+
+/**
+ * Whether the user can maybe save a login: the agent asked them to sign in, and the session has a
+ * login profile that is not saved yet. Only the server knows the site of the current page, so it
+ * decides the rest when the user clicks "I'm done".
+ */
+const canMaybeSaveLogin = computed(() => {
+	const profile = loginProfile.value;
+	// The agent did not ask the user to sign in, or the session has no login profile.
+	if (!props.userAction?.isLoginRequest || !profile) return false;
+	// The login is saved, or the user already chose to save it.
+	return !profile.savedAt && !profile.willBeSavedOnSessionEnd;
+});
+
+/** The site of the login that the save dialog offers to save. */
+const loginDomainToSave = ref<string>();
+
+/** When the user saved the login that the save replaces, or nothing when there is none. */
+const replacedSavedLoginDate = ref<string>();
 
 const isDisconnected = computed(
 	() => liveView.value?.status === 'disconnected' || liveView.value?.status === 'not-found',
@@ -80,6 +140,7 @@ const showsPlaceholder = computed(
 const hasControl = ref(false);
 const isBusy = ref(false);
 const isNoteDialogOpen = ref(false);
+const isSaveLoginDialogOpen = ref(false);
 const note = ref('');
 /** The user took over without the agent asking, so the agent does not know what they changed. */
 const isUserTakeover = computed(() => hasControl.value && !props.userAction);
@@ -103,10 +164,13 @@ watch(
 	},
 );
 
-// Control ended, so the question about what changed no longer applies.
+// Control ended, so the questions about what changed and about the login no longer apply.
 watch(hasControl, (inControl) => {
 	if (inControl) return;
 	isNoteDialogOpen.value = false;
+	isSaveLoginDialogOpen.value = false;
+	loginDomainToSave.value = undefined;
+	replacedSavedLoginDate.value = undefined;
 	note.value = '';
 });
 
@@ -132,38 +196,108 @@ async function takeOver() {
 	}
 }
 
-function onDone() {
+async function onDone() {
 	if (isUserTakeover.value) {
 		isNoteDialogOpen.value = true;
 		return;
 	}
+	if (isBusy.value) return;
+	const loginToSave = await findLoginToSave();
+	// Control ended elsewhere while we asked, for example on a timeout.
+	if (!hasControl.value) return;
+	if (loginToSave.domain) {
+		loginDomainToSave.value = loginToSave.domain;
+		replacedSavedLoginDate.value = loginToSave.replacesSavedLoginFrom;
+		isSaveLoginDialogOpen.value = true;
+		return;
+	}
+	if (props.userAction?.isLoginRequest && !isSavedLoginsEnabled.value) {
+		hasSignedInWithSavedLoginsOff.value = true;
+	}
 	void returnControl();
 }
 
-async function returnControl(userNote?: string) {
-	if (isBusy.value) return;
+const SAVED_LOGINS_OFF_CALLOUT = 'instance-ai-saved-logins-off';
+
+/** Whether the admin lets users save logins. When it is off, no save is offered after a sign-in. */
+const isSavedLoginsEnabled = computed(
+	() => settingsStore.moduleSettings?.['instance-ai']?.cloudBrowserSavedLoginsEnabled ?? false,
+);
+
+/** The user signed in for the agent while saved logins are off. */
+const hasSignedInWithSavedLoginsOff = ref(false);
+
+/** Tells the user that saved logins exist, once, until they dismiss it. */
+const showsSavedLoginsOffCallout = computed(
+	() => hasSignedInWithSavedLoginsOff.value && !isCalloutDismissed(SAVED_LOGINS_OFF_CALLOUT),
+);
+
+async function dismissSavedLoginsOffCallout() {
+	await dismissCallout(SAVED_LOGINS_OFF_CALLOUT);
+}
+
+/** Asks the server which login the user can save now. No domain when they cannot save one. */
+async function findLoginToSave(): Promise<InstanceAiCloudBrowserLoginToSaveResponse> {
+	if (!canMaybeSaveLogin.value) return {};
 	isBusy.value = true;
 	try {
-		await postCloudBrowserReturnControl(
+		return await withTimeout(
+			fetchCloudBrowserLoginToSave(rootStore.restApiContext, thread.id, props.taskId),
+			CLOUD_BROWSER_LOGIN_TO_SAVE_TIMEOUT,
+			() => new Error('Timed out while checking which login can be saved'),
+		);
+	} catch {
+		// Only the server knows the site of the current page, so without its answer we offer no save.
+		return {};
+	} finally {
+		isBusy.value = false;
+	}
+}
+
+async function returnControl(userNote?: string, shouldSaveLogin = false) {
+	if (isBusy.value) return;
+	isBusy.value = true;
+	const domain = loginDomainToSave.value;
+	try {
+		const { loginWillBeSaved } = await postCloudBrowserReturnControl(
 			rootStore.restApiContext,
 			thread.id,
 			props.taskId,
-			userNote,
+			{ note: userNote, shouldSaveLogin },
 		);
 		hasControl.value = false;
 		refreshLiveView?.(props.taskId);
+		if (shouldSaveLogin) showSaveLoginResult(loginWillBeSaved, domain);
 	} catch (error) {
 		toast.showError(error, i18n.baseText('instanceAi.cloudBrowser.returnControlFailed'));
 	} finally {
 		isBusy.value = false;
 	}
 }
+
+function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefined) {
+	if (loginWillBeSaved) {
+		toast.showMessage({
+			type: 'success',
+			title: i18n.baseText('instanceAi.cloudBrowser.loginSavedTitle'),
+			message: i18n.baseText('instanceAi.cloudBrowser.loginSavedMessage'),
+		});
+		return;
+	}
+	toast.showMessage({
+		type: 'warning',
+		title: i18n.baseText('instanceAi.cloudBrowser.loginNotSavedTitle'),
+		message: i18n.baseText('instanceAi.cloudBrowser.loginNotSavedMessage', {
+			interpolate: { domain: domain ?? '' },
+		}),
+	});
+}
 </script>
 
 <template>
 	<div :class="$style.container" data-test-id="instance-ai-browser-preview">
 		<div
-			v-if="userAction || hasControl"
+			v-if="userAction || hasControl || savedLoginDate"
 			:class="$style.banner"
 			data-test-id="instance-ai-browser-preview-banner"
 		>
@@ -172,15 +306,35 @@ async function returnControl(userNote?: string) {
 					{{
 						hasControl
 							? i18n.baseText('instanceAi.cloudBrowser.youHaveControl')
-							: i18n.baseText('instanceAi.cloudBrowser.needsInput')
+							: userAction
+								? i18n.baseText('instanceAi.cloudBrowser.needsInput')
+								: i18n.baseText('instanceAi.cloudBrowser.agentWorking')
 					}}
 				</N8nText>
-				<N8nText tag="div" size="medium">
+				<N8nText v-if="userAction || hasControl" tag="div" size="medium">
 					{{
 						hasControl
 							? i18n.baseText('instanceAi.cloudBrowser.returnControlHint')
 							: userAction?.reason
 					}}
+				</N8nText>
+				<N8nText
+					v-if="savedLoginDate"
+					tag="div"
+					size="medium"
+					data-test-id="instance-ai-browser-preview-saved-login"
+				>
+					{{
+						i18n.baseText('instanceAi.cloudBrowser.savedLoginNotice', {
+							interpolate: { date: savedLoginDate },
+						})
+					}}
+					<N8nLink
+						:to="{ name: VIEWS.PERSONAL_SETTINGS, query: { [SAVED_LOGINS_QUERY]: 'open' } }"
+						size="medium"
+					>
+						{{ i18n.baseText('instanceAi.cloudBrowser.manageSavedLogins') }}
+					</N8nLink>
 				</N8nText>
 			</div>
 			<N8nButton
@@ -194,6 +348,34 @@ async function returnControl(userNote?: string) {
 				{{ i18n.baseText('instanceAi.cloudBrowser.done') }}
 			</N8nButton>
 		</div>
+		<N8nCallout
+			v-if="showsSavedLoginsOffCallout"
+			theme="info"
+			:class="$style.savedLoginsOffCallout"
+			data-test-id="instance-ai-browser-preview-saved-logins-off"
+		>
+			{{ i18n.baseText('instanceAi.cloudBrowser.savedLoginsOff') }}
+			<N8nLink
+				v-if="instanceAiSettingsStore.canManage"
+				:to="{ name: INSTANCE_AI_SETTINGS_VIEW }"
+				size="small"
+				data-test-id="instance-ai-browser-preview-saved-logins-off-settings"
+			>
+				{{ i18n.baseText('instanceAi.cloudBrowser.savedLoginsOffSettingsLink') }}
+			</N8nLink>
+			<span v-else>{{ i18n.baseText('instanceAi.cloudBrowser.savedLoginsOffAskAdmin') }}</span>
+			<template #trailingContent>
+				<N8nIconButton
+					icon="x"
+					variant="ghost"
+					size="small"
+					:aria-label="i18n.baseText('generic.dismiss')"
+					:title="i18n.baseText('generic.dismiss')"
+					data-test-id="instance-ai-browser-preview-saved-logins-off-dismiss"
+					@click="dismissSavedLoginsOffCallout"
+				/>
+			</template>
+		</N8nCallout>
 		<div :class="$style.stage">
 			<div :class="$style.window">
 				<div
@@ -309,6 +491,68 @@ async function returnControl(userNote?: string) {
 						</div>
 					</FocusScope>
 				</div>
+				<div
+					v-if="isSaveLoginDialogOpen && loginDomainToSave"
+					:class="$style.noteBackdrop"
+					data-test-id="instance-ai-browser-preview-save-login-dialog"
+				>
+					<FocusScope trapped loop as-child>
+						<div
+							:class="$style.noteDialog"
+							role="dialog"
+							aria-modal="true"
+							aria-labelledby="instance-ai-browser-save-login-title"
+							@keydown.esc="isSaveLoginDialogOpen = false"
+						>
+							<N8nText id="instance-ai-browser-save-login-title" tag="h3" size="large" bold>
+								{{ i18n.baseText('instanceAi.cloudBrowser.saveLoginTitle') }}
+							</N8nText>
+							<N8nText tag="p" size="small" :class="$style.noteDescription">
+								{{
+									i18n.baseText('instanceAi.cloudBrowser.saveLoginDescription', {
+										interpolate: { domain: loginDomainToSave },
+									})
+								}}
+							</N8nText>
+							<N8nText
+								v-if="replacedSavedLoginDate"
+								tag="p"
+								size="small"
+								:class="$style.noteDescription"
+								data-test-id="instance-ai-browser-preview-save-login-replaces"
+							>
+								{{
+									i18n.baseText('instanceAi.cloudBrowser.saveLoginReplaces', {
+										interpolate: {
+											domain: loginDomainToSave,
+											date: formatSavedLoginDate(replacedSavedLoginDate),
+										},
+									})
+								}}
+							</N8nText>
+							<div :class="$style.noteActions">
+								<N8nButton
+									variant="outline"
+									size="medium"
+									:disabled="isBusy"
+									data-test-id="instance-ai-browser-preview-save-login-skip"
+									@click="returnControl()"
+								>
+									{{ i18n.baseText('instanceAi.cloudBrowser.saveLoginSkip') }}
+								</N8nButton>
+								<N8nButton
+									variant="brand"
+									size="medium"
+									:loading="isBusy"
+									data-test-id="instance-ai-browser-preview-save-login-submit"
+									@click="returnControl(undefined, true)"
+								>
+									{{ i18n.baseText('instanceAi.cloudBrowser.saveLoginSubmit') }}
+								</N8nButton>
+							</div>
+						</div>
+					</FocusScope>
+				</div>
 			</div>
 		</div>
 	</div>
@@ -336,6 +580,10 @@ async function returnControl(userNote?: string) {
 	flex-direction: column;
 	gap: var(--spacing--4xs);
 	min-width: 0;
+}
+
+.savedLoginsOffCallout {
+	margin: var(--spacing--2xs) var(--spacing--sm) 0;
 }
 
 .bannerTitle {

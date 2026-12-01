@@ -11,6 +11,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/knowledge-availability.service';
 import type { KnowledgeCollection } from '../../entities';
 import type { KnowledgeWriteRunner } from '../../files/knowledge-file.service';
+import type { KnowledgeSandboxProviderProxy } from '../../knowledge-sandbox-provider-proxy';
 import type {
 	KnowledgeCollectionRepository,
 	KnowledgeCollectionSummary,
@@ -58,6 +59,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	collectionRepository.findSharedSummaries.mockResolvedValue([summary]);
 	collectionRepository.isNameTakenInProject.mockResolvedValue(false);
 	collectionRepository.findFileTotals.mockResolvedValue(new Map());
+	collectionRepository.deleteSharedInProject.mockResolvedValue([]);
 
 	const projectRepository = mock<ProjectRepository>();
 	projectRepository.existsBy.mockResolvedValue(true);
@@ -65,16 +67,20 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	const projectScopeService = mock<ProjectScopeService>();
 	projectScopeService.getProjectIds.mockResolvedValue(['project-1', 'personal-1']);
 
+	const sandboxProviderProxy = mock<KnowledgeSandboxProviderProxy>();
+
 	return {
 		service: new KnowledgeCollectionCatalogService(
 			collectionRepository,
 			makeKnowledgeAvailabilityService({ collectionsFlag }),
 			projectRepository,
 			projectScopeService,
+			sandboxProviderProxy,
 		),
 		collectionRepository,
 		projectRepository,
 		projectScopeService,
+		sandboxProviderProxy,
 	};
 }
 
@@ -575,28 +581,53 @@ describe('KnowledgeCollectionCatalogService', () => {
 			);
 		});
 
+		it('refreshes the agents that used the collection, after the delete', async () => {
+			const { service, collectionRepository, sandboxProviderProxy } = makeService();
+			const calls: string[] = [];
+			collectionRepository.deleteSharedInProject.mockImplementation(async () => {
+				calls.push('delete');
+				return ['agent-1', 'agent-2'];
+			});
+			sandboxProviderProxy.refreshAgents.mockImplementation(async () => {
+				calls.push('refresh');
+			});
+
+			await service.delete(user, projectId, 'collection-1');
+
+			expect(sandboxProviderProxy.refreshAgents).toHaveBeenCalledExactlyOnceWith([
+				'agent-1',
+				'agent-2',
+			]);
+			expect(calls).toEqual(['delete', 'refresh']);
+		});
+
 		it('does not look the collection up, so a missing one also answers success', async () => {
-			const { service, collectionRepository } = makeService();
+			const { service, collectionRepository, sandboxProviderProxy } = makeService();
 
 			await expect(service.delete(user, projectId, 'missing')).resolves.toEqual({
 				success: true,
 			});
 			expect(collectionRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+			expect(sandboxProviderProxy.refreshAgents).toHaveBeenCalledExactlyOnceWith([]);
 		});
 
 		it('returns forbidden for a user who cannot update agents in the project', async () => {
 			grantScopes('agent:read');
-			const { service, collectionRepository } = makeService();
+			const { service, collectionRepository, sandboxProviderProxy } = makeService();
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(ForbiddenError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
+			expect(sandboxProviderProxy.refreshAgents).not.toHaveBeenCalled();
 		});
 
 		it('returns not found when collections are off', async () => {
-			const { service, collectionRepository } = makeService({ collectionsFlag: false });
+			const { service, collectionRepository, sandboxProviderProxy } = makeService({
+				collectionsFlag: false,
+			});
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(NotFoundError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
+			expect(sandboxProviderProxy.refreshAgents).not.toHaveBeenCalled();
 		});
 	});
 
