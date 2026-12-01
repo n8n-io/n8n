@@ -205,7 +205,7 @@ function onListItemSelected(value: NodeParameterValue) {
 // Listen on the container: N8nInput forwards click listeners to the inner
 // <input> only, so a click on the chevron or the padding would not open the list.
 function onInputContainerClick(): void {
-	if (props.isReadOnly) return;
+	if (props.isReadOnly || props.isValueExpression || props.forceShowExpression) return;
 	showDropdown();
 }
 

@@ -215,6 +215,34 @@ describe('WorkflowSelectorParameterInput', () => {
 		expect(view.queryByText('Workflow option')).toBeNull();
 	});
 
+	it('does not open its workflow list when the user clicks the expression editor', async () => {
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+			{
+				...createTestWorkflow({ id: 'wf-choice', name: 'Workflow option' }),
+				description: undefined,
+			},
+		]);
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				path: '',
+				forceShowExpression: true,
+				parameter: {
+					displayName: 'Workflow',
+					name: 'workflowId',
+					type: 'workflowSelector',
+					default: '',
+				},
+			},
+		});
+		await flushPromises();
+
+		await userEvent.click(view.getByTestId('inline-expression-editor-input'));
+		await flushPromises();
+
+		expect(view.queryByText('Workflow option')).toBeNull();
+	});
+
 	it('should update cached workflow when page is visible', async () => {
 		const props: Props = {
 			modelValue: {
