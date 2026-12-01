@@ -84,7 +84,7 @@ const onSubmit = async () => {
 <template>
 	<N8nDialog
 		:open="modalOpen"
-		size="large"
+		size="medium"
 		:header="
 			i18n.baseText('workflowExtraction.modal.description', {
 				adjustToNumber: props.data.subGraph.length,
