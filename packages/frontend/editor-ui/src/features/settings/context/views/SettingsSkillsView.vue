@@ -1314,7 +1314,6 @@ onMounted(async () => {
 			@update:model-value="onViewChange"
 			:class="$style.tabs"
 			:options="viewTabs"
-			variant="modern"
 			size="small"
 			data-test-id="skills-view-tabs"
 		/>
