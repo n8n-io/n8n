@@ -1,0 +1,275 @@
+import type { McpServerNodeTool } from '@n8n/api-types';
+import type { Logger } from '@n8n/backend-common';
+import type { CredentialsFinderService } from '@n8n/backend-services';
+import type { CredentialsEntity, CredentialsRepository, User } from '@n8n/db';
+import { Container } from '@n8n/di';
+import { UserError } from '@n8n/errors';
+import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
+
+import { validateNodeToolConfigs } from '@/modules/agents/utils/node-tool-validation';
+import { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';
+import type { NodeExecutionResult } from '@/node-execution/ephemeral-node-executor';
+import { NodeTypes } from '@/node-types';
+import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
+import type { AiGatewayService } from '@/services/ai-gateway.service';
+
+import { NodeToolAdapter } from '../node-tool.adapter';
+
+vi.mock('@/modules/agents/utils/node-tool-validation', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/modules/agents/utils/node-tool-validation')>()),
+	validateNodeToolConfigs: vi.fn(),
+}));
+vi.mock('@/services/ai-gateway-eligibility', () => ({ checkAiGatewayEligibility: vi.fn() }));
+
+const PROJECT_ID = 'project-1';
+const USER = mock<User>({ id: 'user-1' });
+
+function nodeType(overrides: Partial<INodeTypeDescription> = {}): INodeType {
+	return mock<INodeType>({
+		description: mock<INodeTypeDescription>({
+			name: 'slackTool',
+			displayName: 'Slack Tool',
+			description: 'Consume the Slack API',
+			group: ['output'],
+			usableAsTool: true,
+			properties: [],
+			...overrides,
+		}),
+		supplyData: undefined,
+	});
+}
+
+function slackNode(overrides: Partial<McpServerNodeTool> = {}): McpServerNodeTool {
+	return {
+		name: 'Post to team',
+		nodeType: 'n8n-nodes-base.slackTool',
+		nodeTypeVersion: 2.3,
+		nodeParameters: { descriptionType: 'manual', toolDescription: 'Posts to the team channel.' },
+		credentials: { slackApi: { id: 'cred-1', name: 'Marketing Slack' } },
+		...overrides,
+	};
+}
+
+function setup(type: INodeType | null = nodeType(), typeName = 'n8n-nodes-base.slackTool') {
+	const nodeTypes = mock<NodeTypes>();
+	nodeTypes.getByNameAndVersion.mockImplementation((name) => {
+		if (!type || name !== typeName) throw new Error(`Unknown node type ${name}`);
+		return type;
+	});
+	Container.set(NodeTypes, nodeTypes);
+	const executor = mock<EphemeralNodeExecutor>();
+	Container.set(EphemeralNodeExecutor, executor);
+	const credentialsFinder = mock<CredentialsFinderService>();
+	credentialsFinder.findCredentialForUser.mockResolvedValue(mock<CredentialsEntity>());
+	const credentialsRepository = mock<CredentialsRepository>();
+	credentialsRepository.findCredentialsUsableInProject.mockImplementation(async (_projectId, ids) =>
+		(ids ?? []).map((id) => ({ id, name: 'Credential', type: 'slackApi' })),
+	);
+	const policy = mock<PolicyEnforcementService>();
+	policy.evaluateWorkflowStart.mockResolvedValue({ violations: [] });
+	const aiGateway = mock<AiGatewayService>();
+	vi.mocked(validateNodeToolConfigs).mockResolvedValue(null);
+	const adapter = new NodeToolAdapter(
+		mock<Logger>(),
+		nodeTypes,
+		credentialsFinder,
+		credentialsRepository,
+		policy,
+		aiGateway,
+	);
+	return { adapter, executor, credentialsFinder, credentialsRepository, policy, aiGateway };
+}
+
+function success(json: Record<string, unknown>): NodeExecutionResult {
+	return { status: 'success', data: [{ json }] };
+}
+
+describe('NodeToolAdapter.check', () => {
+	it('gives the manual Tool Description of the node as the tool description', async () => {
+		const { adapter } = setup();
+
+		await expect(adapter.check(USER, PROJECT_ID, slackNode())).resolves.toEqual({
+			ok: true,
+			description: 'Posts to the team channel.',
+		});
+	});
+
+	it('refuses an HTTP Request URL that the model defines', async () => {
+		const { adapter } = setup(
+			nodeType({ name: 'httpRequestTool' }),
+			'n8n-nodes-base.httpRequestTool',
+		);
+		const node = slackNode({
+			nodeType: 'n8n-nodes-base.httpRequestTool',
+			nodeParameters: { url: "={{ $fromAI('url', 'The URL', 'string') }}" },
+			credentials: {},
+		});
+
+		await expect(adapter.check(USER, PROJECT_ID, node)).resolves.toEqual({
+			ok: false,
+			message: 'The URL of an HTTP Request tool cannot be defined by the model.',
+		});
+	});
+
+	it('refuses a credential that the builder cannot use', async () => {
+		const { adapter, credentialsFinder } = setup();
+		credentialsFinder.findCredentialForUser.mockResolvedValue(null);
+
+		await expect(adapter.check(USER, PROJECT_ID, slackNode())).resolves.toEqual({
+			ok: false,
+			message: 'Credential "cred-1" is missing or inaccessible.',
+		});
+	});
+
+	it('refuses a node type that the policy of the instance restricts', async () => {
+		const { adapter, policy } = setup();
+		policy.evaluateWorkflowStart.mockResolvedValue({
+			violations: [mock({ message: 'Slack is not allowed in this project.' })],
+		});
+
+		await expect(adapter.check(USER, PROJECT_ID, slackNode())).resolves.toEqual({
+			ok: false,
+			message: 'Slack is not allowed in this project.',
+		});
+	});
+
+	it('refuses Gateway credits when they are not available, and accepts an eligible node', async () => {
+		const { adapter, aiGateway, credentialsFinder } = setup();
+		const node = slackNode({
+			credentials: { slackApi: { id: null, name: '', __aiGatewayManaged: true } },
+		});
+		aiGateway.isAvailable.mockResolvedValue({ available: false });
+
+		await expect(adapter.check(USER, PROJECT_ID, node)).resolves.toEqual({
+			ok: false,
+			message: 'Gateway credits are not available on this instance.',
+		});
+
+		aiGateway.isAvailable.mockResolvedValue({ available: true, config: mock() });
+		vi.mocked(checkAiGatewayEligibility).mockReturnValue({ eligible: true });
+
+		await expect(adapter.check(USER, PROJECT_ID, node)).resolves.toMatchObject({ ok: true });
+		expect(credentialsFinder.findCredentialForUser).not.toHaveBeenCalled();
+	});
+});
+
+describe('NodeToolAdapter.unavailableReason', () => {
+	it('is null for a node that can run', async () => {
+		const { adapter } = setup();
+
+		await expect(adapter.unavailableReason(PROJECT_ID, slackNode())).resolves.toBeNull();
+	});
+
+	it('is node_unavailable for an unknown or denied node type', async () => {
+		await expect(setup(null).adapter.unavailableReason(PROJECT_ID, slackNode())).resolves.toBe(
+			'node_unavailable',
+		);
+		const denied = setup(
+			nodeType({ name: 'executeCommandTool' }),
+			'n8n-nodes-base.executeCommandTool',
+		);
+		await expect(
+			denied.adapter.unavailableReason(
+				PROJECT_ID,
+				slackNode({ nodeType: 'n8n-nodes-base.executeCommandTool' }),
+			),
+		).resolves.toBe('node_unavailable');
+	});
+
+	it('is credential_unavailable when the project lost the credential', async () => {
+		const { adapter, credentialsRepository } = setup();
+		credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([]);
+
+		await expect(adapter.unavailableReason(PROJECT_ID, slackNode())).resolves.toBe(
+			'credential_unavailable',
+		);
+	});
+});
+
+describe('NodeToolAdapter.inputSchema', () => {
+	it('describes the parameters that the model defines', async () => {
+		const { adapter } = setup();
+		const node = slackNode({
+			nodeParameters: { text: "={{ $fromAI('message', 'The text to post', 'string') }}" },
+		});
+
+		await expect(adapter.inputSchema(PROJECT_ID, node)).resolves.toMatchObject({
+			type: 'object',
+			properties: { message: { type: 'string', description: 'The text to post' } },
+			required: ['message'],
+		});
+	});
+
+	it('takes no input when every parameter is fixed', async () => {
+		const { adapter } = setup();
+
+		await expect(adapter.inputSchema(PROJECT_ID, slackNode())).resolves.toEqual({
+			type: 'object',
+			properties: {},
+			additionalProperties: false,
+		});
+	});
+});
+
+describe('NodeToolAdapter.run', () => {
+	const OPTIONS = { waitMs: 1_000 };
+
+	it('runs the node with the model input and returns its items', async () => {
+		const { adapter, executor } = setup();
+		executor.executeInline.mockResolvedValue(success({ ok: true }));
+
+		const run = await adapter.run(PROJECT_ID, slackNode(), { message: 'Hi' }, OPTIONS);
+
+		expect(run).toMatchObject({ status: 'success', output: [{ ok: true }] });
+		expect(executor.executeInline).toHaveBeenCalledWith(
+			expect.objectContaining({
+				nodeType: 'n8n-nodes-base.slackTool',
+				inputData: [{ json: { message: 'Hi' } }],
+				credentialDetails: { slackApi: { id: 'cred-1', name: 'Marketing Slack' } },
+				projectId: PROJECT_ID,
+			}),
+		);
+	});
+
+	it('returns the error of the node', async () => {
+		const { adapter, executor } = setup();
+		executor.executeInline.mockResolvedValue({
+			status: 'error',
+			data: [],
+			error: 'channel_not_found',
+		});
+
+		await expect(adapter.run(PROJECT_ID, slackNode(), {}, OPTIONS)).resolves.toMatchObject({
+			status: 'error',
+			message: 'channel_not_found',
+		});
+	});
+
+	it('refuses the run when the credential check of the run fails', async () => {
+		const { adapter, executor } = setup();
+		executor.executeInline.mockRejectedValue(new UserError('Credential is not available'));
+
+		await expect(adapter.run(PROJECT_ID, slackNode(), {}, OPTIONS)).resolves.toEqual({
+			status: 'refused',
+			reason: 'credential_unavailable',
+		});
+	});
+
+	it('answers "running" after the wait, and settles when the node ends', async () => {
+		const { adapter, executor } = setup();
+		let finish: (result: NodeExecutionResult) => void = () => {};
+		executor.executeInline.mockReturnValue(
+			new Promise<NodeExecutionResult>((resolve) => {
+				finish = resolve;
+			}),
+		);
+
+		const run = await adapter.run(PROJECT_ID, slackNode(), {}, { waitMs: 5 });
+
+		expect(run.status).toBe('running');
+		finish(success({}));
+		await expect('finished' in run ? run.finished : undefined).resolves.toBeUndefined();
+	});
+});

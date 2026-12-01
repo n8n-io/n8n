@@ -1,14 +1,16 @@
 import {
 	AddMcpServerAgentToolDto,
+	AddMcpServerNodeToolDto,
 	AddMcpServerToolsDto,
 	DraftMcpServerAgentToolDto,
 	DraftMcpServerToolDto,
 	DraftMcpServerWorkflowToolDto,
 	MCP_SERVER_ACTION_SCOPES,
+	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
-import { Body, Delete, Get, Patch, Post, ProjectScope, RestController } from '@n8n/decorators';
+import { Body, Delete, Get, Patch, Post, ProjectScope, Put, RestController } from '@n8n/decorators';
 
 import { CustomMcpServersFlagGate } from '../services/custom-mcp-servers-flag-gate';
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
@@ -71,6 +73,32 @@ export class McpServerToolsController {
 			req.params.serverId,
 			dto,
 			{ userId: req.user.id, source: 'ui' },
+		);
+	}
+
+	@Post('/node-tools')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.addTools)
+	async addNode(req: ToolsRequest, _res: unknown, @Body dto: AddMcpServerNodeToolDto) {
+		await this.flagGate.assertEnabled();
+		return await this.toolsService.addNodeTool(
+			req.user,
+			req.params.projectId,
+			req.params.serverId,
+			dto.node,
+			{ userId: req.user.id, source: 'ui' },
+		);
+	}
+
+	@Put('/node-tools/:toolId')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.updateTool)
+	async updateNode(req: ToolRequest, _res: unknown, @Body dto: UpdateMcpServerNodeToolDto) {
+		await this.flagGate.assertEnabled();
+		return await this.toolsService.updateNodeTool(
+			req.user,
+			req.params.projectId,
+			req.params.serverId,
+			req.params.toolId,
+			dto.node,
 		);
 	}
 
