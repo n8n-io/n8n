@@ -218,6 +218,7 @@ export const eventNamesMcp = [
 	'n8n.audit.mcp.gateway.token.issued',
 	'n8n.audit.mcp.tool.called',
 	'n8n.audit.mcp.access.updated',
+	'n8n.audit.mcp.gateway.settings.updated',
 ] as const;
 
 export type EventNamesMcpType = (typeof eventNamesMcp)[number];

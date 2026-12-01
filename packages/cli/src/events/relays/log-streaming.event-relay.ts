@@ -258,6 +258,8 @@ export class LogStreamingEventRelay extends EventRelay {
 			'mcp-gateway-token-issued': (event) => this.mcpGatewayTokenIssued(event),
 			'mcp-tool-called': (event) => this.mcpToolCalled(event),
 			'mcp-access-updated': (event) => this.mcpAccessUpdated(event),
+			'mcp-gateway-credits-settings-updated': (event) =>
+				this.mcpGatewayCreditsSettingsUpdated(event),
 			'instance-report-delivered': () => this.instanceReportDelivered(),
 			'instance-report-failed': () => this.instanceReportFailed(),
 		});
@@ -2313,6 +2315,17 @@ export class LogStreamingEventRelay extends EventRelay {
 	private mcpAccessUpdated({ user, ...rest }: RelayEventMap['mcp-access-updated']) {
 		void this.eventBus.sendMcpEvent({
 			eventName: 'n8n.audit.mcp.access.updated',
+			payload: { ...user, ...rest },
+		});
+	}
+
+	@Redactable()
+	private mcpGatewayCreditsSettingsUpdated({
+		user,
+		...rest
+	}: RelayEventMap['mcp-gateway-credits-settings-updated']) {
+		void this.eventBus.sendMcpEvent({
+			eventName: 'n8n.audit.mcp.gateway.settings.updated',
 			payload: { ...user, ...rest },
 		});
 	}

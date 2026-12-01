@@ -186,8 +186,12 @@ const onToggleAutoExpose = async (value: boolean) => {
 };
 
 // The settings response tells whether Gateway credits are on for this instance.
+// The server also requires `mcp:gatewayCredits` to change these settings.
 const showGatewayCreditsSection = computed(
-	() => canManageMcpInstance.value && mcpStore.gatewayCreditsAvailable,
+	() =>
+		canManageMcpInstance.value &&
+		rbacStore.hasScope('mcp:gatewayCredits') &&
+		mcpStore.gatewayCreditsAvailable,
 );
 const gatewayCreditsSaving = ref(false);
 const gatewayCreditsDisabled = computed(() => mcpStore.mcpManagedByEnv);
@@ -229,8 +233,9 @@ watch(
 	},
 );
 
+// No early return when the value equals the store: the store still holds the old value while
+// an earlier save is in flight, so the last value the admin entered must always be sent.
 const saveGatewayCreditsDailyLimit = async (limitUsd: number) => {
-	if (limitUsd === mcpStore.gatewayCreditsDailyLimitUsd) return;
 	try {
 		await mcpStore.setGatewayCreditsDailyLimitUsd(limitUsd);
 	} catch (error) {

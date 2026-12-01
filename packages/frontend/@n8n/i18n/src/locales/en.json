@@ -5818,6 +5818,7 @@
 	"settings.log-streaming.eventName.n8n.audit.mcp.gateway.token.issued": "Gateway credits token issued",
 	"settings.log-streaming.eventName.n8n.audit.mcp.tool.called": "MCP tool called",
 	"settings.log-streaming.eventName.n8n.audit.mcp.access.updated": "MCP access updated",
+	"settings.log-streaming.eventName.n8n.audit.mcp.gateway.settings.updated": "Gateway credits settings updated",
 	"settings.log-streaming.eventGroup.n8n.worker": "Worker",
 	"settings.log-streaming.$$AbstractMessageEventBusDestination": "Generic",
 	"settings.log-streaming.$$MessageEventBusDestinationWebhook": "Webhook",

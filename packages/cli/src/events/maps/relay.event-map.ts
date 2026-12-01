@@ -1987,6 +1987,14 @@ export type RelayEventMap = ModuleEventMap & {
 		enabled: boolean;
 	};
 
+	/** An admin changed who and which apps outside n8n can use Gateway credits. Holds only the changed values. */
+	'mcp-gateway-credits-settings-updated': {
+		user: UserLike;
+		gatewayCreditsAccess?: string;
+		dailySpendLimitUsd?: number;
+		gatewayCreditsAllowedRedirectUris?: string[];
+	};
+
 	// #endregion
 
 	// #region Node type policy

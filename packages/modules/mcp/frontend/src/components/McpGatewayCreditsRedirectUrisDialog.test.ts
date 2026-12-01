@@ -83,6 +83,17 @@ describe('McpGatewayCreditsRedirectUrisDialog', () => {
 		});
 	});
 
+	it('keeps typed URIs when the same saved list arrives as a new array', async () => {
+		const saved = ['https://nod.example.com/callback'];
+		const { rerender } = await renderDialog(saved);
+
+		await userEvent.type(inputs()[0], '/extra');
+		// Another settings save replaces the array without changing its content.
+		await rerender({ open: true, uris: [...saved] });
+
+		expect(inputs()[0]).toHaveValue('https://nod.example.com/callback/extra');
+	});
+
 	it('emits a close request on cancel', async () => {
 		const { emitted } = await renderDialog([]);
 

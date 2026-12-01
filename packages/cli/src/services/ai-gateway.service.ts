@@ -788,11 +788,12 @@ export class AiGatewayService {
 	 * Issues a token for a client outside n8n, such as Nod, billed to this user's
 	 * Gateway credits. The gateway mints a separate, short-lived token for each
 	 * call. It is never the token that workflow executions use, and n8n does not cache it.
+	 * Returns the daily limit that the gateway applied, which can be lower than the requested one.
 	 */
 	async issueExternalClientToken(
 		userId: string,
 		{ dailySpendLimitUsd }: { dailySpendLimitUsd: number },
-	): Promise<{ gatewayUrl: string; token: string; expiresAt: string }> {
+	): Promise<{ gatewayUrl: string; token: string; expiresAt: string; dailySpendLimitUsd: number }> {
 		this.assertEnabled();
 		const gatewayUrl = this.requireBaseUrl();
 		const { token, expiresIn } = await this.requestGatewayToken(userId, {
@@ -805,16 +806,30 @@ export class AiGatewayService {
 		if (claims?.tokenUse !== 'external-client') {
 			throw new UnexpectedError('The AI Gateway does not support tokens for external clients.');
 		}
+		// The gateway enforces the limit from this claim. Without it, or above the admin's
+		// limit, the token could spend more than the user was told, so refuse it.
+		const appliedLimitUsd = claims.dailySpendLimitUsd;
+		if (
+			typeof appliedLimitUsd !== 'number' ||
+			!(appliedLimitUsd > 0) ||
+			appliedLimitUsd > dailySpendLimitUsd
+		) {
+			throw new UnexpectedError('The AI Gateway did not apply the daily limit to the token.');
+		}
 		return {
 			gatewayUrl,
 			token,
 			expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(),
+			dailySpendLimitUsd: appliedLimitUsd,
 		};
 	}
 
-	private decodeClaims(token: string): { tokenUse?: unknown } | null {
+	private decodeClaims(token: string): { tokenUse?: unknown; dailySpendLimitUsd?: unknown } | null {
 		try {
-			return this.jwtService.decodeUnverified<{ tokenUse?: unknown } | null>(token);
+			return this.jwtService.decodeUnverified<{
+				tokenUse?: unknown;
+				dailySpendLimitUsd?: unknown;
+			} | null>(token);
 		} catch {
 			return null;
 		}

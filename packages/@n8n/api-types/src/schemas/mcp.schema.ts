@@ -38,7 +38,11 @@ export type McpScope = (typeof MCP_INSTANCE_SCOPES)[number];
  * authorization request. A client that asks for no scopes never gets them.
  * `aiGateway:token` lets a client spend the user's Gateway credits from outside n8n.
  */
-export const MCP_REQUEST_ONLY_SCOPES = ['aiGateway:token'] as const satisfies readonly McpScope[];
+export const MCP_GATEWAY_TOKEN_SCOPE = 'aiGateway:token' satisfies McpScope;
+
+export const MCP_REQUEST_ONLY_SCOPES = [
+	MCP_GATEWAY_TOKEN_SCOPE,
+] as const satisfies readonly McpScope[];
 
 /**
  * Who can let an app outside n8n use Gateway credits through an MCP OAuth connection.

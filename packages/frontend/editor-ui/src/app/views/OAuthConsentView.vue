@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { MCP_SERVER_CONSENT_TYPE, mcpServerConnectRefusalSchema } from '@n8n/api-types';
+import {
+	MCP_GATEWAY_TOKEN_SCOPE,
+	MCP_SERVER_CONSENT_TYPE,
+	mcpServerConnectRefusalSchema,
+} from '@n8n/api-types';
 import { useConsentStore } from '@/app/stores/consent.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
@@ -130,11 +134,10 @@ const trustRequired = computed(
 	() => !!clientDetails.value?.redirectUri && !clientDetails.value?.isFirstParty,
 );
 // Apps outside n8n spend Gateway credits with this scope, so the screen warns while it is ticked.
-const GATEWAY_CREDITS_SCOPE = 'aiGateway:token';
 const gatewayCreditsWarning = computed(() => {
-	if (!selectedScopes.value.includes(GATEWAY_CREDITS_SCOPE)) return null;
+	if (!selectedScopes.value.includes(MCP_GATEWAY_TOKEN_SCOPE)) return null;
 	const clientName = clientDetails.value?.clientName ?? '';
-	const limit = clientDetails.value?.scopeDetails?.[GATEWAY_CREDITS_SCOPE]?.dailySpendLimitUsd;
+	const limit = clientDetails.value?.scopeDetails?.[MCP_GATEWAY_TOKEN_SCOPE]?.dailySpendLimitUsd;
 	return limit === undefined
 		? i18n.baseText('oauth.consentView.gatewayCredits.warning.noLimit', {
 				interpolate: { clientName },

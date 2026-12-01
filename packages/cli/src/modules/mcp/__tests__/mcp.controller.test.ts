@@ -572,6 +572,7 @@ describe('McpController', () => {
 			gatewayUrl: 'https://gateway.example.com',
 			token: 'external-jwt',
 			expiresAt: '2026-11-23T10:15:00.000Z',
+			dailySpendLimitUsd: 7.5,
 		};
 
 		const createTokenRes = () => {
@@ -620,11 +621,7 @@ describe('McpController', () => {
 			expect(aiGatewayService.issueExternalClientToken).toHaveBeenCalledWith('user-1', {
 				dailySpendLimitUsd: 7.5,
 			});
-			expect(res.json).toHaveBeenCalledWith({
-				available: true,
-				dailySpendLimitUsd: 7.5,
-				...access,
-			});
+			expect(res.json).toHaveBeenCalledWith({ available: true, ...access });
 			expect(res.header).toHaveBeenCalledWith('Cache-Control', 'no-store');
 			expect(res.header).not.toHaveBeenCalledWith('Access-Control-Allow-Origin', '*');
 			expect(logger.info).toHaveBeenCalledWith(

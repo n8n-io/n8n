@@ -208,6 +208,9 @@ describe('PATCH /mcp/settings', () => {
 			mcpAccessEnabled: true,
 			autoExposeNewWorkflows: false,
 			preferencesEnabled: true,
+			gatewayCreditsAccess: 'admins',
+			gatewayCreditsDailyLimitUsd: 5,
+			gatewayCreditsAllowedRedirectUris: [],
 		});
 
 		const stored = await Container.get(SettingsRepository).findByKey(settingsKey);
@@ -227,6 +230,9 @@ describe('PATCH /mcp/settings', () => {
 			mcpAccessEnabled: false,
 			autoExposeNewWorkflows: false,
 			preferencesEnabled: true,
+			gatewayCreditsAccess: 'admins',
+			gatewayCreditsDailyLimitUsd: 5,
+			gatewayCreditsAllowedRedirectUris: [],
 		});
 
 		const stored = await Container.get(SettingsRepository).findByKey(settingsKey);

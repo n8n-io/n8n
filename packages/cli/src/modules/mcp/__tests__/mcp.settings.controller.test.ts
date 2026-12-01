@@ -62,6 +62,14 @@ const createPerson = (overrides: Partial<Person> = {}) =>
 		overrides,
 	);
 
+/** A user whose role has `mcp:gatewayCredits`, as the owner and admin roles do. */
+const createGatewayCreditsAdmin = () =>
+	createPerson({
+		role: Object.assign(createRole(), {
+			scopes: [{ slug: 'mcp:gatewayCredits' }] as Role['scopes'],
+		}),
+	});
+
 const createRes = () => {
 	const res = mock<Response>();
 	res.status.mockReturnThis();
@@ -319,7 +327,7 @@ describe('McpSettingsController', () => {
 		test('saves the Gateway credits settings and returns them', async () => {
 			const req = createReq(
 				{ gatewayCreditsAccess: 'everyone', gatewayCreditsDailyLimitUsd: 12.5 },
-				{ user: createPerson() },
+				{ user: createGatewayCreditsAdmin() },
 			);
 			const dto = UpdateMcpSettingsDto.parse({
 				gatewayCreditsAccess: 'everyone',
@@ -339,6 +347,26 @@ describe('McpSettingsController', () => {
 				gatewayCreditsAccess: 'everyone',
 				gatewayCreditsDailyLimitUsd: 12.5,
 			});
+			expect(eventService.emit).toHaveBeenCalledWith('mcp-gateway-credits-settings-updated', {
+				user: req.user,
+				gatewayCreditsAccess: 'everyone',
+				dailySpendLimitUsd: 12.5,
+				gatewayCreditsAllowedRedirectUris: undefined,
+			});
+		});
+
+		test('refuses Gateway credits changes from a user without mcp:gatewayCredits', async () => {
+			const dto = UpdateMcpSettingsDto.parse({
+				mcpAccessEnabled: true,
+				gatewayCreditsAllowedRedirectUris: ['https://nod.acme.example/cb'],
+			});
+
+			await expect(
+				controller.updateSettings(createReq({}, { user: createPerson() }), createRes(), dto),
+			).rejects.toThrow(ForbiddenError);
+			expect(mcpSettingsService.setEnabled).not.toHaveBeenCalled();
+			expect(mcpSettingsService.setGatewayCreditsAllowedRedirectUris).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 
 		test.each([
@@ -362,7 +390,11 @@ describe('McpSettingsController', () => {
 			mcpSettingsService.getEnabled.mockResolvedValue(true);
 			moduleRegistry.refreshModuleSettings.mockResolvedValue(null);
 
-			await controller.updateSettings(createReq({}, { user: createPerson() }), createRes(), dto);
+			await controller.updateSettings(
+				createReq({}, { user: createGatewayCreditsAdmin() }),
+				createRes(),
+				dto,
+			);
 
 			expect(mcpSettingsService.setGatewayCreditsDailyLimitUsd).toHaveBeenCalledWith(500);
 			expect(mcpSettingsService.setGatewayCreditsAllowedRedirectUris).toHaveBeenCalledWith([

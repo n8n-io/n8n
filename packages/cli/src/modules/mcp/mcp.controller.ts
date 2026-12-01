@@ -282,9 +282,8 @@ export class McpController {
 		}
 
 		try {
-			const dailySpendLimitUsd = await this.mcpSettingsService.getGatewayCreditsDailyLimitUsd();
 			const access = await this.aiGatewayService.issueExternalClientToken(req.user.id, {
-				dailySpendLimitUsd,
+				dailySpendLimitUsd: await this.mcpSettingsService.getGatewayCreditsDailyLimitUsd(),
 			});
 			this.logger.info('Issued a Gateway credits token to an external client', {
 				userId: req.user.id,
@@ -295,9 +294,9 @@ export class McpController {
 				userId: req.user.id,
 				clientId: client.id,
 				clientName: client.name,
-				dailySpendLimitUsd,
+				dailySpendLimitUsd: access.dailySpendLimitUsd,
 			});
-			res.json({ available: true, dailySpendLimitUsd, ...access });
+			res.json({ available: true, ...access });
 		} catch (error) {
 			this.errorReporter.error(error);
 			res.status(502).json({ message: 'Could not get a token from Gateway credits' });

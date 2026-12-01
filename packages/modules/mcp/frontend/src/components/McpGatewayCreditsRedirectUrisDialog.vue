@@ -29,9 +29,10 @@ const i18n = useI18n();
 
 const drafts = ref<UrlDraft[]>([createUrlDraft()]);
 
-// Show the saved list each time the dialog opens, and again after a save changes it.
+// Show the saved list each time the dialog opens, and again after a save changes it. Watch the
+// content, not the array: other settings saves replace the array and must not drop typed URIs.
 watch(
-	[() => props.open, () => props.uris],
+	[() => props.open, () => props.uris.join('\n')],
 	([open]) => {
 		if (!open) return;
 		drafts.value =

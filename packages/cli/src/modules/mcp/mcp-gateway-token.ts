@@ -1,5 +1,7 @@
+import { MCP_GATEWAY_TOKEN_SCOPE } from '@n8n/api-types';
+
 /** The scope that lets an MCP client fetch a Gateway credits token. */
-export const GATEWAY_TOKEN_SCOPE = 'aiGateway:token';
+export const GATEWAY_TOKEN_SCOPE = MCP_GATEWAY_TOKEN_SCOPE;
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
 

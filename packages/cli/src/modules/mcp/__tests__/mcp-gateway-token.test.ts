@@ -1,6 +1,6 @@
 import { canClientHoldGatewayToken, isGatewayTokenRedirectUri } from '../mcp-gateway-token';
 
-const ALLOWED = ['https://nod.example.com'];
+const ALLOWED = ['https://nod.example.com/api/apps/callback'];
 
 describe('isGatewayTokenRedirectUri', () => {
 	test.each([
@@ -15,7 +15,11 @@ describe('isGatewayTokenRedirectUri', () => {
 	test.each([
 		['a remote HTTPS origin that is not allowlisted', 'https://nod-app.example.org/callback'],
 		['an allowlisted host over plain HTTP', 'http://nod.example.com/callback'],
-		['a subdomain of an allowlisted origin', 'https://evil.nod.example.com/callback'],
+		['a subdomain of an allowlisted origin', 'https://evil.nod.example.com/api/apps/callback'],
+		['another path on an allowlisted origin', 'https://nod.example.com/other/callback'],
+		['an allowlisted URI with a query', 'https://nod.example.com/api/apps/callback?next=x'],
+		['a loopback-like host that is not loopback', 'http://0.0.0.0:4000/callback'],
+		['a loopback host over HTTPS that is not allowlisted', 'https://localhost:4000/callback'],
 		['a host that starts with localhost', 'http://localhost.example.org/callback'],
 		['a remote host behind loopback credentials', 'http://127.0.0.1@example.org/callback'],
 		['a custom scheme', 'nod://callback'],
@@ -25,7 +29,7 @@ describe('isGatewayTokenRedirectUri', () => {
 	});
 
 	test('rejects every remote origin when the allowlist is empty', () => {
-		expect(isGatewayTokenRedirectUri('https://nod.example.com/callback', [])).toBe(false);
+		expect(isGatewayTokenRedirectUri('https://nod.example.com/api/apps/callback', [])).toBe(false);
 		expect(isGatewayTokenRedirectUri('http://127.0.0.1:4000/callback', [])).toBe(true);
 	});
 });
@@ -34,7 +38,7 @@ describe('canClientHoldGatewayToken', () => {
 	test('accepts a client whose redirect URIs all qualify', () => {
 		expect(
 			canClientHoldGatewayToken(
-				['http://127.0.0.1:4000/callback', 'https://nod.example.com/callback'],
+				['http://127.0.0.1:4000/callback', 'https://nod.example.com/api/apps/callback'],
 				ALLOWED,
 			),
 		).toBe(true);

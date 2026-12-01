@@ -4494,6 +4494,35 @@ describe('LogStreamingEventRelay', () => {
 				},
 			});
 		});
+
+		it('should log on `mcp-gateway-credits-settings-updated` event with redacted user', () => {
+			const event: RelayEventMap['mcp-gateway-credits-settings-updated'] = {
+				user: {
+					id: 'user-mcp-5',
+					email: 'owner@n8n.io',
+					firstName: 'Own',
+					lastName: 'Er',
+					role: { slug: 'global:owner' },
+				},
+				gatewayCreditsAccess: 'everyone',
+				gatewayCreditsAllowedRedirectUris: ['https://nod.example.com/callback'],
+			};
+
+			eventService.emit('mcp-gateway-credits-settings-updated', event);
+
+			expect(eventBus.sendMcpEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.mcp.gateway.settings.updated',
+				payload: {
+					userId: 'user-mcp-5',
+					_email: 'owner@n8n.io',
+					_firstName: 'Own',
+					_lastName: 'Er',
+					globalRole: 'global:owner',
+					gatewayCreditsAccess: 'everyone',
+					gatewayCreditsAllowedRedirectUris: ['https://nod.example.com/callback'],
+				},
+			});
+		});
 	});
 
 	describe('instance reporting events', () => {

@@ -14,6 +14,7 @@ import {
 import type { Response } from 'express';
 
 import { ForbiddenError } from '@n8n/errors';
+import { hasGlobalScope } from '@n8n/permissions';
 import { listQueryMiddleware } from '@/middlewares';
 import type { ListQuery } from '@/requests';
 import { WorkflowService } from '@/workflows/workflow.service';
@@ -44,6 +45,19 @@ export class McpSettingsController {
 			throw new ForbiddenError('MCP settings are managed via environment variables');
 		}
 
+		const gatewayCreditsChanges = {
+			gatewayCreditsAccess: dto.gatewayCreditsAccess,
+			dailySpendLimitUsd: dto.gatewayCreditsDailyLimitUsd,
+			gatewayCreditsAllowedRedirectUris: dto.gatewayCreditsAllowedRedirectUris,
+		};
+		const changesGatewayCredits = Object.values(gatewayCreditsChanges).some(
+			(value) => value !== undefined,
+		);
+		// Checked before any write: a custom role can have `mcp:manage` without this scope.
+		if (changesGatewayCredits && !hasGlobalScope(req.user, 'mcp:gatewayCredits')) {
+			throw new ForbiddenError('You are not allowed to change the Gateway credits settings');
+		}
+
 		if (dto.mcpAccessEnabled !== undefined) {
 			await this.mcpSettingsService.setEnabled(dto.mcpAccessEnabled);
 			this.eventService.emit('mcp-access-updated', {
@@ -72,6 +86,13 @@ export class McpSettingsController {
 			await this.mcpSettingsService.setGatewayCreditsAllowedRedirectUris(
 				dto.gatewayCreditsAllowedRedirectUris,
 			);
+		}
+
+		if (changesGatewayCredits) {
+			this.eventService.emit('mcp-gateway-credits-settings-updated', {
+				user: req.user,
+				...gatewayCreditsChanges,
+			});
 		}
 
 		await this.refreshMcpModuleSettings();

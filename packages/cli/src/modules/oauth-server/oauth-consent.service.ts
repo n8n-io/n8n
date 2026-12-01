@@ -109,7 +109,7 @@ export class OAuthConsentService {
 				if (!(await resource.authorize(user))) return await this.forbidden(resource, user);
 
 				const scopes = this.grantableScopes(
-					await this.supportedScopesFor(resource, user, sessionPayload.clientId),
+					await this.supportedScopesFor(resource, user, client.id, client),
 					sessionPayload.requestedScopes,
 					resource.requestOnlyScopes,
 				);
@@ -137,7 +137,7 @@ export class OAuthConsentService {
 			}
 
 			const scopes = this.grantableScopes(
-				await this.supportedScopesFor(defaultResource, user, sessionPayload.clientId),
+				await this.supportedScopesFor(defaultResource, user, client.id, client),
 				sessionPayload.requestedScopes,
 				defaultResource?.requestOnlyScopes,
 			);
@@ -189,13 +189,15 @@ export class OAuthConsentService {
 		resource: ProtectedResource | undefined,
 		user: User,
 		clientId: string,
+		loadedClient?: { redirectUris: readonly string[] },
 	): Promise<string[]> {
 		if (!resource) return [];
 		const scopes = resource.getGrantableScopes
 			? await resource.getGrantableScopes(user)
 			: resource.scopes;
 		if (!resource.narrowScopesForClient) return scopes;
-		const client = await this.oauthClientRepository.findById(clientId, {});
+		// Pass the client when the caller has loaded it, to save a query.
+		const client = loadedClient ?? (await this.oauthClientRepository.findById(clientId, {}));
 		return await resource.narrowScopesForClient(scopes, client?.redirectUris ?? []);
 	}
 

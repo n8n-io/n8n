@@ -1249,7 +1249,11 @@ describe('AiGatewayService', () => {
 	});
 
 	describe('issueExternalClientToken()', () => {
-		const externalToken = fakeJwt({ userId: USER_ID, tokenUse: 'external-client' });
+		const externalToken = fakeJwt({
+			userId: USER_ID,
+			tokenUse: 'external-client',
+			dailySpendLimitUsd: 5,
+		});
 
 		it('throws BadRequestError when Gateway credits are not enabled', async () => {
 			const service = makeService({ aiGatewayEnabled: false });
@@ -1270,6 +1274,7 @@ describe('AiGatewayService', () => {
 				gatewayUrl: BASE_URL,
 				token: externalToken,
 				expiresAt: '2026-11-23T10:15:00.000Z',
+				dailySpendLimitUsd: 5,
 			});
 			expect(requestMock).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -1307,6 +1312,31 @@ describe('AiGatewayService', () => {
 		it('refuses a token that is not marked for external clients', async () => {
 			const executionToken = fakeJwt({ userId: USER_ID });
 			requestMock.mockResolvedValueOnce(ok({ token: executionToken, expiresIn: 3600 }));
+			const service = makeService();
+
+			await expect(
+				service.issueExternalClientToken(USER_ID, { dailySpendLimitUsd: 5 }),
+			).rejects.toThrow(UnexpectedError);
+		});
+
+		it('returns the lower daily limit that the gateway applied', async () => {
+			const clampedToken = fakeJwt({ tokenUse: 'external-client', dailySpendLimitUsd: 2 });
+			requestMock.mockResolvedValueOnce(ok({ token: clampedToken, expiresIn: 900 }));
+			const service = makeService();
+
+			const result = await service.issueExternalClientToken(USER_ID, { dailySpendLimitUsd: 5 });
+
+			expect(result.dailySpendLimitUsd).toBe(2);
+		});
+
+		it.each([
+			['without a daily limit', {}],
+			['with a zero daily limit', { dailySpendLimitUsd: 0 }],
+			['with a daily limit above the requested one', { dailySpendLimitUsd: 50 }],
+			['with a daily limit that is not a number', { dailySpendLimitUsd: '5' }],
+		])('refuses a token %s', async (_label, limitClaim) => {
+			const token = fakeJwt({ tokenUse: 'external-client', ...limitClaim });
+			requestMock.mockResolvedValueOnce(ok({ token, expiresIn: 900 }));
 			const service = makeService();
 
 			await expect(

@@ -979,6 +979,15 @@ describe('SettingsMCPView', () => {
 			expect(queryByTestId('mcp-gateway-credits-section')).toBeNull();
 		});
 
+		it('is hidden from a user without mcp:gatewayCredits', async () => {
+			rbacStore.hasScope.mockImplementation((scope) => scope !== 'mcp:gatewayCredits');
+
+			const { queryByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			expect(queryByTestId('mcp-gateway-credits-section')).toBeNull();
+		});
+
 		it('is hidden while MCP access is off', async () => {
 			settingsStore.moduleSettings = {
 				mcp: {

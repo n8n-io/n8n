@@ -30,6 +30,9 @@ export interface EventPayloadMcp extends AbstractEventPayload {
 	enabled?: boolean;
 	/** The daily Gateway credits limit of a token issued to an app outside n8n, in USD. */
 	dailySpendLimitUsd?: number;
+	/** Who may let apps outside n8n use Gateway credits. */
+	gatewayCreditsAccess?: string;
+	gatewayCreditsAllowedRedirectUris?: string[];
 }
 
 export interface EventMessageMcpOptions extends AbstractEventMessageOptions {
