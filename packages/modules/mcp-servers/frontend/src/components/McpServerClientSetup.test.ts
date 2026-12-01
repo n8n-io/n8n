@@ -8,6 +8,9 @@ import McpServerClientSetup from './McpServerClientSetup.vue';
 const track = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 
+const copy = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/composables/useClipboard', () => ({ useClipboard: () => ({ copy }) }));
+
 const CLIENT_CLICKED =
 	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;
 const SERVER_URL = 'https://acme.n8n.cloud/mcp-servers/sales-tools';
@@ -42,6 +45,10 @@ function expectTracked(client: string, method: string) {
 
 beforeEach(() => {
 	track.mockReset();
+});
+
+afterEach(() => {
+	Reflect.deleteProperty(document, 'execCommand');
 });
 
 describe('McpServerClientSetup', () => {
@@ -130,7 +137,7 @@ describe('McpServerClientSetup', () => {
 		await selectClient('Codex');
 
 		const copyIn = (testId: string) =>
-			within(screen.getByTestId(testId)).getByTestId('copy-input-button');
+			within(screen.getByTestId(testId)).getByTestId('mcp-server-copy-field-button');
 		await user.click(copyIn('mcp-client-setup-install'));
 		await user.click(copyIn('mcp-client-setup-sign-in'));
 
@@ -188,7 +195,9 @@ describe('McpServerClientSetup', () => {
 		expect(screen.queryByTestId('mcp-client-setup-one-click')).not.toBeInTheDocument();
 		expect(screen.getByTestId('mcp-client-setup-steps')).toHaveTextContent('Add custom MCP server');
 		await user.click(
-			within(screen.getByTestId('mcp-client-setup-steps')).getByTestId('copy-input-button'),
+			within(screen.getByTestId('mcp-client-setup-steps')).getByTestId(
+				'mcp-server-copy-field-button',
+			),
 		);
 		expectTracked('chatgpt', 'copy_url');
 	});

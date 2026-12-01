@@ -1,7 +1,9 @@
 import type { McpServerShareDetail, McpServerSharePublic } from '@n8n/api-types';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
-import { screen, waitFor } from '@testing-library/vue';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import userEvent from '@testing-library/user-event';
+import { screen, waitFor, within } from '@testing-library/vue';
 import { useRoute } from 'vue-router';
 
 import McpServerShareView from './McpServerShareView.vue';
@@ -22,6 +24,9 @@ vi.mock('@n8n/stores/users.store', () => ({ useUsersStore: () => usersStore }));
 
 const track = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
+
+const copy = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/composables/useClipboard', () => ({ useClipboard: () => ({ copy }) }));
 
 // A reactive route, so the page sees a change of the slug.
 vi.mock('vue-router', async (importOriginal) => {
@@ -205,12 +210,24 @@ describe('McpServerShareView', () => {
 			api.getMcpServerPublicShare.mockResolvedValue(publicShare);
 		});
 
-		it('shows the client setup with the server', async () => {
+		it('records a copy of the server URL from the share page', async () => {
+			const user = userEvent.setup();
 			await renderPage();
 
-			expect(screen.getByTestId('mcp-client-setup')).toBeInTheDocument();
-			expect(screen.getByTestId('mcp-client-setup-one-click').getAttribute('href')).toContain(
-				encodeURIComponent(SERVER_URL),
+			await user.click(
+				within(screen.getByTestId('mcp-client-setup-steps')).getByTestId(
+					'mcp-server-copy-field-button',
+				),
+			);
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
+				{
+					server_id: publicShare.id,
+					client: 'claude-ai',
+					method: 'copy_url',
+					surface: 'share_page',
+				},
 			);
 		});
 	});

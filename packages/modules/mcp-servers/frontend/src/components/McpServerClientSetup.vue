@@ -3,7 +3,6 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import {
 	N8nButton,
 	N8nCodeBlock,
-	N8nCopyInput,
 	N8nDropdownMenu,
 	N8nIcon,
 	N8nSettingsRow,
@@ -22,6 +21,7 @@ import { useI18n } from '@n8n/i18n';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 import { computed, ref, type Component } from 'vue';
 
+import McpServerCopyField from './McpServerCopyField.vue';
 import AntigravityIcon from '../assets/client-icons/antigravity.svg?component';
 import ClaudeIcon from '../assets/client-icons/claude.svg?component';
 import CodexIcon from '../assets/client-icons/codex.svg?component';
@@ -36,7 +36,7 @@ const CLIENT_CLICKED =
 	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;
 type ClientClickProps = InferTelemetryProps<typeof CLIENT_CLICKED>;
 
-const ICONS: Partial<Record<McpClientId, Component>> = {
+const ICONS: Record<McpClientId, Component> = {
 	'claude-code': ClaudeIcon,
 	codex: CodexIcon,
 	'gemini-cli': GeminiIcon,
@@ -155,7 +155,7 @@ const configDescription = computed(() => {
 	});
 });
 
-function track(client: McpClientId | 'any', method: ClientClickProps['method']) {
+function track(client: McpClientId, method: ClientClickProps['method']) {
 	telemetry.track(CLIENT_CLICKED, {
 		server_id: props.server.id,
 		client,
@@ -220,11 +220,11 @@ function track(client: McpClientId | 'any', method: ClientClickProps['method']) 
 				data-test-id="mcp-client-setup-install"
 			>
 				<template #action>
-					<N8nCopyInput
+					<McpServerCopyField
+						:key="activeClient.id"
 						:class="$style.field"
 						:value="activeClient.installCommand ?? ''"
 						:label="installTitle"
-						size="medium"
 						@copy="track(activeClient.id, 'copy_command')"
 					/>
 				</template>
@@ -237,6 +237,7 @@ function track(client: McpClientId | 'any', method: ClientClickProps['method']) 
 			>
 				<template #action>
 					<N8nCodeBlock
+						:key="activeClient.id"
 						:class="$style.field"
 						:code="activeClient.configSnippet ?? ''"
 						:language="activeClient.id === 'codex' ? 'ini' : 'json'"
@@ -253,11 +254,11 @@ function track(client: McpClientId | 'any', method: ClientClickProps['method']) 
 				data-test-id="mcp-client-setup-sign-in"
 			>
 				<template #action>
-					<N8nCopyInput
+					<McpServerCopyField
+						:key="activeClient.id"
 						:class="$style.field"
 						:value="signInCommand"
 						:label="i18n.baseText('mcpServers.share.auth.title')"
-						size="medium"
 						@copy="track(activeClient.id, 'copy_sign_in_command')"
 					/>
 				</template>
@@ -299,11 +300,10 @@ function track(client: McpClientId | 'any', method: ClientClickProps['method']) 
 				data-test-id="mcp-client-setup-steps"
 			>
 				<template #action>
-					<N8nCopyInput
+					<McpServerCopyField
 						:class="$style.field"
 						:value="server.serverUrl"
 						:label="i18n.baseText('mcpServers.share.serverUrl')"
-						size="medium"
 						@copy="track(activeClient.id, 'copy_url')"
 					/>
 				</template>
@@ -317,6 +317,7 @@ function track(client: McpClientId | 'any', method: ClientClickProps['method']) 
 			>
 				<template #action>
 					<N8nCodeBlock
+						:key="activeClient.id"
 						:class="$style.field"
 						:code="activeClient.configSnippet ?? ''"
 						language="json"

@@ -3,6 +3,7 @@ import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import type { Scope } from '@n8n/permissions';
 import { ResponseError } from '@n8n/rest-api-client';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { computed, defineComponent } from 'vue';
@@ -27,6 +28,9 @@ vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
 
 const copy = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/composables/useClipboard', () => ({ useClipboard: () => ({ copy }) }));
+
+const track = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 
 const route = vi.hoisted(() => ({
 	name: 'McpServerView',
@@ -507,6 +511,22 @@ describe('McpServerView', () => {
 				'Only members of the Marketing project can connect.',
 			);
 			expect(within(modal).getByTestId('mcp-client-setup')).toBeInTheDocument();
+		});
+
+		it('records a copy of the server URL from the Connect modal', async () => {
+			const user = userEvent.setup();
+			await renderPage();
+
+			await user.click(screen.getByTestId('mcp-server-connect-button'));
+			const steps = within(await screen.findByTestId('mcp-server-connect-modal')).getByTestId(
+				'mcp-client-setup-steps',
+			);
+			await user.click(within(steps).getByTestId('mcp-server-copy-field-button'));
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
+				{ server_id: server.id, client: 'claude-ai', method: 'copy_url', surface: 'connect_modal' },
+			);
 		});
 
 		it('names no project in the Connect modal of a personal project', async () => {
