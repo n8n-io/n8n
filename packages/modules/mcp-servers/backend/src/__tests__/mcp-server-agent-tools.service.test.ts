@@ -203,6 +203,17 @@ describe('McpServerToolsService permission to add agents', () => {
 });
 
 describe('McpServerToolsService with an agent tool', () => {
+	it('refuses Generate on an agent tool to a user who cannot list and run the agents of the project', async () => {
+		const { service, tools, agents, textDrafts } = setup();
+		tools.findInServer.mockResolvedValue(toolRow());
+		agents.canAddAgents.mockResolvedValue(false);
+
+		await expect(
+			service.draftTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR, 'description'),
+		).rejects.toThrow(ForbiddenError);
+		expect(textDrafts.draft).not.toHaveBeenCalled();
+	});
+
 	it.each([
 		['not_found', 'deleted'],
 		['agents_disabled', 'agents_disabled'],

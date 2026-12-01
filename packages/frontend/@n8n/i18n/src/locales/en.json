@@ -2809,6 +2809,7 @@
 	"mcpServers.picker.openWorkflow": "Open workflow",
 	"mcpServers.picker.openAgent": "Open agent",
 	"mcpServers.picker.agentsEmpty": "No agents available",
+	"mcpServers.picker.agentsLoadError": "Could not load the agents",
 	"mcpServers.picker.setupAriaLabel": "Set up {name}",
 	"mcpServers.picker.loadError": "Could not load the workflows",
 	"mcpServers.picker.cancel": "Cancel",

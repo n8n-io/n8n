@@ -48,6 +48,9 @@ vi.mock('../mcp-servers.permissions', () => ({
 	getMcpServerPermissions: () => ({ canList: true, canRead: true, ...permissions }),
 }));
 
+const settings = vi.hoisted(() => ({ isAgentsEnabled: true }));
+vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
+
 const toast = vi.hoisted(() => ({ showError: vi.fn(), showMessage: vi.fn() }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
 
@@ -334,6 +337,7 @@ beforeEach(() => {
 	permissions.canCreateWorkflow = true;
 	permissions.canCreateAgent = true;
 	permissions.canAddAgents = true;
+	settings.isAgentsEnabled = true;
 	componentRegistry.register('agent-modal-multi-step', AgentModalMultiStepStub);
 	componentRegistry.register('tools-connection-modal', ToolsConnectionModalStub);
 	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
@@ -2462,6 +2466,15 @@ describe('McpServerContentsTab', () => {
 			const row = await findByTestId('mcp-server-row-agents');
 			expect(row).toHaveTextContent('Agents');
 			expect(within(row).getByTestId('mcp-tool-chip')).toHaveTextContent('write_post');
+			expect(queryByTestId('mcp-server-add-agent')).not.toBeInTheDocument();
+		});
+
+		it('hides "Add agent" when agents are turned off on the instance', async () => {
+			settings.isAgentsEnabled = false;
+			api.getMcpServer.mockResolvedValue(server([]));
+			const { findByTestId, queryByTestId } = await render();
+
+			expect(await findByTestId('mcp-server-empty-agents')).toHaveTextContent('No agents yet.');
 			expect(queryByTestId('mcp-server-add-agent')).not.toBeInTheDocument();
 		});
 

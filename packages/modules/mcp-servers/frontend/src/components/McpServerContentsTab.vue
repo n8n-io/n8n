@@ -15,6 +15,7 @@ import { N8nButton, N8nLoading, N8nText } from '@n8n/design-system';
 import { AGENT_BUILDER_VIEW, PROJECT_AGENTS } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, h, onBeforeUnmount, onMounted, ref, useCssModule, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -65,6 +66,7 @@ const toast = useToast();
 const route = useRoute();
 const router = useRouter();
 const rootStore = useRootStore();
+const settingsStore = useSettingsStore();
 /** The first load and each reload: only the newest response sets the server. */
 const latestFetch = useLatestFetch();
 /** Tool modal detail fetches: only the newest response populates the open modal. */
@@ -117,7 +119,9 @@ const permissions = computed(() => getMcpServerPermissions(props.projectId));
 const canUpdate = computed(() => permissions.value.canUpdate);
 const canCreateWorkflow = computed(() => permissions.value.canCreateWorkflow);
 const canCreateAgent = computed(() => permissions.value.canCreateAgent);
-const canAddAgents = computed(() => permissions.value.canAddAgents);
+const canAddAgents = computed(
+	() => permissions.value.canAddAgents && settingsStore.isAgentsEnabled,
+);
 const canBuildWithAssistant = computed(() => canUpdate.value && !!props.assistantAvailable);
 const canGenerate = computed(() => canUpdate.value && !!server.value?.toolDraftsAvailable);
 const workflowTools = computed(
@@ -371,7 +375,7 @@ async function openPicker() {
 	}
 }
 
-async function loadAgentCandidates() {
+async function loadAgentCandidates(onError: (error: unknown) => void) {
 	const isLatest = latestAgentCandidatesFetch.next();
 	try {
 		const candidates = await listAgentToolCandidates(
@@ -381,22 +385,24 @@ async function loadAgentCandidates() {
 		);
 		if (isLatest()) agentCandidates.value = candidates;
 	} catch (error) {
-		if (!isLatest()) return;
-		agentPickerOpen.value = false;
-		toast.showError(error, i18n.baseText('mcpServers.picker.loadError'));
+		if (isLatest()) onError(error);
+	} finally {
+		if (isLatest()) agentCandidatesLoading.value = false;
 	}
 }
 
 async function openAgentPicker() {
 	agentPickerOpen.value = true;
 	agentCandidatesLoading.value = true;
-	await loadAgentCandidates();
-	agentCandidatesLoading.value = false;
+	await loadAgentCandidates((error) => {
+		agentPickerOpen.value = false;
+		toast.showError(error, i18n.baseText('mcpServers.picker.agentsLoadError'));
+	});
 }
 
 function onVisibilityChange() {
 	if (document.visibilityState === 'visible' && agentPickerOpen.value) {
-		void loadAgentCandidates();
+		void loadAgentCandidates(() => {});
 	}
 }
 

@@ -27,6 +27,8 @@ const STOPPED_MESSAGES: Partial<Record<string, string>> = {
 	guardrail: 'The agent stopped at a limit that its builder set, for example its budget.',
 	'max-iterations': 'The agent reached its step limit before it finished.',
 	cancelled: 'The agent run was stopped before it finished.',
+	length: 'The answer of the agent reached the output limit of its model before it finished.',
+	'content-filter': 'The model provider of the agent filtered its answer.',
 };
 
 type RunAnswer = { status: 'success'; text: string } | { status: 'error'; message: string | null };
