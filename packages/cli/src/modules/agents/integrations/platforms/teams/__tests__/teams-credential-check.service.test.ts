@@ -3,10 +3,16 @@ import type { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
 import type { OutboundHttp } from '@n8n/backend-network';
 
+import type { CredentialsHelper } from '@/credentials-helper';
 import type { CredentialsService } from '@/credentials/credentials.service';
 
 import { AgentCredentialLookupService } from '../../../agent-credential-lookup.service';
 import { TeamsCredentialCheckService } from '../teams-credential-check.service';
+
+const getBaseMock = vi.fn<(...args: unknown[]) => Promise<object>>();
+vi.mock('@/workflow-execute-additional-data', () => ({
+	getBase: async (...args: unknown[]) => await getBaseMock(...args),
+}));
 
 const PROJECT_ID = 'project-1';
 const CREDENTIAL_ID = 'cred-1';
@@ -23,6 +29,7 @@ const workingCredential = {
 
 describe('TeamsCredentialCheckService', () => {
 	let credentialsService: ReturnType<typeof mock<CredentialsService>>;
+	let credentialsHelper: ReturnType<typeof mock<CredentialsHelper>>;
 	let request: ReturnType<typeof vi.fn>;
 	let service: TeamsCredentialCheckService;
 
@@ -36,11 +43,13 @@ describe('TeamsCredentialCheckService', () => {
 		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
 			mock({ id: CREDENTIAL_ID }),
 		]);
-		credentialsService.decryptForUse.mockResolvedValue(data);
+		credentialsHelper.getDecrypted.mockResolvedValue(data);
 	};
 
 	beforeEach(() => {
 		credentialsService = mock<CredentialsService>();
+		credentialsHelper = mock<CredentialsHelper>();
+		getBaseMock.mockResolvedValue({});
 		credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
 		credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
 		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
@@ -48,7 +57,7 @@ describe('TeamsCredentialCheckService', () => {
 		const outboundHttp = mock<OutboundHttp>();
 		outboundHttp.requests.mockReturnValue(mock({ request }) as never);
 		service = new TeamsCredentialCheckService(
-			new AgentCredentialLookupService(credentialsService),
+			new AgentCredentialLookupService(credentialsService, credentialsHelper),
 			outboundHttp,
 			mock<Logger>(),
 		);
@@ -196,7 +205,7 @@ describe('TeamsCredentialCheckService', () => {
 			reason: 'incomplete',
 		});
 		expect(request).not.toHaveBeenCalled();
-		expect(credentialsService.decryptForUse).not.toHaveBeenCalled();
+		expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 	});
 
 	it('never returns the client secret', async () => {

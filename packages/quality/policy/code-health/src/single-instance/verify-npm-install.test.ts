@@ -23,6 +23,21 @@ function attributedCopy(requiredBy: string | null, range: string | null) {
 }
 
 describe('expectedNpmDuplicateReason', () => {
+	it('allows the exact Zod origins in the release install', () => {
+		expect(
+			expectedNpmDuplicateReason({
+				name: 'zod',
+				copies: [
+					attributedCopy(null, null),
+					attributedCopy('@microsoft/agents-activity', '3.25.75'),
+					attributedCopy('@microsoft/agents-hosting', '3.25.75'),
+					attributedCopy('@modelcontextprotocol/core', '^4.2.0'),
+					attributedCopy('@modelcontextprotocol/server', '^4.2.0'),
+				],
+			}),
+		).toContain('MCP v2 requires Zod 4');
+	});
+
 	it('allows the exact known form-data origins', () => {
 		expect(
 			expectedNpmDuplicateReason({
