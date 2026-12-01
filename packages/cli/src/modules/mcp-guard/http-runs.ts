@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { GymAdmin } from './gym-admin';
 import { HttpGuardRouter, withIdMap } from './http-router';
 import type { HttpVendorProfile } from './http-profiles';
@@ -52,11 +53,15 @@ export class HttpRunRegistry {
 			// Mark the run as used before the check, so the idle cleanup does not delete it meanwhile.
 			existing.lastUsed = Date.now();
 			const { admin } = this.cfg;
-			const epoch = admin.tenantEpoch(existing.tenant);
 			// Someone can delete the tenant in the gym. Then build the run again. When another vendor
 			// already made the tenant again (a later epoch), this run has a stale credential too.
-			if (existing.epoch === epoch && (await admin.tenantExists(existing.tenant))) return existing;
-			if (existing.epoch === epoch) admin.forgetTenant(existing.tenant);
+			// The epoch is read again after the wait: another vendor can act while this one asks the gym.
+			const alive =
+				existing.epoch === admin.tenantEpoch(existing.tenant) &&
+				(await admin.tenantExists(existing.tenant));
+			const current = existing.epoch === admin.tenantEpoch(existing.tenant);
+			if (alive && current) return existing;
+			if (current) admin.forgetTenant(existing.tenant);
 			this.runs.delete(runId);
 		}
 		let creating = this.creating.get(runId);
@@ -71,7 +76,9 @@ export class HttpRunRegistry {
 		const { admin, profile, vendor, gymUrl, stateFor } = this.cfg;
 		await this.deleteIdle();
 		// All vendors of a chat share one tenant, so an object of one vendor is there for the others.
-		const tenant = `guard-${runId}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+		// The hash keeps two run ids that clean to the same name apart.
+		const hash = createHash('sha256').update(runId).digest('hex').slice(0, 8);
+		const tenant = `guard-${runId}`.toLowerCase().replace(/[^a-z0-9-]/g, '-') + `-${hash}`;
 		const state = stateFor?.(tenant);
 		await admin.createTenant(tenant);
 		const epoch = admin.tenantEpoch(tenant);
@@ -151,7 +158,8 @@ export class HttpRunRegistry {
 			this.runs.set(runId, run);
 			return run;
 		} catch (error) {
-			await admin.deleteTenant(tenant).catch(() => {});
+			// After a forget the lease is gone. A delete would take the lease of another vendor.
+			if (epoch === admin.tenantEpoch(tenant)) await admin.deleteTenant(tenant).catch(() => {});
 			throw error;
 		}
 	}

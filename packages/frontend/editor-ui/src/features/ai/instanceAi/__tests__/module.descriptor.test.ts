@@ -89,6 +89,7 @@ const instanceAiModuleSettings: NonNullable<FrontendModuleSettings['instance-ai'
 	browserUseEnabled: true,
 	proxyEnabled: false,
 	cloudManaged: false,
+	setupCompleted: true,
 	sandboxEnabled: true,
 	workflowBuilderAvailable: true,
 	sandboxUnavailableReason: null,
@@ -299,6 +300,32 @@ describe.each(['initial navigation', 'from another page'])('self-healing access 
 			(await open('/projects/project/settings/self-healing/new')).currentRoute.value.name,
 		).toBe(VIEWS.HOMEPAGE);
 	});
+
+	it.each([
+		{ enabled: false, setupCompleted: true },
+		{ enabled: true, setupCompleted: false },
+	])(
+		'keeps self-healing settings accessible when Assistant enabled=$enabled and setupCompleted=$setupCompleted',
+		async ({ enabled, setupCompleted }) => {
+			useSettingsStore().moduleSettings = {
+				'instance-ai': {
+					...instanceAiModuleSettings,
+					workflowSuggestionsEnabled: true,
+					enabled,
+					setupCompleted,
+				},
+			};
+			mockProject({
+				type: 'personal',
+				relations: [{ id: 'user', role: 'project:personalOwner' }] as Project['relations'],
+				scopes: ['project:read'],
+			});
+
+			expect((await open('/projects/project/self-healing')).currentRoute.value.name).toBe(
+				PERSONAL_SELF_HEALING_VIEW,
+			);
+		},
+	);
 });
 
 describe('InstanceAiModule settings page access', () => {
@@ -375,6 +402,29 @@ describe('InstanceAiModule settings page access', () => {
 				expect(router.currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
 			});
 		});
+	});
+});
+
+describe('InstanceAiModule thread title push', () => {
+	beforeEach(() => {
+		setActivePinia(createTestingPinia());
+	});
+
+	it('gives the title to the Assistant agent threads store', async () => {
+		const handler = InstanceAiModule.pushHandlers?.agentThreadTitleUpdated;
+		if (!handler) throw new Error('No thread title push handler');
+		const data = {
+			projectId: 'project-1',
+			agentId: 'assistant',
+			threadId: 'thread-1',
+			title: 'Berlin rain alert',
+		};
+
+		await handler({ type: 'agentThreadTitleUpdated', data });
+
+		expect(mockedStore(useAssistantAgentThreadsStore).applyGeneratedTitle).toHaveBeenCalledWith(
+			data,
+		);
 	});
 });
 

@@ -4,8 +4,10 @@ import type {
 	ExecutionOptions,
 	SideCallUsageReport,
 	StreamChunk,
+	ThreadTitleUpdate,
 	Workspace,
 } from '@n8n/agents';
+import type { ToolCallSimulation } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import { mock } from 'vitest-mock-extended';
 
@@ -94,6 +96,7 @@ describe('onBeforeFinalize', () => {
 			expectedError?: Error;
 			workspace?: Workspace;
 			fileResourceId?: string;
+			getToolSimulation?: (toolCallId: string) => ToolCallSimulation | undefined;
 		} = {},
 	) {
 		const executions = mock<AgentExecutionService>();
@@ -137,6 +140,7 @@ describe('onBeforeFinalize', () => {
 				...(options.fileResourceId ? { fileResourceId: options.fileResourceId } : {}),
 				onBeforeFinalize,
 				onRecorderCreated: options.onRecorderCreated,
+				...(options.getToolSimulation ? { getToolSimulation: options.getToolSimulation } : {}),
 				prepare: async () => turn,
 			})) {
 				outputChunks.push(chunk);
@@ -146,6 +150,43 @@ describe('onBeforeFinalize', () => {
 		else await collect();
 		return { onBeforeFinalize, executions, chatExecutions, sandboxFiles, chunks: outputChunks };
 	}
+
+	it('records how each tool call ran in a test run on the timeline', async () => {
+		const simulation: ToolCallSimulation = {
+			route: 'simulated',
+			reason: 'served_from_world',
+			evidence: ['world_write'],
+		};
+		let recorder: ExecutionRecorder | undefined;
+		const getToolSimulation = vi.fn((toolCallId: string) =>
+			toolCallId === 'call-sim' ? simulation : undefined,
+		);
+
+		await runTurn(
+			[
+				{ type: 'tool-call', toolCallId: 'call-sim', toolName: 'gmail_send', input: {} },
+				{ type: 'tool-result', toolCallId: 'call-sim', toolName: 'gmail_send', output: 'ok' },
+				{ type: 'tool-call', toolCallId: 'call-local', toolName: 'read_file', input: {} },
+				{ type: 'tool-result', toolCallId: 'call-local', toolName: 'read_file', output: 'ok' },
+				{ type: 'finish', finishReason: 'stop' },
+			],
+			{
+				getToolSimulation,
+				onRecorderCreated: (created) => {
+					recorder = created;
+				},
+			},
+		);
+
+		const toolCalls = (recorder?.getMessageRecord().timeline ?? []).filter(
+			(event) => event.type === 'tool-call',
+		);
+		expect(getToolSimulation.mock.calls).toEqual([['call-sim'], ['call-local']]);
+		expect(toolCalls).toHaveLength(2);
+		expect(toolCalls[0]).toMatchObject({ toolCallId: 'call-sim', simulation });
+		expect(toolCalls[1]).toMatchObject({ toolCallId: 'call-local' });
+		expect(toolCalls[1]).not.toHaveProperty('simulation');
+	});
 
 	describe('sandbox outputs', () => {
 		const toolChunks = (toolName: string): StreamChunk[] => [
@@ -404,6 +445,85 @@ describe('onBeforeFinalize', () => {
 		});
 
 		expect(executions.finalizeExecution).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('onThreadTitle', () => {
+	const update: ThreadTitleUpdate = {
+		threadId: 'thread-1',
+		title: 'Berlin rain alert',
+		emoji: '🌧️',
+	};
+
+	/** Run one admitted turn whose fake runtime reports a stored title while it runs. */
+	async function runTurn(callerOnThreadTitle?: (update: ThreadTitleUpdate) => void) {
+		const executions = mock<AgentExecutionService>();
+		executions.finalizeExecution.mockResolvedValue('exec-1');
+		executions.getAbortSignal.mockReturnValue(new AbortController().signal);
+		executions.applyGeneratedTitle.mockResolvedValue();
+		const service = new AgentTurnExecutionService(
+			mock<Logger>(),
+			executions,
+			mock<AgentChatExecutionService>(),
+			mock<AgentMessageQueueService>(),
+			mock<AgentMessageSteeringService>(),
+			mock<AgentToolApprovalService>(),
+			mock<AgentKnowledgeUsageTracker>(),
+			mock<AgentSandboxFilesService>(),
+		);
+		const agentInstance = mock<RuntimeAgent>();
+		agentInstance.stream.mockImplementation(async (_input, options) => {
+			await options?.onThreadTitle?.(update);
+			return {
+				stream: new ReadableStream<StreamChunk>({
+					start(controller) {
+						controller.enqueue({ type: 'finish', finishReason: 'stop' });
+						controller.close();
+					},
+				}),
+			} as never;
+		});
+		const recording = { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' };
+		const options = {
+			abortSignal: new AbortController().signal,
+			...(callerOnThreadTitle ? { onThreadTitle: callerOnThreadTitle } : {}),
+		};
+		const turn = {
+			type: 'start',
+			input: 'hello',
+			options,
+			recording,
+		} as unknown as AgentTurnRequest;
+		for await (const _chunk of service.execute({
+			admittedExecution: { executionId: 'exec-1', startedAt: new Date(), inputMessageIds: [] },
+			agentInstance,
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+			context: recording,
+			prepare: async () => turn,
+		})) {
+			// Read the stream to the end.
+		}
+		return executions;
+	}
+
+	it('stores the title on the thread list and forwards it to the caller', async () => {
+		const callerOnThreadTitle = vi.fn();
+
+		const executions = await runTurn(callerOnThreadTitle);
+
+		expect(executions.applyGeneratedTitle).toHaveBeenCalledWith(
+			{ projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+			'Berlin rain alert',
+			'🌧️',
+		);
+		expect(callerOnThreadTitle).toHaveBeenCalledWith(update);
+	});
+
+	it('stores the title when the caller passes no callback', async () => {
+		const executions = await runTurn();
+
+		expect(executions.applyGeneratedTitle).toHaveBeenCalledTimes(1);
 	});
 });
 
