@@ -1033,14 +1033,36 @@ export class WorkflowTriggerActivator {
 		isCurrentRegistration: () => boolean;
 	}): Promise<void> {
 		const workflowId = workflow.id;
+		const recordActivationError = async () => {
+			try {
+				await this.activationErrorsService.register(workflowId, error.message);
+			} catch (e) {
+				this.logger.error(
+					`Failed to record the activation error of trigger node "${node.name}" of workflow "${workflowData.name}" after a runtime failure`,
+					{ workflowId, nodeId: node.id, nodeName: node.name, error: ensureError(e) },
+				);
+			}
+		};
 		// Stays true when the teardown throws, so a trigger left stuck is still surfaced.
 		let isFailureCurrent = true;
+		let isErrorRecorded = false;
 
 		try {
 			isFailureCurrent = await this.lifecycleLock.runExclusive({
 				workflowId,
-				fn: async () =>
-					await this.tearDownCurrentRegistration(workflow, node.id, isCurrentRegistration),
+				fn: async () => {
+					const isTornDown = await this.tearDownCurrentRegistration(
+						workflow,
+						node.id,
+						isCurrentRegistration,
+					);
+					// Under the lock, so the publication that restarts the node clears this error after it is recorded.
+					if (isTornDown) {
+						await recordActivationError();
+						isErrorRecorded = true;
+					}
+					return isTornDown;
+				},
 				// Runtime recovery has no abort context; it waits for the lock however long it takes.
 				signal: new AbortController().signal,
 			});
@@ -1066,14 +1088,7 @@ export class WorkflowTriggerActivator {
 			});
 			this.triggerExecutionContextFactory.executeErrorWorkflow(activationError, workflowData, mode);
 
-			try {
-				await this.activationErrorsService.register(workflowId, error.message);
-			} catch (e) {
-				this.logger.error(
-					`Failed to record the activation error of trigger node "${node.name}" of workflow "${workflowData.name}" after a runtime failure`,
-					{ workflowId, nodeId: node.id, nodeName: node.name, error: ensureError(e) },
-				);
-			}
+			if (!isErrorRecorded) await recordActivationError();
 		} else {
 			this.logger.info(
 				`Ignored a runtime error of trigger node "${node.name}" from a connection that is not the current one`,

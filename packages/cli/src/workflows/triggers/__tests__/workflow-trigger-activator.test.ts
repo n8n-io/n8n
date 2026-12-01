@@ -1377,13 +1377,32 @@ describe('WorkflowTriggerActivator', () => {
 			onTriggerFailure(failure);
 			await flushPromises();
 
-			expect(callOrder).toEqual(['teardown', 'save-static', 'error-workflow', 'register-error']);
+			expect(callOrder).toEqual(['teardown', 'save-static', 'register-error', 'error-workflow']);
 			expect(nonWebhookTriggerRegistrar.deregister).toHaveBeenCalledWith(
 				'wf-1',
 				't',
 				expect.any(Function),
 			);
 			expect(activationErrorsService.register).toHaveBeenCalledWith('wf-1', 'trigger crashed');
+		});
+
+		test('records the activation error before it releases the workflow lock', async () => {
+			const lifecycleLock = new WorkflowPublicationLifecycleLock();
+			const activationErrorsService = mock<ActivationErrorsService>();
+			let isLockedWhileRecording: boolean | undefined;
+			const onTriggerFailure = await activateAndCaptureFailureHandler({
+				nonWebhookTriggerRegistrar: mock<NonWebhookTriggerRegistrar>(),
+				activationErrorsService,
+				lifecycleLock,
+			});
+			activationErrorsService.register.mockImplementation(async () => {
+				isLockedWhileRecording = lifecycleLock.isLocked('wf-1');
+			});
+
+			onTriggerFailure(failure);
+			await flushPromises();
+
+			expect(isLockedWhileRecording).toBe(true);
 		});
 
 		test('runs the error workflow with a workflow activation error wrapping the cause', async () => {

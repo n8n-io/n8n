@@ -570,7 +570,7 @@ export class ActiveWorkflowTriggers {
 			}
 
 			// The connection may still run, so its later errors must still count.
-			if (previousToken) triggers.reinstate(nodeId, previousToken);
+			if (previousToken) triggers.reinstate(nodeId, previousToken, response);
 
 			const error = e instanceof Error ? e : new Error(`${e}`);
 

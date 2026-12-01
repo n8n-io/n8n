@@ -88,10 +88,13 @@ export class WorkflowActiveTriggersState {
 		return previous;
 	}
 
-	/** Makes a retired generation current again, e.g. when its close failed and the connection may still run. */
-	reinstate(nodeId: string, token: TriggerRegistrationToken): void {
+	/**
+	 * Makes a retired generation current again, e.g. when its close failed and the connection may still run.
+	 * Does nothing once a newer registration holds the node.
+	 */
+	reinstate(nodeId: string, token: TriggerRegistrationToken, response: ITriggerResponse): void {
 		const registration = this.registrationsByNodeId.get(nodeId);
-		if (registration) registration.token = token;
+		if (registration?.response === response) registration.token = token;
 	}
 
 	/** Drops the registration only if it still holds the given response, so a late teardown cannot untrack a newer one. */

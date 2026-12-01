@@ -1297,6 +1297,31 @@ describe('ActiveWorkflowTriggers', () => {
 			expect(isCurrent?.()).toBe(true);
 		});
 
+		it('does not make an older registration current again when its late close fails after a newer one replaced it', async () => {
+			let failClose = () => {};
+			const oldResponse: ITriggerResponse = {
+				closeFunction: async () =>
+					await new Promise<void>(
+						(_, reject) => (failClose = () => reject(new Error('close failed'))),
+					),
+			};
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValueOnce(oldResponse);
+			await addTriggers(['a']);
+			const isOldCurrent = triggersAndPollers.runTriggerFunction.mock.calls[0][6];
+
+			const removal = activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a']));
+			const triggers = activeWorkflowTriggers.get(workflowId)!;
+			triggers.delete('a');
+			const newToken = triggers.addTriggerResponse('a', { closeFunction: vi.fn() });
+			failClose();
+			await expect(removal).rejects.toThrow();
+
+			expect(isOldCurrent?.()).toBe(false);
+			expect(triggers.isCurrent('a', newToken)).toBe(true);
+		});
+
 		it('does not untrack a newer registration when a late close of an older one settles', async () => {
 			let finishClose = () => {};
 			const oldResponse: ITriggerResponse = {
