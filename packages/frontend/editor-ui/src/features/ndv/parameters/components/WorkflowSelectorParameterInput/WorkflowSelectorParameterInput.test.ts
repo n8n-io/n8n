@@ -184,6 +184,64 @@ describe('WorkflowSelectorParameterInput', () => {
 		expect(await view.findByText('Workflow option')).toBeVisible();
 	});
 
+	it('closes its open workflow list when the user clicks the chevron icon again', async () => {
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+			{
+				...createTestWorkflow({ id: 'wf-choice', name: 'Workflow option' }),
+				description: undefined,
+			},
+		]);
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				path: '',
+				parameter: {
+					displayName: 'Workflow',
+					name: 'workflowId',
+					type: 'workflowSelector',
+					default: '',
+				},
+			},
+		});
+		await flushPromises();
+
+		const toggle = view.getByRole('button', { name: 'Show options' });
+		await userEvent.click(toggle);
+		expect(await view.findByText('Workflow option')).toBeVisible();
+		expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+		await userEvent.click(toggle);
+		await waitFor(() => expect(view.queryByText('Workflow option')).toBeNull());
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	});
+
+	it('opens its workflow list from the keyboard with the chevron button', async () => {
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+			{
+				...createTestWorkflow({ id: 'wf-choice', name: 'Workflow option' }),
+				description: undefined,
+			},
+		]);
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				path: '',
+				parameter: {
+					displayName: 'Workflow',
+					name: 'workflowId',
+					type: 'workflowSelector',
+					default: '',
+				},
+			},
+		});
+		await flushPromises();
+
+		view.getByRole('button', { name: 'Show options' }).focus();
+		await userEvent.keyboard('{Enter}');
+
+		expect(await view.findByText('Workflow option')).toBeVisible();
+	});
+
 	it('does not open its workflow list when read-only and the user clicks the chevron icon', async () => {
 		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
 			{

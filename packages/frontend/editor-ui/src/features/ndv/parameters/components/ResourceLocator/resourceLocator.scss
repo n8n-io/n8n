@@ -1,3 +1,5 @@
+@use '@n8n/design-system/css/mixins/focus';
+
 $--mode-selector-width: 92px;
 
 .modeSelector {
@@ -113,6 +115,23 @@ $--mode-selector-width: 92px;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	min-height: 30px;
+}
+
+.selectIconButton {
+	display: flex;
+	align-items: center;
+	padding: 0;
+	border: none;
+	border-radius: var(--radius--sm);
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+
+	&:disabled {
+		cursor: not-allowed;
+	}
+
+	@include focus.focus-visible-ring-offset;
 }
 
 .selectIcon {

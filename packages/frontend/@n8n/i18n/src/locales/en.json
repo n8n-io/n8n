@@ -4379,6 +4379,7 @@
 	"resourceLocator.mode.list.openUrl": "Open URL",
 	"resourceLocator.mode.list.placeholder": "Choose...",
 	"resourceLocator.mode.list.searchRequired": "Enter a search term to show results",
+	"resourceLocator.mode.list.toggle": "Show options",
 	"resourceLocator.mode.list.addNewResource.vectorStoreInMemory": "Create key '{resourceName}'",
 	"resourceLocator.dataTable.createNew": "Create new data table",
 	"resourceLocator.modeSelector.placeholder": "Mode...",

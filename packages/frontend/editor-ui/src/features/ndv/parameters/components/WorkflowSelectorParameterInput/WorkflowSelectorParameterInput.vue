@@ -202,10 +202,11 @@ function onListItemSelected(value: NodeParameterValue) {
 	applyDefaultExecuteWorkflowNodeName(value);
 }
 
-// Listen on the container: N8nInput forwards click listeners to the inner
-// <input> only, so a click on the chevron or the padding would not open the list.
-function onInputContainerClick(): void {
-	if (props.isReadOnly || props.isValueExpression || props.forceShowExpression) return;
+function onChevronClick(): void {
+	if (isDropdownVisible.value) {
+		hideDropdown();
+		return;
+	}
 	showDropdown();
 }
 
@@ -433,7 +434,6 @@ const onAddResourceClicked = async () => {
 									[$style.activeDrop]: activeDrop,
 								}"
 								@keydown.stop="onKeyDown"
-								@click="onInputContainerClick"
 							>
 								<ExpressionParameterInput
 									v-if="isValueExpression || forceShowExpression"
@@ -457,17 +457,29 @@ const onAddResourceClicked = async () => {
 									type="text"
 									data-test-id="rlc-input"
 									@update:model-value="onInputChange"
+									@click="showDropdown"
 									@focus="onInputFocus"
 									@blur="onInputBlur"
 								>
 									<template v-if="isListMode" #suffix>
-										<N8nIcon
-											icon="chevron-down"
-											:class="{
-												[$style.selectIcon]: true,
-												[$style.isReverse]: isDropdownVisible,
-											}"
-										/>
+										<!-- .stop keeps N8nInput from moving focus back to the input -->
+										<button
+											type="button"
+											:class="$style.selectIconButton"
+											:disabled="isReadOnly"
+											:aria-label="i18n.baseText('resourceLocator.mode.list.toggle')"
+											:aria-expanded="isDropdownVisible"
+											data-test-id="rlc-list-toggle"
+											@click.stop="onChevronClick"
+										>
+											<N8nIcon
+												icon="chevron-down"
+												:class="{
+													[$style.selectIcon]: true,
+													[$style.isReverse]: isDropdownVisible,
+												}"
+											/>
+										</button>
 									</template>
 								</N8nInput>
 							</div>
