@@ -678,8 +678,26 @@ describe('ExecutionLimitsService', () => {
 
 			await service.assignPolicyToProjects(next, [project.id], USER_ID);
 
-			expect(events).toEqual([projectChange(project.id, next, low, next)]);
+			expect(events).toEqual([
+				projectChange(project.id, next, low, next),
+				projectChange(project.id, high, high, null),
+			]);
 			expect(await policyIdsOf(project.id)).toEqual([next]);
+		});
+
+		it('records the other policy that a project loses when it has this policy already', async () => {
+			const project = await createTeamProject();
+			const [applied, other] = [
+				await insertPolicy({ maxExecutions: 5 }),
+				await insertPolicy({ maxExecutions: 500 }),
+			];
+			await assignPolicyToProject(applied, project.id);
+			await assignPolicyToProject(other, project.id);
+
+			await service.assignPolicyToProjects(applied, [project.id], USER_ID);
+
+			expect(events).toEqual([projectChange(project.id, other, other, null)]);
+			expect(await policyIdsOf(project.id)).toEqual([applied]);
 		});
 
 		it('records and emits nothing when the project has this policy already', async () => {
@@ -1029,6 +1047,72 @@ describe('ExecutionLimitsService', () => {
 			).rejects.toThrow(NotFoundError);
 
 			expect(await policyRows()).toEqual([]);
+		});
+
+		describe('a project with own limits and a named policy', () => {
+			const oldOwn = { name: null, periodUnit: 'month' as const, maxExecutions: 50 };
+			const seed = async () => {
+				const project = await createTeamProject();
+				const own = await insertPolicy(oldOwn);
+				const named = await insertPolicy({ maxExecutions: 10 });
+				await assignPolicyToProject(own, project.id);
+				await assignPolicyToProject(named, project.id);
+
+				return { projectId: project.id, own, named };
+			};
+
+			it('unassign removes both, deletes the own policy and records each removal', async () => {
+				const { projectId, own, named } = await seed();
+
+				await service.unassignPolicyFromProjects([projectId], USER_ID);
+
+				expect(events).toEqual([
+					projectChange(projectId, named, named, null),
+					projectChange(projectId, own, own, null),
+					ownPolicy(own, null, oldOwn),
+				]);
+				expect(await policyIdsOf(projectId)).toEqual([]);
+				expect((await policyRows()).map(({ id }) => id)).toEqual([named]);
+			});
+
+			it('assign of another policy deletes the own policy', async () => {
+				const { projectId, own, named } = await seed();
+				const next = await insertPolicy();
+
+				await service.assignPolicyToProjects(next, [projectId], USER_ID);
+
+				expect(events).toEqual([
+					projectChange(projectId, next, named, next),
+					projectChange(projectId, own, own, null),
+					ownPolicy(own, null, oldOwn),
+				]);
+				expect((await policyRows()).map(({ id }) => id).sort()).toEqual([named, next].sort());
+			});
+
+			it('removeOwnProjectLimits deletes the own policy and keeps the named policy', async () => {
+				const { projectId, own, named } = await seed();
+
+				await service.removeOwnProjectLimits(projectId, USER_ID);
+
+				expect(events).toEqual([
+					projectChange(projectId, own, own, null),
+					ownPolicy(own, null, oldOwn),
+				]);
+				expect(await policyIdsOf(projectId)).toEqual([named]);
+			});
+
+			it('setOwnProjectLimits changes the own policy and makes it the only policy', async () => {
+				const { projectId, own, named } = await seed();
+
+				const result = await service.setOwnProjectLimits(projectId, limits, USER_ID);
+
+				expect(result).toEqual({ id: own, name: null, ...limits });
+				expect(events).toEqual([
+					ownPolicy(own, { name: null, ...limits }, oldOwn),
+					projectChange(projectId, own, named, own),
+				]);
+				expect(await policyIdsOf(projectId)).toEqual([own]);
+			});
 		});
 	});
 
