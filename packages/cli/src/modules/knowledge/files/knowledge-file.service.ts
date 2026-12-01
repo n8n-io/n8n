@@ -12,21 +12,27 @@ import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 
-import type { KnowledgeFile } from '../entities/knowledge-file.entity';
+import type { AgentFile } from '../entities';
 import { KnowledgeConfig } from '../knowledge.config';
 import type { KnowledgeConsumerScope } from '../knowledge-consumer-scope';
-import { KnowledgeSandboxProviderRegistry } from '../knowledge-sandbox-provider-registry';
+import { KnowledgeSandboxProviderProxy } from '../knowledge-sandbox-provider-proxy';
 import { createKnowledgeTelemetryHmac } from '../telemetry/helpers';
 import { KnowledgeFileRepository } from '../repositories/knowledge-file.repository';
+import { KnowledgeCollectionSourceService } from '../retrieval/collection-source.service';
 import { KnowledgeMirrorService } from '../retrieval/mirror.service';
-import { KnowledgeFileStore, type StoredKnowledgeFile } from './knowledge-file-store';
-import { KnowledgeUploadError, type KnowledgeUploadFailureReason } from './knowledge-upload.error';
+import { KnowledgeFileStore, type KnowledgeFileStorageReference } from './knowledge-file-store';
+import {
+	KnowledgeUploadError,
+	type KnowledgeUploadFailureReason,
+	knowledgeFileTypeError,
+} from './knowledge-upload.error';
+import { hasAllowedKnowledgeFileExtension } from './knowledge-upload.middleware';
 import { extractPdfText } from './pdf-text';
-import { storageFileNameForOriginalFileName, toAgentFileDto } from './storage-naming';
+import { toKnowledgeContentFileName, toAgentFileDto } from './storage-naming';
 
 const MAX_FILE_METADATA_LENGTH = 255;
 
-export interface UploadedKnowledgeFile {
+export interface KnowledgeFileUploadResult {
 	file: AgentFileDto;
 	contentHash?: string;
 }
@@ -46,8 +52,9 @@ export type KnowledgeWriteRunner = <T>(write: (ctx: OperationContext) => Promise
 /**
  * Upload, listing and deletion of the knowledge files of one consumer scope.
  * An upload or a delete also refreshes the sandbox mirror of the scope, and
- * the delete of the last file removes the sandbox. The caller owns the
- * availability and ownership checks.
+ * the delete of the last file removes the sandbox, unless the scope still has
+ * a file to search in a collection. The caller owns the availability and
+ * ownership checks.
  */
 @Service()
 export class KnowledgeFileService {
@@ -57,7 +64,8 @@ export class KnowledgeFileService {
 		private readonly fileRepository: KnowledgeFileRepository,
 		private readonly fileStore: KnowledgeFileStore,
 		private readonly mirrorService: KnowledgeMirrorService,
-		private readonly sandboxProvider: KnowledgeSandboxProviderRegistry,
+		private readonly sandboxProviderProxy: KnowledgeSandboxProviderProxy,
+		private readonly collectionSourceService: KnowledgeCollectionSourceService,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly globalConfig: GlobalConfig,
 		private readonly config: KnowledgeConfig,
@@ -71,26 +79,26 @@ export class KnowledgeFileService {
 		scope: KnowledgeConsumerScope,
 		files: Express.Multer.File[],
 		writeFence: KnowledgeWriteRunner,
-	): Promise<UploadedKnowledgeFile[]> {
+	): Promise<KnowledgeFileUploadResult[]> {
 		try {
 			this.validateUploadMetadata(files);
 			await this.validateUploadBatch(scope, files);
 
-			const uploadedFiles: KnowledgeFile[] = [];
-			const results: UploadedKnowledgeFile[] = [];
+			const uploadedFiles: AgentFile[] = [];
+			const results: KnowledgeFileUploadResult[] = [];
 			try {
 				for (const file of files) {
-					const contentHash = await this.hashUploadedFile(file.path);
+					const contentHash = await this.hashUploadForTelemetry(file.path);
 					const storedFile = await this.storeFile(scope, file, writeFence);
 					uploadedFiles.push(storedFile);
 					results.push({ file: toAgentFileDto(storedFile), contentHash });
 				}
 			} catch (error) {
-				await this.cleanupUploadedFiles(uploadedFiles);
+				await this.cleanupFailedUploadBatch(uploadedFiles);
 				throw error;
 			}
 
-			this.prewarmMirror(scope, writeFence);
+			this.scheduleMirrorSync(scope, writeFence);
 
 			return results;
 		} finally {
@@ -128,10 +136,14 @@ export class KnowledgeFileService {
 				});
 			});
 
-		if (await this.fileRepository.hasFilesForAgent(scope.agentId, {})) {
-			this.prewarmMirror(scope, writeFence);
+		// A collection without files keeps the tools, but no tool call needs a sandbox then.
+		const hasFilesToMirror =
+			(await this.fileRepository.hasFilesForAgent(scope.agentId, {})) ||
+			(await this.collectionSourceService.hasSearchableCollectionFile(scope));
+		if (hasFilesToMirror) {
+			this.scheduleMirrorSync(scope, writeFence);
 		} else {
-			await this.sandboxProvider.destroy(scope);
+			await this.sandboxProviderProxy.destroy(scope);
 		}
 
 		return true;
@@ -158,15 +170,15 @@ export class KnowledgeFileService {
 		}
 	}
 
-	private prewarmMirror(scope: KnowledgeConsumerScope, writeFence: KnowledgeWriteRunner): void {
+	private scheduleMirrorSync(
+		scope: KnowledgeConsumerScope,
+		writeFence: KnowledgeWriteRunner,
+	): void {
 		// An empty write through the fence rejects when the consumer no longer accepts writes.
-		this.mirrorService.prewarmMirrorInBackground(
-			scope,
-			async () => await writeFence(async () => {}),
-		);
+		this.mirrorService.syncMirrorInBackground(scope, async () => await writeFence(async () => {}));
 	}
 
-	private async hashUploadedFile(filePath: string): Promise<string | undefined> {
+	private async hashUploadForTelemetry(filePath: string): Promise<string | undefined> {
 		// The hash exists only for telemetry, so skip the extra read when telemetry is off.
 		if (!this.globalConfig.diagnostics.enabled) {
 			return undefined;
@@ -191,22 +203,26 @@ export class KnowledgeFileService {
 		scope: KnowledgeConsumerScope,
 		file: Express.Multer.File,
 		writeFence: KnowledgeWriteRunner,
-	): Promise<KnowledgeFile> {
+	): Promise<AgentFile> {
 		const fileId = generateNanoId();
-		const storageFileName = storageFileNameForOriginalFileName(file.originalname);
+		const contentFileName = toKnowledgeContentFileName(file.originalname);
 		const content = await this.prepareUploadContent(file);
 
-		const stored = await this.fileStore.write({ agentId: scope.agentId, fileId }, content, {
-			fileName: storageFileName,
-			mimeType: file.mimetype,
-		});
+		const storageReference = await this.fileStore.write(
+			{ agentId: scope.agentId, fileId },
+			content,
+			{
+				fileName: contentFileName,
+				mimeType: file.mimetype,
+			},
+		);
 
 		try {
 			return await writeFence(
-				async (ctx) => await this.saveFileRow(scope, fileId, file, stored, ctx),
+				async (ctx) => await this.saveFileRow(scope, fileId, file, storageReference, ctx),
 			);
 		} catch (error) {
-			await this.fileStore.delete([stored]).catch(() => {});
+			await this.fileStore.delete([storageReference]).catch(() => {});
 			if (isUniqueConstraintError(error)) {
 				throw this.duplicateFileNameError(file.originalname);
 			}
@@ -218,15 +234,15 @@ export class KnowledgeFileService {
 		scope: KnowledgeConsumerScope,
 		fileId: string,
 		file: Express.Multer.File,
-		stored: StoredKnowledgeFile,
+		storageReference: KnowledgeFileStorageReference,
 		ctx: OperationContext,
-	): Promise<KnowledgeFile> {
+	): Promise<AgentFile> {
 		return await this.fileRepository.saveUploadedFile(
 			{
 				id: fileId,
 				agentId: scope.agentId,
-				storedAt: stored.storedAt,
-				storageKey: stored.storageKey,
+				storedAt: storageReference.storedAt,
+				storageKey: storageReference.storageKey,
 				fileName: file.originalname,
 				mimeType: file.mimetype,
 				fileSizeBytes: file.size,
@@ -235,7 +251,8 @@ export class KnowledgeFileService {
 		);
 	}
 
-	private async prepareUploadContent(file: Express.Multer.File): Promise<Buffer | Readable> {
+	/** The bytes to store for an upload. A PDF is stored as its extracted text. */
+	async prepareUploadContent(file: Express.Multer.File): Promise<Buffer | Readable> {
 		if (!file.path) {
 			throw new BadRequestError('Uploaded file path is missing');
 		}
@@ -256,7 +273,7 @@ export class KnowledgeFileService {
 		return createReadStream(file.path);
 	}
 
-	private async cleanupUploadedFiles(files: KnowledgeFile[]): Promise<void> {
+	private async cleanupFailedUploadBatch(files: AgentFile[]): Promise<void> {
 		for (const file of files) {
 			await this.fileStore
 				.delete([{ storedAt: file.storedAt, storageKey: file.storageKey }])
@@ -265,11 +282,20 @@ export class KnowledgeFileService {
 		}
 	}
 
-	private validateUploadMetadata(files: Express.Multer.File[]) {
+	/**
+	 * The middleware checks the extension too, but the mirror relies on it (a
+	 * file name holds a `.`, a collection directory never does), so a caller
+	 * that skips multer must not get past it either.
+	 */
+	validateUploadMetadata(files: Express.Multer.File[]) {
 		for (const file of files) {
 			this.validateMetadataLength('File name', file.originalname, 'invalid_file_name');
 			// No reason fits a MIME type that is too long, so the failure event reports `unknown`.
 			this.validateMetadataLength('MIME type', file.mimetype);
+			toKnowledgeContentFileName(file.originalname);
+			if (!hasAllowedKnowledgeFileExtension(file)) {
+				throw knowledgeFileTypeError();
+			}
 		}
 	}
 
@@ -288,12 +314,12 @@ export class KnowledgeFileService {
 		}
 
 		const existingFileNames = new Set(existingFiles.map((file) => file.fileName));
-		const existingStorageNames = new Set(
-			existingFiles.map((file) => storageFileNameForOriginalFileName(file.fileName)),
+		const existingContentFileNames = new Set(
+			existingFiles.map((file) => toKnowledgeContentFileName(file.fileName)),
 		);
 
 		const batchFileNames = new Set<string>();
-		const batchStorageNames = new Set<string>();
+		const batchContentFileNames = new Set<string>();
 
 		for (const file of files) {
 			if (batchFileNames.has(file.originalname)) {
@@ -305,13 +331,13 @@ export class KnowledgeFileService {
 				throw this.duplicateFileNameError(file.originalname);
 			}
 
-			const storageFileName = storageFileNameForOriginalFileName(file.originalname);
-			if (batchStorageNames.has(storageFileName)) {
+			const contentFileName = toKnowledgeContentFileName(file.originalname);
+			if (batchContentFileNames.has(contentFileName)) {
 				throw this.duplicateFileNameError(file.originalname);
 			}
-			batchStorageNames.add(storageFileName);
+			batchContentFileNames.add(contentFileName);
 
-			if (existingStorageNames.has(storageFileName)) {
+			if (existingContentFileNames.has(contentFileName)) {
 				throw this.duplicateFileNameError(file.originalname);
 			}
 		}

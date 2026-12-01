@@ -18,7 +18,7 @@ import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { InstanceSettings } from 'n8n-core';
 import { randomUUID } from 'node:crypto';
 
-import { Telemetry } from '@/telemetry';
+import { TelemetryProxy } from '@n8n/backend-services';
 
 import { afterCommit, runInTransaction } from '../after-commit';
 import { DurableEventLog } from '../event-bus/durable-event-log';
@@ -85,7 +85,7 @@ export class SelfHealingInvestigationService {
 		private readonly logger: Logger,
 		private readonly configurations: SelfHealingConfigurationRepository,
 		private readonly configurationService: SelfHealingConfigurationService,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 		private readonly instanceSettings: InstanceSettings,
 	) {}
 
@@ -94,6 +94,8 @@ export class SelfHealingInvestigationService {
 		if (!this.config.workflowSuggestionsEnabled) {
 			throw new BadRequestError('Self-healing investigations are disabled.');
 		}
+		// Self-healing is off. Investigations that are in progress continue.
+		if (!(await this.configurationService.isEnabled())) return null;
 
 		const configuration = await this.configurations.findForWorkflow(
 			input.projectId,
@@ -109,6 +111,8 @@ export class SelfHealingInvestigationService {
 			}
 			return null;
 		}
+		// Only failures in watched workflows get here, so the locked setup read is rare.
+		if (!(await this.configurationService.hasAssistantSetup())) return null;
 		const skip = (reason: SkipReason) => {
 			this.trackEvaluated(input, reason, configuration);
 			return null;

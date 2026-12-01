@@ -20,7 +20,6 @@ import {
 	AI_CATEGORY_ROOT_NODES,
 	AI_CATEGORY_VECTOR_STORES,
 	AI_SUBCATEGORY,
-	AI_TRANSFORM_NODE_TYPE,
 	BETA_NODES,
 	CORE_NODES_CATEGORY,
 	DEFAULT_SUBCATEGORY,
@@ -252,11 +251,6 @@ export function searchNodes(
 	items: INodeCreateElement[],
 	additionalFactors = {},
 ) {
-	const askAiEnabled = useSettingsStore().isAskAiEnabled;
-	if (!askAiEnabled) {
-		items = items.filter((item) => item.key !== AI_TRANSFORM_NODE_TYPE);
-	}
-
 	const trimmedFilter = removeTrailingTrigger(searchFilter).toLowerCase();
 
 	// We have a snapshot of this call in sublimeSearch.test.ts to assert practical order for some cases
@@ -307,6 +301,16 @@ export function getNodeItemRestriction(nodeTypeName: string): TypeRestriction | 
 
 export function isNodeItemRestricted(nodeTypeName: string): boolean {
 	return getNodeItemRestriction(nodeTypeName) !== undefined;
+}
+
+/**
+ * A trigger row drops "Trigger" from its name only when it is the app's one row. A restricted
+ * trigger, or one kept apart from its restricted app node, needs the full name to tell them apart.
+ */
+export function keepsFullTriggerName(nodeTypeName: string): boolean {
+	return (
+		isNodeItemRestricted(nodeTypeName) || isNodeItemRestricted(nodeTypeName.replace('Trigger', ''))
+	);
 }
 
 type IsRestricted = (nodeTypeName: string) => boolean;

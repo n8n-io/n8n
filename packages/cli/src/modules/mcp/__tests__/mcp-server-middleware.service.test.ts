@@ -10,8 +10,7 @@ import jwt from 'jsonwebtoken';
 import { mock, mockDeep } from 'vitest-mock-extended';
 import type { InstanceSettings } from 'n8n-core';
 
-import { JwtService } from '@n8n/backend-services';
-import { Telemetry } from '@/telemetry';
+import { JwtService, TelemetryProxy } from '@n8n/backend-services';
 
 import { McpServerApiKeyService } from '../mcp-api-key.service';
 import type { McpClientUsageService } from '../mcp-client-usage.service';
@@ -83,7 +82,7 @@ let mcpServerApiKeyService: Mocked<McpServerApiKeyService>;
 let mcpProtectedResource: Mocked<McpProtectedResource>;
 let admission: Mocked<ResourceAdmission>;
 let userRepository: Mocked<UserRepository>;
-let telemetry: Mocked<Telemetry>;
+let telemetry: Mocked<TelemetryProxy>;
 let logger: Mocked<Logger>;
 let clientUsage: Mocked<McpClientUsageService>;
 let service: McpServerMiddlewareService;
@@ -96,7 +95,7 @@ describe('McpServerMiddlewareService', () => {
 		}) as Mocked<McpProtectedResource>;
 		admission = mock<ResourceAdmission>();
 		userRepository = mock<UserRepository>();
-		telemetry = mockInstance(Telemetry);
+		telemetry = mockInstance(TelemetryProxy);
 		logger = mock<Logger>();
 		clientUsage = mock<McpClientUsageService>();
 

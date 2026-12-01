@@ -2,6 +2,7 @@ import { VIEWS, LOCAL_STORAGE_THEME, LOCAL_STORAGE_SIDEBAR_WIDTH } from '@/app/c
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import { DELETE_USER_MODAL_KEY } from '@/features/settings/users/users.constants';
 import {
+	CREATE_FOLDER_MODAL_KEY,
 	DELETE_FOLDER_MODAL_KEY,
 	MOVE_FOLDER_MODAL_KEY,
 } from '@/features/core/folders/folders.constants';
@@ -445,6 +446,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 	const openExistingCredential = (
 		id: string,
 		options: {
+			fixedCredentialsOnly?: boolean;
 			hideAskAssistant?: boolean;
 			appendToBody?: boolean;
 			instanceAiCredentialHelp?: NewCredentialsModal['instanceAiCredentialHelp'];
@@ -467,6 +469,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 			closeOnSave: false,
 			workflowId: options.workflowId,
 			onCredentialCreated: undefined,
+			fixedCredentialsOnly: options.fixedCredentialsOnly,
 			hideAskAssistant: options.hideAskAssistant,
 			appendToBody: options.appendToBody,
 			instanceAiCredentialHelp: options.instanceAiCredentialHelp,
@@ -484,6 +487,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		nodeName?: string,
 		contextNode?: INodeUi,
 		options: {
+			fixedCredentialsOnly?: boolean;
 			hideAskAssistant?: boolean;
 			appendToBody?: boolean;
 			closeOnSave?: boolean;
@@ -511,6 +515,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 			workflowId: options.workflowId,
 			nodeName,
 			contextNode,
+			fixedCredentialsOnly: options.fixedCredentialsOnly,
 			hideAskAssistant: options.hideAskAssistant,
 			appendToBody: options.appendToBody,
 			instanceAiCredentialHelp: options.instanceAiCredentialHelp,
@@ -542,6 +547,16 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		setMode(COMMUNITY_PACKAGE_CONFIRM_MODAL_KEY, COMMUNITY_PACKAGE_MANAGE_ACTIONS.UPDATE);
 		setActiveId(COMMUNITY_PACKAGE_CONFIRM_MODAL_KEY, packageName);
 		openModal(COMMUNITY_PACKAGE_CONFIRM_MODAL_KEY);
+	};
+
+	const openCreateFolderModal = (
+		parentName: string,
+		onConfirm: (name: string) => Promise<void> | void,
+	) => {
+		openModalWithData({
+			name: CREATE_FOLDER_MODAL_KEY,
+			data: { parentName, onConfirm },
+		});
 	};
 
 	const openDeleteFolderModal = (
@@ -688,6 +703,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		setProcessingExecutionResults,
 		markStateDirty,
 		markStateClean,
+		openCreateFolderModal,
 		openDeleteFolderModal,
 		openMoveToFolderModal,
 		moduleTabs,

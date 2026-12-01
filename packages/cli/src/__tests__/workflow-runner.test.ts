@@ -274,7 +274,7 @@ describe('processError', () => {
 		);
 		const deleteInFlightSpy = vi
 			.spyOn(Container.get(ExecutionPersistence), 'deleteInFlightExecution')
-			.mockResolvedValue();
+			.mockResolvedValue({ ended: false });
 
 		globalConfig.executions.mode = 'queue';
 		await runner.processError(
@@ -386,7 +386,7 @@ describe('processError', () => {
 		);
 		const deleteInFlightSpy = vi
 			.spyOn(Container.get(ExecutionPersistence), 'deleteInFlightExecution')
-			.mockResolvedValue();
+			.mockResolvedValue({ ended: false });
 
 		globalConfig.executions.mode = 'queue';
 		await runner.processError(
@@ -562,7 +562,7 @@ describe('processError', () => {
 			hooks,
 		);
 
-		expect(announce).toHaveBeenCalledExactlyOnceWith(execution.id);
+		expect(announce).toHaveBeenCalledExactlyOnceWith(execution.id, hooks.workflowData.name);
 		expect(watcher.workflowExecuteAfter).toHaveBeenCalledTimes(1);
 		expect(watcher.workflowExecuteAfter).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -929,6 +929,81 @@ describe('run', () => {
 		}
 	});
 
+	it('records how the run started in its telemetry metadata', async () => {
+		globalConfig.executions.mode = 'queue';
+		try {
+			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValue(undefined);
+			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValue(mock<Workflow>());
+			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
+				personalCredentialsCount: 0,
+			});
+			vi.spyOn(Container.get(ActiveExecutions), 'add').mockResolvedValue('1');
+			vi.spyOn(runner, 'enqueueExecution').mockResolvedValue();
+
+			const data: IWorkflowExecutionDataProcess = {
+				executionMode: 'webhook',
+				workflowData: mock<IWorkflowExecutionDataProcess['workflowData']>({
+					id: 'workflow-id',
+					nodes: [],
+					staticData: {},
+				}),
+				executionData: createRunExecutionData({
+					parentAgentRun: {
+						agentId: 'agent1',
+						projectId: 'project1',
+						threadId: 'thread1',
+						runId: 'run1',
+						toolCallId: 'toolCall1',
+					},
+				}),
+			};
+
+			await runner.run(data, true);
+
+			expect(data.telemetryMetadata).toEqual({
+				origin: { caller: 'agent' },
+				personalCredentialsCount: 0,
+			});
+		} finally {
+			globalConfig.executions.mode = 'regular';
+		}
+	});
+
+	it('replaces the caller of an earlier run', async () => {
+		globalConfig.executions.mode = 'queue';
+		try {
+			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValue(undefined);
+			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValue(mock<Workflow>());
+			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValue({
+				personalCredentialsCount: 0,
+			});
+			vi.spyOn(Container.get(ActiveExecutions), 'add').mockResolvedValue('1');
+			vi.spyOn(runner, 'enqueueExecution').mockResolvedValue();
+
+			const data: IWorkflowExecutionDataProcess = {
+				executionMode: 'webhook',
+				workflowData: mock<IWorkflowExecutionDataProcess['workflowData']>({
+					id: 'workflow-id',
+					nodes: [],
+					staticData: {},
+				}),
+				executionData: createRunExecutionData({
+					parentExecution: { executionId: 'parent1', workflowId: 'parentWorkflow1' },
+				}),
+			};
+
+			await runner.run(data, true);
+			expect(data.telemetryMetadata?.origin).toEqual({ caller: 'workflow' });
+
+			data.executionData = createRunExecutionData({});
+			await runner.run(data, true);
+
+			expect(data.telemetryMetadata?.origin).toBeUndefined();
+		} finally {
+			globalConfig.executions.mode = 'regular';
+		}
+	});
+
 	it('uses recreateNodeExecutionStack to create a partial execution if a triggerToStartFrom with data is sent', async () => {
 		// ARRANGE
 		const activeExecutions = Container.get(ActiveExecutions);
@@ -1282,6 +1357,17 @@ describe('run', () => {
 			expect(additionalData.evalLlmMockHandler).toBe(sentinel);
 		});
 
+		it('restores the root execution mode from the execution data', async () => {
+			const { data, additionalData } = arrangeRunDeps({
+				...createRunExecutionData({}),
+				rootExecutionMode: 'manual',
+			});
+
+			await runner.run(data);
+
+			expect(additionalData.rootExecutionMode).toBe('manual');
+		});
+
 		it('is a no-op when not provided', async () => {
 			const { data } = arrangeRunDeps();
 			// Not setting data.configureAdditionalData
@@ -1440,7 +1526,7 @@ describe('enqueueExecution', () => {
 				'queue unavailable',
 			);
 
-			expect(finishedRun().data.resultData.failedBeforeStart).toBe(true);
+			expect(finishedRun().data.resultData.failedBeforeStart).toBe('startFailed');
 		});
 
 		it('does not flag the run once the job is enqueued', async () => {
@@ -1460,7 +1546,7 @@ describe('enqueueExecution', () => {
 		});
 	});
 
-	it('keeps failedBeforeStart when it rebuilds the run from the job result', async () => {
+	it('keeps the recorded trigger and failedBeforeStart in the job result', async () => {
 		const activeExecutions = Container.get(ActiveExecutions);
 		let workflowExecution: PCancelable<IRun> | undefined;
 		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockImplementation((_, execution) => {
@@ -1483,7 +1569,8 @@ describe('enqueueExecution', () => {
 			status: 'error',
 			startedAt: new Date(),
 			stoppedAt: new Date(),
-			failedBeforeStart: true,
+			failedBeforeStart: 'startFailed',
+			triggerNodeType: 'n8n-nodes-base.scheduleTrigger',
 		} satisfies JobFinishedProps);
 
 		// @ts-expect-error Private method
@@ -1491,7 +1578,8 @@ describe('enqueueExecution', () => {
 		await workflowExecution;
 
 		const [, run] = finalize.mock.calls.at(-1)!;
-		expect(run?.data.resultData.failedBeforeStart).toBe(true);
+		expect(run?.data.resultData.failedBeforeStart).toBe('startFailed');
+		expect(run?.data.startData?.triggerNodeType).toBe('n8n-nodes-base.scheduleTrigger');
 	});
 
 	it.each([
@@ -1650,7 +1738,7 @@ describe('enqueueExecution', () => {
 			'1',
 			expect.anything(),
 			undefined,
-			true,
+			'startFailed',
 		);
 		expect(addJob).not.toHaveBeenCalled();
 	});
@@ -2145,6 +2233,18 @@ describe('pre-persist context establishment', () => {
 		expect(addSpy).not.toHaveBeenCalled();
 	});
 
+	it('passes the project id of the run to preExecute', async () => {
+		const workflowPreExecute = Container.get(WorkflowPreExecute);
+		gateSpy = vi.spyOn(workflowPreExecute, 'run').mockRejectedValue(new Error('blocked'));
+
+		const data = buildRunData(buildExecutionDataWithHeader());
+		data.projectId = 'project-1';
+
+		await expect(runner.run(data)).rejects.toThrow('blocked');
+
+		expect(gateSpy.mock.calls[0][4]).toBe('project-1');
+	});
+
 	it('does not run preExecute when credential authorization fails', async () => {
 		const unauthorized = new Error('unauthorized');
 		const permissionChecker = Container.get(CredentialsPermissionChecker);
@@ -2162,7 +2262,14 @@ describe('pre-persist context establishment', () => {
 		await expect(runner.run(data)).resolves.toBe('exec-1');
 
 		expect(gateSpy).not.toHaveBeenCalled();
-		expect(failExecution).toHaveBeenCalledWith(data, 'exec-1', unauthorized, undefined, undefined);
+		expect(failExecution).toHaveBeenCalledWith(
+			data,
+			'exec-1',
+			unauthorized,
+			'credentialAccess',
+			undefined,
+			undefined,
+		);
 	});
 
 	it('flags the run as failed before start when credential authorization fails', async () => {
@@ -2183,7 +2290,7 @@ describe('pre-persist context establishment', () => {
 			string,
 			[IRun],
 		];
-		expect(run.data.resultData.failedBeforeStart).toBe(true);
+		expect(run.data.resultData.failedBeforeStart).toBe('credentialAccess');
 	});
 
 	it('skips the preExecute gate when claiming an existing execution', async () => {
@@ -2210,7 +2317,7 @@ describe('pre-persist context establishment', () => {
 	});
 
 	it('skips establishExecutionContext when nodeExecutionStack has not been populated yet', async () => {
-		// Queue mode with OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS=true creates
+		// Queue mode creates
 		// the outer IRunExecutionData with `executionData: null`, which
 		// `createRunExecutionData` normalises to an object whose inner
 		// `.executionData` is undefined. The worker establishes context
@@ -2301,7 +2408,7 @@ describe('pre-persist context establishment', () => {
 		it('flags the failed run as failed before start', async () => {
 			await runner.run(buildRunData(buildExecutionDataWithHeader()));
 
-			expect(finishedRun().data.resultData.failedBeforeStart).toBe(true);
+			expect(finishedRun().data.resultData.failedBeforeStart).toBe('contextHook');
 		});
 
 		const withEarlierRunData = () => {
@@ -2315,7 +2422,7 @@ describe('pre-persist context establishment', () => {
 		it('flags a retry that carries the run data of the original execution', async () => {
 			await runner.run(buildRunData(withEarlierRunData(), 'retry'));
 
-			expect(finishedRun().data.resultData.failedBeforeStart).toBe(true);
+			expect(finishedRun().data.resultData.failedBeforeStart).toBe('contextHook');
 		});
 
 		it('flags a claimed new execution', async () => {
@@ -2324,7 +2431,7 @@ describe('pre-persist context establishment', () => {
 				expectedStatus: 'new',
 			});
 
-			expect(finishedRun().data.resultData.failedBeforeStart).toBe(true);
+			expect(finishedRun().data.resultData.failedBeforeStart).toBe('contextHook');
 		});
 
 		it('does not flag a resumed run whose nodes ran before it waited', async () => {

@@ -18,6 +18,7 @@ import type { MfaService } from '@/mfa/mfa.service';
 import type { InboxService } from '@/modules/inbox/inbox.service';
 import { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
 import type { PushConfig } from '@/push/push.config';
+import type { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import type { AiUsageService } from '@/services/ai-usage.service';
 import { FrontendService, type PublicFrontendSettings } from '@/services/frontend.service';
 import type { UrlService } from '@n8n/backend-services';
@@ -39,7 +40,6 @@ describe('FrontendService', () => {
 		diagnostics: { enabled: false },
 		templates: { enabled: false, host: '' },
 		nodes: {},
-		tags: { disabled: false },
 		collaboration: { crdt: 'off' },
 		logging: { level: 'info' },
 		expressionEngine: { frontendEngine: 'legacy' },
@@ -100,6 +100,7 @@ describe('FrontendService', () => {
 	const instanceSettings = mock<InstanceSettings>({
 		isDocker: false,
 		instanceId: 'test-instance',
+		installId: 'test-install',
 		isMultiMain: false,
 		hostId: 'test-host',
 		staticCacheDir: '/tmp/test-cache',
@@ -120,8 +121,8 @@ describe('FrontendService', () => {
 	});
 
 	const binaryDataConfig = mock<BinaryDataConfig>({
-		mode: 'default',
-		availableModes: ['default'],
+		mode: 'filesystem',
+		availableModes: ['filesystem'],
 	});
 
 	const credentialTypes = mock<CredentialTypes>({
@@ -154,7 +155,6 @@ describe('FrontendService', () => {
 		getTeamProjectLimit: vi.fn().mockReturnValue(0),
 		isBinaryDataS3Licensed: vi.fn().mockReturnValue(false),
 		isAiAssistantEnabled: vi.fn().mockReturnValue(false),
-		isAskAiEnabled: vi.fn().mockReturnValue(false),
 		isAiCreditsEnabled: vi.fn().mockReturnValue(false),
 		getAiCredits: vi.fn().mockReturnValue(0),
 		isFoldersEnabled: vi.fn().mockReturnValue(false),
@@ -209,6 +209,10 @@ describe('FrontendService', () => {
 
 	const workflowReviewPolicyService = mock<WorkflowReviewPolicyService>();
 	const inboxService = mock<InboxService>();
+	const aiPreferenceSettingsService = mock<AiPreferenceSettingsService>({
+		isSwitchOn: true,
+		isManagedByEnv: false,
+	});
 
 	const createMockService = () => {
 		Container.set(
@@ -249,6 +253,7 @@ describe('FrontendService', () => {
 					workflowRepository,
 					workflowReviewPolicyService,
 					inboxService,
+					aiPreferenceSettingsService,
 				),
 				license,
 			};
@@ -619,6 +624,17 @@ describe('FrontendService', () => {
 			expect(settings.evaluationConcurrencyLimit).toBe(4);
 		});
 
+		it('surfaces the license plan group', async () => {
+			(license.getValue as Mock).mockImplementation((feature: string) =>
+				feature === 'planGroup' ? 'trial' : undefined,
+			);
+
+			const { service } = createMockService();
+			const settings = await service.getSettings();
+
+			expect(settings.license.planGroup).toBe('trial');
+		});
+
 		it('surfaces the forceAgentWorthTesting operator override', async () => {
 			globalConfig.evaluation = {
 				...globalConfig.evaluation,
@@ -764,6 +780,15 @@ describe('FrontendService', () => {
 			expect(settings).toEqual(expectedPublicSettings);
 		});
 
+		it('should include the install ID in the settings for signed-in users', async () => {
+			const { service } = createMockService();
+
+			const settings = await service.getSettings();
+
+			expect(settings.instanceId).toBe('test-instance');
+			expect(settings.installId).toBe('test-install');
+		});
+
 		it('should include the active modules and no settings that need a user', async () => {
 			moduleRegistry.getActiveModules.mockReturnValue(['data-table', 'insights']);
 
@@ -772,6 +797,7 @@ describe('FrontendService', () => {
 
 			expect(publicSettings.activeModules).toEqual(['data-table', 'insights']);
 			expect(publicSettings).not.toHaveProperty('instanceId');
+			expect(publicSettings).not.toHaveProperty('installId');
 			expect(publicSettings).not.toHaveProperty('urlBaseWebhook');
 			expect(publicSettings).not.toHaveProperty('telemetry');
 			expect(publicSettings).not.toHaveProperty('mfa');
@@ -991,6 +1017,41 @@ describe('FrontendService', () => {
 			const settings = await service.getSettings();
 
 			expect(settings.ai.allowSendingParameterValues).toBe(false);
+		});
+	});
+
+	describe('ai.allowModelTraining setting', () => {
+		it('should use the value from AiUsageService', async () => {
+			const { service } = createMockService();
+			aiUsageService.isModelTrainingAllowed.mockResolvedValueOnce(false);
+
+			const settings = await service.getSettings();
+
+			expect(settings.ai.allowModelTraining).toBe(false);
+		});
+
+		it('should report opted out when the stored value cannot be read', async () => {
+			const { service } = createMockService();
+			aiUsageService.isModelTrainingAllowed.mockRejectedValueOnce(new Error('DB error'));
+
+			const settings = await service.getSettings();
+
+			expect(settings.ai.allowModelTraining).toBe(false);
+		});
+	});
+
+	describe('aiPreferences setting', () => {
+		afterEach(() => {
+			Object.assign(aiPreferenceSettingsService, { isSwitchOn: true, isManagedByEnv: false });
+		});
+
+		it('reports the switch and whether the env manages it', async () => {
+			const { service } = createMockService();
+			Object.assign(aiPreferenceSettingsService, { isSwitchOn: false, isManagedByEnv: true });
+
+			const settings = await service.getSettings();
+
+			expect(settings.aiPreferences).toEqual({ enabled: false, managedByEnv: true });
 		});
 	});
 

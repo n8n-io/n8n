@@ -19,18 +19,16 @@ export class InstanceAiConfig {
 	enabled?: boolean;
 
 	/**
-	 * Enable workflow suggestions, self-healing investigations, and result review.
+	 * Whether workflow suggestions, self-healing investigations, and result review are enabled. Set to `false` to turn them off. Restart n8n after changing this variable.
 	 */
 	@Env('N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED')
-	workflowSuggestionsEnabled: boolean = false;
+	workflowSuggestionsEnabled: boolean = true;
 
 	/**
-	 * Whether n8n runs the n8n Assistant on the agents runtime as well. This is an
-	 * experimental preview for development and evaluation. Don't turn it on in
-	 * production.
+	 * Whether n8n runs the n8n Assistant on the agents runtime as well.
 	 */
 	@Env('N8N_INSTANCE_AI_ASSISTANT_AGENT_ENABLED')
-	assistantAgentEnabled: boolean = false;
+	assistantAgentEnabled: boolean = true;
 
 	/** LLM model in provider/model format, or a bare model name for a custom endpoint. */
 	@Env('N8N_INSTANCE_AI_MODEL')
@@ -89,16 +87,24 @@ export class InstanceAiConfig {
 	observerMessageTokens: number = 30_000;
 
 	/**
-	 * Model for the background tasks that summarize n8n Assistant conversations into memory, in the same `provider/model` format as `N8N_INSTANCE_AI_MODEL`, for example `anthropic/claude-haiku-4-5`.
+	 * Smaller model for n8n Assistant background tasks, such as conversation memory, thread titles, and the test data for workflow verification. Use the same `provider/model` format as `N8N_INSTANCE_AI_MODEL`, for example `anthropic/claude-haiku-5-5`.
 	 * It uses the same provider and credentials as the main model, so set a model that provider offers.
-	 * When unset, or when the main model can't switch models, n8n uses the main model.
+	 * When unset, n8n uses `claude-haiku-5-5` for Anthropic and `gpt-6-luna` for OpenAI. With other providers, or with a custom base URL, it uses the main model.
 	 */
-	@Env('N8N_INSTANCE_AI_MEMORY_MODEL')
-	memoryModel: string = '';
+	@Env('N8N_INSTANCE_AI_UTILITY_MODEL')
+	utilityModel: string = '';
+
+	/**
+	 * Model that checks actions in the n8n Assistant's Auto approval mode, in the same `provider/model` format as `N8N_INSTANCE_AI_MODEL`, for example `anthropic/claude-haiku-5-5`.
+	 * It uses the same provider and credentials as the main model, so set a fast model that provider offers.
+	 * When unset, or when n8n can't use this model, Auto mode uses the same model as `N8N_INSTANCE_AI_UTILITY_MODEL`.
+	 */
+	@Env('N8N_INSTANCE_AI_APPROVAL_JUDGE_MODEL')
+	approvalJudgeModel: string = '';
 
 	/**
 	 * Token threshold for the Reflector to condense observations.
-	 * When unset, the threshold is a share of the model's window or of the max window, whichever is smaller.
+	 * When unset, the threshold is 15% of the model's window or of the max window, whichever is smaller.
 	 * When set, this fixed value replaces that share.
 	 */
 	@Env('N8N_INSTANCE_AI_REFLECTOR_OBSERVATION_TOKENS')
@@ -152,6 +158,13 @@ export class InstanceAiConfig {
 
 	@Env('N8N_INSTANCE_AI_BROWSER_USE_ENABLED')
 	browserUseEnabled: boolean = true;
+
+	/**
+	 * Whether n8n Assistant can run browser tasks in a cloud browser. Admins can disable this in
+	 * the n8n Assistant settings.
+	 */
+	@Env('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED')
+	cloudBrowserEnabled: boolean = true;
 
 	/** Enable sandbox for code execution. When true, the agent can run shell commands and code. */
 	@Env('N8N_INSTANCE_AI_SANDBOX_ENABLED')
@@ -283,15 +296,6 @@ export class InstanceAiConfig {
 	thinkingEnabled: boolean = true;
 
 	/**
-	 * Force-enable canvas-selected-nodes chat context in Instance AI.
-	 * Acts as an operator-level override of the PostHog rollout flag
-	 * (`104_canvas_aia_node_context`). Cannot force-disable: setting this to
-	 * `false` falls back to PostHog.
-	 */
-	@Env('N8N_INSTANCE_AI_NODE_CONTEXT_ENABLED')
-	canvasNodeContextEnabled: boolean = false;
-
-	/**
 	 * Pin every Instance AI run on this instance to one published prompt profile
 	 * (e.g. `concise@1`). Empty keeps the backend experiment assignment.
 	 *
@@ -315,15 +319,6 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_NODE_USAGE_ENABLED')
 	nodeUsageEnabled: boolean = false;
-
-	/**
-	 * Force-enable folder exploration in Instance AI: folder attribution and
-	 * folder scoping on the workflows list tool. Overrides the
-	 * `110_instance_ai_folder_exploration` PostHog flag to on. `false` falls back
-	 * to PostHog.
-	 */
-	@Env('N8N_INSTANCE_AI_FOLDER_EXPLORATION_ENABLED')
-	folderExplorationEnabled: boolean = false;
 
 	/**
 	 * Max orchestrator runs executing concurrently on this process. A new user turn over

@@ -1,14 +1,23 @@
-import { computed, nextTick, reactive, ref, shallowRef, triggerRef, watch } from 'vue';
+import { computed, reactive, ref, shallowRef, triggerRef, watch } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
+import {
+	applyWorkflowDraft,
+	applyWorkflowDraftIssues,
+	dismissWorkflowDrafts,
+	settleWorkflowDraft,
+	type WorkflowDraftsByFilePath,
+} from './instanceAi.workflowDrafts';
 import { ResponseError } from '@n8n/rest-api-client';
 import {
 	INSTANCE_AI_EPHEMERAL_EVENT_TYPES,
 	INSTANCE_AI_THREAD_SOURCE_FALLBACK,
 	aiPreferencesAppliedPayloadSchema,
 	instanceAiEventSchema,
+	instanceAiMcpServerTargetSchema,
 	isSafeObjectKey,
 	resolveBuilderToolName,
 	WORKFLOW_BUILDER_TOOL_NAMES,
+	type InstanceAiApprovalMode,
 	type InstanceAiConfirmation,
 	type InstanceAiConfirmRequest,
 	type InstanceAiConfirmResponse,
@@ -32,7 +41,7 @@ import {
 import { isRecord } from '@n8n/utils/is-record';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useInstanceAiSettingsStore } from './instanceAiSettings.store';
-import { buildAlwaysAllowKey } from './alwaysAllow';
+import { buildAlwaysAllowKeys } from './alwaysAllow';
 import {
 	redactTelemetryProperties,
 	TELEMETRY_EVENT,
@@ -55,7 +64,7 @@ import {
 	fetchThreadMessages as fetchThreadMessagesApi,
 	fetchThreadStatus as fetchThreadStatusApi,
 } from './instanceAi.memory.api';
-import type { InstanceAiMessageAuthorship } from './prefills';
+import { isSetupPanelRunReport, type InstanceAiMessageAuthorship } from './prefills';
 import {
 	EMPTY_ASSISTANT_MENTION_COUNTS,
 	type AssistantMentionCounts,
@@ -67,9 +76,13 @@ import {
 } from './instanceAi.reducer';
 import { createArtifactPreviewMemory } from './artifactPreviewMemory';
 import { toArtifactTurns } from './agentTreeArtifactTurns';
-import { getLatestBuildResult } from './canvasPreview.utils';
+import { useBuiltWorkflowViewedTelemetry } from './useBuiltWorkflowViewedTelemetry';
 import { useResourceRegistry } from './useResourceRegistry';
-import { buildThreadArtifactsContext, type OpenThreadTab } from './threadArtifacts';
+import {
+	buildThreadArtifactsContext,
+	createDisplayedExecutionReader,
+	type OpenThreadTab,
+} from './threadArtifacts';
 import { useResponseFeedback } from './useResponseFeedback';
 import {
 	INSTANCE_AI_AGENT_BUILDER_TARGET_METADATA_KEY,
@@ -77,6 +90,7 @@ import {
 	INSTANCE_AI_AGENT_PREVIEW_SESSION_METADATA_KEY,
 	INSTANCE_AI_AGENT_PREVIEW_VIEW_METADATA_KEY,
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,
+	INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY,
 	INSTANCE_AI_PENDING_AGENT_METADATA_KEY,
 	INSTANCE_AI_PENDING_APP_TARGET_METADATA_KEY,
 	NEW_CONVERSATION_TITLE,
@@ -90,7 +104,10 @@ import {
 	syncLiveRunFromStatus,
 } from './instanceAi.liveRunState';
 import { isInstanceAiThreadSource } from './constants';
-import { instanceAiResponseNow } from './instanceAi.responseTiming';
+import {
+	instanceAiResponseNow,
+	observeInstanceAiResponseRender,
+} from './instanceAi.responseTiming';
 
 /**
  * State the editor handed off, snapshotted before its stores are torn down so
@@ -111,7 +128,7 @@ export interface PendingConfirmationItem {
 
 export type HistoricalHydrationStatus = 'applied' | 'stale' | 'skipped';
 
-type SetupChatTelemetryContext = Pick<
+export type SetupChatTelemetryContext = Pick<
 	InferTelemetryProps<typeof TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE>,
 	| 'workflow_id'
 	| 'pending_credential_count'
@@ -280,6 +297,24 @@ export function getPendingAppTargetFromThreadMetadata(
 		return undefined;
 	}
 	return { appId: target.appId, projectId: target.projectId };
+}
+
+/** The custom MCP server that the thread works on, from the server page that opened it. */
+export function getMcpServerTargetFromThreadMetadata(
+	metadata: Record<string, unknown> | undefined,
+) {
+	const parsed = instanceAiMcpServerTargetSchema.safeParse(
+		metadata?.[INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY],
+	);
+	return parsed.success ? parsed.data : undefined;
+}
+
+/** The approval mode that the backend uses for the run of a message sent now. */
+export function messageApprovalMode(settings: {
+	approvalModesAvailable: boolean;
+	approvalMode: InstanceAiApprovalMode;
+}): InstanceAiApprovalMode | 'unavailable' {
+	return settings.approvalModesAvailable ? settings.approvalMode : 'unavailable';
 }
 
 export function getAgentPreviewViewFromThreadMetadata(
@@ -552,6 +587,8 @@ export function createThreadRuntime(
 	const archivedWorkflowIds = ref<Set<string>>(new Set());
 	const latestTasks = ref<TaskList | null>(null);
 	const latestSetupItems = ref<Record<string, InstanceAiSetupItem[]> | null>(null);
+	/** Unsaved workflows the builder wrote in this session. Live only: drafts are never replayed. */
+	const workflowDrafts = ref<WorkflowDraftsByFilePath>({});
 	/**
 	 * What the latest turn reported as applied, from the durable fact on restore and from
 	 * the live event after that. `null` means no turn has reported yet, which differs from
@@ -662,6 +699,8 @@ export function createThreadRuntime(
 		agentBuilderTargets: () =>
 			getAgentBuilderTargetsFromThreadMetadata(hooks.getThreadMetadata?.(threadId)),
 		appTargets: () => getAppTargetsFromThreadMetadata(hooks.getThreadMetadata?.(threadId)),
+		mcpServerTarget: () =>
+			getMcpServerTargetFromThreadMetadata(hooks.getThreadMetadata?.(threadId)),
 	});
 
 	const { feedbackByResponseId, rateableResponseId, submitFeedback, resetFeedback } =
@@ -702,34 +741,11 @@ export function createThreadRuntime(
 		return undefined;
 	});
 
-	// --- Telemetry: 'User viewed new builder workflow' ---
-	// FE counterpart of the backend 'Builder created workflow' event, which carries
-	// no session id and so can't filter PostHog session recordings — this FE-sent
-	// event does. It fires the moment the builder produces a workflow, i.e. when the
-	// canvas preview opens: `latestBuildResult.toolCallId` changes only on a live
-	// build, so re-hydrating past messages or rebuilding the same workflow won't
-	// re-fire. Emitted once per workflow id for this runtime.
-	const latestBuildResult = computed(() => getLatestBuildResult(artifactTurns.value) ?? null);
-	const reportedBuiltWorkflowIds = new Set<string>();
-
-	watch(
-		() => latestBuildResult.value?.toolCallId,
-		(toolCallId) => {
-			// `flush: 'sync'` mirrors useCanvasPreview: hydration assigns messages and
-			// flips hydrationStatus to 'ready' within the same tick, so only a
-			// synchronous callback still sees the hydrating flag and skips past builds.
-			if (!toolCallId || isHydratingThread.value) return;
-			const workflowId = latestBuildResult.value?.workflowId;
-			if (!workflowId || reportedBuiltWorkflowIds.has(workflowId)) return;
-			reportedBuiltWorkflowIds.add(workflowId);
-			telemetry.track('User viewed new builder workflow', {
-				thread_id: threadId,
-				instance_id: rootStore.instanceId,
-				workflow_id: workflowId,
-			});
-		},
-		{ flush: 'sync' },
-	);
+	useBuiltWorkflowViewedTelemetry({
+		threadId,
+		artifactTurns: () => artifactTurns.value,
+		isHydratingThread: () => isHydratingThread.value,
+	});
 
 	function responseKindForEvent(event: InstanceAiEvent): ResponseKind | null | undefined {
 		if (event.type === 'confirmation-request') {
@@ -744,21 +760,12 @@ export function createThreadRuntime(
 		return event.payload.status === 'completed' ? 'completed' : null;
 	}
 
-	async function observeResponseRender(): Promise<{ atEpochMs: number; tabVisible: boolean }> {
-		await nextTick();
-		const tabVisible = document.visibilityState === 'visible';
-		if (tabVisible) {
-			await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-		}
-		return { atEpochMs: instanceAiResponseNow(), tabVisible };
-	}
-
 	function createResponseSignal(responseKind: ResponseKind | null): ResponseSignal {
 		if (responseKind === null) return { kind: 'discard' };
 		return {
 			kind: 'received',
 			responseKind,
-			rendered: observeResponseRender(),
+			rendered: observeInstanceAiResponseRender(),
 		};
 	}
 
@@ -947,11 +954,9 @@ export function createThreadRuntime(
 		args: Record<string, unknown>,
 		confirmationWorkflowId?: string,
 	): void {
-		const key = buildAlwaysAllowKey(toolName, args, confirmationWorkflowId);
-		if (key === null) return;
-		const next = new Set(sessionAlwaysAllowKeys.value);
-		next.add(key);
-		sessionAlwaysAllowKeys.value = next;
+		const keys = buildAlwaysAllowKeys(toolName, args, confirmationWorkflowId);
+		if (keys.length === 0) return;
+		sessionAlwaysAllowKeys.value = new Set([...sessionAlwaysAllowKeys.value, ...keys]);
 	}
 
 	/** False when Always allow cannot be scoped (e.g. workflow edit with no workflow ID). */
@@ -960,7 +965,7 @@ export function createThreadRuntime(
 		args: Record<string, unknown>,
 		confirmationWorkflowId?: string,
 	): boolean {
-		return buildAlwaysAllowKey(toolName, args, confirmationWorkflowId) !== null;
+		return buildAlwaysAllowKeys(toolName, args, confirmationWorkflowId).length > 0;
 	}
 
 	function isGenericApprovalEligible(item: PendingConfirmationItem): boolean {
@@ -982,12 +987,13 @@ export function createThreadRuntime(
 	function hasSessionAlwaysAllowGrant(item: PendingConfirmationItem): boolean {
 		if (!isGenericApprovalEligible(item)) return false;
 		const confirmation = item.toolCall.confirmation;
-		const key = buildAlwaysAllowKey(
+		const keys = buildAlwaysAllowKeys(
 			item.toolCall.toolName,
 			item.toolCall.args ?? {},
 			confirmation.workflowId,
 		);
-		return key !== null && sessionAlwaysAllowKeys.value.has(key);
+		// A batch needs a grant for every action it contains.
+		return keys.length > 0 && keys.every((key) => sessionAlwaysAllowKeys.value.has(key));
 	}
 
 	// In-flight guard for the auto-approve watcher. We can't rely on
@@ -1020,6 +1026,7 @@ export function createThreadRuntime(
 							input_thread_id: conf.inputThreadId ?? '',
 							instance_id: rootStore.instanceId,
 							type: 'approval',
+							runtime: 'instance-ai',
 							provided_inputs: [
 								{
 									label: conf.message,
@@ -1125,6 +1132,22 @@ export function createThreadRuntime(
 					...latestSetupItems.value,
 					[parsed.data.payload.workflowId]: parsed.data.payload.items,
 				};
+			}
+			if (parsed.data.type === 'workflow-draft') {
+				workflowDrafts.value = applyWorkflowDraft(
+					workflowDrafts.value,
+					parsed.data.payload,
+					parsed.data.runId,
+				);
+			}
+			if (parsed.data.type === 'workflow-draft-issues') {
+				workflowDrafts.value = applyWorkflowDraftIssues(workflowDrafts.value, parsed.data.payload);
+			}
+			if (parsed.data.type === 'tool-result') {
+				workflowDrafts.value = settleWorkflowDraft(
+					workflowDrafts.value,
+					parsed.data.payload.result,
+				);
 			}
 			if (parsed.data.type === 'thread-title-updated') {
 				hooks.onTitleUpdated(threadId, parsed.data.payload.title);
@@ -1347,6 +1370,7 @@ export function createThreadRuntime(
 		archivedWorkflowIds.value = new Set();
 		latestTasks.value = null;
 		latestSetupItems.value = null;
+		workflowDrafts.value = {};
 		appliedPreferences.value = null;
 		activeRunId.value = null;
 		debugEvents.value = [];
@@ -1587,10 +1611,9 @@ export function createThreadRuntime(
 		selectedElementCount: number,
 	): void {
 		const isPrefill = authorship.kind === 'prefill';
-		const setupContext =
-			isPrefill && authorship.prefillType === 'handoff_setup_panel_execute'
-				? undefined
-				: readSetupChatTelemetryContext?.();
+		const setupContext = isSetupPanelRunReport(authorship)
+			? undefined
+			: readSetupChatTelemetryContext?.();
 		telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE, {
 			...setupContext,
 			thread_id: threadId,
@@ -1602,6 +1625,7 @@ export function createThreadRuntime(
 			prefill_type: isPrefill ? authorship.prefillType : null,
 			prefill_id: isPrefill ? (authorship.prefillId ?? null) : null,
 			prompt_modified: isPrefill ? (authorship.promptModified ?? false) : null,
+			approval_mode: messageApprovalMode(instanceAiSettingsStore),
 			mention_counts: mentionCounts,
 			attachment_count: attachmentCount,
 			selected_element_count: selectedElementCount,
@@ -1630,6 +1654,7 @@ export function createThreadRuntime(
 							producedArtifacts.values(),
 							activeArtifactId.value,
 							openTabs.value,
+							createDisplayedExecutionReader(artifactTurns.value, getRememberedManualExecution),
 						),
 			);
 
@@ -1879,12 +1904,16 @@ export function createThreadRuntime(
 		currentTasks,
 		setupItemsByWorkflowId,
 		latestSetupWorkflowId,
+		workflowDrafts,
 		contextualSuggestion,
 		pendingConfirmations,
 		isAwaitingConfirmation,
 		isAwaitingUserInput,
 
 		// actions
+		dismissWorkflowDrafts: (workflowId: string) => {
+			workflowDrafts.value = dismissWorkflowDrafts(workflowDrafts.value, workflowId);
+		},
 		setPendingHandoff,
 		consumePendingHandoff,
 		pendingWorkflowAttachment,

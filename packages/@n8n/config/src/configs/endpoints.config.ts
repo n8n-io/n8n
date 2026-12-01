@@ -141,9 +141,33 @@ export class PrometheusMetricsConfig {
 	@Env('N8N_METRICS_INCLUDE_MCP_POST_SAVE_METRICS')
 	includeMcpPostSaveMetrics: boolean = false;
 
+	/**
+	 * Whether to include metrics for agent runs, including the n8n Assistant. The metrics cover
+	 * run counts by status, run duration, tool calls, tokens, estimated cost, and runs in progress.
+	 */
+	@Env('N8N_METRICS_INCLUDE_AGENT_METRICS')
+	includeAgentMetrics: boolean = false;
+
 	/** How often (in seconds) to refresh the cached workflow publication outbox gauges. */
 	@Env('N8N_METRICS_WORKFLOW_PUBLICATION_METRIC_INTERVAL')
 	workflowPublicationMetricInterval: number = 60;
+
+	/**
+	 * Whether to include metrics for the `execution-ledger` module: runs waiting to be
+	 * counted, the time of the last successful count, and failures for each counting step.
+	 * Only main instances report them, and only when you enable the module.
+	 */
+	@Env('N8N_METRICS_INCLUDE_EXECUTION_LEDGER_METRICS')
+	includeExecutionLedgerMetrics: boolean = false;
+
+	/**
+	 * Whether to include metrics for the `execution-limits` module: how long n8n takes to
+	 * refresh the execution counts it compares with your limits, the time of the last
+	 * successful refresh, and how often a refresh fails. Main and webhook instances report
+	 * them, and only when execution limits are licensed.
+	 */
+	@Env('N8N_METRICS_INCLUDE_EXECUTION_LIMITS_METRICS')
+	includeExecutionLimitsMetrics: boolean = false;
 }
 
 @Config
@@ -204,12 +228,12 @@ export class EndpointsConfig {
 	mcpBuilderEnabled: boolean = true;
 
 	/**
-	 * Force-enable MCP Apps support (the iframe UI attached to MCP tools).
-	 * Acts as an operator-level override of the PostHog experiment.
-	 * Cannot force-disable: setting this to `false` falls back to PostHog.
+	 * Whether MCP clients can show an interactive workflow preview when they
+	 * build a workflow through the MCP server. Set to false to return the
+	 * workflow without the preview.
 	 */
 	@Env('N8N_MCP_APPS_ENABLED')
-	mcpAppsEnabled: boolean = false;
+	mcpAppsEnabled: boolean = true;
 
 	/** Maximum number of OAuth clients that can be registered for MCP. */
 	@Env('N8N_MCP_MAX_REGISTERED_CLIENTS')

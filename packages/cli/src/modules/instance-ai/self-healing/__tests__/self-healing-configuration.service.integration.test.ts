@@ -21,17 +21,24 @@ import {
 	sqliteMigrations,
 	wrapMigration,
 } from '@n8n/db';
+import { SELF_HEALING_FLAG } from '@n8n/api-types';
+import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { DataSource } from '@n8n/typeorm';
-import { RoleCacheService, WorkflowMutationHooksProxy } from '@n8n/backend-services';
+import {
+	PostHogClient,
+	RoleCacheService,
+	WorkflowMutationHooksProxy,
+	TelemetryProxy,
+} from '@n8n/backend-services';
 import type { IWorkflowBase } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { AuthHandlerRegistry } from '@/auth/auth-handler.registry';
 import { ControllerRegistry } from '@/controller.registry';
-import { Telemetry } from '@/telemetry';
+import { License } from '@/license';
 import { UserService } from '@/services/user.service';
 import { EnterpriseWorkflowService } from '@/workflows/workflow.service.ee';
 import { createFolder } from '@test-integration/db/folders';
@@ -47,6 +54,7 @@ import {
 import { setupTestServer } from '@test-integration/utils';
 
 import { runInTransaction } from '../../after-commit';
+import { InstanceAiSettingsService } from '../../instance-ai-settings.service';
 import { InstanceAiService } from '../../instance-ai.service';
 import { SelfHealingConfigurationRepository } from '../database/self-healing-configuration.repository';
 import { SelfHealingConfigurationReviewer } from '../database/self-healing-configuration-reviewer.entity';
@@ -56,6 +64,7 @@ import { SelfHealingConfigurationService } from '../self-healing-configuration.s
 import { disableInstanceAdmins } from './support/configuration';
 
 mockInstance(ActiveWorkflowManager);
+mockInstance(TelemetryProxy);
 const runtime = mockInstance(InstanceAiService);
 const server = setupTestServer({
 	modules: ['instance-ai'],
@@ -76,10 +85,14 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+	const instanceAiSettings = Container.get(InstanceAiSettingsService);
+	vi.spyOn(instanceAiSettings, 'isInstanceAiEnabled').mockReturnValue(true);
+	vi.spyOn(instanceAiSettings, 'isSetupCompleted').mockResolvedValue(true);
 	runtime.routeCancelRun.mockReset();
 });
 
 afterEach(async () => {
+	vi.restoreAllMocks();
 	await Container.get(DataSource)
 		.getRepository(SelfHealingInvestigation)
 		.createQueryBuilder()
@@ -478,14 +491,109 @@ it('reports whether a configuration sends results to the current user', async ()
 	const status = async (reviewer: User) =>
 		(await server.authAgentFor(reviewer).get('/self-healing/status').expect(200)).body.data;
 
-	const personalProjectId = (await getPersonalProject(user)).id;
-
-	expect(await status(user)).toEqual({ isReviewer: false, setupProjectId: personalProjectId });
+	expect(await status(user)).toMatchObject({ isReviewer: false });
 
 	await server.authAgentFor(user).post(url).send(input).expect(200);
 	expect(await status(user)).toMatchObject({ isReviewer: true });
 	expect(await status(member)).toMatchObject({ isReviewer: false });
 });
+
+const eligible = { setting: true, flag: true, enterprise: false } as const;
+const cases = [
+	{ setting: false, type: 'default', flag: true, enterprise: false, expected: false },
+	{ setting: false, type: 'default', flag: true, enterprise: true, expected: false },
+	{ setting: false, type: 'cloud', flag: true, enterprise: false, expected: false },
+	{ setting: false, type: 'cloud', flag: true, enterprise: true, expected: false },
+	{ setting: true, type: 'default', flag: false, enterprise: false, expected: true },
+	{ setting: true, type: 'default', flag: true, enterprise: true, expected: false },
+	{ setting: true, type: 'default', flag: false, enterprise: true, expected: false },
+	{ setting: true, type: 'cloud', flag: true, enterprise: false, expected: true },
+	{ setting: true, type: 'cloud', flag: false, enterprise: false, expected: false },
+	{ setting: true, type: 'cloud', flag: undefined, enterprise: false, expected: false },
+	{ setting: true, type: 'cloud', flag: true, enterprise: true, expected: true },
+	{ setting: true, type: 'cloud', flag: false, enterprise: true, expected: false },
+	{ setting: true, type: 'cloud', flag: undefined, enterprise: true, expected: false },
+	{ ...eligible, type: 'default', assistantEnabled: false, expected: false },
+	{ ...eligible, type: 'cloud', assistantEnabled: false, expected: false },
+] as const;
+
+it.each(cases.map((testCase) => ({ assistantEnabled: true, ...testCase })))(
+	'reports enabled $expected for setting $setting, assistant $assistantEnabled, deployment $type, flag $flag, Enterprise $enterprise',
+	async ({ setting, assistantEnabled, type, flag, enterprise, expected }) => {
+		const user = await createUser();
+		const personalProjectId = (await getPersonalProject(user)).id;
+		const globalConfig = Container.get(GlobalConfig);
+		const instanceAiSettings = Container.get(InstanceAiSettingsService);
+		const previous = {
+			setting: globalConfig.instanceAi.workflowSuggestionsEnabled,
+			type: globalConfig.deployment.type,
+		};
+		globalConfig.instanceAi.workflowSuggestionsEnabled = setting;
+		globalConfig.deployment.type = type;
+		const postHog = vi
+			.spyOn(Container.get(PostHogClient), 'getFeatureFlagForInstance')
+			// Only the self-healing flag has an answer.
+			.mockImplementation(async (name) => (name === SELF_HEALING_FLAG ? flag : undefined));
+		vi.spyOn(Container.get(License), 'isEnterprisePlan').mockReturnValue(enterprise);
+		vi.spyOn(instanceAiSettings, 'isInstanceAiEnabled').mockReturnValue(assistantEnabled);
+		// The availability check reads no database, so it does not read the Assistant setup.
+		const assistantSetup = vi.spyOn(instanceAiSettings, 'isSetupCompleted');
+
+		try {
+			expect(await configurations.isEnabled()).toBe(expected);
+			expect(await configurations.getStatus(user)).toMatchObject({
+				enabled: expected,
+				setupProjectId: expected ? personalProjectId : null,
+			});
+			expect(assistantSetup).not.toHaveBeenCalled();
+			if (type !== 'cloud' || !setting || !assistantEnabled) {
+				expect(postHog).not.toHaveBeenCalled();
+			} else {
+				expect(postHog).toHaveBeenCalledWith(SELF_HEALING_FLAG);
+			}
+		} finally {
+			globalConfig.instanceAi.workflowSuggestionsEnabled = previous.setting;
+			globalConfig.deployment.type = previous.type;
+		}
+	},
+);
+
+it.each([
+	{
+		assistantEnabled: false,
+		setupCompleted: true,
+		message: "The n8n Assistant is disabled, so self-healing can't run.",
+	},
+	{
+		assistantEnabled: true,
+		setupCompleted: false,
+		message: "The n8n Assistant isn't set up, so self-healing can't run.",
+	},
+])(
+	'rejects creating or enabling a configuration when assistantEnabled=$assistantEnabled and setupCompleted=$setupCompleted, while keeping edits, pause, and delete available',
+	async ({ assistantEnabled, setupCompleted, message }) => {
+		const { user, url, input } = await fixture();
+		const agent = server.authAgentFor(user);
+		const created = (await agent.post(url).send(input).expect(200)).body.data;
+		const instanceAiSettings = Container.get(InstanceAiSettingsService);
+		vi.spyOn(instanceAiSettings, 'isInstanceAiEnabled').mockReturnValue(assistantEnabled);
+		vi.spyOn(instanceAiSettings, 'isSetupCompleted').mockResolvedValue(setupCompleted);
+
+		const createRes = await agent.post(url).send(input).expect(400);
+		expect(createRes.body.message).toBe(message);
+
+		const enableRes = await agent
+			.patch(`${url}/${created.id}/enabled`)
+			.send({ enabled: true })
+			.expect(400);
+		expect(enableRes.body.message).toBe(message);
+
+		await agent.get(url).expect(200);
+		await agent.patch(`${url}/${created.id}`).send(input).expect(200);
+		await agent.patch(`${url}/${created.id}/enabled`).send({ enabled: false }).expect(200);
+		await agent.delete(`${url}/${created.id}`).expect(200);
+	},
+);
 
 it('does not report a reviewer who cannot edit a covered workflow', async () => {
 	const { user, project, url, input } = await fixture();
@@ -1591,8 +1699,8 @@ describe('configuration telemetry', () => {
 	const event = TELEMETRY_EVENT.SELF_HEALING.INSTANCE_CHANGED_SELF_HEALING_CONFIGURATION;
 
 	function trackChanges() {
-		// The test server replaces the telemetry service with a mock.
-		const track = vi.mocked(Container.get(Telemetry).track);
+		// The test replaces TelemetryProxy with a mock.
+		const track = vi.mocked(Container.get(TelemetryProxy).track);
 		track.mockClear();
 		return () => {
 			const calls: unknown[][] = track.mock.calls;
