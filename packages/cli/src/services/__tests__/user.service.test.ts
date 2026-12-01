@@ -1212,13 +1212,20 @@ describe('UserService', () => {
 			expect(externalHooks.run).not.toHaveBeenCalled();
 		});
 
-		it('runs the module work that waits for the commit after the account delete', async () => {
+		it('runs the module work that waits for the commit only after the commit', async () => {
+			const events: string[] = [];
+			transactions.run.mockImplementationOnce(async (ctx, run) => {
+				const result = await run(ctx);
+				events.push('commit');
+				return result;
+			});
+			afterUserDeleted.mockImplementationOnce(async () => {
+				events.push('module work');
+			});
+
 			await userService.deleteUser(actor, userToDelete.id);
 
-			expect(afterUserDeleted).toHaveBeenCalledOnce();
-			expect(userRepository.deleteAccount.mock.invocationCallOrder[0]).toBeLessThan(
-				afterUserDeleted.mock.invocationCallOrder[0],
-			);
+			expect(events).toEqual(['commit', 'module work']);
 		});
 
 		it.each([

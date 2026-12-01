@@ -1,12 +1,14 @@
 import { createRequire } from 'node:module';
-import { createTeamProject, mockLogger, testDb } from '@n8n/backend-test-utils';
-import { ProjectRepository, SettingsRepository, TransactionRunner } from '@n8n/db';
+import { createTeamProject, getPersonalProject, mockLogger, testDb } from '@n8n/backend-test-utils';
+import { ProjectRepository, SettingsRepository, TransactionRunner, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 import { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
 import { KnowledgeProjectDeletionRepository } from '@/modules/knowledge/repositories/knowledge-project-deletion.repository';
+
+import { createMember } from '../../shared/db/users';
 
 const { TypeOrmTransactionRunner } = createRequire(__filename)(
 	'@n8n/db/dist/services/typeorm-transaction',
@@ -95,6 +97,33 @@ describe('KnowledgeProjectDeletionRepository', () => {
 
 		await Promise.all([write, deletion]);
 		expect(events).toEqual(['write finished', 'deletion marked']);
+	});
+
+	it('makes a write wait for the account transaction of a user delete, then refuses it', async () => {
+		const member = await createMember();
+		const personalProjectId = (await getPersonalProject(member)).id;
+		const locked = createDeferredPromise<undefined>();
+		const release = createDeferredPromise<undefined>();
+		const write = vi.fn(async () => 'saved');
+		const accountDeletion = Container.get(TransactionRunner).run({}, async (ctx) => {
+			await repository.lockProject(personalProjectId, ctx);
+			locked.resolve(undefined);
+			await release.promise;
+			await Container.get(UserRepository).deleteAccount(member.id, personalProjectId, ctx);
+		});
+		await locked.promise;
+		const upload = otherMain.withWritableProject(personalProjectId, write, {});
+
+		try {
+			await new Promise((resolve) => setTimeout(resolve, 25));
+			expect(write).not.toHaveBeenCalled();
+		} finally {
+			release.resolve(undefined);
+		}
+
+		await accountDeletion;
+		await expect(upload).rejects.toThrow('This project is being deleted');
+		expect(write).not.toHaveBeenCalled();
 	});
 
 	it('does not block on the marker of the agents module, nor the other way round', async () => {

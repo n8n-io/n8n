@@ -97,8 +97,9 @@ export class KnowledgeProjectDeletionRepository {
 	}
 
 	/**
-	 * Locks the project until the transaction ends, so an upload to its collections waits.
+	 * Makes an upload to the collections of the project wait until the transaction ends.
 	 * If the transaction deletes the project, the upload then finds no project and is refused.
+	 * PostgreSQL needs a row lock for this. SQLite runs one write transaction at a time.
 	 */
 	async lockProject(projectId: string, ctx: OperationContext): Promise<void> {
 		const manager = this.table.managerFor(ctx);
