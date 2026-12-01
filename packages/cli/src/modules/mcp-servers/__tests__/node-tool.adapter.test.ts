@@ -4,7 +4,7 @@ import type { CredentialsFinderService } from '@n8n/backend-services';
 import type { CredentialsEntity, CredentialsRepository, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
-import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
+import type { IDataObject, INodeType, INodeTypeDescription } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
@@ -28,18 +28,16 @@ const PROJECT_ID = 'project-1';
 const USER = mock<User>({ id: 'user-1' });
 
 function nodeType(overrides: Partial<INodeTypeDescription> = {}): INodeType {
-	return mock<INodeType>({
-		description: mock<INodeTypeDescription>({
-			name: 'slackTool',
-			displayName: 'Slack Tool',
-			description: 'Consume the Slack API',
-			group: ['output'],
-			usableAsTool: true,
-			properties: [],
-			...overrides,
-		}),
-		supplyData: undefined,
-	});
+	const description = {
+		name: 'slackTool',
+		displayName: 'Slack Tool',
+		description: 'Consume the Slack API',
+		group: ['output'],
+		usableAsTool: true,
+		properties: [],
+		...overrides,
+	} as INodeTypeDescription;
+	return { description, supplyData: undefined } as INodeType;
 }
 
 function slackNode(overrides: Partial<McpServerNodeTool> = {}): McpServerNodeTool {
@@ -83,7 +81,7 @@ function setup(type: INodeType | null = nodeType(), typeName = 'n8n-nodes-base.s
 	return { adapter, executor, credentialsFinder, credentialsRepository, policy, aiGateway };
 }
 
-function success(json: Record<string, unknown>): NodeExecutionResult {
+function success(json: IDataObject): NodeExecutionResult {
 	return { status: 'success', data: [{ json }] };
 }
 
