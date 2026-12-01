@@ -1740,23 +1740,20 @@ export async function executeWebhook(
 	} catch (e: unknown) {
 		// Nothing will ever answer this one, so stop waiting for it.
 		pendingEngineV2Response?.release();
-		// The trigger already sent the stream headers, so no error response can
-		// follow. End the stream, or the caller waits for chunks that never come.
-		if (routesToEngineV2 && responseMode === 'streaming' && res.headersSent && !res.writableEnded) {
-			res.end();
-		}
 
 		const error = ensureError(e);
 		const policyResponseError = mapWebhookPolicyError(error, res);
-		if (
-			policyResponseError &&
-			responseMode === 'streaming' &&
-			res.headersSent &&
-			!res.writableEnded
-		) {
+		const streamOpen = responseMode === 'streaming' && res.headersSent && !res.writableEnded;
+		if (policyResponseError && streamOpen) {
 			// The trigger already sent the stream headers, so the refusal goes in the stream.
 			writeStreamingErrorAndEnd(res, policyResponseError.message, workflowStartNode);
 			return;
+		}
+
+		// The trigger already sent the stream headers, so no error response can
+		// follow. End the stream, or the caller waits for chunks that never come.
+		if (routesToEngineV2 && streamOpen) {
+			res.end();
 		}
 
 		let responseError: Error;

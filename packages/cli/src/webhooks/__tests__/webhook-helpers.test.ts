@@ -4067,6 +4067,30 @@ describe('executeWebhook on engine v2', () => {
 			expect(unsubscribe).toHaveBeenCalledTimes(1);
 		});
 
+		it('writes the refusal to the stream before it ends the stream', async () => {
+			const response = mock<express.Response>({ headersSent: true, writableEnded: false });
+			workflowRunner.run.mockRejectedValueOnce(
+				new PolicyViolationError([
+					{ kind: 'blocked', checkId: 'check', message: 'Runs are blocked' },
+				]),
+			);
+
+			await startWebhook({ responseMode: 'streaming', response });
+
+			expect(response.write).toHaveBeenCalledTimes(1);
+			const chunk = JSON.parse(String(response.write.mock.calls[0][0])) as Record<string, unknown>;
+			expect(chunk).toEqual(
+				expect.objectContaining({
+					type: 'error',
+					content: expect.stringContaining('Runs are blocked'),
+				}),
+			);
+			expect(response.end).toHaveBeenCalledTimes(1);
+			expect(response.write.mock.invocationCallOrder[0]).toBeLessThan(
+				response.end.mock.invocationCallOrder[0],
+			);
+		});
+
 		it('ends the stream when the responder cannot listen for the run', async () => {
 			const response = mock<express.Response>({ headersSent: true, writableEnded: false });
 			vi.spyOn(

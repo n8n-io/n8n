@@ -21,6 +21,10 @@ describe('sendPublicApiErrorResponse', () => {
 
 	const defaultRequest = { method: 'GET', baseUrl: '/api/v1', path: '/tags' };
 
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	const createMockRes = (req: object = defaultRequest) => {
 		const payload: { statusCode?: number; body?: unknown } = {};
 		const res = {
@@ -127,7 +131,6 @@ describe('sendPublicApiErrorResponse', () => {
 		expect(res._payload.body).toEqual(
 			expect.objectContaining({ message: 'The execution limit is reached', violations }),
 		);
-		vi.useRealTimers();
 	});
 
 	it('sends no Retry-After for a policy refusal that does not reset', () => {

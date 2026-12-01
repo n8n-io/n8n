@@ -143,18 +143,24 @@ test('should start a task runner and the policy modules', async () => {
 	expect(initModules).toHaveBeenCalledWith(expect.anything(), ['execution-ledger']);
 });
 
+const violation = new PolicyViolationError([
+	{ kind: 'execution-limit', checkId: 'execution-limit', message: 'The limit is reached' },
+]);
+
 test.each([
+	['a policy violation', violation],
+	// `run()` rethrows the error of a finished run as a plain object.
 	[
-		'a policy violation',
-		new PolicyViolationError([
-			{ kind: 'execution-limit', checkId: 'execution-limit', message: 'The limit is reached' },
-		]),
+		'a policy violation rethrown by the run',
+		{ ...violation, message: violation.message, stack: violation.stack } as Error,
 	],
 	['a failed policy check', new PolicyCheckFailedError('executionAdmission', ['correlation-1'])],
-])('logs only the message of %s, without the stack', async (_label, error) => {
+])('logs only the message of %s once, without the stack', async (_label, error) => {
 	logger.error.mockClear();
+	const command = new Execute();
 
-	await new Execute().catch(error);
+	await command.catch(error);
+	await command.finally(error);
 
 	expect(logger.error).toHaveBeenCalledExactlyOnceWith(error.message);
 	expect(logger.error).not.toHaveBeenCalledWith(error.stack);

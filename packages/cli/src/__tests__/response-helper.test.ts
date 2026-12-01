@@ -391,6 +391,12 @@ describe('reportError', () => {
 		expect(errorReporter.error).not.toHaveBeenCalled();
 	});
 
+	it('skips a flattened policy refusal that carries only the marker', () => {
+		reportError(Object.assign(new Error('Blocked by policy'), { isPolicyRefusal: true }));
+
+		expect(errorReporter.error).not.toHaveBeenCalled();
+	});
+
 	it('reports a server error', () => {
 		const error = new InternalServerError('Broken');
 

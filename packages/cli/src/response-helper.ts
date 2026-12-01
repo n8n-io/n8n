@@ -15,7 +15,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import picocolors from 'picocolors';
 
-import { PolicyViolationError } from './policy/policy-violation.error';
+import { isPolicyRefusal, PolicyViolationError } from './policy/policy-violation.error';
 import { applySandboxCSP } from './webhooks/webhook-response-headers';
 
 /**
@@ -173,7 +173,7 @@ export { isUniqueConstraintError };
 
 export function reportError(error: Error, options?: ReportingOptions) {
 	// A refusal, also a 429 one, is the policy working, not a server fault.
-	if (error instanceof PolicyViolationError) return;
+	if (isPolicyRefusal(error)) return;
 
 	if (!isResponseError(error) || error.httpStatusCode > 404) {
 		Container.get(ErrorReporter).error(error, options);

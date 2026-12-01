@@ -9,7 +9,7 @@ import { z } from 'zod';
 
 import { ActiveExecutions } from '@/active-executions';
 import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
-import { PolicyViolationError } from '@/policy/policy-violation.error';
+import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import { findCliWorkflowStart, isWorkflowIdValid } from '@/utils';
 import { WorkflowRunner } from '@/workflow-runner';
@@ -139,6 +139,8 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 			// eslint-disable-next-line @typescript-eslint/only-throw-error
 			throw {
 				...error,
+				// `message` and `stack` are not enumerable, so the spread drops them.
+				message: error.message,
 				stack: error.stack,
 			};
 		}
@@ -150,11 +152,8 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	async catch(error: Error) {
-		// A refusal is not a crash, so the message is enough. `finally` still exits with code 1.
-		if (error instanceof PolicyViolationError || error instanceof PolicyCheckFailedError) {
-			this.logger.error(error.message);
-			return;
-		}
+		// A refusal is not a crash, so the message is enough. `finally` logs it and exits with code 1.
+		if (isPolicyRefusal(error) || error instanceof PolicyCheckFailedError) return;
 
 		this.logger.error('Error executing workflow. See log messages for details.');
 		this.logger.error('\nExecution error:');
