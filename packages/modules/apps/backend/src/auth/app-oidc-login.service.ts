@@ -1,19 +1,14 @@
 import { CacheService, JwtService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { AuthError, BadRequestError, ForbiddenError } from '@n8n/errors';
-import type { CookieOptions, Request, Response } from 'express';
+import type { Request, Response } from 'express';
 import { LRUCache } from 'lru-cache';
 import { Cipher } from 'n8n-core';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Configuration } from 'openid-client';
 import { z } from 'zod';
 
-import {
-	appCookieName,
-	appCookieOptions,
-	embeddedAppCookieOptions,
-	readCookie,
-} from './app-cookies';
+import { appCookieName, hostCookieOptions, readCookie } from './app-cookies';
 import { messagePage } from './app-sign-in-page';
 import {
 	externalVisitorId,
@@ -26,9 +21,6 @@ import { AppRepository } from '../app.repository';
 import { AppHostService, type AppHostKind } from '../serving/app-host.service';
 
 export type OidcApp = App & { auth: StoredAppOidcAuth };
-
-/** `redirect` returns to the app host. `popup` stores the result for the page that polls it. */
-type Display = 'redirect' | 'popup';
 
 const nullableText = z.string().nullable();
 
@@ -43,6 +35,7 @@ const appBinding = {
 /** Stored on the server under the OAuth `state`, which the provider sends back unchanged. */
 const flowSchema = z.object({
 	...appBinding,
+	/** `redirect` returns to the app host. `popup` stores the result for the page that polls it. */
 	display: z.enum(['redirect', 'popup']),
 	nonce: z.string(),
 	verifier: z.string(),
@@ -50,6 +43,7 @@ const flowSchema = z.object({
 	browserSecretHash: z.string(),
 });
 type Flow = z.infer<typeof flowSchema>;
+type Display = Flow['display'];
 
 const visitorSchema = z.object({
 	id: z.string(),
@@ -82,7 +76,8 @@ const DISCOVERY_TTL_MS = 60 * 60 * 1000;
 const FLOW_PREFIX = 'apps:oidc-flow:';
 const RESULT_PREFIX = 'apps:oidc-result:';
 
-const restartMessage = 'App sign-in expired or is invalid. Open the app again to restart sign-in.';
+export const restartSignInMessage =
+	'App sign-in expired or is invalid. Open the app again to restart sign-in.';
 
 export function isOidcApp(app: App): app is OidcApp {
 	return app.auth?.provider === 'oidc';
@@ -90,7 +85,7 @@ export function isOidcApp(app: App): app is OidcApp {
 
 /** Whether visitors on this host sign in with the app's provider instead of n8n. */
 export function usesProvider(app: App, host: AppHostKind): app is OidcApp {
-	return isOidcApp(app) && (host === 'published' || app.auth.previewWithN8n === false);
+	return isOidcApp(app) && (host === 'published' || !app.auth.previewWithN8n);
 }
 
 export function providerName(app: OidcApp): string {
@@ -143,7 +138,7 @@ export class AppOidcLoginService {
 		};
 		await this.cache.set(FLOW_PREFIX + hash(state), JSON.stringify(flow), FLOW_TTL_MS);
 		res.cookie(this.flowCookieName(hash(state)), browserSecret, {
-			...this.cookieOptions(host),
+			...hostCookieOptions(this.hosts.baseUrl, host),
 			maxAge: FLOW_TTL_MS,
 		});
 		const authorizeUrl = client.buildAuthorizationUrl(config, {
@@ -165,7 +160,7 @@ export class AppOidcLoginService {
 			? parse(flowSchema, await this.cache.take(FLOW_PREFIX + hash(state)))
 			: undefined;
 		const app = flow ? await this.apps.findById(flow.appId) : null;
-		if (!flow || !app || !this.isCurrent(app, flow)) throw new AuthError(restartMessage);
+		if (!flow || !app || !this.isCurrent(app, flow)) throw new AuthError(restartSignInMessage);
 
 		const result: Result = {
 			...this.binding(app, flow.host),
@@ -210,18 +205,19 @@ export class AppOidcLoginService {
 		res: Response,
 	): Promise<AppSession | undefined> {
 		const flow = typeof req.query.flow === 'string' ? req.query.flow : '';
-		if (!/^[0-9a-f]{64}$/.test(flow)) throw new AuthError(restartMessage);
+		if (!/^[0-9a-f]{64}$/.test(flow)) throw new AuthError(restartSignInMessage);
 		const result = parse(resultSchema, await this.cache.take(RESULT_PREFIX + flow));
 		if (!result) return undefined;
 
 		const cookieName = this.flowCookieName(result.stateHash);
 		const browserSecret = readCookie(req, cookieName);
-		res.clearCookie(cookieName, this.cookieOptions(host));
-		if (!this.isCurrent(app, result) || result.host !== host) throw new AuthError(restartMessage);
+		res.clearCookie(cookieName, hostCookieOptions(this.hosts.baseUrl, host));
+		if (!this.isCurrent(app, result) || result.host !== host)
+			throw new AuthError(restartSignInMessage);
 		if (!browserSecret || hash(browserSecret) !== result.browserSecretHash) {
 			throw new AuthError('Restart app sign-in in this browser.');
 		}
-		if (result.error || !result.visitor) throw new AuthError(result.error ?? restartMessage);
+		if (result.error || !result.visitor) throw new AuthError(result.error ?? restartSignInMessage);
 
 		const session: SessionClaims = { ...result.visitor, ...this.binding(app, host) };
 		return {
@@ -243,13 +239,6 @@ export class AppOidcLoginService {
 		if (!claims || claims.host !== host || !this.matches(app, claims)) return undefined;
 		const { id, email, name, firstName, lastName } = claims;
 		return { kind: 'external', id, email, name, firstName, lastName };
-	}
-
-	cookieOptions(host: AppHostKind): CookieOptions {
-		// The editor embeds the preview host in a frame on another site.
-		return host === 'preview'
-			? embeddedAppCookieOptions(this.hosts.baseUrl)
-			: appCookieOptions(this.hosts.baseUrl);
 	}
 
 	private async signIn(app: OidcApp, flow: Flow, state: string, req: Request) {

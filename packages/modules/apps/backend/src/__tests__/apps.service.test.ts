@@ -609,10 +609,9 @@ describe('AppsService', () => {
 		it('keeps the stored secret when the input omits it', async () => {
 			const { service, appRepository } = createService();
 			appRepository.findInProject.mockResolvedValue(
-				row({ ...oidc, clientSecretEncrypted: 'enc:old' }),
+				row({ ...oidc, previewWithN8n: true, clientSecretEncrypted: 'enc:old' }),
 			);
-			// A row saved before the preview option existed.
-			appRepository.updateApp.mockResolvedValue(row({ ...oidc }));
+			appRepository.updateApp.mockResolvedValue(row({ ...oidc, previewWithN8n: true }));
 
 			const response = await service.updateApp(
 				'project-1',
@@ -634,7 +633,7 @@ describe('AppsService', () => {
 
 		it('clears the OIDC setting when the provider is n8n', async () => {
 			const { service, appRepository } = createService();
-			appRepository.findInProject.mockResolvedValue(row({ ...oidc }));
+			appRepository.findInProject.mockResolvedValue(row({ ...oidc, previewWithN8n: true }));
 			appRepository.updateApp.mockResolvedValue(row(null));
 
 			const response = await service.updateApp('project-1', appId, {

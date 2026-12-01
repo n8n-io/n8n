@@ -21,6 +21,11 @@ export function embeddedAppCookieOptions(baseUrl: URL): CookieOptions {
 	return { httpOnly: true, secure: true, sameSite: 'none', partitioned: true, path: '/' };
 }
 
+/** The editor embeds the preview host in a frame on another site. */
+export function hostCookieOptions(baseUrl: URL, kind: 'published' | 'preview'): CookieOptions {
+	return kind === 'preview' ? embeddedAppCookieOptions(baseUrl) : appCookieOptions(baseUrl);
+}
+
 export function readCookie(req: Request, name: string): string | undefined {
 	const value: unknown = isRecord(req.cookies) ? req.cookies[name] : undefined;
 	return typeof value === 'string' ? value : undefined;

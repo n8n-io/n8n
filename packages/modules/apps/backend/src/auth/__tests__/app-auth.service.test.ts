@@ -147,7 +147,7 @@ describe('AppAuthService', () => {
 			lastName: null,
 			name: 'Ada',
 		};
-		const oidcSetup = (host: AppHostKind = 'published', previewWithN8n?: boolean) => {
+		const oidcSetup = (host: AppHostKind = 'published', previewWithN8n = true) => {
 			const context = setup({ host });
 			context.app.name = 'Sales <Tracker>';
 			context.app.auth = {
@@ -237,12 +237,12 @@ describe('AppAuthService', () => {
 		it('starts a pop-up sign-in only from the app origin', async () => {
 			const { service, req, res, oidc } = oidcSetup('preview', false);
 			oidc.start.mockResolvedValue({ authorizeUrl: 'https://idp.example.com/a', flow: 'f' });
-			Object.assign(req, { method: 'POST', get: () => 'https://evil.example.com' });
+			Object.assign(req, { get: () => 'https://evil.example.com' });
 
-			await expect(service.startExternal(req, res, appId)).rejects.toThrow('from the app');
+			await expect(service.startExternalPopup(req, res, appId)).rejects.toThrow('from the app');
 
 			Object.assign(req, { get: () => 'https://sales--preview.apps.example.com' });
-			await service.startExternal(req, res, appId);
+			await service.startExternalPopup(req, res, appId);
 			expect(oidc.start).toHaveBeenCalledWith(expect.anything(), 'preview', 'popup', '/', res);
 			expect(res.json).toHaveBeenCalledWith({
 				authorizeUrl: 'https://idp.example.com/a',
@@ -299,7 +299,7 @@ describe('AppAuthService', () => {
 		it('signs the visitor out', async () => {
 			const { service, req, res } = oidcSetup();
 
-			await service.signOut(req, res);
+			service.signOut(req, res);
 
 			expect(res.clearCookie).toHaveBeenCalledWith('__Host-n8n-app-session', expect.anything());
 			expect(res.redirect).toHaveBeenCalledWith('/');

@@ -9,6 +9,8 @@ import { AppAuthService, type AppRequest } from '../../auth/app-auth.service';
 import { userVisitor } from '../../auth/app-visitor';
 import { AppPreviewService } from '../../preview/app-preview.service';
 
+const editor = userVisitor({ id: 'editor-1' });
+
 function setup(url = '/', navigation = true) {
 	const bundles = mock<AppBundleCache>();
 	bundles.get.mockResolvedValue(
@@ -122,7 +124,7 @@ describe('AppServingController', () => {
 
 	it('serves the preview version', async () => {
 		const { controller, req, res, bundles } = setup('/assets/main.js', false);
-		req.appContext = { app: mock(), versionId: 'draft', preview: true, previewUserId: 'editor-1' };
+		req.appContext = { app: mock(), versionId: 'draft', preview: true, visitor: editor };
 
 		await controller.serve(req, res);
 
@@ -131,7 +133,7 @@ describe('AppServingController', () => {
 
 	it('adds the element inspector to preview HTML with its own ETag', async () => {
 		const { controller, req, res } = setup('/');
-		req.appContext = { app: mock(), versionId: 'draft', preview: true, previewUserId: 'editor-1' };
+		req.appContext = { app: mock(), versionId: 'draft', preview: true, visitor: editor };
 
 		await controller.serve(req, res);
 
@@ -155,7 +157,7 @@ describe('AppServingController', () => {
 
 	it('does not add the element inspector to preview assets', async () => {
 		const { controller, req, res } = setup('/assets/main.js', false);
-		req.appContext = { app: mock(), versionId: 'draft', preview: true, previewUserId: 'editor-1' };
+		req.appContext = { app: mock(), versionId: 'draft', preview: true, visitor: editor };
 
 		await controller.serve(req, res);
 
@@ -195,7 +197,7 @@ describe('AppServingController', () => {
 		it('sends the editor of a preview session as the user', async () => {
 			const { controller, req, res, events } = setup();
 			req.appContext!.preview = true;
-			req.appContext!.previewUserId = 'editor-1';
+			req.appContext!.visitor = editor;
 
 			await controller.serve(req, res);
 

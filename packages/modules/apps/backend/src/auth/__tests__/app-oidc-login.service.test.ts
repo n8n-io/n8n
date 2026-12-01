@@ -36,6 +36,7 @@ function oidcApp(overrides: Partial<OidcApp['auth']> = {}): OidcApp {
 			clientId: 'client',
 			clientSecretEncrypted: 'enc',
 			allowedEmailDomains: [],
+			previewWithN8n: true,
 			...overrides,
 		},
 	} as OidcApp;

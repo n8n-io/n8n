@@ -4,22 +4,18 @@ import { Service } from '@n8n/di';
 import { AuthError, BadRequestError, NotFoundError } from '@n8n/errors';
 import { ResourceAdmission } from '@n8n/inbound-auth';
 import type { SecurityContext } from '@n8n/permissions';
-import type { CookieOptions, NextFunction, Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { LRUCache } from 'lru-cache';
 import { ExecutionContextService } from 'n8n-core';
 import { createHash, randomBytes } from 'node:crypto';
 
-import {
-	appCookieName,
-	appCookieOptions,
-	embeddedAppCookieOptions,
-	readCookie,
-} from './app-cookies';
+import { appCookieName, hostCookieOptions, readCookie } from './app-cookies';
 import {
 	AppOidcLoginService,
 	providerName,
+	restartSignInMessage,
 	usesProvider,
-	type AppSession,
+	type OidcApp,
 } from './app-oidc-login.service';
 import { signInPage } from './app-sign-in-page';
 import { AppProtectedResource } from './app-protected-resource';
@@ -33,7 +29,6 @@ export interface AppRequest extends Request {
 		app: App;
 		versionId: string | null;
 		preview?: boolean;
-		previewUserId?: string;
 		visitor?: AppVisitor;
 		/** Only set for n8n users. */
 		security?: SecurityContext;
@@ -60,6 +55,7 @@ type CachedAdmission = { app: App; visitor: AppVisitor; security?: SecurityConte
 const ADMISSION_CACHE_TTL_MS = 30_000;
 const ADMISSION_CACHE_MAX_ENTRIES = 10_000;
 const FLOW_COOKIE_TTL_MS = 5 * 60 * 1000;
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 
 @Service()
 export class AppAuthService {
@@ -114,7 +110,7 @@ export class AppAuthService {
 
 	/** Resolves the app of the request host and checks the visitor's session. */
 	async admit(req: Request, kind: AppHostKind = 'published'): Promise<AppAdmission> {
-		const token = readCookie(req, appCookieName(this.hosts.baseUrl, 'session')) ?? '';
+		const token = readCookie(req, this.sessionCookieName()) ?? '';
 		const namespace = this.namespace(req, kind);
 		const cacheKey = this.cacheKey(kind, namespace, token);
 		const cached = token ? this.admitted.get(cacheKey) : undefined;
@@ -199,10 +195,6 @@ export class AppAuthService {
 		);
 	}
 
-	hostKind(req: Request): AppHostKind {
-		return this.hosts.previewNamespace(req) ? 'preview' : 'published';
-	}
-
 	/**
 	 * With the app's provider, shows a page that names the provider before the visitor leaves the
 	 * app. With n8n, a published app redirects to the n8n sign-in at once.
@@ -210,108 +202,124 @@ export class AppAuthService {
 	async showSignIn(req: Request, res: Response, appId: string): Promise<void> {
 		const kind = this.hostKind(req);
 		const app = await this.requireApp(req, appId, kind);
-		const returnPath = this.returnPath(
-			typeof req.query.returnTo === 'string' ? req.query.returnTo : '/',
-		);
+		const returnPath = this.readReturnPath(req);
 		if (!usesProvider(app, kind)) {
 			if (kind === 'preview') throw new NotFoundError('App not found.');
 			await this.begin(app, returnPath, res);
 			return;
 		}
-		const startUrl = `/_n8n/auth/${app.id}/login/start?returnTo=${encodeURIComponent(returnPath)}`;
-		res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+		res.set(NO_STORE_HEADERS);
 		res.type('html').send(
 			signInPage({
 				appName: app.name,
 				provider: providerName(app),
 				allowedDomains: app.auth.allowedEmailDomains,
-				startUrl,
+				startUrl: `/_n8n/auth/${app.id}/login/start?returnTo=${encodeURIComponent(returnPath)}`,
 				returnPath,
 			}),
 		);
 	}
 
-	/**
-	 * Starts a sign-in with the app's provider. A GET redirects the page to the provider. A POST
-	 * comes from the sign-in page in a frame, which opens the provider in a pop-up and then polls.
-	 */
+	/** Starts a sign-in with the app's provider and redirects the page to the provider. */
 	async startExternal(req: Request, res: Response, appId: string): Promise<void> {
-		res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
-		const kind = this.hostKind(req);
-		const app = await this.requireApp(req, appId, kind);
-		if (!usesProvider(app, kind)) throw new NotFoundError('App not found.');
-		const returnPath = this.returnPath(
-			typeof req.query.returnTo === 'string' ? req.query.returnTo : '/',
+		const { app, kind } = await this.requireProviderApp(req, res, appId);
+		const { authorizeUrl } = await this.oidc.start(
+			app,
+			kind,
+			'redirect',
+			this.readReturnPath(req),
+			res,
 		);
-		if (req.method !== 'POST') {
-			const { authorizeUrl } = await this.oidc.start(app, kind, 'redirect', returnPath, res);
-			res.redirect(authorizeUrl);
-			return;
-		}
+		res.redirect(authorizeUrl);
+	}
+
+	/**
+	 * Starts a sign-in from the sign-in page in a frame, such as the editor preview. The page opens
+	 * the provider in a pop-up and then polls until the pop-up finishes.
+	 */
+	async startExternalPopup(req: Request, res: Response, appId: string): Promise<void> {
+		const { app, kind } = await this.requireProviderApp(req, res, appId);
 		if (req.get('origin') !== new URL(this.hosts.callbackUrl(app, kind)).origin) {
 			throw new AuthError('Start the sign-in from the app.');
 		}
-		const { authorizeUrl, flow } = await this.oidc.start(app, kind, 'popup', returnPath, res);
+		const { authorizeUrl, flow } = await this.oidc.start(
+			app,
+			kind,
+			'popup',
+			this.readReturnPath(req),
+			res,
+		);
 		res.json({ authorizeUrl, pollUrl: `/_n8n/auth/${app.id}/session/poll?flow=${flow}` });
 	}
 
 	/** Sets the session of an external visitor, after the provider redirected back. */
 	async completeExternal(req: Request, res: Response, appId: string): Promise<void> {
-		const session = await this.pickUpExternal(req, res, appId);
-		if (!session) {
-			throw new AuthError(
-				'App sign-in expired or is invalid. Open the app again to restart sign-in.',
-			);
-		}
-		res.redirect(this.returnPath(session.returnPath));
+		const returnPath = await this.pickUpExternal(req, res, appId);
+		if (returnPath === undefined) throw new AuthError(restartSignInMessage);
+		res.redirect(this.returnPath(returnPath));
 	}
 
 	/** Answers the polling sign-in page: 204 while the pop-up runs, 200 once the session is set. */
 	async pollExternal(req: Request, res: Response, appId: string): Promise<void> {
-		const session = await this.pickUpExternal(req, res, appId);
-		if (session) res.json({});
-		else res.status(204).end();
+		const returnPath = await this.pickUpExternal(req, res, appId);
+		if (returnPath === undefined) res.status(204).end();
+		else res.json({});
 	}
 
-	async signOut(req: Request, res: Response): Promise<void> {
-		const kind = this.hostKind(req);
+	signOut(req: Request, res: Response): void {
 		res.set('Cache-Control', 'no-store');
-		res.clearCookie(appCookieName(this.hosts.baseUrl, 'session'), this.cookieOptions(kind));
+		res.clearCookie(
+			this.sessionCookieName(),
+			hostCookieOptions(this.hosts.baseUrl, this.hostKind(req)),
+		);
 		res.redirect('/');
 	}
 
+	/**
+	 * Sets the session cookie once the sign-in finished, and returns the return path. Returns
+	 * `undefined` while the sign-in still runs.
+	 */
 	private async pickUpExternal(
 		req: Request,
 		res: Response,
 		appId: string,
-	): Promise<AppSession | undefined> {
-		res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+	): Promise<string | undefined> {
+		const { app, kind } = await this.requireProviderApp(req, res, appId);
+		const session = await this.oidc.pickUp(app, kind, req, res);
+		if (!session) return undefined;
+		res.cookie(this.sessionCookieName(), session.session, {
+			...hostCookieOptions(this.hosts.baseUrl, kind),
+			maxAge: session.maxAge,
+		});
+		return session.returnPath;
+	}
+
+	/** The app of the request host, when visitors on this host sign in with the app's provider. */
+	private async requireProviderApp(
+		req: Request,
+		res: Response,
+		appId: string,
+	): Promise<{ app: OidcApp; kind: AppHostKind }> {
+		res.set(NO_STORE_HEADERS);
 		const kind = this.hostKind(req);
 		const app = await this.requireApp(req, appId, kind);
 		if (!usesProvider(app, kind)) throw new NotFoundError('App not found.');
-		const session = await this.oidc.pickUp(app, kind, req, res);
-		if (session) {
-			res.cookie(appCookieName(this.hosts.baseUrl, 'session'), session.session, {
-				...this.cookieOptions(kind),
-				maxAge: session.maxAge,
-			});
-		}
-		return session;
+		return { app, kind };
 	}
 
 	async begin(app: App, returnPath: string, res: Response): Promise<void> {
 		const signIn = await this.startSignIn(app, 'published', {
 			returnPath: this.returnPath(returnPath),
 		});
-		res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+		res.set(NO_STORE_HEADERS);
 		this.setFlowCookie(res, 'published', signIn);
 		res.redirect(signIn.authorizeUrl);
 	}
 
 	async complete(req: Request, res: Response, appId: string): Promise<void> {
 		const { token, expiresIn, metadata } = await this.finishSignIn(req, res, appId, 'published');
-		res.cookie(appCookieName(this.hosts.baseUrl, 'session'), token, {
-			...appCookieOptions(this.hosts.baseUrl),
+		res.cookie(this.sessionCookieName(), token, {
+			...hostCookieOptions(this.hosts.baseUrl, 'published'),
 			maxAge: expiresIn * 1000,
 		});
 		res.redirect(this.returnPath(metadata.returnPath));
@@ -340,7 +348,7 @@ export class AppAuthService {
 		{ state, nonce }: Omit<AppSignIn, 'authorizeUrl'>,
 	) {
 		res.cookie(this.flowCookieName(state), nonce, {
-			...this.cookieOptions(kind),
+			...hostCookieOptions(this.hosts.baseUrl, kind),
 			maxAge: FLOW_COOKIE_TTL_MS,
 		});
 	}
@@ -351,7 +359,7 @@ export class AppAuthService {
 		appId: string,
 		kind: AppHostKind,
 	): Promise<AppSignedIn> {
-		res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+		res.set(NO_STORE_HEADERS);
 		const app = await this.requireApp(req, appId, kind);
 		const callbackUrl = this.hosts.callbackUrl(app, kind);
 		const { code, state, iss, error } = req.query;
@@ -360,7 +368,7 @@ export class AppAuthService {
 		}
 		const name = this.flowCookieName(state);
 		const nonce = readCookie(req, name);
-		res.clearCookie(name, this.cookieOptions(kind));
+		res.clearCookie(name, hostCookieOptions(this.hosts.baseUrl, kind));
 		if (!nonce) throw new AuthError('Restart app sign-in in this browser.');
 		if (typeof error === 'string' && error) {
 			throw new AuthError(
@@ -380,9 +388,7 @@ export class AppAuthService {
 			result.metadata.namespace !== app.namespace ||
 			result.metadata.nonceHash !== this.hash(nonce)
 		) {
-			throw new AuthError(
-				'App sign-in expired or is invalid. Open the app again to restart sign-in.',
-			);
+			throw new AuthError(restartSignInMessage);
 		}
 		// Verify against this callback's resource as well as the flow's stored resource.
 		const admitted = await this.admission.admitBearer(
@@ -401,7 +407,15 @@ export class AppAuthService {
 		};
 	}
 
-	returnPath(value: string | undefined): string {
+	private hostKind(req: Request): AppHostKind {
+		return this.hosts.previewNamespace(req) ? 'preview' : 'published';
+	}
+
+	private readReturnPath(req: Request): string {
+		return this.returnPath(typeof req.query.returnTo === 'string' ? req.query.returnTo : undefined);
+	}
+
+	private returnPath(value: string | undefined): string {
 		if (!value || !value.startsWith('/') || value.startsWith('//') || /[\\\r\n]/.test(value))
 			return '/';
 		const url = new URL(value, 'http://app');
@@ -414,11 +428,8 @@ export class AppAuthService {
 		return appCookieName(this.hosts.baseUrl, `flow-${this.hash(state)}`);
 	}
 
-	/** The editor embeds the preview host in a frame on another site. */
-	private cookieOptions(kind: AppHostKind): CookieOptions {
-		return kind === 'preview'
-			? embeddedAppCookieOptions(this.hosts.baseUrl)
-			: appCookieOptions(this.hosts.baseUrl);
+	private sessionCookieName(): string {
+		return appCookieName(this.hosts.baseUrl, 'session');
 	}
 
 	/** A cache hit skips token verification, so an entry must not outlive the token. */

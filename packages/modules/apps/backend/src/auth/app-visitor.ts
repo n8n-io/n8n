@@ -1,3 +1,4 @@
+import type { AppRuntimeMeResponse } from '@n8n/api-types';
 import type { Principal } from '@n8n/permissions';
 import { createHash } from 'node:crypto';
 
@@ -5,14 +6,7 @@ import { createHash } from 'node:crypto';
  * The person who uses a published app. A `user` is an n8n user. An `external` visitor signed in
  * with the app's OIDC provider and has no row in the `user` table.
  */
-export type AppVisitor = {
-	kind: 'user' | 'external';
-	id: string;
-	email: string | null;
-	firstName: string | null;
-	lastName: string | null;
-	name: string | null;
-};
+export type AppVisitor = AppRuntimeMeResponse['user'];
 
 export function userVisitor(
 	subject: Pick<Principal, 'id' | 'email' | 'firstName' | 'lastName'>,

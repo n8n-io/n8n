@@ -9,8 +9,8 @@ export type StoredAppOidcAuth = {
 	clientSecretEncrypted?: string;
 	displayName?: string;
 	allowedEmailDomains: string[];
-	/** Absent in rows saved before the option existed, which means `true`. */
-	previewWithN8n?: boolean;
+	/** Previews sign the editor in with n8n instead of the provider. */
+	previewWithN8n: boolean;
 };
 
 @Entity({ name: 'app' })

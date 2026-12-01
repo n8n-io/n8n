@@ -125,7 +125,6 @@ function setup({ host = 'published' }: { host?: 'published' | 'preview' } = {}) 
 		ok: true,
 		versionId: DRAFT_ID,
 		visitor: editor,
-		security: { subject: editorSubject } as never,
 		token: 'preview-token',
 	});
 	const versions = mock<AppVersionRepository>();
@@ -353,7 +352,6 @@ describe('AppRuntimeController', () => {
 				ok: true,
 				versionId: DRAFT_ID,
 				visitor: editor,
-				security: { subject: editorSubject } as never,
 				token: 'preview-token',
 			});
 			const req = request({ headers: sameOrigin, runtime: false });
@@ -436,7 +434,7 @@ describe('AppRuntimeController', () => {
 
 		it('answers 401 when the preview session ended', async () => {
 			const { controller, preview } = setup({ host: 'preview' });
-			preview.admit.mockResolvedValue({ ok: false, reason: 'ended' });
+			preview.admit.mockResolvedValue({ ok: false, status: 401, message: 'Ended.' });
 			const res = response();
 			const next = vi.fn();
 
@@ -449,7 +447,7 @@ describe('AppRuntimeController', () => {
 
 		it('answers 403 when the editor account is outside the allowed domains', async () => {
 			const { controller, preview } = setup({ host: 'preview' });
-			preview.admit.mockResolvedValue({ ok: false, reason: 'refused', app, message: 'Refused.' });
+			preview.admit.mockResolvedValue({ ok: false, status: 403, message: 'Refused.' });
 			const res = response();
 
 			await controller.prepare(request({ headers: sameOrigin, runtime: false }), res, vi.fn());
@@ -468,7 +466,6 @@ describe('AppRuntimeController', () => {
 				app,
 				versionId: DRAFT_ID,
 				visitor,
-				security: { subject: editorSubject } as never,
 				token: 'preview-token',
 			});
 			workflows.run.mockResolvedValue({ executionId: '1', status: 'success', output: [] });

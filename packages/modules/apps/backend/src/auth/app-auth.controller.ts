@@ -6,8 +6,12 @@ import { AppAuthService } from './app-auth.service';
 import { AppPreviewService } from '../preview/app-preview.service';
 import { AppHostService } from '../serving/app-host.service';
 
-const middlewares = [cookieParser()];
-const routeOptions = { skipAuth: true, usesTemplates: true, ipRateLimit: true, middlewares };
+const routeOptions = {
+	skipAuth: true,
+	usesTemplates: true,
+	ipRateLimit: true,
+	middlewares: [cookieParser()],
+};
 
 @RootLevelController('/', { surface: 'apps' })
 export class AppAuthController {
@@ -17,42 +21,23 @@ export class AppAuthController {
 		private readonly hosts: AppHostService,
 	) {}
 
-	@Get('/_n8n/auth/:appId/login', {
-		skipAuth: true,
-		usesTemplates: true,
-		ipRateLimit: true,
-		middlewares,
-	})
+	@Get('/_n8n/preview', routeOptions)
+	async startPreview(req: Request, res: Response) {
+		await this.preview.exchange(req, res);
+	}
+
+	@Get('/_n8n/auth/:appId/login', routeOptions)
 	async showSignIn(req: Request, res: Response) {
 		await this.auth.showSignIn(req, res, String(req.params.appId));
 	}
 
-	@Get('/_n8n/auth/:appId/login/start', routeOptions)
-	async startExternalSignIn(req: Request, res: Response) {
-		await this.auth.startExternal(req, res, String(req.params.appId));
-	}
-
-	@Post('/_n8n/auth/:appId/login/start', routeOptions)
-	async startExternalPopupSignIn(req: Request, res: Response) {
-		await this.auth.startExternal(req, res, String(req.params.appId));
-	}
-
-	@Get('/_n8n/auth/:appId/session/poll', routeOptions)
-	async pollExternalSignIn(req: Request, res: Response) {
-		await this.auth.pollExternal(req, res, String(req.params.appId));
-	}
-
 	@Get('/_n8n/auth/:appId/logout', routeOptions)
-	async signOut(req: Request, res: Response) {
-		await this.auth.signOut(req, res);
+	signOut(req: Request, res: Response) {
+		this.auth.signOut(req, res);
 	}
 
-	@Get('/_n8n/auth/:appId/callback', {
-		skipAuth: true,
-		usesTemplates: true,
-		ipRateLimit: true,
-		middlewares,
-	})
+	/** n8n sign-in: the n8n OAuth server redirects back here. */
+	@Get('/_n8n/auth/:appId/callback', routeOptions)
 	async completeSignIn(req: Request, res: Response) {
 		const appId = String(req.params.appId);
 		if (this.hosts.previewNamespace(req)) {
@@ -62,18 +47,25 @@ export class AppAuthController {
 		}
 	}
 
-	@Get('/_n8n/auth/:appId/session', {
-		skipAuth: true,
-		usesTemplates: true,
-		ipRateLimit: true,
-		middlewares,
-	})
+	// Sign-in with the app's OIDC provider.
+
+	@Get('/_n8n/auth/:appId/login/start', routeOptions)
+	async startExternalSignIn(req: Request, res: Response) {
+		await this.auth.startExternal(req, res, String(req.params.appId));
+	}
+
+	@Post('/_n8n/auth/:appId/login/start', routeOptions)
+	async startExternalPopupSignIn(req: Request, res: Response) {
+		await this.auth.startExternalPopup(req, res, String(req.params.appId));
+	}
+
+	@Get('/_n8n/auth/:appId/session', routeOptions)
 	async completeExternalSignIn(req: Request, res: Response) {
 		await this.auth.completeExternal(req, res, String(req.params.appId));
 	}
 
-	@Get('/_n8n/preview', { skipAuth: true, usesTemplates: true, ipRateLimit: true, middlewares })
-	async startPreview(req: Request, res: Response) {
-		await this.preview.exchange(req, res);
+	@Get('/_n8n/auth/:appId/session/poll', routeOptions)
+	async pollExternalSignIn(req: Request, res: Response) {
+		await this.auth.pollExternal(req, res, String(req.params.appId));
 	}
 }

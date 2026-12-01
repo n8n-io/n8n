@@ -167,17 +167,8 @@ export class AppRuntimeController {
 	@Get('/me', routeOptions)
 	async me(req: AppRuntimeRequest, res: Response) {
 		await this.answer(res, () => {
-			const { user } = this.context(req);
-			const body: AppRuntimeMeResponse = {
-				user: {
-					kind: user.kind,
-					id: user.id,
-					email: user.email,
-					firstName: user.firstName,
-					lastName: user.lastName,
-					name: user.name,
-				},
-			};
+			const { kind, id, email, firstName, lastName, name } = this.context(req).user;
+			const body: AppRuntimeMeResponse = { user: { kind, id, email, firstName, lastName, name } };
 			return body;
 		});
 	}
@@ -373,20 +364,12 @@ export class AppRuntimeController {
 	/** A preview sees the visitor the way the published app does. */
 	private async admitPreview(req: Request): Promise<AppRuntimeAdmission> {
 		const admitted = await this.preview.admit(req);
-		if (admitted.ok) {
-			const { app, versionId, visitor, token } = admitted;
-			return { app, versionId, user: visitor, sessionToken: token };
+		if (!admitted.ok) {
+			const code = admitted.status === 403 ? 'forbidden' : 'unauthenticated';
+			throw new AppRuntimeError(admitted.status, code, admitted.message);
 		}
-		if (admitted.reason === 'refused') {
-			throw new AppRuntimeError(403, 'forbidden', admitted.message);
-		}
-		throw new AppRuntimeError(
-			401,
-			'unauthenticated',
-			admitted.reason === 'sign-in'
-				? 'Sign in to access this app.'
-				: 'This preview session ended. Open the preview again.',
-		);
+		const { app, versionId, visitor, token } = admitted;
+		return { app, versionId, user: visitor, sessionToken: token };
 	}
 
 	private interacted(req: AppRuntimeRequest, interactionType: AppInteractionType) {

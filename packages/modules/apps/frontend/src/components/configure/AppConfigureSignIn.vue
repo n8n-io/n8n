@@ -77,16 +77,18 @@ const payload = computed((): NonNullable<UpdateAppDto['auth']> => {
 	};
 });
 
+/** The parsed payload has lower-case domains and its defaults filled in. */
+const parsed = computed(() => appAuthInputSchema.safeParse(payload.value));
+const valid = computed(() => parsed.value.success);
+
 /** With "Use n8n sign-in for previews", an editor outside the allowed domains can't preview. */
 const editorEmailRefused = computed(() => {
-	const auth = payload.value;
-	if (auth.provider !== 'oidc' || !auth.previewWithN8n) return false;
-	const domains = (auth.allowedEmailDomains ?? []).map((domain) => domain.toLowerCase());
+	const auth = parsed.value.data;
+	if (auth?.provider !== 'oidc' || !auth.previewWithN8n) return false;
+	const domains = auth.allowedEmailDomains;
 	const domain = usersStore.currentUser?.email?.toLowerCase().split('@')[1];
 	return domains.length > 0 && (!domain || !domains.includes(domain));
 });
-
-const valid = computed(() => appAuthInputSchema.safeParse(payload.value).success);
 const changed = computed(() => JSON.stringify(form.value) !== JSON.stringify(formFrom(props.app)));
 
 async function confirmChange() {

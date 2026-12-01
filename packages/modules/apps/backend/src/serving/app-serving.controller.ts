@@ -64,14 +64,14 @@ export class AppServingController {
 			}
 			if (!file) throw new NotFoundError('App file not found.');
 			if (isNavigation && file === index) {
+				const { visitor } = context;
+				if (!visitor) throw new UnexpectedError('Authenticated app request has no visitor.');
 				// External visitors are not n8n users, so they send no telemetry.
-				if (context.visitor?.kind !== 'external') {
-					const userId = context.preview ? context.previewUserId : context.visitor?.id;
-					if (!userId) throw new UnexpectedError('Authenticated app request has no visitor ID.');
+				if (visitor.kind === 'user') {
 					this.events.emit('app-opened', {
 						appId: context.app.id,
 						versionId,
-						userId,
+						userId: visitor.id,
 						isPreview: context.preview === true,
 					});
 				}

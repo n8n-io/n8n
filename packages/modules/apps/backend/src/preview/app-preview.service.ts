@@ -7,14 +7,13 @@ import {
 import { CacheService, JwtService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { AuthError, BadRequestError, NotFoundError } from '@n8n/errors';
-import type { SecurityContext } from '@n8n/permissions';
 import type { NextFunction, Request, Response } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
 import type { App } from '../app.entity';
 import { AppRepository } from '../app.repository';
-import { appCookieName, embeddedAppCookieOptions, readCookie } from '../auth/app-cookies';
+import { appCookieName, hostCookieOptions, readCookie } from '../auth/app-cookies';
 import { AppAuthService, type AppRequest } from '../auth/app-auth.service';
 import { isOidcApp, usesProvider } from '../auth/app-oidc-login.service';
 import { messagePage } from '../auth/app-sign-in-page';
@@ -34,13 +33,10 @@ const CODE_TTL_MS = 60_000;
 const VERSION_TTL_SECONDS = 60 * 60;
 
 /** With n8n sign-in, the grant holds the sign-in flow. With the app's provider, the version. */
-const grantSchema = z.object({
-	appId: z.string(),
-	authorizeUrl: z.string(),
-	state: z.string().optional(),
-	nonce: z.string().optional(),
-	versionId: z.string().optional(),
-});
+const grantSchema = z.union([
+	z.object({ appId: z.string(), authorizeUrl: z.string(), state: z.string(), nonce: z.string() }),
+	z.object({ appId: z.string(), authorizeUrl: z.string(), versionId: z.string() }),
+]);
 type PreviewGrant = z.infer<typeof grantSchema>;
 
 const versionClaimsSchema = z.object({
@@ -58,14 +54,21 @@ export type AppPreviewAdmission =
 			/** The version that the preview session shows. It can be an unpublished draft. */
 			versionId: string;
 			visitor: AppVisitor;
-			/** Only set when the editor signed in with n8n. */
-			security?: SecurityContext;
 			token: string;
 	  }
-	/** `ended`: open the preview again. `sign-in`: sign in with the app's provider. */
-	| { ok: false; reason: 'ended' | 'sign-in'; app?: App }
-	/** The n8n account of the editor is outside the app's allowed email domains. */
-	| { ok: false; reason: 'refused'; app: App; message: string };
+	| {
+			ok: false;
+			status: 401 | 403;
+			message: string;
+			/** Set when the visitor must sign in with the provider of this app. */
+			signInTo?: App;
+	  };
+
+const ended = {
+	ok: false,
+	status: 401,
+	message: 'This preview session ended. Open the preview again.',
+} as const;
 
 /**
  * Signs the editor user in to the preview host with the same OAuth flow as a published app.
@@ -128,18 +131,16 @@ export class AppPreviewService {
 		const app = grant ? await this.apps.findByNamespace(namespace) : null;
 		if (!grant || !app || app.id !== grant.appId) throw this.invalidLink();
 
-		if (grant.versionId) {
+		if ('versionId' in grant) {
 			// The provider session is separate, so the version is not bound to it.
 			const claims: PreviewVersionClaims = { appId: app.id, versionId: grant.versionId };
 			res.cookie(
 				this.versionCookieName(),
 				this.jwt.sign('appPreview', claims, { expiresIn: VERSION_TTL_SECONDS }),
-				{ ...embeddedAppCookieOptions(this.hosts.baseUrl), maxAge: VERSION_TTL_SECONDS * 1000 },
+				{ ...this.cookieOptions(), maxAge: VERSION_TTL_SECONDS * 1000 },
 			);
-		} else if (grant.state && grant.nonce) {
-			this.auth.setFlowCookie(res, 'preview', { state: grant.state, nonce: grant.nonce });
 		} else {
-			throw this.invalidLink();
+			this.auth.setFlowCookie(res, 'preview', grant);
 		}
 		if (req.query[APP_PREVIEW_FRAME_PARAM] === '1') {
 			res.type('html').end();
@@ -159,10 +160,7 @@ export class AppPreviewService {
 		// The browser's n8n user must be the user who opened the preview.
 		if (metadata.userId !== userId || !metadata.versionId) throw this.invalidLink();
 
-		const cookieOptions = {
-			...embeddedAppCookieOptions(this.hosts.baseUrl),
-			maxAge: expiresIn * 1000,
-		};
+		const cookieOptions = { ...this.cookieOptions(), maxAge: expiresIn * 1000 };
 		const claims: PreviewVersionClaims = {
 			appId: app.id,
 			versionId: metadata.versionId,
@@ -177,48 +175,42 @@ export class AppPreviewService {
 	async authenticate(req: AppRequest, res: Response, next: NextFunction): Promise<void> {
 		const admitted = await this.admit(req);
 		if (admitted.ok) {
-			req.appContext = {
-				app: admitted.app,
-				versionId: admitted.versionId,
-				preview: true,
-				previewUserId: admitted.security?.subject.id,
-				visitor: admitted.visitor,
-			};
+			const { app, versionId, visitor } = admitted;
+			req.appContext = { app, versionId, preview: true, visitor };
 			next();
 			return;
 		}
 		res.set('Cache-Control', 'no-store');
-		const navigation = this.auth.isNavigation(req);
-		if (admitted.reason === 'refused') {
-			if (navigation) {
-				res.status(403).type('html').send(messagePage("Can't open this app", admitted.message));
-			} else {
-				res.status(403).json({ message: admitted.message });
+		if (this.auth.isNavigation(req)) {
+			if (admitted.signInTo) {
+				const app = admitted.signInTo;
+				const loginUrl = new URL(
+					`/_n8n/auth/${app.id}/login`,
+					this.hosts.callbackUrl(app, 'preview'),
+				);
+				loginUrl.searchParams.set('returnTo', req.originalUrl);
+				res.redirect(loginUrl.toString());
+				return;
 			}
-		} else if (admitted.reason === 'sign-in' && admitted.app && navigation) {
-			const loginUrl = new URL(
-				`/_n8n/auth/${admitted.app.id}/login`,
-				this.hosts.callbackUrl(admitted.app, 'preview'),
-			);
-			loginUrl.searchParams.set('returnTo', req.originalUrl);
-			res.redirect(loginUrl.toString());
-		} else if (admitted.reason === 'sign-in') {
-			res.status(401).json({ message: 'Sign in to access this app.' });
-		} else {
-			res.status(401).json({ message: 'This preview session ended. Open the preview again.' });
+			if (admitted.status === 403) {
+				res.status(403).type('html').send(messagePage("Can't open this app", admitted.message));
+				return;
+			}
 		}
+		res.status(admitted.status).json({ message: admitted.message });
 	}
 
 	async admit(req: Request): Promise<AppPreviewAdmission> {
 		const claims = this.verifyVersion(readCookie(req, this.versionCookieName()));
-		if (!claims) return { ok: false, reason: 'ended' };
+		if (!claims) return ended;
 		const admitted = await this.auth.admit(req, 'preview');
 		const { app } = admitted;
-		if (claims.appId !== app.id) return { ok: false, reason: 'ended' };
-		const ended = { ok: false, reason: 'ended', app } as const;
+		if (claims.appId !== app.id) return ended;
 
 		if (usesProvider(app, 'preview')) {
-			if (!admitted.ok) return { ok: false, reason: 'sign-in', app };
+			if (!admitted.ok) {
+				return { ok: false, status: 401, message: 'Sign in to access this app.', signInTo: app };
+			}
 			const { visitor, token } = admitted;
 			return { ok: true, app, versionId: claims.versionId, visitor, token };
 		}
@@ -232,10 +224,10 @@ export class AppPreviewService {
 			visitor = simulatedExternalVisitor(app.auth.issuer, security.subject);
 			const domains = app.auth.allowedEmailDomains;
 			if (!isAllowedEmail(domains, visitor.email, true)) {
-				return { ok: false, reason: 'refused', app, message: refusedEmailMessage(domains) };
+				return { ok: false, status: 403, message: refusedEmailMessage(domains) };
 			}
 		}
-		return { ok: true, app, versionId: claims.versionId, visitor, security, token };
+		return { ok: true, app, versionId: claims.versionId, visitor, token };
 	}
 
 	/** App code on the preview host must not start or finish a sign-in. */
@@ -263,6 +255,10 @@ export class AppPreviewService {
 		} catch {
 			return undefined;
 		}
+	}
+
+	private cookieOptions() {
+		return hostCookieOptions(this.hosts.baseUrl, 'preview');
 	}
 
 	private sessionCookieName(): string {

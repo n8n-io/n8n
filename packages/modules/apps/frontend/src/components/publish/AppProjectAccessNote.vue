@@ -4,14 +4,14 @@ import { N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
-const props = defineProps<{ auth?: AppAuth }>();
+const props = defineProps<{ auth: AppAuth }>();
 
 const i18n = useI18n();
 
 /** With an external provider, the provider decides who can open the app. */
 const externalProvider = computed(() => {
 	const auth = props.auth;
-	if (auth?.provider !== 'oidc') return undefined;
+	if (auth.provider !== 'oidc') return undefined;
 	return auth.displayName ?? new URL(auth.issuer).host;
 });
 </script>

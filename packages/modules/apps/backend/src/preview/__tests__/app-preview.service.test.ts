@@ -365,7 +365,6 @@ describe('AppPreviewService', () => {
 				app: ctx.app,
 				versionId,
 				preview: true,
-				previewUserId: 'user-1',
 				visitor: userVisitor({ id: 'user-1' }),
 			});
 			expect(ctx.auth.admit).toHaveBeenCalledExactlyOnceWith(req, 'preview');
@@ -414,7 +413,7 @@ describe('AppPreviewService', () => {
 	});
 
 	describe('with an OIDC provider', () => {
-		const oidcAuth = (previewWithN8n?: boolean) => ({
+		const oidcAuth = (previewWithN8n = true) => ({
 			provider: 'oidc' as const,
 			issuer: 'https://accounts.example.com',
 			clientId: 'client',
@@ -423,7 +422,7 @@ describe('AppPreviewService', () => {
 		});
 		const editor = { id: 'user-1', email: 'Ada@example.com', firstName: 'Ada' };
 
-		function oidcSetup(previewWithN8n?: boolean) {
+		function oidcSetup(previewWithN8n = true) {
 			const ctx = setup();
 			ctx.app.auth = oidcAuth(previewWithN8n);
 			ctx.auth.admit.mockResolvedValue({
