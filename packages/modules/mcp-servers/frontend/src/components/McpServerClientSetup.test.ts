@@ -71,17 +71,24 @@ describe('McpServerClientSetup', () => {
 		expect(screen.getByTestId('mcp-client-setup-steps')).toHaveTextContent('Add custom connector');
 	});
 
-	it('groups the clients by CLI, Web and IDE, without the clients that nobody verified', async () => {
+	it('groups all clients by CLI, Web and IDE', async () => {
 		render();
 
 		await userEvent.click(screen.getByTestId('mcp-client-setup-picker-trigger'));
 
 		const menu = await screen.findByRole('menu');
-		for (const label of ['CLI', 'Web', 'IDE', 'Claude Code', 'ChatGPT', 'Cursor']) {
+		for (const label of [
+			'CLI',
+			'Web',
+			'IDE',
+			'Claude Code',
+			'ChatGPT',
+			'Mistral Vibe',
+			'Antigravity',
+			'Cursor',
+			'Devin',
+		]) {
 			expect(within(menu).getByText(label)).toBeInTheDocument();
-		}
-		for (const label of ['Mistral Vibe', 'Antigravity', 'Devin']) {
-			expect(within(menu).queryByText(label)).not.toBeInTheDocument();
 		}
 	});
 
@@ -148,6 +155,7 @@ describe('McpServerClientSetup', () => {
 	it.each([
 		['Codex', 'codex'],
 		['Cursor', 'cursor'],
+		['Devin', 'devin'],
 	])('records a copy of the %s config', async (name, client) => {
 		document.execCommand = vi.fn(() => true);
 		render();
@@ -182,5 +190,29 @@ describe('McpServerClientSetup', () => {
 			within(screen.getByTestId('mcp-client-setup-steps')).getByTestId('copy-input-button'),
 		);
 		expectTracked('chatgpt', 'copy_url');
+	});
+
+	it('gives Mistral Vibe its custom connector steps, without the n8n template link', async () => {
+		render();
+		await selectClient('Mistral Vibe');
+
+		expect(screen.queryByTestId('mcp-client-setup-one-click')).not.toBeInTheDocument();
+		expect(screen.getByTestId('mcp-client-setup-steps')).toHaveTextContent(
+			'Open the Custom MCP Connector tab',
+		);
+		expect(document.body.innerHTML).not.toContain('template=n8n');
+		expect(
+			screen.getByText(
+				'Only an administrator can add a custom connector. On Free, Pro, and Student plans, the account owner is the administrator.',
+			),
+		).toBeInTheDocument();
+	});
+
+	it('tells Antigravity users which config file to change', async () => {
+		render();
+		await selectClient('Antigravity');
+
+		expect(screen.getByText(/~\/\.gemini\/config\/mcp_config\.json/)).toBeInTheDocument();
+		expect(screen.getByTestId('mcp-client-setup-config')).toHaveTextContent(SERVER_URL);
 	});
 });

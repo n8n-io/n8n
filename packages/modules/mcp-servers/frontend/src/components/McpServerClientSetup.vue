@@ -22,10 +22,13 @@ import { useI18n } from '@n8n/i18n';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 import { computed, ref, type Component } from 'vue';
 
+import AntigravityIcon from '../assets/client-icons/antigravity.svg?component';
 import ClaudeIcon from '../assets/client-icons/claude.svg?component';
 import CodexIcon from '../assets/client-icons/codex.svg?component';
 import CursorIcon from '../assets/client-icons/cursor.svg?component';
+import DevinIcon from '../assets/client-icons/devin.svg?component';
 import GeminiIcon from '../assets/client-icons/gemini.svg?component';
+import MistralIcon from '../assets/client-icons/mistral.svg?component';
 import OpenAiIcon from '../assets/client-icons/openai.svg?component';
 import VsCodeIcon from '../assets/client-icons/vscode.svg?component';
 
@@ -33,15 +36,16 @@ const CLIENT_CLICKED =
 	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;
 type ClientClickProps = InferTelemetryProps<typeof CLIENT_CLICKED>;
 
-const UNVERIFIED_CLIENTS: McpClientId[] = ['mistral-vibe', 'antigravity', 'devin'];
-
 const ICONS: Partial<Record<McpClientId, Component>> = {
 	'claude-code': ClaudeIcon,
 	codex: CodexIcon,
 	'gemini-cli': GeminiIcon,
 	'claude-ai': ClaudeIcon,
 	chatgpt: OpenAiIcon,
+	'mistral-vibe': MistralIcon,
+	antigravity: AntigravityIcon,
 	cursor: CursorIcon,
+	devin: DevinIcon,
 	vscode: VsCodeIcon,
 };
 
@@ -54,10 +58,7 @@ const i18n = useI18n();
 const telemetry = useTelemetry();
 
 const catalog = computed(() =>
-	getMcpClientCatalog(props.server.serverUrl, { serverName: props.server.slug }).map((group) => ({
-		...group,
-		clients: group.clients.filter((client) => !UNVERIFIED_CLIENTS.includes(client.id)),
-	})),
+	getMcpClientCatalog(props.server.serverUrl, { serverName: props.server.slug }),
 );
 
 const activeClientId = ref<McpClientId>('claude-ai');
@@ -122,6 +123,7 @@ const serverUrlDescription = computed(() => {
 	const client = activeClient.value;
 	if (client?.id === 'claude-ai') return i18n.baseText('mcpServers.share.claude.steps');
 	if (client?.id === 'chatgpt') return i18n.baseText('mcpServers.share.chatgpt.steps');
+	if (client?.id === 'mistral-vibe') return i18n.baseText('mcpServers.share.mistral.steps');
 	return i18n.baseText('mcpServers.share.serverUrl.ide', {
 		interpolate: { client: client?.name ?? '' },
 	});
@@ -144,11 +146,14 @@ const authDescription = computed(() => {
 	});
 });
 
-const configDescription = computed(() =>
-	i18n.baseText('mcpServers.share.configure.description', {
-		interpolate: { client: activeClient.value?.name ?? '' },
-	}),
-);
+const configDescription = computed(() => {
+	const client = activeClient.value;
+	if (client?.id === 'antigravity') return i18n.baseText('mcpServers.share.configure.antigravity');
+	if (client?.id === 'devin') return i18n.baseText('mcpServers.share.configure.devin');
+	return i18n.baseText('mcpServers.share.configure.description', {
+		interpolate: { client: client?.name ?? '' },
+	});
+});
 
 function track(client: McpClientId | 'any', method: ClientClickProps['method']) {
 	telemetry.track(CLIENT_CLICKED, {
@@ -329,6 +334,9 @@ function track(client: McpClientId | 'any', method: ClientClickProps['method']) 
 				</N8nText>
 				<N8nText v-if="activeClient.id === 'chatgpt'" size="small" color="text-light">
 					{{ i18n.baseText('mcpServers.share.chatgpt.plans') }}
+				</N8nText>
+				<N8nText v-if="activeClient.id === 'mistral-vibe'" size="small" color="text-light">
+					{{ i18n.baseText('mcpServers.share.mistral.plans') }}
 				</N8nText>
 			</div>
 		</template>
