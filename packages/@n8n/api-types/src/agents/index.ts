@@ -19,7 +19,7 @@ export * from './inline-agent-config.schema';
 export * from './sanitize-agent-json-config';
 export * from './sanitize-agent-tool-name';
 export * from './slack';
-export type * from './teams';
+export * from './teams';
 export type * from './whatsapp';
 export * from './agent-task.schema';
 export * from './dto';
