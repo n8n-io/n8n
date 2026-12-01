@@ -7,7 +7,7 @@ export const exportPackageRequestFieldDocs = {
 	},
 	includePreferences: {
 		description:
-			'Include the Preferences of selected team or personal projects. Requires projectIds. Defaults to false. Instance and user-scoped Preferences require explicit preferenceIds. Requires package format 3 support on the destination.',
+			'Include the Preferences of selected team or personal projects. Requires projectIds. Defaults to false. Instance and user-scoped Preferences require explicit preferenceIds. Requires package format 2 support on the destination.',
 	},
 	agentIds: {
 		description: 'IDs of the agents to include. Requires the agents module.',

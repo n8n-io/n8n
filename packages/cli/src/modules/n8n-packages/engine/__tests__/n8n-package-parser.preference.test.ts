@@ -23,7 +23,7 @@ function reader(
 ): PackageReader {
 	return {
 		readManifest: async () => ({
-			packageFormatVersion: '3',
+			packageFormatVersion: '2',
 			sourceId: 'source',
 			sourceN8nVersion: '2.50.0',
 			preferences: [{ id, name: 'Preference', target }],

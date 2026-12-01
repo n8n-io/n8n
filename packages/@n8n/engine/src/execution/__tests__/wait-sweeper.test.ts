@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EngineLogger } from '../../logging';
-import type { StepMessage, WorkQueue } from '../../queue';
+import type { StepMessage, WorkQueuePublisher } from '../../queue';
 import type { DueStep, StepStore } from '../step-store';
 import { WaitSweeper } from '../wait-sweeper';
-import { fakeWorkQueue } from '../../queue/__tests__/fake-work-queue';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 const SWEEP_MS = 1_000;
 
-function makeStepQueue(): WorkQueue<StepMessage> {
-	return fakeWorkQueue();
+function makeStepQueue(): WorkQueuePublisher<StepMessage> {
+	return fakeWorkQueuePublisher();
 }
 
 function makeLogger(): EngineLogger {

@@ -27,8 +27,9 @@ export const EXPORT_DESCRIPTION =
 	'Select Preferences with `preferenceIds`, or include project Preferences with ' +
 	'`includePreferences=true`. Personal Preferences require explicit IDs and must belong to the caller. ' +
 	'Project Preferences can belong to team or personal projects. Preference export also needs ' +
-	'`aiPreference:export`. Packages with Preferences use format 3 and ' +
-	'require a destination that supports this format. Older readers reject them.\n';
+	'`aiPreference:export`. Packages with Preferences use format 2 and ' +
+	'require a destination that supports this format. Older readers reject them. ' +
+	'Packages without Preferences keep format 1.\n';
 
 export const EXPORT_422_DESCRIPTION =
 	'A requested workflow cannot be exported because its stored data is invalid. ' +

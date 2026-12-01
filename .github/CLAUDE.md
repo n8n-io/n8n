@@ -39,6 +39,12 @@ declares.
 
 **Add script:** Create `.mjs` in `scripts/`, document in `WORKFLOWS.md`
 
+**Workflow tests:** Do not add boilerplate YAML-mirroring tests to
+`scripts/workflow-validation.test.mjs` (assertions that just repeat workflow
+YAML keys or `if:` strings). `actionlint` and CI already validate workflow
+syntax and execution. Only add tests in `scripts/*.test.mjs` for non-trivial
+script logic or cross-workflow invariants that a linter cannot catch.
+
 ### Reference
 
 See `WORKFLOWS.md` for:

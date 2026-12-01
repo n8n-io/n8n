@@ -38,7 +38,7 @@ async function archive(
 	writer.writeFile(
 		'manifest.json',
 		JSON.stringify({
-			packageFormatVersion: '3',
+			packageFormatVersion: '2',
 			sourceId: 'source',
 			sourceN8nVersion: '2.50.0',
 			...(projectId

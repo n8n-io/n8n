@@ -77,14 +77,7 @@ export class EngineV2Module implements ModuleInterface {
 			Container.get(EngineV2WebhookResponseRegistry).useReceiver(responseReceiver);
 			Container.get(EngineV2LifecycleSubscriptions).useReceiver(lifecycleEventReceiver);
 
-			const { createInMemoryWorkQueues } = await import('@n8n/engine');
-			const queues = createInMemoryWorkQueues({
-				concurrency: {
-					orchestration: engineConfig.orchestrationConcurrency,
-					step: engineConfig.stepConcurrency,
-				},
-				logger,
-			});
+			const { createInMemoryWorkQueueFactory } = await import('@n8n/engine');
 			// Main serves the global registry on its own `/metrics` and already
 			// registers the Node.js default metrics there.
 			const metricsRegistry = Container.get(PrometheusMetricsConfig).enable
@@ -94,7 +87,7 @@ export class EngineV2Module implements ModuleInterface {
 			await Container.get(EngineV2Runtime).init({
 				responseSender,
 				lifecycleEventSender,
-				queues,
+				workQueueFactory: createInMemoryWorkQueueFactory(),
 				metricsRegistry,
 			});
 		} else {
