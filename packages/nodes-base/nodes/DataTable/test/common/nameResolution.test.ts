@@ -30,8 +30,10 @@ function setup(tables: DataTable[]) {
 		parameters: {},
 	});
 	const helpers = mock<IExecuteFunctions['helpers']>();
-	helpers.getDataTableAggregateProxy.mockResolvedValue(proxy);
-	ctx.helpers = helpers;
+	ctx.helpers = {
+		...helpers,
+		getDataTableAggregateProxy: vi.fn().mockResolvedValue(proxy),
+	};
 	proxy.getManyAndCount.mockImplementation(
 		async ({ filter, skip = 0, take }: ListDataTableOptions) => {
 			const matches = tables.filter((entry) =>
