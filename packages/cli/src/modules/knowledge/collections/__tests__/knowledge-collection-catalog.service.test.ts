@@ -12,6 +12,7 @@ import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/kno
 import type { KnowledgeCollection } from '../../entities';
 import type { KnowledgeFileCleanupService } from '../../files/knowledge-file-cleanup.service';
 import type { KnowledgeWriteRunner } from '../../files/knowledge-file.service';
+import type { KnowledgeSandboxProviderProxy } from '../../knowledge-sandbox-provider-proxy';
 import type {
 	KnowledgeCollectionRepository,
 	KnowledgeCollectionSummary,
@@ -59,7 +60,10 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	collectionRepository.findSharedSummaries.mockResolvedValue([summary]);
 	collectionRepository.isNameTakenInProject.mockResolvedValue(false);
 	collectionRepository.findFileTotals.mockResolvedValue(new Map());
-	collectionRepository.deleteSharedInProject.mockResolvedValue([]);
+	collectionRepository.deleteSharedInProject.mockResolvedValue({
+		agentIds: [],
+		filesStoredOutsideDatabase: [],
+	});
 
 	const projectRepository = mock<ProjectRepository>();
 	projectRepository.existsBy.mockResolvedValue(true);
@@ -68,6 +72,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	projectScopeService.getProjectIds.mockResolvedValue(['project-1', 'personal-1']);
 
 	const fileCleanupService = mock<KnowledgeFileCleanupService>();
+	const sandboxProviderProxy = mock<KnowledgeSandboxProviderProxy>();
 
 	return {
 		service: new KnowledgeCollectionCatalogService(
@@ -76,11 +81,13 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 			projectRepository,
 			projectScopeService,
 			fileCleanupService,
+			sandboxProviderProxy,
 		),
 		collectionRepository,
 		projectRepository,
 		projectScopeService,
 		fileCleanupService,
+		sandboxProviderProxy,
 	};
 }
 
@@ -576,7 +583,10 @@ describe('KnowledgeCollectionCatalogService', () => {
 					storageKey: 'knowledge-collections/collection-1/files/f1/content',
 				},
 			];
-			collectionRepository.deleteSharedInProject.mockResolvedValue(filesStoredOutsideDatabase);
+			collectionRepository.deleteSharedInProject.mockResolvedValue({
+				agentIds: [],
+				filesStoredOutsideDatabase,
+			});
 
 			await expect(service.delete(user, projectId, 'collection-1')).resolves.toEqual({
 				success: true,
@@ -595,29 +605,55 @@ describe('KnowledgeCollectionCatalogService', () => {
 			);
 		});
 
+		it('refreshes the agents that used the collection, after the delete', async () => {
+			const { service, collectionRepository, sandboxProviderProxy } = makeService();
+			const calls: string[] = [];
+			collectionRepository.deleteSharedInProject.mockImplementation(async () => {
+				calls.push('delete');
+				return { agentIds: ['agent-1', 'agent-2'], filesStoredOutsideDatabase: [] };
+			});
+			sandboxProviderProxy.refreshAgents.mockImplementation(async () => {
+				calls.push('refresh');
+			});
+
+			await service.delete(user, projectId, 'collection-1');
+
+			expect(sandboxProviderProxy.refreshAgents).toHaveBeenCalledExactlyOnceWith([
+				'agent-1',
+				'agent-2',
+			]);
+			expect(calls).toEqual(['delete', 'refresh']);
+		});
+
 		it('does not look the collection up, so a missing one also answers success', async () => {
-			const { service, collectionRepository } = makeService();
+			const { service, collectionRepository, sandboxProviderProxy } = makeService();
 
 			await expect(service.delete(user, projectId, 'missing')).resolves.toEqual({
 				success: true,
 			});
 			expect(collectionRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+			expect(sandboxProviderProxy.refreshAgents).toHaveBeenCalledExactlyOnceWith([]);
 		});
 
 		it('returns forbidden for a user who cannot update agents in the project', async () => {
 			grantScopes('agent:read');
-			const { service, collectionRepository, fileCleanupService } = makeService();
+			const { service, collectionRepository, fileCleanupService, sandboxProviderProxy } =
+				makeService();
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(ForbiddenError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
+			expect(sandboxProviderProxy.refreshAgents).not.toHaveBeenCalled();
 			expect(fileCleanupService.deleteStoredFiles).not.toHaveBeenCalled();
 		});
 
 		it('returns not found when collections are off', async () => {
-			const { service, collectionRepository } = makeService({ collectionsFlag: false });
+			const { service, collectionRepository, sandboxProviderProxy } = makeService({
+				collectionsFlag: false,
+			});
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(NotFoundError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
+			expect(sandboxProviderProxy.refreshAgents).not.toHaveBeenCalled();
 		});
 	});
 

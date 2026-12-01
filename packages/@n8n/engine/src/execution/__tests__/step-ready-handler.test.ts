@@ -8,7 +8,7 @@ import {
 	type LifecycleEvent,
 } from '../../lifecycle-events';
 import { noopExecutionResponseSender, type ExecutionResponseSender } from '../../response-channel';
-import type { OrchestrationMessage, WorkQueue } from '../../queue';
+import type { OrchestrationMessage, WorkQueuePublisher } from '../../queue';
 import {
 	ExecutionNotFoundError,
 	type ExecutionRecord,
@@ -24,7 +24,7 @@ import { InvalidParentLinkError, type StartExecutionService } from '../start-exe
 import { attachStepErrorDetails } from '../step-error-details';
 import { resolveInputReads, StepReadyHandler } from '../step-ready-handler';
 import type { StepRecord, StepStore, StepSummary } from '../step-store';
-import { fakeWorkQueue } from '../../queue/__tests__/fake-work-queue';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 /** Key for a `loadStepsByKeys` result at iteration 0, as the handler requests them. */
 const at = (nodeId: string) => stepKeyId({ nodeId, iteration: 0 });
@@ -74,7 +74,7 @@ function makeSubExecutionStarter(): SubExecutionStarter {
 function makeHandler(
 	executionStore: ExecutionStore,
 	stepStore: StepStore,
-	queue: WorkQueue<OrchestrationMessage>,
+	queue: WorkQueuePublisher<OrchestrationMessage>,
 	dependencies: ExternalDependencies,
 	lifecycleEventPublisher: LifecycleEventPublisher = makeLifecycleEventPublisher(),
 	responseSender: ExecutionResponseSender = noopExecutionResponseSender,
@@ -177,8 +177,8 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 	} satisfies StepStore;
 }
 
-function makeQueue(): WorkQueue<OrchestrationMessage> {
-	return fakeWorkQueue();
+function makeQueue(): WorkQueuePublisher<OrchestrationMessage> {
+	return fakeWorkQueuePublisher();
 }
 
 function makeExecutor(result: unknown = { outputs: [[{ json: { ok: true } }]] }): IStepExecutor {
@@ -1793,7 +1793,7 @@ describe('StepReadyHandler lifecycle events', () => {
 			}),
 			stop: vi.fn(),
 		};
-		const queue = fakeWorkQueue<OrchestrationMessage>();
+		const queue = fakeWorkQueuePublisher<OrchestrationMessage>();
 		queue.publish.mockImplementation(async (message) => {
 			order.push(`queue:${message.type}`);
 			await Promise.resolve();

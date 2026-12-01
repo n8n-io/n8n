@@ -8,7 +8,9 @@ import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { StorageConfig } from 'n8n-core';
+import type { MockInstance } from 'vitest';
 
+import { AgentSandboxRuntimeService } from '@/modules/agents/agent-sandbox-runtime.service';
 import {
 	AgentKnowledgeDependency,
 	KnowledgeCollection,
@@ -17,6 +19,7 @@ import {
 	SharedKnowledgeCollection,
 } from '@/modules/knowledge/entities';
 import { KnowledgeFileStore } from '@/modules/knowledge/files/knowledge-file-store';
+import { KnowledgeSandboxProviderProxy } from '@/modules/knowledge/knowledge-sandbox-provider-proxy';
 import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
 
 import { createAgent } from '../shared/db/agents';
@@ -499,6 +502,22 @@ describe('knowledge collection routes', () => {
 	});
 
 	describe('DELETE /projects/:projectId/knowledge/collections/:collectionId', () => {
+		let refreshAgents: MockInstance<KnowledgeSandboxProviderProxy['refreshAgents']>;
+		let destroyKnowledgeSandbox: MockInstance<
+			AgentSandboxRuntimeService['destroyKnowledgeSandbox']
+		>;
+
+		beforeEach(() => {
+			// The test server starts the agents module, so its provider refreshes the agents for real,
+			// up to the remote sandbox delete.
+			refreshAgents = vi.spyOn(Container.get(KnowledgeSandboxProviderProxy), 'refreshAgents');
+			destroyKnowledgeSandbox = vi
+				.spyOn(Container.get(AgentSandboxRuntimeService), 'destroyKnowledgeSandbox')
+				.mockResolvedValue();
+		});
+
+		afterEach(() => vi.restoreAllMocks());
+
 		async function remove(user: User, collectionId: string, projectId = project.id) {
 			return await server.authAgentFor(user).delete(collectionPath(collectionId, projectId));
 		}
@@ -621,11 +640,21 @@ describe('knowledge collection routes', () => {
 			expect(await dataSource.getRepository(SharedKnowledgeCollection).countBy(byCollection)).toBe(
 				0,
 			);
+			// The agents that used the collection are read before the cascade removes their links.
+			expect(refreshAgents).toHaveBeenCalledExactlyOnceWith([agent.id]);
+			// The agent has no file left to mirror, so its knowledge sandbox goes too, after the response.
+			await vi.waitFor(() =>
+				expect(destroyKnowledgeSandbox).toHaveBeenCalledExactlyOnceWith(project.id, agent.id),
+			);
 		});
 
 		it('answers 200 and deletes nothing for a collection of another project and for a missing one', async () => {
 			const personalProject = await getPersonalProject(editor);
 			const elsewhere = await createCollection('Pricing', personalProject.id);
+			const agent = await createAgent({ projectId: personalProject.id });
+			await Container.get(DataSource)
+				.getRepository(AgentKnowledgeDependency)
+				.insert({ agentId: agent.id, knowledgeCollectionId: elsewhere.id });
 
 			expect((await remove(editor, elsewhere.id)).status).toBe(200);
 			expect((await remove(editor, 'missing')).status).toBe(200);
@@ -634,6 +663,11 @@ describe('knowledge collection routes', () => {
 					.getRepository(KnowledgeCollection)
 					.existsBy({ id: elsewhere.id }),
 			).toBe(true);
+			// Nothing was deleted, so the agent of the other collection is not refreshed.
+			expect(refreshAgents).toHaveBeenCalledTimes(2);
+			expect(refreshAgents).toHaveBeenNthCalledWith(1, []);
+			expect(refreshAgents).toHaveBeenNthCalledWith(2, []);
+			expect(destroyKnowledgeSandbox).not.toHaveBeenCalled();
 		});
 
 		it('answers 403 to a user who cannot update agents in the project', async () => {
