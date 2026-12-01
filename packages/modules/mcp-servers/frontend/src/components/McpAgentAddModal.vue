@@ -73,12 +73,16 @@ const generating = ref<Set<AgentDraftField>>(new Set());
 const adding = ref(false);
 let setupSession = 0;
 
-watch(open, (isOpen) => {
-	if (isOpen) return;
+function resetSetup() {
 	setupSession++;
 	selectedCandidate.value = null;
 	drafting.value = false;
 	generating.value = new Set();
+}
+
+watch(open, (isOpen) => {
+	if (isOpen) return;
+	resetSetup();
 	adding.value = false;
 });
 
@@ -267,13 +271,6 @@ async function onGenerate(field: AgentDraftField) {
 	}
 }
 
-function onBack() {
-	setupSession++;
-	selectedCandidate.value = null;
-	drafting.value = false;
-	generating.value = new Set();
-}
-
 async function onAdd() {
 	const candidate = selectedCandidate.value;
 	if (!candidate || addDisabled.value) return;
@@ -324,7 +321,7 @@ async function onAdd() {
 		data-test-id="mcp-agent-picker"
 		@select="onSelect"
 		@create="onCreateAgent"
-		@back="onBack"
+		@back="resetSetup"
 	>
 		<template #row-footer="{ item }">
 			<div v-if="item.kind === 'agent' && rowReasonText(item)" :class="$style.reasonFooter">
@@ -345,7 +342,7 @@ async function onAdd() {
 					data-test-id="mcp-agent-picker-open"
 					@click.stop
 				>
-					{{ i18n.baseText('mcpServers.picker.openAgent') }}
+					{{ i18n.baseText('mcpServers.tools.modal.openAgent') }}
 					<N8nIcon icon="external-link" size="xsmall" />
 				</N8nLink>
 			</div>
@@ -356,7 +353,7 @@ async function onAdd() {
 				<div :class="$style.sourceLine">
 					<N8nText size="small" color="text-light">
 						{{
-							i18n.baseText('mcpServers.tools.row.fromAgentNamed', {
+							i18n.baseText('mcpServers.tools.modal.fromAgent', {
 								interpolate: { name: selectedCandidate.name },
 							})
 						}}
@@ -368,7 +365,7 @@ async function onAdd() {
 						size="small"
 						data-test-id="mcp-agent-add-open-agent"
 					>
-						{{ i18n.baseText('mcpServers.picker.openAgent') }}
+						{{ i18n.baseText('mcpServers.tools.modal.openAgent') }}
 						<N8nIcon icon="external-link" size="xsmall" />
 					</N8nLink>
 				</div>
