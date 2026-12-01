@@ -11,7 +11,7 @@ import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 import { v7 as uuidv7 } from 'uuid';
 
-const MIGRATION_NAME = 'CreateExecutionLimitPolicyTables1795778458855';
+const MIGRATION_NAME = 'CreateExecutionLimitPolicyTables1796115296126';
 const POLICY_TABLE = 'execution_limit_policy';
 const ASSIGNMENT_TABLE = 'execution_limit_policy_assignment';
 const GROUP_ASSIGNMENT_TABLE = 'execution_limit_policy_group_assignment';

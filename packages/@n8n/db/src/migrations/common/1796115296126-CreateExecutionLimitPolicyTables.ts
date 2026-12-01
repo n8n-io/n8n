@@ -8,7 +8,7 @@ const GROUP_ASSIGNMENT_TABLE = 'execution_limit_policy_group_assignment';
  * Named execution limit policies. A policy applies to the projects and the project groups
  * that it is assigned to.
  */
-export class CreateExecutionLimitPolicyTables1795778458855 implements ReversibleMigration {
+export class CreateExecutionLimitPolicyTables1796115296126 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await this.createPolicyTable(context);
 		await this.createAssignmentTable(context);
