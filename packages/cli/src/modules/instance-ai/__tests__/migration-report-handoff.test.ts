@@ -5,7 +5,7 @@ import type {
 import { ModuleRegistry } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { User, WorkflowEntity } from '@n8n/db';
-import { UserError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import { cleanStoredUserMessage } from '../internal-messages';
 import {
@@ -15,6 +15,15 @@ import {
 } from '../migration-report-handoff';
 import { MigrationFindingQueryService } from '@/modules/breaking-changes/query/migration-finding-query.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+
+const report = vi.hoisted(() => ({ target: 'v3' as 'v3' | null }));
+
+vi.mock('@n8n/api-types', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/api-types')>()),
+	get MIGRATION_REPORT_TARGET_VERSION() {
+		return report.target;
+	},
+}));
 
 const handoff: InstanceAiMigrationReportHandoffContext = {
 	source: 'migration-report',
@@ -64,6 +73,7 @@ describe('resolveMigrationReportFinding', () => {
 	let findingQuery: ReturnType<typeof mockInstance<MigrationFindingQueryService>>;
 
 	beforeEach(() => {
+		report.target = 'v3';
 		moduleRegistry = mockInstance(ModuleRegistry);
 		workflowFinder = mockInstance(WorkflowFinderService);
 		findingQuery = mockInstance(MigrationFindingQueryService);
@@ -105,6 +115,13 @@ describe('resolveMigrationReportFinding', () => {
 
 	it('rejects the hand-off when the migration report module is off', async () => {
 		moduleRegistry.isActive.mockReturnValue(false);
+
+		await expect(resolveMigrationReportFinding(handoff, user)).rejects.toThrow(UserError);
+		expect(workflowFinder.findWorkflowForUser).not.toHaveBeenCalled();
+	});
+
+	it('rejects the hand-off when there is no migration target', async () => {
+		report.target = null;
 
 		await expect(resolveMigrationReportFinding(handoff, user)).rejects.toThrow(UserError);
 		expect(workflowFinder.findWorkflowForUser).not.toHaveBeenCalled();

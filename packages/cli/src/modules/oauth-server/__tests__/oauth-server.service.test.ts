@@ -22,7 +22,6 @@ import type { Mock, Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { AuthService } from '@/auth/auth.service';
-import type { PostHogClient } from '@/posthog';
 import { McpProtectedResource } from '@/modules/mcp/mcp-protected-resource';
 import type { McpConfig } from '@/modules/mcp/mcp.config';
 import type { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
@@ -1891,6 +1890,28 @@ describe('OAuthServerService', () => {
 		});
 	});
 
+	describe('revokeVirtualClients', () => {
+		it('passes the client IDs and the context to the repository', async () => {
+			const ctx = mock<OperationContext>();
+			const clientIds = ['https://sales.apps.example.com/_n8n/auth/app-1/callback'];
+			oauthClientRepository.removeVirtualClients.mockResolvedValue(1);
+
+			await service.revokeVirtualClients(clientIds, ctx);
+
+			expect(oauthClientRepository.removeVirtualClients).toHaveBeenCalledExactlyOnceWith(
+				clientIds,
+				ctx,
+			);
+		});
+
+		it('propagates a repository failure', async () => {
+			const error = new Error('Database unavailable');
+			oauthClientRepository.removeVirtualClients.mockRejectedValue(error);
+
+			await expect(service.revokeVirtualClients(['client'], {})).rejects.toBe(error);
+		});
+	});
+
 	describe('revokeToken', () => {
 		it('should revoke access token when type hint is access_token', async () => {
 			const client = {
@@ -2081,7 +2102,6 @@ describe('OAuthServerService', () => {
 				mock<GlobalConfig>(),
 				mock<ModuleRegistry>(),
 				mock<LicenseState>(),
-				mock<PostHogClient>(),
 			);
 			expect(mcpResource.getResourceUrl()).toBe('https://n8n-mcp.example.com/mcp-server/http');
 

@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import Draggable from '@/app/components/Draggable.vue';
 import EmptySharedSectionActionBox from '@/features/core/folders/components/EmptySharedSectionActionBox.vue';
 import FolderBreadcrumbs from '@/features/core/folders/components/FolderBreadcrumbs.vue';
@@ -747,7 +748,8 @@ const onFolderDeleted = async (payload: {
 	} else {
 		await fetchWorkflows();
 	}
-	telemetry.track('User deleted folder', {
+	telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_DELETED_FOLDER, {
+		resource_type: 'workflow',
 		folder_id: payload.folderId,
 		deleted_sub_folders: payload.folderCount,
 		deleted_sub_workflows: payload.workflowCount,
@@ -1815,18 +1817,7 @@ const createFolder = async (
 	const projectId = currentBreadcrumbsProject.value?.id;
 	if (!projectId) return;
 
-	const promptResponsePromise = message.prompt(
-		i18n.baseText('folders.add.to.parent.message', { interpolate: { parent: parent.name } }),
-		{
-			confirmButtonText: i18n.baseText('generic.create'),
-			cancelButtonText: i18n.baseText('generic.cancel'),
-			inputValidator: folderHelpers.validateFolderName,
-			customClass: 'add-folder-modal',
-		},
-	);
-	const promptResponse = await promptResponsePromise;
-	if (promptResponse.action === MODAL_CONFIRM) {
-		const folderName = promptResponse.value;
+	uiStore.openCreateFolderModal(parent.name, async (folderName) => {
 		try {
 			const newFolder = await foldersStore.createFolder(
 				folderName,
@@ -1854,7 +1845,8 @@ const createFolder = async (
 				},
 				type: 'success',
 			});
-			telemetry.track('User created folder', {
+			telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_CREATED_FOLDER, {
+				resource_type: 'workflow',
 				folder_id: newFolder.id,
 			});
 			if (options.openAfterCreate) {
@@ -1889,7 +1881,7 @@ const createFolder = async (
 		} catch (error) {
 			toast.showError(error, i18n.baseText('folders.create.error.title'));
 		}
-	}
+	});
 };
 
 const renameFolder = async (folderId: string) => {
@@ -1918,7 +1910,8 @@ const renameFolder = async (folderId: string) => {
 				type: 'success',
 			});
 			await fetchWorkflows();
-			telemetry.track('User renamed folder', {
+			telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_RENAMED_FOLDER, {
+				resource_type: 'workflow',
 				folder_id: folderId,
 			});
 		} catch (error) {
@@ -2203,7 +2196,8 @@ const onWorkflowMoved = async (payload: WorkflowListEventMap['workflow-moved']) 
 			},
 			type: 'success',
 		});
-		telemetry.track('User moved content', {
+		telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_MOVED_CONTENT, {
+			resource_type: 'workflow',
 			workflow_id: payload.workflow.id,
 			source_folder_id: payload.workflow.oldParentId,
 			destination_folder_id: payload.newParent.id,
@@ -2272,7 +2266,8 @@ const onNameSubmit = async (name: string) => {
 				}),
 				type: 'success',
 			});
-			telemetry.track('User renamed folder', {
+			telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_RENAMED_FOLDER, {
+				resource_type: 'workflow',
 				folder_id: currentFolder.value.id,
 			});
 		} catch (error) {
@@ -2518,7 +2513,6 @@ const onNameSubmit = async (name: string) => {
 					:data-resourcename="(data as WorkflowResource).name"
 					:show-ownership-badge="showCardsBadge"
 					:are-folders-enabled="settingsStore.isFoldersFeatureEnabled"
-					:are-tags-enabled="settingsStore.areTagsEnabled"
 					:is-mcp-enabled="mcpEnabled"
 					:is-mcp-module-active="mcpModuleActive"
 					:can-manage-instance-mcp="canManageInstanceMcp"
@@ -2557,7 +2551,7 @@ const onNameSubmit = async (name: string) => {
 			</div>
 		</template>
 		<template #filters="{ setKeyValue }">
-			<div v-if="settingsStore.areTagsEnabled" class="mb-s">
+			<div class="mb-s">
 				<N8nInputLabel
 					:label="i18n.baseText('workflows.filters.tags')"
 					:bold="false"
@@ -2732,21 +2726,5 @@ const onNameSubmit = async (name: string) => {
 
 .pointer-disabled {
 	pointer-events: none;
-}
-</style>
-
-<style lang="scss">
-.add-folder-modal {
-	width: 500px;
-	padding-bottom: 0;
-	.el-message-box__message {
-		font-size: var(--font-size--xl);
-	}
-	.el-message-box__btns {
-		padding: 0 var(--spacing--lg) var(--spacing--lg);
-	}
-	.el-message-box__content {
-		padding: var(--spacing--lg);
-	}
 }
 </style>

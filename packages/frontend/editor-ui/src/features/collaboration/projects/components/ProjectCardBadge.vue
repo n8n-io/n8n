@@ -10,7 +10,7 @@ import { type IconOrEmoji, isIconOrEmoji } from '@n8n/design-system';
 import ProjectIcon from './ProjectIcon.vue';
 import { N8nBadge, N8nTooltip } from '@n8n/design-system';
 import type { DataTableResource } from '@/features/core/dataTable/types';
-import type { AgentResource } from '@/features/agents/types';
+import type { AgentListRowResource, AgentResource } from '@/features/agents/types';
 
 type Props = {
 	resource:
@@ -18,7 +18,8 @@ type Props = {
 		| CredentialsResource
 		| FolderResource
 		| DataTableResource
-		| AgentResource;
+		| AgentResource
+		| AgentListRowResource;
 	resourceType: ResourceType;
 	resourceTypeLabel: string;
 	personalProject: Project | null;
@@ -101,8 +102,10 @@ const badgeIcon = computed<IconOrEmoji>(() => {
 			return { type: 'icon', value: 'user' };
 		case ProjectState.Team:
 		case ProjectState.SharedTeam:
-			return isIconOrEmoji(homeProject.value?.icon)
-				? homeProject.value?.icon
+			return homeProject.value &&
+				'icon' in homeProject.value &&
+				isIconOrEmoji(homeProject.value.icon)
+				? homeProject.value.icon
 				: { type: 'icon', value: 'layers' };
 		default:
 			return { type: 'icon', value: 'layers' };

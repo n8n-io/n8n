@@ -78,6 +78,13 @@ const skillsModuleEntry = {
 	message: 'Import the skills module from @/modules/skills, its public API.',
 };
 
+// Only tests import the fixtures of the custom MCP servers module. `clearMcpServerTables`
+// deletes every row of the module tables.
+const mcpServersTestingImport = {
+	name: '@n8n/backend-module-mcp-servers/testing',
+	message: 'Only test files may import @n8n/backend-module-mcp-servers/testing.',
+};
+
 // Tests outside the skills module may also use its fixtures.
 const skillsModuleEntryForTests = {
 	group: ['@/modules/skills/**', '!@/modules/skills/testing'],
@@ -91,8 +98,6 @@ const skillsModuleEntryForTests = {
 const skillsModuleIsolation = {
 	group: [
 		'@/*',
-		'!@/posthog',
-		'!@/telemetry',
 		'@/*/**',
 		// Any depth, so files in subfolders of the skills module are covered too.
 		'../**/agents/**',
@@ -186,6 +191,7 @@ export default defineConfig({
 					{
 						paths: [
 							POLICY_INTERNAL_RESTRICTION,
+							mcpServersTestingImport,
 							engineV2ModuleOnlyImport,
 							jsonwebtokenSigningRestriction,
 						],
@@ -205,6 +211,7 @@ export default defineConfig({
 					{
 						paths: [
 							POLICY_INTERNAL_RESTRICTION,
+							mcpServersTestingImport,
 							...instanceAiLazyRuntimeImports,
 							engineV2ModuleOnlyImport,
 							jsonwebtokenSigningRestriction,
@@ -234,6 +241,7 @@ export default defineConfig({
 					{
 						paths: [
 							POLICY_INTERNAL_RESTRICTION,
+							mcpServersTestingImport,
 							engineV2ModuleOnlyImport,
 							jsonwebtokenSigningRestriction,
 						],
@@ -251,7 +259,11 @@ export default defineConfig({
 				'no-restricted-imports': [
 					'error',
 					{
-						paths: [POLICY_INTERNAL_RESTRICTION, jsonwebtokenSigningRestriction],
+						paths: [
+							POLICY_INTERNAL_RESTRICTION,
+							mcpServersTestingImport,
+							jsonwebtokenSigningRestriction,
+						],
 						patterns: [jsonwebtokenSubpathRestriction, skillsModuleEntry],
 					},
 				],
@@ -270,22 +282,28 @@ export default defineConfig({
 				'no-restricted-imports': [
 					'error',
 					{
-						paths: [POLICY_INTERNAL_RESTRICTION, engineV2ModuleOnlyImport],
+						paths: [POLICY_INTERNAL_RESTRICTION, mcpServersTestingImport, engineV2ModuleOnlyImport],
 						patterns: [skillsModuleEntry],
 					},
 				],
 			},
 		},
 		{
-			// Verifies bearer tokens with the JWKS discovered for a trusted source. Only
-			// `decode` and `verify` are admitted; signing stays with JwtService.
-			files: ['./src/modules/inbound-auth-core/oauth2-bearer.driver.ts'],
+			// Verify tokens signed by a key that n8n does not hold. Only `decode` and
+			// `verify` are admitted; signing stays with JwtService.
+			files: [
+				// Bearer tokens, with the JWKS discovered for a trusted source.
+				'./src/modules/inbound-auth-core/oauth2-bearer.driver.ts',
+				// Webhook channel callers, with the secret or public key of the channel's JWT credential.
+				'./src/modules/agents/integrations/platforms/webhook/webhook-auth.ts',
+			],
 			rules: {
 				'no-restricted-imports': [
 					'error',
 					{
 						paths: [
 							POLICY_INTERNAL_RESTRICTION,
+							mcpServersTestingImport,
 							engineV2ModuleOnlyImport,
 							jsonwebtokenVerifyOnlyRestriction,
 						],
@@ -420,6 +438,7 @@ export default defineConfig({
 						paths: [
 							// Keep the package restrictions: rule options replace earlier options.
 							POLICY_INTERNAL_RESTRICTION,
+							mcpServersTestingImport,
 							engineV2ModuleOnlyImport,
 							jsonwebtokenSigningRestriction,
 							{
@@ -476,6 +495,8 @@ export default defineConfig({
 									'!@/events/maps/',
 									'!@/events/maps/system-task-metrics.event-map',
 									'!@/modules/',
+									'!@/modules/agents/',
+									'!@/modules/agents/agent-execution-probe',
 									'!@/modules/instance-ai/',
 									'!@/modules/instance-ai/instance-ai-run-probe',
 									'!@/services/',

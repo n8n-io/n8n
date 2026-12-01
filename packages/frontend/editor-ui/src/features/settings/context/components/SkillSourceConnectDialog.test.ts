@@ -3,6 +3,7 @@ import { type MockedStore, mockedStore } from '@/__tests__/utils';
 import { createTestingPinia } from '@pinia/testing';
 import type {
 	DiscoveredSkill,
+	SkillScanFinding,
 	SkillSourceConnectResponse,
 	SkillSourceCredentialOption,
 	SkillSourceDiscovery,
@@ -15,12 +16,21 @@ import { waitFor, within } from '@testing-library/vue';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import type { Project, ProjectListItem } from '@/features/collaboration/projects/projects.types';
 
 import SkillSourceConnectDialog from './SkillSourceConnectDialog.vue';
 import { useSkillsStore } from '../skills.store';
 
 const showErrorMock = vi.fn();
+const oauth = vi.hoisted(() => ({
+	canOAuthCredentialQuickConnect: vi.fn(() => false),
+	createAndAuthorize: vi.fn(),
+	cancelAuthorize: vi.fn(),
+}));
+vi.mock('@/features/credentials/composables/useCredentialOAuth', () => ({
+	useCredentialOAuth: () => oauth,
+}));
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError: showErrorMock, showMessage: vi.fn() }),
 }));
@@ -36,17 +46,19 @@ vi.mock('@n8n/design-system', async () => {
 		emits: ['update:open'],
 		template: `
 			<div v-if="open" role="dialog">
-				<h2 data-test-id="dialog-title">{{ header }}</h2>
 				<slot />
 			</div>
 		`,
 	};
 	const N8nSelect2 = {
 		name: 'N8nSelect2',
+		inheritAttrs: false,
 		props: ['modelValue', 'items', 'disabled', 'placeholder'],
 		emits: ['update:modelValue'],
+		// A native option holds text only, so the custom item labels render after the select.
 		template: `
 			<select
+				v-bind="$attrs"
 				:value="modelValue"
 				:disabled="disabled"
 				@change="$emit('update:modelValue', $event.target.value)"
@@ -57,6 +69,9 @@ vi.mock('@n8n/design-system', async () => {
 					:value="item.value"
 				>{{ item.label }}</option>
 			</select>
+			<template v-for="item in items.filter((entry) => entry.type !== 'separator')" :key="'label-' + item.value">
+				<slot name="item-label" :item="item" />
+			</template>
 		`,
 	};
 	const N8nCombobox2 = {
@@ -82,7 +97,13 @@ vi.mock('@n8n/design-system', async () => {
 			</div>
 		`,
 	};
-	return { ...actual, N8nDialog, N8nSelect2, N8nCombobox2 };
+	return {
+		...actual,
+		N8nDialog,
+		N8nSelect2,
+		N8nCombobox2,
+		N8nDialogTitle: { template: '<h2><slot /></h2>' },
+	};
 });
 
 const SCOPES: AgentSkillModalScopeOption[] = [
@@ -134,6 +155,11 @@ const renderDialog = createComponentRenderer(SkillSourceConnectDialog);
 
 const TOKEN: SkillSourceCredentialOption = { id: 'cred-1', name: 'Ada token', type: 'githubApi' };
 const APP: SkillSourceCredentialOption = { id: 'cred-2', name: 'Acme app', type: 'githubAppApi' };
+const OAUTH: SkillSourceCredentialOption = {
+	id: 'cred-3',
+	name: 'Ada account',
+	type: 'githubOAuth2Api',
+};
 
 const REPOSITORIES: SkillSourceRepositoryList = {
 	repositories: [
@@ -163,6 +189,14 @@ async function selectCredential(view: View, value: string) {
 	await userEvent.selectOptions(select, within(select).getByRole('option', { name: value }));
 }
 
+/** Waits until the credential list loaded, so only other loads can keep the select busy. */
+async function selectCredentialOptionsLoaded(view: View) {
+	const select = view.getByTestId('skill-source-credential-select');
+	await waitFor(() =>
+		expect(within(select).getByRole('option', { name: 'Ada token' })).toBeTruthy(),
+	);
+}
+
 async function typeRepository(view: View, text: string) {
 	await userEvent.type(view.getByTestId('repository-search'), text);
 }
@@ -184,6 +218,9 @@ async function review(view: View, link = 'https://github.com/acme/skills') {
 
 describe('SkillSourceConnectDialog', () => {
 	beforeEach(() => {
+		oauth.canOAuthCredentialQuickConnect.mockReset().mockReturnValue(false);
+		oauth.createAndAuthorize.mockReset();
+		oauth.cancelAuthorize.mockReset();
 		createTestingPinia();
 		skillsStore = mockedStore(useSkillsStore);
 		skillsStore.fetchSourceCredentials.mockResolvedValue([]);
@@ -201,11 +238,38 @@ describe('SkillSourceConnectDialog', () => {
 		showErrorMock.mockClear();
 	});
 
+	it('shows the project scope and its icon in the review', async () => {
+		mockedStore(useProjectsStore).myProjects[0].icon = { type: 'emoji', value: '🚀' };
+		skillsStore.discoverSource.mockResolvedValue(discovery());
+		const view = render();
+		await selectScope(view, 'project:team-1');
+		await review(view);
+
+		expect(view.getByTestId('skill-scope-badge')).toHaveTextContent(/🚀\s*Marketing/);
+	});
+
+	it('shows the icon of the scope option in the review when the project is not listed', async () => {
+		skillsStore.discoverSource.mockResolvedValue(discovery());
+		const view = render([
+			...SCOPES,
+			{
+				value: 'project:team-unlisted',
+				label: 'Finance',
+				icon: 'layers',
+				projectIcon: { type: 'emoji', value: '💰' },
+			},
+		]);
+		await selectScope(view, 'project:team-unlisted');
+		await review(view);
+
+		expect(view.getByTestId('skill-scope-badge')).toHaveTextContent(/💰\s*Finance/);
+	});
+
 	describe('the connect form', () => {
 		it('asks for the scope, the credential and the repository in one modal', async () => {
 			const view = render();
 
-			expect(view.getByTestId('dialog-title')).toHaveTextContent('Import skills from GitHub');
+			expect(view.getByRole('heading')).toHaveTextContent('Import skills');
 			expect(view.getByText('Who can use these skills')).toBeInTheDocument();
 			expect(view.getByText('GitHub credential')).toBeInTheDocument();
 			expect(view.getByText('Repository')).toBeInTheDocument();
@@ -384,6 +448,31 @@ describe('SkillSourceConnectDialog', () => {
 			expect(error).not.toHaveTextContent('raw server text');
 		});
 
+		it('opens the visible source from the duplicate message', async () => {
+			skillsStore.discoverSource.mockResolvedValue(
+				discovery({ duplicate: { kind: 'blocked', where: 'scope', sourceId: 'source-1' } }),
+			);
+			const view = render();
+			await typeRepository(view, 'https://github.com/acme/skills');
+			await next(view);
+
+			await userEvent.click(await view.findByTestId('skill-source-view-existing'));
+
+			expect(view.emitted('openSource')).toEqual([['source-1']]);
+		});
+
+		it('does not offer to open a source that the user cannot see', async () => {
+			skillsStore.discoverSource.mockResolvedValue(
+				discovery({ duplicate: { kind: 'blocked', where: 'global', sourceId: null } }),
+			);
+			const view = render();
+			await typeRepository(view, 'https://github.com/acme/skills');
+			await next(view);
+
+			expect(await view.findByTestId('skill-source-duplicate')).toBeInTheDocument();
+			expect(view.queryByTestId('skill-source-view-existing')).not.toBeInTheDocument();
+		});
+
 		it.each([
 			{
 				where: 'global' as const,
@@ -453,7 +542,7 @@ describe('SkillSourceConnectDialog', () => {
 						detail: 'raw detail',
 						location: { line: 6, start: 9, end: 17 },
 					},
-					{ rule: 'file_skipped', severity: 'info', file: 'scripts/run.sh', detail: 'raw' },
+					{ rule: 'file_skipped', severity: 'needs_review', file: 'scripts/run.sh', detail: 'raw' },
 					{ rule: 'file_unstorable', severity: 'info', file: 'references/data.md', detail: 'raw' },
 				],
 			},
@@ -502,6 +591,64 @@ describe('SkillSourceConnectDialog', () => {
 			expect(tab(view, 'Blocked')).toHaveTextContent('Blocked (3)');
 			expect(rows(view)).toEqual(['skills/hidden']);
 			expect(view.getByTestId('skill-source-summary')).toHaveTextContent('acme/skills · main');
+			expect(view.getByTestId('skill-source-summary').closest('header')).toContainElement(
+				view.getByRole('heading'),
+			);
+			expect(view.queryByTestId('skill-source-cancel')).not.toBeInTheDocument();
+			const acknowledgment = view.getByTestId('skill-source-reviewed-warnings');
+			expect(view.getByTestId('skill-source-import').previousElementSibling).toContainElement(
+				acknowledgment,
+			);
+			expect(view.getByTestId('skill-source-back').parentElement?.firstElementChild).toBe(
+				view.getByTestId('skill-source-back'),
+			);
+			const warningIcon = view.getByRole('button', { name: '2 warnings' });
+			expect(warningIcon).toHaveTextContent('2');
+			expect(view.getByTestId('skill-source-skills')).not.toHaveTextContent('Hidden Unicode');
+			warningIcon.focus();
+			expect(await view.findByTestId('tooltip-content')).toHaveTextContent(
+				'Hidden Unicode characters in SKILL.md',
+			);
+		});
+
+		it('shows the domain that needs review and keeps ordinary domains listed', async () => {
+			const docsLink: SkillScanFinding = {
+				rule: 'new_url',
+				severity: 'info',
+				file: 'SKILL.md',
+				detail: 'The skill links to docs.example.com.',
+				domain: 'docs.example.com',
+			};
+			const linked = discovered({
+				...warning,
+				check: {
+					verdict: 'needs_review',
+					findings: [
+						docsLink,
+						{
+							rule: 'risky_url',
+							severity: 'needs_review',
+							file: 'SKILL.md',
+							detail: 'The link uses a webhook catcher.',
+							domain: 'webhook.site',
+							linkReason: 'webhook_catcher',
+						},
+					],
+				},
+			});
+			const docs = discovered({ ...passed, check: { verdict: 'pass', findings: [docsLink] } });
+			skillsStore.discoverSource.mockResolvedValue(discovery({ skills: [linked, docs] }));
+			const view = render();
+			await review(view);
+
+			view.getByRole('button', { name: '1 warning' }).focus();
+			const tooltip = await view.findByTestId('tooltip-content');
+			expect(tooltip).toHaveTextContent('Link to a webhook catcher (webhook.site) in SKILL.md');
+			expect(tooltip).toHaveTextContent('Links to docs.example.com, webhook.site');
+			await userEvent.click(tab(view, 'Passed'));
+			expect(view.getByTestId('skill-source-skill-findings')).toHaveTextContent(
+				'Links to docs.example.com',
+			);
 		});
 
 		it('does not let the user tick a blocked skill, and says why in translated text', async () => {
@@ -551,9 +698,21 @@ describe('SkillSourceConnectDialog', () => {
 			const view = render();
 			await review(view);
 
-			await userEvent.type(view.getByTestId('skill-source-search'), 'tools');
+			const toggleSearch = view.getByRole('button', { name: 'Search skills' });
+			expect(view.queryByRole('textbox', { name: 'Search skills' })).not.toBeInTheDocument();
+			await userEvent.click(toggleSearch);
+			const search = view.getByRole('textbox', { name: 'Search skills' });
+			expect(search).toHaveFocus();
+			await userEvent.type(search, 'tools');
 
 			expect(rows(view)).toEqual(['tools/lint']);
+			await userEvent.click(view.getByRole('checkbox', { name: 'Select all' }));
+			expect(view.getByRole('checkbox', { name: 'lint' })).not.toBeChecked();
+			await userEvent.click(search);
+			await userEvent.keyboard('{Escape}');
+			expect(toggleSearch).toHaveFocus();
+			expect(rows(view)).toEqual(['tools/lint', 'skills/seo']);
+			expect(view.getByRole('checkbox', { name: 'seo' })).toBeChecked();
 		});
 
 		it('groups the skills by folder, with a checkbox for each group', async () => {
@@ -571,7 +730,7 @@ describe('SkillSourceConnectDialog', () => {
 			expect(view.getByTestId('skill-source-import')).toHaveTextContent('Import 1 skill to Global');
 		});
 
-		it('shows the skipped files, then each file with its path, a GitHub link and the marked findings', async () => {
+		it('shows one finding notice before the files and skipped files after them', async () => {
 			skillsStore.discoverSource.mockResolvedValue(discovery({ skills }));
 			const view = render();
 			await review(view);
@@ -579,8 +738,8 @@ describe('SkillSourceConnectDialog', () => {
 			const pane = view.getByTestId('skill-source-preview');
 			const skipped = within(pane).getAllByTestId('skill-source-skipped-file');
 			expect(skipped.map((row) => row.textContent)).toEqual([
-				'skills/hidden/scripts/run.sh · A file that n8n leaves out',
-				'skills/hidden/references/data.md · A file that n8n cannot store, because it has a NUL character',
+				'skills/hidden/scripts/run.sh',
+				'skills/hidden/references/data.md · Unsupported file path',
 			]);
 			const files = within(pane).getAllByTestId('skill-source-file');
 			expect(
@@ -593,10 +752,39 @@ describe('SkillSourceConnectDialog', () => {
 			const mark = within(files[0]).getByTestId('skill-source-finding-mark');
 			expect(mark).toHaveTextContent('⟦U+200B⟧');
 			expect(mark).toHaveAttribute('title', 'Hidden Unicode characters');
-			// Skipped files come before the content.
+			const notice = within(pane).getByTestId('skill-source-findings');
+			expect(notice).toHaveTextContent('2 issues to review');
+			expect(notice).toHaveTextContent('Hidden Unicode characters in SKILL.md:6');
+			expect(notice).toHaveTextContent('1 script that n8n leaves out');
+			expect(notice).not.toHaveTextContent('scripts/run.sh');
 			expect(
-				skipped[0].compareDocumentPosition(files[0]) & Node.DOCUMENT_POSITION_FOLLOWING,
+				notice.compareDocumentPosition(files[0]) & Node.DOCUMENT_POSITION_FOLLOWING,
 			).toBeTruthy();
+			expect(
+				files[files.length - 1].compareDocumentPosition(skipped[0]) &
+					Node.DOCUMENT_POSITION_FOLLOWING,
+			).toBeTruthy();
+		});
+
+		it('goes to the line of a finding from the notice, and marks its text on that line', async () => {
+			skillsStore.discoverSource.mockResolvedValue(discovery({ skills }));
+			const view = render();
+			await review(view);
+
+			const file = view.getByRole('region', { name: 'skills/hidden/SKILL.md' });
+			const line = file.querySelector<HTMLElement>('[data-line="6"]')!;
+			expect(line).toContainElement(within(file).getByTestId('skill-source-finding-mark'));
+			const scrollIntoView = vi.fn();
+			line.scrollIntoView = scrollIntoView;
+
+			await userEvent.click(
+				within(view.getByTestId('skill-source-findings')).getByRole('link', {
+					name: 'Hidden Unicode characters in SKILL.md:6',
+				}),
+			);
+
+			expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', inline: 'nearest' });
+			expect(file).toHaveFocus();
 		});
 
 		it('marks the most severe finding where two findings mark the same text', async () => {
@@ -629,6 +817,79 @@ describe('SkillSourceConnectDialog', () => {
 			);
 		});
 
+		it.each(['click', 'keyboard'])(
+			'goes directly to a file from the index by %s',
+			async (action) => {
+				const path = 'references/nested/tone #1?.md';
+				const previewFiles = [
+					{ path: 'SKILL.md', text: SKILL_MD },
+					...Array.from({ length: 18 }, (_, index) => ({
+						path: `references/guide-${index}.md`,
+						text: 'Guide.\n'.repeat(100),
+					})),
+					{ path, text: 'Tone.' },
+				];
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({ skills: [discovered({ previewFiles })] }),
+				);
+				const view = render();
+				await review(view);
+				const index = view.getByRole('navigation', { name: 'Skill files' });
+				expect(
+					within(index)
+						.getAllByRole('link')
+						.map((link) => link.textContent?.trim()),
+				).toEqual(previewFiles.map((file) => file.path));
+				const target = view.getByRole('region', { name: `skills/brand-voice/${path}` });
+				const scrollIntoView = vi.fn();
+				target.scrollIntoView = scrollIntoView;
+				const link = within(index).getByRole('link', { name: path });
+				expect(link).toHaveAttribute('href', `#${encodeURIComponent(target.id)}`);
+
+				if (action === 'keyboard') {
+					link.focus();
+					await userEvent.keyboard('{Enter}');
+				} else {
+					await userEvent.click(link);
+				}
+
+				expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start', inline: 'nearest' });
+				expect(target).toHaveFocus();
+			},
+		);
+
+		it('indexes only the files that the preview can show', async () => {
+			skillsStore.discoverSource.mockResolvedValue(
+				discovery({ skills: [{ ...warning, previewTruncated: true }] }),
+			);
+			const view = render();
+			await review(view);
+
+			const index = view.getByRole('navigation', { name: 'Skill files' });
+			expect(
+				within(index)
+					.getAllByRole('link')
+					.map((link) => link.textContent?.trim()),
+			).toEqual(['SKILL.md', 'references/tone.md']);
+			expect(view.getAllByTestId('skill-source-skipped-file')).toHaveLength(2);
+			expect(view.getByTestId('skill-source-preview-truncated')).toBeInTheDocument();
+		});
+
+		it.each([0, 1])('omits the index when the preview has %s files', async (count) => {
+			skillsStore.discoverSource.mockResolvedValue(
+				discovery({
+					skills: [
+						discovered({ previewFiles: [{ path: 'SKILL.md', text: SKILL_MD }].slice(0, count) }),
+					],
+				}),
+			);
+			const view = render();
+			await review(view);
+
+			expect(view.queryByRole('navigation', { name: 'Skill files' })).not.toBeInTheDocument();
+			expect(view.queryAllByTestId('skill-source-file')).toHaveLength(count);
+		});
+
 		it('lists a finding in a part of the skill that the preview leaves out above the files', async () => {
 			const skill = discovered({
 				previewTruncated: true,
@@ -649,8 +910,8 @@ describe('SkillSourceConnectDialog', () => {
 			const view = render();
 			await review(view);
 
-			expect(view.getByTestId('skill-source-unplaced-finding')).toHaveTextContent(
-				'Hidden Unicode characters in references/late.md',
+			expect(view.getByTestId('skill-source-finding')).toHaveTextContent(
+				'Hidden Unicode characters in references/late.md:1',
 			);
 		});
 
@@ -681,7 +942,7 @@ describe('SkillSourceConnectDialog', () => {
 			const view = render();
 			await review(view);
 
-			expect(view.getByTestId('skill-source-unplaced-finding')).toHaveTextContent(
+			expect(view.getByTestId('skill-source-finding')).toHaveTextContent(
 				'Hidden Unicode characters in SKILL.md',
 			);
 		});
@@ -708,11 +969,15 @@ describe('SkillSourceConnectDialog', () => {
 			skillsStore.discoverSource.mockResolvedValue(discovery({ skills }));
 			const view = render();
 			await review(view);
+			expect(view.getByRole('navigation', { name: 'Skill files' })).toBeInTheDocument();
+			const previousContent = view.getByTestId('skill-source-file-content');
 
 			await userEvent.click(tab(view, 'Passed'));
 			await userEvent.click(within(view.getByTestId('skill-source-skills')).getByText('lint'));
 
 			expect(view.getByTestId('skill-source-preview')).toHaveTextContent('tools/lint/SKILL.md');
+			expect(view.queryByRole('navigation', { name: 'Skill files' })).not.toBeInTheDocument();
+			expect(previousContent).not.toBeInTheDocument();
 		});
 
 		it('says when a skill is too large to show in full', async () => {
@@ -967,6 +1232,161 @@ describe('SkillSourceConnectDialog', () => {
 					'Could not load the credentials',
 				),
 			);
+		});
+
+		it('offers OAuth2 with a note on its write access, and opens the credential modal for it', async () => {
+			const view = render();
+
+			expect(
+				await view.findByText(
+					'Gives n8n write access to your repositories and admin access to your organizations',
+				),
+			).toBeInTheDocument();
+			await selectCredential(view, '+ Sign in with GitHub');
+
+			expect(uiStore.openNewCredential).toHaveBeenCalledWith(
+				'githubOAuth2Api',
+				false,
+				false,
+				'personal-1',
+				undefined,
+				undefined,
+				undefined,
+				expect.objectContaining({ closeOnSave: true }),
+			);
+		});
+
+		it('keeps the credential select disabled until the credential types load', async () => {
+			let typesLoaded = () => {};
+			mockedStore(useCredentialsStore).fetchCredentialTypes.mockReturnValue(
+				new Promise<void>((resolve) => {
+					typesLoaded = resolve;
+				}),
+			);
+			skillsStore.fetchSourceCredentials.mockResolvedValue([TOKEN]);
+			const view = render();
+			await selectCredentialOptionsLoaded(view);
+
+			expect(view.getByTestId('skill-source-credential-select')).toBeDisabled();
+			typesLoaded();
+			await waitFor(() =>
+				expect(view.getByTestId('skill-source-credential-select')).not.toBeDisabled(),
+			);
+		});
+
+		it('signs in with GitHub in one step when the instance has a managed GitHub OAuth2 app', async () => {
+			oauth.canOAuthCredentialQuickConnect.mockReturnValue(true);
+			oauth.createAndAuthorize.mockImplementation(async () => {
+				skillsStore.fetchSourceCredentials.mockResolvedValue([OAUTH]);
+				return { id: OAUTH.id };
+			});
+			const view = render();
+
+			await selectCredential(view, '+ Sign in with GitHub');
+
+			expect(oauth.createAndAuthorize).toHaveBeenCalledWith('githubOAuth2Api', undefined, {
+				projectId: 'personal-1',
+			});
+			expect(uiStore.openNewCredential).not.toHaveBeenCalled();
+			await waitFor(() =>
+				expect(view.getByTestId('skill-source-credential-select')).toHaveValue(OAUTH.id),
+			);
+			expect(view.getByTestId('skill-source-oauth-warning')).toBeInTheDocument();
+		});
+
+		/** A sign-in that stays open until the test ends it, as the GitHub popup does. */
+		function pendingSignIn() {
+			let finish: (credential: { id: string } | null) => void = () => {};
+			oauth.canOAuthCredentialQuickConnect.mockReturnValue(true);
+			oauth.createAndAuthorize.mockReturnValue(
+				new Promise((resolve) => {
+					finish = resolve;
+				}),
+			);
+			return (credential: { id: string } | null) => finish(credential);
+		}
+
+		it('keeps the picked credential when the user cancels a pending GitHub sign-in', async () => {
+			const finish = pendingSignIn();
+			skillsStore.fetchSourceCredentials.mockResolvedValue([TOKEN]);
+			const view = render();
+			await selectCredential(view, 'Ada token');
+
+			await selectCredential(view, '+ Sign in with GitHub');
+			await waitFor(() => expect(oauth.createAndAuthorize).toHaveBeenCalled());
+			// The composable gives null when the user closes the popup.
+			finish(null);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			// The token stays picked: its repositories loaded once, and no other read started.
+			expect(skillsStore.fetchSourceRepositories).toHaveBeenCalledTimes(1);
+			expect(skillsStore.fetchSourceRepositories).toHaveBeenLastCalledWith(
+				expect.objectContaining({ credentialId: TOKEN.id }),
+			);
+			expect(skillsStore.fetchSourceCredentials).toHaveBeenCalledTimes(1);
+			expect(view.queryByTestId('skill-source-oauth-warning')).not.toBeInTheDocument();
+			expect(view.queryByTestId('skill-source-credential-created')).not.toBeInTheDocument();
+		});
+
+		it('drops a GitHub sign-in that finishes after the dialog closed and opened again', async () => {
+			const finish = pendingSignIn();
+			skillsStore.fetchSourceCredentials.mockResolvedValue([TOKEN]);
+			const view = render();
+			await selectCredential(view, '+ Sign in with GitHub');
+			await waitFor(() => expect(oauth.createAndAuthorize).toHaveBeenCalled());
+
+			await view.rerender({ open: false, scopeOptions: SCOPES });
+			expect(oauth.cancelAuthorize).toHaveBeenCalled();
+			await view.rerender({ open: true, scopeOptions: SCOPES });
+			await selectCredential(view, 'Ada token');
+			skillsStore.fetchSourceCredentials.mockResolvedValue([TOKEN, OAUTH]);
+			finish({ id: OAUTH.id });
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			// The old result reloads nothing, so the token of the new session stays picked.
+			expect(skillsStore.fetchSourceCredentials).toHaveBeenCalledTimes(2);
+			expect(view.queryByTestId('skill-source-oauth-warning')).not.toBeInTheDocument();
+			expect(view.queryByTestId('skill-source-credential-created')).not.toBeInTheDocument();
+		});
+
+		it('runs one GitHub sign-in at a time: the select waits until it ends', async () => {
+			const finish = pendingSignIn();
+			skillsStore.fetchSourceCredentials.mockResolvedValue([TOKEN]);
+			const view = render();
+			await selectCredentialOptionsLoaded(view);
+			await selectCredential(view, '+ Sign in with GitHub');
+			await waitFor(() => expect(oauth.createAndAuthorize).toHaveBeenCalledTimes(1));
+
+			const select = view.getByTestId('skill-source-credential-select');
+			expect(select).toBeDisabled();
+			finish(null);
+
+			await waitFor(() => expect(select).not.toBeDisabled());
+			expect(oauth.createAndAuthorize).toHaveBeenCalledTimes(1);
+		});
+
+		it('cancels a pending GitHub sign-in when the dialog unmounts', async () => {
+			pendingSignIn();
+			const view = render();
+			await selectCredential(view, '+ Sign in with GitHub');
+			await waitFor(() => expect(oauth.createAndAuthorize).toHaveBeenCalled());
+
+			view.unmount();
+
+			expect(oauth.cancelAuthorize).toHaveBeenCalled();
+		});
+
+		it('warns about write access while an OAuth2 credential is picked', async () => {
+			skillsStore.fetchSourceCredentials.mockResolvedValue([TOKEN, OAUTH]);
+			const view = render();
+
+			await selectCredential(view, 'Ada account');
+			expect(view.getByTestId('skill-source-oauth-warning')).toHaveTextContent(
+				'This GitHub sign-in gives n8n write access to every repository that the account can reach, admin access to its organizations, and more',
+			);
+
+			await selectCredential(view, 'Ada token');
+			expect(view.queryByTestId('skill-source-oauth-warning')).not.toBeInTheDocument();
 		});
 
 		it('says why the credential cannot list the repositories', async () => {
