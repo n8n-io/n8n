@@ -200,7 +200,8 @@ function lookupDeprecatedModel(
 }
 
 /**
- * Active catalog models of the same family as `modelId`, newest first. Never
+ * Active catalog models of the same family as `modelId`, newest first, and
+ * tool-capable models when the family has them. Never
  * suggests models of another family: the newest models of a provider are often
  * special-purpose variants.
  */
@@ -210,8 +211,12 @@ function suggestSameFamilyModels(provider: ProviderInfo | undefined, modelId: st
 		lookupDeprecatedModel(provider, modelId)?.family;
 	if (!provider || !family) return [];
 	const current = new Set(catalogIdCandidates(modelId));
-	return Object.values(provider.models)
-		.filter((model) => model.family === family && !current.has(model.id))
+	const sameFamily = Object.values(provider.models).filter(
+		(model) => model.family === family && !current.has(model.id),
+	);
+	// Prefer models that can call tools, because agents need them.
+	const toolCapable = sameFamily.filter((model) => model.toolCall);
+	return (toolCapable.length > 0 ? toolCapable : sameFamily)
 		.sort(compareByReleaseDateDesc)
 		.slice(0, MAX_REPLACEMENT_SUGGESTIONS)
 		.map((model) => model.id);

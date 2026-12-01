@@ -139,6 +139,8 @@ export async function compileCandidateWorkflow({
 			preparationContext,
 			await buildCredentialMap(context.credentialService),
 		);
+		// Save preparation changes parameters, so keep the state right after resolution.
+		const resolvedWorkflow = structuredClone(compiled.workflow);
 		await prepareWorkflowForSave(compiled.workflow, baseline.workflowId, preparationContext);
 		const modelWarnings: ValidationWarning[] = [];
 		for (const node of compiled.workflow.nodes) {
@@ -153,6 +155,7 @@ export async function compileCandidateWorkflow({
 		for (const nodeName of restoreAutoAttachedCredentials({
 			workflow: compiled.workflow,
 			authoredWorkflow,
+			resolvedWorkflow,
 			savedWorkflow: original,
 			findings: modelWarnings,
 			downgraded: downgradedModelWarnings,

@@ -371,35 +371,64 @@ function downgradedNodeNames(
 }
 
 /**
- * Give back the builder's credentials and parameters to nodes whose finding a
- * downgrade made informational, when credential resolution changed their
- * credentials on its own. The finding is about those new credentials, so the
- * save must not keep them. The node then stays as the user saved it.
+ * Give back the builder's credentials to nodes whose finding a downgrade made
+ * informational, when credential resolution changed their credentials on its
+ * own. The finding is about those new credentials, so the save must not keep
+ * them. The node then stays as the user saved it. Parameters that resolution
+ * changed with the credentials go back too. Other parameter changes stay, for
+ * example setup values that save preparation restored.
+ * `resolvedWorkflow` is the workflow right after credential resolution. It is
+ * `workflow` when nothing changed the workflow since then.
  * Returns the names of the nodes that changed.
  */
 export function restoreAutoAttachedCredentials(input: {
 	workflow: WorkflowJSON;
 	authoredWorkflow: WorkflowJSON;
+	resolvedWorkflow?: WorkflowJSON;
 	savedWorkflow: WorkflowJSON | undefined;
 	findings: ValidationWarning[];
 	downgraded: ValidationWarning[];
 }): string[] {
 	if (!input.savedWorkflow) return [];
 	const findCounterpart = counterpartFinder(input.savedWorkflow);
-	const authoredByName = new Map(input.authoredWorkflow.nodes.map((node) => [node.name, node]));
+	const authoredByName = nodesByName(input.authoredWorkflow);
+	const resolvedByName = nodesByName(input.resolvedWorkflow ?? input.workflow);
 	const downgradedNames = downgradedNodeNames(input.findings, input.downgraded);
 	const restored: string[] = [];
 	for (const node of input.workflow.nodes) {
 		if (!node.name || !downgradedNames.has(node.name)) continue;
 		const authored = authoredByName.get(node.name);
+		const resolved = resolvedByName.get(node.name);
 		const saved = findCounterpart(node);
-		if (!authored || !saved || !isAutoAttached(node, authored, saved)) continue;
+		if (!authored || !resolved || !saved || !isAutoAttached(resolved, authored, saved)) continue;
 		node.credentials = structuredClone(authored.credentials);
 		if (node.credentials === undefined) delete node.credentials;
-		node.parameters = structuredClone(authored.parameters);
+		node.parameters = undoResolutionParameters(node, authored, resolved);
 		restored.push(node.name);
 	}
 	return restored;
+}
+
+function nodesByName(workflow: WorkflowJSON): Map<string | undefined, NodeJSON> {
+	return new Map(workflow.nodes.map((node) => [node.name, node]));
+}
+
+/** The node parameters, with each key that credential resolution changed set back to the builder's value. */
+function undoResolutionParameters(
+	node: NodeJSON,
+	authored: NodeJSON,
+	resolved: NodeJSON,
+): NodeJSON['parameters'] {
+	const authoredParameters = authored.parameters ?? {};
+	const resolvedParameters = resolved.parameters ?? {};
+	const parameters = { ...node.parameters };
+	const keys = new Set([...Object.keys(authoredParameters), ...Object.keys(resolvedParameters)]);
+	for (const key of keys) {
+		if (isDeepStrictEqual(authoredParameters[key], resolvedParameters[key])) continue;
+		if (authoredParameters[key] === undefined) delete parameters[key];
+		else parameters[key] = structuredClone(authoredParameters[key]);
+	}
+	return parameters;
 }
 
 /** The builder kept the saved credentials, and credential resolution replaced them. */

@@ -290,6 +290,50 @@ describe('chat-model-validation', () => {
 		expect(recovery.suggestionsByNodeName.size).toBe(0);
 	});
 
+	it('suggests the three newest tool-capable models of the same family, newest first', async () => {
+		const model = (id: string, releaseDate: string, toolCall = true) => ({
+			id,
+			name: id,
+			family: 'gpt-mini',
+			releaseDate,
+			toolCall,
+		});
+		getCachedCatalogMock.mockResolvedValue({
+			openai: {
+				id: 'openai',
+				name: 'OpenAI',
+				deprecatedModelIds: [],
+				models: {
+					'mini-2024': model('mini-2024', '2024-07-01'),
+					'mini-2025': model('mini-2025', '2025-08-01'),
+					'mini-2026-a': model('mini-2026-a', '2026-03-01'),
+					'mini-2026-b': model('mini-2026-b', '2026-06-01'),
+					'mini-audio': model('mini-audio', '2026-09-01', false),
+					'mini-2023': model('mini-2023', '2023-01-01'),
+				},
+			},
+		});
+		const context = { credentialService: {} } as unknown as InstanceAiContext;
+
+		const recovery = await collectChatModelRecoveryContext(
+			context,
+			[
+				{
+					name: 'OpenAI Chat Model',
+					type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+					parameters: { model: 'mini-2023' },
+				},
+			],
+			undefined,
+		);
+
+		expect(recovery.suggestionsByNodeName.get('OpenAI Chat Model')).toEqual([
+			'mini-2026-b',
+			'mini-2026-a',
+			'mini-2025',
+		]);
+	});
+
 	it('collects recovery context with per-node suggestions and gateway availability', async () => {
 		getCachedCatalogMock.mockResolvedValue(recoveryCatalog);
 		const isAiGatewayCredentialType = vi.fn().mockResolvedValue(true);
