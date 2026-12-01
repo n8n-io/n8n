@@ -65,6 +65,7 @@ import { TagService } from '@/services/tag.service';
 import { assertNever } from '@/utils';
 import { validateWorkflowNodeGroups, sanitizeNodeGroupDescriptions } from '@/workflow-helpers';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
+import { sortSubWorkflowsFirst } from '@/workflows/sub-workflow-order';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 import { WorkflowMutationHooksProxy, WorkflowPublishGuardProxy } from '@n8n/backend-services';
@@ -125,6 +126,18 @@ type ImportVersionIdOptions = {
 	/** The versionId in the file from Git */
 	pulledVersionId: string;
 	shouldPublishAfterImport: boolean;
+};
+
+type PendingWorkflowPublish = {
+	id: string;
+	versionId: string;
+	nodes: INode[];
+	result: WorkflowImportResult;
+};
+
+type SingleWorkflowImportOutcome = {
+	result: WorkflowImportResult;
+	pendingPublish?: Omit<PendingWorkflowPublish, 'result'>;
 };
 
 const toStatusOwner = (project: Project | undefined): StatusResourceOwner | undefined => {
@@ -844,13 +857,14 @@ export class SourceControlImportService {
 		const folders = await this.folderRepository.find({ select: ['id'] });
 		const existingFolderIds = folders.map((f) => f.id);
 
-		const importWorkflowsResult = [];
+		const importWorkflowsResult: WorkflowImportResult[] = [];
+		const pendingPublishes: PendingWorkflowPublish[] = [];
 
 		// Due to SQLite concurrency issues, we cannot save all workflows at once
 		// as project creation might cause constraint issues.
 		// We must iterate over the array and run the whole process workflow by workflow
 		for (const candidate of candidates) {
-			const result = await this.importSingleWorkflowFromFile(
+			const imported = await this.importSingleWorkflowFromFile(
 				candidate,
 				userId,
 				autoPublish,
@@ -859,12 +873,46 @@ export class SourceControlImportService {
 				personalProject,
 			);
 
-			if (result) {
-				importWorkflowsResult.push(result);
+			if (imported) {
+				importWorkflowsResult.push(imported.result);
+				if (imported.pendingPublish) {
+					pendingPublishes.push({ ...imported.pendingPublish, result: imported.result });
+				}
 			}
 		}
 
+		// Publish after all workflows are saved so sub-workflows publish before callers.
+		await this.publishImportedWorkflows(pendingPublishes, userId);
+
 		return importWorkflowsResult;
+	}
+
+	private async publishImportedWorkflows(
+		pendingPublishes: PendingWorkflowPublish[],
+		userId: string,
+	): Promise<void> {
+		if (pendingPublishes.length === 0) return;
+
+		const { ordered, cyclic } = sortSubWorkflowsFirst(pendingPublishes, ({ id, nodes }) => ({
+			id,
+			nodes,
+		}));
+
+		if (cyclic.length > 0) {
+			this.logger.warn(
+				`Detected circular sub-workflow references among pulled workflows: [${cyclic.map((w) => w.id).join(', ')}]. Publishing them in original order.`,
+			);
+		}
+
+		for (const { id, versionId, result } of ordered) {
+			const publishResult = await this.publishWorkflow(id, versionId, userId);
+			if (!publishResult.success) {
+				result.publishingError = publishResult.error;
+				if (publishResult.errorDetails) {
+					result.publishingErrorDetails = publishResult.errorDetails;
+				}
+			}
+		}
 	}
 
 	private async importSingleWorkflowFromFile(
@@ -874,7 +922,7 @@ export class SourceControlImportService {
 		existingWorkflows: WorkflowEntity[],
 		existingFolderIds: string[],
 		personalProject: Project,
-	): Promise<WorkflowImportResult | undefined> {
+	): Promise<SingleWorkflowImportOutcome | undefined> {
 		this.logger.debug(`Importing workflow file ${candidate.file}`);
 
 		const importedWorkflow = await this.parseWorkflowFromFile(candidate.file);
@@ -956,9 +1004,11 @@ export class SourceControlImportService {
 			this.logger.warn(`Skipping workflow ${id}: blocked by the content-import policy`);
 
 			return {
-				id,
-				name: candidate.file,
-				contentImportPolicy: { violations: error.violations, checkErrors: [] },
+				result: {
+					id,
+					name: candidate.file,
+					contentImportPolicy: { violations: error.violations, checkErrors: [] },
+				},
 			};
 		}
 
@@ -978,9 +1028,6 @@ export class SourceControlImportService {
 			shouldPublishAfterImport,
 		});
 		importedWorkflow.versionId = importVersionId;
-
-		let finalPublishingError = publishingError;
-		let finalPublishingErrorDetails = publishingErrorDetails;
 
 		const parentFolderId = importedWorkflow.parentFolderId ?? '';
 
@@ -1031,21 +1078,23 @@ export class SourceControlImportService {
 			await this.workflowMutationHooks.afterWorkflowsTransferred([id], null);
 		}
 
-		// Now publish the workflow if needed (after history is saved)
-		if (shouldPublishAfterImport) {
-			const publishResult = await this.publishWorkflow(id, importVersionId, userId);
-			if (!publishResult.success) {
-				finalPublishingError = publishResult.error;
-				finalPublishingErrorDetails = publishResult.errorDetails;
-			}
-		}
-
-		return {
+		const result: WorkflowImportResult = {
 			id,
 			name: candidate.file,
-			publishingError: finalPublishingError,
-			...(finalPublishingErrorDetails && {
-				publishingErrorDetails: finalPublishingErrorDetails,
+			publishingError,
+			...(publishingErrorDetails && {
+				publishingErrorDetails,
+			}),
+		};
+
+		return {
+			result,
+			...(shouldPublishAfterImport && {
+				pendingPublish: {
+					id,
+					versionId: importVersionId,
+					nodes,
+				},
 			}),
 		};
 	}

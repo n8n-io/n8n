@@ -1042,6 +1042,7 @@ describe('SourceControlImportService', () => {
 				folderRepository.find.mockResolvedValue([]);
 				workflowRepository.upsertImportedContent.mockResolvedValue('workflow1');
 				userRepository.findOne.mockResolvedValue(mockPerson);
+				workflowService.activateWorkflowFromSourceControlPull.mockResolvedValue(mock());
 			});
 
 			it('should preserve existing active state of an active workflow with autoPublish="none"', async () => {
@@ -1612,6 +1613,227 @@ describe('SourceControlImportService', () => {
 						publishingError: 'Failed to unpublish workflow before import',
 					},
 				]);
+			});
+
+			it('should persist all workflows before publishing them in sub-workflow dependency order', async () => {
+				const executeWorkflowNode = (name: string, targetWorkflowId: string) => ({
+					id: `node-${name}`,
+					name,
+					type: 'n8n-nodes-base.executeWorkflow',
+					typeVersion: 1.2,
+					position: [0, 0],
+					parameters: {
+						source: 'database',
+						workflowId: { __rl: true, mode: 'id', value: targetWorkflowId },
+					},
+				});
+				const workflowA = {
+					id: 'wf-a',
+					name: 'Workflow A',
+					versionId: 'va',
+					nodes: [executeWorkflowNode('Call B', 'wf-b')],
+					connections: {},
+					parentFolderId: null,
+				};
+				const workflowB = {
+					id: 'wf-b',
+					name: 'Workflow B',
+					versionId: 'vb',
+					nodes: [executeWorkflowNode('Call C', 'wf-c')],
+					connections: {},
+					parentFolderId: null,
+				};
+				const workflowC = {
+					id: 'wf-c',
+					name: 'Workflow C',
+					versionId: 'vc',
+					nodes: [],
+					connections: {},
+					parentFolderId: null,
+				};
+
+				workflowRepository.findByIds.mockResolvedValue([]);
+				fsReadFile
+					.mockResolvedValueOnce(JSON.stringify(workflowA))
+					.mockResolvedValueOnce(JSON.stringify(workflowB))
+					.mockResolvedValueOnce(JSON.stringify(workflowC));
+
+				const candidates = [
+					mock<SourceControlledFile>({ file: '/mock/wf-a.json', id: 'wf-a' }),
+					mock<SourceControlledFile>({ file: '/mock/wf-b.json', id: 'wf-b' }),
+					mock<SourceControlledFile>({ file: '/mock/wf-c.json', id: 'wf-c' }),
+				];
+
+				const result = await service.importWorkflowFromWorkFolder(candidates, mockUserId, 'all');
+
+				// Every workflow must be persisted before any workflow is published
+				const lastUpsertOrder = Math.max(
+					...workflowRepository.upsertImportedContent.mock.invocationCallOrder,
+				);
+				const firstPublishOrder = Math.min(
+					...workflowService.activateWorkflowFromSourceControlPull.mock.invocationCallOrder,
+				);
+				expect(lastUpsertOrder).toBeLessThan(firstPublishOrder);
+
+				expect(
+					workflowService.activateWorkflowFromSourceControlPull.mock.calls.map(
+						([, workflowId, versionId]) => [workflowId, versionId],
+					),
+				).toEqual([
+					['wf-c', 'vc'],
+					['wf-b', 'vb'],
+					['wf-a', 'va'],
+				]);
+
+				// Result order still matches candidate order
+				expect(result).toEqual([
+					{ id: 'wf-a', name: '/mock/wf-a.json' },
+					{ id: 'wf-b', name: '/mock/wf-b.json' },
+					{ id: 'wf-c', name: '/mock/wf-c.json' },
+				]);
+			});
+
+			it('should attach publish errors and details to the matching workflow when reordered', async () => {
+				const parent = {
+					id: 'wf-parent',
+					name: 'Parent',
+					versionId: 'v-parent',
+					nodes: [
+						{
+							id: 'call-child',
+							name: 'Call Child',
+							type: 'n8n-nodes-base.executeWorkflow',
+							typeVersion: 1.2,
+							position: [0, 0],
+							parameters: {
+								source: 'database',
+								workflowId: { __rl: true, mode: 'id', value: 'wf-child' },
+							},
+						},
+					],
+					connections: {},
+					parentFolderId: null,
+				};
+				const child = {
+					id: 'wf-child',
+					name: 'Child',
+					versionId: 'v-child',
+					nodes: [],
+					connections: {},
+					parentFolderId: null,
+				};
+
+				workflowRepository.findByIds.mockResolvedValue([]);
+				fsReadFile
+					.mockResolvedValueOnce(JSON.stringify(parent))
+					.mockResolvedValueOnce(JSON.stringify(child));
+				workflowService.activateWorkflowFromSourceControlPull
+					.mockRejectedValueOnce(
+						new WorkflowPublishBlockedError({
+							reason: 'review_pending',
+							workflowReviewRequestId: 'review-child',
+						}),
+					)
+					.mockRejectedValueOnce(new Error('Child workflow is not published'));
+
+				const candidates = [
+					mock<SourceControlledFile>({ file: '/mock/parent.json', id: 'wf-parent' }),
+					mock<SourceControlledFile>({ file: '/mock/child.json', id: 'wf-child' }),
+				];
+
+				const result = await service.importWorkflowFromWorkFolder(candidates, mockUserId, 'all');
+
+				expect(result).toEqual([
+					{
+						id: 'wf-parent',
+						name: '/mock/parent.json',
+						publishingError: 'Child workflow is not published',
+					},
+					{
+						id: 'wf-child',
+						name: '/mock/child.json',
+						publishingError: expect.stringContaining('review is open'),
+						publishingErrorDetails: {
+							reason: 'review_pending',
+							workflowReviewRequestId: 'review-child',
+						},
+					},
+				]);
+			});
+
+			it('should warn on circular sub-workflow references and still publish acyclic workflows first', async () => {
+				const callNode = (targetId: string) => ({
+					id: `call-${targetId}`,
+					name: `Call ${targetId}`,
+					type: 'n8n-nodes-base.executeWorkflow',
+					typeVersion: 1.2,
+					position: [0, 0],
+					parameters: {
+						source: 'database',
+						workflowId: { __rl: true, mode: 'id', value: targetId },
+					},
+				});
+
+				workflowRepository.findByIds.mockResolvedValue([]);
+				fsReadFile
+					.mockResolvedValueOnce(
+						JSON.stringify({
+							id: 'wf-parent',
+							name: 'Parent',
+							versionId: 'v1',
+							nodes: [callNode('wf-child')],
+							connections: {},
+							parentFolderId: null,
+						}),
+					)
+					.mockResolvedValueOnce(
+						JSON.stringify({
+							id: 'wf-cycle-a',
+							name: 'Cycle A',
+							versionId: 'v1',
+							nodes: [callNode('wf-cycle-b')],
+							connections: {},
+							parentFolderId: null,
+						}),
+					)
+					.mockResolvedValueOnce(
+						JSON.stringify({
+							id: 'wf-cycle-b',
+							name: 'Cycle B',
+							versionId: 'v1',
+							nodes: [callNode('wf-cycle-a')],
+							connections: {},
+							parentFolderId: null,
+						}),
+					)
+					.mockResolvedValueOnce(
+						JSON.stringify({
+							id: 'wf-child',
+							name: 'Child',
+							versionId: 'v1',
+							nodes: [],
+							connections: {},
+							parentFolderId: null,
+						}),
+					);
+
+				const candidates = [
+					mock<SourceControlledFile>({ file: '/mock/wf-parent.json', id: 'wf-parent' }),
+					mock<SourceControlledFile>({ file: '/mock/wf-cycle-a.json', id: 'wf-cycle-a' }),
+					mock<SourceControlledFile>({ file: '/mock/wf-cycle-b.json', id: 'wf-cycle-b' }),
+					mock<SourceControlledFile>({ file: '/mock/wf-child.json', id: 'wf-child' }),
+				];
+
+				await service.importWorkflowFromWorkFolder(candidates, mockUserId, 'all');
+
+				expect(mockLogger.warn).toHaveBeenCalledWith(
+					expect.stringContaining('wf-cycle-a, wf-cycle-b'),
+				);
+				expect(
+					workflowService.activateWorkflowFromSourceControlPull.mock.calls.map(
+						([, workflowId]) => workflowId,
+					),
+				).toEqual(['wf-child', 'wf-parent', 'wf-cycle-a', 'wf-cycle-b']);
 			});
 		});
 

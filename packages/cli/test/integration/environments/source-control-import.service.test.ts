@@ -3021,6 +3021,212 @@ describe('SourceControlImportService', () => {
 					activeVersionId: remoteChild.versionId,
 				});
 			});
+
+			it('should republish pre-existing published chained sub-workflows with autoPublish="published"', async () => {
+				const importingUser = await getGlobalOwner();
+				const chain = buildSubWorkflowChain();
+				const { workflowA, workflowB, workflowC } = chain;
+
+				for (const workflow of [workflowC, workflowB, workflowA]) {
+					const initialVersionId = nanoid();
+					await createWorkflowWithHistory(
+						{
+							id: workflow.id,
+							name: workflow.name,
+							versionId: initialVersionId,
+							nodes: workflow.nodes,
+							connections: workflow.connections,
+						},
+						importingUser,
+					);
+					await setActiveVersion(workflow.id, initialVersionId);
+				}
+
+				const candidates = [workflowA, workflowB, workflowC].map((workflow) =>
+					mock<SourceControlledFile>({
+						id: workflow.id,
+						file: putWorkflowFile(workflow.id, workflow),
+					}),
+				);
+
+				const result = await pullService.importWorkflowFromWorkFolder(
+					candidates,
+					importingUser.id,
+					'published',
+				);
+
+				expect(result).toHaveLength(3);
+				expect(result.filter((entry) => entry.publishingError !== undefined)).toEqual([]);
+
+				const [storedA, storedB, storedC] = await Promise.all([
+					workflowRepository.findOneByOrFail({ id: workflowA.id }),
+					workflowRepository.findOneByOrFail({ id: workflowB.id }),
+					workflowRepository.findOneByOrFail({ id: workflowC.id }),
+				]);
+				expect(storedA).toMatchObject({ active: true, activeVersionId: workflowA.versionId });
+				expect(storedB).toMatchObject({ active: true, activeVersionId: workflowB.versionId });
+				expect(storedC).toMatchObject({ active: true, activeVersionId: workflowC.versionId });
+			});
+
+			it('should auto-publish a diamond sub-workflow tree pulled in parent-first order', async () => {
+				const importingUser = await getGlobalOwner();
+				const workflowDId = nanoid();
+				const workflowCId = nanoid();
+				const workflowBId = nanoid();
+				const workflowAId = nanoid();
+
+				const workflowD = makeWorkflowImport({
+					id: workflowDId,
+					name: 'D',
+					nodes: [makeSubWorkflowTriggerNode('trigger-d'), makeNoOpNode('noop-d')],
+					connections: mainConnection(
+						'When Executed by Another Workflow',
+						'No Operation, do nothing',
+					),
+				});
+				const workflowC = makeWorkflowImport({
+					id: workflowCId,
+					name: 'C',
+					nodes: [
+						makeSubWorkflowTriggerNode('trigger-c'),
+						makeExecuteSubWorkflowNode('call-d-from-c', 'Call D', workflowDId),
+					],
+					connections: mainConnection('When Executed by Another Workflow', 'Call D'),
+				});
+				const workflowB = makeWorkflowImport({
+					id: workflowBId,
+					name: 'B',
+					nodes: [
+						makeSubWorkflowTriggerNode('trigger-b'),
+						makeExecuteSubWorkflowNode('call-d-from-b', 'Call D', workflowDId),
+					],
+					connections: mainConnection('When Executed by Another Workflow', 'Call D'),
+				});
+				const workflowA = makeWorkflowImport({
+					id: workflowAId,
+					name: 'A',
+					nodes: [
+						makeWebhookNode(nanoid()),
+						makeExecuteSubWorkflowNode('call-b', 'Call B', workflowBId),
+						makeExecuteSubWorkflowNode('call-c', 'Call C', workflowCId),
+					],
+					connections: {
+						Webhook: {
+							main: [
+								[
+									{ node: 'Call B', type: NodeConnectionTypes.Main, index: 0 },
+									{ node: 'Call C', type: NodeConnectionTypes.Main, index: 0 },
+								],
+							],
+						},
+					},
+				});
+
+				const candidates = [workflowA, workflowB, workflowC, workflowD].map((workflow) =>
+					mock<SourceControlledFile>({
+						id: workflow.id,
+						file: putWorkflowFile(workflow.id, workflow),
+					}),
+				);
+
+				const result = await pullService.importWorkflowFromWorkFolder(
+					candidates,
+					importingUser.id,
+					'all',
+				);
+
+				expect(result).toHaveLength(4);
+				expect(result.filter((entry) => entry.publishingError !== undefined)).toEqual([]);
+
+				const stored = await Promise.all(
+					[workflowA, workflowB, workflowC, workflowD].map(async (workflow) => ({
+						expectedVersionId: workflow.versionId,
+						entity: await workflowRepository.findOneByOrFail({ id: workflow.id }),
+					})),
+				);
+				for (const { expectedVersionId, entity } of stored) {
+					expect(entity).toMatchObject({ active: true, activeVersionId: expectedVersionId });
+				}
+			});
+
+			it('should publish acyclic workflows and report errors for circular sub-workflow references', async () => {
+				const importingUser = await getGlobalOwner();
+				const childId = nanoid();
+				const parentId = nanoid();
+				const cycleAId = nanoid();
+				const cycleBId = nanoid();
+
+				const child = makeWorkflowImport({
+					id: childId,
+					name: 'Child',
+					nodes: [makeSubWorkflowTriggerNode('trigger-child'), makeNoOpNode('noop-child')],
+					connections: mainConnection(
+						'When Executed by Another Workflow',
+						'No Operation, do nothing',
+					),
+				});
+				const parent = makeWorkflowImport({
+					id: parentId,
+					name: 'Parent',
+					nodes: [
+						makeWebhookNode(nanoid()),
+						makeExecuteSubWorkflowNode('call-child', 'Call Child', childId),
+					],
+					connections: mainConnection('Webhook', 'Call Child'),
+				});
+				const cycleA = makeWorkflowImport({
+					id: cycleAId,
+					name: 'Cycle A',
+					nodes: [
+						makeSubWorkflowTriggerNode('trigger-cycle-a'),
+						makeExecuteSubWorkflowNode('call-cycle-b', 'Call Cycle B', cycleBId),
+					],
+					connections: mainConnection('When Executed by Another Workflow', 'Call Cycle B'),
+				});
+				const cycleB = makeWorkflowImport({
+					id: cycleBId,
+					name: 'Cycle B',
+					nodes: [
+						makeSubWorkflowTriggerNode('trigger-cycle-b'),
+						makeExecuteSubWorkflowNode('call-cycle-a', 'Call Cycle A', cycleAId),
+					],
+					connections: mainConnection('When Executed by Another Workflow', 'Call Cycle A'),
+				});
+
+				const candidates = [parent, cycleA, cycleB, child].map((workflow) =>
+					mock<SourceControlledFile>({
+						id: workflow.id,
+						file: putWorkflowFile(workflow.id, workflow),
+					}),
+				);
+
+				const result = await pullService.importWorkflowFromWorkFolder(
+					candidates,
+					importingUser.id,
+					'all',
+				);
+
+				expect(result.map((entry) => entry.id)).toEqual([parentId, cycleAId, cycleBId, childId]);
+				expect(result.find((entry) => entry.id === parentId)?.publishingError).toBeUndefined();
+				expect(result.find((entry) => entry.id === childId)?.publishingError).toBeUndefined();
+				expect(result.find((entry) => entry.id === cycleAId)?.publishingError).toContain(
+					'not published',
+				);
+				expect(result.find((entry) => entry.id === cycleBId)?.publishingError).toContain(
+					'not published',
+				);
+
+				const [storedParent, storedChild, storedCycleA, storedCycleB] = await Promise.all([
+					workflowRepository.findOneByOrFail({ id: parentId }),
+					workflowRepository.findOneByOrFail({ id: childId }),
+					workflowRepository.findOneByOrFail({ id: cycleAId }),
+					workflowRepository.findOneByOrFail({ id: cycleBId }),
+				]);
+				expect(storedParent).toMatchObject({ active: true, activeVersionId: parent.versionId });
+				expect(storedChild).toMatchObject({ active: true, activeVersionId: child.versionId });
+				expect(storedCycleA).toMatchObject({ active: false, activeVersionId: null });
+				expect(storedCycleB).toMatchObject({ active: false, activeVersionId: null });
+			});
 		});
 	});
 
