@@ -126,8 +126,10 @@ The \`integrations\` array controls how the target agent is triggered.
   shows creates and persists the channel configuration without publishing the
   agent; do not follow up with \`agent_builder_patch_config\`/\`agent_builder_write_config\` to write the
   credential.
-- The setup card always creates a new channel credential for this agent and
-  cannot select an existing one. Each agent needs its own Slack app, Telegram
+- For a channel that needs a credential, the setup card always creates a new
+  one for this agent and cannot select an existing one. n8n Chat needs no
+  credential, and the API channel needs one only for Header Auth or JWT Auth.
+  Each agent needs its own Slack app, Telegram
   bot, Discord bot, Teams app, WhatsApp number, or Linear application. Never
   tell the user to pick or reuse an existing credential, app, or bot for a
   channel, even when one with a matching name exists.

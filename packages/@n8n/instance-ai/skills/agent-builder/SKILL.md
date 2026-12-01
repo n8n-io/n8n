@@ -152,13 +152,15 @@ sub-agents:
 
 `agent-context({ type: "integrations" })` returns every chat channel that n8n
 Agents support, each with `capabilities`, `useIntegrationWhen`,
-`useNodeToolWhen`, and `setupSteps`. It is the authoritative source: a channel
-absent from its result is unsupported for Agents.
+`useNodeToolWhen`, and for most channels `setupSteps`. It is the authoritative
+source: a channel absent from its result is unsupported for Agents.
 
 ## Channel setup
 
-- The channel setup card always creates a new credential, app, or bot for this
-  Agent. It cannot select an existing one. Each Agent needs its own: a Slack
+- For a channel that needs a credential, the setup card always creates a new
+  one for this Agent. It cannot select an existing one. n8n Chat needs no
+  credential, and the API channel needs one only for Header Auth or JWT Auth.
+  Each Agent needs its own: a Slack
   app, Telegram bot, Discord bot, Teams app, WhatsApp number, or Linear
   application sends its events to one Agent only.
 - Never tell the user to pick, select, or reuse an existing credential, app, or
@@ -170,6 +172,8 @@ absent from its result is unsupported for Agents.
   the steps from that channel's `setupSteps` in plain words for a
   non-technical user. Name the exact buttons and pages. Do not add steps that
   `setupSteps` does not describe.
+- A channel without `setupSteps` has a card that explains itself. Tell the
+  user to follow the card, and do not invent steps.
 
 When the user asks for a channel that is not supported (for example Instagram
 or Facebook Messenger):

@@ -70,7 +70,7 @@ export class LinearIntegration extends AgentChatIntegration {
 			'Each Agent needs its own Linear OAuth application, because the application sends its webhook to one Agent. Setup always creates a new credential.',
 			'The user needs admin access to the Linear workspace.',
 			'Click Open Linear and create a new OAuth application. Add a name, a description and a URL. Paste the redirect URI and the webhook URL from the card, and under webhooks select Agent session events.',
-			'In the card, click New credential and enter the Client ID, Client secret and Signing secret from the application. Then click Install app.',
+			'In the card, click New credential and enter the Client ID, Client secret and Signing secret from the application. Then click Connect.',
 		],
 	};
 
