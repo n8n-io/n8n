@@ -191,7 +191,7 @@ const versionDescription: INodeTypeDescription = {
 					type: 'options',
 					options: [
 						{
-							name: 'Low Prioirity',
+							name: 'Low Priority',
 							value: 'LOW_PRIORITY',
 							description:
 								'Delays execution of the INSERT until no other clients are reading from the table',
