@@ -3034,12 +3034,12 @@ describe('Canvas', () => {
 		const offscreenNode = () =>
 			createCanvasNodeElement({ id: 'new', label: 'New', position: { x: 2000, y: 1000 } });
 
-		function renderWithSetViewportSpy(nodes: CanvasNode[]) {
+		function renderWithSetViewportSpy(nodes: CanvasNode[], global = {}) {
 			// Canvas reads `setViewport` from the Vue Flow store when it is set up
 			const setViewport = vi.spyOn(useVueFlow(canvasId), 'setViewport');
 			onTestFinished(() => setViewport.mockRestore());
 			const eventBus = createEventBus<CanvasEventBusEvents>();
-			const rendered = renderComponent({ props: { nodes, eventBus } });
+			const rendered = renderComponent({ props: { nodes, eventBus }, global });
 			return { ...rendered, eventBus, setViewport };
 		}
 
@@ -3081,6 +3081,69 @@ describe('Canvas', () => {
 			);
 			const { getSelectedNodes } = useVueFlow(canvasId);
 			expect(getSelectedNodes.value.map(({ id }) => id)).toEqual(['new']);
+		});
+
+		describe('when the graph changes before the requested node mounts', () => {
+			const otherNode = () => createCanvasNodeElement({ id: 'other', label: 'Other' });
+
+			async function requestPanThenUpdateGraphWithoutNode({
+				id = 'new',
+				requestedNodes = [offscreenNode()],
+				global = {},
+			} = {}) {
+				const rendered = renderWithSetViewportSpy([], global);
+				await waitFor(() =>
+					expect(rendered.container.querySelector('.vue-flow')).toBeInTheDocument(),
+				);
+
+				rendered.eventBus.emit('nodes:select', { ids: [id], panIntoView: true });
+
+				await rendered.rerender({ nodes: [otherNode()] });
+				await waitFor(() =>
+					expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(1),
+				);
+
+				await rendered.rerender({ nodes: [otherNode(), ...requestedNodes] });
+				await waitFor(() =>
+					expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(
+						1 + requestedNodes.length,
+					),
+				);
+
+				return rendered;
+			}
+
+			it('drops the request when the node is not in the workflow', async () => {
+				const { setViewport } = await requestPanThenUpdateGraphWithoutNode();
+
+				expect(setViewport).not.toHaveBeenCalled();
+				const { getSelectedNodes } = useVueFlow(canvasId);
+				expect(getSelectedNodes.value).toEqual([]);
+			});
+
+			it('keeps the request while the node is in the workflow (guard)', async () => {
+				workflowDocumentStore.setNodes([createTestNode({ id: 'new', name: 'New' })]);
+
+				const { setViewport } = await requestPanThenUpdateGraphWithoutNode();
+
+				await waitFor(() => expect(setViewport).toHaveBeenCalled());
+				const { getSelectedNodes } = useVueFlow(canvasId);
+				expect(getSelectedNodes.value.map(({ id }) => id)).toEqual(['new']);
+			});
+
+			it('keeps the request while the collapsed group of the node is in the workflow (guard)', async () => {
+				workflowDocumentStore.setNodeGroups([{ id: 'g1', name: 'Group 1', nodeIds: ['node-1'] }]);
+
+				const { setViewport } = await requestPanThenUpdateGraphWithoutNode({
+					id: 'node-1',
+					requestedNodes: [createCanvasNodeElement({ id: 'node-1' }), createCanvasGroupNode()],
+					global: { provide: { [NodeGroupViewKey as symbol]: createNodeGroupViewMock(true) } },
+				});
+
+				await waitFor(() => expect(setViewport).toHaveBeenCalled());
+				const { getSelectedNodes } = useVueFlow(canvasId);
+				expect(getSelectedNodes.value.map(({ id }) => id)).toEqual(['group:g1']);
+			});
 		});
 
 		it('emits `viewport:change` with the new dimensions when the pane resizes', async () => {

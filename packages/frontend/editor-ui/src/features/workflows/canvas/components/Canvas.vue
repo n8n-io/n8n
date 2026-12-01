@@ -1324,10 +1324,22 @@ function onSelectNodes({ ids, panIntoView }: CanvasEventBusEvents['nodes:select'
 	}
 }
 
+function isInWorkflow(id: string) {
+	const groupId = parseCanvasGroupNodeId(id);
+	return groupId
+		? workflowDocumentStore.value.getGroupById(groupId) !== undefined
+		: workflowDocumentStore.value.getNodeById(id) !== undefined;
+}
+
 watch(graphNodes, () => {
 	const request = pendingPanIntoView.value;
-	if (request?.ids.some((id) => findNode(id))) {
+	if (!request) return;
+
+	if (request.ids.some((id) => findNode(id))) {
 		onSelectNodes(request);
+	} else if (!request.ids.some(isInWorkflow)) {
+		// The add failed or was undone, so the nodes will not mount. A later add must not replay the request.
+		pendingPanIntoView.value = undefined;
 	}
 });
 
