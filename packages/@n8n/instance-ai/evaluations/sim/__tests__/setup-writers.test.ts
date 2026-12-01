@@ -3,7 +3,7 @@ vi.mock('../../../src', () => ({ createEvalAgent: vi.fn() }));
 import { createEvalAgent } from '../../../src';
 import type { ExecutionScenario } from '../../types';
 import type { SimService } from '../sim-admin-client';
-import { writeTriggerInput, writeWorldPlan } from '../setup-writers';
+import { pickServices, writeScenarioChanges, writeTriggerInput } from '../setup-writers';
 
 const generate = vi.fn();
 vi.mocked(createEvalAgent).mockReturnValue({
@@ -25,45 +25,58 @@ const scenario: ExecutionScenario = {
 	successCriteria: 'the message is forwarded',
 };
 
-const plan = (arrivalParams: string) => ({
+const changes = (arrivalParams: string) => ({
 	worlds: [{ service: 'slack', world: '{"world_version":1}' }],
 	arrivals: [{ service: 'slack', type: 'post_message', params: arrivalParams }],
 	faults: [],
-	idSubstitutions: [],
 	notes: '',
 });
 
-const worldInput = {
+const scenarioInput = {
 	services: [slack],
-	credentials: [],
+	caseWorlds: { slack: { world_version: 1 } },
 	userRequest: 'Forward Slack messages',
 	scenario,
 };
 
 beforeEach(() => generate.mockReset());
 
-describe('writeWorldPlan', () => {
-	it('refuses an arrival whose params are not a JSON object', async () => {
-		generate.mockResolvedValue({ structuredOutput: plan('not json') });
+describe('pickServices', () => {
+	it('keeps only slugs of the list, each once', async () => {
+		generate.mockResolvedValue({ structuredOutput: { services: ['slack', 'acme-crm', 'slack'] } });
 
-		await expect(writeWorldPlan(worldInput)).rejects.toThrow(/post_message.*not a JSON object/);
-	});
-
-	it("keeps the workflow's names when it fixes an adopted plan that did not seed", async () => {
-		generate.mockResolvedValue({ structuredOutput: plan('{"text":"hi"}') });
-		const previousPlan = await writeWorldPlan(worldInput);
-
-		await writeWorldPlan({
-			...worldInput,
-			previousPlan,
-			previousErrors: ['slack: channel not found'],
-			adoptFrom: ['Post: channel = "#alerts" (name)'],
+		const picked = await pickServices({
+			services: [slack],
+			userRequest: 'Forward Slack messages',
+			scenarios: [scenario],
 		});
 
-		const prompt = String(generate.mock.calls[1][0]);
-		expect(prompt).toContain('slack: channel not found');
-		expect(prompt).toContain('Post: channel = "#alerts" (name)');
-		expect(prompt).not.toContain('You wrote this plan without the workflow');
+		expect(picked).toEqual(['slack']);
+	});
+});
+
+describe('writeScenarioChanges', () => {
+	it('refuses an arrival whose params are not a JSON object', async () => {
+		generate.mockResolvedValue({ structuredOutput: changes('not json') });
+
+		await expect(writeScenarioChanges(scenarioInput)).rejects.toThrow(
+			/post_message.*not a JSON object/,
+		);
+	});
+
+	it('shows the writer its failed try with the seeding errors', async () => {
+		generate.mockResolvedValue({ structuredOutput: changes('{"text":"hi"}') });
+
+		const written = await writeScenarioChanges({
+			...scenarioInput,
+			previous: { answer: { worlds: {} }, errors: 'slack: channel not found' },
+		});
+
+		expect(String(generate.mock.calls[0][0])).toContain('slack: channel not found');
+		expect(written.worlds).toEqual({ slack: { world_version: 1 } });
+		expect(written.arrivals).toEqual([
+			{ service: 'slack', type: 'post_message', params: { text: 'hi' } },
+		]);
 	});
 });
 
@@ -83,8 +96,8 @@ describe('writeTriggerInput', () => {
 		workflow,
 		triggerNodes: ['Slack Trigger', 'Schedule'],
 		scenario,
-		dataSetup: scenario.dataSetup,
 		refs: { 'channel:general': 'channel:C123' },
+		state: { slack: { channels: [{ id: 'C123', name: 'general' }] } },
 	};
 
 	it('shows the writer the bare ids the vendor uses', async () => {

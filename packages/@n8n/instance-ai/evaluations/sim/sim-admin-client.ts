@@ -227,6 +227,24 @@ export class SimAdminClient {
 		return refs;
 	}
 
+	/**
+	 * Each service's own id for each world ref. One ref can have a different id on each
+	 * service: a person is an address on Gmail and a user id on Slack.
+	 */
+	async refsByService(tenant: string): Promise<Record<string, Record<string, string>>> {
+		const body = await this.ok('POST', '/_gym/v1/ops/get_refs', { tenant });
+		const byService: Record<string, Record<string, string>> = {};
+		if (isRecord(body) && isRecord(body.by_service)) {
+			for (const [service, refs] of Object.entries(body.by_service)) {
+				if (!isRecord(refs)) continue;
+				byService[service] = Object.fromEntries(
+					Object.entries(refs).map(([ref, id]) => [ref, String(id)]),
+				);
+			}
+		}
+		return byService;
+	}
+
 	async issueCredential(tenant: string, request: Record<string, unknown>): Promise<SimCredential> {
 		const body = await this.ok('POST', `${this.tenantPath(tenant)}/credentials`, request);
 		const credential = isRecord(body) && isRecord(body.credential) ? body.credential : undefined;

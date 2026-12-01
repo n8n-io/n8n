@@ -64,7 +64,7 @@ describe('sim execution', () => {
 			undefined,
 			undefined,
 			{
-				options: { worldCacheDir: '/tmp' },
+				options: { dataDir: '/tmp' },
 				caseInfo: { userRequest: 'forward orders' },
 			},
 		).catch(() => {});
@@ -94,7 +94,7 @@ describe('sim execution', () => {
 			undefined,
 			undefined,
 			{
-				options: { worldCacheDir: '/tmp' },
+				options: { dataDir: '/tmp' },
 				caseInfo: { userRequest: 'forward orders' },
 			},
 		).catch(() => {});

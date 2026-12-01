@@ -1084,6 +1084,18 @@ export class N8nClient {
 		});
 	}
 
+	/**
+	 * Send the node requests of a build thread to simulated services: the Assistant's lookups,
+	 * credential tests and workflow runs then meet the accounts of that AI Gym tenant.
+	 * POST /rest/instance-ai/eval/thread-sim
+	 */
+	async setThreadSim(threadId: string, simTenant: string, services: string[]): Promise<void> {
+		await this.fetch(`${this.threadEvalBase}/thread-sim`, {
+			method: 'POST',
+			body: { threadId, simTenant, services },
+		});
+	}
+
 	/** Send the thread's connection tests for one credential type to a provider stand-in. */
 	async setThreadCredentialTestTarget(
 		threadId: string,

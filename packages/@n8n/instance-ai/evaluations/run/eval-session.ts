@@ -49,7 +49,7 @@ import type { EvalLogger } from '../harness/logger';
 import type { PrebuiltManifest } from '../harness/prebuilt-workflows';
 import { executeScenario } from '../harness/scenario-execution';
 import type { ScenarioSeedContext } from '../harness/seed-tables';
-import { simOptionsFromArgs } from '../sim/sim-runner';
+import { openSimBuildSpace, simOptionsFromArgs, type SimCaseInfo } from '../sim/sim-runner';
 import { conversationUserTurnsAsText } from '../utils/conversation-text';
 import type {
 	BuildExpectationResult,
@@ -162,6 +162,18 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 	}
 
 	const simOptions = simOptionsFromArgs(args);
+	/** The case as the sim data is written from it: the same text for the build and for each scenario. */
+	const simCaseInfo = (
+		conversation: WorkflowTestCase['conversation'],
+		scenarios: ExecutionScenario[] | undefined,
+		liveTurn?: string,
+	): SimCaseInfo => ({
+		userRequest: [liveTurn, conversationUserTurnsAsText(conversation)]
+			.filter(Boolean)
+			.join('\n---\n')
+			.slice(0, 6000),
+		scenarios,
+	});
 
 	const laneStates: LaneState[] = lanes.map((lane, idx) => {
 		const laneNum = idx + 1;
@@ -182,6 +194,18 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 					scrubLocalSecretsFromBuild(
 						await buildWorkflow({
 							client: lane.client,
+							// A replay case takes its request from its trace during the build: no accounts before it.
+							...(simOptions && buildArgs.conversation
+								? {
+										openSimBuildSpace: async () =>
+											await openSimBuildSpace(
+												simOptions,
+												lane.client,
+												simCaseInfo(buildArgs.conversation, buildArgs.executionScenarios),
+												logger,
+											),
+									}
+								: {}),
 							conversation: buildArgs.conversation,
 							messageBudget: buildArgs.messageBudget,
 							promptVersion: buildArgs.promptVersion,
@@ -219,6 +243,7 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 					timeoutMs: number;
 					seedContext?: ScenarioSeedContext;
 					fileSlug?: string;
+					simRefs?: Record<string, Record<string, string>>;
 					liveTurn?: string;
 				}) =>
 					await executeScenario(
@@ -236,17 +261,12 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 						simOptions
 							? {
 									options: simOptions,
-									caseInfo: {
-										userRequest: [
-											execArgs.liveTurn,
-											conversationUserTurnsAsText(
-												testCaseByFileSlug.get(execArgs.fileSlug ?? '')?.conversation,
-											),
-										]
-											.filter(Boolean)
-											.join('\n---\n')
-											.slice(0, 6000),
-									},
+									caseInfo: simCaseInfo(
+										testCaseByFileSlug.get(execArgs.fileSlug ?? '')?.conversation,
+										testCaseByFileSlug.get(execArgs.fileSlug ?? '')?.executionScenarios,
+										execArgs.liveTurn,
+									),
+									buildRefs: execArgs.simRefs,
 								}
 							: undefined,
 					),

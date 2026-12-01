@@ -84,97 +84,31 @@ export function flagSimRun(events: ServiceEvent[]): SimFlags {
 	return { gaps: [...new Set(gaps)] };
 }
 
-const PLACEHOLDER = /<__PLACEHOLDER_VALUE__|^YOUR_[A-Z0-9_]+$/;
-
-export interface SetupField {
-	/** `<node>.<parameter path>`, as a binding names it. */
-	path: string;
-	value: string;
-}
-
-/** Edit distance, or `limit + 1` once it is larger than `limit`. */
-function distance(a: string, b: string, limit: number): number {
-	if (Math.abs(a.length - b.length) > limit) return limit + 1;
-	let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
-	for (let i = 1; i <= a.length; i++) {
-		const current = [i];
-		for (let j = 1; j <= b.length; j++) {
-			current[j] = Math.min(
-				previous[j] + 1,
-				current[j - 1] + 1,
-				previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
-			);
-		}
-		if (Math.min(...current) > limit) return limit + 1;
-		previous = current;
-	}
-	return previous[b.length];
-}
-
 /** Matches `id` as a whole token, not inside a longer id. */
 export const wholeId = (id: string, flags?: string) =>
 	new RegExp(`(?<![\\w-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, flags);
 
-export interface CaseFields {
-	/** Fields to point at seeded data: empty, a placeholder, or an id the case never gives. */
-	setup: SetupField[];
-	/** Container names and mapped columns the workflow uses; the world adopts the ones the case leaves open. */
-	openNames: SetupField[];
-	/** Per node, its resource fields: `<node>: <parameter> = <value> (<mode>), ...`. */
-	resources: string[];
-}
+const PLACEHOLDER = /<__PLACEHOLDER_VALUE__|^YOUR_[A-Z0-9_]+$/;
 
 /**
- * Reads the resource locators of the given nodes against the case text. An id one or
- * two edits away from an id the case gives is a typo of it, so it stays as written:
- * the run shows the workflow targeting a resource that does not exist. Model choices
- * are not resources.
+ * The fields a build left for the user to fill, as `<node>.<parameter path>`: an empty
+ * resource locator or a placeholder. The run uses them as built.
  */
-export function caseFields(
+export function emptySetupFields(
 	nodes: Array<{ name: string; parameters?: Record<string, unknown> }>,
-	caseText: string,
-): CaseFields {
-	const fields: CaseFields = { setup: [], openNames: [], resources: [] };
-	const tokens = caseText.match(/[\w-]{6,}/g) ?? [];
-	const typo = (v: string) =>
-		v.length >= 6 && tokens.some((t) => t !== v && distance(v, t, 2) <= 2);
-	let current: string[] = [];
-	let prefix = 0;
+): string[] {
+	const empty: string[] = [];
 	const visit = (value: unknown, at: string) => {
 		if (/\.model(Id|Name)?$/i.test(at)) return;
-		// A column mapping (resource mapper): the headers the node writes.
-		if (isRecord(value) && typeof value.mappingMode === 'string') {
-			const mapped = isRecord(value.value) ? Object.keys(value.value) : [];
-			const schema = (Array.isArray(value.schema) ? value.schema : [])
-				.map((column) => (isRecord(column) ? column.id : undefined))
-				.filter((id): id is string => typeof id === 'string');
-			const columns = mapped.length > 0 ? mapped : schema;
-			if (columns.length > 0) {
-				current.push(`${at.slice(prefix)} = columns ${JSON.stringify(columns)}`);
-				fields.openNames.push({ path: at, value: columns.join(', ') });
-			}
-			return;
-		}
 		if (isRecord(value) && value.__rl === true) {
-			const v = typeof value.value === 'number' ? String(value.value) : value.value;
-			current.push(`${at.slice(prefix)} = ${JSON.stringify(v)} (${String(value.mode)})`);
-			if (typeof v !== 'string' || v.startsWith('=')) return;
-			const field = { path: at, value: v };
-			// A name is the build's choice: adoption gives the world that name when the case leaves it open.
-			if (v === '' || PLACEHOLDER.test(v)) fields.setup.push(field);
-			else if (value.mode === 'name') fields.openNames.push(field);
-			else if (!wholeId(v).test(caseText) && !typo(v)) fields.setup.push(field);
+			if (value.value === '' || (typeof value.value === 'string' && PLACEHOLDER.test(value.value)))
+				empty.push(at);
 		} else if (typeof value === 'string') {
-			if (PLACEHOLDER.test(value)) fields.setup.push({ path: at, value });
+			if (PLACEHOLDER.test(value)) empty.push(at);
 		} else if (Array.isArray(value) || isRecord(value)) {
 			for (const [key, item] of Object.entries(value)) visit(item, `${at}.${key}`);
 		}
 	};
-	for (const node of nodes) {
-		current = [];
-		prefix = node.name.length + 1;
-		visit(node.parameters ?? {}, node.name);
-		if (current.length > 0) fields.resources.push(`${node.name}: ${current.join(', ')}`);
-	}
-	return fields;
+	for (const node of nodes) visit(node.parameters ?? {}, node.name);
+	return empty;
 }

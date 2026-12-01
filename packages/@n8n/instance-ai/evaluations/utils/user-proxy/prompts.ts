@@ -10,6 +10,8 @@ export interface PromptContext {
 	/** What's actually been said this run, both sides. */
 	actualTranscript: ConversationTurn[];
 	savedWorkflows?: Array<{ id: string; name: string }>;
+	/** What the user knows of their own accounts on the services of the run: names and ids. */
+	accountNotes?: string;
 }
 
 export const SYSTEM_PROMPT = `You are simulating a real user in a workflow-building conversation with an AI assistant.
@@ -94,6 +96,7 @@ On each event, pick exactly one action from the schema. The action represents wh
 export function buildConfirmationPrompt(ctx: PromptContext, event: CapturedEvent): string {
 	return [
 		formatScriptSection(ctx),
+		...formatAccountsSection(ctx),
 		formatTranscriptSection(ctx),
 		formatEventSection(event),
 		'A widget is on screen: the agent paused mid-run and is waiting for the user to respond to the event above. Pick one action to respond to this confirmation as the user.',
@@ -103,6 +106,7 @@ export function buildConfirmationPrompt(ctx: PromptContext, event: CapturedEvent
 export function buildFollowUpPrompt(ctx: PromptContext): string {
 	return [
 		formatScriptSection(ctx),
+		...formatAccountsSection(ctx),
 		formatTranscriptSection(ctx),
 		...(ctx.savedWorkflows?.length
 			? [
@@ -119,6 +123,19 @@ export function buildFollowUpPrompt(ctx: PromptContext): string {
 // ---------------------------------------------------------------------------
 // Section formatters
 // ---------------------------------------------------------------------------
+
+/** The run's services are real accounts: a value that names something in them must exist there. */
+function formatAccountsSection(ctx: PromptContext): string[] {
+	if (!ctx.accountNotes) return [];
+	return [
+		[
+			"## The user's accounts",
+			'These are the accounts the user has on the services of this workflow, with what they hold. The services are real in this run: a channel, spreadsheet, tab, database or other resource that is not listed here does not exist, and an invented one makes the workflow fail.',
+			'When a question or a setup field asks for one of these resources, and the script does not give it, answer with the one of this list that the user would mean: its id where the list gives one, else its exact name. This overrides "invented but plausible" for resources of these accounts. When nothing in the list fits, leave the field unset or say that you do not have one.',
+			ctx.accountNotes,
+		].join('\n'),
+	];
+}
 
 function formatScriptSection(ctx: PromptContext): string {
 	const lines: string[] = [

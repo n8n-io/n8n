@@ -137,7 +137,11 @@ export async function executeScenario(
 	pinAiRoots?: string[],
 	seedContext?: ScenarioSeedContext,
 	outputDir?: string,
-	sim?: { options: SimOptions; caseInfo: SimCaseInfo },
+	sim?: {
+		options: SimOptions;
+		caseInfo: SimCaseInfo;
+		buildRefs?: Record<string, Record<string, string>>;
+	},
 ): Promise<ExecutionScenarioResult> {
 	return await runScenario(
 		client,
@@ -307,7 +311,11 @@ async function runScenario(
 	pinAiRoots?: string[],
 	seedContext?: ScenarioSeedContext,
 	outputDir?: string,
-	sim?: { options: SimOptions; caseInfo: SimCaseInfo },
+	sim?: {
+		options: SimOptions;
+		caseInfo: SimCaseInfo;
+		buildRefs?: Record<string, Record<string, string>>;
+	},
 ): Promise<ExecutionScenarioResult> {
 	const pinNodes = pinAiRoots && pinAiRoots.length > 0 ? pinAiRoots : undefined;
 	const targetWorkflowId = selectScenarioWorkflowId(scenario, workflowId, workflowJsons, logger);
@@ -354,6 +362,7 @@ async function runScenario(
 				workflow,
 				scenario,
 				caseInfo: sim.caseInfo,
+				buildRefs: sim.buildRefs,
 				seededDataTableIds,
 				timeoutMs: timeoutMs ?? 120_000,
 				logger,

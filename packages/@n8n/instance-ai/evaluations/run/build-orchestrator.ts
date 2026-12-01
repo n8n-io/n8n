@@ -172,6 +172,8 @@ export interface LaneState {
 		seedContext?: ScenarioSeedContext;
 		/** The case's file slug; `--mocking sim` reads the case's request through it. */
 		fileSlug?: string;
+		/** World ref -> id in the simulated accounts the workflow was built against. */
+		simRefs?: Record<string, Record<string, string>>;
 		/** A replay case's opening turn, from its trace: the case itself does not hold it. */
 		liveTurn?: string;
 	}) => Promise<Awaited<ReturnType<typeof executeScenario>>>;

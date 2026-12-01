@@ -130,8 +130,8 @@ export interface CliArgs {
 	 *  (simulated services: the AI Gym in the eval instance answers the vendor requests
 	 *  of each scenario). See sim/README.md. */
 	mocking: 'llm' | 'sim';
-	/** Directory that keeps written sim worlds, so later runs reuse them (`--mocking sim`). */
-	simWorldCache?: string;
+	/** Directory that keeps each case's data for the simulated services (`--mocking sim`). */
+	simData?: string;
 	/** Folder of example worlds for services the AI Gym serves no example for (`--mocking sim`). */
 	simExamples?: string;
 }
@@ -180,7 +180,7 @@ const cliArgsSchema = z.object({
 	buildTimeoutMs: z.number().int().nonnegative().default(DEFAULT_MCP_BUILD_TIMEOUT_MS),
 	assistantRuntime: z.enum(ASSISTANT_RUNTIMES).default('instance-ai'),
 	mocking: z.enum(['llm', 'sim']).default('llm'),
-	simWorldCache: z.string().min(1).optional(),
+	simData: z.string().min(1).optional(),
 	simExamples: z.string().min(1).optional(),
 });
 
@@ -243,8 +243,8 @@ export function parseCliArgs(argv: string[]): CliArgs {
 	if (validated.source === 'langtracer' && !validated.suite) {
 		throw new Error('--source langtracer requires --suite <slug>');
 	}
-	if (validated.mocking !== 'sim' && (validated.simWorldCache ?? validated.simExamples)) {
-		throw new Error('--sim-world-cache and --sim-examples only apply with --mocking sim');
+	if (validated.mocking !== 'sim' && (validated.simData ?? validated.simExamples)) {
+		throw new Error('--sim-data and --sim-examples only apply with --mocking sim');
 	}
 
 	// In langtracer mode, default the dataset + baseline to a suite-scoped, eval-tagged
@@ -295,7 +295,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
 		buildTimeoutMs: validated.buildTimeoutMs,
 		assistantRuntime: validated.assistantRuntime,
 		mocking: validated.mocking,
-		simWorldCache: validated.simWorldCache,
+		simData: validated.simData,
 		simExamples: validated.simExamples,
 	};
 }
@@ -359,7 +359,7 @@ interface RawArgs {
 	buildTimeoutMs: number;
 	assistantRuntime: string;
 	mocking: string;
-	simWorldCache?: string;
+	simData?: string;
 	simExamples?: string;
 	/** Whether --dataset / --baseline-prefix were explicitly passed (langtracer mode
 	 *  derives suite-scoped defaults otherwise). */
@@ -460,8 +460,8 @@ function parseRawArgs(argv: string[]): RawArgs {
 				i++;
 				break;
 
-			case '--sim-world-cache':
-				result.simWorldCache = nextArg(argv, i, '--sim-world-cache');
+			case '--sim-data':
+				result.simData = nextArg(argv, i, '--sim-data');
 				i++;
 				break;
 

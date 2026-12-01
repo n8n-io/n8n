@@ -1,6 +1,6 @@
 import type { InstanceAiEvalNodeResult } from '@n8n/api-types';
 
-import { type ServiceEvent, attachSimEvents, caseFields, flagSimRun } from '../evidence';
+import { type ServiceEvent, attachSimEvents, emptySetupFields, flagSimRun } from '../evidence';
 
 const at = (ms: number) => new Date(ms).toISOString();
 
@@ -111,60 +111,22 @@ describe('flagSimRun', () => {
 	});
 });
 
-describe('caseFields', () => {
-	it('finds setup fields and names, and keeps given ids, typos of them, expressions and models', () => {
+describe('emptySetupFields', () => {
+	it('lists empty resource fields and placeholders, and keeps values, expressions and models', () => {
 		const parameters = {
 			documentId: { __rl: true, mode: 'list', value: '' },
 			sheetName: { __rl: true, mode: 'name', value: 'Stock' },
-			tabName: { __rl: true, mode: 'name', value: 'Sales' },
 			channelId: { __rl: true, mode: 'id', value: '<__PLACEHOLDER_VALUE__channel__>' },
 			databaseId: { __rl: true, mode: 'id', value: '1aB2cD3eF4' },
-			pageId: { __rl: true, mode: 'id', value: 'page-42' },
-			targetId: { __rl: true, mode: 'id', value: 'C04DAILYDGO1' },
 			userId: { __rl: true, mode: 'id', value: '={{ $json.user }}' },
-			modelId: { __rl: true, mode: 'list', value: 'models/gemini-2.5-flash' },
+			modelId: { __rl: true, mode: 'list', value: '' },
 			options: { fields: ['YOUR_API_KEY', 'name'] },
-			columns: {
-				mappingMode: 'defineBelow',
-				value: { 'Channel URL': '={{ $json.url }}' },
-				schema: [],
-			},
 		};
-		const fields = caseFields(
-			[{ name: 'Node', parameters }],
-			'Update page page-42, post to C04DAILYDG01, keep the Sales tab',
-		);
-		expect(fields.setup.map((f) => f.path)).toEqual([
+
+		expect(emptySetupFields([{ name: 'Node', parameters }])).toEqual([
 			'Node.documentId',
 			'Node.channelId',
-			'Node.databaseId',
 			'Node.options.fields.0',
-		]);
-		expect(fields.openNames.map((f) => f.path)).toEqual([
-			'Node.sheetName',
-			'Node.tabName',
-			'Node.columns',
-		]);
-		expect(fields.resources).toHaveLength(1);
-		expect(fields.resources[0]).toContain(
-			'Node: documentId = "" (list), sheetName = "Stock" (name)',
-		);
-		expect(fields.resources[0]).toContain('columns = columns ["Channel URL"]');
-	});
-
-	it('keeps only a whole id the case gives, and reads a numeric id as one', () => {
-		const parameters = {
-			projectId: { __rl: true, mode: 'id', value: 'proj-12' },
-			boardId: { __rl: true, mode: 'id', value: 4471 },
-			listId: { __rl: true, mode: 'id', value: 9001 },
-		};
-		const fields = caseFields(
-			[{ name: 'Node', parameters }],
-			'Move the card from proj-12345 to list 9001',
-		);
-		expect(fields.setup).toEqual([
-			{ path: 'Node.projectId', value: 'proj-12' },
-			{ path: 'Node.boardId', value: '4471' },
 		]);
 	});
 });

@@ -630,6 +630,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 						buildTrace: build.buildTrace,
 						seedContext,
 						fileSlug: inputs.testCaseFile,
+						simRefs: build.simRefs,
 						liveTurn:
 							testCaseByFileSlug.get(inputs.testCaseFile)?.seed?.mode === 'replay'
 								? build.transcript?.find((turn) => !turn.seeded)?.userMessage
