@@ -4,6 +4,7 @@ import { h } from 'vue';
 import type { FormFieldSlotProps } from './Form.types';
 import FormField from './FormField.vue';
 import { expectFormFieldControl } from '../../../__tests__/formField';
+import N8nSwitch from '../../../components/N8nSwitch';
 
 function renderField(props: Record<string, unknown>, slots: Record<string, unknown> = {}) {
 	return render(FormField, {
@@ -18,6 +19,16 @@ function renderField(props: Record<string, unknown>, slots: Record<string, unkno
 describe('v2/components/FormField', () => {
 	it('should connect the label, hint, error, and required state to a native input', () => {
 		expectFormFieldControl('input', { type: 'text' });
+	});
+
+	it('should name a switch with the field label', () => {
+		const { getByRole } = render(FormField, {
+			props: { label: 'Block execution' },
+			slots: {
+				default: ({ controlProps }: FormFieldSlotProps) => h(N8nSwitch, controlProps),
+			},
+		});
+		expect(getByRole('switch')).toHaveAccessibleName('Block execution');
 	});
 
 	it('should connect to a native select', () => {

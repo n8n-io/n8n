@@ -19,7 +19,7 @@ const modelValue = defineModel<boolean>({ default: undefined });
 
 const attrs = useAttrs();
 const ariaLabel = computed(() => {
-	if (props.label) return undefined;
+	if (props.label || attrs['aria-labelledby']) return undefined;
 	const explicitLabel = attrs['aria-label'];
 	return typeof explicitLabel === 'string' ? explicitLabel : 'Toggle';
 });
@@ -43,7 +43,7 @@ const getRootAttrs = () => {
 			:name="name"
 			:disabled="disabled"
 			:class="$style.switchRoot"
-			:aria-labelledby="label ? uuid : undefined"
+			:aria-labelledby="label ? uuid : attrs['aria-labelledby']"
 			:aria-label="ariaLabel"
 		>
 			<SwitchThumb :class="$style.switchThumb" />

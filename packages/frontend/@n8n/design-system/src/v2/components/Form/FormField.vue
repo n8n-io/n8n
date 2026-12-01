@@ -25,6 +25,7 @@ const controlProps = computed<FormFieldControlProps>(() => {
 	const describedBy = props.error ? errorId : hasHint ? hintId : undefined;
 	return {
 		id: controlId,
+		'aria-labelledby': labelId,
 		...(props.error ? { 'aria-invalid': true } : {}),
 		...(describedBy ? { 'aria-describedby': describedBy } : {}),
 		...(props.required ? { 'aria-required': true } : {}),

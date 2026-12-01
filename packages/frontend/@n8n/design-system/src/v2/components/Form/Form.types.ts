@@ -61,6 +61,8 @@ export type FormFieldGroupProps = FormFieldBaseProps;
 export interface FormFieldControlProps {
 	/** Id for the control. The label `for` attribute points to it. */
 	id: string;
+	/** Id of the label. It names the control, also when the control sets its own default `aria-label`. */
+	'aria-labelledby': string;
 	/** `true` when `error` is set, otherwise not set. */
 	'aria-invalid'?: true;
 	/** Id of the error text when invalid, otherwise id of the hint. Not set when there is no hint and no error. */
