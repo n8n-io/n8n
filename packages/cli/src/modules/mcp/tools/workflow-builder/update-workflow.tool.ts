@@ -468,7 +468,7 @@ async function assertErrorWorkflowIsUsable({
 			);
 		case 'engine-mismatch':
 			throw new Error(
-				`Error workflow '${problem.name}' (${staticId}) runs on engine v1, and this workflow runs on engine v2, so n8n would not run it when this workflow fails. Pick an error workflow that runs on engine v2, or switch that workflow to engine v2 and publish it.`,
+				`Error workflow '${problem.name}' (${staticId}) runs on engine v1, and this workflow runs on engine v2, so n8n would not run it when this workflow fails. Pick an error workflow that runs on engine v2 (find one with search_workflows).`,
 			);
 	}
 }
