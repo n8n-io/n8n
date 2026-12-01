@@ -1,5 +1,4 @@
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
-import { useStorage } from '@n8n/composables/useStorage';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -43,12 +42,17 @@ export function useUnpublishedWorkflowsReminderHandoff() {
 	const rootStore = useRootStore();
 	const assistantReady = useInstanceAiReady();
 	const { startThread } = useInstanceAiHandoff();
-	/** `{ userId, threads: { <workflowId>: <threadId> } }` */
-	const threadsStorage = useStorage(UNPUBLISHED_WORKFLOWS_REMINDER_THREADS_STORAGE_KEY);
 
+	/**
+	 * `{ userId, threads: { <workflowId>: <threadId> } }`, read and written directly. A card button
+	 * unmounts when the hand-off leaves the workflows list, and a component-bound storage ref
+	 * stops writing then, before the new thread is known.
+	 */
 	function readThreads(): Record<string, string> {
 		try {
-			const parsed: unknown = JSON.parse(threadsStorage.value ?? '');
+			const parsed: unknown = JSON.parse(
+				localStorage.getItem(UNPUBLISHED_WORKFLOWS_REMINDER_THREADS_STORAGE_KEY) ?? '',
+			);
 			if (!isRecord(parsed) || parsed.userId !== usersStore.currentUser?.id) return {};
 			if (!isRecord(parsed.threads)) return {};
 			return Object.fromEntries(
@@ -62,10 +66,17 @@ export function useUnpublishedWorkflowsReminderHandoff() {
 	}
 
 	function saveThread(workflowId: string, threadId: string) {
-		threadsStorage.value = JSON.stringify({
-			userId: usersStore.currentUser?.id,
-			threads: { ...readThreads(), [workflowId]: threadId },
-		});
+		try {
+			localStorage.setItem(
+				UNPUBLISHED_WORKFLOWS_REMINDER_THREADS_STORAGE_KEY,
+				JSON.stringify({
+					userId: usersStore.currentUser?.id,
+					threads: { ...readThreads(), [workflowId]: threadId },
+				}),
+			);
+		} catch {
+			// Without storage, a second click starts a new conversation.
+		}
 	}
 
 	/**

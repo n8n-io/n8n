@@ -1,5 +1,5 @@
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
-import { nextTick, ref } from 'vue';
+import { effectScope, nextTick, ref } from 'vue';
 
 import { VIEWS } from '@/app/constants';
 import { INSTANCE_AI_THREAD_VIEW } from '@/features/ai/instanceAi/constants';
@@ -156,6 +156,27 @@ describe('useUnpublishedWorkflowsReminderHandoff', () => {
 			params: { threadId: 'thread-1' },
 		});
 		expect(startThread).not.toHaveBeenCalled();
+	});
+
+	it('remembers the thread when the card button unmounts during the hand-off', async () => {
+		const scope = effectScope();
+		const handoff = scope.run(() => useUnpublishedWorkflowsReminderHandoff());
+		startThread.mockImplementationOnce(async () => {
+			// Leaving the workflows list unmounts the card that started the hand-off.
+			scope.stop();
+			currentRoute.value = { name: INSTANCE_AI_THREAD_VIEW, params: { threadId: 'thread-1' } };
+			return 'started';
+		});
+		await handoff?.continueWorkflow(workflow, 'workflows_list');
+		vi.clearAllMocks();
+
+		await useUnpublishedWorkflowsReminderHandoff().continueWorkflow(workflow, 'workflows_list');
+
+		expect(startThread).not.toHaveBeenCalled();
+		expect(push).toHaveBeenCalledWith({
+			name: INSTANCE_AI_THREAD_VIEW,
+			params: { threadId: 'thread-1' },
+		});
 	});
 
 	it('reopens an earlier thread that lives on the Assistant agent runtime', async () => {
