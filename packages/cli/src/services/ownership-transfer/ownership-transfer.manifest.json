@@ -60,6 +60,11 @@
 			"reason": "Governance config attached to the project, not user data; dropped via FK cascade. Transferring it could not work anyway: a destination project may already have its own cap, which the primary key rejects."
 		},
 		{
+			"name": "ExecutionLimitPolicyAssignment",
+			"path": "packages/modules/execution-limits/backend/src/execution-limit-policy-assignment.entity.ts",
+			"reason": "Governance config attached to the project, not user data; dropped via FK cascade. An admin assigns a policy to the destination project."
+		},
+		{
 			"name": "Variables",
 			"path": "packages/@n8n/db/src/entities/variables.ts",
 			"reason": "Project-scoped variables are dropped via FK cascade; personal projects do not expose them."
