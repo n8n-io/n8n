@@ -46,9 +46,7 @@ test.describe(
 			expect(itemsOf('After Keep')).toEqual([[{ fields: 1, origin: 7 }]]);
 		});
 
-		// Engine v2 follows the n8n 3.x rule. Engine v1 on 2.x still sends an empty
-		// item to the true branch, because only the first output counts there.
-		test('should send no empty item from a node that returned items on another output @engine:v2-only', async ({
+		test('should send no empty item from a node that returned items on another output @engine:v2', async ({
 			api,
 		}) => {
 			const { ran, itemsOf } = await runAndRead(api, 'Always_output_data_several_outputs.json');

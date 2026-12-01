@@ -97,8 +97,8 @@ function toStepResult(
 /**
  * A node with Always Output Data that returned no items on any output gets one
  * empty item on its first output, so the nodes after it still run. The item links
- * to every input item. This is the v1 rule of n8n 3.x: a node with several outputs,
- * such as If, gets no empty item while one of its outputs has items.
+ * to every input item. As in v1, a node with several outputs, such as If, gets no
+ * empty item while one of its outputs has items.
  */
 function ensureAlwaysOutputData(
 	config: V1NodeStepConfig,
