@@ -84,9 +84,10 @@ export class AgentsConfig {
 	backgroundTasksEnabled: boolean = false;
 
 	/**
-	 * Whether users can share credentials and other resources with agents, and
-	 * see agent projects in project lists. Each agent has its own service account
-	 * either way. Set the same value on every main instance.
+	 * Whether agents act as their own service account. When enabled, users can
+	 * share credentials and other resources with agents, agent projects appear in
+	 * project lists, and log events name the agent. Set the same value on every
+	 * main instance.
 	 */
 	@Env('N8N_AGENTS_SERVICE_ACCOUNTS_ENABLED')
 	serviceAccountsEnabled: boolean = false;
