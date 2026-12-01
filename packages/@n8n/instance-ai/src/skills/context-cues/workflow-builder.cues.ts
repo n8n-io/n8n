@@ -87,6 +87,20 @@ export const WORKFLOW_BUILDER_CUES: ContextCueSet = {
 				'Building a daily, weekly or monthly summary or digest of items collected over time.',
 		},
 		{
+			id: 'form-loop-stores-rounds',
+			requiresAny: [
+				'add another',
+				'Add another',
+				'upload another',
+				'submit another',
+				'add more',
+				'upload more',
+			],
+			text: "In a form loop that asks \"add another?\", save each round's items to a Data Table under a session id that every round shares (`$execution.id` while the loop stays in one execution), and read them back for the final combined summary. Do not keep earlier rounds only in run history (`$('Node').all(0, runIndex)`), which ends with the execution, or in workflow static data, which all users share.",
+			appliesWhen:
+				'A form loops back to ask the user to upload or add another entry, and a final step must combine the items from every round.',
+		},
+		{
 			id: 'normalize-free-text',
 			text: 'When Code nodes compare free-text human values ("≈ $12,500", "1.5k", "ASAP"), normalize first and give every classifier a fallback bucket.',
 			appliesWhen:
