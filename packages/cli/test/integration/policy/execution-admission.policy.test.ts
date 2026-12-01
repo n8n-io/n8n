@@ -4,17 +4,22 @@
  * A refused run must leave no execution row and no ledger row, and must not reach the
  * `workflow.preExecute` hook. A run that already has a row must not be evaluated again.
  */
+import { CacheService } from '@n8n/backend-services';
 import {
 	createActiveWorkflow,
 	createTeamProject,
 	createWorkflow,
+	createWorkflowWithHistory,
 	getWorkflowSharing,
+	setActiveVersion,
 	testDb,
 } from '@n8n/backend-test-utils';
 import {
 	ExecutionRepository,
 	PollerStateRepository,
 	ProjectRepository,
+	WebhookRepository,
+	WorkflowPublishedVersionRepository,
 	type IWorkflowDb,
 	type User,
 } from '@n8n/db';
@@ -31,6 +36,7 @@ import {
 	type IWorkflowBase,
 	type WorkflowExecuteMode,
 } from 'n8n-workflow';
+import { agent as testAgent } from 'supertest';
 import { v4 as uuid } from 'uuid';
 import type { MockInstance } from 'vitest';
 
@@ -43,6 +49,7 @@ import { JobProcessor } from '@/scaling/job-processor';
 import type { Job } from '@/scaling/scaling.types';
 import { PollCursorService } from '@/workflows/triggers/poll-cursor.service';
 import { getBase } from '@/workflow-execute-additional-data';
+import { WebhookServer } from '@/webhooks/webhook-server';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
 
@@ -64,6 +71,9 @@ const deniedMessage = (workflowId: string) => `Admitting workflow ${workflowId} 
 
 // The decorator registers the check once per process, so each test names what it denies.
 const deniedWorkflowIds = new Set<string>();
+// Denied workflows whose violation resets, so the refusal answers 429.
+const resettingWorkflowIds = new Set<string>();
+const RESETS_AT = '2099-01-01T00:00:00.000Z';
 const seenContexts: ExecutionAdmissionContext[] = [];
 let checkThrows = false;
 
@@ -89,6 +99,8 @@ class ExecutionAdmissionDenyCheck implements RegisteredPolicyCheck {
 					subject: id,
 					subjectType: 'workflow',
 					scope: 'project',
+					projectId: context.projectId ?? undefined,
+					...(resettingWorkflowIds.has(id) ? { resetsAt: RESETS_AT } : {}),
 				},
 			],
 		};
@@ -127,6 +139,7 @@ beforeAll(async () => {
 			'n8n-nodes-base.executeWorkflowTrigger',
 			'n8n-nodes-base.errorTrigger',
 			'n8n-nodes-base.stopAndError',
+			'n8n-nodes-base.webhook',
 		]),
 	);
 	await utils.initBinaryDataService();
@@ -138,6 +151,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
 	deniedWorkflowIds.clear();
+	resettingWorkflowIds.clear();
 	seenContexts.length = 0;
 	checkThrows = false;
 
@@ -421,6 +435,107 @@ describe('retry', () => {
 		await publicApiAgent.post(`/executions/${executionId}/retry`).expect(403);
 
 		await expectNoRetry(workflow.id);
+	});
+
+	test.each([
+		['the executions list', () => authOwnerAgent],
+		['the public API', () => publicApiAgent],
+	])('answers 429 with Retry-After from %s when the refusal resets', async (_label, agent) => {
+		const { workflow, executionId } = await createFailedRun();
+		resettingWorkflowIds.add(workflow.id);
+
+		const response = await agent().post(`/executions/${executionId}/retry`).expect(429);
+
+		expect(response.headers['retry-after']).toMatch(/^\d+$/);
+		expect(Number(response.headers['retry-after'])).toBeGreaterThan(0);
+		expect(response.body.message).toBe(deniedMessage(workflow.id));
+		await expectNoRetry(workflow.id);
+	});
+});
+
+describe('live webhook', () => {
+	let webhookAgent: SuperAgentTest;
+
+	beforeAll(async () => {
+		await Container.get(CacheService).init();
+		const server = new WebhookServer();
+		await server.start();
+		webhookAgent = testAgent(server.app) as unknown as SuperAgentTest;
+	});
+
+	const createWebhookWorkflow = async () => {
+		const webhookPath = uuid();
+		const node: INode = {
+			id: uuid(),
+			name: 'Webhook',
+			type: 'n8n-nodes-base.webhook',
+			typeVersion: 2,
+			position: [0, 0],
+			webhookId: webhookPath,
+			parameters: {
+				httpMethod: 'POST',
+				path: webhookPath,
+				responseMode: 'onReceived',
+				options: {},
+			},
+		};
+		const workflow = await createWorkflowWithHistory(
+			{ name: 'Live webhook', active: true, nodes: [node], connections: {} },
+			owner,
+		);
+		await setActiveVersion(workflow.id, workflow.versionId);
+		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
+			workflow.id,
+			workflow.versionId,
+		);
+		await Container.get(WebhookRepository).insert({
+			workflowId: workflow.id,
+			webhookPath,
+			method: 'POST',
+			node: node.name,
+		});
+
+		return { workflow, call: async () => await webhookAgent.post(`/webhook/${webhookPath}`) };
+	};
+
+	test('answers 403 with the message, and no internal identifier', async () => {
+		const { workflow, call } = await createWebhookWorkflow();
+		deniedWorkflowIds.add(workflow.id);
+
+		const response = await call();
+
+		expect(response.status).toBe(403);
+		expect(response.body.message).toBe(deniedMessage(workflow.id));
+		expect(response.headers['retry-after']).toBeUndefined();
+		expect(response.body).not.toHaveProperty('meta');
+		expect(JSON.stringify(response.body)).not.toContain('projectId');
+		await expectNoRun(workflow.id);
+	});
+
+	test('answers 429 with Retry-After when the refusal resets', async () => {
+		const { workflow, call } = await createWebhookWorkflow();
+		deniedWorkflowIds.add(workflow.id);
+		resettingWorkflowIds.add(workflow.id);
+
+		const response = await call();
+
+		expect(response.status).toBe(429);
+		expect(response.body.message).toBe(deniedMessage(workflow.id));
+		expect(response.headers['retry-after']).toMatch(/^\d+$/);
+		expect(response.body).not.toHaveProperty('meta');
+		await expectNoRun(workflow.id);
+	});
+
+	test('answers 503 when the check fails, without naming the enforcement point', async () => {
+		const { workflow, call } = await createWebhookWorkflow();
+		checkThrows = true;
+
+		const response = await call();
+
+		expect(response.status).toBe(503);
+		expect(response.body.message).toEqual(expect.any(String));
+		expect(JSON.stringify(response.body)).not.toContain('executionAdmission');
+		expect(await executionRepository.countBy({ workflowId: workflow.id })).toBe(0);
 	});
 });
 

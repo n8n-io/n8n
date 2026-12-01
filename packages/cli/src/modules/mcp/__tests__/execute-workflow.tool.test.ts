@@ -21,6 +21,8 @@ import { WorkflowAccessError } from '../mcp.errors';
 import { createExecuteWorkflowTool, executeWorkflow } from '../tools/execute-workflow.tool';
 
 import { McpService } from '@/modules/mcp/mcp.service';
+import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowPublishedDataService, TelemetryProxy } from '@n8n/backend-services';
@@ -788,6 +790,64 @@ describe('execute-workflow MCP tool', () => {
 					executionId: 'exec-success',
 				});
 				expect(result.error).toBeUndefined();
+			});
+
+			test.each([
+				[
+					'a policy violation',
+					new PolicyViolationError([
+						{
+							kind: 'execution-limit',
+							checkId: 'execution-limit',
+							message: 'The execution limit is reached',
+							resetsAt: '2099-01-01T00:00:00.000Z',
+						},
+					]),
+				],
+				[
+					'a failed policy check',
+					new PolicyCheckFailedError('executionAdmission', ['correlation-1']),
+				],
+			])('returns the message of %s as the tool error', async (_label, error) => {
+				const workflow = createWorkflow({
+					activeVersionId: uuid(),
+					nodes: [
+						{
+							id: 'node-1',
+							name: 'WebhookNode',
+							type: WEBHOOK_NODE_TYPE,
+							typeVersion: 1,
+							position: [0, 0],
+							disabled: false,
+							parameters: {},
+						} as INode,
+					],
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockRejectedValue(error);
+
+				const tool = createExecuteWorkflowTool(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					telemetry,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+				);
+				const result = await tool.handler(
+					{
+						workflowId: 'refused-workflow',
+						executionMode: 'production',
+						triggerNodeName: 'WebhookNode',
+						inputs: { webhookData: { method: 'POST', body: {} } },
+					},
+					{} as never,
+				);
+
+				const expected = { executionId: null, status: 'error', error: error.message };
+				expect(result.structuredContent).toEqual(expected);
+				expect(JSON.parse((result.content[0] as { text: string }).text)).toEqual(expected);
 			});
 		});
 

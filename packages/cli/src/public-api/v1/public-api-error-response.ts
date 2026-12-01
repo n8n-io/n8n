@@ -6,6 +6,8 @@ import type { Response } from 'express';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
 
+import { PolicyViolationError } from '@/policy/policy-violation.error';
+
 const MAX_LOGGED_MESSAGE_LENGTH = 1000;
 const MAX_LOGGED_STACK_LENGTH = 4000;
 
@@ -57,6 +59,11 @@ export function sendPublicApiErrorResponse(res: Response, error: Error): void {
 				// The logger failed again, so there is nowhere left to record the failure.
 			}
 		}
+	}
+
+	if (error instanceof PolicyViolationError) {
+		const retryAfter = error.retryAfterSeconds();
+		if (retryAfter !== undefined) res.setHeader('Retry-After', String(retryAfter));
 	}
 
 	const { status, body } = serializePublicApiError(descriptor);

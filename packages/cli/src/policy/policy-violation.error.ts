@@ -1,3 +1,4 @@
+import { Time } from '@n8n/constants';
 import type { PolicyViolation } from '@n8n/decorators';
 import { hasPolicyRefusalMarker } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
@@ -16,6 +17,21 @@ function summarize(violations: NonEmptyViolations): string {
 }
 
 /**
+ * The time at which a retry can succeed: the latest reset of all violations. Undefined when
+ * one violation does not reset, because a retry after the others reset still fails.
+ */
+function resolveResetTime(violations: NonEmptyViolations): Date | undefined {
+	let latest = -Infinity;
+	for (const violation of violations) {
+		if (violation.resetsAt === undefined) return undefined;
+		const timestamp = Date.parse(violation.resetsAt);
+		if (Number.isNaN(timestamp)) return undefined;
+		latest = Math.max(latest, timestamp);
+	}
+	return new Date(latest);
+}
+
+/**
  * Thrown by every `enforce*` method when a policy blocks an action.
  *
  * `UserError` so the execution path treats a blocked run as non-retryable, plus the
@@ -25,10 +41,16 @@ function summarize(violations: NonEmptyViolations): string {
 export class PolicyViolationError extends UserError {
 	readonly violations: PolicyViolation[];
 
-	/** 403: the caller is authenticated and understood, policy forbids the action. */
-	readonly httpStatusCode = 403;
+	/** When every violation resets, the time at which a retry can succeed. */
+	readonly resetsAt: Date | undefined;
 
-	readonly errorCode = 403;
+	/**
+	 * 429 when every violation resets, so the caller can retry later. Otherwise 403: the
+	 * caller is authenticated and understood, policy forbids the action.
+	 */
+	readonly httpStatusCode: 403 | 429;
+
+	readonly errorCode: 403 | 429;
 
 	readonly meta: { violations: PolicyViolation[] };
 
@@ -51,6 +73,16 @@ export class PolicyViolationError extends UserError {
 		// Copied: the error outlives the aggregation that produced the list.
 		this.violations = [...violations];
 		this.meta = { violations: this.violations };
+		this.resetsAt = resolveResetTime(violations);
+		this.httpStatusCode = this.resetsAt ? 429 : 403;
+		this.errorCode = this.httpStatusCode;
+	}
+
+	/** The seconds until {@link resetsAt}, for a `Retry-After` header. Never negative. */
+	retryAfterSeconds(now = Date.now()): number | undefined {
+		if (!this.resetsAt) return undefined;
+
+		return Math.ceil(Math.max(0, this.resetsAt.getTime() - now) / Time.seconds.toMilliseconds);
 	}
 }
 
