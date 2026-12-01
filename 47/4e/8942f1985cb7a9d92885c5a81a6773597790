@@ -1,0 +1,21 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_28bf79e90e63bd::t_ccfed4d7403c43 9715
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/ArtifactCard.vue
+  s_28bf79e90e63bd::t_ccfed4d7403c43 10,108-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "474e8942f1985cb7a9d92885c5a81a6773597790",
+  "prompts": {},
+  "sessions": {
+    "s_28bf79e90e63bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "acde5107-2652-4aa2-8127-cd1de3e99273",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
