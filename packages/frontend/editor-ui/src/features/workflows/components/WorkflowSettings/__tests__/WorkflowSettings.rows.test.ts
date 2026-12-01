@@ -1,6 +1,6 @@
 import { reactive } from 'vue';
 import { flushPromises } from '@vue/test-utils';
-import type { RenderResult } from '@testing-library/vue';
+import { within, type RenderResult } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import type { WorkflowHistory } from '@n8n/rest-api-client';
 import { mock } from 'vitest-mock-extended';
@@ -233,7 +233,7 @@ describe('WorkflowSettings rows', () => {
 
 			expect(
 				await getOptionLabels(rendered.getByTestId('workflow-settings-execution-order')),
-			).toEqual(['v0 (legacy)', 'v1 (recommended)']);
+			).toEqual(['v0', 'v1']);
 		});
 
 		it('offers v2 when the v2 experiment is on', async () => {
@@ -243,7 +243,31 @@ describe('WorkflowSettings rows', () => {
 
 			expect(
 				await getOptionLabels(rendered.getByTestId('workflow-settings-execution-order')),
-			).toEqual(['v0 (legacy)', 'v1 (recommended)', 'v2 (experimental)']);
+			).toEqual(['v0', 'v1', 'v2']);
+		});
+
+		it('shows a status badge beside each execution logic version', async () => {
+			enableV2Experiment();
+			const rendered = await renderSettings();
+
+			const dropdownItems = await getDropdownItems(
+				rendered.getByTestId('workflow-settings-execution-order'),
+			);
+			const expectedBadges = [
+				{ label: 'Legacy', variant: 'subtle' },
+				{ label: 'Recommended', variant: 'success' },
+				{ label: 'Experimental', variant: 'warning' },
+			] as const;
+
+			expect(dropdownItems).toHaveLength(expectedBadges.length);
+			expectedBadges.forEach(({ label, variant }, index) => {
+				const option = dropdownItems[index];
+				if (!option) {
+					throw new Error(`Missing execution logic option ${label}`);
+				}
+				const badge = within(option).getByText(label).closest('.n8n-badge');
+				expect(badge?.className).toContain(variant);
+			});
 		});
 
 		it('offers v2 for a workflow that already uses it, with the experiment off', async () => {
@@ -253,7 +277,7 @@ describe('WorkflowSettings rows', () => {
 
 			expect(
 				await getOptionLabels(rendered.getByTestId('workflow-settings-execution-order')),
-			).toContain('v2 (experimental)');
+			).toContain('v2');
 		});
 
 		it('saves v2 as execution order v1 with combined binary data and warns the user', async () => {
@@ -261,10 +285,7 @@ describe('WorkflowSettings rows', () => {
 			context.workflowDocumentStore.setSettings({ executionOrder: 'v0' });
 			const rendered = await renderSettings();
 
-			await selectOption(
-				rendered.getByTestId('workflow-settings-execution-order'),
-				'v2 (experimental)',
-			);
+			await selectOption(rendered.getByTestId('workflow-settings-execution-order'), 'v2');
 			await saveSettings(rendered);
 
 			expect(getSavedSettings(context.workflowsStore)).toMatchObject({
@@ -280,7 +301,7 @@ describe('WorkflowSettings rows', () => {
 			context.workflowDocumentStore.setSettings({ executionOrder: 'v1', binaryMode: 'combined' });
 			const rendered = await renderSettings();
 
-			await selectOption(rendered.getByTestId('workflow-settings-execution-order'), 'v0 (legacy)');
+			await selectOption(rendered.getByTestId('workflow-settings-execution-order'), 'v0');
 			await saveSettings(rendered);
 
 			expect(getSavedSettings(context.workflowsStore)).toMatchObject({

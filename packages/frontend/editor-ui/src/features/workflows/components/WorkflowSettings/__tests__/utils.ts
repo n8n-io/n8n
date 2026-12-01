@@ -149,7 +149,14 @@ export function setupWorkflowSettingsTest(
 
 function getOptionLabel(option: Element): string {
 	const headline = option.querySelector('.option-headline');
-	return (headline ?? option).textContent?.trim() ?? '';
+	if (!headline) return option.textContent?.trim() ?? '';
+
+	// The execution logic option puts a status badge in the headline.
+	// The label is the version name.
+	const badge = headline.querySelector('.n8n-badge');
+	if (!badge) return headline.textContent?.trim() ?? '';
+
+	return headline.querySelector('span')?.textContent?.trim() ?? '';
 }
 
 /** Opens the select inside `row` and returns the labels of its options. */

@@ -36,8 +36,8 @@ test.describe(
 
 			const modal = n8n.workflowSettingsModal;
 			await modal.open();
-			// An option of this select has a label and a description. Match the label only.
-			await modal.selectOption(modal.getExecutionOrderField(), /^v1 \(recommended\)/);
+			// The option shows the version, a status badge, and a description. Match the version and the badge.
+			await modal.selectOption(modal.getExecutionOrderField(), /^v1\s+Recommended/);
 			await modal.selectErrorWorkflow(errorWorkflowName);
 			await modal.selectOption(modal.getCallerPolicyField(), 'Selected workflows');
 			await modal.getCallerIdsInput().fill(callerIds);
@@ -71,9 +71,7 @@ test.describe(
 
 			await n8n.start.fromExistingWorkflow(workflow.id);
 			await modal.open();
-			await expect(modal.getSelectInput(modal.getExecutionOrderField())).toHaveValue(
-				'v1 (recommended)',
-			);
+			await expect(modal.getSelectInput(modal.getExecutionOrderField())).toHaveValue('v1');
 			await expect(modal.getSelectInput(modal.getErrorWorkflowField())).toHaveValue(
 				errorWorkflowName,
 			);
