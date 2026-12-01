@@ -16,7 +16,6 @@ import { InstanceBootstrappingError } from '../instance-bootstrapping.error';
 
 const REDACTION_SCOPE_ENV = 'N8N_DATA_REDACTION_ENFORCEMENT_SCOPE';
 
-// The env values follow the names in the docs, not the stored floor values.
 const REDACTION_SCOPE_TO_FLOOR: Record<string, RedactionFloor> = {
 	none: 'off',
 	production: 'production',
@@ -52,7 +51,6 @@ export class SecurityPolicyInstanceSettingsLoader {
 			return 'skipped';
 		}
 
-		// Validate before any write, so a bad value does not leave a half-applied policy.
 		const redactionFloor = this.parseRedactionFloor(dataRedactionEnforcementScope);
 
 		this.logger.info(
