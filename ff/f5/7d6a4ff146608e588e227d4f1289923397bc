@@ -1,0 +1,19 @@
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_6331fd5a9f20b4::t_a5467664af6bdc 113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fff57d6a4ff146608e588e227d4f1289923397bc",
+  "prompts": {},
+  "sessions": {
+    "s_6331fd5a9f20b4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4bebece5-55c2-4079-9ffd-cadd7628fb13",
+        "model": "unknown"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
