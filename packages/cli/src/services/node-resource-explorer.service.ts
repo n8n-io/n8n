@@ -33,7 +33,7 @@ import type {
 import { NodeHelpers } from 'n8n-workflow';
 
 import { CredentialsFinderService } from '@n8n/backend-services';
-import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/modules/agents/utils/credential-model-provider';
+import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/utils/credential-model-provider';
 import { normalizeProviderModelId } from '@/modules/agents/utils/provider-model-id';
 import { NodeTypes } from '@/node-types';
 import { DynamicNodeParametersService } from '@/services/dynamic-node-parameters.service';

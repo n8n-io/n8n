@@ -37,7 +37,7 @@ import type { ICredentialDataDecryptedObject, IUserSettings } from 'n8n-workflow
 import { jsonParse } from 'n8n-workflow';
 
 import { CredentialsService } from '@/credentials/credentials.service';
-import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/modules/agents/utils/credential-model-provider';
+import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/utils/credential-model-provider';
 import {
 	InstanceCredentialBroker,
 	type InstanceCredentialUse,
