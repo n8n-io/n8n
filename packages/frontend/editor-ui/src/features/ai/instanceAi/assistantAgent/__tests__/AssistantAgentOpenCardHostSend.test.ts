@@ -113,10 +113,9 @@ async function renderWithOpenCard(props: Record<string, unknown> = {}) {
 	mockedStore(usePushConnectionStore).addEventListener.mockReturnValue(() => {});
 	const result = renderHost({ pinia, props: { panelProps: props } });
 	// The card is an async component, so its first import can be slow.
-	await waitFor(
-		() => expect(result.queryByTestId('assistant-agent-approval')).not.toBeNull(),
-		{ timeout: 10_000 },
-	);
+	await waitFor(() => expect(result.queryByTestId('assistant-agent-approval')).not.toBeNull(), {
+		timeout: 10_000,
+	});
 	return result;
 }
 
