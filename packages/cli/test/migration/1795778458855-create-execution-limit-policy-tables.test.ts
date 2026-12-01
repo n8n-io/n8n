@@ -278,14 +278,14 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 		await context.queryRunner.release();
 	});
 
-	it('removes the single project limit table', async () => {
+	it('keeps the single project limit table', async () => {
 		const context = createTestMigrationContext(dataSource);
 
-		expect(await context.queryRunner.hasTable(`${context.tablePrefix}${OLD_TABLE}`)).toBe(false);
+		expect(await context.queryRunner.hasTable(`${context.tablePrefix}${OLD_TABLE}`)).toBe(true);
 		await context.queryRunner.release();
 	});
 
-	it('drops the three tables on down, restores the old table and can be re-applied', async () => {
+	it('drops the three tables on down and can be re-applied', async () => {
 		await undoLastSingleMigration();
 
 		const context = createTestMigrationContext(dataSource);
@@ -293,17 +293,6 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 		for (const table of [POLICY_TABLE, ASSIGNMENT_TABLE, GROUP_ASSIGNMENT_TABLE]) {
 			expect(await context.queryRunner.hasTable(prefixed(table))).toBe(false);
 		}
-		const restored = await context.queryRunner.getTable(prefixed(OLD_TABLE));
-		expect(restored?.columns.map(({ name }) => name).sort()).toEqual(
-			['createdAt', 'maxExecutions', 'projectId', 'updatedAt'].sort(),
-		);
-		expect(restored?.foreignKeys).toEqual([
-			expect.objectContaining({
-				columnNames: ['projectId'],
-				referencedTableName: prefixed('project'),
-				onDelete: 'CASCADE',
-			}),
-		]);
 		await context.queryRunner.release();
 
 		await runSingleMigration(MIGRATION_NAME);
@@ -311,7 +300,7 @@ describe('CreateExecutionLimitPolicyTables migration', () => {
 		for (const table of [POLICY_TABLE, ASSIGNMENT_TABLE, GROUP_ASSIGNMENT_TABLE]) {
 			expect(await afterContext.queryRunner.hasTable(prefixed(table))).toBe(true);
 		}
-		expect(await afterContext.queryRunner.hasTable(prefixed(OLD_TABLE))).toBe(false);
+		expect(await afterContext.queryRunner.hasTable(prefixed(OLD_TABLE))).toBe(true);
 		await afterContext.queryRunner.release();
 	});
 });

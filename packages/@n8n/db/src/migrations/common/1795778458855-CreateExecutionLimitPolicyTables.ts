@@ -3,20 +3,16 @@ import type { MigrationContext, ReversibleMigration } from '../migration-types';
 const POLICY_TABLE = 'execution_limit_policy';
 const ASSIGNMENT_TABLE = 'execution_limit_policy_assignment';
 const GROUP_ASSIGNMENT_TABLE = 'execution_limit_policy_group_assignment';
-const PROJECT_LIMIT_TABLE = 'project_execution_limit';
 
 /**
- * Named execution limit policies replace the limit of one project. A policy applies to
- * the projects and the project groups that it is assigned to.
+ * Named execution limit policies. A policy applies to the projects and the project groups
+ * that it is assigned to.
  */
 export class CreateExecutionLimitPolicyTables1795778458855 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await this.createPolicyTable(context);
 		await this.createAssignmentTable(context);
 		await this.createGroupAssignmentTable(context);
-
-		// No released version writes this table, so it has no rows to convert.
-		await context.schemaBuilder.dropTable(PROJECT_LIMIT_TABLE);
 	}
 
 	async down(context: MigrationContext) {
@@ -25,7 +21,6 @@ export class CreateExecutionLimitPolicyTables1795778458855 implements Reversible
 		await dropTable(GROUP_ASSIGNMENT_TABLE);
 		await dropTable(ASSIGNMENT_TABLE);
 		await dropTable(POLICY_TABLE);
-		await this.createProjectLimitTable(context);
 	}
 
 	private async createPolicyTable({
@@ -84,29 +79,5 @@ export class CreateExecutionLimitPolicyTables1795778458855 implements Reversible
 				columnName: 'id',
 				onDelete: 'CASCADE',
 			});
-	}
-
-	private async createProjectLimitTable({
-		schemaBuilder: { createTable, column },
-		escape,
-		tablePrefix,
-	}: MigrationContext) {
-		await createTable(PROJECT_LIMIT_TABLE)
-			.withColumns(
-				column('projectId').varchar(36).primary,
-				column('maxExecutions').int.notNull.comment(
-					'Maximum number of executions for the project in one period. The instance setting features.executionLimits sets the period',
-				),
-			)
-			.withForeignKey('projectId', {
-				tableName: 'project',
-				columnName: 'id',
-				onDelete: 'CASCADE',
-				name: `FK_${tablePrefix}${PROJECT_LIMIT_TABLE}_projectId`,
-			})
-			.withCheck(
-				`CHK_${tablePrefix}${PROJECT_LIMIT_TABLE}_max_executions_positive`,
-				`${escape.columnName('maxExecutions')} > 0`,
-			).withTimestamps;
 	}
 }

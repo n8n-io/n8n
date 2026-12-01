@@ -1,6 +1,6 @@
 import type { ExecutionLimitPeriodUnit, ExecutionLimitSettings } from '@n8n/api-types';
 
-/** The execution limit of one project, from its policies. */
+/** The execution limit of one project, as stored. */
 export type ProjectLimit = {
 	projectId: string;
 	maxExecutions: number;
@@ -18,7 +18,10 @@ export type ApplicableLimits = {
 };
 
 export type ExecutionLimitField =
-	| keyof Pick<ExecutionLimitSettings, 'periodUnit' | 'instanceMaxExecutions'>
+	| keyof Pick<
+			ExecutionLimitSettings,
+			'periodUnit' | 'instanceMaxExecutions' | 'defaultProjectMaxExecutions'
+	  >
 	| keyof Pick<ApplicableLimits, 'projectMaxExecutions'>;
 
 export type ExecutionLimitChange = {

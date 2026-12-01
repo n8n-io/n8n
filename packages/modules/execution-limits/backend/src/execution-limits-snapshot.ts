@@ -6,9 +6,9 @@ import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { latestWins } from '@n8n/utils/promise/latest-wins';
 
-import { ExecutionLimitPolicyRepository } from './execution-limit-policy.repository';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import type { ApplicableLimits } from './execution-limits.types';
+import { ProjectExecutionLimitRepository } from './project-execution-limit.repository';
 
 export const REFRESH_INTERVAL_MS = 60 * Time.seconds.toMilliseconds;
 
@@ -39,7 +39,7 @@ export class ExecutionLimitsSnapshot {
 
 	constructor(
 		private readonly settingsStore: ExecutionLimitSettingsStore,
-		private readonly policyRepository: ExecutionLimitPolicyRepository,
+		private readonly projectLimitRepository: ProjectExecutionLimitRepository,
 		private readonly publisher: Publisher,
 		private readonly licenseState: LicenseState,
 		private readonly logger: Logger,
@@ -109,19 +109,18 @@ export class ExecutionLimitsSnapshot {
 
 		const [settings, projectLimits] = await Promise.all([
 			this.settingsStore.read({}),
-			this.policyRepository.findProjectLimits({}),
+			this.projectLimitRepository.findAll({}),
 		]);
-		const projectMaxExecutions = new Map(
-			projectLimits.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
-		);
 
 		this.loaded = {
 			settings,
-			projectMaxExecutions,
+			projectMaxExecutions: new Map(
+				projectLimits.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
+			),
 			limitedScopes: {
 				periodUnit: settings.periodUnit,
 				hasInstanceLimit: settings.instanceMaxExecutions !== null,
-				limitedProjectIds: new Set(projectMaxExecutions.keys()),
+				limitedProjectIds: new Set(projectLimits.map(({ projectId }) => projectId)),
 			},
 		};
 	});
