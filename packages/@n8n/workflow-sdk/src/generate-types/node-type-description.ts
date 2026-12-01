@@ -319,8 +319,9 @@ export function getPropertiesForCombination(
 	const result: NodeProperty[] = [];
 
 	for (const prop of node.properties) {
-		// Skip discriminator fields themselves
-		if (DISCRIMINATOR_FIELDS.includes(prop.name)) {
+		// Skip only the fields this combination splits on. Other discriminator names
+		// (for example `mode` in an operation-only split) are regular parameters here.
+		if (combination[prop.name] !== undefined) {
 			continue;
 		}
 

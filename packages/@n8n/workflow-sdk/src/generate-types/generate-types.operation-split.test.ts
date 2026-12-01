@@ -204,6 +204,45 @@ describe('generated output types for nodes split by operation only', () => {
 		expect(allContent).toContain('onlyField?: string');
 	});
 
+	it('keeps a mode field in the parameters of an operation', async () => {
+		const node: NodeTypeDescription = {
+			name: 'n8n-nodes-base.opModeTest',
+			displayName: 'Op Mode Test',
+			group: ['transform'],
+			version: 1,
+			inputs: ['main'],
+			outputs: ['main'],
+			properties: [
+				{
+					displayName: 'Operation',
+					name: 'operation',
+					type: 'options',
+					options: [
+						{ name: 'Round', value: 'roundDate' },
+						{ name: 'Format', value: 'formatDate' },
+					],
+					default: 'roundDate',
+				},
+				{
+					displayName: 'Mode',
+					name: 'mode',
+					type: 'options',
+					options: [
+						{ name: 'Round Down', value: 'roundDown' },
+						{ name: 'Round Up', value: 'roundUp' },
+					],
+					default: 'roundDown',
+					displayOptions: { show: { operation: ['roundDate'] } },
+				},
+			],
+		};
+
+		await orchestrateGeneration({ nodes: [node], outputDir });
+
+		const files = readGeneratedTypeFiles(outputDir, 'opModeTest');
+		expect(generatedFile(files, 'v1/operation_round_date.ts')).toContain("'roundUp'");
+	});
+
 	it('does not use an operation schema as the output of a node without operations', async () => {
 		const node: NodeTypeDescription = {
 			name: 'n8n-nodes-base.noOpTest',
