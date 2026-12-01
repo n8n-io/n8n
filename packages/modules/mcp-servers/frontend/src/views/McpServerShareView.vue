@@ -2,22 +2,12 @@
 import { mcpServerSlugSchema, type McpServerShare } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
-import { useTelemetry } from '@n8n/composables/useTelemetry';
-import {
-	N8nButton,
-	N8nCard,
-	N8nCopyInput,
-	N8nHeading,
-	N8nIcon,
-	N8nSpinner,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nButton, N8nCard, N8nHeading, N8nIcon, N8nSpinner, N8nText } from '@n8n/design-system';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref, watch } from 'vue';
 import { I18nT } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
@@ -30,7 +20,6 @@ const route = useRoute();
 const router = useRouter();
 const rootStore = useRootStore();
 const usersStore = useUsersStore();
-const telemetry = useTelemetry();
 const documentTitle = useDocumentTitle();
 
 const share = ref<McpServerShare | null>(null);
@@ -95,16 +84,6 @@ const signInHref = computed(
 			query: { redirect: encodeURIComponent(route.fullPath) },
 		}).href,
 );
-
-function trackUrlCopy() {
-	if (!share.value) return;
-	telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE, {
-		server_id: share.value.id,
-		client: 'any',
-		method: 'copy_url',
-		surface: 'share_page',
-	});
-}
 </script>
 
 <template>
@@ -152,18 +131,6 @@ function trackUrlCopy() {
 						{{ share.description }}
 					</N8nText>
 				</header>
-
-				<div :class="$style.header">
-					<N8nCopyInput
-						:value="share.serverUrl"
-						:label="i18n.baseText('mcpServers.share.serverUrl')"
-						size="medium"
-						@copy="trackUrlCopy"
-					/>
-					<N8nText size="small" color="text-light">
-						{{ i18n.baseText('mcpServers.share.otherClients') }}
-					</N8nText>
-				</div>
 
 				<section :class="$style.section">
 					<N8nHeading tag="h2" size="medium" bold>

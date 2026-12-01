@@ -2646,7 +2646,6 @@
 	"mcpServers.share.addTo": "Add to {client}",
 	"mcpServers.share.oneClick.afterAdd": "After you add the server, sign in to n8n and click Allow.",
 	"mcpServers.share.claude.plans": "On Claude Team and Enterprise plans, ask an owner to add the server for the organization. Then connect to it with your own account.",
-	"mcpServers.share.otherClients": "For another AI client, add a custom MCP server with this URL.",
 	"mcpServers.share.client.title": "Your client",
 	"mcpServers.share.client.description": "Choose your AI client to see the setup steps",
 	"mcpServers.share.category.cli": "CLI",

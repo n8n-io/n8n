@@ -1,8 +1,6 @@
 import type { McpServerShareDetail, McpServerSharePublic } from '@n8n/api-types';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
-import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import userEvent from '@testing-library/user-event';
 import { screen, waitFor } from '@testing-library/vue';
 import { useRoute } from 'vue-router';
 
@@ -86,7 +84,7 @@ describe('McpServerShareView', () => {
 			expect(api.getMcpServerPublicShare).toHaveBeenCalledWith(expect.anything(), 'sales-tools');
 			expect(api.getMcpServerShare).not.toHaveBeenCalled();
 			expect(screen.getByTestId('mcp-share-name')).toHaveTextContent('Sales tools');
-			expect(screen.getAllByDisplayValue(SERVER_URL)).toHaveLength(2);
+			expect(screen.getAllByDisplayValue(SERVER_URL)).toHaveLength(1);
 			expect(screen.getByTestId('mcp-share-who')).toHaveTextContent(
 				'Only members of the Marketing project can connect.',
 			);
@@ -207,27 +205,12 @@ describe('McpServerShareView', () => {
 			api.getMcpServerPublicShare.mockResolvedValue(publicShare);
 		});
 
-		it('shows the client setup with the server, and a sentence for other clients', async () => {
+		it('shows the client setup with the server', async () => {
 			await renderPage();
 
 			expect(screen.getByTestId('mcp-client-setup')).toBeInTheDocument();
 			expect(screen.getByTestId('mcp-client-setup-one-click').getAttribute('href')).toContain(
 				encodeURIComponent(SERVER_URL),
-			);
-			expect(
-				screen.getByText('For another AI client, add a custom MCP server with this URL.'),
-			).toBeInTheDocument();
-		});
-
-		it('records a copy of the URL at the top of the page', async () => {
-			const user = userEvent.setup();
-			await renderPage();
-
-			await user.click(screen.getAllByTestId('copy-input-button')[0]);
-
-			expect(track).toHaveBeenCalledExactlyOnceWith(
-				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
-				{ server_id: publicShare.id, client: 'any', method: 'copy_url', surface: 'share_page' },
 			);
 		});
 	});
