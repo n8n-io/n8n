@@ -126,9 +126,15 @@ describe('Sources in the skills table', () => {
 	const namesOf = (page: SkillListResponse) => page.data.map(({ name }) => name);
 
 	describe('GET /skill-sources', () => {
-		it('keeps sources visible without write actions on a protected instance', async () => {
+		it('keeps source updates reviewable on a protected instance', async () => {
 			const sourceId = await connect('acme/zeta');
+			github.push('acme/zeta', {
+				...repo(['z1', 'z2', 'z3']),
+				'skills/z1/SKILL.md': skillMd('z1', 'v2'),
+			});
+			await db().update(SkillSourceConnection, { id: sourceId }, { lastCheckedAt: new Date(0) });
 			Container.get(InstanceWriteAccessService).setReadOnly(true);
+			await editor.post(`/skill-sources/${sourceId}/check`).expect(200);
 
 			const response = await editor.get('/skill-sources').expect(200);
 
@@ -136,7 +142,8 @@ describe('Sources in the skills table', () => {
 				expect.objectContaining({
 					id: sourceId,
 					skillCount: 3,
-					canReview: false,
+					updatesAvailable: 1,
+					canReview: true,
 					canImport: false,
 					canMove: false,
 					canDelete: false,

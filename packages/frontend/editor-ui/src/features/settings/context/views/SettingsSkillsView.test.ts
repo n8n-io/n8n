@@ -1778,14 +1778,15 @@ describe('SettingsSkillsView', () => {
 			return renderView({ global: { stubs: { SkillSourceConnectDialog: ConnectDialogStub } } });
 		}
 
-		it('hides Skill Sync settings on a protected instance', async () => {
+		it('allows Skill Sync settings on a protected instance', async () => {
 			enableSkillSync();
 			allowSkillSyncManage();
 			mockedStore(useSourceControlStore).preferences.branchReadOnly = true;
 			const view = renderWithDialogStub();
 			await new Promise(process.nextTick);
 
-			expect(view.queryByTestId('skill-sync-settings-button')).not.toBeInTheDocument();
+			const settings = await openSkillSyncSettings(view);
+			expect(within(settings).getByTestId('skill-sync-enable-toggle')).toBeEnabled();
 		});
 
 		it('shows only the settings button above the recommended-skills empty state', async () => {

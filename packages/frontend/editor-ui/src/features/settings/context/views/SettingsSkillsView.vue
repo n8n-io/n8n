@@ -157,8 +157,7 @@ const skillSyncFlagEnabled = useSkillSyncFlag();
 const skillSyncEnabled = useSkillSyncEnabled();
 const rbacStore = useRBACStore();
 const canManageSkillSync = computed(
-	() =>
-		!isProtectedInstance.value && skillSyncFlagEnabled.value && rbacStore.hasScope('skill:manage'),
+	() => skillSyncFlagEnabled.value && rbacStore.hasScope('skill:manage'),
 );
 const skillSyncManagedByEnv = computed(
 	() => settingsStore.moduleSettings.skills?.skillSyncManagedByEnv === true,

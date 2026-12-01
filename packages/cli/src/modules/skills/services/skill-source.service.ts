@@ -442,8 +442,8 @@ export class SkillSourceService {
 				missingSkills: missingLinks
 					.filter(({ sourceId }) => sourceId === source.id)
 					.flatMap(({ skillId }) => missingNames.get(skillId)?.name ?? []),
-				canReplaceCredential: writable && canReview(source) && canTakeCredential(source),
-				canReview: writable && canReview(source),
+				canReplaceCredential: canReview(source) && canTakeCredential(source),
+				canReview: canReview(source),
 				canImport: writable && canImport(source),
 				canMove: writable && canDelete(source),
 				canDelete: writable && canDelete(source),

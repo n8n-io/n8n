@@ -4768,6 +4768,7 @@
 	"settings.context.skills.updates.fileAdded": "Added",
 	"settings.context.skills.updates.fileRemoved": "Removed",
 	"settings.context.skills.updates.description": "Review the changes before you update your skills.",
+	"settings.context.skills.updates.protected": "Skills are read-only on this protected instance. You can review changes here.",
 	"settings.context.skills.updates.title": "Review updates",
 	"settings.context.skills.updates.accept": "Update {count} skill | Update {count} skills",
 	"settings.context.skills.updates.imported": "Imported {count} skill | Imported {count} skills",

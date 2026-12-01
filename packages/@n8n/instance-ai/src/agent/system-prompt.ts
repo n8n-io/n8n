@@ -283,7 +283,7 @@ function getReadOnlySection(
 
 This n8n instance is in **read-only mode** (protected by source control settings). Write tools for the following operations are blocked and will return errors:
 - Creating, modifying, or deleting workflows
-- Creating, renaming, or deleting data tables, and adding, renaming, or deleting their columns
+${skillManagementEnabled ? '- Creating, editing, and deleting skills\n' : ''}- Creating, renaming, or deleting data tables, and adding, renaming, or deleting their columns
 - Creating or deleting folders, moving or tagging workflows
 - Running or stopping workflow executions, and executing a single node
 
@@ -292,7 +292,7 @@ The following operations remain available:
 - Inserting, updating, and deleting data table rows
 - Publishing/unpublishing (activating/deactivating) workflows
 - Setting up, editing, and deleting credentials
-${skillManagementEnabled ? '- Creating, editing, and deleting skills\n' : ''}${customMcpServersEnabled ? '- Creating, editing, and deleting custom MCP servers and their tools\n' : ''}- Restoring workflow versions
+${customMcpServersEnabled ? '- Creating, editing, and deleting custom MCP servers and their tools\n' : ''}- Restoring workflow versions
 - Browsing the filesystem, fetching URLs, and searching the web
 
 If the user asks for a blocked operation, explain that the instance is in read-only mode. Suggest they make the changes on a development or writable environment, push to version control, and pull the changes to this instance.
