@@ -836,17 +836,33 @@ describe('NodeSettings', () => {
 				calls.push(`save at v${workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion}`);
 				return await Promise.resolve(true);
 			});
-			useUIStore().stateIsDirty = true;
+			Object.assign(useUIStore(), { stateIsDirty: true });
 
 			await fireEvent.click(await findByTestId('node-version-select'));
 
 			await waitFor(() => expect(calls).toEqual(['save at v1', 'save at v2']));
 		});
 
+		it('disables the picker while the save runs', async () => {
+			let finishSave: (saved: boolean) => void = () => {};
+			saveCurrentWorkflow
+				.mockReset()
+				.mockReturnValue(new Promise<boolean>((resolve) => (finishSave = resolve)));
+			const { findByTestId } = renderVersioned();
+			Object.assign(useUIStore(), { stateIsDirty: true });
+			const picker = await findByTestId('node-version-select');
+
+			await fireEvent.click(picker);
+			await waitFor(() => expect(picker).toHaveAttribute('data-disabled', 'true'));
+
+			finishSave(false);
+			await waitFor(() => expect(picker).toHaveAttribute('data-disabled', 'false'));
+		});
+
 		it('keeps the node as it is when the save before the change fails', async () => {
 			saveCurrentWorkflow.mockReset().mockResolvedValue(false);
 			const { findByTestId, workflowDocumentStore } = renderVersioned();
-			useUIStore().stateIsDirty = true;
+			Object.assign(useUIStore(), { stateIsDirty: true });
 
 			await fireEvent.click(await findByTestId('node-version-select'));
 

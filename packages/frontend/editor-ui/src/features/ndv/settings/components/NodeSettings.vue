@@ -259,7 +259,10 @@ const showVersionPicker = computed(
 		versionChoices.value.listed.length > 1,
 );
 
-const isVersionPickerDisabled = computed(() => isReadOnly.value || isRestricted.value);
+const isSavingVersion = ref(false);
+const isVersionPickerDisabled = computed(
+	() => isReadOnly.value || isRestricted.value || isSavingVersion.value,
+);
 
 const hasNewerVersion = computed(() => {
 	const { latest } = versionChoices.value;
@@ -673,19 +676,14 @@ const setNodeValues = () => {
 const uiStore = useUIStore();
 const workflowSaving = useWorkflowSaving({ router: useRouter() });
 
-const applyNodeVersion = async (targetVersion: number) => {
+/** Returns whether the node changed version. */
+const setNodeVersion = (targetVersion: number): boolean => {
 	const currentNode = node.value;
 	const currentType = nodeType.value;
-	if (!currentNode || !currentType || isVersionPickerDisabled.value) return;
+	if (!currentNode || !currentType) return false;
 
 	const targetType = nodeTypesStore.getNodeType(currentNode.type, targetVersion);
-	if (!targetType) return;
-
-	// Save pending edits first, so the version history holds the state from before the change.
-	const workflowId = workflowDocumentStore.value.workflowId;
-	if (uiStore.stateIsDirty && !(await workflowSaving.saveCurrentWorkflow({ id: workflowId }))) {
-		return;
-	}
+	if (!targetType) return false;
 
 	// The store keeps default values, but the helper reads each value as set by the user.
 	const savedParameters = NodeHelpers.getNodeParameters(
@@ -725,9 +723,24 @@ const applyNodeVersion = async (targetVersion: number) => {
 	nodeHelpers.updateNodeCredentialIssuesByName(currentNode.name);
 	nodeHelpers.updateNodeInputIssuesByName(currentNode.name);
 	openPanel.value = 'params';
+	return true;
+};
 
-	// Save again, so the version change is its own history entry.
-	await workflowSaving.saveCurrentWorkflow({ id: workflowId });
+const applyNodeVersion = async (targetVersion: number) => {
+	const nodeId = node.value?.id;
+	if (!nodeId || isVersionPickerDisabled.value) return;
+
+	isSavingVersion.value = true;
+	try {
+		// Save pending edits first, so the version history holds the state from before the change.
+		if (uiStore.stateIsDirty && !(await workflowSaving.saveCurrentWorkflow())) return;
+		// The user may have opened another node while the save ran.
+		if (node.value?.id !== nodeId || !setNodeVersion(targetVersion)) return;
+		// Save again, so the version change is its own history entry.
+		await workflowSaving.saveCurrentWorkflow();
+	} finally {
+		isSavingVersion.value = false;
+	}
 };
 
 const onStopExecution = () => {
