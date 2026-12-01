@@ -21,6 +21,29 @@ describe('utils', () => {
 		});
 	});
 
+	describe('nullable schemas', () => {
+		it.each([
+			[{ type: ['integer', 'null'] } as JSONSchema7, 'number'],
+			[{ anyOf: [{ type: 'boolean' }, { type: 'null' }] } as JSONSchema7, 'boolean'],
+			[{ anyOf: [{ type: 'array' }, { type: 'null' }] } as JSONSchema7, 'array'],
+			[{ anyOf: [{ type: 'object' }, { type: 'null' }] } as JSONSchema7, 'object'],
+		])('keeps the underlying field type for nullable schema %#', (schema, expected) => {
+			expect(jsonSchemaTypeToFieldType(schema)).toEqual(expected);
+		});
+
+		it('keeps enum options for a nullable enum', () => {
+			const schema = {
+				type: 'object',
+				properties: {
+					sort: { anyOf: [{ enum: ['newest', 'oldest'] }, { type: 'null' }] },
+				},
+			} as JSONSchema7;
+			const fields = convertJsonSchemaToResourceMapperFields(schema);
+			expect(fields[0].type).toBe('options');
+			expect(fields[0].options?.map((option) => option.value)).toEqual(['newest', 'oldest']);
+		});
+	});
+
 	describe('jsonSchemaTypeToDefaultValue', () => {
 		it.each([
 			[{ schema: false as JSONSchema7Definition, expected: null }],

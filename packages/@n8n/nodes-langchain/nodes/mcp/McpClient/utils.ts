@@ -205,7 +205,30 @@ export function jsonSchemaTypeToDefaultValue(
 	return null;
 }
 
+/** Return the non-null branch of a nullable schema, if any. */
+function unwrapNullableSchema(schema: JSONSchema7): JSONSchema7 {
+	const isNull = (candidate: JSONSchema7) =>
+		candidate.type === 'null' ||
+		(Array.isArray(candidate.type) && candidate.type.length === 1 && candidate.type[0] === 'null');
+
+	if (Array.isArray(schema.type)) {
+		const nonNullType = schema.type.find((type) => type !== 'null');
+		if (nonNullType) return { ...schema, type: nonNullType };
+	}
+
+	if (Array.isArray(schema.anyOf)) {
+		const nonNull = schema.anyOf.find(
+			(candidate): candidate is JSONSchema7 =>
+				typeof candidate === 'object' && candidate !== null && !isNull(candidate),
+		);
+		if (nonNull) return { ...schema, ...nonNull };
+	}
+
+	return schema;
+}
+
 export function jsonSchemaTypeToFieldType(schema: JSONSchema7): FieldType {
+	schema = unwrapNullableSchema(schema);
 	if (schema.type === 'string' && schema.format === 'date-time') {
 		return 'dateTime';
 	}
@@ -247,6 +270,7 @@ export function convertJsonSchemaToResourceMapperFields(
 			continue;
 		}
 
+		const effectiveSchema = unwrapNullableSchema(propertySchema);
 		const schemaType = jsonSchemaTypeToFieldType(propertySchema);
 		let defaultValue: string | undefined;
 		if (schemaType === 'object' || schemaType === 'array') {
@@ -266,9 +290,10 @@ export function convertJsonSchemaToResourceMapperFields(
 			defaultValue,
 		};
 
-		if (propertySchema.enum && Array.isArray(propertySchema.enum)) {
+		const enumValues = effectiveSchema.enum;
+		if (enumValues && Array.isArray(enumValues)) {
 			field.type = 'options';
-			field.options = propertySchema.enum.map((value) => ({
+			field.options = enumValues.map((value) => ({
 				name: value,
 				value,
 			})) as INodePropertyOptions[];
