@@ -344,8 +344,8 @@ async function onAdd() {
 				:href="selectedAgentHref"
 				target="_blank"
 				rel="noopener noreferrer"
-				:title="i18n.baseText('agents.builder.subAgents.open')"
-				:aria-label="i18n.baseText('agents.builder.subAgents.open')"
+				:title="i18n.baseText('mcpServers.tools.modal.openAgent')"
+				:aria-label="i18n.baseText('mcpServers.tools.modal.openAgent')"
 				data-test-id="mcp-agent-add-open-agent"
 			/>
 		</template>

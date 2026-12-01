@@ -475,8 +475,8 @@ async function handleSave() {
 				:href="openAgentHref"
 				target="_blank"
 				rel="noopener noreferrer"
-				:title="i18n.baseText('agents.builder.subAgents.open')"
-				:aria-label="i18n.baseText('agents.builder.subAgents.open')"
+				:title="i18n.baseText('mcpServers.tools.modal.openAgent')"
+				:aria-label="i18n.baseText('mcpServers.tools.modal.openAgent')"
 				data-test-id="mcp-tool-dialog-open-agent"
 				data-attr="mcp-tool-dialog-open-agent"
 			/>

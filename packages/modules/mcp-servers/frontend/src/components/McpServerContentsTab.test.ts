@@ -2634,6 +2634,19 @@ describe('McpServerContentsTab', () => {
 			expect(screen.queryByTestId('mcp-tool-dialog-tabs')).not.toBeInTheDocument();
 		});
 
+		it('opens the tool of an added workflow from the add list', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const { findByTestId, findAllByTestId } = await render();
+			await userEvent.click(await findByTestId('mcp-server-add-workflow'));
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const addedRow = rows.find((row) => row.textContent?.includes('Old one'))!;
+			await userEvent.click(within(addedRow).getByTestId('tools-connection-row-main'));
+
+			expect(await screen.findByTestId('mcp-tool-dialog-title-edit')).toBeInTheDocument();
+			expect(screen.queryByTestId('tools-connection-modal')).not.toBeInTheDocument();
+		});
+
 		it('opens the tool of an added agent from the add list', async () => {
 			const { findAllByTestId } = await openAgentPicker([agentTool]);
 

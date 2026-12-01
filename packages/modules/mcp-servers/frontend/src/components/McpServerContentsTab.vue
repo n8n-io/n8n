@@ -406,9 +406,12 @@ function onVisibilityChange() {
 	}
 }
 
-function onEditAgentTool(agentId: string) {
-	const existing = agentTools.value.find(({ targetId }) => targetId === agentId);
+function openAddedTool(kind: McpServerToolResponse['kind'], targetId: string) {
+	const existing = visibleTools.value.find(
+		(tool) => tool.kind === kind && tool.targetId === targetId,
+	);
 	if (!existing) return;
+	pickerOpen.value = false;
 	agentPickerOpen.value = false;
 	selectedToolId.value = existing.id;
 }
@@ -683,6 +686,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:workflow-href="workflowHref"
 				@added="onToolAdded"
 				@workflow-created="onWorkflowCreated"
+				@edit="openAddedTool('workflow', $event)"
 			/>
 
 			<McpAgentAddModal
@@ -697,7 +701,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:agent-href="agentHref"
 				:agents-list-href="agentsListHref"
 				@added="onToolAdded"
-				@edit="onEditAgentTool"
+				@edit="openAddedTool('agent', $event)"
 			/>
 		</template>
 	</div>

@@ -2728,6 +2728,7 @@
 	"mcpServers.tools.dialog.ariaDescription.agent": "Configure this tool and describe when to use its agent",
 	"mcpServers.tools.modal.fromWorkflow": "From workflow {name}",
 	"mcpServers.tools.modal.openWorkflow": "Open workflow",
+	"mcpServers.tools.modal.openAgent": "Open agent in new tab",
 	"mcpServers.tools.modal.inputs.title": "Inputs",
 	"mcpServers.tools.modal.inputs.empty": "This workflow does not declare any inputs.",
 	"mcpServers.tools.modal.inputs.intro": "From the trigger \"When Executed by Another Workflow\". Let AI fill an input, or set a fixed value to hide it from AI clients.",
