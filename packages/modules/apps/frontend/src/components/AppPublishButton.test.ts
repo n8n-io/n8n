@@ -31,7 +31,6 @@ const app = (publishedVersionId: string | null = null): AppResponse => ({
 	projectId: 'project-1',
 	name: 'Expense tracker',
 	namespace: 'expenses',
-	visibility: 'project',
 	auth: { provider: 'n8n' },
 	signInRedirectUrl: null,
 	draftVersionId: 'v2',

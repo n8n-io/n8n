@@ -94,6 +94,7 @@ type ModuleName =
 	| 'inbound-auth-core'
 	| 'mcp-servers'
 	| 'scim'
+	| 'execution-ledger'
 	| 'execution-limits';
 
 export interface SetupProps {

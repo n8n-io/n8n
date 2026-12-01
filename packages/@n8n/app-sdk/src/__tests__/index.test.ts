@@ -43,7 +43,6 @@ describe('createClient', () => {
 				lastName: null,
 				name: 'Ada',
 			},
-			visibility: 'project',
 		};
 		fetchMock.mockResolvedValue(json(body));
 

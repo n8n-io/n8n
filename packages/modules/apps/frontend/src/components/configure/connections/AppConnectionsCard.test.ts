@@ -24,7 +24,6 @@ const app: AppResponse = {
 	projectId: 'project-1',
 	name: 'SMM Dashboard',
 	namespace: 'smm',
-	visibility: 'project',
 	auth: { provider: 'n8n' },
 	draftVersionId: 'v1',
 	publishedVersionId: null,

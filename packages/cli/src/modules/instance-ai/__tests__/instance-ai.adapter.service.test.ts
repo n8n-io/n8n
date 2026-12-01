@@ -6889,41 +6889,34 @@ describe('createExecutionAdapter run()', () => {
 		);
 	});
 
-	it('wraps manual metadata into executionData when offloading to workers so the worker can run it', async () => {
-		const original = process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-		process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = 'true';
-		try {
-			const { adapter, mockWorkflowRunner } = createRunAdapterForTests(
-				{
-					id: 'wf-1',
-					// No trigger node: the adapter sets neither startNodes nor executionData,
-					// so an offloaded worker would receive an execution with no run data.
-					nodes: [
-						{
-							id: 'n1',
-							name: 'Set',
-							type: 'n8n-nodes-base.set',
-							typeVersion: 3,
-							position: [0, 0],
-							parameters: {},
-						},
-					],
-					settings: { executionOrder: 'v1' },
-				},
-				{ queueMode: true, execution: makeExecution({ status: 'success' }) },
-			);
+	it('wraps manual metadata into executionData in queue mode so the worker can run it', async () => {
+		const { adapter, mockWorkflowRunner } = createRunAdapterForTests(
+			{
+				id: 'wf-1',
+				// No trigger node: the adapter sets neither startNodes nor executionData,
+				// so an offloaded worker would receive an execution with no run data.
+				nodes: [
+					{
+						id: 'n1',
+						name: 'Set',
+						type: 'n8n-nodes-base.set',
+						typeVersion: 3,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+				settings: { executionOrder: 'v1' },
+			},
+			{ queueMode: true, execution: makeExecution({ status: 'success' }) },
+		);
 
-			await adapter.run('wf-1');
+		await adapter.run('wf-1');
 
-			const runData = mockWorkflowRunner.run.mock.calls[0][0];
-			// Offloaded workers reconstruct the run from execution.data (= runData.executionData).
-			// Without this wrapping it is undefined and job-processor throws "without run data".
-			expect(runData.executionData).toBeDefined();
-			expect(runData.executionData?.manualData?.userId).toBe('user-1');
-		} finally {
-			if (original === undefined) delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-			else process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = original;
-		}
+		const runData = mockWorkflowRunner.run.mock.calls[0][0];
+		// Offloaded workers reconstruct the run from execution.data (= runData.executionData).
+		// Without this wrapping it is undefined and job-processor throws "without run data".
+		expect(runData.executionData).toBeDefined();
+		expect(runData.executionData?.manualData?.userId).toBe('user-1');
 	});
 });
 
@@ -7271,51 +7264,39 @@ describe('createExecutionAdapter runStep()', () => {
 	});
 
 	it('persists the partial-run shape the worker rebuilds from in queue mode', async () => {
-		const previous = process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-		process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = 'true';
-		try {
-			const { runData } = await runStepOn(
-				chainWorkflow,
-				'Send',
-				{ mockInput: [{ a: 1 }] },
-				{ queueMode: true },
-			);
+		const { runData } = await runStepOn(
+			chainWorkflow,
+			'Send',
+			{ mockInput: [{ a: 1 }] },
+			{ queueMode: true },
+		);
 
-			// The worker takes the `runManually` branch only when `executionData`
-			// carries no node execution stack, and reads these three fields.
-			expect(runData.executionData.startData.destinationNode).toEqual({
-				nodeName: 'Send',
-				mode: 'inclusive',
-			});
-			expect(runData.executionData.resultData.runData.Fetch).toBeDefined();
-			expect(runData.executionData.manualData.dirtyNodeNames).toEqual(['Send']);
-			expect(runData.executionData.manualData.source).toBe('instance_ai');
-		} finally {
-			// Assigning `undefined` stores the string "undefined", which leaves the
-			// variable set for every later test in this file.
-			if (previous === undefined) delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-			else process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = previous;
-		}
+		// The worker takes the `runManually` branch only when `executionData`
+		// carries no node execution stack, and reads these three fields.
+		expect(runData.executionData.startData.destinationNode).toEqual({
+			nodeName: 'Send',
+			mode: 'inclusive',
+		});
+		expect(runData.executionData.resultData.runData.Fetch).toBeDefined();
+		expect(runData.executionData.manualData.dirtyNodeNames).toEqual(['Send']);
+		expect(runData.executionData.manualData.source).toBe('instance_ai');
 	});
 
 	it('leaves run data unset in queue mode for a chain run, so the worker runs the chain', async () => {
-		const previous = process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-		process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = 'true';
-		try {
-			const { runData } = await runStepOn(chainWorkflow, 'Send', undefined, { queueMode: true });
+		const { runData } = await runStepOn(chainWorkflow, 'Send', undefined, { queueMode: true });
 
-			// `createRunExecutionData` turns the explicit null into undefined, and
-			// the worker's `runManually` routes a chain run on exactly that.
-			expect(runData.executionData.resultData.runData).toBeUndefined();
-			// No node execution stack, so `job-processor` rebuilds through
-			// `runManually` instead of replaying a prepared stack.
-			expect(runData.executionData.executionData).toBeUndefined();
-		} finally {
-			// Assigning `undefined` stores the string "undefined", which leaves the
-			// variable set for every later test in this file.
-			if (previous === undefined) delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-			else process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = previous;
-		}
+		// `createRunExecutionData` turns the explicit null into undefined, and
+		// the worker's `runManually` routes a chain run on exactly that.
+		expect(runData.executionData.resultData.runData).toBeUndefined();
+		// No node execution stack, so `job-processor` rebuilds through
+		// `runManually` instead of replaying a prepared stack.
+		expect(runData.executionData.executionData).toBeUndefined();
+	});
+
+	it('leaves execution data unset outside queue mode, so the main runs the step', async () => {
+		const { runData } = await runStepOn(chainWorkflow, 'Send', { mockInput: [{ a: 1 }] });
+
+		expect(runData.executionData).toBeUndefined();
 	});
 
 	it("drops the target's pin so the step actually executes the node", async () => {
@@ -8005,28 +7986,19 @@ describe('createExecutionAdapter runStep()', () => {
 		});
 
 		it('carries the agent request to a worker in queue mode', async () => {
-			const previous = process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-			process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = 'true';
-			try {
-				const { runData } = await runStepOn(
-					agentWorkflow,
-					'Calculator',
-					{ mockInput: [{}], toolArguments: { input: '2 + 2' } },
-					{ queueMode: true },
-				);
+			const { runData } = await runStepOn(
+				agentWorkflow,
+				'Calculator',
+				{ mockInput: [{}], toolArguments: { input: '2 + 2' } },
+				{ queueMode: true },
+			);
 
-				// The transient top-level fields do not survive the hand-off, so the
-				// worker rebuilds the run from `execution.data`.
-				expect(runData.executionData.manualData.agentRequest).toEqual({
-					query: { Calculator: { input: '2 + 2' } },
-					tool: { name: '' },
-				});
-			} finally {
-				// Assigning `undefined` stores the string "undefined", which leaves the
-				// variable set for every later test in this file.
-				if (previous === undefined) delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-				else process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = previous;
-			}
+			// The transient top-level fields do not survive the hand-off, so the
+			// worker rebuilds the run from `execution.data`.
+			expect(runData.executionData.manualData.agentRequest).toEqual({
+				query: { Calculator: { input: '2 + 2' } },
+				tool: { name: '' },
+			});
 		});
 	});
 
@@ -8665,7 +8637,7 @@ describe('resolveExperimentGates', () => {
 		const getFeatureFlags = stubContainer(allEnabled);
 
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toEqual({
-			credentialDescriptionsEnabled: false,
+			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: true,
 			conversationHistoryEnabled: true,
 			draftWorkflowPreviewEnabled: true,
@@ -8753,7 +8725,7 @@ describe('resolveExperimentGates', () => {
 		});
 
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toEqual({
-			credentialDescriptionsEnabled: false,
+			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
@@ -8829,7 +8801,7 @@ describe('resolveExperimentGates', () => {
 		stubContainer({});
 
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toEqual({
-			credentialDescriptionsEnabled: false,
+			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
@@ -8850,7 +8822,7 @@ describe('resolveExperimentGates', () => {
 		getFeatureFlags.mockRejectedValueOnce(new Error('PostHog unreachable'));
 
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toEqual({
-			credentialDescriptionsEnabled: false,
+			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
@@ -10301,9 +10273,24 @@ describe('createContext: customMcpServerService', () => {
 
 describe('createContext: appService', () => {
 	const APP_ID = '0190a5d2-6f4b-7c3e-8a1d-2b3c4d5e6f70';
+	const APP: AppResponse = {
+		id: APP_ID,
+		projectId: 'project-1',
+		name: 'Todos',
+		namespace: 'todos',
+		draftVersionId: null,
+		publishedVersionId: null,
+		publishedUrl: null,
+		createdAt: '2026-11-27T00:00:00.000Z',
+		updatedAt: '2026-11-27T00:00:00.000Z',
+	};
 
 	function mockAppsModule(active: boolean) {
 		const apps = mock<AppsService>();
+		apps.createApp.mockResolvedValue(APP);
+		apps.getApp.mockResolvedValue(APP);
+		apps.listApps.mockResolvedValue({ data: [APP], count: 1 });
+		apps.appUrl.mockImplementation((namespace) => `https://${namespace}.apps.example.com`);
 		const sources = mock<AppSourceArchiveService>();
 		const bindings = mock<AppBindingsService>();
 		const get = Container.get.bind(Container);
@@ -10347,7 +10334,6 @@ describe('createContext: appService', () => {
 		await context.appService?.createApp({
 			name: 'Todos',
 			namespace: 'todos',
-			visibility: 'instance',
 			id: APP_ID,
 		});
 
@@ -10356,7 +10342,7 @@ describe('createContext: appService', () => {
 		});
 		expect(apps.createApp).toHaveBeenCalledWith(
 			'project-1',
-			{ name: 'Todos', namespace: 'todos', visibility: 'instance' },
+			{ name: 'Todos', namespace: 'todos' },
 			{ id: APP_ID, actor: { userId: 'user-1', threadId: 'thread-1' } },
 		);
 	});
@@ -10372,7 +10358,11 @@ describe('createContext: appService', () => {
 
 		await expect(
 			context.appService?.createApp({ name: 'Todos', namespace: 'todos' }),
-		).resolves.toBe(created);
+		).resolves.toMatchObject({
+			id: APP_ID,
+			namespace: 'todos-3',
+			url: 'https://todos-3.apps.example.com',
+		});
 
 		expect(apps.createApp.mock.calls.map(([, dto]) => dto.namespace)).toEqual([
 			'todos',
@@ -10553,6 +10543,19 @@ describe('createContext: appService', () => {
 			'project-1',
 			expect.objectContaining({ name: 'Todo', take: 50 }),
 		);
+	});
+
+	it('adds the app address to each app, also before it is published', async () => {
+		mockAppsModule(true);
+		const { context } = createDataTableAdapterForTests({ projectId: 'project-1' });
+		const expected = { ...APP, url: 'https://todos.apps.example.com', publishedUrl: null };
+
+		expect(await context.appService?.createApp({ name: 'Todos', namespace: 'todos' })).toEqual(
+			expected,
+		);
+		expect(await context.appService?.getApp(APP_ID)).toEqual(expected);
+		expect(await context.appService?.findApp(APP_ID)).toEqual(expected);
+		expect(await context.appService?.listApps({})).toEqual({ data: [expected], count: 1 });
 	});
 
 	it('finds no app only when the app does not exist', async () => {

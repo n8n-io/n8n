@@ -9,7 +9,6 @@ const app: AppResponse = {
 	projectId: 'project-1',
 	name: 'Expense tracker',
 	namespace: 'expenses',
-	visibility: 'project',
 	auth: { provider: 'n8n' },
 	draftVersionId: null,
 	publishedVersionId: null,
@@ -41,12 +40,11 @@ const renderComponent = createComponentRenderer(AppCard, {
 });
 
 describe('AppCard', () => {
-	it('shows the app name, namespace, visibility and draft state', () => {
+	it('shows the app name, namespace and draft state', () => {
 		const { getByText, getByTestId } = renderComponent({ props: { app } });
 
 		expect(getByTestId('app-card-name')).toHaveTextContent('Expense tracker');
 		expect(getByText('expenses')).toBeInTheDocument();
-		expect(getByText('Project members')).toBeInTheDocument();
 		expect(getByTestId('app-card-publication')).toHaveTextContent('Draft');
 	});
 

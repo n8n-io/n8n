@@ -5,7 +5,6 @@ import {
 	CreateAppDto,
 	ListAppsQueryDto,
 	SetAppBindingsDto,
-	CREDENTIAL_DESCRIPTIONS_FLAG,
 	CONFIG_EVALUATIONS_FLAG,
 	CONFIG_EVALUATIONS_ENABLED_VARIANT,
 	INSTANCE_AI_NODE_USAGE_FLAG,
@@ -22,7 +21,7 @@ import {
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 } from '@n8n/api-types';
-import type { AiGatewayConfigDto } from '@n8n/api-types';
+import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
@@ -55,6 +54,7 @@ import {
 import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
 import { Container, Service } from '@n8n/di';
 import type {
+	InstanceAiApp,
 	InstanceAiAppService,
 	InstanceAiCustomMcpServerService,
 	InstanceAiContext,
@@ -905,7 +905,7 @@ export class InstanceAiAdapterService {
 		const setupPanelVariant = flags[INSTANCE_AI_SETUP_PANEL_FLAG];
 		const preferencesNoteVariant = flags[INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG];
 		return {
-			credentialDescriptionsEnabled: flags[CREDENTIAL_DESCRIPTIONS_FLAG] === true,
+			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: flags[CONFIG_EVALUATIONS_FLAG] === CONFIG_EVALUATIONS_ENABLED_VARIANT,
 			conversationHistoryEnabled:
 				flags[INSTANCE_AI_CONVERSATION_HISTORY_FLAG] ===
@@ -2684,12 +2684,9 @@ export class InstanceAiAdapterService {
 				// serialization, so wrap them into `executionData` — mirroring
 				// `workflow-execution.service`. A trigger run already carries its stack in
 				// `executionData`, so only wrap when it's absent.
-				const offloadingManualExecutionsInQueueMode =
-					globalConfig.executions?.mode === 'queue' &&
-					process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true';
 				if (
 					runData.executionMode === 'manual' &&
-					offloadingManualExecutionsInQueueMode &&
+					globalConfig.executions?.mode === 'queue' &&
 					!runData.executionData
 				) {
 					runData.executionData = createRunExecutionData({
@@ -3016,10 +3013,7 @@ export class InstanceAiAdapterService {
 				// `workflow-execution.service` persists. `runData` stays `null` when the
 				// plan has none, so `createRunExecutionData` does not initialize it and
 				// turn a chain run into a partial one.
-				const offloadingManualExecutionsInQueueMode =
-					globalConfig.executions?.mode === 'queue' &&
-					process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true';
-				if (offloadingManualExecutionsInQueueMode) {
+				if (globalConfig.executions?.mode === 'queue') {
 					runData.executionData = createRunExecutionData({
 						startData: { destinationNode: runData.destinationNode },
 						resultData: { pinData: stepPinData, runData: plan.runData ?? null },
@@ -3867,18 +3861,24 @@ export class InstanceAiAdapterService {
 			};
 		};
 
+		const withUrl = (
+			apps: { appUrl(namespace: string): string | null },
+			app: AppResponse,
+		): InstanceAiApp => ({ ...app, url: apps.appUrl(app.namespace) });
+
 		return {
-			createApp: async ({ name, namespace, visibility, id }) => {
+			createApp: async ({ name, namespace, id }) => {
 				const { apps } = await services('app:create');
 				// The user doesn't see the namespace on the plan card, so a taken
 				// namespace moves on to the next numbered one instead of failing.
 				for (const candidate of appNamespaceCandidates(namespace, apps.maxNamespaceLength())) {
 					try {
-						return await apps.createApp(
+						const app = await apps.createApp(
 							projectId,
-							CreateAppDto.parse({ name, namespace: candidate, visibility }),
+							CreateAppDto.parse({ name, namespace: candidate }),
 							{ id, actor },
 						);
+						return withUrl(apps, app);
 					} catch (error) {
 						// The namespace is the only unique field that the Assistant picks.
 						if (!(error instanceof ConflictError)) throw error;
@@ -3888,16 +3888,20 @@ export class InstanceAiAdapterService {
 			},
 			listApps: async ({ name }) => {
 				const { apps } = await services('app:list');
-				return await apps.listApps(projectId, ListAppsQueryDto.parse({ name, take: '50' }));
+				const { data, count } = await apps.listApps(
+					projectId,
+					ListAppsQueryDto.parse({ name, take: '50' }),
+				);
+				return { data: data.map((app) => withUrl(apps, app)), count };
 			},
 			getApp: async (appId) => {
 				const { apps } = await services('app:read');
-				return await apps.getApp(projectId, appId);
+				return withUrl(apps, await apps.getApp(projectId, appId));
 			},
 			findApp: async (appId) => {
 				const { apps } = await services('app:read');
 				try {
-					return await apps.getApp(projectId, appId);
+					return withUrl(apps, await apps.getApp(projectId, appId));
 				} catch (error) {
 					if (error instanceof NotFoundError) return undefined;
 					throw error;

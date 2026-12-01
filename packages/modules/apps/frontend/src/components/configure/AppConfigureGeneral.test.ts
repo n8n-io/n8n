@@ -23,7 +23,6 @@ const app = (name = 'Expense tracker', overrides: Partial<AppResponse> = {}): Ap
 	projectId: 'project-1',
 	name,
 	namespace: 'expenses',
-	visibility: 'project',
 	auth: { provider: 'n8n' },
 	draftVersionId: null,
 	publishedVersionId: null,

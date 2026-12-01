@@ -19,18 +19,16 @@ export class InstanceAiConfig {
 	enabled?: boolean;
 
 	/**
-	 * Enable workflow suggestions, self-healing investigations, and result review.
+	 * Whether workflow suggestions, self-healing investigations, and result review are enabled. Set to `false` to turn them off. Restart n8n after changing this variable.
 	 */
 	@Env('N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED')
-	workflowSuggestionsEnabled: boolean = false;
+	workflowSuggestionsEnabled: boolean = true;
 
 	/**
-	 * Whether n8n runs the n8n Assistant on the agents runtime as well. This is an
-	 * experimental preview for development and evaluation. Don't turn it on in
-	 * production.
+	 * Whether n8n runs the n8n Assistant on the agents runtime as well.
 	 */
 	@Env('N8N_INSTANCE_AI_ASSISTANT_AGENT_ENABLED')
-	assistantAgentEnabled: boolean = false;
+	assistantAgentEnabled: boolean = true;
 
 	/** LLM model in provider/model format, or a bare model name for a custom endpoint. */
 	@Env('N8N_INSTANCE_AI_MODEL')

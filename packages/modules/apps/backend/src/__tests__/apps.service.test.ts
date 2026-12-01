@@ -2,7 +2,13 @@ import { CreateAppDto, ListAppsQueryDto, UpdateAppDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, ProjectScopeService, UrlService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
-import { DbLock, DbLockService, type OperationContext, type User } from '@n8n/db';
+import {
+	DbLock,
+	DbLockService,
+	TransactionRunner,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 import { Cipher } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
@@ -10,12 +16,15 @@ import { mock } from 'vitest-mock-extended';
 import { appStorageLockSubKey } from '../storage/app-storage-lock';
 import { AppVersionRepository } from '../versions/app-version.repository';
 import { AppWorkspaceService } from '../build/app-workspace.service';
+import { AppGrantRevocation } from '../auth/app-grant-revocation';
 import type { App } from '../app.entity';
 import { AppRepository } from '../app.repository';
 import { AppsConfig } from '../apps.config';
 import { AppAuthService } from '../auth/app-auth.service';
 import { AppsService } from '../apps.service';
 import { AppHostService } from '../serving/app-host.service';
+
+const txCtx: OperationContext = { trx: mock() };
 
 function createService({ deploymentType = 'default', host = 'n8n.example.net' } = {}) {
 	const appRepository = mock<AppRepository>();
@@ -25,6 +34,9 @@ function createService({ deploymentType = 'default', host = 'n8n.example.net' } 
 	const workspaces = mock<AppWorkspaceService>();
 	const logger = mock<Logger>();
 	const events = mock<EventService>();
+	const grants = mock<AppGrantRevocation>();
+	const txRunner = mock<TransactionRunner>();
+	txRunner.run.mockImplementation(async (_ctx, fn) => await fn(txCtx));
 	const configuredHosts = new AppHostService(
 		mock<AppsConfig>({ baseUrl: 'https://apps.example.com' }),
 		mock<GlobalConfig>({
@@ -55,6 +67,8 @@ function createService({ deploymentType = 'default', host = 'n8n.example.net' } 
 		events,
 		mock<Cipher>({ encryptV2: async (value: string | object) => `enc:${JSON.stringify(value)}` }),
 		auth,
+		grants,
+		txRunner,
 	);
 	return {
 		service,
@@ -67,6 +81,7 @@ function createService({ deploymentType = 'default', host = 'n8n.example.net' } 
 		hosts,
 		events,
 		auth,
+		grants,
 	};
 }
 
@@ -87,7 +102,7 @@ describe('AppsService', () => {
 		expect(appRepository.list).toHaveBeenCalledWith(projectIds, query);
 	});
 
-	it('creates an app with project visibility by default', async () => {
+	it('creates an app in the project', async () => {
 		const { service, appRepository } = createService();
 		const dto = CreateAppDto.parse({ name: 'App', namespace: 'app' });
 		const app = mock<App>({
@@ -104,11 +119,8 @@ describe('AppsService', () => {
 		appRepository.createApp.mockResolvedValue(app);
 
 		const response = await service.createApp('project-1', dto);
-		expect(appRepository.createApp).toHaveBeenCalledWith(
-			'project-1',
-			expect.objectContaining({ visibility: 'project' }),
-		);
-		expect(response.visibility).toBe('project');
+		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith('project-1', dto);
+		expect(response).toMatchObject({ id: app.id, projectId: 'project-1' });
 	});
 
 	it('creates an app with a caller-provided id', async () => {
@@ -122,7 +134,10 @@ describe('AppsService', () => {
 
 		await service.createApp('project-1', dto, { id });
 
-		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith('project-1', { ...dto, id });
+		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith('project-1', {
+			...dto,
+			id,
+		});
 	});
 
 	it('rejects a caller-provided id that is not a UUID', async () => {
@@ -165,7 +180,6 @@ describe('AppsService', () => {
 		const dto = UpdateAppDto.parse({
 			name: 'Updated app',
 			namespace: 'updated-app',
-			visibility: 'instance',
 		});
 		const app = mock<App>({
 			auth: null,
@@ -182,14 +196,13 @@ describe('AppsService', () => {
 
 		const response = await service.updateApp('project-1', appId, dto);
 
-		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith('project-1', appId, dto);
+		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith('project-1', appId, dto, txCtx);
 		expect(hosts.origin).toHaveBeenCalledWith('updated-app');
 		expect(response).toEqual({
 			id: appId,
 			projectId: 'project-1',
 			name: 'Updated app',
 			namespace: 'updated-app',
-			visibility: 'instance',
 			auth: { provider: 'n8n' },
 			draftVersionId: '22222222-2222-4222-8222-222222222222',
 			publishedVersionId: '33333333-3333-4333-8333-333333333333',
@@ -198,6 +211,25 @@ describe('AppsService', () => {
 			signInRedirectUrl: 'https://n8n.example.net/rest/apps/oidc/callback',
 			updatedAt: '2026-10-14T00:00:00.000Z',
 		});
+	});
+
+	it.each([
+		{ deploymentType: 'default', host: 'n8n.example.net', url: 'https://todos.apps.example.com' },
+		{
+			deploymentType: 'cloud',
+			host: 'test.app.n8n.cloud',
+			url: 'https://todos--test.apps.example.com',
+		},
+	])('returns the app URL of a namespace on a $deploymentType host', ({ url, ...config }) => {
+		const { service } = createService(config);
+
+		expect(service.appUrl('todos')).toBe(url);
+	});
+
+	it('returns no app URL for a namespace without a valid host', () => {
+		const { service } = createService({ deploymentType: 'cloud', host: 'foo-bar1.app.n8n.cloud' });
+
+		expect(service.appUrl('a'.repeat(54))).toBeNull();
 	});
 
 	it.each([
@@ -226,9 +258,12 @@ describe('AppsService', () => {
 			namespace,
 		});
 		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith('project-1', dto);
-		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith('project-1', appId, {
-			namespace,
-		});
+		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith(
+			'project-1',
+			appId,
+			{ namespace },
+			txCtx,
+		);
 	});
 
 	it.each([
@@ -254,7 +289,7 @@ describe('AppsService', () => {
 	);
 
 	it('updates other fields without validating the existing namespace', async () => {
-		const { service, appRepository } = createService({
+		const { service, appRepository, hosts } = createService({
 			deploymentType: 'cloud',
 			host: 'test.app.n8n.cloud',
 		});
@@ -278,9 +313,55 @@ describe('AppsService', () => {
 			publishedUrl: null,
 			signInRedirectUrl: 'https://n8n.example.net/rest/apps/oidc/callback',
 		});
-		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith('project-1', appId, {
-			name: 'Updated app',
+		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith(
+			'project-1',
+			appId,
+			{ name: 'Updated app' },
+			txCtx,
+		);
+		expect(hosts.origin).not.toHaveBeenCalled();
+	});
+
+	it('revokes the grants of the old namespace in the update transaction', async () => {
+		const { service, appRepository, grants } = createService();
+		const appId = '11111111-1111-4111-8111-111111111111';
+		const before = mock<App>({ id: appId, namespace: 'old-app' });
+		appRepository.findInProject.mockResolvedValue(before);
+		appRepository.updateApp.mockResolvedValue(
+			mock<App>({
+				id: appId,
+				namespace: 'new-app',
+				publishedVersionId: null,
+				createdAt: new Date('2026-10-13T00:00:00.000Z'),
+				updatedAt: new Date('2026-10-13T00:00:00.000Z'),
+			}),
+		);
+
+		await service.updateApp('project-1', appId, { namespace: 'new-app' });
+
+		expect(appRepository.findInProject).toHaveBeenCalledExactlyOnceWith('project-1', appId, txCtx);
+		expect(grants.revokeApps).toHaveBeenCalledExactlyOnceWith([before], txCtx);
+	});
+
+	it.each([
+		{ case: 'the namespace stays the same', dto: { namespace: 'same-app' } },
+		{ case: 'only the name changes', dto: { name: 'Renamed' } },
+	])('keeps the grants when $case', async ({ dto }) => {
+		const { service, appRepository, grants } = createService();
+		const appId = '11111111-1111-4111-8111-111111111111';
+		const row = mock<App>({
+			id: appId,
+			namespace: 'same-app',
+			publishedVersionId: null,
+			createdAt: new Date('2026-10-13T00:00:00.000Z'),
+			updatedAt: new Date('2026-10-13T00:00:00.000Z'),
 		});
+		appRepository.findInProject.mockResolvedValue(row);
+		appRepository.updateApp.mockResolvedValue(row);
+
+		await service.updateApp('project-1', appId, dto);
+
+		expect(grants.revokeApps).not.toHaveBeenCalled();
 	});
 
 	it('rejects empty metadata updates', async () => {
@@ -315,10 +396,11 @@ describe('AppsService', () => {
 	);
 
 	it.each([1, 0])('handles app deletion when %i rows match', async (affected) => {
-		const { service, appRepository, appVersions, locks, workspaces } = createService();
+		const { service, appRepository, appVersions, locks, workspaces, grants } = createService();
 		const appId = '11111111-1111-4111-8111-111111111111';
 		const ctx = mock<OperationContext>();
-		appRepository.findInProject.mockResolvedValue(mock<App>({ id: appId }));
+		const app = mock<App>({ id: appId });
+		appRepository.findInProject.mockResolvedValue(app);
 		appRepository.deleteInProject.mockResolvedValue(affected === 1);
 		locks.withLockContext.mockImplementation(async (_key, fn) => {
 			expect(appVersions.hasRunningBuild).not.toHaveBeenCalled();
@@ -332,9 +414,11 @@ describe('AppsService', () => {
 		if (affected) {
 			await expect(deletion).resolves.toBeUndefined();
 			expect(workspaces.delete).toHaveBeenCalledExactlyOnceWith('project-1', appId);
+			expect(grants.revokeApps).toHaveBeenCalledExactlyOnceWith([app], ctx);
 		} else {
 			await expect(deletion).rejects.toThrow(NotFoundError);
 			expect(workspaces.delete).not.toHaveBeenCalled();
+			expect(grants.revokeApps).not.toHaveBeenCalled();
 		}
 		expect(appRepository.findInProject).toHaveBeenCalledWith('project-1', appId, ctx);
 		expect(appRepository.deleteInProject).toHaveBeenCalledWith('project-1', appId, ctx);
@@ -405,7 +489,7 @@ describe('AppsService', () => {
 
 		it('emits app-created with the actor', async () => {
 			const { service, appRepository, events } = createService();
-			const dto = CreateAppDto.parse({ name: 'App', namespace: 'app', visibility: 'instance' });
+			const dto = CreateAppDto.parse({ name: 'App', namespace: 'app' });
 			appRepository.projectExists.mockResolvedValue(true);
 			appRepository.createApp.mockResolvedValue(appRow({ projectId: 'project-1', ...dto }));
 
@@ -415,7 +499,6 @@ describe('AppsService', () => {
 				...actor,
 				appId,
 				projectId: 'project-1',
-				visibility: 'instance',
 			});
 		});
 
@@ -429,38 +512,9 @@ describe('AppsService', () => {
 			expect(events.emit).not.toHaveBeenCalled();
 		});
 
-		it('emits app-visibility-changed only when the visibility changes', async () => {
+		it('emits nothing when an app is updated', async () => {
 			const { service, appRepository, events } = createService();
-			appRepository.findInProject.mockResolvedValue(
-				mock<App>({ id: appId, visibility: 'project' }),
-			);
-			appRepository.updateApp.mockResolvedValue(appRow({ visibility: 'instance' }));
-
-			await service.updateApp('project-1', appId, { visibility: 'instance' }, { userId: 'user-1' });
-
-			expect(events.emit).toHaveBeenCalledExactlyOnceWith('app-visibility-changed', {
-				userId: 'user-1',
-				appId,
-				from: 'project',
-				to: 'instance',
-			});
-		});
-
-		it('emits nothing when a save keeps the visibility', async () => {
-			const { service, appRepository, events } = createService();
-			appRepository.findInProject.mockResolvedValue(
-				mock<App>({ id: appId, visibility: 'instance' }),
-			);
-			appRepository.updateApp.mockResolvedValue(appRow({ visibility: 'instance' }));
-
-			await service.updateApp('project-1', appId, { visibility: 'instance' });
-
-			expect(events.emit).not.toHaveBeenCalled();
-		});
-
-		it('does not read the app before an update without visibility', async () => {
-			const { service, appRepository, events } = createService();
-			appRepository.updateApp.mockResolvedValue(appRow({ visibility: 'instance' }));
+			appRepository.updateApp.mockResolvedValue(appRow({}));
 
 			await service.updateApp('project-1', appId, { name: 'Renamed' });
 
@@ -541,9 +595,14 @@ describe('AppsService', () => {
 				UpdateAppDto.parse({ auth: { ...oidc, clientSecret: 'secret' } }),
 			);
 
-			expect(appRepository.updateApp).toHaveBeenCalledWith('project-1', appId, {
-				auth: { ...oidc, previewWithN8n: true, clientSecretEncrypted: 'enc:"secret"' },
-			});
+			expect(appRepository.updateApp).toHaveBeenCalledWith(
+				'project-1',
+				appId,
+				{
+					auth: { ...oidc, previewWithN8n: true, clientSecretEncrypted: 'enc:"secret"' },
+				},
+				txCtx,
+			);
 			expect(response.auth).toEqual({ ...oidc, previewWithN8n: true, hasClientSecret: true });
 		});
 
@@ -563,9 +622,14 @@ describe('AppsService', () => {
 
 			expect(response.auth).toMatchObject({ previewWithN8n: true, hasClientSecret: false });
 
-			expect(appRepository.updateApp).toHaveBeenCalledWith('project-1', appId, {
-				auth: { ...oidc, previewWithN8n: true, clientSecretEncrypted: 'enc:old' },
-			});
+			expect(appRepository.updateApp).toHaveBeenCalledWith(
+				'project-1',
+				appId,
+				{
+					auth: { ...oidc, previewWithN8n: true, clientSecretEncrypted: 'enc:old' },
+				},
+				txCtx,
+			);
 		});
 
 		it('clears the OIDC setting when the provider is n8n', async () => {
@@ -577,7 +641,12 @@ describe('AppsService', () => {
 				auth: { provider: 'n8n' },
 			});
 
-			expect(appRepository.updateApp).toHaveBeenCalledWith('project-1', appId, { auth: null });
+			expect(appRepository.updateApp).toHaveBeenCalledWith(
+				'project-1',
+				appId,
+				{ auth: null },
+				txCtx,
+			);
 			expect(response.auth).toEqual({ provider: 'n8n' });
 		});
 	});

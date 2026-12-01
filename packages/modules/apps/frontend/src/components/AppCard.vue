@@ -37,16 +37,10 @@ const appRoute = computed(() => ({
 			<div :class="$style.description">
 				<span>{{ app.namespace }}</span>
 				<span>|</span>
-				<span>
-					{{
-						i18n.baseText(
-							app.auth.provider === 'oidc'
-								? 'apps.card.visibility.external'
-								: `apps.card.visibility.${app.visibility}`,
-						)
-					}}
-				</span>
-				<span>|</span>
+				<template v-if="app.auth.provider === 'oidc'">
+					<span>{{ i18n.baseText('apps.card.externalSignIn') }}</span>
+					<span>|</span>
+				</template>
 				<span>
 					{{ i18n.baseText('apps.card.updated') }}
 					<N8nTimeAgo :date="app.updatedAt" :locale="rootStore.defaultLocale" />

@@ -121,7 +121,7 @@ export interface FrontendSettings {
 	authCookie: {
 		secure: boolean;
 	};
-	binaryDataMode: 'default' | 'filesystem' | 's3' | 'azure' | 'database';
+	binaryDataMode: 'filesystem' | 's3' | 'azure' | 'database';
 	releaseChannel: 'stable' | 'beta' | 'nightly' | 'dev' | 'rc';
 	n8nMetadata?: {
 		userId?: string;
@@ -180,7 +180,6 @@ export interface FrontendSettings {
 			enabled: boolean;
 		};
 	};
-	workflowTagsDisabled: boolean;
 	workflowsAutosaveDisabled: boolean;
 	workflowsGroupsWithTriggersEnabled: boolean;
 	workflowsGroupsWithManyBoundariesEnabled: boolean;
@@ -204,13 +203,6 @@ export interface FrontendSettings {
 		setup: boolean;
 		cloudUbbEnabled: boolean;
 	};
-	/**
-	 * @deprecated Gates the AI Transform node's code generation. No longer gates
-	 * the Code node's "Ask AI" tab, which is hidden. Removed in v3.
-	 */
-	askAi: {
-		enabled: boolean;
-	};
 	aiBuilder: {
 		enabled: boolean;
 		setup: boolean;
@@ -226,6 +218,8 @@ export interface FrontendSettings {
 	hideUsagePage: boolean;
 	license: {
 		planName?: string;
+		/** License plan group, such as `trial` or `free`. */
+		planGroup?: string;
 		consumerId: string;
 		environment: 'development' | 'production' | 'staging';
 	};
@@ -416,6 +410,10 @@ export type FrontendModuleSettings = {
 		enabled: boolean;
 		mcpConnectionsAvailable: boolean;
 		browserUseEnabled: boolean;
+		/** Whether the admin turned on the cloud browser. It also needs the rollout flag and the gateway. */
+		cloudBrowserEnabled?: boolean;
+		/** Whether the admin lets users save cloud browser logins on at least some sites. */
+		cloudBrowserSavedLoginsEnabled?: boolean;
 		proxyEnabled: boolean;
 		cloudManaged: boolean;
 		/** Whether model, sandbox, and the explicit web-search decision are configured. */
@@ -447,8 +445,6 @@ export type FrontendModuleSettings = {
 		forProjects: boolean;
 		/** Whether role-based access control for external secrets is enabled. */
 		roleBasedAccess: boolean;
-		/** Whether system roles (admin, editor) have external secrets scopes. */
-		systemRolesEnabled: boolean;
 	};
 
 	/**

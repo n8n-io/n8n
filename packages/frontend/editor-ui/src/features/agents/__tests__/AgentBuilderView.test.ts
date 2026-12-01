@@ -24,6 +24,7 @@ import {
 	forgetAssistantAgentThread,
 	rememberAssistantAgentThread,
 } from '@/features/ai/instanceAi/assistantAgent/assistantAgentThreads';
+import type { AgentTestHandoffParams } from '@/features/ai/instanceAi/composables/useInstanceAiAgentTestHandoff';
 import type {
 	AgentJsonConfig,
 	AgentJsonSkillRef,
@@ -462,6 +463,7 @@ vi.mock('../agentSessions.store', () => ({
 	useAgentSessionsStore: () => ({
 		threads: sessionThreads,
 		previewThreads: previewSessionThreads,
+		attentionFlags: [],
 		get previewLoading() {
 			return previewSessionsLoading.value;
 		},
@@ -1039,6 +1041,7 @@ function resetViewMocks() {
 // Load the view after the shared mocks exist. Module loading must finish before
 // tests start, so a cold transform cannot outlive a test and mount in the next one.
 const { default: AgentBuilderView } = await import('../views/AgentBuilderView.vue');
+const { AGENT_SESSION_ASSISTANT_KEY } = await import('../components/agentBuilderInjectionKeys');
 
 describe('AgentBuilderView — preview routing', () => {
 	beforeEach(() => {
@@ -1905,6 +1908,96 @@ describe('AgentBuilderView — preview routing', () => {
 	};
 
 	it.each([
+		{
+			label: 'parent session',
+			targetAgentId: 'a1',
+			targetProjectId: 'p1',
+			staleField: undefined,
+			accepted: true,
+		},
+		{
+			label: 'child session',
+			targetAgentId: 'child-agent',
+			targetProjectId: 'p1',
+			staleField: undefined,
+			accepted: true,
+		},
+		{
+			label: 'another project',
+			targetAgentId: 'child-agent',
+			targetProjectId: 'p2',
+			staleField: undefined,
+			accepted: false,
+		},
+		{
+			label: 'changed Agent route',
+			targetAgentId: 'child-agent',
+			targetProjectId: 'p1',
+			staleField: 'agentId',
+			accepted: false,
+		},
+		{
+			label: 'changed project route',
+			targetAgentId: 'child-agent',
+			targetProjectId: 'p1',
+			staleField: 'projectId',
+			accepted: false,
+		},
+	] as const)(
+		'handles a session handoff for $label',
+		async ({ targetAgentId, targetProjectId, staleField, accepted }) => {
+			handoffMock.mockReturnValueOnce(true);
+			const wrapper = await renderView();
+			const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
+			/** SAFETY: The editor inherits the builder's Vue providers. */
+			const { provides } = editor.vm.$ as typeof editor.vm.$ & {
+				provides: Record<symbol, unknown>;
+			};
+			/** SAFETY: This key identifies the session Assistant capability supplied by the builder. */
+			const sessionAssistant = provides[AGENT_SESSION_ASSISTANT_KEY as symbol] as {
+				handoff: (params: AgentTestHandoffParams) => Promise<boolean>;
+			};
+			const params = {
+				projectId: targetProjectId,
+				agentId: targetAgentId,
+				threadId: 'failed-session',
+				agentName: 'Agent One',
+				sessionTitle: 'Failed order lookup',
+				executionId: 'failed-execution',
+				initialDraft: {
+					text: 'Fix this error: Service unavailable',
+					prefillType: 'handoff_agent_change_request',
+				},
+			} satisfies AgentTestHandoffParams;
+
+			const handoff = sessionAssistant.handoff(params);
+			if (staleField) routeParams[staleField] = 'changed-route';
+			expect(await handoff).toBe(accepted);
+			await flushPromises();
+
+			if (!accepted) {
+				expect(handoffMock).not.toHaveBeenCalled();
+				return;
+			}
+
+			expect(wrapper.find('[data-testid="agent-ai-dock"]').exists()).toBe(true);
+			expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(true);
+			expect(handoffMock).toHaveBeenCalledExactlyOnceWith(
+				{
+					source: 'agent-preview',
+					agentId: targetAgentId,
+					threadId: 'failed-session',
+					agentName: 'Agent One',
+					sessionTitle: 'Failed order lookup',
+					executionId: 'failed-execution',
+				},
+				params.initialDraft,
+			);
+			expect(routerPush).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([
 		{ label: 'without execution context', event: undefined },
 		{ label: 'with execution context', event: fixEvent },
 	])(
@@ -2159,6 +2252,27 @@ describe('AgentBuilderView — preview routing', () => {
 			},
 			undefined,
 		);
+	});
+
+	it('starts a new session when the standalone preview asks for a new test run', async () => {
+		routeState.name = AGENT_PREVIEW_VIEW;
+		routeQuery.continueSessionId = 'thread-1';
+		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' });
+
+		const wrapper = await renderView();
+		const preview = wrapper.findComponent({ name: 'AgentTestChatPage' });
+		expect(preview.props('effectiveSessionId')).toBe('thread-1');
+		routerReplace.mockClear();
+
+		preview.vm.$emit('new-session');
+		await nextTick();
+
+		const newSessionId = preview.props('effectiveSessionId');
+		expect(newSessionId).not.toBe('thread-1');
+		expect(preview.props('newSession')).toBe(true);
+		expect(routerReplace).toHaveBeenCalledWith({
+			query: expect.objectContaining({ continueSessionId: newSessionId }),
+		});
 	});
 
 	it('dismisses handed-off tool calls after the assistant writes the agent', async () => {
@@ -3485,6 +3599,36 @@ describe('AgentBuilderView — preview routing', () => {
 		await flushPromises();
 
 		expect(routerReplace).not.toHaveBeenCalled();
+		expect(preview.props('effectiveSessionId')).toBe(newSessionId);
+	});
+
+	it('removes a new session from the URL when its empty history loads before the URL update', async () => {
+		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		const wrapper = await renderView();
+		const preview = wrapper.findComponent({ name: 'AgentTestDock' });
+		routerReplace.mockClear();
+		const routeUpdate = Promise.withResolvers<void>();
+		routerReplace.mockImplementationOnce(async ({ query }: { query: Record<string, string> }) => {
+			await routeUpdate.promise;
+			Object.assign(routeQuery, query);
+		});
+
+		preview.vm.$emit('new-session');
+		await nextTick();
+		const newSessionId = preview.props('effectiveSessionId') as string;
+		(
+			wrapper.vm as unknown as {
+				onContinueLoaded: (event: { sessionId: string; count: number }) => void;
+			}
+		).onContinueLoaded({ sessionId: newSessionId, count: 0 });
+		await flushPromises();
+		expect(routerReplace).toHaveBeenCalledTimes(1);
+
+		routeUpdate.resolve();
+		await flushPromises();
+
+		expect(routerReplace).toHaveBeenCalledTimes(2);
+		expect(routerReplace.mock.lastCall?.[0]?.query).not.toHaveProperty('continueSessionId');
 		expect(preview.props('effectiveSessionId')).toBe(newSessionId);
 	});
 

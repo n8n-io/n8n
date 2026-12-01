@@ -10,7 +10,6 @@ const app: AppResponse = {
 	projectId: 'project-1',
 	name: 'Expense tracker',
 	namespace: 'expenses',
-	visibility: 'project',
 	auth: { provider: 'n8n' },
 	draftVersionId: null,
 	publishedVersionId: null,
