@@ -743,7 +743,8 @@ Push to master
 | Hourly :00                | `sec-sync-public-to-private.yml`  | Mirror public → private  |
 | Daily 03:00               | `sec-sync-bundle-branches.yml`    | Merge the base into `bundle/*` |
 | Daily 00:00               | `docker-build-push.yml`           | Nightly Docker images    |
-| After nightly Docker builds | `test-deployment-cells.yml` (`workflow_run`) | Nightly deployment compatibility cells against published `master` and `3.x` images (Currents project `tlfUav`) |
+| After the nightly Docker build | `test-deployment-cells.yml` (`workflow_run`) | Deployment compatibility cells against the published `master` images (Currents project `tlfUav`) |
+| After the nightly Docker build | `test-release-smoke.yml` (`workflow_run`) | Docker Compose smoke tests against the published `master` images (Currents project `tlfUav`) |
 | Daily 00:00               | `test-db.yml`                     | Database compatibility   |
 | Daily 00:00               | `test-e2e-performance-reusable.yml`| Browser performance and idle memory baselines |
 | Daily 00:00               | `release-storybook.yml`       | Storybook deploy         |
@@ -755,7 +756,6 @@ Push to master
 | Daily 04:00               | `test-sbom-nightly.yml`           | Release and image SBOM license validation |
 | Daily 04:30               | `test-image-efficiency.yml`       | Image size and layer waste with Dive |
 | Daily 05:00               | `test-benchmark-destroy-nightly.yml`| Cleanup benchmark env  |
-| Daily 08:00               | `build-v3-nightly.yml`            | Nightly v3 Docker images |
 | Monday 00:00              | `util-update-node-popularity.yml` | Node usage stats         |
 | Monday 02:00              | `test-e2e-coverage-weekly.yml`    | Weekly E2E coverage      |
 | Monday 06:00              | `test-link-check-weekly.yml`      | Broken links in `packages/` |
@@ -765,20 +765,10 @@ Push to master
 
 ---
 
-## Legacy v3 nightly images
+## Nightly Docker image tests
 
-After cutover, use the regular `master` nightly for new v3 builds. Keep the legacy
-workflow until deployment cells verify the regular nightly and the Helm release
-owner confirms what will replace `v3-rc`.
-
-`build-v3-nightly.yml` publishes `n8nio/n8n:v3-nightly[-<date>]` images from `3.x`
-by calling `docker-build-push.yml` with `ref: 3.x` + `date_tag`. On Mondays it also
-retags that run's n8n + runners manifests as a release candidate (by digest on GHCR, so
-the RC is exactly what was built), giving a self-consistent set to trial. Any manual run
-can promote too via the `force_rc` dispatch input, several times a day: each publish
-claims the next free `v3-rc-<date>.N` as its immutable tag and moves the floating `v3-rc`
-and `v3-rc-<date>` onto it. The counter is derived by probing the registry, and the job
-is serialized on a `v3-rc-tagging` concurrency group so two runs can't claim one number.
+Use the regular `master` nightly for new v3 builds. The legacy `v3-nightly` and
+`v3-rc` image tags no longer receive updates.
 
 `test-deployment-cells.yml` ("Test: Deployment cells") runs after a successful scheduled
 `Docker: Build and Push` run on `master`. Manual runs also test the published `master`

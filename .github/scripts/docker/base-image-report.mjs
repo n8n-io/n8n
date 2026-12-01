@@ -41,7 +41,7 @@ import { resolveDigest } from './base-image-chain-pr.mjs';
 export const LINES = [
 	{ line: 'stable', track: 'stable', nightly: 'nightly' },
 	{ line: 'beta', track: 'beta', nightly: 'nightly' },
-	{ line: 'v3', major: 3, nightly: 'v3-nightly' },
+	{ line: 'v3', major: 3, nightly: 'nightly' },
 ];
 
 const VERSION_TAG = /^n8n@(\d+)\.(\d+)\.(\d+)$/;
