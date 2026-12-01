@@ -118,24 +118,21 @@ const handleCheckboxChange = (checkboxValue: string | number | boolean) => {
 
 <template>
 	<N8nDialog :open="modalOpen" size="medium" :header="modalTitle" @update:open="onDialogOpenUpdate">
-		<N8nDialogBody>
-			<div data-test-id="activation-modal">
-				<div>
-					<N8nText>{{ triggerContent }}</N8nText>
-				</div>
-				<div :class="$style.spaced">
-					<N8nText>
-						<N8nText :bold="true">
-							{{ i18n.baseText('activationModal.theseExecutionsWillNotShowUp') }}
-						</N8nText>
-						{{ i18n.baseText('activationModal.butYouCanSeeThem') }}
-						<a @click="showExecutionsList">
-							{{ i18n.baseText('activationModal.executionList') }}
-						</a>
-						{{ i18n.baseText('activationModal.ifYouChooseTo') }}
-						<a @click="showSettings">{{ i18n.baseText('activationModal.saveExecutions') }}</a>
+		<N8nDialogBody data-test-id="activation-modal">
+			<N8nText>{{ triggerContent }}</N8nText>
+
+			<div :class="$style.spaced">
+				<N8nText>
+					<N8nText :bold="true">
+						{{ i18n.baseText('activationModal.theseExecutionsWillNotShowUp') }}
 					</N8nText>
-				</div>
+					{{ i18n.baseText('activationModal.butYouCanSeeThem') }}
+					<a @click="showExecutionsList">
+						{{ i18n.baseText('activationModal.executionList') }}
+					</a>
+					{{ i18n.baseText('activationModal.ifYouChooseTo') }}
+					<a @click="showSettings">{{ i18n.baseText('activationModal.saveExecutions') }}</a>
+				</N8nText>
 			</div>
 		</N8nDialogBody>
 
