@@ -290,11 +290,13 @@ function httpAuthentication(node: NodeJSON, parameterPath: string): unknown[] | 
 	];
 }
 
-/** Credential findings that block only when the build changed the node. */
-const UNCHANGED_NODE_CREDENTIAL_CODES = new Set([
+/** Credential and agent prompt findings that block only when the build changed the node. */
+const UNCHANGED_NODE_CODES = new Set([
 	'PREFER_PREDEFINED_CREDENTIAL',
 	'SET_CREDENTIAL_FIELD',
 	'PLAIN_GENERIC_AUTH',
+	'AGENT_NO_SYSTEM_MESSAGE',
+	'AGENT_STATIC_PROMPT',
 ]);
 
 function valueAtPath(parameters: Record<string, unknown>, path: string): unknown {
@@ -423,7 +425,7 @@ export function downgradeUnchangedNodeBlockers(
 				!connectionsUnchanged(node, saved, builtSignatures, savedSignatures)
 			)
 				return warning;
-		} else if (UNCHANGED_NODE_CREDENTIAL_CODES.has(warning.code)) {
+		} else if (UNCHANGED_NODE_CODES.has(warning.code)) {
 			if (
 				!nodeUnchanged(node, saved) ||
 				!executionSettingsUnchanged(node, saved) ||

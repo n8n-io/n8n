@@ -2299,6 +2299,97 @@ describe('createBuildWorkflowTool', () => {
 		});
 	});
 
+	describe('agent prompt findings on nodes the build did not change', () => {
+		function agentWorkflow(input: { modelDisabled: boolean; agentName?: string }): WorkflowJSON {
+			const agentName = input.agentName ?? 'AI Agent';
+			return {
+				name: 'Target workflow',
+				nodes: [
+					{
+						id: `agent-${agentName}`,
+						name: agentName,
+						type: '@n8n/n8n-nodes-langchain.agent',
+						typeVersion: 2.2,
+						position: [0, 0],
+						parameters: { promptType: 'define', text: 'Summarize the news' },
+					},
+					{
+						id: 'model-1',
+						name: 'OpenAI Chat Model',
+						type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+						typeVersion: 1.3,
+						position: [0, 200],
+						parameters: {},
+						...(input.modelDisabled ? { disabled: true } : {}),
+					},
+				],
+				connections: {
+					'OpenAI Chat Model': {
+						ai_languageModel: [[{ node: agentName, type: 'ai_languageModel', index: 0 }]],
+					},
+				},
+			};
+		}
+
+		function agentFindings(agentName: string): ValidationWarning[] {
+			return [
+				{
+					code: 'AGENT_NO_SYSTEM_MESSAGE',
+					nodeName: agentName,
+					severity: 'warning',
+					message: `'${agentName}' has no system message.`,
+				},
+				{
+					code: 'AGENT_STATIC_PROMPT',
+					nodeName: agentName,
+					severity: 'warning',
+					message: `Is input data required for '${agentName}'?`,
+				},
+			];
+		}
+
+		async function buildAgainstSaved(built: WorkflowJSON, agentName = 'AI Agent') {
+			const actualWarnings = await vi.importActual<
+				typeof import('../workflow-validation-warnings')
+			>('../workflow-validation-warnings');
+			vi.mocked(partitionWarnings).mockImplementation(actualWarnings.partitionWarnings);
+			vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+				success: true,
+				workflow: built,
+				warnings: agentFindings(agentName),
+				compiler: 'sandbox-tsx',
+			});
+			const { context, filePath } = makeContext({});
+			vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(
+				agentWorkflow({ modelDisabled: true }),
+			);
+			return await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				workflowId: 'wf-bound',
+			});
+		}
+
+		it('saves an edit to a sub-node while the untouched agent has no system message', async () => {
+			const result = await buildAgainstSaved(agentWorkflow({ modelDisabled: false }));
+
+			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+			expect(result.warnings?.filter((w) => w.includes('pre-existing node'))).toHaveLength(2);
+		});
+
+		it('refuses the save for a new agent without a system message', async () => {
+			const result = await buildAgainstSaved(
+				agentWorkflow({ modelDisabled: false, agentName: 'Research Agent' }),
+				'Research Agent',
+			);
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'workflow_source_validation_failed' },
+			});
+			expect(result.errors?.some((e) => e.includes('[AGENT_NO_SYSTEM_MESSAGE]'))).toBe(true);
+		});
+	});
+
 	describe('workflow drafts', () => {
 		function withDraftPublisher(source = 'workflow source') {
 			const publish = vi.fn(async (_draft: WorkflowDraft) => await Promise.resolve());
