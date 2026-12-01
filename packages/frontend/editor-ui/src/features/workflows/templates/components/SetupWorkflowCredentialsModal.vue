@@ -86,6 +86,7 @@ onUnmounted(() => {
 						:class="$style.appCredential"
 						:order="index + 1"
 						:credentials="credentials"
+						credential-modal-append-to-body
 						:selected-credential-id="selectedCredentialIdByKey[credentials.key]"
 						:source="props.data?.source"
 						@credential-selected="setCredential($event.credentialUsageKey, $event.credentialId)"
