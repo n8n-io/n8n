@@ -218,6 +218,24 @@ function withRetries(
 	};
 }
 
+/** Follows redirects one by one, so `assertAllowedUrl` sees each URL before the request goes out. */
+async function checkingEachHop(
+	transport: FetchFn,
+	assertAllowedUrl: (url: string) => void,
+): Promise<FetchFn> {
+	const { fetchFollowingRedirects } = await import('@n8n/ai-utilities/follow-redirects');
+	return async (input, init) => {
+		if (typeof input === 'string' || input instanceof URL) {
+			return await fetchFollowingRedirects(transport, input, init, {
+				onBeforeHop: (url) => assertAllowedUrl(url),
+			});
+		}
+		// The AI SDK sends a URL, not a Request. A Request keeps its body only without redirects.
+		assertAllowedUrl(input.url);
+		return await transport(input, { ...init, redirect: 'error' });
+	};
+}
+
 type Credentials = Parameters<typeof buildOpenAiCompatible>[2];
 
 async function createBaseModel(
@@ -266,20 +284,30 @@ async function createBaseModel(
  * `fetch` replaces that transport, for runs that record or mock model calls.
  * `id` is the `provider/model` id the model reports, such as the id of an agent,
  * in place of the `custom/<model>` id of the SDK model.
+ * `assertAllowedUrl` checks the URL of each request and of each redirect
+ * before the model follows it, and throws to stop the request.
  */
 export async function createOpenAiConfigModel(
 	config: SuppliedConfig,
 	egressFilter: EgressFilter,
-	{ fetch, id }: { fetch?: FetchFn; id?: string } = {},
+	{
+		fetch,
+		id,
+		assertAllowedUrl,
+	}: { fetch?: FetchFn; id?: string; assertAllowedUrl?: (url: string) => void } = {},
 ): Promise<LanguageModel> {
 	const { proxyFetch } = await import('@n8n/ai-utilities/http-proxy-agent');
 	const timeoutOptions =
 		config.timeout === undefined
 			? undefined
 			: { headersTimeout: config.timeout, bodyTimeout: config.timeout };
-	const transport: FetchFn =
+	const baseTransport: FetchFn =
 		fetch ??
 		(async (input, init) => await proxyFetch({ input, init, timeoutOptions, egressFilter }));
+	const transport =
+		assertAllowedUrl === undefined
+			? baseTransport
+			: await checkingEachHop(baseTransport, assertAllowedUrl);
 	const credentials: Credentials = {
 		baseURL: config.baseUrl,
 		// Without a key the OpenAI provider reads `OPENAI_API_KEY` of the host,

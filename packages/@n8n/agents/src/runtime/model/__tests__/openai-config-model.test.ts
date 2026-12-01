@@ -529,6 +529,60 @@ describe('createOpenAiConfigModel', () => {
 		expect(requests).toHaveLength(0);
 	});
 
+	describe('with assertAllowedUrl', () => {
+		const redirectTo =
+			(location: string): Responder =>
+			(res) => {
+				res.writeHead(307, { location });
+				res.end();
+			};
+
+		/** Allows only the host of the test server, as the allowed domains of a credential would. */
+		const onlyServerHost = vi.fn((url: string) => {
+			if (new URL(url).hostname !== '127.0.0.1') throw new Error(`Domain not allowed: ${url}`);
+		});
+
+		beforeEach(() => {
+			onlyServerHost.mockClear();
+		});
+
+		it('checks the request and each redirect it follows', async () => {
+			responders.push(
+				redirectTo(`${baseUrl}/moved/chat/completions`),
+				json(completion({ content: 'Hello' })),
+			);
+			const model = await createOpenAiConfigModel(integratorConfig(), allowAll, {
+				assertAllowedUrl: onlyServerHost,
+			});
+
+			const result = await generateText({ model, prompt: 'Hi' });
+
+			expect(result.text).toBe('Hello');
+			expect(onlyServerHost.mock.calls).toEqual([
+				[`${baseUrl}/chat/completions`],
+				[`${baseUrl}/moved/chat/completions`],
+			]);
+			expect(requests.map((request) => request.url)).toEqual([
+				'/v1/chat/completions',
+				'/v1/moved/chat/completions',
+			]);
+		});
+
+		it('does not follow a redirect to a URL that it rejects', async () => {
+			const port = new URL(baseUrl).port;
+			responders.push(redirectTo(`http://localhost:${port}/v1/chat/completions`));
+			const model = await createOpenAiConfigModel(integratorConfig(), allowAll, {
+				assertAllowedUrl: onlyServerHost,
+			});
+
+			await expect(generateText({ model, prompt: 'Hi', maxRetries: 0 })).rejects.toThrow(
+				'Domain not allowed',
+			);
+
+			expect(requests).toHaveLength(1);
+		});
+	});
+
 	it('gives up when the endpoint sends no headers within the config timeout', async () => {
 		responders.push(() => {});
 		const model = await createOpenAiConfigModel(

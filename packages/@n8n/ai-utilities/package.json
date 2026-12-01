@@ -25,6 +25,9 @@
       "fromai-helpers": [
         "dist/esm/utils/fromai-helpers.d.ts"
       ],
+      "follow-redirects": [
+        "dist/esm/utils/follow-redirects.d.ts"
+      ],
       "http-proxy-agent": [
         "dist/esm/utils/http-proxy-agent.d.ts"
       ],
@@ -89,6 +92,11 @@
       "types": "./dist/esm/utils/fromai-helpers.d.ts",
       "import": "./dist/esm/utils/fromai-helpers.js",
       "require": "./dist/cjs/utils/fromai-helpers.js"
+    },
+    "./follow-redirects": {
+      "types": "./dist/esm/utils/follow-redirects.d.ts",
+      "import": "./dist/esm/utils/follow-redirects.js",
+      "require": "./dist/cjs/utils/follow-redirects.js"
     },
     "./http-proxy-agent": {
       "types": "./dist/esm/utils/http-proxy-agent.d.ts",
