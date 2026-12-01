@@ -378,7 +378,7 @@ $form-padding-right: var(--spacing--2xs);
 $form-gap: var(--spacing--4xs);
 $send-button-size: var(--height--md);
 // Space the input keeps free for the send button in the multiline layout. The form's
-// right padding is wider than the thin scrollbar, so the button stays clear of it.
+// right padding is wider than the 6px scrollbar, so the button stays clear of it.
 $send-reserve: calc(#{$form-gap} + #{$send-button-size} + #{$form-padding-right});
 
 .root {
@@ -495,6 +495,15 @@ $send-reserve: calc(#{$form-gap} + #{$send-button-size} + #{$form-padding-right}
 		padding-right: $send-reserve;
 		overflow-y: auto;
 		@include mixins.scroll-bar;
+
+		// Chromium ignores the mixin's 6px ::-webkit-scrollbar while scrollbar-width or
+		// scrollbar-color is set, and its classic "thin" scrollbar (about 11px) runs under
+		// the send button. Without them, Chromium and Safari use the 6px scrollbar, which
+		// fits in the form's right padding.
+		@supports selector(::-webkit-scrollbar) {
+			scrollbar-width: auto;
+			scrollbar-color: auto;
+		}
 	}
 }
 
