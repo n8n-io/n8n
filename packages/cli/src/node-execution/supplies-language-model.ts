@@ -1,4 +1,4 @@
-import { NodeConnectionTypes, type INodeType } from 'n8n-workflow';
+import { NodeConnectionTypes, nodeHasOutputType, type INodeType } from 'n8n-workflow';
 
 type ModelNodeType = Pick<INodeType, 'description' | 'supplyData'>;
 
@@ -6,14 +6,8 @@ type ModelNodeType = Pick<INodeType, 'description' | 'supplyData'>;
 export function suppliesLanguageModel<T extends ModelNodeType>(
 	nodeType: T,
 ): nodeType is T & Required<Pick<INodeType, 'supplyData'>> {
-	const { outputs } = nodeType.description;
 	return (
 		typeof nodeType.supplyData === 'function' &&
-		Array.isArray(outputs) &&
-		outputs.some((output) =>
-			typeof output === 'string'
-				? output === NodeConnectionTypes.AiLanguageModel
-				: output.type === NodeConnectionTypes.AiLanguageModel,
-		)
+		nodeHasOutputType(nodeType.description, NodeConnectionTypes.AiLanguageModel)
 	);
 }

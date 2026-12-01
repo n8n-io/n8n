@@ -27,6 +27,7 @@ import {
 	EphemeralNodeExecutor,
 	isAgentProviderNode,
 	isUsableAsAgentTool,
+	type ModelEndpointChecks,
 } from '../ephemeral-node-executor';
 
 // Assign overrides onto an empty mock instead of passing them to mock():
@@ -1030,6 +1031,7 @@ describe('EphemeralNodeExecutor', () => {
 			name: 'eUrouterChatModel',
 			outputs: [NodeConnectionTypes.AiLanguageModel],
 			usableAsTool: undefined,
+			credentials: [{ name: 'eUrouterApi', required: true }],
 		};
 		const request = {
 			projectId: 'p-1',
@@ -1038,6 +1040,14 @@ describe('EphemeralNodeExecutor', () => {
 			nodeParameters: { model: 'mistral-small' },
 			credentials: { eUrouterApi: { id: 'c1', name: 'Old name' } },
 		};
+
+		beforeEach(() => {
+			// The executor reads the credential for the URL checks before it builds the model.
+			const credentialsHelper = mock<ICredentialsHelper>();
+			credentialsHelper.isCredentialUsableByNode.mockReturnValue(true);
+			credentialsHelper.getDecrypted.mockResolvedValue({ apiKey: 'key' });
+			mockGetBase.mockResolvedValue({ credentialsHelper });
+		});
 
 		it('returns the model and the egress filter of the node with the verified credential', async () => {
 			const model = { type: 'openai' };
@@ -1133,10 +1143,7 @@ describe('EphemeralNodeExecutor', () => {
 		])('%s', async (_, baseUrl, expectedStatus) => {
 			nodeTypes.getByNameAndVersion.mockReturnValue(
 				mockNodeType({
-					description: {
-						...chatModelDescription,
-						credentials: [{ name: 'eUrouterApi', required: true }],
-					},
+					description: chatModelDescription,
 					supplyData: vi.fn(async () => ({ response: { type: 'openai' } })),
 				}),
 			);
@@ -1153,13 +1160,38 @@ describe('EphemeralNodeExecutor', () => {
 			mockGetBase.mockResolvedValue({ credentialsHelper });
 
 			const [outcome] = await Promise.allSettled([
-				executor.supplyLanguageModel(
-					request,
-					async (__, { assertAllowedUrl }) => await assertAllowedUrl(baseUrl),
+				executor.supplyLanguageModel(request, async (__, { assertAllowedUrl }) =>
+					assertAllowedUrl(baseUrl),
 				),
 			]);
 
 			expect(outcome.status).toBe(expectedStatus);
+		});
+
+		it('does not read a Gateway credential for the URL checks', async () => {
+			nodeTypes.getByNameAndVersion.mockReturnValue(
+				mockNodeType({
+					description: chatModelDescription,
+					supplyData: vi.fn(async () => ({ response: { type: 'openai' } })),
+				}),
+			);
+			const credentialsHelper = mock<ICredentialsHelper>();
+			credentialsHelper.getDecrypted.mockResolvedValue({ apiKey: 'key' });
+			mockGetBase.mockResolvedValue({ credentialsHelper });
+			const checkUrls = async (__: unknown, { assertAllowedUrl }: ModelEndpointChecks) => {
+				assertAllowedUrl('https://api.eurouter.ai/v1');
+				assertAllowedUrl('https://api.eurouter.ai/v1/moved');
+			};
+
+			await executor.supplyLanguageModel(
+				{
+					...request,
+					credentials: { eUrouterApi: { id: null, name: 'n8n credits', __aiGatewayManaged: true } },
+				},
+				checkUrls,
+			);
+
+			expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 		});
 
 		it('does not run the node when its credential is not usable in the project', async () => {

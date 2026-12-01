@@ -1100,7 +1100,7 @@ export class AgentRuntimeReconstructionService {
 					);
 				}
 				// The node sends its credential to this URL, so the credential must allow it.
-				await assertAllowedUrl(supplied.baseUrl);
+				assertAllowedUrl(supplied.baseUrl);
 				const { createOpenAiConfigModel } = await import('@n8n/agents');
 				// A test run replaces the transport and keeps calls off provider tools, as for any model.
 				const config = instrumentation?.disableProviderTools
@@ -1109,6 +1109,8 @@ export class AgentRuntimeReconstructionService {
 				return await createOpenAiConfigModel(config, egressFilter, {
 					fetch: instrumentation?.modelFetch,
 					id: modelId,
+					// A redirect must stay within the allowed domains too.
+					assertAllowedUrl,
 				});
 			},
 		);

@@ -1541,11 +1541,11 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		},
 	};
 	const egressFilter = mock<NodeEgressFilter>();
-	const assertAllowedUrl = vi.fn<(url: string) => Promise<void>>();
+	const assertAllowedUrl = vi.fn<(url: string) => void>();
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		assertAllowedUrl.mockResolvedValue(undefined);
+		assertAllowedUrl.mockReset();
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
 		Container.set(SubAgentRunner, mock<SubAgentRunner>());
 	});
@@ -1584,6 +1584,7 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		expect(createOpenAiConfigModel).toHaveBeenCalledWith(suppliedModelConfig, egressFilter, {
 			fetch: undefined,
 			id: modelNodeConfig.model,
+			assertAllowedUrl,
 		});
 	});
 
@@ -1595,7 +1596,7 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		expect(createOpenAiConfigModel).toHaveBeenCalledWith(
 			{ ...suppliedModelConfig, providerTools: undefined },
 			egressFilter,
-			{ fetch: modelFetch, id: modelNodeConfig.model },
+			{ fetch: modelFetch, id: modelNodeConfig.model, assertAllowedUrl },
 		);
 	});
 
@@ -1633,7 +1634,9 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 	});
 
 	it('builds no model for a base URL that the credential does not allow', async () => {
-		assertAllowedUrl.mockRejectedValue(new Error('Domain not allowed'));
+		assertAllowedUrl.mockImplementation(() => {
+			throw new Error('Domain not allowed');
+		});
 
 		await expect(resolveModelNode()).rejects.toThrow('Domain not allowed');
 

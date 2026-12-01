@@ -42,15 +42,15 @@ import {
 	unsupportedEphemeralNodeOperationMessage,
 } from './node-tool-operation-support';
 
-/** Minimal tool shape for constructing an in-memory single-node execution. */
 /** What a model built from a chat model node must respect when it sends a request. */
 export type ModelEndpointChecks = {
 	/** The egress filter of the node's context. */
 	egressFilter: NodeEgressFilter;
 	/** Throws when the allowed domains of the node's credential exclude the URL. */
-	assertAllowedUrl: (url: string) => Promise<void>;
+	assertAllowedUrl: (url: string) => void;
 };
 
+/** Minimal tool shape for constructing an in-memory single-node execution. */
 export type EphemeralWorkflowToolLike = {
 	binaryDataAccess?: string[];
 	projectId: string;
@@ -421,17 +421,17 @@ export class EphemeralNodeExecutor {
 			return await withExpressionIsolate(parts.workflow, async () => {
 				const { response, closeFunction } = await supplyData.call(context, 0);
 				if (closeFunction) closeFunctions.push(closeFunction);
+				const credentialData = await this.restrictableCredentialData(context, parts.node);
 				return await onModel(response, {
 					egressFilter: context.helpers.getSecureEgressFilter(),
-					assertAllowedUrl: async (url) => {
-						for (const type of Object.keys(parts.node.credentials ?? {})) {
-							const credentialData = await context.getCredentials(type, 0);
+					assertAllowedUrl: (url) => {
+						for (const data of credentialData) {
 							// As for the OpenAI nodes: the URL of the credential is the pinned URL.
 							assertCredentialAllowsUrl({
 								node: parts.node,
-								credentialData,
+								credentialData: data,
 								url,
-								pinnedUrl: typeof credentialData.url === 'string' ? credentialData.url : undefined,
+								pinnedUrl: typeof data.url === 'string' ? data.url : undefined,
 								surface: 'chat model',
 							});
 						}
@@ -441,6 +441,18 @@ export class EphemeralNodeExecutor {
 		} finally {
 			await this.closeAll(closeFunctions, 'model');
 		}
+	}
+
+	/**
+	 * Reads the node's credentials once, so the model can check every request
+	 * against them. A Gateway credential is left out: it has no allowed domains,
+	 * and each read mints a new token.
+	 */
+	private async restrictableCredentialData(context: SupplyDataContext, node: INode) {
+		const types = Object.entries(node.credentials ?? {})
+			.filter(([, details]) => !details.__aiGatewayManaged)
+			.map(([type]) => type);
+		return await Promise.all(types.map(async (type) => await context.getCredentials(type, 0)));
 	}
 
 	/** Runs every close function, so one that fails does not keep the others open. */
