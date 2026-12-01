@@ -482,6 +482,7 @@ function attachTurnEnvironment(service: object): void {
 	Object.assign(turnEnvironment, {
 		approvalModeService: { resolveMode: () => 'manual' },
 		approvalReviewerFactory: { create: vi.fn() },
+		agentsBuilder: { canUseBuilder: vi.fn(async () => true) },
 	});
 	Object.assign(service, { turnEnvironment });
 }

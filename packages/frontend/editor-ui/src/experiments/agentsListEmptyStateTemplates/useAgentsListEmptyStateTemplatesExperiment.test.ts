@@ -5,6 +5,7 @@ import {
 	AGENTS_LIST_EMPTY_STATE_TEMPLATES_EXPERIMENT,
 	EXPERIMENTS_TO_TRACK,
 } from '@/app/constants/experiments';
+import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 
 import { useAgentsListEmptyStateTemplatesExperiment } from './useAgentsListEmptyStateTemplatesExperiment';
 
@@ -22,7 +23,7 @@ vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => 
 }));
 
 vi.mock('@/features/agents/composables/useAgentPermissions', () => ({
-	useAgentPermissions: () => ({ canCreate: canCreateAgent }),
+	useAgentPermissions: vi.fn(() => ({ canCreate: canCreateAgent })),
 }));
 
 describe('useAgentsListEmptyStateTemplatesExperiment', () => {
@@ -31,6 +32,7 @@ describe('useAgentsListEmptyStateTemplatesExperiment', () => {
 		trackExposure.mockReset();
 		instanceAiReady.value = true;
 		canCreateAgent.value = true;
+		vi.mocked(useAgentPermissions).mockClear();
 	});
 
 	it('enables the templates only for the test variant', () => {
@@ -40,6 +42,14 @@ describe('useAgentsListEmptyStateTemplatesExperiment', () => {
 			true,
 		);
 		expect(getVariant).toHaveBeenCalledWith(AGENTS_LIST_EMPTY_STATE_TEMPLATES_EXPERIMENT.name);
+	});
+
+	it('reads the create permission for the project it was given', () => {
+		getVariant.mockReturnValue(AGENTS_LIST_EMPTY_STATE_TEMPLATES_EXPERIMENT.test);
+
+		useAgentsListEmptyStateTemplatesExperiment('project-1').isFeatureEnabled.value;
+
+		expect(useAgentPermissions).toHaveBeenCalledWith('project-1');
 	});
 
 	it.each([AGENTS_LIST_EMPTY_STATE_TEMPLATES_EXPERIMENT.control, undefined, false, 'unknown'])(
