@@ -1,0 +1,30 @@
+packages/@n8n/agents/src/runtime/memory/memory-orchestrator.ts
+  s_dfe3f914c8bb46::t_9562c75e0b5714 29,284,343-359,657,660,662-667
+packages/@n8n/agents/src/runtime/memory/strip-orphaned-tool-messages.ts
+  s_dfe3f914c8bb46::t_9562c75e0b5714 48
+packages/cli/src/modules/agents/background/agent-background-job.service.ts
+  s_dfe3f914c8bb46::t_9562c75e0b5714 980,986-988,1079-1080,1084-1090
+  s_dfe3f914c8bb46::t_c136e3e9a6bf97 971-972,978,981-985
+packages/cli/src/modules/agents/background/__tests__/agent-background-job.service.test.ts
+  s_dfe3f914c8bb46::t_1ee4ef83807417 777-781,1204-1205,1212,1225
+packages/@n8n/agents/src/runtime/loop/agent-runtime.ts
+  s_dfe3f914c8bb46::t_9562c75e0b5714 1090-1092
+packages/@n8n/agents/src/runtime/__tests__/agent-runtime.test.ts
+  s_dfe3f914c8bb46::t_4c4b9bcc103219 521-571
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e7496605db43e5d9122946a97c4fb0d423202c01",
+  "prompts": {},
+  "sessions": {
+    "s_dfe3f914c8bb46": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a177de-1655-75e1-b502-74f6cb945148",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
