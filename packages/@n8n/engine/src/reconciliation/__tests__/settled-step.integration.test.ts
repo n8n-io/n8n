@@ -11,7 +11,7 @@ import { generateId } from '../../database/generate-id';
 import type { IStepExecutor } from '../../dependencies';
 import type { ExecutionStatus, NewStepRecord, StartExecutionResult } from '../../execution';
 import type { WorkflowGraph } from '../../graph';
-import { createInMemoryWorkQueues } from '../../queue';
+import { createInMemoryWorkQueueFactory } from '../../queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import { createEngineRuntime } from '../../runtime';
 
@@ -71,7 +71,7 @@ describe('settled step with no message (integration)', () => {
 			responseSender: noopExecutionResponseSender,
 			staleness,
 			reconciliationIntervalMs: 20,
-			queues: createInMemoryWorkQueues(),
+			workQueueFactory: createInMemoryWorkQueueFactory(),
 			externalDependencies: () => ({ v1StepExecutor: { execute } }),
 		});
 	}
@@ -94,6 +94,8 @@ describe('settled step with no message (integration)', () => {
 			callerContext: { hostMode: 'trigger' },
 			responseExpectation: { kind: 'none' },
 			parent: null,
+			errorSource: null,
+			resolveErrorWorkflowOnFailure: false,
 		});
 		const created = await stepStore.createSteps(executionId, records);
 		const stepIds = Object.fromEntries(created.map(({ id, nodeId }) => [nodeId, id]));

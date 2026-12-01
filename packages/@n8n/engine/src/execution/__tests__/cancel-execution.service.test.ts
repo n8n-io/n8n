@@ -4,7 +4,7 @@ import {
 	LifecycleEventPublisherFactory,
 	type LifecycleEventPublisher,
 } from '../../lifecycle-events';
-import type { StepMessage, WorkQueue } from '../../queue';
+import type { StepMessage, WorkQueuePublisher } from '../../queue';
 import type { ExecutionResponseSender } from '../../response-channel';
 import { CancelExecutionService } from '../cancel-execution.service';
 import {
@@ -14,6 +14,7 @@ import {
 } from '../execution-store';
 import type { ExecutionStatus } from '../execution.types';
 import type { StepStore } from '../step-store';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 const execution: ExecutionRecord = {
 	id: 'exec-1',
@@ -69,7 +70,7 @@ function makeService(executionStore: ExecutionStore) {
 		send: vi.fn(),
 		stop: vi.fn(),
 	};
-	const stepQueue: WorkQueue<StepMessage> = { publish: vi.fn(), start: vi.fn(), stop: vi.fn() };
+	const stepQueue: WorkQueuePublisher<StepMessage> = fakeWorkQueuePublisher();
 	const service = new CancelExecutionService(
 		executionStore,
 		stepStore,

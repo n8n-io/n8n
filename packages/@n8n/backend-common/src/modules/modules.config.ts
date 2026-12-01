@@ -32,6 +32,7 @@ export const MODULE_NAMES = [
 	'instance-registry',
 	'instance-ai',
 	'mcp-registry',
+	'mcp-guard',
 	'otel',
 	'token-exchange',
 	'instance-version-history',
@@ -51,6 +52,7 @@ export const MODULE_NAMES = [
 	'knowledge',
 	'execution-limits',
 	'execution-ledger',
+	'mcp-servers',
 	'durable-leases',
 ] as const;
 

@@ -11,23 +11,23 @@ import {
 	type LifecycleEvent,
 	type LifecycleEventPublisher,
 } from '../../lifecycle-events';
-import type { OrchestrationMessage, StepMessage, WorkQueue } from '../../queue';
+import type { OrchestrationMessage, StepMessage, WorkQueuePublisher } from '../../queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import type { CancelExecutionService } from '../cancel-execution.service';
 import { stepKeyId, type StepSlots } from '../execution.types';
 import { StepSettledHandler } from '../step-settled-handler';
 
 /** Records what is published and never dispatches it, so each test picks the delivery order. */
-class RecordingQueue<T> implements WorkQueue<T> {
+class RecordingQueue<T> implements WorkQueuePublisher<T> {
 	published: T[] = [];
 
 	async publish(message: T) {
 		this.published.push(message);
 	}
 
-	start() {}
-
-	async stop() {}
+	async size() {
+		return this.published.length;
+	}
 }
 
 class RecordingPublisher implements LifecycleEventPublisher {
@@ -93,6 +93,8 @@ async function setup(dataSource: DataSource, graph: WorkflowGraph, queued: strin
 		callerContext: { hostMode: 'trigger' },
 		responseExpectation: { kind: 'none' },
 		parent: null,
+		errorSource: null,
+		resolveErrorWorkflowOnFailure: false,
 		lifecycleEventSubscription: { kind: 'all' },
 	});
 	await stepStore.createSteps(executionId, [

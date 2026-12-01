@@ -6,7 +6,7 @@ import {
 	type LifecycleEventPublisher,
 } from '../../lifecycle-events';
 import type { EngineLogger } from '../../logging';
-import type { OrchestrationMessage, StepMessage, WorkQueue } from '../../queue';
+import type { OrchestrationMessage, StepMessage, WorkQueuePublisher } from '../../queue';
 import type { ExecutionResponseSender } from '../../response-channel';
 import type { CancelExecutionService } from '../cancel-execution.service';
 import {
@@ -23,6 +23,7 @@ import {
 	type StepStore,
 	type StepSummary,
 } from '../step-store';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 /**
  * trigger -> a -> {b (out 0), c (out 1)} -> m. So `a` fans out across two output
@@ -165,12 +166,12 @@ function makeStepStore(
 	} satisfies StepStore;
 }
 
-function makeStepQueue(): WorkQueue<StepMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn() };
+function makeStepQueue(): WorkQueuePublisher<StepMessage> {
+	return fakeWorkQueuePublisher();
 }
 
-function makeOrchestrationQueue(): WorkQueue<OrchestrationMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn() };
+function makeOrchestrationQueue(): WorkQueuePublisher<OrchestrationMessage> {
+	return fakeWorkQueuePublisher();
 }
 
 /** A publisher fake; tests that care assert on `publish`. */
@@ -918,7 +919,10 @@ describe('StepSettledHandler sub-executions', () => {
 
 	it('resumes the awaiting parent with the error the moment a step fails, then cancels the sub-executions', async () => {
 		const error = { name: 'TypeError', message: 'boom' };
-		const stepStore = makeStepStore({ status: 'failed', error });
+		const stepStore = makeStepStore(
+			{ status: 'failed', error },
+			{ loadFailedSteps: vi.fn().mockResolvedValue([{ error }]) },
+		);
 		const { handler, stepQueue, subExecutionCanceller } = makeHandler(stepStore, {
 			executionStore: makeExecutionStore({ parent }),
 		});
@@ -941,6 +945,32 @@ describe('StepSettledHandler sub-executions', () => {
 		expect(vi.mocked(stepStore.resumeStep).mock.invocationCallOrder[0]).toBeLessThan(
 			vi.mocked(subExecutionCanceller.cancelSubExecutions).mock.invocationCallOrder[0],
 		);
+	});
+
+	it('resumes the awaiting parent with the error of the failed step that settled first, not of the step that ended the run', async () => {
+		const firstError = { name: 'TypeError', message: 'first boom' };
+		const stepStore = makeStepStore(
+			{ status: 'failed', error: { name: 'Error', message: 'later boom' } },
+			{
+				loadFailedSteps: vi.fn().mockResolvedValue([
+					{ ...row('a', 'failed', null), error: firstError },
+					{ ...row('b', 'failed', null), error: { name: 'Error', message: 'later boom' } },
+				]),
+			},
+		);
+		const { handler } = makeHandler(stepStore, {
+			executionStore: makeExecutionStore({ parent }),
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.loadFailedSteps).toHaveBeenCalledExactlyOnceWith('exec-1');
+		expect(stepStore.resumeStep).toHaveBeenCalledExactlyOnceWith('step-call', {
+			kind: 'subExecution',
+			executionId: 'exec-1',
+			status: 'failed',
+			error: firstError,
+		});
 	});
 
 	it('still cancels the sub-executions when the parent resume throws', async () => {

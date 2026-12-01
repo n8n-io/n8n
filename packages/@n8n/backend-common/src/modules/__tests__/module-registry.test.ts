@@ -70,6 +70,15 @@ describe('eligibleModules', () => {
 		expect(Container.get(ModuleRegistry).eligibleModules).not.toContain('policy-infrastructure');
 	});
 
+	it('should not include the deprecated chat-hub module by default', () => {
+		expect(Container.get(ModuleRegistry).eligibleModules).not.toContain('chat-hub');
+	});
+
+	it('should allow opting back into chat-hub via env var', () => {
+		process.env.N8N_ENABLED_MODULES = 'chat-hub';
+		expect(Container.get(ModuleRegistry).eligibleModules).toContain('chat-hub');
+	});
+
 	it.each([
 		'skills',
 		'instance-ai',
@@ -134,6 +143,18 @@ describe('eligibleModules', () => {
 		});
 	});
 
+	it('should initialize custom MCP servers by default, after the OAuth server', () => {
+		const eligible = Container.get(ModuleRegistry).eligibleModules;
+		expect(eligible).toContain('mcp-servers');
+		expect(eligible.indexOf('oauth-server')).toBeLessThan(eligible.indexOf('mcp-servers'));
+		expect(eligible.indexOf('inbound-auth-core')).toBeLessThan(eligible.indexOf('mcp-servers'));
+	});
+
+	it('should not initialize custom MCP servers when they are disabled via env var', () => {
+		process.env.N8N_DISABLED_MODULES = 'mcp-servers';
+		expect(Container.get(ModuleRegistry).eligibleModules).not.toContain('mcp-servers');
+	});
+
 	it('should initialize knowledge before agents', () => {
 		const eligible = Container.get(ModuleRegistry).eligibleModules;
 		expect(eligible.indexOf('knowledge')).toBeLessThan(eligible.indexOf('agents'));
@@ -149,6 +170,7 @@ describe('eligibleModules', () => {
 			'data-table',
 			'oauth-server',
 			'mcp',
+			'mcp-servers',
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			'mcp-discovery',
 			// EOF Experiment cleanup
@@ -156,7 +178,6 @@ describe('eligibleModules', () => {
 			'breaking-changes',
 			'source-control',
 			'dynamic-credentials',
-			'chat-hub',
 			'sso-oidc',
 			'sso-saml',
 			'log-streaming',
@@ -174,6 +195,7 @@ describe('eligibleModules', () => {
 			'n8n-packages',
 			'runtime-credentials',
 			'mcp-registry',
+			'mcp-guard',
 			'workflow-reviews',
 			'inbox',
 			'promotions',
@@ -198,6 +220,7 @@ describe('eligibleModules', () => {
 			'data-table',
 			'oauth-server',
 			'mcp',
+			'mcp-servers',
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			'mcp-discovery',
 			// EOF Experiment cleanup
@@ -205,7 +228,6 @@ describe('eligibleModules', () => {
 			'breaking-changes',
 			'source-control',
 			'dynamic-credentials',
-			'chat-hub',
 			'sso-oidc',
 			'sso-saml',
 			'log-streaming',
@@ -223,6 +245,7 @@ describe('eligibleModules', () => {
 			'n8n-packages',
 			'runtime-credentials',
 			'mcp-registry',
+			'mcp-guard',
 			'workflow-reviews',
 			'inbox',
 			'promotions',

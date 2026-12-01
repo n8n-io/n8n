@@ -1,6 +1,5 @@
 import { Container } from '@n8n/di';
 import type { Mock } from 'vitest';
-import { INSTANCE_ACTIVITY_CONTEXT_FLAG } from '@n8n/api-types';
 import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import {
 	EventService,
@@ -86,6 +85,15 @@ import { WorkflowService } from '@/workflows/workflow.service';
 import { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
 import { McpPreferencesNoteService } from '../mcp-preferences-note.service';
 
+const report = vi.hoisted(() => ({ target: null as 'v3' | null }));
+
+vi.mock('@n8n/api-types', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/api-types')>()),
+	get MIGRATION_REPORT_TARGET_VERSION() {
+		return report.target;
+	},
+}));
+
 vi.mock('@n8n/mcp-apps/server', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/mcp-apps/server')>()),
 	registerWorkflowPreviewApp: vi.fn(),
@@ -94,7 +102,6 @@ vi.mock('@n8n/mcp-apps/server', async (importOriginal) => ({
 const ALL_MAPPED_TOOLS = new Set(Object.values(TOOLS_BY_SCOPE).flat());
 
 const mcpFeatureFlags = (overrides: Partial<McpFeatureFlags> = {}): McpFeatureFlags => ({
-	mcpApps: { enabled: false, variant: 'unassigned' },
 	instanceContextEnabled: false,
 	credentialDescriptionsEnabled: true,
 	...overrides,
@@ -238,6 +245,7 @@ describe('McpService scope enforcement', () => {
 		instanceAiActive = false,
 		breakingChangesActive = false,
 		agentsActive = false,
+		activityLogEnabled = true,
 		postHogClient = mockInstance(PostHogClient),
 	}: {
 		builderEnabled?: boolean;
@@ -245,6 +253,7 @@ describe('McpService scope enforcement', () => {
 		instanceAiActive?: boolean;
 		breakingChangesActive?: boolean;
 		agentsActive?: boolean;
+		activityLogEnabled?: boolean;
 		postHogClient?: PostHogClient;
 	} = {}) =>
 		new McpService(
@@ -258,6 +267,7 @@ describe('McpService scope enforcement', () => {
 			mockInstance(CredentialsFinderService),
 			mockInstance(ActiveExecutions),
 			mockInstance(GlobalConfig, {
+				activityLog: { enabled: activityLogEnabled, retentionDays: 0, maxEntries: 1_000 },
 				endpoints: {
 					...new EndpointsConfig(),
 					webhook: '/webhook',
@@ -265,7 +275,6 @@ describe('McpService scope enforcement', () => {
 					rest: 'rest',
 					mcpBuilderEnabled: builderEnabled,
 				},
-				tags: { disabled: false },
 				diagnostics: { enabled: false, frontendConfig: '' },
 			}),
 			mockInstance(TelemetryProxy),
@@ -490,28 +499,25 @@ describe('McpService scope enforcement', () => {
 		},
 	);
 
-	it.each([true, false])(
-		'sets all context tools and the resource from the shared flag override: %s',
-		async (enabled) => {
-			mockInstance(InstanceContextService);
-			mockInstance(WorkflowDependencyQueryService);
-			const config = mockInstance(GlobalConfig, {
-				diagnostics: { enabled: false },
-				featureFlags: { override: { [INSTANCE_ACTIVITY_CONTEXT_FLAG]: enabled } },
-			});
-			const service = buildService({
-				instanceAiActive: true,
-				postHogClient: new PostHogClient(mockInstance(InstanceSettings), config),
-			});
+	it('registers all context tools and the resource without telemetry', async () => {
+		mockInstance(InstanceContextService);
+		mockInstance(WorkflowDependencyQueryService);
+		const config = mockInstance(GlobalConfig, {
+			diagnostics: { enabled: false },
+			featureFlags: { override: {} },
+		});
+		const service = buildService({
+			instanceAiActive: true,
+			postHogClient: new PostHogClient(mockInstance(InstanceSettings), config),
+		});
 
-			const flags = await service.resolveFeatureFlags(user);
-			const server = await service.getServer(user, flags);
+		const flags = await service.resolveFeatureFlags(user);
+		const server = await service.getServer(user, flags);
 
-			const registered = getRegisteredToolNames(server);
-			for (const name of INSTANCE_CONTEXT_TOOLS) expect(registered.has(name)).toBe(enabled);
-			expect(getRegisteredResourceUris(server).has(INSTANCE_CONTEXT_RESOURCE_URI)).toBe(enabled);
-		},
-	);
+		const registered = getRegisteredToolNames(server);
+		for (const name of INSTANCE_CONTEXT_TOOLS) expect(registered.has(name)).toBe(true);
+		expect(getRegisteredResourceUris(server).has(INSTANCE_CONTEXT_RESOURCE_URI)).toBe(true);
+	});
 
 	/**
 	 * Node usage reads the dependency index, which belongs to no module, so it does not follow the
@@ -531,6 +537,22 @@ describe('McpService scope enforcement', () => {
 
 		expect(indexBound).toEqual(['get_node_usage', 'get_dependencies']);
 		for (const name of indexBound) expect(registered).toContain(name);
+		for (const name of ACTIVITY_LOG_TOOLS) expect(registered).not.toContain(name);
+		expect(getRegisteredResourceUris(server)).not.toContain(INSTANCE_CONTEXT_RESOURCE_URI);
+	});
+
+	it('keeps the index tools but drops the activity tools when the activity log is off', async () => {
+		mockInstance(InstanceContextService);
+		mockInstance(WorkflowDependencyQueryService);
+
+		const server = await buildService({
+			instanceAiActive: true,
+			activityLogEnabled: false,
+		}).getServer(user, mcpFeatureFlags({ instanceContextEnabled: true }));
+
+		const registered = getRegisteredToolNames(server);
+		expect(registered).toContain('get_node_usage');
+		expect(registered).toContain('get_dependencies');
 		for (const name of ACTIVITY_LOG_TOOLS) expect(registered).not.toContain(name);
 		expect(getRegisteredResourceUris(server)).not.toContain(INSTANCE_CONTEXT_RESOURCE_URI);
 	});
@@ -862,12 +884,9 @@ describe('McpService scope enforcement', () => {
 	});
 
 	it('does not register the MCP app when the create tool is out of scope', async () => {
-		const server = await buildService().getServer(
-			user,
-			mcpFeatureFlags({ mcpApps: { enabled: true, variant: 'variant' } }),
-			undefined,
-			{ grantedScopes: ['workflow:read'] },
-		);
+		const server = await buildService().getServer(user, mcpFeatureFlags(), undefined, {
+			grantedScopes: ['workflow:read'],
+		});
 
 		expect(getRegisteredToolNames(server)).not.toContain('create_workflow_from_code');
 		expect(registerWorkflowPreviewApp).not.toHaveBeenCalled();
@@ -883,6 +902,7 @@ describe('McpService scope enforcement', () => {
 			(server as { server: { _instructions?: string } }).server._instructions ?? '';
 
 		beforeEach(() => {
+			report.target = 'v3';
 			mockInstance(RuleRegistry);
 			mockInstance(MigrationRegistry);
 			mockInstance(MigrationFindingSyncService);
@@ -890,6 +910,22 @@ describe('McpService scope enforcement', () => {
 			mockInstance(MigrationFindingTriageService);
 			mockInstance(BreakingChangeMigrationService);
 			mockInstance(WorkflowRepository);
+		});
+
+		afterEach(() => {
+			report.target = null;
+		});
+
+		it('registers no migration report tools when there is no migration target', async () => {
+			report.target = null;
+			const server = await buildService({ breakingChangesActive: true }).getServer(
+				owner,
+				mcpFeatureFlags(),
+			);
+
+			const registered = getRegisteredToolNames(server);
+			for (const name of MIGRATION_REPORT_TOOLS) expect(registered).not.toContain(name);
+			expect(getInstructions(server)).not.toContain('get_migration_report');
 		});
 
 		it('registers all four for an owner while the module serves a report', async () => {
@@ -1005,12 +1041,9 @@ describe('McpService scope enforcement', () => {
 	});
 
 	it('registers the MCP app and the marked create tool when it is in scope', async () => {
-		const server = await buildService().getServer(
-			user,
-			mcpFeatureFlags({ mcpApps: { enabled: true, variant: 'variant' } }),
-			undefined,
-			{ grantedScopes: ['workflow:write'] },
-		);
+		const server = await buildService().getServer(user, mcpFeatureFlags(), undefined, {
+			grantedScopes: ['workflow:write'],
+		});
 
 		expect(getRegisteredToolNames(server)).toContain('create_workflow_from_code');
 		expect(registerWorkflowPreviewApp).toHaveBeenCalledTimes(1);

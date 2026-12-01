@@ -31,6 +31,7 @@ const MIN_DEVICE_FINGERPRINT_LENGTH = 32;
 export type FeatureReturnType = Partial<
 	{
 		planName: string;
+		planGroup: string;
 	} & { [K in NumericLicenseFeature]: number } & { [K in BooleanLicenseFeature]: boolean }
 >;
 
@@ -356,11 +357,6 @@ export class License implements LicenseProvider {
 	/** @deprecated Use `LicenseState.isAiAssistantLicensed` instead. */
 	isAiAssistantEnabled() {
 		return this.isLicensed(LICENSE_FEATURES.AI_ASSISTANT);
-	}
-
-	/** @deprecated Use `LicenseState.isAskAiLicensed` instead. */
-	isAskAiEnabled() {
-		return this.isLicensed(LICENSE_FEATURES.ASK_AI);
 	}
 
 	/** @deprecated Use `LicenseState.isAiCreditsLicensed` instead. */
