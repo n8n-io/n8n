@@ -173,6 +173,47 @@ test.describe(
 			await expect(n8n.ndv.getNodeCredentialsEmptyState()).toBeVisible();
 		});
 
+		// Reproduces IAM-1975. Another test on the same worker can leave a personal
+		// Notion credential on the default owner. The personal route exposes that
+		// credential in team projects, so deleting the NDV credential selects it
+		// instead of showing the empty state.
+		test('IAM-1975 should delete credentials from NDV when owner has an existing personal credential', async ({
+			n8n,
+			api,
+		}) => {
+			const leakedPersonalCredential = await api.credentials.createCredential({
+				name: `Leaked Personal Notion ${nanoid()}`,
+				type: 'notionApi',
+				data: { apiKey: '1234567890' },
+			});
+
+			try {
+				await n8n.start.fromNewProjectBlankCanvas();
+				const credentialName = `Notion Credential ${nanoid()}`;
+
+				await n8n.canvas.addNode('Manual Trigger');
+				await n8n.canvas.addNode('Notion', { action: 'Append a block' });
+
+				await n8n.credentialsComposer.createFromNdv(
+					{ apiKey: '1234567890' },
+					{ name: credentialName },
+				);
+				await expect(n8n.ndv.getCredentialSelect()).toHaveValue(credentialName);
+
+				await n8n.canvas.credentialModal.editCredential();
+				await n8n.canvas.credentialModal.deleteCredential();
+				await n8n.canvas.credentialModal.confirmDelete();
+
+				await expect(
+					n8n.notifications.getNotificationByTitleOrContent('Credential deleted'),
+				).toBeVisible();
+
+				await expect(n8n.ndv.getNodeCredentialsEmptyState()).toBeVisible();
+			} finally {
+				await api.credentials.deleteCredential(leakedPersonalCredential.id);
+			}
+		});
+
 		test('should rename credentials from NDV', async ({ n8n }) => {
 			await n8n.start.fromNewProjectBlankCanvas();
 			const initialName = `My Trello Account ${nanoid()}`;
