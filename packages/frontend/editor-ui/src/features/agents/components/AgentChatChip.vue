@@ -99,8 +99,9 @@ function isInside(element: HTMLElement | undefined, node: EventTarget | null) {
 
 function scheduleClose() {
 	clearTimeout(closeTimer);
-	// A pointer leaving does not close it while keyboard focus is in the popover.
-	if (isInside(contentRef.value, document.activeElement)) return;
+	// A pointer leaving does not close it while keyboard focus is on the chip or in the popover.
+	const focused = document.activeElement;
+	if (isInside(contentRef.value, focused) || isInside(triggerRef.value, focused)) return;
 	closeTimer = setTimeout(() => (open.value = false), HOVER_CLOSE_DELAY_MS);
 }
 
@@ -113,6 +114,8 @@ function closeNow() {
 function onFocusOut(event: FocusEvent) {
 	const next = event.relatedTarget;
 	if (isInside(triggerRef.value, next) || isInside(contentRef.value, next)) return;
+	// Focus lost with no target (a click on text, a button turning to loading) while hovered.
+	if (!next && (triggerRef.value?.matches(':hover') || contentRef.value?.matches(':hover'))) return;
 	scheduleClose();
 }
 
@@ -125,6 +128,16 @@ function onTriggerTab(event: KeyboardEvent) {
 	if (!first) return;
 	event.preventDefault();
 	first.focus();
+}
+
+// Tab past the last (or Shift+Tab before the first) popover button would strand focus at the end
+// of the document, since the popover is teleported: close it and return to the chip instead.
+function onContentTab(event: KeyboardEvent) {
+	const items = [...(contentRef.value?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
+	const edge = event.shiftKey ? items[0] : items.at(-1);
+	if (document.activeElement !== edge) return;
+	event.preventDefault();
+	onContentEscape();
 }
 
 // Escape from inside the popover closes it and returns focus to the chip.
@@ -201,6 +214,7 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 					@focusin="keepOpen"
 					@focusout="onFocusOut"
 					@keydown.esc.stop="onContentEscape"
+					@keydown.tab="onContentTab"
 				>
 					<div :class="$style.title">
 						<N8nIcon icon="message-circle" size="small" />

@@ -180,6 +180,41 @@ describe('AgentChatChip', () => {
 		expect(getByTestId('agent-chat-chip-popover')).toBeInTheDocument();
 	});
 
+	it.each([
+		['Tab past the last button', '{Tab}'],
+		['Shift+Tab before the first button', '{Shift>}{Tab}{/Shift}'],
+	])('closes and returns focus to the chip on %s', async (_label, keys) => {
+		const { container, getByTestId, queryByTestId } = renderComponent({
+			props: { connected: true, chatLive: false },
+		});
+		const chip = container.querySelector<HTMLElement>('[data-test-id="agent-chat-chip"]')!;
+
+		chip.focus();
+		await waitFor(() => expect(getByTestId('agent-chat-chip-publish')).toBeInTheDocument());
+		await userEvent.keyboard('{Tab}');
+		expect(document.activeElement).toBe(getByTestId('agent-chat-chip-publish'));
+		// The popover has a single button, so it is both the first and the last.
+		await userEvent.keyboard(keys);
+
+		await waitFor(() => expect(queryByTestId('agent-chat-chip-popover')).not.toBeInTheDocument());
+		expect(document.activeElement).toBe(chip);
+	});
+
+	it('stays open when the pointer leaves while the chip has keyboard focus', async () => {
+		const { container, getByTestId } = renderComponent({
+			props: { connected: true, chatLive: false },
+		});
+		const chip = container.querySelector<HTMLElement>('[data-test-id="agent-chat-chip"]')!;
+
+		chip.focus();
+		await waitFor(() => expect(getByTestId('agent-chat-chip-popover')).toBeInTheDocument());
+		await userEvent.hover(chip);
+		await userEvent.unhover(chip);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+
+		expect(getByTestId('agent-chat-chip-popover')).toBeInTheDocument();
+	});
+
 	it('closes on Escape from inside the popover and returns focus to the chip', async () => {
 		const { container, getByTestId, queryByTestId } = renderComponent({
 			props: { connected: true, chatLive: false },

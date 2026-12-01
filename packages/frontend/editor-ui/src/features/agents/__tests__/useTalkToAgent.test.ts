@@ -16,9 +16,9 @@ vi.mock('vue-router', async () => ({
 	useRouter: () => ({ resolve }),
 }));
 
-const instanceAiReady = ref(true);
+const instanceAiAvailable = ref(true);
 vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
-	useInstanceAiReady: () => instanceAiReady,
+	useInstanceAiAvailable: () => instanceAiAvailable,
 }));
 
 describe('useTalkToAgent', () => {
@@ -26,7 +26,7 @@ describe('useTalkToAgent', () => {
 		setActivePinia(createPinia());
 		useSettingsStore().settings.activeModules = ['agents'];
 		resolve.mockClear();
-		instanceAiReady.value = true;
+		instanceAiAvailable.value = true;
 	});
 
 	it('is only enabled in variant C', () => {
@@ -37,9 +37,9 @@ describe('useTalkToAgent', () => {
 		expect(useTalkToAgent().isTalkToAgentEnabled.value).toBe(false);
 	});
 
-	it('is off in variant C until the n8n Assistant is ready (available and set up)', () => {
+	it('is off in variant C while the n8n Assistant is unavailable, as the route guard would send the user home', () => {
 		usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-c' } };
-		instanceAiReady.value = false;
+		instanceAiAvailable.value = false;
 
 		expect(useTalkToAgent().isTalkToAgentEnabled.value).toBe(false);
 	});
