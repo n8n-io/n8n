@@ -3276,6 +3276,186 @@ describe('SourceControlImportService', () => {
 					activeVersionId: remoteWorkflow.versionId,
 				});
 			});
+
+			it.each(['published', 'all'] as const)(
+				'should republish already-published cyclic sub-workflows with autoPublish="%s"',
+				async (autoPublishMode) => {
+					const importingUser = await getGlobalOwner();
+					const cycleAId = nanoid();
+					const cycleBId = nanoid();
+					const initialVersionA = nanoid();
+					const initialVersionB = nanoid();
+
+					await createWorkflowWithHistory(
+						{
+							id: cycleAId,
+							name: 'Cycle A',
+							active: true,
+							versionId: initialVersionA,
+							nodes: [
+								makeSubWorkflowTriggerNode('trigger-cycle-a-v1'),
+								makeExecuteSubWorkflowNode('call-cycle-b-v1', 'Call Cycle B', cycleBId),
+							],
+							connections: mainConnection('When Executed by Another Workflow', 'Call Cycle B'),
+						},
+						importingUser,
+					);
+					await createWorkflowWithHistory(
+						{
+							id: cycleBId,
+							name: 'Cycle B',
+							active: true,
+							versionId: initialVersionB,
+							nodes: [
+								makeSubWorkflowTriggerNode('trigger-cycle-b-v1'),
+								makeExecuteSubWorkflowNode('call-cycle-a-v1', 'Call Cycle A', cycleAId),
+							],
+							connections: mainConnection('When Executed by Another Workflow', 'Call Cycle A'),
+						},
+						importingUser,
+					);
+					await setActiveVersion(cycleAId, initialVersionA);
+					await setActiveVersion(cycleBId, initialVersionB);
+
+					const remoteCycleA = makeWorkflowImport({
+						id: cycleAId,
+						name: 'Cycle A',
+						nodes: [
+							makeSubWorkflowTriggerNode('trigger-cycle-a-v2'),
+							makeExecuteSubWorkflowNode('call-cycle-b-v2', 'Call Cycle B', cycleBId),
+						],
+						connections: mainConnection('When Executed by Another Workflow', 'Call Cycle B'),
+					});
+					const remoteCycleB = makeWorkflowImport({
+						id: cycleBId,
+						name: 'Cycle B',
+						nodes: [
+							makeSubWorkflowTriggerNode('trigger-cycle-b-v2'),
+							makeExecuteSubWorkflowNode('call-cycle-a-v2', 'Call Cycle A', cycleAId),
+						],
+						connections: mainConnection('When Executed by Another Workflow', 'Call Cycle A'),
+					});
+
+					const candidates = [remoteCycleA, remoteCycleB].map((workflow) =>
+						mock<SourceControlledFile>({
+							id: workflow.id,
+							file: putWorkflowFile(workflow.id, workflow),
+						}),
+					);
+
+					const result = await pullService.importWorkflowFromWorkFolder(
+						candidates,
+						importingUser.id,
+						autoPublishMode,
+					);
+
+					expect(result).toHaveLength(2);
+					expect(result.filter((entry) => entry.publishingError !== undefined)).toEqual([]);
+
+					const [storedA, storedB] = await Promise.all([
+						workflowRepository.findOneByOrFail({ id: cycleAId }),
+						workflowRepository.findOneByOrFail({ id: cycleBId }),
+					]);
+					expect(storedA).toMatchObject({ active: true, activeVersionId: remoteCycleA.versionId });
+					expect(storedB).toMatchObject({ active: true, activeVersionId: remoteCycleB.versionId });
+				},
+			);
+
+			it('should keep a failing sub-workflow active so an earlier caller republishes during recovery', async () => {
+				const importingUser = await getGlobalOwner();
+				const parentId = nanoid();
+				const childId = nanoid();
+				const initialParentVersionId = nanoid();
+				const initialChildVersionId = nanoid();
+
+				await createWorkflowWithHistory(
+					{
+						id: childId,
+						name: 'Child',
+						active: true,
+						versionId: initialChildVersionId,
+						nodes: [makeSubWorkflowTriggerNode('trigger-child-v1'), makeNoOpNode('noop-child-v1')],
+						connections: mainConnection(
+							'When Executed by Another Workflow',
+							'No Operation, do nothing',
+						),
+					},
+					importingUser,
+				);
+				await createWorkflowWithHistory(
+					{
+						id: parentId,
+						name: 'Parent',
+						active: true,
+						versionId: initialParentVersionId,
+						nodes: [
+							makeWebhookNode(nanoid()),
+							makeExecuteSubWorkflowNode('call-child-v1', 'Call Child', childId),
+						],
+						connections: mainConnection('Webhook', 'Call Child'),
+					},
+					importingUser,
+				);
+				await setActiveVersion(childId, initialChildVersionId);
+				await setActiveVersion(parentId, initialParentVersionId);
+
+				const remoteParent = makeWorkflowImport({
+					id: parentId,
+					name: 'Parent',
+					nodes: [
+						makeWebhookNode(nanoid()),
+						makeExecuteSubWorkflowNode('call-child-v2', 'Call Child', childId),
+					],
+					connections: mainConnection('Webhook', 'Call Child'),
+				});
+				const remoteChild = makeWorkflowImport({
+					id: childId,
+					name: 'Child',
+					nodes: [makeSubWorkflowTriggerNode('trigger-child-v2'), makeNoOpNode('noop-child-v2')],
+					connections: mainConnection(
+						'When Executed by Another Workflow',
+						'No Operation, do nothing',
+					),
+				});
+
+				const originalUpsert = workflowRepository.upsertImportedContent.bind(workflowRepository);
+				const upsertSpy = vi
+					.spyOn(workflowRepository, 'upsertImportedContent')
+					.mockImplementation(async (content, ctx) => {
+						if (content.id === childId) {
+							throw new Error('child upsert failed');
+						}
+						return await originalUpsert(content, ctx);
+					});
+
+				const candidates = [remoteParent, remoteChild].map((workflow) =>
+					mock<SourceControlledFile>({
+						id: workflow.id,
+						file: putWorkflowFile(workflow.id, workflow),
+					}),
+				);
+
+				try {
+					await expect(
+						pullService.importWorkflowFromWorkFolder(candidates, importingUser.id, 'published'),
+					).rejects.toThrow('child upsert failed');
+				} finally {
+					upsertSpy.mockRestore();
+				}
+
+				const [storedParent, storedChild] = await Promise.all([
+					workflowRepository.findOneByOrFail({ id: parentId }),
+					workflowRepository.findOneByOrFail({ id: childId }),
+				]);
+				expect(storedChild).toMatchObject({
+					active: true,
+					activeVersionId: initialChildVersionId,
+				});
+				expect(storedParent).toMatchObject({
+					active: true,
+					activeVersionId: remoteParent.versionId,
+				});
+			});
 		});
 	});
 

@@ -132,6 +132,7 @@ type PendingWorkflowPublish = {
 	id: string;
 	versionId: string;
 	nodes: INode[];
+	shouldUnpublishBeforePublish: boolean;
 	result: WorkflowImportResult;
 };
 
@@ -916,7 +917,15 @@ export class SourceControlImportService {
 			);
 		}
 
-		for (const { id, versionId, result } of ordered) {
+		for (const { id, versionId, shouldUnpublishBeforePublish, result } of ordered) {
+			if (shouldUnpublishBeforePublish) {
+				const unpublished = await this.unpublishWorkflow(id, userId);
+				if (!unpublished) {
+					result.publishingError = 'Failed to unpublish workflow before import';
+					continue;
+				}
+			}
+
 			const publishResult = await this.publishWorkflow(id, versionId, userId);
 			if (!publishResult.success) {
 				result.publishingError = publishResult.error;
@@ -1024,14 +1033,18 @@ export class SourceControlImportService {
 			};
 		}
 
-		const { shouldPublishAfterImport, publishingError, publishingErrorDetails } =
-			await this.preparePublishStateForImport(
-				existingWorkflow,
-				importedWorkflow,
-				versionId,
-				autoPublish,
-				userId,
-			);
+		const {
+			shouldPublishAfterImport,
+			shouldUnpublishBeforePublish,
+			publishingError,
+			publishingErrorDetails,
+		} = await this.preparePublishStateForImport(
+			existingWorkflow,
+			importedWorkflow,
+			versionId,
+			autoPublish,
+			userId,
+		);
 
 		const importVersionId = await this.resolveImportVersionId({
 			existingWorkflow,
@@ -1106,6 +1119,7 @@ export class SourceControlImportService {
 					id,
 					versionId: importVersionId,
 					nodes,
+					shouldUnpublishBeforePublish,
 				},
 			}),
 		};
@@ -1161,7 +1175,7 @@ export class SourceControlImportService {
 		}
 
 		try {
-			this.logger.debug(`Unpublishing workflow id ${workflowId} before import`);
+			this.logger.debug(`Unpublishing workflow id ${workflowId}`);
 			await this.workflowService.deactivateWorkflow(user, workflowId);
 			return true;
 		} catch (e) {
@@ -2542,6 +2556,7 @@ export class SourceControlImportService {
 		userId: string,
 	): Promise<{
 		shouldPublishAfterImport: boolean;
+		shouldUnpublishBeforePublish: boolean;
 		publishingError?: string;
 		publishingErrorDetails?: WorkflowPublishBlockedDetails;
 	}> {
@@ -2577,7 +2592,17 @@ export class SourceControlImportService {
 			}
 		}
 
-		if (mustUnpublishLocal && existingWorkflow && !publishingErrorDetails) {
+		// Defer unpublishing live workflows scheduled for auto-publish until right before
+		// each publish attempt so cyclic peers and sub-workflows stay active until then.
+		const deferUnpublishToPublishPhase =
+			mustUnpublishLocal &&
+			shouldAutoPublishRemote &&
+			!publishingErrorDetails &&
+			!existingWorkflow?.isArchived;
+
+		const mustUnpublishBeforeImport = mustUnpublishLocal && !deferUnpublishToPublishPhase;
+
+		if (mustUnpublishBeforeImport && existingWorkflow && !publishingErrorDetails) {
 			unpublishedLocal = await this.unpublishWorkflow(existingWorkflow.id, userId);
 			if (!unpublishedLocal) {
 				publishingError = 'Failed to unpublish workflow before import';
@@ -2587,24 +2612,30 @@ export class SourceControlImportService {
 		const shouldPublishAfterImport =
 			!publishingErrorDetails &&
 			shouldAutoPublishRemote &&
-			(!mustUnpublishLocal || unpublishedLocal);
+			(!mustUnpublishBeforeImport || unpublishedLocal);
 
 		this.resolvePublishedStatus(
 			importedWorkflow,
 			existingWorkflow,
-			mustUnpublishLocal,
+			mustUnpublishBeforeImport,
 			unpublishedLocal,
 		);
 
-		return { shouldPublishAfterImport, publishingError, publishingErrorDetails };
+		return {
+			shouldPublishAfterImport,
+			shouldUnpublishBeforePublish: deferUnpublishToPublishPhase,
+			publishingError,
+			publishingErrorDetails,
+		};
 	}
 
 	/**
 	 * Resolves the publish status for the upsert of the imported workflow.
-	 * We set active to false here and handle publishing after upsert.
+	 * Preserves the existing active version unless the workflow was unpublished before import
+	 * or is locally archived.
 	 * @param importedWorkflow The imported workflow.
 	 * @param existingWorkflow The existing workflow entity, if it exists.
-	 * @param mustUnpublishLocal Whether the local workflow must be unpublished.
+	 * @param mustUnpublishBeforeImport Whether the local workflow must be unpublished before upsert.
 	 * @param unpublishedLocal Whether the local workflow was unpublished.
 	 */
 	private resolvePublishedStatus(
@@ -2612,7 +2643,7 @@ export class SourceControlImportService {
 		// and the field is missing despite IWorkflowToImport having it typed as boolean.
 		importedWorkflow: IWorkflowToImport,
 		existingWorkflow: WorkflowEntity | undefined,
-		mustUnpublishLocal: boolean,
+		mustUnpublishBeforeImport: boolean,
 		unpublishedLocal: boolean,
 	) {
 		const existingWorkflowActiveVersionId = existingWorkflow?.activeVersionId;
@@ -2621,7 +2652,7 @@ export class SourceControlImportService {
 		const shouldPreserve =
 			!isExistingArchived &&
 			!!existingWorkflowActiveVersionId &&
-			(!mustUnpublishLocal || !unpublishedLocal);
+			(!mustUnpublishBeforeImport || !unpublishedLocal);
 
 		if (shouldPreserve) {
 			importedWorkflow.active = !!existingWorkflowActiveVersionId;

@@ -1193,22 +1193,28 @@ describe('SourceControlImportService', () => {
 
 				await service.importWorkflowFromWorkFolder(candidates, mockUserId, 'all');
 
-				// Should import as inactive first
+				// Should preserve existing active state until the publish phase unpublishes it
 				expect(workflowRepository.upsertImportedContent).toHaveBeenCalledWith(
 					expect.objectContaining({
-						active: false,
-						activeVersionId: null,
+						active: true,
+						activeVersionId: 'v1',
 					}),
 					expect.anything(),
 				);
 
-				// Should be unpublished first and then published
+				// Should persist first, then unpublish and publish
 				expect(workflowService.deactivateWorkflow).toHaveBeenCalledWith(mockPerson, 'workflow1');
 				expect(workflowService.activateWorkflowFromSourceControlPull).toHaveBeenCalledWith(
 					mockPerson,
 					'workflow1',
 					// versionId must be preserved from remote file for change detection to work correctly
 					'v2',
+				);
+				expect(workflowRepository.upsertImportedContent.mock.invocationCallOrder[0]).toBeLessThan(
+					workflowService.deactivateWorkflow.mock.invocationCallOrder[0],
+				);
+				expect(workflowService.deactivateWorkflow.mock.invocationCallOrder[0]).toBeLessThan(
+					workflowService.activateWorkflowFromSourceControlPull.mock.invocationCallOrder[0],
 				);
 			});
 
@@ -1444,24 +1450,29 @@ describe('SourceControlImportService', () => {
 
 				await service.importWorkflowFromWorkFolder(candidates, mockUserId, 'published');
 
-				// Should unpublish old version
-				expect(workflowService.deactivateWorkflow).toHaveBeenCalledWith(mockPerson, 'workflow1');
-				// Should import with new version as unpublished
+				// Should persist new version while preserving active state until the publish phase
 				expect(workflowRepository.upsertImportedContent).toHaveBeenCalledWith(
 					expect.objectContaining({
-						active: false,
-						activeVersionId: null,
+						active: true,
+						activeVersionId: 'old-version',
 						// versionId must be preserved from remote file for change detection to work correctly
 						versionId: 'new-version',
 					}),
 					expect.anything(),
 				);
-				// Should publish with new version after history is saved
+				// Should unpublish old version right before publishing the new version
+				expect(workflowService.deactivateWorkflow).toHaveBeenCalledWith(mockPerson, 'workflow1');
 				expect(workflowService.activateWorkflowFromSourceControlPull).toHaveBeenCalledWith(
 					mockPerson,
 					'workflow1',
 					// versionId must be preserved from remote file for change detection to work correctly
 					'new-version',
+				);
+				expect(workflowRepository.upsertImportedContent.mock.invocationCallOrder[0]).toBeLessThan(
+					workflowService.deactivateWorkflow.mock.invocationCallOrder[0],
+				);
+				expect(workflowService.deactivateWorkflow.mock.invocationCallOrder[0]).toBeLessThan(
+					workflowService.activateWorkflowFromSourceControlPull.mock.invocationCallOrder[0],
 				);
 			});
 
@@ -1525,7 +1536,7 @@ describe('SourceControlImportService', () => {
 				workflowRepository.findByIds.mockResolvedValue([existingWorkflow]);
 				fsReadFile.mockResolvedValue(JSON.stringify(mockWorkflowData));
 				// Simulate unpublish failure
-				workflowService.deactivateWorkflow.mockRejectedValue(new Error('Deactivation failed'));
+				workflowService.deactivateWorkflow.mockRejectedValueOnce(new Error('Deactivation failed'));
 
 				const candidates = [
 					mock<SourceControlledFile>({ file: mockWorkflowFile, id: 'workflow1' }),
@@ -1933,6 +1944,164 @@ describe('SourceControlImportService', () => {
 				expect(mockLogger.error).toHaveBeenCalledWith(
 					'Failed to publish earlier imported workflows after import error',
 					{ error: expect.objectContaining({ message: 'db connection lost' }) },
+				);
+			});
+
+			it('should unpublish each already-published cyclic workflow only right before its own publish', async () => {
+				const callNode = (targetId: string) => ({
+					id: `call-${targetId}`,
+					name: `Call ${targetId}`,
+					type: 'n8n-nodes-base.executeWorkflow',
+					typeVersion: 1.2,
+					position: [0, 0],
+					parameters: {
+						source: 'database',
+						workflowId: { __rl: true, mode: 'id', value: targetId },
+					},
+				});
+
+				const existingCycleA = Object.assign(new WorkflowEntity(), {
+					id: 'wf-cycle-a',
+					name: 'Cycle A',
+					versionId: 'v0',
+					active: true,
+					activeVersionId: 'v0',
+					isArchived: false,
+				});
+				const existingCycleB = Object.assign(new WorkflowEntity(), {
+					id: 'wf-cycle-b',
+					name: 'Cycle B',
+					versionId: 'v0',
+					active: true,
+					activeVersionId: 'v0',
+					isArchived: false,
+				});
+
+				workflowRepository.findByIds.mockResolvedValue([existingCycleA, existingCycleB]);
+				fsReadFile
+					.mockResolvedValueOnce(
+						JSON.stringify({
+							id: 'wf-cycle-a',
+							name: 'Cycle A',
+							versionId: 'v2-a',
+							nodes: [callNode('wf-cycle-b')],
+							connections: {},
+							parentFolderId: null,
+						}),
+					)
+					.mockResolvedValueOnce(
+						JSON.stringify({
+							id: 'wf-cycle-b',
+							name: 'Cycle B',
+							versionId: 'v2-b',
+							nodes: [callNode('wf-cycle-a')],
+							connections: {},
+							parentFolderId: null,
+						}),
+					);
+
+				const candidates = [
+					mock<SourceControlledFile>({ file: '/mock/wf-cycle-a.json', id: 'wf-cycle-a' }),
+					mock<SourceControlledFile>({ file: '/mock/wf-cycle-b.json', id: 'wf-cycle-b' }),
+				];
+
+				const result = await service.importWorkflowFromWorkFolder(
+					candidates,
+					mockUserId,
+					'published',
+				);
+
+				expect(result).toEqual([
+					{ id: 'wf-cycle-a', name: '/mock/wf-cycle-a.json' },
+					{ id: 'wf-cycle-b', name: '/mock/wf-cycle-b.json' },
+				]);
+
+				const [upsertAOrder, upsertBOrder] =
+					workflowRepository.upsertImportedContent.mock.invocationCallOrder;
+				const [deactivateAOrder, deactivateBOrder] =
+					workflowService.deactivateWorkflow.mock.invocationCallOrder;
+				const [activateAOrder, activateBOrder] =
+					workflowService.activateWorkflowFromSourceControlPull.mock.invocationCallOrder;
+
+				expect(upsertAOrder).toBeLessThan(deactivateAOrder);
+				expect(upsertBOrder).toBeLessThan(deactivateAOrder);
+				expect(deactivateAOrder).toBeLessThan(activateAOrder);
+				expect(activateAOrder).toBeLessThan(deactivateBOrder);
+				expect(deactivateBOrder).toBeLessThan(activateBOrder);
+			});
+
+			it('should leave a failing sub-workflow active so an earlier caller can republish during recovery', async () => {
+				const existingParent = Object.assign(new WorkflowEntity(), {
+					id: 'wf-parent',
+					name: 'Parent',
+					versionId: 'v0',
+					active: true,
+					activeVersionId: 'v0',
+					isArchived: false,
+				});
+				const existingChild = Object.assign(new WorkflowEntity(), {
+					id: 'wf-child',
+					name: 'Child',
+					versionId: 'v0',
+					active: true,
+					activeVersionId: 'v0',
+					isArchived: false,
+				});
+
+				workflowRepository.findByIds.mockResolvedValue([existingParent, existingChild]);
+				fsReadFile
+					.mockResolvedValueOnce(
+						JSON.stringify({
+							id: 'wf-parent',
+							name: 'Parent',
+							versionId: 'v2-parent',
+							nodes: [
+								{
+									id: 'call-child',
+									name: 'Call Child',
+									type: 'n8n-nodes-base.executeWorkflow',
+									typeVersion: 1.2,
+									position: [0, 0],
+									parameters: {
+										source: 'database',
+										workflowId: { __rl: true, mode: 'id', value: 'wf-child' },
+									},
+								},
+							],
+							connections: {},
+							parentFolderId: null,
+						}),
+					)
+					.mockResolvedValueOnce(
+						JSON.stringify({
+							id: 'wf-child',
+							name: 'Child',
+							versionId: 'v2-child',
+							nodes: [],
+							connections: {},
+							parentFolderId: null,
+						}),
+					);
+				workflowRepository.upsertImportedContent
+					.mockResolvedValueOnce('wf-parent')
+					.mockRejectedValueOnce(new Error('upsert failed'));
+
+				const candidates = [
+					mock<SourceControlledFile>({ file: '/mock/parent.json', id: 'wf-parent' }),
+					mock<SourceControlledFile>({ file: '/mock/child.json', id: 'wf-child' }),
+				];
+
+				await expect(
+					service.importWorkflowFromWorkFolder(candidates, mockUserId, 'published'),
+				).rejects.toThrow('upsert failed');
+
+				expect(workflowService.deactivateWorkflow).toHaveBeenCalledTimes(1);
+				expect(workflowService.deactivateWorkflow).toHaveBeenCalledWith(mockPerson, 'wf-parent');
+				expect(workflowService.activateWorkflowFromSourceControlPull).toHaveBeenCalledTimes(1);
+				expect(workflowService.activateWorkflowFromSourceControlPull).toHaveBeenCalledWith(
+					mockPerson,
+					'wf-parent',
+					'v2-parent',
 				);
 			});
 		});
