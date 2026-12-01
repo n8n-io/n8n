@@ -2,10 +2,16 @@ import type { SourceControlledFile } from '@n8n/api-types';
 import { createTeamProject, mockInstance } from '@n8n/backend-test-utils';
 import { GLOBAL_ADMIN_ROLE, GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import type { PullResult, SimpleGit } from 'simple-git';
+import { mock } from 'vitest-mock-extended';
 
+import { SourceControlGitService } from '@/modules/source-control.ee/source-control-git.service.ee';
+import { SourceControlImportService } from '@/modules/source-control.ee/source-control-import.service.ee';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
 import { SourceControlStatusService } from '@/modules/source-control.ee/source-control-status.service.ee';
 import { SourceControlService } from '@/modules/source-control.ee/source-control.service.ee';
+import type { ExportableFolder } from '@/modules/source-control.ee/types/exportable-folders';
+import type { SourceControlWorkflowVersionId } from '@/modules/source-control.ee/types/source-control-workflow-version-id';
 import { Telemetry } from '@/telemetry';
 
 import { createUser } from '../shared/db/users';
@@ -332,6 +338,132 @@ describe('Source Control API', () => {
 						verbose: false,
 					}),
 				);
+			});
+		});
+	});
+
+	// LIGO-1463: pull preview must honor preferLocalVersion=false so it matches the pull it previews
+	describe('GET /source-control/get-status and GET /source-control/status preferLocalVersion (LIGO-1463)', () => {
+		const localFolder: ExportableFolder = {
+			id: 'local-folder',
+			name: 'Local Folder',
+			parentFolderId: null,
+			homeProjectId: 'project-1',
+			createdAt: '2026-11-01T12:00:00.000Z',
+			updatedAt: '2026-11-01T12:00:00.000Z',
+		};
+		const remoteFolder: ExportableFolder = {
+			id: 'remote-folder',
+			name: 'Remote Folder',
+			parentFolderId: null,
+			homeProjectId: 'project-1',
+			createdAt: '2026-11-01T12:00:00.000Z',
+			updatedAt: '2026-11-01T12:00:00.000Z',
+		};
+		const localWorkflow: SourceControlWorkflowVersionId = {
+			id: 'wf-renamed-moved',
+			name: 'Local Draft Pipeline',
+			versionId: 'local-v1',
+			updatedAt: '2026-11-01T12:00:00.000Z',
+			filename: '/mock/workflows/wf-renamed-moved.json',
+			parentFolderId: localFolder.id,
+		};
+		const remoteWorkflow: SourceControlWorkflowVersionId = {
+			id: 'wf-renamed-moved',
+			name: 'Remote Invoice Pipeline',
+			versionId: 'remote-v2',
+			updatedAt: '2026-11-02T12:00:00.000Z',
+			filename: '/mock/workflows/wf-renamed-moved.json',
+			parentFolderId: remoteFolder.id,
+		};
+
+		let gitService: SourceControlGitService;
+		let previousGit: SimpleGit | null;
+
+		beforeEach(() => {
+			gitService = Container.get(SourceControlGitService);
+			previousGit = gitService.git;
+			gitService.git = mock<SimpleGit>();
+			vi.spyOn(gitService, 'resetBranch').mockResolvedValue('');
+			vi.spyOn(gitService, 'pull').mockResolvedValue(mock<PullResult>());
+			vi.spyOn(Container.get(SourceControlService), 'sanityCheck').mockResolvedValue();
+
+			const importService = Container.get(SourceControlImportService);
+			vi.spyOn(importService, 'getRemoteVersionIdsFromFiles').mockResolvedValue([remoteWorkflow]);
+			vi.spyOn(importService, 'getLocalVersionIdsFromDb').mockResolvedValue([localWorkflow]);
+			vi.spyOn(importService, 'getRemoteFoldersAndMappingsFromFile').mockResolvedValue({
+				folders: [remoteFolder],
+			});
+			vi.spyOn(importService, 'getLocalFoldersAndMappingsFromDb').mockResolvedValue({
+				folders: [localFolder],
+			});
+			vi.spyOn(importService, 'getRemoteCredentialsFromFiles').mockResolvedValue([]);
+			vi.spyOn(importService, 'getLocalCredentialsFromDb').mockResolvedValue([]);
+			vi.spyOn(importService, 'getRemoteVariablesFromFile').mockResolvedValue([]);
+			vi.spyOn(importService, 'getLocalGlobalVariablesFromDb').mockResolvedValue([]);
+			vi.spyOn(importService, 'getRemoteDataTablesFromFiles').mockResolvedValue([]);
+			vi.spyOn(importService, 'getLocalDataTablesFromDb').mockResolvedValue([]);
+			vi.spyOn(importService, 'getRemoteTagsAndMappingsFromFile').mockResolvedValue({
+				tags: [],
+				mappings: [],
+			});
+			vi.spyOn(importService, 'getLocalTagsAndMappingsFromDb').mockResolvedValue({
+				tags: [],
+				mappings: [],
+			});
+			vi.spyOn(importService, 'getRemoteProjectsFromFiles').mockResolvedValue([]);
+			vi.spyOn(importService, 'getLocalTeamProjectsFromDb').mockResolvedValue([]);
+			vi.spyOn(importService, 'previewContentImportPolicy').mockResolvedValue();
+		});
+
+		afterEach(() => {
+			gitService.git = previousGit;
+		});
+
+		test.each(['/source-control/get-status', '/source-control/status'])(
+			'should select incoming remote workflow metadata on %s when preferLocalVersion=false',
+			async (endpoint) => {
+				const res = await authOwnerAgent
+					.get(endpoint)
+					.query({ direction: 'pull', preferLocalVersion: 'false', verbose: 'false' })
+					.expect(200);
+
+				const files = res.body.data as SourceControlledFile[];
+				const workflow = files.find(
+					(file) => file.type === 'workflow' && file.id === localWorkflow.id,
+				);
+
+				expect(workflow).toMatchObject({
+					id: localWorkflow.id,
+					name: 'Remote Invoice Pipeline (Local: Local Draft Pipeline)',
+					status: 'modified',
+					location: 'remote',
+					parentFolderId: remoteFolder.id,
+					folderPath: [remoteFolder.name],
+				});
+			},
+		);
+
+		test.each([
+			['explicit preferLocalVersion=true', { direction: 'push', preferLocalVersion: 'true' }],
+			['omitted preferLocalVersion', { direction: 'pull' }],
+		])('should select local workflow metadata when %s', async (_label, query) => {
+			const res = await authOwnerAgent
+				.get('/source-control/get-status')
+				.query({ ...query, verbose: 'false' })
+				.expect(200);
+
+			const files = res.body.data as SourceControlledFile[];
+			const workflow = files.find(
+				(file) => file.type === 'workflow' && file.id === localWorkflow.id,
+			);
+
+			expect(workflow).toMatchObject({
+				id: localWorkflow.id,
+				name: 'Local Draft Pipeline (Remote: Remote Invoice Pipeline)',
+				status: 'modified',
+				parentFolderId: localFolder.id,
+				folderPath: [localFolder.name],
 			});
 		});
 	});

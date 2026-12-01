@@ -220,6 +220,29 @@ describe('SourceControlController', () => {
 			);
 		});
 
+		// LIGO-1463: pull modal sends preferLocalVersion=false as a query string
+		it('should pass preferLocalVersion=false to getStatus when requested as query string', async () => {
+			const person = Object.assign(new Person(), {
+				firstName: 'John',
+				lastName: 'Doe',
+				email: 'john.doe@example.com',
+			});
+			const query = {
+				direction: 'pull',
+				preferLocalVersion: 'false',
+				verbose: 'false',
+			} as unknown as SourceControlGetStatus;
+			const req = mock<SourceControlRequest.GetStatus>({ query });
+			req.user = person;
+
+			await controller.getStatus(req);
+			expect(sourceControlScopedService.ensureIsAllowedToGetStatus).toHaveBeenCalledWith(req);
+			expect(sourceControlService.getStatus).toHaveBeenCalledWith(
+				person,
+				expect.objectContaining({ direction: 'pull', preferLocalVersion: false, verbose: false }),
+			);
+		});
+
 		it('should not call getStatus when the caller is not authorized', async () => {
 			const req = mock<SourceControlRequest.GetStatus>({ query: {}, user: {} });
 			(sourceControlScopedService.ensureIsAllowedToGetStatus as Mock).mockRejectedValueOnce(
@@ -259,6 +282,29 @@ describe('SourceControlController', () => {
 			expect(sourceControlService.getStatus).toHaveBeenCalledWith(
 				person,
 				expect.objectContaining({ direction: 'pull', preferLocalVersion: true, verbose: false }),
+			);
+		});
+
+		// LIGO-1463: status endpoint must honor preferLocalVersion=false from query string
+		it('should pass preferLocalVersion=false to getStatus when requested as query string', async () => {
+			const person = Object.assign(new Person(), {
+				firstName: 'John',
+				lastName: 'Doe',
+				email: 'john.doe@example.com',
+			});
+			const query = {
+				direction: 'pull',
+				preferLocalVersion: 'false',
+				verbose: 'false',
+			} as unknown as SourceControlGetStatus;
+			const req = mock<SourceControlRequest.GetStatus>({ query });
+			req.user = person;
+
+			await controller.status(req);
+			expect(sourceControlScopedService.ensureIsAllowedToGetStatus).toHaveBeenCalledWith(req);
+			expect(sourceControlService.getStatus).toHaveBeenCalledWith(
+				person,
+				expect.objectContaining({ direction: 'pull', preferLocalVersion: false, verbose: false }),
 			);
 		});
 
