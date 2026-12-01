@@ -151,17 +151,8 @@ function onInputFocus() {
 	selectValue();
 }
 
-function scrollValueToStart(event: Event) {
-	if (event.target instanceof HTMLInputElement) event.target.scrollLeft = 0;
-}
-
-function onInputBlur(event: FocusEvent) {
+function onInputBlur() {
 	isInputFocused.value = false;
-	scrollValueToStart(event);
-}
-
-function onInputMouseLeave(event: MouseEvent) {
-	if (!isInputFocused.value) scrollValueToStart(event);
 }
 </script>
 
@@ -178,7 +169,6 @@ function onInputMouseLeave(event: MouseEvent) {
 		:append-class="$style.append"
 		@focus="onInputFocus"
 		@blur="onInputBlur"
-		@mouseleave="onInputMouseLeave"
 		@click="selectValue"
 		@copy="onNativeCopy"
 	>
@@ -257,11 +247,6 @@ function onInputMouseLeave(event: MouseEvent) {
 	input {
 		font-family: var(--font-family--monospace);
 		text-overflow: ellipsis;
-	}
-
-	input:hover,
-	&.focused input {
-		text-overflow: clip;
 	}
 
 	.append {
