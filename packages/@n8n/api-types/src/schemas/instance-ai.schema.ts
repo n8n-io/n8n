@@ -446,6 +446,11 @@ export const instanceContextAbsenceReasonSchema = z.enum(['disabled', 'empty', '
 
 export type InstanceContextAbsenceReason = z.infer<typeof instanceContextAbsenceReasonSchema>;
 
+/** How much a turn used the Assistant, from the tools that returned a result. */
+export const assistantUsageTierSchema = z.enum(['none', 'broad', 'strict']);
+
+export type AssistantUsageTier = z.infer<typeof assistantUsageTierSchema>;
+
 export const instanceContextInjectionSchema = z.discriminatedUnion('state', [
 	z.object({
 		state: z.literal('injected'),
@@ -819,17 +824,33 @@ export const instanceGatewayResourceDecisionSchema = z.enum([
 	'denyOnce',
 	'allowOnce',
 	'allowForSession',
+	/** Open the site with the user's saved login for it. Only for `host-with-saved-login`. */
+	'allowWithSavedLogin',
+	/** Open the site with a new, blank login profile. Only for `host-with-saved-login`. */
+	'allowWithoutSavedLogin',
 ]);
 export type InstanceGatewayResourceDecision = z.infer<typeof instanceGatewayResourceDecisionSchema>;
 
 export const gatewayConfirmationRequiredWirePayloadSchema = z.object({
 	toolGroup: z.string(),
-	/** What resource the approval is for: a site to open (`host`) or a credential to save (`credential-write`). */
-	kind: z.enum(['host', 'credential-write']).optional(),
+	/**
+	 * What the approval is for: a site to open (`host`), a site to open where the user has a saved
+	 * login (`host-with-saved-login`), or a credential to save (`credential-write`).
+	 */
+	kind: z.enum(['host', 'host-with-saved-login', 'credential-write']).optional(),
 	resource: z.string(),
 	description: z.string(),
 	/** Available decision options. */
 	options: z.array(z.string()),
+	/** The user's saved login for the site. Only for `host-with-saved-login`. */
+	savedLogin: z
+		.object({
+			/** The site of the saved login, for example "google.com" for "mail.google.com". */
+			domain: z.string(),
+			/** ISO date. */
+			savedAt: z.string(),
+		})
+		.optional(),
 });
 
 export type GatewayConfirmationRequiredWirePayload = z.infer<
@@ -2052,6 +2073,19 @@ export interface InstanceAiCloudBrowserReturnControlResponse {
 	loginWillBeSaved: boolean;
 }
 
+/** A login the user saved in the cloud browser, for one site. Dates are ISO strings. */
+export interface InstanceAiSavedLogin {
+	id: string;
+	/** The registrable domain the login is for, for example "linkedin.com". */
+	domain: string;
+	savedAt: string;
+	lastUsedAt: string;
+}
+
+export interface InstanceAiSavedLoginsResponse {
+	savedLogins: InstanceAiSavedLogin[];
+}
+
 /**
  * The login the user can save now, before they give control back. `domain` is the site of the
  * login. It is not set when the user cannot save a login, for example when the current page is on
@@ -2059,6 +2093,8 @@ export interface InstanceAiCloudBrowserReturnControlResponse {
  */
 export interface InstanceAiCloudBrowserLoginToSaveResponse {
 	domain?: string;
+	/** ISO date of the user's saved login for the site, which a save replaces. */
+	replacesSavedLoginFrom?: string;
 }
 
 /**
@@ -2810,6 +2846,13 @@ export interface InstanceAiEnvManagedFields {
 	};
 }
 
+/**
+ * Where users can save cloud browser logins for n8n Assistant to reuse: nowhere, on every site,
+ * only on the listed sites, or on every site except the listed ones.
+ */
+export const instanceAiSavedLoginsModeSchema = z.enum(['off', 'all', 'only', 'except']);
+export type InstanceAiSavedLoginsMode = z.infer<typeof instanceAiSavedLoginsModeSchema>;
+
 export interface InstanceAiAdminSettingsResponse {
 	enabled: boolean;
 	permissions: InstanceAiPermissions;
@@ -2829,6 +2872,9 @@ export interface InstanceAiAdminSettingsResponse {
 	envManaged: InstanceAiEnvManagedFields;
 	browserUseEnabled: boolean;
 	cloudBrowserEnabled: boolean;
+	cloudBrowserSavedLoginsMode: InstanceAiSavedLoginsMode;
+	/** The registrable domains for `cloudBrowserSavedLoginsMode`, for example "github.com". */
+	cloudBrowserSavedLoginSites: string[];
 }
 
 export type InstanceAiComponentSource = 'ui' | 'env' | 'none';
@@ -2941,6 +2987,9 @@ export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	n8nSandboxServiceUrl: z.string().url().nullable().optional(),
 	browserUseEnabled: z.boolean().optional(),
 	cloudBrowserEnabled: z.boolean().optional(),
+	cloudBrowserSavedLoginsMode: instanceAiSavedLoginsModeSchema.optional(),
+	/** Sites or URLs. The server stores the registrable domain of each. */
+	cloudBrowserSavedLoginSites: z.array(z.string().trim().min(1).max(2048)).max(500).optional(),
 }) {}
 
 export const instanceAiVerificationFailureSchema = z.enum([

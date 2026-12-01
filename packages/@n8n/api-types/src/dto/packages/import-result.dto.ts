@@ -331,12 +331,12 @@ export const importResultSchema = z.object({
 					id: z.string().uuid(),
 					scope: z.literal('project'),
 					projectId: z.string().min(1),
-					status: z.enum(['create', 'update', 'delete', 'skip']),
+					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
 				}),
 				z.object({
 					id: z.string().uuid(),
-					scope: z.literal('instance'),
-					status: z.enum(['create', 'update', 'delete', 'skip']),
+					scope: z.enum(['instance', 'user']),
+					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
 				}),
 			]),
 		)

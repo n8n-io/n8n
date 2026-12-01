@@ -180,7 +180,13 @@ export class ProjectPackageImporter {
 			request.selection?.deletedPreferenceIds?.length ||
 			request.deletedPreferenceIds?.length ||
 			request.selection?.selectedPreferenceIds?.length
-				? await this.preferenceImporter.plan(request, reader, manifest, [...pendingCreateIds])
+				? await this.preferenceImporter.plan(
+						request,
+						reader,
+						manifest,
+						[...pendingCreateIds],
+						importSource,
+					)
 				: undefined;
 
 		// Plan and validate every project's contents before writing anything, so a blocking issue in
