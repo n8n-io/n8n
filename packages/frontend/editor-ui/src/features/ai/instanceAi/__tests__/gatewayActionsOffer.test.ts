@@ -142,16 +142,15 @@ describe('agentChangeOf', () => {
 
 describe('agentToOfferNodes', () => {
 	it('gives the config as text, and each MCP server as a node of its type', () => {
-		const nodes = agentToOfferNodes({
-			name: 'Research assistant',
-			config: {
-				instructions: 'Find news about each competitor',
-				mcpServers: [
-					{ name: 'Read web page', metadata: { nodeTypeName: readWebPage.nodeTypeName } },
-					{ name: 'Own server' },
-				],
-			},
-		});
+		// A real config has more fields than the offer reads, as an Agent from the API does.
+		const config = {
+			instructions: 'Find news about each competitor',
+			mcpServers: [
+				{ name: 'Read web page', metadata: { nodeTypeName: readWebPage.nodeTypeName } },
+				{ name: 'Own server' },
+			],
+		};
+		const nodes = agentToOfferNodes({ name: 'Research assistant', config });
 
 		expect(nodes.map(({ type }) => type)).toContain(readWebPage.nodeTypeName);
 		expect(matchGatewayActions([searchTheWeb], JSON.stringify(nodes))).toEqual([searchTheWeb]);
