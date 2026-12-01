@@ -441,6 +441,9 @@ export function getUrlFromProxyConfig(
 	}
 }
 
+// Same pattern as axios `isAbsoluteURL`.
+const ABSOLUTE_URL_REGEX = /^([a-z][a-z\d+\-.]*:)?\/\//i;
+
 /**
  * Resolves `url` against an optional `baseURL`, returning the absolute href.
  *
@@ -452,6 +455,9 @@ export function buildTargetUrl(url?: string, baseURL?: string): string | undefin
 		if (!url) {
 			return baseURL ? new URL(baseURL).href : undefined;
 		}
+		// Axios ignores `baseURL` for an absolute `url`, so do the same. The fallback
+		// base resolves a protocol-relative `url`, as the axios http adapter does.
+		if (ABSOLUTE_URL_REGEX.test(url)) return new URL(url, 'http://localhost').href;
 		return baseURL ? new URL(url, baseURL).href : url;
 	} catch {
 		return undefined;

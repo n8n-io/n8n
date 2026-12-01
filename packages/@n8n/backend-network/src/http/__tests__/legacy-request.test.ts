@@ -333,6 +333,17 @@ describe('OutboundHttp.requests requestLegacy', () => {
 			expect(scope.isDone()).toBe(false);
 		});
 
+		it('ignores a malformed baseURL when the url is absolute', async () => {
+			const scope = nock(baseUrl).get('/ok').reply(200, 'ok');
+			const { bridge, validateUrl } = makeBridge();
+			const client = makeFacade(bridge).requests();
+
+			await client.requestLegacy({ url: `${baseUrl}/ok`, baseURL: 'http:///' });
+
+			expect(validateUrl).toHaveBeenCalledWith(new URL(`${baseUrl}/ok`));
+			expect(scope.isDone()).toBe(true);
+		});
+
 		it.each(['http:///', 'http://', 'https://'])(
 			'rejects baseURL %s before sending the request',
 			async (baseURL) => {

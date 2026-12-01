@@ -671,6 +671,22 @@ describe('SSRF protection', () => {
 		nock.cleanAll();
 	});
 
+	describe('httpRequest with an absolute url and a malformed baseURL', () => {
+		test.each(['http:///', 'https://'])(
+			'should ignore baseURL %s and validate the absolute url',
+			async (baseURL) => {
+				const ssrfBridge = createSsrfBridge();
+				nock(baseUrl).get('/data').reply(200, 'ok');
+
+				await expect(
+					httpRequest({ url: `${baseUrl}/data`, baseURL, method: 'GET' }, ssrfBridge),
+				).resolves.toEqual('ok');
+				expect(ssrfBridge.validateUrl).toHaveBeenCalledWith(new URL(`${baseUrl}/data`));
+				expect(ssrfBridge.createSecureLookup).toHaveBeenCalled();
+			},
+		);
+	});
+
 	describe('httpRequest with an unresolvable target', () => {
 		test.each(['http:///', 'http://', 'https://'])(
 			'should reject baseURL %s before sending the request',
