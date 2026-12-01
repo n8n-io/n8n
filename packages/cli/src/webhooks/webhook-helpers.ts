@@ -1,11 +1,12 @@
 import { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, JwtService } from '@n8n/backend-services';
 import { OAuth2FlowProxy, ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { ExecutionsConfig, GlobalConfig } from '@n8n/config';
 import type { Project } from '@n8n/db';
 import { UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { ResourceAdmission, TrustedSourceStore } from '@n8n/inbound-auth';
+import { ResourceAdmission, SYSTEM_TRUSTED_SOURCE_ID, TrustedSourceStore } from '@n8n/inbound-auth';
+import type { SecurityContext } from '@n8n/permissions';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -88,6 +89,7 @@ import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import { EngineV2PayloadFiles } from '@/services/engine-v2-payload-files.service';
 import { OwnershipService } from '@/services/ownership.service';
 import type { WebhookRunOutcome } from '@/modules/engine-v2/webhook-response/webhook-outcome';
+import { OAuthClientUsageService } from '@/modules/oauth-server/oauth-client-usage.service';
 import type { WebhookResponseWait } from '@/modules/engine-v2/webhook-response/webhook-response-registry.service';
 import { WorkflowStatisticsService } from '@/services/workflow-statistics.service';
 import { WaitTracker } from '@/wait-tracker';
@@ -832,6 +834,32 @@ async function bindingOf(
 	return { sourceId: claim.sourceId, subject: claim.subject };
 }
 
+/**
+ * Records Last used for the OAuth client that called a trigger, as the instance MCP
+ * server does. Only n8n's own authorization server creates local consents, so a token
+ * from an external source is skipped.
+ */
+function recordOAuthClientUse(res: express.Response, context: SecurityContext, token: string) {
+	if (context.subjectClaim?.sourceId !== SYSTEM_TRUSTED_SOURCE_ID) return;
+	if (context.clientId === undefined) return;
+
+	// The admission verified the token, so its `jti` is safe to read here.
+	let tokenId: unknown;
+	try {
+		tokenId = Container.get(JwtService).decodeUnverified<{ jti?: unknown } | null>(token)?.jti;
+	} catch {
+		return;
+	}
+	if (typeof tokenId !== 'string') return;
+
+	Container.get(OAuthClientUsageService).recordUseWhenServed(res, {
+		userId: context.subject.id,
+		clientId: context.clientId,
+		tokenId,
+		accessToken: token,
+	});
+}
+
 function toWebhookUser(user: IUser): IUser {
 	return {
 		id: user.id,
@@ -931,6 +959,7 @@ async function prepareWebhookAdditionalData({
 		const { context } = admitted;
 
 		req.ctx = { ...req.ctx, security: context };
+		recordOAuthClientUse(res, context, token);
 		admittedBy = {
 			resource: resourceUrl,
 			grant: resource.getGrant?.(),

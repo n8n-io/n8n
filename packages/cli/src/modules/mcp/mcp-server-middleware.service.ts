@@ -18,8 +18,9 @@ import { NextFunction, Response, Request } from 'express';
 import { JwtService, TelemetryProxy } from '@n8n/backend-services';
 import type { AuthFailureReason, TelemetryAuthContext } from '@n8n/backend-services/auth';
 
+import { OAuthClientUsageService } from '@/modules/oauth-server/oauth-client-usage.service';
+
 import { McpServerApiKeyService, type McpApiKeyResult } from './mcp-api-key.service';
-import { McpClientUsageService, type McpClientUse } from './mcp-client-usage.service';
 import { McpProtectedResource } from './mcp-protected-resource';
 import {
 	USER_CONNECTED_TO_MCP_EVENT,
@@ -83,7 +84,7 @@ export class McpServerMiddlewareService {
 		private readonly jwtService: JwtService,
 		private readonly telemetry: TelemetryProxy,
 		private readonly logger: Logger,
-		private readonly clientUsage: McpClientUsageService,
+		private readonly clientUsage: OAuthClientUsageService,
 	) {}
 
 	/**
@@ -192,7 +193,7 @@ export class McpServerMiddlewareService {
 			context.subjectClaim?.sourceId === SYSTEM_TRUSTED_SOURCE_ID &&
 			typeof tokenId === 'string'
 		) {
-			this.recordUseOnSuccess(res, {
+			this.clientUsage.recordUseWhenServed(res, {
 				userId: user.id,
 				clientId: context.clientId,
 				tokenId,
@@ -200,16 +201,6 @@ export class McpServerMiddlewareService {
 			});
 		}
 		next();
-	}
-
-	/**
-	 * Records Last used only when the endpoint served the request. An admitted request can
-	 * still fail, for example a GET listen probe always gets 405, and that is not a connection.
-	 */
-	private recordUseOnSuccess(res: Response, use: McpClientUse) {
-		res.once('finish', () => {
-			if (res.statusCode < 400) this.clientUsage.recordUse(use);
-		});
 	}
 
 	private async refuseAdmitted(

@@ -8,7 +8,7 @@ export class AddLastUsedAtToOAuthUserConsents1796130235562 implements Reversible
 				column('lastUsedAt')
 					.timestampTimezone()
 					.comment(
-						'Last time the client used this grant on the instance MCP server; NULL if never',
+						'Last time the client used this grant on the instance MCP server or a workflow trigger; NULL if never',
 					),
 			],
 			{ recreatesOnSqlite: true },

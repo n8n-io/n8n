@@ -12,8 +12,9 @@ import type { InstanceSettings } from 'n8n-core';
 
 import { JwtService, TelemetryProxy } from '@n8n/backend-services';
 
+import type { OAuthClientUsageService } from '@/modules/oauth-server/oauth-client-usage.service';
+
 import { McpServerApiKeyService } from '../mcp-api-key.service';
-import type { McpClientUsageService } from '../mcp-client-usage.service';
 import { MCP_CLIENT_INFO_META_KEY, MCP_PROTOCOL_VERSION_META_KEY } from '../mcp.constants';
 import { McpProtectedResource } from '../mcp-protected-resource';
 import { McpServerMiddlewareService } from '../mcp-server-middleware.service';
@@ -47,13 +48,6 @@ const mockRes = () => {
 	return res;
 };
 
-/** Ends the mocked response the way Express does, which runs the `finish` listeners. */
-const finishWith = (res: Response, statusCode: number) => {
-	res.statusCode = statusCode;
-	const calls = vi.mocked(res.once).mock.calls as Array<[string, () => void]>;
-	for (const [event, listener] of calls) if (event === 'finish') listener();
-};
-
 const instanceSettings = mock<InstanceSettings>({ encryptionKey: 'test-key' });
 const jwtService = new JwtService(instanceSettings, mock(), mock());
 
@@ -84,7 +78,7 @@ let admission: Mocked<ResourceAdmission>;
 let userRepository: Mocked<UserRepository>;
 let telemetry: Mocked<TelemetryProxy>;
 let logger: Mocked<Logger>;
-let clientUsage: Mocked<McpClientUsageService>;
+let clientUsage: Mocked<OAuthClientUsageService>;
 let service: McpServerMiddlewareService;
 
 describe('McpServerMiddlewareService', () => {
@@ -97,7 +91,7 @@ describe('McpServerMiddlewareService', () => {
 		userRepository = mock<UserRepository>();
 		telemetry = mockInstance(TelemetryProxy);
 		logger = mock<Logger>();
-		clientUsage = mock<McpClientUsageService>();
+		clientUsage = mock<OAuthClientUsageService>();
 
 		service = new McpServerMiddlewareService(
 			mcpServerApiKeyService,
@@ -294,13 +288,10 @@ describe('McpServerMiddlewareService', () => {
 					'any-secret',
 				);
 
-				const { res } = await run(`Bearer ${token}`);
+				const { res, next } = await run(`Bearer ${token}`);
 
-				expect(clientUsage.recordUse).not.toHaveBeenCalled();
-
-				finishWith(res, 200);
-
-				expect(clientUsage.recordUse).toHaveBeenCalledWith({
+				expect(next).toHaveBeenCalled();
+				expect(clientUsage.recordUseWhenServed).toHaveBeenCalledWith(res, {
 					userId: 'user-123',
 					clientId: 'client-abc',
 					tokenId: 'token-1',
@@ -308,22 +299,15 @@ describe('McpServerMiddlewareService', () => {
 				});
 			});
 
-			it.each([405, 400, 500])(
-				'does not record local grant use when the endpoint answers %i',
-				async (statusCode) => {
-					admission.admit.mockResolvedValue({ ok: true, context: localContext });
-					const token = jwt.sign(
-						{ iss: 'http://localhost:5678', sub: 'user-123', jti: 'token-1' },
-						'any-secret',
-					);
+			it('does not record local grant use for a token without a token id', async () => {
+				admission.admit.mockResolvedValue({ ok: true, context: localContext });
+				const token = jwt.sign({ iss: 'http://localhost:5678', sub: 'user-123' }, 'any-secret');
 
-					const { res, next } = await run(`Bearer ${token}`);
-					finishWith(res, statusCode);
+				const { next } = await run(`Bearer ${token}`);
 
-					expect(next).toHaveBeenCalled();
-					expect(clientUsage.recordUse).not.toHaveBeenCalled();
-				},
-			);
+				expect(next).toHaveBeenCalled();
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
 
 			it('does not record local grant use for a token from an external trusted source', async () => {
 				const token = jwt.sign(
@@ -331,11 +315,10 @@ describe('McpServerMiddlewareService', () => {
 					'any-secret',
 				);
 
-				const { res, next } = await run(`Bearer ${token}`);
-				finishWith(res, 200);
+				const { next } = await run(`Bearer ${token}`);
 
 				expect(next).toHaveBeenCalled();
-				expect(clientUsage.recordUse).not.toHaveBeenCalled();
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
 			});
 
 			it('keeps what earlier middleware put on the operation context', async () => {
@@ -371,7 +354,7 @@ describe('McpServerMiddlewareService', () => {
 					withoutClient,
 				);
 				expectUnauthorized(res, next, 'Unauthorized: not-an-access-token');
-				expect(clientUsage.recordUse).not.toHaveBeenCalled();
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
 				expect(telemetry.track).toHaveBeenCalledWith(
 					'User connected to MCP server',
 					expect.objectContaining({
@@ -393,7 +376,7 @@ describe('McpServerMiddlewareService', () => {
 					context,
 				);
 				expectUnauthorized(res, next, 'Unauthorized: unknown-subject');
-				expect(clientUsage.recordUse).not.toHaveBeenCalled();
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
 				expect(telemetry.track).toHaveBeenCalledWith(
 					'User connected to MCP server',
 					expect.objectContaining({ reason: 'user_not_found', auth_type: 'oauth' }),

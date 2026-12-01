@@ -7,7 +7,7 @@
 | clientId | varchar |  | false |  | [public.oauth_clients](public.oauth_clients.md) |  |
 | grantedAt | bigint |  | false |  |  | Unix timestamp in milliseconds |
 | id | integer |  | false |  |  |  |
-| lastUsedAt | timestamp(3) with time zone |  | true |  |  | Last time the client used this grant on the instance MCP server; NULL if never |
+| lastUsedAt | timestamp(3) with time zone |  | true |  |  | Last time the client used this grant on the instance MCP server or a workflow trigger; NULL if never |
 | scope | json |  | false |  |  | OAuth scopes granted on the consent screen |
 | userId | uuid |  | false |  | [public.user](public.user.md) |  |
 
