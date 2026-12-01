@@ -27,7 +27,6 @@ import {
 	ForbiddenError,
 	InternalServerError,
 	NotFoundError,
-	OperationalError,
 	UnprocessableRequestError,
 } from '@n8n/errors';
 import { ExternalHooks } from '@/external-hooks';
@@ -147,8 +146,7 @@ export class PasswordResetController {
 					messageType: 'Reset password',
 					publicApi: false,
 				});
-				// The mailer has already reported and logged the cause.
-				throw new OperationalError('Failed to send password reset email', { cause: error });
+				throw error;
 			}
 
 			this.logger.info('Sent password reset email successfully', { userId: person.id, email });

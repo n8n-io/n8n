@@ -9,6 +9,7 @@ import {
 import type { Person } from '@n8n/db';
 import { GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
 import { compare } from 'bcryptjs';
 import { ErrorReporter } from 'n8n-core';
 import { randomString } from 'n8n-workflow';
@@ -133,11 +134,12 @@ describe('POST /forgot-password', () => {
 		});
 
 		test.each([
-			['an error', new Error('554 Message rejected')],
-			['a non-error value', '554 Message rejected'],
+			['an operational error', new OperationalError('554 Message rejected'), false],
+			['an unexpected error', new TypeError('Invalid URL'), true],
+			['a non-error value', '554 Message rejected', true],
 		])(
-			'should return 200 and not report the failure again when the mailer throws %s',
-			async (_, failure) => {
+			'should return 200 and report only unexpected failures when the mailer throws %s',
+			async (_, failure, shouldReport) => {
 				mailer.passwordReset.mockRejectedValueOnce(failure);
 				const emit = vi.spyOn(Container.get(EventService), 'emit');
 
@@ -146,7 +148,7 @@ describe('POST /forgot-password', () => {
 					.send({ email: owner.email })
 					.expect(200);
 
-				expect(errorReporter.error).not.toHaveBeenCalled();
+				expect(errorReporter.error).toHaveBeenCalledTimes(shouldReport ? 1 : 0);
 				expect(emit).toHaveBeenCalledWith('email-failed', expect.anything());
 				expect(emit).not.toHaveBeenCalledWith('user-transactional-email-sent', expect.anything());
 			},
