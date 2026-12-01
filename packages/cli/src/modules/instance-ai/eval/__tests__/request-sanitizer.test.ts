@@ -1,5 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
+import { createHash } from 'node:crypto';
 
 import {
 	hideCredentialCarriers,
@@ -556,5 +557,34 @@ describe('hideCredentialCarriers', () => {
 			const out = hideCredentialCarriers({ url: 'https://a.test/x', body }, 'custom').body;
 			expect(JSON.stringify(out)).not.toContain('SECRET');
 		}
+	});
+});
+
+describe('the mark of a hidden value', () => {
+	const mark = (value: string) =>
+		/<redacted:([0-9a-f]{6})>/.exec(
+			hideCredentialCarriers({ url: `https://a.test/w?k=${value}` }, 'query').url,
+		)?.[1];
+
+	it('is the same for the same value and different for another value', () => {
+		expect(mark('SECRET')).toBe(mark('SECRET'));
+		expect(mark('SECRET')).not.toBe(mark('OTHER'));
+	});
+
+	it('is not a plain hash, so nobody can test a guess of a short value against it', () => {
+		const plain = createHash('sha256').update(JSON.stringify('1234')).digest('hex').slice(0, 6);
+
+		expect(mark('1234')).not.toBe(plain);
+	});
+
+	it('hides a binary body as bytes, and does not read it as text', () => {
+		const body = Buffer.alloc(5 * 1024 * 1024, 7);
+		const stringify = vi.spyOn(JSON, 'stringify');
+
+		const out = hideCredentialCarriers({ url: 'https://a.test/x', body }, 'custom').body;
+
+		expect(out).toMatch(/^<redacted:[0-9a-f]{6}>$/);
+		expect(stringify).not.toHaveBeenCalledWith(body);
+		stringify.mockRestore();
 	});
 });

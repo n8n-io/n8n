@@ -25,7 +25,6 @@ describe('isGenericHttpNode', () => {
 	it('is true for the HTTP Request node and its tool, and false for a service node', () => {
 		expect(isGenericHttpNode({ type: 'n8n-nodes-base.httpRequest' })).toBe(true);
 		expect(isGenericHttpNode({ type: 'n8n-nodes-base.httpRequestTool' })).toBe(true);
-		expect(isGenericHttpNode({ type: '@n8n/n8n-nodes-langchain.toolHttpRequest' })).toBe(true);
 		expect(isGenericHttpNode({ type: 'n8n-nodes-base.gmail' })).toBe(false);
 	});
 });
@@ -50,6 +49,32 @@ describe('HttpSimulator', () => {
 		vi.useRealTimers();
 	});
 
+	it('makes the mock for a chat with the chat settings', async () => {
+		await simulator.respond({ url: 'https://api.unknown.test/items' }, node, scope);
+
+		expect(createLlmMockHandler).toHaveBeenCalledWith(
+			expect.objectContaining({ redactSecrets: true, chat: true }),
+		);
+	});
+
+	it('keeps the mocks of at most 100 chats, and drops the one that was used longest ago', async () => {
+		const call = async (chatId: string) =>
+			await simulator.respond({ url: 'https://api.unknown.test/items' }, node, {
+				...scope,
+				chatId,
+			});
+		await call('chat-0');
+		for (let n = 1; n < 100; n++) await call(`chat-${n}`);
+		expect(createLlmMockHandler).toHaveBeenCalledTimes(100);
+
+		await call('chat-100');
+		await call('chat-1');
+		await call('chat-0');
+
+		// chat-100 is new, chat-0 was dropped, and chat-1 is still there.
+		expect(createLlmMockHandler).toHaveBeenCalledTimes(102);
+	});
+
 	it('answers with the mock and marks the answer as simulated', async () => {
 		const res = await simulator.respond({ url: 'https://api.unknown.test/items' }, node, scope);
 
@@ -71,7 +96,7 @@ describe('HttpSimulator', () => {
 	it('gives the model of the chat to the mock', async () => {
 		await simulator.respond({ url: 'https://api.unknown.test/items' }, node, scope);
 
-		expect(createLlmMockHandler).toHaveBeenCalledWith({ model, redactSecrets: true });
+		expect(createLlmMockHandler).toHaveBeenCalledWith({ model, redactSecrets: true, chat: true });
 	});
 
 	it('makes one mock for each chat and one more for another chat', async () => {

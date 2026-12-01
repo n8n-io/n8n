@@ -103,6 +103,9 @@ For APIs that return empty responses on success (204/202), call submit_response 
 // observed as _evalMockError mock_issue rows and client-side scenario aborts
 // in run 29012884140 (trading-bot, weather-alert families).
 const DEFAULT_MAX_RETRIES = 2;
+// Limits of a chat handler. It lives for hours, so the cache and the ledger must not grow without end.
+const CHAT_MAX_CACHED_RESPONSES = 300;
+const CHAT_MAX_LEDGER_ENTRIES = 200;
 const ERROR_PREVIEW_MAX = 400;
 const ERROR_DETAIL_MAX = 300;
 
@@ -177,6 +180,12 @@ export interface MockHandlerOptions {
 	model?: MockModel;
 	/** Remove secrets from the URL, the node parameters and the whole prompt. Set it when the data is not synthetic. */
 	redactSecrets?: boolean;
+	/**
+	 * The handler serves one long chat, not one execution. An identical write then gets a new answer,
+	 * as the service would give it. The node config is read again for each call, and the response cache
+	 * and the write ledger have a size limit.
+	 */
+	chat?: boolean;
 	/** Aborted when the run ends: every later request fails, like a cancelled real request. */
 	signal?: AbortSignal;
 }
@@ -374,6 +383,53 @@ function buildCancelledResponse(): EvalMockHttpResponse {
 	};
 }
 
+/**
+ * One generation that identical requests share. Each caller that waits for it counts. It stops only
+ * when the last waiting caller has given up, so one caller that times out does not fail the others.
+ */
+interface Generation {
+	promise: Promise<EvalMockHttpResponse>;
+	controller: AbortController;
+	waiters: number;
+}
+
+async function awaitGeneration(
+	generation: Generation,
+	signal?: AbortSignal,
+): Promise<EvalMockHttpResponse> {
+	generation.waiters++;
+	let released = false;
+	const release = () => {
+		if (released) return;
+		released = true;
+		generation.waiters--;
+		if (generation.waiters === 0) generation.controller.abort();
+	};
+	if (signal?.aborted) release();
+	signal?.addEventListener('abort', release, { once: true });
+	try {
+		return await generation.promise;
+	} finally {
+		signal?.removeEventListener('abort', release);
+		if (!released) {
+			released = true;
+			generation.waiters--;
+		}
+	}
+}
+
+// Drops the oldest entries of a map or an array when it holds more than `limit`.
+function trimOldest<T>(items: Map<string, T> | T[], limit: number): void {
+	if (Array.isArray(items)) {
+		if (items.length > limit) items.splice(0, items.length - limit);
+		return;
+	}
+	for (const key of items.keys()) {
+		if (items.size <= limit) return;
+		items.delete(key);
+	}
+}
+
 export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareMockHandler {
 	const nodeConfigCache = new Map<string, string>();
 	// Identical repeated requests (multi-item loops fanning out one HTTP call
@@ -385,10 +441,25 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 	// gets a fresh attempt, and soft-fallback responses (served after a
 	// rejected-and-never-resubmitted `submit_response`, e.g. the date-filter
 	// soft rejection) so known-suspect data is served at most once.
-	const responseCache = new Map<string, Promise<EvalMockHttpResponse>>();
+	const responseCache = new Map<string, Generation>();
 	// Successful writes of this execution (one handler per execution), shown to
 	// later requests to the same service so a read returns what was written.
 	const writeLedger: WriteLedgerEntry[] = [];
+	// Writes of this handler for each service. It counts up for ever, also when the ledger drops old entries.
+	const writeVersions = new Map<string, number>();
+
+	const record = (
+		requestOptions: IHttpRequestOptions,
+		nodeName: string,
+		response: EvalMockHttpResponse,
+	) => {
+		const before = writeLedger.length;
+		recordWrite(writeLedger, requestOptions, nodeName, response, options?.redactSecrets);
+		if (writeLedger.length === before) return;
+		const host = requestOptions.url ? extractHostname(requestOptions.url) : undefined;
+		if (host) writeVersions.set(host, (writeVersions.get(host) ?? 0) + 1);
+		if (options?.chat) trimOldest(writeLedger, CHAT_MAX_LEDGER_ENTRIES);
+	};
 
 	return async (requestOptions, node, signal) => {
 		// Thrown past the catch-all below: a node that ignores HTTP errors must not keep looping.
@@ -402,7 +473,8 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 		// executing node. Observed in CI as deterministic node crashes with no
 		// recorded intercepted request and no stack to debug from.
 		try {
-			if (!nodeConfigCache.has(node.name)) {
+			// A chat can edit its tools between two messages, so a chat reads the config again each time.
+			if (options?.chat || !nodeConfigCache.has(node.name)) {
 				nodeConfigCache.set(
 					node.name,
 					options?.redactSecrets ? extractRedactedNodeConfig(node) : extractNodeConfig(node),
@@ -412,22 +484,30 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 			const hostname = requestOptions.url ? extractHostname(requestOptions.url) : undefined;
 			// A cached read predates any later write to the same service, so the
 			// count of those writes is part of a read's identity.
-			const ledgerVersion = isWriteRequest(requestOptions)
-				? undefined
-				: writeLedger.filter((entry) => entry.hostname === hostname).length;
-			const cacheKey = buildMockCacheKey(requestOptions, node.name, ledgerVersion);
+			// In a chat a write has a version too: a second identical write makes a second object.
+			const ledgerVersion =
+				isWriteRequest(requestOptions) && !options?.chat
+					? undefined
+					: (writeVersions.get(hostname ?? '') ?? 0);
+			const cacheKey = buildMockCacheKey(
+				requestOptions,
+				node.name,
+				ledgerVersion,
+				options?.chat ? (nodeConfigCache.get(node.name) ?? '') : '',
+			);
 			const cached = cacheKey ? responseCache.get(cacheKey) : undefined;
 			if (cached) {
 				Container.get(Logger).debug(
 					`[EvalMock] Serving cached mock for ${requestOptions.method ?? 'GET'} ${extractEndpoint(requestOptions.url, options?.redactSecrets)} ("${node.name}")`,
 				);
 				await sleep(CACHED_REPLY_DELAY_MS);
-				const response = cloneMockResponse(await cached);
+				const response = cloneMockResponse(await awaitGeneration(cached, signal));
 				if (signal?.aborted) return buildCancelledResponse();
-				recordWrite(writeLedger, requestOptions, node.name, response, options?.redactSecrets);
+				record(requestOptions, node.name, response);
 				return response;
 			}
 
+			const controller = new AbortController();
 			const pending = generateMockResponse(requestOptions, node, {
 				scenarioHints: options?.scenarioHints,
 				globalContext: options?.globalContext,
@@ -438,11 +518,13 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				maxRetries: options?.maxRetries ?? DEFAULT_MAX_RETRIES,
 				model: options?.model,
 				redactSecrets: options?.redactSecrets,
-				signal,
+				signal: controller.signal,
 			});
+			const generation: Generation = { promise: pending, controller, waiters: 0 };
 
 			if (cacheKey) {
-				responseCache.set(cacheKey, pending);
+				responseCache.set(cacheKey, generation);
+				if (options?.chat) trimOldest(responseCache, CHAT_MAX_CACHED_RESPONSES);
 				void pending.then(
 					(response) => {
 						if (isMockErrorSentinel(response) || softFallbackResponses.has(response)) {
@@ -456,13 +538,14 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 			// Clone on EVERY serve (not just cache hits): the first caller shares
 			// the object with the cached promise, so an in-place body mutation by
 			// node code would otherwise leak into every later hit.
-			const response = cloneMockResponse(await pending);
-			// The caller gave up. A late answer must not stay in the cache or show in the ledger.
-			if (signal?.aborted) {
-				if (cacheKey && responseCache.get(cacheKey) === pending) responseCache.delete(cacheKey);
-				return buildCancelledResponse();
+			const response = cloneMockResponse(await awaitGeneration(generation, signal));
+			// The caller gave up. A late answer must not show in the ledger. The cache drops the
+			// generation when no caller waits for it any more.
+			if (controller.signal.aborted && cacheKey && responseCache.get(cacheKey) === generation) {
+				responseCache.delete(cacheKey);
 			}
-			recordWrite(writeLedger, requestOptions, node.name, response, options?.redactSecrets);
+			if (signal?.aborted) return buildCancelledResponse();
+			record(requestOptions, node.name, response);
 			return response;
 		} catch (error) {
 			return buildPipelineErrorResponse(error, requestOptions, node.name, options?.redactSecrets);
@@ -529,6 +612,8 @@ function buildMockCacheKey(
 	nodeName: string,
 	/** For reads: how many same-service writes came before, so a read after a write regenerates. */
 	ledgerVersion?: number,
+	/** For a chat: the node config, so an edited tool does not get an answer of its old config. */
+	configKey = '',
 ): string | undefined {
 	try {
 		const bodyKey =
@@ -537,9 +622,15 @@ function buildMockCacheKey(
 				: JSON.stringify(redactBinaryBody(request.body, getContentType(request.headers)));
 		const qsKey = request.qs ? JSON.stringify(request.qs) : '';
 		const ledgerKey = ledgerVersion === undefined ? '' : String(ledgerVersion);
-		return [nodeName, request.method ?? 'GET', request.url, qsKey, bodyKey, ledgerKey].join(
-			'\u0000',
-		);
+		return [
+			nodeName,
+			request.method ?? 'GET',
+			request.url,
+			qsKey,
+			bodyKey,
+			ledgerKey,
+			configKey,
+		].join('\u0000');
 	} catch {
 		return undefined;
 	}
@@ -706,6 +797,7 @@ async function generateMockResponse(
 				attempt === 0 ? LLM_CALL_TIMEOUT_MS : LLM_CALL_RETRY_TIMEOUT_MS,
 				dateConstraints,
 				context.model,
+				context.signal,
 			);
 			applyEndpointNormalizers(request, spec);
 			applyProviderShapeNormalizers(
@@ -1071,6 +1163,7 @@ async function callLlm(
 	timeoutMs: number,
 	dateConstraints: DateFilterConstraint[] = [],
 	model?: MockModel,
+	signal?: AbortSignal,
 ): Promise<{ spec: MockResponseSpec; softOnly: boolean }> {
 	const capture: SubmitCapture = {};
 	const resolvedModel = await model?.resolve();
@@ -1102,8 +1195,10 @@ async function callLlm(
 			),
 		);
 
+	// The attempt timeout and the signal of the caller both stop the model call.
+	const timeout = AbortSignal.timeout(timeoutMs);
 	const result = await agent.generate(userPrompt, {
-		abortSignal: AbortSignal.timeout(timeoutMs),
+		abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
 	});
 
 	if (!capture.spec) {

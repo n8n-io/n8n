@@ -1,12 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { Container, Service } from '@n8n/di';
 import type { EvalMockHttpResponse } from 'n8n-core';
-import {
-	HTTP_REQUEST_NODE_TYPE,
-	HTTP_REQUEST_TOOL_LANGCHAIN_NODE_TYPE,
-	type IHttpRequestOptions,
-	type INode,
-} from 'n8n-workflow';
+import { HTTP_REQUEST_NODE_TYPE, type IHttpRequestOptions, type INode } from 'n8n-workflow';
 
 import type { SignalAwareMockHandler } from '../instance-ai/eval/mock-handler';
 import { redactEndpoint } from '../instance-ai/eval/request-sanitizer';
@@ -18,11 +13,13 @@ export const SIMULATED_HEADER = 'x-n8n-simulated';
 
 const IDLE_MS = 6 * 60 * 60 * 1000;
 
+// Each chat holds a mock with a cache and a write ledger. This limit keeps the memory of a busy instance bounded.
+const MAX_SIMULATIONS = 100;
+
 // The agent runs a node as its tool variant, so the type of a tool call ends with `Tool`.
 const GENERIC_HTTP_NODES: ReadonlySet<string> = new Set([
 	HTTP_REQUEST_NODE_TYPE,
 	`${HTTP_REQUEST_NODE_TYPE}Tool`,
-	HTTP_REQUEST_TOOL_LANGCHAIN_NODE_TYPE,
 ]);
 
 /** The HTTP Request node can call any host. Other nodes call the host of their service. */
@@ -105,6 +102,7 @@ export class HttpSimulator {
 		}
 		let simulation = this.simulations.get(key);
 		if (!simulation) {
+			this.evictOldest(MAX_SIMULATIONS - 1);
 			simulation = {
 				handler: this.createHandler(scope).catch((error: unknown) => {
 					// A failed load must not stay in the map.
@@ -122,7 +120,14 @@ export class HttpSimulator {
 	private async createHandler(scope: NodeRequestGuardScope): Promise<SignalAwareMockHandler> {
 		// Load the mock only when a chat needs it. It brings the eval code of Instance AI.
 		const { createLlmMockHandler } = await import('../instance-ai/eval/mock-handler.js');
-		return createLlmMockHandler({ model: scope.model, redactSecrets: true });
+		return createLlmMockHandler({ model: scope.model, redactSecrets: true, chat: true });
+	}
+
+	// Drops the chats that were used longest ago, until at most `keep` are left.
+	private evictOldest(keep: number): void {
+		if (this.simulations.size <= keep) return;
+		const byAge = [...this.simulations].sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+		for (const [id] of byAge.slice(0, this.simulations.size - keep)) this.simulations.delete(id);
 	}
 
 	// Method, host and path only, with a token-like segment hidden. Never the query, the headers or the body.

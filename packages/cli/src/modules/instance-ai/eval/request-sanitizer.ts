@@ -12,7 +12,7 @@
  */
 
 import { Logger } from '@n8n/backend-common';
-import { createHash } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { Container } from '@n8n/di';
 import type { IHttpRequestOptions } from 'n8n-workflow';
 
@@ -192,10 +192,17 @@ function isTokenSegment(segment: string): boolean {
 	);
 }
 
-// A short hash keeps two different hidden segments apart. The write ledger keys on the endpoint, so a
-// fixed marker would make two resources look like one.
+// A keyed hash keeps two different hidden values apart. The write ledger keys on the endpoint, so a
+// fixed marker would make two resources look like one. The key is random for each process, so nobody
+// can guess a short value from its mark.
+const MARK_KEY = randomBytes(16);
+
+function mark(data: string | Uint8Array): string {
+	return `<redacted:${createHmac('sha256', MARK_KEY).update(data).digest('hex').slice(0, 6)}>`;
+}
+
 function hiddenSegment(segment: string): string {
-	return `<redacted:${createHash('sha256').update(segment).digest('hex').slice(0, 6)}>`;
+	return mark(segment);
 }
 
 /**
@@ -288,6 +295,8 @@ export function redactSecretBodyStrings(body: unknown): unknown {
 export type CredentialCarrier = 'query' | 'custom';
 
 function hideValue(value: unknown): string {
+	// A binary body is hashed as bytes. A JSON text of a big buffer would be a big string.
+	if (value instanceof Uint8Array) return mark(value);
 	return hiddenSegment(JSON.stringify(value) ?? '');
 }
 

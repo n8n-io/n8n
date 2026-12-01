@@ -226,6 +226,33 @@ describe('createNodeRequestGuard', () => {
 			expect(respond).not.toHaveBeenCalled();
 		});
 
+		describe('the query of a node with a credential', () => {
+			const query = 'https://api.unknown.test/w?q=Berlin&appid=SECRET';
+			const send = async (parameters: Record<string, unknown>) => {
+				await createNodeRequestGuard(scope)({ url: query }, {
+					name: 'HTTP Request',
+					type: 'n8n-nodes-base.httpRequestTool',
+					parameters,
+				} as never);
+				return (respond.mock.calls[0][0] as { url: string }).url;
+			};
+
+			it('hides the query values of a credential type of a service', async () => {
+				const url = await send({ authentication: 'predefinedCredentialType' });
+
+				expect(url).not.toContain('SECRET');
+				expect(url).toContain('?q=');
+			});
+
+			it('hides the query values when an expression gives the authentication', async () => {
+				expect(await send({ authentication: '={{ $json.auth }}' })).not.toContain('SECRET');
+			});
+
+			it('keeps the query of a node with no credential, which the node config shows anyway', async () => {
+				expect(await send({ authentication: 'none' })).toBe(query);
+			});
+		});
+
 		it('keeps the refusal for a node that is not the HTTP Request node', async () => {
 			handle.mockResolvedValue(new Response('no', { status: 403 }));
 

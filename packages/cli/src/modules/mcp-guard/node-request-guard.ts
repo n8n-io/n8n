@@ -123,10 +123,14 @@ const CUSTOM_AUTH_TYPES: ReadonlySet<string> = new Set([
 /**
  * The HTTP Request node adds the values of some credential types to the query or the body by
  * itself, under names that no key rule knows. Tell which part the credential of this node fills.
- * An expression can give any type, so it counts as the widest one.
+ * An expression can give any type, so it counts as the widest one. A node with no credential adds
+ * nothing: its query is what the builder wrote, and the node config shows it to the model anyway.
  */
 function credentialCarrier(node: INode): CredentialCarrier | undefined {
 	const { authentication, genericAuthType } = node.parameters ?? {};
+	if (typeof authentication === 'string' && authentication.startsWith('=')) return 'custom';
+	// A credential type of a service can add a key to the query in its own `authenticate`.
+	if (authentication === 'predefinedCredentialType') return 'query';
 	if (authentication !== 'genericCredentialType' || typeof genericAuthType !== 'string') {
 		return undefined;
 	}
