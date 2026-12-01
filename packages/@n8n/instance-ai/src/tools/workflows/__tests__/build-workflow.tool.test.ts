@@ -1981,35 +1981,116 @@ describe('createBuildWorkflowTool', () => {
 			expect(context.workflowService.updateFromWorkflowJSON).not.toHaveBeenCalled();
 		});
 
-		it('saves an edit when credential resolution attaches Gateway credits to an untouched chat model', async () => {
+		const gatewayCredential = {
+			openAiApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
+		};
+
+		/** Credential resolution attaches Gateway credits to the chat model, as its second pass does. */
+		function attachGatewayOnResolve() {
 			vi.mocked(resolveCredentials).mockImplementationOnce(async (json) => {
 				const model = json.nodes.find((n) => n.name === 'OpenAI Chat Model');
-				if (model)
-					model.credentials = {
-						openAiApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
-					};
+				if (model) model.credentials = structuredClone(gatewayCredential);
 				return await Promise.resolve({
-					mockedNodeNames: [],
+					mockedNodeNames: ['OpenAI Chat Model'],
 					mockedCredentialTypes: [],
 					mockedCredentialsByNode: {},
 					heldForNewCredentialTypes: [],
-					resolvedCredentialsByNode: {},
+					resolvedCredentialsByNode: {
+						'OpenAI Chat Model': [
+							{ type: 'openAiApi', id: null, name: 'Gateway credits', __aiGatewayManaged: true },
+						],
+					},
 				});
 			});
-			const saved = chatModelWorkflow(chatModelNode('gpt-4o-mini'));
-			const built = structuredClone(saved);
-			built.nodes.push({
-				id: 'set-1',
-				name: 'Set',
-				type: 'n8n-nodes-base.set',
-				typeVersion: 3.4,
-				position: [200, 0],
-				parameters: {},
-			});
+		}
 
-			const { result } = await build({ saved, built, unavailableModel: 'gpt-4o-mini' });
+		function withCodeNode(workflow: WorkflowJSON, jsCode = 'return [];'): WorkflowJSON {
+			return {
+				...workflow,
+				nodes: [
+					...workflow.nodes,
+					{
+						id: 'code-1',
+						name: 'Compose',
+						type: 'n8n-nodes-base.code',
+						typeVersion: 2,
+						position: [200, 0],
+						parameters: { jsCode },
+					},
+				],
+			};
+		}
+
+		function savedChatModel(context: InstanceAiContext) {
+			const saved = vi.mocked(context.workflowService.updateFromWorkflowJSON).mock.calls[0]?.[1];
+			return saved?.nodes.find((n) => n.name === 'OpenAI Chat Model');
+		}
+
+		it('keeps the saved credential when credential resolution attaches Gateway credits to an untouched chat model', async () => {
+			attachGatewayOnResolve();
+			const saved = withCodeNode(chatModelWorkflow(chatModelNode('gpt-4o-mini')));
+			const built = withCodeNode(
+				chatModelWorkflow(chatModelNode('gpt-4o-mini')),
+				'return [{ json: { ok: true } }];',
+			);
+
+			const { context, result } = await build({ saved, built, unavailableModel: 'gpt-4o-mini' });
 
 			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+			expect(savedChatModel(context)?.credentials).toEqual(storedCredential);
+		});
+
+		it('saves an edit to another node and leaves a custom chat model without Gateway credits', async () => {
+			attachGatewayOnResolve();
+			const customModel = chatModelNode('vllm/llm-001');
+			delete customModel.credentials;
+			const saved = withCodeNode(chatModelWorkflow(customModel));
+			const built = withCodeNode(
+				chatModelWorkflow(structuredClone(customModel)),
+				'return [{ json: { ok: true } }];',
+			);
+
+			const { context, result } = await build({ saved, built, unavailableModel: 'vllm/llm-001' });
+
+			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+			expect(savedChatModel(context)).toEqual(customModel);
+		});
+
+		it('names the Gateway credential id for listing models when Gateway credits cannot reach the model', async () => {
+			const node = chatModelNode('vllm/llm-001');
+			node.credentials = structuredClone(gatewayCredential);
+
+			const { result } = await build({
+				built: chatModelWorkflow(node),
+				unavailableModel: 'vllm/llm-001',
+			});
+
+			expect(result.success).toBe(false);
+			const error = result.errors?.find((e) => e.includes('vllm/llm-001')) ?? '';
+			expect(error).toContain('__AI_GATEWAY_MANAGED__');
+			expect(error).toContain('openAiApi');
+		});
+
+		it('saves an edit that only rewrites the stored model id as a resource locator', async () => {
+			const savedNode = chatModelNode('gpt-4o-mini');
+			savedNode.parameters = { ...savedNode.parameters, model: 'gpt-4o-mini' };
+
+			const { result } = await build({
+				saved: chatModelWorkflow(savedNode),
+				built: chatModelWorkflow(chatModelNode('gpt-4o-mini', { temperature: 0.4 })),
+				unavailableModel: 'gpt-4o-mini',
+			});
+
+			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+		});
+
+		it('names no replacement when no active model shares the family of a deprecated model', async () => {
+			const { result } = await build({ built: chatModelWorkflow(chatModelNode('gpt-5-nano')) });
+
+			expect(result.success).toBe(true);
+			const warning = (result.warnings ?? []).find((w) => w.includes('gpt-5-nano')) ?? '';
+			expect(warning).toContain('deprecated');
+			expect(warning.match(/"[^"]+"/g)).toEqual(['"gpt-5-nano"']);
 		});
 	});
 

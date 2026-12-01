@@ -79,7 +79,11 @@ import {
 	hasLostAllSavedNodeIds,
 	isTriggerNodeType,
 } from './workflow-json-utils';
-import { computeChangedNodeNames, downgradeUnchangedNodeBlockers } from './workflow-node-diff';
+import {
+	computeChangedNodeNames,
+	downgradeUnchangedNodeBlockers,
+	restoreAutoAttachedCredentials,
+} from './workflow-node-diff';
 import { compileWorkflowSource } from './workflow-source-compiler';
 import { appendWorkflowSourceDiagnostics } from './workflow-source-diagnostics';
 import {
@@ -1321,14 +1325,22 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				chatModelWarnings.push(...(await computeChatModelValidationWarnings(context, node)));
 			}
 
-			const partitionedChatModelWarnings = partitionWarnings(
-				downgradeUnchangedNodeBlockers(
-					chatModelWarnings,
-					json,
-					savedWorkflowSnapshot,
-					authoredWorkflow,
-				),
+			const downgradedChatModelWarnings = downgradeUnchangedNodeBlockers(
+				chatModelWarnings,
+				json,
+				savedWorkflowSnapshot,
+				authoredWorkflow,
 			);
+			for (const nodeName of restoreAutoAttachedCredentials({
+				workflow: json,
+				authoredWorkflow,
+				savedWorkflow: savedWorkflowSnapshot,
+				findings: chatModelWarnings,
+				downgraded: downgradedChatModelWarnings,
+			})) {
+				delete mockResult.resolvedCredentialsByNode[nodeName];
+			}
+			const partitionedChatModelWarnings = partitionWarnings(downgradedChatModelWarnings);
 			informational.push(...partitionedChatModelWarnings.informational);
 
 			if (partitionedChatModelWarnings.blocking.length > 0) {

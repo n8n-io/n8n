@@ -10,6 +10,7 @@ import {
 	prepareWorkflowForSave,
 	readWorkspaceFile,
 	resolveCredentials,
+	restoreAutoAttachedCredentials,
 	stripStaleCredentialsFromWorkflow,
 	type CredentialResolutionResult,
 	type InstanceAiContext,
@@ -143,14 +144,22 @@ export async function compileCandidateWorkflow({
 		for (const node of compiled.workflow.nodes) {
 			modelWarnings.push(...(await computeChatModelValidationWarnings(context, node)));
 		}
-		warnings.push(
-			...downgradeUnchangedNodeBlockers(
-				modelWarnings,
-				compiled.workflow,
-				original,
-				authoredWorkflow,
-			),
+		const downgradedModelWarnings = downgradeUnchangedNodeBlockers(
+			modelWarnings,
+			compiled.workflow,
+			original,
+			authoredWorkflow,
 		);
+		for (const nodeName of restoreAutoAttachedCredentials({
+			workflow: compiled.workflow,
+			authoredWorkflow,
+			savedWorkflow: original,
+			findings: modelWarnings,
+			downgraded: downgradedModelWarnings,
+		})) {
+			delete credentialResolution.resolvedCredentialsByNode[nodeName];
+		}
+		warnings.push(...downgradedModelWarnings);
 		const { blocking: modelErrors } = partitionWarnings(warnings);
 		if (modelErrors.length > 0) {
 			return {

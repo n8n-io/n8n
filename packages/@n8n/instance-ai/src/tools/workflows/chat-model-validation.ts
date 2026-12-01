@@ -79,24 +79,6 @@ function compareByReleaseDateDesc(a: ModelInfo, b: ModelInfo): number {
 	return a.id.localeCompare(b.id);
 }
 
-/**
- * Newest tool-capable models from the catalog (same policy as the agents
- * builder recommendations). Used as replacement suggestions — never hardcoded.
- */
-export function suggestReplacementModels(
-	provider: ProviderInfo | undefined,
-	limit = MAX_REPLACEMENT_SUGGESTIONS,
-): string[] {
-	if (!provider) return [];
-	const models = Object.values(provider.models);
-	const toolCapable = models.filter((model) => model.toolCall);
-	const pool = toolCapable.length > 0 ? toolCapable : models;
-	return pool
-		.sort(compareByReleaseDateDesc)
-		.slice(0, limit)
-		.map((model) => model.id);
-}
-
 function formatReplacementGuidance(suggestions: string[]): string {
 	if (suggestions.length === 0) {
 		return 'Run get_node_parameter_options through call_tool on the chat-model node with its connected credential to list allowed models.';
@@ -217,12 +199,19 @@ function lookupDeprecatedModel(
 		.find((info) => info !== undefined);
 }
 
-/** Newest active models of the same family as a deprecated model, newest first. */
-function suggestSameFamilyModels(provider: ProviderInfo, modelId: string): string[] {
-	const family = lookupDeprecatedModel(provider, modelId)?.family;
-	if (!family) return [];
+/**
+ * Active catalog models of the same family as `modelId`, newest first. Never
+ * suggests models of another family: the newest models of a provider are often
+ * special-purpose variants.
+ */
+function suggestSameFamilyModels(provider: ProviderInfo | undefined, modelId: string): string[] {
+	const family =
+		lookupCatalogModel(provider, modelId)?.family ??
+		lookupDeprecatedModel(provider, modelId)?.family;
+	if (!provider || !family) return [];
+	const current = new Set(catalogIdCandidates(modelId));
 	return Object.values(provider.models)
-		.filter((model) => model.family === family)
+		.filter((model) => model.family === family && !current.has(model.id))
 		.sort(compareByReleaseDateDesc)
 		.slice(0, MAX_REPLACEMENT_SUGGESTIONS)
 		.map((model) => model.id);
@@ -233,8 +222,7 @@ function deprecatedModelFinding(
 	modelId: string,
 	provider: ProviderInfo | undefined,
 ): ChatModelFinding {
-	const sameFamily = provider ? suggestSameFamilyModels(provider, modelId) : [];
-	const newer = sameFamily.length > 0 ? sameFamily : suggestReplacementModels(provider);
+	const newer = suggestSameFamilyModels(provider, modelId);
 	const newerText =
 		newer.length > 0 ? ` Newer models: ${newer.map((id) => `"${id}"`).join(', ')}.` : '';
 	return {
@@ -324,9 +312,14 @@ export async function computeUnavailableLocatorIssues(
 	for (const entry of unavailable) {
 		const isModel = entry.name.toLowerCase().includes('model');
 		const resourceType = isModel ? 'allowed models' : 'allowed options';
+		// The credential list hides Gateway credits, so name the id that the lookup accepts.
+		const lookup =
+			credential.id === AI_GATEWAY_MANAGED_TAG
+				? ` with nodeType "${node.type}", parameterPath "${entry.name}", credentialType "${credentialType}" and credentialId "${AI_GATEWAY_MANAGED_TAG}"`
+				: '';
 		issues[entry.name] = [
 			`"${sanitizeForGuidance(entry.currentValue)}" isn't available with the connected credential "${sanitizeForGuidance(credential.name)}". ` +
-				`Pick a value the credential offers instead — run get_node_parameter_options through call_tool to list ${resourceType}.`,
+				`Pick a value the credential offers instead — run get_node_parameter_options through call_tool${lookup} to list ${resourceType}.`,
 		];
 	}
 	return issues;
@@ -480,7 +473,7 @@ export interface ChatModelRecoveryContext {
  */
 export async function collectChatModelRecoveryContext(
 	context: Pick<InstanceAiContext, 'credentialService' | 'modelFetch' | 'catalogFetch'>,
-	nodes: ReadonlyArray<{ name?: string; type?: string }>,
+	nodes: ReadonlyArray<{ name?: string; type?: string; parameters?: Record<string, unknown> }>,
 	connections: IConnections | Record<string, unknown> | undefined,
 ): Promise<ChatModelRecoveryContext> {
 	const relatedNodeNames = collectChatModelRelatedNodeNames(nodes, connections);
@@ -498,7 +491,10 @@ export async function collectChatModelRecoveryContext(
 		if (!entry) continue;
 
 		const relatedNames = relatedNamesForChatModelNode(node.name, connections);
-		const suggestions = suggestReplacementModels(catalog?.[entry.modelsDevProviderId]);
+		const modelId = node.parameters && extractChatModelParameter(node.parameters)?.modelId;
+		const suggestions = modelId
+			? suggestSameFamilyModels(catalog?.[entry.modelsDevProviderId], modelId)
+			: [];
 		if (suggestions.length > 0) {
 			for (const name of relatedNames) {
 				suggestionsByNodeName.set(name, suggestions);

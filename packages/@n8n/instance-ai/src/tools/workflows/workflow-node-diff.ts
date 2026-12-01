@@ -22,7 +22,7 @@ import {
 } from '@n8n/workflow-sdk';
 import { isDeepStrictEqual } from 'node:util';
 
-import { CHAT_MODEL_ID_PARAMETER_KEYS } from './chat-model-validation';
+import { CHAT_MODEL_ID_PARAMETER_KEYS, extractChatModelParameter } from './chat-model-validation';
 import type { ValidationWarning } from './workflow-validation-warnings';
 
 type NodeJSON = WorkflowJSON['nodes'][number];
@@ -244,10 +244,17 @@ function chatModelInputsUnchanged(
 	if (!parameterPath) return false;
 	const parameters = node.parameters ?? {};
 	const savedParameters = saved.parameters ?? {};
+	// Compare the model id, not its stored form: a plain string and a resource
+	// locator with the same id select the same model.
+	const isModelPath = CHAT_MODEL_ID_PARAMETER_KEYS.some((key) => key === parameterPath);
 	return (
-		[parameterPath, ...CHAT_MODEL_ID_PARAMETER_KEYS].every((path) =>
-			isDeepStrictEqual(valueAtPath(parameters, path), valueAtPath(savedParameters, path)),
-		) &&
+		(isModelPath ||
+			isDeepStrictEqual(
+				valueAtPath(parameters, parameterPath),
+				valueAtPath(savedParameters, parameterPath),
+			)) &&
+		extractChatModelParameter(parameters)?.modelId ===
+			extractChatModelParameter(savedParameters)?.modelId &&
 		builderCredentialsUnchanged(node, saved, authored) &&
 		(node.disabled ?? false) === (saved.disabled ?? false)
 	);
@@ -344,4 +351,62 @@ export function downgradeUnchangedNodeBlockers(
 			message: `${warning.message} (pre-existing node issue; not blocking this edit)`,
 		};
 	});
+}
+
+/**
+ * Names of the nodes that a downgrade made informational. `findings` and
+ * `downgraded` are the input and the output of `downgradeUnchangedNodeBlockers`.
+ */
+function downgradedNodeNames(
+	findings: ValidationWarning[],
+	downgraded: ValidationWarning[],
+): Set<string> {
+	const names = new Set<string>();
+	findings.forEach((finding, index) => {
+		const result = downgraded[index];
+		if (finding.severity === 'informational' || result?.severity !== 'informational') return;
+		if (result.nodeName) names.add(result.nodeName);
+	});
+	return names;
+}
+
+/**
+ * Give back the builder's credentials and parameters to nodes whose finding a
+ * downgrade made informational, when credential resolution changed their
+ * credentials on its own. The finding is about those new credentials, so the
+ * save must not keep them. The node then stays as the user saved it.
+ * Returns the names of the nodes that changed.
+ */
+export function restoreAutoAttachedCredentials(input: {
+	workflow: WorkflowJSON;
+	authoredWorkflow: WorkflowJSON;
+	savedWorkflow: WorkflowJSON | undefined;
+	findings: ValidationWarning[];
+	downgraded: ValidationWarning[];
+}): string[] {
+	if (!input.savedWorkflow) return [];
+	const findCounterpart = counterpartFinder(input.savedWorkflow);
+	const authoredByName = new Map(input.authoredWorkflow.nodes.map((node) => [node.name, node]));
+	const downgradedNames = downgradedNodeNames(input.findings, input.downgraded);
+	const restored: string[] = [];
+	for (const node of input.workflow.nodes) {
+		if (!node.name || !downgradedNames.has(node.name)) continue;
+		const authored = authoredByName.get(node.name);
+		const saved = findCounterpart(node);
+		if (!authored || !saved || !isAutoAttached(node, authored, saved)) continue;
+		node.credentials = structuredClone(authored.credentials);
+		if (node.credentials === undefined) delete node.credentials;
+		node.parameters = structuredClone(authored.parameters);
+		restored.push(node.name);
+	}
+	return restored;
+}
+
+/** The builder kept the saved credentials, and credential resolution replaced them. */
+function isAutoAttached(node: NodeJSON, authored: NodeJSON, saved: NodeJSON): boolean {
+	const savedCredentials = saved.credentials ?? {};
+	return (
+		isDeepStrictEqual(authored.credentials ?? {}, savedCredentials) &&
+		!isDeepStrictEqual(node.credentials ?? {}, savedCredentials)
+	);
 }
