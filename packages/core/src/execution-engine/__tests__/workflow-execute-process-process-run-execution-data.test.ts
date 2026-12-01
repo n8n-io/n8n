@@ -1,15 +1,17 @@
+import { UnexpectedError } from '@n8n/errors';
 import type {
 	IDataObject,
 	IWorkflowExecuteAdditionalData,
+	EngineRequest,
 	EngineResponse,
 	WorkflowExecuteMode,
 	IExecuteFunctions,
-	IPairedItemData,
+	INode,
 	INodeExecutionData,
 	INodeType,
 	IRunExecutionData,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, UnexpectedError, createRunExecutionData } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError, createRunExecutionData } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { NodeTypes } from '@test/helpers';
@@ -112,7 +114,7 @@ describe('processRunExecutionData', () => {
 
 		const executionData = createRunExecutionData({
 			startData: { startNodes: [{ name: node.name, sourceData: null }] },
-			resultData: { failedBeforeStart: true },
+			resultData: { failedBeforeStart: 'startFailed' },
 			executionData: {
 				nodeExecutionStack: [{ data: { main: [[{ json: { foo: 1 } }]] }, node, source: null }],
 			},
@@ -126,6 +128,70 @@ describe('processRunExecutionData', () => {
 
 		expect(result.status).toBe('success');
 		expect(result.data.resultData.failedBeforeStart).toBeUndefined();
+	});
+
+	describe('alwaysOutputData', () => {
+		const multiOutputNode: INodeType = {
+			...passThroughNode,
+			description: { ...passThroughNode.description, outputs: ['main', 'main'] },
+		};
+
+		const runWorkflowWithNodeOutput = async (nodeType: INodeType) => {
+			const trigger = createNodeData({ name: 'trigger', type: types.passThrough });
+			const node = {
+				...createNodeData({ name: 'node', type: 'multiOutput' }),
+				alwaysOutputData: true,
+			};
+			const nodeTypes = NodeTypes({
+				...nodeTypeArguments,
+				multiOutput: { type: nodeType, sourcePath: '' },
+			});
+			const workflow = new DirectedGraph()
+				.addNodes(trigger, node)
+				.addConnections({ from: trigger, to: node })
+				.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder: 'v1' } });
+
+			const executionData = createRunExecutionData({
+				startData: { startNodes: [{ name: trigger.name, sourceData: null }] },
+				executionData: {
+					nodeExecutionStack: [
+						{ data: { main: [[{ json: { foo: 1 } }]] }, node: trigger, source: null },
+					],
+				},
+			});
+
+			const workflowExecute = new WorkflowExecute(additionalData, executionMode, executionData);
+			const result = await workflowExecute.processRunExecutionData(workflow);
+			return result.data.resultData.runData.node[0].data?.main;
+		};
+
+		test('does not add an empty item to the first output when another output has data', async () => {
+			const nodeType = modifyNode(multiOutputNode)
+				.return([[], [{ json: { routed: true } }]])
+				.done();
+
+			const main = await runWorkflowWithNodeOutput(nodeType);
+
+			expect(main?.[0]).toEqual([]);
+			expect(main?.[1]).toMatchObject([{ json: { routed: true } }]);
+		});
+
+		test('adds an empty item to the first output when every output is empty', async () => {
+			const nodeType = modifyNode(multiOutputNode).return([[], []]).done();
+
+			const main = await runWorkflowWithNodeOutput(nodeType);
+
+			expect(main?.[0]).toMatchObject([{ json: {} }]);
+			expect(main?.[1]).toEqual([]);
+		});
+
+		test('adds an empty item when a single-output node returns no data', async () => {
+			const nodeType = modifyNode(passThroughNode).return([[]]).done();
+
+			const main = await runWorkflowWithNodeOutput(nodeType);
+
+			expect(main?.[0]).toMatchObject([{ json: {} }]);
+		});
 	});
 
 	test('calls the right hooks in the right order', async () => {
@@ -198,8 +264,48 @@ describe('processRunExecutionData', () => {
 			);
 
 			expect(result.data.resultData.error?.message).toBe(blocked.message);
-			expect(result.data.resultData.failedBeforeStart).toBe(true);
+			expect(result.data.resultData.failedBeforeStart).toBe('contextHook');
 			expect(hooks).toEqual(['workflowExecuteBefore', 'workflowExecuteAfter']);
+		});
+
+		const blockedStartData = () =>
+			createRunExecutionData({
+				startData: { startNodes: [{ name: node.name, sourceData: null }] },
+				executionData: {
+					nodeExecutionStack: [{ data: { main: [[{ json: { foo: 1 } }]] }, node, source: null }],
+				},
+			});
+
+		test('marks the run as a policy refusal when the error carries the refusal marker', async () => {
+			const refusal = Object.assign(new UnexpectedError('refused by policy'), {
+				isPolicyRefusal: true,
+			});
+			runHook.mockImplementation(async (hookName: string) => {
+				if (hookName === 'workflowExecuteBefore') throw refusal;
+			});
+
+			const result = await new WorkflowExecute(
+				additionalData,
+				executionMode,
+				blockedStartData(),
+			).processRunExecutionData(workflow);
+
+			expect(result.data.resultData.failedBeforeStart).toBe('policy');
+		});
+
+		test('marks the run as start failed when the expression isolate cannot be acquired', async () => {
+			vi.spyOn(workflow.expression, 'acquireIsolate').mockRejectedValueOnce(
+				new Error('No isolate'),
+			);
+
+			const result = await new WorkflowExecute(
+				additionalData,
+				executionMode,
+				blockedStartData(),
+			).processRunExecutionData(workflow);
+
+			expect(result.data.resultData.error?.message).toBe('No isolate');
+			expect(result.data.resultData.failedBeforeStart).toBe('startFailed');
 		});
 
 		const withEarlierRunData = () =>
@@ -214,7 +320,7 @@ describe('processRunExecutionData', () => {
 		test('flags a retry that carries the run data of the original execution', async () => {
 			const { result } = await runBlocked(withEarlierRunData(), workflow, { mode: 'retry' });
 
-			expect(result.data.resultData.failedBeforeStart).toBe(true);
+			expect(result.data.resultData.failedBeforeStart).toBe('contextHook');
 		});
 
 		test('does not flag a resumed run whose nodes ran before it waited', async () => {
@@ -239,7 +345,7 @@ describe('processRunExecutionData', () => {
 				{ restartExecutionId: 'claimed-execution' },
 			);
 
-			expect(result.data.resultData.failedBeforeStart).toBe(true);
+			expect(result.data.resultData.failedBeforeStart).toBe('contextHook');
 		});
 
 		test('flags the run when establishing the execution context fails', async () => {
@@ -257,7 +363,7 @@ describe('processRunExecutionData', () => {
 			).processRunExecutionData(workflow);
 
 			expect(result.data.resultData.error?.message).toBe('No identity');
-			expect(result.data.resultData.failedBeforeStart).toBe(true);
+			expect(result.data.resultData.failedBeforeStart).toBe('contextHook');
 			expect(hookNames()).toEqual(['workflowExecuteAfter']);
 		});
 
@@ -268,7 +374,7 @@ describe('processRunExecutionData', () => {
 			);
 
 			expect(result.data.resultData.error?.message).toBe(blocked.message);
-			expect(result.data.resultData.failedBeforeStart).toBe(true);
+			expect(result.data.resultData.failedBeforeStart).toBe('contextHook');
 			expect(hooks).toEqual(['workflowExecuteBefore', 'workflowExecuteAfter']);
 		});
 
@@ -581,7 +687,7 @@ describe('processRunExecutionData', () => {
 			expect(result.data.resultData.error?.message).toMatch(
 				/^The 'node' node has issues:\n- Parameter "Required Text" is required\.$/,
 			);
-			expect(result.data.resultData.failedBeforeStart).toBe(true);
+			expect(result.data.resultData.failedBeforeStart).toBe('invalidWorkflow');
 			expect(hookNames()).toEqual(['workflowExecuteBefore', 'workflowExecuteAfter']);
 		});
 
@@ -697,6 +803,122 @@ describe('processRunExecutionData', () => {
 			const agentFinalOutput = agentRuns[agentRuns.length - 1].data?.main?.[0]?.[0]?.json;
 			expect(agentFinalOutput?.actionResponsesCount).toBe(1);
 		});
+
+		test.each([
+			{ maxIterations: 2, retryOnFail: true },
+			{ maxIterations: 1, retryOnFail: false },
+			{ maxIterations: 1, retryOnFail: true },
+		])(
+			'preserves agent tool context with maxIterations=$maxIterations and retryOnFail=$retryOnFail',
+			async ({ maxIterations, retryOnFail }) => {
+				const maxTries = 2;
+				const errorMessage = `Max iterations (${maxIterations}) reached. The agent could not complete the task within the allowed number of iterations.`;
+				const triggerNode = createNodeData({ name: 'trigger', type: types.passThrough });
+				const toolNode = createNodeData({ name: 'tool', type: types.passThrough });
+				const agentNode: INode = {
+					...createNodeData({ name: 'agent', type: 'agentNodeType' }),
+					retryOnFail,
+					maxTries,
+					waitBetweenTries: 1,
+					onError: 'continueErrorOutput',
+				};
+				const request: EngineRequest = {
+					actions: [
+						{
+							actionType: 'ExecutionNodeAction',
+							nodeName: toolNode.name,
+							input: { query: 'test input' },
+							type: NodeConnectionTypes.AiTool,
+							id: 'action_1',
+							metadata: { itemIndex: 0 },
+						},
+					],
+					metadata: {
+						iterationCount: 1,
+						previousRequests: [
+							{ tool: toolNode.name, toolInput: { query: 'test input' }, toolCallId: 'action_1' },
+						],
+					},
+				};
+				const responses: Array<EngineResponse<{ iterationCount?: number }> | undefined> = [];
+				let toolRequests = 0;
+				const agentNodeType: INodeType = {
+					...passThroughNode,
+					async execute(
+						this: IExecuteFunctions,
+						response?: EngineResponse<{ iterationCount?: number }>,
+					): Promise<INodeExecutionData[][] | EngineRequest> {
+						responses.push(response);
+						if ((response?.metadata?.iterationCount ?? 0) >= maxIterations) {
+							// AGENT-832: V3 returns an error item at the limit when error continuation is enabled.
+							const error = new NodeOperationError(this.getNode(), errorMessage);
+							return [[{ json: { error: error.message }, pairedItem: { item: 0 } }]];
+						}
+						if (response?.actionResponses.length) {
+							return [[{ json: { output: 'agent completed' } }]];
+						}
+
+						// Bound the test if lost context keeps starting new tool cycles.
+						if (toolRequests === maxTries + 1) {
+							return [[{ json: { output: 'stopped after repeated restarts' } }]];
+						}
+						toolRequests++;
+						return request;
+					},
+				};
+				const customNodeTypes = NodeTypes({
+					...nodeTypeArguments,
+					agentNodeType: { type: agentNodeType, sourcePath: '' },
+				});
+				const workflow = new DirectedGraph()
+					.addNodes(triggerNode, agentNode, toolNode)
+					.addConnections(
+						{ from: triggerNode, to: agentNode },
+						{ from: toolNode, to: agentNode, type: NodeConnectionTypes.AiTool },
+					)
+					.toWorkflow({
+						name: '',
+						active: false,
+						nodeTypes: customNodeTypes,
+						settings: { executionOrder: 'v1' },
+					});
+
+				const result = await new WorkflowExecute(additionalData, executionMode).run({
+					workflow,
+					startNode: triggerNode,
+				});
+
+				expect(result.data.resultData.error).toBeUndefined();
+				expect(responses[1]).toMatchObject({
+					metadata: request.metadata,
+					actionResponses: [
+						{
+							action: request.actions[0],
+							data: {
+								data: {
+									ai_tool: [[{ json: { query: 'test input', toolCallId: 'action_1' } }]],
+								},
+							},
+						},
+					],
+				});
+				for (const response of responses.slice(1)) {
+					expect(response).toEqual(responses[1]);
+				}
+				expect(responses).toHaveLength(maxIterations === 1 && retryOnFail ? maxTries + 1 : 2);
+				expect(toolRequests).toBe(1);
+				const runData = result.data.resultData.runData;
+				expect(runData[toolNode.name]).toHaveLength(1);
+				const output = runData[agentNode.name][0].data?.main;
+				if (maxIterations === 1) {
+					expect(output?.[0]).toEqual([]);
+					expect(output?.[1]?.[0].json).toMatchObject({ error: errorMessage });
+				} else {
+					expect(output?.[0]?.[0].json).toEqual({ output: 'agent completed' });
+					expect(output?.[1]).toEqual([]);
+				}
+			},
+		);
 
 		test('handles Request objects with actions correctly', async () => {
 			// ARRANGE
@@ -1316,14 +1538,8 @@ describe('processRunExecutionData', () => {
 				.return(function (this: IExecuteFunctions, response?: EngineResponse) {
 					try {
 						const proxy = this.getWorkflowDataProxy(0);
-						const connectionInputData =
-							(this as IExecuteFunctions & { connectionInputData: INodeExecutionData[] })
-								.connectionInputData || [];
-						const firstItem = connectionInputData[0];
-						const pairedItem = (firstItem?.pairedItem as IPairedItemData) ?? { item: 0 };
-						const sourceData = this.getExecuteData().source?.main?.[0] ?? null;
 
-						const dataNodeItem = proxy.$getPairedItem('DataNode', sourceData, pairedItem);
+						const dataNodeItem = proxy.$('DataNode').item as INodeExecutionData;
 						const fieldValue = dataNodeItem?.json?.field;
 						const nestedValue = (dataNodeItem?.json?.nested as IDataObject)?.value;
 
@@ -1460,14 +1676,8 @@ describe('processRunExecutionData', () => {
 				.return(function (this: IExecuteFunctions) {
 					try {
 						const proxy = this.getWorkflowDataProxy(0);
-						const connectionInputData =
-							(this as IExecuteFunctions & { connectionInputData: INodeExecutionData[] })
-								.connectionInputData ?? [];
-						const firstItem = connectionInputData[0];
-						const pairedItem = (firstItem?.pairedItem as IPairedItemData) ?? { item: 0 };
-						const sourceData = this.getExecuteData().source?.main?.[0] ?? null;
 
-						const dataNodeItem = proxy.$getPairedItem('DataNode', sourceData, pairedItem);
+						const dataNodeItem = proxy.$('DataNode').item as INodeExecutionData;
 						const email = dataNodeItem?.json?.email;
 
 						return [

@@ -34,11 +34,14 @@ const compareNames = (a: string, b: string) => (a < b ? -1 : 1);
 // Our expected grouping of OpenAPI tags in GitBook.
 const EXPECTED_GROUPS: Record<string, string[]> = {
 	BuildAndRun: [
+		'Agent',
+		'AiPreference',
 		'Credential',
 		'DataTable',
 		'Evaluation',
 		'Executions',
 		'Folders',
+		'Skill',
 		'Tags',
 		'Variables',
 		'Workflow',
@@ -46,6 +49,7 @@ const EXPECTED_GROUPS: Record<string, string[]> = {
 	AccessAndOrganization: ['Projects', 'Role', 'RoleMappingRule', 'User'],
 	InstanceSettings: [
 		'CredentialTypePolicy',
+		'ExecutionLimits',
 		'LogStreaming',
 		'NodeTypePolicy',
 		'SecurityPolicy',

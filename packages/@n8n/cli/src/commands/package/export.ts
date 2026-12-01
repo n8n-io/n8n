@@ -13,6 +13,7 @@ import type { ExportPackageCounts, ExportPackageResult } from '../../client';
  */
 function describeExport(counts: ExportPackageCounts): string {
 	const parts: string[] = [];
+	if (counts.preferences) parts.push(`${counts.preferences} Preference(s)`);
 	if (counts.projects) parts.push(`${counts.projects} project(s)`);
 	if (counts.agents) parts.push(`${counts.agents} agent(s)`);
 	if (counts.workflows) parts.push(`${counts.workflows} workflow(s)`);
@@ -42,6 +43,16 @@ export default class PackageExport extends BaseCommand {
 
 	static override flags = {
 		...BaseCommand.baseFlags,
+		preferenceId: Flags.string({
+			description: 'Preference UUID to include. Personal Preferences must belong to you',
+			multiple: true,
+			aliases: ['preference-id'],
+		}),
+		includePreferences: Flags.option({
+			description: 'Include the Preferences of selected team or personal projects',
+			options: ['true', 'false'] as const,
+			aliases: ['include-preferences'],
+		})(),
 		agentId: Flags.string({
 			description: 'Agent ID to include (repeat for multiple)',
 			multiple: true,
@@ -100,15 +111,15 @@ export default class PackageExport extends BaseCommand {
 		credentialExportPolicy: Flags.option({
 			options: ['expression-values-only', 'no-values'] as const,
 			description:
-				'Whether expression values from credential data are bundled into the package; literal values never travel (default on the instance: expression-values-only)',
+				'Whether expression values from credential data are bundled into the package; a literal value travels only when it decides whether a field with a bundled expression shows (default on the instance: expression-values-only)',
 			aliases: ['credential-export-policy'],
 		})(),
-		includeArchivedWorkflows: Flags.option({
+		includeArchived: Flags.option({
 			description:
-				'Whether folder and project exports include their archived workflows (workflows given by id always export)',
+				'Whether folder exports include archived workflows and project exports include archived workflows and agents (workflows and agents given by id always export)',
 			options: ['true', 'false'] as const,
 			default: 'false',
-			aliases: ['include-archived-workflows'],
+			aliases: ['include-archived'],
 		})(),
 	};
 
@@ -123,15 +134,15 @@ export default class PackageExport extends BaseCommand {
 		const dependencyPolicy = flags.dependencyPolicy;
 		const versionPolicy = flags.versionPolicy;
 		const credentialExportPolicy = flags.credentialExportPolicy;
-		const includeArchivedWorkflows = flags.includeArchivedWorkflows === 'true';
+		const includeArchived = flags.includeArchived === 'true';
 
 		const hasLooseSelection = agentIds.length > 0 || workflowIds.length > 0 || folderIds.length > 0;
 		if (projectIds.length > 0 && hasLooseSelection) {
 			this.error('Provide either --agent-id/--workflow-id/--folder-id or --project-id, not both');
 		}
-		if (!hasLooseSelection && projectIds.length === 0) {
+		if (!hasLooseSelection && projectIds.length === 0 && !flags.preferenceId?.length) {
 			this.error(
-				'At least one --agent-id, --workflow-id, --folder-id, or --project-id is required',
+				'At least one --agent-id, --workflow-id, --folder-id, --project-id, or --preference-id is required',
 			);
 		}
 
@@ -143,23 +154,27 @@ export default class PackageExport extends BaseCommand {
 					projectIds.length > 0
 						? {
 								projectIds,
+								preferenceIds: flags.preferenceId,
+								includePreferences: flags.includePreferences === 'true' || undefined,
 								includeVariableValues,
 								includeTags,
 								dependencyPolicy,
 								versionPolicy,
 								credentialExportPolicy,
-								...(includeArchivedWorkflows ? { includeArchivedWorkflows } : {}),
+								...(includeArchived ? { includeArchived } : {}),
 							}
 						: {
 								...(agentIds.length > 0 ? { agentIds } : {}),
 								workflowIds,
 								folderIds,
+								preferenceIds: flags.preferenceId,
+								includePreferences: flags.includePreferences === 'true' || undefined,
 								includeVariableValues,
 								includeTags,
 								dependencyPolicy,
 								versionPolicy,
 								credentialExportPolicy,
-								...(includeArchivedWorkflows ? { includeArchivedWorkflows } : {}),
+								...(includeArchived ? { includeArchived } : {}),
 							},
 				);
 			} catch (error) {

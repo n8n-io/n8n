@@ -61,6 +61,7 @@ function getNdvStateMock(): Partial<ReturnType<typeof useNDVStore>> {
 		isTableHoverOnboarded: false,
 		setHighlightDraggables: vi.fn(),
 		setNDVPanelDataIsEmpty: vi.fn(),
+		setNDVPanelShownDisplayMode: vi.fn(),
 		setNDVBranchIndex: vi.fn(),
 	};
 }
@@ -196,6 +197,7 @@ describe('ParameterInput.vue', () => {
 			isTableHoverOnboarded: false,
 			setHighlightDraggables: vi.fn(),
 			setNDVPanelDataIsEmpty: vi.fn(),
+			setNDVPanelShownDisplayMode: vi.fn(),
 			setNDVBranchIndex: vi.fn(),
 		};
 		mockNodeTypesState = {
@@ -1124,7 +1126,7 @@ describe('ParameterInput.vue', () => {
 		expect(view.container.contains(expandedInput)).toBe(false);
 		expect(expandedInput.closest('#app-modals')).toBeNull();
 		expect(openDialogs.value.size).toBe(1);
-		await fireEvent.click(view.getByRole('button', { name: 'Close this dialog' }));
+		await fireEvent.click(view.getByRole('button', { name: 'Close dialog' }));
 		await waitFor(() => expect(openDialogs.value.size).toBe(0));
 
 		await fireEvent.click(view.getByTestId('expander'));

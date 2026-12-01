@@ -2,15 +2,14 @@ import type { Agent as RuntimeAgent } from '@n8n/agents';
 import { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
 import type { User } from '@n8n/db';
-import { OnPubSubEvent } from '@n8n/decorators';
+import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 
 import { CredentialsService } from '@/credentials/credentials.service';
-import type { IAgentConfigurationTelemetryProperties } from '@/interfaces';
-import type { PubSubCommandMap } from '@/scaling/pubsub/pubsub.event-map';
 import { TtlMap } from '@/utils/ttl-map';
 
+import { AgentGoalBasedFlagGate, type AgentGoalBasedFlags } from './agent-goal-based-flag-gate';
 import {
 	hashAgentSandboxPrincipal,
 	type AgentSandboxPrincipalHash,
@@ -24,10 +23,12 @@ import type {
 	ReconstructedAgentRuntime,
 	UserToolAccessSnapshot,
 } from './agent-runtime-reconstruction.service';
+import type { IAgentConfigurationTelemetryProperties } from './agent-telemetry.types';
 import { AgentRepository } from './repositories/agent.repository';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
 import { resolveAgentRunSource } from './utils/agent-published-snapshot';
+import type { SimulationSession } from './simulation/simulation-session';
 
 export interface GetRuntimeParams {
 	agentId: string;
@@ -52,6 +53,8 @@ export interface GetRuntimeParams {
 	 * every other surface, so it is part of the cache key.
 	 */
 	previewChat?: boolean;
+	/** A test run. The runtime is cached for this session only. */
+	simulation?: SimulationSession;
 }
 
 /**
@@ -86,8 +89,8 @@ interface RuntimeInitialization {
 export class AgentRuntimeCacheService {
 	/**
 	 * Cached agent runtimes.  Keys follow the pattern:
-	 *   Draft:     `{agentId}:draft[:preview][:{integrationType}][:no-background-tasks][:{callerScope}]`
-	 *   Published: `{agentId}:published[:{integrationType}][:no-background-tasks][:{callerScope}]`
+	 *   Draft:     `{agentId}:draft[:preview][:{integrationType}][:plans][:bg-tasks][:{callerScope}]`
+	 *   Published: `{agentId}:published[:{integrationType}][:plans][:bg-tasks][:{callerScope}]`
 	 *
 	 * TTL = 30 minutes of inactivity (sliding — each cache hit refreshes the
 	 * expiry) so actively used runtimes stay cached while idle agents are
@@ -124,9 +127,13 @@ export class AgentRuntimeCacheService {
 		private readonly credentialsService: CredentialsService,
 		private readonly agentSandboxRuntimeService: AgentSandboxRuntimeService,
 		private readonly agentSkillRefs: AgentSkillRefsService,
+		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
 	) {}
 
-	private computeRuntimeCacheKey(params: GetRuntimeParams): string {
+	private computeRuntimeCacheKey(
+		params: GetRuntimeParams,
+		goalBasedFlags: AgentGoalBasedFlags,
+	): string {
 		const sandboxEnabled = this.agentSandboxRuntimeService.isEnabled();
 		const parts = [params.agentId, params.usePublishedVersion ? 'published' : 'draft'];
 		// ponytail: a whole second runtime per agent just to carry one extra
@@ -134,8 +141,12 @@ export class AgentRuntimeCacheService {
 		// runtime count becomes a problem — `@n8n/agents` has no such option yet.
 		if (params.previewChat) parts.push('preview');
 		if (params.integrationType) parts.push(params.integrationType);
-		if (params.allowBackgroundTasks === false) parts.push('no-background-tasks');
+		if (goalBasedFlags.planToolsEnabled) parts.push('plans');
+		if (params.allowBackgroundTasks !== false && goalBasedFlags.backgroundTasksEnabled) {
+			parts.push('bg-tasks');
+		}
 		if (params.attributionUserId) parts.push(`attribution:${params.attributionUserId}`);
+		if (params.simulation) parts.push(params.simulation.runtimeCacheKey);
 		// Per-user runtimes have node/workflow tools filtered by that user's
 		// access — keying by user id keeps them from colliding with each other
 		// or with the unscoped (no-user) runtime.
@@ -240,7 +251,8 @@ export class AgentRuntimeCacheService {
 				'Agent workspace scope is missing and the runtime cannot be reconstructed',
 			);
 		}
-		const cacheKey = this.computeRuntimeCacheKey(params);
+		const goalBasedFlags = await this.goalBasedFlags.resolveFlags();
+		const cacheKey = this.computeRuntimeCacheKey(params, goalBasedFlags);
 
 		const cached = this.runtimes.get(cacheKey);
 		if (cached) {
@@ -251,7 +263,9 @@ export class AgentRuntimeCacheService {
 		const initialization = this.runtimeInitializations.get(cacheKey);
 		if (initialization) return this.acquireRuntimeLease(await initialization.promise);
 
-		return this.acquireRuntimeLease(await this.initializeRuntime(cacheKey, params).promise);
+		return this.acquireRuntimeLease(
+			await this.initializeRuntime(cacheKey, params, goalBasedFlags).promise,
+		);
 	}
 
 	/**
@@ -303,7 +317,10 @@ export class AgentRuntimeCacheService {
 		}
 	}
 
-	private async reconstructRuntime(params: GetRuntimeParams): Promise<AgentRuntime> {
+	private async reconstructRuntime(
+		params: GetRuntimeParams,
+		goalBasedFlags: AgentGoalBasedFlags,
+	): Promise<AgentRuntime> {
 		const {
 			agentId,
 			projectId,
@@ -314,6 +331,7 @@ export class AgentRuntimeCacheService {
 			allowBackgroundTasks,
 			previewChat,
 			attributionUserId,
+			simulation,
 		} = params;
 
 		const agentEntity = await getAgentOrThrow(
@@ -348,10 +366,10 @@ export class AgentRuntimeCacheService {
 			usePublishedVersion ? 'production' : 'test',
 			integrationType,
 			user,
-			undefined,
+			simulation?.instrumentation(),
 			usePublishedVersion ? 'integrated' : 'manual',
 			sandboxPrincipalHash,
-			{ previewChat, allowBackgroundTasks, attributionUserId },
+			{ previewChat, allowBackgroundTasks, attributionUserId, goalBasedFlags },
 		);
 		const {
 			agent: agentInstance,
@@ -359,6 +377,11 @@ export class AgentRuntimeCacheService {
 			mcpServerAttributions,
 			userToolAccessSnapshot,
 			budget,
+			toolGuardrails,
+			guardrailModel,
+			guardrailModelId,
+			guardrailWorkflowContext,
+			guardrailApproval,
 		} = await reconstruction;
 
 		return {
@@ -367,6 +390,11 @@ export class AgentRuntimeCacheService {
 			toolRegistry,
 			mcpServerAttributions,
 			...(budget !== undefined ? { budget } : {}),
+			...(toolGuardrails !== undefined ? { toolGuardrails } : {}),
+			...(guardrailModel !== undefined ? { guardrailModel } : {}),
+			...(guardrailModelId !== undefined ? { guardrailModelId } : {}),
+			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
+			...(guardrailApproval !== undefined ? { guardrailApproval } : {}),
 			projectId,
 			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource),
 			...(userToolAccessSnapshot !== undefined ? { userToolAccessSnapshot } : {}),
@@ -396,12 +424,16 @@ export class AgentRuntimeCacheService {
 		return undefined;
 	}
 
-	private initializeRuntime(cacheKey: string, params: GetRuntimeParams): RuntimeInitialization {
+	private initializeRuntime(
+		cacheKey: string,
+		params: GetRuntimeParams,
+		goalBasedFlags: AgentGoalBasedFlags,
+	): RuntimeInitialization {
 		const token = Symbol(cacheKey);
 		const runtimeInitialization: RuntimeInitialization = {
 			token,
 			promise: (async () => {
-				const runtime = await this.reconstructRuntime(params);
+				const runtime = await this.reconstructRuntime(params, goalBasedFlags);
 				if (this.runtimeInitializations.get(cacheKey)?.token !== token) {
 					this.closeAgentResources(runtime.agent, params.agentId);
 					throw new Error(`Agent ${params.agentId} runtime initialization was invalidated`);

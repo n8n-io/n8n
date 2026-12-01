@@ -19,8 +19,8 @@ import { Logger } from '@n8n/backend-common';
 import { EventService, UrlService } from '@n8n/backend-services';
 import { ProtectedResourceRegistry, type ProtectedResource } from '@n8n/backend-services/auth';
 import { GlobalConfig } from '@n8n/config';
-import { INSTANCE_MCP_RESOURCE_ID } from '@n8n/constants';
-import type { User } from '@n8n/db';
+import { INSTANCE_MCP_RESOURCE_ID, Time } from '@n8n/constants';
+import { accountSummary, isPerson, type OperationContext, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
 import type { Response } from 'express';
@@ -29,12 +29,16 @@ import { AuthService } from '@/auth/auth.service';
 import { ForbiddenError } from '@n8n/errors';
 import { UserManagementMailer } from '@/user-management/email';
 
-import { OAuthClient } from './database/entities/oauth-client.entity';
+import type { OAuthClient } from './database/entities/oauth-client.entity';
 import { OAuthClientRepository } from './database/repositories/oauth-client.repository';
 import { UserConsentRepository } from './database/repositories/oauth-user-consent.repository';
 import { OAuthAuthorizationCodeService } from './oauth-authorization-code.service';
 import { OAuthConsentService } from './oauth-consent.service';
-import { OAuthSessionPayload, OAuthSessionService } from './oauth-session.service';
+import {
+	OAUTH_SESSION_EXPIRY_MS,
+	OAuthSessionPayload,
+	OAuthSessionService,
+} from './oauth-session.service';
 import { OAuthGrantService } from './oauth-grant.service';
 import { OAuthTokenService } from './oauth-token.service';
 import { OAuthClientLimitReachedError } from './oauth.errors';
@@ -121,6 +125,12 @@ function matchesTypeFilter(name: string, type: McpClientTypeFilter): boolean {
 }
 
 /** Sort owners by display name so the "Connected by" dropdown reads naturally. */
+/** The owner of a consent. */
+function ownerSummary(user: User): ConnectedOAuthClientOwner {
+	const { id, email, firstName, lastName } = accountSummary(user);
+	return { id, firstName, lastName, email: email ?? '' };
+}
+
 function sortOwners(owners: ConnectedOAuthClientOwner[]): ConnectedOAuthClientOwner[] {
 	return [...owners].sort((a, b) => {
 		const nameA = [a.firstName, a.lastName].filter(Boolean).join(' ') || a.email;
@@ -131,6 +141,14 @@ function sortOwners(owners: ConnectedOAuthClientOwner[]): ConnectedOAuthClientOw
 
 /** Maximum length for a single redirect URI */
 const MAX_REDIRECT_URI_LENGTH = 2048;
+
+/**
+ * How long a registered client may wait for its first consent before the
+ * client limit can reclaim its slot. A sign-in must reach consent within one
+ * session, which starts at /authorize, shortly after registration. The margin
+ * covers that gap.
+ */
+const UNCONSENTED_CLIENT_GRACE_MS = OAUTH_SESSION_EXPIRY_MS + 5 * Time.minutes.toMilliseconds;
 
 /**
  * OAuth 2.1 server implementation shared by all registered protected resources.
@@ -158,7 +176,7 @@ export class OAuthServerService implements OAuthServerProvider {
 	get clientsStore(): OAuthRegisteredClientsStore {
 		return {
 			getClient: async (clientId: string): Promise<OAuthClientInformationFull | undefined> => {
-				const client = await this.oauthClientRepository.findOneBy({ id: clientId });
+				const client = await this.oauthClientRepository.findById(clientId, {});
 				if (!client) {
 					return await this.resolveVirtualClient(clientId);
 				}
@@ -196,16 +214,19 @@ export class OAuthServerService implements OAuthServerProvider {
 			): Promise<OAuthClientInformationFull> => {
 				this.validateClientRegistration(client);
 
-				await this.oauthClientRepository.insert({
-					id: client.client_id,
-					name: client.client_name,
-					redirectUris: client.redirect_uris,
-					grantTypes: client.grant_types,
-					clientSecret: client.client_secret ?? null,
-					clientSecretExpiresAt: client.client_secret_expires_at ?? null,
-					tokenEndpointAuthMethod: client.token_endpoint_auth_method ?? 'none',
-					isFirstParty: false,
-				});
+				await this.oauthClientRepository.registerClient(
+					{
+						id: client.client_id,
+						name: client.client_name,
+						redirectUris: client.redirect_uris,
+						grantTypes: client.grant_types,
+						clientSecret: client.client_secret ?? null,
+						clientSecretExpiresAt: client.client_secret_expires_at ?? null,
+						tokenEndpointAuthMethod: client.token_endpoint_auth_method ?? 'none',
+						isFirstParty: false,
+					},
+					{},
+				);
 
 				await this.enforceClientLimit(client.client_id);
 
@@ -214,20 +235,60 @@ export class OAuthServerService implements OAuthServerProvider {
 		};
 	}
 
-	/** Returns true when the instance is already at or above the registered-client cap. */
-	async isClientLimitReached(): Promise<boolean> {
-		const clientCount = await this.oauthClientRepository.countBy({ isFirstParty: false });
-		return clientCount >= this.globalConfig.endpoints.mcpMaxRegisteredClients;
+	/**
+	 * Returns true when one more client fits under the registered-client cap.
+	 * At the cap, it first deletes the clients that never received a consent
+	 * within the grace period, then counts again.
+	 */
+	async hasRoomForNewClient(): Promise<boolean> {
+		const limit = this.globalConfig.endpoints.mcpMaxRegisteredClients;
+		if ((await this.oauthClientRepository.countRegistered({})) < limit) {
+			return true;
+		}
+
+		let deleted: number;
+		try {
+			deleted = await this.oauthClientRepository.deleteUnconsentedCreatedBefore(
+				this.unconsentedClientCutoff(),
+				{},
+			);
+		} catch (error) {
+			// Reject as at the cap, rather than fail the registration request.
+			this.logger.error('Failed to delete OAuth clients that never received consent', { error });
+			return false;
+		}
+
+		if (deleted > 0) {
+			this.logger.info('Deleted OAuth clients that never received consent to free client slots', {
+				deleted,
+				limit,
+			});
+		}
+
+		// Count again even if this call deleted nothing: a concurrent request may have freed slots.
+		return (await this.oauthClientRepository.countRegistered({})) < limit;
 	}
 
+	/**
+	 * The count leaves out the clients that the next registration would delete,
+	 * so `atCapacity` is true only when a registration would be rejected.
+	 */
 	async getInstanceClientStats(): Promise<{
 		count: number;
 		limit: number;
 		atCapacity: boolean;
 	}> {
-		const count = await this.oauthClientRepository.countBy({ isFirstParty: false });
+		const count = await this.oauthClientRepository.countRegisteredInUse(
+			this.unconsentedClientCutoff(),
+			{},
+		);
 		const limit = this.globalConfig.endpoints.mcpMaxRegisteredClients;
 		return { count, limit, atCapacity: count >= limit };
+	}
+
+	/** Clients without a consent that were created before this time can be deleted. */
+	private unconsentedClientCutoff(): Date {
+		return new Date(Date.now() - UNCONSENTED_CLIENT_GRACE_MS);
 	}
 
 	/**
@@ -239,10 +300,10 @@ export class OAuthServerService implements OAuthServerProvider {
 	 * — matching the response shape of the pre-check guard at the route layer.
 	 */
 	private async enforceClientLimit(clientId: string): Promise<void> {
-		const clientCount = await this.oauthClientRepository.countBy({ isFirstParty: false });
+		const clientCount = await this.oauthClientRepository.countRegistered({});
 		const limit = this.globalConfig.endpoints.mcpMaxRegisteredClients;
 		if (clientCount > limit) {
-			await this.oauthClientRepository.delete({ id: clientId });
+			await this.oauthClientRepository.removeRegistration(clientId, {});
 			this.logger.warn(
 				'OAuth client registration rejected: instance limit reached (post-insert rollback)',
 				{ limit, clientCount },
@@ -284,7 +345,7 @@ export class OAuthServerService implements OAuthServerProvider {
 			return undefined;
 		}
 
-		await this.oauthClientRepository.upsert(
+		await this.oauthClientRepository.upsertVirtualClient(
 			{
 				id: clientId,
 				name: resource.displayName ?? clientId,
@@ -298,7 +359,7 @@ export class OAuthServerService implements OAuthServerProvider {
 				clientSecretExpiresAt: null,
 				isFirstParty: true,
 			},
-			['id'],
+			{},
 		);
 
 		return {
@@ -719,6 +780,11 @@ export class OAuthServerService implements OAuthServerProvider {
 		});
 	}
 
+	async revokeVirtualClients(clientIds: string[], ctx: OperationContext): Promise<void> {
+		const removed = await this.oauthClientRepository.removeVirtualClients(clientIds, ctx);
+		if (removed > 0) this.logger.debug('Revoked virtual OAuth clients', { clientIds, removed });
+	}
+
 	/**
 	 * Get OAuth clients users have consented to (excluding sensitive data),
 	 * together with the grant details of each consent. `ownership: 'all'`
@@ -750,10 +816,7 @@ export class OAuthServerService implements OAuthServerProvider {
 		// not the (client × user) consent set — so filtering and paging stay in SQL.
 		let clientIds: string[] | undefined;
 		if (options.type) {
-			const registered = await this.oauthClientRepository.find({
-				select: { id: true, name: true },
-				where: { isFirstParty: false },
-			});
+			const registered = await this.oauthClientRepository.findRegisteredNames({});
 			clientIds = registered
 				.filter((client) => matchesTypeFilter(client.name, options.type!))
 				.map((client) => client.id);
@@ -783,12 +846,7 @@ export class OAuthServerService implements OAuthServerProvider {
 				scopes: consent.scope,
 				...(listAll
 					? {
-							owner: {
-								id: consent.user.id,
-								firstName: consent.user.firstName ?? null,
-								lastName: consent.user.lastName ?? null,
-								email: consent.user.email,
-							},
+							owner: ownerSummary(consent.user),
 						}
 					: {}),
 			};
@@ -826,9 +884,7 @@ export class OAuthServerService implements OAuthServerProvider {
 	 */
 	async deleteClient(clientId: string, userId: string, revoker?: User): Promise<void> {
 		// First check if the client exists
-		const client = await this.oauthClientRepository.findOne({
-			where: { id: clientId },
-		});
+		const client = await this.oauthClientRepository.findById(clientId, {});
 
 		if (!client) {
 			throw new Error(`OAuth client with ID ${clientId} not found`);
@@ -853,29 +909,15 @@ export class OAuthServerService implements OAuthServerProvider {
 			this.userConsentRepository.delete({ clientId, userId }),
 		]);
 
-		// Garbage-collect the client only when no consents remain. One conditional
-		// delete keeps it atomic: a concurrent authorization for the same client
-		// either commits its consent first (NOT EXISTS keeps the client) or fails
-		// cleanly on the FK instead of being silently cascade-deleted.
-		const consentsTable = this.userConsentRepository.metadata.tableName;
-		const result = await this.oauthClientRepository
-			.createQueryBuilder()
-			.delete()
-			.from(OAuthClient)
-			.where(
-				`id = :clientId AND NOT EXISTS (SELECT 1 FROM ${consentsTable} WHERE "clientId" = :clientId)`,
-				{ clientId },
-			)
-			.execute();
-
-		if (result.affected && result.affected > 0) {
+		if (await this.oauthClientRepository.deleteIfUnused(clientId, {})) {
 			this.logger.info('OAuth client deleted after last consent was revoked', {
 				clientId,
 				clientName: client.name,
 			});
 		}
 
-		if (revoker && revoker.id !== userId) {
+		// Only a person has an email to send to.
+		if (revoker && revoker.id !== userId && isPerson(consent.user)) {
 			this.mailer
 				.notifyMcpClientRevoked({ clientName: client.name, owner: consent.user, revoker })
 				.catch((e) => {

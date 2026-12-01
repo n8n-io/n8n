@@ -12,6 +12,7 @@ const props = defineProps<{
 	requestId: string;
 	inputThreadId?: string;
 	blueprint: AppBlueprint;
+	failed?: boolean;
 	readOnly?: boolean;
 	expired?: boolean;
 }>();
@@ -49,6 +50,7 @@ async function submit(body: InstanceAiConfirmRequest) {
 <template>
 	<AppBlueprintCard
 		:blueprint="blueprint"
+		:failed="failed"
 		:read-only="readOnly || expired || submitted"
 		@submit="submit"
 	/>

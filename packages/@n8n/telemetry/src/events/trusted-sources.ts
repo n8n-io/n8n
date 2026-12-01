@@ -15,7 +15,7 @@ const configFacets = {
 		.describe('Null when the source has no OAuth2 client configured'),
 	// Keep in sync with `SurfaceIdSchema` in @n8n/inbound-auth; the typed `track` call fails otherwise.
 	surfaces: z
-		.array(z.enum(['public-api', 'instance-mcp', 'trigger', 'apps']))
+		.array(z.enum(['public-api', 'instance-mcp', 'trigger', 'apps', 'mcp-servers']))
 		.describe('The surfaces the source may authenticate on'),
 	identity_subject: z
 		.enum(['n8n-user-id', 'binding'])
@@ -26,6 +26,10 @@ const configFacets = {
 		.enum(['off', 'verified-only', 'any'])
 		.describe('Whether an unbound subject may be linked to an existing user by email claim'),
 	provision_human: z
+		.enum(['off', 'jit'])
+		.meta({ deprecated: true })
+		.describe('Deprecated: renamed to provision_person, which carries the same value.'),
+	provision_person: z
 		.enum(['off', 'jit'])
 		.describe("'jit' creates a user on first authentication when no binding or email match exists"),
 	role_mapping_mode: z
@@ -71,7 +75,7 @@ export const TRUSTED_SOURCES_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			source_id: z.string(),
 			surface: z
-				.enum(['public-api', 'instance-mcp', 'trigger', 'apps'])
+				.enum(['public-api', 'instance-mcp', 'trigger', 'apps', 'mcp-servers'])
 				.describe('The surface the first authenticated request arrived on'),
 		}),
 	},
