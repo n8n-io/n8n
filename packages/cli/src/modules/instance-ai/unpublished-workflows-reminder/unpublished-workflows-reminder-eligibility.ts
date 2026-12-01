@@ -4,17 +4,13 @@ import {
 	ERROR_TRIGGER_NODE_TYPE,
 	EVALUATION_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
-	MANUAL_CHAT_TRIGGER_LANGCHAIN_NODE_TYPE,
 	MANUAL_TRIGGER_NODE_TYPE,
 	isTriggerNodeType,
 	type ExecutionStatus,
 	type INode,
 } from 'n8n-workflow';
 
-const MANUAL_TRIGGER_TYPES = new Set([
-	MANUAL_TRIGGER_NODE_TYPE,
-	MANUAL_CHAT_TRIGGER_LANGCHAIN_NODE_TYPE,
-]);
+const MANUAL_TRIGGER_TYPES = new Set([MANUAL_TRIGGER_NODE_TYPE]);
 
 /**
  * Triggers that never start a workflow on their own, so publishing does not help them.
