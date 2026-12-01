@@ -343,17 +343,20 @@ export class MemoryOrchestrator {
 	async refreshHistoryForContinuation(
 		list: AgentMessageList,
 		options: (RunOptions & ExecutionOptions) | undefined,
+		signal: AbortSignal,
 	): Promise<void> {
 		if (!this.config.memory || !options?.persistence) return;
 		const { messages, notes, earlierLoadedSkillIds } = await this.loadHistoryForRun(
 			{ ...options, persistence: options.persistence },
 			this.runtimeTelemetry.resolve(options),
 		);
-		options.abortSignal?.throwIfAborted();
+		signal.throwIfAborted();
 		list.refreshHistory(
 			settleOrphanedToolMessages(messages, new Set(options.pendingBackgroundToolCallIds)),
 		);
 		if (earlierLoadedSkillIds) list.addEarlierLoadedSkills(earlierLoadedSkillIds);
+		list.maskObservedMessages(this.resume?.current?.resumeFrom ?? undefined);
+		this.requestSize.invalidate();
 		await this.setListObservationLogMemory(list, options.persistence, { notes });
 	}
 
@@ -652,20 +655,20 @@ export class MemoryOrchestrator {
 		list: AgentMessageList,
 		options: (RunOptions & ExecutionOptions) | undefined,
 	): Promise<void> {
-		const changed = stripEncryptedReasoning(list.messages());
-		const turn = new Set(list.turnDelta());
-		const historyIds = new Set(changed.filter((message) => !turn.has(message)).map(({ id }) => id));
+		const changedIds = new Set(stripEncryptedReasoning(list.messages()).map(({ id }) => id));
 		const memory = this.config.memory;
 		const persistence = options?.persistence;
-		if (!memory || !persistence || historyIds.size === 0) return;
+		if (!memory || !persistence || changedIds.size === 0) return;
 		try {
 			// Strip reasoning from stored messages so temporary tool results stay in memory only.
 			const stored = await memory.getMessages(persistence.threadId, {
 				resourceId: persistence.resourceId,
 			});
-			const history = stripEncryptedReasoning(stored.filter(({ id }) => historyIds.has(id)));
+			const history = stripEncryptedReasoning(
+				stored.filter(({ id }) => changedIds.has(id)).map((message) => ({ ...message })),
+			);
 			if (history.length === 0) return;
-			// No host metadata: these messages belong to earlier runs.
+			// Keep the execution links already on the stored messages.
 			await this.saveMessagesWithSpan(
 				memory,
 				persistence.threadId,

@@ -520,10 +520,6 @@ describe('AgentRuntime — reasoning from another OpenAI org', () => {
 
 	it('strips rejected reasoning without changing a stored pending tool call', async () => {
 		const memory = new InMemoryMemory();
-		const load = memory.getMessages.bind(memory);
-		vi.spyOn(memory, 'getMessages').mockImplementation(async (...args) =>
-			structuredClone(await load(...args)),
-		);
 		await memory.saveThread({ id: persistence.threadId, resourceId: persistence.resourceId });
 		await memory.saveMessages({
 			...persistence,
@@ -552,13 +548,14 @@ describe('AgentRuntime — reasoning from another OpenAI org', () => {
 			],
 		});
 
+		const save = vi.spyOn(memory, 'saveMessages');
 		reject();
 		answer('enc_retry');
 		expect(await run(memory, 'generate', 'Continue')).toBeUndefined();
 
-		const stored = (await load(persistence.threadId, { resourceId: persistence.resourceId })).find(
-			({ id }) => id === 'waiting',
-		);
+		const stored = (
+			await memory.getMessages(persistence.threadId, { resourceId: persistence.resourceId })
+		).find(({ id }) => id === 'waiting');
 		expect(stored).toEqual(
 			expect.objectContaining({
 				content: expect.arrayContaining([
@@ -567,6 +564,11 @@ describe('AgentRuntime — reasoning from another OpenAI org', () => {
 			}),
 		);
 		expect(JSON.stringify(stored)).not.toContain('enc_pending');
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({
+				messages: expect.arrayContaining([expect.objectContaining({ id: 'waiting' })]),
+			}),
+		);
 	});
 
 	it.each(['generate', 'stream'] as const)(

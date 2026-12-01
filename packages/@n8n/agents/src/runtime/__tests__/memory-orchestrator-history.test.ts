@@ -159,6 +159,25 @@ describe('MemoryOrchestrator.loadHistoryMessages with observational memory', () 
 			resourceId: RESOURCE_ID,
 		});
 		expect(resumed.llmVisibleMessages().map((m) => m.id)).toEqual(['m2', 'm3']);
+
+		const continuation = new AgentMessageList();
+		continuation.addResponse([{ ...m1, role: 'assistant' }]);
+		const orchestrator = buildOrchestrator(store);
+		const options = { persistence: { threadId: THREAD_ID, resourceId: RESOURCE_ID } };
+		const signal = new AbortController().signal;
+		await orchestrator.refreshHistoryForContinuation(continuation, options, signal);
+		expect(continuation.llmVisibleMessages().map(({ id }) => id)).toEqual(['m2', 'm3']);
+
+		// A resume point ahead of the observation cursor is stale.
+		await store.saveResumeState({
+			observationScopeId: THREAD_ID,
+			resumeFrom: { lastObservedMessageId: m3.id, lastObservedAt: m3.createdAt },
+			resumeNotes: 'Stale notes.',
+			lastRequestTokens: null,
+			lastModelId: null,
+		});
+		await orchestrator.refreshHistoryForContinuation(continuation, options, signal);
+		expect(continuation.llmVisibleMessages().map(({ id }) => id)).toEqual(['m1', 'm2', 'm3']);
 	});
 
 	it('keeps skills loaded before the resume point', async () => {

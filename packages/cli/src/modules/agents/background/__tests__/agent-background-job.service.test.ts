@@ -693,7 +693,8 @@ describe('background task notifications', () => {
 		['requester', 'slack', 'cancelled', false],
 		['other-participant', 'slack', 'not-found', false],
 		['requester', 'discord', 'not-found', false],
-		['requester', 'slack', 'cancelled', true],
+		['requester', 'slack', 'cancelled', 'background'],
+		['requester', 'slack', 'not-found', 'foreground'],
 	] as const)(
 		'handles approval cancellation by %s on %s (%s, session stop: %s)',
 		async (id, source, expected, stopSession) => {
@@ -701,7 +702,7 @@ describe('background task notifications', () => {
 			const job = makeWorkflowJob({
 				kind: 'approval',
 				parentRunId: 'run-1',
-				...(stopSession && { status: 'completed' }),
+				...(stopSession === 'background' && { status: 'completed' }),
 			});
 			jobRepository.findByParentThread.mockResolvedValue([job]);
 			checkpointStorage.cancelSuspended.mockResolvedValue(true);
@@ -718,7 +719,7 @@ describe('background task notifications', () => {
 					__agentDecisionWorkflow: true,
 					executionId: 'exec-1',
 					definitionHash: 'hash',
-					backgroundApproval: true,
+					backgroundApproval: stopSession === 'foreground' ? undefined : true,
 				},
 			};
 			checkpointStorage.getStatus.mockResolvedValue({
@@ -763,7 +764,7 @@ describe('background task notifications', () => {
 					expected,
 				);
 			expect(executions.stop).toHaveBeenCalledTimes(
-				!stopSession && expected === 'cancelled' ? 1 : 0,
+				stopSession === 'foreground' || (!stopSession && expected === 'cancelled') ? 1 : 0,
 			);
 			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
 			if (expected === 'cancelled') {

@@ -1087,7 +1087,7 @@ export class AgentRuntime {
 		// the rest of the turn sees them settled, such as the user's answers in a question card.
 		await this.memory.persistTurnDelta(ctx.list, ctx.options);
 		if (ctx.list.hasToolContinuation(pendingResume.resumeToolCallId)) {
-			await this.memory.refreshHistoryForContinuation(ctx.list, ctx.options);
+			await this.memory.refreshHistoryForContinuation(ctx.list, ctx.options, ctx.abortScope.signal);
 			this.assertNotAborted(ctx.abortScope);
 			ctx.list.completeToolContinuation(pendingResume.resumeToolCallId);
 		}

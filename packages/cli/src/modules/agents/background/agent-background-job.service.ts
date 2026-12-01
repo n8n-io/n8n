@@ -968,12 +968,14 @@ export class AgentBackgroundJobService {
 			if (
 				status.status === 'not-found' ||
 				!status.checkpoint ||
-				getBackgroundApproval(status.checkpoint)?.executionId !== job.childExecutionId
+				getBackgroundApproval(status.checkpoint, { includeClaimed: true })?.executionId !==
+					job.childExecutionId
 			)
 				return 'not-found';
 			const original = readReviewRequester(status.checkpoint.persistence);
 			if (original?.id !== requester.id || original.source !== requester.source) return 'not-found';
-			if (job.notifiedAt !== null) return 'already-settled';
+			if (job.notifiedAt !== null || status.checkpoint.status !== 'suspended')
+				return 'already-settled';
 
 			// Claim the suspension before stopping the workflow. Stopping can trigger its resume hook.
 			if (
@@ -981,9 +983,9 @@ export class AgentBackgroundJobService {
 				!(await this.expireBackgroundApproval(job, status.checkpoint))
 			)
 				return 'already-settled';
-			await this.cancelJob(job);
+			const result = await this.cancelJob(job);
 			await this.consumeCancelledApproval(job, job.childExecutionId);
-			return 'cancelled';
+			return status.status === 'active' ? 'cancelled' : result;
 		}
 		return await this.cancelJob(job);
 	}
@@ -1078,10 +1080,9 @@ export class AgentBackgroundJobService {
 			const activeStatus = status === 'running' || status === 'suspended' ? status : undefined;
 			if (job.kind === 'approval' && job.childExecutionId && job.notifiedAt === null) {
 				// An approval that settled just before Stop may still be waiting to resume.
-				const expired = await this.expireBackgroundApproval(job);
-				const cancelled =
-					activeStatus && (await this.cancel(parentThreadId, job.id, { status: activeStatus }));
-				if (expired || cancelled === 'cancelled' || status === 'cancelled') {
+				const checkpointClosed = await this.closeBackgroundApprovalCheckpoint(job);
+				if (activeStatus) await this.cancel(parentThreadId, job.id, { status: activeStatus });
+				if (checkpointClosed) {
 					await this.consumeCancelledApproval(job, job.childExecutionId);
 				}
 			} else if ((job.kind === 'subagent' || job.kind === 'approval') && activeStatus) {
@@ -1098,16 +1099,19 @@ export class AgentBackgroundJobService {
 		this.updateBroadcaster.notifyBackgroundJobsUpdated(job.parentAgentId, job.parentThreadId);
 	}
 
+	private async closeBackgroundApprovalCheckpoint(job: AgentBackgroundJob): Promise<boolean> {
+		if (!job.parentRunId) return false;
+		const status = await this.checkpointStorage.getStatus(job.parentRunId, job.parentAgentId);
+		if (status.status !== 'active') return true;
+		// Foreground approvals still need the receipt to resume and close the wait.
+		return await this.expireBackgroundApproval(job, status.checkpoint);
+	}
+
 	private async expireBackgroundApproval(
 		job: AgentBackgroundJob,
-		checkpoint?: SerializableAgentState,
+		checkpoint: SerializableAgentState,
 	): Promise<boolean> {
 		if (!job.parentRunId || !job.childExecutionId) return false;
-		if (!checkpoint) {
-			const status = await this.checkpointStorage.getStatus(job.parentRunId, job.parentAgentId);
-			if (status.status !== 'active') return false;
-			checkpoint = status.checkpoint;
-		}
 		if (getBackgroundApproval(checkpoint)?.executionId !== job.childExecutionId) return false;
 		return await this.checkpointStorage.cancelSuspended(
 			job.parentRunId,

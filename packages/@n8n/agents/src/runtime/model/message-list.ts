@@ -430,7 +430,11 @@ export class AgentMessageList {
 	 * Hide messages at or before the observation cursor from the LLM window.
 	 * Later calls overwrite the boundary (cursors only move forward).
 	 */
-	maskObservedMessages(cursor: { lastObservedAt: Date; lastObservedMessageId: string }): void {
+	maskObservedMessages(cursor?: { lastObservedAt: Date; lastObservedMessageId: string }): void {
+		if (!cursor) {
+			this.observationMaskBoundary = undefined;
+			return;
+		}
 		// Store adapters are an open interface: a JSON-backed one can hand back
 		// lastObservedAt as an ISO string. An unusable date would compare as NaN
 		// and mask every message, so fail open and leave the window unmasked.
