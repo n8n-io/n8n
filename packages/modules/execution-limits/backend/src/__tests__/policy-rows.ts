@@ -5,9 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitPolicyAssignment } from '../execution-limit-policy-assignment.entity';
 import {
-	ExecutionLimitPolicyGroupAssignment,
-	type ExecutionLimitPolicyGroup,
-} from '../execution-limit-policy-group-assignment.entity';
+	ExecutionLimitPolicyScopeAssignment,
+	type ExecutionLimitPolicyScope,
+} from '../execution-limit-policy-scope-assignment.entity';
 
 type PolicyFields = Pick<ExecutionLimitPolicy, 'name' | 'periodUnit' | 'maxExecutions'>;
 
@@ -26,11 +26,11 @@ export async function assignPolicyToProject(policyId: string, projectId: string)
 		.insert({ policyId, projectId });
 }
 
-export async function assignPolicyToGroup(
+export async function assignPolicyToScope(
 	policyId: string,
-	group: ExecutionLimitPolicyGroup,
+	scope: ExecutionLimitPolicyScope,
 ): Promise<void> {
 	await Container.get(DataSource)
-		.getRepository(ExecutionLimitPolicyGroupAssignment)
-		.insert({ policyId, group });
+		.getRepository(ExecutionLimitPolicyScopeAssignment)
+		.insert({ policyId, scope });
 }

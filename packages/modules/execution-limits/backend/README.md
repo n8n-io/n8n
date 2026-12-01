@@ -35,18 +35,22 @@ succeeds or the period ends, so it can be older.
 
 ## Limit policies
 
-A policy is stored in `execution_limit_policy` and assigned to projects in
-`execution_limit_policy_assignment`. The limit of a project still comes from
-`project_execution_limit`: the limit check does not read the policies.
+A policy is stored in `execution_limit_policy` and has a period and a maximum. A named policy
+is assigned to projects in `execution_limit_policy_assignment`, and to a scope such as
+`newProjects` in `execution_limit_policy_scope_assignment`. A policy with no name holds the
+own limits of the one project that it is assigned to. The limit of a project still comes
+from `project_execution_limit`: the limit check does not read the policies.
 
 Write policies and assignments through `ExecutionLimitsService` only. Each write locks the
 settings row. A write that changes a value adds rows to `execution_limit_audit` and reloads
 the limits in memory.
 
-- A project and a group have one policy. An assignment replaces the policy that is there.
+- A project and a scope have one policy. An assignment replaces the policy that is there.
+- Own limits and a named policy replace each other. When a project loses its own limits,
+  the service deletes that policy, so no policy with no name stays without its project.
 - Only a team project can get a policy. A personal project is rejected.
-- The maximum of a policy cannot be above the instance limit. A lower instance limit is
-  accepted later, and the policy stays as it is.
+- A `null` maximum is no limit. A maximum cannot be above the instance limit. A lower
+  instance limit is accepted later, and the policy stays as it is.
 - A deleted policy removes its assignments. The audit table gets one row for the policy.
 
 ## Limit check

@@ -4,11 +4,12 @@ import { DataSource, In } from '@n8n/typeorm';
 
 import { ExecutionLimitPolicyAssignment } from './execution-limit-policy-assignment.entity';
 import {
-	ExecutionLimitPolicyGroupAssignment,
-	type ExecutionLimitPolicyGroup,
-} from './execution-limit-policy-group-assignment.entity';
+	ExecutionLimitPolicyScopeAssignment,
+	type ExecutionLimitPolicyScope,
+} from './execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
-import type { Policy, PolicyValues, ProjectPolicy } from './execution-limits.types';
+import { isLowerLimit } from './execution-limit-rules';
+import type { Policy, ProjectPolicy } from './execution-limits.types';
 
 class PolicyTable extends BaseRepository<ExecutionLimitPolicy> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -16,8 +17,8 @@ class PolicyTable extends BaseRepository<ExecutionLimitPolicy> {
 	}
 }
 
-function toPolicy({ id, name, maxExecutions }: ExecutionLimitPolicy): Policy {
-	return { id, name, maxExecutions };
+function toPolicy({ id, name, periodUnit, maxExecutions }: ExecutionLimitPolicy): Policy {
+	return { id, name, periodUnit, maxExecutions };
 }
 
 /** The only reader and writer of the execution limit policies and their assignments. */
@@ -59,13 +60,17 @@ export class ExecutionLimitPolicyRepository {
 		await this.table.managerFor(ctx).insert(ExecutionLimitPolicy, { ...policy });
 	}
 
-	async updatePolicy(id: string, values: PolicyValues, ctx: OperationContext): Promise<void> {
+	async updatePolicy(id: string, values: Omit<Policy, 'id'>, ctx: OperationContext): Promise<void> {
 		await this.table.managerFor(ctx).update(ExecutionLimitPolicy, { id }, { ...values });
 	}
 
-	/** The database also deletes the assignments of the policy. */
-	async deletePolicy(id: string, ctx: OperationContext): Promise<void> {
-		await this.table.managerFor(ctx).delete(ExecutionLimitPolicy, { id });
+	/** The database also deletes the assignments of the policies. */
+	async deletePolicies(ids: string[], ctx: OperationContext): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+
+		for (const batch of chunkIds(ids)) {
+			await manager.delete(ExecutionLimitPolicy, { id: In(batch) });
+		}
 	}
 
 	/** Gives each project this policy only. */
@@ -93,38 +98,41 @@ export class ExecutionLimitPolicyRepository {
 		}
 	}
 
-	/** The policy of the group: the lowest maximum when the group has several. */
-	async findGroupPolicyId(
-		group: ExecutionLimitPolicyGroup,
+	/** The policy of the scope: the lowest maximum when the scope has several. */
+	async findScopePolicyId(
+		scope: ExecutionLimitPolicyScope,
 		ctx: OperationContext,
 	): Promise<string | null> {
-		const row = await this.table
+		const rows = await this.table
 			.managerFor(ctx)
-			.createQueryBuilder(ExecutionLimitPolicyGroupAssignment, 'assignment')
+			.createQueryBuilder(ExecutionLimitPolicyScopeAssignment, 'assignment')
 			.innerJoin(ExecutionLimitPolicy, 'policy', 'policy.id = assignment.policyId')
 			.select('policy.id', 'policyId')
-			.where('assignment.group = :group', { group })
-			.orderBy('policy.maxExecutions', 'ASC')
-			.addOrderBy('policy.id', 'ASC')
-			.getRawOne<{ policyId: string }>();
+			.addSelect('policy.maxExecutions', 'maxExecutions')
+			.where('assignment.scope = :scope', { scope })
+			.getRawMany<{ policyId: string; maxExecutions: number | null }>();
 
-		return row?.policyId ?? null;
+		const lowest = rows.reduce<(typeof rows)[number] | null>(
+			(best, row) => (best === null || isLowerLimit(row, best) ? row : best),
+			null,
+		);
+		return lowest?.policyId ?? null;
 	}
 
-	/** Gives the group this policy only. */
-	async replaceGroupPolicy(
+	/** Gives the scope this policy only. */
+	async replaceScopePolicy(
 		policyId: string,
-		group: ExecutionLimitPolicyGroup,
+		scope: ExecutionLimitPolicyScope,
 		ctx: OperationContext,
 	): Promise<void> {
-		await this.deleteGroupPolicy(group, ctx);
+		await this.deleteScopePolicy(scope, ctx);
 		await this.table
 			.managerFor(ctx)
-			.insert(ExecutionLimitPolicyGroupAssignment, { policyId, group });
+			.insert(ExecutionLimitPolicyScopeAssignment, { policyId, scope });
 	}
 
-	async deleteGroupPolicy(group: ExecutionLimitPolicyGroup, ctx: OperationContext): Promise<void> {
-		await this.table.managerFor(ctx).delete(ExecutionLimitPolicyGroupAssignment, { group });
+	async deleteScopePolicy(scope: ExecutionLimitPolicyScope, ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).delete(ExecutionLimitPolicyScopeAssignment, { scope });
 	}
 
 	private async queryProjectPolicies(
@@ -138,9 +146,9 @@ export class ExecutionLimitPolicyRepository {
 			.select('assignment.projectId', 'projectId')
 			.addSelect('policy.id', 'policyId')
 			.addSelect('policy.name', 'name')
+			.addSelect('policy.periodUnit', 'periodUnit')
 			.addSelect('policy.maxExecutions', 'maxExecutions')
 			.orderBy('assignment.projectId', 'ASC')
-			.addOrderBy('policy.maxExecutions', 'ASC')
 			.addOrderBy('policy.id', 'ASC');
 		if (projectIds) query.where('assignment.projectId IN (:...projectIds)', { projectIds });
 
