@@ -5,6 +5,7 @@ import type { INodeProperties, INodeTypeDescription } from 'n8n-workflow';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestNode } from '@/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
+import { mockedStore } from '@/__tests__/utils';
 import {
 	InstanceAiEditorCapabilityKey,
 	type InstanceAiEditorCapability,
@@ -120,7 +121,7 @@ const renderBanner = (
 ) => {
 	const pinia = createTestingPinia({ stubActions: false });
 	useNodeTypesStore(pinia).setNodeTypes([typeV1, typeV2]);
-	useSettingsStore(pinia).isAiDataSharingEnabled = dataSharing;
+	mockedStore(useSettingsStore).isAiDataSharingEnabled = dataSharing;
 
 	return renderComponent({
 		pinia,
