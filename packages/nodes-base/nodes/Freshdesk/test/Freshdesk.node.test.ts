@@ -29,7 +29,9 @@ describe('Freshdesk ticket getAll sorting', () => {
 				returnAll ? { headers: {}, body: tickets } : tickets,
 			);
 			context.helpers.returnJsonArray.mockReturnValue([{ json: tickets[0] }]);
-			context.helpers.constructExecutionMetaData.mockReturnValue([{ json: tickets[0] }]);
+			context.helpers.constructExecutionMetaData.mockReturnValue([
+				{ json: tickets[0], pairedItem: { item: 0 } },
+			]);
 
 			await new Freshdesk().execute.call(context);
 
