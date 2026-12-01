@@ -1,12 +1,13 @@
 import type { DbPoolStats } from '@n8n/db';
 import type {
 	EngineStores,
-	EngineWorkQueues,
 	ExecutionStore,
 	IStepExecutor,
 	OrchestrationMessage,
 	StepMessage,
-	WorkQueue,
+	WorkQueueConsumer,
+	WorkQueueFactory,
+	WorkQueuePublisher,
 } from '@n8n/engine';
 import { Registry } from 'prom-client';
 import { mock } from 'vitest-mock-extended';
@@ -39,7 +40,7 @@ const plainStores = (executionStore = mock<ExecutionStore>()): EngineStores => (
 
 const fakeQueue = <TMessage>(size = 0) => {
 	let handler: ((message: TMessage) => Promise<void>) | undefined;
-	const queue = mock<WorkQueue<TMessage>>();
+	const queue = mock<WorkQueuePublisher<TMessage> & WorkQueueConsumer<TMessage>>();
 	queue.start.mockImplementation((consumer) => {
 		handler = consumer;
 	});
@@ -52,6 +53,13 @@ const fakeQueue = <TMessage>(size = 0) => {
 		},
 	};
 };
+
+/** Hands out the given queue for both sides of each name, as the in-memory factory does. */
+const fakeFactory = (queues: Record<string, ReturnType<typeof fakeQueue>['queue']>) =>
+	({
+		createPublisher: (name: string) => queues[name],
+		createConsumer: (name: string) => queues[name],
+	}) as unknown as WorkQueueFactory;
 
 const settled: OrchestrationMessage = { type: 'step:settled', executionId: 'e1', stepId: 's1' };
 const ready: StepMessage = { type: 'step:ready', executionId: 'e1', stepId: 's1' };
@@ -95,15 +103,29 @@ describe('createEngineMetrics', () => {
 		});
 	});
 
-	describe('wrapQueues', () => {
+	describe('wrapWorkQueueFactory', () => {
 		const wrap = (sizes = { orchestration: 0, step: 0 }, now?: () => number) => {
 			const registry = new Registry();
 			const metrics = createEngineMetrics({ registry, prefix: 'n8n_', now });
 			const orchestration = fakeQueue<OrchestrationMessage>(sizes.orchestration);
 			const step = fakeQueue<StepMessage>(sizes.step);
-			const queues: EngineWorkQueues = { orchestration: orchestration.queue, step: step.queue };
-			const wrapped = metrics.wrapQueues(queues);
-			return { registry, metrics, orchestration, step, queues, wrapped };
+			const factory = metrics.wrapWorkQueueFactory(
+				fakeFactory({ orchestration: orchestration.queue, step: step.queue }),
+			);
+			const bothSides = <TMessage>(name: string) => {
+				const publisher = factory.createPublisher<TMessage>(name);
+				const consumer = factory.createConsumer<TMessage>(name, {
+					concurrency: 1,
+					parse: (value) => value as TMessage,
+					logger: mock(),
+				});
+				return { ...consumer, publish: publisher.publish, size: publisher.size };
+			};
+			const wrapped = {
+				orchestration: bothSides<OrchestrationMessage>('orchestration'),
+				step: bothSides<StepMessage>('step'),
+			};
+			return { registry, metrics, orchestration, step, wrapped };
 		};
 
 		it('counts a message as in flight while its handler runs', async () => {
@@ -373,10 +395,12 @@ describe('createEngineMetrics', () => {
 			const register = () => {
 				const metrics = createEngineMetrics({ registry, prefix: 'n8n_' });
 				metrics.registerPool(() => ({ active: 0, idle: 0, waiting: 0 }), 10);
-				metrics.wrapQueues({
-					orchestration: fakeQueue<OrchestrationMessage>().queue,
-					step: fakeQueue<StepMessage>().queue,
-				});
+				metrics.wrapWorkQueueFactory(
+					fakeFactory({
+						orchestration: fakeQueue<OrchestrationMessage>().queue,
+						step: fakeQueue<StepMessage>().queue,
+					}),
+				);
 				metrics.wrapStores(plainStores());
 				return metrics;
 			};

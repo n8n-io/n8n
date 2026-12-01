@@ -1,9 +1,8 @@
 <script lang="ts" setup>
-import { computed, ref, watch, onMounted } from 'vue';
+import { computed, ref, watch, onMounted, nextTick } from 'vue';
 import { MAX_WORKFLOW_NAME_LENGTH } from '@/app/constants';
 import { useToast } from '@n8n/composables/useToast';
 import WorkflowTagsDropdown from '@/features/shared/tags/components/WorkflowTagsDropdown.vue';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
@@ -42,7 +41,6 @@ const i18n = useI18n();
 const telemetry = useTelemetry();
 
 const credentialsStore = useCredentialsStore();
-const settingsStore = useSettingsStore();
 const uiStore = useUIStore();
 const workflowsStore = useWorkflowsStore();
 const workflowsListStore = useWorkflowsListStore();
@@ -53,9 +51,16 @@ const isSaving = ref(false);
 const prevTagIds = ref(currentTagIds.value);
 const dropdownBus = createEventBus();
 const modalOpen = computed(() => uiStore.modalsById[props.modalName]?.open === true);
+const nameInputRef = ref<HTMLElement>();
 
 const focusOnSelect = () => {
 	dropdownBus.emit('focus');
+};
+
+const focusOnNameInput = () => {
+	if (nameInputRef.value?.focus) {
+		nameInputRef.value.focus();
+	}
 };
 
 const onTagsBlur = () => {
@@ -161,6 +166,8 @@ watch(
 
 onMounted(async () => {
 	name.value = await workflowsStore.getDuplicateCurrentWorkflowName(props.data.name);
+	await nextTick();
+	focusOnNameInput();
 });
 </script>
 
@@ -174,12 +181,12 @@ onMounted(async () => {
 		<N8nDialogBody>
 			<div :class="$style.content" :data-test-id="`${modalName}-modal`" @keydown.enter="save">
 				<N8nInput
+					ref="nameInputRef"
 					v-model="name"
 					:placeholder="i18n.baseText('duplicateWorkflowDialog.enterWorkflowName')"
 					:maxlength="MAX_WORKFLOW_NAME_LENGTH"
 				/>
 				<WorkflowTagsDropdown
-					v-if="settingsStore.areTagsEnabled"
 					ref="dropdown"
 					v-model="currentTagIds"
 					:create-enabled="true"
