@@ -6,7 +6,7 @@ export type {
 	StartExecutionRequest,
 	StartExecutionResult,
 } from './start-execution.service';
-export { stepKeyId } from './execution.types';
+export { isLiveExecutionStatus, stepKeyId } from './execution.types';
 export type {
 	CallerContext,
 	SubExecutionOutcome,
@@ -15,6 +15,7 @@ export type {
 	ExecutionMode,
 	ExecutionStatus,
 	ExecutorWaitDeclaration,
+	ErrorSourceLink,
 	ParentLink,
 	StepError,
 	StepKey,
@@ -32,6 +33,7 @@ export type {
 } from './execution.types';
 export { ExecutionNotFoundError } from './execution-store';
 export type {
+	CreateExecutionResult,
 	ExecutionRecord,
 	ExecutionStore,
 	NewExecutionRecord,

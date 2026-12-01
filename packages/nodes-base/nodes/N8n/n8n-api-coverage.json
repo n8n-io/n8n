@@ -14,15 +14,26 @@
 		"GET /agents/{agentId}": {
 			"status": "gap"
 		},
+		"GET /agents/{agentId}/executions": {
+			"status": "gap"
+		},
+		"GET /agents/{agentId}/versions": {
+			"status": "gap"
+		},
+		"GET /agents/{agentId}/versions/{versionId}": {},
 		"POST /agents": {
 			"status": "gap"
 		},
 		"POST /agents/{agentId}/archive": {
 			"status": "gap"
 		},
+		"POST /agents/{agentId}/executions/{executionId}/stop": {
+			"status": "gap"
+		},
 		"POST /agents/{agentId}/publish": {
 			"status": "gap"
 		},
+		"POST /agents/{agentId}/run": {},
 		"POST /agents/{agentId}/unarchive": {
 			"status": "gap"
 		},
@@ -284,7 +295,7 @@
 		"GET /promotions/settings": {
 			"status": "gap"
 		},
-		"PUT /promotions/settings": {
+		"PATCH /promotions/settings": {
 			"status": "gap"
 		},
 		"GET /promotions/providers": {
@@ -344,6 +355,9 @@
 		"POST /promotions/environments/{promotionEnvironmentId}/promote": {
 			"status": "gap"
 		},
+		"GET /promotions/environments/{promotionEnvironmentId}/promote/check": {
+			"status": "gap"
+		},
 		"GET /promotions/projects/{projectId}/changes/{direction}": {
 			"status": "gap"
 		},
@@ -369,6 +383,12 @@
 			"status": "gap"
 		},
 		"POST /promotions/environments/{promotionEnvironmentId}/changes/details": {
+			"status": "gap"
+		},
+		"GET /promotions/reviews": {
+			"status": "gap"
+		},
+		"GET /promotions/reviews/{promotionReviewId}": {
 			"status": "gap"
 		},
 		"GET /settings/security-policy": {
@@ -595,6 +615,12 @@
 			"status": "gap"
 		},
 		"PUT /credential-type-policies/scopes/{scopeId}/attachments": {
+			"status": "gap"
+		},
+		"GET /execution-limits/instance": {
+			"status": "gap"
+		},
+		"PUT /execution-limits/instance": {
 			"status": "gap"
 		}
 	}

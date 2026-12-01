@@ -9,8 +9,11 @@ export type {
 	GuardrailDecision,
 	GuardrailModelCallContext,
 	GuardrailModelCallSource,
+	GuardrailModelCallDecision,
+	GuardrailNotice,
 	GuardrailStop,
 	GuardrailToolCallContext,
+	GuardrailToolCallOutcome,
 	GuardrailsOptions,
 	ModelGuardrail,
 	PiiDetectionType,
@@ -99,6 +102,7 @@ export type {
 	AgentExecutionCounter,
 	SideCallTask,
 	SideCallUsageReport,
+	ThreadTitleUpdate,
 	PersistedExecutionOptions,
 	AnthropicPromptCachingConfig,
 	OpenAIPromptCachingConfig,
@@ -186,7 +190,11 @@ export {
 } from './sdk/vector-store-filter';
 export type { VectorFilterInput } from './sdk/vector-store-filter';
 export { Guardrail } from './sdk/guardrail';
-export { budgetMonthKey, createBudgetGuardrail } from './runtime/guardrails/budget-guardrail';
+export {
+	budgetMonthKey,
+	chargeModelSpend,
+	createBudgetGuardrail,
+} from './runtime/guardrails/budget-guardrail';
 export type {
 	BudgetGuardrailOptions,
 	SpendEntry,
@@ -413,6 +421,8 @@ export type {
 	SubAgentTaskDifficulty,
 } from './runtime/tools/delegate-sub-agent-tool';
 export { WRITE_TODOS_TOOL_NAME, createWriteTodosTool } from './runtime/tools/write-todos-tool';
+export { FIND_TOOLS_TOOL_NAME } from './runtime/tools/tool-catalog';
+export { READ_HISTORY_TOOL_NAME } from './runtime/memory/history-recall-tool';
 export { createPlannerTodosTool } from './runtime/tools/planner-todos-tool';
 export type { CreatePlannerTodosToolOptions } from './runtime/tools/planner-todos-tool';
 export type { CreateWriteTodosToolOptions } from './runtime/tools/write-todos-tool';
@@ -545,6 +555,7 @@ export { BaseFilesystem } from './workspace';
 export { BaseSandbox } from './workspace';
 export {
 	CORE_WORKSPACE_TOOL_NAMES,
+	WORKSPACE_TOOL_NAMES,
 	createScopedWorkspace,
 	createWorkspaceTools,
 	reconcileToolResultRuns,

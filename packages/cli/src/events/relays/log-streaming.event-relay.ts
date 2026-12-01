@@ -166,6 +166,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'variable-updated': (event) => this.variableUpdated(event),
 			'variable-deleted': (event) => this.variableDeleted(event),
 			'node-type-policy-scope-updated': (event) => this.nodeTypePolicyScopeUpdated(event),
+			'node-type-policy-scope-deleted': (event) => this.nodeTypePolicyScopeDeleted(event),
 			'node-type-policy-document-created': (event) => this.nodeTypePolicyDocumentCreated(event),
 			'node-type-policy-document-updated': (event) => this.nodeTypePolicyDocumentUpdated(event),
 			'node-type-policy-document-deleted': (event) => this.nodeTypePolicyDocumentDeleted(event),
@@ -1116,6 +1117,23 @@ export class LogStreamingEventRelay extends EventRelay {
 		});
 	}
 
+	private nodeTypePolicyScopeDeleted(event: RelayEventMap['node-type-policy-scope-deleted']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.node-type-policy.scope.deleted',
+			payload: {
+				updatedBy: event.updatedBy,
+				kind: event.kind,
+				projectId: event.projectId,
+				scopeId: event.scopeId,
+				before: {
+					defaultAction: event.before.defaultAction,
+					...attachmentsContentToJson(event.before),
+				},
+				...(event.loginId !== undefined && { loginId: event.loginId }),
+			},
+		});
+	}
+
 	private executionLimitUpdated(event: RelayEventMap['execution-limit-updated']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.execution-limit.updated',
@@ -1659,6 +1677,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			case 'promotions_who_can_promote':
 			case 'promotions_who_can_approve':
 			case 'promotions_who_can_apply':
+			case 'promotions_require_approval':
 				// Telemetry-only signal. The audit trail is emitted separately via
 				// 'promotion-settings-updated'.
 				break;

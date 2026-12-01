@@ -12,6 +12,7 @@ import type { AgentExecutionMetrics } from '../agent-execution-metrics';
 import { AgentExecutionService, type RecordMessageParams } from '../agent-execution.service';
 import { SESSION_STOPPED_REASON } from '../agent-session-stop-reason';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
+import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
 import type { AgentUsageTelemetryService } from '../agent-usage-telemetry.service';
 import type {
 	AgentExecutionThread,
@@ -111,6 +112,7 @@ describe('AgentExecutionService', () => {
 	let n8nMemory: Mocked<N8nMemory>;
 	let memoryBackend: Mocked<N8nMemoryImplementation>;
 	let telemetry: Mocked<AgentUsageTelemetryService>;
+	let goalBasedTelemetry: Mocked<AgentGoalBasedTelemetryService>;
 	let agentExecutionLogStore: Mocked<AgentExecutionLogStore>;
 	let storageConfig: Mocked<StorageConfig>;
 	let errorReporter: Mocked<ErrorReporter>;
@@ -145,6 +147,7 @@ describe('AgentExecutionService', () => {
 		memoryBackend = mock<N8nMemoryImplementation>();
 		n8nMemory.getImplementation.mockReturnValue(memoryBackend);
 		telemetry = mock<AgentUsageTelemetryService>();
+		goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
 		agentExecutionLogStore = mock<AgentExecutionLogStore>();
 		storageConfig = mock<StorageConfig>({ modeTag: 'db' });
 		errorReporter = mock<ErrorReporter>();
@@ -174,6 +177,7 @@ describe('AgentExecutionService', () => {
 			attentionFlags,
 			integrationMessageContext,
 			executionMetrics,
+			goalBasedTelemetry,
 		);
 	});
 
@@ -210,6 +214,44 @@ describe('AgentExecutionService', () => {
 			usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15, cost: 0.01 },
 		});
 		expect(agentExecutionThreadRepository.incrementUsage).not.toHaveBeenCalled();
+	});
+
+	describe('applyGeneratedTitle', () => {
+		const context = { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' };
+
+		it('stores the title and tells the open lists', async () => {
+			agentExecutionThreadRepository.setGeneratedTitle.mockResolvedValue(true);
+
+			await service.applyGeneratedTitle(context, 'Berlin rain alert', '🌧️');
+
+			expect(agentExecutionThreadRepository.setGeneratedTitle).toHaveBeenCalledWith(
+				'thread-1',
+				'Berlin rain alert',
+				'🌧️',
+			);
+			expect(executionUpdateBroadcaster.notifyThreadTitleUpdated).toHaveBeenCalledWith({
+				...context,
+				title: 'Berlin rain alert',
+				emoji: '🌧️',
+			});
+		});
+
+		it('sends no push when the thread already has a title', async () => {
+			agentExecutionThreadRepository.setGeneratedTitle.mockResolvedValue(false);
+
+			await service.applyGeneratedTitle(context, 'Berlin rain alert', null);
+
+			expect(executionUpdateBroadcaster.notifyThreadTitleUpdated).not.toHaveBeenCalled();
+		});
+
+		it('does not throw when the title cannot be stored', async () => {
+			agentExecutionThreadRepository.setGeneratedTitle.mockRejectedValue(new Error('db down'));
+
+			await expect(
+				service.applyGeneratedTitle(context, 'Berlin rain alert', null),
+			).resolves.toBeUndefined();
+			expect(executionUpdateBroadcaster.notifyThreadTitleUpdated).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('recordSideCallUsage', () => {
@@ -1030,6 +1072,7 @@ describe('AgentExecutionService', () => {
 				attentionFlags,
 				integrationMessageContext,
 				executionMetrics,
+				mock<AgentGoalBasedTelemetryService>(),
 			);
 
 			const record = makeMessageRecord({
@@ -1140,6 +1183,7 @@ describe('AgentExecutionService', () => {
 					attentionFlags,
 					integrationMessageContext,
 					executionMetrics,
+					mock<AgentGoalBasedTelemetryService>(),
 				);
 
 				const record = makeMessageRecord({
@@ -1324,6 +1368,7 @@ describe('AgentExecutionService', () => {
 				createdAt: new Date(),
 				updatedAt: new Date(),
 			});
+			agentExecutionThreadRepository.setGeneratedTitle.mockResolvedValue(true);
 
 			await recordExecution({
 				threadId: 'thread-1',
@@ -1340,6 +1385,43 @@ describe('AgentExecutionService', () => {
 				'Workflow builder chat',
 				null,
 			);
+			expect(executionUpdateBroadcaster.notifyThreadTitleUpdated).toHaveBeenCalledWith({
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				threadId: 'thread-1',
+				title: 'Workflow builder chat',
+			});
+		});
+
+		it('sends no title push from the fallback when the title was already stored during the turn', async () => {
+			agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
+				thread: makeThread({ title: null }),
+				created: false,
+			});
+			agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
+			agentExecutionRepository.saveInContext.mockResolvedValue({
+				id: 'execution-1',
+			} as AgentExecution);
+			memoryBackend.getThread.mockResolvedValue({
+				id: 'thread-1',
+				resourceId: 'user-1',
+				title: 'Workflow builder chat',
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			});
+			agentExecutionThreadRepository.setGeneratedTitle.mockResolvedValue(false);
+
+			await recordExecution({
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				projectId: 'project-1',
+				userMessage: 'Follow up',
+				record: makeMessageRecord(),
+			});
+
+			expect(agentExecutionThreadRepository.setGeneratedTitle).toHaveBeenCalled();
+			expect(executionUpdateBroadcaster.notifyThreadTitleUpdated).not.toHaveBeenCalled();
 		});
 
 		it('does not sync title from memory when the thread already has a title', async () => {
@@ -1915,6 +1997,7 @@ describe('AgentExecutionService', () => {
 				attentionFlags,
 				integrationMessageContext,
 				executionMetrics,
+				mock<AgentGoalBasedTelemetryService>(),
 			);
 			const partial = [{ type: 'text', content: 'Partial', timestamp: 1, endTime: 2 }] as const;
 			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
@@ -2077,8 +2160,56 @@ describe('AgentExecutionService', () => {
 		});
 	});
 
+	describe('findFirstMessagePreviews', () => {
+		it('reads the first messages of all threads in one query and shortens them', async () => {
+			agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(
+				new Map([
+					['thread-1', '  Build a   daily\nrain alert  '],
+					['thread-2', 'x'.repeat(500)],
+					['thread-3', '   '],
+				]),
+			);
+
+			const previews = await service.findFirstMessagePreviews([
+				{ id: 'thread-1', agentName: 'Support' },
+				{ id: 'thread-2', agentName: 'Support' },
+				{ id: 'thread-3', agentName: 'Support' },
+				{ id: 'thread-4', agentName: 'Support' },
+			]);
+
+			expect(agentExecutionRepository.findFirstUserMessageByThreadIds).toHaveBeenCalledTimes(1);
+			expect(agentExecutionRepository.findFirstUserMessageByThreadIds).toHaveBeenCalledWith([
+				'thread-1',
+				'thread-2',
+				'thread-3',
+				'thread-4',
+			]);
+			expect(previews.get('thread-1')).toBe('Build a daily rain alert');
+			expect(previews.get('thread-2')).toHaveLength(200);
+			expect(previews.get('thread-2')?.endsWith('…')).toBe(true);
+			expect(previews.has('thread-3')).toBe(false);
+			expect(previews.has('thread-4')).toBe(false);
+		});
+
+		it('does not split an emoji at the cut', async () => {
+			agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(
+				new Map([['thread-1', `${'x'.repeat(198)}🌧️ rain`]]),
+			);
+
+			const previews = await service.findFirstMessagePreviews([
+				{ id: 'thread-1', agentName: 'Support' },
+			]);
+
+			expect(previews.get('thread-1')).toBe(`${'x'.repeat(198)}🌧…`);
+		});
+	});
+
 	describe('findN8nChatThreadsForAgents', () => {
 		const userId = 'user-1';
+
+		beforeEach(() => {
+			agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(new Map());
+		});
 
 		it('forwards the agent ids and page request to the repository', async () => {
 			agentExecutionThreadRepository.findN8nChatThreadsForOwner.mockResolvedValue({
@@ -2117,6 +2248,7 @@ describe('AgentExecutionService', () => {
 					{
 						id: 'thread-1',
 						title: 'Refund status',
+						firstMessage: null,
 						updatedAt: '2025-01-02T00:00:00.000Z',
 						agent: {
 							id: 'agent-1',
@@ -2155,6 +2287,10 @@ describe('AgentExecutionService', () => {
 	describe('findN8nChatThreadForAgents', () => {
 		const userId = 'user-1';
 
+		beforeEach(() => {
+			agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(new Map());
+		});
+
 		it('forwards the agent ids and thread id to the repository', async () => {
 			agentExecutionThreadRepository.findN8nChatThreadForOwner.mockResolvedValue(null);
 
@@ -2171,12 +2307,16 @@ describe('AgentExecutionService', () => {
 			agentExecutionThreadRepository.findN8nChatThreadForOwner.mockResolvedValue(
 				makeThreadWithAgent(),
 			);
+			agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(
+				new Map([['thread-1', 'Where is my refund?']]),
+			);
 
 			const result = await service.findN8nChatThreadForAgents(userId, ['agent-1'], 'thread-1');
 
 			expect(result).toEqual({
 				id: 'thread-1',
 				title: 'Refund status',
+				firstMessage: 'Where is my refund?',
 				updatedAt: '2025-01-02T00:00:00.000Z',
 				agent: { id: 'agent-1', name: 'Support', projectId: 'project-1' },
 			});
@@ -2957,6 +3097,80 @@ describe('AgentExecutionService', () => {
 				{ agentId: 'agent-1', threadId: 'thread-1', executionId: 'execution-1', storedAt: 'fs' },
 				{ agentId: 'agent-1', threadId: 'thread-2', executionId: 'execution-2', storedAt: 's3' },
 			]);
+		});
+	});
+
+	describe('activateExecution goal-based session start telemetry', () => {
+		const baseParams = {
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			agentName: 'Researcher',
+			threadId: 'thread-1',
+			resourceId: 'user-1',
+			userMessage: 'Hello',
+			access: previewAccess,
+			source: 'task',
+			telemetry: {
+				userId: 'user-1',
+				runType: 'production' as const,
+				configuration: {
+					model: 'openai/gpt-4o',
+					channels: [],
+					tool_types: [],
+					tool_count: 0,
+					num_skills: 0,
+					memory_type: 'none' as const,
+				},
+			},
+		};
+
+		it('tracks session start for a newly created top-level project agent thread', () => {
+			vi.useFakeTimers();
+			try {
+				const execution = mock<AgentExecution>({ id: 'exec-1' });
+				service.activateExecution(
+					{ execution, needsTitleSync: true, threadCreated: true, inputMessageIds: [] },
+					baseParams,
+				);
+
+				expect(goalBasedTelemetry.trackSessionStarted).toHaveBeenCalledExactlyOnceWith({
+					agentId: 'agent-1',
+					threadId: 'thread-1',
+					userId: 'user-1',
+					runType: 'production',
+					source: 'task',
+				});
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('does not track session start for an existing thread, delegated child thread, or system agent', () => {
+			vi.useFakeTimers();
+			try {
+				const execution = mock<AgentExecution>({ id: 'exec-2' });
+				systemAgentRegistry.register({ agentId: 'assistant', name: 'n8n Assistant' } as never);
+
+				service.activateExecution(
+					{ execution, needsTitleSync: false, threadCreated: false, inputMessageIds: [] },
+					baseParams,
+				);
+				service.activateExecution(
+					{ execution, needsTitleSync: true, threadCreated: true, inputMessageIds: [] },
+					{
+						...baseParams,
+						threadMetadata: { parentThreadId: 'parent-1', parentAgentId: 'agent-0' },
+					},
+				);
+				service.activateExecution(
+					{ execution, needsTitleSync: true, threadCreated: true, inputMessageIds: [] },
+					{ ...baseParams, agentId: 'assistant' },
+				);
+
+				expect(goalBasedTelemetry.trackSessionStarted).not.toHaveBeenCalled();
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 	});
 });
