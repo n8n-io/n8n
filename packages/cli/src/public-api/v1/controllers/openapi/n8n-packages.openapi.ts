@@ -1,7 +1,7 @@
 export const PACKAGE_TAGS = ['N8nPackage'];
 
 export const EXPORT_SUMMARY =
-	'Beta: Export agents, workflows, projects, or shared Preferences as an n8n package';
+	'Beta: Export agents, workflows, projects, or Preferences as an n8n package';
 export const EXPORT_DESCRIPTION =
 	'**Beta** — breaking changes may still occur without major version bump.\n\n' +
 	'Export agents, workflows, and folders, or whole projects, as a gzipped tar\n' +
@@ -24,10 +24,12 @@ export const EXPORT_DESCRIPTION =
 	'do not need it.\n\n' +
 	'Agent definitions include referenced skills, custom tools, and schedules.\n' +
 	'Knowledge base files and runtime data are excluded.\n\n' +
-	'Select shared Preferences with `preferenceIds`, or include project Preferences with ' +
-	'`includePreferences=true`. Personal Preferences stay local. Preference export also needs ' +
-	'`aiPreference:export`. Packages with Preferences use format 3 and ' +
-	'require a destination that supports this format. Older readers reject them.\n';
+	'Select Preferences with `preferenceIds`, or include project Preferences with ' +
+	'`includePreferences=true`. Personal Preferences require explicit IDs and must belong to the caller. ' +
+	'Project Preferences can belong to team or personal projects. Preference export also needs ' +
+	'`aiPreference:export`. Packages with Preferences use format 2 and ' +
+	'require a destination that supports this format. Older readers reject them. ' +
+	'Packages without Preferences keep format 1.\n';
 
 export const EXPORT_422_DESCRIPTION =
 	'A requested workflow cannot be exported because its stored data is invalid. ' +
@@ -85,9 +87,11 @@ export const IMPORT_DESCRIPTION =
 	'returns HTTP 200.\n\n' +
 	'Selected-Agent exports use this endpoint. Agent content is rejected by `/import-selection`, ' +
 	'directory imports, and Promotions before writes.\n\n' +
-	'Shared Preferences keep their UUIDs. Identical content is a no-op. Changed content requires ' +
+	'Preferences keep their UUIDs. Identical content is a no-op. Changed content requires ' +
 	'`preferenceConflictPolicy=replace`; the default is `fail`. `deletedPreferenceIds` removes only ' +
-	'explicit shared UUIDs. Personal Preferences, missing collections, and unselected rows stay local. ' +
+	'explicit UUIDs. Personal Preferences belong to the importing user. An ID owned by another user ' +
+	'blocks the import. Standalone project Preferences use the requested team or personal project. ' +
+	'Missing collections and unselected rows stay local. ' +
 	'Preferences must be available, and protected environments reject ordinary shared writes. ' +
 	'Preference import requires `aiPreference:import`, plus `aiPreference:create`, ' +
 	'`aiPreference:update`, or `aiPreference:delete` for the planned writes. Skipped Preferences ' +

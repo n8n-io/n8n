@@ -126,6 +126,11 @@ export function renderBody(results, { group, runUrl }) {
 				`A manual run skipped the 24-hour gate: ${result.publisher.publishedAt ? 'this digest is less than 24 hours old' : 'the publish time of this digest is unknown'}.`,
 				'',
 			);
+		if (result.gated)
+			lines.push(
+				`The newest digest \`${digestOf(result.gated.newest)}…\` is less than 24 hours old (published ${result.gated.publishedAt}). This PR pins the newest earlier digest of the tag that passed the 24-hour gate.`,
+				'',
+			);
 		const added = [...new Set(result.platforms.flatMap((platform) => platform.addedPackages))];
 		if (added.length > 0)
 			lines.push(`New packages: ${added.map((name) => `\`${name}\``).join(', ')}.`, '');
