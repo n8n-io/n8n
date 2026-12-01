@@ -89,6 +89,7 @@ export class ScopeClient {
 	}
 
 	private async createSandbox(name: string, options: SandboxOptions) {
+		// TODO(CET-1277): pass the task signal, so a cancel stops a create that gets no response.
 		const { id } = await this.client.getOrCreateSandbox({ ...options, name });
 		this.sandboxIds.set(name, id);
 		return id;
