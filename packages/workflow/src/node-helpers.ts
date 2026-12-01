@@ -1924,21 +1924,38 @@ export function carryOverNodeParameters(
 
 /**
  * Returns the connections of a node that do not fit its ports.
+ * A connection does not fit when its port index is out of range, or when the port filter excludes the node on the other end.
  * Each entry is a `[source, target]` pair. The pair holds copies, not the objects in `connectionsBySourceNode`.
  *
  * @param inputs The resolved inputs of the node, from `getNodeInputs`.
  * @param outputs The resolved outputs of the node, from `getNodeOutputs`.
+ * @param getNodeType Gives the type name of a node. Without it, port filters are not checked.
  */
 export function getUnfitNodeConnections(
 	nodeName: string,
 	connectionsBySourceNode: IConnections,
 	inputs: Array<NodeConnectionType | INodeInputConfiguration>,
 	outputs: Array<NodeConnectionType | INodeOutputConfiguration>,
+	getNodeType?: (name: string) => string | undefined,
 ): Array<[IConnection, IConnection]> {
-	const count = (types: NodeConnectionType[], type: NodeConnectionType) =>
-		types.filter((portType) => portType === type).length;
-	const inputTypes = getConnectionTypes(inputs);
-	const outputTypes = getConnectionTypes(outputs);
+	const portsOfType = <
+		T extends NodeConnectionType | INodeInputConfiguration | INodeOutputConfiguration,
+	>(
+		ports: T[],
+		type: NodeConnectionType,
+	) => ports.filter((port) => (typeof port === 'string' ? port : port.type) === type);
+	const isExcluded = (
+		port: NodeConnectionType | INodeInputConfiguration | INodeOutputConfiguration | undefined,
+		otherNodeName: string,
+	) => {
+		const filter = typeof port === 'object' ? port.filter : undefined;
+		const otherType = getNodeType?.(otherNodeName);
+		if (!filter || otherType === undefined) return false;
+		return (
+			(!!filter.nodes?.length && !filter.nodes.includes(otherType)) ||
+			(!!filter.excludedNodes?.length && filter.excludedNodes.includes(otherType))
+		);
+	};
 
 	const unfit: Array<[IConnection, IConnection]> = [];
 	for (const [source, connectionsByType] of Object.entries(connectionsBySourceNode)) {
@@ -1946,10 +1963,14 @@ export function getUnfitNodeConnections(
 			if (!isNodeConnectionType(type)) continue;
 			slots.forEach((slot, index) => {
 				for (const target of slot ?? []) {
-					// Index check only. A port filter (filter.nodes) is not checked.
+					const outputsOfType = portsOfType(outputs, type);
+					const inputsOfType = portsOfType(inputs, target.type);
 					if (
-						(source === nodeName && index >= count(outputTypes, type)) ||
-						(target.node === nodeName && target.index >= count(inputTypes, target.type))
+						(source === nodeName &&
+							(index >= outputsOfType.length || isExcluded(outputsOfType[index], target.node))) ||
+						(target.node === nodeName &&
+							(target.index >= inputsOfType.length ||
+								isExcluded(inputsOfType[target.index], source)))
 					) {
 						unfit.push([{ node: source, type, index }, { ...target }]);
 					}

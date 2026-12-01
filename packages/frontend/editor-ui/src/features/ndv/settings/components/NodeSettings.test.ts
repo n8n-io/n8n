@@ -1072,6 +1072,27 @@ describe('NodeSettings', () => {
 				});
 			});
 
+			it('removes the connection that the port filter of that version excludes', async () => {
+				const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
+					nodeTypes: [
+						typeV1,
+						{
+							...typeV2,
+							outputs: [{ type: 'main', filter: { nodes: ['n8n-nodes-base.other'] } }],
+						} as INodeTypeDescription,
+					],
+					nodes: [otherNode('A')],
+					connections: { [httpNode.name]: { main: [[main('A')]] } },
+				});
+
+				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual({
+					main: [[]],
+				});
+				expect(
+					getByTestId('node-version-change-connections').querySelector('summary'),
+				).toHaveTextContent('1 connection removed');
+			});
+
 			it('keeps the connections when the outputs of that version cannot be read', async () => {
 				const { workflowDocumentStore, queryByTestId } = await renderAndUpdate({
 					nodeTypes: [

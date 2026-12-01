@@ -1437,6 +1437,23 @@ describe('getUnfitNodeConnections', () => {
 		).toEqual([]);
 	});
 
+	it('should return the connections that the port filter excludes', () => {
+		const types: Record<string, string> = { Model: 'ollama', Other: 'openai', Agent: 'agent' };
+		const getNodeType = (name: string) => types[name];
+		const model = { node: 'Agent', type: 'ai_languageModel' as const, index: 0 };
+		const other = { node: 'Agent', type: 'ai_languageModel' as const, index: 0 };
+		const connections: IConnections = {
+			Model: { ai_languageModel: [[model]] },
+			Other: { ai_languageModel: [[other]] },
+		};
+		const inputs = [{ type: 'ai_languageModel' as const, filter: { nodes: ['openai'] } }];
+
+		expect(getUnfitNodeConnections('Agent', connections, inputs, [], getNodeType)).toEqual([
+			[{ node: 'Model', type: 'ai_languageModel', index: 0 }, model],
+		]);
+		expect(getUnfitNodeConnections('Agent', connections, inputs, [])).toEqual([]);
+	});
+
 	it('should skip an empty slot', () => {
 		const connections: IConnections = {
 			Node: { main: [null, [main('A')], null, [main('B')]] },

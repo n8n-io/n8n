@@ -741,6 +741,7 @@ const applyNodeVersion = (targetVersion: number) => {
 				workflowDocumentStore.value.connectionsBySourceNode,
 				NodeHelpers.getNodeInputs(workflow, updatedNode, targetType),
 				NodeHelpers.getNodeOutputs(workflow, updatedNode, targetType),
+				(name) => workflowDocumentStore.value.getNodeByName(name)?.type,
 			)
 		: [];
 	const removedConnections: typeof unfitConnections = [];
