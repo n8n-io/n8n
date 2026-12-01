@@ -1,0 +1,62 @@
+name: 'Util: Close Stale Draft PRs'
+run-name: "${{ github.event_name == 'workflow_dispatch' && format('Util: Close Stale Draft PRs (dry-run={0})', inputs['dry-run']) || '' }}"
+
+# Marks internal draft PRs (branch in this repo, no `community` label) after 14
+# days of inactivity and closes them after 7 more. Community PRs are handled by
+# community-pr-close-stale.yml. This workflow uses its own `stale:draft` label,
+# because that workflow acts on every PR with `Stale`.
+#
+# actions/stale is not used: it can skip drafts, but it cannot process only drafts.
+
+on:
+  schedule:
+    - cron: '0 9 * * 1-5' # weekdays 9:00 UTC
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: 'Dry run: log actions without commenting/closing.'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  close-stale-draft-prs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+      issues: write # comments and labels use the issues API
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
+      FILTER: 'draft:true -label:community -label:automation:v3-sync'
+      JQ: '.[] | select(.isCrossRepository | not) | .number' # skip fork PRs
+    steps:
+      # Close first: marking a PR updates it, so a PR marked in this run is not
+      # closed in the same run. Activity after the mark also updates the PR,
+      # which delays the close.
+      - name: Close drafts marked stale 7+ days ago
+        run: |
+          for pr in $(gh pr list --limit 500 --json number,isCrossRepository --jq "$JQ" \
+            --search "$FILTER label:stale:draft updated:<$(date -u -d '7 days ago' +%F)"); do
+            echo "Close #$pr"
+            [ "$DRY_RUN" = true ] || gh pr close "$pr" --comment \
+              "Closing this draft PR because it had no activity for 3 weeks. The branch is not deleted. To continue, reopen the PR."
+          done
+
+      - name: Mark drafts inactive for 14+ days
+        run: |
+          [ "$DRY_RUN" = true ] || gh label create stale:draft --color D4C5F9 \
+            --description 'Internal draft PR with no recent activity' --force
+          for pr in $(gh pr list --limit 500 --json number,isCrossRepository --jq "$JQ" \
+            --search "$FILTER -label:stale:draft updated:<$(date -u -d '14 days ago' +%F)"); do
+            echo "Mark #$pr"
+            [ "$DRY_RUN" = true ] || {
+              gh pr comment "$pr" --body \
+                "This draft PR has had no activity for 14 days. It will be closed in 7 days if there is no more activity. Push a commit or add a comment to keep it open."
+              gh pr edit "$pr" --add-label stale:draft
+            }
+          done
