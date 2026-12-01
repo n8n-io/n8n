@@ -6323,14 +6323,72 @@ describe('createExecutionAdapter run()', () => {
 
 		await adapter.run('wf-1');
 
-		expect(mockTelemetry.track).toHaveBeenCalledWith('Builder executed workflow', {
-			user_id: 'user-1',
-			thread_id: 'thread-1',
-			workflow_id: 'wf-1',
-			executed_by: 'ai',
-			pinned_node_count: 0,
-			exec_type: 'manual',
-			status: 'success',
+		expect(mockTelemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
+			{
+				user_id: 'user-1',
+				thread_id: 'thread-1',
+				workflow_id: 'wf-1',
+				executed_by: 'ai',
+				pinned_node_count: 0,
+				exec_type: 'manual',
+				run_kind: 'execution',
+				status: 'success',
+			},
+		);
+	});
+
+	describe('a builder verification run', () => {
+		const webhookWorkflow = {
+			id: 'wf-1',
+			nodes: [
+				{
+					id: 'n1',
+					name: 'Webhook',
+					type: 'n8n-nodes-base.webhook',
+					typeVersion: 2,
+					position: [0, 0],
+				},
+			],
+			connections: {},
+		};
+
+		it('is tracked apart from a user-requested run of the same workflow', async () => {
+			const { adapter, mockTelemetry } = createRunAdapterForTests(webhookWorkflow, {
+				execution: makeExecution({ status: 'success' }),
+				threadId: 'thread-1',
+			});
+
+			await adapter.run('wf-1', undefined, {
+				isVerificationRun: true,
+				verificationPinData: { Webhook: [{ body: { name: 'Ada' } }] },
+			});
+			await adapter.run('wf-1', { body: { name: 'Ada' } });
+
+			const tracked = mockTelemetry.track.mock.calls
+				.filter(([event]) => event === TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW)
+				.map(([, properties]) => properties);
+			expect(tracked).toEqual([
+				expect.objectContaining({ exec_type: 'webhook', run_kind: 'verification' }),
+				expect.objectContaining({ exec_type: 'webhook', run_kind: 'execution' }),
+			]);
+		});
+
+		it('is tracked as a verification run when it fails to launch', async () => {
+			const { adapter, mockTelemetry, mockWorkflowRunner } = createRunAdapterForTests(
+				webhookWorkflow,
+				{ threadId: 'thread-1' },
+			);
+			mockWorkflowRunner.run.mockRejectedValueOnce(new Error('Failed to launch'));
+
+			await expect(adapter.run('wf-1', undefined, { isVerificationRun: true })).rejects.toThrow(
+				'Failed to launch',
+			);
+
+			expect(mockTelemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
+				expect.objectContaining({ run_kind: 'verification', status: 'error' }),
+			);
 		});
 	});
 
@@ -6349,7 +6407,7 @@ describe('createExecutionAdapter run()', () => {
 		await adapter.run('wf-1');
 
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
@@ -6376,7 +6434,7 @@ describe('createExecutionAdapter run()', () => {
 		await adapter.run('wf-1');
 
 		const tracked = mockTelemetry.track.mock.calls.find(
-			([event]) => event === 'Builder executed workflow',
+			([event]) => event === TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 		);
 		expect(tracked?.[1].error).not.toContain('jane.doe@example.com');
 		expect(tracked?.[1].error).not.toContain('sk-ant-api03');
@@ -6405,7 +6463,7 @@ describe('createExecutionAdapter run()', () => {
 		expect(result.error).toContain('Account 12 Ridge Road is suspended');
 		// ...but analytics only gets the sanitized message.
 		const tracked = mockTelemetry.track.mock.calls.find(
-			([event]) => event === 'Builder executed workflow',
+			([event]) => event === TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 		);
 		expect(tracked?.[1].error).toContain('Request failed with status code 403');
 		expect(tracked?.[1].error).not.toContain('Ridge Road');
@@ -6433,7 +6491,7 @@ describe('createExecutionAdapter run()', () => {
 			expect.objectContaining({ name: 'TimeoutExecutionCancelledError' }),
 		);
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
@@ -6472,7 +6530,7 @@ describe('createExecutionAdapter run()', () => {
 			expect.objectContaining({ name: 'ManualExecutionCancelledError' }),
 		);
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
@@ -6498,7 +6556,7 @@ describe('createExecutionAdapter run()', () => {
 		await expect(adapter.run('wf-1')).rejects.toThrow(launchError);
 
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
@@ -6857,7 +6915,7 @@ describe('createExecutionAdapter run()', () => {
 		expect(result.nodeErrors).toEqual([{ nodeName: 'Schedule Trigger', message: reason }]);
 		// Redaction strips the saved reason, so telemetry gets it from the check.
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				status: 'error',
 				error: 'Node "Schedule Trigger" uses the credential "Bot", which you cannot use',
@@ -6889,7 +6947,7 @@ describe('createExecutionAdapter run()', () => {
 		expect(mockWorkflowRunner.run).not.toHaveBeenCalled();
 		// The description names the project, so telemetry gets the message only.
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({ status: 'error', error: message }),
 		);
 	});
@@ -7158,7 +7216,7 @@ describe('createExecutionAdapter runStep()', () => {
 		});
 		expect(harness.mockWorkflowRunner.run).not.toHaveBeenCalled();
 		expect(harness.mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({ status: 'error' }),
 		);
 	});
@@ -7440,10 +7498,11 @@ describe('createExecutionAdapter runStep()', () => {
 		);
 
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				exec_type: 'step',
+				run_kind: 'step',
 				input_mode: 'mocked',
 			}),
 		);
