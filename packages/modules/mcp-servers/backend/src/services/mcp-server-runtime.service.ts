@@ -15,17 +15,12 @@ import type { SecurityContext } from '@n8n/permissions';
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
-import {
-	AgentToolPort,
-	type AgentToolRefusal,
-	type AgentToolRunResult,
-} from '../ports/agent-tool.port';
+import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import {
 	WorkflowToolPort,
 	type WorkflowToolInputSchema,
 	type WorkflowToolRefusal,
-	type WorkflowToolRunResult,
 } from '../ports/workflow-tool.port';
 import {
 	applyFixedInputs,
@@ -305,25 +300,18 @@ export class McpServerRuntimeService {
 			return { invalidInput: AGENT_MISSING_MESSAGE };
 		}
 
-		const release = this.runCap.tryAcquire(server.id);
-		if (!release) return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
-
-		let run: AgentToolRunResult;
-		try {
-			run = await this.agents.run(
-				server.projectId,
-				agentId,
-				message,
-				{ serverId: server.id, userId: caller.userId },
-				{ waitMs: RUN_WAIT_MS, maxRunMs: AGENT_MAX_RUN_MS },
-			);
-		} catch (error) {
-			release();
-			throw error;
-		}
-
-		if ('finished' in run) run.finished.then(release, release);
-		else release();
+		const run = await this.inRunSlot(
+			server.id,
+			async () =>
+				await this.agents.run(
+					server.projectId,
+					agentId,
+					message,
+					{ serverId: server.id, userId: caller.userId },
+					{ waitMs: RUN_WAIT_MS, maxRunMs: AGENT_MAX_RUN_MS },
+				),
+		);
+		if (!run) return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
 
 		switch (run.status) {
 			case 'refused':
@@ -348,22 +336,14 @@ export class McpServerRuntimeService {
 			return { status: 'error', result: errorResult(prepared.error) };
 		}
 
-		const release = this.runCap.tryAcquire(server.id);
-		if (!release) return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
-
-		let run: WorkflowToolRunResult;
-		try {
-			run = await this.workflows.run(server.projectId, workflowId, prepared.input, {
-				waitMs: RUN_WAIT_MS,
-			});
-		} catch (error) {
-			release();
-			throw error;
-		}
-
-		// A started run holds its slot until the execution finishes, also after the wait.
-		if ('finished' in run) run.finished.then(release, release);
-		else release();
+		const run = await this.inRunSlot(
+			server.id,
+			async () =>
+				await this.workflows.run(server.projectId, workflowId, prepared.input, {
+					waitMs: RUN_WAIT_MS,
+				}),
+		);
+		if (!run) return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
 
 		switch (run.status) {
 			case 'refused':
@@ -390,6 +370,25 @@ export class McpServerRuntimeService {
 			default:
 				return { status: 'error', result: errorResult(RUN_STATUS_MESSAGES[run.status]) };
 		}
+	}
+
+	private async inRunSlot<T extends object>(
+		serverId: string,
+		start: () => Promise<T>,
+	): Promise<T | null> {
+		const release = this.runCap.tryAcquire(serverId);
+		if (!release) return null;
+		let run: T;
+		try {
+			run = await start();
+		} catch (error) {
+			release();
+			throw error;
+		}
+		// A started run holds its slot until the execution finishes, also after the wait.
+		if ('finished' in run && run.finished instanceof Promise) run.finished.then(release, release);
+		else release();
+		return run;
 	}
 
 	/**

@@ -4,10 +4,13 @@ import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
+import { AgentChatExecutionService } from '@/modules/agents/agent-chat-execution.service';
 import { AgentExecutionOrchestratorService } from '@/modules/agents/agent-execution-orchestrator.service';
+import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import { runRequiresApproval } from '@/modules/agents/agent-public-run.service';
 import { SESSION_STOPPED_REASON } from '@/modules/agents/agent-session-stop-reason';
 import { AgentsService } from '@/modules/agents/agents.service';
+import type { AgentExecution } from '@/modules/agents/entities/agent-execution.entity';
 import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
@@ -16,6 +19,10 @@ import { AgentToolAdapter } from '../agent-tool.adapter';
 vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
 vi.mock('@/modules/agents/agents.service', () => ({ AgentsService: class {} }));
 vi.mock('@/modules/agents/agent-public-run.service', () => ({ runRequiresApproval: vi.fn() }));
+vi.mock('@/modules/agents/agent-execution.service', () => ({ AgentExecutionService: class {} }));
+vi.mock('@/modules/agents/agent-chat-execution.service', () => ({
+	AgentChatExecutionService: class {},
+}));
 vi.mock('@/modules/agents/agent-execution-orchestrator.service', () => ({
 	AgentExecutionOrchestratorService: class {},
 }));
@@ -46,15 +53,27 @@ async function* chunks(...items: AgentExecutionStreamChunk[]) {
 	for (const item of items) yield await Promise.resolve(item);
 }
 
-function setup({ active = true } = {}) {
+function setup({ active = true, enabled = true } = {}) {
 	const agents = mock<AgentsService>();
 	const orchestrator = mock<AgentExecutionOrchestratorService>();
+	const executions = mock<AgentExecutionService>();
+	const chatExecution = mock<AgentChatExecutionService>();
 	Container.set(AgentsService, agents);
 	Container.set(AgentExecutionOrchestratorService, orchestrator);
-	const moduleRegistry = mock<ModuleRegistry>();
-	moduleRegistry.isActive.mockReturnValue(active);
+	Container.set(AgentExecutionService, executions);
+	Container.set(AgentChatExecutionService, chatExecution);
+	const moduleRegistry = {
+		isActive: () => active,
+		settings: new Map([['agents', { enabled }]]),
+	} as unknown as ModuleRegistry;
 	vi.mocked(runRequiresApproval).mockReturnValue(false);
-	return { adapter: new AgentToolAdapter(moduleRegistry, mock<Logger>()), agents, orchestrator };
+	return {
+		adapter: new AgentToolAdapter(moduleRegistry, mock<Logger>()),
+		agents,
+		orchestrator,
+		executions,
+		chatExecution,
+	};
 }
 
 describe('AgentToolAdapter', () => {
@@ -64,7 +83,17 @@ describe('AgentToolAdapter', () => {
 
 	afterEach(() => {
 		Container.reset();
-		vi.useRealTimers();
+	});
+
+	it('lets a user add agents only with agent:list and agent:execute in the project', async () => {
+		const { adapter } = setup();
+		const user = mock<User>();
+		vi.mocked(userHasScopes).mockResolvedValue(false);
+
+		await expect(adapter.canAddAgents(user, PROJECT_ID)).resolves.toBe(false);
+		expect(userHasScopes).toHaveBeenCalledWith(user, ['agent:list', 'agent:execute'], false, {
+			projectId: PROJECT_ID,
+		});
 	});
 
 	describe('list', () => {
@@ -93,8 +122,11 @@ describe('AgentToolAdapter', () => {
 			]);
 		});
 
-		it('lists nothing when agents are off', async () => {
-			const { adapter, agents } = setup({ active: false });
+		it.each([
+			['the module is off', { active: false }],
+			['an admin turned agents off', { enabled: false }],
+		])('lists nothing when %s', async (_name, options) => {
+			const { adapter, agents } = setup(options);
 
 			await expect(adapter.list(PROJECT_ID)).resolves.toEqual([]);
 			expect(agents.findByProjectId).not.toHaveBeenCalled();
@@ -133,39 +165,50 @@ describe('AgentToolAdapter', () => {
 			agents.findById.mockResolvedValue(agent());
 			vi.mocked(runRequiresApproval).mockReturnValue(true);
 
-			await expect(adapter.check(PROJECT_ID, 'agent-1')).resolves.toEqual({
+			await expect(adapter.describe(PROJECT_ID, 'agent-1')).resolves.toEqual({
 				callable: false,
 				reason: 'needs_approval',
 			});
 		});
 
-		it('refuses every agent when agents are off', async () => {
-			const { adapter } = setup({ active: false });
+		it.each([{ active: false }, { enabled: false }])(
+			'refuses every agent when agents are off (%o)',
+			async (options) => {
+				const { adapter } = setup(options);
 
-			await expect(adapter.check(PROJECT_ID, 'agent-1')).resolves.toEqual({
-				callable: false,
-				reason: 'agents_disabled',
-			});
-		});
+				await expect(adapter.describe(PROJECT_ID, 'agent-1')).resolves.toEqual({
+					callable: false,
+					reason: 'agents_disabled',
+				});
+			},
+		);
 	});
 
 	describe('inspect', () => {
-		it.each([
-			[true, 'Write well.'],
-			[false, null],
-		])('gives the instructions only when the user can read agents (%s)', async (canRead, text) => {
+		it('gives the name and the published instructions to a user who can read agents', async () => {
 			const { adapter, agents } = setup();
 			agents.findById.mockResolvedValue(agent());
-			vi.mocked(userHasScopes).mockResolvedValue(canRead);
+			vi.mocked(userHasScopes).mockResolvedValue(true);
 
 			await expect(adapter.inspect(PROJECT_ID, 'agent-1', mock<User>())).resolves.toEqual({
 				sourceName: 'Copywriter',
-				instructions: text,
+				instructions: 'Write well.',
 			});
 			expect(agents.findById).toHaveBeenCalledWith('agent-1', PROJECT_ID);
 			expect(userHasScopes).toHaveBeenCalledWith(expect.anything(), ['agent:read'], false, {
 				projectId: PROJECT_ID,
 			});
+		});
+
+		it('gives nothing to a user who cannot read agents', async () => {
+			const { adapter, agents } = setup();
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+
+			await expect(adapter.inspect(PROJECT_ID, 'agent-1', mock<User>())).resolves.toEqual({
+				sourceName: null,
+				instructions: null,
+			});
+			expect(agents.findById).not.toHaveBeenCalled();
 		});
 	});
 
@@ -181,13 +224,21 @@ describe('AgentToolAdapter', () => {
 			expect(orchestrator.executeForChatPublished).not.toHaveBeenCalled();
 		});
 
-		it('runs the published agent in a new thread with no shared memory, and returns its text', async () => {
+		it('runs the published agent in a new thread with no shared memory, and returns its last text', async () => {
 			const { adapter, agents, orchestrator } = setup();
 			agents.findById.mockResolvedValue(agent());
 			orchestrator.executeForChatPublished.mockImplementation(() =>
 				chunks(
-					{ type: 'text-delta', id: '1', delta: 'Here is ' },
+					{ type: 'text-delta', id: '1', delta: 'Let me look at the brand guide. ' },
+					{
+						type: 'tool-call',
+						toolCallId: 'call-1',
+						toolName: 'read_guide',
+						input: {},
+					} as AgentExecutionStreamChunk,
+					{ type: 'text-delta', id: '2', delta: 'Here is ' },
 					{ type: 'text-delta', id: '1', delta: 'your post.' },
+					{ type: 'finish', finishReason: 'stop' },
 				),
 			);
 
@@ -209,7 +260,26 @@ describe('AgentToolAdapter', () => {
 				episodicScope: { disabled: true },
 				memory: { resourceId: 'mcp-server:server-1:user:user-1' },
 			});
+			expect(firstConfig.memory.threadId).toMatch(/^agent-1:mcp-server:[0-9a-f-]{36}$/);
 			expect(firstConfig.memory.threadId).not.toBe(secondConfig.memory.threadId);
+			expect(firstConfig.sandboxPrincipalHash).toBe(secondConfig.sandboxPrincipalHash);
+		});
+
+		it('keeps the thread id within the 128 characters of the database column', async () => {
+			const { adapter, agents, orchestrator } = setup();
+			agents.findById.mockResolvedValue(agent({ id: 'a'.repeat(36) }));
+			orchestrator.executeForChatPublished.mockReturnValue(chunks());
+
+			await adapter.run(
+				PROJECT_ID,
+				'a'.repeat(36),
+				'Hi',
+				{ serverId: 's'.repeat(36), userId: 'u'.repeat(36) },
+				OPTIONS,
+			);
+
+			const [[config]] = orchestrator.executeForChatPublished.mock.calls;
+			expect(config.memory.threadId.length).toBeLessThanOrEqual(128);
 		});
 
 		it.each([
@@ -231,8 +301,24 @@ describe('AgentToolAdapter', () => {
 			});
 		});
 
-		it('returns an error when the run waits for an approval', async () => {
+		it.each([
+			['guardrail', 'limit that its builder set'],
+			['max-iterations', 'step limit'],
+			['cancelled', 'stopped before it finished'],
+		] as const)('returns an error for a run that finished with %s', async (finishReason, text) => {
 			const { adapter, agents, orchestrator } = setup();
+			agents.findById.mockResolvedValue(agent());
+			orchestrator.executeForChatPublished.mockReturnValue(
+				chunks({ type: 'text-delta', id: '1', delta: 'Partial' }, { type: 'finish', finishReason }),
+			);
+
+			const result = await adapter.run(PROJECT_ID, 'agent-1', 'Hi', CALLER, OPTIONS);
+
+			expect(result).toMatchObject({ status: 'error', message: expect.stringContaining(text) });
+		});
+
+		it('cancels a run that waits for an approval, and returns an error', async () => {
+			const { adapter, agents, orchestrator, executions, chatExecution } = setup();
 			agents.findById.mockResolvedValue(agent());
 			orchestrator.executeForChatPublished.mockReturnValue(
 				chunks({
@@ -242,6 +328,7 @@ describe('AgentToolAdapter', () => {
 					toolName: 'send_email',
 				} as AgentExecutionStreamChunk),
 			);
+			executions.findLatestSuspendedRun.mockResolvedValue(mock<AgentExecution>({ id: 'exec-1' }));
 
 			const result = await adapter.run(PROJECT_ID, 'agent-1', 'Hi', CALLER, OPTIONS);
 
@@ -249,6 +336,13 @@ describe('AgentToolAdapter', () => {
 				status: 'error',
 				message: expect.stringContaining('waits for an approval'),
 			});
+			const [[config]] = orchestrator.executeForChatPublished.mock.calls;
+			expect(executions.findLatestSuspendedRun).toHaveBeenCalledWith(config.memory.threadId);
+			expect(chatExecution.cancelSessionSuspension).toHaveBeenCalledWith(
+				'agent-1',
+				config.memory.threadId,
+				'exec-1',
+			);
 		});
 
 		it('answers "running" after the wait, and stops the run cleanly at the hard limit', async () => {

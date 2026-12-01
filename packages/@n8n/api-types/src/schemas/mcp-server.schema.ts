@@ -235,9 +235,6 @@ export const mcpServerAgentToolCandidateReasonSchema = z.enum([
 	...mcpServerAgentUnavailableReasonSchema.options,
 	'already_added',
 ]);
-export type McpServerAgentToolCandidateReason = z.infer<
-	typeof mcpServerAgentToolCandidateReasonSchema
->;
 
 /**
  * Why a tool is broken. A broken tool stays in the list, and a call returns the reason.
@@ -247,6 +244,7 @@ export type McpServerAgentToolCandidateReason = z.infer<
 export const mcpServerToolBrokenReasonSchema = z.enum([
 	...mcpServerWorkflowUnavailableReasonSchema.options,
 	'needs_approval',
+	'agents_disabled',
 	'deleted',
 	'moved',
 	'invalid_fixed_value',

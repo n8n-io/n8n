@@ -19,7 +19,7 @@ import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { BadRequestError, PaymentRequiredError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, PaymentRequiredError } from '@n8n/errors';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServer } from '../database/entities/mcp-server.entity';
@@ -115,13 +115,11 @@ function toBrokenReason(refusal: WorkflowToolRefusal): McpServerToolBrokenReason
 }
 
 function toAgentBrokenReason(refusal: AgentToolRefusal): McpServerToolBrokenReason {
-	return refusal === 'not_found' || refusal === 'agents_disabled' ? 'deleted' : refusal;
+	return refusal === 'not_found' ? 'deleted' : refusal;
 }
 
 function agentRefusalMessage(agentId: string, refusal: AgentToolRefusal): string {
-	return refusal === 'not_found' || refusal === 'moved' || refusal === 'agents_disabled'
-		? `The project has no agent "${agentId}".`
-		: `The agent "${agentId}" cannot be a tool: ${refusal}.`;
+	return `The agent "${agentId}" cannot be a tool: ${toAgentBrokenReason(refusal)}.`;
 }
 
 function targetIdsOf(tools: McpServerTool[], kind: McpServerToolKind): Set<string | null> {
@@ -466,9 +464,11 @@ export class McpServerToolsService {
 	}
 
 	async listAgentCandidates(
+		user: User,
 		projectId: string,
 		serverId: string,
 	): Promise<McpServerAgentToolCandidate[]> {
+		await this.assertCanAddAgents(user, projectId);
 		const server = await this.findServer(projectId, serverId);
 		const [agents, tools] = await Promise.all([
 			this.agents.list(projectId),
@@ -476,22 +476,22 @@ export class McpServerToolsService {
 		]);
 		const added = targetIdsOf(tools, 'agent');
 		return agents
-			.map(({ agentId, name, description, reason }) => ({
-				agentId,
-				name,
-				description,
-				reason: added.has(agentId) ? ('already_added' as const) : reason,
+			.map((agent) => ({
+				...agent,
+				reason: added.has(agent.agentId) ? ('already_added' as const) : agent.reason,
 			}))
 			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 
 	async addAgentTool(
+		user: User,
 		projectId: string,
 		serverId: string,
 		agentId: string,
 		actor: McpServerActor,
 		options?: { toolName?: string; description?: string; draftSource?: McpServerToolDraftSource },
 	): Promise<McpServerToolResponse> {
+		await this.assertCanAddAgents(user, projectId);
 		const server = await this.findServer(projectId, serverId);
 		const existing = await this.tools.listByServer(server.id);
 		if (targetIdsOf(existing, 'agent').has(agentId)) {
@@ -742,6 +742,7 @@ export class McpServerToolsService {
 		},
 		actor: McpServerActor,
 	): Promise<McpServerWorkflowToolDraftResponse> {
+		await this.assertCanAddAgents(user, projectId);
 		const server = await this.findServer(projectId, serverId);
 		const track = (status: McpServerToolDraftStatus) =>
 			this.events.emit('mcp-server-tool-drafted', {
@@ -985,6 +986,14 @@ export class McpServerToolsService {
 		await this.tools.deleteInServer(tool.serverId, tool.id);
 	}
 
+	private async assertCanAddAgents(user: User, projectId: string): Promise<void> {
+		if (!(await this.agents.canAddAgents(user, projectId))) {
+			throw new ForbiddenError(
+				'You need the permission to list and run the agents of this project.',
+			);
+		}
+	}
+
 	private async findServer(projectId: string, serverId: string): Promise<McpServer> {
 		const server = isId(serverId) ? await this.servers.findInProject(projectId, serverId) : null;
 		if (!server) throw new McpServerNotFoundError();
@@ -1016,8 +1025,8 @@ export class McpServerToolsService {
 			case 'workflow':
 				return await this.workflowBrokenReason(projectId, tool, tool.targetId);
 			case 'agent': {
-				const check = await this.agents.check(projectId, tool.targetId);
-				return check.callable ? null : toAgentBrokenReason(check.reason);
+				const described = await this.agents.describe(projectId, tool.targetId);
+				return described.callable ? null : toAgentBrokenReason(described.reason);
 			}
 			default:
 				return null;

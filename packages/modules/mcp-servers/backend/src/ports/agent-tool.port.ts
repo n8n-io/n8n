@@ -7,8 +7,6 @@ export type AgentToolRefusal =
 	| 'moved'
 	| 'agents_disabled';
 
-export type AgentToolCheck = { callable: true } | { callable: false; reason: AgentToolRefusal };
-
 export interface AgentToolListItem {
 	agentId: string;
 	name: string;
@@ -35,7 +33,7 @@ export interface AgentToolRunOptions {
 	maxRunMs: number;
 }
 
-export type AgentToolStartedRun = { finished: Promise<void> } & (
+type AgentToolStartedRun = { finished: Promise<void> } & (
 	| { status: 'success'; text: string }
 	| { status: 'error'; message: string | null }
 	| { status: 'running' }
@@ -46,9 +44,9 @@ export type AgentToolRunResult =
 	| AgentToolStartedRun;
 
 export abstract class AgentToolPort {
-	abstract list(projectId: string): Promise<AgentToolListItem[]>;
+	abstract canAddAgents(user: User, projectId: string): Promise<boolean>;
 
-	abstract check(projectId: string, agentId: string): Promise<AgentToolCheck>;
+	abstract list(projectId: string): Promise<AgentToolListItem[]>;
 
 	abstract describe(projectId: string, agentId: string): Promise<AgentToolDescription>;
 

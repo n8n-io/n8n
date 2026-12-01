@@ -2,7 +2,6 @@ import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
 	AgentToolPort,
 	type AgentToolCaller,
-	type AgentToolCheck,
 	type AgentToolDescription,
 	type AgentToolInspection,
 	type AgentToolListItem,
@@ -22,22 +21,34 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 const MCP_SERVER_AGENT_INTEGRATION_TYPE = 'mcp_server';
 
 const APPROVAL_MESSAGE =
-	'The agent waits for an approval, and an AI client cannot give one. Ask a builder of the server to fix it.';
+	'The agent waits for an approval or an input, and an AI client cannot give one. Ask a builder of the server to fix it.';
+
+const STOPPED_MESSAGES: Partial<Record<string, string>> = {
+	guardrail: 'The agent stopped at a limit that its builder set, for example its budget.',
+	'max-iterations': 'The agent reached its step limit before it finished.',
+	cancelled: 'The agent run was stopped before it finished.',
+};
 
 type RunAnswer = { status: 'success'; text: string } | { status: 'error'; message: string | null };
 
 async function runServices() {
 	const [
 		{ AgentExecutionOrchestratorService },
+		{ AgentExecutionService },
+		{ AgentChatExecutionService },
 		{ hashAgentSandboxPrincipal },
 		{ SESSION_STOPPED_REASON },
 	] = await Promise.all([
 		import('@/modules/agents/agent-execution-orchestrator.service.js'),
+		import('@/modules/agents/agent-execution.service.js'),
+		import('@/modules/agents/agent-chat-execution.service.js'),
 		import('@/modules/agents/agent-sandbox-principal.js'),
 		import('@/modules/agents/agent-session-stop-reason.js'),
 	]);
 	return {
 		orchestrator: Container.get(AgentExecutionOrchestratorService),
+		executions: Container.get(AgentExecutionService),
+		chatExecution: Container.get(AgentChatExecutionService),
 		hashAgentSandboxPrincipal,
 		SESSION_STOPPED_REASON,
 	};
@@ -55,6 +66,17 @@ function publishedConfig(agent: Pick<Agent, 'activeVersionId' | 'activeVersion'>
 	return agent.activeVersionId ? (agent.activeVersion?.schema ?? null) : null;
 }
 
+function unavailableReason(
+	agent: Pick<Agent, 'activeVersionId' | 'activeVersion' | 'integrations'>,
+	runRequiresApproval: (config: Pick<Agent, 'schema' | 'integrations'>) => boolean,
+) {
+	const published = publishedConfig(agent);
+	if (!published) return 'not_published';
+	return runRequiresApproval({ schema: published, integrations: agent.integrations })
+		? 'needs_approval'
+		: null;
+}
+
 @Service()
 export class AgentToolAdapter extends AgentToolPort {
 	constructor(
@@ -64,56 +86,47 @@ export class AgentToolAdapter extends AgentToolPort {
 		super();
 	}
 
+	async canAddAgents(user: User, projectId: string): Promise<boolean> {
+		return await userHasScopes(user, ['agent:list', 'agent:execute'], false, { projectId });
+	}
+
 	async list(projectId: string): Promise<AgentToolListItem[]> {
-		if (!this.agentsActive()) return [];
+		if (!this.agentsEnabled()) return [];
 		const { agents, runRequiresApproval } = await agentServices();
 		const projectAgents = await agents.findByProjectId(projectId);
 		return projectAgents
 			.filter((agent) => !agent.isArchived)
-			.map((agent) => {
-				const published = publishedConfig(agent);
-				return {
-					agentId: agent.id,
-					name: agent.name,
-					description: (published ?? agent.schema)?.description || null,
-					reason: !published
-						? 'not_published'
-						: runRequiresApproval({ schema: published, integrations: agent.integrations })
-							? 'needs_approval'
-							: null,
-				};
-			});
-	}
-
-	async check(projectId: string, agentId: string): Promise<AgentToolCheck> {
-		const described = await this.describe(projectId, agentId);
-		return described.callable ? { callable: true } : described;
+			.map((agent) => ({
+				agentId: agent.id,
+				name: agent.name,
+				description: (publishedConfig(agent) ?? agent.schema)?.description || null,
+				reason: unavailableReason(agent, runRequiresApproval),
+			}));
 	}
 
 	async describe(projectId: string, agentId: string): Promise<AgentToolDescription> {
-		if (!this.agentsActive()) return { callable: false, reason: 'agents_disabled' };
+		if (!this.agentsEnabled()) return { callable: false, reason: 'agents_disabled' };
 		const { agents, runRequiresApproval } = await agentServices();
 		const agent = await agents.findById(agentId);
 		if (!agent || agent.isArchived) return { callable: false, reason: 'not_found' };
 		if (agent.projectId !== projectId) return { callable: false, reason: 'moved' };
-		const published = publishedConfig(agent);
-		if (!published) return { callable: false, reason: 'not_published' };
-		if (runRequiresApproval({ schema: published, integrations: agent.integrations })) {
-			return { callable: false, reason: 'needs_approval' };
-		}
-		return { callable: true, name: agent.name, description: published.description || null };
+		const reason = unavailableReason(agent, runRequiresApproval);
+		if (reason) return { callable: false, reason };
+		return {
+			callable: true,
+			name: agent.name,
+			description: publishedConfig(agent)?.description || null,
+		};
 	}
 
 	async inspect(projectId: string, agentId: string, user: User): Promise<AgentToolInspection> {
-		if (!this.agentsActive()) return { sourceName: null, instructions: null };
+		const hidden = { sourceName: null, instructions: null };
+		if (!this.moduleRegistry.isActive('agents')) return hidden;
+		if (!(await userHasScopes(user, ['agent:read'], false, { projectId }))) return hidden;
 		const { agents } = await agentServices();
 		const agent = await agents.findById(agentId, projectId);
-		if (!agent || agent.isArchived) return { sourceName: null, instructions: null };
-		const canRead = await userHasScopes(user, ['agent:read'], false, { projectId });
-		return {
-			sourceName: agent.name,
-			instructions: canRead ? (publishedConfig(agent)?.instructions ?? null) : null,
-		};
+		if (!agent || agent.isArchived) return hidden;
+		return { sourceName: agent.name, instructions: publishedConfig(agent)?.instructions ?? null };
 	}
 
 	async run(
@@ -126,11 +139,11 @@ export class AgentToolAdapter extends AgentToolPort {
 		const described = await this.describe(projectId, agentId);
 		if (!described.callable) return { status: 'refused', reason: described.reason };
 
-		const { orchestrator, hashAgentSandboxPrincipal, SESSION_STOPPED_REASON } = await runServices();
+		const services = await runServices();
 		const resourceId = `mcp-server:${caller.serverId}:user:${caller.userId}`;
-		const threadId = `${agentId}:${resourceId}:${randomUUID()}`;
+		const threadId = `${agentId}:mcp-server:${randomUUID()}`;
 		const controller = new AbortController();
-		const stream = orchestrator.executeForChatPublished({
+		const stream = services.orchestrator.executeForChatPublished({
 			agentId,
 			projectId,
 			message,
@@ -138,16 +151,21 @@ export class AgentToolAdapter extends AgentToolPort {
 			integrationType: MCP_SERVER_AGENT_INTEGRATION_TYPE,
 			allowBackgroundTasks: false,
 			episodicScope: { disabled: true },
-			sandboxPrincipalHash: hashAgentSandboxPrincipal({
+			sandboxPrincipalHash: services.hashAgentSandboxPrincipal({
 				type: 'project-session',
 				projectId,
-				sessionId: threadId,
+				sessionId: resourceId,
 			}),
 			abortSignal: controller.signal,
 		});
 
-		const hardStop = setTimeout(() => controller.abort(SESSION_STOPPED_REASON), maxRunMs);
-		const outcome = this.readAnswer(stream).finally(() => clearTimeout(hardStop));
+		const hardStop = setTimeout(() => controller.abort(services.SESSION_STOPPED_REASON), maxRunMs);
+		const outcome = this.readAnswer(stream, async () => {
+			const execution = await services.executions.findLatestSuspendedRun(threadId);
+			if (execution) {
+				await services.chatExecution.cancelSessionSuspension(agentId, threadId, execution.id);
+			}
+		}).finally(() => clearTimeout(hardStop));
 		const finished = outcome.then(() => undefined);
 		const waitEnd = new AbortController();
 		const settled = await Promise.race([
@@ -158,27 +176,45 @@ export class AgentToolAdapter extends AgentToolPort {
 		return settled === 'running' ? { status: 'running', finished } : { ...settled, finished };
 	}
 
-	private async readAnswer(stream: AsyncGenerator<AgentExecutionStreamChunk>): Promise<RunAnswer> {
+	private async readAnswer(
+		stream: AsyncGenerator<AgentExecutionStreamChunk>,
+		cancelSuspension: () => Promise<void>,
+	): Promise<RunAnswer> {
 		let text = '';
 		let suspended = false;
+		let stoppedMessage: string | undefined;
 		let failure: unknown;
 		try {
 			for await (const chunk of stream) {
 				if (chunk.type === 'error') failure ??= chunk.error;
+				else if (chunk.type === 'tool-call') text = '';
 				else if (chunk.type === 'text-delta') text += chunk.delta;
 				else if (chunk.type === 'tool-call-suspended') suspended = true;
+				else if (chunk.type === 'finish') stoppedMessage = STOPPED_MESSAGES[chunk.finishReason];
 			}
 		} catch (error) {
 			failure ??= error;
 		}
-		if (suspended) return { status: 'error', message: APPROVAL_MESSAGE };
-		if (failure === undefined) return { status: 'success', text };
+		if (suspended) {
+			await cancelSuspension().catch((error: unknown) =>
+				this.logger.error('Could not cancel a parked agent run of a custom MCP server.', { error }),
+			);
+			return { status: 'error', message: APPROVAL_MESSAGE };
+		}
+		if (failure === undefined) {
+			return stoppedMessage
+				? { status: 'error', message: stoppedMessage }
+				: { status: 'success', text };
+		}
 		if (failure instanceof UserError) return { status: 'error', message: failure.message };
 		this.logger.error('An agent tool of a custom MCP server failed.', { error: failure });
 		return { status: 'error', message: null };
 	}
 
-	private agentsActive() {
-		return this.moduleRegistry.isActive('agents');
+	private agentsEnabled() {
+		return (
+			this.moduleRegistry.isActive('agents') &&
+			this.moduleRegistry.settings.get('agents')?.enabled !== false
+		);
 	}
 }

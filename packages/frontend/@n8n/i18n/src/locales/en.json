@@ -2784,6 +2784,7 @@
 	"mcpServers.tools.broken.callout.incompatible_nodes": "The workflow uses a node that cannot run as a tool. Calls return an error until you remove the node.",
 	"mcpServers.tools.broken.callout.caller_policy": "The workflow settings do not allow calls from other workflows. Calls return an error until you change the settings.",
 	"mcpServers.tools.broken.callout.needs_approval": "The agent uses a tool that needs an approval, and an AI client cannot give one. Calls return an error until you remove the approval from the agent.",
+	"mcpServers.tools.broken.callout.agents_disabled": "Agents are turned off on this instance. Calls return an error until an admin turns them on again.",
 	"mcpServers.tools.broken.callout.invalid_fixed_value": "A fixed input value no longer matches the type of the workflow trigger input. Calls return an error until you update the value in Advanced.",
 	"mcpServers.picker.title": "Add workflows",
 	"mcpServers.picker.description": "Workflows that this project owns. A workflow that another project shares with this project cannot be a tool. Each tool must be published and start with the trigger \"When Executed by Another Workflow\". A workflow that cannot be a tool shows the reason.",

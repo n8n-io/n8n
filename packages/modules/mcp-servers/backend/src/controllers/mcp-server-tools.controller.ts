@@ -39,7 +39,11 @@ export class McpServerToolsController {
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.toolCandidates)
 	async agentCandidates(req: ToolsRequest) {
 		await this.flagGate.assertEnabled();
-		return await this.toolsService.listAgentCandidates(req.params.projectId, req.params.serverId);
+		return await this.toolsService.listAgentCandidates(
+			req.user,
+			req.params.projectId,
+			req.params.serverId,
+		);
 	}
 
 	@Post('/agent-tools')
@@ -48,6 +52,7 @@ export class McpServerToolsController {
 		await this.flagGate.assertEnabled();
 		const { agentId, ...options } = dto;
 		return await this.toolsService.addAgentTool(
+			req.user,
 			req.params.projectId,
 			req.params.serverId,
 			agentId,

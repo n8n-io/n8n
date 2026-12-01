@@ -1,6 +1,7 @@
 import type { McpServerAgentToolCandidate, McpServerToolResponse } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
-import { createTeamProject, linkUserToProject } from '@n8n/backend-test-utils';
+import { createTeamProject, linkUserToProject, testModules } from '@n8n/backend-test-utils';
+import { TextDraftPort } from '@n8n/backend-module-mcp-servers';
 import {
 	clearMcpServerTables,
 	createMcpServer,
@@ -20,9 +21,13 @@ import { createAgent } from '../shared/db/agents';
 import { createMember, createOwner } from '../shared/db/users';
 import * as utils from '../shared/utils/';
 
+beforeAll(async () => {
+	await testModules.loadModules(['agents']);
+});
+
 const testServer = utils.setupTestServer({
 	endpointGroups: ['mcp-servers'],
-	modules: ['mcp-servers', 'agents'],
+	modules: ['mcp-servers'],
 });
 
 const PUBLISHED_SCHEMA = {
@@ -235,6 +240,34 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/agent-tools', () => {
 
 		expect((await add()).status).toBe(200);
 		expect((await add()).status).toBe(409);
+	});
+});
+
+describe('POST /projects/:projectId/mcp-servers/:serverId/agent-tool-draft', () => {
+	it('drafts the text of an agent from its name and description, and saves no tool', async () => {
+		const serverId = await createServer();
+		const agent = await createPublishedAgent('Copywriter');
+		const drafts = Container.get(TextDraftPort);
+		vi.spyOn(drafts, 'isAvailable').mockResolvedValue(true);
+		const draft = vi.spyOn(drafts, 'draft').mockResolvedValue({
+			status: 'drafted',
+			text: '{"toolName": "write_post", "description": "Writes a marketing post."}',
+		});
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/agent-tool-draft`)
+			.send({ agentId: agent.id })
+			.expect(200);
+
+		expect(response.body.data).toEqual({
+			status: 'drafted',
+			toolName: 'write_post',
+			description: 'Writes a marketing post.',
+		});
+		expect(draft.mock.calls[0][1]).toContain('Agent description: Writes on-brand posts.');
+		expect(draft.mock.calls[0][1]).not.toContain(PUBLISHED_SCHEMA.instructions);
+		expect(await findMcpServerTools(serverId)).toEqual([]);
 	});
 });
 
