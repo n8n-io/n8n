@@ -1039,6 +1039,78 @@ describe('NodeExecutionContext', () => {
 			expect(filterValue.conditions[0].rightValue).toBe("={{ $('DeletedNode').item.json.x }}");
 		});
 
+		it('retains rightValue for a two-value filter operation with a stale singleValue: true flag', () => {
+			const filterValue = {
+				options: {
+					caseSensitive: true,
+					leftValue: '',
+					typeValidation: 'strict' as const,
+					version: 3 as const,
+				},
+				conditions: [
+					{
+						id: 'cond-1',
+						leftValue: 'hello',
+						rightValue: 'hello',
+						operator: {
+							type: 'string' as const,
+							operation: 'notEquals',
+							singleValue: true,
+						},
+					},
+				],
+				combinator: 'and' as const,
+			};
+			const filterNode: INode = {
+				id: 'if-1',
+				name: 'If',
+				type: 'n8n-nodes-base.if',
+				typeVersion: 2.3,
+				position: [0, 0],
+				parameters: { conditions: filterValue },
+			};
+			const filterNodeType: INodeType = {
+				description: {
+					displayName: 'If',
+					name: 'if',
+					group: ['transform'],
+					version: 2.3,
+					description: 'If',
+					defaults: { name: 'If' },
+					inputs: [NodeConnectionTypes.Main],
+					outputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+					properties: [
+						{
+							displayName: 'Conditions',
+							name: 'conditions',
+							type: 'filter',
+							default: {},
+						},
+					],
+				},
+			};
+			nodeTypes.getByNameAndVersion.mockReturnValue(filterNodeType);
+			expression.getParameterValue.mockImplementation((value) => value);
+
+			const ctx = new TestContext(workflow, filterNode, additionalData, mode);
+			ctx.getNodeParameter('conditions');
+
+			expect(expression.getParameterValue).toHaveBeenCalledWith(
+				filterValue,
+				null,
+				0,
+				0,
+				'If',
+				[],
+				mode,
+				expect.anything(),
+				undefined,
+				false,
+				{},
+				undefined,
+			);
+		});
+
 		it('does not omit rightValue for non-filter object parameters with matching keys', () => {
 			const customPayload = {
 				leftValue: '={{ $json.left }}',

@@ -173,6 +173,106 @@ describe('Test IF v2 Node Tests', () => {
 					],
 				}),
 			);
+
+			// Two-value operator with a stale singleValue: true flag must still evaluate rightValue
+			testHarness.setupTest({
+				description:
+					'retains and evaluates rightValue for a two-value operator with a stale singleValue: true flag (NODE-5984)',
+				input: {
+					workflowData: {
+						nodes: [
+							{
+								parameters: {},
+								id: 'trigger-node',
+								name: 'When clicking "Execute workflow"',
+								type: 'n8n-nodes-base.manualTrigger',
+								typeVersion: 1,
+								position: [0, 0],
+							},
+							{
+								parameters: {
+									data: [{ value: 'hello' }],
+								},
+								id: 'data-node',
+								name: 'TestData',
+								type: 'n8n-nodes-testing.testData',
+								typeVersion: 1,
+								position: [200, 0],
+							},
+							{
+								parameters: {
+									conditions: {
+										options: {
+											caseSensitive: true,
+											leftValue: '',
+											typeValidation: 'strict',
+											version: 3,
+										},
+										conditions: [
+											{
+												id: 'stale-flag-cond',
+												leftValue: '={{ $json.value }}',
+												rightValue: 'hello',
+												operator: {
+													type: 'string',
+													operation: 'notEquals',
+													singleValue: true,
+												},
+											},
+										],
+										combinator: 'and',
+									},
+									options: {},
+								},
+								id: 'if-node',
+								name: 'If',
+								type: 'n8n-nodes-base.if',
+								typeVersion: 2.3,
+								position: [400, 0],
+							},
+							{
+								parameters: {},
+								id: 'then-node',
+								name: 'Then',
+								type: 'n8n-nodes-base.noOp',
+								typeVersion: 1,
+								position: [600, -100],
+							},
+							{
+								parameters: {},
+								id: 'else-node',
+								name: 'Else',
+								type: 'n8n-nodes-base.noOp',
+								typeVersion: 1,
+								position: [600, 100],
+							},
+						],
+						connections: {
+							'When clicking "Execute workflow"': {
+								[NodeConnectionTypes.Main]: [
+									[{ node: 'TestData', type: NodeConnectionTypes.Main, index: 0 }],
+								],
+							},
+							TestData: {
+								[NodeConnectionTypes.Main]: [
+									[{ node: 'If', type: NodeConnectionTypes.Main, index: 0 }],
+								],
+							},
+							If: {
+								[NodeConnectionTypes.Main]: [
+									[{ node: 'Then', type: NodeConnectionTypes.Main, index: 0 }],
+									[{ node: 'Else', type: NodeConnectionTypes.Main, index: 0 }],
+								],
+							},
+						},
+					},
+				},
+				output: {
+					nodeData: {
+						Else: [[{ json: { value: 'hello' } }]],
+					},
+				},
+			});
 		});
 	});
 

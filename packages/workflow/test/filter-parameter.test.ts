@@ -1756,20 +1756,36 @@ describe('FilterParameter', () => {
 					expect(isSingleValueFilterOperator(operator)).toBe(false);
 				});
 
-				it('still evaluates rightValue for a two-value operation carrying a stale singleValue: true flag', () => {
+				it('ignores an invalid rightValue in strict mode for a single-value operation without the singleValue flag', () => {
 					const result = executeFilter(
 						filterFactory({
 							conditions: [
 								{
 									id: '1',
 									leftValue: 'hello',
-									rightValue: 'hello',
+									rightValue: 123,
+									operator: { operation: 'exists', type: 'string' },
+								},
+							],
+						}),
+					);
+					expect(result).toBe(true);
+				});
+
+				it('keeps master validation behavior when singleValue: true is set on a two-value operation with an invalid rightValue', () => {
+					const result = executeFilter(
+						filterFactory({
+							conditions: [
+								{
+									id: '1',
+									leftValue: 'hello',
+									rightValue: 123,
 									operator: { operation: 'notEquals', type: 'string', singleValue: true },
 								},
 							],
 						}),
 					);
-					expect(result).toBe(false);
+					expect(result).toBe(true);
 				});
 			});
 		});
