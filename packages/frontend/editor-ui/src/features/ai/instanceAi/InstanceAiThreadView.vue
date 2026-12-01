@@ -76,9 +76,12 @@ import InstanceAiCloudBrowserUserActionPanel from './components/InstanceAiCloudB
 import InstanceAiWorkflowDraftPreview from './components/InstanceAiWorkflowDraftPreview.vue';
 import InstanceAiCanvasRunOverlay from './components/InstanceAiCanvasRunOverlay.vue';
 import { isPendingItemFloating } from './confirmationKinds';
-import { useDraftWorkflowPreviewTelemetry } from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry';
+import {
+	draftWorkflowPreviewTelemetryRunsOf,
+	useDraftCanvasRenderTelemetry,
+	useDraftWorkflowPreviewTelemetry,
+} from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry';
 import { collectActiveBuilderAgents } from './builderAgents';
-import { isStagingDraft } from './instanceAi.workflowStaging';
 import { useDraftWorkflowPreview } from './composables/useDraftWorkflowPreview';
 import InstanceAiSkillPreview from './components/InstanceAiSkillPreview.vue';
 import InstanceAiAppPreview from './components/InstanceAiAppPreview.vue';
@@ -340,18 +343,10 @@ watch(
 const canvasRunState = draftPreview.useCanvasRunState(preview);
 
 // Experiment cleanup (137_instance_ai_draft_workflow_preview)
-const draftPreviewTelemetry = useDraftWorkflowPreviewTelemetry(thread);
-watch(
-	() => {
-		const draft = preview.activeWorkflowDraft.value;
-		if (!preview.isPreviewVisible.value || !draft) return undefined;
-		return isStagingDraft(draft) ? 'staging' : 'draft';
-	},
-	(kind) => {
-		if (kind) draftPreviewTelemetry.trackCanvasRendered(kind);
-	},
-	{ immediate: true },
+const draftPreviewTelemetry = useDraftWorkflowPreviewTelemetry(
+	draftWorkflowPreviewTelemetryRunsOf(thread),
 );
+useDraftCanvasRenderTelemetry(preview, draftPreviewTelemetry.trackCanvasRendered);
 // EOF Experiment cleanup
 
 // The saved canvas loaded under its draft, so the draft has nothing left to cover.

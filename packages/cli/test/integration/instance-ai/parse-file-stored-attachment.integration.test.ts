@@ -183,6 +183,7 @@ describe('parse-file stored attachment integration (SQLite + filesystem binary s
 	const provider: SystemAgentProvider = {
 		agentId: AGENT_ID,
 		name: 'Parse File Integration Agent',
+		authorizeUser: async () => true,
 		authorize: async () => true,
 		async prepareTurn(turn: SystemAgentTurn) {
 			try {

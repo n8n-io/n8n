@@ -55,13 +55,6 @@ export interface AgentsChatInteractionExtension<TInput = unknown> {
 	 */
 	getProps?(input: TInput): Record<string, unknown>;
 	/**
-	 * Resume data for an open card of this type, from the composer text. For
-	 * example, a review card where typed text means "request changes" returns
-	 * `{ approved: false, feedback: text }`. Return `undefined` to keep the
-	 * default: the chat cancels the card and steers the run with the text.
-	 */
-	composerResumeData?(input: TInput, text: string): unknown;
-	/**
 	 * True when the host renders the result of this tool call. The chat asks
 	 * only for calls that finished with an output, without an error or a cancel.
 	 */
