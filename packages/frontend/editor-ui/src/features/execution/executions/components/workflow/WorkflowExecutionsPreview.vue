@@ -56,6 +56,7 @@ const { showError } = useToast();
 const expandGroupsByDefault = useLocalStorage(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS, false, {
 	writeDefaults: false,
 });
+const isViewOptionsOpen = ref(false);
 
 const executionHelpers = useExecutionHelpers();
 const message = useMessage();
@@ -495,17 +496,20 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 					:execution="activeExecution"
 				/>
 
-				<N8nTooltip
-					:content="locale.baseText('executionDetails.viewOptions.title')"
-					placement="bottom"
+				<N8nPopover
+					v-model:open="isViewOptionsOpen"
+					side="bottom"
+					align="end"
+					:enable-scrolling="false"
+					:content-class="$style.viewOptions"
 				>
-					<N8nPopover
-						side="bottom"
-						align="end"
-						:enable-scrolling="false"
-						:content-class="$style.viewOptions"
-					>
-						<template #trigger>
+					<template #trigger>
+						<N8nTooltip
+							:content="locale.baseText('executionDetails.viewOptions.title')"
+							placement="bottom"
+							:disabled="isViewOptionsOpen"
+							as-child
+						>
 							<N8nButton
 								variant="outline"
 								icon="sliders-horizontal"
@@ -513,16 +517,16 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 								:aria-label="locale.baseText('executionDetails.viewOptions.title')"
 								data-test-id="execution-preview-view-options"
 							/>
-						</template>
-						<template #content>
-							<N8nSwitch
-								v-model="expandGroupsByDefault"
-								:label="locale.baseText('executionDetails.viewOptions.expandGroups')"
-								data-test-id="execution-preview-expand-groups"
-							/>
-						</template>
-					</N8nPopover>
-				</N8nTooltip>
+						</N8nTooltip>
+					</template>
+					<template #content>
+						<N8nSwitch
+							v-model="expandGroupsByDefault"
+							:label="locale.baseText('executionDetails.viewOptions.expandGroups')"
+							data-test-id="execution-preview-expand-groups"
+						/>
+					</template>
+				</N8nPopover>
 
 				<N8nIconButton
 					variant="outline"
@@ -559,8 +563,10 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 	padding: var(--spacing--md);
 	width: 100%;
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: space-between;
 	align-items: flex-start;
+	gap: var(--spacing--xs);
 	background-color: var(--background--surface);
 
 	> div:last-child {
@@ -578,6 +584,7 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--5xs);
+	min-width: 0;
 }
 
 .executionTitle {
@@ -631,10 +638,13 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 
 .actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--spacing--2xs);
+	margin-left: auto;
 }
 
 .viewOptions {
+	display: flex;
 	padding: var(--spacing--xs);
 }
 

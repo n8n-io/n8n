@@ -60,6 +60,21 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 			.join('|'),
 	);
 
+	const collapsedGroupIds = computed(() => {
+		const ids = new Set<string>();
+		for (const node of nodes.value) {
+			if (!isCanvasGroupNode(node)) continue;
+			const groupId = parseCanvasGroupNodeId(node.id);
+			if (groupId !== undefined && deps.isGroupCollapsed(groupId)) {
+				ids.add(groupId);
+			}
+		}
+		return ids;
+	});
+
+	const collapsedGroupIdsKey = computed(() => [...collapsedGroupIds.value].sort().join('|'));
+	let lastCollapsedGroupIds = new Set(collapsedGroupIds.value);
+
 	function expandedGroupOfGroupNode(id: string): IWorkflowGroup | undefined {
 		const groupId = parseCanvasGroupNodeId(id);
 		if (groupId === undefined || deps.isGroupCollapsed(groupId)) return undefined;
@@ -74,10 +89,29 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 	}
 
 	/** The selection the current one should become to satisfy the invariant. */
-	function reconcile(currentIds: Set<string>): Set<string> {
+	function reconcile(currentIds: Set<string>, expandedGroupIds: string[]): Set<string> {
 		const added = [...currentIds].filter((id) => !lastSelectedIds.has(id));
 		const removed = [...lastSelectedIds].filter((id) => !currentIds.has(id));
 		const target = new Set(currentIds);
+
+		// Remove hidden members of collapsed groups from the selection while
+		// keeping any selected group title bar.
+		for (const id of target) {
+			if (parseCanvasGroupNodeId(id) !== undefined) continue;
+			const group = deps.getGroupForNode(id);
+			if (group && deps.isGroupCollapsed(group.id)) {
+				target.delete(id);
+			}
+		}
+
+		// Extend a selected title bar to its newly visible members when a
+		// collapsed group expands programmatically.
+		for (const groupId of expandedGroupIds) {
+			const groupNodeId = createCanvasGroupNodeId(groupId);
+			if (!target.has(groupNodeId)) continue;
+			const group = expandedGroupOfGroupNode(groupNodeId);
+			for (const memberId of group?.nodeIds ?? []) target.add(memberId);
+		}
 
 		// Selecting a title bar selects the group's members.
 		for (const id of added) {
@@ -174,10 +208,12 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		return count;
 	});
 
-	watch([selectedIds, userSelectionActive, mountedGroupNodeIdsKey], () => {
+	watch([selectedIds, userSelectionActive, mountedGroupNodeIdsKey, collapsedGroupIdsKey], () => {
+		const currentCollapsedGroupIds = collapsedGroupIds.value;
 		if (!toValue(deps.isEnabled)) {
 			explicitlySelectedGroupIds.value = new Set();
 			lastSelectedIds = selectedIds.value;
+			lastCollapsedGroupIds = new Set(currentCollapsedGroupIds);
 			return;
 		}
 		// Rubber-band selection updates continuously while the box is drawn;
@@ -187,6 +223,9 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		const currentIds = selectedIds.value;
 		const added = [...currentIds].filter((id) => !lastSelectedIds.has(id));
 		const removed = [...lastSelectedIds].filter((id) => !currentIds.has(id));
+		const expandedGroupIds = [...lastCollapsedGroupIds].filter(
+			(id) => !currentCollapsedGroupIds.has(id),
+		);
 		const nextExplicitlySelectedGroupIds = new Set(explicitlySelectedGroupIds.value);
 		for (const id of added) {
 			const groupId = parseCanvasGroupNodeId(id);
@@ -197,7 +236,7 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 			if (groupId) nextExplicitlySelectedGroupIds.delete(groupId);
 		}
 		explicitlySelectedGroupIds.value = nextExplicitlySelectedGroupIds;
-		const target = reconcile(currentIds);
+		const target = reconcile(currentIds, expandedGroupIds);
 		const isInSync =
 			target.size === currentIds.size && [...target].every((id) => currentIds.has(id));
 		if (!isInSync) applySelection(target, currentIds);
@@ -205,6 +244,7 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		// Snapshot the applied state (not the computed target) so ids that
 		// resolved to no node don't get re-processed as removals.
 		lastSelectedIds = new Set(getSelectedNodes.value.map((node) => node.id));
+		lastCollapsedGroupIds = new Set(currentCollapsedGroupIds);
 
 		// A selection that folds into a single element (one node, or one whole
 		// group) surfaces itself — drop VueFlow's selection box.

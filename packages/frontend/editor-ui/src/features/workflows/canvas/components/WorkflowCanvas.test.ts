@@ -1,4 +1,5 @@
 import { fireEvent, waitFor, within } from '@testing-library/vue';
+import { useVueFlow } from '@vue-flow/core';
 import { createPinia, setActivePinia } from 'pinia';
 import { createEmptyRunExecutionData } from 'n8n-workflow';
 import WorkflowCanvas from './WorkflowCanvas.vue';
@@ -200,6 +201,80 @@ describe('WorkflowCanvas', () => {
 		await rerender({ groupExpansionMode: 'errored' });
 		await waitFor(() => expect(otherNode()).not.toBeInTheDocument());
 		expect(failedNode()).toBeInTheDocument();
+
+		// Switching to another workflow document also reinitializes the group view.
+		const nextWorkflow = createTestWorkflow({
+			id: '2',
+			nodes: [createTestNode({ id: '3', name: 'Next node' })],
+			connections: {},
+			nodeGroups: [{ id: 'g3', name: 'Next group', nodeIds: ['3'] }],
+		});
+		setupWorkflow(nextWorkflow);
+		await waitFor(() =>
+			expect(
+				container.querySelector(`[data-id="${CANVAS_NODE_GROUP_ID_PREFIX}g3"]`),
+			).toBeInTheDocument(),
+		);
+		expect(container.querySelector('[data-id="3"]')).not.toBeInTheDocument();
+	});
+
+	it('keeps selection synchronized with group members when groupExpansionMode toggles', async () => {
+		const workflow = createTestWorkflow({
+			nodes: [
+				createTestNode({ id: '1', name: 'Failed node' }),
+				createTestNode({ id: '2', name: 'Member A', position: [400, 0] }),
+				createTestNode({ id: '3', name: 'Member B', position: [600, 0] }),
+			],
+			connections: {},
+			nodeGroups: [
+				{ id: 'g1', name: 'Failed group', nodeIds: ['1'] },
+				{ id: 'g2', name: 'Other group', nodeIds: ['2', '3'] },
+			],
+		});
+		setupWorkflow(workflow);
+		const data = createEmptyRunExecutionData();
+		data.resultData.runData['Failed node'] = [createTestTaskData({ executionStatus: 'error' })];
+		useWorkflowExecutionStateStore(createWorkflowDocumentId(workflow.id)).setWorkflowExecutionData(
+			createTestWorkflowExecutionResponse({ workflowData: workflow, data }),
+		);
+
+		const { container, rerender } = renderComponent({
+			props: { readOnly: true, groupExpansionMode: 'errored' },
+		});
+		const groupNodeId = `${CANVAS_NODE_GROUP_ID_PREFIX}g2`;
+		await waitFor(() =>
+			expect(container.querySelector(`[data-id="${groupNodeId}"]`)).toBeInTheDocument(),
+		);
+
+		const vueFlow = useVueFlow('canvas');
+		vueFlow.addSelectedNodes([vueFlow.findNode(groupNodeId)!]);
+		await waitFor(() =>
+			expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual([groupNodeId]),
+		);
+
+		// Expanding extends the selected collapsed group header to its newly visible members.
+		await rerender({ groupExpansionMode: 'all' });
+		await waitFor(() =>
+			expect([...vueFlow.getSelectedNodes.value.map(({ id }) => id)].sort()).toEqual(
+				['2', '3', groupNodeId].sort(),
+			),
+		);
+
+		// Collapsing drops hidden members while keeping the group header selected.
+		await rerender({ groupExpansionMode: 'errored' });
+		await waitFor(() =>
+			expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual([groupNodeId]),
+		);
+
+		// Collapsing also drops a standalone selected member when the header was not selected.
+		await rerender({ groupExpansionMode: 'all' });
+		await waitFor(() => expect(container.querySelector('[data-id="2"]')).toBeInTheDocument());
+		vueFlow.removeSelectedNodes(vueFlow.getSelectedNodes.value);
+		vueFlow.addSelectedNodes([vueFlow.findNode('2')!]);
+		await waitFor(() => expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['2']));
+
+		await rerender({ groupExpansionMode: 'errored' });
+		await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(0));
 	});
 
 	it('should handle empty nodes and connections gracefully', async () => {

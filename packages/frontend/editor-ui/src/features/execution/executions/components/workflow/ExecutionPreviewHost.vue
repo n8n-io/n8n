@@ -99,10 +99,11 @@ async function loadExecution() {
 		canvasEventBus.emit('setConnections:onNodesInit', connections);
 		canvasEventBus.emit('fitView:onNodesInit');
 	} else {
-		// First load (the canvas mounts and self-fits) or a same-version switch
-		// (graph unchanged and already measured): an immediate fit is correct.
+		// Wait for reactive group expansion to flush into VueFlow, then fit
+		// immediately if visible nodes are already measured or wait for
+		// newly unhidden group members to be measured.
 		await nextTick();
-		canvasEventBus.emit('fitView');
+		canvasEventBus.emit('fitView:onNodesInit');
 	}
 }
 

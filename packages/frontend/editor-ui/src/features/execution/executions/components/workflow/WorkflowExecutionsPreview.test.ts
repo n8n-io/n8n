@@ -113,9 +113,9 @@ const renderComponent = createComponentRenderer(WorkflowExecutionsPreview, {
 			// passes and assert the wiring instead of driving the popup.
 			N8nTooltip: {
 				name: 'N8nTooltip',
-				props: ['disabled', 'content'],
+				props: { disabled: Boolean, content: String, asChild: Boolean },
 				template:
-					'<div :data-tooltip-disabled="disabled" :data-tooltip-content="content"><slot /></div>',
+					'<div :data-tooltip-disabled="disabled" :data-tooltip-content="content" :data-tooltip-as-child="asChild"><slot /></div>',
 			},
 		},
 		plugins: [router],
@@ -188,7 +188,15 @@ describe('WorkflowExecutionsPreview.vue', () => {
 			const first = renderComponent({
 				props: { execution: { ...executionData, status: 'success' } },
 			});
-			await userEvent.click(first.getByRole('button', { name: 'View options' }));
+			const viewOptionsButton = first.getByRole('button', { name: 'View options' });
+			const viewOptionsTooltip = viewOptionsButton.closest('[data-tooltip-content]');
+			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-content', 'View options');
+			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-as-child', 'true');
+			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-disabled', 'false');
+
+			await userEvent.click(viewOptionsButton);
+			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-disabled', 'true');
+
 			const expandGroups = await first.findByRole('switch', { name: 'Expand groups by default' });
 			expect(expandGroups).not.toBeChecked();
 			await userEvent.click(expandGroups);
@@ -196,6 +204,9 @@ describe('WorkflowExecutionsPreview.vue', () => {
 				'data-expand-groups',
 				'true',
 			);
+
+			await userEvent.click(viewOptionsButton);
+			expect(viewOptionsTooltip).toHaveAttribute('data-tooltip-disabled', 'false');
 			first.unmount();
 
 			const second = renderComponent({
