@@ -1,7 +1,7 @@
 {
   "name": "workflow-scripts",
   "engines": {
-    "node": ">=24.0.0",
+    "node": ">=26.0.0",
     "pnpm": ">=12.4.2"
   },
   "packageManager": "pnpm@12.4.2",
