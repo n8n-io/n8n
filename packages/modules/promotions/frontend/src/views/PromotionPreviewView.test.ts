@@ -1967,7 +1967,7 @@ describe('PromotionPreviewView', () => {
 				expect(caller().getByRole('checkbox')).toBeChecked();
 				expect(caller().queryByTestId('promotion-preview-tree-blocker')).not.toBeInTheDocument();
 				expect(issuesTab).toHaveTextContent(/^Issues$/);
-				expect(submit).toBeEnabled();
+				expect(submit).not.toHaveAttribute('aria-disabled', 'true');
 
 				await userEvent.click(target());
 
@@ -1976,14 +1976,14 @@ describe('PromotionPreviewView', () => {
 				expect(getByTestId('promotion-preview-blockers-status')).toHaveTextContent(
 					/^1 issue to resolve$/,
 				);
-				expect(submit).toBeDisabled();
+				expect(submit).toHaveAttribute('aria-disabled', 'true');
 
 				await userEvent.click(target());
 
 				expect(caller().queryByTestId('promotion-preview-tree-blocker')).not.toBeInTheDocument();
 				expect(issuesTab).toHaveTextContent(/^Issues$/);
 				expect(queryByTestId('promotion-preview-submit-blocked')).not.toBeInTheDocument();
-				expect(submit).toBeEnabled();
+				expect(submit).not.toHaveAttribute('aria-disabled', 'true');
 			});
 
 			it.each([
@@ -2282,7 +2282,7 @@ describe('PromotionPreviewView', () => {
 			expect(getByTestId('promotion-preview-blockers-status')).toHaveTextContent(
 				/^1 issue to resolve$/,
 			);
-			expect(getByTestId('promotion-preview-submit')).toBeDisabled();
+			expect(getByTestId('promotion-preview-submit')).toHaveAttribute('aria-disabled', 'true');
 			expect(getByTestId('promotion-preview-submit-blocked')).toHaveTextContent(
 				'Apply is disabled. Resolve the issues that need your action, or clear the changes that have them.',
 			);
@@ -2390,7 +2390,7 @@ describe('PromotionPreviewView', () => {
 			const { getByRole, getByTestId } = await renderInstance();
 
 			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*1$/);
-			expect(getByTestId('promotion-preview-submit')).toBeDisabled();
+			expect(getByTestId('promotion-preview-submit')).toHaveAttribute('aria-disabled', 'true');
 			expect(getByTestId('promotion-preview-submit-blocked')).toHaveTextContent(
 				'Resolve the issues that need your action, then apply.',
 			);
@@ -2430,7 +2430,7 @@ describe('PromotionPreviewView', () => {
 			);
 			expect(getByRole('tab', { name: /Issues/ })).toHaveAttribute('aria-selected', 'true');
 			expect(getByRole('heading', { level: 2, name: 'Outside your access (1)' })).toBeVisible();
-			expect(getByTestId('promotion-preview-submit')).toBeDisabled();
+			expect(getByTestId('promotion-preview-submit')).toHaveAttribute('aria-disabled', 'true');
 		});
 
 		it.each([false, true])(
