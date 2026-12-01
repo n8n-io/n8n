@@ -79,7 +79,7 @@ describe('WorkflowPreExecute', () => {
 			'integrated',
 			workflowContext,
 			undefined,
-			'parent-wf',
+			{ id: 'parent-wf' },
 		]);
 	});
 

@@ -2848,7 +2848,7 @@ describe('Execution Lifecycle Hooks', () => {
 				'integrated',
 				workflowHookContext,
 				undefined,
-				'parent-workflow-id',
+				{ id: 'parent-workflow-id' },
 			]);
 		});
 

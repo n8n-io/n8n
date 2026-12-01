@@ -583,7 +583,7 @@ function hookFunctionsPreExecute(
 			this.mode,
 			workflowContext,
 			source,
-			parentWorkflowId,
+			parentWorkflowId ? { id: parentWorkflowId } : undefined,
 		]);
 	});
 }

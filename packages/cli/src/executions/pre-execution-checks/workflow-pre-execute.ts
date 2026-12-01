@@ -81,7 +81,7 @@ export class WorkflowPreExecute {
 				mode,
 				this.workflowContext,
 				source,
-				parentWorkflowId,
+				parentWorkflowId ? { id: parentWorkflowId } : undefined,
 			]);
 		} catch (error) {
 			throw new PreExecuteBlockedError(ensureError(error));

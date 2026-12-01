@@ -163,8 +163,8 @@ type ExternalHooksMap = {
 		 * or bill executions must check this rather than `mode` alone.
 		 */
 		source?: WorkflowExecutionSource,
-		/** ID of the workflow that called this one. Set only when the run is a sub-workflow. */
-		parentWorkflowId?: string,
+		/** The workflow that called this one. Set only when the run is a sub-workflow. */
+		parentWorkflow?: { id: string },
 	];
 	'workflow.postExecute': [
 		fullRunData: IRun | undefined,
