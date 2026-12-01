@@ -690,14 +690,19 @@ describe('background task notifications', () => {
 	);
 
 	it.each([
-		['requester', 'slack', 'cancelled'],
-		['other-participant', 'slack', 'not-found'],
-		['requester', 'discord', 'not-found'],
+		['requester', 'slack', 'cancelled', false],
+		['other-participant', 'slack', 'not-found', false],
+		['requester', 'discord', 'not-found', false],
+		['requester', 'slack', 'cancelled', true],
 	] as const)(
-		'checks who requested the pending approval before acting on a cancellation by %s on %s',
-		async (id, source, expected) => {
+		'handles approval cancellation by %s on %s (%s, session stop: %s)',
+		async (id, source, expected, stopSession) => {
 			const { service, jobRepository, checkpointStorage } = setup();
-			const job = makeWorkflowJob({ kind: 'approval', parentRunId: 'run-1' });
+			const job = makeWorkflowJob({
+				kind: 'approval',
+				parentRunId: 'run-1',
+				...(stopSession && { status: 'completed' }),
+			});
 			jobRepository.findByParentThread.mockResolvedValue([job]);
 			checkpointStorage.cancelSuspended.mockResolvedValue(true);
 			const requester = { source: 'slack', id: 'requester' };
@@ -752,10 +757,14 @@ describe('background task notifications', () => {
 			const executions = mock<ExecutionService>();
 			Container.set(ExecutionService, executions);
 
-			await expect(service.cancelFromTool('thread-1', job.id, { id, source })).resolves.toBe(
-				expected,
+			if (stopSession) await service.cancelForSession(job.parentAgentId, 'thread-1');
+			else
+				await expect(service.cancelFromTool('thread-1', job.id, { id, source })).resolves.toBe(
+					expected,
+				);
+			expect(executions.stop).toHaveBeenCalledTimes(
+				!stopSession && expected === 'cancelled' ? 1 : 0,
 			);
-			expect(executions.stop).toHaveBeenCalledTimes(expected === 'cancelled' ? 1 : 0);
 			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
 			if (expected === 'cancelled') {
 				expect(checkpointStorage.cancelSuspended).toHaveBeenCalledWith(

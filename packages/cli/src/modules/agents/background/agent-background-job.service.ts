@@ -1,3 +1,4 @@
+import type { SerializableAgentState } from '@n8n/agents';
 import { isRecord } from '@n8n/utils/is-record';
 import type { AgentBackgroundJobDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -975,17 +976,7 @@ export class AgentBackgroundJobService {
 			if (original?.id !== requester.id || original.source !== requester.source) return 'not-found';
 
 			const result = await this.cancelJob(job);
-			if (
-				result === 'cancelled' &&
-				(await this.checkpointStorage.cancelSuspended(
-					job.parentRunId,
-					status.checkpoint,
-					job.parentAgentId,
-					{
-						allowConcurrentTurn: true,
-					},
-				))
-			) {
+			if (result === 'cancelled' && (await this.expireBackgroundApproval(job, status.checkpoint))) {
 				await this.jobRepository.consumeApprovalJob(job.childExecutionId);
 			}
 			return result;
@@ -1074,14 +1065,42 @@ export class AgentBackgroundJobService {
 		const jobs = await this.jobRepository.findByParentThread(parentThreadId);
 		for (const job of jobs) {
 			if (
-				(job.kind === 'subagent' || job.kind === 'approval') &&
-				job.parentAgentId === parentAgentId &&
-				(parentResourceId === undefined || job.parentResourceId === parentResourceId) &&
-				(job.status === 'running' || job.status === 'suspended')
-			) {
+				job.parentAgentId !== parentAgentId ||
+				(parentResourceId !== undefined && job.parentResourceId !== parentResourceId)
+			)
+				continue;
+
+			const isActive = job.status === 'running' || job.status === 'suspended';
+			if (job.kind === 'approval' && job.childExecutionId && job.notifiedAt === null) {
+				// An approval that settled just before Stop may still be waiting to resume.
+				const expired = await this.expireBackgroundApproval(job);
+				if (isActive) await this.cancel(parentThreadId, job.id, { status: job.status });
+				if (expired) await this.jobRepository.consumeApprovalJob(job.childExecutionId);
+			} else if ((job.kind === 'subagent' || job.kind === 'approval') && isActive) {
 				await this.cancel(parentThreadId, job.id, { status: job.status });
 			}
 		}
+	}
+
+	private async expireBackgroundApproval(
+		job: AgentBackgroundJob,
+		checkpoint?: SerializableAgentState,
+	): Promise<boolean> {
+		if (!job.parentRunId || !job.childExecutionId) return false;
+		if (!checkpoint) {
+			const status = await this.checkpointStorage.getStatus(job.parentRunId, job.parentAgentId);
+			if (status.status !== 'active') return false;
+			checkpoint = status.checkpoint;
+		}
+		if (getBackgroundApproval(checkpoint)?.executionId !== job.childExecutionId) return false;
+		return await this.checkpointStorage.cancelSuspended(
+			job.parentRunId,
+			checkpoint,
+			job.parentAgentId,
+			{
+				allowConcurrentTurn: true,
+			},
+		);
 	}
 
 	private markPendingChildrenCancelled(
