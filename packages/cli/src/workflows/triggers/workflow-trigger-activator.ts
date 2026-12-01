@@ -1012,7 +1012,8 @@ export class WorkflowTriggerActivator {
 	}
 
 	/**
-	 * Tears down a trigger node that failed at runtime and surfaces the failure; the reconciler starts it again.
+	 * Tears down a trigger node that failed at runtime and surfaces the failure.
+	 * The reconciler starts it again once its teardown has settled. A teardown that fails or hangs leaves the node registered.
 	 */
 	private async recoverFromRuntimeTriggerFailure({
 		error,
@@ -1127,7 +1128,10 @@ export class WorkflowTriggerActivator {
 		}
 	}
 
-	/** Half a lease, below the 0.7-lease deadline of a publication queued on the same lock. */
+	/**
+	 * Half a lease for each recovery, below the 0.7-lease deadline of a publication queued on the same lock.
+	 * Recoveries of several nodes of one workflow queue on the lock, so their holds add up.
+	 */
 	private get runtimeTeardownLockHoldMs(): number {
 		return (this.workflowsConfig.publicationOutboxLeaseSeconds * Time.seconds.toMilliseconds) / 2;
 	}

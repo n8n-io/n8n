@@ -74,10 +74,29 @@ export class WorkflowActiveTriggersState {
 		return this.registrationsByNodeId.get(nodeId)?.token === token;
 	}
 
-	/** Ends the current generation of a node's registration; the node stays registered. */
-	retire(nodeId: string): void {
+	/**
+	 * Ends the current generation of a node's registration; the node stays registered.
+	 * Returns the token it replaced, for `reinstate`.
+	 */
+	retire(nodeId: string): TriggerRegistrationToken | undefined {
 		const registration = this.registrationsByNodeId.get(nodeId);
-		if (registration) registration.token = Symbol(nodeId);
+		if (!registration) return undefined;
+
+		const previous = registration.token;
+		registration.token = Symbol(nodeId);
+
+		return previous;
+	}
+
+	/** Makes a retired generation current again, e.g. when its close failed and the connection may still run. */
+	reinstate(nodeId: string, token: TriggerRegistrationToken): void {
+		const registration = this.registrationsByNodeId.get(nodeId);
+		if (registration) registration.token = token;
+	}
+
+	/** Drops the registration only if it still holds the given response, so a late teardown cannot untrack a newer one. */
+	deleteIfResponse(nodeId: string, response: ITriggerResponse | undefined) {
+		if (this.registrationsByNodeId.get(nodeId)?.response === response) this.delete(nodeId);
 	}
 
 	/** Drops the registration recorded for a node. */

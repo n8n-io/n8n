@@ -1280,6 +1280,45 @@ describe('ActiveWorkflowTriggers', () => {
 			expect(activeWorkflowTriggers.get(workflowId)?.get('a')).toBe(response);
 		});
 
+		it('keeps a trigger registration current when its close fails', async () => {
+			const response: ITriggerResponse = {
+				closeFunction: vi.fn().mockRejectedValue(new Error('close failed')),
+			};
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValue(response);
+			await addTriggers(['a']);
+			const isCurrent = triggersAndPollers.runTriggerFunction.mock.calls[0][6];
+
+			await expect(
+				activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a'])),
+			).rejects.toThrow();
+
+			expect(isCurrent?.()).toBe(true);
+		});
+
+		it('does not untrack a newer registration when a late close of an older one settles', async () => {
+			let finishClose = () => {};
+			const oldResponse: ITriggerResponse = {
+				closeFunction: async () => await new Promise<void>((resolve) => (finishClose = resolve)),
+			};
+			const newResponse: ITriggerResponse = { closeFunction: vi.fn() };
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValueOnce(oldResponse);
+			await addTriggers(['a']);
+
+			const removal = activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a']));
+			// A newer registration replaces the old one while the old close is still pending.
+			const triggers = activeWorkflowTriggers.get(workflowId)!;
+			triggers.delete('a');
+			triggers.addTriggerResponse('a', newResponse);
+			finishClose();
+			await removal;
+
+			expect(activeWorkflowTriggers.get(workflowId)?.get('a')).toBe(newResponse);
+		});
+
 		it('shares workflow state across concurrent single-node registrations', async () => {
 			const responseA = mock<ITriggerResponse>();
 			const responseB = mock<ITriggerResponse>();

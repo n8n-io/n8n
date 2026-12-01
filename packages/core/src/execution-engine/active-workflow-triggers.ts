@@ -329,7 +329,7 @@ export class ActiveWorkflowTriggers {
 			if (response) {
 				await this.closeRegistration(activeTriggers, nodeId, response, workflowId);
 			}
-			activeTriggers.delete(nodeId);
+			activeTriggers.deleteIfResponse(nodeId, response);
 
 			this.logTriggerDeactivation(workflowId, nodeId);
 		}
@@ -499,7 +499,7 @@ export class ActiveWorkflowTriggers {
 		for (const { nodeId, response } of triggers.closableTriggers()) {
 			try {
 				await this.closeRegistration(triggers, nodeId, response, workflowId);
-				triggers.delete(nodeId);
+				triggers.deleteIfResponse(nodeId, response);
 			} catch (error) {
 				errors.push(ensureError(error));
 			}
@@ -555,7 +555,7 @@ export class ActiveWorkflowTriggers {
 		response: ITriggerResponse,
 		workflowId: string,
 	): Promise<void> {
-		triggers.retire(nodeId);
+		const previousToken = triggers.retire(nodeId);
 		if (!response.closeFunction) return;
 
 		try {
@@ -568,6 +568,9 @@ export class ActiveWorkflowTriggers {
 				this.errorReporter.error(e, { extra: { workflowId } });
 				return;
 			}
+
+			// The connection may still run, so its later errors must still count.
+			if (previousToken) triggers.reinstate(nodeId, previousToken);
 
 			const error = e instanceof Error ? e : new Error(`${e}`);
 
