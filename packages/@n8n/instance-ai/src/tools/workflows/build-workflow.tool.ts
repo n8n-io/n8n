@@ -4,7 +4,7 @@ import {
 	instanceAiApprovalResumeSchema,
 	instanceAiConfirmationSeveritySchema,
 } from '@n8n/api-types';
-import { createAbortError, isAbortError, throwIfAborted, Tool } from '@n8n/agents';
+import { isAbortError, throwIfAborted, Tool } from '@n8n/agents';
 import { hasPlaceholderDeep } from '@n8n/utils/placeholder';
 import { SDK_IMPORTABLE_FUNCTIONS, type WorkflowJSON } from '@n8n/workflow-sdk';
 import { nanoid } from 'nanoid';
@@ -1818,8 +1818,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				await recordSessionOwnedWorkflow(context, created.id);
 				return await createSuccessResponse(created, 'create');
 			} catch (error) {
-				if (isAbortError(error)) throw error;
-				if (ctx.abortSignal?.aborted) throw createAbortError(ctx.abortSignal.reason);
+				if (ctx.abortSignal?.aborted || isAbortError(error)) throw error;
 				const message = error instanceof Error ? error.message : 'Unknown error';
 
 				if (error instanceof FolderResolutionError) {

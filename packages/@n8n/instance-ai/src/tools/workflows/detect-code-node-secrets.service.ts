@@ -3,7 +3,7 @@
  * Model outages degrade without blocking the build; cancellation propagates.
  */
 
-import { throwIfAborted, type AnthropicThinkingEffort, type FetchFn } from '@n8n/agents';
+import type { AnthropicThinkingEffort, FetchFn } from '@n8n/agents';
 import { isRecord } from '@n8n/utils/is-record';
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
 import { CODE_NODE_TYPE, CODE_TOOL_LANGCHAIN_NODE_TYPE } from 'n8n-workflow';
@@ -86,8 +86,6 @@ Return only a JSON object keyed by each item's exact "nodeName": {"hasSecret": b
 export async function detectCodeNodeSecrets(
 	input: DetectCodeNodeSecretsInput,
 ): Promise<ValidationWarning[]> {
-	throwIfAborted(input.abortSignal);
-
 	const model = input.utilityModel ?? input.model;
 	if (model === undefined) return [];
 
@@ -119,7 +117,6 @@ export async function detectCodeNodeSecrets(
 		onHelperUsage: input.onHelperUsage,
 		abortSignal: input.abortSignal,
 	});
-	throwIfAborted(input.abortSignal);
 
 	if (!result.ok) {
 		input.logger?.warn(

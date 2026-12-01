@@ -51,9 +51,10 @@ describe('generateValidatedJson', () => {
 	it('sends the user text as a single user message', async () => {
 		const generateMock = setupAgentMock('{"ok": true}');
 		await generate('classify this');
-		expect(generateMock).toHaveBeenCalledWith([
-			{ role: 'user', content: [{ type: 'text', text: 'classify this' }] },
-		]);
+		expect(generateMock).toHaveBeenCalledWith(
+			[{ role: 'user', content: [{ type: 'text', text: 'classify this' }] }],
+			undefined,
+		);
 	});
 
 	it('reports invalid_json on unparseable output', async () => {
@@ -206,11 +207,10 @@ describe('generateValidatedJson', () => {
 		expect(mockCreateEvalAgent).not.toHaveBeenCalled();
 	});
 
-	it('forwards abortSignal and rethrows aborts instead of degrading', async () => {
+	it('forwards abortSignal, rethrows only parent aborts, and degrades on provider abort errors', async () => {
 		const controller = new AbortController();
-		const generateMock = vi
-			.fn()
-			.mockRejectedValue(Object.assign(new Error('stopped'), { name: 'AbortError' }));
+		const abortError = Object.assign(new Error('timeout'), { name: 'AbortError' });
+		const generateMock = vi.fn().mockRejectedValue(abortError);
 		mockCreateEvalAgent.mockReturnValue({ generate: generateMock } as unknown as ReturnType<
 			typeof createEvalAgent
 		>);
@@ -221,14 +221,16 @@ describe('generateValidatedJson', () => {
 			schema,
 		};
 
-		await expect(
-			generateValidatedJson('test-agent', { ...opts, abortSignal: controller.signal }),
-		).rejects.toThrow('stopped');
+		// Unaborted parent signal: provider timeout/abort degrades to generation_failed.
+		expect(
+			await generateValidatedJson('test-agent', { ...opts, abortSignal: controller.signal }),
+		).toEqual({ ok: false, reason: 'generation_failed', message: 'timeout' });
 		expect(generateMock).toHaveBeenCalledWith(
 			[{ role: 'user', content: [{ type: 'text', text: 'do it' }] }],
 			{ abortSignal: controller.signal },
 		);
 
+		// Aborted parent signal: propagates instead of degrading.
 		controller.abort('cancelled');
 		mockCreateEvalAgent.mockClear();
 		await expect(
