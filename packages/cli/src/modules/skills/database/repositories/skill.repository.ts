@@ -7,6 +7,7 @@ import {
 	TransactionRunner,
 	chunkIds,
 	escapeLike,
+	parseDbTime,
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -205,9 +206,8 @@ export class SkillRepository {
 		return rows.map((row) => ({
 			sourceId: row.sourceId ?? null,
 			count: Number(row.count),
-			// SQLite returns the aggregate as text, Postgres as a Date.
-			firstUpdatedAt: new Date(row.firstUpdatedAt).getTime(),
-			lastUpdatedAt: new Date(row.lastUpdatedAt).getTime(),
+			firstUpdatedAt: parseDbTime(row.firstUpdatedAt).getTime(),
+			lastUpdatedAt: parseDbTime(row.lastUpdatedAt).getTime(),
 		}));
 	}
 
