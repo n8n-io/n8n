@@ -21,6 +21,11 @@ on:
 permissions:
   contents: read
 
+# A scheduled run and a manual run must not comment on or close the same PRs.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   close-stale-draft-prs:
     runs-on: ubuntu-latest
@@ -32,7 +37,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
-      FILTER: 'draft:true -label:community -label:automation:v3-sync'
+      FILTER: 'draft:true -label:community'
       JQ: '.[] | select(.isCrossRepository | not) | .number' # skip fork PRs
     steps:
       # Close first: marking a PR updates it, so a PR marked in this run is not
@@ -40,7 +45,7 @@ jobs:
       # which delays the close.
       - name: Close drafts marked stale 7+ days ago
         run: |
-          for pr in $(gh pr list --limit 500 --json number,isCrossRepository --jq "$JQ" \
+          for pr in $(gh pr list --limit 1000 --json number,isCrossRepository --jq "$JQ" \
             --search "$FILTER label:stale:draft updated:<$(date -u -d '7 days ago' +%F)"); do
             echo "Close #$pr"
             [ "$DRY_RUN" = true ] || gh pr close "$pr" --comment \
@@ -51,7 +56,7 @@ jobs:
         run: |
           [ "$DRY_RUN" = true ] || gh label create stale:draft --color D4C5F9 \
             --description 'Internal draft PR with no recent activity' --force
-          for pr in $(gh pr list --limit 500 --json number,isCrossRepository --jq "$JQ" \
+          for pr in $(gh pr list --limit 1000 --json number,isCrossRepository --jq "$JQ" \
             --search "$FILTER -label:stale:draft updated:<$(date -u -d '14 days ago' +%F)"); do
             echo "Mark #$pr"
             [ "$DRY_RUN" = true ] || {
