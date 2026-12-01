@@ -69,23 +69,27 @@ Solid arrows are edges. Dashed arrows are attachments.
 
 ## Alternatives Considered
 
-- **Typed edges in the list of edges.** Rejected for three reasons. Settlement would wait forever
-  for the agent, because a sub-node never gets a row. Validation would reject two tools on one
-  input as converging branches. The loop rules would reject a tool on an agent inside a loop.
-  Every edge algorithm would need a filter on the edge type.
-- **Keep the sub-nodes inside the root node's configuration.** Rejected. Tool runs would have no
-  graph node, so the engine could not check action targets or name the steps, and it would have
-  to read node configuration.
+- **Typed edges in the list of edges.** Rejected, because an attachment does not do what an edge
+  does. An edge carries data and decides whether its target runs. An attachment does neither.
+  With typed edges, every algorithm that reads edges would need a filter on the edge type. A
+  missing filter would fail without an error, for example as settlement that waits forever for a
+  sub-node. A separate list keeps that difference in the graph type.
+- **Keep the sub-nodes inside the root node's configuration.** Rejected, because the engine does
+  not read node configuration. A relation that the engine checks must be in the graph. Here, the
+  engine could not check action targets, and tool runs would have no graph node to name their
+  steps.
 - **Sub-nodes as graph nodes without edges, with the connections in the root's configuration.**
-  Rejected. The relation between nodes would be outside the graph, so an action could target any
-  node. It needs fewer changes, and it can migrate to attachments.
+  Rejected for the same reason. The relation between the nodes would be outside the graph, so the
+  engine could not check an action's target. This option would need fewer changes, and it could
+  migrate to attachments.
 
 ## Consequences
 
 - The stored graph and the graph type in the API between the control plane and the data plane
   change.
 - Chat model and memory nodes become graph nodes, but they are never action targets.
-- A sub-node that two roots share is one node with two attachments.
+- A sub-node that two roots share is one node with two attachments, for example one chat model
+  that two agents use.
 - In a manual run, a pinned sub-node that is an action target answers every action with its
   pinned output and does not run. The caller supplies the pinned output with the start request, as
   it does for a seeded node. The engine creates no step from it at the start. Each spawned step
@@ -104,6 +108,6 @@ Solid arrows are edges. Dashed arrows are attachments.
 
 RFC: -
 
-Documentation: https://github.com/n8n-io/n8n/pull/43694
+Documentation: -
 
 Related ADRs: ADR-20261123-steps-declare-actions-that-the-engine-runs-as-steps, ADR-20261123-store-rounds-in-their-own-table-and-spawned-steps-with-the-graph-steps, ADR-20261123-record-sub-node-runs-as-settled-steps
