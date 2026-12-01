@@ -195,48 +195,63 @@ describe('diffPolicy', () => {
 });
 
 describe('diffProjectPolicies', () => {
-	const policyOf = (projectId: string, policyId: string): [string, ProjectPolicy] => [
+	const row = (projectId: string, policyId: string, maxExecutions = 1): ProjectPolicy => ({
 		projectId,
-		{ projectId, policyId, name: policyId, periodUnit: 'month', maxExecutions: 1 },
-	];
+		policyId,
+		name: policyId,
+		periodUnit: 'month',
+		maxExecutions,
+	});
+	const change = (projectId: string, oldValue: string | null, newValue: string | null) => ({
+		projectId,
+		policyId: newValue ?? oldValue,
+		field: 'projectPolicy',
+		oldValue,
+		newValue,
+	});
 
 	it('returns one change for each project that gets a policy, with the old policy id', () => {
-		const before = new Map([policyOf('changed', 'old'), policyOf('same', 'new')]);
+		const before = [row('changed', 'old'), row('same', 'new')];
+		const after = [row('set', 'new'), row('changed', 'new'), row('same', 'new')];
 
-		expect(diffProjectPolicies(['set', 'changed', 'same'], before, 'new')).toEqual([
-			{
-				projectId: 'set',
-				policyId: 'new',
-				field: 'projectPolicy',
-				oldValue: null,
-				newValue: 'new',
-			},
-			{
-				projectId: 'changed',
-				policyId: 'new',
-				field: 'projectPolicy',
-				oldValue: 'old',
-				newValue: 'new',
-			},
+		expect(diffProjectPolicies(['set', 'changed', 'same'], before, after)).toEqual([
+			change('set', null, 'new'),
+			change('changed', 'old', 'new'),
 		]);
 	});
 
 	it('names the removed policy on a removal and leaves out a project with no policy', () => {
-		const before = new Map([policyOf('limited', 'old')]);
-
-		expect(diffProjectPolicies(['limited', 'free'], before, null)).toEqual([
-			{
-				projectId: 'limited',
-				policyId: 'old',
-				field: 'projectPolicy',
-				oldValue: 'old',
-				newValue: null,
-			},
+		expect(diffProjectPolicies(['limited', 'free'], [row('limited', 'old')], [])).toEqual([
+			change('limited', 'old', null),
 		]);
 	});
 
 	it('returns one change for a project that occurs two times', () => {
-		expect(diffProjectPolicies(['a', 'a'], new Map(), 'new')).toHaveLength(1);
+		expect(diffProjectPolicies(['a', 'a'], [], [row('a', 'new')])).toHaveLength(1);
+	});
+
+	it('returns one more change for each other assignment that the project loses', () => {
+		const before = [row('a', 'applied', 1), row('a', 'other', 5)];
+
+		expect(diffProjectPolicies(['a'], before, [])).toEqual([
+			change('a', 'applied', null),
+			change('a', 'other', null),
+		]);
+	});
+
+	it('records the other assignment when the applied policy stays', () => {
+		const before = [row('a', 'applied', 1), row('a', 'other', 5)];
+
+		expect(diffProjectPolicies(['a'], before, [row('a', 'applied', 1)])).toEqual([
+			change('a', 'other', null),
+		]);
+	});
+
+	it('leaves out an assignment that stays and is not the applied policy', () => {
+		const before = [row('a', 'own', 1), row('a', 'named', 5), row('a', 'kept', 9)];
+		const after = [row('a', 'named', 5), row('a', 'kept', 9)];
+
+		expect(diffProjectPolicies(['a'], before, after)).toEqual([change('a', 'own', 'named')]);
 	});
 });
 

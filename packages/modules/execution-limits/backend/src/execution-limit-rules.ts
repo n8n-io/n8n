@@ -149,18 +149,42 @@ function policyChange(
 	];
 }
 
+/** The assignments in `before` that are not in `after`. */
+export function findRemovedAssignments(
+	before: ProjectPolicy[],
+	after: ProjectPolicy[],
+): ProjectPolicy[] {
+	const key = ({ projectId, policyId }: ProjectPolicy) => `${projectId}:${policyId}`;
+	const kept = new Set(after.map(key));
+
+	return before.filter((row) => !kept.has(key(row)));
+}
+
 /**
- * One change for each project whose policy is not `newPolicyId` already. `before` holds
- * the policy of the projects that have one.
+ * One change for each project whose applied policy changes, and one for each other assignment
+ * that the write removes. `before` and `after` hold every assignment of the projects.
  */
 export function diffProjectPolicies(
 	projectIds: string[],
-	before: ReadonlyMap<string, ProjectPolicy>,
-	newPolicyId: string | null,
+	before: ProjectPolicy[],
+	after: ProjectPolicy[],
 ): ExecutionLimitChange[] {
-	return [...new Set(projectIds)].flatMap((projectId) =>
-		policyChange('projectPolicy', projectId, before.get(projectId)?.policyId ?? null, newPolicyId),
+	const appliedBefore = resolveProjectPolicies(before).byProject;
+	const appliedAfter = resolveProjectPolicies(after).byProject;
+
+	const appliedChanges = [...new Set(projectIds)].flatMap((projectId) =>
+		policyChange(
+			'projectPolicy',
+			projectId,
+			appliedBefore.get(projectId)?.policyId ?? null,
+			appliedAfter.get(projectId)?.policyId ?? null,
+		),
 	);
+	const otherRemovals = findRemovedAssignments(before, after)
+		.filter(({ projectId, policyId }) => appliedBefore.get(projectId)?.policyId !== policyId)
+		.flatMap(({ projectId, policyId }) => policyChange('projectPolicy', projectId, policyId, null));
+
+	return [...appliedChanges, ...otherRemovals];
 }
 
 export function diffNewProjectsPolicy(
