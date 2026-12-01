@@ -14,14 +14,27 @@
  * A newer patch of the Node minor (see findNodePatch) updates all Node pins
  * and NODE_VERSION in one PR, so the Alpine and the Debian images stay aligned.
  *
- * Usage: node base-image-candidates.mjs [--out <file>] [--skip-gate]
+ * A publisher can push a new digest of a tag more often than once a day. When
+ * the newest digest is in the gate, the newest digest of the same tag that an
+ * earlier run saw and that passed the gate takes its place (see pickFallback).
+ * --earlier is the directory of the candidates files of the earlier runs.
+ *
+ * Usage: node base-image-candidates.mjs [--out <file>] [--earlier <dir>] [--skip-gate]
  * Needs docker buildx, trivy, cosign, and a login to each private registry
  * (dhi.io). Writes the result as JSON to --out and to $GITHUB_STEP_SUMMARY,
  * and ready=<count> to $GITHUB_OUTPUT.
  */
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -281,6 +294,60 @@ export function applyGate(candidate, publisher, { now, skipGate }) {
 }
 
 /**
+ * The results of the earlier runs, from their candidates files in
+ * `<dir>/<artifact id>/base-image-candidates.json`. A file that is missing or
+ * not valid gives no results.
+ */
+export function readEarlierResults(dir) {
+	if (!dir || !existsSync(dir)) return [];
+	return readdirSync(dir).flatMap((entry) => {
+		try {
+			const results = JSON.parse(
+				readFileSync(path.join(dir, entry, 'base-image-candidates.json'), 'utf8'),
+			);
+			return Array.isArray(results) ? results : [];
+		} catch {
+			return [];
+		}
+	});
+}
+
+/** The digests that the earlier runs saw, keyed by `<repository>:<tag>`. */
+export function seenDigests(earlierResults) {
+	const seen = new Map();
+	for (const result of earlierResults) {
+		for (const ref of [result?.newest, result?.gated?.newest]) {
+			const match = typeof ref === 'string' ? PINNED_REF.exec(ref) : null;
+			if (!match) continue;
+			const key = `${match.groups.repository}:${match.groups.tag}`;
+			if (!seen.has(key)) seen.set(key, new Set());
+			seen.get(key).add(match.groups.digest);
+		}
+	}
+	return seen;
+}
+
+/**
+ * Of the earlier digests of a tag, `{ digest, publisher }` each, the newest
+ * that passed the publisher check and the 24-hour gate, or null.
+ */
+export function pickFallback(checked, now) {
+	const passed = checked.filter(
+		({ publisher }) =>
+			publisher.verified &&
+			publisher.publishedAt &&
+			now - Date.parse(publisher.publishedAt) >= GATE_MS,
+	);
+	passed.sort((a, b) => Date.parse(b.publisher.publishedAt) - Date.parse(a.publisher.publishedAt));
+	return passed[0] ?? null;
+}
+
+/** The result of an earlier digest, with the newest digest that is in the gate. */
+export function withGated(result, gated) {
+	return { ...result, gated: { newest: gated.newest, publishedAt: gated.publisher.publishedAt } };
+}
+
+/**
  * The digest of a tag, or null when the registry does not have the tag. Any
  * other error stops the Node patch check, so a registry error never looks
  * like a missing patch.
@@ -377,6 +444,7 @@ export function renderSummary(results, nodePatch = null) {
 	];
 	const errors = [];
 	const notes = [];
+	const fallbacks = [];
 	for (const result of results) {
 		if (result.versionUpdate) {
 			// The same finding on each platform counts once.
@@ -389,6 +457,11 @@ export function renderSummary(results, nodePatch = null) {
 			];
 			notes.push(
 				`- \`${result.source}\`: version update needed. \`${result.versionUpdate.ref}\` removes ${count(removed)}.`,
+			);
+		}
+		if (result.gated) {
+			fallbacks.push(
+				`- \`${result.source}\`: the newest digest \`${result.gated.newest}\` is in the 24-hour gate (published ${result.gated.publishedAt}). The run takes the newest earlier digest that passed the gate.`,
 			);
 		}
 		const published = result.publisher?.publishedAt ?? '-';
@@ -407,16 +480,42 @@ export function renderSummary(results, nodePatch = null) {
 	}
 	const node = renderNodePatch(results, nodePatch);
 	if (node.length > 0) lines.push('', '### Node patch', '', ...node);
+	if (fallbacks.length > 0) lines.push('', '### Earlier digests', '', ...fallbacks);
 	if (notes.length > 0) lines.push('', '### Needs a person', '', ...notes);
 	if (errors.length > 0) lines.push('', '### Publisher errors', '', ...errors);
 	return `${lines.join('\n')}\n`;
 }
 
+/**
+ * The newest earlier digest of the tag of a result in the 24-hour gate that
+ * passed the gate, or null. A Docker Official Image gives no publish time for
+ * an earlier digest, so it gets no fallback.
+ */
+async function findFallback(result, seen, pinnedDigest) {
+	if (result.status !== 'in-24h-gate') return null;
+	const { repository, tag, digest } = PINNED_REF.exec(result.newest).groups;
+	const checked = [];
+	for (const earlier of seen.get(`${repository}:${tag}`) ?? []) {
+		if (earlier === digest || earlier === pinnedDigest) continue;
+		const publisher = await verifyPublisher({ repository, tag }, earlier, PLATFORMS);
+		checked.push({ digest: earlier, publisher });
+	}
+	const fallback = pickFallback(checked, Date.now());
+	if (fallback) console.log(`${result.source}: ${digest} is in the gate, try ${fallback.digest}`);
+	return fallback;
+}
+
 async function main() {
 	const { values } = parseArgs({
-		options: { out: { type: 'string' }, 'skip-gate': { type: 'boolean', default: false } },
+		options: {
+			out: { type: 'string' },
+			earlier: { type: 'string' },
+			'skip-gate': { type: 'boolean', default: false },
+		},
 	});
 	const hcl = readFileSync(BAKE_FILE, 'utf8');
+	const seen = seenDigests(readEarlierResults(values.earlier));
+	const gate = () => ({ now: Date.now(), skipGate: values['skip-gate'] });
 	const workDir = mkdtempSync(path.join(tmpdir(), 'base-image-candidates-'));
 	let results = [];
 	let nodePatch = null;
@@ -459,7 +558,19 @@ async function main() {
 			}
 			if (result.status === 'candidate') {
 				const publisher = await verifyPublisher(pin, newestDigest, PLATFORMS);
-				result = applyGate(result, publisher, { now: Date.now(), skipGate: values['skip-gate'] });
+				result = applyGate(result, publisher, gate());
+				const fallback = await findFallback(result, seen, pin.digest);
+				if (fallback) {
+					const fallbackScans = scans.map(({ platform, pinned }) => ({
+						platform,
+						pinned,
+						newest: scan(`${pin.repository}@${fallback.digest}`, platform, workDir),
+					}));
+					// The earlier digest must also remove a finding.
+					const earlier = evaluateSource(pin, fallback.digest, fallbackScans);
+					if (earlier.status === 'candidate')
+						result = withGated(applyGate(earlier, fallback.publisher, gate()), result);
+				}
 			}
 			console.log(`${name}: ${result.status} (${result.newest})`);
 			results.push(result);
@@ -481,26 +592,31 @@ async function main() {
 		if (error) results.push(nodeCheckFailed(hcl, error));
 		for (const { pin, tag, digest } of nodePatch?.pins ?? []) {
 			const scans = scansOf.get(pin.name);
-			// The builder images give the release images only their Node, so no scan covers them.
-			const platforms = scans
-				? scans.map(({ platform, pinned }) => ({
-						platform,
-						...compareScans(pinned, scan(`${pin.repository}@${digest}`, platform, workDir)),
-					}))
-				: [];
-			const candidate = {
+			const candidateOf = (candidateDigest) => ({
 				source: pin.name,
 				pinned: pin.ref,
-				newest: `${pin.repository}:${tag}@${digest}`,
+				newest: `${pin.repository}:${tag}@${candidateDigest}`,
 				status: 'candidate',
-				platforms,
+				// The builder images give the release images only their Node, so no scan covers them.
+				platforms: scans
+					? scans.map(({ platform, pinned }) => ({
+							platform,
+							...compareScans(
+								pinned,
+								scan(`${pin.repository}@${candidateDigest}`, platform, workDir),
+							),
+						}))
+					: [],
 				nodePatch: { from: nodePatch.from, to: nodePatch.to, security: nodePatch.security },
-			};
-			const publisher = await verifyPublisher({ ...pin, tag }, digest, PLATFORMS);
-			const result = applyGate(candidate, publisher, {
-				now: Date.now(),
-				skipGate: values['skip-gate'],
 			});
+			const publisher = await verifyPublisher({ ...pin, tag }, digest, PLATFORMS);
+			let result = applyGate(candidateOf(digest), publisher, gate());
+			const fallback = await findFallback(result, seen, pin.digest);
+			if (fallback)
+				result = withGated(
+					applyGate(candidateOf(fallback.digest), fallback.publisher, gate()),
+					result,
+				);
 			const index = results.findIndex((entry) => entry.source === pin.name);
 			if (index === -1) results.push(result);
 			else results[index] = result;

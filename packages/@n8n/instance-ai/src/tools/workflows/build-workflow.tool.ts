@@ -83,6 +83,8 @@ import {
 	computeChangedNodeNames,
 	downgradeUnchangedNodeBlockers,
 	restoreAutoAttachedCredentials,
+	findChangedNodeSettings,
+	nodeSettingsChangedWarning,
 } from './workflow-node-diff';
 import { compileWorkflowSource } from './workflow-source-compiler';
 import { appendWorkflowSourceDiagnostics } from './workflow-source-diagnostics';
@@ -1292,6 +1294,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				credentialMap,
 				[...preferNewCredentialTypes, ...setupSelections.unavailableCredentialTypes],
 				setupSelections.resolvedCredentialsByNode,
+				compiled.newCredentialNames,
 			);
 			for (const [nodeName, selections] of Object.entries(
 				setupSelections.resolvedCredentialsByNode,
@@ -1483,6 +1486,12 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						severity: 'informational',
 					});
 				}
+
+				// Runs after the save preparation, so a webhookId that it restores is not reported.
+				const settingsWarning =
+					savedWorkflowSnapshot &&
+					nodeSettingsChangedWarning(findChangedNodeSettings(json, savedWorkflowSnapshot));
+				if (settingsWarning) informational.push(settingsWarning);
 
 				const hasMockedCredentialNodes = mockResult.mockedNodeNames.length > 0;
 				const hasResolvedCredentials = Object.keys(mockResult.resolvedCredentialsByNode).length > 0;

@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import {
 	GATE_MS,
 	NODE_PINS,
@@ -12,12 +14,16 @@ import {
 	movingTagOf,
 	newerPatches,
 	nodeCheckFailed,
+	pickFallback,
+	readEarlierResults,
 	retag,
 	compareScans,
 	evaluateSource,
 	readPin,
 	renderSummary,
+	seenDigests,
 	summarizeReport,
+	withGated,
 } from './base-image-candidates.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -434,6 +440,106 @@ describe('applyGate', () => {
 	});
 });
 
+describe('readEarlierResults', () => {
+	it('reads the candidates file of each earlier artifact', (t) => {
+		const dir = mkdtempSync(path.join(tmpdir(), 'earlier-candidates-'));
+		t.after(() => rmSync(dir, { recursive: true, force: true }));
+		for (const [id, content] of [
+			['1', JSON.stringify([{ source: 'DHI_REF' }])],
+			['2', JSON.stringify([{ source: 'DEBIAN_DHI_REF' }])],
+			['3', 'not json'],
+		]) {
+			mkdirSync(path.join(dir, id));
+			writeFileSync(path.join(dir, id, 'base-image-candidates.json'), content);
+		}
+		mkdirSync(path.join(dir, '4'));
+		const sources = readEarlierResults(dir).map((result) => result.source);
+		assert.deepEqual(sources.sort(), ['DEBIAN_DHI_REF', 'DHI_REF']);
+	});
+
+	it('returns no results without a directory', () => {
+		assert.deepEqual(readEarlierResults(undefined), []);
+		assert.deepEqual(readEarlierResults(path.join(tmpdir(), 'no-such-dir-for-this-test')), []);
+	});
+});
+
+describe('seenDigests', () => {
+	it('collects the newest and the gated digests of each tag', () => {
+		const tag = 'dhi.io/node:26.13.1-alpine3.24-dev';
+		const seen = seenDigests([
+			{ source: 'DHI_REF', newest: `${tag}@${digest('a')}` },
+			{
+				source: 'DHI_REF',
+				newest: `${tag}@${digest('b')}`,
+				gated: { newest: `${tag}@${digest('c')}` },
+			},
+			{ source: 'NODE_VERSION', newest: '26.13.0' },
+			{ source: 'DEBIAN_DHI_REF', newest: `dhi.io/node:26.13.1-debian13-dev@${digest('d')}` },
+		]);
+		assert.deepEqual([...seen.get(tag)], [digest('a'), digest('b'), digest('c')]);
+		assert.deepEqual([...seen.get('dhi.io/node:26.13.1-debian13-dev')], [digest('d')]);
+		assert.equal(seen.size, 2);
+	});
+});
+
+describe('pickFallback', () => {
+	const now = Date.parse('2026-12-02T02:00:00Z');
+	const checked = (char, publishedAt, verified = true) => ({
+		digest: digest(char),
+		publisher: { publisher: 'dhi', verified, publishedAt },
+	});
+
+	it('takes the newest earlier digest that passed the 24-hour gate', () => {
+		const fallback = pickFallback(
+			[
+				checked('a', '2026-11-29T14:28:33.000Z'),
+				checked('b', '2026-11-30T21:03:47.000Z'),
+				checked('c', '2026-12-01T20:00:00.000Z'),
+			],
+			now,
+		);
+		assert.equal(fallback.digest, digest('b'));
+	});
+
+	it('skips a digest with a failed publisher check or no publish time', () => {
+		const fallback = pickFallback(
+			[
+				checked('a', '2026-11-29T14:28:33.000Z'),
+				checked('b', '2026-11-30T21:03:47.000Z', false),
+				checked('c', null),
+			],
+			now,
+		);
+		assert.equal(fallback.digest, digest('a'));
+	});
+
+	it('returns null when no earlier digest passed the gate', () => {
+		assert.equal(pickFallback([checked('a', '2026-12-01T20:00:00.000Z')], now), null);
+		assert.equal(pickFallback([], now), null);
+	});
+});
+
+describe('withGated', () => {
+	it('keeps the newest digest that is in the gate on the result', () => {
+		const tag = 'dhi.io/node:26.13.1-alpine3.24-dev';
+		const result = withGated(
+			{ source: 'DHI_REF', status: 'ready', newest: `${tag}@${digest('b')}` },
+			{
+				source: 'DHI_REF',
+				status: 'in-24h-gate',
+				newest: `${tag}@${digest('c')}`,
+				publisher: { publishedAt: '2026-12-01T20:00:00.000Z' },
+			},
+		);
+		assert.equal(result.status, 'ready');
+		assert.equal(result.newest, `${tag}@${digest('b')}`);
+		assert.deepEqual(result.gated, {
+			newest: `${tag}@${digest('c')}`,
+			publishedAt: '2026-12-01T20:00:00.000Z',
+		});
+	});
+});
+
 describe('renderSummary', () => {
 	it('renders one row for each platform', () => {
 		const result = evaluateSource(pin, digest('c'), [
@@ -463,6 +569,22 @@ describe('renderSummary', () => {
 			/\| `DHI_REF` \| ready \| 2026-11-17T00:00:00.000Z \| no \| linux\/arm64 \| 0 C \/ 1 H \/ 0 M \/ 0 L \/ 0 U \| 0 C \/ 0 H \/ 0 M \/ 0 L \/ 0 U \| 0 C \/ 0 H \/ 0 M \/ 0 L \/ 0 U \| - \|/,
 		);
 		assert.match(summary, /\| `DHI_REF` \| current \| - \| - \| - \| - \| - \| - \| - \|/);
+	});
+
+	it('lists the newest digests that are in the gate', () => {
+		const gated = `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`;
+		const result = {
+			...evaluateSource(pin, digest('a'), []),
+			gated: { newest: gated, publishedAt: '2026-12-01T20:00:00.000Z' },
+		};
+		const summary = renderSummary([result]);
+		assert.match(summary, /### Earlier digests/);
+		assert.ok(
+			summary.includes(
+				`- \`DHI_REF\`: the newest digest \`${gated}\` is in the 24-hour gate (published 2026-12-01T20:00:00.000Z).`,
+			),
+		);
+		assert.doesNotMatch(renderSummary([evaluateSource(pin, digest('a'), [])]), /Earlier digests/);
 	});
 
 	it('lists the sources that need a version update', () => {

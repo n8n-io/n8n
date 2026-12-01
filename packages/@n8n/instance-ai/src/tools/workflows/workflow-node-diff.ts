@@ -20,6 +20,7 @@ import {
 	isCredentialFieldName,
 	type WorkflowJSON,
 } from '@n8n/workflow-sdk';
+import { NODE_EXECUTION_SETTING_PROPERTIES, NODE_SETTING_PROPERTIES } from 'n8n-workflow';
 import { isDeepStrictEqual } from 'node:util';
 
 import { CHAT_MODEL_ID_PARAMETER_KEYS, extractChatModelParameter } from './chat-model-validation';
@@ -129,17 +130,97 @@ function nodeUnchanged(node: NodeJSON, saved: NodeJSON): boolean {
 	);
 }
 
+type WorkflowSettingProperty = (typeof NODE_SETTING_PROPERTIES)[number];
+type ComparedWorkflowSetting = Exclude<WorkflowSettingProperty, 'continueOnFail'>;
+export type NodeSettingField = ComparedWorkflowSetting | 'extendsCredential';
+type NodeSettingValue = NodeJSON[NodeSettingField];
+
+// The read maps `continueOnFail` to `onError`, so neither node carries it here.
+const isComparedWorkflowSetting = (
+	field: WorkflowSettingProperty,
+): field is ComparedWorkflowSetting => field !== 'continueOnFail';
+
+/** A workflow diff list, plus `extendsCredential`, which that diff does not compare. */
+const toBuilderFields = (properties: readonly WorkflowSettingProperty[]): NodeSettingField[] => [
+	...properties.filter(isComparedWorkflowSetting),
+	'extendsCredential',
+];
+
+/** All settings, for the report of settings that a build changes. */
+const NODE_SETTING_FIELDS = toBuilderFields(NODE_SETTING_PROPERTIES);
+
+/** Only the settings that change how a node runs, for the credential-warning downgrade. */
+const EXECUTION_SETTING_FIELDS = toBuilderFields(NODE_EXECUTION_SETTING_PROPERTIES);
+
+export interface NodeSettingChange {
+	field: NodeSettingField;
+	saved: NodeSettingValue;
+	built: NodeSettingValue;
+}
+
+export interface ChangedNodeSettings {
+	nodeName: string;
+	settings: NodeSettingChange[];
+}
+
 /** Codegen writes boolean settings only when true, so `false` and absent compare equal. */
+const normalizeSetting = (value: NodeSettingValue) => (value === false ? undefined : value);
+
+function settingChanges(
+	node: NodeJSON,
+	saved: NodeJSON,
+	fields: readonly NodeSettingField[] = NODE_SETTING_FIELDS,
+): NodeSettingChange[] {
+	return fields
+		.filter((field) => normalizeSetting(node[field]) !== normalizeSetting(saved[field]))
+		.map((field) => ({ field, saved: saved[field], built: node[field] }));
+}
+
 function executionSettingsUnchanged(node: NodeJSON, saved: NodeJSON): boolean {
-	return (
-		Boolean(node.executeOnce) === Boolean(saved.executeOnce) &&
-		Boolean(node.retryOnFail) === Boolean(saved.retryOnFail) &&
-		Boolean(node.alwaysOutputData) === Boolean(saved.alwaysOutputData) &&
-		node.maxTries === saved.maxTries &&
-		node.waitBetweenTries === saved.waitBetweenTries &&
-		node.onError === saved.onError &&
-		node.extendsCredential === saved.extendsCredential
+	return settingChanges(node, saved, EXECUTION_SETTING_FIELDS).length === 0;
+}
+
+/**
+ * Nodes whose persisted settings (error handling, retries, execute once, notes,
+ * webhookId, …) differ from the saved node with the same ID. These settings change how
+ * a node runs but not its parameters, so `computeChangedNodeNames` does not see them.
+ */
+export function findChangedNodeSettings(
+	workflow: WorkflowJSON,
+	savedWorkflow: WorkflowJSON,
+): ChangedNodeSettings[] {
+	const savedById = new Map((savedWorkflow.nodes ?? []).map((node) => [node.id, node]));
+	return (workflow.nodes ?? []).flatMap((node) => {
+		const saved = node.id ? savedById.get(node.id) : undefined;
+		const settings = saved ? settingChanges(node, saved) : [];
+		return settings.length > 0 ? [{ nodeName: node.name ?? node.id, settings }] : [];
+	});
+}
+
+const describeSettingValue = (value: NodeSettingValue) =>
+	value === undefined ? 'not set' : JSON.stringify(value);
+
+function describeNodeSettings({ nodeName, settings }: ChangedNodeSettings): string {
+	const changes = settings.map(
+		({ field, saved, built }) =>
+			`${field}: ${describeSettingValue(saved)} -> ${describeSettingValue(built)}`,
 	);
+	return `"${nodeName}" (${changes.join(', ')})`;
+}
+
+/** Informational: a setting change can be intended, so it never blocks the save. */
+export function nodeSettingsChangedWarning(
+	changes: ChangedNodeSettings[],
+): ValidationWarning | undefined {
+	if (changes.length === 0) return undefined;
+	return {
+		code: 'node_settings_changed',
+		message:
+			`This build changed saved node settings: ${changes.map(describeNodeSettings).join('; ')}. ` +
+			'These settings change how a node runs. If you did not mean to change them, ' +
+			'restore the saved values in the source file and build again.',
+		severity: 'informational',
+	};
 }
 
 /**

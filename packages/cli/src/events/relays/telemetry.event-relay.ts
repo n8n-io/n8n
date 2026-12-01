@@ -1,5 +1,5 @@
 import { EMPTY_CANVAS_GROUPS_FLAG } from '@n8n/api-types';
-import { LicenseState } from '@n8n/backend-common';
+import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { EventService, PostHogClient, EventRelay } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -8,12 +8,14 @@ import {
 	In,
 	ProjectRelationRepository,
 	SharedWorkflowRepository,
+	WorkflowHistoryRepository,
 	WorkflowRepository,
 	type IWorkflowDb,
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
 import { POLICY_KINDS, TELEMETRY_EVENT, type PolicyKind } from '@n8n/telemetry';
+import { checkEngineV2Eligibility } from '@n8n/workflow-engine-check';
 import { snakeCase } from 'change-case';
 import { BinaryDataConfig, InstanceSettings } from 'n8n-core';
 import type {
@@ -29,6 +31,7 @@ import {
 	ERROR_MESSAGE_REDACTED_MESSAGE,
 	getEmptyGroupAnchor,
 	hasCredentialChanges,
+	pickVersionedSettings,
 	hasNonPositionalChanges,
 	isExecutionOutputRedacted,
 	TelemetryHelpers,
@@ -248,6 +251,8 @@ export class TelemetryEventRelay extends EventRelay {
 		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 		private readonly postHogClient: PostHogClient,
 		private readonly ownershipService: OwnershipService,
+		private readonly moduleRegistry: ModuleRegistry,
+		private readonly workflowHistoryRepository: WorkflowHistoryRepository,
 	) {
 		super(eventService);
 	}
@@ -298,8 +303,6 @@ export class TelemetryEventRelay extends EventRelay {
 				this.externalSecretsConnectionUpdated(event),
 			'external-secrets-connection-deleted': (event) =>
 				this.externalSecretsConnectionDeleted(event),
-			'external-secrets-system-roles-toggled': (event) =>
-				this.externalSecretsSystemRolesToggled(event),
 			'public-api-invoked': (event) => this.publicApiInvoked(event),
 			'public-api-key-created': (event) => this.publicApiKeyCreated(event),
 			'public-api-key-deleted': (event) => this.publicApiKeyDeleted(event),
@@ -1244,16 +1247,6 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 	}
 
-	private externalSecretsSystemRolesToggled({
-		userId,
-		enabled,
-	}: RelayEventMap['external-secrets-system-roles-toggled']) {
-		this.telemetry.track('User toggled external secrets system roles', {
-			user_id: userId,
-			enabled,
-		});
-	}
-
 	// #endregion
 
 	// #region Public API
@@ -1866,6 +1859,7 @@ export class TelemetryEventRelay extends EventRelay {
 		user,
 		workflowId,
 		workflow,
+		previousActiveVersionId,
 		publicApi,
 		source = 'ui',
 	}: RelayEventMap['workflow-activated']) {
@@ -1893,7 +1887,58 @@ export class TelemetryEventRelay extends EventRelay {
 			private_credential_types: privateCredentialTypes,
 			// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 			...(emptyGroupCount !== undefined ? { empty_group_count: emptyGroupCount } : {}),
+			...(await this.getPublishedEngineProperties(workflow, previousActiveVersionId)),
 		});
+	}
+
+	/**
+	 * The engine of the published version and of the version that was live before. A change
+	 * from v2 to v1 also reports what the engine v2 check finds, to show if an incompatibility
+	 * caused the change.
+	 */
+	private async getPublishedEngineProperties(
+		workflow: IWorkflowDb,
+		previousActiveVersionId: string | undefined,
+	) {
+		if (!this.moduleRegistry.isActive('engine-v2') || !workflow.activeVersion) return {};
+
+		const publishedVersion = workflow.activeVersion;
+		const engineType = pickVersionedSettings(publishedVersion.settings).engineType;
+
+		let previousEngineType: typeof engineType | undefined;
+		if (previousActiveVersionId === publishedVersion.versionId) {
+			previousEngineType = engineType;
+		} else if (previousActiveVersionId) {
+			// A failed lookup must not drop the publish event.
+			const previousSettings = await this.workflowHistoryRepository
+				.findVersionSettings(previousActiveVersionId)
+				.catch(() => null);
+			previousEngineType = previousSettings
+				? pickVersionedSettings(previousSettings).engineType
+				: undefined;
+		}
+
+		const engineProperties = {
+			engine_type: engineType,
+			...(previousEngineType ? { previous_engine_type: previousEngineType } : {}),
+		};
+
+		if (previousEngineType !== 'v2' || engineType !== 'v1') return engineProperties;
+
+		const { reasons } = checkEngineV2Eligibility({
+			nodes: publishedVersion.nodes,
+			connections: publishedVersion.connections,
+			settings: { ...workflow.settings, engineType: 'v2' },
+		});
+
+		return {
+			...engineProperties,
+			engine_v2_incompatibilities: reasons.map(({ code, kind, severity }) => ({
+				code,
+				kind,
+				severity,
+			})),
+		};
 	}
 
 	private workflowDeactivated({
@@ -2178,6 +2223,17 @@ export class TelemetryEventRelay extends EventRelay {
 
 		if (userId) {
 			telemetryProperties.user_id = userId;
+		}
+
+		// Recorded when the execution was created, see `getExecutionOrigin`.
+		const caller = telemetryMetadata?.origin?.caller;
+		if (caller) {
+			telemetryProperties.execution_caller = caller;
+		}
+
+		const triggerNodeType = runData?.data.startData?.triggerNodeType;
+		if (triggerNodeType) {
+			telemetryProperties.trigger_node_type = triggerNodeType;
 		}
 
 		if (runData?.data.resultData.error?.message?.includes('canceled')) {
@@ -2625,7 +2681,6 @@ export class TelemetryEventRelay extends EventRelay {
 			mfaEnforcement: this.licenseState.isMFAEnforcementLicensed(),
 			apiKeyScopes: this.licenseState.isApiKeyScopesLicensed(),
 			aiAssistant: this.licenseState.isAiAssistantLicensed(),
-			askAi: this.licenseState.isAskAiLicensed(),
 			aiCredits: this.licenseState.isAiCreditsLicensed(),
 			advancedExecutionFilters: this.licenseState.isAdvancedExecutionFiltersLicensed(),
 			advancedPermissions: this.licenseState.isAdvancedPermissionsLicensed(),
