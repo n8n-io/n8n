@@ -17,11 +17,7 @@ import type { HelperUsageHook, ModelConfig } from '../../types';
 import { generateValidatedJson } from '../../utils/generate-validated-json';
 
 const CODE_SECRETS_DETECTOR_EFFORT: AnthropicThinkingEffort = 'low';
-
 const FUNCTION_NODE_TYPES = new Set(['n8n-nodes-base.function', 'n8n-nodes-base.functionItem']);
-const MAX_CODE_CHARS_PER_CHUNK = 12_000;
-const CHUNK_OVERLAP_CHARS = 200;
-const MAX_REQUEST_CODE_CHARS = 24_000;
 
 /** High-recall pre-filter: skip the LLM on pure data-transform Code nodes. */
 const SECRET_CONTEXT_RE =
@@ -48,16 +44,6 @@ interface CodeCandidate {
 	code: string;
 }
 
-interface AuditChunk {
-	key: string;
-	nodeName: string;
-	nodeType: string;
-	parameterPath: CodeCandidate['parameterPath'];
-	chunkIndex: number;
-	totalChunks: number;
-	code: string;
-}
-
 function activeCode(
 	node: WorkflowJSON['nodes'][number],
 ): { parameterPath: CodeCandidate['parameterPath']; code: string } | undefined {
@@ -66,11 +52,7 @@ function activeCode(
 
 	let parameterPath: CodeCandidate['parameterPath'] | undefined;
 	if (node.type === CODE_NODE_TYPE) {
-		if ((node.typeVersion ?? 1) < 2) {
-			parameterPath = 'jsCode';
-		} else {
-			parameterPath = runsPython(params) ? 'pythonCode' : 'jsCode';
-		}
+		parameterPath = (node.typeVersion ?? 1) >= 2 && runsPython(params) ? 'pythonCode' : 'jsCode';
 	} else if (node.type === CODE_TOOL_LANGCHAIN_NODE_TYPE) {
 		parameterPath = runsPython(params) ? 'pythonCode' : 'jsCode';
 	} else if (FUNCTION_NODE_TYPES.has(node.type)) {
@@ -86,58 +68,6 @@ function mightContainHardcodedSecret(code: string): boolean {
 	return SECRET_CONTEXT_RE.test(code) || SECRET_SHAPE_RE.test(code) || OPAQUE_LITERAL_RE.test(code);
 }
 
-function splitCodeIntoChunks(candidate: CodeCandidate): AuditChunk[] {
-	const { nodeName, nodeType, parameterPath, code } = candidate;
-	if (code.length <= MAX_CODE_CHARS_PER_CHUNK) {
-		return [
-			{
-				key: nodeName,
-				nodeName,
-				nodeType,
-				parameterPath,
-				chunkIndex: 0,
-				totalChunks: 1,
-				code,
-			},
-		];
-	}
-
-	const step = MAX_CODE_CHARS_PER_CHUNK - CHUNK_OVERLAP_CHARS;
-	const slices: string[] = [];
-	for (let start = 0; start < code.length; start += step) {
-		slices.push(code.slice(start, start + MAX_CODE_CHARS_PER_CHUNK));
-		if (start + MAX_CODE_CHARS_PER_CHUNK >= code.length) break;
-	}
-
-	return slices.map((slice, index) => ({
-		key: `${nodeName}#chunk-${index + 1}`,
-		nodeName,
-		nodeType,
-		parameterPath,
-		chunkIndex: index,
-		totalChunks: slices.length,
-		code: slice,
-	}));
-}
-
-function batchChunks(chunks: AuditChunk[]): AuditChunk[][] {
-	const batches: AuditChunk[][] = [];
-	let current: AuditChunk[] = [];
-	let currentChars = 0;
-
-	for (const chunk of chunks) {
-		if (current.length > 0 && currentChars + chunk.code.length > MAX_REQUEST_CODE_CHARS) {
-			batches.push(current);
-			current = [];
-			currentChars = 0;
-		}
-		current.push(chunk);
-		currentChars += chunk.code.length;
-	}
-	if (current.length > 0) batches.push(current);
-	return batches;
-}
-
 const LlmResponseSchema = z.record(
 	z.string(),
 	z.object({
@@ -150,8 +80,8 @@ const SYSTEM_INSTRUCTIONS = `You audit n8n Code nodes for hardcoded secrets.
 Flag literal API keys, tokens, passwords, shared webhook secrets, HMAC signing keys, private keys, or secret placeholders written in code (assigned, passed inline, compared, or embedded in headers/URLs).
 Do NOT flag runtime reads ($env, $vars, $json, $input, $('Node'), process.env) or non-secret strings (URLs without credentials, header names without values, log/error messages, regexes, schema keys, status values).
 Set "confidence": "high" only when sure; use "low" when uncertain.
-The user message is a JSON array of objects with "key", "nodeName", "nodeType", "parameterPath", "chunk", "totalChunks", and "code".
-Return only a JSON object keyed by each item's exact "key": {"hasSecret": boolean, "confidence": "high"|"low"}.`;
+The user message is a JSON array of objects with "nodeName", "nodeType", "parameterPath", and "code".
+Return only a JSON object keyed by each item's exact "nodeName": {"hasSecret": boolean, "confidence": "high"|"low"}.`;
 
 export async function detectCodeNodeSecrets(
 	input: DetectCodeNodeSecretsInput,
@@ -179,61 +109,36 @@ export async function detectCodeNodeSecrets(
 		: eligible;
 	if (candidates.length === 0) return [];
 
-	const batches = batchChunks(candidates.flatMap(splitCodeIntoChunks));
-	const flaggedNodeNames = new Set<string>();
-
-	const results = await Promise.all(
-		batches.map(async (batch) => {
-			const payload = batch.map((chunk) => ({
-				key: chunk.key,
-				nodeName: chunk.nodeName,
-				nodeType: chunk.nodeType,
-				parameterPath: chunk.parameterPath,
-				chunk: chunk.chunkIndex + 1,
-				totalChunks: chunk.totalChunks,
-				code: chunk.code,
-			}));
-			const result = await generateValidatedJson('code-node-secret-audit', {
-				model,
-				effort: CODE_SECRETS_DETECTOR_EFFORT,
-				instructions: SYSTEM_INSTRUCTIONS,
-				userText: JSON.stringify(payload),
-				schema: LlmResponseSchema,
-				modelFetch: input.modelFetch,
-				onHelperUsage: input.onHelperUsage,
-				abortSignal: input.abortSignal,
-			});
-			return { batch, result };
-		}),
-	);
-
+	const result = await generateValidatedJson('code-node-secret-audit', {
+		model,
+		effort: CODE_SECRETS_DETECTOR_EFFORT,
+		instructions: SYSTEM_INSTRUCTIONS,
+		userText: JSON.stringify(candidates),
+		schema: LlmResponseSchema,
+		modelFetch: input.modelFetch,
+		onHelperUsage: input.onHelperUsage,
+		abortSignal: input.abortSignal,
+	});
 	throwIfAborted(input.abortSignal);
 
-	for (const { batch, result } of results) {
-		if (!result.ok) {
-			input.logger?.warn(
-				`Code node secret audit failed (${result.reason}); skipping ${batch.length} item(s)`,
-			);
-			continue;
-		}
-		for (const chunk of batch) {
-			const finding = result.data[chunk.key];
-			if (finding?.hasSecret && finding.confidence === 'high') {
-				flaggedNodeNames.add(chunk.nodeName);
-			}
-		}
+	if (!result.ok) {
+		input.logger?.warn(
+			`Code node secret audit failed (${result.reason}); skipping ${candidates.length} node(s)`,
+		);
+		return [];
 	}
 
 	const warnings: ValidationWarning[] = [];
-	for (const candidate of candidates) {
-		if (!flaggedNodeNames.has(candidate.nodeName)) continue;
+	for (const c of candidates) {
+		const finding = result.data[c.nodeName];
+		if (!finding?.hasSecret || finding.confidence !== 'high') continue;
 		warnings.push({
 			code: 'HARDCODED_CREDENTIALS',
-			nodeName: candidate.nodeName,
-			parameterPath: candidate.parameterPath,
+			nodeName: c.nodeName,
+			parameterPath: c.parameterPath,
 			severity: 'warning',
 			message:
-				`'${candidate.nodeName}' [${candidate.nodeType}] appears to hardcode a secret in ${candidate.parameterPath}. ` +
+				`'${c.nodeName}' [${c.nodeType}] appears to hardcode a secret in ${c.parameterPath}. ` +
 				'Never hardcode secrets in Code nodes. Use a credential-capable node instead — ' +
 				'HTTP Request, Webhook auth, Crypto, or a native integration node — ' +
 				'or tell the user if no native node supports this secret.',

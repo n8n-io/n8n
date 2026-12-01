@@ -206,43 +206,33 @@ describe('generateValidatedJson', () => {
 		expect(mockCreateEvalAgent).not.toHaveBeenCalled();
 	});
 
-	it('forwards abortSignal to generate and rethrows aborts instead of degrading', async () => {
+	it('forwards abortSignal and rethrows aborts instead of degrading', async () => {
 		const controller = new AbortController();
-		const abortError = new Error('stopped');
-		abortError.name = 'AbortError';
-		const generateMock = vi.fn().mockRejectedValue(abortError);
+		const generateMock = vi
+			.fn()
+			.mockRejectedValue(Object.assign(new Error('stopped'), { name: 'AbortError' }));
 		mockCreateEvalAgent.mockReturnValue({ generate: generateMock } as unknown as ReturnType<
 			typeof createEvalAgent
 		>);
+		const opts = {
+			model: 'anthropic/claude-haiku-5-5',
+			instructions: 'instructions',
+			userText: 'do it',
+			schema,
+		};
 
 		await expect(
-			generateValidatedJson('test-agent', {
-				model: 'anthropic/claude-haiku-5-5',
-				instructions: 'instructions',
-				userText: 'do it',
-				schema,
-				abortSignal: controller.signal,
-			}),
+			generateValidatedJson('test-agent', { ...opts, abortSignal: controller.signal }),
 		).rejects.toThrow('stopped');
-
 		expect(generateMock).toHaveBeenCalledWith(
 			[{ role: 'user', content: [{ type: 'text', text: 'do it' }] }],
 			{ abortSignal: controller.signal },
 		);
-	});
 
-	it('throws immediately without calling the model when abortSignal is already aborted', async () => {
-		const controller = new AbortController();
 		controller.abort('cancelled');
-
+		mockCreateEvalAgent.mockClear();
 		await expect(
-			generateValidatedJson('test-agent', {
-				model: 'anthropic/claude-haiku-5-5',
-				instructions: 'instructions',
-				userText: 'do it',
-				schema,
-				abortSignal: controller.signal,
-			}),
+			generateValidatedJson('test-agent', { ...opts, abortSignal: controller.signal }),
 		).rejects.toThrow('cancelled');
 		expect(mockCreateEvalAgent).not.toHaveBeenCalled();
 	});

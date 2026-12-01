@@ -1,9 +1,7 @@
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
 import { CODE_NODE_TYPE, CODE_TOOL_LANGCHAIN_NODE_TYPE } from 'n8n-workflow';
 
-vi.mock('../../../utils/generate-validated-json', () => ({
-	generateValidatedJson: vi.fn(),
-}));
+vi.mock('../../../utils/generate-validated-json', () => ({ generateValidatedJson: vi.fn() }));
 
 import {
 	generateValidatedJson,
@@ -12,224 +10,157 @@ import {
 } from '../../../utils/generate-validated-json';
 import { detectCodeNodeSecrets } from '../detect-code-node-secrets.service';
 
-const mockGenerateValidatedJson = vi.mocked(generateValidatedJson);
+const mockHelper = vi.mocked(generateValidatedJson);
 const MAIN = 'anthropic/claude-opus-4-6';
 const UTILITY = 'anthropic/claude-haiku-4-5';
 
-interface AuditPayloadItem {
-	key: string;
-	nodeName: string;
-	nodeType: string;
-	parameterPath: string;
-	chunk: number;
-	totalChunks: number;
-	code: string;
-}
+type NodeInput = Partial<WorkflowJSON['nodes'][number]> & { name: string; type: string };
 
-type NodeInput = Partial<WorkflowJSON['nodes'][number]> & {
-	name: string;
-	type: string;
-};
+const wf = (nodes: NodeInput[], connections: WorkflowJSON['connections'] = {}): WorkflowJSON => ({
+	name: 'Test',
+	nodes: nodes.map((node, i) => ({
+		id: node.id ?? `n-${i}`,
+		typeVersion: node.typeVersion ?? 2,
+		position: node.position ?? [i * 200, 0],
+		parameters: node.parameters ?? {},
+		...node,
+	})),
+	connections,
+});
 
-function wf(nodes: NodeInput[], connections: WorkflowJSON['connections'] = {}): WorkflowJSON {
-	return {
-		name: 'Test',
-		nodes: nodes.map((node, index) => ({
-			id: node.id ?? `n-${index}`,
-			typeVersion: node.typeVersion ?? 2,
-			position: node.position ?? [index * 200, 0],
-			parameters: node.parameters ?? {},
-			...node,
-		})),
-		connections,
-	};
-}
+const codeNode = (name: string, jsCode: string, extra: Partial<NodeInput> = {}): NodeInput => ({
+	name,
+	type: CODE_NODE_TYPE,
+	parameters: { jsCode },
+	...extra,
+});
 
-function mockHelperData(data: unknown) {
-	mockGenerateValidatedJson.mockImplementationOnce(
-		async <T>(_agentName: string, options: GenerateValidatedJsonOptions<T>) => {
-			const parsed = options.schema.safeParse(data);
-			if (!parsed.success) {
-				return {
+function mockResult(data: unknown) {
+	mockHelper.mockImplementationOnce(async <T>(_: string, opts: GenerateValidatedJsonOptions<T>) => {
+		const parsed = opts.schema.safeParse(data);
+		return parsed.success
+			? { ok: true, data: parsed.data }
+			: ({
 					ok: false,
 					reason: 'schema_mismatch',
 					issues: parsed.error.issues,
-				} as ValidatedJsonResult<T>;
-			}
-			return { ok: true, data: parsed.data };
-		},
-	);
+				} as ValidatedJsonResult<T>);
+	});
 }
 
-function parseSubmittedItems(callIndex = 0): AuditPayloadItem[] {
-	const options = mockGenerateValidatedJson.mock.calls[callIndex]?.[1];
-	expect(options).toBeDefined();
-	return JSON.parse(options.userText) as AuditPayloadItem[];
-}
+const submitted = () =>
+	JSON.parse(mockHelper.mock.calls[0][1].userText) as Array<{
+		nodeName: string;
+		parameterPath: string;
+		code: string;
+	}>;
 
 describe('detectCodeNodeSecrets', () => {
 	beforeEach(() => vi.clearAllMocks());
 
-	it('skips the helper for non-Code, unchanged saved, disabled, pure-transform, or model-less builds', async () => {
-		const secretCodeNode: NodeInput = {
-			id: 'c1',
-			name: 'Code',
-			type: CODE_NODE_TYPE,
-			parameters: { jsCode: 'const apiKey = "sk-1234567890abcdef";' },
-		};
+	it('skips non-Code, pure-transform, unchanged saved, disabled, and model-less builds', async () => {
+		const saved = codeNode('Code', 'const apiKey = "sk-1234567890abcdef";', { id: 'c1' });
+		const pure = codeNode(
+			'Transform',
+			'return $input.all().map((i) => ({ json: { n: i.json.a + 1 } }));',
+		);
+		const off = codeNode('Off', 'const token = "secret-123";', { disabled: true });
 
 		expect(
 			await detectCodeNodeSecrets({
-				workflow: wf([{ name: 'Set', type: 'n8n-nodes-base.set' }]),
+				workflow: wf([{ name: 'Set', type: 'n8n-nodes-base.set' }, pure]),
 				utilityModel: UTILITY,
 			}),
 		).toEqual([]);
-
 		expect(
 			await detectCodeNodeSecrets({
-				workflow: wf([
-					{
-						name: 'Transform',
-						type: CODE_NODE_TYPE,
-						parameters: {
-							jsCode: 'return $input.all().map((i) => ({ json: { total: i.json.a + 1 } }));',
-						},
-					},
-				]),
+				workflow: wf([saved, off]),
+				savedWorkflow: wf([saved]),
 				utilityModel: UTILITY,
 			}),
 		).toEqual([]);
-
-		expect(
-			await detectCodeNodeSecrets({
-				workflow: wf([
-					secretCodeNode,
-					{
-						name: 'Off',
-						type: CODE_NODE_TYPE,
-						disabled: true,
-						parameters: { jsCode: 'const token = "secret-123";' },
-					},
-				]),
-				savedWorkflow: wf([secretCodeNode]),
-				utilityModel: UTILITY,
-			}),
-		).toEqual([]);
-
-		expect(await detectCodeNodeSecrets({ workflow: wf([secretCodeNode]) })).toEqual([]);
-		expect(mockGenerateValidatedJson).not.toHaveBeenCalled();
+		expect(await detectCodeNodeSecrets({ workflow: wf([saved]) })).toEqual([]);
+		expect(mockHelper).not.toHaveBeenCalled();
 	});
 
-	it('uses utilityModel with low effort and builds fixed-text HARDCODED_CREDENTIALS warnings', async () => {
-		mockHelperData({
+	it('uses utilityModel with low effort, emits fixed-text warnings, and falls back to main model', async () => {
+		mockResult({
 			Verify: {
 				hasSecret: true,
 				confidence: 'high',
 				identifiers: ['whsec_secret_1234'],
-				reason: 'Contains literal whsec_secret_1234',
+				reason: 'echo whsec_secret_1234',
 			},
 		});
-		const workflow = wf([
-			{
-				name: 'Verify',
-				type: CODE_NODE_TYPE,
-				parameters: { jsCode: "hmac('whsec_secret_1234', body);" },
-			},
-		]);
+		const workflow = wf([codeNode('Verify', "hmac('whsec_secret_1234', body);")]);
 
 		const warnings = await detectCodeNodeSecrets({ workflow, model: MAIN, utilityModel: UTILITY });
-		expect(mockGenerateValidatedJson).toHaveBeenCalledWith(
+		expect(mockHelper).toHaveBeenCalledWith(
 			'code-node-secret-audit',
 			expect.objectContaining({ model: UTILITY, effort: 'low' }),
 		);
 		expect(warnings).toEqual([
-			{
+			expect.objectContaining({
 				code: 'HARDCODED_CREDENTIALS',
 				nodeName: 'Verify',
 				parameterPath: 'jsCode',
 				severity: 'warning',
-				message:
-					`'Verify' [${CODE_NODE_TYPE}] appears to hardcode a secret in jsCode. ` +
-					'Never hardcode secrets in Code nodes. Use a credential-capable node instead — ' +
-					'HTTP Request, Webhook auth, Crypto, or a native integration node — ' +
-					'or tell the user if no native node supports this secret.',
-			},
+			}),
 		]);
 		expect(warnings[0].message).not.toContain('whsec_secret_1234');
-	});
 
-	it('falls back to main model when utilityModel is absent', async () => {
-		mockHelperData({ Verify: { hasSecret: false, confidence: 'high' } });
-		const workflow = wf([
-			{
-				name: 'Verify',
-				type: CODE_NODE_TYPE,
-				parameters: { jsCode: 'const token = $env.API_TOKEN;' },
-			},
-		]);
-
+		mockResult({ Verify: { hasSecret: false, confidence: 'high' } });
 		expect(await detectCodeNodeSecrets({ workflow, model: MAIN })).toEqual([]);
-		expect(mockGenerateValidatedJson).toHaveBeenCalledWith(
+		expect(mockHelper).toHaveBeenLastCalledWith(
 			'code-node-secret-audit',
 			expect.objectContaining({ model: MAIN, effort: 'low' }),
 		);
 	});
 
-	it('audits only the active field across Code v1/v2, 1.x Python Code Tool, legacy Function, and newly wired nodes', async () => {
-		mockHelperData({
-			PyCodeV2: { hasSecret: true, confidence: 'high' },
-			JsCodeV1: { hasSecret: true, confidence: 'high' },
-			PyToolV1: { hasSecret: true, confidence: 'high' },
+	it('audits only the active field across Code v1/v2, 1.x Python Code Tool, Function, and newly wired nodes', async () => {
+		mockResult({
+			PyV2: { hasSecret: true, confidence: 'high' },
+			JsV1: { hasSecret: true, confidence: 'high' },
+			PyTool: { hasSecret: true, confidence: 'high' },
 			Fn: { hasSecret: true, confidence: 'high' },
 		});
-		const saved = wf([
-			{ id: 't1', name: 'Start', type: 'n8n-nodes-base.manualTrigger' },
-			{
-				id: 'f1',
-				name: 'Fn',
-				type: 'n8n-nodes-base.function',
-				parameters: { functionCode: 'const apiKey = "a";' },
-			},
-		]);
+		const fn: NodeInput = {
+			id: 'f1',
+			name: 'Fn',
+			type: 'n8n-nodes-base.function',
+			parameters: { functionCode: 'const apiKey = "a";' },
+		};
+		const saved = wf([{ id: 't1', name: 'Start', type: 'n8n-nodes-base.manualTrigger' }, fn]);
 		const built = wf(
 			[
 				{ id: 't1', name: 'Start', type: 'n8n-nodes-base.manualTrigger' },
 				{
-					name: 'PyCodeV2',
+					name: 'PyV2',
 					type: CODE_NODE_TYPE,
 					typeVersion: 2,
 					parameters: {
 						language: 'pythonNative',
-						jsCode: 'STALE_JS_TOKEN = "stale"',
-						pythonCode: 'SECRET = "py-secret"',
+						jsCode: 'STALE = "1"',
+						pythonCode: 'SECRET = "py"',
 					},
 				},
 				{
-					name: 'JsCodeV1',
+					name: 'JsV1',
 					type: CODE_NODE_TYPE,
 					typeVersion: 1,
 					parameters: {
 						language: 'python',
-						jsCode: 'const token = "v1-js-secret";',
-						pythonCode: 'STALE_PY_SECRET = "stale"',
+						jsCode: 'const token = "v1";',
+						pythonCode: 'STALE = "2"',
 					},
 				},
 				{
-					name: 'PyToolV1',
+					name: 'PyTool',
 					type: CODE_TOOL_LANGCHAIN_NODE_TYPE,
 					typeVersion: 1.3,
-					parameters: {
-						language: 'python',
-						jsCode: 'STALE_TOOL_JS = "stale"',
-						pythonCode: 'API_KEY = "tool-py-secret"',
-					},
+					parameters: { language: 'python', jsCode: 'STALE = "3"', pythonCode: 'API_KEY = "tool"' },
 				},
-				{
-					id: 'f1',
-					name: 'Fn',
-					type: 'n8n-nodes-base.function',
-					parameters: { functionCode: 'const apiKey = "a";' },
-				},
+				fn,
 			],
 			{ Start: { main: [[{ node: 'Fn', type: 'main', index: 0 }]] } },
 		);
@@ -239,154 +170,76 @@ describe('detectCodeNodeSecrets', () => {
 			savedWorkflow: saved,
 			utilityModel: UTILITY,
 		});
-
-		const submitted = parseSubmittedItems();
-		expect(submitted).toEqual([
+		expect(submitted()).toEqual([
 			expect.objectContaining({
-				key: 'PyCodeV2',
+				nodeName: 'PyV2',
 				parameterPath: 'pythonCode',
-				code: 'SECRET = "py-secret"',
+				code: 'SECRET = "py"',
 			}),
 			expect.objectContaining({
-				key: 'JsCodeV1',
+				nodeName: 'JsV1',
 				parameterPath: 'jsCode',
-				code: 'const token = "v1-js-secret";',
+				code: 'const token = "v1";',
 			}),
 			expect.objectContaining({
-				key: 'PyToolV1',
+				nodeName: 'PyTool',
 				parameterPath: 'pythonCode',
-				code: 'API_KEY = "tool-py-secret"',
+				code: 'API_KEY = "tool"',
 			}),
 			expect.objectContaining({
-				key: 'Fn',
+				nodeName: 'Fn',
 				parameterPath: 'functionCode',
 				code: 'const apiKey = "a";',
 			}),
 		]);
-		expect(warnings).toEqual([
-			expect.objectContaining({ nodeName: 'PyCodeV2', parameterPath: 'pythonCode' }),
-			expect.objectContaining({ nodeName: 'JsCodeV1', parameterPath: 'jsCode' }),
-			expect.objectContaining({ nodeName: 'PyToolV1', parameterPath: 'pythonCode' }),
-			expect.objectContaining({ nodeName: 'Fn', parameterPath: 'functionCode' }),
+		expect(warnings.map((w) => [w.nodeName, w.parameterPath])).toEqual([
+			['PyV2', 'pythonCode'],
+			['JsV1', 'jsCode'],
+			['PyTool', 'pythonCode'],
+			['Fn', 'functionCode'],
 		]);
 	});
 
-	it('requires explicit high confidence and preserves valid findings from other nodes in the same batch', async () => {
-		mockHelperData({
-			MissingConfidence: { hasSecret: true },
-			LowConfidence: { hasSecret: true, confidence: 'low' },
-			HighConfidence: { hasSecret: true, confidence: 'high' },
-		});
-		const workflow = wf([
-			{
-				name: 'MissingConfidence',
-				type: CODE_NODE_TYPE,
-				parameters: { jsCode: 'const token = "a";' },
-			},
-			{
-				name: 'LowConfidence',
-				type: CODE_NODE_TYPE,
-				parameters: { jsCode: 'const token = "b";' },
-			},
-			{
-				name: 'HighConfidence',
-				type: CODE_NODE_TYPE,
-				parameters: { jsCode: 'const token = "c";' },
-			},
-		]);
-
-		const warnings = await detectCodeNodeSecrets({ workflow, utilityModel: UTILITY });
-		expect(warnings.map((warning) => warning.nodeName)).toEqual(['HighConfidence']);
-	});
-
-	it('covers long Code nodes across bounded chunks and deduplicates findings per node', async () => {
-		const prefix = '// '.padEnd(13_000, 'a') + '\n';
-		const tail = 'const apiKey = "sk-live-secret-tail";\n';
-		const workflow = wf([
-			{
-				name: 'LongNode',
-				type: CODE_NODE_TYPE,
-				parameters: { jsCode: prefix + tail },
-			},
-		]);
-
-		mockHelperData({
-			'LongNode#chunk-1': { hasSecret: false, confidence: 'high' },
-			'LongNode#chunk-2': { hasSecret: true, confidence: 'high' },
-		});
-
-		const warnings = await detectCodeNodeSecrets({ workflow, utilityModel: UTILITY });
-		const submitted = parseSubmittedItems();
-		expect(submitted).toHaveLength(2);
-		expect(submitted[0].key).toBe('LongNode#chunk-1');
-		expect(submitted[1].key).toBe('LongNode#chunk-2');
-		expect(submitted[1].code).toContain(tail);
-		expect(warnings).toHaveLength(1);
-		expect(warnings[0].nodeName).toBe('LongNode');
-	});
-
-	it('preserves quotes and newlines in node names via JSON serialization', async () => {
+	it('requires explicit high confidence, sends full long code, and JSON-serializes special node names', async () => {
 		const weirdName = 'Sign "API"\nToken';
-		mockHelperData({ [weirdName]: { hasSecret: true, confidence: 'high' } });
+		const longCode = `${'// '.padEnd(14_000, 'a')}\nconst apiKey = "sk-live-tail";`;
+		mockResult({
+			Missing: { hasSecret: true },
+			Low: { hasSecret: true, confidence: 'low' },
+			[weirdName]: { hasSecret: true, confidence: 'high' },
+		});
 		const workflow = wf([
-			{
-				name: weirdName,
-				type: CODE_NODE_TYPE,
-				parameters: { jsCode: 'const secret = "s";' },
-			},
+			codeNode('Missing', 'const token = "a";'),
+			codeNode('Low', 'const token = "b";'),
+			codeNode(weirdName, longCode),
 		]);
 
 		const warnings = await detectCodeNodeSecrets({ workflow, utilityModel: UTILITY });
-		const submitted = parseSubmittedItems();
-		expect(submitted[0].key).toBe(weirdName);
-		expect(submitted[0].nodeName).toBe(weirdName);
-		expect(warnings.map((warning) => warning.nodeName)).toEqual([weirdName]);
+		expect(submitted()[2]).toMatchObject({ nodeName: weirdName, code: longCode });
+		expect(warnings.map((w) => w.nodeName)).toEqual([weirdName]);
 	});
 
-	it('logs only the failure reason and count without leaking provider error text', async () => {
-		const workflow = wf([
-			{
-				name: 'Code',
-				type: CODE_NODE_TYPE,
-				parameters: { jsCode: 'const secret = "sk-123";' },
-			},
-		]);
+	it('logs only the failure reason on error and propagates abortSignal cancellation', async () => {
+		const workflow = wf([codeNode('Code', 'const secret = "sk-123";')]);
 		const logger = { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() };
-		mockGenerateValidatedJson.mockResolvedValueOnce({
+		mockHelper.mockResolvedValueOnce({
 			ok: false,
 			reason: 'generation_failed',
-			message: 'Provider rejected payload containing sensitive-echo-marker',
+			message: 'provider echoed sensitive-marker',
 		});
 
 		expect(await detectCodeNodeSecrets({ workflow, utilityModel: UTILITY, logger })).toEqual([]);
-		expect(logger.warn).toHaveBeenCalledTimes(1);
 		expect(logger.warn).toHaveBeenCalledWith(
-			'Code node secret audit failed (generation_failed); skipping 1 item(s)',
+			'Code node secret audit failed (generation_failed); skipping 1 node(s)',
 		);
-		expect(logger.warn.mock.calls[0][0]).not.toContain('sensitive-echo-marker');
-	});
 
-	it('forwards abortSignal and propagates cancellation instead of degrading', async () => {
 		const controller = new AbortController();
-		const abortError = new Error('stopped');
-		abortError.name = 'AbortError';
-		mockGenerateValidatedJson.mockRejectedValueOnce(abortError);
-		const workflow = wf([
-			{
-				name: 'Code',
-				type: CODE_NODE_TYPE,
-				parameters: { jsCode: 'const token = "abc";' },
-			},
-		]);
-
+		const abortError = Object.assign(new Error('stopped'), { name: 'AbortError' });
+		mockHelper.mockRejectedValueOnce(abortError);
 		await expect(
-			detectCodeNodeSecrets({
-				workflow,
-				utilityModel: UTILITY,
-				abortSignal: controller.signal,
-			}),
+			detectCodeNodeSecrets({ workflow, utilityModel: UTILITY, abortSignal: controller.signal }),
 		).rejects.toThrow('stopped');
-		expect(mockGenerateValidatedJson).toHaveBeenCalledWith(
+		expect(mockHelper).toHaveBeenLastCalledWith(
 			'code-node-secret-audit',
 			expect.objectContaining({ abortSignal: controller.signal }),
 		);

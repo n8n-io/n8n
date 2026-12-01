@@ -317,16 +317,12 @@ describe('createBuildWorkflowTool', () => {
 
 	it('skips the Code secret audit when deterministic validation already blocks', async () => {
 		const { context, filePath } = makeContext({
-			overrides: {
-				modelId: 'anthropic/claude-opus-4-6',
-				utilityModelId: 'anthropic/claude-haiku-4-5',
-			},
+			overrides: { utilityModelId: 'anthropic/claude-haiku-4-5' },
 		});
 		vi.mocked(partitionWarnings).mockReturnValueOnce({
 			blocking: [{ code: 'INVALID_PARAMETER', nodeName: 'Webhook', message: 'bad param' }],
 			informational: [],
 		});
-
 		const blocked = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
 			filePath,
 		});
@@ -336,56 +332,39 @@ describe('createBuildWorkflowTool', () => {
 
 	it('audits the prepared workflow after save preparation restores setup values', async () => {
 		const savedCode = 'const secret = "restored-from-saved";';
-		const compiledCodeNode = {
+		const baseNode = {
 			id: 'code-1',
 			name: 'Code',
 			type: 'n8n-nodes-base.code',
 			typeVersion: 2,
 			position: [200, 0],
-			parameters: { jsCode: '<__PLACEHOLDER_VALUE__script__>' },
 		};
 		const savedWorkflow = {
 			name: 'Existing',
-			nodes: [
-				{
-					id: 'code-1',
-					name: 'Code',
-					type: 'n8n-nodes-base.code',
-					typeVersion: 2,
-					position: [200, 0],
-					disabled: true,
-					parameters: { jsCode: savedCode },
-				},
-			],
+			nodes: [{ ...baseNode, disabled: true, parameters: { jsCode: savedCode } }],
 			connections: {},
 		};
 		vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
 			success: true,
 			workflow: {
 				name: 'Existing',
-				nodes: [compiledCodeNode],
+				nodes: [{ ...baseNode, parameters: { jsCode: '<__PLACEHOLDER_VALUE__script__>' } }],
 				connections: {},
 			} as unknown as WorkflowJSON,
 			warnings: [],
 			compiler: 'sandbox-tsx',
 		});
-
 		const { context, filePath } = makeContext({
-			overrides: {
-				modelId: 'anthropic/claude-opus-4-6',
-				utilityModelId: 'anthropic/claude-haiku-4-5',
-				workflowService: {
-					...makeContext({}).context.workflowService,
-					getAsWorkflowJSON: vi.fn(async () => await Promise.resolve(savedWorkflow)),
-				} as unknown as InstanceAiContext['workflowService'],
-			},
+			overrides: { utilityModelId: 'anthropic/claude-haiku-4-5' },
 		});
+		vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(
+			savedWorkflow as unknown as WorkflowJSON,
+		);
 
 		await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
 			filePath,
 			workflowId: 'wf-existing',
 		});
-
 		expect(detectCodeNodeSecrets).toHaveBeenCalledWith(
 			expect.objectContaining({
 				workflow: expect.objectContaining({
@@ -404,12 +383,8 @@ describe('createBuildWorkflowTool', () => {
 			return await Promise.resolve([]);
 		});
 		const { context, filePath } = makeContext({
-			overrides: {
-				modelId: 'anthropic/claude-opus-4-6',
-				utilityModelId: 'anthropic/claude-haiku-4-5',
-			},
+			overrides: { utilityModelId: 'anthropic/claude-haiku-4-5' },
 		});
-
 		await expect(
 			executeTool<BuildToolOutput>(
 				createBuildWorkflowTool(context),
