@@ -59,7 +59,7 @@ export async function loadTerminalIterations(
 ): Promise<Map<string, number>> {
 	if (batchNodeIds.length === 0) return new Map();
 
-	const latest = await stepStore.loadLatestStepSummaries(executionId, batchNodeIds);
+	const latest = await stepStore.loadLatestGraphStepSummaries(executionId, batchNodeIds);
 
 	const terminalIterations = new Map<string, number>();
 	for (const [batchNodeId, step] of Object.entries(latest)) {

@@ -100,7 +100,7 @@ async function seed(waits: Partial<Record<'wait-a' | 'wait-b', WaitDeclaration>>
 		responseExpectation: { kind: 'none' },
 	});
 	const nodeIds = Object.keys(waits) as Array<'wait-a' | 'wait-b'>;
-	const created = await stepStore.createSteps(executionId, [
+	const created = await stepStore.createGraphSteps(executionId, [
 		{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: [[{ json: {} }]] },
 		...nodeIds.map((nodeId) => ({ nodeId, iteration: 0, status: 'queued' as const })),
 	]);

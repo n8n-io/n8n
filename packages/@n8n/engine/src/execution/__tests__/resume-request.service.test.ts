@@ -23,6 +23,10 @@ const accepting = (id: string): StepRecord => ({
 	executionId,
 	nodeId: `node-${id}`,
 	iteration: 0,
+	kind: 'graph',
+	declaringStepId: null,
+	round: null,
+	position: null,
 	status: 'waiting',
 	outputs: null,
 	outputSources: null,
@@ -39,11 +43,12 @@ const stepTokens = [
 	['an approval callback', mintApprovalCallback(secret, stepId, 'a')],
 ] as const;
 
-const stepBound = (overrides: Partial<StepRecord> = {}): StepRecord => ({
-	...accepting(stepId),
-	waitDeclaration: { resumeBinding: 'step' },
-	...overrides,
-});
+const stepBound = (overrides: Partial<StepRecord> = {}): StepRecord =>
+	({
+		...accepting(stepId),
+		waitDeclaration: { resumeBinding: 'step' },
+		...overrides,
+	}) as StepRecord;
 
 const deadlineOnly: StepRecord = {
 	...accepting('deadline'),

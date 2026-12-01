@@ -99,14 +99,14 @@ async function setup(dataSource: DataSource, graph: WorkflowGraph, queued: strin
 		resolveErrorWorkflowOnFailure: false,
 		lifecycleEventSubscription: { kind: 'all' },
 	});
-	await stepStore.createSteps(executionId, [
+	await stepStore.createGraphSteps(executionId, [
 		{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: items },
 		...queued.map((nodeId) => ({ nodeId, iteration: 0, status: 'queued' as const })),
 	]);
 
 	async function stepId(nodeId: string, iteration: number) {
 		const key = { nodeId, iteration };
-		const step = (await stepStore.loadStepsByKeys(executionId, [key]))[stepKeyId(key)];
+		const step = (await stepStore.loadGraphStepsByKeys(executionId, [key]))[stepKeyId(key)];
 		expect(step, `no step for ${nodeId}@${iteration}`).toBeDefined();
 		return step.id;
 	}
@@ -128,7 +128,7 @@ async function setup(dataSource: DataSource, graph: WorkflowGraph, queued: strin
 				(event) => event.type === 'execution:completed' || event.type === 'execution:failed',
 			),
 		unsettled: async () =>
-			(await stepStore.loadAllSteps(executionId))
+			(await stepStore.loadAllGraphSteps(executionId))
 				.filter((step) => step.status === 'queued' || step.status === 'running')
 				.map((step) => step.nodeId),
 	};

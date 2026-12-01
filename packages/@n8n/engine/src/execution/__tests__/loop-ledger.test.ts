@@ -75,14 +75,16 @@ describe('exitSourcesInto', () => {
 
 describe('loadTerminalIterations', () => {
 	function makeStepStore(latest: Record<string, StepSummary>): StepStore {
-		return { loadLatestStepSummaries: vi.fn().mockResolvedValue(latest) } as unknown as StepStore;
+		return {
+			loadLatestGraphStepSummaries: vi.fn().mockResolvedValue(latest),
+		} as unknown as StepStore;
 	}
 
 	it('reports the terminal iteration of a loop that has ended', async () => {
 		const stepStore = makeStepStore({ B: tip(3, [true, false]) });
 
 		expect(await loadTerminalIterations(stepStore, 'exec-1', ['B'])).toEqual(new Map([['B', 3]]));
-		expect(stepStore.loadLatestStepSummaries).toHaveBeenCalledExactlyOnceWith('exec-1', ['B']);
+		expect(stepStore.loadLatestGraphStepSummaries).toHaveBeenCalledExactlyOnceWith('exec-1', ['B']);
 	});
 
 	it('omits a loop still running, so its exit stays undecidable', async () => {
@@ -106,7 +108,7 @@ describe('loadTerminalIterations', () => {
 		expect(await loadTerminalIterations(stepStore, 'exec-1', ['B1', 'B2'])).toEqual(
 			new Map([['B1', 2]]),
 		);
-		expect(stepStore.loadLatestStepSummaries).toHaveBeenCalledExactlyOnceWith('exec-1', [
+		expect(stepStore.loadLatestGraphStepSummaries).toHaveBeenCalledExactlyOnceWith('exec-1', [
 			'B1',
 			'B2',
 		]);
@@ -116,6 +118,6 @@ describe('loadTerminalIterations', () => {
 		const stepStore = makeStepStore({});
 
 		expect(await loadTerminalIterations(stepStore, 'exec-1', [])).toEqual(new Map());
-		expect(stepStore.loadLatestStepSummaries).not.toHaveBeenCalled();
+		expect(stepStore.loadLatestGraphStepSummaries).not.toHaveBeenCalled();
 	});
 });

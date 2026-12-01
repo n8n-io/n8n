@@ -142,7 +142,7 @@ export class ErrorWorkflowStarter {
 			hostMode: execution.callerContext.hostMode,
 			hasParent: execution.parent !== null,
 		};
-		const [step] = await this.stepStore.loadFailedSteps(execution.id);
+		const [step] = await this.stepStore.loadFailedGraphSteps(execution.id);
 		if (!step) return source;
 		const node = execution.graph.nodes.find(({ id }) => id === step.nodeId);
 		const { name, message, details } = step.error ?? {

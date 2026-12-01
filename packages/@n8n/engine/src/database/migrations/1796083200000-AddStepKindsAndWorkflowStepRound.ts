@@ -1,0 +1,208 @@
+import { Table, TableCheck, TableColumn, TableForeignKey, TableIndex } from '@n8n/typeorm';
+import type { MigrationInterface, QueryRunner } from '@n8n/typeorm';
+
+const STEPS = 'workflow_step_execution';
+const ROUNDS = 'workflow_step_round';
+
+const KIND_CHECK = 'chk_workflow_step_execution_kind';
+const DECLARING_STEP_FK = 'fk_workflow_step_execution_declaring_step';
+const EXECUTION_ID_INDEX = 'idx_workflow_step_execution_execution_id';
+const DECLARING_STEP_INDEX = 'idx_workflow_step_execution_declaring_step_id';
+// PostgreSQL cuts a name after 63 characters, so this one has no `_id`.
+const DECLARED_KEY_INDEX = 'uniq_workflow_step_execution_kind_declaring_step_round_position';
+const GRAPH_KEY_INDEX = 'uniq_workflow_step_execution_execution_id_node_id_iteration';
+const FAILED_INDEX = 'idx_workflow_step_execution_failed';
+
+const IS_GRAPH = "kind = 'graph'";
+const IS_DECLARED = "kind IN ('spawned', 'recorded')";
+
+/**
+ * A graph step has no declaring step, round or position. A spawned step and a
+ * recorded step have all three, because the three are their key.
+ */
+const KIND_EXPRESSION = `kind IN ('graph', 'spawned', 'recorded') AND (
+	(${IS_GRAPH} AND declaring_step_id IS NULL AND round IS NULL AND position IS NULL)
+	OR (${IS_DECLARED} AND declaring_step_id IS NOT NULL AND round IS NOT NULL AND position IS NOT NULL)
+)`;
+
+/**
+ * Removes an index, then creates it again with a new predicate. Both
+ * statements run in the transaction of the migration, which already holds the
+ * lock on the table, so no query sees the table without the index.
+ */
+async function replaceIndex(
+	queryRunner: QueryRunner,
+	name: string,
+	options: { columnNames: string[]; isUnique?: boolean; where?: string },
+): Promise<void> {
+	await queryRunner.dropIndex(STEPS, name);
+	await queryRunner.createIndex(STEPS, new TableIndex({ name, ...options }));
+}
+
+async function replaceGraphKeyIndex(queryRunner: QueryRunner, where?: string): Promise<void> {
+	await replaceIndex(queryRunner, GRAPH_KEY_INDEX, {
+		columnNames: ['execution_id', 'node_id', 'iteration'],
+		isUnique: true,
+		where,
+	});
+}
+
+async function replaceFailedIndex(queryRunner: QueryRunner, where: string): Promise<void> {
+	await replaceIndex(queryRunner, FAILED_INDEX, { columnNames: ['execution_id'], where });
+}
+
+/**
+ * The step table gets the kinds of step: a graph step, a spawned step and a
+ * recorded step. A new table holds the rounds of a step. Every row that exists
+ * before the migration is a graph step, so no behaviour changes.
+ *
+ * The node and iteration key and the failed-step index apply to graph steps
+ * only. Spawned and recorded steps are keyed by their declaring step, round
+ * and position. Then no index that leads with `execution_id` covers every row,
+ * so a plain index on it keeps the deletes of an execution and the read of its
+ * steps fast.
+ *
+ * The new columns have no default, or a constant default, so PostgreSQL adds
+ * them without a rewrite of the table.
+ */
+export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationInterface {
+	async up(queryRunner: QueryRunner): Promise<void> {
+		// The first statement takes the lock on the table, so the index
+		// replacements below cannot deadlock with a concurrent claim or insert.
+		await queryRunner.addColumns(STEPS, [
+			new TableColumn({
+				name: 'kind',
+				type: 'varchar',
+				length: '16',
+				default: "'graph'",
+				comment:
+					'Why the row exists. graph: a node of the graph. spawned: an action that the declaring step declared in a round. recorded: a run of a sub-node inside the declaring step, written already settled.',
+			}),
+			new TableColumn({
+				name: 'declaring_step_id',
+				type: 'uuid',
+				isNullable: true,
+				comment:
+					'The step that declared the action, or that made the sub-node call. NULL for a graph step.',
+			}),
+			new TableColumn({
+				name: 'round',
+				type: 'int',
+				isNullable: true,
+				comment:
+					'The round of the declaring step in which the step was declared or ran. NULL for a graph step.',
+			}),
+			new TableColumn({
+				name: 'position',
+				type: 'int',
+				isNullable: true,
+				comment:
+					'Where the step is in its round, among the steps of its kind. NULL for a graph step.',
+			}),
+		]);
+
+		await queryRunner.createCheckConstraint(
+			STEPS,
+			new TableCheck({ name: KIND_CHECK, expression: KIND_EXPRESSION }),
+		);
+
+		await queryRunner.createForeignKey(
+			STEPS,
+			new TableForeignKey({
+				name: DECLARING_STEP_FK,
+				columnNames: ['declaring_step_id'],
+				referencedTableName: STEPS,
+				referencedColumnNames: ['id'],
+				onDelete: 'CASCADE',
+			}),
+		);
+
+		await replaceGraphKeyIndex(queryRunner, IS_GRAPH);
+		await replaceFailedIndex(queryRunner, `status = 'failed' AND ${IS_GRAPH}`);
+
+		await queryRunner.createIndices(STEPS, [
+			new TableIndex({
+				name: DECLARED_KEY_INDEX,
+				columnNames: ['kind', 'declaring_step_id', 'round', 'position'],
+				isUnique: true,
+				where: IS_DECLARED,
+			}),
+			// For the cascade from a deleted declaring step. Graph steps are not in it.
+			new TableIndex({
+				name: DECLARING_STEP_INDEX,
+				columnNames: ['declaring_step_id'],
+				where: 'declaring_step_id IS NOT NULL',
+			}),
+			new TableIndex({ name: EXECUTION_ID_INDEX, columnNames: ['execution_id'] }),
+		]);
+
+		await queryRunner.createTable(
+			new Table({
+				name: ROUNDS,
+				columns: [
+					{ name: 'step_id', type: 'uuid', isPrimary: true },
+					{
+						name: 'round',
+						type: 'int',
+						isPrimary: true,
+						comment: 'The round of the step that this row records.',
+					},
+					{ name: 'execution_id', type: 'uuid' },
+					{
+						name: 'actions',
+						type: 'jsonb',
+						comment: 'The actions that the step declared in this round, in declared order.',
+					},
+					{
+						name: 'payload',
+						type: 'jsonb',
+						comment: 'What the node needs in later rounds. The engine does not read it.',
+					},
+					{
+						name: 'created_at',
+						type: 'timestamptz',
+						precision: 3,
+						default: 'CURRENT_TIMESTAMP(3)',
+					},
+				],
+				indices: [{ name: 'idx_workflow_step_round_execution_id', columnNames: ['execution_id'] }],
+				foreignKeys: [
+					{
+						name: 'fk_workflow_step_round_execution',
+						columnNames: ['execution_id'],
+						referencedTableName: 'workflow_execution',
+						referencedColumnNames: ['id'],
+						onDelete: 'CASCADE',
+					},
+					{
+						name: 'fk_workflow_step_round_step',
+						columnNames: ['step_id'],
+						referencedTableName: STEPS,
+						referencedColumnNames: ['id'],
+						onDelete: 'CASCADE',
+					},
+				],
+			}),
+		);
+	}
+
+	async down(queryRunner: QueryRunner): Promise<void> {
+		// As in `up`, the first statement takes the lock on the step table.
+		await queryRunner.dropIndex(STEPS, DECLARED_KEY_INDEX);
+		await queryRunner.dropTable(ROUNDS);
+
+		// The old schema has no place for spawned and recorded steps, and the
+		// node and iteration key cannot cover all rows while they exist.
+		await queryRunner.query(`DELETE FROM ${STEPS} WHERE NOT (${IS_GRAPH})`);
+
+		await queryRunner.dropIndex(STEPS, DECLARING_STEP_INDEX);
+		await queryRunner.dropIndex(STEPS, EXECUTION_ID_INDEX);
+
+		await replaceFailedIndex(queryRunner, "status = 'failed'");
+		await replaceGraphKeyIndex(queryRunner);
+
+		await queryRunner.dropForeignKey(STEPS, DECLARING_STEP_FK);
+		await queryRunner.dropCheckConstraint(STEPS, KIND_CHECK);
+		await queryRunner.dropColumns(STEPS, ['position', 'round', 'declaring_step_id', 'kind']);
+	}
+}
