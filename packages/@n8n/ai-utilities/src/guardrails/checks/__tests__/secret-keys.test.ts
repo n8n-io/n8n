@@ -18,6 +18,21 @@ describe('secretKeys guardrail', () => {
 		]);
 	});
 
+	it('detects Shopify access tokens at all thresholds', () => {
+		const hex = 'abcdef0123456789abcdef0123456789';
+		for (const prefix of ['shpat_', 'shpca_', 'shppa_', 'shpss_']) {
+			const token = prefix + hex;
+			for (const threshold of ['strict', 'balanced', 'permissive'] as const) {
+				const result = secretKeysCheck(`token ${token}`, {
+					threshold,
+					customRegex: [],
+				});
+				expect(result.tripwireTriggered).toBe(true);
+				expect(result.info?.maskEntities?.SECRET).toContain(token);
+			}
+		}
+	});
+
 	it('detects custom regex secret patterns', () => {
 		const config: SecretKeysConfig = {
 			threshold: 'balanced',

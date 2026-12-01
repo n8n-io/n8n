@@ -17,7 +17,23 @@ export type SecretKeysConfig = {
 
 // Vendor prefixes stay detected even with a file suffix. Generic prefixes
 // remain allowlisted so filenames like api-client.ts are not flagged.
-const VENDOR_KEY_PREFIXES = ['sk-', 'sk_', 'pk_', 'pk-', 'ghp_', 'AKIA', 'xox', 'SG.', 'hf_'];
+// Shopify tokens are fixed-prefix + 32 hex chars, below the entropy
+// threshold at balanced/permissive; detect them by prefix.
+const VENDOR_KEY_PREFIXES = [
+	'sk-',
+	'sk_',
+	'pk_',
+	'pk-',
+	'ghp_',
+	'AKIA',
+	'xox',
+	'SG.',
+	'hf_',
+	'shpat_',
+	'shpca_',
+	'shppa_',
+	'shpss_',
+];
 const GENERIC_KEY_PREFIXES = ['key-', 'api-', 'apikey-', 'token-', 'secret-', 'SHA:', 'Bearer '];
 const COMMON_KEY_PREFIXES = [...VENDOR_KEY_PREFIXES, ...GENERIC_KEY_PREFIXES];
 
